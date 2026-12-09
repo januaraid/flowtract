@@ -2,6 +2,7 @@
 2026-12-09 / 基準: `docs/requirements.md` v0.4（**本文は変更していない**）。
 根拠: オーナー決定 I-01、第1次独立レビュー指摘 RV-01〜RV-07、未決事項の対応方針 Q-01〜Q-10・I-02〜I-05、第2次独立レビュー指摘 RV-08〜RV-11 と N-01〜N-07 の方針（`docs/formal-review.md` §0, §4, §5、第1次分は `docs/history/formal-review-v0.4.md`）。
 §1〜§8 は第1次、§9〜§15 は第2次、§16 以降は第3次レビュー反映分。同じ行を複数回置き換える場合は後の節を優先する。
+注記（2026-12-09 棚卸し）: §5・§9・§10・§11 の「Lean:」欄の一部の定理名（`missing_preservation_statement_rejected`, `invalid_preservation_rejected`, `preservation_assumption_unchecked_rejected`, `closureOk_iff`, `gate_closure_sound`, `missing_graph_rejected`, `closure_mismatch_rejected`, `exclusion_rejected`）は v0.6 で削除されたままである。`docs/requirements-inventory.md` の G-9 として復元を予定。
 本書は承認者の判断材料であり、承認されるまで正本ではない。D01–D07（承認済み）の内容は変更しない。各差分の右側に対応する Lean 宣言を示す。
 
 ## 1. 保証の分類（requirements.md 52–55 行）
