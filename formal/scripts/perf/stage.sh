@@ -8,7 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export PATH="$HOME/.elan/bin:$PATH"
 source scripts/lib/ftool.sh
-S="$1"; TMP="$2"; mkdir -p "$TMP"
+source scripts/lib/scratch.sh
+S="$1"; scratch_claim "$2" || exit 2; TMP="$2"
 mp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 T="${FLOWTRACT_TARGETS:-Flowtract FlowtractRegression FlowtractTools}"
 case "$S" in
@@ -31,13 +32,13 @@ case "$S" in
     N="$PREFIX/bin/nanoda_bin"; [ -x "$N.exe" ] && N="$N.exe"
     "$N" "$(mp "$TMP/nanoda.json")" > "$TMP/nanoda.txt" ;;
   frozen-check) bash scripts/FrozenCheck.sh "$TMP/frozen" > "$TMP/frozen.txt" ;;
-  gate)         FLOWTRACT_GATE_TMP="$TMP/gate" bash scripts/gate.sh approved > "$TMP/gate.txt" || [ $? = 3 ] ;;
+  gate)         FLOWTRACT_GATE_TMP="$TMP/gate" bash scripts/gate.sh approved > "$TMP/gate.txt" ;;   # exit 3 (approvals pending) is recorded as 3
   controls)     bash scripts/controls/run.sh "$TMP/controls" > "$TMP/controls.txt" ;;
   before)       bash scripts/controls/before.sh "$TMP/before" > "$TMP/before.txt" ;;
   before2)      bash scripts/controls/before2.sh "$TMP/before2" > "$TMP/before2.txt" ;;
   verify-daily)  bash scripts/verify.sh daily "$TMP/vd" > "$TMP/vd.txt" 2>&1 ;;
   verify-commit) bash scripts/verify.sh commit "$TMP/vc" > "$TMP/vc.txt" 2>&1 ;;
-  verify-phase)  bash scripts/verify.sh phase "$TMP/vp" > "$TMP/vp.txt" 2>&1 || [ $? = 3 ] ;;
+  verify-phase)  bash scripts/verify.sh phase "$TMP/vp" > "$TMP/vp.txt" 2>&1 ;;   # exit 3 (approvals pending) is recorded as 3
   check)        bash scripts/check.sh "$TMP/check" > "$TMP/check.txt" 2>&1 ;;
   *) echo "unknown stage $S"; exit 2 ;;
 esac

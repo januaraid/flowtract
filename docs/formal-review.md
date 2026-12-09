@@ -10,8 +10,20 @@
 | 2026-12-09 | 第1次・第2次独立レビュー | オーナー | RV-01〜11、Q-01〜Q-10、I-02〜I-05、N-01〜N-07 の方針（v0.4・v0.5 で反映）。 |
 | 2026-12-09 | 第3次独立レビュー | オーナー | RV-08〜11・N-05 の改善を確認、N-02・N-03 の進展を評価。RV-12〜16 を解消後に技術レビュー完了。Q-11・Q-12 は採用推奨案として維持し最終承認時に判断。N-15 は設計フェーズへ。N-16 は snapshot の識別条件を明確化し、実行条件依存の前提は実行コンテキストにも束縛。N-17 は RV-15 で対応。N-18・lean4lean は現方針維持。 |
 | 2026-12-09 | 開発順序の変更 | オーナー | 形式仕様の技術的妥当性が独立レビューで確認された後、Rust 製品本体に先立ち**形式仕様レビュービューワー**を先行開発。オーナーがビューワーで理解・承認した時点で形式仕様を確定。今回はレビューゲートで停止。 |
+| 2026-12-10 | A01 基準線 v0.6 の暫定登録 | オーナー | 独立レビューの技術承認を受け、対象コミット `881f175b22b90bcc49c9fbb3bbca953fe06d436e` の基準線 v0.6（主題 `49e3bc77…`）を**開発管理上の暫定承認**として登録。 |
+| 2026-12-10 | A02 Rust 証明義務の適用除外 110 件 | オーナー | `evidence/f01-approval-subjects.txt` の適用除外 110 件を暫定承認。 |
+| 2026-12-10 | A03 適用除外の追記・更新・失効方式 | オーナー | 追記専用台帳で同名の後の行が前の行を置き換え、置き換えた行は改めて承認を要する方式（F0.1）を承認。 |
+| 2026-12-10 | A04 ネイティブコンパイルによる検証高速化 | オーナー | 検証工具のネイティブ実行（毎回の phase でインタプリタと出力・終了コードを比較）を承認。 |
+| 2026-12-10 | F1 着手 | オーナー | F0・F0.1 の完了条件（311 性質・112 対照試験の維持、`verify.sh phase` exit 0、承認記録と証跡の更新、push）を満たした後、追加の着手承認なしに F1 へ進む。F1 の独立レビューゲートで停止し G0 には着手しない。 |
 
-- 形式仕様全体・個別要件は**未承認**。要件定義書の変更は `docs/requirements-v0.5-proposal.md` の差分案のみ（本文無変更）。
+### 0.1 A01〜A04 の承認範囲（2026-12-10、オーナー指示）
+- A01〜A04 は**開発管理上の暫定承認**であり、形式仕様の内容そのものの最終承認ではない。
+- 引き続き**承認保留**のもの: ① 311 件の命題と自然言語要件の意味的な整合性、② 形式仕様の要件網羅性、③ Flowtract の製品としての正当性。
+- 今後、レビュービューワーを使うオーナーレビューで、既存命題の修正・廃止・追加と適用除外の再評価を行える。その際は承認履歴（追記専用台帳）を維持し、正式な変更手続き（変更記録・後継基準線の登録と承認）を経て基準線を更新する。
+- 承認対象は `evidence/f01-approval-subjects.txt` の 111 件（基準線 1 件、適用除外 110 件、整列した一覧の SHA-256 `d86cef743230cbcf942a2b5f92e9dc882a932738e0d9d750a992af82bb6777ab`）に**限定**する。記録前に現行ツリーから主題ダイジェストを再計算し、一覧と完全一致することを確認した（差分 0）。記録先は `formal/baselines/approvals.tsv`（AP-0001〜AP-0111）。
+- 承認は主題ダイジェスト単位である。対象の定義・基準線が変われば主題が変わり、その承認は効力を持たない（自動承認しない）。今回の承認を将来の変更への包括的な承認として扱うことは禁止。
+
+- 形式仕様全体・個別要件は内容として**未承認（最終承認は保留）**。要件定義書の変更は `docs/requirements-v0.5-proposal.md` の差分案のみ（本文無変更）。
 
 ## 1. 要約
 - RV-12〜RV-16 と N-16 を修正。修正前の v0.5 定義（`Regression.V05` に凍結）で問題が起きること、修正後に拒否されること、正常な入力が合格することを `Regression.RV3` で機械検証。RV-01〜11 の回帰（`RV`, `RV2`）は v0.6 の型に合わせた共通 fixture（`Regression.Fixtures`）で全件維持。
@@ -29,7 +41,7 @@
 環境は v0.5 から変更なし（elan 4.5.0、Lean 4.36.0 / Lake 5.0.0、leanchecker・nanoda 0.4.17・lean4export 3.1.0、Rust 1.99.1 固定・製品コードなし）。
 ```
 bash formal/scripts/verify.sh daily|commit|phase <tmpdir>  # F0.1 の検証モード（範囲と終了ステータスは completion-plan.md §8.4.3）。phase = 全検査＋承認ゲート（フェーズ移行は exit 0）
-bash formal/scripts/check.sh <tmpdir>                 # 互換の入口: verify.sh phase を実行し、技術検査の合否を返す（承認待ちは表示して exit 0）。FLOWTRACT_QUICK=1 で daily
+bash formal/scripts/check.sh <tmpdir>                 # 互換の入口: verify.sh phase を実行し、その終了コードをそのまま返す（承認待ちは exit 3。exit 0 にしない）。FLOWTRACT_QUICK=1 で daily
 bash formal/scripts/gate.sh technical|approved          # 0 合格 / 1 技術検査の失敗 / 3 承認待ち / 2 使い方の誤り（結果は scripts/lib/gate_eval.sh で厳格に評価）
 bash formal/scripts/FrozenCheck.sh <tmpdir>             # 凍結コピー V03〜V05 が生成元コミットと宣言ダイジェストで一致し、最小であること
 cd formal && lake env lean scripts/RVRegression.lean  # RV-01〜16・N-16 回帰定理と主要定理の文・依存公理
@@ -113,7 +125,7 @@ v0.5（`docs/history/formal-review-v0.5.md` §6）から変わった行のみ。
 ## 10. 証跡（evidence/）
 | ファイル | コマンド | 結果 |
 |---|---|---|
-| check.txt | `bash formal/scripts/verify.sh phase <tmp>`（F0.1、2026-12-10） | exit 3 = 技術検査はすべて合格・承認待ち 111 件（全段の所要時間と範囲を含む。詳細 completion-plan.md §8.4） |
+| check.txt | `bash formal/scripts/verify.sh phase <tmp>`（F0・F0.1 完了時、2026-12-10） | exit 0 = 技術検査はすべて合格・承認 111 件（A01・A02）記録済み。性質 311 件不変、対照 116 件合格（全段の所要時間と範囲を含む。詳細 completion-plan.md §8.5） |
 | axiom-audit.txt | `lake env lean scripts/AxiomAudit.lean` | exit 0、宣言4,880（定理1,360、自動生成補題含む）、違反0 |
 | axiom-audit-negative-control.txt | 負対照 | exit 1、`sorryAx`・native_decide 補助公理・独自公理を検出 |
 | rv-regression.txt | `lake env lean scripts/RVRegression.lean` | exit 0、RV-01〜16・N-16 の前後定理と主要定理の文・依存公理 |

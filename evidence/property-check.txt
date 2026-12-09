@@ -1,6 +1,5 @@
-# formal: ftool scripts/PropertyCheck.lean (scripts/lib/ftool.sh)  (2026-12-10, F0.1; local paths removed)
-baseline v0.6 subject (canonical): 28:flowtract-approval-subject-18:baseline9;4:v0.68:v0.6.tsv64:0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de3:31140:8529857021d136a6b772866ffc8109318aa09ff352:lean 4.36.0 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e964:2b7f3e3d9c902f19840277f2c409c7c59bef1e325dbc090b2ce494b386bf07c71:-13:Flowtract.V06
-baseline v0.6 (311 entries, PENDING): unchanged 311, bridged 0, retired 0, new 12, violations 0
+# formal: ftool scripts/PropertyCheck.lean (scripts/lib/ftool.sh)  (2026-12-10, F0/F0.1 completion after owner approvals A01-A04; local paths removed)
+baseline v0.6 (311 entries, approved): unchanged 311, bridged 0, retired 0, new 12, violations 0
 new: Flowtract.Obligations.AssuranceLevel.ofNat_ctorIdx
 new: Flowtract.Obligations.Form.ofNat_ctorIdx
 new: Flowtract.Obligations.Status.ofNat_ctorIdx
@@ -14,5 +13,4 @@ new: Flowtract.Obligations.status_proved_iff
 new: Flowtract.Obligations.tests_never_prove
 new: Flowtract.Obligations.unverified_never_proves
 TECHNICAL: PASS
-APPROVAL: PENDING 1
-pending: baseline v0.6 (subject sha256 49e3bc77a09911c9f8916aa30ab7a0b299d9096a711f4042389d7e96b387060e)
+APPROVAL: COMPLETE

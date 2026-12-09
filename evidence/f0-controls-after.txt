@@ -1,4 +1,4 @@
-# formal: bash scripts/controls/run.sh <tmp>   (after the fixes incl. F0.1: P = accepted normal case, N = rejected case)  (2026-12-10, F0.1; local paths removed)
+# formal: bash scripts/controls/run.sh <tmp>   (after the fixes incl. F0.1 residual improvements: P = accepted normal case, N = rejected case)  (2026-12-10, F0/F0.1 completion after owner approvals A01-A04; local paths removed)
 == F0-RV-01 / RV-12 baseline authenticity, completeness and the approval gate
 PASS P01a (exit 0): unapproved genesis: technical pass, reported PENDING
 PASS N12a (exit 3): PENDING baseline cannot pass the approved gate (exit 3)
@@ -125,4 +125,9 @@ PASS N15a (exit 1): a declaration absent from the source commit is rejected
 PASS N15b (exit 1): a changed frozen definition (still elaborating) is rejected
 PASS N15c (exit 1): a frozen module missing from the manifest
 PASS N15d (exit 1): a frozen module bound to the wrong source commit
-== controls: 112 cases, 0 failed
+== F0.1 follow-up: scratch directories are never deleted blindly (scripts/lib/scratch.sh)
+PASS N16a (exit 2): verify.sh refuses an existing non-empty directory without the marker
+PASS N16b (exit 2): gate.sh refuses the same directory
+PASS N16c (exit 2): BaselineReproduce.sh refuses the same directory
+PASS P16 (exit 0): a new directory is claimed, marked and may then be emptied
+== controls: 116 cases, 0 failed

@@ -11,7 +11,9 @@ FORMAL="$(pwd)"
 export PATH="$HOME/.elan/bin:$PATH"
 source "$FORMAL/scripts/lib/ftool.sh"   # native tooling (F0.1 OPT-05); FLOWTRACT_NATIVE=0 interprets
 REPO="$(git rev-parse --show-toplevel)"
-TMP="${1:-${TMPDIR:-/tmp}/flowtract-controls}"
+source "$FORMAL/scripts/lib/scratch.sh"
+scratch_tmp "${1:-}" "${TMPDIR:-/tmp}/flowtract-controls"
+scratch_claim "$SCRATCH_DIR" "$SCRATCH_HOW" || exit 2; TMP="$SCRATCH_DIR"
 mp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 W="$TMP/w"; WF="$W/formal"; FX="$FORMAL/scripts/controls/fixtures"; TR="$FORMAL/scripts/controls/translated"
 OUT="$TMP/out.txt"
@@ -488,6 +490,19 @@ cp "$TMP/frozen.bak" "$WF/regression/frozen.tsv"
 sed -i 's/^\(Flowtract.Regression.V04\tFlowtract.V04\t\).*/\12d47d36bf81908818909df82bb299f8526c6e114/' "$WF/regression/frozen.tsv"
 g=$(fz); check N15d 1 "Flowtract.Regression.V04 differs from 2d47d36" "a frozen module bound to the wrong source commit" "$g"
 cp "$TMP/frozen.bak" "$WF/regression/frozen.tsv"
+
+echo "== F0.1 follow-up: scratch directories are never deleted blindly (scripts/lib/scratch.sh)"
+SG="$TMP/scratch-guard"; rm -rf "$SG"; mkdir -p "$SG/user"; echo precious > "$SG/user/data.txt"
+(cd "$WF" && bash scripts/verify.sh daily "$SG/user") > "$OUT" 2>&1; g=$?
+check N16a 2 "is not a Flowtract scratch directory" "verify.sh refuses an existing non-empty directory without the marker" "$g"
+[ "$(cat "$SG/user/data.txt" 2>/dev/null)" = precious ] || { echo "    (user data was deleted)"; FAILS=$((FAILS+1)); }
+(cd "$WF" && FLOWTRACT_GATE_TMP="$SG/user" bash scripts/gate.sh technical) > "$OUT" 2>&1; g=$?
+check N16b 2 "is not a Flowtract scratch directory" "gate.sh refuses the same directory" "$g"
+(cd "$FORMAL" && bash scripts/BaselineReproduce.sh v0.6 "$SG/user") > "$OUT" 2>&1; g=$?
+check N16c 2 "is not a Flowtract scratch directory" "BaselineReproduce.sh refuses the same directory" "$g"
+[ "$(cat "$SG/user/data.txt" 2>/dev/null)" = precious ] || { echo "    (user data was deleted)"; FAILS=$((FAILS+1)); }
+(source "$FORMAL/scripts/lib/scratch.sh"; scratch_reset "$SG/new" && echo x > "$SG/new/old" && scratch_reset "$SG/new" && [ ! -e "$SG/new/old" ] && [ -f "$SG/new/.flowtract-scratch" ] && echo "scratch reset ok") > "$OUT" 2>&1; g=$?
+check P16 0 "scratch reset ok" "a new directory is claimed, marked and may then be emptied" "$g"
 
 echo "== controls: $N cases, $FAILS failed"
 [ "$FAILS" = 0 ]

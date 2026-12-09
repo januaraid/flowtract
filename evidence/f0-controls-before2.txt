@@ -1,4 +1,4 @@
-# formal: bash scripts/controls/before2.sh <tmp>  (2026-12-10, F0.1; local paths removed)
+# formal: bash scripts/controls/before2.sh <tmp>  (2026-12-10, F0/F0.1 completion after owner approvals A01-A04; local paths removed)
 == F0-RV-12 (before)
 ACCEPTED-BEFORE B12 (exit 0): PENDING genesis passes the only check there is (exit 0); no approval gate exists
 == F0-RV-08 (before)

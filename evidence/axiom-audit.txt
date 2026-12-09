@@ -1,4 +1,4 @@
-# formal: lake env lean scripts/AxiomAudit.lean  (2026-12-10, F0.1; local paths removed)
+# formal: lake env lean scripts/AxiomAudit.lean  (2026-12-10, F0/F0.1 completion after owner approvals A01-A04; local paths removed)
 Flowtract.Approval.mk.inj: []
 Flowtract.Approval.mk.injEq: [propext]
 Flowtract.Approval.mk.sizeOf_spec: []

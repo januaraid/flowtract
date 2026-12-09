@@ -13,8 +13,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.elan/bin:$PATH"
 source scripts/lib/ftool.sh
+source scripts/lib/scratch.sh
 REPO="${FLOWTRACT_GIT_REPO:-$(git rev-parse --show-toplevel)}"
-TMP="${1:-${TMPDIR:-/tmp}/flowtract-frozen}"; mkdir -p "$TMP"
+scratch_tmp "${1:-}" "${TMPDIR:-/tmp}/flowtract-frozen"
+scratch_claim "$SCRATCH_DIR" "$SCRATCH_HOW" || exit 2; TMP="$SCRATCH_DIR"
 mp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 fail=0
 MAN="$(grep -v '^#' regression/frozen.tsv | tr -d '\r' | grep -v '^[[:space:]]*$')"

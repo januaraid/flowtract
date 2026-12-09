@@ -1,4 +1,4 @@
-# formal: lake env lean scripts/RVRegression.lean  (2026-12-10, F0.1; local paths removed)
+# formal: lake env lean scripts/RVRegression.lean  (2026-12-10, F0/F0.1 completion after owner approvals A01-A04; local paths removed)
 rv01_before : Flowtract.V03.gate rv01ReqV03 = true
 rv01_after : Flowtract.gate c₀ reqΔnoPres = false ∧
   Flowtract.gate c₀ reqΔnoBase = false ∧ Flowtract.gate c₀ reqΔnoStmt = false

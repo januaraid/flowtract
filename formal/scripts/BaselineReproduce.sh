@@ -10,6 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.elan/bin:$PATH"
 source scripts/lib/ftool.sh
+source scripts/lib/scratch.sh
 REPO="$(git rev-parse --show-toplevel)"
 
 generate() { # <commit> <outFile> <tmp>
@@ -36,12 +37,15 @@ generate() { # <commit> <outFile> <tmp>
 }
 
 if [ "${1:-}" = "--generate" ]; then
-  generate "$2" "$3" "${4:-${TMPDIR:-/tmp}/flowtract-repro}"
+  scratch_tmp "${4:-}" "${TMPDIR:-/tmp}/flowtract-repro"
+  scratch_claim "$SCRATCH_DIR" "$SCRATCH_HOW" || exit 2
+  generate "$2" "$3" "$SCRATCH_DIR"
   exit 0
 fi
 
 ID="$1"
-TMP="${2:-${TMPDIR:-/tmp}/flowtract-repro}"
+scratch_tmp "${2:-}" "${TMPDIR:-/tmp}/flowtract-repro"
+scratch_claim "$SCRATCH_DIR" "$SCRATCH_HOW" || exit 2; TMP="$SCRATCH_DIR"
 DIR="${3:-baselines}"
 mkdir -p "$TMP"
 LINE="$(grep -v '^#' "$DIR/registry.tsv" | tr -d '\r' | awk -F'\t' -v id="$ID" '$1 == id')"

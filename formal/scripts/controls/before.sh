@@ -8,7 +8,9 @@ cd "$(dirname "$0")/../.."
 FORMAL="$(pwd)"
 export PATH="$HOME/.elan/bin:$PATH"
 REPO="$(git rev-parse --show-toplevel)"
-TMP="${1:-${TMPDIR:-/tmp}/flowtract-before}"
+source "$FORMAL/scripts/lib/scratch.sh"
+scratch_tmp "${1:-}" "${TMPDIR:-/tmp}/flowtract-before"
+scratch_claim "$SCRATCH_DIR" "$SCRATCH_HOW" || exit 2; TMP="$SCRATCH_DIR"
 OLD=f880af2e7eafa750b32028a7c8c36f780a5d3225
 B="$TMP/b"; BF="$B/formal"; OUT="$TMP/out.txt"
 N=0; FAILS=0

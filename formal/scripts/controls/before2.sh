@@ -9,7 +9,9 @@ cd "$(dirname "$0")/../.."
 FORMAL="$(pwd)"
 export PATH="$HOME/.elan/bin:$PATH"
 REPO="$(git rev-parse --show-toplevel)"
-TMP="${1:-${TMPDIR:-/tmp}/flowtract-before2}"
+source "$FORMAL/scripts/lib/scratch.sh"
+scratch_tmp "${1:-}" "${TMPDIR:-/tmp}/flowtract-before2"
+scratch_claim "$SCRATCH_DIR" "$SCRATCH_HOW" || exit 2; TMP="$SCRATCH_DIR"
 OLD=8a6743eff4e336491d28fac59630e7f65177c9b9
 mp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 B="$TMP/b"; BF="$B/formal"; OUT="$TMP/out.txt"; FX="$FORMAL/scripts/controls/fixtures"; TR="$FORMAL/scripts/controls/translated"

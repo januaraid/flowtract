@@ -1,4 +1,4 @@
-# formal: bash scripts/controls/before.sh <tmp>  (2026-12-10, F0.1; local paths removed)
+# formal: bash scripts/controls/before.sh <tmp>  (2026-12-10, F0/F0.1 completion after owner approvals A01-A04; local paths removed)
 ACCEPTED-BEFORE B00 (exit 0): sanity: unmodified tree passes
 == F0-RV-01 (before)
 ACCEPTED-BEFORE B01a (exit 0): empty baseline accepted

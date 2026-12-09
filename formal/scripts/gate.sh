@@ -25,6 +25,7 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.elan/bin:$PATH"
 source scripts/lib/ftool.sh
 source scripts/lib/gate_eval.sh
+source scripts/lib/scratch.sh
 MODE="${1:-}"; PARTIAL=""; [ "${2:-}" = "--ledgers-only" ] && PARTIAL=partial
 case "$MODE" in technical|approved) ;; *) echo "usage: gate.sh technical|approved [--ledgers-only]"; exit 2;; esac
 [ $# -le 2 ] || { echo "usage: gate.sh technical|approved [--ledgers-only]"; exit 2; }
@@ -35,7 +36,8 @@ if [ "$PARTIAL" = partial ]; then
   [ -n "${FLOWTRACT_BASELINES:-}" ] && [ "$(cd "$BL" 2>/dev/null && pwd -P)" != "$(cd baselines && pwd -P)" ] \
     || { echo "gate.sh --ledgers-only refuses the repository baselines"; exit 2; }
 fi
-TMP="${FLOWTRACT_GATE_TMP:-${TMPDIR:-/tmp}/flowtract-gate}"; mkdir -p "$TMP" || exit 2
+scratch_tmp "${FLOWTRACT_GATE_TMP:-}" "${TMPDIR:-/tmp}/flowtract-gate"
+scratch_claim "$SCRATCH_DIR" "$SCRATCH_HOW" || exit 2; TMP="$SCRATCH_DIR"
 R="$TMP/results"; rm -rf "$R"; mkdir -p "$R" || exit 2   # never evaluate results of an earlier run
 run() { # name command... -> $R/name.out, $R/name.rc
   local name="$1"; shift

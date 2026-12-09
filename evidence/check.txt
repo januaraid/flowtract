@@ -1,4 +1,4 @@
-# bash formal/scripts/verify.sh phase <tmp>   (exit 3 = technical pass, approvals pending) (2026-12-10, F0.1; local paths removed)
+# bash formal/scripts/verify.sh phase <tmp>   (exit 0 = technical pass and approvals complete) (2026-12-10, F0/F0.1 completion after owner approvals A01-A04; local paths removed)
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
@@ -10,49 +10,49 @@ Flowtract root and current modules import no Flowtract.Regression module
 == clean
 removed .lake/build (no build cache)
 == build
-✔ [2/82] Built FlowtractTools.Sha256 (544ms)
-✔ [4/82] Built FlowtractTools.Sha256:c.o (221ms)
-✔ [5/82] Built Flowtract.Core.Outcome (919ms)
-✔ [7/82] Built Flowtract.Sql.Value (919ms)
-✔ [9/82] Built Flowtract.Dependency (919ms)
-✔ [11/82] Built Flowtract.Verdict (919ms)
-✔ [13/82] Built Flowtract.Regression.V03 (919ms)
-✔ [15/82] Built Flowtract.Regression.V04 (968ms)
-✔ [17/82] Built FlowtractTools.Sha256:dynlib (202ms)
-✔ [18/82] Built Flowtract.Identity (785ms)
-✔ [20/82] Built Flowtract.Core.Examples (1000ms)
-✔ [22/82] Built Flowtract.Sql.Source (1.0s)
-✔ [24/82] Built Flowtract.Sql.IR (1.0s)
-✔ [26/82] Built Flowtract.Delta (1.0s)
-✔ [28/82] Built Flowtract.Lifecycle (1000ms)
-✔ [30/82] Built Flowtract.TestReplacement (1.0s)
-✔ [32/82] Built FlowtractTools.Fingerprint (1.5s)
-✔ [34/82] Built Flowtract.Repository (899ms)
-✔ [36/82] Built Flowtract.Sql.Lowering (869ms)
-✔ [38/82] Built Flowtract.Sql.Exact (836ms)
-✔ [40/82] Built Flowtract.Assumption (835ms)
-✔ [42/82] Built FlowtractTools.Fingerprint:c.o (378ms)
-✔ [43/82] Built FlowtractTools.Fingerprint:dynlib (188ms)
-✔ [44/82] Built Flowtract.Sql.Examples (1.4s)
-✔ [46/82] Built Flowtract.Pipeline (1.4s)
-✔ [48/82] Built Flowtract.Regression.V05 (1.4s)
-✔ [50/82] Built Flowtract.Obligation (537ms)
+✔ [2/82] Built FlowtractTools.Sha256 (599ms)
+✔ [4/82] Built FlowtractTools.Sha256:c.o (217ms)
+✔ [5/82] Built Flowtract.Core.Outcome (944ms)
+✔ [7/82] Built Flowtract.Sql.Value (947ms)
+✔ [9/82] Built Flowtract.Dependency (947ms)
+✔ [11/82] Built Flowtract.Verdict (946ms)
+✔ [13/82] Built Flowtract.Regression.V03 (946ms)
+✔ [15/82] Built Flowtract.Regression.V04 (995ms)
+✔ [17/82] Built FlowtractTools.Sha256:dynlib (227ms)
+✔ [18/82] Built Flowtract.Core.Examples (831ms)
+✔ [20/82] Built Flowtract.Sql.Source (852ms)
+✔ [22/82] Built Flowtract.Sql.IR (834ms)
+✔ [24/82] Built Flowtract.Delta (831ms)
+✔ [26/82] Built Flowtract.Identity (835ms)
+✔ [28/82] Built Flowtract.Lifecycle (830ms)
+✔ [30/82] Built Flowtract.TestReplacement (831ms)
+✔ [32/82] Built Flowtract.Repository (692ms)
+✔ [34/82] Built FlowtractTools.Fingerprint (1.6s)
+✔ [36/82] Built Flowtract.Sql.Lowering (867ms)
+✔ [38/82] Built Flowtract.Sql.Exact (834ms)
+✔ [40/82] Built Flowtract.Assumption (834ms)
+✔ [42/82] Built FlowtractTools.Fingerprint:c.o (365ms)
+✔ [43/82] Built FlowtractTools.Fingerprint:dynlib (229ms)
+✔ [44/82] Built Flowtract.Sql.Examples (1.2s)
+✔ [46/82] Built Flowtract.Pipeline (1.2s)
+✔ [48/82] Built Flowtract.Regression.V05 (1.2s)
+✔ [50/82] Built Flowtract.Obligation (460ms)
 ✔ [52/82] Built FlowtractTools.Ledger (1.7s)
-✔ [54/82] Built FlowtractTools.Bridge (1.9s)
-✔ [56/82] Built FlowtractTools.Ledger:c.o (353ms)
-✔ [57/82] Built FlowtractTools.Ledger:dynlib (185ms)
-✔ [58/82] Built FlowtractTools.Bridge:c.o (971ms)
-✔ [59/82] Built Flowtract.Gate (1.2s)
-✔ [61/82] Built FlowtractTools.Bridge:dynlib (180ms)
-✔ [62/82] Built Flowtract.TrustBoundary (905ms)
-✔ [64/82] Built Flowtract.Obligations (907ms)
-✔ [66/82] Built Flowtract.Regression.Fixtures (928ms)
-✔ [68/82] Built FlowtractTools (1.2s)
-✔ [71/82] Built Flowtract (393ms)
-✔ [74/82] Built Flowtract.Regression.RV (738ms)
-✔ [76/82] Built Flowtract.Regression.RV2 (745ms)
-✔ [78/82] Built Flowtract.Regression.RV3 (826ms)
-✔ [80/82] Built FlowtractRegression (355ms)
+✔ [54/82] Built FlowtractTools.Bridge (1.8s)
+✔ [56/82] Built FlowtractTools.Ledger:c.o (373ms)
+✔ [57/82] Built FlowtractTools.Ledger:dynlib (196ms)
+✔ [58/82] Built Flowtract.Gate (1.3s)
+✔ [60/82] Built FlowtractTools.Bridge:c.o (1.0s)
+✔ [61/82] Built FlowtractTools.Bridge:dynlib (194ms)
+✔ [62/82] Built Flowtract.TrustBoundary (911ms)
+✔ [64/82] Built Flowtract.Obligations (916ms)
+✔ [66/82] Built Flowtract.Regression.Fixtures (944ms)
+✔ [68/82] Built Flowtract (400ms)
+✔ [71/82] Built Flowtract.Regression.RV (768ms)
+✔ [73/82] Built FlowtractTools (1.2s)
+✔ [76/82] Built Flowtract.Regression.RV2 (769ms)
+✔ [78/82] Built Flowtract.Regression.RV3 (849ms)
+✔ [80/82] Built FlowtractRegression (371ms)
 Build completed successfully (82 jobs).
 == hash-tests
 sha256 vectors 5, mismatches 0
@@ -69,15 +69,15 @@ formal/baselines/registry.tsv: 1 commits checked, append-only
 formal/baselines/approvals.tsv: 1 commits checked, append-only
 formal/baselines/changes.tsv: 3 commits checked, append-only
 formal/obligations/evidence.tsv: 1 commits checked, append-only
-formal/obligations/exemptions.tsv: 1 commits checked, append-only
+formal/obligations/exemptions.tsv: 2 commits checked, append-only
 == property-check
-baseline v0.6 (311 entries, PENDING): unchanged 311, bridged 0, retired 0, new 12, violations 0
+baseline v0.6 (311 entries, approved): unchanged 311, bridged 0, retired 0, new 12, violations 0
 TECHNICAL: PASS
-APPROVAL: PENDING 1
+APPROVAL: COMPLETE
 == obligation-check
 obligations 29, classes [(registered, 28), (generated, 1271), (predicate, 60), (internal, 8), (exempt, 106), (type, 90)], unregistered 0, exemptions 111, evidence 0, status [(Flowtract.Obligations.Status.open, 29)], external obligations 5 (unverified), violations 0
 TECHNICAL: PASS
-APPROVAL: PENDING 110
+APPROVAL: COMPLETE
 PRODUCT CORRECTNESS: NOT ESTABLISHED (local obligation proofs only; external obligations unverified; final integration F6 not done)
 == baseline-reproduction
 baseline v0.6: source commit 8529857021d136a6b772866ffc8109318aa09ff3
@@ -100,7 +100,12 @@ need	Flowtract.Regression.V04	657	219
 need	Flowtract.Regression.V03	579	192
 FROZEN CHECK: PASS
 == native-differential
-PropertyBaseline, PropertyCheck, ObligationCheck, Sha256Test, SerTest: native output identical to the interpreter
+  PropertyBaseline: interpreter exit 0, native exit 0
+  Sha256Test: interpreter exit 0, native exit 0
+  SerTest: interpreter exit 0, native exit 0
+  PropertyCheck: interpreter exit 0, native exit 0
+  ObligationCheck: interpreter exit 0, native exit 0
+PropertyBaseline, PropertyCheck, ObligationCheck, Sha256Test, SerTest: native output and exit code identical to the interpreter
 == controls
 == F0-RV-01 / RV-12 baseline authenticity, completeness and the approval gate
 PASS P01a (exit 0): unapproved genesis: technical pass, reported PENDING
@@ -228,7 +233,12 @@ PASS N15a (exit 1): a declaration absent from the source commit is rejected
 PASS N15b (exit 1): a changed frozen definition (still elaborating) is rejected
 PASS N15c (exit 1): a frozen module missing from the manifest
 PASS N15d (exit 1): a frozen module bound to the wrong source commit
-== controls: 112 cases, 0 failed
+== F0.1 follow-up: scratch directories are never deleted blindly (scripts/lib/scratch.sh)
+PASS N16a (exit 2): verify.sh refuses an existing non-empty directory without the marker
+PASS N16b (exit 2): gate.sh refuses the same directory
+PASS N16c (exit 2): BaselineReproduce.sh refuses the same directory
+PASS P16 (exit 0): a new directory is claimed, marked and may then be emptied
+== controls: 116 cases, 0 failed
 == before-controls
 ACCEPTED-BEFORE B00 (exit 0): sanity: unmodified tree passes
 == F0-RV-01 (before)
@@ -263,32 +273,33 @@ ACCEPTED-BEFORE B11b (exit 0): duplicate tool pin is not rejected (no error; exi
 == before2: 8 cases, 0 unexpected
 == gate
 TECHNICAL: PASS
-APPROVAL: PENDING 111
-GATE approved: BLOCKED, 111 approvals pending (exit 3)
+APPROVAL: COMPLETE
+GATE approved: PASS (exit 0)
 == summary (phase)
-stage                  result  seconds
-versions               pass    0
-forbidden-tokens       pass    0
-separation             pass    0
-clean                  pass    0
-build                  pass    10
-hash-tests             pass    5
-axiom-audit            pass    1
-negative-control       pass    2
-rv-regression          pass    0
-ledger-history         pass    1
-property-check         pass    3
-obligation-check       pass    3
-baseline-reproduction  pass    8
-leanchecker            pass    31
-nanoda                 pass    35
-frozen-check           pass    23
-native-differential    pass    82
-controls               pass    636
-before-controls        pass    76
-before2-controls       pass    279
-gate                   pass    0
+stage                  result  exit  seconds
+versions               pass    0     0
+forbidden-tokens       pass    0     0
+separation             pass    0     0
+clean                  pass    0     0
+build                  pass    0     9
+hash-tests             pass    0     6
+axiom-audit            pass    0     1
+negative-control       pass    0     2
+rv-regression          pass    0     0
+ledger-history         pass    0     1
+property-check         pass    0     3
+obligation-check       pass    0     3
+baseline-reproduction  pass    0     8
+leanchecker            pass    0     32
+nanoda                 pass    0     35
+frozen-check           pass    0     24
+native-differential    pass    0     82
+controls               pass    0     656
+before-controls        pass    0     77
+before2-controls       pass    0     282
+gate                   pass    0     1
 COVERAGE phase: clean build (no build cache) + every commit stage + frozen-copy check against the
   Git source commits (rebuilding them) + native/interpreted differential + before-fix controls +
   approved gate on this run's results. Exit 0 only if the approved gate passes.
-VERIFY phase: TECHNICAL PASS, APPROVALS PENDING (exit 3)
+VERIFY phase: PASS, approved gate passed (exit 0)
+VERIFY EXIT CODE: 0

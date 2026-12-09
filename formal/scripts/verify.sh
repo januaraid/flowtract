@@ -21,21 +21,29 @@ FORMAL="$(pwd)"
 export PATH="$HOME/.elan/bin:$PATH"
 source scripts/lib/ftool.sh
 source scripts/lib/gate_eval.sh
+source scripts/lib/scratch.sh
 MODE="${1:-}"
 case "$MODE" in daily|commit|phase) ;; *) echo "usage: verify.sh daily|commit|phase [tmpdir]"; exit 2;; esac
-TMP="${2:-${TMPDIR:-/tmp}/flowtract-verify-$MODE}"
-rm -rf "$TMP"; mkdir -p "$TMP" || exit 2
+# The scratch directory is emptied, but only if it is new, empty or already marked as a
+# Flowtract scratch directory (scripts/lib/scratch.sh); any other existing directory is refused.
+scratch_tmp "${2:-}" "${TMPDIR:-/tmp}/flowtract-verify-$MODE"; TMP="$SCRATCH_DIR"
+scratch_reset "$TMP" "$SCRATCH_HOW" || exit 2
 R="$TMP/results"; mkdir -p "$R"
 mp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
-SUMMARY="$TMP/stages.tsv"; printf 'stage\tresult\tseconds\n' > "$SUMMARY"
+SUMMARY="$TMP/stages.tsv"; printf 'stage\tresult\texit\tseconds\n' > "$SUMMARY"
 FAILED=0
-stage() { # name function -> runs the function, records result and wall time; stops on failure
-  local name="$1" fn="$2" t0 rc
+stage() { # name function -> runs the function, records result, exact exit code and wall time; stops on failure
+  local name="$1" fn="$2" t0 rc res
   echo "== $name"
   t0=$SECONDS
   "$fn"; rc=$?
-  printf '%s\t%s\t%s\n' "$name" "$([ $rc = 0 ] && echo pass || echo "FAIL($rc)")" "$((SECONDS - t0))" >> "$SUMMARY"
-  if [ $rc != 0 ]; then echo "STAGE FAILED: $name (exit $rc)"; FAILED=1; finish; fi
+  # The exit code is recorded as it is. Only the approved gate may end with 3 (technical pass,
+  # approvals pending): that is recorded as `pending`, never as `pass`, and is not a failure.
+  if [ "$rc" = 0 ]; then res=pass
+  elif [ "$name" = gate ] && [ "$MODE" = phase ] && [ "$rc" = 3 ]; then res=pending
+  else res=FAIL; fi
+  printf '%s\t%s\t%s\t%s\n' "$name" "$res" "$rc" "$((SECONDS - t0))" >> "$SUMMARY"
+  if [ "$res" = FAIL ]; then echo "STAGE FAILED: $name (exit $rc)"; FAILED=1; finish; fi
 }
 record() { # name command... -> $R/name.out, $R/name.rc, returns the exit code
   local name="$1"; shift
@@ -108,20 +116,26 @@ s_nanoda() {
 s_frozen() { bash scripts/FrozenCheck.sh "$TMP/frozen"; }
 s_native_diff() {
   # The native tooling must be byte-identical to the interpreted reference (OPT-05).
-  local f rc=0
-  FLOWTRACT_NATIVE=0 lake env lean scripts/PropertyBaseline.lean > "$TMP/bl-interp.tsv" 2>&1 || rc=1
-  ftool scripts/PropertyBaseline.lean > "$TMP/bl-native.tsv" 2>&1 || rc=1
-  FLOWTRACT_NATIVE=0 lake env lean scripts/PropertyCheck.lean > "$TMP/pc-interp.txt" 2>&1
-  FLOWTRACT_NATIVE=0 lake env lean scripts/ObligationCheck.lean > "$TMP/oc-interp.txt" 2>&1
-  for f in Sha256Test SerTest; do
-    FLOWTRACT_NATIVE=0 lake env lean "scripts/$f.lean" > "$TMP/$f-interp.txt" 2>&1 || rc=1
-    ftool "scripts/$f.lean" > "$TMP/$f-native.txt" 2>&1 || rc=1
-    cmp "$TMP/$f-interp.txt" "$TMP/$f-native.txt" || rc=1
+  # Both the output and the exit code are compared; the reference run must itself exit 0.
+  local f rc=0 ri rn D="$TMP/native-diff"
+  mkdir -p "$D"
+  same() { # label interpOut interpRc nativeOut nativeRc
+    if ! cmp "$2" "$4"; then echo "native differential: $1 output differs"; rc=1; fi
+    if [ "$3" != "$5" ]; then echo "native differential: $1 exit code differs (interpreter $3, native $5)"; rc=1; fi
+    if [ "$3" != 0 ]; then echo "native differential: $1 interpreter exit $3"; rc=1; fi
+    echo "  $1: interpreter exit $3, native exit $5"
+  }
+  for f in PropertyBaseline Sha256Test SerTest; do
+    FLOWTRACT_NATIVE=0 lake env lean "scripts/$f.lean" > "$D/$f-interp.txt" 2>&1; ri=$?
+    ftool "scripts/$f.lean" > "$D/$f-native.txt" 2>&1; rn=$?
+    same "$f" "$D/$f-interp.txt" "$ri" "$D/$f-native.txt" "$rn"
   done
-  cmp "$TMP/bl-interp.tsv" "$TMP/bl-native.tsv" || rc=1
-  cmp "$TMP/pc-interp.txt" "$R/pc.out" || rc=1
-  cmp "$TMP/oc-interp.txt" "$R/oc.out" || rc=1
-  [ $rc = 0 ] && echo "PropertyBaseline, PropertyCheck, ObligationCheck, Sha256Test, SerTest: native output identical to the interpreter"
+  # the native results of this run (property-check and obligation-check stages) are the ones the gate evaluates
+  FLOWTRACT_NATIVE=0 lake env lean scripts/PropertyCheck.lean > "$D/pc-interp.txt" 2>&1; ri=$?
+  same PropertyCheck "$D/pc-interp.txt" "$ri" "$R/pc.out" "$(tr -d ' \r\n' < "$R/pc.rc")"
+  FLOWTRACT_NATIVE=0 lake env lean scripts/ObligationCheck.lean > "$D/oc-interp.txt" 2>&1; ri=$?
+  same ObligationCheck "$D/oc-interp.txt" "$ri" "$R/oc.out" "$(tr -d ' \r\n' < "$R/oc.rc")"
+  [ $rc = 0 ] && echo "PropertyBaseline, PropertyCheck, ObligationCheck, Sha256Test, SerTest: native output and exit code identical to the interpreter"
   return $rc
 }
 s_controls() { bash scripts/controls/run.sh "$TMP/controls" > "$TMP/controls.txt" 2>&1; local rc=$?
@@ -130,12 +144,12 @@ s_before() { bash scripts/controls/before.sh "$TMP/before" > "$TMP/before.txt" 2
   grep -E "^(ACCEPTED-BEFORE|UNEXPECTED|== )" "$TMP/before.txt"; return $rc; }
 s_before2() { bash scripts/controls/before2.sh "$TMP/before2" > "$TMP/before2.txt" 2>&1; local rc=$?
   grep -E "^(ACCEPTED-BEFORE|UNEXPECTED|== )" "$TMP/before2.txt"; return $rc; }
-GATE_RC=0
+GATE_RC=1
 s_gate() {
   local gm=technical; [ "$MODE" = phase ] && gm=approved
   gate_eval "$gm" "$R" baselines/registry.tsv > "$TMP/gate.txt"; GATE_RC=$?
   cat "$TMP/gate.txt" | grep -vE '^  pending'
-  [ $GATE_RC = 0 ] || [ $GATE_RC = 3 ]
+  return $GATE_RC
 }
 
 coverage() {
@@ -169,10 +183,16 @@ EOF
 finish() {
   echo "== summary ($MODE)"; column -t -s $'\t' "$SUMMARY" 2>/dev/null || cat "$SUMMARY"
   coverage
-  if [ "$FAILED" != 0 ]; then echo "VERIFY $MODE: TECHNICAL FAILURE (exit 1)"; exit 1; fi
-  if [ "$MODE" = phase ] && [ "$GATE_RC" = 3 ]; then echo "VERIFY phase: TECHNICAL PASS, APPROVALS PENDING (exit 3)"; exit 3; fi
-  if [ "$MODE" = phase ]; then echo "VERIFY phase: PASS, approved gate passed (exit 0)"; exit 0; fi
-  echo "VERIFY $MODE: TECHNICAL PASS for the coverage above (exit 0; partial, not an approval)"; exit 0
+  local ec=0
+  if [ "$FAILED" != 0 ]; then echo "VERIFY $MODE: TECHNICAL FAILURE (exit 1)"; ec=1
+  elif [ "$MODE" = phase ] && [ "$GATE_RC" = 3 ]; then echo "VERIFY phase: TECHNICAL PASS, APPROVALS PENDING (exit 3)"; ec=3
+  elif [ "$MODE" = phase ] && [ "$GATE_RC" = 0 ]; then echo "VERIFY phase: PASS, approved gate passed (exit 0)"
+  elif [ "$MODE" = phase ]; then echo "VERIFY phase: TECHNICAL FAILURE (gate exit $GATE_RC; exit 1)"; ec=1
+  else echo "VERIFY $MODE: TECHNICAL PASS for the coverage above (exit 0; partial, not an approval)"; fi
+  # the exit code of this run, recorded exactly (also for callers that only keep the output)
+  echo "$ec" > "$TMP/exit-code"
+  echo "VERIFY EXIT CODE: $ec"
+  exit "$ec"
 }
 
 stage versions s_versions
