@@ -1,0 +1,11 @@
+baseline v0.6.tsv: unchanged 311, changed-with-record 0, new 10, violations 0
+new: Flowtract.Obligations.AssuranceLevel.ofNat_ctorIdx
+new: Flowtract.Obligations.Form.ofNat_ctorIdx
+new: Flowtract.Obligations.Status.ofNat_ctorIdx
+new: Flowtract.Obligations.gate_refines_sound
+new: Flowtract.Obligations.ids_unique
+new: Flowtract.Obligations.registered
+new: Flowtract.Obligations.releaseGate_refines_sound
+new: Flowtract.Obligations.stale_never_proves
+new: Flowtract.Obligations.status_proved_iff
+new: Flowtract.Obligations.tests_never_prove

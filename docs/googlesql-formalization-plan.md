@@ -8,6 +8,15 @@
 - **標準関数:** 公式の全関数表に **417 件・37 カテゴリ**ある。
 - **ML・AI 関数:** 全関数表には含まれない。公式リファレンスのナビゲーションから **92 件**（`ML.*` 67、`AI.*` 25）を抽出した。
 - **未取得の情報:** UDF・リモート関数・テーブル関数のページは今回の取得 URL では本文を得られなかった（別パスにあるとみられる）。これらは DDL ページの `CREATE FUNCTION` / `CREATE AGGREGATE FUNCTION`（SQL / JavaScript）/ `CREATE TABLE FUNCTION` の節で存在を確認した。Python UDF などそれ以外の UDF 種別の有無は**要確認**とし、推測で一覧に加えていない。
+- **追加調査（2026-12-09、統合計画レビュー指摘に基づく）:** `docs/user-defined-functions`、`user-defined-functions-python`、`remote-functions`、`table-functions`、`user-defined-aggregates`、`search-intro`、`vector-search-intro`、`vector-search`、`vector-index`、`text-analysis-search`、`reference/standard-sql/search_functions` の本文を取得した。確認した事実:
+  - UDF の種別は SQL UDF、JavaScript UDF、**Python UDF（Preview）**、リモート関数、SQL / JavaScript の集約 UDF（UDAF）、テーブル関数（TVF）。§0 で「要確認」とした Python UDF は公式に存在する。
+  - 永続 UDF はデータを変更できず、外部システムとも通信できない（公式の制限事項）。
+  - JavaScript UDF はサンドボックスで実行され、タイムアウトし得る。ビット演算は上位 32 ビットのみを扱う。
+  - Python UDF の戻り値は「常に非決定的と仮定」され、結果はキャッシュされない。外部サービスの呼び出しも可能。
+  - リモート関数は Cloud Run 等のエンドポイントで実行され、BigQuery が**再試行することがある**（冪等性が契約上の論点になる）。タイムアウトし得る。
+  - `VECTOR_SEARCH` は `top_k`、`distance_type`（EUCLIDEAN / COSINE / DOT_PRODUCT）、`options`（`use_brute_force`、`fraction_lists_to_search` など）を取る。ベクトル索引を使う場合は近似最近傍探索（ANN。再現率は索引設定に依存）で、`use_brute_force` を指定した場合、または使える索引がない場合は総当たりの厳密探索になる。
+  - 継続クエリ（continuous queries）という実行方式がある（SQL UDF のみ使用可）。
+- **網羅性の確認と残り:** 関数は公式全関数表の全 417 件（同ページは「GoogleSQL for BigQuery がサポートする全関数」と記載）と、ML / AI 関数ナビゲーションの全 92 件を付録に収録した。UDF 種別・実行方式・検索とベクトルの機能区分は、上記の追加調査で公式資料により確認した。**残る確認範囲:** BigQuery ML の文（CREATE MODEL、EXPORT MODEL など ML 用 DDL）と、ML / AI 関数ごとのリファレンス本文は未取得である。これらは G8（外部契約の登録）の着手時に取得し、関数単位で契約項目を確定する。
 - **注意:** 本書の「意味論の分類」は公式ドキュメントの記述に基づく**暫定判断**である。各関数の正式な分類は、レジストリへの登録時に該当節を根拠として確定する（§4 の `basis`）。
 
 ## 1. GoogleSQL の網羅的な機能一覧
@@ -251,18 +260,19 @@ structure SupportRecord where
 | SQL テーブル関数 | 本体クエリを L2 で形式化する | 同上 |
 | JavaScript UDF | ECMAScript の意味論を形式化する選択肢もあるが規模が大きい。当面は承認済み外部契約とする（決定性・型・NULL・例外の扱いを契約に記述） | 契約が承認済みなら契約ベース。なければ UNSUPPORTED |
 | リモート関数 | 承認済み外部契約（エンドポイントの挙動、決定性、障害時の扱い） | 同上 |
-| その他の UDF 種別 | 公式仕様で存在を確認してから分類する（§0） | 未確認の間は UNSUPPORTED |
+| Python UDF | 公式に常に非決定的と仮定される。承認済み外部契約（決定性を主張しない許容出力の関係）とする | 契約が承認済みなら契約ベース。なければ UNSUPPORTED |
+| SQL / JavaScript UDAF | SQL は本体を集約の意味論で形式化、JavaScript は契約 | SQL UDF・JavaScript UDF に準じる |
 
 ## 5. 外部契約が必要な機能とその理由
 | 機能 | 理由 | 契約に書くべき内容 |
 |---|---|---|
 | ML.*（67）・AI.*（25） | 学習済みモデル・生成 AI の出力は公開仕様から決まらない。モデル版・プロンプト・外部エンドポイントに依存し、非決定的 | 入出力の型と形状、NULL・エラー時の挙動、決定性の有無、モデル識別子の固定、ゲートで保証しない性質（出力内容の正しさ）の明記 |
-| リモート関数・JavaScript UDF | 本体が BigQuery の外、または JavaScript エンジンで実行される | 同上と、承認者・版 |
+| リモート関数・JavaScript UDF・Python UDF | 本体が BigQuery の外、JavaScript エンジン、または Python 実行環境で実行される。Python UDF は公式に常に非決定的と仮定される。リモート関数は再試行され得る | 同上と、承認者・版、冪等性（リモート）、タイムアウト時の挙動 |
 | EXTERNAL_QUERY・外部表・OBJ.*・EXTERNAL_OBJECT_TRANSFORM | 外部 DB・オブジェクトストレージの内容と挙動 | 参照時点の固定（snapshot）、スキーマ、失敗時の挙動 |
 | AEAD・DLP・鍵関数 | 暗号ライブラリ・鍵管理（KMS）に依存し、鍵は外部の秘密 | 復号∘暗号化＝恒等（同じ鍵）、DETERMINISTIC_* の決定性、鍵が不正なときの失敗 |
 | 圧縮（ZSTD） | 圧縮形式は外部標準 | 展開∘圧縮＝恒等、出力型 |
 | 地理空間（数値結果を返す関数） | 計算は S2 ライブラリに依存し、浮動小数点の結果を公開仕様は一意に定めない | 述語の意味（公開仕様の範囲）と許容誤差。仕様にない誤差限界は仮定しない |
-| SEARCH・VECTOR_SEARCH（索引利用）・テキスト分析 | 索引・アナライザーの挙動、近似最近傍探索 | 返す行の型と件数の上限、完全探索との関係として公式が述べる範囲 |
+| SEARCH・VECTOR_SEARCH（索引利用＝ANN）・テキスト分析 | 索引・アナライザーの挙動、近似最近傍探索（再現率は索引設定に依存） | 返す行の型と件数の上限（`top_k`）、総当たり探索との関係として公式が述べる範囲。**総当たり（`use_brute_force`）の VECTOR_SEARCH は契約不要で、距離関数と top-k（同距離は関係）として完全意味論で形式化できる** |
 | 差分プライバシー | 出力はノイズ付き。プライバシー保証は機能的な正しさとは別 | 許容出力の関係（公式記載の範囲）、プライバシー予算はゲートの対象外であることの明記 |
 | 近似集約・HLL・KLL | 公式に誤差限界の記載がない、または限定的 | 公式記載の保証のみ |
 

@@ -1,0 +1,25 @@
+obligations 24, required refs 23, unregistered 0, status [(Flowtract.Obligations.Status.open, 24)]
+OBL-GATE-001	Flowtract.gate	Flowtract.Obligations.Form.refines	F0	2bbb82af20a53946	Flowtract.Obligations.Status.open
+OBL-GATE-002	Flowtract.releaseGate	Flowtract.Obligations.Form.refines	F0	f580fdb76dedd145	Flowtract.Obligations.Status.open
+OBL-VERDICT-001	Flowtract.classify	Flowtract.Obligations.Form.refines	F0	480211f7c7739e42	Flowtract.Obligations.Status.open
+OBL-VERDICT-002	Flowtract.observeWith	Flowtract.Obligations.Form.refines	F0	04ba306a5ca2f650	Flowtract.Obligations.Status.open
+OBL-VERDICT-003	Flowtract.satResult	Flowtract.Obligations.Form.refines	F0	3a787501a2d11ce2	Flowtract.Obligations.Status.open
+OBL-GOAL-001	Flowtract.genGoal	Flowtract.Obligations.Form.refines	F0	e739f7b62b92396a	Flowtract.Obligations.Status.open
+OBL-GOAL-002	Flowtract.genPresGoal	Flowtract.Obligations.Form.refines	F0	23b7cdbd1a5a8274	Flowtract.Obligations.Status.open
+OBL-DAG-001	Flowtract.Dependency.checkClosure	Flowtract.Obligations.Form.refines	F0	42cf492125858db6	Flowtract.Obligations.Status.open
+OBL-DAG-002	Flowtract.Dependency.closureIdentity	Flowtract.Obligations.Form.refines	F0	74171fc08a017186	Flowtract.Obligations.Status.open
+OBL-DAG-003	Flowtract.versionOk	Flowtract.Obligations.Form.refines	F0	34822b18323e98ad	Flowtract.Obligations.Status.open
+OBL-REQ-001	Flowtract.requirementsOk	Flowtract.Obligations.Form.refines	F0	6f961219b6bfe5c3	Flowtract.Obligations.Status.open
+OBL-REQ-002	Flowtract.Repository.checkTransition	Flowtract.Obligations.Form.refines	F0	8bf14b45e62bfe9a	Flowtract.Obligations.Status.open
+OBL-REQ-003	Flowtract.Repository.deltaEntries	Flowtract.Obligations.Form.refines	F0	4acd9be3630ad948	Flowtract.Obligations.Status.open
+OBL-SQL-001	Flowtract.Sql.lowerQ	Flowtract.Obligations.Form.refines	F0	710918b563748fbc	Flowtract.Obligations.Status.open
+OBL-SQL-002	Flowtract.Pipeline.lowerDag	Flowtract.Obligations.Form.refines	F0	71b63a9159cca3a4	Flowtract.Obligations.Status.open
+OBL-SQL-003	Flowtract.ValidatorSound	Flowtract.Obligations.Form.soundFor	F0	cfb7b2bb0ad5d9b4	Flowtract.Obligations.Status.open
+OBL-SQL-004	Flowtract.Pipeline.exactDag	Flowtract.Obligations.Form.refines	F0	b1adc9edd9284e72	Flowtract.Obligations.Status.open
+OBL-SQL-005	Flowtract.exactOk	Flowtract.Obligations.Form.refines	F0	ae7da642386addd4	Flowtract.Obligations.Status.open
+OBL-SQL-006	Flowtract.Pipeline.pipelineNodes	Flowtract.Obligations.Form.refines	F0	5ab8426776aaf591	Flowtract.Obligations.Status.open
+OBL-DELTA-001	Flowtract.coverageGaps	Flowtract.Obligations.Form.refines	F0	be1b9aa5355d74b5	Flowtract.Obligations.Status.open
+OBL-REL-001	Flowtract.snapshotOk	Flowtract.Obligations.Form.refines	F0	a9c6a8abddaf4bbe	Flowtract.Obligations.Status.open
+OBL-REL-002	Flowtract.checkRel	Flowtract.Obligations.Form.refines	F0	82363dac984ee48d	Flowtract.Obligations.Status.open
+OBL-REL-003	Flowtract.policyOk	Flowtract.Obligations.Form.refines	F0	d6930912451e1fb0	Flowtract.Obligations.Status.open
+OBL-REUSE-001	Flowtract.reusable	Flowtract.Obligations.Form.refines	F0	66801a2b88e1d7f5	Flowtract.Obligations.Status.open

@@ -22,10 +22,17 @@ fi
 echo "none"
 
 echo "== lake build (warningAsError = true)"
-lake build
+lake build Flowtract FlowtractTools
 
 echo "== axiom audit"
 lake env lean scripts/AxiomAudit.lean | tail -1
+
+echo "== property preservation check (baseline: $(cat baselines/ACTIVE))"
+lake env lean scripts/PropertyCheck.lean | grep -E "baseline " || true
+lake env lean scripts/PropertyCheck.lean > /dev/null
+
+echo "== Rust obligation catalog check"
+lake env lean scripts/ObligationCheck.lean 2>&1 | grep -E "obligations [0-9]"
 
 echo "== leanchecker --fresh (kernel replay incl. imports)"
 lake env leanchecker --fresh Flowtract

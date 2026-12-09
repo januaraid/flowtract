@@ -15,6 +15,7 @@ import Flowtract.Repository
 import Flowtract.TrustBoundary
 import Flowtract.Pipeline
 import Flowtract.Obligation
+import Flowtract.Obligations
 import Flowtract.Regression.V03
 import Flowtract.Regression.RV
 import Flowtract.Regression.V04

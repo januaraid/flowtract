@@ -1,0 +1,94 @@
+# Property preservation check — negative controls (F0, CP-01)
+# Run in scratch copies of formal/ (repository untouched). Local paths removed.
+
+## (i) supportedSemantics "flowtract-sem-0.6"->"0.7" (no statement changed), (ii) vacuous_of_unsatisfiable proof made to use Classical.em, (iii) theorem idContract_satisfiable deleted. Expected exit 1.
+baseline v0.6.tsv: unchanged 233, changed-with-record 0, new 0, violations 78
+scripts/PropertyCheck.lean:31:0: error: PROPERTY CHECK FAILED:
+Flowtract.Core.Examples.contradictory_vacuous: changed without record: axioms( -> Classical.choice,Quot.sound,propext) 
+Flowtract.Core.Examples.idContract_satisfiable: changed without record: missing
+Flowtract.GateValid.approved: changed without record: dependencies 
+Flowtract.GateValid.nonempty: changed without record: dependencies 
+Flowtract.GateValid.obligations: changed without record: dependencies 
+Flowtract.GateValid.preservation: changed without record: dependencies 
+Flowtract.GateValid.requirements: changed without record: dependencies 
+Flowtract.GateValid.target: changed without record: dependencies 
+Flowtract.GateValid.types: changed without record: dependencies 
+Flowtract.GateValid.version: changed without record: dependencies 
+Flowtract.GateValid.wellFormed: changed without record: dependencies 
+Flowtract.Regression.c₀_sound: changed without record: dependencies 
+Flowtract.Regression.n16_after: changed without record: dependencies 
+Flowtract.Regression.relΔ_passes: changed without record: dependencies 
+Flowtract.Regression.rel₀_passes: changed without record: dependencies 
+Flowtract.Regression.reqΔ_passes: changed without record: dependencies 
+Flowtract.Regression.req₀_passes: changed without record: dependencies 
+Flowtract.Regression.rv01_after: changed without record: dependencies 
+Flowtract.Regression.rv01_after_complete: changed without record: dependencies 
+Flowtract.Regression.rv01_equivalence: changed without record: dependencies 
+Flowtract.Regression.rv02_after: changed without record: dependencies 
+Flowtract.Regression.rv03_after: changed without record: dependencies 
+Flowtract.Regression.rv05_after: changed without record: dependencies 
+Flowtract.Regression.rv06_after: changed without record: dependencies 
+Flowtract.Regression.rv07_after: changed without record: dependencies 
+Flowtract.Regression.rv07_conflict_unsound: changed without record: dependencies 
+Flowtract.Regression.rv08_after: changed without record: dependencies 
+Flowtract.Regression.rv08_release: changed without record: dependencies 
+Flowtract.Regression.rv09_after: changed without record: dependencies 
+Flowtract.Regression.rv10_after_delta: changed without record: dependencies 
+Flowtract.Regression.rv10_after_full: changed without record: dependencies 
+Flowtract.Regression.rv11_after: changed without record: dependencies 
+Flowtract.Regression.rv12_after: changed without record: dependencies 
+Flowtract.Regression.rv12_pres_statement: changed without record: dependencies 
+Flowtract.Regression.rv13_after: changed without record: dependencies 
+Flowtract.Regression.rv14_after: changed without record: dependencies 
+Flowtract.Regression.rv14_semantic: changed without record: dependencies 
+Flowtract.Regression.rv15_after: changed without record: dependencies 
+Flowtract.Regression.rv16_after: changed without record: dependencies 
+Flowtract.Regression.rv16_semantic: changed without record: dependencies 
+Flowtract.ReleaseValid.confirmed: changed without record: dependencies 
+Flowtract.ReleaseValid.policy: changed without record: dependencies 
+Flowtract.ReleaseValid.proofGate: changed without record: dependencies 
+Flowtract.ReleaseValid.snapshot: changed without record: dependencies 
+Flowtract.baseline_mismatch_rejected: changed without record: dependencies 
+Flowtract.ciDecision_sound: changed without record: dependencies 
+Flowtract.conflicting_check_rejected: changed without record: dependencies 
+Flowtract.conflicting_evidence_rejected: changed without record: dependencies 
+Flowtract.coverage_transfer: changed without record: dependencies 
+Flowtract.duplicate_keys_rejected: changed without record: dependencies 
+Flowtract.empty_rejected: changed without record: dependencies 
+Flowtract.gate_baseline_sound: changed without record: dependencies 
+Flowtract.gate_complete: changed without record: dependencies 
+Flowtract.gate_delta_complete: changed without record: dependencies 
+Flowtract.gate_full_complete: changed without record: dependencies 
+Flowtract.gate_iff: changed without record: dependencies 
+Flowtract.gate_isSound: changed without record: dependencies 
+Flowtract.gate_real_preservation: changed without record: dependencies 
+Flowtract.gate_semantic_sound: changed without record: dependencies 
+Flowtract.gate_sound: changed without record: dependencies 
+Flowtract.gate_version_sound: changed without record: dependencies 
+Flowtract.incomplete_snapshot_rejected: changed without record: dependencies 
+Flowtract.inexact_rejected: changed without record: dependencies 
+Flowtract.missing_baseline_rejected: changed without record: dependencies 
+Flowtract.missing_policy_rejected: changed without record: dependencies 
+Flowtract.missing_preservation_rejected: changed without record: dependencies 
+Flowtract.preservationOk_iff: changed without record: dependencies 
+Flowtract.releaseGate_iff: changed without record: dependencies 
+Flowtract.releaseGate_semantic_sound: changed without record: dependencies 
+Flowtract.releaseGate_sound: changed without record: dependencies 
+Flowtract.substitution_rejected: changed without record: dependencies 
+Flowtract.type_mismatch_rejected: changed without record: dependencies 
+Flowtract.unapproved_rejected: changed without record: dependencies 
+Flowtract.unattested_residual_rejected: changed without record: dependencies 
+Flowtract.unsupported_config_rejected: changed without record: dependencies 
+Flowtract.unsupported_kind_rejected: changed without record: dependencies 
+Flowtract.vacuous_of_unsatisfiable: changed without record: axioms( -> Classical.choice,Quot.sound,propext) 
+Flowtract.versionOk_iff: changed without record: dependencies 
+
+## (iv) baseline statement fingerprint of Flowtract.gate_iff tampered. Expected exit 1.
+baseline v0.6.tsv: unchanged 310, changed-with-record 0, new 0, violations 1
+scripts/PropertyCheck.lean:31:0: error: PROPERTY CHECK FAILED:
+Flowtract.gate_iff: changed without record: statement 
+
+## (v) change record bridging gate_iff with a theorem that does not mention a frozen version. Expected exit 1.
+baseline v0.6.tsv: unchanged 310, changed-with-record 0, new 0, violations 1
+scripts/PropertyCheck.lean:31:0: error: PROPERTY CHECK FAILED:
+Flowtract.gate_iff: bridge Flowtract.gate_sound uses disallowed axioms or no frozen version
