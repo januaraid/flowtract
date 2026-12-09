@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO="${1:-$(git rev-parse --show-toplevel)}"
-FILES="formal/baselines/registry.tsv formal/baselines/approvals.tsv formal/baselines/changes.tsv formal/obligations/evidence.tsv"
+FILES="formal/baselines/registry.tsv formal/baselines/approvals.tsv formal/baselines/changes.tsv formal/obligations/evidence.tsv formal/obligations/exemptions.tsv"
 data() { grep -v '^#' | tr -d '\r' | grep -v '^[[:space:]]*$' || true; }
 # whole-line prefix: the first N lines of $2 equal $1 (N = number of lines of $1)
 isprefix() {

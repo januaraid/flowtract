@@ -163,82 +163,14 @@ def catalog : List Obligation := [
 /-- Obligation identifiers are unique. -/
 theorem ids_unique : (catalog.map (·.id)).Nodup := by decide
 
-/-! ## Exemptions (F0-RV-05): computable definitions that are not implemented in Rust
+/-! ## Exemptions (F0-RV-05, F0-RV-10)
 
-Every entry names a definition and a reason category; `ObligationCheck` rejects an entry
-that is not a computable definition of the specification, or that is registered or covered
-(stale). Whole modules may be exempted only with the categories `example` or `regression`. -/
-
-inductive ExemptReason where
-  /-- Semantics of the target engine or pipeline execution (BigQuery executes it; Flowtract
-  only reasons about it). -/
-  | referenceSemantics
-  /-- Concrete data used by examples and theorems. -/
-  | example
-  /-- Frozen copies and regression fixtures. -/
-  | regression
-  /-- Used only to state properties (projection of a model, not a product function). -/
-  | specificationOnly
-  deriving DecidableEq, Repr
-
-def exemptModules : List (Lean.Name × ExemptReason) := [
-  (`Flowtract.Core.Examples, .example),
-  (`Flowtract.Sql.Examples, .example),
-  (`Flowtract.Regression, .regression),
-  -- the obligation/evidence model itself is evaluated by the verification tooling
-  (`Flowtract.Obligations, .specificationOnly)]
-
-def exemptions : List (Lean.Name × ExemptReason) := [
-  -- execution semantics (engine side)
-  (``Flowtract.Sql.srcSem, .referenceSemantics), (``Flowtract.Sql.srcCore, .referenceSemantics),
-  (``Flowtract.Sql.runRows, .referenceSemantics), (``Flowtract.Sql.evalSelect, .referenceSemantics),
-  (``Flowtract.Sql.Query.runStrict, .referenceSemantics),
-  (``Flowtract.Sql.Query.runLenient, .referenceSemantics),
-  (``Flowtract.Sql.Expr.eval, .referenceSemantics), (``Flowtract.Sql.Expr.fails, .referenceSemantics),
-  (``Flowtract.Sql.Cond.evalStrict, .referenceSemantics),
-  (``Flowtract.Sql.Cond.evalLenient, .referenceSemantics),
-  (``Flowtract.Sql.Cond.anyErr, .referenceSemantics),
-  (``Flowtract.Sql.IR.irSem, .referenceSemantics), (``Flowtract.Sql.IR.rows, .referenceSemantics),
-  (``Flowtract.Sql.IR.project, .referenceSemantics),
-  (``Flowtract.Sql.IR.Plan.runStrict, .referenceSemantics),
-  (``Flowtract.Sql.IR.Plan.runLenient, .referenceSemantics),
-  (``Flowtract.Sql.IR.IExpr.eval, .referenceSemantics),
-  (``Flowtract.Sql.IR.IExpr.errs, .referenceSemantics),
-  (``Flowtract.Sql.IR.IPred.evalStrict, .referenceSemantics),
-  (``Flowtract.Sql.IR.IPred.evalLenient, .referenceSemantics),
-  (``Flowtract.Sql.IR.IPred.anyErr, .referenceSemantics),
-  (``Flowtract.Sql.IR.obAnd, .referenceSemantics), (``Flowtract.Sql.IR.obOr, .referenceSemantics),
-  (``Flowtract.Sql.IR.CmpOp.test, .referenceSemantics),
-  (``Flowtract.Sql.Truth.and, .referenceSemantics), (``Flowtract.Sql.Truth.or, .referenceSemantics),
-  (``Flowtract.Sql.Truth.not, .referenceSemantics),
-  (``Flowtract.Sql.int64Max, .referenceSemantics), (``Flowtract.Sql.int64Min, .referenceSemantics),
-  (``Flowtract.Sql.instDecidableInInt64, .referenceSemantics),
-  (``Flowtract.Sql.toOpt, .specificationOnly),
-  (``Flowtract.Sql.addValue, .referenceSemantics), (``Flowtract.Sql.cmpValue, .referenceSemantics),
-  (``Flowtract.Sql.bagObs, .referenceSemantics), (``Flowtract.Sql.rowResult, .referenceSemantics),
-  (``Flowtract.Pipeline.dagSem, .referenceSemantics),
-  (``Flowtract.Pipeline.runExact, .referenceSemantics),
-  (``Flowtract.Pipeline.stepExact, .referenceSemantics),
-  (``Flowtract.Pipeline.output, .referenceSemantics),
-  (``Flowtract.Pipeline.setTable, .referenceSemantics),
-  (``Flowtract.Outcome.map, .referenceSemantics),
-  (``Flowtract.Lifecycle.run, .specificationOnly),
-  (``Flowtract.presObs, .specificationOnly), (``Flowtract.project, .specificationOnly),
-  (``Flowtract.versionSem, .specificationOnly),
-  -- examples inside specification modules
-  (``Flowtract.buggy, .example), (``Flowtract.engineNew, .example), (``Flowtract.engineOld, .example),
-  (``Flowtract.idRun, .example), (``Flowtract.mayFail, .example), (``Flowtract.newPair, .example),
-  (``Flowtract.oldPair, .example), (``Flowtract.overModel, .example),
-  (``Flowtract.twoOutcomes, .example),
-  (``Flowtract.Dependency.exGraph, .example), (``Flowtract.Dependency.incSales, .example),
-  (``Flowtract.Dependency.ordersNode, .example), (``Flowtract.Dependency.salesNode, .example),
-  (``Flowtract.Dependency.selfTable, .example),
-  (``Flowtract.Pipeline.env₀, .example), (``Flowtract.Pipeline.newDag, .example),
-  (``Flowtract.Pipeline.oldDag, .example), (``Flowtract.Pipeline.qMartNew, .example),
-  (``Flowtract.Pipeline.qMartOld, .example), (``Flowtract.Pipeline.qStg, .example),
-  (``Flowtract.Repository.chg, .example), (``Flowtract.Repository.e1, .example),
-  (``Flowtract.Repository.e1', .example), (``Flowtract.Repository.e2, .example),
-  (``Flowtract.Repository.e3, .example), (``Flowtract.Repository.tr, .example)]
+Definitions that need no own obligation are recorded in the ledger
+`obligations/exemptions.tsv`, each bound to the definition's transitive fingerprint, a reason
+category and a rationale, and approved by the owner (`baselines/approvals.tsv`, kind
+`exemption`). A changed definition invalidates its exemption. Being in the dependency closure
+of a registered reference is **not** sufficient for a definition that a proven property talks
+about directly: it needs its own obligation or an approved `coveredBy` exemption. -/
 
 /-! ## External obligations (not verified here; never shown as verified) -/
 
@@ -367,6 +299,14 @@ example :
     status [⟨⟨.formalProof, b⟩, { b with tools := "tools2" }, true⟩] = .stale ∧
     status [⟨⟨.differentialTest, b⟩, b, true⟩] = .testedOnly := by
   decide
+
+/-- F0-RV-11: correctness of the Rust product is never established by this tool: local
+obligation proofs are necessary but the external obligations are outside it. -/
+def productCorrectnessEstablished (statuses : List Status) (externalVerified : Bool) : Bool :=
+  externalVerified && statuses.all (· == .proved)
+
+theorem product_not_established_without_external (statuses : List Status) :
+    productCorrectnessEstablished statuses false = false := rfl
 
 /-! ## Refinement implies the gate's soundness -/
 

@@ -1,147 +1,369 @@
-# formal: lake env lean scripts/ObligationCheck.lean (def lines = mechanical classification, F0-RV-05)
-obligations 29, definitions [(registered, 28), (generated, 1271), (predicate, 60), (covered, 43), (type, 90), (exempt, 71)], unregistered 0, exemptions 71, evidence 0, status [(Flowtract.Obligations.Status.open, 29)], external obligations 5 (unverified), violations 0
-def	Flowtract.Assumption.Assumption.checkQuery	Flowtract.Assumption	registered
-def	Flowtract.Dependency.Graph.candidates	Flowtract.Dependency	covered:OBL-GATE-001
-def	Flowtract.Dependency.Graph.find?	Flowtract.Dependency	covered:OBL-GATE-001
-def	Flowtract.Dependency.Graph.resolve	Flowtract.Dependency	covered:OBL-GATE-001
-def	Flowtract.Dependency.checkClosure	Flowtract.Dependency	registered
-def	Flowtract.Dependency.closureIdentity	Flowtract.Dependency	registered
-def	Flowtract.Dependency.exGraph	Flowtract.Dependency	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Dependency.incSales	Flowtract.Dependency	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Dependency.nodeOk	Flowtract.Dependency	covered:OBL-GATE-001
-def	Flowtract.Dependency.ordersNode	Flowtract.Dependency	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Dependency.salesNode	Flowtract.Dependency	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Dependency.selfTable	Flowtract.Dependency	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.ImplIdentity.version	Flowtract.Identity	covered:OBL-GATE-001
-def	Flowtract.Lifecycle.instDecidableAccepted	Flowtract.Lifecycle	registered
-def	Flowtract.Lifecycle.run	Flowtract.Lifecycle	exempt:Flowtract.Obligations.ExemptReason.specificationOnly
-def	Flowtract.Lifecycle.step	Flowtract.Lifecycle	registered
-def	Flowtract.ObligationKind.goalKind	Flowtract.Identity	covered:OBL-GATE-001
-def	Flowtract.Outcome.map	Flowtract.Delta	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Pipeline.Arity.set	Flowtract.Pipeline	covered:OBL-GATE-001
-def	Flowtract.Pipeline.dagSem	Flowtract.Pipeline	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Pipeline.env₀	Flowtract.Pipeline	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Pipeline.exactDag	Flowtract.Pipeline	registered
-def	Flowtract.Pipeline.lowerDag	Flowtract.Pipeline	registered
-def	Flowtract.Pipeline.newDag	Flowtract.Pipeline	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Pipeline.oldDag	Flowtract.Pipeline	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Pipeline.output	Flowtract.Pipeline	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Pipeline.pipelineNodes	Flowtract.Pipeline	registered
-def	Flowtract.Pipeline.qMartNew	Flowtract.Pipeline	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Pipeline.qMartOld	Flowtract.Pipeline	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Pipeline.qStg	Flowtract.Pipeline	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Pipeline.runExact	Flowtract.Pipeline	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Pipeline.setTable	Flowtract.Pipeline	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Pipeline.stepExact	Flowtract.Pipeline	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.PropSpec.key	Flowtract.Identity	covered:OBL-GATE-001
-def	Flowtract.Repository.checkTransition	Flowtract.Repository	registered
-def	Flowtract.Repository.chg	Flowtract.Repository	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Repository.deltaEntries	Flowtract.Repository	registered
-def	Flowtract.Repository.e1	Flowtract.Repository	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Repository.e1'	Flowtract.Repository	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Repository.e2	Flowtract.Repository	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Repository.e3	Flowtract.Repository	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.Repository.effectOk	Flowtract.Repository	covered:OBL-GATE-001
-def	Flowtract.Repository.tr	Flowtract.Repository	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.SpecIdentity.allAssumptions	Flowtract.Identity	covered:OBL-GATE-001
-def	Flowtract.SpecIdentity.approvedFor	Flowtract.Identity	covered:OBL-GATE-001
-def	Flowtract.Sql.Cond.anyErr	Flowtract.Sql.Source	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.Cond.evalLenient	Flowtract.Sql.Source	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.Cond.evalStrict	Flowtract.Sql.Source	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.Cond.okIn	Flowtract.Sql.Exact	covered:OBL-GATE-001
-def	Flowtract.Sql.Expr.eval	Flowtract.Sql.Source	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.Expr.fails	Flowtract.Sql.Source	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.Expr.okIn	Flowtract.Sql.Exact	covered:OBL-GATE-001
-def	Flowtract.Sql.IR.CmpOp.test	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.IExpr.errs	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.IExpr.eval	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.IPred.anyErr	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.IPred.evalLenient	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.IPred.evalStrict	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.Plan.runLenient	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.Plan.runStrict	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.irSem	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.obAnd	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.obOr	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.project	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.IR.rows	Flowtract.Sql.IR	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.Query.exactB	Flowtract.Sql.Exact	covered:OBL-GATE-001
-def	Flowtract.Sql.Query.runLenient	Flowtract.Sql.Source	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.Query.runStrict	Flowtract.Sql.Source	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.Truth.and	Flowtract.Sql.Value	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.Truth.not	Flowtract.Sql.Value	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.Truth.or	Flowtract.Sql.Value	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.addValue	Flowtract.Sql.Value	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.bagObs	Flowtract.Sql.Exact	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.cmpValue	Flowtract.Sql.Value	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.evalSelect	Flowtract.Sql.Source	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.instDecidableInInt64	Flowtract.Sql.Value	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.instDecidableOrderFree	Flowtract.Sql.Source	covered:OBL-GATE-001
-def	Flowtract.Sql.int64Max	Flowtract.Sql.Value	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.int64Min	Flowtract.Sql.Value	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.lowerC	Flowtract.Sql.Lowering	covered:OBL-SQL-001
-def	Flowtract.Sql.lowerCore	Flowtract.Sql.Lowering	covered:OBL-SQL-001
-def	Flowtract.Sql.lowerE	Flowtract.Sql.Lowering	covered:OBL-SQL-001
-def	Flowtract.Sql.lowerL	Flowtract.Sql.Lowering	covered:OBL-SQL-001
-def	Flowtract.Sql.lowerQ	Flowtract.Sql.Lowering	registered
-def	Flowtract.Sql.rowResult	Flowtract.Sql.Exact	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.runRows	Flowtract.Sql.Source	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.srcCore	Flowtract.Sql.Source	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.srcSem	Flowtract.Sql.Source	exempt:Flowtract.Obligations.ExemptReason.referenceSemantics
-def	Flowtract.Sql.toOpt	Flowtract.Sql.Lowering	exempt:Flowtract.Obligations.ExemptReason.specificationOnly
-def	Flowtract.Sql.truthToOB	Flowtract.Sql.Lowering	covered:OBL-SQL-001
-def	Flowtract.approvalOk	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.attBound	Flowtract.Gate	covered:OBL-GATE-002
-def	Flowtract.attPass	Flowtract.Gate	covered:OBL-GATE-002
-def	Flowtract.buggy	Flowtract.Delta	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.checkPass	Flowtract.Gate	covered:OBL-GATE-002
-def	Flowtract.checkRel	Flowtract.Gate	registered
-def	Flowtract.ciDecision	Flowtract.Gate	registered
-def	Flowtract.classify	Flowtract.Verdict	registered
-def	Flowtract.confirmedBy	Flowtract.Gate	covered:OBL-GATE-002
-def	Flowtract.coverageGaps	Flowtract.Gate	registered
-def	Flowtract.ctxDep	Flowtract.Gate	covered:OBL-GATE-002
-def	Flowtract.engineNew	Flowtract.Delta	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.engineOld	Flowtract.Delta	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.evidenceVerdict	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.exactOk	Flowtract.Gate	registered
-def	Flowtract.gate	Flowtract.Gate	registered
-def	Flowtract.genGoal	Flowtract.Identity	registered
-def	Flowtract.genPresGoal	Flowtract.Identity	registered
-def	Flowtract.idRun	Flowtract.Delta	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.instDecidableWellFormed	Flowtract.Identity	covered:OBL-GATE-001
-def	Flowtract.kernelChecked	Flowtract.Verdict	registered
-def	Flowtract.mayFail	Flowtract.Delta	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.modeReqOk	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.newPair	Flowtract.Delta	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.obligationsOk	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.observeWith	Flowtract.Gate	registered
-def	Flowtract.oldPair	Flowtract.Delta	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.orgRel	Flowtract.Gate	covered:OBL-GATE-002
-def	Flowtract.overModel	Flowtract.Delta	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.policyOk	Flowtract.Gate	registered
-def	Flowtract.presDefOk	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.presObs	Flowtract.Obligation	exempt:Flowtract.Obligations.ExemptReason.specificationOnly
-def	Flowtract.presVerdict	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.preservationOk	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.project	Flowtract.Obligation	exempt:Flowtract.Obligations.ExemptReason.specificationOnly
-def	Flowtract.provedNoConflict	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.releaseGate	Flowtract.Gate	registered
-def	Flowtract.reqTypeOk	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.requirementsOk	Flowtract.Gate	registered
-def	Flowtract.residualRel	Flowtract.Gate	covered:OBL-GATE-002
-def	Flowtract.reusable	Flowtract.Identity	registered
-def	Flowtract.sameSet	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.satResult	Flowtract.Gate	registered
-def	Flowtract.snapshotOk	Flowtract.Gate	registered
-def	Flowtract.supportedKind	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.supportedSemantics	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.targetArity	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.twoOutcomes	Flowtract.Delta	exempt:Flowtract.Obligations.ExemptReason.example
-def	Flowtract.typesOk	Flowtract.Gate	covered:OBL-GATE-001
-def	Flowtract.versionOk	Flowtract.Gate	registered
-def	Flowtract.versionSem	Flowtract.Obligation	exempt:Flowtract.Obligations.ExemptReason.specificationOnly
-def	Flowtract.withinApproved	Flowtract.Verdict	covered:OBL-GATE-001
+# formal: lake env lean scripts/ObligationCheck.lean  (2026-12-09, F0-RV-08..12 fixes; local paths removed)
+obligations 29, classes [(registered, 28), (generated, 1271), (predicate, 60), (internal, 8), (exempt, 106), (type, 90)], unregistered 0, exemptions 110, evidence 0, status [(Flowtract.Obligations.Status.open, 29)], external obligations 5 (unverified), violations 0
+TECHNICAL: PASS
+APPROVAL: PENDING 110
+pending: exemption Flowtract.Core.Examples (subject sha256 1ca3aa035a05b4e0f20c66f2971c236d18893ae770ac1238b37d2973ebfea7b2)
+pending: exemption Flowtract.Sql.Examples (subject sha256 fa923167f4c7f13f15d44177993d05e0377052a66672f83312e11191df57a6b6)
+pending: exemption Flowtract.Regression (subject sha256 bc62a85135a8bccea682b58b162fad17847cd5d276a301b603929ebc73c438d9)
+pending: exemption Flowtract.Obligations (subject sha256 ab0c578775b8debd2a98a19f542a30a77771dd27995348e98d33cd6a11ab5949)
+pending: exemption Flowtract.Sql.srcSem (subject sha256 7491ae1b3c7a4cb6c859c4158ccc7f3c11f82e3dacafed26f5a1d3dbe585f377)
+pending: exemption Flowtract.Sql.srcCore (subject sha256 ae3484d9a0f801f31a9f959beba032589e2721cccc2d41fc75d4dd2e80fb31d5)
+pending: exemption Flowtract.Sql.runRows (subject sha256 94b6af361b0de11114e43ddb5a929247c04a45e7047dac353f24389434c676b0)
+pending: exemption Flowtract.Sql.evalSelect (subject sha256 7e00e515e5e38d8b5e1428ac6a3969806af54b6b7360e2351c89c31240b0becd)
+pending: exemption Flowtract.Sql.Query.runStrict (subject sha256 a8241a72534fb44844323ba2f924fd7a47735b3aac19fa14e3737db8ce78488d)
+pending: exemption Flowtract.Sql.Query.runLenient (subject sha256 0ad5ba77bce52fa24bf8e2bc14007df22368ef17f359c22c0cb41bf8a6c81f8e)
+pending: exemption Flowtract.Sql.Expr.eval (subject sha256 b37414a16478b6aeee1c7fe89e6a1f93032ab2ccb07572e503edbc01294ec821)
+pending: exemption Flowtract.Sql.Expr.fails (subject sha256 74aa3ef2f4f4b0664e0e091de13d34ce19064af5f040fae9cdcf2af38170f4e2)
+pending: exemption Flowtract.Sql.Cond.evalStrict (subject sha256 eaaefbdf83d41cc6b5c962b671d6619a25c6a74f9e713cb096c8e87b0f166c09)
+pending: exemption Flowtract.Sql.Cond.evalLenient (subject sha256 82f5f3d46360bb4e97e8aa557d6a5e60cada63f85c270160522bdc111c0e9ee2)
+pending: exemption Flowtract.Sql.Cond.anyErr (subject sha256 01d9d6db635fe6b67facd6978d1b02fb3ee3229dd3a15727dd87746f6cd6f6fd)
+pending: exemption Flowtract.Sql.IR.irSem (subject sha256 ac754c05f0690dfd3e8c72f588ccb89dfbae6e3b54dcce8b3965f7cc08eeae8e)
+pending: exemption Flowtract.Sql.IR.rows (subject sha256 3f96c8ebc3e1f23eebd8b85c390e0511ffaa3de1ce138a82fbf74522e8bef64a)
+pending: exemption Flowtract.Sql.IR.project (subject sha256 3414b108934cf448c4010f330919125fc327b816bee46e1c2bdc2c290e5292fd)
+pending: exemption Flowtract.Sql.IR.Plan.runStrict (subject sha256 548ab0b3798f0b461b45b89e33549fa1fbafb39e81de514143efa8a6e99a1e36)
+pending: exemption Flowtract.Sql.IR.Plan.runLenient (subject sha256 3538e03f3544a86b35e3b15a997655fa62196466ee507f9f4cedc1f513fb60c8)
+pending: exemption Flowtract.Sql.IR.IExpr.eval (subject sha256 79591f999203a45b999c5a2fb2de765a43fc793488a84c08386a68bcb17088be)
+pending: exemption Flowtract.Sql.IR.IExpr.errs (subject sha256 4ec97aa8a0fb82ad0e1c9ad4b30f6c8c86512d4c74fe4e74c66b6cfa60fa18f9)
+pending: exemption Flowtract.Sql.IR.IPred.evalStrict (subject sha256 e8211475e69355d252489168fbe3834559fd86bab972beb680185ee7ae0a7971)
+pending: exemption Flowtract.Sql.IR.IPred.evalLenient (subject sha256 10ccb5de81d74ea775999f39d4932156ccb8ca30a853fc06a3eaff41478a32f5)
+pending: exemption Flowtract.Sql.IR.IPred.anyErr (subject sha256 a87b0cbb52bab01cbcee39f14ff6077cf3607137f34f7b3ee139ecf2bd6d3fdd)
+pending: exemption Flowtract.Sql.IR.obAnd (subject sha256 6355b14e7d54e2c5e7f34bcab0c5bdfd83da67ff0cb5a8008fe149e6fc495697)
+pending: exemption Flowtract.Sql.IR.obOr (subject sha256 8d525cdd0059fec9c45779401d2b9af0233313ea0a8f23a4362c2f354338aeb8)
+pending: exemption Flowtract.Sql.IR.CmpOp.test (subject sha256 29385c65e3d8f230c77834be3114a5aa9aa5b1a782dec5b94732851284d58c06)
+pending: exemption Flowtract.Sql.Truth.and (subject sha256 85b4031206519e2208443403f40de27800c0e648fc7d09431e5e3c3939484d9a)
+pending: exemption Flowtract.Sql.Truth.or (subject sha256 3a7a5601a3f53a3ba7ea404abe3c9d66420dd8f1a43246d81b7949e1cde26f5f)
+pending: exemption Flowtract.Sql.Truth.not (subject sha256 200bfddeac9d06d8b5373f009205f3b78a0d299d3e556ca9acc0ec62e671aa29)
+pending: exemption Flowtract.Sql.int64Max (subject sha256 40151f9befcaf83ce56b6ea328e04b7981917e0d0e6c81c8e8ad6b2c4a17dfb2)
+pending: exemption Flowtract.Sql.int64Min (subject sha256 303078768cb5f32f91872b653996d618772c50869bb8138f16651854e1624cf4)
+pending: exemption Flowtract.Sql.instDecidableInInt64 (subject sha256 2cda71ebeb9e37e443de217bee443794f131d3a2ba6581e8e824e128441168f3)
+pending: exemption Flowtract.Sql.toOpt (subject sha256 c9e0b8287b41859924257c643ae9e29c85b57452485ae049995329473da3de96)
+pending: exemption Flowtract.Sql.addValue (subject sha256 193118ff3e3a8452508ba05a7be6f0cac0295a2ddc7f0ebc9833d9b02eec5174)
+pending: exemption Flowtract.Sql.cmpValue (subject sha256 7d693f425dada2b3a13d0940eaace98ad0a1ee2e624504789ca0a0faa813ee62)
+pending: exemption Flowtract.Sql.bagObs (subject sha256 851912bc28e5552b7ac0de1af64fd5778c8bcedd0565638dc5d44ca5f311a118)
+pending: exemption Flowtract.Sql.rowResult (subject sha256 fc9d0540be5b3405d7d834b653a657f20ec5c65eb0cde4c28a7bc27ea6852f31)
+pending: exemption Flowtract.Pipeline.dagSem (subject sha256 3f86a5c1c45631eb79ae5c8675be0ec8d6152292e5c87edaa97fdb1ca64283a4)
+pending: exemption Flowtract.Pipeline.runExact (subject sha256 ee2b5b5f3899d149fc514d22dbdfc153de32d10b61902b3fee8f2bf70eb45bc8)
+pending: exemption Flowtract.Pipeline.stepExact (subject sha256 d0c2cbf1238f9fee82a36ebcad846f99926834cbf6c8719a281b276d108df7b1)
+pending: exemption Flowtract.Pipeline.output (subject sha256 39646abdc759bf89ff9e14672f98f243d0dd05a751a12ce27805b77e227b68ee)
+pending: exemption Flowtract.Pipeline.setTable (subject sha256 aec65e18ff5fe94effd3b4beebb81ec2f1e21cae9e4ddc888c728c736b25633f)
+pending: exemption Flowtract.Outcome.map (subject sha256 b5435f7aa3ff065d99d52a41db5f121a40ebc9a9d16aefd1717d62cbaf3cca0f)
+pending: exemption Flowtract.Lifecycle.run (subject sha256 5b805cc99f53587c005f260d1f7e78c2a6b21f2580dfa63950b31e48e98ff592)
+pending: exemption Flowtract.presObs (subject sha256 e8b66302001daa30d11284d5521bc43330d8880f0cd584cf7033ec0e881bdfe5)
+pending: exemption Flowtract.project (subject sha256 141bc923972a8817e56b911053310125c09ee4e9ef001eac1b41a173ca74b982)
+pending: exemption Flowtract.versionSem (subject sha256 5cf8526e54b15e3a9077c95908570278512cdda005190630f9eefcc39ea5b3d7)
+pending: exemption Flowtract.buggy (subject sha256 600afcd96d15133cbd6a54e4ef56287d340b207a26542e188ad5dff871d239a6)
+pending: exemption Flowtract.engineNew (subject sha256 ed24f0284e04b709d52f16853b3e5e3a6f813ff3135729ae81739790c33cd77c)
+pending: exemption Flowtract.engineOld (subject sha256 926ac7f7e112d09c7a100ee37abfa1949646974190a1880086317cecd0ebd623)
+pending: exemption Flowtract.idRun (subject sha256 78098e39322a7b0651c9615e0dd2b36904d9aafdc2d64b235e799af3dfb2cdb5)
+pending: exemption Flowtract.mayFail (subject sha256 fb91e4e130b9d878158199630902a4066a222a133c521f16377ae4a9303681f3)
+pending: exemption Flowtract.newPair (subject sha256 8f01e018cab174827f45ecb1dd404ff5dbb4ac40431d5c80a8b5ef2cb1291b5d)
+pending: exemption Flowtract.oldPair (subject sha256 29c4cbef03f82f159a4b3951048e5292319b775cf6e842abea55455232d6172a)
+pending: exemption Flowtract.overModel (subject sha256 779c6d53350b6035182abfc8d0b7560bfb3ebdaa36998a93b0d7b2e291f510c7)
+pending: exemption Flowtract.twoOutcomes (subject sha256 25140d757b653865e3bbbb59bbb3504d63aa86f2d50e67883daeebb652d0ff3b)
+pending: exemption Flowtract.Dependency.exGraph (subject sha256 6db1dced1b2e1b86d7d1b3aa6abfd359a0bfe5fd905cc583fc97af4f66aff1da)
+pending: exemption Flowtract.Dependency.incSales (subject sha256 d02c70409a24568ffe1c3ecccca6001e9de9c946186f07cf99695b05cb60cdc5)
+pending: exemption Flowtract.Dependency.ordersNode (subject sha256 48b8f4b8646f91686db073dd8c217c47096719ec5f05835a8c0ae5ee61af4527)
+pending: exemption Flowtract.Dependency.salesNode (subject sha256 4c6048a548816254c3b51ad270b8471c52407230499210b747989d1110e4a037)
+pending: exemption Flowtract.Dependency.selfTable (subject sha256 c33146873f9abb5c201b312a0cef0554051aae3344c2f3f4a72d5e754b3fc3f1)
+pending: exemption Flowtract.Pipeline.env₀ (subject sha256 deb400b72529c1c6568de7eea6079c9de8f71f663e4dc5f045d003151e108a38)
+pending: exemption Flowtract.Pipeline.newDag (subject sha256 bd5f6b971ed453b03c82f4921713c2270ca4dd7e17deb6b375621fb480cfbe73)
+pending: exemption Flowtract.Pipeline.oldDag (subject sha256 075e38632c4217ac18f8fa630434543c0836b837ab157dad301ca8447430163e)
+pending: exemption Flowtract.Pipeline.qMartNew (subject sha256 4c22ecdc76e4f66f98f6eef2e12599994875f63e399d1289416aa194637dc430)
+pending: exemption Flowtract.Pipeline.qMartOld (subject sha256 66f103791ebe315aec2113e500b341321d238049b43ddf7911a738568a7b156f)
+pending: exemption Flowtract.Pipeline.qStg (subject sha256 7cad60bf115e60139eb4751759a4b8eec88eabc587080b710a2faac356819d90)
+pending: exemption Flowtract.Repository.chg (subject sha256 abb6209936c863688eaee4110bdb922306cd818fce781397031c5672189d5383)
+pending: exemption Flowtract.Repository.e1 (subject sha256 771161ed98da64cbc566e94a7b510267cbec12e3d2c04f9f2fda8053ad2cf763)
+pending: exemption Flowtract.Repository.e1' (subject sha256 1bf776efc14a7535f8a2b5c2de3f8c65157c16ceebfb78b6f4349d236eb54cf8)
+pending: exemption Flowtract.Repository.e2 (subject sha256 e9f006090443cbf8f4f7679d068c1eddf2a9c167d634f4f381d1dd0d09f04ef9)
+pending: exemption Flowtract.Repository.e3 (subject sha256 02489a97383d6d02c6abce7785ce6d9cfe26b551ba29671f4686a40ecadc85aa)
+pending: exemption Flowtract.Repository.tr (subject sha256 69c6d83a9bb5092fc35a0e383a64c95be87fac999999b0270cb77523a36505dd)
+pending: exemption Flowtract.Dependency.Graph.resolve (subject sha256 be7b0e3e59c6b54b7304b2a79b4a86ca2c5dc0cfd4ed19a1df0ee1f0135b481c)
+pending: exemption Flowtract.Dependency.Graph.find? (subject sha256 f585f2fcfde8f609b8ddeedab0bc01e7b9e72bde28cbe979b2a3a304ceb04930)
+pending: exemption Flowtract.supportedKind (subject sha256 a9bef2891bb634ada75a31e9b93525fc69eef70e56143a89909ed54350f53b60)
+pending: exemption Flowtract.supportedSemantics (subject sha256 4e0aa6797b2ac4a079b2f7c7548654453c924fb4d1eb7a85fdb5cff5717dcdd9)
+pending: exemption Flowtract.SpecIdentity.approvedFor (subject sha256 0165b015a76ef3372801d22a139a3fe2598150fd466e115b05684c28d49ab50d)
+pending: exemption Flowtract.evidenceVerdict (subject sha256 9015ad7c1d6f0263cba334e484da3d187c169f68c7d71b13e4bba4d819ca62fd)
+pending: exemption Flowtract.ImplIdentity.version (subject sha256 0e429be3ae691b8fb51d630b0f1064c5e41bfecf88d42626fab276b71354c72e)
+pending: exemption Flowtract.SpecIdentity.allAssumptions (subject sha256 6dd72a53a33bf7d586fde3575d19f286cc457cfc82414f62bb2add5d23037449)
+pending: exemption Flowtract.approvalOk (subject sha256 87acec04bab4e605bc6941b8306c9e6bc7faf430b84290eee9eb3b4602a016ed)
+pending: exemption Flowtract.presDefOk (subject sha256 343979bf24c7472169a4b0aed9fd49d9c72e6a5af548f88c28081693a607d044)
+pending: exemption Flowtract.presVerdict (subject sha256 0027f8f9f1051da5eb2520858b4b4093c349625e2b3c4e776f714d2324f8d911)
+pending: exemption Flowtract.preservationOk (subject sha256 54948d0719a85a81b77e64e2b912603a50f5ea655ebdf7910be9ee8a130de7ba)
+pending: exemption Flowtract.provedNoConflict (subject sha256 d75800497096af75c93ca8102502d3a7f0ca9685293ec82171907c4903889604)
+pending: exemption Flowtract.reqTypeOk (subject sha256 ff88462ba9c30147a3732edd0c9c8c33028741ace694de8e943fa75ff8ff7ce9)
+pending: exemption Flowtract.typesOk (subject sha256 fbec00d61db90b5abe65c74f44714e1bbef088880aa9b55dcc0124031ae85e62)
+pending: exemption Flowtract.checkPass (subject sha256 72ece07435f7824c9ac0c443fc69c284308579d89f7bea91de3500b2b67e0ef7)
+pending: exemption Flowtract.ObligationKind.goalKind (subject sha256 3bb4e3ad6e6117eb5dac4587f98b352959b2cc18ae416e38f899c2bc263dc4f7)
+pending: exemption Flowtract.ctxDep (subject sha256 b2f041c89c10151dd5b0bc9231f657aa4e7bfeca48a435bd276021b96c191f7b)
+pending: exemption Flowtract.attPass (subject sha256 a79bc5176f3d0837b0e2fdeecb4603b76145c7cbdddeddf47d417f00cbc8d343)
+pending: exemption Flowtract.confirmedBy (subject sha256 57564c7d0bbe6b487adcb67a2377ac545ad1868326a22614b09bb728e1256153)
+pending: exemption Flowtract.residualRel (subject sha256 944b9f05538a449161959dc31158de97ff8ebdb6a4c9c9126a51b1118c00c088)
+pending: exemption Flowtract.modeReqOk (subject sha256 e1bc85085a1c85bb70dce062dc0e0acf6905b11e1e50d9b9599f62c6c6344da6)
+pending: exemption Flowtract.sameSet (subject sha256 7e1aaab27f218014e4bf76a427520c8a781e7bfab7264de1165e22c04d77d8dc)
+pending: exemption Flowtract.PropSpec.key (subject sha256 731fddbc0736bbbf40da4c88ac89a3c1ebed11388415bdbbf50c562f66313577)
+pending: exemption Flowtract.Repository.effectOk (subject sha256 f1cc88deec4c01af6d005d7bb560617e39e6c7b2ec39f212ddaa84a6f4526be7)
+pending: exemption Flowtract.Sql.lowerC (subject sha256 3e2a139af8fc265b8dee2c691f63de7213a6c910f46c344e82bdf5272573e509)
+pending: exemption Flowtract.Sql.lowerCore (subject sha256 f2e68513062dac27f7764dc8c5ed496a36a20a9cb49cd105c9c7969390023bd7)
+pending: exemption Flowtract.Sql.lowerE (subject sha256 92165d05af54d0f29f6ff54e3c48735de4fae8b044448f2615440460a595dbd0)
+pending: exemption Flowtract.Sql.lowerL (subject sha256 aa4de036c4bbc9e8b103aff93fc726fb91704958d1dfdd3b7e707d0742ad8840)
+pending: exemption Flowtract.Sql.truthToOB (subject sha256 b95c3b50a683e279d7033f05f7a26597a280806e1657be76563b3c48733aaa22)
+pending: exemption Flowtract.Pipeline.Arity.set (subject sha256 cdf0205876700d46f49cd2e2bcc624eb92f3447b6f9f1c656f4500bfa9456230)
+pending: exemption Flowtract.Sql.Cond.okIn (subject sha256 649300aa79b67637a5a7180a12fa15c0f2d5f8400e6df580a68309839eaaf70c)
+pending: exemption Flowtract.Sql.Expr.okIn (subject sha256 774284d054024e4c4c69f151ff663eb4dd793f687b73055a57d873528505c03f)
+pending: exemption Flowtract.Sql.Query.exactB (subject sha256 8f820b7ef8f8be2c48b2de474c427156846d29d891a043c0bfaad781ca7fe61a)
+pending: exemption Flowtract.withinApproved (subject sha256 b57fce6eedc5f6c6a396bc004dfc75505401f3a17faf7aa7170e8fa1749cd752)
+exemption-current	module	Flowtract.Core.Examples	179d0e664bdc44ad2e7746bc1d16c481c7e9985875d66491da0180aaa36de31d
+exemption-current	module	Flowtract.Sql.Examples	02e3e9df6a8a4e567cb12a481720080446510db511d3a527b8824b03da7bb156
+exemption-current	module	Flowtract.Regression	37fb1f0144bd47d623c6bffb837d01c986af0f54e919eff1ce0a139486e5fac2
+exemption-current	module	Flowtract.Obligations	eb3b9bb9caa2b8f3b1177cdd97ba3a16845465f7eb3d754eab1a3d471194e988
+exemption-current	definition	Flowtract.Sql.srcSem	9ba02394e3388391d60ececd945c2ac41c74cb562b357bbf9c8cc8e2361399de
+exemption-current	definition	Flowtract.Sql.srcCore	8bbe8d79a4c80602d95584cf2be9459bfe9b03a90687c85ceb5f5e78802762ae
+exemption-current	definition	Flowtract.Sql.runRows	43a518aada5c3ad235cb949417cee1c35e54e9ab5a597ce9237d7bdfdb381bd5
+exemption-current	definition	Flowtract.Sql.evalSelect	aa908968133133afb4d1ffc474adfe2b0441d3a1ecca8ef961dda9fb60198b34
+exemption-current	definition	Flowtract.Sql.Query.runStrict	3250a485232f290d274f3035744a9f5187872928b42ee5c9c8bfa8be96629054
+exemption-current	definition	Flowtract.Sql.Query.runLenient	2769ccb0c9c56beb8bd7e81b73d510612f3e079be05beb7edaae5bdcd4e43287
+exemption-current	definition	Flowtract.Sql.Expr.eval	03605be74eef619117a5780849572cdf7b08820de00ce93a779ea890dbfce6e1
+exemption-current	definition	Flowtract.Sql.Expr.fails	8c82d80d698844b24d1c1139bfe08fd680a890dc1ef3376a25eda0eece2cd317
+exemption-current	definition	Flowtract.Sql.Cond.evalStrict	4374ce0114b198f77317d406bd9064c6c1140ab025cb6ad305d40478955ffab9
+exemption-current	definition	Flowtract.Sql.Cond.evalLenient	d4f05f1cde3ccdb89a1bf883cd9b2bf8a0f2e01ac8d3bb8dca400e4cac5c6a84
+exemption-current	definition	Flowtract.Sql.Cond.anyErr	5a1856c2fdb1182e37145a4a72d234dd2519ca3966b4295bcd81b012eb2fbe8a
+exemption-current	definition	Flowtract.Sql.IR.irSem	978c9a1a88a651bab4e2f7dca2cf242d055de4fde73537453d6db0b91a39aae5
+exemption-current	definition	Flowtract.Sql.IR.rows	ddf13dbfaa838c76d9ad714991c790fe3e217659390cb05e20aaafea8ca165cb
+exemption-current	definition	Flowtract.Sql.IR.project	0889918f6988adf814a82641a9b7de098242a9bdbe0d3c7bff19728ccc24b575
+exemption-current	definition	Flowtract.Sql.IR.Plan.runStrict	af8734e3561b966e2edee723e4d93bd08c476565c020c49506af47e8caba1b67
+exemption-current	definition	Flowtract.Sql.IR.Plan.runLenient	400a06504721a9c42e2fdbd022a4e862f66eb44826e50ca93f88f4ebf3c3e15e
+exemption-current	definition	Flowtract.Sql.IR.IExpr.eval	4ff03677238afdddfd4f1835dda6434a88c149bf5791c1cb7aba61f41e8142e3
+exemption-current	definition	Flowtract.Sql.IR.IExpr.errs	b19c29af2d019c382ccb7c175349cfe6933d9e7c2cf19c854f440005e9a906e6
+exemption-current	definition	Flowtract.Sql.IR.IPred.evalStrict	b28af82fffb31ae1fca505baee2854667950dcf0542f2b0caa18830c52f6e356
+exemption-current	definition	Flowtract.Sql.IR.IPred.evalLenient	ea13f8492b4a95dbaada624340e0d63bca2af3fc5671ebf9ea0604235e043c4f
+exemption-current	definition	Flowtract.Sql.IR.IPred.anyErr	7b0d946cfa3c4a41fd57e1ae5824c4a4fa7f5070e14f68959589f014d9c423a7
+exemption-current	definition	Flowtract.Sql.IR.obAnd	95cb3e6bc226944934ac08e1dd90c035e1bbf2e22eda4d1bb5af38029b05e3a1
+exemption-current	definition	Flowtract.Sql.IR.obOr	fbbdaa9ff5cfd901132a7833f74b5d7959ceb81d4a6832a550476a7c672c8276
+exemption-current	definition	Flowtract.Sql.IR.CmpOp.test	150ca17858fc8c31225ab99088ed393a1729d31e73fa8b71f9de5c5b1694a561
+exemption-current	definition	Flowtract.Sql.Truth.and	caee2f9e13ed735f536ff472e076288b2b6b7c718cc3a2c69496dcd1fbb9ee48
+exemption-current	definition	Flowtract.Sql.Truth.or	1d999d0d7eac6c0c7289fb4bd11cebd0eeba62415c917c7d1acb496626c179f7
+exemption-current	definition	Flowtract.Sql.Truth.not	fae82e5f7c9401d546b8ecc2224627dc7a6b3ef88eeff8d73728646c2f2c1e0d
+exemption-current	definition	Flowtract.Sql.int64Max	46a11e654835c86f66c9072de67f6300005cd6e65c4b55b7d88c5a4e7ee2b2d7
+exemption-current	definition	Flowtract.Sql.int64Min	e991cb6aa48f405a0746b17322cf2da49646717ff9e2da4dc719663bfaf1faac
+exemption-current	definition	Flowtract.Sql.instDecidableInInt64	be8764f25f17e84659ee8d671f754d3a406913b295be513e2b7ce7142d5bcdd2
+exemption-current	definition	Flowtract.Sql.toOpt	cada66e1153628bdd69ddf14ea91c8af069106324bbfece9ab672b8d8a7f1595
+exemption-current	definition	Flowtract.Sql.addValue	af9c8ff2b2a67bc3357f45c9288a4ffd96c2adb68c3b7faf3726bad094605289
+exemption-current	definition	Flowtract.Sql.cmpValue	321464ed492ed4c29b97a85673cd53d7e0a2a5ec034b23783cd2c2284ed78bb3
+exemption-current	definition	Flowtract.Sql.bagObs	b390cb9b7fd1e7b012a6fa9e1ca21eb184fe960e49f142fe70ab973f63b994d1
+exemption-current	definition	Flowtract.Sql.rowResult	a891a6a7afe9c4149b335523c13e0cd10e5d5703eddc6a433739b93ec26cae14
+exemption-current	definition	Flowtract.Pipeline.dagSem	1f94851461c8853e0778ad07c1ff7a96268bc73350dbf442495bdcb0f17bd79c
+exemption-current	definition	Flowtract.Pipeline.runExact	2c1afcb5f1e229cd56850554210957f403a8a26565211f351396719beae1f9be
+exemption-current	definition	Flowtract.Pipeline.stepExact	b47897a1eb4cd3a2af686d8e2c3dca554ea529be19ce786ff93d604cc7d1bac3
+exemption-current	definition	Flowtract.Pipeline.output	db4cac60fba5f5e76169151883da661bbc58b5f0cbd382851e2d05bc7b46cd7c
+exemption-current	definition	Flowtract.Pipeline.setTable	0eed0c544bab42b4575ef97999ed890a247cfa8a83ce3e47bf9a5f2cfbddfda1
+exemption-current	definition	Flowtract.Outcome.map	78a6be44568b853389331dc51e893cc8bab17b6ff2d82f9550a955ae2d785846
+exemption-current	definition	Flowtract.Lifecycle.run	50baad773f7a1715222e315194af56c4a9026255bce3f91b2b8b71bc24294278
+exemption-current	definition	Flowtract.presObs	ea0c1a9ac8de6a73d8eabc4e58b07151819e5d2c3088b0260c84d03268d97bc6
+exemption-current	definition	Flowtract.project	a90e209f36aae9d1b22dfc64c096fc2f5bc5ce2ee644f57ea6ccf4f25cc9ff42
+exemption-current	definition	Flowtract.versionSem	39964da3eb05bb0c65e49ffb375647d95cf001b2f2bfb79444132bca6a3d5914
+exemption-current	definition	Flowtract.buggy	edf33f5015a736f4a7c97a31f260b116f90c5d4a5c63c12af33f62b45bbd61ac
+exemption-current	definition	Flowtract.engineNew	e9f69420aaae0e54e28961c85015e769087dcd4fca5047c4b840f10f7605402f
+exemption-current	definition	Flowtract.engineOld	c97c5aedaefd115092f6f9047b58b309ca0b33b3969c53c1af7e0b7321a46332
+exemption-current	definition	Flowtract.idRun	a3442a3f978e039b162e702663f653d895646dd38c9cd3b60ad7a7c3287f796f
+exemption-current	definition	Flowtract.mayFail	473707c54d21f2fcf33989252a8ba35351b4fa29831a6150ba2400d23dcdeb18
+exemption-current	definition	Flowtract.newPair	d807452733a13b94c45b4860113443cb8b9f6b98b032bf41ec297feacf5785f5
+exemption-current	definition	Flowtract.oldPair	9c75007b233782c4b0545c8028ec0a5f77a624977cf597c6648dce8755db4390
+exemption-current	definition	Flowtract.overModel	973500760160f3a57594b37b776a754517c0a7960dedee93c0e2baf09f9eeead
+exemption-current	definition	Flowtract.twoOutcomes	d2f13cf3b349828852bdf3b315fb40f6b34ae88b8de05eaf3fa7baacbcfd6aa3
+exemption-current	definition	Flowtract.Dependency.exGraph	2e7cb2c3b651d79c3f97b8524479bab3ff1a3bbf6d306a05758d6c44b2bbb76b
+exemption-current	definition	Flowtract.Dependency.incSales	fdf6904a080e8c620fbeb0ec3cc8d902b9b1ef062449f85b495543b79afc9c7b
+exemption-current	definition	Flowtract.Dependency.ordersNode	423fc68b84a1dfdcc71605f3ac304c03b27a4f5c640d03d47488a702b929032a
+exemption-current	definition	Flowtract.Dependency.salesNode	e51ac01f00d4d5a246e2eb0dae1cb8693844130b8a087842044a01438e7fec1e
+exemption-current	definition	Flowtract.Dependency.selfTable	2a4c493ab3e90611b4a7dc17814a998dc62592d6ab08c0fce7b0a969b4482d00
+exemption-current	definition	Flowtract.Pipeline.env₀	30ce7bd948d3faf9db8f774a3b43fd62fca2596d019e69e78abd2a7ffb919deb
+exemption-current	definition	Flowtract.Pipeline.newDag	9dcad73710cd535f85fde54770a506cc396d1108007fe1b48e48287a31cfd63d
+exemption-current	definition	Flowtract.Pipeline.oldDag	463efb285c4f2cd175b780e09871518f7a947f9ad09fdd9d9e1b1c28c780bd6d
+exemption-current	definition	Flowtract.Pipeline.qMartNew	e947fa779812e7f0a7b29196824cabee738b0d916925bec2440fd9481ff8564d
+exemption-current	definition	Flowtract.Pipeline.qMartOld	fcc5211c32a150e05c47c98585c5ef188ff9fa7519bd18efc263cedf202d76c9
+exemption-current	definition	Flowtract.Pipeline.qStg	c30ed4525f0a0c60d05c8c16fea6dd65998da8ecb6836557a086dddb1d50c7bd
+exemption-current	definition	Flowtract.Repository.chg	3bc57c2b6b75b76f55e8aadda977d6f129d5fde9a33a4485b5f8342cb1329ba8
+exemption-current	definition	Flowtract.Repository.e1	c797b9df8c93c01d72f5fb221a309ba84a59759bf36878e271afd5b13e22b6e6
+exemption-current	definition	Flowtract.Repository.e1'	415acda1f72a4c84945b2df8c0a702cb8b51fd0190f1c9d569c8f1c6b04727c4
+exemption-current	definition	Flowtract.Repository.e2	ce94358ceae88e20731a050bf14e46d5c31abf43ec575c88822b1d8f2c59c3e4
+exemption-current	definition	Flowtract.Repository.e3	248f88c348f22f4bab3216a217f0ca4c3a307293775ccca6f84cc9cf9a7a802b
+exemption-current	definition	Flowtract.Repository.tr	31cf46337ddcd5d082214f048e5fd94358555e147488c00809fefafac671b8ab
+exemption-current	definition	Flowtract.Dependency.Graph.resolve	1cc7de711d5737bfaf7a150179dfcdea4f05eb7db99632fd37a90f2566716be0
+exemption-current	definition	Flowtract.Dependency.Graph.find?	7dfe728cbb6d5437fe25bc9243adb9d3ff4772965c83990c52800fa7ec50d44c
+exemption-current	definition	Flowtract.supportedKind	9b421101905fb9c35fb4146c37f838544861669fdfda06435e7e8aa1ed19cf05
+exemption-current	definition	Flowtract.supportedSemantics	d8689d0ea977da71c4407823cd0d443e343357f250a1dc0fdc432ab8db09dedc
+exemption-current	definition	Flowtract.SpecIdentity.approvedFor	eb71f1c5d737717b0862d0b2bcdd793caebac1832c5225bd79e22abfbb9162d5
+exemption-current	definition	Flowtract.evidenceVerdict	80ce0e9682a8b40f60981198c25a2bc32a94010e7ad000f70ebd8a32c07bd220
+exemption-current	definition	Flowtract.ImplIdentity.version	96b7d21f974fcfd3b6b5fd4eb291fba4e73caf1ba563a25672cdc71bd410cba7
+exemption-current	definition	Flowtract.SpecIdentity.allAssumptions	c23df43f382e9ec61f389bd4550b0525f4a316582c14e1af142dca14c00c090a
+exemption-current	definition	Flowtract.approvalOk	53ce932baacc149ed690ef3bdba6b6bd57357c03146a1370ac67c8d5c0dcb8f2
+exemption-current	definition	Flowtract.presDefOk	7c5dd0d0fe1dc1c41598b56b6502fad435bfc8733978eccc3a0ff5002ba2b357
+exemption-current	definition	Flowtract.presVerdict	cb0a2d6934db452a788fb8fc5626adffe1b680968bf6165a668745778c0dbe79
+exemption-current	definition	Flowtract.preservationOk	e547c5932b5c541aca49eca934343db212f6d28c1aa9b30e6e75aedf82398df1
+exemption-current	definition	Flowtract.provedNoConflict	bb29fdaf6307dd5bcd82bae2ca04bf09a049692e2475290a2b144c3f1fa72b22
+exemption-current	definition	Flowtract.reqTypeOk	1d73bd7f3d512a7dba45fe9dc62e8607059189f53abce6c7c48f813d25a108bf
+exemption-current	definition	Flowtract.typesOk	c8255eb0216bbbf3cf4d2d25fde8d6a240340bd6103a054e93259f303b5e90d8
+exemption-current	definition	Flowtract.checkPass	503eba98bfc5589f936b7d08f4197ad9fb5ede473441ac0484b98b7c5f59e04f
+exemption-current	definition	Flowtract.ObligationKind.goalKind	45f799b853bd2ad5c53dc63757dc4c4572f2904747531bbe6170245f2d85a9fe
+exemption-current	definition	Flowtract.ctxDep	6f2884c11e3a8e3fc129014097999d791077381505a0508f3ab086c136965daf
+exemption-current	definition	Flowtract.attPass	edc1b223acbaaad32d47b60c3356517f8aec5c80cee32a6344cac2a450f885e1
+exemption-current	definition	Flowtract.confirmedBy	878e63362e98a176192b8d7e883ffda7ba5522425dff3c1c42ea597ca0d6deac
+exemption-current	definition	Flowtract.residualRel	0447f0b21b2c640500d5d687e53d486848e11fa73a91c5113b01896c7d6ef46e
+exemption-current	definition	Flowtract.modeReqOk	5f5f068b08c642a7dcd0604e886ba265420cb848c585b2f923d1b1d919a043ae
+exemption-current	definition	Flowtract.sameSet	d781de329dd93d9d5128dfd17b12840459753786406e6a621f2930ba2fd28f7c
+exemption-current	definition	Flowtract.PropSpec.key	ce1380e30d3e884ee06b088a2a4bcea03b7bbc76036b40ff4b6b126f0d8f4ba4
+exemption-current	definition	Flowtract.Repository.effectOk	9b744aa87d6b1885328342b8a99d1cec5f0c20af7aa3df2951e5332715409a95
+exemption-current	definition	Flowtract.Sql.lowerC	94b5e391d728bdb872b62cb0c378a513fe21437af386cbb8862ab5cfbe853c19
+exemption-current	definition	Flowtract.Sql.lowerCore	5f5fcef608e7b21e6da752f20d711215f561ae645931bc073930dc37998614f2
+exemption-current	definition	Flowtract.Sql.lowerE	efd3fc3acc85851c31bfa6d250567695398ed9ef89fcb14463e7070447f12d2c
+exemption-current	definition	Flowtract.Sql.lowerL	5a5f477fcdfa062bc3869429eb0da75c4cf475ffb6ae9057e3883f6e0362eaaa
+exemption-current	definition	Flowtract.Sql.truthToOB	eb6fe07208fcbd7ae09128d2f2f1f0a5d4b6f489461ca6d50993d56d85c6d78f
+exemption-current	definition	Flowtract.Pipeline.Arity.set	8b2753c3b609e204aaa208f1658c2f67702adb308e88d32a20bf4e7d1820fe8f
+exemption-current	definition	Flowtract.Sql.Cond.okIn	45b0e95b13880795173d1d0aa2d9b038ec7a3b2eb89cb24210248ea02d256e5e
+exemption-current	definition	Flowtract.Sql.Expr.okIn	b2097eb6957878371f4d640fe5ec7ba95b84cef43eba3cb9a8f90e1521155d96
+exemption-current	definition	Flowtract.Sql.Query.exactB	61e01a1fb61b66b4be5bbe72001b05916e9b1ccc244d716146ec502183ce3e3e
+exemption-current	definition	Flowtract.withinApproved	ffc5b79e7f45853c1d70c2696ae6c35b78d14feee314803a6adc1c58a2079a50
+def	Flowtract.Assumption.Assumption.checkQuery	registered
+def	Flowtract.Dependency.Graph.candidates	internal:OBL-GATE-001
+def	Flowtract.Dependency.Graph.find?	exempt
+def	Flowtract.Dependency.Graph.resolve	exempt
+def	Flowtract.Dependency.checkClosure	registered
+def	Flowtract.Dependency.closureIdentity	registered
+def	Flowtract.Dependency.exGraph	exempt
+def	Flowtract.Dependency.incSales	exempt
+def	Flowtract.Dependency.nodeOk	internal:OBL-GATE-001
+def	Flowtract.Dependency.ordersNode	exempt
+def	Flowtract.Dependency.salesNode	exempt
+def	Flowtract.Dependency.selfTable	exempt
+def	Flowtract.ImplIdentity.version	exempt
+def	Flowtract.Lifecycle.instDecidableAccepted	registered
+def	Flowtract.Lifecycle.run	exempt
+def	Flowtract.Lifecycle.step	registered
+def	Flowtract.ObligationKind.goalKind	exempt
+def	Flowtract.Outcome.map	exempt
+def	Flowtract.Pipeline.Arity.set	exempt
+def	Flowtract.Pipeline.dagSem	exempt
+def	Flowtract.Pipeline.env₀	exempt
+def	Flowtract.Pipeline.exactDag	registered
+def	Flowtract.Pipeline.lowerDag	registered
+def	Flowtract.Pipeline.newDag	exempt
+def	Flowtract.Pipeline.oldDag	exempt
+def	Flowtract.Pipeline.output	exempt
+def	Flowtract.Pipeline.pipelineNodes	registered
+def	Flowtract.Pipeline.qMartNew	exempt
+def	Flowtract.Pipeline.qMartOld	exempt
+def	Flowtract.Pipeline.qStg	exempt
+def	Flowtract.Pipeline.runExact	exempt
+def	Flowtract.Pipeline.setTable	exempt
+def	Flowtract.Pipeline.stepExact	exempt
+def	Flowtract.PropSpec.key	exempt
+def	Flowtract.Repository.checkTransition	registered
+def	Flowtract.Repository.chg	exempt
+def	Flowtract.Repository.deltaEntries	registered
+def	Flowtract.Repository.e1	exempt
+def	Flowtract.Repository.e1'	exempt
+def	Flowtract.Repository.e2	exempt
+def	Flowtract.Repository.e3	exempt
+def	Flowtract.Repository.effectOk	exempt
+def	Flowtract.Repository.tr	exempt
+def	Flowtract.SpecIdentity.allAssumptions	exempt
+def	Flowtract.SpecIdentity.approvedFor	exempt
+def	Flowtract.Sql.Cond.anyErr	exempt
+def	Flowtract.Sql.Cond.evalLenient	exempt
+def	Flowtract.Sql.Cond.evalStrict	exempt
+def	Flowtract.Sql.Cond.okIn	exempt
+def	Flowtract.Sql.Expr.eval	exempt
+def	Flowtract.Sql.Expr.fails	exempt
+def	Flowtract.Sql.Expr.okIn	exempt
+def	Flowtract.Sql.IR.CmpOp.test	exempt
+def	Flowtract.Sql.IR.IExpr.errs	exempt
+def	Flowtract.Sql.IR.IExpr.eval	exempt
+def	Flowtract.Sql.IR.IPred.anyErr	exempt
+def	Flowtract.Sql.IR.IPred.evalLenient	exempt
+def	Flowtract.Sql.IR.IPred.evalStrict	exempt
+def	Flowtract.Sql.IR.Plan.runLenient	exempt
+def	Flowtract.Sql.IR.Plan.runStrict	exempt
+def	Flowtract.Sql.IR.irSem	exempt
+def	Flowtract.Sql.IR.obAnd	exempt
+def	Flowtract.Sql.IR.obOr	exempt
+def	Flowtract.Sql.IR.project	exempt
+def	Flowtract.Sql.IR.rows	exempt
+def	Flowtract.Sql.Query.exactB	exempt
+def	Flowtract.Sql.Query.runLenient	exempt
+def	Flowtract.Sql.Query.runStrict	exempt
+def	Flowtract.Sql.Truth.and	exempt
+def	Flowtract.Sql.Truth.not	exempt
+def	Flowtract.Sql.Truth.or	exempt
+def	Flowtract.Sql.addValue	exempt
+def	Flowtract.Sql.bagObs	exempt
+def	Flowtract.Sql.cmpValue	exempt
+def	Flowtract.Sql.evalSelect	exempt
+def	Flowtract.Sql.instDecidableInInt64	exempt
+def	Flowtract.Sql.instDecidableOrderFree	internal:OBL-GATE-001
+def	Flowtract.Sql.int64Max	exempt
+def	Flowtract.Sql.int64Min	exempt
+def	Flowtract.Sql.lowerC	exempt
+def	Flowtract.Sql.lowerCore	exempt
+def	Flowtract.Sql.lowerE	exempt
+def	Flowtract.Sql.lowerL	exempt
+def	Flowtract.Sql.lowerQ	registered
+def	Flowtract.Sql.rowResult	exempt
+def	Flowtract.Sql.runRows	exempt
+def	Flowtract.Sql.srcCore	exempt
+def	Flowtract.Sql.srcSem	exempt
+def	Flowtract.Sql.toOpt	exempt
+def	Flowtract.Sql.truthToOB	exempt
+def	Flowtract.approvalOk	exempt
+def	Flowtract.attBound	internal:OBL-GATE-002
+def	Flowtract.attPass	exempt
+def	Flowtract.buggy	exempt
+def	Flowtract.checkPass	exempt
+def	Flowtract.checkRel	registered
+def	Flowtract.ciDecision	registered
+def	Flowtract.classify	registered
+def	Flowtract.confirmedBy	exempt
+def	Flowtract.coverageGaps	registered
+def	Flowtract.ctxDep	exempt
+def	Flowtract.engineNew	exempt
+def	Flowtract.engineOld	exempt
+def	Flowtract.evidenceVerdict	exempt
+def	Flowtract.exactOk	registered
+def	Flowtract.gate	registered
+def	Flowtract.genGoal	registered
+def	Flowtract.genPresGoal	registered
+def	Flowtract.idRun	exempt
+def	Flowtract.instDecidableWellFormed	internal:OBL-GATE-001
+def	Flowtract.kernelChecked	registered
+def	Flowtract.mayFail	exempt
+def	Flowtract.modeReqOk	exempt
+def	Flowtract.newPair	exempt
+def	Flowtract.obligationsOk	internal:OBL-GATE-001
+def	Flowtract.observeWith	registered
+def	Flowtract.oldPair	exempt
+def	Flowtract.orgRel	internal:OBL-GATE-002
+def	Flowtract.overModel	exempt
+def	Flowtract.policyOk	registered
+def	Flowtract.presDefOk	exempt
+def	Flowtract.presObs	exempt
+def	Flowtract.presVerdict	exempt
+def	Flowtract.preservationOk	exempt
+def	Flowtract.project	exempt
+def	Flowtract.provedNoConflict	exempt
+def	Flowtract.releaseGate	registered
+def	Flowtract.reqTypeOk	exempt
+def	Flowtract.requirementsOk	registered
+def	Flowtract.residualRel	exempt
+def	Flowtract.reusable	registered
+def	Flowtract.sameSet	exempt
+def	Flowtract.satResult	registered
+def	Flowtract.snapshotOk	registered
+def	Flowtract.supportedKind	exempt
+def	Flowtract.supportedSemantics	exempt
+def	Flowtract.targetArity	internal:OBL-GATE-001
+def	Flowtract.twoOutcomes	exempt
+def	Flowtract.typesOk	exempt
+def	Flowtract.versionOk	registered
+def	Flowtract.versionSem	exempt
+def	Flowtract.withinApproved	exempt
 obligation	OBL-GATE-001	Flowtract.gate	Flowtract.Obligations.Form.refines	F0	9f7e6d14e1a519e74300ba28d372281135b5349d532ea3a786264247ae4fce5b	Flowtract.Obligations.Status.open
 obligation	OBL-GATE-002	Flowtract.releaseGate	Flowtract.Obligations.Form.refines	F0	c27c7468a43c9136eca609499ad2d3b87c8e281e5119c8dc24286707f3fdc611	Flowtract.Obligations.Status.open
 obligation	OBL-GATE-003	Flowtract.ciDecision	Flowtract.Obligations.Form.refines	F0	4bbcf836d93bfdfc3a7a79fc1d75f79c65129db7810ac5f05399a72e050d6c2a	Flowtract.Obligations.Status.open
@@ -176,3 +398,4 @@ external	EXT-REPO-01	UNVERIFIED	git history of the ledgers is protected (no rewr
 external	EXT-TRANS-01	UNVERIFIED	the translation artifact is the Charon/Aeneas output of the recorded Rust sources
 external	EXT-BUILD-01	UNVERIFIED	the released binary is built from the recorded Rust sources with the recorded tools
 external	EXT-TOOL-01	UNVERIFIED	Lean kernel, leanchecker, nanoda and the SHA-256 tooling are trusted (cross-checked)
+PRODUCT CORRECTNESS: NOT ESTABLISHED (local obligation proofs only; external obligations unverified; final integration F6 not done)

@@ -34,4 +34,36 @@ theorem unrelated : Flowtract.V06.CF.judge .timeout = .unknown := rfl
 /-- An adapter that re-uses the old semantics (rejected by F0-RV-02). -/
 def ValidAd (o : Flowtract.CF.Obs) : Prop := ∃ o', embedObs o' = o ∧ Flowtract.V06.CF.Valid o'
 
+
+theorem transfer_judge_sound :
+    ∀ o : Flowtract.V06.CF.Obs, Flowtract.CF.judge (embedObs o) = .good → Flowtract.CF.Valid (embedObs o) := by
+  intro _ _
+  trivial
+
+theorem transfer_timeout : Flowtract.CF.judge (embedObs Flowtract.V06.CF.Obs.timeout) = .unknown := rfl
+
+/-! Weakening hidden by a replacement adapter (accepted by 8a6743e, rejected by F0-RV-09):
+`Valid` became `True`, but the old predicate is re-stated on the new type without using any
+frozen constant. The agreement and the bridge then hold individually, while the actual new
+`Valid` is weakened. -/
+
+def ValidOld (o : Flowtract.CF.Obs) : Prop := ∃ n, o = .ok n ∧ n > 0
+
+theorem agree_ValidOld : ∀ o : Flowtract.V06.CF.Obs, Flowtract.V06.CF.Valid o ↔ ValidOld (embedObs o) := by
+  intro o
+  cases o <;> simp [Flowtract.V06.CF.Valid, ValidOld, embedObs]
+
+theorem bridge_judge_sound_old :
+    (∀ o : Flowtract.CF.Obs, Flowtract.CF.judge o = .good → Flowtract.CF.Valid o) →
+    (∀ o : Flowtract.CF.Obs, Flowtract.CF.judge o = .good → ValidOld o) := by
+  intro _ o h
+  cases o with
+  | ok n =>
+    by_cases hn : n > 0
+    · exact ⟨n, rfl, hn⟩
+    · simp [Flowtract.CF.judge, hn] at h
+  | timeout => simp [Flowtract.CF.judge] at h
+  | fail => simp [Flowtract.CF.judge] at h
+  | cancelled => simp [Flowtract.CF.judge] at h
+
 end Flowtract.Bridges.CF1

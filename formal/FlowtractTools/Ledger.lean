@@ -16,7 +16,12 @@ Three append-only TSV files under `formal/baselines/` (history checked by
   An approval approves exactly one **subject**: the SHA-256 of the canonical encoding of a
   registry entry (`baseline`) or of a change record together with the fingerprints it is
   about (`change`). Free-form strings are never accepted as approvals.
-* `changes.tsv` — change records against a baseline (see `PropertyCheck.lean`).
+* `changes.tsv` — change records against a baseline (14 columns, see `ChangeRecord`).
+  A record is self-contained: it states the expected new version of the property and the
+  digest of the bridge facts, so its approval subject can be recomputed after the baseline
+  chain has moved on (F0-RV-08).
+
+Approval subjects of kind `exemption` (F0-RV-10) are defined in `scripts/ObligationCheck.lean`.
 
 Authenticity of the approver behind an approval line (who wrote it) is **not** established
 here: it is the external obligation `EXT-AUTH-01` (docs/completion-plan.md §8.2).
@@ -48,7 +53,7 @@ structure RegEntry where
   manifest : String
   supersedes : String
   frozenNs : String
-  deriving Repr
+  deriving Repr, Inhabited
 
 def RegEntry.fields (e : RegEntry) : List String :=
   [e.id, e.file, e.sha, toString e.entries, e.commit, e.toolchain, e.manifest, e.supersedes, e.frozenNs]
@@ -99,7 +104,7 @@ def validateApprovals (as : List Approval) : List String := Id.run do
     unless approverRoles.contains a.approver do
       errs := errs.push s!"approval {a.id}: approver '{a.approver}' has no approval role"
     unless isDate a.date do errs := errs.push s!"approval {a.id}: bad date {a.date}"
-    unless ["baseline", "change"].contains a.kind do errs := errs.push s!"approval {a.id}: bad kind {a.kind}"
+    unless ["baseline", "change", "exemption"].contains a.kind do errs := errs.push s!"approval {a.id}: bad kind {a.kind}"
     unless isHex64 a.digest do errs := errs.push s!"approval {a.id}: subject digest is not SHA-256 hex"
     if trimS a.externalRef == "" || a.externalRef == "-" then
       errs := errs.push s!"approval {a.id}: missing external reference"
@@ -145,8 +150,8 @@ def checkBaseline (e : RegEntry) (fileSha : String) (b : Baseline) : List String
     unless isHex64 st && isHex64 dp do errs := errs.push s!"baseline {e.id}: {i}: digests not SHA-256 hex"
   return errs.toList
 
-/-- Chain structure of the registry; returns the active entry. -/
-def activeEntry (es : List RegEntry) : Except String RegEntry := do
+/-- Chain structure of the registry, ordered from the genesis to the head. -/
+def chainOf (es : List RegEntry) : Except String (List RegEntry) := do
   if es.isEmpty then .error "registry: no baseline registered"
   let ids := es.map (·.id)
   if ids.eraseDups.length != ids.length then .error "registry: duplicate baseline id"
@@ -162,15 +167,44 @@ def activeEntry (es : List RegEntry) : Except String RegEntry := do
   | [h] =>
     -- the chain from the head back to the genesis must visit every entry (no detached cycle)
     let mut cur := h
-    let mut visited : List String := [h.id]
+    let mut visited : List RegEntry := [h]
     for _ in es do
       if cur.supersedes == "-" then break
       match es.find? (·.id == cur.supersedes) with
-      | some p => cur := p; visited := p.id :: visited
+      | some p => cur := p; visited := p :: visited
       | none => .error "registry: broken chain"
     if cur.supersedes != "-" || visited.length != es.length then
       .error "registry: entries not on a single chain from the genesis"
-    return h
+    return visited
   | _ => .error s!"registry: {heads.length} chain heads (exactly 1 required)"
+
+def activeEntry (es : List RegEntry) : Except String RegEntry := do
+  let c ← chainOf es
+  match c.getLast? with
+  | some h => return h
+  | none => .error "registry: empty chain"
+
+/-- A change record (F0-RV-02/03/08): 14 tab-separated columns
+`recordId kind baselineId propertyId newPropertyId frozenTheorem bridge maps description reason
+newStatement newDependencies newAxioms factsSha256`.
+For `retired`, columns 5–8 are `-`, and the new version is either `absent - - -` or the
+current fingerprints of the property; `factsSha256` is `-`. -/
+structure ChangeRecord where
+  row : List String
+  deriving Repr
+
+def ChangeRecord.get (r : ChangeRecord) (i : Nat) : String := r.row.getD i ""
+def ChangeRecord.id (r : ChangeRecord) : String := r.get 0
+def ChangeRecord.kind (r : ChangeRecord) : String := r.get 1
+def ChangeRecord.baseline (r : ChangeRecord) : String := r.get 2
+def ChangeRecord.property (r : ChangeRecord) : String := r.get 3
+def ChangeRecord.newProperty (r : ChangeRecord) : String := r.get 4
+def ChangeRecord.newState (r : ChangeRecord) : String × String × String := (r.get 10, r.get 11, r.get 12)
+def ChangeRecord.factsSha (r : ChangeRecord) : String := r.get 13
+
+/-- Approval subject of a record: all its columns and the baseline fingerprints of the old
+version. Recomputable from the ledgers alone, also after the chain has moved on. -/
+def ChangeRecord.subjectDigest (r : ChangeRecord) (oldSt oldDeps oldAx : String) : String :=
+  FlowtractTools.sha (subject "change" (r.row ++ [s!"old {oldSt} {oldDeps} {oldAx}"]))
 
 end FlowtractTools.Ledger

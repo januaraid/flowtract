@@ -1,4 +1,4 @@
-# bash formal/scripts/check.sh <tmp>  (2026-12-09, F0-RV-01..07 fixes; local paths removed)
+# bash formal/scripts/check.sh <tmp>  (2026-12-09, F0-RV-08..12 fixes; local paths removed)
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
@@ -13,42 +13,52 @@ serialization cases 12, unexpected 0
 == SHA-256 cross-check against the system sha256sum (padding boundaries, random bytes)
 sha256 cross-check: 13 files identical
 == axiom audit
-declarations checked: 5114, theorems: 1401, violations: 0
+declarations checked: 5087, theorems: 1397, violations: 0
 == axiom audit negative control (sorry / native_decide / project axiom must be rejected)
 rejected (expected)
 == RV-01..16 / N-16 regression
 exit 0 (401 lines)
 == ledger history is append-only (F0-RV-01/03)
-formal/baselines/registry.tsv: 0 commits checked, append-only
-formal/baselines/approvals.tsv: 0 commits checked, append-only
-formal/baselines/changes.tsv: 1 commits checked, append-only
-formal/obligations/evidence.tsv: 0 commits checked, append-only
+formal/baselines/registry.tsv: 1 commits checked, append-only
+formal/baselines/approvals.tsv: 1 commits checked, append-only
+formal/baselines/changes.tsv: 2 commits checked, append-only
+formal/obligations/evidence.tsv: 1 commits checked, append-only
+formal/obligations/exemptions.tsv: 0 commits checked, append-only
 == property preservation check (registry: active baseline, F0-RV-01..04)
-baseline v0.6 (311 entries, approval PENDING (bootstrap; subject sha256 49e3bc77a09911c9f8916aa30ab7a0b299d9096a711f4042389d7e96b387060e)): unchanged 311, bridged 0, retired 0, new 12, violations 0
-== baseline reproduction from the registered source commit (F0-RV-01)
+baseline v0.6 (311 entries, PENDING): unchanged 311, bridged 0, retired 0, new 12, violations 0
+TECHNICAL: PASS
+APPROVAL: PENDING 1
+== baseline reproduction from the registered source commit, every registered baseline (F0-RV-01)
 baseline v0.6: source commit 8529857021d136a6b772866ffc8109318aa09ff3
   registered sha256   0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
   file sha256         0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
   regenerated sha256  0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
   reproduction: OK (311 entries)
 == Rust obligation check (F0-RV-05..07)
-obligations 29, definitions [(registered, 28), (generated, 1271), (predicate, 60), (covered, 43), (type, 90), (exempt, 71)], unregistered 0, exemptions 71, evidence 0, status [(Flowtract.Obligations.Status.open, 29)], external obligations 5 (unverified), violations 0
+obligations 29, classes [(registered, 28), (generated, 1271), (predicate, 60), (internal, 8), (exempt, 106), (type, 90)], unregistered 0, exemptions 110, evidence 0, status [(Flowtract.Obligations.Status.open, 29)], external obligations 5 (unverified), violations 0
+TECHNICAL: PASS
+APPROVAL: PENDING 110
+PRODUCT CORRECTNESS: NOT ESTABLISHED (local obligation proofs only; external obligations unverified; final integration F6 not done)
 == leanchecker --fresh (kernel replay incl. imports)
 leanchecker exit 0
 == nanoda external type checker
-Checked 66414 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 66383 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == F0 controls after the fix (scripts/controls/run.sh)
-== F0-RV-01 baseline authenticity and completeness
-PASS P01a (exit 0): unapproved genesis is reported PENDING, never approved
+== F0-RV-01 / RV-12 baseline authenticity, completeness and the approval gate
+PASS P01a (exit 0): unapproved genesis: technical pass, reported PENDING
+PASS N12a (exit 3): PENDING baseline cannot pass the approved gate (exit 3)
+PASS P12t (exit 0): the same tree passes the technical gate (exit 0)
 PASS P01b (exit 0): owner approval of the printed subject digest
+PASS P12 (exit 0): approved baseline and approved exemptions pass the approved gate (exit 0)
 PASS N01a (exit 1): empty baseline file (header only)
+PASS N12b (exit 1): a technical failure is exit 1 of the gate
 PASS N01b (exit 1): empty baseline with a matching rewritten registry entry
 PASS N01c (exit 1): one row deleted
 PASS N01d (exit 1): row deleted and registry digest/count updated consistently
-PASS N01e (exit 1): unapproved replacement (new chain head without approval)
-PASS P01e (exit 0): approved replacement becomes the active baseline
+PASS N01e (exit 1): unapproved replacement that drops a property
+PASS P01e (exit 0): approved replacement becomes the live baseline
 PASS N01f (exit 1): fork of the baseline chain
 PASS N01g (exit 1): header (toolchain) tampered
 PASS N01h (exit 1): orphan approval line
@@ -61,44 +71,76 @@ PASS N01r (exit 1): tampered statement digest with consistently updated registry
 PASS P01l (exit 0): appending lines is accepted
 PASS N01l (exit 1): rewriting an approved line in history
 PASS N01m (exit 1): deleting a line in the working tree
-== F0-RV-02/03 typed bridges and bound approvals (fixture v1 -> v2)
+== F0-RV-02/03/09 typed bridges, transfer and bound approvals (fixture v1 -> v2)
 PASS N02x (exit 1): changed properties without records are violations
-PASS N02p (exit 1): valid bridges still need the owner's approval of the subject
-PASS P02 (exit 0): typed bridges with embedding, injectivity and agreements are accepted
-PASS N02a (exit 1): unrelated theorem that only mentions the frozen version (even if approved)
+PASS N02p (exit 0): valid bridges: technical pass, approval pending
+PASS N12c (exit 3): a pending change record blocks the approved gate (exit 3)
+PASS P02 (exit 0): typed bridges with embedding, injectivity, agreements and transfer are accepted
+PASS N02a (exit 1): unrelated theorem that only mentions the frozen version
 PASS N02b (exit 1): missing agreement for a changed predicate
 PASS N02f (exit 1): extra (irrelevant) map entry
 PASS N02e (exit 1): adapter re-using the old semantics
+PASS N09c (exit 1): missing transfer theorem
+PASS N09d (exit 1): transfer stated over the frozen definitions (says nothing about the new ones)
+PASS N09b (exit 1): each record valid on its own, but two embeddings identify the old fragment differently
 == F0-RV-03 approvals bound to target, old/new version, content and reason
 PASS N03b (exit 1): reason edited after approval
 PASS N03c (exit 1): change approved by a principal without the owner role
 PASS N03d (exit 1): approval of one record does not carry over to a re-labelled record
+== F0-RV-08 generations: t1 -> t2 -> t3 with preserved change approvals
+PASS P08a (exit 0): proposed t2: every t1 property kept or covered by its record
+PASS P08b (exit 0): t2 approved: live baseline is t2, t1 records re-verified from the ledgers
+PASS P08 (exit 0): three generations: all records and approvals kept and re-verified
+PASS P12b (exit 0): three approved generations pass the approved gate
+PASS N08c (exit 1): approving t3 alone does not justify the removal (retirement approval missing)
+PASS N08a (exit 1): approved t2 without the bridged property
+PASS N08b (exit 1): approved t2 silently dropping an unrelated property
+== F0-RV-09 weakened predicate, adapters, unfaithful copy, unsupported shapes
+PASS N02c (exit 1): Valid weakened to True: only a one-way 'agreement' exists
+PASS N09a (exit 1): weakening hidden by a stand-in predicate (all individual proofs hold)
+PASS N02d (exit 1): frozen copy that differs from the baselined old version
+PASS N09e (exit 1): higher-order argument of a changed type (applyAll : (Obs -> Res) -> Obs -> Res)
+== F0-RV-03 retirement
 PASS N03a (exit 1): retirement with a self-declared approval line (arbitrary digest)
 PASS P03 (exit 0): retirement with the owner's approval of the bound subject
-== F0-RV-02 weakened predicate and unfaithful frozen copy
-PASS N02c (exit 1): Valid weakened to True: only a one-way 'agreement' exists
-PASS N02d (exit 1): frozen copy that differs from the baselined old version
 == F0-RV-02 the pre-fix attack on a real property: weakened statement + unrelated bridge
-PASS N02g (exit 1): weakened real property with an unrelated bridge mentioning a frozen version (even if approved)
-== F0-RV-05 mechanical identification of Rust reference definitions
-PASS P05 (exit 0): every computable definition is registered, covered or exempted
+PASS N02g (exit 1): weakened real property with an unrelated bridge mentioning a frozen version
+== F0-RV-05/10 mechanical identification and exemptions
+PASS P05 (exit 0): every computable definition is registered, internal or exempted
 PASS N05a (exit 1): new computable definition without obligation
 PASS N05b (exit 1): exemption of a registered reference
-== F0-RV-06/07 formal proof evidence: artifact check and binding
+PASS N10f (exit 1): exemption of an internal helper (not needed)
+PASS N10c (exit 1): coveredBy an obligation that does not contain the definition
+PASS N10e (exit 1): rationale edited after approval
+PASS N10d (exit 3): unapproved exemptions block the approved gate
+PASS N10b (exit 1): removing an obligation is not hidden by dependency coverage
+PASS N10a (exit 1): changed definition invalidates its exemption
+== F0-RV-06/07/11 formal proof evidence: artifact check, binding and scope
 PASS P06 (exit 0): verified proof of the exact obligation statement, all bindings current
+PASS P11 (exit 0): a locally proved obligation is not shown as Rust product correctness (PRODUCT CORRECTNESS: NOT ESTABLISHED)
 PASS N06a (exit 1): nonexistent proof
 PASS N06b (exit 1): unrelated proof (True)
 PASS N06c (exit 1): proof of another obligation's statement
 PASS N06d (exit 1): implementation defined as the reference itself
-PASS N06e (exit 1): implementation not from the recorded translation artifact
+PASS N06e (exit 1): translation artifact that does not declare the implementation
 PASS N06f (exit 1): formal proof while a translation tool is unpinned
 PASS P06g (exit 0): differential test evidence is recorded as tested only, never proved
 PASS N07a (exit 0): Rust source changed: proof becomes stale
 PASS N07b (exit 0): translation artifact changed: proof becomes stale
 PASS N07c (exit 0): tool version changed: proof becomes stale
 PASS P06h (exit 0): restored artifacts: proved again
-PASS N07d (exit 0): reference definition changed: proof becomes stale
-== controls: 49 cases, 0 failed
+PASS N11a (exit 1): nonexistent file recorded as 'missing'
+PASS N11b (exit 1): Rust sources omit a crate file
+PASS P11b (exit 0): Rust sources listing every crate file are accepted
+PASS N11c (exit 1): duplicate tool pin
+PASS N11d (exit 1): empty tool value
+PASS N11e (exit 1): required tool missing
+PASS N11f (exit 1): evidence without a required tool
+PASS N11g (exit 1): malformed source list
+PASS N11h (exit 1): translation scope omits a module the implementation depends on
+PASS P11h (exit 0): translation scope covering every module reached from the implementation
+PASS N07d (exit 1): reference definition changed: proof becomes stale (and dependent exemptions are invalidated)
+== controls: 83 cases, 0 failed
 == F0 controls before the fix (scripts/controls/before.sh, commit f880af2)
 ACCEPTED-BEFORE B00 (exit 0): sanity: unmodified tree passes
 == F0-RV-01 (before)
@@ -116,6 +158,25 @@ ACCEPTED-BEFORE B05 (exit 0): new computable definition without obligation is no
 ACCEPTED-BEFORE B06 (exit 0): self-declared formal proof without any proof artifact counts as proved
 ACCEPTED-BEFORE B07 (exit 0): evidence binds only the reference fingerprint (no Rust source, translation or tool fields: grep exit 1)
 == before: 10 cases, 0 unexpected
-== ALL CHECKS PASSED
-NOTE: active baseline approval is PENDING (owner must record the approval of the printed subject digest)
-exit 0
+== F0 controls before the second fix (scripts/controls/before2.sh, commit 8a6743e)
+== F0-RV-12 (before)
+ACCEPTED-BEFORE B12 (exit 0): PENDING genesis passes the only check there is (exit 0); no approval gate exists
+== F0-RV-08 (before)
+ACCEPTED-BEFORE B08 (exit 0): approved successor baseline silently drops a v0.6 property
+== F0-RV-09 (before)
+ACCEPTED-BEFORE B09a (exit 0): Valid weakened to True, hidden by the stand-in ValidOld (all individual proofs hold)
+ACCEPTED-BEFORE B09b (exit 0): two records identify the old fragment with different embeddings
+== F0-RV-10 (before)
+ACCEPTED-BEFORE B10a (exit 0): removing the obligation of requirementsOk is hidden by dependency coverage
+ACCEPTED-BEFORE B10b (exit 0): exemption of toOpt stays valid after the definition changed
+== F0-RV-11 (before)
+ACCEPTED-BEFORE B11a (exit 0): evidence naming a nonexistent Rust file recorded as 'missing' counts as proved
+ACCEPTED-BEFORE B11b (exit 0): duplicate tool pin is not rejected (no error; exit 0)
+== before2: 8 cases, 0 unexpected
+== ALL TECHNICAL CHECKS PASSED
+== approval gate (F0-RV-12; informational here, exit code of gate.sh approved)
+TECHNICAL: PASS
+APPROVAL: PENDING 111
+GATE approved: BLOCKED, 111 approvals pending (exit 3)
+gate.sh approved exit 3 (0 approved, 3 approvals pending, 1 technical failure)
+check.sh exit 0

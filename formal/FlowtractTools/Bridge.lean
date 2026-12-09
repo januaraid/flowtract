@@ -2,44 +2,61 @@ import Lean
 import FlowtractTools.Fingerprint
 
 /-!
-# FlowtractTools.Bridge — typed bridge acceptance (F0-RV-02)
+# FlowtractTools.Bridge — typed bridge acceptance (F0-RV-02, F0-RV-09)
 
 A changed property `P` of baseline `B` (frozen namespace `ns`, e.g. `Flowtract.V06`) is
 accepted as *bridged* only if all of the following are machine-checked. `rename` maps
-`ns.x ↦ Flowtract.x`.
+`ns.x ↦ Flowtract.x`; `S` is the statement of the frozen theorem `ns.P`.
 
-1. **Old property bound.** The frozen theorem `ns.P'` (with `rename (ns.P') = P`) is a
-   faithful copy of the baseline entry: its statement and dependency fingerprints, computed
-   under `rename`, equal the baseline's.
-2. **Changed vocabulary computed, not declared.** `D` = constants used by the old statement.
-   A frozen constant in `D` is *changed* if its transitive fingerprint under `rename`
-   differs from that of its current counterpart (or the counterpart is missing). An
-   unchanged frozen duplicate is rejected (the frozen copy must reference the current
-   constant). Frozen types occurring in `D` or in the types of changed constants form `FT`;
-   only nullary, universe-monomorphic types are supported (otherwise fail closed).
-3. **Embeddings.** For every `T ∈ FT`: an embedding `e : ns.T → T` (exact type) and an
-   injectivity theorem of exact type `∀ a b : ns.T, e a = e b → a = b`.
-4. **Agreement.** For every changed non-type `c ∈ D` with old type `∀ xs : As, B`, the image
-   `c'` is the replacement adapter if one is declared, otherwise `rename c`; its type must be
-   the old type read over the new vocabulary. The agreement theorem must have the exact type
-   `∀ xs, R (ns.c xs) (c' (E xs))` where `E` applies the embedding to arguments of a type in
-   `FT` (other argument types must not mention frozen constants), and `R` is `↔` for `Prop`,
-   `fun l r => e l = r` for a result type in `FT`, and `=` otherwise.
-5. **Adapters are new-side.** Embedding and replacement adapters may not depend on frozen
-   constants other than the types in `FT` and their constructors, recursors and generated
-   auxiliaries (so an adapter cannot re-use the old semantics).
-6. **Bridge.** The bridge theorem has the exact type `New → Old'`, where `New` is the
-   current statement of the new property and `Old'` is the old statement with every frozen
-   constant replaced by its image (projections only when field names agree). `Old'` must be
-   type-correct and a proposition.
-7. The declared maps are **exactly** the required ones; all theorems use allowed axioms only.
+1. **Old property bound.** `ns.P` is a faithful copy of the baseline entry: its statement
+   and dependency fingerprints, computed under `rename`, equal the baseline's.
+2. **Changed vocabulary computed, not declared.** A frozen constant used by `S` is *changed*
+   if its transitive fingerprint under `rename` differs from that of its current counterpart.
+   Unchanged frozen duplicates are rejected. `FT` = frozen types in `S` or in the types of
+   changed constants.
+3. **Embeddings.** For every `T ∈ FT`: `e_T : ns.T → T` and a theorem of exact type
+   `∀ a b, e_T a = e_T b → a = b`. Within one baseline transition every frozen type has
+   **one** embedding (checked across records by `PropertyCheck`).
+4. **Agreement.** For every changed constant `c` with old type `∀ xs : As, B`, a theorem of
+   exact type `∀ xs, R (ns.c xs) (c (E xs))`, where `E` embeds arguments of a type in `FT`,
+   `R` is `↔` for `B = Prop`, `=` for a `B` free of frozen constants, and
+   `fun l r => e_B l = r` for `B ∈ FT` — the last **only for constructors**.
+5. **Bridge.** A theorem of exact type `New → S'`, where `S'` is `S` with every frozen
+   constant renamed to the current one (the old claim read over the new vocabulary).
+6. **Transfer.** A theorem of exact type `T(S)`, where `T(S)` is `S` with every changed
+   non-constructor constant `c` replaced by `fun xs => c (E xs)` (beta-reduced); quantified
+   old values and constructors stay in the old fragment.
+7. The declared maps are exactly the required ones; every theorem uses allowed axioms only;
+   embeddings do not depend on frozen functions or predicates.
 
-Exact type equality is `Expr` alpha-equivalence (binder names and annotations ignored).
-The canonical description of everything checked (changed set, fingerprints, statement
-digests) is returned and becomes part of the approval subject (F0-RV-03).
+## The guarantee
+Writing `ι` for the embeddings, the accepted record establishes, by machine-checked proofs:
+* (agreement + injectivity) on the embedded old fragment the new definitions **coincide**
+  with the old ones (`ns.c = c ∘ E`, `ι` injective): the change is a conservative extension;
+* (transfer) the old claim `S`, evaluated with the **actual new definitions** on the
+  embedded old fragment, holds: `T(S)`. Because `T(S)` mentions the current constants
+  themselves (no replacement adapters), it cannot be discharged by a stand-in definition;
+* (bridge) the new property implies the old claim read over the whole new vocabulary.
+`T(S)` is what "the old property is preserved" means for the old fragment; agreement makes
+it equivalent to `S` by congruence (rewriting `ns.c` to `c ∘ E` is valid under any binder,
+including higher-order positions, because it is an equality of functions/propositions).
 
-Not machine-checked (review): that the transfer argument is complete for higher-order
-statements beyond the supported shapes — unsupported shapes are rejected, never accepted.
+## Supported and unsupported shapes (unsupported = rejected, fail closed)
+| shape | status |
+|---|---|
+| quantifiers of any order over old values (`∀ x : ns.T`, `∀ f : ns.T → Bool`) in `S` | supported (kept in the old fragment) |
+| changed function/predicate with arguments of type `T ∈ FT` or free of frozen constants, result `Prop` or free of frozen constants | supported |
+| constructor of a changed type (result in `FT`) | supported (agreement `e (ns.K xs) = K (E xs)`) |
+| projection **functions** of a changed structure | supported as changed functions |
+| raw projections (`Expr.proj`) of a frozen structure in `S` | unsupported |
+| changed non-constructor function returning a changed type (would need an inverse embedding) | unsupported |
+| argument types that mention frozen types non-trivially (`List ns.T`, `ns.T → Bool`, dependent) for a changed constant | unsupported |
+| parameterised or universe-polymorphic types/constants; theorems used inside `S` | unsupported |
+| replacement adapters (stand-ins for a changed constant) | unsupported (F0-RV-09: they allow every individual proof to hold while the new definition is weakened) |
+
+Not machine-checked (review): that the chosen embedding is the *intended* identification of
+old and new values (it is checked to be injective, constructor-preserving where constructors
+occur, and consistent across records).
 -/
 
 namespace FlowtractTools.Bridge
@@ -53,7 +70,7 @@ structure Maps where
   embed : List (Name × Name) := []
   inj : List (Name × Name) := []
   agree : List (Name × Name) := []
-  replace : List (Name × Name) := []
+  transfer : List (Name × Name) := []
   deriving Repr
 
 def parseMaps (s : String) : Except String Maps := do
@@ -69,7 +86,8 @@ def parseMaps (s : String) : Except String Maps := do
         | "embed" => m := { m with embed := m.embed ++ [p] }
         | "inj" => m := { m with inj := m.inj ++ [p] }
         | "agree" => m := { m with agree := m.agree ++ [p] }
-        | "replace" => m := { m with replace := m.replace ++ [p] }
+        | "transfer" => m := { m with transfer := m.transfer ++ [p] }
+        | "replace" => throw "maps: replacement adapters are not supported (fail closed, F0-RV-09)"
         | _ => throw s!"maps: unknown role {role}"
       | _ => throw s!"maps: malformed {item}"
     | _ => throw s!"maps: malformed {item}"
@@ -202,7 +220,10 @@ def runCore (i : Input) : BM Unit := do
   unless keysEq i.maps.embed ftL do err s!"embeddings must be declared exactly for {ftL}"
   unless keysEq i.maps.inj ftL do err s!"injectivity theorems must be declared exactly for {ftL}"
   unless keysEq i.maps.agree chL do err s!"agreement theorems must be declared exactly for {chL}"
-  unless i.maps.replace.all (fun p => chL.contains p.1) do err "replacement adapters only for changed constants"
+  unless keysEq i.maps.transfer [i.frozenThm] do err s!"exactly one transfer theorem must be declared for {i.frozenThm}"
+  -- raw projections of frozen structures are not supported (projection functions are)
+  for (st, k) in (projs oldTy).eraseDups do
+    if frozen st then err s!"raw projection {st}.{k} of a frozen structure in the old statement is unsupported (fail closed)"
   -- 3. embeddings
   for t in ftL do
     let some tci := env.find? t | continue
@@ -229,7 +250,8 @@ def runCore (i : Input) : BM Unit := do
         fact s!"inj {t} {j} {statementDigest id (← getConstInfo j)}"
   -- 4. agreement
   let embOf := fun (t : Name) => (lookup i.maps.embed t).map (fun e => Expr.const e [])
-  let img := fun (c : Name) => (lookup i.maps.replace c).getD (r c)
+  let img := r
+  let mut subst : Std.HashMap Name Expr := {}
   for c in chL do
     let some ci := env.find? c | continue
     if ci matches .thmInfo _ then err s!"{c}: a theorem in a statement is unsupported"; continue
@@ -242,7 +264,8 @@ def runCore (i : Input) : BM Unit := do
       unless cci.type == wantImgTy do
         err s!"{c'}: type differs from the old type of {c} read over the new vocabulary; declare a replacement adapter"
     | none => err s!"{c}: no image {c'} (declare a replacement adapter or retire the property)"
-    let want? : Option Expr ← forallTelescope ci.type fun xs b => do
+    let isCtor := ci matches .ctorInfo _
+    let want? : Option (Expr × Expr) ← forallTelescope ci.type fun xs b => do
       let mut args : Array Expr := #[]
       let mut ok := true
       for x in xs do
@@ -265,16 +288,19 @@ def runCore (i : Input) : BM Unit := do
         else match b with
           | .const t [] =>
             if ftL.contains t then
+              -- only constructors may produce values of a changed type (no inverse embedding)
+              if !isCtor then return none
               match embOf t with
               | some e => mkEq (mkApp e lhs) rhs
               | none => return none
             else if frozen t then return none
             else mkEq lhs rhs
           | _ => if b.getUsedConstants.any frozen then return none else mkEq lhs rhs
-      return some (← mkForallFVars xs rel)
+      return some (← mkForallFVars xs rel, ← mkLambdaFVars xs rhs)
     match want? with
     | none => err s!"{c}: argument or result type outside the supported shapes (fail closed)"
-    | some want =>
+    | some (want, lam) =>
+      unless isCtor do subst := subst.insert c lam
       unless ← isTypeCorrect want do err s!"{c}: agreement statement is not type-correct"; continue
       match lookup i.maps.agree c with
       | some a =>
@@ -283,10 +309,8 @@ def runCore (i : Input) : BM Unit := do
           checkAxioms a
           fact s!"agree {c} {a} {statementDigest id (← getConstInfo a)}"
       | none => pure ()
-    if let some a := lookup i.maps.replace c then
-      fact s!"replace {c} {a} {← fresh (refFingerprint a)}"
-  -- 5. adapters are new-side
-  for (_, a) in i.maps.embed ++ i.maps.replace do
+  -- 5. embeddings are new-side
+  for (_, a) in i.maps.embed do
     if let some aci := env.find? a then
       for n in (depClosure env (contentOf aci)).toList do
         if frozen n && !adapterMayUse env ftL n then
@@ -301,6 +325,20 @@ def runCore (i : Input) : BM Unit := do
   checkAxioms i.bridge
   checkAxioms i.frozenThm
   fact s!"bridge {i.bridge} {statementDigest id (← getConstInfo i.bridge)}"
+  -- 8. transfer: the old statement with every changed function/predicate `c` replaced by
+  -- `fun xs => c' (E xs)` (constructors and quantified old values stay in the old fragment)
+  let t0 := oldTy.replace fun x => match x with
+    | .const n _ => subst.get? n
+    | _ => none
+  let tS ← Core.betaReduce t0
+  unless ← isTypeCorrect tS do err "transfer statement is not type-correct"; return
+  match lookup i.maps.transfer i.frozenThm with
+  | some tr =>
+    if let some tty ← thmType tr then
+      unless tty == tS do err s!"transfer {tr}: type must be {← ppExpr tS}"
+      checkAxioms tr
+      fact s!"transfer {tr} {statementDigest id (← getConstInfo tr)}"
+  | none => pure ()
 
 /-- Any exception (e.g. an ill-typed constructed statement) is a rejection, never a pass. -/
 def run (i : Input) : BM Unit := do

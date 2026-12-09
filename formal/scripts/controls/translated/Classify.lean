@@ -1,4 +1,5 @@
 import Flowtract.Obligations
+import Translated.Other
 
 /-! Control fixture (scratch only): stand-in for a translation artifact (Aeneas output). -/
 namespace Translated.Classify
@@ -31,5 +32,11 @@ theorem implBad_ok : Flowtract.Obligations.Stmt.VERDICT_001 implBad := fun _ => 
 theorem unrelatedProof : True := trivial
 
 theorem otherStmt : Flowtract.Obligations.Stmt.VERDICT_004 kernelChecked := fun _ => rfl
+
+def implKernel (o : Observation) : Bool := Translated.Other.kc o
+
+theorem implKernel_ok : Flowtract.Obligations.Stmt.VERDICT_004 implKernel := by
+  intro o
+  cases o <;> rfl
 
 end Translated.Classify

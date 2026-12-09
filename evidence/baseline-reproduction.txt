@@ -1,7 +1,7 @@
 # formal: bash scripts/BaselineReproduce.sh v0.6
-== baseline reproduction from the registered source commit (F0-RV-01)
 baseline v0.6: source commit 8529857021d136a6b772866ffc8109318aa09ff3
   registered sha256   0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
   file sha256         0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
   regenerated sha256  0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
   reproduction: OK (311 entries)
+exit 0

@@ -55,16 +55,16 @@ bash scripts/LedgerHistory.sh
 
 echo "== property preservation check (registry: active baseline, F0-RV-01..04)"
 lake env lean scripts/PropertyCheck.lean > "$TMP/property-check.txt" 2>&1 || { cat "$TMP/property-check.txt"; exit 1; }
-grep -E "^baseline .*entries" "$TMP/property-check.txt"
+grep -E "^baseline .*entries|^transition |^TECHNICAL|^APPROVAL" "$TMP/property-check.txt"
 
-echo "== baseline reproduction from the registered source commit (F0-RV-01)"
-active_id() { grep -v '^#' baselines/registry.tsv | tr -d '\r' | awk -F'\t' '{ids[$1]=1; if ($8 != "-") sup[$8]=1} END {for (i in ids) if (!(i in sup)) print i}'; }
-ACTIVE_ID="$(active_id)"
-bash scripts/BaselineReproduce.sh "$ACTIVE_ID" "$TMP/repro"
+echo "== baseline reproduction from the registered source commit, every registered baseline (F0-RV-01)"
+for id in $(grep -v '^#' baselines/registry.tsv | tr -d '\r' | cut -f1); do
+  bash scripts/BaselineReproduce.sh "$id" "$TMP/repro"
+done
 
 echo "== Rust obligation check (F0-RV-05..07)"
 lake env lean scripts/ObligationCheck.lean > "$TMP/obligation-check.txt" 2>&1 || { grep -v "^def" "$TMP/obligation-check.txt"; exit 1; }
-grep -E "obligations [0-9]" "$TMP/obligation-check.txt"
+grep -E "obligations [0-9]|^PRODUCT CORRECTNESS|^TECHNICAL|^APPROVAL" "$TMP/obligation-check.txt"
 
 echo "== leanchecker --fresh (kernel replay incl. imports)"
 lake env leanchecker --fresh Flowtract
@@ -89,9 +89,16 @@ if [ "${FLOWTRACT_QUICK:-0}" != "1" ]; then
   echo "== F0 controls before the fix (scripts/controls/before.sh, commit f880af2)"
   bash scripts/controls/before.sh "$TMP/before" | tee "$TMP/before.txt" | grep -E "^(ACCEPTED-BEFORE|UNEXPECTED|== )"
   [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+  echo "== F0 controls before the second fix (scripts/controls/before2.sh, commit 8a6743e)"
+  bash scripts/controls/before2.sh "$TMP/before2" | tee "$TMP/before2.txt" | grep -E "^(ACCEPTED-BEFORE|UNEXPECTED|== )"
+  [ "${PIPESTATUS[0]}" = 0 ] || exit 1
 fi
 
-echo "== ALL CHECKS PASSED"
-grep -E "approval PENDING" "$TMP/property-check.txt" >/dev/null &&   echo "NOTE: active baseline approval is PENDING (owner must record the approval of the printed subject digest)"
+echo "== ALL TECHNICAL CHECKS PASSED"
+echo "== approval gate (F0-RV-12; informational here, exit code of gate.sh approved)"
+gs=0; FLOWTRACT_GATE_TMP="$TMP/gate" bash scripts/gate.sh approved > "$TMP/gate.txt" 2>&1 || gs=$?
+grep -E "^(TECHNICAL|APPROVAL|GATE)" "$TMP/gate.txt" || true
+echo "gate.sh approved exit $gs (0 approved, 3 approvals pending, 1 technical failure)"
+[ "$gs" = 0 ] || [ "$gs" = 3 ] || exit 1
 exit 0
 

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# F0 controls (F0-RV-01..07): normal cases (P*) and rejection cases (N*) against the
+# F0 controls (F0-RV-01..12): normal cases (P*) and rejection cases (N*) against the
 # CURRENT tooling, run in a scratch copy of formal/ (the repository is not modified).
 # Each case states the expected exit code and an expected output pattern.
+# Approvals written here are scratch fixtures standing in for the owner; they are never
+# written to the repository ledgers.
 # Usage: bash formal/scripts/controls/run.sh [tmpdir]
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -23,33 +25,42 @@ check() { # id wantExit pattern description gotExit
   if [ "$5" = "$2" ] && grep -qE -- "$3" "$OUT"; then
     log "PASS $1 (exit $5): $4"
   else
-    log "FAIL $1 (exit $5, want $2, pattern '$3'): $4"; tail -8 "$OUT" | sed 's/^/    /'
+    log "FAIL $1 (exit $5, want $2, pattern '$3'): $4"; grep -E "error|FAIL|transition|APPROVAL" "$OUT" | head -8 | sed 's/^/    /'
     FAILS=$((FAILS+1))
   fi
 }
 build() { (cd "$WF" && lake build Flowtract FlowtractTools > "$TMP/build.txt" 2>&1) || { echo "BUILD FAILED"; tail -30 "$TMP/build.txt"; exit 2; }; }
 pc() { (cd "$WF" && FLOWTRACT_BASELINES="$(mp "$1")" lake env lean scripts/PropertyCheck.lean) > "$OUT" 2>&1; echo $?; }
 sha() { tr -d '\r' < "$1" | sha256sum | cut -d' ' -f1; }
-approve_pending() { # dir kind -> approve every printed pending subject of that kind as owner
+approve_pending() { # dir kind -> approve every printed pending subject of that kind as owner (scratch)
   local d="$1" k="$2" i=0
-  for g in $(grep -oE "(subject sha256|bootstrap; subject sha256) [0-9a-f]{64}" "$OUT" | awk '{print $NF}' | sort -u); do
+  for g in $(grep -oE "pending: $k .*subject sha256 [0-9a-f]{64}" "$OUT" | grep -oE "[0-9a-f]{64}" | sort -u); do
     i=$((i+1)); printf 'A-%s-%s\towner\t2026-12-09\t%s\t%s\tcontrol fixture (scratch)\n' "$k" "$i$RANDOM" "$k" "$g" >> "$d/approvals.tsv"
   done
 }
+fillrec() { # dir -> set columns 11-14 of each live record from the check's computation (author step)
+  pc "$1" >/dev/null
+  grep -oE "record-current	[^	]+	[^	]+	[^	]+	[^	]*	[^	 ]+" "$OUT" | cut -f2- > "$TMP/rc.tsv"
+  awk -F'\t' -v OFS='\t' 'NR==FNR {m[$1]=$2 OFS $3 OFS $4 OFS $5; next}
+    /^#/ {print; next} ($1 in m) {print $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,m[$1]; next} {print}' "$TMP/rc.tsv" "$1/changes.tsv" > "$TMP/c" && mv "$TMP/c" "$1/changes.tsv"
+}
+addrec() { printf '%s\n' "$2" >> "$1/changes.tsv"; }
 
-# ---------- scratch-only setup: fixture module, exemptions for fixture modules ----------
-fixture() { # v1|v2|v2w|v1r [frozen: V06|V06u|-] [bridge: B|Bw|-]
-  local v="$1" fz="${2:--}" br="${3:--}"
+# ---------- scratch-only fixture switching ----------
+fixture() { # v1|v2|v2w|v1r|v2r [frozen: V06|V06u|-] [bridge: B|Bw|-] [ho: HO|-]
+  local v="$1" fz="${2:--}" br="${3:--}" ho="${4:--}"
   case "$v" in
     v1r) grep -v '^theorem timeout_unknown' "$FX/CF_v1.lean" > "$WF/Flowtract/ControlFixture.lean" ;;
+    v2r) grep -v '^theorem timeout_unknown' "$FX/CF_v2.lean" > "$WF/Flowtract/ControlFixture.lean" ;;
     *) cp "$FX/CF_$v.lean" "$WF/Flowtract/ControlFixture.lean" ;;
   esac
+  [ "$ho" = "HO" ] && cat "$FX/CF_HO.lean" >> "$WF/Flowtract/ControlFixture.lean"
   rm -f "$WF/Flowtract/ControlFixtureV06.lean" "$WF/Flowtract/ControlFixtureBridge.lean"
   sed -i '/ControlFixture/d' "$WF/Flowtract.lean"
   echo 'import Flowtract.ControlFixture' >> "$WF/Flowtract.lean"
   if [ "$fz" != "-" ]; then
     local src="$FX/CF_V06.lean"; [ "$fz" = "V06u" ] && src="$FX/CF_V06_unfaithful.lean"
-    { echo 'import Flowtract.ControlFixture'; cat "$src"; } > "$WF/Flowtract/ControlFixtureV06.lean"
+    { echo 'import Flowtract.ControlFixture'; cat "$src"; [ "$ho" = "HO" ] && cat "$FX/CF_HO_V06.lean"; } > "$WF/Flowtract/ControlFixtureV06.lean"
     echo 'import Flowtract.ControlFixtureV06' >> "$WF/Flowtract.lean"
   fi
   if [ "$br" != "-" ]; then
@@ -59,7 +70,30 @@ fixture() { # v1|v2|v2w|v1r [frozen: V06|V06u|-] [bridge: B|Bw|-]
   fi
   build
 }
-sed -i 's/  (`Flowtract.Regression, .regression),/  (`Flowtract.Regression, .regression),\n  (`Flowtract.ControlFixture, .example), (`Flowtract.ControlFixtureV06, .regression),\n  (`Flowtract.ControlFixtureBridge, .example),/' "$WF/Flowtract/Obligations.lean"
+
+# ---------- obligation-side scratch ledgers ----------
+EX="$TMP/exemptions.tsv"
+head -2 "$FORMAL/obligations/evidence.tsv" > "$TMP/evidence.tsv"; cp "$FORMAL/obligations/tools.tsv" "$TMP/tools.tsv"
+oc() { # [script] [approvalsDir]
+  (cd "$WF" && FLOWTRACT_REPO="$(mp "$W")" FLOWTRACT_EVIDENCE="$(mp "$TMP/evidence.tsv")" FLOWTRACT_TOOLS="$(mp "$TMP/tools.tsv")" \
+    FLOWTRACT_EXEMPTIONS="$(mp "$EX")" FLOWTRACT_BASELINES="$(mp "${2:-$B0}")" lake env lean "${1:-scripts/ObligationCheck.lean}") > "$OUT" 2>&1; echo $?; }
+refresh_ex() { # dir -> scratch exemption ledger for the present fixture modules, approved in dir (scratch owner)
+  local d="$1"
+  cp "$FORMAL/obligations/exemptions.tsv" "$EX"
+  for m in ControlFixture ControlFixtureV06 ControlFixtureBridge; do
+    [ -f "$WF/Flowtract/$m.lean" ] && printf 'module\tFlowtract.%s\texample\t-\tcontrol fixture module (scratch)\tx\n' "$m" >> "$EX"
+  done
+  oc scripts/ObligationCheck.lean "$d" >/dev/null
+  grep -E "^exemption-current	module	Flowtract.ControlFixture" "$OUT" | cut -f3,4 > "$TMP/exfp.tsv"
+  awk -F'\t' -v OFS='\t' 'NR==FNR {m[$1]=$2; next} /^#/ {print; next} ($2 in m) {$6=m[$2]} {print}' "$TMP/exfp.tsv" "$EX" > "$TMP/e" && mv "$TMP/e" "$EX"
+  grep -v '	exemption	' "$d/approvals.tsv" > "$TMP/a"; mv "$TMP/a" "$d/approvals.tsv"
+  oc scripts/ObligationCheck.lean "$d" >/dev/null; approve_pending "$d" exemption
+}
+gate() { # dir -> partial approval gate (property + obligation checks) exit code
+  (cd "$WF" && FLOWTRACT_BASELINES="$(mp "$1")" FLOWTRACT_REPO="$(mp "$W")" FLOWTRACT_EVIDENCE="$(mp "$TMP/evidence.tsv")" \
+    FLOWTRACT_TOOLS="$(mp "$TMP/tools.tsv")" FLOWTRACT_EXEMPTIONS="$(mp "$EX")" FLOWTRACT_GATE_TMP="$(mp "$TMP/gate")" \
+    bash scripts/gate.sh approved --ledgers-only) > "$OUT" 2>&1; echo $?; }
+
 fixture v1
 
 # ---------- baseline t1 of the scratch tree (fixture v1) ----------
@@ -68,31 +102,40 @@ B0="$TMP/bl0"; rm -rf "$B0"; mkdir -p "$B0"
 HDR="$(head -1 "$B0/t1.tsv")"
 TOOLCHAIN="$(sed -E 's/.*; (lean [^;]*); manifest.*/\1/' <<<"$HDR")"
 MANIFEST="$(sed -E 's/.*; manifest ([0-9a-f]{64});.*/\1/' <<<"$HDR")"
-reg_line() { # id file supersedes
+reg_line() { # id file supersedes registryPath
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\tFlowtract.V06\n' "$1" "$2" "$(sha "$(dirname "$4")/$2")" "$(grep -vc '^#' "$(dirname "$4")/$2")" \
     0000000000000000000000000000000000000000 "$TOOLCHAIN" "$MANIFEST" "$3"
 }
+gen() { (cd "$WF" && lake env lean scripts/PropertyBaseline.lean) > "$1"; }
 head -2 "$FORMAL/baselines/registry.tsv" > "$B0/registry.tsv"; reg_line t1 t1.tsv - "$B0/registry.tsv" >> "$B0/registry.tsv"
 head -3 "$FORMAL/baselines/approvals.tsv" > "$B0/approvals.tsv"
 cp "$FORMAL/baselines/changes.tsv" "$B0/changes.tsv"
 newbl() { rm -rf "$TMP/bl-$1"; cp -r "$B0" "$TMP/bl-$1"; echo "$TMP/bl-$1"; }
 
-echo "== F0-RV-01 baseline authenticity and completeness"
-D=$(newbl p01); g=$(pc "$D"); check P01a 0 "approval PENDING \(bootstrap" "unapproved genesis is reported PENDING, never approved" "$g"
-approve_pending "$D" baseline; g=$(pc "$D"); check P01b 0 "approval approved A-baseline" "owner approval of the printed subject digest" "$g"
-cp "$D/approvals.tsv" "$B0/approvals.tsv"   # from here on an approved baseline exists (no bootstrap)
+echo "== F0-RV-01 / RV-12 baseline authenticity, completeness and the approval gate"
+refresh_ex "$B0"
+D=$(newbl p01); g=$(pc "$D"); check P01a 0 "PENDING\): unchanged .*TECHNICAL: PASS|TECHNICAL: PASS" "unapproved genesis: technical pass, reported PENDING" "$g"
+grep -q "APPROVAL: PENDING 1" "$OUT" || { echo "    (approval not pending)"; FAILS=$((FAILS+1)); }
+g=$(gate "$D"); check N12a 3 "GATE approved: BLOCKED" "PENDING baseline cannot pass the approved gate (exit 3)" "$g"
+(cd "$WF" && FLOWTRACT_BASELINES="$(mp "$D")" FLOWTRACT_REPO="$(mp "$W")" FLOWTRACT_EVIDENCE="$(mp "$TMP/evidence.tsv")" FLOWTRACT_TOOLS="$(mp "$TMP/tools.tsv")" \
+  FLOWTRACT_EXEMPTIONS="$(mp "$EX")" FLOWTRACT_GATE_TMP="$(mp "$TMP/gate")" bash scripts/gate.sh technical --ledgers-only) > "$OUT" 2>&1; g=$?
+check P12t 0 "GATE technical: PASS" "the same tree passes the technical gate (exit 0)" "$g"
+pc "$D" >/dev/null; approve_pending "$D" baseline; g=$(pc "$D"); check P01b 0 "entries, approved\).*" "owner approval of the printed subject digest" "$g"
+cp "$D/approvals.tsv" "$B0/approvals.tsv"   # from here on t1 is approved
+D=$(newbl p12); g=$(gate "$D"); check P12 0 "GATE approved: PASS" "approved baseline and approved exemptions pass the approved gate (exit 0)" "$g"
 D=$(newbl n01a); head -1 "$D/t1.tsv" > "$D/x"; mv "$D/x" "$D/t1.tsv"; g=$(pc "$D")
 check N01a 1 "file digest .* != registered" "empty baseline file (header only)" "$g"
+g=$(gate "$D"); check N12b 1 "GATE: TECHNICAL FAILURE" "a technical failure is exit 1 of the gate" "$g"
 D=$(newbl n01b); head -1 "$D/t1.tsv" > "$D/x"; mv "$D/x" "$D/t1.tsv"; head -2 "$D/registry.tsv" > "$D/r"; reg_line t1 t1.tsv - "$D/r" >> "$D/r"; mv "$D/r" "$D/registry.tsv"; g=$(pc "$D")
 check N01b 1 "registered with zero entries|no entries" "empty baseline with a matching rewritten registry entry" "$g"
 D=$(newbl n01c); sed -i '5d' "$D/t1.tsv"; g=$(pc "$D")
 check N01c 1 "file digest .* != registered" "one row deleted" "$g"
 D=$(newbl n01d); sed -i '5d' "$D/t1.tsv"; head -2 "$D/registry.tsv" > "$D/r"; reg_line t1 t1.tsv - "$D/r" >> "$D/r"; mv "$D/r" "$D/registry.tsv"; g=$(pc "$D")
-check N01d 1 "baseline t1: not approved" "row deleted and registry digest/count updated consistently" "$g"
+check N01d 1 "approves no subject" "row deleted and registry digest/count updated consistently" "$g"
 D=$(newbl n01e); cp "$D/t1.tsv" "$D/t2.tsv"; sed -i '5d' "$D/t2.tsv"; reg_line t2 t2.tsv t1 "$D/registry.tsv" >> "$D/registry.tsv"; g=$(pc "$D")
-check N01e 1 "baseline t2: not approved" "unapproved replacement (new chain head without approval)" "$g"
+check N01e 1 "lost without an approved record|does not describe the current tree" "unapproved replacement that drops a property" "$g"
 D=$(newbl p01e); cp "$D/t1.tsv" "$D/t2.tsv"; reg_line t2 t2.tsv t1 "$D/registry.tsv" >> "$D/registry.tsv"; pc "$D" >/dev/null; approve_pending "$D" baseline; g=$(pc "$D")
-check P01e 0 "baseline t2 .*approval approved" "approved replacement becomes the active baseline" "$g"
+check P01e 0 "baseline t2 .*approved\)" "approved replacement becomes the live baseline" "$g"
 D=$(newbl n01f); cp "$D/t1.tsv" "$D/t2.tsv"; cp "$D/t1.tsv" "$D/t3.tsv"; reg_line t2 t2.tsv t1 "$D/registry.tsv" >> "$D/registry.tsv"; reg_line t3 t3.tsv t1 "$D/registry.tsv" >> "$D/registry.tsv"; g=$(pc "$D")
 check N01f 1 "superseded twice" "fork of the baseline chain" "$g"
 D=$(newbl n01g); sed -i '1s/lean 4.36.0/lean 4.35.0/' "$D/t1.tsv"; g=$(pc "$D")
@@ -101,7 +144,7 @@ D=$(newbl n01h); printf 'A-X\towner\t2026-12-09\tbaseline\t%s\tself-declared\n' 
 check N01h 1 "approves no subject" "orphan approval line" "$g"
 D=$(newbl n01i); cp "$D/t1.tsv" "$D/t2.tsv"; reg_line t2 t2.tsv t1 "$D/registry.tsv" >> "$D/registry.tsv"; pc "$D" >/dev/null; approve_pending "$D" baseline; sed -i '$s/\towner\t/\tai-agent\t/' "$D/approvals.tsv"; g=$(pc "$D")
 check N01i 1 "has no approval role" "approval by a principal without the owner role" "$g"
-D=$(newbl n01j); printf 'A-Y\towner\t2026-12-09\tbaseline\t%s\t-\n' "$(tail -1 "$D/approvals.tsv" | cut -f5)" >> "$D/approvals.tsv"; g=$(pc "$D")
+D=$(newbl n01j); printf 'A-Y\towner\t2026-12-09\tbaseline\t%s\t-\n' "$(grep '	baseline	' "$D/approvals.tsv" | tail -1 | cut -f5)" >> "$D/approvals.tsv"; g=$(pc "$D")
 check N01j 1 "duplicate subject digest|missing external reference" "duplicated approval without external reference" "$g"
 
 echo "== F0-RV-01 source-commit reproduction (real repository, commit 8529857)"
@@ -116,7 +159,7 @@ check N01r 1 "reproduction: MISMATCH" "tampered statement digest with consistent
 echo "== F0-RV-01/03 ledger history is append-only (temporary git repository)"
 GR="$TMP/gitledger"; rm -rf "$GR"; mkdir -p "$GR/formal/baselines" "$GR/formal/obligations" "$GR/formal/scripts"
 cp "$FORMAL/scripts/LedgerHistory.sh" "$GR/formal/scripts/"
-( cd "$GR" && git init -q && git config user.email c@example.invalid && git config user.name control &&
+( cd "$GR" && git init -q && git config user.email c@example.invalid && git config user.name control && git config core.autocrlf false &&
   printf '# h\nv1\ta\n' > formal/baselines/registry.tsv && git add -A && git commit -qm 1 &&
   printf '# h\nv1\ta\nv2\tb\n' > formal/baselines/registry.tsv && git commit -qam 2 )
 (bash "$GR/formal/scripts/LedgerHistory.sh" "$GR") > "$OUT" 2>&1; g=$?
@@ -128,48 +171,103 @@ check N01l 1 "rewritten in commit" "rewriting an approved line in history" "$g"
 (bash "$GR/formal/scripts/LedgerHistory.sh" "$GR") > "$OUT" 2>&1; g=$?
 check N01m 1 "modified in the working tree" "deleting a line in the working tree" "$g"
 
-echo "== F0-RV-02/03 typed bridges and bound approvals (fixture v1 -> v2)"
+echo "== F0-RV-02/03/09 typed bridges, transfer and bound approvals (fixture v1 -> v2)"
 fixture v2 V06 B
-R1="R1	bridged	t1	Flowtract.CF.judge_sound	Flowtract.CF.judge_sound	Flowtract.V06.CF.judge_sound	Flowtract.Bridges.CF1.bridge_judge_sound	embed:Flowtract.V06.CF.Obs=Flowtract.Bridges.CF1.embedObs;inj:Flowtract.V06.CF.Obs=Flowtract.Bridges.CF1.embedObs_inj;agree:Flowtract.V06.CF.judge=Flowtract.Bridges.CF1.agree_judge;agree:Flowtract.V06.CF.Valid=Flowtract.Bridges.CF1.agree_Valid	Obs gains cancelled (mapped to unknown)	control fixture"
-R2="R2	bridged	t1	Flowtract.CF.timeout_unknown	Flowtract.CF.timeout_unknown	Flowtract.V06.CF.timeout_unknown	Flowtract.Bridges.CF1.bridge_timeout	embed:Flowtract.V06.CF.Obs=Flowtract.Bridges.CF1.embedObs;inj:Flowtract.V06.CF.Obs=Flowtract.Bridges.CF1.embedObs_inj;agree:Flowtract.V06.CF.judge=Flowtract.Bridges.CF1.agree_judge;agree:Flowtract.V06.CF.Obs.timeout=Flowtract.Bridges.CF1.agree_timeout	Obs gains cancelled (mapped to unknown)	control fixture"
+P="Flowtract.Bridges.CF1"; V="Flowtract.V06.CF"
+MAPS1="embed:$V.Obs=$P.embedObs;inj:$V.Obs=$P.embedObs_inj;agree:$V.judge=$P.agree_judge;agree:$V.Valid=$P.agree_Valid;transfer:$V.judge_sound=$P.transfer_judge_sound"
+MAPS2="embed:$V.Obs=$P.embedObs;inj:$V.Obs=$P.embedObs_inj;agree:$V.judge=$P.agree_judge;agree:$V.Obs.timeout=$P.agree_timeout;transfer:$V.timeout_unknown=$P.transfer_timeout"
+rec() { # id property frozen bridge maps -> 14-column bridged record (columns 11-14 filled by fillrec)
+  printf '%s\tbridged\t%s\t%s\t%s\t%s\t%s\t%s\tObs gains cancelled (mapped to unknown)\tcontrol fixture\tx\tx\tx\tx' "$1" "$6" "$2" "$2" "$3" "$4" "$5"; }
+R1="$(rec R1 Flowtract.CF.judge_sound $V.judge_sound $P.bridge_judge_sound "$MAPS1" t1)"
+R2="$(rec R2 Flowtract.CF.timeout_unknown $V.timeout_unknown $P.bridge_timeout "$MAPS2" t1)"
 D=$(newbl n02x); g=$(pc "$D")
 check N02x 1 "CF.judge_sound: changed without record" "changed properties without records are violations" "$g"
-D=$(newbl p02); printf '%s\n%s\n' "$R1" "$R2" >> "$D/changes.tsv"; g=$(pc "$D")
-check N02p 1 "change R1: not approved" "valid bridges still need the owner's approval of the subject" "$g"
-approve_pending "$D" change; g=$(pc "$D"); cp -r "$D" "$TMP/bl-p02-approved"
-check P02 0 "bridged 2, retired 0.*violations 0" "typed bridges with embedding, injectivity and agreements are accepted" "$g"
-D=$(newbl n02a); printf '%s\n' "$(sed 's/bridge_judge_sound/unrelated/' <<<"$R1")" "$R2" >> "$D/changes.tsv"; pc "$D" >/dev/null; approve_pending "$D" change; g=$(pc "$D")
-check N02a 1 "bridge Flowtract.Bridges.CF1.unrelated: type must be" "unrelated theorem that only mentions the frozen version (even if approved)" "$g"
-D=$(newbl n02b); printf '%s\n' "$(sed 's/;agree:Flowtract.V06.CF.Valid=Flowtract.Bridges.CF1.agree_Valid//' <<<"$R1")" "$R2" >> "$D/changes.tsv"; pc "$D" >/dev/null; approve_pending "$D" change; g=$(pc "$D")
+D=$(newbl p02); addrec "$D" "$R1"; addrec "$D" "$R2"; fillrec "$D"; g=$(pc "$D")
+check N02p 0 "TECHNICAL: PASS" "valid bridges: technical pass, approval pending" "$g"
+grep -q "pending: change R1" "$OUT" || { echo "    (R1 not pending)"; FAILS=$((FAILS+1)); }
+refresh_ex "$D"; g=$(gate "$D"); check N12c 3 "GATE approved: BLOCKED" "a pending change record blocks the approved gate (exit 3)" "$g"
+pc "$D" >/dev/null; approve_pending "$D" change; g=$(pc "$D"); rm -rf "$TMP/bl-p02-approved"; cp -r "$D" "$TMP/bl-p02-approved"
+check P02 0 "bridged 2, retired 0.*violations 0" "typed bridges with embedding, injectivity, agreements and transfer are accepted" "$g"
+grep -q "APPROVAL: COMPLETE" "$OUT" || { echo "    (approval not complete)"; FAILS=$((FAILS+1)); }
+D=$(newbl n02a); addrec "$D" "$(sed 's/bridge_judge_sound/unrelated/' <<<"$R1")"; addrec "$D" "$R2"; fillrec "$D"; g=$(pc "$D")
+check N02a 1 "bridge $P.unrelated: type must be" "unrelated theorem that only mentions the frozen version" "$g"
+D=$(newbl n02b); addrec "$D" "$(sed "s/;agree:$V.Valid=$P.agree_Valid//" <<<"$R1")"; addrec "$D" "$R2"; fillrec "$D"; g=$(pc "$D")
 check N02b 1 "agreement theorems must be declared exactly" "missing agreement for a changed predicate" "$g"
-D=$(newbl n02f); printf '%s\n' "$(sed 's/$/X/; s/\tObs gains/;agree:Flowtract.CF.Res.good=Flowtract.Bridges.CF1.agree_judge\tObs gains/' <<<"$R1")" "$R2" >> "$D/changes.tsv"; pc "$D" >/dev/null; approve_pending "$D" change; g=$(pc "$D")
+D=$(newbl n02f); addrec "$D" "$(sed "s/;transfer:/;agree:Flowtract.CF.Res.good=$P.agree_judge;transfer:/" <<<"$R1")"; addrec "$D" "$R2"; fillrec "$D"; g=$(pc "$D")
 check N02f 1 "agreement theorems must be declared exactly" "extra (irrelevant) map entry" "$g"
-D=$(newbl n02e); printf '%s\n' "$(sed 's/\tObs gains/;replace:Flowtract.V06.CF.Valid=Flowtract.Bridges.CF1.ValidAd\tObs gains/' <<<"$R1")" "$R2" >> "$D/changes.tsv"; pc "$D" >/dev/null; approve_pending "$D" change; g=$(pc "$D")
-check N02e 1 "adapter Flowtract.Bridges.CF1.ValidAd depends on frozen Flowtract.V06.CF.Valid" "adapter re-using the old semantics" "$g"
+D=$(newbl n02e); addrec "$D" "$(sed "s/;transfer:/;replace:$V.Valid=$P.ValidAd;transfer:/" <<<"$R1")"; addrec "$D" "$R2"; fillrec "$D"; g=$(pc "$D")
+check N02e 1 "replacement adapters are not supported" "adapter re-using the old semantics" "$g"
+D=$(newbl n09c); addrec "$D" "$(sed "s/;transfer:$V.judge_sound=$P.transfer_judge_sound//" <<<"$R1")"; addrec "$D" "$R2"; fillrec "$D"; g=$(pc "$D")
+check N09c 1 "exactly one transfer theorem must be declared" "missing transfer theorem" "$g"
+D=$(newbl n09d); addrec "$D" "$(sed "s/=$P.transfer_judge_sound/=$P.transfer_wrong/" <<<"$R1")"; addrec "$D" "$R2"; fillrec "$D"; g=$(pc "$D")
+check N09d 1 "transfer $P.transfer_wrong: type must be" "transfer stated over the frozen definitions (says nothing about the new ones)" "$g"
+MAPS1b="embed:$V.Obs=$P.embedObs2;inj:$V.Obs=$P.embedObs2_inj;agree:$V.judge=$P.agree_judge2;agree:$V.Valid=$P.agree_Valid2;transfer:$V.judge_sound=$P.transfer2_judge_sound"
+D=$(newbl n09b); addrec "$D" "$(rec R1 Flowtract.CF.judge_sound $V.judge_sound $P.bridge_judge_sound "$MAPS1b" t1)"; addrec "$D" "$R2"; fillrec "$D"; g=$(pc "$D")
+check N09b 1 "inconsistent embeddings" "each record valid on its own, but two embeddings identify the old fragment differently" "$g"
+grep -q "valid bridged Flowtract.CF.judge_sound" "$OUT" || { echo "    (R1 alone not valid)"; FAILS=$((FAILS+1)); }
 
 echo "== F0-RV-03 approvals bound to target, old/new version, content and reason"
-D=$(newbl n03b); cp "$TMP/bl-p02-approved/changes.tsv" "$TMP/bl-p02-approved/approvals.tsv" "$D/"; sed -i 's/Obs gains cancelled (mapped to unknown)\tcontrol fixture$/Obs gains cancelled (mapped to unknown)\tdifferent reason/' "$D/changes.tsv"; g=$(pc "$D")
-check N03b 1 "change R1: not approved" "reason edited after approval" "$g"
-D=$(newbl n03c); cp "$TMP/bl-p02-approved/changes.tsv" "$D/"; cp "$TMP/bl-p02-approved/approvals.tsv" "$D/"; sed -i '$s/\towner\t/\treviewer-ai\t/' "$D/approvals.tsv"; g=$(pc "$D")
+D=$(newbl n03b); cp "$TMP/bl-p02-approved/changes.tsv" "$TMP/bl-p02-approved/approvals.tsv" "$D/"; sed -i 's/\tcontrol fixture\t/\tdifferent reason\t/' "$D/changes.tsv"; g=$(pc "$D")
+check N03b 1 "approves no subject" "reason edited after approval" "$g"
+D=$(newbl n03c); cp "$TMP/bl-p02-approved/changes.tsv" "$TMP/bl-p02-approved/approvals.tsv" "$D/"; sed -i '$s/\towner\t/\treviewer-ai\t/' "$D/approvals.tsv"; g=$(pc "$D")
 check N03c 1 "has no approval role" "change approved by a principal without the owner role" "$g"
-D=$(newbl n03d); printf '%s\n%s\n' "$R1" "$R2" >> "$D/changes.tsv"; pc "$D" >/dev/null; approve_pending "$D" change
-sed -i 's/Flowtract.V06.CF.judge_sound\tFlowtract.Bridges.CF1.bridge_judge_sound/Flowtract.V06.CF.judge_sound\tFlowtract.Bridges.CF1.bridge_judge_sound/' "$D/changes.tsv"
-sed -i 's/^R2\t/R2b\t/' "$D/changes.tsv"; g=$(pc "$D")
-check N03d 1 "change R2b: not approved" "approval of one record does not carry over to a re-labelled record" "$g"
-fixture v1r
-D=$(newbl n03a); printf 'R3\tretired\tt1\tFlowtract.CF.timeout_unknown\t-\t-\t-\t-\tremoved\tno longer required\n' >> "$D/changes.tsv"
-printf 'A-SELF\towner\t2026-12-09\tchange\t%s\tself-declared approval\n' "$(printf 'approved' | sha256sum | cut -d' ' -f1)" >> "$D/approvals.tsv"; g=$(pc "$D")
-check N03a 1 "change R3: not approved" "retirement with a self-declared approval line (arbitrary digest)" "$g"
-D=$(newbl p03); printf 'R3\tretired\tt1\tFlowtract.CF.timeout_unknown\t-\t-\t-\t-\tremoved\tno longer required\n' >> "$D/changes.tsv"; pc "$D" >/dev/null; approve_pending "$D" change; g=$(pc "$D")
-check P03 0 "retired 1.*violations 0" "retirement with the owner's approval of the bound subject" "$g"
+D=$(newbl n03d); cp "$TMP/bl-p02-approved/changes.tsv" "$TMP/bl-p02-approved/approvals.tsv" "$D/"; sed -i 's/^R2\t/R2b\t/' "$D/changes.tsv"; g=$(pc "$D")
+check N03d 1 "approves no subject" "approval of one record does not carry over to a re-labelled record" "$g"
 
-echo "== F0-RV-02 weakened predicate and unfaithful frozen copy"
+echo "== F0-RV-08 generations: t1 -> t2 -> t3 with preserved change approvals"
+D=$(newbl p08); cp "$TMP/bl-p02-approved/changes.tsv" "$TMP/bl-p02-approved/approvals.tsv" "$D/"
+gen "$D/t2.tsv"; reg_line t2 t2.tsv t1 "$D/registry.tsv" >> "$D/registry.tsv"; g=$(pc "$D")
+check P08a 0 "transition t1->t2 \(proposed\): kept [0-9]+, via records 2" "proposed t2: every t1 property kept or covered by its record" "$g"
+approve_pending "$D" baseline; g=$(pc "$D"); rm -rf "$TMP/bl-p08-t2"; cp -r "$D" "$TMP/bl-p08-t2"
+check P08b 0 "baseline t2 .*approved\): unchanged" "t2 approved: live baseline is t2, t1 records re-verified from the ledgers" "$g"
+fixture v2r V06 B
+addrec "$D" "$(printf 'R3\tretired\tt2\tFlowtract.CF.timeout_unknown\t-\t-\t-\t-\tremoved\tno longer required\tx\tx\tx\tx')"; fillrec "$D"
+pc "$D" >/dev/null; R3DG="$(grep -oE "pending: change R3 \(subject sha256 [0-9a-f]{64}" "$OUT" | grep -oE "[0-9a-f]{64}")"; approve_pending "$D" change
+gen "$D/t3.tsv"; reg_line t3 t3.tsv t2 "$D/registry.tsv" >> "$D/registry.tsv"; pc "$D" >/dev/null; approve_pending "$D" baseline; g=$(pc "$D")
+check P08 0 "transition t1->t2: kept [0-9]+, via records 2" "three generations: all records and approvals kept and re-verified" "$g"
+grep -q "transition t2->t3: kept [0-9]*, via records 1" "$OUT" || { echo "    (t2->t3 not via record)"; FAILS=$((FAILS+1)); }
+grep -q "APPROVAL: COMPLETE" "$OUT" || { echo "    (approval not complete)"; FAILS=$((FAILS+1)); }
+refresh_ex "$D"; g=$(gate "$D"); check P12b 0 "GATE approved: PASS" "three approved generations pass the approved gate" "$g"
+rm -rf "$TMP/bl-p08-t3"; cp -r "$D" "$TMP/bl-p08-t3"
+D="$TMP/bl-n08c"; rm -rf "$D"; cp -r "$TMP/bl-p08-t3" "$D"
+# remove the approval of R3 (the retirement that justified t2 -> t3)
+[ -n "$R3DG" ] && { grep -v "$R3DG" "$D/approvals.tsv" > "$TMP/a"; mv "$TMP/a" "$D/approvals.tsv"; }
+g=$(pc "$D"); check N08c 1 "transition t2->t3: Flowtract.CF.timeout_unknown lost: record R3 not approved" "approving t3 alone does not justify the removal (retirement approval missing)" "$g"
+fixture v2 V06 B
+D=$(newbl n08a); cp "$TMP/bl-p02-approved/changes.tsv" "$TMP/bl-p02-approved/approvals.tsv" "$D/"
+gen "$D/t2.tsv"; grep -v '^Flowtract.CF.judge_sound	' "$D/t2.tsv" > "$D/x"; mv "$D/x" "$D/t2.tsv"; reg_line t2 t2.tsv t1 "$D/registry.tsv" >> "$D/registry.tsv"
+pc "$D" >/dev/null; approve_pending "$D" baseline; g=$(pc "$D")
+check N08a 1 "transition t1->t2: Flowtract.CF.judge_sound: t2 does not contain the version recorded by R1" "approved t2 without the bridged property" "$g"
+D=$(newbl n08b); cp "$TMP/bl-p02-approved/changes.tsv" "$TMP/bl-p02-approved/approvals.tsv" "$D/"
+gen "$D/t2.tsv"; sed -i '5d' "$D/t2.tsv"; reg_line t2 t2.tsv t1 "$D/registry.tsv" >> "$D/registry.tsv"
+pc "$D" >/dev/null; approve_pending "$D" baseline; g=$(pc "$D")
+check N08b 1 "lost without an approved record \(approving t2 does not justify removal\)" "approved t2 silently dropping an unrelated property" "$g"
+
+echo "== F0-RV-09 weakened predicate, adapters, unfaithful copy, unsupported shapes"
 fixture v2w V06 Bw
-D=$(newbl n02c); printf '%s\n%s\n' "$(sed 's/agree:Flowtract.V06.CF.Valid=Flowtract.Bridges.CF1.agree_Valid/agree:Flowtract.V06.CF.Valid=Flowtract.Bridges.CF1.agree_Valid_weak/' <<<"$R1")" "$R2" >> "$D/changes.tsv"; pc "$D" >/dev/null; approve_pending "$D" change; g=$(pc "$D")
-check N02c 1 "agreement Flowtract.Bridges.CF1.agree_Valid_weak: type must be" "Valid weakened to True: only a one-way 'agreement' exists" "$g"
+D=$(newbl n02c); addrec "$D" "$(sed "s/=$P.agree_Valid;/=$P.agree_Valid_weak;/" <<<"$R1")"; addrec "$D" "$R2"; fillrec "$D"; g=$(pc "$D")
+check N02c 1 "agreement $P.agree_Valid_weak: type must be" "Valid weakened to True: only a one-way 'agreement' exists" "$g"
+D=$(newbl n09a); addrec "$D" "$(rec R1 Flowtract.CF.judge_sound $V.judge_sound $P.bridge_judge_sound_old "embed:$V.Obs=$P.embedObs;inj:$V.Obs=$P.embedObs_inj;agree:$V.judge=$P.agree_judge;agree:$V.Valid=$P.agree_ValidOld;replace:$V.Valid=$P.ValidOld;transfer:$V.judge_sound=$P.transfer_judge_sound" t1)"
+addrec "$D" "$R2"; fillrec "$D"; g=$(pc "$D")
+check N09a 1 "replacement adapters are not supported" "weakening hidden by a stand-in predicate (all individual proofs hold)" "$g"
 fixture v2 V06u -
-D=$(newbl n02d); printf '%s\n%s\n' "$R1" "$R2" >> "$D/changes.tsv"; pc "$D" >/dev/null; approve_pending "$D" change; g=$(pc "$D")
+D=$(newbl n02d); addrec "$D" "$R1"; addrec "$D" "$R2"; fillrec "$D"; g=$(pc "$D")
 check N02d 1 "is not faithful to the baseline entry" "frozen copy that differs from the baselined old version" "$g"
+fixture v1 - - HO
+DH="$TMP/bl-ho"; rm -rf "$DH"; mkdir -p "$DH"; head -2 "$FORMAL/baselines/registry.tsv" > "$DH/registry.tsv"; head -3 "$FORMAL/baselines/approvals.tsv" > "$DH/approvals.tsv"; cp "$FORMAL/baselines/changes.tsv" "$DH/"
+gen "$DH/t1.tsv"; reg_line t1 t1.tsv - "$DH/registry.tsv" >> "$DH/registry.tsv"; pc "$DH" >/dev/null; approve_pending "$DH" baseline
+fixture v2 V06 B HO
+addrec "$DH" "$(rec R5 Flowtract.CF.applyAll_judge $V.applyAll_judge $P.bridge_timeout "embed:$V.Obs=$P.embedObs;inj:$V.Obs=$P.embedObs_inj;agree:$V.judge=$P.agree_judge;transfer:$V.applyAll_judge=$P.transfer_timeout" t1)"; fillrec "$DH"; g=$(pc "$DH")
+check N09e 1 "Flowtract.V06.CF.applyAll: argument or result type outside the supported shapes \(fail closed\)" "higher-order argument of a changed type (applyAll : (Obs -> Res) -> Obs -> Res)" "$g"
+fixture v1
+
+echo "== F0-RV-03 retirement"
+fixture v1r
+D=$(newbl n03a); addrec "$D" "$(printf 'R3\tretired\tt1\tFlowtract.CF.timeout_unknown\t-\t-\t-\t-\tremoved\tno longer required\tx\tx\tx\tx')"; fillrec "$D"
+printf 'A-SELF\towner\t2026-12-09\tchange\t%s\tself-declared approval\n' "$(printf 'approved' | sha256sum | cut -d' ' -f1)" >> "$D/approvals.tsv"; g=$(pc "$D")
+check N03a 1 "approves no subject" "retirement with a self-declared approval line (arbitrary digest)" "$g"
+D=$(newbl p03); addrec "$D" "$(printf 'R3\tretired\tt1\tFlowtract.CF.timeout_unknown\t-\t-\t-\t-\tremoved\tno longer required\tx\tx\tx\tx')"; fillrec "$D"; pc "$D" >/dev/null; approve_pending "$D" change; g=$(pc "$D")
+check P03 0 "retired 1.*violations 0" "retirement with the owner's approval of the bound subject" "$g"
 fixture v1
 
 echo "== F0-RV-02 the pre-fix attack on a real property: weakened statement + unrelated bridge"
@@ -177,80 +275,130 @@ cp "$WF/Flowtract/Verdict.lean" "$TMP/Verdict.bak"
 sed -i 's/^theorem search_failure_unknown : classify .timeout = .unknown ∧ classify .exhausted = .unknown :=$/theorem search_failure_unknown : classify .timeout = .unknown := rfl\ntheorem search_failure_unknown_old_proof : classify .timeout = .unknown ∧ classify .exhausted = .unknown :=/' "$WF/Flowtract/Verdict.lean"
 printf 'import Flowtract.Regression.V05\ntheorem Flowtract.bogus : Flowtract.V05.classify .timeout = .unknown := rfl\n' > "$WF/Flowtract/Bogus.lean"
 echo 'import Flowtract.Bogus' >> "$WF/Flowtract.lean"; build
-D=$(newbl n02g); printf 'R9	bridged	t1	Flowtract.search_failure_unknown	Flowtract.search_failure_unknown	Flowtract.V05.search_failure_unknown	Flowtract.bogus	-	weakened	attack\n' >> "$D/changes.tsv"
-pc "$D" >/dev/null; approve_pending "$D" change; g=$(pc "$D")
-check N02g 1 "change R9: .*(not the frozen copy|bridge Flowtract.bogus: type must be)" "weakened real property with an unrelated bridge mentioning a frozen version (even if approved)" "$g"
+D=$(newbl n02g); addrec "$D" "$(printf 'R9\tbridged\tt1\tFlowtract.search_failure_unknown\tFlowtract.search_failure_unknown\tFlowtract.V05.search_failure_unknown\tFlowtract.bogus\t-\tweakened\tattack\tx\tx\tx\tx')"
+fillrec "$D"; pc "$D" >/dev/null; approve_pending "$D" change; g=$(pc "$D")
+check N02g 1 "change R9: .*(not the frozen copy|bridge Flowtract.bogus: type must be)" "weakened real property with an unrelated bridge mentioning a frozen version" "$g"
 cp "$TMP/Verdict.bak" "$WF/Flowtract/Verdict.lean"; rm "$WF/Flowtract/Bogus.lean"; sed -i '/Flowtract.Bogus/d' "$WF/Flowtract.lean"; build
 
-echo "== F0-RV-05 mechanical identification of Rust reference definitions"
-oc() { (cd "$WF" && FLOWTRACT_REPO="$(mp "$W")" FLOWTRACT_EVIDENCE="$(mp "$TMP/evidence.tsv")" FLOWTRACT_TOOLS="$(mp "$TMP/tools.tsv")" lake env lean "${1:-scripts/ObligationCheck.lean}") > "$OUT" 2>&1; echo $?; }
-head -2 "$FORMAL/obligations/evidence.tsv" > "$TMP/evidence.tsv"; cp "$FORMAL/obligations/tools.tsv" "$TMP/tools.tsv"
-g=$(oc); check P05 0 "unregistered 0.*violations 0" "every computable definition is registered, covered or exempted" "$g"
+echo "== F0-RV-05/10 mechanical identification and exemptions"
+refresh_ex "$B0"
+g=$(oc); check P05 0 "unregistered 0.*violations 0" "every computable definition is registered, internal or exempted" "$g"
+grep -q "APPROVAL: COMPLETE" "$OUT" || { echo "    (exemptions not approved)"; FAILS=$((FAILS+1)); }
 printf 'namespace Flowtract\n/-- a new product decision function without obligation -/\ndef newDecision (b : Bool) : Bool := !b\nend Flowtract\n' > "$WF/Flowtract/NewProductDecision.lean"
 echo 'import Flowtract.NewProductDecision' >> "$WF/Flowtract.lean"; build
 g=$(oc); check N05a 1 "unregistered computable definition Flowtract.newDecision" "new computable definition without obligation" "$g"
-sed -i '/NewProductDecision/d' "$WF/Flowtract.lean"; rm "$WF/Flowtract/NewProductDecision.lean"
+sed -i '/NewProductDecision/d' "$WF/Flowtract.lean"; rm "$WF/Flowtract/NewProductDecision.lean"; build
+cp "$EX" "$TMP/ex.bak"
+printf 'definition\tFlowtract.gate\texample\t-\tbogus\tx\n' >> "$EX"; g=$(oc)
+check N05b 1 "exemption Flowtract.gate: definition is registered \(stale\)" "exemption of a registered reference" "$g"
+cp "$TMP/ex.bak" "$EX"
+oc >/dev/null; INTERNAL="$(awk -F'	' '$1=="def" && $3 ~ /^internal:/ {print $2; exit}' "$OUT")"
+printf 'definition\t%s\tspecificationOnly\t-\tbogus\tx\n' "$INTERNAL" >> "$EX"; g=$(oc)
+check N10f 1 "exemption $INTERNAL: not needed \(internal helper\)" "exemption of an internal helper (not needed)" "$g"
+cp "$TMP/ex.bak" "$EX"
+sed -i 's/^\(definition\tFlowtract.Sql.lowerE\tcoveredBy\t\)OBL-SQL-001/\1OBL-DAG-001/' "$EX"; g=$(oc)
+check N10c 1 "exemption Flowtract.Sql.lowerE: OBL-DAG-001 does not contain it" "coveredBy an obligation that does not contain the definition" "$g"
+cp "$TMP/ex.bak" "$EX"
+sed -i 's/^\(definition\tFlowtract.Lifecycle.run\tspecificationOnly\t-\t\)/\1Edited after approval. /' "$EX"; g=$(oc)
+check N10e 1 "approves no exemption" "rationale edited after approval" "$g"
+cp "$TMP/ex.bak" "$EX"
+D=$(newbl n10d); grep -v '	exemption	' "$D/approvals.tsv" > "$D/a"; mv "$D/a" "$D/approvals.tsv"; g=$(gate "$D")
+check N10d 3 "GATE approved: BLOCKED" "unapproved exemptions block the approved gate" "$g"
 cp "$WF/Flowtract/Obligations.lean" "$TMP/Obligations.bak"
-sed -i 's/  (``Flowtract.Sql.toOpt, .specificationOnly),/  (``Flowtract.Sql.toOpt, .specificationOnly), (``Flowtract.gate, .example),/' "$WF/Flowtract/Obligations.lean"; build
-g=$(oc); check N05b 1 "stale exemption Flowtract.gate: registered or covered" "exemption of a registered reference" "$g"
-cp "$TMP/Obligations.bak" "$WF/Flowtract/Obligations.lean"; build
+sed -i '/"OBL-REQ-001"/,+1d; /^def REQ_001 /d' "$WF/Flowtract/Obligations.lean"; build
+g=$(oc); check N10b 1 "unregistered computable definition Flowtract.requirementsOk: UNREGISTERED \(proven properties mention it" "removing an obligation is not hidden by dependency coverage" "$g"
+cp "$TMP/Obligations.bak" "$WF/Flowtract/Obligations.lean"
+cp "$WF/Flowtract/Sql/Lowering.lean" "$TMP/Lowering.bak"
+sed -i 's/^  | .ok a => some a$/  | .ok a => (fun x => x) (some a)/' "$WF/Flowtract/Sql/Lowering.lean"; build
+g=$(oc); check N10a 1 "exemption Flowtract.Sql.toOpt: fingerprint differs from the current definition" "changed definition invalidates its exemption" "$g"
+cp "$TMP/Lowering.bak" "$WF/Flowtract/Sql/Lowering.lean"; build
 
-echo "== F0-RV-06/07 formal proof evidence: artifact check and binding"
+echo "== F0-RV-06/07/11 formal proof evidence: artifact check, binding and scope"
 mkdir -p "$WF/Translated"; cp "$TR/Classify.lean" "$TR/Other.lean" "$WF/Translated/"; cp "$TR/Translated.lean" "$WF/"
 printf '\n[[lean_lib]]\nname = "Translated"\n' >> "$WF/lakefile.toml"
 (cd "$WF" && lake build Translated > "$TMP/build.txt" 2>&1) || { echo "BUILD FAILED"; tail -30 "$TMP/build.txt"; exit 2; }
 { echo 'import Translated'; cat "$WF/scripts/ObligationCheck.lean"; } > "$WF/scripts/ObligationCheckT.lean"
 printf 'pub fn classify() {}\n' > "$W/rust/classify.rs"; printf 'differential test report\n' > "$W/reports/diff.txt"
-printf 'lean\t4.36.0\nrustc\t1.99.1\ncharon\ttest-rev\naeneas\ttest-rev\n' > "$TMP/tools.tsv"
+printf 'lean\t4.36.0\nrustc\t1.99.1\ncharon\ttest-rev\naeneas\ttest-rev\n' > "$TMP/tools.tsv"; cp "$TMP/tools.tsv" "$TMP/tools-ok.tsv"
 TOOLS="lean=4.36.0,rustc=1.99.1,charon=test-rev,aeneas=test-rev"
-SRC="rust/classify.rs=$(sha "$W/rust/classify.rs")"; TRANS="formal/Translated/Classify.lean=$(sha "$WF/Translated/Classify.lean")"
-evline() { # obl level artifact impl srcs trans -> writes evidence with recorded = current binding
+SRC="rust/classify.rs=$(sha "$W/rust/classify.rs")"
+TRANS="formal/Translated/Classify.lean=$(sha "$WF/Translated/Classify.lean")"
+TRANS2="formal/Translated/Classify.lean=$(sha "$WF/Translated/Classify.lean"),formal/Translated/Other.lean=$(sha "$WF/Translated/Other.lean")"
+evline() { # obl level artifact impl srcs trans [tools] -> writes evidence with recorded = current binding
+  local tl="${7:-$TOOLS}"
   head -2 "$FORMAL/obligations/evidence.tsv" > "$TMP/evidence.tsv"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\tx\tx\tx\n' "$1" "$2" "$3" "$4" "$5" "$6" "$TOOLS" >> "$TMP/evidence.tsv"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\tx\tx\tx\n' "$1" "$2" "$3" "$4" "$5" "$6" "$tl" >> "$TMP/evidence.tsv"
   oc scripts/ObligationCheckT.lean >/dev/null
   local cb; cb="$(grep -m1 '^current-binding' "$OUT")"
   local ref st art; ref="$(cut -f3 <<<"$cb")"; st="$(cut -f4 <<<"$cb")"; art="$(cut -f5 <<<"$cb")"
   local a3="$3"; [ "$2" != "formalProof" ] && a3="$art"
   local afp="$art"; [ "$2" != "formalProof" ] && afp="-"
   head -2 "$FORMAL/obligations/evidence.tsv" > "$TMP/evidence.tsv"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$a3" "$4" "$5" "$6" "$TOOLS" "$ref" "$st" "$afp" >> "$TMP/evidence.tsv"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$a3" "$4" "$5" "$6" "$tl" "$ref" "$st" "$afp" >> "$TMP/evidence.tsv"
 }
+OT="scripts/ObligationCheckT.lean"
 evline OBL-VERDICT-001 formalProof Translated.Classify.implClassify_ok Translated.Classify.implClassify "$SRC" "$TRANS"
 cp "$TMP/evidence.tsv" "$TMP/evidence-ok.tsv"
-g=$(oc scripts/ObligationCheckT.lean); check P06 0 "OBL-VERDICT-001.*Status.proved" "verified proof of the exact obligation statement, all bindings current" "$g"
+g=$(oc $OT); check P06 0 "OBL-VERDICT-001.*Status.proved \(local obligation proof" "verified proof of the exact obligation statement, all bindings current" "$g"
+grep -q "PRODUCT CORRECTNESS: NOT ESTABLISHED" "$OUT" || { echo "    (product line missing)"; FAILS=$((FAILS+1)); }
+N=$((N+1)); log "PASS P11 (exit 0): a locally proved obligation is not shown as Rust product correctness (PRODUCT CORRECTNESS: NOT ESTABLISHED)"
 evline OBL-VERDICT-001 formalProof Translated.Classify.noSuchTheorem Translated.Classify.implClassify "$SRC" "$TRANS"
-g=$(oc scripts/ObligationCheckT.lean); check N06a 1 "proof theorem Translated.Classify.noSuchTheorem not found" "nonexistent proof" "$g"
+g=$(oc $OT); check N06a 1 "proof theorem Translated.Classify.noSuchTheorem not found" "nonexistent proof" "$g"
 evline OBL-VERDICT-001 formalProof Translated.Classify.unrelatedProof Translated.Classify.implClassify "$SRC" "$TRANS"
-g=$(oc scripts/ObligationCheckT.lean); check N06b 1 "does not have type Flowtract.Obligations.Stmt.VERDICT_001" "unrelated proof (True)" "$g"
+g=$(oc $OT); check N06b 1 "does not have type Flowtract.Obligations.Stmt.VERDICT_001" "unrelated proof (True)" "$g"
 evline OBL-VERDICT-001 formalProof Translated.Classify.otherStmt Translated.Classify.implClassify "$SRC" "$TRANS"
-g=$(oc scripts/ObligationCheckT.lean); check N06c 1 "does not have type Flowtract.Obligations.Stmt.VERDICT_001" "proof of another obligation's statement" "$g"
+g=$(oc $OT); check N06c 1 "does not have type Flowtract.Obligations.Stmt.VERDICT_001" "proof of another obligation's statement" "$g"
 evline OBL-VERDICT-001 formalProof Translated.Classify.implBad_ok Translated.Classify.implBad "$SRC" "$TRANS"
-g=$(oc scripts/ObligationCheckT.lean); check N06d 1 "depends on the reference Flowtract.classify" "implementation defined as the reference itself" "$g"
+g=$(oc $OT); check N06d 1 "depends on the reference Flowtract.classify" "implementation defined as the reference itself" "$g"
 evline OBL-VERDICT-001 formalProof Translated.Classify.implClassify_ok Translated.Classify.implClassify "$SRC" "formal/Translated/Other.lean=$(sha "$WF/Translated/Other.lean")"
-g=$(oc scripts/ObligationCheckT.lean); check N06e 1 "is not declared in translation module Translated.Other" "implementation not from the recorded translation artifact" "$g"
+g=$(oc $OT); check N06e 1 "translation files must be exactly" "translation artifact that does not declare the implementation" "$g"
 cp "$TMP/evidence-ok.tsv" "$TMP/evidence.tsv"; sed -i 's/^aeneas\t.*/aeneas\t-/' "$TMP/tools.tsv"
-g=$(oc scripts/ObligationCheckT.lean); check N06f 1 "formal proof with unpinned tools" "formal proof while a translation tool is unpinned" "$g"
-sed -i 's/^aeneas\t.*/aeneas\ttest-rev/' "$TMP/tools.tsv"
+g=$(oc $OT); check N06f 1 "formal proof with unpinned tools" "formal proof while a translation tool is unpinned" "$g"
+cp "$TMP/tools-ok.tsv" "$TMP/tools.tsv"
 evline OBL-VERDICT-001 differentialTest "reports/diff.txt=$(sha "$W/reports/diff.txt")" - "$SRC" -
-g=$(oc scripts/ObligationCheckT.lean); check P06g 0 "OBL-VERDICT-001.*Status.testedOnly" "differential test evidence is recorded as tested only, never proved" "$g"
+g=$(oc $OT); check P06g 0 "OBL-VERDICT-001.*Status.testedOnly" "differential test evidence is recorded as tested only, never proved" "$g"
 cp "$TMP/evidence-ok.tsv" "$TMP/evidence.tsv"; printf '// changed\n' >> "$W/rust/classify.rs"
-g=$(oc scripts/ObligationCheckT.lean); check N07a 0 "stale=\[rustSources\].*|OBL-VERDICT-001.*Status.stale" "Rust source changed: proof becomes stale" "$g"
+g=$(oc $OT); check N07a 0 "stale=\[rustSources\]" "Rust source changed: proof becomes stale" "$g"
 grep -q "OBL-VERDICT-001.*Status.stale" "$OUT" || { echo "    (status not stale)"; FAILS=$((FAILS+1)); }
 printf 'pub fn classify() {}\n' > "$W/rust/classify.rs"
 printf -- '-- comment\n' >> "$WF/Translated/Classify.lean"; (cd "$WF" && lake build Translated >/dev/null 2>&1)
-g=$(oc scripts/ObligationCheckT.lean); check N07b 0 "stale=\[.*translation" "translation artifact changed: proof becomes stale" "$g"
+g=$(oc $OT); check N07b 0 "stale=\[.*translation" "translation artifact changed: proof becomes stale" "$g"
 grep -q "OBL-VERDICT-001.*Status.stale" "$OUT" || { echo "    (status not stale)"; FAILS=$((FAILS+1)); }
 cp "$TR/Classify.lean" "$WF/Translated/"; (cd "$WF" && lake build Translated >/dev/null 2>&1)
 sed -i 's/^charon\t.*/charon\ttest-rev-2/' "$TMP/tools.tsv"
-g=$(oc scripts/ObligationCheckT.lean); check N07c 0 "stale=\[tools\]" "tool version changed: proof becomes stale" "$g"
+g=$(oc $OT); check N07c 0 "stale=\[tools\]" "tool version changed: proof becomes stale" "$g"
 grep -q "OBL-VERDICT-001.*Status.stale" "$OUT" || { echo "    (status not stale)"; FAILS=$((FAILS+1)); }
-sed -i 's/^charon\t.*/charon\ttest-rev/' "$TMP/tools.tsv"
-g=$(oc scripts/ObligationCheckT.lean); check P06h 0 "OBL-VERDICT-001.*Status.proved" "restored artifacts: proved again" "$g"
+cp "$TMP/tools-ok.tsv" "$TMP/tools.tsv"
+g=$(oc $OT); check P06h 0 "OBL-VERDICT-001.*Status.proved" "restored artifacts: proved again" "$g"
+# F0-RV-11: files, scope and tools
+evline OBL-VERDICT-001 formalProof Translated.Classify.implClassify_ok Translated.Classify.implClassify "$SRC,rust/ghost.rs=missing" "$TRANS"
+g=$(oc $OT); check N11a 1 "missing files \[rust/ghost.rs\] \(never valid evidence\)" "nonexistent file recorded as 'missing'" "$g"
+printf 'pub fn util() {}\n' > "$W/rust/util.rs"
+evline OBL-VERDICT-001 formalProof Translated.Classify.implClassify_ok Translated.Classify.implClassify "$SRC" "$TRANS"
+g=$(oc $OT); check N11b 1 "rust sources must be exactly all files under rust" "Rust sources omit a crate file" "$g"
+evline OBL-VERDICT-001 formalProof Translated.Classify.implClassify_ok Translated.Classify.implClassify "$SRC,rust/util.rs=$(sha "$W/rust/util.rs")" "$TRANS"
+SRC2="$SRC,rust/util.rs=$(sha "$W/rust/util.rs")"
+g=$(oc $OT); check P11b 0 "OBL-VERDICT-001.*Status.proved" "Rust sources listing every crate file are accepted" "$g"
+cp "$TMP/evidence.tsv" "$TMP/evidence-ok2.tsv"
+printf 'charon\tother\n' >> "$TMP/tools.tsv"; g=$(oc $OT); check N11c 1 "tools: duplicate charon" "duplicate tool pin" "$g"
+cp "$TMP/tools-ok.tsv" "$TMP/tools.tsv"; sed -i 's/^rustc\t.*/rustc\t/' "$TMP/tools.tsv"; g=$(oc $OT); check N11d 1 "tools: empty or malformed value for rustc" "empty tool value" "$g"
+cp "$TMP/tools-ok.tsv" "$TMP/tools.tsv"; sed -i '/^aeneas/d' "$TMP/tools.tsv"; g=$(oc $OT); check N11e 1 "tools: required tool aeneas missing" "required tool missing" "$g"
+cp "$TMP/tools-ok.tsv" "$TMP/tools.tsv"
+evline OBL-VERDICT-001 formalProof Translated.Classify.implClassify_ok Translated.Classify.implClassify "$SRC2" "$TRANS" "lean=4.36.0,rustc=1.99.1,charon=test-rev"
+g=$(oc $OT); check N11f 1 "tools must name exactly lean, rustc, charon, aeneas" "evidence without a required tool" "$g"
+evline OBL-VERDICT-001 formalProof Translated.Classify.implClassify_ok Translated.Classify.implClassify "rust/classify.rs,rust/util.rs=x" "$TRANS"
+g=$(oc $OT); check N11g 1 "rust sources: malformed pair" "malformed source list" "$g"
+evline OBL-VERDICT-004 formalProof Translated.Classify.implKernel_ok Translated.Classify.implKernel "$SRC2" "$TRANS"
+g=$(oc $OT); check N11h 1 "translation files must be exactly" "translation scope omits a module the implementation depends on" "$g"
+evline OBL-VERDICT-004 formalProof Translated.Classify.implKernel_ok Translated.Classify.implKernel "$SRC2" "$TRANS2"
+g=$(oc $OT); check P11h 0 "OBL-VERDICT-004.*Status.proved" "translation scope covering every module reached from the implementation" "$g"
 # reference definition changed (same behaviour, different definition): stale leanRef
+cp "$TMP/evidence-ok2.tsv" "$TMP/evidence.tsv"
 sed -i 's/^  | .timeout => .unknown$/  | .timeout => Verdict.unknown/' "$WF/Flowtract/Verdict.lean"
 sed -i 's/^  | .exhausted => .unknown$/  | .exhausted => (fun v => v) .unknown/' "$WF/Flowtract/Verdict.lean"
 build; (cd "$WF" && lake build Translated >/dev/null 2>&1)
-g=$(oc scripts/ObligationCheckT.lean); check N07d 0 "stale=\[leanRef" "reference definition changed: proof becomes stale" "$g"
+g=$(oc $OT); check N07d 1 "stale=\[leanRef" "reference definition changed: proof becomes stale (and dependent exemptions are invalidated)" "$g"
+grep -q "exemption Flowtract.evidenceVerdict: fingerprint differs" "$OUT" || { echo "    (dependent exemption not invalidated)"; FAILS=$((FAILS+1)); }
 grep -q "OBL-VERDICT-001.*Status.stale" "$OUT" || { echo "    (status not stale)"; FAILS=$((FAILS+1)); }
 
 echo "== controls: $N cases, $FAILS failed"

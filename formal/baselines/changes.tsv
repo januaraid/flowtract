@@ -1,3 +1,3 @@
-# Change records against a registered baseline (append-only; F0-RV-02/03).
-# recordId	kind(bridged|retired)	baselineId	propertyId	newPropertyId|-	frozenTheorem|-	bridgeTheorem|-	maps|-	description	reason
-# maps: role:frozenConstant=constant separated by ";" with role in embed|inj|agree|replace
+# Change records against a registered baseline (append-only; F0-RV-02/03/08).
+# recordId	kind(bridged|retired)	baselineId	propertyId	newPropertyId|-	frozenTheorem|-	bridgeTheorem|-	maps|-	description	reason	newStatement|absent	newDependencies|-	newAxioms|-	factsSha256|-
+# maps: role:key=constant separated by ";" with role in embed|inj|agree|transfer (replacement adapters are rejected)
