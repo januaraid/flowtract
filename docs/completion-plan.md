@@ -611,31 +611,61 @@ daily は「変更部分と影響範囲」を、Lake の増分ビルド（変更
 - 逆翻訳は可能な限り原文を参照せずに生成し、原文への先入観を排除する。
 - 詳細な設計と実装は予定済みのビューワーフェーズ（F2）で行う。今回は先行実装していない。F1 の N-25 の例（`Examples/EndToEnd.lean`）は、ビューワーでの説明材料として使える。
 
-### 9.10 F1 接続漏れの解消（2026-12-10、独立レビュー待ち）
-`f1-wip` に保全した成果物のうち、Lean モジュール（`Bound.lean`・`CheckSql.lean`・`Examples/EndToEnd.lean`）と Rust 証明義務・要件文言案を取り込んだ。廃止済みの F0 管理機構に関する変更（適用除外の行、義務検査工具の修正、旧検証スクリプト、旧証跡）は取り込んでいない。範囲は G-1〜G-5、G-8、G-10、N-20、N-25（G-9 は `468e94c` で対応済み）。G-6（報告）は F3、G-7（要件履歴）は F5 の範囲で、未対応。
+### 9.10 F1 接続漏れの解消（2026-12-10、F1-RV-01〜03 反映後。独立レビュー待ち）
+範囲は G-1〜G-5、G-8、G-9、G-10、N-20、N-25。G-6（報告）は F3、G-7（要件履歴）は F5 の範囲で、未対応。`e621079` では既存のゲートの上に新しいゲートを重ねていたが、独立レビュー（F1-RV-01〜03）を受けて現行の正式な定義へ統合した。以下は統合後の現行仕様の記録である。統合前の構成は Git 履歴（`e621079`）にある。
 
-**設計判断（レビューで確認いただきたい点）:** 既存の定義（`Identity`・`Gate` ほか）は変更せず、新しいモジュールで既存のゲートに条件を追加した。`boundGate c r = gate c.base r.core && bindingsOk r && nlOk c r && lifecycleOk c r && conformanceOk c r`、`boundReleaseGate = boundGate && releaseGate`。新しいゲートが受理するものは必ず既存のゲートも通る（`boundGate_core`、`boundRelease_core`）ので、既存の定理はそのまま適用できる。代償として、既存の `gate`・`releaseGate`・`reusable` は残っており、単独では追加条件を検査しない。製品は `boundGate` 側を使う必要があり、これは Rust 証明義務として登録した。現行の命題は最終承認されたものではないので、既存定義へ統合する（`Goal` に工具版を入れるなど）ほうが読みやすいと判断された場合は、後続で統合できる。
+#### F1-RV-01 形式仕様の統合
+- ゲートは `gate`（証明ゲート）と `releaseGate`（リリースゲート）の 2 つだけである。`Flowtract/Bound.lean` を削除し、`BoundRequest`・`BoundCheckers`・`BoundInterp`・`BoundEvidence`・`BoundGoal`・`boundGate`・`boundReleaseGate`・`boundCiDecision`・`reusableBound`・`.core` をすべて廃止した。追加条件を検査しないゲートは残っていない。
+- `Request` は自然言語原文 `nl`、要件成果物の初期内容 `initialContent`、履歴 `history` を持つ。`ProofEvidence`・`PreservationEvidence` は来歴 `binding` を持つ。`Checkers` は `subject`・`nlStore`・`conformance`・`testDef`・`impliesTest` を持ち、`Interp` はテストの意味 `test` を持つ。`CheckersSound` に対応する健全性条件を加えた。
+- 承認の概念を一本化した。旧 `Approval`（承認者名と仕様の一致）を廃止し、承認は要件成果物の履歴だけで判定する（`approvalOk`: 承認対象ダイジェスト `subject spec nl` が成果物の現在内容であり、かつ人間が承認した内容である）。
+- `gate` は `approvalOk`・`nlOk`・`bindingsOk`・`conformanceOk` を直接検査する。`GateValid` に `approved`・`nl`・`bindings`・`conformance` を加え、`gate_iff`（健全かつ完全）を証明し直した。
+- `gate_real_preservation` から「入力が新旧カタログに適合する」という自由な仮定を除いた。適合は承認済みで認証された保存前提から導かれる。
+- 内部の分割は読みやすさのためだけにある: `Gate`（定義と基本定理）、`GateRejections`（拒否の一般定理）、`Inheritance`（既存要件の引き継ぎ）、`TestOmission`（テスト省略判定）。
+- 橋渡し定理・凍結コピー・回帰例は追加していない。
 
-**要件対応表**
+#### F1-RV-02 証拠とバージョンの束縛
+「証明そのものの検査」と「証跡の来歴・再利用可能性の検査」を分けた（`Gate.lean`「Provenance of the evidence」）。
+
+| 証拠 | 実装版（ゴールが固定） | 要件コミット（来歴） | 工具版（来歴） |
+|---|---|---|---|
+| 現行版の証拠 | 現行版 | 現行の要件コミット | 実装識別の工具版 |
+| 保存証明 | 現行版と基準版 | 現行の要件コミット | 実装識別の工具版 |
+| 基準版の証拠（カバレッジ報告用） | 基準版 | 基準の要件コミット、または現行の要件コミット | 記録するが制約しない |
+
+- **確認結果:** `e621079` の `bindingsOk` は基準版の証拠にも現行版の束縛との一致を要求しており、基準版の検証時に作られた正当な証拠（当時の工具版、基準の要件コミット）は使えなかった。これは仕様の誤りであり、上の表のとおり修正した。基準版の証拠は、使う前に現行の検査器で検査し直す（`coverageGaps`）ので、工具版を制約しなくても健全性は変わらない。正当な基準版の証拠が使えることは `Examples.baseline_evidence_usable`（古い工具版・基準コミットの証拠を含む差分依頼が合格し、その証拠が基準版について PROVED になる）で示した。
+- **証明の検査:** 判定（`evidenceVerdict`・`presVerdict`）は、生成したゴールに対して検査器を実行し直した結果だけで決まり、来歴を読まない（`verdict_ignores_binding`、`presVerdict_ignores_binding`）。
+- **来歴の検査:** `bindingsOk`（`bindingsOk_iff`）。来歴がその実行に属さない証拠を含む依頼は、無視せず拒否する（`stale_tools_rejected`、`stale_reqCommit_rejected`、`stale_preservation_rejected`、`foreign_baseline_evidence_rejected`）。再利用は鍵・ゴール・来歴がすべて一致する場合だけである（`reusable`、`tool_change_blocks_reuse`、`reqCommit_change_blocks_reuse`）。再利用しても証明の検査は省略しない。
+- **来歴だけを書き換えた場合:** 来歴は証拠を保存した者が書く記録であり、条件に合うように書き換えられてもゲートは検出できない。ただし健全性は来歴に依存しない。来歴が何であっても、合格は「生成したゴールに対する有効な証明がある」ことを含意する（`rebinding_cannot_forge`、`proved_evidence_bound`）。書き換えで失われるのは来歴の報告の真実性だけであり、証跡保管庫の完全性は外部義務として残る。
+
+#### F1-RV-03 テスト省略と既存要件の引き継ぎ
+- **テスト省略（`TestOmission`）:** `testOmittable` は (1) リリースゲートの合格、(2) テスト登録簿 `testDef` でテストの意味が解決でき、対象テーブルが依頼の対象と一致すること、(3) 必須の事後条件が、**その命題の承認済み前提のもとで**テスト性質を含意すると認証されていること、(4) 実行失敗でも落ちるテストなら同じ要件の成功義務が必須であること、を要求する。「実行失敗でも落ちるか」は呼び出し側の申告ではなく登録簿から読む。
+  - `e621079` の `testReplaceable_sound` はテストの意味の解決を仮定として受け取っており、判定自体は意味が解決できなくても「省略可」になり得た。現行では意味が解決できないテストは省略不可である（`unresolved_test_not_omittable`）。他のテーブルのテストも省略不可（`foreign_test_not_omittable`）。
+  - `testOmittable_sound` は仮定なしに次を結論する: テストの意味 `T` が存在する。事後条件の命題の承認済み前提を満たす入力の成功出力はすべて `T` を満たす。その前提は充足可能で、リリース対象の snapshot で確認済みである。実行失敗でも落ちるテストについては、成功義務の命題の前提も充足可能かつ確認済みで、両方の前提を満たす入力のすべての結果がテストに合格する。
+- **引き継ぎ（`Inheritance`）:** `inheritStatus` が「引き継ぎ済み」を返すのは、リリースゲートが合格し、差分・等価性モードで、有効な要件であり、保証の欠落がなく、その要件固有の承認済み前提がすべて確認済みの場合だけである。それ以外は「引き継ぎ不可」とし、リリースゲートの合否・保証の欠落・未確認の前提を報告する。
+  - `e621079` の `inherited_sound` はゲートの合格を仮定として受け取っており、`inheritStatus` 自体はゲートを見ていなかった。現行では判定がゲートの合格を含む（`inherited_requires_release`、`no_inheritance_without_release`）。
+  - `inherited_sound` は仮定なしに次を結論する: 新版について要件の生成ゴールが成り立つ。要件固有の前提は充足可能である（矛盾した前提のもとでは「引き継ぎ済み」にならない）。各前提は snapshot で（実行条件依存ならリリースの実行コンテキストで）成り立つ。未確認の前提があれば引き継ぎ不可（`unconfirmed_not_inherited`）。
+
+**要件対応表（現行）**
 | 項目 | 要件 | 形式化（モジュール: 定義／主な定理） | 残る外部義務・限界 |
 |---|---|---|---|
-| G-1 工具版の束縛 | REQ-14, 15, 42 | `Bound`: `EvidenceBinding`, `genBinding`, `BoundGoal`, `genBoundGoal`, `reusableBound`, `bindingsOk`／`tool_change_blocks_reuse`, `stale_tools_rejected`, `genBoundGoal_inj`, `proved_bound_goal_generated`, `reusableBound_reusable` | 証拠に記録された工具版が実際の工具版であること（読取器・実行記録の忠実性） |
-| G-8 要件コミットの束縛 | REQ-44, 14 | 同上（束縛に `reqCommit`）／`reqCommit_change_blocks_reuse`, `stale_reqCommit_rejected` | 報告への束縛は G-6（F3） |
-| G-2 自然言語原文 | D07, REQ-01, 04 | `Bound`: `NlSources`, `nlOk`, 承認対象ダイジェスト `subject spec nl`／`nlOk_iff`, `nl_covers_required`, `nl_not_stored_rejected`, `altered_subject_rejected`, `approval_binds_nl` | 原文の保管庫 `nlStore` の読取忠実性、`subject` の衝突耐性（`approval_binds_nl` の仮定 `hcol`、Q-08）。`PropSpec` 自体には入れていない |
-| G-3 Lifecycle との接続 | REQ-04, 29, D07 | `Bound`: `lifecycleState`, `lifecycleOk`, `gateRecord`／`no_human_approval_rejected`, `edited_after_approval_rejected`, `bound_approved_current`, `accepted_iff_boundGate`, `accepted_requires_gate` | 履歴（誰が人間か）の真正性（N-15）。v0.6 の `Approval`（承認者名と仕様の一致）は従来どおり併せて検査する |
-| G-4 検査 SQL と `dataPass` | REQ-10, D03 | `CheckSql`: `Model`, `Model.holdsOn`, `Conformant`, `Faithful`／`check_result_empty`, `dataPass`, `dataFail`, `checkers_data_sound`, `release_post_on_snapshot` | NOT NULL 前提のみ（他の前提種別は未形式化）。検査クエリを実行するエンジンの適合（`Conformant`）、検査記録が実行結果どおりであること（`Faithful`）、前提定義の解読（`decode`）、snapshot が指すデータ（`dbOf`）は仮定 |
-| G-5 テスト省略判定 | REQ-27 | `Bound`: `TestSpec`, `coversPost`, `coversSuccess`, `testReplaceable`／`testReplaceable_sound`, `no_replacement_without_release`, `no_replacement_without_success` | 「要件がテスト性質を含意する」証明書 `impliesTest` の健全性。報告への出力は G-6（F3） |
-| G-9 一般拒否定理 8 件 | REQ-12〜15 ほか | `GateRejections`: `altered_spec_rejected`, `missing_graph_rejected`, `closure_mismatch_rejected`, `exclusion_rejected`, `missing_preservation_statement_rejected`, `invalid_preservation_rejected`, `stale_rejected`, `preservation_assumption_unchecked_rejected`（任意の健全なゲートについて） | 現行定義の上での証明（`468e94c` で対応済み） |
-| G-10 引き継いだ既存要件の固有前提 | REQ-40, 41 | `Bound`: `unconfirmed`, `inheritGaps`, `inheritedOk`, `InheritStatus`, `inheritStatus`, `inheritanceReport`／`inherited_sound`, `unconfirmed_not_inherited`, `full_inherits_nothing`, `inheritanceReport_complete` | 報告構造体への組み込みは G-6（F3） |
-| N-20 カタログ適合前提 | REQ-34a | `Bound`: `conformanceOk`／`conformanceOk_iff`, `missing_conformance_rejected`, `bound_real_preservation`（`gate_real_preservation` の自由な仮定を解消） | 「前提がカタログ適合を含意する」証明書 `conformance` の健全性。要件文言は改訂案 `requirements-v0.5-proposal.md` §23（未承認） |
-| N-25 端から端までの例 | — | `Examples.EndToEnd`: 2 ノードのパイプライン、要件「mart.sales は raw.orders の金額列と多重集合として一致」、前提「金額は NULL でない」／`pipeline_correct`, `c_sound`, `gate_passes`, `release_passes`, `real_run_correct`, `test_replaceable`, `test_holds`, `assumption_needed`（前提の必要性） | 検査器・ダイジェストは例のためのデータ。差分・等価性モードの例は含まない（全量検証モードのみ） |
+| G-1・G-8 工具版と要件コミットの束縛 | REQ-14, 15, 42, 44 | `Identity`: `EvidenceBinding`, `genBinding`, `reusable`／`Gate`: `bindingsOk`, `verdict_ignores_binding`／`GateRejections`: 上記 F1-RV-02 の定理 | 証跡保管庫の完全性（記録された来歴が事実であること）。報告への束縛は G-6（F3） |
+| G-2 自然言語原文 | D07, REQ-01, 04 | `Gate`: `nlOk`, 承認対象ダイジェスト `subject spec nl`／`nlOk_iff`, `nl_covers_required`, `nl_not_stored_rejected`, `altered_subject_rejected`, `approval_binds_subject` | 原文の保管庫 `nlStore` の読取忠実性、`subject` の衝突耐性（`approval_binds_subject` の仮定 `hcol`、Q-08） |
+| G-3 Lifecycle との接続 | REQ-04, 29, D07 | `Gate`: `lifecycleState`, `approvalOk`／`unapproved_rejected`, `edited_after_approval_rejected`, `approved_is_current`, `gate_accepted`, `accepted_requires_gate` | 履歴（誰が人間か）の真正性（N-15） |
+| G-4 検査 SQL と `dataPass` | REQ-10, D03 | `CheckSql`: `check_result_empty`, `dataPass`, `dataFail`, `checkers_data_sound`, `release_post_on_snapshot` | NOT NULL 前提のみ。検査クエリを実行するエンジンの適合、検査記録の忠実性、前提定義の解読、snapshot が指すデータは仮定 |
+| G-5 テスト省略判定 | REQ-27 | `TestOmission`: 上記 F1-RV-03 | 含意の証明書 `impliesTest` の健全性、テスト登録簿 `testDef` の読取忠実性（対象テーブル、実行失敗で落ちるか）。報告への出力は G-6（F3） |
+| G-9 拒否の一般定理 | REQ-12〜15 ほか | `GateRejections`（任意の健全なゲートについて） | — |
+| G-10 引き継いだ既存要件の固有前提 | REQ-40, 41 | `Inheritance`: 上記 F1-RV-03、`inheritanceReport_complete`, `full_inherits_nothing` | 報告構造体への組み込みは G-6（F3） |
+| N-20 カタログ適合前提 | REQ-34a | `Gate`: `conformanceOk`／`conformanceOk_iff`, `missing_conformance_rejected`, `gate_real_preservation` | 証明書 `conformance` の健全性。要件文言は改訂案 §23（未承認） |
+| N-25 端から端までの例 | — | `Examples.EndToEnd`: `pipeline_correct`, `c_sound`, `gate_passes`, `release_passes`, `real_run_correct`, `test_omittable`, `test_holds`, `assumption_needed` | 検査器・ダイジェストは例のためのデータ。全量検証モードのみ |
 
-**重複する例を作らない方針への対応:** `f1-wip` の例にあった個別の拒否例 8 件（古い工具版の証拠、AI による承認、承認後の編集、原文の差し替え、ゴールの差し替え、データ検査の欠落など）は、同じ内容の一般定理（`stale_tools_rejected`、`no_human_approval_rejected`、`edited_after_approval_rejected`、`nl_not_stored_rejected`、`substitution_rejected` ほか）があるため取り込まなかった。例に残したのは、端から端までの合格の連鎖と、前提が必要であること（`assumption_needed`）だけである。
+**例の扱い:** 例は「ゲートが空でないこと」（`Examples.gates_satisfiable`、`baseline_evidence_usable`）と端から端までの連鎖だけである。拒否は一般定理で示し、個別の拒否例は持たない。
 
-**Rust 証明義務:** 20 件を追加した（29 → 49 件。OBL-BOUND-001〜010、OBL-GOAL-003・004、OBL-REUSE-002、OBL-LIFE-003・004、OBL-DELTA-002〜004、OBL-TEST-001・002）。加えて、義務を満たす実装のゲートが健全であること（`boundGate_refines_sound`、`boundReleaseGate_refines_sound`）を証明した。`Obligations.lean` に残っていた廃止済み台帳への参照コメントは削除した。
+**Rust 証明義務:** 40 件（基礎 29 件、F1 で 11 件: OBL-GATE-004〜007、OBL-LIFE-003・004、OBL-DELTA-002〜004、OBL-TEST-001・002）。統合により、重ねたゲート用の 9 件（OBL-BOUND-001〜003・008〜010、OBL-GOAL-003・004、OBL-REUSE-002）は対象の定義ごとなくなった。OBL-REUSE-001 は来歴を引数に取る。義務を満たす実装のゲートが健全であること（`gate_refines_sound`、`releaseGate_refines_sound`）は現行のゲートについて成り立つ。
 
-**対応表への登録:** F1 の定理を `Traceability.lean` の要件別の一覧に追加し、接続漏れごとの一覧 `gaps` を加えた（監査が各名前を定理として確認する）。要件の判定（C / P / D / U）は変更していない。F1 による判定の見直しは棚卸し文書の更新時に行う。
+**対応表への登録:** `Traceability.lean` の要件別の一覧と `gaps` を現行の定理名に更新し、F1-RV-01〜03 の項目を加えた（監査が各名前を定理として確認する）。要件の判定（C / P / D / U）は変更していない。
 
-**外部義務として残るもの（仮定。公理ではない）:** カタログ適合の証明書 `conformance`、テスト性質の含意の証明書 `impliesTest`、自然言語原文の保管庫と要件成果物の履歴の読取忠実性、承認対象ダイジェストの衝突耐性、検査クエリを実行するエンジンの適合と検査記録の忠実性（G-4 は NOT NULL 前提のみ）。
+**外部義務として残るもの（仮定。公理ではない）:** カタログ適合の証明書 `conformance`、テスト性質の含意の証明書 `impliesTest`、テスト登録簿・自然言語原文の保管庫・要件成果物の履歴の読取忠実性、証跡保管庫の完全性（来歴の記録）、承認対象ダイジェストの衝突耐性、検査クエリを実行するエンジンの適合と検査記録の忠実性（G-4 は NOT NULL 前提のみ）。
 
-**検証結果:** `bash formal/scripts/verify.sh phase`（成果物完成後に 1 回）: exit 0、74 秒。監査は宣言 2,828（定理 884）で違反 0、必須定理の参照 260 件。nanoda は 63,448 宣言で型検査エラー 0、leanchecker --fresh 合格。証跡は `evidence/verify-phase.txt`。これは技術的な検証の合格であり、形式仕様の意味的な正しさの確認ではない（§9.7）。
+**人間にしか判断できないこと（§9.7）:** 上の束縛の表（どの証拠を何に束縛するか）、テスト省略の 4 条件、引き継ぎの条件が要件として正しいか。証明が示すのは、仕様がこの定義どおりに振る舞うことだけである。
+
+**検証結果:** `bash formal/scripts/verify.sh phase`: exit 0、約 75 秒。監査は宣言 2,615（定理 839）で違反 0、必須定理の参照 267 件。nanoda は 63,195 宣言で型検査エラー 0、leanchecker --fresh 合格。証跡は `evidence/verify-phase.txt`。フェーズ検証は 2 回実行した（1 回目は exit 0 だったが出力を保存し損ねたため、証跡用に同じ成果物でやり直した。「同じ検査を二度実行しない」方針からの逸脱である）。これは技術的な検証の合格であり、形式仕様の意味的な正しさの確認ではない（§9.7）。

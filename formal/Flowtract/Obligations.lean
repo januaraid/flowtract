@@ -1,9 +1,10 @@
-import Flowtract.Gate
+import Flowtract.GateRejections
 import Flowtract.Pipeline
 import Flowtract.Sql.Lowering
 import Flowtract.Lifecycle
 import Flowtract.Assumption
-import Flowtract.Bound
+import Flowtract.Inheritance
+import Flowtract.TestOmission
 
 /-!
 # Flowtract.Obligations — proof obligations of the Rust implementation
@@ -95,41 +96,25 @@ def REL_001 (f : Checkers → ReleaseRequest → Bool) : Prop := ∀ c r, f c r 
 def REL_002 (f : Checkers → ReleaseRequest → (String × Digest) → CheckRecord → Bool) : Prop :=
   ∀ c r a k, f c r a k = checkRel c r a k
 def REL_003 (f : Checkers → ReleaseRequest → Bool) : Prop := ∀ c r, f c r = policyOk c r
-def REUSE_001 (f : ProofEvidence → (String × ObligationKind) → Goal → Bool) : Prop :=
-  ∀ e k g, f e k g = reusable e k g
+def REUSE_001 (f : ProofEvidence → (String × ObligationKind) → Goal → EvidenceBinding → Bool) :
+    Prop := ∀ e k g b, f e k g b = reusable e k g b
 
-/-! The connected gates of `Flowtract.Bound`. -/
-def BOUND_001 (f : BoundCheckers → BoundRequest → Bool) : Prop := ∀ c r, f c r = boundGate c r
-def BOUND_002 (f : BoundCheckers → BoundReleaseRequest → Bool) : Prop :=
-  ∀ c r, f c r = boundReleaseGate c r
-def BOUND_003 (f : BoundCheckers → GateSelection → BoundReleaseRequest → Bool) : Prop :=
-  ∀ c s r, f c s r = boundCiDecision c s r
-def BOUND_004 (f : BoundRequest → Bool) : Prop := ∀ r, f r = bindingsOk r
-def BOUND_005 (f : BoundCheckers → BoundRequest → Bool) : Prop := ∀ c r, f c r = nlOk c r
-def BOUND_006 (f : BoundCheckers → BoundRequest → Bool) : Prop := ∀ c r, f c r = lifecycleOk c r
-def BOUND_007 (f : BoundCheckers → BoundRequest → Bool) : Prop := ∀ c r, f c r = conformanceOk c r
-def GOAL_003 (f : SpecIdentity → ImplIdentity → PropSpec → AssumptionSet → BoundGoal) : Prop :=
-  ∀ s i p u, f s i p u = genBoundGoal s i p u
-def GOAL_004 (f : SpecIdentity → ImplIdentity → VersionIdentity → Digest → Digest →
-    AssumptionSet → BoundGoal) : Prop :=
-  ∀ s i b sc st u, f s i b sc st u = genBoundPresGoal s i b sc st u
-def REUSE_002 (f : BoundEvidence → (String × ObligationKind) → BoundGoal → Bool) : Prop :=
-  ∀ e k g, f e k g = reusableBound e k g
-def LIFE_003 (f : BoundCheckers → BoundRequest → Lifecycle.Event) : Prop :=
-  ∀ c r, f c r = gateRecord c r
+/-! Parts of the gates added in F1: approval subject, provenance, catalog conformance. -/
+def GATE_004 (f : Request → Bool) : Prop := ∀ r, f r = bindingsOk r
+def GATE_005 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = nlOk c r
+def GATE_006 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = approvalOk c r
+def GATE_007 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = conformanceOk c r
+def LIFE_003 (f : Checkers → Request → Lifecycle.Event) : Prop := ∀ c r, f c r = gateRecord c r
+def LIFE_004 (f : Request → Lifecycle.LState) : Prop := ∀ r, f r = lifecycleState r
 def DELTA_002 (f : Checkers → ReleaseRequest → PropSpec → InheritStatus) : Prop :=
   ∀ c r p, f c r p = inheritStatus c r p
 def DELTA_003 (f : Checkers → ReleaseRequest → List (PropSpec × InheritStatus)) : Prop :=
   ∀ c r, f c r = inheritanceReport c r
-def TEST_001 (f : BoundCheckers → BoundReleaseRequest → TestSpec → Bool) : Prop :=
-  ∀ c r t, f c r t = testReplaceable c r t
-def TEST_002 (f : TestSpec → PropSpec → Bool) : Prop := ∀ t q, f t q = coversSuccess t q
-def BOUND_008 (f : BoundRequest → Request) : Prop := ∀ r, f r = r.core
-def BOUND_009 (f : BoundReleaseRequest → ReleaseRequest) : Prop := ∀ r, f r = r.core
-def BOUND_010 (f : BoundEvidence → BoundGoal) : Prop := ∀ e, f e = e.declared
-def LIFE_004 (f : BoundRequest → Lifecycle.LState) : Prop := ∀ r, f r = lifecycleState r
 def DELTA_004 (f : Checkers → ReleaseRequest → PropSpec → Bool) : Prop :=
   ∀ c r p, f c r p = inheritedOk c r p
+def TEST_001 (f : Checkers → ReleaseRequest → TestSpec → Bool) : Prop :=
+  ∀ c r t, f c r t = testOmittable c r t
+def TEST_002 (f : TestSpec → PropSpec → Bool) : Prop := ∀ t q, f t q = coversSuccess t q
 
 end Stmt
 
@@ -175,41 +160,24 @@ def catalog : List Obligation := [
   ⟨"OBL-REL-002", "release::check_relevant", ``Flowtract.checkRel, .refines, _, Stmt.REL_002, "F0"⟩,
   ⟨"OBL-REL-003", "release::policy_ok", ``Flowtract.policyOk, .refines, _, Stmt.REL_003, "F0"⟩,
   ⟨"OBL-REUSE-001", "evidence::reusable", ``Flowtract.reusable, .refines, _, Stmt.REUSE_001, "F0"⟩,
-  ⟨"OBL-BOUND-001", "gate::bound_proof_gate", ``Flowtract.boundGate, .refines, _, Stmt.BOUND_001, "F1"⟩,
-  ⟨"OBL-BOUND-002", "gate::bound_release_gate", ``Flowtract.boundReleaseGate, .refines, _,
-    Stmt.BOUND_002, "F1"⟩,
-  ⟨"OBL-BOUND-003", "gate::bound_ci_decision", ``Flowtract.boundCiDecision, .refines, _,
-    Stmt.BOUND_003, "F1"⟩,
-  ⟨"OBL-BOUND-004", "evidence::bindings_ok", ``Flowtract.bindingsOk, .refines, _, Stmt.BOUND_004, "F1"⟩,
-  ⟨"OBL-BOUND-005", "approval::nl_ok", ``Flowtract.nlOk, .refines, _, Stmt.BOUND_005, "F1"⟩,
-  ⟨"OBL-BOUND-006", "approval::lifecycle_ok", ``Flowtract.lifecycleOk, .refines, _,
-    Stmt.BOUND_006, "F1"⟩,
-  ⟨"OBL-BOUND-007", "gate::conformance_ok", ``Flowtract.conformanceOk, .refines, _,
-    Stmt.BOUND_007, "F1"⟩,
-  ⟨"OBL-GOAL-003", "goal::generate_bound", ``Flowtract.genBoundGoal, .refines, _, Stmt.GOAL_003, "F1"⟩,
-  ⟨"OBL-GOAL-004", "goal::generate_bound_preservation", ``Flowtract.genBoundPresGoal, .refines, _,
-    Stmt.GOAL_004, "F1"⟩,
-  ⟨"OBL-REUSE-002", "evidence::reusable_bound", ``Flowtract.reusableBound, .refines, _,
-    Stmt.REUSE_002, "F1"⟩,
+  ⟨"OBL-GATE-004", "evidence::bindings_ok", ``Flowtract.bindingsOk, .refines, _, Stmt.GATE_004, "F1"⟩,
+  ⟨"OBL-GATE-005", "approval::nl_ok", ``Flowtract.nlOk, .refines, _, Stmt.GATE_005, "F1"⟩,
+  ⟨"OBL-GATE-006", "approval::approval_ok", ``Flowtract.approvalOk, .refines, _, Stmt.GATE_006, "F1"⟩,
+  ⟨"OBL-GATE-007", "gate::conformance_ok", ``Flowtract.conformanceOk, .refines, _,
+    Stmt.GATE_007, "F1"⟩,
   ⟨"OBL-LIFE-003", "lifecycle::gate_record", ``Flowtract.gateRecord, .refines, _, Stmt.LIFE_003, "F1"⟩,
+  ⟨"OBL-LIFE-004", "lifecycle::state_of_history", ``Flowtract.lifecycleState, .refines, _,
+    Stmt.LIFE_004, "F1"⟩,
   ⟨"OBL-DELTA-002", "delta::inherit_status", ``Flowtract.inheritStatus, .refines, _,
     Stmt.DELTA_002, "F1"⟩,
   ⟨"OBL-DELTA-003", "delta::inheritance_report", ``Flowtract.inheritanceReport, .refines, _,
     Stmt.DELTA_003, "F1"⟩,
-  ⟨"OBL-TEST-001", "release::test_replaceable", ``Flowtract.testReplaceable, .refines, _,
+  ⟨"OBL-DELTA-004", "delta::inherited_ok", ``Flowtract.inheritedOk, .refines, _,
+    Stmt.DELTA_004, "F1"⟩,
+  ⟨"OBL-TEST-001", "release::test_omittable", ``Flowtract.testOmittable, .refines, _,
     Stmt.TEST_001, "F1"⟩,
   ⟨"OBL-TEST-002", "release::covers_success", ``Flowtract.coversSuccess, .refines, _,
-    Stmt.TEST_002, "F1"⟩,
-  ⟨"OBL-BOUND-008", "gate::core_request", ``Flowtract.BoundRequest.core, .refines, _,
-    Stmt.BOUND_008, "F1"⟩,
-  ⟨"OBL-BOUND-009", "gate::core_release_request", ``Flowtract.BoundReleaseRequest.core, .refines, _,
-    Stmt.BOUND_009, "F1"⟩,
-  ⟨"OBL-BOUND-010", "evidence::declared_bound_goal", ``Flowtract.BoundEvidence.declared, .refines, _,
-    Stmt.BOUND_010, "F1"⟩,
-  ⟨"OBL-LIFE-004", "lifecycle::state_of_history", ``Flowtract.lifecycleState, .refines, _,
-    Stmt.LIFE_004, "F1"⟩,
-  ⟨"OBL-DELTA-004", "delta::inherited_ok", ``Flowtract.inheritedOk, .refines, _,
-    Stmt.DELTA_004, "F1"⟩
+    Stmt.TEST_002, "F1"⟩
 ]
 
 /-- Obligation identifiers are unique. -/
@@ -224,13 +192,5 @@ theorem gate_refines_sound (f : Checkers → Request → Bool) (h : Stmt.GATE_00
 theorem releaseGate_refines_sound (f : Checkers → ReleaseRequest → Bool)
     (h : Stmt.GATE_002 f) (c : Checkers) : ReleaseSound c (f c) :=
   fun r hr => releaseGate_sound c r ((h c r).symm ▸ hr)
-
-theorem boundGate_refines_sound (f : BoundCheckers → BoundRequest → Bool)
-    (h : Stmt.BOUND_001 f) (c : BoundCheckers) : BoundGateSound c (f c) :=
-  fun r hr => boundGate_isSound c r ((h c r).symm ▸ hr)
-
-theorem boundReleaseGate_refines_sound (f : BoundCheckers → BoundReleaseRequest → Bool)
-    (h : Stmt.BOUND_002 f) (c : BoundCheckers) : BoundReleaseSound c (f c) :=
-  fun r hr => boundReleaseGate_isSound c r ((h c r).symm ▸ hr)
 
 end Flowtract.Obligations

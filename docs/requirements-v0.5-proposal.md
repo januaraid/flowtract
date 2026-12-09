@@ -178,16 +178,16 @@ Lean: `Snapshot`, `snapshotOk_iff`, `ctxDep`, `checkRel`, `incomplete_snapshot_r
 - 開発順序: 技術レビュー完了後、形式仕様レビュービューワーを先行し、オーナー承認で形式仕様を確定（第3次レビュー指示）。
 
 ## 23. F1 反映: 接続漏れの解消に伴う文言案（G-1〜G-5, G-8, G-10, N-20。未承認の提案）
-形式仕様側は `formal/Flowtract/Bound.lean`・`CheckSql.lean` で形式化した（既存のゲートに条件を追加する形）。以下は要件文言の改訂**案**であり、承認済み要件を変更するものではない。採否はオーナーが判断する。
+形式仕様側は現行の正式なゲート定義（`formal/Flowtract/Gate.lean`）と `Inheritance.lean`・`TestOmission.lean`・`CheckSql.lean` で形式化した。以下は要件文言の改訂**案**であり、承認済み要件を変更するものではない。採否はオーナーが判断する。F1-RV-02・03 を受けて REQ-14a・40a・27a の案を改めた。
 ```diff
 +- REQ-34b（N-20）差分・等価性モードでは、「入力が新旧両版のコンパイル済みカタログに適合する」ことを含意すると認証された前提が、承認済みの保存前提に含まれていなければ合格させない。この前提はデータ前提として、リリース時に対象 snapshot に対して確認する。
-+- REQ-14a（G-1, G-8）証明の証拠は、証明対象のゴールに加えて、生成・検査に使った工具の版と要件コミットに束縛する。束縛が検証対象と一致しない証拠を含む依頼は、無視せず拒否する。束縛が一致しない証拠は再利用しない。
++- REQ-14a（G-1, G-8）証明の証拠には来歴（生成・検査に使った工具の版と要件コミット）を記録する。現行版の証拠と保存証明の来歴は検証対象（現行の工具版と要件コミット）と一致しなければならない。基準版の証拠の来歴は、基準または現行の要件コミットでなければならない（工具版は問わない）。来歴が条件を満たさない証拠を含む依頼は、無視せず拒否する。証明の有効性は来歴によらず、生成したゴールに対する検査のやり直しだけで判定する。来歴が一致しない証拠は再利用しない。
 +- REQ-04a（G-2, G-3）承認対象は、形式仕様と、必須命題ごとの自然言語原文のダイジェストの対とする。合格には、要件成果物の履歴上で、人間がその対を承認しており、承認後に編集されていないことを要求する。AI・工具による承認操作は承認として扱わない。
-+- REQ-40a（G-10）差分・等価性のリリースで既存要件を「引き継ぎ済み」と報告するのは、当該要件に保証の欠落がなく、かつ当該要件固有の承認済み前提を同一 snapshot に対して確認できた場合に限る。それ以外は「引き継ぎ不可」とし、理由（保証の欠落、未確認の前提）を報告する。
-+- REQ-27a（G-5）既存テストの省略判定は、リリースゲートの合格、当該テスト性質を含意すると認証された必須の事後条件、および（実行失敗でも落ちるテストの場合）同じ要件の成功義務から導出する。証明ゲートの合格だけでは省略しない。
++- REQ-40a（G-10）差分・等価性のリリースで既存要件を「引き継ぎ済み」と報告するのは、リリースゲートが合格し、当該要件に保証の欠落がなく、かつ当該要件固有の承認済み前提を同一 snapshot に対して確認できた場合に限る。それ以外は「引き継ぎ不可」とし、理由（リリースゲートの不合格、保証の欠落、未確認の前提）を報告する。
++- REQ-27a（G-5）既存テストの省略判定は、リリースゲートの合格、テスト登録簿で意味が解決でき検証対象のテーブルのテストであること、当該テスト性質を（その要件の承認済み前提のもとで）含意すると認証された必須の事後条件、および（実行失敗でも落ちるテストの場合）同じ要件の成功義務から導出する。意味を解決できないテストは省略しない。証明ゲートの合格だけでは省略しない。
 ```
-Lean: `conformanceOk`, `missing_conformance_rejected`, `bound_real_preservation`（N-20）、`genBoundGoal`, `reusableBound`, `stale_tools_rejected`, `stale_reqCommit_rejected`（G-1, G-8）、`nlOk`, `lifecycleOk`, `no_human_approval_rejected`, `edited_after_approval_rejected`, `accepted_iff_boundGate`（G-2, G-3）、`inheritStatus`, `inherited_sound`, `unconfirmed_not_inherited`（G-10）、`testReplaceable`, `testReplaceable_sound`（G-5）、`CheckSql.checkers_data_sound`（G-4）。
+Lean: `conformanceOk`, `missing_conformance_rejected`, `gate_real_preservation`（N-20）、`bindingsOk`, `reusable`, `verdict_ignores_binding`, `rebinding_cannot_forge`, `stale_tools_rejected`, `stale_reqCommit_rejected`, `foreign_baseline_evidence_rejected`（G-1, G-8）、`nlOk`, `approvalOk`, `unapproved_rejected`, `edited_after_approval_rejected`, `gate_accepted`（G-2, G-3）、`inheritStatus`, `inherited_sound`, `inherited_requires_release`, `unconfirmed_not_inherited`（G-10）、`testOmittable`, `testOmittable_sound`, `unresolved_test_not_omittable`（G-5）、`CheckSql.checkers_data_sound`（G-4）。
 
 承認時の確認点:
 - 番号（REQ-34b, 14a, 04a, 40a, 27a）は仮のもの。番号体系は承認者が決定する。
-- N-20 のカタログ適合の認証（`conformance`）、テスト性質の含意の認証（`impliesTest`）、承認対象ダイジェストの衝突耐性は外部義務（仮定）であり、証拠の形式は F2 以降で定める。
+- N-20 のカタログ適合の認証（`conformance`）、テスト性質の含意の認証（`impliesTest`）、テスト登録簿、証跡保管庫の完全性（来歴の記録）、承認対象ダイジェストの衝突耐性は外部義務（仮定）であり、証拠の形式は F2 以降で定める。

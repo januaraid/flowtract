@@ -91,15 +91,9 @@ structure ImplIdentity where
 def ImplIdentity.version (i : ImplIdentity) : VersionIdentity :=
   ⟨i.implCommit, i.compiledArtifact, i.closure, i.configuration, i.semanticsVersion⟩
 
-structure Approval where
-  approver : String
-  spec : SpecIdentity
-  deriving DecidableEq, Repr
-
-def Approval.ValidFor (a : Approval) (s : SpecIdentity) : Prop := a.spec = s
-
-theorem approval_invalid_of_change (a : Approval) (s : SpecIdentity) (h : a.spec ≠ s) :
-    ¬ a.ValidFor s := h
+/-- Digest of the natural-language source text of each required proposition (D07). The
+approval subject is the pair of the specification and these sources. -/
+abbrev NlSources := List ((String × ObligationKind) × Digest)
 
 /-! ## Generated proof obligations (RV-12) -/
 
@@ -164,10 +158,28 @@ inductive Artifact where
   | toolFailure
   deriving DecidableEq, Repr
 
+/-- **Provenance** of a piece of evidence: the tool versions it was produced and checked
+with and the requirement commit it was produced against (REQ-14, REQ-44).
+
+Provenance is not part of what is proved. Whether a proof is valid is decided only by
+re-running the checkers on the artifact for the generated goal (`evidenceVerdict` does
+not read the binding, `verdict_ignores_binding` in `Flowtract.Gate`). The binding decides
+something else: whether stored evidence belongs to the run it is presented in, and
+whether it may be reused without a new proof search (`reusable`). -/
+structure EvidenceBinding where
+  toolVersions : List (String × String)
+  reqCommit : Digest
+  deriving DecidableEq, Repr
+
+/-- The binding of evidence produced for the version under verification. -/
+def genBinding (s : SpecIdentity) (i : ImplIdentity) : EvidenceBinding :=
+  ⟨i.toolVersions, s.reqCommit⟩
+
 /-- Evidence for one obligation. `goal` is what the prover *declares* to have proved; it
 is accepted only if it equals the generated goal (RV-12). -/
 structure ProofEvidence where
   key : String × ObligationKind
+  binding : EvidenceBinding
   goal : Goal
   artifact : Artifact
   approvedSat : SatArtifact
@@ -176,32 +188,56 @@ structure ProofEvidence where
 
 /-- Evidence for the preservation obligation (RV-01, RV-08, RV-13). -/
 structure PreservationEvidence where
+  binding : EvidenceBinding
   goal : Goal
   artifact : Artifact
   approvedSat : SatArtifact
   usedSat : SatArtifact
   deriving DecidableEq, Repr
 
-/-- Conservative reuse criterion (REQ-15, REQ-42): the declared goal (which contains the
-whole version identity, statement and assumptions) must be identical. -/
-def reusable (ev : ProofEvidence) (key : String × ObligationKind) (g : Goal) : Bool :=
-  ev.key == key && ev.goal == g
+/-- Conservative reuse criterion (REQ-15, REQ-42): stored evidence may be presented again
+without a new proof search only if its key, its declared goal (which contains the whole
+version identity, statement and assumptions) and its provenance are identical to what the
+current run generates. Reuse never skips the check of the proof: the gate re-runs the
+checkers on every evidence item it is given. -/
+def reusable (ev : ProofEvidence) (key : String × ObligationKind) (g : Goal)
+    (b : EvidenceBinding) : Bool :=
+  ev.key == key && ev.goal == g && ev.binding == b
 
 theorem reusable_sound (ev : ProofEvidence) (key : String × ObligationKind) (g : Goal)
-    (h : reusable ev key g = true) : ev.key = key ∧ ev.goal = g := by
-  simpa [reusable] using h
+    (b : EvidenceBinding) (h : reusable ev key g b = true) :
+    ev.key = key ∧ ev.goal = g ∧ ev.binding = b := by
+  simpa [reusable, and_assoc] using h
 
 theorem closure_change_blocks_reuse (ev : ProofEvidence) (key : String × ObligationKind)
-    (g : Goal) (h : ev.goal.impl.closure ≠ g.impl.closure) : reusable ev key g = false := by
-  cases hr : reusable ev key g
+    (g : Goal) (b : EvidenceBinding) (h : ev.goal.impl.closure ≠ g.impl.closure) :
+    reusable ev key g b = false := by
+  cases hr : reusable ev key g b
   · rfl
-  · exact absurd (congrArg (fun g => g.impl.closure) (reusable_sound _ _ _ hr).2) h
+  · exact absurd (congrArg (fun g => g.impl.closure) (reusable_sound _ _ _ _ hr).2.1) h
 
 theorem semantics_change_blocks_reuse (ev : ProofEvidence) (key : String × ObligationKind)
-    (g : Goal) (h : ev.goal.impl.semanticsVersion ≠ g.impl.semanticsVersion) :
-    reusable ev key g = false := by
-  cases hr : reusable ev key g
+    (g : Goal) (b : EvidenceBinding)
+    (h : ev.goal.impl.semanticsVersion ≠ g.impl.semanticsVersion) :
+    reusable ev key g b = false := by
+  cases hr : reusable ev key g b
   · rfl
-  · exact absurd (congrArg (fun g => g.impl.semanticsVersion) (reusable_sound _ _ _ hr).2) h
+  · exact absurd (congrArg (fun g => g.impl.semanticsVersion) (reusable_sound _ _ _ _ hr).2.1) h
+
+/-- Evidence produced with other tool versions is never reused. -/
+theorem tool_change_blocks_reuse (ev : ProofEvidence) (key : String × ObligationKind)
+    (g : Goal) (b : EvidenceBinding) (h : ev.binding.toolVersions ≠ b.toolVersions) :
+    reusable ev key g b = false := by
+  cases hr : reusable ev key g b
+  · rfl
+  · exact absurd (congrArg (·.toolVersions) (reusable_sound _ _ _ _ hr).2.2) h
+
+/-- Evidence produced against another requirement commit is never reused. -/
+theorem reqCommit_change_blocks_reuse (ev : ProofEvidence) (key : String × ObligationKind)
+    (g : Goal) (b : EvidenceBinding) (h : ev.binding.reqCommit ≠ b.reqCommit) :
+    reusable ev key g b = false := by
+  cases hr : reusable ev key g b
+  · rfl
+  · exact absurd (congrArg (·.reqCommit) (reusable_sound _ _ _ _ hr).2.2) h
 
 end Flowtract

@@ -53,6 +53,7 @@ def σ₀ : Interp where
   E := E₀
   holdsOn s _ _ := s = snap₀
   attested a := a.record = "sig-ok"
+  test td := if td = "t1" then some (fun _ _ => True) else none
 
 open Dependency in
 def g₀ : Graph :=
@@ -99,6 +100,20 @@ def presOk (g : Goal) : Bool :=
         pipelineNodes res₀ g.impl.closure == pipelineNodes res₀ b.closure
     | none => false
 
+def spec₀ : SpecIdentity :=
+  { target := "mart.sales", reqCommit := "r1", baseReqCommit := none, mode := .full,
+    propositions := [p₁], commonAssumptions := [("A1", "a1")], observationScope := none,
+    preservationStatement := none, preservationAssumptions := [] }
+
+/-- In delta mode the approved preservation assumptions contain `A1`, which is certified
+to imply conformance of the input to the catalog (N-20). -/
+def specΔ : SpecIdentity :=
+  { spec₀ with mode := .delta, baseReqCommit := some "r0", observationScope := some "scope",
+               preservationStatement := some "ps",
+               preservationAssumptions := [("A1", "a1"), ("A3", "a3")] }
+
+def nl₀ : NlSources := [(p₁.key, "nl1")]
+
 def c₀ : Checkers where
   kernel g prf :=
     (((prf == "π1" && g.statement == "d1") || (prf == "π2" && g.statement == "d2") ||
@@ -133,6 +148,12 @@ def c₀ : Checkers where
   policy t := if t == "mart.sales" then some ⟨["regression-suite"], ["release-manager"]⟩ else none
   attestation a := if a.record == "sig-ok" then some true
     else if a.record == "sig-ng" then some false else none
+  subject s n := if s == spec₀ && n == nl₀ then "subject0"
+    else if s == specΔ && n == nl₀ then "subjectΔ" else "subject-other"
+  nlStore _ t := if t == "mart.sales" then some nl₀ else none
+  conformance a _ := a == ("A1", "a1")
+  testDef td := if td == "t1" then some ("mart.sales", false) else none
+  impliesTest _ _ td := td == "t1"
 
 theorem lib₀_assume_db₀ (a : String × Digest) (d : AssumptionDef) (h : lib₀.assume a = some d) :
     d.pred db₀ := by
@@ -225,6 +246,26 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
     intro a h hh
     have hh' : a.record = "sig-ok" := hh
     simp [c₀, hh'] at h
+  conformance := by
+    intro a art h d hd db hp
+    have ha : a = ("A1", "a1") := by simpa [c₀] using h
+    subst ha
+    have hd' : d = ⟨Conforms cat₀, false⟩ := by simpa [σ₀, E₀, lib₀] using hd.symm
+    subst hd'
+    exact hp
+  testDef := by
+    intro td m h
+    have htd : td = "t1" := by
+      by_cases htd : td = "t1"
+      · exact htd
+      · simp [c₀, htd] at h
+    exact ⟨fun _ _ => True, by simp [σ₀, htd]⟩
+  impliesTest := by
+    intro as st td h rd T _ hT db t _ _
+    have htd : td = "t1" := by simpa [c₀] using h
+    have hT' : T = fun _ _ => True := by simpa [σ₀, htd] using hT.symm
+    subst hT'
+    trivial
 
 /-! ## Requests -/
 
@@ -232,17 +273,14 @@ def impl₀ : ImplIdentity :=
   { implCommit := "c1", compiledArtifact := "art", baseline := none, closure := closure₀,
     configuration := "cfg", semanticsVersion := supportedSemantics, toolVersions := [("lean", "4.36.0")] }
 
-def spec₀ : SpecIdentity :=
-  { target := "mart.sales", reqCommit := "r1", baseReqCommit := none, mode := .full,
-    propositions := [p₁], commonAssumptions := [("A1", "a1")], observationScope := none,
-    preservationStatement := none, preservationAssumptions := [] }
-
 def ev₀ : ProofEvidence :=
-  { key := p₁.key, goal := genGoal spec₀ impl₀.version p₁ [("A1", "a1")],
+  { key := p₁.key, binding := genBinding spec₀ impl₀,
+    goal := genGoal spec₀ impl₀.version p₁ [("A1", "a1")],
     artifact := .proof "π1" [("A1", "a1")], approvedSat := .witness "w", usedSat := .witness "w" }
 
 def req₀ : Request :=
-  { target := "mart.sales", spec := spec₀, approval := some ⟨"owner", spec₀⟩, impl := impl₀,
+  { target := "mart.sales", spec := spec₀, nl := nl₀, initialContent := "subject0",
+    history := [.approve (.human "owner")], impl := impl₀,
     closureOrder := order₀, baselineClosureOrder := [], evidence := [ev₀], preservation := [],
     baselineEvidence := [] }
 
@@ -250,15 +288,24 @@ theorem req₀_passes : gate c₀ req₀ = true := by decide
 
 def implΔ : ImplIdentity := { impl₀ with baseline := some base₀ }
 
-def specΔ : SpecIdentity := { spec₀ with mode := .delta, baseReqCommit := some "r0", observationScope := some "scope", preservationStatement := some "ps", preservationAssumptions := [("A3", "a3")] }
-
 def evΔ : ProofEvidence := { ev₀ with goal := genGoal specΔ implΔ.version p₁ [("A1", "a1")] }
 
 def presΔ : PreservationEvidence :=
-  { goal := genPresGoal specΔ implΔ.version base₀ "scope" "ps" [("A3", "a3")],
+  { binding := genBinding specΔ implΔ,
+    goal := genPresGoal specΔ implΔ.version base₀ "scope" "ps" [("A3", "a3")],
     artifact := .proof "πp" [("A3", "a3")], approvedSat := .witness "w", usedSat := .witness "w" }
 
-def reqΔ : Request := { req₀ with spec := specΔ, approval := some ⟨"owner", specΔ⟩, impl := implΔ, baselineClosureOrder := order₀, evidence := [evΔ], preservation := [presΔ] }
+/-- Evidence about the baseline, produced when the baseline was verified against the
+baseline requirement commit `r0` with the tools of that time. -/
+def evBase : ProofEvidence :=
+  { key := p₁.key, binding := ⟨[("lean", "4.30.0")], "r0"⟩,
+    goal := genGoal specΔ base₀ p₁ [("A1", "a1")],
+    artifact := .proof "π1" [("A1", "a1")], approvedSat := .witness "w", usedSat := .witness "w" }
+
+def reqΔ : Request :=
+  { req₀ with spec := specΔ, initialContent := "subjectΔ", impl := implΔ,
+              baselineClosureOrder := order₀, evidence := [evΔ], preservation := [presΔ],
+              baselineEvidence := [evBase] }
 
 theorem reqΔ_passes : gate c₀ reqΔ = true := by decide
 
@@ -282,6 +329,14 @@ def relΔ : ReleaseRequest :=
     attestations := [attRes implΔ "sig-ok", attOrg implΔ "release-manager" "sig-ok"] }
 
 theorem relΔ_passes : releaseGate c₀ relΔ = true := by decide
+
+/-- Non-vacuity (F1-RV-02): legitimate baseline evidence — older tool versions, baseline
+requirement commit — is usable: the delta gate accepts the request carrying it and the
+evidence is PROVED for the baseline version. -/
+theorem baseline_evidence_usable :
+    evBase.binding ≠ genBinding specΔ implΔ ∧ evBase ∈ reqΔ.baselineEvidence ∧
+      gate c₀ reqΔ = true ∧ evidenceVerdict c₀ specΔ base₀ p₁ evBase = .proved := by
+  decide
 
 /-- Non-vacuity: sound checkers exist for which the proof gate and the release gate accept
 a request, in full and in delta mode. -/

@@ -1,41 +1,166 @@
 import Flowtract.Gate
 
 /-!
-# Flowtract.GateRejections — general rejection theorems restored from v0.5 (F1 / G-9)
-(REQ-04, REQ-06, REQ-10, REQ-15, REQ-24, REQ-35)
+# Flowtract.GateRejections — what the gates reject, as general theorems
+(REQ-04, REQ-06, REQ-10, REQ-14, REQ-15, REQ-24, REQ-29, REQ-35, REQ-44, D07)
 
-The v0.6 revision of `Flowtract.Gate` kept the conditions (`gate_iff`, `releaseGate_iff`)
-but dropped eight general rejection theorems of v0.5 (source commit `145e4b55`). They are
-restored here **for the current definitions** and, as in v0.5, for *every* sound gate
-(`GateSound` / `ReleaseSound`), not only for the reference gate.
+Consequences of `GateValid` / `ReleaseValid`, stated for **every** sound gate
+(`GateSound` / `ReleaseSound`), not only for the reference gate. Together with the
+rejection theorems in `Flowtract.Gate` they replace example-based regression tests.
 
-| v0.5 theorem | here | difference of the statement |
-|---|---|---|
-| `altered_spec_rejected` | same name | none |
-| `closure_mismatch_rejected` | same name | none (`r.impl.version` exposes the same fields) |
-| `missing_graph_rejected` | same name | none |
-| `exclusion_rejected` | same name | none |
-| `missing_preservation_statement_rejected` | same name | none |
-| `invalid_preservation_rejected` | same name | the baseline is a full `VersionIdentity` (RV-13) and every preservation evidence is relevant (no `presMatch`: the declared goal is compared with the generated one, RV-12); also covers `refuted` |
-| `preservation_assumption_unchecked_rejected` | same name | `checkRel` takes the checkers (context dependence, N-16) |
-| `stale_rejected` | same name | evidence carries its declared goal instead of an `impl` field (RV-12): evidence whose declared goal is about another version is stale |
-
-Nothing in `Flowtract.Gate` is changed; these are consequences of `GateValid` /
-`ReleaseValid`.
+Sections: approval and natural-language sources; provenance of evidence; version and
+requirement set; preservation; release.
 -/
 
 namespace Flowtract
 
-/-- REQ-04: an approval of a different specification (any field altered after approval)
-is rejected. -/
-theorem altered_spec_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (a : Approval) (ha : r.approval = some a) (hne : a.spec ≠ r.spec) :
-    g r ≠ true := by
+/-! ## Approval and natural-language sources (REQ-04, REQ-29, D07) -/
+
+/-- Altering the specification or the natural-language sources after approval (so that
+the subject digest is no longer the approved one) is rejected. -/
+theorem altered_subject_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (hne : (lifecycleState r).approved ≠ some (c.subject r.spec r.nl)) :
+    g r ≠ true :=
+  fun hp => hne (hg r hp).approved.2
+
+/-- The approved content is the current content of the requirement artifact. -/
+theorem approved_is_current (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (h : g r = true) :
+    (lifecycleState r).approved = some (lifecycleState r).content := by
+  obtain ⟨h1, h2⟩ := (hg r h).approved
+  rw [h1, h2]
+
+/-- An edit after the last approval (to content other than the approved one) invalidates
+the approval. -/
+theorem edited_after_approval_rejected (c : Checkers) (g : Request → Bool)
+    (hg : GateSound c g) (r : Request) (es : List Lifecycle.Event) (p : Lifecycle.Principal)
+    (d : Digest) (hh : r.history = es ++ [.edit p d])
+    (hne : (Lifecycle.run ⟨r.initialContent, none, none⟩ es).approved ≠ some d) : g r ≠ true := by
   intro hp
-  obtain ⟨a', ha', hv⟩ := (hg r hp).approved
-  rw [ha] at ha'
-  cases ha'
-  exact hne hv
+  have hcur := approved_is_current c g hg r hp
+  simp only [lifecycleState, hh, Lifecycle.run, List.foldl_append, List.foldl_cons, List.foldl_nil,
+    Lifecycle.step] at hcur
+  exact hne hcur
+
+/-- One approved digest authorizes exactly one pair of specification and natural-language
+sources, barring a collision of the subject digest between the two pairs (`hcol`;
+collision resistance is an external obligation, Q-08). -/
+theorem approval_binds_subject (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r r' : Request) (h : g r = true) (h' : g r' = true)
+    (hsame : (lifecycleState r').approved = (lifecycleState r).approved)
+    (hcol : c.subject r'.spec r'.nl = c.subject r.spec r.nl → r'.spec = r.spec ∧ r'.nl = r.nl) :
+    r'.spec = r.spec ∧ r'.nl = r.nl := by
+  have h1 := (hg r h).approved.2
+  have h2 := (hg r' h').approved.2
+  rw [hsame, h1] at h2
+  exact hcol (Option.some.inj h2).symm
+
+/-- Natural-language sources that are not the stored ones of the requirement commit are
+rejected. -/
+theorem nl_not_stored_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (st : NlSources) (hst : c.nlStore r.spec.reqCommit r.spec.target = some st)
+    (x : (String × ObligationKind) × Digest) (hx : x ∈ r.nl) (hout : x ∉ st) : g r ≠ true := by
+  intro hp
+  obtain ⟨_, st', hst', hall⟩ := (hg r hp).nl
+  rw [hst] at hst'
+  cases hst'
+  exact hout (hall x hx)
+
+/-- Every required proposition has a natural-language source, and no other entry is
+approved with it. -/
+theorem nl_covers_required (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (h : g r = true) :
+    r.nl.map Prod.fst = r.spec.propositions.map PropSpec.key := (hg r h).nl.1
+
+/-- The verdict the gate run records in the lifecycle of the requirement artifact. -/
+def gateRecord (c : Checkers) (r : Request) : Lifecycle.Event :=
+  .record (c.subject r.spec r.nl) (if gate c r then .proved else .unknown)
+
+/-- `Lifecycle.Accepted` after recording the gate run means the gate passed: acceptance
+is never reached by a failing run. -/
+theorem accepted_requires_gate (c : Checkers) (r : Request)
+    (h : Lifecycle.Accepted (Lifecycle.step (lifecycleState r) (gateRecord c r))) :
+    gate c r = true := by
+  obtain ⟨_, he⟩ := h
+  simp only [Lifecycle.step, gateRecord, Option.some.injEq, Prod.mk.injEq] at he
+  cases hb : gate c r
+  · rw [hb] at he
+    simp at he
+  · rfl
+
+/-- Conversely a passing gate run makes the artifact `Accepted`. -/
+theorem gate_accepted (c : Checkers) (r : Request) (h : gate c r = true) :
+    Lifecycle.Accepted (Lifecycle.step (lifecycleState r) (gateRecord c r)) := by
+  obtain ⟨h1, h2⟩ := (gate_sound c r h).approved
+  unfold Lifecycle.Accepted gateRecord
+  simp [Lifecycle.step, h1, h2, h]
+
+/-! ## Provenance of evidence (REQ-14, REQ-15, REQ-44) -/
+
+/-- A request carrying current-version evidence produced with other tool versions is
+rejected (not silently ignored). -/
+theorem stale_tools_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (e : ProofEvidence) (he : e ∈ r.evidence)
+    (h : e.binding.toolVersions ≠ r.impl.toolVersions) : g r ≠ true := by
+  intro hp
+  have := (hg r hp).bindings.1 e he
+  exact h (by rw [this]; rfl)
+
+/-- A request carrying current-version evidence produced against another requirement
+commit is rejected. -/
+theorem stale_reqCommit_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (e : ProofEvidence) (he : e ∈ r.evidence)
+    (h : e.binding.reqCommit ≠ r.spec.reqCommit) : g r ≠ true := by
+  intro hp
+  have := (hg r hp).bindings.1 e he
+  exact h (by rw [this]; rfl)
+
+/-- Preservation evidence is produced for the current run, like current-version evidence. -/
+theorem stale_preservation_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (e : PreservationEvidence) (he : e ∈ r.preservation)
+    (h : e.binding ≠ genBinding r.spec r.impl) : g r ≠ true :=
+  fun hp => h ((hg r hp).bindings.2.1 e he)
+
+/-- Baseline evidence produced when the baseline was verified — against the baseline
+requirement commit, with whatever tools were current then — has an acceptable provenance. -/
+theorem baseline_binding_of_baseline_commit (s : SpecIdentity) (b : EvidenceBinding)
+    (h : s.baseReqCommit = some b.reqCommit) : baselineBindingOk s b = true := by
+  simp [baselineBindingOk, h]
+
+/-- Baseline evidence from an unrelated requirement commit is rejected. -/
+theorem foreign_baseline_evidence_rejected (c : Checkers) (g : Request → Bool)
+    (hg : GateSound c g) (r : Request) (e : ProofEvidence) (he : e ∈ r.baselineEvidence)
+    (h1 : e.binding.reqCommit ≠ r.spec.reqCommit)
+    (h2 : r.spec.baseReqCommit ≠ some e.binding.reqCommit) : g r ≠ true := by
+  intro hp
+  rcases (hg r hp).bindings.2.2 e he with h | h
+  · exact h1 h
+  · exact h2 h
+
+/-- For every required proposition some evidence declares exactly the generated goal
+**and** carries the provenance of this run: the prover chooses neither. -/
+theorem proved_evidence_bound (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (h : g r = true) (p : PropSpec) (hp : p ∈ r.spec.propositions) :
+    ∃ e ∈ r.evidence, e.binding = genBinding r.spec r.impl ∧
+      ∃ used, e.goal = genGoal r.spec r.impl.version p used ∧
+        ∀ x ∈ used, x ∈ r.spec.approvedFor p := by
+  have hv := hg r h
+  obtain ⟨⟨e, he, _, hpr⟩, _⟩ := hv.obligations p hp
+  obtain ⟨used, hgoal, hsub⟩ := proved_goal_generated c hpr
+  exact ⟨e, he, hv.bindings.1 e he, used, hgoal, hsub⟩
+
+/-- Rewriting only the provenance of evidence cannot make the gate accept an unproved
+obligation: whatever the bindings say, acceptance implies that some evidence item passes
+the proof check for the generated goal. (Soundness never rests on the recorded binding;
+`verdict_ignores_binding`.) -/
+theorem rebinding_cannot_forge (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (h : g r = true) (p : PropSpec) (hp : p ∈ r.spec.propositions) :
+    ∃ e ∈ r.evidence, ∀ b : EvidenceBinding,
+      evidenceVerdict c r.spec r.impl.version p { e with binding := b } = .proved := by
+  obtain ⟨⟨e, he, _, hpr⟩, _⟩ := (hg r h).obligations p hp
+  exact ⟨e, he, fun b => (verdict_ignores_binding c _ _ p e b).trans hpr⟩
+
+/-! ## Version and requirement set -/
 
 /-- REQ-06: a compiled artifact whose graph cannot be read is rejected. -/
 theorem missing_graph_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
@@ -109,6 +234,19 @@ theorem stale_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g
   obtain ⟨⟨e, he, _, hpr⟩, _⟩ := (hg r hg').obligations p hp
   obtain ⟨used, hgoal, _⟩ := proved_goal_generated c hpr
   exact hstale e he (by rw [hgoal]; rfl)
+
+/-- N-20: in delta / equivalence mode a request without an approved assumption certified
+to imply conformance to the current catalog is rejected. -/
+theorem missing_conformance_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (hm : r.spec.mode ≠ .full)
+    (hno : ∀ a ∈ r.spec.preservationAssumptions,
+      c.conformance a r.impl.compiledArtifact = false) : g r ≠ true := by
+  intro hp
+  obtain ⟨_, _, ⟨a, ha, hca⟩, _⟩ := (hg r hp).conformance hm
+  rw [hno a ha] at hca
+  cases hca
+
+/-! ## Release -/
 
 /-- REQ-10: a preservation assumption without any relevant check record (same assumption,
 same snapshot, and same context if it is context dependent) blocks release. -/

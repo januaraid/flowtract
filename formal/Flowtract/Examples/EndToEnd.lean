@@ -1,4 +1,6 @@
-import Flowtract.Bound
+import Flowtract.GateRejections
+import Flowtract.Inheritance
+import Flowtract.TestOmission
 import Flowtract.CheckSql
 import Flowtract.TrustBoundary
 
@@ -25,18 +27,18 @@ The chain, every link a theorem of this file or of the specification:
    artifact for exactly this goal, and that checker is proved sound (`c_sound`), using (1).
 3. The data check of the assumption is the *generated check query*; its soundness is
    derived (`CheckSql`, G-4), not assumed.
-4. `gate_passes` / `release_passes` — the bound proof gate and the bound release gate
+4. `gate_passes` / `release_passes` — the proof gate and the release gate
    accept the request (evidence bound to tool versions and requirement commit, natural-
    language source, human approval in the lifecycle, check on the release snapshot,
    organizational approval).
 5. `real_run_correct` — hence every successful output of a real engine that conforms to
    the pipeline semantics, on the data of the release snapshot, satisfies the requirement.
-6. `test_replaceable` / `test_holds` — the existing row-count test may be omitted, and
+6. `test_omittable` / `test_holds` — the existing row-count test may be omitted, and
    its property holds for the real run.
 
 The assumption is necessary (`assumption_needed`). Rejections (missing data check, stale
 evidence, approval by an AI, edit after approval, ...) are general theorems of
-`Flowtract.Gate`, `Flowtract.GateRejections` and `Flowtract.Bound`, not examples here.
+`Flowtract.Gate` and `Flowtract.GateRejections`, not examples here.
 
 All fixtures (digests, identities, the checker world) are example data, not product
 behaviour.
@@ -205,10 +207,20 @@ def m : CheckSql.Model where
   decode a := if a = aNN then some nn else none
   engine s q o := srcSem fn₀ q (if s = snapE then dbE else fun _ => none) o
 
+def nlE : NlSources := [(pE.key, "nl:orders-preserved")]
+
+def subjectE : Digest := "subject:orders-preserved@req:1"
+
+/-- Property of the existing test proposed for omission: the row count of `mart.sales`
+equals the row count of `raw.orders`. -/
+def testRowCount : Database → Table → Prop :=
+  fun db t => ∃ rows, db "raw.orders" = some rows ∧ t.length = rows.length
+
 def σ : Interp where
   E := E
   holdsOn := m.holdsOn
   attested a := a.record = "signature:ok"
+  test td := if td = "test:row-count" then some testRowCount else none
 
 def c : Checkers where
   kernel g prf := prf == "proof:orders-preserved" && g == goal
@@ -229,6 +241,11 @@ def c : Checkers where
     if s == snapE && a == aNN && d == "check:0-violations" then some true else none
   policy t := if t == "mart.sales" then some ⟨[], ["release-manager"]⟩ else none
   attestation a := if a.record == "signature:ok" then some true else none
+  subject s n := if s == spec && n == nlE then subjectE else "subject:other"
+  nlStore cm t := if cm == "req:1" && t == "mart.sales" then some nlE else none
+  conformance _ _ := false
+  testDef td := if td == "test:row-count" then some ("mart.sales", false) else none
+  impliesTest _ st td := st == stmt && td == "test:row-count"
 
 theorem m_conformant : m.Conformant := fun _ _ _ h => h
 
@@ -295,6 +312,22 @@ theorem c_sound : CheckersSound σ c where
     intro a h hh
     have hh' : a.record = "signature:ok" := hh
     simp [c, hh'] at h
+  conformance := by intro _ _ h; simp [c] at h
+  testDef := by
+    intro td _ h
+    by_cases htd : td = "test:row-count"
+    · exact ⟨testRowCount, by simp [σ, htd]⟩
+    · simp [c, htd] at h
+  impliesTest := by
+    intro as st td h rd T hrd hT db t _ hpost
+    simp only [c, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    have hrd' : rd = ⟨"mart.sales", 1, post⟩ := by simpa [σ, E, lib] using hrd.symm
+    have hT' : T = testRowCount := by simpa [σ] using hT.symm
+    subst hrd'
+    subst hT'
+    obtain ⟨rows, hrows, hp⟩ := hpost
+    exact ⟨rows, hrows, by rw [← hp.length_eq, List.length_map]⟩
 
 theorem lib_agrees : CheckSql.LibAgrees σ.E m := by
   intro a A hA
@@ -306,79 +339,43 @@ theorem lib_agrees : CheckSql.LibAgrees σ.E m := by
     exact ⟨⟨nn.Holds, false⟩, by simp [σ, E, lib], fun _ h => h⟩
   · cases hA
 
-/-! ## Bound request: binding, natural-language source, lifecycle -/
+/-! ## Request: provenance, natural-language source, approval history -/
 
-def nlE : NlSources := [(pE.key, "nl:orders-preserved")]
-
-def subjectE : Digest := "subject:orders-preserved@req:1"
-
-/-- Property of the existing test proposed for omission: the row count of `mart.sales`
-equals the row count of `raw.orders`. -/
-def testRowCount : Database → Table → Prop :=
-  fun db t => ∃ rows, db "raw.orders" = some rows ∧ t.length = rows.length
-
-def bc : BoundCheckers where
-  base := c
-  subject s n := if s == spec && n == nlE then subjectE else "subject:other"
-  nlStore cm t := if cm == "req:1" && t == "mart.sales" then some nlE else none
-  conformance _ _ := false
-  impliesTest _ st td := st == stmt && td == "test:row-count"
-
-def bσ : BoundInterp where
-  base := σ
-  test td := if td = "test:row-count" then some testRowCount else none
-
-theorem bc_sound : BoundCheckersSound bσ bc where
-  base := c_sound
-  conformance := by intro _ _ h; simp [bc] at h
-  impliesTest := by
-    intro as st td h rd T hrd hT db t _ hpost
-    simp only [bc, Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    have hrd' : rd = ⟨"mart.sales", 1, post⟩ := by simpa [bσ, σ, E, lib] using hrd.symm
-    have hT' : T = testRowCount := by simpa [bσ] using hT.symm
-    subst hrd'
-    subst hT'
-    obtain ⟨rows, hrows, hp⟩ := hpost
-    exact ⟨rows, hrows, by rw [← hp.length_eq, List.length_map]⟩
-
-def binding : EvidenceBinding := genBinding spec impl
-
-def ev : BoundEvidence :=
-  { binding := binding,
-    evidence := { key := pE.key, goal := goal, artifact := .proof "proof:orders-preserved" [aNN],
-                  approvedSat := .witness "witness:three-orders",
-                  usedSat := .witness "witness:three-orders" } }
+def ev : ProofEvidence :=
+  { key := pE.key, binding := genBinding spec impl, goal := goal,
+    artifact := .proof "proof:orders-preserved" [aNN],
+    approvedSat := .witness "witness:three-orders", usedSat := .witness "witness:three-orders" }
 
 /-- The requirement text was drafted by an AI assistant and approved by the human owner. -/
 def history : List Lifecycle.Event :=
   [.edit (.ai "assistant") subjectE, .approve (.human "owner")]
 
-def req : BoundRequest :=
-  { target := "mart.sales", spec := spec, approval := some ⟨"owner", spec⟩, impl := impl,
-    closureOrder := ["stg.orders", "mart.sales"], baselineClosureOrder := [], evidence := [ev],
-    preservation := [], baselineEvidence := [], nl := nlE, initialContent := "draft",
-    history := history }
+def req : Request :=
+  { target := "mart.sales", spec := spec, nl := nlE, initialContent := "draft",
+    history := history, impl := impl, closureOrder := ["stg.orders", "mart.sales"],
+    baselineClosureOrder := [], evidence := [ev], preservation := [], baselineEvidence := [] }
 
-def rel : BoundReleaseRequest :=
+def rel : ReleaseRequest :=
   { proof := req, snapshot := snapE, context := "context:prod",
     checks := [⟨aNN, snapE, "context:prod", "check:0-violations"⟩],
     attestations := [{ kind := .orgApproval, issuer := "release-manager", subject := impl,
                        snapshot := snapE, context := "context:prod", record := "signature:ok" }] }
 
-/-- (4) The bound proof gate accepts. -/
-theorem gate_passes : boundGate bc req = true := by decide
+/-- (4) The proof gate accepts. -/
+theorem gate_passes : gate c req = true := by decide
 
-/-- (4) The bound release gate accepts. -/
-theorem release_passes : boundReleaseGate bc rel = true := by decide
+/-- (4) The release gate accepts. -/
+theorem release_passes : releaseGate c rel = true := by decide
 
-/-- The evidence declares exactly the generated bound goal (tool versions, requirement
-commit, version identity, statement, assumptions). -/
-theorem evidence_is_generated : ev.declared = genBoundGoal spec impl pE [aNN] := rfl
+/-- The evidence declares exactly the generated goal and carries the provenance of this
+run (tool versions, requirement commit). -/
+theorem evidence_is_generated :
+    ev.goal = genGoal spec impl.version pE [aNN] ∧ ev.binding = genBinding spec impl :=
+  ⟨rfl, rfl⟩
 
-/-- G-3: recording the gate run makes the requirement artifact `Accepted`. -/
-theorem accepted : Lifecycle.Accepted (Lifecycle.step (lifecycleState req) (gateRecord bc req)) :=
-  (accepted_iff_boundGate bc req ((boundGate_iff bc req).1 gate_passes).lifecycle).2 gate_passes
+/-- Recording the gate run makes the requirement artifact `Accepted`. -/
+theorem accepted : Lifecycle.Accepted (Lifecycle.step (lifecycleState req) (gateRecord c req)) :=
+  gate_accepted c req gate_passes
 
 /-- (5) Every successful output of a real engine that conforms to the pipeline semantics,
 on the data of the release snapshot, is the bag of order amounts of `raw.orders`: here
@@ -388,22 +385,18 @@ theorem real_run_correct (real : Semantics Database Table)
     (hconf : EngineConformance real (dagSem (srcSem fn₀) nodes "mart.sales"))
     (t : Table) (hrun : real dbE (.success t)) :
     List.Perm [[some 120], [some 80], [some 120]] t := by
-  have hrel : releaseGate c rel.core = true :=
-    boundRelease_core bc (boundReleaseGate bc) (boundReleaseGate_isSound bc) rel release_passes
   obtain ⟨rd, sem, hrd, hsem, hpost⟩ := CheckSql.release_post_on_snapshot σ c c_sound
-    (releaseGate c) (fun x hx => (releaseGate_iff c x).1 hx) rel.core hrel m rfl lib_agrees pE
-    (by simp [BoundReleaseRequest.core, BoundRequest.core, rel, req, spec]) rfl
+    (releaseGate c) (fun x hx => (releaseGate_iff c x).1 hx) rel release_passes m rfl lib_agrees pE
+    (by simp [rel, req, spec]) rfl
   have hrd' : rd = ⟨"mart.sales", 1, post⟩ := by simpa [σ, E, lib, pE, stmt] using hrd.symm
   have hsem' : sem = dagSem (srcSem fn₀) nodes "mart.sales" := by
-    have : versionSem σ.E rel.core.proof.impl.version rel.core.proof.spec.target =
+    have : versionSem σ.E rel.proof.impl.version rel.proof.spec.target =
         some (dagSem (srcSem fn₀) nodes "mart.sales") := by
-      simp [versionSem, σ, E, BoundReleaseRequest.core, BoundRequest.core, rel, req, impl,
-        ImplIdentity.version, spec, pipelineNodes_E]
+      simp [versionSem, σ, E, rel, req, impl, ImplIdentity.version, spec, pipelineNodes_E]
     exact Option.some.inj (hsem.symm.trans this)
   subst hrd'
   subst hsem'
-  have hdb : m.dbOf rel.core.snapshot = dbE := by
-    simp [m, BoundReleaseRequest.core, rel]
+  have hdb : m.dbOf rel.snapshot = dbE := by simp [m, rel]
   rw [hdb] at hpost
   obtain ⟨rows, hrows, hp⟩ := hpost t (hconf _ _ hrun)
   have hrows' : rows = [[some 120], [some 80], [some 120]] := by
@@ -413,30 +406,33 @@ theorem real_run_correct (real : Semantics Database Table)
 
 def rowCountTest : TestSpec :=
   { name := "mart.sales row count equals raw.orders", requirement := "ORDERS-PRESERVED",
-    property := "test:row-count", failsOnError := false }
+    property := "test:row-count" }
 
 /-- (6) The row-count test may be omitted. -/
-theorem test_replaceable : testReplaceable bc rel rowCountTest = true := by decide
+theorem test_omittable : testOmittable c rel rowCountTest = true := by decide
 
-/-- (6) … and its property holds for every successful output on every admissible input. -/
+/-- (6) … and its property holds for every successful output on every admissible input.
+The meaning of the test is the registered one; it is not supplied by the caller. -/
 theorem test_holds : ∀ db tb, nn.Holds db →
     dagSem (srcSem fn₀) nodes "mart.sales" db (.success tb) → testRowCount db tb := by
-  obtain ⟨p, hp, _, sem, hsem, hT, _⟩ := testReplaceable_sound bσ bc bc_sound rel rowCountTest
-    testRowCount (by simp [bσ, rowCountTest]) test_replaceable
+  obtain ⟨T, _, hT, _, p, hp, _, sem, hsem, hTp, _⟩ :=
+    testOmittable_sound σ c c_sound rel rowCountTest test_omittable
+  have hT' : T = testRowCount := by simpa [σ, rowCountTest] using hT.symm
+  subst hT'
   have hp' : p = pE := by simpa [rel, req, spec] using hp
   subst hp'
   have hsem' : sem = dagSem (srcSem fn₀) nodes "mart.sales" := by
-    have : versionSem bσ.base.E rel.proof.impl.version rel.proof.spec.target =
+    have : versionSem σ.E rel.proof.impl.version rel.proof.spec.target =
         some (dagSem (srcSem fn₀) nodes "mart.sales") := by
-      simp [versionSem, bσ, σ, E, rel, req, impl, ImplIdentity.version, spec, pipelineNodes_E]
+      simp [versionSem, σ, E, rel, req, impl, ImplIdentity.version, spec, pipelineNodes_E]
     exact Option.some.inj (hsem.symm.trans this)
   subst hsem'
   intro db tb hnn hrun
-  refine hT db tb ?_ hrun
+  refine hTp db tb ?_ hrun
   intro a ha
   have ha' : a = aNN := by simpa [SpecIdentity.approvedFor, rel, req, spec, pE] using ha
   subst ha'
-  exact ⟨⟨nn.Holds, false⟩, by simp [bσ, σ, E, lib], hnn⟩
+  exact ⟨⟨nn.Holds, false⟩, by simp [σ, E, lib], hnn⟩
 
 /-! ## The assumption is necessary -/
 

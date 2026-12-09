@@ -19,6 +19,7 @@ import Flowtract.Obligations
 import Flowtract.GateRejections
 import Flowtract.Examples.Fixtures
 import Flowtract.CheckSql
-import Flowtract.Bound
+import Flowtract.Inheritance
+import Flowtract.TestOmission
 import Flowtract.Examples.EndToEnd
 import Flowtract.Traceability
