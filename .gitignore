@@ -1,3 +1,19 @@
+# Lean / Lake build outputs (lake-manifest.json and lean-toolchain are tracked)
 formal/.lake/
+*.olean
+*.ilean
+*.trace
+# Large kernel-export files produced by scripts/check.sh
 *.export
+# Future Rust build output (Cargo.lock will be tracked)
 /target/
+# Local environment, credentials, editor and OS files
+.env
+.env.*
+*.pem
+*.key
+.claude/settings.local.json
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -172,15 +172,16 @@ lean formal/draft/PipelineSpec.lean     # 歴史的草案（無変更）
 - Aeneas評価（暫定）: Lean版の整合は確認（4.36.0）。Charon は Rust nightly-2026-11-25 を要求し、safe Rust の部分集合・外部関数モデル・trait/クロージャ制約がある。pure core（lowering・gate・分類・閉包検査）を対象候補、I/O shell・解析器・BigQuery接続を対象外とする方針を提案。実ビルドと試行変換は未実施。
 
 ## 9. 証跡（evidence/、コミットに含む）
+公開前点検（2026-12-09）で、証跡ログ中のローカル絶対パス（OSユーザー名を含む）を除去した。negative control は相対パスで再実行し、lean4lean はリポジトリ根を `<REPO>` に置換した。過去コミット（`5088248`, `fa8650d`）の同ファイルには元のパスが残る（履歴は書き換えていない）。
 | ファイル | コマンド | 結果 |
 |---|---|---|
 | draft-compile.txt | `lean formal/draft/PipelineSpec.lean` | exit 0、診断なし |
 | check.txt | `bash formal/scripts/check.sh <tmp>` | exit 0（禁止トークン none、build成功38 jobs、監査違反0、leanchecker exit 0、nanoda 61,580宣言エラー0） |
 | axiom-audit.txt | `lake env lean scripts/AxiomAudit.lean` | exit 0、宣言1,296・違反0、定理ごとの依存公理一覧 |
-| axiom-audit-negative-control.txt | `scripts/NegativeControl.lean.txt` を lean で実行 | exit 1、`sorryAx`・native_decide 補助公理・独自公理を検出 |
+| axiom-audit-negative-control.txt | `formal/` で `scripts/NegativeControl.lean.txt` を `NegControl.tmp.lean` に一時コピーし `lake env lean NegControl.tmp.lean`（実行後削除） | exit 1、`sorryAx`・native_decide 補助公理・独自公理を検出 |
 | leanchecker.txt / leanchecker-fresh.txt | `lake env leanchecker [--fresh] Flowtract` | exit 0（出力なし） |
 | nanoda.txt | `nanoda_bin <config>`（許可公理3種） | exit 0 |
-| lean4lean.txt | `lake env lean4lean Flowtract` | exit 1（olean非互換） |
+| lean4lean.txt | `lake env lean4lean Flowtract` | exit 1（olean非互換）。ローカルの絶対パスを `<REPO>` に置換済み（ファイル先頭に明記） |
 
 代表定理の依存公理: `Sql.lowerQ_sound` [propext, Quot.sound]、`gate_sound`・`releaseGate_sound`・`classify_proved_iff` [propext, Classical.choice, Quot.sound]、`correct_of_stronger_assumptions` []、`Assumption.check_sound` [propext]、`Dependency.checkClosure_sound` [propext, Classical.choice, Quot.sound]、`endToEnd_sql` [propext, Quot.sound]。
 
