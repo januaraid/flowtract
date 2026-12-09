@@ -589,3 +589,53 @@ daily は「変更部分と影響範囲」を、Lake の増分ビルド（変更
 - F1（接続漏れ G-1〜G-5、G-8、G-10、N-20、N-25）は未完了。作業は中断時点でローカルブランチ `f1-wip`（`7dfdcc0`）に保全した。検証は未完了で、合格として扱わない。うち G-9（一般拒否定理 8 件）は回帰の置換として今回 main に取り込んだ。F1 を再開する際は、`f1-wip` の Lean モジュールを新しい工程に合わせて取り込み直す（旧台帳への変更は不要になった）。
 - 現行要件の形式化状況（`Traceability.requirements`）: 44 要件中、完了 15、部分 18、定義のみ 2、未形式化 9。Rust 証明義務は 29 件すべて未証明（Rust 実装なし）。
 - 過去の検証証跡（`evidence/` の旧ファイル）は現行ツリーから削除した。Git 履歴にある。現行は `evidence/verify-phase.txt` だけである。
+
+### 9.7 形式証明が保証しないもの（2026-12-10、オーナー指示）
+- 自然言語要件の妥当性と、自然言語から Lean への形式化の忠実性は、形式証明だけでは保証できない。AI による独立レビューと、人間による最終承認を必要とする。
+- 形式証明が成功したことを、仕様そのものの妥当性が確認されたことと混同しない。報告でも区別する。
+- 人間にしか判断できない事項を明示し、人間のレビュー負荷を最小にする。それ以外は証明か決定論的な検査で決める。
+- 形式仕様は、証明可能性だけでなく、人間による理解とレビューの容易さを重視して書く。
+
+人間にしか判断できない事項（現時点の整理）: ① 要件原文が業務上正しいか、② Lean 命題が原文の意図を表しているか（逆翻訳と差異の提示を受けて判断）、③ 前提が現実に成り立つと見てよいか・誰が確認するか、④ 保証対象外としてよい範囲、⑤ リリースの可否（組織承認）。形式仕様側では、これらは承認（`Approval`、`Lifecycle` の人間による承認イベント）と attestation として現れ、機械は「承認が存在し、対象が変わっていないこと」だけを検査する。
+
+### 9.8 AI との責任分界（2026-12-10、設計方針として確定）
+- Flowtract が AI を呼び出すのではなく、外部 AI が Flowtract CLI を利用する。
+- 要件の形式化、逆翻訳、意味的レビュー、必要に応じた証明生成は外部 AI が担う。
+- Flowtract の中核機能は特定の AI や AI API に依存しない。SQL から Lean への変換、証明対象の生成、証明の検査は決定論的な処理を基本とする。
+- CLI は人間と AI の双方が使えるよう、機械可読な出力を提供する。将来、外部 AI 向けのスキルやプロンプトテンプレートを提供する。
+- 形式仕様との関係: ゲートの判定は保存済みの成果物と検査器だけの関数であり、証明を誰が作ったかに依存しない（`Checkers` に AI 部品はない。REQ-18）。AI による承認は承認として数えない（`no_human_approval_rejected`）。この方針は F4（CLI・インタフェース）の設計入力とする。
+
+### 9.9 レビュービューワーの位置づけ（2026-12-10）
+- レビュービューワーは形式検証エンジンと並ぶ中核機能である。
+- 表示するもの: 要件原文、Lean 命題、独立した逆翻訳、意味的な差異、前提条件、保証範囲、保証対象外、具体例、AI レビュー結果。
+- 逆翻訳は可能な限り原文を参照せずに生成し、原文への先入観を排除する。
+- 詳細な設計と実装は予定済みのビューワーフェーズ（F2）で行う。今回は先行実装していない。F1 の N-25 の例（`Examples/EndToEnd.lean`）は、ビューワーでの説明材料として使える。
+
+### 9.10 F1 接続漏れの解消（2026-12-10、独立レビュー待ち）
+`f1-wip` に保全した成果物のうち、Lean モジュール（`Bound.lean`・`CheckSql.lean`・`Examples/EndToEnd.lean`）と Rust 証明義務・要件文言案を取り込んだ。廃止済みの F0 管理機構に関する変更（適用除外の行、義務検査工具の修正、旧検証スクリプト、旧証跡）は取り込んでいない。範囲は G-1〜G-5、G-8、G-10、N-20、N-25（G-9 は `468e94c` で対応済み）。G-6（報告）は F3、G-7（要件履歴）は F5 の範囲で、未対応。
+
+**設計判断（レビューで確認いただきたい点）:** 既存の定義（`Identity`・`Gate` ほか）は変更せず、新しいモジュールで既存のゲートに条件を追加した。`boundGate c r = gate c.base r.core && bindingsOk r && nlOk c r && lifecycleOk c r && conformanceOk c r`、`boundReleaseGate = boundGate && releaseGate`。新しいゲートが受理するものは必ず既存のゲートも通る（`boundGate_core`、`boundRelease_core`）ので、既存の定理はそのまま適用できる。代償として、既存の `gate`・`releaseGate`・`reusable` は残っており、単独では追加条件を検査しない。製品は `boundGate` 側を使う必要があり、これは Rust 証明義務として登録した。現行の命題は最終承認されたものではないので、既存定義へ統合する（`Goal` に工具版を入れるなど）ほうが読みやすいと判断された場合は、後続で統合できる。
+
+**要件対応表**
+| 項目 | 要件 | 形式化（モジュール: 定義／主な定理） | 残る外部義務・限界 |
+|---|---|---|---|
+| G-1 工具版の束縛 | REQ-14, 15, 42 | `Bound`: `EvidenceBinding`, `genBinding`, `BoundGoal`, `genBoundGoal`, `reusableBound`, `bindingsOk`／`tool_change_blocks_reuse`, `stale_tools_rejected`, `genBoundGoal_inj`, `proved_bound_goal_generated`, `reusableBound_reusable` | 証拠に記録された工具版が実際の工具版であること（読取器・実行記録の忠実性） |
+| G-8 要件コミットの束縛 | REQ-44, 14 | 同上（束縛に `reqCommit`）／`reqCommit_change_blocks_reuse`, `stale_reqCommit_rejected` | 報告への束縛は G-6（F3） |
+| G-2 自然言語原文 | D07, REQ-01, 04 | `Bound`: `NlSources`, `nlOk`, 承認対象ダイジェスト `subject spec nl`／`nlOk_iff`, `nl_covers_required`, `nl_not_stored_rejected`, `altered_subject_rejected`, `approval_binds_nl` | 原文の保管庫 `nlStore` の読取忠実性、`subject` の衝突耐性（`approval_binds_nl` の仮定 `hcol`、Q-08）。`PropSpec` 自体には入れていない |
+| G-3 Lifecycle との接続 | REQ-04, 29, D07 | `Bound`: `lifecycleState`, `lifecycleOk`, `gateRecord`／`no_human_approval_rejected`, `edited_after_approval_rejected`, `bound_approved_current`, `accepted_iff_boundGate`, `accepted_requires_gate` | 履歴（誰が人間か）の真正性（N-15）。v0.6 の `Approval`（承認者名と仕様の一致）は従来どおり併せて検査する |
+| G-4 検査 SQL と `dataPass` | REQ-10, D03 | `CheckSql`: `Model`, `Model.holdsOn`, `Conformant`, `Faithful`／`check_result_empty`, `dataPass`, `dataFail`, `checkers_data_sound`, `release_post_on_snapshot` | NOT NULL 前提のみ（他の前提種別は未形式化）。検査クエリを実行するエンジンの適合（`Conformant`）、検査記録が実行結果どおりであること（`Faithful`）、前提定義の解読（`decode`）、snapshot が指すデータ（`dbOf`）は仮定 |
+| G-5 テスト省略判定 | REQ-27 | `Bound`: `TestSpec`, `coversPost`, `coversSuccess`, `testReplaceable`／`testReplaceable_sound`, `no_replacement_without_release`, `no_replacement_without_success` | 「要件がテスト性質を含意する」証明書 `impliesTest` の健全性。報告への出力は G-6（F3） |
+| G-9 一般拒否定理 8 件 | REQ-12〜15 ほか | `GateRejections`: `altered_spec_rejected`, `missing_graph_rejected`, `closure_mismatch_rejected`, `exclusion_rejected`, `missing_preservation_statement_rejected`, `invalid_preservation_rejected`, `stale_rejected`, `preservation_assumption_unchecked_rejected`（任意の健全なゲートについて） | 現行定義の上での証明（`468e94c` で対応済み） |
+| G-10 引き継いだ既存要件の固有前提 | REQ-40, 41 | `Bound`: `unconfirmed`, `inheritGaps`, `inheritedOk`, `InheritStatus`, `inheritStatus`, `inheritanceReport`／`inherited_sound`, `unconfirmed_not_inherited`, `full_inherits_nothing`, `inheritanceReport_complete` | 報告構造体への組み込みは G-6（F3） |
+| N-20 カタログ適合前提 | REQ-34a | `Bound`: `conformanceOk`／`conformanceOk_iff`, `missing_conformance_rejected`, `bound_real_preservation`（`gate_real_preservation` の自由な仮定を解消） | 「前提がカタログ適合を含意する」証明書 `conformance` の健全性。要件文言は改訂案 `requirements-v0.5-proposal.md` §23（未承認） |
+| N-25 端から端までの例 | — | `Examples.EndToEnd`: 2 ノードのパイプライン、要件「mart.sales は raw.orders の金額列と多重集合として一致」、前提「金額は NULL でない」／`pipeline_correct`, `c_sound`, `gate_passes`, `release_passes`, `real_run_correct`, `test_replaceable`, `test_holds`, `assumption_needed`（前提の必要性） | 検査器・ダイジェストは例のためのデータ。差分・等価性モードの例は含まない（全量検証モードのみ） |
+
+**重複する例を作らない方針への対応:** `f1-wip` の例にあった個別の拒否例 8 件（古い工具版の証拠、AI による承認、承認後の編集、原文の差し替え、ゴールの差し替え、データ検査の欠落など）は、同じ内容の一般定理（`stale_tools_rejected`、`no_human_approval_rejected`、`edited_after_approval_rejected`、`nl_not_stored_rejected`、`substitution_rejected` ほか）があるため取り込まなかった。例に残したのは、端から端までの合格の連鎖と、前提が必要であること（`assumption_needed`）だけである。
+
+**Rust 証明義務:** 20 件を追加した（29 → 49 件。OBL-BOUND-001〜010、OBL-GOAL-003・004、OBL-REUSE-002、OBL-LIFE-003・004、OBL-DELTA-002〜004、OBL-TEST-001・002）。加えて、義務を満たす実装のゲートが健全であること（`boundGate_refines_sound`、`boundReleaseGate_refines_sound`）を証明した。`Obligations.lean` に残っていた廃止済み台帳への参照コメントは削除した。
+
+**対応表への登録:** F1 の定理を `Traceability.lean` の要件別の一覧に追加し、接続漏れごとの一覧 `gaps` を加えた（監査が各名前を定理として確認する）。要件の判定（C / P / D / U）は変更していない。F1 による判定の見直しは棚卸し文書の更新時に行う。
+
+**外部義務として残るもの（仮定。公理ではない）:** カタログ適合の証明書 `conformance`、テスト性質の含意の証明書 `impliesTest`、自然言語原文の保管庫と要件成果物の履歴の読取忠実性、承認対象ダイジェストの衝突耐性、検査クエリを実行するエンジンの適合と検査記録の忠実性（G-4 は NOT NULL 前提のみ）。
+
+**検証結果:** `bash formal/scripts/verify.sh phase`（成果物完成後に 1 回）: exit 0、74 秒。監査は宣言 2,828（定理 884）で違反 0、必須定理の参照 260 件。nanoda は 63,448 宣言で型検査エラー 0、leanchecker --fresh 合格。証跡は `evidence/verify-phase.txt`。これは技術的な検証の合格であり、形式仕様の意味的な正しさの確認ではない（§9.7）。

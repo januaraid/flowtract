@@ -39,7 +39,8 @@ open Lean Elab Command
   let reqs := Flowtract.Traceability.requirements
   let finds := Flowtract.Traceability.findings
   let mut required := 0
-  for e in reqs ++ finds do
+  let gaps := Flowtract.Traceability.gaps
+  for e in reqs ++ finds ++ gaps do
     if e.theorems.isEmpty && e.status == "C" then
       bad := bad.push s!"{e.id}: status {e.status} without a theorem"
     for t in e.theorems do
@@ -53,6 +54,8 @@ open Lean Elab Command
   IO.println s!"requirements: {reqs.length} (C {count "C"}, P {count "P"}, D {count "D"}, U {count "U"})"
   IO.println "== review findings excluded by general theorems"
   for e in finds do IO.println s!"{e.id}\t{e.theorems.length} theorems"
+  IO.println "== connection gaps closed by theorems"
+  for e in gaps do IO.println s!"{e.id}	{e.theorems.length} theorems"
   IO.println "== Rust proof obligations (open: no Rust implementation has been proved yet)"
   for o in Flowtract.Obligations.catalog do IO.println s!"{o.id}\t{o.rustItem}\t{o.leanRef}\topen"
   IO.println s!"declarations checked: {checked}, theorems: {theorems}, required theorem references: {required}, violations: {bad.size}"

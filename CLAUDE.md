@@ -26,6 +26,20 @@ Read docs/requirements.md (v0.4), docs/concept.md (historical research), docs/co
 - Keep the verification infrastructure simple; use Git and Lean as they are. Do not build management or verification mechanisms of our own, also not in order to replace one.
 - These principles are about development management. Product features (evidence binding, requirement approval, delta verification, release gate, ...) are requirements and stay.
 
+## What proofs do not establish (owner directive 2026-12-10)
+- Whether a natural-language requirement is the right requirement, and whether its Lean formalization is faithful to it, cannot be guaranteed by formal proof. Both need an independent AI review and the final approval of a human.
+- A successful proof never means the specification itself is valid. Do not report it as such.
+- State explicitly what only a human can judge, and keep the human review load minimal: everything else is decided by proof or by deterministic checks.
+- The formal specification is written to be understood and reviewed by people, not only to be provable: prefer readable statements and definitions.
+
+## AI boundary (design decision 2026-12-10)
+- Flowtract does not call an AI. External AI uses the Flowtract CLI. Formalizing requirements, back-translation, semantic review and, where needed, proof generation are done by external AI.
+- The core of Flowtract depends on no particular AI or AI API. SQL-to-Lean translation, generation of proof goals and proof checking are deterministic.
+- The CLI gives machine-readable output for humans and AI alike. Skills and prompt templates for external AI are provided later.
+
+## Review viewer
+A core function on a par with the verification engine. It shows the requirement text, the Lean propositions, an independent back-translation, semantic differences, assumptions, what is and is not guaranteed, concrete examples and AI review results. The back-translation is produced without looking at the original text wherever possible. Detailed design and implementation belong to the viewer phase.
+
 ## Verification
 - While developing: `lake build` in formal/ (incremental) and checks of the changed files. Do not run the phase check during development; on a failure, check the failing part first.
 - Before a commit: `bash formal/scripts/verify.sh commit` — build of the whole specification, forbidden tokens, audit (axioms; required theorems of formal/Flowtract/Traceability.lean; status report), self-test of the audit.

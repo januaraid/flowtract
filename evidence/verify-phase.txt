@@ -1,35 +1,10 @@
-# bash formal/scripts/verify.sh phase  (2026-12-10, after lake clean; exit 0). Earlier verification results are in Git history.
+# bash formal/scripts/verify.sh phase  (2026-12-10, F1; exit 0). Earlier verification results are in Git history.
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
 Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
 == build
-✔ [2/52] Built Flowtract.Core.Outcome (648ms)
-✔ [4/52] Built Flowtract.Sql.Value (648ms)
-✔ [6/52] Built Flowtract.Dependency (648ms)
-✔ [8/52] Built Flowtract.Verdict (686ms)
-✔ [10/52] Built Flowtract.Core.Examples (616ms)
-✔ [12/52] Built Flowtract.Sql.Source (639ms)
-✔ [14/52] Built Flowtract.Sql.IR (639ms)
-✔ [16/52] Built Flowtract.Delta (616ms)
-✔ [18/52] Built Flowtract.TestReplacement (616ms)
-✔ [20/52] Built Flowtract.Identity (724ms)
-✔ [22/52] Built Flowtract.Lifecycle (691ms)
-✔ [24/52] Built Flowtract.Repository (637ms)
-✔ [26/52] Built Flowtract.Sql.Lowering (845ms)
-✔ [28/52] Built Flowtract.Sql.Exact (812ms)
-✔ [30/52] Built Flowtract.Assumption (812ms)
-✔ [32/52] Built Flowtract.Sql.Examples (508ms)
-✔ [34/52] Built Flowtract.Pipeline (540ms)
-✔ [36/52] Built Flowtract.Obligation (426ms)
-✔ [38/52] Built Flowtract.Gate (1.2s)
-✔ [40/52] Built Flowtract.TrustBoundary (879ms)
-✔ [42/52] Built Flowtract.Obligations (878ms)
-✔ [44/52] Built Flowtract.GateRejections (878ms)
-✔ [46/52] Built Flowtract.Examples.Fixtures (913ms)
-✔ [48/52] Built Flowtract.Traceability (420ms)
-✔ [50/52] Built Flowtract (402ms)
-Build completed successfully (52 jobs).
+Build completed successfully (58 jobs).
 == forbidden-tokens
 none
 == audit
@@ -37,20 +12,20 @@ none
 REQ-01	U	0 theorems
 REQ-02	U	0 theorems
 REQ-03	U	0 theorems
-REQ-04	P	7 theorems
+REQ-04	P	14 theorems
 REQ-05	U	0 theorems
 REQ-06	C	8 theorems
 REQ-07	C	3 theorems
 REQ-08	P	4 theorems
 REQ-09	C	3 theorems
-REQ-10	P	8 theorems
+REQ-10	P	12 theorems
 REQ-11	P	4 theorems
 REQ-12	C	4 theorems
 REQ-13	C	1 theorems
-REQ-14	P	4 theorems
-REQ-15	P	3 theorems
+REQ-14	P	8 theorems
+REQ-15	P	7 theorems
 REQ-16	D	0 theorems
-REQ-17	C	5 theorems
+REQ-17	C	10 theorems
 REQ-18	P	0 theorems
 REQ-19	U	0 theorems
 REQ-20	U	0 theorems
@@ -60,9 +35,9 @@ REQ-23	C	2 theorems
 REQ-24	C	5 theorems
 REQ-25	C	4 theorems
 REQ-26	C	3 theorems
-REQ-27	P	2 theorems
+REQ-27	P	5 theorems
 REQ-28	P	1 theorems
-REQ-29	C	3 theorems
+REQ-29	C	5 theorems
 REQ-30	U	0 theorems
 REQ-31	P	1 theorems
 REQ-32	P	2 theorems
@@ -71,13 +46,13 @@ REQ-34	P	1 theorems
 REQ-35	C	7 theorems
 REQ-36	C	3 theorems
 REQ-37	C	3 theorems
-REQ-38	P	2 theorems
+REQ-38	P	4 theorems
 REQ-39	P	2 theorems
-REQ-40	C	3 theorems
-REQ-41	D	0 theorems
-REQ-42	P	2 theorems
+REQ-40	C	6 theorems
+REQ-41	D	1 theorems
+REQ-42	P	4 theorems
 REQ-43	P	4 theorems
-REQ-44	P	0 theorems
+REQ-44	P	2 theorems
 requirements: 44 (C 15, P 18, D 2, U 9)
 == review findings excluded by general theorems
 RV-01: preservation is mandatory in delta / equivalence mode	5 theorems
@@ -99,6 +74,17 @@ RV-15: execution modes	2 theorems
 RV-16: what a delta pass does and does not guarantee	3 theorems
 N-16: snapshot identification and context binding	3 theorems
 non-vacuity: the gate conditions are satisfiable with sound checkers	1 theorems
+== connection gaps closed by theorems
+G-1 / G-8: evidence is bound to tool versions and requirement commit	5 theorems
+G-2: the natural-language source is part of the approval subject	4 theorems
+G-3: lifecycle, approval and gate are connected	5 theorems
+G-4: data-check soundness derived from the generated check query	4 theorems
+G-5: test replacement derived from the gate inputs	3 theorems
+G-9: general rejection theorems	8 theorems
+G-10: inherited requirements need their own assumptions confirmed	4 theorems
+N-20: catalog conformance is an approved, checked assumption	3 theorems
+N-25: a non-trivial requirement from SQL to release	7 theorems
+strengthening: the connected gates accept only what the base gates accept	5 theorems
 == Rust proof obligations (open: no Rust implementation has been proved yet)
 OBL-GATE-001	gate::proof_gate	Flowtract.gate	open
 OBL-GATE-002	gate::release_gate	Flowtract.releaseGate	open
@@ -129,22 +115,42 @@ OBL-REL-001	release::snapshot_ok	Flowtract.snapshotOk	open
 OBL-REL-002	release::check_relevant	Flowtract.checkRel	open
 OBL-REL-003	release::policy_ok	Flowtract.policyOk	open
 OBL-REUSE-001	evidence::reusable	Flowtract.reusable	open
-declarations checked: 2361, theorems: 725, required theorem references: 173, violations: 0
+OBL-BOUND-001	gate::bound_proof_gate	Flowtract.boundGate	open
+OBL-BOUND-002	gate::bound_release_gate	Flowtract.boundReleaseGate	open
+OBL-BOUND-003	gate::bound_ci_decision	Flowtract.boundCiDecision	open
+OBL-BOUND-004	evidence::bindings_ok	Flowtract.bindingsOk	open
+OBL-BOUND-005	approval::nl_ok	Flowtract.nlOk	open
+OBL-BOUND-006	approval::lifecycle_ok	Flowtract.lifecycleOk	open
+OBL-BOUND-007	gate::conformance_ok	Flowtract.conformanceOk	open
+OBL-GOAL-003	goal::generate_bound	Flowtract.genBoundGoal	open
+OBL-GOAL-004	goal::generate_bound_preservation	Flowtract.genBoundPresGoal	open
+OBL-REUSE-002	evidence::reusable_bound	Flowtract.reusableBound	open
+OBL-LIFE-003	lifecycle::gate_record	Flowtract.gateRecord	open
+OBL-DELTA-002	delta::inherit_status	Flowtract.inheritStatus	open
+OBL-DELTA-003	delta::inheritance_report	Flowtract.inheritanceReport	open
+OBL-TEST-001	release::test_replaceable	Flowtract.testReplaceable	open
+OBL-TEST-002	release::covers_success	Flowtract.coversSuccess	open
+OBL-BOUND-008	gate::core_request	Flowtract.BoundRequest.core	open
+OBL-BOUND-009	gate::core_release_request	Flowtract.BoundReleaseRequest.core	open
+OBL-BOUND-010	evidence::declared_bound_goal	Flowtract.BoundEvidence.declared	open
+OBL-LIFE-004	lifecycle::state_of_history	Flowtract.lifecycleState	open
+OBL-DELTA-004	delta::inherited_ok	Flowtract.inheritedOk	open
+declarations checked: 2828, theorems: 884, required theorem references: 260, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 62887 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 63448 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
 stage             result  exit  seconds
 versions          pass    0     0
-build             pass    0     6
+build             pass    0     1
 forbidden-tokens  pass    0     0
-audit             pass    0     2
+audit             pass    0     1
 audit-selftest    pass    0     2
-leanchecker       pass    0     32
+leanchecker       pass    0     34
 nanoda            pass    0     36
 VERIFY phase: PASS (exit 0)
