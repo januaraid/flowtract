@@ -84,6 +84,59 @@ theorem preserves_transfer_total {adm : I → Prop} {oldRun : Semantics I S₁}
       obtain ⟨s', rfl⟩ := hall o' ho'
       cases hm
 
+/-! ### Transfer to the real engine (RV-05, Q-04)
+
+Requirement proofs transfer from a model to the engine under *conformance*
+(engine outcomes ⊆ model outcomes, `TrustBoundary.endToEnd_partial`). Equivalence does
+**not**: two over-approximating models may agree while the engines differ
+(`overapprox_equiv_not_real`). Equivalence transfers under *exactness* of both versions
+(`preserves_real_of_exact`); under conformance alone only the weaker statement
+"every new engine outcome is permitted by the old model" holds
+(`refines_model_of_conformance`). -/
+
+/-- Engine outcomes coincide with the model outcomes. -/
+def EngineExact {S : Type} (real model : Semantics I S) : Prop := ∀ i o, real i o ↔ model i o
+
+theorem preserves_real_of_exact {adm : I → Prop}
+    {mOld rOld : Semantics I S₁} {obsOld : S₁ → O} {mNew rNew : Semantics I S₂} {obsNew : S₂ → O}
+    (h : Preserves adm mOld obsOld mNew obsNew)
+    (eOld : EngineExact rOld mOld) (eNew : EngineExact rNew mNew) :
+    Preserves adm rOld obsOld rNew obsNew := by
+  intro i ha o
+  constructor
+  · rintro ⟨o', ho', hm⟩
+    obtain ⟨o'', ho'', hm'⟩ := (h i ha o).1 ⟨o', (eOld i o').1 ho', hm⟩
+    exact ⟨o'', (eNew i o'').2 ho'', hm'⟩
+  · rintro ⟨o', ho', hm⟩
+    obtain ⟨o'', ho'', hm'⟩ := (h i ha o).2 ⟨o', (eNew i o').1 ho', hm⟩
+    exact ⟨o'', (eOld i o'').2 ho'', hm'⟩
+
+theorem refines_model_of_conformance {adm : I → Prop}
+    {mOld : Semantics I S₁} {obsOld : S₁ → O} {mNew rNew : Semantics I S₂} {obsNew : S₂ → O}
+    (h : Preserves adm mOld obsOld mNew obsNew) (cNew : ∀ i o, rNew i o → mNew i o) :
+    Refines adm mOld obsOld rNew obsNew := by
+  rintro i ha o ⟨o', ho', hm⟩
+  exact (h i ha o).2 ⟨o', cNew i o' ho', hm⟩
+
+/-- Both models permit 0 and 1; the old engine always returns 0, the new one 1. -/
+def overModel : Semantics Nat Nat := fun _ o => o = .success 0 ∨ o = .success 1
+def engineOld : Semantics Nat Nat := fun _ o => o = .success 0
+def engineNew : Semantics Nat Nat := fun _ o => o = .success 1
+
+theorem overapprox_equiv_not_real :
+    Preserves (fun _ => True) overModel id overModel id ∧
+    (∀ i o, engineOld i o → overModel i o) ∧ (∀ i o, engineNew i o → overModel i o) ∧
+    ¬ Preserves (fun _ => True) engineOld id engineNew id ∧
+    ¬ EngineExact engineOld overModel := by
+  refine ⟨fun _ _ _ => Iff.rfl, fun _ _ h => Or.inl h, fun _ _ h => Or.inr h, ?_, ?_⟩
+  · intro h
+    obtain ⟨o', ho', hm⟩ := (h 0 trivial (.success 0)).1 ⟨_, rfl, rfl⟩
+    cases ho'
+    simp [Outcome.map] at hm
+  · intro h
+    have := (h 0 (.success 1)).2 (Or.inr rfl)
+    cases this
+
 /-! ### Mode guarantees (REQ-35, REQ-40, REQ-41) -/
 
 /-- Full: every active required proposition holds for the new version. -/

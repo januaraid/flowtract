@@ -57,7 +57,16 @@ structure Query where
   source : String
   select : List Expr
   filter : Cond
+  /-- ORDER BY keys. Order-dependent processing has no formal semantics yet (I-04). -/
+  orderBy : List Expr := []
+  /-- LIMIT. Order-dependent without ORDER BY; no formal semantics yet (I-04). -/
+  limit : Option Nat := none
   deriving DecidableEq, Repr
+
+/-- Queries whose semantics is formalized: no order-dependent clause (I-04). -/
+def Query.OrderFree (q : Query) : Prop := q.orderBy = [] ∧ q.limit = none
+
+instance (q : Query) : Decidable q.OrderFree := by unfold Query.OrderFree; infer_instance
 
 /-- Input database: named tables (bags). `none` = table absent. -/
 abbrev Database := String → Option Table
@@ -188,10 +197,16 @@ def Query.mayError (db : Database) (q : Query) : Prop :=
       q.filter.anyErr fnSem r = true ∨ ∃ e ∈ q.select, e.fails fnSem r = true
 
 /-- Source semantics of a query as a relation of permitted outcomes. -/
-def srcSem (q : Query) : Semantics Database Table := fun db o =>
+def srcCore (q : Query) : Semantics Database Table := fun db o =>
   (∃ t₀ t, o = .success t ∧
       (q.runStrict fnSem db = .ok t₀ ∨ q.runLenient fnSem db = .ok t₀) ∧ List.Perm t₀ t) ∨
   (o = .failure ∧ q.mayError fnSem db)
+
+/-- Source semantics. For order-dependent queries (I-04) no meaning is formalized: every
+outcome is permitted (trivial over-approximation), and lowering rejects them, so the
+verdict is UNSUPPORTED. -/
+def srcSem (q : Query) : Semantics Database Table := fun db o =>
+  if q.OrderFree then srcCore fnSem q db o else True
 
 end
 

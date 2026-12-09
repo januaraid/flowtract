@@ -83,10 +83,14 @@ def lowerL : List Expr → Option (List IExpr)
     | some x, some xs => some (x :: xs)
     | _, _ => none
 
-def lowerQ (q : Query) : Option Plan :=
+def lowerCore (q : Query) : Option Plan :=
   match lowerC q.filter, lowerL q.select with
   | some p, some es => some { table := q.source, pred := p, proj := es }
   | _, _ => none
+
+/-- Order-dependent queries are rejected (I-04: UNSUPPORTED until their semantics exists). -/
+def lowerQ (q : Query) : Option Plan :=
+  if q.OrderFree then lowerCore q else none
 
 section
 variable (fnSem : FnSem)
@@ -426,16 +430,15 @@ theorem rows_eq (ce : Row → Except SqlError Truth) (se : Row → Except SqlErr
         | F => rfl
         | U => rfl
 
-/-- Main translation theorem for the fragment (proved, not assumed). -/
-theorem lowerQ_sound (fnSem : FnSem) : LoweringSound lowerQ (srcSem fnSem) irSem := by
+theorem lowerCore_sound (fnSem : FnSem) : LoweringSound lowerCore (srcCore fnSem) irSem := by
   intro q p h db o
   cases hc : lowerC q.filter with
-  | none => simp [lowerQ, hc] at h
+  | none => simp [lowerCore, hc] at h
   | some pred =>
     cases hl : lowerL q.select with
-    | none => simp [lowerQ, hc, hl] at h
+    | none => simp [lowerCore, hc, hl] at h
     | some es =>
-      simp only [lowerQ, hc, hl, Option.some.injEq] at h
+      simp only [lowerCore, hc, hl, Option.some.injEq] at h
       subst h
       have hstrict : ∀ rs, IR.rows pred.evalStrict (fun r => project r es) rs =
           toOpt (runRows (q.filter.evalStrict fnSem) (fun r => evalSelect fnSem r q.select) rs) :=
@@ -445,12 +448,21 @@ theorem lowerQ_sound (fnSem : FnSem) : LoweringSound lowerQ (srcSem fnSem) irSem
           toOpt (runRows (q.filter.evalLenient fnSem) (fun r => evalSelect fnSem r q.select) rs) :=
         rows_eq _ _ _ _ (lowerC_lenient fnSem q.filter pred hc)
           (lowerL_project fnSem q.select es hl)
-      simp only [srcSem, irSem, Plan.runStrict, Plan.runLenient, Plan.mayError,
+      simp only [srcCore, irSem, Plan.runStrict, Plan.runLenient, Plan.mayError,
         Query.runStrict, Query.runLenient, Query.mayError]
       cases db q.source with
       | none => simp
       | some rs =>
         simp only [Option.bind_some, hstrict, hlen, toOpt_eq_some,
           lowerC_anyErr fnSem q.filter pred hc, lowerL_errs fnSem q.select es hl]
+
+/-- Main translation theorem for the fragment (proved, not assumed). -/
+theorem lowerQ_sound (fnSem : FnSem) : LoweringSound lowerQ (srcSem fnSem) irSem := by
+  intro q p h db o
+  by_cases hq : q.OrderFree
+  · simp only [lowerQ, hq, ↓reduceIte] at h
+    simp only [srcSem, hq, ↓reduceIte]
+    exact lowerCore_sound fnSem q p h db o
+  · simp [lowerQ, hq] at h
 
 end Flowtract.Sql

@@ -102,6 +102,10 @@ example : lowerQ ({ source := "t", select := [.fn "SAFE_DIVIDE" (.col 0)], filte
 /-- A supported query lowers. -/
 example : (lowerQ (q (.isNull (.col 0)))).isSome = true := by decide
 
+/-- I-04: order-dependent queries (ORDER BY / LIMIT) are UNSUPPORTED. -/
+example : lowerQ { q (.const .T) with orderBy := [.col 0] } = none := by decide
+example : lowerQ { q (.const .T) with limit := some 1 } = none := by decide
+
 /-! ### A NULL-incorrect lowering is refuted -/
 
 /-- Common bug: translating `x IS NULL` into `x = NULL`. -/

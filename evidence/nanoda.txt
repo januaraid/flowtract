@@ -1,5 +1,5 @@
 == nanoda external type checker
-Checked 61580 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 62820 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == ALL CHECKS PASSED

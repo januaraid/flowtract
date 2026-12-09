@@ -1,193 +1,168 @@
-# Flowtract 形式仕様レビュー v0.3（独立レビュー待ち・未承認）
-2026-12-09 / 対象: requirements.md v0.4、D01–D07承認済み。個別要件・本形式仕様は未承認。
+# Flowtract 形式仕様レビュー v0.4（第1次独立レビュー対応・再レビュー待ち・未承認）
+2026-12-09 / 対象: requirements.md v0.4（D01–D07承認済み、本文は無変更）。
+第1次独立レビュー対象: `2d47d36bf81908818909df82bb299f8526c6e114`。v0.3 の本書は `docs/history/formal-review-v0.3.md` に保存。
+形式仕様の再レビューゲートで停止。アーキテクチャ設計と Rust 製品本体は未着手。
 
 ## 0. 意思決定記録と承認状況
 | 日付 | 事項 | 決定者 | 内容 |
 |---|---|---|---|
-| 2026-12-09 | I-01 | オーナー | 形式証明の成立と実データにおける前提条件の充足を独立した判定軸として管理する。承認済み前提の下で全許容入力について命題が成立すれば PROVED。前提条件検査は別途リリースゲートの条件とする。CONDITIONAL の定義もこれに合わせて再整理する。 |
+| 2026-12-09 | I-01 | オーナー | 形式証明の成立と実データにおける前提条件の充足を独立した判定軸とする。承認済み前提の下で全許容入力について成立すれば PROVED。前提検査はリリースゲート条件（維持）。 |
+| 2026-12-09 | 第1次独立レビュー | オーナー（ChatGPTレビュー結果を受領） | 基本設計は維持。RV-01〜RV-07 を必須修正。 |
+| 2026-12-09 | Q-01〜Q-10, I-02〜I-05 | オーナー（対応方針） | §5 のとおり。要件全体の最終承認は独立レビュー完了後（Q-09）。 |
 
-- I-01 以外の判断事項（Q-01〜Q-10、I-02〜I-05）と形式仕様全体は、**独立レビュー完了まで承認保留**。
-- I-01 に伴う CONDITIONAL の再定義（§6 Q-10）は本稿の提案であり、承認されていない。
-- requirements.md の文言は変更していない。I-01 の反映文案は独立レビュー後に提出する。
-本稿は docs/first-task.md の成果報告。Rust製品本体は未着手（形式仕様レビューゲートで停止）。
+- 形式仕様全体・要件定義の個別要件は**未承認**。§5 の対応方針は仕様に反映したが、要件定義書の文言変更は `docs/requirements-v0.5-proposal.md` の**差分案**として提示するのみ（requirements.md は無変更）。
 
 ## 1. 要約
-- 開発環境: elan 4.5.0、Lean 4.36.0（Aeneas main の `backends/lean/lean-toolchain` と同一版に固定）、Lake 5.0.0、Rust 1.99.1（`rust-toolchain.toml` で固定、製品コードなし）。ローカルGitを初期化。
-- 歴史的草案 `formal/draft/PipelineSpec.lean` は**無変更のまま**コンパイルし exit 0・診断なし（README の「未コンパイル」は本作業時点で解消。README自体は変更していない）。
-- 新規 Lake プロジェクト `formal/`（ライブラリ `Flowtract`、17モジュール・約2,550行、名前付き定理103件＋具体例）。Mathlib等の外部依存なし。
-- I-01 決定に従い、判定（`classify`）からデータ検査入力を除き、証明ゲートとリリースゲートを分離した（v0.2 からの変更点は §3a）。
-- 中核の定理はすべて機械検査済み: SQL断片の lowering 意味保存（NULL・三値論理・bag・INT64 overflow・評価順序の非決定性を含む）、前提検査クエリの健全性/完全性、依存閉包検査の健全性、ゲートの健全性/完全性、証跡再利用の無効化、判定分類、承認状態機械、差分/等価性の保存と性質移送、テスト置換条件、信頼境界を仮定とした end-to-end 定理。
-- 監査: `sorry`/`admit`/`axiom`/`native_decide`/`unsafe`等の禁止トークンなし。全1,296宣言の依存公理は {propext, Classical.choice, Quot.sound} の部分集合（違反0）。負対照で `sorryAx`・`native_decide`・独自公理の検出を確認。`leanchecker --fresh`（カーネル再生）exit 0、独立実装の型検査器 nanoda 0.4.17 で 61,580 宣言を検査しエラー0。
-- 承認済み方針（D01–D07）は変更していない。解釈が必要な点・矛盾候補は §6 に列挙し、Lean側では「提案」として明記した。
+- RV-01〜RV-07 をすべて修正。各指摘について、**修正前の v0.3 定義**（`Flowtract.Regression.V03` に凍結コピー）で問題が起きることと、**修正後**に拒否されることを Lean で機械検証した（`Flowtract.Regression.RV` の `rvNN_before` / `rvNN_after`）。
+- 主な設計変更:
+  - 判定は保存済み成果物（証明項・証拠・反例・検査結果のダイジェスト）から**信頼済み検査器が再計算**する。報告の真偽値は参照しない（RV-02）。検査器の健全性 `CheckersSound` は外部信頼境界として仮定に明示し、`gate_semantic_sound` で「ゲート合格 ⇒ 承認済み前提の下で数学的命題が成立」を証明。
+  - 判定に `INVALID_ASSUMPTIONS` を追加（Q-03）。承認済み前提全体と使用前提の充足可能性を分離（RV-03）。CONDITIONAL / UNKNOWN を Q-10 に従い再定義。
+  - 差分・等価性モードで保存証明・baseline・観測範囲・保存命題・厳密性証明書を必須化（RV-01, RV-05）。
+  - 依存グラフの循環・重複・曖昧参照・自己参照を区別して検査（RV-06）。要件の変更と廃止を厳密化（RV-04）。矛盾証跡で不合格（RV-07）。
+- 検証: 禁止トークンなし、警告エラー扱いでビルド成功（42 jobs）、全2,264宣言の公理依存が {propext, Classical.choice, Quot.sound} の範囲（違反0）、負対照で検出確認、leanchecker（通常・`--fresh`）exit 0、nanoda 62,820 宣言エラー0。
 
 ## 2. 環境と再現手順
-| 項目 | 値 | 根拠・備考 |
-|---|---|---|
-| elan | 4.5.0 (36ddaff58 2026-11-30) | 公式 `https://elan.lean-lang.org/elan-init.ps1`（内容確認後に実行、`-NoPrompt $true -DefaultToolchain none`）。ユーザーPATHに `~/.elan/bin` が追加される |
-| Lean | 4.36.0 (611c117bf) | `formal/lean-toolchain`。Aeneas main が同版を固定していることを確認（2026-12-09取得） |
-| Lake | 5.0.0-src+611c117 | toolchain同梱 |
-| 独立検査器 | leanchecker, nanoda_bin 0.4.17, lean4export 3.1.0 | toolchain同梱。lean4lean は olean ヘッダ非互換で実行不可（§7） |
-| Rust | 1.99.1 (58cf8f9c3) | 既存インストール。`rust-toolchain.toml` の固定により rustup が同版の名前付きtoolchainを自動追加 |
-| Charon/Aeneas | 未導入 | Charon は `nightly-2026-11-25`、Aeneas は Lean 4.36.0 を要求。Windows上のOCamlビルドを含むため本フェーズでは評価のみ（§8） |
-
-再現コマンド（リポジトリ直下、Git Bash）:
+環境は v0.3 から変更なし（elan 4.5.0、Lean 4.36.0 / Lake 5.0.0、leanchecker・nanoda 0.4.17・lean4export 3.1.0 同梱、Rust 1.99.1 固定・製品コードなし）。
 ```
-bash formal/scripts/check.sh            # 禁止トークン走査→lake build→公理監査→leanchecker→nanoda
-lean formal/draft/PipelineSpec.lean     # 歴史的草案（無変更）
+bash formal/scripts/check.sh <tmpdir>                 # 禁止トークン→build→公理監査→leanchecker --fresh→nanoda
+cd formal && lake env lean scripts/RVRegression.lean  # RV-01〜07 回帰定理の文と依存公理
+cd formal && lake env lean scripts/AxiomAudit.lean    # 宣言ごとの依存公理
 ```
-`check.sh` は全段で非0終了を失敗とする。`lakefile.toml` は `warningAsError = true`, `autoImplicit = false`（`sorry` 警告もビルド失敗になる）。
+負対照: `formal/` で `scripts/NegativeControl.lean.txt` を `NegControl.tmp.lean` に一時コピーし `lake env lean NegControl.tmp.lean`（実行後削除）。
 
-## 3. 歴史的草案からの変更（草案は formal/draft に保存、無変更）
-| 草案 | 新仕様 | 理由・意味の変化 |
-|---|---|---|
-| `Outcome`, `Contract`, `PartialCorrect`, `TotalSuccess`, `Correct`, `Satisfiable` | `Flowtract.Core.Outcome` 同名 | 意味同一。宇宙多相を `Type` に限定。`requireTermination` を `requireSuccess` に改名（TotalSuccess要求の意、D04の用語に合わせた）。弱化なし |
-| `Counterexample` | `PostViolation` ＋新規 `SuccessViolation` | v0.1レビューの「失敗・発散による反証は別途」に対応。両者と各正当性の同値を証明 |
-| `LoweringSound` | 同定義（`Semantics`略記）＋ `ValidatorSound` | 具体的な断片で証明済み（`Sql.lowerQ_sound`） |
-| `CheckSound`（抽象） | `Assumption.check_sound`/`check_complete` | 抽象命題を、生成SQLを原文意味論で解釈する具体定理に置換 |
-| `Obligation`（Prop フィールド）、`GateValid`、`GateSound` | `Gate.Request`/`ProofEvidence`/`CheckRecord`、`classify`、`GateValid`、`GateSound` | 非信頼報告のフラグを証拠にしない方針を、信頼済み再検査器の結果＋承認済み Spec からの必須集合導出として具体化。`GateSound` の形は不変 |
-| `Identity`（文字列5項目） | `SpecIdentity`/`ImplIdentity`/`Approval` | 承認対象（要件側）と証拠対象（実装・依存閉包・設定・意味論版・工具版）を分離 |
-| `ReuseSound` | `reusable` と `reusable_sound` 他 | 全成分一致の保守的基準を維持し、閉包・意味論版変更で再利用不可を証明 |
-| `TestReplacementSound` | `ImpliesTest`, `replacement_sound_partial/total` | 「同一実行の前提成立」を定理の仮定として明示 |
-| `import Lean` | 削除 | 仕様本体は Lean メタプログラミングに依存しない（監査スクリプトのみ使用） |
+## 3. 変更内容（v0.3 → v0.4）
+| モジュール | 変更 |
+|---|---|
+| Verdict | `Verdict.invalidAssumptions` 追加。`classify` の入力を検査器が算出する `Observation` に変更（文一致・カーネル＋監査・承認内か・承認前提集合の充足可能性・使用前提集合の充足可能性）。`kernelChecked` を判定と別に記録。`ObligationKind`（post / success, Q-07） |
+| Identity | `PropSpec`（id・種別・文・命題固有前提）、`SpecIdentity`（テーブル共通前提、保存命題、`WellFormed`: 鍵重複なし・前提ID一意）。証跡は成果物（`Artifact`, `SatArtifact`）を保持し、監査結果などの主張を持たない。`PreservationEvidence` 追加 |
+| Gate | `Interp`（意味）・`Checkers`（再実行される検査器）・`CheckersSound`（外部義務）。`observe` で成果物から判定を再計算。証明ゲート `gate`/`GateValid`、リリースゲート `releaseGate`/`ReleaseValid`、CI選択 `ciDecision`（I-05）、報告 `ObligationReport`/`Report`。健全性と意味的健全性を証明 |
+| Dependency | ノード種別・別名、一意解決 `resolve`、トポロジカル順の証明書としての閉包 `S`、自己参照は incremental の状態参照のみ。閉包性・非循環性・参照一意性を証明 |
+| Repository | 変更記録にテーブル・基底版・旧/新ダイジェスト。`Effect`（add/modify/retire の厳密な効果）、ID一意、全差分の被覆 |
+| Delta | `EngineExact`、`preserves_real_of_exact`、`refines_model_of_conformance`、反例 `overapprox_equiv_not_real` |
+| Sql.Source / Lowering | `Query.orderBy`/`limit`（既定値は空・なし）。順序依存クエリは意味論を与えず lowering で拒否（I-04 → UNSUPPORTED）。`lowerQ_sound` は維持 |
+| Core.Outcome | 変更なし（v0.3 の `correct_of_stronger_assumptions` を `coreInterp` で使用） |
+| TrustBoundary | `EngineExact`・`CheckersSound` を外部義務に追加。`coreInterp`（コア契約意味論から `Interp` を構成し、`weaken` を定理で満たす） |
+| Regression.V03 / RV | v0.3 の判定・識別子・ゲート・要件遷移・依存検査の凍結コピー（仕様外、回帰専用）と RV-01〜07 の前後比較 |
+| 削除 | v0.3 の `Audit` 主張型、`SatStatus`、`ReleaseInputs` 系は Regression.V03 にのみ残る |
 
-## 3a. v0.2 → v0.3 の変更（I-01 決定の反映）
-| 箇所 | v0.2 | v0.3 |
-|---|---|---|
-| PROVED | 証明＋充足可能性証拠＋**同一snapshotでの全前提確認** | 承認済み文に対するカーネル検査済み証明で、使用前提がすべて承認済み前提に含まれ、充足可能性が証明されている。データ・snapshotに依存しない |
-| CONDITIONAL | 上記のうち前提確認が未了 | 証明は成立しているが、承認外の前提（承認候補）に依存する、または使用前提の充足可能性が未証明（提案 Q-10） |
-| `classify` | 引数に前提確認結果 `confirmed` | 引数は承認済み文・承認済み前提集合・充足可能性状態のみ。`Attempt.proof` が使用前提 `used` を持つ |
-| ゲート | 単一ゲートが前提確認を要求 | 証明ゲート `gate`/`GateValid`（snapshot・検査結果を読まない）とリリースゲート `releaseGate`/`ReleaseValid`（証明ゲート ∧ 同一snapshotの前提確認 ∧ 残存検査 ∧ 組織ポリシー）に分離。両者とも健全かつ完全 |
-| 削除 | `unconfirmed_not_proved`, `unconfirmed_rejected`, `ReleaseInputs`, `ReleaseReady`, `proofGate_not_release` | `unconfirmed_release_rejected`, `release_requires_proof_gate`, `otherSnapshot_proof_pass_release_fail` 等に置換 |
-| 追加 | — | `Core.Outcome.correct_of_stronger_assumptions`（承認済み前提の部分集合で証明できれば承認済み前提で成立。使用前提⊆承認前提をPROVEDとする根拠）、`Core.Examples.zeroBug_*`（承認外前提を足すと成立し、承認前提では不成立の例。CONDITIONAL の根拠）、`classify_conditional_iff`, `unapproved_assumption_not_proved`, `unwitnessed_not_proved`, `unwitnessed_rejected`, `releaseGate_iff`, `releaseGate_sound` |
-| `TrustBoundary.endToEnd_sql` | — | 記述のみ変更: リリースゲート条件（同一snapshotの前提確認）の意味論上の根拠として位置付け |
+## 4. 指摘別の対応（RV-01〜RV-07）
+すべて `lake build`（warningAsError）で検査済み。依存公理は `evidence/rv-regression.txt`。
 
-## 4. 形式仕様の構成
-| モジュール | 内容 | 主な検査済み定理 |
-|---|---|---|
-| Core.Outcome / Core.Examples | 結果・契約・部分/全正当性・充足可能性・反例 | `partialCorrect_iff_no_postViolation`, `totalSuccess_iff_no_successViolation`, `vacuous_of_unsatisfiable`, 常時失敗・非決定的不正結果・矛盾前提の例 |
-| Sql.Value / Source / IR / Lowering | nullable INT64・三値論理・bag。原文(AST)意味論とIR意味論を別型・別評価器で独立定義 | `lowerQ_sound`（任意の不透明関数解釈について） |
-| Sql.Examples | 具体例 | `x = NULL`/`NOT(x = NULL)`は0行、重複保持、順序非観測、overflowは失敗、`FALSE AND err` は成功/失敗の両方許容、非対応関数は lowering 拒否、`IS NULL→= NULL` 変換の非健全性 `badLower_unsound` |
-| Assumption | NOT NULL 前提と生成検査クエリ | `check_sound`, `check_complete`, `checks_establish` |
-| Dependency | 依存閉包・参照整合・外部ソース境界 | `checkClosure_sound`（到達可能ノードは閉包内か宣言済みソース）＋欠落・隠れ依存・未解決の負例 |
-| Verdict | 6判定と分類規則（データ検査に非依存、I-01） | `classify_proved_iff`, `classify_conditional_iff`, `classify_refuted_iff`, `search_failure_unknown`, `altered_statement_not_proved`, `unapproved_assumption_not_proved`, `unwitnessed_not_proved` |
-| Identity | 承認・証拠・再利用 | `approval_invalid_of_change`, `reusable_sound`, `closure_change_blocks_reuse`, `semantics_change_blocks_reuse` |
-| Gate | 証明ゲートとリリースゲート（I-01、D06） | `gate_iff`, `releaseGate_iff`（いずれも健全かつ完全）, `empty_rejected`, `unapproved_rejected`, `altered_spec_rejected`, `stale_rejected`, `foreign_assumptions_rejected`, `unwitnessed_rejected`, `missing_rejected`, `release_requires_proof_gate`, `unconfirmed_release_rejected`, 合格例 `exRequest_passes`/`exRelease_passes`（非空虚性）、`otherSnapshot_proof_pass_release_fail`（別snapshotの検査では証明ゲート合格・リリース不合格）と不合格例 |
-| Lifecycle | 承認・証跡の状態機械 | `edit_invalidates`, `approved_stable`, `no_acceptance_without_human`、到達例 |
-| TestReplacement | テスト省略条件 | `replacement_sound_partial/total`、未確認前提・非含意の負例 |
-| Delta | 全要件/差分/等価性、観測射影、保存 | `preserves_transfer_partial/total`, `intentional_change_preserved`/`_not_full`, `baseline_bug`, `delta_not_full`, `one_sided_failure_not_preserved`, `refines_not_preserves` |
-| Repository | 要件集合の版管理遷移 | `checkTransition_sound`, `silent_deletion_rejected` |
-| TrustBoundary | 外部義務を仮定とした連鎖 | `endToEnd_partial`, `endToEnd_total`, `endToEnd_sql` |
-
-「抽象義務」と「証明済み性質」の区別: `LoweringSound`, `GateSound`, `ValidatorSound`, `EngineConformance`, `EngineLiveness` は**義務（定義）**であり、各実装が別途満たす必要がある。証明済みなのは本仕様内の参照実装（`lowerQ`, `gate`, `checkClosure`, `checkTransition`, `classify`, 生成検査クエリ）についてである。
-
-### first-task 指定の具体例
-| 例 | Lean | 結論 |
-|---|---|---|
-| 必須集合が空 | `Gate.empty_rejected`, 不合格例 | すべての健全なゲートで不合格 |
-| 矛盾前提 | `Core.Examples.contradictory_vacuous`, `Verdict.unwitnessed_not_proved`, Gate不合格例 | 偽の事後条件も空虚に成立するため、充足可能性証拠を必須化 |
-| 常に失敗するパイプライン | `alwaysFail_partial`, `alwaysFail_not_total` | 部分正当性は成立、成功保証は反証 |
-| 非決定的な不正結果 | `nondet_has_good_outcome`, `nondet_not_partial`、`Sql.Examples.short_may_*` | 正しい結果が1つあるだけでは不十分 |
-| 識別子の改変 | `stale_rejected`, `altered_spec_rejected`, `closure_change_blocks_reuse`、Gate不合格例 | 証拠・承認は失効 |
-| 意図的変更 | `intentional_change_preserved` / `_not_full` | 承認済み観測射影でのみ保存、無断除外は不可 |
-| 既存不具合 | `baseline_bug`, `delta_not_full` | 保存は正しさではない |
-
-## 5. トレーサビリティ（REQ-01–44）
-状態の定義: **proven**=本仕様のモデル上で定理として機械検査済み / **checked**=型・定義がコンパイルされ具体例で非空虚性を確認、一般定理なし / **draft**=記述のみ・形式化不十分 / **external**=形式化対象外、受入試験・手動確認で扱う / **not impl**=製品機能は未実装（Rust未着手のため全要件の製品実装は not impl）。
-
-| ID | Lean宣言 / 受入手段 | 形式仕様 | 製品 |
+| ID | 修正前の問題（v0.3 で機械検証） | 修正内容 | 修正後の定理・例 |
 |---|---|---|---|
-| REQ-01 | 受入試験: 原文・命題・定義・量化・前提・例の対応表をレビュー | external | not impl |
-| REQ-02 | 受入試験: 未決定事項の列挙（本稿§6を雛形） | external | not impl |
-| REQ-03 | 受入試験: 静的HTMLの表示項目。HTMLは非信頼出力（REQ-30） | external | not impl |
-| REQ-04 | `Approval.ValidFor`, `approval_invalid_of_change`, `Lifecycle.edit_invalidates`, `no_acceptance_without_human`, `altered_spec_rejected`。承認者真正性は外部 | proven（モデル）/ external（真正性） | not impl |
-| REQ-05 | `Request.target`, `SpecIdentity.target/mode`。CLI引数仕様は未定義 | draft | not impl |
-| REQ-06 | `Dependency.checkClosure_sound`、`ImplIdentity.configuration`。CLI成果物の忠実性は外部 | proven（閉包）/ external | not impl |
-| REQ-07 | `LoweringSound`, `Sql.lowerQ_sound`, 拒否例, `badLower_unsound` | proven（断片のみ） | not impl |
-| REQ-08 | `PartialCorrect`, `TotalSuccess`, `Correct`, `Audit`。証明生成は未定義 | checked | not impl |
-| REQ-09 | `withinApproved`, `unapproved_assumption_not_proved`（承認外前提はCONDITIONAL）, `foreign_assumptions_rejected`, `zeroBug_*`, `Lifecycle` | proven | not impl |
-| REQ-10 | `Assumption.check_sound/complete`, `Gate.confirmed`（同一snapshot、リリースゲート条件）, `unconfirmed_release_rejected`, `endToEnd_sql`。NOT NULLのみ | proven（NOT NULL） | not impl |
-| REQ-11 | `PostViolation`, `SuccessViolation`, 同値定理, `classify_refuted_iff`（検証済み反例のみ REFUTED） | proven | not impl |
-| REQ-12 | `Verdict`, `classify`, 分類定理（PROVED/データ非依存は I-01 決定、CONDITIONAL は提案 Q-10、他は提案 Q-01–Q-03） | proven（規則は I-01 以外未承認） | not impl |
-| REQ-13 | `Audit.ok`, `classify`, `scripts/AxiomAudit.lean`＋負対照, `check.sh` | proven（分類）/ checked（工具） | not impl |
-| REQ-14 | `ProofEvidence`, `ImplIdentity`, `CheckRecord`。ハッシュ衝突耐性は外部 | checked | not impl |
-| REQ-15 | `reusable_sound`, `closure_change_blocks_reuse`, `semantics_change_blocks_reuse` | proven | not impl |
-| REQ-16 | `Gate.Report`（チャネル分離）。JSON/HTMLスキーマ未定義 | draft | not impl |
-| REQ-17 | `GateValid`, `gate_iff`, `gate_sound`, `ReleaseValid`, `releaseGate_iff`, `releaseGate_sound`, 各 `*_rejected`（「未検査」はリリースゲートで拒否、I-05） | proven | not impl |
-| REQ-18 | 本仕様の再検証はAI不要（`check.sh`, leanchecker, nanoda）。製品側は受入試験 | checked（仕様）/ external | not impl |
-| REQ-19 | 受入試験: 既定で書込なし、検査SQLは明示コマンド | external | not impl |
-| REQ-20 | 受入試験・運用確認: 外部送信なし | external | not impl |
-| REQ-21 | モジュール分離（`Dependency` と `Sql.*` は相互非依存） | draft | not impl |
-| REQ-22 | 義務 `LoweringSound`/`GateSound`/`ValidatorSound`、参照実装の証明。Rust実装の照合は未 | proven（参照実装）/ not impl（Rust） | not impl |
-| REQ-23 | `PartialCorrect` vs `TotalSuccess`, `alwaysFail_*` | proven | not impl |
-| REQ-24 | `empty_rejected`, `GateValid`（`spec.target = target`、必須集合は承認Specから導出） | proven | not impl |
-| REQ-25 | `Satisfiable`, `vacuous_of_unsatisfiable`, `SatStatus`, `unwitnessed_not_proved`, `unwitnessed_rejected`, `checks_establish` | proven（分類はQ-03, Q-10） | not impl |
-| REQ-26 | `checkClosure_sound`（閉包・SQL参照・外部ソース境界）。materialization・実行文脈は `configuration` ダイジェスト一致のみ | proven（閉包）/ draft（materialization） | not impl |
-| REQ-27 | `classify` がデータ検査に非依存（I-01）, `ReleaseValid`, `otherSnapshot_proof_pass_release_fail`, `Report`（verdicts / dataChecks / proofGate / releaseGate を分離）, `TestReplacement` | proven | not impl |
-| REQ-28 | `search_failure_unknown`, toolFailure→ERROR。時間制限設定は製品機能 | proven | not impl |
-| REQ-29 | `altered_statement_not_proved`, `EvidenceValid.statement`, `Lifecycle` | proven | not impl |
-| REQ-30 | 受入試験・セキュリティレビュー。仕様側は禁止トークン走査・公理監査 | external | not impl |
-| REQ-31 | `lowerQ` の部分性（非対応→`none`→UNSUPPORTED）。型・実行方式・設定の組合せ判定は未 | checked | not impl |
-| REQ-32 | 関係意味論、非決定性例、評価順序例。全量/増分の状態遷移は未形式化 | proven（非決定性）/ draft（増分） | not impl |
-| REQ-33 | 本稿§7の対応表（手動）。版ごとの表生成は製品機能 | external | not impl |
-| REQ-34 | `TrustBoundary` の明示仮定、`FnSem` を不透明パラメータとして扱う | checked | not impl |
-| REQ-35 | `Mode`, `FullGuarantee`, `DeltaGuarantee`, `EquivalenceGuarantee`, `delta_not_full` | proven | not impl |
-| REQ-36 | `ImplIdentity.implCommit/baselineCommit`, `SpecIdentity.reqCommit`。Git取得は製品機能 | checked | not impl |
-| REQ-37 | `DeltaGuarantee` は差分命題のみを受ける | checked | not impl |
-| REQ-38 | `Preserves`, `preserves_transfer_*`, 片側失敗・非決定性例。SQL具体での保存証明は未 | proven（抽象） | not impl |
-| REQ-39 | `SpecIdentity.observationScope`（承認に含む）, `intentional_change_*` | proven | not impl |
-| REQ-40 | `DeltaGuarantee`（旧要件の全面定義不要）, `baseline_bug` | proven | not impl |
-| REQ-41 | `Report.preservation` と `verdicts` の分離, `delta_not_full` | proven / checked（報告） | not impl |
-| REQ-42 | `reusable`（保守的全一致）。関連依存のみの細粒度再利用は未 | proven（保守的） | not impl |
-| REQ-43 | `Repository.checkTransition_sound`, `silent_deletion_rejected` | proven | not impl |
-| REQ-44 | `reqCommit`/`implCommit` を証跡に固定。任意パス受付は製品機能 | checked | not impl |
+| RV-01 | `rv01_before`: delta モードで baseline も保存証明もない要求が `V03.gate` を通過 | delta/equivalence では baseline・承認済み観測範囲・承認済み保存命題・厳密性証明書・検査済み保存証明（反例なし）を必須ゲート条件化（`preservationOk`, `PreservationValid`）。equivalence で命題0件でも保存義務で非空 | `missing_baseline_rejected`, `missing_preservation_rejected`, `missing_preservation_statement_rejected`, `rv01_after`（保存証明なし・baselineなし・保存命題なしで不合格）, `rv01_after_complete`（全条件で合格）, `rv01_equivalence` |
+| RV-02 | `rv02_before`: 実在しない証明 `"forged"` と自己申告の監査フラグ `⟨true,true,true,true⟩` で `V03.gate` 通過 | 証跡は成果物のみ保持。`observe` が `Checkers` を成果物に再実行して判定。`Interp` が文ダイジェストの数学的意味、`CheckersSound` が検査器→意味の含意（外部義務）。カーネル健全性は監査通過を条件とする | `proved_semantics`, `gate_semantic_sound`（承認一致・全必須命題が現実装識別子・承認前提で成立・前提充足可能・差分時は保存と厳密性）, `releaseGate_semantic_sound`, `rv02_after`（偽造成果物・監査不合格は不合格/ERROR）, 非空虚例 `c₀_sound`・`req₀_passes`, `coreInterp` |
+| RV-03 | `rv03_before`: 使用前提 `[]` の充足可能性だけで、承認前提 `A1, A2` 未確認のまま `V03.classify` が PROVED | 充足可能性を `approvedSat`（承認前提全体＝共通＋命題固有）と `usedSat` に分離。承認前提が未確認→UNKNOWN、どちらかが矛盾→INVALID_ASSUMPTIONS | `approved_unwitnessed_not_accepted`, `contradiction_invalid`, `rv03_after`（未確認=UNKNOWN、矛盾=INVALID_ASSUMPTIONS、ゲート不合格） |
+| RV-04 | `rv04_before`: modify 記録で P2 を削除する遷移、効果のない add 記録を含む遷移を `V03.checkTransition` が受理 | 記録はテーブル・基底版に束縛。種別ごとの効果（add: 旧に無く新に有、modify: 旧新で別ダイジェスト、retire: 旧に有り新に無）を厳密に要求。全記録が効果を持ち、全差分が被覆されること。ID一意 | `checkTransition_sound`, `removal_requires_retire`, `foreign_record_rejected`, `ineffective_record_rejected`, `rv04_after` |
+| RV-05 | `rv05_before`: equivalence モードが厳密性の条件なしで通過。意味論面の反例 `overapprox_equiv_not_real`: 同一の過大近似モデル・適合するエンジン2つで保存はモデル上成立、実エンジンでは不成立 | 要件充足の移送は適合（実⊆モデル）で足りる（`endToEnd_partial/total`）。等価性の移送は両版の厳密性 `EngineExact` を要求（`preserves_real_of_exact`）。適合のみでは「新エンジンの結果は旧モデルが許容」のみ（`refines_model_of_conformance`）。ゲートは差分/等価性で厳密性証明書 `c.exact` を必須化 | `preserves_real_of_exact`, `refines_model_of_conformance`, `inexact_rejected`, `rv05_after` |
+| RV-06 | `rv06_before`: 循環 a⇄b、同名ノード重複で未宣言依存 `secret` を隠蔽、通常テーブルの自己依存、命題ID重複を受理 | ノード名・閉包の重複拒否、参照の一意解決（別名衝突は曖昧として拒否）、トポロジカル順証明書による循環拒否、自己参照は incremental の状態参照のみ（依存辺にしない）、`SpecIdentity.WellFormed` で命題鍵重複・前提ID多義を拒否 | `checkClosure_closed`, `checkClosure_acyclic`, `checkClosure_refs`, `checkClosure_unique_names`, `duplicate_keys_rejected`, `rv06_after`（循環・重複・自己依存・曖昧別名・命題重複を拒否、incremental 自己参照は受理） |
+| RV-07 | `rv07_before`: 検査済み証明と検証済み反例が共存する要求、同一前提・同一snapshotで成功と失敗の検査記録が共存するリリースを受理 | 同一義務・同一識別子の証跡に REFUTED / INVALID_ASSUMPTIONS があれば不合格（`noConflict`）。前提検査は該当 snapshot の全記録が成功（失敗・読取不能があれば不合格）。健全な検査器では証明と反例は両立しない | `conflicting_evidence_rejected`, `conflicting_check_rejected`, `conflict_implies_unsound`, `rv07_after`, `rv07_conflict_unsound` |
 
-## 6. 未解決事項・矛盾候補（オーナー判断を要する。仕様側は「提案」として実装）
-- **I-01（決定済み、§0）** PROVED は全許容入力・承認済み前提の下での成立。前提検査はリリースゲート条件。v0.1レビュー例「入力前提が未確認なら条件付き証明に留める」は本決定により置き換わる（docs/formal-spec-review-v0.1.md は歴史文書として無変更）。
-- **Q-10（I-01 に伴う提案）CONDITIONAL の再定義**: 「承認済み文に対するカーネル検査済み証明であって、(a) 承認外の前提（証明探索中に追加された承認候補等）に依存する、または (b) 使用前提の充足可能性が未証明のもの」。要件の「明示された仮定の下での成立。条件を満たす証拠が別途必要」の「証拠」を、(a) は前提の承認、(b) は充足可能性の証拠と解釈した。代替案: (b) を UNKNOWN とする。承認前提を改変した前提（同IDで別ダイジェスト）は承認外として扱う。
-- **I-05（I-01 に伴う確認）** REQ-17「未承認・未証明・未検査・失効証跡を合格扱いしない」の「未検査」は、本仕様ではリリースゲートで拒否し、証明ゲートでは扱わない。CI が判定に使うゲートをどちらとするか（両方を報告する案）の確認が必要。要件文言は変更していない。
-- **Q-01** 監査失敗の証明を ERROR とした（REQ-13「拒否」）。UNKNOWN とする案もある。
-- **Q-02** 検証に失敗した主張反例を ERROR とした（工具欠陥とみなす）。探索失敗＝UNKNOWN とする案もある。
-- **Q-03** 矛盾前提の下の証明を ERROR とした。判定は6分類固定（REQ-12）のため、REQ-25の「区別」は `SatStatus` を別報告することで満たす案。
-- **Q-04 評価順序・エラー意味論**: GoogleSQL は評価順序を保証しないと解釈し、(a)短絡評価による成功、(b)除外行の射影式エラーによる失敗、の双方を許容結果に含めた過大近似とした。BigQueryの実挙動（特に WHERE 除外行の SELECT 式評価）の確認が必要。これにより、除外行でエラーを起こし得るクエリには成功保証を証明できない（保守的）。エラー種別は観測しない。
-- **Q-05** 前提を表（SpecIdentity）単位で束ねた。命題単位の前提とする必要があるか。
-- **Q-06** 差分モードで保存義務を必須命題の1つとして扱うか、別ゲート条件とするか（現状: `Report.preservation` を分離し、ゲートは `spec.propositions` に保存命題を含める前提）。
-- **Q-07** `requireSuccess` は承認対象契約の一部とした。全命題で成功保証を既定とするかは未決。
-- **Q-08** 承認の真正性（署名方式）とダイジェスト方式は未定義（外部義務）。
-- **Q-09** 要件の承認状態: v0.4 は REQ-24–34, 43–44 を未承認/案、REQ-35–41 を「合意済み」かつ「個別文言はレビュー対象」とする。本稿の形式化はいずれも承認済みとはみなさない。
-- **I-02** concept R5（成功と要件を一体で証明）は D04（分離）により置換済みと解釈。
-- **I-03** concept は「coreをAeneasで変換して意味保存を証明」とするが、CLAUDE.md は適合性評価を要求。本稿は評価未完（§8）。
-- **I-04** bag意味論は全順列を許容するため、ORDER BY/LIMIT 依存の要件は現断片で表現不可（非対応として扱う）。
+## 5. 未決事項の対応方針の反映
+| 事項 | 方針 | 反映 |
+|---|---|---|
+| Q-01 | 監査失敗は ERROR | `classify`: カーネル＋監査不合格→ERROR（`mismatch_or_audit_failure_error`） |
+| Q-02 | 無効な反例は ERROR、探索失敗は UNKNOWN | `counterexample false`→ERROR、timeout/exhausted→UNKNOWN（`search_failure_unknown`）。反例は承認前提の下で検証 |
+| Q-03 | 矛盾前提は INVALID_ASSUMPTIONS | `Verdict.invalidAssumptions`, `contradiction_invalid` |
+| Q-04 | 過大近似は許容、保証範囲を明示、等価性には追加条件 | SQL意味論は過大近似のまま（短絡評価・除外行エラー）。要件充足は適合で移送、等価性は `EngineExact` と厳密性証明書を要求（RV-05）。現SQL断片は意図的に過大近似のため、**現時点で厳密性証明書を発行できる構文はない**（§7 N-03） |
+| Q-05 | テーブル共通前提と命題固有前提 | `commonAssumptions` と `PropSpec.localAssumptions`、`approvedFor`、`allAssumptions`（リリースで全件確認） |
+| Q-06 | 保存証明は独立した必須ゲート条件 | RV-01 |
+| Q-07 | 正常終了保証と事後条件保証は別判定 | `ObligationKind`（post / success）、鍵 `(id, kind)` ごとに判定 |
+| Q-08 | 真正性・ハッシュ方式はアーキテクチャ設計で決定 | 必要保証として「等しいダイジェスト⇔等しい内容」「Approval は記名オーナーが発行」を外部義務に記載（Identity 冒頭） |
+| Q-09 | 要件全体の最終承認は独立レビュー後 | 本稿・差分案とも未承認扱い |
+| Q-10 | CONDITIONAL は充足可能な未承認前提に依存する証明。充足可能性未確認は UNKNOWN、カーネル検査済みは別記録 | `classify_conditional_iff`（承認前提・使用前提とも充足可能性証明済みかつ承認外前提使用）、未確認→UNKNOWN、`kernelChecked`・`ObligationReport.kernelChecked` |
+| I-02 | D04 優先 | concept R5 は適用しない（変更なし） |
+| I-03 | Aeneas 適用性は後続設計で検証 | 対応なし（次フェーズ） |
+| I-04 | 順序依存は UNSUPPORTED | `Query.OrderFree`、`lowerQ` が ORDER BY / LIMIT を拒否、`srcSem` は意味を与えない（全結果許容） |
+| I-05 | 両ゲートを提供、CI で明示選択 | `GateSelection`, `ciDecision`, `ciDecision_sound`, `Report.selection` |
 
-## 7. 限界と対応範囲（GoogleSQL 全体を形式化したとは主張しない）
-形式化済み: 単一表 `SELECT 式列 FROM t WHERE 条件`、列参照、nullable INT64 リテラル、検査付き加算（overflow=失敗）、`=`, `<`, `IS NULL`, `AND`/`OR`/`NOT`（Kleene三値論理）、bag意味論（重複保持・順序非観測）、評価順序による失敗の非決定性、未知表・未知列、不透明関数（意味論パラメータ、lowering拒否）。
+## 6. トレーサビリティ（REQ-01–44、更新）
+状態: **proven**=モデル上の定理として機械検査済み / **checked**=定義のコンパイルと具体例のみ / **draft**=記述のみ / **external**=受入試験・手動確認 / 製品実装は全件 **not impl**（Rust未着手）。
 
-未形式化（次作業）: JOIN（INNER/LEFT、NULL結合）、GROUP BY と集計（COUNT/SUM の NULL・空集合・overflow）、UNION ALL、CASE、DISTINCT、サブクエリ、ウィンドウ関数、ORDER BY/LIMIT、型（FLOAT64・NUMERIC・STRING・DATE/TIMESTAMP・ARRAY・STRUCT・JSON）と型変換、SAFE_関数、UDF、動的SQL、複数文スクリプト、外部表、**増分処理の状態遷移（MERGE/append/partition、既存状態、遅延データ）**、DAG全体の合成意味論（ノード意味論を閉包に沿って合成）、前提種別（一意性・参照整合性・範囲・鮮度）、エラー種別の観測、資源制限。
+| ID | Lean宣言 / 受入手段 | 形式仕様 |
+|---|---|---|
+| REQ-01 | 受入試験（原文・命題・定義・量化・前提・例の対応） | external |
+| REQ-02 | 受入試験（未決定事項の明示） | external |
+| REQ-03 | 受入試験（静的HTML、非信頼出力） | external |
+| REQ-04 | `Approval.ValidFor`, `approval_invalid_of_change`, `altered_spec_rejected`, `Lifecycle.*` | proven（真正性は外部, Q-08） |
+| REQ-05 | `Request`, `SpecIdentity.target/mode`、CLI仕様未定義 | draft |
+| REQ-06 | `Dependency.checkClosure_closed/acyclic/refs` | proven（CLI成果物の忠実性は外部） |
+| REQ-07 | `LoweringSound`, `Sql.lowerQ_sound`, 拒否例, `badLower_unsound` | proven（断片のみ） |
+| REQ-08 | `Correct`, `Interp.holds`, `CheckersSound.kernel` | checked（証明生成は未定義） |
+| REQ-09 | `withinApproved`, `unapproved_assumption_not_proved`, `classify_conditional_iff` | proven |
+| REQ-10 | `Assumption.check_sound/complete`, `assumptionConfirmed_sound`, `releaseGate_semantic_sound`, `endToEnd_sql` | proven（NOT NULL のみ） |
+| REQ-11 | `PostViolation`, `SuccessViolation`, `classify_refuted_iff`, `CheckersSound.counterexample` | proven |
+| REQ-12 | `Verdict`（7分類）, `classify` 系定理 | proven（7分類は要件改訂案） |
+| REQ-13 | `classify`（Q-01）, `AxiomAudit.lean`＋負対照 | proven / checked（工具） |
+| REQ-14 | `ProofEvidence`, `PreservationEvidence`, `CheckRecord`, `ImplIdentity`, `observe` | proven（RV-02 連結）/ ハッシュは外部 |
+| REQ-15 | `reusable_sound`, `closure_change_blocks_reuse`, `semantics_change_blocks_reuse`（判定は常に現承認前提で再計算） | proven |
+| REQ-16 | `Report`, `ObligationReport` | draft（JSON/HTMLスキーマ未定義） |
+| REQ-17 | `gate_sound`, `releaseGate_sound`, `ciDecision_sound`, 各 `*_rejected` | proven |
+| REQ-18 | `check.sh`（AI不要）、`Checkers` の再実行モデル | checked / external |
+| REQ-19 | 受入試験（非破壊） | external |
+| REQ-20 | 受入試験（外部送信なし） | external |
+| REQ-21 | モジュール分離 | draft |
+| REQ-22 | 義務 `GateSound`/`ReleaseSound`/`LoweringSound`/`CheckersSound`、参照実装の証明 | proven（参照実装）/ not impl（Rust） |
+| REQ-23 | `PartialCorrect`/`TotalSuccess`, `ObligationKind` | proven |
+| REQ-24 | `empty_rejected`, `GateValid.nonempty`（差分/等価性は保存義務を含む） | proven |
+| REQ-25 | `approved_unwitnessed_not_accepted`, `contradiction_invalid`, `proved_semantics`（承認前提の充足可能性） | proven |
+| REQ-26 | `checkClosure_*`（閉包・循環・参照一意・外部ソース境界・自己参照）。materialization は `configuration` 一致のみ | proven / draft（materialization） |
+| REQ-27 | 証明ゲートとリリースゲートの分離、`Report` | proven |
+| REQ-28 | `search_failure_unknown` | proven |
+| REQ-29 | `mismatch_or_audit_failure_error`、`observe` が承認文で再検査 | proven |
+| REQ-30 | 受入試験・セキュリティレビュー | external |
+| REQ-31 | `lowerQ` の部分性（不透明関数・順序依存を拒否） | checked |
+| REQ-32 | 関係意味論・非決定性例、incremental 自己参照の区別。状態遷移意味論は未 | proven（非決定性）/ draft（増分） |
+| REQ-33 | 本稿 §8 の対応表 | external |
+| REQ-34 | `TrustBoundary`（`EngineConformance`, `EngineExact`, `CheckersSound`）、`FnSem` 不透明 | checked |
+| REQ-35 | `Mode`, `FullGuarantee`/`DeltaGuarantee`/`EquivalenceGuarantee`, `preservationOk` | proven |
+| REQ-36 | `ImplIdentity.baselineCommit` 必須化（`missing_baseline_rejected`） | proven（Git取得は製品機能） |
+| REQ-37 | delta の `propositions` は差分命題のみ | checked |
+| REQ-38 | `Preserves`, `preserves_transfer_*`, `preserves_real_of_exact`, `gate_semantic_sound`（差分時） | proven（抽象） |
+| REQ-39 | `observationScope`・`preservationStatement` を承認に含め必須化 | proven |
+| REQ-40 | `DeltaGuarantee`, `baseline_bug` | proven |
+| REQ-41 | `Report.obligations` と `Report.preservation` の分離, `delta_not_full` | proven / checked |
+| REQ-42 | `reusable`（保守的） | proven |
+| REQ-43 | `Repository.checkTransition_sound`, `removal_requires_retire`, `foreign_record_rejected`, `ineffective_record_rejected` | proven |
+| REQ-44 | `reqCommit`/`implCommit` を識別子に固定 | checked |
 
-工具上の限界: lean4lean は同梱版の olean 読込が "incompatible header" で失敗（exit 1、evidence/lean4lean.txt）。leanchecker の負対照（不正oleanの検出）は未実施。nanoda は "Unable to print axioms"（pretty printer のみ、型検査エラー0）を出力。公理監査の定理数400は自動生成補題を含む。
+## 7. 未解決事項・新たに発見した問題
+- **N-01** 判定が7分類（INVALID_ASSUMPTIONS 追加）となり REQ-12（6分類）と不一致。要件改訂案で提示。
+- **N-02** `Interp` の「文ダイジェスト→数学的命題」の対応は信頼済み elaboration に依存する外部義務。`coreInterp` でコア契約については構成できるが、**実装識別子（コンパイル済み依存閉包）から `srcSem`/`irSem` を組み立てる写像**は未形式化（DAG 合成意味論と同時に要対応）。
+- **N-03** 現 SQL 断片の意味論は意図的な過大近似のため、RV-05 の厳密性証明書を発行できる構文が現状ない。したがって**差分・等価性モードは現断片では合格し得ない**（安全側）。厳密性を主張できる構文範囲の定義と BigQuery 差分試験が必要。
+- **N-04** `CheckersSound.dataPass/dataFail` は、生成検査クエリの健全性（NOT NULL は証明済み）・`EngineConformance`・`SnapshotBinding` から導かれるべき性質だが、その導出は NOT NULL 以外未形式化。`dataFail` には完全性と実行成功の仮定も必要。
+- **N-05** v0.3 ではゲートの健全性と完全性（iff）を証明していたが、v0.4 は**健全性のみ**（`gate_sound`, `releaseGate_sound`）。非空虚性は具体例（`req₀_passes`, `rv01_after_complete`, `rel₀_passes`）で確認。完全性は必要なら再証明する。
+- **N-06** 依存閉包のトポロジカル順は製品が生成する証明書。生成できない（循環等）場合は不合格とする運用が前提。
+- **N-07** 承認前提の変更時、証跡は再利用されても判定は現承認前提で再計算される（`observe`）。再利用判定 `reusable` 自体は前提集合を比較しない。設計意図として明記するが、レビューで確認を求める。
+- **N-08** REQ-24「必須命題集合は空でなく」と、命題0件の equivalence モード（保存義務のみ）との関係を要件文言で明確化する必要（改訂案）。
+- **N-09** `Regression.V03` は v0.3 の凍結コピー（約700行）で、ビルド・公理監査の対象に含めた。仕様の一部ではない。
+- **N-10** lean4lean の olean 非互換（低優先度の既知課題、今回の完了条件外）。README の「草案未コンパイル」記述も未更新（利用者文書のため変更していない）。
+- Q-09 / I-03 / アーキテクチャ設計事項（Q-08 の具体方式）は後続工程。
 
-## 8. 信頼境界
-- 形式仕様内部（証明済み）: 上記の意味論、意味保存、検査クエリ、閉包検査、ゲート、分類、再利用、状態機械、保存。
-- 接続を検証すべき境界（未実装の義務）: Dataform/dbt コンパイル成果物の忠実性、GoogleSQL Resolved AST から本ASTへの変換、データ取得とsnapshot束縛（`SnapshotBinding`）、Rust→Lean（Aeneas）変換の忠実性、Rust実装の `GateSound` 等への適合。
-- 外部信頼・別途保証: Lean カーネル（leanchecker と nanoda で多重化）、BigQuery 実装の `EngineConformance`、可用性/権限/クォータ（`EngineLiveness`）、ハッシュ衝突耐性、承認者の真正性と判断、データの現実世界との一致。
-- Aeneas評価（暫定）: Lean版の整合は確認（4.36.0）。Charon は Rust nightly-2026-11-25 を要求し、safe Rust の部分集合・外部関数モデル・trait/クロージャ制約がある。pure core（lowering・gate・分類・閉包検査）を対象候補、I/O shell・解析器・BigQuery接続を対象外とする方針を提案。実ビルドと試行変換は未実施。
+## 8. 限界と対応範囲
+形式化済み SQL: 単一表 `SELECT … FROM t WHERE …`、列参照、nullable INT64、検査付き加算、`=`, `<`, `IS NULL`, `AND/OR/NOT`（三値論理）、bag意味論、評価順序による失敗の非決定性、未知表・未知列、不透明関数（拒否）、ORDER BY / LIMIT（拒否, I-04）。
+未形式化: JOIN、GROUP BY・集計、UNION ALL、CASE、DISTINCT、サブクエリ、ウィンドウ、型（FLOAT64・NUMERIC・STRING・日時・ARRAY・STRUCT・JSON）、SAFE_関数、UDF、動的SQL、複数文、外部表、増分処理の状態遷移意味論、DAG 合成意味論、NOT NULL 以外の前提種別、エラー種別の観測、資源制限、厳密性を主張できる構文範囲（N-03）。
 
-## 9. 証跡（evidence/、コミットに含む）
-公開前点検（2026-12-09）で、証跡ログ中のローカル絶対パス（OSユーザー名を含む）を除去した。negative control は相対パスで再実行し、lean4lean はリポジトリ根を `<REPO>` に置換した。過去コミット（`5088248`, `fa8650d`）の同ファイルには元のパスが残る（履歴は書き換えていない）。
+## 9. 信頼境界（更新）
+- 形式仕様内部（証明済み）: 判定分類、ゲートの健全性と意味的健全性（検査器健全性を仮定）、依存閉包・非循環・参照一意、要件遷移、保存の移送（厳密性を仮定）、SQL断片の lowering 意味保存、NOT NULL 検査の健全性/完全性。
+- 外部義務（仮定として明示、公理ではない）: `CheckersSound`（Lean カーネル・監査器・反例評価器・充足可能性検査器・保存検査器・厳密性表・検査結果読取器）、`EngineConformance`（要件充足の移送）、`EngineExact`（等価性の移送）、`EngineLiveness`、`SnapshotBinding`、`Interp` の elaboration、ダイジェスト衝突耐性と承認者真正性（Q-08）、CLI成果物の忠実性、Rust 実装の `GateSound`/`ReleaseSound` 適合。
+
+## 10. 証跡（evidence/）
 | ファイル | コマンド | 結果 |
 |---|---|---|
-| draft-compile.txt | `lean formal/draft/PipelineSpec.lean` | exit 0、診断なし |
-| check.txt | `bash formal/scripts/check.sh <tmp>` | exit 0（禁止トークン none、build成功38 jobs、監査違反0、leanchecker exit 0、nanoda 61,580宣言エラー0） |
-| axiom-audit.txt | `lake env lean scripts/AxiomAudit.lean` | exit 0、宣言1,296・違反0、定理ごとの依存公理一覧 |
-| axiom-audit-negative-control.txt | `formal/` で `scripts/NegativeControl.lean.txt` を `NegControl.tmp.lean` に一時コピーし `lake env lean NegControl.tmp.lean`（実行後削除） | exit 1、`sorryAx`・native_decide 補助公理・独自公理を検出 |
-| leanchecker.txt / leanchecker-fresh.txt | `lake env leanchecker [--fresh] Flowtract` | exit 0（出力なし） |
-| nanoda.txt | `nanoda_bin <config>`（許可公理3種） | exit 0 |
-| lean4lean.txt | `lake env lean4lean Flowtract` | exit 1（olean非互換）。ローカルの絶対パスを `<REPO>` に置換済み（ファイル先頭に明記） |
+| check.txt | `bash formal/scripts/check.sh <tmp>` | exit 0（禁止トークン none、build 42 jobs、監査違反0、leanchecker --fresh exit 0、nanoda 62,820宣言エラー0） |
+| axiom-audit.txt | `lake env lean scripts/AxiomAudit.lean` | exit 0、宣言2,264（定理647、自動生成補題を含む）、違反0 |
+| axiom-audit-negative-control.txt | 負対照（§2） | exit 1、`sorryAx`・native_decide 補助公理・独自公理を検出 |
+| rv-regression.txt | `lake env lean scripts/RVRegression.lean` | exit 0、RV-01〜07 の前後定理と主要定理の文・依存公理 |
+| leanchecker.txt / leanchecker-fresh.txt | `lake env leanchecker [--fresh] Flowtract` | exit 0 |
+| nanoda.txt | check.txt の nanoda 部分 | 62,820宣言、型検査エラー0（"Unable to print axioms" は表示器のみ） |
+| lean4lean.txt | `lake env lean4lean Flowtract`（v0.3 時点） | exit 1（既知課題、未再実行） |
+| draft-compile.txt | `lean formal/draft/PipelineSpec.lean` | exit 0 |
 
-代表定理の依存公理: `Sql.lowerQ_sound` [propext, Quot.sound]、`gate_sound`・`releaseGate_sound`・`classify_proved_iff` [propext, Classical.choice, Quot.sound]、`correct_of_stronger_assumptions` []、`Assumption.check_sound` [propext]、`Dependency.checkClosure_sound` [propext, Classical.choice, Quot.sound]、`endToEnd_sql` [propext, Quot.sound]。
+代表定理の依存公理: `gate_semantic_sound`・`releaseGate_semantic_sound` [propext, Classical.choice, Quot.sound]、`Sql.lowerQ_sound` [propext, Quot.sound]、`Repository.removal_requires_retire` [propext]、`preserves_real_of_exact` なし。
 
-## 10. 次フェーズ提案（オーナー承認後）
-1. 独立レビュー後、§6 の Q-01–Q-10・I-02–I-05 の決定と、I-01 を含む要件文言への反映（承認者による）。
-2. SQL断片の拡張（JOIN、GROUP BY/COUNT/SUM、UNION ALL、CASE）と各追加の意味保存定理・BigQuery差分fixture（テスト用合成データのみ）。Q-04 の実挙動確認を最優先。
-3. 増分処理の状態遷移意味論（初期状態・帰納的保存）と DAG 合成意味論。
-4. Rust pure core（lowering・gate・classify・閉包検査）の設計と Charon/Aeneas 試行変換、`GateSound`/`LoweringSound` への適合証明または参照実装との差分試験。
-5. JSON証跡・HTMLレビュー出力のスキーマ、snapshot束縛方式、承認署名方式の仕様化。
+## 11. 次フェーズ提案（再レビュー承認後）
+1. 再レビュー結果と要件改訂案（`docs/requirements-v0.5-proposal.md`）の承認。
+2. N-02/N-03: 実装識別子から SQL 意味論への写像、DAG 合成意味論、厳密性を主張できる構文範囲と BigQuery 差分試験。
+3. SQL断片の拡張（JOIN、GROUP BY/COUNT/SUM、UNION ALL、CASE）と増分処理の状態遷移意味論。
+4. アーキテクチャ設計（Q-08 の具体方式、I-03 Aeneas 適用性検証を含む）。その後に Rust pure core。

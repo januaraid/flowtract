@@ -1,34 +1,38 @@
 /-!
-# Flowtract.Verdict — verdict classification (REQ-12, REQ-13, REQ-25, REQ-28, REQ-29)
+# Flowtract.Verdict — verdict classification
+(REQ-12, REQ-13, REQ-25, REQ-28, REQ-29; I-01, Q-01, Q-02, Q-03, Q-07, Q-10; RV-03)
 
-`classify` maps the *re-validated* result of one obligation attempt to one of the six
-verdicts. Inputs are produced by the trusted re-checker (kernel re-check, axiom audit,
-counterexample re-evaluation), never copied from an untrusted report (REQ-18, REQ-30).
+`classify` maps an `Observation` to a verdict. An observation is **computed by the
+trusted checkers from stored artifacts** (`Flowtract.Gate.observe`), never copied from an
+untrusted report (REQ-18, REQ-30, RV-02). The link between checker results and the
+mathematical propositions is established in `Flowtract.Gate` (`gate_semantic_sound`).
 
-Owner decision I-01 (2026-12-09): the formal verdict and the satisfaction of assumptions
-on real data are independent axes. PROVED means the approved proposition holds for all
-admissible inputs under the approved assumptions; data checks of those assumptions are
-a condition of the release gate (`Flowtract.Gate.ReleaseValid`), not of the verdict.
-Accordingly `classify` takes no data-check input.
-
-CONDITIONAL (re-organized after I-01; proposal Q-10): a kernel-checked proof of the
-approved statement whose validity still depends on a condition not yet established as
-part of the approved specification, namely
-* it uses an assumption outside the approved set (candidate assumption awaiting
-  approval, REQ-09 / REQ-29), or
-* satisfiability of the assumptions it uses has not been witnessed (REQ-25).
-
-Other rules (proposal; formal-review Q-01..Q-03):
+Rules (I-01 decided; Q-01..Q-03, Q-10 per owner direction of 2026-12-09):
 * tool failure → ERROR; construct without formal semantics → UNSUPPORTED;
-* timeout or exhausted search → UNKNOWN (a failed search is never a refutation);
-* re-validated counterexample → REFUTED; a claimed but invalid counterexample → ERROR;
-* proof of a statement other than the approved one → ERROR (REQ-29); audit failure →
-  ERROR (REQ-13); contradictory assumptions → ERROR (specification defect, REQ-25).
+* timeout / exhausted search → UNKNOWN (Q-02: a failed search is never a refutation);
+* counterexample re-validated under the *approved* assumptions → REFUTED;
+  a submitted counterexample that fails validation → ERROR (Q-02);
+* proof: statement differs from the approved one → ERROR (REQ-29); the kernel re-check
+  or the audit of axiom dependencies fails → ERROR (Q-01);
+* the approved assumption set *or* the set the proof uses is shown contradictory →
+  INVALID_ASSUMPTIONS (Q-03, RV-03);
+* proof uses only approved assumptions and the **approved set** is witnessed
+  satisfiable → PROVED (I-01: no data snapshot involved);
+* proof uses an unapproved assumption, and both the approved set and the used set are
+  witnessed satisfiable → CONDITIONAL (Q-10);
+* otherwise (a satisfiability witness is missing) → UNKNOWN (Q-10), while the fact that
+  the proof was kernel-checked is recorded separately (`kernelChecked`).
+
+Q-07: the postcondition guarantee and the success guarantee are separate obligations
+(`ObligationKind`), each classified on its own.
 -/
 
 namespace Flowtract
 
 abbrev Digest := String
+
+/-- Assumption references: id and digest of the approved definition. -/
+abbrev AssumptionSet := List (String × Digest)
 
 inductive Verdict where
   | proved
@@ -36,150 +40,116 @@ inductive Verdict where
   | refuted
   | unknown
   | unsupported
+  | invalidAssumptions
   | error
   deriving DecidableEq, Repr
 
-/-- Result of the independent proof audit. -/
-structure Audit where
-  kernelChecked : Bool
-  noSorryOrAdmit : Bool
-  onlyAllowedAxioms : Bool
-  independentRecheck : Bool
+/-- Q-07: postcondition (partial correctness) and success guarantee are judged apart. -/
+inductive ObligationKind where
+  | post
+  | success
   deriving DecidableEq, Repr
 
-def Audit.ok (a : Audit) : Bool :=
-  a.kernelChecked && a.noSorryOrAdmit && a.onlyAllowedAxioms && a.independentRecheck
+/-- Result of a satisfiability checker on a stored witness / refutation artifact. -/
+inductive SatResult where
+  | witnessed
+  | contradictory
+  | unchecked
+  deriving DecidableEq, Repr
 
-abbrev AssumptionSet := List (String × Digest)
-
-inductive Attempt where
-  /-- `used`: assumptions the checked proof actually depends on. -/
-  | proof (statement : Digest) (used : AssumptionSet) (audit : Audit)
-  /-- `validated`: admissibility and violation re-evaluated by the trusted evaluator. -/
-  | counterexample (validated : Bool)
+/-- What the trusted checkers established about one attempt. -/
+inductive Observation where
+  | proof (statementMatches : Bool) (kernelAndAuditOk : Bool) (withinApproved : Bool)
+      (approvedSat : SatResult) (usedSat : SatResult)
+  | counterexample (valid : Bool)
   | timeout
   | exhausted
   | unsupported
   | toolFailure
   deriving DecidableEq, Repr
 
-inductive SatStatus where
-  | witnessed
-  | contradictory
-  | unchecked
-  deriving DecidableEq, Repr
-
-/-- Every assumption used by the proof is an approved one. Using fewer assumptions than
-approved is allowed (`Core.Outcome.correct_of_stronger_assumptions`). -/
+/-- Every assumption used by the proof is an approved one (same id and digest). -/
 def withinApproved (approved used : AssumptionSet) : Bool := used.all approved.contains
 
-def classify (approvedStmt : Digest) (approvedAs : AssumptionSet) (sat : SatStatus) :
-    Attempt → Verdict
+def classify : Observation → Verdict
   | .toolFailure => .error
   | .unsupported => .unsupported
   | .timeout => .unknown
   | .exhausted => .unknown
   | .counterexample v => if v then .refuted else .error
-  | .proof st used au =>
-    if st ≠ approvedStmt then .error
-    else if au.ok = false then .error
-    else if sat = .contradictory then .error
-    else if withinApproved approvedAs used = true ∧ sat = .witnessed then .proved
-    else .conditional
+  | .proof sm ok w aS uS =>
+    if sm = false then .error
+    else if ok = false then .error
+    else if aS = .contradictory ∨ uS = .contradictory then .invalidAssumptions
+    else if w = true then (if aS = .witnessed then .proved else .unknown)
+    else if aS = .witnessed ∧ uS = .witnessed then .conditional
+    else .unknown
 
-theorem classify_proved_iff (stmt : Digest) (as : AssumptionSet) (sat : SatStatus)
-    (a : Attempt) :
-    classify stmt as sat a = .proved ↔
-      ∃ used au, a = .proof stmt used au ∧ au.ok = true ∧
-        withinApproved as used = true ∧ sat = .witnessed := by
-  cases a with
-  | proof st used au =>
-    by_cases hst : st = stmt
-    · subst hst
-      cases hau : au.ok <;> cases hw : withinApproved as used <;> cases sat <;>
-        simp [classify, hau, hw] <;>
-        first
-        | exact ⟨_, _, ⟨rfl, rfl⟩, hau, hw⟩
-        | exact ⟨_, _, ⟨rfl, rfl⟩, hau⟩
-    · simp [classify, hst]
+/-- Recorded separately from the verdict (Q-10). -/
+def kernelChecked : Observation → Bool
+  | .proof sm ok _ _ _ => sm && ok
+  | _ => false
+
+theorem classify_proved_iff (o : Observation) :
+    classify o = .proved ↔
+      ∃ uS, o = .proof true true true .witnessed uS ∧ uS ≠ .contradictory := by
+  cases o with
+  | proof sm ok w aS uS =>
+    cases sm <;> cases ok <;> cases w <;> cases aS <;> cases uS <;> simp [classify]
   | counterexample v => cases v <;> simp [classify]
   | timeout | exhausted | unsupported | toolFailure => simp [classify]
 
-theorem classify_conditional_iff (stmt : Digest) (as : AssumptionSet) (sat : SatStatus)
-    (a : Attempt) :
-    classify stmt as sat a = .conditional ↔
-      ∃ used au, a = .proof stmt used au ∧ au.ok = true ∧ sat ≠ .contradictory ∧
-        (withinApproved as used = false ∨ sat = .unchecked) := by
-  cases a with
-  | proof st used au =>
-    by_cases hst : st = stmt
-    · subst hst
-      cases hau : au.ok <;> cases hw : withinApproved as used <;> cases sat <;>
-        simp [classify, hau, hw] <;>
-        first
-        | exact ⟨_, _, ⟨rfl, rfl⟩, hau, hw⟩
-        | exact ⟨_, _, ⟨rfl, rfl⟩, hau⟩
-    · simp [classify, hst]
+theorem classify_conditional_iff (o : Observation) :
+    classify o = .conditional ↔ o = .proof true true false .witnessed .witnessed := by
+  cases o with
+  | proof sm ok w aS uS =>
+    cases sm <;> cases ok <;> cases w <;> cases aS <;> cases uS <;> simp [classify]
   | counterexample v => cases v <;> simp [classify]
   | timeout | exhausted | unsupported | toolFailure => simp [classify]
 
-theorem classify_refuted_iff (stmt : Digest) (as : AssumptionSet) (sat : SatStatus)
-    (a : Attempt) :
-    classify stmt as sat a = .refuted ↔ a = .counterexample true := by
-  cases a with
-  | proof st used au =>
-    by_cases hst : st = stmt <;> cases hau : au.ok <;> cases hw : withinApproved as used <;>
-      cases sat <;> simp [classify, hst, hau, hw]
+theorem classify_refuted_iff (o : Observation) :
+    classify o = .refuted ↔ o = .counterexample true := by
+  cases o with
+  | proof sm ok w aS uS =>
+    cases sm <;> cases ok <;> cases w <;> cases aS <;> cases uS <;> simp [classify]
   | counterexample v => cases v <;> simp [classify]
   | timeout | exhausted | unsupported | toolFailure => simp [classify]
 
-/-- REQ-28: timeouts and exhausted searches are UNKNOWN, never REFUTED or PROVED. -/
-theorem search_failure_unknown (stmt : Digest) (as : AssumptionSet) (sat : SatStatus) :
-    classify stmt as sat .timeout = .unknown ∧ classify stmt as sat .exhausted = .unknown :=
+/-- Q-03 / RV-03: a contradiction in the approved set or in the used set is reported as
+INVALID_ASSUMPTIONS whenever the proof itself checks. -/
+theorem contradiction_invalid (w : Bool) (aS uS : SatResult)
+    (h : aS = .contradictory ∨ uS = .contradictory) :
+    classify (.proof true true w aS uS) = .invalidAssumptions := by
+  cases w <;> cases aS <;> cases uS <;> simp_all [classify]
+
+/-- RV-03: without a satisfiability witness for the *approved* set, never PROVED or
+CONDITIONAL, even if the used set is witnessed. -/
+theorem approved_unwitnessed_not_accepted (sm ok w : Bool) (aS uS : SatResult)
+    (h : aS ≠ .witnessed) :
+    classify (.proof sm ok w aS uS) ≠ .proved ∧ classify (.proof sm ok w aS uS) ≠ .conditional := by
+  cases sm <;> cases ok <;> cases w <;> cases aS <;> cases uS <;> simp_all [classify]
+
+/-- Q-10: missing satisfiability evidence yields UNKNOWN, while the kernel check is
+still recorded. -/
+example : classify (.proof true true true .unchecked .witnessed) = .unknown ∧
+    kernelChecked (.proof true true true .unchecked .witnessed) = true := by decide
+
+/-- Q-02 / REQ-28. -/
+theorem search_failure_unknown : classify .timeout = .unknown ∧ classify .exhausted = .unknown :=
   ⟨rfl, rfl⟩
 
-/-- REQ-29: a proof of an altered statement is never PROVED. -/
-theorem altered_statement_not_proved (stmt st : Digest) (h : st ≠ stmt) (as : AssumptionSet)
-    (sat : SatStatus) (used : AssumptionSet) (au : Audit) :
-    classify stmt as sat (.proof st used au) ≠ .proved := by
-  simp [classify, h]
+example : classify (.counterexample false) = .error := rfl
 
-/-- REQ-09: a proof that needs an unapproved assumption is at best CONDITIONAL. -/
-theorem unapproved_assumption_not_proved (stmt : Digest) (as : AssumptionSet)
-    (sat : SatStatus) (used : AssumptionSet) (au : Audit)
-    (h : withinApproved as used = false) :
-    classify stmt as sat (.proof stmt used au) ≠ .proved := by
-  intro hp
-  obtain ⟨_, _, he, _, hw, _⟩ := (classify_proved_iff _ _ _ _).1 hp
+/-- REQ-29 / Q-01. -/
+theorem mismatch_or_audit_failure_error (ok w : Bool) (aS uS : SatResult) :
+    classify (.proof false ok w aS uS) = .error ∧ classify (.proof true false w aS uS) = .error := by
+  constructor <;> simp [classify]
+
+/-- REQ-09: an unapproved assumption never yields PROVED. -/
+theorem unapproved_assumption_not_proved (sm ok : Bool) (aS uS : SatResult) :
+    classify (.proof sm ok false aS uS) ≠ .proved := by
+  intro h
+  obtain ⟨_, he, _⟩ := (classify_proved_iff _).1 h
   cases he
-  rw [h] at hw
-  cases hw
-
-theorem unwitnessed_not_proved (stmt : Digest) (as : AssumptionSet) (a : Attempt) :
-    classify stmt as .unchecked a ≠ .proved ∧ classify stmt as .contradictory a ≠ .proved := by
-  constructor <;> intro h <;> obtain ⟨_, _, _, _, _, hs⟩ := (classify_proved_iff _ _ _ _).1 h <;>
-    cases hs
-
-/-! ### Examples -/
-
-def okAudit : Audit := ⟨true, true, true, true⟩
-
-/-- Non-vacuity: PROVED is reachable, with no reference to any data snapshot. -/
-example : classify "p" [("A1", "a1")] .witnessed (.proof "p" [("A1", "a1")] okAudit) = .proved :=
-  by decide
-
-/-- Using fewer assumptions than approved is still PROVED. -/
-example : classify "p" [("A1", "a1")] .witnessed (.proof "p" [] okAudit) = .proved := by decide
-
-/-- A candidate assumption awaiting approval yields CONDITIONAL. -/
-example : classify "p" [("A1", "a1")] .witnessed
-    (.proof "p" [("A1", "a1"), ("A2", "a2")] okAudit) = .conditional := by decide
-
-/-- A modified approved assumption (other digest) is not an approved assumption. -/
-example : classify "p" [("A1", "a1")] .witnessed (.proof "p" [("A1", "a1'")] okAudit)
-    = .conditional := by decide
-
-/-- Satisfiability not yet witnessed yields CONDITIONAL. -/
-example : classify "p" [] .unchecked (.proof "p" [] okAudit) = .conditional := by decide
 
 end Flowtract

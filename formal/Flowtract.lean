@@ -12,3 +12,5 @@ import Flowtract.TestReplacement
 import Flowtract.Delta
 import Flowtract.Repository
 import Flowtract.TrustBoundary
+import Flowtract.Regression.V03
+import Flowtract.Regression.RV
