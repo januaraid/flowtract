@@ -1,0 +1,14 @@
+# formal: lake env lean scripts/perf/DeclCount.lean  (2026-12-10, F0.1)
+## before (commit 5ef9534, same script with import Flowtract only; frozen copies were in the Flowtract root)
+current	modules 22	constants 3365	user 2408	theorems 1316
+frozen V03	constants 702	user 524	theorems 244
+frozen V04	constants 1191	user 882	theorems 430
+frozen V05	constants 1438	user 1079	theorems 523
+regression	modules 4	constants 200	user 194	theorems 62
+## after
+current	modules 22	constants 3365	user 2408	theorems 1316
+frozen V03	modules 1	constants 579	user 423	theorems 170
+frozen V04	modules 1	constants 657	user 458	theorems 220
+frozen V05	modules 1	constants 1071	user 782	theorems 316
+regression	modules 4	constants 200	user 194	theorems 62
+## source lines of the frozen copies (V03+V04+V05): before 3778 (717+1251+1810), after 1470

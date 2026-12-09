@@ -1,10 +1,9 @@
-# formal: bash scripts/gate.sh approved   (exit 3 = technical pass, approvals pending)  (2026-12-09, F0-RV-08..12 fixes; local paths removed)
+# formal: gate_eval approved on the results of verify.sh phase (= gate.sh approved; exit 3 = technical pass, approvals pending)  (2026-12-10, F0.1; local paths removed)
 TECHNICAL: PASS
 APPROVAL: PENDING 111
   pending: baseline v0.6 (subject sha256 49e3bc77a09911c9f8916aa30ab7a0b299d9096a711f4042389d7e96b387060e)
   pending: exemption Flowtract.Core.Examples (subject sha256 1ca3aa035a05b4e0f20c66f2971c236d18893ae770ac1238b37d2973ebfea7b2)
   pending: exemption Flowtract.Sql.Examples (subject sha256 fa923167f4c7f13f15d44177993d05e0377052a66672f83312e11191df57a6b6)
-  pending: exemption Flowtract.Regression (subject sha256 bc62a85135a8bccea682b58b162fad17847cd5d276a301b603929ebc73c438d9)
   pending: exemption Flowtract.Obligations (subject sha256 ab0c578775b8debd2a98a19f542a30a77771dd27995348e98d33cd6a11ab5949)
   pending: exemption Flowtract.Sql.srcSem (subject sha256 7491ae1b3c7a4cb6c859c4158ccc7f3c11f82e3dacafed26f5a1d3dbe585f377)
   pending: exemption Flowtract.Sql.srcCore (subject sha256 ae3484d9a0f801f31a9f959beba032589e2721cccc2d41fc75d4dd2e80fb31d5)
@@ -21,5 +20,6 @@ APPROVAL: PENDING 111
   pending: exemption Flowtract.Sql.IR.rows (subject sha256 3f96c8ebc3e1f23eebd8b85c390e0511ffaa3de1ce138a82fbf74522e8bef64a)
   pending: exemption Flowtract.Sql.IR.project (subject sha256 3414b108934cf448c4010f330919125fc327b816bee46e1c2bdc2c290e5292fd)
   pending: exemption Flowtract.Sql.IR.Plan.runStrict (subject sha256 548ab0b3798f0b461b45b89e33549fa1fbafb39e81de514143efa8a6e99a1e36)
+  pending: exemption Flowtract.Sql.IR.Plan.runLenient (subject sha256 3538e03f3544a86b35e3b15a997655fa62196466ee507f9f4cedc1f513fb60c8)
+  pending: exemption Flowtract.Sql.IR.IExpr.eval (subject sha256 79591f999203a45b999c5a2fb2de765a43fc793488a84c08386a68bcb17088be)
 GATE approved: BLOCKED, 111 approvals pending (exit 3)
-gate.sh approved exit 3

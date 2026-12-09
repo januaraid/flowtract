@@ -1,0 +1,9 @@
+# Frozen copies of earlier specification versions (F0.1 OPT-01). The complete earlier
+# specification is the Git tree of sourceCommit; the module keeps only the declarations the
+# regression theorems need (scripts/FrozenPrune.lean prints no `delete` line), and every kept
+# declaration is digest-identical, with its namespace mapped back, to the declaration of the
+# same name at sourceCommit (scripts/FrozenCheck.sh, phase mode of scripts/verify.sh).
+# module	frozenNamespace	sourceCommit
+Flowtract.Regression.V03	Flowtract.V03	2d47d36bf81908818909df82bb299f8526c6e114
+Flowtract.Regression.V04	Flowtract.V04	a3ba0f7e2b15b86023303b44fac0cc96d4a67079
+Flowtract.Regression.V05	Flowtract.V05	145e4b55b4a5c7f0db9262949c48a05bfba31eb0

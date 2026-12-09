@@ -1,4 +1,4 @@
-# formal: bash scripts/controls/run.sh <tmp>   (after the second fix: P = accepted normal case, N = rejected case)
+# formal: bash scripts/controls/run.sh <tmp>   (after the fixes incl. F0.1: P = accepted normal case, N = rejected case)  (2026-12-10, F0.1; local paths removed)
 == F0-RV-01 / RV-12 baseline authenticity, completeness and the approval gate
 PASS P01a (exit 0): unapproved genesis: technical pass, reported PENDING
 PASS N12a (exit 3): PENDING baseline cannot pass the approved gate (exit 3)
@@ -68,6 +68,9 @@ PASS N10e (exit 1): rationale edited after approval
 PASS N10d (exit 3): unapproved exemptions block the approved gate
 PASS N10b (exit 1): removing an obligation is not hidden by dependency coverage
 PASS N10a (exit 1): changed definition invalidates its exemption
+PASS P16a (exit 0): superseding exemption line: technical pass, pending its own approval (old approval is no orphan)
+PASS P16b (exit 0): superseding exemption line approved by the owner (scratch)
+PASS N16a (exit 1): superseding line with a wrong fingerprint is rejected
 == F0-RV-06/07/11 formal proof evidence: artifact check, binding and scope
 PASS P06 (exit 0): verified proof of the exact obligation statement, all bindings current
 PASS P11 (exit 0): a locally proved obligation is not shown as Rust product correctness (PRODUCT CORRECTNESS: NOT ESTABLISHED)
@@ -93,4 +96,33 @@ PASS N11g (exit 1): malformed source list
 PASS N11h (exit 1): translation scope omits a module the implementation depends on
 PASS P11h (exit 0): translation scope covering every module reached from the implementation
 PASS N07d (exit 1): reference definition changed: proof becomes stale (and dependent exemptions are invalidated)
-== controls: 83 cases, 0 failed
+== F0.1 OPT-06 gate hardening: strict evaluation of the check results (scripts/lib/gate_eval.sh)
+PASS P13a (exit 0): complete and valid results pass the approved gate
+PASS P13b (exit 3): pending approvals block (exit 3)
+PASS N13a (exit 1): missing checker output is a technical failure
+PASS N13b (exit 1): abnormal exit despite PASS lines is a technical failure
+PASS N13c (exit 1): missing APPROVAL line is not read as approved (was: pending 0)
+PASS N13d (exit 1): unparsable pending count
+PASS N13e (exit 1): duplicated result lines
+PASS N13f (exit 1): pending count differs from the listed items
+PASS N13g (exit 1): reproduction exit 0 without confirmation line
+PASS N13h (exit 1): empty registry is no vacuous success
+PASS N13i (exit 1): a ledger missing from the history check
+PASS N13j (exit 1): empty exit code file
+PASS N13k (exit 1): COMPLETE with pending items
+PASS N13l (exit 1): PENDING 0 is malformed
+PASS N13m (exit 2): partial gate refused outside scratch controls
+PASS N13n (exit 2): partial gate refused on the repository baselines
+PASS N13o (exit 2): unknown gate option
+PASS P13c (exit 1): every result line of the partial gate is marked PARTIAL
+== F0.1 OPT-05 native tooling (scripts/lib/ftool.sh)
+PASS P14a (exit 0): native and interpreted baseline generation are byte-identical
+PASS N14a (exit 2): a tools module outside the native list: no silent fallback
+PASS N14b (exit 1): a changed tooling source is rebuilt natively before use (no stale native code)
+== F0.1 OPT-01 frozen copies: faithful to their Git source commits and minimal (scripts/FrozenCheck.sh)
+PASS P15 (exit 0): frozen copies identical to their source commits and minimal
+PASS N15a (exit 1): a declaration absent from the source commit is rejected
+PASS N15b (exit 1): a changed frozen definition (still elaborating) is rejected
+PASS N15c (exit 1): a frozen module missing from the manifest
+PASS N15d (exit 1): a frozen module bound to the wrong source commit
+== controls: 112 cases, 0 failed

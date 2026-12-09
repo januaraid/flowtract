@@ -9,37 +9,46 @@
 #   exit 2: usage or environment error
 #
 # A PENDING baseline (e.g. the genesis v0.6 before the owner approves it) therefore passes
-# `technical` but never `approved`. Phase transitions (e.g. F0 -> F1) require `approved` = 0.
+# `technical` but never `approved`. Phase transitions (e.g. F0 -> F1) require `approved` = 0,
+# obtained from a complete run: `scripts/verify.sh phase` (which evaluates the same results
+# without running the checks twice) or this script.
 # Checks: ledger history (append-only), property preservation, reproduction of every
-# registered baseline from its source commit, obligation check.
-# `--ledgers-only` (used by the controls in scratch copies only) runs just the property and
-# obligation checks and prints PARTIAL; it is not a gate for CI.
+# registered baseline from its source commit, obligation check. The results are evaluated
+# strictly by scripts/lib/gate_eval.sh (F0.1): missing results, abnormal exits and missing or
+# malformed result lines are technical failures, never approval.
+# `--ledgers-only` runs just the property and obligation checks and prints PARTIAL on every
+# result line. It exists for the controls in scratch copies only: it requires
+# FLOWTRACT_SCRATCH=1 and a FLOWTRACT_BASELINES directory other than the repository's
+# baselines/ (exit 2 otherwise).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.elan/bin:$PATH"
-MODE="${1:-}"; PARTIAL=0; [ "${2:-}" = "--ledgers-only" ] && PARTIAL=1
+source scripts/lib/ftool.sh
+source scripts/lib/gate_eval.sh
+MODE="${1:-}"; PARTIAL=""; [ "${2:-}" = "--ledgers-only" ] && PARTIAL=partial
 case "$MODE" in technical|approved) ;; *) echo "usage: gate.sh technical|approved [--ledgers-only]"; exit 2;; esac
-TMP="${FLOWTRACT_GATE_TMP:-${TMPDIR:-/tmp}/flowtract-gate}"; mkdir -p "$TMP" || exit 2
+[ $# -le 2 ] || { echo "usage: gate.sh technical|approved [--ledgers-only]"; exit 2; }
+[ -z "${2:-}" ] || [ "$PARTIAL" = partial ] || { echo "usage: gate.sh technical|approved [--ledgers-only]"; exit 2; }
 BL="${FLOWTRACT_BASELINES:-baselines}"
-tech=0
-if [ "$PARTIAL" = 0 ]; then
-  bash scripts/LedgerHistory.sh > "$TMP/ledger.txt" 2>&1 || { tech=1; cat "$TMP/ledger.txt"; }
+if [ "$PARTIAL" = partial ]; then
+  [ "${FLOWTRACT_SCRATCH:-0}" = 1 ] || { echo "gate.sh --ledgers-only is for scratch controls only (FLOWTRACT_SCRATCH=1)"; exit 2; }
+  [ -n "${FLOWTRACT_BASELINES:-}" ] && [ "$(cd "$BL" 2>/dev/null && pwd -P)" != "$(cd baselines && pwd -P)" ] \
+    || { echo "gate.sh --ledgers-only refuses the repository baselines"; exit 2; }
 fi
-lake env lean scripts/PropertyCheck.lean > "$TMP/pc.txt" 2>&1 || { tech=1; grep -A40 "FAILED" "$TMP/pc.txt" | head -40; }
-if [ "$PARTIAL" = 0 ]; then
-  for id in $(grep -v '^#' "$BL/registry.tsv" | tr -d '\r' | cut -f1); do
-    bash scripts/BaselineReproduce.sh "$id" "$TMP/repro" "$BL" > "$TMP/repro-$id.txt" 2>&1 || { tech=1; cat "$TMP/repro-$id.txt"; }
+TMP="${FLOWTRACT_GATE_TMP:-${TMPDIR:-/tmp}/flowtract-gate}"; mkdir -p "$TMP" || exit 2
+R="$TMP/results"; rm -rf "$R"; mkdir -p "$R" || exit 2   # never evaluate results of an earlier run
+run() { # name command... -> $R/name.out, $R/name.rc
+  local name="$1"; shift
+  "$@" > "$R/$name.out" 2>&1; echo $? > "$R/$name.rc"
+}
+if [ -z "$PARTIAL" ]; then
+  run ledger bash scripts/LedgerHistory.sh
+fi
+run pc ftool scripts/PropertyCheck.lean
+if [ -z "$PARTIAL" ]; then
+  for id in $( { grep -v '^#' "$BL/registry.tsv" 2>/dev/null || true; } | tr -d '\r' | grep -v '^[[:space:]]*$' | cut -f1); do
+    run "repro-$id" bash scripts/BaselineReproduce.sh "$id" "$TMP/repro" "$BL"
   done
 fi
-lake env lean scripts/ObligationCheck.lean > "$TMP/oc.txt" 2>&1 || { tech=1; grep -A40 "FAILED" "$TMP/oc.txt" | head -40; }
-pend=0
-for f in "$TMP/pc.txt" "$TMP/oc.txt"; do
-  n="$(grep -oE 'APPROVAL: PENDING [0-9]+' "$f" | awk '{print $3}')"; pend=$((pend + ${n:-0}))
-done
-[ "$PARTIAL" = 1 ] && echo "PARTIAL GATE (ledgers only; controls)"
-if [ "$tech" != 0 ]; then echo "GATE: TECHNICAL FAILURE (exit 1)"; exit 1; fi
-echo "TECHNICAL: PASS"
-if [ "$pend" = 0 ]; then echo "APPROVAL: COMPLETE"; else echo "APPROVAL: PENDING $pend"; grep -h "^.*pending: " "$TMP/pc.txt" "$TMP/oc.txt" | sed 's/^.*pending: /  pending: /' | head -20; fi
-if [ "$MODE" = technical ]; then echo "GATE technical: PASS (exit 0)"; exit 0; fi
-if [ "$pend" = 0 ]; then echo "GATE approved: PASS (exit 0)"; exit 0; fi
-echo "GATE approved: BLOCKED, $pend approvals pending (exit 3)"; exit 3
+run oc ftool scripts/ObligationCheck.lean
+gate_eval "$MODE" "$R" "$BL/registry.tsv" "$PARTIAL"

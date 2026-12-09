@@ -1,0 +1,39 @@
+# OPT-03 measurement, Windows Job object (scripts/perf/run.sh); before = commit 5ef9534 (interpreted tooling, frozen copies in the Flowtract root)  (2026-12-10, F0.1; local paths removed)
+## before
+stage	exit	wall_s	cpu_user_s	cpu_kernel_s	peak_job_MiB	peak_process_MiB
+build-clean	0	34.4	26.1	16.3	4387	2178
+build-noop	0	0.2	0.0	0.1	52	31
+fingerprint	0	20.5	19.8	0.8	2208	2174
+axiom-audit	0	1.4	0.5	0.9	2202	2169
+rv-regression	0	0.5	0.3	0.3	500	466
+ledger-history	0	1.0	0.8	0.6	60	6
+property-check	0	20.7	19.8	0.8	2231	2197
+obligation-check	0	37.7	36.8	0.9	2256	2222
+baseline-repro	0	21.2	19.3	1.7	2209	2169
+leanchecker	0	31.8	30.7	1.1	587	553
+leanexport	0	10.5	9.4	1.1	1003	969
+nanoda	0	25.3	24.2	0.9	533	514
+controls	0	4229.9	4083.8	181.4	2277	2226
+before	0	73.7	67.0	21.3	2695	2222
+before2	0	278.4	267.5	29.9	4830	2199
+## after
+stage	exit	wall_s	cpu_user_s	cpu_kernel_s	peak_job_MiB	peak_process_MiB
+build-spec-clean	0	5.7	9.9	7.2	3162	553
+build-clean	0	9.4	22.7	15.0	4854	2179
+build-noop	0	0.3	0.1	0.0	55	34
+fingerprint	0	1.9	1.0	0.8	2203	2168
+fingerprint-interp	0	20.7	19.9	0.8	2202	2168
+axiom-audit	0	1.4	0.6	0.7	2196	2162
+rv-regression	0	0.5	0.3	0.3	494	460
+ledger-history	0	1.0	0.6	0.7	60	6
+property-check	0	2.4	1.4	0.9	2226	2191
+obligation-check	0	3.1	2.3	0.8	2254	2220
+baseline-repro	0	7.8	10.9	4.8	2220	2174
+leanchecker	0	31.5	30.3	1.2	581	547
+leanexport	0	10.6	9.8	0.7	985	951
+nanoda	0	24.7	23.7	1.0	533	514
+frozen-check	0	23.7	26.4	17.0	2412	2204
+gate	0	14.8	15.2	8.0	2260	2220
+verify-daily	0	15.4	8.3	7.4	2264	2224
+verify-commit	0	726.8	580.3	296.8	4383	2225
+verify-phase	0	1195.5	1058.8	394.8	4908	2225

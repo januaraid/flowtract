@@ -28,8 +28,10 @@
 ## 2. 環境と再現手順
 環境は v0.5 から変更なし（elan 4.5.0、Lean 4.36.0 / Lake 5.0.0、leanchecker・nanoda 0.4.17・lean4export 3.1.0、Rust 1.99.1 固定・製品コードなし）。
 ```
-bash formal/scripts/check.sh <tmpdir>                 # 禁止トークン→build→SHA-256/直列化検査→公理監査と負対照→RV 回帰→台帳の追記専用→性質維持→基準線の再生成照合→義務検査→leanchecker --fresh→nanoda→F0 対照（修正後・修正前2世代）→承認ゲート（参考表示）。F0 部分の詳細は completion-plan.md §8.2・§8.3
-bash formal/scripts/gate.sh technical|approved          # 0 合格 / 1 技術検査の失敗 / 3 承認待ち / 2 使い方の誤り（フェーズ移行は approved の exit 0）
+bash formal/scripts/verify.sh daily|commit|phase <tmpdir>  # F0.1 の検証モード（範囲と終了ステータスは completion-plan.md §8.4.3）。phase = 全検査＋承認ゲート（フェーズ移行は exit 0）
+bash formal/scripts/check.sh <tmpdir>                 # 互換の入口: verify.sh phase を実行し、技術検査の合否を返す（承認待ちは表示して exit 0）。FLOWTRACT_QUICK=1 で daily
+bash formal/scripts/gate.sh technical|approved          # 0 合格 / 1 技術検査の失敗 / 3 承認待ち / 2 使い方の誤り（結果は scripts/lib/gate_eval.sh で厳格に評価）
+bash formal/scripts/FrozenCheck.sh <tmpdir>             # 凍結コピー V03〜V05 が生成元コミットと宣言ダイジェストで一致し、最小であること
 cd formal && lake env lean scripts/RVRegression.lean  # RV-01〜16・N-16 回帰定理と主要定理の文・依存公理
 cd formal && lake env lean scripts/AxiomAudit.lean    # 宣言ごとの依存公理
 ```
@@ -111,7 +113,7 @@ v0.5（`docs/history/formal-review-v0.5.md` §6）から変わった行のみ。
 ## 10. 証跡（evidence/）
 | ファイル | コマンド | 結果 |
 |---|---|---|
-| check.txt | `bash formal/scripts/check.sh <tmp>` | exit 0（禁止トークン none、build 58 jobs、監査違反0、leanchecker --fresh exit 0、nanoda 66,138宣言エラー0） |
+| check.txt | `bash formal/scripts/verify.sh phase <tmp>`（F0.1、2026-12-10） | exit 3 = 技術検査はすべて合格・承認待ち 111 件（全段の所要時間と範囲を含む。詳細 completion-plan.md §8.4） |
 | axiom-audit.txt | `lake env lean scripts/AxiomAudit.lean` | exit 0、宣言4,880（定理1,360、自動生成補題含む）、違反0 |
 | axiom-audit-negative-control.txt | 負対照 | exit 1、`sorryAx`・native_decide 補助公理・独自公理を検出 |
 | rv-regression.txt | `lake env lean scripts/RVRegression.lean` | exit 0、RV-01〜16・N-16 の前後定理と主要定理の文・依存公理 |

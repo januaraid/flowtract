@@ -1,5 +1,5 @@
-== nanoda external type checker
-Checked 66295 declarations with no typechecker errors, 1 pretty printer errors: [
+# formal: verify.sh phase, nanoda over leanexport FlowtractRegression  (2026-12-10, F0.1; local paths removed)
+== nanoda
+Checked 64913 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
-== ALL CHECKS PASSED

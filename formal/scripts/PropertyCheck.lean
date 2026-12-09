@@ -1,4 +1,5 @@
 import Flowtract
+import FlowtractRegression
 import FlowtractTools
 
 /-!

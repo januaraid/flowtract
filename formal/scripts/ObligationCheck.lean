@@ -1,4 +1,5 @@
 import Flowtract
+import FlowtractRegression
 import FlowtractTools
 
 /-!
@@ -19,7 +20,11 @@ Technical result (exit 1 on failure) and approval state are reported separately
      with a valid reason, a rationale, the definition's **current** transitive fingerprint
      (a changed definition invalidates the exemption) and, for `coveredBy`, an obligation whose
      reference closure contains it. Each exemption needs an owner approval (kind `exemption`);
-     a missing approval is an approval item. Stale, redundant and duplicate exemptions fail.
+     a missing approval is an approval item. Stale and redundant exemptions fail.
+     Supersession (F0.1): the ledger is append-only, so a changed exemption is a NEW line for
+     the same name; the last line for a name is the effective one and needs its own approval
+     (its subject digest differs unless the line is identical). Earlier lines are only checked
+     for shape; their approvals stay valid records (not orphans) but authorize nothing.
 3. **Evidence (RV-06, RV-07, RV-11)** from `obligations/evidence.tsv`
    (`obligationId level artifact implConstant rustSources translation tools leanRefFp statementFp artifactFp`).
    Scope (`obligations/scope.tsv`): `rustRoot` — the Rust sources of every piece of evidence
@@ -178,7 +183,13 @@ partial def transClosure (env : Environment) (pfx : Name) (start : Name) : NameS
     if let some ci := env.find? p then
       for c in ci.type.getUsedConstants do stmtUsed := stmtUsed.insert c
   let exRows := FlowtractTools.Ledger.rows (← readText exPath)
-  let exMods := exRows.filter (·.headD "" == "module") |>.map (·.getD 1 "") |>.map String.toName
+  -- supersession: the last line for a name is effective (F0.1)
+  let mut lastIdx : Std.HashMap String Nat := {}
+  for (row, i) in exRows.zipIdx do
+    lastIdx := lastIdx.insert (row.getD 1 "") i
+  let effective := fun (i : Nat) (row : List String) => lastIdx.get? (row.getD 1 "") == some i
+  let exMods := (exRows.zipIdx.filter (fun (row, i) => effective i row && row.headD "" == "module")).map
+    (fun (row, _) => (row.getD 1 "").toName)
   let exemptMod := fun (m : Name) => exMods.any (·.isPrefixOf m)
   let mut fpc : FpState := {}
   let mut modDefs : Std.HashMap Name (Array Name) := {}
@@ -203,14 +214,18 @@ partial def transClosure (env : Environment) (pfx : Name) (start : Name) : NameS
     else counts := counts.insert k (counts.getD k 0 + 1)
   -- exemption ledger
   let mut exempted : NameSet := {}
-  let mut exKeys : List String := []
   let mut exDigests : Array String := #[]
-  for row in exRows do
+  let mut supersededDigests : Array String := #[]
+  for (row, idx) in exRows.zipIdx do
+    if !effective idx row then
+      if row.length == 6 then
+        supersededDigests := supersededDigests.push (sha (FlowtractTools.Ledger.subject "exemption" row))
+        IO.println s!"exemption-superseded	{row.getD 0 ""}	{row.getD 1 ""}"
+      else errors := errors.push s!"malformed exemption line: {row}"
+      continue
     match row with
     | [kind, nm, reason, cov, rationale, fp] =>
       let n := nm.toName
-      if exKeys.contains nm then errors := errors.push s!"exemption {nm}: duplicate"
-      exKeys := nm :: exKeys
       unless exemptReasons.contains reason do errors := errors.push s!"exemption {nm}: unknown reason {reason}"
       if FlowtractTools.Ledger.trimS rationale == "" || rationale == "-" then
         errors := errors.push s!"exemption {nm}: rationale required"
@@ -254,7 +269,7 @@ partial def transClosure (env : Environment) (pfx : Name) (start : Name) : NameS
           pending := pending.push s!"exemption {nm} (subject sha256 {dg})"
     | _ => errors := errors.push s!"malformed exemption line: {row}"
   for a in approvals do
-    if a.kind == "exemption" && !exDigests.contains a.digest then
+    if a.kind == "exemption" && !exDigests.contains a.digest && !supersededDigests.contains a.digest then
       errors := errors.push s!"approval {a.id}: approves no exemption in the ledger"
   let mut rows : Array String := #[]
   let mut unregistered : Nat := 0

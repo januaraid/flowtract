@@ -1,4 +1,5 @@
 import Flowtract
+import FlowtractRegression
 import FlowtractTools
 
 /-! Prints a property baseline (format 2, SHA-256, `flowtract-ser-1`) to stdout.

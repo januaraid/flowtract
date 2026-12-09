@@ -1,10 +1,9 @@
-# formal: lake env lean scripts/ObligationCheck.lean  (2026-12-09, F0-RV-08..12 fixes; local paths removed)
-obligations 29, classes [(registered, 28), (generated, 1271), (predicate, 60), (internal, 8), (exempt, 106), (type, 90)], unregistered 0, exemptions 110, evidence 0, status [(Flowtract.Obligations.Status.open, 29)], external obligations 5 (unverified), violations 0
+# formal: ftool scripts/ObligationCheck.lean (scripts/lib/ftool.sh)  (2026-12-10, F0.1; local paths removed)
+obligations 29, classes [(registered, 28), (generated, 1271), (predicate, 60), (internal, 8), (exempt, 106), (type, 90)], unregistered 0, exemptions 111, evidence 0, status [(Flowtract.Obligations.Status.open, 29)], external obligations 5 (unverified), violations 0
 TECHNICAL: PASS
 APPROVAL: PENDING 110
 pending: exemption Flowtract.Core.Examples (subject sha256 1ca3aa035a05b4e0f20c66f2971c236d18893ae770ac1238b37d2973ebfea7b2)
 pending: exemption Flowtract.Sql.Examples (subject sha256 fa923167f4c7f13f15d44177993d05e0377052a66672f83312e11191df57a6b6)
-pending: exemption Flowtract.Regression (subject sha256 bc62a85135a8bccea682b58b162fad17847cd5d276a301b603929ebc73c438d9)
 pending: exemption Flowtract.Obligations (subject sha256 ab0c578775b8debd2a98a19f542a30a77771dd27995348e98d33cd6a11ab5949)
 pending: exemption Flowtract.Sql.srcSem (subject sha256 7491ae1b3c7a4cb6c859c4158ccc7f3c11f82e3dacafed26f5a1d3dbe585f377)
 pending: exemption Flowtract.Sql.srcCore (subject sha256 ae3484d9a0f801f31a9f959beba032589e2721cccc2d41fc75d4dd2e80fb31d5)
@@ -112,9 +111,10 @@ pending: exemption Flowtract.Sql.Cond.okIn (subject sha256 649300aa79b67637a5a71
 pending: exemption Flowtract.Sql.Expr.okIn (subject sha256 774284d054024e4c4c69f151ff663eb4dd793f687b73055a57d873528505c03f)
 pending: exemption Flowtract.Sql.Query.exactB (subject sha256 8f820b7ef8f8be2c48b2de474c427156846d29d891a043c0bfaad781ca7fe61a)
 pending: exemption Flowtract.withinApproved (subject sha256 b57fce6eedc5f6c6a396bc004dfc75505401f3a17faf7aa7170e8fa1749cd752)
+pending: exemption Flowtract.Regression (subject sha256 ccbae465632641397a66f671e76234aa38b4478ff23291a89775da571272a4c0)
 exemption-current	module	Flowtract.Core.Examples	179d0e664bdc44ad2e7746bc1d16c481c7e9985875d66491da0180aaa36de31d
 exemption-current	module	Flowtract.Sql.Examples	02e3e9df6a8a4e567cb12a481720080446510db511d3a527b8824b03da7bb156
-exemption-current	module	Flowtract.Regression	37fb1f0144bd47d623c6bffb837d01c986af0f54e919eff1ce0a139486e5fac2
+exemption-superseded	module	Flowtract.Regression
 exemption-current	module	Flowtract.Obligations	eb3b9bb9caa2b8f3b1177cdd97ba3a16845465f7eb3d754eab1a3d471194e988
 exemption-current	definition	Flowtract.Sql.srcSem	9ba02394e3388391d60ececd945c2ac41c74cb562b357bbf9c8cc8e2361399de
 exemption-current	definition	Flowtract.Sql.srcCore	8bbe8d79a4c80602d95584cf2be9459bfe9b03a90687c85ceb5f5e78802762ae
@@ -222,6 +222,7 @@ exemption-current	definition	Flowtract.Sql.Cond.okIn	45b0e95b13880795173d1d0aa2d
 exemption-current	definition	Flowtract.Sql.Expr.okIn	b2097eb6957878371f4d640fe5ec7ba95b84cef43eba3cb9a8f90e1521155d96
 exemption-current	definition	Flowtract.Sql.Query.exactB	61e01a1fb61b66b4be5bbe72001b05916e9b1ccc244d716146ec502183ce3e3e
 exemption-current	definition	Flowtract.withinApproved	ffc5b79e7f45853c1d70c2696ae6c35b78d14feee314803a6adc1c58a2079a50
+exemption-current	module	Flowtract.Regression	a863c7fa0d0d84867a6f8e8cde2830eb0869a56eda9852c7390c435d381387ed
 def	Flowtract.Assumption.Assumption.checkQuery	registered
 def	Flowtract.Dependency.Graph.candidates	internal:OBL-GATE-001
 def	Flowtract.Dependency.Graph.find?	exempt

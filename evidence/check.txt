@@ -1,51 +1,107 @@
-# bash formal/scripts/check.sh <tmp>  (2026-12-09, F0-RV-08..12 fixes; local paths removed)
+# bash formal/scripts/verify.sh phase <tmp>   (exit 3 = technical pass, approvals pending) (2026-12-10, F0.1; local paths removed)
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
 Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
-== forbidden token scan (Flowtract/**/*.lean, Flowtract.lean)
+== forbidden-tokens
 none
-== lake build (warningAsError = true)
-Build completed successfully (71 jobs).
-== SHA-256 test vectors and serialization cases (F0-RV-04)
+== separation
+Flowtract root and current modules import no Flowtract.Regression module
+== clean
+removed .lake/build (no build cache)
+== build
+✔ [2/82] Built FlowtractTools.Sha256 (544ms)
+✔ [4/82] Built FlowtractTools.Sha256:c.o (221ms)
+✔ [5/82] Built Flowtract.Core.Outcome (919ms)
+✔ [7/82] Built Flowtract.Sql.Value (919ms)
+✔ [9/82] Built Flowtract.Dependency (919ms)
+✔ [11/82] Built Flowtract.Verdict (919ms)
+✔ [13/82] Built Flowtract.Regression.V03 (919ms)
+✔ [15/82] Built Flowtract.Regression.V04 (968ms)
+✔ [17/82] Built FlowtractTools.Sha256:dynlib (202ms)
+✔ [18/82] Built Flowtract.Identity (785ms)
+✔ [20/82] Built Flowtract.Core.Examples (1000ms)
+✔ [22/82] Built Flowtract.Sql.Source (1.0s)
+✔ [24/82] Built Flowtract.Sql.IR (1.0s)
+✔ [26/82] Built Flowtract.Delta (1.0s)
+✔ [28/82] Built Flowtract.Lifecycle (1000ms)
+✔ [30/82] Built Flowtract.TestReplacement (1.0s)
+✔ [32/82] Built FlowtractTools.Fingerprint (1.5s)
+✔ [34/82] Built Flowtract.Repository (899ms)
+✔ [36/82] Built Flowtract.Sql.Lowering (869ms)
+✔ [38/82] Built Flowtract.Sql.Exact (836ms)
+✔ [40/82] Built Flowtract.Assumption (835ms)
+✔ [42/82] Built FlowtractTools.Fingerprint:c.o (378ms)
+✔ [43/82] Built FlowtractTools.Fingerprint:dynlib (188ms)
+✔ [44/82] Built Flowtract.Sql.Examples (1.4s)
+✔ [46/82] Built Flowtract.Pipeline (1.4s)
+✔ [48/82] Built Flowtract.Regression.V05 (1.4s)
+✔ [50/82] Built Flowtract.Obligation (537ms)
+✔ [52/82] Built FlowtractTools.Ledger (1.7s)
+✔ [54/82] Built FlowtractTools.Bridge (1.9s)
+✔ [56/82] Built FlowtractTools.Ledger:c.o (353ms)
+✔ [57/82] Built FlowtractTools.Ledger:dynlib (185ms)
+✔ [58/82] Built FlowtractTools.Bridge:c.o (971ms)
+✔ [59/82] Built Flowtract.Gate (1.2s)
+✔ [61/82] Built FlowtractTools.Bridge:dynlib (180ms)
+✔ [62/82] Built Flowtract.TrustBoundary (905ms)
+✔ [64/82] Built Flowtract.Obligations (907ms)
+✔ [66/82] Built Flowtract.Regression.Fixtures (928ms)
+✔ [68/82] Built FlowtractTools (1.2s)
+✔ [71/82] Built Flowtract (393ms)
+✔ [74/82] Built Flowtract.Regression.RV (738ms)
+✔ [76/82] Built Flowtract.Regression.RV2 (745ms)
+✔ [78/82] Built Flowtract.Regression.RV3 (826ms)
+✔ [80/82] Built FlowtractRegression (355ms)
+Build completed successfully (82 jobs).
+== hash-tests
 sha256 vectors 5, mismatches 0
 serialization cases 12, unexpected 0
-== SHA-256 cross-check against the system sha256sum (padding boundaries, random bytes)
 sha256 cross-check: 13 files identical
-== axiom audit
-declarations checked: 5087, theorems: 1397, violations: 0
-== axiom audit negative control (sorry / native_decide / project axiom must be rejected)
+== axiom-audit
+declarations checked: 4265 (current specification 2408, regression library 1857), theorems: 1040, violations: 0
+== negative-control
 rejected (expected)
-== RV-01..16 / N-16 regression
+== rv-regression
 exit 0 (401 lines)
-== ledger history is append-only (F0-RV-01/03)
+== ledger-history
 formal/baselines/registry.tsv: 1 commits checked, append-only
 formal/baselines/approvals.tsv: 1 commits checked, append-only
-formal/baselines/changes.tsv: 2 commits checked, append-only
+formal/baselines/changes.tsv: 3 commits checked, append-only
 formal/obligations/evidence.tsv: 1 commits checked, append-only
-formal/obligations/exemptions.tsv: 0 commits checked, append-only
-== property preservation check (registry: active baseline, F0-RV-01..04)
+formal/obligations/exemptions.tsv: 1 commits checked, append-only
+== property-check
 baseline v0.6 (311 entries, PENDING): unchanged 311, bridged 0, retired 0, new 12, violations 0
 TECHNICAL: PASS
 APPROVAL: PENDING 1
-== baseline reproduction from the registered source commit, every registered baseline (F0-RV-01)
+== obligation-check
+obligations 29, classes [(registered, 28), (generated, 1271), (predicate, 60), (internal, 8), (exempt, 106), (type, 90)], unregistered 0, exemptions 111, evidence 0, status [(Flowtract.Obligations.Status.open, 29)], external obligations 5 (unverified), violations 0
+TECHNICAL: PASS
+APPROVAL: PENDING 110
+PRODUCT CORRECTNESS: NOT ESTABLISHED (local obligation proofs only; external obligations unverified; final integration F6 not done)
+== baseline-reproduction
 baseline v0.6: source commit 8529857021d136a6b772866ffc8109318aa09ff3
   registered sha256   0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
   file sha256         0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
   regenerated sha256  0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
   reproduction: OK (311 entries)
-== Rust obligation check (F0-RV-05..07)
-obligations 29, classes [(registered, 28), (generated, 1271), (predicate, 60), (internal, 8), (exempt, 106), (type, 90)], unregistered 0, exemptions 110, evidence 0, status [(Flowtract.Obligations.Status.open, 29)], external obligations 5 (unverified), violations 0
-TECHNICAL: PASS
-APPROVAL: PENDING 110
-PRODUCT CORRECTNESS: NOT ESTABLISHED (local obligation proofs only; external obligations unverified; final integration F6 not done)
-== leanchecker --fresh (kernel replay incl. imports)
-leanchecker exit 0
-== nanoda external type checker
-Checked 66383 declarations with no typechecker errors, 1 pretty printer errors: [
+== leanchecker
+leanchecker exit 0 (Flowtract and FlowtractRegression, imports replayed)
+== nanoda
+Checked 64913 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
-== F0 controls after the fix (scripts/controls/run.sh)
+== frozen-check
+Flowtract.Regression.V03: 402 constants identical to 2d47d36bf81908818909df82bb299f8526c6e114 (source commit rebuilt)
+Flowtract.Regression.V04: 433 constants identical to a3ba0f7e2b15b86023303b44fac0cc96d4a67079 (source commit rebuilt)
+Flowtract.Regression.V05: 734 constants identical to 145e4b55b4a5c7f0db9262949c48a05bfba31eb0 (source commit rebuilt)
+need	Flowtract.Regression.V05	1071	386
+need	Flowtract.Regression.V04	657	219
+need	Flowtract.Regression.V03	579	192
+FROZEN CHECK: PASS
+== native-differential
+PropertyBaseline, PropertyCheck, ObligationCheck, Sha256Test, SerTest: native output identical to the interpreter
+== controls
 == F0-RV-01 / RV-12 baseline authenticity, completeness and the approval gate
 PASS P01a (exit 0): unapproved genesis: technical pass, reported PENDING
 PASS N12a (exit 3): PENDING baseline cannot pass the approved gate (exit 3)
@@ -115,6 +171,9 @@ PASS N10e (exit 1): rationale edited after approval
 PASS N10d (exit 3): unapproved exemptions block the approved gate
 PASS N10b (exit 1): removing an obligation is not hidden by dependency coverage
 PASS N10a (exit 1): changed definition invalidates its exemption
+PASS P16a (exit 0): superseding exemption line: technical pass, pending its own approval (old approval is no orphan)
+PASS P16b (exit 0): superseding exemption line approved by the owner (scratch)
+PASS N16a (exit 1): superseding line with a wrong fingerprint is rejected
 == F0-RV-06/07/11 formal proof evidence: artifact check, binding and scope
 PASS P06 (exit 0): verified proof of the exact obligation statement, all bindings current
 PASS P11 (exit 0): a locally proved obligation is not shown as Rust product correctness (PRODUCT CORRECTNESS: NOT ESTABLISHED)
@@ -140,8 +199,37 @@ PASS N11g (exit 1): malformed source list
 PASS N11h (exit 1): translation scope omits a module the implementation depends on
 PASS P11h (exit 0): translation scope covering every module reached from the implementation
 PASS N07d (exit 1): reference definition changed: proof becomes stale (and dependent exemptions are invalidated)
-== controls: 83 cases, 0 failed
-== F0 controls before the fix (scripts/controls/before.sh, commit f880af2)
+== F0.1 OPT-06 gate hardening: strict evaluation of the check results (scripts/lib/gate_eval.sh)
+PASS P13a (exit 0): complete and valid results pass the approved gate
+PASS P13b (exit 3): pending approvals block (exit 3)
+PASS N13a (exit 1): missing checker output is a technical failure
+PASS N13b (exit 1): abnormal exit despite PASS lines is a technical failure
+PASS N13c (exit 1): missing APPROVAL line is not read as approved (was: pending 0)
+PASS N13d (exit 1): unparsable pending count
+PASS N13e (exit 1): duplicated result lines
+PASS N13f (exit 1): pending count differs from the listed items
+PASS N13g (exit 1): reproduction exit 0 without confirmation line
+PASS N13h (exit 1): empty registry is no vacuous success
+PASS N13i (exit 1): a ledger missing from the history check
+PASS N13j (exit 1): empty exit code file
+PASS N13k (exit 1): COMPLETE with pending items
+PASS N13l (exit 1): PENDING 0 is malformed
+PASS N13m (exit 2): partial gate refused outside scratch controls
+PASS N13n (exit 2): partial gate refused on the repository baselines
+PASS N13o (exit 2): unknown gate option
+PASS P13c (exit 1): every result line of the partial gate is marked PARTIAL
+== F0.1 OPT-05 native tooling (scripts/lib/ftool.sh)
+PASS P14a (exit 0): native and interpreted baseline generation are byte-identical
+PASS N14a (exit 2): a tools module outside the native list: no silent fallback
+PASS N14b (exit 1): a changed tooling source is rebuilt natively before use (no stale native code)
+== F0.1 OPT-01 frozen copies: faithful to their Git source commits and minimal (scripts/FrozenCheck.sh)
+PASS P15 (exit 0): frozen copies identical to their source commits and minimal
+PASS N15a (exit 1): a declaration absent from the source commit is rejected
+PASS N15b (exit 1): a changed frozen definition (still elaborating) is rejected
+PASS N15c (exit 1): a frozen module missing from the manifest
+PASS N15d (exit 1): a frozen module bound to the wrong source commit
+== controls: 112 cases, 0 failed
+== before-controls
 ACCEPTED-BEFORE B00 (exit 0): sanity: unmodified tree passes
 == F0-RV-01 (before)
 ACCEPTED-BEFORE B01a (exit 0): empty baseline accepted
@@ -158,7 +246,7 @@ ACCEPTED-BEFORE B05 (exit 0): new computable definition without obligation is no
 ACCEPTED-BEFORE B06 (exit 0): self-declared formal proof without any proof artifact counts as proved
 ACCEPTED-BEFORE B07 (exit 0): evidence binds only the reference fingerprint (no Rust source, translation or tool fields: grep exit 1)
 == before: 10 cases, 0 unexpected
-== F0 controls before the second fix (scripts/controls/before2.sh, commit 8a6743e)
+== before2-controls
 == F0-RV-12 (before)
 ACCEPTED-BEFORE B12 (exit 0): PENDING genesis passes the only check there is (exit 0); no approval gate exists
 == F0-RV-08 (before)
@@ -173,10 +261,34 @@ ACCEPTED-BEFORE B10b (exit 0): exemption of toOpt stays valid after the definiti
 ACCEPTED-BEFORE B11a (exit 0): evidence naming a nonexistent Rust file recorded as 'missing' counts as proved
 ACCEPTED-BEFORE B11b (exit 0): duplicate tool pin is not rejected (no error; exit 0)
 == before2: 8 cases, 0 unexpected
-== ALL TECHNICAL CHECKS PASSED
-== approval gate (F0-RV-12; informational here, exit code of gate.sh approved)
+== gate
 TECHNICAL: PASS
 APPROVAL: PENDING 111
 GATE approved: BLOCKED, 111 approvals pending (exit 3)
-gate.sh approved exit 3 (0 approved, 3 approvals pending, 1 technical failure)
-check.sh exit 0
+== summary (phase)
+stage                  result  seconds
+versions               pass    0
+forbidden-tokens       pass    0
+separation             pass    0
+clean                  pass    0
+build                  pass    10
+hash-tests             pass    5
+axiom-audit            pass    1
+negative-control       pass    2
+rv-regression          pass    0
+ledger-history         pass    1
+property-check         pass    3
+obligation-check       pass    3
+baseline-reproduction  pass    8
+leanchecker            pass    31
+nanoda                 pass    35
+frozen-check           pass    23
+native-differential    pass    82
+controls               pass    636
+before-controls        pass    76
+before2-controls       pass    279
+gate                   pass    0
+COVERAGE phase: clean build (no build cache) + every commit stage + frozen-copy check against the
+  Git source commits (rebuilding them) + native/interpreted differential + before-fix controls +
+  approved gate on this run's results. Exit 0 only if the approved gate passes.
+VERIFY phase: TECHNICAL PASS, APPROVALS PENDING (exit 3)

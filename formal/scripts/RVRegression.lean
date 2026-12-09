@@ -1,4 +1,5 @@
 import Flowtract
+import FlowtractRegression
 
 /-! Prints the statement and axiom dependencies of every RV-01..16 regression theorem.
 Run: `lake env lean scripts/RVRegression.lean` (in formal/). -/

@@ -9,6 +9,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 FORMAL="$(pwd)"
 export PATH="$HOME/.elan/bin:$PATH"
+source "$FORMAL/scripts/lib/ftool.sh"   # native tooling (F0.1 OPT-05); FLOWTRACT_NATIVE=0 interprets
 REPO="$(git rev-parse --show-toplevel)"
 TMP="${1:-${TMPDIR:-/tmp}/flowtract-controls}"
 mp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
@@ -29,8 +30,8 @@ check() { # id wantExit pattern description gotExit
     FAILS=$((FAILS+1))
   fi
 }
-build() { (cd "$WF" && lake build Flowtract FlowtractTools > "$TMP/build.txt" 2>&1) || { echo "BUILD FAILED"; tail -30 "$TMP/build.txt"; exit 2; }; }
-pc() { (cd "$WF" && FLOWTRACT_BASELINES="$(mp "$1")" lake env lean scripts/PropertyCheck.lean) > "$OUT" 2>&1; echo $?; }
+build() { (cd "$WF" && lake build Flowtract FlowtractRegression FlowtractTools > "$TMP/build.txt" 2>&1) || { echo "BUILD FAILED"; tail -30 "$TMP/build.txt"; exit 2; }; }
+pc() { (cd "$WF" && FLOWTRACT_BASELINES="$(mp "$1")" ftool scripts/PropertyCheck.lean) > "$OUT" 2>&1; echo $?; }
 sha() { tr -d '\r' < "$1" | sha256sum | cut -d' ' -f1; }
 approve_pending() { # dir kind -> approve every printed pending subject of that kind as owner (scratch)
   local d="$1" k="$2" i=0
@@ -76,7 +77,7 @@ EX="$TMP/exemptions.tsv"
 head -2 "$FORMAL/obligations/evidence.tsv" > "$TMP/evidence.tsv"; cp "$FORMAL/obligations/tools.tsv" "$TMP/tools.tsv"
 oc() { # [script] [approvalsDir]
   (cd "$WF" && FLOWTRACT_REPO="$(mp "$W")" FLOWTRACT_EVIDENCE="$(mp "$TMP/evidence.tsv")" FLOWTRACT_TOOLS="$(mp "$TMP/tools.tsv")" \
-    FLOWTRACT_EXEMPTIONS="$(mp "$EX")" FLOWTRACT_BASELINES="$(mp "${2:-$B0}")" lake env lean "${1:-scripts/ObligationCheck.lean}") > "$OUT" 2>&1; echo $?; }
+    FLOWTRACT_EXEMPTIONS="$(mp "$EX")" FLOWTRACT_BASELINES="$(mp "${2:-$B0}")" ftool "${1:-scripts/ObligationCheck.lean}") > "$OUT" 2>&1; echo $?; }
 refresh_ex() { # dir -> scratch exemption ledger for the present fixture modules, approved in dir (scratch owner)
   local d="$1"
   cp "$FORMAL/obligations/exemptions.tsv" "$EX"
@@ -92,13 +93,13 @@ refresh_ex() { # dir -> scratch exemption ledger for the present fixture modules
 gate() { # dir -> partial approval gate (property + obligation checks) exit code
   (cd "$WF" && FLOWTRACT_BASELINES="$(mp "$1")" FLOWTRACT_REPO="$(mp "$W")" FLOWTRACT_EVIDENCE="$(mp "$TMP/evidence.tsv")" \
     FLOWTRACT_TOOLS="$(mp "$TMP/tools.tsv")" FLOWTRACT_EXEMPTIONS="$(mp "$EX")" FLOWTRACT_GATE_TMP="$(mp "$TMP/gate")" \
-    bash scripts/gate.sh approved --ledgers-only) > "$OUT" 2>&1; echo $?; }
+    FLOWTRACT_SCRATCH=1 bash scripts/gate.sh approved --ledgers-only) > "$OUT" 2>&1; echo $?; }
 
 fixture v1
 
 # ---------- baseline t1 of the scratch tree (fixture v1) ----------
 B0="$TMP/bl0"; rm -rf "$B0"; mkdir -p "$B0"
-(cd "$WF" && lake env lean scripts/PropertyBaseline.lean) > "$B0/t1.tsv"
+(cd "$WF" && ftool scripts/PropertyBaseline.lean) > "$B0/t1.tsv"
 HDR="$(head -1 "$B0/t1.tsv")"
 TOOLCHAIN="$(sed -E 's/.*; (lean [^;]*); manifest.*/\1/' <<<"$HDR")"
 MANIFEST="$(sed -E 's/.*; manifest ([0-9a-f]{64});.*/\1/' <<<"$HDR")"
@@ -106,7 +107,7 @@ reg_line() { # id file supersedes registryPath
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\tFlowtract.V06\n' "$1" "$2" "$(sha "$(dirname "$4")/$2")" "$(grep -vc '^#' "$(dirname "$4")/$2")" \
     0000000000000000000000000000000000000000 "$TOOLCHAIN" "$MANIFEST" "$3"
 }
-gen() { (cd "$WF" && lake env lean scripts/PropertyBaseline.lean) > "$1"; }
+gen() { (cd "$WF" && ftool scripts/PropertyBaseline.lean) > "$1"; }
 head -2 "$FORMAL/baselines/registry.tsv" > "$B0/registry.tsv"; reg_line t1 t1.tsv - "$B0/registry.tsv" >> "$B0/registry.tsv"
 head -3 "$FORMAL/baselines/approvals.tsv" > "$B0/approvals.tsv"
 cp "$FORMAL/baselines/changes.tsv" "$B0/changes.tsv"
@@ -118,7 +119,7 @@ D=$(newbl p01); g=$(pc "$D"); check P01a 0 "PENDING\): unchanged .*TECHNICAL: PA
 grep -q "APPROVAL: PENDING 1" "$OUT" || { echo "    (approval not pending)"; FAILS=$((FAILS+1)); }
 g=$(gate "$D"); check N12a 3 "GATE approved: BLOCKED" "PENDING baseline cannot pass the approved gate (exit 3)" "$g"
 (cd "$WF" && FLOWTRACT_BASELINES="$(mp "$D")" FLOWTRACT_REPO="$(mp "$W")" FLOWTRACT_EVIDENCE="$(mp "$TMP/evidence.tsv")" FLOWTRACT_TOOLS="$(mp "$TMP/tools.tsv")" \
-  FLOWTRACT_EXEMPTIONS="$(mp "$EX")" FLOWTRACT_GATE_TMP="$(mp "$TMP/gate")" bash scripts/gate.sh technical --ledgers-only) > "$OUT" 2>&1; g=$?
+  FLOWTRACT_EXEMPTIONS="$(mp "$EX")" FLOWTRACT_GATE_TMP="$(mp "$TMP/gate")" FLOWTRACT_SCRATCH=1 bash scripts/gate.sh technical --ledgers-only) > "$OUT" 2>&1; g=$?
 check P12t 0 "GATE technical: PASS" "the same tree passes the technical gate (exit 0)" "$g"
 pc "$D" >/dev/null; approve_pending "$D" baseline; g=$(pc "$D"); check P01b 0 "entries, approved\).*" "owner approval of the printed subject digest" "$g"
 cp "$D/approvals.tsv" "$B0/approvals.tsv"   # from here on t1 is approved
@@ -311,6 +312,19 @@ cp "$TMP/Obligations.bak" "$WF/Flowtract/Obligations.lean"
 cp "$WF/Flowtract/Sql/Lowering.lean" "$TMP/Lowering.bak"
 sed -i 's/^  | .ok a => some a$/  | .ok a => (fun x => x) (some a)/' "$WF/Flowtract/Sql/Lowering.lean"; build
 g=$(oc); check N10a 1 "exemption Flowtract.Sql.toOpt: fingerprint differs from the current definition" "changed definition invalidates its exemption" "$g"
+# F0.1: supersession. The ledger is append-only; a NEW line for the same name supersedes the
+# earlier one and needs its own owner approval; the earlier approval authorizes nothing.
+NEWFP="$(grep -E "^exemption-current	definition	Flowtract.Sql.toOpt	" "$OUT" | cut -f4)"
+cp "$EX" "$TMP/ex.bak2"
+grep -E "^definition	Flowtract.Sql.toOpt	" "$TMP/ex.bak2" | head -1 | awk -F'	' -v OFS='	' -v fp="$NEWFP" '{$6=fp; print}' >> "$EX"
+g=$(oc); check P16a 0 "pending: exemption Flowtract.Sql.toOpt \(subject sha256" "superseding exemption line: technical pass, pending its own approval (old approval is no orphan)" "$g"
+grep -q "APPROVAL: PENDING 1$" "$OUT" || { echo "    (superseding line not exactly the one pending item)"; FAILS=$((FAILS+1)); }
+D=$(newbl p16b); oc scripts/ObligationCheck.lean "$D" >/dev/null; approve_pending "$D" exemption; g=$(oc scripts/ObligationCheck.lean "$D")
+check P16b 0 "APPROVAL: COMPLETE" "superseding exemption line approved by the owner (scratch)" "$g"
+cp "$TMP/ex.bak2" "$EX"
+grep -E "^definition	Flowtract.Sql.toOpt	" "$TMP/ex.bak2" | head -1 | awk -F'	' -v OFS='	' '{$6="0000000000000000000000000000000000000000000000000000000000000000"; print}' >> "$EX"
+g=$(oc); check N16a 1 "exemption Flowtract.Sql.toOpt: fingerprint differs from the current definition" "superseding line with a wrong fingerprint is rejected" "$g"
+cp "$TMP/ex.bak2" "$EX"
 cp "$TMP/Lowering.bak" "$WF/Flowtract/Sql/Lowering.lean"; build
 
 echo "== F0-RV-06/07/11 formal proof evidence: artifact check, binding and scope"
@@ -400,6 +414,80 @@ build; (cd "$WF" && lake build Translated >/dev/null 2>&1)
 g=$(oc $OT); check N07d 1 "stale=\[leanRef" "reference definition changed: proof becomes stale (and dependent exemptions are invalidated)" "$g"
 grep -q "exemption Flowtract.evidenceVerdict: fingerprint differs" "$OUT" || { echo "    (dependent exemption not invalidated)"; FAILS=$((FAILS+1)); }
 grep -q "OBL-VERDICT-001.*Status.stale" "$OUT" || { echo "    (status not stale)"; FAILS=$((FAILS+1)); }
+
+echo "== F0.1 OPT-06 gate hardening: strict evaluation of the check results (scripts/lib/gate_eval.sh)"
+geval() { (cd "$WF" && source scripts/lib/gate_eval.sh && gate_eval "${2:-approved}" "$1" "$1/registry.tsv") > "$OUT" 2>&1; echo $?; }
+mkres() { # dir -> complete, valid result set (approval complete)
+  local d="$1" f; rm -rf "$d"; mkdir -p "$d"
+  for f in $(grep -oE '^FILES="[^"]*"' "$WF/scripts/LedgerHistory.sh" | sed -E 's/^FILES="//; s/"$//'); do
+    echo "$f: 3 commits checked, append-only"; done > "$d/ledger.out"; echo 0 > "$d/ledger.rc"
+  printf '# id\tfile\nb1\tb1.tsv\n' > "$d/registry.tsv"
+  printf 'baseline b1\n  reproduction: OK (3 entries)\n' > "$d/repro-b1.out"; echo 0 > "$d/repro-b1.rc"
+  for f in pc oc; do printf 'TECHNICAL: PASS\nAPPROVAL: COMPLETE\n' > "$d/$f.out"; echo 0 > "$d/$f.rc"; done
+}
+R="$TMP/res"
+mkres "$R"; g=$(geval "$R"); check P13a 0 "^GATE approved: PASS" "complete and valid results pass the approved gate" "$g"
+mkres "$R"; printf 'TECHNICAL: PASS\nAPPROVAL: PENDING 2\npending: a\npending: b\n' > "$R/oc.out"; g=$(geval "$R")
+check P13b 3 "^GATE approved: BLOCKED, 2 approvals pending" "pending approvals block (exit 3)" "$g"
+mkres "$R"; rm "$R/oc.out"; g=$(geval "$R"); check N13a 1 "missing result of oc" "missing checker output is a technical failure" "$g"
+mkres "$R"; echo 1 > "$R/pc.rc"; g=$(geval "$R"); check N13b 1 "pc failed \(exit 1\)" "abnormal exit despite PASS lines is a technical failure" "$g"
+mkres "$R"; printf 'TECHNICAL: PASS\n' > "$R/pc.out"; g=$(geval "$R")
+check N13c 1 "pc has no unique APPROVAL line" "missing APPROVAL line is not read as approved (was: pending 0)" "$g"
+mkres "$R"; printf 'TECHNICAL: PASS\nAPPROVAL: PENDING x\n' > "$R/oc.out"; g=$(geval "$R"); check N13d 1 "malformed APPROVAL line" "unparsable pending count" "$g"
+mkres "$R"; printf 'TECHNICAL: PASS\nTECHNICAL: PASS\nAPPROVAL: COMPLETE\n' > "$R/pc.out"; g=$(geval "$R")
+check N13e 1 "no unique 'TECHNICAL: PASS'" "duplicated result lines" "$g"
+mkres "$R"; printf 'TECHNICAL: PASS\nAPPROVAL: PENDING 2\npending: a\n' > "$R/oc.out"; g=$(geval "$R")
+check N13f 1 "reports 2 pending but lists 1" "pending count differs from the listed items" "$g"
+mkres "$R"; printf 'baseline b1\n  reproduction: MISMATCH\n' > "$R/repro-b1.out"; g=$(geval "$R")
+check N13g 1 "reproduction of b1 not confirmed" "reproduction exit 0 without confirmation line" "$g"
+mkres "$R"; printf '# id\tfile\n' > "$R/registry.tsv"; g=$(geval "$R"); check N13h 1 "no registered baseline" "empty registry is no vacuous success" "$g"
+mkres "$R"; sed -i '1d' "$R/ledger.out"; g=$(geval "$R"); check N13i 1 "ledger history incomplete" "a ledger missing from the history check" "$g"
+mkres "$R"; : > "$R/oc.rc"; g=$(geval "$R"); check N13j 1 "oc failed \(exit unreadable\)" "empty exit code file" "$g"
+mkres "$R"; printf 'TECHNICAL: PASS\nAPPROVAL: COMPLETE\npending: a\n' > "$R/pc.out"; g=$(geval "$R")
+check N13k 1 "reports COMPLETE but lists 1 pending" "COMPLETE with pending items" "$g"
+mkres "$R"; printf 'TECHNICAL: PASS\nAPPROVAL: PENDING 0\n' > "$R/pc.out"; g=$(geval "$R"); check N13l 1 "malformed APPROVAL line" "PENDING 0 is malformed" "$g"
+(cd "$WF" && bash scripts/gate.sh approved --ledgers-only) > "$OUT" 2>&1; g=$?
+check N13m 2 "for scratch controls only" "partial gate refused outside scratch controls" "$g"
+(cd "$WF" && unset FLOWTRACT_BASELINES; FLOWTRACT_SCRATCH=1 bash scripts/gate.sh approved --ledgers-only) > "$OUT" 2>&1; g=$?
+check N13n 2 "refuses the repository baselines" "partial gate refused on the repository baselines" "$g"
+(cd "$WF" && bash scripts/gate.sh approved --bogus) > "$OUT" 2>&1; g=$?; check N13o 2 "usage" "unknown gate option" "$g"
+g=$(gate "$B0"); N=$((N+1))
+if grep -q "^PARTIAL GATE (" "$OUT" && ! grep -qE "^(GATE|TECHNICAL|APPROVAL)" "$OUT"; then log "PASS P13c (exit $g): every result line of the partial gate is marked PARTIAL"
+else log "FAIL P13c (exit $g): partial gate result lines not marked PARTIAL"; FAILS=$((FAILS+1)); fi
+
+echo "== F0.1 OPT-05 native tooling (scripts/lib/ftool.sh)"
+(cd "$WF" && ftool scripts/PropertyBaseline.lean) > "$TMP/bl-native.tsv" 2>&1
+(cd "$WF" && FLOWTRACT_NATIVE=0 lake env lean scripts/PropertyBaseline.lean) > "$TMP/bl-interp.tsv" 2>&1
+cmp "$TMP/bl-native.tsv" "$TMP/bl-interp.tsv" > "$OUT" 2>&1 && echo "identical" >> "$OUT"; g=$?
+check P14a 0 "identical" "native and interpreted baseline generation are byte-identical" "$g"
+printf 'def extraTool : Nat := 0\n' > "$WF/FlowtractTools/Extra.lean"
+(cd "$WF" && ftool scripts/PropertyCheck.lean) > "$OUT" 2>&1; g=$?
+check N14a 2 "differ from the native list" "a tools module outside the native list: no silent fallback" "$g"
+rm "$WF/FlowtractTools/Extra.lean"
+cp "$WF/FlowtractTools/Fingerprint.lean" "$TMP/Fingerprint.bak"
+sed -i 's/^def serStr (s : String) : String := s!"{s.utf8ByteSize}:{s}"$/def serStr (s : String) : String := s!"{s.utf8ByteSize};{s}"/' "$WF/FlowtractTools/Fingerprint.lean"
+grep -q 'utf8ByteSize};{s}' "$WF/FlowtractTools/Fingerprint.lean" || echo "    (tooling edit not applied)"
+g=$(pc "$B0"); check N14b 1 "FAILED" "a changed tooling source is rebuilt natively before use (no stale native code)" "$g"
+cp "$TMP/Fingerprint.bak" "$WF/FlowtractTools/Fingerprint.lean"; build
+
+echo "== F0.1 OPT-01 frozen copies: faithful to their Git source commits and minimal (scripts/FrozenCheck.sh)"
+fz() { (cd "$WF" && FLOWTRACT_GIT_REPO="$REPO" bash scripts/FrozenCheck.sh "$TMP/frozen") > "$OUT" 2>&1; echo $?; }
+g=$(fz); check P15 0 "FROZEN CHECK: PASS" "frozen copies identical to their source commits and minimal" "$g"
+cp "$WF/Flowtract/Regression/V03.lean" "$TMP/V03.bak"
+printf '\nnamespace Flowtract.V03\ndef tamperedExtra : Nat := 0\nend Flowtract.V03\n' >> "$WF/Flowtract/Regression/V03.lean"; build
+g=$(fz); check N15a 1 "Flowtract.tamperedExtra	MISSING" "a declaration absent from the source commit is rejected" "$g"
+grep -q "not minimal" "$OUT" || { echo "    (minimality not reported)"; FAILS=$((FAILS+1)); }
+cp "$TMP/V03.bak" "$WF/Flowtract/Regression/V03.lean"
+sed -i 's/^  a.kernelChecked && a.noSorryOrAdmit && a.onlyAllowedAxioms && a.independentRecheck$/  a.noSorryOrAdmit \&\& a.kernelChecked \&\& a.onlyAllowedAxioms \&\& a.independentRecheck/' "$WF/Flowtract/Regression/V03.lean"
+grep -q '^  a.noSorryOrAdmit && a.kernelChecked' "$WF/Flowtract/Regression/V03.lean" || echo "    (frozen edit not applied)"
+build; g=$(fz); check N15b 1 "Flowtract.Regression.V03 differs from 2d47d36" "a changed frozen definition (still elaborating) is rejected" "$g"
+cp "$TMP/V03.bak" "$WF/Flowtract/Regression/V03.lean"; build
+cp "$WF/regression/frozen.tsv" "$TMP/frozen.bak"; sed -i '/^Flowtract.Regression.V05/d' "$WF/regression/frozen.tsv"
+g=$(fz); check N15c 1 "manifest .* differs from frozen modules" "a frozen module missing from the manifest" "$g"
+cp "$TMP/frozen.bak" "$WF/regression/frozen.tsv"
+sed -i 's/^\(Flowtract.Regression.V04\tFlowtract.V04\t\).*/\12d47d36bf81908818909df82bb299f8526c6e114/' "$WF/regression/frozen.tsv"
+g=$(fz); check N15d 1 "Flowtract.Regression.V04 differs from 2d47d36" "a frozen module bound to the wrong source commit" "$g"
+cp "$TMP/frozen.bak" "$WF/regression/frozen.tsv"
 
 echo "== controls: $N cases, $FAILS failed"
 [ "$FAILS" = 0 ]

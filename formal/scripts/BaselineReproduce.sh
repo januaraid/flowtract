@@ -9,6 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.elan/bin:$PATH"
+source scripts/lib/ftool.sh
 REPO="$(git rev-parse --show-toplevel)"
 
 generate() { # <commit> <outFile> <tmp>
@@ -24,9 +25,14 @@ generate() { # <commit> <outFile> <tmp>
   rm -rf "$w/FlowtractTools"
   cp -r FlowtractTools FlowtractTools.lean lakefile.toml "$w/"
   cp scripts/PropertyBaseline.lean "$w/scripts/"
+  mkdir -p "$w/scripts/lib"; cp scripts/lib/ftool.sh "$w/scripts/lib/"
+  # trees before F0.1 have no regression library root: their Flowtract root imports it all
+  [ -f "$w/FlowtractRegression.lean" ] || printf 'import Flowtract
+' > "$w/FlowtractRegression.lean"
   # build cache only (lake rebuilds every module whose source differs)
   [ -d .lake ] && cp -r .lake "$w/.lake"
-  (cd "$w" && lake build Flowtract FlowtractTools >/dev/null && lake env lean scripts/PropertyBaseline.lean) > "$out"
+  # every library the generator imports is built here (a copied .lake must never be used stale)
+  (cd "$w" && lake build Flowtract FlowtractRegression FlowtractTools >/dev/null && ftool scripts/PropertyBaseline.lean) > "$out"
 }
 
 if [ "${1:-}" = "--generate" ]; then
