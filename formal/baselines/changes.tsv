@@ -1,1 +1,3 @@
-# id	kind(bridged|retired)	bridgeTheorem|approvalRef	reason
+# Change records against a registered baseline (append-only; F0-RV-02/03).
+# recordId	kind(bridged|retired)	baselineId	propertyId	newPropertyId|-	frozenTheorem|-	bridgeTheorem|-	maps|-	description	reason
+# maps: role:frozenConstant=constant separated by ";" with role in embed|inj|agree|replace

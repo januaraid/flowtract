@@ -1,3 +1,4 @@
+# bash formal/scripts/check.sh <tmp>  (2026-12-09, F0-RV-01..07 fixes; local paths removed)
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
@@ -5,19 +6,116 @@ Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
 == forbidden token scan (Flowtract/**/*.lean, Flowtract.lean)
 none
 == lake build (warningAsError = true)
-✔ [61/65] Built Flowtract.Obligations (775ms)
-✔ [63/65] Built Flowtract (379ms)
-Build completed successfully (65 jobs).
+Build completed successfully (71 jobs).
+== SHA-256 test vectors and serialization cases (F0-RV-04)
+sha256 vectors 5, mismatches 0
+serialization cases 12, unexpected 0
+== SHA-256 cross-check against the system sha256sum (padding boundaries, random bytes)
+sha256 cross-check: 13 files identical
 == axiom audit
-declarations checked: 5013, theorems: 1388, violations: 0
-== property preservation check (baseline: v0.6.tsv)
-baseline v0.6.tsv: unchanged 311, changed-with-record 0, new 10, violations 0
-== Rust obligation catalog check
-obligations 24, required refs 23, unregistered 0, status [(Flowtract.Obligations.Status.open, 24)]
+declarations checked: 5114, theorems: 1401, violations: 0
+== axiom audit negative control (sorry / native_decide / project axiom must be rejected)
+rejected (expected)
+== RV-01..16 / N-16 regression
+exit 0 (401 lines)
+== ledger history is append-only (F0-RV-01/03)
+formal/baselines/registry.tsv: 0 commits checked, append-only
+formal/baselines/approvals.tsv: 0 commits checked, append-only
+formal/baselines/changes.tsv: 1 commits checked, append-only
+formal/obligations/evidence.tsv: 0 commits checked, append-only
+== property preservation check (registry: active baseline, F0-RV-01..04)
+baseline v0.6 (311 entries, approval PENDING (bootstrap; subject sha256 49e3bc77a09911c9f8916aa30ab7a0b299d9096a711f4042389d7e96b387060e)): unchanged 311, bridged 0, retired 0, new 12, violations 0
+== baseline reproduction from the registered source commit (F0-RV-01)
+baseline v0.6: source commit 8529857021d136a6b772866ffc8109318aa09ff3
+  registered sha256   0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
+  file sha256         0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
+  regenerated sha256  0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
+  reproduction: OK (311 entries)
+== Rust obligation check (F0-RV-05..07)
+obligations 29, definitions [(registered, 28), (generated, 1271), (predicate, 60), (covered, 43), (type, 90), (exempt, 71)], unregistered 0, exemptions 71, evidence 0, status [(Flowtract.Obligations.Status.open, 29)], external obligations 5 (unverified), violations 0
 == leanchecker --fresh (kernel replay incl. imports)
 leanchecker exit 0
 == nanoda external type checker
-Checked 66295 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 66414 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
+== F0 controls after the fix (scripts/controls/run.sh)
+== F0-RV-01 baseline authenticity and completeness
+PASS P01a (exit 0): unapproved genesis is reported PENDING, never approved
+PASS P01b (exit 0): owner approval of the printed subject digest
+PASS N01a (exit 1): empty baseline file (header only)
+PASS N01b (exit 1): empty baseline with a matching rewritten registry entry
+PASS N01c (exit 1): one row deleted
+PASS N01d (exit 1): row deleted and registry digest/count updated consistently
+PASS N01e (exit 1): unapproved replacement (new chain head without approval)
+PASS P01e (exit 0): approved replacement becomes the active baseline
+PASS N01f (exit 1): fork of the baseline chain
+PASS N01g (exit 1): header (toolchain) tampered
+PASS N01h (exit 1): orphan approval line
+PASS N01i (exit 1): approval by a principal without the owner role
+PASS N01j (exit 1): duplicated approval without external reference
+== F0-RV-01 source-commit reproduction (real repository, commit 8529857)
+PASS P01r (exit 0): registered v0.6 reproduces from its source commit
+PASS N01r (exit 1): tampered statement digest with consistently updated registry digest
+== F0-RV-01/03 ledger history is append-only (temporary git repository)
+PASS P01l (exit 0): appending lines is accepted
+PASS N01l (exit 1): rewriting an approved line in history
+PASS N01m (exit 1): deleting a line in the working tree
+== F0-RV-02/03 typed bridges and bound approvals (fixture v1 -> v2)
+PASS N02x (exit 1): changed properties without records are violations
+PASS N02p (exit 1): valid bridges still need the owner's approval of the subject
+PASS P02 (exit 0): typed bridges with embedding, injectivity and agreements are accepted
+PASS N02a (exit 1): unrelated theorem that only mentions the frozen version (even if approved)
+PASS N02b (exit 1): missing agreement for a changed predicate
+PASS N02f (exit 1): extra (irrelevant) map entry
+PASS N02e (exit 1): adapter re-using the old semantics
+== F0-RV-03 approvals bound to target, old/new version, content and reason
+PASS N03b (exit 1): reason edited after approval
+PASS N03c (exit 1): change approved by a principal without the owner role
+PASS N03d (exit 1): approval of one record does not carry over to a re-labelled record
+PASS N03a (exit 1): retirement with a self-declared approval line (arbitrary digest)
+PASS P03 (exit 0): retirement with the owner's approval of the bound subject
+== F0-RV-02 weakened predicate and unfaithful frozen copy
+PASS N02c (exit 1): Valid weakened to True: only a one-way 'agreement' exists
+PASS N02d (exit 1): frozen copy that differs from the baselined old version
+== F0-RV-02 the pre-fix attack on a real property: weakened statement + unrelated bridge
+PASS N02g (exit 1): weakened real property with an unrelated bridge mentioning a frozen version (even if approved)
+== F0-RV-05 mechanical identification of Rust reference definitions
+PASS P05 (exit 0): every computable definition is registered, covered or exempted
+PASS N05a (exit 1): new computable definition without obligation
+PASS N05b (exit 1): exemption of a registered reference
+== F0-RV-06/07 formal proof evidence: artifact check and binding
+PASS P06 (exit 0): verified proof of the exact obligation statement, all bindings current
+PASS N06a (exit 1): nonexistent proof
+PASS N06b (exit 1): unrelated proof (True)
+PASS N06c (exit 1): proof of another obligation's statement
+PASS N06d (exit 1): implementation defined as the reference itself
+PASS N06e (exit 1): implementation not from the recorded translation artifact
+PASS N06f (exit 1): formal proof while a translation tool is unpinned
+PASS P06g (exit 0): differential test evidence is recorded as tested only, never proved
+PASS N07a (exit 0): Rust source changed: proof becomes stale
+PASS N07b (exit 0): translation artifact changed: proof becomes stale
+PASS N07c (exit 0): tool version changed: proof becomes stale
+PASS P06h (exit 0): restored artifacts: proved again
+PASS N07d (exit 0): reference definition changed: proof becomes stale
+== controls: 49 cases, 0 failed
+== F0 controls before the fix (scripts/controls/before.sh, commit f880af2)
+ACCEPTED-BEFORE B00 (exit 0): sanity: unmodified tree passes
+== F0-RV-01 (before)
+ACCEPTED-BEFORE B01a (exit 0): empty baseline accepted
+ACCEPTED-BEFORE B01b (exit 0): row deletion accepted (deleted property reported only as 'new')
+ACCEPTED-BEFORE B01c (exit 0): unapproved baseline replacement via ACTIVE accepted
+== F0-RV-02/03 (before)
+ACCEPTED-BEFORE B02 (exit 0): weakened property 'bridged' by an unrelated theorem that mentions V05
+ACCEPTED-BEFORE B03 (exit 0): retirement with the arbitrary approval string 'x'
+== F0-RV-04 (before)
+ACCEPTED-BEFORE B04 (exit 0): fingerprints were 64-bit FNV-1a (non-cryptographic)
+== F0-RV-05 (before)
+ACCEPTED-BEFORE B05 (exit 0): new computable definition without obligation is not detected
+== F0-RV-06/07 (before)
+ACCEPTED-BEFORE B06 (exit 0): self-declared formal proof without any proof artifact counts as proved
+ACCEPTED-BEFORE B07 (exit 0): evidence binds only the reference fingerprint (no Rust source, translation or tool fields: grep exit 1)
+== before: 10 cases, 0 unexpected
 == ALL CHECKS PASSED
+NOTE: active baseline approval is PENDING (owner must record the approval of the printed subject digest)
+exit 0

@@ -1,0 +1,3 @@
+# Approval ledger (append-only; F0-RV-01/03). Each line approves exactly one subject digest.
+# Approver authentication is the external obligation EXT-AUTH-01.
+# approvalId	approver	date(YYYY-MM-DD)	subjectKind(baseline|change)	subjectSha256	externalRef

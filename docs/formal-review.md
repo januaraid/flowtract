@@ -28,7 +28,7 @@
 ## 2. 環境と再現手順
 環境は v0.5 から変更なし（elan 4.5.0、Lean 4.36.0 / Lake 5.0.0、leanchecker・nanoda 0.4.17・lean4export 3.1.0、Rust 1.99.1 固定・製品コードなし）。
 ```
-bash formal/scripts/check.sh <tmpdir>                 # 禁止トークン→build→公理監査→leanchecker --fresh→nanoda
+bash formal/scripts/check.sh <tmpdir>                 # 禁止トークン→build→SHA-256/直列化検査→公理監査と負対照→RV 回帰→台帳の追記専用→性質維持→基準線の再生成照合→義務検査→leanchecker --fresh→nanoda→F0 対照（修正後・修正前）。F0 部分の詳細は completion-plan.md §8.2
 cd formal && lake env lean scripts/RVRegression.lean  # RV-01〜16・N-16 回帰定理と主要定理の文・依存公理
 cd formal && lake env lean scripts/AxiomAudit.lean    # 宣言ごとの依存公理
 ```

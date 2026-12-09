@@ -24,15 +24,47 @@ echo "none"
 echo "== lake build (warningAsError = true)"
 lake build Flowtract FlowtractTools
 
+echo "== SHA-256 test vectors and serialization cases (F0-RV-04)"
+lake env lean scripts/Sha256Test.lean
+lake env lean scripts/SerTest.lean
+echo "== SHA-256 cross-check against the system sha256sum (padding boundaries, random bytes)"
+mkdir -p "$TMP/hash"; : > "$TMP/hash/list"
+for n in 0 1 55 56 57 63 64 65 119 120 1000 65536 100003; do
+  head -c "$n" /dev/urandom > "$TMP/hash/r$n"; echo "$TMP/hash/r$n" >> "$TMP/hash/list"
+done
+if command -v cygpath >/dev/null 2>&1; then while read -r f; do cygpath -m "$f"; done < "$TMP/hash/list" > "$TMP/hash/list.w"; mv "$TMP/hash/list.w" "$TMP/hash/list"; HL="$(cygpath -m "$TMP/hash/list")"; else HL="$TMP/hash/list"; fi
+FLOWTRACT_HASH_LIST="$HL" lake env lean scripts/HashFiles.lean | tr -d '\r' | awk '{print $1}' > "$TMP/hash/lean.txt"
+while read -r f; do sha256sum "$f" | cut -d' ' -f1; done < "$TMP/hash/list" > "$TMP/hash/sys.txt"
+cmp "$TMP/hash/lean.txt" "$TMP/hash/sys.txt" && echo "sha256 cross-check: $(wc -l < "$TMP/hash/sys.txt") files identical"
+
 echo "== axiom audit"
 lake env lean scripts/AxiomAudit.lean | tail -1
+echo "== axiom audit negative control (sorry / native_decide / project axiom must be rejected)"
+cp scripts/NegativeControl.lean.txt NegControl.tmp.lean
+if lake env lean NegControl.tmp.lean > "$TMP/negcontrol.txt" 2>&1; then
+  rm -f NegControl.tmp.lean; echo "NEGATIVE CONTROL NOT REJECTED"; exit 1
+fi
+rm -f NegControl.tmp.lean; echo "rejected (expected)"
 
-echo "== property preservation check (baseline: $(cat baselines/ACTIVE))"
-lake env lean scripts/PropertyCheck.lean | grep -E "baseline " || true
-lake env lean scripts/PropertyCheck.lean > /dev/null
+echo "== RV-01..16 / N-16 regression"
+lake env lean scripts/RVRegression.lean > "$TMP/rv-regression.txt" 2>&1 || { tail -20 "$TMP/rv-regression.txt"; exit 1; }
+echo "exit 0 ($(grep -c "" "$TMP/rv-regression.txt") lines)"
 
-echo "== Rust obligation catalog check"
-lake env lean scripts/ObligationCheck.lean 2>&1 | grep -E "obligations [0-9]"
+echo "== ledger history is append-only (F0-RV-01/03)"
+bash scripts/LedgerHistory.sh
+
+echo "== property preservation check (registry: active baseline, F0-RV-01..04)"
+lake env lean scripts/PropertyCheck.lean > "$TMP/property-check.txt" 2>&1 || { cat "$TMP/property-check.txt"; exit 1; }
+grep -E "^baseline .*entries" "$TMP/property-check.txt"
+
+echo "== baseline reproduction from the registered source commit (F0-RV-01)"
+active_id() { grep -v '^#' baselines/registry.tsv | tr -d '\r' | awk -F'\t' '{ids[$1]=1; if ($8 != "-") sup[$8]=1} END {for (i in ids) if (!(i in sup)) print i}'; }
+ACTIVE_ID="$(active_id)"
+bash scripts/BaselineReproduce.sh "$ACTIVE_ID" "$TMP/repro"
+
+echo "== Rust obligation check (F0-RV-05..07)"
+lake env lean scripts/ObligationCheck.lean > "$TMP/obligation-check.txt" 2>&1 || { grep -v "^def" "$TMP/obligation-check.txt"; exit 1; }
+grep -E "obligations [0-9]" "$TMP/obligation-check.txt"
 
 echo "== leanchecker --fresh (kernel replay incl. imports)"
 lake env leanchecker --fresh Flowtract
@@ -50,4 +82,16 @@ NANODA="$PREFIX/bin/nanoda_bin"
 [ -x "$NANODA.exe" ] && NANODA="$NANODA.exe"
 "$NANODA" "$CFG"
 
+if [ "${FLOWTRACT_QUICK:-0}" != "1" ]; then
+  echo "== F0 controls after the fix (scripts/controls/run.sh)"
+  bash scripts/controls/run.sh "$TMP/controls" | tee "$TMP/controls.txt" | grep -E "^(PASS|FAIL|== )"
+  [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+  echo "== F0 controls before the fix (scripts/controls/before.sh, commit f880af2)"
+  bash scripts/controls/before.sh "$TMP/before" | tee "$TMP/before.txt" | grep -E "^(ACCEPTED-BEFORE|UNEXPECTED|== )"
+  [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+fi
+
 echo "== ALL CHECKS PASSED"
+grep -E "approval PENDING" "$TMP/property-check.txt" >/dev/null &&   echo "NOTE: active baseline approval is PENDING (owner must record the approval of the printed subject digest)"
+exit 0
+

@@ -1,0 +1,60 @@
+# formal: bash scripts/controls/run.sh <tmp>   (after the fix: P = accepted normal case, N = rejected case)
+== F0-RV-01 baseline authenticity and completeness
+PASS P01a (exit 0): unapproved genesis is reported PENDING, never approved
+PASS P01b (exit 0): owner approval of the printed subject digest
+PASS N01a (exit 1): empty baseline file (header only)
+PASS N01b (exit 1): empty baseline with a matching rewritten registry entry
+PASS N01c (exit 1): one row deleted
+PASS N01d (exit 1): row deleted and registry digest/count updated consistently
+PASS N01e (exit 1): unapproved replacement (new chain head without approval)
+PASS P01e (exit 0): approved replacement becomes the active baseline
+PASS N01f (exit 1): fork of the baseline chain
+PASS N01g (exit 1): header (toolchain) tampered
+PASS N01h (exit 1): orphan approval line
+PASS N01i (exit 1): approval by a principal without the owner role
+PASS N01j (exit 1): duplicated approval without external reference
+== F0-RV-01 source-commit reproduction (real repository, commit 8529857)
+PASS P01r (exit 0): registered v0.6 reproduces from its source commit
+PASS N01r (exit 1): tampered statement digest with consistently updated registry digest
+== F0-RV-01/03 ledger history is append-only (temporary git repository)
+PASS P01l (exit 0): appending lines is accepted
+PASS N01l (exit 1): rewriting an approved line in history
+PASS N01m (exit 1): deleting a line in the working tree
+== F0-RV-02/03 typed bridges and bound approvals (fixture v1 -> v2)
+PASS N02x (exit 1): changed properties without records are violations
+PASS N02p (exit 1): valid bridges still need the owner's approval of the subject
+PASS P02 (exit 0): typed bridges with embedding, injectivity and agreements are accepted
+PASS N02a (exit 1): unrelated theorem that only mentions the frozen version (even if approved)
+PASS N02b (exit 1): missing agreement for a changed predicate
+PASS N02f (exit 1): extra (irrelevant) map entry
+PASS N02e (exit 1): adapter re-using the old semantics
+== F0-RV-03 approvals bound to target, old/new version, content and reason
+PASS N03b (exit 1): reason edited after approval
+PASS N03c (exit 1): change approved by a principal without the owner role
+PASS N03d (exit 1): approval of one record does not carry over to a re-labelled record
+PASS N03a (exit 1): retirement with a self-declared approval line (arbitrary digest)
+PASS P03 (exit 0): retirement with the owner's approval of the bound subject
+== F0-RV-02 weakened predicate and unfaithful frozen copy
+PASS N02c (exit 1): Valid weakened to True: only a one-way 'agreement' exists
+PASS N02d (exit 1): frozen copy that differs from the baselined old version
+== F0-RV-02 the pre-fix attack on a real property: weakened statement + unrelated bridge
+PASS N02g (exit 1): weakened real property with an unrelated bridge mentioning a frozen version (even if approved)
+== F0-RV-05 mechanical identification of Rust reference definitions
+PASS P05 (exit 0): every computable definition is registered, covered or exempted
+PASS N05a (exit 1): new computable definition without obligation
+PASS N05b (exit 1): exemption of a registered reference
+== F0-RV-06/07 formal proof evidence: artifact check and binding
+PASS P06 (exit 0): verified proof of the exact obligation statement, all bindings current
+PASS N06a (exit 1): nonexistent proof
+PASS N06b (exit 1): unrelated proof (True)
+PASS N06c (exit 1): proof of another obligation's statement
+PASS N06d (exit 1): implementation defined as the reference itself
+PASS N06e (exit 1): implementation not from the recorded translation artifact
+PASS N06f (exit 1): formal proof while a translation tool is unpinned
+PASS P06g (exit 0): differential test evidence is recorded as tested only, never proved
+PASS N07a (exit 0): Rust source changed: proof becomes stale
+PASS N07b (exit 0): translation artifact changed: proof becomes stale
+PASS N07c (exit 0): tool version changed: proof becomes stale
+PASS P06h (exit 0): restored artifacts: proved again
+PASS N07d (exit 0): reference definition changed: proof becomes stale
+== controls: 49 cases, 0 failed

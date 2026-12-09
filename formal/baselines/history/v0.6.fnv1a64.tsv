@@ -1,0 +1,312 @@
+# flowtract property baseline; lean 4.36.0; columns: id statementFp dependencyFp axioms
+Flowtract.Assumption.check_complete	ec26895e12ad884c	53b4ff1f41b85fbe	propext
+Flowtract.Assumption.check_sound	daac5042ec8d2d56	53b4ff1f41b85fbe	propext
+Flowtract.Assumption.checks_establish	c2033109d91f8c35	74716ede1324451b	propext
+Flowtract.Assumption.isNull_leaf	eb2a9661746c2e77	f377f96cd54eb3dd	propext
+Flowtract.Assumption.runRows_all_drop	2c5367a8d191a34f	b360f2b44c015284	propext
+Flowtract.Assumption.runRows_eq_nil	b20bd5063b641d80	63bed048399bce5b	propext
+Flowtract.CheckersSound.attFail	add3860c1af046b4	2de8ab016186898c	Classical.choice,Quot.sound,propext
+Flowtract.CheckersSound.attPass	effdfb5a88dbbea9	2de8ab016186898c	Classical.choice,Quot.sound,propext
+Flowtract.CheckersSound.counterexample	216b9b2048133263	2de8ab016186898c	Classical.choice,Quot.sound,propext
+Flowtract.CheckersSound.dataFail	4f8d10e36f3b417e	2de8ab016186898c	Classical.choice,Quot.sound,propext
+Flowtract.CheckersSound.dataPass	5402eec07bfc6a17	2de8ab016186898c	Classical.choice,Quot.sound,propext
+Flowtract.CheckersSound.factors	a437a84eb7216d48	2de8ab016186898c	Classical.choice,Quot.sound,propext
+Flowtract.CheckersSound.kernel	193f76e165b0081e	2de8ab016186898c	Classical.choice,Quot.sound,propext
+Flowtract.CheckersSound.lib	8eb7331fb3f4b778	2de8ab016186898c	Classical.choice,Quot.sound,propext
+Flowtract.CheckersSound.resolve	42ec0e1b32b3c615	2de8ab016186898c	Classical.choice,Quot.sound,propext
+Flowtract.CheckersSound.satRefutation	2526db7faaefcd10	2de8ab016186898c	Classical.choice,Quot.sound,propext
+Flowtract.CheckersSound.satWitness	fcc98594086647f0	2de8ab016186898c	Classical.choice,Quot.sound,propext
+Flowtract.Core.Examples.alwaysFail_correct_without_success	a7f0fba319e42e61	f63d0b18572806f6	
+Flowtract.Core.Examples.alwaysFail_not_correct	617268b0c2498aba	212d83a6f0e26d28	
+Flowtract.Core.Examples.alwaysFail_not_total	f5af89c43ddbeb27	d3ab572011e69e3b	
+Flowtract.Core.Examples.alwaysFail_partial	9197533e8b280c7f	f471a628698d8794	
+Flowtract.Core.Examples.alwaysFail_successViolation	2b98ce5de1c1e900	5c09581d20b85fdd	
+Flowtract.Core.Examples.contradictory_unsat	313c4427c05b0bdd	ec9836f347533ad2	
+Flowtract.Core.Examples.contradictory_vacuous	bf028b532bf5067c	037fa01fffe8281a	
+Flowtract.Core.Examples.idContract_satisfiable	908be2f6429025fb	9dd7e0004d8a78da	
+Flowtract.Core.Examples.identity_correct	e64b57fb83a9ccf6	9860b113f4a260ab	
+Flowtract.Core.Examples.nondet_has_good_outcome	b5b8d846ef1d6e85	7732dae6107fe9a3	
+Flowtract.Core.Examples.nondet_not_partial	c2536131d5df1c38	6eb32b59a9a8c9c1	
+Flowtract.Core.Examples.nondet_postViolation	486ac09459d33f08	c651b3b634bca6d9	
+Flowtract.Core.Examples.zeroBug_correct_with_extra	e66ab14ccd966069	3fe95d34d863a321	propext
+Flowtract.Core.Examples.zeroBug_not_correct_approved	0b01d4c0e73a7c36	4e8d3341d78c16f4	
+Flowtract.CoverageGap.ofNat_ctorIdx	bc55afe72ee6753a	5f518f2788b23c66	
+Flowtract.Dependency.Facts.closureNodup	34f69c9177edd4ed	72fa985bf44d1f3a	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.Facts.disjoint	fc48632bed5cda01	72fa985bf44d1f3a	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.Facts.inS	b0eecd922e3ccf88	72fa985bf44d1f3a	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.Facts.namesNodup	341aca06b76362e8	72fa985bf44d1f3a	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.Facts.root	e1fbec17407c49f4	72fa985bf44d1f3a	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.NodeKind.ofNat_ctorIdx	0778b67ba941f5f6	0f9eaac9a6e8332a	
+Flowtract.Dependency.Path.brecOn	d5b8fc138dccc833	7f29428cb508fcb6	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.Reach.brecOn	d868c3067330b70a	1631ef5ee497a065	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.checkClosure_acyclic	41e4ad72333334ad	2bed13bdb40db0d8	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.checkClosure_acyclic.path_first_source	8e9527b8a0d6c651	87ce16249ea07351	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.checkClosure_closed	461aeb99bf4c410d	b7d3ce003c71e303	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.checkClosure_facts	62c90b08e20df9b2	1179418ded0ea408	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.checkClosure_refs	00221b1e58e456d1	ffe837ca2e31358a	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.checkClosure_unique_names	948725e460cfe3eb	42cf492125858db6	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.edge_from_S	489956d4f657dc46	82bae8ea103a5976	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.find?_name	a7edb3923654720c	c129ccbc6245b2f5	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.no_edge_from_source	24ebb1cf99a2a71f	8ec97dc36ce5bb18	Classical.choice,Quot.sound,propext
+Flowtract.Dependency.path_decreases	f1e209ace2a3cdb8	aa53aa1b5cd921df	Classical.choice,Quot.sound,propext
+Flowtract.GateSelection.ofNat_ctorIdx	1941f7a4a55a6e4a	a32a73c974553d39	
+Flowtract.GateValid.approved	16ac7684299dc1f4	611bf6426c0bf76b	Classical.choice,Quot.sound,propext
+Flowtract.GateValid.nonempty	63ff3df2355d925d	611bf6426c0bf76b	Classical.choice,Quot.sound,propext
+Flowtract.GateValid.obligations	f559317a589f5687	611bf6426c0bf76b	Classical.choice,Quot.sound,propext
+Flowtract.GateValid.preservation	5bb60d1f81fb1a27	611bf6426c0bf76b	Classical.choice,Quot.sound,propext
+Flowtract.GateValid.requirements	27614f32842f076d	611bf6426c0bf76b	Classical.choice,Quot.sound,propext
+Flowtract.GateValid.target	a5e4b028c7c9cc4b	611bf6426c0bf76b	Classical.choice,Quot.sound,propext
+Flowtract.GateValid.types	130d5e7996b9a476	611bf6426c0bf76b	Classical.choice,Quot.sound,propext
+Flowtract.GateValid.version	03f2195fae908dc7	611bf6426c0bf76b	Classical.choice,Quot.sound,propext
+Flowtract.GateValid.wellFormed	49a372d521b9a74b	611bf6426c0bf76b	Classical.choice,Quot.sound,propext
+Flowtract.GoalKind.ofNat_ctorIdx	35e21b36a429ab96	ff2bc0f89c94ea0f	
+Flowtract.Lifecycle.approved_stable	363cbfe476e9d999	36bcd3ec08f6fb62	propext
+Flowtract.Lifecycle.edit_invalidates	58281c162099fbeb	100bf9e60b9ccc17	propext
+Flowtract.Lifecycle.no_acceptance_without_human	dc68f66f6894c25e	2eb840edb8f65fee	propext
+Flowtract.Mode.ofNat_ctorIdx	816cba4e717afea2	8f21ddc385b5702f	
+Flowtract.ObligationKind.ofNat_ctorIdx	d86e646ff7b079ea	0fe7a577f6380abb	
+Flowtract.Pipeline.DbEq.refl	57d69cac18edd9c3	ee5d7f30e67d1b17	
+Flowtract.Pipeline.RunDag.brecOn	64edc2515541dc02	df530dc39abd9ef0	
+Flowtract.Pipeline.bagObs_permInv	b3de48393f4a4dcd	cb555537ded08d6b	Classical.choice,Quot.sound,propext
+Flowtract.Pipeline.conforms_of_dbEq	c26f2b9a4b190959	a6d7865940ac84fb	propext
+Flowtract.Pipeline.conforms_set	538da61ce6141c4d	8d1bcabeb1bef11e	Quot.sound,propext
+Flowtract.Pipeline.dagLowering_sound	d8d5d7ab8d428e97	a1898ea6606b6d46	Quot.sound,propext
+Flowtract.Pipeline.dagSem_mono	52b6479768305450	d5c1579c809f5ed2	
+Flowtract.Pipeline.dag_preservation_transfer	2a52c69f1ce414ab	20003725ee8a2d70	Quot.sound,propext
+Flowtract.Pipeline.dbEq_set	c8ee79c2ee2e59c0	a4dd275ceca2ce9c	Quot.sound,propext
+Flowtract.Pipeline.exactDag_cons	b7ef3940f3834e41	ea6a8cc07de15b20	Quot.sound,propext
+Flowtract.Pipeline.exactDag_det	05f0a7902d4e0143	58d02ab535412149	Quot.sound,propext
+Flowtract.Pipeline.exactDag_obs_det	732d8f05142d5da7	a68f146fd0f5761c	Quot.sound,propext
+Flowtract.Pipeline.exactDag_observed	5080c94cfb2d77b7	03cb54e101fedbaf	Quot.sound,propext
+Flowtract.Pipeline.exactDag_run	db2f17a30a0e8d6a	2b69869b31ae58a7	Quot.sound,propext
+Flowtract.Pipeline.filterMap_congr_mem	4889adc52e9e193a	9e209edcc5f547f7	Quot.sound,propext
+Flowtract.Pipeline.newDag_exact	1d4e7a901075d2cd	67f187841c5a7dc2	propext
+Flowtract.Pipeline.node_char	82a3e7950bfcdc58	b60bf2559b6b91e5	Quot.sound,propext
+Flowtract.Pipeline.oldDag_exact	82298ecf7506f7ae	be3b6fecb3583486	propext
+Flowtract.Pipeline.output_obs_eq	e0b9afd65ba85187	c0be925e1a9775d9	propext
+Flowtract.Pipeline.rowResult_col0	65e9c293a7673149	bc0cc7921b6ea244	propext
+Flowtract.Pipeline.runDag_lower	88a70e4494356599	8238496555d5b5b5	Quot.sound,propext
+Flowtract.Pipeline.runDag_mono	0ac2b32267b55915	d0d3dda681f8bcd4	
+Flowtract.Pipeline.stepExact_len	18edb477a8c229c9	2dbe632e9d747012	Quot.sound,propext
+Flowtract.Pipeline.stepExact_perm	a72a2567cc6899d2	7a03778285670025	propext
+Flowtract.Pipeline.twoStage_equiv	ccc1f5d6f777564b	f8047a3d43cf3cb6	Classical.choice,Quot.sound,propext
+Flowtract.Preserves.refines	6bbfa9e894cb1a25	28dcc3c80cb1dc5e	
+Flowtract.Regression.c₀_sound	3ab7ab5a682d3533	dbe39ef04183aa01	Classical.choice,Quot.sound,propext
+Flowtract.Regression.lib₀_assume_db₀	6542491b5a30a5a3	df2b9518297d3bee	propext
+Flowtract.Regression.lib₀_req_true	5e9b9ee5b81f4216	890cf3ee8fc423de	
+Flowtract.Regression.n16_after	4a7de1a82a20f6a7	9b91ba148e09595a	Classical.choice,Quot.sound,propext
+Flowtract.Regression.n16_before	4f5c8da79f517d06	c4d65c50d8c4e5de	Classical.choice,Quot.sound,propext
+Flowtract.Regression.relΔ_passes	1b236edffef13741	cd990bc3a188a51b	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rel₀_passes	d70351b437bdf5b3	63d616bbf49f3428	Classical.choice,Quot.sound,propext
+Flowtract.Regression.reqΔ_passes	4d295165207f2995	ade62da3dfd6468d	Classical.choice,Quot.sound,propext
+Flowtract.Regression.req₀_passes	2b676abf2815eb6f	6e445b6269222cb1	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv01_after	d6cb9afca5b800fe	024ed3e0b74f4320	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv01_after_complete	4d295165207f2995	ade62da3dfd6468d	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv01_before	3f31f4e9d213d8c0	a590b69ced802a40	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv01_equivalence	795d3591fe6c5912	5fc18b8a67ae24a4	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv02_after	bd3975f6005dccef	27717134548469ec	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv02_before	c9d1c11fd17b3eed	389f351881abaa79	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv03_after	bfd3d75c7898b443	71406f7d04d5ca1d	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv03_before	61a10d2c0cad283c	1712993c13ec9f50	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv04_after	0b3dec6e2aea5b25	1e4467a146bbff9e	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv04_before	fbf262c746e3a3ea	3bdbab5f27ae6af4	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv05_after	e9d41693373accce	1f507876e25b9f1c	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv05_before	594c5fe57614f4ec	b5fc58ce9ec7359b	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv06_after	eee91ebc09fb1551	15b7a175ab94ce9e	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv06_before	1d4e3e869f3cbcaf	7afc4acd7bf1a1af	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv07_after	d8cae8888655cf6f	f7c8dd227d93c160	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv07_before	691704061a058bd1	dc7f47f1b23ada68	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv07_conflict_unsound	78bf4848a4756c80	0aa2c2dd34d9fee6	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv08_after	3d47e8ebba0142fa	310f71c10e935559	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv08_before	775538a763281704	cf7a076c49ef86ee	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv08_release	2fc721a65c06d95e	61e2c7e3adf470ed	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv09_after	eedc0f7c546ce06c	aa87513246df3ae0	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv09_before	54db95a0d7427fde	1c1cf4fd8a2df09f	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv10_after_delta	a69e560735226cef	814b22e7c8d1973d	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv10_after_full	839040a279fc0510	79c09dfbed0e1a27	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv10_before	54db95a0d7427fde	1c1cf4fd8a2df09f	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv11_after	0a9f579857104354	fe2ebcca9d7bb3c4	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv11_before	8752848824dc0b20	cf7a076c49ef86ee	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv12_after	38b5749fb8b24bd6	500cc471b3ae3fd8	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv12_before	44b85fa71a7adc47	6f0b156c0e256a2c	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv12_pres_statement	7734e30ea303194c	f5f2e2c7894516f7	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv13_after	e0c1bbde4fba84eb	91b04c4ba416ceeb	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv13_before	29a14f3df2d7e4b2	cb21d022b41cca16	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv14_after	7507b8dce0360249	a9c693a0327898e4	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv14_before	4eb686b68461d5a9	cb21d022b41cca16	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv14_semantic	98d43f1aec279a93	4ec2bb89167216b2	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv15_after	9066712d0ee60460	a5c9c42467ad6ed5	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv15_before	18e7241352c23c55	1c484a1030d122fc	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv16_after	0e11acd2fd1a4484	bbc804fc348e2b52	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv16_before	997bc335d7daf5de	0624d9a44614559d	Classical.choice,Quot.sound,propext
+Flowtract.Regression.rv16_semantic	3dfd3e42d9878370	62b9d0bfd5fbcca0	Classical.choice,Quot.sound,propext
+Flowtract.ReleaseValid.confirmed	13f290024c500504	9e408d59c50f3b8f	Classical.choice,Quot.sound,propext
+Flowtract.ReleaseValid.policy	01039d3e113a9904	9e408d59c50f3b8f	Classical.choice,Quot.sound,propext
+Flowtract.ReleaseValid.proofGate	63e6c94a6e6dccc4	9e408d59c50f3b8f	Classical.choice,Quot.sound,propext
+Flowtract.ReleaseValid.snapshot	968d9b2832947672	9e408d59c50f3b8f	Classical.choice,Quot.sound,propext
+Flowtract.Repository.ChangeKind.ofNat_ctorIdx	e47a0b7b1e5978ce	5de3128f240d1be3	
+Flowtract.Repository.TransitionValid.applies	de7b1c1266978af0	7d165e150175491a	propext
+Flowtract.Repository.TransitionValid.coverNew	1fec6870ab9e0516	7d165e150175491a	propext
+Flowtract.Repository.TransitionValid.coverOld	9f82fda47ce2d054	7d165e150175491a	propext
+Flowtract.Repository.TransitionValid.logKeys	b29f2943949784ac	7d165e150175491a	propext
+Flowtract.Repository.TransitionValid.newKeys	c6b6853aaa3a1e1e	7d165e150175491a	propext
+Flowtract.Repository.TransitionValid.oldKeys	6cc257068da148d7	7d165e150175491a	propext
+Flowtract.Repository.changed_in_delta	db569c8e19fd60a2	32308dcc1071bd95	Quot.sound,propext
+Flowtract.Repository.checkTransition_iff	a7cca342a8576420	89b7f6bca0ac1b66	Classical.choice,Quot.sound,propext
+Flowtract.Repository.checkTransition_sound	93cd7e0b3b97ff98	aaf6c0c965de6880	Classical.choice,Quot.sound,propext
+Flowtract.Repository.delta_in_new	28598190b1490867	32308dcc1071bd95	Quot.sound,propext
+Flowtract.Repository.effectOk_iff	f2d8473bff1a684a	73b4ffc61aa1f4a1	Classical.choice,Quot.sound,propext
+Flowtract.Repository.foreign_record_rejected	5b77f751b0256815	dfa36d038871a340	propext
+Flowtract.Repository.ineffective_record_rejected	a47e1220bf499891	dfa36d038871a340	propext
+Flowtract.Repository.removal_requires_retire	fe09633f99d41b48	7d165e150175491a	propext
+Flowtract.SatResult.ofNat_ctorIdx	84a0388d81b74aaa	8976d2b44f198747	
+Flowtract.Sql.Cond.brecOn.eq	e17c489e0bf69fa5	27dcde38e92a6ccf	
+Flowtract.Sql.Examples.all_lenient	538b8175e0de6dd4	60ce97235212e0d2	propext
+Flowtract.Sql.Examples.all_strict	c889c9ca8e9c5adc	33032eb65b748ff5	propext
+Flowtract.Sql.Examples.badLower_unsound	1c37d00b5ca8dcd1	0d34d4af5f1090c0	propext
+Flowtract.Sql.Examples.bag_any_order	aa12cba25632c70b	724138cad51d8420	propext
+Flowtract.Sql.Examples.bag_multiplicity_matters	576f8e96056fa533	724138cad51d8420	propext
+Flowtract.Sql.Examples.overflow_fails	4a8c97a8153cc428	1b8028c004125f0e	propext
+Flowtract.Sql.Examples.overflow_lenient	c94b2f0cc55f96ce	8efe538f49834bf0	propext
+Flowtract.Sql.Examples.overflow_no_success	fb08e355bf8a3fca	1b8028c004125f0e	propext
+Flowtract.Sql.Examples.overflow_strict	2d134015ec12b4c6	6a9b6959bf08907f	propext
+Flowtract.Sql.Examples.short_lenient	e7318933b9c198a8	7e54db0bdd326cbd	propext
+Flowtract.Sql.Examples.short_may_fail	510b5d8e0052f29a	6483e74e15ddaa57	propext
+Flowtract.Sql.Examples.short_may_succeed	c00a398a50d3e87f	6483e74e15ddaa57	propext
+Flowtract.Sql.Examples.short_strict	394925b1cbb13b32	7a898a1a3d0c646e	propext
+Flowtract.Sql.Expr.brecOn.eq	05c7dedd8a5a2fcd	40f294dddc80a359	
+Flowtract.Sql.IR.CmpOp.ofNat_ctorIdx	3ec720e40b5aba66	4c8a727d7be49930	
+Flowtract.Sql.IR.IExpr.brecOn.eq	bb056cb602155b89	5040e79169e254b9	
+Flowtract.Sql.IR.IPred.brecOn.eq	d9f242ac5f6d2931	620e6852f49ff074	
+Flowtract.Sql.Query.exactB_iff	dd8efd8c8e5ae4a5	eee6cbc02cfc0f83	Quot.sound,propext
+Flowtract.Sql.SqlError.ofNat_ctorIdx	2cf0a82df773aac2	eb938b5b32a4aa06	
+Flowtract.Sql.Truth.ofNat_ctorIdx	2335ebcae566611a	764db41b450d4adb	
+Flowtract.Sql.cmp_leaf	cdf1b65715c7069c	e9ae3c01edcda8e9	propext
+Flowtract.Sql.cond_ok	5a125a06b25fd7bf	7c09b9e508909cd6	Quot.sound,propext
+Flowtract.Sql.evalSelect_length	0927518a55c91edc	b766de78bc2c4d3f	propext
+Flowtract.Sql.exact_deterministic	1504542531db2da1	302cf1799c7a9239	Quot.sound,propext
+Flowtract.Sql.exact_obs_deterministic	e01d8d638174b414	97f851ccbafa619f	Classical.choice,Quot.sound,propext
+Flowtract.Sql.exact_sem	25eff6be87da33b3	a78913ff2884f6a5	Quot.sound,propext
+Flowtract.Sql.expr_fails_false	04f33cdc000c2001	434fc1549b8655e5	Quot.sound,propext
+Flowtract.Sql.expr_ok	c80e08493b417882	89fde47c2f239f7a	Quot.sound,propext
+Flowtract.Sql.lowerC_anyErr	87491d02bfdfb9ad	10a0eb2fb8828488	propext
+Flowtract.Sql.lowerC_lenient	4072ebf187568b85	b1f5e5a649a35592	propext
+Flowtract.Sql.lowerC_strict	5854f931e2e9ff6d	cd2a5b342fd96650	propext
+Flowtract.Sql.lowerCore_sound	8154f156bb3f439d	21e0f7942d018544	Quot.sound,propext
+Flowtract.Sql.lowerE_errs	04f74c35f60755a2	ffaf1ebe20ed2dfb	propext
+Flowtract.Sql.lowerE_eval	feda03cf51e01148	337e02481fdf1a97	propext
+Flowtract.Sql.lowerL_errs	873758e514563077	d1c66fcbfa1338fc	Quot.sound,propext
+Flowtract.Sql.lowerL_project	9660142a60584991	4a92543f740eabe7	propext
+Flowtract.Sql.lowerQ_sound	987cae62ef020757	ce4238f30e9984df	Quot.sound,propext
+Flowtract.Sql.rowResult_length	2e84210fb4bc04f4	68801e92caf0988d	propext
+Flowtract.Sql.rows_eq	9c9bdaabea3d3469	4cd78e26c1249c2c	propext
+Flowtract.Sql.runRows_congr	d9cbc190c847d7d9	b360f2b44c015284	Quot.sound,propext
+Flowtract.Sql.runRows_eq_filterMap	bfbbc588eff462f9	b8c56ae42cc97824	propext
+Flowtract.Sql.runRows_ok	4050e77b944f17c3	1cc2ceed7a81794d	propext
+Flowtract.Sql.select_ok	79139fc977a58d4a	0bdd4ddc3c256f6a	Quot.sound,propext
+Flowtract.Sql.sql_preservation_transfer	0cd2ca0b8f78af2d	7e4b1b169a1c1d7d	Classical.choice,Quot.sound,propext
+Flowtract.Sql.toOpt_eq_some	6378440eca15d5c6	65327569582b0886	propext
+Flowtract.Sql.truthToOB_and	1f800252fa8367d2	4728869695a4dcc6	propext
+Flowtract.Sql.truthToOB_not	db3123b0f85025da	3ded28b74cbb62b1	
+Flowtract.Sql.truthToOB_or	a61a0d2a8d4281ea	111d58e273a876bf	propext
+Flowtract.Verdict.ofNat_ctorIdx	268d10368f5190e2	50572df145358ea3	
+Flowtract.approvalOk_iff	13da9589e30e52b1	dfdb7f3cf83b7285	Quot.sound,propext
+Flowtract.approval_invalid_of_change	3bbe4e9c60f88fd4	b9516af024f6e7d3	
+Flowtract.approved_unwitnessed_not_accepted	0fd67882472556df	b8178a84824f5f8c	propext
+Flowtract.asDenote_mono	5e5a3e041a217952	52bd02bdb7d298d0	
+Flowtract.baseline_bug	020093fd851fb949	99bd8e2be8e7485b	
+Flowtract.baseline_mismatch_rejected	8965927ed2405670	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.ciDecision_sound	6af19ebef044f29d	2273746da69c2290	Classical.choice,Quot.sound,propext
+Flowtract.classify_conditional_iff	c106a512ff8b46d1	3f767330d94a6004	propext
+Flowtract.classify_proved_iff	b71eb3f8d485d86c	d38c7c16f26342f9	Quot.sound,propext
+Flowtract.classify_refuted_iff	e3eae9d6fc57e655	3f767330d94a6004	propext
+Flowtract.closure_change_blocks_reuse	7a17d20e7b9f6460	afa1a43cdd64a471	Classical.choice,Quot.sound,propext
+Flowtract.confirmedBy_iff	36c8143e5ba1dd57	c77c6612e42b009a	Quot.sound,propext
+Flowtract.conflict_implies_unsound	63052441923f60ac	27d63dc5d0cb2912	Classical.choice,Quot.sound,propext
+Flowtract.conflicting_check_rejected	cc228bbb7c19408e	41078c0c81406c4a	Classical.choice,Quot.sound,propext
+Flowtract.conflicting_evidence_rejected	021b1f0aab08983e	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.contradiction_invalid	c675c359cf2db606	480211f7c7739e42	propext
+Flowtract.correct_no_postViolation	95f4468b991bd174	22eab293afc891cd	Classical.choice,Quot.sound,propext
+Flowtract.correct_of_stronger_assumptions	fbb14a6538bb4aff	6f3350f6d9fbd3bb	
+Flowtract.coverage_transfer	7de6642116e5fe73	fd343337a302b4b8	Classical.choice,Quot.sound,propext
+Flowtract.delta_not_full	c1886e832ecbfec3	3fdfb6aa27db4281	propext
+Flowtract.denote_weaken	136cada9b11f67a2	654e4e8cd90d8e84	Classical.choice,Quot.sound,propext
+Flowtract.duplicate_keys_rejected	9fba80bbc53ea5e9	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.empty_rejected	4a9cf2992272883d	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.endToEnd_partial	279691d5ce917bac	3bca5386384495a7	
+Flowtract.endToEnd_sql	e83ca951f8345ed4	4e5cf4a9a93742ef	Quot.sound,propext
+Flowtract.endToEnd_total	8e2e3fb8865281fc	a6a99b6b94f0b6e2	
+Flowtract.exactOk_iff	ac93913a8f3b54d9	5af7951e9a06c2f8	Quot.sound,propext
+Flowtract.gate_baseline_sound	3c016f05e582b16b	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.gate_complete	c39865a6624cbbcc	2cbe6bd3dd7f22d5	Classical.choice,Quot.sound,propext
+Flowtract.gate_delta_complete	1ad82851d0bcc2cb	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.gate_full_complete	de9d10530aae86c8	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.gate_iff	ea88108c2576cd76	75d23048c7533187	Classical.choice,Quot.sound,propext
+Flowtract.gate_isSound	e49e16297340ba09	5c8cf0789175ff43	Classical.choice,Quot.sound,propext
+Flowtract.gate_real_preservation	facaab94523a8967	562839407bea0cf6	Classical.choice,Quot.sound,propext
+Flowtract.gate_semantic_sound	acb52bc913cdd3dc	25bafd5d47d81b0b	Classical.choice,Quot.sound,propext
+Flowtract.gate_sound	7102f5d560d5c29c	2cbe6bd3dd7f22d5	Classical.choice,Quot.sound,propext
+Flowtract.gate_version_sound	36b189cdb3145f55	9d92ff532476753d	Classical.choice,Quot.sound,propext
+Flowtract.genGoal_inj	12b56de8d98195c7	b3f516b7a84bb461	propext
+Flowtract.goalKind_inj	c0b5dad861890ce6	ebd3569d926a8e9f	propext
+Flowtract.incomplete_snapshot_rejected	1b04130c981d3290	41078c0c81406c4a	Classical.choice,Quot.sound,propext
+Flowtract.inexact_rejected	0d1ec2fb2960378a	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.intentional_change_not_full	d56840421e4c2eb0	2de0659cada038f7	propext
+Flowtract.intentional_change_preserved	070f10c5187b1d55	849210eb43a30ee2	
+Flowtract.mismatch_or_audit_failure_error	46fecfeb6eaed209	480211f7c7739e42	propext
+Flowtract.missing_baseline_rejected	c43cb29ccb6a18d7	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.missing_policy_rejected	5d3dbaa055676909	41078c0c81406c4a	Classical.choice,Quot.sound,propext
+Flowtract.missing_preservation_rejected	22efb00ff91876d6	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.modeReqOk_iff	5e4faa4130c3f1df	b1c7f265a8809e67	Classical.choice,Quot.sound,propext
+Flowtract.obsExact_of_conformance	1ba20760e9415161	b3767462d7cde4fa	
+Flowtract.obsExact_of_exact	9051ad93cfa751b3	59c3565c0168540f	
+Flowtract.observeWith_proved	0ca0a7dd3a9f5b8b	96f7d392b4fb34ba	Classical.choice,Quot.sound,propext
+Flowtract.observeWith_refuted	b2d92573cc607c00	96f7d392b4fb34ba	Classical.choice,Quot.sound,propext
+Flowtract.one_sided_failure_not_preserved	85a83b3c05649d56	ef1200f43cc6a92b	
+Flowtract.overapprox_equiv_not_real	d1ae1e82945222a7	1fa4431793dc912a	propext
+Flowtract.partialCorrect_iff_no_postViolation	dc2faec0634eac95	eb798885aee7888a	Classical.choice,Quot.sound,propext
+Flowtract.partialCorrect_of_noSuccess	411e91486d3f04d2	efb84b09f9d86211	
+Flowtract.policyOk_iff	62e8677e45924b71	e47e12c434edbcc6	Classical.choice,Quot.sound,propext
+Flowtract.presDefOk_iff	731e3a05a59857a9	c9357403808fd2b7	Classical.choice,Quot.sound,propext
+Flowtract.presObs_permInv	8bb9967c2734146a	01011e92ec25a62c	Classical.choice,Quot.sound,propext
+Flowtract.pres_proved_semantics	fe5e5b67f51642d8	535537c70bbccd26	Classical.choice,Quot.sound,propext
+Flowtract.preservationOk_iff	843004cd2af736e8	8c711c8547392c5f	Classical.choice,Quot.sound,propext
+Flowtract.preservation_without_baseline_proof	fd96b09d687da18d	99bd8e2be8e7485b	
+Flowtract.preserves_real_of_exact	dd3af8757feb3a9b	1ffe6be2cad73f3d	
+Flowtract.preserves_real_of_obsExact	8cf9e67404db292a	ac7b8e6b97a854af	propext
+Flowtract.preserves_transfer_partial	0b8ee142a86addb9	e4ad7da0ed01348f	propext
+Flowtract.preserves_transfer_restrict_partial	ded3258c5c44dbe1	e4ad7da0ed01348f	propext
+Flowtract.preserves_transfer_restrict_total	46ec455366201054	914a12898e4a774d	
+Flowtract.preserves_transfer_total	e97435a66b340ee0	914a12898e4a774d	
+Flowtract.provedNoConflict_iff	2a20b1eeadb79bfe	c0f047f2a02f23c7	Quot.sound,propext
+Flowtract.proved_goal_generated	9c6e7bc6a00254cc	e7f98278010d4233	Classical.choice,Quot.sound,propext
+Flowtract.proved_semantics	e3e033d50ac1198c	27d63dc5d0cb2912	Classical.choice,Quot.sound,propext
+Flowtract.refines_model_of_conformance	f99dbe7c482cbadb	28dcc3c80cb1dc5e	
+Flowtract.refines_not_preserves	5231038b6803d761	a23c3b021d7645bf	propext
+Flowtract.releaseGate_iff	e6891e7c4b98420c	5cd626baa536b215	Classical.choice,Quot.sound,propext
+Flowtract.releaseGate_semantic_sound	d0926f4fcc1aff11	d0a290e2b8ec578f	Classical.choice,Quot.sound,propext
+Flowtract.releaseGate_sound	8d962870f8dba7d6	551ed8ddacbb8e8d	Classical.choice,Quot.sound,propext
+Flowtract.replacement_sound_partial	4ace80ef14f84670	b01845610af1832d	
+Flowtract.replacement_sound_total	362f7f0281a2e865	10bf84f3bf4dfad5	propext
+Flowtract.reqTypeOk_iff	a7e1eb5b0b71c117	0cda5bc50a9348f3	Classical.choice,Quot.sound,propext
+Flowtract.requirementsOk_iff	2a1498658c84cff8	f65d3c9d91689d2b	Classical.choice,Quot.sound,propext
+Flowtract.reusable_sound	865494a8ef287863	ee976312944aa3c2	Classical.choice,Quot.sound,propext
+Flowtract.sameSet.congr_simp	0eca30b47d695ec1	703063947b7da815	Quot.sound
+Flowtract.sameSet_iff	5630d95f3b596d4d	c169d26e0f27c6b2	Quot.sound,propext
+Flowtract.satResult_witnessed	35ed4395c94b41a4	a761c8c6e3154e4b	propext
+Flowtract.search_failure_unknown	aef4884d51ede212	480211f7c7739e42	
+Flowtract.semantics_change_blocks_reuse	8bea476e92d43257	b39dbcc0013a4660	Classical.choice,Quot.sound,propext
+Flowtract.snapshotOk_iff	425e889f96e7b4d5	682b5dc6c30fc973	Classical.choice,Quot.sound,propext
+Flowtract.substitution_error	e03648b602cfc6a6	dcf237bdab85dc2d	Classical.choice,Quot.sound,propext
+Flowtract.substitution_rejected	b240d4d05c7015ee	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.totalSuccess_iff_no_successViolation	b3cc9c03c8bdb81e	2939581cdc4d2c54	Classical.choice,Quot.sound,propext
+Flowtract.type_mismatch_rejected	24b01ccd5da2eb98	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.typesOk_iff	d1a9f366206a0a30	ddb3ec914a6b1792	Classical.choice,Quot.sound,propext
+Flowtract.unapproved_assumption_not_proved	6bd75b9fd2278eac	b8178a84824f5f8c	Quot.sound,propext
+Flowtract.unapproved_rejected	29c0af2dc6cccb6d	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.unattested_residual_rejected	52fff1b0b031eae4	41078c0c81406c4a	Classical.choice,Quot.sound,propext
+Flowtract.unsupported_config_rejected	344512d6a7cb8ca3	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.unsupported_kind_rejected	b41b59ff10d50df2	e42b5f9d6e7160b1	Classical.choice,Quot.sound,propext
+Flowtract.vacuous_of_unsatisfiable	d28ab605ce0b5b8e	53bcfec7e6dbc189	
+Flowtract.versionOk_iff	b3c087ce2b6e246e	6b6966db87663eb7	Classical.choice,Quot.sound,propext
+Flowtract.withinApproved_sub	b59237706a16c528	5ab2c78f0845e90f	Classical.choice,Quot.sound,propext

@@ -1,0 +1,17 @@
+# formal: bash scripts/controls/before.sh <tmp>   (same attacks on the F0 tooling of f880af2; expected ACCEPTED-BEFORE)
+ACCEPTED-BEFORE B00 (exit 0): sanity: unmodified tree passes
+== F0-RV-01 (before)
+ACCEPTED-BEFORE B01a (exit 0): empty baseline accepted
+ACCEPTED-BEFORE B01b (exit 0): row deletion accepted (deleted property reported only as 'new')
+ACCEPTED-BEFORE B01c (exit 0): unapproved baseline replacement via ACTIVE accepted
+== F0-RV-02/03 (before)
+ACCEPTED-BEFORE B02 (exit 0): weakened property 'bridged' by an unrelated theorem that mentions V05
+ACCEPTED-BEFORE B03 (exit 0): retirement with the arbitrary approval string 'x'
+== F0-RV-04 (before)
+ACCEPTED-BEFORE B04 (exit 0): fingerprints were 64-bit FNV-1a (non-cryptographic)
+== F0-RV-05 (before)
+ACCEPTED-BEFORE B05 (exit 0): new computable definition without obligation is not detected
+== F0-RV-06/07 (before)
+ACCEPTED-BEFORE B06 (exit 0): self-declared formal proof without any proof artifact counts as proved
+ACCEPTED-BEFORE B07 (exit 0): evidence binds only the reference fingerprint (no Rust source, translation or tool fields: grep exit 1)
+== before: 10 cases, 0 unexpected

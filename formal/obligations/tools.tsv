@@ -1,0 +1,5 @@
+# Tool pins for obligation evidence (F0-RV-07). "-" = not pinned yet (formal proofs are then rejected).
+lean	4.36.0
+rustc	1.99.1
+charon	-
+aeneas	-
