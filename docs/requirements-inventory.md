@@ -42,6 +42,8 @@
 | G-8 | 証跡・報告に要件コミット `reqCommit` が束縛されていない（承認 `Approval` 経由のみ） | REQ-44, 14 |
 | G-9 | v0.6 の Gate 改訂で、v0.5 にあった一般拒否定理8件が削除されたまま（`altered_spec_rejected`, `closure_mismatch_rejected`, `missing_graph_rejected`, `exclusion_rejected`, `invalid_preservation_rejected`, `missing_preservation_statement_rejected`, `preservation_assumption_unchecked_rejected`, `stale_rejected`）。条件自体は `gate_iff`・`releaseGate_iff` と回帰例で保たれているが、一般定理としては失われた（`closureOk_iff`・`gate_closure_sound` は `versionOk_iff`・`gate_version_sound` に包含） | REQ-04, 06, 24, 35, 10, 15 |
 
+**2026-12-10 追記:** G-9 の一般拒否定理 8 件は `formal/Flowtract/GateRejections.lean` で現行定義の上に復元した。G-1〜G-5・G-8 は F1（中断中）。
+
 ## 3. REQ-01〜44
 ### REQ-01 要件草案を自然言語から Lean へ変換
 ① 原文・命題・定義・量化・前提・例が対応付く。② 該当なし（生成後の `PropSpec`・`ReqLib`・`Goal.denote` は変換**後**の受け皿）。③ なし。④ —。⑤ 対応付けの**受理条件**: 原文の各条項に対応する命題・前提・定義があること（網羅性）、正例が命題を満たし反例が命題を満たさないこと（例の整合性。Lean で機械検査できる）、量化と前提の明示、空虚性の検査（承認前提の充足可能性。既存の `satDenote` で表現可能）。⑥ 全部。⑦ 原文の意味と命題の一致そのものは人間の判断（形式化不能）。⑧ 受理条件の判定器（Rust）が Lean 仕様を精緻化すること。⑨ 要件責任者による意味の確認、AI 変換の品質評価。⑩ **U（受理条件）+ X（意味の一致）**。
@@ -214,7 +216,7 @@
 | D07 | 自然言語と Lean を正本対として保存、判定は承認済み Lean、任意の Lean 実行コードを信頼しない | `Goal.denote`（承認済みライブラリ）、監査 | P | **G-2**（自然言語の束縛）、非信頼 Lean の elaboration 時作用の禁止規則（REQ-30） |
 
 ## 6. RV-01〜16
-すべて回帰定理（`Regression.RV/RV2/RV3` の `rvNN_before/after`）と一般定理で機械検証済み。要件側の対応は §3・§4 のとおり。
+一般定理で機械検証済み（2026-12-10 の方針見直しで、例による回帰 `Regression.RV/RV2/RV3` は廃止し、一般定理に一本化した。現行の対応は `formal/Flowtract/Traceability.lean` の `findings` と `completion-plan.md` §9.3）。要件側の対応は §3・§4 のとおり。
 | ID | 一般定理 | 判定 |
 |---|---|---|
 | RV-01 | `missing_baseline_rejected`, `missing_preservation_rejected`, `preservationOk_iff` | C |

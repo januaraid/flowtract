@@ -1,15 +1,20 @@
 import Flowtract.Gate
 
 /-!
-# Flowtract.Regression.Fixtures — shared v0.6 fixtures
+# Flowtract.Examples.Fixtures — a small complete world in which the gates accept
 
-A small but complete world: a two-node pipeline `raw.orders → stg.orders → mart.sales`
-in the exact fragment, an approved library, a baseline version, a requirement
-repository, a release policy, and a checker set `c₀` that is **proved sound**
-(`c₀_sound`) for the interpretation `σ₀`. Used by `RV`, `RV2`, `RV3`.
+A two-node pipeline `raw.orders → stg.orders → mart.sales` in the exact fragment, an
+approved library, a baseline version, a requirement repository, a release policy, and a
+checker set `c₀` that is **proved sound** (`c₀_sound`) for the interpretation `σ₀`.
+
+Purpose: **non-vacuity** of the gate theorems. The general theorems of `Flowtract.Gate`
+are implications from "the gate accepts"; `gates_satisfiable` shows that their hypotheses
+can hold together (sound checkers and accepted requests in full and delta mode, proof
+gate and release gate). Rejections are covered by general theorems
+(`Flowtract.Gate`, `Flowtract.GateRejections`), not by examples.
 -/
 
-namespace Flowtract.Regression
+namespace Flowtract.Examples
 
 open Flowtract Flowtract.Sql Flowtract.Pipeline
 
@@ -278,4 +283,14 @@ def relΔ : ReleaseRequest :=
 
 theorem relΔ_passes : releaseGate c₀ relΔ = true := by decide
 
-end Flowtract.Regression
+/-- Non-vacuity: sound checkers exist for which the proof gate and the release gate accept
+a request, in full and in delta mode. -/
+theorem gates_satisfiable :
+    ∃ (σ : Interp) (c : Checkers), CheckersSound σ c ∧
+      (∃ rr : ReleaseRequest, rr.proof.spec.mode = .full ∧ gate c rr.proof = true ∧
+        releaseGate c rr = true) ∧
+      (∃ rr : ReleaseRequest, rr.proof.spec.mode = .delta ∧ gate c rr.proof = true ∧
+        releaseGate c rr = true) :=
+  ⟨σ₀, c₀, c₀_sound, ⟨rel₀, rfl, req₀_passes, rel₀_passes⟩, ⟨relΔ, rfl, reqΔ_passes, relΔ_passes⟩⟩
+
+end Flowtract.Examples

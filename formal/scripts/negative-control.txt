@@ -1,0 +1,4 @@
+theorem Flowtract.NegControl.bySorry : False := sorry
+theorem Flowtract.NegControl.byNative : 2 + 2 = 4 := by native_decide
+axiom Flowtract.NegControl.ax : False
+theorem Flowtract.NegControl.byAx : False := Flowtract.NegControl.ax

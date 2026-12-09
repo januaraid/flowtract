@@ -16,3 +16,6 @@ import Flowtract.TrustBoundary
 import Flowtract.Pipeline
 import Flowtract.Obligation
 import Flowtract.Obligations
+import Flowtract.GateRejections
+import Flowtract.Examples.Fixtures
+import Flowtract.Traceability

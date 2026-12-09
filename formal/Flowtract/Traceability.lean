@@ -1,0 +1,109 @@
+import Flowtract.GateRejections
+import Flowtract.Delta
+import Flowtract.Repository
+import Flowtract.Assumption
+import Flowtract.Lifecycle
+import Flowtract.TestReplacement
+import Flowtract.TrustBoundary
+import Flowtract.Pipeline
+import Flowtract.Sql.Exact
+import Flowtract.Core.Examples
+import Flowtract.Sql.Examples
+import Flowtract.Examples.Fixtures
+
+/-!
+# Flowtract.Traceability — requirements and the theorems that establish them
+
+The list of **required theorems** of the current specification, by requirement
+(`docs/requirements.md` v0.4, REQ-01 .. REQ-44) and by review finding. Every name is
+resolved when this file is compiled, so a renamed or deleted theorem breaks the build;
+`scripts/Audit.lean` additionally checks that each one is a theorem using allowed axioms
+only, and prints the table.
+
+`status` is the formalization status of the requirement (`docs/requirements-inventory.md`):
+`C` complete for the current scope, `P` partial, `D` definitions only, `U` not formalized
+yet (formalizable). A requirement with status `C` has at least one theorem; a `P`
+requirement without one has only definitions and structural facts so far.
+
+`findings` records, for each defect found by the independent reviews (RV-01 .. RV-16,
+N-05, N-16), the **general theorems** that exclude it. They replace the former
+example-based regression tests; the examples and the earlier specifications are in Git.
+-/
+
+namespace Flowtract.Traceability
+
+structure Entry where
+  id : String
+  status : String
+  theorems : List Lean.Name
+
+def requirements : List Entry := [
+  ⟨"REQ-01", "U", []⟩,
+  ⟨"REQ-02", "U", []⟩,
+  ⟨"REQ-03", "U", []⟩,
+  ⟨"REQ-04", "P", [``Flowtract.approval_invalid_of_change, ``Flowtract.approvalOk_iff, ``Flowtract.unapproved_rejected, ``Flowtract.Lifecycle.edit_invalidates, ``Flowtract.Lifecycle.approved_stable, ``Flowtract.Lifecycle.no_acceptance_without_human, ``Flowtract.altered_spec_rejected]⟩,
+  ⟨"REQ-05", "U", []⟩,
+  ⟨"REQ-06", "C", [``Flowtract.Dependency.checkClosure_closed, ``Flowtract.Dependency.checkClosure_acyclic, ``Flowtract.Dependency.checkClosure_refs, ``Flowtract.Dependency.checkClosure_unique_names, ``Flowtract.versionOk_iff, ``Flowtract.gate_version_sound, ``Flowtract.missing_graph_rejected, ``Flowtract.closure_mismatch_rejected]⟩,
+  ⟨"REQ-07", "C", [``Flowtract.Sql.lowerQ_sound, ``Flowtract.Pipeline.dagLowering_sound, ``Flowtract.Sql.Examples.badLower_unsound]⟩,
+  ⟨"REQ-08", "P", [``Flowtract.proved_semantics, ``Flowtract.proved_goal_generated, ``Flowtract.substitution_error, ``Flowtract.denote_weaken]⟩,
+  ⟨"REQ-09", "C", [``Flowtract.unapproved_assumption_not_proved, ``Flowtract.classify_conditional_iff, ``Flowtract.type_mismatch_rejected]⟩,
+  ⟨"REQ-10", "P", [``Flowtract.Assumption.check_sound, ``Flowtract.Assumption.check_complete, ``Flowtract.Assumption.checks_establish, ``Flowtract.snapshotOk_iff, ``Flowtract.incomplete_snapshot_rejected, ``Flowtract.conflicting_check_rejected, ``Flowtract.releaseGate_semantic_sound, ``Flowtract.preservation_assumption_unchecked_rejected]⟩,
+  ⟨"REQ-11", "P", [``Flowtract.partialCorrect_iff_no_postViolation, ``Flowtract.totalSuccess_iff_no_successViolation, ``Flowtract.classify_refuted_iff, ``Flowtract.conflict_implies_unsound]⟩,
+  ⟨"REQ-12", "C", [``Flowtract.contradiction_invalid, ``Flowtract.approved_unwitnessed_not_accepted, ``Flowtract.search_failure_unknown, ``Flowtract.mismatch_or_audit_failure_error]⟩,
+  ⟨"REQ-13", "C", [``Flowtract.mismatch_or_audit_failure_error]⟩,
+  ⟨"REQ-14", "P", [``Flowtract.reusable_sound, ``Flowtract.closure_change_blocks_reuse, ``Flowtract.semantics_change_blocks_reuse, ``Flowtract.stale_rejected]⟩,
+  ⟨"REQ-15", "P", [``Flowtract.reusable_sound, ``Flowtract.closure_change_blocks_reuse, ``Flowtract.semantics_change_blocks_reuse]⟩,
+  ⟨"REQ-16", "D", []⟩,
+  ⟨"REQ-17", "C", [``Flowtract.gate_iff, ``Flowtract.releaseGate_iff, ``Flowtract.ciDecision_sound, ``Flowtract.unattested_residual_rejected, ``Flowtract.missing_policy_rejected]⟩,
+  ⟨"REQ-18", "P", []⟩,
+  ⟨"REQ-19", "U", []⟩,
+  ⟨"REQ-20", "U", []⟩,
+  ⟨"REQ-21", "U", []⟩,
+  ⟨"REQ-22", "P", [``Flowtract.gate_iff]⟩,
+  ⟨"REQ-23", "C", [``Flowtract.partialCorrect_of_noSuccess, ``Flowtract.goalKind_inj]⟩,
+  ⟨"REQ-24", "C", [``Flowtract.empty_rejected, ``Flowtract.gate_full_complete, ``Flowtract.gate_delta_complete, ``Flowtract.exclusion_rejected, ``Flowtract.requirementsOk_iff]⟩,
+  ⟨"REQ-25", "C", [``Flowtract.vacuous_of_unsatisfiable, ``Flowtract.approved_unwitnessed_not_accepted, ``Flowtract.contradiction_invalid, ``Flowtract.proved_semantics]⟩,
+  ⟨"REQ-26", "C", [``Flowtract.gate_version_sound, ``Flowtract.unsupported_kind_rejected, ``Flowtract.unsupported_config_rejected]⟩,
+  ⟨"REQ-27", "P", [``Flowtract.replacement_sound_partial, ``Flowtract.replacement_sound_total]⟩,
+  ⟨"REQ-28", "P", [``Flowtract.search_failure_unknown]⟩,
+  ⟨"REQ-29", "C", [``Flowtract.proved_goal_generated, ``Flowtract.substitution_error, ``Flowtract.substitution_rejected]⟩,
+  ⟨"REQ-30", "U", []⟩,
+  ⟨"REQ-31", "P", [``Flowtract.Sql.lowerQ_sound]⟩,
+  ⟨"REQ-32", "P", [``Flowtract.Pipeline.exactDag_run, ``Flowtract.Pipeline.exactDag_det]⟩,
+  ⟨"REQ-33", "U", []⟩,
+  ⟨"REQ-34", "P", [``Flowtract.Sql.lowerQ_sound]⟩,
+  ⟨"REQ-35", "C", [``Flowtract.preservationOk_iff, ``Flowtract.modeReqOk_iff, ``Flowtract.gate_semantic_sound, ``Flowtract.gate_real_preservation, ``Flowtract.missing_preservation_statement_rejected, ``Flowtract.invalid_preservation_rejected, ``Flowtract.missing_preservation_rejected]⟩,
+  ⟨"REQ-36", "C", [``Flowtract.gate_baseline_sound, ``Flowtract.baseline_mismatch_rejected, ``Flowtract.missing_baseline_rejected]⟩,
+  ⟨"REQ-37", "C", [``Flowtract.Repository.changed_in_delta, ``Flowtract.Repository.delta_in_new, ``Flowtract.gate_delta_complete]⟩,
+  ⟨"REQ-38", "P", [``Flowtract.gate_real_preservation, ``Flowtract.Pipeline.twoStage_equiv]⟩,
+  ⟨"REQ-39", "P", [``Flowtract.intentional_change_preserved, ``Flowtract.intentional_change_not_full]⟩,
+  ⟨"REQ-40", "C", [``Flowtract.coverage_transfer, ``Flowtract.delta_not_full, ``Flowtract.preservation_without_baseline_proof]⟩,
+  ⟨"REQ-41", "D", []⟩,
+  ⟨"REQ-42", "P", [``Flowtract.reusable_sound, ``Flowtract.closure_change_blocks_reuse]⟩,
+  ⟨"REQ-43", "P", [``Flowtract.Repository.checkTransition_iff, ``Flowtract.Repository.removal_requires_retire, ``Flowtract.Repository.foreign_record_rejected, ``Flowtract.Repository.ineffective_record_rejected]⟩,
+  ⟨"REQ-44", "P", []⟩
+]
+
+def findings : List Entry := [
+  ⟨"RV-01: preservation is mandatory in delta / equivalence mode", "C", [``Flowtract.missing_baseline_rejected, ``Flowtract.missing_preservation_rejected, ``Flowtract.missing_preservation_statement_rejected, ``Flowtract.invalid_preservation_rejected, ``Flowtract.preservationOk_iff]⟩,
+  ⟨"RV-02: verdicts are recomputed from artifacts by checkers", "C", [``Flowtract.proved_semantics, ``Flowtract.observeWith_proved, ``Flowtract.stale_rejected, ``Flowtract.gate_semantic_sound]⟩,
+  ⟨"RV-03: satisfiability of the used set and of the approved set", "C", [``Flowtract.approved_unwitnessed_not_accepted, ``Flowtract.contradiction_invalid, ``Flowtract.unapproved_assumption_not_proved, ``Flowtract.classify_proved_iff, ``Flowtract.classify_conditional_iff]⟩,
+  ⟨"RV-04: change versus retirement of requirements", "C", [``Flowtract.Repository.removal_requires_retire, ``Flowtract.Repository.foreign_record_rejected, ``Flowtract.Repository.ineffective_record_rejected, ``Flowtract.Repository.checkTransition_iff]⟩,
+  ⟨"RV-05: over-approximation and equivalence", "C", [``Flowtract.overapprox_equiv_not_real, ``Flowtract.inexact_rejected, ``Flowtract.preserves_real_of_exact]⟩,
+  ⟨"RV-06: cycles, duplicates, ambiguous references, self-reference", "C", [``Flowtract.Dependency.checkClosure_acyclic, ``Flowtract.Dependency.checkClosure_unique_names, ``Flowtract.Dependency.checkClosure_refs, ``Flowtract.Dependency.checkClosure_closed, ``Flowtract.duplicate_keys_rejected]⟩,
+  ⟨"RV-07: conflicting evidence", "C", [``Flowtract.conflicting_evidence_rejected, ``Flowtract.conflicting_check_rejected, ``Flowtract.conflict_implies_unsound]⟩,
+  ⟨"RV-08: assumptions of the preservation proof", "C", [``Flowtract.pres_proved_semantics, ``Flowtract.invalid_preservation_rejected, ``Flowtract.preservation_assumption_unchecked_rejected, ``Flowtract.releaseGate_semantic_sound]⟩,
+  ⟨"RV-09: dependency closure bound to the identity", "C", [``Flowtract.gate_version_sound, ``Flowtract.closure_mismatch_rejected, ``Flowtract.missing_graph_rejected, ``Flowtract.versionOk_iff]⟩,
+  ⟨"RV-10: required set equals the active requirement set", "C", [``Flowtract.requirementsOk_iff, ``Flowtract.exclusion_rejected, ``Flowtract.gate_full_complete, ``Flowtract.gate_delta_complete]⟩,
+  ⟨"RV-11: release inputs are verified attestations", "C", [``Flowtract.unattested_residual_rejected, ``Flowtract.missing_policy_rejected, ``Flowtract.policyOk_iff, ``Flowtract.releaseGate_semantic_sound]⟩,
+  ⟨"N-05: the gates are sound and complete", "C", [``Flowtract.gate_iff, ``Flowtract.releaseGate_iff]⟩,
+  ⟨"RV-12: proof obligations are generated, not chosen", "C", [``Flowtract.proved_goal_generated, ``Flowtract.substitution_rejected, ``Flowtract.substitution_error, ``Flowtract.genGoal_inj, ``Flowtract.goalKind_inj, ``Flowtract.type_mismatch_rejected]⟩,
+  ⟨"RV-13: the baseline is a fully identified, registered version", "C", [``Flowtract.gate_baseline_sound, ``Flowtract.baseline_mismatch_rejected, ``Flowtract.missing_baseline_rejected]⟩,
+  ⟨"RV-14: exactness of whole DAGs", "C", [``Flowtract.inexact_rejected, ``Flowtract.exactOk_iff, ``Flowtract.gate_real_preservation]⟩,
+  ⟨"RV-15: execution modes", "C", [``Flowtract.unsupported_kind_rejected, ``Flowtract.unsupported_config_rejected]⟩,
+  ⟨"RV-16: what a delta pass does and does not guarantee", "C", [``Flowtract.coverage_transfer, ``Flowtract.preservation_without_baseline_proof, ``Flowtract.delta_not_full]⟩,
+  ⟨"N-16: snapshot identification and context binding", "C", [``Flowtract.incomplete_snapshot_rejected, ``Flowtract.snapshotOk_iff, ``Flowtract.releaseGate_semantic_sound]⟩,
+  ⟨"non-vacuity: the gate conditions are satisfiable with sound checkers", "C", [``Flowtract.Examples.gates_satisfiable]⟩
+]
+
+end Flowtract.Traceability

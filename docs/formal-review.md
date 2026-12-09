@@ -15,6 +15,7 @@
 | 2026-12-10 | A03 適用除外の追記・更新・失効方式 | オーナー | 追記専用台帳で同名の後の行が前の行を置き換え、置き換えた行は改めて承認を要する方式（F0.1）を承認。 |
 | 2026-12-10 | A04 ネイティブコンパイルによる検証高速化 | オーナー | 検証工具のネイティブ実行（毎回の phase でインタプリタと出力・終了コードを比較）を承認。 |
 | 2026-12-10 | F1 着手 | オーナー | F0・F0.1 の完了条件（311 性質・112 対照試験の維持、`verify.sh phase` exit 0、承認記録と証跡の更新、push）を満たした後、追加の着手承認なしに F1 へ進む。F1 の独立レビューゲートで停止し G0 には着手しない。 |
+| 2026-12-10 | 開発・検証方針の根本的な見直し | オーナー | 形式証明できる性質は形式証明で保証し、検証対象は現行の形式仕様（正本は一つ）、過去の仕様と検証結果は Git で管理する。独自の指紋・基準線・承認台帳・適用除外承認・凍結コピー・過去不具合の再現を廃止し、回帰は一般定理に置き換える。A01〜A04 の承認履歴は Git に残るが、対象の仕組みは廃止した。F1 は中断（未完了）。内容は `completion-plan.md` §9、承認記録は `docs/approvals.md`。整理後は独立レビュー待ち。 |
 
 ### 0.1 A01〜A04 の承認範囲（2026-12-10、オーナー指示）
 - A01〜A04 は**開発管理上の暫定承認**であり、形式仕様の内容そのものの最終承認ではない。
@@ -40,14 +41,11 @@
 ## 2. 環境と再現手順
 環境は v0.5 から変更なし（elan 4.5.0、Lean 4.36.0 / Lake 5.0.0、leanchecker・nanoda 0.4.17・lean4export 3.1.0、Rust 1.99.1 固定・製品コードなし）。
 ```
-bash formal/scripts/verify.sh daily|commit|phase <tmpdir>  # F0.1 の検証モード（範囲と終了ステータスは completion-plan.md §8.4.3）。phase = 全検査＋承認ゲート（フェーズ移行は exit 0）
-bash formal/scripts/check.sh <tmpdir>                 # 互換の入口: verify.sh phase を実行し、その終了コードをそのまま返す（承認待ちは exit 3。exit 0 にしない）。FLOWTRACT_QUICK=1 で daily
-bash formal/scripts/gate.sh technical|approved          # 0 合格 / 1 技術検査の失敗 / 3 承認待ち / 2 使い方の誤り（結果は scripts/lib/gate_eval.sh で厳格に評価）
-bash formal/scripts/FrozenCheck.sh <tmpdir>             # 凍結コピー V03〜V05 が生成元コミットと宣言ダイジェストで一致し、最小であること
-cd formal && lake env lean scripts/RVRegression.lean  # RV-01〜16・N-16 回帰定理と主要定理の文・依存公理
-cd formal && lake env lean scripts/AxiomAudit.lean    # 宣言ごとの依存公理
+cd formal && lake build                      # 開発中（増分ビルド）
+bash formal/scripts/verify.sh commit         # ビルド、禁止トークン、監査（公理・必須定理・対応表）、監査の負対照
+bash formal/scripts/verify.sh phase          # commit ＋ leanchecker --fresh ＋ nanoda（仕様全体）。exit 0 合格 / 1 失敗
 ```
-負対照: `formal/` で `scripts/NegativeControl.lean.txt` を `NegControl.tmp.lean` に一時コピーし `lake env lean NegControl.tmp.lean`（実行後削除）。
+検証工程は 2026-12-10 に簡素化した（`completion-plan.md` §9）。以前の手順（check.sh、gate.sh、FrozenCheck.sh、対照試験など）は廃止し、Git 履歴にある。
 
 ## 3. 変更内容（v0.5 → v0.6）
 | モジュール | 変更 |
@@ -125,16 +123,9 @@ v0.5（`docs/history/formal-review-v0.5.md` §6）から変わった行のみ。
 ## 10. 証跡（evidence/）
 | ファイル | コマンド | 結果 |
 |---|---|---|
-| check.txt | `bash formal/scripts/verify.sh phase <tmp>`（F0・F0.1 完了時、2026-12-10） | exit 0 = 技術検査はすべて合格・承認 111 件（A01・A02）記録済み。性質 311 件不変、対照 116 件合格（全段の所要時間と範囲を含む。詳細 completion-plan.md §8.5） |
-| axiom-audit.txt | `lake env lean scripts/AxiomAudit.lean` | exit 0、宣言4,880（定理1,360、自動生成補題含む）、違反0 |
-| axiom-audit-negative-control.txt | 負対照 | exit 1、`sorryAx`・native_decide 補助公理・独自公理を検出 |
-| rv-regression.txt | `lake env lean scripts/RVRegression.lean` | exit 0、RV-01〜16・N-16 の前後定理と主要定理の文・依存公理 |
-| leanchecker.txt / leanchecker-fresh.txt | `lake env leanchecker [--fresh] Flowtract` | exit 0 |
-| nanoda.txt | check.txt の nanoda 部分 | 66,138宣言、型検査エラー0 |
-| lean4lean.txt | v0.3 時点 | exit 1（既知課題、非ブロッキング） |
-| draft-compile.txt | `lean formal/draft/PipelineSpec.lean` | exit 0 |
+| verify-phase.txt | `bash formal/scripts/verify.sh phase`（2026-12-10、クリーンビルドから） | exit 0。宣言 2,361（定理 725）を監査して違反 0、必須定理の参照 173 件、nanoda 62,887 宣言で型検査エラー 0、leanchecker --fresh 合格 |
 
-代表定理の依存公理（`rv-regression.txt`）: すべて {propext, Classical.choice, Quot.sound} の部分集合。
+以前の証跡（v0.6 までの check.txt、対照試験、基準線の検査結果など）は Git 履歴にある。すべての定理の依存公理は {propext, Classical.choice, Quot.sound} の部分集合である（監査が違反 0 を確認）。
 
 ## 11. 次フェーズ提案
 1. 第4次レビューで技術レビュー完了の判定。

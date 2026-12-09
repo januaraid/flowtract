@@ -1,0 +1,150 @@
+# bash formal/scripts/verify.sh phase  (2026-12-10, after lake clean; exit 0). Earlier verification results are in Git history.
+== versions
+elan 4.5.0 (36ddaff58 2026-11-30)
+Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
+Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
+== build
+✔ [2/52] Built Flowtract.Core.Outcome (648ms)
+✔ [4/52] Built Flowtract.Sql.Value (648ms)
+✔ [6/52] Built Flowtract.Dependency (648ms)
+✔ [8/52] Built Flowtract.Verdict (686ms)
+✔ [10/52] Built Flowtract.Core.Examples (616ms)
+✔ [12/52] Built Flowtract.Sql.Source (639ms)
+✔ [14/52] Built Flowtract.Sql.IR (639ms)
+✔ [16/52] Built Flowtract.Delta (616ms)
+✔ [18/52] Built Flowtract.TestReplacement (616ms)
+✔ [20/52] Built Flowtract.Identity (724ms)
+✔ [22/52] Built Flowtract.Lifecycle (691ms)
+✔ [24/52] Built Flowtract.Repository (637ms)
+✔ [26/52] Built Flowtract.Sql.Lowering (845ms)
+✔ [28/52] Built Flowtract.Sql.Exact (812ms)
+✔ [30/52] Built Flowtract.Assumption (812ms)
+✔ [32/52] Built Flowtract.Sql.Examples (508ms)
+✔ [34/52] Built Flowtract.Pipeline (540ms)
+✔ [36/52] Built Flowtract.Obligation (426ms)
+✔ [38/52] Built Flowtract.Gate (1.2s)
+✔ [40/52] Built Flowtract.TrustBoundary (879ms)
+✔ [42/52] Built Flowtract.Obligations (878ms)
+✔ [44/52] Built Flowtract.GateRejections (878ms)
+✔ [46/52] Built Flowtract.Examples.Fixtures (913ms)
+✔ [48/52] Built Flowtract.Traceability (420ms)
+✔ [50/52] Built Flowtract (402ms)
+Build completed successfully (52 jobs).
+== forbidden-tokens
+none
+== audit
+== requirements (status: C complete, P partial, D definitions only, U not formalized)
+REQ-01	U	0 theorems
+REQ-02	U	0 theorems
+REQ-03	U	0 theorems
+REQ-04	P	7 theorems
+REQ-05	U	0 theorems
+REQ-06	C	8 theorems
+REQ-07	C	3 theorems
+REQ-08	P	4 theorems
+REQ-09	C	3 theorems
+REQ-10	P	8 theorems
+REQ-11	P	4 theorems
+REQ-12	C	4 theorems
+REQ-13	C	1 theorems
+REQ-14	P	4 theorems
+REQ-15	P	3 theorems
+REQ-16	D	0 theorems
+REQ-17	C	5 theorems
+REQ-18	P	0 theorems
+REQ-19	U	0 theorems
+REQ-20	U	0 theorems
+REQ-21	U	0 theorems
+REQ-22	P	1 theorems
+REQ-23	C	2 theorems
+REQ-24	C	5 theorems
+REQ-25	C	4 theorems
+REQ-26	C	3 theorems
+REQ-27	P	2 theorems
+REQ-28	P	1 theorems
+REQ-29	C	3 theorems
+REQ-30	U	0 theorems
+REQ-31	P	1 theorems
+REQ-32	P	2 theorems
+REQ-33	U	0 theorems
+REQ-34	P	1 theorems
+REQ-35	C	7 theorems
+REQ-36	C	3 theorems
+REQ-37	C	3 theorems
+REQ-38	P	2 theorems
+REQ-39	P	2 theorems
+REQ-40	C	3 theorems
+REQ-41	D	0 theorems
+REQ-42	P	2 theorems
+REQ-43	P	4 theorems
+REQ-44	P	0 theorems
+requirements: 44 (C 15, P 18, D 2, U 9)
+== review findings excluded by general theorems
+RV-01: preservation is mandatory in delta / equivalence mode	5 theorems
+RV-02: verdicts are recomputed from artifacts by checkers	4 theorems
+RV-03: satisfiability of the used set and of the approved set	5 theorems
+RV-04: change versus retirement of requirements	4 theorems
+RV-05: over-approximation and equivalence	3 theorems
+RV-06: cycles, duplicates, ambiguous references, self-reference	5 theorems
+RV-07: conflicting evidence	3 theorems
+RV-08: assumptions of the preservation proof	4 theorems
+RV-09: dependency closure bound to the identity	4 theorems
+RV-10: required set equals the active requirement set	4 theorems
+RV-11: release inputs are verified attestations	4 theorems
+N-05: the gates are sound and complete	2 theorems
+RV-12: proof obligations are generated, not chosen	6 theorems
+RV-13: the baseline is a fully identified, registered version	3 theorems
+RV-14: exactness of whole DAGs	3 theorems
+RV-15: execution modes	2 theorems
+RV-16: what a delta pass does and does not guarantee	3 theorems
+N-16: snapshot identification and context binding	3 theorems
+non-vacuity: the gate conditions are satisfiable with sound checkers	1 theorems
+== Rust proof obligations (open: no Rust implementation has been proved yet)
+OBL-GATE-001	gate::proof_gate	Flowtract.gate	open
+OBL-GATE-002	gate::release_gate	Flowtract.releaseGate	open
+OBL-GATE-003	gate::ci_decision	Flowtract.ciDecision	open
+OBL-VERDICT-004	verdict::kernel_checked	Flowtract.kernelChecked	open
+OBL-ASSUME-001	assumption::check_query	Flowtract.Assumption.Assumption.checkQuery	open
+OBL-LIFE-002	lifecycle::accepted	Flowtract.Lifecycle.instDecidableAccepted	open
+OBL-VERDICT-001	verdict::classify	Flowtract.classify	open
+OBL-VERDICT-002	verdict::observe	Flowtract.observeWith	open
+OBL-VERDICT-003	verdict::sat_result	Flowtract.satResult	open
+OBL-GOAL-001	goal::generate	Flowtract.genGoal	open
+OBL-GOAL-002	goal::generate_preservation	Flowtract.genPresGoal	open
+OBL-DAG-001	dag::check_closure	Flowtract.Dependency.checkClosure	open
+OBL-DAG-002	dag::closure_identity	Flowtract.Dependency.closureIdentity	open
+OBL-DAG-003	gate::version_ok	Flowtract.versionOk	open
+OBL-REQ-001	requirements::requirements_ok	Flowtract.requirementsOk	open
+OBL-REQ-002	requirements::check_transition	Flowtract.Repository.checkTransition	open
+OBL-REQ-003	requirements::delta_entries	Flowtract.Repository.deltaEntries	open
+OBL-LIFE-001	lifecycle::step	Flowtract.Lifecycle.step	open
+OBL-SQL-001	sql::lower_query	Flowtract.Sql.lowerQ	open
+OBL-SQL-002	sql::lower_dag	Flowtract.Pipeline.lowerDag	open
+OBL-SQL-003	sql::validate_lowering (alternative to OBL-SQL-001)	Flowtract.ValidatorSound	open
+OBL-SQL-004	sql::exact_dag	Flowtract.Pipeline.exactDag	open
+OBL-SQL-005	gate::exact_ok	Flowtract.exactOk	open
+OBL-SQL-006	pipeline::nodes	Flowtract.Pipeline.pipelineNodes	open
+OBL-DELTA-001	delta::coverage_gaps	Flowtract.coverageGaps	open
+OBL-REL-001	release::snapshot_ok	Flowtract.snapshotOk	open
+OBL-REL-002	release::check_relevant	Flowtract.checkRel	open
+OBL-REL-003	release::policy_ok	Flowtract.policyOk	open
+OBL-REUSE-001	evidence::reusable	Flowtract.reusable	open
+declarations checked: 2361, theorems: 725, required theorem references: 173, violations: 0
+== audit-selftest
+rejected with all four violations reported (expected)
+== leanchecker
+leanchecker --fresh Flowtract: exit 0
+== nanoda
+Checked 62887 declarations with no typechecker errors, 1 pretty printer errors: [
+    "Unable to print axioms",
+]
+== summary (phase)
+stage             result  exit  seconds
+versions          pass    0     0
+build             pass    0     6
+forbidden-tokens  pass    0     0
+audit             pass    0     2
+audit-selftest    pass    0     2
+leanchecker       pass    0     32
+nanoda            pass    0     36
+VERIFY phase: PASS (exit 0)

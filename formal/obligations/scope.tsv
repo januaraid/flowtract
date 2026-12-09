@@ -1,3 +1,0 @@
-# Scope of obligation evidence (F0-RV-11): all files under rustRoot are the Rust sources; translation modules live under translationRoot.
-rustRoot	rust
-translationRoot	formal/Translated

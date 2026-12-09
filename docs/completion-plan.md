@@ -8,6 +8,8 @@
 
 **レビュー記録（2026-12-09）:** 全要件棚卸し・GoogleSQL 棚卸し・統合補完計画の基本方針はオーナーが承認した。修正指摘 CP-01〜CP-08 と追加事項（GoogleSQL 未取得部分の追加調査、N-20・N-25・差分で引き継いだ既存要件固有の前提確認の明示）を §7 に反映した。反映後、F0 から形式仕様の補完を開始する。ビューワーの実装はその要件・設計レビュー後、製品本体のアーキテクチャ設計と Rust 実装は形式仕様の**最終承認**まで着手しない。形式化可能な全要件の形式化を原則とし、証明を成立させるための要件の弱体化は行わない。
 
+**方針変更（2026-12-10、オーナー指示「開発・検証方針の根本的な見直し」）:** 本書の §1 の 1・4、§2（性質維持の機械検証）、§3 の義務台帳・適用除外、§5 の 2・3、§8.1〜§8.5 が記述する仕組み（性質指紋、基準線、承認台帳、凍結コピー、回帰例、対照試験、検証モード daily/commit/phase の旧定義）は**廃止した**。現行の開発原則・検証工程・整理の記録は §9。§1〜§8 は経緯として残す（当時の成果物は Git 履歴にある）。段階 F1〜F6・G0〜G9 の内容と順序（§4）は変更していない。
+
 ## 1. 計画の原則
 1. **既存の証明済み性質の維持を機械検証する（§2）:** 定理名の存続だけでなく、性質（定理の主張）が新版でも成り立つことを、毎回の検証スイートで自動確認する。
 2. **Rust 証明義務は各補完と同時に定義する（§3）:** 形式仕様を補完するたびに、その仕様を実装する Rust 関数に課す義務を同じ段階で Lean の命題として登録する。F6 は最終の整合確認に限る。
@@ -492,3 +494,98 @@ daily は「変更部分と影響範囲」を、Lake の増分ビルド（変更
 注記: この phase 実行中に、F1 用の未取り込みファイル（`formal/Flowtract/GateRejections.lean` など、当時はどこからも読み込まれていない）を作業ツリーに作成した。ビルド・カーネル検査・指紋の各段はそれより前に完了しており、対照の作業コピーは段の開始時に取得される。F1 完了時の phase で全体を再検査する。
 
 これをもって F0・F0.1 を完了とし、F1 に着手する。
+
+## 9. 開発・検証方針の見直しと F0・F0.1 の整理（2026-12-10、独立レビュー待ち）
+オーナー指示「開発・検証方針の根本的な見直し」による。整理前は `186b0e0`。
+
+### 9.1 開発原則（現行）
+1. 形式証明できる性質は、テストではなく形式証明で保証する。
+2. 検証対象は現行の形式仕様であり、正本は `formal/Flowtract` の一つだけである。過去の仕様・変更履歴・過去の検証結果は Git で管理する。
+3. 不具合の再発防止は一般定理で行う。一般定理が保証する性質にテストを重ねない。
+4. テストは、形式証明の対象外にある信頼境界に限り、最小限にする。
+5. 検証基盤を複雑にしない。Git と Lean の機能を使い、独自の管理機構を作らない。
+6. 現行の命題は最終承認された仕様ではない。誤った仕様は修正する。変更された命題と定義をレビュー対象として示し、意味的な妥当性の最終承認はビューワーを使うオーナーレビューで行う。
+7. 橋渡し定理は、意味保存そのものが現行要件である場合（例: SQL から IR への lowering、差分検証の保存）に限る。
+8. 以上は Flowtract 自身の開発管理の原則である。製品機能（証拠の束縛、業務要件の承認、差分検証、リリースゲートなど）は要件であり、削除していない。
+
+### 9.2 廃止・簡素化・維持した機構
+| 機構（整理前） | 判断 | 理由と現行の姿 |
+|---|---|---|
+| 性質指紋（`FlowtractTools/Fingerprint.lean`、`PropertyBaseline`・`PropertyCheck`、SHA-256 と直列化の独自実装とそのテスト） | 廃止 | 命題と定義の変更は Git の差分で分かる。変更の妥当性は機械ではなくレビューで判断する方針になった。定理の存続は Lean のビルドが保証する（`Traceability.lean` が名前を参照する） |
+| 基準線登録簿（`baselines/registry.tsv`・`v0.6.tsv`・`changes.tsv`、`BaselineReproduce.sh`） | 廃止 | 版はコミット SHA（必要ならタグ）で識別する |
+| 承認台帳（`baselines/approvals.tsv`、`LedgerHistory.sh`、承認ゲート `gate.sh`・`gate_eval.sh`、exit 3） | 簡素化 | コミット単位の記録 `docs/approvals.md` にした。追記の履歴は Git が持つ |
+| 適用除外の個別承認（`obligations/exemptions.tsv` 113 行、`ObligationCheck.lean`、`evidence.tsv`・`tools.tsv`・`scope.tsv`） | 廃止 | Rust 実装がまだなく、除外の承認が開発を止めるだけだった。義務は下の一覧で明示する |
+| 過去仕様の凍結コピー（`Regression/V03〜V05`、`FrozenCheck.sh` ほか、`regression/frozen.tsv`） | 廃止 | 過去の仕様は Git のコミット（`2d47d36`・`a3ba0f7`・`145e4b5`）にある |
+| 過去の不具合の再現（`rvNN_before`、修正前の対照 `before.sh`・`before2.sh`） | 廃止 | 過去仕様の欠陥を再現するだけで、現行仕様について何も保証しない |
+| 橋渡しの仕組み（`FlowtractTools/Bridge.lean`、変更記録） | 廃止 | 現行に橋渡しを要する変更記録はなかった。意味保存が要件である箇所は通常の定理（`lowerQ_sound`、`dagLowering_sound` など）として残っている |
+| 検証工具のネイティブ化（`FlowtractTools` の precompile、`ftool.sh`、ネイティブ／インタプリタ差分） | 廃止 | 高速化の対象だった工具そのものがなくなった |
+| 対照試験（`controls/run.sh` 116 件）、一時ディレクトリの保護（`scratch.sh`）、計測（`perf/`） | 廃止 | 対照は廃止した検査工具の試験だった。検証の出力は `formal/.lake/verify/` に置くので、任意のパスを削除する処理がない |
+| Rust 証明義務カタログ（`Obligations.lean`） | 簡素化 | 義務の一覧（ID、Rust 項目、参照定義、命題 `Stmt.X`）だけにした。証拠の束縛・失効・状態の模型（`Binding`・`Checked`・`status`）は、対象の Rust 実装ができるまで不要なので削除した。義務は `Stmt.X impl` 型の Lean 定理で果たす（Lean が検査する） |
+| 歴史的な Lean 草案 `formal/draft/PipelineSpec.lean` | 廃止 | 正本を一つにする。Git 履歴にある |
+| 公理依存監査（`scripts/Audit.lean`） | 維持 | 禁止公理・`sorry`・`native_decide`・独自公理の検出 |
+| 独立カーネル検査（leanchecker `--fresh`、nanoda） | 維持（範囲を拡大） | 仕様ライブラリ全体を対象にした。整理前は回帰ライブラリが読み込むモジュールだけを再生しており、`Assumption`・`Lifecycle`・`Obligations`・`TestReplacement`・`TrustBoundary`・例 2 モジュールが対象外だった（今回判明した欠落） |
+| 禁止トークン検査、警告をエラーとするビルド | 維持 | |
+| 監査の負対照 | 維持（唯一のテスト） | 監査スクリプトは形式証明されていない。`sorry`・`native_decide`・独自公理・それに依存する定理の 4 件を、同じ監査コードが拒否し、4 件とも報告することを確認する |
+
+新しく作ったものは `formal/Flowtract/Traceability.lean` だけである。要件（REQ-01〜44）とレビュー指摘（RV-01〜16、N-05、N-16）ごとに、それを成立させる定理名を並べた Lean の定義で、名前はコンパイル時に解決される（改名・削除でビルドが失敗する）。監査がこれを読み、各名前が定理であることを確かめて対応表を出力する。
+
+### 9.3 回帰検証の整理
+整理前の回帰は 51 件（`RV`・`RV2`・`RV3` の定理 42・例 9）。分類の結果:
+| 分類 | 件数 | 内容 |
+|---|---|---|
+| ① 現行の一般定理が既に保証 → 削除 | 34 | 修正後の拒否例・合格例（`rvNN_after` ほか）。下表の一般定理の個別事例 |
+| ② 一般定理に置換 | 8 定理を追加 | G-9 で失われていた一般拒否定理を現行定義の上に証明した（`GateRejections.lean`）。これにより、仕様改変・成果物欠落・閉包不一致・必須命題の除外・保存文の欠落・保存証明の不備・古い証拠・保存前提の未確認の各拒否が、例ではなく任意の健全なゲートについての定理になった |
+| ③ 形式証明の対象外 → テストとして維持 | 0（回帰の中にはなし）| 回帰の外では、監査の負対照 1 件を維持した（§9.2） |
+| ④ 過去仕様の不具合の再現 → 削除 | 17 | `rvNN_before`（凍結コピー上の例）と、それ用の旧版 fixture |
+| 非空虚性（定理として維持。回帰 51 件の外） | 5 定理＋まとめ 1 | 健全な検査器の下でゲートが実際に受理すること（`c₀_sound`、`req₀_passes`、`reqΔ_passes`、`rel₀_passes`、`relΔ_passes`）。`Examples/Fixtures.lean` に残し、`gates_satisfiable` にまとめた |
+
+廃止した回帰を包含する一般定理（`Traceability.findings` に登録。ビルドと監査で存続を確認）:
+| 指摘 | 一般定理 |
+|---|---|
+| RV-01 差分・等価性で保存が必須 | `missing_baseline_rejected`, `missing_preservation_rejected`, `missing_preservation_statement_rejected`, `invalid_preservation_rejected`, `preservationOk_iff` |
+| RV-02 判定は成果物から再計算 | `proved_semantics`, `observeWith_proved`, `stale_rejected`, `gate_semantic_sound` |
+| RV-03 充足可能性（使用前提・承認前提） | `approved_unwitnessed_not_accepted`, `contradiction_invalid`, `unapproved_assumption_not_proved`, `classify_proved_iff`, `classify_conditional_iff` |
+| RV-04 変更と廃止 | `removal_requires_retire`, `foreign_record_rejected`, `ineffective_record_rejected`, `checkTransition_iff` |
+| RV-05 過大近似と等価性 | `overapprox_equiv_not_real`, `inexact_rejected`, `preserves_real_of_exact` |
+| RV-06 循環・重複・曖昧参照・自己参照 | `checkClosure_acyclic`, `checkClosure_unique_names`, `checkClosure_refs`, `checkClosure_closed`, `duplicate_keys_rejected` |
+| RV-07 矛盾する証拠 | `conflicting_evidence_rejected`, `conflicting_check_rejected`, `conflict_implies_unsound` |
+| RV-08 保存証明の前提 | `pres_proved_semantics`, `invalid_preservation_rejected`, `preservation_assumption_unchecked_rejected`, `releaseGate_semantic_sound` |
+| RV-09 依存閉包の束縛 | `gate_version_sound`, `closure_mismatch_rejected`, `missing_graph_rejected`, `versionOk_iff` |
+| RV-10 必須命題集合 | `requirementsOk_iff`, `exclusion_rejected`, `gate_full_complete`, `gate_delta_complete` |
+| RV-11 リリース入力は検証済み attestation | `unattested_residual_rejected`, `missing_policy_rejected`, `policyOk_iff`, `releaseGate_semantic_sound` |
+| N-05 ゲートの健全性と完全性 | `gate_iff`, `releaseGate_iff` |
+| RV-12 証明義務は生成される | `proved_goal_generated`, `substitution_rejected`, `substitution_error`, `genGoal_inj`, `goalKind_inj`, `type_mismatch_rejected` |
+| RV-13 基準版の識別 | `gate_baseline_sound`, `baseline_mismatch_rejected`, `missing_baseline_rejected` |
+| RV-14 DAG 全体の厳密性 | `inexact_rejected`, `exactOk_iff`, `gate_real_preservation` |
+| RV-15 実行方式 | `unsupported_kind_rejected`, `unsupported_config_rejected` |
+| RV-16 差分合格の保証範囲 | `coverage_transfer`, `preservation_without_baseline_proof`, `delta_not_full` |
+| N-16 snapshot と実行コンテキスト | `incomplete_snapshot_rejected`, `snapshotOk_iff`, `releaseGate_semantic_sound` |
+
+### 9.4 検証工程（現行）
+| 時点 | 内容 | 所要（実測） |
+|---|---|---|
+| 開発中 | `lake build`（増分）、変更ファイルの個別検査 | 変更量による |
+| コミット時 `verify.sh commit` | 仕様全体のビルド、禁止トークン、監査（公理、必須定理、対応表と未証明義務の出力）、監査の負対照 | 約 4 秒（増分ビルド時） |
+| フェーズ完了時 `verify.sh phase` | commit の全項目＋ leanchecker `--fresh`＋ nanoda（仕様全体）。完了報告で要件対応・未証明事項・外部信頼境界を示す | 78 秒（クリーンビルドから。目標 3 分以内） |
+
+終了コードは 0（全段合格）か 1（失敗）だけで、承認待ちを表す状態はない。承認は検証工程ではなく `docs/approvals.md` に記録する。
+
+### 9.5 整理前後の比較
+| 項目 | 整理前（`186b0e0`） | 整理後 |
+|---|---|---|
+| Lean モジュール | 33（現行仕様 22、凍結 3、回帰 4、検証工具 4） | 25（すべて現行仕様。`GateRejections`・`Examples.Fixtures`・`Traceability` を含む） |
+| Lean 宣言（自動生成を含む定数） | 5,872（現行 3,365、凍結 2,307、回帰 200。工具は別） | 3,291 |
+| うち利用者宣言／定理 | 現行 2,408／1,316（凍結・回帰を含め 4,265／2,084） | 2,361／1,302 |
+| 仕様の Lean ソース | 28 ファイル 7,495 行（うち回帰・凍結 2,431 行）＋工具 912 行 | 25 ファイル 5,466 行 |
+| 検証スクリプト | 40 ファイル 3,062 行 | 4 ファイル 146 行 |
+| 台帳・基準線など | 10 ファイル | 0（`docs/approvals.md` のみ） |
+| テスト | 対照 116、修正前の対照 18、回帰例 51、工具のテスト 2、ネイティブ差分 5 工具、監査の負対照 1 | 監査の負対照 1（4 件の違反の検出） |
+| phase の所要 | 1,222 秒（対照 656、修正前の対照 359、ネイティブ差分 82、カーネル再生 67、凍結検査 24、その他 34） | 78 秒（ビルド 6、監査 2、負対照 2、leanchecker 32、nanoda 36） |
+| commit の所要 | 約 727 秒 | 約 4 秒 |
+
+### 9.6 保証水準の変化と未解決事項
+- 強くなった点: 独立カーネル検査が仕様全体を対象にするようになった。8 件の拒否条件が例ではなく一般定理になった。
+- 機械検査からレビューへ移した点: (a) 既存の定理の**主張**や依存定義が変わったことの検出（以前は指紋。今後は Git 差分のレビュー。定理の存続は `Traceability.lean` とビルドが検査する）、(b) 計算可能な定義がすべて Rust 義務に登録されていることの検査（今後は変更時のレビュー）、(c) 承認記録の追記専用性の検査（今後は Git 履歴）。
+- F1（接続漏れ G-1〜G-5、G-8、G-10、N-20、N-25）は未完了。作業は中断時点でローカルブランチ `f1-wip`（`7dfdcc0`）に保全した。検証は未完了で、合格として扱わない。うち G-9（一般拒否定理 8 件）は回帰の置換として今回 main に取り込んだ。F1 を再開する際は、`f1-wip` の Lean モジュールを新しい工程に合わせて取り込み直す（旧台帳への変更は不要になった）。
+- 現行要件の形式化状況（`Traceability.requirements`）: 44 要件中、完了 15、部分 18、定義のみ 2、未形式化 9。Rust 証明義務は 29 件すべて未証明（Rust 実装なし）。
+- 過去の検証証跡（`evidence/` の旧ファイル）は現行ツリーから削除した。Git 履歴にある。現行は `evidence/verify-phase.txt` だけである。

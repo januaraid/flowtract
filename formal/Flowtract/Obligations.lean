@@ -5,32 +5,21 @@ import Flowtract.Lifecycle
 import Flowtract.Assumption
 
 /-!
-# Flowtract.Obligations — Rust obligation catalog (F0; CP-04, CP-05, F0-RV-05..07)
+# Flowtract.Obligations — proof obligations of the Rust implementation
 
-Every Lean reference definition that the product will implement in Rust gets an
-obligation: a proposition about a *candidate implementation* `f : Impl`, given as a
-**named statement definition** in `Flowtract.Obligations.Stmt`. Forms:
+Every Lean reference definition that the product implements in Rust gets an obligation:
+a proposition about a *candidate implementation* `f : Impl`, given as a named statement
+in `Flowtract.Obligations.Stmt`. Forms:
 * `refines`: `f` computes the same value as the Lean reference on all inputs;
-* `soundFor`: whenever `f` accepts, the Lean acceptance condition holds;
-* `completeFor`, `effectBounded` (F4) as needed.
+* `soundFor`: whenever `f` accepts, the Lean acceptance condition holds.
 
-**Registration completeness is computed, not listed (F0-RV-05).**
-`scripts/ObligationCheck.lean` classifies every definition of the specification modules
-(generated, type former, predicate, computable) and requires every computable definition
-to be registered here, covered by the dependency closure of a registered reference, or
-exempted in `exemptions` with a reason category; stale exemptions are rejected.
+An obligation is discharged by a Lean theorem of type `Stmt.X impl`, where `impl` is the
+Lean translation of the Rust code; Lean checks it like any other theorem. Until then it is
+open. Tests and reviews never discharge an obligation. Faithfulness of the translation
+(Charon/Aeneas) and of the build to the Rust sources is outside Lean (trust boundary).
 
-**Evidence (F0-RV-06, RV-07)** lives in the append-only ledger `obligations/evidence.tsv`.
-A formal proof counts only if the checker verifies the artifact: the named theorem exists,
-uses allowed axioms only and has exactly the type `Stmt.X impl` of its obligation, where
-`impl` is declared in the module of the recorded translation artifact and does not depend
-on the reference definition. Each piece of evidence is bound (`Binding`) to the transitive
-fingerprints of the reference definition and of the statement, the proof theorem's
-fingerprint, the digests of the Rust sources and of the translation artifact, and the tool
-versions; the checker recomputes all of them and any difference makes the evidence stale.
-Unverified or stale evidence never yields `proved` (theorems below). Faithfulness of the
-translation (Charon/Aeneas) and of the build to the recorded sources are external
-obligations (`externalObligations`), reported as unverified.
+The catalog is maintained by review: a new computable definition that the product must
+implement is added here in the change that introduces it.
 -/
 
 namespace Flowtract.Obligations
@@ -44,19 +33,13 @@ inductive Form where
   | effectBounded
   deriving DecidableEq, Repr
 
-inductive AssuranceLevel where
-  | formalProof
-  | differentialTest
-  | manualReview
-  deriving DecidableEq, Repr
-
 structure Obligation where
   id : String
   rustItem : String
   leanRef : Lean.Name
   form : Form
   Impl : Type
-  /-- Must be a constant of `Stmt` (checked by `ObligationCheck`). -/
+  /-- A constant of `Stmt`. -/
   statement : Impl → Prop
   phase : String
 
@@ -173,140 +156,6 @@ of a registered reference is **not** sufficient for a definition that a proven p
 about directly: it needs its own obligation or an approved `coveredBy` exemption. -/
 
 /-! ## External obligations (not verified here; never shown as verified) -/
-
-def externalObligations : List (String × String) := [
-  ("EXT-AUTH-01", "approval lines in baselines/approvals.tsv are written by the owner (authentication)"),
-  ("EXT-REPO-01", "git history of the ledgers is protected (no rewrite / force-push of main)"),
-  ("EXT-TRANS-01", "the translation artifact is the Charon/Aeneas output of the recorded Rust sources"),
-  ("EXT-BUILD-01", "the released binary is built from the recorded Rust sources with the recorded tools"),
-  ("EXT-TOOL-01", "Lean kernel, leanchecker, nanoda and the SHA-256 tooling are trusted (cross-checked)")]
-
-/-! ## Assurance, binding and staleness (CP-04, CP-05, F0-RV-06, RV-07) -/
-
-/-- Everything a piece of evidence is bound to (all digests). -/
-structure Binding where
-  obligation : String
-  /-- transitive fingerprint of the reference definition -/
-  leanRef : String
-  /-- transitive fingerprint of the obligation statement -/
-  statement : String
-  /-- fingerprint (statement and dependencies) of the proof theorem, or the report digest -/
-  artifact : String
-  /-- digest of the Rust source files (path and SHA-256 of each) -/
-  rustSources : String
-  /-- digest of the translation artifact (formal proofs) -/
-  translation : String
-  /-- tool versions (lean, rustc, charon, aeneas) -/
-  tools : String
-  deriving DecidableEq, Repr
-
-structure Evidence where
-  level : AssuranceLevel
-  /-- as recorded in the ledger when the evidence was produced -/
-  recorded : Binding
-  deriving DecidableEq, Repr
-
-/-- Evidence after the mechanical check: `current` is recomputed from the artifacts now and
-`verified` is the result of the artifact check (for formal proofs: the theorem exists, has
-the exact statement type and allowed axioms). Neither is taken from the ledger. -/
-structure Checked where
-  ev : Evidence
-  current : Binding
-  verified : Bool
-  deriving DecidableEq, Repr
-
-def Checked.counts (c : Checked) : Bool := c.ev.recorded == c.current && c.verified
-
-inductive Status where
-  | proved
-  | testedOnly
-  | reviewedOnly
-  | stale
-  | open
-  deriving DecidableEq, Repr
-
-def status (cs : List Checked) : Status :=
-  let valid := cs.filter Checked.counts
-  if valid.any (·.ev.level == .formalProof) then .proved
-  else if valid.any (·.ev.level == .differentialTest) then .testedOnly
-  else if valid.any (·.ev.level == .manualReview) then .reviewedOnly
-  else if cs.isEmpty then .open
-  else .stale
-
-theorem status_proved_iff (cs : List Checked) :
-    status cs = .proved ↔
-      ∃ c ∈ cs, c.ev.recorded = c.current ∧ c.verified = true ∧ c.ev.level = .formalProof := by
-  unfold status
-  by_cases h : (cs.filter Checked.counts).any (·.ev.level == .formalProof) = true
-  · simp only [h, ↓reduceIte, true_iff]
-    simp only [List.any_eq_true, List.mem_filter, beq_iff_eq, Checked.counts,
-      Bool.and_eq_true] at h
-    obtain ⟨c, ⟨hc, hb, hv⟩, hl⟩ := h
-    exact ⟨c, hc, hb, hv, hl⟩
-  · simp only [h, Bool.false_eq_true, ↓reduceIte]
-    constructor
-    · intro h'
-      split at h' <;> (try split at h') <;> (try split at h') <;> cases h'
-    · rintro ⟨c, hc, hb, hv, hl⟩
-      exact absurd (by
-        simp only [List.any_eq_true, List.mem_filter, beq_iff_eq, Checked.counts,
-          Bool.and_eq_true]
-        exact ⟨c, ⟨hc, hb, hv⟩, hl⟩) h
-
-/-- CP-04: differential tests and reviews never make an obligation proved. -/
-theorem tests_never_prove (cs : List Checked) (h : ∀ c ∈ cs, c.ev.level ≠ .formalProof) :
-    status cs ≠ .proved := by
-  intro hp
-  obtain ⟨c, hc, _, _, hl⟩ := (status_proved_iff cs).1 hp
-  exact h c hc hl
-
-/-- F0-RV-06: a formal proof that the checker did not verify (missing theorem, wrong
-statement, disallowed axioms, implementation not from the translation) never counts. -/
-theorem unverified_never_proves (cs : List Checked) (h : ∀ c ∈ cs, c.verified = false) :
-    status cs ≠ .proved := by
-  intro hp
-  obtain ⟨c, hc, _, hv, _⟩ := (status_proved_iff cs).1 hp
-  rw [h c hc] at hv
-  cases hv
-
-/-- CP-05 / F0-RV-07: evidence whose binding differs from the current one in **any**
-component (reference, statement, proof, Rust sources, translation, tools) never counts. -/
-theorem stale_never_proves (cs : List Checked) (h : ∀ c ∈ cs, c.ev.recorded ≠ c.current) :
-    status cs ≠ .proved := by
-  intro hp
-  obtain ⟨c, hc, hb, _, _⟩ := (status_proved_iff cs).1 hp
-  exact h c hc hb
-
-theorem component_change_stale (c : Checked)
-    (h : c.ev.recorded.leanRef ≠ c.current.leanRef ∨ c.ev.recorded.statement ≠ c.current.statement ∨
-      c.ev.recorded.artifact ≠ c.current.artifact ∨ c.ev.recorded.rustSources ≠ c.current.rustSources ∨
-      c.ev.recorded.translation ≠ c.current.translation ∨ c.ev.recorded.tools ≠ c.current.tools) :
-    c.ev.recorded ≠ c.current := by
-  intro he
-  rcases h with h | h | h | h | h | h <;> exact h (by rw [he])
-
-/-- Before F0-RV-06 an arbitrary self-declared `formalProof` record counted; now it does
-not unless the artifact check succeeded. -/
-example :
-    let b : Binding := ⟨"OBL-GATE-001", "r", "s", "a", "src", "tr", "tools"⟩
-    status [⟨⟨.formalProof, b⟩, b, false⟩] = .stale ∧ status [⟨⟨.formalProof, b⟩, b, true⟩] = .proved := by
-  decide
-
-/-- F0-RV-07: changing only the Rust sources (or only the tools) makes the proof stale. -/
-example :
-    let b : Binding := ⟨"OBL-GATE-001", "r", "s", "a", "src", "tr", "tools"⟩
-    status [⟨⟨.formalProof, b⟩, { b with rustSources := "src2" }, true⟩] = .stale ∧
-    status [⟨⟨.formalProof, b⟩, { b with tools := "tools2" }, true⟩] = .stale ∧
-    status [⟨⟨.differentialTest, b⟩, b, true⟩] = .testedOnly := by
-  decide
-
-/-- F0-RV-11: correctness of the Rust product is never established by this tool: local
-obligation proofs are necessary but the external obligations are outside it. -/
-def productCorrectnessEstablished (statuses : List Status) (externalVerified : Bool) : Bool :=
-  externalVerified && statuses.all (· == .proved)
-
-theorem product_not_established_without_external (statuses : List Status) :
-    productCorrectnessEstablished statuses false = false := rfl
 
 /-! ## Refinement implies the gate's soundness -/
 

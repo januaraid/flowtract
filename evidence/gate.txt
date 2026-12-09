@@ -1,4 +1,0 @@
-# formal: gate_eval approved on the results of verify.sh phase (= gate.sh approved)  (2026-12-10, F0/F0.1 completion after owner approvals A01-A04; local paths removed)
-TECHNICAL: PASS
-APPROVAL: COMPLETE
-GATE approved: PASS (exit 0)

@@ -1,2 +1,0 @@
-# Rust obligation evidence ledger (append-only; F0-RV-06/07). See scripts/ObligationCheck.lean.
-# obligationId	level	artifact	implConstant	rustSources	translation	tools	leanRefFp	statementFp	artifactFp

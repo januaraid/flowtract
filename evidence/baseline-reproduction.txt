@@ -1,6 +1,0 @@
-# formal: bash scripts/BaselineReproduce.sh v0.6  (2026-12-10, F0/F0.1 completion after owner approvals A01-A04; local paths removed)
-baseline v0.6: source commit 8529857021d136a6b772866ffc8109318aa09ff3
-  registered sha256   0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
-  file sha256         0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
-  regenerated sha256  0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de
-  reproduction: OK (311 entries)

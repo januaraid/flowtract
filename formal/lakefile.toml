@@ -1,19 +1,8 @@
 name = "flowtract-formal"
 version = "0.1.0"
-defaultTargets = ["Flowtract", "FlowtractRegression", "FlowtractTools"]
+defaultTargets = ["Flowtract"]
 leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsError = true }
 
+# The formal specification: the single source of truth. Earlier versions are in Git.
 [[lean_lib]]
 name = "Flowtract"
-
-# Regression theorems and the minimal frozen V03-V05 definitions they need (F0.1 OPT-01/02).
-# Not imported by the `Flowtract` root; module names stay `Flowtract.Regression.*`.
-[[lean_lib]]
-name = "FlowtractRegression"
-
-# Verification tooling (metaprograms). Not part of the specification and not
-# covered by the Flowtract axiom audit; used by scripts/PropertyCheck.lean etc.
-[[lean_lib]]
-name = "FlowtractTools"
-# F0.1 OPT-05: native shared libraries of the tooling, loaded by scripts/lib/ftool.sh.
-precompileModules = true

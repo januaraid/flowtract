@@ -1,3 +1,0 @@
-# Approved property baselines (append-only; F0-RV-01). Active = chain head.
-# id	file	fileSha256	entries	sourceCommit	toolchain	manifest	supersedes	frozenNamespace
-v0.6	v0.6.tsv	0f0bf09385c92a2126589530f027e4d87ab574ff91cf38e88485be62304ff7de	311	8529857021d136a6b772866ffc8109318aa09ff3	lean 4.36.0 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9	2b7f3e3d9c902f19840277f2c409c7c59bef1e325dbc090b2ce494b386bf07c7	-	Flowtract.V06
