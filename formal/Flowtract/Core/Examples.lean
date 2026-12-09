@@ -89,4 +89,22 @@ theorem contradictory_vacuous (run : Semantics Nat Nat) : Correct run contradict
 
 theorem idContract_satisfiable (b : Bool) : Satisfiable (idContract b) := ⟨0, trivial⟩
 
+/-! ### Why an unapproved extra assumption gives only CONDITIONAL -/
+
+/-- Correct when the extra assumption `i > 0` is added ... -/
+def zeroBug : Semantics Nat Nat := fun i o => o = .success (if i = 0 then 7 else i)
+
+theorem zeroBug_correct_with_extra :
+    Correct zeroBug ⟨fun i => i > 0, fun i s => s = i, false⟩ := by
+  refine ⟨?_, fun h => by cases h⟩
+  intro i s hi hr
+  cases hr
+  simp [Nat.ne_of_gt hi]
+
+/-- ... but not under the approved (weaker) assumptions. -/
+theorem zeroBug_not_correct_approved : ¬ Correct zeroBug (idContract false) := by
+  intro h
+  have := h.1 0 7 trivial rfl
+  cases this
+
 end Flowtract.Core.Examples

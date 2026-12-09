@@ -1,55 +1,42 @@
 import Flowtract.Identity
 
 /-!
-# Flowtract.Gate — proof gate (REQ-17, REQ-24, REQ-27, D02, D06)
+# Flowtract.Gate — proof gate and release gate (REQ-17, REQ-24, REQ-27, D02, D06)
 
-`GateValid` is the semantic acceptance condition; `gate` is an executable reference
-implementation proved sound *and* complete against it. The future Rust gate must
-satisfy `GateSound` (implementation obligation, to be discharged via Aeneas or
-differential testing against `gate`; see formal-review).
+Owner decision I-01 (2026-12-09): the formal verdict and the confirmation of assumptions
+on real data are independent axes.
+
+* **Proof gate** (`GateValid`, reference implementation `gate`): every approved required
+  proposition has valid evidence classified PROVED for the current implementation
+  identity. It does not read data snapshots or assumption-check results.
+* **Release gate** (`ReleaseValid`, reference implementation `releaseGate`): proof gate
+  ∧ every approved assumption has a passed check on the snapshot of the run being
+  released ∧ residual checks ∧ organizational policy. Residual checks and the
+  organizational decision are inputs; this tool does not decide them (D06).
+
+Both reference implementations are proved sound and complete against their semantic
+conditions. The future Rust implementations must satisfy `GateSound` / `ReleaseSound`
+(implementation obligations).
 
 The required set is taken from the *approved* `SpecIdentity`, never from the request,
 so obligations cannot be dropped silently.
-
-The proof gate is not the release decision (D06): `ReleaseReady` additionally needs
-residual checks and organizational policy, which this tool does not decide.
 -/
 
 namespace Flowtract
 
-structure CheckRecord where
-  assumptionId : String
-  assumptionDigest : Digest
-  snapshot : Digest
-  passed : Bool
-  deriving DecidableEq, Repr
+/-! ### Proof gate -/
 
 structure Request where
   target : String
   spec : SpecIdentity
   approval : Option Approval
   impl : ImplIdentity
-  /-- Data snapshot / execution the gate decision is for. -/
-  snapshot : Digest
   evidence : List ProofEvidence
-  checks : List CheckRecord
   deriving DecidableEq, Repr
-
-/-- Every approved assumption has a passed check on the same snapshot. -/
-def confirmed (r : Request) : Bool :=
-  r.spec.assumptions.all fun a => r.checks.any fun c =>
-    c.assumptionId == a.1 && c.assumptionDigest == a.2 && c.snapshot == r.snapshot && c.passed
-
-def AssumptionsConfirmed (r : Request) : Prop :=
-  ∀ a ∈ r.spec.assumptions, ∃ c ∈ r.checks,
-    c.assumptionId = a.1 ∧ c.assumptionDigest = a.2 ∧ c.snapshot = r.snapshot ∧ c.passed = true
-
-theorem confirmed_iff (r : Request) : confirmed r = true ↔ AssumptionsConfirmed r := by
-  simp [confirmed, AssumptionsConfirmed, and_assoc]
 
 def EvidenceValid (r : Request) (p : String × Digest) (e : ProofEvidence) : Prop :=
   e.propId = p.1 ∧ e.statement = p.2 ∧ e.assumptions = r.spec.assumptions ∧ e.impl = r.impl ∧
-    classify p.2 e.sat (confirmed r) e.attempt = .proved
+    classify p.2 r.spec.assumptions e.sat e.attempt = .proved
 
 def GateValid (r : Request) : Prop :=
   r.spec.target = r.target ∧
@@ -59,14 +46,14 @@ def GateValid (r : Request) : Prop :=
 
 def evidenceOk (r : Request) (p : String × Digest) (e : ProofEvidence) : Bool :=
   e.propId == p.1 && e.statement == p.2 && e.assumptions == r.spec.assumptions &&
-    e.impl == r.impl && classify p.2 e.sat (confirmed r) e.attempt == .proved
+    e.impl == r.impl && classify p.2 r.spec.assumptions e.sat e.attempt == .proved
 
 def approvalOk (r : Request) : Bool :=
   match r.approval with
   | some a => a.spec == r.spec
   | none => false
 
-/-- Executable reference gate. -/
+/-- Executable reference proof gate. -/
 def gate (r : Request) : Bool :=
   r.spec.target == r.target && !r.spec.propositions.isEmpty && approvalOk r &&
     r.spec.propositions.all fun p => r.evidence.any fun e => evidenceOk r p e
@@ -115,15 +102,27 @@ theorem stale_rejected (g : Request → Bool) (hg : GateSound g) (r : Request)
   obtain ⟨e, he, hid, _, _, himpl, _⟩ := (hg r hg').2.2.2 p hp
   exact hstale e he hid himpl
 
-/-- REQ-09: evidence obtained under assumptions other than the approved ones (e.g. an
-assumption added during proof search) does not count. -/
+/-- REQ-09: a proof that needs an assumption outside the approved set (e.g. a candidate
+added during proof search) is CONDITIONAL and does not pass. -/
 theorem foreign_assumptions_rejected (g : Request → Bool) (hg : GateSound g) (r : Request)
     (p : String × Digest) (hp : p ∈ r.spec.propositions)
-    (hfor : ∀ e ∈ r.evidence, e.propId = p.1 → e.assumptions ≠ r.spec.assumptions) :
+    (hfor : ∀ e ∈ r.evidence, e.propId = p.1 → ∀ st used au, e.attempt = .proof st used au →
+      withinApproved r.spec.assumptions used = false) :
     g r ≠ true := by
   intro hg'
-  obtain ⟨e, he, hid, _, has, _⟩ := (hg r hg').2.2.2 p hp
-  exact hfor e he hid has
+  obtain ⟨e, he, hid, _, _, _, hv⟩ := (hg r hg').2.2.2 p hp
+  obtain ⟨used, au, hatt, _, hw, _⟩ := (classify_proved_iff _ _ _ _).1 hv
+  rw [hfor e he hid _ used au hatt] at hw
+  cases hw
+
+/-- REQ-25: evidence without a satisfiability witness does not pass. -/
+theorem unwitnessed_rejected (g : Request → Bool) (hg : GateSound g) (r : Request)
+    (p : String × Digest) (hp : p ∈ r.spec.propositions)
+    (hsat : ∀ e ∈ r.evidence, e.propId = p.1 → e.sat ≠ .witnessed) : g r ≠ true := by
+  intro hg'
+  obtain ⟨e, he, hid, _, _, _, hv⟩ := (hg r hg').2.2.2 p hp
+  obtain ⟨_, _, _, _, _, hs⟩ := (classify_proved_iff _ _ _ _).1 hv
+  exact hsat e he hid hs
 
 /-- Missing evidence for one required proposition blocks the gate. -/
 theorem missing_rejected (g : Request → Bool) (hg : GateSound g) (r : Request)
@@ -133,34 +132,63 @@ theorem missing_rejected (g : Request → Bool) (hg : GateSound g) (r : Request)
   obtain ⟨e, he, hid, _⟩ := (hg r hg').2.2.2 p hp
   exact hmiss e he hid
 
-/-- CONDITIONAL (unconfirmed assumptions) does not pass. -/
-theorem unconfirmed_rejected (g : Request → Bool) (hg : GateSound g) (r : Request)
-    (hc : confirmed r = false) (hne : r.spec.propositions ≠ []) : g r ≠ true := by
-  intro hg'
-  obtain ⟨p, hp⟩ := List.exists_mem_of_ne_nil _ hne
-  obtain ⟨e, _, _, _, _, _, hv⟩ := (hg r hg').2.2.2 p hp
-  rw [hc] at hv
-  exact unconfirmed_not_proved _ _ _ hv
+/-! ### Release gate (I-01, D06, REQ-27) -/
 
-/-! ### Release decision is separate (D06, REQ-27) -/
+structure CheckRecord where
+  assumptionId : String
+  assumptionDigest : Digest
+  snapshot : Digest
+  passed : Bool
+  deriving DecidableEq, Repr
 
-structure ReleaseInputs where
-  proofGate : Bool
+structure ReleaseRequest where
+  proof : Request
+  /-- Data snapshot read by the run being released. -/
+  snapshot : Digest
+  checks : List CheckRecord
   residualChecksPassed : Bool
   orgPolicyApproved : Bool
   deriving DecidableEq, Repr
 
-def ReleaseReady (x : ReleaseInputs) : Prop :=
-  x.proofGate = true ∧ x.residualChecksPassed = true ∧ x.orgPolicyApproved = true
+/-- Every approved assumption has a passed check on the released run's snapshot. -/
+def confirmed (rr : ReleaseRequest) : Bool :=
+  rr.proof.spec.assumptions.all fun a => rr.checks.any fun c =>
+    c.assumptionId == a.1 && c.assumptionDigest == a.2 && c.snapshot == rr.snapshot && c.passed
 
-theorem proofGate_not_release :
-    ¬ (∀ x : ReleaseInputs, x.proofGate = true → ReleaseReady x) := by
+def AssumptionsConfirmed (rr : ReleaseRequest) : Prop :=
+  ∀ a ∈ rr.proof.spec.assumptions, ∃ c ∈ rr.checks,
+    c.assumptionId = a.1 ∧ c.assumptionDigest = a.2 ∧ c.snapshot = rr.snapshot ∧ c.passed = true
+
+theorem confirmed_iff (rr : ReleaseRequest) : confirmed rr = true ↔ AssumptionsConfirmed rr := by
+  simp [confirmed, AssumptionsConfirmed, and_assoc]
+
+def ReleaseValid (rr : ReleaseRequest) : Prop :=
+  GateValid rr.proof ∧ AssumptionsConfirmed rr ∧
+    rr.residualChecksPassed = true ∧ rr.orgPolicyApproved = true
+
+def releaseGate (rr : ReleaseRequest) : Bool :=
+  gate rr.proof && confirmed rr && rr.residualChecksPassed && rr.orgPolicyApproved
+
+theorem releaseGate_iff (rr : ReleaseRequest) : releaseGate rr = true ↔ ReleaseValid rr := by
+  simp only [releaseGate, ReleaseValid, Bool.and_eq_true, gate_iff, confirmed_iff, and_assoc]
+
+def ReleaseSound (g : ReleaseRequest → Bool) : Prop := ∀ rr, g rr = true → ReleaseValid rr
+
+theorem releaseGate_sound : ReleaseSound releaseGate := fun rr h => (releaseGate_iff rr).1 h
+
+theorem release_requires_proof_gate (g : ReleaseRequest → Bool) (hg : ReleaseSound g)
+    (rr : ReleaseRequest) (h : g rr = true) : GateValid rr.proof := (hg rr h).1
+
+/-- Assumptions not confirmed on the released snapshot block release (not the verdict). -/
+theorem unconfirmed_release_rejected (g : ReleaseRequest → Bool) (hg : ReleaseSound g)
+    (rr : ReleaseRequest) (hc : confirmed rr = false) : g rr ≠ true := by
   intro h
-  have := (h ⟨true, false, true⟩ rfl).2.1
+  have := (confirmed_iff rr).2 (hg rr h).2.1
+  rw [hc] at this
   cases this
 
-/-- Separate report channels (REQ-27, REQ-41): formal verdicts, data-check results and
-residual tests are never merged into one flag. -/
+/-- Separate report channels (REQ-27, REQ-41): formal verdicts, data-check results,
+residual tests and the two gates are never merged into one flag. -/
 structure Report where
   mode : Mode
   verdicts : List (String × Verdict)
@@ -168,6 +196,7 @@ structure Report where
   dataChecks : List CheckRecord
   residualTests : List String
   proofGate : Bool
+  releaseGate : Option Bool
   deriving Repr
 
 /-! ### Examples -/
@@ -184,20 +213,33 @@ def goodAudit : Audit := ⟨true, true, true, true⟩
 
 def exEvidence : ProofEvidence :=
   { propId := "P1", statement := "d1", assumptions := [("A1", "a1")], impl := exImpl,
-    sat := .witnessed, attempt := .proof "d1" goodAudit }
+    sat := .witnessed, attempt := .proof "d1" [("A1", "a1")] goodAudit }
 
 def exRequest : Request :=
   { target := "mart.sales", spec := exSpec, approval := some ⟨"owner", exSpec⟩, impl := exImpl,
-    snapshot := "s1", evidence := [exEvidence], checks := [⟨"A1", "a1", "s1", true⟩] }
+    evidence := [exEvidence] }
 
-/-- Positive / non-vacuity: a complete request passes. -/
+def exRelease : ReleaseRequest :=
+  { proof := exRequest, snapshot := "s1", checks := [⟨"A1", "a1", "s1", true⟩],
+    residualChecksPassed := true, orgPolicyApproved := true }
+
+/-- Positive / non-vacuity: a complete request passes the proof gate ... -/
 theorem exRequest_passes : gate exRequest = true := by decide
+
+/-- ... and the release gate. -/
+theorem exRelease_passes : releaseGate exRelease = true := by decide
+
+/-- I-01: assumption checked only on another snapshot. The verdict stays PROVED and the
+proof gate passes; only the release gate fails. -/
+theorem otherSnapshot_proof_pass_release_fail :
+    gate exRelease.proof = true ∧
+    releaseGate { exRelease with checks := [⟨"A1", "a1", "s0", true⟩] } = false := by decide
+
+/-- Proof gate pass does not imply release (D06). -/
+example : releaseGate { exRelease with residualChecksPassed := false } = false := by decide
 
 /-- Negative: empty required set. -/
 example : gate { exRequest with spec := { exSpec with propositions := [] } } = false := by decide
-
-/-- Negative: assumption checked on another snapshot (CONDITIONAL). -/
-example : gate { exRequest with checks := [⟨"A1", "a1", "s0", true⟩] } = false := by decide
 
 /-- Negative: altered implementation identity (upstream SQL changed) → evidence stale. -/
 example : gate { exRequest with impl := { exImpl with closure := [("mart.sales", "h2")] } }
@@ -209,6 +251,11 @@ example : gate { exRequest with approval := some ⟨"owner", { exSpec with reqCo
 
 /-- Negative: contradictory assumptions. -/
 example : gate { exRequest with evidence := [{ exEvidence with sat := .contradictory }] }
+    = false := by decide
+
+/-- Negative: proof relies on an unapproved candidate assumption (CONDITIONAL). -/
+example : gate { exRequest with evidence :=
+    [{ exEvidence with attempt := .proof "d1" [("A1", "a1"), ("A2", "a2")] goodAudit }] }
     = false := by decide
 
 end Flowtract

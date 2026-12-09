@@ -51,7 +51,8 @@ theorem endToEnd_total {A B : Type} (lower : A → Option B)
   obtain ⟨s, rfl⟩ := (hproof i ha).2 o (toIr o ho)
   exact ⟨⟨s, ho⟩, fun o' ho' => (hproof i ha).2 o' (toIr o' ho')⟩
 
-/-- Concrete chain for the SQL fragment: if the generated assumption checks pass on the
+/-- Concrete chain for the SQL fragment (semantic justification of the release gate,
+I-01): if the generated assumption checks pass on the
 snapshot that the run reads (`SnapshotBinding` as the hypothesis `hsnap`), then every
 successful real output on that snapshot satisfies the approved postcondition. -/
 theorem endToEnd_sql (fnSem : Sql.FnSem) (q : Sql.Query) (p : Sql.IR.Plan)
