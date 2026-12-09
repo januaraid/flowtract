@@ -1,0 +1,7 @@
+name = "flowtract-formal"
+version = "0.1.0"
+defaultTargets = ["Flowtract"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsError = true }
+
+[[lean_lib]]
+name = "Flowtract"

@@ -1,0 +1,71 @@
+import Flowtract.Sql.Lowering
+import Flowtract.Assumption
+
+/-!
+# Flowtract.TrustBoundary — external obligations and the conditional end-to-end chain
+(REQ-07, REQ-22, REQ-26, REQ-30, REQ-34, 信頼境界)
+
+Nothing here is assumed as an axiom. External obligations are explicit *hypotheses*;
+the end-to-end theorem states exactly which of them a real-world guarantee depends on.
+
+External obligations (not established by Lean):
+* `EngineConformance`   : every outcome BigQuery can produce for the compiled SQL is
+                           permitted by the source semantics (BigQuery ⊆ model).
+* `EngineLiveness`      : the real engine yields some outcome (availability, quotas,
+                           IAM — residual operational checks).
+* `SnapshotBinding`     : the database checked by assumption queries is the database the
+                           verified run reads.
+* Compiler artifact faithfulness, GoogleSQL resolver faithfulness, digest collision
+  resistance, approver authenticity, Lean kernel and toolchain correctness, Rust→Lean
+  (Aeneas) translation fidelity: recorded in docs/formal-review.md §信頼境界.
+-/
+
+namespace Flowtract
+
+variable {I S : Type}
+
+def EngineConformance (real model : Semantics I S) : Prop := ∀ i o, real i o → model i o
+
+def EngineLiveness (real : Semantics I S) (adm : I → Prop) : Prop :=
+  ∀ i, adm i → ∃ o, real i o
+
+/-- Partial correctness transfers from the IR to the real engine through the proved
+lowering theorem and the external conformance obligation. -/
+theorem endToEnd_partial {A B : Type} (lower : A → Option B)
+    (src : A → Semantics I S) (ir : B → Semantics I S) (hl : LoweringSound lower src ir)
+    (a : A) (b : B) (hab : lower a = some b) (real : Semantics I S)
+    (hconf : EngineConformance real (src a)) (c : Contract I S)
+    (hproof : PartialCorrect (ir b) c) : PartialCorrect real c := by
+  intro i s ha hr
+  exact hproof i s ha ((hl a b hab i _).1 (hconf i _ hr))
+
+theorem endToEnd_total {A B : Type} (lower : A → Option B)
+    (src : A → Semantics I S) (ir : B → Semantics I S) (hl : LoweringSound lower src ir)
+    (a : A) (b : B) (hab : lower a = some b) (real : Semantics I S)
+    (hconf : EngineConformance real (src a)) (c : Contract I S)
+    (hlive : EngineLiveness real c.admissible)
+    (hproof : TotalSuccess (ir b) c) : TotalSuccess real c := by
+  intro i ha
+  have toIr : ∀ o, real i o → ir b i o := fun o ho => (hl a b hab i o).1 (hconf i o ho)
+  obtain ⟨o, ho⟩ := hlive i ha
+  obtain ⟨s, rfl⟩ := (hproof i ha).2 o (toIr o ho)
+  exact ⟨⟨s, ho⟩, fun o' ho' => (hproof i ha).2 o' (toIr o' ho')⟩
+
+/-- Concrete chain for the SQL fragment: if the generated assumption checks pass on the
+snapshot that the run reads (`SnapshotBinding` as the hypothesis `hsnap`), then every
+successful real output on that snapshot satisfies the approved postcondition. -/
+theorem endToEnd_sql (fnSem : Sql.FnSem) (q : Sql.Query) (p : Sql.IR.Plan)
+    (hab : Sql.lowerQ q = some p) (real : Semantics Sql.Database Sql.Table)
+    (hconf : EngineConformance real (Sql.srcSem fnSem q))
+    (as : List Assumption.Assumption) (post : Sql.Database → Sql.Table → Prop) (b : Bool)
+    (hproof : PartialCorrect (Sql.IR.irSem p) ⟨Assumption.AllHold as, post, b⟩)
+    (checked actual : Sql.Database)
+    (hchecks : ∀ a ∈ as, Assumption.CheckPasses fnSem a checked)
+    (hsnap : checked = actual)
+    (t : Sql.Table) (hrun : real actual (.success t)) : post actual t := by
+  subst hsnap
+  have hadm := (Assumption.checks_establish fnSem as checked hchecks).1
+  exact endToEnd_partial Sql.lowerQ (Sql.srcSem fnSem) Sql.IR.irSem (Sql.lowerQ_sound fnSem)
+    q p hab real hconf ⟨_, post, b⟩ hproof checked t hadm hrun
+
+end Flowtract

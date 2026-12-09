@@ -1,0 +1,5 @@
+[toolchain]
+# Pinned for future product code (not started). Charon/Aeneas extraction needs
+# its own nightly (see docs/formal-review.md, environment section).
+channel = "1.99.1"
+profile = "minimal"
