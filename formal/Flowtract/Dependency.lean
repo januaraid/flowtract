@@ -40,6 +40,8 @@ structure Node where
   aliases : List String
   declaredDeps : List String
   sqlRefs : List String
+  /-- Digest of the node's compiled SQL (bound into `ImplIdentity.closure`, RV-09). -/
+  sqlDigest : String
   deriving DecidableEq, Repr
 
 structure Graph where
@@ -48,6 +50,11 @@ structure Graph where
   deriving DecidableEq, Repr
 
 def Graph.find? (g : Graph) (n : String) : Option Node := g.nodes.find? (·.name == n)
+
+/-- The implementation-identity view of a checked closure: every node with its compiled
+SQL digest, in certificate order (RV-09). `none` if a name is not a compiled node. -/
+def closureIdentity (g : Graph) (S : List String) : Option (List (String × String)) :=
+  S.mapM fun n => (g.find? n).map fun nd => (n, nd.sqlDigest)
 
 /-- Everything a reference string may denote. -/
 def Graph.candidates (g : Graph) (ref : String) : List String :=
@@ -215,11 +222,11 @@ theorem checkClosure_unique_names (g : Graph) (root : String) (S : List String)
 
 def salesNode : Node :=
   { name := "mart.sales", kind := .table, aliases := [], declaredDeps := ["stg.orders"],
-    sqlRefs := ["stg.orders"] }
+    sqlRefs := ["stg.orders"], sqlDigest := "h1" }
 
 def ordersNode : Node :=
   { name := "stg.orders", kind := .view, aliases := ["orders"], declaredDeps := ["raw.orders"],
-    sqlRefs := ["raw.orders"] }
+    sqlRefs := ["raw.orders"], sqlDigest := "h0" }
 
 def exGraph : Graph := { nodes := [salesNode, ordersNode], sources := ["raw.orders"] }
 

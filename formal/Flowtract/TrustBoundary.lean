@@ -20,7 +20,13 @@ External obligations (not established by Lean):
 * `EngineExact` (Delta) : engine outcomes coincide with the model; required only to
                            transfer *equivalence / preservation* (RV-05, Q-04). Requirement
                            proofs need conformance only.
-* `CheckersSound` (Gate): soundness of every trusted checker the gates re-run (RV-02).
+* `CheckersSound` (Gate): soundness of every trusted checker the gates re-run (RV-02),
+  including authenticity of release attestations and issuer authorization (RV-11).
+* Reader faithfulness: `Checkers.graph` reads the official CLI compiled artifact named by
+  `ImplIdentity.compiledArtifact` (RV-09); `Checkers.reqStore` / `reqLog` read the
+  requirement repository at the named commits (RV-10); `Checkers.policy` reads the
+  organizational release-policy registry (RV-11); `Pipeline.Resolver` resolves compiled
+  SQL faithfully (N-02).
 * Compiler artifact faithfulness, GoogleSQL resolver faithfulness, digest collision
   resistance, approver authenticity, Lean kernel and toolchain correctness, Rust→Lean
   (Aeneas) translation fidelity: recorded in docs/formal-review.md §信頼境界.
@@ -76,14 +82,14 @@ theorem endToEnd_sql (fnSem : Sql.FnSem) (q : Sql.Query) (p : Sql.IR.Plan)
     q p hab real hconf ⟨_, post, b⟩ hproof checked t hadm hrun
 
 /-- RV-02: a concrete `Interp` from the core contract semantics. Assumptions are
-predicates on inputs, an assumption set denotes their conjunction; `weaken` is then a
-theorem (`correct_of_stronger_assumptions`), not an assumption. -/
-def coreInterp {I S : Type} (run : ImplIdentity → Semantics I S)
+predicates on inputs, an assumption set denotes their conjunction; `weaken` and
+`presWeaken` are then theorems, not assumptions. (`Pipeline.pipelineInterp` instantiates
+the same idea with the pipeline semantics of an implementation identity, N-02.) -/
+def coreInterp {I S O : Type} (run : ImplIdentity → Semantics I S)
+    (baseline : Digest → Semantics I S) (obs : Digest → S → O)
     (assumption : String × Digest → I → Prop) (post : Digest → I → S → Prop)
-    (requireSuccess : Digest → Bool)
-    (preservedModel : ImplIdentity → Digest → Digest → Digest → Prop)
-    (exact : ImplIdentity → Digest → Prop) (holdsOn : Digest → (String × Digest) → Prop) :
-    Interp where
+    (requireSuccess : Digest → Bool) (exact : ImplIdentity → Digest → Prop)
+    (holdsOn : Digest → (String × Digest) → Prop) (attested : Attestation → Prop) : Interp where
   holds i st as := Correct (run i) ⟨fun x => ∀ a ∈ as, assumption a x, post st, requireSuccess st⟩
   sat _ as := ∃ x, ∀ a ∈ as, assumption a x
   weaken := by
@@ -91,8 +97,13 @@ def coreInterp {I S : Type} (run : ImplIdentity → Semantics I S)
     exact correct_of_stronger_assumptions
       (c := ⟨fun x => ∀ y ∈ a, assumption y x, post st, requireSuccess st⟩)
       (fun x hx y hy => hx y (hab y hy)) rfl rfl h
-  preservedModel := preservedModel
+  preservedModel i b sc _ as :=
+    Preserves (fun x => ∀ a ∈ as, assumption a x) (baseline b) (obs sc) (run i) (obs sc)
+  presWeaken := by
+    intro i b sc st a a' hab hp
+    exact fun x hx => hp x (fun y hy => hx y (hab y hy))
   exact := exact
   holdsOn := holdsOn
+  attested := attested
 
 end Flowtract

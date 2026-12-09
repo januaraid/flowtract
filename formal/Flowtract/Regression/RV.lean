@@ -18,26 +18,52 @@ open Flowtract
 
 /-! ## Fixtures: a sound checker set and its interpretation (non-vacuity of RV-02) -/
 
+def p₁ : PropSpec :=
+  { id := "P1", kind := .post, statement := "d1", localAssumptions := [("A2", "a2")] }
+def p₂ : PropSpec :=
+  { id := "P2", kind := .success, statement := "d2", localAssumptions := [] }
+
+open Dependency in
+def g₀ : Graph :=
+  { nodes := [{ name := "mart.sales", kind := .table, aliases := [], declaredDeps := ["stg.orders"], sqlRefs := ["stg.orders"], sqlDigest := "h1" },
+              { name := "stg.orders", kind := .view, aliases := [], declaredDeps := ["raw.orders"], sqlRefs := ["raw.orders"], sqlDigest := "h0" }],
+    sources := ["raw.orders"] }
+
+def addP₁ : Repository.Change :=
+  { table := "mart.sales", baseVersion := "r0", kind := .add, key := p₁.key, old := none, new := some p₁, approver := "owner" }
+
 def c₀ : Checkers where
   kernel _ st _ prf := (st == "d1" && prf == "π1") || (st == "d2" && prf == "π2")
   audit prf := prf != "πunaudited"
   counterexample _ st _ w := w == "cex" && st == "bad"
   satWitness _ _ d := d == "w"
   satRefutation _ _ _ := false
-  preservation _ _ _ st prf := st == "ps" && prf == "πp"
-  preservationCex _ _ _ _ _ := false
+  preservation _ _ _ st _ prf := st == "ps" && prf == "πp"
+  preservationCex _ _ _ _ _ _ := false
   exact _ b := b == "base"
   dataCheck s _ d :=
     if s == "s1" then (if d == "ok" then some true else none)
     else (if d == "ng" then some false else none)
+  graph d := if d == "art" then some g₀ else none
+  reqStore cm t :=
+    if t != "mart.sales" then none
+    else if cm == "r0" then some ⟨[], [("A1", "a1")]⟩
+    else if cm == "r1" then some ⟨[p₁], [("A1", "a1")]⟩
+    else if cm == "r2" then some ⟨[p₁, p₂], [("A1", "a1")]⟩
+    else none
+  reqLog b h t := if b == "r0" && h == "r1" && t == "mart.sales" then some [addP₁] else none
+  policy t := if t == "mart.sales" then some ⟨["regression-suite"], ["release-manager"]⟩ else none
+  attestation a := if a.record == "sig-ok" then some true else if a.record == "sig-ng" then some false else none
 
 def σ₀ : Interp where
   holds _ st _ := st = "d1" ∨ st = "d2"
   sat _ _ := True
   weaken _ _ _ _ _ h := h
-  preservedModel _ _ _ st := st = "ps"
+  preservedModel _ _ _ st _ := st = "ps"
+  presWeaken _ _ _ _ _ _ _ h := h
   exact _ b := b = "base"
   holdsOn s _ := s = "s1"
+  attested a := a.record = "sig-ok"
 
 theorem c₀_sound : CheckersSound σ₀ c₀ where
   kernel := by
@@ -54,10 +80,10 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
   satWitness := fun _ _ _ _ => trivial
   satRefutation := by intro _ _ _ h; simp [c₀] at h
   preservation := by
-    intro _ _ _ st prf h _
+    intro _ _ _ st _ prf h _
     simp only [c₀, Bool.and_eq_true, beq_iff_eq] at h
     exact h.1
-  preservationCex := by intro _ _ _ _ _ h; simp [c₀] at h
+  preservationCex := by intro _ _ _ _ _ _ h; simp [c₀] at h
   exact := by intro _ b h; show b = "base"; simpa [c₀] using h
   dataPass := by
     intro s a d h
@@ -70,25 +96,36 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
     have hh' : s = "s1" := hh
     subst hh'
     simp [c₀] at h
+  attPass := by
+    intro a h
+    show a.record = "sig-ok"
+    by_cases hr : a.record = "sig-ok"
+    · exact hr
+    · simp [c₀, hr] at h
+  attFail := by
+    intro a h hh
+    have hh' : a.record = "sig-ok" := hh
+    simp [c₀, hh'] at h
 
 def impl₀ : ImplIdentity :=
-  { implCommit := "c1", baselineCommit := none, closure := [("mart.sales", "h1")],
-    configuration := "cfg", semanticsVersion := "sem-0.4", toolVersions := [("lean", "4.36.0")] }
-
-def p₁ : PropSpec :=
-  { id := "P1", kind := .post, statement := "d1", localAssumptions := [("A2", "a2")] }
+  { implCommit := "c1", compiledArtifact := "art", baselineCommit := none,
+    closure := [("stg.orders", "h0"), ("mart.sales", "h1")],
+    configuration := "cfg", semanticsVersion := "sem-0.5", toolVersions := [("lean", "4.36.0")] }
 
 def spec₀ : SpecIdentity :=
-  { target := "mart.sales", reqCommit := "r1", mode := .full, propositions := [p₁],
-    commonAssumptions := [("A1", "a1")], observationScope := none, preservationStatement := none }
+  { target := "mart.sales", reqCommit := "r1", baseReqCommit := none, mode := .full,
+    propositions := [p₁], commonAssumptions := [("A1", "a1")], observationScope := none,
+    preservationStatement := none, preservationAssumptions := [] }
 
 def ev₀ : ProofEvidence :=
   { key := ("P1", .post), statement := "d1", impl := impl₀,
     artifact := .proof "π1" [("A1", "a1")], approvedSat := .witness "w", usedSat := .witness "w" }
 
+def order₀ : List String := ["stg.orders", "mart.sales"]
+
 def req₀ : Request :=
   { target := "mart.sales", spec := spec₀, approval := some ⟨"owner", spec₀⟩, impl := impl₀,
-    evidence := [ev₀], preservation := [] }
+    closureOrder := order₀, evidence := [ev₀], preservation := [] }
 
 /-- Non-vacuity: the proof gate can pass. -/
 theorem req₀_passes : gate c₀ req₀ = true := by decide
@@ -101,10 +138,15 @@ example : σ₀.holds impl₀ "d1" [("A1", "a1"), ("A2", "a2")] ∧
   (gate_semantic_sound σ₀ c₀ c₀_sound (gate c₀) (gate_isSound c₀) req₀ req₀_passes).2.1 p₁
     (List.mem_singleton.2 rfl)
 
+def attRes (i : ImplIdentity) (sig : Digest) : Attestation :=
+  { kind := .residual "regression-suite", issuer := "ci", subject := i, snapshot := "s1", context := "ctx", record := sig }
+def attOrg (i : ImplIdentity) (issuer sig : String) : Attestation :=
+  { kind := .orgApproval, issuer := issuer, subject := i, snapshot := "s1", context := "ctx", record := sig }
+
 def rel₀ : ReleaseRequest :=
-  { proof := req₀, snapshot := "s1",
+  { proof := req₀, snapshot := "s1", context := "ctx",
     checks := [⟨("A1", "a1"), "s1", "ok"⟩, ⟨("A2", "a2"), "s1", "ok"⟩],
-    residualChecksPassed := true, orgPolicyApproved := true }
+    attestations := [attRes impl₀ "sig-ok", attOrg impl₀ "release-manager" "sig-ok"] }
 
 theorem rel₀_passes : releaseGate c₀ rel₀ = true := by decide
 
@@ -118,14 +160,13 @@ def rv01ReqV03 : V03.Request := { V03.exRequest with spec := deltaSpecV03, appro
 theorem rv01_before : V03.gate rv01ReqV03 = true := by decide
 
 def implΔ : ImplIdentity := { impl₀ with baselineCommit := some "base" }
-def specΔ : SpecIdentity :=
-  { spec₀ with mode := .delta, observationScope := some "scope", preservationStatement := some "ps" }
+def specΔ : SpecIdentity := { spec₀ with mode := .delta, baseReqCommit := some "r0", observationScope := some "scope", preservationStatement := some "ps", preservationAssumptions := [("A3", "a3")] }
 def presΔ : PreservationEvidence :=
   { impl := implΔ, baseline := "base", scope := "scope", statement := "ps",
-    artifact := .proof "πp" [] }
+    artifact := .proof "πp" [("A3", "a3")], approvedSat := .witness "w", usedSat := .witness "w" }
 def reqΔ : Request :=
   { target := "mart.sales", spec := specΔ, approval := some ⟨"owner", specΔ⟩, impl := implΔ,
-    evidence := [{ ev₀ with impl := implΔ }], preservation := [presΔ] }
+    closureOrder := order₀, evidence := [{ ev₀ with impl := implΔ }], preservation := [presΔ] }
 
 /-- After: with baseline, scope, statement, exactness and preservation proof it passes ... -/
 theorem rv01_after_complete : gate c₀ reqΔ = true := by decide
@@ -141,7 +182,7 @@ theorem rv01_after :
   decide
 
 /-- Equivalence mode with no required propositions still requires preservation. -/
-def specEq : SpecIdentity := { specΔ with mode := .equivalence, propositions := [] }
+def specEq : SpecIdentity := { specΔ with mode := .equivalence, baseReqCommit := some "r1", propositions := [] }
 
 def reqEq : Request := { reqΔ with spec := specEq, approval := some ⟨"owner", specEq⟩, evidence := [] }
 
@@ -193,14 +234,15 @@ theorem rv04_before :
     V03.Repository.checkTransition [V03.Repository.p1] [V03.Repository.p1]
       [⟨.add, "P3", some "d3", "owner"⟩] = true := by decide
 
+def e2' : PropSpec := { Repository.e2 with statement := "d2'" }
+
 open Repository in
 /-- After: both are rejected; so are records of another table or base version. -/
 theorem rv04_after :
-    checkTransition (tr [p1, p2] [p1] [chg .modify "P2" (some "d2") (some "d2'")]) = false ∧
-    checkTransition (tr [p1] [p1] [chg .add "P3" none (some "d3")]) = false ∧
-    checkTransition (tr [p1, p2] [p1] [{ chg .retire "P2" (some "d2") none with
-      table := "mart.other" }]) = false ∧
-    checkTransition (tr [p1, p2] [p1] [chg .retire "P2" (some "d2") none]) = true := by decide
+    checkTransition (tr [e1, e2] [e1] [chg .modify e2 (some e2) (some e2')]) = false ∧
+    checkTransition (tr [e1] [e1] [chg .add e3 none (some e3)]) = false ∧
+    checkTransition (tr [e1, e2] [e1] [{ chg .retire e2 (some e2) none with table := "mart.other" }]) = false ∧
+    checkTransition (tr [e1, e2] [e1] [chg .retire e2 (some e2) none]) = true := by decide
 
 /-! ## RV-05 — over-approximation and equivalence -/
 
@@ -254,7 +296,7 @@ theorem rv06_before :
 
 open Dependency in
 def nd (n : String) (k : NodeKind) (al deps refs : List String) : Node :=
-  { name := n, kind := k, aliases := al, declaredDeps := deps, sqlRefs := refs }
+  { name := n, kind := k, aliases := al, declaredDeps := deps, sqlRefs := refs, sqlDigest := "h" }
 
 open Dependency in
 def gCyc : Graph := { nodes := [nd "a" .table [] ["b"] ["b"], nd "b" .table [] ["a"] ["a"]], sources := [] }

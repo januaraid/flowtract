@@ -6,7 +6,7 @@ rv01_equivalence : Flowtract.gate c₀ reqEq = true ∧
   Flowtract.gate c₀
       (have __src := reqEq;
       { target := __src.target, spec := __src.spec, approval := __src.approval, impl := __src.impl,
-        evidence := __src.evidence, preservation := [] }) =
+        closureOrder := __src.closureOrder, evidence := __src.evidence, preservation := [] }) =
     false
 rv02_before : Flowtract.V03.gate
     (have __src := Flowtract.V03.exRequest;
@@ -16,12 +16,12 @@ rv02_before : Flowtract.V03.gate
 rv02_after : Flowtract.gate c₀
       (have __src := req₀;
       { target := __src.target, spec := __src.spec, approval := __src.approval, impl := __src.impl,
-        evidence := [forged], preservation := __src.preservation }) =
+        closureOrder := __src.closureOrder, evidence := [forged], preservation := __src.preservation }) =
     false ∧
   Flowtract.evidenceVerdict c₀ impl₀ spec₀ p₁
       (have __src := ev₀;
       { key := __src.key, statement := __src.statement, impl := __src.impl,
-        artifact := Flowtract.Artifact.proof "πsorry" [], approvedSat := __src.approvedSat,
+        artifact := Flowtract.Artifact.proof "πunaudited" [], approvedSat := __src.approvedSat,
         usedSat := __src.usedSat }) =
     Flowtract.Verdict.error
 rv03_before : Flowtract.V03.classify "d1" [("A1", "a1"), ("A2", "a2")] Flowtract.V03.SatStatus.witnessed
@@ -36,6 +36,7 @@ rv03_after : Flowtract.classify
     Flowtract.gate c₀
         (have __src := req₀;
         { target := __src.target, spec := __src.spec, approval := __src.approval, impl := __src.impl,
+          closureOrder := __src.closureOrder,
           evidence :=
             [have __src := ev₀;
               { key := __src.key, statement := __src.statement, impl := __src.impl, artifact := __src.artifact,
@@ -51,22 +52,27 @@ rv04_before : Flowtract.V03.Repository.checkTransition [Flowtract.V03.Repository
       [{ kind := Flowtract.V03.Repository.ChangeKind.add, id := "P3", newDigest := some "d3", approver := "owner" }] =
     true
 rv04_after : Flowtract.Repository.checkTransition
-      (Flowtract.Repository.tr [Flowtract.Repository.p1, Flowtract.Repository.p2] [Flowtract.Repository.p1]
-        [Flowtract.Repository.chg Flowtract.Repository.ChangeKind.modify "P2" (some "d2") (some "d2'")]) =
+      (Flowtract.Repository.tr [Flowtract.Repository.e1, Flowtract.Repository.e2] [Flowtract.Repository.e1]
+        [Flowtract.Repository.chg Flowtract.Repository.ChangeKind.modify Flowtract.Repository.e2
+            (some Flowtract.Repository.e2) (some e2')]) =
     false ∧
   Flowtract.Repository.checkTransition
-        (Flowtract.Repository.tr [Flowtract.Repository.p1] [Flowtract.Repository.p1]
-          [Flowtract.Repository.chg Flowtract.Repository.ChangeKind.add "P3" none (some "d3")]) =
+        (Flowtract.Repository.tr [Flowtract.Repository.e1] [Flowtract.Repository.e1]
+          [Flowtract.Repository.chg Flowtract.Repository.ChangeKind.add Flowtract.Repository.e3 none
+              (some Flowtract.Repository.e3)]) =
       false ∧
     Flowtract.Repository.checkTransition
-          (Flowtract.Repository.tr [Flowtract.Repository.p1, Flowtract.Repository.p2] [Flowtract.Repository.p1]
-            [have __src := Flowtract.Repository.chg Flowtract.Repository.ChangeKind.retire "P2" (some "d2") none;
-              { table := "mart.other", baseVersion := __src.baseVersion, kind := __src.kind, id := __src.id,
-                oldDigest := __src.oldDigest, newDigest := __src.newDigest, approver := __src.approver }]) =
+          (Flowtract.Repository.tr [Flowtract.Repository.e1, Flowtract.Repository.e2] [Flowtract.Repository.e1]
+            [have __src :=
+                Flowtract.Repository.chg Flowtract.Repository.ChangeKind.retire Flowtract.Repository.e2
+                  (some Flowtract.Repository.e2) none;
+              { table := "mart.other", baseVersion := __src.baseVersion, kind := __src.kind, key := __src.key,
+                old := __src.old, new := __src.new, approver := __src.approver }]) =
         false ∧
       Flowtract.Repository.checkTransition
-          (Flowtract.Repository.tr [Flowtract.Repository.p1, Flowtract.Repository.p2] [Flowtract.Repository.p1]
-            [Flowtract.Repository.chg Flowtract.Repository.ChangeKind.retire "P2" (some "d2") none]) =
+          (Flowtract.Repository.tr [Flowtract.Repository.e1, Flowtract.Repository.e2] [Flowtract.Repository.e1]
+            [Flowtract.Repository.chg Flowtract.Repository.ChangeKind.retire Flowtract.Repository.e2
+                (some Flowtract.Repository.e2) none]) =
         true
 rv05_before : Flowtract.V03.gate
     (have __src := Flowtract.V03.exRequest;
@@ -93,7 +99,8 @@ rv06_after : Flowtract.Dependency.checkClosure gCyc "a" ["b", "a"] = false ∧
             Flowtract.gate c₀
                 (have __src := req₀;
                 { target := __src.target, spec := dupSpec, approval := some { approver := "owner", spec := dupSpec },
-                  impl := __src.impl, evidence := __src.evidence, preservation := __src.preservation }) =
+                  impl := __src.impl, closureOrder := __src.closureOrder, evidence := __src.evidence,
+                  preservation := __src.preservation }) =
               false
 rv07_before : Flowtract.V03.gate
       (have __src := Flowtract.V03.exRequest;
@@ -111,19 +118,117 @@ rv07_before : Flowtract.V03.gate
 rv07_after : Flowtract.gate cBad
       (have __src := req₀;
       { target := __src.target, spec := __src.spec, approval := __src.approval, impl := __src.impl,
-        evidence := [ev₀, cexEv], preservation := __src.preservation }) =
+        closureOrder := __src.closureOrder, evidence := [ev₀, cexEv], preservation := __src.preservation }) =
     false ∧
   Flowtract.releaseGate c₀
         (have __src := rel₀;
-        { proof := __src.proof, snapshot := __src.snapshot, checks := conflictChecks,
-          residualChecksPassed := __src.residualChecksPassed, orgPolicyApproved := __src.orgPolicyApproved }) =
+        { proof := __src.proof, snapshot := __src.snapshot, context := __src.context, checks := conflictChecks,
+          attestations := __src.attestations }) =
       false ∧
     Flowtract.releaseGate cBad
         (have __src := rel₀;
-        { proof := __src.proof, snapshot := __src.snapshot, checks := conflictChecks,
-          residualChecksPassed := __src.residualChecksPassed, orgPolicyApproved := __src.orgPolicyApproved }) =
+        { proof := __src.proof, snapshot := __src.snapshot, context := __src.context, checks := conflictChecks,
+          attestations := __src.attestations }) =
       false
 rv07_conflict_unsound : ∀ (σ : Flowtract.Interp), ¬Flowtract.CheckersSound σ cBad
+rv08_before : Flowtract.V04.gate cV04 (reqV04 Flowtract.V04.Mode.delta) = true ∧
+  Flowtract.V04.releaseGate cV04 (relV04 Flowtract.V04.Mode.delta) = true
+rv08_after : Flowtract.presVerdict c₀ reqΔ "base" "scope" "ps" presUnwitnessed = Flowtract.Verdict.unknown ∧
+  Flowtract.gate c₀
+        (have __src := reqΔ;
+        { target := __src.target, spec := __src.spec, approval := __src.approval, impl := __src.impl,
+          closureOrder := __src.closureOrder, evidence := __src.evidence, preservation := [presUnwitnessed] }) =
+      false ∧
+    Flowtract.presVerdict c₈ reqΔ "base" "scope" "ps" presContra = Flowtract.Verdict.invalidAssumptions ∧
+      Flowtract.gate c₈
+            (have __src := reqΔ;
+            { target := __src.target, spec := __src.spec, approval := __src.approval, impl := __src.impl,
+              closureOrder := __src.closureOrder, evidence := __src.evidence, preservation := [presΔ, presContra] }) =
+          false ∧
+        Flowtract.presVerdict c₀ reqΔ "base" "scope" "ps" presUnapproved = Flowtract.Verdict.conditional ∧
+          Flowtract.gate c₀
+              (have __src := reqΔ;
+              { target := __src.target, spec := __src.spec, approval := __src.approval, impl := __src.impl,
+                closureOrder := __src.closureOrder, evidence := __src.evidence, preservation := [presUnapproved] }) =
+            false
+rv08_release : Flowtract.releaseGate c₀ relΔ = true ∧
+  Flowtract.releaseGate c₀
+      (have __src := relΔ;
+      { proof := __src.proof, snapshot := __src.snapshot, context := __src.context, checks := List.take 2 checksΔ,
+        attestations := __src.attestations }) =
+    false
+rv09_before : Flowtract.V04.gate cV04 (reqV04 Flowtract.V04.Mode.full) = true
+rv09_after : Flowtract.gate c₀
+      (have __src := req₀;
+      { target := __src.target, spec := __src.spec, approval := __src.approval, impl := implBadClosure,
+        closureOrder := __src.closureOrder,
+        evidence :=
+          [have __src := ev₀;
+            { key := __src.key, statement := __src.statement, impl := implBadClosure, artifact := __src.artifact,
+              approvedSat := __src.approvedSat, usedSat := __src.usedSat }],
+        preservation := __src.preservation }) =
+    false ∧
+  Flowtract.gate c₀
+        (have __src := req₀;
+        { target := __src.target, spec := __src.spec, approval := __src.approval, impl := implNoArtifact,
+          closureOrder := __src.closureOrder,
+          evidence :=
+            [have __src := ev₀;
+              { key := __src.key, statement := __src.statement, impl := implNoArtifact, artifact := __src.artifact,
+                approvedSat := __src.approvedSat, usedSat := __src.usedSat }],
+          preservation := __src.preservation }) =
+      false ∧
+    Flowtract.gate c₀
+          (have __src := req₀;
+          { target := __src.target, spec := __src.spec, approval := __src.approval, impl := __src.impl,
+            closureOrder := ["mart.sales", "stg.orders"], evidence := __src.evidence,
+            preservation := __src.preservation }) =
+        false ∧
+      Flowtract.gate c₀ req₀ = true
+rv10_before : Flowtract.V04.gate cV04 (reqV04 Flowtract.V04.Mode.full) = true
+rv10_after_full : Flowtract.gate c₁₀ (reqFull "r2" [p₁]) = false ∧
+  Flowtract.gate c₁₀ (reqFull "r2" [p₁, p₂]) = true ∧
+    Flowtract.gate c₁₀ (reqFull "r3" [p₁]) = true ∧ Flowtract.gate c₁₀ (reqFull "r3" [p₁, p₂]) = false
+rv10_after_delta : Flowtract.gate c₀
+      (have __src := reqΔ;
+      { target := __src.target, spec := specΔempty, approval := some { approver := "owner", spec := specΔempty },
+        impl := __src.impl, closureOrder := __src.closureOrder, evidence := __src.evidence,
+        preservation := __src.preservation }) =
+    false ∧
+  Flowtract.gate c₀ reqΔ = true
+rv11_before : Flowtract.V04.releaseGate cV04 (relV04 Flowtract.V04.Mode.full) = true
+rv11_after : Flowtract.releaseGate c₀
+      (have __src := rel₀;
+      { proof := __src.proof, snapshot := __src.snapshot, context := __src.context, checks := __src.checks,
+        attestations := [] }) =
+    false ∧
+  Flowtract.releaseGate c₀
+        (have __src := rel₀;
+        { proof := __src.proof, snapshot := __src.snapshot, context := __src.context, checks := __src.checks,
+          attestations := [attRes implOtherRun "sig-ok", attOrg impl₀ "release-manager" "sig-ok"] }) =
+      false ∧
+    Flowtract.releaseGate c₀
+          (have __src := rel₀;
+          { proof := __src.proof, snapshot := __src.snapshot, context := "other-run", checks := __src.checks,
+            attestations := __src.attestations }) =
+        false ∧
+      Flowtract.releaseGate c₀
+            (have __src := rel₀;
+            { proof := __src.proof, snapshot := __src.snapshot, context := __src.context, checks := __src.checks,
+              attestations := [attRes impl₀ "sig-forged", attOrg impl₀ "release-manager" "sig-ok"] }) =
+          false ∧
+        Flowtract.releaseGate c₀
+              (have __src := rel₀;
+              { proof := __src.proof, snapshot := __src.snapshot, context := __src.context, checks := __src.checks,
+                attestations :=
+                  [attRes impl₀ "sig-ok", attRes impl₀ "sig-ng", attOrg impl₀ "release-manager" "sig-ok"] }) =
+            false ∧
+          Flowtract.releaseGate c₀
+                (have __src := rel₀;
+                { proof := __src.proof, snapshot := __src.snapshot, context := __src.context, checks := __src.checks,
+                  attestations := [attRes impl₀ "sig-ok", attOrg impl₀ "intern" "sig-ok"] }) =
+              false ∧
+            Flowtract.releaseGate c₀ rel₀ = true
 'Flowtract.Regression.rv01_before' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Flowtract.Regression.rv01_after' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Flowtract.Regression.rv01_after_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -141,6 +246,25 @@ rv07_conflict_unsound : ∀ (σ : Flowtract.Interp), ¬Flowtract.CheckersSound �
 'Flowtract.Regression.rv07_before' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Flowtract.Regression.rv07_after' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Flowtract.Regression.rv07_conflict_unsound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Regression.rv08_before' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Regression.rv08_after' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Regression.rv08_release' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Regression.rv09_before' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Regression.rv09_after' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Regression.rv10_before' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Regression.rv10_after_full' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Regression.rv10_after_delta' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Regression.rv11_before' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Regression.rv11_after' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.gate_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.releaseGate_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.gate_closure_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.gate_full_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.gate_delta_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Sql.exact_deterministic' depends on axioms: [propext, Quot.sound]
+'Flowtract.Sql.sql_preservation_transfer' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Flowtract.Pipeline.dagLowering_sound' depends on axioms: [propext, Quot.sound]
+'Flowtract.Repository.changed_in_delta' depends on axioms: [propext, Quot.sound]
 'Flowtract.gate_semantic_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Flowtract.releaseGate_semantic_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Flowtract.Dependency.checkClosure_acyclic' depends on axioms: [propext, Classical.choice, Quot.sound]

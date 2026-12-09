@@ -1,33 +1,36 @@
-import Flowtract.Verdict
+import Flowtract.Identity
 
 /-!
-# Flowtract.Repository — persistent requirement sets (REQ-43, REQ-44; RV-04)
+# Flowtract.Repository — persistent requirement sets (REQ-43, REQ-44; RV-04, RV-10)
 
-Per final table the requirement repository holds the active obligations (id and
-statement digest). A transition `old → new` of one table at one base version is valid
-only if
+The requirement repository holds, per final table and requirement commit, the active
+obligations (`PropSpec`: key, statement, proposition-specific assumptions) and the
+table-wide assumptions (`ReqVersion`). Entries are identified by their obligation key
+`(id, kind)`.
 
-* ids are unique in `old`, `new` and the change log (one record per id);
+A transition `old → new` of one table from one base version is valid only if
+
+* keys are unique in `old`, `new` and the change log (one record per key);
 * every change record **applies to this transition** (same table, same base version)
   and its kind matches the actual effect exactly:
-  - `add`: id absent from `old`, present in `new` with the recorded digest;
-  - `modify`: id present in `old` with the recorded old digest and in `new` with a
-    *different* recorded new digest;
-  - `retire`: id present in `old` with the recorded old digest and absent from `new`;
+  - `add`: key absent from `old`, the recorded entry is in `new`;
+  - `modify`: the recorded old entry is in `old`, the recorded *different* new entry with
+    the same key is in `new`;
+  - `retire`: the recorded old entry is in `old`, the key is absent from `new`;
 * every difference between `old` and `new` is covered by a record.
 
-Consequences (proved): removal needs a `retire` record (`removal_requires_retire`); a
-`modify` record can never delete; records of another table / base version or records
-without effect are rejected.
+`deltaEntries` derives the added and modified obligations from the change log; the gate
+uses it in delta mode (RV-10).
 -/
 
 namespace Flowtract.Repository
 
 open Flowtract
 
-structure Entry where
-  id : String
-  digest : Digest
+/-- Content of the requirement repository for one table at one commit. -/
+structure ReqVersion where
+  entries : List PropSpec
+  commonAssumptions : AssumptionSet
   deriving DecidableEq, Repr
 
 inductive ChangeKind where
@@ -38,75 +41,100 @@ inductive ChangeKind where
 
 structure Change where
   table : String
-  /-- Version (digest) of the requirement set this change was approved against. -/
+  /-- Requirement commit this change was approved against. -/
   baseVersion : Digest
   kind : ChangeKind
-  id : String
-  oldDigest : Option Digest
-  newDigest : Option Digest
+  key : String × ObligationKind
+  old : Option PropSpec
+  new : Option PropSpec
   approver : String
   deriving DecidableEq, Repr
 
 structure Transition where
   table : String
   baseVersion : Digest
-  old : List Entry
-  new : List Entry
+  old : List PropSpec
+  new : List PropSpec
   log : List Change
   deriving DecidableEq, Repr
 
 def Effect (t : Transition) (c : Change) : Prop :=
-  match c.kind, c.oldDigest, c.newDigest with
-  | .add, none, some d => (∀ e ∈ t.old, e.id ≠ c.id) ∧ ⟨c.id, d⟩ ∈ t.new
-  | .modify, some d₀, some d₁ => d₀ ≠ d₁ ∧ ⟨c.id, d₀⟩ ∈ t.old ∧ ⟨c.id, d₁⟩ ∈ t.new
-  | .retire, some d₀, none => ⟨c.id, d₀⟩ ∈ t.old ∧ ∀ e ∈ t.new, e.id ≠ c.id
+  match c.kind, c.old, c.new with
+  | .add, none, some e => e.key = c.key ∧ (∀ x ∈ t.old, x.key ≠ c.key) ∧ e ∈ t.new
+  | .modify, some e₀, some e₁ =>
+    e₀.key = c.key ∧ e₁.key = c.key ∧ e₀ ≠ e₁ ∧ e₀ ∈ t.old ∧ e₁ ∈ t.new
+  | .retire, some e₀, none => e₀.key = c.key ∧ e₀ ∈ t.old ∧ ∀ x ∈ t.new, x.key ≠ c.key
   | _, _, _ => False
 
 def Applies (t : Transition) (c : Change) : Prop :=
   c.table = t.table ∧ c.baseVersion = t.baseVersion ∧ Effect t c
 
 structure TransitionValid (t : Transition) : Prop where
-  oldIds : (t.old.map (·.id)).Nodup
-  newIds : (t.new.map (·.id)).Nodup
-  logIds : (t.log.map (·.id)).Nodup
+  oldKeys : (t.old.map PropSpec.key).Nodup
+  newKeys : (t.new.map PropSpec.key).Nodup
+  logKeys : (t.log.map Change.key).Nodup
   applies : ∀ c ∈ t.log, Applies t c
-  coverOld : ∀ e ∈ t.old, e ∈ t.new ∨ ∃ c ∈ t.log, c.id = e.id
-  coverNew : ∀ e ∈ t.new, e ∈ t.old ∨ ∃ c ∈ t.log, c.id = e.id
+  coverOld : ∀ e ∈ t.old, e ∈ t.new ∨ ∃ c ∈ t.log, c.key = e.key
+  coverNew : ∀ e ∈ t.new, e ∈ t.old ∨ ∃ c ∈ t.log, c.key = e.key
 
 def effectOk (t : Transition) (c : Change) : Bool :=
-  match c.kind, c.oldDigest, c.newDigest with
-  | .add, none, some d => t.old.all (·.id != c.id) && t.new.contains ⟨c.id, d⟩
-  | .modify, some d₀, some d₁ => d₀ != d₁ && t.old.contains ⟨c.id, d₀⟩ && t.new.contains ⟨c.id, d₁⟩
-  | .retire, some d₀, none => t.old.contains ⟨c.id, d₀⟩ && t.new.all (·.id != c.id)
+  match c.kind, c.old, c.new with
+  | .add, none, some e => e.key == c.key && t.old.all (·.key != c.key) && t.new.contains e
+  | .modify, some e₀, some e₁ =>
+    e₀.key == c.key && e₁.key == c.key && e₀ != e₁ && t.old.contains e₀ && t.new.contains e₁
+  | .retire, some e₀, none => e₀.key == c.key && t.old.contains e₀ && t.new.all (·.key != c.key)
   | _, _, _ => false
 
 def checkTransition (t : Transition) : Bool :=
-  decide (t.old.map (·.id)).Nodup && decide (t.new.map (·.id)).Nodup &&
-  decide (t.log.map (·.id)).Nodup &&
+  decide (t.old.map PropSpec.key).Nodup && decide (t.new.map PropSpec.key).Nodup &&
+  decide (t.log.map Change.key).Nodup &&
   t.log.all (fun c => c.table == t.table && c.baseVersion == t.baseVersion && effectOk t c) &&
-  t.old.all (fun e => t.new.contains e || t.log.any (·.id == e.id)) &&
-  t.new.all (fun e => t.old.contains e || t.log.any (·.id == e.id))
+  t.old.all (fun e => t.new.contains e || t.log.any (·.key == e.key)) &&
+  t.new.all (fun e => t.old.contains e || t.log.any (·.key == e.key))
 
-theorem effectOk_sound (t : Transition) (c : Change) (h : effectOk t c = true) : Effect t c := by
-  unfold effectOk at h
-  unfold Effect
-  cases hk : c.kind <;> cases ho : c.oldDigest <;> cases hn : c.newDigest <;>
-    simp_all [List.all_eq_true, bne_iff_ne]
+theorem effectOk_iff (t : Transition) (c : Change) : effectOk t c = true ↔ Effect t c := by
+  unfold effectOk Effect
+  cases c.kind <;> cases c.old <;> cases c.new <;>
+    simp [List.all_eq_true, bne_iff_ne, and_assoc]
+
+theorem checkTransition_iff (t : Transition) : checkTransition t = true ↔ TransitionValid t := by
+  constructor
+  · intro h
+    simp only [checkTransition, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+      beq_iff_eq, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true] at h
+    obtain ⟨⟨⟨⟨⟨ho, hn⟩, hl⟩, happ⟩, hco⟩, hcn⟩ := h
+    refine ⟨ho, hn, hl, fun c hc => ?_, hco, hcn⟩
+    obtain ⟨⟨htab, hbase⟩, heff⟩ := happ c hc
+    exact ⟨htab, hbase, (effectOk_iff t c).1 heff⟩
+  · intro hv
+    simp only [checkTransition, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+      beq_iff_eq, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true]
+    refine ⟨⟨⟨⟨⟨hv.oldKeys, hv.newKeys⟩, hv.logKeys⟩, fun c hc => ?_⟩, hv.coverOld⟩, hv.coverNew⟩
+    obtain ⟨htab, hbase, heff⟩ := hv.applies c hc
+    exact ⟨⟨htab, hbase⟩, (effectOk_iff t c).2 heff⟩
 
 theorem checkTransition_sound (t : Transition) (h : checkTransition t = true) :
-    TransitionValid t := by
-  simp only [checkTransition, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
-    beq_iff_eq, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨ho, hn⟩, hl⟩, happ⟩, hco⟩, hcn⟩ := h
-  refine ⟨ho, hn, hl, fun c hc => ?_, hco, hcn⟩
-  obtain ⟨⟨htab, hbase⟩, heff⟩ := happ c hc
-  exact ⟨htab, hbase, effectOk_sound t c heff⟩
+    TransitionValid t := (checkTransition_iff t).1 h
 
-/-- RV-04: removing an obligation requires a `retire` record for it; in particular a
-`modify` (or `add`) record can never be used to delete. -/
-theorem removal_requires_retire (t : Transition) (hv : TransitionValid t) (e : Entry)
-    (he : e ∈ t.old) (hgone : ∀ e' ∈ t.new, e'.id ≠ e.id) :
-    ∃ c ∈ t.log, c.id = e.id ∧ c.kind = .retire := by
+/-- Members of a list with injective-on-list key are determined by the key. -/
+theorem eq_of_key_nodup {α β : Type} (f : α → β) :
+    ∀ (l : List α), (l.map f).Nodup → ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
+  | [], _, a, ha, _, _, _ => absurd ha List.not_mem_nil
+  | x :: xs, hnd, a, ha, b, hb, hf => by
+    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd
+    obtain ⟨hx, hnd'⟩ := hnd
+    rcases List.mem_cons.1 ha with rfl | ha'
+    · rcases List.mem_cons.1 hb with rfl | hb'
+      · rfl
+      · exact absurd ⟨b, hb', hf.symm⟩ hx
+    · rcases List.mem_cons.1 hb with rfl | hb'
+      · exact absurd ⟨a, ha', hf⟩ hx
+      · exact eq_of_key_nodup f xs hnd' a ha' b hb' hf
+
+/-- RV-04: removing an obligation requires a `retire` record for it. -/
+theorem removal_requires_retire (t : Transition) (hv : TransitionValid t) (e : PropSpec)
+    (he : e ∈ t.old) (hgone : ∀ e' ∈ t.new, e'.key ≠ e.key) :
+    ∃ c ∈ t.log, c.key = e.key ∧ c.kind = .retire := by
   rcases hv.coverOld e he with hin | ⟨c, hc, hid⟩
   · exact absurd rfl (hgone e hin)
   · refine ⟨c, hc, hid, ?_⟩
@@ -115,13 +143,12 @@ theorem removal_requires_retire (t : Transition) (hv : TransitionValid t) (e : E
     cases hk : c.kind with
     | retire => rfl
     | add =>
-      cases ho : c.oldDigest <;> cases hn : c.newDigest <;> simp only [hk, ho, hn] at heff
-      exact absurd hid.symm (heff.1 e he)
+      cases ho : c.old <;> cases hn : c.new <;> simp only [hk, ho, hn] at heff
+      exact absurd hid.symm (heff.2.1 e he)
     | modify =>
-      cases ho : c.oldDigest <;> cases hn : c.newDigest <;> simp only [hk, ho, hn] at heff
-      exact absurd hid (hgone _ heff.2.2)
+      cases ho : c.old <;> cases hn : c.new <;> simp only [hk, ho, hn] at heff
+      exact absurd (heff.2.1.trans hid) (hgone _ heff.2.2.2.2)
 
-/-- RV-04: a record for another table or another base version is rejected. -/
 theorem foreign_record_rejected (t : Transition) (c : Change) (hc : c ∈ t.log)
     (hf : c.table ≠ t.table ∨ c.baseVersion ≠ t.baseVersion) : ¬ TransitionValid t := by
   intro hv
@@ -130,42 +157,83 @@ theorem foreign_record_rejected (t : Transition) (c : Change) (hc : c ∈ t.log)
   · exact h htab
   · exact h hbase
 
-/-- RV-04: a record without the effect of its kind is rejected (no reuse of records
-that do not describe this transition). -/
 theorem ineffective_record_rejected (t : Transition) (c : Change) (hc : c ∈ t.log)
     (hn : ¬ Effect t c) : ¬ TransitionValid t :=
   fun hv => hn (hv.applies c hc).2.2
 
+/-! ### Derived delta set (RV-10) -/
+
+/-- Added and modified obligations, derived from the change log. -/
+def deltaEntries (log : List Change) : List PropSpec :=
+  log.filterMap fun c => if c.kind = .retire then none else c.new
+
+/-- RV-10: every obligation that is new or changed in `new` is in the derived delta set. -/
+theorem changed_in_delta (t : Transition) (hv : TransitionValid t) (e : PropSpec)
+    (he : e ∈ t.new) (hnot : e ∉ t.old) : e ∈ deltaEntries t.log := by
+  rcases hv.coverNew e he with hin | ⟨c, hc, hkey⟩
+  · exact absurd hin hnot
+  · obtain ⟨_, _, heff⟩ := hv.applies c hc
+    unfold Effect at heff
+    unfold deltaEntries
+    rw [List.mem_filterMap]
+    refine ⟨c, hc, ?_⟩
+    cases hk : c.kind <;> cases ho : c.old <;> cases hn : c.new <;>
+      simp only [hk, ho, hn] at heff <;> simp only [reduceCtorEq, ↓reduceIte]
+    · -- add
+      rename_i e'
+      have : e' = e := eq_of_key_nodup PropSpec.key t.new hv.newKeys e' heff.2.2 e he
+        (heff.1.trans hkey)
+      rw [this]
+    · -- modify
+      rename_i _ e'
+      have : e' = e := eq_of_key_nodup PropSpec.key t.new hv.newKeys e' heff.2.2.2.2 e he
+        (heff.2.1.trans hkey)
+      rw [this]
+    · -- retire
+      exact absurd hkey (heff.2.2 e he).symm
+
+/-- Derived delta entries are active in the new version (no phantom obligations). -/
+theorem delta_in_new (t : Transition) (hv : TransitionValid t) (e : PropSpec)
+    (he : e ∈ deltaEntries t.log) : e ∈ t.new := by
+  unfold deltaEntries at he
+  rw [List.mem_filterMap] at he
+  obtain ⟨c, hc, hce⟩ := he
+  obtain ⟨_, _, heff⟩ := hv.applies c hc
+  unfold Effect at heff
+  cases hk : c.kind <;> cases ho : c.old <;> cases hn : c.new <;>
+    simp only [hk, ho, hn, reduceCtorEq, ↓reduceIte, Option.some.injEq] at heff hce <;>
+    first | exact (hce ▸ heff.2.2) | exact (hce ▸ heff.2.2.2.2) | cases hce
+
 /-! ### Examples -/
 
-def p1 : Entry := ⟨"P1", "d1"⟩
-def p2 : Entry := ⟨"P2", "d2"⟩
+def e1 : PropSpec := { id := "P1", kind := .post, statement := "d1", localAssumptions := [] }
+def e1' : PropSpec := { e1 with statement := "d1'" }
+def e2 : PropSpec := { id := "P2", kind := .post, statement := "d2", localAssumptions := [] }
+def e3 : PropSpec := { id := "P3", kind := .post, statement := "d3", localAssumptions := [] }
 
-def chg (k : ChangeKind) (id : String) (o n : Option Digest) : Change :=
-  { table := "mart.sales", baseVersion := "v1", kind := k, id, oldDigest := o, newDigest := n,
+def chg (k : ChangeKind) (e : PropSpec) (o n : Option PropSpec) : Change :=
+  { table := "mart.sales", baseVersion := "v1", kind := k, key := e.key, old := o, new := n,
     approver := "owner" }
 
-def tr (old new : List Entry) (log : List Change) : Transition :=
+def tr (old new : List PropSpec) (log : List Change) : Transition :=
   { table := "mart.sales", baseVersion := "v1", old, new, log }
 
 /-- Silent deletion rejected. -/
-example : checkTransition (tr [p1, p2] [p1] []) = false := by decide
+example : checkTransition (tr [e1, e2] [e1] []) = false := by decide
 /-- Deletion via a `modify` record rejected. -/
-example : checkTransition (tr [p1, p2] [p1] [chg .modify "P2" (some "d2") (some "d2'")])
-    = false := by decide
-/-- Proper retirement accepted. -/
-example : checkTransition (tr [p1, p2] [p1] [chg .retire "P2" (some "d2") none]) = true := by
+example : checkTransition (tr [e1, e2] [e1] [chg .modify e2 (some e2) (some e1')]) = false := by
   decide
-/-- Proper modification accepted. -/
-example : checkTransition (tr [p1] [⟨"P1", "d1'"⟩] [chg .modify "P1" (some "d1") (some "d1'")])
-    = true := by decide
+/-- Proper retirement accepted. -/
+example : checkTransition (tr [e1, e2] [e1] [chg .retire e2 (some e2) none]) = true := by decide
+/-- Proper modification accepted, and it is in the derived delta set. -/
+example : checkTransition (tr [e1] [e1'] [chg .modify e1 (some e1) (some e1')]) = true ∧
+    deltaEntries [chg .modify e1 (some e1) (some e1')] = [e1'] := by decide
 /-- Record without effect (unused `add`) rejected. -/
-example : checkTransition (tr [p1] [p1] [chg .add "P3" none (some "d3")]) = false := by decide
-/-- Record approved against another base version rejected. -/
-example : checkTransition (tr [p1, p2] [p1]
-    [{ chg .retire "P2" (some "d2") none with baseVersion := "v0" }]) = false := by decide
-/-- Record of another table rejected. -/
-example : checkTransition (tr [p1, p2] [p1]
-    [{ chg .retire "P2" (some "d2") none with table := "mart.other" }]) = false := by decide
+example : checkTransition (tr [e1] [e1] [chg .add e3 none (some e3)]) = false := by decide
+/-- Record approved against another base version / for another table rejected. -/
+example : checkTransition (tr [e1, e2] [e1] [{ chg .retire e2 (some e2) none with baseVersion := "v0" }]) = false := by
+  decide
+example : checkTransition (tr [e1, e2] [e1] [{ chg .retire e2 (some e2) none with table := "mart.other" }]) = false := by
+  decide
 
 end Flowtract.Repository

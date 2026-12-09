@@ -137,6 +137,46 @@ theorem overapprox_equiv_not_real :
     have := (h 0 (.success 1)).2 (Or.inr rfl)
     cases this
 
+/-! ### Observational exactness from conformance (N-03)
+
+For equivalence only the *observed* outcomes matter. If the model is deterministic up to
+the observation, observational exactness follows from conformance and liveness alone —
+the same obligations already needed for requirement proofs — so no extra exactness
+assumption is needed for such fragments (`obsExact_of_conformance`). -/
+
+def ObsExact {S : Type} (adm : I → Prop) (real model : Semantics I S) (obs : S → O) : Prop :=
+  ∀ i, adm i → ∀ o, Observed real obs i o ↔ Observed model obs i o
+
+theorem obsExact_of_conformance {S : Type} {adm : I → Prop} {real model : Semantics I S}
+    {obs : S → O} (hconf : ∀ i o, real i o → model i o) (hlive : ∀ i, adm i → ∃ o, real i o)
+    (hdet : ∀ i, adm i → ∀ o o', model i o → model i o' → o.map obs = o'.map obs) :
+    ObsExact adm real model obs := by
+  intro i ha o
+  constructor
+  · rintro ⟨o', ho', hm⟩
+    exact ⟨o', hconf i o' ho', hm⟩
+  · rintro ⟨o', ho', hm⟩
+    obtain ⟨o'', ho''⟩ := hlive i ha
+    exact ⟨o'', ho'', (hdet i ha o'' o' (hconf i o'' ho'') ho').trans hm⟩
+
+theorem preserves_real_of_obsExact {adm : I → Prop}
+    {mOld rOld : Semantics I S₁} {obsOld : S₁ → O} {mNew rNew : Semantics I S₂} {obsNew : S₂ → O}
+    (h : Preserves adm mOld obsOld mNew obsNew)
+    (eOld : ObsExact adm rOld mOld obsOld) (eNew : ObsExact adm rNew mNew obsNew) :
+    Preserves adm rOld obsOld rNew obsNew := by
+  intro i ha o
+  rw [eOld i ha o, eNew i ha o]
+  exact h i ha o
+
+theorem obsExact_of_exact {S : Type} {adm : I → Prop} {real model : Semantics I S}
+    {obs : S → O} (h : EngineExact real model) : ObsExact adm real model obs := by
+  intro i _ o
+  constructor
+  · rintro ⟨o', ho', hm⟩
+    exact ⟨o', (h i o').1 ho', hm⟩
+  · rintro ⟨o', ho', hm⟩
+    exact ⟨o', (h i o').2 ho', hm⟩
+
 /-! ### Mode guarantees (REQ-35, REQ-40, REQ-41) -/
 
 /-- Full: every active required proposition holds for the new version. -/

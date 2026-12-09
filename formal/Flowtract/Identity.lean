@@ -38,6 +38,8 @@ structure SpecIdentity where
   target : String
   /-- Commit of the requirement repository (may differ from the implementation repo). -/
   reqCommit : Digest
+  /-- Baseline requirement commit for delta / equivalence (RV-10). -/
+  baseReqCommit : Option Digest
   mode : Mode
   /-- Active required obligations (for `delta`: the added/changed ones only, REQ-37). -/
   propositions : List PropSpec
@@ -47,14 +49,19 @@ structure SpecIdentity where
   observationScope : Option Digest
   /-- Approved preservation statement for delta/equivalence (RV-01, Q-06). -/
   preservationStatement : Option Digest
+  /-- Approved assumptions of the preservation statement (RV-08). -/
+  preservationAssumptions : AssumptionSet
   deriving DecidableEq, Repr
 
 /-- Approved assumptions of one obligation: table-wide ∪ proposition-specific (Q-05). -/
 def SpecIdentity.approvedFor (s : SpecIdentity) (p : PropSpec) : AssumptionSet :=
   s.commonAssumptions ++ p.localAssumptions
 
+/-- Every approved assumption that a release must confirm on data: table-wide,
+proposition-specific and preservation assumptions (Q-05, RV-08). -/
 def SpecIdentity.allAssumptions (s : SpecIdentity) : AssumptionSet :=
-  s.commonAssumptions ++ s.propositions.flatMap (·.localAssumptions)
+  s.commonAssumptions ++ s.propositions.flatMap (·.localAssumptions) ++
+    s.preservationAssumptions
 
 /-- RV-06: obligation keys are unique and an assumption id never denotes two different
 definitions. -/
@@ -68,6 +75,9 @@ instance (s : SpecIdentity) : Decidable s.WellFormed := by
 /-- What the evidence was produced against. -/
 structure ImplIdentity where
   implCommit : Digest
+  /-- Digest of the official CLI compiled artifact (Dataform compilation result / dbt
+  manifest) from which the dependency graph is read (RV-09). -/
+  compiledArtifact : Digest
   /-- Baseline commit for delta / equivalence (REQ-36). -/
   baselineCommit : Option Digest
   /-- Every node of the verified dependency closure with its compiled-SQL digest. -/
@@ -127,6 +137,10 @@ structure PreservationEvidence where
   scope : Digest
   statement : Digest
   artifact : Artifact
+  /-- Satisfiability artifact for the approved preservation assumptions (RV-08). -/
+  approvedSat : SatArtifact
+  /-- Satisfiability artifact for the assumptions the preservation proof uses (RV-08). -/
+  usedSat : SatArtifact
   deriving DecidableEq, Repr
 
 /-- Conservative reuse criterion (REQ-15, REQ-42): same obligation, statement and

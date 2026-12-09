@@ -5,21 +5,14 @@ Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
 == forbidden token scan (Flowtract/**/*.lean, Flowtract.lean)
 none
 == lake build (warningAsError = true)
-✔ [26/42] Built Flowtract.Verdict (628ms)
-✔ [28/42] Built Flowtract.Identity (638ms)
-✔ [30/42] Built Flowtract.Lifecycle (607ms)
-✔ [32/42] Built Flowtract.Repository (608ms)
-✔ [34/42] Built Flowtract.Gate (654ms)
-✔ [36/42] Built Flowtract.TrustBoundary (707ms)
-✔ [38/42] Built Flowtract.Regression.RV (740ms)
-✔ [40/42] Built Flowtract (366ms)
-Build completed successfully (42 jobs).
+✔ [48/50] Built Flowtract (374ms)
+Build completed successfully (50 jobs).
 == axiom audit
-declarations checked: 2264, theorems: 647, violations: 0
+declarations checked: 3422, theorems: 957, violations: 0
 == leanchecker --fresh (kernel replay incl. imports)
 leanchecker exit 0
 == nanoda external type checker
-Checked 62820 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 64302 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == ALL CHECKS PASSED

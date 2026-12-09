@@ -2,6 +2,7 @@ import Flowtract.Core.Outcome
 import Flowtract.Core.Examples
 import Flowtract.Sql.Lowering
 import Flowtract.Sql.Examples
+import Flowtract.Sql.Exact
 import Flowtract.Assumption
 import Flowtract.Dependency
 import Flowtract.Verdict
@@ -12,5 +13,8 @@ import Flowtract.TestReplacement
 import Flowtract.Delta
 import Flowtract.Repository
 import Flowtract.TrustBoundary
+import Flowtract.Pipeline
 import Flowtract.Regression.V03
 import Flowtract.Regression.RV
+import Flowtract.Regression.V04
+import Flowtract.Regression.RV2
