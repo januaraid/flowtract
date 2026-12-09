@@ -1,4 +1,5 @@
 import Flowtract.Gate
+import Flowtract.Sql.CoreFns
 
 /-!
 # Flowtract.Examples.Fixtures — a small complete world in which the gates accept
@@ -18,21 +19,24 @@ namespace Flowtract.Examples
 
 open Flowtract Flowtract.Sql Flowtract.Pipeline
 
-def qStg₀ : Query := { source := "raw.orders", select := [.col 0], filter := .const .T }
-def qMart₀ : Query := { source := "stg.orders", select := [.col 0], filter := .const .T }
-/-- Outside the exact fragment (checked addition). -/
-def qBad : Query := { source := "stg.orders", select := [.add (.col 0) (.lit (some 1))], filter := .const .T }
+def qStg₀ : Query := keepAll "raw.orders"
+def qMart₀ : Query := keepAll "stg.orders"
+/-- Outside the exact fragment (checked addition can fail). -/
+def qBad : Query :=
+  { source := "stg.orders", select := [.fn "$add" [.col 0, .lit .int64 (Value.int 1)]],
+    filter := .lit .bool (Value.bool true) }
 
 def res₀ : Digest → Option Query := fun d =>
   if d = "h0" then some qStg₀ else if d = "h1" then some qMart₀ else if d = "hBad" then some qBad else none
 
-def cat₀ : Arity := fun x => if x = "raw.orders" then some 1 else none
+def cat₀ : Catalog := fun x => if x = "raw.orders" then some [.int64] else none
 
 def snap₀ : Snapshot := [("raw.orders", "v1")]
 
 def db₀ : Database := fun t => if t = "raw.orders" then some [] else none
 
-def noFn : FnSem := fun _ _ => .error .unformalized
+/-- The core registry and an execution context. -/
+def env₀ : Env := ⟨Registry.core, ⟨0, "UTC", "", fun _ => none⟩⟩
 
 def lib₀ : ReqLib where
   req st :=
@@ -47,7 +51,7 @@ def lib₀ : ReqLib where
     else if a = ("A3", "a3") then some ⟨fun _ => True, true⟩
     else none
 
-def E₀ : Elab := ⟨noFn, res₀, lib₀⟩
+def E₀ : Elab := ⟨env₀, core_consistent, res₀, lib₀⟩
 
 def σ₀ : Interp where
   E := E₀
@@ -124,6 +128,7 @@ def c₀ : Checkers where
   satRefutation _ _ := false
   resolve := res₀
   lib := lib₀
+  registry := Registry.core
   catalog _ := cat₀
   graph d := if d == "art" || d == "art0" then some g₀ else if d == "artBad" then some gBad₀
     else if d == "artInc" then some gInc₀ else none
@@ -195,7 +200,7 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
         rcases hst with (⟨_, h⟩ | ⟨_, h⟩) | ⟨_, h⟩ <;> simp [lib₀, h]
       unfold Goal.denote
       rw [hkind]
-      exact ⟨_, dagSem (srcSem noFn) ns g.target, by simpa [σ₀, E₀] using hreq, htgt.symm,
+      exact ⟨_, dagSem (srcSem env₀) ns g.target, by simpa [σ₀, E₀] using hreq, htgt.symm,
         by simp [versionSem, σ₀, E₀, hns], fun _ _ _ _ => trivial⟩
     · simp only [presOk, Bool.and_eq_true, beq_iff_eq] at hpres
       obtain ⟨⟨⟨⟨hkind, hst⟩, htgt⟩, hsc⟩, hb⟩ := hpres
@@ -208,8 +213,8 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
         unfold Goal.denote
         rw [hkind]
         have hnb : pipelineNodes res₀ b.closure = some ns := heq ▸ hns
-        refine ⟨⟨"mart.sales", "scope", [0]⟩, b, "scope", dagSem (srcSem noFn) ns g.target,
-          dagSem (srcSem noFn) ns g.target, hbase, hsc, by simp [σ₀, E₀, lib₀, hst],
+        refine ⟨⟨"mart.sales", "scope", [0]⟩, b, "scope", dagSem (srcSem env₀) ns g.target,
+          dagSem (srcSem env₀) ns g.target, hbase, hsc, by simp [σ₀, E₀, lib₀, hst],
           htgt.symm, rfl, by simp [versionSem, σ₀, E₀, hns], by simp [versionSem, σ₀, E₀, hnb],
           fun _ _ _ => Iff.rfl⟩
   counterexample := by intro _ _ h; simp [c₀] at h
@@ -222,6 +227,7 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
   satRefutation := by intro _ _ h; simp [c₀] at h
   resolve := rfl
   lib := rfl
+  registry := rfl
   factors := by
     intro st ps _ rd pd hrd _ db t t' _ _
     exact lib₀_req_true hrd db t'

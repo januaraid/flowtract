@@ -1,3 +1,4 @@
+import Flowtract.Sql.CoreFns
 import Flowtract.GateRejections
 import Flowtract.Inheritance
 import Flowtract.TestOmission
@@ -50,16 +51,16 @@ open Flowtract Flowtract.Sql Flowtract.Pipeline
 
 /-! ## Pipeline and requirement -/
 
+/-- `SELECT amount FROM raw.orders WHERE NOT (amount IS NULL)`. -/
 def qStg : Query :=
-  { source := "raw.orders", select := [.col 0], filter := .not (.isNull (.col 0)) }
+  { source := "raw.orders", select := [.col 0], filter := .fn "$not" [Expr.isNull (.col 0)] }
 
-def qMart : Query := { source := "stg.orders", select := [.col 0], filter := .const .T }
+/-- `SELECT amount FROM stg.orders`. -/
+def qMart : Query := keepAll "stg.orders"
 
 def nodes : List (String × Query) := [("stg.orders", qStg), ("mart.sales", qMart)]
 
-def cat : Arity := fun x => if x = "raw.orders" then some 1 else none
-
-theorem nodes_exact : exactDag cat nodes = true := by decide
+def cat : Catalog := fun x => if x = "raw.orders" then some [.int64] else none
 
 /-- The `amount` column of a row, as a one-column row. -/
 def firstCol (r : Row) : Row := [r[0]?.getD none]
@@ -71,82 +72,83 @@ def post (db : Database) (t : Table) : Prop :=
 /-- The approved assumption: `raw.orders.amount` is never NULL. -/
 def nn : Assumption.Assumption := .notNull "raw.orders" 0
 
-theorem filterMap_eq_map_of {α β : Type} {f : α → Option β} {g : α → β} :
-    ∀ l : List α, (∀ x ∈ l, f x = some (g x)) → l.filterMap f = l.map g
-  | [], _ => rfl
-  | x :: xs, h => by
-    simp [h x List.mem_cons_self,
-      filterMap_eq_map_of xs (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+/-- A row with an amount passes the filter of `stg.orders` and keeps the amount. -/
+theorem stg_row {env : Env} (hreg : env.reg.IncludesCore) (r : Row) (d : Datum)
+    (hd : r[0]? = some (some d)) (x : Option Row) (h : qStg.RowSem env r x) :
+    x = some (firstCol r) := by
+  have hnot : env.reg.find "$not" = some notSpec := hreg notSpec (by simp [Registry.core])
+  obtain ⟨v, hv, hcase⟩ := h
+  have hv' : v = Value.bool true := by
+    simp only [qStg, Expr.fn, Expr.Sem, Expr.SemList, Expr.ErrList] at hv
+    rcases hv with ⟨vs, ⟨w, rest, hw, rfl, rfl⟩, hap⟩ | ⟨e, he, _⟩
+    · have hw' := (isNull_col_sem hreg 0 r _).1 hw
+      simp only [hd, Option.isNone_some, Except.ok.injEq] at hw'
+      subst hw'
+      rw [Registry.apply_usable hnot rfl] at hap
+      exact (Except.ok.inj hap)
+    · cases he
+  subst hv'
+  rcases hcase with ⟨_, out, hout, rfl⟩ | ⟨b, hb, hne, _⟩
+  · simp only [qStg, Expr.SemList, Expr.Sem, hd, Except.ok.injEq] at hout
+    obtain ⟨w, rest, rfl, rfl, rfl⟩ := hout
+    simp [firstCol, hd]
+  · cases hb
+    exact absurd rfl hne
 
-/-- Every successful output of an exact DAG is, up to row order, the canonical result. -/
-theorem exactDag_success (fnSem : FnSem) (ns : List (String × Query)) (env : Arity)
-    (h : exactDag env ns = true) (target : String) (db : Database) (hc : Conforms env db)
-    (t : Table) (hs : dagSem (srcSem fnSem) ns target db (.success t)) :
-    ∃ t₀, runExact fnSem ns db target = some t₀ ∧ List.Perm t₀ t := by
-  obtain ⟨o', hr, ho⟩ := hs
-  obtain ⟨d, d', hd, rfl, he⟩ := exactDag_det fnSem ns env h db db hc (DbEq.refl db) _ _
-    (exactDag_run fnSem ns env h db hc) hr
-  cases hd
-  rcases he target with ⟨_, h2⟩ | ⟨a, b, ha, hb, hp⟩
-  · simp [output, h2] at ho
-  · simp only [output, hb, Outcome.success.injEq] at ho
-    subst ho
-    exact ⟨a, ha, hp⟩
-
-theorem conforms_of_nn {db : Database} (h : nn.Holds db) : Conforms cat db := by
-  obtain ⟨rows, hrows, hall⟩ := h
-  intro tb k hk
-  simp only [cat] at hk
-  split at hk
-  · rename_i htb
-    subst htb
-    cases hk
-    refine ⟨rows, hrows, fun r hr => ?_⟩
-    obtain ⟨x, hx⟩ := hall r hr
-    cases r with
-    | nil => simp at hx
-    | cons a as => simp
-  · cases hk
+/-- `mart.sales` copies the first column. -/
+theorem mart_row {env : Env} (r : Row) (v : Value) (hv : r[0]? = some v) (x : Option Row)
+    (h : qMart.RowSem env r x) : x = some (firstCol r) := by
+  obtain ⟨w, hw, hcase⟩ := h
+  simp only [qMart, keepAll, Expr.Sem] at hw
+  cases hw
+  rcases hcase with ⟨_, out, hout, rfl⟩ | ⟨b, hb, hne, _⟩
+  · simp only [qMart, keepAll, Expr.SemList, Expr.Sem, hv, Except.ok.injEq] at hout
+    obtain ⟨w, rest, rfl, rfl, rfl⟩ := hout
+    simp [firstCol, hv]
+  · cases hb
+    exact absurd rfl hne
 
 /-- (1) The requirement holds for every successful outcome the pipeline semantics permits,
-for every input satisfying the approved assumption, whatever the opaque functions mean. -/
-theorem pipeline_correct (fnSem : FnSem) :
-    PartialCorrect (dagSem (srcSem fnSem) nodes "mart.sales") ⟨nn.Holds, post, false⟩ := by
+for every input satisfying the approved assumption, in every registry that includes the
+core entries and in every execution context. -/
+theorem pipeline_correct (env : Env) (hreg : env.reg.IncludesCore) :
+    PartialCorrect (dagSem (srcSem env) nodes "mart.sales") ⟨nn.Holds, post, false⟩ := by
   intro db t hadm hrun
-  have hc := conforms_of_nn hadm
   obtain ⟨rows, hrows, hnn⟩ := hadm
-  obtain ⟨t₀, ht₀, hp⟩ := exactDag_success fnSem nodes cat nodes_exact "mart.sales" db hc t hrun
-  have h1 : stepExact fnSem qStg db = rows.map firstCol := by
-    have hsrc : db qStg.source = some rows := hrows
-    simp only [stepExact, hsrc]
-    apply filterMap_eq_map_of
-    intro r hr
-    obtain ⟨x, hx⟩ := hnn r hr
-    simp [rowResult, qStg, Cond.evalStrict, Expr.eval, evalSelect, hx, firstCol, Truth.not,
-      bind, Except.bind, pure, Except.pure]
-  have h2 : stepExact fnSem qMart (setTable db "stg.orders" (rows.map firstCol)) =
-      rows.map firstCol := by
-    have hsrc : setTable db "stg.orders" (rows.map firstCol) qMart.source =
-        some (rows.map firstCol) := by simp [setTable, qMart]
-    simp only [stepExact, hsrc]
-    rw [filterMap_eq_map_of (g := id)]
-    · simp
-    · intro y hy
-      obtain ⟨r, _, rfl⟩ := List.mem_map.1 hy
-      simp [rowResult, qMart, Cond.evalStrict, Expr.eval, evalSelect, firstCol, bind,
-        Except.bind, pure, Except.pure]
-  have hout : runExact fnSem nodes db "mart.sales" = some (rows.map firstCol) := by
-    show setTable (setTable db "stg.orders" (stepExact fnSem qStg db)) "mart.sales"
-      (stepExact fnSem qMart (setTable db "stg.orders" (stepExact fnSem qStg db))) "mart.sales" = _
-    rw [h1, h2]
-    simp [setTable]
-  rw [hout] at ht₀
-  cases ht₀
-  exact ⟨rows, hrows, hp⟩
+  refine ⟨rows, hrows, ?_⟩
+  obtain ⟨o', hr, ho⟩ := hrun
+  cases hr with
+  | fail _ => simp [output] at ho
+  | diverge _ => simp [output] at ho
+  | step h1 hr2 =>
+    rename_i t1
+    cases hr2 with
+    | fail _ => simp [output] at ho
+    | diverge _ => simp [output] at ho
+    | step h2 hr3 =>
+      rename_i t2
+      cases hr3
+      have ht : t2 = t := by simpa [output, setTable] using ho
+      subst ht
+      have p1 := success_of_rowFun env qStg ⟨rfl, rfl⟩ db rows hrows (fun r => some (firstCol r))
+        (fun r hr x hx => by
+          obtain ⟨d, hd⟩ := hnn r hr
+          exact stg_row hreg r d hd x hx) t1 h1
+      have p1' : List.Perm (rows.map firstCol) t1 := by simpa using p1
+      have p2 := success_of_rowFun env qMart ⟨rfl, rfl⟩ (setTable db "stg.orders" t1) t1
+        (by simp [setTable, qMart, keepAll]) (fun r => some (firstCol r))
+        (fun r hr x hx => by
+          obtain ⟨r₀, _, rfl⟩ := List.mem_map.1 (p1'.mem_iff.2 hr)
+          exact mart_row _ _ rfl x hx) t2 h2
+      have p2' : List.Perm (t1.map firstCol) t2 := by simpa using p2
+      have hid : (rows.map firstCol).map firstCol = rows.map firstCol := by
+        simp [firstCol]
+      exact (hid ▸ p1'.map firstCol).trans p2'
 
 /-! ## The example world -/
 
-def fn₀ : FnSem := fun _ _ => .error .unformalized
+/-- The core registry and the execution context of the example. -/
+def env₁ : Env := ⟨Registry.core, ⟨0, "UTC", "", fun _ => none⟩⟩
 
 def stmt : Digest := "req:mart.sales:orders-preserved"
 
@@ -163,7 +165,7 @@ def lib : ReqLib where
 def resolveE : Digest → Option Query := fun d =>
   if d = "sql:stg" then some qStg else if d = "sql:mart" then some qMart else none
 
-def E : Elab := ⟨fn₀, resolveE, lib⟩
+def E : Elab := ⟨env₁, core_consistent, resolveE, lib⟩
 
 def closureE : List (String × Digest) := [("stg.orders", "sql:stg"), ("mart.sales", "sql:mart")]
 
@@ -190,22 +192,22 @@ def goal : Goal := genGoal spec impl.version pE [aNN]
 
 /-- Data of the release snapshot: three orders, one amount twice. -/
 def dbE : Database := fun t =>
-  if t = "raw.orders" then some [[some 120], [some 80], [some 120]] else none
+  if t = "raw.orders" then some [[Value.int 120], [Value.int 80], [Value.int 120]] else none
 
 def snapE : Snapshot := [("raw.orders", "snapshot:7")]
 
 theorem nn_dbE : nn.Holds dbE := by
-  refine ⟨[[some 120], [some 80], [some 120]], by simp [dbE], fun r hr => ?_⟩
+  refine ⟨[[Value.int 120], [Value.int 80], [Value.int 120]], by simp [dbE], fun r hr => ?_⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with rfl | rfl | rfl <;> exact ⟨_, rfl⟩
 
 /-- (3) Real-world side of the data check: the generated check query, run by an engine
 that conforms to the source semantics, on the data the snapshot denotes. -/
 def m : CheckSql.Model where
-  fnSem := fn₀
+  env := env₁
   dbOf s := if s = snapE then dbE else fun _ => none
   decode a := if a = aNN then some nn else none
-  engine s q o := srcSem fn₀ q (if s = snapE then dbE else fun _ => none) o
+  engine s q o := srcSem env₁ q (if s = snapE then dbE else fun _ => none) o
 
 def nlE : NlSources := [(pE.key, "nl:orders-preserved")]
 
@@ -230,6 +232,7 @@ def c : Checkers where
   satRefutation _ _ := false
   resolve := resolveE
   lib := lib
+  registry := Registry.core
   catalog _ := cat
   graph d := if d == "artifact:1" then some graphE else none
   config d := if d == "config:1" then some ⟨supportedSemantics, true⟩ else none
@@ -260,7 +263,7 @@ theorem c_faithful : CheckSql.Faithful m c.dataCheck where
       subst hs
       subst ha
       refine ⟨nn, by simp [m], ?_⟩
-      have := Assumption.check_complete fn₀ nn dbE nn_dbE
+      have := Assumption.check_complete (env := env₁) core_includesCore nn dbE nn_dbE
       simpa [m, Assumption.CheckPasses] using this
     · cases h
   fail := by
@@ -280,10 +283,10 @@ theorem c_sound : CheckersSound σ c where
     obtain ⟨_, rfl⟩ := hk
     show Goal.denote E goal
     simp only [Goal.denote, goal, genGoal, pE, ObligationKind.goalKind]
-    refine ⟨⟨"mart.sales", 1, post⟩, dagSem (srcSem fn₀) nodes "mart.sales", by simp [E, lib, stmt],
+    refine ⟨⟨"mart.sales", 1, post⟩, dagSem (srcSem env₁) nodes "mart.sales", by simp [E, lib, stmt],
       rfl, by simp [versionSem, E, impl, ImplIdentity.version, spec, pipelineNodes_E], ?_⟩
     intro db t hadm hrun
-    refine pipeline_correct fn₀ db t ?_ hrun
+    refine pipeline_correct env₁ core_includesCore db t ?_ hrun
     obtain ⟨d, hd, hp⟩ := hadm aNN (by simp)
     have hd' : d = ⟨nn.Holds, false⟩ := by simpa [E, lib] using hd.symm
     subst hd'
@@ -299,9 +302,10 @@ theorem c_sound : CheckersSound σ c where
   satRefutation := by intro _ _ h; simp [c] at h
   resolve := rfl
   lib := rfl
+  registry := rfl
   factors := by intro _ _ h; simp [c] at h
-  dataPass := CheckSql.dataPass m m_conformant c.dataCheck c_faithful
-  dataFail := CheckSql.dataFail m m_conformant c.dataCheck c_faithful
+  dataPass := CheckSql.dataPass m core_includesCore m_conformant c.dataCheck c_faithful
+  dataFail := CheckSql.dataFail m core_includesCore m_conformant c.dataCheck c_faithful
   attPass := by
     intro a h
     show a.record = "signature:ok"
@@ -382,16 +386,16 @@ on the data of the release snapshot, is the bag of order amounts of `raw.orders`
 `120, 80, 120` in some order. The only external obligations used are engine conformance
 (`hconf`) and the soundness of the example checkers, which is proved (`c_sound`). -/
 theorem real_run_correct (real : Semantics Database Table)
-    (hconf : EngineConformance real (dagSem (srcSem fn₀) nodes "mart.sales"))
+    (hconf : EngineConformance real (dagSem (srcSem env₁) nodes "mart.sales"))
     (t : Table) (hrun : real dbE (.success t)) :
-    List.Perm [[some 120], [some 80], [some 120]] t := by
+    List.Perm [[Value.int 120], [Value.int 80], [Value.int 120]] t := by
   obtain ⟨rd, sem, hrd, hsem, hpost⟩ := CheckSql.release_post_on_snapshot σ c c_sound
     (releaseGate c) (fun x hx => (releaseGate_iff c x).1 hx) rel release_passes m rfl lib_agrees pE
     (by simp [rel, req, spec]) rfl
   have hrd' : rd = ⟨"mart.sales", 1, post⟩ := by simpa [σ, E, lib, pE, stmt] using hrd.symm
-  have hsem' : sem = dagSem (srcSem fn₀) nodes "mart.sales" := by
+  have hsem' : sem = dagSem (srcSem env₁) nodes "mart.sales" := by
     have : versionSem σ.E rel.proof.impl.version rel.proof.spec.target =
-        some (dagSem (srcSem fn₀) nodes "mart.sales") := by
+        some (dagSem (srcSem env₁) nodes "mart.sales") := by
       simp [versionSem, σ, E, rel, req, impl, ImplIdentity.version, spec, pipelineNodes_E]
     exact Option.some.inj (hsem.symm.trans this)
   subst hrd'
@@ -399,7 +403,7 @@ theorem real_run_correct (real : Semantics Database Table)
   have hdb : m.dbOf rel.snapshot = dbE := by simp [m, rel]
   rw [hdb] at hpost
   obtain ⟨rows, hrows, hp⟩ := hpost t (hconf _ _ hrun)
-  have hrows' : rows = [[some 120], [some 80], [some 120]] := by
+  have hrows' : rows = [[Value.int 120], [Value.int 80], [Value.int 120]] := by
     simpa [dbE] using hrows.symm
   subst hrows'
   simpa [firstCol] using hp
@@ -414,16 +418,16 @@ theorem test_omittable : testOmittable c rel rowCountTest = true := by decide
 /-- (6) … and its property holds for every successful output on every admissible input.
 The meaning of the test is the registered one; it is not supplied by the caller. -/
 theorem test_holds : ∀ db tb, nn.Holds db →
-    dagSem (srcSem fn₀) nodes "mart.sales" db (.success tb) → testRowCount db tb := by
+    dagSem (srcSem env₁) nodes "mart.sales" db (.success tb) → testRowCount db tb := by
   obtain ⟨T, _, hT, _, p, hp, _, sem, hsem, hTp, _⟩ :=
     testOmittable_sound σ c c_sound rel rowCountTest test_omittable
   have hT' : T = testRowCount := by simpa [σ, rowCountTest] using hT.symm
   subst hT'
   have hp' : p = pE := by simpa [rel, req, spec] using hp
   subst hp'
-  have hsem' : sem = dagSem (srcSem fn₀) nodes "mart.sales" := by
+  have hsem' : sem = dagSem (srcSem env₁) nodes "mart.sales" := by
     have : versionSem σ.E rel.proof.impl.version rel.proof.spec.target =
-        some (dagSem (srcSem fn₀) nodes "mart.sales") := by
+        some (dagSem (srcSem env₁) nodes "mart.sales") := by
       simp [versionSem, σ, E, rel, req, impl, ImplIdentity.version, spec, pipelineNodes_E]
     exact Option.some.inj (hsem.symm.trans this)
   subst hsem'
@@ -442,7 +446,7 @@ def dbNull : Database := fun t => if t = "raw.orders" then some [[none]] else no
 /-- The approved assumption is necessary: without it the requirement is false (the NULL
 row is dropped by the filter, so an order is lost). -/
 theorem assumption_needed :
-    ¬ PartialCorrect (dagSem (srcSem fn₀) nodes "mart.sales") ⟨fun _ => True, post, false⟩ := by
+    ¬ PartialCorrect (dagSem (srcSem env₁) nodes "mart.sales") ⟨fun _ => True, post, false⟩ := by
   intro h
   have hc : Conforms cat dbNull := by
     intro tb k hk
@@ -451,11 +455,14 @@ theorem assumption_needed :
     · rename_i htb
       subst htb
       cases hk
-      exact ⟨[[none]], by simp [dbNull], fun r hr => by simp at hr; subst hr; simp⟩
+      refine ⟨[[none]], by simp [dbNull], fun r hr => ?_⟩
+      simp only [List.mem_singleton] at hr
+      subst hr
+      exact argsTyped_hasSchema (vs := [none]) (ts := [.int64]) ⟨Value.null_hasType _, trivial⟩
     · cases hk
-  have hrun := exactDag_run fn₀ nodes cat nodes_exact dbNull hc
-  have hout : runExact fn₀ nodes dbNull "mart.sales" = some [] := by decide
-  have hsem : dagSem (srcSem fn₀) nodes "mart.sales" dbNull (.success []) :=
+  have hrun := exactDag_run env₁ core_consistent nodes cat (by decide) dbNull hc
+  have hout : runExact env₁.reg nodes dbNull "mart.sales" = some [] := by decide
+  have hsem : dagSem (srcSem env₁) nodes "mart.sales" dbNull (.success []) :=
     ⟨_, hrun, by simp [output, hout]⟩
   obtain ⟨rows, hrows, hp⟩ := h dbNull [] trivial hsem
   have hrows' : rows = [[none]] := by simpa [dbNull] using hrows.symm

@@ -1,10 +1,10 @@
-# bash formal/scripts/verify.sh phase  (2026-12-10, F1 after F1-RV-01..03; exit 0). Earlier verification results are in Git history.
+# bash formal/scripts/verify.sh phase  (2026-12-10, G0: SQL semantic foundation and registry core; exit 0; output saved from the first and only phase run). Earlier verification results are in Git history.
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
 Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
 == build
-Build completed successfully (60 jobs).
+Build completed successfully (66 jobs).
 == forbidden-tokens
 none
 == audit
@@ -15,7 +15,7 @@ REQ-03	U	0 theorems
 REQ-04	P	11 theorems
 REQ-05	U	0 theorems
 REQ-06	C	8 theorems
-REQ-07	C	3 theorems
+REQ-07	C	8 theorems
 REQ-08	P	4 theorems
 REQ-09	C	3 theorems
 REQ-10	P	12 theorems
@@ -39,10 +39,10 @@ REQ-27	P	5 theorems
 REQ-28	P	1 theorems
 REQ-29	C	5 theorems
 REQ-30	U	0 theorems
-REQ-31	P	1 theorems
-REQ-32	P	2 theorems
-REQ-33	U	0 theorems
-REQ-34	P	1 theorems
+REQ-31	P	3 theorems
+REQ-32	P	4 theorems
+REQ-33	P	3 theorems
+REQ-34	P	2 theorems
 REQ-35	C	7 theorems
 REQ-36	C	3 theorems
 REQ-37	C	3 theorems
@@ -53,7 +53,7 @@ REQ-41	D	1 theorems
 REQ-42	P	4 theorems
 REQ-43	P	4 theorems
 REQ-44	P	2 theorems
-requirements: 44 (C 15, P 18, D 2, U 9)
+requirements: 44 (C 15, P 19, D 2, U 8)
 == review findings excluded by general theorems
 RV-01: preservation is mandatory in delta / equivalence mode	5 theorems
 RV-02: verdicts are recomputed from artifacts by checkers	4 theorems
@@ -87,6 +87,10 @@ N-25: a non-trivial requirement from SQL to release	7 theorems
 F1-RV-01: one gate — approval, sources, provenance and conformance are conditions of the official gates	6 theorems
 F1-RV-02: provenance per evidence kind; a proof check never depends on the recorded binding	9 theorems
 F1-RV-03: test omission bound to the registered test; inheritance bound to the release gate	9 theorems
+G0: registry core — consistency obligations give typing, totality and uniqueness of results for every entry	5 theorems
+G0: SAFE. catches exactly the listed errors of the function itself (CP-03)	5 theorems
+G0: one expression language — type soundness, progress, exact fragment, lowering, for every consistent registry	9 theorems
+G0: typed catalog — exact DAGs keep the schemas	4 theorems
 == Rust proof obligations (open: no Rust implementation has been proved yet)
 OBL-GATE-001	gate::proof_gate	Flowtract.gate	open
 OBL-GATE-002	gate::release_gate	Flowtract.releaseGate	open
@@ -128,13 +132,18 @@ OBL-DELTA-003	delta::inheritance_report	Flowtract.inheritanceReport	open
 OBL-DELTA-004	delta::inherited_ok	Flowtract.inheritedOk	open
 OBL-TEST-001	release::test_omittable	Flowtract.testOmittable	open
 OBL-TEST-002	release::covers_success	Flowtract.coversSuccess	open
-declarations checked: 2615, theorems: 839, required theorem references: 267, violations: 0
+OBL-TYPE-001	sql::type_of	Flowtract.Sql.Expr.typeOf	open
+OBL-EVAL-001	sql::eval_exact	Flowtract.Sql.Expr.evalX	open
+OBL-REG-001	registry::find	Flowtract.Sql.Registry.find	open
+OBL-REG-002	registry::check_consistent	Flowtract.Sql.Registry.Consistent	open
+OBL-REG-003	registry::support_table	Flowtract.Sql.Registry.supportTable	open
+declarations checked: 3093, theorems: 917, required theorem references: 303, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 63195 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 63807 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
@@ -143,7 +152,7 @@ versions          pass    0     0
 build             pass    0     0
 forbidden-tokens  pass    0     0
 audit             pass    0     2
-audit-selftest    pass    0     1
-leanchecker       pass    0     33
+audit-selftest    pass    0     2
+leanchecker       pass    0     34
 nanoda            pass    0     38
 VERIFY phase: PASS (exit 0)

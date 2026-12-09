@@ -54,9 +54,12 @@ structure ReqLib where
   pres : Digest → Option PresDef
   assume : (String × Digest) → Option AssumptionDef
 
-/-- Trusted elaboration: SQL resolution, opaque-function meaning, approved library. -/
+/-- Trusted elaboration: SQL resolution, the function registry with the execution context
+(the meaning of every function call), and the approved library. The registry comes with a
+proof of its consistency: an elaboration cannot be built on an inconsistent registry. -/
 structure Elab where
-  fnSem : FnSem
+  env : Env
+  consistent : env.reg.Consistent
   resolve : Digest → Option Query
   lib : ReqLib
 
@@ -67,7 +70,7 @@ def satDenote (E : Elab) (as : AssumptionSet) : Prop := ∃ db, asDenote E as db
 
 def versionSem (E : Elab) (v : VersionIdentity) (target : String) :
     Option (Semantics Database Table) :=
-  (pipelineNodes E.resolve v.closure).map fun ns => dagSem (srcSem E.fnSem) ns target
+  (pipelineNodes E.resolve v.closure).map fun ns => dagSem (srcSem E.env) ns target
 
 def project (cols : List Nat) (r : Row) : Row := cols.map fun i => r[i]?.getD none
 

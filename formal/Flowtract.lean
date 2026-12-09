@@ -1,5 +1,8 @@
 import Flowtract.Core.Outcome
 import Flowtract.Core.Examples
+import Flowtract.Sql.Registry
+import Flowtract.Sql.CoreFns
+import Flowtract.Sql.Typing
 import Flowtract.Sql.Lowering
 import Flowtract.Sql.Examples
 import Flowtract.Sql.Exact

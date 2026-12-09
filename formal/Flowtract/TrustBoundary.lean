@@ -73,18 +73,19 @@ theorem endToEnd_total {A B : Type} (lower : A → Option B)
 I-01): if the generated assumption checks pass on the
 snapshot that the run reads (`SnapshotBinding` as the hypothesis `hsnap`), then every
 successful real output on that snapshot satisfies the approved postcondition. -/
-theorem endToEnd_sql (fnSem : Sql.FnSem) (q : Sql.Query) (p : Sql.IR.Plan)
-    (hab : Sql.lowerQ q = some p) (real : Semantics Sql.Database Sql.Table)
-    (hconf : EngineConformance real (Sql.srcSem fnSem q))
+theorem endToEnd_sql (env : Sql.Env) (hreg : env.reg.IncludesCore) (q : Sql.Query)
+    (p : Sql.IR.Plan) (hab : Sql.lowerQ env.reg q = some p) (real : Semantics Sql.Database Sql.Table)
+    (hconf : EngineConformance real (Sql.srcSem env q))
     (as : List Assumption.Assumption) (post : Sql.Database → Sql.Table → Prop) (b : Bool)
-    (hproof : PartialCorrect (Sql.IR.irSem p) ⟨Assumption.AllHold as, post, b⟩)
+    (hproof : PartialCorrect (Sql.IR.irSem env p) ⟨Assumption.AllHold as, post, b⟩)
     (checked actual : Sql.Database)
-    (hchecks : ∀ a ∈ as, Assumption.CheckPasses fnSem a checked)
+    (hchecks : ∀ a ∈ as, Assumption.CheckPasses env a checked)
     (hsnap : checked = actual)
     (t : Sql.Table) (hrun : real actual (.success t)) : post actual t := by
   subst hsnap
-  have hadm := (Assumption.checks_establish fnSem as checked hchecks).1
-  exact endToEnd_partial Sql.lowerQ (Sql.srcSem fnSem) Sql.IR.irSem (Sql.lowerQ_sound fnSem)
+  have hadm := (Assumption.checks_establish hreg as checked hchecks).1
+  exact endToEnd_partial (Sql.lowerQ env.reg) (Sql.srcSem env) (Sql.IR.irSem env)
+    (Sql.lowerQ_sound env env.reg)
     q p hab real hconf ⟨_, post, b⟩ hproof checked t hadm hrun
 
 end Flowtract

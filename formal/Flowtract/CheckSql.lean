@@ -6,7 +6,8 @@ import Flowtract.Gate
 (REQ-10, D03)
 
 `Flowtract.Assumption` proves that the generated check query of an assumption is sound and
-complete against the source semantics (`check_sound`, `check_complete`). The release gate,
+complete against the source semantics (`check_sound`, `check_complete`,
+`check_result_empty`), for every registry that includes the core entries. The release gate,
 however, only knew the data-check result through the external obligations
 `CheckersSound.dataPass` / `dataFail`. This module connects the two: for assumptions whose
 check is the **generated query**, those two obligations are *derived* from
@@ -29,37 +30,9 @@ namespace Flowtract.CheckSql
 
 open Flowtract Flowtract.Sql Flowtract.Assumption
 
-/-- If the assumption holds, **every** successful result the source semantics permits for
-its check query is empty (strict and lenient evaluation agree on the generated query). -/
-theorem check_result_empty (fnSem : FnSem) (a : Assumption) (db : Database) (h : a.Holds db)
-    (t : Table) (hr : srcSem fnSem a.checkQuery db (.success t)) : t = [] := by
-  cases a with
-  | notNull tb c =>
-    obtain ⟨rows, hdb, hall⟩ := h
-    have hF : ∀ r ∈ rows, Cond.evalStrict fnSem r (.isNull (.col c)) = .ok .F := by
-      intro r hr'
-      obtain ⟨x, hx⟩ := hall r hr'
-      simp [Cond.evalStrict, Expr.eval, hx, bind, Except.bind, pure, Except.pure]
-    have hs : (Assumption.notNull tb c).checkQuery.runStrict fnSem db = .ok [] := by
-      simp only [Assumption.checkQuery, Query.runStrict, hdb]
-      exact runRows_all_drop rows hF
-    have hl : (Assumption.notNull tb c).checkQuery.runLenient fnSem db = .ok [] := by
-      simp only [Assumption.checkQuery, Query.runLenient, hdb]
-      exact runRows_all_drop rows (fun r hr' => by simpa [Cond.evalLenient] using hF r hr')
-    rcases hr with ⟨t₀, t', ho, hrun, hp⟩ | ⟨ho, _⟩
-    · cases ho
-      rcases hrun with h1 | h1
-      · rw [hs] at h1
-        cases h1
-        exact List.perm_nil.1 hp.symm
-      · rw [hl] at h1
-        cases h1
-        exact List.perm_nil.1 hp.symm
-    · cases ho
-
 /-- Real-world side of the generated data checks. -/
 structure Model where
-  fnSem : FnSem
+  env : Env
   /-- The database a snapshot denotes: the data the verified run reads (`SnapshotBinding`). -/
   dbOf : Snapshot → Database
   /-- Which generated assumption an approved assumption reference denotes. -/
@@ -73,7 +46,7 @@ def Model.holdsOn (m : Model) (s : Snapshot) (a : String × Digest) (_ctx : Dige
 
 /-- External obligation: engine conformance on the data of the snapshot. -/
 def Model.Conformant (m : Model) : Prop :=
-  ∀ s q o, m.engine s q o → srcSem m.fnSem q (m.dbOf s) o
+  ∀ s q o, m.engine s q o → srcSem m.env q (m.dbOf s) o
 
 /-- External obligation: the data-check program runs the generated query and reports
 `pass` exactly for an empty successful result, `fail` only for a non-empty one. -/
@@ -85,16 +58,16 @@ structure Faithful (m : Model)
     ∃ A t, m.decode a = some A ∧ t ≠ [] ∧ m.engine s A.checkQuery (.success t)
 
 /-- G-4: `dataPass` derived from `check_sound`. -/
-theorem dataPass (m : Model) (hconf : m.Conformant)
+theorem dataPass (m : Model) (hreg : m.env.reg.IncludesCore) (hconf : m.Conformant)
     (dataCheck : Snapshot → (String × Digest) → Digest → Digest → Option Bool)
     (hf : Faithful m dataCheck) (s : Snapshot) (a : String × Digest) (ctx d : Digest)
     (h : dataCheck s a ctx d = some true) : m.holdsOn s a ctx := by
   obtain ⟨A, hA, hrun⟩ := hf.pass s a ctx d h
-  exact ⟨A, hA, check_sound m.fnSem A (m.dbOf s) (hconf s _ _ hrun)⟩
+  exact ⟨A, hA, check_sound hreg A (m.dbOf s) (hconf s _ _ hrun)⟩
 
 /-- G-4: `dataFail` derived from the completeness side (a holding assumption permits only
 the empty result). -/
-theorem dataFail (m : Model) (hconf : m.Conformant)
+theorem dataFail (m : Model) (hreg : m.env.reg.IncludesCore) (hconf : m.Conformant)
     (dataCheck : Snapshot → (String × Digest) → Digest → Digest → Option Bool)
     (hf : Faithful m dataCheck) (s : Snapshot) (a : String × Digest) (ctx d : Digest)
     (h : dataCheck s a ctx d = some false) : ¬ m.holdsOn s a ctx := by
@@ -102,16 +75,16 @@ theorem dataFail (m : Model) (hconf : m.Conformant)
   obtain ⟨A, t, hA, hne, hrun⟩ := hf.fail s a ctx d h
   have hEq : A' = A := Option.some.inj (hA'.symm.trans hA)
   rw [hEq] at hholds
-  exact hne (check_result_empty m.fnSem A (m.dbOf s) hholds t (hconf s _ _ hrun))
+  exact hne (check_result_empty hreg A (m.dbOf s) hholds t (hconf s _ _ hrun))
 
 /-- The two data-check fields of `CheckersSound`, for an interpretation whose assumption
 truth is the model's. -/
 theorem checkers_data_sound (σ : Interp) (c : Checkers) (m : Model) (hσ : σ.holdsOn = m.holdsOn)
-    (hconf : m.Conformant) (hf : Faithful m c.dataCheck) :
+    (hreg : m.env.reg.IncludesCore) (hconf : m.Conformant) (hf : Faithful m c.dataCheck) :
     (∀ s a ctx d, c.dataCheck s a ctx d = some true → σ.holdsOn s a ctx) ∧
     (∀ s a ctx d, c.dataCheck s a ctx d = some false → ¬ σ.holdsOn s a ctx) := by
   rw [hσ]
-  exact ⟨dataPass m hconf c.dataCheck hf, dataFail m hconf c.dataCheck hf⟩
+  exact ⟨dataPass m hreg hconf c.dataCheck hf, dataFail m hreg hconf c.dataCheck hf⟩
 
 /-- The approved library gives the decoded assumptions their generated meaning. -/
 def LibAgrees (E : Elab) (m : Model) : Prop :=

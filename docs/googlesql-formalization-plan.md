@@ -158,7 +158,7 @@ ARRAY, BOOL, BYTES, DATE, DATETIME, GEOGRAPHY, GRAPH_ELEMENT, GRAPH_PATH, INTERV
 ### 4.1 目的
 標準関数を個別の特殊処理で実装せず、共通のレジストリに登録した**仕様**から、型検査・評価関係・lowering・厳密性判定・対応表を一様に導く。
 
-### 4.2 Lean の型（案。未実装）
+### 4.2 Lean の型（案。核は G0 で実装済み: `formal/Flowtract/Sql/Registry.lean`。実装との差は `docs/completion-plan.md` §12）
 ```lean
 /-- 関数の種類（呼び出し規約が異なる）。 -/
 inductive FnKind | scalar | aggregate | window | tableValued

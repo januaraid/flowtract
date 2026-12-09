@@ -97,7 +97,9 @@ structure Checkers where
   satRefutation : AssumptionSet → Digest → Bool
   resolve : Digest → Option Query
   lib : ReqLib
-  catalog : Digest → Arity
+  /-- The function registry the checks (exact fragment) are made against. -/
+  registry : Registry
+  catalog : Digest → Catalog
   graph : Digest → Option Dependency.Graph
   config : Digest → Option ExecConfig
   reqStore : Digest → String → Option Repository.ReqVersion
@@ -130,6 +132,7 @@ structure CheckersSound (σ : Interp) (c : Checkers) : Prop where
   satRefutation : ∀ as d, c.satRefutation as d = true → ¬ satDenote σ.E as
   resolve : c.resolve = σ.E.resolve
   lib : c.lib = σ.E.lib
+  registry : c.registry = σ.E.env.reg
   factors : ∀ st ps, c.factors st ps = true → ∀ rd pd, σ.E.lib.req st = some rd →
     σ.E.lib.pres ps = some pd → Factors rd pd
   dataPass : ∀ s a ctx d, c.dataCheck s a ctx d = some true → σ.holdsOn s a ctx
@@ -578,14 +581,15 @@ theorem presDefOk_iff (c : Checkers) (r : Request) (sc st : Digest) :
 def exactOk (c : Checkers) (r : Request) (b : VersionIdentity) : Bool :=
   match pipelineNodes c.resolve r.impl.closure, pipelineNodes c.resolve b.closure with
   | some ns, some os =>
-    exactDag (c.catalog r.impl.compiledArtifact) ns && exactDag (c.catalog b.compiledArtifact) os
+    exactDag c.registry (c.catalog r.impl.compiledArtifact) ns &&
+      exactDag c.registry (c.catalog b.compiledArtifact) os
   | _, _ => false
 
 def ExactValid (c : Checkers) (r : Request) (b : VersionIdentity) : Prop :=
   ∃ ns os, pipelineNodes c.resolve r.impl.closure = some ns ∧
     pipelineNodes c.resolve b.closure = some os ∧
-    exactDag (c.catalog r.impl.compiledArtifact) ns = true ∧
-    exactDag (c.catalog b.compiledArtifact) os = true
+    exactDag c.registry (c.catalog r.impl.compiledArtifact) ns = true ∧
+    exactDag c.registry (c.catalog b.compiledArtifact) os = true
 
 theorem exactOk_iff (c : Checkers) (r : Request) (b : VersionIdentity) :
     exactOk c r b = true ↔ ExactValid c r b := by
@@ -759,8 +763,8 @@ theorem gate_real_preservation (σ : Interp) (c : Checkers) (hc : CheckersSound 
       pipelineNodes σ.E.resolve r.impl.closure = some ns ∧
       pipelineNodes σ.E.resolve b.closure = some os ∧
       ∀ (rOld rNew : Semantics Database Table),
-        (∀ i o, rOld i o → dagSem (srcSem σ.E.fnSem) os r.spec.target i o) →
-        (∀ i o, rNew i o → dagSem (srcSem σ.E.fnSem) ns r.spec.target i o) →
+        (∀ i o, rOld i o → dagSem (srcSem σ.E.env) os r.spec.target i o) →
+        (∀ i o, rNew i o → dagSem (srcSem σ.E.env) ns r.spec.target i o) →
         (∀ i, asDenote σ.E r.spec.preservationAssumptions i → ∃ o, rOld i o) →
         (∀ i, asDenote σ.E r.spec.preservationAssumptions i → ∃ o, rNew i o) →
         Preserves (asDenote σ.E r.spec.preservationAssumptions) rOld (presObs pd) rNew (presObs pd) := by
@@ -770,6 +774,7 @@ theorem gate_real_preservation (σ : Interp) (c : Checkers) (hc : CheckersSound 
   rw [hb] at hb'
   cases hb'
   rw [hc.resolve] at hns hos
+  rw [hc.registry] at hen heo
   simp only [Goal.denote, genPresGoal] at hden
   obtain ⟨pd, b'', _, sem, old, hbb, _, _, _, _, hsem, hold, hpres⟩ := hden
   cases hbb
@@ -787,7 +792,7 @@ theorem gate_real_preservation (σ : Interp) (c : Checkers) (hc : CheckersSound 
     obtain ⟨d₂, hd₂, hp₂⟩ := hadm a₂ ha₂
     exact ⟨hc.conformance a₂ _ hc₂ d₂ hd₂ db hp₂, hc.conformance a₁ _ hc₁ d₁ hd₁ db hp₁⟩
   refine ⟨b₂, pd, ns, os, hb, hns, hos, fun rOld rNew cO cN lO lN => ?_⟩
-  exact dag_preservation_transfer σ.E.fnSem (presObs_permInv pd) os ns _ _ heo hen r.spec.target
+  exact dag_preservation_transfer σ.E.env σ.E.consistent (presObs_permInv pd) os ns _ _ heo hen r.spec.target
     _ hconf rOld rNew cO cN lO lN hpres
 
 theorem gate_full_complete (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
@@ -849,7 +854,7 @@ theorem missing_preservation_rejected (c : Checkers) (g : Request → Bool) (hg 
 theorem inexact_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (hm : r.spec.mode ≠ .full) (ns : List (String × Query))
     (hns : pipelineNodes c.resolve r.impl.closure = some ns)
-    (hx : exactDag (c.catalog r.impl.compiledArtifact) ns = false) : g r ≠ true := by
+    (hx : exactDag c.registry (c.catalog r.impl.compiledArtifact) ns = false) : g r ≠ true := by
   intro hp
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, ⟨ns', _, hns', _, hen, _⟩, _⟩ := (hg r hp).preservation hm
   rw [hns] at hns'

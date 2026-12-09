@@ -1,6 +1,7 @@
 import Flowtract.GateRejections
 import Flowtract.Pipeline
 import Flowtract.Sql.Lowering
+import Flowtract.Sql.Exact
 import Flowtract.Lifecycle
 import Flowtract.Assumption
 import Flowtract.Inheritance
@@ -80,12 +81,24 @@ def REQ_003 (f : List Repository.Change → List PropSpec) : Prop :=
   ∀ cs, f cs = Repository.deltaEntries cs
 def LIFE_001 (f : Lifecycle.LState → Lifecycle.Event → Lifecycle.LState) : Prop :=
   ∀ s e, f s e = Lifecycle.step s e
-def SQL_001 (f : Query → Option IR.Plan) : Prop := ∀ q, f q = lowerQ q
-def SQL_002 (f : List (String × Query) → Option (List (String × IR.Plan))) : Prop :=
-  ∀ n, f n = Pipeline.lowerDag n
-def SQL_003 (v : Query → IR.Plan → Bool) : Prop := ∀ fnSem, ValidatorSound v (srcSem fnSem) IR.irSem
-def SQL_004 (f : Pipeline.Arity → List (String × Query) → Bool) : Prop :=
-  ∀ e n, f e n = Pipeline.exactDag e n
+def SQL_001 (f : Registry → Query → Option IR.Plan) : Prop := ∀ g q, f g q = lowerQ g q
+def SQL_002 (f : Registry → List (String × Query) → Option (List (String × IR.Plan))) : Prop :=
+  ∀ g n, f g n = Pipeline.lowerDag g n
+def SQL_003 (v : Registry → Query → IR.Plan → Bool) : Prop :=
+  ∀ env : Env, ValidatorSound (v env.reg) (srcSem env) (IR.irSem env)
+def SQL_004 (f : Registry → Pipeline.Catalog → List (String × Query) → Bool) : Prop :=
+  ∀ g e n, f g e n = Pipeline.exactDag g e n
+/-- Type checker of expressions. -/
+def TYPE_001 (f : Registry → Schema → Expr → Option SqlType) : Prop :=
+  ∀ g s e, f g s e = e.typeOf g s
+/-- Evaluator of expressions of the exact fragment. -/
+def EVAL_001 (f : Registry → Row → Expr → Option Value) : Prop := ∀ g r e, f g r e = e.evalX g r
+/-- Registry lookup. -/
+def REG_001 (f : Registry → FnId → Option FnSpec) : Prop := ∀ g i, f g i = g.find i
+/-- Registry consistency checker: acceptance implies the consistency obligations. -/
+def REG_002 (f : Registry → Bool) : Prop := ∀ g, f g = true → g.Consistent
+/-- Support table (REQ-33). -/
+def REG_003 (f : Registry → List SupportRecord) : Prop := ∀ g, f g = g.supportTable
 def SQL_005 (f : Checkers → Request → VersionIdentity → Bool) : Prop :=
   ∀ c r b, f c r b = exactOk c r b
 def SQL_006 (f : (Digest → Option Query) → List (String × Digest) → Option (List (String × Query))) :
@@ -177,7 +190,14 @@ def catalog : List Obligation := [
   ⟨"OBL-TEST-001", "release::test_omittable", ``Flowtract.testOmittable, .refines, _,
     Stmt.TEST_001, "F1"⟩,
   ⟨"OBL-TEST-002", "release::covers_success", ``Flowtract.coversSuccess, .refines, _,
-    Stmt.TEST_002, "F1"⟩
+    Stmt.TEST_002, "F1"⟩,
+  ⟨"OBL-TYPE-001", "sql::type_of", ``Flowtract.Sql.Expr.typeOf, .refines, _, Stmt.TYPE_001, "G0"⟩,
+  ⟨"OBL-EVAL-001", "sql::eval_exact", ``Flowtract.Sql.Expr.evalX, .refines, _, Stmt.EVAL_001, "G0"⟩,
+  ⟨"OBL-REG-001", "registry::find", ``Flowtract.Sql.Registry.find, .refines, _, Stmt.REG_001, "G0"⟩,
+  ⟨"OBL-REG-002", "registry::check_consistent", ``Flowtract.Sql.Registry.Consistent, .soundFor, _,
+    Stmt.REG_002, "G0"⟩,
+  ⟨"OBL-REG-003", "registry::support_table", ``Flowtract.Sql.Registry.supportTable, .refines, _,
+    Stmt.REG_003, "G0"⟩
 ]
 
 /-- Obligation identifiers are unique. -/
