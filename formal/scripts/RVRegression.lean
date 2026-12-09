@@ -1,6 +1,6 @@
 import Flowtract
 
-/-! Prints the statement and axiom dependencies of every RV-01..11 regression theorem.
+/-! Prints the statement and axiom dependencies of every RV-01..16 regression theorem.
 Run: `lake env lean scripts/RVRegression.lean` (in formal/). -/
 
 open Flowtract.Regression
@@ -32,6 +32,21 @@ open Flowtract.Regression
 #check @rv10_after_delta
 #check @rv11_before
 #check @rv11_after
+#check @rv12_before
+#check @rv12_after
+#check @rv12_pres_statement
+#check @rv13_before
+#check @rv13_after
+#check @rv14_before
+#check @rv14_after
+#check @rv14_semantic
+#check @rv15_before
+#check @rv15_after
+#check @rv16_before
+#check @rv16_after
+#check @rv16_semantic
+#check @n16_before
+#check @n16_after
 #print axioms rv01_before
 #print axioms rv01_after
 #print axioms rv01_after_complete
@@ -59,9 +74,33 @@ open Flowtract.Regression
 #print axioms rv10_after_delta
 #print axioms rv11_before
 #print axioms rv11_after
+#print axioms rv12_before
+#print axioms rv12_after
+#print axioms rv12_pres_statement
+#print axioms rv13_before
+#print axioms rv13_after
+#print axioms rv14_before
+#print axioms rv14_after
+#print axioms rv14_semantic
+#print axioms rv15_before
+#print axioms rv15_after
+#print axioms rv16_before
+#print axioms rv16_after
+#print axioms rv16_semantic
+#print axioms n16_before
+#print axioms n16_after
+#print axioms Flowtract.Regression.c₀_sound
+#print axioms Flowtract.proved_goal_generated
+#print axioms Flowtract.substitution_rejected
+#print axioms Flowtract.gate_real_preservation
+#print axioms Flowtract.coverage_transfer
+#print axioms Flowtract.Pipeline.exactDag_det
+#print axioms Flowtract.Pipeline.twoStage_equiv
+#print axioms Flowtract.denote_weaken
 #print axioms Flowtract.gate_iff
 #print axioms Flowtract.releaseGate_iff
-#print axioms Flowtract.gate_closure_sound
+#print axioms Flowtract.gate_version_sound
+#print axioms Flowtract.gate_baseline_sound
 #print axioms Flowtract.gate_full_complete
 #print axioms Flowtract.gate_delta_complete
 #print axioms Flowtract.Sql.exact_deterministic

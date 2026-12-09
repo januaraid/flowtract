@@ -1,4 +1,4 @@
-import Flowtract.Gate
+import Flowtract.Regression.Fixtures
 import Flowtract.Dependency
 import Flowtract.Repository
 import Flowtract.Delta
@@ -16,139 +16,12 @@ namespace Flowtract.Regression
 
 open Flowtract
 
-/-! ## Fixtures: a sound checker set and its interpretation (non-vacuity of RV-02) -/
-
-def p₁ : PropSpec :=
-  { id := "P1", kind := .post, statement := "d1", localAssumptions := [("A2", "a2")] }
-def p₂ : PropSpec :=
-  { id := "P2", kind := .success, statement := "d2", localAssumptions := [] }
-
-open Dependency in
-def g₀ : Graph :=
-  { nodes := [{ name := "mart.sales", kind := .table, aliases := [], declaredDeps := ["stg.orders"], sqlRefs := ["stg.orders"], sqlDigest := "h1" },
-              { name := "stg.orders", kind := .view, aliases := [], declaredDeps := ["raw.orders"], sqlRefs := ["raw.orders"], sqlDigest := "h0" }],
-    sources := ["raw.orders"] }
-
-def addP₁ : Repository.Change :=
-  { table := "mart.sales", baseVersion := "r0", kind := .add, key := p₁.key, old := none, new := some p₁, approver := "owner" }
-
-def c₀ : Checkers where
-  kernel _ st _ prf := (st == "d1" && prf == "π1") || (st == "d2" && prf == "π2")
-  audit prf := prf != "πunaudited"
-  counterexample _ st _ w := w == "cex" && st == "bad"
-  satWitness _ _ d := d == "w"
-  satRefutation _ _ _ := false
-  preservation _ _ _ st _ prf := st == "ps" && prf == "πp"
-  preservationCex _ _ _ _ _ _ := false
-  exact _ b := b == "base"
-  dataCheck s _ d :=
-    if s == "s1" then (if d == "ok" then some true else none)
-    else (if d == "ng" then some false else none)
-  graph d := if d == "art" then some g₀ else none
-  reqStore cm t :=
-    if t != "mart.sales" then none
-    else if cm == "r0" then some ⟨[], [("A1", "a1")]⟩
-    else if cm == "r1" then some ⟨[p₁], [("A1", "a1")]⟩
-    else if cm == "r2" then some ⟨[p₁, p₂], [("A1", "a1")]⟩
-    else none
-  reqLog b h t := if b == "r0" && h == "r1" && t == "mart.sales" then some [addP₁] else none
-  policy t := if t == "mart.sales" then some ⟨["regression-suite"], ["release-manager"]⟩ else none
-  attestation a := if a.record == "sig-ok" then some true else if a.record == "sig-ng" then some false else none
-
-def σ₀ : Interp where
-  holds _ st _ := st = "d1" ∨ st = "d2"
-  sat _ _ := True
-  weaken _ _ _ _ _ h := h
-  preservedModel _ _ _ st _ := st = "ps"
-  presWeaken _ _ _ _ _ _ _ h := h
-  exact _ b := b = "base"
-  holdsOn s _ := s = "s1"
-  attested a := a.record = "sig-ok"
-
-theorem c₀_sound : CheckersSound σ₀ c₀ where
-  kernel := by
-    intro _ st _ prf hk _
-    simp only [c₀, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hk
-    rcases hk with ⟨h, _⟩ | ⟨h, _⟩
-    · exact Or.inl h
-    · exact Or.inr h
-  counterexample := by
-    intro _ st _ w h hh
-    simp only [c₀, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.2] at hh
-    rcases hh with hh | hh <;> exact absurd hh (by decide)
-  satWitness := fun _ _ _ _ => trivial
-  satRefutation := by intro _ _ _ h; simp [c₀] at h
-  preservation := by
-    intro _ _ _ st _ prf h _
-    simp only [c₀, Bool.and_eq_true, beq_iff_eq] at h
-    exact h.1
-  preservationCex := by intro _ _ _ _ _ _ h; simp [c₀] at h
-  exact := by intro _ b h; show b = "base"; simpa [c₀] using h
-  dataPass := by
-    intro s a d h
-    show s = "s1"
-    by_cases hs : s = "s1"
-    · exact hs
-    · simp [c₀, hs] at h
-  dataFail := by
-    intro s a d h hh
-    have hh' : s = "s1" := hh
-    subst hh'
-    simp [c₀] at h
-  attPass := by
-    intro a h
-    show a.record = "sig-ok"
-    by_cases hr : a.record = "sig-ok"
-    · exact hr
-    · simp [c₀, hr] at h
-  attFail := by
-    intro a h hh
-    have hh' : a.record = "sig-ok" := hh
-    simp [c₀, hh'] at h
-
-def impl₀ : ImplIdentity :=
-  { implCommit := "c1", compiledArtifact := "art", baselineCommit := none,
-    closure := [("stg.orders", "h0"), ("mart.sales", "h1")],
-    configuration := "cfg", semanticsVersion := "sem-0.5", toolVersions := [("lean", "4.36.0")] }
-
-def spec₀ : SpecIdentity :=
-  { target := "mart.sales", reqCommit := "r1", baseReqCommit := none, mode := .full,
-    propositions := [p₁], commonAssumptions := [("A1", "a1")], observationScope := none,
-    preservationStatement := none, preservationAssumptions := [] }
-
-def ev₀ : ProofEvidence :=
-  { key := ("P1", .post), statement := "d1", impl := impl₀,
-    artifact := .proof "π1" [("A1", "a1")], approvedSat := .witness "w", usedSat := .witness "w" }
-
-def order₀ : List String := ["stg.orders", "mart.sales"]
-
-def req₀ : Request :=
-  { target := "mart.sales", spec := spec₀, approval := some ⟨"owner", spec₀⟩, impl := impl₀,
-    closureOrder := order₀, evidence := [ev₀], preservation := [] }
-
-/-- Non-vacuity: the proof gate can pass. -/
-theorem req₀_passes : gate c₀ req₀ = true := by decide
-
-/-- RV-02: from the passing gate and sound checkers, the mathematical statement and the
-satisfiability of the approved assumptions (table-wide `A1` ∪ proposition-specific `A2`,
-Q-05) follow. -/
-example : σ₀.holds impl₀ "d1" [("A1", "a1"), ("A2", "a2")] ∧
-    σ₀.sat impl₀ [("A1", "a1"), ("A2", "a2")] :=
-  (gate_semantic_sound σ₀ c₀ c₀_sound (gate c₀) (gate_isSound c₀) req₀ req₀_passes).2.1 p₁
-    (List.mem_singleton.2 rfl)
-
-def attRes (i : ImplIdentity) (sig : Digest) : Attestation :=
-  { kind := .residual "regression-suite", issuer := "ci", subject := i, snapshot := "s1", context := "ctx", record := sig }
-def attOrg (i : ImplIdentity) (issuer sig : String) : Attestation :=
-  { kind := .orgApproval, issuer := issuer, subject := i, snapshot := "s1", context := "ctx", record := sig }
-
-def rel₀ : ReleaseRequest :=
-  { proof := req₀, snapshot := "s1", context := "ctx",
-    checks := [⟨("A1", "a1"), "s1", "ok"⟩, ⟨("A2", "a2"), "s1", "ok"⟩],
-    attestations := [attRes impl₀ "sig-ok", attOrg impl₀ "release-manager" "sig-ok"] }
-
-theorem rel₀_passes : releaseGate c₀ rel₀ = true := by decide
+/-- RV-02 non-vacuity (fixtures in `Regression.Fixtures`): from the passing gate and the
+proved-sound checkers, the generated goal for `P1` under its approved assumptions
+(table-wide `A1` ∪ proposition-specific `A2`, Q-05) denotes a true statement. -/
+example : (genGoal spec₀ impl₀.version p₁ [("A1", "a1"), ("A2", "a2")]).denote σ₀.E :=
+  ((gate_semantic_sound σ₀ c₀ c₀_sound (gate c₀) (gate_isSound c₀) req₀ req₀_passes).2.1 p₁
+    (List.mem_singleton.2 rfl)).1
 
 /-! ## RV-01 — preservation is a mandatory gate condition in delta / equivalence -/
 
@@ -159,17 +32,8 @@ def rv01ReqV03 : V03.Request := { V03.exRequest with spec := deltaSpecV03, appro
 
 theorem rv01_before : V03.gate rv01ReqV03 = true := by decide
 
-def implΔ : ImplIdentity := { impl₀ with baselineCommit := some "base" }
-def specΔ : SpecIdentity := { spec₀ with mode := .delta, baseReqCommit := some "r0", observationScope := some "scope", preservationStatement := some "ps", preservationAssumptions := [("A3", "a3")] }
-def presΔ : PreservationEvidence :=
-  { impl := implΔ, baseline := "base", scope := "scope", statement := "ps",
-    artifact := .proof "πp" [("A3", "a3")], approvedSat := .witness "w", usedSat := .witness "w" }
-def reqΔ : Request :=
-  { target := "mart.sales", spec := specΔ, approval := some ⟨"owner", specΔ⟩, impl := implΔ,
-    closureOrder := order₀, evidence := [{ ev₀ with impl := implΔ }], preservation := [presΔ] }
-
 /-- After: with baseline, scope, statement, exactness and preservation proof it passes ... -/
-theorem rv01_after_complete : gate c₀ reqΔ = true := by decide
+theorem rv01_after_complete : gate c₀ reqΔ = true := reqΔ_passes
 
 def specΔnoStmt : SpecIdentity := { specΔ with preservationStatement := none }
 def reqΔnoPres : Request := { reqΔ with preservation := [] }
@@ -202,7 +66,7 @@ def forged : ProofEvidence := { ev₀ with artifact := .proof "forged" [("A1", "
 
 theorem rv02_after :
     gate c₀ { req₀ with evidence := [forged] } = false ∧
-    evidenceVerdict c₀ impl₀ spec₀ p₁ { ev₀ with artifact := .proof "πunaudited" [] } = .error := by
+    evidenceVerdict c₀ spec₀ impl₀.version p₁ { ev₀ with artifact := .proof "πunaudited" [("A1", "a1")] } = .error := by
   decide
 
 /-! ## RV-03 — satisfiability of the used set vs. the approved set -/
@@ -221,8 +85,9 @@ theorem rv03_after :
     gate c₀ { req₀ with evidence := [{ ev₀ with approvedSat := .none }] } = false := by decide
 
 /-- After: an unapproved but satisfiable assumption gives CONDITIONAL (Q-10), never PROVED. -/
-example : evidenceVerdict c₀ impl₀ spec₀ p₁
-    { ev₀ with artifact := .proof "π1" [("A9", "a9")] } = .conditional := by decide
+def evA9 : ProofEvidence := { ev₀ with goal := genGoal spec₀ impl₀.version p₁ [("A9", "a9")], artifact := .proof "π1" [("A9", "a9")] }
+
+example : evidenceVerdict c₀ spec₀ impl₀.version p₁ evA9 = .conditional := by decide
 
 /-! ## RV-04 — change vs. retirement -/
 
@@ -254,13 +119,14 @@ theorem rv05_before :
     V03.gate { V03.exRequest with spec := eqSpecV03, approval := some ⟨"owner", eqSpecV03⟩ } = true := by
   decide
 
-def implOther : ImplIdentity := { implΔ with baselineCommit := some "other" }
-def reqInexact : Request := { reqΔ with impl := implOther, evidence := [{ ev₀ with impl := implOther }], preservation := [{ presΔ with impl := implOther, baseline := "other" }] }
+def implInexact : ImplIdentity := { implΔ with compiledArtifact := "artBad", closure := [("stg.orders", "h0"), ("mart.sales", "hBad")] }
+def reqInexact : Request := { reqΔ with impl := implInexact, evidence := [{ evΔ with goal := genGoal specΔ implInexact.version p₁ [("A1", "a1")] }], preservation := [{ presΔ with goal := genPresGoal specΔ implInexact.version base₀ "scope" "ps" [("A3", "a3")] }] }
 
 /-- The semantic reason: equal over-approximating models, conforming engines, different
-engine behaviour (`Delta.overapprox_equiv_not_real`). After: delta / equivalence needs an
-exactness certificate (rejected here for a baseline outside the exactness table), and
-preservation transfers to the engine under exactness (`preserves_real_of_exact`). -/
+engine behaviour (`Delta.overapprox_equiv_not_real`). After (v0.6): delta / equivalence
+requires both DAGs in the exact fragment (rejected here: the new `mart.sales` uses checked
+addition), and preservation then transfers to conforming, live engines
+(`Pipeline.dag_preservation_transfer`, `Gate.gate_real_preservation`). -/
 theorem rv05_after :
     (Preserves (fun _ => True) overModel id overModel id ∧
       ¬ Preserves (fun _ => True) engineOld id engineNew id) ∧
@@ -338,11 +204,11 @@ theorem rv07_before :
 check: exactly the situation conflict detection must survive. -/
 def cBad : Checkers :=
   { c₀ with
-    counterexample := fun _ st _ w => w == "cex" && st == "d1"
-    dataCheck := fun _ _ d => if d == "ok" then some true else if d == "ng" then some false else none }
+    counterexample := fun g w => w == "cex" && g.statement == "d1"
+    dataCheck := fun _ _ _ d => if d == "ok" then some true else if d == "ng" then some false else none }
 
-def cexEv : ProofEvidence := { ev₀ with artifact := .counterexample "cex" }
-def conflictChecks : List CheckRecord := [⟨("A1", "a1"), "s1", "ok"⟩, ⟨("A1", "a1"), "s1", "ng"⟩, ⟨("A2", "a2"), "s1", "ok"⟩]
+def cexEv : ProofEvidence := { ev₀ with artifact := .counterexample "cex", goal := genGoal spec₀ impl₀.version p₁ (spec₀.approvedFor p₁) }
+def conflictChecks : List CheckRecord := [chk ("A1", "a1") "ctx" "ok", chk ("A1", "a1") "ctx" "ng", chk ("A2", "a2") "ctx" "ok"]
 
 /-- After: both conflicts are rejected. -/
 theorem rv07_after :
@@ -352,8 +218,8 @@ theorem rv07_after :
 
 /-- And such a checker set cannot be sound for any interpretation. -/
 theorem rv07_conflict_unsound (σ : Interp) : ¬ CheckersSound σ cBad := by
-  have h₁ : evidenceVerdict cBad impl₀ spec₀ p₁ ev₀ = .proved := by decide
-  have h₂ : evidenceVerdict cBad impl₀ spec₀ p₁ cexEv = .refuted := by decide
+  have h₁ : evidenceVerdict cBad spec₀ impl₀.version p₁ ev₀ = .proved := by decide
+  have h₂ : evidenceVerdict cBad spec₀ impl₀.version p₁ cexEv = .refuted := by decide
   exact conflict_implies_unsound σ cBad h₁ h₂
 
 end Flowtract.Regression

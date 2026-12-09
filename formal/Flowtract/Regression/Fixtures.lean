@@ -1,0 +1,281 @@
+import Flowtract.Gate
+
+/-!
+# Flowtract.Regression.Fixtures — shared v0.6 fixtures
+
+A small but complete world: a two-node pipeline `raw.orders → stg.orders → mart.sales`
+in the exact fragment, an approved library, a baseline version, a requirement
+repository, a release policy, and a checker set `c₀` that is **proved sound**
+(`c₀_sound`) for the interpretation `σ₀`. Used by `RV`, `RV2`, `RV3`.
+-/
+
+namespace Flowtract.Regression
+
+open Flowtract Flowtract.Sql Flowtract.Pipeline
+
+def qStg₀ : Query := { source := "raw.orders", select := [.col 0], filter := .const .T }
+def qMart₀ : Query := { source := "stg.orders", select := [.col 0], filter := .const .T }
+/-- Outside the exact fragment (checked addition). -/
+def qBad : Query := { source := "stg.orders", select := [.add (.col 0) (.lit (some 1))], filter := .const .T }
+
+def res₀ : Digest → Option Query := fun d =>
+  if d = "h0" then some qStg₀ else if d = "h1" then some qMart₀ else if d = "hBad" then some qBad else none
+
+def cat₀ : Arity := fun x => if x = "raw.orders" then some 1 else none
+
+def snap₀ : Snapshot := [("raw.orders", "v1")]
+
+def db₀ : Database := fun t => if t = "raw.orders" then some [] else none
+
+def noFn : FnSem := fun _ _ => .error .unformalized
+
+def lib₀ : ReqLib where
+  req st :=
+    if st = "d1" ∨ st = "d2" ∨ st = "d1weak" then some ⟨"mart.sales", 1, fun _ _ => True⟩
+    else if st = "dOther" then some ⟨"other.table", 1, fun _ _ => True⟩
+    else if st = "dWide" then some ⟨"mart.sales", 2, fun _ _ => True⟩
+    else none
+  pres st := if st = "ps" then some ⟨"mart.sales", "scope", [0]⟩ else none
+  assume a :=
+    if a = ("A1", "a1") then some ⟨Conforms cat₀, false⟩
+    else if a = ("A2", "a2") ∨ a = ("A9", "a9") then some ⟨fun _ => True, false⟩
+    else if a = ("A3", "a3") then some ⟨fun _ => True, true⟩
+    else none
+
+def E₀ : Elab := ⟨noFn, res₀, lib₀⟩
+
+def σ₀ : Interp where
+  E := E₀
+  holdsOn s _ _ := s = snap₀
+  attested a := a.record = "sig-ok"
+
+open Dependency in
+def g₀ : Graph :=
+  { nodes := [{ name := "mart.sales", kind := .table, aliases := [], declaredDeps := ["stg.orders"], sqlRefs := ["stg.orders"], sqlDigest := "h1" },
+              { name := "stg.orders", kind := .view, aliases := [], declaredDeps := ["raw.orders"], sqlRefs := ["raw.orders"], sqlDigest := "h0" }],
+    sources := ["raw.orders"] }
+
+open Dependency in
+def gBad₀ : Graph :=
+  { nodes := [{ name := "mart.sales", kind := .table, aliases := [], declaredDeps := ["stg.orders"], sqlRefs := ["stg.orders"], sqlDigest := "hBad" },
+              { name := "stg.orders", kind := .view, aliases := [], declaredDeps := ["raw.orders"], sqlRefs := ["raw.orders"], sqlDigest := "h0" }],
+    sources := ["raw.orders"] }
+
+open Dependency in
+def gInc₀ : Graph :=
+  { nodes := [{ name := "mart.sales", kind := .incremental, aliases := [], declaredDeps := ["stg.orders"], sqlRefs := ["stg.orders", "mart.sales"], sqlDigest := "h1" },
+              { name := "stg.orders", kind := .view, aliases := [], declaredDeps := ["raw.orders"], sqlRefs := ["raw.orders"], sqlDigest := "h0" }],
+    sources := ["raw.orders"] }
+
+def p₁ : PropSpec := { id := "P1", kind := .post, statement := "d1", localAssumptions := [("A2", "a2")] }
+def p₂ : PropSpec := { id := "P2", kind := .post, statement := "d2", localAssumptions := [] }
+
+def addP₁ : Repository.Change :=
+  { table := "mart.sales", baseVersion := "r0", kind := .add, key := p₁.key, old := none, new := some p₁, approver := "owner" }
+def retireP₂ : Repository.Change :=
+  { table := "mart.sales", baseVersion := "r2", kind := .retire, key := p₂.key, old := some p₂, new := none, approver := "owner" }
+
+def order₀ : List String := ["stg.orders", "mart.sales"]
+def closure₀ : List (String × Digest) := [("stg.orders", "h0"), ("mart.sales", "h1")]
+
+def base₀ : VersionIdentity := ⟨"c0", "art0", closure₀, "cfg", supportedSemantics⟩
+
+/-- Kernel fixture: proofs of post goals for `d1`/`d2`/`d1weak` (trivial postconditions)
+whose version resolves, and preservation goals between versions that resolve to the same
+pipeline. -/
+def postOk (g : Goal) : Bool :=
+  g.kind == .post && g.target == "mart.sales" && (pipelineNodes res₀ g.impl.closure).isSome
+
+def presOk (g : Goal) : Bool :=
+  g.kind == .preservation && g.statement == "ps" && g.target == "mart.sales" &&
+    g.scope == some "scope" &&
+    match g.baseline with
+    | some b => (pipelineNodes res₀ g.impl.closure).isSome &&
+        pipelineNodes res₀ g.impl.closure == pipelineNodes res₀ b.closure
+    | none => false
+
+def c₀ : Checkers where
+  kernel g prf :=
+    (((prf == "π1" && g.statement == "d1") || (prf == "π2" && g.statement == "d2") ||
+      (prf == "πweak" && g.statement == "d1weak")) && postOk g) || (prf == "πp" && presOk g)
+  audit prf := prf != "πunaudited"
+  counterexample _ _ := false
+  satWitness as d := d == "w" && as.all fun a => (lib₀.assume a).isSome
+  satRefutation _ _ := false
+  resolve := res₀
+  lib := lib₀
+  catalog _ := cat₀
+  graph d := if d == "art" || d == "art0" then some g₀ else if d == "artBad" then some gBad₀
+    else if d == "artInc" then some gInc₀ else none
+  config d := if d == "cfg" then some ⟨supportedSemantics, true⟩
+    else if d == "cfgNA" then some ⟨supportedSemantics, false⟩ else none
+  reqStore cm t :=
+    if t != "mart.sales" then none
+    else if cm == "r0" then some ⟨[], [("A1", "a1")]⟩
+    else if cm == "r1" then some ⟨[p₁], [("A1", "a1")]⟩
+    else if cm == "r2" then some ⟨[p₁, p₂], [("A1", "a1")]⟩
+    else if cm == "r3" then some ⟨[p₁], [("A1", "a1")]⟩
+    else none
+  reqLog b h t :=
+    if t != "mart.sales" then none
+    else if b == "r0" && h == "r1" then some [addP₁]
+    else if b == "r2" && h == "r3" then some [retireP₂]
+    else none
+  baselineOf br t := if (br == "r0" || br == "r1") && t == "mart.sales" then some base₀ else none
+  factors st ps := st == "d1" && ps == "ps"
+  dataCheck s _ _ d := if s == snap₀ && d == "ok" then some true
+    else if s != snap₀ && d == "ng" then some false else none
+  policy t := if t == "mart.sales" then some ⟨["regression-suite"], ["release-manager"]⟩ else none
+  attestation a := if a.record == "sig-ok" then some true
+    else if a.record == "sig-ng" then some false else none
+
+theorem lib₀_assume_db₀ (a : String × Digest) (d : AssumptionDef) (h : lib₀.assume a = some d) :
+    d.pred db₀ := by
+  simp only [lib₀] at h
+  split at h
+  · cases h
+    intro t k hk
+    simp only [cat₀] at hk
+    split at hk
+    · rename_i ht
+      subst ht
+      exact ⟨[], by simp [db₀], fun _ hr => by cases hr⟩
+    · cases hk
+  · split at h
+    · cases h; trivial
+    · split at h
+      · cases h; trivial
+      · cases h
+
+theorem lib₀_req_true {st : Digest} {rd : ReqDef} (h : lib₀.req st = some rd) :
+    ∀ db t, rd.post db t := by
+  simp only [lib₀] at h
+  split at h
+  · cases h; intros; trivial
+  · split at h
+    · cases h; intros; trivial
+    · split at h
+      · cases h; intros; trivial
+      · cases h
+
+theorem c₀_sound : CheckersSound σ₀ c₀ where
+  kernel := by
+    intro g prf hk _
+    simp only [c₀, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hk
+    rcases hk with ⟨hst, hpost⟩ | ⟨_, hpres⟩
+    · simp only [postOk, Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hpost
+      obtain ⟨⟨hkind, htgt⟩, ns, hns⟩ := hpost
+      have hreq : lib₀.req g.statement = some ⟨"mart.sales", 1, fun _ _ => True⟩ := by
+        rcases hst with (⟨_, h⟩ | ⟨_, h⟩) | ⟨_, h⟩ <;> simp [lib₀, h]
+      unfold Goal.denote
+      rw [hkind]
+      exact ⟨_, dagSem (srcSem noFn) ns g.target, by simpa [σ₀, E₀] using hreq, htgt.symm,
+        by simp [versionSem, σ₀, E₀, hns], fun _ _ _ _ => trivial⟩
+    · simp only [presOk, Bool.and_eq_true, beq_iff_eq] at hpres
+      obtain ⟨⟨⟨⟨hkind, hst⟩, htgt⟩, hsc⟩, hb⟩ := hpres
+      cases hbase : g.baseline with
+      | none => rw [hbase] at hb; cases hb
+      | some b =>
+        rw [hbase] at hb
+        simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hb
+        obtain ⟨⟨ns, hns⟩, heq⟩ := hb
+        unfold Goal.denote
+        rw [hkind]
+        have hnb : pipelineNodes res₀ b.closure = some ns := heq ▸ hns
+        refine ⟨⟨"mart.sales", "scope", [0]⟩, b, "scope", dagSem (srcSem noFn) ns g.target,
+          dagSem (srcSem noFn) ns g.target, hbase, hsc, by simp [σ₀, E₀, lib₀, hst],
+          htgt.symm, rfl, by simp [versionSem, σ₀, E₀, hns], by simp [versionSem, σ₀, E₀, hnb],
+          fun _ _ _ => Iff.rfl⟩
+  counterexample := by intro _ _ h; simp [c₀] at h
+  satWitness := by
+    intro as d h
+    simp only [c₀, Bool.and_eq_true, List.all_eq_true, Option.isSome_iff_exists] at h
+    refine ⟨db₀, fun a ha => ?_⟩
+    obtain ⟨d', hd'⟩ := h.2 a ha
+    exact ⟨d', hd', lib₀_assume_db₀ a d' hd'⟩
+  satRefutation := by intro _ _ h; simp [c₀] at h
+  resolve := rfl
+  lib := rfl
+  factors := by
+    intro st ps _ rd pd hrd _ db t t' _ _
+    exact lib₀_req_true hrd db t'
+  dataPass := by
+    intro s a ctx d h
+    show s = snap₀
+    by_cases hs : s = snap₀
+    · exact hs
+    · simp [c₀, hs] at h
+  dataFail := by
+    intro s a ctx d h hh
+    have hh' : s = snap₀ := hh
+    subst hh'
+    simp [c₀] at h
+  attPass := by
+    intro a h
+    show a.record = "sig-ok"
+    by_cases hr : a.record = "sig-ok"
+    · exact hr
+    · simp [c₀, hr] at h
+  attFail := by
+    intro a h hh
+    have hh' : a.record = "sig-ok" := hh
+    simp [c₀, hh'] at h
+
+/-! ## Requests -/
+
+def impl₀ : ImplIdentity :=
+  { implCommit := "c1", compiledArtifact := "art", baseline := none, closure := closure₀,
+    configuration := "cfg", semanticsVersion := supportedSemantics, toolVersions := [("lean", "4.36.0")] }
+
+def spec₀ : SpecIdentity :=
+  { target := "mart.sales", reqCommit := "r1", baseReqCommit := none, mode := .full,
+    propositions := [p₁], commonAssumptions := [("A1", "a1")], observationScope := none,
+    preservationStatement := none, preservationAssumptions := [] }
+
+def ev₀ : ProofEvidence :=
+  { key := p₁.key, goal := genGoal spec₀ impl₀.version p₁ [("A1", "a1")],
+    artifact := .proof "π1" [("A1", "a1")], approvedSat := .witness "w", usedSat := .witness "w" }
+
+def req₀ : Request :=
+  { target := "mart.sales", spec := spec₀, approval := some ⟨"owner", spec₀⟩, impl := impl₀,
+    closureOrder := order₀, baselineClosureOrder := [], evidence := [ev₀], preservation := [],
+    baselineEvidence := [] }
+
+theorem req₀_passes : gate c₀ req₀ = true := by decide
+
+def implΔ : ImplIdentity := { impl₀ with baseline := some base₀ }
+
+def specΔ : SpecIdentity := { spec₀ with mode := .delta, baseReqCommit := some "r0", observationScope := some "scope", preservationStatement := some "ps", preservationAssumptions := [("A3", "a3")] }
+
+def evΔ : ProofEvidence := { ev₀ with goal := genGoal specΔ implΔ.version p₁ [("A1", "a1")] }
+
+def presΔ : PreservationEvidence :=
+  { goal := genPresGoal specΔ implΔ.version base₀ "scope" "ps" [("A3", "a3")],
+    artifact := .proof "πp" [("A3", "a3")], approvedSat := .witness "w", usedSat := .witness "w" }
+
+def reqΔ : Request := { req₀ with spec := specΔ, approval := some ⟨"owner", specΔ⟩, impl := implΔ, baselineClosureOrder := order₀, evidence := [evΔ], preservation := [presΔ] }
+
+theorem reqΔ_passes : gate c₀ reqΔ = true := by decide
+
+def attRes (i : ImplIdentity) (sig : Digest) : Attestation :=
+  { kind := .residual "regression-suite", issuer := "ci", subject := i, snapshot := snap₀, context := "ctx", record := sig }
+def attOrg (i : ImplIdentity) (issuer sig : String) : Attestation :=
+  { kind := .orgApproval, issuer := issuer, subject := i, snapshot := snap₀, context := "ctx", record := sig }
+
+def chk (a : String × Digest) (ctx res : Digest) : CheckRecord := ⟨a, snap₀, ctx, res⟩
+
+def rel₀ : ReleaseRequest :=
+  { proof := req₀, snapshot := snap₀, context := "ctx",
+    checks := [chk ("A1", "a1") "ctx" "ok", chk ("A2", "a2") "ctx" "ok"],
+    attestations := [attRes impl₀ "sig-ok", attOrg impl₀ "release-manager" "sig-ok"] }
+
+theorem rel₀_passes : releaseGate c₀ rel₀ = true := by decide
+
+def relΔ : ReleaseRequest :=
+  { proof := reqΔ, snapshot := snap₀, context := "ctx",
+    checks := [chk ("A1", "a1") "ctx" "ok", chk ("A2", "a2") "ctx" "ok", chk ("A3", "a3") "ctx" "ok"],
+    attestations := [attRes implΔ "sig-ok", attOrg implΔ "release-manager" "sig-ok"] }
+
+theorem relΔ_passes : releaseGate c₀ relΔ = true := by decide
+
+end Flowtract.Regression

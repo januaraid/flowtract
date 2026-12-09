@@ -1,6 +1,5 @@
 import Flowtract.Regression.RV
 import Flowtract.Regression.V04
-import Flowtract.Pipeline
 
 /-!
 # Flowtract.Regression.RV2 — second independent review, RV-08 .. RV-11
@@ -67,30 +66,29 @@ theorem rv08_before :
 
 /-- Checkers that can refute the contradictory assumption `A4`. -/
 def c₈ : Checkers :=
-  { c₀ with satRefutation := fun _ as d => d == "refute" && as.contains ("A4", "x = 0 ∧ x = 1") }
+  { c₀ with satRefutation := fun as d => d == "refute" && as.contains ("A4", "x = 0 ∧ x = 1") }
+
+def presGoal (used : AssumptionSet) : Goal := genPresGoal specΔ implΔ.version base₀ "scope" "ps" used
 
 def presUnwitnessed : PreservationEvidence := { presΔ with approvedSat := .none }
-def presContra : PreservationEvidence :=
-  { presΔ with artifact := .proof "πp" [("A4", "x = 0 ∧ x = 1")], usedSat := .contradiction "refute" }
-def presUnapproved : PreservationEvidence :=
-  { presΔ with artifact := .proof "πp" [("A4", "y ≥ 0")] }
+def presContra : PreservationEvidence := { presΔ with goal := presGoal [("A4", "x = 0 ∧ x = 1")], artifact := .proof "πp" [("A4", "x = 0 ∧ x = 1")], usedSat := .contradiction "refute" }
+def presUnapproved : PreservationEvidence := { presΔ with goal := presGoal [("A9", "a9")], artifact := .proof "πp" [("A9", "a9")] }
+
+def pv (c : Checkers) (pe : PreservationEvidence) : Verdict :=
+  presVerdict c specΔ implΔ.version base₀ "scope" "ps" pe
 
 /-- After: approved preservation assumptions without satisfiability witness (UNKNOWN),
 a contradictory used set (INVALID_ASSUMPTIONS, rejected even next to a valid proof),
 and an unapproved assumption (CONDITIONAL) are all rejected. -/
 theorem rv08_after :
-    presVerdict c₀ reqΔ "base" "scope" "ps" presUnwitnessed = .unknown ∧
+    pv c₀ presUnwitnessed = .unknown ∧
     gate c₀ { reqΔ with preservation := [presUnwitnessed] } = false ∧
-    presVerdict c₈ reqΔ "base" "scope" "ps" presContra = .invalidAssumptions ∧
+    pv c₈ presContra = .invalidAssumptions ∧
     gate c₈ { reqΔ with preservation := [presΔ, presContra] } = false ∧
-    presVerdict c₀ reqΔ "base" "scope" "ps" presUnapproved = .conditional ∧
+    pv c₀ presUnapproved = .conditional ∧
     gate c₀ { reqΔ with preservation := [presUnapproved] } = false := by decide
 
-def attΔ : List Attestation := [attRes implΔ "sig-ok", attOrg implΔ "release-manager" "sig-ok"]
-def checksΔ : List CheckRecord :=
-  [⟨("A1", "a1"), "s1", "ok"⟩, ⟨("A2", "a2"), "s1", "ok"⟩, ⟨("A3", "a3"), "s1", "ok"⟩]
-def relΔ : ReleaseRequest :=
-  { proof := reqΔ, snapshot := "s1", context := "ctx", checks := checksΔ, attestations := attΔ }
+def checksΔ : List CheckRecord := relΔ.checks
 
 /-- After: release requires the preservation assumption `A3` on the snapshot; positive
 case passes. -/
@@ -106,12 +104,13 @@ theorem rv09_before : V04.gate cV04 (reqV04 .full) = true := by decide
 
 def implBadClosure : ImplIdentity := { impl₀ with closure := [("mart.sales", "hX")] }
 def implNoArtifact : ImplIdentity := { impl₀ with compiledArtifact := "missing" }
+def evFor (i : ImplIdentity) : ProofEvidence := { ev₀ with goal := genGoal spec₀ i.version p₁ [("A1", "a1")] }
 
 /-- After: a closure that differs from the checked graph, an unreadable compiled artifact,
 and a non-topological certificate are rejected; the bound closure passes. -/
 theorem rv09_after :
-    gate c₀ { req₀ with impl := implBadClosure, evidence := [{ ev₀ with impl := implBadClosure }] } = false ∧
-    gate c₀ { req₀ with impl := implNoArtifact, evidence := [{ ev₀ with impl := implNoArtifact }] } = false ∧
+    gate c₀ { req₀ with impl := implBadClosure, evidence := [evFor implBadClosure] } = false ∧
+    gate c₀ { req₀ with impl := implNoArtifact, evidence := [evFor implNoArtifact] } = false ∧
     gate c₀ { req₀ with closureOrder := ["mart.sales", "stg.orders"] } = false ∧
     gate c₀ req₀ = true := by decide
 
@@ -119,15 +118,12 @@ theorem rv09_after :
 its closure is acyclic. -/
 example : ∃ gr, c₀.graph "art" = some gr ∧
     ∀ n, Dependency.Reach gr "mart.sales" n → ¬ Dependency.Path gr n n := by
-  obtain ⟨gr, h1, _, _, h4⟩ := gate_closure_sound c₀ (gate c₀) (gate_isSound c₀) req₀ req₀_passes
+  obtain ⟨gr, _, h1, _, _, _, h4, _⟩ := gate_version_sound c₀ (gate c₀) (gate_isSound c₀) req₀ req₀_passes
   exact ⟨gr, h1, h4⟩
 
 /-- N-02: the identity denotes the pipeline whose nodes are exactly the checked closure,
 in certificate order. -/
-def res₂ : Pipeline.Resolver :=
-  ⟨fun d => if d = "h0" then some Pipeline.qStg else if d = "h1" then some Pipeline.qMart else none⟩
-
-example : (Pipeline.pipelineNodes res₂ impl₀).map (·.map Prod.fst) = some order₀ := by decide
+example : (Pipeline.pipelineNodes res₀ impl₀.closure).map (·.map Prod.fst) = some order₀ := by decide
 
 /-! ## RV-10 — required set equals the active requirement set -/
 
@@ -135,18 +131,12 @@ example : (Pipeline.pipelineNodes res₂ impl₀).map (·.map Prod.fst) = some o
 passes regardless of other active requirements. -/
 theorem rv10_before : V04.gate cV04 (reqV04 .full) = true := by decide
 
-def retireP₂ : Repository.Change :=
-  { table := "mart.sales", baseVersion := "r2", kind := .retire, key := p₂.key, old := some p₂, new := none, approver := "owner" }
-
 /-- Repository with commit `r3`: `P2` properly retired after `r2`. -/
-def c₁₀ : Checkers :=
-  { c₀ with
-    reqStore := fun cm t => if cm == "r3" && t == "mart.sales" then some ⟨[p₁], [("A1", "a1")]⟩ else c₀.reqStore cm t
-    reqLog := fun b h t => if b == "r2" && h == "r3" && t == "mart.sales" then some [retireP₂] else c₀.reqLog b h t }
+def c₁₀ : Checkers := c₀
 
 def spec₂ (cm : Digest) (ps : List PropSpec) : SpecIdentity := { spec₀ with reqCommit := cm, propositions := ps }
 def ev₂ : ProofEvidence :=
-  { key := ("P2", .success), statement := "d2", impl := impl₀, artifact := .proof "π2" [("A1", "a1")], approvedSat := .witness "w", usedSat := .witness "w" }
+  { key := p₂.key, goal := genGoal spec₀ impl₀.version p₂ [("A1", "a1")], artifact := .proof "π2" [("A1", "a1")], approvedSat := .witness "w", usedSat := .witness "w" }
 def reqFull (cm : Digest) (ps : List PropSpec) : Request :=
   { req₀ with spec := spec₂ cm ps, approval := some ⟨"owner", spec₂ cm ps⟩, evidence := [ev₀, ev₂] }
 
@@ -188,7 +178,7 @@ theorem rv11_after :
 /-- Positive, semantic: with sound checkers the released residual check is an attested
 real-world fact for this implementation, snapshot and context. -/
 example : ∃ att ∈ rel₀.attestations, att.kind = .residual "regression-suite" ∧
-    att.subject = impl₀ ∧ att.snapshot = "s1" ∧ att.context = "ctx" ∧ σ₀.attested att := by
+    att.subject = impl₀ ∧ att.snapshot = snap₀ ∧ att.context = "ctx" ∧ σ₀.attested att := by
   obtain ⟨_, _, pol, hpol, hres, _⟩ :=
     releaseGate_semantic_sound σ₀ c₀ c₀_sound (releaseGate c₀) (releaseGate_sound c₀) rel₀ rel₀_passes
   have hp : c₀.policy "mart.sales" = some ⟨["regression-suite"], ["release-manager"]⟩ := by decide

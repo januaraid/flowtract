@@ -229,6 +229,81 @@ theorem sql_preservation_transfer (fnSem : FnSem) (qOld qNew : Query) (n m : Nat
     (obsExact_of_conformance cNew lNew fun db ha o o' h h' =>
       exact_obs_deterministic fnSem qNew m hNew db (hshape db ha).2 o o' h h')
 
+/-! ### Row-wise characterisation and permutation invariance (RV-14) -/
+
+/-- What an exact query does to one input row. -/
+def rowResult (fnSem : FnSem) (q : Query) (r : Row) : Option Row :=
+  match q.filter.evalStrict fnSem r, evalSelect fnSem r q.select with
+  | .ok .T, .ok x => some x
+  | _, _ => none
+
+theorem runRows_eq_filterMap {ce : Row → Except SqlError Truth} {se : Row → Except SqlError Row} :
+    ∀ rows, (∀ r ∈ rows, ∃ t, ce r = .ok t) → (∀ r ∈ rows, ∃ x, se r = .ok x) →
+      runRows ce se rows = .ok (rows.filterMap fun r =>
+        match ce r, se r with
+        | .ok .T, .ok x => some x
+        | _, _ => none)
+  | [], _, _ => rfl
+  | r :: rs, hc, hs => by
+    obtain ⟨t, ht⟩ := hc r List.mem_cons_self
+    obtain ⟨x, hx⟩ := hs r List.mem_cons_self
+    have ih := runRows_eq_filterMap rs (fun r' h => hc r' (List.mem_cons_of_mem _ h))
+      (fun r' h => hs r' (List.mem_cons_of_mem _ h))
+    cases t <;> simp [runRows, ht, hx, ih, bind, Except.bind, pure, Except.pure]
+
+theorem evalSelect_length (fnSem : FnSem) (r : Row) :
+    ∀ (es : List Expr) (x : Row), evalSelect fnSem r es = .ok x → x.length = es.length
+  | [], x, h => by simp [evalSelect] at h; subst h; rfl
+  | e :: es, x, h => by
+    simp only [evalSelect] at h
+    cases he : e.eval fnSem r with
+    | error _ => simp [he, bind, Except.bind] at h
+    | ok v =>
+      cases hes : evalSelect fnSem r es with
+      | error _ => simp [he, hes, bind, Except.bind] at h
+      | ok vs =>
+        simp [he, hes, bind, Except.bind, pure, Except.pure] at h
+        subst h
+        simp [evalSelect_length fnSem r es vs hes]
+
+theorem rowResult_length (fnSem : FnSem) (q : Query) (r x : Row)
+    (h : rowResult fnSem q r = some x) : x.length = q.select.length := by
+  unfold rowResult at h
+  split at h
+  · rename_i hsel
+    cases h
+    exact evalSelect_length fnSem r q.select _ hsel
+  · cases h
+
+/-- Exact semantics with the canonical result `rows.filterMap (rowResult q)`. -/
+theorem exact_sem (fnSem : FnSem) (q : Query) (n : Nat) (hq : q.ExactIn n) (db : Database)
+    (rows : Table) (hrows : db q.source = some rows) (hlen : ∀ r ∈ rows, n ≤ r.length) :
+    ∀ o, srcSem fnSem q db o ↔ ∃ t, o = .success t ∧ List.Perm (rows.filterMap (rowResult fnSem q)) t := by
+  obtain ⟨t₀, ht₀⟩ := exact_deterministic fnSem q n hq db ⟨rows, hrows, hlen⟩
+  have hstrict : q.runStrict fnSem db = .ok (rows.filterMap (rowResult fnSem q)) := by
+    simp only [Query.runStrict, hrows]
+    exact runRows_eq_filterMap rows
+      (fun r hr => let ⟨t, h, _⟩ := cond_ok fnSem (hlen r hr) q.filter hq.2.1; ⟨t, h⟩)
+      (fun r hr => select_ok fnSem (hlen r hr) q.select hq.2.2)
+  have h0 : srcSem fnSem q db (.success (rows.filterMap (rowResult fnSem q))) := by
+    simp only [srcSem, hq.1, ↓reduceIte, srcCore]
+    exact Or.inl ⟨_, _, rfl, Or.inl hstrict, List.Perm.refl _⟩
+  obtain ⟨t', ht', hp'⟩ := (ht₀ _).1 h0
+  cases ht'
+  intro o
+  rw [ht₀ o]
+  constructor
+  · rintro ⟨t, rfl, hp⟩
+    exact ⟨t, rfl, hp'.symm.trans hp⟩
+  · rintro ⟨t, rfl, hp⟩
+    exact ⟨t, rfl, hp'.trans hp⟩
+
+def Query.exactB (q : Query) (n : Nat) : Bool :=
+  decide q.OrderFree && q.filter.okIn n && q.select.all (·.okIn n)
+
+theorem Query.exactB_iff (q : Query) (n : Nat) : q.exactB n = true ↔ q.ExactIn n := by
+  simp [Query.exactB, Query.ExactIn, List.all_eq_true, and_assoc]
+
 /-- The over-approximating constructs are outside the fragment. -/
 example : (Expr.add (.col 0) (.lit (some 1))).okIn 1 = false := rfl
 example : ¬ ({ source := "t", select := [.col 0], filter := .const .T, limit := some 1 } : Query).ExactIn 1 := by

@@ -14,7 +14,11 @@ import Flowtract.Delta
 import Flowtract.Repository
 import Flowtract.TrustBoundary
 import Flowtract.Pipeline
+import Flowtract.Obligation
 import Flowtract.Regression.V03
 import Flowtract.Regression.RV
 import Flowtract.Regression.V04
 import Flowtract.Regression.RV2
+import Flowtract.Regression.Fixtures
+import Flowtract.Regression.V05
+import Flowtract.Regression.RV3

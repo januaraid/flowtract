@@ -177,6 +177,53 @@ theorem obsExact_of_exact {S : Type} {adm : I → Prop} {real model : Semantics 
   · rintro ⟨o', ho', hm⟩
     exact ⟨o', (h i o').2 ho', hm⟩
 
+/-! ### Existing requirements under delta verification (RV-16)
+
+An unchanged requirement `post` with assumptions `adm'` carries over from the baseline to
+the new version only if (1) it was established for the baseline, (2) its admissible
+inputs are admissible for preservation (`adm' ⊆ adm`), and (3) it depends only on what is
+observed (`post` respects `obs`). Without (1) the baseline may be wrong (no baseline bug
+is accepted as correct); without (2) or (3) preservation says nothing about it. -/
+
+theorem preserves_transfer_restrict_partial {S O : Type} {adm adm' : I → Prop}
+    (hsub : ∀ i, adm' i → adm i) {old new : Semantics I S} {obs : S → O}
+    (h : Preserves adm old obs new obs) (post : I → S → Prop)
+    (hresp : ∀ i s s', obs s = obs s' → post i s → post i s') (b : Bool)
+    (hold : PartialCorrect old ⟨adm', post, b⟩) : PartialCorrect new ⟨adm', post, b⟩ := by
+  intro i s ha hr
+  obtain ⟨o', ho', hm⟩ := (h i (hsub i ha) (.success (obs s))).2 ⟨_, hr, rfl⟩
+  cases o' with
+  | success s' =>
+    simp only [Outcome.map, Outcome.success.injEq] at hm
+    exact hresp i s' s hm (hold i s' ha ho')
+  | failure => cases hm
+  | divergence => cases hm
+
+theorem preserves_transfer_restrict_total {S O : Type} {adm adm' : I → Prop}
+    (hsub : ∀ i, adm' i → adm i) {old new : Semantics I S} {obs : S → O}
+    (h : Preserves adm old obs new obs) (post post' : I → S → Prop) (b b' : Bool)
+    (hold : TotalSuccess old ⟨adm', post, b⟩) : TotalSuccess new ⟨adm', post', b'⟩ := by
+  intro i ha
+  obtain ⟨⟨s, hs⟩, hall⟩ := hold i ha
+  have hp := h i (hsub i ha)
+  refine ⟨?_, ?_⟩
+  · obtain ⟨o', ho', hm⟩ := (hp (.success (obs s))).1 ⟨_, hs, rfl⟩
+    cases o' with
+    | success s' => exact ⟨s', ho'⟩
+    | failure => cases hm
+    | divergence => cases hm
+  · intro o ho
+    cases o with
+    | success s' => exact ⟨s', rfl⟩
+    | failure =>
+      obtain ⟨o', ho', hm⟩ := (hp .failure).2 ⟨_, ho, rfl⟩
+      obtain ⟨s', rfl⟩ := hall o' ho'
+      cases hm
+    | divergence =>
+      obtain ⟨o', ho', hm⟩ := (hp .divergence).2 ⟨_, ho, rfl⟩
+      obtain ⟨s', rfl⟩ := hall o' ho'
+      cases hm
+
 /-! ### Mode guarantees (REQ-35, REQ-40, REQ-41) -/
 
 /-- Full: every active required proposition holds for the new version. -/
@@ -271,5 +318,11 @@ theorem refines_not_preserves :
     obtain ⟨o', ho', hm⟩ := (h 0 trivial (.success 1)).1 ⟨_, Or.inr rfl, rfl⟩
     cases ho'
     simp [Outcome.map] at hm
+
+/-- Without a baseline proof, preservation never yields the existing requirement: the
+preserved behaviour may be a baseline bug. -/
+theorem preservation_without_baseline_proof :
+    Preserves (fun _ => True) buggy id buggy id ∧
+    ¬ PartialCorrect buggy ⟨fun _ => True, fun i s => s = i, false⟩ := baseline_bug
 
 end Flowtract

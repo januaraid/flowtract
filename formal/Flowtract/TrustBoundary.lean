@@ -22,11 +22,17 @@ External obligations (not established by Lean):
                            proofs need conformance only.
 * `CheckersSound` (Gate): soundness of every trusted checker the gates re-run (RV-02),
   including authenticity of release attestations and issuer authorization (RV-11).
-* Reader faithfulness: `Checkers.graph` reads the official CLI compiled artifact named by
-  `ImplIdentity.compiledArtifact` (RV-09); `Checkers.reqStore` / `reqLog` read the
-  requirement repository at the named commits (RV-10); `Checkers.policy` reads the
-  organizational release-policy registry (RV-11); `Pipeline.Resolver` resolves compiled
-  SQL faithfully (N-02).
+* Reader faithfulness: `Checkers.graph`, `catalog` and `config` read the official CLI
+  compiled artifact, catalog and execution configuration named by a `VersionIdentity`
+  (RV-09, RV-14, RV-15); `Checkers.reqStore` / `reqLog` read the requirement repository
+  (RV-10); `Checkers.baselineOf` reads the registry of released versions (RV-13);
+  `Checkers.policy` reads the release-policy registry (RV-11). `Checkers.resolve` and
+  `Checkers.lib` must *equal* the trusted elaboration (`CheckersSound.resolve/lib`, RV-12).
+* Composition: the real pipeline run is the sequential composition of real node runs
+  with atomic writes (`Pipeline.RunDag`, RV-15); per-node conformance then lifts
+  (`Pipeline.dagSem_mono`). Incremental / MERGE / partial writes are UNSUPPORTED.
+* Catalog conformance: admissible inputs conform to the catalog arities used by the
+  exactness check (hypothesis of `Gate.gate_real_preservation`).
 * Compiler artifact faithfulness, GoogleSQL resolver faithfulness, digest collision
   resistance, approver authenticity, Lean kernel and toolchain correctness, Rust→Lean
   (Aeneas) translation fidelity: recorded in docs/formal-review.md §信頼境界.
@@ -80,30 +86,5 @@ theorem endToEnd_sql (fnSem : Sql.FnSem) (q : Sql.Query) (p : Sql.IR.Plan)
   have hadm := (Assumption.checks_establish fnSem as checked hchecks).1
   exact endToEnd_partial Sql.lowerQ (Sql.srcSem fnSem) Sql.IR.irSem (Sql.lowerQ_sound fnSem)
     q p hab real hconf ⟨_, post, b⟩ hproof checked t hadm hrun
-
-/-- RV-02: a concrete `Interp` from the core contract semantics. Assumptions are
-predicates on inputs, an assumption set denotes their conjunction; `weaken` and
-`presWeaken` are then theorems, not assumptions. (`Pipeline.pipelineInterp` instantiates
-the same idea with the pipeline semantics of an implementation identity, N-02.) -/
-def coreInterp {I S O : Type} (run : ImplIdentity → Semantics I S)
-    (baseline : Digest → Semantics I S) (obs : Digest → S → O)
-    (assumption : String × Digest → I → Prop) (post : Digest → I → S → Prop)
-    (requireSuccess : Digest → Bool) (exact : ImplIdentity → Digest → Prop)
-    (holdsOn : Digest → (String × Digest) → Prop) (attested : Attestation → Prop) : Interp where
-  holds i st as := Correct (run i) ⟨fun x => ∀ a ∈ as, assumption a x, post st, requireSuccess st⟩
-  sat _ as := ∃ x, ∀ a ∈ as, assumption a x
-  weaken := by
-    intro i st a b hab h
-    exact correct_of_stronger_assumptions
-      (c := ⟨fun x => ∀ y ∈ a, assumption y x, post st, requireSuccess st⟩)
-      (fun x hx y hy => hx y (hab y hy)) rfl rfl h
-  preservedModel i b sc _ as :=
-    Preserves (fun x => ∀ a ∈ as, assumption a x) (baseline b) (obs sc) (run i) (obs sc)
-  presWeaken := by
-    intro i b sc st a a' hab hp
-    exact fun x hx => hp x (fun y hy => hx y (hab y hy))
-  exact := exact
-  holdsOn := holdsOn
-  attested := attested
 
 end Flowtract
