@@ -21,7 +21,11 @@ The record holds
 * the **definitions** shown to the reviewer (every definition a statement depends on);
 * **examples**: stored data that satisfies a proposition, violates it, or lies outside the
   stated assumptions, each with a checked proof of that fact;
-* **questions**: undecided or ambiguous points, with their state.
+* **questions**: undecided or ambiguous points, with their state. An undecided question
+  is **shown and warned about** (`openQuestions`); it does not by itself make a record
+  unacceptable (`Accepted.of_question_status`). What must not be missing is the formal
+  content: a clause that is neither formalized nor excluded is rejected, whatever
+  questions exist about it.
 
 `Accepted` is the acceptance condition; `blockers` computes the reasons why a record is
 not accepted, and `blockers_eq_nil_iff` shows that the list is empty exactly for accepted
@@ -247,8 +251,6 @@ structure Accepted (s : SpecIdentity) (deps : Digest → Option (List Digest))
   dependencies : ∀ st ∈ statements s, DepsShown deps f st
   /-- Every example is what it claims to be. -/
   examples : ∀ e ∈ f.examples, ExOk e
-  /-- No question is undecided. -/
-  questionsClosed : ∀ q ∈ f.questions, q.status.closed = true
   questionsRefer : ∀ q ∈ f.questions, ∀ c ∈ q.clauses, f.HasClause c
 
 /-- Why a record is not accepted. Shown to the author and the reviewer. -/
@@ -264,7 +266,6 @@ inductive Blocker where
   | preservationWithoutSource
   | dependencyNotShown (statement : Digest)
   | exampleNotAccepted (id : String)
-  | questionNotClosed (id : String)
   | danglingQuestion (id : String)
   deriving DecidableEq, Repr
 
@@ -304,7 +305,6 @@ def blockers (s : SpecIdentity) (deps : Digest → Option (List Digest)) (ExOk :
   flagIf (s.preservationStatement ≠ none ∧ ¬ f.Sourced .preservation) .preservationWithoutSource ++
   flag (statements s) (fun st => ¬ DepsShown deps f st) .dependencyNotShown ++
   flag f.examples (fun e => ¬ ExOk e) (fun e => .exampleNotAccepted e.id) ++
-  flag f.questions (fun q => ¬ q.status.closed = true) (fun q => .questionNotClosed q.id) ++
   flag f.questions (fun q => ¬ ∀ c ∈ q.clauses, f.HasClause c) (fun q => .danglingQuestion q.id)
 
 /-- The acceptance check is sound and complete: no blocker ⇔ accepted. -/
@@ -313,21 +313,45 @@ theorem blockers_eq_nil_iff (s : SpecIdentity) (deps : Digest → Option (List D
     blockers s deps ExOk f = [] ↔ Accepted s deps ExOk f := by
   simp only [blockers, List.append_eq_nil_iff, flag_eq_nil, flagIf_eq_nil, Decidable.not_not]
   constructor
-  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h0, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
+  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h0, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h12⟩
     exact ⟨h0, h1, h2, h3, h4, h5, h6, h7,
-      fun hp => Decidable.of_not_not fun hn => h8 ⟨hp, hn⟩, h9, h10, h11, h12⟩
+      fun hp => Decidable.of_not_not fun hn => h8 ⟨hp, hn⟩, h9, h10, h12⟩
   · intro h
-    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h.sourceCovered, h.clauseIds⟩, h.links⟩, h.exclusions⟩, h.covered⟩, h.exclusive⟩,
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h.sourceCovered, h.clauseIds⟩, h.links⟩, h.exclusions⟩, h.covered⟩, h.exclusive⟩,
       h.propositions⟩, h.assumptions⟩, fun hp => hp.2 (h.preservation hp.1)⟩, h.dependencies⟩,
-      h.examples⟩, h.questionsClosed⟩, h.questionsRefer⟩
+      h.examples⟩, h.questionsRefer⟩
 
-/-- Each undecided question is reported by its identifier. -/
-theorem mem_blockers_questionNotClosed (s : SpecIdentity) (deps : Digest → Option (List Digest))
-    (ExOk : Example → Prop) [DecidablePred ExOk] (f : Formalization) (q : Question)
-    (hq : q ∈ f.questions) (ho : q.status.closed = false) :
-    .questionNotClosed q.id ∈ blockers s deps ExOk f := by
-  simp only [blockers, List.mem_append, mem_flag]
-  exact Or.inl (Or.inr ⟨q, hq, by simp [ho], rfl⟩)
+/-- The undecided questions of a record: shown as a warning wherever the record is shown
+or checked. -/
+def openQuestions (f : Formalization) : List Question :=
+  f.questions.filter fun q => !q.status.closed
+
+theorem mem_openQuestions (f : Formalization) (q : Question) :
+    q ∈ openQuestions f ↔ q ∈ f.questions ∧ q.status.closed = false := by
+  simp [openQuestions]
+
+/-- **An undecided question is not a reason for rejection**: acceptance does not depend
+on the state of the questions. -/
+theorem Accepted.of_question_status {s : SpecIdentity} {deps : Digest → Option (List Digest)}
+    {ExOk : Example → Prop} {f : Formalization} (h : Accepted s deps ExOk f)
+    (st : Question → QStatus) :
+    Accepted s deps ExOk
+      { f with questions := f.questions.map fun q => { q with status := st q } } :=
+  { sourceCovered := h.sourceCovered
+    clauseIds := h.clauseIds
+    links := h.links
+    exclusions := h.exclusions
+    covered := h.covered
+    exclusive := h.exclusive
+    propositions := h.propositions
+    assumptions := h.assumptions
+    preservation := h.preservation
+    dependencies := h.dependencies
+    examples := h.examples
+    questionsRefer := by
+      intro q hq c hc
+      obtain ⟨q0, hq0, rfl⟩ := List.mem_map.1 hq
+      exact h.questionsRefer q0 hq0 c hc }
 
 /-- Each clause that is neither formalized nor excluded is reported. -/
 theorem mem_blockers_clauseUncovered (s : SpecIdentity) (deps : Digest → Option (List Digest))
@@ -335,8 +359,8 @@ theorem mem_blockers_clauseUncovered (s : SpecIdentity) (deps : Digest → Optio
     (hc : c ∈ f.clauses) (hl : ¬ f.Linked c.id) (hx : ¬ f.Excluded c.id) :
     .clauseUncovered c.id ∈ blockers s deps ExOk f := by
   simp only [blockers, List.mem_append, mem_flag]
-  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr
-    ⟨c, hc, fun h => h.elim hl hx, rfl⟩))))))))
+  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr
+    ⟨c, hc, fun h => h.elim hl hx, rfl⟩)))))))
 
 /-! ### Consequences of acceptance -/
 

@@ -55,14 +55,6 @@ theorem unsourced_assumption_rejected (c : Checkers) (g : Request → Bool) (hg 
     (hn : ¬ r.record.Sourced (.assumption a)) : g r ≠ true :=
   fun h => hn ((hg r h).record.1.assumptions a ha)
 
-/-- REQ-02: a request with an undecided question is rejected. -/
-theorem open_question_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (q : Authoring.Question) (hq : q ∈ r.record.questions)
-    (ho : q.status.closed = false) : g r ≠ true := by
-  intro h
-  rw [(hg r h).record.1.questionsClosed q hq] at ho
-  cases ho
-
 /-- REQ-01: an example that the checker does not accept is rejected. -/
 theorem failed_example_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (e : Authoring.Example) (he : e ∈ r.record.examples)

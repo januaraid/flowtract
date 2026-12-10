@@ -54,17 +54,25 @@ theorem extraction_accepted :
       (fun g => g.nodes.map (·.name)) = some ["stg", "mart"] := by decide
 
 open Effects in
-/-- With an explicit `run-checks`, the check of a granted assumption may run; another
-assumption's may not, and no other operation may run it. -/
+/-- With an explicit `run-checks`, the generated check query of a stated assumption may
+run on the named snapshot — not on another one, and by no other operation. A report is
+created in the output directory; it is not replaced without the explicit option, and
+nothing is written into the project. -/
 theorem checks_explicit :
-    let run : Invocation := ⟨.runChecks, [(.out, "out")]⟩
-    let ver : Invocation := ⟨.verify, []⟩
-    allowed ⟨run, [("a1", "d1")]⟩ (.bigQueryCheck ("a1", "d1")) = true ∧
-    allowed ⟨run, [("a1", "d1")]⟩ (.bigQueryCheck ("a2", "d2")) = false ∧
-    allowed ⟨ver, [("a1", "d1")]⟩ (.bigQueryCheck ("a1", "d1")) = false ∧
-    allowed ⟨ver, []⟩ (.writeFile "out" "report.json") = false ∧
-    allowed ⟨run, []⟩ (.writeFile "out" "report.json") = true ∧
-    allowed ⟨run, []⟩ (.writeFile "out" "../report.json") = false := by decide
+    let run : Invocation :=
+      ⟨.runChecks, [(.project, "proj"), (.out, "out"), (.snapshot, "s1"), (.context, "ctx")]⟩
+    let ver : Invocation := ⟨.verify, [(.project, "proj"), (.out, "out")]⟩
+    let bad : Invocation := ⟨.verify, [(.project, "proj"), (.out, "proj")]⟩
+    let q := (Assumption.Assumption.notNull "raw.orders" 0 .int64).checkQuery
+    let g : Invocation → Grant := fun inv =>
+      ⟨inv, [("a1", "d1")], fun a => if a = ("a1", "d1") then some q else none⟩
+    allowed (g run) (.bigQueryCheck ("a1", "d1") q "s1" "ctx") = true ∧
+    allowed (g run) (.bigQueryCheck ("a1", "d1") q "s2" "ctx") = false ∧
+    allowed (g ver) (.bigQueryCheck ("a1", "d1") q "s1" "ctx") = false ∧
+    allowed (g ver) (.createFile "out" "report.json") = true ∧
+    allowed (g ver) (.replaceFile "out" "report.json") = false ∧
+    allowed (g bad) (.createFile "proj" "report.json") = false ∧
+    allowed (g ver) (.createFile "out" "../report.json") = false := by decide
 
 /-- Markup in untrusted text is written as text. -/
 theorem markup_escaped :

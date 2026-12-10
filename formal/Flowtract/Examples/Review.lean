@@ -122,7 +122,7 @@ def project : Catalog.Project :=
       else if d = "def:first-column" then some firstColEntry else none
     deps := c.dependencies }
 
-def cat : Catalog.Catalog := Catalog.catalog project (fun _ => none) none
+def cat : Catalog.Catalog := Catalog.catalog 100 project [] (fun _ => none) none
 
 /-- The structure of the statement: quantifiers, implication, existence, conjunction and
 equality are recognized; applications of other definitions stay applications. -/
@@ -145,27 +145,36 @@ theorem parts_shown :
       [.var "db" (.ref "Database"), .var "t" (.ref "Table"),
        .hyp (.app (.ref "Admissible") (.var "db"))] ∧
     (Catalog.statementView project stmt).references =
-      [⟨"Database", none⟩, ⟨"Table", none⟩, ⟨"Admissible", none⟩, ⟨"Exists", none⟩,
-       ⟨"Rows", none⟩, ⟨"Rows", none⟩, ⟨"And", none⟩, ⟨"Eq", none⟩, ⟨"Option", none⟩,
-       ⟨"Rows", none⟩, ⟨"some", none⟩, ⟨"Perm", none⟩,
-       ⟨"firstCol", some "def:first-column"⟩] := by
+      [⟨"Database", .unresolved⟩, ⟨"Table", .unresolved⟩, ⟨"Admissible", .unresolved⟩,
+       ⟨"Exists", .unresolved⟩, ⟨"Rows", .unresolved⟩, ⟨"Rows", .unresolved⟩,
+       ⟨"And", .unresolved⟩, ⟨"Eq", .unresolved⟩, ⟨"Option", .unresolved⟩,
+       ⟨"Rows", .unresolved⟩, ⟨"some", .unresolved⟩, ⟨"Perm", .unresolved⟩,
+       ⟨"firstCol", .resolved "def:first-column"⟩] := by
   decide
 
 /-! ## Results -/
 
 /-- Without a report the proof status is "not performed". -/
 theorem without_results :
-    cat.proofStatus = [("mart.sales", ("ORDERS-PRESERVED", .post), none)] ∧
+    cat.proofStatus.map (·.2.2) = [[]] ∧
     cat.diff = none := by
   decide
 
-/-- With the stored report of this requirement revision it is the conclusion of the
-report. -/
+/-- The proof status the catalog shows, given the stored report of this requirement
+revision and the implementation the catalog is generated for. -/
+def statusFor (impl : Option ImplIdentity) : List (List (Catalog.Relation × Conclusion)) :=
+  (Catalog.catalog 100 project [mkReport c .release rel []] (fun _ => impl) none).proofStatus.map
+    (·.2.2)
+
+/-- The stored report of this requirement revision is shown with what it is about: as
+the result of the present implementation only if the catalog is generated for that
+implementation; without one the correspondence is unconfirmed, and for another
+implementation it is the result of another implementation. -/
 theorem with_report :
-    (Catalog.catalog project
-        (fun t => if t = "mart.sales" then some (mkReport c .release rel []) else none)
-        none).proofStatus =
-      [("mart.sales", ("ORDERS-PRESERVED", .post), some .proved)] := by
+    statusFor (some req.impl) = [[(.current, .proved)]] ∧
+    statusFor none = [[(.implementationUnconfirmed, .proved)]] ∧
+    statusFor (some { req.impl with implRevision := "rev:other" }) =
+      [[(.otherImplementation, .proved)]] := by
   decide
 
 /-! ## State of the record -/
@@ -176,13 +185,11 @@ theorem status_shown : statusOf c req = ⟨[], true⟩ := by decide
 def recordUndecided : Formalization :=
   { recordE with questions := [{ qSuccess with status := .open }] }
 
-/-- With an undecided question the record is not accepted: the question is reported, the
-gate rejects, and the catalog lists it. -/
-theorem undecided_is_blocked :
-    (statusOf c { req with record := recordUndecided }).blockers = [.questionNotClosed "Q1"] ∧
-      gate c { req with record := recordUndecided } = false ∧
-      (Catalog.catalog { project with artifacts := [⟨spec, recordUndecided, "sales"⟩] }
-        (fun _ => none) none).openQuestions.map (·.2.id) = ["Q1"] := by
+/-- An undecided question is a warning: it prevents nothing, and the catalog lists it. -/
+theorem undecided_is_warned :
+    (statusOf c { req with record := recordUndecided }).blockers = [] ∧
+      (Catalog.catalog 100 { project with artifacts := [⟨spec, recordUndecided, "sales"⟩] }
+        [] (fun _ => none) none).openQuestions.map (·.2.id) = ["Q1"] := by
   decide
 
 /-! ## Comparison with another requirement set -/
@@ -197,12 +204,15 @@ def earlier : Catalog.Project :=
 /-- The proposition is neither added nor changed nor removed; the assumption is new, and
 the proposition is listed as possibly affected. -/
 theorem comparison_shown :
-    (Catalog.catalog project (fun _ => none) (some earlier)).diff = some
-      { targetsAdded := [], targetsRemoved := []
+    (Catalog.catalog 100 project [] (fun _ => none) (some earlier)).diff = some
+      { targetsAdded := [], targetsRemoved := [], ambiguousTargets := []
         targets := [{ target := "mart.sales", added := [], changed := [], removed := []
-                      assumptionsAdded := [aNN], assumptionsRemoved := []
-                      definitionsAdded := [], definitionsRemoved := []
-                      affected := [pE] }] } := by
+                      assumptions := ⟨[aNN], []⟩, definitions := ⟨[], []⟩
+                      source := none, clauses := ⟨[], []⟩, links := ⟨[], []⟩
+                      exclusions := ⟨[], []⟩, questions := ⟨[], []⟩, examples := ⟨[], []⟩
+                      mode := none, preservationStatement := none, observationScope := none
+                      affected := [pE], unconfirmed := [] }]
+        general := ⟨[], []⟩, generalAffected := [], generalUnconfirmed := [] } := by
   decide
 
 /-! ## What the violating example establishes -/

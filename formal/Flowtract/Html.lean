@@ -12,11 +12,13 @@ untrusted input. When any of it is shown in the HTML of the catalog it is placed
   text (`unescape_escape`); what the reader sees is what was stored, character for
   character.
 
-`escape` is valid for element content and for quoted attribute values only. It does not
-make text safe inside a script, a style sheet, an unquoted attribute, a URL or an event
-handler; the view must never place untrusted text in such a position. That, and the
-decoding done by the browser, are obligations of the viewer and an external trust
-boundary.
+**The guarantee covers two positions only** (`Position.textSafe`): element content and
+quoted attribute values. `escape` does not make text safe inside a script, a style sheet,
+an unquoted attribute, a URL or an event handler. `place` is the only way untrusted text
+enters the page: it gives escaped text for the two covered positions and **nothing** for
+every other one (`place_some_iff`), so the catalog cannot be written with untrusted text
+in a position the guarantee does not cover. The decoding done by the browser is an
+external trust boundary.
 -/
 
 namespace Flowtract.Html
@@ -109,5 +111,44 @@ theorem escape_no_markup (s : String) (d : Char) (hd : d ∈ (escape s).toList) 
     rcases hd with hd | hd
     · exact escapeChar_no_markup c d hd
     · exact ih hd
+
+/-! ## Where untrusted text may be placed -/
+
+/-- The positions of an HTML document a text could be put in. -/
+inductive Position where
+  /-- Between tags, outside `script` and `style`. -/
+  | elementContent
+  /-- Inside a quoted attribute value that is not a URL, a style or an event handler. -/
+  | quotedAttribute
+  | unquotedAttribute
+  /-- An attribute the browser follows or loads (`href`, `src`, ...). -/
+  | url
+  | script
+  | style
+  /-- An attribute the browser runs (`onclick`, ...). -/
+  | eventHandler
+  | comment
+  deriving DecidableEq, Repr
+
+/-- The positions in which escaped text is text and nothing else. -/
+def Position.textSafe : Position → Bool
+  | .elementContent | .quotedAttribute => true
+  | _ => false
+
+/-- **Placing untrusted text**: escaped in a covered position, refused in any other. -/
+def place (p : Position) (s : String) : Option String :=
+  if p.textSafe then some (escape s) else none
+
+/-- Untrusted text is placed exactly in the two covered positions, and always escaped. -/
+theorem place_some_iff (p : Position) (s out : String) :
+    place p s = some out ↔
+      (p = .elementContent ∨ p = .quotedAttribute) ∧ out = escape s := by
+  cases p <;> simp [place, Position.textSafe, eq_comm]
+
+/-- What is placed carries no markup and is shown as the original text. -/
+theorem place_safe (p : Position) (s out : String) (h : place p s = some out) :
+    unescape out = s ∧ ∀ d ∈ out.toList, d ≠ '<' ∧ d ≠ '>' ∧ d ≠ '"' ∧ d ≠ '\'' := by
+  obtain ⟨_, rfl⟩ := (place_some_iff p s out).1 h
+  exact ⟨unescape_escape s, escape_no_markup s⟩
 
 end Flowtract.Html

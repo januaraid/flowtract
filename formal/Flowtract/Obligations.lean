@@ -181,27 +181,32 @@ the given grant and inputs of type `ι`. -/
 def EFFECT_002 {ι : Type} (f : Effects.Grant → ι → List Effects.Effect) : Prop :=
   ∀ g x, Effects.Permitted g (f g x)
 /-- The grant of an invocation about a request. -/
-def EFFECT_003 (f : Cli.Invocation → Request → Effects.Grant) : Prop :=
-  ∀ inv r, f inv r = Effects.grantOf inv r
+def EFFECT_003 (f : Cli.Invocation → Request →
+    ((String × Digest) → Option Assumption.Assumption) → Effects.Grant) : Prop :=
+  ∀ inv r decode, f inv r decode = Effects.grantOf inv r decode
 /-- The work package of a task. -/
-def ASSIST_001 (f : Assist.Context → Cli.Task → Assist.Package) : Prop :=
-  ∀ ctx t, f ctx t = Assist.package ctx t
+def ASSIST_001 (f : Checkers → Assist.Context → Assist.Work → Assist.Package) : Prop :=
+  ∀ c ctx w, f c ctx w = Assist.package c ctx w
 /-- The problems of a product. -/
-def ASSIST_002 (f : Checkers → Request → Assist.Product → List Assist.Diagnostic) : Prop :=
-  ∀ c r p, f c r p = Assist.diagnose c r p
-/-- Taking a product into a request. -/
-def ASSIST_003 (f : Request → Assist.Product → Request) : Prop := ∀ r p, f r p = Assist.submit r p
+def ASSIST_002 (f : Checkers → Assist.Subject → Assist.Product → List Assist.Diagnostic) :
+    Prop := ∀ c s p, f c s p = Assist.diagnose c s p
+/-- The structural check of a requirement draft. -/
+def ASSIST_003 (f : Checkers → String → Assist.Requirement → List Assist.DraftProblem) :
+    Prop := ∀ c t d, f c t d = Assist.draftProblems c t d
+/-- Placing untrusted text into a position of an HTML document. -/
+def HTML_002 (f : Html.Position → String → Option String) : Prop := ∀ p s, f p s = Html.place p s
 /-- The logical structure of a statement. -/
 def CAT_001 (f : Catalog.Tm → Catalog.Node) : Prop := ∀ t, f t = Catalog.ofTm t
 /-- A statement as shown: text, structure, references, dependencies. -/
 def CAT_002 (f : Catalog.Project → Digest → Catalog.StatementView) : Prop :=
   ∀ p d, f p d = Catalog.statementView p d
 /-- The requirement catalog of a project. -/
-def CAT_003 (f : Catalog.Project → (String → Option Report) → Option Catalog.Project →
-    Catalog.Catalog) : Prop := ∀ p res b, f p res b = Catalog.catalog p res b
+def CAT_003 (f : Nat → Catalog.Project → List Report → (String → Option ImplIdentity) →
+    Option Catalog.Project → Catalog.Catalog) : Prop :=
+  ∀ n p res impl b, f n p res impl b = Catalog.catalog n p res impl b
 /-- The comparison of two given sets of requirement artifacts. -/
-def CAT_004 (f : Catalog.Project → Catalog.Project → Catalog.Diff) : Prop :=
-  ∀ old new, f old new = Catalog.diff old new
+def CAT_004 (f : Nat → Catalog.Project → Catalog.Project → Catalog.Diff) : Prop :=
+  ∀ n old new, f n old new = Catalog.diff n old new
 
 end Stmt
 
@@ -300,8 +305,9 @@ def catalog : List Obligation := [
     Stmt.ASSIST_001, "F4"⟩,
   ⟨"OBL-ASSIST-002", "assist::diagnose", ``Flowtract.Assist.diagnose, .refines, _,
     Stmt.ASSIST_002, "F4"⟩,
-  ⟨"OBL-ASSIST-003", "assist::submit", ``Flowtract.Assist.submit, .refines, _,
+  ⟨"OBL-ASSIST-003", "assist::draft_problems", ``Flowtract.Assist.draftProblems, .refines, _,
     Stmt.ASSIST_003, "F4"⟩,
+  ⟨"OBL-HTML-002", "html::place", ``Flowtract.Html.place, .refines, _, Stmt.HTML_002, "F4"⟩,
   ⟨"OBL-CAT-001", "catalog::structure", ``Flowtract.Catalog.ofTm, .refines, _, Stmt.CAT_001, "F4"⟩,
   ⟨"OBL-CAT-002", "catalog::statement_view", ``Flowtract.Catalog.statementView, .refines, _,
     Stmt.CAT_002, "F4"⟩,
@@ -331,13 +337,14 @@ theorem structure_refines (f : Catalog.Tm → Catalog.Node) (h : Stmt.CAT_001 f)
 
 /-- An implementation that refines the catalog shows the same requirements whatever
 verification results it is given. -/
-theorem catalog_refines (f : Catalog.Project → (String → Option Report) → Option Catalog.Project →
-    Catalog.Catalog) (h : Stmt.CAT_003 f) (p : Catalog.Project) (res : String → Option Report)
-    (b : Option Catalog.Project) :
-    (f p res b).pages.map (fun x => (x.group, x.view, x.statements)) =
-      (f p (fun _ => none) b).pages.map (fun x => (x.group, x.view, x.statements)) := by
+theorem catalog_refines (f : Nat → Catalog.Project → List Report →
+    (String → Option ImplIdentity) → Option Catalog.Project → Catalog.Catalog)
+    (h : Stmt.CAT_003 f) (n : Nat) (p : Catalog.Project) (res : List Report)
+    (impl : String → Option ImplIdentity) (b : Option Catalog.Project) :
+    (f n p res impl b).pages.map (fun x => (x.group, x.view, x.statements)) =
+      (f n p [] (fun _ => none) b).pages.map (fun x => (x.group, x.view, x.statements)) := by
   rw [h, h]
-  exact (Catalog.catalog_without_results p res b).1
+  exact (Catalog.catalog_without_results n p res impl b).1
 
 /-- An implementation that refines the blocker computation reports no blocker exactly for
 accepted records. -/

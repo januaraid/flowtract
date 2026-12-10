@@ -1,4 +1,4 @@
-# bash formal/scripts/verify.sh phase  (2026-12-10, F4 rework: scope of responsibility, requirement catalog; exit 0; output saved from the first and only phase run; no separate commit run). Earlier verification results are in Git history.
+# bash formal/scripts/verify.sh phase  (2026-12-10, response to F4 re-review F4-RV-01..05; exit 0; output saved from the first and only phase run; no separate commit run). Earlier verification results are in Git history.
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
@@ -10,7 +10,7 @@ none
 == audit
 == requirements (status: C complete, P partial, D definitions only, U not formalized)
 REQ-01	P	14 theorems
-REQ-02	P	5 theorems
+REQ-02	P	6 theorems
 REQ-03	P	32 theorems
 REQ-04	P	5 theorems
 REQ-05	P	6 theorems
@@ -98,7 +98,7 @@ G0-RV-05: resolution is unique, competing entries are rejected, and the order of
 F2-1: source text and Lean propositions correspond — every proposition and every assumption has a source clause; the correspondence shown is the recorded one	6 theorems
 F2-2: coverage of the source — every clause is formalized or explicitly excluded, never both	5 theorems
 F2-3: assumptions, guarantees and non-guarantees are explicit	7 theorems
-F2-4: undecided and ambiguous points — an undecided question is shown and blocks the gate	4 theorems
+F2-4: undecided and ambiguous points — an undecided question is shown as a warning and is not a gate condition; a missing formalization is still rejected	6 theorems
 F2-5: the requirement artifact under review is identified — the record is the stored one of the requirement revision, and the page carries it in full	5 theorems
 F2-6: the view is a faithful function of the requirement artifact — what is shown is what is proved	6 theorems
 F2-8: the catalog page of a non-trivial business requirement	14 theorems
@@ -124,10 +124,15 @@ F4-5: text placed into HTML carries no markup and is shown faithfully	4 theorems
 F4-6: work packages (formalize, amend, prove, repair) are a function of the running tool and the selected request	4 theorems
 F4-7: every package states what Flowtract does not judge	1 theorems
 F4-8: products of AI are untrusted input — accepted exactly by the checks of the gate, with machine-readable problems	3 theorems
-F4-9: a proof cannot change what is to be proved; a changed requirement carries no proof over	3 theorems
+F4-9: a proof cannot change what is to be proved; evidence counts only for the generated goal of this run	3 theorems
 F4-10: the viewer is a catalog of all requirements, generated without proof, AI or server; results are shown only for the identified artifact, otherwise as not performed	9 theorems
 F4-11: the logical structure of a statement is read off mechanically and loses nothing; what is not available is not guessed	11 theorems
-F4-12: no history is kept — the comparison is of two given requirement sets, only if a second one is named; what is in no list rests on the same basis	8 theorems
+F4-12: no history is kept — the comparison is of two given requirement sets, only if a second one is named; what is in no list rests, transitively, on the same dependencies	8 theorems
+F4-13: authoring a requirement needs no stored requirement, pipeline or proof; its structural check is distinct from verification and implied by it; nothing is written into the requirement repository	7 theorems
+F4-14: a proof package carries contents, not digests — definitions, statements, lowered SQL, generated goals including the preservation goal; proof and preservation products are checked by the checks of the gate, with concrete diagnostics; repair returns the product with them	8 theorems
+F4-15: the comparison covers source text, clauses, links, exclusions, questions, examples, preservation statement, observation scope and general requirements; dependencies are followed transitively; unavailable is not unchanged; nothing is resolved by first match	11 theorems
+F4-16: a result is shown with what it is about — current only for this requirement revision and this implementation; other implementation, unconfirmed correspondence, other requirement revision and not performed are distinct; data checks carry snapshot and context	6 theorems
+F4-17: effects per operation — no overwrite without the explicit option, inputs never written, a query bound to the generated check query, assumption, snapshot and context, structure extraction sandboxed; untrusted text is placed only in covered HTML positions	10 theorems
 F4 non-vacuity: the interface contracts are satisfiable and reject single defects	5 theorems
 == Rust proof obligations (open: no Rust implementation has been proved yet)
 OBL-GATE-001	gate::proof_gate	Flowtract.gate	open
@@ -192,28 +197,29 @@ OBL-EFFECT-002	effects::run	Flowtract.Effects.Permitted	open
 OBL-EFFECT-003	effects::grant_of	Flowtract.Effects.grantOf	open
 OBL-ASSIST-001	assist::package	Flowtract.Assist.package	open
 OBL-ASSIST-002	assist::diagnose	Flowtract.Assist.diagnose	open
-OBL-ASSIST-003	assist::submit	Flowtract.Assist.submit	open
+OBL-ASSIST-003	assist::draft_problems	Flowtract.Assist.draftProblems	open
+OBL-HTML-002	html::place	Flowtract.Html.place	open
 OBL-CAT-001	catalog::structure	Flowtract.Catalog.ofTm	open
 OBL-CAT-002	catalog::statement_view	Flowtract.Catalog.statementView	open
 OBL-CAT-003	catalog::catalog	Flowtract.Catalog.catalog	open
 OBL-CAT-004	catalog::diff	Flowtract.Catalog.diff	open
-declarations checked: 6025, theorems: 1855, required theorem references: 731, violations: 0
+declarations checked: 6522, theorems: 2020, required theorem references: 776, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 67561 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 68263 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
 stage             result  exit  seconds
-versions          pass    0     1
+versions          pass    0     0
 build             pass    0     0
 forbidden-tokens  pass    0     0
-audit             pass    0     22
+audit             pass    0     2
 audit-selftest    pass    0     2
-leanchecker       pass    0     43
+leanchecker       pass    0     44
 nanoda            pass    0     45
 VERIFY phase: PASS (exit 0)
 EXIT=0

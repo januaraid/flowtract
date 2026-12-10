@@ -1506,7 +1506,7 @@ AI-1〜8、AC-1〜9 との対応:
 - `sorry`・`admit`・追加の公理・`native_decide` は無い。
 - これらは形式仕様の機械検査の結果であり、仕様の意味的な妥当性の確認ではない。
 
-## 22. F4 再レビュー対応と責任範囲の見直し（2026-12-10、独立レビュー待ち・未承認）
+## 22. F4 再レビュー対応と責任範囲の見直し（2026-12-10。再レビューで不合格、§23 が優先する）
 対象はオーナー指示「F4 再レビュー対応および責任範囲の見直し」と追加指示「要件差分と履歴管理の責任分界」。§21 以前の記述と矛盾する場合は本節が優先する。現行の形式仕様（`formal/Flowtract`）を直接修正した。凍結コピー、互換用の仕様、新しい管理機構は作っていない。ビューワー本体、Rust 製品本体、G1 以降には着手していない。
 
 ### 22.1 方針（オーナー決定）
@@ -1664,3 +1664,59 @@ DELTA モードの必須命題集合は、基準版の要件集合と現行の�
 - `sorry`・`admit`・追加の公理・`native_decide` は無い。回帰用の例は追加していない（例は、カタログの表示内容を読めるようにするものと非空虚性の確認に限る）。
 - これらは形式仕様の機械検査の結果であり、仕様の意味的な妥当性の確認ではない。
 
+## 23. F4 再レビュー指摘（F4-RV-01〜05）への対応（2026-12-10、独立レビュー待ち・未承認）
+レビュー対象は `ca4ae33`。方針（承認管理・AI 翻訳と説明の管理・独自の履歴管理の廃止、プロジェクト全体の要件カタログ）は維持した。現行の形式仕様を直接修正した。§22 と矛盾する場合は本節が優先する。
+
+### 23.1 指摘への対応
+| 指摘 | 対応 | 主な定義と定理 |
+|---|---|---|
+| F4-RV-01 要件作成時の入力と検査 | 自然言語の要件原文を独立した入力にした（CLI オプション `source`）。新規作成は対象と原文だけで作業パッケージを作れる。変更では現行の仕様・記録（原文を含む）・参照定義を本体つきで渡す。作成段階の構造検査 `draftProblems` は、保存済み要件との一致も証明も使わない。形式検証（ゲート）とは別の段階で、ゲートに合格した要件は構造検査にも合格する。`instruct` と `check` は何も書かず、どの操作も入力ディレクトリへ書かない | `Cli.taskNeeds`, `Assist.Work`, `formalize_package`, `amend_gives_current`, `draftProblems_nil_iff`, `gate_draft_ok`, `Effects.answer_operations_write_nothing`, `Effects.inputs_not_written` |
+| F4-RV-02 証明作業インターフェース | 作業パッケージは、定義・命題・前提の Lean 本文、SQL から変換した Lean コード、生成した証明目標の Lean 本文、使用可能なライブラリを内容として持つ。内容が無いものは `Package.unavailable` に列挙し、1 つでもあれば `usable` でない（ダイジェストだけでは提供とみなさない）。成果物に保存証明 `Product.preservation` を追加し、ゲートと同じ判定で検査する。診断は、期待した目標・申告された目標・検査器の観測・判定を持ち、Lean の出力メッセージは判定に影響しない情報として添える。修正作業は成果物と診断を返す | `Material`, `GoalInput`, `NodeInput`, `usable_iff`, `prove_package`, `repair_package`, `Diagnostic.notProved`, `proofProblems_nil_iff`, `preservationProblems_nil_iff`, `diagnose_nil_iff`, `accepted_proof_counts`, `exit_check` |
+| F4-RV-03 要件カタログの差分 | 比較対象に、原文、条項、条項と命題の対応、除外条項と理由、未決事項、正例・反例、モード、保存命題、観測範囲、テーブルに紐づかない一般要件を加えた。依存関係は推移的にたどる（`reach`）。依存情報が無い場合は「影響未確認」とし、未変更としない。同じ対象の要件成果物が複数ある場合は比較せず曖昧として列挙し、同名の参照が複数ある場合は全候補を示す | `TargetDiff`, `Change`, `record_unlisted_same`, `reach_covers`, `unaffected_same_dependencies`, `impact_unconfirmed`, `unlisted_unaffected`, `general_unlisted_unaffected`, `diff_covers_new`, `uniqueArtifact_sound`, `resolve_sound` |
+| F4-RV-04 検証結果の表示と同一性 | 与えられた報告をすべて、要件成果物との関係（現行の要件と実装／別の実装／実装との対応が未確認／別の要件版）つきで表示する。報告が無ければ未実施。実装を指定せずにカタログを生成でき、その場合は何も「現行」と表示しない。前提のデータ検査は snapshot と実行文脈つきで表示する | `Relation`, `resultsOf`, `current_identified`, `no_current_without_implementation`, `report_shown`, `conclusion_from_report`, `check_from_report`, `catalog_without_results` |
+| F4-RV-05 CLI の作用と安全性 | 許可を操作ごとに定めた（読む場所、書くか、実行できるプログラム、BigQuery）。書き込みを作成と置換に分け、置換は明示オプション `overwrite` が必要。出力先は入力ディレクトリであってはならない。検査クエリの実行は、明示された前提、その前提から生成した検査クエリ、指定した snapshot と実行文脈に束縛する。カタログ生成時の Lean の構造抽出もサンドボックス内に限る。HTML は置いてよい位置を型で表し、それ以外では出力しない | `Effects.reads`, `writes`, `programs`, `allowed`, `no_overwrite_unless_explicit`, `inputs_not_written`, `bigquery_bound`, `bigquery_stated`, `spawn_sandboxed`, `spawn_bound`, `Html.Position`, `Html.place_some_iff`, `Html.place_safe` |
+
+### 23.2 設計判断への対応
+1. 組織的リリース承認と残余検査証明書は持たない（§22 のまま）。形式証明で代替できない検査（テストの省略可否）と未確認の前提は、従来どおり報告に含む。
+2. 未決事項をゲート条件から外した。`Authoring.Accepted` から質問の条件を除き、`Blocker.questionNotClosed` と `open_question_rejected` を削除した。未決事項は報告（`Report.openQuestions`）、成果物の検査結果（`CheckResult.warnings`）、カタログ（`Catalog.openQuestions`）に警告として出る。受理が質問の状態に依存しないことは `Accepted.of_question_status`。条項の未対応など形式仕様の欠落は引き続き拒否する。
+3. 要件の削除は比較で表示する（`removed_listed`, `diff_covers_removed`）。妥当性は判定しない。
+4・5. 変更なし（承認済み）。
+6. 4 作業・2 成果物のまま、証明の成果物に保存証明を加えた。
+7. オーナー決定事項を `requirements.md` 本文へ統合した（REQ-01〜05、09、16〜20、38、39、42〜44、利用者とユースケース、保証の分類、責任範囲、外部 AI の作業インターフェース、検証結果の表示、作用と安全性）。`requirements-v0.5-proposal.md` からは統合済みと取り下げ済みの案を除いた。
+
+### 23.3 規模
+| 項目 | `ca4ae33` | 現在 |
+|---|---|---|
+| Lean ファイル | 45 | 45 |
+| 宣言 | 6,025 | 6,522 |
+| 定理（監査の数え方。自動生成を含む） | 1,855 | 2,020 |
+| ソースの `theorem` | 578 | 614 |
+| 必須定理の参照 | 731 | 776 |
+| Rust 証明義務 | 67 | 68（`assist::submit` を `assist::draft_problems` に置換、`html::place` を追加） |
+| nanoda が検査した宣言 | 67,561 | 68,263 |
+
+### 23.4 残る課題とレビューが必要な事項
+**実装者（AI）が判断した事項**
+- `requirements.md` へ統合した文面は実装者が起こした。決定の内容はオーナーのものだが、個々の文言はオーナーの確認が必要。版番号は v0.4 のまま変えていない。
+- `requirements-v0.5-proposal.md` の §11（REQ-43 行）、§13、§23 には取り下げ済みの文面が古い差分の中に残る。§28 に無効と明記したが、行単位では削除していない。
+- 報告と要件成果物の対応は、対象・要件の版の識別子・実装の同一性で判定する。報告は仕様の全文を持たないため、同じ版の識別子が別の内容に使われないことは外部の信頼境界とした。
+- 依存の探索 `reach` には上限（`limit`）がある。上限に達した場合と循環は「影響未確認」になる。上限の値は製品設計で決める。
+- 複数の報告が同じ命題について異なる結論を持つ場合、すべてを関係つきで並べる。どれかを選ぶことはしない。
+- 一般要件の比較は項目全体の一致で行う。変更された項目は、追加と削除の両方に現れる。
+- 成果物の構造検査は例の検査器（`ExampleOk`）を使う。例の証明成果物はカーネル検査を通す必要があるが、命題そのものの証明は不要。
+- 作業パッケージの本文（Lean 本文、変換後のコード、目標の文面）が、ダイジェストや目標の表す内容と一致することは外部の信頼境界（描画の実装義務）。
+
+**人間にしか判断できないこと**
+- 個々の要件が正しいか、Lean 命題が原文に忠実か。
+- 作成段階の構造検査に合格した草案を、要件の正本へ反映してよいか。
+- 警告として残る未決事項を、リリース前に決めるべきかどうか。
+- 「影響の可能性あり」「影響未確認」と表示された命題を再レビューするか。
+
+**未着手（指示どおり）**: ビューワー本体、Rust 製品本体、G1 以降。
+
+### 23.5 検証結果
+- `bash formal/scripts/verify.sh phase`: exit 0。形式仕様の完成後に 1 回だけ実行し、出力を最初から保存した（`evidence/verify-phase.txt`）。全段階 pass（versions、build、forbidden-tokens、audit、audit-selftest、leanchecker、nanoda）。開発中は `lake build` と変更ファイルの検査だけを使い、`verify.sh commit` は別途実行していない。検証の開始後に変更したのは文書だけ。
+- 監査: 宣言 6,522（定理 2,020）、違反 0、必須定理の参照 776 件、Rust 証明義務 68 件（すべて open）。`leanchecker --fresh Flowtract` exit 0。nanoda は 68,263 宣言で型検査エラー 0（「Unable to print axioms」は従来どおり表示上の注記）。
+- 要件の判定: C 15、P 29、D 0、U 0。
+- `sorry`・`admit`・追加の公理・`native_decide` は無い。回帰用の例は追加していない。既存の例は新しい定義に合わせて直した。
+- これらは形式仕様の機械検査の結果であり、仕様の意味的な妥当性の確認ではない。

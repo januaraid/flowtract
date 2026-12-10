@@ -38,8 +38,10 @@ What the report keeps apart:
 * **Tests** — `tests`: for every test proposed for omission whether it may be omitted, or
   what prevents it; `Report.remainingTests` are the tests that must still run.
 * **Record** — `recordStatus`: what prevents acceptance of the formalization record
-  (uncovered clauses, undecided questions, items without a source, ...) and whether it is
+  (uncovered clauses, items without a source, ...) and whether it is
   the stored one.
+* **Warnings** — `openQuestions`: the undecided questions of the record. They are shown
+  and are not a condition of any gate (`mkReport_openQuestions`).
 * **Aspects** — the conditions of the proof gate grouped by what they are about
   (`Aspect`): the requirement record, consistency of requirement and implementation,
   provenance of the evidence, formal proof. Each is read on its own (`Report.aspect`); the
@@ -121,7 +123,7 @@ on its own; none is folded into another. -/
 
 inductive Aspect where
   /-- The formalization record is accepted — every clause formalized or excluded, every
-  item with a source, every example checked, no question undecided — and is the stored
+  item with a source, every example checked — and is the stored
   one. -/
   | record
   /-- Requirement and implementation fit together: well-formed specification for this
@@ -801,6 +803,8 @@ structure Report where
   tests : List TestRow
   /-- Excluded clauses and postconditions without a covering success obligation. -/
   notGuaranteed : List Review.NotGuaranteed
+  /-- Undecided questions: a warning, not a gate condition. -/
+  openQuestions : List Question
   deriving DecidableEq, Repr
 
 def mkReport (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests : List TestSpec) :
@@ -831,7 +835,8 @@ def mkReport (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests :
     assumptions := assumptionRows c rr
     inheritance := inheritanceReport c rr
     tests := testRows c rr tests
-    notGuaranteed := Review.notGuaranteed r.spec r.record }
+    notGuaranteed := Review.notGuaranteed r.spec r.record
+    openQuestions := Authoring.openQuestions r.record }
 
 /-! ### Reading the report -/
 
@@ -915,6 +920,15 @@ theorem mkReport_proofGate_aspects (c : Checkers) (sel : GateSelection) (rr : Re
     cases supportOk c rr.proof <;> cases requirementsOk c rr.proof <;> cases typesOk c rr.proof <;>
     cases obligationsOk c rr.proof <;> cases preservationOk c rr.proof <;>
     cases conformanceOk c rr.proof <;> rfl
+
+/-- **Every undecided question is reported, and none is a blocker**: the warning list is
+exactly the undecided questions of the record, and the blockers of the record do not
+depend on the state of any question. -/
+theorem mkReport_openQuestions (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
+    (tests : List TestSpec) (q : Question) :
+    q ∈ (mkReport c sel rr tests).openQuestions ↔
+      q ∈ rr.proof.record.questions ∧ q.status.closed = false :=
+  Authoring.mem_openQuestions _ q
 
 /-- The record aspect holds exactly when the record state shown is "no blocker, stored". -/
 theorem mkReport_record (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)

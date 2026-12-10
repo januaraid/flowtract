@@ -6,86 +6,437 @@ import Flowtract.Effects
 
 Flowtract calls no AI. An external AI — any product, any model — operates Flowtract
 through the command line; usability for AI is the job of the machine-readable command
-line. This module fixes what the command line gives an AI for each kind of work, and
-what is guaranteed about it.
+line. This module fixes the **contract** of that work: what goes in, what comes out, and
+how a product is checked. The JSON schema and the wording of instructions are settled
+with the product; they are renderings of the structures here.
 
-For a task (`Cli.Task`) the operation `instruct` delivers a **work package**
-(`package`): the rules of the task (`Directive`), the inputs, the definitions and the
-supported GoogleSQL that may be used, the generated proof goals, the kinds of product
-with their schema and destination, the operation that checks a product, what Flowtract
-does not judge, and the steps of the work. A person neither writes a prompt nor looks up
-Lean definitions.
+## Two stages
 
-| task | inputs | product | checked by |
-|---|---|---|---|
-| formalize | source text, definitions, support | requirement (specification and record) | the gate's conditions about the requirement, and acceptance of the record |
-| amend | source text, current statements and record, definitions, support | requirement | the same |
-| prove | generated goals, definitions, support, closure | proof evidence | kernel check, audit and provenance (`evidenceVerdict`) |
-| repair | the product, its diagnostics, definitions, support | the corrected product | as for the product |
+1. **Authoring a requirement** (`Work.formalize`, `Work.amend`). The natural-language
+   requirement is an input of its own. A **new** requirement is formalized from its
+   target and its text, without any stored requirement, pipeline or verification
+   request (`formalize_package`). **Amending** takes, in addition, the current
+   requirement: its specification, its record with the original text, and the
+   definitions it refers to, with their bodies (`amend_gives_current`). The product is a
+   requirement draft; its check (`draftProblems`) is **structural**: it needs no stored
+   requirement to compare with and no proof (`draftProblems_nil_iff`).
+2. **Formal verification of a settled requirement** (`Work.prove`, the gates). It is
+   about one pipeline and the requirement stored under a revision identifier.
 
-Not part of Flowtract: translating Lean statements back into natural language,
-explaining them, and reviewing them. People do that with the generated catalog and, if
-they wish, with an AI that reads the repository — outside Flowtract. Flowtract neither
-produces nor stores nor checks such explanations. It records no approval either.
+The first stage never replaces the second: a draft that passes its check is not
+verified, and the gate still compares the requirement with the stored one. The converse
+holds: a requirement that passes the proof gate has no draft problem (`gate_draft_ok`).
+Checking writes nothing (`Effects.answer_operations_write_nothing`), and no operation
+writes into the requirement repository (`Effects.inputs_not_written`): a draft becomes
+the current requirement only when the people who own the repository put it there.
 
-Guaranteed:
+## What a proof needs
 
-* **Deterministic and current.** `package` is a function of the tool, its registry and
-  the selected request; it carries the tool and semantics versions and the support table
-  of exactly that tool (`package_current`).
-* **Products are untrusted input.** A product is accepted by the same checks as anything
-  else, never because of who or what produced it: `diagnose` reports no problem exactly
-  if the requirement meets the gate's conditions about requirements and its record is
-  accepted, or the proof is for a proposition of the specification, was produced for this
-  run and is verified (`diagnose_nil_iff`). The exit code of the check is 0 exactly then
-  (`exit_check`).
-* **A proof cannot change what is to be proved.** Submitting a proof leaves the
-  specification, the record and the implementation identity as they are
-  (`proof_keeps_requirement`).
+A proof cannot be written from digests. The work package of `Work.prove` carries, for
+everything it names, the **content**: the Lean text of every definition, statement and
+assumption (`Material`), the Lean code obtained from the compiled SQL of every node of
+the closure (`NodeInput`), every generated goal as Lean text (`GoalInput`) — for the
+required propositions and, in delta and equivalence mode, for the preservation
+obligation — and the library modules that may be imported. Whatever content is not
+available is listed in `Package.unavailable`; a package is `usable` only if nothing is
+(`usable_iff`). A digest alone never counts as available.
+
+A proof product — for a proposition (`Product.proof`) or for the preservation obligation
+(`Product.preservation`) — is checked by the checks of the gate (`diagnose_nil_iff`).
+What is reported for a rejected one is concrete (`Diagnostic`): the goal that was
+expected and the one declared, what the checkers observed (statement match, kernel and
+audit, assumptions used, satisfiability), the verdict, and — as information that decides
+nothing — the messages of the elaborator and the kernel. `Work.repair` gives the product
+back together with these (`repair_package`).
+
+## Guaranteed
+
+* **Deterministic and current.** `package` is a function of the tool and the work; it
+  carries the tool and semantics versions and the support table of exactly that tool
+  (`package_current`).
+* **Products are untrusted input.** A product is accepted by its check, never because of
+  who or what produced it (`diagnose_nil_iff`, `exit_check`).
+* **A proof cannot change what is to be proved** (`proof_keeps_requirement`).
+* **Undecided questions are warnings**, reported with every check and never a reason
+  for rejection (`check_warnings`).
 
 **Not established by proof.** That an AI understands the rendered instruction and
-follows it cannot be proved and is not claimed. The guarantee is the other way round:
-whatever an AI produces is checked, and only what passes is used. Whether a requirement
-that passes the check says what its source text means is judged by people.
+follows it. The guarantee is the other way round: whatever an AI produces is checked.
+Whether a requirement that passes its check says what its source text means is judged
+by people. Translating statements back into natural language, explaining and reviewing
+them is done outside Flowtract.
 -/
 
 namespace Flowtract.Assist
 
 open Flowtract Flowtract.Cli Flowtract.Authoring Flowtract.Review Flowtract.Sql
 
-/-! ## What a task consists of -/
+/-! ## Products -/
 
-inductive InputKind where
-  /-- The whole natural-language source text and its division into clauses. -/
-  | sourceText
-  /-- The current Lean statements with their keys and stated assumptions. -/
-  | statements
-  /-- The Lean definitions and types that may be used. -/
-  | definitions
-  /-- The supported GoogleSQL: functions and signatures with their levels. -/
-  | support
-  /-- The current formalization record. -/
-  | record
-  /-- The generated proof goals. -/
-  | goals
-  /-- The dependency closure (node names and digests of the compiled SQL). -/
-  | closure
-  /-- The product to correct. -/
-  | product
-  /-- The machine-readable problems reported for the product. -/
-  | diagnostics
+/-- A requirement: a specification with its formalization record. -/
+structure Requirement where
+  spec : SpecIdentity
+  record : Formalization
   deriving DecidableEq, Repr
 
 inductive ProductKind where
-  /-- A specification with its formalization record. -/
+  /-- A requirement draft. -/
   | requirement
+  /-- Proof evidence: for a required proposition or for the preservation obligation. -/
   | proof
   deriving DecidableEq, Repr
 
-/-- The rules of a task. The instruction text is rendered from them; the rules themselves
-are fixed here. -/
+inductive Product where
+  | requirement (d : Requirement)
+  | proof (ev : ProofEvidence)
+  /-- Evidence for the preservation obligation of delta and equivalence mode. -/
+  | preservation (ev : PreservationEvidence)
+  deriving DecidableEq, Repr
+
+def Product.kind : Product → ProductKind
+  | .requirement _ => .requirement
+  | .proof _ => .proof
+  | .preservation _ => .proof
+
+/-- The directory, below the output directory, a product is written to. -/
+def ProductKind.destination : ProductKind → String
+  | .requirement => "requirement"
+  | .proof => "proof"
+
+/-- The structures of the specification a product must be an instance of; the
+machine-readable schema is generated from them. -/
+def ProductKind.schema : ProductKind → List Lean.Name
+  | .requirement => [``SpecIdentity, ``Authoring.Formalization]
+  | .proof => [``ProofEvidence, ``PreservationEvidence]
+
+/-- Destinations are plain names: a product is written inside the output directory. -/
+theorem destination_safe (k : ProductKind) : Effects.safeName k.destination = true := by
+  cases k <;> decide
+
+/-! ## Stage 1: the structural check of a requirement draft -/
+
+/-- The statement of a proposition is defined in the library, as a requirement on the
+target. -/
+def statementDefined (c : Checkers) (target : String) (p : PropSpec) : Bool :=
+  match c.lib.req p.statement with
+  | some rd => rd.target == target
+  | none => false
+
+theorem statementDefined_iff (c : Checkers) (target : String) (p : PropSpec) :
+    statementDefined c target p = true ↔
+      ∃ rd, c.lib.req p.statement = some rd ∧ rd.target = target := by
+  unfold statementDefined
+  cases c.lib.req p.statement <;> simp
+
+inductive DraftProblem where
+  /-- Obligation keys are not unique, or an assumption identifier has two contents. -/
+  | notWellFormed
+  /-- The specification is not about the target that was named. -/
+  | wrongTarget
+  /-- A full requirement without any proposition. -/
+  | noProposition
+  /-- The formalization record is not accepted for this reason (uncovered clause, lost
+  source text, item without a source, failed example, ...). -/
+  | record (b : Blocker)
+  /-- A stated assumption has no definition in the library. -/
+  | assumptionUndefined (a : String × Digest)
+  /-- The statement is not defined in the library as a requirement on the target. -/
+  | statementUndefined (key : String × ObligationKind)
+  deriving DecidableEq, Repr
+
+/-- **The problems of a requirement draft.** The check uses the draft, the name of the
+target, the Lean library and the example checker — and nothing else: no stored
+requirement, no pipeline, no proof of a proposition. -/
+def draftProblems (c : Checkers) (target : String) (d : Requirement) : List DraftProblem :=
+  (if d.spec.WellFormed then [] else [.notWellFormed]) ++
+  (if d.spec.target = target then [] else [.wrongTarget]) ++
+  (if d.spec.propositions = [] ∧ d.spec.mode = .full then [.noProposition] else []) ++
+  (blockers d.spec c.dependencies (ExampleOk c d.spec) d.record).map .record ++
+  (d.spec.allAssumptions.filter fun a => (c.lib.assume a).isNone).map .assumptionUndefined ++
+  (d.spec.propositions.filter fun p => !statementDefined c target p).map
+    fun p => .statementUndefined p.key
+
+/-- What it means that a draft is structurally sound. -/
+structure DraftOk (c : Checkers) (target : String) (d : Requirement) : Prop where
+  wellFormed : d.spec.WellFormed
+  target : d.spec.target = target
+  nonempty : d.spec.propositions ≠ [] ∨ d.spec.mode ≠ .full
+  /-- The whole source text is kept, every clause is formalized or excluded, every item
+  has a source, every dependency is shown, every example checks. -/
+  record : Accepted d.spec c.dependencies (ExampleOk c d.spec) d.record
+  assumptions : ∀ a ∈ d.spec.allAssumptions, ∃ x, c.lib.assume a = some x
+  statements : ∀ p ∈ d.spec.propositions,
+    ∃ rd, c.lib.req p.statement = some rd ∧ rd.target = d.spec.target
+
+/-- **No problem is reported exactly for structurally sound drafts.** -/
+theorem draftProblems_nil_iff (c : Checkers) (target : String) (d : Requirement) :
+    draftProblems c target d = [] ↔ DraftOk c target d := by
+  simp only [draftProblems, List.append_eq_nil_iff, List.map_eq_nil_iff,
+    List.filter_eq_nil_iff, blockers_eq_nil_iff]
+  constructor
+  · rintro ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
+    refine ⟨?_, ?_, ?_, h4, fun a ha => ?_, fun p hp => ?_⟩
+    · by_cases hw : d.spec.WellFormed
+      · exact hw
+      · simp [hw] at h1
+    · by_cases ht : d.spec.target = target
+      · exact ht
+      · simp [ht] at h2
+    · by_cases hp : d.spec.propositions = []
+      · by_cases hm : d.spec.mode = .full
+        · simp [hp, hm] at h3
+        · exact Or.inr hm
+      · exact Or.inl hp
+    · cases hx : c.lib.assume a with
+      | none => exact absurd (h5 a ha) (by simp [hx])
+      | some x => exact ⟨x, rfl⟩
+    · have := h6 p hp
+      have ht : d.spec.target = target := by
+        by_cases ht : d.spec.target = target
+        · exact ht
+        · simp [ht] at h2
+      rw [ht]
+      exact (statementDefined_iff c target p).1 (by simpa using this)
+  · intro h
+    refine ⟨⟨⟨⟨⟨by simp [h.wellFormed], by simp [h.target]⟩, ?_⟩, h.record⟩,
+      fun a ha => ?_⟩, fun p hp => ?_⟩
+    · rcases h.nonempty with hn | hn <;> simp [hn]
+    · obtain ⟨x, hx⟩ := h.assumptions a ha
+      simp [hx]
+    · have := h.statements p hp
+      rw [h.target] at this
+      simp [(statementDefined_iff c target p).2 this]
+
+/-- **Verification implies the structural check**: a requirement that passes the proof
+gate has no draft problem. The converse does not hold — the gate also needs the
+requirement to be the stored one, an implementation, and proofs. -/
+theorem gate_draft_ok (c : Checkers) (g : Request → Bool) (hg : GateSound c g) (r : Request)
+    (h : g r = true) : draftProblems c r.target ⟨r.spec, r.record⟩ = [] := by
+  have hv := hg r h
+  refine (draftProblems_nil_iff c r.target _).2
+    ⟨hv.wellFormed, hv.target, hv.nonempty, hv.record.1, hv.types.2, fun p hp => ?_⟩
+  obtain ⟨rd, hrd, ht, _⟩ := hv.types.1 p hp
+  exact ⟨rd, hrd, ht⟩
+
+/-! ## Stage 2: the check of proof products -/
+
+/-- What a product is checked against. -/
+inductive Subject where
+  /-- A requirement draft for a target; nothing else is known or needed. -/
+  | draft (target : String)
+  /-- A pipeline and its settled requirement. -/
+  | pipeline (r : Request)
+
+/-- Baseline, observation scope and preservation statement of a request that has a
+preservation obligation. -/
+def presGoalOf (r : Request) : Option (VersionIdentity × Digest × Digest) :=
+  match r.impl.baseline, r.spec.observationScope, r.spec.preservationStatement with
+  | some b, some sc, some st => if r.spec.mode = .full then none else some (b, sc, st)
+  | _, _, _ => none
+
+inductive Diagnostic where
+  | draft (p : DraftProblem)
+  /-- A proof product was given without a pipeline: there is no goal to check it
+  against. -/
+  | pipelineNeeded
+  /-- The evidence was not produced for this requirement revision and these tools. -/
+  | foreignProvenance
+  /-- The specification has no proposition with the key of the evidence. -/
+  | noSuchProposition (key : String × ObligationKind)
+  /-- The request has no preservation obligation (full mode, or baseline, observation
+  scope or preservation statement missing). -/
+  | noPreservationObligation
+  /-- The evidence does not establish the goal: the goal generated for the assumptions
+  the evidence uses, the goal it declares, what the checkers observed, and the verdict. -/
+  | notProved (expected declared : Goal) (observed : Observation) (verdict : Verdict)
+  deriving DecidableEq, Repr
+
+/-- The assumptions a proof artifact says it uses. -/
+def usedOf : Artifact → AssumptionSet
+  | .proof _ used => used
+  | _ => []
+
+/-- The problems of evidence for one proposition. -/
+def proofProblems (c : Checkers) (r : Request) (ev : ProofEvidence) : List Diagnostic :=
+  (if ev.binding = genBinding r.spec r.impl then [] else [.foreignProvenance]) ++
+  (if (r.spec.propositions.filter fun p => p.key == ev.key).isEmpty
+    then [.noSuchProposition ev.key] else []) ++
+  ((r.spec.propositions.filter fun p => p.key == ev.key).filter fun p =>
+      evidenceVerdict c r.spec r.impl.version p ev != .proved).map fun p =>
+    .notProved (genGoal r.spec r.impl.version p (usedOf ev.artifact)) ev.goal
+      (observeWith c (r.spec.statedFor p) (genGoal r.spec r.impl.version p) ev.goal
+        ev.artifact ev.statedSat ev.usedSat)
+      (evidenceVerdict c r.spec r.impl.version p ev)
+
+/-- The problems of evidence for the preservation obligation. -/
+def preservationProblems (c : Checkers) (r : Request) (ev : PreservationEvidence) :
+    List Diagnostic :=
+  (if ev.binding = genBinding r.spec r.impl then [] else [.foreignProvenance]) ++
+  match presGoalOf r with
+  | none => [.noPreservationObligation]
+  | some (b, sc, st) =>
+    if presVerdict c r.spec r.impl.version b sc st ev = .proved then []
+    else [.notProved (genPresGoal r.spec r.impl.version b sc st (usedOf ev.artifact)) ev.goal
+      (observeWith c r.spec.preservationAssumptions (genPresGoal r.spec r.impl.version b sc st)
+        ev.goal ev.artifact ev.statedSat ev.usedSat)
+      (presVerdict c r.spec r.impl.version b sc st ev)]
+
+/-- **The problems of a product**, machine-readable. -/
+def diagnose (c : Checkers) : Subject → Product → List Diagnostic
+  | .draft target, .requirement d => (draftProblems c target d).map .draft
+  | .pipeline r, .requirement d => (draftProblems c r.target d).map .draft
+  | .draft _, .proof _ => [.pipelineNeeded]
+  | .draft _, .preservation _ => [.pipelineNeeded]
+  | .pipeline r, .proof ev => proofProblems c r ev
+  | .pipeline r, .preservation ev => preservationProblems c r ev
+
+/-- What it means that a product is acceptable. -/
+def Acceptable (c : Checkers) : Subject → Product → Prop
+  | .draft target, .requirement d => DraftOk c target d
+  | .pipeline r, .requirement d => DraftOk c r.target d
+  | .draft _, .proof _ => False
+  | .draft _, .preservation _ => False
+  | .pipeline r, .proof ev =>
+    ev.binding = genBinding r.spec r.impl ∧
+    (∃ p ∈ r.spec.propositions, p.key = ev.key) ∧
+    ∀ p ∈ r.spec.propositions, p.key = ev.key →
+      evidenceVerdict c r.spec r.impl.version p ev = .proved
+  | .pipeline r, .preservation ev =>
+    ev.binding = genBinding r.spec r.impl ∧
+    ∃ b sc st, presGoalOf r = some (b, sc, st) ∧
+      presVerdict c r.spec r.impl.version b sc st ev = .proved
+
+theorem proofProblems_nil_iff (c : Checkers) (r : Request) (ev : ProofEvidence) :
+    proofProblems c r ev = [] ↔ Acceptable c (.pipeline r) (.proof ev) := by
+  simp only [proofProblems, Acceptable, List.append_eq_nil_iff, List.map_eq_nil_iff,
+    List.filter_eq_nil_iff, List.mem_filter, beq_iff_eq, and_assoc]
+  constructor
+  · rintro ⟨h1, h2, h3⟩
+    refine ⟨?_, ?_, fun p hp hk => ?_⟩
+    · by_cases hb : ev.binding = genBinding r.spec r.impl
+      · exact hb
+      · simp [hb] at h1
+    · cases hf : r.spec.propositions.filter (fun p => p.key == ev.key) with
+      | nil => simp [hf] at h2
+      | cons q qs =>
+        have hq : q ∈ r.spec.propositions.filter (fun p => p.key == ev.key) := by simp [hf]
+        simp only [List.mem_filter, beq_iff_eq] at hq
+        exact ⟨q, hq.1, hq.2⟩
+    · have := h3 p ⟨hp, hk⟩
+      simpa using this
+  · rintro ⟨hb, ⟨q, hq, hk⟩, hall⟩
+    refine ⟨by simp [hb], ?_, fun p hp => by simp [hall p hp.1 hp.2]⟩
+    have hq' : q ∈ r.spec.propositions.filter (fun p => p.key == ev.key) := by
+      simp [hq, hk]
+    cases hf : r.spec.propositions.filter (fun p => p.key == ev.key) with
+    | nil => rw [hf] at hq'; cases hq'
+    | cons _ _ => simp
+
+theorem preservationProblems_nil_iff (c : Checkers) (r : Request) (ev : PreservationEvidence) :
+    preservationProblems c r ev = [] ↔ Acceptable c (.pipeline r) (.preservation ev) := by
+  simp only [preservationProblems, Acceptable, List.append_eq_nil_iff]
+  refine and_congr ?_ ?_
+  · by_cases hb : ev.binding = genBinding r.spec r.impl <;> simp [hb]
+  · cases hg : presGoalOf r with
+    | none => simp
+    | some x =>
+      obtain ⟨b, sc, st⟩ := x
+      by_cases hv : presVerdict c r.spec r.impl.version b sc st ev = .proved
+      · simpa [hv] using ⟨b, sc, st, ⟨rfl, rfl, rfl⟩, hv⟩
+      · simp only [hv, ite_false, reduceCtorEq, false_iff]
+        rintro ⟨b', sc', st', he, hv'⟩
+        cases he
+        exact hv hv'
+
+/-- **No problem is reported exactly for acceptable products.** A requirement draft must
+be structurally sound; a proof must be for this run, for a proposition of the
+specification, and pass the kernel check, the audit and the checks of its assumptions; a
+preservation proof must do so for the generated preservation goal. Nothing depends on who
+made the product. -/
+theorem diagnose_nil_iff (c : Checkers) (s : Subject) (p : Product) :
+    diagnose c s p = [] ↔ Acceptable c s p := by
+  cases s with
+  | draft target =>
+    cases p with
+    | requirement d =>
+      simp only [diagnose, Acceptable, List.map_eq_nil_iff, draftProblems_nil_iff]
+    | proof ev => simp [diagnose, Acceptable]
+    | preservation ev => simp [diagnose, Acceptable]
+  | pipeline r =>
+    cases p with
+    | requirement d =>
+      simp only [diagnose, Acceptable, List.map_eq_nil_iff, draftProblems_nil_iff]
+    | proof ev => exact proofProblems_nil_iff c r ev
+    | preservation ev => exact preservationProblems_nil_iff c r ev
+
+/-- An accepted proof is evidence the proof gate counts: it is bound to the run and its
+verdict for the proposition is "proved". -/
+theorem accepted_proof_counts (c : Checkers) (r : Request) (ev : ProofEvidence)
+    (h : diagnose c (.pipeline r) (.proof ev) = []) :
+    ev.binding = genBinding r.spec r.impl ∧
+    ∃ p ∈ r.spec.propositions, p.key = ev.key ∧
+      evidenceVerdict c r.spec r.impl.version p ev = .proved := by
+  obtain ⟨hb, ⟨p, hp, hk⟩, hall⟩ := (diagnose_nil_iff c (.pipeline r) (.proof ev)).1 h
+  exact ⟨hb, p, hp, hk, hall p hp hk⟩
+
+/-- The result of checking a product. -/
+structure CheckResult where
+  problems : List Diagnostic
+  /-- Undecided questions of a requirement: shown, never a reason for rejection. -/
+  warnings : List Question
+  /-- Output of the elaborator and the kernel for the product (positions, unsolved goals,
+  errors): information for the correction. It decides nothing. -/
+  messages : List String
+
+def warningsOf : Product → List Question
+  | .requirement d => openQuestions d.record
+  | _ => []
+
+/-- **Checking a product.** `messages` is what the tools printed. -/
+def check (c : Checkers) (messages : Product → List String) (s : Subject) (p : Product) :
+    CheckResult :=
+  ⟨diagnose c s p, warningsOf p, messages p⟩
+
+/-- The outcome of checking a product. -/
+def checkOutcome (c : Checkers) (messages : Product → List String) (s : Subject)
+    (p : Product) : Cli.Outcome :=
+  .checked (check c messages s p).problems.length
+
+/-- **The check exits with 0 exactly for acceptable products** — whatever the tools
+printed and whatever questions are undecided. -/
+theorem exit_check (c : Checkers) (messages : Product → List String) (s : Subject)
+    (p : Product) : exitCode (checkOutcome c messages s p) = 0 ↔ Acceptable c s p := by
+  rw [← diagnose_nil_iff]
+  simp only [checkOutcome, check, exitCode]
+  cases diagnose c s p <;> simp
+
+/-- **Undecided questions are reported as warnings**: every one of them, with every
+check of a requirement. -/
+theorem check_warnings (c : Checkers) (messages : Product → List String) (s : Subject)
+    (d : Requirement) (q : Question) :
+    q ∈ (check c messages s (.requirement d)).warnings ↔
+      q ∈ d.record.questions ∧ q.status.closed = false :=
+  mem_openQuestions _ q
+
+/-- Presenting evidence to the gate. -/
+def withEvidence (r : Request) : Product → Request
+  | .requirement _ => r
+  | .proof ev => { r with evidence := r.evidence ++ [ev] }
+  | .preservation ev => { r with preservation := r.preservation ++ [ev] }
+
+/-- **A proof cannot change what is to be proved**: presenting evidence leaves the
+specification, the record, the implementation identity and the target as they are. A
+requirement draft is never taken into a request by Flowtract. -/
+theorem proof_keeps_requirement (r : Request) (p : Product) :
+    (withEvidence r p).spec = r.spec ∧ (withEvidence r p).record = r.record ∧
+    (withEvidence r p).impl = r.impl ∧ (withEvidence r p).target = r.target := by
+  cases p <;> exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-! ## The rules of the work -/
+
+/-- The rules of a task. The instruction text is rendered from them. -/
 inductive Directive where
-  /-- Use only the listed definitions and types. -/
+  /-- Use only the listed definitions, types and library modules. -/
   | useListedDefinitions
   /-- What is outside the supported fragment is reported as unsupported, not worked
   around. -/
@@ -103,30 +454,22 @@ inductive Directive where
   /-- No placeholder for a missing proof, no additional axiom, no evaluation that
   bypasses the kernel: the proof must pass the kernel check and the axiom audit. -/
   | noProofShortcut
-  /-- Write only into the destination of the product. -/
+  /-- Do not work from a package that lists unavailable content. -/
+  | stopIfUnavailable
+  /-- Write only into the destination of the product; never into the requirement
+  repository. -/
   | writeToDestination
   /-- Run the check on the product and correct it from the reported problems before
   reporting. -/
   | checkBeforeReporting
-  /-- Report what Flowtract does not judge, so that people can review it. -/
+  /-- Report what Flowtract does not judge, and the warnings, so that people can review
+  them. -/
   | reportOpenItems
   deriving DecidableEq, Repr
 
 /-- The rules of every task. -/
 def commonDirectives : List Directive :=
-  [.writeToDestination, .checkBeforeReporting, .reportOpenItems]
-
-def taskInputs : Task → List InputKind
-  | .formalize => [.sourceText, .definitions, .support]
-  | .amend => [.sourceText, .statements, .record, .definitions, .support]
-  | .prove => [.goals, .definitions, .support, .closure]
-  | .repair => [.product, .diagnostics, .definitions, .support]
-
-def taskProducts : Task → List ProductKind
-  | .formalize => [.requirement]
-  | .amend => [.requirement]
-  | .prove => [.proof]
-  | .repair => [.requirement, .proof]
+  [.stopIfUnavailable, .writeToDestination, .checkBeforeReporting, .reportOpenItems]
 
 def taskDirectives : Task → List Directive
   | .formalize =>
@@ -144,6 +487,12 @@ def taskDirectives : Task → List Directive
 theorem directives_common (t : Task) (d : Directive) (hd : d ∈ commonDirectives) :
     d ∈ taskDirectives t := by
   cases t <;> simp [taskDirectives, hd]
+
+def taskProducts : Task → List ProductKind
+  | .formalize => [.requirement]
+  | .amend => [.requirement]
+  | .prove => [.proof]
+  | .repair => [.requirement, .proof]
 
 /-- What Flowtract does not judge. A product that passes the check is silent about
 these; people review them. -/
@@ -168,25 +517,9 @@ def notJudged : List NotJudged :=
   [.fidelity, .validity, .clauseDivision, .exclusion, .assumption, .questionDecision,
    .rulesFollowed]
 
-/-- The directory, below the output directory, a product is written to. -/
-def ProductKind.destination : ProductKind → String
-  | .requirement => "requirement"
-  | .proof => "proof"
-
-/-- The structures of the specification a product must be an instance of; the
-machine-readable schema is generated from them. -/
-def ProductKind.schema : ProductKind → List Lean.Name
-  | .requirement => [``SpecIdentity, ``Authoring.Formalization]
-  | .proof => [``ProofEvidence]
-
-/-- Destinations are plain names: a product is written inside the output directory. -/
-theorem destination_safe (k : ProductKind) : Effects.safeName k.destination = true := by
-  cases k <;> decide
-
 /-- The steps of the work, in order. -/
 inductive Step where
-  | getInstructions
-  | getInputs
+  | getPackage
   | produce
   | check
   | correct
@@ -195,14 +528,12 @@ inductive Step where
   deriving DecidableEq, Repr
 
 def workflow : List Step :=
-  [.getInstructions, .getInputs, .produce, .check, .correct, .reportOpenItems,
-   .generateCatalog]
+  [.getPackage, .produce, .check, .correct, .reportOpenItems, .generateCatalog]
 
 /-- The operation of the command line a step uses; `none` for the AI's own work. Every
 operation is described by `Cli.describe` (`Cli.describe_complete`). -/
 def Step.operation : Step → Option Operation
-  | .getInstructions => some .instruct
-  | .getInputs => some .instruct
+  | .getPackage => some .instruct
   | .produce => none
   | .check => some .check
   | .correct => some .instruct
@@ -211,36 +542,71 @@ def Step.operation : Step → Option Operation
 
 /-! ## The work package -/
 
-/-- What the running tool knows. -/
+/-- What the running tool knows and can render. -/
 structure Context where
   toolVersions : List (String × String)
   semanticsVersion : String
   registry : Registry
+  /-- The library modules a statement or a proof may import. -/
+  imports : List String
   /-- The definitions and types of the Lean library of this tool version that may be
   used. -/
   library : List Digest
-  /-- The pipeline and requirement revision the work is about, if one is selected. -/
-  request : Option Request
+  /-- The Lean text behind a digest: a definition, a statement, an assumption. -/
+  text : Digest → Option String
+  /-- The definitions a Lean text depends on. -/
+  deps : Digest → Option (List Digest)
+  /-- The Lean code obtained from the compiled SQL with a given digest. -/
+  lowered : Digest → Option String
+  /-- A generated goal as Lean text: what is to be proved, in full. -/
+  goalText : Goal → Option String
+  /-- What the elaborator and the kernel printed for a product. -/
+  messages : Product → List String
 
-/-- A statement of the current specification. -/
-structure StatementInput where
-  key : String × ObligationKind
-  statement : Digest
-  assumptions : AssumptionSet
+/-- A Lean text of the package: its digest **and its content**. -/
+structure Material where
+  digest : Digest
+  text : Option String
   deriving DecidableEq, Repr
 
-def statementsOf (s : SpecIdentity) : List StatementInput :=
-  s.propositions.map fun p => ⟨p.key, p.statement, s.statedFor p⟩
+structure GoalInput where
+  /-- The proposition the goal is for; `none`: the preservation obligation. -/
+  key : Option (String × ObligationKind)
+  goal : Goal
+  /-- The goal as Lean text. -/
+  lean : Option String
+  deriving DecidableEq, Repr
 
-/-- The generated goals of a request: one per proposition, with the stated assumptions,
-and the preservation goal in delta and equivalence mode. A proof may use fewer
-assumptions; the gate compares the goal it declares with the generated one. -/
-def goalsOf (r : Request) : List Goal :=
-  r.spec.propositions.map (fun p => genGoal r.spec r.impl.version p (r.spec.statedFor p)) ++
-    match r.impl.baseline, r.spec.observationScope, r.spec.preservationStatement with
-    | some b, some sc, some st =>
-      [genPresGoal r.spec r.impl.version b sc st r.spec.preservationAssumptions]
-    | _, _, _ => []
+structure NodeInput where
+  name : String
+  sql : Digest
+  /-- The Lean code obtained from the compiled SQL of the node. -/
+  lean : Option String
+  deriving DecidableEq, Repr
+
+/-- Content a package names but cannot give. -/
+inductive Unavailable where
+  | text (d : Digest)
+  | goal (key : Option (String × ObligationKind))
+  | node (name : String)
+  deriving DecidableEq, Repr
+
+/-- The work. -/
+inductive Work where
+  /-- Formalize a new requirement: the target and the natural-language text. -/
+  | formalize (target : String) (source : String)
+  /-- Amend the current requirement of a target, given the new natural-language text. -/
+  | amend (current : Requirement) (source : String)
+  /-- Prove the obligations of a pipeline. -/
+  | prove (r : Request)
+  /-- Correct a product that was checked. -/
+  | repair (s : Subject) (p : Product)
+
+def Work.task : Work → Task
+  | .formalize .. => .formalize
+  | .amend .. => .amend
+  | .prove _ => .prove
+  | .repair .. => .repair
 
 structure ProductSpec where
   kind : ProductKind
@@ -252,194 +618,213 @@ structure Package where
   toolVersions : List (String × String)
   semanticsVersion : String
   directives : List Directive
-  inputs : List InputKind
-  /-- Source text and clauses — only for tasks whose inputs include the source text. -/
-  source : Option (String × List Clause)
-  statements : List StatementInput
-  record : Option Formalization
-  definitions : List Digest
+  /-- The natural-language requirement to formalize. -/
+  source : Option String
+  target : Option String
+  /-- The current requirement: specification and record, with the original text. -/
+  current : Option Requirement
+  imports : List String
+  /-- Definitions that may be used or are referred to, with their bodies. -/
+  definitions : List Material
+  /-- Statements and assumptions of the requirement, with their Lean text. -/
+  statements : List Material
   functions : List FnSupport
   signatures : List SupportRecord
-  goals : List Goal
-  closure : List (String × Digest)
+  goals : List GoalInput
+  /-- The closure — and in delta and equivalence mode the baseline closure — as Lean. -/
+  nodes : List NodeInput
+  /-- The product to correct, with what its check reported. -/
+  product : Option Product
+  diagnostics : List Diagnostic
+  messages : List String
   products : List ProductSpec
   /-- The operation that checks a product. -/
   check : Operation
   notJudged : List NotJudged
   workflow : List Step
 
-/-- A value of the request, only if the task takes that kind of input. -/
-def provide {α : Type} (t : Task) (k : InputKind) (ctx : Context) (f : Request → α) :
-    Option α :=
-  if k ∈ taskInputs t then ctx.request.map f else none
+def materials (ctx : Context) (ds : List Digest) : List Material :=
+  ds.map fun d => ⟨d, ctx.text d⟩
 
-/-- **The work package of a task.** -/
-def package (ctx : Context) (t : Task) : Package :=
+/-- Every Lean text a specification consists of. -/
+def specDigests (s : SpecIdentity) : List Digest :=
+  s.propositions.map (·.statement) ++ s.allAssumptions.map (·.2) ++
+    s.preservationStatement.toList ++ s.observationScope.toList
+
+/-- The definitions a requirement refers to: those its record shows and those its texts
+depend on. -/
+def requirementDefinitions (ctx : Context) (d : Requirement) : List Digest :=
+  d.record.definitions ++ (specDigests d.spec).flatMap fun x => (ctx.deps x).getD []
+
+/-- The generated goals of a request: one per proposition, with the stated assumptions,
+and the preservation goal in delta and equivalence mode. A proof may use fewer
+assumptions; the check compares the goal it declares with the generated one. -/
+def goalsOf (ctx : Context) (r : Request) : List GoalInput :=
+  (r.spec.propositions.map fun p =>
+    ⟨some p.key, genGoal r.spec r.impl.version p (r.spec.statedFor p),
+      ctx.goalText (genGoal r.spec r.impl.version p (r.spec.statedFor p))⟩) ++
+  match presGoalOf r with
+  | some (b, sc, st) =>
+    [⟨none, genPresGoal r.spec r.impl.version b sc st r.spec.preservationAssumptions,
+      ctx.goalText
+        (genPresGoal r.spec r.impl.version b sc st r.spec.preservationAssumptions)⟩]
+  | none => []
+
+def nodesOf (ctx : Context) (r : Request) : List NodeInput :=
+  (r.impl.closure ++ (r.impl.baseline.map (·.closure)).getD []).map fun x =>
+    ⟨x.1, x.2, ctx.lowered x.2⟩
+
+def basePackage (ctx : Context) (t : Task) : Package :=
   { task := t
     toolVersions := ctx.toolVersions
     semanticsVersion := ctx.semanticsVersion
     directives := taskDirectives t
-    inputs := taskInputs t
-    source := provide t .sourceText ctx fun r => (r.record.source, r.record.clauses)
-    statements := (provide t .statements ctx fun r => statementsOf r.spec).getD []
-    record := provide t .record ctx (·.record)
-    definitions := ctx.library ++ (ctx.request.map (·.record.definitions)).getD []
+    source := none
+    target := none
+    current := none
+    imports := ctx.imports
+    definitions := materials ctx ctx.library
+    statements := []
     functions := ctx.registry.functionTable
     signatures := ctx.registry.supportTable
-    goals := (provide t .goals ctx goalsOf).getD []
-    closure := (provide t .closure ctx (·.impl.closure)).getD []
+    goals := []
+    nodes := []
+    product := none
+    diagnostics := []
+    messages := []
     products := (taskProducts t).map fun k => ⟨k, k.destination, k.schema⟩
     check := .check
     notJudged := notJudged
     workflow := workflow }
 
-/-- **The package is that of the running tool**: its versions and its support table,
-and the rules, inputs and products of the task. It also states, for every task, what
-Flowtract does not judge. -/
-theorem package_current (ctx : Context) (t : Task) :
-    (package ctx t).toolVersions = ctx.toolVersions ∧
-    (package ctx t).semanticsVersion = ctx.semanticsVersion ∧
-    (package ctx t).functions = ctx.registry.functionTable ∧
-    (package ctx t).signatures = ctx.registry.supportTable ∧
-    (package ctx t).directives = taskDirectives t ∧
-    (package ctx t).inputs = taskInputs t ∧
-    (package ctx t).notJudged = notJudged :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+/-- The content for work on a requirement. -/
+def withRequirement (ctx : Context) (d : Requirement) (p : Package) : Package :=
+  { p with
+    current := some d
+    definitions := p.definitions ++ materials ctx (requirementDefinitions ctx d)
+    statements := materials ctx (specDigests d.spec) }
 
-/-! ## Products are checked, whoever made them -/
+/-- The content for work on the proofs of a pipeline. -/
+def withPipeline (ctx : Context) (r : Request) (p : Package) : Package :=
+  { withRequirement ctx ⟨r.spec, r.record⟩ p with
+    target := some r.target
+    goals := goalsOf ctx r
+    nodes := nodesOf ctx r }
 
-inductive Product where
-  /-- A specification with its formalization record: a new requirement or an amended
-  one. -/
-  | requirement (s : SpecIdentity) (f : Formalization)
-  | proof (ev : ProofEvidence)
-  deriving DecidableEq, Repr
+/-- The content of a repair package, before the product and its diagnostics are added. -/
+def repairBase (ctx : Context) : Subject → Product → Package
+  | .pipeline r, _ => withPipeline ctx r (basePackage ctx .repair)
+  | .draft target, .requirement d =>
+    { withRequirement ctx d (basePackage ctx .repair) with target := some target }
+  | .draft target, _ => { basePackage ctx .repair with target := some target }
 
-def Product.kind : Product → ProductKind
-  | .requirement .. => .requirement
-  | .proof _ => .proof
+/-- **The work package.** -/
+def package (c : Checkers) (ctx : Context) : Work → Package
+  | .formalize target source =>
+    { basePackage ctx .formalize with source := some source, target := some target }
+  | .amend current source =>
+    { withRequirement ctx current (basePackage ctx .amend) with
+      source := some source, target := some current.spec.target }
+  | .prove r => withPipeline ctx r (basePackage ctx .prove)
+  | .repair s p =>
+    { repairBase ctx s p with
+      product := some p, diagnostics := diagnose c s p, messages := ctx.messages p }
 
-/-- Taking a product into a request. -/
-def submit (r : Request) : Product → Request
-  | .requirement s f => { r with spec := s, record := f }
-  | .proof ev => { r with evidence := r.evidence ++ [ev] }
+/-- The content a package names without giving it. -/
+def Package.unavailable (p : Package) : List Unavailable :=
+  ((p.definitions ++ p.statements).filter fun m => m.text.isNone).map
+    (fun m => Unavailable.text m.digest) ++
+  (p.goals.filter fun g => g.lean.isNone).map (fun g => Unavailable.goal g.key) ++
+  (p.nodes.filter fun n => n.lean.isNone).map (fun n => Unavailable.node n.name)
 
-/-- The conditions of the proof gate that are about the requirement alone. -/
-def requirementConditions : List GateCondition :=
-  [.wellFormed, .target, .nonempty, .requirements, .types]
+/-- The package can be worked from. -/
+def Package.usable (p : Package) : Bool := p.unavailable.isEmpty
 
-inductive Diagnostic where
-  /-- A condition of the gate about the requirement does not hold. -/
-  | condition (c : GateCondition)
-  /-- The record is not accepted for this reason. -/
-  | record (b : Blocker)
-  /-- The evidence was not produced for this requirement revision and these tools. -/
-  | foreignProvenance (key : String × ObligationKind)
-  /-- The evidence does not establish a proposition of the specification: the verdicts
-  for the propositions with its key (none if there is no such proposition). -/
-  | notProved (key : String × ObligationKind) (verdicts : List Verdict)
-  deriving DecidableEq, Repr
+/-- **A digest alone is never enough**: a package is usable exactly if every definition,
+statement and assumption it names comes with its Lean text, every goal with its Lean
+text, and every node with the Lean code of its SQL. -/
+theorem usable_iff (p : Package) :
+    p.usable = true ↔
+      (∀ m ∈ p.definitions ++ p.statements, ∃ t, m.text = some t) ∧
+      (∀ g ∈ p.goals, ∃ t, g.lean = some t) ∧ (∀ n ∈ p.nodes, ∃ t, n.lean = some t) := by
+  have key : ∀ o : Option String, (¬ o.isNone = true) ↔ ∃ t, o = some t := by
+    intro o
+    cases o <;> simp
+  simp only [Package.usable, Package.unavailable, List.isEmpty_iff, List.append_eq_nil_iff,
+    List.map_eq_nil_iff, List.filter_eq_nil_iff, and_assoc, key]
 
-/-- The problem is not removed by correcting the product mechanically: the question has
-to be decided by the people who own the requirement. -/
-def Diagnostic.needsDecision : Diagnostic → Bool
-  | .record (.questionNotClosed _) => true
-  | _ => false
+/-- **The package is that of the running tool**: its versions, its support table, its
+library modules, the rules of the task, and what Flowtract does not judge. -/
+theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
+    (package c ctx w).task = w.task ∧
+    (package c ctx w).toolVersions = ctx.toolVersions ∧
+    (package c ctx w).semanticsVersion = ctx.semanticsVersion ∧
+    (package c ctx w).functions = ctx.registry.functionTable ∧
+    (package c ctx w).signatures = ctx.registry.supportTable ∧
+    (package c ctx w).imports = ctx.imports ∧
+    (package c ctx w).directives = taskDirectives w.task ∧
+    (package c ctx w).notJudged = notJudged := by
+  cases w with
+  | formalize _ _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | amend _ _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | prove _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | repair s p =>
+    cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The evidence is verified for a proposition of the specification. -/
-def Establishes (c : Checkers) (r : Request) (ev : ProofEvidence) : Prop :=
-  ∃ p ∈ r.spec.propositions, p.key = ev.key ∧
-    evidenceVerdict c r.spec r.impl.version p ev = .proved
+/-- **A new requirement needs nothing that exists already**: its package is made from
+the tool, the target and the natural-language text; it contains the text, the library
+with its bodies, and no requirement, goal or pipeline. -/
+theorem formalize_package (c : Checkers) (ctx : Context) (target source : String) :
+    (package c ctx (.formalize target source)).source = some source ∧
+    (package c ctx (.formalize target source)).target = some target ∧
+    (package c ctx (.formalize target source)).current = none ∧
+    (package c ctx (.formalize target source)).definitions = materials ctx ctx.library ∧
+    (package c ctx (.formalize target source)).goals = [] :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-instance (c : Checkers) (r : Request) (ev : ProofEvidence) : Decidable (Establishes c r ev) :=
-  inferInstanceAs (Decidable (∃ p ∈ r.spec.propositions, p.key = ev.key ∧
-    evidenceVerdict c r.spec r.impl.version p ev = .proved))
+/-- **Amending gives the current requirement**: the specification, the record with the
+original source text, the Lean text of every statement and assumption, and every
+definition the record shows — each with its content as far as the tool has it. -/
+theorem amend_gives_current (c : Checkers) (ctx : Context) (cur : Requirement)
+    (source : String) :
+    (package c ctx (.amend cur source)).source = some source ∧
+    (package c ctx (.amend cur source)).current = some cur ∧
+    (∀ d ∈ specDigests cur.spec,
+      ⟨d, ctx.text d⟩ ∈ (package c ctx (.amend cur source)).statements) ∧
+    (∀ d ∈ cur.record.definitions,
+      ⟨d, ctx.text d⟩ ∈ (package c ctx (.amend cur source)).definitions) := by
+  refine ⟨rfl, rfl, fun d hd => ?_, fun d hd => ?_⟩
+  · exact List.mem_map.2 ⟨d, hd, rfl⟩
+  · simp only [package, withRequirement, basePackage, materials, requirementDefinitions,
+      List.mem_append, List.mem_map]
+    exact Or.inr ⟨d, Or.inl hd, rfl⟩
 
-/-- The failed conditions about the requirement. -/
-def failedRequirementConditions (c : Checkers) (r : Request) : List GateCondition :=
-  ((gateConditions c r).filter fun x => requirementConditions.contains x.1 && !x.2).map (·.1)
+/-- **The proof package names every goal and every node**: one goal per required
+proposition, the preservation goal where there is one, and every node of the closure —
+each with its content as far as the tool has it. -/
+theorem prove_package (c : Checkers) (ctx : Context) (r : Request) :
+    (∀ p ∈ r.spec.propositions,
+      ⟨some p.key, genGoal r.spec r.impl.version p (r.spec.statedFor p),
+        ctx.goalText (genGoal r.spec r.impl.version p (r.spec.statedFor p))⟩ ∈
+        (package c ctx (.prove r)).goals) ∧
+    (∀ b sc st, presGoalOf r = some (b, sc, st) →
+      ⟨none, genPresGoal r.spec r.impl.version b sc st r.spec.preservationAssumptions,
+        ctx.goalText
+          (genPresGoal r.spec r.impl.version b sc st r.spec.preservationAssumptions)⟩ ∈
+        (package c ctx (.prove r)).goals) ∧
+    (∀ x ∈ r.impl.closure, ⟨x.1, x.2, ctx.lowered x.2⟩ ∈ (package c ctx (.prove r)).nodes) := by
+  refine ⟨fun p hp => ?_, fun b sc st h => ?_, fun x hx => ?_⟩
+  · simp only [package, withPipeline, goalsOf, List.mem_append, List.mem_map]
+    exact Or.inl ⟨p, hp, rfl⟩
+  · simp [package, withPipeline, goalsOf, h]
+  · simp only [package, withPipeline, nodesOf, List.mem_map, List.mem_append]
+    exact ⟨x, Or.inl hx, rfl⟩
 
-/-- **The problems of a product**, machine-readable. -/
-def diagnose (c : Checkers) (r : Request) : Product → List Diagnostic
-  | .requirement s f =>
-    (failedRequirementConditions c (submit r (.requirement s f))).map .condition ++
-    (blockers s c.dependencies (ExampleOk c s) f).map .record
-  | .proof ev =>
-    (if ev.binding = genBinding r.spec r.impl then [] else [.foreignProvenance ev.key]) ++
-    (if Establishes c r ev then []
-     else [.notProved ev.key
-       ((r.spec.propositions.filter fun p => p.key == ev.key).map fun p =>
-         evidenceVerdict c r.spec r.impl.version p ev)])
-
-/-- What it means that a product is acceptable. -/
-def Acceptable (c : Checkers) (r : Request) : Product → Prop
-  | .requirement s f =>
-    (∀ x ∈ gateConditions c (submit r (.requirement s f)),
-      x.1 ∈ requirementConditions → x.2 = true) ∧
-    Accepted s c.dependencies (ExampleOk c s) f
-  | .proof ev => ev.binding = genBinding r.spec r.impl ∧ Establishes c r ev
-
-/-- **No problem is reported exactly for acceptable products.** A requirement must meet
-the gate's own conditions about requirements — well-formed, for the target, not empty,
-the required set, typed against the target — and its record must be accepted like any
-record; a proof must be for this run and pass the kernel check and the audit. Nothing
-depends on who made the product. -/
-theorem diagnose_nil_iff (c : Checkers) (r : Request) (p : Product) :
-    diagnose c r p = [] ↔ Acceptable c r p := by
-  cases p with
-  | requirement s f =>
-    simp only [diagnose, Acceptable, failedRequirementConditions, List.append_eq_nil_iff,
-      List.map_eq_nil_iff, List.filter_eq_nil_iff, Bool.and_eq_true, List.contains_iff_mem,
-      Bool.not_eq_true', not_and, Bool.not_eq_false]
-    exact and_congr Iff.rfl (blockers_eq_nil_iff _ _ _ _)
-  | proof ev =>
-    simp only [diagnose, Acceptable, List.append_eq_nil_iff]
-    constructor
-    · rintro ⟨h1, h2⟩
-      refine ⟨?_, ?_⟩
-      · by_cases hb : ev.binding = genBinding r.spec r.impl
-        · exact hb
-        · simp [hb] at h1
-      · by_cases he : Establishes c r ev
-        · exact he
-        · simp [he] at h2
-    · rintro ⟨h1, h2⟩
-      simp [h1, h2]
-
-/-- The outcome of checking a product. -/
-def checkOutcome (c : Checkers) (r : Request) (p : Product) : Cli.Outcome :=
-  .checked (diagnose c r p).length
-
-/-- **The check exits with 0 exactly for acceptable products.** -/
-theorem exit_check (c : Checkers) (r : Request) (p : Product) :
-    exitCode (checkOutcome c r p) = 0 ↔ Acceptable c r p := by
-  rw [← diagnose_nil_iff]
-  simp only [checkOutcome, exitCode]
-  cases diagnose c r p <;> simp
-
-/-- An undecided question is reported, marked as needing a decision. -/
-theorem open_question_reported (c : Checkers) (r : Request) (s : SpecIdentity)
-    (f : Formalization) (q : Question) (hq : q ∈ f.questions) (ho : q.status.closed = false) :
-    ∃ d ∈ diagnose c r (.requirement s f), d = .record (.questionNotClosed q.id) ∧
-      d.needsDecision = true := by
-  refine ⟨_, ?_, rfl, rfl⟩
-  simp only [diagnose, List.mem_append, List.mem_map]
-  exact Or.inr ⟨_, mem_blockers_questionNotClosed _ _ _ _ q hq ho, rfl⟩
-
-/-- **A proof cannot change what is to be proved**: submitting evidence leaves the
-specification, the record, the implementation identity and the target as they are. -/
-theorem proof_keeps_requirement (r : Request) (ev : ProofEvidence) :
-    (submit r (.proof ev)).spec = r.spec ∧ (submit r (.proof ev)).record = r.record ∧
-    (submit r (.proof ev)).impl = r.impl ∧ (submit r (.proof ev)).target = r.target :=
-  ⟨rfl, rfl, rfl, rfl⟩
-
-/-- A requirement product changes neither the implementation identity nor the evidence:
-proofs for the previous statements are not silently carried over — they are evidence for
-the goals they declare, and the gate compares those with the goals of the new
-specification. -/
-theorem requirement_keeps_implementation (r : Request) (s : SpecIdentity) (f : Formalization) :
-    (submit r (.requirement s f)).impl = r.impl ∧
-    (submit r (.requirement s f)).evidence = r.evidence :=
-  ⟨rfl, rfl⟩
+/-- **Repairing gives the product back with what its check reported.** -/
+theorem repair_package (c : Checkers) (ctx : Context) (s : Subject) (p : Product) :
+    (package c ctx (.repair s p)).product = some p ∧
+    (package c ctx (.repair s p)).diagnostics = diagnose c s p ∧
+    (package c ctx (.repair s p)).messages = ctx.messages p :=
+  ⟨rfl, rfl, rfl⟩
 
 end Flowtract.Assist

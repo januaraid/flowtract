@@ -20,6 +20,12 @@ change without changing the contract.
   "closest match".
 * The requirement repository may be the project itself or another directory
   (`Invocation.requirementsRoot`); nothing requires either to be a Git repository.
+* A requirement is **authored** without a pipeline: `instruct` for a new requirement
+  takes the target and the file with the natural-language text, for an amendment also
+  the requirement repository (`taskNeeds`); `check` without a pipeline checks a
+  requirement draft structurally. Verification is a separate step about one pipeline.
+* An existing file is replaced only with the explicit option `overwrite`
+  (`Effects.no_overwrite_unless_explicit`).
 * There is no operation that approves, signs off or records a review: approval and
   access control belong to the systems an organization already uses.
 * `Outcome` is what an operation produces; `exitCode` maps it to the process exit code:
@@ -70,7 +76,9 @@ inductive Operation where
   /-- Give the work package of a task: instruction, inputs, definitions, schema,
   destination, check. -/
   | instruct
-  /-- Check a product (requirement, proof) without deciding a gate. -/
+  /-- Check a product without deciding a gate: a requirement draft structurally (no
+  pipeline, no stored requirement and no proof is needed), or proof evidence against the
+  generated goals of a selected pipeline. -/
   | check
   /-- Decide the proof gate and report. -/
   | verify
@@ -111,20 +119,27 @@ inductive Opt where
   | snapshot
   | context
   | task
-  /-- The product to check. -/
+  /-- File with the natural-language requirement text: an input of its own, needed to
+  formalize a new requirement or to amend one. -/
+  | source
+  /-- The product to check or to repair. -/
   | artifact
   | format
   /-- Directory of the requirement artifacts to compare with (difference view). -/
   | baseline
   /-- Directory with stored verification reports and evidence to show. -/
   | results
-  /-- Directory the operation may write to. -/
+  /-- Directory the operation may write to. It must not be one of the directories the
+  operation reads. -/
   | out
+  /-- Explicit permission to replace files that already exist in the output directory.
+  Its only value is `yes`. -/
+  | overwrite
   deriving DecidableEq, Repr
 
 def Opt.all : List Opt :=
   [.framework, .project, .requirements, .target, .revision, .snapshot, .context, .task,
-   .artifact, .format, .baseline, .results, .out]
+   .source, .artifact, .format, .baseline, .results, .out, .overwrite]
 
 theorem Opt.mem_all (o : Opt) : o ∈ Opt.all := by
   cases o <;> simp [Opt.all]
@@ -138,11 +153,13 @@ def Opt.name : Opt → String
   | .snapshot => "snapshot"
   | .context => "context"
   | .task => "task"
+  | .source => "source"
   | .artifact => "artifact"
   | .format => "format"
   | .baseline => "baseline"
   | .results => "results"
   | .out => "out"
+  | .overwrite => "overwrite"
 
 theorem Operation.name_inj (a b : Operation) (h : a.name = b.name) : a = b := by
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
@@ -157,7 +174,7 @@ def pipelineOpts : List Opt := [.framework, .project, .target, .revision]
 def Operation.required : Operation → List Opt
   | .describe => []
   | .instruct => [.task]
-  | .check => [.task, .artifact] ++ pipelineOpts
+  | .check => [.artifact]
   | .verify => pipelineOpts
   | .release => pipelineOpts ++ [.snapshot, .context]
   | .docs => [.requirements, .out]
@@ -166,12 +183,12 @@ def Operation.required : Operation → List Opt
 /-- Options that may be given in addition. -/
 def Operation.optional : Operation → List Opt
   | .describe => [.format]
-  | .instruct => pipelineOpts ++ [.requirements, .format]
-  | .check => [.requirements, .format]
-  | .verify => [.requirements, .format, .out]
-  | .release => [.requirements, .format, .out]
-  | .docs => [.project, .framework, .baseline, .results]
-  | .runChecks => [.requirements, .format]
+  | .instruct => pipelineOpts ++ [.requirements, .source, .artifact, .format]
+  | .check => pipelineOpts ++ [.requirements, .format]
+  | .verify => [.requirements, .format, .out, .overwrite]
+  | .release => [.requirements, .format, .out, .overwrite]
+  | .docs => [.project, .framework, .baseline, .results, .overwrite]
+  | .runChecks => [.requirements, .format, .overwrite]
 
 def Operation.allowed (o : Operation) : List Opt := o.required ++ o.optional
 
@@ -246,13 +263,34 @@ def valueOk (o : Opt) (v : String) : Bool :=
     | .framework => (parseFramework v).isSome
     | .format => (parseFormat v).isSome
     | .task => (parseTask v).isSome
+    | .overwrite => v == "yes"
     | _ => true
 
-/-- `instruct` gives a general package without a pipeline, or a package for one
-pipeline: then all of the pipeline options are needed. -/
-def selectionOk (op : Operation) (gs : List Opt) : Bool :=
+/-- What a task needs to be told. A **new** requirement is formalized from its target and
+its natural-language text alone: no pipeline, no stored requirement, no verification
+request. **Amending** needs, in addition, the requirement repository that holds the
+current requirement. Proving is about one pipeline. Repairing is about one product. -/
+def taskNeeds : Task → List Opt
+  | .formalize => [.target, .source]
+  | .amend => [.target, .source, .requirements]
+  | .prove => pipelineOpts
+  | .repair => [.artifact]
+
+/-- The task an option list names, if it names a valid one. -/
+def taskOf (opts : List (Opt × String)) : Option Task :=
+  (opts.find? fun x => x.1 == .task).bind fun x => parseTask x.2
+
+/-- A pipeline is selected completely or not at all; `instruct` is given what its task
+needs. `check` without a pipeline checks a requirement draft. -/
+def selectionOk (op : Operation) (opts : List (Opt × String)) : Bool :=
+  let gs := opts.map (·.1)
+  let pipeline := pipelineOpts.all gs.contains || [Opt.framework, .project, .revision].all (!gs.contains ·)
   match op with
-  | .instruct => pipelineOpts.all gs.contains || pipelineOpts.all (!gs.contains ·)
+  | .instruct =>
+    pipeline && match taskOf opts with
+      | some t => (taskNeeds t).all gs.contains
+      | none => true
+  | .check => pipeline
   | _ => true
 
 /-- The violations of the contract, in a fixed order. -/
@@ -262,7 +300,7 @@ def violations (op : Operation) (opts : List (Opt × String)) : List UsageError 
   (Opt.all.filter (fun o => decide (1 < gs.count o))).map .duplicateOption ++
   (op.required.filter (!gs.contains ·)).map .missingOption ++
   (opts.filter (fun x => !valueOk x.1 x.2)).map (fun x => .invalidValue x.1 x.2) ++
-  (if selectionOk op gs then [] else [.incompleteSelection])
+  (if selectionOk op opts then [] else [.incompleteSelection])
 
 /-- A checked invocation. -/
 structure Invocation where
@@ -291,7 +329,7 @@ structure WellFormed (inv : Invocation) : Prop where
   complete : ∀ o ∈ inv.operation.required, o ∈ inv.options.map (·.1)
   /-- Every value acceptable. -/
   values : ∀ x ∈ inv.options, valueOk x.1 x.2 = true
-  selection : selectionOk inv.operation (inv.options.map (·.1)) = true
+  selection : selectionOk inv.operation inv.options = true
 
 theorem resolveOpts_ok : ∀ (raw : List (String × String)) (opts : List (Opt × String)),
     resolveOpts raw = .ok opts → raw = opts.map fun x => (x.1.name, x.2)
@@ -328,7 +366,7 @@ theorem violations_nil_iff (op : Operation) (opts : List (Opt × String)) :
       simpa using this
     · have := h4 x hx
       simpa using this
-    · cases hs : selectionOk op (opts.map (·.1))
+    · cases hs : selectionOk op opts
       · exact absurd hs (by simpa using h5)
       · rfl
   · intro hw

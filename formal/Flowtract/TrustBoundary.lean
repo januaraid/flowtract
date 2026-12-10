@@ -36,17 +36,25 @@ External obligations (not established by Lean):
 * Adapter fidelity (`Flowtract.Adapter`): the extraction says what the official compiled
   artifact of Dataform / dbt says. Checked after extraction: consistency only.
 * Enforcement of effects (`Flowtract.Effects`): that a path is inside a directory, that
-  the sandbox denies network and file access, that the BigQuery credentials cannot write
-  — operating system, sandbox mechanism and account permissions.
+  two directory names denote different places, that a file is created rather than
+  replaced, that the sandbox denies network and file access, that the BigQuery
+  credentials cannot write, that the query sent is the generated check query and reads
+  the named snapshot in the named context — operating system, sandbox mechanism,
+  BigQuery and account permissions.
 * Processing of untrusted Lean source and proof objects: validity is decided by kernel
   check and audit; what processing them may do to the machine is confined by the sandbox,
   not by the audit.
-* HTML: decoding of character references by the browser, and that the view places
-  untrusted text only in element content and quoted attribute values (`Flowtract.Html`).
+* HTML: decoding of character references by the browser, and that the generator of the
+  catalog writes untrusted text only through `Html.place`, into the position it names
+  (`Flowtract.Html`).
 * External AI (`Flowtract.Assist`): that an AI follows the rules of a work package is
   not established; its products are checked like any other input.
 * Catalog (`Flowtract.Catalog`): that the extractor gives the elaborated term of the
-  Lean text it shows, and the dependencies of an entry, faithfully.
+  Lean text it shows, and the dependencies of an entry, faithfully; that a requirement
+  revision identifier and an implementation identity name one content each (a stored
+  report is related to an artifact by these identities).
+* Work packages (`Flowtract.Assist`): that the Lean text, the lowered SQL and the goal
+  text rendered for a digest or a goal are the content it stands for.
 * Outside Flowtract altogether: whether a requirement is the right one, whether its
   formalization is faithful, who reviewed or approved it, who may change it, and whether
   an organization releases. Flowtract has no approval, authentication or authorization

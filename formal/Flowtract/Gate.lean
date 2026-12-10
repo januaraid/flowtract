@@ -22,8 +22,8 @@ import Flowtract.Repository
 ## Proof gate (`GateValid`)
 well-formed spec; the **formalization record** is accepted and is the stored
 one — every clause of the source text is formalized or explicitly excluded, every
-proposition and assumption has a source clause, every example checks, no question is
-undecided (REQ-01, REQ-02; `Flowtract.Authoring`); every evidence item carries the **provenance** of the run it is
+proposition and assumption has a source clause, every example checks (REQ-01, REQ-02;
+an undecided question is shown as a warning and is not a condition; `Flowtract.Authoring`); every evidence item carries the **provenance** of the run it is
 presented in (REQ-14, REQ-44); **current version** closure checked and bound,
 execution mode supported (RV-09, RV-15); required set = active requirement set / delta
 (RV-10); **types**: every proposition's library definition has the spec's target and the

@@ -22,8 +22,23 @@ approve button and keeps no review state.
 * the **Lean library** of the project (`Project.library`, `Project.deps`): for a content
   digest the Lean text as written, its elaborated term, and its dependencies;
 * optionally, stored **verification reports** (`Report`) — without them every result is
-  shown as "not performed" (`ResultView.notPerformed`), never as passed or failed;
+  shown as "not performed", never as passed or failed;
+* optionally, the **identity of the present implementation** of a final table — the
+  catalog is generated without one just as well;
 * optionally, a second set of requirement artifacts to compare with (`diff`).
+
+## Results are shown with what they are about
+
+Every given report about a final table is shown, none is picked (`report_shown`), and
+each with its `Relation`: about this requirement revision and this implementation
+(`current`), about another implementation, about this requirement revision while no
+implementation was named (so the correspondence cannot be confirmed), or about another
+requirement revision. A result is shown as current only if final table, requirement
+revision and implementation identity all agree (`current_identified`); without a named
+implementation nothing is (`no_current_without_implementation`). A conclusion or a data
+check never appears under another relation than that of its report
+(`conclusion_from_report`), and a data check of an assumption is shown with the snapshot
+and the execution context it was run on (`check_from_report`).
 
 ## The mechanical structure of a statement
 
@@ -51,18 +66,35 @@ written in the source text, shown next to it.
 Flowtract keeps no history. `diff old new` compares two sets of requirement artifacts
 that the user names — where the older one comes from (a Git checkout, a copy) is not
 Flowtract's concern, and without a second set the catalog shows the current one only
-(`catalog_without_baseline`). Per final table it lists added, changed and removed
-requirements, changed assumptions, changed definitions, and the **possibly affected**
-requirements: unchanged entries whose stated assumptions or whose dependencies changed.
-A requirement that is in no list has the same statement, the same stated assumptions and
-the same dependencies in both sets (`unlisted_same_basis`).
+(`catalog_without_baseline`). Compared are, per final table (`TargetDiff`):
 
-"Possibly affected" is a statement about dependencies. It is **not** a claim that the
-meaning changed, and an unchanged basis is not a proof about an implementation. Proving
-that an implementation preserves existing requirements is the job of delta and
-equivalence verification (`Flowtract.Gate`, `Flowtract.Inheritance`), with its own
-baseline identification and evidence binding; the comparison here feeds a page, not a
-gate.
+* the propositions: added, changed, removed;
+* the stated assumptions, the definitions, the mode, the preservation statement and the
+  observation scope;
+* the formalization record: the natural-language source text, its clauses, the links
+  between clauses and propositions or assumptions, the exclusions with their reasons,
+  the questions with their state, the positive and negative examples
+  (`record_unlisted_same`);
+* the unchanged propositions below which something differs — **transitively**: `reach`
+  follows the dependencies of the statement and of its stated assumptions to the end
+  (`unlisted_unaffected`, `Covers`);
+
+and the requirements that are not about a final table (`Diff.general`,
+`general_unlisted_unaffected`).
+
+Three rules keep the comparison from saying more than it knows:
+
+* **Unavailable is not unchanged.** If the dependencies of something reachable are not
+  available in one of the sets, the proposition is listed as `unconfirmed`, not as
+  unaffected (`impact_unconfirmed`).
+* **Nothing is paired by taking the first match.** A final table with more than one
+  requirement artifact in a set is listed as ambiguous and not compared
+  (`diff_covers_new`, `uniqueArtifact_sound`); a name in a statement that several
+  dependencies carry is shown with all of them (`resolve_sound`).
+* **"Possibly affected" is a statement about dependencies.** It is not a claim that the
+  meaning changed, and "unaffected" is not a proof that it did not: preservation of
+  meaning is what delta and equivalence verification establish, with a preservation
+  proof, for a named baseline.
 -/
 
 namespace Flowtract.Catalog
@@ -269,15 +301,25 @@ structure Project where
 
 /-! ## A statement, as shown -/
 
-/-- A reference in a statement: the name, and the library entry it leads to among the
-dependencies of the statement — `none`: shown as unresolved. -/
-structure RefView where
-  name : String
-  definition : Option Digest
+/-- Where a name in a statement leads, among the dependencies of the statement. -/
+inductive Resolution where
+  /-- No dependency has this name: shown as unresolved. -/
+  | unresolved
+  /-- Exactly one dependency has this name. -/
+  | resolved (definition : Digest)
+  /-- Several different dependencies have this name: all are shown, none is chosen. -/
+  | ambiguous (candidates : List Digest)
   deriving DecidableEq, Repr
 
-def resolve (p : Project) (d : Digest) (name : String) : Option Digest :=
-  ((p.deps d).getD []).find? fun x => (p.library x).any (·.name == name)
+structure RefView where
+  name : String
+  target : Resolution
+  deriving DecidableEq, Repr
+
+def resolve (p : Project) (d : Digest) (name : String) : Resolution :=
+  match ((p.deps d).getD []).filter fun x => (p.library x).any (·.name == name) with
+  | [] => .unresolved
+  | x :: rest => if rest.all (fun y => decide (y = x)) then .resolved x else .ambiguous (x :: rest)
 
 structure StatementView where
   digest : Digest
@@ -319,76 +361,154 @@ theorem mem_references (p : Project) (d : Digest) (e : Entry) (h : p.library d =
   simp only [statementView, h, Option.map_some, Option.getD_some, List.mem_map]
   exact ⟨_, ⟨n, hn, rfl⟩, rfl⟩
 
-/-- A resolved reference leads to a dependency of the statement that has that name. -/
+/-- **A reference is resolved only if it is unambiguous**: it leads to a dependency of
+the statement that has that name, and every dependency with that name is that one. -/
 theorem resolve_sound (p : Project) (d : Digest) (n : String) (x : Digest)
-    (h : resolve p d n = some x) :
-    (∃ ds, p.deps d = some ds ∧ x ∈ ds) ∧ ∃ e, p.library x = some e ∧ e.name = n := by
+    (h : resolve p d n = .resolved x) :
+    (∃ ds, p.deps d = some ds ∧ x ∈ ds) ∧ (∃ e, p.library x = some e ∧ e.name = n) ∧
+    ∀ y ∈ (p.deps d).getD [], (∃ e, p.library y = some e ∧ e.name = n) → y = x := by
   unfold resolve at h
-  have hm := List.mem_of_find?_eq_some h
-  have hp := List.find?_some h
-  constructor
-  · cases hd : p.deps d with
-    | none => simp [hd] at hm
-    | some ds => exact ⟨ds, rfl, by simpa [hd] using hm⟩
-  · cases hl : p.library x with
-    | none => simp [hl] at hp
-    | some e => exact ⟨e, rfl, by simpa [hl] using hp⟩
+  have hmem : ∀ y, y ∈ ((p.deps d).getD []).filter (fun x => (p.library x).any (·.name == n)) ↔
+      y ∈ (p.deps d).getD [] ∧ ∃ e, p.library y = some e ∧ e.name = n := by
+    intro y
+    simp only [List.mem_filter, and_congr_right_iff]
+    intro _
+    cases p.library y <;> simp
+  generalize ((p.deps d).getD []).filter (fun x => (p.library x).any (·.name == n)) = l
+    at h hmem
+  cases l with
+  | nil => cases h
+  | cons z rest =>
+    simp only at h
+    split at h
+    · rename_i hall
+      cases h
+      have hx := (hmem x).1 (by simp)
+      refine ⟨?_, hx.2, fun y hy he => ?_⟩
+      · cases hd : p.deps d with
+        | none => simp [hd] at hx
+        | some ds => exact ⟨ds, rfl, by simpa [hd] using hx.1⟩
+      · have := (hmem y).2 ⟨hy, he⟩
+        rcases List.mem_cons.1 this with rfl | hr
+        · rfl
+        · simpa using List.all_eq_true.1 hall y hr
+    · cases h
 
 /-! ## Results, if there are any -/
 
-/-- The verification result shown for a requirement artifact. -/
-inductive ResultView where
-  /-- No stored report: verification is shown as not performed. -/
-  | notPerformed
-  /-- The stored report is about another requirement revision: shown as such, not as the
-  result of this artifact. -/
-  | otherRevision (r : Report)
-  | current (r : Report)
+/-- What a stored verification report has to do with a requirement artifact of the
+catalog and with the implementation the catalog was generated for. -/
+inductive Relation where
+  /-- The report is about this requirement revision and this implementation. -/
+  | current
+  /-- About this requirement revision, but another implementation (an earlier or a
+  different one). -/
+  | otherImplementation
+  /-- About this requirement revision; the catalog was generated without naming an
+  implementation, so whether the report is about the present one cannot be confirmed. -/
+  | implementationUnconfirmed
+  /-- About another revision of the requirement. -/
+  | otherRequirement
   deriving DecidableEq, Repr
 
-def resultView (a : Artifact) : Option Report → ResultView
-  | none => .notPerformed
-  | some r =>
-    if r.target = a.spec.target ∧ r.reqRevision = a.spec.reqRevision then .current r
-    else .otherRevision r
+def relation (a : Artifact) (impl : Option ImplIdentity) (r : Report) : Relation :=
+  if r.reqRevision = a.spec.reqRevision then
+    match impl with
+    | none => .implementationUnconfirmed
+    | some i => if r.impl = i then .current else .otherImplementation
+  else .otherRequirement
 
-/-- What is concluded about a proposition; `none`: not performed. -/
-def ResultView.conclusion (v : ResultView) (key : String × ObligationKind) :
-    Option Conclusion :=
-  match v with
-  | .current r => (r.obligations.find? fun o => o.key == key).map (·.conclusion)
-  | _ => none
+/-- A stored report as shown on a page: always together with its relation. -/
+structure ShownResult where
+  relation : Relation
+  report : Report
+  deriving DecidableEq, Repr
 
-/-- What a data check found about an assumption; `none`: not performed. -/
-def ResultView.check (v : ResultView) (a : String × Digest) : Option CheckStatus :=
-  match v with
-  | .current r => (r.assumptions.find? fun x => x.assumption == a).map (·.status)
-  | _ => none
+/-- The results of a requirement artifact: **every** given report about its final table,
+each with its relation. The empty list is shown as "verification not performed". No
+report is picked and none is dropped. -/
+def resultsOf (a : Artifact) (impl : Option ImplIdentity) (reports : List Report) :
+    List ShownResult :=
+  (reports.filter fun r => r.target == a.spec.target).map fun r => ⟨relation a impl r, r⟩
 
-/-- **A result is shown only if it is about this artifact**: its target and its
-requirement revision. -/
-theorem current_identified (a : Artifact) (o : Option Report) (r : Report)
-    (h : resultView a o = .current r) :
-    o = some r ∧ r.target = a.spec.target ∧ r.reqRevision = a.spec.reqRevision := by
-  cases o with
-  | none => simp [resultView] at h
-  | some r' =>
-    simp only [resultView] at h
-    split at h
-    · rename_i hc
-      cases h
-      exact ⟨rfl, hc⟩
-    · cases h
+/-- What the reports conclude about a proposition, each with the relation of its report;
+empty: not performed. -/
+def conclusions (rs : List ShownResult) (key : String × ObligationKind) :
+    List (Relation × Conclusion) :=
+  rs.flatMap fun s =>
+    (s.report.obligations.filter fun o => o.key == key).map fun o => (s.relation, o.conclusion)
 
-/-- Without a current report nothing is shown as proved or confirmed. -/
-theorem no_result_without_report (a : Artifact) (o : Option Report)
-    (h : ∀ r, resultView a o ≠ .current r) (key : String × ObligationKind)
-    (x : String × Digest) :
-    (resultView a o).conclusion key = none ∧ (resultView a o).check x = none := by
-  cases hv : resultView a o with
-  | current r => exact absurd hv (h r)
-  | notPerformed => exact ⟨rfl, rfl⟩
-  | otherRevision r => exact ⟨rfl, rfl⟩
+/-- The result of a data check of an assumption, as shown: with the snapshot it was run
+on and the execution context. -/
+structure ShownCheck where
+  relation : Relation
+  status : CheckStatus
+  snapshot : Snapshot
+  context : Digest
+  deriving DecidableEq, Repr
+
+def checks (rs : List ShownResult) (a : String × Digest) : List ShownCheck :=
+  rs.flatMap fun s =>
+    (s.report.assumptions.filter fun x => x.assumption == a).map fun x =>
+      ⟨s.relation, x.status, s.report.snapshot, s.report.context⟩
+
+/-- **A result is shown as current only if it is about this requirement and this
+implementation**: the report is one of those given, its final table and requirement
+revision are those of the artifact, and its implementation identity is the one the
+catalog was generated for. -/
+theorem current_identified (a : Artifact) (impl : Option ImplIdentity) (reports : List Report)
+    (s : ShownResult) (hs : s ∈ resultsOf a impl reports) (hc : s.relation = .current) :
+    s.report ∈ reports ∧ s.report.target = a.spec.target ∧
+    s.report.reqRevision = a.spec.reqRevision ∧ impl = some s.report.impl := by
+  simp only [resultsOf, List.mem_map, List.mem_filter, beq_iff_eq] at hs
+  obtain ⟨r, ⟨hr, ht⟩, rfl⟩ := hs
+  simp only [relation] at hc
+  refine ⟨hr, ht, ?_⟩
+  by_cases hq : r.reqRevision = a.spec.reqRevision
+  · refine ⟨hq, ?_⟩
+    cases impl with
+    | none => simp [hq] at hc
+    | some i =>
+      by_cases hi : r.impl = i
+      · rw [hi]
+      · simp [hq, hi] at hc
+  · simp [hq] at hc
+
+/-- **Without a named implementation nothing is shown as current.** -/
+theorem no_current_without_implementation (a : Artifact) (reports : List Report)
+    (s : ShownResult) (hs : s ∈ resultsOf a none reports) : s.relation ≠ .current := by
+  intro hc
+  have := (current_identified a none reports s hs hc).2.2.2
+  cases this
+
+/-- **Every report about the final table is shown**, whatever its relation. -/
+theorem report_shown (a : Artifact) (impl : Option ImplIdentity) (reports : List Report)
+    (r : Report) (hr : r ∈ reports) (ht : r.target = a.spec.target) :
+    ⟨relation a impl r, r⟩ ∈ resultsOf a impl reports := by
+  simp only [resultsOf, List.mem_map, List.mem_filter, beq_iff_eq]
+  exact ⟨r, ⟨hr, ht⟩, rfl⟩
+
+/-- **A conclusion carries the relation of its report**: what a report about another
+implementation or another requirement revision says is never shown under another
+relation. -/
+theorem conclusion_from_report (rs : List ShownResult) (key : String × ObligationKind)
+    (x : Relation × Conclusion) (hx : x ∈ conclusions rs key) :
+    ∃ s ∈ rs, x.1 = s.relation ∧ ∃ o ∈ s.report.obligations, o.key = key ∧
+      x.2 = o.conclusion := by
+  simp only [conclusions, List.mem_flatMap, List.mem_map, List.mem_filter, beq_iff_eq] at hx
+  obtain ⟨s, hs, o, ⟨ho, hk⟩, rfl⟩ := hx
+  exact ⟨s, hs, rfl, o, ho, hk, rfl⟩
+
+/-- **A data check is shown with its snapshot and its execution context** — those of the
+report it comes from — and with the relation of that report. -/
+theorem check_from_report (rs : List ShownResult) (a : String × Digest) (x : ShownCheck)
+    (hx : x ∈ checks rs a) :
+    ∃ s ∈ rs, x.relation = s.relation ∧ x.snapshot = s.report.snapshot ∧
+      x.context = s.report.context ∧
+      ∃ row ∈ s.report.assumptions, row.assumption = a ∧ x.status = row.status := by
+  simp only [checks, List.mem_flatMap, List.mem_map, List.mem_filter, beq_iff_eq] at hx
+  obtain ⟨s, hs, row, ⟨hrow, ha⟩, rfl⟩ := hx
+  exact ⟨s, hs, rfl, rfl, rfl, row, hrow, ha, rfl⟩
 
 /-! ## Pages -/
 
@@ -409,142 +529,495 @@ structure Page where
   guaranteed (`Review.Canonical`). -/
   view : Canonical
   statements : List StatementView
-  result : ResultView
+  /-- Empty: verification not performed. -/
+  results : List ShownResult
   deriving DecidableEq, Repr
 
-def page (p : Project) (results : String → Option Report) (a : Artifact) : Page :=
+def page (p : Project) (reports : List Report) (impl : String → Option ImplIdentity)
+    (a : Artifact) : Page :=
   { group := a.group
     view := canonicalOf a.spec a.record
     statements := (statementDigests a).map (statementView p)
-    result := resultView a (results a.spec.target) }
+    results := resultsOf a (impl a.spec.target) reports }
 
 structure GeneralPage where
   item : GeneralItem
   statements : List StatementView
   deriving DecidableEq, Repr
 
-/-! ## Comparison of two requirement sets -/
+/-! ## Final tables named more than once -/
 
-/-- What a requirement rests on, as far as it can be read off the artifacts: its
-statement and its stated assumptions, each with its dependencies. -/
-def basis (p : Project) (s : SpecIdentity) (e : PropSpec) :
-    List (String × Digest × Option (List Digest)) :=
-  (("", e.statement) :: s.statedFor e).map fun x => (x.1, x.2, p.deps x.2)
+def artifactsOf (p : Project) (t : String) : List Artifact :=
+  p.artifacts.filter fun a => a.spec.target == t
+
+/-- The requirement artifact of a final table, if the set has exactly one. -/
+def uniqueArtifact (p : Project) (t : String) : Option Artifact :=
+  match artifactsOf p t with
+  | [a] => some a
+  | _ => none
+
+/-- Final tables that have more than one requirement artifact in the set. They are
+shown as such; no artifact is taken to be "the" one. -/
+def duplicateTargets (p : Project) : List String :=
+  (p.artifacts.map (·.spec.target)).filter fun t => decide (1 < (artifactsOf p t).length)
+
+theorem uniqueArtifact_sound (p : Project) (t : String) (a : Artifact)
+    (h : uniqueArtifact p t = some a) :
+    a ∈ p.artifacts ∧ a.spec.target = t ∧
+    ∀ a' ∈ p.artifacts, a'.spec.target = t → a' = a := by
+  unfold uniqueArtifact at h
+  have hmem : ∀ x, x ∈ artifactsOf p t ↔ x ∈ p.artifacts ∧ x.spec.target = t := by
+    intro x
+    simp [artifactsOf]
+  generalize artifactsOf p t = l at h hmem
+  match l, h with
+  | [x], h =>
+    cases h
+    have := (hmem a).1 (by simp)
+    exact ⟨this.1, this.2, fun a' ha' ht => by simpa using (hmem a').2 ⟨ha', ht⟩⟩
+
+/-! ## Comparison of two requirement sets
+
+The comparison is of two sets of requirement artifacts that are **given**; Flowtract
+keeps no earlier version. It is a comparison of what is written — texts, statements,
+dependencies — and decides nothing about meaning. -/
+
+/-- What was added to and removed from a list. An item that changed is in both. -/
+structure Change (α : Type) where
+  added : List α
+  removed : List α
+  deriving DecidableEq, Repr
+
+def change {α : Type} [DecidableEq α] (old new : List α) : Change α :=
+  ⟨new.filter fun x => !old.contains x, old.filter fun x => !new.contains x⟩
+
+theorem mem_change_added {α : Type} [DecidableEq α] (old new : List α) (x : α) :
+    x ∈ (change old new).added ↔ x ∈ new ∧ x ∉ old := by
+  simp [change]
+
+theorem mem_change_removed {α : Type} [DecidableEq α] (old new : List α) (x : α) :
+    x ∈ (change old new).removed ↔ x ∈ old ∧ x ∉ new := by
+  simp [change]
+
+/-- **Nothing listed means the same items**, in both directions. -/
+theorem change_empty_iff {α : Type} [DecidableEq α] (old new : List α) :
+    (change old new).added = [] ∧ (change old new).removed = [] ↔ ∀ x, x ∈ old ↔ x ∈ new := by
+  simp only [List.eq_nil_iff_forall_not_mem, mem_change_added, mem_change_removed, not_and,
+    Decidable.not_not]
+  exact ⟨fun h x => ⟨h.2 x, h.1 x⟩, fun h => ⟨fun x => (h x).2, fun x => (h x).1⟩⟩
+
+/-- Old and new value, if they differ. -/
+def differing {α : Type} [DecidableEq α] (old new : α) : Option (α × α) :=
+  if old = new then none else some (old, new)
+
+theorem differing_none_iff {α : Type} [DecidableEq α] (old new : α) :
+    differing old new = none ↔ old = new := by
+  unfold differing
+  split <;> simp [*]
+
+/-! ### Dependencies, transitively -/
+
+/-- Everything reachable from `work` along the dependencies, each entry with its
+dependencies. `none`: the dependencies of something reachable are **not available**, or
+the bound was reached (which also covers cyclic input). -/
+def reach (deps : Digest → Option (List Digest)) :
+    Nat → List Digest → List (Digest × List Digest) → Option (List (Digest × List Digest))
+  | _, [], acc => some acc
+  | 0, _ :: _, _ => none
+  | n + 1, d :: rest, acc =>
+    if acc.any (fun x => decide (x.1 = d)) then reach deps n rest acc
+    else
+      match deps d with
+      | none => none
+      | some ds => reach deps n (ds ++ rest) (acc ++ [(d, ds)])
+
+theorem reach_spec (deps : Digest → Option (List Digest)) :
+    ∀ (n : Nat) (work : List Digest) (acc r : List (Digest × List Digest)),
+      reach deps n work acc = some r →
+      (∀ x ∈ acc, x ∈ r) ∧ (∀ w ∈ work, ∃ z ∈ r, z.1 = w) ∧
+      ((∀ x ∈ acc, deps x.1 = some x.2) → ∀ x ∈ r, deps x.1 = some x.2) ∧
+      ((∀ x ∈ acc, ∀ y ∈ x.2, y ∈ work ∨ ∃ z ∈ acc, z.1 = y) →
+        ∀ x ∈ r, ∀ y ∈ x.2, ∃ z ∈ r, z.1 = y) := by
+  intro n
+  induction n with
+  | zero =>
+    intro work acc r h
+    cases work with
+    | nil =>
+      simp only [reach, Option.some.injEq] at h
+      subst h
+      exact ⟨fun _ hx => hx, by simp, fun h => h, fun h x hx y hy => by simpa using h x hx y hy⟩
+    | cons d rest => simp [reach] at h
+  | succ n ih =>
+    intro work acc r h
+    cases work with
+    | nil =>
+      simp only [reach, Option.some.injEq] at h
+      subst h
+      exact ⟨fun _ hx => hx, by simp, fun h => h, fun h x hx y hy => by simpa using h x hx y hy⟩
+    | cons d rest =>
+      simp only [reach] at h
+      by_cases hv : acc.any (fun x => decide (x.1 = d)) = true
+      · simp only [hv, ite_true] at h
+        obtain ⟨hA, hB, hC, hD⟩ := ih rest acc r h
+        obtain ⟨v, hvm, hvd⟩ : ∃ v ∈ acc, v.1 = d := by simpa using hv
+        refine ⟨hA, fun w hw => ?_, hC, fun hcl => hD fun x hx y hy => ?_⟩
+        · rcases List.mem_cons.1 hw with rfl | hw
+          · exact ⟨v, hA v hvm, hvd⟩
+          · exact hB w hw
+        · rcases hcl x hx y hy with hw | hz
+          · rcases List.mem_cons.1 hw with rfl | hw
+            · exact Or.inr ⟨v, hvm, hvd⟩
+            · exact Or.inl hw
+          · exact Or.inr hz
+      · simp only [hv, Bool.false_eq_true, ite_false] at h
+        cases hd : deps d with
+        | none => simp [hd] at h
+        | some ds =>
+          simp only [hd] at h
+          obtain ⟨hA, hB, hC, hD⟩ := ih (ds ++ rest) (acc ++ [(d, ds)]) r h
+          refine ⟨fun x hx => hA x (List.mem_append_left _ hx), fun w hw => ?_,
+            fun hs => hC fun x hx => ?_, fun hcl => hD fun x hx y hy => ?_⟩
+          · rcases List.mem_cons.1 hw with rfl | hw
+            · exact ⟨(w, ds), hA _ (by simp), rfl⟩
+            · exact hB w (List.mem_append_right _ hw)
+          · rcases List.mem_append.1 hx with hx | hx
+            · exact hs x hx
+            · simp only [List.mem_singleton] at hx
+              subst hx
+              exact hd
+          · rcases List.mem_append.1 hx with hx | hx
+            · rcases hcl x hx y hy with hw | ⟨z, hz, hzy⟩
+              · rcases List.mem_cons.1 hw with rfl | hw
+                · exact Or.inr ⟨(y, ds), by simp, rfl⟩
+                · exact Or.inl (List.mem_append_right _ hw)
+              · exact Or.inr ⟨z, List.mem_append_left _ hz, hzy⟩
+            · simp only [List.mem_singleton] at hx
+              subst hx
+              exact Or.inl (List.mem_append_left _ hy)
+
+/-- What `reach` gives is the dependency graph below the roots: it contains the roots,
+every entry carries its dependencies, and it is closed under dependencies. -/
+structure Covers (deps : Digest → Option (List Digest)) (roots : List Digest)
+    (r : List (Digest × List Digest)) : Prop where
+  roots : ∀ w ∈ roots, ∃ z ∈ r, z.1 = w
+  edges : ∀ x ∈ r, deps x.1 = some x.2
+  closed : ∀ x ∈ r, ∀ y ∈ x.2, ∃ z ∈ r, z.1 = y
+
+theorem reach_covers (deps : Digest → Option (List Digest)) (n : Nat) (roots : List Digest)
+    (r : List (Digest × List Digest)) (h : reach deps n roots [] = some r) :
+    Covers deps roots r := by
+  obtain ⟨_, hB, hC, hD⟩ := reach_spec deps n roots [] r h
+  exact ⟨hB, hC (by simp), hD (by simp)⟩
+
+/-- Whether something unchanged may be affected by a change below it. -/
+inductive Impact where
+  /-- The same roots and, transitively, the same dependencies in both sets. -/
+  | unaffected
+  /-- Something it depends on, directly or transitively, differs. A statement about
+  dependencies, not about meaning. -/
+  | possiblyAffected
+  /-- Dependency information is not available for one of the sets: **not** shown as
+  unchanged. -/
+  | unconfirmed
+  deriving DecidableEq, Repr
+
+def impact (limit : Nat) (po pn : Project) (ro rn : List Digest) : Impact :=
+  match reach po.deps limit ro [], reach pn.deps limit rn [] with
+  | some x, some y => if ro = rn ∧ x = y then .unaffected else .possiblyAffected
+  | _, _ => .unconfirmed
+
+/-- **"Unaffected" means the same dependencies, transitively**: one dependency graph
+below the roots that is the graph of both sets. -/
+theorem unaffected_same_dependencies (limit : Nat) (po pn : Project) (ro rn : List Digest)
+    (h : impact limit po pn ro rn = .unaffected) :
+    ro = rn ∧ ∃ r, Covers po.deps ro r ∧ Covers pn.deps ro r := by
+  unfold impact at h
+  cases ho : reach po.deps limit ro [] with
+  | none => simp [ho] at h
+  | some x =>
+    cases hn : reach pn.deps limit rn [] with
+    | none => simp [ho, hn] at h
+    | some y =>
+      simp only [ho, hn] at h
+      by_cases hc : ro = rn ∧ x = y
+      · obtain ⟨rfl, rfl⟩ := hc
+        exact ⟨rfl, x, reach_covers _ _ _ _ ho, reach_covers _ _ _ _ hn⟩
+      · simp [hc] at h
+
+/-- **Missing dependency information is never "unchanged"**: if the dependencies below
+the roots cannot be determined in one of the sets, the impact is unconfirmed. -/
+theorem impact_unconfirmed (limit : Nat) (po pn : Project) (ro rn : List Digest)
+    (h : reach po.deps limit ro [] = none ∨ reach pn.deps limit rn [] = none) :
+    impact limit po pn ro rn = .unconfirmed := by
+  unfold impact
+  rcases h with h | h
+  · simp [h]
+  · cases reach po.deps limit ro [] <;> simp [h]
+
+/-- The Lean texts a proposition rests on: its statement and its stated assumptions. -/
+def roots (s : SpecIdentity) (e : PropSpec) : List Digest :=
+  e.statement :: (s.statedFor e).map (·.2)
+
+def propImpact (limit : Nat) (po : Project) (a : Artifact) (pn : Project) (b : Artifact)
+    (e : PropSpec) : Impact :=
+  if a.spec.statedFor e = b.spec.statedFor e then
+    impact limit po pn (roots a.spec e) (roots b.spec e)
+  else .possiblyAffected
+
+/-! ### One final table -/
 
 structure TargetDiff where
   target : String
   added : List PropSpec
   changed : List PropSpec
   removed : List PropSpec
-  assumptionsAdded : AssumptionSet
-  assumptionsRemoved : AssumptionSet
-  /-- Definitions of the record that are new or have a new content. -/
-  definitionsAdded : List Digest
-  /-- Definitions of the record that are gone or had another content. -/
-  definitionsRemoved : List Digest
-  /-- Unchanged entries whose basis is not the same: possibly affected. This is a
-  statement about dependencies, not about meaning. -/
+  assumptions : Change (String × Digest)
+  /-- Definitions of the record. -/
+  definitions : Change Digest
+  /-- The natural-language source text, old and new, if it differs. -/
+  source : Option (String × String)
+  clauses : Change Clause
+  /-- Which clause is formalized by which proposition or assumption. -/
+  links : Change Link
+  /-- Exclusions with their reasons: a changed reason is a removed and an added one. -/
+  exclusions : Change Exclusion
+  /-- Questions with their state: a decided question is a removed and an added one. -/
+  questions : Change Question
+  /-- Positive and negative examples. -/
+  examples : Change Example
+  mode : Option (Mode × Mode)
+  preservationStatement : Option (Option Digest × Option Digest)
+  observationScope : Option (Option Digest × Option Digest)
+  /-- Unchanged propositions below which something differs. -/
   affected : List PropSpec
+  /-- Unchanged propositions whose dependencies cannot be compared. -/
+  unconfirmed : List PropSpec
   deriving DecidableEq, Repr
 
-def targetDiff (po : Project) (a : Artifact) (pn : Project) (b : Artifact) : TargetDiff :=
+def targetDiff (limit : Nat) (po : Project) (a : Artifact) (pn : Project) (b : Artifact) :
+    TargetDiff :=
   { target := b.spec.target
     added := Repository.added a.spec.propositions b.spec.propositions
     changed := Repository.changed a.spec.propositions b.spec.propositions
     removed := Repository.removed a.spec.propositions b.spec.propositions
-    assumptionsAdded := b.spec.allAssumptions.filter fun x => !a.spec.allAssumptions.contains x
-    assumptionsRemoved := a.spec.allAssumptions.filter fun x => !b.spec.allAssumptions.contains x
-    definitionsAdded := b.record.definitions.filter fun d => !a.record.definitions.contains d
-    definitionsRemoved := a.record.definitions.filter fun d => !b.record.definitions.contains d
+    assumptions := change a.spec.allAssumptions b.spec.allAssumptions
+    definitions := change a.record.definitions b.record.definitions
+    source := differing a.record.source b.record.source
+    clauses := change a.record.clauses b.record.clauses
+    links := change a.record.links b.record.links
+    exclusions := change a.record.exclusions b.record.exclusions
+    questions := change a.record.questions b.record.questions
+    examples := change a.record.examples b.record.examples
+    mode := differing a.spec.mode b.spec.mode
+    preservationStatement := differing a.spec.preservationStatement b.spec.preservationStatement
+    observationScope := differing a.spec.observationScope b.spec.observationScope
     affected := b.spec.propositions.filter fun e =>
-      a.spec.propositions.contains e && decide (basis po a.spec e ≠ basis pn b.spec e) }
+      a.spec.propositions.contains e && propImpact limit po a pn b e == .possiblyAffected
+    unconfirmed := b.spec.propositions.filter fun e =>
+      a.spec.propositions.contains e && propImpact limit po a pn b e == .unconfirmed }
+
+/-- **A proposition that is in no list is unchanged and rests on the same things**: it
+is in both sets with the same statement, the same stated assumptions and — transitively
+— the same dependencies. -/
+theorem unlisted_unaffected (limit : Nat) (po : Project) (a : Artifact) (pn : Project)
+    (b : Artifact) (e : PropSpec) (he : e ∈ b.spec.propositions)
+    (hadd : e ∉ (targetDiff limit po a pn b).added)
+    (hch : e ∉ (targetDiff limit po a pn b).changed)
+    (haff : e ∉ (targetDiff limit po a pn b).affected)
+    (hun : e ∉ (targetDiff limit po a pn b).unconfirmed) :
+    e ∈ a.spec.propositions ∧ a.spec.statedFor e = b.spec.statedFor e ∧
+    ∃ r, Covers po.deps (roots a.spec e) r ∧ Covers pn.deps (roots a.spec e) r := by
+  have hold : e ∈ a.spec.propositions := by
+    rcases Repository.new_classified a.spec.propositions b.spec.propositions e he with h | h | h
+    · exact h
+    · exact absurd h hadd
+    · exact absurd h hch
+  simp only [targetDiff, List.mem_filter, he, true_and, Bool.and_eq_true, List.contains_iff_mem,
+    hold, beq_iff_eq] at haff hun
+  have hi : propImpact limit po a pn b e = .unaffected := by
+    cases h : propImpact limit po a pn b e
+    · rfl
+    · exact absurd h haff
+    · exact absurd h hun
+  unfold propImpact at hi
+  by_cases hs : a.spec.statedFor e = b.spec.statedFor e
+  · simp only [hs, ite_true] at hi
+    exact ⟨hold, hs, (unaffected_same_dependencies _ _ _ _ _ hi).2⟩
+  · simp [hs] at hi
+
+/-- Every requirement that disappeared is listed: nothing is dropped silently. -/
+theorem removed_listed (limit : Nat) (po : Project) (a : Artifact) (pn : Project)
+    (b : Artifact) (e : PropSpec) (he : e ∈ a.spec.propositions) :
+    (∃ n ∈ b.spec.propositions, n.key = e.key) ∨ e ∈ (targetDiff limit po a pn b).removed :=
+  Repository.old_classified _ _ e he
+
+/-- **The record is compared in full**: with nothing listed for the record, the two
+records have the same source text and the same clauses, links, exclusions, questions,
+examples and definitions. -/
+theorem record_unlisted_same (limit : Nat) (po : Project) (a : Artifact) (pn : Project)
+    (b : Artifact) (hs : (targetDiff limit po a pn b).source = none)
+    (h1 : (targetDiff limit po a pn b).clauses = ⟨[], []⟩)
+    (h2 : (targetDiff limit po a pn b).links = ⟨[], []⟩)
+    (h3 : (targetDiff limit po a pn b).exclusions = ⟨[], []⟩)
+    (h4 : (targetDiff limit po a pn b).questions = ⟨[], []⟩)
+    (h5 : (targetDiff limit po a pn b).examples = ⟨[], []⟩)
+    (h6 : (targetDiff limit po a pn b).definitions = ⟨[], []⟩) :
+    a.record.source = b.record.source ∧
+    (∀ x, x ∈ a.record.clauses ↔ x ∈ b.record.clauses) ∧
+    (∀ x, x ∈ a.record.links ↔ x ∈ b.record.links) ∧
+    (∀ x, x ∈ a.record.exclusions ↔ x ∈ b.record.exclusions) ∧
+    (∀ x, x ∈ a.record.questions ↔ x ∈ b.record.questions) ∧
+    (∀ x, x ∈ a.record.examples ↔ x ∈ b.record.examples) ∧
+    (∀ x, x ∈ a.record.definitions ↔ x ∈ b.record.definitions) := by
+  have key : ∀ {α : Type} [DecidableEq α] (old new : List α),
+      change old new = ⟨[], []⟩ → ∀ x, x ∈ old ↔ x ∈ new := by
+    intro α _ old new h
+    exact (change_empty_iff old new).1 ⟨congrArg Change.added h, congrArg Change.removed h⟩
+  exact ⟨(differing_none_iff _ _).1 hs, key _ _ h1, key _ _ h2, key _ _ h3, key _ _ h4,
+    key _ _ h5, key _ _ h6⟩
+
+/-! ### The two sets -/
 
 structure Diff where
   /-- Final tables that have requirements only in the new set. -/
   targetsAdded : List String
   /-- Final tables that have requirements only in the old set. -/
   targetsRemoved : List String
+  /-- Final tables with more than one requirement artifact in one of the sets: **not
+  compared**, because which artifact to compare is not determined. -/
+  ambiguousTargets : List String
   targets : List TargetDiff
+  /-- Requirements that are not about a final table. A changed one is in both lists. -/
+  general : Change GeneralItem
+  /-- Unchanged general requirements below which something differs. -/
+  generalAffected : List GeneralItem
+  /-- Unchanged general requirements whose dependencies cannot be compared. -/
+  generalUnconfirmed : List GeneralItem
   deriving DecidableEq, Repr
 
-def findTarget (p : Project) (t : String) : Option Artifact :=
-  p.artifacts.find? fun a => a.spec.target == t
+def generalImpact (limit : Nat) (old new : Project) (g : GeneralItem) : Impact :=
+  impact limit old new g.statements g.statements
 
 /-- **Comparison of two given sets of requirement artifacts.** -/
-def diff (old new : Project) : Diff :=
+def diff (limit : Nat) (old new : Project) : Diff :=
   { targetsAdded :=
-      (new.artifacts.filter fun b => (findTarget old b.spec.target).isNone).map (·.spec.target)
+      (new.artifacts.filter fun b => (artifactsOf old b.spec.target).isEmpty).map (·.spec.target)
     targetsRemoved :=
-      (old.artifacts.filter fun a => (findTarget new a.spec.target).isNone).map (·.spec.target)
+      (old.artifacts.filter fun a => (artifactsOf new a.spec.target).isEmpty).map (·.spec.target)
+    ambiguousTargets := duplicateTargets old ++ duplicateTargets new
     targets := new.artifacts.filterMap fun b =>
-      (findTarget old b.spec.target).map fun a => targetDiff old a new b }
+      match uniqueArtifact old b.spec.target, uniqueArtifact new b.spec.target with
+      | some a, some b' => some (targetDiff limit old a new b')
+      | _, _ => none
+    general := change old.general new.general
+    generalAffected := new.general.filter fun g =>
+      old.general.contains g && generalImpact limit old new g == .possiblyAffected
+    generalUnconfirmed := new.general.filter fun g =>
+      old.general.contains g && generalImpact limit old new g == .unconfirmed }
 
-/-- **A requirement that is in no list rests on the same basis in both sets**: the same
-statement, the same stated assumptions, and the same dependencies of each. -/
-theorem unlisted_same_basis (po : Project) (a : Artifact) (pn : Project) (b : Artifact)
-    (e : PropSpec) (he : e ∈ b.spec.propositions)
-    (hadd : e ∉ (targetDiff po a pn b).added) (hch : e ∉ (targetDiff po a pn b).changed)
-    (haff : e ∉ (targetDiff po a pn b).affected) :
-    e ∈ a.spec.propositions ∧ basis po a.spec e = basis pn b.spec e := by
-  have hold : e ∈ a.spec.propositions := by
-    rcases Repository.new_classified a.spec.propositions b.spec.propositions e he with h | h | h
-    · exact h
-    · exact absurd h hadd
-    · exact absurd h hch
-  refine ⟨hold, ?_⟩
-  simp only [targetDiff, List.mem_filter, he, true_and, Bool.and_eq_true, List.contains_iff_mem,
-    hold, decide_eq_true_eq, ne_eq, Decidable.not_not] at haff
-  exact haff
-
-/-- Every requirement that disappeared is listed: nothing is dropped silently. -/
-theorem removed_listed (po : Project) (a : Artifact) (pn : Project) (b : Artifact)
-    (e : PropSpec) (he : e ∈ a.spec.propositions) :
-    (∃ n ∈ b.spec.propositions, n.key = e.key) ∨ e ∈ (targetDiff po a pn b).removed :=
-  Repository.old_classified _ _ e he
-
-/-- Every final table of the new set is accounted for: new, or compared. -/
-theorem diff_covers_new (old new : Project) (b : Artifact) (hb : b ∈ new.artifacts) :
-    b.spec.target ∈ (diff old new).targetsAdded ∨
-    ∃ a, findTarget old b.spec.target = some a ∧ targetDiff old a new b ∈ (diff old new).targets := by
-  cases h : findTarget old b.spec.target with
-  | none =>
+/-- **Every final table of the new set is accounted for**: new, compared with the one
+artifact of the old set, or listed as ambiguous. Nothing is paired by position or by
+taking the first match. -/
+theorem diff_covers_new (limit : Nat) (old new : Project) (b : Artifact)
+    (hb : b ∈ new.artifacts) :
+    b.spec.target ∈ (diff limit old new).targetsAdded ∨
+    b.spec.target ∈ (diff limit old new).ambiguousTargets ∨
+    ∃ a, uniqueArtifact old b.spec.target = some a ∧
+      targetDiff limit old a new b ∈ (diff limit old new).targets := by
+  have hbn : b ∈ artifactsOf new b.spec.target := by simp [artifactsOf, hb]
+  cases ho : artifactsOf old b.spec.target with
+  | nil =>
     refine Or.inl ?_
     simp only [diff, List.mem_map, List.mem_filter]
-    exact ⟨b, ⟨hb, by simp [h]⟩, rfl⟩
-  | some a =>
-    refine Or.inr ⟨a, rfl, ?_⟩
-    simp only [diff, List.mem_filterMap]
-    exact ⟨b, hb, by simp [h]⟩
+    exact ⟨b, ⟨hb, by simp [ho]⟩, rfl⟩
+  | cons a rest =>
+    have hao : a ∈ artifactsOf old b.spec.target := by simp [ho]
+    simp only [artifactsOf, List.mem_filter, beq_iff_eq] at hao
+    cases rest with
+    | cons a' rest' =>
+      refine Or.inr (Or.inl ?_)
+      simp only [diff, duplicateTargets, List.mem_append, List.mem_filter, List.mem_map,
+        decide_eq_true_eq]
+      exact Or.inl ⟨⟨a, hao.1, hao.2⟩, by simp [ho]⟩
+    | nil =>
+      cases hn : artifactsOf new b.spec.target with
+      | nil => rw [hn] at hbn; cases hbn
+      | cons b' rest =>
+        cases rest with
+        | cons b'' rest' =>
+          refine Or.inr (Or.inl ?_)
+          simp only [diff, duplicateTargets, List.mem_append, List.mem_filter, List.mem_map,
+            decide_eq_true_eq]
+          exact Or.inr ⟨⟨b, hb, rfl⟩, by simp [hn]⟩
+        | nil =>
+          have hbb : b' = b := by
+            rw [hn] at hbn
+            exact (List.mem_singleton.1 hbn).symm
+          subst hbb
+          refine Or.inr (Or.inr ⟨a, by simp [uniqueArtifact, ho], ?_⟩)
+          simp only [diff, List.mem_filterMap]
+          exact ⟨b', hb, by simp [uniqueArtifact, ho, hn]⟩
 
 /-- Every final table of the old set that has no requirements any more is listed. -/
-theorem diff_covers_removed (old new : Project) (a : Artifact) (ha : a ∈ old.artifacts)
-    (h : findTarget new a.spec.target = none) : a.spec.target ∈ (diff old new).targetsRemoved := by
+theorem diff_covers_removed (limit : Nat) (old new : Project) (a : Artifact)
+    (ha : a ∈ old.artifacts) (h : artifactsOf new a.spec.target = []) :
+    a.spec.target ∈ (diff limit old new).targetsRemoved := by
   simp only [diff, List.mem_map, List.mem_filter]
   exact ⟨a, ⟨ha, by simp [h]⟩, rfl⟩
+
+/-- **General requirements are compared too**: one that is in neither list of the change
+nor affected nor unconfirmed is in both sets, word for word, with — transitively — the
+same dependencies of its statements. -/
+theorem general_unlisted_unaffected (limit : Nat) (old new : Project) (g : GeneralItem)
+    (hg : g ∈ new.general) (hadd : g ∉ (diff limit old new).general.added)
+    (haff : g ∉ (diff limit old new).generalAffected)
+    (hun : g ∉ (diff limit old new).generalUnconfirmed) :
+    g ∈ old.general ∧ ∃ r, Covers old.deps g.statements r ∧ Covers new.deps g.statements r := by
+  have hold : g ∈ old.general := by
+    simp only [diff, mem_change_added, hg, true_and, Decidable.not_not] at hadd
+    exact hadd
+  simp only [diff, List.mem_filter, hg, true_and, Bool.and_eq_true, List.contains_iff_mem,
+    hold, beq_iff_eq] at haff hun
+  have hi : generalImpact limit old new g = .unaffected := by
+    cases h : generalImpact limit old new g
+    · rfl
+    · exact absurd h haff
+    · exact absurd h hun
+  exact ⟨hold, (unaffected_same_dependencies _ _ _ _ _ hi).2⟩
 
 /-! ## The catalog -/
 
 structure Catalog where
   pages : List Page
   general : List GeneralPage
+  /-- Final tables with more than one requirement artifact: shown as a warning. -/
+  duplicateTargets : List String
   /-- The comparison — only if a second set of requirement artifacts was named. -/
   diff : Option Diff
   deriving DecidableEq, Repr
 
-/-- **The requirement catalog of a project.** -/
-def catalog (p : Project) (results : String → Option Report) (baseline : Option Project) :
-    Catalog :=
-  { pages := p.artifacts.map (page p results)
+/-- **The requirement catalog of a project.** `reports`: the stored verification reports
+that were given, possibly none. `impl`: the identity of the present implementation of a
+final table, if the catalog is generated for one. `baseline`: a second set of
+requirement artifacts to compare with, if one was named. `limit`: the bound of the
+dependency traversal of the comparison. -/
+def catalog (limit : Nat) (p : Project) (reports : List Report)
+    (impl : String → Option ImplIdentity) (baseline : Option Project) : Catalog :=
+  { pages := p.artifacts.map (page p reports impl)
     general := p.general.map fun g => ⟨g, g.statements.map (statementView p)⟩
-    diff := baseline.map fun old => diff old p }
+    duplicateTargets := duplicateTargets p
+    diff := baseline.map fun old => diff limit old p }
 
-/-- **The catalog needs no proof**: what it shows of the requirements does not depend on
-verification results, and without reports every result is "not performed". -/
-theorem catalog_without_results (p : Project) (results : String → Option Report)
-    (baseline : Option Project) :
-    (catalog p results baseline).pages.map (fun x => (x.group, x.view, x.statements)) =
-      (catalog p (fun _ => none) baseline).pages.map (fun x => (x.group, x.view, x.statements)) ∧
-    ∀ x ∈ (catalog p (fun _ => none) baseline).pages, x.result = .notPerformed := by
+/-- **The catalog needs no proof and no implementation**: what it shows of the
+requirements depends neither on verification reports nor on an implementation, and
+without reports every result is "not performed". -/
+theorem catalog_without_results (limit : Nat) (p : Project) (reports : List Report)
+    (impl : String → Option ImplIdentity) (baseline : Option Project) :
+    (catalog limit p reports impl baseline).pages.map (fun x => (x.group, x.view, x.statements)) =
+      (catalog limit p [] (fun _ => none) baseline).pages.map
+        (fun x => (x.group, x.view, x.statements)) ∧
+    ∀ x ∈ (catalog limit p [] impl baseline).pages, x.results = [] := by
   refine ⟨by simp [catalog, page, Function.comp_def], ?_⟩
   simp only [catalog, List.mem_map]
   rintro x ⟨a, _, rfl⟩
@@ -552,26 +1025,30 @@ theorem catalog_without_results (p : Project) (results : String → Option Repor
 
 /-- **Without a second set there is no comparison**; with one, it is the comparison of
 exactly the two sets given. -/
-theorem catalog_without_baseline (p : Project) (results : String → Option Report)
-    (old : Project) :
-    (catalog p results none).diff = none ∧
-    (catalog p results (some old)).diff = some (diff old p) ∧
-    (catalog p results (some old)).pages = (catalog p results none).pages :=
+theorem catalog_without_baseline (limit : Nat) (p : Project) (reports : List Report)
+    (impl : String → Option ImplIdentity) (old : Project) :
+    (catalog limit p reports impl none).diff = none ∧
+    (catalog limit p reports impl (some old)).diff = some (diff limit old p) ∧
+    (catalog limit p reports impl (some old)).pages = (catalog limit p reports impl none).pages :=
   ⟨rfl, rfl, rfl⟩
 
 /-- **Every requirement artifact has its page, and the page identifies it**: it carries
-the artifact in full, so no two artifacts share a page. -/
-theorem page_of_artifact (p : Project) (results : String → Option Report)
-    (baseline : Option Project) (a : Artifact) (ha : a ∈ p.artifacts) :
-    ∃ x ∈ (catalog p results baseline).pages,
-      x.view.spec = a.spec ∧ x.view.record = a.record ∧ x.group = a.group := by
+the artifact in full, so no two artifacts share a page — also when two artifacts name
+the same final table. -/
+theorem page_of_artifact (limit : Nat) (p : Project) (reports : List Report)
+    (impl : String → Option ImplIdentity) (baseline : Option Project) (a : Artifact)
+    (ha : a ∈ p.artifacts) :
+    ∃ x ∈ (catalog limit p reports impl baseline).pages,
+      x.view.spec = a.spec ∧ x.view.record = a.record ∧ x.group = a.group ∧
+      x.results = resultsOf a (impl a.spec.target) reports := by
   simp only [catalog, List.mem_map]
-  exact ⟨_, ⟨a, ha, rfl⟩, rfl, rfl, rfl⟩
+  exact ⟨_, ⟨a, ha, rfl⟩, rfl, rfl, rfl, rfl⟩
 
 /-- Every Lean text of an artifact is on its page. -/
-theorem statement_on_page (p : Project) (results : String → Option Report) (a : Artifact)
-    (d : Digest) (hd : d ∈ statementDigests a) :
-    statementView p d ∈ (page p results a).statements := by
+theorem statement_on_page (p : Project) (reports : List Report)
+    (impl : String → Option ImplIdentity) (a : Artifact) (d : Digest)
+    (hd : d ∈ statementDigests a) :
+    statementView p d ∈ (page p reports impl a).statements := by
   simp only [page, List.mem_map]
   exact ⟨d, hd, rfl⟩
 
@@ -593,43 +1070,52 @@ def Catalog.dependencies (c : Catalog) : List (String × Digest × Digest) :=
   c.pages.flatMap fun x => x.statements.flatMap fun s =>
     (s.dependencies.getD []).map fun d => (x.view.spec.target, s.digest, d)
 
-/-- Questions that are not decided. -/
+/-- Questions that are not decided: a warning. -/
 def Catalog.openQuestions (c : Catalog) : List (String × Question) :=
   c.pages.flatMap fun x =>
-    (x.view.record.questions.filter fun q => !q.status.closed).map fun q =>
-      (x.view.spec.target, q)
+    (Authoring.openQuestions x.view.record).map fun q => (x.view.spec.target, q)
 
 /-- Excluded clauses with their reasons, and postconditions without a covering success
 obligation. -/
 def Catalog.notGuaranteed (c : Catalog) : List (String × NotGuaranteed) :=
   c.pages.flatMap fun x => x.view.notGuaranteed.map fun n => (x.view.spec.target, n)
 
-/-- Proof status of every proposition; `none`: not performed. -/
-def Catalog.proofStatus (c : Catalog) : List (String × (String × ObligationKind) × Option Conclusion) :=
+/-- Proof status of every proposition: what each report concludes, with the relation of
+the report; empty: not performed. -/
+def Catalog.proofStatus (c : Catalog) :
+    List (String × (String × ObligationKind) × List (Relation × Conclusion)) :=
   c.pages.flatMap fun x => x.view.propositions.map fun v =>
-    (x.view.spec.target, v.key, x.result.conclusion v.key)
+    (x.view.spec.target, v.key, conclusions x.results v.key)
+
+/-- Data checks of every stated assumption, each with snapshot, execution context and
+the relation of its report; empty: not performed. -/
+def Catalog.checkStatus (c : Catalog) : List (String × (String × Digest) × List ShownCheck) :=
+  c.pages.flatMap fun x => x.view.assumptions.map fun v =>
+    (x.view.spec.target, v.assumption, checks x.results v.assumption)
 
 /-- **The lists are complete**: every proposition, every stated assumption, every
 undecided question and every exclusion of every artifact of the project is in them. -/
-theorem lists_complete (p : Project) (results : String → Option Report)
-    (baseline : Option Project) (a : Artifact) (ha : a ∈ p.artifacts) :
+theorem lists_complete (limit : Nat) (p : Project) (reports : List Report)
+    (impl : String → Option ImplIdentity) (baseline : Option Project) (a : Artifact)
+    (ha : a ∈ p.artifacts) :
     (∀ e ∈ a.spec.propositions,
       (a.spec.target, a.group, propView a.spec a.record e) ∈
-        (catalog p results baseline).propositions) ∧
+        (catalog limit p reports impl baseline).propositions) ∧
     (∀ x ∈ a.spec.allAssumptions,
-      ∃ v, (a.spec.target, v) ∈ (catalog p results baseline).assumptions ∧ v.assumption = x) ∧
+      ∃ v, (a.spec.target, v) ∈ (catalog limit p reports impl baseline).assumptions ∧
+        v.assumption = x) ∧
     (∀ q ∈ a.record.questions, q.status.closed = false →
-      (a.spec.target, q) ∈ (catalog p results baseline).openQuestions) ∧
+      (a.spec.target, q) ∈ (catalog limit p reports impl baseline).openQuestions) ∧
     (∀ n ∈ Review.notGuaranteed a.spec a.record,
-      (a.spec.target, n) ∈ (catalog p results baseline).notGuaranteed) := by
+      (a.spec.target, n) ∈ (catalog limit p reports impl baseline).notGuaranteed) := by
   refine ⟨fun e he => ?_, fun x hx => ?_, fun q hq ho => ?_, fun n hn => ?_⟩
   · simp only [Catalog.propositions, catalog, List.mem_flatMap, List.mem_map]
     exact ⟨_, ⟨a, ha, rfl⟩, _, List.mem_map.2 ⟨e, he, rfl⟩, rfl⟩
   · refine ⟨⟨x, sourcesOf a.record (.assumption x)⟩, ?_, rfl⟩
     simp only [Catalog.assumptions, catalog, List.mem_flatMap, List.mem_map]
     exact ⟨_, ⟨a, ha, rfl⟩, _, List.mem_map.2 ⟨x, hx, rfl⟩, rfl⟩
-  · simp only [Catalog.openQuestions, catalog, List.mem_flatMap, List.mem_map, List.mem_filter]
-    exact ⟨_, ⟨a, ha, rfl⟩, q, ⟨hq, by simp [ho]⟩, rfl⟩
+  · simp only [Catalog.openQuestions, catalog, List.mem_flatMap, List.mem_map]
+    exact ⟨_, ⟨a, ha, rfl⟩, q, (Authoring.mem_openQuestions _ q).2 ⟨hq, ho⟩, rfl⟩
   · simp only [Catalog.notGuaranteed, catalog, List.mem_flatMap, List.mem_map]
     exact ⟨_, ⟨a, ha, rfl⟩, n, hn, rfl⟩
 
