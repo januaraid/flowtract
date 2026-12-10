@@ -36,6 +36,7 @@ Read docs/requirements.md (v0.4), docs/concept.md (historical research), docs/co
 - Flowtract does not call an AI. External AI uses the Flowtract CLI. Formalizing requirements, back-translation, semantic review and, where needed, proof generation are done by external AI.
 - The core of Flowtract depends on no particular AI or AI API. SQL-to-Lean translation, generation of proof goals and proof checking are deterministic.
 - The CLI gives machine-readable output for humans and AI alike. Skills and prompt templates for external AI are provided later.
+- Design principle (owner, 2026-12-10): usability for humans is the viewer's job, usability for AI is the CLI's job. The CLI gives external AI a standard work interface (instructions, templates, schemas, available definitions, machine-readable results, self-description); product-specific skills stay a thin layer over it. AI output is untrusted input; AI never approves or decides open questions; instructions and explanations cannot change propositions, proofs or verdicts. Work item of F4 (docs/completion-plan.md §20.5).
 
 ## Review viewer
 A core function on a par with the verification engine. It shows the requirement text, the Lean propositions, an independent back-translation, semantic differences, assumptions, what is and is not guaranteed, concrete examples and AI review results. The back-translation is produced without looking at the original text wherever possible. Detailed design and implementation belong to the viewer phase.
@@ -44,7 +45,7 @@ A core function on a par with the verification engine. It shows the requirement 
 - While developing: `lake build` in formal/ (incremental) and checks of the changed files. Do not run the phase check during development; on a failure, check the failing part first.
 - Before a commit: `bash formal/scripts/verify.sh commit` — build of the whole specification, forbidden tokens, audit (axioms; required theorems of formal/Flowtract/Traceability.lean; status report), self-test of the audit.
 - At phase completion, once the deliverable is finished: `bash formal/scripts/verify.sh phase` — commit checks plus independent kernel replays (leanchecker --fresh, nanoda), then report requirement coverage, unproven items and external trust boundaries. Target: under 3 minutes, never by dropping a needed guarantee.
-- Never run the same check twice on the same artifact.
+- Never run the same check twice on the same artifact. A change of comments or documents only, which affects neither the formal specification nor the verification settings, does not repeat the phase check (owner decision 2026-12-10).
 - A new theorem that establishes a requirement is added to Traceability.lean; a new computable definition the product must implement gets an obligation in formal/Flowtract/Obligations.lean, in the same change.
 
 ## Workflow

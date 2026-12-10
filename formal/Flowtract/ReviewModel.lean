@@ -600,18 +600,38 @@ inductive Minimality where
   | notEstablished
   deriving DecidableEq, Repr
 
+/-- What a counterexample is a counterexample **of**.
+
+* `formalModel` — the generated goal is false in the formal semantics: some outcome the
+  model permits violates the statement. The model over-approximates the engine (permitted
+  results of nondeterministic functions, errors that may or may not surface), so such an
+  outcome need not be one the real engine can produce.
+* `realizable` — the violation occurs in the real environment. Showing this requires a
+  theorem that transfers the model counterexample to real runs. The specification has no
+  such theorem, and nothing is ever shown with this scope (`refutation_formal_only`).
+
+A violation **observed on real data** is neither: it is the result of a data check
+(`CheckStatus.violated` in the verification report), a different kind of result. -/
+inductive RefutationScope where
+  | formalModel
+  | realizable
+  deriving DecidableEq, Repr
+
 /-- A validated counterexample, as shown: the proposition, its statement, the approved
-assumptions the counterexample satisfies, the stored witness, and **where it is**: the
-target table whose output violates the statement and the pipeline nodes (name and compiled
-SQL) that produce that output from the witness input. The rows and columns involved are
-inside the stored witness; the specification does not interpret them. -/
+assumptions the counterexample satisfies, the stored witness, its scope, and the **target
+table** whose output violates the statement.
+
+`closure` is the whole dependency closure of the verified version — the pipeline the
+counterexample runs through. It is context, **not a diagnosis**: it does not say which
+node causes the violation. Rows, columns and the faulty node are not identified. -/
 structure Refutation where
   key : String × ObligationKind
   statement : Digest
   assumptions : AssumptionSet
   witness : Digest
+  scope : RefutationScope
   target : String
-  nodes : List (String × Digest)
+  closure : List (String × Digest)
   minimality : Minimality
   deriving DecidableEq, Repr
 
@@ -623,7 +643,7 @@ def refutationOf (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
   match e.artifact with
   | .counterexample w =>
     if e.key = p.key ∧ requirementVerdict c r p e = .refuted
-    then some ⟨p.key, p.statement, r.spec.approvedFor p, w, r.spec.target,
+    then some ⟨p.key, p.statement, r.spec.approvedFor p, w, .formalModel, r.spec.target,
       r.impl.version.closure, .notEstablished⟩ else none
   | _ => none
 
@@ -640,14 +660,14 @@ theorem requirementVerdict_refuted {c : Checkers} {r : Request} {p : PropSpec}
     cases h
 
 /-- A counterexample is shown only if the checkers validated it: the generated goal for
-the proposition, under the approved assumptions, is false for the verified version, whose
-closure has formal semantics. The location shown is the target and the closure of that
-version. -/
+the proposition, under the approved assumptions, is false **in the formal semantics** of
+the verified version, whose closure has formal semantics. The target and the closure
+shown are those of that version. Nothing is claimed about real runs. -/
 theorem refutation_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c) (r : Request)
     (x : Refutation) (hx : x ∈ refutations c r) :
     ∃ p ∈ r.spec.propositions, x.key = p.key ∧ x.statement = p.statement ∧
       x.assumptions = r.spec.approvedFor p ∧ x.target = r.spec.target ∧
-      x.nodes = r.impl.version.closure ∧ closureStatus c r.impl.version = .supported ∧
+      x.closure = r.impl.version.closure ∧ closureStatus c r.impl.version = .supported ∧
       ¬ (genGoal r.spec r.impl.version p (r.spec.approvedFor p)).denote σ.E := by
   simp only [refutations, List.mem_flatMap, List.mem_filterMap] at hx
   obtain ⟨p, hp, e, _, hx⟩ := hx
@@ -668,8 +688,8 @@ theorem refutation_complete (c : Checkers) (r : Request) (p : PropSpec)
     (hk : e.key = p.key) (hv : requirementVerdict c r p e = .refuted) :
     ∃ x ∈ refutations c r, x.key = p.key ∧ x.statement = p.statement := by
   obtain ⟨w, hw, _⟩ := observeWith_refuted (requirementVerdict_refuted hv).2
-  refine ⟨⟨p.key, p.statement, r.spec.approvedFor p, w, r.spec.target, r.impl.version.closure,
-    .notEstablished⟩, ?_, rfl, rfl⟩
+  refine ⟨⟨p.key, p.statement, r.spec.approvedFor p, w, .formalModel, r.spec.target,
+    r.impl.version.closure, .notEstablished⟩, ?_, rfl, rfl⟩
   simp only [refutations, List.mem_flatMap, List.mem_filterMap]
   refine ⟨p, hp, e, he, ?_⟩
   simp [refutationOf, hw, hk, hv]
@@ -677,6 +697,20 @@ theorem refutation_complete (c : Checkers) (r : Request) (p : PropSpec)
 /-- No counterexample is shown as minimal. -/
 theorem refutation_not_minimal (x : Refutation) : x.minimality = .notEstablished := by
   cases x with
-  | mk _ _ _ _ _ _ m => cases m; rfl
+  | mk _ _ _ _ _ _ _ m => cases m; rfl
+
+/-- **Every counterexample shown is a counterexample of the formal model**, never shown as
+realizable in the real environment. -/
+theorem refutation_formal_only (c : Checkers) (r : Request) (x : Refutation)
+    (hx : x ∈ refutations c r) : x.scope = .formalModel := by
+  simp only [refutations, List.mem_flatMap, List.mem_filterMap] at hx
+  obtain ⟨p, _, e, _, hx⟩ := hx
+  unfold refutationOf at hx
+  split at hx
+  · split at hx
+    · cases hx
+      rfl
+    · cases hx
+  · cases hx
 
 end Flowtract.Review

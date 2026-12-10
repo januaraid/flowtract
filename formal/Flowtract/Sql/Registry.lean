@@ -646,7 +646,8 @@ structure Env where
 
 The support table shown to users (REQ-33) is computed from the registry: **one record per
 signature entry**, and a summary per function that is "full" only if the function's
-signatures are all listed and all have full semantics. Semantics, lowering, product
+signatures are declared to be all listed, that declaration has been reviewed against the
+official reference, and all have full semantics. Semantics, lowering, product
 implementation and the assurance of the implementation are separate fields, so that a
 report can never show more than is established. -/
 
@@ -695,10 +696,21 @@ def FnSpec.supportRecords (s : FnSpec) : List SupportRecord := s.sigs.map (SigSp
 def Registry.supportTable (g : Registry) : List SupportRecord :=
   g.specs.flatMap FnSpec.supportRecords
 
-/-- Summary for a function name: `full` only if all official signatures are listed and
-every one has full semantics; otherwise the function is partially supported at best. -/
+/-- Scope of the formal semantics over the **registered** signatures: `full` if every
+registered signature has full semantics. It says nothing about signatures of the official
+reference that are not registered. -/
+def FnSpec.registeredLevel (s : FnSpec) : SupportLevel :=
+  if s.sigs.all (·.status == .full) then .full
+  else if s.sigs.any (·.status != .unsupported) then .partialDomain
+  else .unsupported
+
+/-- Summary for a function name, as shown to users: `full` only if the signature list is
+declared complete, **the declaration has been reviewed against the official reference**,
+and every signature has full semantics; otherwise the function is partially supported at
+best. -/
 def FnSpec.level (s : FnSpec) : SupportLevel :=
-  if s.signaturesComplete && s.sigs.all (·.status == .full) then .full
+  if s.signaturesComplete && s.completenessReview.isSome && s.sigs.all (·.status == .full)
+  then .full
   else if s.sigs.any (·.status != .unsupported) then .partialDomain
   else .unsupported
 
@@ -728,16 +740,31 @@ theorem FnSpec.completeness_reviewed_iff (s : FnSpec) (rec : String) :
   unfold FnSpec.completeness
   cases s.signaturesComplete <;> cases s.completenessReview <;> simp
 
-/-- One row per function of the support table: the summary level, and how far the claim
-that all signatures are listed is established. -/
+/-- One row per function of the support table. Five things are kept apart:
+* `registered` — the scope of the formal semantics over the registered signatures;
+* `completeness` — whether the signature list is declared complete, and whether that
+  declaration was reviewed against the official reference;
+* `level` — the summary shown to users, `full` only for a reviewed complete list of fully
+  defined signatures;
+* `implemented` — the product implements every signature of the function;
+* `implProved` — every such implementation is formally proved correct. -/
 structure FnSupport where
   fn : FnId
   level : SupportLevel
+  registered : SupportLevel
   completeness : Completeness
+  implemented : Bool
+  implProved : Bool
   basis : Basis
   deriving DecidableEq, Repr
 
-def FnSpec.summary (s : FnSpec) : FnSupport := ⟨s.id, s.level, s.completeness, s.basis⟩
+def FnSpec.summary (s : FnSpec) : FnSupport :=
+  { fn := s.id, level := s.level, registered := s.registeredLevel,
+    completeness := s.completeness,
+    implemented := !s.supportRecords.isEmpty && s.supportRecords.all (·.implemented),
+    implProved := !s.supportRecords.isEmpty &&
+      s.supportRecords.all (·.implAssurance == some .formalProof),
+    basis := s.basis }
 
 def Registry.functionTable (g : Registry) : List FnSupport := g.specs.map FnSpec.summary
 
@@ -778,20 +805,22 @@ theorem Registry.supportTable_complete (g : Registry) (s : FnSpec) (h : s ∈ g.
     (sg : SigSpec) (hsg : sg ∈ s.sigs) : sg.support s.id ∈ g.supportTable :=
   List.mem_flatMap.2 ⟨s, h, List.mem_map_of_mem hsg⟩
 
-/-- A function is never shown as fully supported when some of its signatures are missing
-from the registry or lack full semantics. -/
+/-- A function is shown as fully supported only if its signature list is declared complete,
+the declaration is reviewed, and every signature has full semantics. -/
 theorem FnSpec.level_full_iff (s : FnSpec) :
-    s.level = .full ↔ s.signaturesComplete = true ∧ ∀ g ∈ s.sigs, g.status = .full := by
+    s.level = .full ↔ s.signaturesComplete = true ∧ (∃ rec, s.completenessReview = some rec) ∧
+      ∀ g ∈ s.sigs, g.status = .full := by
   unfold FnSpec.level
-  by_cases h : (s.signaturesComplete && s.sigs.all (·.status == .full)) = true
+  by_cases h : (s.signaturesComplete && s.completenessReview.isSome &&
+      s.sigs.all (·.status == .full)) = true
   · simp only [h, ↓reduceIte, true_iff]
-    simpa [List.all_eq_true] using h
+    simpa [List.all_eq_true, Option.isSome_iff_exists, and_assoc] using h
   · simp only [h, Bool.false_eq_true, ↓reduceIte]
     constructor
     · intro hl
       split at hl <;> cases hl
     · intro hc
-      exact absurd (by simpa [List.all_eq_true] using hc) h
+      exact absurd (by simpa [List.all_eq_true, Option.isSome_iff_exists, and_assoc] using hc) h
 
 /-- A fully supported signature of a partially covered function does not make the function
 fully supported. -/
@@ -800,5 +829,32 @@ theorem FnSpec.incomplete_not_full (s : FnSpec) (h : s.signaturesComplete = fals
   have := ((FnSpec.level_full_iff s).1 hl).1
   rw [h] at this
   cases this
+
+/-- **A declaration of completeness that has not been reviewed against the official
+reference does not make the function fully supported**, whatever the registered
+signatures are. -/
+theorem FnSpec.unreviewed_not_full (s : FnSpec) (h : s.completenessReview = none) :
+    s.level ≠ .full := fun hl => by
+  obtain ⟨_, ⟨rec, hrec⟩, _⟩ := (FnSpec.level_full_iff s).1 hl
+  rw [h] at hrec
+  cases hrec
+
+/-- A row of the function table that shows `full` is reviewed and has full registered
+semantics. -/
+theorem Registry.functionTable_full (g : Registry) (x : FnSupport) (hx : x ∈ g.functionTable)
+    (hl : x.level = .full) : (∃ rec, x.completeness = .reviewed rec) ∧ x.registered = .full := by
+  obtain ⟨s, -, rfl⟩ := List.mem_map.1 hx
+  obtain ⟨hc, ⟨rec, hrec⟩, hall⟩ := (FnSpec.level_full_iff s).1 hl
+  refine ⟨⟨rec, (FnSpec.completeness_reviewed_iff s rec).2 ⟨hc, hrec⟩⟩, ?_⟩
+  have : s.sigs.all (·.status == .full) = true := by simpa [List.all_eq_true] using hall
+  simp [FnSpec.summary, FnSpec.registeredLevel, this]
+
+/-- No row of the function table shows a product implementation or a proved one: none is
+recorded. The maturity of the specification is not the maturity of the implementation. -/
+theorem Registry.functionTable_not_implemented (g : Registry) (x : FnSupport)
+    (hx : x ∈ g.functionTable) : x.implemented = false ∧ x.implProved = false := by
+  obtain ⟨s, -, rfl⟩ := List.mem_map.1 hx
+  cases hs : s.sigs <;>
+    simp [FnSpec.summary, FnSpec.supportRecords, SigSpec.support, hs]
 
 end Flowtract.Sql

@@ -14,6 +14,9 @@ if every order has an amount), in three situations:
   proposition is still reported as **proved**; the assumption is reported as **not
   checked**; the release does not pass and no test may be omitted. Proof and data check
   are separate results.
+* `notApproved` — the same proof, but no human has approved the requirement. The
+  proposition is still reported as **proved**; the approval is reported as **not
+  approved**; the proof gate does not pass. Proof and approval are separate results.
 * `noEvidence` — no proof was presented. The proposition is reported as "no evidence" —
   not as refuted and not as unknown — and the failed gate condition is named.
 -/
@@ -43,7 +46,15 @@ theorem released_obligations :
          attempts := [{ verdict := .proved, kernelChecked := true
                         observation := .proof true true true .witnessed .witnessed
                         binding := ⟨[("lean", "4.36.0"), ("flowtract", "0.7")], "req:1"⟩
+                        provenanceCurrent := true
                         artifact := .proof "proof:orders-preserved" [aNN] }] }] := by decide
+
+/-- The approval state and the four aspects of the proof gate, each on its own. -/
+theorem released_aspects :
+    released.approval = ⟨[], true, .approved⟩ ∧
+    [Aspect.approval, .consistency, .provenance, .proof].map released.aspect =
+      [true, true, true, true] ∧
+    released.observedViolations = [] := by decide
 
 /-- The data check of the assumption — a separate result. -/
 theorem released_assumptions :
@@ -54,17 +65,25 @@ theorem released_tests :
     released.tests = [⟨rowCountTest, true, []⟩, ⟨freshnessTest, false, [.unregistered]⟩] ∧
       released.remainingTests = [freshnessTest] := by decide
 
-/-- Support: both nodes are inside the formalized fragment. The function table shows the
-level per function and that no claim of completeness has been reviewed; no signature is
-shown as implemented by the product. -/
+/-- Support: both nodes are inside the formalized fragment. The function table shows, per
+function, the level shown to users, the scope of the semantics over the registered
+signatures and the state of the completeness claim. Every registered signature has full
+semantics, yet **no function is shown as fully supported**: no completeness claim has been
+reviewed against the official reference. Nothing is shown as implemented by the
+product. -/
 theorem released_support :
     released.closure = .supported ∧
     released.nodes = [⟨"stg.orders", "sql:stg", .supported⟩, ⟨"mart.sales", "sql:mart", .supported⟩] ∧
-    released.functions.map (fun x => (x.fn, x.level, x.completeness)) =
-      [("$add", .partialDomain, .incomplete), ("$equal", .partialDomain, .incomplete),
-       ("$less", .partialDomain, .incomplete), ("$not", .full, .declaredUnreviewed),
-       ("$is_null", .full, .declaredUnreviewed), ("ABS", .partialDomain, .incomplete),
-       ("$and", .full, .declaredUnreviewed), ("$or", .full, .declaredUnreviewed)] ∧
+    released.functions.map (fun x => (x.fn, x.level, x.registered, x.completeness)) =
+      [("$add", .partialDomain, .full, .incomplete),
+       ("$equal", .partialDomain, .full, .incomplete),
+       ("$less", .partialDomain, .full, .incomplete),
+       ("$not", .partialDomain, .full, .declaredUnreviewed),
+       ("$is_null", .partialDomain, .full, .declaredUnreviewed),
+       ("ABS", .partialDomain, .full, .incomplete),
+       ("$and", .partialDomain, .full, .declaredUnreviewed),
+       ("$or", .partialDomain, .full, .declaredUnreviewed)] ∧
+    released.functions.all (fun x => !x.implemented && !x.implProved) = true ∧
     released.signatures.all (fun x => !x.implemented) = true := by decide
 
 /-- Full verification: no preservation obligation, nothing inherited, no counterexample.
@@ -89,6 +108,19 @@ theorem proved_but_not_released :
     noDataCheck.openAssumptions = [aNN] ∧
     noDataCheck.tests = [⟨rowCountTest, false, [.releaseGateNotPassed]⟩] ∧
     noDataCheck.remainingTests = [rowCountTest] := by decide
+
+/-! ### The same proof without approval -/
+
+def notApproved : Report :=
+  mkReport c .proof { rel with proof := { req with history := [] } } []
+
+theorem proved_but_not_approved :
+    notApproved.decision = false ∧
+    notApproved.obligations.map (·.conclusion) = [.proved] ∧
+    notApproved.approval = ⟨[], true, .notApproved⟩ ∧
+    [Aspect.approval, .consistency, .provenance, .proof].map notApproved.aspect =
+      [false, true, true, true] ∧
+    notApproved.failed = [.approval] := by decide
 
 /-! ### No proof presented -/
 

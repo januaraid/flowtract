@@ -153,7 +153,7 @@ F3: 分類の全域性と厳密性（`lowerQ_isSome_iff`）、ノード単位・
 ① 全量再計算と増分更新を表現する。非決定性は許容結果の関係として表現する。② `Semantics`, `RunDag`, `dagSem`。③ 非決定性の各定理、`exactDag_*`。④ full refresh。⑤ **増分更新の状態遷移意味論**（前回の目標状態を入力に含む遷移関係、MERGE・append・パーティション置換の抽象意味）。現行は UNSUPPORTED として fail-closed だが、要件が表現を明示的に求めているため仕様不足と判定する。⑩ **P**。
 
 ### REQ-33 対応表
-F3: 関数単位の表 `functionTable` と、網羅性の宣言のレビュー状況 `Completeness` を加えた。導出される記録は実装済みと表示されない（`supportTable_not_implemented`、§19.5・§19.7）。
+F3: 関数単位の表 `functionTable` と、網羅性の宣言のレビュー状況 `Completeness` を加えた。F3-RV-03 を受け、照合されていない宣言では関数を `full` と表示しないようにした（`unreviewed_not_full`、§20.3）。導出される記録は実装済みと表示されない（`supportTable_not_implemented`、§19.5・§19.7）。
 
 ① 各版に実装済み・検証済み意味論の対応表を提供し、未対応を製品全体の対象外と混同しない。② `supportedSemantics` のみ。⑤ **対応範囲報告の正当性**: 対応表を仕様（`lowerQ`・`exactB`・`supportedKind`・前提種別）から導出し、「対応と表示 ⇔ 検証器が受理する構文・方式」であること、非対応は理由と「製品の対象範囲内だが未対応」の区別を伴うこと。⑨ 表の内容確認。⑩ **U**。
 **G0 での進展（2026-12-10）:** 関数については、レジストリから導出する**シグネチャ単位**の対応表 `Registry.supportTable` を定義した（`supportTable_complete`: 全エントリの全シグネチャを含む。`FnSpec.level_full_iff`: 関数全体を完全対応と表示できるのは、公式シグネチャをすべて登録した宣言があり全シグネチャが full のときだけ。`not_shown_without_proof`: Lean 証明の裏付けがない項目を対応済みと表示しない）。構文・実行方式・前提種別を含む対応表全体と報告は F3 に残る。状態は U から P。
