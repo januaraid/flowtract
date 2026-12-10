@@ -1664,7 +1664,7 @@ DELTA モードの必須命題集合は、基準版の要件集合と現行の�
 - `sorry`・`admit`・追加の公理・`native_decide` は無い。回帰用の例は追加していない（例は、カタログの表示内容を読めるようにするものと非空虚性の確認に限る）。
 - これらは形式仕様の機械検査の結果であり、仕様の意味的な妥当性の確認ではない。
 
-## 23. F4 再レビュー指摘（F4-RV-01〜05）への対応（2026-12-10、独立レビュー待ち・未承認）
+## 23. F4 再レビュー指摘（F4-RV-01〜05）への対応（2026-12-10。`85785d9` で技術レビュー合格、意味的妥当性の最終承認ではない。原文・条項・未決事項に関する記述は §24 が優先する）
 レビュー対象は `ca4ae33`。方針（承認管理・AI 翻訳と説明の管理・独自の履歴管理の廃止、プロジェクト全体の要件カタログ）は維持した。現行の形式仕様を直接修正した。§22 と矛盾する場合は本節が優先する。
 
 ### 23.1 指摘への対応
@@ -1719,4 +1719,96 @@ DELTA モードの必須命題集合は、基準版の要件集合と現行の�
 - 監査: 宣言 6,522（定理 2,020）、違反 0、必須定理の参照 776 件、Rust 証明義務 68 件（すべて open）。`leanchecker --fresh Flowtract` exit 0。nanoda は 68,263 宣言で型検査エラー 0（「Unable to print axioms」は従来どおり表示上の注記）。
 - 要件の判定: C 15、P 29、D 0、U 0。
 - `sorry`・`admit`・追加の公理・`native_decide` は無い。回帰用の例は追加していない。既存の例は新しい定義に合わせて直した。
+- これらは形式仕様の機械検査の結果であり、仕様の意味的な妥当性の確認ではない。
+
+## 24. F4-RV-07 への対応と「Lean を唯一の要件正本とする」方針変更（2026-12-10、F4 最終レビュー待ち・未承認）
+レビュー対象は `85785d9`。F4-RV-01〜05 は技術レビュー合格（意味的妥当性の最終承認ではない）、F4-RV-06 は方針変更に伴い取り下げ、F4-RV-07 は対応必須。あわせてオーナーが、Lean の形式仕様を唯一の要件正本とする方針を決定した。現行の形式仕様を直接修正した。旧仕様・互換機構・橋渡し定理は残していない。§17・§22・§23 と矛盾する場合は本節が優先する。
+
+### 24.1 方針変更への対応
+**廃止し、現行仕様から削除したもの**
+
+| 廃止した機能 | 削除した定義・定理・項目 |
+|---|---|
+| 自然言語原文の保持義務 | `Formalization.source`、`Accepted.sourceCovered`、`not_accepted_of_text_lost`、`source_text_lost_rejected`、`Review.source_shown`、CLI オプション `source`、`Work.formalize`/`amend` の原文引数、`Package.source` |
+| 原文と条項の連結検査 | `Clause`、`concat`、`ranges`、`Accepted.clause_range`、`mem_ranges`、`ranges_clauses`、`concat_append`、`Review.shown_ranges_cover_source` |
+| 条項と Lean 命題の対応管理 | `Item`、`Link`、`HasClause`/`Linked`/`Sourced`、`Accepted.propositions`/`assumptions`/`preservation`/`links`、`proposition_source`、`assumption_source`、`unsourced_proposition_rejected`、`unsourced_assumption_rejected`、`Review.sourcesOf`、`ClauseView`、`AssumptionView`、`PropView.sources` |
+| 原文の網羅性検査 | `Accepted.covered`/`exclusive`、`clause_cases`、`mem_blockers_clauseUncovered`、`uncovered_clause_rejected` |
+| 除外条項の管理 | `Exclusion`、`Excluded`、`NotGuaranteed.excluded`、`mem_notGuaranteed_excluded`、比較の `exclusions` |
+| 未決事項の管理 | `QStatus`、`Question`、`openQuestions`、`mem_openQuestions`、`Accepted.of_question_status`、`Report.openQuestions`、`mkReport_openQuestions`、`CheckResult.warnings`、`check_warnings`、`Catalog.openQuestions`、`PropView.questions`、`Review.question_shown` |
+| 付随する構造体・ゲート条件・報告項目 | `Formalization`、`Accepted`、`Blocker`、`blockers`、`DepsShown`、`Checkers.recordStore`、`Checkers.dependencies`、`Request.record`、`recordOk`、`RecordValid`、`Report.recordBlockers`、`record_unlisted_same`、比較の `source`・`clauses`・`links`・`questions`・`definitions` |
+
+**置き換えたもの（意味を持つ部分だけを残した）**
+- 要件に付ける例（正例・反例・前提外）は任意のまま残した。`Request.examples`、`Checkers.exampleStore`、ゲート条件 `examplesOk`（`ExamplesValid`: すべての例が検査に合格し、要件の版に保存されたものと一致する）。拒否定理 `failed_example_rejected`、`examples_not_stored_rejected`、健全性 `gate_examples_sound`。報告の観点 `Aspect.record` は `Aspect.examples`、`Report.recordStatus` は `Report.exampleStatus` になった。
+- 1 要件の表示モデル `Review.Canonical` は、仕様と例だけから導く（`canonicalOf s examples`）。命題ごとに、保証の種類（正常終了保証と事後条件保証）、Lean 命題、前提、例、正常終了保証の網羅状況を示す。`NotGuaranteed` は「正常終了保証に覆われない事後条件」だけになった。
+- 要件カタログは Lean を唯一の正本として表示する。`Entry.doc`（docstring、任意）を加え、`StatementView` に `doc` と推移的な依存 `closure` を加えた。docstring は書かれたとおりに表示し、無ければ無いと表示する（`statementView_faithful`、`statementView_unavailable`）。自然言語の説明を必須とせず、AI による解釈・説明の生成も無い。
+- 参照定義の一覧 `Catalog.definitions` は、記録に書かれた一覧ではなく、命題と前提の依存を最後までたどった結果から導く（`definition_listed`）。
+- 外部 AI の作業: 4 作業・2 成果物は維持した。`formalize` は対象だけ、`amend` は現行要件だけを受け取る。指示は `writeLean`（Lean で書き、目的・背景は docstring へ）、`askWhenAmbiguous`（曖昧な点は読みを選ばず人に確認する）に改めた。Flowtract が判断しないこととして `completeness`（要件の不足）を明示した。
+
+**維持した保証（弱めていない）**
+
+| 保証 | 定義・定理（変更なし） |
+|---|---|
+| Lean 命題の型・構造の検査 | `typesOk`、`TypesValid`、`statementDefined`、`draftProblems` |
+| 要件 ID の一意性 | `SpecIdentity.WellFormed` |
+| 対象テーブルと要件の対応 | `GateValid.target`、`uniqueArtifact_sound`、`duplicateTargets` |
+| 指定された要件集合の検証漏れ防止 | `requirementsOk_iff`、`gate_full_complete`、`gate_delta_complete`、`exclusion_rejected`、`empty_rejected` |
+| 要件・実装・証拠の同一性と束縛 | `bindingsOk`、`proved_evidence_bound`、`stale_reqRevision_rejected`、`examples_not_stored_rejected` |
+| 明示された前提の管理と検査 | `statedFor`、`allAssumptions`、リリースゲートのデータ検査（`releaseGate`、`checkRel`） |
+| 矛盾した前提による空虚な証明の拒否 | 充足可能性の検査（`satDenote`、`shown_is_proved`、`gate_semantic_sound`） |
+| 証明の健全性 | `CheckersSound`、`gate_semantic_sound`、カーネルの独立再検査 |
+| 差分・等価性検証 | `preservationOk`、`Delta`、`Inheritance`（変更なし） |
+| 証明結果と実データ検査結果の区別 | `Conclusion` と `CheckStatus`、`mkReport_counterexamples`、`Catalog.ShownCheck` |
+
+要件そのものの網羅性（必要な要件が書かれているか）は機械的に保証しない。与えられた要件集合に対する検証の網羅性は、上表のとおり引き続き機械的に保証する。
+
+### 24.2 F4-RV-07 への対応
+- 原因: `Assist.requirementDefinitions` が `(ctx.deps x).getD []` を使い、依存情報が取得できない場合を「依存なし」として扱っていた。
+- 依存探索をカタログと共通化した。`Catalog.lean` にあった `reach`・`Covers`・`reach_spec`・`reach_covers` を新しいモジュール `Flowtract/Reach.lean` へ移し、カタログ（比較の影響範囲、`StatementView.closure`）と作業パッケージ（`Assist.closureOf`）の両方がこれを使う。重複する実装は無い。
+- `reach` は、到達できるものの依存情報が 1 つでも取得できない場合と、上限に達した場合（循環を含む）に `none` を返す。作業パッケージは、依存を決定できない命題・前提を `Package.undetermined` に列挙し、機械可読な診断 `Unavailable.dependencies` として `Package.unavailable` に出す。1 つでもあれば `usable` でない（`usable_iff`）。
+- 定理 `requirement_dependencies`: 要件の各命題・前提について、`undetermined` に列挙されているか、さもなければ依存グラフ（その命題を含み、各項目の直接の依存を持ち、依存について閉じている）が存在し、そこに現れる定義がすべてパッケージに含まれる。
+- 対応する Rust 証明義務 `OBL-REACH-001`（`reach::reach`）を加えた。
+
+### 24.3 採用された方針（製品実装時の証明義務とするもの）
+依存探索の上限超過と循環の扱い、複数の報告の並置、外部での承認管理、作業パッケージ本文の忠実性は、レビューで採用された。前 2 つは現行の定義（`reach`、`resultsOf`）が定め、Rust 証明義務（`OBL-REACH-001`、`OBL-CAT-003`）が実装を拘束する。作業パッケージ本文の忠実性は `TrustBoundary.lean` に記録した製品実装の義務である。
+
+### 24.4 規模
+| 項目 | `85785d9` | 現在 |
+|---|---|---|
+| Lean ファイル | 45 | 46（`Reach.lean` を追加） |
+| 宣言 | 6,522 | 6,115 |
+| 定理（監査の数え方。自動生成を含む） | 2,020 | 1,896 |
+| 必須定理の参照 | 776 | 740 |
+| Rust 証明義務 | 68 | 69（記録の 2 件を例の 2 件に置換、`reach::reach` を追加） |
+| nanoda が検査した宣言 | 68,263 | 67,715 |
+| `formal/Flowtract` の差分 | — | 17 ファイル変更、1 ファイル追加。削除が追加を上回る |
+
+### 24.5 要件本文と文書
+- `requirements.md`: D07 を改定（Lean を唯一の要件正本とする。改定前の文面は括弧内に注記）。REQ-01・03・04・05・16・43、利用者、UC01、責任範囲（持つ機能・持たない機能）、外部 AI の作業インターフェースを改めた。REQ-02 は廃止と明記し、番号は残した。
+- `requirements-v0.5-proposal.md` §28: REQ-01a・REQ-02a の案を取り下げ済みと明記した。
+- `requirements-inventory.md`: 冒頭に、命題化の記録に関する記述が現行仕様に対応しない旨を追記した（本文は当時の棚卸しのまま）。
+- `CLAUDE.md`: 「Lean is the only source of truth of requirements」の節を加え、ビューワーの記述を改めた。
+- `approvals.md`、`formal-review.md`: `85785d9` のレビュー結果と方針の決定を記録した。合格・承認として記録したのは、与えられた「F4-RV-01〜05 の技術レビュー合格」だけである。
+
+### 24.6 残る課題とレビューが必要な事項
+**実装者（AI）が判断した事項**
+- 例を残した。方針の「正例・反例（存在する場合）」に基づく。例は要件の版に束縛して保存し（`exampleStore`）、与えられた例が保存されたものと一致することをゲート条件とした。これは例の差し替えを防ぐ同一性の保証であり、原文管理の残存ではないと判断した。例そのものを廃止する、あるいはゲート条件から外す場合は指示が必要。
+- REQ-02 は番号を残して廃止と明記した。削除して番号を詰めることはしていない。`Traceability.lean` からは REQ-02 の行を除いた（要件 43 件）。
+- docstring はカタログの入力 `Entry.doc` として扱う（Lean ソースから抽出した文字列）。内容は検査しない。docstring とコメントの抽出が忠実であることは、Lean 本文の抽出と同じく外部の信頼境界（`TrustBoundary.lean`）。docstring 以外の通常コメントの扱い（表示するか、どの宣言に結び付けるか）は製品設計で決める。
+- `requirements.md` の改定文面は実装者が起こした。方針はオーナーの決定だが、個々の文言（特に D07 と REQ-01 の文面、REQ-02 の扱い）はオーナーの確認が必要。版番号は v0.4 のまま。
+- `amend` の作業パッケージは現行要件だけを入力とする。変更内容（何を変えたいか）は外部 AI との対話で与えられ、Flowtract の入力ではない。
+- 依存探索の上限 `Context.limit` の値は製品設計で決める。上限超過と循環は「依存を決定できない」になる。
+
+**人間にしか判断できないこと**
+- 個々の要件が正しいか。必要な要件が欠けていないか。Lean 命題が意図したことを述べているか。
+- docstring の説明と Lean 命題が食い違っていないか（Flowtract は検査しない）。
+- 前提が受け入れられるか。
+- 作成段階の構造検査に合格した草案を、要件の正本へ反映してよいか。
+
+**未着手（指示どおり）**: ビューワー本体、Rust 製品本体、G1 以降。
+
+### 24.7 検証結果
+- `bash formal/scripts/verify.sh phase`: exit 0。形式仕様の完成後に 1 回だけ実行し、出力を最初から保存した（`evidence/verify-phase.txt`）。全段階 pass（versions、build、forbidden-tokens、audit、audit-selftest、leanchecker 34 秒、nanoda 40 秒）。 開発中は `lake build` と変更ファイルの検査だけを使い、`verify.sh commit` は別に実行していない。実行開始後に変更したのは文書だけである。
+- 監査: 宣言 6,115（定理 1,896）、違反 0、必須定理の参照 740 件、Rust 証明義務 69 件（すべて open）。`leanchecker --fresh Flowtract` exit 0。nanoda は 67,715 宣言で型検査エラー 0（「Unable to print axioms」は従来どおり表示上の注記）。宣言・定理・参照の減少は、廃止した仕様の削除による。
+- 要件の判定: 43 件（C 15、P 28、D 0、U 0。REQ-02 の廃止で P が 1 件減った）。
+- `sorry`・`admit`・追加の公理・`native_decide` は無い。回帰用の例は追加していない。既存の例は新しい定義に合わせて直し、docstring の表示と依存情報の欠落の例を加えた。
 - これらは形式仕様の機械検査の結果であり、仕様の意味的な妥当性の確認ではない。

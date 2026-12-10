@@ -4,6 +4,8 @@
 本書は棚卸しと補完**方針**の報告であり、Lean の補完・要件の変更・ビューワー・Rust 製品本体はまだ実施していない。
 
 
+> **2026-12-10 追記（Lean を唯一の要件正本とする方針変更）**: オーナー決定により、自然言語原文の保持、原文と条項の連結検査、条項と Lean 命題の対応、原文の網羅性検査、除外条項と未決事項の管理を廃止した（D07 改定、REQ-02 廃止）。本書の REQ-01・02・03、D07、G-2、F2 に関する記述のうち命題化の記録（`Authoring.Formalization`、`Accepted`、`Question` ほか）に関する部分は現行仕様に対応しない。現行の対応は `formal/Flowtract/Traceability.lean` と `docs/completion-plan.md` §24 を参照。
+>
 > **2026-12-10 追記（責任範囲の見直し）**: オーナー決定により、承認管理（REQ-04 の承認、G-3、G-7 の変更記録の承認）、AI による説明の取り込み、Flowtract 独自の変更記録は廃止した。本書の該当箇所（`Lifecycle`, `Approval`, `Change.approver`, `checkTransition`, `Attestation`, `ReleasePolicy`, `Annotation` に関する記述）は当時の棚卸しの記録であり、現行仕様には存在しない。現行の対応は `formal/Flowtract/Traceability.lean` と `docs/completion-plan.md` §22 を参照。
 
 ## 0. 判定基準

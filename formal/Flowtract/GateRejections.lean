@@ -8,67 +8,35 @@ Consequences of `GateValid` / `ReleaseValid`, stated for **every** sound gate
 (`GateSound` / `ReleaseSound`), not only for the reference gate. Together with the
 rejection theorems in `Flowtract.Gate` they replace example-based regression tests.
 
-Sections: the formalization record; provenance of evidence; version and
+Sections: examples; provenance of evidence; version and
 requirement set; preservation; release.
 -/
 
 namespace Flowtract
 
-/-! ## The formalization record (REQ-01, REQ-02, D07) -/
+/-! ## Examples (REQ-01) -/
 
-/-- A formalization record that is not the stored one of the requirement revision is
-rejected. -/
-theorem record_not_stored_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (hne : c.recordStore r.spec.reqRevision r.spec.target ≠ some r.record) :
+/-- Examples that are not the stored ones of the requirement revision are rejected: an
+example cannot be left out or exchanged for the run. -/
+theorem examples_not_stored_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (hne : c.exampleStore r.spec.reqRevision r.spec.target ≠ some r.examples) :
     g r ≠ true :=
-  fun hp => hne (hg r hp).record.2
-
-/-- A request passes only with an accepted formalization record: no blocker remains. -/
-theorem gate_record_accepted (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (h : g r = true) : recordBlockers c r = [] :=
-  (Authoring.blockers_eq_nil_iff _ _ _ _).2 (hg r h).record.1
-
-/-- REQ-01: a clause of the source text that is neither formalized nor explicitly excluded
-is rejected. -/
-theorem uncovered_clause_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (cl : Authoring.Clause) (hc : cl ∈ r.record.clauses)
-    (hl : ¬ r.record.Linked cl.id) (hx : ¬ r.record.Excluded cl.id) : g r ≠ true :=
-  fun hp => ((hg r hp).record.1.covered cl hc).elim hl hx
-
-/-- REQ-01: a request whose clauses do not make up the whole source text is rejected:
-text of the requirement cannot be dropped in the division into clauses. -/
-theorem source_text_lost_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (hne : Authoring.concat r.record.clauses ≠ r.record.source) : g r ≠ true :=
-  fun hp => hne (hg r hp).record.1.sourceCovered
-
-/-- REQ-01: a required proposition that no clause of the source text is linked to is
-rejected. -/
-theorem unsourced_proposition_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositions)
-    (hn : ¬ r.record.Sourced (.proposition p.key)) : g r ≠ true :=
-  fun h => hn ((hg r h).record.1.propositions p hp)
-
-/-- REQ-01: a stated assumption that no clause of the source text is linked to — a
-hidden assumption — is rejected. -/
-theorem unsourced_assumption_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (a : String × Digest) (ha : a ∈ r.spec.allAssumptions)
-    (hn : ¬ r.record.Sourced (.assumption a)) : g r ≠ true :=
-  fun h => hn ((hg r h).record.1.assumptions a ha)
+  fun hp => hne (hg r hp).examples.2
 
 /-- REQ-01: an example that the checker does not accept is rejected. -/
 theorem failed_example_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (e : Authoring.Example) (he : e ∈ r.record.examples)
+    (r : Request) (e : Authoring.Example) (he : e ∈ r.examples)
     (hn : ¬ ExampleOk c r.spec e) : g r ≠ true :=
-  fun h => hn ((hg r h).record.1.examples e he)
+  fun h => hn ((hg r h).examples.1 e he)
 
-/-- REQ-01: when the gate passes, every example of the record is what it claims to be,
-for the statement and the stated assumptions of its proposition. -/
+/-- REQ-01: when the gate passes, every example is what it claims to be, for the
+statement and the stated assumptions of its proposition. -/
 theorem gate_examples_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (g : Request → Bool) (hg : GateSound c g) (r : Request) (h : g r = true)
-    (e : Authoring.Example) (he : e ∈ r.record.examples) :
+    (e : Authoring.Example) (he : e ∈ r.examples) :
     ∃ p ∈ r.spec.propositions, p.key = e.proposition ∧
       Authoring.ExampleDenote σ.E (r.spec.statedFor p) p.statement e.kind e.data :=
-  exampleOk_sound σ c hc r.spec e ((hg r h).record.1.examples e he)
+  exampleOk_sound σ c hc r.spec e ((hg r h).examples.1 e he)
 
 /-! ## Provenance of evidence (REQ-14, REQ-15, REQ-44) -/
 

@@ -1,4 +1,5 @@
 import Flowtract.Report
+import Flowtract.Reach
 
 /-!
 # Flowtract.Catalog — the requirement catalog (the viewer)
@@ -10,17 +11,24 @@ requirements of a project**, generated as self-contained HTML by the command lin
 needs no server, no AI, no proof and no network, and it is a function of the files it is
 given (`catalog`).
 
-It shows formal specifications **mechanically**. It does not translate statements into
-natural language, does not explain them and does not judge them; whether a statement
-says what the source text means is judged by the people who read the catalog. It has no
-approve button and keeps no review state.
+**The Lean specification is the only source of truth of a requirement.** The catalog
+shows it **mechanically**: the Lean text as written, its logical structure, the
+documentation comments if there are any, assumptions and conclusion, the kind of
+guarantee, the definitions it refers to with their dependencies followed to the end,
+examples if there are any, proof results, results of data checks, and the difference to
+another set of requirements. It does not translate statements into natural language,
+does not explain them and does not judge them, and it requires no natural-language text
+for a requirement. Reading the catalog is how people find a requirement that is missing
+or a proposition that does not say what was intended — and then correct the Lean source.
+It has no approve button and keeps no review state.
 
 ## What it is made from
 
 * the **requirement artifacts** of the project (`Artifact`): per final table the
-  specification and its formalization record, with the feature they belong to;
+  specification and its examples, with the feature they belong to;
 * the **Lean library** of the project (`Project.library`, `Project.deps`): for a content
-  digest the Lean text as written, its elaborated term, and its dependencies;
+  digest the Lean text as written, its documentation comment if it has one, its
+  elaborated term, and its dependencies;
 * optionally, stored **verification reports** (`Report`) — without them every result is
   shown as "not performed", never as passed or failed;
 * optionally, the **identity of the present implementation** of a final table — the
@@ -58,8 +66,9 @@ Whatever it does not recognize stays in the tree as it is (`Node.app`, `Node.ver
 * If the library has no entry for a statement, its text and structure are shown as
   unavailable; they are not guessed (`statementView_unavailable`).
 
-The structure is what the term **is**, not what it means for the business: that is
-written in the source text, shown next to it.
+The structure is what the term **is**, not what it means for the business. A
+documentation comment, if the author wrote one, is shown as written next to it
+(`StatementView.doc`); none is required and none is generated.
 
 ## Comparison of two requirement sets
 
@@ -71,10 +80,7 @@ Flowtract's concern, and without a second set the catalog shows the current one 
 * the propositions: added, changed, removed;
 * the stated assumptions, the definitions, the mode, the preservation statement and the
   observation scope;
-* the formalization record: the natural-language source text, its clauses, the links
-  between clauses and propositions or assumptions, the exclusions with their reasons,
-  the questions with their state, the positive and negative examples
-  (`record_unlisted_same`);
+* the positive and negative examples (`change_empty_iff`);
 * the unchanged propositions below which something differs — **transitively**: `reach`
   follows the dependencies of the statement and of its stated assumptions to the end
   (`unlisted_unaffected`, `Covers`);
@@ -99,7 +105,7 @@ Three rules keep the comparison from saying more than it knows:
 
 namespace Flowtract.Catalog
 
-open Flowtract Flowtract.Authoring Flowtract.Review
+open Flowtract Flowtract.Authoring Flowtract.Review Flowtract.Reach
 
 /-! ## Terms and their structure -/
 
@@ -268,6 +274,8 @@ structure Entry where
   name : String
   /-- The Lean text as written: the original that is authoritative. -/
   source : String
+  /-- Its documentation comment, if the author wrote one. -/
+  doc : Option String
   /-- Its elaborated term. -/
   term : Tm
   deriving DecidableEq, Repr
@@ -275,7 +283,8 @@ structure Entry where
 /-- The requirement artifact of one final table. -/
 structure Artifact where
   spec : SpecIdentity
-  record : Formalization
+  /-- The examples given with it; possibly none. -/
+  examples : List Example
   /-- The feature or subject area it belongs to. -/
   group : String
   deriving DecidableEq, Repr
@@ -285,9 +294,7 @@ requirement on Flowtract itself, established by theorems of its own specificatio
 structure GeneralItem where
   id : String
   group : String
-  /-- The requirement text. -/
-  text : String
-  /-- The statements that formalize it. -/
+  /-- Its statements. -/
   statements : List Digest
   deriving DecidableEq, Repr
 
@@ -325,39 +332,48 @@ structure StatementView where
   digest : Digest
   /-- The Lean text as written; `none`: not available. -/
   source : Option String
+  /-- Its documentation comment; `none`: not available, or not written. -/
+  doc : Option String
   /-- Its logical structure; `none`: not available. -/
   logic : Option Node
   references : List RefView
-  /-- Its dependencies; `none`: not available. -/
+  /-- Its direct dependencies; `none`: not available. -/
   dependencies : Option (List Digest)
+  /-- Everything below it, each entry with its direct dependencies; `none`: cannot be
+  determined (`Reach.reach`) — shown as such, not as "no dependencies". -/
+  closure : Option (List (Digest × List Digest))
   deriving DecidableEq, Repr
 
-def statementView (p : Project) (d : Digest) : StatementView :=
+def statementView (limit : Nat) (p : Project) (d : Digest) : StatementView :=
   { digest := d
     source := (p.library d).map (·.source)
+    doc := (p.library d).bind (·.doc)
     logic := (p.library d).map fun e => ofTm e.term
     references :=
       ((p.library d).map fun e => e.term.refs.map fun n => ⟨n, resolve p d n⟩).getD []
-    dependencies := p.deps d }
+    dependencies := p.deps d
+    closure := reach p.deps limit [d] [] }
 
-/-- **A statement is shown as it is**: its text is the library text, and its structure
-stands for exactly its term. -/
-theorem statementView_faithful (p : Project) (d : Digest) (e : Entry) (h : p.library d = some e) :
-    (statementView p d).source = some e.source ∧
-    ∃ n, (statementView p d).logic = some n ∧ n.toTm = e.term := by
+/-- **A statement is shown as it is**: its text is the library text, its documentation
+comment is the one written (or none), and its structure stands for exactly its term. -/
+theorem statementView_faithful (limit : Nat) (p : Project) (d : Digest) (e : Entry)
+    (h : p.library d = some e) :
+    (statementView limit p d).source = some e.source ∧ (statementView limit p d).doc = e.doc ∧
+    ∃ n, (statementView limit p d).logic = some n ∧ n.toTm = e.term := by
   simp [statementView, h, toTm_ofTm]
 
 /-- **Nothing is guessed**: without a library entry, text and structure are shown as not
 available. -/
-theorem statementView_unavailable (p : Project) (d : Digest) (h : p.library d = none) :
-    (statementView p d).source = none ∧ (statementView p d).logic = none ∧
-    (statementView p d).references = [] := by
+theorem statementView_unavailable (limit : Nat) (p : Project) (d : Digest)
+    (h : p.library d = none) :
+    (statementView limit p d).source = none ∧ (statementView limit p d).doc = none ∧
+    (statementView limit p d).logic = none ∧ (statementView limit p d).references = [] := by
   simp [statementView, h]
 
 /-- **Every reference is listed**, resolved or not. -/
-theorem mem_references (p : Project) (d : Digest) (e : Entry) (h : p.library d = some e)
-    (n : String) (hn : n ∈ e.term.refs) :
-    ∃ r ∈ (statementView p d).references, r.name = n := by
+theorem mem_references (limit : Nat) (p : Project) (d : Digest) (e : Entry)
+    (h : p.library d = some e) (n : String) (hn : n ∈ e.term.refs) :
+    ∃ r ∈ (statementView limit p d).references, r.name = n := by
   simp only [statementView, h, Option.map_some, Option.getD_some, List.mem_map]
   exact ⟨_, ⟨n, hn, rfl⟩, rfl⟩
 
@@ -512,32 +528,30 @@ theorem check_from_report (rs : List ShownResult) (a : String × Digest) (x : Sh
 
 /-! ## Pages -/
 
-/-- The digests of every Lean text a requirement artifact shows: statements,
-assumptions, preservation statement and observation scope, and the definitions of the
-record. -/
+/-- The digests of every Lean text a requirement artifact consists of: statements,
+assumptions, preservation statement and observation scope. What they refer to is shown
+with each of them (`StatementView.closure`). -/
 def statementDigests (a : Artifact) : List Digest :=
   a.spec.propositions.map (·.statement) ++ a.spec.allAssumptions.map (·.2) ++
-    a.spec.preservationStatement.toList ++ a.spec.observationScope.toList ++
-    a.record.definitions
+    a.spec.preservationStatement.toList ++ a.spec.observationScope.toList
 
 /-- The page of one requirement artifact. -/
 structure Page where
   group : String
   /-- The artifact in full — which also identifies what is under review — and what
-  follows from it: source text and clauses, propositions with kind of guarantee,
-  assumptions, sources, examples, exclusions with reasons, questions, and what is not
-  guaranteed (`Review.Canonical`). -/
+  follows from it: propositions with kind of guarantee, assumptions, examples, and what
+  is not guaranteed as far as the specification shows it (`Review.Canonical`). -/
   view : Canonical
   statements : List StatementView
   /-- Empty: verification not performed. -/
   results : List ShownResult
   deriving DecidableEq, Repr
 
-def page (p : Project) (reports : List Report) (impl : String → Option ImplIdentity)
-    (a : Artifact) : Page :=
+def page (limit : Nat) (p : Project) (reports : List Report)
+    (impl : String → Option ImplIdentity) (a : Artifact) : Page :=
   { group := a.group
-    view := canonicalOf a.spec a.record
-    statements := (statementDigests a).map (statementView p)
+    view := canonicalOf a.spec a.examples
+    statements := (statementDigests a).map (statementView limit p)
     results := resultsOf a (impl a.spec.target) reports }
 
 structure GeneralPage where
@@ -615,100 +629,7 @@ theorem differing_none_iff {α : Type} [DecidableEq α] (old new : α) :
   unfold differing
   split <;> simp [*]
 
-/-! ### Dependencies, transitively -/
-
-/-- Everything reachable from `work` along the dependencies, each entry with its
-dependencies. `none`: the dependencies of something reachable are **not available**, or
-the bound was reached (which also covers cyclic input). -/
-def reach (deps : Digest → Option (List Digest)) :
-    Nat → List Digest → List (Digest × List Digest) → Option (List (Digest × List Digest))
-  | _, [], acc => some acc
-  | 0, _ :: _, _ => none
-  | n + 1, d :: rest, acc =>
-    if acc.any (fun x => decide (x.1 = d)) then reach deps n rest acc
-    else
-      match deps d with
-      | none => none
-      | some ds => reach deps n (ds ++ rest) (acc ++ [(d, ds)])
-
-theorem reach_spec (deps : Digest → Option (List Digest)) :
-    ∀ (n : Nat) (work : List Digest) (acc r : List (Digest × List Digest)),
-      reach deps n work acc = some r →
-      (∀ x ∈ acc, x ∈ r) ∧ (∀ w ∈ work, ∃ z ∈ r, z.1 = w) ∧
-      ((∀ x ∈ acc, deps x.1 = some x.2) → ∀ x ∈ r, deps x.1 = some x.2) ∧
-      ((∀ x ∈ acc, ∀ y ∈ x.2, y ∈ work ∨ ∃ z ∈ acc, z.1 = y) →
-        ∀ x ∈ r, ∀ y ∈ x.2, ∃ z ∈ r, z.1 = y) := by
-  intro n
-  induction n with
-  | zero =>
-    intro work acc r h
-    cases work with
-    | nil =>
-      simp only [reach, Option.some.injEq] at h
-      subst h
-      exact ⟨fun _ hx => hx, by simp, fun h => h, fun h x hx y hy => by simpa using h x hx y hy⟩
-    | cons d rest => simp [reach] at h
-  | succ n ih =>
-    intro work acc r h
-    cases work with
-    | nil =>
-      simp only [reach, Option.some.injEq] at h
-      subst h
-      exact ⟨fun _ hx => hx, by simp, fun h => h, fun h x hx y hy => by simpa using h x hx y hy⟩
-    | cons d rest =>
-      simp only [reach] at h
-      by_cases hv : acc.any (fun x => decide (x.1 = d)) = true
-      · simp only [hv, ite_true] at h
-        obtain ⟨hA, hB, hC, hD⟩ := ih rest acc r h
-        obtain ⟨v, hvm, hvd⟩ : ∃ v ∈ acc, v.1 = d := by simpa using hv
-        refine ⟨hA, fun w hw => ?_, hC, fun hcl => hD fun x hx y hy => ?_⟩
-        · rcases List.mem_cons.1 hw with rfl | hw
-          · exact ⟨v, hA v hvm, hvd⟩
-          · exact hB w hw
-        · rcases hcl x hx y hy with hw | hz
-          · rcases List.mem_cons.1 hw with rfl | hw
-            · exact Or.inr ⟨v, hvm, hvd⟩
-            · exact Or.inl hw
-          · exact Or.inr hz
-      · simp only [hv, Bool.false_eq_true, ite_false] at h
-        cases hd : deps d with
-        | none => simp [hd] at h
-        | some ds =>
-          simp only [hd] at h
-          obtain ⟨hA, hB, hC, hD⟩ := ih (ds ++ rest) (acc ++ [(d, ds)]) r h
-          refine ⟨fun x hx => hA x (List.mem_append_left _ hx), fun w hw => ?_,
-            fun hs => hC fun x hx => ?_, fun hcl => hD fun x hx y hy => ?_⟩
-          · rcases List.mem_cons.1 hw with rfl | hw
-            · exact ⟨(w, ds), hA _ (by simp), rfl⟩
-            · exact hB w (List.mem_append_right _ hw)
-          · rcases List.mem_append.1 hx with hx | hx
-            · exact hs x hx
-            · simp only [List.mem_singleton] at hx
-              subst hx
-              exact hd
-          · rcases List.mem_append.1 hx with hx | hx
-            · rcases hcl x hx y hy with hw | ⟨z, hz, hzy⟩
-              · rcases List.mem_cons.1 hw with rfl | hw
-                · exact Or.inr ⟨(y, ds), by simp, rfl⟩
-                · exact Or.inl (List.mem_append_right _ hw)
-              · exact Or.inr ⟨z, List.mem_append_left _ hz, hzy⟩
-            · simp only [List.mem_singleton] at hx
-              subst hx
-              exact Or.inl (List.mem_append_left _ hy)
-
-/-- What `reach` gives is the dependency graph below the roots: it contains the roots,
-every entry carries its dependencies, and it is closed under dependencies. -/
-structure Covers (deps : Digest → Option (List Digest)) (roots : List Digest)
-    (r : List (Digest × List Digest)) : Prop where
-  roots : ∀ w ∈ roots, ∃ z ∈ r, z.1 = w
-  edges : ∀ x ∈ r, deps x.1 = some x.2
-  closed : ∀ x ∈ r, ∀ y ∈ x.2, ∃ z ∈ r, z.1 = y
-
-theorem reach_covers (deps : Digest → Option (List Digest)) (n : Nat) (roots : List Digest)
-    (r : List (Digest × List Digest)) (h : reach deps n roots [] = some r) :
-    Covers deps roots r := by
-  obtain ⟨_, hB, hC, hD⟩ := reach_spec deps n roots [] r h
-  exact ⟨hB, hC (by simp), hD (by simp)⟩
+/-! ### Dependencies, transitively (`Flowtract.Reach`) -/
 
 /-- Whether something unchanged may be affected by a change below it. -/
 inductive Impact where
@@ -773,17 +694,6 @@ structure TargetDiff where
   changed : List PropSpec
   removed : List PropSpec
   assumptions : Change (String × Digest)
-  /-- Definitions of the record. -/
-  definitions : Change Digest
-  /-- The natural-language source text, old and new, if it differs. -/
-  source : Option (String × String)
-  clauses : Change Clause
-  /-- Which clause is formalized by which proposition or assumption. -/
-  links : Change Link
-  /-- Exclusions with their reasons: a changed reason is a removed and an added one. -/
-  exclusions : Change Exclusion
-  /-- Questions with their state: a decided question is a removed and an added one. -/
-  questions : Change Question
   /-- Positive and negative examples. -/
   examples : Change Example
   mode : Option (Mode × Mode)
@@ -802,13 +712,7 @@ def targetDiff (limit : Nat) (po : Project) (a : Artifact) (pn : Project) (b : A
     changed := Repository.changed a.spec.propositions b.spec.propositions
     removed := Repository.removed a.spec.propositions b.spec.propositions
     assumptions := change a.spec.allAssumptions b.spec.allAssumptions
-    definitions := change a.record.definitions b.record.definitions
-    source := differing a.record.source b.record.source
-    clauses := change a.record.clauses b.record.clauses
-    links := change a.record.links b.record.links
-    exclusions := change a.record.exclusions b.record.exclusions
-    questions := change a.record.questions b.record.questions
-    examples := change a.record.examples b.record.examples
+    examples := change a.examples b.examples
     mode := differing a.spec.mode b.spec.mode
     preservationStatement := differing a.spec.preservationStatement b.spec.preservationStatement
     observationScope := differing a.spec.observationScope b.spec.observationScope
@@ -851,31 +755,6 @@ theorem removed_listed (limit : Nat) (po : Project) (a : Artifact) (pn : Project
     (b : Artifact) (e : PropSpec) (he : e ∈ a.spec.propositions) :
     (∃ n ∈ b.spec.propositions, n.key = e.key) ∨ e ∈ (targetDiff limit po a pn b).removed :=
   Repository.old_classified _ _ e he
-
-/-- **The record is compared in full**: with nothing listed for the record, the two
-records have the same source text and the same clauses, links, exclusions, questions,
-examples and definitions. -/
-theorem record_unlisted_same (limit : Nat) (po : Project) (a : Artifact) (pn : Project)
-    (b : Artifact) (hs : (targetDiff limit po a pn b).source = none)
-    (h1 : (targetDiff limit po a pn b).clauses = ⟨[], []⟩)
-    (h2 : (targetDiff limit po a pn b).links = ⟨[], []⟩)
-    (h3 : (targetDiff limit po a pn b).exclusions = ⟨[], []⟩)
-    (h4 : (targetDiff limit po a pn b).questions = ⟨[], []⟩)
-    (h5 : (targetDiff limit po a pn b).examples = ⟨[], []⟩)
-    (h6 : (targetDiff limit po a pn b).definitions = ⟨[], []⟩) :
-    a.record.source = b.record.source ∧
-    (∀ x, x ∈ a.record.clauses ↔ x ∈ b.record.clauses) ∧
-    (∀ x, x ∈ a.record.links ↔ x ∈ b.record.links) ∧
-    (∀ x, x ∈ a.record.exclusions ↔ x ∈ b.record.exclusions) ∧
-    (∀ x, x ∈ a.record.questions ↔ x ∈ b.record.questions) ∧
-    (∀ x, x ∈ a.record.examples ↔ x ∈ b.record.examples) ∧
-    (∀ x, x ∈ a.record.definitions ↔ x ∈ b.record.definitions) := by
-  have key : ∀ {α : Type} [DecidableEq α] (old new : List α),
-      change old new = ⟨[], []⟩ → ∀ x, x ∈ old ↔ x ∈ new := by
-    intro α _ old new h
-    exact (change_empty_iff old new).1 ⟨congrArg Change.added h, congrArg Change.removed h⟩
-  exact ⟨(differing_none_iff _ _).1 hs, key _ _ h1, key _ _ h2, key _ _ h3, key _ _ h4,
-    key _ _ h5, key _ _ h6⟩
 
 /-! ### The two sets -/
 
@@ -1004,8 +883,8 @@ requirement artifacts to compare with, if one was named. `limit`: the bound of t
 dependency traversal of the comparison. -/
 def catalog (limit : Nat) (p : Project) (reports : List Report)
     (impl : String → Option ImplIdentity) (baseline : Option Project) : Catalog :=
-  { pages := p.artifacts.map (page p reports impl)
-    general := p.general.map fun g => ⟨g, g.statements.map (statementView p)⟩
+  { pages := p.artifacts.map (page limit p reports impl)
+    general := p.general.map fun g => ⟨g, g.statements.map (statementView limit p)⟩
     duplicateTargets := duplicateTargets p
     diff := baseline.map fun old => diff limit old p }
 
@@ -1039,16 +918,16 @@ theorem page_of_artifact (limit : Nat) (p : Project) (reports : List Report)
     (impl : String → Option ImplIdentity) (baseline : Option Project) (a : Artifact)
     (ha : a ∈ p.artifacts) :
     ∃ x ∈ (catalog limit p reports impl baseline).pages,
-      x.view.spec = a.spec ∧ x.view.record = a.record ∧ x.group = a.group ∧
+      x.view.spec = a.spec ∧ x.view.examples = a.examples ∧ x.group = a.group ∧
       x.results = resultsOf a (impl a.spec.target) reports := by
   simp only [catalog, List.mem_map]
   exact ⟨_, ⟨a, ha, rfl⟩, rfl, rfl, rfl, rfl⟩
 
 /-- Every Lean text of an artifact is on its page. -/
-theorem statement_on_page (p : Project) (reports : List Report)
+theorem statement_on_page (limit : Nat) (p : Project) (reports : List Report)
     (impl : String → Option ImplIdentity) (a : Artifact) (d : Digest)
     (hd : d ∈ statementDigests a) :
-    statementView p d ∈ (page p reports impl a).statements := by
+    statementView limit p d ∈ (page limit p reports impl a).statements := by
   simp only [page, List.mem_map]
   exact ⟨d, hd, rfl⟩
 
@@ -1058,25 +937,21 @@ theorem statement_on_page (p : Project) (reports : List Report)
 def Catalog.propositions (c : Catalog) : List (String × String × PropView) :=
   c.pages.flatMap fun x => x.view.propositions.map fun v => (x.view.spec.target, x.group, v)
 
-def Catalog.assumptions (c : Catalog) : List (String × AssumptionView) :=
+def Catalog.assumptions (c : Catalog) : List (String × (String × Digest)) :=
   c.pages.flatMap fun x => x.view.assumptions.map fun v => (x.view.spec.target, v)
 
-/-- Definitions, each with the final tables whose requirement shows it. -/
+/-- Definitions, each with the final table whose requirement depends on it, directly or
+transitively — as far as the dependencies can be determined. -/
 def Catalog.definitions (c : Catalog) : List (Digest × String) :=
-  c.pages.flatMap fun x => x.view.record.definitions.map fun d => (d, x.view.spec.target)
+  c.pages.flatMap fun x => x.statements.flatMap fun s =>
+    ((s.closure.getD []).flatMap (·.2)).map fun d => (d, x.view.spec.target)
 
 /-- Which statement depends on which entry. -/
 def Catalog.dependencies (c : Catalog) : List (String × Digest × Digest) :=
   c.pages.flatMap fun x => x.statements.flatMap fun s =>
     (s.dependencies.getD []).map fun d => (x.view.spec.target, s.digest, d)
 
-/-- Questions that are not decided: a warning. -/
-def Catalog.openQuestions (c : Catalog) : List (String × Question) :=
-  c.pages.flatMap fun x =>
-    (Authoring.openQuestions x.view.record).map fun q => (x.view.spec.target, q)
-
-/-- Excluded clauses with their reasons, and postconditions without a covering success
-obligation. -/
+/-- Postconditions without a covering success obligation. -/
 def Catalog.notGuaranteed (c : Catalog) : List (String × NotGuaranteed) :=
   c.pages.flatMap fun x => x.view.notGuaranteed.map fun n => (x.view.spec.target, n)
 
@@ -1091,32 +966,39 @@ def Catalog.proofStatus (c : Catalog) :
 the relation of its report; empty: not performed. -/
 def Catalog.checkStatus (c : Catalog) : List (String × (String × Digest) × List ShownCheck) :=
   c.pages.flatMap fun x => x.view.assumptions.map fun v =>
-    (x.view.spec.target, v.assumption, checks x.results v.assumption)
+    (x.view.spec.target, v, checks x.results v)
 
-/-- **The lists are complete**: every proposition, every stated assumption, every
-undecided question and every exclusion of every artifact of the project is in them. -/
+/-- **The lists are complete**: every proposition, every stated assumption and every
+missing success guarantee of every artifact of the project is in them. -/
 theorem lists_complete (limit : Nat) (p : Project) (reports : List Report)
     (impl : String → Option ImplIdentity) (baseline : Option Project) (a : Artifact)
     (ha : a ∈ p.artifacts) :
     (∀ e ∈ a.spec.propositions,
-      (a.spec.target, a.group, propView a.spec a.record e) ∈
+      (a.spec.target, a.group, propView a.spec a.examples e) ∈
         (catalog limit p reports impl baseline).propositions) ∧
     (∀ x ∈ a.spec.allAssumptions,
-      ∃ v, (a.spec.target, v) ∈ (catalog limit p reports impl baseline).assumptions ∧
-        v.assumption = x) ∧
-    (∀ q ∈ a.record.questions, q.status.closed = false →
-      (a.spec.target, q) ∈ (catalog limit p reports impl baseline).openQuestions) ∧
-    (∀ n ∈ Review.notGuaranteed a.spec a.record,
+      (a.spec.target, x) ∈ (catalog limit p reports impl baseline).assumptions) ∧
+    (∀ n ∈ Review.notGuaranteed a.spec,
       (a.spec.target, n) ∈ (catalog limit p reports impl baseline).notGuaranteed) := by
-  refine ⟨fun e he => ?_, fun x hx => ?_, fun q hq ho => ?_, fun n hn => ?_⟩
+  refine ⟨fun e he => ?_, fun x hx => ?_, fun n hn => ?_⟩
   · simp only [Catalog.propositions, catalog, List.mem_flatMap, List.mem_map]
     exact ⟨_, ⟨a, ha, rfl⟩, _, List.mem_map.2 ⟨e, he, rfl⟩, rfl⟩
-  · refine ⟨⟨x, sourcesOf a.record (.assumption x)⟩, ?_, rfl⟩
-    simp only [Catalog.assumptions, catalog, List.mem_flatMap, List.mem_map]
-    exact ⟨_, ⟨a, ha, rfl⟩, _, List.mem_map.2 ⟨x, hx, rfl⟩, rfl⟩
-  · simp only [Catalog.openQuestions, catalog, List.mem_flatMap, List.mem_map]
-    exact ⟨_, ⟨a, ha, rfl⟩, q, (Authoring.mem_openQuestions _ q).2 ⟨hq, ho⟩, rfl⟩
+  · simp only [Catalog.assumptions, catalog, List.mem_flatMap, List.mem_map]
+    exact ⟨_, ⟨a, ha, rfl⟩, x, hx, rfl⟩
   · simp only [Catalog.notGuaranteed, catalog, List.mem_flatMap, List.mem_map]
     exact ⟨_, ⟨a, ha, rfl⟩, n, hn, rfl⟩
+
+/-- **A definition is listed whenever a statement of the project depends on it**, at any
+depth, provided the dependencies of that statement can be determined; if they cannot,
+the statement is shown with `closure = none`. -/
+theorem definition_listed (limit : Nat) (p : Project) (reports : List Report)
+    (impl : String → Option ImplIdentity) (baseline : Option Project) (a : Artifact)
+    (ha : a ∈ p.artifacts) (d : Digest) (hd : d ∈ statementDigests a)
+    (r : List (Digest × List Digest)) (hr : reach p.deps limit [d] [] = some r)
+    (e : Digest × List Digest) (he : e ∈ r) (y : Digest) (hy : y ∈ e.2) :
+    (y, a.spec.target) ∈ (catalog limit p reports impl baseline).definitions := by
+  simp only [Catalog.definitions, catalog, List.mem_flatMap, List.mem_map]
+  refine ⟨_, ⟨a, ha, rfl⟩, statementView limit p d, List.mem_map.2 ⟨d, hd, rfl⟩, y, ?_, rfl⟩
+  exact ⟨e, by simpa [statementView, hr] using he, hy⟩
 
 end Flowtract.Catalog

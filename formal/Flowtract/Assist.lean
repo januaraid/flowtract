@@ -1,8 +1,9 @@
 import Flowtract.Effects
+import Flowtract.Reach
 
 /-!
 # Flowtract.Assist — the work interface for external AI
-(D05, REQ-01, REQ-02, REQ-18, REQ-20)
+(D05, REQ-01, REQ-18, REQ-20)
 
 Flowtract calls no AI. An external AI — any product, any model — operates Flowtract
 through the command line; usability for AI is the job of the machine-readable command
@@ -10,16 +11,22 @@ line. This module fixes the **contract** of that work: what goes in, what comes 
 how a product is checked. The JSON schema and the wording of instructions are settled
 with the product; they are renderings of the structures here.
 
+**The Lean specification is the only source of truth of a requirement.** What a person
+wants is told to the AI in conversation, in whatever form; Flowtract takes no
+natural-language requirement text, keeps none, and does not manage how a requirement is
+arrived at. The AI writes Lean; purpose and background may go into documentation
+comments.
+
 ## Two stages
 
-1. **Authoring a requirement** (`Work.formalize`, `Work.amend`). The natural-language
-   requirement is an input of its own. A **new** requirement is formalized from its
-   target and its text, without any stored requirement, pipeline or verification
+1. **Authoring a requirement** (`Work.formalize`, `Work.amend`). A **new** requirement is
+   written for a target, without any stored requirement, pipeline or verification
    request (`formalize_package`). **Amending** takes, in addition, the current
-   requirement: its specification, its record with the original text, and the
-   definitions it refers to, with their bodies (`amend_gives_current`). The product is a
-   requirement draft; its check (`draftProblems`) is **structural**: it needs no stored
-   requirement to compare with and no proof (`draftProblems_nil_iff`).
+   requirement and the definitions it depends on, transitively, with their bodies
+   (`amend_gives_current`). The product is a requirement draft; its check
+   (`draftProblems`) is **structural**: well-formed, unique keys, about the target,
+   statements and assumptions defined in the library, examples checked. It needs no
+   stored requirement to compare with and no proof (`draftProblems_nil_iff`).
 2. **Formal verification of a settled requirement** (`Work.prove`, the gates). It is
    about one pipeline and the requirement stored under a revision identifier.
 
@@ -30,24 +37,32 @@ Checking writes nothing (`Effects.answer_operations_write_nothing`), and no oper
 writes into the requirement repository (`Effects.inputs_not_written`): a draft becomes
 the current requirement only when the people who own the repository put it there.
 
-## What a proof needs
+## What the work needs
 
-A proof cannot be written from digests. The work package of `Work.prove` carries, for
-everything it names, the **content**: the Lean text of every definition, statement and
-assumption (`Material`), the Lean code obtained from the compiled SQL of every node of
-the closure (`NodeInput`), every generated goal as Lean text (`GoalInput`) — for the
-required propositions and, in delta and equivalence mode, for the preservation
-obligation — and the library modules that may be imported. Whatever content is not
-available is listed in `Package.unavailable`; a package is `usable` only if nothing is
-(`usable_iff`). A digest alone never counts as available.
+Work cannot be done from digests. A package carries, for everything it names, the
+**content**: the Lean text of every definition, statement and assumption (`Material`),
+the Lean code obtained from the compiled SQL of every node of the closure (`NodeInput`),
+every generated goal as Lean text (`GoalInput`) — for the required propositions and, in
+delta and equivalence mode, for the preservation obligation — and the library modules
+that may be imported.
+
+**Dependencies are followed to the end, and missing information is not "none".** The
+definitions a requirement depends on are found with the traversal the catalog uses
+(`Reach.reach`). If the dependencies of a statement cannot be determined — the
+information is not available, or the bound was reached — the statement is listed in
+`Package.undetermined`; it is not treated as having no dependencies
+(`requirement_dependencies`).
+
+Whatever is missing is listed, machine-readably, in `Package.unavailable`: a text, a
+goal, a node, or the dependencies of a statement. A package is `usable` only if nothing
+is (`usable_iff`). A digest alone never counts as available.
 
 A proof product — for a proposition (`Product.proof`) or for the preservation obligation
 (`Product.preservation`) — is checked by the checks of the gate (`diagnose_nil_iff`).
 What is reported for a rejected one is concrete (`Diagnostic`): the goal that was
-expected and the one declared, what the checkers observed (statement match, kernel and
-audit, assumptions used, satisfiability), the verdict, and — as information that decides
-nothing — the messages of the elaborator and the kernel. `Work.repair` gives the product
-back together with these (`repair_package`).
+expected and the one declared, what the checkers observed, the verdict, and — as
+information that decides nothing — the messages of the elaborator and the kernel.
+`Work.repair` gives the product back together with these (`repair_package`).
 
 ## Guaranteed
 
@@ -57,14 +72,12 @@ back together with these (`repair_package`).
 * **Products are untrusted input.** A product is accepted by its check, never because of
   who or what produced it (`diagnose_nil_iff`, `exit_check`).
 * **A proof cannot change what is to be proved** (`proof_keeps_requirement`).
-* **Undecided questions are warnings**, reported with every check and never a reason
-  for rejection (`check_warnings`).
 
 **Not established by proof.** That an AI understands the rendered instruction and
-follows it. The guarantee is the other way round: whatever an AI produces is checked.
-Whether a requirement that passes its check says what its source text means is judged
-by people. Translating statements back into natural language, explaining and reviewing
-them is done outside Flowtract.
+follows it; whether the requirement it wrote is the right one, whether a requirement is
+missing, and whether a proposition says what was intended. People judge that with the
+catalog. That the content rendered for a digest or a goal is the content it stands for
+is an obligation of the product implementation.
 -/
 
 namespace Flowtract.Assist
@@ -73,10 +86,10 @@ open Flowtract Flowtract.Cli Flowtract.Authoring Flowtract.Review Flowtract.Sql
 
 /-! ## Products -/
 
-/-- A requirement: a specification with its formalization record. -/
+/-- A requirement: a specification written in Lean, with its examples if there are any. -/
 structure Requirement where
   spec : SpecIdentity
-  record : Formalization
+  examples : List Example
   deriving DecidableEq, Repr
 
 inductive ProductKind where
@@ -106,7 +119,7 @@ def ProductKind.destination : ProductKind → String
 /-- The structures of the specification a product must be an instance of; the
 machine-readable schema is generated from them. -/
 def ProductKind.schema : ProductKind → List Lean.Name
-  | .requirement => [``SpecIdentity, ``Authoring.Formalization]
+  | .requirement => [``SpecIdentity, ``Authoring.Example]
   | .proof => [``ProofEvidence, ``PreservationEvidence]
 
 /-- Destinations are plain names: a product is written inside the output directory. -/
@@ -135,9 +148,8 @@ inductive DraftProblem where
   | wrongTarget
   /-- A full requirement without any proposition. -/
   | noProposition
-  /-- The formalization record is not accepted for this reason (uncovered clause, lost
-  source text, item without a source, failed example, ...). -/
-  | record (b : Blocker)
+  /-- The example is not what it claims to be. -/
+  | exampleRejected (id : String)
   /-- A stated assumption has no definition in the library. -/
   | assumptionUndefined (a : String × Digest)
   /-- The statement is not defined in the library as a requirement on the target. -/
@@ -151,7 +163,7 @@ def draftProblems (c : Checkers) (target : String) (d : Requirement) : List Draf
   (if d.spec.WellFormed then [] else [.notWellFormed]) ++
   (if d.spec.target = target then [] else [.wrongTarget]) ++
   (if d.spec.propositions = [] ∧ d.spec.mode = .full then [.noProposition] else []) ++
-  (blockers d.spec c.dependencies (ExampleOk c d.spec) d.record).map .record ++
+  (rejected (ExampleOk c d.spec) d.examples).map (fun e => .exampleRejected e.id) ++
   (d.spec.allAssumptions.filter fun a => (c.lib.assume a).isNone).map .assumptionUndefined ++
   (d.spec.propositions.filter fun p => !statementDefined c target p).map
     fun p => .statementUndefined p.key
@@ -161,9 +173,8 @@ structure DraftOk (c : Checkers) (target : String) (d : Requirement) : Prop wher
   wellFormed : d.spec.WellFormed
   target : d.spec.target = target
   nonempty : d.spec.propositions ≠ [] ∨ d.spec.mode ≠ .full
-  /-- The whole source text is kept, every clause is formalized or excluded, every item
-  has a source, every dependency is shown, every example checks. -/
-  record : Accepted d.spec c.dependencies (ExampleOk c d.spec) d.record
+  /-- Every example is what it claims to be. -/
+  examples : ∀ e ∈ d.examples, ExampleOk c d.spec e
   assumptions : ∀ a ∈ d.spec.allAssumptions, ∃ x, c.lib.assume a = some x
   statements : ∀ p ∈ d.spec.propositions,
     ∃ rd, c.lib.req p.statement = some rd ∧ rd.target = d.spec.target
@@ -172,7 +183,7 @@ structure DraftOk (c : Checkers) (target : String) (d : Requirement) : Prop wher
 theorem draftProblems_nil_iff (c : Checkers) (target : String) (d : Requirement) :
     draftProblems c target d = [] ↔ DraftOk c target d := by
   simp only [draftProblems, List.append_eq_nil_iff, List.map_eq_nil_iff,
-    List.filter_eq_nil_iff, blockers_eq_nil_iff]
+    List.filter_eq_nil_iff, rejected_eq_nil_iff]
   constructor
   · rintro ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
     refine ⟨?_, ?_, ?_, h4, fun a ha => ?_, fun p hp => ?_⟩
@@ -198,7 +209,7 @@ theorem draftProblems_nil_iff (c : Checkers) (target : String) (d : Requirement)
       rw [ht]
       exact (statementDefined_iff c target p).1 (by simpa using this)
   · intro h
-    refine ⟨⟨⟨⟨⟨by simp [h.wellFormed], by simp [h.target]⟩, ?_⟩, h.record⟩,
+    refine ⟨⟨⟨⟨⟨by simp [h.wellFormed], by simp [h.target]⟩, ?_⟩, h.examples⟩,
       fun a ha => ?_⟩, fun p hp => ?_⟩
     · rcases h.nonempty with hn | hn <;> simp [hn]
     · obtain ⟨x, hx⟩ := h.assumptions a ha
@@ -211,10 +222,10 @@ theorem draftProblems_nil_iff (c : Checkers) (target : String) (d : Requirement)
 gate has no draft problem. The converse does not hold — the gate also needs the
 requirement to be the stored one, an implementation, and proofs. -/
 theorem gate_draft_ok (c : Checkers) (g : Request → Bool) (hg : GateSound c g) (r : Request)
-    (h : g r = true) : draftProblems c r.target ⟨r.spec, r.record⟩ = [] := by
+    (h : g r = true) : draftProblems c r.target ⟨r.spec, r.examples⟩ = [] := by
   have hv := hg r h
   refine (draftProblems_nil_iff c r.target _).2
-    ⟨hv.wellFormed, hv.target, hv.nonempty, hv.record.1, hv.types.2, fun p hp => ?_⟩
+    ⟨hv.wellFormed, hv.target, hv.nonempty, hv.examples.1, hv.types.2, fun p hp => ?_⟩
   obtain ⟨rd, hrd, ht, _⟩ := hv.types.1 p hp
   exact ⟨rd, hrd, ht⟩
 
@@ -382,20 +393,14 @@ theorem accepted_proof_counts (c : Checkers) (r : Request) (ev : ProofEvidence)
 /-- The result of checking a product. -/
 structure CheckResult where
   problems : List Diagnostic
-  /-- Undecided questions of a requirement: shown, never a reason for rejection. -/
-  warnings : List Question
   /-- Output of the elaborator and the kernel for the product (positions, unsolved goals,
   errors): information for the correction. It decides nothing. -/
   messages : List String
 
-def warningsOf : Product → List Question
-  | .requirement d => openQuestions d.record
-  | _ => []
-
 /-- **Checking a product.** `messages` is what the tools printed. -/
 def check (c : Checkers) (messages : Product → List String) (s : Subject) (p : Product) :
     CheckResult :=
-  ⟨diagnose c s p, warningsOf p, messages p⟩
+  ⟨diagnose c s p, messages p⟩
 
 /-- The outcome of checking a product. -/
 def checkOutcome (c : Checkers) (messages : Product → List String) (s : Subject)
@@ -403,20 +408,12 @@ def checkOutcome (c : Checkers) (messages : Product → List String) (s : Subjec
   .checked (check c messages s p).problems.length
 
 /-- **The check exits with 0 exactly for acceptable products** — whatever the tools
-printed and whatever questions are undecided. -/
+printed. -/
 theorem exit_check (c : Checkers) (messages : Product → List String) (s : Subject)
     (p : Product) : exitCode (checkOutcome c messages s p) = 0 ↔ Acceptable c s p := by
   rw [← diagnose_nil_iff]
   simp only [checkOutcome, check, exitCode]
   cases diagnose c s p <;> simp
-
-/-- **Undecided questions are reported as warnings**: every one of them, with every
-check of a requirement. -/
-theorem check_warnings (c : Checkers) (messages : Product → List String) (s : Subject)
-    (d : Requirement) (q : Question) :
-    q ∈ (check c messages s (.requirement d)).warnings ↔
-      q ∈ d.record.questions ∧ q.status.closed = false :=
-  mem_openQuestions _ q
 
 /-- Presenting evidence to the gate. -/
 def withEvidence (r : Request) : Product → Request
@@ -425,10 +422,10 @@ def withEvidence (r : Request) : Product → Request
   | .preservation ev => { r with preservation := r.preservation ++ [ev] }
 
 /-- **A proof cannot change what is to be proved**: presenting evidence leaves the
-specification, the record, the implementation identity and the target as they are. A
+specification, the examples, the implementation identity and the target as they are. A
 requirement draft is never taken into a request by Flowtract. -/
 theorem proof_keeps_requirement (r : Request) (p : Product) :
-    (withEvidence r p).spec = r.spec ∧ (withEvidence r p).record = r.record ∧
+    (withEvidence r p).spec = r.spec ∧ (withEvidence r p).examples = r.examples ∧
     (withEvidence r p).impl = r.impl ∧ (withEvidence r p).target = r.target := by
   cases p <;> exact ⟨rfl, rfl, rfl, rfl⟩
 
@@ -441,11 +438,11 @@ inductive Directive where
   /-- What is outside the supported fragment is reported as unsupported, not worked
   around. -/
   | stayWithinSupport
-  /-- Every clause of the source text is linked to an item or excluded with a reason. -/
-  | coverEveryClause
-  /-- An ambiguity is recorded as an open question; it is not resolved by choosing a
-  reading. -/
-  | raiseQuestions
+  /-- The requirement is written in Lean; purpose and background go into documentation
+  comments. No natural-language requirement file is produced. -/
+  | writeLean
+  /-- An ambiguity is put to the person; it is not resolved by choosing a reading. -/
+  | askWhenAmbiguous
   /-- Requirements that are not being changed keep their keys, statements and
   assumptions. -/
   | keepUnchangedRequirements
@@ -462,8 +459,7 @@ inductive Directive where
   /-- Run the check on the product and correct it from the reported problems before
   reporting. -/
   | checkBeforeReporting
-  /-- Report what Flowtract does not judge, and the warnings, so that people can review
-  them. -/
+  /-- Report what Flowtract does not judge, so that people can review it. -/
   | reportOpenItems
   deriving DecidableEq, Repr
 
@@ -473,15 +469,15 @@ def commonDirectives : List Directive :=
 
 def taskDirectives : Task → List Directive
   | .formalize =>
-    [.useListedDefinitions, .stayWithinSupport, .coverEveryClause, .raiseQuestions] ++
+    [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous] ++
       commonDirectives
   | .amend =>
-    [.useListedDefinitions, .stayWithinSupport, .coverEveryClause, .raiseQuestions,
+    [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
      .keepUnchangedRequirements] ++ commonDirectives
   | .prove =>
     [.proveGivenGoal, .noProofShortcut, .useListedDefinitions, .stayWithinSupport] ++
       commonDirectives
-  | .repair => [.noProofShortcut, .raiseQuestions] ++ commonDirectives
+  | .repair => [.noProofShortcut, .askWhenAmbiguous] ++ commonDirectives
 
 /-- Every task carries the common rules. -/
 theorem directives_common (t : Task) (d : Directive) (hd : d ∈ commonDirectives) :
@@ -497,25 +493,21 @@ def taskProducts : Task → List ProductKind
 /-- What Flowtract does not judge. A product that passes the check is silent about
 these; people review them. -/
 inductive NotJudged where
-  /-- Whether the statements say what the source text means. -/
+  /-- Whether the statements say what was intended. -/
   | fidelity
-  /-- Whether the source text is the right requirement. -/
+  /-- Whether the requirement is the right requirement. -/
   | validity
-  /-- Whether the division of the source text into clauses is appropriate. -/
-  | clauseDivision
-  /-- Whether an exclusion and its reason are acceptable. -/
-  | exclusion
+  /-- Whether a requirement is missing: the set of requirements is not checked for
+  completeness, only that every given requirement is verified. -/
+  | completeness
   /-- Whether an assumption is acceptable. -/
   | assumption
-  /-- How an open question is to be decided. -/
-  | questionDecision
   /-- Whether the AI followed the rules of the task: its products are checked instead. -/
   | rulesFollowed
   deriving DecidableEq, Repr
 
 def notJudged : List NotJudged :=
-  [.fidelity, .validity, .clauseDivision, .exclusion, .assumption, .questionDecision,
-   .rulesFollowed]
+  [.fidelity, .validity, .completeness, .assumption, .rulesFollowed]
 
 /-- The steps of the work, in order. -/
 inductive Step where
@@ -554,8 +546,10 @@ structure Context where
   library : List Digest
   /-- The Lean text behind a digest: a definition, a statement, an assumption. -/
   text : Digest → Option String
-  /-- The definitions a Lean text depends on. -/
+  /-- The definitions a Lean text depends on, directly. `none`: not available. -/
   deps : Digest → Option (List Digest)
+  /-- Bound of the dependency traversal (`Reach.reach`). -/
+  limit : Nat
   /-- The Lean code obtained from the compiled SQL with a given digest. -/
   lowered : Digest → Option String
   /-- A generated goal as Lean text: what is to be proved, in full. -/
@@ -589,14 +583,16 @@ inductive Unavailable where
   | text (d : Digest)
   | goal (key : Option (String × ObligationKind))
   | node (name : String)
+  /-- The dependencies of this statement cannot be determined. -/
+  | dependencies (statement : Digest)
   deriving DecidableEq, Repr
 
 /-- The work. -/
 inductive Work where
-  /-- Formalize a new requirement: the target and the natural-language text. -/
-  | formalize (target : String) (source : String)
-  /-- Amend the current requirement of a target, given the new natural-language text. -/
-  | amend (current : Requirement) (source : String)
+  /-- Write a new requirement for a target. -/
+  | formalize (target : String)
+  /-- Amend the current requirement of a target. -/
+  | amend (current : Requirement)
   /-- Prove the obligations of a pipeline. -/
   | prove (r : Request)
   /-- Correct a product that was checked. -/
@@ -618,16 +614,16 @@ structure Package where
   toolVersions : List (String × String)
   semanticsVersion : String
   directives : List Directive
-  /-- The natural-language requirement to formalize. -/
-  source : Option String
   target : Option String
-  /-- The current requirement: specification and record, with the original text. -/
+  /-- The current requirement: specification and examples. -/
   current : Option Requirement
   imports : List String
   /-- Definitions that may be used or are referred to, with their bodies. -/
   definitions : List Material
   /-- Statements and assumptions of the requirement, with their Lean text. -/
   statements : List Material
+  /-- Statements whose dependencies cannot be determined. -/
+  undetermined : List Digest
   functions : List FnSupport
   signatures : List SupportRecord
   goals : List GoalInput
@@ -651,10 +647,19 @@ def specDigests (s : SpecIdentity) : List Digest :=
   s.propositions.map (·.statement) ++ s.allAssumptions.map (·.2) ++
     s.preservationStatement.toList ++ s.observationScope.toList
 
-/-- The definitions a requirement refers to: those its record shows and those its texts
-depend on. -/
+/-- Everything below a statement, each entry with its direct dependencies; `none`: the
+dependencies cannot be determined. The traversal is the one of the catalog. -/
+def closureOf (ctx : Context) (d : Digest) : Option (List (Digest × List Digest)) :=
+  Reach.reach ctx.deps ctx.limit [d] []
+
+/-- The statements of a requirement whose dependencies cannot be determined. -/
+def undeterminedOf (ctx : Context) (d : Requirement) : List Digest :=
+  (specDigests d.spec).filter fun x => (closureOf ctx x).isNone
+
+/-- The definitions a requirement depends on, transitively, as far as they can be
+determined. What cannot be determined is in `undeterminedOf`, never silently empty. -/
 def requirementDefinitions (ctx : Context) (d : Requirement) : List Digest :=
-  d.record.definitions ++ (specDigests d.spec).flatMap fun x => (ctx.deps x).getD []
+  (specDigests d.spec).flatMap fun x => ((closureOf ctx x).getD []).flatMap (·.2)
 
 /-- The generated goals of a request: one per proposition, with the stated assumptions,
 and the preservation goal in delta and equivalence mode. A proof may use fewer
@@ -679,12 +684,12 @@ def basePackage (ctx : Context) (t : Task) : Package :=
     toolVersions := ctx.toolVersions
     semanticsVersion := ctx.semanticsVersion
     directives := taskDirectives t
-    source := none
     target := none
     current := none
     imports := ctx.imports
     definitions := materials ctx ctx.library
     statements := []
+    undetermined := []
     functions := ctx.registry.functionTable
     signatures := ctx.registry.supportTable
     goals := []
@@ -702,11 +707,12 @@ def withRequirement (ctx : Context) (d : Requirement) (p : Package) : Package :=
   { p with
     current := some d
     definitions := p.definitions ++ materials ctx (requirementDefinitions ctx d)
-    statements := materials ctx (specDigests d.spec) }
+    statements := materials ctx (specDigests d.spec)
+    undetermined := undeterminedOf ctx d }
 
 /-- The content for work on the proofs of a pipeline. -/
 def withPipeline (ctx : Context) (r : Request) (p : Package) : Package :=
-  { withRequirement ctx ⟨r.spec, r.record⟩ p with
+  { withRequirement ctx ⟨r.spec, r.examples⟩ p with
     target := some r.target
     goals := goalsOf ctx r
     nodes := nodesOf ctx r }
@@ -720,11 +726,10 @@ def repairBase (ctx : Context) : Subject → Product → Package
 
 /-- **The work package.** -/
 def package (c : Checkers) (ctx : Context) : Work → Package
-  | .formalize target source =>
-    { basePackage ctx .formalize with source := some source, target := some target }
-  | .amend current source =>
+  | .formalize target => { basePackage ctx .formalize with target := some target }
+  | .amend current =>
     { withRequirement ctx current (basePackage ctx .amend) with
-      source := some source, target := some current.spec.target }
+      target := some current.spec.target }
   | .prove r => withPipeline ctx r (basePackage ctx .prove)
   | .repair s p =>
     { repairBase ctx s p with
@@ -735,18 +740,21 @@ def Package.unavailable (p : Package) : List Unavailable :=
   ((p.definitions ++ p.statements).filter fun m => m.text.isNone).map
     (fun m => Unavailable.text m.digest) ++
   (p.goals.filter fun g => g.lean.isNone).map (fun g => Unavailable.goal g.key) ++
-  (p.nodes.filter fun n => n.lean.isNone).map (fun n => Unavailable.node n.name)
+  (p.nodes.filter fun n => n.lean.isNone).map (fun n => Unavailable.node n.name) ++
+  p.undetermined.map Unavailable.dependencies
 
 /-- The package can be worked from. -/
 def Package.usable (p : Package) : Bool := p.unavailable.isEmpty
 
-/-- **A digest alone is never enough**: a package is usable exactly if every definition,
-statement and assumption it names comes with its Lean text, every goal with its Lean
-text, and every node with the Lean code of its SQL. -/
+/-- **A digest alone is never enough, and missing dependency information is not "no
+dependencies"**: a package is usable exactly if every definition, statement and
+assumption it names comes with its Lean text, every goal with its Lean text, every node
+with the Lean code of its SQL, and the dependencies of every statement are determined. -/
 theorem usable_iff (p : Package) :
     p.usable = true ↔
       (∀ m ∈ p.definitions ++ p.statements, ∃ t, m.text = some t) ∧
-      (∀ g ∈ p.goals, ∃ t, g.lean = some t) ∧ (∀ n ∈ p.nodes, ∃ t, n.lean = some t) := by
+      (∀ g ∈ p.goals, ∃ t, g.lean = some t) ∧ (∀ n ∈ p.nodes, ∃ t, n.lean = some t) ∧
+      p.undetermined = [] := by
   have key : ∀ o : Option String, (¬ o.isNone = true) ↔ ∃ t, o = some t := by
     intro o
     cases o <;> simp
@@ -765,39 +773,56 @@ theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
     (package c ctx w).directives = taskDirectives w.task ∧
     (package c ctx w).notJudged = notJudged := by
   cases w with
-  | formalize _ _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | amend _ _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | formalize _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | amend _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | prove _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | repair s p =>
     cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- **A new requirement needs nothing that exists already**: its package is made from
-the tool, the target and the natural-language text; it contains the text, the library
-with its bodies, and no requirement, goal or pipeline. -/
-theorem formalize_package (c : Checkers) (ctx : Context) (target source : String) :
-    (package c ctx (.formalize target source)).source = some source ∧
-    (package c ctx (.formalize target source)).target = some target ∧
-    (package c ctx (.formalize target source)).current = none ∧
-    (package c ctx (.formalize target source)).definitions = materials ctx ctx.library ∧
-    (package c ctx (.formalize target source)).goals = [] :=
+the tool and the target; it contains the library with its bodies, and no requirement,
+goal or pipeline. -/
+theorem formalize_package (c : Checkers) (ctx : Context) (target : String) :
+    (package c ctx (.formalize target)).target = some target ∧
+    (package c ctx (.formalize target)).current = none ∧
+    (package c ctx (.formalize target)).definitions = materials ctx ctx.library ∧
+    (package c ctx (.formalize target)).goals = [] ∧
+    (package c ctx (.formalize target)).undetermined = [] :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **Amending gives the current requirement**: the specification, the record with the
-original source text, the Lean text of every statement and assumption, and every
-definition the record shows — each with its content as far as the tool has it. -/
-theorem amend_gives_current (c : Checkers) (ctx : Context) (cur : Requirement)
-    (source : String) :
-    (package c ctx (.amend cur source)).source = some source ∧
-    (package c ctx (.amend cur source)).current = some cur ∧
-    (∀ d ∈ specDigests cur.spec,
-      ⟨d, ctx.text d⟩ ∈ (package c ctx (.amend cur source)).statements) ∧
-    (∀ d ∈ cur.record.definitions,
-      ⟨d, ctx.text d⟩ ∈ (package c ctx (.amend cur source)).definitions) := by
-  refine ⟨rfl, rfl, fun d hd => ?_, fun d hd => ?_⟩
-  · exact List.mem_map.2 ⟨d, hd, rfl⟩
-  · simp only [package, withRequirement, basePackage, materials, requirementDefinitions,
-      List.mem_append, List.mem_map]
-    exact Or.inr ⟨d, Or.inl hd, rfl⟩
+/-- **The dependencies of a requirement are in its package, or reported as missing.**
+For every statement and assumption of the requirement: either it is listed as
+undetermined, or there is a dependency graph below it — containing it, carrying the
+direct dependencies of every entry, closed under dependencies — and every definition in
+that graph is in the package, with its content as far as the tool has it. -/
+theorem requirement_dependencies (ctx : Context) (d : Requirement) (p : Package)
+    (x : Digest) (hx : x ∈ specDigests d.spec) :
+    x ∈ (withRequirement ctx d p).undetermined ∨
+    ∃ r, Reach.Covers ctx.deps [x] r ∧
+      ∀ e ∈ r, ∀ y ∈ e.2, ⟨y, ctx.text y⟩ ∈ (withRequirement ctx d p).definitions := by
+  cases h : closureOf ctx x with
+  | none =>
+    refine Or.inl ?_
+    simp only [withRequirement, undeterminedOf, List.mem_filter]
+    exact ⟨hx, by simp [h]⟩
+  | some r =>
+    refine Or.inr ⟨r, Reach.reach_covers _ _ _ _ h, fun e he y hy => ?_⟩
+    simp only [withRequirement, materials, requirementDefinitions, List.mem_append,
+      List.mem_map, List.mem_flatMap]
+    exact Or.inr ⟨y, ⟨x, hx, e, by simpa [h] using he, hy⟩, rfl⟩
+
+/-- **Amending gives the current requirement**: the specification with its examples, the
+Lean text of every statement and assumption, and what they depend on
+(`requirement_dependencies`) — each with its content as far as the tool has it. -/
+theorem amend_gives_current (c : Checkers) (ctx : Context) (cur : Requirement) :
+    (package c ctx (.amend cur)).current = some cur ∧
+    (package c ctx (.amend cur)).target = some cur.spec.target ∧
+    (∀ d ∈ specDigests cur.spec, ⟨d, ctx.text d⟩ ∈ (package c ctx (.amend cur)).statements) ∧
+    (package c ctx (.amend cur)).definitions =
+      (withRequirement ctx cur (basePackage ctx .amend)).definitions ∧
+    (package c ctx (.amend cur)).undetermined = undeterminedOf ctx cur := by
+  refine ⟨rfl, rfl, fun d hd => ?_, rfl, rfl⟩
+  exact List.mem_map.2 ⟨d, hd, rfl⟩
 
 /-- **The proof package names every goal and every node**: one goal per required
 proposition, the preservation goal where there is one, and every node of the closure —

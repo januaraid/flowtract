@@ -23,7 +23,7 @@ External obligations (not established by Lean):
 * `CheckersSound` (Gate): soundness of every trusted checker the gates re-run (RV-02).
 * Reader faithfulness: `Checkers.graph`, `catalog` and `config` read the official CLI
   compiled artifact, catalog and execution configuration named by a `VersionIdentity`
-  (RV-09, RV-14, RV-15); `Checkers.reqStore` and `recordStore` read the requirement sets
+  (RV-09, RV-14, RV-15); `Checkers.reqStore` and `exampleStore` read the requirement sets
   the user names by revision identifier (RV-10) — Flowtract keeps no history of them;
   `Checkers.baselineOf` reads the registry of released versions (RV-13).
   `Checkers.resolve` and
@@ -50,7 +50,8 @@ External obligations (not established by Lean):
 * External AI (`Flowtract.Assist`): that an AI follows the rules of a work package is
   not established; its products are checked like any other input.
 * Catalog (`Flowtract.Catalog`): that the extractor gives the elaborated term of the
-  Lean text it shows, and the dependencies of an entry, faithfully; that a requirement
+  Lean text it shows, its documentation comment, and the dependencies of an entry,
+  faithfully; that a requirement
   revision identifier and an implementation identity name one content each (a stored
   report is related to an artifact by these identities).
 * Work packages (`Flowtract.Assist`): that the Lean text, the lowered SQL and the goal

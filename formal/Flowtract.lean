@@ -32,6 +32,7 @@ import Flowtract.Adapter
 import Flowtract.Bundle
 import Flowtract.Html
 import Flowtract.Effects
+import Flowtract.Reach
 import Flowtract.Assist
 import Flowtract.Catalog
 import Flowtract.Examples.Interface

@@ -237,6 +237,7 @@ Lean: `mkReport`, `mkReport_decision`（16a）、`Conclusion`, `conclusion_prove
 ```
 
 ## 28. 本書の扱い（2026-12-10）
+- **2026-12-10 追記（Lean を唯一の要件正本とする方針変更）**: §24 の REQ-01a（原文全体の保持、条項への分割、条項と項目の対応、網羅性、除外）と REQ-02a（未決事項）に関する案は**取り下げ済み**で無効である。対応する Lean 宣言（`Authoring.Accepted`、`blockers_eq_nil_iff`、`recordOk_iff`、`uncovered_clause_rejected`、`unsourced_proposition_rejected`、`unsourced_assumption_rejected` ほか）は現行仕様から削除した。§25 の REQ-16e の「命題化の記録の状態」は「例の状態」と読み替える。REQ-01b（例の検査）と REQ-11a は有効な提案のままである。確定した方針は `requirements.md` 本文（D07、REQ-01〜05、REQ-16、REQ-43、責任範囲）へ統合した。
 - 本書に残すのは未承認の提案だけである。オーナーが決定した事項（責任範囲、AI 境界、要件カタログ、要件の比較、ゲートの意味、作用と安全性、検証結果の表示）は `requirements.md` 本文へ統合し、本書から除いた。除いた文面は Git の履歴にある。
 - 承認管理・説明の管理に関する案（REQ-04a、REQ-02a、REQ-03a、REQ-16d）と、§27 のうち本文へ統合した REQ-19a・20a・30a は削除した。
 - 次の箇所は古い節の差分の中に文面が残るが、**取り下げ済み**で無効である: §11 の REQ-43 行（履歴の版管理と変更記録）、§13（リリースポリシー、署名付き証明書、発行者の権限）、§23 の承認に関する記述。

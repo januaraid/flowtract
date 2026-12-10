@@ -20,10 +20,9 @@ import Flowtract.Repository
   elaboration (`resolve`, `lib`), scope-factoring certificates, data checks.
 
 ## Proof gate (`GateValid`)
-well-formed spec; the **formalization record** is accepted and is the stored
-one — every clause of the source text is formalized or explicitly excluded, every
-proposition and assumption has a source clause, every example checks (REQ-01, REQ-02;
-an undecided question is shown as a warning and is not a condition; `Flowtract.Authoring`); every evidence item carries the **provenance** of the run it is
+well-formed spec; the **examples** given with the requirement are the stored ones and
+every one checks (REQ-01; examples are optional; `Flowtract.Authoring`); every evidence
+item carries the **provenance** of the run it is
 presented in (REQ-14, REQ-44); **current version** closure checked and bound,
 execution mode supported (RV-09, RV-15); required set = active requirement set / delta
 (RV-10); **types**: every proposition's library definition has the spec's target and the
@@ -92,12 +91,8 @@ structure Checkers where
   /-- Certificate that a requirement's post depends only on a preservation scope (RV-16). -/
   factors : Digest → Digest → Bool
   dataCheck : Snapshot → (String × Digest) → Digest → Digest → Option Bool
-  /-- Formalization record stored in the requirement repository with the specification
-  (D07). -/
-  recordStore : Digest → String → Option Formalization
-  /-- Trusted reader of the elaborated requirement library: the definitions a statement
-  depends on, transitively (REQ-03). -/
-  dependencies : Digest → Option (List Digest)
+  /-- The examples stored in the requirement repository with the specification. -/
+  exampleStore : Digest → String → Option (List Example)
   /-- Checker of an example: assumptions, statement, kind, stored data, proof artifact
   (REQ-01). -/
   exampleCheck : AssumptionSet → Digest → ExampleKind → Digest → Digest → Bool
@@ -324,8 +319,8 @@ theorem sameSet_iff {α : Type} [DecidableEq α] (a b : List α) :
 structure Request where
   target : String
   spec : SpecIdentity
-  /-- The formalization record: the natural-language side of the requirement (D07). -/
-  record : Formalization
+  /-- The examples given with the requirement; possibly none. -/
+  examples : List Example
   impl : ImplIdentity
   closureOrder : List String
   /-- Topological certificate for the baseline closure (RV-13). -/
@@ -336,10 +331,10 @@ structure Request where
   baselineEvidence : List ProofEvidence
   deriving DecidableEq, Repr
 
-/-! ### The formalization record (REQ-01, REQ-02, D07)
+/-! ### Examples (REQ-01)
 
-The record that links the source text to the specification must be accepted
-(`Authoring.Accepted`) and must be the one stored with the requirement revision. -/
+The examples given with a requirement must be the ones stored with the requirement
+revision, and every one of them must be what it claims to be. -/
 
 /-- The example is for a required proposition, and its proof artifact is accepted by the
 example checker for that proposition's statement and stated assumptions, and audited. -/
@@ -353,20 +348,21 @@ instance (c : Checkers) (s : SpecIdentity) : DecidablePred (ExampleOk c s) := fu
     c.exampleCheck (s.statedFor p) p.statement e.kind e.data e.proof = true ∧
     c.audit e.proof = true))
 
-/-- Why the formalization record of the request is not accepted. -/
-def recordBlockers (c : Checkers) (r : Request) : List Blocker :=
-  blockers r.spec c.dependencies (ExampleOk c r.spec) r.record
+/-- The examples of the request that are not what they claim to be. -/
+def rejectedExamples (c : Checkers) (r : Request) : List Example :=
+  rejected (ExampleOk c r.spec) r.examples
 
-def recordOk (c : Checkers) (r : Request) : Bool :=
-  (recordBlockers c r).isEmpty &&
-    c.recordStore r.spec.reqRevision r.spec.target == some r.record
+def examplesOk (c : Checkers) (r : Request) : Bool :=
+  (rejectedExamples c r).isEmpty &&
+    c.exampleStore r.spec.reqRevision r.spec.target == some r.examples
 
-def RecordValid (c : Checkers) (r : Request) : Prop :=
-  Accepted r.spec c.dependencies (ExampleOk c r.spec) r.record ∧
-  c.recordStore r.spec.reqRevision r.spec.target = some r.record
+def ExamplesValid (c : Checkers) (r : Request) : Prop :=
+  (∀ e ∈ r.examples, ExampleOk c r.spec e) ∧
+  c.exampleStore r.spec.reqRevision r.spec.target = some r.examples
 
-theorem recordOk_iff (c : Checkers) (r : Request) : recordOk c r = true ↔ RecordValid c r := by
-  simp [recordOk, RecordValid, recordBlockers, List.isEmpty_iff, blockers_eq_nil_iff]
+theorem examplesOk_iff (c : Checkers) (r : Request) :
+    examplesOk c r = true ↔ ExamplesValid c r := by
+  simp [examplesOk, ExamplesValid, rejectedExamples, List.isEmpty_iff, rejected_eq_nil_iff]
 
 /-- An accepted example establishes what it claims, for the statement and the stated
 assumptions of its proposition. -/
@@ -724,7 +720,7 @@ theorem requirementVerdict_supported (c : Checkers) (r : Request) (p : PropSpec)
 
 def gate (c : Checkers) (r : Request) : Bool :=
   decide r.spec.WellFormed && r.spec.target == r.target &&
-    (!r.spec.propositions.isEmpty || r.spec.mode != .full) && recordOk c r &&
+    (!r.spec.propositions.isEmpty || r.spec.mode != .full) && examplesOk c r &&
     bindingsOk r && versionOk c r.spec.target r.impl.version r.closureOrder &&
     supportOk c r && requirementsOk c r && typesOk c r && obligationsOk c r &&
     preservationOk c r && conformanceOk c r
@@ -733,8 +729,8 @@ structure GateValid (c : Checkers) (r : Request) : Prop where
   wellFormed : r.spec.WellFormed
   target : r.spec.target = r.target
   nonempty : r.spec.propositions ≠ [] ∨ r.spec.mode ≠ .full
-  /-- The formalization record is accepted and stored (REQ-01, REQ-02, D07). -/
-  record : RecordValid c r
+  /-- The examples are the stored ones and every one checks (REQ-01). -/
+  examples : ExamplesValid c r
   bindings : BindingsValid r
   version : VersionValid c r.spec.target r.impl.version r.closureOrder
   /-- The whole closure resolves, lowers and is well typed (all modes). -/
@@ -750,14 +746,14 @@ structure GateValid (c : Checkers) (r : Request) : Prop where
 theorem gate_iff (c : Checkers) (r : Request) : gate c r = true ↔ GateValid c r := by
   simp only [gate, obligationsOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
     Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, bne_iff_ne, ne_eq,
-    recordOk_iff, bindingsOk_iff, versionOk_iff, supportOk_iff, requirementsOk_iff,
+    examplesOk_iff, bindingsOk_iff, versionOk_iff, supportOk_iff, requirementsOk_iff,
     typesOk_iff,
     preservationOk_iff, conformanceOk_iff, List.all_eq_true, provedNoConflict_iff]
   constructor
   · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, ht⟩, hne⟩, hnl⟩, hbd⟩, hv⟩, hsp⟩, hrq⟩, hty⟩, hob⟩, hpr⟩, hcf⟩
     exact ⟨hwf, ht, hne, hnl, hbd, hv, hsp, hrq, hty, hob, hpr, hcf⟩
   · intro hv
-    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.nonempty⟩, hv.record⟩, hv.bindings⟩,
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.nonempty⟩, hv.examples⟩, hv.bindings⟩,
       hv.version⟩, hv.support⟩, hv.requirements⟩, hv.types⟩, hv.obligations⟩, hv.preservation⟩,
       hv.conformance⟩
 

@@ -14,9 +14,9 @@ if every order has an amount), in four situations:
   proposition is still reported as **proved**; the assumption is reported as **not
   checked**; the release does not pass and no test may be omitted. Proof and data check
   are separate results.
-* `recordNotStored` — the same proof, but the formalization record is not the stored
-  one. The proposition is still reported as **proved**; the record aspect fails; the
-  proof gate does not pass. Proof and the state of the record are separate results.
+* `examplesNotStored` — the same proof, but the examples are not the stored ones. The
+  proposition is still reported as **proved**; the example aspect fails; the proof gate
+  does not pass. Proof and the state of the examples are separate results.
 * `noEvidence` — no proof was presented. The proposition is reported as "no evidence" —
   not as refuted and not as unknown — and the failed gate condition is named.
 -/
@@ -25,8 +25,8 @@ namespace Flowtract.Examples.ReportExample
 
 open Flowtract Flowtract.Sql Flowtract.Examples.EndToEnd
 
--- The decisions below compare the wording of the source text; the default limit of the
--- elaborator is too low for strings of this length.
+-- The decisions below unfold whole reports; the default limit of the elaborator is too
+-- low for them.
 set_option maxRecDepth 100000
 
 /-- A test whose meaning is not in the test registry. -/
@@ -36,7 +36,7 @@ def freshnessTest : TestSpec :=
 def released : Report := mkReport c .release rel [rowCountTest, freshnessTest]
 
 theorem released_passes :
-    released.decision = true ∧ released.failed = [] ∧ released.recordBlockers = [] := by decide
+    released.decision = true ∧ released.failed = [] ∧ released.exampleStatus.rejected = [] := by decide
 
 /-- The proposition: proved, with the assumption it is proved under and the evidence. -/
 theorem released_obligations :
@@ -49,10 +49,10 @@ theorem released_obligations :
                         provenanceCurrent := true
                         artifact := .proof "proof:orders-preserved" [aNN] }] }] := by decide
 
-/-- The state of the record and the four aspects of the proof gate, each on its own. -/
+/-- The state of the examples and the four aspects of the proof gate, each on its own. -/
 theorem released_aspects :
-    released.recordStatus = ⟨[], true⟩ ∧
-    [Aspect.record, .consistency, .provenance, .proof].map released.aspect =
+    released.exampleStatus = ⟨[], true⟩ ∧
+    [Aspect.examples, .consistency, .provenance, .proof].map released.aspect =
       [true, true, true, true] ∧
     released.observedViolations = [] := by decide
 
@@ -91,9 +91,7 @@ What is not guaranteed is listed. -/
 theorem released_limits :
     released.preservation = .notRequired ∧ released.inheritance = [] ∧
     released.refutations = [] ∧
-    released.notGuaranteed =
-      [.excluded c3 "reason:currency-not-in-data", .excluded c4 "reason:decided-in-Q1",
-       .successNotCovered ("ORDERS-PRESERVED", .post)] := by decide
+    released.notGuaranteed = [.successNotCovered ("ORDERS-PRESERVED", .post)] := by decide
 
 /-! ### The same proof without a data check -/
 
@@ -109,19 +107,18 @@ theorem proved_but_not_released :
     noDataCheck.tests = [⟨rowCountTest, false, [.releaseGateNotPassed]⟩] ∧
     noDataCheck.remainingTests = [rowCountTest] := by decide
 
-/-! ### The same proof with a record that is not the stored one -/
+/-! ### The same proof with examples that are not the stored ones -/
 
-def recordNotStored : Report :=
-  mkReport c .proof
-    { rel with proof := { req with record := { recordE with definitions := [] } } } []
+def examplesNotStored : Report :=
+  mkReport c .proof { rel with proof := { req with examples := [] } } []
 
-theorem proved_but_record_rejected :
-    recordNotStored.decision = false ∧
-    recordNotStored.obligations.map (·.conclusion) = [.proved] ∧
-    recordNotStored.recordStatus.stored = false ∧
-    [Aspect.record, .consistency, .provenance, .proof].map recordNotStored.aspect =
+theorem proved_but_examples_rejected :
+    examplesNotStored.decision = false ∧
+    examplesNotStored.obligations.map (·.conclusion) = [.proved] ∧
+    examplesNotStored.exampleStatus.stored = false ∧
+    [Aspect.examples, .consistency, .provenance, .proof].map examplesNotStored.aspect =
       [false, true, true, true] ∧
-    recordNotStored.failed = [.record] := by decide
+    examplesNotStored.failed = [.examples] := by decide
 
 /-! ### No proof presented -/
 

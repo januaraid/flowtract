@@ -11,7 +11,7 @@ The permission (`allowed`) is stated **per operation**:
 | operation | reads | writes | runs | BigQuery |
 |---|---|---|---|---|
 | `describe` | nothing | nothing | nothing | no |
-| `instruct` | project, requirements, source text, the product to repair | nothing | nothing | no |
+| `instruct` | project, requirements, the product to repair | nothing | nothing | no |
 | `check` | project, requirements, the product | nothing | elaborator and proof checker, sandboxed | no |
 | `verify`, `release` | project, requirements | the report, if an output directory is named | elaborator and proof checker, sandboxed | no |
 | `docs` | project, requirements, baseline, stored results | the catalog | elaborator (structure extraction), sandboxed | no |
@@ -132,7 +132,7 @@ theorem safeName_no_separator (n : String) (h : safeName n = true) :
 /-- The options whose directories (or files) an operation may read. -/
 def reads : Operation → List Opt
   | .describe => []
-  | .instruct => [.project, .requirements, .source, .artifact]
+  | .instruct => [.project, .requirements, .artifact]
   | .check => [.project, .requirements, .artifact]
   | .verify => [.project, .requirements]
   | .release => [.project, .requirements]
@@ -244,8 +244,8 @@ theorem no_overwrite_unless_explicit (g : Grant) (dir name : String)
   exact h.2
 
 /-- **The inputs are never written**: no file is created or replaced in a directory the
-operation reads — the requirement repository, the project, the baseline, stored results,
-the source text or the product under check. -/
+operation reads — the requirement repository, the project, the baseline, stored results
+or the product under check. -/
 theorem inputs_not_written (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     (h : allowed g e = true) (dir name : String)
     (hk : e = .createFile dir name ∨ e = .replaceFile dir name) :

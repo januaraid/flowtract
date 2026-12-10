@@ -37,25 +37,22 @@ What the report keeps apart:
   or why not.
 * **Tests** — `tests`: for every test proposed for omission whether it may be omitted, or
   what prevents it; `Report.remainingTests` are the tests that must still run.
-* **Record** — `recordStatus`: what prevents acceptance of the formalization record
-  (uncovered clauses, items without a source, ...) and whether it is
-  the stored one.
-* **Warnings** — `openQuestions`: the undecided questions of the record. They are shown
-  and are not a condition of any gate (`mkReport_openQuestions`).
+* **Examples** — `exampleStatus`: the examples that are not what they claim to be, and
+  whether the examples are the stored ones.
 * **Aspects** — the conditions of the proof gate grouped by what they are about
-  (`Aspect`): the requirement record, consistency of requirement and implementation,
+  (`Aspect`): the examples of the requirement, consistency of requirement and implementation,
   provenance of the evidence, formal proof. Each is read on its own (`Report.aspect`); the
   proof gate passes exactly when all four hold (`mkReport_proofGate_aspects`).
 * **Counterexamples and violations** — kept apart: `refutations` are counterexamples of the
   **formal model** (never shown as realizable in the real environment, never as minimal,
   with the target table but without a diagnosis of the faulty node);
   `Report.observedViolations` are assumptions a data check found **false on real data**.
-* **Not guaranteed** — `notGuaranteed`: excluded clauses and postconditions without a
-  covering success obligation.
+* **Not guaranteed** — `notGuaranteed`: postconditions without a covering success
+  obligation.
 
 **What a passing report means.** The technical conditions Flowtract can decide hold:
-the stated propositions are proved for the identified implementation, the record is
-complete, the evidence belongs to the run, and — for the release gate — the stated
+the stated propositions are proved for the identified implementation, the examples
+check, the evidence belongs to the run, and — for the release gate — the stated
 assumptions were confirmed on the identified data. It does **not** mean that the
 requirement is the right one, that its formalization is faithful, that anyone reviewed or
 approved it, or that an organization has decided to release. Those are decided by people
@@ -73,7 +70,7 @@ inductive GateCondition where
   | wellFormed
   | target
   | nonempty
-  | record
+  | examples
   | bindings
   | version
   | support
@@ -88,7 +85,7 @@ inductive GateCondition where
 def gateConditions (c : Checkers) (r : Request) : List (GateCondition × Bool) :=
   [(.wellFormed, decide r.spec.WellFormed), (.target, r.spec.target == r.target),
    (.nonempty, !r.spec.propositions.isEmpty || r.spec.mode != .full),
-   (.record, recordOk c r), (.bindings, bindingsOk r),
+   (.examples, examplesOk c r), (.bindings, bindingsOk r),
    (.version, versionOk c r.spec.target r.impl.version r.closureOrder),
    (.support, supportOk c r), (.requirements, requirementsOk c r), (.types, typesOk c r),
    (.obligations, obligationsOk c r), (.preservation, preservationOk c r),
@@ -122,10 +119,9 @@ The conditions of the proof gate are about four different things. The report sho
 on its own; none is folded into another. -/
 
 inductive Aspect where
-  /-- The formalization record is accepted — every clause formalized or excluded, every
-  item with a source, every example checked — and is the stored
-  one. -/
-  | record
+  /-- The examples given with the requirement are the stored ones and every one is what
+  it claims to be. -/
+  | examples
   /-- Requirement and implementation fit together: well-formed specification for this
   target, checked closure with a supported configuration inside the formalized fragment,
   required set matching the requirement repository, statements typed against the target,
@@ -140,7 +136,7 @@ inductive Aspect where
   deriving DecidableEq, Repr
 
 def GateCondition.aspect : GateCondition → Aspect
-  | .record => .record
+  | .examples => .examples
   | .bindings => .provenance
   | .obligations | .preservation => .proof
   | .wellFormed | .target | .nonempty | .version | .support | .requirements | .types
@@ -782,11 +778,8 @@ structure Report where
   snapshot : Snapshot
   context : Digest
   conditions : List (GateCondition × Bool)
-  /-- State of the formalization record: what prevents its acceptance, and whether it is
-  the stored one. -/
-  recordStatus : Review.Status
-  /-- What prevents acceptance of the formalization record. -/
-  recordBlockers : List Blocker
+  /-- State of the examples: those rejected, and whether they are the stored ones. -/
+  exampleStatus : Review.Status
   obligations : List ObligationRow
   refutations : List Review.Refutation
   preservation : PreservationReport
@@ -801,10 +794,8 @@ structure Report where
   /-- Existing requirements outside the required set: inherited, or why not. -/
   inheritance : List (PropSpec × InheritStatus)
   tests : List TestRow
-  /-- Excluded clauses and postconditions without a covering success obligation. -/
+  /-- Postconditions without a covering success obligation. -/
   notGuaranteed : List Review.NotGuaranteed
-  /-- Undecided questions: a warning, not a gate condition. -/
-  openQuestions : List Question
   deriving DecidableEq, Repr
 
 def mkReport (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests : List TestSpec) :
@@ -818,8 +809,7 @@ def mkReport (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests :
     snapshot := rr.snapshot
     context := rr.context
     conditions := gateConditions c r
-    recordStatus := Review.statusOf c r
-    recordBlockers := recordBlockers c r
+    exampleStatus := Review.statusOf c r
     obligations := r.spec.propositions.map (obligationRow c r)
     refutations := Review.refutations c r
     preservation := preservationReport c r
@@ -835,8 +825,7 @@ def mkReport (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests :
     assumptions := assumptionRows c rr
     inheritance := inheritanceReport c rr
     tests := testRows c rr tests
-    notGuaranteed := Review.notGuaranteed r.spec r.record
-    openQuestions := Authoring.openQuestions r.record }
+    notGuaranteed := Review.notGuaranteed r.spec }
 
 /-! ### Reading the report -/
 
@@ -891,7 +880,7 @@ theorem mkReport_decision (c : Checkers) (sel : GateSelection) (rr : ReleaseRequ
 /-- **Each aspect is exactly its part of the gate.** -/
 theorem mkReport_aspects (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
-    (mkReport c sel rr tests).aspect .record = recordOk c rr.proof ∧
+    (mkReport c sel rr tests).aspect .examples = examplesOk c rr.proof ∧
     (mkReport c sel rr tests).aspect .provenance = bindingsOk rr.proof ∧
     (mkReport c sel rr tests).aspect .proof =
       (obligationsOk c rr.proof && preservationOk c rr.proof) ∧
@@ -909,35 +898,26 @@ does not pass the gate. -/
 theorem mkReport_proofGate_aspects (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (mkReport c sel rr tests).proofGate =
-      ((mkReport c sel rr tests).aspect .record && (mkReport c sel rr tests).aspect .consistency &&
+      ((mkReport c sel rr tests).aspect .examples && (mkReport c sel rr tests).aspect .consistency &&
         (mkReport c sel rr tests).aspect .provenance && (mkReport c sel rr tests).aspect .proof) := by
   obtain ⟨h1, h2, h3, h4⟩ := mkReport_aspects c sel rr tests
   rw [h1, h2, h3, h4, mkReport_proofGate, gate]
   cases decide rr.proof.spec.WellFormed <;> cases (rr.proof.spec.target == rr.proof.target) <;>
     cases (!rr.proof.spec.propositions.isEmpty || rr.proof.spec.mode != .full) <;>
-    cases recordOk c rr.proof <;> cases bindingsOk rr.proof <;>
+    cases examplesOk c rr.proof <;> cases bindingsOk rr.proof <;>
     cases versionOk c rr.proof.spec.target rr.proof.impl.version rr.proof.closureOrder <;>
     cases supportOk c rr.proof <;> cases requirementsOk c rr.proof <;> cases typesOk c rr.proof <;>
     cases obligationsOk c rr.proof <;> cases preservationOk c rr.proof <;>
     cases conformanceOk c rr.proof <;> rfl
 
-/-- **Every undecided question is reported, and none is a blocker**: the warning list is
-exactly the undecided questions of the record, and the blockers of the record do not
-depend on the state of any question. -/
-theorem mkReport_openQuestions (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
-    (tests : List TestSpec) (q : Question) :
-    q ∈ (mkReport c sel rr tests).openQuestions ↔
-      q ∈ rr.proof.record.questions ∧ q.status.closed = false :=
-  Authoring.mem_openQuestions _ q
-
-/-- The record aspect holds exactly when the record state shown is "no blocker, stored". -/
-theorem mkReport_record (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
+/-- The example aspect holds exactly when the state shown is "none rejected, stored". -/
+theorem mkReport_examples (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
-    (mkReport c sel rr tests).aspect .record = true ↔
-      (mkReport c sel rr tests).recordStatus = ⟨[], true⟩ := by
+    (mkReport c sel rr tests).aspect .examples = true ↔
+      (mkReport c sel rr tests).exampleStatus = ⟨[], true⟩ := by
   rw [(mkReport_aspects c sel rr tests).1]
   show _ ↔ Review.statusOf c rr.proof = _
-  rw [Review.status_ready_iff, recordOk_iff]
+  rw [Review.status_ready_iff, examplesOk_iff]
 
 /-- Counterexamples in the report are counterexamples of the formal model only; the
 violations observed on real data are exactly the assumptions a data check found false. -/
@@ -983,16 +963,17 @@ theorem mkReport_proved_sound (σ : Interp) (c : Checkers) (hc : CheckersSound �
   obtain ⟨p, hpm, rfl⟩ := List.mem_map.1 hrow
   exact ⟨p, hpm, rfl, rfl, rfl, (conclusion_proved_sound σ c hc rr.proof p hp).2⟩
 
-/-- A passing report has no failed condition, an accepted record, a supported closure and
+/-- A passing report has no failed condition, no rejected example, a supported closure and
 every required proposition proved. -/
 theorem mkReport_pass (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) (h : (mkReport c sel rr tests).proofGate = true) :
-    (mkReport c sel rr tests).failed = [] ∧ (mkReport c sel rr tests).recordBlockers = [] ∧
+    (mkReport c sel rr tests).failed = [] ∧
+    (mkReport c sel rr tests).exampleStatus.rejected = [] ∧
     (mkReport c sel rr tests).closure = .supported ∧
     ∀ row ∈ (mkReport c sel rr tests).obligations, row.conclusion = .proved := by
   rw [mkReport_proofGate] at h
   have hv := gate_sound c rr.proof h
-  refine ⟨(mkReport_failed_nil c sel rr tests).2 h, (blockers_eq_nil_iff _ _ _ _).2 hv.record.1,
+  refine ⟨(mkReport_failed_nil c sel rr tests).2 h, (rejected_eq_nil_iff _ _).2 hv.examples.1,
     hv.support.1, fun row hrow => ?_⟩
   obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hrow
   exact (conclusion_proved_iff c rr.proof p).2 ⟨hv.support.1, hv.obligations p hp⟩

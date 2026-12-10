@@ -21,9 +21,10 @@ change without changing the contract.
 * The requirement repository may be the project itself or another directory
   (`Invocation.requirementsRoot`); nothing requires either to be a Git repository.
 * A requirement is **authored** without a pipeline: `instruct` for a new requirement
-  takes the target and the file with the natural-language text, for an amendment also
-  the requirement repository (`taskNeeds`); `check` without a pipeline checks a
-  requirement draft structurally. Verification is a separate step about one pipeline.
+  takes the target, for an amendment also the requirement repository (`taskNeeds`);
+  `check` without a pipeline checks a requirement draft structurally. Flowtract takes no
+  natural-language requirement text: how a requirement is arrived at is between people
+  and the AI they use. Verification is a separate step about one pipeline.
 * An existing file is replaced only with the explicit option `overwrite`
   (`Effects.no_overwrite_unless_explicit`).
 * There is no operation that approves, signs off or records a review: approval and
@@ -59,8 +60,7 @@ inductive Format where
 
 /-- The kinds of work an external AI does with Flowtract (see `Flowtract.Assist`). -/
 inductive Task where
-  /-- Turn a natural-language requirement into Lean propositions and a formalization
-  record. -/
+  /-- Write a new requirement in Lean: propositions, assumptions, examples. -/
   | formalize
   /-- Add to, change or retire parts of an existing requirement. -/
   | amend
@@ -119,9 +119,6 @@ inductive Opt where
   | snapshot
   | context
   | task
-  /-- File with the natural-language requirement text: an input of its own, needed to
-  formalize a new requirement or to amend one. -/
-  | source
   /-- The product to check or to repair. -/
   | artifact
   | format
@@ -139,7 +136,7 @@ inductive Opt where
 
 def Opt.all : List Opt :=
   [.framework, .project, .requirements, .target, .revision, .snapshot, .context, .task,
-   .source, .artifact, .format, .baseline, .results, .out, .overwrite]
+   .artifact, .format, .baseline, .results, .out, .overwrite]
 
 theorem Opt.mem_all (o : Opt) : o ∈ Opt.all := by
   cases o <;> simp [Opt.all]
@@ -153,7 +150,6 @@ def Opt.name : Opt → String
   | .snapshot => "snapshot"
   | .context => "context"
   | .task => "task"
-  | .source => "source"
   | .artifact => "artifact"
   | .format => "format"
   | .baseline => "baseline"
@@ -183,7 +179,7 @@ def Operation.required : Operation → List Opt
 /-- Options that may be given in addition. -/
 def Operation.optional : Operation → List Opt
   | .describe => [.format]
-  | .instruct => pipelineOpts ++ [.requirements, .source, .artifact, .format]
+  | .instruct => pipelineOpts ++ [.requirements, .artifact, .format]
   | .check => pipelineOpts ++ [.requirements, .format]
   | .verify => [.requirements, .format, .out, .overwrite]
   | .release => [.requirements, .format, .out, .overwrite]
@@ -266,13 +262,13 @@ def valueOk (o : Opt) (v : String) : Bool :=
     | .overwrite => v == "yes"
     | _ => true
 
-/-- What a task needs to be told. A **new** requirement is formalized from its target and
-its natural-language text alone: no pipeline, no stored requirement, no verification
-request. **Amending** needs, in addition, the requirement repository that holds the
-current requirement. Proving is about one pipeline. Repairing is about one product. -/
+/-- What a task needs to be told. A **new** requirement is written for a target: no
+pipeline, no stored requirement, no verification request. **Amending** needs, in
+addition, the requirement repository that holds the current requirement. Proving is
+about one pipeline. Repairing is about one product. -/
 def taskNeeds : Task → List Opt
-  | .formalize => [.target, .source]
-  | .amend => [.target, .source, .requirements]
+  | .formalize => [.target]
+  | .amend => [.target, .requirements]
   | .prove => pipelineOpts
   | .repair => [.artifact]
 

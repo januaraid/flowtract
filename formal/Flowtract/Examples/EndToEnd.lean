@@ -29,15 +29,15 @@ The chain, every link a theorem of this file or of the specification:
 3. The data check of the assumption is the *generated check query*; its soundness is
    derived (`CheckSql`, G-4), not assumed.
 4. `gate_passes` / `release_passes` — the proof gate and the release gate
-   accept the request (evidence bound to tool versions and requirement revision, accepted
-   formalization record of the requirement text, check on the release snapshot).
+   accept the request (evidence bound to tool versions and requirement revision, checked
+   examples, check on the release snapshot).
 5. `real_run_correct` — hence every successful output of a real engine that conforms to
    the pipeline semantics, on the data of the release snapshot, satisfies the requirement.
 6. `test_omittable` / `test_holds` — the existing row-count test may be omitted, and
    its property holds for the real run.
 
 The assumption is necessary (`assumption_needed`). Rejections (missing data check, stale
-evidence, a record that is not the stored one, ...) are general theorems of
+evidence, examples that are not the stored ones, ...) are general theorems of
 `Flowtract.Gate` and `Flowtract.GateRejections`, not examples here.
 
 All fixtures (digests, identities, the checker world) are example data, not product
@@ -218,53 +218,19 @@ def m : CheckSql.Model where
   decode a := if a = aNN then some nn else none
   engine s q o := srcSem env₁ q (if s = snapE then dbE else fun _ => none) o
 
-/-! ## The requirement text and its formalization record (F2)
+/-! ## Examples given with the requirement
 
-The record holds the whole source text of the requirement (`sourceE`) and its division
-into four clauses, whose wording joined in order is the source text.
+Three examples accompany the requirement: three orders kept (satisfies), the duplicate
+amount lost (violates — the requirement is about bags, not sets), an order without
+amount (outside the assumption). There is no natural-language requirement text: the
+specification `spec` is the requirement. -/
 
-* **C1** "`mart.sales` holds the amount of every order of `raw.orders`: no order is lost,
-  duplicated or altered." — formalized by the proposition `ORDERS-PRESERVED`.
-* **C2** "Every order in `raw.orders` has an amount." — formalized by the stated
-  assumption `raw.orders.amount-not-null`.
-* **C3** "Amounts are in Japanese yen, tax included." — **excluded**: the currency is not
-  in the data, so nothing about it is guaranteed.
-* **C4** "The daily load must not fail." — ambiguous: is it a requirement on this table?
-  The AI assistant raised question **Q1** and proposed to add a success obligation. The
-  human owner decided otherwise: it is an operational target, not a requirement of this
-  table. The clause is therefore **excluded**, and the view lists that a failing run is
-  not covered.
-
-Examples: three orders kept (satisfies), the duplicate amount lost (violates — the
-requirement is about bags, not sets), an order without amount (outside the assumption). -/
-
-def qSuccess : Authoring.Question :=
-  { id := "Q1", text := "question:is-success-a-requirement", clauses := ["C4"],
-    status := .resolved "decision:operational-target-not-a-requirement" }
-
-/-- The whole source text, as written. -/
-def sourceE : String :=
-  "mart.sales holds the amount of every order of raw.orders: no order is lost, duplicated or altered. Every order in raw.orders has an amount. Amounts are in Japanese yen, tax included. The daily load must not fail."
-
-def c1 : Authoring.Clause :=
-  ⟨"C1", "mart.sales holds the amount of every order of raw.orders: no order is lost, duplicated or altered. "⟩
-def c2 : Authoring.Clause := ⟨"C2", "Every order in raw.orders has an amount. "⟩
-def c3 : Authoring.Clause := ⟨"C3", "Amounts are in Japanese yen, tax included. "⟩
-def c4 : Authoring.Clause := ⟨"C4", "The daily load must not fail."⟩
-
-def recordE : Authoring.Formalization :=
-  { source := sourceE,
-    clauses := [c1, c2, c3, c4],
-    links := [⟨"C1", .proposition pE.key⟩, ⟨"C1", .definition "def:first-column"⟩,
-              ⟨"C2", .assumption aNN⟩],
-    exclusions := [⟨"C3", "reason:currency-not-in-data"⟩, ⟨"C4", "reason:decided-in-Q1"⟩],
-    definitions := ["def:first-column"],
-    examples := [⟨"EX-KEPT", pE.key, .satisfies, "sample:three-orders-kept", "proof:sample-kept"⟩,
-                 ⟨"EX-DUPLICATE-LOST", pE.key, .violates, "sample:duplicate-lost",
-                   "proof:sample-duplicate-lost"⟩,
-                 ⟨"EX-NO-AMOUNT", pE.key, .outOfScope, "sample:order-without-amount",
-                   "proof:sample-no-amount"⟩],
-    questions := [qSuccess] }
+def examplesE : List Authoring.Example :=
+  [⟨"EX-KEPT", pE.key, .satisfies, "sample:three-orders-kept", "proof:sample-kept"⟩,
+   ⟨"EX-DUPLICATE-LOST", pE.key, .violates, "sample:duplicate-lost",
+     "proof:sample-duplicate-lost"⟩,
+   ⟨"EX-NO-AMOUNT", pE.key, .outOfScope, "sample:order-without-amount",
+     "proof:sample-no-amount"⟩]
 
 /-- Property of the existing test proposed for omission: the row count of `mart.sales`
 equals the row count of `raw.orders`. -/
@@ -293,9 +259,7 @@ def c : Checkers where
   factors _ _ := false
   dataCheck s a _ d :=
     if s == snapE && a == aNN && d == "check:0-violations" then some true else none
-  recordStore cm t := if cm == "req:1" && t == "mart.sales" then some recordE else none
-  dependencies st := if st == stmt then some ["def:first-column"]
-    else if st == aNN.2 then some [] else none
+  exampleStore cm t := if cm == "req:1" && t == "mart.sales" then some examplesE else none
   exampleCheck as st k d prf := as == [aNN] && st == stmt &&
     ((k == .satisfies && d == "sample:three-orders-kept" && prf == "proof:sample-kept") ||
      (k == .violates && d == "sample:duplicate-lost" && prf == "proof:sample-duplicate-lost") ||
@@ -418,10 +382,10 @@ theorem lib_agrees : CheckSql.LibAgrees σ.E m := by
     exact ⟨⟨nn.Holds, false⟩, by simp [σ, E, lib], fun _ h => h⟩
   · cases hA
 
-/-! ## Request: provenance and formalization record -/
+/-! ## Request: provenance and examples -/
 
--- The decisions below compare the wording of the source text; the default limit of the
--- elaborator is too low for strings of this length.
+-- The decisions below unfold the whole request; the default limit of the elaborator is
+-- too low for them.
 set_option maxRecDepth 100000
 
 def ev : ProofEvidence :=
@@ -430,7 +394,7 @@ def ev : ProofEvidence :=
     statedSat := .witness "witness:three-orders", usedSat := .witness "witness:three-orders" }
 
 def req : Request :=
-  { target := "mart.sales", spec := spec, record := recordE, impl := impl, closureOrder := ["stg.orders", "mart.sales"],
+  { target := "mart.sales", spec := spec, examples := examplesE, impl := impl, closureOrder := ["stg.orders", "mart.sales"],
     baselineClosureOrder := [], evidence := [ev], preservation := [], baselineEvidence := [] }
 
 def rel : ReleaseRequest :=

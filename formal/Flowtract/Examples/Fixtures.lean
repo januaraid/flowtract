@@ -111,20 +111,6 @@ def specΔ : SpecIdentity :=
                preservationStatement := some "ps",
                preservationAssumptions := [("A1", "a1"), ("A3", "a3")] }
 
-/-- Formalization record of `spec₀`: one clause, the source of the proposition and of its
-assumptions. -/
-def rec₀ : Authoring.Formalization :=
-  { source := "nl1", clauses := [⟨"C1", "nl1"⟩],
-    links := [⟨"C1", .proposition p₁.key⟩, ⟨"C1", .assumption ("A1", "a1")⟩,
-              ⟨"C1", .assumption ("A2", "a2")⟩],
-    exclusions := [], definitions := [], examples := [], questions := [] }
-
-/-- Formalization record of `specΔ`: a second clause is the source of the preservation
-statement and of its assumption. -/
-def recΔ : Authoring.Formalization :=
-  { rec₀ with source := "nl1nl2", clauses := [⟨"C1", "nl1"⟩, ⟨"C2", "nl2"⟩],
-              links := rec₀.links ++ [⟨"C2", .preservation⟩, ⟨"C2", .assumption ("A3", "a3")⟩] }
-
 def c₀ : Checkers where
   kernel g prf :=
     (((prf == "π1" && g.statement == "d1") || (prf == "π2" && g.statement == "d2") ||
@@ -152,10 +138,8 @@ def c₀ : Checkers where
   factors st ps := st == "d1" && ps == "ps"
   dataCheck s _ _ d := if s == snap₀ && d == "ok" then some true
     else if s != snap₀ && d == "ng" then some false else none
-  recordStore cm t :=
-    if t != "mart.sales" then none
-    else if cm == "r3" then some rec₀ else if cm == "r1" then some recΔ else none
-  dependencies _ := some []
+  exampleStore cm t :=
+    if t == "mart.sales" && (cm == "r3" || cm == "r1") then some [] else none
   exampleCheck _ _ _ _ _ := false
   conformance a _ := a == ("A1", "a1")
   testDef td := if td == "t1" then some ("mart.sales", false) else none
@@ -277,7 +261,7 @@ def ev₀ : ProofEvidence :=
     artifact := .proof "π1" [("A1", "a1")], statedSat := .witness "w", usedSat := .witness "w" }
 
 def req₀ : Request :=
-  { target := "mart.sales", spec := spec₀, record := rec₀, impl := impl₀,
+  { target := "mart.sales", spec := spec₀, examples := [], impl := impl₀,
     closureOrder := order₀, baselineClosureOrder := [], evidence := [ev₀], preservation := [],
     baselineEvidence := [] }
 
@@ -302,7 +286,7 @@ def evBase : ProofEvidence :=
     artifact := .proof "π1" [("A1", "a1")], statedSat := .witness "w", usedSat := .witness "w" }
 
 def reqΔ : Request :=
-  { req₀ with spec := specΔ, record := recΔ, impl := implΔ,
+  { req₀ with spec := specΔ, impl := implΔ,
               baselineClosureOrder := order₀, evidence := [evΔ], preservation := [presΔ],
               baselineEvidence := [evBase] }
 

@@ -17,7 +17,7 @@ introduced:
 
 | artifact | identified by | bound to |
 |---|---|---|
-| requirement | `reqRevision` and target; the specification and the formalization record are the ones stored under them (`Checkers.reqStore`, `recordStore`) | — |
+| requirement | `reqRevision` and target; the specification and the examples are the ones stored under them (`Checkers.reqStore`, `exampleStore`) | — |
 | implementation | `ImplIdentity`: revision, compiled artifact, closure, configuration, semantics and tool versions | — |
 | compiled artifact | its digest; the closure lists the digest of every node's compiled SQL | implementation |
 | proof | the declared `Goal` (target, version identity, statement, assumptions) and the `EvidenceBinding` (requirement revision, tool versions) | requirement and implementation |

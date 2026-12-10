@@ -129,7 +129,7 @@ def REUSE_001 (f : ProofEvidence → (String × ObligationKind) → Goal → Evi
 
 /-! Parts of the gates added in F1: provenance, catalog conformance. -/
 def GATE_004 (f : Request → Bool) : Prop := ∀ r, f r = bindingsOk r
-def GATE_005 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = recordOk c r
+def GATE_005 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = examplesOk c r
 def GATE_007 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = conformanceOk c r
 def DELTA_002 (f : Checkers → ReleaseRequest → PropSpec → InheritStatus) : Prop :=
   ∀ c r p, f c r p = inheritStatus c r p
@@ -141,13 +141,13 @@ def TEST_001 (f : Checkers → ReleaseRequest → TestSpec → Bool) : Prop :=
   ∀ c r t, f c r t = testOmittable c r t
 def TEST_002 (f : TestSpec → PropSpec → Bool) : Prop := ∀ t q, f t q = coversSuccess t q
 
-/-! Requirement authoring and review display (F2). -/
-/-- Reasons why the formalization record of a request is not accepted. -/
-def AUTH_002 (f : Checkers → Request → List Authoring.Blocker) : Prop :=
-  ∀ c r, f c r = recordBlockers c r
-/-- What follows from one requirement artifact, as shown on its page. -/
-def VIEW_001 (f : SpecIdentity → Authoring.Formalization → Review.Canonical) : Prop :=
-  ∀ s r, f s r = Review.canonicalOf s r
+/-! Examples and review display (F2). -/
+/-- The examples of a request that are not what they claim to be. -/
+def AUTH_002 (f : Checkers → Request → List Authoring.Example) : Prop :=
+  ∀ c r, f c r = rejectedExamples c r
+/-- What follows from one requirement, as shown on its page. -/
+def VIEW_001 (f : SpecIdentity → List Authoring.Example → Review.Canonical) : Prop :=
+  ∀ s x, f s x = Review.canonicalOf s x
 /-- Status shown to the reviewer. -/
 def VIEW_003 (f : Checkers → Request → Review.Status) : Prop := ∀ c r, f c r = Review.statusOf c r
 /-- Validated counterexamples shown to the reviewer. -/
@@ -198,8 +198,12 @@ def HTML_002 (f : Html.Position → String → Option String) : Prop := ∀ p s,
 /-- The logical structure of a statement. -/
 def CAT_001 (f : Catalog.Tm → Catalog.Node) : Prop := ∀ t, f t = Catalog.ofTm t
 /-- A statement as shown: text, structure, references, dependencies. -/
-def CAT_002 (f : Catalog.Project → Digest → Catalog.StatementView) : Prop :=
-  ∀ p d, f p d = Catalog.statementView p d
+def CAT_002 (f : Nat → Catalog.Project → Digest → Catalog.StatementView) : Prop :=
+  ∀ n p d, f n p d = Catalog.statementView n p d
+/-- Following dependencies to the end: used by the catalog and by the work packages. -/
+def REACH_001 (f : (Digest → Option (List Digest)) → Nat → List Digest →
+    List (Digest × List Digest) → Option (List (Digest × List Digest))) : Prop :=
+  ∀ deps n roots acc, f deps n roots acc = Reach.reach deps n roots acc
 /-- The requirement catalog of a project. -/
 def CAT_003 (f : Nat → Catalog.Project → List Report → (String → Option ImplIdentity) →
     Option Catalog.Project → Catalog.Catalog) : Prop :=
@@ -247,7 +251,7 @@ def catalog : List Obligation := [
   ⟨"OBL-REL-002", "release::check_relevant", ``Flowtract.checkRel, .refines, _, Stmt.REL_002, "F0"⟩,
   ⟨"OBL-REUSE-001", "evidence::reusable", ``Flowtract.reusable, .refines, _, Stmt.REUSE_001, "F0"⟩,
   ⟨"OBL-GATE-004", "evidence::bindings_ok", ``Flowtract.bindingsOk, .refines, _, Stmt.GATE_004, "F1"⟩,
-  ⟨"OBL-GATE-005", "authoring::record_ok", ``Flowtract.recordOk, .refines, _, Stmt.GATE_005, "F2"⟩,
+  ⟨"OBL-GATE-005", "authoring::examples_ok", ``Flowtract.examplesOk, .refines, _, Stmt.GATE_005, "F2"⟩,
   ⟨"OBL-GATE-007", "gate::conformance_ok", ``Flowtract.conformanceOk, .refines, _,
     Stmt.GATE_007, "F1"⟩,
   ⟨"OBL-DELTA-002", "delta::inherit_status", ``Flowtract.inheritStatus, .refines, _,
@@ -278,7 +282,7 @@ def catalog : List Obligation := [
   ⟨"OBL-GATE-009", "gate::support_ok", ``Flowtract.supportOk, .refines, _, Stmt.GATE_009, "G0"⟩,
   ⟨"OBL-GATE-010", "gate::requirement_verdict", ``Flowtract.requirementVerdict, .refines, _,
     Stmt.GATE_010, "G0"⟩,
-  ⟨"OBL-AUTH-002", "authoring::record_blockers", ``Flowtract.recordBlockers, .refines, _,
+  ⟨"OBL-AUTH-002", "authoring::rejected_examples", ``Flowtract.rejectedExamples, .refines, _,
     Stmt.AUTH_002, "F2"⟩,
   ⟨"OBL-VIEW-001", "review::canonical_view", ``Flowtract.Review.canonicalOf, .refines, _,
     Stmt.VIEW_001, "F2"⟩,
@@ -312,7 +316,8 @@ def catalog : List Obligation := [
   ⟨"OBL-CAT-002", "catalog::statement_view", ``Flowtract.Catalog.statementView, .refines, _,
     Stmt.CAT_002, "F4"⟩,
   ⟨"OBL-CAT-003", "catalog::catalog", ``Flowtract.Catalog.catalog, .refines, _, Stmt.CAT_003, "F4"⟩,
-  ⟨"OBL-CAT-004", "catalog::diff", ``Flowtract.Catalog.diff, .refines, _, Stmt.CAT_004, "F4"⟩
+  ⟨"OBL-CAT-004", "catalog::diff", ``Flowtract.Catalog.diff, .refines, _, Stmt.CAT_004, "F4"⟩,
+  ⟨"OBL-REACH-001", "reach::reach", ``Flowtract.Reach.reach, .refines, _, Stmt.REACH_001, "F4"⟩
 ]
 
 /-- Obligation identifiers are unique. -/
@@ -346,13 +351,13 @@ theorem catalog_refines (f : Nat → Catalog.Project → List Report →
   rw [h, h]
   exact (Catalog.catalog_without_results n p res impl b).1
 
-/-- An implementation that refines the blocker computation reports no blocker exactly for
-accepted records. -/
-theorem blockers_refines_sound (f : Checkers → Request → List Authoring.Blocker)
+/-- An implementation that refines the example check rejects no example exactly if every
+example is what it claims to be. -/
+theorem rejected_refines_sound (f : Checkers → Request → List Authoring.Example)
     (h : Stmt.AUTH_002 f) (c : Checkers) (r : Request) :
-    f c r = [] ↔ Authoring.Accepted r.spec c.dependencies (ExampleOk c r.spec) r.record := by
+    f c r = [] ↔ ∀ e ∈ r.examples, ExampleOk c r.spec e := by
   rw [h]
-  exact Authoring.blockers_eq_nil_iff _ _ _ _
+  exact Authoring.rejected_eq_nil_iff _ _
 
 /-- An implementation that refines `mkReport` produces reports whose decision is the
 decision of the gate. -/
