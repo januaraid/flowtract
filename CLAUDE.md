@@ -82,6 +82,10 @@ Read docs/requirements.md (v0.4), docs/concept.md (historical research), docs/co
 - One entry: project selection; only explicitly named projects; catalogs are generated per project and aggregated without re-extracting unchanged projects. No server, database or history.
 - Normal and difference display are one catalog; no separate difference catalog. The old per-page HTML renderer is removed, not kept alongside.
 - Publishing is never a default action of the CLI; access control belongs to the hosting; hiding in the front end is not access control. Embedded data and JSON are untrusted input (XSS, script-closing strings, URLs, DOM insertion, no external traffic).
+- Design principle (owner, third design review): minimise what a person has to check while making explicit what only a person can judge; neither the number of functions nor the amount of information is a goal.
+- No search (header, sidebar, project list, full-text index, cross search) in the current scope; navigation is by structure (project → purpose → goal → requirement; project → target → requirement; difference → changed requirement → impact; proposition → definition). Filters a review task needs (only what differs) stay.
+- Wording of the requirement view: "conditions to satisfy" (満たすべき条件), not "guarantees"; a stated proposition is not a guaranteed one; "guarantee" is used only for what verification results support. Lean names are not renamed for wording.
+- Diagrams are views derived mechanically from the Lean specification, never a second specification: no diagram-only data, no inferred actor, order or flow, no AI interpretation; a conjunction is never drawn as a sequence, a reference never as a data flow; what cannot be drawn stays visible as the proposition. Prototype code (prototypes/diagrams) is not part of the product until approved.
 - Stage 1 is design and mockups, stopping at the owner's screen design review; stage 2 (SPA, Flowtract's own purpose tree in Lean, conventions for all 43 requirements) starts only after approval.
 
 ## Viewer: requirement catalog
