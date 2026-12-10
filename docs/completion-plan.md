@@ -1121,6 +1121,6 @@ AI との関係: ゲートの入力 `Request` と承認対象 `subject` に説�
 
 ### 17.8 検証結果
 - `bash formal/scripts/verify.sh phase`: exit 0。成果物の完成後に 1 回だけ実行し、出力を最初から保存した（`evidence/verify-phase.txt`）。コミット前検証は別には実行していない。検証の後に変更したのは、この節と証跡ファイルだけである。
-- 監査: 宣言 4,103（定理 1,252）、違反 0、必須定理の参照 480 件、Rust 証明義務 57 件（すべて open、件数は変わらない。原文の網羅性は `blockers`（OBL-AUTH-001）、範囲と成功保証の表示は `canonicalOf`・`viewOf`（OBL-VIEW）の対象定義に含まれる）。`leanchecker --fresh Flowtract` exit 0。nanoda は 65,136 宣言で型検査エラー 0（「Unable to print axioms」は従来どおり表示上の注記）。
+- 監査: 宣言 4,103（定理 1,252）、違反 0、必須定理の参照 480 件、Rust 証明義務 57 件（すべて open、件数は変わらない。原文の網羅性は `recordBlockers`（OBL-AUTH-002）、範囲と成功保証の表示は `canonicalOf`・`viewOf`（OBL-VIEW）の対象定義に含まれる）。`leanchecker --fresh Flowtract` exit 0。nanoda は 65,136 宣言で型検査エラー 0（「Unable to print axioms」は従来どおり表示上の注記）。
 - `sorry`・`admit`・追加の公理・`native_decide` は無い。例の判定で `maxRecDepth` を上げた（原文の文字列比較のため。エラボレータの上限であり、証明の検査には影響しない）。
 - これらは形式仕様の機械検査の結果であり、仕様の意味的な妥当性の確認ではない。
