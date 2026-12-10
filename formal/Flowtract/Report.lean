@@ -130,7 +130,7 @@ inductive Aspect where
   catalog conformance where needed. -/
   | consistency
   /-- The evidence was produced by the present tool versions against the present
-  requirement commit. -/
+  requirement revision. -/
   | provenance
   /-- Every required proposition, and preservation where required, has an accepted proof
   without conflict. -/
@@ -155,9 +155,9 @@ structure AttemptRow where
   /-- What the checkers observed (statement match, satisfiability of the approved and of
   the used assumptions, ...). -/
   observation : Observation
-  /-- Provenance: tool versions and requirement commit the evidence was produced with. -/
+  /-- Provenance: tool versions and requirement revision the evidence was produced with. -/
   binding : EvidenceBinding
-  /-- The provenance is that of the present run (tool versions and requirement commit).
+  /-- The provenance is that of the present run (tool versions and requirement revision).
   It does not enter the verdict. -/
   provenanceCurrent : Bool
   artifact : Artifact
@@ -347,7 +347,7 @@ structure PreservationRow where
   scope : Digest
   statement : Digest
   assumptions : AssumptionSet
-  /-- The baseline is the version released against the baseline requirement commit. -/
+  /-- The baseline is the version released against the baseline requirement revision. -/
   baselineRegistered : Bool
   /-- The baseline version is a checked closure with a supported configuration. -/
   baselineVersion : Bool
@@ -365,7 +365,7 @@ structure PreservationRow where
 inductive PreservationReport where
   /-- Full verification: nothing is inherited, no preservation obligation. -/
   | notRequired
-  /-- Delta or equivalence without baseline requirement commit, baseline version,
+  /-- Delta or equivalence without baseline requirement revision, baseline version,
   observation scope or preservation statement. -/
   | incomplete
   | checked (row : PreservationRow)
@@ -375,7 +375,7 @@ def preservationReport (c : Checkers) (r : Request) : PreservationReport :=
   match r.spec.mode with
   | .full => .notRequired
   | _ =>
-    match r.spec.baseReqCommit, r.impl.baseline, r.spec.observationScope,
+    match r.spec.baseReqRevision, r.impl.baseline, r.spec.observationScope,
       r.spec.preservationStatement with
     | some br, some b, some sc, some st =>
       .checked
@@ -405,7 +405,7 @@ theorem preservationReport_ok (c : Checkers) (r : Request) :
   unfold preservationReport preservationOk
   cases r.spec.mode <;> try rfl
   all_goals
-    cases r.spec.baseReqCommit <;> cases r.impl.baseline <;>
+    cases r.spec.baseReqRevision <;> cases r.impl.baseline <;>
       cases r.spec.observationScope <;> cases r.spec.preservationStatement <;>
       simp [PreservationReport.ok, PreservationRow.established]
 
@@ -417,7 +417,7 @@ theorem preservation_unsupported (c : Checkers) (r : Request) (row : Preservatio
   unfold preservationReport at h
   cases hm : r.spec.mode <;> simp only [hm] at h <;> try cases h
   all_goals
-    cases hbr : r.spec.baseReqCommit <;> cases hb : r.impl.baseline <;>
+    cases hbr : r.spec.baseReqRevision <;> cases hb : r.impl.baseline <;>
       cases hsc : r.spec.observationScope <;> cases hst : r.spec.preservationStatement <;>
       simp only [hbr, hb, hsc, hst] at h <;> try cases h
     all_goals
@@ -810,7 +810,7 @@ structure Report where
   /-- Digest of the approval subject: specification and formalization record. -/
   subject : Digest
   mode : Mode
-  reqCommit : Digest
+  reqRevision : Digest
   impl : ImplIdentity
   snapshot : Snapshot
   context : Digest
@@ -847,7 +847,7 @@ def mkReport (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests :
     target := r.target
     subject := c.subject r.spec r.record
     mode := r.spec.mode
-    reqCommit := r.spec.reqCommit
+    reqRevision := r.spec.reqRevision
     impl := r.impl
     snapshot := rr.snapshot
     context := rr.context

@@ -32,7 +32,7 @@ execution mode supported (RV-09, RV-15); required set = active requirement set /
 (RV-10); **types**: every proposition's library definition has the spec's target and the
 target's columns with their types, every approved assumption is defined (RV-12); every obligation
 PROVED for its **generated goal** without conflicting evidence (RV-02, RV-07, RV-12); in
-delta / equivalence mode: baseline paired with the baseline requirement commit and itself
+delta / equivalence mode: baseline paired with the baseline requirement revision and itself
 checked (RV-13), preservation statement defined for the target and scope (RV-12), both DAGs
 in the exact fragment (RV-14), preservation PROVED for its generated goal (RV-01, RV-08),
 and approved preservation assumptions certified to imply conformance of the input to both
@@ -107,7 +107,7 @@ structure Checkers where
   config : Digest → Option ExecConfig
   reqStore : Digest → String → Option Repository.ReqVersion
   reqLog : Digest → Digest → String → Option (List Repository.Change)
-  /-- Registry: implementation version released against a requirement commit (RV-13). -/
+  /-- Registry: implementation version released against a requirement revision (RV-13). -/
   baselineOf : Digest → String → Option VersionIdentity
   /-- Certificate that a requirement's post depends only on a preservation scope (RV-16). -/
   factors : Digest → Digest → Bool
@@ -392,7 +392,7 @@ theorem approvalOk_iff (c : Checkers) (r : Request) :
 /-! ### The formalization record (REQ-01, REQ-02, D07)
 
 The record that links the source text to the specification must be accepted
-(`Authoring.Accepted`) and must be the one stored with the requirement commit. -/
+(`Authoring.Accepted`) and must be the one stored with the requirement revision. -/
 
 /-- The example is for a required proposition, and its proof artifact is accepted by the
 example checker for that proposition's statement and approved assumptions, and audited. -/
@@ -412,11 +412,11 @@ def recordBlockers (c : Checkers) (r : Request) : List Blocker :=
 
 def recordOk (c : Checkers) (r : Request) : Bool :=
   (recordBlockers c r).isEmpty &&
-    c.recordStore r.spec.reqCommit r.spec.target == some r.record
+    c.recordStore r.spec.reqRevision r.spec.target == some r.record
 
 def RecordValid (c : Checkers) (r : Request) : Prop :=
   Accepted r.spec c.dependencies (ExampleOk c r.spec) r.record ∧
-  c.recordStore r.spec.reqCommit r.spec.target = some r.record
+  c.recordStore r.spec.reqRevision r.spec.target = some r.record
 
 theorem recordOk_iff (c : Checkers) (r : Request) : recordOk c r = true ↔ RecordValid c r := by
   simp [recordOk, RecordValid, recordBlockers, List.isEmpty_iff, blockers_eq_nil_iff]
@@ -441,11 +441,11 @@ Two different checks, kept apart:
 * **Does the stored evidence belong to this run?** Decided by the recorded binding
   (`BindingsValid`), per kind of evidence:
 
-| evidence | implementation version (in the goal) | requirement commit (binding) | tool versions (binding) |
+| evidence | implementation version (in the goal) | requirement revision (binding) | tool versions (binding) |
 |---|---|---|---|
-| current version | current version | current commit | those of the implementation identity |
-| preservation | current version and baseline version | current commit | those of the implementation identity |
-| baseline version (coverage report) | baseline version | baseline commit or current commit | recorded, not constrained |
+| current version | current version | current revision | those of the implementation identity |
+| preservation | current version and baseline version | current revision | those of the implementation identity |
+| baseline version (coverage report) | baseline version | baseline revision or current revision | recorded, not constrained |
 
 Baseline evidence was legitimately produced when the baseline was verified, possibly with
 earlier tools; requiring the current binding would make it unusable. It is still
@@ -460,7 +460,7 @@ the truth of the provenance report; the integrity of the evidence store is an ex
 obligation. -/
 
 def baselineBindingOk (s : SpecIdentity) (b : EvidenceBinding) : Bool :=
-  b.reqCommit == s.reqCommit || s.baseReqCommit == some b.reqCommit
+  b.reqRevision == s.reqRevision || s.baseReqRevision == some b.reqRevision
 
 def bindingsOk (r : Request) : Bool :=
   r.evidence.all (fun e => e.binding == genBinding r.spec r.impl) &&
@@ -470,8 +470,8 @@ def bindingsOk (r : Request) : Bool :=
 def BindingsValid (r : Request) : Prop :=
   (∀ e ∈ r.evidence, e.binding = genBinding r.spec r.impl) ∧
   (∀ e ∈ r.preservation, e.binding = genBinding r.spec r.impl) ∧
-  (∀ e ∈ r.baselineEvidence, e.binding.reqCommit = r.spec.reqCommit ∨
-    r.spec.baseReqCommit = some e.binding.reqCommit)
+  (∀ e ∈ r.baselineEvidence, e.binding.reqRevision = r.spec.reqRevision ∨
+    r.spec.baseReqRevision = some e.binding.reqRevision)
 
 theorem bindingsOk_iff (r : Request) : bindingsOk r = true ↔ BindingsValid r := by
   simp [bindingsOk, BindingsValid, baselineBindingOk, List.all_eq_true, and_assoc]
@@ -512,17 +512,17 @@ def modeReqOk (c : Checkers) (r : Request) (head : Repository.ReqVersion) : Bool
   match r.spec.mode with
   | .full => sameSet r.spec.propositions head.entries
   | .delta =>
-    match r.spec.baseReqCommit with
+    match r.spec.baseReqRevision with
     | none => false
     | some b =>
-      match c.reqStore b r.spec.target, c.reqLog b r.spec.reqCommit r.spec.target with
+      match c.reqStore b r.spec.target, c.reqLog b r.spec.reqRevision r.spec.target with
       | some base, some log =>
         base.commonAssumptions == head.commonAssumptions &&
         Repository.checkTransition ⟨r.spec.target, b, base.entries, head.entries, log⟩ &&
         sameSet r.spec.propositions (Repository.deltaEntries log)
       | _, _ => false
   | .equivalence =>
-    match r.spec.baseReqCommit with
+    match r.spec.baseReqRevision with
     | none => false
     | some b =>
       match c.reqStore b r.spec.target with
@@ -531,12 +531,12 @@ def modeReqOk (c : Checkers) (r : Request) (head : Repository.ReqVersion) : Bool
 
 def ModeReq (c : Checkers) (r : Request) (head : Repository.ReqVersion) : Prop :=
   (r.spec.mode = .full → SameSet r.spec.propositions head.entries) ∧
-  (r.spec.mode = .delta → ∃ b base log, r.spec.baseReqCommit = some b ∧
-    c.reqStore b r.spec.target = some base ∧ c.reqLog b r.spec.reqCommit r.spec.target = some log ∧
+  (r.spec.mode = .delta → ∃ b base log, r.spec.baseReqRevision = some b ∧
+    c.reqStore b r.spec.target = some base ∧ c.reqLog b r.spec.reqRevision r.spec.target = some log ∧
     base.commonAssumptions = head.commonAssumptions ∧
     Repository.TransitionValid ⟨r.spec.target, b, base.entries, head.entries, log⟩ ∧
     SameSet r.spec.propositions (Repository.deltaEntries log)) ∧
-  (r.spec.mode = .equivalence → ∃ b, r.spec.baseReqCommit = some b ∧
+  (r.spec.mode = .equivalence → ∃ b, r.spec.baseReqRevision = some b ∧
     c.reqStore b r.spec.target = some head ∧ r.spec.propositions = [])
 
 theorem modeReqOk_iff (c : Checkers) (r : Request) (head : Repository.ReqVersion) :
@@ -545,31 +545,31 @@ theorem modeReqOk_iff (c : Checkers) (r : Request) (head : Repository.ReqVersion
   cases hm : r.spec.mode with
   | full => simp [sameSet_iff]
   | delta =>
-    cases hb : r.spec.baseReqCommit with
+    cases hb : r.spec.baseReqRevision with
     | none => simp
     | some b =>
       cases hs : c.reqStore b r.spec.target <;>
-        cases hl : c.reqLog b r.spec.reqCommit r.spec.target <;>
+        cases hl : c.reqLog b r.spec.reqRevision r.spec.target <;>
         simp [hs, hl, sameSet_iff, Repository.checkTransition_iff, and_assoc]
   | equivalence =>
-    cases hb : r.spec.baseReqCommit with
+    cases hb : r.spec.baseReqRevision with
     | none => simp
     | some b =>
       cases hs : c.reqStore b r.spec.target <;> simp [hs]
 
 def requirementsOk (c : Checkers) (r : Request) : Bool :=
-  match c.reqStore r.spec.reqCommit r.spec.target with
+  match c.reqStore r.spec.reqRevision r.spec.target with
   | none => false
   | some head => head.commonAssumptions == r.spec.commonAssumptions && modeReqOk c r head
 
 def RequirementsValid (c : Checkers) (r : Request) : Prop :=
-  ∃ head, c.reqStore r.spec.reqCommit r.spec.target = some head ∧
+  ∃ head, c.reqStore r.spec.reqRevision r.spec.target = some head ∧
     head.commonAssumptions = r.spec.commonAssumptions ∧ ModeReq c r head
 
 theorem requirementsOk_iff (c : Checkers) (r : Request) :
     requirementsOk c r = true ↔ RequirementsValid c r := by
   unfold requirementsOk RequirementsValid
-  cases c.reqStore r.spec.reqCommit r.spec.target <;> simp [modeReqOk_iff]
+  cases c.reqStore r.spec.reqRevision r.spec.target <;> simp [modeReqOk_iff]
 
 /-! ### RV-12: type / interface checks against the approved library -/
 
@@ -670,7 +670,7 @@ def preservationOk (c : Checkers) (r : Request) : Bool :=
   match r.spec.mode with
   | .full => true
   | _ =>
-    match r.spec.baseReqCommit, r.impl.baseline, r.spec.observationScope,
+    match r.spec.baseReqRevision, r.impl.baseline, r.spec.observationScope,
       r.spec.preservationStatement with
     | some br, some b, some sc, some st =>
       c.baselineOf br r.spec.target == some b &&
@@ -681,7 +681,7 @@ def preservationOk (c : Checkers) (r : Request) : Bool :=
 
 def PreservationValid (c : Checkers) (r : Request) : Prop :=
   r.spec.mode ≠ .full → ∃ br b sc st,
-    r.spec.baseReqCommit = some br ∧ r.impl.baseline = some b ∧
+    r.spec.baseReqRevision = some br ∧ r.impl.baseline = some b ∧
     r.spec.observationScope = some sc ∧ r.spec.preservationStatement = some st ∧
     c.baselineOf br r.spec.target = some b ∧
     VersionValid c r.spec.target b r.baselineClosureOrder ∧ PresDefValid c r sc st ∧
@@ -694,7 +694,7 @@ theorem preservationOk_iff (c : Checkers) (r : Request) :
   cases hm : r.spec.mode with
   | full => simp
   | delta | equivalence =>
-    cases hbr : r.spec.baseReqCommit <;> cases hb : r.impl.baseline <;>
+    cases hbr : r.spec.baseReqRevision <;> cases hb : r.impl.baseline <;>
       cases hs : r.spec.observationScope <;> cases hst : r.spec.preservationStatement <;>
       simp [versionOk_iff, presDefOk_iff, exactOk_iff, provedNoConflict_iff, and_assoc]
 
@@ -958,11 +958,11 @@ theorem gate_version_sound (c : Checkers) (g : Request → Bool) (hg : GateSound
   exact ⟨gr, cfg, hgr, hcfg, hid, Dependency.checkClosure_closed gr _ _ hck,
     Dependency.checkClosure_acyclic gr _ _ hck, hsv, hat, hk⟩
 
-/-- RV-13: the baseline is the version registered for the baseline requirement commit,
+/-- RV-13: the baseline is the version registered for the baseline requirement revision,
 and it is itself a checked, supported version. -/
 theorem gate_baseline_sound (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (h : g r = true) (hm : r.spec.mode ≠ .full) :
-    ∃ br b, r.spec.baseReqCommit = some br ∧ r.impl.baseline = some b ∧
+    ∃ br b, r.spec.baseReqRevision = some br ∧ r.impl.baseline = some b ∧
       c.baselineOf br r.spec.target = some b ∧
       VersionValid c r.spec.target b r.baselineClosureOrder := by
   obtain ⟨br, b, _, _, hbr, hb, _, _, hreg, hver, _⟩ := (hg r h).preservation hm
@@ -1013,15 +1013,15 @@ theorem gate_real_preservation (σ : Interp) (c : Checkers) (hc : CheckersSound 
 
 theorem gate_full_complete (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (h : g r = true) (hm : r.spec.mode = .full) :
-    ∃ head, c.reqStore r.spec.reqCommit r.spec.target = some head ∧
+    ∃ head, c.reqStore r.spec.reqRevision r.spec.target = some head ∧
       ∀ e ∈ head.entries, e ∈ r.spec.propositions := by
   obtain ⟨head, hh, _, hfull, _, _⟩ := (hg r h).requirements
   exact ⟨head, hh, (hfull hm).2⟩
 
 theorem gate_delta_complete (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (h : g r = true) (hm : r.spec.mode = .delta) :
-    ∃ b head base, r.spec.baseReqCommit = some b ∧
-      c.reqStore r.spec.reqCommit r.spec.target = some head ∧
+    ∃ b head base, r.spec.baseReqRevision = some b ∧
+      c.reqStore r.spec.reqRevision r.spec.target = some head ∧
       c.reqStore b r.spec.target = some base ∧
       ∀ e ∈ head.entries, e ∉ base.entries → e ∈ r.spec.propositions := by
   obtain ⟨head, hh, _, _, hdelta, _⟩ := (hg r h).requirements
@@ -1046,10 +1046,10 @@ theorem missing_baseline_rejected (c : Checkers) (g : Request → Bool) (hg : Ga
   cases hb'
 
 /-- RV-13: a baseline that is not the version registered for the baseline requirement
-commit is rejected (no mixing of baseline versions). -/
+revision is rejected (no mixing of baseline versions). -/
 theorem baseline_mismatch_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (hm : r.spec.mode ≠ .full) (br : Digest) (b : VersionIdentity)
-    (hbr : r.spec.baseReqCommit = some br) (hb : r.impl.baseline = some b)
+    (hbr : r.spec.baseReqRevision = some br) (hb : r.impl.baseline = some b)
     (hne : c.baselineOf br r.spec.target ≠ some b) : g r ≠ true := by
   intro hp
   obtain ⟨br', b', _, _, hbr', hb', _, _, hreg, _⟩ := (hg r hp).preservation hm

@@ -34,7 +34,7 @@ def inheritGaps (c : Checkers) (rr : ReleaseRequest) (p : PropSpec) : List Cover
 
 /-- `p` is an active requirement of the head requirement version. -/
 def activeRequirement (c : Checkers) (rr : ReleaseRequest) (p : PropSpec) : Bool :=
-  match c.reqStore rr.proof.spec.reqCommit rr.proof.spec.target with
+  match c.reqStore rr.proof.spec.reqRevision rr.proof.spec.target with
   | some head => head.entries.contains p
   | none => false
 
@@ -61,7 +61,7 @@ theorem inheritStatus_inherited_iff (c : Checkers) (rr : ReleaseRequest) (p : Pr
 /-- Report of every active requirement outside the required set. -/
 def inheritanceReport (c : Checkers) (rr : ReleaseRequest) :
     List (PropSpec × InheritStatus) :=
-  match c.reqStore rr.proof.spec.reqCommit rr.proof.spec.target with
+  match c.reqStore rr.proof.spec.reqRevision rr.proof.spec.target with
   | some head =>
     (head.entries.filter fun p => !rr.proof.spec.propositions.contains p).map fun p =>
       (p, inheritStatus c rr p)
@@ -70,7 +70,7 @@ def inheritanceReport (c : Checkers) (rr : ReleaseRequest) :
 /-- No existing requirement is left out of the report. -/
 theorem inheritanceReport_complete (c : Checkers) (rr : ReleaseRequest)
     (head : Repository.ReqVersion)
-    (hh : c.reqStore rr.proof.spec.reqCommit rr.proof.spec.target = some head) (p : PropSpec)
+    (hh : c.reqStore rr.proof.spec.reqRevision rr.proof.spec.target = some head) (p : PropSpec)
     (hp : p ∈ head.entries) (hout : p ∉ rr.proof.spec.propositions) :
     (p, inheritStatus c rr p) ∈ inheritanceReport c rr := by
   simp only [inheritanceReport, hh, List.mem_map, List.mem_filter]

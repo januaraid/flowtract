@@ -28,6 +28,13 @@ import Flowtract.TestOmission
 import Flowtract.Examples.EndToEnd
 import Flowtract.ReviewModel
 import Flowtract.Report
+import Flowtract.Cli
+import Flowtract.Adapter
+import Flowtract.Bundle
+import Flowtract.Html
+import Flowtract.Effects
+import Flowtract.Assist
+import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
 import Flowtract.Examples.Report
 import Flowtract.Traceability

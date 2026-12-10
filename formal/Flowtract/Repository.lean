@@ -3,7 +3,7 @@ import Flowtract.Identity
 /-!
 # Flowtract.Repository — persistent requirement sets (REQ-43, REQ-44; RV-04, RV-10)
 
-The requirement repository holds, per final table and requirement commit, the active
+The requirement repository holds, per final table and requirement revision, the active
 obligations (`PropSpec`: key, statement, proposition-specific assumptions) and the
 table-wide assumptions (`ReqVersion`). Entries are identified by their obligation key
 `(id, kind)`.
@@ -27,7 +27,7 @@ namespace Flowtract.Repository
 
 open Flowtract
 
-/-- Content of the requirement repository for one table at one commit. -/
+/-- Content of the requirement repository for one table at one revision. -/
 structure ReqVersion where
   entries : List PropSpec
   commonAssumptions : AssumptionSet
@@ -41,7 +41,7 @@ inductive ChangeKind where
 
 structure Change where
   table : String
-  /-- Requirement commit this change was approved against. -/
+  /-- Requirement revision this change was approved against. -/
   baseVersion : Digest
   kind : ChangeKind
   key : String × ObligationKind

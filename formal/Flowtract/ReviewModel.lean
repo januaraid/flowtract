@@ -569,14 +569,14 @@ theorem approvalState_approved_iff (c : Checkers) (r : Request) :
 structure Status where
   /-- Why the formalization record is not accepted. -/
   blockers : List Blocker
-  /-- The record is the one stored with the requirement commit. -/
+  /-- The record is the one stored with the requirement revision. -/
   stored : Bool
   approval : ApprovalState
   deriving DecidableEq, Repr
 
 def statusOf (c : Checkers) (r : Request) : Status :=
   { blockers := recordBlockers c r
-    stored := c.recordStore r.spec.reqCommit r.spec.target == some r.record
+    stored := c.recordStore r.spec.reqRevision r.spec.target == some r.record
     approval := approvalState c r }
 
 /-- The status shows "no blocker, stored, approved" exactly when the record and approval

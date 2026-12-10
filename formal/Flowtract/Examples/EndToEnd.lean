@@ -29,7 +29,7 @@ The chain, every link a theorem of this file or of the specification:
 3. The data check of the assumption is the *generated check query*; its soundness is
    derived (`CheckSql`, G-4), not assumed.
 4. `gate_passes` / `release_passes` — the proof gate and the release gate
-   accept the request (evidence bound to tool versions and requirement commit, accepted
+   accept the request (evidence bound to tool versions and requirement revision, accepted
    formalization record of the requirement text, human approval in the lifecycle, check on
    the release snapshot, organizational approval).
 5. `real_run_correct` — hence every successful output of a real engine that conforms to
@@ -192,12 +192,12 @@ def graphE : Graph :=
     sources := ["raw.orders"] }
 
 def impl : ImplIdentity :=
-  { implCommit := "impl:1", compiledArtifact := "artifact:1", baseline := none,
+  { implRevision := "impl:1", compiledArtifact := "artifact:1", baseline := none,
     closure := closureE, configuration := "config:1", semanticsVersion := supportedSemantics,
     toolVersions := [("lean", "4.36.0"), ("flowtract", "0.7")] }
 
 def spec : SpecIdentity :=
-  { target := "mart.sales", reqCommit := "req:1", baseReqCommit := none, mode := .full,
+  { target := "mart.sales", reqRevision := "req:1", baseReqRevision := none, mode := .full,
     propositions := [pE], commonAssumptions := [aNN], observationScope := none,
     preservationStatement := none, preservationAssumptions := [] }
 
@@ -471,7 +471,7 @@ theorem gate_passes : gate c req = true := by decide
 theorem release_passes : releaseGate c rel = true := by decide
 
 /-- The evidence declares exactly the generated goal and carries the provenance of this
-run (tool versions, requirement commit). -/
+run (tool versions, requirement revision). -/
 theorem evidence_is_generated :
     ev.goal = genGoal spec impl.version pE [aNN] ∧ ev.binding = genBinding spec impl :=
   ⟨rfl, rfl⟩

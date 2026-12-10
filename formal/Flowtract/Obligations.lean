@@ -8,6 +8,10 @@ import Flowtract.Inheritance
 import Flowtract.TestOmission
 import Flowtract.ReviewModel
 import Flowtract.Report
+import Flowtract.Adapter
+import Flowtract.Bundle
+import Flowtract.Html
+import Flowtract.Assist
 
 /-!
 # Flowtract.Obligations — proof obligations of the Rust implementation
@@ -167,6 +171,42 @@ def REPORT_001 (f : Checkers → GateSelection → ReleaseRequest → List TestS
 def REPORT_002 (f : Checkers → GateSelection → ReleaseRequest → List TestSpec →
     List ReportNote → Presented) : Prop :=
   ∀ c sel rr ts ns, f c sel rr ts ns = present c sel rr ts ns
+/-- Parsing of the command line. -/
+def CLI_001 (f : Cli.Raw → Except Cli.UsageError Cli.Invocation) : Prop := ∀ raw, f raw = Cli.parse raw
+/-- Exit code of an outcome. -/
+def CLI_002 (f : Cli.Outcome → Nat) : Prop := ∀ o, f o = Cli.exitCode o
+/-- Resolution of the target name. -/
+def CLI_003 (f : Dependency.Graph → String → Except Cli.TargetError String) : Prop :=
+  ∀ g n, f g n = Cli.resolveTarget g n
+/-- Self-description of the command line. -/
+def CLI_004 (f : List Cli.OperationDoc) : Prop := f = Cli.describe
+/-- From an extraction to the common graph. -/
+def ADAPT_001 (f : (String → Digest) → Adapter.Extraction →
+    Except Adapter.AdapterError Dependency.Graph) : Prop :=
+  ∀ h e, f h e = Adapter.normalize h e
+/-- Selection of shared evidence for the present run. -/
+def BUNDLE_001 (f : SpecIdentity → ImplIdentity → Bundle.Store → List ProofEvidence) : Prop :=
+  ∀ s i st, f s i st = Bundle.select s i st
+/-- Escaping of text placed into HTML. -/
+def HTML_001 (f : String → String) : Prop := ∀ s, f s = Html.escape s
+/-- The permission of effects. -/
+def EFFECT_001 (f : Effects.Grant → Effects.Effect → Bool) : Prop :=
+  ∀ g e, f g e = Effects.allowed g e
+/-- Every effect an operation performs is permitted. `f` gives the effects of a run with
+the given grant and inputs of type `ι`. -/
+def EFFECT_002 {ι : Type} (f : Effects.Grant → ι → List Effects.Effect) : Prop :=
+  ∀ g x, Effects.Permitted g (f g x)
+/-- The grant of an invocation about a request. -/
+def EFFECT_003 (f : Checkers → Cli.Invocation → Request → Effects.Grant) : Prop :=
+  ∀ c inv r, f c inv r = Effects.grantOf c inv r
+/-- The work package of a task. -/
+def ASSIST_001 (f : Assist.Context → Cli.Task → Assist.Package) : Prop :=
+  ∀ ctx t, f ctx t = Assist.package ctx t
+/-- The problems of a product. -/
+def ASSIST_002 (f : Checkers → Request → Assist.Product → List Assist.Diagnostic) : Prop :=
+  ∀ c r p, f c r p = Assist.diagnose c r p
+/-- Taking a product into a request. -/
+def ASSIST_003 (f : Request → Assist.Product → Request) : Prop := ∀ r p, f r p = Assist.submit r p
 
 end Stmt
 
@@ -258,7 +298,29 @@ def catalog : List Obligation := [
   ⟨"OBL-VIEW-002", "review::view", ``Flowtract.Review.viewOf, .refines, _, Stmt.VIEW_002, "F2"⟩,
   ⟨"OBL-VIEW-003", "review::status", ``Flowtract.Review.statusOf, .refines, _, Stmt.VIEW_003, "F2"⟩,
   ⟨"OBL-VIEW-004", "review::refutations", ``Flowtract.Review.refutations, .refines, _,
-    Stmt.VIEW_004, "F2"⟩
+    Stmt.VIEW_004, "F2"⟩,
+  ⟨"OBL-CLI-001", "cli::parse", ``Flowtract.Cli.parse, .refines, _, Stmt.CLI_001, "F4"⟩,
+  ⟨"OBL-CLI-002", "cli::exit_code", ``Flowtract.Cli.exitCode, .refines, _, Stmt.CLI_002, "F4"⟩,
+  ⟨"OBL-CLI-003", "cli::resolve_target", ``Flowtract.Cli.resolveTarget, .refines, _,
+    Stmt.CLI_003, "F4"⟩,
+  ⟨"OBL-CLI-004", "cli::describe", ``Flowtract.Cli.describe, .refines, _, Stmt.CLI_004, "F4"⟩,
+  ⟨"OBL-ADAPT-001", "adapter::normalize", ``Flowtract.Adapter.normalize, .refines, _,
+    Stmt.ADAPT_001, "F4"⟩,
+  ⟨"OBL-BUNDLE-001", "bundle::select", ``Flowtract.Bundle.select, .refines, _,
+    Stmt.BUNDLE_001, "F4"⟩,
+  ⟨"OBL-HTML-001", "html::escape", ``Flowtract.Html.escape, .refines, _, Stmt.HTML_001, "F4"⟩,
+  ⟨"OBL-EFFECT-001", "effects::allowed", ``Flowtract.Effects.allowed, .refines, _,
+    Stmt.EFFECT_001, "F4"⟩,
+  ⟨"OBL-EFFECT-002", "effects::run", ``Flowtract.Effects.Permitted, .effectBounded,
+    Effects.Grant → Unit → List Effects.Effect, Stmt.EFFECT_002, "F4"⟩,
+  ⟨"OBL-EFFECT-003", "effects::grant_of", ``Flowtract.Effects.grantOf, .refines, _,
+    Stmt.EFFECT_003, "F4"⟩,
+  ⟨"OBL-ASSIST-001", "assist::package", ``Flowtract.Assist.package, .refines, _,
+    Stmt.ASSIST_001, "F4"⟩,
+  ⟨"OBL-ASSIST-002", "assist::diagnose", ``Flowtract.Assist.diagnose, .refines, _,
+    Stmt.ASSIST_002, "F4"⟩,
+  ⟨"OBL-ASSIST-003", "assist::submit", ``Flowtract.Assist.submit, .refines, _,
+    Stmt.ASSIST_003, "F4"⟩
 ]
 
 /-- Obligation identifiers are unique. -/
@@ -299,5 +361,27 @@ theorem report_refines_decision (f : Checkers → GateSelection → ReleaseReque
     (ts : List TestSpec) : (f c sel rr ts).decision = ciDecision c sel rr := by
   rw [h]
   exact mkReport_decision c sel rr ts
+
+/-- An implementation that refines the parser accepts exactly the well-formed inputs. -/
+theorem parse_refines (f : Cli.Raw → Except Cli.UsageError Cli.Invocation) (h : Stmt.CLI_001 f)
+    (raw : Cli.Raw) (inv : Cli.Invocation) :
+    f raw = .ok inv ↔ raw.operation = inv.operation.name ∧
+      raw.options = inv.options.map (fun x => (x.1.name, x.2)) ∧ Cli.WellFormed inv := by
+  rw [h]
+  exact Cli.parse_ok_iff raw inv
+
+/-- An implementation whose effects are bounded by the permission makes no external
+transmission and changes nothing on BigQuery, whatever its inputs are. -/
+theorem effects_bounded_safe {ι : Type} (f : Effects.Grant → ι → List Effects.Effect)
+    (h : Stmt.EFFECT_002 f) (g : Effects.Grant) (x : ι) :
+    ∀ e ∈ f g x, e.cls ≠ .externalCommunication ∧ ∀ s, e ≠ .bigQueryWrite s :=
+  Effects.permitted_safe g (f g x) (h g x)
+
+/-- An implementation that refines the escaping writes no markup and loses nothing. -/
+theorem escape_refines (f : String → String) (h : Stmt.HTML_001 f) (s : String) :
+    Html.unescape (f s) = s ∧
+    ∀ d ∈ (f s).toList, d ≠ '<' ∧ d ≠ '>' ∧ d ≠ '"' ∧ d ≠ '\'' := by
+  rw [h]
+  exact ⟨Html.unescape_escape s, Html.escape_no_markup s⟩
 
 end Flowtract.Obligations

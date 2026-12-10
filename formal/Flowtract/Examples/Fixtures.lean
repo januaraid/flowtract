@@ -106,14 +106,14 @@ def presOk (g : Goal) : Bool :=
     | none => false
 
 def spec₀ : SpecIdentity :=
-  { target := "mart.sales", reqCommit := "r3", baseReqCommit := none, mode := .full,
+  { target := "mart.sales", reqRevision := "r3", baseReqRevision := none, mode := .full,
     propositions := [p₁], commonAssumptions := [("A1", "a1")], observationScope := none,
     preservationStatement := none, preservationAssumptions := [] }
 
 /-- In delta mode the approved preservation assumptions contain `A1`, which is certified
 to imply conformance of the input to the catalog (N-20). -/
 def specΔ : SpecIdentity :=
-  { spec₀ with reqCommit := "r1", mode := .delta, baseReqCommit := some "r0", observationScope := some "scope",
+  { spec₀ with reqRevision := "r1", mode := .delta, baseReqRevision := some "r0", observationScope := some "scope",
                preservationStatement := some "ps",
                preservationAssumptions := [("A1", "a1"), ("A3", "a3")] }
 
@@ -294,7 +294,7 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
 /-! ## Requests -/
 
 def impl₀ : ImplIdentity :=
-  { implCommit := "c1", compiledArtifact := "art", baseline := none, closure := closure₀,
+  { implRevision := "c1", compiledArtifact := "art", baseline := none, closure := closure₀,
     configuration := "cfg", semanticsVersion := supportedSemantics, toolVersions := [("lean", "4.36.0")] }
 
 def ev₀ : ProofEvidence :=
@@ -322,7 +322,7 @@ def presΔ : PreservationEvidence :=
     artifact := .proof "πp" [("A3", "a3")], approvedSat := .witness "w", usedSat := .witness "w" }
 
 /-- Evidence about the baseline, produced when the baseline was verified against the
-baseline requirement commit `r0` with the tools of that time. -/
+baseline requirement revision `r0` with the tools of that time. -/
 def evBase : ProofEvidence :=
   { key := p₁.key, binding := ⟨[("lean", "4.30.0")], "r0"⟩,
     goal := genGoal specΔ base₀ p₁ [("A1", "a1")],
@@ -357,7 +357,7 @@ def relΔ : ReleaseRequest :=
 theorem relΔ_passes : releaseGate c₀ relΔ = true := by decide
 
 /-- Non-vacuity (F1-RV-02): legitimate baseline evidence — older tool versions, baseline
-requirement commit — is usable: the delta gate accepts the request carrying it and the
+requirement revision — is usable: the delta gate accepts the request carrying it and the
 evidence is PROVED for the baseline version. -/
 theorem baseline_evidence_usable :
     evBase.binding ≠ genBinding specΔ implΔ ∧ evBase ∈ reqΔ.baselineEvidence ∧

@@ -1,10 +1,10 @@
-# bash formal/scripts/verify.sh phase  (2026-12-10, F3 review response F3-RV-01..03; exit 0; output saved from the first and only phase run; no separate commit run). Earlier verification results are in Git history.
+# bash formal/scripts/verify.sh phase  (2026-12-10, F4 interfaces and effects; exit 0; output saved from the first and only phase run; no separate commit run). Earlier verification results are in Git history.
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
 Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
 == build
-Build completed successfully (78 jobs).
+Build completed successfully (92 jobs).
 == forbidden-tokens
 none
 == audit
@@ -13,8 +13,8 @@ REQ-01	P	14 theorems
 REQ-02	P	7 theorems
 REQ-03	P	18 theorems
 REQ-04	P	12 theorems
-REQ-05	U	0 theorems
-REQ-06	C	8 theorems
+REQ-05	P	6 theorems
+REQ-06	C	13 theorems
 REQ-07	C	11 theorems
 REQ-08	P	4 theorems
 REQ-09	C	3 theorems
@@ -22,14 +22,14 @@ REQ-10	P	12 theorems
 REQ-11	P	8 theorems
 REQ-12	C	4 theorems
 REQ-13	C	1 theorems
-REQ-14	P	7 theorems
-REQ-15	P	5 theorems
-REQ-16	P	27 theorems
-REQ-17	C	5 theorems
-REQ-18	P	0 theorems
-REQ-19	U	0 theorems
-REQ-20	U	0 theorems
-REQ-21	U	0 theorems
+REQ-14	P	10 theorems
+REQ-15	P	10 theorems
+REQ-16	P	30 theorems
+REQ-17	C	7 theorems
+REQ-18	P	3 theorems
+REQ-19	P	7 theorems
+REQ-20	P	4 theorems
+REQ-21	P	2 theorems
 REQ-22	P	1 theorems
 REQ-23	C	2 theorems
 REQ-24	C	5 theorems
@@ -38,7 +38,7 @@ REQ-26	C	3 theorems
 REQ-27	P	8 theorems
 REQ-28	P	1 theorems
 REQ-29	C	5 theorems
-REQ-30	U	0 theorems
+REQ-30	P	9 theorems
 REQ-31	P	16 theorems
 REQ-32	P	4 theorems
 REQ-33	P	8 theorems
@@ -50,10 +50,10 @@ REQ-38	P	3 theorems
 REQ-39	P	2 theorems
 REQ-40	C	6 theorems
 REQ-41	P	7 theorems
-REQ-42	P	4 theorems
+REQ-42	P	8 theorems
 REQ-43	P	4 theorems
-REQ-44	P	3 theorems
-requirements: 44 (C 15, P 24, D 0, U 5)
+REQ-44	P	5 theorems
+requirements: 44 (C 15, P 29, D 0, U 0)
 == review findings excluded by general theorems
 RV-01: preservation is mandatory in delta / equivalence mode	5 theorems
 RV-02: verdicts are recomputed from artifacts by checkers	4 theorems
@@ -75,7 +75,7 @@ RV-16: what a delta pass does and does not guarantee	3 theorems
 N-16: snapshot identification and context binding	3 theorems
 non-vacuity: the gate conditions are satisfiable with sound checkers	1 theorems
 == connection gaps closed by theorems
-G-1 / G-8: evidence is bound to tool versions and requirement commit	5 theorems
+G-1 / G-8: evidence is bound to tool versions and requirement revision	5 theorems
 G-2: the natural-language source is part of the approval subject	5 theorems
 G-3: lifecycle, approval and gate are connected	5 theorems
 G-4: data-check soundness derived from the generated check query	4 theorems
@@ -120,6 +120,16 @@ F3-10: explanations are placed next to the report and cannot change it	3 theorem
 F3-RV-01: formal proof, approval, consistency, provenance, data checks, proof gate and release gate are shown independently	11 theorems
 F3-RV-02: counterexamples of the formal model are never shown as realizable; violations observed on real data are a separate result; the closure is not a diagnosis	5 theorems
 F3-RV-03: a function is shown as fully supported only with a reviewed completeness claim; semantics scope, claim, review, implementation and its proof are separate	8 theorems
+F4-1: command line — only well-formed input is accepted; nothing unknown or ambiguous is guessed; exit code 0 means success only	11 theorems
+F4-2: adapters — inconsistent or missing compiled artifacts are rejected; everything after the extraction is framework-neutral	7 theorems
+F4-3: identification without a version-control system; shared evidence is taken only on exact match and always re-checked	11 theorems
+F4-4: effects — non-destructive by default; no external transmission; BigQuery only on the explicit operation for approved assumptions; checkers only in a sandbox	12 theorems
+F4-5: text placed into HTML carries no markup and is shown faithfully	4 theorems
+F4-6 (AI-1..AI-8, AC-2..AC-4): work packages are a function of the running tool and the selected request; back-translation input contains no source text	6 theorems
+F4-7 (AC-5): the limits of the interface are stated in every package	1 theorems
+F4-8 (AC-6): products of AI are untrusted input — accepted exactly by the checks of the gate	3 theorems
+F4-9 (AC-7, AC-8): products never approve or decide; explanations change no proposition, proof, verdict or report	8 theorems
+F4 non-vacuity: the interface contracts are satisfiable and reject single defects	5 theorems
 == Rust proof obligations (open: no Rust implementation has been proved yet)
 OBL-GATE-001	gate::proof_gate	Flowtract.gate	open
 OBL-GATE-002	gate::release_gate	Flowtract.releaseGate	open
@@ -181,13 +191,26 @@ OBL-VIEW-001	review::canonical_view	Flowtract.Review.canonicalOf	open
 OBL-VIEW-002	review::view	Flowtract.Review.viewOf	open
 OBL-VIEW-003	review::status	Flowtract.Review.statusOf	open
 OBL-VIEW-004	review::refutations	Flowtract.Review.refutations	open
-declarations checked: 4809, theorems: 1456, required theorem references: 611, violations: 0
+OBL-CLI-001	cli::parse	Flowtract.Cli.parse	open
+OBL-CLI-002	cli::exit_code	Flowtract.Cli.exitCode	open
+OBL-CLI-003	cli::resolve_target	Flowtract.Cli.resolveTarget	open
+OBL-CLI-004	cli::describe	Flowtract.Cli.describe	open
+OBL-ADAPT-001	adapter::normalize	Flowtract.Adapter.normalize	open
+OBL-BUNDLE-001	bundle::select	Flowtract.Bundle.select	open
+OBL-HTML-001	html::escape	Flowtract.Html.escape	open
+OBL-EFFECT-001	effects::allowed	Flowtract.Effects.allowed	open
+OBL-EFFECT-002	effects::run	Flowtract.Effects.Permitted	open
+OBL-EFFECT-003	effects::grant_of	Flowtract.Effects.grantOf	open
+OBL-ASSIST-001	assist::package	Flowtract.Assist.package	open
+OBL-ASSIST-002	assist::diagnose	Flowtract.Assist.diagnose	open
+OBL-ASSIST-003	assist::submit	Flowtract.Assist.submit	open
+declarations checked: 6058, theorems: 1828, required theorem references: 734, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 66049 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 67642 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
@@ -197,6 +220,6 @@ build             pass    0     0
 forbidden-tokens  pass    0     0
 audit             pass    0     2
 audit-selftest    pass    0     2
-leanchecker       pass    0     45
-nanoda            pass    0     48
+leanchecker       pass    0     46
+nanoda            pass    0     51
 VERIFY phase: PASS (exit 0)

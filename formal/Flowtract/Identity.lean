@@ -8,7 +8,7 @@ import Flowtract.Verdict
 Digests are opaque strings computed outside the formal model (collision resistance and
 approver authenticity are external obligations, Q-08).
 
-* `VersionIdentity` identifies one implementation version: commit, compiled artifact,
+* `VersionIdentity` identifies one implementation version: revision, compiled artifact,
   dependency closure, configuration, semantics version. The **baseline** of delta /
   equivalence verification is a full `VersionIdentity` (RV-13).
 * `Goal` is the **proof obligation** — kind, target table, implementation version,
@@ -40,9 +40,12 @@ def PropSpec.key (p : PropSpec) : String × ObligationKind := (p.id, p.kind)
 /-- What the requirement owner approves (per final table). -/
 structure SpecIdentity where
   target : String
-  reqCommit : Digest
-  /-- Baseline requirement commit for delta / equivalence (RV-10, RV-13). -/
-  baseReqCommit : Option Digest
+  /-- Identifier of the revision of the requirement repository. It is an opaque content
+  identifier: a Git commit id is one possibility, a digest of the stored files is
+  another. Nothing in the specification requires the repository to be under Git. -/
+  reqRevision : Digest
+  /-- Baseline requirement revision for delta / equivalence (RV-10, RV-13). -/
+  baseReqRevision : Option Digest
   mode : Mode
   propositions : List PropSpec
   commonAssumptions : AssumptionSet
@@ -67,7 +70,10 @@ instance (s : SpecIdentity) : Decidable s.WellFormed := by
 
 /-- RV-13: identity of one implementation version. -/
 structure VersionIdentity where
-  commit : Digest
+  /-- Identifier of the revision of the project sources (opaque; not necessarily a Git
+  commit id). What is verified is decided by the compiled artifact and the closure
+  below, never by this identifier alone. -/
+  revision : Digest
   /-- Official CLI compiled artifact (RV-09). -/
   compiledArtifact : Digest
   /-- Checked dependency closure: node name and compiled-SQL digest, topological order. -/
@@ -78,7 +84,7 @@ structure VersionIdentity where
   deriving DecidableEq, Repr
 
 structure ImplIdentity where
-  implCommit : Digest
+  implRevision : Digest
   compiledArtifact : Digest
   /-- Full identity of the baseline version for delta / equivalence (RV-13). -/
   baseline : Option VersionIdentity
@@ -89,7 +95,7 @@ structure ImplIdentity where
   deriving DecidableEq, Repr
 
 def ImplIdentity.version (i : ImplIdentity) : VersionIdentity :=
-  ⟨i.implCommit, i.compiledArtifact, i.closure, i.configuration, i.semanticsVersion⟩
+  ⟨i.implRevision, i.compiledArtifact, i.closure, i.configuration, i.semanticsVersion⟩
 
 /-! ## Generated proof obligations (RV-12) -/
 
@@ -155,7 +161,7 @@ inductive Artifact where
   deriving DecidableEq, Repr
 
 /-- **Provenance** of a piece of evidence: the tool versions it was produced and checked
-with and the requirement commit it was produced against (REQ-14, REQ-44).
+with and the requirement revision it was produced against (REQ-14, REQ-44).
 
 Provenance is not part of what is proved. Whether a proof is valid is decided only by
 re-running the checkers on the artifact for the generated goal (`evidenceVerdict` does
@@ -164,12 +170,12 @@ something else: whether stored evidence belongs to the run it is presented in, a
 whether it may be reused without a new proof search (`reusable`). -/
 structure EvidenceBinding where
   toolVersions : List (String × String)
-  reqCommit : Digest
+  reqRevision : Digest
   deriving DecidableEq, Repr
 
 /-- The binding of evidence produced for the version under verification. -/
 def genBinding (s : SpecIdentity) (i : ImplIdentity) : EvidenceBinding :=
-  ⟨i.toolVersions, s.reqCommit⟩
+  ⟨i.toolVersions, s.reqRevision⟩
 
 /-- Evidence for one obligation. `goal` is what the prover *declares* to have proved; it
 is accepted only if it equals the generated goal (RV-12). -/
@@ -228,12 +234,12 @@ theorem tool_change_blocks_reuse (ev : ProofEvidence) (key : String × Obligatio
   · rfl
   · exact absurd (congrArg (·.toolVersions) (reusable_sound _ _ _ _ hr).2.2) h
 
-/-- Evidence produced against another requirement commit is never reused. -/
-theorem reqCommit_change_blocks_reuse (ev : ProofEvidence) (key : String × ObligationKind)
-    (g : Goal) (b : EvidenceBinding) (h : ev.binding.reqCommit ≠ b.reqCommit) :
+/-- Evidence produced against another requirement revision is never reused. -/
+theorem reqRevision_change_blocks_reuse (ev : ProofEvidence) (key : String × ObligationKind)
+    (g : Goal) (b : EvidenceBinding) (h : ev.binding.reqRevision ≠ b.reqRevision) :
     reusable ev key g b = false := by
   cases hr : reusable ev key g b
   · rfl
-  · exact absurd (congrArg (·.reqCommit) (reusable_sound _ _ _ _ hr).2.2) h
+  · exact absurd (congrArg (·.reqRevision) (reusable_sound _ _ _ _ hr).2.2) h
 
 end Flowtract

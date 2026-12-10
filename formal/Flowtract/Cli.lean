@@ -1,0 +1,546 @@
+import Flowtract.Report
+
+/-!
+# Flowtract.Cli — the input contract of the command line
+(REQ-05, REQ-16, REQ-17, D05)
+
+The command line is the interface for people's scripts, for CI and for external AI. This
+module fixes its **contract**, not its spelling: the operations, the options each
+operation takes, which are required, how an input is rejected, and what the exit code
+means. Concrete command and option names are data (`Operation.name`, `Opt.name`) and may
+change without changing the contract.
+
+* `parse` turns the raw input — an operation word and option/value pairs — into an
+  `Invocation` or a `UsageError`. It never guesses: an unknown operation, an unknown
+  option, an option given twice, a missing required option, a value that is not one of
+  the listed ones, and an option combination that is not allowed are all errors
+  (`parse_ok_iff`). It is total and deterministic.
+* The **target** is named exactly. A name that the compiled graph does not resolve to
+  exactly one node is rejected (`resolveTarget`, `resolveTarget_unique`): no pattern, no
+  "closest match".
+* The requirement repository may be the project itself or another directory
+  (`Invocation.requirementsRoot`); nothing requires either to be a Git repository.
+* `Outcome` is what an operation produces; `exitCode` maps it to the process exit code:
+  0 only for a passed gate or a delivered answer, and different codes for "the gate did
+  not pass", "the input was not usable" and "the invocation was wrong"
+  (`exit_zero_iff`). The exit code does not depend on the output format
+  (`exit_format_independent`): human-readable and machine-readable output are two
+  renderings of the same outcome.
+
+Rendering — the text and the JSON — is not defined here; it is an implementation
+obligation that both are functions of the `Outcome`.
+-/
+
+namespace Flowtract.Cli
+
+open Flowtract
+
+/-! ## Operations and options -/
+
+inductive Framework where
+  | dataform
+  | dbt
+  deriving DecidableEq, Repr
+
+inductive Format where
+  /-- Text for people. -/
+  | human
+  /-- Machine-readable (JSON). -/
+  | json
+  deriving DecidableEq, Repr
+
+/-- The kinds of work an external AI does with Flowtract (see `Flowtract.Assist`). -/
+inductive Task where
+  /-- Turn natural-language requirements into Lean propositions and a formalization
+  record. -/
+  | formalize
+  /-- Translate Lean propositions back into natural language. -/
+  | backTranslate
+  /-- Review requirements and propositions independently. -/
+  | review
+  /-- Produce a proof. -/
+  | prove
+  /-- Check a product and correct it from the reported errors. -/
+  | repair
+  deriving DecidableEq, Repr
+
+inductive Operation where
+  /-- Describe the command line itself: operations, options, exit codes. -/
+  | describe
+  /-- Give the work package of a task: instruction, inputs, definitions, schema,
+  destination, check. -/
+  | instruct
+  /-- Check a product (formalization record, explanation, proof) without deciding a
+  gate. -/
+  | check
+  /-- Decide the proof gate and report. -/
+  | verify
+  /-- Decide the release gate and report. -/
+  | release
+  /-- Produce the review view. -/
+  | review
+  /-- Run the generated check queries on BigQuery. The only operation that touches
+  BigQuery; never run implicitly. -/
+  | runChecks
+  deriving DecidableEq, Repr
+
+def Operation.all : List Operation :=
+  [.describe, .instruct, .check, .verify, .release, .review, .runChecks]
+
+theorem Operation.mem_all (o : Operation) : o ∈ Operation.all := by
+  cases o <;> simp [Operation.all]
+
+def Operation.name : Operation → String
+  | .describe => "describe"
+  | .instruct => "instruct"
+  | .check => "check"
+  | .verify => "verify"
+  | .release => "release"
+  | .review => "review"
+  | .runChecks => "run-checks"
+
+inductive Opt where
+  | framework
+  /-- Directory of the Dataform / dbt project (with its official compiled artifact). -/
+  | project
+  /-- Directory of the requirement repository; the project itself if absent. -/
+  | requirements
+  | target
+  /-- Identifier of the approved requirement revision. -/
+  | revision
+  | snapshot
+  | context
+  | task
+  /-- The product to check. -/
+  | artifact
+  | format
+  /-- Directory the operation may write to. -/
+  | out
+  deriving DecidableEq, Repr
+
+def Opt.all : List Opt :=
+  [.framework, .project, .requirements, .target, .revision, .snapshot, .context, .task,
+   .artifact, .format, .out]
+
+theorem Opt.mem_all (o : Opt) : o ∈ Opt.all := by
+  cases o <;> simp [Opt.all]
+
+def Opt.name : Opt → String
+  | .framework => "framework"
+  | .project => "project"
+  | .requirements => "requirements"
+  | .target => "target"
+  | .revision => "revision"
+  | .snapshot => "snapshot"
+  | .context => "context"
+  | .task => "task"
+  | .artifact => "artifact"
+  | .format => "format"
+  | .out => "out"
+
+theorem Operation.name_inj (a b : Operation) (h : a.name = b.name) : a = b := by
+  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
+theorem Opt.name_inj (a b : Opt) (h : a.name = b.name) : a = b := by
+  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
+/-- The options an operation needs to say what it is about (REQ-05). -/
+def pipelineOpts : List Opt := [.framework, .project, .target, .revision]
+
+/-- Options that must be given. -/
+def Operation.required : Operation → List Opt
+  | .describe => []
+  | .instruct => [.task]
+  | .check => [.task, .artifact] ++ pipelineOpts
+  | .verify => pipelineOpts
+  | .release => pipelineOpts ++ [.snapshot, .context]
+  | .review => pipelineOpts ++ [.out]
+  | .runChecks => pipelineOpts ++ [.snapshot, .context, .out]
+
+/-- Options that may be given in addition. -/
+def Operation.optional : Operation → List Opt
+  | .describe => [.format]
+  | .instruct => pipelineOpts ++ [.requirements, .format]
+  | .check => [.requirements, .format]
+  | .verify => [.requirements, .format, .out]
+  | .release => [.requirements, .format, .out]
+  | .review => [.requirements, .format]
+  | .runChecks => [.requirements, .format]
+
+def Operation.allowed (o : Operation) : List Opt := o.required ++ o.optional
+
+/-! ## Parsing -/
+
+/-- The raw input: the operation word and the option/value pairs, as given. -/
+structure Raw where
+  operation : String
+  options : List (String × String)
+  deriving DecidableEq, Repr
+
+inductive UsageError where
+  | unknownOperation (word : String)
+  | unknownOption (name : String)
+  /-- The option exists but is not an option of this operation. -/
+  | notApplicable (opt : Opt)
+  | duplicateOption (opt : Opt)
+  | missingOption (opt : Opt)
+  | invalidValue (opt : Opt) (value : String)
+  /-- `instruct` for a task about a pipeline needs all of the pipeline options or none. -/
+  | incompleteSelection
+  deriving DecidableEq, Repr
+
+def findOperation (word : String) : Option Operation := Operation.all.find? (·.name == word)
+
+def findOpt (name : String) : Option Opt := Opt.all.find? (·.name == name)
+
+theorem findOperation_name (o : Operation) : findOperation o.name = some o := by
+  cases o <;> decide
+
+theorem findOpt_name (o : Opt) : findOpt o.name = some o := by
+  cases o <;> decide
+
+theorem findOperation_some {w : String} {o : Operation} (h : findOperation w = some o) :
+    o.name = w := by
+  have := List.find?_some h
+  simpa using this
+
+theorem findOpt_some {n : String} {o : Opt} (h : findOpt n = some o) : o.name = n := by
+  have := List.find?_some h
+  simpa using this
+
+/-- Option names resolved to options; the first unknown name is the error. -/
+def resolveOpts : List (String × String) → Except UsageError (List (Opt × String))
+  | [] => .ok []
+  | (n, v) :: rest =>
+    match findOpt n with
+    | none => .error (.unknownOption n)
+    | some o =>
+      match resolveOpts rest with
+      | .ok xs => .ok ((o, v) :: xs)
+      | .error e => .error e
+
+def parseFramework (v : String) : Option Framework :=
+  if v = "dataform" then some .dataform else if v = "dbt" then some .dbt else none
+
+def parseFormat (v : String) : Option Format :=
+  if v = "human" then some .human else if v = "json" then some .json else none
+
+def parseTask (v : String) : Option Task :=
+  if v = "formalize" then some .formalize
+  else if v = "back-translate" then some .backTranslate
+  else if v = "review" then some .review
+  else if v = "prove" then some .prove
+  else if v = "repair" then some .repair
+  else none
+
+/-- Values of options with a fixed set of values must be one of them; an empty value is
+never accepted. -/
+def valueOk (o : Opt) (v : String) : Bool :=
+  v != "" &&
+    match o with
+    | .framework => (parseFramework v).isSome
+    | .format => (parseFormat v).isSome
+    | .task => (parseTask v).isSome
+    | _ => true
+
+/-- `instruct` gives a general package without a pipeline, or a package for one
+pipeline: then all of the pipeline options are needed. -/
+def selectionOk (op : Operation) (gs : List Opt) : Bool :=
+  match op with
+  | .instruct => pipelineOpts.all gs.contains || pipelineOpts.all (!gs.contains ·)
+  | _ => true
+
+/-- The violations of the contract, in a fixed order. -/
+def violations (op : Operation) (opts : List (Opt × String)) : List UsageError :=
+  let gs := opts.map (·.1)
+  (gs.filter (!op.allowed.contains ·)).map .notApplicable ++
+  (Opt.all.filter (fun o => decide (1 < gs.count o))).map .duplicateOption ++
+  (op.required.filter (!gs.contains ·)).map .missingOption ++
+  (opts.filter (fun x => !valueOk x.1 x.2)).map (fun x => .invalidValue x.1 x.2) ++
+  (if selectionOk op gs then [] else [.incompleteSelection])
+
+/-- A checked invocation. -/
+structure Invocation where
+  operation : Operation
+  options : List (Opt × String)
+  deriving DecidableEq, Repr
+
+def parse (raw : Raw) : Except UsageError Invocation :=
+  match findOperation raw.operation with
+  | none => .error (.unknownOperation raw.operation)
+  | some op =>
+    match resolveOpts raw.options with
+    | .error e => .error e
+    | .ok opts =>
+      match violations op opts with
+      | [] => .ok ⟨op, opts⟩
+      | e :: _ => .error e
+
+/-- What a well-formed invocation is. -/
+structure WellFormed (inv : Invocation) : Prop where
+  /-- Only options of the operation. -/
+  applicable : ∀ x ∈ inv.options, x.1 ∈ inv.operation.allowed
+  /-- No option twice. -/
+  unique : (inv.options.map (·.1)).Nodup
+  /-- Every required option. -/
+  complete : ∀ o ∈ inv.operation.required, o ∈ inv.options.map (·.1)
+  /-- Every value acceptable. -/
+  values : ∀ x ∈ inv.options, valueOk x.1 x.2 = true
+  selection : selectionOk inv.operation (inv.options.map (·.1)) = true
+
+theorem resolveOpts_ok : ∀ (raw : List (String × String)) (opts : List (Opt × String)),
+    resolveOpts raw = .ok opts → raw = opts.map fun x => (x.1.name, x.2)
+  | [], opts, h => by
+    cases h
+    rfl
+  | (n, v) :: rest, opts, h => by
+    unfold resolveOpts at h
+    cases ho : findOpt n with
+    | none => simp [ho] at h
+    | some o =>
+      cases hr : resolveOpts rest with
+      | error e => simp [ho, hr] at h
+      | ok xs =>
+        simp only [ho, hr, Except.ok.injEq] at h
+        subst h
+        simp [findOpt_some ho, resolveOpts_ok rest xs hr]
+
+theorem count_le_one_iff_nodup {α : Type} [DecidableEq α] (l : List α) :
+    (∀ a, l.count a ≤ 1) ↔ l.Nodup := List.nodup_iff_count.symm
+
+theorem violations_nil_iff (op : Operation) (opts : List (Opt × String)) :
+    violations op opts = [] ↔ WellFormed ⟨op, opts⟩ := by
+  simp only [violations, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff,
+    Bool.not_eq_true', Bool.not_eq_false, decide_eq_true_eq, List.contains_iff_mem,
+    ite_eq_left_iff, reduceCtorEq, imp_false, Bool.not_eq_true, Nat.not_lt]
+  constructor
+  · rintro ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩
+    refine ⟨fun x hx => ?_, ?_, fun o ho => ?_, fun x hx => ?_, ?_⟩
+    · have := h1 x.1 (List.mem_map_of_mem hx)
+      simpa using this
+    · exact (count_le_one_iff_nodup _).1 fun a => h2 a (Opt.mem_all a)
+    · have := h3 o ho
+      simpa using this
+    · have := h4 x hx
+      simpa using this
+    · cases hs : selectionOk op (opts.map (·.1))
+      · exact absurd hs (by simpa using h5)
+      · rfl
+  · intro hw
+    refine ⟨⟨⟨⟨fun o ho => ?_, fun a _ => ?_⟩, fun o ho => ?_⟩, fun x hx => ?_⟩, ?_⟩
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ho
+      simpa using hw.applicable x hx
+    · exact (count_le_one_iff_nodup _).2 hw.unique a
+    · simpa using hw.complete o ho
+    · simpa using hw.values x hx
+    · simp [hw.selection]
+
+/-- **`parse` accepts exactly the well-formed inputs**: the operation word names an
+operation, every option name names an option, and the invocation is well formed. Nothing
+else is accepted, and what is accepted is the input as given. -/
+theorem parse_ok_iff (raw : Raw) (inv : Invocation) :
+    parse raw = .ok inv ↔
+      raw.operation = inv.operation.name ∧
+      raw.options = inv.options.map (fun x => (x.1.name, x.2)) ∧ WellFormed inv := by
+  constructor
+  · intro h
+    unfold parse at h
+    cases hop : findOperation raw.operation with
+    | none => simp [hop] at h
+    | some op =>
+      cases hr : resolveOpts raw.options with
+      | error e => simp [hop, hr] at h
+      | ok opts =>
+        cases hv : violations op opts with
+        | cons e es => simp [hop, hr, hv] at h
+        | nil =>
+          simp only [hop, hr, hv, Except.ok.injEq] at h
+          subst h
+          exact ⟨(findOperation_some hop).symm, resolveOpts_ok _ _ hr,
+            (violations_nil_iff op opts).1 hv⟩
+  · rintro ⟨hop, hopts, hw⟩
+    have hres : ∀ l : List (Opt × String),
+        resolveOpts (l.map fun x => (x.1.name, x.2)) = .ok l := by
+      intro l
+      induction l with
+      | nil => rfl
+      | cons x xs ih => simp [resolveOpts, findOpt_name, ih]
+    unfold parse
+    rw [hop, findOperation_name, hopts, hres]
+    simp only
+    rw [(violations_nil_iff inv.operation inv.options).2 hw]
+
+/-- An unknown operation word is rejected. -/
+theorem unknown_operation_rejected (raw : Raw) (h : ∀ o : Operation, o.name ≠ raw.operation)
+    (inv : Invocation) : parse raw ≠ .ok inv := fun hp =>
+  h inv.operation ((parse_ok_iff raw inv).1 hp).1.symm
+
+/-- An unknown option is rejected, wherever it stands. -/
+theorem unknown_option_rejected (raw : Raw) (n v : String) (hm : (n, v) ∈ raw.options)
+    (h : ∀ o : Opt, o.name ≠ n) (inv : Invocation) : parse raw ≠ .ok inv := fun hp => by
+  rw [((parse_ok_iff raw inv).1 hp).2.1] at hm
+  obtain ⟨x, _, hx⟩ := List.mem_map.1 hm
+  exact h x.1 (congrArg Prod.fst hx)
+
+/-- An accepted invocation gives every option at most one value: there is no "last one
+wins". -/
+theorem value_unique (raw : Raw) (inv : Invocation) (h : parse raw = .ok inv) (o : Opt)
+    (v w : String) (hv : (o, v) ∈ inv.options) (hw : (o, w) ∈ inv.options) : v = w := by
+  have hn := ((parse_ok_iff raw inv).1 h).2.2.unique
+  have key : ∀ (l : List (Opt × String)), (l.map (·.1)).Nodup → (o, v) ∈ l → (o, w) ∈ l → v = w := by
+    intro l
+    induction l with
+    | nil => intro _ h1; cases h1
+    | cons x xs ih =>
+      intro hnd h1 h2
+      simp only [List.map_cons, List.nodup_cons] at hnd
+      rcases List.mem_cons.1 h1 with e1 | m1 <;> rcases List.mem_cons.1 h2 with e2 | m2
+      · exact congrArg Prod.snd (e1.trans e2.symm)
+      · subst e1
+        exact absurd (List.mem_map.2 ⟨(o, w), m2, rfl⟩) hnd.1
+      · subst e2
+        exact absurd (List.mem_map.2 ⟨(o, v), m1, rfl⟩) hnd.1
+      · exact ih hnd.2 m1 m2
+  exact key _ hn hv hw
+
+/-- The value of an option. -/
+def Invocation.get (inv : Invocation) (o : Opt) : Option String := inv.options.lookup o
+
+/-- The output format; human-readable if none is given. -/
+def Invocation.format (inv : Invocation) : Format :=
+  ((inv.get .format).bind parseFormat).getD .human
+
+/-- Where the requirements are read from: the given requirement repository, or the
+project itself. Both arrangements are valid; neither has to be a Git repository. -/
+def Invocation.requirementsRoot (inv : Invocation) : Option String :=
+  match inv.get .requirements with
+  | some d => some d
+  | none => inv.get .project
+
+/-! ## The target is named exactly -/
+
+inductive TargetError where
+  | unknown (name : String)
+  | ambiguous (name : String) (candidates : List String)
+  deriving DecidableEq, Repr
+
+/-- The node a target name denotes in the compiled graph: the only candidate. -/
+def resolveTarget (g : Dependency.Graph) (name : String) : Except TargetError String :=
+  match g.candidates name with
+  | [] => .error (.unknown name)
+  | [x] => .ok x
+  | xs => .error (.ambiguous name xs)
+
+/-- A target is accepted only if the name denotes exactly one node; an ambiguous name is
+reported with all its candidates and never resolved by a rule of preference. -/
+theorem resolveTarget_unique (g : Dependency.Graph) (name x : String) :
+    resolveTarget g name = .ok x ↔ g.candidates name = [x] := by
+  unfold resolveTarget
+  cases h : g.candidates name with
+  | nil => simp
+  | cons a t => cases t <;> simp
+
+/-! ## Outcomes and exit codes -/
+
+/-- Why the inputs of an operation cannot be used (see `Flowtract.Adapter`). -/
+inductive InputError where
+  | target (e : TargetError)
+  /-- The compiled artifact, the requirement revision or a stored product is missing,
+  unreadable or inconsistent. -/
+  | artifact (detail : String)
+  deriving DecidableEq, Repr
+
+inductive Outcome where
+  /-- The invocation itself is wrong. -/
+  | usage (e : UsageError)
+  /-- The inputs are not usable; nothing was verified. -/
+  | input (e : InputError)
+  /-- A gate was decided; the report says how. -/
+  | decided (report : Report)
+  /-- A product was checked: the diagnostics found (none = acceptable). -/
+  | checked (problems : Nat)
+  /-- An answer was delivered (description, work package, review view, check results). -/
+  | delivered
+
+def exitCode : Outcome → Nat
+  | .delivered => 0
+  | .decided report => if report.decision then 0 else 1
+  | .checked n => if n = 0 then 0 else 1
+  | .usage _ => 2
+  | .input _ => 3
+
+/-- **Exit code 0 means success and nothing else**: a gate that passed, a product without
+a problem, or a delivered answer. A gate that did not pass, a wrong invocation and
+unusable inputs each have their own non-zero code. -/
+theorem exit_zero_iff (o : Outcome) :
+    exitCode o = 0 ↔
+      o = .delivered ∨ (∃ r, o = .decided r ∧ r.decision = true) ∨ o = .checked 0 := by
+  cases o with
+  | usage e => simp [exitCode]
+  | input e => simp [exitCode]
+  | decided r => cases h : r.decision <;> simp [exitCode, h]
+  | checked n => cases n <;> simp [exitCode]
+  | delivered => simp [exitCode]
+
+/-- The outcome of deciding a gate: the report of that gate. -/
+def decide (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests : List TestSpec) :
+    Outcome :=
+  .decided (mkReport c sel rr tests)
+
+/-- **The exit code of a decided gate is the decision of the gate.** -/
+theorem exit_decide (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
+    (tests : List TestSpec) :
+    exitCode (decide c sel rr tests) = 0 ↔ ciDecision c sel rr = true := by
+  simp only [decide, exitCode, mkReport_decision]
+  cases ciDecision c sel rr <;> simp
+
+/-- A wrong invocation or unusable input never exits with 0, and the two are told apart
+from a gate that did not pass. -/
+theorem exit_classes (e : UsageError) (i : InputError) (r : Report) :
+    exitCode (.usage e) = 2 ∧ exitCode (.input i) = 3 ∧ exitCode (.decided r) ≤ 1 := by
+  refine ⟨rfl, rfl, ?_⟩
+  simp only [exitCode]
+  split <;> simp
+
+/-- The output of an operation: the outcome, rendered in the requested format. -/
+structure Output where
+  format : Format
+  outcome : Outcome
+
+/-- The exit code does not depend on the output format: text and JSON are two renderings
+of one outcome. -/
+theorem exit_format_independent (o : Outcome) (f g : Format) :
+    exitCode (Output.mk f o).outcome = exitCode (Output.mk g o).outcome := rfl
+
+/-! ## Self-description -/
+
+/-- What `describe` tells about one operation. -/
+structure OperationDoc where
+  operation : Operation
+  name : String
+  required : List String
+  optional : List String
+  deriving DecidableEq, Repr
+
+/-- The description of the command line, computed from the same tables the parser uses. -/
+def describe : List OperationDoc :=
+  Operation.all.map fun o =>
+    ⟨o, o.name, o.required.map Opt.name, o.optional.map Opt.name⟩
+
+/-- **The description is complete and exact**: every operation is described, and an
+option is accepted for an operation exactly when the description lists it. -/
+theorem describe_complete (o : Operation) :
+    ∃ d ∈ describe, d.operation = o ∧ d.name = o.name ∧
+      ∀ opt : Opt, opt ∈ o.allowed ↔ opt.name ∈ d.required ++ d.optional := by
+  refine ⟨⟨o, o.name, o.required.map Opt.name, o.optional.map Opt.name⟩,
+    List.mem_map.2 ⟨o, Operation.mem_all o, rfl⟩, rfl, rfl, fun opt => ?_⟩
+  simp only [Operation.allowed, List.mem_append, List.mem_map]
+  constructor
+  · rintro (h | h)
+    · exact Or.inl ⟨opt, h, rfl⟩
+    · exact Or.inr ⟨opt, h, rfl⟩
+  · rintro (⟨x, hx, hn⟩ | ⟨x, hx, hn⟩)
+    · rw [← Opt.name_inj x opt hn]; exact Or.inl hx
+    · rw [← Opt.name_inj x opt hn]; exact Or.inr hx
+
+end Flowtract.Cli

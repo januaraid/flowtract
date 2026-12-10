@@ -73,10 +73,10 @@ theorem changed_after_approval_rejected (c : Checkers) (g : Request → Bool) (h
   · exact hne hs
   · exact hne hr
 
-/-- A formalization record that is not the stored one of the requirement commit is
+/-- A formalization record that is not the stored one of the requirement revision is
 rejected. -/
 theorem record_not_stored_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (hne : c.recordStore r.spec.reqCommit r.spec.target ≠ some r.record) :
+    (r : Request) (hne : c.recordStore r.spec.reqRevision r.spec.target ≠ some r.record) :
     g r ≠ true :=
   fun hp => hne (hg r hp).record.2
 
@@ -179,10 +179,10 @@ theorem stale_tools_rejected (c : Checkers) (g : Request → Bool) (hg : GateSou
   exact h (by rw [this]; rfl)
 
 /-- A request carrying current-version evidence produced against another requirement
-commit is rejected. -/
-theorem stale_reqCommit_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+revision is rejected. -/
+theorem stale_reqRevision_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (e : ProofEvidence) (he : e ∈ r.evidence)
-    (h : e.binding.reqCommit ≠ r.spec.reqCommit) : g r ≠ true := by
+    (h : e.binding.reqRevision ≠ r.spec.reqRevision) : g r ≠ true := by
   intro hp
   have := (hg r hp).bindings.1 e he
   exact h (by rw [this]; rfl)
@@ -194,16 +194,16 @@ theorem stale_preservation_rejected (c : Checkers) (g : Request → Bool) (hg : 
   fun hp => h ((hg r hp).bindings.2.1 e he)
 
 /-- Baseline evidence produced when the baseline was verified — against the baseline
-requirement commit, with whatever tools were current then — has an acceptable provenance. -/
-theorem baseline_binding_of_baseline_commit (s : SpecIdentity) (b : EvidenceBinding)
-    (h : s.baseReqCommit = some b.reqCommit) : baselineBindingOk s b = true := by
+requirement revision, with whatever tools were current then — has an acceptable provenance. -/
+theorem baseline_binding_of_baseline_revision (s : SpecIdentity) (b : EvidenceBinding)
+    (h : s.baseReqRevision = some b.reqRevision) : baselineBindingOk s b = true := by
   simp [baselineBindingOk, h]
 
-/-- Baseline evidence from an unrelated requirement commit is rejected. -/
+/-- Baseline evidence from an unrelated requirement revision is rejected. -/
 theorem foreign_baseline_evidence_rejected (c : Checkers) (g : Request → Bool)
     (hg : GateSound c g) (r : Request) (e : ProofEvidence) (he : e ∈ r.baselineEvidence)
-    (h1 : e.binding.reqCommit ≠ r.spec.reqCommit)
-    (h2 : r.spec.baseReqCommit ≠ some e.binding.reqCommit) : g r ≠ true := by
+    (h1 : e.binding.reqRevision ≠ r.spec.reqRevision)
+    (h2 : r.spec.baseReqRevision ≠ some e.binding.reqRevision) : g r ≠ true := by
   intro hp
   rcases (hg r hp).bindings.2.2 e he with h | h
   · exact h1 h
@@ -257,7 +257,7 @@ theorem closure_mismatch_rejected (c : Checkers) (g : Request → Bool) (hg : Ga
 required set is rejected. -/
 theorem exclusion_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (hm : r.spec.mode = .full) (head : Repository.ReqVersion)
-    (hh : c.reqStore r.spec.reqCommit r.spec.target = some head) (e : PropSpec)
+    (hh : c.reqStore r.spec.reqRevision r.spec.target = some head) (e : PropSpec)
     (he : e ∈ head.entries) (hout : e ∉ r.spec.propositions) : g r ≠ true := by
   intro hp
   obtain ⟨head', hh', hin⟩ := gate_full_complete c g hg r hp hm

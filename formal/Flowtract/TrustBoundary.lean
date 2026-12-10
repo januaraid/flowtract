@@ -33,6 +33,19 @@ External obligations (not established by Lean):
   (`Pipeline.dagSem_mono`). Incremental / MERGE / partial writes are UNSUPPORTED.
 * Catalog conformance: admissible inputs conform to the catalog arities used by the
   exactness check (hypothesis of `Gate.gate_real_preservation`).
+* Adapter fidelity (`Flowtract.Adapter`): the extraction says what the official compiled
+  artifact of Dataform / dbt says. Checked after extraction: consistency only.
+* Enforcement of effects (`Flowtract.Effects`): that a path is inside a directory, that
+  the sandbox denies network and file access, that the BigQuery credentials cannot write
+  — operating system, sandbox mechanism and account permissions.
+* Processing of untrusted Lean source and proof objects: validity is decided by kernel
+  check and audit; what processing them may do to the machine is confined by the sandbox,
+  not by the audit.
+* HTML: decoding of character references by the browser, and that the view places
+  untrusted text only in element content and quoted attribute values (`Flowtract.Html`).
+* External AI (`Flowtract.Assist`): that an AI follows the rules of a work package and
+  has not seen the source text when back-translating is not established; its products
+  are checked like any other input.
 * Compiler artifact faithfulness, GoogleSQL resolver faithfulness, digest collision
   resistance, approver authenticity, Lean kernel and toolchain correctness, Rust→Lean
   (Aeneas) translation fidelity: recorded in docs/formal-review.md §信頼境界.
