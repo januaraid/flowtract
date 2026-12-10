@@ -25,6 +25,8 @@ def main():
     fs = files(root)
     pages = {k: v for k, v in fs.items() if k.endswith(".html")}
     bad = []
+    if "index.html" not in pages:
+        bad.append("no catalog here: index.html is missing")
     ids, links, decls, full = {}, [], 0, 0
     for rel, path in pages.items():
         t = open(path, encoding="utf-8").read()
@@ -44,7 +46,7 @@ def main():
             (r"<(img|iframe|object|embed|link|form|base|audio|video|source|frame|applet|svg|math)\b", "element"),
             (r'\s(src|srcset|action|formaction|poster|background|ping|style)\s*=', "attribute"),
             (r"\son[a-z]+\s*=", "event handler"),
-            (r'href="\s*(?!\.\./|[A-Za-z0-9_.%-]+\.html|#|mod/|req/)', "link out of the catalog"),
+            (r'href="\s*(?!\.\./|[A-Za-z0-9_.%-]+\.html|#|mod/|req/|target/|diff/)', "link out of the catalog"),
             (r"javascript:", "script address"),
         ]:
             m = re.search(pat, tags, re.I)

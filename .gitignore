@@ -20,3 +20,6 @@ Thumbs.db
 
 # Generated requirement catalog (flowtract docs); not tracked
 /out/
+
+# Build outputs of the sample projects
+samples/*/.lake/

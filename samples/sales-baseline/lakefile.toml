@@ -1,0 +1,9 @@
+name = "sales-sample-baseline"
+version = "0.1.0"
+defaultTargets = ["Sales"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# The earlier state of the fictional sales sample, to look at the comparison of two
+# sets of requirements. Not a history kept by Flowtract: a second artifact, given by hand.
+[[lean_lib]]
+name = "Sales"

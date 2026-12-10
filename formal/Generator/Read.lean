@@ -379,7 +379,8 @@ def nameList (e : Expr) : ConvM (Option (List String)) := do
 /-- The index of requirements: a list literal of structure instances. Read by the kind
 of each field, nothing is evaluated:
 
-* texts: `id`, `title`, `category`, `purpose`, `subject`; any other text is an attribute;
+* texts: `id`, `title`, `category`, `purpose`, `subject`, `target` (the verification
+  target the requirement is filed under); any other text is an attribute;
 * a constructor without arguments (an enumeration value) is an attribute whose value is
   the name of the constructor, so that its documentation comment can be shown;
 * a list of texts is a list of remarks, under the name of the field;
@@ -403,6 +404,7 @@ def readIndex (env : Environment) (constant : Name) (group : String) :
     let mut category := ""
     let mut purpose := ""
     let mut subject := ""
+    let mut target := ""
     let mut attrs : Array (String × String) := #[]
     let mut notes : Array (String × List String) := #[]
     let mut parts : Array IndexPart := #[]
@@ -415,6 +417,7 @@ def readIndex (env : Environment) (constant : Name) (group : String) :
         else if fname == "category" then category := s
         else if fname == "purpose" then purpose := s
         else if fname == "subject" then subject := s
+        else if fname == "target" then target := s
         else attrs := attrs.push (key, s)
         continue
       if let some c := v.constName? then
@@ -448,8 +451,59 @@ def readIndex (env : Environment) (constant : Name) (group : String) :
     let direct := parts.toList.flatMap (·.statements)
     out := out.push { id := i, title, group, attributes := attrs.toList
                       statements := direct ++ others.filter (!direct.contains ·)
-                      category, purpose, subject, parts := parts.toList, notes := notes.toList }
+                      category, purpose, subject, parts := parts.toList, notes := notes.toList
+                      target }
   return .ok out.toList
+
+/-! ## Verification targets and the outline of purposes
+
+Constants whose value is a list literal of structure instances, read by field name as
+they are written; nothing is evaluated. -/
+
+def rowsOf (env : Environment) (constant : Name) :
+    Except String (List (List (String × Expr))) := do
+  let some ci := env.find? constant | throw s!"{constant}: no such constant"
+  let some value := ci.value? | throw s!"{constant}: the constant has no value"
+  let some rows := litList value | throw s!"{constant}: the value is not a list literal"
+  rows.mapM fun row =>
+    match fieldsOf env row with
+    | some (_, fs) => pure fs
+    | none => throw s!"{constant}: an element is not a structure instance"
+
+def textField (constant : Name) (fs : List (String × Expr)) (name : String) :
+    Except String String :=
+  match fs.lookup name with
+  | none => pure ""
+  | some v =>
+    match strLit v with
+    | some s => pure s
+    | none => throw s!"{constant}: field {name} is not a text literal"
+
+def readTargets (env : Environment) (constant : Name) : Except String (List TargetInfo) := do
+  (← rowsOf env constant).mapM fun fs => do
+    return { name := ← textField constant fs "name", title := ← textField constant fs "title"
+             about := ← textField constant fs "about" }
+
+def readGoals (env : Environment) (constant : Name) : Except String (List Purpose) := do
+  (← rowsOf env constant).mapM fun fs => do
+    let reqs ← match fs.lookup "requirements" with
+      | none => pure []
+      | some v =>
+        let some es := litList v | throw s!"{constant}: field requirements cannot be read"
+        es.mapM fun e =>
+          match fieldsOf env e with
+          | some (_, rf) => do
+            return ({ target := ← textField constant rf "target", id := ← textField constant rf "id" } : ItemRef)
+          | none => throw s!"{constant}: a requirement reference is not a structure instance"
+    let targets ← match fs.lookup "targets" with
+      | none => pure []
+      | some v =>
+        match (litList v).bind fun es => es.mapM strLit with
+        | some ts => pure ts
+        | none => throw s!"{constant}: field targets cannot be read"
+    return { id := ← textField constant fs "id", title := ← textField constant fs "title"
+             about := ← textField constant fs "about", parent := ← textField constant fs "parent"
+             requirements := reqs, targets }
 
 /-! ## Source files and their correspondence to the compiled modules -/
 
@@ -477,6 +531,8 @@ def readSource (srcRoot libRoot : System.FilePath) (m : Name) :
 structure Request where
   roots : List Name
   indexes : List (Name × String)
+  targets : Option Name := none
+  goals : Option Name := none
   srcRoot : System.FilePath
   libRoot : System.FilePath
 
@@ -523,6 +579,17 @@ def extract (env : Environment) (req : Request) :
     | .error e => return .error e
   let modules := (mods.qsort fun a b => a.toString < b.toString).toList.map
     (readModule target)
-  return .ok { modules, decls := decls.toList, index, problems := (← get).problems.toList }
+  let targets ← match req.targets with
+    | some c => match readTargets env c with
+      | .ok t => pure t
+      | .error e => return .error e
+    | none => pure []
+  let goals ← match req.goals with
+    | some c => match readGoals env c with
+      | .ok g => pure g
+      | .error e => return .error e
+    | none => pure []
+  return .ok { modules, decls := decls.toList, index, problems := (← get).problems.toList
+               targets, goals }
 
 end Generator

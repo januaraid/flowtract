@@ -176,8 +176,15 @@ structure Part where
   statements : List Digest
   deriving DecidableEq, Repr
 
-/-- A requirement that is not about a final table of a pipeline — for example a
-requirement on Flowtract itself, established by theorems of its own specification. -/
+/-- A requirement as an index of the project lists it, with the statements that state
+it. It may be filed under a verification target (`target`: a final table or view of a
+pipeline) or under none — for example a requirement on Flowtract itself, established by
+theorems of its own specification.
+
+What identifies it for display is `key`: index, verification target and identifier. The
+same identifier under two verification targets names two requirements. This is a filing
+for reading; what a proof is about is identified by the specification identity
+(`SpecIdentity`) of the requirement artifact, not by this. -/
 structure GeneralItem where
   id : String
   /-- A short title, written in the Lean source next to the identifier. -/
@@ -199,7 +206,13 @@ structure GeneralItem where
   /-- Lists of remarks the author gives with it (scope, what is not guaranteed, trust
   boundaries, ...), each under the name it has in the source. -/
   notes : List (String × List String) := []
+  /-- The verification target it is filed under (empty: none). -/
+  target : String := ""
   deriving DecidableEq, Repr
+
+/-- What identifies a listed requirement for display: index, verification target,
+identifier. -/
+def GeneralItem.key (g : GeneralItem) : String × String × String := (g.group, g.target, g.id)
 
 /-- The statements that state the requirement directly. -/
 def GeneralItem.direct (g : GeneralItem) : List Digest := g.parts.flatMap (·.statements)
@@ -222,6 +235,46 @@ theorem GeneralItem.supporting_not_direct (g : GeneralItem) (d : Digest)
     (h : d ∈ g.supporting) : d ∉ g.direct := by
   simpa using (List.mem_filter.1 h).2
 
+/-! ### Verification targets and the outline of purposes
+
+Both are **optional** and both are **what the author says**, written in Lean as data:
+they file and explain requirements, they are not propositions, and nothing is proved
+from them. A purpose is not turned into a proposition, and a proved requirement never
+means that the purpose above it is achieved or that the requirements below a purpose
+are all the requirements it needs: that is for people to judge. Three relations are
+kept apart: this outline (why a requirement is needed), the dependency graph of the
+data pipeline (what a table is built from), and the dependencies of Lean declarations
+(`Project.deps`: what a statement refers to). -/
+
+/-- A verification target as the author describes it: a final table or view. -/
+structure TargetInfo where
+  name : String
+  title : String := ""
+  about : String := ""
+  deriving DecidableEq, Repr
+
+/-- A reference to a listed requirement: by verification target and identifier. -/
+structure ItemRef where
+  target : String := ""
+  id : String
+  deriving DecidableEq, Repr
+
+def ItemRef.names (r : ItemRef) (g : GeneralItem) : Bool := g.target == r.target && g.id == r.id
+
+/-- A purpose or goal: why requirements are needed. A goal has at most one parent; a
+requirement that serves several goals is referred to by each of them and is never
+copied. -/
+structure Purpose where
+  id : String
+  title : String := ""
+  about : String := ""
+  /-- The identifier of its parent (empty: it is a root). -/
+  parent : String := ""
+  requirements : List ItemRef := []
+  /-- Verification targets it is about. -/
+  targets : List String := []
+  deriving DecidableEq, Repr
+
 structure Project where
   artifacts : List Artifact
   general : List GeneralItem
@@ -229,6 +282,103 @@ structure Project where
   library : Digest → Option Entry
   /-- The content digests an entry depends on. -/
   deps : Digest → Option (List Digest)
+  /-- The verification targets the author describes; possibly none. -/
+  targets : List TargetInfo := []
+  /-- The outline of purposes; possibly none. -/
+  goals : List Purpose := []
+
+/-- Every verification target of the project: those the author describes, then those
+requirements are filed under, each once. -/
+def Project.targetNames (p : Project) : List String :=
+  (p.targets.map (·.name) ++ (p.general.map (·.target)).filter (· != "")).eraseDups
+
+/-! ### Structural problems of the outline
+
+Found mechanically and reported. They never invalidate a proof: no gate looks at them. -/
+
+inductive OutlineProblem where
+  /-- Two listed requirements with the same index, verification target and identifier. -/
+  | duplicateItem (group target id : String)
+  /-- Two descriptions of the same verification target. -/
+  | duplicateTarget (name : String)
+  /-- Two goals with the same identifier. -/
+  | duplicateGoal (id : String)
+  /-- The parent of a goal is not a goal. -/
+  | missingParent (goal parent : String)
+  /-- Following the parents of the goal does not arrive at a root: a cycle, or a parent
+  that is missing further up. -/
+  | notRooted (goal : String)
+  /-- A goal refers to a requirement that is not listed. -/
+  | missingRequirement (goal : String) (r : ItemRef)
+  /-- A goal refers to a requirement by a target and identifier that several listed
+  requirements have: none is chosen. -/
+  | ambiguousRequirement (goal : String) (r : ItemRef)
+  /-- A goal names a verification target that is neither described nor used. -/
+  | unknownTarget (goal target : String)
+  deriving DecidableEq, Repr
+
+/-- Following the parents arrives at a root within `n` steps. -/
+def rooted (goals : List Purpose) : Nat → String → Bool
+  | 0, _ => false
+  | n + 1, id =>
+    match goals.find? (·.id == id) with
+    | none => false
+    | some g => g.parent == "" || rooted goals n g.parent
+
+def outlineProblems (p : Project) : List OutlineProblem :=
+  ((p.general.filter fun g => (p.general.filter (·.key == g.key)).length != 1).map
+    fun g => .duplicateItem g.group g.target g.id) ++
+  ((p.targets.filter fun t => (p.targets.filter (·.name == t.name)).length != 1).map
+    fun t => .duplicateTarget t.name) ++
+  ((p.goals.filter fun g => (p.goals.filter (·.id == g.id)).length != 1).map
+    fun g => .duplicateGoal g.id) ++
+  ((p.goals.filter fun g => g.parent != "" && !p.goals.any (·.id == g.parent)).map
+    fun g => .missingParent g.id g.parent) ++
+  ((p.goals.filter fun g => !rooted p.goals p.goals.length g.id).map fun g => .notRooted g.id) ++
+  (p.goals.flatMap fun g =>
+    (g.requirements.filter fun r => (p.general.filter r.names).isEmpty).map
+      fun r => .missingRequirement g.id r) ++
+  (p.goals.flatMap fun g =>
+    (g.requirements.filter fun r => (p.general.filter r.names).length > 1).map
+      fun r => .ambiguousRequirement g.id r) ++
+  (p.goals.flatMap fun g =>
+    (g.targets.filter fun t => !p.targetNames.contains t).map fun t => .unknownTarget g.id t)
+
+/-- **An outline without reported problems is well formed**: listed requirements and
+goals are identified uniquely, every goal reaches a root by following its parents, and
+every reference of a goal leads to exactly one listed requirement and to a known
+verification target. -/
+theorem outline_wellformed (p : Project) (h : outlineProblems p = []) :
+    (∀ g ∈ p.general, (p.general.filter (·.key == g.key)).length = 1) ∧
+    (∀ g ∈ p.goals, (p.goals.filter (·.id == g.id)).length = 1) ∧
+    (∀ g ∈ p.goals, rooted p.goals p.goals.length g.id = true) ∧
+    (∀ g ∈ p.goals, ∀ r ∈ g.requirements, (p.general.filter r.names).length = 1) ∧
+    (∀ g ∈ p.goals, ∀ t ∈ g.targets, t ∈ p.targetNames) := by
+  simp only [outlineProblems, List.append_eq_nil_iff, List.map_eq_nil_iff,
+    List.filter_eq_nil_iff, List.flatMap_eq_nil_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, _⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
+  refine ⟨fun g hg => ?_, fun g hg => ?_, fun g hg => ?_, fun g hg r hr => ?_, fun g hg t ht => ?_⟩
+  · simpa using h1 g hg
+  · simpa using h3 g hg
+  · simpa using h5 g hg
+  · have a := h6 g hg r hr
+    have b := h7 g hg r hr
+    simp only [List.isEmpty_iff, decide_eq_true_eq, gt_iff_lt, Nat.not_lt] at a b
+    have : (p.general.filter r.names).length ≠ 0 := fun h0 => a (List.length_eq_zero_iff.1 h0)
+    omega
+  · simpa using h8 g hg t ht
+
+/-- The goals that refer to a listed requirement. -/
+def goalsOf (goals : List Purpose) (g : GeneralItem) : List String :=
+  (goals.filter fun x => x.requirements.any (·.names g)).map (·.id)
+
+/-- Listed requirements no goal refers to. -/
+def unlinked (p : Project) : List GeneralItem :=
+  p.general.filter fun g => (goalsOf p.goals g).isEmpty
+
+/-- Goals without a requirement and without a goal below them. -/
+def bareGoals (p : Project) : List Purpose :=
+  p.goals.filter fun g => g.requirements.isEmpty && !p.goals.any (·.parent == g.id)
 
 /-! ## A statement, as shown -/
 
@@ -719,6 +869,10 @@ structure Diff where
   generalAffected : List GeneralItem
   /-- Unchanged general requirements whose dependencies cannot be compared. -/
   generalUnconfirmed : List GeneralItem
+  /-- Goals of the outline. A changed one is in both lists. -/
+  goals : Change Purpose := ⟨[], []⟩
+  /-- Described verification targets. A changed one is in both lists. -/
+  targetInfos : Change TargetInfo := ⟨[], []⟩
   deriving DecidableEq, Repr
 
 def generalImpact (limit : Nat) (old new : Project) (g : GeneralItem) : Impact :=
@@ -739,7 +893,107 @@ def diff (limit : Nat) (old new : Project) : Diff :=
     generalAffected := new.general.filter fun g =>
       old.general.contains g && generalImpact limit old new g == .possiblyAffected
     generalUnconfirmed := new.general.filter fun g =>
-      old.general.contains g && generalImpact limit old new g == .unconfirmed }
+      old.general.contains g && generalImpact limit old new g == .unconfirmed
+    goals := change old.goals new.goals
+    targetInfos := change old.targets new.targets }
+
+/-! ### What changed of a listed requirement
+
+A requirement of the new set and one of the old set with the same `key` are one
+requirement that changed, **if each set has exactly one with that key**; otherwise they
+stay listed as added and removed, and nothing is paired by taking the first match. What
+differs is named by kind, so that a change of wording is told from a change of the
+statements. A change of the statements is a change of what is written; whether the
+meaning changed is not decided here. -/
+
+inductive ItemChange where
+  | title
+  | category
+  /-- Purpose or subject. -/
+  | texts
+  | attributes
+  /-- Remarks: scope, what is not guaranteed, trust boundaries, ... -/
+  | notes
+  /-- Titles and explanations of the guarantees. -/
+  | guarantees
+  /-- Which statements it has, by content identity — one was added, removed or changed —
+  or which statement states which guarantee. -/
+  | statements
+  deriving DecidableEq, Repr
+
+def itemChanges (o n : GeneralItem) : List ItemChange :=
+  (if o.title = n.title then [] else [.title]) ++
+  (if o.category = n.category then [] else [.category]) ++
+  (if o.purpose = n.purpose ∧ o.subject = n.subject then [] else [.texts]) ++
+  (if o.attributes = n.attributes then [] else [.attributes]) ++
+  (if o.notes = n.notes then [] else [.notes]) ++
+  (if o.parts.map (fun p => (p.title, p.about)) = n.parts.map (fun p => (p.title, p.about))
+    then [] else [.guarantees]) ++
+  (if o.statements = n.statements ∧ o.parts.map (·.statements) = n.parts.map (·.statements)
+    then [] else [.statements])
+
+theorem parts_eq : ∀ (a b : List Part),
+    a.map (fun p => (p.title, p.about)) = b.map (fun p => (p.title, p.about)) →
+    a.map (·.statements) = b.map (·.statements) → a = b
+  | [], [], _, _ => rfl
+  | [], _ :: _, h, _ => by simp at h
+  | _ :: _, [], h, _ => by simp at h
+  | x :: a, y :: b, h, h' => by
+    simp only [List.map_cons, List.cons.injEq, Prod.mk.injEq] at h h'
+    have := parts_eq a b h.2 h'.2
+    cases x; cases y
+    simp_all
+
+/-- **Nothing named means nothing differs**: two requirements with the same key and no
+kind of change are the same. -/
+theorem itemChanges_nil (o n : GeneralItem) (hk : o.key = n.key) (h : itemChanges o n = []) :
+    o = n := by
+  simp only [itemChanges, List.append_eq_nil_iff, ite_eq_left_iff, reduceCtorEq, imp_false,
+    Decidable.not_not] at h
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  have hp := parts_eq _ _ h6 h7.2
+  simp only [GeneralItem.key, Prod.mk.injEq] at hk
+  cases o; cases n
+  simp_all
+
+structure ItemDelta where
+  added : List GeneralItem
+  removed : List GeneralItem
+  /-- Old, new, and what differs. -/
+  changed : List (GeneralItem × GeneralItem × List ItemChange)
+  deriving DecidableEq, Repr
+
+/-- The requirement of the other list with the same key, if both lists have exactly one. -/
+def counterpart (own other : List GeneralItem) (g : GeneralItem) : Option GeneralItem :=
+  match other.filter (·.key == g.key), own.filter (·.key == g.key) with
+  | [x], [_] => some x
+  | _, _ => none
+
+def itemDelta (c : Change GeneralItem) : ItemDelta :=
+  { added := c.added.filter fun n => (counterpart c.added c.removed n).isNone
+    removed := c.removed.filter fun o => (counterpart c.removed c.added o).isNone
+    changed := c.added.filterMap fun n =>
+      (counterpart c.added c.removed n).map fun o => (o, n, itemChanges o n) }
+
+/-- **Every listed requirement of the comparison stays listed**: as added, or as the new
+side of a changed one — and a changed one is paired with a requirement of the old set
+that has the same key. -/
+theorem itemDelta_covers (c : Change GeneralItem) (n : GeneralItem) (hn : n ∈ c.added) :
+    n ∈ (itemDelta c).added ∨
+    ∃ o ∈ c.removed, o.key = n.key ∧ (o, n, itemChanges o n) ∈ (itemDelta c).changed := by
+  cases h : counterpart c.added c.removed n with
+  | none => exact Or.inl (List.mem_filter.2 ⟨hn, by simp [h]⟩)
+  | some o =>
+    refine Or.inr ⟨o, ?_, ?_, List.mem_filterMap.2 ⟨n, hn, by simp [h]⟩⟩
+    all_goals
+      unfold counterpart at h
+      split at h
+      · rename_i x _ hx _
+        cases h
+        have : o ∈ c.removed.filter (·.key == n.key) := by rw [hx]; simp
+        simp only [List.mem_filter, beq_iff_eq] at this
+        first | exact this.1 | exact this.2
+      · cases h
 
 /-- **新しい集合の最終テーブルは、すべて扱われる**: 新規である、古い集合のただ 1 つの
 成果物と比較される、曖昧なものとして一覧に挙がる、のいずれかである。位置や先頭一致で

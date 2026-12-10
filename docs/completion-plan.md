@@ -1846,3 +1846,12 @@ DELTA モードの必須命題集合は、基準版の要件集合と現行の�
 - 検証: 形式仕様の変更の完成後に `bash formal/scripts/verify.sh phase` を 1 回実行し、合格（終了コード 0。`evidence/verify-phase.txt`）。その後の変更は、生成器、Rust、マニフェスト、文書だけである。
 - 維持した原則: Flowtract は AI を呼ばない。翻訳・要約・説明を生成しない。自然言語の正本、承認の状態、要件の履歴を持たない。Lean の実行可能な定義は Lean のまま実行する。
 - 次の関門: オーナーによる画面レビュー。合格かどうかを実装者は判断しない。未着手（指示どおり）: 全要件への展開、G1 以降、検証エンジン本体。
+
+## 28. ビューワー第 2 次画面レビュー（保留）への対応（2026-12-11）
+
+- 結果: 画面レビューは**保留**。改善の指示: Lean 命題の簡潔な表示、複数パイプラインの整理、目的から要件までの見通し、差分表示、配色。
+- 対応の内容は `docs/viewer-design.md` §9。形式仕様の変更は `Catalog.lean`（検証対象、目的、構造の問題、要件の変更の種別）、`Extract.lean`（宣言の変更の種別、空白だけの違い、参照の経路の検査）、`Traceability.lean`（REQ-03 に `outline_wellformed`、`declChangeKinds_nil`、`isChain_cons`、REQ-43 に `itemChanges_nil`、`itemDelta_covers`）、`TrustBoundary.lean`。ゲートの定義は変えていない。
+- 実装: 生成器（`formal/Generator`: Lean の印字機能による表記、検証対象・目的の読み取り、比較の詳細）、描画（`crates/flowtract-core`: 表示モデル `flowtract-display-2`、描画の全面的な書き直し、原文の差分）、マニフェスト（`title`、`about`、`targets`、`goals`）、架空の業務サンプル（`samples/sales`、比較対象 `samples/sales-baseline`）。
+- 検証: フェーズ検証は、形式仕様の変更後に 1 回実施（`evidence/verify-phase.txt`、PASS）。その後の変更は、生成器（仕様の外）、描画、マニフェスト、文書だけである。生成したカタログは、リンク・安全性・決定性を `scripts/check_catalog.py` で検査し、ブラウザで確認した。
+- 範囲外（未着手）: 全 43 要件への展開、G1 以降、検証エンジン。
+- 状態: オーナーの画面レビュー待ち。未承認。

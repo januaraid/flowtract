@@ -97,6 +97,8 @@ structure IndexItem where
   subject : String := ""
   parts : List IndexPart := []
   notes : List (String × List String) := []
+  /-- The verification target it is filed under (empty: none). -/
+  target : String := ""
   deriving DecidableEq, Repr
 
 /-- Something the extractor could not extract, as it reports it. -/
@@ -111,6 +113,10 @@ structure Extraction where
   decls : List Decl
   index : List IndexItem
   problems : List Problem
+  /-- The verification targets the project describes; possibly none. -/
+  targets : List TargetInfo := []
+  /-- The outline of purposes of the project; possibly none. -/
+  goals : List Purpose := []
   deriving DecidableEq, Repr
 
 /-! ## The project -/
@@ -205,7 +211,7 @@ def generalOf (find : String → Option Decl) (i : IndexItem) : GeneralItem :=
     parts := i.parts.map fun p =>
       { title := p.title, about := p.about
         statements := p.statements.filterMap fun n => (find n).map (·.digest) }
-    notes := i.notes }
+    notes := i.notes, target := i.target }
 
 /-- **The project the catalog is made from**, given what was extracted. The requirement
 artifacts of final tables are not read from the Lean environment and are added by the
@@ -218,7 +224,9 @@ def projectOf (x : Extraction) (artifacts : List Artifact) : Project :=
   { artifacts := artifacts
     general := x.index.map (generalOf find)
     library := fun d => entries[d]?
-    deps := fun d => (deps[d]?).join }
+    deps := fun d => (deps[d]?).join
+    targets := x.targets
+    goals := x.goals }
 
 theorem find_eq (x : Extraction) : (fun n => (nameTable x)[n]?) = x.find :=
   funext (nameTable_get x)
@@ -418,7 +426,13 @@ structure TextChange where
   name : String
   source : Bool
   doc : Bool
+  /-- The source texts differ in white space only (`sameButSpace`). -/
+  spaceOnly : Bool
   deriving DecidableEq, Repr
+
+/-- Two texts are the same once all white space is taken out. -/
+def sameButSpace (a b : String) : Bool :=
+  a.toList.filter (!·.isWhitespace) == b.toList.filter (!·.isWhitespace)
 
 def textChanges (old new : Extraction) : List TextChange :=
   new.decls.filterMap fun c =>
@@ -426,7 +440,9 @@ def textChanges (old new : Extraction) : List TextChange :=
     | some o =>
       if o.digest == c.digest &&
           (o.entry.source != c.entry.source || o.entry.doc != c.entry.doc) then
-        some ⟨c.entry.name, o.entry.source != c.entry.source, o.entry.doc != c.entry.doc⟩
+        some ⟨c.entry.name, o.entry.source != c.entry.source, o.entry.doc != c.entry.doc,
+          o.entry.source != c.entry.source &&
+            sameButSpace (o.entry.source.getD "") (c.entry.source.getD "")⟩
       else none
     | none => none
 
@@ -477,6 +493,88 @@ theorem declChanges_complete (old new : Extraction) (c : Decl) (hc : c ∈ new.d
     · exact Or.inr (Or.inr ⟨o, rfl, hd⟩)
     · exact Or.inr (Or.inl (List.mem_map.2 ⟨c, List.mem_filter.2 ⟨hc, by simp [h, hd]⟩, rfl⟩))
 
+/-! ### What changed of a declaration
+
+For a declaration whose content differs, the parts that differ are named. The parts are
+those of `telescope`, taken of the term that says what the declaration means
+(`Entry.term`): the statement of a theorem, the body of a definition — so that for a
+requirement written as a definition of a proposition, a changed premise is told from a
+changed conclusion. This compares what is written after elaboration. **It decides
+nothing about meaning**: two statements that differ may be equivalent, and that is
+established only by a proof. -/
+
+inductive DeclChange where
+  | kind
+  /-- One has a body and the other has none. -/
+  | body
+  /-- The type of a definition (its statement is its body). -/
+  | signature
+  /-- The quantified variables of the statement. -/
+  | variables
+  | premises
+  /-- The conclusion; of a definition that is not a proposition with leading
+  quantifiers: its whole body. -/
+  | conclusion
+  /-- Variables and premises are the same ones, in another order. -/
+  | arrangement
+  /-- The constructors of an inductive type. -/
+  | members
+  deriving DecidableEq, Repr
+
+def Binder.isHyp : Binder → Bool
+  | .hyp .. => true
+  | .var .. => false
+
+def declChangeKinds (o n : Entry) : List DeclChange :=
+  let a := telescope (ofTm o.term)
+  let b := telescope (ofTm n.term)
+  (if o.kind = n.kind then [] else [.kind]) ++
+  (if o.value.isSome = n.value.isSome then [] else [.body]) ++
+  (if o.value.isSome = true ∧ o.type ≠ n.type then [.signature] else []) ++
+  (if a.1.filter (!·.isHyp) = b.1.filter (!·.isHyp) then [] else [.variables]) ++
+  (if a.1.filter (·.isHyp) = b.1.filter (·.isHyp) then [] else [.premises]) ++
+  (if a.2 = b.2 then [] else [.conclusion]) ++
+  (if a.1 = b.1 then [] else
+    if a.1.filter (!·.isHyp) = b.1.filter (!·.isHyp) ∧ a.1.filter (·.isHyp) = b.1.filter (·.isHyp)
+    then [.arrangement] else []) ++
+  (if o.members = n.members then [] else [.members])
+
+/-- **Nothing named means the same content**: kind, type, body and members agree. -/
+theorem declChangeKinds_nil (o n : Entry) (h : declChangeKinds o n = []) :
+    o.kind = n.kind ∧ o.type = n.type ∧ o.value = n.value ∧ o.members = n.members := by
+  simp only [declChangeKinds, List.append_eq_nil_iff, ite_eq_left_iff, ite_eq_right_iff,
+    reduceCtorEq, imp_false, Decidable.not_not] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨hk, hs⟩, hsig⟩, hv⟩, hp⟩, hc⟩, ha⟩, hm⟩ := h
+  have h1 : (telescope (ofTm o.term)).1 = (telescope (ofTm n.term)).1 := by
+    by_cases e : (telescope (ofTm o.term)).1 = (telescope (ofTm n.term)).1
+    · exact e
+    · have := ha e
+      simp [hv, hp] at this
+  have ht : o.term = n.term := by
+    apply ofTm_injective
+    rw [← close_telescope (ofTm o.term), ← close_telescope (ofTm n.term), h1, hc]
+  refine ⟨hk, ?_, ?_, hm⟩
+  all_goals
+    unfold Entry.term at ht
+    cases ho : o.value <;> cases hn : n.value <;> simp_all
+
+/-! ### A path of references
+
+The traversal that finds what a requirement transitively depends on says **that** it
+depends on a declaration. To show **how**, a path is given: a list of declarations, each
+of which refers to the next. A path is found by a search outside this specification and
+is shown only if it passes this check. A path is a statement about references; it is
+not a claim that a change at its end has an effect at its start. -/
+
+/-- Each declaration of the list refers to the next one. -/
+def isChain (refs : String → List String) : List String → Bool
+  | a :: b :: rest => (refs a).contains b && isChain refs (b :: rest)
+  | _ => true
+
+theorem isChain_cons (refs : String → List String) (a b : String) (rest : List String)
+    (h : isChain refs (a :: b :: rest) = true) : b ∈ refs a ∧ isChain refs (b :: rest) = true := by
+  simpa [isChain] using h
+
 /-! ## The display model -/
 
 structure ModuleView where
@@ -494,6 +592,16 @@ structure Display where
   textChanges : List TextChange
   /-- Changes of declarations against the second extraction, if one was given. -/
   declChanges : Option DeclChanges
+  /-- Structural problems of the outline of purposes and of the filing of requirements. -/
+  outline : List OutlineProblem
+  /-- Listed requirements no goal refers to (meaningful if there are goals). -/
+  unlinked : List GeneralItem
+  /-- Goals without requirement and without a goal below them. -/
+  bareGoals : List Purpose
+  /-- Added, removed and changed listed requirements, if a second extraction was given. -/
+  itemDelta : Option ItemDelta
+  /-- For every changed declaration, what differs, if a second extraction was given. -/
+  declKinds : List (String × List DeclChange)
   deriving DecidableEq, Repr
 
 /-- **The display model**: the catalog of the project, every declaration by module, and
@@ -510,7 +618,17 @@ def display (limit : Nat) (x : Extraction) (baseline : Option Extraction) : Disp
     unplaced := (x.decls.filter fun c => !x.modules.any (·.name == c.module)).map view
     diagnostics := diagnostics find x
     textChanges := (baseline.map fun b => textChanges b x).getD []
-    declChanges := baseline.map fun b => declChanges b x }
+    declChanges := baseline.map fun b => declChanges b x
+    outline := outlineProblems (projectOf x [])
+    unlinked := unlinked (projectOf x [])
+    bareGoals := bareGoals (projectOf x [])
+    itemDelta := baseline.map fun b =>
+      itemDelta (change (projectOf b []).general (projectOf x []).general)
+    declKinds := (baseline.map fun b => x.decls.filterMap fun c =>
+      match b.find c.entry.name with
+      | some o => if o.digest != c.digest then some (c.entry.name, declChangeKinds o.entry c.entry)
+          else none
+      | none => none).getD [] }
 
 /-- What the display model shows of a declaration: names lead to the first declaration
 of that name, and it is listed with the declarations that refer to it. -/

@@ -1,0 +1,14 @@
+# The requirement catalog of the sample project (flowtract docs).
+[catalog]
+title = "営業データ基盤（サンプル）"
+about = "架空の営業データ基盤。受注データから 3 つの最終テーブルを作る。実在のデータや業務は含まない。"
+roots = ["Sales"]
+lib = ".lake/build/lib/lean"
+src = "."
+targets = "Sales.targets"
+goals = "Sales.purposes"
+
+[[catalog.index]]
+constant = "Sales.requirements"
+group = "requirements"
+title = "要件"

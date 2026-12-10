@@ -62,6 +62,20 @@ External obligations (not established by Lean):
   - the Lean compiler and runtime that execute the definitions;
   - the serialization of the display model and its reading by the renderer;
   - the renderer: that it shows every part of the model (it decides nothing);
+  - the concise notation of a statement: written by Lean's own pretty printer with the
+    notation of the Lean distribution (no code of the project is run for it, so a
+    notation the project defines is shown as a plain application). It is an aid to
+    reading and is not checked by reading it back; the complete form
+    (`StatementView.complete`) and the source text are shown with it and are what is
+    authoritative;
+  - the text difference of two source texts (which lines and which characters differ):
+    computed by the renderer as an aid; both texts are shown in full;
+  - a path of references shown for an indirect effect: found by a search outside the
+    specification and shown only if it passes `Catalog.isChain`;
+  - the outline of purposes and the filing under verification targets
+    (`Catalog.Purpose`, `Catalog.TargetInfo`): what the author wrote, checked for
+    structural problems only (`Catalog.outline_wellformed`). That a purpose is achieved
+    or that its requirements are complete is not established by anything here;
   - content identities: that a digest names one content (collision resistance of the
     hash), and that a toolchain version names one library content;
   that a requirement

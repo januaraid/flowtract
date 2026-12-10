@@ -1,5 +1,7 @@
 # What the requirement catalog of this Lean project is about (flowtract docs).
 [catalog]
+title = "Flowtract"
+about = "Flowtract 自身の形式仕様。Dataform/dbt の BigQuery 変換について、要件を Lean の命題として書き、実装が要件を満たすことを証明で確かめる製品の、要件と定義。"
 roots = ["Flowtract"]
 lib = ".lake/build/lib/lean"
 src = "."

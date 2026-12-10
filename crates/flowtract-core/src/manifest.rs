@@ -21,6 +21,14 @@ pub struct Manifest {
     /// Directory of the sources, relative to the manifest.
     pub src: String,
     pub indexes: Vec<Index>,
+    /// The name of the project, shown as the title of the catalog.
+    pub title: Option<String>,
+    /// What the project is, in the words of its author.
+    pub about: Option<String>,
+    /// A Lean constant whose value lists the verification targets, if they are described.
+    pub targets: Option<String>,
+    /// A Lean constant whose value lists the purposes and goals, if there are any.
+    pub goals: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -90,6 +98,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
     }
     let mut section = Section::None;
     let (mut roots, mut lib, mut src) = (None, None, None);
+    let (mut title, mut about, mut targets, mut goals) = (None, None, None, None);
     let mut indexes: Vec<(Option<String>, Option<String>, Option<String>)> = Vec::new();
     for (n, raw) in text.lines().enumerate() {
         let line = n + 1;
@@ -124,6 +133,26 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                 }
                 (Section::Catalog, "src", Value::Str(s)) => {
                     if src.replace(s).is_some() {
+                        return dup(line);
+                    }
+                }
+                (Section::Catalog, "title", Value::Str(s)) => {
+                    if title.replace(s).is_some() {
+                        return dup(line);
+                    }
+                }
+                (Section::Catalog, "about", Value::Str(s)) => {
+                    if about.replace(s).is_some() {
+                        return dup(line);
+                    }
+                }
+                (Section::Catalog, "targets", Value::Str(s)) => {
+                    if targets.replace(s).is_some() {
+                        return dup(line);
+                    }
+                }
+                (Section::Catalog, "goals", Value::Str(s)) => {
+                    if goals.replace(s).is_some() {
                         return dup(line);
                     }
                 }
@@ -167,6 +196,10 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         lib: lib.ok_or("flowtract.toml: [catalog] lib is required")?,
         src: src.ok_or("flowtract.toml: [catalog] src is required")?,
         indexes: out,
+        title,
+        about,
+        targets,
+        goals,
     })
 }
 

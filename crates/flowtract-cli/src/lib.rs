@@ -287,6 +287,12 @@ fn docs_inner(args: &DocsArgs, isolation: Isolation, generator: &Path) -> Result
     for i in &p.manifest.indexes {
         cmd.arg("--index").arg(format!("{}={}", i.constant, i.group));
     }
+    if let Some(t) = &p.manifest.targets {
+        cmd.arg("--targets").arg(t);
+    }
+    if let Some(g) = &p.manifest.goals {
+        cmd.arg("--goals").arg(g);
+    }
     cmd.arg("--lib").arg(&p.lib).arg("--src").arg(&p.src).arg("--out").arg(&model_file);
     if let Some(b) = &baseline {
         cmd.arg("--baseline-lib").arg(&b.lib).arg("--baseline-src").arg(&b.src);
@@ -304,6 +310,8 @@ fn docs_inner(args: &DocsArgs, isolation: Isolation, generator: &Path) -> Result
     let _ = fs::remove_file(&model_file);
 
     let opts = render::Options {
+        title: p.manifest.title.clone(),
+        about_project: p.manifest.about.clone(),
         groups: p.manifest.indexes.iter().map(|i| (i.group.clone(), i.title.clone().unwrap_or_else(|| i.group.clone()))).collect(),
         about: vec![
             ("要件の場所".into(), shown(&p.dir)),

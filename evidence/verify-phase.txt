@@ -1,4 +1,4 @@
-# bash formal/scripts/verify.sh phase  (2026-12-10, viewer first screen review: requirement index with guarantees, purpose, scope, limits, trust boundaries; direct and supporting statements in the catalog model; Japanese documentation comments on the direct propositions of REQ-01/07/10/15/43; exit 0; output saved from the first and only phase run of this change; no separate commit run)
+# bash formal/scripts/verify.sh phase — run on the working tree after the specification changes of the second screen review
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
@@ -10,7 +10,7 @@ none
 == audit
 == requirements (status: C complete, P partial, D definitions only, U not formalized)
 REQ-01	P	14 theorems
-REQ-03	P	29 theorems
+REQ-03	P	32 theorems
 REQ-04	P	5 theorems
 REQ-05	P	6 theorems
 REQ-06	C	13 theorems
@@ -50,7 +50,7 @@ REQ-39	P	2 theorems
 REQ-40	C	6 theorems
 REQ-41	P	7 theorems
 REQ-42	P	8 theorems
-REQ-43	P	11 theorems
+REQ-43	P	13 theorems
 REQ-44	P	5 theorems
 requirements: 43 (C 15, P 28, D 0, U 0)
 == review findings excluded by general theorems
@@ -198,13 +198,13 @@ OBL-ASSIST-001	assist::package	Flowtract.Assist.package	open
 OBL-ASSIST-002	assist::diagnose	Flowtract.Assist.diagnose	open
 OBL-ASSIST-003	assist::draft_problems	Flowtract.Assist.draftProblems	open
 OBL-HTML-002	html::place	Flowtract.Html.place	open
-declarations checked: 6833, theorems: 2097, required theorem references: 775, violations: 0
+declarations checked: 7101, theorems: 2163, required theorem references: 780, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 74819 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 75243 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
@@ -214,7 +214,7 @@ build             pass    0     0
 forbidden-tokens  pass    0     0
 audit             pass    0     2
 audit-selftest    pass    0     2
-leanchecker       pass    0     39
-nanoda            pass    0     42
+leanchecker       pass    0     38
+nanoda            pass    0     41
 VERIFY phase: PASS (exit 0)
 EXIT=0

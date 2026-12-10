@@ -1,0 +1,9 @@
+name = "sales-sample"
+version = "0.1.0"
+defaultTargets = ["Sales"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# A fictional business data platform, used to look at the requirement catalog with
+# several verification targets. No real data, no company asset.
+[[lean_lib]]
+name = "Sales"

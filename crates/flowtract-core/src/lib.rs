@@ -13,3 +13,4 @@ pub mod markdown;
 pub mod model;
 pub mod render;
 pub mod sha256;
+pub mod textdiff;

@@ -1,0 +1,190 @@
+import Sales.Requirements.DailySales
+import Sales.Requirements.MonthlyRevenue
+import Sales.Requirements.RepPerformance
+import Sales.Requirements.General
+
+/-!
+# 要件の索引、検証対象、目的・目標
+
+要件カタログが読む 3 つの一覧。どれも作者が書くデータであり、命題ではない。
+-/
+
+namespace Sales
+
+/-- 要件を構成する保証の 1 つ。 -/
+structure Guarantee where
+  title : String
+  about : String := ""
+  /-- この保証を直接述べる命題。 -/
+  statements : List Lean.Name
+
+/-- 要件。 -/
+structure Requirement where
+  id : String
+  /-- 検証対象（最終テーブル）。空: 特定のテーブルに紐づかない。 -/
+  target : String := ""
+  title : String
+  category : String := ""
+  purpose : String := ""
+  subject : String := ""
+  guarantees : List Guarantee := []
+  /-- 適用範囲 -/
+  scope : List String := []
+  /-- 保証対象外 -/
+  limits : List String := []
+  /-- 外部信頼境界 -/
+  trust : List String := []
+
+/-- 検証対象（最終テーブル）。 -/
+structure Target where
+  name : String
+  title : String
+  about : String := ""
+
+/-- 要件への参照。 -/
+structure Ref where
+  target : String := ""
+  id : String
+
+/-- 目的・目標。 -/
+structure Purpose where
+  id : String
+  title : String
+  about : String := ""
+  parent : String := ""
+  requirements : List Ref := []
+  targets : List String := []
+
+def targets : List Target := [
+  { name := "mart.daily_sales", title := "日次売上",
+    about := "受注を日ごとに集計した売上。経営ダッシュボードの日次グラフが参照する。" },
+  { name := "mart.monthly_revenue", title := "月次売上",
+    about := "受注を月ごとに集計した売上。月次の経営報告が参照する。" },
+  { name := "mart.rep_performance", title := "営業担当者別実績",
+    about := "営業担当者ごとの売上と受注件数。担当者の評価と地域別の分析が参照する。" }
+]
+
+def requirements : List Requirement := [
+  -- mart.daily_sales
+  { id := "R-01", target := "mart.daily_sales", title := "日ごとに 1 行", category := "重複の防止",
+    purpose := "同じ日の売上が複数の行に分かれると、グラフや合計で二重に数えられる。日ごとに行が 1 つであることを求める。",
+    subject := "最終テーブル mart.daily_sales の、日（day）の列。",
+    guarantees := [
+      { title := "同じ日の行は 1 つだけである",
+        statements := [``Sales.DailySales.oneRowPerDay] }],
+    scope := ["入力がどのような内容であっても成り立つことを求める（前提条件なし）。"],
+    limits := ["日付の定義（タイムゾーン、締め時刻）が正しいこと。日（day）は入力の値をそのまま使う。"] },
+  { id := "R-02", target := "mart.daily_sales", title := "集計前後で金額の合計を保存する", category := "金額の正確さ",
+    purpose := "集計の途中で金額が増えたり減ったりしないことを求める。日次売上の合計は、対象の受注の円換算額の合計と一致しなければならない。",
+    subject := "最終テーブル mart.daily_sales の金額（amountJpy）の合計と、対象の受注の円換算額の合計。",
+    guarantees := [
+      { title := "金額の合計が、対象の受注の円換算額の合計に等しい",
+        about := "受注 ID に重複が無く、すべての受注通貨に為替レートがある場合について求める。",
+        statements := [``Sales.DailySales.totalPreserved] }],
+    scope := ["受注 ID が一意で、為替レートがそろっている入力。"],
+    limits := ["受注 ID が重複している入力、為替レートが欠けている入力については、何も保証しない。",
+               "為替レートそのものが正しいこと。"],
+    trust := ["受注 ID の一意性と為替レートの網羅は、実データの検査で確かめる前提である。"] },
+  { id := "R-03", target := "mart.daily_sales", title := "対象の受注がある日を網羅する", category := "欠落の防止",
+    purpose := "売上があった日が抜けないこと。",
+    subject := "最終テーブル mart.daily_sales の行の有無。",
+    guarantees := [
+      { title := "対象の受注がある日には、必ず行がある",
+        statements := [``Sales.DailySales.everyDayCovered] }],
+    limits := ["受注が 1 件も無い日に、金額 0 の行を作ること（この要件は求めていない）。"] },
+  { id := "R-04", target := "mart.daily_sales", title := "取消済みの受注を含めない", category := "金額の正確さ",
+    purpose := "取り消された受注が売上に入らないことを求める。",
+    subject := "最終テーブル mart.daily_sales の行の有無。",
+    guarantees := [
+      { title := "取消済みの受注しか無い日には、行が無い",
+        statements := [``Sales.DailySales.cancelledExcluded] }] },
+  -- mart.monthly_revenue
+  { id := "R-01", target := "mart.monthly_revenue", title := "月ごとに 1 行", category := "重複の防止",
+    purpose := "同じ月の売上が複数の行に分かれないことを求める。",
+    subject := "最終テーブル mart.monthly_revenue の、月（month）の列。",
+    guarantees := [
+      { title := "同じ月の行は 1 つだけである",
+        statements := [``Sales.MonthlyRevenue.oneRowPerMonth] }] },
+  { id := "R-02", target := "mart.monthly_revenue", title := "日次売上と合計が一致する", category := "金額の正確さ",
+    purpose := "月次の報告と日次のダッシュボードで、売上の数字が食い違わないことを求める。",
+    subject := "mart.monthly_revenue の金額の合計と、mart.daily_sales の金額の合計。",
+    guarantees := [
+      { title := "月次の合計は、日次の合計に等しい",
+        statements := [``Sales.MonthlyRevenue.agreesWithDaily] }],
+    scope := ["受注 ID が一意で、為替レートがそろっている入力。"],
+    limits := ["月ごと・日ごとの内訳が対応すること（合計だけを比べている）。"] },
+  { id := "R-03", target := "mart.monthly_revenue", title := "通貨を円に統一する", category := "金額の正確さ",
+    purpose := "複数の通貨の受注を、そのまま足し合わせないことを求める。",
+    subject := "最終テーブル mart.monthly_revenue の金額（amountJpy）。",
+    guarantees := [
+      { title := "月次の合計は、対象の受注の円換算額の合計に等しい",
+        statements := [``Sales.MonthlyRevenue.inJpy] }],
+    scope := ["受注 ID が一意で、すべての受注通貨に為替レートがある入力。"],
+    limits := ["為替レートが無い通貨は 0 円として計算される。その入力については何も保証しない。"] },
+  -- mart.rep_performance
+  { id := "R-01", target := "mart.rep_performance", title := "担当者ごとに 1 行", category := "重複の防止",
+    purpose := "担当者テーブルとの結合によって、同じ担当者の行が増えないことを求める。",
+    subject := "最終テーブル mart.rep_performance の、担当者 ID（repId）の列。",
+    guarantees := [
+      { title := "同じ担当者の行は 1 つだけである",
+        statements := [``Sales.RepPerformance.oneRowPerRep] }],
+    scope := ["営業担当者テーブルで、担当者 ID に重複が無い入力。"] },
+  { id := "R-02", target := "mart.rep_performance", title := "担当者との紐付けを維持する", category := "欠落の防止",
+    purpose := "結合によって、受注が意図せず落ちないことを求める。",
+    subject := "対象の受注の担当者と、最終テーブル mart.rep_performance の行。",
+    guarantees := [
+      { title := "対象の受注の担当者は、必ず最終テーブルにいる",
+        statements := [``Sales.RepPerformance.noOrderLost] }],
+    scope := ["すべての受注の担当者が、営業担当者テーブルにいる入力。"],
+    limits := ["担当者テーブルにいない担当者の受注。その受注は最終テーブルに現れない。"] },
+  { id := "R-03", target := "mart.rep_performance", title := "受注件数が増えない", category := "重複の防止",
+    purpose := "結合によって受注件数が水増しされないことを求める。",
+    subject := "最終テーブル mart.rep_performance の受注件数（orders）の合計。",
+    guarantees := [
+      { title := "担当者ごとの件数の合計は、対象の受注の件数を超えない",
+        statements := [``Sales.RepPerformance.orderCountPreserved] }],
+    scope := ["すべての受注の担当者が担当者テーブルにいて、担当者 ID に重複が無い入力。"] },
+  -- 特定のテーブルに紐づかない要件
+  { id := "G-01", title := "円換算額は負にならない", category := "金額の正確さ",
+    purpose := "負の売上が集計に入り込まないことを求める。",
+    subject := "対象の受注の円換算額。",
+    guarantees := [
+      { title := "為替レートが負でなければ、対象の受注の円換算額は 0 以上である",
+        statements := [``Sales.General.jpyNonNegative] }] },
+  { id := "G-02", title := "集計は入力に無い受注を作らない", category := "欠落と混入の防止",
+    guarantees := [
+      { title := "対象の受注は、入力の受注の一部である",
+        statements := [``Sales.General.validAreOrders] }] }
+]
+
+def purposes : List Purpose := [
+  { id := "P", title := "正確な営業実績に基づいて事業判断できる",
+    about := "経営と営業部門が、同じ数字を見て判断できる状態にする。" },
+  { id := "P-1", parent := "P", title := "営業実績の金額が正確である",
+    about := "売上の金額が、受注の内容と一致している。" },
+  { id := "P-1-1", parent := "P-1", title := "重複計上を防止する",
+    requirements := [
+      { target := "mart.daily_sales", id := "R-01" },
+      { target := "mart.monthly_revenue", id := "R-01" },
+      { target := "mart.rep_performance", id := "R-01" }] },
+  { id := "P-1-2", parent := "P-1", title := "集計前後の売上金額を保存する",
+    requirements := [
+      { target := "mart.daily_sales", id := "R-02" },
+      { target := "mart.daily_sales", id := "R-04" },
+      { target := "mart.monthly_revenue", id := "R-02" }] },
+  { id := "P-1-3", parent := "P-1", title := "通貨単位を統一する",
+    requirements := [
+      { target := "mart.monthly_revenue", id := "R-03" }] },
+  { id := "P-2", parent := "P", title := "営業実績に欠落がない",
+    about := "あるはずの売上や受注が、集計から抜け落ちていない。" },
+  { id := "P-2-1", parent := "P-2", title := "対象期間のデータを網羅する",
+    requirements := [
+      { target := "mart.daily_sales", id := "R-03" }] },
+  { id := "P-2-2", parent := "P-2", title := "営業担当者との紐付けを維持する",
+    targets := ["mart.rep_performance"],
+    requirements := [
+      { target := "mart.rep_performance", id := "R-02" },
+      { target := "mart.rep_performance", id := "R-03" }] }
+]
+
+end Sales
