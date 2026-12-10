@@ -32,7 +32,8 @@ comments.
 
 The first stage never replaces the second: a draft that passes its check is not
 verified, and the gate still compares the requirement with the stored one. The converse
-holds: a requirement that passes the proof gate has no draft problem (`gate_draft_ok`).
+holds: a requirement that passes the proof gate, with examples that check, has no draft
+problem (`gate_draft_ok`).
 Checking writes nothing (`Effects.answer_operations_write_nothing`), and no operation
 writes into the requirement repository (`Effects.inputs_not_written`): a draft becomes
 the current requirement only when the people who own the repository put it there.
@@ -222,10 +223,11 @@ theorem draftProblems_nil_iff (c : Checkers) (target : String) (d : Requirement)
 gate has no draft problem. The converse does not hold — the gate also needs the
 requirement to be the stored one, an implementation, and proofs. -/
 theorem gate_draft_ok (c : Checkers) (g : Request → Bool) (hg : GateSound c g) (r : Request)
-    (h : g r = true) : draftProblems c r.target ⟨r.spec, r.examples⟩ = [] := by
+    (h : g r = true) (hx : ∀ e ∈ r.examples, ExampleOk c r.spec e) :
+    draftProblems c r.target ⟨r.spec, r.examples⟩ = [] := by
   have hv := hg r h
   refine (draftProblems_nil_iff c r.target _).2
-    ⟨hv.wellFormed, hv.target, hv.nonempty, hv.examples.1, hv.types.2, fun p hp => ?_⟩
+    ⟨hv.wellFormed, hv.target, hv.nonempty, hx, hv.types.2, fun p hp => ?_⟩
   obtain ⟨rd, hrd, ht, _⟩ := hv.types.1 p hp
   exact ⟨rd, hrd, ht⟩
 

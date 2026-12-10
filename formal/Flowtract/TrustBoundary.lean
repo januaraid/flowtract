@@ -49,9 +49,22 @@ External obligations (not established by Lean):
   (`Flowtract.Html`).
 * External AI (`Flowtract.Assist`): that an AI follows the rules of a work package is
   not established; its products are checked like any other input.
-* Catalog (`Flowtract.Catalog`): that the extractor gives the elaborated term of the
-  Lean text it shows, its documentation comment, and the dependencies of an entry,
-  faithfully; that a requirement
+* Catalog (`Flowtract.Catalog`, `Flowtract.Extract`). The display model is computed by
+  the Lean definitions of this specification, run as they are; there is no second
+  implementation. Not established by proof:
+  - the extractor: that a `Decl` is what the Lean environment contains. Checked at every
+    run, per declaration, by rebuilding the Lean expression from the `Tm` and comparing
+    it with the original; documentation comment, source position and module are read
+    from the environment as Lean recorded them;
+  - that the compiled environment (`.olean`) belongs to the source text shown: the
+    build tool's record of the source it compiled is compared with the file; if that
+    cannot be confirmed the source is reported as unconfirmed;
+  - the Lean compiler and runtime that execute the definitions;
+  - the serialization of the display model and its reading by the renderer;
+  - the renderer: that it shows every part of the model (it decides nothing);
+  - content identities: that a digest names one content (collision resistance of the
+    hash), and that a toolchain version names one library content;
+  that a requirement
   revision identifier and an implementation identity name one content each (a stored
   report is related to an artifact by these identities).
 * Work packages (`Flowtract.Assist`): that the Lean text, the lowered SQL and the goal

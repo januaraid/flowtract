@@ -6,3 +6,14 @@ leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsErro
 # The formal specification: the single source of truth. Earlier versions are in Git.
 [[lean_lib]]
 name = "Flowtract"
+
+# The model generator of the requirement catalog: reads a compiled Lean project and
+# runs the definitions of the specification (Flowtract.Catalog.display) on it.
+[[lean_lib]]
+name = "Generator"
+globs = ["Generator.+"]
+
+[[lean_exe]]
+name = "flowtract-model"
+root = "Generator.Main"
+supportInterpreter = true

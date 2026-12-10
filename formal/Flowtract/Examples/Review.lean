@@ -12,7 +12,7 @@ specification; there is no natural-language requirement text.
 * `propositions_shown`, `not_guaranteed_shown` — the proposition with its statement,
   stated assumption and examples; what is not guaranteed as far as the specification
   shows it.
-* `structure_shown`, `parts_shown`, `doc_shown` — the logical structure read off the
+* `structure_shown`, `parts_shown`, `complete_shown`, `doc_shown` — the logical structure read off the
   statement: two quantified variables with their types, one premise, and an existential
   conclusion with a conjunction and an equality; the reference that the library does
   not resolve is listed as unresolved; the documentation comment as written.
@@ -62,27 +62,40 @@ theorem not_guaranteed_shown :
 
 /-! ## The logical structure of the statement -/
 
-/-- The statement as the library gives it: Lean text, documentation comment and
-elaborated term. -/
+/-- The elaborated proposition: bound variables by position, with the name of their
+binder. The third binder is the premise; nothing below it mentions it. -/
+def stmtTerm : Catalog.Tm :=
+  .all "db" .default false (.const "Database" []) (.all "t" .default false (.const "Table" [])
+    (.all "h" .default true (.app (.const "Admissible" []) (.var 1 "db"))
+      (.app (.app (.const "Exists" []) (.const "Rows" []))
+        (.lam "rows" .default (.const "Rows" [])
+          (.app (.app (.const "And" [])
+            (.app (.app (.app (.const "Eq" []) (.app (.const "Option" []) (.const "Rows" [])))
+              (.app (.var 3 "db") (.lit (.str "raw.orders"))))
+              (.app (.const "some" []) (.var 0 "rows"))))
+            (.app (.app (.const "Perm" []) (.app (.const "firstCol" []) (.var 0 "rows")))
+              (.var 2 "t")))))))
+
+/-- The statement as the library gives it: a definition of a proposition, with its Lean
+text, documentation comment and elaborated body. -/
 def stmtEntry : Catalog.Entry :=
   { name := "ordersPreserved"
-    source := "∀ (db : Database) (t : Table), Admissible db → ∃ rows, db \"raw.orders\" = some rows ∧ Perm (firstCol rows) t"
+    kind := .defn
+    source := some "def ordersPreserved : Prop := ∀ (db : Database) (t : Table), Admissible db → ∃ rows, db \"raw.orders\" = some rows ∧ Perm (firstCol rows) t"
     doc := some "mart.sales holds the amount of every order of raw.orders: no order is lost, duplicated or altered."
-    term :=
-      .all "db" (.const "Database") (.all "t" (.const "Table")
-        (.imp (.app (.const "Admissible") (.var "db"))
-          (.app (.app (.const "Exists") (.const "Rows"))
-            (.lam "rows" (.const "Rows")
-              (.app (.app (.const "And")
-                (.app (.app (.app (.const "Eq") (.app (.const "Option") (.const "Rows")))
-                  (.app (.var "db") (.lit "\"raw.orders\""))) (.app (.const "some") (.var "rows"))))
-                (.app (.app (.const "Perm") (.app (.const "firstCol") (.var "rows")))
-                  (.var "t"))))))) }
+    type := .sort .zero
+    value := some stmtTerm
+    members := []
+    attributes := [] }
 
-/-- A definition without a documentation comment. -/
+/-- A definition without a documentation comment, whose body is not modelled. -/
 def firstColEntry : Catalog.Entry :=
-  { name := "firstCol", source := "def firstCol (rows : Rows) : Table := rows.map (·.take 1)",
-    doc := none, term := .other "fun rows => List.map (List.take 1) rows" }
+  { name := "firstCol", kind := .defn
+    source := some "def firstCol (rows : Rows) : Table := rows.map (·.take 1)"
+    doc := none
+    type := .all "rows" .default false (.const "Rows" []) (.const "Table" [])
+    value := some (.other "fun rows => List.map (List.take 1) rows")
+    members := [], attributes := [] }
 
 def project : Catalog.Project :=
   { artifacts := [⟨spec, examplesE, "sales"⟩]
@@ -96,17 +109,19 @@ def project : Catalog.Project :=
 
 def cat : Catalog.Catalog := Catalog.catalog 100 project [] (fun _ => none) none
 
-/-- The structure of the statement: quantifiers, implication, existence, conjunction and
+/-- The structure of the statement: quantifiers, the premise, existence, conjunction and
 equality are recognized; applications of other definitions stay applications. -/
 theorem structure_shown :
     (Catalog.statementView 100 project stmt).logic = some
-      (.all "db" (.ref "Database") (.all "t" (.ref "Table")
-        (.imp (.app (.ref "Admissible") (.var "db"))
-          (.ex "rows" (.ref "Rows")
+      (.all "db" .default false (.ref "Database" []) (.all "t" .default false (.ref "Table" [])
+        (.imp "h" .default (.app (.ref "Admissible" []) (.var 1 "db"))
+          (.ex [] "rows" .default (.ref "Rows" [])
             (.and
-              (.eq (.app (.ref "Option") (.ref "Rows"))
-                (.app (.var "db") (.lit "\"raw.orders\"")) (.app (.ref "some") (.var "rows")))
-              (.app (.app (.ref "Perm") (.app (.ref "firstCol") (.var "rows"))) (.var "t"))))))) := by
+              (.eq [] (.app (.ref "Option" []) (.ref "Rows" []))
+                (.app (.var 3 "db") (.lit (.str "raw.orders")))
+                (.app (.ref "some" []) (.var 0 "rows")))
+              (.app (.app (.ref "Perm" []) (.app (.ref "firstCol" []) (.var 0 "rows")))
+                (.var 2 "t"))))))) := by
   decide
 
 /-- Quantified variables with their types, the premise, and the conclusion; and the
@@ -114,14 +129,24 @@ references: `firstCol` leads to its definition, the others are not in the librar
 this example and are listed as unresolved. -/
 theorem parts_shown :
     ((Catalog.statementView 100 project stmt).logic.map fun n => (Catalog.telescope n).1) = some
-      [.var "db" (.ref "Database"), .var "t" (.ref "Table"),
-       .hyp (.app (.ref "Admissible") (.var "db"))] ∧
+      [.var "db" .default false (.ref "Database" []), .var "t" .default false (.ref "Table" []),
+       .hyp "h" .default (.app (.ref "Admissible" []) (.var 1 "db"))] ∧
     (Catalog.statementView 100 project stmt).references =
       [⟨"Database", .unresolved⟩, ⟨"Table", .unresolved⟩, ⟨"Admissible", .unresolved⟩,
        ⟨"Exists", .unresolved⟩, ⟨"Rows", .unresolved⟩, ⟨"Rows", .unresolved⟩,
        ⟨"And", .unresolved⟩, ⟨"Eq", .unresolved⟩, ⟨"Option", .unresolved⟩,
        ⟨"Rows", .unresolved⟩, ⟨"some", .unresolved⟩, ⟨"Perm", .unresolved⟩,
        ⟨"firstCol", .resolved "def:first-column"⟩] := by
+  decide
+
+/-- The complete form is shown next to the structure: every field of the term, in order,
+nothing folded. A body the catalog does not model is shown as its text. -/
+theorem complete_shown :
+    (Catalog.statementView 100 project "def:first-column").complete =
+      some [.sym "other", .str "fun rows => List.map (List.take 1) rows"] ∧
+    ((Catalog.statementView 100 project stmt).complete.map fun ts => ts.take 9) =
+      some [.sym "forall", .str "db", .sym "explicit", .sym "no", .sym "const", .str "Database",
+            .sym "nil", .sym "forall", .str "t"] := by
   decide
 
 /-- The documentation comment is shown as written; a text without one is shown without
@@ -179,6 +204,10 @@ theorem with_report :
 
 theorem status_shown : statusOf c req = ⟨[], true⟩ := by decide
 
+/-- The check of the examples passes. It is a result of its own, not part of the proof
+gate. -/
+theorem examples_checked : examplesOk c req = true := by decide
+
 /-! ## Comparison with another requirement set -/
 
 /-- An earlier set, given by the user: the same proposition, the assumption not yet
@@ -206,8 +235,8 @@ theorem comparison_shown :
 output: it does not follow from the stated assumption alone. -/
 theorem requirement_constrains_output :
     ¬ ∀ db t, asDenote σ.E [aNN] db → post db t := by
-  obtain ⟨p, hp, hk, hden⟩ := gate_examples_sound σ c c_sound (gate c) (gate_isSound c) req
-    gate_passes ⟨"EX-DUPLICATE-LOST", pE.key, .violates, "sample:duplicate-lost",
+  obtain ⟨p, hp, hk, hden⟩ := checked_examples_sound σ c c_sound req examples_checked
+    ⟨"EX-DUPLICATE-LOST", pE.key, .violates, "sample:duplicate-lost",
       "proof:sample-duplicate-lost"⟩ (by simp [req, examplesE])
   have hp' : p = pE := by simpa [req, spec] using hp
   subst hp'

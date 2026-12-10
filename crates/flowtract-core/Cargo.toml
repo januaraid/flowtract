@@ -1,0 +1,8 @@
+[package]
+name = "flowtract-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Pure core of Flowtract: reading the display model and rendering it. No I/O, no dependencies."
+
+[dependencies]

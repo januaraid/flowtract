@@ -1,4 +1,5 @@
 import Flowtract.Identity
+import Std.Data.HashSet.Lemmas
 
 /-!
 # Flowtract.Reach — following dependencies to the end
@@ -116,5 +117,68 @@ theorem reach_covers (deps : Digest → Option (List Digest)) (n : Nat) (roots :
     Covers deps roots r := by
   obtain ⟨_, hB, hC, hD⟩ := reach_spec deps n roots [] r h
   exact ⟨hB, hC (by simp), hD (by simp)⟩
+
+/-! ## Execution
+
+`reach` looks through the list of what it has seen at every step. That is easy to read
+and slow to run. The compiled program runs `reachImpl`, which remembers what it has seen
+in a hash set — **proved equal** to `reach` (`reach_eq_impl`), so nothing depends on
+trusting it. -/
+
+def reachFast (deps : Digest → Option (List Digest)) :
+    Nat → List Digest → Std.HashSet Digest → List (Digest × List Digest) →
+    Option (List (Digest × List Digest))
+  | _, [], _, accR => some accR.reverse
+  | 0, _ :: _, _, _ => none
+  | n + 1, d :: rest, seen, accR =>
+    if seen.contains d then reachFast deps n rest seen accR
+    else
+      match deps d with
+      | none => none
+      | some ds => reachFast deps n (ds ++ rest) (seen.insert d) ((d, ds) :: accR)
+
+theorem reachFast_eq (deps : Digest → Option (List Digest)) :
+    ∀ (n : Nat) (work : List Digest) (seen : Std.HashSet Digest)
+      (accR : List (Digest × List Digest)),
+      (∀ d, seen.contains d = accR.any (fun x => decide (x.1 = d))) →
+      reachFast deps n work seen accR = reach deps n work accR.reverse := by
+  intro n
+  induction n with
+  | zero => intro work seen accR _; cases work <;> simp [reachFast, reach]
+  | succ n ih =>
+    intro work seen accR h
+    cases work with
+    | nil => simp [reachFast, reach]
+    | cons d rest =>
+      simp only [reachFast, reach, h d, List.any_reverse]
+      split
+      · exact ih rest seen accR h
+      · cases hd : deps d with
+        | none => rfl
+        | some ds =>
+          simp only []
+          rw [ih (ds ++ rest) (seen.insert d) ((d, ds) :: accR), List.reverse_cons]
+          intro e
+          rw [Std.HashSet.contains_insert, h e, List.any_cons]
+          by_cases hde : d = e <;> simp [hde]
+
+def reachImpl (deps : Digest → Option (List Digest)) (n : Nat) (work : List Digest)
+    (acc : List (Digest × List Digest)) : Option (List (Digest × List Digest)) :=
+  reachFast deps n work (Std.HashSet.ofList (acc.map (·.1))) acc.reverse
+
+/-- **The program that runs is the definition**: `reach` is compiled as `reachImpl`. -/
+@[csimp] theorem reach_eq_impl : @reach = @reachImpl := by
+  funext deps n work acc
+  rw [reachImpl, reachFast_eq, List.reverse_reverse]
+  intro d
+  rw [Std.HashSet.contains_ofList, List.any_reverse]
+  induction acc with
+  | nil => rfl
+  | cons a acc ih =>
+    simp only [List.map_cons, List.contains_cons, List.any_cons, ih]
+    by_cases had : a.1 = d
+    · simp [had]
+    · have h' : ¬ d = a.1 := fun h => had h.symm
+      simp [had, h']
 
 end Flowtract.Reach

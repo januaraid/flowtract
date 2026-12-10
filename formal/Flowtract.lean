@@ -34,7 +34,9 @@ import Flowtract.Html
 import Flowtract.Effects
 import Flowtract.Reach
 import Flowtract.Assist
+import Flowtract.Term
 import Flowtract.Catalog
+import Flowtract.Extract
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
 import Flowtract.Examples.Report

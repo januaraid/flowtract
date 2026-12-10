@@ -1,0 +1,373 @@
+//! I/O shell of Flowtract: command line, files, processes.
+//!
+//! `docs` generates the requirement catalog. The display model is computed by the Lean
+//! generator (`flowtract-model`), which runs the definitions of the formal
+//! specification; this crate starts it, reads the model and writes the pages that
+//! `flowtract-core` renders.
+//!
+//! Running the generator means letting the Lean runtime load compiled modules of the
+//! project. For a project that is not trusted this is done only inside an isolation
+//! this program can enforce (`Isolation::Required`). Where it cannot, nothing is run.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use flowtract_core::{manifest, model, render};
+
+/// Outcome of an operation; `exit_code` as in `Flowtract.Cli.exitCode`.
+#[derive(Debug)]
+pub enum Outcome {
+    Delivered(String),
+    Usage(String),
+    Input(String),
+}
+
+pub fn exit_code(o: &Outcome) -> i32 {
+    match o {
+        Outcome::Delivered(_) => 0,
+        Outcome::Usage(_) => 2,
+        Outcome::Input(_) => 3,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Isolation {
+    /// The project is not trusted: run the generator only if isolation is enforced.
+    Required,
+    /// Development of Flowtract itself, on its own code. Not a product path.
+    TrustedOwnCode,
+}
+
+#[derive(Debug, Default)]
+pub struct DocsArgs {
+    pub requirements: Option<PathBuf>,
+    pub out: Option<PathBuf>,
+    pub baseline: Option<PathBuf>,
+    pub overwrite: bool,
+}
+
+/// Options of `docs`. `extra`: options only the caller knows, each taking one value.
+pub fn parse_docs(args: &[String], extra: &[&str]) -> Result<(DocsArgs, Vec<(String, String)>), Outcome> {
+    let mut a = DocsArgs::default();
+    let mut rest = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let key = args[i].as_str();
+        let Some(value) = args.get(i + 1) else {
+            return Err(Outcome::Usage(format!("option {} needs a value", key)));
+        };
+        let dup = |set: bool| if set { Err(Outcome::Usage(format!("option {} is given twice", key))) } else { Ok(()) };
+        match key {
+            "--requirements" => {
+                dup(a.requirements.is_some())?;
+                a.requirements = Some(PathBuf::from(value));
+            }
+            "--out" => {
+                dup(a.out.is_some())?;
+                a.out = Some(PathBuf::from(value));
+            }
+            "--baseline" => {
+                dup(a.baseline.is_some())?;
+                a.baseline = Some(PathBuf::from(value));
+            }
+            "--overwrite" => {
+                if value != "yes" {
+                    return Err(Outcome::Usage("--overwrite takes the value yes".into()));
+                }
+                dup(a.overwrite)?;
+                a.overwrite = true;
+            }
+            "--results" | "--project" | "--framework" => {
+                return Err(Outcome::Input(format!(
+                    "option {} is not available in this version: the catalog of a Lean project is generated without verification results and without a data-pipeline project",
+                    key
+                )));
+            }
+            k if extra.contains(&k) => {
+                if rest.iter().any(|(x, _): &(String, String)| x == k) {
+                    return Err(Outcome::Usage(format!("option {} is given twice", k)));
+                }
+                rest.push((k.to_string(), value.clone()));
+            }
+            k => return Err(Outcome::Usage(format!("unknown option {}", k))),
+        }
+        i += 2;
+    }
+    if a.requirements.is_none() || a.out.is_none() {
+        return Err(Outcome::Usage("docs needs --requirements <dir> and --out <dir>".into()));
+    }
+    Ok((a, rest))
+}
+
+/// Whether this program can enforce the isolation of the generator: no network, reads
+/// only from the project, writes only the model. No mechanism is implemented yet.
+pub fn isolation_enforceable() -> Result<(), String> {
+    Err(format!(
+        "no isolation mechanism is implemented for this platform ({}) in this version",
+        std::env::consts::OS
+    ))
+}
+
+const MARKER: &str = ".flowtract-catalog";
+const MODEL: &str = ".flowtract-model.json";
+
+fn input<T>(r: std::io::Result<T>, what: &str, p: &Path) -> Result<T, Outcome> {
+    r.map_err(|e| Outcome::Input(format!("{} {}: {}", what, p.display(), e)))
+}
+
+struct Project {
+    dir: PathBuf,
+    manifest: manifest::Manifest,
+    lib: PathBuf,
+    src: PathBuf,
+}
+
+fn project(dir: &Path) -> Result<Project, Outcome> {
+    let dir = input(dir.canonicalize(), "requirements directory", dir)?;
+    let file = dir.join("flowtract.toml");
+    let text = input(fs::read_to_string(&file), "manifest", &file)?;
+    let m = manifest::parse(&text).map_err(Outcome::Input)?;
+    let sub = |rel: &str, what: &str| -> Result<PathBuf, Outcome> {
+        let p = dir.join(rel);
+        let p = input(p.canonicalize(), what, &p)?;
+        if !p.starts_with(&dir) {
+            return Err(Outcome::Input(format!("{} {} is outside the requirements directory", what, p.display())));
+        }
+        Ok(p)
+    };
+    let lib = sub(&m.lib, "compiled modules")?;
+    let src = sub(&m.src, "sources")?;
+    Ok(Project { dir, manifest: m, lib, src })
+}
+
+/// A path as the user writes it (without the long-path prefix of Windows).
+fn shown(p: &Path) -> String {
+    let s = p.display().to_string();
+    s.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(s)
+}
+
+/// The output directory, ready to be written: new, empty, or a catalog written earlier
+/// that the invocation allows to replace. Never a directory with other content, and
+/// never a directory that is or contains an input.
+fn prepare_out(out: &Path, overwrite: bool, inputs: &[&Path]) -> Result<PathBuf, Outcome> {
+    // Where the output would be, before anything is created: the nearest existing
+    // ancestor, resolved, and the rest of the path below it.
+    {
+        let mut base = out.to_path_buf();
+        let mut rest: Vec<std::ffi::OsString> = Vec::new();
+        while !base.exists() {
+            match (base.file_name().map(|n| n.to_os_string()), base.parent().map(|p| p.to_path_buf())) {
+                (Some(n), Some(p)) => {
+                    rest.push(n);
+                    base = if p.as_os_str().is_empty() { PathBuf::from(".") } else { p };
+                }
+                _ => return Err(Outcome::Input(format!("output directory {} cannot be located", out.display()))),
+            }
+        }
+        let mut at = input(base.canonicalize(), "output directory", &base)?;
+        for n in rest.iter().rev() {
+            if n == ".." || n == "." {
+                return Err(Outcome::Input(format!("output directory {} cannot be located", out.display())));
+            }
+            at.push(n);
+        }
+        for i in inputs {
+            if at.starts_with(i) {
+                return Err(Outcome::Input(format!(
+                    "output directory {} is inside an input directory {}: inputs are never written",
+                    shown(&at),
+                    shown(i)
+                )));
+            }
+        }
+    }
+    if out.exists() {
+        let canon = input(out.canonicalize(), "output directory", out)?;
+        for i in inputs {
+            if i.starts_with(&canon) {
+                return Err(Outcome::Input(format!(
+                    "output directory {} is or contains an input directory {}",
+                    shown(&canon),
+                    shown(i)
+                )));
+            }
+        }
+        if !canon.is_dir() {
+            return Err(Outcome::Input(format!("output {} exists and is not a directory", shown(&canon))));
+        }
+        let empty = input(fs::read_dir(&canon), "output directory", &canon)?.next().is_none();
+        if !empty {
+            let marker = canon.join(MARKER);
+            let Ok(list) = fs::read_to_string(&marker) else {
+                return Err(Outcome::Input(format!(
+                    "output directory {} exists, is not empty and is not a catalog written by flowtract: nothing is written into it",
+                    shown(&canon)
+                )));
+            };
+            if !overwrite {
+                return Err(Outcome::Input(format!(
+                    "output directory {} already holds a catalog; replace it with --overwrite yes",
+                    shown(&canon)
+                )));
+            }
+            // remove exactly the files the earlier run wrote
+            for rel in list.lines().filter(|l| !l.is_empty()) {
+                let rel = Path::new(rel);
+                if rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+                    return Err(Outcome::Input(format!("the record of the earlier catalog names an unexpected path: {}", rel.display())));
+                }
+                let _ = fs::remove_file(canon.join(rel));
+            }
+            let _ = fs::remove_file(&marker);
+        }
+        Ok(canon)
+    } else {
+        input(fs::create_dir_all(out), "output directory", out)?;
+        input(out.canonicalize(), "output directory", out)
+    }
+}
+
+fn json_str(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// The catalog of the Lean project in `args.requirements`, written to `args.out`.
+pub fn docs(args: &DocsArgs, isolation: Isolation, generator: &Path) -> Outcome {
+    match docs_inner(args, isolation, generator) {
+        Ok(o) | Err(o) => o,
+    }
+}
+
+fn docs_inner(args: &DocsArgs, isolation: Isolation, generator: &Path) -> Result<Outcome, Outcome> {
+    let p = project(args.requirements.as_deref().unwrap())?;
+    let baseline = match &args.baseline {
+        Some(b) => Some(project(b)?),
+        None => None,
+    };
+    if isolation == Isolation::Required {
+        if let Err(why) = isolation_enforceable() {
+            return Err(Outcome::Input(format!(
+                "the catalog is not generated: generating it loads compiled Lean modules of the project, which is done only in an enforced isolation, and {}",
+                why
+            )));
+        }
+    }
+    if !generator.is_file() {
+        return Err(Outcome::Input(format!("model generator not found: {}", generator.display())));
+    }
+    let mut inputs: Vec<&Path> = vec![&p.dir];
+    if let Some(b) = &baseline {
+        inputs.push(&b.dir);
+    }
+    let out = prepare_out(args.out.as_deref().unwrap(), args.overwrite, &inputs)?;
+
+    // the display model, computed by the Lean definitions
+    let model_file = out.join(MODEL);
+    let mut cmd = Command::new(generator);
+    // in the project directory, so that the toolchain the project names is the one used
+    cmd.current_dir(&p.dir);
+    for r in &p.manifest.roots {
+        cmd.arg("--root").arg(r);
+    }
+    for i in &p.manifest.indexes {
+        cmd.arg("--index").arg(format!("{}={}", i.constant, i.group));
+    }
+    cmd.arg("--lib").arg(&p.lib).arg("--src").arg(&p.src).arg("--out").arg(&model_file);
+    if let Some(b) = &baseline {
+        cmd.arg("--baseline-lib").arg(&b.lib).arg("--baseline-src").arg(&b.src);
+    }
+    let run = input(cmd.output(), "model generator", generator)?;
+    if !run.status.success() {
+        let _ = fs::remove_file(&model_file);
+        return Err(Outcome::Input(format!(
+            "model generator failed (exit {}): {}",
+            run.status.code().map_or("none".to_string(), |c| c.to_string()),
+            String::from_utf8_lossy(&run.stderr).trim()
+        )));
+    }
+    let text = input(fs::read_to_string(&model_file), "model", &model_file)?;
+    let _ = fs::remove_file(&model_file);
+
+    let opts = render::Options {
+        groups: p.manifest.indexes.iter().map(|i| (i.group.clone(), i.title.clone().unwrap_or_else(|| i.group.clone()))).collect(),
+        about: vec![
+            ("要件の場所".into(), shown(&p.dir)),
+            ("比較対象の場所".into(), baseline.as_ref().map_or("なし".into(), |b| shown(&b.dir))),
+            ("生成器".into(), "flowtract-model（形式仕様の定義 Flowtract.Catalog.display をそのまま実行）".into()),
+            (
+                "実行の区分".into(),
+                match isolation {
+                    Isolation::Required => "隔離を強制して実行".into(),
+                    Isolation::TrustedOwnCode => "開発用: Flowtract 自身の信頼できるコードに対して、隔離なしで実行（製品としての利用ではない）".into(),
+                },
+            ),
+        ],
+    };
+    // deep terms: read and render on a thread with a large stack
+    let worker = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
+        let d = model::parse(&text)?;
+        let files = render::render(&d, &opts);
+        let own: usize = d.modules.iter().map(|m| m.decls.len()).sum();
+        Ok::<_, String>((files, d.requirements.len(), own, d.unplaced.len(), d.diagnostics.len()))
+    });
+    let (files, reqs, own, external, diags) = match worker.map(|h| h.join()) {
+        Ok(Ok(Ok(v))) => v,
+        Ok(Ok(Err(e))) => return Err(Outcome::Input(e)),
+        _ => return Err(Outcome::Input("rendering failed".into())),
+    };
+    let mut list = String::new();
+    let mut bytes = 0usize;
+    for (rel, content) in &files {
+        let path = out.join(rel);
+        if let Some(dir) = path.parent() {
+            input(fs::create_dir_all(dir), "output directory", dir)?;
+        }
+        // create, never replace: what was there before has been removed above, by name
+        let mut f = input(fs::OpenOptions::new().write(true).create_new(true).open(&path), "output file", &path)?;
+        input(f.write_all(content.as_bytes()), "output file", &path)?;
+        bytes += content.len();
+        list.push_str(rel);
+        list.push('\n');
+    }
+    let marker = out.join(MARKER);
+    input(fs::write(&marker, &list), "record of the catalog", &marker)?;
+    Ok(Outcome::Delivered(format!(
+        "{{\"operation\":\"docs\",\"outcome\":\"delivered\",\"out\":{},\"entry\":{},\"files\":{},\"bytes\":{},\"requirements\":{},\"declarations\":{},\"externalDeclarations\":{},\"notShown\":{},\"compared\":{},\"proofResults\":\"not performed\",\"dataCheckResults\":\"not performed\"}}",
+        json_str(&shown(&out)),
+        json_str(&shown(&out.join("index.html"))),
+        files.len(),
+        bytes,
+        reqs,
+        own,
+        external,
+        diags,
+        baseline.is_some()
+    )))
+}
+
+/// Prints the outcome (result on standard output, messages on standard error) and
+/// gives the exit code.
+pub fn finish(o: Outcome) -> i32 {
+    let code = exit_code(&o);
+    match o {
+        Outcome::Delivered(json) => println!("{}", json),
+        Outcome::Usage(m) => eprintln!("{{\"outcome\":\"usage\",\"message\":{}}}", json_str(&m)),
+        Outcome::Input(m) => eprintln!("{{\"outcome\":\"input\",\"message\":{}}}", json_str(&m)),
+    }
+    code
+}

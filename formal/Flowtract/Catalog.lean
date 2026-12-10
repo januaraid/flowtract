@@ -1,5 +1,6 @@
 import Flowtract.Report
 import Flowtract.Reach
+import Flowtract.Term
 
 /-!
 # Flowtract.Catalog — the requirement catalog (the viewer)
@@ -50,15 +51,19 @@ and the execution context it was run on (`check_from_report`).
 
 ## The mechanical structure of a statement
 
-`ofTm` reads the logical structure off an elaborated term (`Tm`): universal and
-existential quantification, implication, conjunction, disjunction, negation,
-equivalence, equality and inequality, order relations, conditional expressions,
-function application, bound variables with their types, and references to definitions.
-Whatever it does not recognize stays in the tree as it is (`Node.app`, `Node.verbatim`):
+`ofTm` (`Flowtract.Term`) reads the logical structure off an elaborated term (`Tm`):
+universal and existential quantification, implication, conjunction, disjunction,
+negation, equivalence, equality and inequality, order relations, conditional
+expressions, function application, bound variables with their types, and references to
+definitions. Whatever it does not recognize stays in the tree as it is:
 
 * **Nothing is hidden and nothing is simplified**: the term is recovered from the
   structure (`toTm_ofTm`), so two different statements never have the same structure
   (`ofTm_injective`).
+* **The complete form is always there**: next to the structure a statement is shown
+  with the token sequence of its term (`StatementView.complete`), from which the term is
+  recovered (`statementView_complete`, `Tm.tokens_injective`). Folded arguments and
+  operator symbols of a rendering are aids; the complete form is not folded.
 * `telescope` gives the leading quantified variables with their types, the premises and
   the conclusion; the statement is recovered from them (`close_telescope`).
 * Every definition the term refers to is listed (`mem_references`), linked to its entry
@@ -107,178 +112,51 @@ namespace Flowtract.Catalog
 
 open Flowtract Flowtract.Authoring Flowtract.Review Flowtract.Reach
 
-/-! ## Terms and their structure -/
-
-/-- An elaborated Lean term, as far as the catalog reads it. The extractor produces it
-from the checked term; what it does not model is kept as text (`other`). -/
-inductive Tm where
-  | var (name : String)
-  /-- A reference to a definition, theorem, type or constructor. -/
-  | const (name : String)
-  | lit (text : String)
-  | sort (text : String)
-  | app (f a : Tm)
-  | lam (x : String) (ty body : Tm)
-  /-- Dependent product; in a proposition: "for all `x : ty`". -/
-  | all (x : String) (ty body : Tm)
-  /-- Implication between propositions. -/
-  | imp (a b : Tm)
-  /-- Function type. -/
-  | fn (a b : Tm)
-  /-- A construct the catalog does not model, as text. -/
-  | other (text : String)
-  deriving DecidableEq, Repr
-
-inductive RelOp where
-  | lt | le | gt | ge
-  deriving DecidableEq, Repr
-
-def RelOp.const : RelOp → String
-  | .lt => "LT.lt"
-  | .le => "LE.le"
-  | .gt => "GT.gt"
-  | .ge => "GE.ge"
-
-/-- The logical structure of a term. -/
-inductive Node where
-  | var (name : String)
-  | ref (name : String)
-  | lit (text : String)
-  | sort (text : String)
-  | app (f a : Node)
-  | lam (x : String) (ty body : Node)
-  | all (x : String) (ty body : Node)
-  | imp (a b : Node)
-  | fn (a b : Node)
-  | ex (x : String) (ty body : Node)
-  | and (a b : Node)
-  | or (a b : Node)
-  | not (a : Node)
-  | iff (a b : Node)
-  | eq (ty a b : Node)
-  | ne (ty a b : Node)
-  /-- Order relation, with the type and the order instance it is taken in. -/
-  | rel (op : RelOp) (ty inst a b : Node)
-  /-- Conditional expression: result type, condition, its decision procedure, and the two
-  branches. -/
-  | ite (ty c inst t e : Node)
-  | verbatim (text : String)
-  deriving DecidableEq, Repr
-
-/-- The term a structure stands for. -/
-def Node.toTm : Node → Tm
-  | .var n => .var n
-  | .ref n => .const n
-  | .lit t => .lit t
-  | .sort t => .sort t
-  | .app f a => .app f.toTm a.toTm
-  | .lam x ty b => .lam x ty.toTm b.toTm
-  | .all x ty b => .all x ty.toTm b.toTm
-  | .imp a b => .imp a.toTm b.toTm
-  | .fn a b => .fn a.toTm b.toTm
-  | .ex x ty b => .app (.app (.const "Exists") ty.toTm) (.lam x ty.toTm b.toTm)
-  | .and a b => .app (.app (.const "And") a.toTm) b.toTm
-  | .or a b => .app (.app (.const "Or") a.toTm) b.toTm
-  | .not a => .app (.const "Not") a.toTm
-  | .iff a b => .app (.app (.const "Iff") a.toTm) b.toTm
-  | .eq ty a b => .app (.app (.app (.const "Eq") ty.toTm) a.toTm) b.toTm
-  | .ne ty a b => .app (.app (.app (.const "Ne") ty.toTm) a.toTm) b.toTm
-  | .rel op ty i a b =>
-    .app (.app (.app (.app (.const op.const) ty.toTm) i.toTm) a.toTm) b.toTm
-  | .ite ty c i t e =>
-    .app (.app (.app (.app (.app (.const "ite") ty.toTm) c.toTm) i.toTm) t.toTm) e.toTm
-  | .verbatim t => .other t
-
-/-- The structure of an application whose parts are already structured: a fully applied
-logical constant becomes its own node, everything else stays an application. -/
-def mkApp : Node → Node → Node
-  | .ref "Not", a => .not a
-  | .app (.ref "And") a, b => .and a b
-  | .app (.ref "Or") a, b => .or a b
-  | .app (.ref "Iff") a, b => .iff a b
-  | .app (.ref "Exists") ty, .lam x ty' b =>
-    if ty = ty' then .ex x ty b else .app (.app (.ref "Exists") ty) (.lam x ty' b)
-  | .app (.app (.ref "Eq") ty) a, b => .eq ty a b
-  | .app (.app (.ref "Ne") ty) a, b => .ne ty a b
-  | .app (.app (.app (.ref "LT.lt") ty) i) a, b => .rel .lt ty i a b
-  | .app (.app (.app (.ref "LE.le") ty) i) a, b => .rel .le ty i a b
-  | .app (.app (.app (.ref "GT.gt") ty) i) a, b => .rel .gt ty i a b
-  | .app (.app (.app (.ref "GE.ge") ty) i) a, b => .rel .ge ty i a b
-  | .app (.app (.app (.app (.ref "ite") ty) c) i) t, e => .ite ty c i t e
-  | f, a => .app f a
-
-theorem toTm_mkApp (f a : Node) : (mkApp f a).toTm = .app f.toTm a.toTm := by
-  unfold mkApp
-  split <;> (try split) <;> simp_all [Node.toTm, RelOp.const]
-
-/-- **The logical structure of a term.** -/
-def ofTm : Tm → Node
-  | .var n => .var n
-  | .const n => .ref n
-  | .lit t => .lit t
-  | .sort t => .sort t
-  | .app f a => mkApp (ofTm f) (ofTm a)
-  | .lam x ty b => .lam x (ofTm ty) (ofTm b)
-  | .all x ty b => .all x (ofTm ty) (ofTm b)
-  | .imp a b => .imp (ofTm a) (ofTm b)
-  | .fn a b => .fn (ofTm a) (ofTm b)
-  | .other t => .verbatim t
-
-/-- **The structure loses nothing**: the term is recovered from it. -/
-theorem toTm_ofTm (t : Tm) : (ofTm t).toTm = t := by
-  induction t <;> simp [ofTm, Node.toTm, toTm_mkApp, *]
-
-/-- Different statements are never shown with the same structure. -/
-theorem ofTm_injective {t u : Tm} (h : ofTm t = ofTm u) : t = u := by
-  rw [← toTm_ofTm t, ← toTm_ofTm u, h]
-
-/-! ### Quantified variables, premises, conclusion -/
-
-inductive Binder where
-  /-- A universally quantified variable with its type. -/
-  | var (x : String) (ty : Node)
-  /-- A premise. -/
-  | hyp (a : Node)
-  deriving DecidableEq, Repr
-
-/-- The leading quantified variables and premises of a statement, in order, and what
-remains: the conclusion. -/
-def telescope : Node → List Binder × Node
-  | .all x ty b => (.var x ty :: (telescope b).1, (telescope b).2)
-  | .imp a b => (.hyp a :: (telescope b).1, (telescope b).2)
-  | n => ([], n)
-
-def close (bs : List Binder) (n : Node) : Node :=
-  bs.foldr (fun b acc => match b with
-    | .var x ty => .all x ty acc
-    | .hyp a => .imp a acc) n
-
-/-- Variables, premises and conclusion together are the statement. -/
-theorem close_telescope (n : Node) : close (telescope n).1 (telescope n).2 = n := by
-  induction n <;> simp_all [telescope, close]
-
-/-- The names a term refers to. -/
-def Tm.refs : Tm → List String
-  | .const n => [n]
-  | .app f a => f.refs ++ a.refs
-  | .lam _ ty b => ty.refs ++ b.refs
-  | .all _ ty b => ty.refs ++ b.refs
-  | .imp a b => a.refs ++ b.refs
-  | .fn a b => a.refs ++ b.refs
-  | .var _ | .lit _ | .sort _ | .other _ => []
-
 /-! ## What the catalog is made from -/
 
-/-- An entry of the Lean library of the project. -/
+/-- What kind of declaration an entry is. -/
+inductive DeclKind where
+  /-- A proposition with a proof the Lean kernel accepted. -/
+  | thm
+  | defn
+  | ind
+  | struct
+  | ctor
+  /-- A proposition assumed without proof. -/
+  | ax
+  | opaque
+  | recursor
+  | quot
+  deriving DecidableEq, Repr
+
+/-- An entry of the Lean library of the project: one declaration. -/
 structure Entry where
   name : String
-  /-- The Lean text as written: the original that is authoritative. -/
-  source : String
+  kind : DeclKind
+  /-- The Lean text as written: the original that is authoritative. `none`: not
+  available. -/
+  source : Option String
   /-- Its documentation comment, if the author wrote one. -/
   doc : Option String
-  /-- Its elaborated term. -/
-  term : Tm
+  /-- Its elaborated type: the statement of a theorem, the signature of a definition. -/
+  type : Tm
+  /-- Its elaborated body, if it has one that is part of its meaning: of a definition.
+  The proof of a theorem is not part of the meaning of its statement and is not here. -/
+  value : Option Tm
+  /-- What belongs to it and makes up its meaning: the constructors of an inductive
+  type. -/
+  members : List String
+  /-- Attributes given with the declaration, shown as they are. -/
+  attributes : List (String × String)
   deriving DecidableEq, Repr
+
+/-- The term that says what the entry means: the body of a definition, the statement of
+a theorem. -/
+def Entry.term (e : Entry) : Tm := e.value.getD e.type
+
+/-- Every name the entry refers to: in its type, in its body, and its members. -/
+def Entry.refs (e : Entry) : List String :=
+  e.type.refs ++ ((e.value.map Tm.refs).getD [] ++ e.members)
 
 /-- The requirement artifact of one final table. -/
 structure Artifact where
@@ -293,7 +171,11 @@ structure Artifact where
 requirement on Flowtract itself, established by theorems of its own specification. -/
 structure GeneralItem where
   id : String
+  /-- A short title, written in the Lean source next to the identifier. -/
+  title : String
   group : String
+  /-- Attributes given with it (for example its status), shown as they are. -/
+  attributes : List (String × String)
   /-- Its statements. -/
   statements : List Digest
   deriving DecidableEq, Repr
@@ -334,8 +216,14 @@ structure StatementView where
   source : Option String
   /-- Its documentation comment; `none`: not available, or not written. -/
   doc : Option String
-  /-- Its logical structure; `none`: not available. -/
+  kind : Option DeclKind
+  /-- The logical structure of its term (`Entry.term`); `none`: not available. -/
   logic : Option Node
+  /-- The logical structure of its type; `none`: not available. -/
+  signature : Option Node
+  /-- The complete form of its term: not folded, not abbreviated. -/
+  complete : Option (List Tok)
+  attributes : List (String × String)
   references : List RefView
   /-- Its direct dependencies; `none`: not available. -/
   dependencies : Option (List Digest)
@@ -346,11 +234,15 @@ structure StatementView where
 
 def statementView (limit : Nat) (p : Project) (d : Digest) : StatementView :=
   { digest := d
-    source := (p.library d).map (·.source)
+    source := (p.library d).bind (·.source)
     doc := (p.library d).bind (·.doc)
+    kind := (p.library d).map (·.kind)
     logic := (p.library d).map fun e => ofTm e.term
+    signature := (p.library d).map fun e => ofTm e.type
+    complete := (p.library d).map fun e => e.term.tokens
+    attributes := ((p.library d).map (·.attributes)).getD []
     references :=
-      ((p.library d).map fun e => e.term.refs.map fun n => ⟨n, resolve p d n⟩).getD []
+      ((p.library d).map fun e => e.refs.map fun n => ⟨n, resolve p d n⟩).getD []
     dependencies := p.deps d
     closure := reach p.deps limit [d] [] }
 
@@ -358,21 +250,34 @@ def statementView (limit : Nat) (p : Project) (d : Digest) : StatementView :=
 comment is the one written (or none), and its structure stands for exactly its term. -/
 theorem statementView_faithful (limit : Nat) (p : Project) (d : Digest) (e : Entry)
     (h : p.library d = some e) :
-    (statementView limit p d).source = some e.source ∧ (statementView limit p d).doc = e.doc ∧
-    ∃ n, (statementView limit p d).logic = some n ∧ n.toTm = e.term := by
+    (statementView limit p d).source = e.source ∧ (statementView limit p d).doc = e.doc ∧
+    (statementView limit p d).kind = some e.kind ∧
+    (∃ n, (statementView limit p d).logic = some n ∧ n.toTm = e.term) ∧
+    ∃ n, (statementView limit p d).signature = some n ∧ n.toTm = e.type := by
   simp [statementView, h, toTm_ofTm]
+
+/-- **The complete form shown determines the term**: two statements shown with the same
+complete form have the same term. -/
+theorem statementView_complete (limit : Nat) (p : Project) (d d' : Digest) (e e' : Entry)
+    (h : p.library d = some e) (h' : p.library d' = some e')
+    (hc : (statementView limit p d).complete = (statementView limit p d').complete) :
+    e.term = e'.term := by
+  simp only [statementView, h, h', Option.map_some, Option.some.injEq] at hc
+  exact Tm.tokens_injective hc
 
 /-- **Nothing is guessed**: without a library entry, text and structure are shown as not
 available. -/
 theorem statementView_unavailable (limit : Nat) (p : Project) (d : Digest)
     (h : p.library d = none) :
     (statementView limit p d).source = none ∧ (statementView limit p d).doc = none ∧
-    (statementView limit p d).logic = none ∧ (statementView limit p d).references = [] := by
+    (statementView limit p d).logic = none ∧ (statementView limit p d).signature = none ∧
+    (statementView limit p d).complete = none ∧
+    (statementView limit p d).references = [] := by
   simp [statementView, h]
 
 /-- **Every reference is listed**, resolved or not. -/
 theorem mem_references (limit : Nat) (p : Project) (d : Digest) (e : Entry)
-    (h : p.library d = some e) (n : String) (hn : n ∈ e.term.refs) :
+    (h : p.library d = some e) (n : String) (hn : n ∈ e.refs) :
     ∃ r ∈ (statementView limit p d).references, r.name = n := by
   simp only [statementView, h, Option.map_some, Option.getD_some, List.mem_map]
   exact ⟨_, ⟨n, hn, rfl⟩, rfl⟩

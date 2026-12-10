@@ -16,9 +16,26 @@ import Flowtract.Catalog
 /-!
 # Flowtract.Obligations — proof obligations of the Rust implementation
 
-Every Lean reference definition that the product implements in Rust gets an obligation:
-a proposition about a *candidate implementation* `f : Impl`, given as a named statement
-in `Flowtract.Obligations.Stmt`. Forms:
+**Executable pure functions of this specification are run as they are** (design
+principle, owner decision 2026-12-10): where a definition here is computable and fast
+enough, the product executes the Lean definition and does not implement it a second
+time in Rust. Such a function needs no obligation, because there is no second
+implementation that could differ. Rust does the command line, input and output, process
+control, isolation, the hand-over of data and the rendering of HTML.
+
+Run directly, without an obligation: the display model of the requirement catalog —
+`Catalog.ofTm`, `Catalog.statementView`, `Catalog.catalog`, `Catalog.diff`,
+`Reach.reach`, `Review.canonicalOf`, `Catalog.display`. What this does not cover is a
+trust boundary and is listed in `Flowtract.TrustBoundary`: the Lean compiler and runtime
+that execute the definitions, the serialization of the model that is handed to Rust, and
+the rendering of it.
+
+Every Lean reference definition that the product **does** implement in Rust gets an
+obligation: a proposition about a *candidate implementation* `f : Impl`, given as a
+named statement in `Flowtract.Obligations.Stmt`. The obligations below for the
+verification engine (gates, reports, ...) were written before this principle was
+adopted; whether those functions are run directly as well is decided when the engine is
+designed. Forms:
 * `refines`: `f` computes the same value as the Lean reference on all inputs;
 * `soundFor`: whenever `f` accepts, the Lean acceptance condition holds.
 
@@ -145,9 +162,6 @@ def TEST_002 (f : TestSpec → PropSpec → Bool) : Prop := ∀ t q, f t q = cov
 /-- The examples of a request that are not what they claim to be. -/
 def AUTH_002 (f : Checkers → Request → List Authoring.Example) : Prop :=
   ∀ c r, f c r = rejectedExamples c r
-/-- What follows from one requirement, as shown on its page. -/
-def VIEW_001 (f : SpecIdentity → List Authoring.Example → Review.Canonical) : Prop :=
-  ∀ s x, f s x = Review.canonicalOf s x
 /-- Status shown to the reviewer. -/
 def VIEW_003 (f : Checkers → Request → Review.Status) : Prop := ∀ c r, f c r = Review.statusOf c r
 /-- Validated counterexamples shown to the reviewer. -/
@@ -195,22 +209,6 @@ def ASSIST_003 (f : Checkers → String → Assist.Requirement → List Assist.D
     Prop := ∀ c t d, f c t d = Assist.draftProblems c t d
 /-- Placing untrusted text into a position of an HTML document. -/
 def HTML_002 (f : Html.Position → String → Option String) : Prop := ∀ p s, f p s = Html.place p s
-/-- The logical structure of a statement. -/
-def CAT_001 (f : Catalog.Tm → Catalog.Node) : Prop := ∀ t, f t = Catalog.ofTm t
-/-- A statement as shown: text, structure, references, dependencies. -/
-def CAT_002 (f : Nat → Catalog.Project → Digest → Catalog.StatementView) : Prop :=
-  ∀ n p d, f n p d = Catalog.statementView n p d
-/-- Following dependencies to the end: used by the catalog and by the work packages. -/
-def REACH_001 (f : (Digest → Option (List Digest)) → Nat → List Digest →
-    List (Digest × List Digest) → Option (List (Digest × List Digest))) : Prop :=
-  ∀ deps n roots acc, f deps n roots acc = Reach.reach deps n roots acc
-/-- The requirement catalog of a project. -/
-def CAT_003 (f : Nat → Catalog.Project → List Report → (String → Option ImplIdentity) →
-    Option Catalog.Project → Catalog.Catalog) : Prop :=
-  ∀ n p res impl b, f n p res impl b = Catalog.catalog n p res impl b
-/-- The comparison of two given sets of requirement artifacts. -/
-def CAT_004 (f : Nat → Catalog.Project → Catalog.Project → Catalog.Diff) : Prop :=
-  ∀ n old new, f n old new = Catalog.diff n old new
 
 end Stmt
 
@@ -284,8 +282,6 @@ def catalog : List Obligation := [
     Stmt.GATE_010, "G0"⟩,
   ⟨"OBL-AUTH-002", "authoring::rejected_examples", ``Flowtract.rejectedExamples, .refines, _,
     Stmt.AUTH_002, "F2"⟩,
-  ⟨"OBL-VIEW-001", "review::canonical_view", ``Flowtract.Review.canonicalOf, .refines, _,
-    Stmt.VIEW_001, "F2"⟩,
   ⟨"OBL-VIEW-003", "review::status", ``Flowtract.Review.statusOf, .refines, _, Stmt.VIEW_003, "F2"⟩,
   ⟨"OBL-VIEW-004", "review::refutations", ``Flowtract.Review.refutations, .refines, _,
     Stmt.VIEW_004, "F2"⟩,
@@ -311,13 +307,7 @@ def catalog : List Obligation := [
     Stmt.ASSIST_002, "F4"⟩,
   ⟨"OBL-ASSIST-003", "assist::draft_problems", ``Flowtract.Assist.draftProblems, .refines, _,
     Stmt.ASSIST_003, "F4"⟩,
-  ⟨"OBL-HTML-002", "html::place", ``Flowtract.Html.place, .refines, _, Stmt.HTML_002, "F4"⟩,
-  ⟨"OBL-CAT-001", "catalog::structure", ``Flowtract.Catalog.ofTm, .refines, _, Stmt.CAT_001, "F4"⟩,
-  ⟨"OBL-CAT-002", "catalog::statement_view", ``Flowtract.Catalog.statementView, .refines, _,
-    Stmt.CAT_002, "F4"⟩,
-  ⟨"OBL-CAT-003", "catalog::catalog", ``Flowtract.Catalog.catalog, .refines, _, Stmt.CAT_003, "F4"⟩,
-  ⟨"OBL-CAT-004", "catalog::diff", ``Flowtract.Catalog.diff, .refines, _, Stmt.CAT_004, "F4"⟩,
-  ⟨"OBL-REACH-001", "reach::reach", ``Flowtract.Reach.reach, .refines, _, Stmt.REACH_001, "F4"⟩
+  ⟨"OBL-HTML-002", "html::place", ``Flowtract.Html.place, .refines, _, Stmt.HTML_002, "F4"⟩
 ]
 
 /-- Obligation identifiers are unique. -/
@@ -332,24 +322,6 @@ theorem gate_refines_sound (f : Checkers → Request → Bool) (h : Stmt.GATE_00
 theorem releaseGate_refines_sound (f : Checkers → ReleaseRequest → Bool)
     (h : Stmt.GATE_002 f) (c : Checkers) : ReleaseSound c (f c) :=
   fun r hr => releaseGate_sound c r ((h c r).symm ▸ hr)
-
-/-- An implementation that refines the structure extraction loses nothing: the term is
-recovered from what it shows. -/
-theorem structure_refines (f : Catalog.Tm → Catalog.Node) (h : Stmt.CAT_001 f) (t : Catalog.Tm) :
-    (f t).toTm = t := by
-  rw [h]
-  exact Catalog.toTm_ofTm t
-
-/-- An implementation that refines the catalog shows the same requirements whatever
-verification results it is given. -/
-theorem catalog_refines (f : Nat → Catalog.Project → List Report →
-    (String → Option ImplIdentity) → Option Catalog.Project → Catalog.Catalog)
-    (h : Stmt.CAT_003 f) (n : Nat) (p : Catalog.Project) (res : List Report)
-    (impl : String → Option ImplIdentity) (b : Option Catalog.Project) :
-    (f n p res impl b).pages.map (fun x => (x.group, x.view, x.statements)) =
-      (f n p [] (fun _ => none) b).pages.map (fun x => (x.group, x.view, x.statements)) := by
-  rw [h, h]
-  exact (Catalog.catalog_without_results n p res impl b).1
 
 /-- An implementation that refines the example check rejects no example exactly if every
 example is what it claims to be. -/

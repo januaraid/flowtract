@@ -1,0 +1,672 @@
+//! Rendering a `Node` as readable notation.
+//!
+//! This is a *view*: operators are written infix, implicit arguments, universe levels
+//! and name prefixes are folded (they stay in the page and are shown by the switch at
+//! the top of it). The complete form of every term is on the "complete form" page of
+//! its module; nothing here replaces it.
+
+use crate::html::escape_into;
+use crate::model::{Lvl, Node};
+use crate::render::Ctx;
+
+pub struct Ex<'a> {
+    pub cx: &'a Ctx<'a>,
+    /// Path from the current page to the root of the catalog (`""` or `"../"`).
+    pub root: &'a str,
+    /// Names of the binders around the current position, outermost first.
+    pub scope: Vec<String>,
+}
+
+const ATOM: u8 = 100;
+const APP: u8 = 90;
+
+/// Operators written infix: full name, number of arguments, symbol, precedence, and
+/// whether the two operands are swapped.
+const INFIX: &[(&str, usize, &str, u8, bool)] = &[
+    ("HAdd.hAdd", 6, "+", 65, false),
+    ("HSub.hSub", 6, "-", 65, false),
+    ("HMul.hMul", 6, "*", 70, false),
+    ("HDiv.hDiv", 6, "/", 70, false),
+    ("HMod.hMod", 6, "%", 70, false),
+    ("HAppend.hAppend", 6, "++", 64, false),
+    ("List.cons", 3, "::", 67, false),
+    ("BEq.beq", 4, "==", 50, false),
+    ("bne", 4, "!=", 50, false),
+    ("and", 2, "&&", 35, false),
+    ("or", 2, "||", 30, false),
+    ("Membership.mem", 5, "∈", 50, true),
+    ("Function.comp", 5, "∘", 80, false),
+];
+
+/// A binder name as shown. A name Lean made up (inaccessible to the author) is shown
+/// as its base with a dagger, as Lean does; the full name stays in the complete form.
+pub fn binder_name(out: &mut String, name: &str) {
+    match name.find("._@.") {
+        Some(i) => {
+            escape_into(out, &name[..i]);
+            out.push('✝');
+        }
+        None => escape_into(out, name),
+    }
+}
+
+pub fn strip_private(name: &str) -> &str {
+    if let Some(rest) = name.strip_prefix("_private.") {
+        if let Some(i) = rest.find(".0.") {
+            return &rest[i + 3..];
+        }
+    }
+    name
+}
+
+/// Position of the last `.` that separates two components of a name.
+pub fn last_dot(name: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut last = None;
+    for (i, c) in name.char_indices() {
+        match c {
+            '«' => depth += 1,
+            '»' => depth -= 1,
+            '.' if depth == 0 => last = Some(i),
+            _ => {}
+        }
+    }
+    last
+}
+
+fn lvl(out: &mut String, l: &Lvl) {
+    let mut n = 0u64;
+    let mut cur = l;
+    while let Lvl::Succ(inner) = cur {
+        n += 1;
+        cur = inner;
+    }
+    match cur {
+        Lvl::Zero => out.push_str(&n.to_string()),
+        base => {
+            match base {
+                Lvl::Param(p) => escape_into(out, p),
+                Lvl::Max(a, b) | Lvl::IMax(a, b) => {
+                    out.push_str(if matches!(base, Lvl::Max(..)) { "(max " } else { "(imax " });
+                    lvl(out, a);
+                    out.push(' ');
+                    lvl(out, b);
+                    out.push(')');
+                }
+                Lvl::Other(t) => {
+                    out.push_str("<span class=\"vb\">");
+                    escape_into(out, t);
+                    out.push_str("</span>");
+                }
+                Lvl::Zero | Lvl::Succ(_) => {}
+            }
+            if n > 0 {
+                out.push_str(&format!("+{}", n));
+            }
+        }
+    }
+}
+
+fn lvls(out: &mut String, ls: &[Lvl]) {
+    if ls.is_empty() {
+        return;
+    }
+    out.push_str("<span class=\"i\">.{");
+    for (i, l) in ls.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        lvl(out, l);
+    }
+    out.push_str("}</span>");
+}
+
+fn prec(n: &Node) -> u8 {
+    match n {
+        Node::Var(..) | Node::Ref(..) | Node::Nat(_) | Node::Str(_) | Node::Verbatim(_) => ATOM,
+        Node::Sort(l) => match l {
+            Lvl::Zero => ATOM,
+            Lvl::Succ(z) if **z == Lvl::Zero => ATOM,
+            _ => APP,
+        },
+        Node::App(..) => {
+            let (head, args) = spine(n);
+            if let Node::Ref(name, _) = head {
+                if let Some(op) = INFIX.iter().find(|o| o.0 == name && o.1 == args.len()) {
+                    return op.3;
+                }
+                match (name.as_str(), args.len()) {
+                    ("OfNat.ofNat", 3) => return prec(args[1]),
+                    ("List.nil", 1) | ("Prod.mk", 4) => return ATOM,
+                    ("Prod", 2) => return 35,
+                    ("not", 1) => return 75,
+                    _ => {}
+                }
+            }
+            APP
+        }
+        Node::Proj(..) => APP,
+        Node::MData(_, e) => prec(e),
+        Node::Lam { .. } | Node::All { .. } | Node::Ex { .. } | Node::Let { .. } | Node::Ite { .. } => 0,
+        Node::Iff(..) => 10,
+        Node::Imp { .. } | Node::Fn { .. } => 20,
+        Node::Or(..) => 30,
+        Node::And(..) => 35,
+        Node::Not(_) => 40,
+        Node::Eq { .. } | Node::Ne { .. } | Node::Rel { .. } => 50,
+    }
+}
+
+pub fn spine(n: &Node) -> (&Node, Vec<&Node>) {
+    let mut args = Vec::new();
+    let mut cur = n;
+    while let Node::App(f, a) = cur {
+        args.push(&**a);
+        cur = f;
+    }
+    args.reverse();
+    (cur, args)
+}
+
+impl<'a> Ex<'a> {
+    pub fn new(cx: &'a Ctx<'a>, root: &'a str) -> Self {
+        Ex { cx, root, scope: Vec::new() }
+    }
+
+    /// A reference to a declaration: a link to it if it is in the catalog.
+    pub fn name(&self, out: &mut String, name: &str) {
+        let (prefix, shown) = self.cx.split(name);
+        let ns = |out: &mut String| {
+            if !prefix.is_empty() {
+                out.push_str("<span class=\"ns\">");
+                escape_into(out, prefix);
+                out.push_str("</span>");
+            }
+        };
+        match self.cx.href(self.root, name) {
+            Some(href) => {
+                out.push_str("<a class=\"c\" href=\"");
+                escape_into(out, &href);
+                out.push_str("\" title=\"");
+                escape_into(out, name);
+                out.push_str("\">");
+                ns(out);
+                escape_into(out, shown);
+                out.push_str("</a>");
+            }
+            None => {
+                out.push_str("<span class=\"c un\" title=\"");
+                escape_into(out, name);
+                out.push_str("（カタログに宣言がない）\">");
+                ns(out);
+                escape_into(out, shown);
+                out.push_str("</span>");
+            }
+        }
+    }
+
+    fn var(&self, out: &mut String, idx: u64, name: &str) {
+        let n = self.scope.len() as u64;
+        // The name of the binder is shown. If a nearer binder has the same name, the
+        // distance is added, so that the two cannot be confused.
+        let shadowed = (0..idx.min(n)).any(|j| self.scope[(n - 1 - j) as usize] == name);
+        out.push_str("<span class=\"v\">");
+        binder_name(out, name);
+        if shadowed || idx >= n {
+            out.push_str(&format!("<sup title=\"外側へ {} 個目の束縛変数\">↑{}</sup>", idx, idx));
+        }
+        out.push_str("</span>");
+    }
+
+    pub fn binder(&mut self, out: &mut String, x: &str, k: u8, ty: &Node) {
+        let (open, close) = match k {
+            0 => ("(", ")"),
+            1 => ("{", "}"),
+            2 => ("⦃", "⦄"),
+            _ => ("[", "]"),
+        };
+        out.push_str(if k == 0 { "<span class=\"bd\">" } else { "<span class=\"bd im\">" });
+        out.push_str(open);
+        out.push_str("<span class=\"v\">");
+        binder_name(out, x);
+        out.push_str("</span> : ");
+        self.expr(out, ty, 0);
+        out.push_str(close);
+        out.push_str("</span>");
+    }
+
+    fn paren(&mut self, out: &mut String, n: &Node, min: u8) {
+        if prec(n) < min {
+            out.push('(');
+            self.expr(out, n, 0);
+            out.push(')');
+        } else {
+            self.expr(out, n, 0);
+        }
+    }
+
+    fn infix(&mut self, out: &mut String, a: &Node, sym: &str, b: &Node, p: u8, right_assoc: bool) {
+        self.paren(out, a, p + 1);
+        out.push_str(" <span class=\"op\">");
+        escape_into(out, sym);
+        out.push_str("</span> ");
+        self.paren(out, b, if right_assoc { p } else { p + 1 });
+    }
+
+    /// Something folded: in the page, shown by the switch.
+    fn folded(&mut self, out: &mut String, parts: &[&Node], lead: &str) {
+        if parts.is_empty() && lead.is_empty() {
+            return;
+        }
+        out.push_str("<span class=\"i\"> ⟨");
+        out.push_str(lead);
+        for (i, p) in parts.iter().enumerate() {
+            if i > 0 || !lead.is_empty() {
+                out.push(' ');
+            }
+            self.paren(out, p, ATOM);
+        }
+        out.push_str("⟩</span>");
+    }
+
+    fn app(&mut self, out: &mut String, n: &Node) {
+        let (head, args) = spine(n);
+        if let Node::Ref(name, ls) = head {
+            if let Some(op) = INFIX.iter().find(|o| o.0 == name && o.1 == args.len()) {
+                let k = args.len();
+                let (a, b) = if op.4 { (args[k - 1], args[k - 2]) } else { (args[k - 2], args[k - 1]) };
+                self.infix(out, a, op.2, b, op.3, op.2 == "::" || op.2 == "++");
+                let mut lead = String::new();
+                self.name(&mut lead, name);
+                lvls(&mut lead, ls);
+                self.folded(out, &args[..k - 2], &lead);
+                return;
+            }
+            let mut lead = String::new();
+            match (name.as_str(), args.len()) {
+                ("OfNat.ofNat", 3) => {
+                    self.expr(out, args[1], 0);
+                    self.name(&mut lead, name);
+                    self.folded(out, &[args[0], args[2]], &lead);
+                    return;
+                }
+                ("List.nil", 1) => {
+                    out.push_str("[]");
+                    self.name(&mut lead, name);
+                    self.folded(out, &[args[0]], &lead);
+                    return;
+                }
+                ("Prod.mk", 4) => {
+                    out.push('(');
+                    self.expr(out, args[2], 0);
+                    out.push_str(", ");
+                    self.expr(out, args[3], 0);
+                    out.push(')');
+                    self.name(&mut lead, name);
+                    self.folded(out, &[args[0], args[1]], &lead);
+                    return;
+                }
+                ("Prod", 2) => {
+                    self.infix(out, args[0], "×", args[1], 35, true);
+                    return;
+                }
+                ("not", 1) => {
+                    out.push_str("<span class=\"op\">!</span>");
+                    self.paren(out, args[0], 75);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        // Function application. Arguments the function takes implicitly are folded.
+        let kinds: &[u8] = match head {
+            Node::Ref(name, _) => self.cx.params(name),
+            _ => &[],
+        };
+        self.paren(out, head, APP);
+        for (i, a) in args.iter().enumerate() {
+            let k = kinds.get(i).copied().unwrap_or(0);
+            if k == 0 {
+                out.push(' ');
+                self.paren(out, a, ATOM);
+            } else {
+                out.push_str("<span class=\"i\"> ");
+                out.push_str(if k == 3 { "[" } else { "{" });
+                self.expr(out, a, 0);
+                out.push_str(if k == 3 { "]" } else { "}" });
+                out.push_str("</span>");
+            }
+        }
+    }
+
+    /// The chain of binders of the same kind starting at `n`: binders written, body returned.
+    fn binders<'n>(&mut self, out: &mut String, n: &'n Node, lam: bool) -> (&'n Node, usize) {
+        let mut cur = n;
+        let mut count = 0;
+        loop {
+            match cur {
+                Node::Lam { x, k, ty, body } if lam => {
+                    out.push(' ');
+                    self.binder(out, x, *k, ty);
+                    self.scope.push(x.clone());
+                    count += 1;
+                    cur = body;
+                }
+                Node::All { x, k, ty, body, .. } if !lam => {
+                    out.push(' ');
+                    self.binder(out, x, *k, ty);
+                    self.scope.push(x.clone());
+                    count += 1;
+                    cur = body;
+                }
+                _ => return (cur, count),
+            }
+        }
+    }
+
+    fn pop(&mut self, count: usize) {
+        for _ in 0..count {
+            self.scope.pop();
+        }
+    }
+
+    /// The node in one line. `min`: the precedence the context needs.
+    pub fn expr(&mut self, out: &mut String, n: &Node, min: u8) {
+        if prec(n) < min {
+            out.push('(');
+            self.expr(out, n, 0);
+            out.push(')');
+            return;
+        }
+        match n {
+            Node::Var(i, name) => self.var(out, *i, name),
+            Node::Ref(name, ls) => {
+                self.name(out, name);
+                lvls(out, ls);
+            }
+            Node::Nat(d) => {
+                out.push_str("<span class=\"lit\">");
+                escape_into(out, d);
+                out.push_str("</span>");
+            }
+            Node::Str(s) => {
+                out.push_str("<span class=\"lit\">\"");
+                for c in s.chars() {
+                    match c {
+                        '"' => out.push_str("\\&quot;"),
+                        '\\' => out.push_str("\\\\"),
+                        '\n' => out.push_str("\\n"),
+                        '\t' => out.push_str("\\t"),
+                        c => escape_into(out, c.encode_utf8(&mut [0; 4])),
+                    }
+                }
+                out.push_str("\"</span>");
+            }
+            Node::Sort(l) => {
+                out.push_str("<span class=\"kw\">");
+                match l {
+                    Lvl::Zero => out.push_str("Prop"),
+                    Lvl::Succ(z) if **z == Lvl::Zero => out.push_str("Type"),
+                    Lvl::Succ(inner) => {
+                        out.push_str("Type ");
+                        lvl(out, inner);
+                    }
+                    other => {
+                        out.push_str("Sort ");
+                        lvl(out, other);
+                    }
+                }
+                out.push_str("</span>");
+            }
+            Node::App(..) => self.app(out, n),
+            Node::Lam { .. } => {
+                out.push_str("<span class=\"kw\">fun</span>");
+                let (body, count) = self.binders(out, n, true);
+                out.push_str(" ↦ ");
+                self.expr(out, body, 0);
+                self.pop(count);
+            }
+            Node::All { .. } => {
+                out.push_str("<span class=\"kw\">∀</span>");
+                let (body, count) = self.binders(out, n, false);
+                out.push_str(", ");
+                self.expr(out, body, 0);
+                self.pop(count);
+            }
+            Node::Imp { x, a, b, .. } | Node::Fn { x, a, b, .. } => {
+                self.paren(out, a, 21);
+                out.push_str(" <span class=\"op\">→</span> ");
+                self.scope.push(x.clone());
+                self.paren(out, b, 20);
+                self.scope.pop();
+            }
+            Node::Let { x, ty, val, body, .. } => {
+                out.push_str("<span class=\"kw\">let</span> <span class=\"v\">");
+                binder_name(out, x);
+                out.push_str("</span> : ");
+                self.expr(out, ty, 0);
+                out.push_str(" := ");
+                self.expr(out, val, 0);
+                out.push_str("; ");
+                self.scope.push(x.clone());
+                self.expr(out, body, 0);
+                self.scope.pop();
+            }
+            Node::Proj(s, i, e) => {
+                self.paren(out, e, ATOM);
+                out.push_str(&format!(".<span class=\"lit\">{}</span>", i + 1));
+                out.push_str("<span class=\"i\"> ⟨");
+                self.name(out, s);
+                out.push_str(" の射影⟩</span>");
+            }
+            Node::MData(t, e) => {
+                self.expr(out, e, 0);
+                out.push_str("<span class=\"i\"> ⟨注釈 ");
+                escape_into(out, t);
+                out.push_str("⟩</span>");
+            }
+            Node::Ex { ls, x, k, ty, body } => {
+                out.push_str("<span class=\"kw\">∃</span> ");
+                self.binder(out, x, *k, ty);
+                lvls(out, ls);
+                out.push_str(", ");
+                self.scope.push(x.clone());
+                self.expr(out, body, 0);
+                self.scope.pop();
+            }
+            Node::And(a, b) => self.infix(out, a, "∧", b, 35, true),
+            Node::Or(a, b) => self.infix(out, a, "∨", b, 30, true),
+            Node::Iff(a, b) => self.infix(out, a, "↔", b, 10, false),
+            Node::Not(a) => {
+                out.push_str("<span class=\"op\">¬</span>");
+                self.paren(out, a, 40);
+            }
+            Node::Eq { ls, ty, a, b } | Node::Ne { ls, ty, a, b } => {
+                let sym = if matches!(n, Node::Eq { .. }) { "=" } else { "≠" };
+                self.infix(out, a, sym, b, 50, false);
+                out.push_str("<span class=\"i\"> ⟨型 ");
+                self.paren(out, ty, ATOM);
+                out.push_str("⟩</span>");
+                lvls(out, ls);
+            }
+            Node::Rel { op, ls, ty, inst, a, b } => {
+                let sym = match op.as_str() {
+                    "lt" => "<",
+                    "le" => "≤",
+                    "gt" => ">",
+                    _ => "≥",
+                };
+                self.infix(out, a, sym, b, 50, false);
+                out.push_str("<span class=\"i\"> ⟨型 ");
+                self.paren(out, ty, ATOM);
+                out.push_str("、順序 ");
+                self.paren(out, inst, ATOM);
+                out.push_str("⟩</span>");
+                lvls(out, ls);
+            }
+            Node::Ite { ls, ty, c, inst, t, e } => {
+                out.push_str("<span class=\"kw\">if</span> ");
+                self.expr(out, c, 0);
+                out.push_str(" <span class=\"kw\">then</span> ");
+                self.expr(out, t, 0);
+                out.push_str(" <span class=\"kw\">else</span> ");
+                self.expr(out, e, 0);
+                out.push_str("<span class=\"i\"> ⟨型 ");
+                self.paren(out, ty, ATOM);
+                out.push_str("、判定 ");
+                self.paren(out, inst, ATOM);
+                out.push_str("⟩</span>");
+                lvls(out, ls);
+            }
+            Node::Verbatim(t) => {
+                out.push_str("<span class=\"vb\" title=\"構造として読み取れない部分。原文のまま\">⟪");
+                escape_into(out, t);
+                out.push_str("⟫</span>");
+            }
+        }
+    }
+
+    /// The node over several lines: binders, premises and conjuncts each on their own.
+    pub fn flow(&mut self, out: &mut String, n: &Node, depth: usize) {
+        if depth > 10 {
+            out.push_str("<div class=\"ln\">");
+            self.expr(out, n, 0);
+            out.push_str("</div>");
+            return;
+        }
+        match n {
+            Node::Lam { .. } | Node::All { .. } => {
+                let lam = matches!(n, Node::Lam { .. });
+                out.push_str("<div class=\"ln\"><span class=\"kw\">");
+                out.push_str(if lam { "fun" } else { "∀" });
+                out.push_str("</span>");
+                let (body, count) = self.binders(out, n, lam);
+                out.push_str(if lam { " ↦" } else { "," });
+                out.push_str("</div><div class=\"ind\">");
+                self.flow(out, body, depth + 1);
+                out.push_str("</div>");
+                self.pop(count);
+            }
+            Node::Imp { x, a, b, .. } => {
+                out.push_str("<div class=\"ln hyp\">");
+                self.paren(out, a, 21);
+                out.push_str(" <span class=\"op\">→</span></div>");
+                self.scope.push(x.clone());
+                self.flow(out, b, depth + 1);
+                self.scope.pop();
+            }
+            Node::And(..) => {
+                let mut cur = n;
+                let mut first = true;
+                loop {
+                    let (item, rest) = match cur {
+                        Node::And(a, b) => (&**a, Some(&**b)),
+                        other => (other, None),
+                    };
+                    out.push_str("<div class=\"ln cj\"><span class=\"op\">");
+                    out.push_str(if first { "　" } else { "∧" });
+                    out.push_str("</span> <div class=\"cjb\">");
+                    if matches!(item, Node::All { .. } | Node::Ex { .. } | Node::Imp { .. }) {
+                        self.flow(out, item, depth + 1);
+                    } else {
+                        self.paren(out, item, 36);
+                    }
+                    out.push_str("</div></div>");
+                    first = false;
+                    match rest {
+                        Some(r) => cur = r,
+                        None => break,
+                    }
+                }
+            }
+            Node::Ex { ls, x, k, ty, body } => {
+                out.push_str("<div class=\"ln\"><span class=\"kw\">∃</span> ");
+                self.binder(out, x, *k, ty);
+                lvls(out, ls);
+                out.push_str(",</div><div class=\"ind\">");
+                self.scope.push(x.clone());
+                self.flow(out, body, depth + 1);
+                self.scope.pop();
+                out.push_str("</div>");
+            }
+            Node::Let { x, ty, val, body, .. } => {
+                out.push_str("<div class=\"ln\"><span class=\"kw\">let</span> <span class=\"v\">");
+                binder_name(out, x);
+                out.push_str("</span> : ");
+                self.expr(out, ty, 0);
+                out.push_str(" := ");
+                self.expr(out, val, 0);
+                out.push_str("</div>");
+                self.scope.push(x.clone());
+                self.flow(out, body, depth + 1);
+                self.scope.pop();
+            }
+            Node::Ite { c, t, e, .. } => {
+                out.push_str("<div class=\"ln\"><span class=\"kw\">if</span> ");
+                self.expr(out, c, 0);
+                out.push_str(" <span class=\"kw\">then</span></div><div class=\"ind\">");
+                self.flow(out, t, depth + 1);
+                out.push_str("</div><div class=\"ln\"><span class=\"kw\">else</span></div><div class=\"ind\">");
+                self.flow(out, e, depth + 1);
+                out.push_str("</div>");
+            }
+            _ => {
+                out.push_str("<div class=\"ln\">");
+                self.expr(out, n, 0);
+                out.push_str("</div>");
+            }
+        }
+    }
+}
+
+/// Number of nodes, counted up to `cap`.
+pub fn size(n: &Node, cap: usize) -> usize {
+    fn go(n: &Node, left: &mut usize) {
+        if *left == 0 {
+            return;
+        }
+        *left -= 1;
+        match n {
+            Node::Var(..) | Node::Ref(..) | Node::Nat(_) | Node::Str(_) | Node::Sort(_) | Node::Verbatim(_) => {}
+            Node::App(a, b) | Node::And(a, b) | Node::Or(a, b) | Node::Iff(a, b) => {
+                go(a, left);
+                go(b, left);
+            }
+            Node::Lam { ty: a, body: b, .. }
+            | Node::All { ty: a, body: b, .. }
+            | Node::Imp { a, b, .. }
+            | Node::Fn { a, b, .. }
+            | Node::Ex { ty: a, body: b, .. } => {
+                go(a, left);
+                go(b, left);
+            }
+            Node::Let { ty, val, body, .. } => {
+                go(ty, left);
+                go(val, left);
+                go(body, left);
+            }
+            Node::Proj(_, _, e) | Node::MData(_, e) | Node::Not(e) => go(e, left),
+            Node::Eq { ty, a, b, .. } | Node::Ne { ty, a, b, .. } => {
+                go(ty, left);
+                go(a, left);
+                go(b, left);
+            }
+            Node::Rel { ty, inst, a, b, .. } => {
+                go(ty, left);
+                go(inst, left);
+                go(a, left);
+                go(b, left);
+            }
+            Node::Ite { ty, c, inst, t, e, .. } => {
+                go(ty, left);
+                go(c, left);
+                go(inst, left);
+                go(t, left);
+                go(e, left);
+            }
+        }
+    }
+    let mut left = cap;
+    go(n, &mut left);
+    cap - left
+}

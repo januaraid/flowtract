@@ -14,9 +14,9 @@ if every order has an amount), in four situations:
   proposition is still reported as **proved**; the assumption is reported as **not
   checked**; the release does not pass and no test may be omitted. Proof and data check
   are separate results.
-* `examplesNotStored` — the same proof, but the examples are not the stored ones. The
-  proposition is still reported as **proved**; the example aspect fails; the proof gate
-  does not pass. Proof and the state of the examples are separate results.
+* `examplesNotStored` — the same proof, but the examples are not the stored ones. That is
+  reported; the proposition is proved and the proof gate passes all the same. Proof and
+  the state of the examples are separate results.
 * `noEvidence` — no proof was presented. The proposition is reported as "no evidence" —
   not as refuted and not as unknown — and the failed gate condition is named.
 -/
@@ -49,11 +49,11 @@ theorem released_obligations :
                         provenanceCurrent := true
                         artifact := .proof "proof:orders-preserved" [aNN] }] }] := by decide
 
-/-- The state of the examples and the four aspects of the proof gate, each on its own. -/
+/-- The state of the examples and the three aspects of the proof gate, each on its own. -/
 theorem released_aspects :
     released.exampleStatus = ⟨[], true⟩ ∧
-    [Aspect.examples, .consistency, .provenance, .proof].map released.aspect =
-      [true, true, true, true] ∧
+    [Aspect.consistency, .provenance, .proof].map released.aspect =
+      [true, true, true] ∧
     released.observedViolations = [] := by decide
 
 /-- The data check of the assumption — a separate result. -/
@@ -112,13 +112,15 @@ theorem proved_but_not_released :
 def examplesNotStored : Report :=
   mkReport c .proof { rel with proof := { req with examples := [] } } []
 
-theorem proved_but_examples_rejected :
-    examplesNotStored.decision = false ∧
-    examplesNotStored.obligations.map (·.conclusion) = [.proved] ∧
+/-- The result of the examples is reported on its own: the examples are not the stored
+ones, and the proof gate passes all the same with every proposition proved. -/
+theorem examples_reported_apart :
     examplesNotStored.exampleStatus.stored = false ∧
-    [Aspect.examples, .consistency, .provenance, .proof].map examplesNotStored.aspect =
-      [false, true, true, true] ∧
-    examplesNotStored.failed = [.examples] := by decide
+    examplesNotStored.decision = true ∧
+    examplesNotStored.obligations.map (·.conclusion) = [.proved] ∧
+    [Aspect.consistency, .provenance, .proof].map examplesNotStored.aspect =
+      [true, true, true] ∧
+    examplesNotStored.failed = [] := by decide
 
 /-! ### No proof presented -/
 

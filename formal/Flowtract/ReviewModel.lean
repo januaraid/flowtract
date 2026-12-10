@@ -26,7 +26,8 @@ Theorems:
 * when the gate passes, what the view shows as a proposition with its assumptions is what
   was proved (`shown_is_proved`);
 * the state of the examples shown (`statusOf`) is "none rejected, stored" exactly when
-  the example condition of the gate holds (`status_ready_iff`);
+  the check of the examples passes (`status_ready_iff`); it is shown apart from the
+  proof and is no condition of the proof gate;
 * a counterexample is shown only if it was validated against the generated goal under the
   stated assumptions (`refutation_sound`), and every validated one is shown
   (`refutation_complete`).
@@ -236,17 +237,12 @@ def statusOf (c : Checkers) (r : Request) : Status :=
   { rejected := rejectedExamples c r
     stored := c.exampleStore r.spec.reqRevision r.spec.target == some r.examples }
 
-/-- The state shows "none rejected, stored" exactly when the example condition of the
-gate holds. -/
+/-- The state shows "none rejected, stored" exactly when the check of the examples
+passes. -/
 theorem status_ready_iff (c : Checkers) (r : Request) :
     statusOf c r = ⟨[], true⟩ ↔ ExamplesValid c r := by
   simp only [statusOf, Status.mk.injEq, beq_iff_eq, ExamplesValid, rejectedExamples,
     rejected_eq_nil_iff]
-
-/-- A passing gate is never shown with a rejected example. -/
-theorem gate_status (c : Checkers) (g : Request → Bool) (hg : GateSound c g) (r : Request)
-    (h : g r = true) : statusOf c r = ⟨[], true⟩ :=
-  (status_ready_iff c r).2 (hg r h).examples
 
 /-! ## Counterexamples (REQ-11) -/
 

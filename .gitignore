@@ -17,3 +17,6 @@ formal/.lake/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Generated requirement catalog (flowtract docs); not tracked
+/out/

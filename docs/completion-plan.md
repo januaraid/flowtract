@@ -1821,3 +1821,16 @@ DELTA モードの必須命題集合は、基準版の要件集合と現行の�
   - 例の不一致を証明ゲートの成立条件から外すことは、**未実施**。ゲート・報告・例・要件対応表にまたがる形式仕様の変更であり、今回の成果物（設計書）の範囲に含めず、ビューワー実装の最初の手順でほかの仕様修正とまとめて行う提案とした（`docs/viewer-design.md` §10.2 S-1）。先に実施すべき場合は指示が必要。
 - ビューワーの詳細設計: `docs/viewer-design.md`（設計レビュー待ち・未承認）。抽出方式は、リポジトリ外の試作で現行ツールチェーン上の成立を確認した（試作コードはコミットしていない）。
 - 未着手（指示どおり）: ビューワー本体、Rust 検証エンジン、G1 以降。
+
+---
+
+## 26. ビューワー設計レビュー（V-RV-01〜05）への対応と最初の実装（2026-12-10）
+- `807469a` の設計レビューで基本設計は合格、V-RV-01〜05 の反映と実装の指示を受けた（記録は `docs/approvals.md`。形式仕様の意味的妥当性の承認ではない）。現行の設計は `docs/viewer-design.md`。
+- **V-RV-01**: 形式仕様の実行可能な純粋関数は Lean の定義そのものを実行する。Lean の生成器（`formal/Generator`、実行ファイル `flowtract-model`）が表示モデルを構築して JSON で渡し、Rust（`crates/flowtract-core`・`flowtract-cli`）が CLI・入出力・HTML を担当する。この原則を `CLAUDE.md` に記録した。不要になった Rust 証明義務 6 件（`OBL-VIEW-001`、`OBL-CAT-001〜004`、`OBL-REACH-001`）を削除し、残りは 63 件（すべて open）。実測で表示モデルの構築が 539 秒かかったため、Rust へ移さず Lean 側をハッシュ表と `@[csimp] reach_eq_impl` で 2.1 秒にした（等価性は定理）。
+- **V-RV-02**: S-1〜S-6 を形式仕様に入れた（`Term.lean`、`Catalog.lean`、`Extract.lean`、`Gate.lean`、`Report.lean` ほか）。前節で未実施としていた「例の不一致を証明ゲートの成立条件から外す」を実施した。完全な形式はトークン列で、項が一意に定まることを定理にした（`Tm.tokens_injective`）。
+- **V-RV-03**: 内容の識別子は docstring と書き方を含まない。書き方だけの変更は別に示す。補助宣言の折りたたみは表示だけ。外部ライブラリの宣言の識別子は内容と Lean の版を含む。原文と `.olean` の対応を Lake のハッシュで確認する。依存を確認できないものは影響未確認。
+- **V-RV-04**: 一覧、検索、要件・モジュール・差分・表示できなかったもののページ。題名は Lean 側（`Traceability.Entry.title`）。docstring は安全な Markdown。
+- **V-RV-05**: `flowtract.toml` を採用。隔離は未実装のため、製品コマンド `flowtract docs` は実行を拒否する。Flowtract 自身の画面確認は開発用の `flowtract-dev` で行った。
+- 検証: 形式仕様の変更をまとめて `bash formal/scripts/verify.sh phase` を 1 回実行し、合格（終了コード 0。出力は `evidence/verify-phase.txt`）。その後の変更は形式仕様の外（生成器、Rust、マニフェスト、文書）だけで、段階検証は繰り返していない。生成器と Rust は証明の対象ではない。
+- Flowtract 自身のカタログ: `out/catalog/index.html`（Git の管理外）。機械検査 `scripts/check_catalog.py` に合格。結果と未解決事項（VU-1〜10）は `docs/viewer-design.md` §7・§8。
+- 次の関門: オーナーによる画面レビュー。未着手（指示どおり）: G1 以降の GoogleSQL 対応、検証エンジン本体。

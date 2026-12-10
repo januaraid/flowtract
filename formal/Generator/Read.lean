@@ -1,0 +1,473 @@
+import Lean
+import Lake
+import Flowtract.Extract
+import Generator.Sha256
+
+/-!
+# Reading a Lean environment
+
+Gives, for every declaration of the modules the catalog is about, the `Decl` of
+`Flowtract.Extract`: the elaborated type and body as `Tm`, kind, documentation comment,
+source text, content identity. Every converted expression is rebuilt from its `Tm` and
+compared with the original (`roundTrip`); a declaration that fails is reported and gets
+no structure.
+-/
+
+open Lean Meta
+open Flowtract.Catalog
+
+namespace Generator
+
+structure St where
+  /-- The Lean name each text stands for; needed to rebuild expressions. -/
+  names : Std.HashMap String Name := {}
+  problems : Array Problem := #[]
+  /-- The axioms each constant depends on, as far as computed. -/
+  axioms : Std.HashMap Name NameSet := {}
+
+abbrev ConvM := StateRefT St MetaM
+
+def problem (kind subject detail : String) : ConvM Unit :=
+  modify fun s => { s with problems := s.problems.push ⟨kind, subject, detail⟩ }
+
+/-- The text of a name. Two different names with the same text are reported. -/
+def nameStr (n : Name) : ConvM String := do
+  let s := n.toString (escape := true)
+  match (← get).names[s]? with
+  | some m => if m != n then problem "name-clash" s "two different Lean names have this text"
+  | none => modify fun st => { st with names := st.names.insert s n }
+  return s
+
+partial def lvl : Level → ConvM Lvl
+  | .zero => pure .zero
+  | .succ l => return .succ (← lvl l)
+  | .max a b => return .max (← lvl a) (← lvl b)
+  | .imax a b => return .imax (← lvl a) (← lvl b)
+  | .param n => return .param (← nameStr n)
+  | .mvar id => pure (.other s!"?{id.name}")
+
+def bk : BinderInfo → BinderKind
+  | .default => .default
+  | .implicit => .implicit
+  | .strictImplicit => .strictImplicit
+  | .instImplicit => .instImplicit
+
+def mdataText (d : MData) : String := toString (format d)
+
+/-- The `Tm` of an expression. Binders are entered, so that the type of a domain can be
+asked for; a bound variable is its distance to its binder. -/
+partial def conv (stack : Array (FVarId × String)) (e : Expr) : ConvM Tm := do
+  match e with
+  | .bvar i => pure (.other s!"loose bound variable {i}")
+  | .fvar id =>
+    match stack.findIdx? (·.1 == id) with
+    | some i => pure (.var (stack.size - 1 - i) stack[i]!.2)
+    | none => pure (.other "free variable")
+  | .mvar id => pure (.other s!"metavariable {id.name}")
+  | .sort l => return .sort (← lvl l)
+  | .const n ls => return .const (← nameStr n) (← ls.mapM lvl)
+  | .app f a => return .app (← conv stack f) (← conv stack a)
+  | .lit (.natVal n) => pure (.lit (.nat n))
+  | .lit (.strVal s) => pure (.lit (.str s))
+  | .mdata d b => return .mdata (mdataText d) (← conv stack b)
+  | .proj s i b => return .proj (← nameStr s) i (← conv stack b)
+  | .lam n ty b bi => do
+    let ty' ← conv stack ty
+    let x ← nameStr n
+    withLocalDecl n bi ty fun fv => do
+      return .lam x (bk bi) ty' (← conv (stack.push (fv.fvarId!, x)) (b.instantiate1 fv))
+  | .forallE n ty b bi => do
+    let ty' ← conv stack ty
+    let x ← nameStr n
+    let p ← try isProp ty catch _ => do
+      problem "typing" x "whether the domain of this binder is a proposition could not be determined"
+      pure false
+    withLocalDecl n bi ty fun fv => do
+      return .all x (bk bi) p ty' (← conv (stack.push (fv.fvarId!, x)) (b.instantiate1 fv))
+  | .letE n ty v b nd => do
+    let ty' ← conv stack ty
+    let v' ← conv stack v
+    let x ← nameStr n
+    withLetDecl n ty v fun fv => do
+      return .bind x ty' v' (← conv (stack.push (fv.fvarId!, x)) (b.instantiate1 fv)) nd
+
+/-! ## Axioms
+
+The axioms a constant depends on, following the same constants as Lean's
+`#print axioms` (`Lean.collectAxioms`): type and body, and for an inductive type its
+constructors. Every constant is visited once for the whole catalog. -/
+
+partial def axiomsOf (env : Environment) (n : Name) : ConvM NameSet := do
+  if let some s := (← get).axioms[n]? then return s
+  modify fun st => { st with axioms := st.axioms.insert n {} }
+  let ofExpr (e : Expr) (acc : NameSet) : ConvM NameSet :=
+    e.getUsedConstants.foldlM (fun a c => return a.union (← axiomsOf env c)) acc
+  let s ← match env.find? n with
+    | some (.axiomInfo v) => ofExpr v.type (NameSet.empty.insert n)
+    | some (.defnInfo v) => do ofExpr v.value (← ofExpr v.type {})
+    | some (.thmInfo v) => do ofExpr v.value (← ofExpr v.type {})
+    | some (.opaqueInfo v) => do ofExpr v.value (← ofExpr v.type {})
+    | some (.quotInfo _) => pure {}
+    | some (.ctorInfo v) => ofExpr v.type {}
+    | some (.recInfo v) => ofExpr v.type {}
+    | some (.inductInfo v) => do
+      v.ctors.foldlM (fun a c => return a.union (← axiomsOf env c)) (← ofExpr v.type {})
+    | none => pure {}
+  modify fun st => { st with axioms := st.axioms.insert n s }
+  return s
+
+/-! ## Rebuilding the expression -/
+
+def unbk : BinderKind → BinderInfo
+  | .default => .default
+  | .implicit => .implicit
+  | .strictImplicit => .strictImplicit
+  | .instImplicit => .instImplicit
+
+partial def unlvl (names : Std.HashMap String Name) : Lvl → Option Level
+  | .zero => some .zero
+  | .succ l => do return .succ (← unlvl names l)
+  | .max a b => do return .max (← unlvl names a) (← unlvl names b)
+  | .imax a b => do return .imax (← unlvl names a) (← unlvl names b)
+  | .param n => do return .param (← names[n]?)
+  | .other _ => none
+
+def annotation (text : String) : MData := KVMap.empty.insert `text (.ofString text)
+
+partial def back (names : Std.HashMap String Name) : Tm → Option Expr
+  | .var i _ => some (.bvar i)
+  | .const n ls => do return .const (← names[n]?) (← ls.mapM (unlvl names))
+  | .lit (.nat n) => some (.lit (.natVal n))
+  | .lit (.str s) => some (.lit (.strVal s))
+  | .sort l => do return .sort (← unlvl names l)
+  | .app f a => do return .app (← back names f) (← back names a)
+  | .lam x k ty b => do return .lam (← names[x]?) (← back names ty) (← back names b) (unbk k)
+  | .all x k _ ty b => do
+    return .forallE (← names[x]?) (← back names ty) (← back names b) (unbk k)
+  | .bind x ty v b nd => do
+    return .letE (← names[x]?) (← back names ty) (← back names v) (← back names b) nd
+  | .proj s i e => do return .proj (← names[s]?) i (← back names e)
+  | .mdata t e => do return .mdata (annotation t) (← back names e)
+  | .other _ => none
+
+/-- The original with the content of every annotation replaced by its text — the text
+the `Tm` carries. Nothing else is changed. -/
+partial def annotationsAsText (e : Expr) : Expr :=
+  e.replace fun
+    | .mdata d b => some (.mdata (annotation (mdataText d)) (annotationsAsText b))
+    | _ => none
+
+/-- Convert, rebuild, compare. `none`: the `Tm` does not give back the expression. -/
+def convChecked (subject what : String) (e : Expr) : ConvM (Option Tm) := do
+  let t ← try conv #[] e catch ex => do
+    problem "conversion" subject s!"{what}: {← ex.toMessageData.toString}"
+    return none
+  match back (← get).names t with
+  | some e' =>
+    if e'.equal (annotationsAsText e) then return some t
+    problem "round-trip" subject s!"{what}: the expression rebuilt from the extracted term differs from the original"
+    return none
+  | none =>
+    problem "round-trip" subject s!"{what}: the extracted term contains a construct that cannot be rebuilt"
+    return none
+
+/-! ## Content identity -/
+
+def tokBytes (acc : ByteArray) : Tok → ByteArray
+  | .sym s => (acc.push 1).append s.toUTF8 |>.push 0
+  | .str s => ((acc.push 2).append (toString s.utf8ByteSize).toUTF8 |>.push 58).append s.toUTF8
+  | .nat n => (acc.push 3).append (toString n).toUTF8 |>.push 0
+
+def kindWord : DeclKind → String
+  | .thm => "theorem" | .defn => "definition" | .ind => "inductive" | .struct => "structure"
+  | .ctor => "constructor" | .ax => "axiom" | .opaque => "opaque" | .recursor => "recursor"
+  | .quot => "quotient"
+
+/-- Content identity: name, kind, type, body, members — and for a declaration outside
+the catalog, the identity of the library it comes from. Not source text, not
+documentation. -/
+def digestOf (e : Entry) (origin : Option String) : String :=
+  let toks : List Tok :=
+    [.sym "declaration", .str e.name, .sym (kindWord e.kind)] ++ e.type.tokens ++
+    (match e.value with
+      | some v => .sym "body" :: v.tokens
+      | none => [.sym "no-body"]) ++
+    (.sym "members" :: e.members.map .str) ++
+    (match origin with
+      | some o => [.sym "library", .str o]
+      | none => [])
+  "sha256:" ++ Sha256.hex (toks.foldl tokBytes ByteArray.empty)
+
+/-! ## Declarations -/
+
+def kindOf (env : Environment) : ConstantInfo → DeclKind
+  | .thmInfo _ => .thm
+  | .defnInfo _ => .defn
+  | .inductInfo v => if isStructure env v.name then .struct else .ind
+  | .ctorInfo _ => .ctor
+  | .axiomInfo _ => .ax
+  | .opaqueInfo _ => .opaque
+  | .recInfo _ => .recursor
+  | .quotInfo _ => .quot
+
+def attributesOf (env : Environment) (ci : ConstantInfo) : List (String × String) :=
+  let n := ci.name
+  (match getReducibilityStatusCore env n with
+    | .reducible => [("reducibility", "reducible")]
+    | .irreducible => [("reducibility", "irreducible")]
+    | _ => []) ++
+  (if isPrivateName n then [("visibility", "private")] else []) ++
+  (if isProtected env n then [("visibility", "protected")] else []) ++
+  (if isNoncomputable env n then [("computation", "noncomputable")] else []) ++
+  (match ci with
+    | .defnInfo v => if v.safety == .partial then [("safety", "partial")] else []
+    | .opaqueInfo _ => [("body", "not unfolded by the kernel")]
+    | _ => [])
+
+structure Source where
+  /-- Lines of every source file found, by module. -/
+  files : Std.HashMap Name (Array String) := {}
+
+/-- Lines `a`..`b` (from 1, inclusive) of the module's file. -/
+def Source.slice (s : Source) (m : Name) (a b : Nat) : Option String := do
+  let ls ← s.files[m]?
+  if a = 0 || b < a || b > ls.size then none
+  else some ("\n".intercalate (ls.extract (a - 1) b).toList)
+
+structure Target where
+  env : Environment
+  /-- The modules the catalog is about. -/
+  modules : Std.HashSet Name
+  source : Source
+  /-- What a declaration from outside is identified with, besides its type. -/
+  origin : String
+
+def moduleOf (env : Environment) (n : Name) : Option Name :=
+  (env.getModuleIdxFor? n).map fun i => env.header.moduleNames[i.toNat]!
+
+/-- The declaration a generated one belongs to: the nearest prefix of its name that is a
+declaration with a recorded position. -/
+partial def parentOf (hasRange : Name → Bool) (env : Environment) : Name → Option Name
+  | .str p _ => if p.isAnonymous then none
+      else if env.contains p && hasRange p then some p else parentOf hasRange env p
+  | .num p _ => if p.isAnonymous then none
+      else if env.contains p && hasRange p then some p else parentOf hasRange env p
+  | .anonymous => none
+
+def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option Decl) := do
+  let env := t.env
+  let n := ci.name
+  let name ← nameStr n
+  let some type ← convChecked name "type" ci.type | return none
+  let value ← if external then pure none else
+    match ci with
+    | .defnInfo v => do
+      let some b ← convChecked name "body" v.value | return none
+      pure (some b)
+    | _ => pure none
+  let members ← match ci with
+    | .inductInfo v => v.ctors.mapM nameStr
+    | _ => pure []
+  let ranges ← findDeclarationRanges? n
+  let lines := ranges.map fun r => (r.range.pos.line, r.range.endPos.line)
+  let m := (moduleOf env n).getD .anonymous
+  let source := if external then none else
+    lines.bind fun (a, b) => t.source.slice m a b
+  -- Generated for another declaration: no position of its own, or the position of a
+  -- declaration whose name is a prefix of its name.
+  let rangeOf := fun (x : Name) =>
+    ((declRangeExt.find? (level := .exported) env x).orElse fun _ =>
+      declRangeExt.find? (level := .server) env x).map fun r =>
+        (r.range.pos.line, r.range.pos.column, r.range.endPos.line, r.range.endPos.column)
+  let own := rangeOf n
+  let candidate := (parentOf (fun x => (rangeOf x).isSome) env n).orElse fun _ =>
+    (privateToUserName? n).bind fun u => parentOf (fun x => (rangeOf x).isSome) env u
+  let parent ← match candidate with
+    | some p => if own.isNone || own == rangeOf p then pure (some (← nameStr p)) else pure none
+    | none => pure none
+  let axioms ← if external then pure [] else
+    match ci with
+    | .thmInfo _ => do
+      let as ← axiomsOf env n
+      (as.toArray.qsort Name.lt).toList.mapM nameStr
+    | _ => pure []
+  let entry : Entry :=
+    { name, kind := kindOf env ci, source, doc := ← findDocString? env n, type, value, members
+      attributes := attributesOf env ci }
+  return some
+    { entry, digest := digestOf entry (if external then some t.origin else none)
+      module := m.toString, lines, external, parent, axioms }
+
+/-! ## Modules -/
+
+def readModule (t : Target) (m : Name) : Flowtract.Catalog.Module :=
+  let idx := t.env.header.moduleNames.idxOf? m
+  let imports := match idx with
+    | some i => (t.env.header.moduleData[i]!.imports.map (·.module.toString)).toList
+    | none => []
+  let docs := match getModuleDoc? t.env m with
+    | some ds => (ds.map (·.doc)).toList
+    | none => []
+  -- relative to the source directory: the same on every machine
+  let file := if t.source.files.contains m then
+      some ("/".intercalate (m.components.map (·.toString)) ++ ".lean") else none
+  { name := m.toString, file, docs, imports }
+
+/-! ## The requirement index
+
+A constant whose value is a list literal of structure instances. Read from the value as
+it is written: local definitions (which Lean introduces for long lists) are substituted,
+nothing else is evaluated. Fields: `id` and `title` (text), a list of names
+(the statements), every other text field is an attribute. -/
+
+partial def litName : Expr → Option Name
+  | .const ``Lean.Name.anonymous _ => some .anonymous
+  | .app (.app (.const ``Lean.Name.mkStr _) p) (.lit (.strVal s)) => do
+    return .str (← litName p) s
+  | .app (.app (.const ``Lean.Name.mkNum _) p) (.lit (.natVal i)) => do
+    return .num (← litName p) i
+  | e =>
+    let f := e.getAppFn
+    let args := e.getAppArgs
+    if f.isConstOf ``Lean.Name.mkSimple || f.isConstOf ``Lean.Name.mkStr1 ||
+        f.isConstOf ``Lean.Name.mkStr2 || f.isConstOf ``Lean.Name.mkStr3 ||
+        f.isConstOf ``Lean.Name.mkStr4 || f.isConstOf ``Lean.Name.mkStr5 ||
+        f.isConstOf ``Lean.Name.mkStr6 || f.isConstOf ``Lean.Name.mkStr7 ||
+        f.isConstOf ``Lean.Name.mkStr8 then
+      args.foldlM (init := Name.anonymous) fun acc a =>
+        match a with
+        | .lit (.strVal s) => some (.str acc s)
+        | _ => none
+    else none
+
+partial def litList (e : Expr) : Option (List Expr) :=
+  match e with
+  | .letE _ _ v b _ => litList (b.instantiate1 v)
+  | .mdata _ b => litList b
+  | _ =>
+  let f := e.getAppFn
+  let args := e.getAppArgs
+  if f.isConstOf ``List.nil then some []
+  else if f.isConstOf ``List.cons && args.size == 3 then do
+    return args[1]! :: (← litList args[2]!)
+  else none
+
+def readIndex (env : Environment) (constant : Name) (group : String) :
+    ConvM (Except String (List IndexItem)) := do
+  let some ci := env.find? constant | return .error s!"index {constant}: no such constant"
+  let some value := ci.value? | return .error s!"index {constant}: the constant has no value"
+  let some rows := litList value | return .error s!"index {constant}: the value is not a list literal"
+  let mut out : Array IndexItem := #[]
+  for row in rows do
+    let f := row.getAppFn
+    let args := row.getAppArgs
+    let some ctor := f.constName? | return .error s!"index {constant}: an element is not a structure instance"
+    let some (.ctorInfo cv) := env.find? ctor
+      | return .error s!"index {constant}: an element is not a structure instance"
+    let some info := getStructureInfo? env cv.induct
+      | return .error s!"index {constant}: {cv.induct} is not a structure"
+    let fields := info.fieldNames
+    let vals := args.extract cv.numParams args.size
+    if vals.size != fields.size then
+      return .error s!"index {constant}: an element is not fully applied"
+    let mut id : Option String := none
+    let mut title := ""
+    let mut attrs : Array (String × String) := #[]
+    let mut stmts : Option (List String) := none
+    for i in [0:fields.size] do
+      let fname := fields[i]!.toString
+      match vals[i]! with
+      | .lit (.strVal s) =>
+        if fname == "id" then id := some s
+        else if fname == "title" then title := s
+        else attrs := attrs.push (fname, s)
+      | v =>
+        match litList v with
+        | some es =>
+          let mut ns : Array String := #[]
+          for e in es do
+            let some n := litName e
+              | return .error s!"index {constant}: field {fname} is not a list of names"
+            ns := ns.push (← nameStr n)
+          stmts := some ns.toList
+        | none => return .error s!"index {constant}: field {fname} cannot be read"
+    let some i := id | return .error s!"index {constant}: an element has no field `id`"
+    let some s := stmts | return .error s!"index {constant}: an element has no list of statements"
+    out := out.push { id := i, title, group, attributes := attrs.toList, statements := s }
+  return .ok out.toList
+
+/-! ## Source files and their correspondence to the compiled modules -/
+
+/-- Reads the source of a module and checks it against the record the build tool left
+next to the compiled module: the hash of the source file it compiled. -/
+def readSource (srcRoot libRoot : System.FilePath) (m : Name) :
+    IO (Option (Array String) × Option Problem) := do
+  let file := modToFilePath srcRoot m "lean"
+  if !(← file.pathExists) then
+    return (none, some ⟨"source-missing", m.toString, s!"no source file {file}"⟩)
+  let text ← IO.FS.readFile file
+  let lines := (text.replace "\r\n" "\n").splitOn "\n" |>.toArray
+  let trace := modToFilePath libRoot m "trace"
+  let unconfirmed (why : String) : Option Problem :=
+    some ⟨"source-unconfirmed", m.toString,
+      s!"the source text shown could not be confirmed to be the one that was compiled: {why}"⟩
+  if !(← trace.pathExists) then return (some lines, unconfirmed "no build record")
+  let recorded ← IO.FS.readFile trace
+  let h ← Lake.computeTextFileHash file
+  if (recorded.splitOn s!"\"{h}\"").length > 1 then return (some lines, none)
+  return (some lines, unconfirmed "the build record does not name the hash of this file")
+
+/-! ## The whole extraction -/
+
+structure Request where
+  roots : List Name
+  indexes : List (Name × String)
+  srcRoot : System.FilePath
+  libRoot : System.FilePath
+
+def underRoot (roots : List Name) (m : Name) : Bool := roots.any fun r => r.isPrefixOf m
+
+def extract (env : Environment) (req : Request) :
+    ConvM (Except String Extraction) := do
+  let mods := env.header.moduleNames.filter (underRoot req.roots)
+  let mut source : Source := {}
+  for m in mods do
+    let (ls, p) ← readSource req.srcRoot req.libRoot m
+    if let some ls := ls then source := { files := source.files.insert m ls }
+    if let some p := p then modify fun s => { s with problems := s.problems.push p }
+  let target : Target :=
+    { env, modules := Std.HashSet.ofList mods.toList, source
+      origin := s!"Lean {Lean.versionString}" }
+  -- declarations of the modules, in the order of module and position
+  let mut own : Array ConstantInfo := #[]
+  for (n, ci) in env.constants.map₁.toList do
+    if let some m := moduleOf env n then
+      if target.modules.contains m then own := own.push ci
+  let sorted := own.qsort fun a b => a.name.toString < b.name.toString
+  let mut decls : Array Decl := #[]
+  let mut seen : Std.HashSet String := {}
+  for ci in sorted do
+    if let some d ← readDecl target ci false then
+      decls := decls.push d
+      seen := seen.insert d.entry.name
+  -- declarations referred to from outside: leaves
+  let mut wanted : Std.HashSet String := {}
+  for d in decls do
+    for r in d.entry.refs do
+      if !seen.contains r then wanted := wanted.insert r
+  let names := (← get).names
+  for r in wanted.toArray.qsort (· < ·) do
+    let some n := names[r]? | continue
+    let some ci := env.find? n | continue
+    if let some d ← readDecl target ci true then decls := decls.push d
+  -- the index
+  let mut index : List IndexItem := []
+  for (c, g) in req.indexes do
+    match ← readIndex env c g with
+    | .ok items => index := index ++ items
+    | .error e => return .error e
+  let modules := (mods.qsort fun a b => a.toString < b.toString).toList.map
+    (readModule target)
+  return .ok { modules, decls := decls.toList, index, problems := (← get).problems.toList }
+
+end Generator

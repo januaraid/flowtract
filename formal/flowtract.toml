@@ -1,0 +1,20 @@
+# What the requirement catalog of this Lean project is about (flowtract docs).
+[catalog]
+roots = ["Flowtract"]
+lib = ".lake/build/lib/lean"
+src = "."
+
+[[catalog.index]]
+constant = "Flowtract.Traceability.requirements"
+group = "requirements"
+title = "要件（docs/requirements.md の REQ）"
+
+[[catalog.index]]
+constant = "Flowtract.Traceability.findings"
+group = "findings"
+title = "レビュー指摘（一般定理で排除したもの）"
+
+[[catalog.index]]
+constant = "Flowtract.Traceability.gaps"
+group = "gaps"
+title = "接続の欠落（定理で閉じたもの）"

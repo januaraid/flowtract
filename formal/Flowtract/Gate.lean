@@ -20,8 +20,7 @@ import Flowtract.Repository
   elaboration (`resolve`, `lib`), scope-factoring certificates, data checks.
 
 ## Proof gate (`GateValid`)
-well-formed spec; the **examples** given with the requirement are the stored ones and
-every one checks (REQ-01; examples are optional; `Flowtract.Authoring`); every evidence
+well-formed spec; every evidence
 item carries the **provenance** of the run it is
 presented in (REQ-14, REQ-44); **current version** closure checked and bound,
 execution mode supported (RV-09, RV-15); required set = active requirement set / delta
@@ -333,8 +332,11 @@ structure Request where
 
 /-! ### Examples (REQ-01)
 
-The examples given with a requirement must be the ones stored with the requirement
-revision, and every one of them must be what it claims to be. -/
+Examples are an optional aid for people reviewing a requirement. They are **checked** —
+each must be what it claims to be, and they must be the ones stored with the
+requirement revision (`examplesOk`) — and the result of that check is reported on its
+own. It is **not a condition of the proof gate**: a requirement is proved or not
+whatever examples accompany it (`gate_ignores_examples`). -/
 
 /-- The example is for a required proposition, and its proof artifact is accepted by the
 example checker for that proposition's statement and stated assumptions, and audited. -/
@@ -720,7 +722,7 @@ theorem requirementVerdict_supported (c : Checkers) (r : Request) (p : PropSpec)
 
 def gate (c : Checkers) (r : Request) : Bool :=
   decide r.spec.WellFormed && r.spec.target == r.target &&
-    (!r.spec.propositions.isEmpty || r.spec.mode != .full) && examplesOk c r &&
+    (!r.spec.propositions.isEmpty || r.spec.mode != .full) &&
     bindingsOk r && versionOk c r.spec.target r.impl.version r.closureOrder &&
     supportOk c r && requirementsOk c r && typesOk c r && obligationsOk c r &&
     preservationOk c r && conformanceOk c r
@@ -729,8 +731,6 @@ structure GateValid (c : Checkers) (r : Request) : Prop where
   wellFormed : r.spec.WellFormed
   target : r.spec.target = r.target
   nonempty : r.spec.propositions ≠ [] ∨ r.spec.mode ≠ .full
-  /-- The examples are the stored ones and every one checks (REQ-01). -/
-  examples : ExamplesValid c r
   bindings : BindingsValid r
   version : VersionValid c r.spec.target r.impl.version r.closureOrder
   /-- The whole closure resolves, lowers and is well typed (all modes). -/
@@ -746,14 +746,14 @@ structure GateValid (c : Checkers) (r : Request) : Prop where
 theorem gate_iff (c : Checkers) (r : Request) : gate c r = true ↔ GateValid c r := by
   simp only [gate, obligationsOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
     Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, bne_iff_ne, ne_eq,
-    examplesOk_iff, bindingsOk_iff, versionOk_iff, supportOk_iff, requirementsOk_iff,
+    bindingsOk_iff, versionOk_iff, supportOk_iff, requirementsOk_iff,
     typesOk_iff,
     preservationOk_iff, conformanceOk_iff, List.all_eq_true, provedNoConflict_iff]
   constructor
-  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, ht⟩, hne⟩, hnl⟩, hbd⟩, hv⟩, hsp⟩, hrq⟩, hty⟩, hob⟩, hpr⟩, hcf⟩
-    exact ⟨hwf, ht, hne, hnl, hbd, hv, hsp, hrq, hty, hob, hpr, hcf⟩
+  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, ht⟩, hne⟩, hbd⟩, hv⟩, hsp⟩, hrq⟩, hty⟩, hob⟩, hpr⟩, hcf⟩
+    exact ⟨hwf, ht, hne, hbd, hv, hsp, hrq, hty, hob, hpr, hcf⟩
   · intro hv
-    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.nonempty⟩, hv.examples⟩, hv.bindings⟩,
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.nonempty⟩, hv.bindings⟩,
       hv.version⟩, hv.support⟩, hv.requirements⟩, hv.types⟩, hv.obligations⟩, hv.preservation⟩,
       hv.conformance⟩
 

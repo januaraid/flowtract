@@ -38,11 +38,12 @@ What the report keeps apart:
 * **Tests** — `tests`: for every test proposed for omission whether it may be omitted, or
   what prevents it; `Report.remainingTests` are the tests that must still run.
 * **Examples** — `exampleStatus`: the examples that are not what they claim to be, and
-  whether the examples are the stored ones.
+  whether the examples are the stored ones. A result of its own: it is not a condition
+  of the proof gate and not one of its aspects (`mkReport_examples_independent`).
 * **Aspects** — the conditions of the proof gate grouped by what they are about
-  (`Aspect`): the examples of the requirement, consistency of requirement and implementation,
+  (`Aspect`): consistency of requirement and implementation,
   provenance of the evidence, formal proof. Each is read on its own (`Report.aspect`); the
-  proof gate passes exactly when all four hold (`mkReport_proofGate_aspects`).
+  proof gate passes exactly when all three hold (`mkReport_proofGate_aspects`).
 * **Counterexamples and violations** — kept apart: `refutations` are counterexamples of the
   **formal model** (never shown as realizable in the real environment, never as minimal,
   with the target table but without a diagnosis of the faulty node);
@@ -51,8 +52,7 @@ What the report keeps apart:
   obligation.
 
 **What a passing report means.** The technical conditions Flowtract can decide hold:
-the stated propositions are proved for the identified implementation, the examples
-check, the evidence belongs to the run, and — for the release gate — the stated
+the stated propositions are proved for the identified implementation, the evidence belongs to the run, and — for the release gate — the stated
 assumptions were confirmed on the identified data. It does **not** mean that the
 requirement is the right one, that its formalization is faithful, that anyone reviewed or
 approved it, or that an organization has decided to release. Those are decided by people
@@ -70,7 +70,6 @@ inductive GateCondition where
   | wellFormed
   | target
   | nonempty
-  | examples
   | bindings
   | version
   | support
@@ -85,7 +84,7 @@ inductive GateCondition where
 def gateConditions (c : Checkers) (r : Request) : List (GateCondition × Bool) :=
   [(.wellFormed, decide r.spec.WellFormed), (.target, r.spec.target == r.target),
    (.nonempty, !r.spec.propositions.isEmpty || r.spec.mode != .full),
-   (.examples, examplesOk c r), (.bindings, bindingsOk r),
+   (.bindings, bindingsOk r),
    (.version, versionOk c r.spec.target r.impl.version r.closureOrder),
    (.support, supportOk c r), (.requirements, requirementsOk c r), (.types, typesOk c r),
    (.obligations, obligationsOk c r), (.preservation, preservationOk c r),
@@ -115,13 +114,10 @@ theorem releaseGate_eq_conditions (c : Checkers) (rr : ReleaseRequest) :
 
 /-! ### Aspects of the proof gate
 
-The conditions of the proof gate are about four different things. The report shows each
+The conditions of the proof gate are about three different things. The report shows each
 on its own; none is folded into another. -/
 
 inductive Aspect where
-  /-- The examples given with the requirement are the stored ones and every one is what
-  it claims to be. -/
-  | examples
   /-- Requirement and implementation fit together: well-formed specification for this
   target, checked closure with a supported configuration inside the formalized fragment,
   required set matching the requirement repository, statements typed against the target,
@@ -136,7 +132,6 @@ inductive Aspect where
   deriving DecidableEq, Repr
 
 def GateCondition.aspect : GateCondition → Aspect
-  | .examples => .examples
   | .bindings => .provenance
   | .obligations | .preservation => .proof
   | .wellFormed | .target | .nonempty | .version | .support | .requirements | .types
@@ -880,7 +875,6 @@ theorem mkReport_decision (c : Checkers) (sel : GateSelection) (rr : ReleaseRequ
 /-- **Each aspect is exactly its part of the gate.** -/
 theorem mkReport_aspects (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
-    (mkReport c sel rr tests).aspect .examples = examplesOk c rr.proof ∧
     (mkReport c sel rr tests).aspect .provenance = bindingsOk rr.proof ∧
     (mkReport c sel rr tests).aspect .proof =
       (obligationsOk c rr.proof && preservationOk c rr.proof) ∧
@@ -890,34 +884,46 @@ theorem mkReport_aspects (c : Checkers) (sel : GateSelection) (rr : ReleaseReque
         versionOk c rr.proof.spec.target rr.proof.impl.version rr.proof.closureOrder &&
         supportOk c rr.proof && requirementsOk c rr.proof && typesOk c rr.proof &&
         conformanceOk c rr.proof) := by
-  refine ⟨?_, ?_, ?_, ?_⟩ <;>
+  refine ⟨?_, ?_, ?_⟩ <;>
     simp [Report.aspect, mkReport, gateConditions, GateCondition.aspect, Bool.and_assoc]
 
-/-- The proof gate passes exactly when all four aspects hold. A proved proposition alone
+/-- The proof gate passes exactly when all three aspects hold. A proved proposition alone
 does not pass the gate. -/
 theorem mkReport_proofGate_aspects (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (mkReport c sel rr tests).proofGate =
-      ((mkReport c sel rr tests).aspect .examples && (mkReport c sel rr tests).aspect .consistency &&
+      ((mkReport c sel rr tests).aspect .consistency &&
         (mkReport c sel rr tests).aspect .provenance && (mkReport c sel rr tests).aspect .proof) := by
-  obtain ⟨h1, h2, h3, h4⟩ := mkReport_aspects c sel rr tests
-  rw [h1, h2, h3, h4, mkReport_proofGate, gate]
+  obtain ⟨h2, h3, h4⟩ := mkReport_aspects c sel rr tests
+  rw [h2, h3, h4, mkReport_proofGate, gate]
   cases decide rr.proof.spec.WellFormed <;> cases (rr.proof.spec.target == rr.proof.target) <;>
     cases (!rr.proof.spec.propositions.isEmpty || rr.proof.spec.mode != .full) <;>
-    cases examplesOk c rr.proof <;> cases bindingsOk rr.proof <;>
+    cases bindingsOk rr.proof <;>
     cases versionOk c rr.proof.spec.target rr.proof.impl.version rr.proof.closureOrder <;>
     cases supportOk c rr.proof <;> cases requirementsOk c rr.proof <;> cases typesOk c rr.proof <;>
     cases obligationsOk c rr.proof <;> cases preservationOk c rr.proof <;>
     cases conformanceOk c rr.proof <;> rfl
 
-/-- The example aspect holds exactly when the state shown is "none rejected, stored". -/
+/-- The state of the examples shown is "none rejected, stored" exactly when the check of
+the examples passes. -/
 theorem mkReport_examples (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
-    (mkReport c sel rr tests).aspect .examples = true ↔
-      (mkReport c sel rr tests).exampleStatus = ⟨[], true⟩ := by
-  rw [(mkReport_aspects c sel rr tests).1]
-  show _ ↔ Review.statusOf c rr.proof = _
+    (mkReport c sel rr tests).exampleStatus = ⟨[], true⟩ ↔ examplesOk c rr.proof = true := by
+  show Review.statusOf c rr.proof = _ ↔ _
   rw [Review.status_ready_iff, examplesOk_iff]
+
+/-- **The result of the examples is independent of the proof gate**: the decision of the
+proof gate, its conditions and the conclusion of every proposition are the same whatever
+examples are given. -/
+theorem mkReport_examples_independent (c : Checkers) (sel : GateSelection)
+    (rr : ReleaseRequest) (tests : List TestSpec) (x : List Authoring.Example) :
+    (mkReport c sel { rr with proof := { rr.proof with examples := x } } tests).proofGate =
+      (mkReport c sel rr tests).proofGate ∧
+    (mkReport c sel { rr with proof := { rr.proof with examples := x } } tests).conditions =
+      (mkReport c sel rr tests).conditions ∧
+    (mkReport c sel { rr with proof := { rr.proof with examples := x } } tests).obligations =
+      (mkReport c sel rr tests).obligations :=
+  ⟨rfl, rfl, rfl⟩
 
 /-- Counterexamples in the report are counterexamples of the formal model only; the
 violations observed on real data are exactly the assumptions a data check found false. -/
@@ -963,18 +969,16 @@ theorem mkReport_proved_sound (σ : Interp) (c : Checkers) (hc : CheckersSound �
   obtain ⟨p, hpm, rfl⟩ := List.mem_map.1 hrow
   exact ⟨p, hpm, rfl, rfl, rfl, (conclusion_proved_sound σ c hc rr.proof p hp).2⟩
 
-/-- A passing report has no failed condition, no rejected example, a supported closure and
-every required proposition proved. -/
+/-- A passing report has no failed condition, a supported closure and every required
+proposition proved. -/
 theorem mkReport_pass (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) (h : (mkReport c sel rr tests).proofGate = true) :
     (mkReport c sel rr tests).failed = [] ∧
-    (mkReport c sel rr tests).exampleStatus.rejected = [] ∧
     (mkReport c sel rr tests).closure = .supported ∧
     ∀ row ∈ (mkReport c sel rr tests).obligations, row.conclusion = .proved := by
   rw [mkReport_proofGate] at h
   have hv := gate_sound c rr.proof h
-  refine ⟨(mkReport_failed_nil c sel rr tests).2 h, (rejected_eq_nil_iff _ _).2 hv.examples.1,
-    hv.support.1, fun row hrow => ?_⟩
+  refine ⟨(mkReport_failed_nil c sel rr tests).2 h, hv.support.1, fun row hrow => ?_⟩
   obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hrow
   exact (conclusion_proved_iff c rr.proof p).2 ⟨hv.support.1, hv.obligations p hp⟩
 

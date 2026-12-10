@@ -14,29 +14,35 @@ requirement set; preservation; release.
 
 namespace Flowtract
 
-/-! ## Examples (REQ-01) -/
+/-! ## Examples (REQ-01)
 
-/-- Examples that are not the stored ones of the requirement revision are rejected: an
-example cannot be left out or exchanged for the run. -/
-theorem examples_not_stored_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (hne : c.exampleStore r.spec.reqRevision r.spec.target ≠ some r.examples) :
-    g r ≠ true :=
-  fun hp => hne (hg r hp).examples.2
+Examples are checked, and the result is reported apart from the proof. -/
 
-/-- REQ-01: an example that the checker does not accept is rejected. -/
-theorem failed_example_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (e : Authoring.Example) (he : e ∈ r.examples)
-    (hn : ¬ ExampleOk c r.spec e) : g r ≠ true :=
-  fun h => hn ((hg r h).examples.1 e he)
+/-- **The proof gate does not depend on the examples**: with other examples, or none,
+the same request is decided the same way. A mismatching example is reported
+(`Review.statusOf`) and changes nothing about what is proved. -/
+theorem gate_ignores_examples (c : Checkers) (r : Request) (x : List Authoring.Example) :
+    gate c { r with examples := x } = gate c r := rfl
 
-/-- REQ-01: when the gate passes, every example is what it claims to be, for the
-statement and the stated assumptions of its proposition. -/
-theorem gate_examples_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
-    (g : Request → Bool) (hg : GateSound c g) (r : Request) (h : g r = true)
-    (e : Authoring.Example) (he : e ∈ r.examples) :
+/-- An example that the checker does not accept makes the check of the examples fail. -/
+theorem failed_example_reported (c : Checkers) (r : Request) (e : Authoring.Example)
+    (he : e ∈ r.examples) (hn : ¬ ExampleOk c r.spec e) : examplesOk c r ≠ true :=
+  fun h => hn (((examplesOk_iff c r).1 h).1 e he)
+
+/-- Examples that are not the stored ones of the requirement revision make the check of
+the examples fail: an example cannot be left out or exchanged unnoticed. -/
+theorem examples_not_stored_reported (c : Checkers) (r : Request)
+    (hne : c.exampleStore r.spec.reqRevision r.spec.target ≠ some r.examples) :
+    examplesOk c r ≠ true :=
+  fun h => hne ((examplesOk_iff c r).1 h).2
+
+/-- When the check of the examples passes, every example is what it claims to be, for
+the statement and the stated assumptions of its proposition. -/
+theorem checked_examples_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
+    (r : Request) (h : examplesOk c r = true) (e : Authoring.Example) (he : e ∈ r.examples) :
     ∃ p ∈ r.spec.propositions, p.key = e.proposition ∧
       Authoring.ExampleDenote σ.E (r.spec.statedFor p) p.statement e.kind e.data :=
-  exampleOk_sound σ c hc r.spec e ((hg r h).examples.1 e he)
+  exampleOk_sound σ c hc r.spec e (((examplesOk_iff c r).1 h).1 e he)
 
 /-! ## Provenance of evidence (REQ-14, REQ-15, REQ-44) -/
 
