@@ -14,6 +14,7 @@ mathematical objects:
   - `assume a`: assumption predicate `Database → Prop` and whether its truth depends on
     the execution context (N-16);
   - `pres st`: target table, approved observation scope digest and observed columns.
+  - `sample d`: a stored example — an input database and an output table of the target.
 * pipeline side: `versionSem` = composed semantics (`Pipeline.dagSem`) of the closure of
   a `VersionIdentity`, resolved by the trusted resolver.
 
@@ -53,6 +54,9 @@ structure ReqLib where
   req : Digest → Option ReqDef
   pres : Digest → Option PresDef
   assume : (String × Digest) → Option AssumptionDef
+  /-- Stored example data of a requirement: an input database and an output table of the
+  target (REQ-01, REQ-03). -/
+  sample : Digest → Option (Database × Table)
 
 /-- Trusted elaboration: SQL resolution, the function registry with the execution context
 (the meaning of every function call), and the approved library. The registry comes with a

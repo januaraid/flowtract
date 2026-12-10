@@ -8,18 +8,18 @@ Consequences of `GateValid` / `ReleaseValid`, stated for **every** sound gate
 (`GateSound` / `ReleaseSound`), not only for the reference gate. Together with the
 rejection theorems in `Flowtract.Gate` they replace example-based regression tests.
 
-Sections: approval and natural-language sources; provenance of evidence; version and
+Sections: approval and the formalization record; provenance of evidence; version and
 requirement set; preservation; release.
 -/
 
 namespace Flowtract
 
-/-! ## Approval and natural-language sources (REQ-04, REQ-29, D07) -/
+/-! ## Approval and the formalization record (REQ-01, REQ-02, REQ-04, REQ-29, D07) -/
 
-/-- Altering the specification or the natural-language sources after approval (so that
-the subject digest is no longer the approved one) is rejected. -/
+/-- Altering the specification or the formalization record after approval (so that the
+subject digest is no longer the approved one) is rejected. -/
 theorem altered_subject_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (hne : (lifecycleState r).approved ≠ some (c.subject r.spec r.nl)) :
+    (r : Request) (hne : (lifecycleState r).approved ≠ some (c.subject r.spec r.record)) :
     g r ≠ true :=
   fun hp => hne (hg r hp).approved.2
 
@@ -42,39 +42,105 @@ theorem edited_after_approval_rejected (c : Checkers) (g : Request → Bool)
     Lifecycle.step] at hcur
   exact hne hcur
 
-/-- One approved digest authorizes exactly one pair of specification and natural-language
-sources, barring a collision of the subject digest between the two pairs (`hcol`;
+/-- One approved digest authorizes exactly one pair of specification and formalization
+record, barring a collision of the subject digest between the two pairs (`hcol`;
 collision resistance is an external obligation, Q-08). -/
 theorem approval_binds_subject (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r r' : Request) (h : g r = true) (h' : g r' = true)
     (hsame : (lifecycleState r').approved = (lifecycleState r).approved)
-    (hcol : c.subject r'.spec r'.nl = c.subject r.spec r.nl → r'.spec = r.spec ∧ r'.nl = r.nl) :
-    r'.spec = r.spec ∧ r'.nl = r.nl := by
+    (hcol : c.subject r'.spec r'.record = c.subject r.spec r.record →
+      r'.spec = r.spec ∧ r'.record = r.record) :
+    r'.spec = r.spec ∧ r'.record = r.record := by
   have h1 := (hg r h).approved.2
   have h2 := (hg r' h').approved.2
   rw [hsame, h1] at h2
   exact hcol (Option.some.inj h2).symm
 
-/-- Natural-language sources that are not the stored ones of the requirement commit are
-rejected. -/
-theorem nl_not_stored_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (st : NlSources) (hst : c.nlStore r.spec.reqCommit r.spec.target = some st)
-    (x : (String × ObligationKind) × Digest) (hx : x ∈ r.nl) (hout : x ∉ st) : g r ≠ true := by
-  intro hp
-  obtain ⟨_, st', hst', hall⟩ := (hg r hp).nl
-  rw [hst] at hst'
-  cases hst'
-  exact hout (hall x hx)
+/-- **A change after approval makes the approval lapse.** If a request passes and a second
+request presents the same approval history with a different specification or a different
+formalization record — another link, exclusion, example, clause wording, or question
+decision — the second one is rejected (barring a digest collision, `hcol`). -/
+theorem changed_after_approval_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r r' : Request) (h : g r = true) (hinit : r'.initialContent = r.initialContent)
+    (hhist : r'.history = r.history) (hne : r'.spec ≠ r.spec ∨ r'.record ≠ r.record)
+    (hcol : c.subject r'.spec r'.record = c.subject r.spec r.record →
+      r'.spec = r.spec ∧ r'.record = r.record) : g r' ≠ true := by
+  intro h'
+  have hsame : (lifecycleState r').approved = (lifecycleState r).approved := by
+    simp [lifecycleState, hinit, hhist]
+  obtain ⟨hs, hr⟩ := approval_binds_subject c g hg r r' h h' hsame hcol
+  rcases hne with hne | hne
+  · exact hne hs
+  · exact hne hr
 
-/-- Every required proposition has a natural-language source, and no other entry is
-approved with it. -/
-theorem nl_covers_required (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (h : g r = true) :
-    r.nl.map Prod.fst = r.spec.propositions.map PropSpec.key := (hg r h).nl.1
+/-- A formalization record that is not the stored one of the requirement commit is
+rejected. -/
+theorem record_not_stored_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (hne : c.recordStore r.spec.reqCommit r.spec.target ≠ some r.record) :
+    g r ≠ true :=
+  fun hp => hne (hg r hp).record.2
+
+/-- A request passes only with an accepted formalization record: no blocker remains. -/
+theorem gate_record_accepted (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (h : g r = true) : recordBlockers c r = [] :=
+  (Authoring.blockers_eq_nil_iff _ _ _ _).2 (hg r h).record.1
+
+/-- REQ-01: a clause of the source text that is neither formalized nor explicitly excluded
+is rejected. -/
+theorem uncovered_clause_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (cl : Authoring.Clause) (hc : cl ∈ r.record.clauses)
+    (hl : ¬ r.record.Linked cl.id) (hx : ¬ r.record.Excluded cl.id) : g r ≠ true :=
+  fun hp => ((hg r hp).record.1.covered cl hc).elim hl hx
+
+/-- REQ-01: a required proposition that no clause of the source text is linked to is
+rejected. -/
+theorem unsourced_proposition_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositions)
+    (hn : ¬ r.record.Sourced (.proposition p.key)) : g r ≠ true :=
+  fun h => hn ((hg r h).record.1.propositions p hp)
+
+/-- REQ-01: an approved assumption that no clause of the source text is linked to — a
+hidden assumption — is rejected. -/
+theorem unsourced_assumption_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (a : String × Digest) (ha : a ∈ r.spec.allAssumptions)
+    (hn : ¬ r.record.Sourced (.assumption a)) : g r ≠ true :=
+  fun h => hn ((hg r h).record.1.assumptions a ha)
+
+/-- REQ-02: a request with an undecided question is rejected. -/
+theorem open_question_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (q : Authoring.Question) (hq : q ∈ r.record.questions)
+    (ho : q.status.closed = false) : g r ≠ true := by
+  intro h
+  rw [(hg r h).record.1.questionsClosed q hq] at ho
+  cases ho
+
+/-- REQ-02: a question that no human decided or withdrew is rejected, whatever an AI or
+a tool recorded for it. -/
+theorem question_without_human_decision_rejected (c : Checkers) (g : Request → Bool)
+    (hg : GateSound c g) (r : Request) (q : Authoring.Question) (hq : q ∈ r.record.questions)
+    (hn : ∀ e ∈ q.log, ¬ Authoring.IsHumanDecision e) : g r ≠ true := by
+  intro h
+  obtain ⟨e, he, hd⟩ := (hg r h).record.1.question_human q hq
+  exact hn e he hd
+
+/-- REQ-01: an example that the checker does not accept is rejected. -/
+theorem failed_example_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (e : Authoring.Example) (he : e ∈ r.record.examples)
+    (hn : ¬ ExampleOk c r.spec e) : g r ≠ true :=
+  fun h => hn ((hg r h).record.1.examples e he)
+
+/-- REQ-01: when the gate passes, every example of the record is what it claims to be,
+for the statement and the approved assumptions of its proposition. -/
+theorem gate_examples_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
+    (g : Request → Bool) (hg : GateSound c g) (r : Request) (h : g r = true)
+    (e : Authoring.Example) (he : e ∈ r.record.examples) :
+    ∃ p ∈ r.spec.propositions, p.key = e.proposition ∧
+      Authoring.ExampleDenote σ.E (r.spec.approvedFor p) p.statement e.kind e.data :=
+  exampleOk_sound σ c hc r.spec e ((hg r h).record.1.examples e he)
 
 /-- The verdict the gate run records in the lifecycle of the requirement artifact. -/
 def gateRecord (c : Checkers) (r : Request) : Lifecycle.Event :=
-  .record (c.subject r.spec r.nl) (if gate c r then .proved else .unknown)
+  .record (c.subject r.spec r.record) (if gate c r then .proved else .unknown)
 
 /-- `Lifecycle.Accepted` after recording the gate run means the gate passed: acceptance
 is never reached by a failing run. -/

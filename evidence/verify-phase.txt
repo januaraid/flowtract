@@ -1,48 +1,25 @@
-# bash formal/scripts/verify.sh phase  (2026-12-10, G0 re-review response G0-RV-05; exit 0; output saved from the first and only phase run; no separate commit run). Earlier verification results are in Git history.
+# bash formal/scripts/verify.sh phase  (2026-12-10, F2 requirement formalization record and review display model; exit 0; output saved from the first and only phase run; no separate commit run). Earlier verification results are in Git history.
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
 Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
 == build
-✔ [22/68] Built Flowtract.Sql.Registry (823ms)
-✔ [24/68] Built Flowtract.Sql.Source (659ms)
-✔ [26/68] Built Flowtract.Sql.IR (659ms)
-✔ [28/68] Built Flowtract.Sql.CoreFns (694ms)
-✔ [30/68] Built Flowtract.Sql.CoreSem (417ms)
-✔ [32/68] Built Flowtract.Sql.Typing (487ms)
-✔ [34/68] Built Flowtract.Assumption (447ms)
-✔ [36/68] Built Flowtract.Sql.Lowering (617ms)
-✔ [38/68] Built Flowtract.Sql.Exact (649ms)
-✔ [40/68] Built Flowtract.Sql.Examples (464ms)
-✔ [42/68] Built Flowtract.Pipeline (540ms)
-✔ [44/68] Built Flowtract.Obligation (434ms)
-✔ [46/68] Built Flowtract.Gate (1.3s)
-✔ [48/68] Built Flowtract.TrustBoundary (553ms)
-✔ [50/68] Built Flowtract.GateRejections (557ms)
-✔ [52/68] Built Flowtract.Inheritance (557ms)
-✔ [54/68] Built Flowtract.TestOmission (575ms)
-✔ [56/68] Built Flowtract.CheckSql (553ms)
-✔ [58/68] Built Flowtract.Examples.Fixtures (1.3s)
-✔ [60/68] Built Flowtract.Examples.EndToEnd (1.3s)
-✔ [62/68] Built Flowtract.Obligations (1.4s)
-✔ [64/68] Built Flowtract.Traceability (468ms)
-✔ [66/68] Built Flowtract (374ms)
-Build completed successfully (68 jobs).
+Build completed successfully (74 jobs).
 == forbidden-tokens
 none
 == audit
 == requirements (status: C complete, P partial, D definitions only, U not formalized)
-REQ-01	U	0 theorems
-REQ-02	U	0 theorems
-REQ-03	U	0 theorems
-REQ-04	P	11 theorems
+REQ-01	P	14 theorems
+REQ-02	P	7 theorems
+REQ-03	P	16 theorems
+REQ-04	P	12 theorems
 REQ-05	U	0 theorems
 REQ-06	C	8 theorems
 REQ-07	C	11 theorems
 REQ-08	P	4 theorems
 REQ-09	C	3 theorems
 REQ-10	P	12 theorems
-REQ-11	P	4 theorems
+REQ-11	P	6 theorems
 REQ-12	C	4 theorems
 REQ-13	C	1 theorems
 REQ-14	P	7 theorems
@@ -76,7 +53,7 @@ REQ-41	D	1 theorems
 REQ-42	P	4 theorems
 REQ-43	P	4 theorems
 REQ-44	P	2 theorems
-requirements: 44 (C 15, P 19, D 2, U 8)
+requirements: 44 (C 15, P 22, D 2, U 5)
 == review findings excluded by general theorems
 RV-01: preservation is mandatory in delta / equivalence mode	5 theorems
 RV-02: verdicts are recomputed from artifacts by checkers	4 theorems
@@ -99,7 +76,7 @@ N-16: snapshot identification and context binding	3 theorems
 non-vacuity: the gate conditions are satisfiable with sound checkers	1 theorems
 == connection gaps closed by theorems
 G-1 / G-8: evidence is bound to tool versions and requirement commit	5 theorems
-G-2: the natural-language source is part of the approval subject	4 theorems
+G-2: the natural-language source is part of the approval subject	5 theorems
 G-3: lifecycle, approval and gate are connected	5 theorems
 G-4: data-check soundness derived from the generated check query	4 theorems
 G-5: test replacement derived from the gate inputs	3 theorems
@@ -119,6 +96,14 @@ G0-RV-02: every call carries its resolved signature; types survive source semant
 G0-RV-03: support status per signature; a function is fully supported only if its signature list is complete and every signature is	5 theorems
 G0-RV-04: one calling convention for functions and forms; error kinds preserved by lowering	6 theorems
 G0-RV-05: resolution is unique, competing entries are rejected, and the order of registration never matters	15 theorems
+F2-1: source text and Lean propositions correspond — every proposition and every assumption has a source clause; the correspondence shown is the recorded one	6 theorems
+F2-2: coverage of the source — every clause is formalized or explicitly excluded, never both	5 theorems
+F2-3: assumptions, guarantees and non-guarantees are explicit	7 theorems
+F2-4: undecided and ambiguous points — only a human closes a question; an undecided question blocks the gate	5 theorems
+F2-5: human approval of the whole subject; any change makes it lapse	8 theorems
+F2-6: the view is a faithful function of the approval subject — what is shown is what is proved and approved	7 theorems
+F2-7: explanations are kept apart from what is derived from the Lean source of truth	6 theorems
+F2-8: the review display of a non-trivial business requirement	10 theorems
 == Rust proof obligations (open: no Rust implementation has been proved yet)
 OBL-GATE-001	gate::proof_gate	Flowtract.gate	open
 OBL-GATE-002	gate::release_gate	Flowtract.releaseGate	open
@@ -150,7 +135,7 @@ OBL-REL-002	release::check_relevant	Flowtract.checkRel	open
 OBL-REL-003	release::policy_ok	Flowtract.policyOk	open
 OBL-REUSE-001	evidence::reusable	Flowtract.reusable	open
 OBL-GATE-004	evidence::bindings_ok	Flowtract.bindingsOk	open
-OBL-GATE-005	approval::nl_ok	Flowtract.nlOk	open
+OBL-GATE-005	authoring::record_ok	Flowtract.recordOk	open
 OBL-GATE-006	approval::approval_ok	Flowtract.approvalOk	open
 OBL-GATE-007	gate::conformance_ok	Flowtract.conformanceOk	open
 OBL-LIFE-003	lifecycle::gate_record	Flowtract.gateRecord	open
@@ -171,22 +156,28 @@ OBL-SQL-007	sql::type_dag	Flowtract.Pipeline.typeDag	open
 OBL-GATE-008	gate::closure_status	Flowtract.closureStatus	open
 OBL-GATE-009	gate::support_ok	Flowtract.supportOk	open
 OBL-GATE-010	gate::requirement_verdict	Flowtract.requirementVerdict	open
-declarations checked: 3246, theorems: 996, required theorem references: 360, violations: 0
+OBL-AUTH-001	authoring::question_status	Flowtract.Authoring.Question.status	open
+OBL-AUTH-002	authoring::record_blockers	Flowtract.recordBlockers	open
+OBL-VIEW-001	review::canonical_view	Flowtract.Review.canonicalOf	open
+OBL-VIEW-002	review::view	Flowtract.Review.viewOf	open
+OBL-VIEW-003	review::status	Flowtract.Review.statusOf	open
+OBL-VIEW-004	review::refutations	Flowtract.Review.refutations	open
+declarations checked: 4049, theorems: 1230, required theorem references: 455, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 63974 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 65067 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
 stage             result  exit  seconds
 versions          pass    0     0
-build             pass    0     8
+build             pass    0     0
 forbidden-tokens  pass    0     0
-audit             pass    0     1
+audit             pass    0     22
 audit-selftest    pass    0     2
-leanchecker       pass    0     31
-nanoda            pass    0     38
+leanchecker       pass    0     33
+nanoda            pass    0     37
 VERIFY phase: PASS (exit 0)

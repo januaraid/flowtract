@@ -50,6 +50,7 @@ def lib₀ : ReqLib where
     else if a = ("A2", "a2") ∨ a = ("A9", "a9") then some ⟨fun _ => True, false⟩
     else if a = ("A3", "a3") then some ⟨fun _ => True, true⟩
     else none
+  sample _ := none
 
 def E₀ : Elab := ⟨env₀, core_consistent, res₀, lib₀⟩
 
@@ -105,18 +106,30 @@ def presOk (g : Goal) : Bool :=
     | none => false
 
 def spec₀ : SpecIdentity :=
-  { target := "mart.sales", reqCommit := "r1", baseReqCommit := none, mode := .full,
+  { target := "mart.sales", reqCommit := "r3", baseReqCommit := none, mode := .full,
     propositions := [p₁], commonAssumptions := [("A1", "a1")], observationScope := none,
     preservationStatement := none, preservationAssumptions := [] }
 
 /-- In delta mode the approved preservation assumptions contain `A1`, which is certified
 to imply conformance of the input to the catalog (N-20). -/
 def specΔ : SpecIdentity :=
-  { spec₀ with mode := .delta, baseReqCommit := some "r0", observationScope := some "scope",
+  { spec₀ with reqCommit := "r1", mode := .delta, baseReqCommit := some "r0", observationScope := some "scope",
                preservationStatement := some "ps",
                preservationAssumptions := [("A1", "a1"), ("A3", "a3")] }
 
-def nl₀ : NlSources := [(p₁.key, "nl1")]
+/-- Formalization record of `spec₀`: one clause, the source of the proposition and of its
+assumptions. -/
+def rec₀ : Authoring.Formalization :=
+  { clauses := [⟨"C1", "nl1"⟩],
+    links := [⟨"C1", .proposition p₁.key⟩, ⟨"C1", .assumption ("A1", "a1")⟩,
+              ⟨"C1", .assumption ("A2", "a2")⟩],
+    exclusions := [], definitions := [], examples := [], questions := [] }
+
+/-- Formalization record of `specΔ`: a second clause is the source of the preservation
+statement and of its assumption. -/
+def recΔ : Authoring.Formalization :=
+  { rec₀ with clauses := [⟨"C1", "nl1"⟩, ⟨"C2", "nl2"⟩],
+              links := rec₀.links ++ [⟨"C2", .preservation⟩, ⟨"C2", .assumption ("A3", "a3")⟩] }
 
 def c₀ : Checkers where
   kernel g prf :=
@@ -153,9 +166,13 @@ def c₀ : Checkers where
   policy t := if t == "mart.sales" then some ⟨["regression-suite"], ["release-manager"]⟩ else none
   attestation a := if a.record == "sig-ok" then some true
     else if a.record == "sig-ng" then some false else none
-  subject s n := if s == spec₀ && n == nl₀ then "subject0"
-    else if s == specΔ && n == nl₀ then "subjectΔ" else "subject-other"
-  nlStore _ t := if t == "mart.sales" then some nl₀ else none
+  subject s f := if s == spec₀ && f == rec₀ then "subject0"
+    else if s == specΔ && f == recΔ then "subjectΔ" else "subject-other"
+  recordStore cm t :=
+    if t != "mart.sales" then none
+    else if cm == "r3" then some rec₀ else if cm == "r1" then some recΔ else none
+  dependencies _ := some []
+  exampleCheck _ _ _ _ _ := false
   conformance a _ := a == ("A1", "a1")
   testDef td := if td == "t1" then some ("mart.sales", false) else none
   impliesTest _ _ td := td == "t1"
@@ -272,6 +289,7 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
     have hT' : T = fun _ _ => True := by simpa [σ₀, htd] using hT.symm
     subst hT'
     trivial
+  exampleCheck := by intro _ _ _ _ _ h; simp [c₀] at h
 
 /-! ## Requests -/
 
@@ -285,7 +303,7 @@ def ev₀ : ProofEvidence :=
     artifact := .proof "π1" [("A1", "a1")], approvedSat := .witness "w", usedSat := .witness "w" }
 
 def req₀ : Request :=
-  { target := "mart.sales", spec := spec₀, nl := nl₀, initialContent := "subject0",
+  { target := "mart.sales", spec := spec₀, record := rec₀, initialContent := "subject0",
     history := [.approve (.human "owner")], impl := impl₀,
     closureOrder := order₀, baselineClosureOrder := [], evidence := [ev₀], preservation := [],
     baselineEvidence := [] }
@@ -294,7 +312,9 @@ theorem req₀_passes : gate c₀ req₀ = true := by decide
 
 def implΔ : ImplIdentity := { impl₀ with baseline := some base₀ }
 
-def evΔ : ProofEvidence := { ev₀ with goal := genGoal specΔ implΔ.version p₁ [("A1", "a1")] }
+def evΔ : ProofEvidence :=
+  { ev₀ with binding := genBinding specΔ implΔ,
+             goal := genGoal specΔ implΔ.version p₁ [("A1", "a1")] }
 
 def presΔ : PreservationEvidence :=
   { binding := genBinding specΔ implΔ,
@@ -309,7 +329,7 @@ def evBase : ProofEvidence :=
     artifact := .proof "π1" [("A1", "a1")], approvedSat := .witness "w", usedSat := .witness "w" }
 
 def reqΔ : Request :=
-  { req₀ with spec := specΔ, initialContent := "subjectΔ", impl := implΔ,
+  { req₀ with spec := specΔ, record := recΔ, initialContent := "subjectΔ", impl := implΔ,
               baselineClosureOrder := order₀, evidence := [evΔ], preservation := [presΔ],
               baselineEvidence := [evBase] }
 

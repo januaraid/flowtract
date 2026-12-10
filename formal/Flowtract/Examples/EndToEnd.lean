@@ -29,9 +29,9 @@ The chain, every link a theorem of this file or of the specification:
 3. The data check of the assumption is the *generated check query*; its soundness is
    derived (`CheckSql`, G-4), not assumed.
 4. `gate_passes` / `release_passes` — the proof gate and the release gate
-   accept the request (evidence bound to tool versions and requirement commit, natural-
-   language source, human approval in the lifecycle, check on the release snapshot,
-   organizational approval).
+   accept the request (evidence bound to tool versions and requirement commit, accepted
+   formalization record of the requirement text, human approval in the lifecycle, check on
+   the release snapshot, organizational approval).
 5. `real_run_correct` — hence every successful output of a real engine that conforms to
    the pipeline semantics, on the data of the release snapshot, satisfies the requirement.
 6. `test_omittable` / `test_holds` — the existing row-count test may be omitted, and
@@ -155,10 +155,26 @@ def aNN : String × Digest := ("raw.orders.amount-not-null", "assume:amount-not-
 def pE : PropSpec :=
   { id := "ORDERS-PRESERVED", kind := .post, statement := stmt, localAssumptions := [] }
 
+/-- Data of the release snapshot: three orders, one amount twice. -/
+def dbE : Database := fun t =>
+  if t = "raw.orders" then some [[Value.int 120], [Value.int 80], [Value.int 120]] else none
+
+/-- Data violating the assumption: one order without amount. -/
+def dbNull : Database := fun t => if t = "raw.orders" then some [[none]] else none
+
+/-- Stored example data of the requirement: an input database and an output table. -/
+def samples (d : Digest) : Option (Database × Table) :=
+  if d = "sample:three-orders-kept" then
+    some (dbE, [[Value.int 120], [Value.int 80], [Value.int 120]])
+  else if d = "sample:duplicate-lost" then some (dbE, [[Value.int 120], [Value.int 80]])
+  else if d = "sample:order-without-amount" then some (dbNull, [])
+  else none
+
 def lib : ReqLib where
   req st := if st = stmt then some ⟨"mart.sales", 1, post⟩ else none
   pres _ := none
   assume a := if a = aNN then some ⟨nn.Holds, false⟩ else none
+  sample := samples
 
 def resolveE : Digest → Option Query := fun d =>
   if d = "sql:stg" then some qStg else if d = "sql:mart" then some qMart else none
@@ -188,10 +204,6 @@ def spec : SpecIdentity :=
 /-- (2) The generated proof obligation. -/
 def goal : Goal := genGoal spec impl.version pE [aNN]
 
-/-- Data of the release snapshot: three orders, one amount twice. -/
-def dbE : Database := fun t =>
-  if t = "raw.orders" then some [[Value.int 120], [Value.int 80], [Value.int 120]] else none
-
 def snapE : Snapshot := [("raw.orders", "snapshot:7")]
 
 theorem nn_dbE : nn.Holds dbE := by
@@ -207,7 +219,45 @@ def m : CheckSql.Model where
   decode a := if a = aNN then some nn else none
   engine s q o := srcSem env₁ q (if s = snapE then dbE else fun _ => none) o
 
-def nlE : NlSources := [(pE.key, "nl:orders-preserved")]
+/-! ## The requirement text and its formalization record (F2)
+
+The source text of the requirement has four clauses. Their wording is stored outside the
+specification; the record holds the digest of each.
+
+* **C1** "`mart.sales` holds the amount of every order of `raw.orders`: no order is lost,
+  duplicated or altered." — formalized by the proposition `ORDERS-PRESERVED`.
+* **C2** "Every order in `raw.orders` has an amount." — formalized by the approved
+  assumption `raw.orders.amount-not-null`.
+* **C3** "Amounts are in Japanese yen, tax included." — **excluded**: the currency is not
+  in the data, so nothing about it is guaranteed.
+* **C4** "The daily load must not fail." — ambiguous: is it a requirement on this table?
+  The AI assistant raised question **Q1** and proposed to add a success obligation. The
+  human owner decided otherwise: it is an operational target, not a requirement of this
+  table. The clause is therefore **excluded**, and the view lists that a failing run is
+  not covered.
+
+Examples: three orders kept (satisfies), the duplicate amount lost (violates — the
+requirement is about bags, not sets), an order without amount (outside the assumption). -/
+
+def qSuccess : Authoring.Question :=
+  { id := "Q1", raisedBy := .ai "assistant", text := "question:is-success-a-requirement",
+    clauses := ["C4"],
+    log := [.propose (.ai "assistant") "answer:add-success-obligation",
+            .resolve (.human "owner") "decision:operational-target-not-a-requirement"] }
+
+def recordE : Authoring.Formalization :=
+  { clauses := [⟨"C1", "text:orders-kept"⟩, ⟨"C2", "text:every-order-has-amount"⟩,
+                ⟨"C3", "text:yen-tax-included"⟩, ⟨"C4", "text:load-must-not-fail"⟩],
+    links := [⟨"C1", .proposition pE.key⟩, ⟨"C1", .definition "def:first-column"⟩,
+              ⟨"C2", .assumption aNN⟩],
+    exclusions := [⟨"C3", "reason:currency-not-in-data"⟩, ⟨"C4", "reason:decided-in-Q1"⟩],
+    definitions := ["def:first-column"],
+    examples := [⟨"EX-KEPT", pE.key, .satisfies, "sample:three-orders-kept", "proof:sample-kept"⟩,
+                 ⟨"EX-DUPLICATE-LOST", pE.key, .violates, "sample:duplicate-lost",
+                   "proof:sample-duplicate-lost"⟩,
+                 ⟨"EX-NO-AMOUNT", pE.key, .outOfScope, "sample:order-without-amount",
+                   "proof:sample-no-amount"⟩],
+    questions := [qSuccess] }
 
 def subjectE : Digest := "subject:orders-preserved@req:1"
 
@@ -242,8 +292,14 @@ def c : Checkers where
     if s == snapE && a == aNN && d == "check:0-violations" then some true else none
   policy t := if t == "mart.sales" then some ⟨[], ["release-manager"]⟩ else none
   attestation a := if a.record == "signature:ok" then some true else none
-  subject s n := if s == spec && n == nlE then subjectE else "subject:other"
-  nlStore cm t := if cm == "req:1" && t == "mart.sales" then some nlE else none
+  subject s f := if s == spec && f == recordE then subjectE else "subject:other"
+  recordStore cm t := if cm == "req:1" && t == "mart.sales" then some recordE else none
+  dependencies st := if st == stmt then some ["def:first-column"]
+    else if st == aNN.2 then some [] else none
+  exampleCheck as st k d prf := as == [aNN] && st == stmt &&
+    ((k == .satisfies && d == "sample:three-orders-kept" && prf == "proof:sample-kept") ||
+     (k == .violates && d == "sample:duplicate-lost" && prf == "proof:sample-duplicate-lost") ||
+     (k == .outOfScope && d == "sample:order-without-amount" && prf == "proof:sample-no-amount"))
   conformance _ _ := false
   testDef td := if td == "test:row-count" then some ("mart.sales", false) else none
   impliesTest _ st td := st == stmt && td == "test:row-count"
@@ -330,6 +386,37 @@ theorem c_sound : CheckersSound σ c where
     subst hT'
     obtain ⟨rows, hrows, hp⟩ := hpost
     exact ⟨rows, hrows, by rw [← hp.length_eq, List.length_map]⟩
+  exampleCheck := by
+    intro as st k d prf h _
+    simp only [c, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, hcase⟩ := h
+    have hreq : σ.E.lib.req stmt = some ⟨"mart.sales", 1, post⟩ := by simp [σ, E, lib]
+    have hadm : asDenote σ.E [aNN] dbE := by
+      intro a ha
+      have ha' : a = aNN := by simpa using ha
+      subst ha'
+      exact ⟨⟨nn.Holds, false⟩, by simp [σ, E, lib], nn_dbE⟩
+    rcases hcase with (⟨⟨rfl, rfl⟩, _⟩ | ⟨⟨rfl, rfl⟩, _⟩) | ⟨⟨rfl, rfl⟩, _⟩
+    · exact ⟨_, dbE, [[Value.int 120], [Value.int 80], [Value.int 120]], hreq,
+        by simp [σ, E, lib, samples], hadm,
+        ⟨[[Value.int 120], [Value.int 80], [Value.int 120]], by simp [dbE], by simp [firstCol]⟩⟩
+    · refine ⟨_, dbE, [[Value.int 120], [Value.int 80]], hreq, by simp [σ, E, lib, samples],
+        hadm, ?_⟩
+      rintro ⟨rows, hrows, hp⟩
+      have hrows' : rows = [[Value.int 120], [Value.int 80], [Value.int 120]] := by
+        simpa [dbE] using hrows.symm
+      subst hrows'
+      simpa using hp.length_eq
+    · refine ⟨_, dbNull, [], hreq, by simp [σ, E, lib, samples], ?_⟩
+      intro hall
+      obtain ⟨d, hd, hp⟩ := hall aNN (by simp)
+      have hd' : d = ⟨nn.Holds, false⟩ := by simpa [σ, E, lib] using hd.symm
+      subst hd'
+      obtain ⟨rows, hrows, hnn⟩ := hp
+      have hrows' : rows = [[none]] := by simpa [dbNull] using hrows.symm
+      subst hrows'
+      obtain ⟨x, hx⟩ := hnn [none] (by simp)
+      simp at hx
 
 theorem lib_agrees : CheckSql.LibAgrees σ.E m := by
   intro a A hA
@@ -341,7 +428,7 @@ theorem lib_agrees : CheckSql.LibAgrees σ.E m := by
     exact ⟨⟨nn.Holds, false⟩, by simp [σ, E, lib], fun _ h => h⟩
   · cases hA
 
-/-! ## Request: provenance, natural-language source, approval history -/
+/-! ## Request: provenance, formalization record, approval history -/
 
 def ev : ProofEvidence :=
   { key := pE.key, binding := genBinding spec impl, goal := goal,
@@ -353,7 +440,7 @@ def history : List Lifecycle.Event :=
   [.edit (.ai "assistant") subjectE, .approve (.human "owner")]
 
 def req : Request :=
-  { target := "mart.sales", spec := spec, nl := nlE, initialContent := "draft",
+  { target := "mart.sales", spec := spec, record := recordE, initialContent := "draft",
     history := history, impl := impl, closureOrder := ["stg.orders", "mart.sales"],
     baselineClosureOrder := [], evidence := [ev], preservation := [], baselineEvidence := [] }
 
@@ -437,9 +524,6 @@ theorem test_holds : ∀ db tb, nn.Holds db →
   exact ⟨⟨nn.Holds, false⟩, by simp [σ, E, lib], hnn⟩
 
 /-! ## The assumption is necessary -/
-
-/-- Data violating the assumption: one order without amount. -/
-def dbNull : Database := fun t => if t = "raw.orders" then some [[none]] else none
 
 /-- The approved assumption is necessary: without it the requirement is false (the NULL
 row is dropped by the filter, so an order is lost). -/

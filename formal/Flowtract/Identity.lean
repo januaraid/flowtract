@@ -91,10 +91,6 @@ structure ImplIdentity where
 def ImplIdentity.version (i : ImplIdentity) : VersionIdentity :=
   ⟨i.implCommit, i.compiledArtifact, i.closure, i.configuration, i.semanticsVersion⟩
 
-/-- Digest of the natural-language source text of each required proposition (D07). The
-approval subject is the pair of the specification and these sources. -/
-abbrev NlSources := List ((String × ObligationKind) × Digest)
-
 /-! ## Generated proof obligations (RV-12) -/
 
 inductive GoalKind where

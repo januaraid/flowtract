@@ -10,6 +10,7 @@ import Flowtract.Assumption
 import Flowtract.Dependency
 import Flowtract.Verdict
 import Flowtract.Identity
+import Flowtract.Authoring
 import Flowtract.Gate
 import Flowtract.Lifecycle
 import Flowtract.TestReplacement
@@ -25,4 +26,6 @@ import Flowtract.CheckSql
 import Flowtract.Inheritance
 import Flowtract.TestOmission
 import Flowtract.Examples.EndToEnd
+import Flowtract.ReviewModel
+import Flowtract.Examples.Review
 import Flowtract.Traceability

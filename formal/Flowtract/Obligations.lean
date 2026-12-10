@@ -6,6 +6,7 @@ import Flowtract.Lifecycle
 import Flowtract.Assumption
 import Flowtract.Inheritance
 import Flowtract.TestOmission
+import Flowtract.ReviewModel
 
 /-!
 # Flowtract.Obligations — proof obligations of the Rust implementation
@@ -127,7 +128,7 @@ def REUSE_001 (f : ProofEvidence → (String × ObligationKind) → Goal → Evi
 
 /-! Parts of the gates added in F1: approval subject, provenance, catalog conformance. -/
 def GATE_004 (f : Request → Bool) : Prop := ∀ r, f r = bindingsOk r
-def GATE_005 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = nlOk c r
+def GATE_005 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = recordOk c r
 def GATE_006 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = approvalOk c r
 def GATE_007 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = conformanceOk c r
 def LIFE_003 (f : Checkers → Request → Lifecycle.Event) : Prop := ∀ c r, f c r = gateRecord c r
@@ -141,6 +142,24 @@ def DELTA_004 (f : Checkers → ReleaseRequest → PropSpec → Bool) : Prop :=
 def TEST_001 (f : Checkers → ReleaseRequest → TestSpec → Bool) : Prop :=
   ∀ c r t, f c r t = testOmittable c r t
 def TEST_002 (f : TestSpec → PropSpec → Bool) : Prop := ∀ t q, f t q = coversSuccess t q
+
+/-! Requirement authoring and review display (F2). -/
+/-- Status of a question from its history. -/
+def AUTH_001 (f : Authoring.Question → Authoring.QStatus) : Prop := ∀ q, f q = q.status
+/-- Reasons why the formalization record of a request is not accepted. -/
+def AUTH_002 (f : Checkers → Request → List Authoring.Blocker) : Prop :=
+  ∀ c r, f c r = recordBlockers c r
+/-- The part of the review view derived from the approval subject. -/
+def VIEW_001 (f : SpecIdentity → Authoring.Formalization → Review.Canonical) : Prop :=
+  ∀ s r, f s r = Review.canonicalOf s r
+/-- The review view: canonical part and commentary. -/
+def VIEW_002 (f : SpecIdentity → Authoring.Formalization → List Review.Annotation → Review.View) :
+    Prop := ∀ s r as, f s r as = Review.viewOf s r as
+/-- Status shown to the reviewer. -/
+def VIEW_003 (f : Checkers → Request → Review.Status) : Prop := ∀ c r, f c r = Review.statusOf c r
+/-- Validated counterexamples shown to the reviewer. -/
+def VIEW_004 (f : Checkers → Request → List Review.Refutation) : Prop :=
+  ∀ c r, f c r = Review.refutations c r
 
 end Stmt
 
@@ -187,7 +206,7 @@ def catalog : List Obligation := [
   ⟨"OBL-REL-003", "release::policy_ok", ``Flowtract.policyOk, .refines, _, Stmt.REL_003, "F0"⟩,
   ⟨"OBL-REUSE-001", "evidence::reusable", ``Flowtract.reusable, .refines, _, Stmt.REUSE_001, "F0"⟩,
   ⟨"OBL-GATE-004", "evidence::bindings_ok", ``Flowtract.bindingsOk, .refines, _, Stmt.GATE_004, "F1"⟩,
-  ⟨"OBL-GATE-005", "approval::nl_ok", ``Flowtract.nlOk, .refines, _, Stmt.GATE_005, "F1"⟩,
+  ⟨"OBL-GATE-005", "authoring::record_ok", ``Flowtract.recordOk, .refines, _, Stmt.GATE_005, "F2"⟩,
   ⟨"OBL-GATE-006", "approval::approval_ok", ``Flowtract.approvalOk, .refines, _, Stmt.GATE_006, "F1"⟩,
   ⟨"OBL-GATE-007", "gate::conformance_ok", ``Flowtract.conformanceOk, .refines, _,
     Stmt.GATE_007, "F1"⟩,
@@ -218,7 +237,17 @@ def catalog : List Obligation := [
     Stmt.GATE_008, "G0"⟩,
   ⟨"OBL-GATE-009", "gate::support_ok", ``Flowtract.supportOk, .refines, _, Stmt.GATE_009, "G0"⟩,
   ⟨"OBL-GATE-010", "gate::requirement_verdict", ``Flowtract.requirementVerdict, .refines, _,
-    Stmt.GATE_010, "G0"⟩
+    Stmt.GATE_010, "G0"⟩,
+  ⟨"OBL-AUTH-001", "authoring::question_status", ``Flowtract.Authoring.Question.status, .refines, _,
+    Stmt.AUTH_001, "F2"⟩,
+  ⟨"OBL-AUTH-002", "authoring::record_blockers", ``Flowtract.recordBlockers, .refines, _,
+    Stmt.AUTH_002, "F2"⟩,
+  ⟨"OBL-VIEW-001", "review::canonical_view", ``Flowtract.Review.canonicalOf, .refines, _,
+    Stmt.VIEW_001, "F2"⟩,
+  ⟨"OBL-VIEW-002", "review::view", ``Flowtract.Review.viewOf, .refines, _, Stmt.VIEW_002, "F2"⟩,
+  ⟨"OBL-VIEW-003", "review::status", ``Flowtract.Review.statusOf, .refines, _, Stmt.VIEW_003, "F2"⟩,
+  ⟨"OBL-VIEW-004", "review::refutations", ``Flowtract.Review.refutations, .refines, _,
+    Stmt.VIEW_004, "F2"⟩
 ]
 
 /-- Obligation identifiers are unique. -/
@@ -233,5 +262,23 @@ theorem gate_refines_sound (f : Checkers → Request → Bool) (h : Stmt.GATE_00
 theorem releaseGate_refines_sound (f : Checkers → ReleaseRequest → Bool)
     (h : Stmt.GATE_002 f) (c : Checkers) : ReleaseSound c (f c) :=
   fun r hr => releaseGate_sound c r ((h c r).symm ▸ hr)
+
+/-- An implementation that refines the view generator shows the same canonical part
+whatever annotations it is given: explanations cannot alter what is shown as derived from
+the approval subject. -/
+theorem view_refines_canonical (f : SpecIdentity → Authoring.Formalization →
+    List Review.Annotation → Review.View) (h : Stmt.VIEW_002 f) (s : SpecIdentity)
+    (r : Authoring.Formalization) (as as' : List Review.Annotation) :
+    (f s r as).canonical = (f s r as').canonical := by
+  rw [h, h]
+  rfl
+
+/-- An implementation that refines the blocker computation reports no blocker exactly for
+accepted records. -/
+theorem blockers_refines_sound (f : Checkers → Request → List Authoring.Blocker)
+    (h : Stmt.AUTH_002 f) (c : Checkers) (r : Request) :
+    f c r = [] ↔ Authoring.Accepted r.spec c.dependencies (ExampleOk c r.spec) r.record := by
+  rw [h]
+  exact Authoring.blockers_eq_nil_iff _ _ _ _
 
 end Flowtract.Obligations

@@ -46,12 +46,15 @@
 
 ## 3. REQ-01〜44
 ### REQ-01 要件草案を自然言語から Lean へ変換
+**F2 反映（2026-12-10、未承認）:** 命題化記録 `Authoring.Formalization` と受理条件 `Accepted`（網羅性、出所のない命題・前提の禁止、例の検査、未決の質問なし）を形式化し、証明ゲートの条件にした（`recordOk_iff`、`blockers_eq_nil_iff`、`uncovered_clause_rejected` ほか）。量化の機械的な表示は未対応（`completion-plan.md` §16.7 U-16-3）。対応表の判定は U → **P**。意味の一致は X のまま。
 ① 原文・命題・定義・量化・前提・例が対応付く。② 該当なし（生成後の `PropSpec`・`ReqLib`・`Goal.denote` は変換**後**の受け皿）。③ なし。④ —。⑤ 対応付けの**受理条件**: 原文の各条項に対応する命題・前提・定義があること（網羅性）、正例が命題を満たし反例が命題を満たさないこと（例の整合性。Lean で機械検査できる）、量化と前提の明示、空虚性の検査（承認前提の充足可能性。既存の `satDenote` で表現可能）。⑥ 全部。⑦ 原文の意味と命題の一致そのものは人間の判断（形式化不能）。⑧ 受理条件の判定器（Rust）が Lean 仕様を精緻化すること。⑨ 要件責任者による意味の確認、AI 変換の品質評価。⑩ **U（受理条件）+ X（意味の一致）**。
 
 ### REQ-02 曖昧さと不足を提示
+**F2 反映（2026-12-10、未承認）:** 質問の状態機械（`Authoring.Question`、`closed_requires_human`）と、未決の質問がある要件を拒否する定理（`open_question_rejected`、`question_without_human_decision_rejected`）を形式化した。対応表の判定は U → **P**（曖昧さの検出の完全性は X）。
 ① 未決定事項を自動確定せず明記。② なし。③ なし。⑤ 未決定事項の状態管理: 状態（未決・回答済・承認者判断済・取り下げ）、遷移権限（AI は起票のみで解決不可）、**未決事項が残る要件は承認不可**という不変条件、未決事項と原文条項・命題の紐付け。⑦ 何が曖昧かの検出の完全性は形式化不能（AI・人間の判断）。⑧ 状態機械の精緻化。⑨ 検出率の評価。⑩ **U**。
 
 ### REQ-03 静的 HTML レビュー
+**F2 反映（2026-12-10、未承認）:** 表示モデル `Review.View` を形式化した（`viewOf_canonical`、`canonicalOf_inj`、`proposition_shown`、`shown_is_proved`、`shown_is_approved`、`mem_notGuaranteed_excluded` ほか）。差分モードの保証範囲（`coverageGaps`）の表示は F3、HTML エスケープは F4。対応表の判定は U → **P**。描画は X のまま。
 ① 原文と命題、適用範囲、反例、依存定義を確認可能。② なし。③ なし。⑤ **レビュー表示モデル**: 正本（承認対象の `SpecIdentity`、`ReqLib`、生成ゴール、前提、反例、未保証理由 `coverageGaps`、対応範囲）から決定論的に導出される表示モデルの定義。網羅性（全命題・全前提・全依存定義・全反例・全未決事項・全未保証理由を含む）と正本対応（表示モデルの各項目が正本の同じダイジェストを指す、表示モデルから正本の識別子を復元できる）。⑥ 全部。⑦ HTML の描画結果・可読性は形式化不能（ブラウザ・人間）。⑧ 表示モデル生成器の精緻化と、HTML 生成でのエスケープ（REQ-30）。⑨ 表示の受入試験。⑩ **U（表示モデル）+ X（描画）**。**次工程のビューワーの仕様そのものであり、最優先**。
 
 ### REQ-04 承認と固定
@@ -76,6 +79,7 @@
 ① 検査可能な前提を SQL に変換し意味保存を保証、同一入力の確認を要求。② `Assumption.*`, `CheckRecord`, `Snapshot`, `ctxDep`, `ReleaseValid.confirmed`。③ `check_sound`, `check_complete`, `checks_establish`, `snapshotOk_iff`, `incomplete_snapshot_rejected`, `conflicting_check_rejected`, `releaseGate_semantic_sound`。④ NOT NULL のみ。⑤ 検査 SQL 生成器の一般仕様（前提述語→検査クエリ、意味保存定理の一般形）、**G-4**（検査 SQL の健全性から `dataPass` を導く接続）。⑥ 同上。⑦ エンジン適合、snapshot の束縛。⑧ 検査 SQL 生成器の精緻化。⑨ 実データでの検査試験。⑩ **P**（前提種別の拡張 N-04 は将来範囲だが、G-4 は現行の仕様不足）。
 
 ### REQ-11 反例
+**F2 反映（2026-12-10、未承認）:** 検証済みの反例の表示 `Review.refutations`（`refutation_sound`、`refutation_complete`）を加えた。所在と最小性は未定義（U-16-6）。判定は P のまま。
 ① 許容入力で要件に反することを検証して提示。② `PostViolation`, `SuccessViolation`, `Observation.counterexample`, `CheckersSound.counterexample`。③ `partialCorrect_iff_no_postViolation`, `totalSuccess_iff_no_successViolation`, `classify_refuted_iff`, `conflict_implies_unsound`。④ 反例の検証まで。⑤ 提示（UC05 の「最小限のデータ例と所在」）。反例が承認前提を満たすことと命題に反することの表示モデル、所在（ノード・行）の対応。最小性の定義は任意。⑥ 同上。⑦ 反例評価器の健全性。⑧ 反例検証の精緻化。⑨ 提示の分かりやすさ。⑩ **P**。
 
 ### REQ-12 判定分類

@@ -1,4 +1,5 @@
 import Flowtract.Obligation
+import Flowtract.Authoring
 import Flowtract.Dependency
 import Flowtract.Repository
 import Flowtract.Lifecycle
@@ -21,9 +22,11 @@ import Flowtract.Lifecycle
 
 ## Proof gate (`GateValid`)
 well-formed approved spec; **approval**: the requirement artifact's history shows a human
-approval of exactly the current pair of specification and natural-language sources, with
-no later edit (REQ-04, D07); the natural-language sources cover the required propositions
-and are the stored ones; every evidence item carries the **provenance** of the run it is
+approval of exactly the current pair of specification and formalization record, with
+no later edit (REQ-04, D07); the **formalization record** is accepted and is the stored
+one — every clause of the source text is formalized or explicitly excluded, every
+proposition and assumption has a source clause, every example checks, no question is
+undecided (REQ-01, REQ-02; `Flowtract.Authoring`); every evidence item carries the **provenance** of the run it is
 presented in (REQ-14, REQ-44); **current version** closure checked and bound,
 execution mode supported (RV-09, RV-15); required set = active requirement set / delta
 (RV-10); **types**: every proposition's library definition has the spec's target and the
@@ -46,7 +49,7 @@ Both reference gates are sound **and complete** (N-05).
 
 namespace Flowtract
 
-open Flowtract.Sql Flowtract.Pipeline
+open Flowtract.Sql Flowtract.Pipeline Flowtract.Authoring
 
 /-- Data snapshot: version digest of every table read (N-16). -/
 abbrev Snapshot := List (String × Digest)
@@ -111,10 +114,18 @@ structure Checkers where
   dataCheck : Snapshot → (String × Digest) → Digest → Digest → Option Bool
   policy : String → Option ReleasePolicy
   attestation : Attestation → Option Bool
-  /-- Digest of the approval subject: specification and natural-language sources (D07). -/
-  subject : SpecIdentity → NlSources → Digest
-  /-- Natural-language sources stored in the requirement repository (D07). -/
-  nlStore : Digest → String → Option NlSources
+  /-- Digest of the approval subject: the specification and its formalization record —
+  source clauses, links, exclusions, examples, questions (D07, REQ-01). -/
+  subject : SpecIdentity → Formalization → Digest
+  /-- Formalization record stored in the requirement repository with the specification
+  (D07). -/
+  recordStore : Digest → String → Option Formalization
+  /-- Trusted reader of the elaborated requirement library: the definitions a statement
+  depends on, transitively (REQ-03). -/
+  dependencies : Digest → Option (List Digest)
+  /-- Checker of an example: assumptions, statement, kind, stored data, proof artifact
+  (REQ-01). -/
+  exampleCheck : AssumptionSet → Digest → ExampleKind → Digest → Digest → Bool
   /-- Certificate that an approved assumption implies conformance of the input to the
   catalog of a compiled artifact (N-20). -/
   conformance : (String × Digest) → Digest → Bool
@@ -146,6 +157,9 @@ structure CheckersSound (σ : Interp) (c : Checkers) : Prop where
   impliesTest : ∀ as st td, c.impliesTest as st td = true → ∀ rd T,
     σ.E.lib.req st = some rd → σ.test td = some T →
     ∀ db t, asDenote σ.E as db → rd.post db t → T db t
+  /-- An accepted, audited example proof establishes what the example claims. -/
+  exampleCheck : ∀ as st k d prf, c.exampleCheck as st k d prf = true → c.audit prf = true →
+    ExampleDenote σ.E as st k d
 
 def satResult (c : Checkers) (as : AssumptionSet) : SatArtifact → SatResult
   | .witness d => if c.satWitness as d then .witnessed else .unchecked
@@ -337,8 +351,8 @@ theorem sameSet_iff {α : Type} [DecidableEq α] (a b : List α) :
 structure Request where
   target : String
   spec : SpecIdentity
-  /-- Natural-language side of the approval subject (D07). -/
-  nl : NlSources
+  /-- The formalization record: natural-language side of the approval subject (D07). -/
+  record : Formalization
   /-- First content of the requirement artifact and its event history (REQ-04). -/
   initialContent : Digest
   history : List Lifecycle.Event
@@ -355,7 +369,7 @@ structure Request where
 /-! ### Approval (REQ-04, REQ-29, D07)
 
 One notion of approval: the event history of the requirement artifact. The approval
-subject is the digest of the pair (specification, natural-language sources). The gate
+subject is the digest of the pair (specification, formalization record). The gate
 requires that this digest is the artifact's current content **and** its human-approved
 content. Approvals by AI or tools never count, and an edit after the approval invalidates
 it (`Flowtract.Lifecycle`). -/
@@ -364,32 +378,57 @@ def lifecycleState (r : Request) : Lifecycle.LState :=
   Lifecycle.run ⟨r.initialContent, none, none⟩ r.history
 
 def approvalOk (c : Checkers) (r : Request) : Bool :=
-  (lifecycleState r).content == c.subject r.spec r.nl &&
-    (lifecycleState r).approved == some (c.subject r.spec r.nl)
+  (lifecycleState r).content == c.subject r.spec r.record &&
+    (lifecycleState r).approved == some (c.subject r.spec r.record)
 
 def ApprovalValid (c : Checkers) (r : Request) : Prop :=
-  (lifecycleState r).content = c.subject r.spec r.nl ∧
-  (lifecycleState r).approved = some (c.subject r.spec r.nl)
+  (lifecycleState r).content = c.subject r.spec r.record ∧
+  (lifecycleState r).approved = some (c.subject r.spec r.record)
 
 theorem approvalOk_iff (c : Checkers) (r : Request) :
     approvalOk c r = true ↔ ApprovalValid c r := by
   simp [approvalOk, ApprovalValid]
 
-/-- The natural-language sources cover exactly the required propositions and are the
-stored pair of the requirement commit (D07). -/
-def nlOk (c : Checkers) (r : Request) : Bool :=
-  r.nl.map Prod.fst == r.spec.propositions.map PropSpec.key &&
-    match c.nlStore r.spec.reqCommit r.spec.target with
-    | some st => r.nl.all st.contains
-    | none => false
+/-! ### The formalization record (REQ-01, REQ-02, D07)
 
-def NlValid (c : Checkers) (r : Request) : Prop :=
-  r.nl.map Prod.fst = r.spec.propositions.map PropSpec.key ∧
-  ∃ st, c.nlStore r.spec.reqCommit r.spec.target = some st ∧ ∀ x ∈ r.nl, x ∈ st
+The record that links the source text to the specification must be accepted
+(`Authoring.Accepted`) and must be the one stored with the requirement commit. -/
 
-theorem nlOk_iff (c : Checkers) (r : Request) : nlOk c r = true ↔ NlValid c r := by
-  unfold nlOk NlValid
-  cases c.nlStore r.spec.reqCommit r.spec.target <;> simp [List.all_eq_true]
+/-- The example is for a required proposition, and its proof artifact is accepted by the
+example checker for that proposition's statement and approved assumptions, and audited. -/
+def ExampleOk (c : Checkers) (s : SpecIdentity) (e : Example) : Prop :=
+  ∃ p ∈ s.propositions, p.key = e.proposition ∧
+    c.exampleCheck (s.approvedFor p) p.statement e.kind e.data e.proof = true ∧
+    c.audit e.proof = true
+
+instance (c : Checkers) (s : SpecIdentity) : DecidablePred (ExampleOk c s) := fun e =>
+  inferInstanceAs (Decidable (∃ p ∈ s.propositions, p.key = e.proposition ∧
+    c.exampleCheck (s.approvedFor p) p.statement e.kind e.data e.proof = true ∧
+    c.audit e.proof = true))
+
+/-- Why the formalization record of the request is not accepted. -/
+def recordBlockers (c : Checkers) (r : Request) : List Blocker :=
+  blockers r.spec c.dependencies (ExampleOk c r.spec) r.record
+
+def recordOk (c : Checkers) (r : Request) : Bool :=
+  (recordBlockers c r).isEmpty &&
+    c.recordStore r.spec.reqCommit r.spec.target == some r.record
+
+def RecordValid (c : Checkers) (r : Request) : Prop :=
+  Accepted r.spec c.dependencies (ExampleOk c r.spec) r.record ∧
+  c.recordStore r.spec.reqCommit r.spec.target = some r.record
+
+theorem recordOk_iff (c : Checkers) (r : Request) : recordOk c r = true ↔ RecordValid c r := by
+  simp [recordOk, RecordValid, recordBlockers, List.isEmpty_iff, blockers_eq_nil_iff]
+
+/-- An accepted example establishes what it claims, for the statement and the approved
+assumptions of its proposition. -/
+theorem exampleOk_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c) (s : SpecIdentity)
+    (e : Example) (h : ExampleOk c s e) :
+    ∃ p ∈ s.propositions, p.key = e.proposition ∧
+      ExampleDenote σ.E (s.approvedFor p) p.statement e.kind e.data := by
+  obtain ⟨p, hp, hk, hx, ha⟩ := h
+  exact ⟨p, hp, hk, hc.exampleCheck _ _ _ _ _ hx ha⟩
 
 /-! ### Provenance of the evidence (REQ-14, REQ-15, REQ-44)
 
@@ -736,7 +775,7 @@ theorem requirementVerdict_supported (c : Checkers) (r : Request) (p : PropSpec)
 
 def gate (c : Checkers) (r : Request) : Bool :=
   decide r.spec.WellFormed && r.spec.target == r.target &&
-    (!r.spec.propositions.isEmpty || r.spec.mode != .full) && approvalOk c r && nlOk c r &&
+    (!r.spec.propositions.isEmpty || r.spec.mode != .full) && approvalOk c r && recordOk c r &&
     bindingsOk r && versionOk c r.spec.target r.impl.version r.closureOrder &&
     supportOk c r && requirementsOk c r && typesOk c r && obligationsOk c r &&
     preservationOk c r && conformanceOk c r
@@ -746,7 +785,8 @@ structure GateValid (c : Checkers) (r : Request) : Prop where
   target : r.spec.target = r.target
   nonempty : r.spec.propositions ≠ [] ∨ r.spec.mode ≠ .full
   approved : ApprovalValid c r
-  nl : NlValid c r
+  /-- The formalization record is accepted and stored (REQ-01, REQ-02, D07). -/
+  record : RecordValid c r
   bindings : BindingsValid r
   version : VersionValid c r.spec.target r.impl.version r.closureOrder
   /-- The whole closure resolves, lowers and is well typed (all modes). -/
@@ -762,14 +802,14 @@ structure GateValid (c : Checkers) (r : Request) : Prop where
 theorem gate_iff (c : Checkers) (r : Request) : gate c r = true ↔ GateValid c r := by
   simp only [gate, obligationsOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
     Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, bne_iff_ne, ne_eq,
-    approvalOk_iff, nlOk_iff, bindingsOk_iff, versionOk_iff, supportOk_iff, requirementsOk_iff,
+    approvalOk_iff, recordOk_iff, bindingsOk_iff, versionOk_iff, supportOk_iff, requirementsOk_iff,
     typesOk_iff,
     preservationOk_iff, conformanceOk_iff, List.all_eq_true, provedNoConflict_iff]
   constructor
   · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, ht⟩, hne⟩, ha⟩, hnl⟩, hbd⟩, hv⟩, hsp⟩, hrq⟩, hty⟩, hob⟩, hpr⟩, hcf⟩
     exact ⟨hwf, ht, hne, ha, hnl, hbd, hv, hsp, hrq, hty, hob, hpr, hcf⟩
   · intro hv
-    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.nonempty⟩, hv.approved⟩, hv.nl⟩, hv.bindings⟩,
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.nonempty⟩, hv.approved⟩, hv.record⟩, hv.bindings⟩,
       hv.version⟩, hv.support⟩, hv.requirements⟩, hv.types⟩, hv.obligations⟩, hv.preservation⟩,
       hv.conformance⟩
 
