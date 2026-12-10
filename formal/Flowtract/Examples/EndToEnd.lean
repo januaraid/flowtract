@@ -171,7 +171,7 @@ def samples (d : Digest) : Option (Database × Table) :=
   else none
 
 def lib : ReqLib where
-  req st := if st = stmt then some ⟨"mart.sales", 1, post⟩ else none
+  req st := if st = stmt then some ⟨"mart.sales", [.int64], post⟩ else none
   pres _ := none
   assume a := if a = aNN then some ⟨nn.Holds, false⟩ else none
   sample := samples
@@ -347,7 +347,7 @@ theorem c_sound : CheckersSound σ c where
     obtain ⟨_, rfl⟩ := hk
     show Goal.denote E goal
     simp only [Goal.denote, goal, genGoal, pE, ObligationKind.goalKind]
-    refine ⟨⟨"mart.sales", 1, post⟩, dagSem (srcSem env₁) nodes "mart.sales", by simp [E, lib, stmt],
+    refine ⟨⟨"mart.sales", [.int64], post⟩, dagSem (srcSem env₁) nodes "mart.sales", by simp [E, lib, stmt],
       rfl, by simp [versionSem, E, impl, ImplIdentity.version, spec, pipelineNodes_E], ?_⟩
     intro db t hadm hrun
     refine pipeline_correct env₁ core_includesCore db t ?_ hrun
@@ -390,7 +390,7 @@ theorem c_sound : CheckersSound σ c where
     intro as st td h rd T hrd hT db t _ hpost
     simp only [c, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, rfl⟩ := h
-    have hrd' : rd = ⟨"mart.sales", 1, post⟩ := by simpa [σ, E, lib] using hrd.symm
+    have hrd' : rd = ⟨"mart.sales", [.int64], post⟩ := by simpa [σ, E, lib] using hrd.symm
     have hT' : T = testRowCount := by simpa [σ] using hT.symm
     subst hrd'
     subst hT'
@@ -400,7 +400,7 @@ theorem c_sound : CheckersSound σ c where
     intro as st k d prf h _
     simp only [c, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
     obtain ⟨⟨rfl, rfl⟩, hcase⟩ := h
-    have hreq : σ.E.lib.req stmt = some ⟨"mart.sales", 1, post⟩ := by simp [σ, E, lib]
+    have hreq : σ.E.lib.req stmt = some ⟨"mart.sales", [.int64], post⟩ := by simp [σ, E, lib]
     have hadm : asDenote σ.E [aNN] dbE := by
       intro a ha
       have ha' : a = aNN := by simpa using ha
@@ -491,7 +491,7 @@ theorem real_run_correct (real : Semantics Database Table)
   obtain ⟨rd, sem, hrd, hsem, hpost⟩ := CheckSql.release_post_on_snapshot σ c c_sound
     (releaseGate c) (fun x hx => (releaseGate_iff c x).1 hx) rel release_passes m rfl lib_agrees pE
     (by simp [rel, req, spec]) rfl
-  have hrd' : rd = ⟨"mart.sales", 1, post⟩ := by simpa [σ, E, lib, pE, stmt] using hrd.symm
+  have hrd' : rd = ⟨"mart.sales", [.int64], post⟩ := by simpa [σ, E, lib, pE, stmt] using hrd.symm
   have hsem' : sem = dagSem (srcSem env₁) nodes "mart.sales" := by
     have : versionSem σ.E rel.proof.impl.version rel.proof.spec.target =
         some (dagSem (srcSem env₁) nodes "mart.sales") := by

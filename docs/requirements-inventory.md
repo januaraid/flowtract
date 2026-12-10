@@ -95,6 +95,8 @@
 ① 依存が一致した証明のみ再利用、無効化漏れを防ぐ。② `reusable`。③ `reusable_sound`, `closure_change_blocks_reuse`, `semantics_change_blocks_reuse`。④ 保守的な全一致。⑤ **G-1**。⑥ —。⑦ —。⑧ 再利用判定の精緻化。⑨ —。⑩ **P**（G-1 解消で C）。
 
 ### REQ-16 検証報告
+F3（`completion-plan.md` §19）: 報告の構造 `Report` と生成 `mkReport` を定め、報告の合否がゲートの判定に一致すること（`mkReport_decision`）、結論の区別、前提の検査結果の分離を定理にした。状態は P（JSON・HTML への直列化は F4・ビューワー）。G-6 は解消。
+
 ① 命題ごとの結果・根拠・前提・限界・残存テストを JSON と HTML で出す。② `Report`, `ObligationReport`（定義のみ）。③ なし。⑤ **G-6**: 報告生成関数（ゲート入力から決定論的に生成）、報告と判定の一致（報告の判定は `evidenceVerdict` の値、`proofGate` の値は `gate` の値）、限界（`coverageGaps`、対応範囲）・残存テストの完全性。⑥ 全部。⑦ JSON・HTML の直列化の忠実性。⑧ 報告生成の精緻化。⑨ 形式の受入試験。⑩ **D**。
 
 ### REQ-17 CI 判定
@@ -128,6 +130,8 @@
 ② `checkClosure`, `versionOk`, `ExecConfig`。③ `gate_version_sound`, `unsupported_kind_rejected`, `unsupported_config_rejected`。④ table / view。⑤ その他の materialization は UNSUPPORTED（現行範囲で fail-closed 済み）。⑩ **C**。
 
 ### REQ-27 別個の報告
+F3: テストごとの省略可否と理由（`omissionBlockers_eq_nil_iff`）、残存する検査（`Report.remainingTests`・`openAssumptions`・`policy`）を報告に含めた（§19.4）。
+
 ① 形式証明・前提確認・組織ゲートを別個に報告。テスト代替を形式証明済みにしない。② 両ゲート、`Report`、`TestReplacement`。③ ゲート分離の定理群、`replacement_sound_partial/total`。⑤ **G-5・G-6**（テスト代替判定と報告の接続、報告の分離が生成関数で保たれること）。⑩ **P**。
 
 ### REQ-28 時間制限
@@ -140,6 +144,8 @@
 ① 証跡の SQL・Lean・HTML を非信頼入力とし、任意コード実行や外部送信を制限。② `CheckersSound`（証跡を検査器で再検査）、監査（`native_decide` などの拒否）。③ ゲート側の定理群（報告の自己申告を参照しない）。⑤ 作用モデル上で、非信頼入力から「実行」「外部送信」「プロジェクト書き込み」作用への流れがないこと。HTML 生成のエスケープ関数の性質（非信頼文字列から実行可能要素が生じない）。非信頼 Lean の elaboration 時の作用（`#eval`・`IO` など）の禁止規則。⑦ Lean elaborator・ブラウザ・OS の隔離。⑨ ファジング、悪性入力試験。⑩ **U（作用・エスケープ）+ 外部強制**。
 
 ### REQ-31 対応可否の判定
+F3: 分類の全域性と厳密性（`lowerQ_isSome_iff`）、ノード単位・シグネチャ単位の報告（`closure_unsupported_located`）、要件の列型の照合（`column_type_mismatch_rejected`）を加えた（§19.5）。外部依存は F5・G8。
+
 ① 構文・型・関数・実行方式・設定・外部依存の組合せで判定し、全入力に成功・明示的非対応・エラーを返す。② `lowerQ`（部分関数）、`exactDag`, `versionOk`, `supportedKind`。③ `lowerQ_sound`、各拒否定理。⑤ **全入力に対する分類関数**（成果物全体→「対応／非対応（理由付き）／エラー」）の全域性と健全性（対応と判定したものは lowering・実行方式・厳密性検査に合格する）。⑩ **P**。
 **G0 での進展（2026-12-10、G0-RV-01 対応後）:** 関数の対応可否は、解決済みシグネチャに対するレジストリのエントリで決まる（`Registry.entry`、`lowerE_supported`、`unknown_function_rejected`、`uncovered_signature_rejected`）。型は `Expr.typeOf` が検査する。依存閉包全体の分類 `closureStatus`（対応／解決不能／変換不能／型不整合）を定義し、対応していることを全モードのゲート条件にした（`supportOk_iff`、`unsupported_closure_rejected`）。未対応の判定は UNSUPPORTED（`requirementVerdict_unsupported`）。実行方式・設定・外部依存を含む成果物全体の分類は未対応のまま。
 
@@ -147,6 +153,8 @@
 ① 全量再計算と増分更新を表現する。非決定性は許容結果の関係として表現する。② `Semantics`, `RunDag`, `dagSem`。③ 非決定性の各定理、`exactDag_*`。④ full refresh。⑤ **増分更新の状態遷移意味論**（前回の目標状態を入力に含む遷移関係、MERGE・append・パーティション置換の抽象意味）。現行は UNSUPPORTED として fail-closed だが、要件が表現を明示的に求めているため仕様不足と判定する。⑩ **P**。
 
 ### REQ-33 対応表
+F3: 関数単位の表 `functionTable` と、網羅性の宣言のレビュー状況 `Completeness` を加えた。導出される記録は実装済みと表示されない（`supportTable_not_implemented`、§19.5・§19.7）。
+
 ① 各版に実装済み・検証済み意味論の対応表を提供し、未対応を製品全体の対象外と混同しない。② `supportedSemantics` のみ。⑤ **対応範囲報告の正当性**: 対応表を仕様（`lowerQ`・`exactB`・`supportedKind`・前提種別）から導出し、「対応と表示 ⇔ 検証器が受理する構文・方式」であること、非対応は理由と「製品の対象範囲内だが未対応」の区別を伴うこと。⑨ 表の内容確認。⑩ **U**。
 **G0 での進展（2026-12-10）:** 関数については、レジストリから導出する**シグネチャ単位**の対応表 `Registry.supportTable` を定義した（`supportTable_complete`: 全エントリの全シグネチャを含む。`FnSpec.level_full_iff`: 関数全体を完全対応と表示できるのは、公式シグネチャをすべて登録した宣言があり全シグネチャが full のときだけ。`not_shown_without_proof`: Lean 証明の裏付けがない項目を対応済みと表示しない）。構文・実行方式・前提種別を含む対応表全体と報告は F3 に残る。状態は U から P。
 
@@ -173,6 +181,8 @@
 ③ `coverageGaps`, `coverage_transfer`, `delta_not_full`, `preservation_without_baseline_proof`。⑩ **C**。
 
 ### REQ-41 独立判定
+F3: 保存の義務、引き継ぎ、前提の検査、反例を報告の別々の欄にした（`preservationReport_ok`、`mkReport_inheritance`、§19.4）。状態は P。
+
 ① 追加要件と保存の結果・前提・反例を別々に報告。② `Report`（定義のみ）。⑤ **G-6**。⑩ **D→P**（判定は分離済み、報告が未）。表では P に計上。
 
 ### REQ-42 安全な差分再利用（推奨）

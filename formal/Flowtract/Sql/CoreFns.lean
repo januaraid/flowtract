@@ -458,16 +458,16 @@ def isNullAny : SigSpec :=
     body := .eager (fun _ => .fn isNullFn), nulls := .custom, failure := .never,
     errors := fun _ _ _ => False, safe := none, status := .full }
 
-def addSpec : FnSpec := ⟨"$add", [addInt], false, operatorsBasis "arithmetic_operators"⟩
+def addSpec : FnSpec := ⟨"$add", [addInt], false, operatorsBasis "arithmetic_operators", none⟩
 def equalSpec : FnSpec :=
-  ⟨"$equal", [cmpInt equalD, cmpBool equalD], false, operatorsBasis "comparison_operators"⟩
+  ⟨"$equal", [cmpInt equalD, cmpBool equalD], false, operatorsBasis "comparison_operators", none⟩
 def lessSpec : FnSpec :=
-  ⟨"$less", [cmpInt lessD, cmpBool lessD], false, operatorsBasis "comparison_operators"⟩
-def notSpec : FnSpec := ⟨"$not", [notBool], true, operatorsBasis "logical_operators"⟩
-def isNullSpec : FnSpec := ⟨"$is_null", [isNullAny], true, operatorsBasis "is_operators"⟩
-def absSpec : FnSpec := ⟨"ABS", [absInt], false, absBasis⟩
-def andSpec : FnSpec := ⟨"$and", [connSig' .and], true, operatorsBasis "logical_operators"⟩
-def orSpec : FnSpec := ⟨"$or", [connSig' .or], true, operatorsBasis "logical_operators"⟩
+  ⟨"$less", [cmpInt lessD, cmpBool lessD], false, operatorsBasis "comparison_operators", none⟩
+def notSpec : FnSpec := ⟨"$not", [notBool], true, operatorsBasis "logical_operators", none⟩
+def isNullSpec : FnSpec := ⟨"$is_null", [isNullAny], true, operatorsBasis "is_operators", none⟩
+def absSpec : FnSpec := ⟨"ABS", [absInt], false, absBasis, none⟩
+def andSpec : FnSpec := ⟨"$and", [connSig' .and], true, operatorsBasis "logical_operators", none⟩
+def orSpec : FnSpec := ⟨"$or", [connSig' .or], true, operatorsBasis "logical_operators", none⟩
 
 theorem boolValue_hasType (b : Bool) : Value.HasType (Value.bool b) .bool := by
   intro d h; cases h; trivial
@@ -551,8 +551,9 @@ theorem isNullAny_consistent : isNullAny.ScalarConsistent := by
     cases (show Except.error e = Except.ok (Value.bool a.isNone) from hr)
 
 theorem FnSpec.consistent_one (id : FnId) (s : SigSpec) (complete : Bool) (b : Basis)
+    {rev : Option String}
     (hs : s.body.isScalar = true) (h : s.ScalarConsistent) (hb : b.Recorded) :
-    (FnSpec.mk id [s] complete b).Consistent where
+    (FnSpec.mk id [s] complete b rev).Consistent where
   sigs_nonempty := by simp
   sigs := by
     intro g hg _
@@ -561,9 +562,10 @@ theorem FnSpec.consistent_one (id : FnId) (s : SigSpec) (complete : Bool) (b : B
   basis := hb
 
 theorem FnSpec.consistent_two (id : FnId) (s₁ s₂ : SigSpec) (complete : Bool) (b : Basis)
+    {rev : Option String}
     (hs₁ : s₁.body.isScalar = true) (h₁ : s₁.ScalarConsistent)
     (hs₂ : s₂.body.isScalar = true) (h₂ : s₂.ScalarConsistent) (hb : b.Recorded) :
-    (FnSpec.mk id [s₁, s₂] complete b).Consistent where
+    (FnSpec.mk id [s₁, s₂] complete b rev).Consistent where
   sigs_nonempty := by simp
   sigs := by
     intro g hg _

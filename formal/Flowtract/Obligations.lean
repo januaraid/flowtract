@@ -7,6 +7,7 @@ import Flowtract.Assumption
 import Flowtract.Inheritance
 import Flowtract.TestOmission
 import Flowtract.ReviewModel
+import Flowtract.Report
 
 /-!
 # Flowtract.Obligations — proof obligations of the Rust implementation
@@ -101,6 +102,7 @@ def REG_002 (f : Registry → Bool) : Prop := ∀ g, f g = true → g.Consistent
 /-- Support table (REQ-33). -/
 def REG_003 (f : Registry → List SupportRecord) : Prop := ∀ g, f g = g.supportTable
 /-- Resolution of a call to the entry for its resolved signature. -/
+def REG_005 (f : Registry → List FnSupport) : Prop := ∀ g, f g = g.functionTable
 def REG_004 (f : Registry → FnRef → Signature → Option SigSpec) : Prop := ∀ g r o, f g r o = g.entry r o
 /-- IR type checker. -/
 def TYPE_002 (f : Registry → Schema → IR.IExpr → Option SqlType) : Prop :=
@@ -160,6 +162,11 @@ def VIEW_003 (f : Checkers → Request → Review.Status) : Prop := ∀ c r, f c
 /-- Validated counterexamples shown to the reviewer. -/
 def VIEW_004 (f : Checkers → Request → List Review.Refutation) : Prop :=
   ∀ c r, f c r = Review.refutations c r
+def REPORT_001 (f : Checkers → GateSelection → ReleaseRequest → List TestSpec → Report) : Prop :=
+  ∀ c sel rr ts, f c sel rr ts = mkReport c sel rr ts
+def REPORT_002 (f : Checkers → GateSelection → ReleaseRequest → List TestSpec →
+    List ReportNote → Presented) : Prop :=
+  ∀ c sel rr ts ns, f c sel rr ts ns = present c sel rr ts ns
 
 end Stmt
 
@@ -231,6 +238,10 @@ def catalog : List Obligation := [
   ⟨"OBL-REG-003", "registry::support_table", ``Flowtract.Sql.Registry.supportTable, .refines, _,
     Stmt.REG_003, "G0"⟩,
   ⟨"OBL-REG-004", "registry::entry", ``Flowtract.Sql.Registry.entry, .refines, _, Stmt.REG_004, "G0"⟩,
+  ⟨"OBL-REG-005", "registry::function_table", ``Flowtract.Sql.Registry.functionTable, .refines, _,
+    Stmt.REG_005, "F3"⟩,
+  ⟨"OBL-REPORT-001", "report::make_report", ``Flowtract.mkReport, .refines, _, Stmt.REPORT_001, "F3"⟩,
+  ⟨"OBL-REPORT-002", "report::present", ``Flowtract.present, .refines, _, Stmt.REPORT_002, "F3"⟩,
   ⟨"OBL-TYPE-002", "ir::type_of", ``Flowtract.Sql.IR.IExpr.typeOf, .refines, _, Stmt.TYPE_002, "G0"⟩,
   ⟨"OBL-SQL-007", "sql::type_dag", ``Flowtract.Pipeline.typeDag, .refines, _, Stmt.SQL_007, "G0"⟩,
   ⟨"OBL-GATE-008", "gate::closure_status", ``Flowtract.closureStatus, .refines, _,
@@ -280,5 +291,13 @@ theorem blockers_refines_sound (f : Checkers → Request → List Authoring.Bloc
     f c r = [] ↔ Authoring.Accepted r.spec c.dependencies (ExampleOk c r.spec) r.record := by
   rw [h]
   exact Authoring.blockers_eq_nil_iff _ _ _ _
+
+/-- An implementation that refines `mkReport` produces reports whose decision is the
+decision of the gate. -/
+theorem report_refines_decision (f : Checkers → GateSelection → ReleaseRequest → List TestSpec →
+    Report) (h : Stmt.REPORT_001 f) (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
+    (ts : List TestSpec) : (f c sel rr ts).decision = ciDecision c sel rr := by
+  rw [h]
+  exact mkReport_decision c sel rr ts
 
 end Flowtract.Obligations

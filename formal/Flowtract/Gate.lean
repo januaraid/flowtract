@@ -30,7 +30,7 @@ undecided (REQ-01, REQ-02; `Flowtract.Authoring`); every evidence item carries t
 presented in (REQ-14, REQ-44); **current version** closure checked and bound,
 execution mode supported (RV-09, RV-15); required set = active requirement set / delta
 (RV-10); **types**: every proposition's library definition has the spec's target and the
-target's output width, every approved assumption is defined (RV-12); every obligation
+target's columns with their types, every approved assumption is defined (RV-12); every obligation
 PROVED for its **generated goal** without conflicting evidence (RV-02, RV-07, RV-12); in
 delta / equivalence mode: baseline paired with the baseline requirement commit and itself
 checked (RV-13), preservation statement defined for the target and scope (RV-12), both DAGs
@@ -573,18 +573,24 @@ theorem requirementsOk_iff (c : Checkers) (r : Request) :
 
 /-! ### RV-12: type / interface checks against the approved library -/
 
-/-- Output width of the target node of a version. -/
-def targetArity (c : Checkers) (v : VersionIdentity) (target : String) : Option Nat :=
-  (v.closure.lookup target).bind fun d => (c.resolve d).map (·.select.length)
+/-- Schema of the target table of a version: the column types that typing the whole
+closure against the catalog of the compiled artifact gives the target node. `none` if the
+closure does not resolve, is not well typed, or does not produce the target. -/
+def targetSchema (c : Checkers) (v : VersionIdentity) (target : String) : Option Schema :=
+  (pipelineNodes c.resolve v.closure).bind fun ns =>
+    (typeDag c.registry (c.catalog v.compiledArtifact) ns).bind fun cat => cat target
 
+/-- The requirement is about the target, and the columns it declares — number **and
+types**, in order — are the schema of the target. -/
 def reqTypeOk (c : Checkers) (r : Request) (p : PropSpec) : Bool :=
   match c.lib.req p.statement with
-  | some rd => rd.target == r.spec.target && targetArity c r.impl.version r.spec.target == some rd.arity
+  | some rd => rd.target == r.spec.target &&
+      targetSchema c r.impl.version r.spec.target == some rd.columns
   | none => false
 
 def ReqTypeValid (c : Checkers) (r : Request) (p : PropSpec) : Prop :=
   ∃ rd, c.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
-    targetArity c r.impl.version r.spec.target = some rd.arity
+    targetSchema c r.impl.version r.spec.target = some rd.columns
 
 theorem reqTypeOk_iff (c : Checkers) (r : Request) (p : PropSpec) :
     reqTypeOk c r p = true ↔ ReqTypeValid c r p := by
@@ -1136,10 +1142,31 @@ theorem substitution_rejected (c : Checkers) (g : Request → Bool) (hg : GateSo
   exact hsub e he (by simpa using hk) used hgoal
 
 /-- RV-12: a proposition whose library definition is missing, for another table, or with
-another output width is rejected. -/
+other columns (number or types) than the target's schema is rejected. -/
 theorem type_mismatch_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositions) (hbad : ¬ ReqTypeValid c r p) :
     g r ≠ true := fun hg' => hbad ((hg r hg').types.1 p hp)
+
+/-- A requirement whose declared columns differ from the schema of the target — in number
+or in the type of any column — is rejected. -/
+theorem column_type_mismatch_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositions) (rd : ReqDef)
+    (hrd : c.lib.req p.statement = some rd)
+    (hne : targetSchema c r.impl.version r.spec.target ≠ some rd.columns) : g r ≠ true := by
+  refine type_mismatch_rejected c g hg r p hp ?_
+  rintro ⟨rd', hrd', -, hs⟩
+  rw [hrd] at hrd'
+  cases hrd'
+  exact hne hs
+
+/-- A request that passes the gate has a typed target, and every required statement
+declares exactly its columns. -/
+theorem gate_columns_typed (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (h : g r = true) (p : PropSpec) (hp : p ∈ r.spec.propositions) :
+    ∃ rd, c.lib.req p.statement = some rd ∧
+      targetSchema c r.impl.version r.spec.target = some rd.columns := by
+  obtain ⟨rd, hrd, -, hs⟩ := (hg r h).types.1 p hp
+  exact ⟨rd, hrd, hs⟩
 
 /-! ## Delta coverage of existing requirements (RV-16) -/
 
@@ -1385,7 +1412,9 @@ theorem missing_policy_rejected (c : Checkers) (g : ReleaseRequest → Bool)
   rw [hn] at hpol
   cases hpol
 
-/-! ## CI gate selection (I-05) and report -/
+/-! ## CI gate selection (I-05)
+
+The verification report is defined in `Flowtract.Report`. -/
 
 inductive GateSelection where
   | proof
@@ -1403,27 +1432,5 @@ theorem ciDecision_sound (c : Checkers) (sel : GateSelection) (rr : ReleaseReque
   cases sel with
   | proof => exact And.intro (fun _ => gate_sound c _ h) (fun h' => nomatch h')
   | release => exact And.intro (fun h' => nomatch h') (fun _ => releaseGate_sound c _ h)
-
-structure ObligationReport where
-  key : String × ObligationKind
-  verdict : Verdict
-  kernelChecked : Bool
-  approvedSat : SatResult
-  usedSat : SatResult
-  deriving Repr
-
-/-- RV-16: a delta report lists, for every unchanged requirement, what is *not*
-guaranteed; a delta pass is never reported as satisfaction of all requirements. -/
-structure Report where
-  mode : Mode
-  obligations : List ObligationReport
-  preservation : Option Verdict
-  coverage : List ((String × ObligationKind) × List CoverageGap)
-  dataChecks : List CheckRecord
-  attestations : List Attestation
-  selection : GateSelection
-  proofGate : Bool
-  releaseGate : Option Bool
-  deriving Repr
 
 end Flowtract

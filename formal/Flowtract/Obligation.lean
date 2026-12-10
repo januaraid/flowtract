@@ -10,7 +10,7 @@ mathematical objects:
 * output: `Sql.Table` — the bag of rows of the target table;
 * requirement library `ReqLib` (the elaborated, approved Lean files; external obligation:
   digest ↔ elaborated definition):
-  - `req st`: target table, output width (type), postcondition `Database → Table → Prop`;
+  - `req st`: target table, its columns with their types, postcondition `Database → Table → Prop`;
   - `assume a`: assumption predicate `Database → Prop` and whether its truth depends on
     the execution context (N-16);
   - `pres st`: target table, approved observation scope digest and observed columns.
@@ -35,8 +35,9 @@ open Flowtract.Sql Flowtract.Pipeline
 
 structure ReqDef where
   target : String
-  /-- Output width of the target table (type check). -/
-  arity : Nat
+  /-- The columns of the target table the statement is about, with their types, in order
+  (type check: compared with the schema the compiled pipeline gives the target). -/
+  columns : Schema
   post : Database → Table → Prop
 
 structure AssumptionDef where

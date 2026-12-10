@@ -593,32 +593,61 @@ theorem gate_status (c : Checkers) (g : Request → Bool) (hg : GateSound c g) (
 
 /-! ## Counterexamples (REQ-11) -/
 
+/-- What is established about the size of a counterexample. The specification defines no
+notion of a minimal counterexample, so there is **no** constructor for "minimal": a
+counterexample can never be shown as the smallest one. -/
+inductive Minimality where
+  | notEstablished
+  deriving DecidableEq, Repr
+
 /-- A validated counterexample, as shown: the proposition, its statement, the approved
-assumptions the counterexample satisfies, and the stored witness. -/
+assumptions the counterexample satisfies, the stored witness, and **where it is**: the
+target table whose output violates the statement and the pipeline nodes (name and compiled
+SQL) that produce that output from the witness input. The rows and columns involved are
+inside the stored witness; the specification does not interpret them. -/
 structure Refutation where
   key : String × ObligationKind
   statement : Digest
   assumptions : AssumptionSet
   witness : Digest
+  target : String
+  nodes : List (String × Digest)
+  minimality : Minimality
   deriving DecidableEq, Repr
 
+/-- A counterexample is shown only for a version whose whole closure has formal semantics
+(`requirementVerdict`): for an unsupported construct the semantics permits every outcome,
+and a counterexample against it would say nothing about the real pipeline. -/
 def refutationOf (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence) :
     Option Refutation :=
   match e.artifact with
   | .counterexample w =>
-    if e.key = p.key ∧ evidenceVerdict c r.spec r.impl.version p e = .refuted
-    then some ⟨p.key, p.statement, r.spec.approvedFor p, w⟩ else none
+    if e.key = p.key ∧ requirementVerdict c r p e = .refuted
+    then some ⟨p.key, p.statement, r.spec.approvedFor p, w, r.spec.target,
+      r.impl.version.closure, .notEstablished⟩ else none
   | _ => none
 
 def refutations (c : Checkers) (r : Request) : List Refutation :=
   r.spec.propositions.flatMap fun p => r.evidence.filterMap (refutationOf c r p)
 
+theorem requirementVerdict_refuted {c : Checkers} {r : Request} {p : PropSpec}
+    {e : ProofEvidence} (h : requirementVerdict c r p e = .refuted) :
+    closureStatus c r.impl.version = .supported ∧
+      evidenceVerdict c r.spec r.impl.version p e = .refuted := by
+  by_cases hs : closureStatus c r.impl.version = .supported
+  · exact ⟨hs, by rwa [requirementVerdict_supported c r p e hs] at h⟩
+  · rw [requirementVerdict_unsupported c r p e hs] at h
+    cases h
+
 /-- A counterexample is shown only if the checkers validated it: the generated goal for
-the proposition, under the approved assumptions, is false for the verified version. -/
+the proposition, under the approved assumptions, is false for the verified version, whose
+closure has formal semantics. The location shown is the target and the closure of that
+version. -/
 theorem refutation_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c) (r : Request)
     (x : Refutation) (hx : x ∈ refutations c r) :
     ∃ p ∈ r.spec.propositions, x.key = p.key ∧ x.statement = p.statement ∧
-      x.assumptions = r.spec.approvedFor p ∧
+      x.assumptions = r.spec.approvedFor p ∧ x.target = r.spec.target ∧
+      x.nodes = r.impl.version.closure ∧ closureStatus c r.impl.version = .supported ∧
       ¬ (genGoal r.spec r.impl.version p (r.spec.approvedFor p)).denote σ.E := by
   simp only [refutations, List.mem_flatMap, List.mem_filterMap] at hx
   obtain ⟨p, hp, e, _, hx⟩ := hx
@@ -627,20 +656,27 @@ theorem refutation_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c) 
   · split at hx
     · rename_i hv
       cases hx
-      obtain ⟨w', _, hw⟩ := observeWith_refuted hv.2
-      exact ⟨p, hp, rfl, rfl, rfl, hc.counterexample _ _ hw⟩
+      obtain ⟨hsup, hev⟩ := requirementVerdict_refuted hv.2
+      obtain ⟨w', _, hw⟩ := observeWith_refuted hev
+      exact ⟨p, hp, rfl, rfl, rfl, rfl, rfl, hsup, hc.counterexample _ _ hw⟩
     · cases hx
   · cases hx
 
 /-- Every validated counterexample in the evidence is shown. -/
 theorem refutation_complete (c : Checkers) (r : Request) (p : PropSpec)
     (hp : p ∈ r.spec.propositions) (e : ProofEvidence) (he : e ∈ r.evidence)
-    (hk : e.key = p.key) (hv : evidenceVerdict c r.spec r.impl.version p e = .refuted) :
+    (hk : e.key = p.key) (hv : requirementVerdict c r p e = .refuted) :
     ∃ x ∈ refutations c r, x.key = p.key ∧ x.statement = p.statement := by
-  obtain ⟨w, hw, _⟩ := observeWith_refuted hv
-  refine ⟨⟨p.key, p.statement, r.spec.approvedFor p, w⟩, ?_, rfl, rfl⟩
+  obtain ⟨w, hw, _⟩ := observeWith_refuted (requirementVerdict_refuted hv).2
+  refine ⟨⟨p.key, p.statement, r.spec.approvedFor p, w, r.spec.target, r.impl.version.closure,
+    .notEstablished⟩, ?_, rfl, rfl⟩
   simp only [refutations, List.mem_flatMap, List.mem_filterMap]
   refine ⟨p, hp, e, he, ?_⟩
   simp [refutationOf, hw, hk, hv]
+
+/-- No counterexample is shown as minimal. -/
+theorem refutation_not_minimal (x : Refutation) : x.minimality = .notEstablished := by
+  cases x with
+  | mk _ _ _ _ _ _ m => cases m; rfl
 
 end Flowtract.Review

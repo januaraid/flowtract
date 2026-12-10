@@ -27,5 +27,7 @@ import Flowtract.Inheritance
 import Flowtract.TestOmission
 import Flowtract.Examples.EndToEnd
 import Flowtract.ReviewModel
+import Flowtract.Report
 import Flowtract.Examples.Review
+import Flowtract.Examples.Report
 import Flowtract.Traceability

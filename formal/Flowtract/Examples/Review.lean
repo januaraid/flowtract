@@ -166,7 +166,7 @@ theorem requirement_constrains_output :
   have hp' : p = pE := by simpa [req, spec] using hp
   subst hp'
   obtain ⟨rd, hrd, hn⟩ := violates_nontrivial hden
-  have hrd' : rd = ⟨"mart.sales", 1, post⟩ := by simpa [σ, E, lib, pE, stmt] using hrd.symm
+  have hrd' : rd = ⟨"mart.sales", [.int64], post⟩ := by simpa [σ, E, lib, pE, stmt] using hrd.symm
   subst hrd'
   exact hn
 

@@ -14,6 +14,7 @@ import Flowtract.Examples.Fixtures
 import Flowtract.Examples.EndToEnd
 import Flowtract.ReviewModel
 import Flowtract.Examples.Review
+import Flowtract.Examples.Report
 import Flowtract.Obligations
 
 /-!
@@ -53,12 +54,12 @@ def requirements : List Entry := [
   ⟨"REQ-08", "P", [``Flowtract.proved_semantics, ``Flowtract.proved_goal_generated, ``Flowtract.substitution_error, ``Flowtract.denote_weaken]⟩,
   ⟨"REQ-09", "C", [``Flowtract.unapproved_assumption_not_proved, ``Flowtract.classify_conditional_iff, ``Flowtract.type_mismatch_rejected]⟩,
   ⟨"REQ-10", "P", [``Flowtract.Assumption.check_sound, ``Flowtract.Assumption.check_complete, ``Flowtract.Assumption.checks_establish, ``Flowtract.snapshotOk_iff, ``Flowtract.incomplete_snapshot_rejected, ``Flowtract.conflicting_check_rejected, ``Flowtract.releaseGate_semantic_sound, ``Flowtract.preservation_assumption_unchecked_rejected, ``Flowtract.CheckSql.dataPass, ``Flowtract.CheckSql.dataFail, ``Flowtract.CheckSql.checkers_data_sound, ``Flowtract.CheckSql.release_post_on_snapshot]⟩,
-  ⟨"REQ-11", "P", [``Flowtract.partialCorrect_iff_no_postViolation, ``Flowtract.totalSuccess_iff_no_successViolation, ``Flowtract.classify_refuted_iff, ``Flowtract.conflict_implies_unsound, ``Flowtract.Review.refutation_sound, ``Flowtract.Review.refutation_complete]⟩,
+  ⟨"REQ-11", "P", [``Flowtract.partialCorrect_iff_no_postViolation, ``Flowtract.totalSuccess_iff_no_successViolation, ``Flowtract.classify_refuted_iff, ``Flowtract.conflict_implies_unsound, ``Flowtract.Review.refutation_sound, ``Flowtract.Review.refutation_complete, ``Flowtract.Review.refutation_not_minimal]⟩,
   ⟨"REQ-12", "C", [``Flowtract.contradiction_invalid, ``Flowtract.approved_unwitnessed_not_accepted, ``Flowtract.search_failure_unknown, ``Flowtract.mismatch_or_audit_failure_error]⟩,
   ⟨"REQ-13", "C", [``Flowtract.mismatch_or_audit_failure_error]⟩,
   ⟨"REQ-14", "P", [``Flowtract.reusable_sound, ``Flowtract.closure_change_blocks_reuse, ``Flowtract.semantics_change_blocks_reuse, ``Flowtract.stale_rejected, ``Flowtract.stale_tools_rejected, ``Flowtract.stale_reqCommit_rejected, ``Flowtract.proved_evidence_bound]⟩,
   ⟨"REQ-15", "P", [``Flowtract.reusable_sound, ``Flowtract.closure_change_blocks_reuse, ``Flowtract.semantics_change_blocks_reuse, ``Flowtract.tool_change_blocks_reuse, ``Flowtract.reqCommit_change_blocks_reuse]⟩,
-  ⟨"REQ-16", "D", []⟩,
+  ⟨"REQ-16", "P", [``Flowtract.mkReport_decision, ``Flowtract.mkReport_proofGate, ``Flowtract.mkReport_releaseGate, ``Flowtract.mkReport_failed_nil, ``Flowtract.mkReport_obligations, ``Flowtract.mkReport_proved_sound, ``Flowtract.mkReport_pass, ``Flowtract.mkReport_assumptions, ``Flowtract.mkReport_tests, ``Flowtract.conclusion_proved_iff, ``Flowtract.conclusion_unsupported_iff, ``Flowtract.conclusion_noEvidence, ``Flowtract.conclusion_conflicting, ``Flowtract.attempt_reported, ``Flowtract.checkStatus_confirmed_sound, ``Flowtract.checkStatus_violated_sound, ``Flowtract.present_report, ``Flowtract.present_notes, ``Flowtract.Obligations.report_refines_decision, ``Flowtract.Examples.ReportExample.released_obligations, ``Flowtract.Examples.ReportExample.proved_but_not_released, ``Flowtract.Examples.ReportExample.not_attempted]⟩,
   ⟨"REQ-17", "C", [``Flowtract.gate_iff, ``Flowtract.releaseGate_iff, ``Flowtract.ciDecision_sound, ``Flowtract.unattested_residual_rejected, ``Flowtract.missing_policy_rejected]⟩,
   ⟨"REQ-18", "P", []⟩,
   ⟨"REQ-19", "U", []⟩,
@@ -69,13 +70,13 @@ def requirements : List Entry := [
   ⟨"REQ-24", "C", [``Flowtract.empty_rejected, ``Flowtract.gate_full_complete, ``Flowtract.gate_delta_complete, ``Flowtract.exclusion_rejected, ``Flowtract.requirementsOk_iff]⟩,
   ⟨"REQ-25", "C", [``Flowtract.vacuous_of_unsatisfiable, ``Flowtract.approved_unwitnessed_not_accepted, ``Flowtract.contradiction_invalid, ``Flowtract.proved_semantics]⟩,
   ⟨"REQ-26", "C", [``Flowtract.gate_version_sound, ``Flowtract.unsupported_kind_rejected, ``Flowtract.unsupported_config_rejected]⟩,
-  ⟨"REQ-27", "P", [``Flowtract.replacement_sound_partial, ``Flowtract.replacement_sound_total, ``Flowtract.testOmittable_sound, ``Flowtract.no_omission_without_release, ``Flowtract.no_omission_without_success]⟩,
+  ⟨"REQ-27", "P", [``Flowtract.replacement_sound_partial, ``Flowtract.replacement_sound_total, ``Flowtract.testOmittable_sound, ``Flowtract.no_omission_without_release, ``Flowtract.no_omission_without_success, ``Flowtract.omissionBlockers_eq_nil_iff, ``Flowtract.mkReport_tests, ``Flowtract.mkReport_assumptions]⟩,
   ⟨"REQ-28", "P", [``Flowtract.search_failure_unknown]⟩,
   ⟨"REQ-29", "C", [``Flowtract.proved_goal_generated, ``Flowtract.substitution_error, ``Flowtract.substitution_rejected, ``Flowtract.Lifecycle.no_acceptance_without_human, ``Flowtract.unapproved_rejected]⟩,
   ⟨"REQ-30", "U", []⟩,
-  ⟨"REQ-31", "P", [``Flowtract.Sql.lowerQ_sound, ``Flowtract.Sql.lowerE_supported, ``Flowtract.Sql.Examples.unknown_function_rejected, ``Flowtract.Sql.Examples.uncovered_signature_rejected, ``Flowtract.unsupported_closure_rejected, ``Flowtract.unsupported_call_rejected, ``Flowtract.order_dependent_rejected, ``Flowtract.requirementVerdict_unsupported]⟩,
+  ⟨"REQ-31", "P", [``Flowtract.Sql.lowerQ_sound, ``Flowtract.Sql.lowerE_supported, ``Flowtract.Sql.Examples.unknown_function_rejected, ``Flowtract.Sql.Examples.uncovered_signature_rejected, ``Flowtract.unsupported_closure_rejected, ``Flowtract.unsupported_call_rejected, ``Flowtract.order_dependent_rejected, ``Flowtract.requirementVerdict_unsupported, ``Flowtract.Sql.lowerQ_isSome_iff, ``Flowtract.Sql.Expr.supported_iff, ``Flowtract.nodeSupport_supported_iff, ``Flowtract.mem_unsupportedCalls, ``Flowtract.closure_supported_nodes, ``Flowtract.closure_unsupported_located, ``Flowtract.column_type_mismatch_rejected, ``Flowtract.gate_columns_typed]⟩,
   ⟨"REQ-32", "P", [``Flowtract.Pipeline.exactDag_run, ``Flowtract.Pipeline.exactDag_det, ``Flowtract.Sql.FnSem.deterministic_unique, ``Flowtract.Sql.Examples.conn_absorbs_error]⟩,
-  ⟨"REQ-33", "P", [``Flowtract.Sql.Registry.supportTable_complete, ``Flowtract.Sql.SigSpec.support_full, ``Flowtract.Sql.SupportRecord.not_shown_without_proof, ``Flowtract.Sql.FnSpec.level_full_iff, ``Flowtract.Sql.FnSpec.incomplete_not_full]⟩,
+  ⟨"REQ-33", "P", [``Flowtract.Sql.Registry.supportTable_complete, ``Flowtract.Sql.SigSpec.support_full, ``Flowtract.Sql.SupportRecord.not_shown_without_proof, ``Flowtract.Sql.FnSpec.level_full_iff, ``Flowtract.Sql.FnSpec.incomplete_not_full, ``Flowtract.Sql.Registry.supportTable_not_implemented, ``Flowtract.Sql.FnSpec.completeness_reviewed_iff, ``Flowtract.mkReport_support]⟩,
   ⟨"REQ-34", "P", [``Flowtract.Sql.lowerQ_sound, ``Flowtract.Sql.lowerE_supported, ``Flowtract.supportOk_iff, ``Flowtract.unsupported_closure_rejected]⟩,
   ⟨"REQ-35", "C", [``Flowtract.preservationOk_iff, ``Flowtract.modeReqOk_iff, ``Flowtract.gate_semantic_sound, ``Flowtract.gate_real_preservation, ``Flowtract.missing_preservation_statement_rejected, ``Flowtract.invalid_preservation_rejected, ``Flowtract.missing_preservation_rejected]⟩,
   ⟨"REQ-36", "C", [``Flowtract.gate_baseline_sound, ``Flowtract.baseline_mismatch_rejected, ``Flowtract.missing_baseline_rejected]⟩,
@@ -83,10 +84,10 @@ def requirements : List Entry := [
   ⟨"REQ-38", "P", [``Flowtract.gate_real_preservation, ``Flowtract.Pipeline.twoStage_equiv, ``Flowtract.missing_conformance_rejected]⟩,
   ⟨"REQ-39", "P", [``Flowtract.intentional_change_preserved, ``Flowtract.intentional_change_not_full]⟩,
   ⟨"REQ-40", "C", [``Flowtract.coverage_transfer, ``Flowtract.delta_not_full, ``Flowtract.preservation_without_baseline_proof, ``Flowtract.inherited_sound, ``Flowtract.unconfirmed_not_inherited, ``Flowtract.full_inherits_nothing]⟩,
-  ⟨"REQ-41", "D", [``Flowtract.inheritanceReport_complete]⟩,
+  ⟨"REQ-41", "P", [``Flowtract.inheritanceReport_complete, ``Flowtract.mkReport_inheritance, ``Flowtract.preservationReport_ok, ``Flowtract.preservation_unsupported, ``Flowtract.inherited_sound, ``Flowtract.unconfirmed_not_inherited, ``Flowtract.Review.refutation_sound]⟩,
   ⟨"REQ-42", "P", [``Flowtract.reusable_sound, ``Flowtract.closure_change_blocks_reuse, ``Flowtract.tool_change_blocks_reuse, ``Flowtract.reqCommit_change_blocks_reuse]⟩,
   ⟨"REQ-43", "P", [``Flowtract.Repository.checkTransition_iff, ``Flowtract.Repository.removal_requires_retire, ``Flowtract.Repository.foreign_record_rejected, ``Flowtract.Repository.ineffective_record_rejected]⟩,
-  ⟨"REQ-44", "P", [``Flowtract.stale_reqCommit_rejected, ``Flowtract.reqCommit_change_blocks_reuse]⟩
+  ⟨"REQ-44", "P", [``Flowtract.stale_reqCommit_rejected, ``Flowtract.reqCommit_change_blocks_reuse, ``Flowtract.attempt_reported]⟩
 ]
 
 def findings : List Entry := [
@@ -112,7 +113,7 @@ def findings : List Entry := [
 ]
 
 /-- Connection gaps found by the requirement inventory (G-1 .. G-10, N-20, N-25) and the
-theorems that close them. G-6 (reports) and G-7 (requirement history) are still open. -/
+theorems that close them. G-7 (requirement history) is still open. -/
 def gaps : List Entry := [
   ⟨"G-1 / G-8: evidence is bound to tool versions and requirement commit", "C", [``Flowtract.stale_tools_rejected, ``Flowtract.stale_reqCommit_rejected, ``Flowtract.tool_change_blocks_reuse, ``Flowtract.reqCommit_change_blocks_reuse, ``Flowtract.proved_evidence_bound]⟩,
   ⟨"G-2: the natural-language source is part of the approval subject", "C", [``Flowtract.Authoring.Accepted.proposition_source, ``Flowtract.record_not_stored_rejected, ``Flowtract.altered_subject_rejected, ``Flowtract.approval_binds_subject, ``Flowtract.changed_after_approval_rejected]⟩,
@@ -145,7 +146,17 @@ def gaps : List Entry := [
   ⟨"F2-8: the review display of a non-trivial business requirement", "C", [``Flowtract.Examples.ReviewExample.propositions_shown, ``Flowtract.Examples.ReviewExample.clauses_shown, ``Flowtract.Examples.ReviewExample.not_guaranteed_shown, ``Flowtract.Examples.ReviewExample.questions_shown, ``Flowtract.Examples.ReviewExample.commentary_shown, ``Flowtract.Examples.ReviewExample.status_shown, ``Flowtract.Examples.ReviewExample.undecided_is_blocked, ``Flowtract.Examples.ReviewExample.change_after_approval_lapses, ``Flowtract.Examples.ReviewExample.requirement_constrains_output, ``Flowtract.Examples.ReviewExample.source_shown, ``Flowtract.Examples.EndToEnd.gate_passes]⟩,
   ⟨"F2-RV-01: the whole source text is part of the approval subject; the clauses tile it, each with its range; no text is lost in the division", "C", [``Flowtract.Authoring.Accepted.clause_range, ``Flowtract.Authoring.not_accepted_of_text_lost, ``Flowtract.Authoring.mem_ranges, ``Flowtract.Authoring.ranges_clauses, ``Flowtract.Authoring.concat_append, ``Flowtract.Authoring.blockers_eq_nil_iff, ``Flowtract.source_text_lost_rejected, ``Flowtract.Review.source_shown, ``Flowtract.Review.shown_ranges_cover_source, ``Flowtract.Review.clauses_shown, ``Flowtract.changed_after_approval_rejected]⟩,
   ⟨"F2-RV-02: an explanation is current only for exactly the proposition view and definitions it was written for", "C", [``Flowtract.Review.shown_annotation_current, ``Flowtract.Review.current_binds, ``Flowtract.Review.stale_of_change, ``Flowtract.Review.mem_stale, ``Flowtract.Review.annotation_placed, ``Flowtract.Review.viewOf_canonical]⟩,
-  ⟨"F2-RV-03: kinds of guarantee with their own statements and assumptions; coverage by a success obligation is shown only where it follows", "C", [``Flowtract.Review.success_covered_sound, ``Flowtract.Review.successCovered_iff, ``Flowtract.Review.mem_successObligations, ``Flowtract.Review.mem_notGuaranteed_success, ``Flowtract.Review.proposition_shown]⟩
+  ⟨"F2-RV-03: kinds of guarantee with their own statements and assumptions; coverage by a success obligation is shown only where it follows", "C", [``Flowtract.Review.success_covered_sound, ``Flowtract.Review.successCovered_iff, ``Flowtract.Review.mem_successObligations, ``Flowtract.Review.mem_notGuaranteed_success, ``Flowtract.Review.proposition_shown]⟩,
+  ⟨"G-6 / F3-1: the report is computed from the gate inputs and its decision is the decision of the gate", "C", [``Flowtract.mkReport_decision, ``Flowtract.gate_eq_conditions, ``Flowtract.releaseGate_eq_conditions, ``Flowtract.mkReport_failed_nil, ``Flowtract.mkReport_pass, ``Flowtract.Obligations.report_refines_decision]⟩,
+  ⟨"F3-2: proved, unsupported, no evidence, conflicting and not proved are distinct conclusions; every attempt is reported with the gate's verdict", "C", [``Flowtract.conclusion_proved_iff, ``Flowtract.conclusion_unsupported_iff, ``Flowtract.conclusion_noEvidence, ``Flowtract.conclusion_conflicting, ``Flowtract.conclusion_proved_sound, ``Flowtract.attempt_reported, ``Flowtract.mkReport_obligations, ``Flowtract.obligations_all_proved]⟩,
+  ⟨"F3-3: formal proof and checks on real data are separate results", "C", [``Flowtract.checkStatus_confirmed_iff, ``Flowtract.checkStatus_confirmed_sound, ``Flowtract.checkStatus_violated_sound, ``Flowtract.assumptionsConfirmed_iff, ``Flowtract.mkReport_assumptions, ``Flowtract.Examples.ReportExample.proved_but_not_released]⟩,
+  ⟨"F3-4: inherited and not inheritable existing requirements with reasons; preservation as the gate checks it", "C", [``Flowtract.mkReport_inheritance, ``Flowtract.inheritanceReport_complete, ``Flowtract.inherited_sound, ``Flowtract.unconfirmed_not_inherited, ``Flowtract.no_inheritance_without_release, ``Flowtract.preservationReport_ok, ``Flowtract.preservation_unsupported]⟩,
+  ⟨"F3-5: test omission and the checks that remain", "C", [``Flowtract.omissionBlockers_eq_nil_iff, ``Flowtract.mkReport_tests, ``Flowtract.mkReport_assumptions, ``Flowtract.policyOk_eq_report, ``Flowtract.testOmittable_sound]⟩,
+  ⟨"F3-6: support is classified totally and exactly, per node and per resolved signature; support tables per signature and per function", "C", [``Flowtract.Sql.lowerQ_isSome_iff, ``Flowtract.Sql.Expr.supported_iff, ``Flowtract.Sql.lowerE_of_supported, ``Flowtract.nodeSupport_supported_iff, ``Flowtract.nodeSupport_unresolved_iff, ``Flowtract.mem_unsupportedCalls, ``Flowtract.closure_supported_nodes, ``Flowtract.closure_unsupported_located, ``Flowtract.mkReport_support, ``Flowtract.Sql.Registry.supportTable_complete, ``Flowtract.Sql.FnSpec.completeness_reviewed_iff]⟩,
+  ⟨"F3-7: a requirement's declared columns are compared with the typed schema of the target, types included", "C", [``Flowtract.column_type_mismatch_rejected, ``Flowtract.gate_columns_typed, ``Flowtract.reqTypeOk_iff, ``Flowtract.type_mismatch_rejected]⟩,
+  ⟨"F3-8: counterexamples are located (target, nodes), shown only for supported closures, never as minimal", "C", [``Flowtract.Review.refutation_sound, ``Flowtract.Review.refutation_complete, ``Flowtract.Review.refutation_not_minimal, ``Flowtract.Review.requirementVerdict_refuted]⟩,
+  ⟨"F3-9: specification maturity is not implementation maturity", "C", [``Flowtract.Sql.Registry.supportTable_not_implemented, ``Flowtract.Sql.SupportRecord.not_shown_without_proof, ``Flowtract.mkReport_support]⟩,
+  ⟨"F3-10: explanations are placed next to the report and cannot change it", "C", [``Flowtract.present_report, ``Flowtract.present_notes, ``Flowtract.Examples.ReportExample.note_bound]⟩
 ]
 
 end Flowtract.Traceability

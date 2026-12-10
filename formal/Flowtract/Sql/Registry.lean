@@ -203,6 +203,11 @@ structure FnSpec where
   about the reference, reviewed by a human; `false` means "more signatures exist". -/
   signaturesComplete : Bool
   basis : Basis
+  /-- Record of the independent review that compared the claim `signaturesComplete` with
+  the official reference (`basis`). `none`: the claim has not been reviewed. A claim about
+  an external document cannot be proved; the support table shows whether it was reviewed
+  (`FnSpec.completeness`). -/
+  completenessReview : Option String
 
 /-- The values have the given types, position by position. -/
 def ArgsTyped : List Value → List SqlType → Prop
@@ -697,11 +702,61 @@ def FnSpec.level (s : FnSpec) : SupportLevel :=
   else if s.sigs.any (·.status != .unsupported) then .partialDomain
   else .unsupported
 
+/-- Whether the signature list of a function is known to be the whole list of the official
+reference. -/
+inductive Completeness where
+  /-- More signatures exist in the official reference than are registered. -/
+  | incomplete
+  /-- Declared complete, but the declaration has not been reviewed against the reference. -/
+  | declaredUnreviewed
+  /-- Declared complete and reviewed; the review record is named. -/
+  | reviewed (record : String)
+  deriving DecidableEq, Repr
+
+def FnSpec.completeness (s : FnSpec) : Completeness :=
+  if s.signaturesComplete then
+    match s.completenessReview with
+    | some rec => .reviewed rec
+    | none => .declaredUnreviewed
+  else .incomplete
+
+/-- A function is shown as reviewed only if completeness is declared **and** a review
+record exists. -/
+theorem FnSpec.completeness_reviewed_iff (s : FnSpec) (rec : String) :
+    s.completeness = .reviewed rec ↔
+      s.signaturesComplete = true ∧ s.completenessReview = some rec := by
+  unfold FnSpec.completeness
+  cases s.signaturesComplete <;> cases s.completenessReview <;> simp
+
+/-- One row per function of the support table: the summary level, and how far the claim
+that all signatures are listed is established. -/
+structure FnSupport where
+  fn : FnId
+  level : SupportLevel
+  completeness : Completeness
+  basis : Basis
+  deriving DecidableEq, Repr
+
+def FnSpec.summary (s : FnSpec) : FnSupport := ⟨s.id, s.level, s.completeness, s.basis⟩
+
+def Registry.functionTable (g : Registry) : List FnSupport := g.specs.map FnSpec.summary
+
 /-- What a report may show as "supported": full level with a formal specification, a
 proved lowering and a formally proved implementation. -/
 def SupportRecord.shownSupported (r : SupportRecord) : Bool :=
   r.level == .full && r.hasFormalSpec && r.loweringProved && r.implemented &&
     r.implAssurance == some .formalProof
+
+/-- The formal specification exists; no product implementation is recorded. A support
+record derived from the registry never shows an implementation, and therefore never shows
+a signature as supported by the product: the maturity of the specification is not the
+maturity of the implementation. -/
+theorem Registry.supportTable_not_implemented (g : Registry) (r : SupportRecord)
+    (h : r ∈ g.supportTable) :
+    r.implemented = false ∧ r.implAssurance = none ∧ r.shownSupported = false := by
+  simp only [Registry.supportTable, List.mem_flatMap, FnSpec.supportRecords, List.mem_map] at h
+  obtain ⟨s, -, sg, -, rfl⟩ := h
+  simp [SigSpec.support, SupportRecord.shownSupported]
 
 /-- Full level of a scalar signature implies a formal specification and a proved lowering. -/
 theorem SigSpec.support_full (fn : FnId) (s : SigSpec) (hs : s.body.isScalar = true)

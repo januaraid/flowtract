@@ -266,6 +266,60 @@ theorem lowerL_supported {g : Registry} : ∀ (es : List Expr) (ies : List IExpr
 end
 
 mutual
+/-- Total on the supported fragment: an expression whose calls all have a usable entry
+lowers. -/
+theorem lowerE_of_supported {g : Registry} : ∀ e : Expr, e.supported g = true →
+    (lowerE g e).isSome = true
+  | .col _, _ => rfl
+  | .lit _ _, _ => rfl
+  | .call f sig args, h => by
+    simp only [Expr.supported, Bool.and_eq_true] at h
+    obtain ⟨sp, hsp⟩ := Option.isSome_iff_exists.1 h.1
+    obtain ⟨ies, hies⟩ := Option.isSome_iff_exists.1 (lowerL_of_supported args h.2)
+    simp [lowerE, hsp, hies]
+theorem lowerL_of_supported {g : Registry} : ∀ es : List Expr,
+    Expr.supportedList g es = true → (lowerL g es).isSome = true
+  | [], _ => rfl
+  | e :: es, h => by
+    simp only [Expr.supportedList, Bool.and_eq_true] at h
+    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 (lowerE_of_supported e h.1)
+    obtain ⟨xs, hxs⟩ := Option.isSome_iff_exists.1 (lowerL_of_supported es h.2)
+    simp [lowerL, hx, hxs]
+end
+
+/-- **A query lowers exactly when it is in the supported fragment**: it has no
+order-dependent clause and every call in it has a usable registry entry. The
+classification is total: every query either lowers or fails one of the two conditions. -/
+theorem lowerQ_isSome_iff (g : Registry) (q : Query) :
+    (lowerQ g q).isSome = true ↔
+      q.OrderFree ∧ ∀ x ∈ q.calls, (g.entry x.1 x.2).isSome = true := by
+  have hsup : (∀ x ∈ q.calls, (g.entry x.1 x.2).isSome = true) ↔
+      q.filter.supported g = true ∧ Expr.supportedList g q.select = true := by
+    rw [Expr.supported_iff, Expr.supportedList_iff]
+    simp only [Query.calls, List.mem_append]
+    exact ⟨fun h => ⟨fun x hx => h x (Or.inl hx), fun x hx => h x (Or.inr hx)⟩,
+      fun h x hx => hx.elim (h.1 x) (h.2 x)⟩
+  rw [hsup]
+  unfold lowerQ
+  by_cases hof : q.OrderFree
+  · simp only [hof, ↓reduceIte, true_and]
+    constructor
+    · intro h
+      obtain ⟨p, hp⟩ := Option.isSome_iff_exists.1 h
+      unfold lowerCore at hp
+      cases hf : lowerE g q.filter with
+      | none => simp [hf] at hp
+      | some pf =>
+        cases hs : lowerL g q.select with
+        | none => simp [hf, hs] at hp
+        | some es => exact ⟨lowerE_supported _ _ hf, lowerL_supported _ _ hs⟩
+    · rintro ⟨h1, h2⟩
+      obtain ⟨pf, hf⟩ := Option.isSome_iff_exists.1 (lowerE_of_supported _ h1)
+      obtain ⟨es, hs⟩ := Option.isSome_iff_exists.1 (lowerL_of_supported _ h2)
+      simp [lowerCore, hf, hs]
+  · simp [hof]
+
+mutual
 /-- Lowering keeps the types: the IR type checker computes the type of the source. -/
 theorem lowerE_typeOf {g : Registry} (s : Schema) : ∀ (e : Expr) (ie : IExpr),
     lowerE g e = some ie → ie.typeOf g s = e.typeOf g s

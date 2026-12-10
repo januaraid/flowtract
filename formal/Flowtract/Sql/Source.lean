@@ -132,6 +132,39 @@ def Expr.supportedList (g : Registry) : List Expr → Bool
   | a :: as => a.supported g && Expr.supportedList g as
 end
 
+mutual
+/-- Every function call in the expression, with its resolved signature. -/
+def Expr.calls : Expr → List (FnRef × Signature)
+  | .col _ => []
+  | .lit _ _ => []
+  | .call f sig args => (f, sig) :: Expr.callsList args
+def Expr.callsList : List Expr → List (FnRef × Signature)
+  | [] => []
+  | a :: as => a.calls ++ Expr.callsList as
+end
+
+mutual
+/-- An expression is supported exactly when every call in it has a usable registry entry. -/
+theorem Expr.supported_iff (g : Registry) : ∀ e : Expr,
+    e.supported g = true ↔ ∀ x ∈ e.calls, (g.entry x.1 x.2).isSome = true
+  | .col _ => by simp [Expr.supported, Expr.calls]
+  | .lit _ _ => by simp [Expr.supported, Expr.calls]
+  | .call f sig args => by
+    simp [Expr.supported, Expr.calls, Expr.supportedList_iff g args]
+theorem Expr.supportedList_iff (g : Registry) : ∀ es : List Expr,
+    Expr.supportedList g es = true ↔ ∀ x ∈ Expr.callsList es, (g.entry x.1 x.2).isSome = true
+  | [] => by simp [Expr.supportedList, Expr.callsList]
+  | a :: as => by
+    simp only [Expr.supportedList, Expr.callsList, Bool.and_eq_true, List.mem_append,
+      Expr.supported_iff g a, Expr.supportedList_iff g as]
+    exact ⟨fun h x hx => hx.elim (h.1 x) (h.2 x), fun h => ⟨fun x hx => h x (Or.inl hx),
+      fun x hx => h x (Or.inr hx)⟩⟩
+end
+
+/-- The calls of a query: filter and SELECT list. -/
+def Query.calls (q : Query) : List (FnRef × Signature) :=
+  q.filter.calls ++ Expr.callsList q.select
+
 /-! ## Queries -/
 
 /-- What the query makes of one input row: `some out` — the row is kept and projected to

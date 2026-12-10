@@ -40,9 +40,9 @@ def env₀ : Env := ⟨Registry.core, ⟨0, "UTC", "", fun _ => none⟩⟩
 
 def lib₀ : ReqLib where
   req st :=
-    if st = "d1" ∨ st = "d2" ∨ st = "d1weak" then some ⟨"mart.sales", 1, fun _ _ => True⟩
-    else if st = "dOther" then some ⟨"other.table", 1, fun _ _ => True⟩
-    else if st = "dWide" then some ⟨"mart.sales", 2, fun _ _ => True⟩
+    if st = "d1" ∨ st = "d2" ∨ st = "d1weak" then some ⟨"mart.sales", [.int64], fun _ _ => True⟩
+    else if st = "dOther" then some ⟨"other.table", [.int64], fun _ _ => True⟩
+    else if st = "dWide" then some ⟨"mart.sales", [.int64, .int64], fun _ _ => True⟩
     else none
   pres st := if st = "ps" then some ⟨"mart.sales", "scope", [0]⟩ else none
   assume a :=
@@ -213,7 +213,7 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
     rcases hk with ⟨hst, hpost⟩ | ⟨_, hpres⟩
     · simp only [postOk, Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hpost
       obtain ⟨⟨hkind, htgt⟩, ns, hns⟩ := hpost
-      have hreq : lib₀.req g.statement = some ⟨"mart.sales", 1, fun _ _ => True⟩ := by
+      have hreq : lib₀.req g.statement = some ⟨"mart.sales", [.int64], fun _ _ => True⟩ := by
         rcases hst with (⟨_, h⟩ | ⟨_, h⟩) | ⟨_, h⟩ <;> simp [lib₀, h]
       unfold Goal.denote
       rw [hkind]
