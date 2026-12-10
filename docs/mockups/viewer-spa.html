@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Flowtract 要件カタログ — 画面モックアップ（第 3 次レビュー・第 1 段階）</title>
+<style>
+:root{
+  --brand:#0e5a6b; --brand-deep:#0a4350; --brand-tint:#e3eef0; --brand-line:#b9d3d8;
+  --ink:#1b2529; --ink2:#4a5a61; --ink3:#77878e; --line:#dde3e5; --side:#f0f3f4; --paper:#fff; --quiet:#f7f9f9;
+  --add:#1a7f37; --add-bg:#e6f6ea; --add-hi:#abe9b8; --del:#b42318; --del-bg:#fdecea; --del-hi:#f7b7b0; --warn:#8a5a00; --warn-bg:#fff6dd;
+  --sans:"Yu Gothic UI","Hiragino Sans","Noto Sans JP","Meiryo",sans-serif;
+  --serif:"Yu Mincho","Hiragino Mincho ProN","Noto Serif JP",serif;
+  --mono:"Cascadia Mono","Consolas","Menlo",monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:15px/1.8 var(--sans);color:var(--ink);background:var(--paper);display:flex;flex-direction:column}
+a{color:var(--brand);text-decoration:none}
+a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+button{font:inherit;color:inherit}
+
+/* header */
+.top{flex:none;height:52px;background:var(--brand);color:#fff;display:flex;align-items:center;gap:18px;padding:0 22px}
+.top a{color:#fff}
+.top .name{font:600 19px/1 var(--serif);letter-spacing:.04em}
+.top .proj{display:flex;align-items:center;gap:10px;font-size:14px;padding-left:18px;border-left:1px solid rgba(255,255,255,.35)}
+.top .proj b{font-weight:600}
+.top .proj a{font-size:12.5px;opacity:.85;text-decoration:underline}
+.top .find{margin-left:auto;position:relative}
+.top input{width:300px;height:32px;border:0;border-radius:4px;padding:0 12px;font:14px var(--sans);background:rgba(255,255,255,.16);color:#fff}
+.top input::placeholder{color:rgba(255,255,255,.75)}
+.top input:focus{background:#fff;color:var(--ink);outline:none}
+.hits{position:absolute;right:0;top:38px;width:420px;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px rgba(10,67,80,.18);max-height:60vh;overflow:auto;z-index:5}
+.hits a{display:block;padding:8px 14px;color:var(--ink);border-bottom:1px solid var(--line)}
+.hits a:hover{background:var(--brand-tint);text-decoration:none}
+.hits small{color:var(--ink3);margin-right:8px;font-family:var(--mono)}
+.mock{flex:none;background:var(--warn-bg);color:var(--warn);font-size:12.5px;padding:3px 22px;border-bottom:1px solid #ecd9a4}
+
+/* frame */
+.frame{flex:1;min-height:0;display:flex}
+.side{flex:none;width:272px;background:var(--side);border-right:1px solid var(--line);overflow:auto;padding:18px 0 40px}
+.main{flex:1;min-width:0;overflow:auto}
+.page{max-width:860px;padding:44px 56px 96px}
+.page.wide{max-width:1120px}
+
+/* sidebar */
+.side a{display:block;color:var(--ink);padding:7px 22px;border-left:3px solid transparent;font-size:14.5px}
+.side a:hover{background:#e6ebec;text-decoration:none}
+.side a.on{border-left-color:var(--brand);background:var(--brand-tint);color:var(--brand-deep);font-weight:600}
+.side .n{float:right;color:var(--ink3);font-size:12.5px;font-weight:400}
+.side .sub a{padding-left:38px;font-size:13.5px;color:var(--ink2)}
+.side .sub .sub a{padding-left:52px;font-size:13px;line-height:1.5;padding-top:5px;padding-bottom:5px}
+.side .sub .sub a small{font-family:var(--mono);color:var(--ink3);margin-right:6px}
+.side hr{border:0;border-top:1px solid var(--line);margin:12px 22px}
+.chg{font-size:11.5px;margin-left:6px;color:var(--brand);font-weight:600}
+.chg.aff{color:var(--warn)}
+
+/* type */
+h1{font:600 30px/1.4 var(--serif);margin:0 0 6px;letter-spacing:.01em}
+h2{font:600 20px/1.5 var(--serif);margin:52px 0 14px;padding-bottom:6px;border-bottom:2px solid var(--brand)}
+h3{font:600 16px/1.6 var(--sans);margin:28px 0 6px}
+.crumb{font-size:13px;color:var(--ink3);margin-bottom:10px}
+.lead{font-size:17px;line-height:1.95;margin:14px 0 0;max-width:40em}
+.meta{font-size:13px;color:var(--ink3)}
+.none{color:var(--ink3);font-style:italic}
+.by{font-size:11.5px;color:var(--ink3);margin-left:8px;white-space:nowrap}
+p{margin:.6em 0;max-width:42em}
+ul.plain{margin:.4em 0;padding-left:1.3em;max-width:42em}
+code,.lean{font-family:var(--mono);font-size:13.5px}
+
+/* projects */
+.plist{margin-top:30px;border-top:1px solid var(--line)}
+.prow{display:grid;grid-template-columns:1fr 250px;gap:32px;padding:26px 8px;border-bottom:1px solid var(--line);color:var(--ink)}
+.prow:hover{background:var(--quiet);text-decoration:none}
+.prow h3{font:600 21px/1.4 var(--serif);margin:0 0 4px;color:var(--brand-deep)}
+.prow dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:1px 14px;font-size:13px;align-content:start}
+.prow dt{color:var(--ink3)} .prow dd{margin:0}
+.pfind{width:100%;height:42px;border:1px solid var(--line);border-radius:5px;padding:0 14px;font:15px var(--sans);margin-top:24px}
+
+/* overview */
+.purpose{margin:26px 0 0;padding:26px 30px;background:var(--brand-tint);border-left:5px solid var(--brand)}
+.purpose .t{font:600 22px/1.6 var(--serif);color:var(--brand-deep)}
+.purpose p{margin:.4em 0 0;color:var(--ink2)}
+.goals{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-top:18px;border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.goals a{display:block;padding:16px 18px 14px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);color:var(--ink);min-height:112px}
+.goals a:hover{background:var(--quiet);text-decoration:none}
+.goals a.on{background:var(--brand);color:#fff}
+.goals a.on .k,.goals a.on .c{color:rgba(255,255,255,.8)}
+.goals .k{font:13px var(--mono);color:var(--brand)}
+.goals .tt{font-weight:600;line-height:1.55;margin:2px 0 6px}
+.goals .c{font-size:12.5px;color:var(--ink3)}
+.facts{display:flex;gap:44px;margin:22px 0 0}
+.facts div b{display:block;font:600 26px/1.2 var(--serif);color:var(--brand-deep)}
+.facts div span{font-size:13px;color:var(--ink2)}
+
+/* goal detail */
+.means{margin-top:22px}
+.mean{display:grid;grid-template-columns:230px 1fr;gap:26px;padding:16px 0;border-top:1px solid var(--line)}
+.mean .mt{font-weight:600;line-height:1.6}
+.mean.empty .mt{color:var(--warn)}
+.rq{display:grid;grid-template-columns:64px 1fr auto;gap:10px;padding:4px 0;color:var(--ink)}
+.rq small{font:13px/1.8 var(--mono);color:var(--brand)}
+.rq .st{font-size:12px;color:var(--ink3)}
+.rq:hover span{text-decoration:underline}
+
+/* requirement */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:22px 0 0}
+.tabs a{padding:8px 18px;color:var(--ink2);border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs a.on{color:var(--brand-deep);border-bottom-color:var(--brand);font-weight:600}
+.two{display:grid;grid-template-columns:1fr 200px;gap:48px}
+.toc{position:sticky;top:24px;align-self:start;font-size:13px;border-left:1px solid var(--line);padding-left:16px;margin-top:140px}
+.toc a{display:block;color:var(--ink2);padding:3px 0;line-height:1.5}
+.toc b{display:block;color:var(--ink3);font-weight:400;margin-bottom:4px}
+.g{margin:26px 0 0;padding:0 0 0 54px;position:relative}
+.g>.no{position:absolute;left:0;top:0;width:38px;height:38px;border-radius:50%;background:var(--brand);color:#fff;font:600 17px/38px var(--serif);text-align:center}
+.g h3{margin:0;font-size:17px;line-height:38px}
+.g .say{margin:2px 0 12px;color:var(--ink2)}
+.prop{border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:8px 0 4px}
+.prop .hd{background:var(--quiet);padding:6px 14px;font-size:12.5px;color:var(--ink3);border-bottom:1px solid var(--line);display:flex;gap:12px}
+.prop .hd code{color:var(--ink)}
+.prop .row{display:grid;grid-template-columns:64px 1fr;border-bottom:1px solid var(--line)}
+.prop .row:last-of-type{border-bottom:0}
+.prop .row>b{font:600 12.5px/1.9 var(--sans);color:var(--ink2);padding:9px 0 9px 14px}
+.prop .row>div{padding:9px 14px;font:13.5px/1.75 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.prop .row .and{font:12px var(--sans);color:var(--ink3);display:block}
+.prop .ft{padding:6px 14px;background:var(--quiet);border-top:1px solid var(--line);font-size:12.5px}
+.defn{margin:8px 14px 12px;padding:10px 14px;background:var(--brand-tint);border-radius:4px;font-size:13px}
+.defn pre{margin:6px 0 0;font:13px/1.65 var(--mono);white-space:pre-wrap}
+.lk{background:none;border:0;padding:0;color:var(--brand);cursor:pointer;font:inherit}
+.lk:hover{text-decoration:underline}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:36px}
+.cols h3{margin-top:0}
+details.tech{border-top:1px solid var(--line);padding:10px 0}
+details.tech summary{cursor:pointer;font-weight:600;color:var(--ink2)}
+
+/* list */
+table.t{border-collapse:collapse;width:100%;margin-top:10px;font-size:14px}
+table.t th{text-align:left;font-weight:600;color:var(--ink3);font-size:12.5px;border-bottom:1px solid var(--ink3);padding:6px 10px}
+table.t td{border-bottom:1px solid var(--line);padding:8px 10px;vertical-align:top}
+table.t td.id{font-family:var(--mono);white-space:nowrap}
+.catrow td{background:var(--side);font-weight:600;color:var(--brand-deep)}
+
+/* diff */
+.kind{display:inline-block;min-width:7.5em;font-weight:600;font-size:13px}
+.kind.ch{color:var(--brand)} .kind.af{color:var(--warn)} .kind.ad{color:var(--add)} .kind.rm{color:var(--del)}
+.dbar{display:flex;gap:14px;align-items:center;font-size:13px;margin:14px 0 6px;color:var(--ink2)}
+.dbar button{border:1px solid var(--line);background:#fff;border-radius:4px;padding:2px 12px;cursor:pointer}
+.dbar button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.dfile{border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:6px 0 22px}
+.dfile .fh{background:var(--quiet);border-bottom:1px solid var(--line);padding:7px 14px;font-size:13px}
+table.d{border-collapse:collapse;width:100%;table-layout:fixed;font:13px/1.7 var(--mono)}
+table.d td{padding:0 10px;white-space:pre-wrap;overflow-wrap:anywhere;vertical-align:top}
+table.d td.ln{width:42px;text-align:right;color:var(--ink3);user-select:none;padding:0 6px;background:var(--quiet)}
+table.d td.sg{width:20px;padding:0 4px;text-align:center;user-select:none}
+table.d tr.a td{background:var(--add-bg)} table.d tr.a td.ln{background:#d3efd9}
+table.d tr.r td{background:var(--del-bg)} table.d tr.r td.ln{background:#f9d8d4}
+table.d td.a{background:var(--add-bg)} table.d td.r{background:var(--del-bg)} table.d td.e{background:var(--quiet)}
+table.d ins{background:var(--add-hi);text-decoration:none;font-weight:600}
+table.d del{background:var(--del-hi);text-decoration:underline}
+table.d tr.fold td{background:var(--brand-tint);color:var(--brand-deep);font-family:var(--sans);font-size:12.5px;padding:3px 12px;cursor:pointer}
+.path{font:13px var(--mono);color:var(--ink2)}
+.note{background:var(--quiet);border-left:3px solid var(--ink3);padding:8px 14px;font-size:13px;color:var(--ink2);max-width:46em;margin:14px 0}
+.err{margin-top:60px}
+.err h1{color:var(--del)}
+</style>
+</head>
+<body>
+<header class="top" id="top"></header>
+<div class="mock">画面モックアップ（設計レビュー用）。製品の実装ではない。要件の題名・目的・保証・命題は現在の Lean 仕様から抜粋した実物。目的・目標のツリーは<strong>未承認の案</strong>で、まだ Lean に書かれていない。一部の要件と画面は省略している。</div>
+<div class="frame"><nav class="side" id="side" hidden></nav><main class="main" id="main"></main></div>
+
+<script type="application/json" id="data">
+{"projects":[
+ {"id":"flowtract","title":"Flowtract","about":"Flowtract 自身の形式仕様。Dataform/dbt の BigQuery 変換について、要件を Lean の命題として書き、実装が要件を満たすことを証明で確かめる製品の、要件と定義。","targets":0,"reqs":43,"other":"ほかの索引: レビュー指摘 19、接続の欠落 60","identity":"sha256:（生成時に計算。モックアップでは未計算）","baseline":"あり（コミット e11d212 の要件一式）"},
+ {"id":"sales","title":"営業データ基盤（サンプル）","about":"架空の業務サンプル。複数の検証対象を持つプロジェクトの表示を確かめるためのもので、実データを含まない。","targets":3,"reqs":12,"other":"","identity":"sha256:（生成時に計算。モックアップでは未計算）","baseline":"あり（samples/sales-baseline）"}],
+"purpose":{"title":"データパイプラインの品質を維持しながら、開発・検証の工数を削減する","about":"Dataform/dbt による BigQuery の変換について、テストで確かめていたことを証明で保証し、変わっていない部分の確認を繰り返さない。目標値（総工数 50% 削減）は仮説であり、測定していない。"},
+"goals":[
+ {"id":"G1","title":"要件を、厳密で機械的に検証できる形で定義できる","about":"要件の正本は Lean の命題だけである。書く作業は人と外部の AI が行い、Flowtract は材料を渡して構造を検査する。","means":[
+  {"t":"要件を Lean の命題として書ける","r":["REQ-01","REQ-44"]},
+  {"t":"要件が対象に結びつき、空でない","r":["REQ-24","REQ-09"]},
+  {"t":"変更の意図を命題として書ける","r":["REQ-37","REQ-39"]}]},
+ {"id":"G2","title":"人が、要件の妥当性と網羅性をレビューできる","about":"命題が正しい要件を表しているか、足りない要件が無いかは、証明では決まらない。人が読んで判断できる材料を出す。","means":[
+  {"t":"要件の全体を読める","r":["REQ-03"]},
+  {"t":"要件の変化を見落とさない","r":["REQ-43"]},
+  {"t":"画面が読みやすい","r":[],"why":"形式命題にできない。オーナーの画面レビューで判断する。"}]},
+ {"id":"G3","title":"SQL とパイプラインが要件を満たすことを、形式的に検証できる","about":"公式 CLI のコンパイル成果物を入力に、SQL の意味を保って変換し、対応していないものは拒否して、健全な証明だけを受け入れる。","means":[
+  {"t":"入力を公式の成果物から取り込む","r":["REQ-05","REQ-06","REQ-26","REQ-36"]},
+  {"t":"SQL の意味を保って変換する","r":["REQ-07","REQ-32","REQ-23","REQ-34"]},
+  {"t":"対応していないものは拒否する","r":["REQ-21","REQ-31","REQ-33"]},
+  {"t":"証明が健全である","r":["REQ-08","REQ-13","REQ-25","REQ-29"]}]},
+ {"id":"G4","title":"不要なテストと再証明を減らせる","about":"変わっていない部分の証明は再利用し、変更では影響する範囲だけを確かめる。","means":[
+  {"t":"一致する証明だけを再利用する","r":["REQ-04","REQ-14","REQ-15","REQ-42"]},
+  {"t":"変更の影響範囲だけを検証する","r":["REQ-35","REQ-38","REQ-40"]},
+  {"t":"テストを証明で置き換える","r":[],"why":"対応する要件を題名からは特定できていない。第 2 段階で仕様（TestReplacement、TestOmission）と照合する。"}]},
+ {"id":"G5","title":"証明結果と、その保証の範囲を、取り違えずに把握できる","about":"証明済み・条件つき・反証・不明・未対応・エラーを区別し、証明の結果とデータ検査の結果を混ぜない。","means":[
+  {"t":"判定と報告を取り違えない","r":["REQ-12","REQ-16","REQ-27","REQ-41"]},
+  {"t":"前提と反例が見える","r":["REQ-09","REQ-10","REQ-11","REQ-25"]},
+  {"t":"CI で判定に使える","r":["REQ-17"]}]},
+ {"id":"G6","title":"実際の業務環境で、安全に使える","about":"本番に書き込まず、SQL・スキーマ・データを外へ出さず、与えられた入力を信用しない。","means":[
+  {"t":"壊さない、漏らさない","r":["REQ-19","REQ-20","REQ-30"]},
+  {"t":"結果を独立に確かめられる","r":["REQ-18","REQ-22","REQ-13"]},
+  {"t":"時間内に終わるか、不明として終わる","r":["REQ-28"]}]}],
+"reqs":[
+ ["REQ-01","要件の記述と閲覧","要件の形式化と外部 AI 向けの作業インターフェース",1],["REQ-03","要件の記述と閲覧","要件カタログ（静的 HTML）",0],["REQ-43","要件の記述と閲覧","要件集合と比較",1],["REQ-44","要件の記述と閲覧","要件の置き場所の独立",0],
+ ["REQ-05","入力と対応範囲","CLI の入力",0],["REQ-06","入力と対応範囲","コンパイルと依存の抽出",0],["REQ-21","入力と対応範囲","拡張（フレームワークと SQL 方言）",0],["REQ-26","入力と対応範囲","最終テーブルまでの依存閉包",0],["REQ-31","入力と対応範囲","対応可否は組合せで判定する",0],["REQ-33","入力と対応範囲","版ごとの対応意味論の表",0],["REQ-34","入力と対応範囲","外部処理の契約",0],
+ ["REQ-07","SQL の意味論","型と SQL の意味保存",1],["REQ-32","SQL の意味論","状態遷移（全量再計算と増分更新）",0],
+ ["REQ-08","証明と判定","命題の証明",0],["REQ-09","証明と判定","前提の明示",0],["REQ-11","証明と判定","反例",0],["REQ-12","証明と判定","判定の分類",0],["REQ-13","証明と判定","証明の監査",0],["REQ-23","証明と判定","実行エラー（正常終了と事後条件の区別）",0],["REQ-24","証明と判定","必須命題の集合は空でなく、対象に結びつく",0],["REQ-25","証明と判定","前提の充足可能性",0],["REQ-28","証明と判定","時間制限とタイムアウトの扱い",0],["REQ-29","証明と判定","証明探索の前後で命題と前提が変わらない",0],
+ ["REQ-10","前提のデータ検査","前提条件の検査",1],
+ ["REQ-04","証跡と再利用","識別と束縛",0],["REQ-14","証跡と再利用","証跡",0],["REQ-15","証跡と再利用","証明の再利用",1],["REQ-42","証跡と再利用","差分検証での安全な再利用",0],
+ ["REQ-35","差分検証と等価性検証","全要件・差分・等価性の 3 つの検証方式",0],["REQ-36","差分検証と等価性検証","新旧の版の取得と形式化",0],["REQ-37","差分検証と等価性検証","差分命題の入力",0],["REQ-38","差分検証と等価性検証","既存の挙動の保存証明",0],["REQ-39","差分検証と等価性検証","意図的な変更の許容範囲",0],["REQ-40","差分検証と等価性検証","要件が未整備の資産への差分検証の導入",0],
+ ["REQ-16","報告と CI 判定","検証報告",0],["REQ-17","報告と CI 判定","CI 判定",0],["REQ-27","報告と CI 判定","証明結果・データ検査・品質ゲートを別々に報告する",0],["REQ-41","報告と CI 判定","追加要件と保存の独立した判定",0],
+ ["REQ-18","安全性と運用","独立した再検証と証明作業",0],["REQ-19","安全性と運用","非破壊",0],["REQ-20","安全性と運用","機密保護",0],["REQ-22","安全性と運用","自己検証",0],["REQ-30","安全性と運用","証拠に含まれる SQL・Lean・HTML は非信頼入力",0]],
+"purposes":{
+ "REQ-01":"要件を書くのは外部の AI と人であり、Flowtract はそのための材料を機械可読な形で渡し、できあがった下書きを機械的に検査する。要件の正本は Lean の形式仕様だけで、Flowtract は自然言語の要件文を受け取らない。",
+ "REQ-07":"証明の対象は、SQL そのものではなく、SQL を変換した中間表現である。変換が意味を変えていれば、証明は実際のパイプラインについて何も保証しない。そこで、変換が SQL の形式意味論を保存することを証明し、対応していない構文は変換せずに拒否する。",
+ "REQ-10":"証明は「前提が成り立つなら」という条件つきの保証である。前提が実際のデータで成り立つかどうかは、証明からは分からない。そこで、前提を検査クエリに変換して実データで確かめ、その検査クエリが前提と同じ意味であることを証明する。",
+ "REQ-15":"証明には時間がかかるので、変わっていない部分の証明は再利用したい。しかし、対象が少しでも変わった証明を再利用すると、誤った合格になる。そこで、再利用するのは、命題・証明目標・束縛のすべてが一致する証拠だけとする。",
+ "REQ-43":"要件が変わったとき、何が追加され、何が変わり、何が消えたかを、人が見落とさずに確認できるようにする。Flowtract は履歴を持たず、利用者が指定した 2 つの要件の集合を比べる。"},
+"req01":{
+ "subject":"外部 AI に渡す作業パッケージ（新規作成・変更）、下書きの構造検査、要件に添える例の検査。",
+ "status":"一部だけ形式化済み: 要件の一部が定理として述べられており、残りは定義だけか、まだ形式化していない。",
+ "parts":[
+  {"t":"新しい要件の作成は、対象の指定だけで始められる","a":"既存の要件・証明・パイプラインが無くても、作業パッケージを作れる。","name":"Flowtract.Assist.formalize_package",
+   "subj":"(c : Checkers) (ctx : Context) (target : String)","pre":[],
+   "concl":["(package c ctx (Work.formalize target)).target = some target","(package c ctx (Work.formalize target)).current = none","(package c ctx (Work.formalize target)).definitions = materials ctx ctx.library","(package c ctx (Work.formalize target)).goals = []","(package c ctx (Work.formalize target)).undetermined = []"],
+   "axioms":"propext, Classical.choice, Quot.sound"},
+  {"t":"要件の変更では、現行の要件一式を受け取れる","a":"現行の仕様と例、命題と前提の Lean の文、参照する定義を作業パッケージに含める。","name":"Flowtract.Assist.amend_gives_current",
+   "subj":"(c : Checkers) (ctx : Context) (cur : Requirement)","pre":[],
+   "concl":["(package c ctx (Work.amend cur)).current = some cur","(package c ctx (Work.amend cur)).target = some cur.spec.target","∀ (d : Digest),\n  d ∈ specDigests cur.spec →\n    { digest := d, text := ctx.text d } ∈ (package c ctx (Work.amend cur)).statements","(package c ctx (Work.amend cur)).definitions =\n  (withRequirement ctx cur (basePackage ctx Cli.Task.amend)).definitions","(package c ctx (Work.amend cur)).undetermined = undeterminedOf ctx cur"],
+   "axioms":"propext, Classical.choice, Quot.sound"},
+  {"t":"依存する定義は、パッケージに入っているか、不足として報告される","a":"依存の情報を取得できないものを「依存なし」として扱わない。","name":"Flowtract.Assist.requirement_dependencies"},
+  {"t":"作成段階の構造検査は、構造的に健全な下書きだけを問題なしとする","a":"この検査は、確定済みの要件との一致も、証明も必要としない。","name":"Flowtract.Assist.draftProblems_nil_iff"},
+  {"t":"例がある場合は検査され、検査に通った例は主張どおりのものである","a":"例（正例・反例・前提外）は任意である。","name":"checked_examples_sound、failed_example_reported"},
+  {"t":"例の検査結果は、証明ゲートの判定を左右しない","a":"例の結果は、証明結果とは別の項目として報告する。","name":"gate_ignores_examples"}],
+ "scope":["作業の種類は、要件の新規作成、要件の変更、証明の作成、証明の修正の 4 つである。この要件が扱うのは前の 2 つである。"],
+ "limits":["外部 AI が書いた命題が、利用者の意図した要件を正しく表していること。","要件に不足が無いこと（要件そのものの網羅性）。","docstring などの説明文と Lean 命題の意味が一致していること。"],
+ "trust":["外部 AI の出力は非信頼の入力として扱う。","Lean のエラボレータ（命題の型と構造の検査）。"],
+ "issues":["「自然言語の要件文と対話の履歴を保存しない」ことは命題として述べていない（保存する構造が形式仕様に無いことによる）。","「生成・検査が要件の正本を書き換えない」ことは REQ-19 の作用の定理に依っており、この要件の命題としては述べていない。"]},
+"diff":{"baseline":"コミット e11d212 の要件一式","list":[
+  ["REQ-03","ch","命題が加わった"],["REQ-43","ch","命題が 2 つ加わった"],["REQ-04","af","依存する定義 GeneralItem・Project・diff が違う"]],
+ "more":"ほかの索引（レビュー指摘・接続の欠落）: 変更 3、影響の可能性 10。モックアップでは省略。",
+ "added":[{"name":"Flowtract.Catalog.itemChanges_nil","rows":[
+   ["a","/-- **Nothing named means nothing differs**: two requirements with the same key and no"],["a","kind of change are the same. -/"],["a","theorem itemChanges_nil (o n : GeneralItem) (hk : o.key = n.key) (h : itemChanges o n = []) :"],["a","    o = n := by"],["f","証明 7 行（変更の確認には不要。開く）"]]}],
+ "defs":[{"name":"Flowtract.Catalog.GeneralItem","kind":"構造体。フィールドが加わり、docstring が変わった","path":"itemChanges_nil → GeneralItem","gen":"この定義から Lean が生成した宣言 14 件（GeneralItem.mk、GeneralItem.rec、instDecidableEqGeneralItem ほか）も違う",
+  "rows":[
+   ["r","/-- A requirement that is not about a final table of a pipeline — for example a","/-- A requirement ",["that is not about a final table of a pipeline — for example a"],""],
+   ["r","requirement on Flowtract itself, established by theorems of its own specification. -/","",["requirement on Flowtract itself, established by theorems of its own specification. -/"],""],
+   ["a","/-- A requirement as an index of the project lists it, with the statements that state","/-- A requirement ",["as an index of the project lists it, with the statements that state"],""],
+   ["a","it. It may be filed under a verification target (`target`: a final table or view of a","",["it. It may be filed under a verification target (`target`: a final table or view of a"],""],
+   ["a","pipeline) or under none — for example a requirement on Flowtract itself, established by","",["pipeline) or under none — for example a requirement on Flowtract itself, established by"],""],
+   ["a","theorems of its own specification.","",["theorems of its own specification."],""],
+   ["s","structure GeneralItem where"],
+   ["s","  id : String"],
+   ["f","変更のない 19 行（開く）"],
+   ["s","  notes : List (String × List String) := []"],
+   ["a","  /-- The verification target it is filed under (empty: none). -/","",["  /-- The verification target it is filed under (empty: none). -/"],""],
+   ["a","  target : String := \"\"","",["  target : String := \"\""],""],
+   ["s","  deriving DecidableEq, Repr"]]}]}
+}
+</script>
+<script>
+(function () {
+"use strict";
+// Mockup of the proposed architecture: data is JSON, the page is built with DOM calls only
+// (textContent; no innerHTML with data), routes are in the fragment.
+var D = JSON.parse(document.getElementById('data').textContent);
+var REQ = {}; D.reqs.forEach(function (r) { REQ[r[0]] = { id: r[0], cat: r[1], title: r[2], done: r[3] }; });
+function h(tag, attrs) {
+  var e = document.createElement(tag), i, k;
+  if (attrs) for (k in attrs) { if (k === 'on') e.addEventListener('click', attrs[k]); else if (attrs[k] !== null && attrs[k] !== false) e.setAttribute(k, attrs[k]); }
+  for (i = 2; i < arguments.length; i++) add(e, arguments[i]);
+  return e;
+}
+function add(e, c) { if (c == null || c === false) return; if (Array.isArray(c)) c.forEach(function (x) { add(e, x); }); else e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); }
+function link(route, cls) { var a = h('a', { href: '#' + route, 'class': cls || null }); for (var i = 2; i < arguments.length; i++) add(a, arguments[i]); return a; }
+function goalsOf(id) { var out = []; D.goals.forEach(function (g) { g.means.forEach(function (m) { if (m.r.indexOf(id) >= 0) out.push([g, m]); }); }); return out; }
+function chg(id) { var x = D.diff.list.filter(function (l) { return l[0] === id; })[0]; return x ? x[1] : null; }
+var KIND = { ch: '変更', af: '影響の可能性', ad: '追加', rm: '削除' };
+var state = { openCat: null, unified: false };
+
+function drawTop(p) {
+  var t = document.getElementById('top'); t.textContent = '';
+  add(t, link('/', 'name', 'Flowtract'));
+  if (p) add(t, h('div', { 'class': 'proj' }, h('b', null, p.title), link('/', null, 'プロジェクトを選ぶ')));
+  if (p && p.id === 'flowtract') {
+    var box = h('div', { 'class': 'find' }), inp = h('input', { type: 'search', placeholder: 'このプロジェクトの要件を探す（ID・題名）', 'aria-label': '要件を探す' }), hits = h('div', { 'class': 'hits', hidden: '' });
+    inp.addEventListener('input', function () {
+      var q = inp.value.trim().toLowerCase(); hits.textContent = '';
+      if (!q) { hits.hidden = true; return; }
+      var r = D.reqs.filter(function (x) { return (x[0] + ' ' + x[2] + ' ' + x[1]).toLowerCase().indexOf(q) >= 0; }).slice(0, 12);
+      r.forEach(function (x) { add(hits, link('/p/flowtract/req/' + x[0], null, h('small', null, x[0]), x[2])); });
+      if (!r.length) add(hits, h('a', null, '該当する要件は無い'));
+      hits.hidden = false;
+    });
+    add(box, [inp, hits]); add(t, box);
+  }
+}
+function side(p, cur, sub) {
+  var s = document.getElementById('side'); s.textContent = ''; s.hidden = !p; if (!p) return;
+  var b = '/p/' + p.id;
+  add(s, link(b, cur === 'home' ? 'on' : null, '概要'));
+  if (p.id !== 'flowtract') { add(s, h('p', { 'class': 'meta', style: 'padding:10px 22px' }, 'このプロジェクトの画面は、モックアップでは概要だけ。')); return; }
+  add(s, link(b + '/goals', cur === 'goals' ? 'on' : null, '目的・目標'));
+  add(s, link(b + '/reqs', cur === 'reqs' ? 'on' : null, '要件', h('span', { 'class': 'n' }, '43')));
+  var cats = h('div', { 'class': 'sub' }), seen = [];
+  D.reqs.forEach(function (r) { if (seen.indexOf(r[1]) < 0) seen.push(r[1]); });
+  var curCat = sub && REQ[sub] ? REQ[sub].cat : state.openCat;
+  seen.forEach(function (c) {
+    var rs = D.reqs.filter(function (r) { return r[1] === c; });
+    var a = h('a', { href: '#', 'aria-expanded': String(c === curCat) }, (c === curCat ? '▾ ' : '▸ ') + c, h('span', { 'class': 'n' }, String(rs.length)));
+    a.addEventListener('click', function (ev) { ev.preventDefault(); state.openCat = (state.openCat === c ? null : c); side(p, cur, null); });
+    add(cats, a);
+    if (c === curCat) add(cats, h('div', { 'class': 'sub' }, rs.map(function (r) {
+      var k = chg(r[0]);
+      return link(b + '/req/' + r[0], r[0] === sub ? 'on' : null, h('small', null, r[0].slice(4)), r[2], k ? h('span', { 'class': 'chg' + (k === 'af' ? ' aff' : '') }, KIND[k]) : null);
+    })));
+  });
+  add(s, cats);
+  add(s, link(b + '/diff', cur === 'diff' ? 'on' : null, '差分', h('span', { 'class': 'n' }, '変更 2・影響 1')));
+  add(s, h('hr'));
+  add(s, link(b + '/ref', cur === 'ref' ? 'on' : null, '技術リファレンス'));
+  add(s, link(b + '/about', cur === 'about' ? 'on' : null, '読み方'));
+}
+function page(cls) { var m = document.getElementById('main'); m.textContent = ''; m.scrollTop = 0; var d = h('div', { 'class': 'page' + (cls ? ' ' + cls : '') }); m.appendChild(d); return d; }
+function byAuthor() { return h('span', { 'class': 'by' }, '作者の記載'); }
+
+function vProjects() {
+  drawTop(null); side(null);
+  var d = page();
+  add(d, [h('h1', null, 'プロジェクト'), h('p', { 'class': 'lead' }, '閲覧する要件カタログを選ぶ。ここに並ぶのは、このサイトを組み立てるときに指定されたプロジェクトだけである。')]);
+  var inp = h('input', { 'class': 'pfind', type: 'search', placeholder: 'プロジェクトを探す', 'aria-label': 'プロジェクトを探す' }), list = h('div', { 'class': 'plist' });
+  function draw() {
+    list.textContent = ''; var q = inp.value.trim().toLowerCase();
+    D.projects.filter(function (p) { return (p.title + p.about).toLowerCase().indexOf(q) >= 0; }).forEach(function (p) {
+      add(list, link('/p/' + p.id, 'prow',
+        h('div', null, h('h3', null, p.title), h('div', null, p.about)),
+        h('dl', null, h('dt', null, '検証対象'), h('dd', null, p.targets ? p.targets + ' 件' : '無し（全般の要件だけ）'), h('dt', null, '要件'), h('dd', null, p.reqs + ' 件'),
+          h('dt', null, '比較対象'), h('dd', null, p.baseline), h('dt', null, '成果物'), h('dd', { 'class': 'meta' }, p.identity))));
+    });
+  }
+  inp.addEventListener('input', draw); add(d, [inp, list]); draw();
+}
+function vHome(p) {
+  drawTop(p); side(p, 'home');
+  var d = page();
+  add(d, [h('h1', null, p.title), h('p', { 'class': 'lead' }, p.about)]);
+  if (p.id !== 'flowtract') { add(d, h('p', { 'class': 'note' }, '架空の業務サンプル。検証対象 3（mart.daily_sales、mart.monthly_revenue、mart.rep_performance）、要件 12。複数プロジェクトの切り替えを示すためのもので、このモックアップでは概要だけを置いている。')); return; }
+  add(d, h('div', { 'class': 'purpose' }, h('div', { 'class': 'meta' }, '最上位の目的（案）'), h('div', { 'class': 't' }, D.purpose.title), h('p', null, D.purpose.about)));
+  add(d, h('h2', null, '6 つの目標'));
+  add(d, goalGrid(null));
+  add(d, h('h2', null, 'このプロジェクトにあるもの'));
+  add(d, h('div', { 'class': 'facts' },
+    h('div', null, h('b', null, '43'), h('span', null, '製品要件')), h('div', null, h('b', null, '5'), h('span', null, '記述規約に沿って書いた要件')),
+    h('div', null, h('b', null, '無し'), h('span', null, '検証対象（製品自身の仕様のため）')), h('div', null, h('b', null, '変更 2・影響 1'), h('span', null, '比較対象との違い'))));
+  add(d, h('p', { 'class': 'note' }, '件数は、書かれているものの数である。目的が達成されたこと、要件がそろっていることを示す数ではない。', link('/p/flowtract/about', null, '読み方')));
+}
+function goalGrid(on) {
+  return h('div', { 'class': 'goals' }, D.goals.map(function (g) {
+    var n = []; g.means.forEach(function (m) { m.r.forEach(function (r) { if (n.indexOf(r) < 0) n.push(r); }); });
+    var gap = g.means.filter(function (m) { return !m.r.length; }).length;
+    return link('/p/flowtract/goals/' + g.id, g.id === on ? 'on' : null, h('div', { 'class': 'k' }, g.id), h('div', { 'class': 'tt' }, g.title),
+      h('div', { 'class': 'c' }, '手段 ' + g.means.length + '、要件 ' + n.length + (gap ? '、要件の無い手段 ' + gap : '')));
+  }));
+}
+function reqRow(id) { var r = REQ[id]; return link('/p/flowtract/req/' + id, 'rq', h('small', null, id), h('span', null, r.title), h('span', { 'class': 'st' }, r.done ? '' : '目的は未記載')); }
+function vGoals(p, gid) {
+  drawTop(p); side(p, 'goals');
+  var d = page('wide'), g = D.goals.filter(function (x) { return x.id === gid; })[0] || D.goals[0];
+  add(d, [h('div', { 'class': 'crumb' }, p.title), h('h1', null, '目的・目標'),
+    h('div', { 'class': 'purpose' }, h('div', { 'class': 'meta' }, '最上位の目的（案）'), h('div', { 'class': 't' }, D.purpose.title)),
+    h('p', { 'class': 'meta', style: 'margin-top:22px' }, '目標を選ぶと、その手段と要件を下に示す。'), goalGrid(g.id)]);
+  add(d, [h('h2', null, g.id + '　' + g.title), h('p', { 'class': 'lead' }, g.about)]);
+  var ms = h('div', { 'class': 'means' });
+  g.means.forEach(function (m) {
+    add(ms, h('div', { 'class': 'mean' + (m.r.length ? '' : ' empty') }, h('div', { 'class': 'mt' }, m.t, m.r.length ? null : h('div', { 'class': 'meta' }, '要件が無い')),
+      h('div', null, m.r.length ? m.r.map(reqRow) : h('div', { 'class': 'meta' }, m.why))));
+  });
+  add(d, ms);
+  var linked = {}; D.goals.forEach(function (x) { x.means.forEach(function (m) { m.r.forEach(function (r) { linked[r] = 1; }); }); });
+  var un = D.reqs.filter(function (r) { return !linked[r[0]]; });
+  add(d, [h('h2', null, 'どの目標にも挙げられていない要件'), un.length ? un.map(function (r) { return reqRow(r[0]); }) : h('p', { 'class': 'none' }, '無い（43 件すべてが、いずれかの手段に挙げられている）。挙げ方が妥当かどうかは、人が判断する。')]);
+}
+function vReqs(p) {
+  drawTop(p); side(p, 'reqs');
+  var d = page(), t = h('table', { 'class': 't' }), last = null;
+  add(d, [h('div', { 'class': 'crumb' }, p.title), h('h1', null, '要件'), h('p', { 'class': 'lead' }, '製品要件 43 件。分類は、作者が Lean の索引に書いたもの。')]);
+  add(t, h('tr', null, h('th', null, 'ID'), h('th', null, '題名'), h('th', null, '関係する目標（案）'), h('th', null, '比較対象との違い')));
+  D.reqs.forEach(function (r) {
+    if (r[1] !== last) { last = r[1]; add(t, h('tr', { 'class': 'catrow' }, h('td', { colspan: '4' }, r[1]))); }
+    var k = chg(r[0]), gs = []; goalsOf(r[0]).forEach(function (x) { if (gs.indexOf(x[0].id) < 0) gs.push(x[0].id); });
+    add(t, h('tr', null, h('td', { 'class': 'id' }, r[0]), h('td', null, link('/p/flowtract/req/' + r[0], null, r[2])), h('td', null, gs.join('、')), h('td', null, k ? h('span', { 'class': 'kind ' + k }, KIND[k]) : '')));
+  });
+  add(d, t);
+}
+function tabs(id, diff) {
+  var k = chg(id);
+  return h('div', { 'class': 'tabs' }, link('/p/flowtract/req/' + id, diff ? null : 'on', '要件'), link('/p/flowtract/req/' + id + '/diff', diff ? 'on' : null, '比較対象との違い' + (k ? '（' + KIND[k] + '）' : '（無し）')));
+}
+function propBox(part) {
+  var b = h('div', { 'class': 'prop' });
+  add(b, h('div', { 'class': 'hd' }, h('span', null, '形式命題'), h('code', null, part.name), h('span', null, 'Lean の標準の表記')));
+  add(b, h('div', { 'class': 'row' }, h('b', null, '対象'), h('div', null, part.subj)));
+  add(b, h('div', { 'class': 'row' }, h('b', null, '前提'), part.pre.length ? h('div', null, part.pre.join('\n')) : h('div', { style: 'font-family:var(--sans);color:var(--ink3)' }, '無し（すべての対象について成り立つ）')));
+  add(b, h('div', { 'class': 'row' }, h('b', null, '結論'), h('div', null, part.concl.length > 1 ? h('span', { 'class': 'and' }, '次の ' + part.concl.length + ' つがすべて成り立つ') : null, part.concl.join('\n'))));
+  var slot = h('div'), open = false;
+  var bt = h('button', { 'class': 'lk', on: function () {
+    open = !open; slot.textContent = '';
+    if (open) add(slot, h('div', { 'class': 'defn' }, h('code', null, 'Flowtract.Assist.package'), '　定義（モックアップでは 1 つだけ例示。本文は省略）', h('pre', null, 'def package (c : Checkers) (ctx : Context) (w : Work) : Package := …')));
+  } }, '定義を開く: package');
+  add(b, slot);
+  add(b, h('div', { 'class': 'ft' }, bt, '　／　原文・入れ子の構造・依存・完全な形式・識別子は「技術的な詳細」に。証明が依存する公理: ' + part.axioms));
+  return b;
+}
+function vReq(p, id, diff) {
+  var r = REQ[id]; if (!r) return vError('要件 ' + id + ' は、このプロジェクトに無い。');
+  drawTop(p); side(p, 'req', id);
+  if (diff) return vReqDiff(p, r);
+  var d = page('wide'), two = h('div', { 'class': 'two' }), L = h('div'), T = h('div', { 'class': 'toc' });
+  add(d, [h('div', { 'class': 'crumb' }, p.title + ' › 要件 › ' + r.cat), h('h1', null, h('span', { style: 'font-family:var(--mono);font-size:20px;color:var(--brand);margin-right:14px' }, id), r.title), tabs(id, false), two]);
+  add(two, [L, T]);
+  var pur = D.purposes[id];
+  add(L, [h('h2', { id: 's-why', style: 'margin-top:30px' }, 'この要件の目的'), pur ? h('p', { 'class': 'lead' }, pur, byAuthor()) : h('p', { 'class': 'none' }, '書かれていない（記述規約への適合は第 2 段階で行う）。')]);
+  add(T, h('b', null, 'このページ'));
+  add(T, h('a', { href: '#/p/flowtract/req/' + id }, '目的'));
+  if (id === 'REQ-01') {
+    var x = D.req01;
+    add(L, h('p', null, h('b', null, '対象　'), x.subject));
+    add(L, h('h2', null, '保証すること（6 つ）'));
+    x.parts.forEach(function (part, i) {
+      var g = h('div', { 'class': 'g' }, h('div', { 'class': 'no' }, String(i + 1)), h('h3', null, part.t), h('p', { 'class': 'say' }, part.a, byAuthor()));
+      if (part.concl) add(g, propBox(part)); else add(g, h('p', { 'class': 'meta' }, '形式命題 ', h('code', null, part.name), '（モックアップでは表示を省略）'));
+      add(L, g); add(T, h('a', null, '保証 ' + (i + 1) + '　' + part.t));
+    });
+    add(L, h('h2', null, '保証の外にあるもの'));
+    add(L, h('div', { 'class': 'cols' }, h('div', null, h('h3', null, '保証しないこと'), h('ul', { 'class': 'plain' }, x.limits.map(function (s) { return h('li', null, s); }))),
+      h('div', null, h('h3', null, '証明の外で信頼しているもの'), h('ul', { 'class': 'plain' }, x.trust.map(function (s) { return h('li', null, s); })))));
+    add(L, [h('h3', null, '適用範囲'), h('p', null, x.scope[0]), h('h3', null, '形式仕様上の課題'), h('ul', { 'class': 'plain' }, x.issues.map(function (s) { return h('li', null, s); })), h('p', { 'class': 'meta' }, '形式化の状況: ' + x.status)]);
+    ['保証の外にあるもの', '関係する目標', '例と検証の結果', '技術的な詳細'].forEach(function (s) { add(T, h('a', null, s)); });
+  } else {
+    add(L, [h('h2', null, '保証すること'), h('p', { 'class': 'note' }, 'モックアップでは REQ-01 だけを全部の構成で作っている。ほかの要件は、目的（書かれていれば）と関係する目標だけを示す。')]);
+  }
+  add(L, h('h2', null, '関係する目標（案）'));
+  var gs = goalsOf(id);
+  add(L, gs.length ? gs.map(function (x) { return h('p', null, link('/p/flowtract/goals/' + x[0].id, null, x[0].id + '　' + x[0].title), h('span', { 'class': 'meta' }, '　手段: ' + x[1].t)); }) : h('p', { 'class': 'none' }, 'どの目標にも挙げられていない。'));
+  add(L, [h('h2', null, '例と検証の結果'), h('p', null, '例（正例・反例・前提外）は書かれていない。証明の結果・実データの検査結果は、このカタログでは実施していない。'),
+    h('h2', null, '技術的な詳細'),
+    h('details', { 'class': 'tech' }, h('summary', null, '補助定理'), h('p', { 'class': 'meta' }, '（モックアップでは省略）')),
+    h('details', { 'class': 'tech' }, h('summary', null, 'Lean の原文、依存する宣言、完全な形式、内容の識別子'), h('p', { 'class': 'meta' }, '（開いたときに、該当するデータだけを読み込む）')),
+    h('details', { 'class': 'tech' }, h('summary', null, '外部の AI に渡すテキストをコピーする'), h('p', { 'class': 'meta' }, '（要件の記載、命題の原文、直接参照する定義の原文。解釈や要約は含まない）'))]);
+}
+function diffTable(rows, unified) {
+  var t = h('table', { 'class': 'd' }), o = 0, n = 0;
+  function seg(prefix, parts, suffix, tag) { return [prefix || '', parts && parts[0] ? h(tag, null, parts[0]) : null, suffix || '']; }
+  var i = 0;
+  while (i < rows.length) {
+    var r = rows[i];
+    if (r[0] === 'f') { add(t, h('tr', { 'class': 'fold' }, h('td', { colspan: unified ? '4' : '6' }, '⋯ ' + r[1]))); o += 19; n += 19; i++; continue; }
+    if (r[0] === 's') { o++; n++; add(t, unified ? h('tr', null, h('td', { 'class': 'ln' }, String(o)), h('td', { 'class': 'ln' }, String(n)), h('td', { 'class': 'sg' }, ''), h('td', null, r[1])) : h('tr', null, h('td', { 'class': 'ln' }, String(o)), h('td', { 'class': 'sg' }, ''), h('td', null, r[1]), h('td', { 'class': 'ln' }, String(n)), h('td', { 'class': 'sg' }, ''), h('td', null, r[1]))); i++; continue; }
+    var rm = [], ad = [];
+    while (i < rows.length && rows[i][0] === 'r') rm.push(rows[i++]);
+    while (i < rows.length && rows[i][0] === 'a') ad.push(rows[i++]);
+    if (unified) {
+      rm.forEach(function (x) { o++; add(t, h('tr', { 'class': 'r' }, h('td', { 'class': 'ln' }, String(o)), h('td', { 'class': 'ln' }, ''), h('td', { 'class': 'sg' }, '−'), h('td', null, x.length > 2 ? seg(x[2], x[3], x[4], 'del') : x[1]))); });
+      ad.forEach(function (x) { n++; add(t, h('tr', { 'class': 'a' }, h('td', { 'class': 'ln' }, ''), h('td', { 'class': 'ln' }, String(n)), h('td', { 'class': 'sg' }, '+'), h('td', null, x.length > 2 ? seg(x[2], x[3], x[4], 'ins') : x[1]))); });
+    } else {
+      for (var j = 0; j < Math.max(rm.length, ad.length); j++) {
+        var a = rm[j], b = ad[j];
+        add(t, h('tr', null,
+          h('td', { 'class': 'ln' }, a ? String(++o) : ''), h('td', { 'class': 'sg ' + (a ? 'r' : 'e') }, a ? '−' : ''), h('td', { 'class': a ? 'r' : 'e' }, a ? (a.length > 2 ? seg(a[2], a[3], a[4], 'del') : a[1]) : ''),
+          h('td', { 'class': 'ln' }, b ? String(++n) : ''), h('td', { 'class': 'sg ' + (b ? 'a' : 'e') }, b ? '+' : ''), h('td', { 'class': b ? 'a' : 'e' }, b ? (b.length > 2 ? seg(b[2], b[3], b[4], 'ins') : b[1]) : '')));
+      }
+    }
+  }
+  return t;
+}
+function vReqDiff(p, r) {
+  var d = page('wide'), k = chg(r.id);
+  add(d, [h('div', { 'class': 'crumb' }, p.title + ' › 要件 › ' + r.cat), h('h1', null, h('span', { style: 'font-family:var(--mono);font-size:20px;color:var(--brand);margin-right:14px' }, r.id), r.title), tabs(r.id, true)]);
+  add(d, h('p', { 'class': 'meta', style: 'margin-top:14px' }, '比較対象: ' + D.diff.baseline + '　／　ここに示すのは文面と構造の違いで、意味が変わったかどうかの判定ではない（', link('/p/flowtract/about', null, '読み方'), '）'));
+  if (!k) { add(d, h('p', { 'class': 'lead' }, 'この要件と、命題が依存する定義に、比較対象との違いは見つかっていない。')); return; }
+  if (r.id !== 'REQ-43') { add(d, h('p', { 'class': 'note' }, 'モックアップでは REQ-43 の差分だけを作っている。')); return; }
+  var bar = h('div', { 'class': 'dbar' }), holder = h('div');
+  function draw() {
+    bar.textContent = ''; holder.textContent = '';
+    add(bar, ['表示', h('button', { 'class': state.unified ? null : 'on', on: function () { state.unified = false; draw(); } }, '左右に並べる'), h('button', { 'class': state.unified ? 'on' : null, on: function () { state.unified = true; draw(); } }, '1 列'),
+      h('button', null, '↑ 前の変更'), h('button', null, '↓ 次の変更'), h('span', null, '変更 3 か所')]);
+    add(holder, h('h2', null, 'この要件で直接変わったもの'));
+    add(holder, h('p', null, h('span', { 'class': 'kind ad' }, '命題の追加'), '命題が 2 つ加わった（1 つを例示）。題名・目的・保証の文に違いは無い。'));
+    D.diff.added.forEach(function (x) { add(holder, h('div', { 'class': 'dfile' }, h('div', { 'class': 'fh' }, h('code', null, x.name), '　比較対象には無い'), diffTable(x.rows, true))); });
+    add(holder, h('h2', null, '依存する定義の違い（影響の可能性）'));
+    D.diff.defs.forEach(function (x) {
+      add(holder, [h('p', null, h('span', { 'class': 'kind af' }, '定義の変更'), h('code', null, x.name), '　' + x.kind), h('p', { 'class': 'path' }, '参照の経路: ' + x.path),
+        h('div', { 'class': 'dfile' }, h('div', { 'class': 'fh' }, '比較対象　→　現在'), diffTable(x.rows, state.unified)),
+        h('details', { 'class': 'tech' }, h('summary', null, x.gen), h('p', { 'class': 'meta' }, '（個々の生成宣言は、開いたときに一覧する）'))]);
+    });
+  }
+  add(d, [bar, holder]); draw();
+}
+function vDiff(p) {
+  drawTop(p); side(p, 'diff');
+  var d = page();
+  add(d, [h('div', { 'class': 'crumb' }, p.title), h('h1', null, '差分'), h('p', { 'class': 'lead' }, '比較対象: ' + D.diff.baseline + '。製品要件 43 件のうち、変更 2、影響の可能性 1、追加・削除は無い。')]);
+  var t = h('table', { 'class': 't' });
+  add(t, h('tr', null, h('th', null, '違い'), h('th', null, '要件'), h('th', null, '何が違うか')));
+  D.diff.list.forEach(function (l) { add(t, h('tr', null, h('td', null, h('span', { 'class': 'kind ' + l[1] }, KIND[l[1]])), h('td', null, link('/p/flowtract/req/' + l[0] + '/diff', null, l[0] + '　' + REQ[l[0]].title)), h('td', null, l[2]))); });
+  add(d, [t, h('p', { 'class': 'meta' }, D.diff.more), h('p', { 'class': 'note' }, '「影響の可能性」は、命題が依存する定義が違うことを指す。影響があることの証明ではない。依存の情報が得られない要件は「影響未確認」として別に挙げる（このプロジェクトには無い）。')]);
+}
+function vText(p, cur, title, paras) { drawTop(p); side(p, cur); var d = page(); add(d, [h('div', { 'class': 'crumb' }, p.title), h('h1', null, title), paras.map(function (s) { return h('p', null, s); })]); }
+function vError(msg) { drawTop(null); side(null); var d = page(); add(d, h('div', { 'class': 'err' }, h('h1', null, '表示できない'), h('p', { 'class': 'lead' }, msg), h('p', null, link('/', null, 'プロジェクトの一覧へ')))); }
+
+function route() {
+  var seg = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/').filter(Boolean);
+  if (!seg.length) return vProjects();
+  if (seg[0] !== 'p') return vError('この場所は無い: ' + location.hash);
+  var p = D.projects.filter(function (x) { return x.id === seg[1]; })[0];
+  if (!p) return vError('プロジェクト ' + (seg[1] || '') + ' は、このサイトに無い。');
+  if (seg.length === 2) return vHome(p);
+  if (p.id !== 'flowtract') return vError('このプロジェクトの画面は、モックアップでは概要だけを作っている。');
+  switch (seg[2]) {
+    case 'goals': return vGoals(p, seg[3]);
+    case 'reqs': return vReqs(p);
+    case 'req': return vReq(p, seg[3], seg[4] === 'diff');
+    case 'diff': return vDiff(p);
+    case 'ref': return vText(p, 'ref', '技術リファレンス', ['モジュール（48）、人が書いた宣言（2,899）、Lean が生成した宣言（6,867）、完全な形式、表示できなかったもの。', '初期画面では読み込まない。モジュールを選んだときに、そのモジュールのデータだけを読み込む。（モックアップでは省略）']);
+    case 'about': return vText(p, 'about', '読み方', ['証明が示すのは、書かれた命題が成り立つことだけである。命題が正しい要件を表していること、必要な要件がそろっていること、目的が達成されることは示さない。', '説明文は作者が Lean に書いたもので、命題と意味が一致することは機械的には確かめていない。', '差分は文面と構造の比較で、意味の同値・非同値は判定しない。差分検証・同値検証とは別のものである。', '各画面で繰り返していた注意書きは、ここにまとめる。']);
+  }
+  vError('この場所は無い: ' + location.hash);
+}
+window.addEventListener('hashchange', route);
+route();
+})();
+</script>
+</body>
+</html>
