@@ -10,8 +10,13 @@ for external AI (`Flowtract.Assist`).
 `reach deps limit roots []` gives everything reachable from the roots, each entry with
 its direct dependencies — or `none`. `none` means that the dependencies **cannot be
 determined**: the dependencies of something reachable are not available, or the bound
-was reached (which also covers cyclic input). It never means "no dependencies": a caller
-has to treat it as missing information (`reach_covers` says what `some` gives).
+was reached. It never means "no dependencies": a caller has to treat it as missing
+information (`reach_covers` says what `some` gives).
+
+An entry that was already visited is not visited again. Cyclic dependencies therefore do
+not by themselves prevent the traversal from finishing: a cycle whose members all have
+available dependencies is traversed once and reported like any other entry. There is no
+separate detection of cycles, and none is needed for what `reach_covers` states.
 -/
 
 namespace Flowtract.Reach
@@ -20,7 +25,8 @@ open Flowtract
 
 /-- Everything reachable from `work` along the dependencies, each entry with its
 dependencies. `none`: the dependencies of something reachable are **not available**, or
-the bound was reached (which also covers cyclic input). -/
+the bound was reached. An entry already in `acc` is skipped, so a cycle is traversed
+once. -/
 def reach (deps : Digest → Option (List Digest)) :
     Nat → List Digest → List (Digest × List Digest) → Option (List (Digest × List Digest))
   | _, [], acc => some acc
