@@ -120,7 +120,7 @@ def specΔ : SpecIdentity :=
 /-- Formalization record of `spec₀`: one clause, the source of the proposition and of its
 assumptions. -/
 def rec₀ : Authoring.Formalization :=
-  { clauses := [⟨"C1", "nl1"⟩],
+  { source := "nl1", clauses := [⟨"C1", "nl1"⟩],
     links := [⟨"C1", .proposition p₁.key⟩, ⟨"C1", .assumption ("A1", "a1")⟩,
               ⟨"C1", .assumption ("A2", "a2")⟩],
     exclusions := [], definitions := [], examples := [], questions := [] }
@@ -128,7 +128,7 @@ def rec₀ : Authoring.Formalization :=
 /-- Formalization record of `specΔ`: a second clause is the source of the preservation
 statement and of its assumption. -/
 def recΔ : Authoring.Formalization :=
-  { rec₀ with clauses := [⟨"C1", "nl1"⟩, ⟨"C2", "nl2"⟩],
+  { rec₀ with source := "nl1nl2", clauses := [⟨"C1", "nl1"⟩, ⟨"C2", "nl2"⟩],
               links := rec₀.links ++ [⟨"C2", .preservation⟩, ⟨"C2", .assumption ("A3", "a3")⟩] }
 
 def c₀ : Checkers where

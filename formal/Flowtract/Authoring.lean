@@ -10,7 +10,11 @@ stored with the specification, and the pair (specification, record) is what the 
 owner approves (`Flowtract.Gate`).
 
 The record holds
-* the **clauses** of the source text — the unit of coverage;
+* the **source text** as a whole, as written before it was divided;
+* the **clauses** — the consecutive pieces the source text is divided into, the unit of
+  coverage. Their wording, joined in order, must be the source text (`sourceCovered`), so
+  no part of the text disappears in the division, and every clause has a position range
+  in the text (`ranges`, `Accepted.clause_range`);
 * **links** from clauses to the formal items that formalize them: required propositions,
   approved assumptions, shown definitions, the preservation statement;
 * **exclusions**: clauses that are deliberately not formalized, with a reason. What an
@@ -25,8 +29,9 @@ not accepted, and `blockers_eq_nil_iff` shows that the list is empty exactly for
 records. Only a human closes a question (`closed_requires_human`).
 
 **What this file does not establish.** Whether a clause *means* what the proposition it is
-linked to says, whether the source text is the right requirement, and whether the list of
-clauses is a faithful division of the text, are not mechanical facts. The record makes
+linked to says, whether the source text is the right requirement, and whether the text is
+divided at sensible places, are not mechanical facts. (That the division loses no text
+*is* mechanical.) The record makes
 them reviewable; an independent review and the approval of a human decide them.
 -/
 
@@ -36,11 +41,48 @@ open Flowtract Flowtract.Sql
 
 /-! ## The record -/
 
-/-- One clause of the natural-language source. `text` is the digest of its wording. -/
+/-- One clause of the natural-language source: a consecutive piece of the source text.
+`text` is its wording, exactly as in the source (including any separating white space). -/
 structure Clause where
   id : String
-  text : Digest
+  text : String
   deriving DecidableEq, Repr
+
+/-- The wording of the clauses, joined in order. -/
+def concat (cs : List Clause) : String := cs.foldr (fun c acc => c.text ++ acc) ""
+
+/-- Position ranges of the clauses when they are laid out one after the other from
+position `n`: each clause with its start and its end (exclusive), counted in characters. -/
+def ranges : List Clause → Nat → List (Clause × Nat × Nat)
+  | [], _ => []
+  | c :: cs, n => (c, n, n + c.text.length) :: ranges cs (n + c.text.length)
+
+theorem concat_append (a b : List Clause) : concat (a ++ b) = concat a ++ concat b := by
+  induction a with
+  | nil => simp [concat]
+  | cons c cs ih =>
+    simp only [concat, List.cons_append, List.foldr_cons] at ih ⊢
+    rw [ih, String.append_assoc]
+
+/-- The ranges list the clauses themselves, in order. -/
+theorem ranges_clauses (cs : List Clause) : ∀ n, (ranges cs n).map (·.1) = cs := by
+  induction cs with
+  | nil => intro n; rfl
+  | cons c cs ih => intro n; simp [ranges, ih]
+
+/-- The range of a clause starts where the wording of the clauses before it ends, and is
+as long as its own wording. -/
+theorem mem_ranges (pre : List Clause) (c : Clause) (post : List Clause) :
+    ∀ n, (c, n + (concat pre).length, n + (concat pre).length + c.text.length) ∈
+      ranges (pre ++ c :: post) n := by
+  induction pre with
+  | nil => intro n; simp [ranges, concat]
+  | cons d ds ih =>
+    intro n
+    have h := ih (n + d.text.length)
+    simp only [concat, List.foldr_cons, String.length_append, List.cons_append, ranges,
+      List.mem_cons] at h ⊢
+    exact Or.inr (by simpa [Nat.add_assoc] using h)
 
 /-- A formal item that formalizes a clause. -/
 inductive Item where
@@ -181,6 +223,9 @@ theorem reopen_opens (q : Question) (p : Lifecycle.Principal) :
 /-! ## The formalization record and its acceptance -/
 
 structure Formalization where
+  /-- The whole natural-language source text, as written before it was divided. -/
+  source : String
+  /-- The consecutive pieces the source text is divided into. -/
   clauses : List Clause
   links : List Link
   exclusions : List Exclusion
@@ -247,6 +292,9 @@ instance (deps : Digest → Option (List Digest)) (f : Formalization) (st : Dige
 dependencies of a statement, `ExOk` is the check of one example. -/
 structure Accepted (s : SpecIdentity) (deps : Digest → Option (List Digest))
     (ExOk : Example → Prop) (f : Formalization) : Prop where
+  /-- **Nothing of the source text is lost in the division**: the wording of the clauses,
+  joined in order, is the source text. -/
+  sourceCovered : concat f.clauses = f.source
   /-- Clause identifiers are unique. -/
   clauseIds : (f.clauses.map (·.id)).Nodup
   /-- Every link joins a clause of the record and an item that exists. -/
@@ -272,6 +320,7 @@ structure Accepted (s : SpecIdentity) (deps : Digest → Option (List Digest))
 
 /-- Why a record is not accepted. Shown to the author and the reviewer. -/
 inductive Blocker where
+  | sourceNotCovered
   | duplicateClauseIds
   | danglingLink (l : Link)
   | danglingExclusion (x : Exclusion)
@@ -309,6 +358,7 @@ theorem flagIf_eq_nil (Bad : Prop) [Decidable Bad] (b : Blocker) : flagIf Bad b 
 (`blockers_eq_nil_iff`). -/
 def blockers (s : SpecIdentity) (deps : Digest → Option (List Digest)) (ExOk : Example → Prop)
     [DecidablePred ExOk] (f : Formalization) : List Blocker :=
+  flagIf (¬ concat f.clauses = f.source) .sourceNotCovered ++
   flagIf (¬ (f.clauses.map (·.id)).Nodup) .duplicateClauseIds ++
   flag f.links (fun l => ¬ (f.HasClause l.clause ∧ ItemIn s f l.item)) .danglingLink ++
   flag f.exclusions (fun x => ¬ f.HasClause x.clause) .danglingExclusion ++
@@ -330,11 +380,11 @@ theorem blockers_eq_nil_iff (s : SpecIdentity) (deps : Digest → Option (List D
     blockers s deps ExOk f = [] ↔ Accepted s deps ExOk f := by
   simp only [blockers, List.append_eq_nil_iff, flag_eq_nil, flagIf_eq_nil, Decidable.not_not]
   constructor
-  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7,
+  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h0, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
+    exact ⟨h0, h1, h2, h3, h4, h5, h6, h7,
       fun hp => Decidable.of_not_not fun hn => h8 ⟨hp, hn⟩, h9, h10, h11, h12⟩
   · intro h
-    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h.clauseIds, h.links⟩, h.exclusions⟩, h.covered⟩, h.exclusive⟩,
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h.sourceCovered, h.clauseIds⟩, h.links⟩, h.exclusions⟩, h.covered⟩, h.exclusive⟩,
       h.propositions⟩, h.assumptions⟩, fun hp => hp.2 (h.preservation hp.1)⟩, h.dependencies⟩,
       h.examples⟩, h.questionsClosed⟩, h.questionsRefer⟩
 
@@ -356,6 +406,28 @@ theorem mem_blockers_clauseUncovered (s : SpecIdentity) (deps : Digest → Optio
     ⟨c, hc, fun h => h.elim hl hx, rfl⟩))))))))
 
 /-! ### Consequences of acceptance -/
+
+/-- **The division loses no text, and every clause has its place in the source.** For
+every clause of an accepted record, the source text is the wording of the clauses before
+it, then its own wording, then the wording of the clauses after it; and its range — from
+the length of what precedes it, as long as its wording — is among the ranges shown. -/
+theorem Accepted.clause_range {s : SpecIdentity} {deps : Digest → Option (List Digest)}
+    {ExOk : Example → Prop} {f : Formalization} (h : Accepted s deps ExOk f)
+    (pre : List Clause) (c : Clause) (post : List Clause) (hsplit : f.clauses = pre ++ c :: post) :
+    f.source = concat pre ++ (c.text ++ concat post) ∧
+      (c, (concat pre).length, (concat pre).length + c.text.length) ∈ ranges f.clauses 0 := by
+  refine ⟨?_, ?_⟩
+  · rw [← h.sourceCovered, hsplit, concat_append]
+    rfl
+  · rw [hsplit]
+    simpa using mem_ranges pre c post 0
+
+/-- A record whose clauses do not make up the whole source text is not accepted, whatever
+else it contains: text cannot be dropped silently. -/
+theorem not_accepted_of_text_lost {s : SpecIdentity} {deps : Digest → Option (List Digest)}
+    {ExOk : Example → Prop} {f : Formalization} (hne : concat f.clauses ≠ f.source) :
+    ¬ Accepted s deps ExOk f :=
+  fun h => hne h.sourceCovered
 
 /-- **Coverage of the source text**: every clause of an accepted record is formalized by
 an item that exists in the specification, or it is excluded with a stated reason. -/

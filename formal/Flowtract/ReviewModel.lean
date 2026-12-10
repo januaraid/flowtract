@@ -10,21 +10,28 @@ labels) is not part of the model.
 A view has two parts, kept apart by type:
 
 * `Canonical` — **derived mechanically** from the approval subject (specification and
-  formalization record) and from nothing else. It contains the subject itself and
-  indices over it: per proposition (statement, approved assumptions, source clauses,
-  examples, questions, whether success is required), per clause (formal items, exclusion,
-  questions), per assumption (source clauses), the list of what is *not guaranteed*, and
-  every question with its status.
+  formalization record) and from nothing else. It contains the subject itself — with the
+  whole source text — and indices over it: per proposition (kind of guarantee, statement,
+  approved assumptions, source clauses, examples, questions, the success obligations of
+  the same requirement with *their* statements and assumptions), per clause (position
+  range in the source text, formal items, exclusion, questions), per assumption (source
+  clauses), the list of what is *not guaranteed*, and every question with its status.
 * `Commentary` — **explanations supplied from outside**: back-translations, reported
-  differences, review notes, each with its author. An annotation is shown with a
-  proposition only if it was written for the statement and the clause wording shown now;
-  otherwise it is listed as stale.
+  differences, review notes, each with its author. An annotation records the proposition
+  view and the definitions it was written for. It is shown with a proposition only if
+  that record equals what is shown now — statement, assumptions, source clauses and their
+  wording, examples, questions, success obligations, definitions; otherwise it is listed
+  as stale.
 
 Theorems:
 * the canonical part does not depend on the annotations (`viewOf_canonical`), and
   determines the approval subject (`canonicalOf_inj`);
 * the indices are complete and sound (`proposition_shown`, `shown_proposition`,
-  `mem_sourcesOf`, `mem_clauseView_items`, `mem_notGuaranteed_excluded`, ...);
+  `mem_sourcesOf`, `mem_clauseView_items`, `mem_notGuaranteed_excluded`, ...); the clauses
+  are shown with ranges that tile the whole source text (`clauses_shown`,
+  `shown_ranges_cover_source`);
+* a success guarantee is shown as covering a postcondition only where that follows:
+  same statement, assumptions included (`SuccessCovers`, `success_covered_sound`);
 * every annotation is shown exactly once, with its proposition or as stale
   (`annotation_placed`, `shown_annotation_current`, `mem_stale`);
 * when the gate passes, what the view shows as a proposition with its assumptions is what
@@ -60,16 +67,37 @@ theorem mem_sourcesOf (f : Formalization) (i : Item) (c : Clause) :
 def questionsAbout (f : Formalization) (cs : List Clause) : List Question :=
   f.questions.filter fun q => decide (∃ c ∈ cs, c.id ∈ q.clauses)
 
-/-- The specification requires the run to succeed for the requirement `id`: it contains
-a success obligation with this identifier. -/
-def SuccessRequired (s : SpecIdentity) (id : String) : Prop :=
-  ∃ q ∈ s.propositions, q.key = (id, .success)
+/-- The success obligation `q` covers the proposition `p`: it belongs to the same
+requirement, has the **same statement**, and every assumption approved for it is approved
+for `p`. Then, wherever the assumptions of `p` hold, the run is guaranteed to succeed with
+an output that satisfies the statement of `p` (`success_covered_sound`). A success
+obligation with another statement or with further assumptions does not cover `p`. -/
+def SuccessCovers (s : SpecIdentity) (p q : PropSpec) : Prop :=
+  q.key = (p.id, .success) ∧ q.statement = p.statement ∧
+    ∀ a ∈ s.approvedFor q, a ∈ s.approvedFor p
 
-instance (s : SpecIdentity) (id : String) : Decidable (SuccessRequired s id) :=
-  inferInstanceAs (Decidable (∃ q ∈ s.propositions, q.key = (id, .success)))
+instance (s : SpecIdentity) (p q : PropSpec) : Decidable (SuccessCovers s p q) :=
+  inferInstanceAs (Decidable (q.key = (p.id, .success) ∧ q.statement = p.statement ∧
+    ∀ a ∈ s.approvedFor q, a ∈ s.approvedFor p))
+
+/-- Some success obligation of the specification covers `p`. -/
+def SuccessCovered (s : SpecIdentity) (p : PropSpec) : Prop :=
+  ∃ q ∈ s.propositions, SuccessCovers s p q
+
+instance (s : SpecIdentity) (p : PropSpec) : Decidable (SuccessCovered s p) :=
+  inferInstanceAs (Decidable (∃ q ∈ s.propositions, SuccessCovers s p q))
+
+/-- A success obligation, as shown: its own statement and its own assumptions. -/
+structure SuccessView where
+  key : String × ObligationKind
+  statement : Digest
+  assumptions : AssumptionSet
+  deriving DecidableEq, Repr
 
 /-- One required proposition, as shown. -/
 structure PropView where
+  /-- Identifier and **kind of guarantee**: `post` — every successful run yields an output
+  that satisfies the statement; `success` — the run succeeds, with such an output. -/
   key : String × ObligationKind
   /-- The Lean statement that is proved. -/
   statement : Digest
@@ -80,8 +108,12 @@ structure PropView where
   examples : List Example
   /-- Questions about its source clauses. -/
   questions : List Question
-  /-- `false`: nothing is guaranteed when the run fails. -/
-  successRequired : Bool
+  /-- The success obligations with the same requirement identifier, each with its own
+  statement and assumptions. They need not agree with this proposition's. -/
+  successObligations : List SuccessView
+  /-- `true` only if one of them covers this proposition (`SuccessCovers`). `false`: under
+  this proposition's assumptions, success of the run is not established. -/
+  successCovered : Bool
   hasSatisfyingExample : Bool
   hasViolatingExample : Bool
   deriving DecidableEq, Repr
@@ -93,7 +125,10 @@ def propView (s : SpecIdentity) (f : Formalization) (p : PropSpec) : PropView :=
     sources := sourcesOf f (.proposition p.key)
     examples := f.examples.filter fun e => decide (e.proposition = p.key)
     questions := questionsAbout f (sourcesOf f (.proposition p.key))
-    successRequired := decide (SuccessRequired s p.id)
+    successObligations :=
+      (s.propositions.filter fun q => decide (q.key = (p.id, .success))).map
+        fun q => ⟨q.key, q.statement, s.approvedFor q⟩
+    successCovered := decide (SuccessCovered s p)
     hasSatisfyingExample :=
       decide (∃ e ∈ f.examples, e.proposition = p.key ∧ e.kind = .satisfies)
     hasViolatingExample :=
@@ -102,6 +137,9 @@ def propView (s : SpecIdentity) (f : Formalization) (p : PropSpec) : PropView :=
 /-- One clause of the source text, as shown. -/
 structure ClauseView where
   clause : Clause
+  /-- Position range of the clause in the source text: start and end (exclusive). -/
+  start : Nat
+  stop : Nat
   /-- The formal items that formalize it. -/
   items : List Item
   /-- Reasons of exclusion, if the clause is excluded. -/
@@ -109,14 +147,17 @@ structure ClauseView where
   questions : List Question
   deriving DecidableEq, Repr
 
-def clauseView (f : Formalization) (c : Clause) : ClauseView :=
+def clauseView (f : Formalization) (x : Clause × Nat × Nat) : ClauseView :=
+  let c := x.1
   { clause := c
+    start := x.2.1
+    stop := x.2.2
     items := (f.links.filter fun l => decide (l.clause = c.id)).map (·.item)
     exclusions := (f.exclusions.filter fun x => decide (x.clause = c.id)).map (·.reason)
     questions := f.questions.filter fun q => decide (c.id ∈ q.clauses) }
 
-theorem mem_clauseView_items (f : Formalization) (c : Clause) (i : Item) :
-    i ∈ (clauseView f c).items ↔ (⟨c.id, i⟩ : Link) ∈ f.links := by
+theorem mem_clauseView_items (f : Formalization) (c : Clause) (a b : Nat) (i : Item) :
+    i ∈ (clauseView f (c, a, b)).items ↔ (⟨c.id, i⟩ : Link) ∈ f.links := by
   simp only [clauseView, List.mem_map, List.mem_filter, decide_eq_true_eq]
   constructor
   · rintro ⟨⟨cl, it⟩, ⟨hl, hc⟩, hi⟩
@@ -125,8 +166,8 @@ theorem mem_clauseView_items (f : Formalization) (c : Clause) (i : Item) :
     exact hl
   · exact fun h => ⟨_, ⟨h, rfl⟩, rfl⟩
 
-theorem mem_clauseView_exclusions (f : Formalization) (c : Clause) (r : Digest) :
-    r ∈ (clauseView f c).exclusions ↔ (⟨c.id, r⟩ : Exclusion) ∈ f.exclusions := by
+theorem mem_clauseView_exclusions (f : Formalization) (c : Clause) (a b : Nat) (r : Digest) :
+    r ∈ (clauseView f (c, a, b)).exclusions ↔ (⟨c.id, r⟩ : Exclusion) ∈ f.exclusions := by
   simp only [clauseView, List.mem_map, List.mem_filter, decide_eq_true_eq]
   constructor
   · rintro ⟨⟨cl, rs⟩, ⟨hx, hc⟩, hr⟩
@@ -145,16 +186,16 @@ structure AssumptionView where
 inductive NotGuaranteed where
   /-- A clause of the source text was deliberately not formalized. -/
   | excluded (clause : Clause) (reason : Digest)
-  /-- The requirement has a postcondition but no success obligation: a failing run
-  satisfies it. -/
-  | successNotRequired (id : String)
+  /-- The postcondition is not covered by a success obligation (`SuccessCovers`): under
+  its assumptions, a failing run is not excluded. -/
+  | successNotCovered (key : String × ObligationKind)
   deriving DecidableEq, Repr
 
 def notGuaranteed (s : SpecIdentity) (f : Formalization) : List NotGuaranteed :=
   (f.clauses.flatMap fun c =>
     (f.exclusions.filter fun x => decide (x.clause = c.id)).map fun x => .excluded c x.reason) ++
-  (s.propositions.filter fun p => decide (p.kind = .post ∧ ¬ SuccessRequired s p.id)).map
-    fun p => .successNotRequired p.id
+  (s.propositions.filter fun p => decide (p.kind = .post ∧ ¬ SuccessCovered s p)).map
+    fun p => .successNotCovered p.key
 
 /-- Every exclusion of a clause is listed, and nothing else is listed as an exclusion. -/
 theorem mem_notGuaranteed_excluded (s : SpecIdentity) (f : Formalization) (c : Clause)
@@ -169,20 +210,21 @@ theorem mem_notGuaranteed_excluded (s : SpecIdentity) (f : Formalization) (c : C
     exact ⟨hc', by rw [← hid]; exact hx⟩
   · exact fun ⟨hc, hx⟩ => ⟨c, hc, _, ⟨hx, rfl⟩, rfl, rfl⟩
 
-/-- A missing success guarantee is listed exactly for the requirements that have a
-postcondition and no success obligation. -/
-theorem mem_notGuaranteed_success (s : SpecIdentity) (f : Formalization) (id : String) :
-    .successNotRequired id ∈ notGuaranteed s f ↔
-      (∃ p ∈ s.propositions, p.key = (id, .post)) ∧ ¬ SuccessRequired s id := by
+/-- A missing success guarantee is listed for every postcondition that no success
+obligation covers — also when a success obligation with the same identifier exists but
+has another statement or further assumptions — and for nothing else. -/
+theorem mem_notGuaranteed_success (s : SpecIdentity) (f : Formalization)
+    (k : String × ObligationKind) :
+    .successNotCovered k ∈ notGuaranteed s f ↔
+      ∃ p ∈ s.propositions, p.key = k ∧ p.kind = .post ∧ ¬ SuccessCovered s p := by
   simp only [notGuaranteed, List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter,
     decide_eq_true_eq, reduceCtorEq, and_false, exists_false, false_or,
-    NotGuaranteed.successNotRequired.injEq]
+    NotGuaranteed.successNotCovered.injEq]
   constructor
   · rintro ⟨p, ⟨hp, hk, hn⟩, rfl⟩
-    exact ⟨⟨p, hp, by simp [PropSpec.key, hk]⟩, hn⟩
-  · rintro ⟨⟨p, hp, hk⟩, hn⟩
-    simp only [PropSpec.key, Prod.mk.injEq] at hk
-    exact ⟨p, ⟨hp, hk.2, by rw [hk.1]; exact hn⟩, hk.1⟩
+    exact ⟨p, hp, rfl, hk, hn⟩
+  · rintro ⟨p, hp, rfl, hk, hn⟩
+    exact ⟨p, ⟨hp, hk, hn⟩, rfl⟩
 
 /-- The canonical part of a view. -/
 structure Canonical where
@@ -205,7 +247,7 @@ def canonicalOf (s : SpecIdentity) (f : Formalization) : Canonical :=
     propositions := s.propositions.map (propView s f)
     assumptions := s.allAssumptions.map fun a => ⟨a, sourcesOf f (.assumption a)⟩
     preservationSources := sourcesOf f .preservation
-    clauses := f.clauses.map (clauseView f)
+    clauses := (ranges f.clauses 0).map (clauseView f)
     questions := f.questions.map fun q => (q, q.status)
     notGuaranteed := notGuaranteed s f }
 
@@ -232,7 +274,26 @@ theorem shown_proposition (s : SpecIdentity) (f : Formalization) (v : PropView)
 /-- The clauses are shown in full and in order. -/
 theorem clauses_shown (s : SpecIdentity) (f : Formalization) :
     (canonicalOf s f).clauses.map (·.clause) = f.clauses := by
-  simp [canonicalOf, clauseView, Function.comp_def]
+  simp only [canonicalOf, List.map_map]
+  exact ranges_clauses f.clauses 0
+
+/-- The whole source text is shown, unchanged. -/
+theorem source_shown (s : SpecIdentity) (f : Formalization) :
+    (canonicalOf s f).record.source = f.source := rfl
+
+/-- **The clauses shown make up the whole source text.** For an accepted record, the
+source text is, at every clause shown, the wording of the clauses before it, its own
+wording and the wording of the clauses after it; and the clause is shown with the range
+that starts where the preceding wording ends. No part of the source text lies outside the
+ranges shown. -/
+theorem shown_ranges_cover_source {s : SpecIdentity} {deps : Digest → Option (List Digest)}
+    {ExOk : Example → Prop} {f : Formalization} (h : Accepted s deps ExOk f)
+    (pre : List Clause) (c : Clause) (post : List Clause) (hsplit : f.clauses = pre ++ c :: post) :
+    f.source = concat pre ++ (c.text ++ concat post) ∧
+      ∃ v ∈ (canonicalOf s f).clauses, v.clause = c ∧ v.start = (concat pre).length ∧
+        v.stop = (concat pre).length + c.text.length := by
+  obtain ⟨hsrc, hr⟩ := h.clause_range pre c post hsplit
+  exact ⟨hsrc, clauseView f _, List.mem_map.2 ⟨_, hr, rfl⟩, rfl, rfl, rfl⟩
 
 /-- Every approved assumption — common, proposition-specific, of the preservation — is
 shown. -/
@@ -268,27 +329,30 @@ inductive AnnotationKind where
   | review
   deriving DecidableEq, Repr
 
-/-- An explanation by a person, an AI or a tool. It is bound to the content it was
-written for. -/
+/-- An explanation by a person, an AI or a tool. It records what it explains: the view
+of the proposition it was written for (`basis`) and the definitions shown at that time. -/
 structure Annotation where
   author : Lifecycle.Principal
   kind : AnnotationKind
-  proposition : String × ObligationKind
-  /-- The statement the annotation was written for. -/
-  statement : Digest
-  /-- The clauses, with their wording, it refers to. -/
-  clauses : List Clause
+  /-- The proposition view the annotation was written for: statement, assumptions, source
+  clauses with their wording, examples, questions, success obligations. -/
+  basis : PropView
+  /-- The definitions shown when the annotation was written. -/
+  definitions : List Digest
   text : Digest
   deriving DecidableEq, Repr
 
-/-- The annotation is about a statement and clause wording that are shown now. -/
+/-- The annotation explains what is shown now: its recorded basis **is** the present view
+of a required proposition, and the definitions shown are the recorded ones. A change of
+the statement, of an assumption, of a source clause or its wording, of the correspondence,
+of an example, of a question or its decision, of a success obligation, or of a definition
+makes the annotation no longer current. -/
 def Annotation.Current (s : SpecIdentity) (f : Formalization) (a : Annotation) : Prop :=
-  (∃ p ∈ s.propositions, p.key = a.proposition ∧ p.statement = a.statement) ∧
-  ∀ c ∈ a.clauses, c ∈ f.clauses
+  (∃ p ∈ s.propositions, propView s f p = a.basis) ∧ a.definitions = f.definitions
 
 instance (s : SpecIdentity) (f : Formalization) (a : Annotation) : Decidable (a.Current s f) :=
-  inferInstanceAs (Decidable ((∃ p ∈ s.propositions, p.key = a.proposition ∧
-    p.statement = a.statement) ∧ ∀ c ∈ a.clauses, c ∈ f.clauses))
+  inferInstanceAs (Decidable ((∃ p ∈ s.propositions, propView s f p = a.basis) ∧
+    a.definitions = f.definitions))
 
 structure PropCommentary where
   key : String × ObligationKind
@@ -300,9 +364,10 @@ structure PropCommentary where
 def propCommentary (s : SpecIdentity) (f : Formalization) (as : List Annotation) (p : PropSpec) :
     PropCommentary :=
   { key := p.key
-    annotations := as.filter fun a => decide (a.proposition = p.key ∧ a.Current s f)
+    annotations :=
+      as.filter fun a => decide (a.basis = propView s f p ∧ a.definitions = f.definitions)
     independentBackTranslation :=
-      decide (∃ a ∈ as, (a.proposition = p.key ∧ a.Current s f) ∧
+      decide (∃ a ∈ as, (a.basis = propView s f p ∧ a.definitions = f.definitions) ∧
         a.kind = .backTranslation false) }
 
 structure Commentary where
@@ -327,34 +392,72 @@ part is the same for every list of annotations. -/
 theorem viewOf_canonical (s : SpecIdentity) (f : Formalization) (as : List Annotation) :
     (viewOf s f as).canonical = canonicalOf s f := rfl
 
-/-- An annotation is shown with a proposition only if it was written for that proposition,
-for the statement shown and for clause wording shown. -/
+/-- **An annotation is shown with a proposition only if it explains exactly what is shown.**
+Its recorded basis is the proposition view shown with it — the same statement, the same
+assumptions, the same source clauses with the same wording, the same examples, questions
+and success obligations — and the definitions shown are the recorded ones. -/
 theorem shown_annotation_current (s : SpecIdentity) (f : Formalization) (as : List Annotation)
     (pc : PropCommentary) (hpc : pc ∈ (viewOf s f as).commentary.propositions) (a : Annotation)
     (ha : a ∈ pc.annotations) :
-    a ∈ as ∧ a.proposition = pc.key ∧
-      (∃ p ∈ s.propositions, p.key = pc.key ∧ p.statement = a.statement) ∧
-      ∀ c ∈ a.clauses, c ∈ f.clauses := by
-  obtain ⟨p, _, rfl⟩ := List.mem_map.1 hpc
+    a ∈ as ∧ a.definitions = f.definitions ∧
+      ∃ v ∈ (viewOf s f as).canonical.propositions, v.key = pc.key ∧ a.basis = v := by
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hpc
   simp only [propCommentary, List.mem_filter, decide_eq_true_eq] at ha
-  obtain ⟨hin, hk, ⟨q, hq, hqk, hqs⟩, hcl⟩ := ha
-  exact ⟨hin, hk, ⟨q, hq, hqk.trans hk, hqs⟩, hcl⟩
+  obtain ⟨hin, hb, hd⟩ := ha
+  exact ⟨hin, hd, propView s f p, List.mem_map.2 ⟨p, hp, rfl⟩, rfl, hb⟩
+
+/-- What "current" binds, component by component: a current annotation was written for
+the present statement, the present assumptions, the present source clauses (with their
+wording), the present examples, questions and success obligations of its proposition. -/
+theorem current_binds (s : SpecIdentity) (f : Formalization) (a : Annotation)
+    (h : a.Current s f) :
+    ∃ p ∈ s.propositions, a.basis.key = p.key ∧ a.basis.statement = p.statement ∧
+      a.basis.assumptions = s.approvedFor p ∧
+      a.basis.sources = sourcesOf f (.proposition p.key) ∧
+      a.basis.examples = (propView s f p).examples ∧
+      a.basis.questions = (propView s f p).questions ∧
+      a.basis.successObligations = (propView s f p).successObligations ∧
+      a.definitions = f.definitions := by
+  obtain ⟨⟨p, hp, hb⟩, hd⟩ := h
+  rw [← hb]
+  exact ⟨p, hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hd⟩
 
 theorem mem_stale (s : SpecIdentity) (f : Formalization) (as : List Annotation) (a : Annotation) :
     a ∈ (viewOf s f as).commentary.stale ↔ a ∈ as ∧ ¬ a.Current s f := by
   simp [viewOf]
 
+/-- **An explanation of changed content is stale.** If no required proposition is now
+shown as the annotation recorded it, or the definitions shown differ from the recorded
+ones, the annotation is listed as stale and with no proposition. -/
+theorem stale_of_change (s : SpecIdentity) (f : Formalization) (as : List Annotation)
+    (a : Annotation) (ha : a ∈ as)
+    (hch : (∀ p ∈ s.propositions, propView s f p ≠ a.basis) ∨ a.definitions ≠ f.definitions) :
+    a ∈ (viewOf s f as).commentary.stale ∧
+      ∀ pc ∈ (viewOf s f as).commentary.propositions, a ∉ pc.annotations := by
+  refine ⟨(mem_stale s f as a).2 ⟨ha, ?_⟩, fun pc hpc hin => ?_⟩
+  · rintro ⟨⟨p, hp, hb⟩, hd⟩
+    rcases hch with h | h
+    · exact h p hp hb
+    · exact h hd
+  · obtain ⟨_, hd, v, hv, _, hb⟩ := shown_annotation_current s f as pc hpc a hin
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hv
+    rcases hch with h | h
+    · exact h p hp hb.symm
+    · exact h hd
+
 /-- No annotation is dropped: each one is shown with its proposition or as stale. -/
 theorem annotation_placed (s : SpecIdentity) (f : Formalization) (as : List Annotation)
     (a : Annotation) (ha : a ∈ as) :
     a ∈ (viewOf s f as).commentary.stale ∨
-      ∃ pc ∈ (viewOf s f as).commentary.propositions, pc.key = a.proposition ∧
+      ∃ pc ∈ (viewOf s f as).commentary.propositions, pc.key = a.basis.key ∧
         a ∈ pc.annotations := by
   by_cases hc : a.Current s f
-  · obtain ⟨⟨p, hp, hk, _⟩, _⟩ := id hc
-    refine Or.inr ⟨propCommentary s f as p, List.mem_map.2 ⟨p, hp, rfl⟩, hk, ?_⟩
-    simp only [propCommentary, List.mem_filter, decide_eq_true_eq]
-    exact ⟨ha, hk.symm, hc⟩
+  · obtain ⟨⟨p, hp, hb⟩, hd⟩ := id hc
+    refine Or.inr ⟨propCommentary s f as p, List.mem_map.2 ⟨p, hp, rfl⟩, ?_, ?_⟩
+    · rw [← hb]
+      rfl
+    · simp only [propCommentary, List.mem_filter, decide_eq_true_eq]
+      exact ⟨ha, hb.symm, hd⟩
   · exact Or.inl ((mem_stale s f as a).2 ⟨ha, hc⟩)
 
 /-- The mark "independent back-translation present" is set exactly when a current
@@ -387,6 +490,41 @@ theorem shown_is_proved (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
   obtain ⟨cl, hcl, hl⟩ := (hg r h).record.1.proposition_source p hp
   refine ⟨p, hp, rfl, rfl, (hsem p hp).1, (hsem p hp).2, ?_⟩
   exact List.ne_nil_of_mem ((mem_sourcesOf _ _ cl).2 ⟨hcl, hl⟩)
+
+/-- **When a success guarantee is shown as covering a postcondition, it does.** If the
+gate passes (with sound checkers) and the proposition `p` is covered (`SuccessCovered`),
+there is a success obligation with the statement of `p` whose generated goal holds under
+the assumptions of `p`: wherever those assumptions hold, the run succeeds with an output
+satisfying that statement. -/
+theorem success_covered_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
+    (g : Request → Bool) (hg : GateSound c g) (r : Request) (h : g r = true) (p : PropSpec)
+    (hcov : SuccessCovered r.spec p) :
+    ∃ q ∈ r.spec.propositions, q.kind = .success ∧ q.statement = p.statement ∧
+      (genGoal r.spec r.impl.version q (r.spec.approvedFor p)).denote σ.E := by
+  obtain ⟨q, hq, hk, hst, hsub⟩ := hcov
+  obtain ⟨_, hsem, _⟩ := gate_semantic_sound σ c hc g hg r h
+  refine ⟨q, hq, ?_, hst, ?_⟩
+  · simpa [PropSpec.key] using (congrArg Prod.snd hk)
+  · exact denote_weaken σ.E _ (r.spec.approvedFor p) hsub (hsem q hq).1
+
+/-- The mark "covered by a success obligation" is shown exactly when it holds. -/
+theorem successCovered_iff (s : SpecIdentity) (f : Formalization) (p : PropSpec) :
+    (propView s f p).successCovered = true ↔ SuccessCovered s p := by
+  simp [propView]
+
+/-- Every success obligation of the same requirement is shown with its **own** statement
+and its **own** assumptions. -/
+theorem mem_successObligations (s : SpecIdentity) (f : Formalization) (p : PropSpec)
+    (v : SuccessView) :
+    v ∈ (propView s f p).successObligations ↔
+      ∃ q ∈ s.propositions, q.key = (p.id, .success) ∧
+        v = ⟨q.key, q.statement, s.approvedFor q⟩ := by
+  simp only [propView, List.mem_map, List.mem_filter, decide_eq_true_eq]
+  constructor
+  · rintro ⟨q, ⟨hq, hk⟩, rfl⟩
+    exact ⟨q, hq, hk, rfl⟩
+  · rintro ⟨q, hq, hk, rfl⟩
+    exact ⟨q, ⟨hq, hk⟩, rfl⟩
 
 /-- **What is shown is what is approved.** When the gate passes, the human approval in the
 history is of the digest of exactly the subject the view contains. -/

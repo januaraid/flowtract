@@ -8,13 +8,15 @@ The view of the requirement of `Flowtract.Examples.EndToEnd` (`mart.sales` keeps
 amount of every order), computed by `Review.viewOf` and stated in full, so that the
 content of the review display can be read here.
 
-* `propositions_shown`, `clauses_shown`, `not_guaranteed_shown`, `questions_shown` — the
-  part derived from the approval subject: the proposition with its statement, approved
-  assumption, source clause and examples; each clause with what formalizes it or why it
-  is excluded; what is not guaranteed; the question with the human decision.
+* `source_shown`, `propositions_shown`, `clauses_shown`, `not_guaranteed_shown`,
+  `questions_shown` — the part derived from the approval subject: the whole source text;
+  the proposition with its statement, approved assumption, source clause and examples;
+  each clause with its range in the source text and with what formalizes it or why it is
+  excluded; what is not guaranteed; the question with the human decision.
 * `commentary_shown` — explanations supplied by an external AI, kept apart: an
   independent back-translation and a reported difference are shown with the proposition;
-  a back-translation written for an earlier statement is shown as stale.
+  a back-translation written before the assumption was approved is shown as stale,
+  although the statement it explains is unchanged.
 * `status_shown` — no blocker, stored, approved.
 * `undecided_is_blocked` — before the human decision the record is not accepted, although
   the AI recorded a "decision" of its own.
@@ -30,24 +32,30 @@ namespace Flowtract.Examples.ReviewExample
 
 open Flowtract Flowtract.Sql Flowtract.Authoring Flowtract.Review Flowtract.Examples.EndToEnd
 
+-- The decisions below compare the wording of the source text; the default limit of the
+-- elaborator is too low for strings of this length.
+set_option maxRecDepth 100000
+
 /-! ## Explanations supplied by an external AI -/
 
 /-- A back-translation of the statement, declared as written without the source text:
 "the target table is, as a bag, the first column of `raw.orders`". -/
 def backTranslation : Annotation :=
-  { author := .ai "review-model", kind := .backTranslation false, proposition := pE.key,
-    statement := stmt, clauses := [], text := "explanation:bag-of-first-column" }
+  { author := .ai "review-model", kind := .backTranslation false,
+    basis := propView spec recordE pE, definitions := recordE.definitions,
+    text := "explanation:bag-of-first-column" }
 
 /-- A reported difference: C1 says "altered", the statement compares amounts only. -/
 def difference : Annotation :=
-  { author := .ai "review-model", kind := .difference, proposition := pE.key, statement := stmt,
-    clauses := [⟨"C1", "text:orders-kept"⟩], text := "explanation:only-amount-is-compared" }
+  { author := .ai "review-model", kind := .difference, basis := propView spec recordE pE,
+    definitions := recordE.definitions, text := "explanation:only-amount-is-compared" }
 
-/-- A back-translation written for an earlier statement. -/
+/-- A back-translation written when the proposition had no approved assumption yet. The
+statement is the same; what it means under the assumption is not what was explained. -/
 def outdated : Annotation :=
-  { author := .ai "assistant", kind := .backTranslation true, proposition := pE.key,
-    statement := "req:mart.sales:orders-preserved@draft", clauses := [],
-    text := "explanation:draft" }
+  { author := .ai "assistant", kind := .backTranslation true,
+    basis := { propView spec recordE pE with assumptions := [] },
+    definitions := recordE.definitions, text := "explanation:draft" }
 
 def view : View := viewOf spec recordE [backTranslation, difference, outdated]
 
@@ -58,7 +66,7 @@ theorem propositions_shown :
       [{ key := ("ORDERS-PRESERVED", .post)
          statement := "req:mart.sales:orders-preserved"
          assumptions := [("raw.orders.amount-not-null", "assume:amount-not-null")]
-         sources := [⟨"C1", "text:orders-kept"⟩]
+         sources := [c1]
          examples :=
            [⟨"EX-KEPT", ("ORDERS-PRESERVED", .post), .satisfies, "sample:three-orders-kept",
               "proof:sample-kept"⟩,
@@ -67,30 +75,36 @@ theorem propositions_shown :
             ⟨"EX-NO-AMOUNT", ("ORDERS-PRESERVED", .post), .outOfScope,
               "sample:order-without-amount", "proof:sample-no-amount"⟩]
          questions := []
-         successRequired := false
+         successObligations := []
+         successCovered := false
          hasSatisfyingExample := true
          hasViolatingExample := true }] := by
   decide
 
 theorem clauses_shown :
     view.canonical.clauses =
-      [{ clause := ⟨"C1", "text:orders-kept"⟩
+      [{ clause := c1, start := 0, stop := 99
          items := [.proposition ("ORDERS-PRESERVED", .post), .definition "def:first-column"]
          exclusions := [], questions := [] },
-       { clause := ⟨"C2", "text:every-order-has-amount"⟩
+       { clause := c2, start := 99, stop := 140
          items := [.assumption ("raw.orders.amount-not-null", "assume:amount-not-null")]
          exclusions := [], questions := [] },
-       { clause := ⟨"C3", "text:yen-tax-included"⟩
+       { clause := c3, start := 140, stop := 183
          items := [], exclusions := ["reason:currency-not-in-data"], questions := [] },
-       { clause := ⟨"C4", "text:load-must-not-fail"⟩
+       { clause := c4, start := 183, stop := 212
          items := [], exclusions := ["reason:decided-in-Q1"], questions := [qSuccess] }] := by
+  decide
+
+/-- The source text is shown whole, and it is the wording of the four clauses in order. -/
+theorem source_shown :
+    view.canonical.record.source = sourceE ∧
+      sourceE = c1.text ++ (c2.text ++ (c3.text ++ c4.text)) ∧ sourceE.length = 212 := by
   decide
 
 theorem not_guaranteed_shown :
     view.canonical.notGuaranteed =
-      [.excluded ⟨"C3", "text:yen-tax-included"⟩ "reason:currency-not-in-data",
-       .excluded ⟨"C4", "text:load-must-not-fail"⟩ "reason:decided-in-Q1",
-       .successNotRequired "ORDERS-PRESERVED"] := by
+      [.excluded c3 "reason:currency-not-in-data", .excluded c4 "reason:decided-in-Q1",
+       .successNotCovered ("ORDERS-PRESERVED", .post)] := by
   decide
 
 /-- The question is shown with the decision of the human owner, not with the answer the

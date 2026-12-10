@@ -221,8 +221,8 @@ def m : CheckSql.Model where
 
 /-! ## The requirement text and its formalization record (F2)
 
-The source text of the requirement has four clauses. Their wording is stored outside the
-specification; the record holds the digest of each.
+The record holds the whole source text of the requirement (`sourceE`) and its division
+into four clauses, whose wording joined in order is the source text.
 
 * **C1** "`mart.sales` holds the amount of every order of `raw.orders`: no order is lost,
   duplicated or altered." — formalized by the proposition `ORDERS-PRESERVED`.
@@ -245,9 +245,19 @@ def qSuccess : Authoring.Question :=
     log := [.propose (.ai "assistant") "answer:add-success-obligation",
             .resolve (.human "owner") "decision:operational-target-not-a-requirement"] }
 
+/-- The whole source text, as written. -/
+def sourceE : String :=
+  "mart.sales holds the amount of every order of raw.orders: no order is lost, duplicated or altered. Every order in raw.orders has an amount. Amounts are in Japanese yen, tax included. The daily load must not fail."
+
+def c1 : Authoring.Clause :=
+  ⟨"C1", "mart.sales holds the amount of every order of raw.orders: no order is lost, duplicated or altered. "⟩
+def c2 : Authoring.Clause := ⟨"C2", "Every order in raw.orders has an amount. "⟩
+def c3 : Authoring.Clause := ⟨"C3", "Amounts are in Japanese yen, tax included. "⟩
+def c4 : Authoring.Clause := ⟨"C4", "The daily load must not fail."⟩
+
 def recordE : Authoring.Formalization :=
-  { clauses := [⟨"C1", "text:orders-kept"⟩, ⟨"C2", "text:every-order-has-amount"⟩,
-                ⟨"C3", "text:yen-tax-included"⟩, ⟨"C4", "text:load-must-not-fail"⟩],
+  { source := sourceE,
+    clauses := [c1, c2, c3, c4],
     links := [⟨"C1", .proposition pE.key⟩, ⟨"C1", .definition "def:first-column"⟩,
               ⟨"C2", .assumption aNN⟩],
     exclusions := [⟨"C3", "reason:currency-not-in-data"⟩, ⟨"C4", "reason:decided-in-Q1"⟩],
@@ -429,6 +439,10 @@ theorem lib_agrees : CheckSql.LibAgrees σ.E m := by
   · cases hA
 
 /-! ## Request: provenance, formalization record, approval history -/
+
+-- The decisions below compare the wording of the source text; the default limit of the
+-- elaborator is too low for strings of this length.
+set_option maxRecDepth 100000
 
 def ev : ProofEvidence :=
   { key := pE.key, binding := genBinding spec impl, goal := goal,

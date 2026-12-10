@@ -195,7 +195,7 @@ Lean: `conformanceOk`, `missing_conformance_rejected`, `gate_real_preservation`�
 ## 24. F2 反映: 要件の命題化とレビュー表示に伴う文言案（未承認の提案）
 形式仕様側は `formal/Flowtract/Authoring.lean`・`ReviewModel.lean` と `Gate.lean` の改訂で形式化した。以下は要件文言の改訂**案**であり、承認済み要件を変更するものではない。採否はオーナーが判断する。§23 の REQ-04a の案は、下の案で置き換える。
 ```diff
-+- REQ-01a 自然言語の要件は条項に分け、各条項を、形式化した項目（必須命題・承認済み前提・定義・保存命題）に対応付けるか、理由を付けて形式化の対象外とする。すべての必須命題と承認済み前提は、いずれかの条項に対応付けられていなければならない。対応付けの無い条項、出所の無い命題・前提を含む要件は合格させない。
++- REQ-01a 自然言語の要件の原文全体を保持し、連続した条項に分ける。条項の文面を順に連結したものは原文全体と一致しなければならない（F2-RV-01）。要件は条項に分け、各条項を、形式化した項目（必須命題・承認済み前提・定義・保存命題）に対応付けるか、理由を付けて形式化の対象外とする。すべての必須命題と承認済み前提は、いずれかの条項に対応付けられていなければならない。対応付けの無い条項、出所の無い命題・前提を含む要件は合格させない。
 +- REQ-01b 要件に付けた例（命題を満たす例、満たさない例、承認済み前提の外にある例）は、その主張を機械的に検査する。検査に合格しない例を含む要件は合格させない。
 +- REQ-02a 未決事項と曖昧な点は質問として記録する。質問の起票と回答案の提示は誰でも（AI を含む）できるが、決定と取り下げは人間だけが行える。未決の質問が残る要件は合格させない。
 +- REQ-03a レビュー表示は、承認対象（形式仕様と命題化の記録）から機械的に導出した情報と、外部から与えられた説明（逆翻訳、差異の指摘、レビュー所見）を区別して示す。説明は導出した情報を変えない。命題、承認済み前提、出所の条項、例、質問とその状態、保証対象外（形式化の対象外とした条項、成功義務の無い要件）を漏れなく示す。古い内容に対して書かれた説明は、そのことが分かるように示す。
@@ -203,6 +203,8 @@ Lean: `conformanceOk`, `missing_conformance_rejected`, `gate_real_preservation`�
 +- REQ-11a 反例は、生成した証明対象と承認済み前提に対して検査器が検証したものだけを、命題・前提とともに示す。
 ```
 Lean: `Authoring.Accepted`, `blockers_eq_nil_iff`, `recordOk_iff`, `uncovered_clause_rejected`, `unsourced_proposition_rejected`, `unsourced_assumption_rejected`（REQ-01a）、`failed_example_rejected`, `gate_examples_sound`, `satisfies_nonvacuous`, `violates_nontrivial`（REQ-01b）、`closed_requires_human`, `open_question_rejected`, `question_without_human_decision_rejected`（REQ-02a）、`Review.viewOf_canonical`, `canonicalOf_inj`, `proposition_shown`, `shown_is_proved`, `mem_notGuaranteed_excluded`, `mem_notGuaranteed_success`, `shown_annotation_current`, `mem_stale`（REQ-03a）、`changed_after_approval_rejected`, `approval_binds_subject`, `Review.shown_is_approved`（REQ-04a）、`Review.refutation_sound`, `refutation_complete`（REQ-11a）。
+
+F2-RV-02・03 を受けた補足（提案）: REQ-03a の「古い内容に対して書かれた説明」は、命題本文・前提・出所の条項と文面・例・質問・成功義務・定義のいずれかが変わった説明を指す。正常終了の保証は、同じ命題本文で前提が含まれる成功義務がある場合に限り、事後条件と同じ範囲の保証として示す。
 
 承認時の確認点:
 - 番号は仮のもの。番号体系は承認者が決定する。

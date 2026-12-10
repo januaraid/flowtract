@@ -92,6 +92,12 @@ theorem uncovered_clause_rejected (c : Checkers) (g : Request → Bool) (hg : Ga
     (hl : ¬ r.record.Linked cl.id) (hx : ¬ r.record.Excluded cl.id) : g r ≠ true :=
   fun hp => ((hg r hp).record.1.covered cl hc).elim hl hx
 
+/-- REQ-01: a request whose clauses do not make up the whole source text is rejected:
+text of the requirement cannot be dropped in the division into clauses. -/
+theorem source_text_lost_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (hne : Authoring.concat r.record.clauses ≠ r.record.source) : g r ≠ true :=
+  fun hp => hne (hg r hp).record.1.sourceCovered
+
 /-- REQ-01: a required proposition that no clause of the source text is linked to is
 rejected. -/
 theorem unsourced_proposition_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
