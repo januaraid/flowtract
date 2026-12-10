@@ -148,7 +148,11 @@ def diagnosticJ : Diagnostic → String
 
 def itemJ (g : GeneralItem) : String :=
   obj [("id", q g.id), ("title", q g.title), ("group", q g.group),
-    ("attributes", pairs g.attributes), ("statements", strs g.statements)]
+    ("attributes", pairs g.attributes), ("statements", strs g.statements),
+    ("category", q g.category), ("purpose", q g.purpose), ("subject", q g.subject),
+    ("parts", arr (g.parts.map fun p =>
+      obj [("title", q p.title), ("about", q p.about), ("statements", strs p.statements)])),
+    ("notes", arr (g.notes.map fun n => arr [q n.1, strs n.2]))]
 
 /-- A statement of a requirement. What is shown of it is the declaration with this
 content identity, which is written once, with its module; here: the identity, the name

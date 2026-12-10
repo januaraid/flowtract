@@ -842,9 +842,10 @@ theorem gate_closure_supported (c : Checkers) (g : Request → Bool) (hg : GateS
   obtain ⟨pred, es, hf, hs, -⟩ := lowerCore_some hp
   exact ⟨hof, lowerE_supported _ _ hf, lowerL_supported _ _ hs⟩
 
-/-- With sound checkers: the semantics the generated goals of a passing request are
-about is the semantics of the lowered closure — not an over-approximation of an
-unsupported construct. -/
+/-- **ゲートが扱う意味論は、変換された依存閉包の意味論である。** 検査器が健全で、依頼が
+ゲートを通過したとき: 証明目標が対象とする実装の意味論は、依存閉包の SQL の意味論で
+あり、その閉包は変換でき、変換の前後で意味論は一致する。未対応の構文を近似で置き換え
+たものではない。 -/
 theorem gate_semantics_lowered (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (g : Request → Bool) (hg : GateSound c g) (r : Request) (h : g r = true) :
     ∃ ns plans, versionSem σ.E r.impl.version r.spec.target =
@@ -1229,6 +1230,10 @@ theorem releaseGate_sound (c : Checkers) (rr : ReleaseRequest) (h : releaseGate 
 def ReleaseSound (c : Checkers) (g : ReleaseRequest → Bool) : Prop :=
   ∀ rr, g rr = true → ReleaseValid c rr
 
+/-- **リリース判定を通過したなら、証明された命題は成り立ち、すべての前提がその snapshot
+で確認されている。** 検査器が健全なとき: 必須命題の生成された証明目標はすべて真で
+ある。また、明示された前提はどれも、依頼の snapshot の上で成り立つ。実行文脈に依存
+する前提は、依頼と同じ文脈で確認されている。 -/
 theorem releaseGate_semantic_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (g : ReleaseRequest → Bool) (hg : ReleaseSound c g) (rr : ReleaseRequest)
     (h : g rr = true) :
@@ -1251,6 +1256,8 @@ theorem releaseGate_semantic_sound (σ : Interp) (c : Checkers) (hc : CheckersSo
       · rw [hd] at h1
         cases h1
       · exact h1
+/-- ある前提に該当する検査の記録のうち、合格でないものが 1 つでもあれば、リリース判定を
+通さない。 -/
 theorem conflicting_check_rejected (c : Checkers) (g : ReleaseRequest → Bool)
     (hg : ReleaseSound c g) (rr : ReleaseRequest) (a : String × Digest)
     (ha : a ∈ rr.proof.spec.allAssumptions) (k : CheckRecord) (hk : k ∈ rr.checks)
@@ -1260,7 +1267,7 @@ theorem conflicting_check_rejected (c : Checkers) (g : ReleaseRequest → Bool)
   rw [hbad] at this
   cases this
 
-/-- N-16: a snapshot that does not identify every source table blocks release. -/
+/-- ソーステーブルを 1 つでも特定していない snapshot では、リリース判定を通さない。 -/
 theorem incomplete_snapshot_rejected (c : Checkers) (g : ReleaseRequest → Bool)
     (hg : ReleaseSound c g) (rr : ReleaseRequest) (gr : Dependency.Graph)
     (hgr : c.graph rr.proof.impl.compiledArtifact = some gr) (s : String) (hs : s ∈ gr.sources)

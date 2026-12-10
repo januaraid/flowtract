@@ -167,6 +167,15 @@ structure Artifact where
   group : String
   deriving DecidableEq, Repr
 
+/-- One guarantee of a requirement, as its author divided it: a title, an explanation
+(both written by the author, shown as they are) and the statements that state this
+guarantee directly. -/
+structure Part where
+  title : String
+  about : String
+  statements : List Digest
+  deriving DecidableEq, Repr
+
 /-- A requirement that is not about a final table of a pipeline — for example a
 requirement on Flowtract itself, established by theorems of its own specification. -/
 structure GeneralItem where
@@ -176,9 +185,42 @@ structure GeneralItem where
   group : String
   /-- Attributes given with it (for example its status), shown as they are. -/
   attributes : List (String × String)
-  /-- Its statements. -/
+  /-- All its statements: those that state it directly (`parts`) and the others. -/
   statements : List Digest
+  /-- The category its author files it under (empty: none given). -/
+  category : String := ""
+  /-- What it is for, in the author's words (empty: not written). -/
+  purpose : String := ""
+  /-- What it is about, in the author's words (empty: not written). -/
+  subject : String := ""
+  /-- Its guarantees, each with the statements that state it directly. Empty: the author
+  has not told the statements of the requirement itself from those that support it. -/
+  parts : List Part := []
+  /-- Lists of remarks the author gives with it (scope, what is not guaranteed, trust
+  boundaries, ...), each under the name it has in the source. -/
+  notes : List (String × List String) := []
   deriving DecidableEq, Repr
+
+/-- The statements that state the requirement directly. -/
+def GeneralItem.direct (g : GeneralItem) : List Digest := g.parts.flatMap (·.statements)
+
+/-- The statements given with the requirement that no guarantee names: supporting and
+related ones. -/
+def GeneralItem.supporting (g : GeneralItem) : List Digest :=
+  g.statements.filter fun d => !g.direct.contains d
+
+/-- **Every statement of a requirement is shown in exactly one place**: with the
+guarantee it states, or among the supporting ones. -/
+theorem GeneralItem.direct_or_supporting (g : GeneralItem) (d : Digest)
+    (h : d ∈ g.statements) : d ∈ g.direct ∨ d ∈ g.supporting := by
+  by_cases hd : d ∈ g.direct
+  · exact Or.inl hd
+  · exact Or.inr (List.mem_filter.2 ⟨h, by simpa using hd⟩)
+
+/-- A supporting statement is never one that states the requirement directly. -/
+theorem GeneralItem.supporting_not_direct (g : GeneralItem) (d : Digest)
+    (h : d ∈ g.supporting) : d ∉ g.direct := by
+  simpa using (List.mem_filter.1 h).2
 
 structure Project where
   artifacts : List Artifact
@@ -626,9 +668,8 @@ def targetDiff (limit : Nat) (po : Project) (a : Artifact) (pn : Project) (b : A
     unconfirmed := b.spec.propositions.filter fun e =>
       a.spec.propositions.contains e && propImpact limit po a pn b e == .unconfirmed }
 
-/-- **A proposition that is in no list is unchanged and rests on the same things**: it
-is in both sets with the same statement, the same stated assumptions and — transitively
-— the same dependencies. -/
+/-- **どの一覧にも挙がらない命題は、変わっておらず、同じものに依っている**: 両方の
+集合にあり、文も、明示された前提も、推移的な依存も同じである。 -/
 theorem unlisted_unaffected (limit : Nat) (po : Project) (a : Artifact) (pn : Project)
     (b : Artifact) (e : PropSpec) (he : e ∈ b.spec.propositions)
     (hadd : e ∉ (targetDiff limit po a pn b).added)
@@ -655,7 +696,7 @@ theorem unlisted_unaffected (limit : Nat) (po : Project) (a : Artifact) (pn : Pr
     exact ⟨hold, hs, (unaffected_same_dependencies _ _ _ _ _ hi).2⟩
   · simp [hs] at hi
 
-/-- Every requirement that disappeared is listed: nothing is dropped silently. -/
+/-- 消えた要件は、すべて一覧に挙がる。黙って落とされるものは無い。 -/
 theorem removed_listed (limit : Nat) (po : Project) (a : Artifact) (pn : Project)
     (b : Artifact) (e : PropSpec) (he : e ∈ a.spec.propositions) :
     (∃ n ∈ b.spec.propositions, n.key = e.key) ∨ e ∈ (targetDiff limit po a pn b).removed :=
@@ -700,9 +741,9 @@ def diff (limit : Nat) (old new : Project) : Diff :=
     generalUnconfirmed := new.general.filter fun g =>
       old.general.contains g && generalImpact limit old new g == .unconfirmed }
 
-/-- **Every final table of the new set is accounted for**: new, compared with the one
-artifact of the old set, or listed as ambiguous. Nothing is paired by position or by
-taking the first match. -/
+/-- **新しい集合の最終テーブルは、すべて扱われる**: 新規である、古い集合のただ 1 つの
+成果物と比較される、曖昧なものとして一覧に挙がる、のいずれかである。位置や先頭一致で
+対応づけることはない。 -/
 theorem diff_covers_new (limit : Nat) (old new : Project) (b : Artifact)
     (hb : b ∈ new.artifacts) :
     b.spec.target ∈ (diff limit old new).targetsAdded ∨
@@ -743,7 +784,7 @@ theorem diff_covers_new (limit : Nat) (old new : Project) (b : Artifact)
           simp only [diff, List.mem_filterMap]
           exact ⟨b', hb, by simp [uniqueArtifact, ho, hn]⟩
 
-/-- Every final table of the old set that has no requirements any more is listed. -/
+/-- 古い集合にあって、新しい集合では要件が無くなった最終テーブルは、すべて一覧に挙がる。 -/
 theorem diff_covers_removed (limit : Nat) (old new : Project) (a : Artifact)
     (ha : a ∈ old.artifacts) (h : artifactsOf new a.spec.target = []) :
     a.spec.target ∈ (diff limit old new).targetsRemoved := by

@@ -180,7 +180,8 @@ structure DraftOk (c : Checkers) (target : String) (d : Requirement) : Prop wher
   statements : ∀ p ∈ d.spec.propositions,
     ∃ rd, c.lib.req p.statement = some rd ∧ rd.target = d.spec.target
 
-/-- **No problem is reported exactly for structurally sound drafts.** -/
+/-- **作成段階の検査が問題を報告しないのは、下書きが構造的に健全なとき、そのときに
+限る。** この検査は、確定済みの要件との一致も、証明も必要としない。 -/
 theorem draftProblems_nil_iff (c : Checkers) (target : String) (d : Requirement) :
     draftProblems c target d = [] ↔ DraftOk c target d := by
   simp only [draftProblems, List.append_eq_nil_iff, List.map_eq_nil_iff,
@@ -781,9 +782,9 @@ theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
   | repair s p =>
     cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **A new requirement needs nothing that exists already**: its package is made from
-the tool and the target; it contains the library with its bodies, and no requirement,
-goal or pipeline. -/
+/-- **新しい要件の作成には、既存のものを何も必要としない。** 対象の名前だけを指定した
+作業パッケージは、その対象と定義ライブラリ（本体つき）を含む。既存の要件も証明目標も
+含まず、取得できない依存として挙がるものも無い。 -/
 theorem formalize_package (c : Checkers) (ctx : Context) (target : String) :
     (package c ctx (.formalize target)).target = some target ∧
     (package c ctx (.formalize target)).current = none ∧
@@ -792,11 +793,10 @@ theorem formalize_package (c : Checkers) (ctx : Context) (target : String) :
     (package c ctx (.formalize target)).undetermined = [] :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **The dependencies of a requirement are in its package, or reported as missing.**
-For every statement and assumption of the requirement: either it is listed as
-undetermined, or there is a dependency graph below it — containing it, carrying the
-direct dependencies of every entry, closed under dependencies — and every definition in
-that graph is in the package, with its content as far as the tool has it. -/
+/-- **要件が依存する定義は、作業パッケージに入っているか、不足として報告される。**
+要件のどの命題・前提についても、次のどちらかである: 「未確定」として挙がっている。
+または、そこから推移的に辿れる依存の全体が求まり、その定義がすべてパッケージに入って
+いる。依存の情報を取得できないものを「依存なし」として扱うことはない。 -/
 theorem requirement_dependencies (ctx : Context) (d : Requirement) (p : Package)
     (x : Digest) (hx : x ∈ specDigests d.spec) :
     x ∈ (withRequirement ctx d p).undetermined ∨
@@ -813,9 +813,9 @@ theorem requirement_dependencies (ctx : Context) (d : Requirement) (p : Package)
       List.mem_map, List.mem_flatMap]
     exact Or.inr ⟨y, ⟨x, hx, e, by simpa [h] using he, hy⟩, rfl⟩
 
-/-- **Amending gives the current requirement**: the specification with its examples, the
-Lean text of every statement and assumption, and what they depend on
-(`requirement_dependencies`) — each with its content as far as the tool has it. -/
+/-- **要件の変更では、現行の要件一式を受け取れる。** 作業パッケージは、現行の要件（例を
+含む）、その対象、すべての命題と前提の Lean の文、参照する定義を含む。取得できなかった
+依存は、不足として挙げる（`requirement_dependencies`）。 -/
 theorem amend_gives_current (c : Checkers) (ctx : Context) (cur : Requirement) :
     (package c ctx (.amend cur)).current = some cur ∧
     (package c ctx (.amend cur)).target = some cur.spec.target ∧

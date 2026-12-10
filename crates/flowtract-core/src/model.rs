@@ -373,10 +373,49 @@ pub struct Item {
     pub group: String,
     pub attributes: Vec<(String, String)>,
     pub statements: Vec<String>,
+    pub category: String,
+    pub purpose: String,
+    pub subject: String,
+    /// The guarantees, each with the statements that state it directly.
+    pub parts: Vec<Part>,
+    /// Lists of remarks, each under the full name of its field in the source.
+    pub notes: Vec<(String, Vec<String>)>,
+}
+
+/// `Flowtract.Catalog.Part`.
+#[derive(Debug, Clone)]
+pub struct Part {
+    pub title: String,
+    pub about: String,
+    pub statements: Vec<String>,
+}
+
+fn part(p: &mut Parser) -> Res<Part> {
+    let (mut title, mut about, mut statements) = (None, None, None);
+    p.object(|p, key| {
+        match key {
+            "title" => title = Some(p.string()?),
+            "about" => about = Some(p.string()?),
+            "statements" => statements = Some(p.strings()?),
+            k => return p.unknown_key(k),
+        }
+        Ok(())
+    })?;
+    Ok(Part { title: need(title, "title")?, about: need(about, "about")?, statements: need(statements, "statements")? })
+}
+
+fn note(p: &mut Parser) -> Res<(String, Vec<String>)> {
+    p.expect(b'[')?;
+    let a = p.string()?;
+    p.comma()?;
+    let b = p.strings()?;
+    p.expect(b']')?;
+    Ok((a, b))
 }
 
 fn item(p: &mut Parser) -> Res<Item> {
     let (mut id, mut title, mut group, mut attributes, mut statements) = (None, None, None, None, None);
+    let (mut category, mut purpose, mut subject, mut parts, mut notes) = (None, None, None, None, None);
     p.object(|p, key| {
         match key {
             "id" => id = Some(p.string()?),
@@ -384,11 +423,21 @@ fn item(p: &mut Parser) -> Res<Item> {
             "group" => group = Some(p.string()?),
             "attributes" => attributes = Some(p.array(pair)?),
             "statements" => statements = Some(p.strings()?),
+            "category" => category = Some(p.string()?),
+            "purpose" => purpose = Some(p.string()?),
+            "subject" => subject = Some(p.string()?),
+            "parts" => parts = Some(p.array(part)?),
+            "notes" => notes = Some(p.array(note)?),
             k => return p.unknown_key(k),
         }
         Ok(())
     })?;
     Ok(Item {
+        category: need(category, "category")?,
+        purpose: need(purpose, "purpose")?,
+        subject: need(subject, "subject")?,
+        parts: need(parts, "parts")?,
+        notes: need(notes, "notes")?,
         id: need(id, "id")?,
         title: need(title, "title")?,
         group: need(group, "group")?,

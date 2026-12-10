@@ -80,15 +80,15 @@ theorem mem_delta_iff (old new : List PropSpec) (e : PropSpec) :
     · exact ⟨he, fun hm => hall e hm rfl⟩
     · exact ⟨he, hn⟩
 
-/-- **Every entry of the new set is accounted for**: unchanged, added or changed. -/
+/-- **新しい集合の命題は、すべて分類される**: 変更なし、追加、変更のいずれかである。 -/
 theorem new_classified (old new : List PropSpec) (e : PropSpec) (he : e ∈ new) :
     e ∈ old ∨ e ∈ added old new ∨ e ∈ changed old new := by
   by_cases h : e ∈ old
   · exact Or.inl h
   · exact Or.inr ((mem_delta_iff old new e).1 (changed_in_delta old new e he h))
 
-/-- **Every entry of the old set is accounted for**: its key is still present, or it is
-listed as removed. No requirement disappears from the comparison. -/
+/-- **古い集合の命題は、比較から消えない**: 同じキーの命題が新しい集合に残っているか、
+削除として挙がる。 -/
 theorem old_classified (old new : List PropSpec) (e : PropSpec) (he : e ∈ old) :
     (∃ n ∈ new, n.key = e.key) ∨ e ∈ removed old new := by
   by_cases h : ∃ n ∈ new, n.key = e.key

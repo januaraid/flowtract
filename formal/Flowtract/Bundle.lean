@@ -61,9 +61,9 @@ def belongs (s : SpecIdentity) (i : ImplIdentity) (ev : ProofEvidence) : Bool :=
 def select (s : SpecIdentity) (i : ImplIdentity) (store : Store) : List ProofEvidence :=
   store.filter (belongs s i)
 
-/-- **Only exact matches are taken**: a selected item is evidence for a proposition of
-the specification, declares exactly the goal the present run generates for it, and was
-produced against the present requirement revision with the present tools. -/
+/-- **厳密に一致するものだけを選ぶ。** 保管場所から選ばれた証拠は、仕様のある命題に
+ついてのもので、今回の実行がその命題に生成する証明目標をそのまま宣言しており、現在の
+要件の版と現在のツールで作られている。 -/
 theorem select_sound (s : SpecIdentity) (i : ImplIdentity) (store : Store)
     (ev : ProofEvidence) (h : ev ∈ select s i store) :
     ev ∈ store ∧ ∃ p ∈ s.propositions, ev.key = p.key ∧ ev.goal = expectedGoal s i p ev ∧
@@ -72,7 +72,7 @@ theorem select_sound (s : SpecIdentity) (i : ImplIdentity) (store : Store)
   obtain ⟨p, hp, hr⟩ := List.any_eq_true.1 hb
   exact ⟨hm, p, hp, reusable_sound _ _ _ _ hr⟩
 
-/-- Every matching item of the store is taken. -/
+/-- 一致する証拠は、保管場所から漏れなく選ばれる。 -/
 theorem select_complete (s : SpecIdentity) (i : ImplIdentity) (store : Store)
     (ev : ProofEvidence) (hm : ev ∈ store) (p : PropSpec) (hp : p ∈ s.propositions)
     (hk : ev.key = p.key) (hg : ev.goal = expectedGoal s i p ev)

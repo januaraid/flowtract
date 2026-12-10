@@ -95,6 +95,9 @@ theorem runDag_lower (env : Env) (g : Registry) :
           | fail hsem => exact .fail ((hs _ _).2 hsem)
           | diverge hsem => exact .diverge ((hs _ _).2 hsem)
 
+/-- **パイプライン全体（DAG）の変換も、意味を保存する。** すべてのノードの変換に成功
+したとき、対象のテーブルについて、変換前の DAG と変換後の DAG は、どの入力に対しても
+許される結果が同じである。 -/
 theorem dagLowering_sound (env : Env) (g : Registry) (nodes : List (String × Query))
     (plans : List (String × IR.Plan)) (h : lowerDag g nodes = some plans) (target : String) :
     ∀ db o, dagSem (srcSem env) nodes target db o ↔ dagSem (IR.irSem env) plans target db o := by

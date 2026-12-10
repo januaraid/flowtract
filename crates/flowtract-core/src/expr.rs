@@ -15,6 +15,59 @@ pub struct Ex<'a> {
     pub root: &'a str,
     /// Names of the binders around the current position, outermost first.
     pub scope: Vec<String>,
+    /// Whether `tree` lists, with each line, the definitions the line names, to be
+    /// opened in place.
+    pub defs: bool,
+    /// The definitions listed so: the page must carry their contents.
+    pub used: std::collections::BTreeSet<String>,
+}
+
+/// Names of the declarations a term refers to, in the order of their first occurrence.
+pub fn refs_of(n: &Node, out: &mut Vec<String>) {
+    match n {
+        Node::Ref(name, _) => {
+            if !out.iter().any(|x| x == name) {
+                out.push(name.clone());
+            }
+        }
+        Node::Var(..) | Node::Nat(_) | Node::Str(_) | Node::Sort(_) | Node::Verbatim(_) => {}
+        Node::App(a, b) | Node::And(a, b) | Node::Or(a, b) | Node::Iff(a, b) => {
+            refs_of(a, out);
+            refs_of(b, out);
+        }
+        Node::Lam { ty: a, body: b, .. }
+        | Node::All { ty: a, body: b, .. }
+        | Node::Imp { a, b, .. }
+        | Node::Fn { a, b, .. }
+        | Node::Ex { ty: a, body: b, .. } => {
+            refs_of(a, out);
+            refs_of(b, out);
+        }
+        Node::Let { ty, val, body, .. } => {
+            refs_of(ty, out);
+            refs_of(val, out);
+            refs_of(body, out);
+        }
+        Node::Proj(_, _, e) | Node::MData(_, e) | Node::Not(e) => refs_of(e, out),
+        Node::Eq { ty, a, b, .. } | Node::Ne { ty, a, b, .. } => {
+            refs_of(ty, out);
+            refs_of(a, out);
+            refs_of(b, out);
+        }
+        Node::Rel { ty, inst, a, b, .. } => {
+            refs_of(ty, out);
+            refs_of(inst, out);
+            refs_of(a, out);
+            refs_of(b, out);
+        }
+        Node::Ite { ty, c, inst, t, e, .. } => {
+            refs_of(ty, out);
+            refs_of(c, out);
+            refs_of(inst, out);
+            refs_of(t, out);
+            refs_of(e, out);
+        }
+    }
 }
 
 const ATOM: u8 = 100;
@@ -170,7 +223,7 @@ pub fn spine(n: &Node) -> (&Node, Vec<&Node>) {
 
 impl<'a> Ex<'a> {
     pub fn new(cx: &'a Ctx<'a>, root: &'a str) -> Self {
-        Ex { cx, root, scope: Vec::new() }
+        Ex { cx, root, scope: Vec::new(), defs: false, used: std::collections::BTreeSet::new() }
     }
 
     /// A reference to a declaration: a link to it if it is in the catalog.
@@ -527,6 +580,221 @@ impl<'a> Ex<'a> {
     }
 
     /// The node over several lines: binders, premises and conjuncts each on their own.
+    /// A proposition as the tree of its logical structure: quantifiers with the part
+    /// they range over, implications with premises and conclusion apart, conjunctions
+    /// and disjunctions as lists, negation and equivalence as their own blocks. What is
+    /// none of these is a line, written as `flow` writes it. Fixed symbols and labels;
+    /// nothing is reordered and nothing is left out.
+    pub fn tree(&mut self, out: &mut String, n: &Node) {
+        // Variables and premises that alternate (∀ x, P → ∀ y, Q → C) are one block,
+        // read from top to bottom in the order of the statement.
+        let (mut vars, mut hyps, mut cur) = (false, false, n);
+        loop {
+            match cur {
+                Node::All { prop: false, body, .. } => {
+                    vars = true;
+                    cur = body;
+                }
+                Node::All { prop: true, body, .. } => {
+                    hyps = true;
+                    cur = body;
+                }
+                Node::Imp { b, .. } => {
+                    hyps = true;
+                    cur = b;
+                }
+                _ => break,
+            }
+        }
+        if vars && hyps {
+            out.push_str("<div class=\"lt tel\"><div class=\"lh\"><span class=\"sym\">∀ →</span><span class=\"lw\">すべての … について、前提が成り立つならば</span><span class=\"lx\">上から順に読む。後の行は、前の行の変数を使える。前提がすべて成り立つとき、結論が成り立つ</span></div>");
+            let mut cur = n;
+            let mut count = 0;
+            loop {
+                match cur {
+                    Node::All { prop: false, .. } => {
+                        out.push_str("<div class=\"tv\"><span class=\"sym\">∀</span><span class=\"lw\">すべての</span>");
+                        while let Node::All { x, k, prop: false, ty, body } = cur {
+                            out.push(' ');
+                            self.binder(out, x, *k, ty);
+                            self.scope.push(x.clone());
+                            count += 1;
+                            cur = body;
+                        }
+                        out.push_str("</div>");
+                    }
+                    Node::Imp { x, a, b, .. } => {
+                        out.push_str("<div class=\"lp\"><div class=\"ll\">前提</div>");
+                        self.tree(out, a);
+                        out.push_str("<span class=\"i\">⟨名前 ");
+                        escape_into(out, x);
+                        out.push_str("⟩</span></div>");
+                        self.scope.push(x.clone());
+                        count += 1;
+                        cur = b;
+                    }
+                    Node::All { x, prop: true, ty, body, .. } => {
+                        out.push_str("<div class=\"lp\"><div class=\"ll\">前提</div>");
+                        self.tree(out, ty);
+                        out.push_str("<div class=\"lx\">この前提を <span class=\"v\">");
+                        binder_name(out, x);
+                        out.push_str("</span> と呼び、以下で使う</div></div>");
+                        self.scope.push(x.clone());
+                        count += 1;
+                        cur = body;
+                    }
+                    _ => break,
+                }
+            }
+            out.push_str("<div class=\"lc\"><div class=\"ll\">結論</div>");
+            self.tree(out, cur);
+            out.push_str("</div></div>");
+            self.pop(count);
+            return;
+        }
+        match n {
+            Node::All { prop: false, .. } => {
+                out.push_str("<div class=\"lt q\"><div class=\"lh\"><span class=\"sym\">∀</span><span class=\"lw\">すべての</span>");
+                let mut cur = n;
+                let mut count = 0;
+                while let Node::All { x, k, prop: false, ty, body } = cur {
+                    out.push(' ');
+                    self.binder(out, x, *k, ty);
+                    self.scope.push(x.clone());
+                    count += 1;
+                    cur = body;
+                }
+                out.push_str("<span class=\"lw\"> について</span></div><div class=\"lb\">");
+                self.tree(out, cur);
+                out.push_str("</div></div>");
+                self.pop(count);
+            }
+            Node::All { prop: true, .. } | Node::Imp { .. } => {
+                out.push_str("<div class=\"lt imp\"><div class=\"lh\"><span class=\"sym\">→</span><span class=\"lw\">ならば</span><span class=\"lx\">前提がすべて成り立つとき、結論が成り立つ</span></div><div class=\"lp\"><div class=\"ll\">前提</div>");
+                let mut cur = n;
+                let mut count = 0;
+                loop {
+                    match cur {
+                        Node::Imp { x, a, b, .. } => {
+                            out.push_str("<div class=\"li\">");
+                            self.tree(out, a);
+                            out.push_str("<span class=\"i\">⟨名前 ");
+                            escape_into(out, x);
+                            out.push_str("⟩</span></div>");
+                            self.scope.push(x.clone());
+                            count += 1;
+                            cur = b;
+                        }
+                        Node::All { x, prop: true, ty, body, .. } => {
+                            out.push_str("<div class=\"li\">");
+                            self.tree(out, ty);
+                            out.push_str("<div class=\"lx\">この前提を <span class=\"v\">");
+                            binder_name(out, x);
+                            out.push_str("</span> と呼び、以下で使う</div></div>");
+                            self.scope.push(x.clone());
+                            count += 1;
+                            cur = body;
+                        }
+                        _ => break,
+                    }
+                }
+                out.push_str("</div><div class=\"lc\"><div class=\"ll\">結論</div>");
+                self.tree(out, cur);
+                out.push_str("</div></div>");
+                self.pop(count);
+            }
+            Node::Ex { .. } => {
+                out.push_str("<div class=\"lt ex\"><div class=\"lh\"><span class=\"sym\">∃</span><span class=\"lw\">ある</span>");
+                let mut cur = n;
+                let mut count = 0;
+                while let Node::Ex { x, k, ty, body, .. } = cur {
+                    out.push(' ');
+                    self.binder(out, x, *k, ty);
+                    self.scope.push(x.clone());
+                    count += 1;
+                    cur = body;
+                }
+                out.push_str("<span class=\"lw\"> が存在して</span></div><div class=\"lb\">");
+                self.tree(out, cur);
+                out.push_str("</div></div>");
+                self.pop(count);
+            }
+            Node::And(..) | Node::Or(..) => {
+                let and = matches!(n, Node::And(..));
+                let mut items: Vec<&Node> = Vec::new();
+                let mut cur = n;
+                loop {
+                    match (and, cur) {
+                        (true, Node::And(a, b)) | (false, Node::Or(a, b)) => {
+                            items.push(a);
+                            cur = b;
+                        }
+                        _ => {
+                            items.push(cur);
+                            break;
+                        }
+                    }
+                }
+                out.push_str(if and {
+                    "<div class=\"lt and\"><div class=\"lh\"><span class=\"sym\">∧</span><span class=\"lw\">かつ</span><span class=\"lx\">次のすべてが成り立つ</span></div><div class=\"lb\">"
+                } else {
+                    "<div class=\"lt or\"><div class=\"lh\"><span class=\"sym\">∨</span><span class=\"lw\">または</span><span class=\"lx\">次の少なくとも 1 つが成り立つ</span></div><div class=\"lb\">"
+                });
+                for item in items {
+                    out.push_str("<div class=\"li\">");
+                    self.tree(out, item);
+                    out.push_str("</div>");
+                }
+                out.push_str("</div></div>");
+            }
+            Node::Not(a) => {
+                out.push_str("<div class=\"lt not\"><div class=\"lh\"><span class=\"sym\">¬</span><span class=\"lw\">否定</span><span class=\"lx\">次は成り立たない</span></div><div class=\"lb\">");
+                self.tree(out, a);
+                out.push_str("</div></div>");
+            }
+            Node::Iff(a, b) => {
+                out.push_str("<div class=\"lt iff\"><div class=\"lh\"><span class=\"sym\">↔</span><span class=\"lw\">同値</span><span class=\"lx\">次の 2 つは、一方が成り立つとき、そのときに限り、もう一方も成り立つ</span></div><div class=\"lb\"><div class=\"li\">");
+                self.tree(out, a);
+                out.push_str("</div><div class=\"li\">");
+                self.tree(out, b);
+                out.push_str("</div></div></div>");
+            }
+            _ => {
+                out.push_str("<div class=\"lt leaf\">");
+                match n {
+                    Node::Eq { .. } => out.push_str("<span class=\"lk\">＝ 等しい</span>"),
+                    Node::Ne { .. } => out.push_str("<span class=\"lk\">≠ 等しくない</span>"),
+                    Node::Rel { .. } => out.push_str("<span class=\"lk\">比較</span>"),
+                    _ => {}
+                }
+                out.push_str("<div class=\"x\">");
+                self.flow(out, n, 0);
+                out.push_str("</div>");
+                if self.defs {
+                    let mut names = Vec::new();
+                    refs_of(n, &mut names);
+                    let shown: Vec<&String> = names
+                        .iter()
+                        .filter(|name| {
+                            self.cx.decl(name).map_or(false, |t| !t.external && t.parent.is_none() && t.kind != "constructor")
+                        })
+                        .collect();
+                    if !shown.is_empty() {
+                        out.push_str("<div class=\"defs\"><span class=\"ll\">ここに出てくる定義（その場で開く）</span>");
+                        for name in shown {
+                            out.push_str("<details class=\"exp\"><summary>");
+                            self.name(out, name);
+                            out.push_str(&format!("</summary><div class=\"slot\" data-k=\"{}\"></div></details>", crate::html::ident(name)));
+                            self.used.insert(name.clone());
+                        }
+                        out.push_str("</div>");
+                    }
+                }
+                out.push_str("</div>");
+            }
+        }
+    }
+
     pub fn flow(&mut self, out: &mut String, n: &Node, depth: usize) {
         if depth > 10 {
             out.push_str("<div class=\"ln\">");

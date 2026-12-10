@@ -7,7 +7,7 @@ src = "."
 [[catalog.index]]
 constant = "Flowtract.Traceability.requirements"
 group = "requirements"
-title = "要件（docs/requirements.md の REQ）"
+title = "製品要件"
 
 [[catalog.index]]
 constant = "Flowtract.Traceability.findings"

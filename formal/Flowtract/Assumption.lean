@@ -78,6 +78,9 @@ theorem nonNull_dropped (t : String) (c : Nat) (ty : SqlType) (r : Row) (x : Dat
   · rintro rfl
     exact ⟨_, rfl, Or.inr ⟨some false, rfl, by simp, rfl⟩⟩
 
+/-- **検査クエリが合格なら、前提は成り立つ。** 前提から生成した検査クエリが、ある
+データベースの上で違反する行なし（空の結果）で成功するなら、その前提はそのデータ
+ベースで成り立つ。 -/
 theorem check_sound (a : Assumption) (db : Database) (h : CheckPasses env a db) :
     a.Holds db := by
   cases a with
@@ -118,6 +121,8 @@ theorem check_result_empty (a : Assumption) (db : Database) (h : a.Holds db) (t 
       exact List.perm_nil.1 hperm.symm
     · cases ho
 
+/-- **前提が成り立つなら、検査クエリは合格する。** 成り立っている前提を、検査が誤って
+不合格にすることはない。 -/
 theorem check_complete (a : Assumption) (db : Database) (h : a.Holds db) :
     CheckPasses env a db := by
   cases a with

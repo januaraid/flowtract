@@ -98,11 +98,11 @@ theorem asDenote_of_holds (E : Elab) (m : Model) (hlib : LibAgrees E m) (as : As
   obtain ⟨d, hd, hp⟩ := hlib a A hA
   exact ⟨d, hd, hp _ hH⟩
 
-/-- I-01 / REQ-10 end of the chain: after a passing release gate with sound checkers whose
-data checks are the generated queries, every required postcondition holds for **every**
-successful output the pipeline semantics permits on the snapshot's database. With engine
-conformance of the pipeline run (`TrustBoundary.EngineConformance`) this is the statement
-about the real run. -/
+/-- **証明と前提の検査をつないだ、連鎖の終点。** リリース判定を通過し、検査器が健全で、
+データ検査が生成された検査クエリの実行であるとき: 必須の事後条件はどれも、snapshot の
+データベースに対してパイプラインの意味論が許す**すべての**成功出力で成り立つ。これを
+実際の実行についての主張にするには、エンジンが意味論に適合すること
+（`TrustBoundary.EngineConformance`）が要る。 -/
 theorem release_post_on_snapshot (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (g : ReleaseRequest → Bool) (hg : ReleaseSound c g) (rr : ReleaseRequest) (h : g rr = true)
     (m : Model) (hσ : σ.holdsOn = m.holdsOn) (hlib : LibAgrees σ.E m)

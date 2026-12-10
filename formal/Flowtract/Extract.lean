@@ -76,6 +76,13 @@ structure Decl where
   axioms : List String
   deriving DecidableEq, Repr
 
+/-- A guarantee of an index entry, with the names of the statements that state it. -/
+structure IndexPart where
+  title : String
+  about : String
+  statements : List String
+  deriving DecidableEq, Repr
+
 /-- A requirement as the project's index names it: by identifier, with the names of its
 statements. -/
 structure IndexItem where
@@ -83,7 +90,13 @@ structure IndexItem where
   title : String
   group : String
   attributes : List (String × String)
+  /-- Names of all its statements, those of the guarantees included. -/
   statements : List String
+  category : String := ""
+  purpose : String := ""
+  subject : String := ""
+  parts : List IndexPart := []
+  notes : List (String × List String) := []
   deriving DecidableEq, Repr
 
 /-- Something the extractor could not extract, as it reports it. -/
@@ -187,7 +200,12 @@ theorem depsOf_none (find : String → Option Decl) (c : Decl) (hc : c.external 
 
 def generalOf (find : String → Option Decl) (i : IndexItem) : GeneralItem :=
   { id := i.id, title := i.title, group := i.group, attributes := i.attributes
-    statements := i.statements.filterMap fun n => (find n).map (·.digest) }
+    statements := i.statements.filterMap fun n => (find n).map (·.digest)
+    category := i.category, purpose := i.purpose, subject := i.subject
+    parts := i.parts.map fun p =>
+      { title := p.title, about := p.about
+        statements := p.statements.filterMap fun n => (find n).map (·.digest) }
+    notes := i.notes }
 
 /-- **The project the catalog is made from**, given what was extracted. The requirement
 artifacts of final tables are not read from the Lean environment and are added by the

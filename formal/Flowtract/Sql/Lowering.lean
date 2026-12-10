@@ -220,7 +220,10 @@ theorem lowerCore_sound (env : Env) (g : Registry) :
     · exact Or.inl ⟨rows, xs, t, hrows, hp.imp (fun a b => (hrow a b).2), ho, hperm⟩
     · exact Or.inr ⟨ho, e, (hfail e).2 he⟩
 
-/-- Main translation theorem (proved, not assumed), for every registry and context. -/
+/-- **SQL から中間表現への変換は、意味を保存する。** どの関数レジストリと実行環境に
+ついても、変換に成功したクエリは、どの入力に対しても、変換前（SQL の意味論）と変換後
+（中間表現の意味論）で、許される結果がちょうど同じである（`LoweringSound`）。これは
+仮定ではなく、証明している。 -/
 theorem lowerQ_sound (env : Env) (g : Registry) :
     LoweringSound (lowerQ g) (srcSem env) (irSem env) := by
   intro q p h db o
@@ -247,7 +250,9 @@ theorem lowerQ_orderFree {g : Registry} {q : Query} {p : Plan} (h : lowerQ g q =
   · simp [lowerQ, hq] at h
 
 mutual
-/-- Fail closed: every call accepted by lowering has a usable registry entry. -/
+/-- **対応していない呼び出しは変換されない。** 変換に成功した式に現れる関数呼び出しは、
+すべて、レジストリに使用可能な定義を持つ。対応していないものを近似で置き換えること
+はない。 -/
 theorem lowerE_supported {g : Registry} : ∀ (e : Expr) (ie : IExpr), lowerE g e = some ie →
     e.supported g = true
   | .col _, _, _ => rfl
@@ -320,7 +325,7 @@ theorem lowerQ_isSome_iff (g : Registry) (q : Query) :
   · simp [hof]
 
 mutual
-/-- Lowering keeps the types: the IR type checker computes the type of the source. -/
+/-- **変換は型を保つ。** 変換後の式に対する型検査は、変換前の式と同じ型を計算する。 -/
 theorem lowerE_typeOf {g : Registry} (s : Schema) : ∀ (e : Expr) (ie : IExpr),
     lowerE g e = some ie → ie.typeOf g s = e.typeOf g s
   | .col _, _, h => by cases h; rfl

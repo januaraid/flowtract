@@ -63,7 +63,7 @@ section
 variable {env : Env} {s : Schema} {r : Row}
 
 mutual
-/-- Type soundness: a successful result of a well-typed expression has its type. -/
+/-- **型の健全性。** 型検査に通った式が成功して返す値は、型検査が計算した型を持つ。 -/
 theorem Expr.type_sound (hg : env.reg.Consistent) (hr : r.HasSchema s) :
     ∀ (e : Expr) (t : SqlType), e.typeOf env.reg s = some t →
       ∀ v, e.Sem env r (.ok v) → Value.HasType v t

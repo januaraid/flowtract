@@ -207,11 +207,13 @@ def reusable (ev : ProofEvidence) (key : String × ObligationKind) (g : Goal)
     (b : EvidenceBinding) : Bool :=
   ev.key == key && ev.goal == g && ev.binding == b
 
+/-- **再利用できる証拠は、命題・証明目標・束縛がすべて一致するものだけである。** -/
 theorem reusable_sound (ev : ProofEvidence) (key : String × ObligationKind) (g : Goal)
     (b : EvidenceBinding) (h : reusable ev key g b = true) :
     ev.key = key ∧ ev.goal = g ∧ ev.binding = b := by
   simpa [reusable, and_assoc] using h
 
+/-- 依存閉包が異なる証拠は、再利用しない。 -/
 theorem closure_change_blocks_reuse (ev : ProofEvidence) (key : String × ObligationKind)
     (g : Goal) (b : EvidenceBinding) (h : ev.goal.impl.closure ≠ g.impl.closure) :
     reusable ev key g b = false := by
@@ -219,6 +221,7 @@ theorem closure_change_blocks_reuse (ev : ProofEvidence) (key : String × Obliga
   · rfl
   · exact absurd (congrArg (fun g => g.impl.closure) (reusable_sound _ _ _ _ hr).2.1) h
 
+/-- 意味論の版が異なる証拠は、再利用しない。 -/
 theorem semantics_change_blocks_reuse (ev : ProofEvidence) (key : String × ObligationKind)
     (g : Goal) (b : EvidenceBinding)
     (h : ev.goal.impl.semanticsVersion ≠ g.impl.semanticsVersion) :
@@ -227,7 +230,7 @@ theorem semantics_change_blocks_reuse (ev : ProofEvidence) (key : String × Obli
   · rfl
   · exact absurd (congrArg (fun g => g.impl.semanticsVersion) (reusable_sound _ _ _ _ hr).2.1) h
 
-/-- Evidence produced with other tool versions is never reused. -/
+/-- 別の版のツールで作られた証拠は、再利用しない。 -/
 theorem tool_change_blocks_reuse (ev : ProofEvidence) (key : String × ObligationKind)
     (g : Goal) (b : EvidenceBinding) (h : ev.binding.toolVersions ≠ b.toolVersions) :
     reusable ev key g b = false := by
@@ -235,7 +238,7 @@ theorem tool_change_blocks_reuse (ev : ProofEvidence) (key : String × Obligatio
   · rfl
   · exact absurd (congrArg (·.toolVersions) (reusable_sound _ _ _ _ hr).2.2) h
 
-/-- Evidence produced against another requirement revision is never reused. -/
+/-- 別の要件の版に対して作られた証拠は、再利用しない。 -/
 theorem reqRevision_change_blocks_reuse (ev : ProofEvidence) (key : String × ObligationKind)
     (g : Goal) (b : EvidenceBinding) (h : ev.binding.reqRevision ≠ b.reqRevision) :
     reusable ev key g b = false := by

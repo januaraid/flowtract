@@ -18,13 +18,13 @@ namespace Flowtract
 
 Examples are checked, and the result is reported apart from the proof. -/
 
-/-- **The proof gate does not depend on the examples**: with other examples, or none,
-the same request is decided the same way. A mismatching example is reported
-(`Review.statusOf`) and changes nothing about what is proved. -/
+/-- **証明ゲートは例に依存しない。** 例を別のものに替えても、無くしても、同じ依頼は同じ
+ように判定される。合わない例は報告される（`Review.statusOf`）が、何が証明されたかを
+変えない。 -/
 theorem gate_ignores_examples (c : Checkers) (r : Request) (x : List Authoring.Example) :
     gate c { r with examples := x } = gate c r := rfl
 
-/-- An example that the checker does not accept makes the check of the examples fail. -/
+/-- 検査器が受け入れない例が 1 つでもあれば、例の検査は不合格になる。 -/
 theorem failed_example_reported (c : Checkers) (r : Request) (e : Authoring.Example)
     (he : e ∈ r.examples) (hn : ¬ ExampleOk c r.spec e) : examplesOk c r ≠ true :=
   fun h => hn (((examplesOk_iff c r).1 h).1 e he)
@@ -36,8 +36,9 @@ theorem examples_not_stored_reported (c : Checkers) (r : Request)
     examplesOk c r ≠ true :=
   fun h => hne ((examplesOk_iff c r).1 h).2
 
-/-- When the check of the examples passes, every example is what it claims to be, for
-the statement and the stated assumptions of its proposition. -/
+/-- **検査に通った例は、主張どおりのものである。** 例の検査が通ったとき（検査器が健全
+なら）、どの例も、要件のある命題についてのものであり、その命題の文と明示された前提に
+対して、正例・反例・前提外という自分の種類どおりの意味を持つ。 -/
 theorem checked_examples_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (r : Request) (h : examplesOk c r = true) (e : Authoring.Example) (he : e ∈ r.examples) :
     ∃ p ∈ r.spec.propositions, p.key = e.proposition ∧
@@ -197,8 +198,8 @@ theorem missing_conformance_rejected (c : Checkers) (g : Request → Bool) (hg :
 
 /-! ## Release -/
 
-/-- REQ-10: a preservation assumption without any relevant check record (same assumption,
-same snapshot, and same context if it is context dependent) blocks release. -/
+/-- 保存証明の前提のうち、該当する検査の記録（同じ前提、同じ snapshot、文脈に依存する
+なら同じ文脈）が 1 つも無いものがあれば、リリース判定を通さない。 -/
 theorem preservation_assumption_unchecked_rejected (c : Checkers) (g : ReleaseRequest → Bool)
     (hg : ReleaseSound c g) (rr : ReleaseRequest) (a : String × Digest)
     (ha : a ∈ rr.proof.spec.preservationAssumptions)

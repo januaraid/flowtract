@@ -352,6 +352,43 @@ partial def litList (e : Expr) : Option (List Expr) :=
     return args[1]! :: (← litList args[2]!)
   else none
 
+/-- The fields of a structure instance written as a literal, by field name. -/
+def fieldsOf (env : Environment) (row : Expr) : Option (Name × List (String × Expr)) := do
+  let ctor ← row.getAppFn.constName?
+  let .ctorInfo cv ← env.find? ctor | none
+  let info ← getStructureInfo? env cv.induct
+  let args := row.getAppArgs
+  let vals := args.extract cv.numParams args.size
+  if vals.size != info.fieldNames.size then none
+  some (cv.induct, (info.fieldNames.toList.map (·.toString)).zip vals.toList)
+
+def strLit : Expr → Option String
+  | .lit (.strVal s) => some s
+  | .mdata _ e => strLit e
+  | _ => none
+
+/-- A list of names written as a literal. -/
+def nameList (e : Expr) : ConvM (Option (List String)) := do
+  let some es := litList e | return none
+  let mut ns : Array String := #[]
+  for x in es do
+    let some n := litName x | return none
+    ns := ns.push (← nameStr n)
+  return some ns.toList
+
+/-- The index of requirements: a list literal of structure instances. Read by the kind
+of each field, nothing is evaluated:
+
+* texts: `id`, `title`, `category`, `purpose`, `subject`; any other text is an attribute;
+* a constructor without arguments (an enumeration value) is an attribute whose value is
+  the name of the constructor, so that its documentation comment can be shown;
+* a list of texts is a list of remarks, under the name of the field;
+* a list of names: statements of the requirement;
+* a list of structure instances with a title, an explanation and a list of names: the
+  guarantees of the requirement, each with the statements that state it.
+
+Attributes and remarks are keyed by the full name of the field, so that the
+documentation comment of the field can be shown as its label. -/
 def readIndex (env : Environment) (constant : Name) (group : String) :
     ConvM (Except String (List IndexItem)) := do
   let some ci := env.find? constant | return .error s!"index {constant}: no such constant"
@@ -359,41 +396,59 @@ def readIndex (env : Environment) (constant : Name) (group : String) :
   let some rows := litList value | return .error s!"index {constant}: the value is not a list literal"
   let mut out : Array IndexItem := #[]
   for row in rows do
-    let f := row.getAppFn
-    let args := row.getAppArgs
-    let some ctor := f.constName? | return .error s!"index {constant}: an element is not a structure instance"
-    let some (.ctorInfo cv) := env.find? ctor
+    let some (struct, fields) := fieldsOf env row
       | return .error s!"index {constant}: an element is not a structure instance"
-    let some info := getStructureInfo? env cv.induct
-      | return .error s!"index {constant}: {cv.induct} is not a structure"
-    let fields := info.fieldNames
-    let vals := args.extract cv.numParams args.size
-    if vals.size != fields.size then
-      return .error s!"index {constant}: an element is not fully applied"
     let mut id : Option String := none
     let mut title := ""
+    let mut category := ""
+    let mut purpose := ""
+    let mut subject := ""
     let mut attrs : Array (String × String) := #[]
-    let mut stmts : Option (List String) := none
-    for i in [0:fields.size] do
-      let fname := fields[i]!.toString
-      match vals[i]! with
-      | .lit (.strVal s) =>
+    let mut notes : Array (String × List String) := #[]
+    let mut parts : Array IndexPart := #[]
+    let mut others : List String := []
+    for (fname, v) in fields do
+      let key := (struct ++ Name.mkSimple fname).toString
+      if let some s := strLit v then
         if fname == "id" then id := some s
         else if fname == "title" then title := s
-        else attrs := attrs.push (fname, s)
-      | v =>
-        match litList v with
-        | some es =>
-          let mut ns : Array String := #[]
-          for e in es do
-            let some n := litName e
-              | return .error s!"index {constant}: field {fname} is not a list of names"
-            ns := ns.push (← nameStr n)
-          stmts := some ns.toList
-        | none => return .error s!"index {constant}: field {fname} cannot be read"
+        else if fname == "category" then category := s
+        else if fname == "purpose" then purpose := s
+        else if fname == "subject" then subject := s
+        else attrs := attrs.push (key, s)
+        continue
+      if let some c := v.constName? then
+        if let some (.ctorInfo cv) := env.find? c then
+          if cv.numFields == 0 then
+            attrs := attrs.push (key, ← nameStr c)
+            continue
+      let some es := litList v | return .error s!"index {constant}: field {fname} cannot be read"
+      if es.isEmpty then continue
+      if es.all (strLit · |>.isSome) then
+        notes := notes.push (key, es.filterMap strLit)
+        continue
+      if let some ns ← nameList v then
+        others := others ++ ns
+        continue
+      for e in es do
+        let some (_, pf) := fieldsOf env e
+          | return .error s!"index {constant}: field {fname} cannot be read"
+        let mut ptitle := ""
+        let mut about := ""
+        let mut stmts : List String := []
+        for (pn, pv) in pf do
+          if let some s := strLit pv then
+            if pn == "title" then ptitle := s else about := if about.isEmpty then s else about ++ "\n" ++ s
+          else
+            let some ns ← nameList pv
+              | return .error s!"index {constant}: field {fname}.{pn} cannot be read"
+            stmts := stmts ++ ns
+        parts := parts.push { title := ptitle, about, statements := stmts }
     let some i := id | return .error s!"index {constant}: an element has no field `id`"
-    let some s := stmts | return .error s!"index {constant}: an element has no list of statements"
-    out := out.push { id := i, title, group, attributes := attrs.toList, statements := s }
+    let direct := parts.toList.flatMap (·.statements)
+    out := out.push { id := i, title, group, attributes := attrs.toList
+                      statements := direct ++ others.filter (!direct.contains ·)
+                      category, purpose, subject, parts := parts.toList, notes := notes.toList }
   return .ok out.toList
 
 /-! ## Source files and their correspondence to the compiled modules -/

@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap};
 use crate::expr::{binder_name, last_dot, size, strip_private, Ex};
 use crate::html::{escape, escape_into, ident};
 use crate::markdown;
-use crate::model::{Decl, Display, Node, Requirement};
+use crate::model::{Decl, Display, Node, Requirement, Statement};
 use crate::sha256::csp_hash;
 
 pub struct Options {
@@ -27,18 +27,91 @@ pub struct Ctx<'a> {
     /// What a name written in a documentation comment leads to: `None` if several
     /// declarations end with it.
     suffix: HashMap<String, Option<&'a str>>,
+    /// The side bar of every page, with `@@R@@` where the path to the root goes.
+    side: String,
 }
 
 const STYLE: &str = r#"
 :root{--fg:#1c2430;--mut:#5d6b7c;--line:#d9dee6;--bg:#fff;--soft:#f5f7fa;--link:#0b57b0;--hyp:#fff6e0;--hypb:#e0a400;--con:#e6f4ea;--conb:#1e8e3e;--var:#eef2ff;--varb:#6b7fd7;--warn:#b3261e;--warnbg:#fdecea}
 *{box-sizing:border-box}
-body{margin:0;font-family:"Segoe UI","Yu Gothic UI","Hiragino Sans","Noto Sans JP",sans-serif;color:var(--fg);background:var(--bg);line-height:1.6;font-size:15px}
-header.top{position:sticky;top:0;z-index:5;background:#16202e;color:#fff;padding:6px 16px;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}
+html,body{height:100%}
+body{display:flex;flex-direction:column;margin:0;font-family:"Segoe UI","Yu Gothic UI","Hiragino Sans","Noto Sans JP",sans-serif;color:var(--fg);background:var(--bg);line-height:1.6;font-size:15px}
+header.top{flex:none;background:#16202e;color:#fff;padding:6px 16px;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}
 header.top a{color:#dfe8f5;text-decoration:none;font-size:14px}
 header.top a:hover{text-decoration:underline}
 header.top .brand{font-weight:700;color:#fff;margin-right:8px}
 header.top label{margin-left:auto;font-size:13px;color:#dfe8f5;cursor:pointer}
-main{max-width:1180px;margin:0 auto;padding:16px 20px 80px}
+.wrap{flex:1;display:flex;min-height:0}
+aside.side{flex:0 0 310px;overflow-y:auto;border-right:1px solid var(--line);background:var(--soft);padding:10px 10px 40px;font-size:13.5px}
+aside.side input.filter{font-size:13.5px;padding:5px 8px}
+aside.side .count{margin:2px 0 6px}
+aside.side ul{list-style:none;margin:2px 0 6px;padding:0}
+aside.side li{margin:0}
+a.sb{display:block;padding:3px 6px;border-radius:5px;color:var(--fg);text-decoration:none;line-height:1.4}
+a.sb:hover{background:#e6ebf2}
+a.sb.cur{background:#16202e;color:#fff}
+a.sb .sid{font-weight:700;font-size:12px;color:var(--link)}
+a.sb.cur .sid{color:#cfe0f7}
+.sbh{font-weight:700;margin:8px 0 4px}
+.sbh a{color:var(--fg);text-decoration:none}
+.sbh.sec{margin-top:18px;padding-top:8px;border-top:1px solid var(--line);color:var(--mut)}
+details.cat>summary{font-weight:600;color:#333;padding:2px 0}
+main{flex:1;overflow-y:auto;min-width:0}
+.page{max-width:1180px;margin:0 auto;padding:16px 24px 80px}
+nav.pn{display:flex;justify-content:space-between;gap:12px;font-size:13.5px;margin:4px 0}
+nav.pn a{text-decoration:none}
+nav.pn .next{text-align:right;margin-left:auto}
+h1 .rid{color:var(--link)}
+h1.sec{margin-top:40px;padding-top:16px;border-top:3px solid var(--line);color:var(--mut);font-size:20px}
+h3.cath{margin:16px 0 2px;color:#333}
+h3.nh{margin:16px 0 4px}
+.legend{font-size:12.5px;color:var(--mut);margin:4px 0 0}
+.src{display:inline-block;font-size:11.5px;font-weight:700;border-radius:4px;padding:0 6px;margin-right:6px;vertical-align:middle}
+.src.a{background:#efe6fb;color:#5b2a9d;border:1px solid #cdb7ee}
+.src.m{background:#e3f1fb;color:#0b4f85;border:1px solid #a9cfee}
+.none{color:var(--mut);font-style:italic}
+table.ov th{position:static;width:150px;white-space:nowrap}
+table.ov td p{margin:0}
+section.part{border:1px solid var(--line);border-left:5px solid var(--conb);border-radius:8px;margin:14px 0;padding:10px 14px}
+section.part>h3{font-size:17px;margin-bottom:4px}
+.gno{display:inline-block;background:var(--conb);color:#fff;border-radius:4px;padding:0 8px;font-size:12.5px;margin-right:6px}
+.ps{margin:10px 0 4px;padding-top:8px;border-top:1px dashed var(--line)}
+.psn{font-size:13px;color:var(--mut)}
+section.fp{border:1px solid var(--line);border-radius:8px;margin:14px 0;padding:10px 14px}
+section.fp:target{border-color:var(--link);box-shadow:0 0 0 3px #cfe0f7}
+section.fp>header{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;margin-bottom:6px}
+details.tech{border:1px solid var(--line);border-radius:8px;padding:6px 12px;margin:10px 0}
+details.tech>summary{font-size:15px;font-weight:600}
+.ltw{margin:6px 0}
+.lt{border-radius:6px;margin:4px 0}
+.lt.q,.lt.ex,.lt.imp,.lt.and,.lt.or,.lt.not,.lt.iff,.lt.tel{border:1px solid var(--line);border-left-width:5px;padding:4px 8px 6px}
+.lt.tel{border-left-color:var(--varb);background:#fff}
+.tv{background:var(--var);border:1px solid #cdd5f3;border-radius:6px;padding:3px 8px;margin:4px 0 4px 14px}
+.ps .row>.lab{flex-basis:112px}
+.lt.q{border-left-color:var(--varb);background:#fafbff}
+.lt.ex{border-left-color:#0e8a8a;background:#f4fbfb}
+.lt.imp{border-left-color:#8a8f98;background:#fff}
+.lt.and{border-left-color:#3b6fb5;background:#f8fbff}
+.lt.or{border-left-color:#b5653b;background:#fffaf6}
+.lt.not{border-left-color:var(--warn);background:#fff8f7}
+.lt.iff{border-left-color:#7a3e9d;background:#fbf8fe}
+.lh{font-size:13px}
+.sym{display:inline-block;min-width:22px;font-weight:700;font-size:15px;color:#333}
+.lw{font-weight:700;color:#333}
+.lx{color:var(--mut);font-size:12.5px;margin-left:8px}
+div.lx{margin:2px 0 0 0}
+.lb{margin:4px 0 0 14px}
+.lp{background:var(--hyp);border:1px solid #edd9a0;border-radius:6px;padding:4px 8px;margin:4px 0 4px 14px}
+.lc{background:var(--con);border:1px solid #b9dcc3;border-radius:6px;padding:4px 8px;margin:4px 0 0 14px}
+.ll{font-size:12px;font-weight:700;color:#333}
+.li{margin:3px 0;padding-left:10px;border-left:2px solid rgba(0,0,0,.18)}
+.lt.leaf{padding:1px 0}
+.lk{display:inline-block;font-size:11.5px;color:var(--mut);border:1px solid var(--line);border-radius:4px;padding:0 5px;background:#fff}
+.defs{font-size:12.5px;margin:2px 0 4px}
+.defs>details{display:inline-block;margin:0 10px 0 0;vertical-align:top}
+.defs>details[open]{display:block}
+@media (max-width:860px){.wrap{flex-direction:column}aside.side{flex:none;max-height:38vh;border-right:0;border-bottom:1px solid var(--line)}}
+@media print{html,body{height:auto}body{display:block}aside.side,header.top{display:none}main{overflow:visible}}
 h1{font-size:24px;margin:12px 0 4px}
 h2{font-size:19px;margin:28px 0 8px;border-bottom:2px solid var(--line);padding-bottom:4px}
 h3{font-size:16px;margin:0}
@@ -55,7 +128,7 @@ pre.full{font-size:12px;color:#333}
 .warnbox{background:var(--warnbg);border-left:4px solid var(--warn);padding:6px 12px;margin:10px 0}
 table{border-collapse:collapse;width:100%;margin:8px 0}
 th,td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
-th{background:var(--soft);font-size:13px;color:var(--mut);position:sticky;top:36px}
+th{background:var(--soft);font-size:13px;color:var(--mut);position:sticky;top:0}
 td.n{white-space:nowrap}
 input.filter{width:100%;max-width:520px;padding:7px 10px;border:1px solid #9aa7b8;border-radius:6px;font-size:15px}
 .count{color:var(--mut);font-size:13px;margin-left:8px}
@@ -115,7 +188,13 @@ var rows=document.querySelectorAll(t.getAttribute('data-filter'));var n=0;
 for(var i=0;i<rows.length;i++){var s=rows[i].getAttribute('data-t')||'';var ok=true;
 for(var j=0;j<terms.length;j++){if(s.indexOf(terms[j])<0){ok=false;break;}}
 rows[i].hidden=!ok;if(ok)n++;}
-var c=document.getElementById(t.getAttribute('data-count'));if(c)c.textContent=String(n);});
+var c=document.getElementById(t.getAttribute('data-count'));if(c)c.textContent=String(n);
+var side=t.closest?t.closest('aside.side'):null;
+if(side&&terms.length){var ds=side.querySelectorAll('details');for(var k=0;k<ds.length;k++)ds[k].open=true;}});
+var cur=document.querySelector('aside.side a.cur');
+if(cur){var pd=cur.closest('details');if(pd)pd.open=true;
+var sb=document.querySelector('aside.side');var r=cur.getBoundingClientRect(),q=sb.getBoundingClientRect();
+if(r.top<q.top||r.bottom>q.bottom)sb.scrollTop+=r.top-q.top-q.height/2;}
 document.addEventListener('toggle',function(e){
 var d=e.target;if(!d.matches||!d.matches('details.exp')||!d.open)return;
 var slot=d.querySelector('.slot');if(!slot||slot.firstChild)return;
@@ -191,7 +270,7 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
-        Ctx { d, decls, locs, suffix }
+        Ctx { d, decls, locs, suffix, side: String::new() }
     }
 
     pub fn decl(&self, name: &str) -> Option<&'a Decl> {
@@ -244,6 +323,11 @@ impl<'a> Ctx<'a> {
     }
 
     fn page(&self, title: &str, root: &str, body: &str) -> String {
+        self.page_at(title, root, "", body)
+    }
+
+    /// `cur`: the path of the page from the root, if the side bar lists it.
+    fn page_at(&self, title: &str, root: &str, cur: &str, body: &str) -> String {
         let warn = self.d.diagnostics.len();
         let mut out = String::with_capacity(body.len() + STYLE.len() + SCRIPT.len() + 2048);
         out.push_str("<!DOCTYPE html>\n<html lang=\"ja\"><head><meta charset=\"utf-8\">\n");
@@ -267,9 +351,19 @@ impl<'a> Ctx<'a> {
         ] {
             out.push_str(&format!("<a href=\"{}{}\">{}</a>", root, href, label));
         }
-        out.push_str("<label><input type=\"checkbox\" id=\"sw\"> 省略部分（暗黙の引数・名前の前半・宇宙レベル）も表示</label></header>\n<main>\n");
+        out.push_str("<label><input type=\"checkbox\" id=\"sw\"> 省略部分（暗黙の引数・名前の前半・宇宙レベル）も表示</label></header>\n<div class=\"wrap\">");
+        let side = if cur.is_empty() {
+            self.side.clone()
+        } else {
+            self.side.replace(
+                &format!("class=\"sb\" href=\"@@R@@{}\"", escape(cur)),
+                &format!("class=\"sb cur\" aria-current=\"page\" href=\"@@R@@{}\"", escape(cur)),
+            )
+        };
+        out.push_str(&side.replace("@@R@@", root));
+        out.push_str("<main><div class=\"page\">\n");
         out.push_str(body);
-        out.push_str("\n</main>\n<script>");
+        out.push_str("\n</div></main></div>\n<script>");
         out.push_str(SCRIPT);
         out.push_str("</script></body></html>\n");
         out
@@ -281,10 +375,21 @@ impl<'a> Ctx<'a> {
         out.push_str("</h3>");
     }
 
-    /// Quantified variables, premises and conclusion of the signature, as rows.
+    /// The statement of a theorem as the tree of its logical structure; the type of
+    /// anything else as rows of arguments and result.
     fn statement(&self, out: &mut String, d: &Decl, root: &str) {
-        let is_prop = matches!(d.kind.as_str(), "theorem" | "axiom");
-        let (var_lab, concl_lab) = if is_prop { ("すべての", "結論") } else { ("引数", "型") };
+        if matches!(d.kind.as_str(), "theorem" | "axiom") {
+            let mut ex = Ex::new(self, root);
+            out.push_str("<div class=\"ltw\">");
+            ex.tree(out, &d.signature);
+            out.push_str("</div>");
+        } else {
+            self.rows(out, d, root, "引数", "前提", "型", false);
+        }
+    }
+
+    /// Leading variables, premises and the rest of the signature, as rows.
+    fn rows(&self, out: &mut String, d: &Decl, root: &str, var_lab: &str, hyp_lab: &str, concl_lab: &str, is_prop: bool) {
         let mut ex = Ex::new(self, root);
         let mut cur = &d.signature;
         out.push_str("<div class=\"stmt\">");
@@ -292,7 +397,7 @@ impl<'a> Ctx<'a> {
             match cur {
                 Node::All { x, k, prop, ty, body } => {
                     if *prop {
-                        out.push_str("<div class=\"row hyp\"><div class=\"lab\">前提</div><div class=\"val x\"><span class=\"v\">");
+                        out.push_str(&format!("<div class=\"row hyp\"><div class=\"lab\">{}</div><div class=\"val x\"><span class=\"v\">", hyp_lab));
                         binder_name(out, x);
                         out.push_str("</span> : ");
                         ex.expr(out, ty, 0);
@@ -306,7 +411,7 @@ impl<'a> Ctx<'a> {
                     cur = body;
                 }
                 Node::Imp { x, a, b, .. } => {
-                    out.push_str("<div class=\"row hyp\"><div class=\"lab\">前提</div><div class=\"val x\">");
+                    out.push_str(&format!("<div class=\"row hyp\"><div class=\"lab\">{}</div><div class=\"val x\">", hyp_lab));
                     ex.flow(out, a, 0);
                     out.push_str("<span class=\"i\">⟨名前 ");
                     escape_into(out, x);
@@ -541,15 +646,159 @@ impl<'a> Ctx<'a> {
         format!("req/{}--{}.html", ident(&r.item.group), ident(&r.item.id))
     }
 
-    fn status_chips(out: &mut String, attrs: &[(String, String)]) {
+    /// The label of an attribute or of a list of remarks: the documentation comment of
+    /// the field it is written in, if there is one, else the name of the field.
+    fn field_label(&self, key: &str) -> String {
+        if let Some(doc) = self.decl(key).and_then(|d| d.doc.as_ref()) {
+            let l = first_line(doc);
+            if !l.is_empty() {
+                return l;
+            }
+        }
+        match last_dot(key) {
+            Some(i) => key[i + 1..].to_string(),
+            None => key.to_string(),
+        }
+    }
+
+    /// A value of an attribute: the name written, and the documentation comment of the
+    /// declaration it names (an enumeration value), if any.
+    fn attr_value(&self, v: &str) -> (String, Option<&'a str>) {
+        match self.decl(v) {
+            Some(d) => (self.split(v).1.to_string(), d.doc.as_deref()),
+            None => (v.to_string(), None),
+        }
+    }
+
+    /// The short form of a documentation comment for a chip: up to the first colon
+    /// (if there is some text before it) or the first full stop.
+    fn short_doc(doc: &str) -> String {
+        let line = first_line(doc);
+        let chars: Vec<char> = line.chars().collect();
+        let mut end = chars.len();
+        for (i, c) in chars.iter().enumerate() {
+            if (*c == ':' || *c == '：') && i >= 4 || *c == '。' {
+                end = i;
+                break;
+            }
+        }
+        chars[..end].iter().collect()
+    }
+
+    fn attr_chips(&self, out: &mut String, attrs: &[(String, String)]) {
         for (k, v) in attrs {
-            let class = if k == "status" && (v == "C" || v == "P") { format!("chip st-{}", v) } else { "chip".to_string() };
-            out.push_str(&format!("<span class=\"{}\">", class));
-            escape_into(out, k);
-            out.push_str(": ");
-            escape_into(out, v);
+            let (name, doc) = self.attr_value(v);
+            out.push_str("<span class=\"chip\" title=\"");
+            escape_into(out, &self.field_label(k));
+            out.push_str("\">");
+            match doc {
+                Some(doc) => escape_into(out, &Self::short_doc(doc)),
+                None => escape_into(out, &name),
+            }
             out.push_str("</span>");
         }
+    }
+
+    /// The indexes in the order they are shown: those of the options first.
+    fn groups(&self, opts: &Options) -> Vec<(String, String)> {
+        let mut groups: Vec<(String, String)> = opts.groups.clone();
+        for r in &self.d.requirements {
+            if !groups.iter().any(|g| g.0 == r.item.group) {
+                groups.push((r.item.group.clone(), r.item.group.clone()));
+            }
+        }
+        groups
+    }
+
+    /// The categories of the requirements of an index, in the order of their first
+    /// occurrence.
+    fn categories<'r>(rows: &[&'r Requirement]) -> Vec<&'r str> {
+        let mut cats: Vec<&str> = Vec::new();
+        for r in rows {
+            if !cats.contains(&r.item.category.as_str()) {
+                cats.push(r.item.category.as_str());
+            }
+        }
+        cats
+    }
+
+    /// What a requirement is found by: identifier, title, the names of its statements
+    /// and of the definitions they name.
+    fn search_text(&self, r: &Requirement) -> String {
+        let mut words: Vec<String> = vec![r.item.id.clone(), r.item.title.clone(), r.item.category.clone()];
+        let mut defs: BTreeSet<&str> = BTreeSet::new();
+        for s in &r.statements {
+            if let Some(n) = &s.name {
+                words.push(strip_private(n).to_string());
+                if let Some(d) = self.decl(n) {
+                    for (name, _) in &d.references {
+                        if self.decl(name).map_or(false, |t| !t.external && t.parent.is_none()) {
+                            defs.insert(self.split(name).1);
+                        }
+                    }
+                }
+            }
+        }
+        for d in defs {
+            words.push(d.to_string());
+        }
+        words.join(" ").to_lowercase()
+    }
+
+    fn side_item(&self, s: &mut String, r: &Requirement) {
+        s.push_str("<li class=\"sbi\" data-t=\"");
+        escape_into(s, &self.search_text(r));
+        s.push_str("\"><a class=\"sb\" href=\"@@R@@");
+        escape_into(s, &Self::req_path(r));
+        s.push_str("\"><span class=\"sid\">");
+        escape_into(s, &r.item.id);
+        s.push_str("</span> ");
+        escape_into(s, &r.item.title);
+        s.push_str("</a></li>");
+    }
+
+    /// The side bar: the requirements of the first index by category, then the other
+    /// indexes, closed.
+    fn sidebar(&self, opts: &Options) -> String {
+        let d = self.d;
+        let mut s = String::new();
+        s.push_str("<aside class=\"side\"><input class=\"filter\" type=\"search\" placeholder=\"要件を検索（ID・題名・定理名・定義名）\" data-filter=\"aside.side li.sbi\" data-count=\"sbn\"><div class=\"count\"><span id=\"sbn\">");
+        s.push_str(&d.requirements.len().to_string());
+        s.push_str("</span> 件</div><nav>");
+        for (gi, (g, title)) in self.groups(opts).iter().enumerate() {
+            let rows: Vec<&Requirement> = d.requirements.iter().filter(|r| &r.item.group == g).collect();
+            if rows.is_empty() {
+                continue;
+            }
+            if gi == 0 {
+                s.push_str("<div class=\"sbh\"><a href=\"@@R@@index.html\">");
+                escape_into(&mut s, title);
+                s.push_str(&format!("</a> <span class=\"count\">{}</span></div>", rows.len()));
+                for cat in Self::categories(&rows) {
+                    let n = rows.iter().filter(|r| r.item.category == cat).count();
+                    s.push_str("<details class=\"cat\" open><summary>");
+                    escape_into(&mut s, if cat.is_empty() { "分類なし" } else { cat });
+                    s.push_str(&format!(" <span class=\"count\">{}</span></summary><ul>", n));
+                    for r in rows.iter().filter(|r| r.item.category == cat) {
+                        self.side_item(&mut s, r);
+                    }
+                    s.push_str("</ul></details>");
+                }
+            } else {
+                if gi == 1 {
+                    s.push_str("<div class=\"sbh sec\">その他の索引</div>");
+                }
+                s.push_str("<details class=\"cat\"><summary>");
+                escape_into(&mut s, title);
+                s.push_str(&format!(" <span class=\"count\">{}</span></summary><ul>", rows.len()));
+                for r in &rows {
+                    self.side_item(&mut s, r);
+                }
+                s.push_str("</ul></details>");
+            }
+        }
+        s.push_str("</nav></aside>");
+        s
     }
 
     fn index_page(&self, opts: &Options) -> String {
@@ -558,7 +807,7 @@ impl<'a> Ctx<'a> {
         let own: Vec<&Decl> = d.modules.iter().flat_map(|m| m.decls.iter()).collect();
         let written = own.iter().filter(|c| c.parent.is_none()).count();
         let theorems = own.iter().filter(|c| c.parent.is_none() && c.kind == "theorem").count();
-        b.push_str("<h1>要件</h1><p class=\"lead\">Lean の形式仕様から機械的に生成した一覧。説明文は Lean のコメントそのままで、AI による解釈や要約は含まない。</p>");
+        b.push_str("<h1>要件</h1><p class=\"lead\">Lean の形式仕様から機械的に生成した一覧。説明文は Lean に書かれた文そのままで、AI による解釈や要約は含まない。</p>");
         b.push_str(&format!(
             "<p class=\"note\">要件 {} 件 ／ モジュール {} ／ 人が書いた宣言 {}（うち定理 {}）／ Lean が生成した宣言 {} ／ 外部ライブラリの宣言 {} ／ 表示できなかったもの <a href=\"diagnostics.html\">{} 件</a></p>",
             d.requirements.len(),
@@ -569,48 +818,48 @@ impl<'a> Ctx<'a> {
             d.unplaced.iter().filter(|c| c.external).count(),
             d.diagnostics.len()
         ));
-        b.push_str("<input class=\"filter\" type=\"search\" placeholder=\"ID・題名・定理名で絞り込み（空白区切りで AND）\" data-filter=\"tr.rq\" data-count=\"rqn\" autofocus><span class=\"count\"><span id=\"rqn\">");
+        b.push_str("<input class=\"filter\" type=\"search\" placeholder=\"ID・題名・定理名・定義名で絞り込み（空白区切りで AND）\" data-filter=\"tr.rq\" data-count=\"rqn\"><span class=\"count\"><span id=\"rqn\">");
         b.push_str(&d.requirements.len().to_string());
         b.push_str("</span> 件</span>");
-        let mut groups: Vec<(String, String)> = opts.groups.clone();
-        for r in &d.requirements {
-            if !groups.iter().any(|g| g.0 == r.item.group) {
-                groups.push((r.item.group.clone(), r.item.group.clone()));
-            }
-        }
-        for (g, title) in &groups {
+        for (gi, (g, title)) in self.groups(opts).iter().enumerate() {
             let rows: Vec<&Requirement> = d.requirements.iter().filter(|r| &r.item.group == g).collect();
             if rows.is_empty() {
                 continue;
             }
+            if gi == 1 {
+                b.push_str("<h1 class=\"sec\">その他の索引</h1><p class=\"lead\">レビュー指摘や内部の技術的な項目。上の要件とは別の索引である。</p>");
+            }
             b.push_str("<h2>");
             escape_into(&mut b, title);
-            b.push_str(&format!(" <span class=\"count\">{} 件</span></h2><table><thead><tr><th>ID</th><th>題名</th><th>属性</th><th>定理</th></tr></thead><tbody>", rows.len()));
-            for r in rows {
-                let mut text = format!("{} {} ", r.item.id, r.item.title);
-                for s in &r.statements {
-                    if let Some(n) = &s.name {
-                        text.push_str(strip_private(n));
-                        text.push(' ');
-                    }
+            b.push_str(&format!(" <span class=\"count\">{} 件</span></h2>", rows.len()));
+            let cats = if gi == 0 { Self::categories(&rows) } else { vec![""] };
+            for cat in cats {
+                if gi == 0 {
+                    b.push_str("<h3 class=\"cath\">");
+                    escape_into(&mut b, if cat.is_empty() { "分類なし" } else { cat });
+                    b.push_str("</h3>");
                 }
-                for (_, v) in &r.item.attributes {
-                    text.push_str(v);
-                    text.push(' ');
+                b.push_str("<table><thead><tr><th>ID</th><th>題名</th><th>属性</th><th>直接の命題</th><th>定理の総数</th></tr></thead><tbody>");
+                for r in rows.iter().filter(|r| gi != 0 || r.item.category == cat) {
+                    b.push_str("<tr class=\"rq\" data-t=\"");
+                    escape_into(&mut b, &self.search_text(r));
+                    b.push_str("\"><td class=\"n\"><a href=\"");
+                    escape_into(&mut b, &Self::req_path(r));
+                    b.push_str("\">");
+                    escape_into(&mut b, &r.item.id);
+                    b.push_str("</a></td><td>");
+                    escape_into(&mut b, &r.item.title);
+                    b.push_str("</td><td>");
+                    self.attr_chips(&mut b, &r.item.attributes);
+                    let direct: usize = r.item.parts.iter().map(|p| p.statements.len()).sum();
+                    b.push_str(&format!(
+                        "</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>",
+                        if r.item.parts.is_empty() { "区別なし".to_string() } else { direct.to_string() },
+                        r.statements.len()
+                    ));
                 }
-                b.push_str("<tr class=\"rq\" data-t=\"");
-                escape_into(&mut b, &text.to_lowercase());
-                b.push_str("\"><td class=\"n\"><a href=\"");
-                escape_into(&mut b, &Self::req_path(r));
-                b.push_str("\">");
-                escape_into(&mut b, &r.item.id);
-                b.push_str("</a></td><td>");
-                escape_into(&mut b, &r.item.title);
-                b.push_str("</td><td class=\"n\">");
-                Self::status_chips(&mut b, &r.item.attributes);
-                b.push_str(&format!("</td><td class=\"n\">{}</td></tr>", r.statements.len()));
+                b.push_str("</tbody></table>");
             }
-            b.push_str("</tbody></table>");
         }
         if !d.duplicate_targets.is_empty() {
             b.push_str("<div class=\"warnbox\">同じ最終テーブルに複数の要件成果物がある: ");
@@ -620,75 +869,273 @@ impl<'a> Ctx<'a> {
         self.page("要件", "", &b)
     }
 
-    fn req_page(&self, r: &Requirement) -> String {
+    /// The card of a statement of a requirement, with what the statement transitively
+    /// depends on.
+    fn stmt_card(&self, b: &mut String, s: &Statement, root: &str, here: &str, seen: &mut BTreeSet<String>, templates: &mut BTreeSet<String>) {
+        match s.name.as_deref().and_then(|n| self.decl(n)) {
+            Some(d) if s.available => {
+                let first = seen.insert(d.name.clone());
+                self.card(b, d, root, here, first, templates);
+                match &s.closure {
+                    Some(cl) => {
+                        let ext = cl.iter().filter(|n| self.decl(n).map_or(false, |t| t.external)).count();
+                        b.push_str(&format!(
+                            "<details><summary>この定理の文が推移的に依存する宣言（{} 件、うち外部ライブラリ {} 件）</summary><ul class=\"names\">",
+                            cl.len().saturating_sub(1),
+                            ext
+                        ));
+                        let ex = Ex::new(self, root);
+                        for n in cl.iter().skip(1) {
+                            if self.decl(n).map_or(false, |t| t.external) {
+                                continue;
+                            }
+                            b.push_str("<li>");
+                            ex.name(b, n);
+                            b.push_str("</li>");
+                        }
+                        b.push_str("</ul><p class=\"meta\">外部ライブラリの宣言は件数だけを示す（一覧は「外部ライブラリの宣言」ページ）。証明の中だけで使われるものは含まない。</p></details>");
+                    }
+                    None => b.push_str("<div class=\"warnbox\">推移的な依存関係を<strong>確定できない</strong>（依存情報が得られない宣言がある、または探索の上限に達した）。依存なしではない。</div>"),
+                }
+            }
+            _ => {
+                b.push_str("<div class=\"warnbox\">索引に挙げられた文を表示できない（抽出されていない）。内容の識別子: <code>");
+                escape_into(b, &s.digest);
+                b.push_str("</code></div>");
+            }
+        }
+    }
+
+    /// A text the author wrote in the index, or the note that none is written.
+    fn written(b: &mut String, text: &str) {
+        if text.is_empty() {
+            b.push_str("<span class=\"none\">記載なし</span>");
+        } else {
+            escape_into(b, text);
+        }
+    }
+
+    fn req_nav(b: &mut String, prev: Option<&Requirement>, next: Option<&Requirement>) {
+        b.push_str("<nav class=\"pn\">");
+        for (r, lab, class) in [(prev, "← 前", "prev"), (next, "次 →", "next")] {
+            match r {
+                Some(r) => {
+                    b.push_str(&format!("<a class=\"{}\" href=\"../", class));
+                    escape_into(b, &Self::req_path(r));
+                    b.push_str("\">");
+                    b.push_str(lab);
+                    b.push_str("： ");
+                    escape_into(b, &r.item.id);
+                    b.push(' ');
+                    escape_into(b, &r.item.title);
+                    b.push_str("</a>");
+                }
+                None => b.push_str(&format!("<span class=\"{}\"></span>", class)),
+            }
+        }
+        b.push_str("</nav>");
+    }
+
+    fn req_page(&self, r: &Requirement, prev: Option<&Requirement>, next: Option<&Requirement>) -> String {
         let root = "../";
         let here = Self::req_path(r);
+        let it = &r.item;
         let mut b = String::new();
         let mut templates = BTreeSet::new();
-        b.push_str("<h1>");
-        escape_into(&mut b, &r.item.id);
-        b.push_str("</h1><p class=\"lead\">");
-        escape_into(&mut b, &r.item.title);
-        b.push_str("</p><p>");
-        b.push_str("<span class=\"chip\">グループ: ");
-        escape_into(&mut b, &r.item.group);
-        b.push_str("</span>");
-        Self::status_chips(&mut b, &r.item.attributes);
-        b.push_str("</p>");
+        let by_digest = |dg: &str| r.statements.iter().find(|s| s.digest == dg);
+        let direct: BTreeSet<&str> = it.parts.iter().flat_map(|p| p.statements.iter().map(|s| s.as_str())).collect();
+
+        Self::req_nav(&mut b, prev, next);
+        b.push_str("<h1><span class=\"rid\">");
+        escape_into(&mut b, &it.id);
+        b.push_str("</span> ");
+        escape_into(&mut b, &it.title);
+        b.push_str("</h1>");
+        b.push_str("<p class=\"legend\"><span class=\"src a\">作者の記載</span> Lean の索引や docstring に作者が書いた文をそのまま表示したもの。Lean 命題と意味が一致することは、機械的には保証されていない。 <span class=\"src m\">機械抽出</span> Lean 命題から Flowtract が機械的に取り出した構造。</p>");
         if let Some(diff) = &self.d.diff {
-            if diff.affected.contains(&r.item.id) {
+            if diff.affected.contains(&it.id) {
                 b.push_str("<div class=\"warnbox\">比較対象と比べて、この要件自体は同じだが、依存する定義に違いがある（<strong>影響の可能性あり</strong>。意味が変わったことの証明ではない）。</div>");
             }
-            if diff.unconfirmed.contains(&r.item.id) {
+            if diff.unconfirmed.contains(&it.id) {
                 b.push_str("<div class=\"warnbox\">比較対象との依存関係の比較ができない（<strong>影響未確認</strong>。変更なしではない）。</div>");
             }
         }
-        if r.statements.is_empty() {
-            b.push_str("<p class=\"note\">この要件に結びつけられた定理はない。</p>");
-        } else {
-            b.push_str(&format!(
-                "<p class=\"note\">この要件を成り立たせるものとして索引に挙げられた定理: {} 件。各定理の「すべての／前提」が<strong>仮定していること</strong>、「結論」が<strong>保証していること</strong>。</p>",
-                r.statements.len()
-            ));
+
+        // 1. overview
+        b.push_str("<h2 id=\"overview\">1. 要件概要 <span class=\"src a\">作者の記載</span></h2><table class=\"ov\"><tbody><tr><th>要件 ID</th><td>");
+        escape_into(&mut b, &it.id);
+        b.push_str("</td></tr><tr><th>題名</th><td>");
+        Self::written(&mut b, &it.title);
+        b.push_str("</td></tr><tr><th>分類</th><td>");
+        Self::written(&mut b, &it.category);
+        b.push_str("</td></tr><tr><th>目的</th><td>");
+        Self::written(&mut b, &it.purpose);
+        b.push_str("</td></tr><tr><th>対象</th><td>");
+        Self::written(&mut b, &it.subject);
+        b.push_str("</td></tr>");
+        for (k, v) in &it.attributes {
+            b.push_str("<tr><th>");
+            escape_into(&mut b, &self.field_label(k));
+            b.push_str("</th><td>");
+            let (name, doc) = self.attr_value(v);
+            match doc {
+                Some(doc) => {
+                    b.push_str(&self.markdown(root, doc));
+                    b.push_str("<span class=\"loc\">Lean での値: <code>");
+                    escape_into(&mut b, &name);
+                    b.push_str("</code></span>");
+                }
+                None => escape_into(&mut b, &name),
+            }
+            b.push_str("</td></tr>");
         }
-        let mut seen = BTreeSet::new();
-        for s in &r.statements {
-            match s.name.as_deref().and_then(|n| self.decl(n)) {
-                Some(d) if s.available => {
-                    let first = seen.insert(d.name.clone());
-                    self.card(&mut b, d, root, &here, first, &mut templates);
-                    match &s.closure {
-                        Some(cl) => {
-                            let ext = cl.iter().filter(|n| self.decl(n).map_or(false, |t| t.external)).count();
-                            b.push_str(&format!(
-                                "<details><summary>この定理の文が推移的に依存する宣言（{} 件、うち外部ライブラリ {} 件）</summary><ul class=\"names\">",
-                                cl.len().saturating_sub(1),
-                                ext
-                            ));
-                            let ex = Ex::new(self, root);
-                            for n in cl.iter().skip(1) {
-                                if self.decl(n).map_or(false, |t| t.external) {
-                                    continue;
+        b.push_str("</tbody></table>");
+
+        // 2. content
+        b.push_str("<h2 id=\"content\">2. 要件の内容</h2>");
+        if it.parts.is_empty() {
+            b.push_str("<div class=\"warnbox\">この要件の索引は、<strong>要件を直接表現する命題と補助定理を区別していない</strong>。保証の単位も書かれていない。要件の内容として読めるのは、下の「索引に挙げられた定理」だけである（形式仕様の記述が、人によるレビューのための規約にまだ沿っていない）。</div>");
+        } else {
+            b.push_str(&format!("<p class=\"note\">この要件は {} 個の保証から成る。それぞれの保証を直接述べる Lean 命題を、その下に示す。命題の「前提条件」が成り立たない場合について、命題は何も保証しない。</p>", it.parts.len()));
+            for (k, part) in it.parts.iter().enumerate() {
+                b.push_str(&format!("<section class=\"part\"><h3><span class=\"gno\">保証 {}</span> ", k + 1));
+                escape_into(&mut b, &part.title);
+                b.push_str("</h3>");
+                if !part.about.is_empty() {
+                    b.push_str("<p><span class=\"src a\">作者の記載</span> ");
+                    escape_into(&mut b, &part.about);
+                    b.push_str("</p>");
+                }
+                if part.statements.is_empty() {
+                    b.push_str("<div class=\"warnbox\">この保証を直接述べる命題は、索引に挙げられていない。</div>");
+                }
+                for dg in &part.statements {
+                    match by_digest(dg).and_then(|s| s.name.as_deref()).and_then(|n| self.decl(n)) {
+                        Some(d) => {
+                            b.push_str("<div class=\"ps\"><div class=\"psn\">命題 <a class=\"c x\" href=\"#f-");
+                            b.push_str(&ident(&d.name));
+                            b.push_str("\">");
+                            escape_into(&mut b, self.split(&d.name).1);
+                            b.push_str("</a></div>");
+                            match &d.doc {
+                                Some(doc) => {
+                                    b.push_str("<div class=\"doc\"><span class=\"src a\">作者の記載（docstring）</span>");
+                                    b.push_str(&self.markdown(root, doc));
+                                    b.push_str("</div>");
                                 }
-                                b.push_str("<li>");
-                                ex.name(&mut b, n);
-                                b.push_str("</li>");
+                                None => b.push_str("<p><span class=\"none\">この命題に説明（docstring）は書かれていない</span></p>"),
                             }
-                            b.push_str("</ul><p class=\"meta\">外部ライブラリの宣言は件数だけを示す（一覧は「外部ライブラリの宣言」ページ）。証明の中だけで使われるものは含まない。</p></details>");
+                            b.push_str("<div><span class=\"src m\">機械抽出</span> 命題の先頭にある変数と前提、その後に続く部分。入れ子の構造は「3. 形式命題」にある。</div>");
+                            self.rows(&mut b, d, root, "対象", "前提条件", "保証される内容", true);
+                            b.push_str("</div>");
                         }
-                        None => b.push_str("<div class=\"warnbox\">推移的な依存関係を<strong>確定できない</strong>（依存情報が得られない宣言がある、または探索の上限に達した）。依存なしではない。</div>"),
+                        None => {
+                            b.push_str("<div class=\"warnbox\">索引に挙げられた命題を表示できない（抽出されていない）。内容の識別子: <code>");
+                            escape_into(&mut b, dg);
+                            b.push_str("</code></div>");
+                        }
                     }
                 }
-                _ => {
-                    b.push_str("<div class=\"warnbox\">索引に挙げられた文を表示できない（抽出されていない）。内容の識別子: <code>");
-                    escape_into(&mut b, &s.digest);
-                    b.push_str("</code></div>");
+                b.push_str("</section>");
+            }
+        }
+        let mut shown_notes: BTreeSet<&str> = BTreeSet::new();
+        for (suffix, label) in [(".scope", "適用範囲"), (".limits", "保証対象外"), (".trust", "外部信頼境界")] {
+            b.push_str(&format!("<h3 class=\"nh\">{} <span class=\"src a\">作者の記載</span></h3>", label));
+            match it.notes.iter().find(|n| n.0.ends_with(suffix)) {
+                Some((key, items)) => {
+                    shown_notes.insert(key.as_str());
+                    b.push_str("<ul>");
+                    for x in items {
+                        b.push_str("<li>");
+                        escape_into(&mut b, x);
+                        b.push_str("</li>");
+                    }
+                    b.push_str("</ul>");
+                }
+                None => b.push_str("<p><span class=\"none\">記載なし</span>（書かれていないだけで、「無い」という意味ではない）</p>"),
+            }
+        }
+        for (key, items) in &it.notes {
+            if shown_notes.contains(key.as_str()) {
+                continue;
+            }
+            b.push_str("<h3 class=\"nh\">");
+            escape_into(&mut b, &self.field_label(key));
+            b.push_str(" <span class=\"src a\">作者の記載</span></h3><ul>");
+            for x in items {
+                b.push_str("<li>");
+                escape_into(&mut b, x);
+                b.push_str("</li>");
+            }
+            b.push_str("</ul>");
+        }
+
+        // 3. formal propositions
+        b.push_str("<h2 id=\"formal\">3. 形式命題 <span class=\"src m\">機械抽出</span></h2>");
+        if it.parts.is_empty() {
+            b.push_str("<p><span class=\"none\">要件を直接表現する命題は、索引で指定されていない。</span></p>");
+        } else {
+            b.push_str("<p class=\"note\">要件を直接表現する Lean 命題。論理の構造（∀ すべての／→ ならば／∧ かつ／∨ または／¬ 否定／↔ 同値／∃ 存在）を入れ子の枠で示す。枠の中が、その記号の及ぶ範囲である。正確な形は、各命題の「Lean の原文」にある。</p>");
+            for (k, part) in it.parts.iter().enumerate() {
+                for dg in &part.statements {
+                    let Some(d) = by_digest(dg).and_then(|s| s.name.as_deref()).and_then(|n| self.decl(n)) else { continue };
+                    b.push_str(&format!("<section class=\"fp\" id=\"f-{}\"><header><span class=\"chip k\">{}</span><h3 class=\"x\">", ident(&d.name), kind_ja(&d.kind)));
+                    escape_into(&mut b, strip_private(&d.name));
+                    b.push_str(&format!("</h3><span class=\"chip\">保証 {}</span></header>", k + 1));
+                    let mut ex = Ex::new(self, root);
+                    ex.defs = true;
+                    b.push_str("<div class=\"ltw\">");
+                    ex.tree(&mut b, &d.signature);
+                    b.push_str("</div>");
+                    templates.extend(ex.used.iter().cloned());
+                    match (&d.source, &d.lines) {
+                        (Some(src), lines) => {
+                            b.push_str("<details class=\"src\"><summary>Lean の原文（正確な形）");
+                            if let Some((a, z)) = lines {
+                                b.push_str(&format!(" <span class=\"loc\">{} 行 {}–{}</span>", escape(&d.module), a, z));
+                            }
+                            b.push_str("</summary><pre>");
+                            escape_into(&mut b, src);
+                            b.push_str("</pre></details>");
+                        }
+                        _ => b.push_str("<div class=\"warnbox\">原文を取得できなかった。</div>"),
+                    }
+                    b.push_str("</section>");
                 }
             }
         }
-        b.push_str("<p class=\"meta\">証明の結果・実データの検査結果: このカタログでは<strong>実施していない</strong>（定理は Lean のコンパイル済み環境に証明つきで登録されているものを表示している。カタログは証明を再検査しない）。</p>");
+
+        // 4. examples
+        b.push_str("<h2 id=\"examples\">4. 具体例</h2><p><span class=\"none\">この要件に、例（正例・反例・前提外）は記載されていない。</span>例は任意であり、Flowtract は例を自動生成しない。</p>");
+
+        // 5. technical details
+        let mut seen = BTreeSet::new();
+        if it.parts.is_empty() {
+            b.push_str(&format!("<h2 id=\"theorems\">索引に挙げられた定理（{} 件。直接の命題と補助定理の区別なし）</h2>", r.statements.len()));
+            if r.statements.is_empty() {
+                b.push_str("<p class=\"note\">この要件に結びつけられた定理はない。</p>");
+            }
+            for s in &r.statements {
+                self.stmt_card(&mut b, s, root, &here, &mut seen, &mut templates);
+            }
+        } else {
+            b.push_str("<h2 id=\"technical\">5. 技術的詳細</h2><p class=\"lead\">必要に応じて開く。参照している定義、依存関係、補助定理、証明が依存する公理、完全な形式、内容の識別子、Lean が生成した宣言。</p>");
+            let (dir, sup): (Vec<&Statement>, Vec<&Statement>) = r.statements.iter().partition(|s| direct.contains(s.digest.as_str()));
+            b.push_str(&format!("<details class=\"tech\"><summary>直接の命題の技術情報（{} 件）</summary>", dir.len()));
+            for s in dir {
+                self.stmt_card(&mut b, s, root, &here, &mut seen, &mut templates);
+            }
+            b.push_str(&format!("</details><details class=\"tech\"><summary>補助定理・関連定理（{} 件）</summary><p class=\"meta\">索引がこの要件に挙げている定理のうち、どの保証の直接の命題でもないもの。</p>", sup.len()));
+            for s in sup {
+                self.stmt_card(&mut b, s, root, &here, &mut seen, &mut templates);
+            }
+            b.push_str("</details>");
+        }
+        b.push_str("<p class=\"meta\">証明の結果・実データの検査結果: このカタログでは<strong>実施していない</strong>（定理は Lean のコンパイル済み環境に証明つきで登録されているものを表示している。カタログは証明を再検査しない）。証明が通っていることは、要件が正しい要件であることを意味しない。</p>");
+        Self::req_nav(&mut b, prev, next);
         self.templates(&mut b, root, &templates);
-        self.page(&format!("{} {}", r.item.id, r.item.title), root, &b)
+        self.page_at(&format!("{} {}", it.id, it.title), root, &here, &b)
     }
 
     fn modules_page(&self) -> String {
@@ -1066,15 +1513,29 @@ const ABOUT: &str = r#"<h1>読み方</h1>
 <h2>何が正本か</h2>
 <ul>
 <li>正本は Lean の原文だけ。各宣言の「Lean の原文」を開くと、書かれたとおりの文が読める。</li>
-<li>色つきの表（すべての／前提／結論）や式の表示は、Lean が原文を解釈した結果（項）から機械的に作っている。AI による翻訳・要約・解釈は一切含まない。</li>
+<li>論理構造の枠や式の表示（<span class="src m">機械抽出</span>）は、Lean が原文を解釈した結果（項）から機械的に作っている。AI による翻訳・要約・解釈は一切含まない。</li>
+<li>題名・目的・対象・保証の題名・適用範囲・保証対象外・外部信頼境界・docstring（<span class="src a">作者の記載</span>）は、作者が Lean に書いた文をそのまま表示している。これらは命題を理解するための説明であり、独立した要件の正本ではない。<strong>説明と Lean 命題の意味が一致することは、機械的には保証されていない</strong>（独立したレビューと人の判断の対象である）。</li>
+<li>「記載なし」は、作者が書いていないことを示す。Flowtract は推測で補わない。</li>
 <li>説明文は、Lean のソースに書かれたコメントそのまま。コメントがない宣言には説明がない（補っていない）。</li>
 </ul>
-<h2>定理の読み方</h2>
+<h2>要件のページの読み方</h2>
 <ul>
-<li><strong>すべての</strong>（青）: 定理が「どんな … についても」と述べている対象。灰色がかった行は、Lean が文脈から補う引数（暗黙の引数）。</li>
-<li><strong>前提</strong>（黄）: 定理が<strong>仮定していること</strong>。これが成り立たない場合について、定理は何も述べない。</li>
-<li><strong>結論</strong>（緑）: 前提のもとで定理が<strong>保証していること</strong>。</li>
-<li>青い名前は定義へのリンク。「参照している定義」を開くと、その場で定義の内容を展開できる。</li>
+<li><strong>1. 要件概要</strong>: ID、題名、分類、目的、対象、形式化の状況。形式化の状況は、要件のどこまでが定理として述べられているかを表すもので、証明が通っていること、製品の実装が終わっていること、要件が妥当であることのいずれも表さない。</li>
+<li><strong>2. 要件の内容</strong>: 要件を構成する保証と、それぞれを直接述べる命題。続いて、適用範囲、保証対象外、外部信頼境界。</li>
+<li><strong>3. 形式命題</strong>: 直接の命題の論理構造と、Lean の原文。</li>
+<li><strong>4. 具体例</strong>: 例があれば表示する。無ければ無いと表示する。</li>
+<li><strong>5. 技術的詳細</strong>: 参照定義、依存関係、補助定理、公理、完全な形式、内容の識別子。必要なときに開く。</li>
+<li>索引が直接の命題と補助定理を区別していない要件では、その旨を表示し、索引に挙げられた定理をそのまま並べる。</li>
+</ul>
+<h2>論理構造の読み方</h2>
+<ul>
+<li>命題は、入れ子の枠で表示する。<strong>枠の中が、その記号の及ぶ範囲</strong>である。</li>
+<li><strong>∀ → すべての … について、前提が成り立つならば</strong>: 変数（青）と前提（黄）が交互に続く命題は、1 つの枠に、命題に書かれた順で並べる。後の行は、前の行の変数を使える。</li>
+<li><strong>∀ すべての … について</strong>: 枠の中の主張が、挙げられた変数のどんな値についても成り立つ。灰色の変数は、Lean が文脈から補う引数（暗黙の引数）。</li>
+<li><strong>→ ならば</strong>: 黄色の「前提」がすべて成り立つとき、緑の「結論」が成り立つ。前提が成り立たない場合について、命題は何も述べない。</li>
+<li><strong>∧ かつ</strong>: 並んだものがすべて成り立つ。<strong>∨ または</strong>: 少なくとも 1 つが成り立つ。<strong>¬ 否定</strong>: 枠の中は成り立たない。<strong>↔ 同値</strong>: 2 つは同時に成り立つか、同時に成り立たない。<strong>∃ ある … が存在して</strong>: 枠の中の主張を満たす値がある。</li>
+<li>青い名前は定義へのリンク。「ここに出てくる定義」や「参照している定義」を開くと、ページを移らずに定義の内容を確認できる。</li>
+<li>定義（定理でない宣言）の型は、引数と結果の型を行に分けて表示する。</li>
 </ul>
 <h2>記号</h2>
 <table><tbody>
@@ -1109,7 +1570,8 @@ const ABOUT: &str = r#"<h1>読み方</h1>
 
 /// All files of the catalog: relative path and content.
 pub fn render(d: &Display, opts: &Options) -> Vec<(String, String)> {
-    let cx = Ctx::new(d);
+    let mut cx = Ctx::new(d);
+    cx.side = cx.sidebar(opts);
     let mut out = Vec::new();
     out.push(("index.html".to_string(), cx.index_page(opts)));
     out.push(("modules.html".to_string(), cx.modules_page()));
@@ -1118,8 +1580,11 @@ pub fn render(d: &Display, opts: &Options) -> Vec<(String, String)> {
     out.push(("diff.html".to_string(), cx.diff_page()));
     out.push(("diagnostics.html".to_string(), cx.diagnostics_page()));
     out.push(("about.html".to_string(), cx.about_page(opts)));
-    for r in &d.requirements {
-        out.push((Ctx::req_path(r), cx.req_page(r)));
+    for (i, r) in d.requirements.iter().enumerate() {
+        // the neighbours in the same index, in the order of the index
+        let prev = d.requirements[..i].iter().rev().find(|x| x.item.group == r.item.group);
+        let next = d.requirements[i + 1..].iter().find(|x| x.item.group == r.item.group);
+        out.push((Ctx::req_path(r), cx.req_page(r, prev, next)));
     }
     for m in &d.modules {
         cx.module_pages(m, &mut out);
