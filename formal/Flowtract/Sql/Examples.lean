@@ -7,8 +7,9 @@ import Flowtract.Sql.CoreSem
 * `conn_absorbs_error` (general): `FALSE AND <error>` and `TRUE OR <error>` may succeed or
   fail — the evaluation order of AND / OR is not fixed.
 * `add_overflow`: INT64 overflow of `+` is an error, never wrap-around.
-* `unknown_function_rejected`, `uncovered_signature_rejected` (general): a call without a
-  registry entry for its function or for its resolved signature does not lower.
+* `unknown_function_rejected`, `uncovered_signature_rejected`,
+  `conflicting_signatures_rejected` (general): a call without a registry entry for its
+  function, without exactly one entry for its resolved signature, does not lower.
 * `badLower_unsound`: the translation obligation `LoweringSound` is refutable — the
   typical NULL bug (`x IS NULL` translated to `x = NULL`) is **not** sound.
 
@@ -46,6 +47,14 @@ theorem uncovered_signature_rejected (g : Registry) (f : FnRef) (sig : Signature
     (args : List Expr) (sp : FnSpec) (h : g.find f.id = some sp) (hs : sp.resolve sig = none) :
     lowerE g (.call f sig args) = none := by
   simp [lowerE, Registry.entry, h, hs]
+
+/-- A call whose resolved signature is covered by two different entries of its function
+is rejected: competing entries never give a meaning, whatever their order. -/
+theorem conflicting_signatures_rejected (g : Registry) (f : FnRef) (sig : Signature)
+    (args : List Expr) (sp : FnSpec) (h : g.find f.id = some sp) (a b : SigSpec)
+    (ha : a ∈ sp.sigs) (hb : b ∈ sp.sigs) (hab : a ≠ b) (hca : a.covers sig = true)
+    (hcb : b.covers sig = true) : lowerE g (.call f sig args) = none :=
+  uncovered_signature_rejected g f sig args sp h (FnSpec.resolve_conflict ha hb hab hca hcb)
 
 /-! ### A NULL-incorrect lowering is refuted -/
 

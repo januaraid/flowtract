@@ -44,7 +44,10 @@ permitted result; a NULL-strict entry returns NULL on a NULL argument; errors oc
 where declared, and — if the entry says so — always there; a form agrees with its value
 function when no argument fails.
 
-Resolution takes the first entry of the function that covers the signature.
+Resolution is unique (G0-RV-05): a function is found only if it is the only one with its
+identifier, and a signature resolves only to the only entry that covers it. Competing
+entries give no meaning (the call is rejected), and no result depends on the order of
+registration (`Registry.entry_perm`, `Registry.entry_reorder_sigs`).
 
 Scalar results cannot diverge (`Res` has no such outcome).
 -/
@@ -298,9 +301,78 @@ structure FnSpec.Consistent (s : FnSpec) : Prop where
   sigs : ∀ g ∈ s.sigs, g.status = .full → g.Consistent
   basis : s.basis.Recorded
 
-/-- The signature entry that gives a resolved signature its meaning: the first that
-covers it. -/
-def FnSpec.resolve (s : FnSpec) (o : Signature) : Option SigSpec := s.sigs.find? (·.covers o)
+/-! ## Unique resolution (G0-RV-05)
+
+Resolution never depends on the order of registration: an element is selected only if it
+is the **only** one that matches. No match and more than one match both give `none`, and
+a call that does not resolve has no usable entry, so it is rejected. -/
+
+/-- The only element of the list that satisfies `p`, if there is exactly one. -/
+def only? {α : Type} (p : α → Bool) (l : List α) : Option α :=
+  match l.filter p with
+  | [x] => some x
+  | _ => none
+
+theorem only?_eq_some {α : Type} {p : α → Bool} {l : List α} {x : α} :
+    only? p l = some x ↔ l.filter p = [x] := by
+  unfold only?
+  split
+  · rename_i y h
+    rw [h]
+    simp
+  · rename_i h
+    constructor
+    · intro h'; cases h'
+    · intro h'; exact absurd h' (h x)
+
+theorem only?_some {α : Type} {p : α → Bool} {l : List α} {x : α} (h : only? p l = some x) :
+    x ∈ l ∧ p x = true := by
+  have hm : x ∈ l.filter p := by rw [only?_eq_some.1 h]; exact List.mem_cons_self
+  exact List.mem_filter.1 hm
+
+/-- Two different matching elements: nothing is selected. -/
+theorem only?_conflict {α : Type} {p : α → Bool} {l : List α} {a b : α} (ha : a ∈ l)
+    (hb : b ∈ l) (hab : a ≠ b) (hpa : p a = true) (hpb : p b = true) : only? p l = none := by
+  cases h : only? p l with
+  | none => rfl
+  | some x =>
+    have hf := only?_eq_some.1 h
+    have ha' : a ∈ l.filter p := List.mem_filter.2 ⟨ha, hpa⟩
+    have hb' : b ∈ l.filter p := List.mem_filter.2 ⟨hb, hpb⟩
+    rw [hf] at ha' hb'
+    exact absurd ((List.mem_singleton.1 ha').trans (List.mem_singleton.1 hb').symm) hab
+
+/-- The selection does not depend on the order of the list. -/
+theorem only?_perm {α : Type} (p : α → Bool) {l l' : List α} (h : l.Perm l') :
+    only? p l = only? p l' := by
+  have hp := h.filter p
+  unfold only?
+  generalize l.filter p = a at hp
+  generalize l'.filter p = b at hp
+  match a, b, hp with
+  | [], b, hp => rw [List.nil_perm.1 hp]
+  | [x], b, hp => rw [List.singleton_perm.1 hp]
+  | x :: y :: r, [], hp => exact absurd hp.length_eq (by simp)
+  | x :: y :: r, [z], hp => exact absurd hp.length_eq (by simp)
+  | x :: y :: r, _ :: _ :: _, _ => rfl
+
+/-- The signature entry that gives a resolved signature its meaning: the **only** one
+that covers it. A signature covered by several entries does not resolve. -/
+def FnSpec.resolve (s : FnSpec) (o : Signature) : Option SigSpec := only? (·.covers o) s.sigs
+
+/-- Resolution does not depend on the order in which the signatures were registered. -/
+theorem FnSpec.resolve_perm {s s' : FnSpec} (h : s.sigs.Perm s'.sigs) (o : Signature) :
+    s.resolve o = s'.resolve o := only?_perm _ h
+
+/-- Two different entries covering the same resolved signature: the signature does not
+resolve (and the call is rejected). -/
+theorem FnSpec.resolve_conflict {s : FnSpec} {o : Signature} {a b : SigSpec} (ha : a ∈ s.sigs)
+    (hb : b ∈ s.sigs) (hab : a ≠ b) (hca : a.covers o = true) (hcb : b.covers o = true) :
+    s.resolve o = none := only?_conflict ha hb hab hca hcb
+
+/-- A resolved signature has exactly one covering entry. -/
+theorem FnSpec.resolve_unique {s : FnSpec} {o : Signature} {x : SigSpec}
+    (h : s.resolve o = some x) : s.sigs.filter (·.covers o) = [x] := only?_eq_some.1 h
 
 /-! ## Determinism follows from the form of the meaning -/
 
@@ -380,7 +452,13 @@ theorem safe_arg_error (R : List Value → Res → Prop) (sp : SafeSpec) (rs : L
 structure Registry where
   specs : List FnSpec
 
-def Registry.find (g : Registry) (f : FnId) : Option FnSpec := g.specs.find? (·.id == f)
+/-- The function with the identifier: the **only** one. Two functions registered under
+one identifier do not resolve. -/
+def Registry.find (g : Registry) (f : FnId) : Option FnSpec := only? (·.id == f) g.specs
+
+/-- Lookup does not depend on the order in which the functions were registered. -/
+theorem Registry.find_perm {g g' : Registry} (h : g.specs.Perm g'.specs) (f : FnId) :
+    g.find f = g'.find f := only?_perm _ h
 
 /-- A function reference in an expression: the function and whether the call is `SAFE.`. -/
 structure FnRef where
@@ -436,7 +514,7 @@ structure Registry.Consistent (g : Registry) : Prop where
 theorem Registry.find_mem {g : Registry} {f : FnId} {s : FnSpec} (h : g.find f = some s) :
     s ∈ g.specs ∧ s.id = f := by
   unfold Registry.find at h
-  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
+  exact ⟨(only?_some h).1, by simpa using (only?_some h).2⟩
 
 /-- What having a usable entry means. -/
 theorem Registry.entry_spec {g : Registry} {f : FnRef} {o : Signature} {s : SigSpec}
@@ -453,8 +531,44 @@ theorem Registry.entry_spec {g : Registry} {f : FnRef} {o : Signature} {s : SigS
       by_cases hu : s'.usable f = true
       · simp only [hu, ↓reduceIte, Option.some.injEq] at h
         subst h
-        exact ⟨sp, rfl, List.mem_of_find?_eq_some hr, by simpa using List.find?_some hr, hu⟩
+        exact ⟨sp, rfl, (only?_some hr).1, (only?_some hr).2, hu⟩
       · simp [hu] at h
+
+/-! ### The meaning of a call does not depend on the order of registration (G0-RV-05) -/
+
+/-- Reordering the functions of the registry changes no entry. -/
+theorem Registry.entry_perm {g g' : Registry} (h : g.specs.Perm g'.specs) (f : FnRef)
+    (o : Signature) : g.entry f o = g'.entry f o := by
+  simp only [Registry.entry, Registry.find_perm h]
+
+/-- Reordering the signatures of one function changes no entry. -/
+theorem Registry.entry_reorder_sigs (pre post : List FnSpec) (sp sp' : FnSpec)
+    (hid : sp'.id = sp.id) (hs : sp.sigs.Perm sp'.sigs) (f : FnRef) (o : Signature) :
+    (⟨pre ++ sp' :: post⟩ : Registry).entry f o = (⟨pre ++ sp :: post⟩ : Registry).entry f o := by
+  have hres : sp'.resolve o = sp.resolve o := (FnSpec.resolve_perm hs o).symm
+  simp only [Registry.entry, Registry.find, only?, List.filter_append, List.filter_cons, hid]
+  generalize pre.filter (fun x => x.id == f.id) = A
+  generalize post.filter (fun x => x.id == f.id) = B
+  by_cases hf : (sp.id == f.id) = true
+  · simp only [hf, ↓reduceIte]
+    match A, B with
+    | [], [] => simp only [List.nil_append, hres]
+    | [], _ :: _ => rfl
+    | [_], _ => rfl
+    | _ :: _ :: _, _ => rfl
+  · simp only [hf, Bool.false_eq_true, ↓reduceIte]
+
+/-- Hence the permitted results of every call are the same. -/
+theorem Registry.apply_perm {g g' : Registry} (h : g.specs.Perm g'.specs) (c : Ctx) (f : FnRef)
+    (o : Signature) (rs : List Res) (res : Res) : g.Apply c f o rs res ↔ g'.Apply c f o rs res := by
+  simp only [Registry.Apply, Registry.entry_perm h]
+
+theorem Registry.apply_reorder_sigs (pre post : List FnSpec) (sp sp' : FnSpec)
+    (hid : sp'.id = sp.id) (hs : sp.sigs.Perm sp'.sigs) (c : Ctx) (f : FnRef) (o : Signature)
+    (rs : List Res) (res : Res) :
+    (⟨pre ++ sp' :: post⟩ : Registry).Apply c f o rs res ↔
+      (⟨pre ++ sp :: post⟩ : Registry).Apply c f o rs res := by
+  simp only [Registry.Apply, Registry.entry_reorder_sigs pre post sp sp' hid hs]
 
 /-- A usable entry of a consistent registry satisfies the scalar obligations. -/
 theorem Registry.Consistent.of_entry {g : Registry} (hg : g.Consistent) {f : FnRef}
