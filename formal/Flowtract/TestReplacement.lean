@@ -4,7 +4,7 @@ import Flowtract.Core.Outcome
 # Flowtract.TestReplacement — when an existing test may be omitted (REQ-27, 信頼境界)
 
 A test checks a property `T` of an actual execution. It may be replaced by a proof only
-if (1) the approved postcondition implies `T` on admissible inputs, (2) the proof covers
+if (1) the stated postcondition implies `T` on admissible inputs, (2) the proof covers
 the relevant guarantee (success too, if the test also fails on run errors), and (3) the
 actual input is admissible, i.e. the assumptions were confirmed on the same snapshot.
 Replacement is a separate decision from the proof gate.
@@ -14,7 +14,7 @@ namespace Flowtract
 
 variable {I S : Type}
 
-/-- The approved contract implies the test property. -/
+/-- The stated contract implies the test property. -/
 def ImpliesTest (c : Contract I S) (T : I → S → Prop) : Prop :=
   ∀ i s, c.admissible i → c.post i s → T i s
 

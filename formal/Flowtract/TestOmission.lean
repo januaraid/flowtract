@@ -6,13 +6,13 @@ import Flowtract.TestReplacement
 
 A decision separate from the proof gate. An existing test may be omitted only if
 
-1. the **release gate passed** (proof and every approved assumption confirmed on the
+1. the **release gate passed** (proof and every stated assumption confirmed on the
    release snapshot);
 2. the test is **registered**: its meaning is resolvable (`Checkers.testDef`), it is a test
    of the request's target table, and the registry — not the caller — says whether it also
    fails when the run fails;
 3. a required postcondition is certified to imply the test property **under that
-   proposition's approved assumptions** (the preconditions of the guarantee);
+   proposition's stated assumptions** (the preconditions of the guarantee);
 4. if the test fails on run errors: the success obligation of the same requirement is
    required as well.
 
@@ -28,7 +28,7 @@ open Flowtract.Sql Flowtract.Pipeline
 /-- An existing test proposed for omission. -/
 structure TestSpec where
   name : String
-  /-- Id of the approved requirement claimed to imply the test. -/
+  /-- Id of the stated requirement claimed to imply the test. -/
   requirement : String
   /-- Digest of the test definition (key of the test registry). -/
   property : Digest
@@ -36,7 +36,7 @@ structure TestSpec where
 
 def coversPost (c : Checkers) (rr : ReleaseRequest) (t : TestSpec) (p : PropSpec) : Bool :=
   p.id == t.requirement && p.kind == .post &&
-    c.impliesTest (rr.proof.spec.approvedFor p) p.statement t.property
+    c.impliesTest (rr.proof.spec.statedFor p) p.statement t.property
 
 def coversSuccess (t : TestSpec) (q : PropSpec) : Bool :=
   q.id == t.requirement && q.kind == .success
@@ -81,7 +81,7 @@ theorem no_omission_without_success (c : Checkers) (rr : ReleaseRequest) (t : Te
 
 /-- Soundness of the omission decision. The test has a meaning `T`, it is a test of the
 target, and for a required proposition `p` of the named requirement:
-* every successful output of an input satisfying `p`'s approved assumptions satisfies `T`;
+* every successful output of an input satisfying `p`'s stated assumptions satisfies `T`;
 * those assumptions are jointly satisfiable, and each holds on the release snapshot;
 * if the test fails on run errors, there is a required success obligation `q` of the same
   requirement such that every outcome of an input admissible for both passes the test,
@@ -92,14 +92,14 @@ theorem testOmittable_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ 
       c.testDef t.property = some (rr.proof.spec.target, failsOnError) ∧
       ∃ p ∈ rr.proof.spec.propositions, p.id = t.requirement ∧ ∃ sem,
         versionSem σ.E rr.proof.impl.version rr.proof.spec.target = some sem ∧
-        (∀ db tb, asDenote σ.E (rr.proof.spec.approvedFor p) db → sem db (.success tb) → T db tb) ∧
-        satDenote σ.E (rr.proof.spec.approvedFor p) ∧
-        (∀ a ∈ rr.proof.spec.approvedFor p, ∃ ctx, σ.holdsOn rr.snapshot a ctx) ∧
+        (∀ db tb, asDenote σ.E (rr.proof.spec.statedFor p) db → sem db (.success tb) → T db tb) ∧
+        satDenote σ.E (rr.proof.spec.statedFor p) ∧
+        (∀ a ∈ rr.proof.spec.statedFor p, ∃ ctx, σ.holdsOn rr.snapshot a ctx) ∧
         (failsOnError = true → ∃ q ∈ rr.proof.spec.propositions, q.id = t.requirement ∧
-          satDenote σ.E (rr.proof.spec.approvedFor q) ∧
-          (∀ a ∈ rr.proof.spec.approvedFor q, ∃ ctx, σ.holdsOn rr.snapshot a ctx) ∧
-          ∀ db, asDenote σ.E (rr.proof.spec.approvedFor p) db →
-            asDenote σ.E (rr.proof.spec.approvedFor q) db → ∀ o, sem db o → TestPasses T db o) := by
+          satDenote σ.E (rr.proof.spec.statedFor q) ∧
+          (∀ a ∈ rr.proof.spec.statedFor q, ∃ ctx, σ.holdsOn rr.snapshot a ctx) ∧
+          ∀ db, asDenote σ.E (rr.proof.spec.statedFor p) db →
+            asDenote σ.E (rr.proof.spec.statedFor q) db → ∀ o, sem db o → TestPasses T db o) := by
   simp only [testOmittable, Bool.and_eq_true] at h
   obtain ⟨hrel, hrest⟩ := h
   cases hdef : c.testDef t.property with
@@ -113,15 +113,15 @@ theorem testOmittable_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ 
     obtain ⟨T, hT⟩ := hc.testDef _ _ hdef
     simp only [coversPost, Bool.and_eq_true, beq_iff_eq] at hcov
     obtain ⟨⟨hid, hkind⟩, himp⟩ := hcov
-    obtain ⟨hden, hhold, _⟩ := releaseGate_semantic_sound σ c hc (releaseGate c)
+    obtain ⟨hden, hhold⟩ := releaseGate_semantic_sound σ c hc (releaseGate c)
       (releaseGate_sound c) rr hrel
     have hsem := gate_semantic_sound σ c hc (gate c) (gate_isSound c) rr.proof
       (gate_complete c rr.proof (releaseGate_sound c rr hrel).proofGate)
     have hall : ∀ x : PropSpec, x ∈ rr.proof.spec.propositions →
-        ∀ a ∈ rr.proof.spec.approvedFor x, ∃ ctx, σ.holdsOn rr.snapshot a ctx := by
+        ∀ a ∈ rr.proof.spec.statedFor x, ∃ ctx, σ.holdsOn rr.snapshot a ctx := by
       intro x hx a ha
       have hmem : a ∈ rr.proof.spec.allAssumptions := by
-        simp only [SpecIdentity.approvedFor, List.mem_append] at ha
+        simp only [SpecIdentity.statedFor, List.mem_append] at ha
         simp only [SpecIdentity.allAssumptions, List.mem_append, List.mem_flatMap]
         rcases ha with ha | ha
         · exact Or.inl (Or.inl ha)
@@ -133,7 +133,7 @@ theorem testOmittable_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ 
     obtain ⟨rd, sem, hrd, _, hsemv, hpc⟩ := hpd
     have hTimp := hc.impliesTest _ _ _ himp rd T hrd hT
     refine ⟨T, foe, hT, rfl, p, hp, hid, sem, hsemv,
-      fun db tb hadm hrun => hTimp db tb hadm (hpc db tb hadm hrun), (hsem.2.1 p hp).2,
+      fun db tb hadm hrun => hTimp db tb hadm (hpc db tb hadm hrun), (hsem.1 p hp).2,
       hall p hp, ?_⟩
     intro hf
     rcases hsucc with hs | ⟨q, hq, hcq⟩
@@ -146,10 +146,10 @@ theorem testOmittable_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ 
       obtain ⟨rd', sem', _, _, hsem', hts⟩ := hqd
       have hss : sem' = sem := Option.some.inj (hsem'.symm.trans hsemv)
       subst hss
-      refine ⟨q, hq, hqid, (hsem.2.1 q hq).2, hall q hq, fun db hap haq => ?_⟩
+      refine ⟨q, hq, hqid, (hsem.1 q hq).2, hall q hq, fun db hap haq => ?_⟩
       exact replacement_sound_total
-        (c := ⟨fun i => asDenote σ.E (rr.proof.spec.approvedFor p) i ∧
-          asDenote σ.E (rr.proof.spec.approvedFor q) i, rd.post, false⟩)
+        (c := ⟨fun i => asDenote σ.E (rr.proof.spec.statedFor p) i ∧
+          asDenote σ.E (rr.proof.spec.statedFor q) i, rd.post, false⟩)
         (fun i s ha hr => hpc i s ha.1 hr) (fun i ha => hts i ha.2)
         (fun i s ha hpost => hTimp i s ha.1 hpost) db ⟨hap, haq⟩
 

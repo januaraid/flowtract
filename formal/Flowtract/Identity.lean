@@ -1,19 +1,19 @@
 import Flowtract.Verdict
 
 /-!
-# Flowtract.Identity — identities, approvals, generated goals, evidence
+# Flowtract.Identity — identities, generated goals, evidence
 (REQ-04, REQ-14, REQ-15, REQ-29, REQ-36, REQ-39, REQ-42, REQ-44;
  Q-05, Q-07, RV-02, RV-06, RV-12, RV-13)
 
-Digests are opaque strings computed outside the formal model (collision resistance and
-approver authenticity are external obligations, Q-08).
+Digests are opaque strings computed outside the formal model (collision resistance is an
+external obligation, Q-08).
 
 * `VersionIdentity` identifies one implementation version: revision, compiled artifact,
   dependency closure, configuration, semantics version. The **baseline** of delta /
   equivalence verification is a full `VersionIdentity` (RV-13).
 * `Goal` is the **proof obligation** — kind, target table, implementation version,
-  baseline version, approved statement, observation scope, assumptions. Goals are
-  produced only by `genGoal` / `genPresGoal` from the approved specification and the
+  baseline version, stated statement, observation scope, assumptions. Goals are
+  produced only by `genGoal` / `genPresGoal` from the stated specification and the
   implementation identity (RV-12). A prover (AI or human) supplies a proof artifact and
   declares which goal it proves; the gate accepts it only if that declaration equals the
   generated goal, so the prover cannot choose or alter what is proved.
@@ -27,7 +27,7 @@ inductive Mode where
   | equivalence
   deriving DecidableEq, Repr
 
-/-- One approved required obligation (Q-07, Q-05). -/
+/-- One stated required obligation (Q-07, Q-05). -/
 structure PropSpec where
   id : String
   kind : ObligationKind
@@ -37,7 +37,8 @@ structure PropSpec where
 
 def PropSpec.key (p : PropSpec) : String × ObligationKind := (p.id, p.kind)
 
-/-- What the requirement owner approves (per final table). -/
+/-- The specification of one final table: what is required of it, under which stated
+assumptions. It is the formal side of the requirement artifact that people review. -/
 structure SpecIdentity where
   target : String
   /-- Identifier of the revision of the requirement repository. It is an opaque content
@@ -54,7 +55,7 @@ structure SpecIdentity where
   preservationAssumptions : AssumptionSet
   deriving DecidableEq, Repr
 
-def SpecIdentity.approvedFor (s : SpecIdentity) (p : PropSpec) : AssumptionSet :=
+def SpecIdentity.statedFor (s : SpecIdentity) (p : PropSpec) : AssumptionSet :=
   s.commonAssumptions ++ p.localAssumptions
 
 def SpecIdentity.allAssumptions (s : SpecIdentity) : AssumptionSet :=
@@ -119,9 +120,9 @@ structure Goal where
   assumptions : AssumptionSet
   deriving DecidableEq, Repr
 
-/-- The only way an ordinary obligation's goal is formed: from the approved spec, the
-approved proposition, the version under verification and the assumptions the proof
-uses (which the gate then compares with the approved ones). -/
+/-- The only way an ordinary obligation's goal is formed: from the stated spec, the
+stated proposition, the version under verification and the assumptions the proof
+uses (which the gate then compares with the stated ones). -/
 def genGoal (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) (used : AssumptionSet) :
     Goal :=
   ⟨p.kind.goalKind, s.target, v, none, p.statement, none, used⟩
@@ -184,7 +185,7 @@ structure ProofEvidence where
   binding : EvidenceBinding
   goal : Goal
   artifact : Artifact
-  approvedSat : SatArtifact
+  statedSat : SatArtifact
   usedSat : SatArtifact
   deriving DecidableEq, Repr
 
@@ -193,7 +194,7 @@ structure PreservationEvidence where
   binding : EvidenceBinding
   goal : Goal
   artifact : Artifact
-  approvedSat : SatArtifact
+  statedSat : SatArtifact
   usedSat : SatArtifact
   deriving DecidableEq, Repr
 

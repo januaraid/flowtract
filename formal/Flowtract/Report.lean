@@ -19,7 +19,7 @@ What the report keeps apart:
   proved, unsupported, no evidence, conflicting, not proved) and every attempt with its
   verdict (`Verdict`: proved, conditional, refuted, unknown, unsupported, invalid
   assumptions, error). `conclusion_proved_iff`, `conclusion_proved_sound`.
-* **Checks on real data** — `assumptions`: per approved assumption whether a check on the
+* **Checks on real data** — `assumptions`: per stated assumption whether a check on the
   release snapshot confirmed it, violated it, could not be verified, or is missing
   (`CheckStatus`). A violated data check is not a refuted proposition, and a proved
   proposition is not a confirmed assumption: the two are different fields with different
@@ -37,14 +37,13 @@ What the report keeps apart:
   or why not.
 * **Tests** — `tests`: for every test proposed for omission whether it may be omitted, or
   what prevents it; `Report.remainingTests` are the tests that must still run.
-* **Approval** — `approval`: whether a human approved exactly the present subject, and
-  what prevents acceptance of the formalization record. A proposition can be proved
-  without being approved; the two are reported independently
-  (`conclusion_ignores_approval`).
+* **Record** — `recordStatus`: what prevents acceptance of the formalization record
+  (uncovered clauses, undecided questions, items without a source, ...) and whether it is
+  the stored one.
 * **Aspects** — the conditions of the proof gate grouped by what they are about
-  (`Aspect`): approval, consistency of requirement and implementation, provenance of the
-  evidence, formal proof. Each is read on its own (`Report.aspect`); the proof gate passes
-  exactly when all four hold (`mkReport_proofGate_aspects`).
+  (`Aspect`): the requirement record, consistency of requirement and implementation,
+  provenance of the evidence, formal proof. Each is read on its own (`Report.aspect`); the
+  proof gate passes exactly when all four hold (`mkReport_proofGate_aspects`).
 * **Counterexamples and violations** — kept apart: `refutations` are counterexamples of the
   **formal model** (never shown as realizable in the real environment, never as minimal,
   with the target table but without a diagnosis of the faulty node);
@@ -52,12 +51,14 @@ What the report keeps apart:
 * **Not guaranteed** — `notGuaranteed`: excluded clauses and postconditions without a
   covering success obligation.
 
-Explanations by an AI or a person are not part of the report. `present` places them next
-to it, bound to the exact report they explain; they cannot change it
-(`present_report`).
-
-What the report does not establish: that the requirement is the right one, or that its
-formalization is faithful. A passing report is a report about the approved propositions.
+**What a passing report means.** The technical conditions Flowtract can decide hold:
+the stated propositions are proved for the identified implementation, the record is
+complete, the evidence belongs to the run, and — for the release gate — the stated
+assumptions were confirmed on the identified data. It does **not** mean that the
+requirement is the right one, that its formalization is faithful, that anyone reviewed or
+approved it, or that an organization has decided to release. Those are decided by people
+outside Flowtract, and the report contains no field about them. Explanations by a person
+or an AI are not part of the report either.
 -/
 
 namespace Flowtract
@@ -70,7 +71,6 @@ inductive GateCondition where
   | wellFormed
   | target
   | nonempty
-  | approval
   | record
   | bindings
   | version
@@ -86,7 +86,7 @@ inductive GateCondition where
 def gateConditions (c : Checkers) (r : Request) : List (GateCondition × Bool) :=
   [(.wellFormed, decide r.spec.WellFormed), (.target, r.spec.target == r.target),
    (.nonempty, !r.spec.propositions.isEmpty || r.spec.mode != .full),
-   (.approval, approvalOk c r), (.record, recordOk c r), (.bindings, bindingsOk r),
+   (.record, recordOk c r), (.bindings, bindingsOk r),
    (.version, versionOk c r.spec.target r.impl.version r.closureOrder),
    (.support, supportOk c r), (.requirements, requirementsOk c r), (.types, typesOk c r),
    (.obligations, obligationsOk c r), (.preservation, preservationOk c r),
@@ -101,7 +101,6 @@ inductive ReleaseCondition where
   | proofGate
   | snapshot
   | assumptionsConfirmed
-  | policy
   deriving DecidableEq, Repr
 
 def assumptionsConfirmed (c : Checkers) (rr : ReleaseRequest) : Bool :=
@@ -109,7 +108,7 @@ def assumptionsConfirmed (c : Checkers) (rr : ReleaseRequest) : Bool :=
 
 def releaseConditions (c : Checkers) (rr : ReleaseRequest) : List (ReleaseCondition × Bool) :=
   [(.proofGate, gate c rr.proof), (.snapshot, snapshotOk c rr),
-   (.assumptionsConfirmed, assumptionsConfirmed c rr), (.policy, policyOk c rr)]
+   (.assumptionsConfirmed, assumptionsConfirmed c rr)]
 
 theorem releaseGate_eq_conditions (c : Checkers) (rr : ReleaseRequest) :
     releaseGate c rr = (releaseConditions c rr).all (·.2) := by
@@ -121,9 +120,10 @@ The conditions of the proof gate are about four different things. The report sho
 on its own; none is folded into another. -/
 
 inductive Aspect where
-  /-- A human approved exactly the present subject, and the formalization record is
-  accepted and stored. -/
-  | approval
+  /-- The formalization record is accepted — every clause formalized or excluded, every
+  item with a source, every example checked, no question undecided — and is the stored
+  one. -/
+  | record
   /-- Requirement and implementation fit together: well-formed specification for this
   target, checked closure with a supported configuration inside the formalized fragment,
   required set matching the requirement repository, statements typed against the target,
@@ -138,7 +138,7 @@ inductive Aspect where
   deriving DecidableEq, Repr
 
 def GateCondition.aspect : GateCondition → Aspect
-  | .approval | .record => .approval
+  | .record => .record
   | .bindings => .provenance
   | .obligations | .preservation => .proof
   | .wellFormed | .target | .nonempty | .version | .support | .requirements | .types
@@ -152,7 +152,7 @@ structure AttemptRow where
   verdict : Verdict
   /-- Recorded apart from the verdict: the kernel accepted the proof and the audit passed. -/
   kernelChecked : Bool
-  /-- What the checkers observed (statement match, satisfiability of the approved and of
+  /-- What the checkers observed (statement match, satisfiability of the stated and of
   the used assumptions, ...). -/
   observation : Observation
   /-- Provenance: tool versions and requirement revision the evidence was produced with. -/
@@ -164,8 +164,8 @@ structure AttemptRow where
   deriving DecidableEq, Repr
 
 def attemptRow (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence) : AttemptRow :=
-  let o := observeWith c (r.spec.approvedFor p) (genGoal r.spec r.impl.version p) e.goal
-    e.artifact e.approvedSat e.usedSat
+  let o := observeWith c (r.spec.statedFor p) (genGoal r.spec r.impl.version p) e.goal
+    e.artifact e.statedSat e.usedSat
   ⟨requirementVerdict c r p e, kernelChecked o, o, e.binding,
     e.binding == genBinding r.spec r.impl, e.artifact⟩
 
@@ -175,7 +175,7 @@ def attemptsOf (r : Request) (p : PropSpec) : List ProofEvidence :=
 
 /-- What the report concludes about a required proposition. -/
 inductive Conclusion where
-  /-- A checked proof of the generated goal under approved, satisfiable assumptions, no
+  /-- A checked proof of the generated goal under stated, satisfiable assumptions, no
   validated counterexample and no contradiction of assumptions; the closure has formal
   semantics. -/
   | proved
@@ -286,23 +286,14 @@ theorem conclusion_conflicting (c : Checkers) (r : Request) (p : PropSpec)
             cases hv : evidenceVerdict c r.spec r.impl.version p e <;> simp_all
         · cases h
 
-/-- **Formal proof and approval are independent results.** The conclusion about a
-proposition does not read the approval history of the requirement: an unapproved
-proposition can be reported as proved, and approving it does not change what is proved.
-Whether it is approved is reported by `Report.approval` and by the approval aspect. -/
-theorem conclusion_ignores_approval (c : Checkers) (r : Request) (p : PropSpec)
-    (initial : Digest) (history : List Lifecycle.Event) :
-    conclusion c { r with initialContent := initial, history := history } p = conclusion c r p :=
-  rfl
-
 /-- **A reported "proved" is a proof**: with sound checkers, the generated goal for the
-proposition holds under its approved assumptions, those assumptions are satisfiable, and
+proposition holds under its stated assumptions, those assumptions are satisfiable, and
 the closure has formal semantics. -/
 theorem conclusion_proved_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (r : Request) (p : PropSpec) (h : conclusion c r p = .proved) :
     closureStatus c r.impl.version = .supported ∧
-    (genGoal r.spec r.impl.version p (r.spec.approvedFor p)).denote σ.E ∧
-    satDenote σ.E (r.spec.approvedFor p) := by
+    (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote σ.E ∧
+    satDenote σ.E (r.spec.statedFor p) := by
   obtain ⟨hs, ⟨e, _, _, hv⟩, _⟩ := (conclusion_proved_iff c r p).1 h
   exact ⟨hs, proved_semantics σ c hc hv⟩
 
@@ -310,14 +301,14 @@ structure ObligationRow where
   /-- Identifier and kind of guarantee (postcondition or success). -/
   key : String × ObligationKind
   statement : Digest
-  /-- The assumptions approved for the proposition. -/
+  /-- The assumptions stated for the proposition. -/
   assumptions : AssumptionSet
   conclusion : Conclusion
   attempts : List AttemptRow
   deriving DecidableEq, Repr
 
 def obligationRow (c : Checkers) (r : Request) (p : PropSpec) : ObligationRow :=
-  ⟨p.key, p.statement, r.spec.approvedFor p, conclusion c r p,
+  ⟨p.key, p.statement, r.spec.statedFor p, conclusion c r p,
     (attemptsOf r p).map (attemptRow c r p)⟩
 
 /-- Every piece of evidence presented for a proposition is reported with it, with the
@@ -643,7 +634,7 @@ theorem closure_unsupported_located (c : Checkers) (v : VersionIdentity) :
 
 /-! ## Assumptions: checks on the release snapshot -/
 
-/-- Result of the data checks for one approved assumption. Not a verdict of a proof. -/
+/-- Result of the data checks for one stated assumption. Not a verdict of a proof. -/
 inductive CheckStatus where
   /-- A relevant check passed and no relevant check did otherwise. -/
   | confirmed
@@ -717,7 +708,7 @@ structure AssumptionRow where
 def assumptionRows (c : Checkers) (rr : ReleaseRequest) : List AssumptionRow :=
   rr.proof.spec.allAssumptions.map fun a => ⟨a, ctxDep c a, checkStatus c rr a⟩
 
-/-- The release gate's condition on assumptions holds exactly when every approved
+/-- The release gate's condition on assumptions holds exactly when every stated
 assumption is reported as confirmed. -/
 theorem assumptionsConfirmed_iff (c : Checkers) (rr : ReleaseRequest) :
     assumptionsConfirmed c rr = true ↔ ∀ row ∈ assumptionRows c rr, row.status = .confirmed := by
@@ -729,30 +720,6 @@ theorem assumptionsConfirmed_iff (c : Checkers) (rr : ReleaseRequest) :
   · intro h a ha
     exact (checkStatus_confirmed_iff c rr a).1 (h _ a ha rfl)
 
-/-! ## Release policy: residual checks and organizational approval -/
-
-structure PolicyRow where
-  /-- Residual checks the policy requires, each with whether it is attested for this
-  implementation, snapshot and context. -/
-  residual : List (String × Bool)
-  orgApproval : Bool
-  deriving DecidableEq, Repr
-
-/-- `none`: no release policy is registered for the target. -/
-def policyReport (c : Checkers) (rr : ReleaseRequest) : Option PolicyRow :=
-  (c.policy rr.proof.spec.target).map fun pol =>
-    ⟨pol.residualChecks.map fun n =>
-        (n, confirmedBy rr.attestations (residualRel rr n) (attPass c)),
-      confirmedBy rr.attestations (orgRel rr pol) (attPass c)⟩
-
-theorem policyOk_eq_report (c : Checkers) (rr : ReleaseRequest) :
-    policyOk c rr =
-      match policyReport c rr with
-      | some row => row.residual.all (·.2) && row.orgApproval
-      | none => false := by
-  unfold policyOk policyReport
-  cases c.policy rr.proof.spec.target <;> simp [List.all_map, Function.comp_def]
-
 /-! ## Tests proposed for omission -/
 
 inductive OmissionBlocker where
@@ -762,7 +729,7 @@ inductive OmissionBlocker where
   /-- The test is a test of another table. -/
   | otherTable
   /-- No required postcondition of the named requirement is certified to imply the test
-  under its approved assumptions. -/
+  under its stated assumptions. -/
   | notImplied
   /-- The test also fails when the run fails, and the success obligation of the named
   requirement is not required. -/
@@ -807,18 +774,15 @@ structure Report where
   /-- Which gate decides (`GateSelection`). -/
   selection : GateSelection
   target : String
-  /-- Digest of the approval subject: specification and formalization record. -/
-  subject : Digest
   mode : Mode
   reqRevision : Digest
   impl : ImplIdentity
   snapshot : Snapshot
   context : Digest
   conditions : List (GateCondition × Bool)
-  /-- Approval state of the requirement: approved, not approved or lapsed; whether the
-  formalization record is stored; what prevents its acceptance. Independent of the
-  conclusions about the propositions. -/
-  approval : Review.Status
+  /-- State of the formalization record: what prevents its acceptance, and whether it is
+  the stored one. -/
+  recordStatus : Review.Status
   /-- What prevents acceptance of the formalization record. -/
   recordBlockers : List Blocker
   obligations : List ObligationRow
@@ -832,7 +796,6 @@ structure Report where
   signatures : List SupportRecord
   releaseConditions : List (ReleaseCondition × Bool)
   assumptions : List AssumptionRow
-  policy : Option PolicyRow
   /-- Existing requirements outside the required set: inherited, or why not. -/
   inheritance : List (PropSpec × InheritStatus)
   tests : List TestRow
@@ -845,14 +808,13 @@ def mkReport (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests :
   let r := rr.proof
   { selection := sel
     target := r.target
-    subject := c.subject r.spec r.record
     mode := r.spec.mode
     reqRevision := r.spec.reqRevision
     impl := r.impl
     snapshot := rr.snapshot
     context := rr.context
     conditions := gateConditions c r
-    approval := Review.statusOf c r
+    recordStatus := Review.statusOf c r
     recordBlockers := recordBlockers c r
     obligations := r.spec.propositions.map (obligationRow c r)
     refutations := Review.refutations c r
@@ -867,7 +829,6 @@ def mkReport (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests :
     signatures := c.registry.supportTable
     releaseConditions := releaseConditions c rr
     assumptions := assumptionRows c rr
-    policy := policyReport c rr
     inheritance := inheritanceReport c rr
     tests := testRows c rr tests
     notGuaranteed := Review.notGuaranteed r.spec r.record }
@@ -901,7 +862,7 @@ def Report.failed (x : Report) : List GateCondition :=
 def Report.remainingTests (x : Report) : List TestSpec :=
   (x.tests.filter fun t => !t.omittable).map (·.test)
 
-/-- Approved assumptions whose data check is not confirmed: checks that remain. -/
+/-- Stated assumptions whose data check is not confirmed: checks that remain. -/
 def Report.openAssumptions (x : Report) : List (String × Digest) :=
   (x.assumptions.filter fun a => a.status != .confirmed).map (·.assumption)
 
@@ -925,7 +886,7 @@ theorem mkReport_decision (c : Checkers) (sel : GateSelection) (rr : ReleaseRequ
 /-- **Each aspect is exactly its part of the gate.** -/
 theorem mkReport_aspects (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
-    (mkReport c sel rr tests).aspect .approval = (approvalOk c rr.proof && recordOk c rr.proof) ∧
+    (mkReport c sel rr tests).aspect .record = recordOk c rr.proof ∧
     (mkReport c sel rr tests).aspect .provenance = bindingsOk rr.proof ∧
     (mkReport c sel rr tests).aspect .proof =
       (obligationsOk c rr.proof && preservationOk c rr.proof) ∧
@@ -939,35 +900,30 @@ theorem mkReport_aspects (c : Checkers) (sel : GateSelection) (rr : ReleaseReque
     simp [Report.aspect, mkReport, gateConditions, GateCondition.aspect, Bool.and_assoc]
 
 /-- The proof gate passes exactly when all four aspects hold. A proved proposition alone
-does not pass the gate, and an approval alone does not either. -/
+does not pass the gate. -/
 theorem mkReport_proofGate_aspects (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (mkReport c sel rr tests).proofGate =
-      ((mkReport c sel rr tests).aspect .approval && (mkReport c sel rr tests).aspect .consistency &&
+      ((mkReport c sel rr tests).aspect .record && (mkReport c sel rr tests).aspect .consistency &&
         (mkReport c sel rr tests).aspect .provenance && (mkReport c sel rr tests).aspect .proof) := by
   obtain ⟨h1, h2, h3, h4⟩ := mkReport_aspects c sel rr tests
   rw [h1, h2, h3, h4, mkReport_proofGate, gate]
   cases decide rr.proof.spec.WellFormed <;> cases (rr.proof.spec.target == rr.proof.target) <;>
     cases (!rr.proof.spec.propositions.isEmpty || rr.proof.spec.mode != .full) <;>
-    cases approvalOk c rr.proof <;> cases recordOk c rr.proof <;> cases bindingsOk rr.proof <;>
+    cases recordOk c rr.proof <;> cases bindingsOk rr.proof <;>
     cases versionOk c rr.proof.spec.target rr.proof.impl.version rr.proof.closureOrder <;>
     cases supportOk c rr.proof <;> cases requirementsOk c rr.proof <;> cases typesOk c rr.proof <;>
     cases obligationsOk c rr.proof <;> cases preservationOk c rr.proof <;>
     cases conformanceOk c rr.proof <;> rfl
 
-/-- The approval shown is the approval state of the requirement: "approved" exactly when
-a human approved the present subject and nothing was edited since; the approval aspect
-holds exactly when, in addition, the formalization record is accepted and stored. -/
-theorem mkReport_approval (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
+/-- The record aspect holds exactly when the record state shown is "no blocker, stored". -/
+theorem mkReport_record (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
-    ((mkReport c sel rr tests).approval.approval = .approved ↔ ApprovalValid c rr.proof) ∧
-    ((mkReport c sel rr tests).aspect .approval = true ↔
-      (mkReport c sel rr tests).approval = ⟨[], true, .approved⟩) := by
-  refine ⟨Review.approvalState_approved_iff c rr.proof, ?_⟩
+    (mkReport c sel rr tests).aspect .record = true ↔
+      (mkReport c sel rr tests).recordStatus = ⟨[], true⟩ := by
   rw [(mkReport_aspects c sel rr tests).1]
   show _ ↔ Review.statusOf c rr.proof = _
-  rw [Review.status_ready_iff, Bool.and_eq_true, approvalOk_iff, recordOk_iff]
-  exact And.comm
+  rw [Review.status_ready_iff, recordOk_iff]
 
 /-- Counterexamples in the report are counterexamples of the formal model only; the
 violations observed on real data are exactly the assumptions a data check found false. -/
@@ -1007,9 +963,9 @@ theorem mkReport_proved_sound (σ : Interp) (c : Checkers) (hc : CheckersSound �
     (sel : GateSelection) (rr : ReleaseRequest) (tests : List TestSpec) (row : ObligationRow)
     (hrow : row ∈ (mkReport c sel rr tests).obligations) (hp : row.conclusion = .proved) :
     ∃ p ∈ rr.proof.spec.propositions, row.key = p.key ∧ row.statement = p.statement ∧
-      row.assumptions = rr.proof.spec.approvedFor p ∧
-      (genGoal rr.proof.spec rr.proof.impl.version p (rr.proof.spec.approvedFor p)).denote σ.E ∧
-      satDenote σ.E (rr.proof.spec.approvedFor p) := by
+      row.assumptions = rr.proof.spec.statedFor p ∧
+      (genGoal rr.proof.spec rr.proof.impl.version p (rr.proof.spec.statedFor p)).denote σ.E ∧
+      satDenote σ.E (rr.proof.spec.statedFor p) := by
   obtain ⟨p, hpm, rfl⟩ := List.mem_map.1 hrow
   exact ⟨p, hpm, rfl, rfl, rfl, (conclusion_proved_sound σ c hc rr.proof p hp).2⟩
 
@@ -1027,7 +983,7 @@ theorem mkReport_pass (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
   obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hrow
   exact (conclusion_proved_iff c rr.proof p).2 ⟨hv.support.1, hv.obligations p hp⟩
 
-/-- Every approved assumption has its row: omitting a test or passing the proof gate
+/-- Every stated assumption has its row: omitting a test or passing the proof gate
 never removes a data check from the report. -/
 theorem mkReport_assumptions (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
@@ -1080,42 +1036,5 @@ theorem mkReport_support (c : Checkers) (sel : GateSelection) (rr : ReleaseReque
     fun x hx => ⟨(c.registry.functionTable_not_implemented x hx).1,
       (c.registry.functionTable_not_implemented x hx).2,
       fun hl => (c.registry.functionTable_full x hx hl).1⟩⟩
-
-/-! ## Explanations next to the report -/
-
-/-- An explanation of a report by a person, an AI or a tool. It records the report it
-explains. -/
-structure ReportNote where
-  author : Lifecycle.Principal
-  basis : Report
-  text : Digest
-  deriving DecidableEq
-
-/-- What is shown: the report, the notes written for exactly this report, and the notes
-written for another one. -/
-structure Presented where
-  report : Report
-  notes : List ReportNote
-  stale : List ReportNote
-
-def present (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests : List TestSpec)
-    (notes : List ReportNote) : Presented :=
-  let rep := mkReport c sel rr tests
-  ⟨rep, notes.filter fun n => decide (n.basis = rep), notes.filter fun n => decide (n.basis ≠ rep)⟩
-
-/-- **Explanations cannot change the report** or its decision. -/
-theorem present_report (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
-    (tests : List TestSpec) (notes : List ReportNote) :
-    (present c sel rr tests notes).report = mkReport c sel rr tests ∧
-    (present c sel rr tests notes).report.decision = ciDecision c sel rr :=
-  ⟨rfl, mkReport_decision c sel rr tests⟩
-
-/-- Every note is shown once: with the report it was written for, or as stale. A note is
-shown as current only if the report it explains is the report shown. -/
-theorem present_notes (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
-    (tests : List TestSpec) (notes : List ReportNote) (n : ReportNote) :
-    (n ∈ (present c sel rr tests notes).notes ↔ n ∈ notes ∧ n.basis = mkReport c sel rr tests) ∧
-    (n ∈ (present c sel rr tests notes).stale ↔ n ∈ notes ∧ n.basis ≠ mkReport c sel rr tests) := by
-  simp [present]
 
 end Flowtract

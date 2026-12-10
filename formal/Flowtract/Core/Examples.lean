@@ -89,7 +89,7 @@ theorem contradictory_vacuous (run : Semantics Nat Nat) : Correct run contradict
 
 theorem idContract_satisfiable (b : Bool) : Satisfiable (idContract b) := ⟨0, trivial⟩
 
-/-! ### Why an unapproved extra assumption gives only CONDITIONAL -/
+/-! ### Why an extra assumption that is not stated gives only CONDITIONAL -/
 
 /-- Correct when the extra assumption `i > 0` is added ... -/
 def zeroBug : Semantics Nat Nat := fun i o => o = .success (if i = 0 then 7 else i)
@@ -101,8 +101,8 @@ theorem zeroBug_correct_with_extra :
   cases hr
   simp [Nat.ne_of_gt hi]
 
-/-- ... but not under the approved (weaker) assumptions. -/
-theorem zeroBug_not_correct_approved : ¬ Correct zeroBug (idContract false) := by
+/-- ... but not under the stated (weaker) assumptions. -/
+theorem zeroBug_not_correct_stated : ¬ Correct zeroBug (idContract false) := by
   intro h
   have := h.1 0 7 trivial rfl
   cases this

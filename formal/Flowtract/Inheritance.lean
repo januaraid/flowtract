@@ -8,11 +8,11 @@ A delta or equivalence release proves the required (changed) propositions and th
 preservation of existing behaviour. An **existing** requirement — active, but outside the
 required set — may be reported as *inherited* only if all of the following hold:
 
-1. the **release gate passed** for this request (proof gate, snapshot, checks, policy);
+1. the **release gate passed** for this request (proof gate, snapshot, checks);
 2. the requirement has no coverage gap (`coverageGaps`: proved for the baseline under its
    own satisfiable assumptions, preservation assumptions included in them, postcondition
    within the preservation scope);
-3. **its own** approved assumptions are confirmed on the release snapshot.
+3. **its own** stated assumptions are confirmed on the release snapshot.
 
 Otherwise it is reported as not inheritable, with the reasons. Nothing is reported as
 guaranteed under unconfirmed or contradictory assumptions (`inherited_sound`).
@@ -20,9 +20,9 @@ guaranteed under unconfirmed or contradictory assumptions (`inherited_sound`).
 
 namespace Flowtract
 
-/-- Approved assumptions of `p` without a passing, relevant check on the release snapshot. -/
+/-- Stated assumptions of `p` without a passing, relevant check on the release snapshot. -/
 def unconfirmed (c : Checkers) (rr : ReleaseRequest) (p : PropSpec) : AssumptionSet :=
-  (rr.proof.spec.approvedFor p).filter fun a =>
+  (rr.proof.spec.statedFor p).filter fun a =>
     !confirmedBy rr.checks (checkRel c rr a) (checkPass c a)
 
 /-- Coverage gaps of `p` for the request's baseline and preservation statement; a missing
@@ -84,13 +84,13 @@ theorem inherited_requires_release (c : Checkers) (rr : ReleaseRequest) (p : Pro
   exact hok.1.1.1.1
 
 /-- A requirement reported as inherited holds for the new version (its generated goal
-under its own approved assumptions); those assumptions are jointly satisfiable; and each
+under its own stated assumptions); those assumptions are jointly satisfiable; and each
 of them holds on the release snapshot (in the release context if context dependent). -/
 theorem inherited_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (rr : ReleaseRequest) (p : PropSpec) (hs : inheritStatus c rr p = .inherited) :
-    (genGoal rr.proof.spec rr.proof.impl.version p (rr.proof.spec.approvedFor p)).denote σ.E ∧
-    satDenote σ.E (rr.proof.spec.approvedFor p) ∧
-    (∀ a ∈ rr.proof.spec.approvedFor p, ∃ ctx, σ.holdsOn rr.snapshot a ctx ∧
+    (genGoal rr.proof.spec rr.proof.impl.version p (rr.proof.spec.statedFor p)).denote σ.E ∧
+    satDenote σ.E (rr.proof.spec.statedFor p) ∧
+    (∀ a ∈ rr.proof.spec.statedFor p, ∃ ctx, σ.holdsOn rr.snapshot a ctx ∧
       (ctxDep c a = true → ctx = rr.context)) := by
   have hok := (inheritStatus_inherited_iff c rr p).1 hs
   simp only [inheritedOk, Bool.and_eq_true, bne_iff_ne, ne_eq, List.isEmpty_iff] at hok
@@ -133,7 +133,7 @@ theorem inherited_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
 /-- An existing requirement with an unconfirmed own assumption is reported as not
 inheritable, whatever its coverage. -/
 theorem unconfirmed_not_inherited (c : Checkers) (rr : ReleaseRequest) (p : PropSpec)
-    (a : String × Digest) (ha : a ∈ rr.proof.spec.approvedFor p)
+    (a : String × Digest) (ha : a ∈ rr.proof.spec.statedFor p)
     (hno : confirmedBy rr.checks (checkRel c rr a) (checkPass c a) = false) :
     inheritStatus c rr p ≠ .inherited := by
   intro hs

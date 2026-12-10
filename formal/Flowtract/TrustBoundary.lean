@@ -20,13 +20,13 @@ External obligations (not established by Lean):
 * `EngineExact` (Delta) : engine outcomes coincide with the model; required only to
                            transfer *equivalence / preservation* (RV-05, Q-04). Requirement
                            proofs need conformance only.
-* `CheckersSound` (Gate): soundness of every trusted checker the gates re-run (RV-02),
-  including authenticity of release attestations and issuer authorization (RV-11).
+* `CheckersSound` (Gate): soundness of every trusted checker the gates re-run (RV-02).
 * Reader faithfulness: `Checkers.graph`, `catalog` and `config` read the official CLI
   compiled artifact, catalog and execution configuration named by a `VersionIdentity`
-  (RV-09, RV-14, RV-15); `Checkers.reqStore` / `reqLog` read the requirement repository
-  (RV-10); `Checkers.baselineOf` reads the registry of released versions (RV-13);
-  `Checkers.policy` reads the release-policy registry (RV-11). `Checkers.resolve` and
+  (RV-09, RV-14, RV-15); `Checkers.reqStore` and `recordStore` read the requirement sets
+  the user names by revision identifier (RV-10) — Flowtract keeps no history of them;
+  `Checkers.baselineOf` reads the registry of released versions (RV-13).
+  `Checkers.resolve` and
   `Checkers.lib` must *equal* the trusted elaboration (`CheckersSound.resolve/lib`, RV-12).
 * Composition: the real pipeline run is the sequential composition of real node runs
   with atomic writes (`Pipeline.RunDag`, RV-15); per-node conformance then lifts
@@ -43,11 +43,16 @@ External obligations (not established by Lean):
   not by the audit.
 * HTML: decoding of character references by the browser, and that the view places
   untrusted text only in element content and quoted attribute values (`Flowtract.Html`).
-* External AI (`Flowtract.Assist`): that an AI follows the rules of a work package and
-  has not seen the source text when back-translating is not established; its products
-  are checked like any other input.
+* External AI (`Flowtract.Assist`): that an AI follows the rules of a work package is
+  not established; its products are checked like any other input.
+* Catalog (`Flowtract.Catalog`): that the extractor gives the elaborated term of the
+  Lean text it shows, and the dependencies of an entry, faithfully.
+* Outside Flowtract altogether: whether a requirement is the right one, whether its
+  formalization is faithful, who reviewed or approved it, who may change it, and whether
+  an organization releases. Flowtract has no approval, authentication or authorization
+  function; these belong to the systems and the practice of the organization.
 * Compiler artifact faithfulness, GoogleSQL resolver faithfulness, digest collision
-  resistance, approver authenticity, Lean kernel and toolchain correctness, Rust→Lean
+  resistance, Lean kernel and toolchain correctness, Rust→Lean
   (Aeneas) translation fidelity: recorded in docs/formal-review.md §信頼境界.
 -/
 
@@ -85,7 +90,7 @@ theorem endToEnd_total {A B : Type} (lower : A → Option B)
 /-- Concrete chain for the SQL fragment (semantic justification of the release gate,
 I-01): if the generated assumption checks pass on the
 snapshot that the run reads (`SnapshotBinding` as the hypothesis `hsnap`), then every
-successful real output on that snapshot satisfies the approved postcondition. -/
+successful real output on that snapshot satisfies the stated postcondition. -/
 theorem endToEnd_sql (env : Sql.Env) (hreg : env.reg.IncludesCore) (q : Sql.Query)
     (p : Sql.IR.Plan) (hab : Sql.lowerQ env.reg q = some p) (real : Semantics Sql.Database Sql.Table)
     (hconf : EngineConformance real (Sql.srcSem env q))

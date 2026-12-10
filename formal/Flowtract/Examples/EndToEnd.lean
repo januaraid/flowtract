@@ -9,36 +9,35 @@ import Flowtract.TrustBoundary
 # Flowtract.Examples.EndToEnd — a non-trivial requirement from SQL to release (F1 / N-25)
 
 One complete, machine-checked path through the specification, with a requirement whose
-postcondition is **not** trivial and whose approved assumption is **necessary**:
+postcondition is **not** trivial and whose stated assumption is **necessary**:
 
 * **Pipeline** (two nodes, compiled SQL resolved to the formalized fragment):
   `stg.orders  := SELECT amount FROM raw.orders WHERE NOT (amount IS NULL)`,
   `mart.sales  := SELECT amount FROM stg.orders`.
 * **Requirement** `ORDERS-PRESERVED` (postcondition): `mart.sales` is, as a bag, the
   `amount` column of `raw.orders` — no order is lost, duplicated or altered.
-* **Approved assumption**: `raw.orders.amount` is never NULL (`Assumption.notNull`).
+* **Stated assumption**: `raw.orders.amount` is never NULL (`Assumption.notNull`).
   Without it the requirement is false (`assumption_needed`): the filter drops NULL rows.
 
 The chain, every link a theorem of this file or of the specification:
 
 1. `pipeline_correct` — the requirement is proved for the pipeline semantics (all
    permitted outcomes, strict and lenient evaluation, every row order).
-2. `goal` — the proof obligation is *generated* from the approved specification and the
+2. `goal` — the proof obligation is *generated* from the stated specification and the
    implementation identity; the kernel checker of the example world accepts the proof
    artifact for exactly this goal, and that checker is proved sound (`c_sound`), using (1).
 3. The data check of the assumption is the *generated check query*; its soundness is
    derived (`CheckSql`, G-4), not assumed.
 4. `gate_passes` / `release_passes` — the proof gate and the release gate
    accept the request (evidence bound to tool versions and requirement revision, accepted
-   formalization record of the requirement text, human approval in the lifecycle, check on
-   the release snapshot, organizational approval).
+   formalization record of the requirement text, check on the release snapshot).
 5. `real_run_correct` — hence every successful output of a real engine that conforms to
    the pipeline semantics, on the data of the release snapshot, satisfies the requirement.
 6. `test_omittable` / `test_holds` — the existing row-count test may be omitted, and
    its property holds for the real run.
 
 The assumption is necessary (`assumption_needed`). Rejections (missing data check, stale
-evidence, approval by an AI, edit after approval, ...) are general theorems of
+evidence, a record that is not the stored one, ...) are general theorems of
 `Flowtract.Gate` and `Flowtract.GateRejections`, not examples here.
 
 All fixtures (digests, identities, the checker world) are example data, not product
@@ -69,7 +68,7 @@ def firstCol (r : Row) : Row := [r[0]?.getD none]
 def post (db : Database) (t : Table) : Prop :=
   ∃ rows, db "raw.orders" = some rows ∧ List.Perm (rows.map firstCol) t
 
-/-- The approved assumption: `raw.orders.amount` is never NULL. -/
+/-- The stated assumption: `raw.orders.amount` is never NULL. -/
 def nn : Assumption.Assumption := .notNull "raw.orders" 0 .int64
 
 /-- A row with an amount passes the filter of `stg.orders` and keeps the amount. -/
@@ -107,7 +106,7 @@ theorem mart_row {env : Env} (r : Row) (v : Value) (hv : r[0]? = some v) (x : Op
     exact absurd rfl hne
 
 /-- (1) The requirement holds for every successful outcome the pipeline semantics permits,
-for every input satisfying the approved assumption, in every registry that includes the
+for every input satisfying the stated assumption, in every registry that includes the
 core entries and in every execution context. -/
 theorem pipeline_correct (env : Env) (hreg : env.reg.IncludesCore) :
     PartialCorrect (dagSem (srcSem env) nodes "mart.sales") ⟨nn.Holds, post, false⟩ := by
@@ -226,7 +225,7 @@ into four clauses, whose wording joined in order is the source text.
 
 * **C1** "`mart.sales` holds the amount of every order of `raw.orders`: no order is lost,
   duplicated or altered." — formalized by the proposition `ORDERS-PRESERVED`.
-* **C2** "Every order in `raw.orders` has an amount." — formalized by the approved
+* **C2** "Every order in `raw.orders` has an amount." — formalized by the stated
   assumption `raw.orders.amount-not-null`.
 * **C3** "Amounts are in Japanese yen, tax included." — **excluded**: the currency is not
   in the data, so nothing about it is guaranteed.
@@ -240,10 +239,8 @@ Examples: three orders kept (satisfies), the duplicate amount lost (violates —
 requirement is about bags, not sets), an order without amount (outside the assumption). -/
 
 def qSuccess : Authoring.Question :=
-  { id := "Q1", raisedBy := .ai "assistant", text := "question:is-success-a-requirement",
-    clauses := ["C4"],
-    log := [.propose (.ai "assistant") "answer:add-success-obligation",
-            .resolve (.human "owner") "decision:operational-target-not-a-requirement"] }
+  { id := "Q1", text := "question:is-success-a-requirement", clauses := ["C4"],
+    status := .resolved "decision:operational-target-not-a-requirement" }
 
 /-- The whole source text, as written. -/
 def sourceE : String :=
@@ -269,8 +266,6 @@ def recordE : Authoring.Formalization :=
                    "proof:sample-no-amount"⟩],
     questions := [qSuccess] }
 
-def subjectE : Digest := "subject:orders-preserved@req:1"
-
 /-- Property of the existing test proposed for omission: the row count of `mart.sales`
 equals the row count of `raw.orders`. -/
 def testRowCount : Database → Table → Prop :=
@@ -279,7 +274,6 @@ def testRowCount : Database → Table → Prop :=
 def σ : Interp where
   E := E
   holdsOn := m.holdsOn
-  attested a := a.record = "signature:ok"
   test td := if td = "test:row-count" then some testRowCount else none
 
 def c : Checkers where
@@ -295,14 +289,10 @@ def c : Checkers where
   graph d := if d == "artifact:1" then some graphE else none
   config d := if d == "config:1" then some ⟨supportedSemantics, true⟩ else none
   reqStore cm t := if cm == "req:1" && t == "mart.sales" then some ⟨[pE], [aNN]⟩ else none
-  reqLog _ _ _ := none
   baselineOf _ _ := none
   factors _ _ := false
   dataCheck s a _ d :=
     if s == snapE && a == aNN && d == "check:0-violations" then some true else none
-  policy t := if t == "mart.sales" then some ⟨[], ["release-manager"]⟩ else none
-  attestation a := if a.record == "signature:ok" then some true else none
-  subject s f := if s == spec && f == recordE then subjectE else "subject:other"
   recordStore cm t := if cm == "req:1" && t == "mart.sales" then some recordE else none
   dependencies st := if st == stmt then some ["def:first-column"]
     else if st == aNN.2 then some [] else none
@@ -370,16 +360,6 @@ theorem c_sound : CheckersSound σ c where
   factors := by intro _ _ h; simp [c] at h
   dataPass := CheckSql.dataPass m core_includesCore m_conformant c.dataCheck c_faithful
   dataFail := CheckSql.dataFail m core_includesCore m_conformant c.dataCheck c_faithful
-  attPass := by
-    intro a h
-    show a.record = "signature:ok"
-    by_cases hr : a.record = "signature:ok"
-    · exact hr
-    · simp [c, hr] at h
-  attFail := by
-    intro a h hh
-    have hh' : a.record = "signature:ok" := hh
-    simp [c, hh'] at h
   conformance := by intro _ _ h; simp [c] at h
   testDef := by
     intro td _ h
@@ -438,7 +418,7 @@ theorem lib_agrees : CheckSql.LibAgrees σ.E m := by
     exact ⟨⟨nn.Holds, false⟩, by simp [σ, E, lib], fun _ h => h⟩
   · cases hA
 
-/-! ## Request: provenance, formalization record, approval history -/
+/-! ## Request: provenance and formalization record -/
 
 -- The decisions below compare the wording of the source text; the default limit of the
 -- elaborator is too low for strings of this length.
@@ -447,22 +427,15 @@ set_option maxRecDepth 100000
 def ev : ProofEvidence :=
   { key := pE.key, binding := genBinding spec impl, goal := goal,
     artifact := .proof "proof:orders-preserved" [aNN],
-    approvedSat := .witness "witness:three-orders", usedSat := .witness "witness:three-orders" }
-
-/-- The requirement text was drafted by an AI assistant and approved by the human owner. -/
-def history : List Lifecycle.Event :=
-  [.edit (.ai "assistant") subjectE, .approve (.human "owner")]
+    statedSat := .witness "witness:three-orders", usedSat := .witness "witness:three-orders" }
 
 def req : Request :=
-  { target := "mart.sales", spec := spec, record := recordE, initialContent := "draft",
-    history := history, impl := impl, closureOrder := ["stg.orders", "mart.sales"],
+  { target := "mart.sales", spec := spec, record := recordE, impl := impl, closureOrder := ["stg.orders", "mart.sales"],
     baselineClosureOrder := [], evidence := [ev], preservation := [], baselineEvidence := [] }
 
 def rel : ReleaseRequest :=
   { proof := req, snapshot := snapE, context := "context:prod",
-    checks := [⟨aNN, snapE, "context:prod", "check:0-violations"⟩],
-    attestations := [{ kind := .orgApproval, issuer := "release-manager", subject := impl,
-                       snapshot := snapE, context := "context:prod", record := "signature:ok" }] }
+    checks := [⟨aNN, snapE, "context:prod", "check:0-violations"⟩] }
 
 /-- (4) The proof gate accepts. -/
 theorem gate_passes : gate c req = true := by decide
@@ -475,10 +448,6 @@ run (tool versions, requirement revision). -/
 theorem evidence_is_generated :
     ev.goal = genGoal spec impl.version pE [aNN] ∧ ev.binding = genBinding spec impl :=
   ⟨rfl, rfl⟩
-
-/-- Recording the gate run makes the requirement artifact `Accepted`. -/
-theorem accepted : Lifecycle.Accepted (Lifecycle.step (lifecycleState req) (gateRecord c req)) :=
-  gate_accepted c req gate_passes
 
 /-- (5) Every successful output of a real engine that conforms to the pipeline semantics,
 on the data of the release snapshot, is the bag of order amounts of `raw.orders`: here
@@ -533,13 +502,13 @@ theorem test_holds : ∀ db tb, nn.Holds db →
   intro db tb hnn hrun
   refine hTp db tb ?_ hrun
   intro a ha
-  have ha' : a = aNN := by simpa [SpecIdentity.approvedFor, rel, req, spec, pE] using ha
+  have ha' : a = aNN := by simpa [SpecIdentity.statedFor, rel, req, spec, pE] using ha
   subst ha'
   exact ⟨⟨nn.Holds, false⟩, by simp [σ, E, lib], hnn⟩
 
 /-! ## The assumption is necessary -/
 
-/-- The approved assumption is necessary: without it the requirement is false (the NULL
+/-- The stated assumption is necessary: without it the requirement is false (the NULL
 row is dropped by the filter, so an order is lost). -/
 theorem assumption_needed :
     ¬ PartialCorrect (dagSem (srcSem env₁) nodes "mart.sales") ⟨fun _ => True, post, false⟩ := by

@@ -1,4 +1,4 @@
-# bash formal/scripts/verify.sh phase  (2026-12-10, F4 interfaces and effects; exit 0; output saved from the first and only phase run; no separate commit run). Earlier verification results are in Git history.
+# bash formal/scripts/verify.sh phase  (2026-12-10, F4 rework: scope of responsibility, requirement catalog; exit 0; output saved from the first and only phase run; no separate commit run). Earlier verification results are in Git history.
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
@@ -10,9 +10,9 @@ none
 == audit
 == requirements (status: C complete, P partial, D definitions only, U not formalized)
 REQ-01	P	14 theorems
-REQ-02	P	7 theorems
-REQ-03	P	18 theorems
-REQ-04	P	12 theorems
+REQ-02	P	5 theorems
+REQ-03	P	32 theorems
+REQ-04	P	5 theorems
 REQ-05	P	6 theorems
 REQ-06	C	13 theorems
 REQ-07	C	11 theorems
@@ -24,11 +24,11 @@ REQ-12	C	4 theorems
 REQ-13	C	1 theorems
 REQ-14	P	10 theorems
 REQ-15	P	10 theorems
-REQ-16	P	30 theorems
-REQ-17	C	7 theorems
+REQ-16	P	27 theorems
+REQ-17	C	5 theorems
 REQ-18	P	3 theorems
 REQ-19	P	7 theorems
-REQ-20	P	4 theorems
+REQ-20	P	3 theorems
 REQ-21	P	2 theorems
 REQ-22	P	1 theorems
 REQ-23	C	2 theorems
@@ -37,7 +37,7 @@ REQ-25	C	4 theorems
 REQ-26	C	3 theorems
 REQ-27	P	8 theorems
 REQ-28	P	1 theorems
-REQ-29	C	5 theorems
+REQ-29	C	3 theorems
 REQ-30	P	9 theorems
 REQ-31	P	16 theorems
 REQ-32	P	4 theorems
@@ -51,21 +51,21 @@ REQ-39	P	2 theorems
 REQ-40	C	6 theorems
 REQ-41	P	7 theorems
 REQ-42	P	8 theorems
-REQ-43	P	4 theorems
+REQ-43	P	11 theorems
 REQ-44	P	5 theorems
 requirements: 44 (C 15, P 29, D 0, U 0)
 == review findings excluded by general theorems
 RV-01: preservation is mandatory in delta / equivalence mode	5 theorems
 RV-02: verdicts are recomputed from artifacts by checkers	4 theorems
-RV-03: satisfiability of the used set and of the approved set	5 theorems
-RV-04: change versus retirement of requirements	4 theorems
+RV-03: satisfiability of the used set and of the stated set	5 theorems
+RV-04: change versus removal of requirements — every difference of two requirement sets is accounted for	4 theorems
 RV-05: over-approximation and equivalence	3 theorems
 RV-06: cycles, duplicates, ambiguous references, self-reference	5 theorems
 RV-07: conflicting evidence	3 theorems
 RV-08: assumptions of the preservation proof	4 theorems
 RV-09: dependency closure bound to the identity	4 theorems
 RV-10: required set equals the active requirement set	4 theorems
-RV-11: release inputs are verified attestations	4 theorems
+RV-11: the release gate decides technical conditions only — proof gate, identified snapshot, data checks of every stated assumption	3 theorems
 N-05: the gates are sound and complete	2 theorems
 RV-12: proof obligations are generated, not chosen	6 theorems
 RV-13: the baseline is a fully identified, registered version	3 theorems
@@ -76,15 +76,14 @@ N-16: snapshot identification and context binding	3 theorems
 non-vacuity: the gate conditions are satisfiable with sound checkers	1 theorems
 == connection gaps closed by theorems
 G-1 / G-8: evidence is bound to tool versions and requirement revision	5 theorems
-G-2: the natural-language source is part of the approval subject	5 theorems
-G-3: lifecycle, approval and gate are connected	5 theorems
+G-2: the natural-language source is part of the requirement artifact the gate identifies	4 theorems
 G-4: data-check soundness derived from the generated check query	4 theorems
 G-5: test replacement derived from the gate inputs	3 theorems
-G-9: general rejection theorems	8 theorems
+G-9: general rejection theorems	7 theorems
 G-10: inherited requirements need their own assumptions confirmed	4 theorems
-N-20: catalog conformance is an approved, checked assumption	3 theorems
+N-20: catalog conformance is a stated, checked assumption	3 theorems
 N-25: a non-trivial requirement from SQL to release	7 theorems
-F1-RV-01: one gate — approval, sources, provenance and conformance are conditions of the official gates	6 theorems
+F1-RV-01: one gate — record, sources, provenance and conformance are conditions of the official gates	6 theorems
 F1-RV-02: provenance per evidence kind; a proof check never depends on the recorded binding	9 theorems
 F1-RV-03: test omission bound to the registered test; inheritance bound to the release gate	9 theorems
 G0: registry core — consistency obligations give typing, totality and uniqueness of results for every entry	5 theorems
@@ -99,36 +98,36 @@ G0-RV-05: resolution is unique, competing entries are rejected, and the order of
 F2-1: source text and Lean propositions correspond — every proposition and every assumption has a source clause; the correspondence shown is the recorded one	6 theorems
 F2-2: coverage of the source — every clause is formalized or explicitly excluded, never both	5 theorems
 F2-3: assumptions, guarantees and non-guarantees are explicit	7 theorems
-F2-4: undecided and ambiguous points — only a human closes a question; an undecided question blocks the gate	5 theorems
-F2-5: human approval of the whole subject; any change makes it lapse	8 theorems
-F2-6: the view is a faithful function of the approval subject — what is shown is what is proved and approved	7 theorems
-F2-7: explanations are kept apart from what is derived from the Lean source of truth	6 theorems
-F2-8: the review display of a non-trivial business requirement	11 theorems
-F2-RV-01: the whole source text is part of the approval subject; the clauses tile it, each with its range; no text is lost in the division	11 theorems
-F2-RV-02: an explanation is current only for exactly the proposition view and definitions it was written for	6 theorems
+F2-4: undecided and ambiguous points — an undecided question is shown and blocks the gate	4 theorems
+F2-5: the requirement artifact under review is identified — the record is the stored one of the requirement revision, and the page carries it in full	5 theorems
+F2-6: the view is a faithful function of the requirement artifact — what is shown is what is proved	6 theorems
+F2-8: the catalog page of a non-trivial business requirement	14 theorems
+F2-RV-01: the whole source text is part of the requirement artifact; the clauses tile it, each with its range; no text is lost in the division	10 theorems
 F2-RV-03: kinds of guarantee with their own statements and assumptions; coverage by a success obligation is shown only where it follows	5 theorems
 G-6 / F3-1: the report is computed from the gate inputs and its decision is the decision of the gate	6 theorems
 F3-2: proved, unsupported, no evidence, conflicting and not proved are distinct conclusions; every attempt is reported with the gate's verdict	8 theorems
 F3-3: formal proof and checks on real data are separate results	6 theorems
 F3-4: inherited and not inheritable existing requirements with reasons; preservation as the gate checks it	7 theorems
-F3-5: test omission and the checks that remain	5 theorems
+F3-5: test omission and the checks that remain	4 theorems
 F3-6: support is classified totally and exactly, per node and per resolved signature; support tables per signature and per function	11 theorems
 F3-7: a requirement's declared columns are compared with the typed schema of the target, types included	4 theorems
 F3-8: counterexamples name the target table, are shown only for supported closures, never as minimal	4 theorems
 F3-9: specification maturity is not implementation maturity	3 theorems
-F3-10: explanations are placed next to the report and cannot change it	3 theorems
-F3-RV-01: formal proof, approval, consistency, provenance, data checks, proof gate and release gate are shown independently	11 theorems
+F3-RV-01: formal proof, state of the record, consistency, provenance, data checks, proof gate and release gate are shown independently	10 theorems
 F3-RV-02: counterexamples of the formal model are never shown as realizable; violations observed on real data are a separate result; the closure is not a diagnosis	5 theorems
 F3-RV-03: a function is shown as fully supported only with a reviewed completeness claim; semantics scope, claim, review, implementation and its proof are separate	8 theorems
 F4-1: command line — only well-formed input is accepted; nothing unknown or ambiguous is guessed; exit code 0 means success only	11 theorems
 F4-2: adapters — inconsistent or missing compiled artifacts are rejected; everything after the extraction is framework-neutral	7 theorems
 F4-3: identification without a version-control system; shared evidence is taken only on exact match and always re-checked	11 theorems
-F4-4: effects — non-destructive by default; no external transmission; BigQuery only on the explicit operation for approved assumptions; checkers only in a sandbox	12 theorems
+F4-4: effects — non-destructive by default; no external transmission; BigQuery only on the explicit operation for stated assumptions; checkers only in a sandbox	12 theorems
 F4-5: text placed into HTML carries no markup and is shown faithfully	4 theorems
-F4-6 (AI-1..AI-8, AC-2..AC-4): work packages are a function of the running tool and the selected request; back-translation input contains no source text	6 theorems
-F4-7 (AC-5): the limits of the interface are stated in every package	1 theorems
-F4-8 (AC-6): products of AI are untrusted input — accepted exactly by the checks of the gate	3 theorems
-F4-9 (AC-7, AC-8): products never approve or decide; explanations change no proposition, proof, verdict or report	8 theorems
+F4-6: work packages (formalize, amend, prove, repair) are a function of the running tool and the selected request	4 theorems
+F4-7: every package states what Flowtract does not judge	1 theorems
+F4-8: products of AI are untrusted input — accepted exactly by the checks of the gate, with machine-readable problems	3 theorems
+F4-9: a proof cannot change what is to be proved; a changed requirement carries no proof over	3 theorems
+F4-10: the viewer is a catalog of all requirements, generated without proof, AI or server; results are shown only for the identified artifact, otherwise as not performed	9 theorems
+F4-11: the logical structure of a statement is read off mechanically and loses nothing; what is not available is not guessed	11 theorems
+F4-12: no history is kept — the comparison is of two given requirement sets, only if a second one is named; what is in no list rests on the same basis	8 theorems
 F4 non-vacuity: the interface contracts are satisfiable and reject single defects	5 theorems
 == Rust proof obligations (open: no Rust implementation has been proved yet)
 OBL-GATE-001	gate::proof_gate	Flowtract.gate	open
@@ -136,7 +135,6 @@ OBL-GATE-002	gate::release_gate	Flowtract.releaseGate	open
 OBL-GATE-003	gate::ci_decision	Flowtract.ciDecision	open
 OBL-VERDICT-004	verdict::kernel_checked	Flowtract.kernelChecked	open
 OBL-ASSUME-001	assumption::check_query	Flowtract.Assumption.Assumption.checkQuery	open
-OBL-LIFE-002	lifecycle::accepted	Flowtract.Lifecycle.instDecidableAccepted	open
 OBL-VERDICT-001	verdict::classify	Flowtract.classify	open
 OBL-VERDICT-002	verdict::observe	Flowtract.observeWith	open
 OBL-VERDICT-003	verdict::sat_result	Flowtract.satResult	open
@@ -146,9 +144,7 @@ OBL-DAG-001	dag::check_closure	Flowtract.Dependency.checkClosure	open
 OBL-DAG-002	dag::closure_identity	Flowtract.Dependency.closureIdentity	open
 OBL-DAG-003	gate::version_ok	Flowtract.versionOk	open
 OBL-REQ-001	requirements::requirements_ok	Flowtract.requirementsOk	open
-OBL-REQ-002	requirements::check_transition	Flowtract.Repository.checkTransition	open
 OBL-REQ-003	requirements::delta_entries	Flowtract.Repository.deltaEntries	open
-OBL-LIFE-001	lifecycle::step	Flowtract.Lifecycle.step	open
 OBL-SQL-001	sql::lower_query	Flowtract.Sql.lowerQ	open
 OBL-SQL-002	sql::lower_dag	Flowtract.Pipeline.lowerDag	open
 OBL-SQL-003	sql::validate_lowering (alternative to OBL-SQL-001)	Flowtract.ValidatorSound	open
@@ -158,14 +154,10 @@ OBL-SQL-006	pipeline::nodes	Flowtract.Pipeline.pipelineNodes	open
 OBL-DELTA-001	delta::coverage_gaps	Flowtract.coverageGaps	open
 OBL-REL-001	release::snapshot_ok	Flowtract.snapshotOk	open
 OBL-REL-002	release::check_relevant	Flowtract.checkRel	open
-OBL-REL-003	release::policy_ok	Flowtract.policyOk	open
 OBL-REUSE-001	evidence::reusable	Flowtract.reusable	open
 OBL-GATE-004	evidence::bindings_ok	Flowtract.bindingsOk	open
 OBL-GATE-005	authoring::record_ok	Flowtract.recordOk	open
-OBL-GATE-006	approval::approval_ok	Flowtract.approvalOk	open
 OBL-GATE-007	gate::conformance_ok	Flowtract.conformanceOk	open
-OBL-LIFE-003	lifecycle::gate_record	Flowtract.gateRecord	open
-OBL-LIFE-004	lifecycle::state_of_history	Flowtract.lifecycleState	open
 OBL-DELTA-002	delta::inherit_status	Flowtract.inheritStatus	open
 OBL-DELTA-003	delta::inheritance_report	Flowtract.inheritanceReport	open
 OBL-DELTA-004	delta::inherited_ok	Flowtract.inheritedOk	open
@@ -179,16 +171,13 @@ OBL-REG-003	registry::support_table	Flowtract.Sql.Registry.supportTable	open
 OBL-REG-004	registry::entry	Flowtract.Sql.Registry.entry	open
 OBL-REG-005	registry::function_table	Flowtract.Sql.Registry.functionTable	open
 OBL-REPORT-001	report::make_report	Flowtract.mkReport	open
-OBL-REPORT-002	report::present	Flowtract.present	open
 OBL-TYPE-002	ir::type_of	Flowtract.Sql.IR.IExpr.typeOf	open
 OBL-SQL-007	sql::type_dag	Flowtract.Pipeline.typeDag	open
 OBL-GATE-008	gate::closure_status	Flowtract.closureStatus	open
 OBL-GATE-009	gate::support_ok	Flowtract.supportOk	open
 OBL-GATE-010	gate::requirement_verdict	Flowtract.requirementVerdict	open
-OBL-AUTH-001	authoring::question_status	Flowtract.Authoring.Question.status	open
 OBL-AUTH-002	authoring::record_blockers	Flowtract.recordBlockers	open
 OBL-VIEW-001	review::canonical_view	Flowtract.Review.canonicalOf	open
-OBL-VIEW-002	review::view	Flowtract.Review.viewOf	open
 OBL-VIEW-003	review::status	Flowtract.Review.statusOf	open
 OBL-VIEW-004	review::refutations	Flowtract.Review.refutations	open
 OBL-CLI-001	cli::parse	Flowtract.Cli.parse	open
@@ -204,22 +193,27 @@ OBL-EFFECT-003	effects::grant_of	Flowtract.Effects.grantOf	open
 OBL-ASSIST-001	assist::package	Flowtract.Assist.package	open
 OBL-ASSIST-002	assist::diagnose	Flowtract.Assist.diagnose	open
 OBL-ASSIST-003	assist::submit	Flowtract.Assist.submit	open
-declarations checked: 6058, theorems: 1828, required theorem references: 734, violations: 0
+OBL-CAT-001	catalog::structure	Flowtract.Catalog.ofTm	open
+OBL-CAT-002	catalog::statement_view	Flowtract.Catalog.statementView	open
+OBL-CAT-003	catalog::catalog	Flowtract.Catalog.catalog	open
+OBL-CAT-004	catalog::diff	Flowtract.Catalog.diff	open
+declarations checked: 6025, theorems: 1855, required theorem references: 731, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 67642 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 67561 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
 stage             result  exit  seconds
-versions          pass    0     0
+versions          pass    0     1
 build             pass    0     0
 forbidden-tokens  pass    0     0
-audit             pass    0     2
+audit             pass    0     22
 audit-selftest    pass    0     2
-leanchecker       pass    0     46
-nanoda            pass    0     51
+leanchecker       pass    0     43
+nanoda            pass    0     45
 VERIFY phase: PASS (exit 0)
+EXIT=0

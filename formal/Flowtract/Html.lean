@@ -2,8 +2,8 @@
 # Flowtract.Html — escaping of text placed into HTML
 (REQ-30; viewer)
 
-Requirement text, SQL, Lean source, identifiers, AI explanations and error messages are
-untrusted input. When any of it is shown in the HTML review view it is placed there as
+Requirement text, SQL, Lean source, identifiers and error messages are
+untrusted input. When any of it is shown in the HTML of the catalog it is placed there as
 **text**, through `escape`. Two properties are needed, and both are proved:
 
 * **No markup**: the escaped text contains none of `<`, `>`, `"`, `'`

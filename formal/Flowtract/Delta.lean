@@ -4,7 +4,7 @@ import Flowtract.Core.Outcome
 # Flowtract.Delta — full / delta / equivalence verification (REQ-35 – REQ-41)
 
 Preservation is defined on the *same admissible input domain* as equality of the sets of
-**observed** permitted outcomes, where an approved observation projection maps each
+**observed** permitted outcomes, where a stated observation projection maps each
 version's output to a common observation type. Failure and divergence are observed as
 such, so a version that may fail where the other succeeds is not equivalent.
 Inclusion (`Refines`) is a strictly weaker, separately reported guarantee.
@@ -24,12 +24,12 @@ variable {I S₁ S₂ O : Type}
 def Observed {S : Type} (run : Semantics I S) (obs : S → O) (i : I) (o : Outcome O) : Prop :=
   ∃ o', run i o' ∧ o'.map obs = o
 
-/-- REQ-38: behaviour preserved within the approved observation scope. -/
+/-- REQ-38: behaviour preserved within the stated observation scope. -/
 def Preserves (adm : I → Prop) (oldRun : Semantics I S₁) (obsOld : S₁ → O)
     (newRun : Semantics I S₂) (obsNew : S₂ → O) : Prop :=
   ∀ i, adm i → ∀ o, Observed oldRun obsOld i o ↔ Observed newRun obsNew i o
 
-/-- Weaker guarantee: every new observed outcome was an old one. Must be approved and
+/-- Weaker guarantee: every new observed outcome was an old one. Must be stated and
 reported separately. -/
 def Refines (adm : I → Prop) (oldRun : Semantics I S₁) (obsOld : S₁ → O)
     (newRun : Semantics I S₂) (obsNew : S₂ → O) : Prop :=
@@ -246,7 +246,7 @@ def EquivalenceGuarantee (adm : I → Prop) (oldRun : Semantics I S₁) (obsOld 
 def oldPair : Semantics Nat (Nat × Nat) := fun i o => o = .success (i, 0)
 def newPair : Semantics Nat (Nat × Nat) := fun i o => o = .success (i, 1)
 
-/-- Intentional change: the label column is excluded from the approved scope (REQ-39),
+/-- Intentional change: the label column is excluded from the stated scope (REQ-39),
 so behaviour is preserved on the projection `Prod.fst` ... -/
 theorem intentional_change_preserved :
     Preserves (fun _ => True) oldPair Prod.fst newPair Prod.fst := by

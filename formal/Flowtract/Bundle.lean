@@ -17,11 +17,11 @@ introduced:
 
 | artifact | identified by | bound to |
 |---|---|---|
-| requirement | `reqRevision`, target, approval subject (`Checkers.subject`) | — |
+| requirement | `reqRevision` and target; the specification and the formalization record are the ones stored under them (`Checkers.reqStore`, `recordStore`) | — |
 | implementation | `ImplIdentity`: revision, compiled artifact, closure, configuration, semantics and tool versions | — |
 | compiled artifact | its digest; the closure lists the digest of every node's compiled SQL | implementation |
 | proof | the declared `Goal` (target, version identity, statement, assumptions) and the `EvidenceBinding` (requirement revision, tool versions) | requirement and implementation |
-| report | target, subject, requirement revision, implementation identity, and per proof its goal provenance and artifact (`report_identifies`) | all of the above |
+| report | target, requirement revision, implementation identity, and per proof its goal provenance and artifact (`report_identifies`) | all of the above |
 
 **Sharing.** Proof evidence can be kept in any shared collection — a directory, a CI
 cache. `select` takes from such a store the evidence that belongs to the present run. It
@@ -46,7 +46,7 @@ abbrev Store := List ProofEvidence
 def usedBy (s : SpecIdentity) (p : PropSpec) (ev : ProofEvidence) : AssumptionSet :=
   match ev.artifact with
   | .proof _ used => used
-  | _ => s.approvedFor p
+  | _ => s.statedFor p
 
 /-- The goal the present run generates for the item, if it is evidence for `p`. -/
 def expectedGoal (s : SpecIdentity) (i : ImplIdentity) (p : PropSpec) (ev : ProofEvidence) :
@@ -118,16 +118,15 @@ theorem other_tools_not_selected (s : SpecIdentity) (i : ImplIdentity) (store : 
     ev ∉ select s i store :=
   fun hm => h (by rw [select_bindings s i store ev hm]; rfl)
 
-/-- **The report identifies what it is about**: the target, the approval subject, the
-requirement revision and the whole implementation identity (revision, compiled artifact,
+/-- **The report identifies what it is about**: the target, the requirement revision and the whole implementation identity (revision, compiled artifact,
 closure, configuration, semantics and tool versions) of the request it was made for. -/
 theorem report_identifies (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     let x := mkReport c sel rr tests
-    x.target = rr.proof.target ∧ x.subject = c.subject rr.proof.spec rr.proof.record ∧
+    x.target = rr.proof.target ∧
     x.reqRevision = rr.proof.spec.reqRevision ∧ x.impl = rr.proof.impl ∧
     x.snapshot = rr.snapshot ∧ x.context = rr.context :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- **A passing report is about one requirement revision and one implementation**: every
 proof it relied on was produced against the reported requirement revision with the

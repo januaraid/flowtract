@@ -157,7 +157,7 @@ structure SafeSpec where
 inductive SemanticsKind where
   /-- Complete semantics from the public specification. -/
   | full
-  /-- Semantics given by an approved external contract. -/
+  /-- Semantics given by a stated external contract. -/
   | contract (id : String)
   /-- Only part of the domain is formalized. -/
   | partialDomain
@@ -474,7 +474,7 @@ structure FnRef where
 /-- The entry gives a scalar call a formal meaning that verification may rely on: the
 status is `full`, the entry is scalar, and a `SAFE.` call has an eager entry with a
 `SAFE.` variant. Contract-based and partial entries are not accepted until contracts and
-domains are connected to approval. -/
+domains are connected to stated assumptions. -/
 def SigSpec.usable (s : SigSpec) (f : FnRef) : Bool :=
   s.status == .full && s.body.isScalar && (!f.safe || (s.safe.isSome && s.body.isEager))
 

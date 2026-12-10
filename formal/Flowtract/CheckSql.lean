@@ -35,12 +35,12 @@ structure Model where
   env : Env
   /-- The database a snapshot denotes: the data the verified run reads (`SnapshotBinding`). -/
   dbOf : Snapshot → Database
-  /-- Which generated assumption an approved assumption reference denotes. -/
+  /-- Which generated assumption a stated assumption reference denotes. -/
   decode : (String × Digest) → Option Assumption
   /-- Outcomes the real engine produced for a query on a snapshot. -/
   engine : Snapshot → Query → Outcome Table → Prop
 
-/-- Truth of an approved assumption on a snapshot (independent of the context). -/
+/-- Truth of a stated assumption on a snapshot (independent of the context). -/
 def Model.holdsOn (m : Model) (s : Snapshot) (a : String × Digest) (_ctx : Digest) : Prop :=
   ∃ A, m.decode a = some A ∧ A.Holds (m.dbOf s)
 
@@ -86,7 +86,7 @@ theorem checkers_data_sound (σ : Interp) (c : Checkers) (m : Model) (hσ : σ.h
   rw [hσ]
   exact ⟨dataPass m hreg hconf c.dataCheck hf, dataFail m hreg hconf c.dataCheck hf⟩
 
-/-- The approved library gives the decoded assumptions their generated meaning. -/
+/-- The stated library gives the decoded assumptions their generated meaning. -/
 def LibAgrees (E : Elab) (m : Model) : Prop :=
   ∀ a A, m.decode a = some A → ∃ d, E.lib.assume a = some d ∧ ∀ db, A.Holds db → d.pred db
 
@@ -110,7 +110,7 @@ theorem release_post_on_snapshot (σ : Interp) (c : Checkers) (hc : CheckersSoun
     ∃ rd sem, σ.E.lib.req p.statement = some rd ∧
       versionSem σ.E rr.proof.impl.version rr.proof.spec.target = some sem ∧
       ∀ t, sem (m.dbOf rr.snapshot) (.success t) → rd.post (m.dbOf rr.snapshot) t := by
-  obtain ⟨hden, hhold, _⟩ := releaseGate_semantic_sound σ c hc g hg rr h
+  obtain ⟨hden, hhold⟩ := releaseGate_semantic_sound σ c hc g hg rr h
   have hden := hden p hp
   simp only [Goal.denote, genGoal, hk, ObligationKind.goalKind] at hden
   obtain ⟨rd, sem, hrd, _, hsem, hpc⟩ := hden
@@ -118,7 +118,7 @@ theorem release_post_on_snapshot (σ : Interp) (c : Checkers) (hc : CheckersSoun
   apply asDenote_of_holds σ.E m hlib
   intro a ha
   have hall : a ∈ rr.proof.spec.allAssumptions := by
-    simp only [SpecIdentity.approvedFor, List.mem_append] at ha
+    simp only [SpecIdentity.statedFor, List.mem_append] at ha
     simp only [SpecIdentity.allAssumptions, List.mem_append, List.mem_flatMap]
     rcases ha with ha | ha
     · exact Or.inl (Or.inl ha)

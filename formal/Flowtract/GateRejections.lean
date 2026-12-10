@@ -2,76 +2,19 @@ import Flowtract.Gate
 
 /-!
 # Flowtract.GateRejections — what the gates reject, as general theorems
-(REQ-04, REQ-06, REQ-10, REQ-14, REQ-15, REQ-24, REQ-29, REQ-35, REQ-44, D07)
+(REQ-06, REQ-10, REQ-14, REQ-15, REQ-24, REQ-35, REQ-44, D07)
 
 Consequences of `GateValid` / `ReleaseValid`, stated for **every** sound gate
 (`GateSound` / `ReleaseSound`), not only for the reference gate. Together with the
 rejection theorems in `Flowtract.Gate` they replace example-based regression tests.
 
-Sections: approval and the formalization record; provenance of evidence; version and
+Sections: the formalization record; provenance of evidence; version and
 requirement set; preservation; release.
 -/
 
 namespace Flowtract
 
-/-! ## Approval and the formalization record (REQ-01, REQ-02, REQ-04, REQ-29, D07) -/
-
-/-- Altering the specification or the formalization record after approval (so that the
-subject digest is no longer the approved one) is rejected. -/
-theorem altered_subject_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (hne : (lifecycleState r).approved ≠ some (c.subject r.spec r.record)) :
-    g r ≠ true :=
-  fun hp => hne (hg r hp).approved.2
-
-/-- The approved content is the current content of the requirement artifact. -/
-theorem approved_is_current (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (h : g r = true) :
-    (lifecycleState r).approved = some (lifecycleState r).content := by
-  obtain ⟨h1, h2⟩ := (hg r h).approved
-  rw [h1, h2]
-
-/-- An edit after the last approval (to content other than the approved one) invalidates
-the approval. -/
-theorem edited_after_approval_rejected (c : Checkers) (g : Request → Bool)
-    (hg : GateSound c g) (r : Request) (es : List Lifecycle.Event) (p : Lifecycle.Principal)
-    (d : Digest) (hh : r.history = es ++ [.edit p d])
-    (hne : (Lifecycle.run ⟨r.initialContent, none, none⟩ es).approved ≠ some d) : g r ≠ true := by
-  intro hp
-  have hcur := approved_is_current c g hg r hp
-  simp only [lifecycleState, hh, Lifecycle.run, List.foldl_append, List.foldl_cons, List.foldl_nil,
-    Lifecycle.step] at hcur
-  exact hne hcur
-
-/-- One approved digest authorizes exactly one pair of specification and formalization
-record, barring a collision of the subject digest between the two pairs (`hcol`;
-collision resistance is an external obligation, Q-08). -/
-theorem approval_binds_subject (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r r' : Request) (h : g r = true) (h' : g r' = true)
-    (hsame : (lifecycleState r').approved = (lifecycleState r).approved)
-    (hcol : c.subject r'.spec r'.record = c.subject r.spec r.record →
-      r'.spec = r.spec ∧ r'.record = r.record) :
-    r'.spec = r.spec ∧ r'.record = r.record := by
-  have h1 := (hg r h).approved.2
-  have h2 := (hg r' h').approved.2
-  rw [hsame, h1] at h2
-  exact hcol (Option.some.inj h2).symm
-
-/-- **A change after approval makes the approval lapse.** If a request passes and a second
-request presents the same approval history with a different specification or a different
-formalization record — another link, exclusion, example, clause wording, or question
-decision — the second one is rejected (barring a digest collision, `hcol`). -/
-theorem changed_after_approval_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r r' : Request) (h : g r = true) (hinit : r'.initialContent = r.initialContent)
-    (hhist : r'.history = r.history) (hne : r'.spec ≠ r.spec ∨ r'.record ≠ r.record)
-    (hcol : c.subject r'.spec r'.record = c.subject r.spec r.record →
-      r'.spec = r.spec ∧ r'.record = r.record) : g r' ≠ true := by
-  intro h'
-  have hsame : (lifecycleState r').approved = (lifecycleState r).approved := by
-    simp [lifecycleState, hinit, hhist]
-  obtain ⟨hs, hr⟩ := approval_binds_subject c g hg r r' h h' hsame hcol
-  rcases hne with hne | hne
-  · exact hne hs
-  · exact hne hr
+/-! ## The formalization record (REQ-01, REQ-02, D07) -/
 
 /-- A formalization record that is not the stored one of the requirement revision is
 rejected. -/
@@ -105,7 +48,7 @@ theorem unsourced_proposition_rejected (c : Checkers) (g : Request → Bool) (hg
     (hn : ¬ r.record.Sourced (.proposition p.key)) : g r ≠ true :=
   fun h => hn ((hg r h).record.1.propositions p hp)
 
-/-- REQ-01: an approved assumption that no clause of the source text is linked to — a
+/-- REQ-01: a stated assumption that no clause of the source text is linked to — a
 hidden assumption — is rejected. -/
 theorem unsourced_assumption_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (a : String × Digest) (ha : a ∈ r.spec.allAssumptions)
@@ -120,15 +63,6 @@ theorem open_question_rejected (c : Checkers) (g : Request → Bool) (hg : GateS
   rw [(hg r h).record.1.questionsClosed q hq] at ho
   cases ho
 
-/-- REQ-02: a question that no human decided or withdrew is rejected, whatever an AI or
-a tool recorded for it. -/
-theorem question_without_human_decision_rejected (c : Checkers) (g : Request → Bool)
-    (hg : GateSound c g) (r : Request) (q : Authoring.Question) (hq : q ∈ r.record.questions)
-    (hn : ∀ e ∈ q.log, ¬ Authoring.IsHumanDecision e) : g r ≠ true := by
-  intro h
-  obtain ⟨e, he, hd⟩ := (hg r h).record.1.question_human q hq
-  exact hn e he hd
-
 /-- REQ-01: an example that the checker does not accept is rejected. -/
 theorem failed_example_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (e : Authoring.Example) (he : e ∈ r.record.examples)
@@ -136,36 +70,13 @@ theorem failed_example_rejected (c : Checkers) (g : Request → Bool) (hg : Gate
   fun h => hn ((hg r h).record.1.examples e he)
 
 /-- REQ-01: when the gate passes, every example of the record is what it claims to be,
-for the statement and the approved assumptions of its proposition. -/
+for the statement and the stated assumptions of its proposition. -/
 theorem gate_examples_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (g : Request → Bool) (hg : GateSound c g) (r : Request) (h : g r = true)
     (e : Authoring.Example) (he : e ∈ r.record.examples) :
     ∃ p ∈ r.spec.propositions, p.key = e.proposition ∧
-      Authoring.ExampleDenote σ.E (r.spec.approvedFor p) p.statement e.kind e.data :=
+      Authoring.ExampleDenote σ.E (r.spec.statedFor p) p.statement e.kind e.data :=
   exampleOk_sound σ c hc r.spec e ((hg r h).record.1.examples e he)
-
-/-- The verdict the gate run records in the lifecycle of the requirement artifact. -/
-def gateRecord (c : Checkers) (r : Request) : Lifecycle.Event :=
-  .record (c.subject r.spec r.record) (if gate c r then .proved else .unknown)
-
-/-- `Lifecycle.Accepted` after recording the gate run means the gate passed: acceptance
-is never reached by a failing run. -/
-theorem accepted_requires_gate (c : Checkers) (r : Request)
-    (h : Lifecycle.Accepted (Lifecycle.step (lifecycleState r) (gateRecord c r))) :
-    gate c r = true := by
-  obtain ⟨_, he⟩ := h
-  simp only [Lifecycle.step, gateRecord, Option.some.injEq, Prod.mk.injEq] at he
-  cases hb : gate c r
-  · rw [hb] at he
-    simp at he
-  · rfl
-
-/-- Conversely a passing gate run makes the artifact `Accepted`. -/
-theorem gate_accepted (c : Checkers) (r : Request) (h : gate c r = true) :
-    Lifecycle.Accepted (Lifecycle.step (lifecycleState r) (gateRecord c r)) := by
-  obtain ⟨h1, h2⟩ := (gate_sound c r h).approved
-  unfold Lifecycle.Accepted gateRecord
-  simp [Lifecycle.step, h1, h2, h]
 
 /-! ## Provenance of evidence (REQ-14, REQ-15, REQ-44) -/
 
@@ -215,7 +126,7 @@ theorem proved_evidence_bound (c : Checkers) (g : Request → Bool) (hg : GateSo
     (r : Request) (h : g r = true) (p : PropSpec) (hp : p ∈ r.spec.propositions) :
     ∃ e ∈ r.evidence, e.binding = genBinding r.spec r.impl ∧
       ∃ used, e.goal = genGoal r.spec r.impl.version p used ∧
-        ∀ x ∈ used, x ∈ r.spec.approvedFor p := by
+        ∀ x ∈ used, x ∈ r.spec.statedFor p := by
   have hv := hg r h
   obtain ⟨⟨e, he, _, hpr⟩, _⟩ := hv.obligations p hp
   obtain ⟨used, hgoal, hsub⟩ := proved_goal_generated c hpr
@@ -265,7 +176,7 @@ theorem exclusion_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound
   cases hh'
   exact hout (hin e he)
 
-/-- REQ-35: delta / equivalence verification without an approved preservation statement
+/-- REQ-35: delta / equivalence verification without a stated preservation statement
 is rejected. -/
 theorem missing_preservation_statement_rejected (c : Checkers) (g : Request → Bool)
     (hg : GateSound c g) (r : Request) (hm : r.spec.mode ≠ .full)
@@ -307,7 +218,7 @@ theorem stale_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g
   obtain ⟨used, hgoal, _⟩ := proved_goal_generated c hpr
   exact hstale e he (by rw [hgoal]; rfl)
 
-/-- N-20: in delta / equivalence mode a request without an approved assumption certified
+/-- N-20: in delta / equivalence mode a request without a stated assumption certified
 to imply conformance to the current catalog is rejected. -/
 theorem missing_conformance_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (hm : r.spec.mode ≠ .full)

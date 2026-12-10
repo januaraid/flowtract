@@ -2,49 +2,50 @@ import Flowtract.Obligation
 import Flowtract.Authoring
 import Flowtract.Dependency
 import Flowtract.Repository
-import Flowtract.Lifecycle
 
 /-!
 # Flowtract.Gate — checkers, proof gate, release gate
 (REQ-17, REQ-24, REQ-26, REQ-27, REQ-35, REQ-43, D02, D06, I-01, I-05;
  RV-01..RV-16, N-05, N-16)
 
-* `Interp` = trusted elaboration `E` (SQL resolution, approved requirement library) plus
-  the real-world facts the release gate relies on (assumption truth on a snapshot in a
-  context, attested residual checks / approvals). Proof obligations have **no free
+* `Interp` = trusted elaboration `E` (SQL resolution, requirement library) plus the
+  real-world facts the release gate relies on (assumption truth on a snapshot in a
+  context). Proof obligations have **no free
   meaning**: a goal means `Goal.denote E` (fixed template, RV-12).
 * `Checkers` are the trusted programs re-run by the gate on stored artifacts, plus
   trusted readers (compiled artifact graph, catalog, execution configuration, requirement
-  repository, baseline registry, release policy).
+  repository, baseline registry).
 * `CheckersSound σ c` — the external trust obligations: kernel/audit soundness w.r.t.
   `Goal.denote`, counterexample and satisfiability checkers, reader equality with the
-  elaboration (`resolve`, `lib`), scope-factoring certificates, data checks, attestations.
+  elaboration (`resolve`, `lib`), scope-factoring certificates, data checks.
 
 ## Proof gate (`GateValid`)
-well-formed approved spec; **approval**: the requirement artifact's history shows a human
-approval of exactly the current pair of specification and formalization record, with
-no later edit (REQ-04, D07); the **formalization record** is accepted and is the stored
+well-formed spec; the **formalization record** is accepted and is the stored
 one — every clause of the source text is formalized or explicitly excluded, every
 proposition and assumption has a source clause, every example checks, no question is
 undecided (REQ-01, REQ-02; `Flowtract.Authoring`); every evidence item carries the **provenance** of the run it is
 presented in (REQ-14, REQ-44); **current version** closure checked and bound,
 execution mode supported (RV-09, RV-15); required set = active requirement set / delta
 (RV-10); **types**: every proposition's library definition has the spec's target and the
-target's columns with their types, every approved assumption is defined (RV-12); every obligation
+target's columns with their types, every stated assumption is defined (RV-12); every obligation
 PROVED for its **generated goal** without conflicting evidence (RV-02, RV-07, RV-12); in
 delta / equivalence mode: baseline paired with the baseline requirement revision and itself
 checked (RV-13), preservation statement defined for the target and scope (RV-12), both DAGs
 in the exact fragment (RV-14), preservation PROVED for its generated goal (RV-01, RV-08),
-and approved preservation assumptions certified to imply conformance of the input to both
+and stated preservation assumptions certified to imply conformance of the input to both
 catalogs (N-20).
 
 ## Release gate (`ReleaseValid`)
-proof gate; snapshot identifies every source table of the closure (N-16); every approved
+proof gate; snapshot identifies every source table of the closure (N-16); every stated
 assumption confirmed on that snapshot (and in the release context if context-dependent,
-N-16); trusted policy satisfied by verified attestations bound to implementation,
-snapshot and context (RV-11).
+N-16); nothing else.
 
 Both reference gates are sound **and complete** (N-05).
+
+**The gates decide technical conditions only.** Whether a requirement is the right
+requirement, whether its formalization is faithful, who reviewed or approved it, and
+whether an organization releases, are decided outside Flowtract — by people, with the
+review and approval systems they already use. A passing gate says none of this.
 -/
 
 namespace Flowtract
@@ -53,25 +54,6 @@ open Flowtract.Sql Flowtract.Pipeline Flowtract.Authoring
 
 /-- Data snapshot: version digest of every table read (N-16). -/
 abbrev Snapshot := List (String × Digest)
-
-inductive AttestKind where
-  | residual (name : String)
-  | orgApproval
-  deriving DecidableEq, Repr
-
-structure Attestation where
-  kind : AttestKind
-  issuer : String
-  subject : ImplIdentity
-  snapshot : Snapshot
-  context : Digest
-  record : Digest
-  deriving DecidableEq, Repr
-
-structure ReleasePolicy where
-  residualChecks : List String
-  approvers : List String
-  deriving DecidableEq, Repr
 
 /-- Execution configuration read from `VersionIdentity.configuration` (RV-15). -/
 structure ExecConfig where
@@ -88,7 +70,6 @@ def supportedSemantics : String := "flowtract-sem-0.6"
 structure Interp where
   E : Elab
   holdsOn : Snapshot → (String × Digest) → Digest → Prop
-  attested : Attestation → Prop
   /-- Meaning of an existing test: the property its passing establishes (REQ-27). -/
   test : Digest → Option (Database → Table → Prop)
 
@@ -106,17 +87,11 @@ structure Checkers where
   graph : Digest → Option Dependency.Graph
   config : Digest → Option ExecConfig
   reqStore : Digest → String → Option Repository.ReqVersion
-  reqLog : Digest → Digest → String → Option (List Repository.Change)
   /-- Registry: implementation version released against a requirement revision (RV-13). -/
   baselineOf : Digest → String → Option VersionIdentity
   /-- Certificate that a requirement's post depends only on a preservation scope (RV-16). -/
   factors : Digest → Digest → Bool
   dataCheck : Snapshot → (String × Digest) → Digest → Digest → Option Bool
-  policy : String → Option ReleasePolicy
-  attestation : Attestation → Option Bool
-  /-- Digest of the approval subject: the specification and its formalization record —
-  source clauses, links, exclusions, examples, questions (D07, REQ-01). -/
-  subject : SpecIdentity → Formalization → Digest
   /-- Formalization record stored in the requirement repository with the specification
   (D07). -/
   recordStore : Digest → String → Option Formalization
@@ -126,7 +101,7 @@ structure Checkers where
   /-- Checker of an example: assumptions, statement, kind, stored data, proof artifact
   (REQ-01). -/
   exampleCheck : AssumptionSet → Digest → ExampleKind → Digest → Digest → Bool
-  /-- Certificate that an approved assumption implies conformance of the input to the
+  /-- Certificate that a stated assumption implies conformance of the input to the
   catalog of a compiled artifact (N-20). -/
   conformance : (String × Digest) → Digest → Bool
   /-- Registry of existing tests: target table and whether the test also fails when the
@@ -148,8 +123,6 @@ structure CheckersSound (σ : Interp) (c : Checkers) : Prop where
     σ.E.lib.pres ps = some pd → Factors rd pd
   dataPass : ∀ s a ctx d, c.dataCheck s a ctx d = some true → σ.holdsOn s a ctx
   dataFail : ∀ s a ctx d, c.dataCheck s a ctx d = some false → ¬ σ.holdsOn s a ctx
-  attPass : ∀ a, c.attestation a = some true → σ.attested a
-  attFail : ∀ a, c.attestation a = some false → ¬ σ.attested a
   conformance : ∀ a art, c.conformance a art = true → ∀ d, σ.E.lib.assume a = some d →
     ∀ db, d.pred db → Conforms (c.catalog art) db
   /-- A registered test has a meaning. -/
@@ -177,15 +150,15 @@ theorem satResult_witnessed {c : Checkers} {as : AssumptionSet} {a : SatArtifact
 
 /-- Observation recomputed from artifacts (RV-02). `goalOf used` is the generated goal for
 the assumptions the proof uses; the declared goal must equal it (RV-12). A counterexample
-must target the generated goal under the approved assumptions. -/
-def observeWith (c : Checkers) (approved : AssumptionSet) (goalOf : AssumptionSet → Goal)
+must target the generated goal under the stated assumptions. -/
+def observeWith (c : Checkers) (stated : AssumptionSet) (goalOf : AssumptionSet → Goal)
     (declared : Goal) (a : Artifact) (aSat uSat : SatArtifact) : Observation :=
   match a with
   | .proof prf used =>
     .proof (declared == goalOf used) (c.kernel (goalOf used) prf && c.audit prf)
-      (withinApproved approved used) (satResult c approved aSat) (satResult c used uSat)
+      (withinStated stated used) (satResult c stated aSat) (satResult c used uSat)
   | .counterexample w =>
-    .counterexample (declared == goalOf approved && c.counterexample (goalOf approved) w)
+    .counterexample (declared == goalOf stated && c.counterexample (goalOf stated) w)
   | .timeout => .timeout
   | .exhausted => .exhausted
   | .unsupported => .unsupported
@@ -195,7 +168,7 @@ theorem observeWith_proved {c : Checkers} {ap : AssumptionSet} {go : AssumptionS
     {dg : Goal} {a : Artifact} {aS uS : SatArtifact}
     (h : classify (observeWith c ap go dg a aS uS) = .proved) :
     ∃ prf used, a = .proof prf used ∧ dg = go used ∧ c.kernel (go used) prf = true ∧
-      c.audit prf = true ∧ withinApproved ap used = true ∧
+      c.audit prf = true ∧ withinStated ap used = true ∧
       ∃ d, aS = .witness d ∧ c.satWitness ap d = true := by
   obtain ⟨_, heq, _⟩ := (classify_proved_iff _).1 h
   cases a with
@@ -220,13 +193,13 @@ theorem observeWith_refuted {c : Checkers} {ap : AssumptionSet} {go : Assumption
 
 def evidenceVerdict (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec)
     (e : ProofEvidence) : Verdict :=
-  classify (observeWith c (s.approvedFor p) (genGoal s v p) e.goal e.artifact e.approvedSat
+  classify (observeWith c (s.statedFor p) (genGoal s v p) e.goal e.artifact e.statedSat
     e.usedSat)
 
 def presVerdict (c : Checkers) (s : SpecIdentity) (v b : VersionIdentity) (sc st : Digest)
     (pe : PreservationEvidence) : Verdict :=
   classify (observeWith c s.preservationAssumptions (genPresGoal s v b sc st) pe.goal
-    pe.artifact pe.approvedSat pe.usedSat)
+    pe.artifact pe.statedSat pe.usedSat)
 
 /-- The verdict of a proof does not depend on the recorded provenance: rewriting the
 binding of an evidence item can neither make an invalid proof valid nor a valid one
@@ -239,20 +212,20 @@ theorem presVerdict_ignores_binding (c : Checkers) (s : SpecIdentity) (v b : Ver
     (sc st : Digest) (pe : PreservationEvidence) (bd : EvidenceBinding) :
     presVerdict c s v b sc st { pe with binding := bd } = presVerdict c s v b sc st pe := rfl
 
-theorem withinApproved_sub {approved used : AssumptionSet}
-    (h : withinApproved approved used = true) : ∀ x ∈ used, x ∈ approved := by
+theorem withinStated_sub {stated used : AssumptionSet}
+    (h : withinStated stated used = true) : ∀ x ∈ used, x ∈ stated := by
   intro x hx
   have := List.all_eq_true.1 h x hx
   simpa using this
 
-/-- RV-02 / RV-12: PROVED means the **generated** goal under the approved assumptions
+/-- RV-02 / RV-12: PROVED means the **generated** goal under the stated assumptions
 denotes a true statement, and those assumptions are satisfiable. -/
 theorem proved_semantics (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     {s : SpecIdentity} {v : VersionIdentity} {p : PropSpec} {e : ProofEvidence}
     (h : evidenceVerdict c s v p e = .proved) :
-    (genGoal s v p (s.approvedFor p)).denote σ.E ∧ satDenote σ.E (s.approvedFor p) := by
+    (genGoal s v p (s.statedFor p)).denote σ.E ∧ satDenote σ.E (s.statedFor p) := by
   obtain ⟨prf, used, _, _, hk, hau, hw, d, _, hsat⟩ := observeWith_proved h
-  exact ⟨denote_weaken σ.E _ _ (withinApproved_sub hw) (hc.kernel _ _ hk hau),
+  exact ⟨denote_weaken σ.E _ _ (withinStated_sub hw) (hc.kernel _ _ hk hau),
     hc.satWitness _ _ hsat⟩
 
 theorem pres_proved_semantics (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
@@ -261,16 +234,16 @@ theorem pres_proved_semantics (σ : Interp) (c : Checkers) (hc : CheckersSound �
     (genPresGoal s v b sc st s.preservationAssumptions).denote σ.E ∧
       satDenote σ.E s.preservationAssumptions := by
   obtain ⟨prf, used, _, _, hk, hau, hw, d, _, hsat⟩ := observeWith_proved h
-  exact ⟨denote_weaken σ.E _ _ (withinApproved_sub hw) (hc.kernel _ _ hk hau),
+  exact ⟨denote_weaken σ.E _ _ (withinStated_sub hw) (hc.kernel _ _ hk hau),
     hc.satWitness _ _ hsat⟩
 
 /-- RV-12: PROVED implies the declared goal **is** the generated goal for the used
 assumptions — the prover cannot choose what is proved. -/
 theorem proved_goal_generated (c : Checkers) {s : SpecIdentity} {v : VersionIdentity}
     {p : PropSpec} {e : ProofEvidence} (h : evidenceVerdict c s v p e = .proved) :
-    ∃ used, e.goal = genGoal s v p used ∧ ∀ x ∈ used, x ∈ s.approvedFor p := by
+    ∃ used, e.goal = genGoal s v p used ∧ ∀ x ∈ used, x ∈ s.statedFor p := by
   obtain ⟨_, used, _, hdg, _, _, hw, _⟩ := observeWith_proved h
-  exact ⟨used, hdg, withinApproved_sub hw⟩
+  exact ⟨used, hdg, withinStated_sub hw⟩
 
 /-- RV-12: a proof whose declared goal differs from the generated goal in any field
 (statement, kind, target, version, assumptions) — e.g. a weaker statement — is ERROR. -/
@@ -351,11 +324,8 @@ theorem sameSet_iff {α : Type} [DecidableEq α] (a b : List α) :
 structure Request where
   target : String
   spec : SpecIdentity
-  /-- The formalization record: natural-language side of the approval subject (D07). -/
+  /-- The formalization record: the natural-language side of the requirement (D07). -/
   record : Formalization
-  /-- First content of the requirement artifact and its event history (REQ-04). -/
-  initialContent : Digest
-  history : List Lifecycle.Event
   impl : ImplIdentity
   closureOrder : List String
   /-- Topological certificate for the baseline closure (RV-13). -/
@@ -366,44 +336,21 @@ structure Request where
   baselineEvidence : List ProofEvidence
   deriving DecidableEq, Repr
 
-/-! ### Approval (REQ-04, REQ-29, D07)
-
-One notion of approval: the event history of the requirement artifact. The approval
-subject is the digest of the pair (specification, formalization record). The gate
-requires that this digest is the artifact's current content **and** its human-approved
-content. Approvals by AI or tools never count, and an edit after the approval invalidates
-it (`Flowtract.Lifecycle`). -/
-
-def lifecycleState (r : Request) : Lifecycle.LState :=
-  Lifecycle.run ⟨r.initialContent, none, none⟩ r.history
-
-def approvalOk (c : Checkers) (r : Request) : Bool :=
-  (lifecycleState r).content == c.subject r.spec r.record &&
-    (lifecycleState r).approved == some (c.subject r.spec r.record)
-
-def ApprovalValid (c : Checkers) (r : Request) : Prop :=
-  (lifecycleState r).content = c.subject r.spec r.record ∧
-  (lifecycleState r).approved = some (c.subject r.spec r.record)
-
-theorem approvalOk_iff (c : Checkers) (r : Request) :
-    approvalOk c r = true ↔ ApprovalValid c r := by
-  simp [approvalOk, ApprovalValid]
-
 /-! ### The formalization record (REQ-01, REQ-02, D07)
 
 The record that links the source text to the specification must be accepted
 (`Authoring.Accepted`) and must be the one stored with the requirement revision. -/
 
 /-- The example is for a required proposition, and its proof artifact is accepted by the
-example checker for that proposition's statement and approved assumptions, and audited. -/
+example checker for that proposition's statement and stated assumptions, and audited. -/
 def ExampleOk (c : Checkers) (s : SpecIdentity) (e : Example) : Prop :=
   ∃ p ∈ s.propositions, p.key = e.proposition ∧
-    c.exampleCheck (s.approvedFor p) p.statement e.kind e.data e.proof = true ∧
+    c.exampleCheck (s.statedFor p) p.statement e.kind e.data e.proof = true ∧
     c.audit e.proof = true
 
 instance (c : Checkers) (s : SpecIdentity) : DecidablePred (ExampleOk c s) := fun e =>
   inferInstanceAs (Decidable (∃ p ∈ s.propositions, p.key = e.proposition ∧
-    c.exampleCheck (s.approvedFor p) p.statement e.kind e.data e.proof = true ∧
+    c.exampleCheck (s.statedFor p) p.statement e.kind e.data e.proof = true ∧
     c.audit e.proof = true))
 
 /-- Why the formalization record of the request is not accepted. -/
@@ -421,12 +368,12 @@ def RecordValid (c : Checkers) (r : Request) : Prop :=
 theorem recordOk_iff (c : Checkers) (r : Request) : recordOk c r = true ↔ RecordValid c r := by
   simp [recordOk, RecordValid, recordBlockers, List.isEmpty_iff, blockers_eq_nil_iff]
 
-/-- An accepted example establishes what it claims, for the statement and the approved
+/-- An accepted example establishes what it claims, for the statement and the stated
 assumptions of its proposition. -/
 theorem exampleOk_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c) (s : SpecIdentity)
     (e : Example) (h : ExampleOk c s e) :
     ∃ p ∈ s.propositions, p.key = e.proposition ∧
-      ExampleDenote σ.E (s.approvedFor p) p.statement e.kind e.data := by
+      ExampleDenote σ.E (s.statedFor p) p.statement e.kind e.data := by
   obtain ⟨p, hp, hk, hx, ha⟩ := h
   exact ⟨p, hp, hk, hc.exampleCheck _ _ _ _ _ hx ha⟩
 
@@ -515,12 +462,11 @@ def modeReqOk (c : Checkers) (r : Request) (head : Repository.ReqVersion) : Bool
     match r.spec.baseReqRevision with
     | none => false
     | some b =>
-      match c.reqStore b r.spec.target, c.reqLog b r.spec.reqRevision r.spec.target with
-      | some base, some log =>
+      match c.reqStore b r.spec.target with
+      | some base =>
         base.commonAssumptions == head.commonAssumptions &&
-        Repository.checkTransition ⟨r.spec.target, b, base.entries, head.entries, log⟩ &&
-        sameSet r.spec.propositions (Repository.deltaEntries log)
-      | _, _ => false
+        sameSet r.spec.propositions (Repository.deltaEntries base.entries head.entries)
+      | none => false
   | .equivalence =>
     match r.spec.baseReqRevision with
     | none => false
@@ -531,11 +477,10 @@ def modeReqOk (c : Checkers) (r : Request) (head : Repository.ReqVersion) : Bool
 
 def ModeReq (c : Checkers) (r : Request) (head : Repository.ReqVersion) : Prop :=
   (r.spec.mode = .full → SameSet r.spec.propositions head.entries) ∧
-  (r.spec.mode = .delta → ∃ b base log, r.spec.baseReqRevision = some b ∧
-    c.reqStore b r.spec.target = some base ∧ c.reqLog b r.spec.reqRevision r.spec.target = some log ∧
+  (r.spec.mode = .delta → ∃ b base, r.spec.baseReqRevision = some b ∧
+    c.reqStore b r.spec.target = some base ∧
     base.commonAssumptions = head.commonAssumptions ∧
-    Repository.TransitionValid ⟨r.spec.target, b, base.entries, head.entries, log⟩ ∧
-    SameSet r.spec.propositions (Repository.deltaEntries log)) ∧
+    SameSet r.spec.propositions (Repository.deltaEntries base.entries head.entries)) ∧
   (r.spec.mode = .equivalence → ∃ b, r.spec.baseReqRevision = some b ∧
     c.reqStore b r.spec.target = some head ∧ r.spec.propositions = [])
 
@@ -548,9 +493,7 @@ theorem modeReqOk_iff (c : Checkers) (r : Request) (head : Repository.ReqVersion
     cases hb : r.spec.baseReqRevision with
     | none => simp
     | some b =>
-      cases hs : c.reqStore b r.spec.target <;>
-        cases hl : c.reqLog b r.spec.reqRevision r.spec.target <;>
-        simp [hs, hl, sameSet_iff, Repository.checkTransition_iff, and_assoc]
+      cases hs : c.reqStore b r.spec.target <;> simp [hs, sameSet_iff]
   | equivalence =>
     cases hb : r.spec.baseReqRevision with
     | none => simp
@@ -571,7 +514,7 @@ theorem requirementsOk_iff (c : Checkers) (r : Request) :
   unfold requirementsOk RequirementsValid
   cases c.reqStore r.spec.reqRevision r.spec.target <;> simp [modeReqOk_iff]
 
-/-! ### RV-12: type / interface checks against the approved library -/
+/-! ### RV-12: type / interface checks against the stated library -/
 
 /-- Schema of the target table of a version: the column types that typing the whole
 closure against the catalog of the compiled artifact gives the target node. `none` if the
@@ -641,9 +584,9 @@ theorem exactOk_iff (c : Checkers) (r : Request) (b : VersionIdentity) :
   unfold exactOk ExactValid
   cases pipelineNodes c.resolve r.impl.closure <;> cases pipelineNodes c.resolve b.closure <;> simp
 
-/-- N-20: in delta / equivalence mode the approved preservation assumptions contain
+/-- N-20: in delta / equivalence mode the stated preservation assumptions contain
 assumptions certified to imply conformance of the input to the catalogs of both versions.
-Being approved assumptions, the release gate confirms them on the snapshot. -/
+Being stated assumptions, the release gate confirms them on the snapshot. -/
 def conformanceOk (c : Checkers) (r : Request) : Bool :=
   match r.spec.mode with
   | .full => true
@@ -781,7 +724,7 @@ theorem requirementVerdict_supported (c : Checkers) (r : Request) (p : PropSpec)
 
 def gate (c : Checkers) (r : Request) : Bool :=
   decide r.spec.WellFormed && r.spec.target == r.target &&
-    (!r.spec.propositions.isEmpty || r.spec.mode != .full) && approvalOk c r && recordOk c r &&
+    (!r.spec.propositions.isEmpty || r.spec.mode != .full) && recordOk c r &&
     bindingsOk r && versionOk c r.spec.target r.impl.version r.closureOrder &&
     supportOk c r && requirementsOk c r && typesOk c r && obligationsOk c r &&
     preservationOk c r && conformanceOk c r
@@ -790,7 +733,6 @@ structure GateValid (c : Checkers) (r : Request) : Prop where
   wellFormed : r.spec.WellFormed
   target : r.spec.target = r.target
   nonempty : r.spec.propositions ≠ [] ∨ r.spec.mode ≠ .full
-  approved : ApprovalValid c r
   /-- The formalization record is accepted and stored (REQ-01, REQ-02, D07). -/
   record : RecordValid c r
   bindings : BindingsValid r
@@ -808,14 +750,14 @@ structure GateValid (c : Checkers) (r : Request) : Prop where
 theorem gate_iff (c : Checkers) (r : Request) : gate c r = true ↔ GateValid c r := by
   simp only [gate, obligationsOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
     Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, bne_iff_ne, ne_eq,
-    approvalOk_iff, recordOk_iff, bindingsOk_iff, versionOk_iff, supportOk_iff, requirementsOk_iff,
+    recordOk_iff, bindingsOk_iff, versionOk_iff, supportOk_iff, requirementsOk_iff,
     typesOk_iff,
     preservationOk_iff, conformanceOk_iff, List.all_eq_true, provedNoConflict_iff]
   constructor
-  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, ht⟩, hne⟩, ha⟩, hnl⟩, hbd⟩, hv⟩, hsp⟩, hrq⟩, hty⟩, hob⟩, hpr⟩, hcf⟩
-    exact ⟨hwf, ht, hne, ha, hnl, hbd, hv, hsp, hrq, hty, hob, hpr, hcf⟩
+  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, ht⟩, hne⟩, hnl⟩, hbd⟩, hv⟩, hsp⟩, hrq⟩, hty⟩, hob⟩, hpr⟩, hcf⟩
+    exact ⟨hwf, ht, hne, hnl, hbd, hv, hsp, hrq, hty, hob, hpr, hcf⟩
   · intro hv
-    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.nonempty⟩, hv.approved⟩, hv.record⟩, hv.bindings⟩,
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.nonempty⟩, hv.record⟩, hv.bindings⟩,
       hv.version⟩, hv.support⟩, hv.requirements⟩, hv.types⟩, hv.obligations⟩, hv.preservation⟩,
       hv.conformance⟩
 
@@ -923,21 +865,20 @@ theorem gate_semantics_lowered (σ : Interp) (c : Checkers) (hc : CheckersSound 
 /-! ### Semantic consequences -/
 
 /-- RV-02 / RV-08 / RV-12: every required obligation's **generated goal** under its
-approved assumptions holds for the current version, the assumptions are satisfiable, and
+stated assumptions holds for the current version, the assumptions are satisfiable, and
 in delta / equivalence mode the generated preservation goal (with the identified
 baseline, scope and statement) holds under satisfiable preservation assumptions. -/
 theorem gate_semantic_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (g : Request → Bool) (hg : GateSound c g) (r : Request) (h : g r = true) :
-    ApprovalValid c r ∧
     (∀ p ∈ r.spec.propositions,
-      (genGoal r.spec r.impl.version p (r.spec.approvedFor p)).denote σ.E ∧
-      satDenote σ.E (r.spec.approvedFor p)) ∧
+      (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote σ.E ∧
+      satDenote σ.E (r.spec.statedFor p)) ∧
     (r.spec.mode ≠ .full → ∃ b sc st, r.impl.baseline = some b ∧
       r.spec.observationScope = some sc ∧ r.spec.preservationStatement = some st ∧
       (genPresGoal r.spec r.impl.version b sc st r.spec.preservationAssumptions).denote σ.E ∧
       satDenote σ.E r.spec.preservationAssumptions) := by
   have hv := hg r h
-  refine ⟨hv.approved, fun p hp => ?_, fun hm => ?_⟩
+  refine ⟨fun p hp => ?_, fun hm => ?_⟩
   · obtain ⟨⟨e, _, _, hpr⟩, _⟩ := hv.obligations p hp
     exact proved_semantics σ c hc hpr
   · obtain ⟨_, b, sc, st, _, hb, hs, hst, _, _, _, _, ⟨pe, _, _, hpv⟩, _⟩ := hv.preservation hm
@@ -970,7 +911,7 @@ theorem gate_baseline_sound (c : Checkers) (g : Request → Bool) (hg : GateSoun
 
 /-- RV-14 / N-20: preservation of the generated goal transfers to real engines that conform
 to the per-node semantics and are live. Conformance of every admissible input to both
-catalogs is not a hypothesis: it follows from the approved, certified preservation
+catalogs is not a hypothesis: it follows from the stated, certified preservation
 assumptions. -/
 theorem gate_real_preservation (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (g : Request → Bool) (hg : GateSound c g) (r : Request) (h : g r = true)
@@ -986,7 +927,7 @@ theorem gate_real_preservation (σ : Interp) (c : Checkers) (hc : CheckersSound 
         Preserves (asDenote σ.E r.spec.preservationAssumptions) rOld (presObs pd) rNew (presObs pd) := by
   have hv := hg r h
   obtain ⟨_, b, sc, st, _, hb, _, _, _, _, _, ⟨ns, os, hns, hos, hen, heo⟩, _⟩ := hv.preservation hm
-  obtain ⟨b', sc', st', hb', _, _, hden, _⟩ := (gate_semantic_sound σ c hc g hg r h).2.2 hm
+  obtain ⟨b', sc', st', hb', _, _, hden, _⟩ := (gate_semantic_sound σ c hc g hg r h).2 hm
   rw [hb] at hb'
   cases hb'
   rw [hc.resolve] at hns hos
@@ -1025,9 +966,9 @@ theorem gate_delta_complete (c : Checkers) (g : Request → Bool) (hg : GateSoun
       c.reqStore b r.spec.target = some base ∧
       ∀ e ∈ head.entries, e ∉ base.entries → e ∈ r.spec.propositions := by
   obtain ⟨head, hh, _, _, hdelta, _⟩ := (hg r h).requirements
-  obtain ⟨b, base, log, hb, hbs, _, _, htv, hsame⟩ := hdelta hm
+  obtain ⟨b, base, hb, hbs, _, hsame⟩ := hdelta hm
   exact ⟨b, head, base, hb, hh, hbs, fun e he hne =>
-    hsame.2 e (Repository.changed_in_delta _ htv e he hne)⟩
+    hsame.2 e (Repository.changed_in_delta _ _ e he hne)⟩
 
 /-! ### Rejection theorems (hold for every sound gate) -/
 
@@ -1105,16 +1046,6 @@ theorem unsupported_config_rejected (c : Checkers) (g : Request → Bool) (hg : 
     cases hat
   · exact h1 hsv
 
-/-- REQ-04 / P03: without a human approval event in the history the gate rejects;
-approvals by AI or tools never count. -/
-theorem unapproved_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (hno : ∀ e ∈ r.history, ¬ Lifecycle.IsHumanApproval e) : g r ≠ true := by
-  intro hp
-  have ha := (hg r hp).approved.2
-  simp only [lifecycleState] at ha
-  rw [Lifecycle.approved_stable _ r.history hno] at ha
-  cases ha
-
 theorem duplicate_keys_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
     (r : Request) (hd : ¬ (r.spec.propositions.map PropSpec.key).Nodup) : g r ≠ true :=
   fun hp => hd (hg r hp).wellFormed.1
@@ -1183,7 +1114,7 @@ def coverageGaps (c : Checkers) (r : Request) (b : VersionIdentity) (st : Digest
     List CoverageGap :=
   (if r.baselineEvidence.any (fun e => e.key == p.key && evidenceVerdict c r.spec b p e == .proved)
     then [] else [.noBaselineProof]) ++
-  (if r.spec.preservationAssumptions.all (r.spec.approvedFor p).contains then []
+  (if r.spec.preservationAssumptions.all (r.spec.statedFor p).contains then []
     else [.assumptionsNotIncluded]) ++
   (if c.factors p.statement st then [] else [.notWithinScope])
 
@@ -1194,17 +1125,17 @@ theorem coverage_transfer (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (hm : r.spec.mode ≠ .full) (b : VersionIdentity) (st : Digest) (hb : r.impl.baseline = some b)
     (hst : r.spec.preservationStatement = some st) (p : PropSpec)
     (hgap : coverageGaps c r b st p = []) :
-    (genGoal r.spec r.impl.version p (r.spec.approvedFor p)).denote σ.E := by
+    (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote σ.E := by
   simp only [coverageGaps, List.append_eq_nil_iff, ite_eq_left_iff, reduceCtorEq, imp_false,
     Decidable.not_not] at hgap
   obtain ⟨⟨hbase, hsub⟩, hfac⟩ := hgap
   simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at hbase
   obtain ⟨e, _, _, hbp⟩ := hbase
   have hbden := (proved_semantics σ c hc hbp).1
-  have hsub' : ∀ x ∈ r.spec.preservationAssumptions, x ∈ r.spec.approvedFor p := by
+  have hsub' : ∀ x ∈ r.spec.preservationAssumptions, x ∈ r.spec.statedFor p := by
     intro x hx
     simpa using List.all_eq_true.1 hsub x hx
-  obtain ⟨b', sc', st', hb', _, hst', hpden, _⟩ := (gate_semantic_sound σ c hc g hg r h).2.2 hm
+  obtain ⟨b', sc', st', hb', _, hst', hpden, _⟩ := (gate_semantic_sound σ c hc g hg r h).2 hm
   rw [hb] at hb'
   cases hb'
   rw [hst] at hst'
@@ -1212,7 +1143,7 @@ theorem coverage_transfer (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
   simp only [Goal.denote, genPresGoal] at hpden
   obtain ⟨pd, bb, _, sem, old, hbb, _, hpd, _, _, hsem, hold, hpres⟩ := hpden
   cases hbb
-  have hadm : ∀ i, asDenote σ.E (r.spec.approvedFor p) i →
+  have hadm : ∀ i, asDenote σ.E (r.spec.statedFor p) i →
       asDenote σ.E r.spec.preservationAssumptions i := fun i ha => asDenote_mono hsub' ha
   cases hk : p.kind with
   | post =>
@@ -1245,7 +1176,6 @@ structure ReleaseRequest where
   snapshot : Snapshot
   context : Digest
   checks : List CheckRecord
-  attestations : List Attestation
   deriving DecidableEq, Repr
 
 /-- N-16: the snapshot names each table at most once and covers every source table of the
@@ -1265,7 +1195,7 @@ theorem snapshotOk_iff (c : Checkers) (rr : ReleaseRequest) :
   unfold snapshotOk SnapshotValid
   cases c.graph rr.proof.impl.compiledArtifact <;> simp [List.all_eq_true]
 
-/-- N-16: context dependence from the approved library; unknown counts as dependent. -/
+/-- N-16: context dependence from the stated library; unknown counts as dependent. -/
 def ctxDep (c : Checkers) (a : String × Digest) : Bool :=
   match c.lib.assume a with
   | some d => d.contextDependent
@@ -1277,54 +1207,25 @@ def checkRel (c : Checkers) (rr : ReleaseRequest) (a : String × Digest) (k : Ch
 def checkPass (c : Checkers) (a : String × Digest) (k : CheckRecord) : Bool :=
   c.dataCheck k.snapshot a k.context k.result == some true
 
-def attBound (rr : ReleaseRequest) (a : Attestation) : Bool :=
-  a.subject == rr.proof.impl && a.snapshot == rr.snapshot && a.context == rr.context
-
-def residualRel (rr : ReleaseRequest) (name : String) (a : Attestation) : Bool :=
-  a.kind == .residual name && attBound rr a
-
-def orgRel (rr : ReleaseRequest) (pol : ReleasePolicy) (a : Attestation) : Bool :=
-  a.kind == .orgApproval && pol.approvers.contains a.issuer && attBound rr a
-
-def attPass (c : Checkers) (a : Attestation) : Bool := c.attestation a == some true
-
-def policyOk (c : Checkers) (rr : ReleaseRequest) : Bool :=
-  match c.policy rr.proof.spec.target with
-  | some pol =>
-    pol.residualChecks.all (fun n => confirmedBy rr.attestations (residualRel rr n) (attPass c)) &&
-    confirmedBy rr.attestations (orgRel rr pol) (attPass c)
-  | none => false
-
-def PolicyValid (c : Checkers) (rr : ReleaseRequest) : Prop :=
-  ∃ pol, c.policy rr.proof.spec.target = some pol ∧
-    (∀ n ∈ pol.residualChecks, ConfirmedBy rr.attestations (residualRel rr n) (attPass c)) ∧
-    ConfirmedBy rr.attestations (orgRel rr pol) (attPass c)
-
-theorem policyOk_iff (c : Checkers) (rr : ReleaseRequest) : policyOk c rr = true ↔ PolicyValid c rr := by
-  unfold policyOk PolicyValid
-  cases c.policy rr.proof.spec.target <;> simp [List.all_eq_true, confirmedBy_iff]
-
 def releaseGate (c : Checkers) (rr : ReleaseRequest) : Bool :=
   gate c rr.proof && snapshotOk c rr &&
-    rr.proof.spec.allAssumptions.all (fun a => confirmedBy rr.checks (checkRel c rr a) (checkPass c a)) &&
-    policyOk c rr
+    rr.proof.spec.allAssumptions.all (fun a => confirmedBy rr.checks (checkRel c rr a) (checkPass c a))
 
 structure ReleaseValid (c : Checkers) (rr : ReleaseRequest) : Prop where
   proofGate : GateValid c rr.proof
   snapshot : SnapshotValid c rr
   confirmed : ∀ a ∈ rr.proof.spec.allAssumptions,
     ConfirmedBy rr.checks (checkRel c rr a) (checkPass c a)
-  policy : PolicyValid c rr
 
 theorem releaseGate_iff (c : Checkers) (rr : ReleaseRequest) :
     releaseGate c rr = true ↔ ReleaseValid c rr := by
   simp only [releaseGate, Bool.and_eq_true, List.all_eq_true, gate_iff, confirmedBy_iff,
-    policyOk_iff, snapshotOk_iff]
+    snapshotOk_iff]
   constructor
-  · rintro ⟨⟨⟨hg, hs⟩, hc⟩, hp⟩
-    exact ⟨hg, hs, hc, hp⟩
+  · rintro ⟨⟨hg, hs⟩, hc⟩
+    exact ⟨hg, hs, hc⟩
   · intro hv
-    exact ⟨⟨⟨hv.proofGate, hv.snapshot⟩, hv.confirmed⟩, hv.policy⟩
+    exact ⟨⟨hv.proofGate, hv.snapshot⟩, hv.confirmed⟩
 
 theorem releaseGate_sound (c : Checkers) (rr : ReleaseRequest) (h : releaseGate c rr = true) :
     ReleaseValid c rr := (releaseGate_iff c rr).1 h
@@ -1336,18 +1237,11 @@ theorem releaseGate_semantic_sound (σ : Interp) (c : Checkers) (hc : CheckersSo
     (g : ReleaseRequest → Bool) (hg : ReleaseSound c g) (rr : ReleaseRequest)
     (h : g rr = true) :
     (∀ p ∈ rr.proof.spec.propositions,
-      (genGoal rr.proof.spec rr.proof.impl.version p (rr.proof.spec.approvedFor p)).denote σ.E) ∧
+      (genGoal rr.proof.spec rr.proof.impl.version p (rr.proof.spec.statedFor p)).denote σ.E) ∧
     (∀ a ∈ rr.proof.spec.allAssumptions, ∃ ctx, σ.holdsOn rr.snapshot a ctx ∧
-      (ctxDep c a = true → ctx = rr.context)) ∧
-    ∃ pol, c.policy rr.proof.spec.target = some pol ∧
-      (∀ n ∈ pol.residualChecks, ∃ att ∈ rr.attestations, att.kind = .residual n ∧
-        att.subject = rr.proof.impl ∧ att.snapshot = rr.snapshot ∧ att.context = rr.context ∧
-        σ.attested att) ∧
-      (∃ att ∈ rr.attestations, att.kind = .orgApproval ∧ att.issuer ∈ pol.approvers ∧
-        att.subject = rr.proof.impl ∧ att.snapshot = rr.snapshot ∧ att.context = rr.context ∧
-        σ.attested att) := by
+      (ctxDep c a = true → ctx = rr.context)) := by
   have hv := hg rr h
-  refine ⟨fun p hp => ?_, fun a ha => ?_, ?_⟩
+  refine ⟨fun p hp => ?_, fun a ha => ?_⟩
   · obtain ⟨⟨e, _, _, hpr⟩, _⟩ := hv.proofGate.obligations p hp
     exact (proved_semantics σ c hc hpr).1
   · obtain ⟨⟨k, _, hrel, hok⟩, _⟩ := hv.confirmed a ha
@@ -1361,16 +1255,6 @@ theorem releaseGate_semantic_sound (σ : Interp) (c : Checkers) (hc : CheckersSo
       · rw [hd] at h1
         cases h1
       · exact h1
-  · obtain ⟨pol, hpol, hres, horg⟩ := hv.policy
-    refine ⟨pol, hpol, fun n hn => ?_, ?_⟩
-    · obtain ⟨⟨att, hatt, hrel, hok⟩, _⟩ := hres n hn
-      simp only [residualRel, attBound, attPass, Bool.and_eq_true, beq_iff_eq] at hrel hok
-      exact ⟨att, hatt, hrel.1, hrel.2.1.1, hrel.2.1.2, hrel.2.2, hc.attPass _ hok⟩
-    · obtain ⟨⟨att, hatt, hrel, hok⟩, _⟩ := horg
-      simp only [orgRel, attBound, attPass, Bool.and_eq_true, beq_iff_eq,
-        List.contains_iff_mem] at hrel hok
-      exact ⟨att, hatt, hrel.1.1, hrel.1.2, hrel.2.1.1, hrel.2.1.2, hrel.2.2, hc.attPass _ hok⟩
-
 theorem conflicting_check_rejected (c : Checkers) (g : ReleaseRequest → Bool)
     (hg : ReleaseSound c g) (rr : ReleaseRequest) (a : String × Digest)
     (ha : a ∈ rr.proof.spec.allAssumptions) (k : CheckRecord) (hk : k ∈ rr.checks)
@@ -1390,27 +1274,6 @@ theorem incomplete_snapshot_rejected (c : Checkers) (g : ReleaseRequest → Bool
   rw [hgr] at hgr'
   cases hgr'
   exact hmiss (hcov s hs)
-
-theorem unattested_residual_rejected (c : Checkers) (g : ReleaseRequest → Bool)
-    (hg : ReleaseSound c g) (rr : ReleaseRequest) (pol : ReleasePolicy)
-    (hpol : c.policy rr.proof.spec.target = some pol) (n : String) (hn : n ∈ pol.residualChecks)
-    (hnone : ∀ att ∈ rr.attestations, residualRel rr n att = true → attPass c att = false) :
-    g rr ≠ true := by
-  intro h
-  obtain ⟨pol', hpol', hres, _⟩ := (hg rr h).policy
-  rw [hpol] at hpol'
-  cases hpol'
-  obtain ⟨⟨att, hatt, hrel, hok⟩, _⟩ := hres n hn
-  rw [hnone att hatt hrel] at hok
-  cases hok
-
-theorem missing_policy_rejected (c : Checkers) (g : ReleaseRequest → Bool)
-    (hg : ReleaseSound c g) (rr : ReleaseRequest) (hn : c.policy rr.proof.spec.target = none) :
-    g rr ≠ true := by
-  intro h
-  obtain ⟨pol, hpol, _⟩ := (hg rr h).policy
-  rw [hn] at hpol
-  cases hpol
 
 /-! ## CI gate selection (I-05)
 

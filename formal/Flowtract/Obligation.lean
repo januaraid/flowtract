@@ -4,16 +4,16 @@ import Flowtract.Pipeline
 # Flowtract.Obligation — shared data model and generated obligations (RV-12, RV-16, N-16)
 
 ## Shared data model and interface (RV-12)
-Approved requirement Lean and the Lean obtained from SQL speak about the **same**
+Stated requirement Lean and the Lean obtained from SQL speak about the **same**
 mathematical objects:
 * input: `Sql.Database` — named bags of rows of nullable INT64 values (`Sql.Value`);
 * output: `Sql.Table` — the bag of rows of the target table;
-* requirement library `ReqLib` (the elaborated, approved Lean files; external obligation:
+* requirement library `ReqLib` (the elaborated, stated Lean files; external obligation:
   digest ↔ elaborated definition):
   - `req st`: target table, its columns with their types, postcondition `Database → Table → Prop`;
   - `assume a`: assumption predicate `Database → Prop` and whether its truth depends on
     the execution context (N-16);
-  - `pres st`: target table, approved observation scope digest and observed columns.
+  - `pres st`: target table, stated observation scope digest and observed columns.
   - `sample d`: a stored example — an input database and an output table of the target.
 * pipeline side: `versionSem` = composed semantics (`Pipeline.dagSem`) of the closure of
   a `VersionIdentity`, resolved by the trusted resolver.
@@ -23,9 +23,9 @@ mathematical objects:
 * `post`        → `PartialCorrect (versionSem impl target) ⟨⋀ assumptions, req.post⟩`;
 * `success`     → `TotalSuccess (versionSem impl target) ⟨⋀ assumptions, _⟩` (Q-07, D04);
 * `preservation`→ `Preserves (⋀ assumptions) (versionSem baseline) obs (versionSem impl) obs`
-  where `obs` is fixed by the approved preservation statement (`pres st`), whose scope
+  where `obs` is fixed by the stated preservation statement (`pres st`), whose scope
   must equal the goal's scope. The statement digest is therefore used (RV-12).
-There are no free `post` / `requireSuccess` parameters: both come from the approved
+There are no free `post` / `requireSuccess` parameters: both come from the stated
 statement and the obligation kind.
 -/
 
@@ -48,7 +48,7 @@ structure AssumptionDef where
 structure PresDef where
   target : String
   scope : Digest
-  /-- Observed columns of the target (the approved observation projection). -/
+  /-- Observed columns of the target (the stated observation projection). -/
   columns : List Nat
 
 structure ReqLib where
@@ -60,7 +60,7 @@ structure ReqLib where
   sample : Digest → Option (Database × Table)
 
 /-- Trusted elaboration: SQL resolution, the function registry with the execution context
-(the meaning of every function call), and the approved library. The registry comes with a
+(the meaning of every function call), and the stated library. The registry comes with a
 proof of its consistency: an elaboration cannot be built on an inconsistent registry. -/
 structure Elab where
   env : Env
@@ -79,7 +79,7 @@ def versionSem (E : Elab) (v : VersionIdentity) (target : String) :
 
 def project (cols : List Nat) (r : Row) : Row := cols.map fun i => r[i]?.getD none
 
-/-- Observation fixed by an approved preservation statement. -/
+/-- Observation fixed by a stated preservation statement. -/
 def presObs (pd : PresDef) (t : Table) : Row → Nat := bagObs (t.map (project pd.columns))
 
 theorem presObs_permInv (pd : PresDef) : PermInv (presObs pd) := by
@@ -121,7 +121,7 @@ theorem denote_weaken (E : Elab) (g : Goal) (b : AssumptionSet) (h : ∀ x ∈ g
     exact ⟨pd, bb, sc, sem, old, h1, h2, h3, h4, h5, h6, h7,
       fun i ha => hp i (asDenote_mono h ha)⟩
 
-/-- RV-16: the requirement's postcondition depends only on the approved observation. -/
+/-- RV-16: the requirement's postcondition depends only on the stated observation. -/
 def Factors (rd : ReqDef) (pd : PresDef) : Prop :=
   ∀ db t t', presObs pd t = presObs pd t' → rd.post db t → rd.post db t'
 

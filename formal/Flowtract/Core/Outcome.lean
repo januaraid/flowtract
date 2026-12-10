@@ -28,8 +28,8 @@ inductive Outcome (S : Type) where
 /-- Semantics as a relation from input to permitted outcomes. -/
 abbrev Semantics (I S : Type) := I → Outcome S → Prop
 
-/-- An approved contract. `admissible` = approved assumptions `A(D,C)`,
-`post` = approved postcondition `P(D,C,O)`, `requireSuccess` = whether the approved
+/-- A stated contract. `admissible` = stated assumptions `A(D,C)`,
+`post` = stated postcondition `P(D,C,O)`, `requireSuccess` = whether the stated
 requirement additionally demands the success guarantee (D04). -/
 structure Contract (I S : Type) where
   admissible : I → Prop
@@ -108,9 +108,9 @@ theorem partialCorrect_of_noSuccess (run : Semantics I S) (c : Contract I S)
     (h : ∀ i s, ¬ run i (.success s)) : PartialCorrect run c :=
   fun i s _ hr => absurd hr (h i s)
 
-/-- Assumption weakening: a proof under weaker assumptions (a subset of the approved
-ones) is a proof under the approved assumptions. Justifies classifying a proof that uses
-only approved assumptions as PROVED (`Flowtract.Verdict`). -/
+/-- Assumption weakening: a proof under weaker assumptions (a subset of the stated
+ones) is a proof under the stated assumptions. Justifies classifying a proof that uses
+only stated assumptions as PROVED (`Flowtract.Verdict`). -/
 theorem correct_of_stronger_assumptions {run : Semantics I S} {c c' : Contract I S}
     (hadm : ∀ i, c'.admissible i → c.admissible i) (hpost : c'.post = c.post)
     (hsucc : c'.requireSuccess = c.requireSuccess) (h : Correct run c) : Correct run c' := by

@@ -12,7 +12,6 @@ import Flowtract.Verdict
 import Flowtract.Identity
 import Flowtract.Authoring
 import Flowtract.Gate
-import Flowtract.Lifecycle
 import Flowtract.TestReplacement
 import Flowtract.Delta
 import Flowtract.Repository
@@ -34,6 +33,7 @@ import Flowtract.Bundle
 import Flowtract.Html
 import Flowtract.Effects
 import Flowtract.Assist
+import Flowtract.Catalog
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
 import Flowtract.Examples.Report

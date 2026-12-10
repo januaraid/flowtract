@@ -1,59 +1,50 @@
 import Flowtract.GateRejections
 
 /-!
-# Flowtract.ReviewModel — what the reviewer is shown (REQ-01, REQ-02, REQ-03, REQ-11, D07)
+# Flowtract.ReviewModel — the mechanical view of one requirement
+(REQ-01, REQ-02, REQ-03, REQ-11, D07)
 
-The review viewer shows a **view**. This file defines the view as a function of stored
-data and proves that it is complete and faithful. Rendering (HTML, layout, wording of
-labels) is not part of the model.
+What is shown about one requirement artifact — a specification with its formalization
+record — is **derived mechanically** from that artifact and from nothing else
+(`canonicalOf`). It contains the artifact itself, with the whole source text, and indices
+over it: per proposition (kind of guarantee, statement, assumptions, source clauses,
+examples, questions, the success obligations of the same requirement with *their*
+statements and assumptions), per clause (position range in the source text, formal items,
+exclusion, questions), per assumption (source clauses), the list of what is *not
+guaranteed*, and every question with its state. Rendering (HTML, layout, wording of
+labels) is not part of the model; the catalog of a whole project is `Flowtract.Catalog`.
 
-A view has two parts, kept apart by type:
-
-* `Canonical` — **derived mechanically** from the approval subject (specification and
-  formalization record) and from nothing else. It contains the subject itself — with the
-  whole source text — and indices over it: per proposition (kind of guarantee, statement,
-  approved assumptions, source clauses, examples, questions, the success obligations of
-  the same requirement with *their* statements and assumptions), per clause (position
-  range in the source text, formal items, exclusion, questions), per assumption (source
-  clauses), the list of what is *not guaranteed*, and every question with its status.
-* `Commentary` — **explanations supplied from outside**: back-translations, reported
-  differences, review notes, each with its author. An annotation records the proposition
-  view and the definitions it was written for. It is shown with a proposition only if
-  that record equals what is shown now — statement, assumptions, source clauses and their
-  wording, examples, questions, success obligations, definitions; otherwise it is listed
-  as stale.
+There is no explanation, back-translation or review note in the view: Flowtract shows
+the formal specification, it does not interpret it. Explanations by people or by AI are
+made and kept outside Flowtract.
 
 Theorems:
-* the canonical part does not depend on the annotations (`viewOf_canonical`), and
-  determines the approval subject (`canonicalOf_inj`);
+* the view determines the artifact (`canonicalOf_inj`);
 * the indices are complete and sound (`proposition_shown`, `shown_proposition`,
   `mem_sourcesOf`, `mem_clauseView_items`, `mem_notGuaranteed_excluded`, ...); the clauses
   are shown with ranges that tile the whole source text (`clauses_shown`,
   `shown_ranges_cover_source`);
 * a success guarantee is shown as covering a postcondition only where that follows:
   same statement, assumptions included (`SuccessCovers`, `success_covered_sound`);
-* every annotation is shown exactly once, with its proposition or as stale
-  (`annotation_placed`, `shown_annotation_current`, `mem_stale`);
 * when the gate passes, what the view shows as a proposition with its assumptions is what
-  was proved, and the subject the view contains is what was approved (`shown_is_proved`,
-  `shown_is_approved`);
-* the status shown (`statusOf`) is "no blocker, approved, stored" exactly when the record
-  and approval conditions of the gate hold (`status_ready_iff`);
+  was proved (`shown_is_proved`);
+* the state of the record shown (`statusOf`) is "no blocker, stored" exactly when the
+  record condition of the gate holds (`status_ready_iff`);
 * a counterexample is shown only if it was validated against the generated goal under the
-  approved assumptions (`refutation_sound`), and every validated one is shown
+  stated assumptions (`refutation_sound`), and every validated one is shown
   (`refutation_complete`).
 
-**What this file does not establish.** That a back-translation or a review note is
-correct; that an annotation declared as written without the source text really was; that
-the text a digest stands for is displayed correctly. The first two are judgments of the
-reviewer, the third is the trust boundary of the viewer implementation.
+**What this file does not establish.** Whether a statement means what its source clause
+says, and whether the text a digest stands for is displayed correctly. The first is
+judged by the people who review the requirement; the second is the trust boundary of the
+viewer implementation.
 -/
 
 namespace Flowtract.Review
 
 open Flowtract Flowtract.Authoring
 
-/-! ## Canonical part: derived from the approval subject -/
+/-! ## The view: derived from the requirement artifact -/
 
 /-- Clauses of the record that are linked to the item. -/
 def sourcesOf (f : Formalization) (i : Item) : List Clause :=
@@ -68,17 +59,17 @@ def questionsAbout (f : Formalization) (cs : List Clause) : List Question :=
   f.questions.filter fun q => decide (∃ c ∈ cs, c.id ∈ q.clauses)
 
 /-- The success obligation `q` covers the proposition `p`: it belongs to the same
-requirement, has the **same statement**, and every assumption approved for it is approved
+requirement, has the **same statement**, and every assumption stated for it is stated
 for `p`. Then, wherever the assumptions of `p` hold, the run is guaranteed to succeed with
 an output that satisfies the statement of `p` (`success_covered_sound`). A success
 obligation with another statement or with further assumptions does not cover `p`. -/
 def SuccessCovers (s : SpecIdentity) (p q : PropSpec) : Prop :=
   q.key = (p.id, .success) ∧ q.statement = p.statement ∧
-    ∀ a ∈ s.approvedFor q, a ∈ s.approvedFor p
+    ∀ a ∈ s.statedFor q, a ∈ s.statedFor p
 
 instance (s : SpecIdentity) (p q : PropSpec) : Decidable (SuccessCovers s p q) :=
   inferInstanceAs (Decidable (q.key = (p.id, .success) ∧ q.statement = p.statement ∧
-    ∀ a ∈ s.approvedFor q, a ∈ s.approvedFor p))
+    ∀ a ∈ s.statedFor q, a ∈ s.statedFor p))
 
 /-- Some success obligation of the specification covers `p`. -/
 def SuccessCovered (s : SpecIdentity) (p : PropSpec) : Prop :=
@@ -101,7 +92,7 @@ structure PropView where
   key : String × ObligationKind
   /-- The Lean statement that is proved. -/
   statement : Digest
-  /-- The assumptions approved for it: common and proposition-specific. -/
+  /-- The assumptions stated for it: common and proposition-specific. -/
   assumptions : AssumptionSet
   /-- The clauses of the source text it formalizes. -/
   sources : List Clause
@@ -121,13 +112,13 @@ structure PropView where
 def propView (s : SpecIdentity) (f : Formalization) (p : PropSpec) : PropView :=
   { key := p.key
     statement := p.statement
-    assumptions := s.approvedFor p
+    assumptions := s.statedFor p
     sources := sourcesOf f (.proposition p.key)
     examples := f.examples.filter fun e => decide (e.proposition = p.key)
     questions := questionsAbout f (sourcesOf f (.proposition p.key))
     successObligations :=
       (s.propositions.filter fun q => decide (q.key = (p.id, .success))).map
-        fun q => ⟨q.key, q.statement, s.approvedFor q⟩
+        fun q => ⟨q.key, q.statement, s.statedFor q⟩
     successCovered := decide (SuccessCovered s p)
     hasSatisfyingExample :=
       decide (∃ e ∈ f.examples, e.proposition = p.key ∧ e.kind = .satisfies)
@@ -176,13 +167,13 @@ theorem mem_clauseView_exclusions (f : Formalization) (c : Clause) (a b : Nat) (
     exact hx
   · exact fun h => ⟨_, ⟨h, rfl⟩, rfl⟩
 
-/-- One approved assumption with its source clauses. -/
+/-- One stated assumption with its source clauses. -/
 structure AssumptionView where
   assumption : String × Digest
   sources : List Clause
   deriving DecidableEq, Repr
 
-/-- What is **not** guaranteed, as far as it follows from the approval subject. -/
+/-- What is **not** guaranteed, as far as it follows from the requirement artifact. -/
 inductive NotGuaranteed where
   /-- A clause of the source text was deliberately not formalized. -/
   | excluded (clause : Clause) (reason : Digest)
@@ -228,7 +219,7 @@ theorem mem_notGuaranteed_success (s : SpecIdentity) (f : Formalization)
 
 /-- The canonical part of a view. -/
 structure Canonical where
-  /-- The approval subject itself, in full. -/
+  /-- The requirement artifact itself, in full. -/
   spec : SpecIdentity
   record : Formalization
   propositions : List PropView
@@ -251,18 +242,18 @@ def canonicalOf (s : SpecIdentity) (f : Formalization) : Canonical :=
     questions := f.questions.map fun q => (q, q.status)
     notGuaranteed := notGuaranteed s f }
 
-/-- The canonical part determines the approval subject: two different subjects are never
+/-- The view determines the requirement artifact: two different artifacts are never
 shown alike. -/
 theorem canonicalOf_inj {s s' : SpecIdentity} {f f' : Formalization}
     (h : canonicalOf s f = canonicalOf s' f') : s = s' ∧ f = f' :=
   ⟨congrArg Canonical.spec h, congrArg Canonical.record h⟩
 
 /-- Completeness: every required proposition is shown, with its statement and exactly the
-assumptions approved for it. -/
+assumptions stated for it. -/
 theorem proposition_shown (s : SpecIdentity) (f : Formalization) (p : PropSpec)
     (hp : p ∈ s.propositions) :
     ∃ v ∈ (canonicalOf s f).propositions,
-      v.key = p.key ∧ v.statement = p.statement ∧ v.assumptions = s.approvedFor p :=
+      v.key = p.key ∧ v.statement = p.statement ∧ v.assumptions = s.statedFor p :=
   ⟨propView s f p, List.mem_map.2 ⟨p, hp, rfl⟩, rfl, rfl, rfl⟩
 
 /-- Soundness: every proposition shown is a required proposition of the specification. -/
@@ -295,7 +286,7 @@ theorem shown_ranges_cover_source {s : SpecIdentity} {deps : Digest → Option (
   obtain ⟨hsrc, hr⟩ := h.clause_range pre c post hsplit
   exact ⟨hsrc, clauseView f _, List.mem_map.2 ⟨_, hr, rfl⟩, rfl, rfl, rfl⟩
 
-/-- Every approved assumption — common, proposition-specific, of the preservation — is
+/-- Every stated assumption — common, proposition-specific, of the preservation — is
 shown. -/
 theorem assumptions_shown (s : SpecIdentity) (f : Formalization) :
     (canonicalOf s f).assumptions.map (·.assumption) = s.allAssumptions := by
@@ -318,161 +309,6 @@ theorem mem_propView_questions (s : SpecIdentity) (f : Formalization) (p : PropS
       q ∈ f.questions ∧ ∃ c ∈ sourcesOf f (.proposition p.key), c.id ∈ q.clauses := by
   simp [propView, questionsAbout]
 
-/-! ## Commentary: explanations supplied from outside -/
-
-inductive AnnotationKind where
-  /-- A restatement of the Lean statement in natural language. `sawSource` is the
-  producer's declaration whether the source text was available when writing it. -/
-  | backTranslation (sawSource : Bool)
-  /-- A reported difference between the source text and the statement. -/
-  | difference
-  | review
-  deriving DecidableEq, Repr
-
-/-- An explanation by a person, an AI or a tool. It records what it explains: the view
-of the proposition it was written for (`basis`) and the definitions shown at that time. -/
-structure Annotation where
-  author : Lifecycle.Principal
-  kind : AnnotationKind
-  /-- The proposition view the annotation was written for: statement, assumptions, source
-  clauses with their wording, examples, questions, success obligations. -/
-  basis : PropView
-  /-- The definitions shown when the annotation was written. -/
-  definitions : List Digest
-  text : Digest
-  deriving DecidableEq, Repr
-
-/-- The annotation explains what is shown now: its recorded basis **is** the present view
-of a required proposition, and the definitions shown are the recorded ones. A change of
-the statement, of an assumption, of a source clause or its wording, of the correspondence,
-of an example, of a question or its decision, of a success obligation, or of a definition
-makes the annotation no longer current. -/
-def Annotation.Current (s : SpecIdentity) (f : Formalization) (a : Annotation) : Prop :=
-  (∃ p ∈ s.propositions, propView s f p = a.basis) ∧ a.definitions = f.definitions
-
-instance (s : SpecIdentity) (f : Formalization) (a : Annotation) : Decidable (a.Current s f) :=
-  inferInstanceAs (Decidable ((∃ p ∈ s.propositions, propView s f p = a.basis) ∧
-    a.definitions = f.definitions))
-
-structure PropCommentary where
-  key : String × ObligationKind
-  annotations : List Annotation
-  /-- A back-translation declared as written without the source text is present. -/
-  independentBackTranslation : Bool
-  deriving DecidableEq, Repr
-
-def propCommentary (s : SpecIdentity) (f : Formalization) (as : List Annotation) (p : PropSpec) :
-    PropCommentary :=
-  { key := p.key
-    annotations :=
-      as.filter fun a => decide (a.basis = propView s f p ∧ a.definitions = f.definitions)
-    independentBackTranslation :=
-      decide (∃ a ∈ as, (a.basis = propView s f p ∧ a.definitions = f.definitions) ∧
-        a.kind = .backTranslation false) }
-
-structure Commentary where
-  propositions : List PropCommentary
-  /-- Annotations written for other content than what is shown. -/
-  stale : List Annotation
-  deriving DecidableEq, Repr
-
-structure View where
-  canonical : Canonical
-  commentary : Commentary
-  deriving DecidableEq, Repr
-
-def viewOf (s : SpecIdentity) (f : Formalization) (as : List Annotation) : View :=
-  { canonical := canonicalOf s f
-    commentary :=
-      { propositions := s.propositions.map (propCommentary s f as)
-        stale := as.filter fun a => decide (¬ a.Current s f) } }
-
-/-- **Annotations never change what is shown as derived from the subject**: the canonical
-part is the same for every list of annotations. -/
-theorem viewOf_canonical (s : SpecIdentity) (f : Formalization) (as : List Annotation) :
-    (viewOf s f as).canonical = canonicalOf s f := rfl
-
-/-- **An annotation is shown with a proposition only if it explains exactly what is shown.**
-Its recorded basis is the proposition view shown with it — the same statement, the same
-assumptions, the same source clauses with the same wording, the same examples, questions
-and success obligations — and the definitions shown are the recorded ones. -/
-theorem shown_annotation_current (s : SpecIdentity) (f : Formalization) (as : List Annotation)
-    (pc : PropCommentary) (hpc : pc ∈ (viewOf s f as).commentary.propositions) (a : Annotation)
-    (ha : a ∈ pc.annotations) :
-    a ∈ as ∧ a.definitions = f.definitions ∧
-      ∃ v ∈ (viewOf s f as).canonical.propositions, v.key = pc.key ∧ a.basis = v := by
-  obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hpc
-  simp only [propCommentary, List.mem_filter, decide_eq_true_eq] at ha
-  obtain ⟨hin, hb, hd⟩ := ha
-  exact ⟨hin, hd, propView s f p, List.mem_map.2 ⟨p, hp, rfl⟩, rfl, hb⟩
-
-/-- What "current" binds, component by component: a current annotation was written for
-the present statement, the present assumptions, the present source clauses (with their
-wording), the present examples, questions and success obligations of its proposition. -/
-theorem current_binds (s : SpecIdentity) (f : Formalization) (a : Annotation)
-    (h : a.Current s f) :
-    ∃ p ∈ s.propositions, a.basis.key = p.key ∧ a.basis.statement = p.statement ∧
-      a.basis.assumptions = s.approvedFor p ∧
-      a.basis.sources = sourcesOf f (.proposition p.key) ∧
-      a.basis.examples = (propView s f p).examples ∧
-      a.basis.questions = (propView s f p).questions ∧
-      a.basis.successObligations = (propView s f p).successObligations ∧
-      a.definitions = f.definitions := by
-  obtain ⟨⟨p, hp, hb⟩, hd⟩ := h
-  rw [← hb]
-  exact ⟨p, hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hd⟩
-
-theorem mem_stale (s : SpecIdentity) (f : Formalization) (as : List Annotation) (a : Annotation) :
-    a ∈ (viewOf s f as).commentary.stale ↔ a ∈ as ∧ ¬ a.Current s f := by
-  simp [viewOf]
-
-/-- **An explanation of changed content is stale.** If no required proposition is now
-shown as the annotation recorded it, or the definitions shown differ from the recorded
-ones, the annotation is listed as stale and with no proposition. -/
-theorem stale_of_change (s : SpecIdentity) (f : Formalization) (as : List Annotation)
-    (a : Annotation) (ha : a ∈ as)
-    (hch : (∀ p ∈ s.propositions, propView s f p ≠ a.basis) ∨ a.definitions ≠ f.definitions) :
-    a ∈ (viewOf s f as).commentary.stale ∧
-      ∀ pc ∈ (viewOf s f as).commentary.propositions, a ∉ pc.annotations := by
-  refine ⟨(mem_stale s f as a).2 ⟨ha, ?_⟩, fun pc hpc hin => ?_⟩
-  · rintro ⟨⟨p, hp, hb⟩, hd⟩
-    rcases hch with h | h
-    · exact h p hp hb
-    · exact h hd
-  · obtain ⟨_, hd, v, hv, _, hb⟩ := shown_annotation_current s f as pc hpc a hin
-    obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hv
-    rcases hch with h | h
-    · exact h p hp hb.symm
-    · exact h hd
-
-/-- No annotation is dropped: each one is shown with its proposition or as stale. -/
-theorem annotation_placed (s : SpecIdentity) (f : Formalization) (as : List Annotation)
-    (a : Annotation) (ha : a ∈ as) :
-    a ∈ (viewOf s f as).commentary.stale ∨
-      ∃ pc ∈ (viewOf s f as).commentary.propositions, pc.key = a.basis.key ∧
-        a ∈ pc.annotations := by
-  by_cases hc : a.Current s f
-  · obtain ⟨⟨p, hp, hb⟩, hd⟩ := id hc
-    refine Or.inr ⟨propCommentary s f as p, List.mem_map.2 ⟨p, hp, rfl⟩, ?_, ?_⟩
-    · rw [← hb]
-      rfl
-    · simp only [propCommentary, List.mem_filter, decide_eq_true_eq]
-      exact ⟨ha, hb.symm, hd⟩
-  · exact Or.inl ((mem_stale s f as a).2 ⟨ha, hc⟩)
-
-/-- The mark "independent back-translation present" is set exactly when a current
-back-translation declared as written without the source text is shown. -/
-theorem independent_iff (s : SpecIdentity) (f : Formalization) (as : List Annotation)
-    (p : PropSpec) :
-    (propCommentary s f as p).independentBackTranslation = true ↔
-      ∃ a ∈ (propCommentary s f as p).annotations, a.kind = .backTranslation false := by
-  simp only [propCommentary, decide_eq_true_eq, List.mem_filter]
-  constructor
-  · rintro ⟨a, ha, hc, hk⟩
-    exact ⟨a, ⟨ha, hc⟩, hk⟩
-  · rintro ⟨a, ⟨ha, hc⟩, hk⟩
-    exact ⟨a, ha, hc, hk⟩
-
 /-! ## The view and the gate -/
 
 /-- **What is shown is what is proved.** When the gate passes (with sound checkers), every
@@ -486,7 +322,7 @@ theorem shown_is_proved (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
       (genGoal r.spec r.impl.version p v.assumptions).denote σ.E ∧
       satDenote σ.E v.assumptions ∧ v.sources ≠ [] := by
   obtain ⟨p, hp, rfl⟩ := shown_proposition _ _ v hv
-  obtain ⟨_, hsem, _⟩ := gate_semantic_sound σ c hc g hg r h
+  obtain ⟨hsem, _⟩ := gate_semantic_sound σ c hc g hg r h
   obtain ⟨cl, hcl, hl⟩ := (hg r h).record.1.proposition_source p hp
   refine ⟨p, hp, rfl, rfl, (hsem p hp).1, (hsem p hp).2, ?_⟩
   exact List.ne_nil_of_mem ((mem_sourcesOf _ _ cl).2 ⟨hcl, hl⟩)
@@ -500,12 +336,12 @@ theorem success_covered_sound (σ : Interp) (c : Checkers) (hc : CheckersSound �
     (g : Request → Bool) (hg : GateSound c g) (r : Request) (h : g r = true) (p : PropSpec)
     (hcov : SuccessCovered r.spec p) :
     ∃ q ∈ r.spec.propositions, q.kind = .success ∧ q.statement = p.statement ∧
-      (genGoal r.spec r.impl.version q (r.spec.approvedFor p)).denote σ.E := by
+      (genGoal r.spec r.impl.version q (r.spec.statedFor p)).denote σ.E := by
   obtain ⟨q, hq, hk, hst, hsub⟩ := hcov
-  obtain ⟨_, hsem, _⟩ := gate_semantic_sound σ c hc g hg r h
+  obtain ⟨hsem, _⟩ := gate_semantic_sound σ c hc g hg r h
   refine ⟨q, hq, ?_, hst, ?_⟩
   · simpa [PropSpec.key] using (congrArg Prod.snd hk)
-  · exact denote_weaken σ.E _ (r.spec.approvedFor p) hsub (hsem q hq).1
+  · exact denote_weaken σ.E _ (r.spec.statedFor p) hsub (hsem q hq).1
 
 /-- The mark "covered by a success obligation" is shown exactly when it holds. -/
 theorem successCovered_iff (s : SpecIdentity) (f : Formalization) (p : PropSpec) :
@@ -518,7 +354,7 @@ theorem mem_successObligations (s : SpecIdentity) (f : Formalization) (p : PropS
     (v : SuccessView) :
     v ∈ (propView s f p).successObligations ↔
       ∃ q ∈ s.propositions, q.key = (p.id, .success) ∧
-        v = ⟨q.key, q.statement, s.approvedFor q⟩ := by
+        v = ⟨q.key, q.statement, s.statedFor q⟩ := by
   simp only [propView, List.mem_map, List.mem_filter, decide_eq_true_eq]
   constructor
   · rintro ⟨q, ⟨hq, hk⟩, rfl⟩
@@ -526,70 +362,30 @@ theorem mem_successObligations (s : SpecIdentity) (f : Formalization) (p : PropS
   · rintro ⟨q, hq, hk, rfl⟩
     exact ⟨q, ⟨hq, hk⟩, rfl⟩
 
-/-- **What is shown is what is approved.** When the gate passes, the human approval in the
-history is of the digest of exactly the subject the view contains. -/
-theorem shown_is_approved (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
-    (r : Request) (h : g r = true) (as : List Annotation) :
-    (lifecycleState r).approved =
-      some (c.subject (viewOf r.spec r.record as).canonical.spec
-        (viewOf r.spec r.record as).canonical.record) :=
-  (hg r h).approved.2
-
-/-! ## Status shown to the reviewer -/
-
-inductive ApprovalState where
-  | notApproved
-  /-- A human approved exactly the present subject, and nothing was edited since. -/
-  | approved
-  /-- A human approved, but not the present subject: the approval has lapsed. -/
-  | lapsed
-  deriving DecidableEq, Repr
-
-def approvalState (c : Checkers) (r : Request) : ApprovalState :=
-  match (lifecycleState r).approved with
-  | none => .notApproved
-  | some d =>
-    if d = c.subject r.spec r.record ∧ (lifecycleState r).content = c.subject r.spec r.record
-    then .approved else .lapsed
-
-theorem approvalState_approved_iff (c : Checkers) (r : Request) :
-    approvalState c r = .approved ↔ ApprovalValid c r := by
-  unfold approvalState ApprovalValid
-  cases hap : (lifecycleState r).approved with
-  | none => simp
-  | some d =>
-    simp only [Option.some.injEq]
-    split
-    · rename_i hd
-      simp [hd.1, hd.2]
-    · rename_i hd
-      simp only [reduceCtorEq, false_iff]
-      exact fun ⟨h1, h2⟩ => hd ⟨h2, h1⟩
+/-! ## State of the record -/
 
 structure Status where
   /-- Why the formalization record is not accepted. -/
   blockers : List Blocker
   /-- The record is the one stored with the requirement revision. -/
   stored : Bool
-  approval : ApprovalState
   deriving DecidableEq, Repr
 
 def statusOf (c : Checkers) (r : Request) : Status :=
   { blockers := recordBlockers c r
-    stored := c.recordStore r.spec.reqRevision r.spec.target == some r.record
-    approval := approvalState c r }
+    stored := c.recordStore r.spec.reqRevision r.spec.target == some r.record }
 
-/-- The status shows "no blocker, stored, approved" exactly when the record and approval
-conditions of the gate hold. -/
+/-- The state shows "no blocker, stored" exactly when the record condition of the gate
+holds. -/
 theorem status_ready_iff (c : Checkers) (r : Request) :
-    statusOf c r = ⟨[], true, .approved⟩ ↔ RecordValid c r ∧ ApprovalValid c r := by
-  simp only [statusOf, Status.mk.injEq, beq_iff_eq, approvalState_approved_iff, RecordValid,
-    recordBlockers, blockers_eq_nil_iff, and_assoc]
+    statusOf c r = ⟨[], true⟩ ↔ RecordValid c r := by
+  simp only [statusOf, Status.mk.injEq, beq_iff_eq, RecordValid, recordBlockers,
+    blockers_eq_nil_iff]
 
-/-- A passing gate is never shown with a blocker or without a valid approval. -/
+/-- A passing gate is never shown with a blocker. -/
 theorem gate_status (c : Checkers) (g : Request → Bool) (hg : GateSound c g) (r : Request)
-    (h : g r = true) : statusOf c r = ⟨[], true, .approved⟩ :=
-  (status_ready_iff c r).2 ⟨(hg r h).record, (hg r h).approved⟩
+    (h : g r = true) : statusOf c r = ⟨[], true⟩ :=
+  (status_ready_iff c r).2 (hg r h).record
 
 /-! ## Counterexamples (REQ-11) -/
 
@@ -617,7 +413,7 @@ inductive RefutationScope where
   | realizable
   deriving DecidableEq, Repr
 
-/-- A validated counterexample, as shown: the proposition, its statement, the approved
+/-- A validated counterexample, as shown: the proposition, its statement, the stated
 assumptions the counterexample satisfies, the stored witness, its scope, and the **target
 table** whose output violates the statement.
 
@@ -643,7 +439,7 @@ def refutationOf (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
   match e.artifact with
   | .counterexample w =>
     if e.key = p.key ∧ requirementVerdict c r p e = .refuted
-    then some ⟨p.key, p.statement, r.spec.approvedFor p, w, .formalModel, r.spec.target,
+    then some ⟨p.key, p.statement, r.spec.statedFor p, w, .formalModel, r.spec.target,
       r.impl.version.closure, .notEstablished⟩ else none
   | _ => none
 
@@ -660,15 +456,15 @@ theorem requirementVerdict_refuted {c : Checkers} {r : Request} {p : PropSpec}
     cases h
 
 /-- A counterexample is shown only if the checkers validated it: the generated goal for
-the proposition, under the approved assumptions, is false **in the formal semantics** of
+the proposition, under the stated assumptions, is false **in the formal semantics** of
 the verified version, whose closure has formal semantics. The target and the closure
 shown are those of that version. Nothing is claimed about real runs. -/
 theorem refutation_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c) (r : Request)
     (x : Refutation) (hx : x ∈ refutations c r) :
     ∃ p ∈ r.spec.propositions, x.key = p.key ∧ x.statement = p.statement ∧
-      x.assumptions = r.spec.approvedFor p ∧ x.target = r.spec.target ∧
+      x.assumptions = r.spec.statedFor p ∧ x.target = r.spec.target ∧
       x.closure = r.impl.version.closure ∧ closureStatus c r.impl.version = .supported ∧
-      ¬ (genGoal r.spec r.impl.version p (r.spec.approvedFor p)).denote σ.E := by
+      ¬ (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote σ.E := by
   simp only [refutations, List.mem_flatMap, List.mem_filterMap] at hx
   obtain ⟨p, hp, e, _, hx⟩ := hx
   unfold refutationOf at hx
@@ -688,7 +484,7 @@ theorem refutation_complete (c : Checkers) (r : Request) (p : PropSpec)
     (hk : e.key = p.key) (hv : requirementVerdict c r p e = .refuted) :
     ∃ x ∈ refutations c r, x.key = p.key ∧ x.statement = p.statement := by
   obtain ⟨w, hw, _⟩ := observeWith_refuted (requirementVerdict_refuted hv).2
-  refine ⟨⟨p.key, p.statement, r.spec.approvedFor p, w, .formalModel, r.spec.target,
+  refine ⟨⟨p.key, p.statement, r.spec.statedFor p, w, .formalModel, r.spec.target,
     r.impl.version.closure, .notEstablished⟩, ?_, rfl, rfl⟩
   simp only [refutations, List.mem_flatMap, List.mem_filterMap]
   refine ⟨p, hp, e, he, ?_⟩

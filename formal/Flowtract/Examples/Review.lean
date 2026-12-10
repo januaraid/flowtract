@@ -1,31 +1,32 @@
 import Flowtract.Examples.EndToEnd
-import Flowtract.ReviewModel
+import Flowtract.Catalog
 
 /-!
-# Flowtract.Examples.Review — what the reviewer of the example requirement is shown (F2)
+# Flowtract.Examples.Review — what the catalog shows of the example requirement
 
-The view of the requirement of `Flowtract.Examples.EndToEnd` (`mart.sales` keeps the
-amount of every order), computed by `Review.viewOf` and stated in full, so that the
-content of the review display can be read here.
+The page of the requirement of `Flowtract.Examples.EndToEnd` (`mart.sales` keeps the
+amount of every order) in the requirement catalog (`Flowtract.Catalog`), stated in full,
+so that the content of the viewer can be read here.
 
 * `source_shown`, `propositions_shown`, `clauses_shown`, `not_guaranteed_shown`,
-  `questions_shown` — the part derived from the approval subject: the whole source text;
-  the proposition with its statement, approved assumption, source clause and examples;
-  each clause with its range in the source text and with what formalizes it or why it is
-  excluded; what is not guaranteed; the question with the human decision.
-* `commentary_shown` — explanations supplied by an external AI, kept apart: an
-  independent back-translation and a reported difference are shown with the proposition;
-  a back-translation written before the assumption was approved is shown as stale,
-  although the statement it explains is unchanged.
-* `status_shown` — no blocker, stored, approved.
-* `undecided_is_blocked` — before the human decision the record is not accepted, although
-  the AI recorded a "decision" of its own.
-* `change_after_approval_lapses` — changing one exclusion reason after the approval makes
-  the approval lapse.
+  `questions_shown` — the whole source text; the proposition with its statement, stated
+  assumption, source clause and examples; each clause with its range in the source text
+  and with what formalizes it or why it is excluded; what is not guaranteed; the question
+  with its decision.
+* `structure_shown`, `parts_shown` — the logical structure read off the statement: two
+  quantified variables with their types, one premise, and an existential conclusion
+  with a conjunction and an equality; the reference that the library does not resolve
+  is listed as unresolved.
+* `without_results`, `with_report` — the proof status is "not performed" until a report
+  for this requirement revision is given; then it is the conclusion of that report.
+* `status_shown`, `undecided_is_blocked` — no blocker and stored; with an undecided
+  question the record is not accepted.
+* `comparison_shown` — compared with a set in which the assumption was not yet stated:
+  the proposition itself is unchanged and is listed as possibly affected.
 * `requirement_constrains_output` — what the violating example establishes.
 
 All of this is example data. Whether clause C1 means what `ORDERS-PRESERVED` states is
-not proved here or anywhere: it is the judgment the view is shown for.
+not proved here or anywhere: it is the judgment the catalog is shown for.
 -/
 
 namespace Flowtract.Examples.ReviewExample
@@ -36,33 +37,12 @@ open Flowtract Flowtract.Sql Flowtract.Authoring Flowtract.Review Flowtract.Exam
 -- elaborator is too low for strings of this length.
 set_option maxRecDepth 100000
 
-/-! ## Explanations supplied by an external AI -/
+def view : Canonical := canonicalOf spec recordE
 
-/-- A back-translation of the statement, declared as written without the source text:
-"the target table is, as a bag, the first column of `raw.orders`". -/
-def backTranslation : Annotation :=
-  { author := .ai "review-model", kind := .backTranslation false,
-    basis := propView spec recordE pE, definitions := recordE.definitions,
-    text := "explanation:bag-of-first-column" }
-
-/-- A reported difference: C1 says "altered", the statement compares amounts only. -/
-def difference : Annotation :=
-  { author := .ai "review-model", kind := .difference, basis := propView spec recordE pE,
-    definitions := recordE.definitions, text := "explanation:only-amount-is-compared" }
-
-/-- A back-translation written when the proposition had no approved assumption yet. The
-statement is the same; what it means under the assumption is not what was explained. -/
-def outdated : Annotation :=
-  { author := .ai "assistant", kind := .backTranslation true,
-    basis := { propView spec recordE pE with assumptions := [] },
-    definitions := recordE.definitions, text := "explanation:draft" }
-
-def view : View := viewOf spec recordE [backTranslation, difference, outdated]
-
-/-! ## Derived from the approval subject -/
+/-! ## Derived from the requirement artifact -/
 
 theorem propositions_shown :
-    view.canonical.propositions =
+    view.propositions =
       [{ key := ("ORDERS-PRESERVED", .post)
          statement := "req:mart.sales:orders-preserved"
          assumptions := [("raw.orders.amount-not-null", "assume:amount-not-null")]
@@ -82,7 +62,7 @@ theorem propositions_shown :
   decide
 
 theorem clauses_shown :
-    view.canonical.clauses =
+    view.clauses =
       [{ clause := c1, start := 0, stop := 99
          items := [.proposition ("ORDERS-PRESERVED", .post), .definition "def:first-column"]
          exclusions := [], questions := [] },
@@ -97,67 +77,138 @@ theorem clauses_shown :
 
 /-- The source text is shown whole, and it is the wording of the four clauses in order. -/
 theorem source_shown :
-    view.canonical.record.source = sourceE ∧
+    view.record.source = sourceE ∧
       sourceE = c1.text ++ (c2.text ++ (c3.text ++ c4.text)) ∧ sourceE.length = 212 := by
   decide
 
 theorem not_guaranteed_shown :
-    view.canonical.notGuaranteed =
+    view.notGuaranteed =
       [.excluded c3 "reason:currency-not-in-data", .excluded c4 "reason:decided-in-Q1",
        .successNotCovered ("ORDERS-PRESERVED", .post)] := by
   decide
 
-/-- The question is shown with the decision of the human owner, not with the answer the
-AI proposed. -/
+/-- The question is shown with its decision. -/
 theorem questions_shown :
-    view.canonical.questions =
+    view.questions =
       [(qSuccess, .resolved "decision:operational-target-not-a-requirement")] := by
   decide
 
-/-! ## Supplied from outside -/
+/-! ## The logical structure of the statement -/
 
-theorem commentary_shown :
-    view.commentary =
-      { propositions := [{ key := ("ORDERS-PRESERVED", .post)
-                           annotations := [backTranslation, difference]
-                           independentBackTranslation := true }]
-        stale := [outdated] } := by
+/-- The statement as the library gives it: Lean text and elaborated term. -/
+def stmtEntry : Catalog.Entry :=
+  { name := "ordersPreserved"
+    source := "∀ (db : Database) (t : Table), Admissible db → ∃ rows, db \"raw.orders\" = some rows ∧ Perm (firstCol rows) t"
+    term :=
+      .all "db" (.const "Database") (.all "t" (.const "Table")
+        (.imp (.app (.const "Admissible") (.var "db"))
+          (.app (.app (.const "Exists") (.const "Rows"))
+            (.lam "rows" (.const "Rows")
+              (.app (.app (.const "And")
+                (.app (.app (.app (.const "Eq") (.app (.const "Option") (.const "Rows")))
+                  (.app (.var "db") (.lit "\"raw.orders\""))) (.app (.const "some") (.var "rows"))))
+                (.app (.app (.const "Perm") (.app (.const "firstCol") (.var "rows")))
+                  (.var "t"))))))) }
+
+def firstColEntry : Catalog.Entry :=
+  { name := "firstCol", source := "def firstCol (rows : Rows) : Table := rows.map (·.take 1)",
+    term := .other "fun rows => List.map (List.take 1) rows" }
+
+def project : Catalog.Project :=
+  { artifacts := [⟨spec, recordE, "sales"⟩]
+    general := []
+    library := fun d =>
+      if d = stmt then some stmtEntry
+      else if d = "def:first-column" then some firstColEntry else none
+    deps := c.dependencies }
+
+def cat : Catalog.Catalog := Catalog.catalog project (fun _ => none) none
+
+/-- The structure of the statement: quantifiers, implication, existence, conjunction and
+equality are recognized; applications of other definitions stay applications. -/
+theorem structure_shown :
+    (Catalog.statementView project stmt).logic = some
+      (.all "db" (.ref "Database") (.all "t" (.ref "Table")
+        (.imp (.app (.ref "Admissible") (.var "db"))
+          (.ex "rows" (.ref "Rows")
+            (.and
+              (.eq (.app (.ref "Option") (.ref "Rows"))
+                (.app (.var "db") (.lit "\"raw.orders\"")) (.app (.ref "some") (.var "rows")))
+              (.app (.app (.ref "Perm") (.app (.ref "firstCol") (.var "rows"))) (.var "t"))))))) := by
   decide
 
-/-! ## Status -/
+/-- Quantified variables with their types, the premise, and the conclusion; and the
+references: `firstCol` leads to its definition, the others are not in the library of
+this example and are listed as unresolved. -/
+theorem parts_shown :
+    ((Catalog.statementView project stmt).logic.map fun n => (Catalog.telescope n).1) = some
+      [.var "db" (.ref "Database"), .var "t" (.ref "Table"),
+       .hyp (.app (.ref "Admissible") (.var "db"))] ∧
+    (Catalog.statementView project stmt).references =
+      [⟨"Database", none⟩, ⟨"Table", none⟩, ⟨"Admissible", none⟩, ⟨"Exists", none⟩,
+       ⟨"Rows", none⟩, ⟨"Rows", none⟩, ⟨"And", none⟩, ⟨"Eq", none⟩, ⟨"Option", none⟩,
+       ⟨"Rows", none⟩, ⟨"some", none⟩, ⟨"Perm", none⟩,
+       ⟨"firstCol", some "def:first-column"⟩] := by
+  decide
 
-theorem status_shown : statusOf c req = ⟨[], true, .approved⟩ := by decide
+/-! ## Results -/
 
-/-- The record before the human decision: the AI proposed an answer and also recorded a
-"decision" of its own. -/
+/-- Without a report the proof status is "not performed". -/
+theorem without_results :
+    cat.proofStatus = [("mart.sales", ("ORDERS-PRESERVED", .post), none)] ∧
+    cat.diff = none := by
+  decide
+
+/-- With the stored report of this requirement revision it is the conclusion of the
+report. -/
+theorem with_report :
+    (Catalog.catalog project
+        (fun t => if t = "mart.sales" then some (mkReport c .release rel []) else none)
+        none).proofStatus =
+      [("mart.sales", ("ORDERS-PRESERVED", .post), some .proved)] := by
+  decide
+
+/-! ## State of the record -/
+
+theorem status_shown : statusOf c req = ⟨[], true⟩ := by decide
+
+/-- The record with the question still undecided. -/
 def recordUndecided : Formalization :=
-  { recordE with
-    questions := [{ qSuccess with
-      log := [.propose (.ai "assistant") "answer:add-success-obligation",
-              .resolve (.ai "assistant") "answer:add-success-obligation"] }] }
+  { recordE with questions := [{ qSuccess with status := .open }] }
 
-/-- Before the human decision the record is not accepted: the question is reported as
-undecided, and the gate rejects. -/
+/-- With an undecided question the record is not accepted: the question is reported, the
+gate rejects, and the catalog lists it. -/
 theorem undecided_is_blocked :
     (statusOf c { req with record := recordUndecided }).blockers = [.questionNotClosed "Q1"] ∧
-      gate c { req with record := recordUndecided } = false := by
+      gate c { req with record := recordUndecided } = false ∧
+      (Catalog.catalog { project with artifacts := [⟨spec, recordUndecided, "sales"⟩] }
+        (fun _ => none) none).openQuestions.map (·.2.id) = ["Q1"] := by
   decide
 
-/-- The record with another reason for the exclusion of C3. -/
-def recordChanged : Formalization :=
-  { recordE with
-    exclusions := [⟨"C3", "reason:not-needed"⟩, ⟨"C4", "reason:decided-in-Q1"⟩] }
+/-! ## Comparison with another requirement set -/
 
-/-- A change after the approval — here one exclusion reason — makes the approval lapse. -/
-theorem change_after_approval_lapses :
-    (statusOf c { req with record := recordChanged }).approval = .lapsed ∧
-      gate c { req with record := recordChanged } = false := by
+/-- An earlier set, given by the user: the same proposition, the assumption not yet
+stated. -/
+def earlier : Catalog.Project :=
+  { project with
+    artifacts := [⟨{ spec with commonAssumptions := [], reqRevision := "req:0" },
+      recordE, "sales"⟩] }
+
+/-- The proposition is neither added nor changed nor removed; the assumption is new, and
+the proposition is listed as possibly affected. -/
+theorem comparison_shown :
+    (Catalog.catalog project (fun _ => none) (some earlier)).diff = some
+      { targetsAdded := [], targetsRemoved := []
+        targets := [{ target := "mart.sales", added := [], changed := [], removed := []
+                      assumptionsAdded := [aNN], assumptionsRemoved := []
+                      definitionsAdded := [], definitionsRemoved := []
+                      affected := [pE] }] } := by
   decide
 
 /-! ## What the violating example establishes -/
 
 /-- The accepted example `EX-DUPLICATE-LOST` shows that the requirement constrains the
-output: it does not follow from the approved assumption alone. -/
+output: it does not follow from the stated assumption alone. -/
 theorem requirement_constrains_output :
     ¬ ∀ db t, asDenote σ.E [aNN] db → post db t := by
   obtain ⟨p, hp, hk, hden⟩ := gate_examples_sound σ c c_sound (gate c) (gate_isSound c) req

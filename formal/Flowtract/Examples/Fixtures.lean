@@ -5,7 +5,7 @@ import Flowtract.Sql.CoreFns
 # Flowtract.Examples.Fixtures — a small complete world in which the gates accept
 
 A two-node pipeline `raw.orders → stg.orders → mart.sales` in the exact fragment, an
-approved library, a baseline version, a requirement repository, a release policy, and a
+stated library, a baseline version, a requirement repository, and a
 checker set `c₀` that is **proved sound** (`c₀_sound`) for the interpretation `σ₀`.
 
 Purpose: **non-vacuity** of the gate theorems. The general theorems of `Flowtract.Gate`
@@ -57,7 +57,6 @@ def E₀ : Elab := ⟨env₀, core_consistent, res₀, lib₀⟩
 def σ₀ : Interp where
   E := E₀
   holdsOn s _ _ := s = snap₀
-  attested a := a.record = "sig-ok"
   test td := if td = "t1" then some (fun _ _ => True) else none
 
 open Dependency in
@@ -80,11 +79,6 @@ def gInc₀ : Graph :=
 
 def p₁ : PropSpec := { id := "P1", kind := .post, statement := "d1", localAssumptions := [("A2", "a2")] }
 def p₂ : PropSpec := { id := "P2", kind := .post, statement := "d2", localAssumptions := [] }
-
-def addP₁ : Repository.Change :=
-  { table := "mart.sales", baseVersion := "r0", kind := .add, key := p₁.key, old := none, new := some p₁, approver := "owner" }
-def retireP₂ : Repository.Change :=
-  { table := "mart.sales", baseVersion := "r2", kind := .retire, key := p₂.key, old := some p₂, new := none, approver := "owner" }
 
 def order₀ : List String := ["stg.orders", "mart.sales"]
 def closure₀ : List (String × Digest) := [("stg.orders", "h0"), ("mart.sales", "h1")]
@@ -110,7 +104,7 @@ def spec₀ : SpecIdentity :=
     propositions := [p₁], commonAssumptions := [("A1", "a1")], observationScope := none,
     preservationStatement := none, preservationAssumptions := [] }
 
-/-- In delta mode the approved preservation assumptions contain `A1`, which is certified
+/-- In delta mode the stated preservation assumptions contain `A1`, which is certified
 to imply conformance of the input to the catalog (N-20). -/
 def specΔ : SpecIdentity :=
   { spec₀ with reqRevision := "r1", mode := .delta, baseReqRevision := some "r0", observationScope := some "scope",
@@ -154,20 +148,10 @@ def c₀ : Checkers where
     else if cm == "r2" then some ⟨[p₁, p₂], [("A1", "a1")]⟩
     else if cm == "r3" then some ⟨[p₁], [("A1", "a1")]⟩
     else none
-  reqLog b h t :=
-    if t != "mart.sales" then none
-    else if b == "r0" && h == "r1" then some [addP₁]
-    else if b == "r2" && h == "r3" then some [retireP₂]
-    else none
   baselineOf br t := if (br == "r0" || br == "r1") && t == "mart.sales" then some base₀ else none
   factors st ps := st == "d1" && ps == "ps"
   dataCheck s _ _ d := if s == snap₀ && d == "ok" then some true
     else if s != snap₀ && d == "ng" then some false else none
-  policy t := if t == "mart.sales" then some ⟨["regression-suite"], ["release-manager"]⟩ else none
-  attestation a := if a.record == "sig-ok" then some true
-    else if a.record == "sig-ng" then some false else none
-  subject s f := if s == spec₀ && f == rec₀ then "subject0"
-    else if s == specΔ && f == recΔ then "subjectΔ" else "subject-other"
   recordStore cm t :=
     if t != "mart.sales" then none
     else if cm == "r3" then some rec₀ else if cm == "r1" then some recΔ else none
@@ -259,16 +243,6 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
     have hh' : s = snap₀ := hh
     subst hh'
     simp [c₀] at h
-  attPass := by
-    intro a h
-    show a.record = "sig-ok"
-    by_cases hr : a.record = "sig-ok"
-    · exact hr
-    · simp [c₀, hr] at h
-  attFail := by
-    intro a h hh
-    have hh' : a.record = "sig-ok" := hh
-    simp [c₀, hh'] at h
   conformance := by
     intro a art h d hd db hp
     have ha : a = ("A1", "a1") := by simpa [c₀] using h
@@ -300,11 +274,10 @@ def impl₀ : ImplIdentity :=
 def ev₀ : ProofEvidence :=
   { key := p₁.key, binding := genBinding spec₀ impl₀,
     goal := genGoal spec₀ impl₀.version p₁ [("A1", "a1")],
-    artifact := .proof "π1" [("A1", "a1")], approvedSat := .witness "w", usedSat := .witness "w" }
+    artifact := .proof "π1" [("A1", "a1")], statedSat := .witness "w", usedSat := .witness "w" }
 
 def req₀ : Request :=
-  { target := "mart.sales", spec := spec₀, record := rec₀, initialContent := "subject0",
-    history := [.approve (.human "owner")], impl := impl₀,
+  { target := "mart.sales", spec := spec₀, record := rec₀, impl := impl₀,
     closureOrder := order₀, baselineClosureOrder := [], evidence := [ev₀], preservation := [],
     baselineEvidence := [] }
 
@@ -319,40 +292,33 @@ def evΔ : ProofEvidence :=
 def presΔ : PreservationEvidence :=
   { binding := genBinding specΔ implΔ,
     goal := genPresGoal specΔ implΔ.version base₀ "scope" "ps" [("A3", "a3")],
-    artifact := .proof "πp" [("A3", "a3")], approvedSat := .witness "w", usedSat := .witness "w" }
+    artifact := .proof "πp" [("A3", "a3")], statedSat := .witness "w", usedSat := .witness "w" }
 
 /-- Evidence about the baseline, produced when the baseline was verified against the
 baseline requirement revision `r0` with the tools of that time. -/
 def evBase : ProofEvidence :=
   { key := p₁.key, binding := ⟨[("lean", "4.30.0")], "r0"⟩,
     goal := genGoal specΔ base₀ p₁ [("A1", "a1")],
-    artifact := .proof "π1" [("A1", "a1")], approvedSat := .witness "w", usedSat := .witness "w" }
+    artifact := .proof "π1" [("A1", "a1")], statedSat := .witness "w", usedSat := .witness "w" }
 
 def reqΔ : Request :=
-  { req₀ with spec := specΔ, record := recΔ, initialContent := "subjectΔ", impl := implΔ,
+  { req₀ with spec := specΔ, record := recΔ, impl := implΔ,
               baselineClosureOrder := order₀, evidence := [evΔ], preservation := [presΔ],
               baselineEvidence := [evBase] }
 
 theorem reqΔ_passes : gate c₀ reqΔ = true := by decide
 
-def attRes (i : ImplIdentity) (sig : Digest) : Attestation :=
-  { kind := .residual "regression-suite", issuer := "ci", subject := i, snapshot := snap₀, context := "ctx", record := sig }
-def attOrg (i : ImplIdentity) (issuer sig : String) : Attestation :=
-  { kind := .orgApproval, issuer := issuer, subject := i, snapshot := snap₀, context := "ctx", record := sig }
-
 def chk (a : String × Digest) (ctx res : Digest) : CheckRecord := ⟨a, snap₀, ctx, res⟩
 
 def rel₀ : ReleaseRequest :=
   { proof := req₀, snapshot := snap₀, context := "ctx",
-    checks := [chk ("A1", "a1") "ctx" "ok", chk ("A2", "a2") "ctx" "ok"],
-    attestations := [attRes impl₀ "sig-ok", attOrg impl₀ "release-manager" "sig-ok"] }
+    checks := [chk ("A1", "a1") "ctx" "ok", chk ("A2", "a2") "ctx" "ok"] }
 
 theorem rel₀_passes : releaseGate c₀ rel₀ = true := by decide
 
 def relΔ : ReleaseRequest :=
   { proof := reqΔ, snapshot := snap₀, context := "ctx",
-    checks := [chk ("A1", "a1") "ctx" "ok", chk ("A2", "a2") "ctx" "ok", chk ("A3", "a3") "ctx" "ok"],
-    attestations := [attRes implΔ "sig-ok", attOrg implΔ "release-manager" "sig-ok"] }
+    checks := [chk ("A1", "a1") "ctx" "ok", chk ("A2", "a2") "ctx" "ok", chk ("A3", "a3") "ctx" "ok"] }
 
 theorem relΔ_passes : releaseGate c₀ relΔ = true := by decide
 

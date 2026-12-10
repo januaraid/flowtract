@@ -12,7 +12,7 @@ There are five classes, and they are kept apart:
 | local read | `readFile` | in the directories the invocation names |
 | local write | `writeFile` | in the output directory the invocation names, under a plain file name |
 | external communication | `network` | **never** |
-| BigQuery | `bigQueryCheck` — run the generated check query of one assumption | only by the operation `run-checks`, only for assumptions of a specification a human approved |
+| BigQuery | `bigQueryCheck` — run the generated check query of one assumption | only by the operation `run-checks`, only for assumptions the specification states |
 | BigQuery | `bigQueryWrite` — anything that changes data, tables or settings | **never** |
 | execution | `spawn` — run a checker program on an artifact | only inside a sandbox |
 
@@ -22,13 +22,13 @@ operation performs is allowed (`Permitted`). Proved about the permission:
 * **Non-destructive by default.** Without an explicitly named output directory nothing is
   written (`no_write_without_out`). No operation changes anything on BigQuery
   (`no_bigquery_write`). Only the explicit operation `run-checks` runs a query
-  (`bigquery_explicit`), and only the generated check queries of approved assumptions.
+  (`bigquery_explicit`), and only the generated check queries of stated assumptions.
 * **No external transmission.** No operation communicates with anything but BigQuery
   (`no_network`): Flowtract calls no AI and sends SQL, schemas, data and credentials
   nowhere.
 * **Untrusted input does not widen the permission.** The permission is a function of the
-  invocation — what the person or script typed — and of the assumptions of the approved
-  specification. No compiled artifact, SQL text, Lean source, proof artifact, explanation
+  invocation — what the person or script typed — and of the assumptions the selected
+  specification states. No compiled artifact, SQL text, Lean source, proof artifact, explanation
   or other product appears in it (`allowed` takes none of them). A file name derived from
   untrusted input is used only if it is a plain name (`write_confined`,
   `safeName_no_separator`).
@@ -113,17 +113,16 @@ theorem safeName_no_separator (n : String) (h : safeName n = true) :
 /-- What an invocation grants. -/
 structure Grant where
   invocation : Invocation
-  /-- The assumptions of the specification, if a human approved it; none otherwise. -/
-  approvedAssumptions : AssumptionSet
+  /-- The assumptions the selected specification states. -/
+  statedAssumptions : AssumptionSet
 
-/-- The grant of an invocation about a request: the assumptions count only if the
-specification is approved. -/
-def grantOf (c : Checkers) (inv : Invocation) (r : Request) : Grant :=
-  ⟨inv, if approvalOk c r then r.spec.allAssumptions else []⟩
+/-- The grant of an invocation about a request. -/
+def grantOf (inv : Invocation) (r : Request) : Grant :=
+  ⟨inv, r.spec.allAssumptions⟩
 
 /-- The directories an invocation names. -/
 def readRoots (inv : Invocation) : List String :=
-  [Opt.project, .requirements, .artifact, .out].filterMap inv.get
+  [Opt.project, .requirements, .artifact, .baseline, .results, .out].filterMap inv.get
 
 def runsCheckers (o : Operation) : Bool :=
   o == .check || o == .verify || o == .release
@@ -134,7 +133,7 @@ def allowed (g : Grant) : Effect → Bool
   | .writeFile dir name => g.invocation.get .out == some dir && safeName name
   | .network _ => false
   | .bigQueryCheck a =>
-    g.invocation.operation == .runChecks && g.approvedAssumptions.contains a
+    g.invocation.operation == .runChecks && g.statedAssumptions.contains a
   | .bigQueryWrite _ => false
   | .spawn _ iso => runsCheckers g.invocation.operation && iso == .sandbox
 
@@ -164,22 +163,17 @@ theorem no_write_without_out (g : Grant) (hn : g.invocation.get .out = none)
 check of an assumption of the granted set. -/
 theorem bigquery_explicit (g : Grant) (a : String × Digest)
     (h : allowed g (.bigQueryCheck a) = true) :
-    g.invocation.operation = .runChecks ∧ a ∈ g.approvedAssumptions := by
+    g.invocation.operation = .runChecks ∧ a ∈ g.statedAssumptions := by
   simpa [allowed] using h
 
-/-- A check runs only for an assumption of a specification a human approved in its
-present content. -/
-theorem bigquery_requires_approval (c : Checkers) (inv : Invocation) (r : Request)
-    (a : String × Digest) (h : allowed (grantOf c inv r) (.bigQueryCheck a) = true) :
-    inv.operation = .runChecks ∧ ApprovalValid c r ∧ a ∈ r.spec.allAssumptions := by
-  obtain ⟨hop, hm⟩ := bigquery_explicit _ a h
-  refine ⟨hop, ?_⟩
-  simp only [grantOf] at hm
-  cases hap : approvalOk c r with
-  | false => simp [hap] at hm
-  | true => exact ⟨(approvalOk_iff c r).1 hap, by simpa [hap] using hm⟩
+/-- A check runs only on the explicit operation and only for an assumption the selected
+specification states. -/
+theorem bigquery_stated (inv : Invocation) (r : Request) (a : String × Digest)
+    (h : allowed (grantOf inv r) (.bigQueryCheck a) = true) :
+    inv.operation = .runChecks ∧ a ∈ r.spec.allAssumptions :=
+  bigquery_explicit _ a h
 
-/-- Verifying, releasing, checking, describing, instructing and making the review view
+/-- Verifying, releasing, checking, describing, instructing and generating the catalog
 never touch BigQuery. -/
 theorem no_bigquery_unless_run_checks (g : Grant) (hop : g.invocation.operation ≠ .runChecks)
     (e : Effect) (he : e.cls = .bigQuery) : allowed g e = false := by
@@ -198,7 +192,8 @@ theorem spawn_sandboxed (g : Grant) (p : Program) (iso : Isolation)
 /-- Reads stay in the directories the invocation names. -/
 theorem read_confined (g : Grant) (dir name : String)
     (h : allowed g (.readFile dir name) = true) :
-    ∃ o ∈ [Opt.project, .requirements, .artifact, .out], g.invocation.get o = some dir := by
+    ∃ o ∈ [Opt.project, .requirements, .artifact, .baseline, .results, .out],
+      g.invocation.get o = some dir := by
   simp only [allowed, readRoots, List.contains_iff_mem, List.mem_filterMap] at h
   exact h
 

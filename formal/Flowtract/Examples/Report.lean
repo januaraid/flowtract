@@ -5,18 +5,18 @@ import Flowtract.Report
 # Flowtract.Examples.Report — the verification report of the end-to-end example
 
 The report of `Flowtract.Examples.EndToEnd` (`mart.sales` holds the amount of every order,
-if every order has an amount), in three situations:
+if every order has an amount), in four situations:
 
-* `released` — the release passes. One proposition is proved; the approved assumption is
+* `released` — the release passes. One proposition is proved; the stated assumption is
   confirmed on the release snapshot; the row-count test may be omitted, a test whose
   meaning is not registered remains; what is not guaranteed is listed.
 * `noDataCheck` — the same proof, but no check of the assumption on the snapshot. The
   proposition is still reported as **proved**; the assumption is reported as **not
   checked**; the release does not pass and no test may be omitted. Proof and data check
   are separate results.
-* `notApproved` — the same proof, but no human has approved the requirement. The
-  proposition is still reported as **proved**; the approval is reported as **not
-  approved**; the proof gate does not pass. Proof and approval are separate results.
+* `recordNotStored` — the same proof, but the formalization record is not the stored
+  one. The proposition is still reported as **proved**; the record aspect fails; the
+  proof gate does not pass. Proof and the state of the record are separate results.
 * `noEvidence` — no proof was presented. The proposition is reported as "no evidence" —
   not as refuted and not as unknown — and the failed gate condition is named.
 -/
@@ -49,10 +49,10 @@ theorem released_obligations :
                         provenanceCurrent := true
                         artifact := .proof "proof:orders-preserved" [aNN] }] }] := by decide
 
-/-- The approval state and the four aspects of the proof gate, each on its own. -/
+/-- The state of the record and the four aspects of the proof gate, each on its own. -/
 theorem released_aspects :
-    released.approval = ⟨[], true, .approved⟩ ∧
-    [Aspect.approval, .consistency, .provenance, .proof].map released.aspect =
+    released.recordStatus = ⟨[], true⟩ ∧
+    [Aspect.record, .consistency, .provenance, .proof].map released.aspect =
       [true, true, true, true] ∧
     released.observedViolations = [] := by decide
 
@@ -103,24 +103,25 @@ theorem proved_but_not_released :
     noDataCheck.decision = false ∧ noDataCheck.proofGate = true ∧
     noDataCheck.obligations.map (·.conclusion) = [.proved] ∧
     noDataCheck.releaseConditions =
-      [(.proofGate, true), (.snapshot, true), (.assumptionsConfirmed, false), (.policy, true)] ∧
+      [(.proofGate, true), (.snapshot, true), (.assumptionsConfirmed, false)] ∧
     noDataCheck.assumptions = [⟨aNN, false, .noCheck⟩] ∧
     noDataCheck.openAssumptions = [aNN] ∧
     noDataCheck.tests = [⟨rowCountTest, false, [.releaseGateNotPassed]⟩] ∧
     noDataCheck.remainingTests = [rowCountTest] := by decide
 
-/-! ### The same proof without approval -/
+/-! ### The same proof with a record that is not the stored one -/
 
-def notApproved : Report :=
-  mkReport c .proof { rel with proof := { req with history := [] } } []
+def recordNotStored : Report :=
+  mkReport c .proof
+    { rel with proof := { req with record := { recordE with definitions := [] } } } []
 
-theorem proved_but_not_approved :
-    notApproved.decision = false ∧
-    notApproved.obligations.map (·.conclusion) = [.proved] ∧
-    notApproved.approval = ⟨[], true, .notApproved⟩ ∧
-    [Aspect.approval, .consistency, .provenance, .proof].map notApproved.aspect =
+theorem proved_but_record_rejected :
+    recordNotStored.decision = false ∧
+    recordNotStored.obligations.map (·.conclusion) = [.proved] ∧
+    recordNotStored.recordStatus.stored = false ∧
+    [Aspect.record, .consistency, .provenance, .proof].map recordNotStored.aspect =
       [false, true, true, true] ∧
-    notApproved.failed = [.approval] := by decide
+    recordNotStored.failed = [.record] := by decide
 
 /-! ### No proof presented -/
 
@@ -131,16 +132,5 @@ theorem not_attempted :
     noEvidence.decision = false ∧ noEvidence.failed = [.obligations] ∧
     noEvidence.obligations.map (fun x => (x.conclusion, x.attempts)) = [(.noEvidence, [])] ∧
     noEvidence.refutations = [] := by decide
-
-/-! ### An explanation next to the report -/
-
-def note : ReportNote := ⟨.ai "review-model", released, "explanation:release-summary"⟩
-
-/-- The note is shown with the report it was written for, and as stale with another. -/
-theorem note_bound :
-    (present c .release rel [rowCountTest, freshnessTest] [note]).notes.length = 1 ∧
-    (present c .release { rel with checks := [] } [rowCountTest] [note]).stale.length = 1 ∧
-    (present c .release { rel with checks := [] } [rowCountTest] [note]).notes.length = 0 := by
-  decide
 
 end Flowtract.Examples.ReportExample

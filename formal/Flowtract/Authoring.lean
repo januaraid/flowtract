@@ -1,13 +1,12 @@
 import Flowtract.Obligation
-import Flowtract.Lifecycle
 
 /-!
 # Flowtract.Authoring — the formalization record of a requirement (REQ-01, REQ-02, D07)
 
 A requirement is written in natural language and formalized as Lean propositions. The
 **formalization record** (`Formalization`) is the reviewable link between the two. It is
-stored with the specification, and the pair (specification, record) is what the human
-owner approves (`Flowtract.Gate`).
+stored with the specification; the pair (specification, record) is the requirement
+artifact that people review.
 
 The record holds
 * the **source text** as a whole, as written before it was divided;
@@ -16,23 +15,24 @@ The record holds
   no part of the text disappears in the division, and every clause has a position range
   in the text (`ranges`, `Accepted.clause_range`);
 * **links** from clauses to the formal items that formalize them: required propositions,
-  approved assumptions, shown definitions, the preservation statement;
+  stated assumptions, shown definitions, the preservation statement;
 * **exclusions**: clauses that are deliberately not formalized, with a reason. What an
   excluded clause says is *not guaranteed*;
 * the **definitions** shown to the reviewer (every definition a statement depends on);
 * **examples**: stored data that satisfies a proposition, violates it, or lies outside the
-  approved assumptions, each with a checked proof of that fact;
-* **questions**: undecided or ambiguous points, with their history.
+  stated assumptions, each with a checked proof of that fact;
+* **questions**: undecided or ambiguous points, with their state.
 
 `Accepted` is the acceptance condition; `blockers` computes the reasons why a record is
 not accepted, and `blockers_eq_nil_iff` shows that the list is empty exactly for accepted
-records. Only a human closes a question (`closed_requires_human`).
+records.
 
 **What this file does not establish.** Whether a clause *means* what the proposition it is
 linked to says, whether the source text is the right requirement, and whether the text is
 divided at sensible places, are not mechanical facts. (That the division loses no text
 *is* mechanical.) The record makes
-them reviewable; an independent review and the approval of a human decide them.
+them reviewable. They are judged by people — with the review and approval process of
+their organization, outside Flowtract.
 -/
 
 namespace Flowtract.Authoring
@@ -88,7 +88,7 @@ theorem mem_ranges (pre : List Clause) (c : Clause) (post : List Clause) :
 inductive Item where
   /-- A required proposition of the specification. -/
   | proposition (key : String × ObligationKind)
-  /-- An approved assumption (common, proposition-specific or of the preservation). -/
+  /-- A stated assumption (common, proposition-specific or of the preservation). -/
   | assumption (a : String × Digest)
   /-- A definition shown to the reviewer. -/
   | definition (d : Digest)
@@ -112,7 +112,7 @@ inductive ExampleKind where
   | satisfies
   /-- Admissible input and an output that violates the proposition. -/
   | violates
-  /-- Input that violates the approved assumptions: nothing is guaranteed for it. -/
+  /-- Input that violates the stated assumptions: nothing is guaranteed for it. -/
   | outOfScope
   deriving DecidableEq, Repr
 
@@ -128,13 +128,14 @@ structure Example where
 
 /-! ## Questions (REQ-02)
 
-An undecided or ambiguous point is recorded as a question. Anyone — a person, an AI, a
-tool — may raise one, propose an answer or reopen it. Only a human closes it, by a
-decision or by withdrawing it. A proposed answer is not a decision. -/
+An undecided or ambiguous point is recorded as a question, with the clauses it is about.
+The record states whether it is open, resolved (with the decision) or withdrawn (with the
+reason). Who may decide a question, and how that is reviewed, is not Flowtract's concern:
+the record is a file under the review process of the people who own the requirement.
+Flowtract detects and shows what is undecided. -/
 
 inductive QStatus where
   | open
-  | proposed (answer : Digest)
   | resolved (decision : Digest)
   | withdrawn (reason : Digest)
   deriving DecidableEq, Repr
@@ -142,83 +143,15 @@ inductive QStatus where
 def QStatus.closed : QStatus → Bool
   | .resolved _ => true
   | .withdrawn _ => true
-  | _ => false
-
-inductive QEvent where
-  | propose (by_ : Lifecycle.Principal) (answer : Digest)
-  | resolve (by_ : Lifecycle.Principal) (decision : Digest)
-  | withdraw (by_ : Lifecycle.Principal) (reason : Digest)
-  | reopen (by_ : Lifecycle.Principal)
-  deriving DecidableEq, Repr
-
-def qStep (s : QStatus) : QEvent → QStatus
-  | .propose _ a => if s.closed then s else .proposed a
-  | .resolve p d =>
-    match p with
-    | .human _ => .resolved d
-    | _ => s
-  | .withdraw p r =>
-    match p with
-    | .human _ => .withdrawn r
-    | _ => s
-  | .reopen _ => .open
+  | .open => false
 
 structure Question where
   id : String
-  raisedBy : Lifecycle.Principal
   text : Digest
   /-- The clauses the question is about. -/
   clauses : List String
-  log : List QEvent
+  status : QStatus
   deriving DecidableEq, Repr
-
-def Question.status (q : Question) : QStatus := q.log.foldl qStep .open
-
-/-- A decision or withdrawal by a human. -/
-def IsHumanDecision : QEvent → Prop
-  | .resolve (.human _) _ => True
-  | .withdraw (.human _) _ => True
-  | _ => False
-
-theorem closed_foldl (es : List QEvent) :
-    ∀ s : QStatus, (es.foldl qStep s).closed = true →
-      s.closed = true ∨ ∃ e ∈ es, IsHumanDecision e := by
-  induction es with
-  | nil => exact fun s h => Or.inl h
-  | cons e es ih =>
-    intro s h
-    rcases ih (qStep s e) h with h' | ⟨e', he', hd⟩
-    · cases e with
-      | propose p a =>
-        simp only [qStep] at h'
-        split at h'
-        · exact Or.inl h'
-        · cases h'
-      | resolve p d =>
-        cases p with
-        | human n => exact Or.inr ⟨_, List.mem_cons_self, trivial⟩
-        | ai n => exact Or.inl h'
-        | tool n => exact Or.inl h'
-      | withdraw p r =>
-        cases p with
-        | human n => exact Or.inr ⟨_, List.mem_cons_self, trivial⟩
-        | ai n => exact Or.inl h'
-        | tool n => exact Or.inl h'
-      | reopen p => cases h'
-    · exact Or.inr ⟨e', List.mem_cons_of_mem _ he', hd⟩
-
-/-- REQ-02: a closed question was decided or withdrawn by a human. Proposals, decisions
-and withdrawals by an AI or a tool never close a question. -/
-theorem closed_requires_human (q : Question) (h : q.status.closed = true) :
-    ∃ e ∈ q.log, IsHumanDecision e := by
-  rcases closed_foldl q.log .open h with h' | h'
-  · cases h'
-  · exact h'
-
-/-- Reopening always returns a question to the undecided state. -/
-theorem reopen_opens (q : Question) (p : Lifecycle.Principal) :
-    { q with log := q.log ++ [QEvent.reopen p] }.status = .open := by
-  simp [Question.status, List.foldl_append, qStep]
 
 /-! ## The formalization record and its acceptance -/
 
@@ -306,7 +239,7 @@ structure Accepted (s : SpecIdentity) (deps : Digest → Option (List Digest))
   exclusive : ∀ c ∈ f.clauses, ¬ (f.Linked c.id ∧ f.Excluded c.id)
   /-- **No formal item without a source**: every required proposition … -/
   propositions : ∀ p ∈ s.propositions, f.Sourced (.proposition p.key)
-  /-- … every approved assumption … -/
+  /-- … every stated assumption … -/
   assumptions : ∀ a ∈ s.allAssumptions, f.Sourced (.assumption a)
   /-- … and the preservation statement come from a clause. -/
   preservation : s.preservationStatement ≠ none → f.Sourced .preservation
@@ -454,7 +387,7 @@ theorem Accepted.proposition_source {s : SpecIdentity} {deps : Digest → Option
   rw [hid, ← hi]
   exact hl
 
-/-- **No hidden assumption**: every approved assumption of an accepted record is linked
+/-- **No hidden assumption**: every stated assumption of an accepted record is linked
 from a clause of the source text. -/
 theorem Accepted.assumption_source {s : SpecIdentity} {deps : Digest → Option (List Digest)}
     {ExOk : Example → Prop} {f : Formalization} (h : Accepted s deps ExOk f) (a : String × Digest)
@@ -465,11 +398,7 @@ theorem Accepted.assumption_source {s : SpecIdentity} {deps : Digest → Option 
   rw [hid, ← hi]
   exact hl
 
-/-- Every question of an accepted record was closed by a human. -/
-theorem Accepted.question_human {s : SpecIdentity} {deps : Digest → Option (List Digest)}
-    {ExOk : Example → Prop} {f : Formalization} (h : Accepted s deps ExOk f) (q : Question)
-    (hq : q ∈ f.questions) : ∃ e ∈ q.log, IsHumanDecision e :=
-  closed_requires_human q (h.questionsClosed q hq)
+
 
 /-! ## Meaning of an example -/
 
@@ -486,7 +415,7 @@ def ExampleDenote (E : Elab) (as : AssumptionSet) (st : Digest) (k : ExampleKind
     | .violates => asDenote E as db ∧ ¬ rd.post db t
     | .outOfScope => ¬ asDenote E as db
 
-/-- A satisfying example shows that the approved assumptions are satisfiable and that the
+/-- A satisfying example shows that the stated assumptions are satisfiable and that the
 statement can hold on an admissible input: the proposition is not vacuous. -/
 theorem satisfies_nonvacuous {E : Elab} {as : AssumptionSet} {st d : Digest}
     (h : ExampleDenote E as st .satisfies d) :
@@ -494,7 +423,7 @@ theorem satisfies_nonvacuous {E : Elab} {as : AssumptionSet} {st d : Digest}
   obtain ⟨rd, db, t, hrd, _, ha, hp⟩ := h
   exact ⟨⟨db, ha⟩, rd, db, t, hrd, ha, hp⟩
 
-/-- A violating example shows that the statement does not follow from the approved
+/-- A violating example shows that the statement does not follow from the stated
 assumptions alone: the proposition constrains the output. -/
 theorem violates_nontrivial {E : Elab} {as : AssumptionSet} {st d : Digest}
     (h : ExampleDenote E as st .violates d) :

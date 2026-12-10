@@ -1351,7 +1351,7 @@ F4 の完了条件に加えるもの（案）: 指示・雛形・スキーマの
 - `sorry`・`admit`・追加の公理・`native_decide` は無い。
 - これらは形式仕様の機械検査の結果であり、仕様の意味的な妥当性の確認ではない。
 
-## 21. F4 インターフェースと作用の形式化（2026-12-10、独立レビュー待ち・未承認）
+## 21. F4 インターフェースと作用の形式化（2026-12-10、独立レビュー待ち・未承認。§22 が優先する）
 F3 再レビューの判断事項（`docs/approvals.md` の `955dd9c` の行）を受けて着手した。現行仕様 `formal/Flowtract` に直接追加した。レビュービューワー本体、Rust 製品本体、G1 以降には着手していない。コマンド名・オプション名は確定していない（名前はデータであり、契約は名前に依存しない）。
 
 ### 21.1 追加したもの
@@ -1505,3 +1505,162 @@ AI-1〜8、AC-1〜9 との対応:
 - 監査: 宣言 6,058（定理 1,828）、違反 0、必須定理の参照 734 件、Rust 証明義務 73 件（すべて open）。`leanchecker --fresh Flowtract` exit 0。nanoda は 67,642 宣言で型検査エラー 0（「Unable to print axioms」は従来どおり表示上の注記）。
 - `sorry`・`admit`・追加の公理・`native_decide` は無い。
 - これらは形式仕様の機械検査の結果であり、仕様の意味的な妥当性の確認ではない。
+
+## 22. F4 再レビュー対応と責任範囲の見直し（2026-12-10、独立レビュー待ち・未承認）
+対象はオーナー指示「F4 再レビュー対応および責任範囲の見直し」と追加指示「要件差分と履歴管理の責任分界」。§21 以前の記述と矛盾する場合は本節が優先する。現行の形式仕様（`formal/Flowtract`）を直接修正した。凍結コピー、互換用の仕様、新しい管理機構は作っていない。ビューワー本体、Rust 製品本体、G1 以降には着手していない。
+
+### 22.1 方針（オーナー決定）
+- Flowtract は形式検証と、形式仕様の機械的な可視化を担う。要件管理、承認管理、履歴管理、AI による自然言語の解釈は担わない。
+- 人間にとっての使いやすさは形式仕様の機械的な可視化（ビューワー）で、AI にとっての使いやすさは CLI の機械可読インターフェースで担保する。
+- 要件の妥当性と形式化の忠実性は人間と外部 AI がレビューする。承認・認証・権限管理は外部システムと組織の運用に委ねる。特定の AI、Git、GitHub、承認基盤に依存しない。
+- 要件の正本は現行版だけ。Flowtract は履歴を管理せず、与えられた成果物を解析・比較・検証する。
+
+### 22.2 廃止・維持・追加した機能
+**廃止（外部信頼境界へ移したのではなく、仕様から削除した）**
+| 機能 | 削除した定義・定理（主なもの） |
+|---|---|
+| 承認状態機械、承認履歴、承認の記録と失効 | `Lifecycle.lean` 全体（`LState`, `Event`, `step`, `Accepted`, `edit_invalidates`, `no_acceptance_without_human` など）、`Request.initialContent`・`history`、`lifecycleState`, `approvalOk`, `ApprovalValid`, `gateRecord`, `gate_accepted`, `accepted_requires_gate`, `unapproved_rejected`, `edited_after_approval_rejected`, `changed_after_approval_rejected`, `approval_binds_subject`, `altered_subject_rejected`, `approved_is_current`、承認対象のダイジェスト（`Checkers.subject`） |
+| 承認者の識別と権限検査、質問の決定者の権限管理 | `Lifecycle.Principal`、質問の事象列（`QEvent`, `qStep`, `Question.log`, `raisedBy`）、`closed_requires_human`, `reopen_opens`, `Accepted.question_human`, `question_without_human_decision_rejected`、変更記録の `approver` |
+| 組織ポリシーに基づく承認判定 | `ReleasePolicy`, `Attestation`, `AttestKind`, `Checkers.policy`・`attestation`, `Interp.attested`, `policyOk`, `PolicyValid`, `unattested_residual_rejected`, `missing_policy_rejected`, `PolicyRow`, `policyReport` |
+| 報告・表示上の承認状態 | `Report.approval`・`subject`・`policy`, `Aspect.approval`, `GateCondition.approval`, `ReleaseCondition.policy`, `Review.ApprovalState`, `approvalState`, `shown_is_approved`, `mkReport_approval`, `conclusion_ignores_approval` |
+| AI による逆翻訳・解説・レビュー所見の取り込み、束縛、失効判定 | `Review.Annotation`, `AnnotationKind`, `Commentary`, `View`, `viewOf`, `viewOf_canonical`, `shown_annotation_current`, `current_binds`, `mem_stale`, `stale_of_change`, `annotation_placed`, `independent_iff`、`ReportNote`, `Presented`, `present`, `present_report`, `present_notes` |
+| 逆翻訳・レビューの作業、原文を遮断する入力 | `Cli.Task.backTranslate`・`review`, `Assist.backTranslate_blind`, `source_only_if_input`, `Product.annotation`, `annotation_changes_nothing`, `submit_keeps_approval`, `approval_needs_human`, `changed_record_lapses`, `proof_keeps_approval`, `HumanItem`, `limits_stated` |
+| Flowtract 独自の変更記録（履歴の台帳） | `Repository.Change`, `ChangeKind`, `Transition`, `TransitionValid`, `Effect`, `checkTransition`, `checkTransition_iff`, `removal_requires_retire`, `foreign_record_rejected`, `ineffective_record_rejected`, `Checkers.reqLog` |
+
+**維持**
+| 機能 | 現行の定義・定理 |
+|---|---|
+| 要件原文と形式仕様の対応、網羅性 | `Authoring.Accepted`, `blockers_eq_nil_iff`, `uncovered_clause_rejected`, `source_text_lost_rejected`, `unsourced_proposition_rejected`, `unsourced_assumption_rejected`, `failed_example_rejected` |
+| 未決事項と除外条項の検出・表示 | `Question.status`（open・resolved・withdrawn）, `open_question_rejected`, `mem_blockers_questionNotClosed`, `Review.notGuaranteed`, `Catalog.openQuestions` |
+| 要件・実装・証拠・前提条件の識別と束縛 | `SpecIdentity`, `ImplIdentity`, `EvidenceBinding`, `genBinding`, `record_not_stored_rejected`, `stale_tools_rejected`, `stale_reqRevision_rejected`, `proved_evidence_bound`, `rebinding_cannot_forge`, `Bundle.select_sound` |
+| 証明のカーネル検査、証明対象の同一性 | `evidenceVerdict`, `genGoal`, `proved_goal_generated`, `substitution_rejected`, `gate_semantic_sound` |
+| 実データによる前提条件の検査、証明結果との区別 | `releaseGate`, `releaseGate_semantic_sound`, `CheckStatus`, `checkStatus_confirmed_sound`, `mkReport_assumptions` |
+| 証明の再利用の健全性 | `Bundle.select_sound`・`select_complete`、`Inheritance` |
+| 差分検証と既存要件の保存性（基準版の識別、証拠の束縛、保存性の証明） | `Mode`, `baseReqRevision`, `Checkers.baselineOf`, `preservationOk`, `gate_delta_complete`, `foreign_baseline_evidence_rejected`, `Inheritance`, `Delta` |
+
+**追加・変更**
+| 機能 | 定義・定理 |
+|---|---|
+| 要件カタログ（ビューワーの形式モデル） | `Catalog.lean`（新規）。§22.5 |
+| Lean 命題の論理構造の機械的な抽出 | `Catalog.Tm`, `Node`, `ofTm`, `toTm_ofTm`, `ofTm_injective`, `telescope`, `close_telescope` |
+| 2 つの要件成果物の比較 | `Repository.added`・`changed`・`removed`・`deltaEntries`, `new_classified`, `old_classified`, `Catalog.diff`, `unlisted_same_basis` |
+| 既存要件の追加・変更の作業 | `Cli.Task.amend`, `Assist.taskInputs`（原文・現行の命題・現行の記録を渡す）, `Directive.keepUnchangedRequirements` |
+| カタログ生成の操作 | `Cli.Operation.docs`（必須: `--requirements`, `--out`。任意: `--project`, `--framework`, `--baseline`, `--results`）。名称は未確定 |
+| 機械可読な修正情報 | `Assist.Diagnostic`（満たさないゲート条件、記録の不備、来歴の不一致、判定）, `Diagnostic.needsDecision`, `diagnose_nil_iff`, `open_question_reported` |
+
+### 22.3 ゲートの意味
+- 証明ゲート: 仕様の整形式、対象の一致、命題集合の非空、命題化の記録（受理できて、要件の版に保存されたものと一致）、証拠の来歴、版と閉包、対応範囲、要件集合、型、証明、保存性、カタログ適合。
+- リリースゲート: 証明ゲート、snapshot の識別、仕様が明示する全前提のデータ検査。
+- 合格は「Flowtract が判定できる技術的条件が成り立つ」ことだけを意味する。要件の妥当性、形式化の忠実性、誰かがレビュー・承認したこと、組織がリリースを決めたことは意味しない。報告にもそれらを表す欄は無い（`Gate.lean`・`Report.lean` の冒頭に明記）。
+- 語の変更: 「承認済み前提（approved assumptions）」は「仕様が明示する前提（stated assumptions）」に改名した（`statedFor`, `withinStated`, `statedSat`, `unstated_assumption_not_proved` など）。意味は変えていない: 証明が使える前提は仕様に書かれたものだけ、という条件は従来どおり。
+
+### 22.4 前回 F4 レビュー指摘への対応状況
+前回の F4 レビューの指摘一覧そのものは、本作業の入力として受け取っていない。受け取ったのは今回の指示文と、その中で言及された F4-RV-03（CLI の承認機能）だけである。したがって、個々の指摘番号との対応表は作成できない。
+| 事項 | 対応 |
+|---|---|
+| F4-RV-03（CLI の承認機能） | 承認機能そのものを廃止した。CLI に承認・署名・レビュー記録の操作は無い（`Cli.lean` 冒頭に明記）。U-21-8（承認と質問の決定を行う操作）は不要になった |
+| 今回の指示と矛盾する過去の指摘 | 指示のとおり今回の方針を優先した |
+| その他の F4 指摘 | 内容が不明のため個別には未対応。指摘一覧を受け取れば対応する |
+
+### 22.5 ビューワー（要件カタログ）: 確定した要件と形式モデル
+実装はしていない。製品要件と形式仕様の整理まで。
+| 要件 | 形式モデル | 保証 |
+|---|---|---|
+| CLI から HTML を生成、サーバー不要、AI 不要、決定論的 | `Cli.Operation.docs`, `Catalog.catalog`（入力の関数） | 作用は `Effects` の許可の範囲（通信なし、BigQuery なし、書き込みは出力先だけ） |
+| 証明未実施でも生成できる | `ResultView.notPerformed` | `catalog_without_results`: 要件の表示は検証結果に依存しない。報告が無ければ全結果が「未実施」 |
+| 全要件の一覧、対象テーブル・機能・要件 ID から個別要件へ | `Catalog.pages`, `Page.group`, `Catalog.propositions` | `page_of_artifact`, `lists_complete` |
+| 個別要件の表示（原文、条項、命題、保証の種類、前提、対応、除外と理由、未決事項、例、保証対象外） | `Page.view`（`Review.Canonical`） | 既存の `proposition_shown`, `clauses_shown`, `source_shown` など |
+| Lean 命題の原文と論理構造、量化変数と型・前提・結論、参照定義、依存関係 | `StatementView`, `ofTm`, `telescope`, `RefView` | `statementView_faithful`, `toTm_ofTm`, `close_telescope`, `mem_references`, `resolve_sound` |
+| 存在しない情報を推測しない | `Option`（原文・構造・依存）, `ResultView` | `statementView_unavailable`, `no_result_without_report` |
+| 表示できない構造を隠さない、意味を変える簡略化をしない | `Node.app`, `Node.verbatim` | `toTm_ofTm`（構造から元の式を復元できる）, `ofTm_injective` |
+| 証明結果、前提検査結果 | `ResultView.conclusion`・`check` | `current_identified`: 対象と要件の版が一致する報告だけを結果として示す |
+| 全体表示（命題、前提条件、定義、依存関係、証明状況、未決事項、除外条項の一覧） | `Catalog.propositions`・`assumptions`・`definitions`・`dependencies`・`proofStatus`・`openQuestions`・`notGuaranteed` | `lists_complete` |
+| 識別情報の表示、承認操作なし | `Page.view.spec`（対象、要件の版）と記録の全体 | `page_of_artifact`, `canonicalOf_inj` |
+| Flowtract 自身の形式仕様も同じビューワーで | `GeneralItem`（最終テーブルに関するものではない要件）, 同じ `StatementView` | 命題構造の抽出は対象を選ばない。詳細は未解決（U-22-2） |
+| HTML へ置く文字列 | `Html.escape` | 既存の `escape_no_markup`, `unescape_escape` |
+
+**要件差分と履歴管理の責任分界（追加指示）**
+| 要件 | 形式モデル | 保証 |
+|---|---|---|
+| 正本は現行版だけ。履歴・旧版・台帳・スナップショットの蓄積を持たない | `Repository.lean` から変更記録を削除。`Checkers.reqLog` を削除 | — |
+| 利用者が指定した 2 つの要件成果物の比較 | `Catalog.diff old new` | `diff_covers_new`, `diff_covers_removed` |
+| 比較対象を指定したときだけ表示 | `catalog … (baseline : Option Project)`, `Cli.Opt.baseline` | `catalog_without_baseline` |
+| Git 連携は必須にしない | 比較対象はディレクトリ（`--baseline`）。Git の操作は仕様に無い | — |
+| 追加・変更・削除、前提条件の変更、参照定義の変更、影響の可能性がある命題 | `TargetDiff`（`added`, `changed`, `removed`, `assumptionsAdded/Removed`, `definitionsAdded/Removed`, `affected`） | `Repository.new_classified`, `old_classified`, `removed_listed`, `unlisted_same_basis` |
+| 依存関係上の変更の検出と、意味的な非等価性の証明の区別 | `affected` は依存の差だけで決まる。等価・非等価を表す欄は無い | `unlisted_same_basis`: どの一覧にも無い命題は、命題本文・明示する前提・それぞれの依存が両方で同じ（意味の同値性の主張ではない） |
+| 差分表示と DELTA・EQUIVALENCE の形式検証は別の機能 | 表示は `Catalog.diff`。検証は `Gate`（`modeReqOk`, `preservationOk`）と `Inheritance`。基準版の識別（`baseReqRevision`, `baselineOf`）、証拠の束縛、保存性の証明は維持 | `gate_delta_complete`, `foreign_baseline_evidence_rejected` ほか |
+
+DELTA モードの必須命題集合は、基準版の要件集合と現行の要件集合の比較（`Repository.deltaEntries base head`）から求めるように改めた。以前は Flowtract が保持する変更記録から導出していた。両方の要件集合は版の識別子で指定され、どこに保存されているかは Flowtract の関知するところではない（`Checkers.reqStore` は信頼済みの読み取り）。
+
+### 22.6 ビューワーの未解決事項
+| 番号 | 事項 | 現状 | 対応（案） |
+|---|---|---|---|
+| U-22-1 | 式の抽出器 | `Tm` は Lean の式を簡略化した構造。検査済みの式から `Tm` を作る抽出器の忠実性は形式化していない（外部信頼境界）。束縛変数は名前で持ち、名前の衝突の扱いは未定義 | ビューワーフェーズで抽出器の仕様と証明義務を定める（V-1〜V-5 の続き） |
+| U-22-2 | Flowtract 自身の形式仕様の表示 | `GeneralItem`（要件 ID、文面、命題の一覧）を置いただけ。`Traceability` の対応表からの生成、定理の証明状況（カーネル検査済みかどうか）の表示は未定義 | ビューワーフェーズ |
+| U-22-3 | 認識する論理定数 | `Not`, `And`, `Or`, `Iff`, `Exists`, `Eq`, `Ne`, `LT.lt`, `LE.le`, `GT.gt`, `GE.ge`, `ite` に限る。`match`、`let`、構造体の射影、`decide`、型クラスのインスタンスなどは、関数適用またはそのままの文字列として表示する | 必要に応じて構成子を追加（復元の定理を保つ） |
+| U-22-4 | 検索・絞り込み、HTML の描画 | 一覧は定義したが、検索と絞り込みの動作、HTML の構造、リンクの形は未定義 | ビューワーフェーズ。描画は `Html.escape` を通す |
+| U-22-5 | 機能（`group`）の出所 | 要件成果物に機能名を 1 つ持たせた。どこに書くか（ディレクトリ構成か、記録の項目か）は未定義 | 要件成果物のファイル形式を決める段階 |
+| U-22-6 | 参照定義の変更の粒度 | 記録が示す定義のダイジェストの差と、命題・前提の依存の差で検出する。依存は信頼済みの読み取り（`deps`）が返す一覧で、推移的な依存を含むかどうかは読み取り側の契約として未定義 | 抽出器の仕様で定める |
+| U-22-7 | 差分での対象テーブルの対応付け | 対象テーブル名の一致で対応付ける。改名は「削除と追加」として表示される | 現状維持の可否を判断 |
+| U-22-8 | 複数の報告 | 対象テーブルごとに報告は高々 1 つ。証明ゲートとリリースゲートの報告を並べて示すことは未定義 | ビューワーフェーズ |
+| U-22-9 | 操作名とオプション名 | `docs`, `--baseline`, `--results` は仮の名前 | オーナー判断 |
+
+### 22.7 要件文書と形式仕様の変更内容
+- `docs/requirements.md`: 末尾に「責任範囲の見直し（2026-12-10、オーナー決定）」を追加。REQ 表の本文は書き換えていない（版改訂時に反映）。
+- `docs/requirements-v0.5-proposal.md` §28: 取り下げる案、置き換える文言案（REQ-03・04・17・43・16e・AI-02・04・07。番号は仮）、維持する案、承認時の確認点。
+- `CLAUDE.md`: 「Scope of responsibility」「Viewer: requirement catalog」を追加し、「AI boundary」の逆翻訳・レビューの記述と「Review viewer」を現行方針に合わせた。
+- 形式仕様: 削除 `Lifecycle.lean`。新規 `Catalog.lean`。全面改訂 `Repository.lean`, `Assist.lean`。改訂 `Gate.lean`, `GateRejections.lean`, `Authoring.lean`, `ReviewModel.lean`, `Report.lean`, `Cli.lean`, `Effects.lean`, `Bundle.lean`, `Obligations.lean`, `Traceability.lean`, `TrustBoundary.lean`, `Identity.lean`, `Verdict.lean`, 例 4 件。その他のファイルは approved→stated の改名とコメントだけ。
+- 要件対応表: REQ-04 は「識別と束縛」の定理だけを残して P。REQ-02・03・16・17・19・20・29・43 の参照を現行の定理に置き換えた。指摘の項目から G-3（承認とゲートの接続）、F2-7・F2-RV-02（説明の分離と失効）、F3-10（報告の説明）を削除し、F4-10〜12（カタログ、論理構造、比較）を追加した。
+- Rust 証明義務: 削除 10 件（OBL-LIFE-001〜004、OBL-REQ-002、OBL-REL-003、OBL-GATE-006、OBL-AUTH-001、OBL-VIEW-002、OBL-REPORT-002）。変更 2 件（OBL-REQ-003 は 2 つの要件集合の比較、OBL-EFFECT-003 は検査器を引数に取らない）。追加 4 件（OBL-CAT-001 論理構造、002 命題の表示、003 カタログ、004 比較）。系として `structure_refines`, `catalog_refines` を追加。
+
+### 22.8 主要な保証と定理
+| 保証 | 定理 |
+|---|---|
+| 合格した証明ゲートは、生成した証明対象が仕様の明示する前提の下で成り立つことを意味する（承認を除いた以外は従来どおり） | `gate_semantic_sound`, `releaseGate_semantic_sound` |
+| 証明対象は差し替えられない。証明の提出は仕様・記録・実装の識別を変えない | `proved_goal_generated`, `substitution_rejected`, `Assist.proof_keeps_requirement` |
+| 要件の原文は失われず、全条項が形式化または除外される | `Authoring.Accepted.clause_range`, `uncovered_clause_rejected`, `source_text_lost_rejected` |
+| 証拠は今回の工具と要件の版に束縛される | `stale_tools_rejected`, `stale_reqRevision_rejected`, `proved_evidence_bound` |
+| 既存要件は差分検証で落ちない | `gate_delta_complete`, `Repository.changed_in_delta`, `Inheritance` の定理 |
+| AI の成果物はゲートと同じ条件で検査される | `Assist.diagnose_nil_iff`, `exit_check` |
+| カタログは要件成果物を漏れなく、そのまま示す | `page_of_artifact`, `lists_complete`, `statementView_faithful` |
+| 論理構造の表示は式の情報を失わない | `toTm_ofTm`, `ofTm_injective`, `close_telescope` |
+| 無い情報は「無い」と示す | `statementView_unavailable`, `no_result_without_report`, `catalog_without_results` |
+| 比較は与えられた 2 つの集合についてだけ行い、一覧に無い命題は根拠が同じ | `catalog_without_baseline`, `unlisted_same_basis`, `removed_listed` |
+
+### 22.9 廃止前後の規模
+| 項目 | 廃止前（`f3fb8e3`） | 現在 |
+|---|---|---|
+| Lean モジュール（`Flowtract.lean` を含むファイル数） | 45 | 45（`Lifecycle` を削除、`Catalog` を追加） |
+| 宣言 | 6,058 | 6,025 |
+| 定理 | 1,828 | 1,855（監査が数える定理。自動生成される等式補題を含む） |
+| 必須定理の参照 | 734 | 731 |
+| Rust 証明義務 | 73 | 67 |
+| nanoda が検査した宣言 | 67,642 | 67,561 |
+
+### 22.10 オーナーが決定した事項と、引き続きレビューが必要な事項
+**オーナーが決定した事項（今回の指示）**: 責任範囲（§22.1）。承認管理と AI 翻訳・説明機能の廃止。ビューワーを要件カタログとすること。差分は指定した 2 つの成果物の比較とし、履歴を持たないこと。Git 連携を必須にしないこと。差分表示と DELTA・EQUIVALENCE の検証を別の機能とすること。
+
+**実装者（AI）が判断し、レビューが必要な事項**
+1. リリースポリシーと証明書（`Attestation`）の機構を、残余検査（運用上の検査の証明書）を含めて全部削除したこと。残余検査は「組織ポリシーに基づく判定」の一部として扱った。残余検査だけを技術的条件として残す設計もありうる。
+2. 未決の質問を、引き続き証明ゲートの条件（記録の受理条件）としたこと。「未決事項の検出・表示」を維持する指示に沿うが、表示だけにして合格を止めない設計もありうる。質問の決定は、記録上の状態（open・resolved・withdrawn）として持つだけで、誰が決めたかは扱わない。
+3. 「承認済み前提」を「明示された前提（stated）」に改名したこと（意味は不変）。
+4. 承認対象のダイジェストを削除し、要件成果物の同一性を「要件の版に保存された仕様・記録との一致」（`reqStore`, `recordStore`）と証拠の束縛で保つこと。
+5. DELTA モードの必須命題集合を、変更記録ではなく基準版と現行の要件集合の比較から求めること。これに伴い「要件の削除には明示的な廃止記録が必要」という検査（旧 RV-04 の `removal_requires_retire`）は無くなり、削除は比較で表示されるだけになった。削除を許すかどうかは Flowtract の外のレビューで決まる。
+6. 作業の種類を formalize・amend・prove・repair の 4 つにしたこと。成果物の種類を「要件（仕様と記録）」と「証明」の 2 つにしたこと。
+7. カタログの形式モデルの範囲（§22.5）と未解決事項（§22.6）。特に `Tm` の構成子、認識する論理定数、`GeneralItem` の扱い。
+8. 要件文言の改訂案（`requirements-v0.5-proposal.md` §28）。
+
+**人間にしか判断できないこと**
+- 個々の要件が正しい要件か、Lean 命題が原文に忠実か。カタログはそのための表示であり、判断はしない。
+- 論理構造の表示が、レビューする人にとって読みやすく誤解を生まないか（描画はビューワーフェーズ）。
+- 責任範囲の境界が組織の運用に合うか（承認と権限を外部システムで確実に行えるか）。
+- 残余検査、未決の質問、要件の削除の扱い（上の 1・2・5）。
+
+### 22.11 検証結果
+- `bash formal/scripts/verify.sh phase`: exit 0。形式仕様の完成後に 1 回だけ実行し、出力を最初から保存した（`evidence/verify-phase.txt`）。開発中は増分ビルド（`lake build`）と変更ファイルの検査だけを使った。コミット前検証は別には実行していない（同じ成果物に同じ検査を繰り返さない）。検証の実行後に変更したのは文書だけである。
+- 監査: 宣言 6,025（定理 1,855）、違反 0、必須定理の参照 731 件、Rust 証明義務 67 件（すべて open）。`leanchecker --fresh Flowtract` exit 0。nanoda は 67,561 宣言で型検査エラー 0（「Unable to print axioms」は従来どおり表示上の注記）。
+- 要件の判定: C 15、P 29、D 0、U 0（廃止前と同じ内訳。REQ-04 は承認を除いた「識別と束縛」の部分で P）。
+- 定理の数について: 監査が数える「定理」には、定義から自動生成される等式補題が含まれる。ソースに書いた `theorem` は 599 件から 578 件になった。
+- `sorry`・`admit`・追加の公理・`native_decide` は無い。回帰用の例は追加していない（例は、カタログの表示内容を読めるようにするものと非空虚性の確認に限る）。
+- これらは形式仕様の機械検査の結果であり、仕様の意味的な妥当性の確認ではない。
+

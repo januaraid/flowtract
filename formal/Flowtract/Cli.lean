@@ -20,6 +20,8 @@ change without changing the contract.
   "closest match".
 * The requirement repository may be the project itself or another directory
   (`Invocation.requirementsRoot`); nothing requires either to be a Git repository.
+* There is no operation that approves, signs off or records a review: approval and
+  access control belong to the systems an organization already uses.
 * `Outcome` is what an operation produces; `exitCode` maps it to the process exit code:
   0 only for a passed gate or a delivered answer, and different codes for "the gate did
   not pass", "the input was not usable" and "the invocation was wrong"
@@ -51,13 +53,11 @@ inductive Format where
 
 /-- The kinds of work an external AI does with Flowtract (see `Flowtract.Assist`). -/
 inductive Task where
-  /-- Turn natural-language requirements into Lean propositions and a formalization
+  /-- Turn a natural-language requirement into Lean propositions and a formalization
   record. -/
   | formalize
-  /-- Translate Lean propositions back into natural language. -/
-  | backTranslate
-  /-- Review requirements and propositions independently. -/
-  | review
+  /-- Add to, change or retire parts of an existing requirement. -/
+  | amend
   /-- Produce a proof. -/
   | prove
   /-- Check a product and correct it from the reported errors. -/
@@ -70,22 +70,22 @@ inductive Operation where
   /-- Give the work package of a task: instruction, inputs, definitions, schema,
   destination, check. -/
   | instruct
-  /-- Check a product (formalization record, explanation, proof) without deciding a
-  gate. -/
+  /-- Check a product (requirement, proof) without deciding a gate. -/
   | check
   /-- Decide the proof gate and report. -/
   | verify
   /-- Decide the release gate and report. -/
   | release
-  /-- Produce the review view. -/
-  | review
+  /-- Generate the requirement catalog of the project as self-contained HTML
+  (`Flowtract.Catalog`). Needs no proof and no AI. -/
+  | docs
   /-- Run the generated check queries on BigQuery. The only operation that touches
   BigQuery; never run implicitly. -/
   | runChecks
   deriving DecidableEq, Repr
 
 def Operation.all : List Operation :=
-  [.describe, .instruct, .check, .verify, .release, .review, .runChecks]
+  [.describe, .instruct, .check, .verify, .release, .docs, .runChecks]
 
 theorem Operation.mem_all (o : Operation) : o ∈ Operation.all := by
   cases o <;> simp [Operation.all]
@@ -96,7 +96,7 @@ def Operation.name : Operation → String
   | .check => "check"
   | .verify => "verify"
   | .release => "release"
-  | .review => "review"
+  | .docs => "docs"
   | .runChecks => "run-checks"
 
 inductive Opt where
@@ -106,7 +106,7 @@ inductive Opt where
   /-- Directory of the requirement repository; the project itself if absent. -/
   | requirements
   | target
-  /-- Identifier of the approved requirement revision. -/
+  /-- Identifier of the stated requirement revision. -/
   | revision
   | snapshot
   | context
@@ -114,13 +114,17 @@ inductive Opt where
   /-- The product to check. -/
   | artifact
   | format
+  /-- Directory of the requirement artifacts to compare with (difference view). -/
+  | baseline
+  /-- Directory with stored verification reports and evidence to show. -/
+  | results
   /-- Directory the operation may write to. -/
   | out
   deriving DecidableEq, Repr
 
 def Opt.all : List Opt :=
   [.framework, .project, .requirements, .target, .revision, .snapshot, .context, .task,
-   .artifact, .format, .out]
+   .artifact, .format, .baseline, .results, .out]
 
 theorem Opt.mem_all (o : Opt) : o ∈ Opt.all := by
   cases o <;> simp [Opt.all]
@@ -136,6 +140,8 @@ def Opt.name : Opt → String
   | .task => "task"
   | .artifact => "artifact"
   | .format => "format"
+  | .baseline => "baseline"
+  | .results => "results"
   | .out => "out"
 
 theorem Operation.name_inj (a b : Operation) (h : a.name = b.name) : a = b := by
@@ -154,7 +160,7 @@ def Operation.required : Operation → List Opt
   | .check => [.task, .artifact] ++ pipelineOpts
   | .verify => pipelineOpts
   | .release => pipelineOpts ++ [.snapshot, .context]
-  | .review => pipelineOpts ++ [.out]
+  | .docs => [.requirements, .out]
   | .runChecks => pipelineOpts ++ [.snapshot, .context, .out]
 
 /-- Options that may be given in addition. -/
@@ -164,7 +170,7 @@ def Operation.optional : Operation → List Opt
   | .check => [.requirements, .format]
   | .verify => [.requirements, .format, .out]
   | .release => [.requirements, .format, .out]
-  | .review => [.requirements, .format]
+  | .docs => [.project, .framework, .baseline, .results]
   | .runChecks => [.requirements, .format]
 
 def Operation.allowed (o : Operation) : List Opt := o.required ++ o.optional
@@ -227,8 +233,7 @@ def parseFormat (v : String) : Option Format :=
 
 def parseTask (v : String) : Option Task :=
   if v = "formalize" then some .formalize
-  else if v = "back-translate" then some .backTranslate
-  else if v = "review" then some .review
+  else if v = "amend" then some .amend
   else if v = "prove" then some .prove
   else if v = "repair" then some .repair
   else none
@@ -459,7 +464,7 @@ inductive Outcome where
   | decided (report : Report)
   /-- A product was checked: the diagnostics found (none = acceptable). -/
   | checked (problems : Nat)
-  /-- An answer was delivered (description, work package, review view, check results). -/
+  /-- An answer was delivered (description, work package, catalog, check results). -/
   | delivered
 
 def exitCode : Outcome → Nat

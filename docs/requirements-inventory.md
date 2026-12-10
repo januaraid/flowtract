@@ -3,6 +3,9 @@
 対象: `docs/requirements.md` の REQ-01〜44、`docs/requirements-v0.5-proposal.md` の追加・改訂要件、D01〜D07、RV-01〜16 と採用済み方針。
 本書は棚卸しと補完**方針**の報告であり、Lean の補完・要件の変更・ビューワー・Rust 製品本体はまだ実施していない。
 
+
+> **2026-12-10 追記（責任範囲の見直し）**: オーナー決定により、承認管理（REQ-04 の承認、G-3、G-7 の変更記録の承認）、AI による説明の取り込み、Flowtract 独自の変更記録は廃止した。本書の該当箇所（`Lifecycle`, `Approval`, `Change.approver`, `checkTransition`, `Attestation`, `ReleasePolicy`, `Annotation` に関する記述）は当時の棚卸しの記録であり、現行仕様には存在しない。現行の対応は `formal/Flowtract/Traceability.lean` と `docs/completion-plan.md` §22 を参照。
+
 ## 0. 判定基準
 定義が存在するだけでは完了と判定しない。各要件を次の5段階で判定した。
 | 判定 | 意味 |

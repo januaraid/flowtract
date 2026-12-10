@@ -2,7 +2,6 @@ import Flowtract.GateRejections
 import Flowtract.Pipeline
 import Flowtract.Sql.Lowering
 import Flowtract.Sql.Exact
-import Flowtract.Lifecycle
 import Flowtract.Assumption
 import Flowtract.Inheritance
 import Flowtract.TestOmission
@@ -12,6 +11,7 @@ import Flowtract.Adapter
 import Flowtract.Bundle
 import Flowtract.Html
 import Flowtract.Assist
+import Flowtract.Catalog
 
 /-!
 # Flowtract.Obligations — proof obligations of the Rust implementation
@@ -59,7 +59,6 @@ namespace Stmt
 def ASSUME_001 (f : Assumption.Assumption → Query) : Prop :=
   ∀ a, f a = Assumption.Assumption.checkQuery a
 def VERDICT_004 (f : Observation → Bool) : Prop := ∀ o, f o = kernelChecked o
-def LIFE_002 (f : Lifecycle.LState → Bool) : Prop := ∀ s, f s = decide (Lifecycle.Accepted s)
 def GATE_001 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = gate c r
 def GATE_002 (f : Checkers → ReleaseRequest → Bool) : Prop := ∀ c r, f c r = releaseGate c r
 def GATE_003 (f : Checkers → GateSelection → ReleaseRequest → Bool) : Prop :=
@@ -82,11 +81,8 @@ def DAG_002 (f : Dependency.Graph → List String → Option (List (String × St
 def DAG_003 (f : Checkers → String → VersionIdentity → List String → Bool) : Prop :=
   ∀ c t v o, f c t v o = versionOk c t v o
 def REQ_001 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = requirementsOk c r
-def REQ_002 (f : Repository.Transition → Bool) : Prop := ∀ t, f t = Repository.checkTransition t
-def REQ_003 (f : List Repository.Change → List PropSpec) : Prop :=
-  ∀ cs, f cs = Repository.deltaEntries cs
-def LIFE_001 (f : Lifecycle.LState → Lifecycle.Event → Lifecycle.LState) : Prop :=
-  ∀ s e, f s e = Lifecycle.step s e
+def REQ_003 (f : List PropSpec → List PropSpec → List PropSpec) : Prop :=
+  ∀ old new, f old new = Repository.deltaEntries old new
 def SQL_001 (f : Registry → Query → Option IR.Plan) : Prop := ∀ g q, f g q = lowerQ g q
 def SQL_002 (f : Registry → List (String × Query) → Option (List (String × IR.Plan))) : Prop :=
   ∀ g n, f g n = Pipeline.lowerDag g n
@@ -128,17 +124,13 @@ def DELTA_001 (f : Checkers → Request → VersionIdentity → Digest → PropS
 def REL_001 (f : Checkers → ReleaseRequest → Bool) : Prop := ∀ c r, f c r = snapshotOk c r
 def REL_002 (f : Checkers → ReleaseRequest → (String × Digest) → CheckRecord → Bool) : Prop :=
   ∀ c r a k, f c r a k = checkRel c r a k
-def REL_003 (f : Checkers → ReleaseRequest → Bool) : Prop := ∀ c r, f c r = policyOk c r
 def REUSE_001 (f : ProofEvidence → (String × ObligationKind) → Goal → EvidenceBinding → Bool) :
     Prop := ∀ e k g b, f e k g b = reusable e k g b
 
-/-! Parts of the gates added in F1: approval subject, provenance, catalog conformance. -/
+/-! Parts of the gates added in F1: provenance, catalog conformance. -/
 def GATE_004 (f : Request → Bool) : Prop := ∀ r, f r = bindingsOk r
 def GATE_005 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = recordOk c r
-def GATE_006 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = approvalOk c r
 def GATE_007 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = conformanceOk c r
-def LIFE_003 (f : Checkers → Request → Lifecycle.Event) : Prop := ∀ c r, f c r = gateRecord c r
-def LIFE_004 (f : Request → Lifecycle.LState) : Prop := ∀ r, f r = lifecycleState r
 def DELTA_002 (f : Checkers → ReleaseRequest → PropSpec → InheritStatus) : Prop :=
   ∀ c r p, f c r p = inheritStatus c r p
 def DELTA_003 (f : Checkers → ReleaseRequest → List (PropSpec × InheritStatus)) : Prop :=
@@ -150,17 +142,12 @@ def TEST_001 (f : Checkers → ReleaseRequest → TestSpec → Bool) : Prop :=
 def TEST_002 (f : TestSpec → PropSpec → Bool) : Prop := ∀ t q, f t q = coversSuccess t q
 
 /-! Requirement authoring and review display (F2). -/
-/-- Status of a question from its history. -/
-def AUTH_001 (f : Authoring.Question → Authoring.QStatus) : Prop := ∀ q, f q = q.status
 /-- Reasons why the formalization record of a request is not accepted. -/
 def AUTH_002 (f : Checkers → Request → List Authoring.Blocker) : Prop :=
   ∀ c r, f c r = recordBlockers c r
-/-- The part of the review view derived from the approval subject. -/
+/-- What follows from one requirement artifact, as shown on its page. -/
 def VIEW_001 (f : SpecIdentity → Authoring.Formalization → Review.Canonical) : Prop :=
   ∀ s r, f s r = Review.canonicalOf s r
-/-- The review view: canonical part and commentary. -/
-def VIEW_002 (f : SpecIdentity → Authoring.Formalization → List Review.Annotation → Review.View) :
-    Prop := ∀ s r as, f s r as = Review.viewOf s r as
 /-- Status shown to the reviewer. -/
 def VIEW_003 (f : Checkers → Request → Review.Status) : Prop := ∀ c r, f c r = Review.statusOf c r
 /-- Validated counterexamples shown to the reviewer. -/
@@ -168,9 +155,6 @@ def VIEW_004 (f : Checkers → Request → List Review.Refutation) : Prop :=
   ∀ c r, f c r = Review.refutations c r
 def REPORT_001 (f : Checkers → GateSelection → ReleaseRequest → List TestSpec → Report) : Prop :=
   ∀ c sel rr ts, f c sel rr ts = mkReport c sel rr ts
-def REPORT_002 (f : Checkers → GateSelection → ReleaseRequest → List TestSpec →
-    List ReportNote → Presented) : Prop :=
-  ∀ c sel rr ts ns, f c sel rr ts ns = present c sel rr ts ns
 /-- Parsing of the command line. -/
 def CLI_001 (f : Cli.Raw → Except Cli.UsageError Cli.Invocation) : Prop := ∀ raw, f raw = Cli.parse raw
 /-- Exit code of an outcome. -/
@@ -197,8 +181,8 @@ the given grant and inputs of type `ι`. -/
 def EFFECT_002 {ι : Type} (f : Effects.Grant → ι → List Effects.Effect) : Prop :=
   ∀ g x, Effects.Permitted g (f g x)
 /-- The grant of an invocation about a request. -/
-def EFFECT_003 (f : Checkers → Cli.Invocation → Request → Effects.Grant) : Prop :=
-  ∀ c inv r, f c inv r = Effects.grantOf c inv r
+def EFFECT_003 (f : Cli.Invocation → Request → Effects.Grant) : Prop :=
+  ∀ inv r, f inv r = Effects.grantOf inv r
 /-- The work package of a task. -/
 def ASSIST_001 (f : Assist.Context → Cli.Task → Assist.Package) : Prop :=
   ∀ ctx t, f ctx t = Assist.package ctx t
@@ -207,6 +191,17 @@ def ASSIST_002 (f : Checkers → Request → Assist.Product → List Assist.Diag
   ∀ c r p, f c r p = Assist.diagnose c r p
 /-- Taking a product into a request. -/
 def ASSIST_003 (f : Request → Assist.Product → Request) : Prop := ∀ r p, f r p = Assist.submit r p
+/-- The logical structure of a statement. -/
+def CAT_001 (f : Catalog.Tm → Catalog.Node) : Prop := ∀ t, f t = Catalog.ofTm t
+/-- A statement as shown: text, structure, references, dependencies. -/
+def CAT_002 (f : Catalog.Project → Digest → Catalog.StatementView) : Prop :=
+  ∀ p d, f p d = Catalog.statementView p d
+/-- The requirement catalog of a project. -/
+def CAT_003 (f : Catalog.Project → (String → Option Report) → Option Catalog.Project →
+    Catalog.Catalog) : Prop := ∀ p res b, f p res b = Catalog.catalog p res b
+/-- The comparison of two given sets of requirement artifacts. -/
+def CAT_004 (f : Catalog.Project → Catalog.Project → Catalog.Diff) : Prop :=
+  ∀ old new, f old new = Catalog.diff old new
 
 end Stmt
 
@@ -218,8 +213,6 @@ def catalog : List Obligation := [
     Stmt.VERDICT_004, "F0"⟩,
   ⟨"OBL-ASSUME-001", "assumption::check_query", ``Flowtract.Assumption.Assumption.checkQuery,
     .refines, _, Stmt.ASSUME_001, "F0"⟩,
-  ⟨"OBL-LIFE-002", "lifecycle::accepted", ``Flowtract.Lifecycle.instDecidableAccepted, .refines, _,
-    Stmt.LIFE_002, "F0"⟩,
   ⟨"OBL-VERDICT-001", "verdict::classify", ``Flowtract.classify, .refines, _, Stmt.VERDICT_001, "F0"⟩,
   ⟨"OBL-VERDICT-002", "verdict::observe", ``Flowtract.observeWith, .refines, _, Stmt.VERDICT_002, "F0"⟩,
   ⟨"OBL-VERDICT-003", "verdict::sat_result", ``Flowtract.satResult, .refines, _, Stmt.VERDICT_003, "F0"⟩,
@@ -233,11 +226,8 @@ def catalog : List Obligation := [
   ⟨"OBL-DAG-003", "gate::version_ok", ``Flowtract.versionOk, .refines, _, Stmt.DAG_003, "F0"⟩,
   ⟨"OBL-REQ-001", "requirements::requirements_ok", ``Flowtract.requirementsOk, .refines, _,
     Stmt.REQ_001, "F0"⟩,
-  ⟨"OBL-REQ-002", "requirements::check_transition", ``Flowtract.Repository.checkTransition,
-    .refines, _, Stmt.REQ_002, "F0"⟩,
   ⟨"OBL-REQ-003", "requirements::delta_entries", ``Flowtract.Repository.deltaEntries, .refines, _,
     Stmt.REQ_003, "F0"⟩,
-  ⟨"OBL-LIFE-001", "lifecycle::step", ``Flowtract.Lifecycle.step, .refines, _, Stmt.LIFE_001, "F0"⟩,
   ⟨"OBL-SQL-001", "sql::lower_query", ``Flowtract.Sql.lowerQ, .refines, _, Stmt.SQL_001, "F0"⟩,
   ⟨"OBL-SQL-002", "sql::lower_dag", ``Flowtract.Pipeline.lowerDag, .refines, _, Stmt.SQL_002, "F0"⟩,
   ⟨"OBL-SQL-003", "sql::validate_lowering (alternative to OBL-SQL-001)",
@@ -250,16 +240,11 @@ def catalog : List Obligation := [
     Stmt.DELTA_001, "F0"⟩,
   ⟨"OBL-REL-001", "release::snapshot_ok", ``Flowtract.snapshotOk, .refines, _, Stmt.REL_001, "F0"⟩,
   ⟨"OBL-REL-002", "release::check_relevant", ``Flowtract.checkRel, .refines, _, Stmt.REL_002, "F0"⟩,
-  ⟨"OBL-REL-003", "release::policy_ok", ``Flowtract.policyOk, .refines, _, Stmt.REL_003, "F0"⟩,
   ⟨"OBL-REUSE-001", "evidence::reusable", ``Flowtract.reusable, .refines, _, Stmt.REUSE_001, "F0"⟩,
   ⟨"OBL-GATE-004", "evidence::bindings_ok", ``Flowtract.bindingsOk, .refines, _, Stmt.GATE_004, "F1"⟩,
   ⟨"OBL-GATE-005", "authoring::record_ok", ``Flowtract.recordOk, .refines, _, Stmt.GATE_005, "F2"⟩,
-  ⟨"OBL-GATE-006", "approval::approval_ok", ``Flowtract.approvalOk, .refines, _, Stmt.GATE_006, "F1"⟩,
   ⟨"OBL-GATE-007", "gate::conformance_ok", ``Flowtract.conformanceOk, .refines, _,
     Stmt.GATE_007, "F1"⟩,
-  ⟨"OBL-LIFE-003", "lifecycle::gate_record", ``Flowtract.gateRecord, .refines, _, Stmt.LIFE_003, "F1"⟩,
-  ⟨"OBL-LIFE-004", "lifecycle::state_of_history", ``Flowtract.lifecycleState, .refines, _,
-    Stmt.LIFE_004, "F1"⟩,
   ⟨"OBL-DELTA-002", "delta::inherit_status", ``Flowtract.inheritStatus, .refines, _,
     Stmt.DELTA_002, "F1"⟩,
   ⟨"OBL-DELTA-003", "delta::inheritance_report", ``Flowtract.inheritanceReport, .refines, _,
@@ -281,7 +266,6 @@ def catalog : List Obligation := [
   ⟨"OBL-REG-005", "registry::function_table", ``Flowtract.Sql.Registry.functionTable, .refines, _,
     Stmt.REG_005, "F3"⟩,
   ⟨"OBL-REPORT-001", "report::make_report", ``Flowtract.mkReport, .refines, _, Stmt.REPORT_001, "F3"⟩,
-  ⟨"OBL-REPORT-002", "report::present", ``Flowtract.present, .refines, _, Stmt.REPORT_002, "F3"⟩,
   ⟨"OBL-TYPE-002", "ir::type_of", ``Flowtract.Sql.IR.IExpr.typeOf, .refines, _, Stmt.TYPE_002, "G0"⟩,
   ⟨"OBL-SQL-007", "sql::type_dag", ``Flowtract.Pipeline.typeDag, .refines, _, Stmt.SQL_007, "G0"⟩,
   ⟨"OBL-GATE-008", "gate::closure_status", ``Flowtract.closureStatus, .refines, _,
@@ -289,13 +273,10 @@ def catalog : List Obligation := [
   ⟨"OBL-GATE-009", "gate::support_ok", ``Flowtract.supportOk, .refines, _, Stmt.GATE_009, "G0"⟩,
   ⟨"OBL-GATE-010", "gate::requirement_verdict", ``Flowtract.requirementVerdict, .refines, _,
     Stmt.GATE_010, "G0"⟩,
-  ⟨"OBL-AUTH-001", "authoring::question_status", ``Flowtract.Authoring.Question.status, .refines, _,
-    Stmt.AUTH_001, "F2"⟩,
   ⟨"OBL-AUTH-002", "authoring::record_blockers", ``Flowtract.recordBlockers, .refines, _,
     Stmt.AUTH_002, "F2"⟩,
   ⟨"OBL-VIEW-001", "review::canonical_view", ``Flowtract.Review.canonicalOf, .refines, _,
     Stmt.VIEW_001, "F2"⟩,
-  ⟨"OBL-VIEW-002", "review::view", ``Flowtract.Review.viewOf, .refines, _, Stmt.VIEW_002, "F2"⟩,
   ⟨"OBL-VIEW-003", "review::status", ``Flowtract.Review.statusOf, .refines, _, Stmt.VIEW_003, "F2"⟩,
   ⟨"OBL-VIEW-004", "review::refutations", ``Flowtract.Review.refutations, .refines, _,
     Stmt.VIEW_004, "F2"⟩,
@@ -320,7 +301,12 @@ def catalog : List Obligation := [
   ⟨"OBL-ASSIST-002", "assist::diagnose", ``Flowtract.Assist.diagnose, .refines, _,
     Stmt.ASSIST_002, "F4"⟩,
   ⟨"OBL-ASSIST-003", "assist::submit", ``Flowtract.Assist.submit, .refines, _,
-    Stmt.ASSIST_003, "F4"⟩
+    Stmt.ASSIST_003, "F4"⟩,
+  ⟨"OBL-CAT-001", "catalog::structure", ``Flowtract.Catalog.ofTm, .refines, _, Stmt.CAT_001, "F4"⟩,
+  ⟨"OBL-CAT-002", "catalog::statement_view", ``Flowtract.Catalog.statementView, .refines, _,
+    Stmt.CAT_002, "F4"⟩,
+  ⟨"OBL-CAT-003", "catalog::catalog", ``Flowtract.Catalog.catalog, .refines, _, Stmt.CAT_003, "F4"⟩,
+  ⟨"OBL-CAT-004", "catalog::diff", ``Flowtract.Catalog.diff, .refines, _, Stmt.CAT_004, "F4"⟩
 ]
 
 /-- Obligation identifiers are unique. -/
@@ -336,15 +322,22 @@ theorem releaseGate_refines_sound (f : Checkers → ReleaseRequest → Bool)
     (h : Stmt.GATE_002 f) (c : Checkers) : ReleaseSound c (f c) :=
   fun r hr => releaseGate_sound c r ((h c r).symm ▸ hr)
 
-/-- An implementation that refines the view generator shows the same canonical part
-whatever annotations it is given: explanations cannot alter what is shown as derived from
-the approval subject. -/
-theorem view_refines_canonical (f : SpecIdentity → Authoring.Formalization →
-    List Review.Annotation → Review.View) (h : Stmt.VIEW_002 f) (s : SpecIdentity)
-    (r : Authoring.Formalization) (as as' : List Review.Annotation) :
-    (f s r as).canonical = (f s r as').canonical := by
+/-- An implementation that refines the structure extraction loses nothing: the term is
+recovered from what it shows. -/
+theorem structure_refines (f : Catalog.Tm → Catalog.Node) (h : Stmt.CAT_001 f) (t : Catalog.Tm) :
+    (f t).toTm = t := by
+  rw [h]
+  exact Catalog.toTm_ofTm t
+
+/-- An implementation that refines the catalog shows the same requirements whatever
+verification results it is given. -/
+theorem catalog_refines (f : Catalog.Project → (String → Option Report) → Option Catalog.Project →
+    Catalog.Catalog) (h : Stmt.CAT_003 f) (p : Catalog.Project) (res : String → Option Report)
+    (b : Option Catalog.Project) :
+    (f p res b).pages.map (fun x => (x.group, x.view, x.statements)) =
+      (f p (fun _ => none) b).pages.map (fun x => (x.group, x.view, x.statements)) := by
   rw [h, h]
-  rfl
+  exact (Catalog.catalog_without_results p res b).1
 
 /-- An implementation that refines the blocker computation reports no blocker exactly for
 accepted records. -/

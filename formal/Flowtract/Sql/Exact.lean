@@ -22,7 +22,7 @@ fragment has exactly one outcome up to bag equality (`exact_sem`,
 
 Adding an exact entry to the registry extends the fragment without any change here.
 Entries that can fail (`$add`, `ABS`), nondeterministic and context-dependent entries
-stay outside; extending the fragment by approved range assumptions is future work (N-03).
+stay outside; extending the fragment by stated range assumptions is future work (N-03).
 -/
 
 namespace Flowtract.Sql
@@ -305,7 +305,7 @@ theorem pointwise_eq_map {α β : Type} {R : α → β → Prop} {f : α → β}
 
 /-- Successful results of a query whose rows each have one possible result. No typing and
 no exactness of the functions is needed: this is the tool for proving a postcondition of
-a concrete query (partial correctness) under approved assumptions. -/
+a concrete query (partial correctness) under stated assumptions. -/
 theorem success_of_rowFun (env : Env) (q : Query) (hq : q.OrderFree) (db : Database)
     (rows : Table) (hrows : db q.source = some rows) (f : Row → Option Row)
     (hf : ∀ r ∈ rows, ∀ x, q.RowSem env r x → x = f r) (t : Table)
