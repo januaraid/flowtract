@@ -1,10 +1,10 @@
-# bash formal/scripts/verify.sh phase  (2026-12-10, G0: SQL semantic foundation and registry core; exit 0; output saved from the first and only phase run). Earlier verification results are in Git history.
+# bash formal/scripts/verify.sh phase  (2026-12-10, G0 review response G0-RV-01..04; exit 0; output saved from the first and only phase run; no separate commit run). Earlier verification results are in Git history.
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
 Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
 == build
-Build completed successfully (66 jobs).
+Build completed successfully (68 jobs).
 == forbidden-tokens
 none
 == audit
@@ -15,7 +15,7 @@ REQ-03	U	0 theorems
 REQ-04	P	11 theorems
 REQ-05	U	0 theorems
 REQ-06	C	8 theorems
-REQ-07	C	8 theorems
+REQ-07	C	11 theorems
 REQ-08	P	4 theorems
 REQ-09	C	3 theorems
 REQ-10	P	12 theorems
@@ -39,10 +39,10 @@ REQ-27	P	5 theorems
 REQ-28	P	1 theorems
 REQ-29	C	5 theorems
 REQ-30	U	0 theorems
-REQ-31	P	3 theorems
+REQ-31	P	8 theorems
 REQ-32	P	4 theorems
-REQ-33	P	3 theorems
-REQ-34	P	2 theorems
+REQ-33	P	5 theorems
+REQ-34	P	4 theorems
 REQ-35	C	7 theorems
 REQ-36	C	3 theorems
 REQ-37	C	3 theorems
@@ -91,6 +91,10 @@ G0: registry core — consistency obligations give typing, totality and uniquene
 G0: SAFE. catches exactly the listed errors of the function itself (CP-03)	5 theorems
 G0: one expression language — type soundness, progress, exact fragment, lowering, for every consistent registry	9 theorems
 G0: typed catalog — exact DAGs keep the schemas	4 theorems
+G0-RV-01: the whole closure must resolve, lower and type-check in every mode; untranslatable is UNSUPPORTED, not UNKNOWN	12 theorems
+G0-RV-02: every call carries its resolved signature; types survive source semantics, IR and entry semantics	7 theorems
+G0-RV-03: support status per signature; a function is fully supported only if its signature list is complete and every signature is	5 theorems
+G0-RV-04: one calling convention for functions and forms; error kinds preserved by lowering	6 theorems
 == Rust proof obligations (open: no Rust implementation has been proved yet)
 OBL-GATE-001	gate::proof_gate	Flowtract.gate	open
 OBL-GATE-002	gate::release_gate	Flowtract.releaseGate	open
@@ -137,22 +141,28 @@ OBL-EVAL-001	sql::eval_exact	Flowtract.Sql.Expr.evalX	open
 OBL-REG-001	registry::find	Flowtract.Sql.Registry.find	open
 OBL-REG-002	registry::check_consistent	Flowtract.Sql.Registry.Consistent	open
 OBL-REG-003	registry::support_table	Flowtract.Sql.Registry.supportTable	open
-declarations checked: 3093, theorems: 917, required theorem references: 303, violations: 0
+OBL-REG-004	registry::entry	Flowtract.Sql.Registry.entry	open
+OBL-TYPE-002	ir::type_of	Flowtract.Sql.IR.IExpr.typeOf	open
+OBL-SQL-007	sql::type_dag	Flowtract.Pipeline.typeDag	open
+OBL-GATE-008	gate::closure_status	Flowtract.closureStatus	open
+OBL-GATE-009	gate::support_ok	Flowtract.supportOk	open
+OBL-GATE-010	gate::requirement_verdict	Flowtract.requirementVerdict	open
+declarations checked: 3227, theorems: 981, required theorem references: 345, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 63807 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 63953 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
 stage             result  exit  seconds
-versions          pass    0     0
+versions          pass    0     1
 build             pass    0     0
 forbidden-tokens  pass    0     0
-audit             pass    0     2
+audit             pass    0     16
 audit-selftest    pass    0     2
-leanchecker       pass    0     34
-nanoda            pass    0     38
+leanchecker       pass    0     35
+nanoda            pass    0     36
 VERIFY phase: PASS (exit 0)

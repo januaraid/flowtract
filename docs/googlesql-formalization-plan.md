@@ -17,6 +17,16 @@
   - `VECTOR_SEARCH` は `top_k`、`distance_type`（EUCLIDEAN / COSINE / DOT_PRODUCT）、`options`（`use_brute_force`、`fraction_lists_to_search` など）を取る。ベクトル索引を使う場合は近似最近傍探索（ANN。再現率は索引設定に依存）で、`use_brute_force` を指定した場合、または使える索引がない場合は総当たりの厳密探索になる。
   - 継続クエリ（continuous queries）という実行方式がある（SQL UDF のみ使用可）。
 - **網羅性の確認と残り:** 関数は公式全関数表の全 417 件（同ページは「GoogleSQL for BigQuery がサポートする全関数」と記載）と、ML / AI 関数ナビゲーションの全 92 件を付録に収録した。UDF 種別・実行方式・検索とベクトルの機能区分は、上記の追加調査で公式資料により確認した。**残る確認範囲:** BigQuery ML の文（CREATE MODEL、EXPORT MODEL など ML 用 DDL）と、ML / AI 関数ごとのリファレンス本文は未取得である。これらは G8（外部契約の登録）の着手時に取得し、関数単位で契約項目を確定する。
+- **未調査範囲の確認（2026-12-10、G0 独立レビュー指摘 G0-RV-04 に基づく）:** 公式リファレンスの `introduction` と `query-syntax` を取得し直し、本文からリンクされているページと構文要素を、これまでの取得ページ一覧と照合した。リファレンスの左ナビゲーション（ページの全一覧）は取得した内容に含まれず、**ページ一覧の網羅性は確認できていない**（記憶で補っていない）。確認できた残存範囲と調査予定は次のとおり。
+  | 残存範囲（公式資料での確認状況） | 調査予定 |
+  |---|---|
+  | `data-control-language`（DCL）、`load-statements`、`export-statements`: `introduction` からのリンクで存在を確認。本文は未取得 | 文の意味論はパイプラインの実行方式（G6 以降）で扱う。その着手時に取得 |
+  | `graph-sql-queries`（`GRAPH_TABLE`、グラフクエリ）: `query-syntax` からのリンクで存在を確認。本文は未取得。§1 の機能一覧に未収載 | クエリ構文の拡張（L2 以降）の計画時に取得し、§1.3 に追加 |
+  | `query-syntax` の `MATCH_RECOGNIZE`・`TABLESAMPLE`・`PIVOT`・`UNPIVOT`・`FOR SYSTEM_TIME AS OF`・`WITH RECURSIVE`: 構文の存在を確認。同ページは 23 万字超で、後半（約 10 万字）は今回読めていない | L2 の着手時に全文を読み、§1.3 と照合 |
+  | 関数ごとのリファレンス本文（417 件の各節: シグネチャ、NULL・エラー条件、決定性） | 関数をレジストリに登録するときに該当節を取得し、`Basis` に記録（G1 以降、カテゴリ単位） |
+  | BigQuery ML の文と ML・AI 関数ごとの本文（既記） | G8 |
+  | 型変換規則（`conversion_rules`）・照合順序・書式要素・タイムゾーンの詳細: ページは取得済みだが、名前と件数の抽出だけで規則の内容は未精査 | 型の拡張（G1）と各関数カテゴリの着手時 |
+  | リファレンスのナビゲーション全体（未知のページの有無） | G1 の着手前に、ナビゲーションまたはサイトマップを取得できる方法で全ページ一覧を確定する |
 - **注意:** 本書の「意味論の分類」は公式ドキュメントの記述に基づく**暫定判断**である。各関数の正式な分類は、レジストリへの登録時に該当節を根拠として確定する（§4 の `basis`）。
 
 ## 1. GoogleSQL の網羅的な機能一覧
@@ -158,7 +168,7 @@ ARRAY, BOOL, BYTES, DATE, DATETIME, GEOGRAPHY, GRAPH_ELEMENT, GRAPH_PATH, INTERV
 ### 4.1 目的
 標準関数を個別の特殊処理で実装せず、共通のレジストリに登録した**仕様**から、型検査・評価関係・lowering・厳密性判定・対応表を一様に導く。
 
-### 4.2 Lean の型（案。核は G0 で実装済み: `formal/Flowtract/Sql/Registry.lean`。実装との差は `docs/completion-plan.md` §12）
+### 4.2 Lean の型（当初案。現行の定義は `formal/Flowtract/Sql/Registry.lean`: シグネチャ単位の `SigSpec`、呼出し規約 `FnBody`。`docs/completion-plan.md` §13）
 ```lean
 /-- 関数の種類（呼び出し規約が異なる）。 -/
 inductive FnKind | scalar | aggregate | window | tableValued
@@ -235,6 +245,7 @@ structure FnSpec where
 - **対応表（REQ-33）:** レジストリから自動導出する。
 
 ### 4.5 対応状況の管理（指示 §5）
+**現行（G0-RV-03 対応後）:** 対応表はシグネチャ単位（`SupportRecord.signature`）。関数全体を `full` と表示できるのは、公式シグネチャをすべて登録した宣言があり全シグネチャが `full` のときだけ（`FnSpec.level_full_iff`）。以下は当初案。
 対応度と4つの成熟度軸を独立に記録する。
 ```lean
 inductive SupportLevel | full | contractBased | partial | unsupported

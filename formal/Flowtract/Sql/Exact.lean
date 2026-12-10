@@ -6,13 +6,13 @@ import Flowtract.Delta
 
 The source semantics has several permitted outcomes only through run-time errors
 (evaluation order, overflow, missing columns, type errors), nondeterministic or
-context-dependent functions, and ORDER BY / LIMIT (I-04). The **exact fragment** excludes
+context-dependent entries, and ORDER BY / LIMIT (I-04). The **exact fragment** excludes
 all of them, by conditions that are checked, not assumed:
 
 * the query is order free and **well typed** over the schema of its source table;
 * every call is a non-`SAFE.` call of an **exact entry** of the registry
-  (`FnSpec.exactFn`): full semantics, a function of the arguments (`FnSem.fn`), and
-  `FailureMode.never`;
+  (`SigSpec.exactFn`): a function of the arguments (an eager `FnSem.fn`, or a form, which
+  computes its value function when no argument fails) with `FailureMode.never`;
 * the input table exists and every row has the schema.
 
 `Expr.exact_sem` (for every consistent registry): such an expression has exactly one
@@ -20,8 +20,8 @@ permitted result, a value of its type, and `Expr.evalX` computes it. Hence a que
 fragment has exactly one outcome up to bag equality (`exact_sem`,
 `exact_deterministic`): no failure, and the rows `rows.filterMap (rowResult g q)`.
 
-Adding an exact function to the registry extends the fragment without any change here.
-Functions that can fail (`$add`, `ABS`), nondeterministic and context-dependent functions
+Adding an exact entry to the registry extends the fragment without any change here.
+Entries that can fail (`$add`, `ABS`), nondeterministic and context-dependent entries
 stay outside; extending the fragment by approved range assumptions is future work (N-03).
 -/
 
@@ -29,23 +29,52 @@ namespace Flowtract.Sql
 
 open Flowtract
 
-/-- The function of an exact entry: full semantics, deterministic, never failing. -/
-def FnSpec.exactFn (sp : FnSpec) : Option (List Value → Res) :=
-  match sp.sem with
-  | .fn f => if sp.status == .full && sp.failure == .never then some f else none
-  | _ => none
+/-- The function of an exact entry for a signature: deterministic and never failing. -/
+def SigSpec.exactFn (s : SigSpec) (o : Signature) : Option (List Value → Res) :=
+  if s.failure == .never then
+    match s.body with
+    | .eager sem =>
+      match sem o with
+      | .fn f => some f
+      | _ => none
+    | .form _ f => some (f o)
+    | .aggregate _ => none
+  else none
 
-theorem FnSpec.exactFn_some {sp : FnSpec} {fn : List Value → Res} (h : sp.exactFn = some fn) :
-    sp.sem = .fn fn ∧ sp.status = .full ∧ sp.failure = .never := by
-  unfold FnSpec.exactFn at h
+/-- On well-typed argument values an exact entry has exactly the result of its function,
+and that result is a value. -/
+theorem SigSpec.exactFn_spec {s : SigSpec} (hs : s.ScalarConsistent) {o : Signature}
+    (hc : s.covers o = true) {fn : List Value → Res} (h : s.exactFn o = some fn) (c : Ctx)
+    {vs : List Value} (ha : ArgsTyped vs o.params) :
+    (∀ res, s.body.Rule o c (okAll vs) res ↔ res = fn vs) ∧ ∃ v, fn vs = .ok v := by
+  unfold SigSpec.exactFn at h
   split at h
-  · rename_i f hsem
-    split at h
-    · rename_i hc
-      simp only [Bool.and_eq_true, beq_iff_eq] at hc
-      cases h
-      exact ⟨hsem, hc.1, hc.2⟩
-    · cases h
+  · rename_i hnever
+    have hnever : s.failure = .never := by simpa using hnever
+    have hrule : ∀ res, s.body.Rule o c (okAll vs) res ↔ res = fn vs := by
+      intro res
+      cases hb : s.body with
+      | eager sem =>
+        simp only [hb] at h
+        cases hsem : sem o with
+        | fn f =>
+          simp only [hsem, Option.some.injEq] at h
+          subst h
+          simp only [FnBody.Rule]
+          rw [eagerLift_okAll, hsem]
+          rfl
+        | ctxFn _ => simp [hsem] at h
+        | rel _ => simp [hsem] at h
+      | form rule f =>
+        simp only [hb, Option.some.injEq] at h
+        subst h
+        exact hs.form_values rule f hb o c vs res hc ha
+      | aggregate _ => simp [hb] at h
+    refine ⟨hrule, ?_⟩
+    cases hres : fn vs with
+    | ok v => exact ⟨v, rfl⟩
+    | error e =>
+      exact absurd hnever (hs.errors_sound o c vs e hc ha ((hrule _).2 hres.symm)).1
   · cases h
 
 mutual
@@ -53,13 +82,12 @@ mutual
 def Expr.exact (g : Registry) : Expr → Bool
   | .col _ => true
   | .lit _ _ => true
-  | .call f args =>
+  | .call f sig args =>
     !f.safe &&
-      (match g.find f.id with
-        | some sp => sp.exactFn.isSome
+      (match g.entry f sig with
+        | some s => (s.exactFn sig).isSome
         | none => false) &&
       Expr.exactList g args
-  | .conn _ a b => a.exact g && b.exact g
 def Expr.exactList (g : Registry) : List Expr → Bool
   | [] => true
   | a :: as => a.exact g && Expr.exactList g as
@@ -70,22 +98,15 @@ mutual
 def Expr.evalX (g : Registry) (r : Row) : Expr → Option Value
   | .col i => r[i]?
   | .lit _ v => some v
-  | .call f args =>
-    match g.find f.id, Expr.evalXs g r args with
-    | some sp, some vs =>
-      match sp.exactFn with
+  | .call f sig args =>
+    match g.entry f sig, Expr.evalXs g r args with
+    | some s, some vs =>
+      match s.exactFn sig with
       | some fn =>
         match fn vs with
         | .ok v => some v
         | .error _ => none
       | none => none
-    | _, _ => none
-  | .conn c a b =>
-    match a.evalX g r, b.evalX g r with
-    | some x, some y =>
-      match c.strict x y with
-      | .ok v => some v
-      | .error _ => none
     | _, _ => none
 def Expr.evalXs (g : Registry) (r : Row) : List Expr → Option (List Value)
   | [] => some []
@@ -94,15 +115,6 @@ def Expr.evalXs (g : Registry) (r : Row) : List Expr → Option (List Value)
     | some v, some vs => some (v :: vs)
     | _, _ => none
 end
-
-theorem Conn.strict_absorb (c : Conn) (x y : Value) (p q : Option Bool)
-    (hx : x.asBool = .ok p) (hy : y.asBool = .ok q)
-    (h : x = Value.bool c.absorbing ∨ y = Value.bool c.absorbing) :
-    c.strict x y = .ok (Value.bool c.absorbing) := by
-  simp only [Conn.strict, hx, hy, bind, Except.bind, pure, Except.pure, Except.ok.injEq]
-  rcases h with rfl | rfl
-  · cases c <;> cases hx <;> cases q <;> rfl
-  · cases c <;> cases hy <;> cases p <;> (try rename_i b; cases b) <;> rfl
 
 section
 variable {env : Env} {s : Schema} {r : Row}
@@ -124,89 +136,50 @@ theorem Expr.exact_sem (hg : env.reg.Consistent) (hr : r.HasSchema s) :
       cases ht
       exact ⟨w, hw, rfl, fun res => by simp only [Expr.Sem]⟩
     · cases ht
-  | .call f args, t, ht, hx => by
-    obtain ⟨sp, ts, o, hf, hts, hu, ho, hp, hret⟩ := Expr.typeOf_call ht
+  | .call f sig args, t, ht, hx => by
+    obtain ⟨sp, hf, hts, rfl⟩ := Expr.typeOf_call ht
     simp only [Expr.exact, hf, Bool.and_eq_true, Bool.not_eq_true'] at hx
     obtain ⟨⟨hsafe, hex⟩, hxl⟩ := hx
     obtain ⟨fn, hfn⟩ := Option.isSome_iff_exists.1 hex
-    obtain ⟨hsem, _, hnever⟩ := FnSpec.exactFn_some hfn
-    obtain ⟨vs, hvt, hev, hsl, hel⟩ := Expr.exact_list hg hr args ts hts hxl
-    have hs := hg.of_usable hf hu
-    have hacc : sp.Accepts vs := ⟨o, ho, hp ▸ hvt⟩
-    have hap : ∀ res, env.reg.Apply env.ctx f vs res ↔ res = fn vs := by
+    obtain ⟨vs, hvt, hev, hsl⟩ := Expr.exact_list hg hr args _ hts hxl
+    obtain ⟨hs, hc⟩ := hg.of_entry hf
+    obtain ⟨hrule, v, hv⟩ := SigSpec.exactFn_spec hs hc hfn env.ctx hvt
+    have hap : ∀ res, env.reg.Apply env.ctx f sig (okAll vs) res ↔ res = .ok v := by
       intro res
-      rw [Registry.apply_usable hf hu]
-      simp [hsafe, hsem, FnSem.Rel]
-    cases hres : fn vs with
-    | error e =>
-      have : sp.sem.Rel env.ctx vs (.error e) := by rw [hsem]; exact hres.symm
-      exact absurd hnever (hs.errors_sound env.ctx vs e hacc this).1
-    | ok v =>
-      have hrel : sp.sem.Rel env.ctx vs (.ok v) := by rw [hsem]; exact hres.symm
-      refine ⟨v, hret ▸ hs.typed env.ctx o vs v ho (hp ▸ hvt) hrel, ?_, fun res => ?_⟩
-      · simp only [Expr.evalX, hf, hev, hfn, hres]
-      · simp only [Expr.Sem]
-        constructor
-        · rintro (⟨ws, hws, hapw⟩ | ⟨e, _, he⟩)
-          · rw [(hsl ws).1 hws, hap, hres] at hapw
-            exact hapw
-          · exact absurd he (hel e)
-        · rintro rfl
-          exact Or.inl ⟨vs, (hsl vs).2 rfl, (hap _).2 hres.symm⟩
-  | .conn c a b, t, ht, hx => by
-    obtain ⟨hta, htb, rfl⟩ := Expr.typeOf_conn ht
-    simp only [Expr.exact, Bool.and_eq_true] at hx
-    obtain ⟨x, hxt, hxe, hxs⟩ := Expr.exact_sem hg hr a _ hta hx.1
-    obtain ⟨y, hyt, hye, hys⟩ := Expr.exact_sem hg hr b _ htb hx.2
-    obtain ⟨p, hp, -⟩ := Value.asBool_of_hasType hxt
-    obtain ⟨q, hq, -⟩ := Value.asBool_of_hasType hyt
-    have hstrict : c.strict x y = .ok (Value.ofBool (c.op p q)) := by
-      simp [Conn.strict, hp, hq, bind, Except.bind, pure, Except.pure]
-    refine ⟨Value.ofBool (c.op p q), Value.ofBool_hasType _, ?_, fun res => ?_⟩
-    · simp only [Expr.evalX, hxe, hye, hstrict]
+      rw [Registry.apply_entry hf]
+      simp only [SigSpec.RuleFor, hsafe, Bool.false_eq_true, ↓reduceIte, hrule, hv]
+    refine ⟨v, hs.typed sig env.ctx (okAll vs) v hc (resTyped_okAll.2 hvt)
+      ((hrule _).2 hv.symm), ?_, fun res => ?_⟩
+    · simp only [Expr.evalX, hf, hev, hfn, hv]
     · simp only [Expr.Sem]
       constructor
-      · rintro ⟨ra, rb, hra, hrb, hout⟩
-        rw [(hxs ra).1 hra, (hys rb).1 hrb] at hout
-        rcases hout with ⟨e, he | he, _⟩ | ⟨habs, hres⟩ | ⟨x', y', hx', hy', hres⟩
-        · cases he
-        · cases he
-        · rw [hres, ← hstrict]
-          refine (Conn.strict_absorb c x y p q hp hq ?_).symm
-          rcases habs with h | h
-          · exact Or.inl (Except.ok.inj h)
-          · exact Or.inr (Except.ok.inj h)
-        · cases hx'; cases hy'
-          rw [hres, hstrict]
+      · rintro ⟨rs, hrs, hapw⟩
+        rw [(hsl rs).1 hrs] at hapw
+        exact (hap res).1 hapw
       · rintro rfl
-        exact ⟨.ok x, .ok y, (hxs _).2 rfl, (hys _).2 rfl,
-          Or.inr (Or.inr ⟨x, y, rfl, rfl, hstrict.symm⟩)⟩
+        exact ⟨okAll vs, (hsl _).2 rfl, (hap _).2 rfl⟩
 theorem Expr.exact_list (hg : env.reg.Consistent) (hr : r.HasSchema s) :
     ∀ (es : List Expr) (ts : List SqlType), Expr.typesOf env.reg s es = some ts →
       Expr.exactList env.reg es = true →
       ∃ vs, ArgsTyped vs ts ∧ Expr.evalXs env.reg r es = some vs ∧
-        (∀ ws, Expr.SemList env r es ws ↔ ws = vs) ∧ ∀ e, ¬ Expr.ErrList env r es e
+        ∀ rs, Expr.SemAll env r es rs ↔ rs = okAll vs
   | [], ts, ht, _ => by
     simp only [Expr.typesOf, Option.some.injEq] at ht
     subst ht
-    exact ⟨[], trivial, rfl, fun ws => by simp only [Expr.SemList],
-      fun e h => by simp only [Expr.ErrList] at h⟩
+    exact ⟨[], trivial, rfl, fun rs => by simp only [Expr.SemAll, okAll, List.map_nil]⟩
   | a :: as, ts, ht, hx => by
     obtain ⟨t, rest, hta, htas, rfl⟩ := Expr.typesOf_cons ht
     simp only [Expr.exactList, Bool.and_eq_true] at hx
     obtain ⟨v, hvt, hve, hvs⟩ := Expr.exact_sem hg hr a t hta hx.1
-    obtain ⟨vs, hvst, hvse, hsl, hel⟩ := Expr.exact_list hg hr as rest htas hx.2
-    refine ⟨v :: vs, ⟨hvt, hvst⟩, by simp only [Expr.evalXs, hve, hvse], fun ws => ?_, fun e he => ?_⟩
-    · simp only [Expr.SemList]
-      constructor
-      · rintro ⟨v', rest', hv', hrest', rfl⟩
-        rw [Except.ok.inj ((hvs _).1 hv'), (hsl _).1 hrest']
-      · rintro rfl
-        exact ⟨v, vs, (hvs _).2 rfl, (hsl _).2 rfl, rfl⟩
-    · simp only [Expr.ErrList] at he
-      rcases he with he | he
-      · cases (hvs _).1 he
-      · exact hel e he
+    obtain ⟨vs, hvst, hvse, hsl⟩ := Expr.exact_list hg hr as rest htas hx.2
+    refine ⟨v :: vs, ⟨hvt, hvst⟩, by simp only [Expr.evalXs, hve, hvse], fun rs => ?_⟩
+    simp only [Expr.SemAll]
+    constructor
+    · rintro ⟨x, rest', hx', hrest', rfl⟩
+      rw [(hvs _).1 hx', (hsl _).1 hrest']
+      rfl
+    · rintro rfl
+      exact ⟨.ok v, okAll vs, (hvs _).2 rfl, (hsl _).2 rfl, rfl⟩
 end
 
 end
@@ -254,13 +227,13 @@ theorem argsTyped_hasSchema : ∀ {vs : List Value} {ts : List SqlType}, ArgsTyp
 output schema. -/
 theorem exact_row {env : Env} (hg : env.reg.Consistent) {q : Query} {s : Schema}
     (hq : q.ExactIn env.reg s) {r : Row} (hr : r.HasSchema s) :
-    (∀ x, q.RowSem env r x ↔ x = rowResult env.reg q r) ∧ ¬ q.RowErr env r ∧
+    (∀ x, q.RowSem env r x ↔ x = rowResult env.reg q r) ∧ (∀ e, ¬ q.RowErr env r e) ∧
       ∀ out os, rowResult env.reg q r = some out → q.outSchema env.reg s = some os →
         Row.HasSchema out os := by
   obtain ⟨_, hft, hfx, hst, hsx⟩ := hq
   obtain ⟨ts, hts⟩ := Option.isSome_iff_exists.1 hst
   obtain ⟨v, hvt, hve, hvs⟩ := Expr.exact_sem hg hr q.filter _ hft hfx
-  obtain ⟨out, hot, hoe, hsl, hel⟩ := Expr.exact_list hg hr q.select ts hts hsx
+  obtain ⟨out, hot, hoe, hsl⟩ := Expr.exact_list hg hr q.select ts hts hsx
   obtain ⟨b, hb, hvb⟩ := Value.asBool_of_hasType hvt
   refine ⟨fun x => ?_, ?_, fun out' os hout hos => ?_⟩
   · simp only [Query.RowSem, rowResult, hve]
@@ -270,7 +243,7 @@ theorem exact_row {env : Env} (hg : env.reg.Consistent) {q : Query} {s : Schema}
       rcases hcase with ⟨htrue, out', hout', rfl⟩ | ⟨b', hb', hne, rfl⟩
       · rw [hb] at htrue
         cases htrue
-        rw [(hsl _).1 hout', hvb]
+        rw [okAll_inj ((hsl _).1 hout'), hvb]
         simp [Value.ofBool, hoe]
       · rw [hb] at hb'
         cases hb'
@@ -287,12 +260,13 @@ theorem exact_row {env : Env} (hg : env.reg.Consistent) {q : Query} {s : Schema}
         cases bb with
         | false => exact Or.inr ⟨some false, hb, by simp, rfl⟩
         | true => exact Or.inl ⟨hb, out, (hsl _).2 rfl, by simp [Value.ofBool, hoe]⟩
-  · rintro (⟨e, he⟩ | ⟨v', e, hv', he⟩ | ⟨e, he⟩)
+  · rintro e (he | ⟨v', hv', he⟩ | ⟨rs, hrs, he⟩)
     · cases (hvs _).1 he
     · cases (hvs _).1 hv'
       rw [hb] at he
       cases he
-    · exact hel e he
+    · rw [(hsl _).1 hrs] at he
+      exact error_not_mem_okAll e out he
   · simp only [Query.outSchema, hts, Option.some.injEq] at hos
     subst hos
     simp only [rowResult] at hout
@@ -352,12 +326,13 @@ theorem exact_sem (env : Env) (hg : env.reg.Consistent) (q : Query) (s : Schema)
   intro o
   have hpw := pointwise_fun (R := q.RowSem env) (f := rowResult env.reg q) (as := rows)
     (fun r hr => (exact_row hg hq (hsch r hr)).1)
-  simp only [srcSem, hq.1, ↓reduceIte, srcCore, hrows, Option.some.injEq, reduceCtorEq, false_or]
+  simp only [srcSem, hq.1, ↓reduceIte, srcCore, Query.Fails, hrows, Option.some.injEq,
+    reduceCtorEq, false_and, false_or]
   constructor
-  · rintro (⟨rows', xs, t, rfl, hp, ho, hperm⟩ | ⟨_, rows', rfl, r, hr, herr⟩)
+  · rintro (⟨rows', xs, t, rfl, hp, ho, hperm⟩ | ⟨_, e, rows', rfl, r, hr, herr⟩)
     · rw [(hpw xs).1 hp, List.filterMap_map] at hperm
       exact ⟨t, ho, hperm⟩
-    · exact absurd herr (exact_row hg hq (hsch r hr)).2.1
+    · exact absurd herr ((exact_row hg hq (hsch r hr)).2.1 e)
   · rintro ⟨t, ho, hperm⟩
     refine Or.inl ⟨rows, rows.map (rowResult env.reg q), t, rfl, (hpw _).2 rfl, ho, ?_⟩
     rw [List.filterMap_map]

@@ -3,37 +3,50 @@ import Flowtract.Sql.Value
 /-!
 # Flowtract.Sql.Registry — execution context and function registry (core)
 
-Standard functions and operators are not special cases of the expression semantics. Each
-is an entry (`FnSpec`) of a **registry**; the expression semantics (`Flowtract.Sql.Source`),
-the type checker, lowering and the exact fragment all go through the registry only. Adding
-a function is adding an entry and proving its consistency (`FnSpec.Consistent`); the
-general theorems (type soundness, lowering, exactness, SAFE) then apply to it unchanged.
+Functions, operators and conditional forms are not special cases of the expression
+semantics. Each is an entry of a **registry**; the expression semantics
+(`Flowtract.Sql.Source`), the type checker, the IR, lowering and the exact fragment all go
+through the registry only. Adding a function is adding an entry and proving its
+consistency; the general theorems (type soundness, progress, lowering, exactness, SAFE)
+then apply to it unchanged.
 
-## What an entry states
-* `overloads` — argument types and result type of each signature.
-* `sem` — the meaning. Its **form** is the determinism class, so determinism cannot be
-  declared inconsistently with the meaning:
-  `fn` (a function of the arguments), `ctxFn` (a function of the execution context and
-  the arguments, e.g. CURRENT_TIMESTAMP), `rel` (a relation of permitted results, e.g.
-  RAND, ANY_VALUE).
-* `nulls` — `strict`: a NULL argument gives NULL.
-* `failure` and `errors` — whether and when a call fails.
-* `safe` — whether a `SAFE.` variant exists and which error kinds it turns into NULL.
-* `status` — full semantics, contract-based, partial domain, or unsupported.
-* `basis` — the official specification the entry is based on.
+## Type information is never lost (resolved signatures)
+A call in an expression carries its **resolved signature** (`Signature`: the argument types
+and the result type chosen by GoogleSQL's resolution). The meaning of the call is a
+function of that signature, so a function whose result depends on the static types — also
+on the type of a NULL argument — is expressible. The value NULL itself needs no type tag:
+every expression has a static type (column: schema; literal: its declared type; call: the
+result type of its signature). Implicit coercion is not a rule of the semantics: the
+resolver makes it explicit as a call of a conversion entry with its own signature.
 
-## Consistency (`FnSpec.Consistent`), proved per entry
-overloads are not empty and no two have the same argument types (resolution is unique);
-results have the declared type; every well-typed call has a permitted result; a strict
-function returns NULL on a NULL argument; errors occur only where documented, and — if the
-entry says so — always there; the basis is recorded.
+## Structure
+* `FnSpec` — one function name: its signature entries (`sigs`), whether these are all the
+  signatures of the official reference (`signaturesComplete`), and the basis.
+* `SigSpec` — one signature, or one family of signatures (`covers`; e.g. `T → BOOL` for
+  every type `T`). It has its own meaning, declared properties, `SAFE.` variant and
+  **support status**. Support is stated per signature, never per function name.
+* `FnBody` — the calling convention and meaning:
+  * `eager`: all arguments are evaluated first and an argument error is an error of the
+    call; the meaning is a relation on argument *values* (`FnSem`), whose form is the
+    determinism class (`fn`: a function of the arguments; `ctxFn`: of the execution
+    context too, e.g. CURRENT_TIMESTAMP; `rel`: a relation of permitted results, e.g.
+    RAND, approximate functions);
+  * `form`: the entry has its own evaluation rule on the argument *results* (values or
+    errors). AND, OR, and later IF, CASE, COALESCE, IFERROR are forms: they may ignore an
+    argument, also one that fails;
+  * `aggregate`: a relation from the bag of argument tuples of a group to a result. It is
+    not callable in a scalar expression; the relational layer connects it (GROUP BY,
+    windows). No aggregate entry exists yet.
 
-Scalar results cannot diverge (`Res` has no such outcome). Aggregate, window and
-table-valued functions get their own calling conventions with the relational layer.
+## Consistency, proved per signature entry (`SigSpec.ScalarConsistent`)
+For every covered signature: results have the result type; every well-typed call has a
+permitted result; a NULL-strict entry returns NULL on a NULL argument; errors occur only
+where declared, and — if the entry says so — always there; a form agrees with its value
+function when no argument fails.
 
-Not covered yet: implicit coercion and supertypes in overload resolution (arguments must
-have exactly the declared types), named / optional / repeated parameters, polymorphic
-signatures.
+Resolution takes the first entry of the function that covers the signature.
+
+Scalar results cannot diverge (`Res` has no such outcome).
 -/
 
 namespace Flowtract.Sql
@@ -50,12 +63,14 @@ structure Ctx where
 
 abbrev FnId := String
 
-structure Overload where
+/-- A resolved signature: the argument types and the result type of one call. -/
+structure Signature where
   params : List SqlType
   ret : SqlType
   deriving DecidableEq, Repr
 
-/-- Meaning of a scalar function. The form is the determinism class. -/
+/-- Meaning of an eager scalar function on argument values. The form is the determinism
+class. -/
 inductive FnSem where
   /-- Deterministic: a function of the arguments. -/
   | fn (f : List Value → Res)
@@ -64,7 +79,7 @@ inductive FnSem where
   /-- Nondeterministic: the permitted results. -/
   | rel (r : Ctx → List Value → Res → Prop)
 
-/-- The permitted results of a call. -/
+/-- The permitted results of a call on argument values. -/
 def FnSem.Rel : FnSem → Ctx → List Value → Res → Prop
   | .fn f, _, vs, res => res = f vs
   | .ctxFn f, c, vs, res => res = f c vs
@@ -80,6 +95,39 @@ def FnSem.determinism : FnSem → Determinism
   | .fn _ => .deterministic
   | .ctxFn _ => .contextual
   | .rel _ => .nondeterministic
+
+/-- Successful results of all arguments. -/
+def okAll (vs : List Value) : List Res := vs.map .ok
+
+/-- Eager calling convention: if every argument has a value, the results are those of the
+relation on the values; an error of an argument is an error of the call. -/
+def eagerLift (R : List Value → Res → Prop) (rs : List Res) (res : Res) : Prop :=
+  (∃ vs, rs = okAll vs ∧ R vs res) ∨ (∃ e, .error e ∈ rs ∧ res = .error e)
+
+/-- Calling convention and meaning of a signature entry. Every meaning is a function of
+the resolved signature. -/
+inductive FnBody where
+  | eager (sem : Signature → FnSem)
+  /-- Own evaluation rule on argument results, and the function it computes when no
+  argument fails. -/
+  | form (rule : Signature → Ctx → List Res → Res → Prop) (onValues : Signature → List Value → Res)
+  /-- Aggregate: from the argument tuples of the rows of a group to a result. -/
+  | aggregate (sem : Signature → Ctx → List (List Value) → Res → Prop)
+
+def FnBody.isScalar : FnBody → Bool
+  | .aggregate _ => false
+  | _ => true
+
+def FnBody.isEager : FnBody → Bool
+  | .eager _ => true
+  | _ => false
+
+/-- Permitted results of a scalar call, given a result of every argument. An aggregate has
+no meaning as a scalar call. -/
+def FnBody.Rule : FnBody → Signature → Ctx → List Res → Res → Prop
+  | .eager sem, o, c, rs, res => eagerLift ((sem o).Rel c) rs res
+  | .form rule _, o, c, rs, res => rule o c rs res
+  | .aggregate _, _, _, _, _ => True
 
 inductive NullPolicy where
   /-- Any NULL argument gives NULL. -/
@@ -129,16 +177,28 @@ def Basis.Recorded (b : Basis) : Prop := b.url ≠ "" ∧ b.retrieved ≠ "" ∧
 
 instance (b : Basis) : Decidable b.Recorded := by unfold Basis.Recorded; infer_instance
 
-structure FnSpec where
-  id : FnId
-  overloads : List Overload
-  sem : FnSem
+/-- One signature (or family of signatures) of a function. -/
+structure SigSpec where
+  /-- The signature as written in the official reference, including the execution option
+  it is specific to, if any. -/
+  label : String
+  /-- The resolved signatures this entry gives a meaning to. -/
+  covers : Signature → Bool
+  body : FnBody
   nulls : NullPolicy
   failure : FailureMode
-  /-- Inputs on which the call fails (`exactly`) or may fail (`possibly`). -/
-  errors : Ctx → List Value → Prop
+  /-- Argument values on which the call fails (`exactly`) or may fail (`possibly`). -/
+  errors : Signature → Ctx → List Value → Prop
+  /-- `SAFE.` variant (eager entries only). -/
   safe : Option SafeSpec
   status : SemanticsKind
+
+structure FnSpec where
+  id : FnId
+  sigs : List SigSpec
+  /-- `sigs` are **all** signatures of the function in the official reference. A claim
+  about the reference, reviewed by a human; `false` means "more signatures exist". -/
+  signaturesComplete : Bool
   basis : Basis
 
 /-- The values have the given types, position by position. -/
@@ -147,28 +207,100 @@ def ArgsTyped : List Value → List SqlType → Prop
   | v :: vs, t :: ts => Value.HasType v t ∧ ArgsTyped vs ts
   | _, _ => False
 
-/-- The values are well-typed arguments of some overload. -/
-def FnSpec.Accepts (s : FnSpec) (vs : List Value) : Prop :=
-  ∃ o ∈ s.overloads, ArgsTyped vs o.params
+/-- The results have the given types where they are values, position by position. -/
+def ResTyped : List Res → List SqlType → Prop
+  | [], [] => True
+  | r :: rs, t :: ts => (∀ v, r = .ok v → Value.HasType v t) ∧ ResTyped rs ts
+  | _, _ => False
 
-structure FnSpec.Consistent (s : FnSpec) : Prop where
-  overloads_nonempty : s.overloads ≠ []
-  /-- Overload resolution is unique: no two overloads have the same argument types. -/
-  overloads_unique : (s.overloads.map (·.params)).Nodup
-  /-- Results have the declared type. -/
-  typed : ∀ c o vs v, o ∈ s.overloads → ArgsTyped vs o.params → s.sem.Rel c vs (.ok v) →
-    v.HasType o.ret
+theorem resTyped_okAll : ∀ {vs : List Value} {ts : List SqlType},
+    ResTyped (okAll vs) ts ↔ ArgsTyped vs ts
+  | [], [] => Iff.rfl
+  | [], _ :: _ => Iff.rfl
+  | _ :: _, [] => Iff.rfl
+  | v :: vs, t :: ts => by
+    simp only [okAll, List.map_cons, ResTyped, ArgsTyped, Except.ok.injEq, forall_eq']
+    exact and_congr Iff.rfl (resTyped_okAll (vs := vs) (ts := ts))
+
+/-- Every argument has a value, or some argument fails. -/
+theorem res_cases : ∀ rs : List Res, (∃ vs, rs = okAll vs) ∨ (∃ e, .error e ∈ rs)
+  | [] => Or.inl ⟨[], rfl⟩
+  | .error e :: _ => Or.inr ⟨e, List.mem_cons_self⟩
+  | .ok v :: rs => by
+    rcases res_cases rs with ⟨vs, rfl⟩ | ⟨e, he⟩
+    · exact Or.inl ⟨v :: vs, rfl⟩
+    · exact Or.inr ⟨e, List.mem_cons_of_mem _ he⟩
+
+theorem okAll_inj : ∀ {vs ws : List Value}, okAll vs = okAll ws → vs = ws
+  | [], [], _ => rfl
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+  | v :: vs, w :: ws, h => by
+    simp only [okAll, List.map_cons, List.cons.injEq, Except.ok.injEq] at h
+    rw [h.1, okAll_inj (vs := vs) (ws := ws) h.2]
+
+theorem error_not_mem_okAll (e : SqlError) (vs : List Value) : (.error e : Res) ∉ okAll vs := by
+  simp [okAll]
+
+/-- With values for all arguments, the eager convention is the relation on the values. -/
+theorem eagerLift_okAll (R : List Value → Res → Prop) (vs : List Value) (res : Res) :
+    eagerLift R (okAll vs) res ↔ R vs res := by
+  constructor
+  · rintro (⟨ws, hw, hr⟩ | ⟨e, he, _⟩)
+    · rwa [okAll_inj hw]
+    · exact absurd he (error_not_mem_okAll e vs)
+  · exact fun h => Or.inl ⟨vs, rfl, h⟩
+
+/-- Consistency obligations of a scalar signature entry. -/
+structure SigSpec.ScalarConsistent (s : SigSpec) : Prop where
+  /-- Results have the result type of the signature. -/
+  typed : ∀ o c rs v, s.covers o = true → ResTyped rs o.params → s.body.Rule o c rs (.ok v) →
+    Value.HasType v o.ret
   /-- Every well-typed call has a permitted result. -/
-  total : ∀ c vs, s.Accepts vs → ∃ res, s.sem.Rel c vs res
-  strict : s.nulls = .strict → ∀ c vs res, s.Accepts vs → none ∈ vs → s.sem.Rel c vs res →
-    res = .ok none
-  /-- Errors only where documented, and never for `FailureMode.never`. -/
-  errors_sound : ∀ c vs e, s.Accepts vs → s.sem.Rel c vs (.error e) →
-    s.failure ≠ .never ∧ s.errors c vs
-  /-- For `FailureMode.exactly`, a documented error input never succeeds. -/
-  errors_exact : s.failure = .exactly → ∀ c vs v, s.Accepts vs → s.errors c vs →
-    ¬ s.sem.Rel c vs (.ok v)
+  total : ∀ o c rs, s.covers o = true → ResTyped rs o.params → ∃ res, s.body.Rule o c rs res
+  strict : s.nulls = .strict → ∀ o c vs res, s.covers o = true → ArgsTyped vs o.params →
+    none ∈ vs → s.body.Rule o c (okAll vs) res → res = .ok none
+  /-- Errors only where declared, and never for `FailureMode.never`. -/
+  errors_sound : ∀ o c vs e, s.covers o = true → ArgsTyped vs o.params →
+    s.body.Rule o c (okAll vs) (.error e) → s.failure ≠ .never ∧ s.errors o c vs
+  /-- For `FailureMode.exactly`, a declared error input never succeeds. -/
+  errors_exact : s.failure = .exactly → ∀ o c vs v, s.covers o = true →
+    ArgsTyped vs o.params → s.errors o c vs → ¬ s.body.Rule o c (okAll vs) (.ok v)
+  /-- A form computes its value function when no argument fails. -/
+  form_values : ∀ rule f, s.body = .form rule f → ∀ o c vs res, s.covers o = true →
+    ArgsTyped vs o.params → (rule o c (okAll vs) res ↔ res = f o vs)
+
+/-- Consistency obligations of an aggregate signature entry. -/
+structure SigSpec.AggConsistent (s : SigSpec)
+    (sem : Signature → Ctx → List (List Value) → Res → Prop) : Prop where
+  typed : ∀ o c rows v, s.covers o = true → (∀ r ∈ rows, ArgsTyped r o.params) →
+    sem o c rows (.ok v) → Value.HasType v o.ret
+  total : ∀ o c rows, s.covers o = true → (∀ r ∈ rows, ArgsTyped r o.params) →
+    ∃ res, sem o c rows res
+
+def SigSpec.Consistent (s : SigSpec) : Prop :=
+  match s.body with
+  | .aggregate sem => s.AggConsistent sem
+  | _ => s.ScalarConsistent
+
+theorem SigSpec.Consistent.scalar {s : SigSpec} (h : s.Consistent) (hs : s.body.isScalar = true) :
+    s.ScalarConsistent := by
+  unfold SigSpec.Consistent at h
+  cases hb : s.body with
+  | eager _ => simpa [hb] using h
+  | form _ _ => simpa [hb] using h
+  | aggregate _ => simp [hb, FnBody.isScalar] at hs
+
+/-- Consistency of a function: it has a signature entry, every entry with full semantics
+is consistent, and the basis is recorded. -/
+structure FnSpec.Consistent (s : FnSpec) : Prop where
+  sigs_nonempty : s.sigs ≠ []
+  sigs : ∀ g ∈ s.sigs, g.status = .full → g.Consistent
   basis : s.basis.Recorded
+
+/-- The signature entry that gives a resolved signature its meaning: the first that
+covers it. -/
+def FnSpec.resolve (s : FnSpec) (o : Signature) : Option SigSpec := s.sigs.find? (·.covers o)
 
 /-! ## Determinism follows from the form of the meaning -/
 
@@ -190,19 +322,22 @@ theorem FnSem.deterministic_unique {s : FnSem} (hd : s.determinism = .determinis
   | ctxFn _ => cases hd
   | rel _ => cases hd
 
-/-! ## SAFE variant, derived uniformly -/
+/-! ## SAFE variant, derived uniformly
+
+`SAFE.f` turns the listed error kinds **of the function itself** into NULL. Errors of the
+arguments are not caught: they are errors of the call, by the eager convention. -/
 
 def SafeSpec.apply (sp : SafeSpec) : Res → Res
   | .error e => if e ∈ sp.catches then .ok none else .error e
   | .ok v => .ok v
 
-/-- Permitted results of `SAFE.f`: those of `f`, with the caught errors turned into NULL. -/
-def FnSpec.SafeRel (s : FnSpec) (sp : SafeSpec) (c : Ctx) (vs : List Value) (res : Res) : Prop :=
-  ∃ r₀, s.sem.Rel c vs r₀ ∧ res = sp.apply r₀
+/-- Permitted results of `SAFE.f` on argument values. -/
+def SafeRel (R : List Value → Res → Prop) (sp : SafeSpec) (vs : List Value) (res : Res) : Prop :=
+  ∃ r₀, R vs r₀ ∧ res = sp.apply r₀
 
 /-- `SAFE.f` never fails with a caught error kind. -/
-theorem FnSpec.safe_no_caught_error (s : FnSpec) (sp : SafeSpec) (c : Ctx) (vs : List Value)
-    (e : SqlError) (he : e ∈ sp.catches) : ¬ s.SafeRel sp c vs (.error e) := by
+theorem safe_no_caught_error (R : List Value → Res → Prop) (sp : SafeSpec) (vs : List Value)
+    (e : SqlError) (he : e ∈ sp.catches) : ¬ SafeRel R sp vs (.error e) := by
   rintro ⟨r₀, _, hr⟩
   cases r₀ with
   | ok v => cases hr
@@ -214,19 +349,18 @@ theorem FnSpec.safe_no_caught_error (s : FnSpec) (sp : SafeSpec) (c : Ctx) (vs :
       contradiction
 
 /-- An error kind that is not caught stays an error of `SAFE.f`. -/
-theorem FnSpec.safe_uncaught_remains (s : FnSpec) (sp : SafeSpec) (c : Ctx) (vs : List Value)
-    (e : SqlError) (he : e ∉ sp.catches) (h : s.sem.Rel c vs (.error e)) :
-    s.SafeRel sp c vs (.error e) :=
+theorem safe_uncaught_remains (R : List Value → Res → Prop) (sp : SafeSpec) (vs : List Value)
+    (e : SqlError) (he : e ∉ sp.catches) (h : R vs (.error e)) : SafeRel R sp vs (.error e) :=
   ⟨_, h, by simp [SafeSpec.apply, he]⟩
 
 /-- Where `f` succeeds, `SAFE.f` permits the same value. -/
-theorem FnSpec.safe_of_success (s : FnSpec) (sp : SafeSpec) (c : Ctx) (vs : List Value)
-    (v : Value) (h : s.sem.Rel c vs (.ok v)) : s.SafeRel sp c vs (.ok v) :=
+theorem safe_of_success (R : List Value → Res → Prop) (sp : SafeSpec) (vs : List Value)
+    (v : Value) (h : R vs (.ok v)) : SafeRel R sp vs (.ok v) :=
   ⟨_, h, rfl⟩
 
 /-- A successful result of `SAFE.f` is a successful result of `f` or NULL. -/
-theorem FnSpec.safe_success (s : FnSpec) (sp : SafeSpec) (c : Ctx) (vs : List Value)
-    (v : Value) (h : s.SafeRel sp c vs (.ok v)) : s.sem.Rel c vs (.ok v) ∨ v = none := by
+theorem safe_success (R : List Value → Res → Prop) (sp : SafeSpec) (vs : List Value)
+    (v : Value) (h : SafeRel R sp vs (.ok v)) : R vs (.ok v) ∨ v = none := by
   obtain ⟨r₀, hr₀, hr⟩ := h
   cases r₀ with
   | ok w => cases hr; exact Or.inl hr₀
@@ -236,13 +370,10 @@ theorem FnSpec.safe_success (s : FnSpec) (sp : SafeSpec) (c : Ctx) (vs : List Va
     · cases hr; exact Or.inr rfl
     · cases hr
 
-/-- `SAFE.f` has the declared result type. -/
-theorem FnSpec.safe_typed {s : FnSpec} (hs : s.Consistent) (sp : SafeSpec) (c : Ctx)
-    (o : Overload) (vs : List Value) (v : Value) (ho : o ∈ s.overloads)
-    (ha : ArgsTyped vs o.params) (h : s.SafeRel sp c vs (.ok v)) : v.HasType o.ret := by
-  rcases s.safe_success sp c vs v h with h | h
-  · exact hs.typed c o vs v ho ha h
-  · subst h; exact Value.null_hasType _
+/-- `SAFE.f` does not catch an error of an argument. -/
+theorem safe_arg_error (R : List Value → Res → Prop) (sp : SafeSpec) (rs : List Res)
+    (e : SqlError) (he : .error e ∈ rs) : eagerLift (SafeRel R sp) rs (.error e) :=
+  Or.inr ⟨e, he, rfl⟩
 
 /-! ## Registry -/
 
@@ -257,65 +388,148 @@ structure FnRef where
   safe : Bool := false
   deriving DecidableEq, Repr
 
-/-- The entry gives the call a formal meaning that verification may rely on: the status
-is `full`, and a `SAFE.` call has a `SAFE.` variant. Contract-based and partial entries
-are not accepted until contracts and domains are connected to approval. -/
-def FnSpec.usable (s : FnSpec) (f : FnRef) : Bool :=
-  s.status == .full && (!f.safe || s.safe.isSome)
+/-- The entry gives a scalar call a formal meaning that verification may rely on: the
+status is `full`, the entry is scalar, and a `SAFE.` call has an eager entry with a
+`SAFE.` variant. Contract-based and partial entries are not accepted until contracts and
+domains are connected to approval. -/
+def SigSpec.usable (s : SigSpec) (f : FnRef) : Bool :=
+  s.status == .full && s.body.isScalar && (!f.safe || (s.safe.isSome && s.body.isEager))
+
+/-- The usable signature entry of a call, if there is one. -/
+def Registry.entry (g : Registry) (f : FnRef) (o : Signature) : Option SigSpec :=
+  match g.find f.id with
+  | none => none
+  | some sp =>
+    match sp.resolve o with
+    | none => none
+    | some s => if s.usable f then some s else none
+
+/-- Permitted results of a call through a usable entry, given a result of every
+argument. -/
+def SigSpec.RuleFor (s : SigSpec) (f : FnRef) (o : Signature) (c : Ctx) (rs : List Res)
+    (res : Res) : Prop :=
+  if f.safe then
+    match s.body, s.safe with
+    | .eager sem, some sp => eagerLift (SafeRel ((sem o).Rel c) sp) rs res
+    | _, _ => True
+  else s.body.Rule o c rs res
 
 /-- Permitted results of a call. A call without a usable entry has **no formal meaning**:
-every result is permitted, so nothing can be proved about it, and lowering rejects it. -/
-def Registry.Apply (g : Registry) (c : Ctx) (f : FnRef) (vs : List Value) (res : Res) : Prop :=
-  match g.find f.id with
+every result is permitted, so nothing can be proved about it; lowering rejects it and the
+verification gate rejects the pipeline. -/
+def Registry.Apply (g : Registry) (c : Ctx) (f : FnRef) (o : Signature) (rs : List Res)
+    (res : Res) : Prop :=
+  match g.entry f o with
   | none => True
-  | some s =>
-    if s.usable f then
-      if f.safe then
-        match s.safe with
-        | some sp => s.SafeRel sp c vs res
-        | none => True
-      else s.sem.Rel c vs res
-    else True
+  | some s => s.RuleFor f o c rs res
 
-/-- The meaning of a call with a usable entry. -/
-theorem Registry.apply_usable {g : Registry} {f : FnRef} {s : FnSpec}
-    (hf : g.find f.id = some s) (hu : s.usable f = true) (c : Ctx) (vs : List Value) (res : Res) :
-    g.Apply c f vs res ↔
-      if f.safe then ∃ sp, s.safe = some sp ∧ s.SafeRel sp c vs res else s.sem.Rel c vs res := by
-  simp only [Registry.Apply, hf, hu, ↓reduceIte]
-  cases hsafe : f.safe with
-  | false => simp
-  | true =>
-    simp only [FnSpec.usable, hsafe, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hu
-    obtain ⟨sp, hsp⟩ := Option.isSome_iff_exists.1 hu.2
-    simp [hsp]
+theorem Registry.apply_entry {g : Registry} {f : FnRef} {o : Signature} {s : SigSpec}
+    (h : g.entry f o = some s) (c : Ctx) (rs : List Res) (res : Res) :
+    g.Apply c f o rs res ↔ s.RuleFor f o c rs res := by
+  simp only [Registry.Apply, h]
 
-/-- Every entry with full semantics is consistent, and identifiers are unique. -/
+/-- Every function is consistent, and identifiers are unique. -/
 structure Registry.Consistent (g : Registry) : Prop where
   ids_unique : (g.specs.map (·.id)).Nodup
-  specs : ∀ s ∈ g.specs, s.status = .full → s.Consistent
+  specs : ∀ s ∈ g.specs, s.Consistent
 
 theorem Registry.find_mem {g : Registry} {f : FnId} {s : FnSpec} (h : g.find f = some s) :
     s ∈ g.specs ∧ s.id = f := by
   unfold Registry.find at h
   exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
-/-- A usable entry of a consistent registry is consistent. -/
-theorem Registry.Consistent.of_usable {g : Registry} (hg : g.Consistent) {f : FnRef}
-    {s : FnSpec} (hf : g.find f.id = some s) (hu : s.usable f = true) : s.Consistent := by
-  simp only [FnSpec.usable, Bool.and_eq_true, beq_iff_eq] at hu
-  exact hg.specs s (Registry.find_mem hf).1 hu.1
+/-- What having a usable entry means. -/
+theorem Registry.entry_spec {g : Registry} {f : FnRef} {o : Signature} {s : SigSpec}
+    (h : g.entry f o = some s) :
+    ∃ sp, g.find f.id = some sp ∧ s ∈ sp.sigs ∧ s.covers o = true ∧ s.usable f = true := by
+  unfold Registry.entry at h
+  cases hf : g.find f.id with
+  | none => simp [hf] at h
+  | some sp =>
+    cases hr : sp.resolve o with
+    | none => simp [hf, hr] at h
+    | some s' =>
+      simp only [hf, hr] at h
+      by_cases hu : s'.usable f = true
+      · simp only [hu, ↓reduceIte, Option.some.injEq] at h
+        subst h
+        exact ⟨sp, rfl, List.mem_of_find?_eq_some hr, by simpa using List.find?_some hr, hu⟩
+      · simp [hu] at h
+
+/-- A usable entry of a consistent registry satisfies the scalar obligations. -/
+theorem Registry.Consistent.of_entry {g : Registry} (hg : g.Consistent) {f : FnRef}
+    {o : Signature} {s : SigSpec} (h : g.entry f o = some s) :
+    s.ScalarConsistent ∧ s.covers o = true := by
+  obtain ⟨sp, hf, hs, hc, hu⟩ := Registry.entry_spec h
+  simp only [SigSpec.usable, Bool.and_eq_true, beq_iff_eq] at hu
+  exact ⟨((hg.specs sp (Registry.find_mem hf).1).sigs s hs hu.1.1).scalar hu.1.2, hc⟩
+
+/-- A successful result of a usable call has the result type of its signature. -/
+theorem Registry.apply_typed {g : Registry} (hg : g.Consistent) {f : FnRef} {o : Signature}
+    {s : SigSpec} (h : g.entry f o = some s) {c : Ctx} {rs : List Res}
+    (ha : ResTyped rs o.params) {v : Value} (hap : g.Apply c f o rs (.ok v)) :
+    Value.HasType v o.ret := by
+  obtain ⟨hs, hc⟩ := hg.of_entry h
+  rw [Registry.apply_entry h] at hap
+  unfold SigSpec.RuleFor at hap
+  cases hsafe : f.safe with
+  | false =>
+    simp only [hsafe, Bool.false_eq_true, ↓reduceIte] at hap
+    exact hs.typed o c rs v hc ha hap
+  | true =>
+    obtain ⟨_, _, _, _, hu⟩ := Registry.entry_spec h
+    simp only [SigSpec.usable, hsafe, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hu
+    obtain ⟨spx, hspx⟩ := Option.isSome_iff_exists.1 hu.2.1
+    cases hb : s.body with
+    | form _ _ => simp [hb, FnBody.isEager] at hu
+    | aggregate _ => simp [hb, FnBody.isEager] at hu
+    | eager sem =>
+      simp only [hsafe, ↓reduceIte, hb, hspx] at hap
+      rcases hap with ⟨vs, rfl, hr⟩ | ⟨e, _, he⟩
+      · rcases safe_success _ spx vs v hr with hr | rfl
+        · exact hs.typed o c (okAll vs) v hc ha
+            (by rw [hb]; exact (eagerLift_okAll _ vs _).2 hr)
+        · exact Value.null_hasType _
+      · cases he
+
+/-- A usable, well-typed call has a permitted result. -/
+theorem Registry.apply_total {g : Registry} (hg : g.Consistent) {f : FnRef} {o : Signature}
+    {s : SigSpec} (h : g.entry f o = some s) (c : Ctx) {rs : List Res}
+    (ha : ResTyped rs o.params) : ∃ res, g.Apply c f o rs res := by
+  obtain ⟨hs, hc⟩ := hg.of_entry h
+  obtain ⟨r₀, hr₀⟩ := hs.total o c rs hc ha
+  cases hsafe : f.safe with
+  | false =>
+    exact ⟨r₀, (Registry.apply_entry h c rs r₀).2 (by simpa [SigSpec.RuleFor, hsafe] using hr₀)⟩
+  | true =>
+    obtain ⟨_, _, _, _, hu⟩ := Registry.entry_spec h
+    simp only [SigSpec.usable, hsafe, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hu
+    obtain ⟨spx, hspx⟩ := Option.isSome_iff_exists.1 hu.2.1
+    cases hb : s.body with
+    | form _ _ => simp [hb, FnBody.isEager] at hu
+    | aggregate _ => simp [hb, FnBody.isEager] at hu
+    | eager sem =>
+      rw [hb] at hr₀
+      rcases hr₀ with ⟨vs, rfl, hr⟩ | ⟨e, he, rfl⟩
+      · exact ⟨spx.apply r₀, (Registry.apply_entry h c _ _).2 (by
+          simp only [SigSpec.RuleFor, hsafe, ↓reduceIte, hb, hspx]
+          exact Or.inl ⟨vs, rfl, r₀, hr, rfl⟩)⟩
+      · exact ⟨.error e, (Registry.apply_entry h c _ _).2 (by
+          simp only [SigSpec.RuleFor, hsafe, ↓reduceIte, hb, hspx]
+          exact Or.inr ⟨e, he, rfl⟩)⟩
 
 /-- Execution environment of the semantics: registry and execution context. -/
 structure Env where
   reg : Registry
   ctx : Ctx
 
-/-! ## Support record (derived from the registry; never stored)
+/-! ## Support records (derived from the registry; never stored)
 
-The support table shown to users (REQ-33) is computed from the registry entries. Product
-implementation and its assurance are not part of the formal specification yet; the fields
-are present so that a report can never show more than is established. -/
+The support table shown to users (REQ-33) is computed from the registry: **one record per
+signature entry**, and a summary per function that is "full" only if the function's
+signatures are all listed and all have full semantics. Semantics, lowering, product
+implementation and the assurance of the implementation are separate fields, so that a
+report can never show more than is established. -/
 
 inductive SupportLevel where
   | full
@@ -333,10 +547,12 @@ inductive Assurance where
   deriving DecidableEq, Repr
 
 structure SupportRecord where
-  item : String
+  fn : FnId
+  /-- The signature (and execution option) the record is about. -/
+  signature : String
   level : SupportLevel
   hasFormalSpec : Bool
-  /-- Calls of the item are accepted by lowering, whose soundness is a general theorem. -/
+  /-- Calls of the signature are accepted by lowering, whose soundness is a general theorem. -/
   loweringProved : Bool
   implemented : Bool
   implAssurance : Option Assurance
@@ -348,12 +564,24 @@ def SemanticsKind.level : SemanticsKind → SupportLevel
   | .partialDomain => .partialDomain
   | .unsupported => .unsupported
 
-/-- The record of an entry. No implementation exists yet. -/
-def FnSpec.support (s : FnSpec) : SupportRecord :=
-  { item := s.id, level := s.status.level, hasFormalSpec := s.status != .unsupported,
-    loweringProved := s.status == .full, implemented := false, implAssurance := none }
+/-- The record of a signature entry. No implementation exists yet. -/
+def SigSpec.support (fn : FnId) (s : SigSpec) : SupportRecord :=
+  { fn := fn, signature := s.label, level := s.status.level,
+    hasFormalSpec := s.status != .unsupported,
+    loweringProved := s.status == .full && s.body.isScalar, implemented := false,
+    implAssurance := none }
 
-def Registry.supportTable (g : Registry) : List SupportRecord := g.specs.map FnSpec.support
+def FnSpec.supportRecords (s : FnSpec) : List SupportRecord := s.sigs.map (SigSpec.support s.id)
+
+def Registry.supportTable (g : Registry) : List SupportRecord :=
+  g.specs.flatMap FnSpec.supportRecords
+
+/-- Summary for a function name: `full` only if all official signatures are listed and
+every one has full semantics; otherwise the function is partially supported at best. -/
+def FnSpec.level (s : FnSpec) : SupportLevel :=
+  if s.signaturesComplete && s.sigs.all (·.status == .full) then .full
+  else if s.sigs.any (·.status != .unsupported) then .partialDomain
+  else .unsupported
 
 /-- What a report may show as "supported": full level with a formal specification, a
 proved lowering and a formally proved implementation. -/
@@ -361,10 +589,11 @@ def SupportRecord.shownSupported (r : SupportRecord) : Bool :=
   r.level == .full && r.hasFormalSpec && r.loweringProved && r.implemented &&
     r.implAssurance == some .formalProof
 
-/-- Full level implies a formal specification and a proved lowering. -/
-theorem FnSpec.support_full (s : FnSpec) (h : s.support.level = .full) :
-    s.support.hasFormalSpec = true ∧ s.support.loweringProved = true := by
-  cases hs : s.status <;> simp_all [FnSpec.support, SemanticsKind.level]
+/-- Full level of a scalar signature implies a formal specification and a proved lowering. -/
+theorem SigSpec.support_full (fn : FnId) (s : SigSpec) (hs : s.body.isScalar = true)
+    (h : (s.support fn).level = .full) :
+    (s.support fn).hasFormalSpec = true ∧ (s.support fn).loweringProved = true := by
+  cases hst : s.status <;> simp_all [SigSpec.support, SemanticsKind.level]
 
 /-- An implementation that is tested or reviewed but not proved is never shown as
 supported. -/
@@ -375,8 +604,32 @@ theorem SupportRecord.not_shown_without_proof (r : SupportRecord)
   · simp only [SupportRecord.shownSupported, Bool.and_eq_true, beq_iff_eq] at hr
     exact absurd hr.2 h
 
-/-- Every entry appears in the support table. -/
-theorem Registry.supportTable_complete (g : Registry) (s : FnSpec) (h : s ∈ g.specs) :
-    s.support ∈ g.supportTable := List.mem_map_of_mem h
+/-- Every signature entry of every function appears in the support table. -/
+theorem Registry.supportTable_complete (g : Registry) (s : FnSpec) (h : s ∈ g.specs)
+    (sg : SigSpec) (hsg : sg ∈ s.sigs) : sg.support s.id ∈ g.supportTable :=
+  List.mem_flatMap.2 ⟨s, h, List.mem_map_of_mem hsg⟩
+
+/-- A function is never shown as fully supported when some of its signatures are missing
+from the registry or lack full semantics. -/
+theorem FnSpec.level_full_iff (s : FnSpec) :
+    s.level = .full ↔ s.signaturesComplete = true ∧ ∀ g ∈ s.sigs, g.status = .full := by
+  unfold FnSpec.level
+  by_cases h : (s.signaturesComplete && s.sigs.all (·.status == .full)) = true
+  · simp only [h, ↓reduceIte, true_iff]
+    simpa [List.all_eq_true] using h
+  · simp only [h, Bool.false_eq_true, ↓reduceIte]
+    constructor
+    · intro hl
+      split at hl <;> cases hl
+    · intro hc
+      exact absurd (by simpa [List.all_eq_true] using hc) h
+
+/-- A fully supported signature of a partially covered function does not make the function
+fully supported. -/
+theorem FnSpec.incomplete_not_full (s : FnSpec) (h : s.signaturesComplete = false) :
+    s.level ≠ .full := fun hl => by
+  have := ((FnSpec.level_full_iff s).1 hl).1
+  rw [h] at this
+  cases this
 
 end Flowtract.Sql

@@ -124,6 +124,22 @@ theorem dagSem_mono {α : Type} {s₁ s₂ : α → Semantics Database Table}
 
 /-! ## From a closure to nodes -/
 
+/-- A closure that lowers has no node that does not lower. -/
+theorem lowerDag_mem {g : Registry} : ∀ {nodes : List (String × Query)}
+    {plans : List (String × IR.Plan)}, lowerDag g nodes = some plans →
+    ∀ nq ∈ nodes, ∃ p, lowerQ g nq.2 = some p
+  | [], _, _, _, h => absurd h List.not_mem_nil
+  | (n, q) :: rest, plans, h, nq, hm => by
+    cases hq : lowerQ g q with
+    | none => simp [lowerDag, hq] at h
+    | some p =>
+      cases hr : lowerDag g rest with
+      | none => simp [lowerDag, hq, hr] at h
+      | some ps =>
+        rcases List.mem_cons.1 hm with rfl | hm
+        · exact ⟨p, hq⟩
+        · exact lowerDag_mem hr nq hm
+
 /-- Closure entries resolved to queries by a trusted resolver. -/
 def pipelineNodes (resolve : Digest → Option Query) (closure : List (String × Digest)) :
     Option (List (String × Query)) :=
@@ -366,6 +382,23 @@ theorem dag_preservation_transfer {O : Type} {obs : Table → O} (hobs : PermInv
       exactDag_obs_det env hg hobs newN envN hN target db (hconf db ha).2 o o' h h')
 
 end
+
+/-! ## Typing of a whole closure -/
+
+/-- Every node is well typed with respect to the schemas available at that point (the
+catalog, extended by the output schema of each node): the filter has type BOOL and the
+SELECT list is well typed. The result is the catalog after the run. -/
+def typeDag (g : Registry) (cat : Catalog) : List (String × Query) → Option Catalog
+  | [] => some cat
+  | (n, q) :: rest =>
+    match cat q.source with
+    | some s =>
+      if q.filter.typeOf g s = some .bool then
+        match q.outSchema g s with
+        | some os => typeDag g (cat.set n os) rest
+        | none => none
+      else none
+    | none => none
 
 /-! ## A two-stage pipeline and its inlined refactoring (RV-14 positive example) -/
 

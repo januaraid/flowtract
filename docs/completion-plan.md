@@ -704,7 +704,8 @@ daily は「変更部分と影響範囲」を、Lake の増分ビルド（変更
 | U-11-6 | 証明成果物の共有・再検査（11.1-3） | 証跡保管庫は外部義務（完全性・読取忠実性）。共有形式は未定義 | 保存形式・持ち運び可能な証跡束が未設計 | F4 |
 | U-11-7 | リポジトリ分離を必須としない（11.1-1） | `docs/requirements.md`「別 Git リポジトリを推奨する。同一リポジトリも許容する」。CLAUDE.md「Separate business requirement repositories supported」 | 矛盾はない（推奨と許容）。「Git」を前提とする文言だけが 11.1-2 と合わない（U-11-1 と同じ論点） | 要件文言の改訂提案時 |
 
-## 12. G0 GoogleSQL の意味論基盤と関数レジストリの核（2026-12-10、独立レビュー待ち）
+## 12. G0 GoogleSQL の意味論基盤と関数レジストリの核（2026-12-10。独立レビューで指摘 G0-RV-01〜04 を受けた。§13 が優先する）
+**注記:** 本節は `7f162b8` 時点の記録である。レジストリの構造（§12.1〜12.4 の `FnSpec`・`Expr.conn`・`lowerE_usable`・`FnSpec.safe_*`）と証明義務の件数（§12.7）は §13 で改めた。現行の内容は §13 と Lean 仕様を見ること。
 現行仕様を直接拡張した。旧来の SQL 断片（整数だけの値、`Cond`、`fnSem : String → Value → …`）は置き換えており、現行ツリーには残していない（Git 履歴にある）。
 
 ### 12.1 構成（`formal/Flowtract/Sql/`）
@@ -769,3 +770,97 @@ daily は「変更部分と影響範囲」を、Lake の増分ビルド（変更
 - 監査: 宣言 3,093（定理 917）、違反 0、必須定理の参照 303 件、Rust 証明義務 45 件（すべて open）。`leanchecker --fresh Flowtract` exit 0。nanoda は 63,807 宣言で型検査エラー 0（「Unable to print axioms」は従来どおりの表示上の注記で、型検査の結果ではない）。
 - `sorry`・`admit`・追加の公理・`native_decide` は無い（forbidden-tokens と監査で確認）。
 - 逸脱: コミット前検証の直後にフェーズ検証を実行したため、ビルド・禁止語・監査は同じ成果物に対して 2 回走った（フェーズ検証がコミット検証を含むため）。
+
+## 13. G0 独立レビュー指摘（G0-RV-01〜04）への対応（2026-12-10、独立レビュー待ち・未承認）
+レビュー対象は `7f162b8`。G0 の技術レビュー承認は保留された。現行の Lean 仕様を直接修正した（旧版の凍結・比較検査・ブリッジ定理は作っていない）。§12.5 の逸脱 3 件（保守的拡張定理の省略、エラー種別を式の水準で保持、モジュール名）は受容された。ただしエラー種別については「将来の例外処理等に必要な情報を失わない構成」が条件であり、§13.4 で対応した。
+
+### 13.1 G0-RV-01 未対応構文の拒否
+**確認した事実（指摘どおりの欠陥）。** `7f162b8` では、意味論を持たない構文（ORDER BY・LIMIT、使えるエントリの無い呼出し）の意味は「すべての結果を許す」過大近似だった。`versionSem` はこの意味をそのまま目標に使い、`lowerDag` はゲートから呼ばれていなかった（変換可能性を要求していたのは差分・等価性モードの `exactOk` だけ）。したがって FULL モードでは、過大近似の上で成り立つ弱い命題（例: 前提が偽になる命題）の証明があればゲートを通過できた。
+
+**修正（`Gate.lean`）。**
+- `closureStatus c v : ClosureStatus` — 版の依存閉包全体について、解決（`pipelineNodes`）、変換（`lowerDag`）、カタログに対する型検査（`Pipeline.typeDag`）を順に行い、`supported`・`unresolved`・`notLowerable`・`illTyped` のいずれかを返す。
+- `supportOk` — 検証する版と、基準版があればその版の `closureStatus` が `supported` であること。**すべてのモード**で `gate` の必須条件にした（`GateValid.support`、`gate_iff`）。リリースゲートは `gate` を含むので同じ条件が掛かる。
+- `requirementVerdict` — 閉包が未対応なら、証拠の有無によらず判定は UNSUPPORTED。対応していれば従来の `evidenceVerdict`。これで「変換不能」（UNSUPPORTED、理由は `ClosureStatus`）と「証明不能」（UNKNOWN）を分ける。
+
+**一般定理（個別の例ではない。`GateSound` な任意のゲートについて）。**
+| 定理 | 内容 |
+|---|---|
+| `unsupported_closure_rejected`・`unsupported_baseline_rejected` | 閉包（基準版の閉包）が未対応の要求は、モードと証拠によらず合格しない |
+| `unlowerable_node_rejected` | 閉包の**どれか一つ**のノードが変換できなければ合格しない |
+| `order_dependent_rejected` | 閉包のどこかに ORDER BY・LIMIT を持つクエリがあれば合格しない |
+| `unsupported_call_rejected` | 閉包のどこかのフィルタまたは SELECT 句に、使えるエントリの無い呼出し（未登録の関数、対象外のシグネチャ、意味が full でないエントリ、スカラー位置の集約、`SAFE.` 版の無い関数の `SAFE.` 呼出し）があれば合格しない |
+| `gate_closure_supported` | 合格した要求の閉包は解決・変換・型検査に成功し、全ノードが順序非依存で、全呼出しが使えるエントリを持つ |
+| `gate_semantics_lowered` | 検査器が健全なら、合格した要求の目標が対象にする意味は変換後の IR の意味と一致する（過大近似の意味ではない） |
+| `requirementVerdict_unsupported` | 未対応の閉包の判定は UNSUPPORTED であり、PROVED にも UNKNOWN にもならない |
+
+**残る限界。** 型検査は各ノードのフィルタが BOOL であることと SELECT 句が型付くことを確認する。要件の型検査 `reqTypeOk` は従来どおり対象テーブルの列数を見る（スキーマとの照合は未対応。§12.6）。
+
+### 13.2 G0-RV-02 型情報の保存
+**方式: 型解決済みシグネチャ。** 式の呼出しは解決済みのシグネチャを持つ: `Expr.call (f : FnRef) (sig : Signature) (args)`、`Signature = {params, ret}`。型付き NULL は導入していない。同等の仕組みとして、NULL を含むすべての式の静的な型が構文から一意に決まるようにした（列はスキーマ、リテラルは宣言した型、呼出しはシグネチャの結果型）。
+- **意味はシグネチャの関数。** エントリの意味は `Signature → …` で与えるので、型に依存する関数（引数の型で結果が変わる関数）を値だけからの推測なしに表せる。値が NULL でも、どのオーバーロードが選ばれたかは失われない。
+- **型検査は「検査」であって「探索」ではない。** `Expr.typeOf` は、解決済みシグネチャについて使えるエントリがあり、引数の型がシグネチャの引数型と**一致**することを確かめ、シグネチャの結果型を返す。オーバーロードの選択と暗黙の型変換の挿入は、解決器（公式 CLI のコンパイル結果から解決済み AST を作る部分。信頼境界）の仕事である。
+- **暗黙の型変換。** 解決器が明示的な変換の呼出しとして挿入する設計とした（意味論は暗黙の変換を持たない）。変換関数そのもののエントリは未登録である（G1 以降）。
+- **IR も型情報を持つ。** `IExpr.const` は型を、`IExpr.app` はシグネチャを持つ。IR 独自の型検査 `IExpr.typeOf` を定義し、変換が型を保つことを証明した（`lowerE_typeOf`）。
+- **複合型への拡張。** `Signature` は `SqlType` のリストと結果型なので、`SqlType` に ARRAY・STRUCT などの構成子を足せば同じ枠組みで扱える。総称的なエントリは `covers : Signature → Bool` で受理するシグネチャの族を表す（現行の例: `IS NULL` は任意の 1 引数型を受理する）。`SqlType` の拡張自体は未実施。
+- **維持した一般定理（現行仕様上、すべての整合的なレジストリについて）。** 型健全性 `Expr.type_sound`、進行 `Expr.type_progress`、変換の意味保存 `lowerE_iff`・`lowerQ_sound`、エントリ水準の `Registry.apply_typed`・`apply_total`。
+
+### 13.3 G0-RV-03 対応状況の管理粒度
+- 関数エントリ `FnSpec` は、シグネチャごとのエントリ `SigSpec` のリストを持つ。意味・NULL 方針・失敗の形・エラー条件・`SAFE.` 版・対応状況はすべて `SigSpec` 単位である。呼出しは、解決済みシグネチャを受理する最初の `SigSpec` に解決される（`Registry.entry`）。
+- 対応表 `Registry.supportTable` は**シグネチャごとに 1 行**（`SupportRecord.signature`）。4 つの成熟度軸（形式仕様・変換の証明・製品実装・実装の正当性）は従来どおり独立。
+- `FnSpec.signaturesComplete` は「公式仕様のシグネチャをすべて登録した」という宣言である。関数全体の水準 `FnSpec.level` が `full` になるのは、この宣言が真で、かつ全シグネチャが `full` のときに限る（`FnSpec.level_full_iff`、`FnSpec.incomplete_not_full`）。核では、一部のシグネチャだけを形式化した `$add`・`$equal`・`$less`・`ABS` は `signaturesComplete := false` で、関数全体としては `partial` と表示される。
+- 登録していないシグネチャの呼出しは変換で拒否され（`Examples.uncovered_signature_rejected`）、ゲートを通らない（§13.1）。
+- **実行オプション。** 結果を変えるオプションは、解決器がシグネチャの異なる呼出し、または明示的な引数に展開する前提とした。オプション単位の専用の構造は入れていない（必要になった時点で `SigSpec.covers` の対象を広げる。未解決事項 U-13-2）。
+
+### 13.4 G0-RV-04 GoogleSQL 全体への拡張性
+**構造上の変更（再設計が必要になる問題の解消）。**
+1. **呼出し規約を一つにした。** `FnBody = eager | form | aggregate`。スカラー位置の呼出しの意味は常に「各引数の結果（値またはエラー）のリスト → 許される結果」の関係 `Registry.Apply` である。`eager`（通常の関数・演算子）は引数のエラーを必ず伝播し、`form`（条件式）は独自の評価規則を持つ。
+2. **AND / OR をレジストリの form にした**（`$and`・`$or`）。式言語の構成子は `col`・`lit`・`call` の三つだけになり、IF・CASE・COALESCE・IFNULL・IFERROR などの条件式は、式言語・型検査・IR・変換を変更せずにエントリとして追加できる。form の整合性義務は、型・全域性に加えて「引数がすべて値のときは値関数 `onValues` と一致する」こと（`SigSpec.ScalarConsistent.form_values`）。
+3. **エラー種別を失わない。** クエリの失敗は種別付きの関係 `Query.Fails env q db e`（IR 側は `Plan.Fails`）で定義し、変換が種別を保つことを証明した（`lowerQ_fails`）。`Outcome.failure` は従来どおり種別を持たないが、種別は `Query.Fails` から得られるので、例外処理（`IFERROR`、手続き言語の `EXCEPTION`）の意味論を足すときに式・クエリの意味論を作り直す必要はない。パイプライン水準（`RunDag`）の失敗は種別を持たないままである（未解決事項 U-13-3）。
+4. **`SAFE.` は eager のエントリに限る。** 捕捉するのは関数自身のエラーだけで、引数のエラーは捕捉しない（`safe_arg_error`）。
+
+**機能群ごとの受け皿と現状。** 「現状」が未実装のものは意味論を持たず、§13.1 により必ず拒否される。
+| 機能群 | 受け皿（現行の構造） | 現状 | 予定 |
+|---|---|---|---|
+| スカラー関数・演算子 | `FnBody.eager`、`SigSpec` | 核 6 関数・シグネチャエントリ 8 件 | G1 以降で追加（エントリの追加のみ） |
+| 条件式と評価規則 | `FnBody.form` | AND・OR | IF・CASE・COALESCE・IFNULL・NULLIF・IFERROR 等を form として追加 |
+| 集約関数 | `FnBody.aggregate`（行ごとの引数値のリスト → 結果の関係）、整合性 `AggConsistent` | 型と義務の枠だけ。エントリも、集約を使うクエリ構文（GROUP BY）も無い。スカラー位置では拒否 | L2（クエリ構文の拡張）と同時。DISTINCT・ORDER BY・LIMIT・HAVING MAX などの修飾子は未設計 |
+| ウィンドウ関数 | `FnBody` に構成子を追加する（既存の構成子と定理は変えない） | 未実装 | L2 以降。フレームと順序の意味論が前提 |
+| テーブル値関数 | 式ではなくクエリ（FROM 句）側の構成。レジストリの ID 空間と `Basis`・対応表は共用できる | 未実装 | クエリ構文の拡張時 |
+| SQL UDF | 本体の式から `eager`（`fn` または `rel`）のエントリを導く。定義の閉包への取り込みは解決器 | 未実装 | カスタム関数の段階（棚卸し文書 §4.6） |
+| 外部契約型関数（JavaScript・Python UDF、リモート関数） | `SemanticsKind.contract` と `FnSem.rel`。契約は承認対象 | 型だけ。`contract` のエントリは使用不可（拒否） | G8。契約を前提とした判定（CONDITIONAL）の接続は未設計 |
+| ベクトル検索 | テーブル値。厳密探索は関数、ANN は `rel`（近似の契約） | 未実装 | G8 |
+| ML・AI 関数 | 外部契約（`contract`）、非決定的なものは `rel` | 未実装 | G8 |
+| 非決定的な関数 | `FnSem.rel`（許される結果の関係） | 枠のみ。厳密断片の外 | エントリ追加時 |
+| 近似的な関数 | `FnSem.rel` と誤差の契約 | 枠のみ | 公式仕様が誤差を定めるものだけ関係として書く。定めないものは契約 |
+| 実行コンテキスト依存の関数 | `FnSem.ctxFn` と `Ctx`（時刻・タイムゾーン・セッション・パラメータ） | 枠のみ。エントリ無し | エントリ追加時。「1 回のクエリ内で同じ値」の扱いは `Ctx` を 1 実行で固定することで表す |
+
+公式仕様にない性質は補っていない。上表の「受け皿」は構造であり、個々の関数の性質の主張ではない。
+
+### 13.5 構成の変更（§12.1 からの差分）
+- `Registry.lean`: `Signature`、`FnBody`、`SigSpec`、`FnSpec {id, sigs, signaturesComplete, basis}`、`Registry.entry`・`Apply`（引数の結果のリストの上）、シグネチャ単位の対応表。
+- `CoreFns.lean`: 核のエントリ 8 関数（`$add`・`$equal`・`$less`・`$not`・`$is_null`・`ABS`・`$and`・`$or`）・シグネチャエントリ 10 件と整合性 `core_consistent`。
+- `CoreSem.lean`（新規）: 核の演算子を式として使うときの意味（`conn_sem`・`isNull_col_sem`・`not_sem`）。
+- `Source.lean`・`Typing.lean`・`IR.lean`・`Lowering.lean`・`Exact.lean`: 上記に合わせて書き直した。`Expr.conn` は構成子ではなく `$and`・`$or` の呼出しの略記になった。
+- `Pipeline.lean`: `typeDag`（閉包全体の型検査）、`lowerDag_mem`。
+- `Assumption.lean`: `notNull` は列の型を持つ（生成する検査クエリの `IS NULL` のシグネチャに必要）。
+- Rust 証明義務: 6 件追加し計 51 件（`OBL-REG-004` エントリ解決、`OBL-TYPE-002` IR の型検査、`OBL-SQL-007` 閉包の型検査、`OBL-GATE-008` 閉包の状態、`OBL-GATE-009` 対応条件、`OBL-GATE-010` 要件の判定）。
+
+### 13.6 未解決事項（黙って決めていない）
+- **U-13-1 最初に一致したシグネチャへの解決。** `FnSpec.resolve` はリストの順で最初に受理する `SigSpec` を選ぶ。受理範囲が重なるエントリを登録した場合の扱い（重なりを禁止する義務を課すか）は未決定。核では重なりは無い。
+- **U-13-2 実行オプションの単位。** §13.3 のとおり専用の構造は無い。
+- **U-13-3 パイプライン水準のエラー種別。** `Outcome.failure` と `RunDag` は種別を持たない。
+- **U-13-4 `requirementVerdict` の利用箇所。** 判定の定義と定理はあるが、報告（CLI 出力）への接続は製品設計の段階で行う。ゲートの合否は `supportOk` で既に拘束している。
+- **U-13-5 `illTyped` の判定に使うカタログ。** `Checkers.catalog` はコンパイル成果物のダイジェストからカタログを与える。カタログが実データと合うことは従来どおり承認済み前提と検査（N-20）による。
+
+### 13.7 人間にしか判断できないこと
+- 「未対応」の線引き（どの構文・呼出しを意味論なしとして拒否するか）と、UNSUPPORTED と UNKNOWN の区別が要件（REQ-31、D01）の意図に合うか。
+- 解決器に置いた責任（オーバーロードの選択、暗黙の型変換の明示化、オプションの展開）が信頼境界として妥当か。
+- `signaturesComplete` の各宣言（その関数の公式シグネチャをすべて登録したという主張）。証明は宣言と表示の関係だけを保証し、宣言の真偽は保証しない。
+- 核のエントリと AND / OR の評価規則が公式仕様と一致するか（§12.8 と同じ）。
+- 形式仕様の機械検査の合格は、仕様の意味的な妥当性を意味しない。
+
+### 13.8 検証結果
+- `bash formal/scripts/verify.sh phase`: exit 0。成果物の完成後に **1 回だけ**実行し、出力を最初から保存した（`evidence/verify-phase.txt`）。フェーズ検証はコミット前検証の全項目（全体ビルド、禁止語、監査、監査の自己試験）を含むので、コミット前検証は別には実行していない（同じ成果物への重複検証を避けた）。
+- 監査: 宣言 3,227（定理 981）、違反 0、必須定理の参照 345 件、Rust 証明義務 51 件（すべて open）。`leanchecker --fresh Flowtract` exit 0。nanoda は 63,953 宣言で型検査エラー 0（「Unable to print axioms」は従来どおり表示上の注記）。
+- `sorry`・`admit`・追加の公理・`native_decide` は無い（forbidden-tokens と監査で確認）。
+- これらは形式仕様の機械検査の結果であり、仕様の意味的な妥当性（§13.7）の確認ではない。

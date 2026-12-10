@@ -4,28 +4,30 @@ import Flowtract.Sql.Registry
 # Flowtract.Sql.CoreFns — builders for strict functions and the core registry
 
 ## Builders
-Most scalar functions are **strict**: a NULL argument gives NULL, and otherwise the result
-depends on the non-NULL arguments only. `FnSpec.ofStrict1` / `FnSpec.ofStrict2` build the
-entry of such a function from a function on non-NULL values, and
-`ofStrict1_consistent` / `ofStrict2_consistent` reduce the consistency of the entry to
-three facts about that function on well-typed non-NULL arguments: the result type, where
-it fails, and — for `FailureMode.exactly` — that it always fails there. NULL handling,
-totality and determinism never have to be proved again.
+Most scalar functions are eager and **NULL-strict**: a NULL argument gives NULL, and
+otherwise the result depends on the non-NULL arguments only. `SigSpec.ofStrict1` /
+`SigSpec.ofStrict2` build the signature entry of such a function from a function on
+non-NULL values, and `ofStrict1_consistent` / `ofStrict2_consistent` reduce its consistency
+to three facts about that function on well-typed non-NULL arguments: the result type,
+where it fails, and — for `FailureMode.exactly` — that it always fails there. NULL
+handling, argument errors, totality and determinism never have to be proved again.
+`SigSpec.eager_consistent` is the same reduction for any eager entry.
 
 ## Core registry (`Registry.core`)
-The operators of the first fragment and one function with a `SAFE.` variant:
 
-| id | signature | meaning | failure |
-|---|---|---|---|
-| `$add` | (INT64, INT64) → INT64 | sum | overflow of INT64 is an error |
-| `$equal` | (INT64, INT64) → BOOL, (BOOL, BOOL) → BOOL | equality | never |
-| `$less` | (INT64, INT64) → BOOL, (BOOL, BOOL) → BOOL | order; FALSE < TRUE | never |
-| `$not` | (BOOL) → BOOL | negation | never |
-| `$is_null` | (INT64) → BOOL, (BOOL) → BOOL | TRUE for NULL, else FALSE (not strict) | never |
-| `ABS` | (INT64) → INT64 | absolute value | the least INT64 is an error; `SAFE.ABS` gives NULL |
+| id | signature entries | meaning | failure | all official signatures? |
+|---|---|---|---|---|
+| `$add` | INT64, INT64 → INT64 | sum | overflow of INT64 is an error | no |
+| `$equal` | INT64, INT64 → BOOL; BOOL, BOOL → BOOL | equality | never | no |
+| `$less` | INT64, INT64 → BOOL; BOOL, BOOL → BOOL | order; FALSE < TRUE | never | no |
+| `$not` | BOOL → BOOL | negation | never | yes |
+| `$is_null` | T → BOOL for every type T | TRUE for NULL, else FALSE (not NULL-strict) | never | yes |
+| `ABS` | INT64 → INT64 | absolute value | the least INT64 is an error; `SAFE.ABS` gives NULL | no |
+| `$and`, `$or` | BOOL, BOOL → BOOL | three-valued connective; **form** | never | yes |
 
-All but `$is_null` return NULL on a NULL argument. Operators have no `SAFE.` variant.
-`core_consistent` proves the consistency of every entry.
+`$and` / `$or` are forms: the evaluation order of the operands is not fixed and
+evaluation can be skipped (`Conn.Out`). So `FALSE AND <error>` may give FALSE or the error.
+Operators have no `SAFE.` variant. `core_consistent` proves the consistency of every entry.
 -/
 
 namespace Flowtract.Sql
@@ -52,51 +54,102 @@ theorem argsTyped2 {vs : List Value} {t₁ t₂ : SqlType} (h : ArgsTyped vs [t�
   match vs, h with
   | [a, b], h => exact ⟨a, b, rfl, h.1, h.2.1⟩
 
-def FnSpec.ofStrict1 (id : FnId) (os : List Overload) (f : Datum → Res) (failure : FailureMode)
-    (errs : Datum → Prop) (safe : Option SafeSpec) (basis : Basis) : FnSpec :=
-  { id := id, overloads := os, sem := .fn (strict1 f), nulls := .strict, failure := failure,
-    errors := fun _ vs => ∃ a, vs = [some a] ∧ errs a, safe := safe, status := .full,
-    basis := basis }
+theorem resTyped2 {rs : List Res} {t₁ t₂ : SqlType} (h : ResTyped rs [t₁, t₂]) :
+    ∃ a b : Res, rs = [a, b] ∧ (∀ v, a = .ok v → Value.HasType v t₁) ∧
+      (∀ v, b = .ok v → Value.HasType v t₂) := by
+  match rs, h with
+  | [a, b], h => exact ⟨a, b, rfl, h.1, h.2.1⟩
 
-def FnSpec.ofStrict2 (id : FnId) (os : List Overload) (f : Datum → Datum → Res)
-    (failure : FailureMode) (errs : Datum → Datum → Prop) (safe : Option SafeSpec)
-    (basis : Basis) : FnSpec :=
-  { id := id, overloads := os, sem := .fn (strict2 f), nulls := .strict, failure := failure,
-    errors := fun _ vs => ∃ a b, vs = [some a, some b] ∧ errs a b, safe := safe,
-    status := .full, basis := basis }
+theorem SigSpec.consistent_of_scalar {s : SigSpec} (hs : s.body.isScalar = true)
+    (h : s.ScalarConsistent) : s.Consistent := by
+  unfold SigSpec.Consistent
+  cases hb : s.body with
+  | eager _ => simpa [hb] using h
+  | form _ _ => simpa [hb] using h
+  | aggregate _ => simp [hb, FnBody.isScalar] at hs
+
+/-- Consistency of an eager entry from facts about argument **values**: argument errors
+and the calling convention are handled once, here. -/
+theorem SigSpec.eager_consistent (s : SigSpec) (sem : Signature → FnSem) (hb : s.body = .eager sem)
+    (typed : ∀ o c vs v, s.covers o = true → ArgsTyped vs o.params → (sem o).Rel c vs (.ok v) →
+      Value.HasType v o.ret)
+    (total : ∀ o c vs, s.covers o = true → ArgsTyped vs o.params → ∃ res, (sem o).Rel c vs res)
+    (strict : s.nulls = .strict → ∀ o c vs res, s.covers o = true → ArgsTyped vs o.params →
+      none ∈ vs → (sem o).Rel c vs res → res = .ok none)
+    (errors_sound : ∀ o c vs e, s.covers o = true → ArgsTyped vs o.params →
+      (sem o).Rel c vs (.error e) → s.failure ≠ .never ∧ s.errors o c vs)
+    (errors_exact : s.failure = .exactly → ∀ o c vs v, s.covers o = true →
+      ArgsTyped vs o.params → s.errors o c vs → ¬ (sem o).Rel c vs (.ok v)) :
+    s.ScalarConsistent where
+  typed := by
+    intro o c rs v hc ha hr
+    rw [hb] at hr
+    rcases hr with ⟨vs, rfl, hr⟩ | ⟨e, _, he⟩
+    · exact typed o c vs v hc (resTyped_okAll.1 ha) hr
+    · cases he
+  total := by
+    intro o c rs hc ha
+    rw [hb]
+    rcases res_cases rs with ⟨vs, rfl⟩ | ⟨e, he⟩
+    · obtain ⟨res, hres⟩ := total o c vs hc (resTyped_okAll.1 ha)
+      exact ⟨res, Or.inl ⟨vs, rfl, hres⟩⟩
+    · exact ⟨.error e, Or.inr ⟨e, he, rfl⟩⟩
+  strict := by
+    intro hn o c vs res hc ha hnull hr
+    rw [hb] at hr
+    exact strict hn o c vs res hc ha hnull ((eagerLift_okAll _ vs res).1 hr)
+  errors_sound := by
+    intro o c vs e hc ha hr
+    rw [hb] at hr
+    exact errors_sound o c vs e hc ha ((eagerLift_okAll _ vs _).1 hr)
+  errors_exact := by
+    intro hx o c vs v hc ha he hr
+    rw [hb] at hr
+    exact errors_exact hx o c vs v hc ha he ((eagerLift_okAll _ vs _).1 hr)
+  form_values := by
+    intro rule f hf
+    rw [hb] at hf
+    cases hf
+
+def SigSpec.ofStrict1 (label : String) (o : Signature) (f : Datum → Res) (failure : FailureMode)
+    (errs : Datum → Prop) (safe : Option SafeSpec) : SigSpec :=
+  { label := label, covers := (· == o), body := .eager (fun _ => .fn (strict1 f)),
+    nulls := .strict, failure := failure, errors := fun _ _ vs => ∃ a, vs = [some a] ∧ errs a,
+    safe := safe, status := .full }
+
+def SigSpec.ofStrict2 (label : String) (o : Signature) (f : Datum → Datum → Res)
+    (failure : FailureMode) (errs : Datum → Datum → Prop) (safe : Option SafeSpec) : SigSpec :=
+  { label := label, covers := (· == o), body := .eager (fun _ => .fn (strict2 f)),
+    nulls := .strict, failure := failure,
+    errors := fun _ _ vs => ∃ a b, vs = [some a, some b] ∧ errs a b, safe := safe,
+    status := .full }
 
 /-- Consistency of a strict unary entry from facts about non-NULL arguments. -/
-theorem FnSpec.ofStrict1_consistent (id : FnId) (os : List Overload) (f : Datum → Res)
-    (failure : FailureMode) (errs : Datum → Prop) (safe : Option SafeSpec) (basis : Basis)
-    (hne : os ≠ []) (hnd : (os.map (·.params)).Nodup) (hb : basis.Recorded)
-    (h : ∀ o ∈ os, ∃ t, o.params = [t] ∧ ∀ a : Datum, a.HasType t →
+theorem SigSpec.ofStrict1_consistent (label : String) (o : Signature) (f : Datum → Res)
+    (failure : FailureMode) (errs : Datum → Prop) (safe : Option SafeSpec)
+    (h : ∃ t, o.params = [t] ∧ ∀ a : Datum, a.HasType t →
       (∀ v, f a = .ok v → Value.HasType v o.ret) ∧
       (∀ e, f a = .error e → failure ≠ .never ∧ errs a) ∧
       (failure = .exactly → errs a → ∀ v, f a ≠ .ok v)) :
-    (FnSpec.ofStrict1 id os f failure errs safe basis).Consistent where
-  overloads_nonempty := hne
-  overloads_unique := hnd
-  basis := hb
-  total := fun _ vs _ => ⟨_, rfl⟩
-  typed := by
-    intro c o vs v ho ha hr
-    obtain ⟨t, hp, hf⟩ := h o ho
+    (SigSpec.ofStrict1 label o f failure errs safe).ScalarConsistent := by
+  obtain ⟨t, hp, hf⟩ := h
+  refine SigSpec.eager_consistent _ _ rfl ?_ (fun _ _ _ _ _ => ⟨_, rfl⟩) ?_ ?_ ?_
+  · intro o' c vs v hc ha hr
+    cases (beq_iff_eq.1 hc : o' = o)
     rw [hp] at ha
     obtain ⟨a, rfl, hat⟩ := argsTyped1 ha
     cases a with
     | none => cases (show Except.ok v = Except.ok none from hr); exact Value.null_hasType _
     | some d => exact (hf d (hat d rfl)).1 v (show f d = .ok v from hr.symm)
-  strict := by
-    rintro - c vs res ⟨o, ho, ha⟩ hn hr
-    obtain ⟨t, hp, -⟩ := h o ho
+  · intro _ o' c vs res hc ha hn hr
+    cases (beq_iff_eq.1 hc : o' = o)
     rw [hp] at ha
     obtain ⟨a, rfl, -⟩ := argsTyped1 ha
     have : a = none := by simpa using (List.mem_singleton.1 hn).symm
     subst this
     exact hr
-  errors_sound := by
-    rintro c vs e ⟨o, ho, ha⟩ hr
-    obtain ⟨t, hp, hf⟩ := h o ho
+  · intro o' c vs e hc ha hr
+    cases (beq_iff_eq.1 hc : o' = o)
     rw [hp] at ha
     obtain ⟨a, rfl, hat⟩ := argsTyped1 ha
     cases a with
@@ -104,30 +157,25 @@ theorem FnSpec.ofStrict1_consistent (id : FnId) (os : List Overload) (f : Datum 
     | some d =>
       obtain ⟨h1, h2⟩ := (hf d (hat d rfl)).2.1 e (show f d = .error e from hr.symm)
       exact ⟨h1, d, rfl, h2⟩
-  errors_exact := by
-    rintro hx c vs v ⟨o, ho, ha⟩ ⟨d, rfl, hd⟩ hr
-    obtain ⟨t, hp, hf⟩ := h o ho
+  · rintro hx o' c vs v hc ha ⟨d, rfl, hd⟩ hr
+    cases (beq_iff_eq.1 hc : o' = o)
     rw [hp] at ha
     obtain ⟨a, ha', hat⟩ := argsTyped1 ha
     cases ha'
     exact (hf d (hat d rfl)).2.2 hx hd v (show f d = .ok v from hr.symm)
 
 /-- Consistency of a strict binary entry from facts about non-NULL arguments. -/
-theorem FnSpec.ofStrict2_consistent (id : FnId) (os : List Overload) (f : Datum → Datum → Res)
+theorem SigSpec.ofStrict2_consistent (label : String) (o : Signature) (f : Datum → Datum → Res)
     (failure : FailureMode) (errs : Datum → Datum → Prop) (safe : Option SafeSpec)
-    (basis : Basis) (hne : os ≠ []) (hnd : (os.map (·.params)).Nodup) (hb : basis.Recorded)
-    (h : ∀ o ∈ os, ∃ t₁ t₂, o.params = [t₁, t₂] ∧ ∀ a b : Datum, a.HasType t₁ → b.HasType t₂ →
+    (h : ∃ t₁ t₂, o.params = [t₁, t₂] ∧ ∀ a b : Datum, a.HasType t₁ → b.HasType t₂ →
       (∀ v, f a b = .ok v → Value.HasType v o.ret) ∧
       (∀ e, f a b = .error e → failure ≠ .never ∧ errs a b) ∧
       (failure = .exactly → errs a b → ∀ v, f a b ≠ .ok v)) :
-    (FnSpec.ofStrict2 id os f failure errs safe basis).Consistent where
-  overloads_nonempty := hne
-  overloads_unique := hnd
-  basis := hb
-  total := fun _ vs _ => ⟨_, rfl⟩
-  typed := by
-    intro c o vs v ho ha hr
-    obtain ⟨t₁, t₂, hp, hf⟩ := h o ho
+    (SigSpec.ofStrict2 label o f failure errs safe).ScalarConsistent := by
+  obtain ⟨t₁, t₂, hp, hf⟩ := h
+  refine SigSpec.eager_consistent _ _ rfl ?_ (fun _ _ _ _ _ => ⟨_, rfl⟩) ?_ ?_ ?_
+  · intro o' c vs v hc ha hr
+    cases (beq_iff_eq.1 hc : o' = o)
     rw [hp] at ha
     obtain ⟨a, b, rfl, hat, hbt⟩ := argsTyped2 ha
     cases a with
@@ -136,9 +184,8 @@ theorem FnSpec.ofStrict2_consistent (id : FnId) (os : List Overload) (f : Datum 
       cases b with
       | none => cases (show Except.ok v = Except.ok none from hr); exact Value.null_hasType _
       | some d' => exact (hf d d' (hat d rfl) (hbt d' rfl)).1 v (show f d d' = .ok v from hr.symm)
-  strict := by
-    rintro - c vs res ⟨o, ho, ha⟩ hn hr
-    obtain ⟨t₁, t₂, hp, -⟩ := h o ho
+  · intro _ o' c vs res hc ha hn hr
+    cases (beq_iff_eq.1 hc : o' = o)
     rw [hp] at ha
     obtain ⟨a, b, rfl, -, -⟩ := argsTyped2 ha
     cases a with
@@ -147,9 +194,8 @@ theorem FnSpec.ofStrict2_consistent (id : FnId) (os : List Overload) (f : Datum 
       cases b with
       | none => exact hr
       | some d' => simp at hn
-  errors_sound := by
-    rintro c vs e ⟨o, ho, ha⟩ hr
-    obtain ⟨t₁, t₂, hp, hf⟩ := h o ho
+  · intro o' c vs e hc ha hr
+    cases (beq_iff_eq.1 hc : o' = o)
     rw [hp] at ha
     obtain ⟨a, b, rfl, hat, hbt⟩ := argsTyped2 ha
     cases a with
@@ -161,13 +207,184 @@ theorem FnSpec.ofStrict2_consistent (id : FnId) (os : List Overload) (f : Datum 
         obtain ⟨h1, h2⟩ := (hf d d' (hat d rfl) (hbt d' rfl)).2.1 e
           (show f d d' = .error e from hr.symm)
         exact ⟨h1, d, d', rfl, h2⟩
-  errors_exact := by
-    rintro hx c vs v ⟨o, ho, ha⟩ ⟨d, d', rfl, hd⟩ hr
-    obtain ⟨t₁, t₂, hp, hf⟩ := h o ho
+  · rintro hx o' c vs v hc ha ⟨d, d', rfl, hd⟩ hr
+    cases (beq_iff_eq.1 hc : o' = o)
     rw [hp] at ha
     obtain ⟨a, b, hab, hat, hbt⟩ := argsTyped2 ha
     cases hab
     exact (hf d d' (hat d rfl) (hbt d' rfl)).2.2 hx hd v (show f d d' = .ok v from hr.symm)
+
+/-- The meaning of a non-`SAFE.` call of an eager, deterministic entry on argument values. -/
+theorem Registry.apply_fn {g : Registry} {f : FnRef} {o : Signature} {s : SigSpec}
+    (h : g.entry f o = some s) (hsafe : f.safe = false) {sem : Signature → FnSem}
+    (hb : s.body = .eager sem) {fn : List Value → Res} (hfn : sem o = .fn fn) (c : Ctx)
+    (vs : List Value) (res : Res) : g.Apply c f o (okAll vs) res ↔ res = fn vs := by
+  rw [Registry.apply_entry h]
+  simp only [SigSpec.RuleFor, hsafe, Bool.false_eq_true, ↓reduceIte, hb, FnBody.Rule]
+  rw [eagerLift_okAll, hfn]
+  rfl
+
+/-- The meaning of a non-`SAFE.` call of an eager entry: the eager convention. -/
+theorem Registry.apply_eager {g : Registry} {f : FnRef} {o : Signature} {s : SigSpec}
+    (h : g.entry f o = some s) (hsafe : f.safe = false) {sem : Signature → FnSem}
+    (hb : s.body = .eager sem) (c : Ctx) (rs : List Res) (res : Res) :
+    g.Apply c f o rs res ↔ eagerLift ((sem o).Rel c) rs res := by
+  rw [Registry.apply_entry h]
+  simp only [SigSpec.RuleFor, hsafe, Bool.false_eq_true, ↓reduceIte, hb, FnBody.Rule]
+
+/-- The meaning of a call of a form: its evaluation rule. -/
+theorem Registry.apply_form {g : Registry} {f : FnRef} {o : Signature} {s : SigSpec}
+    (h : g.entry f o = some s) (hsafe : f.safe = false)
+    {rule : Signature → Ctx → List Res → Res → Prop} {fv : Signature → List Value → Res}
+    (hb : s.body = .form rule fv) (c : Ctx) (rs : List Res) (res : Res) :
+    g.Apply c f o rs res ↔ rule o c rs res := by
+  rw [Registry.apply_entry h]
+  simp only [SigSpec.RuleFor, hsafe, Bool.false_eq_true, ↓reduceIte, hb, FnBody.Rule]
+
+/-- An eager call whose only argument fails, fails with that error. -/
+theorem eagerLift_error (R : List Value → Res → Prop) (e : SqlError) (res : Res) :
+    eagerLift R [.error e] res ↔ res = .error e := by
+  constructor
+  · rintro (⟨vs, hvs, _⟩ | ⟨e', he', rfl⟩)
+    · exact absurd (hvs ▸ List.mem_cons_self) (error_not_mem_okAll e vs)
+    · cases List.mem_singleton.1 he'
+      rfl
+  · rintro rfl
+    exact Or.inr ⟨e, List.mem_cons_self, rfl⟩
+
+/-! ## AND / OR: forms with their own evaluation rule -/
+
+inductive Conn where
+  | and
+  | or
+  deriving DecidableEq, Repr
+
+def Conn.op : Conn → Option Bool → Option Bool → Option Bool
+  | .and => and3
+  | .or => or3
+
+/-- The operand value that decides the result alone: FALSE for AND, TRUE for OR. -/
+def Conn.absorbing : Conn → Bool
+  | .and => false
+  | .or => true
+
+/-- Both operands evaluated to values. -/
+def Conn.strict (c : Conn) (x y : Value) : Res := do
+  let p ← x.asBool
+  let q ← y.asBool
+  pure (Value.ofBool (c.op p q))
+
+/-- Permitted results of `a AND b` / `a OR b`, given a result of each operand: an error
+of an operand may surface; a deciding operand may decide alone (whatever the other operand
+does); or both values are combined. -/
+def Conn.Out (c : Conn) (ra rb res : Res) : Prop :=
+  (∃ e, (ra = .error e ∨ rb = .error e) ∧ res = .error e) ∨
+  ((ra = .ok (Value.bool c.absorbing) ∨ rb = .ok (Value.bool c.absorbing)) ∧
+    res = .ok (Value.bool c.absorbing)) ∨
+  (∃ x y, ra = .ok x ∧ rb = .ok y ∧ res = c.strict x y)
+
+theorem Conn.strict_typed {c : Conn} {x y v : Value} (h : c.strict x y = .ok v) :
+    Value.HasType v .bool := by
+  unfold Conn.strict at h
+  cases hx : x.asBool with
+  | error e => simp [hx, bind, Except.bind] at h
+  | ok p =>
+    cases hy : y.asBool with
+    | error e => simp [hx, hy, bind, Except.bind] at h
+    | ok q =>
+      simp only [hx, hy, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at h
+      subst h
+      exact Value.ofBool_hasType _
+
+theorem Conn.strict_absorb (c : Conn) (x y : Value) (p q : Option Bool)
+    (hx : x.asBool = .ok p) (hy : y.asBool = .ok q)
+    (h : x = Value.bool c.absorbing ∨ y = Value.bool c.absorbing) :
+    c.strict x y = .ok (Value.bool c.absorbing) := by
+  simp only [Conn.strict, hx, hy, bind, Except.bind, pure, Except.pure, Except.ok.injEq]
+  rcases h with rfl | rfl
+  · cases c <;> cases hx <;> cases q <;> rfl
+  · cases c <;> cases hy <;> cases p <;> (try rename_i b; cases b) <;> rfl
+
+/-- Two BOOL values combine without error. -/
+theorem Conn.strict_ok (c : Conn) {x y : Value} (hx : Value.HasType x .bool)
+    (hy : Value.HasType y .bool) :
+    ∃ p q, x.asBool = .ok p ∧ y.asBool = .ok q ∧ c.strict x y = .ok (Value.ofBool (c.op p q)) := by
+  obtain ⟨p, hp, -⟩ := Value.asBool_of_hasType hx
+  obtain ⟨q, hq, -⟩ := Value.asBool_of_hasType hy
+  exact ⟨p, q, hp, hq, by simp [Conn.strict, hp, hq, bind, Except.bind, pure, Except.pure]⟩
+
+def connSig : Signature := ⟨[.bool, .bool], .bool⟩
+
+def connRule (c : Conn) : Signature → Ctx → List Res → Res → Prop := fun _ _ rs res =>
+  match rs with
+  | [ra, rb] => c.Out ra rb res
+  | _ => res = .error .typeMismatch
+
+def connValues (c : Conn) : Signature → List Value → Res := fun _ vs =>
+  match vs with
+  | [x, y] => c.strict x y
+  | _ => .error .typeMismatch
+
+def connSig' (c : Conn) : SigSpec :=
+  { label := "BOOL, BOOL -> BOOL", covers := (· == connSig),
+    body := .form (connRule c) (connValues c), nulls := .custom, failure := .never,
+    errors := fun _ _ _ => False, safe := none, status := .full }
+
+theorem connSig'_consistent (c : Conn) : (connSig' c).ScalarConsistent where
+  typed := by
+    intro o cx rs v hc ha hr
+    cases (beq_iff_eq.1 hc : o = connSig)
+    obtain ⟨ra, rb, rfl, -, -⟩ := resTyped2 ha
+    rcases (show c.Out ra rb (.ok v) from hr) with ⟨e, _, he⟩ | ⟨_, hv⟩ | ⟨x, y, _, _, hv⟩
+    · cases he
+    · cases hv
+      intro d hd; cases hd; trivial
+    · exact Conn.strict_typed hv.symm
+  total := by
+    intro o cx rs hc ha
+    cases (beq_iff_eq.1 hc : o = connSig)
+    obtain ⟨ra, rb, rfl, -, -⟩ := resTyped2 ha
+    cases ra with
+    | error e => exact ⟨.error e, Or.inl ⟨e, Or.inl rfl, rfl⟩⟩
+    | ok x =>
+      cases rb with
+      | error e => exact ⟨.error e, Or.inl ⟨e, Or.inr rfl, rfl⟩⟩
+      | ok y => exact ⟨c.strict x y, Or.inr (Or.inr ⟨x, y, rfl, rfl, rfl⟩)⟩
+  strict := fun h => nomatch h
+  errors_sound := by
+    intro o cx vs e hc ha hr
+    cases (beq_iff_eq.1 hc : o = connSig)
+    obtain ⟨x, y, rfl, hx, hy⟩ := argsTyped2 ha
+    obtain ⟨p, q, _, _, hs⟩ := c.strict_ok hx hy
+    rcases (show c.Out (.ok x) (.ok y) (.error e) from hr) with
+      ⟨e', he | he, _⟩ | ⟨_, hv⟩ | ⟨x', y', hx', hy', hv⟩
+    · cases he
+    · cases he
+    · cases hv
+    · cases hx'; cases hy'
+      rw [hs] at hv
+      cases hv
+  errors_exact := fun h => nomatch h
+  form_values := by
+    intro rule f hb o cx vs res hc ha
+    cases hb
+    cases (beq_iff_eq.1 hc : o = connSig)
+    obtain ⟨x, y, rfl, hx, hy⟩ := argsTyped2 ha
+    obtain ⟨p, q, hp, hq, hs⟩ := c.strict_ok hx hy
+    show c.Out (.ok x) (.ok y) res ↔ res = c.strict x y
+    constructor
+    · rintro (⟨e, he | he, _⟩ | ⟨habs, hres⟩ | ⟨x', y', hx', hy', hres⟩)
+      · cases he
+      · cases he
+      · rw [hres]
+        refine (Conn.strict_absorb c x y p q hp hq ?_).symm
+        rcases habs with h | h
+        · exact Or.inl (Except.ok.inj h)
+        · exact Or.inr (Except.ok.inj h)
+      · cases hx'; cases hy'
+        exact hres
+    · rintro rfl
+      exact Or.inr (Or.inr ⟨x, y, rfl, rfl, rfl⟩)
 
 /-! ## Core entries -/
 
@@ -221,41 +438,42 @@ def isNullFn : List Value → Res
   | [v] => .ok (Value.bool v.isNone)
   | _ => .error .typeMismatch
 
-def intInt (ret : SqlType) : Overload := ⟨[.int64, .int64], ret⟩
-def boolBool (ret : SqlType) : Overload := ⟨[.bool, .bool], ret⟩
+def intInt (ret : SqlType) : Signature := ⟨[.int64, .int64], ret⟩
+def boolBool (ret : SqlType) : Signature := ⟨[.bool, .bool], ret⟩
+def absSig : Signature := ⟨[.int64], .int64⟩
+def notSig : Signature := ⟨[.bool], .bool⟩
 
-def addSpec : FnSpec :=
-  .ofStrict2 "$add" [intInt .int64] addD .exactly addErr none (operatorsBasis "arithmetic_operators")
+def addInt : SigSpec := .ofStrict2 "INT64, INT64 -> INT64" (intInt .int64) addD .exactly addErr none
+def cmpInt (f : Datum → Datum → Res) : SigSpec :=
+  .ofStrict2 "INT64, INT64 -> BOOL" (intInt .bool) f .never (fun _ _ => False) none
+def cmpBool (f : Datum → Datum → Res) : SigSpec :=
+  .ofStrict2 "BOOL, BOOL -> BOOL" (boolBool .bool) f .never (fun _ _ => False) none
+def notBool : SigSpec := .ofStrict1 "BOOL -> BOOL" notSig notD .never (fun _ => False) none
+def absInt : SigSpec :=
+  .ofStrict1 "INT64 -> INT64" absSig absD .exactly absErr (some ⟨[.overflow]⟩)
 
+/-- `X IS NULL` for every type of `X`: one entry for a family of signatures. -/
+def isNullAny : SigSpec :=
+  { label := "T -> BOOL (any type T)", covers := fun o => o.params.length == 1 && o.ret == .bool,
+    body := .eager (fun _ => .fn isNullFn), nulls := .custom, failure := .never,
+    errors := fun _ _ _ => False, safe := none, status := .full }
+
+def addSpec : FnSpec := ⟨"$add", [addInt], false, operatorsBasis "arithmetic_operators"⟩
 def equalSpec : FnSpec :=
-  .ofStrict2 "$equal" [intInt .bool, boolBool .bool] equalD .never (fun _ _ => False) none
-    (operatorsBasis "comparison_operators")
-
+  ⟨"$equal", [cmpInt equalD, cmpBool equalD], false, operatorsBasis "comparison_operators"⟩
 def lessSpec : FnSpec :=
-  .ofStrict2 "$less" [intInt .bool, boolBool .bool] lessD .never (fun _ _ => False) none
-    (operatorsBasis "comparison_operators")
-
-def notSpec : FnSpec :=
-  .ofStrict1 "$not" [⟨[.bool], .bool⟩] notD .never (fun _ => False) none
-    (operatorsBasis "logical_operators")
-
-def isNullSpec : FnSpec :=
-  { id := "$is_null", overloads := [⟨[.int64], .bool⟩, ⟨[.bool], .bool⟩], sem := .fn isNullFn,
-    nulls := .custom, failure := .never, errors := fun _ _ => False, safe := none,
-    status := .full, basis := operatorsBasis "is_operators" }
-
-def absSpec : FnSpec :=
-  .ofStrict1 "ABS" [⟨[.int64], .int64⟩] absD .exactly absErr (some ⟨[.overflow]⟩) absBasis
+  ⟨"$less", [cmpInt lessD, cmpBool lessD], false, operatorsBasis "comparison_operators"⟩
+def notSpec : FnSpec := ⟨"$not", [notBool], true, operatorsBasis "logical_operators"⟩
+def isNullSpec : FnSpec := ⟨"$is_null", [isNullAny], true, operatorsBasis "is_operators"⟩
+def absSpec : FnSpec := ⟨"ABS", [absInt], false, absBasis⟩
+def andSpec : FnSpec := ⟨"$and", [connSig' .and], true, operatorsBasis "logical_operators"⟩
+def orSpec : FnSpec := ⟨"$or", [connSig' .or], true, operatorsBasis "logical_operators"⟩
 
 theorem boolValue_hasType (b : Bool) : Value.HasType (Value.bool b) .bool := by
   intro d h; cases h; trivial
 
-theorem addSpec_consistent : addSpec.Consistent := by
-  refine FnSpec.ofStrict2_consistent _ _ _ _ _ _ _ (by decide) (by decide) (by decide) ?_
-  intro o ho
-  have : o = intInt .int64 := by simpa using ho
-  subst this
-  refine ⟨.int64, .int64, rfl, fun a b ha hb => ?_⟩
+theorem addInt_consistent : addInt.ScalarConsistent := by
+  refine SigSpec.ofStrict2_consistent _ _ _ _ _ _ ⟨.int64, .int64, rfl, fun a b ha hb => ?_⟩
   cases a <;> cases b <;> simp only [Datum.HasType] at ha hb
   rename_i x y
   by_cases hxy : InInt64 (x + y)
@@ -267,55 +485,36 @@ theorem addSpec_consistent : addSpec.Consistent := by
   · exact ⟨fun v hv => by simp [addD, hxy] at hv, fun e _ => ⟨by decide, hxy⟩,
       fun _ _ v hv => by simp [addD, hxy] at hv⟩
 
-theorem cmp_consistent (id : FnId) (f : Datum → Datum → Res) (anchor : String)
-    (hi : ∀ x y, ∃ b, f (.int x) (.int y) = .ok (Value.bool b))
-    (hb : ∀ x y, ∃ b, f (.bool x) (.bool y) = .ok (Value.bool b)) :
-    (FnSpec.ofStrict2 id [intInt .bool, boolBool .bool] f .never (fun _ _ => False) none
-      (operatorsBasis anchor)).Consistent := by
-  refine FnSpec.ofStrict2_consistent _ _ _ _ _ _ _ (by decide) (by decide)
-    (operatorsBasis_recorded anchor) ?_
-  intro o ho
-  have : o = intInt .bool ∨ o = boolBool .bool := by simpa using ho
-  rcases this with rfl | rfl
-  · refine ⟨.int64, .int64, rfl, fun a b ha hb' => ?_⟩
-    cases a <;> cases b <;> simp only [Datum.HasType] at ha hb'
-    rename_i x y
-    obtain ⟨bv, hbv⟩ := hi x y
-    refine ⟨fun v hv => ?_, fun e he => ?_, fun h => nomatch h⟩
-    · rw [hbv] at hv; cases hv; exact boolValue_hasType _
-    · rw [hbv] at he; cases he
-  · refine ⟨.bool, .bool, rfl, fun a b ha hb' => ?_⟩
-    cases a <;> cases b <;> simp only [Datum.HasType] at ha hb'
-    rename_i x y
-    obtain ⟨bv, hbv⟩ := hb x y
-    refine ⟨fun v hv => ?_, fun e he => ?_, fun h => nomatch h⟩
-    · rw [hbv] at hv; cases hv; exact boolValue_hasType _
-    · rw [hbv] at he; cases he
+theorem cmpInt_consistent (f : Datum → Datum → Res)
+    (hi : ∀ x y, ∃ b, f (.int x) (.int y) = .ok (Value.bool b)) : (cmpInt f).ScalarConsistent := by
+  refine SigSpec.ofStrict2_consistent _ _ _ _ _ _ ⟨.int64, .int64, rfl, fun a b ha hb' => ?_⟩
+  cases a <;> cases b <;> simp only [Datum.HasType] at ha hb'
+  rename_i x y
+  obtain ⟨bv, hbv⟩ := hi x y
+  refine ⟨fun v hv => ?_, fun e he => ?_, fun h => nomatch h⟩
+  · rw [hbv] at hv; cases hv; exact boolValue_hasType _
+  · rw [hbv] at he; cases he
 
-theorem equalSpec_consistent : equalSpec.Consistent :=
-  cmp_consistent _ _ _ (fun _ _ => ⟨_, rfl⟩) (fun _ _ => ⟨_, rfl⟩)
+theorem cmpBool_consistent (f : Datum → Datum → Res)
+    (hb : ∀ x y, ∃ b, f (.bool x) (.bool y) = .ok (Value.bool b)) : (cmpBool f).ScalarConsistent := by
+  refine SigSpec.ofStrict2_consistent _ _ _ _ _ _ ⟨.bool, .bool, rfl, fun a b ha hb' => ?_⟩
+  cases a <;> cases b <;> simp only [Datum.HasType] at ha hb'
+  rename_i x y
+  obtain ⟨bv, hbv⟩ := hb x y
+  refine ⟨fun v hv => ?_, fun e he => ?_, fun h => nomatch h⟩
+  · rw [hbv] at hv; cases hv; exact boolValue_hasType _
+  · rw [hbv] at he; cases he
 
-theorem lessSpec_consistent : lessSpec.Consistent :=
-  cmp_consistent _ _ _ (fun _ _ => ⟨_, rfl⟩) (fun _ _ => ⟨_, rfl⟩)
-
-theorem notSpec_consistent : notSpec.Consistent := by
-  refine FnSpec.ofStrict1_consistent _ _ _ _ _ _ _ (by decide) (by decide) (by decide) ?_
-  intro o ho
-  have : o = ⟨[.bool], .bool⟩ := by simpa using ho
-  subst this
-  refine ⟨.bool, rfl, fun a ha => ?_⟩
+theorem notBool_consistent : notBool.ScalarConsistent := by
+  refine SigSpec.ofStrict1_consistent _ _ _ _ _ _ ⟨.bool, rfl, fun a ha => ?_⟩
   cases a <;> simp only [Datum.HasType] at ha
   refine ⟨fun v hv => ?_, fun e he => ?_, fun h => nomatch h⟩
   · cases hv
     exact boolValue_hasType _
   · cases he
 
-theorem absSpec_consistent : absSpec.Consistent := by
-  refine FnSpec.ofStrict1_consistent _ _ _ _ _ _ _ (by decide) (by decide) (by decide) ?_
-  intro o ho
-  have : o = ⟨[.int64], .int64⟩ := by simpa using ho
-  subst this
-  refine ⟨.int64, rfl, fun a ha => ?_⟩
+theorem absInt_consistent : absInt.ScalarConsistent := by
+  refine SigSpec.ofStrict1_consistent _ _ _ _ _ _ ⟨.int64, rfl, fun a ha => ?_⟩
   cases a <;> simp only [Datum.HasType] at ha
   rename_i x
   by_cases hx : InInt64 (Int.natAbs x)
@@ -327,43 +526,73 @@ theorem absSpec_consistent : absSpec.Consistent := by
   · exact ⟨fun v hv => by simp [absD, hx] at hv, fun e _ => ⟨by decide, hx⟩,
       fun _ _ v hv => by simp [absD, hx] at hv⟩
 
-theorem isNullSpec_consistent : isNullSpec.Consistent where
-  overloads_nonempty := by decide
-  overloads_unique := by decide
-  basis := by decide
-  total := fun _ vs _ => ⟨_, rfl⟩
-  strict := fun h => nomatch h
-  typed := by
-    rintro c o vs v ho ha hr
-    have : o = ⟨[.int64], .bool⟩ ∨ o = ⟨[.bool], .bool⟩ := by simpa [isNullSpec] using ho
-    rcases this with rfl | rfl <;>
-    · obtain ⟨a, rfl, -⟩ := argsTyped1 ha
-      cases (show Except.ok v = Except.ok (Value.bool a.isNone) from hr)
-      exact boolValue_hasType _
-  errors_sound := by
-    rintro c vs e ⟨o, ho, ha⟩ hr
-    have : o = ⟨[.int64], .bool⟩ ∨ o = ⟨[.bool], .bool⟩ := by simpa [isNullSpec] using ho
-    rcases this with rfl | rfl <;>
-    · obtain ⟨a, rfl, -⟩ := argsTyped1 ha
-      cases (show Except.error e = Except.ok (Value.bool a.isNone) from hr)
-  errors_exact := fun h => nomatch h
+theorem isNullAny_args {o : Signature} (hc : isNullAny.covers o = true) {vs : List Value}
+    (ha : ArgsTyped vs o.params) : ∃ a, vs = [a] := by
+  simp only [isNullAny, Bool.and_eq_true, beq_iff_eq] at hc
+  match hp : o.params, hc.1 with
+  | [t], _ =>
+    rw [hp] at ha
+    obtain ⟨a, rfl, -⟩ := argsTyped1 ha
+    exact ⟨a, rfl⟩
+
+theorem isNullAny_consistent : isNullAny.ScalarConsistent := by
+  refine SigSpec.eager_consistent _ _ rfl ?_ (fun _ _ _ _ _ => ⟨_, rfl⟩) (fun h => nomatch h) ?_
+    (fun h => nomatch h)
+  · intro o c vs v hc ha hr
+    obtain ⟨a, rfl⟩ := isNullAny_args hc ha
+    cases (show Except.ok v = Except.ok (Value.bool a.isNone) from hr)
+    have hret : o.ret = .bool := by
+      simp only [isNullAny, Bool.and_eq_true, beq_iff_eq] at hc
+      exact hc.2
+    rw [hret]
+    exact boolValue_hasType _
+  · intro o c vs e hc ha hr
+    obtain ⟨a, rfl⟩ := isNullAny_args hc ha
+    cases (show Except.error e = Except.ok (Value.bool a.isNone) from hr)
+
+theorem FnSpec.consistent_one (id : FnId) (s : SigSpec) (complete : Bool) (b : Basis)
+    (hs : s.body.isScalar = true) (h : s.ScalarConsistent) (hb : b.Recorded) :
+    (FnSpec.mk id [s] complete b).Consistent where
+  sigs_nonempty := by simp
+  sigs := by
+    intro g hg _
+    cases List.mem_singleton.1 hg
+    exact SigSpec.consistent_of_scalar hs h
+  basis := hb
+
+theorem FnSpec.consistent_two (id : FnId) (s₁ s₂ : SigSpec) (complete : Bool) (b : Basis)
+    (hs₁ : s₁.body.isScalar = true) (h₁ : s₁.ScalarConsistent)
+    (hs₂ : s₂.body.isScalar = true) (h₂ : s₂.ScalarConsistent) (hb : b.Recorded) :
+    (FnSpec.mk id [s₁, s₂] complete b).Consistent where
+  sigs_nonempty := by simp
+  sigs := by
+    intro g hg _
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hg
+    rcases hg with rfl | rfl
+    · exact SigSpec.consistent_of_scalar hs₁ h₁
+    · exact SigSpec.consistent_of_scalar hs₂ h₂
+  basis := hb
 
 /-- The core registry. -/
 def Registry.core : Registry :=
-  ⟨[addSpec, equalSpec, lessSpec, notSpec, isNullSpec, absSpec]⟩
+  ⟨[addSpec, equalSpec, lessSpec, notSpec, isNullSpec, absSpec, andSpec, orSpec]⟩
 
 theorem core_consistent : Registry.core.Consistent where
   ids_unique := by decide
   specs := by
-    intro s hs _
+    intro s hs
     simp only [Registry.core, List.mem_cons, List.not_mem_nil, or_false] at hs
-    rcases hs with rfl | rfl | rfl | rfl | rfl | rfl
-    · exact addSpec_consistent
-    · exact equalSpec_consistent
-    · exact lessSpec_consistent
-    · exact notSpec_consistent
-    · exact isNullSpec_consistent
-    · exact absSpec_consistent
+    rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact FnSpec.consistent_one _ _ _ _ rfl addInt_consistent (operatorsBasis_recorded _)
+    · exact FnSpec.consistent_two _ _ _ _ _ rfl (cmpInt_consistent _ fun _ _ => ⟨_, rfl⟩) rfl
+        (cmpBool_consistent _ fun _ _ => ⟨_, rfl⟩) (operatorsBasis_recorded _)
+    · exact FnSpec.consistent_two _ _ _ _ _ rfl (cmpInt_consistent _ fun _ _ => ⟨_, rfl⟩) rfl
+        (cmpBool_consistent _ fun _ _ => ⟨_, rfl⟩) (operatorsBasis_recorded _)
+    · exact FnSpec.consistent_one _ _ _ _ rfl notBool_consistent (operatorsBasis_recorded _)
+    · exact FnSpec.consistent_one _ _ _ _ rfl isNullAny_consistent (operatorsBasis_recorded _)
+    · exact FnSpec.consistent_one _ _ _ _ rfl absInt_consistent (by decide)
+    · exact FnSpec.consistent_one _ _ _ _ rfl (connSig'_consistent _) (operatorsBasis_recorded _)
+    · exact FnSpec.consistent_one _ _ _ _ rfl (connSig'_consistent _) (operatorsBasis_recorded _)
 
 /-- The registry contains the core entries unchanged (it may contain more). -/
 def Registry.IncludesCore (g : Registry) : Prop :=
@@ -372,18 +601,30 @@ def Registry.IncludesCore (g : Registry) : Prop :=
 theorem core_includesCore : Registry.core.IncludesCore := by
   intro s hs
   simp only [Registry.core, List.mem_cons, List.not_mem_nil, or_false] at hs
-  rcases hs with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+
+/-- In a registry that includes the core, a core function resolves as in the core. -/
+theorem Registry.IncludesCore.entry {g : Registry} (h : g.IncludesCore) {f : FnRef}
+    (o : Signature) {sp : FnSpec} (hsp : sp ∈ Registry.core.specs) (hid : sp.id = f.id) :
+    g.entry f o = Registry.core.entry f o := by
+  unfold Registry.entry
+  rw [← hid, h sp hsp, core_includesCore sp hsp]
 
 /-! ## `SAFE.ABS` (the `SAFE.` variant of a core entry, derived by the registry) -/
 
 /-- `SAFE.ABS` of the least INT64 is NULL, where `ABS` fails. -/
 theorem safe_abs_min (c : Ctx) :
-    Registry.core.Apply c ⟨"ABS", false⟩ [Value.int int64Min] (.error .overflow) ∧
-    ∀ res, Registry.core.Apply c ⟨"ABS", true⟩ [Value.int int64Min] res ↔ res = .ok none := by
-  refine ⟨rfl, fun res => ?_⟩
-  show (∃ r₀, r₀ = Except.error SqlError.overflow ∧ res = _) ↔ _
+    Registry.core.Apply c ⟨"ABS", false⟩ absSig [.ok (Value.int int64Min)] (.error .overflow) ∧
+    ∀ res, Registry.core.Apply c ⟨"ABS", true⟩ absSig [.ok (Value.int int64Min)] res ↔
+      res = .ok none := by
   constructor
-  · rintro ⟨_, rfl, rfl⟩; rfl
-  · rintro rfl; exact ⟨_, rfl, rfl⟩
+  · exact (Registry.apply_fn (s := absInt) (vs := [Value.int int64Min]) rfl rfl rfl rfl c _).2 rfl
+  · intro res
+    rw [Registry.apply_entry (s := absInt) rfl]
+    show eagerLift (SafeRel _ _) (okAll [Value.int int64Min]) res ↔ _
+    rw [eagerLift_okAll]
+    constructor
+    · rintro ⟨_, rfl, rfl⟩; rfl
+    · rintro rfl; exact ⟨_, rfl, rfl⟩
 
 end Flowtract.Sql

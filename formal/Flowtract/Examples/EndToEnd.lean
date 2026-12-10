@@ -53,7 +53,7 @@ open Flowtract Flowtract.Sql Flowtract.Pipeline
 
 /-- `SELECT amount FROM raw.orders WHERE NOT (amount IS NULL)`. -/
 def qStg : Query :=
-  { source := "raw.orders", select := [.col 0], filter := .fn "$not" [Expr.isNull (.col 0)] }
+  { source := "raw.orders", select := [.col 0], filter := Expr.not (Expr.isNull .int64 (.col 0)) }
 
 /-- `SELECT amount FROM stg.orders`. -/
 def qMart : Query := keepAll "stg.orders"
@@ -70,27 +70,24 @@ def post (db : Database) (t : Table) : Prop :=
   ∃ rows, db "raw.orders" = some rows ∧ List.Perm (rows.map firstCol) t
 
 /-- The approved assumption: `raw.orders.amount` is never NULL. -/
-def nn : Assumption.Assumption := .notNull "raw.orders" 0
+def nn : Assumption.Assumption := .notNull "raw.orders" 0 .int64
 
 /-- A row with an amount passes the filter of `stg.orders` and keeps the amount. -/
 theorem stg_row {env : Env} (hreg : env.reg.IncludesCore) (r : Row) (d : Datum)
     (hd : r[0]? = some (some d)) (x : Option Row) (h : qStg.RowSem env r x) :
     x = some (firstCol r) := by
-  have hnot : env.reg.find "$not" = some notSpec := hreg notSpec (by simp [Registry.core])
   obtain ⟨v, hv, hcase⟩ := h
-  have hv' : v = Value.bool true := by
-    simp only [qStg, Expr.fn, Expr.Sem, Expr.SemList, Expr.ErrList] at hv
-    rcases hv with ⟨vs, ⟨w, rest, hw, rfl, rfl⟩, hap⟩ | ⟨e, he, _⟩
-    · have hw' := (isNull_col_sem hreg 0 r _).1 hw
-      simp only [hd, Option.isNone_some, Except.ok.injEq] at hw'
-      subst hw'
-      rw [Registry.apply_usable hnot rfl] at hap
-      exact (Except.ok.inj hap)
-    · cases he
+  have hnull : ∀ x, (Expr.isNull .int64 (.col 0)).Sem env r x ↔ x = .ok (Value.bool false) := by
+    intro x
+    rw [isNull_col_sem hreg .int64 0 r x, hd]
+    rfl
+  have hv' : v = Value.bool true :=
+    Except.ok.inj ((not_sem hreg _ r _ hnull _).1 hv)
   subst hv'
   rcases hcase with ⟨_, out, hout, rfl⟩ | ⟨b, hb, hne, _⟩
-  · simp only [qStg, Expr.SemList, Expr.Sem, hd, Except.ok.injEq] at hout
-    obtain ⟨w, rest, rfl, rfl, rfl⟩ := hout
+  · simp only [qStg, Expr.SemAll, Expr.Sem, hd] at hout
+    obtain ⟨w, rest, rfl, rfl, hout⟩ := hout
+    cases okAll_inj (ws := [some d]) hout
     simp [firstCol, hd]
   · cases hb
     exact absurd rfl hne
@@ -102,8 +99,9 @@ theorem mart_row {env : Env} (r : Row) (v : Value) (hv : r[0]? = some v) (x : Op
   simp only [qMart, keepAll, Expr.Sem] at hw
   cases hw
   rcases hcase with ⟨_, out, hout, rfl⟩ | ⟨b, hb, hne, _⟩
-  · simp only [qMart, keepAll, Expr.SemList, Expr.Sem, hv, Except.ok.injEq] at hout
-    obtain ⟨w, rest, rfl, rfl, rfl⟩ := hout
+  · simp only [qMart, keepAll, Expr.SemAll, Expr.Sem, hv] at hout
+    obtain ⟨w, rest, rfl, rfl, hout⟩ := hout
+    cases okAll_inj (ws := [v]) hout
     simp [firstCol, hv]
   · cases hb
     exact absurd rfl hne

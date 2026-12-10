@@ -23,7 +23,7 @@ def qStg₀ : Query := keepAll "raw.orders"
 def qMart₀ : Query := keepAll "stg.orders"
 /-- Outside the exact fragment (checked addition can fail). -/
 def qBad : Query :=
-  { source := "stg.orders", select := [.fn "$add" [.col 0, .lit .int64 (Value.int 1)]],
+  { source := "stg.orders", select := [.fn "$add" (intInt .int64) [.col 0, .lit .int64 (Value.int 1)]],
     filter := .lit .bool (Value.bool true) }
 
 def res₀ : Digest → Option Query := fun d =>

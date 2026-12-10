@@ -659,12 +659,87 @@ def obligationsOk (c : Checkers) (r : Request) : Bool :=
   r.spec.propositions.all fun p =>
     provedNoConflict r.evidence (fun e => e.key == p.key) (evidenceVerdict c r.spec r.impl.version p)
 
+/-! ### Whole-closure support (G0-RV-01)
+
+For constructs without formal semantics the source semantics is a deliberate
+over-approximation (every outcome is permitted). A weak statement can be provable about
+such a semantics, so a kernel-checked proof alone must never pass the gate: the gate
+requires, in **every** mode, that the whole dependency closure of the verified version
+— and of the baseline, if there is one — resolves, lowers and is well typed. "Cannot be
+translated" (`ClosureStatus`, verdict UNSUPPORTED) is thereby kept apart from "cannot be
+proved" (verdict UNKNOWN). -/
+
+inductive ClosureStatus where
+  | supported
+  /-- Some node's compiled SQL does not resolve. -/
+  | unresolved
+  /-- Some node does not lower: an order-dependent query or a call without a usable
+  registry entry for its resolved signature. -/
+  | notLowerable
+  /-- Some node is not well typed with respect to the catalog. -/
+  | illTyped
+  deriving DecidableEq, Repr
+
+def closureStatus (c : Checkers) (v : VersionIdentity) : ClosureStatus :=
+  match pipelineNodes c.resolve v.closure with
+  | none => .unresolved
+  | some ns =>
+    if (lowerDag c.registry ns).isNone then .notLowerable
+    else if (typeDag c.registry (c.catalog v.compiledArtifact) ns).isNone then .illTyped
+    else .supported
+
+theorem closureStatus_supported_iff (c : Checkers) (v : VersionIdentity) :
+    closureStatus c v = .supported ↔
+      ∃ ns plans cat, pipelineNodes c.resolve v.closure = some ns ∧
+        lowerDag c.registry ns = some plans ∧
+        typeDag c.registry (c.catalog v.compiledArtifact) ns = some cat := by
+  unfold closureStatus
+  cases hns : pipelineNodes c.resolve v.closure with
+  | none => simp
+  | some ns =>
+    cases hl : lowerDag c.registry ns with
+    | none => simp [hl]
+    | some plans =>
+      cases ht : typeDag c.registry (c.catalog v.compiledArtifact) ns <;> simp [hl, ht]
+
+def supportOk (c : Checkers) (r : Request) : Bool :=
+  closureStatus c r.impl.version == .supported &&
+    match r.impl.baseline with
+    | some b => closureStatus c b == .supported
+    | none => true
+
+def SupportValid (c : Checkers) (r : Request) : Prop :=
+  closureStatus c r.impl.version = .supported ∧
+    ∀ b, r.impl.baseline = some b → closureStatus c b = .supported
+
+theorem supportOk_iff (c : Checkers) (r : Request) : supportOk c r = true ↔ SupportValid c r := by
+  unfold supportOk SupportValid
+  cases r.impl.baseline <;> simp
+
+/-- The verdict reported for a requirement: UNSUPPORTED whenever the closure is not
+supported, whatever evidence exists; otherwise the verdict of the evidence. -/
+def requirementVerdict (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence) : Verdict :=
+  if closureStatus c r.impl.version = .supported then evidenceVerdict c r.spec r.impl.version p e
+  else .unsupported
+
+/-- An unsupported closure is reported as UNSUPPORTED — never as PROVED, and never as
+UNKNOWN ("the proof was not found"). -/
+theorem requirementVerdict_unsupported (c : Checkers) (r : Request) (p : PropSpec)
+    (e : ProofEvidence) (h : closureStatus c r.impl.version ≠ .supported) :
+    requirementVerdict c r p e = .unsupported := by
+  simp [requirementVerdict, h]
+
+theorem requirementVerdict_supported (c : Checkers) (r : Request) (p : PropSpec)
+    (e : ProofEvidence) (h : closureStatus c r.impl.version = .supported) :
+    requirementVerdict c r p e = evidenceVerdict c r.spec r.impl.version p e := by
+  simp [requirementVerdict, h]
+
 def gate (c : Checkers) (r : Request) : Bool :=
   decide r.spec.WellFormed && r.spec.target == r.target &&
     (!r.spec.propositions.isEmpty || r.spec.mode != .full) && approvalOk c r && nlOk c r &&
     bindingsOk r && versionOk c r.spec.target r.impl.version r.closureOrder &&
-    requirementsOk c r && typesOk c r && obligationsOk c r && preservationOk c r &&
-    conformanceOk c r
+    supportOk c r && requirementsOk c r && typesOk c r && obligationsOk c r &&
+    preservationOk c r && conformanceOk c r
 
 structure GateValid (c : Checkers) (r : Request) : Prop where
   wellFormed : r.spec.WellFormed
@@ -674,6 +749,8 @@ structure GateValid (c : Checkers) (r : Request) : Prop where
   nl : NlValid c r
   bindings : BindingsValid r
   version : VersionValid c r.spec.target r.impl.version r.closureOrder
+  /-- The whole closure resolves, lowers and is well typed (all modes). -/
+  support : SupportValid c r
   requirements : RequirementsValid c r
   types : TypesValid c r
   obligations : ∀ p ∈ r.spec.propositions,
@@ -685,14 +762,16 @@ structure GateValid (c : Checkers) (r : Request) : Prop where
 theorem gate_iff (c : Checkers) (r : Request) : gate c r = true ↔ GateValid c r := by
   simp only [gate, obligationsOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
     Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, bne_iff_ne, ne_eq,
-    approvalOk_iff, nlOk_iff, bindingsOk_iff, versionOk_iff, requirementsOk_iff, typesOk_iff,
+    approvalOk_iff, nlOk_iff, bindingsOk_iff, versionOk_iff, supportOk_iff, requirementsOk_iff,
+    typesOk_iff,
     preservationOk_iff, conformanceOk_iff, List.all_eq_true, provedNoConflict_iff]
   constructor
-  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, ht⟩, hne⟩, ha⟩, hnl⟩, hbd⟩, hv⟩, hrq⟩, hty⟩, hob⟩, hpr⟩, hcf⟩
-    exact ⟨hwf, ht, hne, ha, hnl, hbd, hv, hrq, hty, hob, hpr, hcf⟩
+  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, ht⟩, hne⟩, ha⟩, hnl⟩, hbd⟩, hv⟩, hsp⟩, hrq⟩, hty⟩, hob⟩, hpr⟩, hcf⟩
+    exact ⟨hwf, ht, hne, ha, hnl, hbd, hv, hsp, hrq, hty, hob, hpr, hcf⟩
   · intro hv
-    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.nonempty⟩, hv.approved⟩, hv.nl⟩, hv.bindings⟩,
-      hv.version⟩, hv.requirements⟩, hv.types⟩, hv.obligations⟩, hv.preservation⟩, hv.conformance⟩
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.nonempty⟩, hv.approved⟩, hv.nl⟩, hv.bindings⟩,
+      hv.version⟩, hv.support⟩, hv.requirements⟩, hv.types⟩, hv.obligations⟩, hv.preservation⟩,
+      hv.conformance⟩
 
 theorem gate_sound (c : Checkers) (r : Request) (h : gate c r = true) : GateValid c r :=
   (gate_iff c r).1 h
@@ -703,6 +782,97 @@ theorem gate_complete (c : Checkers) (r : Request) (h : GateValid c r) : gate c 
 def GateSound (c : Checkers) (g : Request → Bool) : Prop := ∀ r, g r = true → GateValid c r
 
 theorem gate_isSound (c : Checkers) : GateSound c (gate c) := gate_sound c
+
+/-! ### Unsupported constructs never pass (G0-RV-01) -/
+
+/-- A request whose closure is not supported is rejected, in every mode and whatever
+evidence it carries. -/
+theorem unsupported_closure_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (h : closureStatus c r.impl.version ≠ .supported) : g r ≠ true :=
+  fun hp => h (hg r hp).support.1
+
+/-- The same for the baseline. -/
+theorem unsupported_baseline_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (b : VersionIdentity) (hb : r.impl.baseline = some b)
+    (h : closureStatus c b ≠ .supported) : g r ≠ true :=
+  fun hp => h ((hg r hp).support.2 b hb)
+
+/-- A closure with **any** node that does not lower is rejected. -/
+theorem unlowerable_node_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (ns : List (String × Query))
+    (hns : pipelineNodes c.resolve r.impl.closure = some ns) (nq : String × Query)
+    (hm : nq ∈ ns) (hl : lowerQ c.registry nq.2 = none) : g r ≠ true := by
+  intro hp
+  obtain ⟨ns', plans, _, hns', hlow, _⟩ :=
+    (closureStatus_supported_iff c r.impl.version).1 (hg r hp).support.1
+  rw [show r.impl.version.closure = r.impl.closure from rfl, hns] at hns'
+  cases hns'
+  obtain ⟨p, hp'⟩ := lowerDag_mem hlow nq hm
+  rw [hl] at hp'
+  cases hp'
+
+/-- An order-dependent query (ORDER BY / LIMIT, I-04) anywhere in the closure: rejected. -/
+theorem order_dependent_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (ns : List (String × Query))
+    (hns : pipelineNodes c.resolve r.impl.closure = some ns) (nq : String × Query)
+    (hm : nq ∈ ns) (ho : ¬ nq.2.OrderFree) : g r ≠ true :=
+  unlowerable_node_rejected c g hg r ns hns nq hm (by simp [lowerQ, ho])
+
+/-- A call without a usable registry entry (unknown function, signature not covered,
+semantics not full, aggregate in a scalar position, `SAFE.` without a `SAFE.` variant)
+anywhere in the filter or the SELECT list of any node: rejected. -/
+theorem unsupported_call_rejected (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (ns : List (String × Query))
+    (hns : pipelineNodes c.resolve r.impl.closure = some ns) (nq : String × Query)
+    (hm : nq ∈ ns)
+    (hu : nq.2.filter.supported c.registry = false ∨
+      Expr.supportedList c.registry nq.2.select = false) : g r ≠ true := by
+  refine unlowerable_node_rejected c g hg r ns hns nq hm ?_
+  cases hl : lowerQ c.registry nq.2 with
+  | none => rfl
+  | some p =>
+    have hof := lowerQ_orderFree hl
+    simp only [lowerQ, hof, ↓reduceIte] at hl
+    obtain ⟨pred, es, hf, hs, -⟩ := lowerCore_some hl
+    rcases hu with hu | hu
+    · rw [lowerE_supported _ _ hf] at hu
+      cases hu
+    · rw [lowerL_supported _ _ hs] at hu
+      cases hu
+
+/-- What a passing gate establishes about the closure: it resolves, lowers and is well
+typed; every node is order free and all its calls have usable entries. -/
+theorem gate_closure_supported (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
+    (r : Request) (h : g r = true) :
+    ∃ ns plans cat, pipelineNodes c.resolve r.impl.closure = some ns ∧
+      lowerDag c.registry ns = some plans ∧
+      typeDag c.registry (c.catalog r.impl.compiledArtifact) ns = some cat ∧
+      ∀ nq ∈ ns, nq.2.OrderFree ∧ nq.2.filter.supported c.registry = true ∧
+        Expr.supportedList c.registry nq.2.select = true := by
+  obtain ⟨ns, plans, cat, hns, hlow, hty⟩ :=
+    (closureStatus_supported_iff c r.impl.version).1 (hg r h).support.1
+  refine ⟨ns, plans, cat, hns, hlow, hty, fun nq hm => ?_⟩
+  obtain ⟨p, hp⟩ := lowerDag_mem hlow nq hm
+  have hof := lowerQ_orderFree hp
+  simp only [lowerQ, hof, ↓reduceIte] at hp
+  obtain ⟨pred, es, hf, hs, -⟩ := lowerCore_some hp
+  exact ⟨hof, lowerE_supported _ _ hf, lowerL_supported _ _ hs⟩
+
+/-- With sound checkers: the semantics the generated goals of a passing request are
+about is the semantics of the lowered closure — not an over-approximation of an
+unsupported construct. -/
+theorem gate_semantics_lowered (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
+    (g : Request → Bool) (hg : GateSound c g) (r : Request) (h : g r = true) :
+    ∃ ns plans, versionSem σ.E r.impl.version r.spec.target =
+        some (dagSem (srcSem σ.E.env) ns r.spec.target) ∧
+      lowerDag σ.E.env.reg ns = some plans ∧
+      ∀ db o, dagSem (srcSem σ.E.env) ns r.spec.target db o ↔
+        dagSem (IR.irSem σ.E.env) plans r.spec.target db o := by
+  obtain ⟨ns, plans, _, hns, hlow, -, -⟩ := gate_closure_supported c g hg r h
+  rw [hc.resolve] at hns
+  rw [hc.registry] at hlow
+  exact ⟨ns, plans, by simp [versionSem, ImplIdentity.version, hns], hlow,
+    dagLowering_sound σ.E.env σ.E.env.reg ns plans hlow r.spec.target⟩
 
 /-! ### Semantic consequences -/
 

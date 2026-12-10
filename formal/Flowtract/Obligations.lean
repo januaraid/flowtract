@@ -99,6 +99,19 @@ def REG_001 (f : Registry → FnId → Option FnSpec) : Prop := ∀ g i, f g i =
 def REG_002 (f : Registry → Bool) : Prop := ∀ g, f g = true → g.Consistent
 /-- Support table (REQ-33). -/
 def REG_003 (f : Registry → List SupportRecord) : Prop := ∀ g, f g = g.supportTable
+/-- Resolution of a call to the entry for its resolved signature. -/
+def REG_004 (f : Registry → FnRef → Signature → Option SigSpec) : Prop := ∀ g r o, f g r o = g.entry r o
+/-- IR type checker. -/
+def TYPE_002 (f : Registry → Schema → IR.IExpr → Option SqlType) : Prop :=
+  ∀ g s e, f g s e = e.typeOf g s
+/-- Type check of a whole closure against the catalog. -/
+def SQL_007 (f : Registry → Pipeline.Catalog → List (String × Query) → Option Pipeline.Catalog) :
+    Prop := ∀ g c ns, f g c ns = Pipeline.typeDag g c ns
+/-- Whole-closure support (G0-RV-01): status, gate condition, reported verdict. -/
+def GATE_008 (f : Checkers → VersionIdentity → ClosureStatus) : Prop := ∀ c v, f c v = closureStatus c v
+def GATE_009 (f : Checkers → Request → Bool) : Prop := ∀ c r, f c r = supportOk c r
+def GATE_010 (f : Checkers → Request → PropSpec → ProofEvidence → Verdict) : Prop :=
+  ∀ c r p e, f c r p e = requirementVerdict c r p e
 def SQL_005 (f : Checkers → Request → VersionIdentity → Bool) : Prop :=
   ∀ c r b, f c r b = exactOk c r b
 def SQL_006 (f : (Digest → Option Query) → List (String × Digest) → Option (List (String × Query))) :
@@ -197,7 +210,15 @@ def catalog : List Obligation := [
   ⟨"OBL-REG-002", "registry::check_consistent", ``Flowtract.Sql.Registry.Consistent, .soundFor, _,
     Stmt.REG_002, "G0"⟩,
   ⟨"OBL-REG-003", "registry::support_table", ``Flowtract.Sql.Registry.supportTable, .refines, _,
-    Stmt.REG_003, "G0"⟩
+    Stmt.REG_003, "G0"⟩,
+  ⟨"OBL-REG-004", "registry::entry", ``Flowtract.Sql.Registry.entry, .refines, _, Stmt.REG_004, "G0"⟩,
+  ⟨"OBL-TYPE-002", "ir::type_of", ``Flowtract.Sql.IR.IExpr.typeOf, .refines, _, Stmt.TYPE_002, "G0"⟩,
+  ⟨"OBL-SQL-007", "sql::type_dag", ``Flowtract.Pipeline.typeDag, .refines, _, Stmt.SQL_007, "G0"⟩,
+  ⟨"OBL-GATE-008", "gate::closure_status", ``Flowtract.closureStatus, .refines, _,
+    Stmt.GATE_008, "G0"⟩,
+  ⟨"OBL-GATE-009", "gate::support_ok", ``Flowtract.supportOk, .refines, _, Stmt.GATE_009, "G0"⟩,
+  ⟨"OBL-GATE-010", "gate::requirement_verdict", ``Flowtract.requirementVerdict, .refines, _,
+    Stmt.GATE_010, "G0"⟩
 ]
 
 /-- Obligation identifiers are unique. -/
