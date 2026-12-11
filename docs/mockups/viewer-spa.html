@@ -193,7 +193,7 @@ table.dt td.yes{font-family:var(--sans);color:var(--brand-deep);font-weight:600}
 
 <script type="application/json" id="data">
 {"projects":[
- {"id":"flowtract","title":"Flowtract","about":"Flowtract 自身の形式仕様。Dataform/dbt の BigQuery 変換について、要件を Lean の命題として書き、実装が要件を満たすことを証明で確かめる製品の、要件と定義。","targets":0,"reqs":43,"other":"ほかの索引: レビュー指摘 19、接続の欠落 60","identity":"sha256:（生成時に計算。モックアップでは未計算）","baseline":"あり（コミット e11d212 の要件一式）"},
+ {"id":"flowtract","title":"Flowtract","about":"Flowtract 自身の形式仕様。Dataform/dbt の BigQuery 変換について、要件を Lean の命題として書き、実装が要件を満たすことを証明で確かめる製品の、要件と定義。","targets":0,"reqs":43,"other":"ほかの索引: レビュー指摘 19、接続の欠落 60","identity":"sha256:（生成時に計算。モックアップでは未計算）","baseline":"あり（コミット ed00184 の要件一式）"},
  {"id":"sales","title":"営業データ基盤（サンプル）","about":"架空の業務サンプル。複数の検証対象を持つプロジェクトの表示を確かめるためのもので、実データを含まない。","targets":3,"reqs":12,"other":"","identity":"sha256:（生成時に計算。モックアップでは未計算）","baseline":"あり（samples/sales-baseline）"}],
 "purpose":{"title":"データパイプラインの品質を維持しながら、開発・検証の工数を削減する","about":"Dataform/dbt による BigQuery の変換について、テストで確かめていたことを証明で保証し、変わっていない部分の確認を繰り返さない。目標値（総工数 50% 削減）は仮説であり、測定していない。"},
 "goals":[
@@ -258,7 +258,7 @@ table.dt td.yes{font-family:var(--sans);color:var(--brand-deep);font-weight:600}
  "limits":["外部 AI が書いた命題が、利用者の意図した要件を正しく表していること。","要件に不足が無いこと（要件そのものの網羅性）。","docstring などの説明文と Lean 命題の意味が一致していること。"],
  "trust":["外部 AI の出力は非信頼の入力として扱う。","Lean のエラボレータ（命題の型と構造の検査）。"],
  "issues":["「自然言語の要件文と対話の履歴を保存しない」ことは命題として述べていない（保存する構造が形式仕様に無いことによる）。","「生成・検査が要件の正本を書き換えない」ことは REQ-19 の作用の定理に依っており、この要件の命題としては述べていない。"]},
-"diff":{"baseline":"コミット e11d212 の要件一式","list":[
+"diff":{"baseline":"コミット ed00184 の要件一式","list":[
   ["REQ-03","ch","命題が加わった"],["REQ-43","ch","命題が 2 つ加わった"],["REQ-04","af","依存する定義 GeneralItem・Project・diff が違う"]],
  "more":"ほかの索引（レビュー指摘・接続の欠落）: 変更 3、影響の可能性 10。モックアップでは省略。",
  "added":[{"name":"Flowtract.Catalog.itemChanges_nil","rows":[

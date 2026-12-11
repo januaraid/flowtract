@@ -172,7 +172,7 @@ lean formal/draft/PipelineSpec.lean     # 歴史的草案（無変更）
 - Aeneas評価（暫定）: Lean版の整合は確認（4.36.0）。Charon は Rust nightly-2026-11-25 を要求し、safe Rust の部分集合・外部関数モデル・trait/クロージャ制約がある。pure core（lowering・gate・分類・閉包検査）を対象候補、I/O shell・解析器・BigQuery接続を対象外とする方針を提案。実ビルドと試行変換は未実施。
 
 ## 9. 証跡（evidence/、コミットに含む）
-公開前点検（2026-12-09）で、証跡ログ中のローカル絶対パス（OSユーザー名を含む）を除去した。negative control は相対パスで再実行し、lean4lean はリポジトリ根を `<REPO>` に置換した。過去コミット（`5088248`, `fa8650d`）の同ファイルには元のパスが残る（履歴は書き換えていない）。
+公開前点検（2026-12-09）で、証跡ログ中のローカル絶対パス（OSユーザー名を含む）を除去した。negative control は相対パスで再実行し、lean4lean はリポジトリ根を `<REPO>` に置換した。過去コミット（`b30bedf`, `f98830c`）の同ファイルには元のパスが残る（履歴は書き換えていない）。
 | ファイル | コマンド | 結果 |
 |---|---|---|
 | draft-compile.txt | `lean formal/draft/PipelineSpec.lean` | exit 0、診断なし |
