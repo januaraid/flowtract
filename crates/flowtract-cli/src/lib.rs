@@ -300,7 +300,10 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, isolation: Isolation, generator:
 
     // the display model, computed by the Lean definitions
     let model_file = out.join(MODEL);
-    let mut cmd = Command::new(generator);
+    // by its full path: a relative one would be resolved differently per platform once
+    // the generator is started in another directory
+    let generator = input(generator.canonicalize(), "model generator", generator)?;
+    let mut cmd = Command::new(&generator);
     // in the project directory, so that the toolchain the project names is the one used
     cmd.current_dir(&p.dir);
     for r in &p.manifest.roots {
@@ -319,7 +322,7 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, isolation: Isolation, generator:
     if let Some(b) = &baseline {
         cmd.arg("--baseline-lib").arg(&b.lib).arg("--baseline-src").arg(&b.src);
     }
-    let run = input(cmd.output(), "model generator", generator)?;
+    let run = input(cmd.output(), "model generator", &generator)?;
     if !run.status.success() {
         let _ = fs::remove_file(&model_file);
         return Err(Outcome::Input(format!(
