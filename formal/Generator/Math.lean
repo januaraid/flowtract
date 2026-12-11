@@ -73,7 +73,7 @@ def rules : List Rule := [
   { id := "ex", form := "bind", sym := "∃", prec := 0, group := "論理", read := "ある…が存在する",
     mean := "∃ x : T, P は、P が成り立つような型 T の x が少なくとも 1 つあることを表す。" },
   { id := "imp", form := "infix", sym := "⇒", prec := 1, group := "論理", read := "ならば",
-    mean := "A ⇒ B は、A が成り立つときには B も成り立つことを表す。A が成り立たないときについては何も求めない。", lean := "→" },
+    mean := "A ⇒ B は、A が成り立つときには B も成り立つことを表す。A が成り立たないときについては何も求めない。行に分けて「A」「⇒ B」「⇒ C」と並ぶときは、上の行すべてが成り立つならば最後の行が成り立つ、と読む（A ⇒ (B ⇒ C)。左に線のある行は、括弧でくくった 1 つのまとまり）。", lean := "→" },
   { id := "and", form := "infix", sym := "∧", prec := 2, group := "論理", read := "かつ",
     mean := "両方が成り立つ。並べた順序に意味は無く、手順でもない。" },
   { id := "or", form := "infix", sym := "∨", prec := 2, group := "論理", read := "または",
@@ -118,9 +118,9 @@ def rules : List Rule := [
     mean := "書かれた順に要素を並べたリスト。[] は要素の無いリスト。順序と重複に意味がある。" },
   { id := "length", form := "abs", sym := "|l|", prec := 9, group := "リスト", read := "長さ",
     mean := "リストの要素の個数。同じ値が複数回現れていれば、その回数だけ数える。", lean := "l.length" },
-  { id := "band", form := "infix", sym := "&&", prec := 5, group := "真偽値（Bool）", read := "かつ（計算）",
+  { id := "band", form := "infix", sym := "&&", prec := 2, group := "真偽値（Bool）", read := "かつ（計算）",
     mean := "2 つの真偽値がどちらも true のとき true、それ以外は false。計算で決まる値であり、命題の ∧ とは別のものである。" },
-  { id := "bor", form := "infix", sym := "||", prec := 4, group := "真偽値（Bool）", read := "または（計算）",
+  { id := "bor", form := "infix", sym := "||", prec := 2, group := "真偽値（Bool）", read := "または（計算）",
     mean := "2 つの真偽値の少なくとも一方が true のとき true。計算で決まる値であり、命題の ∨ とは別のものである。" },
   { id := "bnot", form := "prefix", sym := "!", prec := 6, group := "真偽値（Bool）", read := "否定（計算）",
     mean := "true を false に、false を true にする。計算で決まる値であり、命題の ¬ とは別のものである。" },
@@ -135,7 +135,7 @@ def rules : List Rule := [
     ++ arith "mul" "×" 5 "乗算" "自然数の乗算。" "整数の乗算。"
     ++ arith "div" "/" 5 "除算" "自然数の除算。余りは切り捨てる。0 で割った結果は 0 と定義されている。"
         "整数の除算。結果は整数で、丸め方と 0 で割ったときの値は Lean の整数の定義による（下の「参照している定義」にあるインスタンス）。"
-    ++ arith "mod" "mod" 5 "余り" "自然数の割り算の余り。0 で割った余りは、割られる数そのものと定義されている。"
+    ++ arith "mod" "mod" 4 "余り" "自然数の割り算の余り。0 で割った余りは、割られる数そのものと定義されている。"
         "整数の割り算の余り。符号の扱いは Lean の整数の定義による（下の「参照している定義」にあるインスタンス）。"
     ++ order "le" "≤" "以下" ++ order "lt" "<" "より小さい" ++ order "ge" "≥" "以上" ++ order "gt" ">" "より大きい"
 
@@ -310,25 +310,25 @@ partial def conv (e : Expr) : M N := do
       if let some (_, cls, name) := arithOps.find? (·.1 == c) then
         if n == 6 && args[0]! == args[1]! && args[1]! == args[2]! then
           let ty := args[0]!
-          let tag := if arithInst name (tagOf ty) == some args[3]! then tagOf ty else "inst"
+          -- by the instance, not by how the type is written: a type synonym keeps its rule
+          let tag := (["nat", "int"].find? fun t => arithInst name t == some args[3]!).getD "inst"
           return ← op (name ++ "-" ++ tag) 2
         return ← leaf
       if let some (_, cls, name) := orderOps.find? (·.1 == c) then
         if n == 4 then
-          let ty := args[0]!
-          let tag := if orderInst cls (tagOf ty) == some args[1]! then tagOf ty else "inst"
+          let tag := (["nat", "int"].find? fun t => orderInst cls t == some args[1]!).getD "inst"
           return ← op (name ++ "-" ++ tag) 2
         return ← leaf
       if c == ``Membership.mem && n == 5 then
-        let isList := listInst `List.instMembership args[1]! == some args[2]!
+        let isList := args[2]!.isAppOfArity `List.instMembership 1
         return ← op (if isList then "mem-list" else "mem-inst") 2
       if c == ``HasSubset.Subset && n == 4 then
-        let isList := listInst `List.instHasSubset args[0]! == some args[1]!
+        let isList := args[1]!.isAppOfArity `List.instHasSubset 1
         return ← op (if isList then "subset-list" else "subset-inst") 2
       if c == ``HAppend.hAppend && n == 6 then
         let ty := args[0]!
         let isList := args[1]! == ty && args[2]! == ty &&
-          (listInst `List.instAppend ty).map (mkApp2 (.const `instHAppendOfAppend ty.getAppFn.constLevels!) ty ·) == some args[3]!
+          args[3]!.isAppOfArity `instHAppendOfAppend 2 && args[3]!.appArg!.isAppOfArity `List.instAppend 1
         return ← op (if isList then "append-list" else "append-inst") 2
       if c == ``List.nil && n == 1 then
         return .op "list" (mkApp (.const ``List.cons ls) args[0]!) #[]

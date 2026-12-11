@@ -23,7 +23,11 @@ entry without a `SAFE.` variant) — `lowerE_supported`.
 namespace Flowtract
 
 /-- Generic translation obligation: source and target semantics agree on all inputs and
-all outcomes whenever lowering succeeds. -/
+all outcomes whenever lowering succeeds.
+
+意味: 変換の正しさの条件。変換に成功したものについては、どの入力に対しても、変換前の意味と変換後の意味で許される結果がちょうど同じであること。
+
+例: SQL クエリを中間表現に変換したとき、どの入力データベースでも、SQL の意味で許される出力と中間表現の意味で許される出力が一致する。 -/
 def LoweringSound {A B I S : Type} (lower : A → Option B)
     (source : A → Semantics I S) (target : B → Semantics I S) : Prop :=
   ∀ a b, lower a = some b → ∀ i o, source a i o ↔ target b i o
@@ -41,6 +45,9 @@ namespace Flowtract.Sql
 open Flowtract.Sql.IR
 
 mutual
+/-- 意味: SQL の式を中間表現の式に変換する。使用可能な定義がレジストリに無い関数呼び出しを含む式は変換せず、「変換できない」とする。
+
+例: `amount + 1` は中間表現の式に変換される。未登録の関数を呼ぶ式は変換されない。 -/
 def lowerE (g : Registry) : Expr → Option IExpr
   | .col i => some (.ref i)
   | .lit t v => some (.const t v)
@@ -61,7 +68,11 @@ def lowerCore (g : Registry) (q : Query) : Option Plan :=
   | some p, some es => some ⟨q.source, p, es⟩
   | _, _ => none
 
-/-- Fail-closed lowering: order-dependent queries (I-04) are unsupported. -/
+/-- Fail-closed lowering: order-dependent queries (I-04) are unsupported.
+
+意味: SQL クエリを中間表現の実行計画に変換する。順序に依存するクエリ（ORDER BY、LIMIT）と、変換できない式を含むクエリは変換せず、「変換できない」とする。
+
+例: `SELECT amount + 1 FROM orders WHERE amount > 0` は実行計画に変換される。`LIMIT 10` を付けたものは変換されない。 -/
 def lowerQ (g : Registry) (q : Query) : Option Plan :=
   if q.OrderFree then lowerCore g q else none
 
@@ -223,7 +234,11 @@ theorem lowerCore_sound (env : Env) (g : Registry) :
 /-- **SQL から中間表現への変換は、意味を保存する。** どの関数レジストリと実行環境に
 ついても、変換に成功したクエリは、どの入力に対しても、変換前（SQL の意味論）と変換後
 （中間表現の意味論）で、許される結果がちょうど同じである（`LoweringSound`）。これは
-仮定ではなく、証明している。 -/
+仮定ではなく、証明している。
+
+変数:
+* `env` — 実行環境（意味を決めるときの関数レジストリと実行時の文脈）。例: 中核の関数を登録したレジストリと、ある現在時刻
+* `g` — 変換のときに参照する関数レジストリ。例: 中核の関数だけを登録したレジストリ -/
 theorem lowerQ_sound (env : Env) (g : Registry) :
     LoweringSound (lowerQ g) (srcSem env) (irSem env) := by
   intro q p h db o
@@ -252,7 +267,12 @@ theorem lowerQ_orderFree {g : Registry} {q : Query} {p : Plan} (h : lowerQ g q =
 mutual
 /-- **対応していない呼び出しは変換されない。** 変換に成功した式に現れる関数呼び出しは、
 すべて、レジストリに使用可能な定義を持つ。対応していないものを近似で置き換えること
-はない。 -/
+はない。
+
+変数:
+* `g` — 関数レジストリ。例: 中核の関数だけを登録したレジストリ
+* `e` — 変換前の SQL の式。例: `amount + 1`
+* `ie` — 変換して得られた中間表現の式。例: 列の参照と定数 `1` への `+` の適用 -/
 theorem lowerE_supported {g : Registry} : ∀ (e : Expr) (ie : IExpr), lowerE g e = some ie →
     e.supported g = true
   | .col _, _, _ => rfl
@@ -294,7 +314,12 @@ end
 
 /-- **A query lowers exactly when it is in the supported fragment**: it has no
 order-dependent clause and every call in it has a usable registry entry. The
-classification is total: every query either lowers or fails one of the two conditions. -/
+classification is total: every query either lowers or fails one of the two conditions.
+
+変数:
+* `g` — 関数レジストリ。例: 中核の関数だけを登録したレジストリ
+* `q` — SQL クエリ。例: `SELECT amount + 1 FROM orders WHERE amount > 0`
+* `x` — クエリに現れる関数呼び出しの1つ（関数とシグネチャの組）。例: INT64 どうしの `+` -/
 theorem lowerQ_isSome_iff (g : Registry) (q : Query) :
     (lowerQ g q).isSome = true ↔
       q.OrderFree ∧ ∀ x ∈ q.calls, (g.entry x.1 x.2).isSome = true := by
@@ -325,7 +350,13 @@ theorem lowerQ_isSome_iff (g : Registry) (q : Query) :
   · simp [hof]
 
 mutual
-/-- **変換は型を保つ。** 変換後の式に対する型検査は、変換前の式と同じ型を計算する。 -/
+/-- **変換は型を保つ。** 変換後の式に対する型検査は、変換前の式と同じ型を計算する。
+
+変数:
+* `g` — 関数レジストリ。例: 中核の関数だけを登録したレジストリ
+* `s` — 入力テーブルのスキーマ。例: （INT64、BOOL）
+* `e` — 変換前の SQL の式。例: `amount + 1`
+* `ie` — 変換して得られた中間表現の式。例: 列の参照と定数 `1` への `+` の適用 -/
 theorem lowerE_typeOf {g : Registry} (s : Schema) : ∀ (e : Expr) (ie : IExpr),
     lowerE g e = some ie → ie.typeOf g s = e.typeOf g s
   | .col _, _, h => by cases h; rfl

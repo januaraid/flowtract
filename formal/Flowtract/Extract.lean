@@ -60,7 +60,11 @@ structure Module where
   imports : List String
   deriving DecidableEq, Repr
 
-/-- One extracted declaration. -/
+/-- One extracted declaration.
+
+意味: Lean の仕様から抽出された宣言 1 件。ライブラリの項目（名前、種類、原文、型など）に、内容識別子、属するモジュール、原文の行、対象外のモジュールのものかどうか、証明が依存する公理などを添えたもの。
+
+例: モジュール `Sales.Spec` の 40 行目から 45 行目にある定理 `sales_total_nonneg`。 -/
 structure Decl where
   entry : Entry
   /-- Content identity: name, kind, type and body — not source text or documentation. -/
@@ -108,8 +112,12 @@ structure Problem where
   detail : String
   deriving DecidableEq, Repr
 
+/-- 意味: 抽出器が 1 つのプロジェクトから取り出した結果の全体。モジュール、宣言、要件の索引、抽出できなかったものの報告、検証対象の説明、目的の構成を持つ。表示モデルはこれだけから作られる。
+
+例: モジュール 5 件、宣言 300 件、索引の要件 12 件からなる抽出結果。 -/
 structure Extraction where
   modules : List Module
+  /-- 意味: 抽出された宣言の一覧。 -/
   decls : List Decl
   index : List IndexItem
   problems : List Problem
@@ -665,15 +673,22 @@ theorem isChain_cons (refs : String → List String) (a b : String) (rest : List
 
 /-! ## The display model -/
 
+/-- 意味: モジュール 1 つと、そのモジュールに属する宣言の表示の一覧。
+
+例: モジュール `Sales.Spec` と、その中の宣言 20 件の表示。 -/
 structure ModuleView where
   module : Module
+  /-- 意味: そのモジュールに属する宣言それぞれの表示。 -/
   decls : List DeclView
   deriving DecidableEq, Repr
 
 structure Display where
   catalog : Catalog
+  /-- 意味: 抽出されたモジュールごとの、宣言の表示の一覧。 -/
   modules : List ModuleView
-  /-- Declarations that belong to no extracted module. -/
+  /-- Declarations that belong to no extracted module.
+
+  意味: 抽出されたどのモジュールにも属さない宣言の表示。黙って落とさず、ここに示す。 -/
   unplaced : List DeclView
   diagnostics : List Diagnostic
   /-- Changes of wording against the second extraction, if one was given. -/
@@ -694,7 +709,11 @@ structure Display where
 
 /-- **The display model**: the catalog of the project, every declaration by module, and
 what could not be shown. `baseline`: a second extraction to compare with, if one was
-named. -/
+named.
+
+意味: 抽出結果から、閲覧画面に渡す表示モデルを作る。プロジェクトのカタログ、モジュールごとの宣言、表示できなかったものの診断、目的の構成の問題、基準となる 2 つ目の抽出結果が指定されたときの違いからなる。
+
+例: 現在の仕様の抽出結果だけ（基準なし）から作った表示モデル。 -/
 def display (limit : Nat) (x : Extraction) (baseline : Option Extraction) : Display :=
   let names := nameTable x
   let find := fun n => names[n]?
@@ -719,12 +738,23 @@ def display (limit : Nat) (x : Extraction) (baseline : Option Extraction) : Disp
       | none => none).getD [] }
 
 /-- What the display model shows of a declaration: names lead to the first declaration
-of that name, and it is listed with the declarations that refer to it. -/
+of that name, and it is listed with the declarations that refer to it.
+
+意味: 抽出結果 `x` の中の宣言 `c` について、表示モデルが示す内容。名前の参照先は同名の最初の宣言とし、その宣言を参照している宣言の一覧を添える。
+
+例: 定理 `sales_total_nonneg` の構造、完全形、参照先、それを使っている宣言の一覧。 -/
 def Extraction.view (x : Extraction) (c : Decl) : DeclView :=
   declView x.find ((users x).getD c.entry.name []) x c
 
 /-- **Every extracted declaration is displayed**: in its module, or among those that
-belong to no extracted module. -/
+belong to no extracted module.
+
+変数:
+* `limit` — 依存をたどる歩数の上限。例: 10000
+* `x` — 表示する対象の抽出結果。例: 現在の仕様の抽出結果
+* `b` — 比較の相手として指定された 2 つ目の抽出結果（指定が無ければ「無し」）。例: 以前の時点の仕様の抽出結果
+* `c` — 抽出された宣言。例: 定理 `sales_total_nonneg`
+* `m` — 表示モデルの中で、その宣言が属するモジュールの表示。例: モジュール `Sales.Spec` の表示 -/
 theorem display_complete (limit : Nat) (x : Extraction) (b : Option Extraction) (c : Decl)
     (hc : c ∈ x.decls) :
     (∃ m ∈ (display limit x b).modules, x.view c ∈ m.decls) ∨

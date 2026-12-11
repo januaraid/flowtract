@@ -10,9 +10,6 @@ pub struct Index {
     pub group: String,
     /// The heading of the group; the group name if absent.
     pub title: Option<String>,
-    /// The author says the entries are not current requirements but records of the
-    /// development (`role = "supplement"`): they are kept apart from the requirements.
-    pub supplement: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -105,7 +102,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
     let mut section = Section::None;
     let (mut roots, mut lib, mut src) = (None, None, None);
     let (mut title, mut about, mut targets, mut goals, mut id) = (None, None, None, None, None);
-    let mut indexes: Vec<(Option<String>, Option<String>, Option<String>, Option<String>)> = Vec::new();
+    let mut indexes: Vec<(Option<String>, Option<String>, Option<String>)> = Vec::new();
     for (n, raw) in text.lines().enumerate() {
         let line = n + 1;
         let t = raw.trim();
@@ -116,7 +113,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
             section = Section::Catalog;
         } else if t == "[[catalog.index]]" {
             section = Section::Index;
-            indexes.push((None, None, None, None));
+            indexes.push((None, None, None));
         } else if t.starts_with('[') {
             return Err(format!("flowtract.toml line {}: unknown table {}", line, t));
         } else {
@@ -182,14 +179,6 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                         return dup(line);
                     }
                 }
-                (Section::Index, "role", Value::Str(s)) => {
-                    if s != "requirements" && s != "supplement" {
-                        return Err(format!("flowtract.toml line {}: role is \"requirements\" or \"supplement\"", line));
-                    }
-                    if indexes.last_mut().unwrap().3.replace(s).is_some() {
-                        return dup(line);
-                    }
-                }
                 _ => return Err(format!("flowtract.toml line {}: unknown key or wrong kind of value: {}", line, key)),
             }
         }
@@ -199,7 +188,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         return Err("flowtract.toml: [catalog] roots is empty".into());
     }
     let mut out = Vec::new();
-    for (constant, group, title, role) in indexes {
+    for (constant, group, title) in indexes {
         let constant = constant.ok_or("flowtract.toml: [[catalog.index]] needs constant")?;
         let group = group.ok_or("flowtract.toml: [[catalog.index]] needs group")?;
         if group.contains('=') || constant.contains('=') {
@@ -208,7 +197,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         if out.iter().any(|i: &Index| i.group == group) {
             return Err(format!("flowtract.toml: group {} is given twice", group));
         }
-        out.push(Index { constant, group, title, supplement: role.as_deref() == Some("supplement") });
+        out.push(Index { constant, group, title });
     }
     Ok(Manifest {
         roots,

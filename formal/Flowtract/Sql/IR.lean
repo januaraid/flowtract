@@ -23,12 +23,19 @@ namespace Flowtract.Sql.IR
 
 open Flowtract Flowtract.Sql
 
+/-- 意味: 中間表現（SQL を変換した後の検証用の表現）の式。列の参照、型つきの定数、関数の適用のいずれか。SQL の式とは別に定義されている。
+
+例: SQL の式 `amount + 1` を変換して得られる、列の参照と定数 `1` への `+` の適用。 -/
 inductive IExpr where
   | ref (i : Nat)
   | const (t : SqlType) (v : Value)
   | app (f : FnId) (safe : Bool) (sig : Signature) (args : List IExpr)
 
-/-- Normalized single-block plan: scan, filter, project. -/
+/-- Normalized single-block plan: scan, filter, project.
+
+意味: 中間表現のクエリ（実行計画）。テーブルを読み、条件で絞り込み、式で列を計算する、という1段の形に正規化したもの。
+
+例: `orders` を読み、`amount > 0` で絞り込み、`amount + 1` を出力する計画。 -/
 structure Plan where
   table : String
   pred : IExpr
@@ -37,6 +44,9 @@ structure Plan where
 abbrev Database := String → Option Table
 
 mutual
+/-- 意味: 中間表現の式に対する型検査。スキーマと関数レジストリのもとで式の型を計算し、型が合わない場合や使用可能な関数の定義が無い場合は「型なし」とする。
+
+例: 1列目が INT64 のスキーマで、1列目に `1` を足す式の型は INT64。 -/
 def IExpr.typeOf (g : Registry) (s : Schema) : IExpr → Option SqlType
   | .ref i => s[i]?
   | .const t v => if Value.HasType v t then some t else none
@@ -89,7 +99,11 @@ inductive Plan.Fails (env : Env) (p : Plan) (db : Database) : SqlError → Prop 
   | row {rows : Table} {r : Row} {e : SqlError} :
       db p.table = some rows → r ∈ rows → RowFail env p r e → Plan.Fails env p db e
 
-/-- IR semantics as a relation of permitted outcomes. -/
+/-- IR semantics as a relation of permitted outcomes.
+
+意味: 中間表現のクエリの意味（変換後の側）。入力データベースごとに、許される実行結果（成功して得られるテーブル、または失敗）を定める。SQL の側の意味とは独立に定義されている。
+
+例: 上の計画は、`orders` の行のうち条件が TRUE のものを計算し、任意の並び順で返して成功する。 -/
 def irSem (env : Env) (p : Plan) : Semantics Database Table := fun db o =>
   (∃ rows xs t, db p.table = some rows ∧ Pointwise (RowOut env p) rows xs ∧ o = .success t ∧
       List.Perm (xs.filterMap id) t) ∨

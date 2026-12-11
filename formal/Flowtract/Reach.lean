@@ -27,7 +27,11 @@ open Flowtract
 /-- Everything reachable from `work` along the dependencies, each entry with its
 dependencies. `none`: the dependencies of something reachable are **not available**, or
 the bound was reached. An entry already in `acc` is skipped, so a cycle is traversed
-once. -/
+once.
+
+意味: 出発点の一覧から依存関係をたどって届くものすべてを、それぞれの直接の依存先と一緒に求める。届く範囲のどこかで依存の情報が入手できないとき、または歩数の上限に達したときは「決定できない」とし、「依存なし」とは扱わない。一度訪れたものは再び訪れない。
+
+例: 命題の文から出発し、文、それが使う定義 `totalAmount`、さらにその先の型 `Order` までを、各々の依存先つきで得る。 -/
 def reach (deps : Digest → Option (List Digest)) :
     Nat → List Digest → List (Digest × List Digest) → Option (List (Digest × List Digest))
   | _, [], acc => some acc
@@ -105,7 +109,11 @@ theorem reach_spec (deps : Digest → Option (List Digest)) :
               exact Or.inl (List.mem_append_left _ hy)
 
 /-- What `reach` gives is the dependency graph below the roots: it contains the roots,
-every entry carries its dependencies, and it is closed under dependencies. -/
+every entry carries its dependencies, and it is closed under dependencies.
+
+意味: 一覧 `r` が、出発点 `roots` から下の依存関係の全体であること。出発点をすべて含み、各項目に付いた依存先は実際の依存先と一致し、依存先もまた一覧に含まれる。
+
+例: 文、定義 `totalAmount`、型 `Order` と各々の依存先からなる一覧が、その文から下の依存関係の全体である。 -/
 structure Covers (deps : Digest → Option (List Digest)) (roots : List Digest)
     (r : List (Digest × List Digest)) : Prop where
   roots : ∀ w ∈ roots, ∃ z ∈ r, z.1 = w

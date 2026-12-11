@@ -87,8 +87,14 @@ open Flowtract Flowtract.Cli Flowtract.Authoring Flowtract.Review Flowtract.Sql
 
 /-! ## Products -/
 
-/-- A requirement: a specification written in Lean, with its examples if there are any. -/
+/-- A requirement: a specification written in Lean, with its examples if there are any.
+
+意味: 一つの対象についての要件。Lean で書かれた仕様（命題と前提の一式）と、あればそれに添えた
+例からなる。
+
+例: 対象テーブル `sales_daily` の要件（命題 3 件、共通の前提 1 件、例 2 件）。 -/
 structure Requirement where
+  /-- 意味: 要件の仕様（対象、要件の版、命題の一覧、前提など）。 -/
   spec : SpecIdentity
   examples : List Example
   deriving DecidableEq, Repr
@@ -100,6 +106,11 @@ inductive ProductKind where
   | proof
   deriving DecidableEq, Repr
 
+/-- 意味: 外部の AI や人が作って Flowtract に検査させる成果物。要件（の下書き）、命題の証明の
+証拠、差分・同値性検証の保存の証明の証拠のいずれか。
+
+例: 対象テーブル `sales_daily` の要件の下書き。あるいは、要件 `REQ-SALES-01` の事後条件の
+証明の証拠。 -/
 inductive Product where
   | requirement (d : Requirement)
   | proof (ev : ProofEvidence)
@@ -159,7 +170,15 @@ inductive DraftProblem where
 
 /-- **The problems of a requirement draft.** The check uses the draft, the name of the
 target, the Lean library and the example checker — and nothing else: no stored
-requirement, no pipeline, no proof of a proposition. -/
+requirement, no pipeline, no proof of a proposition.
+
+意味: 要件の下書きについて見つかった構造上の問題の一覧。仕様の形が整っていない、指定した
+対象と違う、命題が一つもない、例が申告どおりでない、前提の定義がライブラリにない、命題の
+内容がその対象の要件としてライブラリに定義されていない、を調べる。保存済みの要件、
+パイプライン、証明は使わない。
+
+例: 対象 `sales_daily` を指定したのに仕様の対象が `orders_daily` である下書きでは、「対象が
+違う」が挙がる。 -/
 def draftProblems (c : Checkers) (target : String) (d : Requirement) : List DraftProblem :=
   (if d.spec.WellFormed then [] else [.notWellFormed]) ++
   (if d.spec.target = target then [] else [.wrongTarget]) ++
@@ -169,7 +188,14 @@ def draftProblems (c : Checkers) (target : String) (d : Requirement) : List Draf
   (d.spec.propositions.filter fun p => !statementDefined c target p).map
     fun p => .statementUndefined p.key
 
-/-- What it means that a draft is structurally sound. -/
+/-- What it means that a draft is structurally sound.
+
+意味: 要件の下書きが構造的に健全であること。仕様の形が整っており、指定した対象についての
+もので、命題が空でなく（全体検証の場合）、例がどれも申告どおりで、前提と命題の内容がすべて
+ライブラリに定義されていること。
+
+例: 対象 `sales_daily` の下書きで、命題 3 件の内容がどれも `sales_daily` の要件として
+ライブラリに定義されているもの。 -/
 structure DraftOk (c : Checkers) (target : String) (d : Requirement) : Prop where
   wellFormed : d.spec.WellFormed
   target : d.spec.target = target
@@ -181,7 +207,12 @@ structure DraftOk (c : Checkers) (target : String) (d : Requirement) : Prop wher
     ∃ rd, c.lib.req p.statement = some rd ∧ rd.target = d.spec.target
 
 /-- **作成段階の検査が問題を報告しないのは、下書きが構造的に健全なとき、そのときに
-限る。** この検査は、確定済みの要件との一致も、証明も必要としない。 -/
+限る。** この検査は、確定済みの要件との一致も、証明も必要としない。
+
+変数:
+* `c` — 検査に使う検査の一式（要件のライブラリや例の検査を含む）。例: 製品が実装する検査の一式
+* `target` — 下書きを書いた対象として指定された名前。例: `sales_daily`
+* `d` — 検査される要件の下書き。例: `sales_daily` について命題 3 件を書いた下書き -/
 theorem draftProblems_nil_iff (c : Checkers) (target : String) (d : Requirement) :
     draftProblems c target d = [] ↔ DraftOk c target d := by
   simp only [draftProblems, List.append_eq_nil_iff, List.map_eq_nil_iff,
@@ -234,7 +265,13 @@ theorem gate_draft_ok (c : Checkers) (g : Request → Bool) (hg : GateSound c g)
 
 /-! ## Stage 2: the check of proof products -/
 
-/-- What a product is checked against. -/
+/-- What a product is checked against.
+
+意味: 成果物を何に照らして検査するか。対象の名前だけ（要件の下書きの検査）か、パイプラインと
+その確定した要件を指す検証の依頼か、のどちらか。
+
+例: 対象 `sales_daily` だけを指定した下書きの検査。あるいは、`sales_daily` の実装の版 v12 に
+ついての検証の依頼に照らした証明の検査。 -/
 inductive Subject where
   /-- A requirement draft for a target; nothing else is known or needed. -/
   | draft (target : String)
@@ -295,7 +332,13 @@ def preservationProblems (c : Checkers) (r : Request) (ev : PreservationEvidence
         ev.goal ev.artifact ev.statedSat ev.usedSat)
       (presVerdict c r.spec r.impl.version b sc st ev)]
 
-/-- **The problems of a product**, machine-readable. -/
+/-- **The problems of a product**, machine-readable.
+
+意味: 成果物の検査で見つかった問題の一覧（機械可読）。要件の下書きなら構造上の問題、証明の
+証拠なら、この依頼のものでない、該当する命題がない、証明が成立していない、などを挙げる。
+パイプラインなしに証明の証拠を出した場合は「パイプラインが必要」を挙げる。
+
+例: 別の要件の版に対して作られた証明の証拠を出すと、「この依頼のものでない」が挙がる。 -/
 def diagnose (c : Checkers) : Subject → Product → List Diagnostic
   | .draft target, .requirement d => (draftProblems c target d).map .draft
   | .pipeline r, .requirement d => (draftProblems c r.target d).map .draft
@@ -304,7 +347,15 @@ def diagnose (c : Checkers) : Subject → Product → List Diagnostic
   | .pipeline r, .proof ev => proofProblems c r ev
   | .pipeline r, .preservation ev => preservationProblems c r ev
 
-/-- What it means that a product is acceptable. -/
+/-- What it means that a product is acceptable.
+
+意味: 成果物が受け入れられるものであること。要件の下書きなら構造的に健全であること。証明の
+証拠なら、この依頼の要件と実装に結び付いており、該当する命題があり、その命題について判定が
+「証明済み」であること。保存の証明の証拠なら、依頼に保存の義務があり、それについて判定が
+「証明済み」であること。パイプラインなしの証明の証拠は受け入れられない。
+
+例: `sales_daily` の検証の依頼に結び付いた、要件 `REQ-SALES-01` の事後条件の証明で、検査の
+結果が「証明済み」のもの。 -/
 def Acceptable (c : Checkers) : Subject → Product → Prop
   | .draft target, .requirement d => DraftOk c target d
   | .pipeline r, .requirement d => DraftOk c r.target d
@@ -366,7 +417,12 @@ theorem preservationProblems_nil_iff (c : Checkers) (r : Request) (ev : Preserva
 be structurally sound; a proof must be for this run, for a proposition of the
 specification, and pass the kernel check, the audit and the checks of its assumptions; a
 preservation proof must do so for the generated preservation goal. Nothing depends on who
-made the product. -/
+made the product.
+
+変数:
+* `c` — 検査に使う検査の一式。例: 製品が実装する検査の一式
+* `s` — 成果物を何に照らして検査するか。例: `sales_daily` の実装の版 v12 についての検証の依頼
+* `p` — 検査される成果物。例: 要件 `REQ-SALES-01` の事後条件の証明の証拠 -/
 theorem diagnose_nil_iff (c : Checkers) (s : Subject) (p : Product) :
     diagnose c s p = [] ↔ Acceptable c s p := by
   cases s with
@@ -405,13 +461,24 @@ def check (c : Checkers) (messages : Product → List String) (s : Subject) (p :
     CheckResult :=
   ⟨diagnose c s p, messages p⟩
 
-/-- The outcome of checking a product. -/
+/-- The outcome of checking a product.
+
+意味: 成果物を検査した操作の結果。見つかった問題の件数を伴う「検査した」という結果になる。
+ツールが出力したメッセージは件数に影響しない。
+
+例: 問題が 2 件見つかった下書きの検査では、「検査した（問題 2 件）」。 -/
 def checkOutcome (c : Checkers) (messages : Product → List String) (s : Subject)
     (p : Product) : Cli.Outcome :=
   .checked (check c messages s p).problems.length
 
 /-- **The check exits with 0 exactly for acceptable products** — whatever the tools
-printed. -/
+printed.
+
+変数:
+* `c` — 検査に使う検査の一式。例: 製品が実装する検査の一式
+* `messages` — 成果物ごとに、ツール（Lean の解釈と検査）が出力したメッセージ。例: 未解決の証明目標の位置を示すエラーメッセージ
+* `s` — 成果物を何に照らして検査するか。例: 対象 `sales_daily` だけを指定した下書きの検査
+* `p` — 検査される成果物。例: `sales_daily` の要件の下書き -/
 theorem exit_check (c : Checkers) (messages : Product → List String) (s : Subject)
     (p : Product) : exitCode (checkOutcome c messages s p) = 0 ↔ Acceptable c s p := by
   rw [← diagnose_nil_iff]
@@ -537,7 +604,13 @@ def Step.operation : Step → Option Operation
 
 /-! ## The work package -/
 
-/-- What the running tool knows and can render. -/
+/-- What the running tool knows and can render.
+
+意味: 実行中のツールが知っていて、作業パッケージに書き出せる情報。ツールと意味論の版、関数の
+登録簿、使ってよいライブラリの定義、識別値に対応する Lean の文、定義どうしの依存、SQL から
+得た Lean のコード、証明目標の Lean の文など。
+
+例: Flowtract のある版が持つ定義ライブラリと、要件リポジトリから読み取った命題の Lean の文。 -/
 structure Context where
   toolVersions : List (String × String)
   semanticsVersion : String
@@ -545,11 +618,19 @@ structure Context where
   /-- The library modules a statement or a proof may import. -/
   imports : List String
   /-- The definitions and types of the Lean library of this tool version that may be
-  used. -/
+  used.
+
+  意味: この版のツールの Lean ライブラリのうち、要件や証明で使ってよい定義と型の一覧
+  （識別値で指す）。 -/
   library : List Digest
-  /-- The Lean text behind a digest: a definition, a statement, an assumption. -/
+  /-- The Lean text behind a digest: a definition, a statement, an assumption.
+
+  意味: 識別値に対応する Lean の文（定義、命題、前提）。手に入らなければ「なし」。 -/
   text : Digest → Option String
-  /-- The definitions a Lean text depends on, directly. `none`: not available. -/
+  /-- The definitions a Lean text depends on, directly. `none`: not available.
+
+  意味: ある Lean の文が直接に依存している定義の一覧。依存の情報が手に入らなければ「なし」
+  （「依存なし」とは区別する）。 -/
   deps : Digest → Option (List Digest)
   /-- Bound of the dependency traversal (`Reach.reach`). -/
   limit : Nat
@@ -592,9 +673,17 @@ inductive Unavailable where
 
 /-- The work. -/
 inductive Work where
-  /-- Write a new requirement for a target. -/
+  /-- Write a new requirement for a target.
+
+  意味: 作業の一つ「新しい要件の作成」。対象 `target` について、要件を新しく書く。
+
+  例: 対象テーブル `sales_daily` の要件を新しく書く作業。 -/
   | formalize (target : String)
-  /-- Amend the current requirement of a target. -/
+  /-- Amend the current requirement of a target.
+
+  意味: 作業の一つ「要件の改訂」。現行の要件 `current` に、追加、変更、廃止を行う。
+
+  例: `sales_daily` の現行の要件に条件を一つ書き足す作業。 -/
   | amend (current : Requirement)
   /-- Prove the obligations of a pipeline. -/
   | prove (r : Request)
@@ -612,23 +701,44 @@ structure ProductSpec where
   destination : String
   schema : List Lean.Name
 
+/-- 意味: 作業パッケージ。外部の AI（または人）が一つの作業をするために Flowtract から受け取る
+材料の一式。作業の種類、ツールの版、守るべき規則、対象、現行の要件、使える定義、命題と前提の
+文、証明目標、パイプラインのノード、直す成果物とその診断、成果物の出し方、検査の方法などを
+含む。
+
+例: 対象 `sales_daily` の「新しい要件の作成」のための作業パッケージ（対象の名前と、使える
+定義の本体つき一覧を含む）。 -/
 structure Package where
   task : Task
   toolVersions : List (String × String)
   semanticsVersion : String
   directives : List Directive
+  /-- 意味: 作業の対象（最終テーブルまたはビュー）の名前。決まっていなければ「なし」。
+  例: `sales_daily`。 -/
   target : Option String
-  /-- The current requirement: specification and examples. -/
+  /-- The current requirement: specification and examples.
+
+  意味: 現行の要件（仕様と例）。新しい要件の作成のように、現行の要件を使わない作業では
+  「なし」。 -/
   current : Option Requirement
   imports : List String
-  /-- Definitions that may be used or are referred to, with their bodies. -/
+  /-- Definitions that may be used or are referred to, with their bodies.
+
+  意味: 使ってよい定義と、要件が参照する定義の一覧。それぞれ識別値と本体（Lean の文）を伴う。 -/
   definitions : List Material
-  /-- Statements and assumptions of the requirement, with their Lean text. -/
+  /-- Statements and assumptions of the requirement, with their Lean text.
+
+  意味: 要件の命題と前提の一覧。それぞれ識別値と Lean の文を伴う。 -/
   statements : List Material
-  /-- Statements whose dependencies cannot be determined. -/
+  /-- Statements whose dependencies cannot be determined.
+
+  意味: 依存する定義を突き止められなかった命題・前提の一覧（識別値で指す）。「依存なし」では
+  なく「未確定」として報告するためのもの。 -/
   undetermined : List Digest
   functions : List FnSupport
   signatures : List SupportRecord
+  /-- 意味: 証明すべき証明目標の一覧。命題ごとに一つと、差分・同値性検証では保存の目標。
+  それぞれ Lean の文を伴う。 -/
   goals : List GoalInput
   /-- The closure — and in delta and equivalence mode the baseline closure — as Lean. -/
   nodes : List NodeInput
@@ -642,10 +752,19 @@ structure Package where
   notJudged : List NotJudged
   workflow : List Step
 
+/-- 意味: 識別値の一覧のそれぞれに、対応する Lean の文（手に入らなければ「なし」）を添えた
+材料の一覧。
+
+例: ライブラリの定義の識別値の一覧から、各定義の本体つきの一覧を作る。 -/
 def materials (ctx : Context) (ds : List Digest) : List Material :=
   ds.map fun d => ⟨d, ctx.text d⟩
 
-/-- Every Lean text a specification consists of. -/
+/-- Every Lean text a specification consists of.
+
+意味: 一つの仕様を構成する Lean の文すべて（識別値で指す）。命題の内容、すべての前提、保存の
+命題（あれば）、観測範囲（あれば）。
+
+例: 命題 3 件と前提 1 件からなる仕様では、その 4 つの文の識別値。 -/
 def specDigests (s : SpecIdentity) : List Digest :=
   s.propositions.map (·.statement) ++ s.allAssumptions.map (·.2) ++
     s.preservationStatement.toList ++ s.observationScope.toList
@@ -655,7 +774,11 @@ dependencies cannot be determined. The traversal is the one of the catalog. -/
 def closureOf (ctx : Context) (d : Digest) : Option (List (Digest × List Digest)) :=
   Reach.reach ctx.deps ctx.limit [d] []
 
-/-- The statements of a requirement whose dependencies cannot be determined. -/
+/-- The statements of a requirement whose dependencies cannot be determined.
+
+意味: 要件の命題・前提のうち、依存する定義の全体を突き止められなかったものの一覧。
+
+例: ある命題が参照する定義の依存の情報が手に入らないとき、その命題の識別値が挙がる。 -/
 def undeterminedOf (ctx : Context) (d : Requirement) : List Digest :=
   (specDigests d.spec).filter fun x => (closureOf ctx x).isNone
 
@@ -682,6 +805,12 @@ def nodesOf (ctx : Context) (r : Request) : List NodeInput :=
   (r.impl.closure ++ (r.impl.baseline.map (·.closure)).getD []).map fun x =>
     ⟨x.1, x.2, ctx.lowered x.2⟩
 
+/-- 意味: どの作業にも共通する、作業パッケージの土台。作業の種類、ツールと意味論の版、その
+作業の規則、ライブラリの定義（本体つき）、対応している関数の表、成果物の出し方、検査の操作、
+Flowtract が判断しないことの一覧、作業の手順を含む。対象、現行の要件、命題、証明目標、
+ノードはまだ入っていない。
+
+例: 「要件の改訂」の土台。ここに現行の要件の内容を足して、改訂の作業パッケージにする。 -/
 def basePackage (ctx : Context) (t : Task) : Package :=
   { task := t
     toolVersions := ctx.toolVersions
@@ -705,7 +834,13 @@ def basePackage (ctx : Context) (t : Task) : Package :=
     notJudged := notJudged
     workflow := workflow }
 
-/-- The content for work on a requirement. -/
+/-- The content for work on a requirement.
+
+意味: 作業パッケージに、要件についての作業に要る内容を足したもの。現行の要件、要件が
+推移的に依存する定義（突き止められた範囲）、命題と前提の文、依存を突き止められなかった文の
+一覧を入れる。
+
+例: 土台のパッケージに、`sales_daily` の現行の要件と、その命題が参照する定義を足す。 -/
 def withRequirement (ctx : Context) (d : Requirement) (p : Package) : Package :=
   { p with
     current := some d
@@ -727,7 +862,13 @@ def repairBase (ctx : Context) : Subject → Product → Package
     { withRequirement ctx d (basePackage ctx .repair) with target := some target }
   | .draft target, _ => { basePackage ctx .repair with target := some target }
 
-/-- **The work package.** -/
+/-- **The work package.**
+
+意味: 作業ごとに組み立てる作業パッケージ。新しい要件の作成では土台に対象だけを足し、改訂
+では現行の要件の内容を、証明ではパイプラインの証明目標とノードを、修正では直す成果物と
+その診断およびツールのメッセージを足す。
+
+例: 「`sales_daily` の要件の改訂」の作業に対する、現行の要件と参照する定義を含むパッケージ。 -/
 def package (c : Checkers) (ctx : Context) : Work → Package
   | .formalize target => { basePackage ctx .formalize with target := some target }
   | .amend current =>
@@ -784,7 +925,12 @@ theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
 
 /-- **新しい要件の作成には、既存のものを何も必要としない。** 対象の名前だけを指定した
 作業パッケージは、その対象と定義ライブラリ（本体つき）を含む。既存の要件も証明目標も
-含まず、取得できない依存として挙がるものも無い。 -/
+含まず、取得できない依存として挙がるものも無い。
+
+変数:
+* `c` — 検査の一式（修正の作業で診断に使うもの。この命題の結論には関わらない）。例: 製品が実装する検査の一式
+* `ctx` — 実行中のツールが知っている情報（定義ライブラリなど）。例: Flowtract のある版の定義ライブラリと Lean の文
+* `target` — 新しく要件を書く対象の名前。例: `sales_daily` -/
 theorem formalize_package (c : Checkers) (ctx : Context) (target : String) :
     (package c ctx (.formalize target)).target = some target ∧
     (package c ctx (.formalize target)).current = none ∧
@@ -796,7 +942,16 @@ theorem formalize_package (c : Checkers) (ctx : Context) (target : String) :
 /-- **要件が依存する定義は、作業パッケージに入っているか、不足として報告される。**
 要件のどの命題・前提についても、次のどちらかである: 「未確定」として挙がっている。
 または、そこから推移的に辿れる依存の全体が求まり、その定義がすべてパッケージに入って
-いる。依存の情報を取得できないものを「依存なし」として扱うことはない。 -/
+いる。依存の情報を取得できないものを「依存なし」として扱うことはない。
+
+変数:
+* `ctx` — 実行中のツールが知っている情報（Lean の文と、定義どうしの依存）。例: Flowtract のある版の定義ライブラリと依存の情報
+* `d` — 作業の対象となる要件。例: `sales_daily` の現行の要件
+* `p` — 要件の内容を足す前の作業パッケージ。例: 「要件の改訂」の土台のパッケージ
+* `x` — 要件の命題または前提の一つ（識別値で指す）。例: 命題「売上合計が入力と一致する」の識別値
+* `r` — `x` から推移的に辿れる依存の全体（各項目とその直接の依存先の一覧）。例: 命題が参照する定義と、その定義がさらに参照する定義の一覧
+* `e` — その依存の全体に含まれる一つの項目（文と、その直接の依存先）。例: 命題の文と、それが直接参照する定義 2 個
+* `y` — その項目が直接依存する定義の一つ（識別値で指す）。例: 「売上合計」の定義の識別値 -/
 theorem requirement_dependencies (ctx : Context) (d : Requirement) (p : Package)
     (x : Digest) (hx : x ∈ specDigests d.spec) :
     x ∈ (withRequirement ctx d p).undetermined ∨
@@ -815,7 +970,13 @@ theorem requirement_dependencies (ctx : Context) (d : Requirement) (p : Package)
 
 /-- **要件の変更では、現行の要件一式を受け取れる。** 作業パッケージは、現行の要件（例を
 含む）、その対象、すべての命題と前提の Lean の文、参照する定義を含む。取得できなかった
-依存は、不足として挙げる（`requirement_dependencies`）。 -/
+依存は、不足として挙げる（`requirement_dependencies`）。
+
+変数:
+* `c` — 検査の一式（修正の作業で診断に使うもの。この命題の結論には関わらない）。例: 製品が実装する検査の一式
+* `ctx` — 実行中のツールが知っている情報（Lean の文と、定義どうしの依存）。例: Flowtract のある版の定義ライブラリと依存の情報
+* `cur` — 改訂の対象となる現行の要件。例: `sales_daily` の現行の要件（命題 3 件、例 2 件）
+* `d` — 現行の要件の命題または前提の一つ（識別値で指す）。例: 命題「売上合計が入力と一致する」の識別値 -/
 theorem amend_gives_current (c : Checkers) (ctx : Context) (cur : Requirement) :
     (package c ctx (.amend cur)).current = some cur ∧
     (package c ctx (.amend cur)).target = some cur.spec.target ∧

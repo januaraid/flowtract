@@ -66,7 +66,11 @@ structure Ctx where
 
 abbrev FnId := String
 
-/-- A resolved signature: the argument types and the result type of one call. -/
+/-- A resolved signature: the argument types and the result type of one call.
+
+意味: 解決済みのシグネチャ。1つの関数呼び出しについて決まった、引数の型の並びと結果の型。
+
+例: INT64 どうしの足し算なら、引数が（INT64、INT64）、結果が INT64。 -/
 structure Signature where
   params : List SqlType
   ret : SqlType
@@ -155,7 +159,9 @@ structure SafeSpec where
   deriving DecidableEq, Repr
 
 inductive SemanticsKind where
-  /-- Complete semantics from the public specification. -/
+  /-- Complete semantics from the public specification.
+
+  意味: 公開されている仕様にもとづいて、意味が完全に形式化されている状態。 -/
   | full
   /-- Semantics given by a stated external contract. -/
   | contract (id : String)
@@ -180,7 +186,11 @@ def Basis.Recorded (b : Basis) : Prop := b.url ≠ "" ∧ b.retrieved ≠ "" ∧
 
 instance (b : Basis) : Decidable b.Recorded := by unfold Basis.Recorded; infer_instance
 
-/-- One signature (or family of signatures) of a function. -/
+/-- One signature (or family of signatures) of a function.
+
+意味: 関数の1つのシグネチャ（または同じ形のシグネチャのまとまり）の定義。どの型の組み合わせを受け持つか、意味、NULL の扱い、エラーの起こり方、`SAFE.` 版、対応状況を持つ。対応状況は関数名ごとではなくシグネチャごとに持つ。
+
+例: 関数 `ABS` の「INT64 を受け取り INT64 を返す」シグネチャの定義。 -/
 structure SigSpec where
   /-- The signature as written in the official reference, including the execution option
   it is specific to, if any. -/
@@ -194,19 +204,29 @@ structure SigSpec where
   errors : Signature → Ctx → List Value → Prop
   /-- `SAFE.` variant (eager entries only). -/
   safe : Option SafeSpec
+  /-- 意味: このシグネチャの意味がどこまで形式化されているか（完全、外部の契約による、一部の範囲だけ、未対応）。 -/
   status : SemanticsKind
 
+/-- 意味: 関数レジストリに登録された1つの関数名の定義。関数の名前、シグネチャの定義の一覧、その一覧が公式リファレンスの全部であるという申告、根拠にした公式仕様、申告のレビュー記録から成る。
+
+例: 関数 `ABS` の定義。INT64 用のシグネチャ1件を登録し、「一覧は全部ではない」と申告している。 -/
 structure FnSpec where
+  /-- 意味: 関数の名前（識別子）。例: `ABS` -/
   id : FnId
+  /-- 意味: この関数について登録されているシグネチャの定義の一覧。 -/
   sigs : List SigSpec
   /-- `sigs` are **all** signatures of the function in the official reference. A claim
-  about the reference, reviewed by a human; `false` means "more signatures exist". -/
+  about the reference, reviewed by a human; `false` means "more signatures exist".
+
+  意味: 登録したシグネチャの一覧が公式リファレンスにあるものの全部である、という申告。人がレビューする主張であり、証明されるものではない。 -/
   signaturesComplete : Bool
   basis : Basis
   /-- Record of the independent review that compared the claim `signaturesComplete` with
   the official reference (`basis`). `none`: the claim has not been reviewed. A claim about
   an external document cannot be proved; the support table shows whether it was reviewed
-  (`FnSpec.completeness`). -/
+  (`FnSpec.completeness`).
+
+  意味: 上の申告を公式リファレンスと照らし合わせた独立レビューの記録。無ければ「未レビュー」。例: レビュー記録の名前 `review-2026-11-abs` -/
   completenessReview : Option String
 
 /-- The values have the given types, position by position. -/
@@ -454,7 +474,11 @@ theorem safe_arg_error (R : List Value → Res → Prop) (sp : SafeSpec) (rs : L
 
 /-! ## Registry -/
 
+/-- 意味: 関数レジストリ。製品が意味を知っている関数・演算子の定義を集めた一覧。式の意味、型検査、変換はすべてここを参照する。
+
+例: `+`、`=`、`AND`、`ABS` などの定義を登録したレジストリ。 -/
 structure Registry where
+  /-- 意味: 登録されている関数の定義の一覧。 -/
   specs : List FnSpec
 
 /-- The function with the identifier: the **only** one. Two functions registered under
@@ -465,7 +489,11 @@ def Registry.find (g : Registry) (f : FnId) : Option FnSpec := only? (·.id == f
 theorem Registry.find_perm {g g' : Registry} (h : g.specs.Perm g'.specs) (f : FnId) :
     g.find f = g'.find f := only?_perm _ h
 
-/-- A function reference in an expression: the function and whether the call is `SAFE.`. -/
+/-- A function reference in an expression: the function and whether the call is `SAFE.`.
+
+意味: 式の中での関数の参照。どの関数か（名前）と、`SAFE.` 付きの呼び出しかどうか。
+
+例: `SAFE.ABS` の参照（名前は `ABS`、`SAFE.` 付き）。 -/
 structure FnRef where
   id : FnId
   safe : Bool := false
@@ -478,7 +506,11 @@ domains are connected to stated assumptions. -/
 def SigSpec.usable (s : SigSpec) (f : FnRef) : Bool :=
   s.status == .full && s.body.isScalar && (!f.safe || (s.safe.isSome && s.body.isEager))
 
-/-- The usable signature entry of a call, if there is one. -/
+/-- The usable signature entry of a call, if there is one.
+
+意味: ある関数呼び出しに対して検証で使ってよいシグネチャの定義を、レジストリから探す。関数名がただ1つに決まり、シグネチャを受け持つ定義がただ1つで、それが使用可能（意味が完全など）なときだけ見つかる。
+
+例: INT64 どうしの `+` の呼び出しには `+` の INT64 用の定義が見つかる。未登録の関数の呼び出しには何も見つからない。 -/
 def Registry.entry (g : Registry) (f : FnRef) (o : Signature) : Option SigSpec :=
   match g.find f.id with
   | none => none
@@ -511,7 +543,11 @@ theorem Registry.apply_entry {g : Registry} {f : FnRef} {o : Signature} {s : Sig
     g.Apply c f o rs res ↔ s.RuleFor f o c rs res := by
   simp only [Registry.Apply, h]
 
-/-- Every function is consistent, and identifiers are unique. -/
+/-- Every function is consistent, and identifiers are unique.
+
+意味: レジストリが整合していること。関数の名前に重複が無く、登録されたどの関数の定義も整合性の条件（結果の型、結果の存在、NULL やエラーの扱いの宣言どおりであること、根拠の記録）を満たす。
+
+例: 中核の関数だけを登録したレジストリは整合している（証明済み）。 -/
 structure Registry.Consistent (g : Registry) : Prop where
   ids_unique : (g.specs.map (·.id)).Nodup
   specs : ∀ s ∈ g.specs, s.Consistent
@@ -637,8 +673,13 @@ theorem Registry.apply_total {g : Registry} (hg : g.Consistent) {f : FnRef} {o :
           simp only [SigSpec.RuleFor, hsafe, ↓reduceIte, hb, hspx]
           exact Or.inr ⟨e, he, rfl⟩)⟩
 
-/-- Execution environment of the semantics: registry and execution context. -/
+/-- Execution environment of the semantics: registry and execution context.
+
+意味: 式やクエリの意味を決めるときの実行環境。関数レジストリと、実行時の文脈（現在時刻、タイムゾーン、ユーザー、パラメータ）の組。
+
+例: 中核の関数のレジストリと、現在時刻 2026-12-11 09:00 (UTC) の文脈。 -/
 structure Env where
+  /-- 意味: この実行環境で使う関数レジストリ。 -/
   reg : Registry
   ctx : Ctx
 
@@ -651,7 +692,11 @@ official reference, and all have full semantics. Semantics, lowering, product
 implementation and the assurance of the implementation are separate fields, so that a
 report can never show more than is established. -/
 
+/-- 意味: 対応状況の表に示す対応の度合い。完全、外部の契約による、一部の範囲だけ、未対応、のいずれか。
+
+例: 関数 `ABS` の INT64 用シグネチャは「完全」。 -/
 inductive SupportLevel where
+  /-- 意味: 意味が完全に形式化されているという対応の度合い。 -/
   | full
   | contractBased
   | partialDomain
@@ -659,13 +704,21 @@ inductive SupportLevel where
   deriving DecidableEq, Repr
 
 /-- How the correctness of an implementation is established. Only `formalProof` counts as
-"implementation proved". -/
+"implementation proved".
+
+意味: 製品の実装が正しいことを、何によって確かめたか。形式的な証明、突き合わせテスト、人のレビュー、のいずれか。「実装が証明済み」と数えるのは形式的な証明だけ。
+
+例: ある関数の実装を BigQuery の実行結果との突き合わせテストで確かめた。 -/
 inductive Assurance where
+  /-- 意味: 実装の正しさを形式的な証明で確かめたこと。 -/
   | formalProof
   | differentialTest
   | manualReview
   deriving DecidableEq, Repr
 
+/-- 意味: 対応状況の表の1行（シグネチャ1件ごと）。関数名、シグネチャ、対応の度合い、形式仕様の有無、変換が証明済みか、製品が実装しているか、実装の確かめ方、を別々の項目として持つ。
+
+例: `ABS` の INT64 用シグネチャについて、度合いは完全、形式仕様あり、変換は証明済み、実装は未記録、という行。 -/
 structure SupportRecord where
   fn : FnId
   /-- The signature (and execution option) the record is about. -/
@@ -674,7 +727,9 @@ structure SupportRecord where
   hasFormalSpec : Bool
   /-- Calls of the signature are accepted by lowering, whose soundness is a general theorem. -/
   loweringProved : Bool
+  /-- 意味: 製品がこのシグネチャを実装しているかどうか。 -/
   implemented : Bool
+  /-- 意味: 実装の正しさを何で確かめたか。確かめていなければ「なし」。 -/
   implAssurance : Option Assurance
   deriving DecidableEq, Repr
 
@@ -684,7 +739,11 @@ def SemanticsKind.level : SemanticsKind → SupportLevel
   | .partialDomain => .partialDomain
   | .unsupported => .unsupported
 
-/-- The record of a signature entry. No implementation exists yet. -/
+/-- The record of a signature entry. No implementation exists yet.
+
+意味: シグネチャの定義1件から、対応状況の表の1行を作る。製品の実装はまだ記録されていないので、実装の項目は常に「未実装・確認なし」になる。
+
+例: `ABS` の INT64 用の定義から作った、度合いが完全で実装は未記録の行。 -/
 def SigSpec.support (fn : FnId) (s : SigSpec) : SupportRecord :=
   { fn := fn, signature := s.label, level := s.status.level,
     hasFormalSpec := s.status != .unsupported,
@@ -693,6 +752,9 @@ def SigSpec.support (fn : FnId) (s : SigSpec) : SupportRecord :=
 
 def FnSpec.supportRecords (s : FnSpec) : List SupportRecord := s.sigs.map (SigSpec.support s.id)
 
+/-- 意味: 利用者に示す対応状況の表（シグネチャごと）。レジストリに登録されたすべての関数のすべてのシグネチャの定義から計算され、別に保存されることはない。
+
+例: `+`、`=`、`ABS` などの各シグネチャについて1行ずつ並んだ表。 -/
 def Registry.supportTable (g : Registry) : List SupportRecord :=
   g.specs.flatMap FnSpec.supportRecords
 
@@ -707,7 +769,11 @@ def FnSpec.registeredLevel (s : FnSpec) : SupportLevel :=
 /-- Summary for a function name, as shown to users: `full` only if the signature list is
 declared complete, **the declaration has been reviewed against the official reference**,
 and every signature has full semantics; otherwise the function is partially supported at
-best. -/
+best.
+
+意味: 関数名ごとに利用者へ示す対応の度合い。シグネチャの一覧が全部だと申告され、その申告がレビュー済みで、すべてのシグネチャの意味が完全なときだけ「完全」。そうでなければ良くても「一部」。
+
+例: 一覧が全部だという申告が未レビューの関数は、登録した分がすべて完全でも「一部」と示される。 -/
 def FnSpec.level (s : FnSpec) : SupportLevel :=
   if s.signaturesComplete && s.completenessReview.isSome && s.sigs.all (·.status == .full)
   then .full
@@ -715,16 +781,25 @@ def FnSpec.level (s : FnSpec) : SupportLevel :=
   else .unsupported
 
 /-- Whether the signature list of a function is known to be the whole list of the official
-reference. -/
+reference.
+
+意味: 関数のシグネチャの一覧が公式リファレンスの全部かどうかについての状態。全部ではない、全部だと申告されたが未レビュー、申告されレビュー済み、のいずれか。
+
+例: `ABS` は INT64 用しか登録していないので「全部ではない」。 -/
 inductive Completeness where
   /-- More signatures exist in the official reference than are registered. -/
   | incomplete
   /-- Declared complete, but the declaration has not been reviewed against the reference. -/
   | declaredUnreviewed
-  /-- Declared complete and reviewed; the review record is named. -/
+  /-- Declared complete and reviewed; the review record is named.
+
+  意味: 全部だと申告され、公式リファレンスと照らし合わせたレビューも済んでいる状態。レビュー記録の名前を持つ。 -/
   | reviewed (record : String)
   deriving DecidableEq, Repr
 
+/-- 意味: 関数の定義から、シグネチャの一覧の網羅性の状態（全部ではない・申告のみ未レビュー・レビュー済み）を求める。
+
+例: 全部だと申告し、レビュー記録 `review-2026-11-abs` がある関数は「レビュー済み」。 -/
 def FnSpec.completeness (s : FnSpec) : Completeness :=
   if s.signaturesComplete then
     match s.completenessReview with
@@ -733,7 +808,11 @@ def FnSpec.completeness (s : FnSpec) : Completeness :=
   else .incomplete
 
 /-- A function is shown as reviewed only if completeness is declared **and** a review
-record exists. -/
+record exists.
+
+変数:
+* `s` — レジストリに登録された1つの関数の定義。例: 関数 `ABS` の定義
+* `rec` — レビュー記録の名前。例: `review-2026-11-abs` -/
 theorem FnSpec.completeness_reviewed_iff (s : FnSpec) (rec : String) :
     s.completeness = .reviewed rec ↔
       s.signaturesComplete = true ∧ s.completenessReview = some rec := by
@@ -747,13 +826,21 @@ theorem FnSpec.completeness_reviewed_iff (s : FnSpec) (rec : String) :
 * `level` — the summary shown to users, `full` only for a reviewed complete list of fully
   defined signatures;
 * `implemented` — the product implements every signature of the function;
-* `implProved` — every such implementation is formally proved correct. -/
+* `implProved` — every such implementation is formally proved correct.
+
+意味: 関数名ごとの対応状況の表の1行。利用者に示す度合い、登録分についての度合い、一覧の網羅性、製品が実装しているか、実装が証明済みか、根拠にした公式仕様を、別々の項目として持つ。
+
+例: `ABS` について、示す度合いは一部、登録分は完全、網羅性は「全部ではない」、実装は未記録、という行。 -/
 structure FnSupport where
   fn : FnId
+  /-- 意味: 利用者に示す対応の度合い（一覧がレビュー済みで全部、かつすべて完全なときだけ「完全」）。 -/
   level : SupportLevel
   registered : SupportLevel
+  /-- 意味: シグネチャの一覧が公式リファレンスの全部かどうかの状態。 -/
   completeness : Completeness
+  /-- 意味: 製品がこの関数のすべてのシグネチャを実装しているかどうか。 -/
   implemented : Bool
+  /-- 意味: その実装がすべて形式的な証明で正しいと確かめられているかどうか。 -/
   implProved : Bool
   basis : Basis
   deriving DecidableEq, Repr
@@ -766,10 +853,17 @@ def FnSpec.summary (s : FnSpec) : FnSupport :=
       s.supportRecords.all (·.implAssurance == some .formalProof),
     basis := s.basis }
 
+/-- 意味: 利用者に示す対応状況の表（関数名ごと）。レジストリに登録された関数ごとに1行を計算したもの。
+
+例: `+`、`=`、`ABS` などの関数名ごとに1行ずつ並んだ表。 -/
 def Registry.functionTable (g : Registry) : List FnSupport := g.specs.map FnSpec.summary
 
 /-- What a report may show as "supported": full level with a formal specification, a
-proved lowering and a formally proved implementation. -/
+proved lowering and a formally proved implementation.
+
+意味: レポートがそのシグネチャを「対応済み」と示してよいかの判定。度合いが完全で、形式仕様があり、変換が証明済みで、製品が実装し、その実装が形式的に証明されているときだけ「よい」とする。
+
+例: 実装をテストでしか確かめていないシグネチャは「対応済み」と示せない。 -/
 def SupportRecord.shownSupported (r : SupportRecord) : Bool :=
   r.level == .full && r.hasFormalSpec && r.loweringProved && r.implemented &&
     r.implAssurance == some .formalProof
@@ -777,7 +871,11 @@ def SupportRecord.shownSupported (r : SupportRecord) : Bool :=
 /-- The formal specification exists; no product implementation is recorded. A support
 record derived from the registry never shows an implementation, and therefore never shows
 a signature as supported by the product: the maturity of the specification is not the
-maturity of the implementation. -/
+maturity of the implementation.
+
+変数:
+* `g` — 関数レジストリ。例: 中核の関数だけを登録したレジストリ
+* `r` — そのレジストリから計算した対応状況の表の1行。例: `ABS` の INT64 用シグネチャの行 -/
 theorem Registry.supportTable_not_implemented (g : Registry) (r : SupportRecord)
     (h : r ∈ g.supportTable) :
     r.implemented = false ∧ r.implAssurance = none ∧ r.shownSupported = false := by
@@ -792,7 +890,10 @@ theorem SigSpec.support_full (fn : FnId) (s : SigSpec) (hs : s.body.isScalar = t
   cases hst : s.status <;> simp_all [SigSpec.support, SemanticsKind.level]
 
 /-- An implementation that is tested or reviewed but not proved is never shown as
-supported. -/
+supported.
+
+変数:
+* `r` — 対応状況の表の1行（実装の確かめ方が形式的な証明でないもの）。例: 突き合わせテストだけで確かめた `ABS` の行 -/
 theorem SupportRecord.not_shown_without_proof (r : SupportRecord)
     (h : r.implAssurance ≠ some .formalProof) : r.shownSupported = false := by
   cases hr : r.shownSupported
@@ -800,13 +901,23 @@ theorem SupportRecord.not_shown_without_proof (r : SupportRecord)
   · simp only [SupportRecord.shownSupported, Bool.and_eq_true, beq_iff_eq] at hr
     exact absurd hr.2 h
 
-/-- Every signature entry of every function appears in the support table. -/
+/-- Every signature entry of every function appears in the support table.
+
+変数:
+* `g` — 関数レジストリ。例: 中核の関数だけを登録したレジストリ
+* `s` — そのレジストリに登録された関数の定義。例: 関数 `ABS` の定義
+* `sg` — その関数のシグネチャの定義の1つ。例: `ABS` の INT64 用の定義 -/
 theorem Registry.supportTable_complete (g : Registry) (s : FnSpec) (h : s ∈ g.specs)
     (sg : SigSpec) (hsg : sg ∈ s.sigs) : sg.support s.id ∈ g.supportTable :=
   List.mem_flatMap.2 ⟨s, h, List.mem_map_of_mem hsg⟩
 
 /-- A function is shown as fully supported only if its signature list is declared complete,
-the declaration is reviewed, and every signature has full semantics. -/
+the declaration is reviewed, and every signature has full semantics.
+
+変数:
+* `s` — レジストリに登録された1つの関数の定義。例: 関数 `ABS` の定義
+* `rec` — レビュー記録の名前。例: `review-2026-11-abs`
+* `g` — その関数のシグネチャの定義の1つ。例: `ABS` の INT64 用の定義 -/
 theorem FnSpec.level_full_iff (s : FnSpec) :
     s.level = .full ↔ s.signaturesComplete = true ∧ (∃ rec, s.completenessReview = some rec) ∧
       ∀ g ∈ s.sigs, g.status = .full := by

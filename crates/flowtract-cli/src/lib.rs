@@ -316,7 +316,6 @@ fn docs_inner(args: &DocsArgs, isolation: Isolation, generator: &Path) -> Result
         title: p.manifest.title.clone().unwrap_or_else(|| p.manifest.roots.join(", ")),
         about: p.manifest.about.clone().unwrap_or_default(),
         groups: p.manifest.indexes.iter().map(|i| (i.group.clone(), i.title.clone().unwrap_or_else(|| i.group.clone()))).collect(),
-        supplement: p.manifest.indexes.iter().filter(|i| i.supplement).map(|i| i.group.clone()).collect(),
         made: vec![
             ("generator".into(), "flowtract-model".into()),
             ("compared".into(), if baseline.is_some() { "yes".into() } else { "no".into() }),
@@ -415,7 +414,7 @@ pub fn parse_site(args: &[String]) -> Result<SiteArgs, Outcome> {
 /// The name of the self-contained page in the output directory.
 pub const SINGLE: &str = "flowtract-catalog.html";
 
-/// A site from the catalog data in the subdirectories of `args.catalogs`. Reads
+/// The self-contained page from the catalog data in the subdirectories of `args.catalogs`. Reads
 /// generated data only: no Lean code is loaded or run, nothing is published.
 pub fn docs_site(args: &SiteArgs) -> Outcome {
     match docs_site_inner(args) {
@@ -463,19 +462,16 @@ fn docs_site_inner(args: &SiteArgs) -> Result<Outcome, Outcome> {
         Ok(Ok(Err(e))) => return Err(Outcome::Input(e)),
         _ => return Err(Outcome::Input("assembling the site failed".into())),
     };
-    let mut files = s.files;
-    let single_bytes = s.single.len();
-    files.push((SINGLE.to_string(), s.single));
-    let bytes = write_all(&out, &files)?;
+    let (projects, parts, plain) = (s.projects, s.parts, s.plain);
+    let bytes = write_all(&out, &[(SINGLE.to_string(), s.single)])?;
     Ok(Outcome::Delivered(format!(
-        "{{\"operation\":\"docs-site\",\"outcome\":\"delivered\",\"out\":{},\"entry\":{},\"single\":{},\"projects\":{},\"files\":{},\"siteBytes\":{},\"singleBytes\":{}}}",
+        "{{\"operation\":\"docs-site\",\"outcome\":\"delivered\",\"out\":{},\"page\":{},\"projects\":{},\"parts\":{},\"dataBytes\":{},\"pageBytes\":{}}}",
         json_str(&shown(&out)),
-        json_str(&shown(&out.join("index.html"))),
         json_str(&shown(&out.join(SINGLE))),
-        s.projects,
-        files.len(),
-        bytes - single_bytes,
-        single_bytes
+        projects,
+        parts,
+        plain,
+        bytes
     )))
 }
 

@@ -39,11 +39,22 @@ inductive ExampleKind where
   | outOfScope
   deriving DecidableEq, Repr
 
+/-- 意味: 要件に添える例。保存されたデータ（入力のデータベースと出力のテーブル）が、ある命題を
+満たす例か、破る例か、前提の範囲外の例かを述べ、そのことの証明を伴う。例は任意で、あれば
+確かめられる。
+
+例: 命題「売上合計が入力と一致する」を満たす例として保存した、注文 3 行の入力と、その合計を
+持つ出力。 -/
 structure Example where
   id : String
+  /-- 意味: この例がどの命題についてのものか（要件 ID と種別の組）。
+  例: （`REQ-SALES-01`、事後条件）。 -/
   proposition : String × ObligationKind
+  /-- 意味: 例の種類。命題を満たす例、破る例、前提の範囲外の例のいずれか。 -/
   kind : ExampleKind
-  /-- Stored input database and output table. -/
+  /-- Stored input database and output table.
+
+  意味: 保存された例のデータ（入力のデータベースと出力のテーブル）の識別値。 -/
   data : Digest
   /-- Proof artifact that the data is of the stated kind. -/
   proof : Digest
@@ -65,7 +76,14 @@ theorem rejected_eq_nil_iff (ExOk : Example → Prop) [DecidablePred ExOk]
 `as`: the stored data `d` is an input database and an output table such that
 * `satisfies`: the assumptions hold and the output satisfies the statement;
 * `violates`: the assumptions hold and the output violates the statement;
-* `outOfScope`: the assumptions do not hold. -/
+* `outOfScope`: the assumptions do not hold.
+
+意味: ある種類の例が、実際にその種類の例であること。保存されたデータ `d` が入力の
+データベースと出力のテーブルであり、「満たす例」なら前提が成り立って出力が命題を満たし、
+「破る例」なら前提が成り立って出力が命題を破り、「範囲外の例」なら前提が成り立たないこと。
+
+例: 前提「`orders` の `customer_id` 列は NULL でない」を満たす入力と、命題「売上合計が入力と
+一致する」に合わない出力の組は、「破る例」である。 -/
 def ExampleDenote (E : Elab) (as : AssumptionSet) (st : Digest) (k : ExampleKind) (d : Digest) :
     Prop :=
   ∃ rd db t, E.lib.req st = some rd ∧ E.lib.sample d = some (db, t) ∧

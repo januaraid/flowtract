@@ -1,829 +1,511 @@
 # 要件レビュー事項の整理（オーナーの意思決定のための資料）
 
-第 4 次ビューワーレビュー（2026-12-11）の指示 §10 に基づき、`docs/requirement-review-findings.md` の指摘を分類し、要件ごとに「現行の目的・要件・条件・形式命題、問題点、対応案、オーナーが判断すべき事項」をまとめた。
+第 5 次ビューワーレビュー（2026-12-11）の §9 に基づく。§9.1 で採用された変更は適用した（下の「適用した変更」）。§9.2 の事項と、そのほかのレビュー事項は、判断材料と判断案をここにまとめた。**ここにある判断案は適用していない。**
 
-- **ここにあるものは修正していない。** 要件・条件・命題の変更は、オーナーの判断の後に行う。定理の数を増やすことは目的にしていない。既存の定義・定理で足りるものは、そう書いている。
-- 作成方法: 形式仕様（Lean）の定理の文と定義を読んで書いた。作業は複数の AI エージェントに分担させ、各項で【確認】（Lean を読んで確かめたこと）と【解釈】を分けさせた。ビルドや証明の再検査で個々の主張を確かめたものではない。REQ-38 の結論（下記）だけは、定理の文を実装者自身も読んで確かめた。
-- 分類: 1 要件そのものの不足 / 2 不要または重複した要件 / 3 現行方針との矛盾 / 4 具体的な条件の不足 / 5 形式命題の不足・弱さ / 6 既存の定理への参照不足 / 7 自然言語の説明と命題の不一致 / 8 明示すべき外部信頼境界 / 9 人間による評価が必要な性質 / 10 後続フェーズで対応予定の未実装事項。
-- 安全性を弱める案は推奨していない。弱める方向の選択肢を挙げた箇所には、その旨を書いている。
+- 作成方法: 形式仕様（Lean）の定理の文と定義を読んで書いた。調査と要件の索引の書き直しは AI エージェントに分担させた。読み取りによる調査で、個々の主張をビルドや証明の再検査で確かめたものではない。書き直した要件の文（題名・目的・条件・適用範囲）は AI が書いたもので、独立したレビューも人の判断も経ていない。文と命題が同じ意味であることは、ビルドや監査では確かめられない。
+- 以前の版（第 4 次レビューでの整理）は Git の履歴にある。
 
-## 0. 先に判断が要る事項（一覧）
+## A. 適用した変更（第 5 次レビュー §9.1）
 
-| 対象 | 分類 | 要点 | 判断していただくこと |
-|---|---|---|---|
-| 新規要件（G2-3） | 1・9 | 「Lean に習熟していなくても形式仕様を理解できる」に当たる要件が無い。表示モデルの構造の忠実さは既存の定理と生成時の照合で言えるが、記号の説明文・分かりやすさは人だけが判断できる | 要件として追加するか。条件のうちどれを形式命題にし、どれを人の評価とするか（§1、§A） |
-| REQ-03 | 5・6 | 製品が実行する `Catalog.display` は、成果物・検証報告・実装を空で呼ぶ。14 条件のうち 8 条件は、いまの画面では対象が空のもとで成り立つ。2 つのモデルをつなぐ定理（`display_general`、`declView_faithful` など）は在るが、要件に挙がっていない | 既存定理を挙げるだけにするか、検証エンジンの段階で対象が入るまで条件を「未実装」と明示するか |
-| REQ-04・14・15・42 | 2・6 | REQ-42 の直接の命題 5 件はすべて REQ-15 に含まれる。REQ-04 の 3 件中 2 件は REQ-14 と同じ。保存の証拠の再利用の基準は命題に無い | 統合するか、責任範囲を分けて書き直すか |
-| REQ-08・18 | 3・6 | 「証明を生成し」「探索」は、AI を呼ばない現行方針と主語が合わない（形式仕様の側は、目標の生成と与えられた成果物の検査で一貫） | 要件文の主語を「外部 AI が作り、Flowtract が検査する」に直すか |
-| REQ-11 | 5 | 反例の表示（目標が偽）と「違反する入力の存在」をつなぐ命題が無い。「反例が無い」と「見つからない」の区別は判定の種類で保たれているが、要件の条件としては書かれていない | 条件として明記するか。つなぐ命題を追加するか |
-| REQ-12・13 | 7・8 | 要件文は判定 6 種、Lean は 7 種（INVALID_ASSUMPTIONS）。監査の中身は `Checkers.audit` と仮定 `CheckersSound.kernel` だけで、何を調べるか・許す公理は形式仕様に無い | 要件文を 7 種に合わせるか。監査の対象を条件として書くか、信頼境界として明記するか |
-| REQ-22 | 3 | 「実行できる仕様は Lean のまま実行する」決定のもとで、`refines` 形の証明義務 63 件の多くは不要になりうる。仕分けは未決 | 検証エンジンを Lean 実行にする範囲。REQ-22 を縮小・廃止するか |
-| REQ-27（テスト省略） | 1・7 | 中核目的。新しい定理は不要で、条件 C1〜C8 は既存定理で足りる。`unresolved_test_not_omittable`、`foreign_test_not_omittable` は要件から挙がっていない。差分・等価性方式では、引き継いだ要件を根拠にはテストを省略できない（安全側、未記載） | 独立した要件（案 REQ-45）にするか。REQ-27 を REQ-16 に吸収するか（§10.1） |
-| REQ-32 | 10・4 | 条件ゼロ。実態は増分更新を「拒否する」（`unsupported_kind_rejected`） | 現状（拒否）に絞るか、未実装として維持するか |
-| REQ-34 | 4・10 | 「外部処理」「契約」の定義が形式仕様に無い。実態は拒否（`unsupported_closure_rejected`） | 要件を現状に絞るか、後続フェーズの未実装事項とするか |
-| REQ-35 | 4 | 差分方式の「共通前提が基準と同じ」は安全条件と読める（外すと再検証されない命題が通る）。要件文に無い | 条件として明示するか（新定理は不要） |
-| REQ-38 | 5 | **ゲートは観測範囲と保存命題を束縛している。弱いのは一般定理 `gate_real_preservation` の結論だけ**（§10.2） | 定理の結論に、捨てている束縛を加えるか |
-| REQ-39 | 4・6 | 一般的な条件はゲートに在るが要件に挙がっていない。「無断除外不可」の意味が未定義（候補 4 つ） | どの意味を条件にするか |
-| REQ-40 | 4・5 | 段階導入の道筋は定義上ふさがっていないが、等価性方式で要件ゼロから始められることを示す定理が無い。未記載の制約がある（§10.3） | 導入の道筋を条件として書くか。充足可能性の命題を足すか |
-| REQ-41 | 1・5 | 保存の証明が反証されるとゲートは止まるが、反例は報告の `Refutation` に現れず、判定としてだけ出る | 保存の反例を報告に含める要件にするか |
-| REQ-44 | 2・3・10 | 題名に当たる命題が無く、定理は REQ-04・14・15 と重なる。「証跡に内容を固定」は履歴を持たない方針と合わない可能性 | 設計上の制約に格下げするか、廃止するか、目的ツリーに手段を足して残すか |
+| 対象 | 変更 | 形式仕様 |
+|---|---|---|
+| 新規 REQ-45「Lean に習熟していなくても、形式仕様をレビューできる」 | 独立した要件として追加。条件 9 つ。形式命題のある条件 5 つ（表示する構造が元の項を表す、など。既存の定理）と、形式命題の無い条件 4 つ（数式の読み戻しの照合は生成時の検査で定理ではない／記号の説明は規則ごとに 1 つ／変数と参照定義をその場で開ける／説明は Lean の説明文だけから）を分けた。人が理解できること自体は証明されない、と保証対象外に明記 | 定理の追加なし |
+| REQ-27「形式証明によるテストの省略」 | 中核の独立要件に書き直した。(1) テストの合格を形式証明として扱わない、(2) テストの省略は形式証明で正当化されるときだけ、を別の条件にした。テストが依る前提、正常終了の条件、対象の実装と観測範囲を適用範囲に書き、証明の存在だけでは省略を認めないことを明記。報告に関する部分は REQ-16 に統合 | 定理の追加なし（既存の `no_omission_without_release`、`no_omission_without_success`、`testOmittable_sound`、`omissionBlockers_eq_nil_iff`、`unresolved_test_not_omittable`、`foreign_test_not_omittable`、`classify_proved_iff` ほか） |
+| REQ-38 保存性 | `gate_real_preservation` の結論を強めた。結論の観測の定義 `pd` が、依頼が指定した保存の命題 `st` の定義であり、対象が依頼の対象、観測範囲が依頼の観測範囲 `sc` であることを結論に含む | **定理の文を変更**（結論に `r.spec.observationScope = some sc ∧ r.spec.preservationStatement = some st ∧ c.lib.pres st = some pd ∧ pd.target = r.spec.target ∧ pd.scope = sc` を追加。証明は Lean が検査済み） |
+| REQ-42 → REQ-15 | 証明の再利用の要件を REQ-15 に統合し、REQ-42 を削除。「影響を確認できない証明は再利用しない」は条件の説明に残した（これを直接述べる命題は無く、再利用の基準が一致の判定だけであることによる、と課題に明記） | 定理の追加・削除なし |
+| REQ-22 | 「形式仕様の定義をそのまま実行する」に書き直し、二重実装や照合を求める文を除いた。残る信頼境界（コンパイルされた Lean コードの実行、環境の読み取り、直列化、描画、外部入力の忠実性、Rust の入出力層）を明記 | 条件 3 つに形式命題は無い |
+| REQ-44 | 機能要件から外し、要件成果物の置き場所についての設計上の制約として `docs/requirements.md` に記録。Git 管理の強制や特定のリポジトリ構成への依存は導入していない。定理は REQ-04・14・15・16 に残る | 定理の削除なし |
+| 目的ツリー | 目的・目標・手段の区別を採用。G2-3 が REQ-45 を、G4-3 が REQ-27 を挙げる。REQ-42 への参照を外した | `Purposes.lean` |
+| 補完・ギャップ項目 60、レビュー指摘 19 | 形式仕様の管理対象から外した（`Traceability.findings`・`gaps`、監査の該当部分、`flowtract.toml` の索引、ビューワーの区分）。そこだけが挙げていた定理 153 件は、現行の要件の補助定理に移した。挙げている定理名の集合は変更の前後で一致（412 件、欠落 0、追加 0） | 定理・定義の削除なし |
 
-### 10.1 テスト省略と置換（指示 §10.1）
-- 2 つの性質を分けて扱う: (a) **テストの合格を形式証明として扱わない** — 成果物にテスト結果を入れる場所が無く、`classify_proved_iff`・`mkReport_proved_sound`・`mkReport_decision` で既に表現されているが、REQ-27 は挙げていない。(b) **形式証明があるときにテストを省略できる** — `no_omission_without_release`、`no_omission_without_success`、`testOmittable_sound`、`omissionBlockers_eq_nil_iff`、`unresolved_test_not_omittable`、`foreign_test_not_omittable`。
-- 整理案: (b) を独立した中核要件（仮に REQ-45「形式証明によるテストの省略」）とし、目的ツリーの G4-3 に結びつける。(a) は REQ-16（報告）か REQ-12（判定）の条件にする。REQ-27 に残るのは報告の区別だけで、REQ-16 と重なる（絞って残すか、吸収して廃止するか）。
-- 人の判断が要る点: 差分・等価性方式では `testOmittable` が必須命題しか見ないため、引き継いだ要件を根拠にテストを省略できない。これを条件として明記するか。`testOmittable_sound` の結論は文脈の一致を含まない。詳細は §B の「REQ-27」。
+要件は 43 件から 42 件になった（REQ-42・44 を除き、REQ-45 を追加）。
 
-### 10.2 保存性（指示 §10.2）
-- 結論: **実際のゲートが誤った要求を受理する問題ではなく、一般定理の結論が弱いだけである。**
-- 根拠（定理の文を読んで確認）: ゲートの条件 `PresDefValid` は `∃ pd, c.lib.pres st = some pd ∧ pd.target = r.spec.target ∧ pd.scope = sc` で、`sc`・`st` は `r.spec.observationScope`・`r.spec.preservationStatement` である。`gate_semantic_sound` の結論は、この `sc`・`st` についての生成された保存の目標 `genPresGoal … b sc st …` が成り立つことを述べる。一方 `gate_real_preservation` の結論は `∃ b pd ns os, … Preserves … (presObs pd) …` で、`pd` が指定された保存命題・観測範囲のものであることを結論に残していない（証明の中では得ているが捨てている）。この定理だけを読むと、観測する列が空の `pd` でも満たせる形になっている。
-- 対応案: `gate_real_preservation` の結論に `c.lib.pres st = some pd ∧ pd.scope = sc ∧ r.spec.observationScope = some sc ∧ r.spec.preservationStatement = some st` を加える（証明は既にその事実を持っている）。要件の意味は変えず、定理を強める変更である。未実施。
-- 併せて明示すべき信頼境界: 観測範囲の識別子 `sc` は保存命題が持つラベルで、実際に観測する列は保存命題の定義の側にある。識別子と定義の対応は外部の義務である。
-- 確認していないこと: ビルド・カーネルでの再検査によるこの読みの裏付け、`dag_preservation_transfer` の証明の中身、Rust 側の `GateSound`。
+### A-1. 適用にあたって実装者が決めたこと（確認していただきたい点）
 
-### 10.3 段階的導入（指示 §10.3）
-- (1) 基準版との保存・等価性の検証から導入する: 等価性方式で要件集合が空であることは `ModeReq` が許している。ただし、その依頼がゲートを通りうること（充足可能性）を示す定理は無い（`gates_satisfiable` は全要件と差分だけ）。要件ゼロでも、基準版の登録と Lean の保存命題は必要である。
-- (2) 新規・変更要件だけを形式化する: 差分方式の `deltaEntries` がこれに当たる。未記載の制約: 共通前提が基準と同じであること、保存の前提が引き継ぐ各要件の前提に含まれること。
-- (3) 形式化された要件を段階的に広げる: `coverage_transfer`、`inherited_sound` で言える。
-- **既存の挙動を保つことは、既存の実装が業務上正しいことの証明ではない**という区別は、`coverageGaps.noBaselineProof` と `inheritedOk`（定義）および例 `baseline_bug`・`delta_not_full` で保たれている。名前の付いた一般定理は無い。
+1. REQ-27 の分類（category）は「証明と判定」でよいか。元は「報告と CI 判定」。中核要件として独立した分類を設ける案もある。
+2. REQ-45 の分類（shape）を several、REQ-27 を several とした。これは実装者の一次判定である。
+3. REQ-22 の状況は partly のままにした（上げない指示による）。条件 3 つに形式命題が無いので、実態は「定義だけ」より弱い。下げるかどうか。
+4. findings・gaps から移した補助定理で、REQ-03（30 件）・REQ-07（17 件）・REQ-31（19 件）の補助定理が増えた。置き場所に異論があれば指示してほしい。特に、関数の解決の一意性（G0-RV-05）を REQ-31 に、SAFE. の意味論（G0-2）を REQ-07 に、端から端までの例（N-25）を REQ-08・09・17・27 に分けた点。
+5. docs/requirements.md では、REQ-27 が「（未承認）」の節に残っている。節を移すかどうかは決めていない。
+6. ほかのファイルに残る REQ-42・REQ-44 への言及（コメント）と evidence/verify-phase.txt を、だれが、いつ直すか。
 
-以下、詳細。§A・§B・§C は優先事項、§D はそれ以外の要件の指摘を分類ごとに並べた表である。
+### A-2. 補完・ギャップ項目とレビュー指摘だけが挙げていた定理の移動先
 
-## A. 新規要件、カタログ、識別と再利用、AI との分界、反例、判定と監査、自己検証
+| 移した先 | 件数 | 定理（かっこ内は元の項目） |
+|---|---|---|
+| REQ-01 | 4 | `Assist.package_current`（F4-6・F4-7）、`Assist.directives_common`（F4-6）、`Assist.gate_draft_ok`（F4-13）、`Assist.usable_iff`（F4-14・F4-RV-07） |
+| REQ-03 | 30 | `Catalog.Tm.tokens_prefix`（V-RV-02b）、`Catalog.toTm_mkApp`（F4-11）、`Catalog.report_shown`（F4-16）、`Catalog.conclusion_from_report`（F4-16）、`Catalog.check_from_report`（F4-16）、`Catalog.declView_references`（V-RV-02c）、`Catalog.display_diagnostics`（V-RV-02c）、`Catalog.diagnostics_complete`（V-RV-03）、`Catalog.projectOf_library`（V-RV-02c）、`Catalog.projectOf_deps`（V-RV-02c）、`Catalog.projectOf_general`（V-RV-02c）、`Catalog.nameTable_get`（V-RV-02c）、`Catalog.tableOf_get`（V-RV-02c）、`Catalog.mem_users`（V-RV-02c）、`Reach.reach_eq_impl`（V-RV-02c）、`Review.success_covered_sound`（F2-RV-03）、`Review.successCovered_iff`（F2-RV-03）、`Review.mem_successObligations`（F2-RV-03）、`Examples.ReviewExample.propositions_shown`（F2-8）、`Examples.ReviewExample.not_guaranteed_shown`（F2-8）、`Examples.ReviewExample.status_shown`（F2-8）、`Examples.ReviewExample.requirement_constrains_output`（F2-8）、`Examples.ReviewExample.structure_shown`（F2-8・F4-11）、`Examples.ReviewExample.parts_shown`（F2-8・F4-11）、`Examples.ReviewExample.complete_shown`（V-RV-02b）、`Examples.ReviewExample.doc_shown`（F2-8・F4-18）、`Examples.ReviewExample.dependencies_shown`（F2-8）、`Examples.ReviewExample.dependencies_unavailable`（F2-8・F4-RV-07）、`Examples.ReviewExample.without_results`（F2-8）、`Examples.ReviewExample.with_report`（F2-8） |
+| REQ-05 | 3 | `Obligations.parse_refines`（F4-1）、`Examples.Interface.verify_accepted`（F4 non-vacuity）、`Examples.Interface.defects_rejected`（F4 non-vacuity） |
+| REQ-06 | 1 | `Examples.Interface.extraction_accepted`（F4 non-vacuity） |
+| REQ-07 | 17 | `Pipeline.stepExact_schema`（G0-4）、`Sql.Registry.apply_typed`（G0-1・G0-RV-02）、`Sql.Registry.apply_total`（G0-1・G0-RV-02）、`Sql.core_consistent`（G0-1）、`Sql.core_includesCore`（G0-1）、`Sql.conn_sem`（G0-RV-04）、`Sql.Registry.apply_eager`（G0-RV-04）、`Sql.Registry.apply_form`（G0-RV-04）、`Sql.SigSpec.exactFn_spec`（G0-RV-04）、`Sql.lowerCore_fails`（G0-RV-04）、`Sql.exact_sem`（G0-3）、`Sql.success_of_rowFun`（G0-3）、`Sql.safe_no_caught_error`（G0-2）、`Sql.safe_uncaught_remains`（G0-2）、`Sql.safe_success`（G0-2）、`Sql.safe_arg_error`（G0-2）、`Sql.safe_abs_min`（G0-2） |
+| REQ-08 | 5 | `observeWith_proved`（RV-02）、`genGoal_inj`（RV-12）、`Examples.EndToEnd.pipeline_correct`（N-25）、`Examples.EndToEnd.c_sound`（N-25）、`Examples.EndToEnd.real_run_correct`（N-25） |
+| REQ-09 | 1 | `Examples.EndToEnd.assumption_needed`（N-25） |
+| REQ-10 | 1 | `Assumption.check_result_empty`（G-4） |
+| REQ-11 | 2 | `Review.requirementVerdict_refuted`（F3-8）、`conflicting_evidence_rejected`（RV-07） |
+| REQ-14 | 8 | `bindingsOk_iff`（F1-RV-02）、`verdict_ignores_binding`（F1-RV-02・F3-RV-01・F4-3）、`presVerdict_ignores_binding`（F1-RV-02）、`rebinding_cannot_forge`（F1-RV-02）、`stale_preservation_rejected`（F1-RV-02）、`baseline_binding_of_baseline_revision`（F1-RV-02）、`foreign_baseline_evidence_rejected`（F1-RV-02）、`Examples.baseline_evidence_usable`（F1-RV-02） |
+| REQ-15 | 1 | `Bundle.select_bindings`（F4-3） |
+| REQ-16 | 9 | `gate_eq_conditions`（G-6 / F3-1）、`releaseGate_eq_conditions`（G-6 / F3-1）、`conclusion_proved_sound`（F3-2）、`obligations_all_proved`（F3-2）、`checkStatus_confirmed_iff`（F3-3）、`assumptionsConfirmed_iff`（F3-3）、`mkReport_examples_independent`（V-RV-02a）、`Examples.ReportExample.examples_reported_apart`（F3-RV-01・V-RV-02a）、`Examples.ReportExample.released_aspects`（F3-RV-01） |
+| REQ-17 | 3 | `Examples.gates_satisfiable`（non-vacuity・F1-RV-01）、`Examples.EndToEnd.gate_passes`（N-25・F2-8）、`Examples.EndToEnd.release_passes`（N-25） |
+| REQ-18 | 5 | `Assist.prove_package`（F4-14）、`Assist.repair_package`（F4-14）、`Assist.proofProblems_nil_iff`（F4-14）、`Assist.preservationProblems_nil_iff`（F4-14）、`Assist.accepted_proof_counts`（F4-9・F4-14） |
+| REQ-19 | 4 | `Effects.no_overwrite_unless_explicit`（F4-17）、`Effects.inputs_not_written`（F4-13・F4-17）、`Effects.answer_operations_write_nothing`（F4-13・F4-17）、`Examples.Interface.checks_explicit`（F4 non-vacuity） |
+| REQ-22 | 1 | `Obligations.gate_refines_sound`（F1-RV-01） |
+| REQ-24 | 1 | `duplicate_keys_rejected`（RV-06） |
+| REQ-27 | 4 | `classify_proved_iff`（RV-03）、`unresolved_test_not_omittable`（F1-RV-03）、`foreign_test_not_omittable`（F1-RV-03）、`Examples.EndToEnd.test_holds`（N-25） |
+| REQ-29 | 1 | `Assist.proof_keeps_requirement`（F4-9） |
+| REQ-30 | 5 | `Effects.spawn_bound`（F4-17）、`Html.place_some_iff`（F4-17）、`Html.place_safe`（F4-17）、`Obligations.escape_refines`（F4-5）、`Examples.Interface.markup_escaped`（F4 non-vacuity） |
+| REQ-31 | 19 | `Sql.lowerE_of_supported`（F3-6）、`nodeSupport_unresolved_iff`（F3-6）、`closureStatus_supported_iff`（G0-RV-01）、`gate_closure_supported`（G0-RV-01）、`requirementVerdict_supported`（G0-RV-01）、`unlowerable_node_rejected`（G0-RV-01）、`unsupported_baseline_rejected`（G0-RV-01）、`reqTypeOk_iff`（F3-7）、`Sql.only?_eq_some`（G0-RV-05）、`Sql.only?_perm`（G0-RV-05）、`Sql.FnSpec.resolve_unique`（G0-RV-05）、`Sql.FnSpec.resolve_conflict`（G0-RV-05）、`Sql.FnSpec.resolve_perm`（G0-RV-05）、`Sql.Registry.find_perm`（G0-RV-05）、`Sql.Registry.entry_perm`（G0-RV-05）、`Sql.Registry.entry_reorder_sigs`（G0-RV-05）、`Sql.Registry.apply_perm`（G0-RV-05）、`Sql.Registry.apply_reorder_sigs`（G0-RV-05）、`Sql.Examples.conflicting_signatures_rejected`（G0-RV-05） |
+| REQ-32 | 1 | `Sql.exact_deterministic`（G0-3） |
+| REQ-33 | 4 | `Sql.FnSpec.unreviewed_not_full`（F3-RV-03）、`Sql.Registry.functionTable_full`（F3-RV-03）、`Sql.Registry.functionTable_not_implemented`（F3-RV-03）、`Examples.ReportExample.released_support`（F3-RV-03） |
+| REQ-35 | 1 | `pres_proved_semantics`（RV-08） |
+| REQ-38 | 7 | `Pipeline.dag_preservation_transfer`（G0-4）、`Sql.sql_preservation_transfer`（G0-3）、`conformanceOk_iff`（N-20）、`exactOk_iff`（RV-14）、`inexact_rejected`（RV-05・RV-14）、`overapprox_equiv_not_real`（RV-05）、`preserves_real_of_exact`（RV-05） |
+| REQ-40 | 2 | `inherited_requires_release`（F1-RV-03）、`no_inheritance_without_release`（F1-RV-03・F3-4） |
+| REQ-43 | 9 | `Catalog.change_empty_iff`（F4-15）、`Catalog.general_unlisted_unaffected`（F4-15）、`Catalog.impact_unconfirmed`（F4-15）、`Catalog.unaffected_same_dependencies`（F4-15）、`Catalog.uniqueArtifact_sound`（F4-15）、`Catalog.declChanges_complete`（V-RV-03）、`Catalog.textChanges_same_content`（V-RV-03）、`Catalog.depsOf_none`（V-RV-03）、`Examples.ReviewExample.comparison_shown`（F2-8・F4-12） |
+| REQ-45 | 4 | `Catalog.declView_faithful`（V-RV-02c）、`Catalog.statementView_complete`（V-RV-02b）、`Catalog.declView_complete`（V-RV-02b）、`Catalog.display_general`（V-RV-02c） |
 
-## X: 意味的レビューのための判断材料（7 論点）
+## B. 判断材料と判断案（第 5 次レビュー §9.2 とそのほかの事項）
 
-凡例: 【確認】= Lean の文・定義を読んで確かめたこと。【解釈】= 担当者の読み。ビルド・監査は実行していない（読み取りのみ）。
 
----
+対象: リポジトリ `<repository>`、コミット `207796c`（`Traceability.lean` は HEAD 版を `git show` で読んだ。`Gate.lean` は作業ツリー版で、`gate_real_preservation` の強化が適用途中であることを差分で確認した）。
 
-#### 1. 新規要件「Lean に習熟していなくても形式仕様を理解できること」（G2-3）
+- **読み取りだけの調査である。** ビルド・監査・カーネル再検査は実行していない。したがって、以下は「定理の文と定義を読んだ結果」であって、検証結果ではない。
+- 凡例: 【確認】= この調査で Lean の文・定義を読んで確かめたこと（ファイル名つき）。【解釈】= そこからの読み。【既存分析】= `docs/requirement-review-decisions.md` の記述に依り、今回は読み直していないこと。【一般知識・未実測】= dbt / Dataform の一般的な実務についての知識で、このプロジェクトでは測定していないこと。
+- どの項目も、要件を機械的に統合・縮小する提案ではない。安全性を弱める選択肢は、そう明記し、推奨していない。
+- 要件・条件・命題は何も変更していない。決めるのはオーナーである。
 
-- **分類**: 論点 a（要件が無い）= 1 要件そのものの不足 ／ 論点 b（表示の忠実さの命題は既にあるが、どの要件にも「読みやすい表示」の条件として束ねられていない）= 6 既存の定理への参照不足 ／ 論点 c（分かりやすさそのもの）= 9 人間による評価が必要な性質 ／ 論点 d（簡潔表記・日本語ラベル・描画）= 8 明示すべき外部信頼境界
-- **現行の目的・目標**: P → G2「人が、要件の妥当性と網羅性をレビューできる」→ G2-3「Lean に習熟していなくても読める」。`Purposes.lean` で G2-3 は `requirements` を持たない【確認】。
-- **現行の要件**: 対応なし。`docs/requirements.md` REQ-03 は「機械的に表示」「AI による解釈や説明を生成しない」までで、読み手が Lean に不慣れな場合の条件は述べない。CLAUDE.md（第 1 次画面レビュー）に方針としてだけある。
-- **現行の条件**: 条件なし。
-- **現行の形式命題**（要件には束ねられていないが、関係するもの。すべて【確認】）:
-  - `Catalog.toTm_ofTm`・`Catalog.ofTm_injective`（REQ-03 補助）: 表示する論理構造から元の項を復元でき、違う文が同じ構造にならない。
-  - `Catalog.Tm.tokens_injective`・`Catalog.statementView_complete`（後者は要件の索引に無い）: 完全形が項を決める。
-  - `Catalog.statementView_faithful` / `statementView_unavailable`: ライブラリに項目があれば原文・docstring・構造がそのまま、無ければすべて「無し」。
-  - `Catalog.declView_faithful`・`declView_references`・`diagnostics_complete`（Extract.lean。要件の索引に無い）: 宣言の表示は型と本体をちょうど表し、参照はすべて挙がり、表示できないものは一覧に出る。
-  - `Table.agrees_iff`（REQ-03 補助）: 畳んだ表が検査に通るのは、全入力が覆われ、当てはまる行がすべて同じ結果を与えるとき、かつそのときに限る。
-  - `GeneralItem.direct_or_supporting`: 直接の命題と補助定理の区別。
-- **問題点**:
-  - 【確認】Lean に不慣れな人が実際に読むもの（Lean の簡潔表記、条件の構造の日本語ラベル「すべての／ある…が存在して／ならば／かつ／または／でない／…ときに限る」、表、著者の説明文）のうち、**形式仕様の命題が及ぶのは論理構造 `Node` と完全形と表の畳み込みまで**である。簡潔表記は Lean の pretty printer の出力で「読み戻して確かめていない」（`TrustBoundary.lean`）。条件の構造の木は生成器（`Generator/Views.lean`）が作り、その骨組み（連結子だけ）を `Catalog.ofTm` の骨組みと実行のたびに比べる（証明ではなく実行時の照合）。
-  - 【確認】日本語ラベルは描画側（`crates/flowtract-core/assets/app.js`）の固定の文字列で、表示モデルにも Lean にも無い。「記号の一覧（読み方）の各項目が変換規則と対応する」と言える対象（規則の表）が、形式仕様の側に存在しない。リポジトリを「記号・凡例・symbol・legend」で検索したが、記号の対応表に当たる定義は見つからなかった。
-  - 【解釈】したがって「表示のどの要素も Lean の項に由来する」「変換できない部分は Lean 表記のまま残る」は、`Node` の水準では既存の定理（`toTm_ofTm`、葉はそのまま）で言えているが、画面の水準では信頼境界の記述にとどまる。
-- **対応案**（目的→目標→手段→要件→条件の形）:
-  - 目的: G2。目標: G2-3。手段: 命題を、連結子の構造と Lean 標準の表記に機械的に分けて示し、著者の説明を出所つきで添える。要件（案）:「Lean に習熟していない人が読むための表示は、Lean の項から機械的に導かれ、何も足さず、何も落とさない」。
-  - 条件の候補と、形式命題にできるか:
-    1. 表示する構造のどの節も、元の項の部分に対応し、構造から項を復元できる → **既存**（`toTm_ofTm`、`ofTm_injective`）。新しい定理は不要、参照するだけ。
-    2. 認識しない部分は Lean の表記のまま葉として残り、言い換えない → `Node` の水準は**既存**（`toTm_ofTm` の帰結）。画面の葉の文字列が Lean の pretty printer の出力であることは信頼境界。
-    3. 読みやすい表示と並んで、畳まない完全形と原文が必ずある → **既存**（`statementView_faithful`、`statementView_complete`、`declView_complete`）。
-    4. 連結子のラベル（読み方の項目）は、決まった有限個の規則だけから成り、連結子の種類ごとにちょうど 1 つである → **新しい命題が要る**。言葉で言えば「表示モデルが連結子の種類ごとのラベルの表を持ち、表は全種類を覆い、木に現れるラベルはその表のものである」。前提として、ラベルの表を JavaScript から Lean の表示モデルへ移す設計変更が要る（表示する言語をどう持つかの判断を含む）。
-    5. 順序・手順・主体・データの流れを推測して描かない（連言を順序にしない） → 構造の型（`Node`）に順序や主体の構成子が無いことによる。命題というより定義の形。描画が守ることは信頼境界。
-    6. 著者が書いた文と機械的に取り出したものを区別し、書かれていない項目は「未記載」とする → 項目が空であることを表示する、までは表示モデルの定義。区別が画面で見えることは描画の信頼境界。
-    7. 表は全入力を覆い、行は定義の値である → 畳み込みは**既存**（`agrees_iff`）。入力の網羅と各行の値は生成時のカーネル検査（実行時の検査で、一般定理ではない）。
-    8. 読んで実際に分かること（用語、順序、分量、Lean を知らない人が誤読しないこと） → **人だけが判断できる**。命題にできない。画面レビューと、対象読者による試読で評価する。
-  - 案 A: 要件を新設し、条件 1・2・3・7 は既存の定理を挙げ、5・6 は信頼境界、8 は「人が評価する性質」として明記する。新しい定理は作らない。G2-3 に結びつける。
-  - 案 B: 案 A に加えて条件 4（ラベルの表を Lean に置き、網羅と一意を命題にする）を行う。描画側の固定文字列が仕様の外にある状態を解消するが、表示モデルと SPA の変更が要る。
-  - 案 C: 要件は新設せず、REQ-03 の条件として 1〜3・7 を束ね直し、G2-3 から REQ-03 を参照する。G2-3 固有の評価（8）は目的ツリーの注記にとどめる。
-- **オーナーが判断すべき事項**:
-  1. 「Lean に不慣れでも読める」を独立した要件にするか（案 A/B）、REQ-03 の一部とするか（案 C）。
-  2. 「読める」の合否を、だれが・何を見て決めるか（例: Lean を書かない業務担当者が、要件 3 件を読んで条件を自分の言葉で言い直せるか）。これは機械では決められない。
-  3. 日本語の連結子ラベルを仕様（Lean）の側に置いて検査の対象にするか、描画の信頼境界のままにするか。
+**既存の整理（requirement-review-decisions.md）から変わった点（今回の読み取りで判明）**
+
+| # | 内容 | 影響する項目 |
+|---|---|---|
+| N-1 | 「契約を表す定義は形式仕様に無い」は不正確。`Sql/Registry.lean` に `SemanticsKind.contract (id)` と `SupportLevel.contractBased` が在り、`SigSpec.usable` が `status == .full` 以外を使用不可にしている（docstring:「契約と明示された前提がつながるまで受け付けない」）【確認】 | REQ-34 |
+| N-2 | 「条件付き（CONDITIONAL）」の意味が、要件文と Lean で**逆向き**である。requirements.md「保証の分類」は「明示された仮定の下での成立」、Lean の `classify` は「**明示されていない**前提を使った証明」。明示された前提のもとでの成立は Lean では PROVED である【確認 Verdict.lean】 | REQ-12 |
+| N-3 | 未対応の拒否は**依存閉包の単位**である（`unsupported_kind_rejected` は `n ∈ r.closureOrder`、`SupportValid` は閉包全体）【確認 Gate.lean】。上流に増分ノードや外部関数が 1 つでもあれば、その最終テーブルの要件はすべて検証できない | REQ-32・34・40 |
+| N-4 | 保存の命題 `PresDef` は観測する列の番号の列だけを持ち、(i) 番号が対象のスキーマに在ることを求める条件がゲートに無い（`PresDefValid` は対象と範囲の名乗りだけ。`TypesValid` は必須命題と前提だけ）、(ii) `project` は範囲外の番号を NULL として観測する（`r[i]?.getD none`）、(iii) `columns = []` も許される【確認 Obligation.lean・Gate.lean】 | REQ-39・40 |
+| N-5 | 保存の命題・観測範囲・保存の前提は依頼（`SpecIdentity`）の欄で、保存された要件の版 `ReqVersion`（`entries` と `commonAssumptions` だけ）との一致は求められていない【確認 Repository.lean・Gate.lean `RequirementsValid`】。命題の集合は保存されたものとの一致を求めるのに、「何を比べるか」は求めない | REQ-39・40・04 |
+| N-6 | 等価性方式では必須命題が空なので、`testOmittable` は常に偽（`rr.proof.spec.propositions.any …`）【確認 TestOmission.lean】。等価性だけで導入した段階では、既存テストは 1 件も省略可能にならない | REQ-40 |
 
 ---
 
-#### 2. REQ-03 要件カタログ — カタログのモデルと、実際に抽出・表示するモデルの関係
+## 1. REQ-04 と REQ-14（重なり）
 
-- **分類**: 論点 a（成果物ページについての条件が、製品が現在動かしているモデルでは空の対象についての命題になる）= 7 自然言語の説明と命題の不一致 ／ 論点 b（2 つのモデルをつなぐ定理が既にあるのに挙がっていない）= 6 既存の定理への参照不足 ／ 論点 c（業務要件の成果物をカタログに載せる経路が無い）= 10 後続フェーズで対応予定の未実装事項
-- **現行の目的・目標**: G2-1「要件の全体を読める」（REQ-03）。
-- **現行の要件**: プロジェクト全体の要件を、Lean を唯一の正本として機械的に一覧表示する。不足する情報は未実施・未定義と表示し、推測しない。
-- **現行の条件**（14 件）:
-  - Lean の文は書かれたとおりに表示され、表示する構造は元の項をちょうど表す
-  - ライブラリに項目が無い文は、取得できないと表示し、推測しない
-  - 要件成果物ごとにページがあり、そのページは成果物をそのまま載せる
-  - 必須の命題は、文と明示された前提つきで、過不足なく表示される
-  - 正常終了の義務で覆われていない事後条件は、その旨が挙げられる
-  - 命題は、その命題に付けられた例のすべてとともに表示される
-  - プロジェクト全体の一覧に漏れが無い
-  - 文が参照する名前はすべて挙げられ、解決するのは一意なときだけである
-  - 要件の表示は、検証報告にも実装の指定にも左右されない
-  - 結果を「この要件とこの実装のもの」と表示するのは、対応が確認できたときだけである
-  - 比較は、基準が与えられたときだけ、与えられた 2 つの集合について行う
-  - ゲートを通過したとき、表示される命題と前提は、証明された命題と前提である
-  - 抽出した宣言は、すべて表示される
-  - 要件に挙げた命題は、直接の命題か補助定理のどちらか一方に表示される
-- **現行の形式命題**（読み。すべて【確認】）:
-  - `statementView_faithful`: `p.library d = some e` のとき、原文・docstring・種別が e のもので、構造から `e.term`・`e.type` を復元できる。
-  - `statementView_unavailable`: `p.library d = none` のとき、原文・構造・完全形は無し、参照は空。
-  - `page_of_artifact`・`statement_on_page`・`lists_complete`・`definition_listed`: いずれも仮定 `a ∈ p.artifacts`（または成果物 a のページ）を持つ。
-  - `Review.proposition_shown` ほか 5 件・`shown_is_proved`: `canonicalOf spec examples`（成果物の表示）についての命題。`shown_is_proved` は検査器の健全性とゲートの健全性を仮定に持つ。
-  - `current_identified`・`no_current_without_implementation`・`catalog_without_results`: 成果物のページの結果欄についての命題。
-  - `catalog_without_baseline`: 基準なしなら `diff = none`、ありなら与えた 2 集合の比較、ページは変わらない。
-  - `display_complete`: 抽出した宣言はどれも、モジュールの中か「どのモジュールにも属さない」の中に表示される。
-  - `GeneralItem.direct_or_supporting`・`supporting_not_direct`: 文の直接／補助の区分。
-- **問題点**:
-  - 【確認】製品が実行する表示モデルは `Catalog.display`（Extract.lean）で、その中で `catalog limit (projectOf x []) [] (fun _ => none) (baseline…)` を呼ぶ。つまり**成果物の一覧は常に空、検証報告は常に空、実装の指定は常に無し**である。生成器（`formal/Generator/Main.lean` の `displayJ`）が書き出すのは `modules`・`unplaced`・`catalog.general`・`duplicateTargets`・`diff` などで、`catalog.pages` は書き出していない。
-  - 【確認】したがって、条件 3〜7・9・10・12（`a ∈ p.artifacts` や `canonicalOf` についての 8 条件、直接の命題 13 件）は、製品が現在実行するモデルでは**対象が空のもとで成り立つ**命題である。誤りではないが、いまの画面について何も述べていない。Flowtract 自身のカタログでも、架空の業務サンプルでも同じである（検証対象は `TargetInfo` と `GeneralItem.target` で表され、`Artifact` ではない）。
-  - 【確認】条件 1・2・8・11・13・14 は実行されるモデルに当てはまる。ただし 1・2・8 が当てはまることの根拠（`display` の中の要件ページが `statementView` で作られ、`projectOf` のライブラリが抽出した宣言そのものであること）は、Extract.lean の `display_general`・`projectOf_library`・`projectOf_deps`・`projectOf_general` が述べているが、**4 件とも Traceability のどの項目にも挙がっていない**。`declView_faithful`・`declView_complete`・`declView_references`・`diagnostics_complete`・`display_diagnostics`・`depsOf_none` も挙がっていない（検索で一致なし）。
-  - 【解釈】「2 つのモデルの関係を述べる命題が無い」という所見は不正確で、関係は Extract.lean で定義と定理になっている。足りないのは索引からの参照と、成果物の側の条件が「いまは対象が空」であることの明示である。
-  - 【確認】宣言 1 件が Lean の環境の内容どおりであること（抽出器）は証明の外で、実行のたびに項を組み立て直して比べる検査による（Extract.lean 冒頭、TrustBoundary）。
-- **対応案**:
-  - 案 A（参照の補充と明示。命題は増やさない）: 条件 1・2・8 に `display_general`・`projectOf_library`・`projectOf_deps` を、条件 13 に `declView_faithful`・`declView_references`・`diagnostics_complete` を挙げる。成果物についての 8 条件には「業務要件の成果物（Artifact）を読み込む経路ができるまで、製品の画面には対象が無い」と about か scope に書く。
-  - 案 B（要件を 2 つに分ける）: 「形式仕様の宣言と要件の索引のカタログ」（いま動いているもの）と「業務要件の成果物・検証結果のカタログ」（成果物、例、結果、`shown_is_proved`）に分け、後者を検証エンジンのフェーズの要件とする。G2-1 には前者、G5-1 には後者が対応する。
-  - 案 C（現状維持）: 索引は変えず、所見として残す。読み手は 8 条件がいまの画面に効いていると誤解しうる。
-  - どの案でも、成果物の側の定理を弱めたり外したりはしない（業務要件を載せたときに必要になる）。
-- **オーナーが判断すべき事項**:
-  1. REQ-03 を「いま表示しているもの」と「業務要件の成果物を載せたときのもの」に分けて管理するか。
-  2. 成果物の側の条件を、現時点で「満たすべき条件」として画面に並べ続けてよいか（対象が空であることを書き添えるか）。
-  3. 抽出器の忠実さ（証明でなく実行時の照合）を、この要件の信頼境界として十分とみるか。
+**目的との対応**: どちらも G4-1「一致する証明だけを再利用する」【確認 Purposes.lean】。
+
+**要件文**: REQ-04「要件成果物（形式仕様とその例）・実装・証拠・前提を識別し、検証結果をそれらに束縛する。保存されたものと一致しない要件・例、別の版に対する証拠は受け付けない」。REQ-14「SQL・DAG・型・設定・仕様・証明・前提検査・工具版を結びつける」。
+
+**条件と形式命題**【確認 GateRejections.lean・Bundle.lean の文を読んだ】
+
+| 条件 | 定理 | 04 | 14 |
+|---|---|---|---|
+| 別の要件の版に束縛された証拠が 1 つでもあれば通さない | `stale_reqRevision_rejected` | 直接 | 直接 |
+| 通過したなら、必須命題ごとに「束縛 = 今回の束縛、宣言した目標 = 生成された目標、使った前提 ⊆ 明示された前提」の証拠がある | `proved_evidence_bound` | 直接 | 直接 |
+| 保存された例と違う例は、例の検査に通らない（ゲートの合否とは別。`gate_ignores_examples`） | `examples_not_stored_reported` | 直接 | — |
+| 別のツールの版の証拠が 1 つでもあれば通さない | `stale_tools_rejected` | — | 直接 |
+| 必須命題があり、証拠の**すべて**が別の実装の版を宣言していれば通さない | `stale_rejected` | — | 直接 |
+| 報告は対象・要件の版・実装の識別・snapshot・文脈を依頼のとおりに持つ | `Bundle.report_identifies` | — | 直接 |
+| 合格の報告で使われた証拠は、報告の要件の版・ツールの版のもの | `Bundle.passing_report_bound` | — | 直接 |
+
+**それぞれが何のために要るか**【解釈】
+
+- REQ-04 が答える問い: **「検証したものは、保存された（人がレビューした）ものと同じか」**。入力の側の同一性である。これが無いと、命題を 1 つ外した依頼や、例を差し替えた依頼が合格し、人がレビューした要件と、検証された要件がずれる。G2（人のレビュー）と検証をつなぐ唯一の点である。
+- REQ-14 が答える問い: **「この結果は、何についての結果か」**。出力の側の来歴である。これが無いと、SQL を変える前の合格や、別のツールで得た合格が、現在の結果として使われる（UC02・UC06）。再利用（REQ-15）の前提でもある。
+
+**本当に同じもの**: 上の表の 1・2 行め（証拠の束縛）。根は 1 つのゲート条件 `BindingsValid` と `obligations` で、定理も同じである【確認】。
+
+**同じでないもの**
+
+- REQ-04 にしか無い関心: 保存された要件集合との一致。条件は `RequirementsValid`（`c.reqStore` の版と共通前提・命題集合が一致）に在り、定理は `gate_full_complete`・`exclusion_rejected`・`gate_delta_complete` だが、REQ-04 には挙がっていない【確認: 定理の文。挙がっていないことは Traceability HEAD】。前提の識別は `SpecIdentity.WellFormed`（同じ id の前提は同じ定義）【確認 Identity.lean】で、これも挙がっていない。
+- REQ-14 にしか無い関心: 実装の側（証明目標が版の識別全体を含む）、報告の識別。
+- どちらにも挙がっていないもの: 保存証明の証拠の束縛（`stale_preservation_rejected`）、基準の版の証拠（`foreign_baseline_evidence_rejected`）、束縛の書き換えで合格を作れないこと（`rebinding_cannot_forge`）【確認】。N-5（保存の命題・観測範囲が保存された版と照合されない）も、REQ-04 の「保存されたものと一致しない要件は受け付けない」の穴に当たる。
+
+**問題**: (1) 2 要件の境界が定理から読めない。(2) REQ-04 の要件文「一致しない例は受け付けない」と、2026-12-10 の決定（例の検査結果は証明ゲートの成立条件ではない）がずれている。(3) REQ-04 固有の中身（保存された要件との一致）が REQ-04 の条件になっていない。(4) `stale_rejected` だけ「すべて」の形（安全性の穴ではない: 別の版の証拠は PROVED にならず、合格には今回の版の証明が別に要る【確認 `proved_goal_generated` を使う証明】）。
+
+**選択肢**
+
+- **A（責任を分けて両方残す）**: REQ-04 =「検証する対象の同一性」（保存された要件集合・共通前提との一致、例の一致の報告、前提の識別、対象の一致）。REQ-14 =「結果の来歴」（3 種類の証拠の束縛、目標が実装の識別を含むこと、報告の識別）。共通の 2 定理は REQ-14 の直接の命題とし、REQ-04 からは参照する。新しい定理は不要（既存定理の挙げ直し）。結果: 2 つの問いがそれぞれ 1 か所で読める。REQ-04 の目的は G4-1 より G2 / G3-4 に近くなる（目的ツリーの見直しが要る）。
+- **B（REQ-14 に統合する）**: 項目は減るが、「レビューしたものと検証したものが同じか」が 8 以上の条件の 1 つに埋もれる。人のレビューとの接点が見えにくくなる。
+- **C（現状のまま、境界を説明文で書く）**: 変更は最小。重なった条件が 2 か所に表示され続ける。
+
+**推奨: A**。理由: 2 つは壊れ方が違い（入力のすり替え／古い結果の流用）、確かめる人も違う（要件責任者／CI・レビュアー）。統合しても条件は 1 つも減らない。あわせて、要件文の「例は受け付けない」は決定に合わせて「例の検査の失敗として報告する」に直す（ゲートは変えない）。N-5 を REQ-04 の課題として記録する。
+
+**オーナーへの問い**: REQ-04 を「検証したものは保存されたものか」、REQ-14 を「この結果は何についてのものか」と分けてよいか。保存された例と一致しない例は「報告するだけ」（現行の決定）のままでよいか。
 
 ---
 
-#### 3. REQ-04・14・15・42 — 識別、証跡、証明の再利用
+## 2. REQ-12（判定は 6 種類か 7 種類か）
 
-- **分類**: REQ-42 = 2 不要または重複した要件（REQ-15 との関係）／ REQ-04 と REQ-14 の境界 = 2 不要または重複した要件（重なり）／ REQ-04「保存されたものと一致しない要件・例は受け付けない」= 7 自然言語の説明と命題の不一致 および 6 既存の定理への参照不足 ／ 保存証明・基準の版の証拠 = 6 既存の定理への参照不足（束縛）と 5 形式命題の不足・弱さ（再利用）／ `stale_rejected` の形 = 5 形式命題の不足・弱さ
-- **現行の目的・目標**: 4 件とも G4-1「一致する証明だけを再利用する」（G4「不要なテストと再証明を減らせる」）。
-- **現行の要件**: REQ-04: 要件成果物・実装・証拠・前提を識別し、検証結果を束縛する。一致しない要件・例、別の版の証拠は受け付けない。REQ-14: SQL・DAG・型・設定・仕様・証明・前提検査・ツールの版を結びつける。REQ-15: 依存が一致した証明だけを再利用し、無効化の漏れを防ぐ。REQ-42（推奨）: 差分検証で、推移依存・意味論・前提・証拠の同一性を確認する。
-- **現行の条件**:
-  - REQ-04: 別の要件の版の証拠を含む依頼はゲートを通らない ／ 通過したなら必須命題ごとに今回の実行に束縛された証拠がある ／ 保存された例と一致しない例は例の検査に通らない
-  - REQ-14: 合格した依頼では必須命題ごとに今回の束縛と今回の証明目標を宣言する証拠がある ／ 別のツールの版・別の要件の版の証拠を 1 つでも持つ依頼は合格しない ／ 証拠がすべて別の版の実装についてのものなら合格しない ／ 報告は何についての報告かを特定する ／ 合格の報告で使われた証拠はすべて報告の要件の版とツールの版のもの
-  - REQ-15: 再利用するのはすべてが一致する証拠だけ ／ 何か 1 つでも違えば再利用しない ／ 一致する証拠は漏れなく選ばれる
-  - REQ-42: 再利用するのは命題・証明目標・束縛がすべて一致する証拠だけ ／ 依存閉包・ツールの版・要件の版のどれかが違えば再利用しない
-- **現行の形式命題**（定理の一覧の比較。◎=直接、○=補助。すべて【確認】）:
+**目的との対応**: G5-1「判定と報告を取り違えない」。**要件文**: 「PROVED / CONDITIONAL / REFUTED / UNKNOWN / UNSUPPORTED / ERROR を区別」。**条件**（4 件）: 矛盾する前提は INVALID_ASSUMPTIONS（`contradiction_invalid`）／明示された前提の充足可能性が未確認なら PROVED にも CONDITIONAL にもしない（`stated_unwitnessed_not_accepted`）／時間切れ・打ち切りは UNKNOWN（`search_failure_unknown`）／命題不一致・カーネルか監査の不合格は ERROR（`mismatch_or_audit_failure_error`）。
 
-  | 定理 | 何を述べるか（仮定つき） | 04 | 14 | 15 | 42 |
-  |---|---|---|---|---|---|
-  | `stale_reqRevision_rejected` | 健全なゲートは、証拠が 1 つでも別の要件の版に束縛された依頼を通さない | ◎ | ◎ | | |
-  | `proved_evidence_bound` | 健全なゲートが通したなら、必須命題ごとに、束縛 = 今回の束縛、宣言した目標 = 生成された目標、使った前提 ⊆ 明示された前提、の証拠がある | ◎ | ◎ | | |
-  | `examples_not_stored_reported` | 例が保存された例と違えば `examplesOk` は真にならない | ◎ | | | |
-  | `stale_tools_rejected` | 同上（ツールの版） | | ◎ | | |
-  | `stale_rejected` | 必須命題が 1 つあり、証拠の**すべて**が別の版の実装を宣言していれば通さない | | ◎ | | |
-  | `Bundle.report_identifies` | 報告の対象・要件の版・実装の識別・snapshot・文脈は依頼のもの（定義から） | | ◎ | | |
-  | `Bundle.passing_report_bound` | 証明ゲート合格の報告では、証拠すべての束縛が報告の要件の版・ツールの版 | | ◎ | | |
-  | `reusable_sound` | `reusable` が真なら、命題の鍵・目標・束縛が一致 | | ○ | ◎ | ◎ |
-  | `Bundle.select_sound` | 保管場所から選ばれた証拠は、仕様の命題のもので、目標と束縛が今回のもの | | ○ | ◎ | ◎ |
-  | `closure_change_blocks_reuse` | 目標の依存閉包が違えば再利用しない | | ○ | ◎ | ◎ |
-  | `semantics_change_blocks_reuse` | 意味論の版が違えば再利用しない | | ○ | ◎ | — |
-  | `tool_change_blocks_reuse`・`reqRevision_change_blocks_reuse` | ツールの版・要件の版が違えば再利用しない | | | ◎ | ◎ |
-  | `Bundle.select_complete` | 一致する証拠は漏れなく選ばれる | | | ◎ | |
-  | `Bundle.other_closure_not_selected` | 別の依存閉包の証拠は選ばれない | | | ○ | ○ |
-  | `Bundle.other_version_not_selected`・`select_append` | 別の版は選ばれない／保管場所は併合できる | | | ○ | |
-  | `Bundle.other_revision_not_selected`・`other_tools_not_selected` | 別の要件の版・ツールの版は選ばれない | | | | ○ |
-  | `Review.canonicalOf_inj`・`Catalog.page_of_artifact` | 表示の側の識別 | ○ | | | |
+**7 つの判定の意味**【確認: Verdict.lean 全文、Gate.lean の `observeWith`・`ProvedNoConflict`・`requirementVerdict`】
 
-- **問題点**:
-  - 【確認】REQ-42 の直接の命題 5 件は、すべて REQ-15 の直接の命題に含まれる。REQ-42 にだけあるのは補助 2 件（`other_revision_not_selected`、`other_tools_not_selected`）で、どちらも REQ-15 の `reqRevision_change_blocks_reuse`・`tool_change_blocks_reuse` と同じ内容を保管場所の選択について述べたものである。差分検証に固有の内容は無い。`reusable` の定義は `ProofEvidence` だけを対象とし、保存証明の証拠（`PreservationEvidence`）と基準の版の証拠の再利用の基準は形式仕様に無い（Bundle.lean 冒頭は、影響を受けないことを理由にした別の版への再利用を「許可しない、安全性は未確立」と明記している）。
-  - 【確認】REQ-04 の直接の命題 3 件のうち 2 件は REQ-14 の直接の命題と同じである。REQ-04 に固有なのは例の照合 1 件だけである。
-  - 【確認】要件文「保存されたものと一致しない要件は受け付けない」に当たる内容は、合格条件 `GateValid.requirements`（`RequirementsValid`: 要件の版に保存されたものがあり、共通の前提が一致し、方式ごとに命題の集合が一致）にあり、定理 `gate_full_complete`・`exclusion_rejected`（REQ-24 に挙がる）・`gate_delta_complete` が述べている。REQ-04 には挙がっていない。**新しい定理は不要**で、参照の問題である。
-  - 【確認】要件文「一致しない例は受け付けない」に対し、命題は「例の検査が通らない」までで、`gate_ignores_examples` により証明ゲートの合否は例に依らない。これは 2026-12-10 のオーナー決定（例の検査結果は証明ゲートの成立条件ではない）どおりで、ずれているのは REQ-04 の要件文の「受け付けない」という語である。
-  - 【確認】保存証明の証拠の束縛（`stale_preservation_rejected`）、基準の版の証拠の束縛（`foreign_baseline_evidence_rejected`）、束縛の書き換えで合格を作れないこと（`rebinding_cannot_forge`、`verdict_ignores_binding`）は形式仕様にあり、レビュー指摘 F1-RV-02 の項目に挙がるが、REQ-04・14 には挙がっていない。
-  - 【確認】`stale_rejected` は「証拠のすべてが別の版」のときだけを述べ、ツール・要件の版の定理（1 つでも違えば拒否）と形がそろわない。ただし実装の版が違う証拠は宣言した目標が生成された目標と一致しないので、その証拠は PROVED にならず（`substitution_error`: ERROR）、合格には別に今回の版の証明が要る（`proved_evidence_bound`）。安全性の穴ではなく、「別の版の証拠が混じった依頼を全体として拒否するか」が束縛（拒否）と目標（その証拠を数えないだけ）で扱いが違う、という点である【解釈】。
-  - 【解釈】責任の整理案: 識別（何と何が同じものか）= REQ-04、証跡（結果が何についてのものかの記録と、今回の実行に属さない証拠の拒否）= REQ-14、再利用（保管された証拠のうちどれを出し直してよいか）= REQ-15。REQ-42 は REQ-15 の差分検証への適用で、固有の条件を持たない。
-- **対応案**:
-  - REQ-42: 案 A = REQ-15 に統合し、REQ-42 は廃止（G4-1 の参照を外す。定理は REQ-15 に残るので何も弱くならない）。案 B = 残すが、固有の条件を「差分検証で、保存証明の証拠と基準の版の証拠も、今回の実行に属するものだけを受け付ける」とし、既存の `stale_preservation_rejected`・`foreign_baseline_evidence_rejected` を挙げる（束縛の話であって再利用の話ではない点に注意）。案 C = 残し、「保存証明の証拠の再利用の基準」を新しい命題として求める（言葉で言えば「保存証明の証拠を出し直してよいのは、基準の版・現在の版・観測範囲・保存の命題・前提・束縛がすべて今回生成されるものと一致するときだけ」）。これは後続フェーズの形式化になる。
-  - REQ-04 と REQ-14: 案 A = REQ-04 を「識別」（要件・例・実装・前提が何で識別されるか、保存された要件・例との一致）に絞り、`gate_full_complete`・`exclusion_rejected`・`examples_not_stored_reported` を挙げ、証拠の束縛 2 件は REQ-14 だけに置く。案 B = REQ-04 を REQ-14 に統合する。案 C = 現状のまま重なりを認め、境界を説明文で書く。
-  - REQ-04 の要件文: 「一致しない例は受け付けない」を「一致しない例は、例の検査の失敗として報告する（証明ゲートの合否とは別）」に改める案。逆に、ゲートで拒否する方針に戻すなら 2026-12-10 の決定の変更になる。
-  - REQ-14: `stale_preservation_rejected`・`rebinding_cannot_forge` を条件に加える（既存の定理の参照だけ）。`stale_rejected` を「1 つでも別の版の実装を宣言する証拠があれば拒否」に強めるかどうかは別の判断（強める方向なので安全側。ただし合格条件 `GateValid` の変更になり、別の版の証拠を同じ依頼に混ぜる運用ができなくなる）。
-- **オーナーが判断すべき事項**:
-  1. REQ-42 を REQ-15 に統合してよいか。残すなら、固有の中身は「保存証明の証拠の扱い」でよいか。
-  2. REQ-04（識別）と REQ-14（証跡）を別の要件として保つか。保つなら上の整理（識別／証跡／再利用）でよいか。
-  3. 保存された例と一致しない例は「報告するだけ」でよいか（現行の決定）、ゲートで止めるべきか。
+| 判定 | 出る場合（`classify`） | ゲートでの扱い | 次に動く人・すること |
+|---|---|---|---|
+| PROVED | 宣言した目標 = 生成された目標、カーネルと監査に合格、使った前提は明示されたものだけ、明示された前提の集合が充足可能と確認済み、使った集合が矛盾と示されていない（`classify_proved_iff`） | **これだけが合格に数えられる**（命題ごとに 1 つ以上必要） | 前提を実データで確認する（リリース判定） |
+| CONDITIONAL | 検査に通った証明が**明示されていない**前提を使い、明示された集合と使った集合の両方が充足可能と確認済み（`classify_conditional_iff`） | 数えない。妨げもしない | 要件責任者: その前提を要件に加えるかを決める（Flowtract の外）。または開発者が SQL を直す |
+| REFUTED | 反例が、明示された前提のもとの生成された目標に対して検査に通った（`classify_refuted_iff`） | **他に PROVED の証拠があっても通さない** | 開発者が SQL を直す、または要件を見直す |
+| UNKNOWN | 時間切れ／探索の打ち切り／検査に通った証明だが充足可能性の確認が欠けている | 数えない。妨げない | 証明を作る側: 続ける、証人を出す |
+| UNSUPPORTED | 道具が「形式意味論の無い構文」と報告した。または閉包が対応範囲外（`requirementVerdict_unsupported`: 証拠が何であっても） | 閉包が対応範囲外なら `SupportValid` で通さない | 製品の対応範囲の問題。利用者はテストを残す |
+| INVALID_ASSUMPTIONS | 検査に通った証明で、明示された集合か使った集合が矛盾と示された | **他に PROVED の証拠があっても通さない** | 要件責任者: 前提を直す（証明は中身が無い） |
+| ERROR | 道具の失敗／命題の不一致／カーネルか監査の不合格／検査に通らない反例 | 数えない。妨げない | 証明・道具を直す。要件については何も言えない |
+
+**どう違うか**【解釈】: 違いは 2 つの軸にある。(i) **だれが次に動くか**（SQL の作者／要件の作者／証明の作者／製品）。(ii) **ゲートへの効き方**が 3 通りある: 合格に数える（PROVED）、合格を妨げる（REFUTED・INVALID_ASSUMPTIONS）、どちらでもない（残り 4 つ）。
+
+**製品に要る区別と理由**
+
+- INVALID_ASSUMPTIONS を独立させる理由: ゲートの条件 `ProvedNoConflict` が、REFUTED と並べてこの判定を「妨げる」側に置いている【確認】。ERROR に畳むと「妨げる」性質を失うか、すべての ERROR が妨げることになる。UNKNOWN に畳んでも同じ。したがって 7 つめは表示上の細分ではなく、**判定の規則に効いている**。由来は REQ-25（未承認の追加要求）である。
+- CONDITIONAL と UNKNOWN: どちらも合格にならないが、CONDITIONAL は「この前提を足せば成り立つ」という具体的な不足を示す。D03（前提は候補を提示し、追加は承認が要る）と工数削減の目的に直接効く。
+- UNSUPPORTED と UNKNOWN: D01（未対応は明示する）。「証明が見つからない」と「証明の対象にできない」は、利用者の次の行動が違う。
+- ERROR と UNKNOWN: REQ-28。道具の失敗を「分からない」と混ぜると、再実行で直るものが放置される。
+
+**問題**
+
+1. 要件文と「保証の分類」は 6 種類、Lean は 7 種類【確認】。
+2. **N-2: CONDITIONAL の意味が要件文と合っていない。** 「保証の分類」の「条件付き = 明示された仮定の下での成立。条件を満たす証拠が別途必要」は、Lean では PROVED（＋リリース判定でのデータ確認）に当たる。Lean の CONDITIONAL は、明示されて**いない**前提に依る証明で、合格にならない。どちらを正とするかで、利用者が「条件付き」を見たときの理解が変わる。
+3. 必要十分条件の定理は PROVED・CONDITIONAL・REFUTED だけで、REQ-12 には 1 つも挙がっていない。残り 4 つは定義 `classify` を読むしかない。
+4. UNKNOWN の 3 つの原因のうち「充足可能性の確認が欠けている」は、次の行動（証人を出す）が他と違う。区別は `kernelChecked` に別に記録されるだけである【確認】。
+
+**選択肢**
+
+- **A（要件文を 7 種類に合わせる。定理は足さない）**: 要件文と「保証の分類」に INVALID_ASSUMPTIONS を加え、各判定に「出る場合」と「ゲートへの効き方」を書く。CONDITIONAL の説明を Lean に合わせて書き直す。既存の 3 つの必要十分条件と `requirementVerdict_unsupported` を条件に挙げる。残り 4 つは定義を根拠とする。
+- **B（A ＋ 判定の規則を決定表として表示する）**: `classify` の入力は有限なので、既存の表の仕組み（`Table.agrees`、Views.lean）で規則の全体を 1 つの表として機械的に示す。定理は増えない。Lean を読まなくても「いつ何が出るか」が全部見える。
+- **C（INVALID_ASSUMPTIONS を畳んで 6 に戻す）**: 上のとおりゲートの規則を変えることになり、矛盾した前提という利用者が直すべき事柄を、道具の失敗や未確定と区別できなくする。**区別を弱める変更であり、推奨しない**。REQ-25 とも合わなくなる。
+
+**推奨: B**。理由: 7 つめは規則に効いているので文面を合わせるのが正しい。規則の全体は表で見せれば、定理を増やさずにレビューできる。UNKNOWN の原因は 8 つめの判定にせず、報告の理由の欄（REQ-16）で示すかを別に決める。
+
+**オーナーへの問い**: (1) 判定は 7 種類でよいか。(2) 「条件付き（CONDITIONAL）」は、Lean のとおり「明示されていない前提に依る証明で、合格にしない」でよいか。それとも要件文のとおり「明示された前提のもとでの成立」を指す語にしたいか（その場合は判定の名前と規則の見直しになる）。
 
 ---
 
-#### 4. REQ-08・18 — 外部 AI と検証エンジンの責任分界
+## 3. REQ-32（増分更新・状態遷移）
 
-- **分類**: REQ-08 の要件文「証明を生成し」= 3 現行方針との矛盾 ／ REQ-08「カーネルで再確認」= 8 明示すべき外部信頼境界 ／ REQ-18 に 3 つの事柄が入っていること = 2 不要または重複した要件（REQ-01 との重なり）／ REQ-18 の作業パッケージの定理が挙がっていない = 6 既存の定理への参照不足 ／ REQ-18「AI を呼ばず再検証できる」= 4 具体的な条件の不足
-- **現行の目的・目標**: REQ-08 → G3-4「証明が健全である」。REQ-18 → G6-2「結果を独立に確かめられる」。REQ-18 の後半（外部 AI が証明を書くための内容の提供）に当たる目標は目的ツリーに無い【確認】。
-- **現行の要件**: REQ-08: 全許容入力に対する証明を生成しカーネルで再確認する。REQ-18: AI を呼ばずに証跡を再検証できる。外部 AI が証明を書くための内容（定義の本体、SQL から変換した Lean コード、証明目標、ライブラリ、診断、修正対象）を取得できる。ダイジェストだけでは提供とみなさない。保存証明も作成・検査できる。
-- **現行の条件**:
-  - REQ-08: PROVED と判定されたなら、生成された証明目標が成り立ち、明示された前提は充足可能である ／ 証明する目標は生成されたものであり、証明する側は選べない
-  - REQ-18: 検査が問題なしとするのは、受け入れられる成果物だけである ／ 検査の終了コードが 0 になるのは、受け入れられる成果物のとき、かつそのときに限る
-- **現行の形式命題**（すべて【確認】）:
-  - `proved_semantics`: 検査器が健全（`CheckersSound`）で、証拠の判定が PROVED なら、明示された前提のもとで生成した目標が成り立ち、その前提は充足可能。
-  - `proved_goal_generated`: PROVED なら、証拠が宣言する目標は、使った前提について生成された目標と等しく、使った前提は明示された前提に含まれる（検査器の健全性は不要）。
-  - `substitution_error`: 証明の証拠が宣言する目標が生成された目標と違えば ERROR。
-  - `Assist.diagnose_nil_iff`: 問題の一覧が空 ⇔ `Acceptable`（下書きは構造が健全。証明は今回の束縛を持ち、仕様の命題のもので、その命題について PROVED。保存証明は生成された保存の目標について PROVED。パイプラインなしでは証明は受け入れない）。
-  - `Assist.exit_check`: 終了コード 0 ⇔ `Acceptable`。ツールのメッセージは合否に関係しない。
-  - `Effects.no_network`（REQ-18 補助）: BigQuery 以外との通信はどの操作にも許可されない。
-- **問題点**:
-  - 【確認】形式仕様の分担は一貫している: 証明・反例・時間切れなどは外から与えられる成果物（`Artifact.proof`／`counterexample`／`timeout`／`exhausted`…）で、Flowtract の側は (1) 目標を要件から生成し（`genGoal`・`genPresGoal`）、(2) 与えられた成果物を検査器にかけて観測を作り（`observeWith`）、(3) 判定する（`classify`）。証明を探す・書く関数は形式仕様に無い。Assist.lean 冒頭も「Flowtract は AI を呼ばない」と明記する。
-  - 【確認】一方、要件文には旧方針の主語が残る: REQ-08「証明を生成し」、D05「CLI の AI 接続は交換可能・無効化可能…自動証明探索は成功しないことがある」、REQ-28「反例探索・証明探索は任意の時間制限を設定可能」。CLAUDE.md の AI 境界（2026-12-10）では、探索と作成は外部 AI の作業である。
-  - 【確認】「カーネルで再確認」は `Checkers.kernel`・`Checkers.audit` という真偽を返す関数として現れるだけで、その正しさは `CheckersSound.kernel`（仮定）である。REQ-08 の中心の命題 `proved_semantics` はこの仮定に全面的に依る。
-  - 【確認】「すべての許容入力に対して」は `Goal.denote` の定義（`PartialCorrect`・`TotalSuccess` を使う）の中にあり、条件の題名からは見えない。
-  - 【確認】REQ-18 の後半に当たる定理は形式仕様にある: `Assist.prove_package`（必須命題ごとの目標、保存の目標、閉包の全ノードが、内容つきでパッケージに入る）、`Assist.usable_iff`（ダイジェストだけでは使えるとみなさない。依存が未確定でも使えるとみなさない）、`Assist.repair_package`（修正対象と診断が返る）、`Assist.package_current`、`Assist.proof_keeps_requirement`、`Assist.accepted_proof_counts`。いずれも REQ-18 の項目には挙がっておらず、レビュー指摘（F4-…）の項目にだけ挙がる。**新しい定理は不要**である。
-  - 【確認】「AI を呼ばずに再検証できる」を直接述べる命題は無い。言えているのは、検査が成果物の内容だけの関数であること（`diagnose` の引数に作成者が無い）と、通信が許可されないこと（`no_network`）である。別の環境・別の検査器で確かめ直せること（独立したカーネルでの再生）は形式仕様に現れない。
-  - 【確認】検査で受け入れられた証明（`Acceptable`）は `evidenceVerdict` で決まり、依存閉包の対応可否を見ない。ゲートは `requirementVerdict`・`SupportValid` で UNSUPPORTED にしうる。「check が通った = verify が通る」ではない（項目の limits に記載済み）。
-- **対応案**:
-  - REQ-08 の要件文: 案 A =「Flowtract は、要件から証明目標を生成し、与えられた証明をその目標に対して検査する。証明を探し、書くのは外部（人と外部 AI）である」に改め、条件に「すべての許容入力について」を明示する（題名を「PROVED は、明示された前提を満たすすべての入力について、生成された目標が成り立つことを意味する」のようにする。命題は変えない）。案 B = 要件文は変えず、scope の注記にとどめる（方針との不一致が文面に残る）。あわせて D05・REQ-28 の「探索」の主語も同じ扱いにするかを決める。
-  - REQ-18 の構成: 案 A = 3 つに分ける。(a) 成果物の検査は作成者に依らず内容だけで決まる（`diagnose_nil_iff`・`exit_check`）= G6-2、(b) 証明作業に必要な内容の提供（`prove_package`・`usable_iff`・`repair_package`）= REQ-01 の作業インターフェースへ移す、または新しい要件とし、目的ツリーに「外部 AI が証明を書ける」に当たる目標を足すかを決める、(c) 保存証明の作成・検査 = (a)(b) に含まれる（`Acceptable` の保存証明の場合、`prove_package` の保存の目標）。案 B = REQ-18 は 1 件のまま、既存の定理を条件として挙げる（参照の補充だけ）。
-  - 「AI を呼ばず再検証できる」: 案 A = 条件を具体化する。「検査の合否は、成果物・要件・実装・検査器だけで決まり、作成者・AI・ネットワークに依らない」（既存: 定義の形と `no_network`）と、「保管された証拠を、作成時と別の検査器で確かめ直した結果が合否を決める」（運用・製品設計の条件で、形式仕様の外。信頼境界として書く）。案 B = 独立した検査器による再生を新しい条件として形式化する（後続フェーズ）。
-  - 検査器の健全性は、弱めも隠しもせず、REQ-08 の条件の前提として書く（現状どおり）。
-- **オーナーが判断すべき事項**:
-  1. REQ-08 の要件文から「証明を生成し」を外し、「目標の生成と、与えられた証明の検査」に改めてよいか。D05・REQ-28 の「探索」も同じく外部の作業と明記するか。
-  2. 「外部 AI が証明を書くための材料を渡す」は、REQ-18 に置くか、REQ-01（作業インターフェース）にまとめるか。目的ツリーに対応する目標を足すか。
-  3. 「独立した再検証」とは、(i) 作成者に依らず同じ検査をやり直せること、(ii) 別の検査器でも確かめること、のどちらまでを要件とするか。
+**目的との対応**: G3-2「SQL の意味を保って変換する」。**要件文**: 「状態遷移意味論は全量再計算と増分更新を表現する。非決定的処理は許容結果の関係として表現し、正常終了時要件はすべての許容成功結果について成立する必要がある。正常終了保証は失敗・発散も排除する別要件とする」（追加受入条件案）。上位の決定は D01 詳細「全量再計算、増分、動的SQL、UDF、非決定性、外部依存を想定する。意味論が未確立の処理は明示し、近似による合格を禁止する」（承認済み）。**条件**: 0 件。**挙がっている定理**: `exactDag_run`、`exactDag_det`、`FnSem.deterministic_unique`、`conn_absorbs_error`（いずれも全量再計算のモデルの性質。文は【既存分析】）。
 
----
+**現状**【確認】
 
-#### 5. REQ-11 反例 — 「反例が存在しない」と「反例が見つからない」の区別
+- `Dependency.NodeKind` は table / view / incremental / operation。`supportedKind` は table と view だけを認め、`unsupported_kind_rejected` は閉包の順序に未対応の種類のノードが 1 つでもあれば健全なゲートが通さないことを述べる（Gate.lean）。
+- `RunDag` は既に状態遷移の形である: `Database → Outcome Database` の関係で、各ノードは現在のデータベースを読み、自分の名前のテーブルを置き換える（Pipeline.lean）。依存の検査は、incremental ノードの自己参照だけを「状態の参照」として受け入れる（Dependency.lean 冒頭）。
+- 形式化されたクエリは「1 つの入力テーブルに対する射影と絞り込み」（`Query`: source・select・filter。ORDER BY・LIMIT は意味論なし）である（Sql/Source.lean）。JOIN・GROUP BY・集約もまだ無い。
+- 完了計画は、増分の各戦略（追記・MERGE・パーティション置換・microbatch）を G5 に割り当て、「G5 で REQ-32・38 を解消する」と書いている（docs/completion-plan.md §4.1・§4.2）。
 
-- **分類**: 論点 a（区別を 1 つの条件として述べていない。部品はある）= 4 具体的な条件の不足 ／ 論点 b（抽象的な反例の定義と、表示する反例＝「目標が偽」をつなぐ命題が無い）= 5 形式命題の不足・弱さ ／ 論点 c（条件の題名「反例が無いことと、要件が成り立つことは同じである」と limits の文）= 7 自然言語の説明と命題の不一致 ／ 論点 d（反例の検査器の健全性）= 8 明示すべき外部信頼境界 ／ 論点 e（探索は外部の作業）= 3 現行方針との矛盾（要件文の主語）
-- **現行の目的・目標**: G5-2「前提と反例が見える」（G5「証明結果と、その範囲を、取り違えずに把握できる」）。
-- **現行の要件**: 許容入力で要件に反することを検証して提示する。「保証の分類」は「反証 = 許容された入力による検証済み反例。探索失敗は反証ではない」。
-- **現行の条件**:
-  - 反例が無いことと、要件が成り立つことは同じである
-  - REFUTED と判定するのは、反例が検証に通ったときだけである
-  - 表示する反例は、検査器が確認したものであり、形式意味論のもとで目標が偽である
-  - 検証に通った反例は、漏れなく表示される
-  - 反例は形式モデル上のものとして表示し、最小であるとも、実環境で再現できるとも表示しない
-- **現行の形式命題**（すべて【確認】）:
-  - `partialCorrect_iff_no_postViolation`: 事後条件の性質が成り立つ ⇔ 「許容入力に対する成功結果で事後条件に反するもの」が**存在しない**（古典論理を使う）。
-  - `totalSuccess_iff_no_successViolation`: 正常終了の性質 ⇔ 「許容入力で、成功結果が無い／失敗しうる／終わらないことがある」ものが存在しない。
-  - `classify_refuted_iff`: 判定が REFUTED ⇔ 観測が「検証に通った反例」。
-  - `Review.refutation_sound`: 検査器が健全なら、表示される反例は必須命題のもので、文・前提・対象・閉包は検証した版のもの、閉包は形式意味論を持ち、明示された前提のもとで生成した目標は**成り立たない**。
-  - `Review.refutation_complete`: 必須命題について REFUTED の証拠があれば、その命題の反例が表示される。
-  - `Review.refutation_formal_only`・`refutation_not_minimal`: 表示の範囲は「形式モデル上」だけ、最小性は「示していない」だけ。
-  - `conflict_implies_unsound`（補助）: 同じ命題に PROVED と REFUTED の証拠があれば、検査器は健全でない。
-- **問題点**:
-  - 【確認】区別そのものは形式仕様に部品としてある。「存在しない」= 上の 2 つの同値（数学的な性質）で、それを判定として言えるのは PROVED のときだけ（`proved_semantics`）。「見つからない」= 探索の打ち切り・時間切れは UNKNOWN（`search_failure_unknown`、REQ-12・28 に挙がる）、検証に通らない反例は ERROR（`classify` の定義。名前のある定理は無い）、反例の証拠が 1 つも無いことは判定を持たない。`classify_refuted_iff` は REFUTED の側だけを固定する。
-  - 【確認】しかし REQ-11 の条件に、「反例が表示されていない／探索が失敗した」ことから「要件が成り立つ」とも「反例がある」とも結論しない、という文が無い。limits の 4 項目めがこれに当たるが、文が二重否定で読みにくい（「反例が無いと報告されていないことが、要件が成り立つことを意味すること」）。意図は「反例が表示されていないことは、要件が成り立つことを意味しない」と読める【解釈】。
-  - 【確認】1 つめの条件の題名は、数学的な存在について述べているが、画面で「反例の欄が空」と並べて読まれると、「反例が表示されていなければ成り立つ」と誤読されうる【解釈】。
-  - 【確認】表示する反例の意味は「生成した目標 `Goal.denote` が偽」である。`Goal.denote`（事後条件の場合）は「命題の定義がライブラリにあり、対象が一致し、版の意味論が定まり、かつ事後条件の性質が成り立つ」という連言なので、その否定は「反する入力が存在する」と同じではない（定義が見つからない、対象が合わない場合にも偽になる）。`refutation_sound` は閉包が意味論を持つことまでは結論に含むが、「許容入力と、事後条件に反する成功結果が存在する」（`PostViolation`）は結論に無い。`PostViolation`・`SuccessViolation` は Core/Outcome.lean と具体例でしか使われておらず、ゲート・報告の側の定理には現れない（検索で確認）。
-  - 【確認】反例の中身（どの入力で、どの出力になるか）は `Refutation.witness : Digest` という識別子だけで、内容の表示を述べる命題は無い。
-  - 【確認】`CheckersSound.counterexample`（検査器が通した反例のもとで目標は偽）は仮定である。
-- **対応案**:
-  - 区別の明示（論点 a・c）: 案 A = 命題は変えず、条件を言い直す。1 つめを「要件が成り立つとは、反例が 1 つも存在しないことである（定義どおり。存在しないと言えるのは証明されたときだけ）」とし、新しい条件「反例を探して見つからなかったこと（時間切れ・打ち切り）、反例が提示されていないことは、UNKNOWN または未実施であって、成立も不成立も意味しない」を足し、既存の `search_failure_unknown` と `classify_refuted_iff` を挙げる。limits の文を書き直す。案 B = 案 A に加え、UNKNOWN の特徴づけ（「UNKNOWN になるのは、時間切れ、探索の打ち切り、充足可能性が未確認の証明のときだけ」）を新しい命題として求める（論点 6 の判定ごとの特徴づけと同じもの）。
-  - 反例の意味のつなぎ（論点 b）: 案 A = 新しい命題を求める。言葉で言えば「検査器が健全で、反例が表示されているなら、明示された前提を満たす入力と、事後条件に反する成功結果（正常終了の義務なら、失敗しうる・終わらない・成功結果が無い入力）が、形式意味論の上に存在する」。そのためには、表示の条件に「命題の定義がライブラリにあり対象と一致する」ことを含める必要がある（ゲートの型の検査 `TypesValid` が近いが、反例の表示はゲートの合格を前提にしないので、そのままは使えない）。安全側（反例として表示する範囲を狭める方向）の変更である。案 B = 命題は足さず、条件の題名を実際の内容に合わせる:「表示する反例は、検査器が確認したもので、形式意味論のもとで生成した目標が成り立たない（命題の定義が見つからない場合を含む）」。案 C = 検査器の契約（`CheckersSound.counterexample`）のほうを「違反の存在」に強める。仮定を強めることになり、検査器への要求が増える。
-  - 反例の中身の表示: 後続フェーズ（証人の形式と表示は製品設計）として記録する。UC05「最小限のデータ例と所在で示す」との差（最小性は示さない、原因のノードは示さない）は、現行の命題が明示的に否定しているので、UC05 の文面を合わせるかどうかを決める。
-- **オーナーが判断すべき事項**:
-  1. 「反例が表示されていない」「探索しても見つからなかった」は、成立とも不成立とも言わない（UNKNOWN／未実施）ことを、REQ-11 の条件として明記するか。
-  2. 「反例」と表示するものは、「前提を満たす入力で、実際に要件に反する結果が形式モデル上にある」ことまで保証すべきか、「生成した証明目標が成り立たないと検査器が確認した」まででよいか。
-  3. UC05 の「最小限のデータ例と所在」を要件として維持するか（現行の形式仕様は、最小性も原因の所在も示さないと定めている）。
+【解釈】つまり増分更新が未形式化なのは、この要件だけが遅れているのではなく、SQL の意味論の範囲全体がまだ初期段階にあるためである。状態を読む土台（`RunDag` の型、自己参照の検査）は既に置かれている。「形式化されていないから要件から外す」という判断の根拠にはならない。
+
+**製品の目的から見た必要性**
+
+- 【一般知識・未実測】dbt / Dataform の BigQuery パイプラインでは、増分モデルはモデル数では少数でも、行数が多くコストが高いテーブル（イベント、取引、日次の蓄積）に使われるのが普通で、全量再計算に戻せないことが多い。増分に固有の不具合（再実行での重複、遅れて届くデータの取りこぼし、キーの重複、初回と 2 回目以降の分岐の食い違い）は、行単位のテストでは見つけにくく、検証の工数が大きい領域である。
+- N-3 により、拒否は閉包の単位で効く。BI のマートは増分のファクトテーブルの下流に置かれることが多い【一般知識・未実測】ので、「増分を拒否する」の影響は増分モデルそのものの割合より広い。該当するテーブルでは全要件が UNSUPPORTED になり、リリース判定を通らないのでテストは 1 件も省略可能にならない【確認: `testOmittable` は `releaseGate` を要求】。その範囲では工数削減の効果はゼロである。安全性は損なわれない。
+
+**検証が健全に言えること／言えないこと**【解釈】
+
+| 言えること（候補） | 内容 | 既存の仕組みとの関係 |
+|---|---|---|
+| (a) 1 回の実行の正しさ（帰納的な不変条件） | 前回の状態が不変条件を満たし、今回の入力が前提を満たすなら、実行後の状態も不変条件と事後条件を満たす | `PartialCorrect` の入力に前回の状態を含める形。concept.md U05「初期状態・帰納的保存」 |
+| (b) 全量再計算との一致 | 前回の状態が「それまでの入力に対する全量再計算の結果」であれば、増分の結果は「今回までの入力に対する全量再計算の結果」と観測範囲で一致する | `Preserves` と同じ形。成り立てば、全量再計算の意味論で証明した要件がすべて移る（`coverage_transfer` と同じ構造） |
+| (c) 冪等性 | 同じ入力で再実行しても状態が変わらない | (b) から従う場合が多い |
+| (d) 初回の実行 | テーブルが無い状態からの実行は全量再計算と同じ | 初回と 2 回目以降でコンパイル結果が違う点の扱いが要る |
+
+言えないこと: 現在の実テーブルが、実際に「過去の入力に対する全量再計算の結果」であること（過去の不具合や手作業の変更による状態のずれ）。これは明示された前提として書き、実データで確かめるか、確かめられないと報告するしかない。遅れて届くデータの業務上の許容範囲、パーティションの失効、同時実行も、前提か信頼境界になる。
+
+**段階的な形式化の姿**【解釈】
+
+- 段階 0（現在）: 拒否する。要件の条件として「増分ノードを閉包に含む依頼は通さず、UNSUPPORTED と報告する」を明記する（既存の `unsupported_kind_rejected`。新しい定理は不要）。
+- 段階 1: 追記型（前回の状態を読み、条件に合う新しい行を足す）1 種類について、ノードの意味論を「前回の自分のテーブルを読む」形で与え、(b) と (d) を保存と同じ形の証明目標にする。関係の核（G2: JOIN・キー）が前提になる。
+- 段階 2: キーによる MERGE、パーティション置換。(c)。
+- 段階 3: 遅れて届くデータ、スキーマの変更、microbatch。
+- どの段階でも、意味論の無い戦略は拒否のままにする。
+
+**選択肢**
+
+- **A（要件は維持し、条件を「現在」と「未形式化」に分けて見えるようにする）**: 要件の意味は変えない（D01 と整合）。現在の条件は段階 0 の 1 件と、全量再計算について言えていること。未形式化の部分は「条件が書かれていない」として通常の表示に出す（第 4 次レビューの方針どおり）。候補 (a)〜(d) を課題として記録する。状態は「一部」のまま。結果: 要件は残り、未対応であることが隠れない。新しい定理は不要。
+- **B（A ＋ 段階 1 を前倒しする）**: 閉包単位の拒否の影響が大きいと分かった場合に、G5 の一部を G2 の直後に行う。結果: 初期リリースまでの形式化の作業が増える。優先度は、対象とする実案件で「閉包に増分ノードを含む最終テーブルの割合」を数えてから決めるのが妥当である（未実測）。
+- **C（増分テーブルを「境界」として扱う段階を置く）**: 利用者が明示した増分ノードを外部ソースと同じ扱いにし、その内容についての明示された前提を実データで確かめたうえで、下流だけを検証する。結果: 下流のマートは今すぐ検証できるようになるが、**増分テーブル自体については何も証明されず、保証は前提つきになる。「最終テーブルと推移的な依存を検証する」という現行の規則の適用範囲を狭める変更であり、保証を弱める選択肢である。** 採るなら、境界より上流が未検証であることを報告と画面に必ず表示する条件が要る。常用の抜け道になる危険がある。推奨はしない。拒否のコストが大きいと分かった場合の判断材料として挙げる。
+
+「増分更新は扱わない」と要件を縮める案は、D01（事前の除外を設けない）に反するので挙げない。
+
+**推奨: A**（そのうえで、増分について最初に保証したい性質を決める。候補は (b) と (d)。理由: 全量再計算の意味論で証明した要件がそのまま移り、既存の保存の仕組みを再利用できるので、追加する概念が最も少ない）。B の要否は実測の後に決める。
+
+**オーナーへの問い**: (1) 増分更新について最初に保証したいのは (a)〜(d) のどれか。(2) G5 の優先度を決めるために、対象案件で閉包に増分ノードを含む最終テーブルの割合を測るか。(3) C（境界として扱う）は、表示を条件に認める余地があるか、認めないか。
 
 ---
 
-#### 6. REQ-12・13 — 判定の意味（6 と 7）と、証明の監査が何を覆うか
+## 4. REQ-34（外部処理の契約）
 
-- **分類**: 判定の数（要件文 6、Lean 7）= 7 自然言語の説明と命題の不一致 ／ 判定ごとの特徴づけ = 6 既存の定理への参照不足（PROVED・CONDITIONAL・REFUTED）と 5 形式命題の不足・弱さ（UNKNOWN・UNSUPPORTED・ERROR・INVALID_ASSUMPTIONS）／ REQ-12 と REQ-25 の条件の重複 = 2 不要または重複した要件 ／ REQ-13 の監査の中身 = 8 明示すべき外部信頼境界 ／ REQ-13 の形式化状況「形式化済み」= 7 自然言語の説明と命題の不一致 ／ 監査の内容（何を調べるか、許可する公理）= 4 具体的な条件の不足
-- **現行の目的・目標**: REQ-12 → G5-1「判定と報告を取り違えない」。REQ-13 → G3-4「証明が健全である」、G6-2「結果を独立に確かめられる」。
-- **現行の要件**: REQ-12: PROVED / CONDITIONAL / REFUTED / UNKNOWN / UNSUPPORTED / ERROR を区別する。REQ-13: 不完全な証明・未許可の公理を拒否する。
-- **現行の条件**:
-  - REQ-12: 前提が矛盾している証明は、PROVED ではなく INVALID_ASSUMPTIONS と判定する ／ 明示された前提が充足可能と確認されていなければ、PROVED にも CONDITIONAL にもしない ／ 時間切れと探索の打ち切りは UNKNOWN と判定する ／ 命題が一致しない証明、カーネルの再確認か監査に通らない証明は ERROR と判定する
-  - REQ-13: カーネルの再確認か監査に通らなかった証明は、ERROR と判定する
-- **現行の形式命題**（Verdict.lean 全文を読んだ。すべて【確認】）:
-  - `contradiction_invalid`: 命題が一致しカーネルと監査に通った証明で、明示された前提の集合か使った前提の集合が矛盾と示されたら INVALID_ASSUMPTIONS。
-  - `stated_unwitnessed_not_accepted`: 明示された前提の充足可能性が確認済みでなければ、PROVED でも CONDITIONAL でもない。
-  - `search_failure_unknown`: 時間切れ・打ち切りの判定は UNKNOWN（定義の言い換え）。
-  - `mismatch_or_audit_failure_error`: 命題が一致しない証明は ERROR、一致してもカーネル・監査の結果が偽なら ERROR。
-  - 挙がっていないが在るもの: `classify_proved_iff`（PROVED ⇔ 命題一致・カーネルと監査合格・明示された前提だけ・明示された前提が充足可能と確認済み・使った前提が矛盾と示されていない）、`classify_conditional_iff`（REQ-09 補助）、`classify_refuted_iff`（REQ-11）、`unstated_assumption_not_proved`（REQ-09）、`requirementVerdict_unsupported`（閉包が対応範囲外なら、証拠が何であっても UNSUPPORTED。REQ-31 の側）。
-- **問題点**:
-  - 【確認】`Verdict` の構成子は 7 つ（proved、conditional、refuted、unknown、unsupported、invalidAssumptions、error）。7 つめの INVALID_ASSUMPTIONS は、REQ-25（未承認の追加要求「矛盾する前提または未確認の充足可能性を区別する」）とレビュー指摘 Q-03・RV-03 に由来する（Verdict.lean 冒頭）。REQ-12 の要件文と「保証の分類」の節は 6 のままである。
-  - 【確認】7 つの判定の意味（`classify` の定義から読める規則）: PROVED = 検査に通った証明が明示された前提だけを使い、その前提が充足可能と確認された。CONDITIONAL = 検査に通った証明が明示されていない前提を使い、明示された集合と使った集合の両方が充足可能と確認された。REFUTED = 反例が検証に通った。UNKNOWN = 時間切れ、探索の打ち切り、または検査に通った証明だが充足可能性の確認が欠けている。UNSUPPORTED = 形式意味論の無い構文。INVALID_ASSUMPTIONS = 検査に通った証明の前提が矛盾と示された。ERROR = ツールの失敗、命題の不一致、カーネル・監査の不合格、検証に通らない反例。
-  - 【確認】必要十分条件の定理があるのは PROVED・CONDITIONAL・REFUTED の 3 つだけで、REQ-12 にはどれも挙がっていない。UNKNOWN・UNSUPPORTED・INVALID_ASSUMPTIONS・ERROR の必要十分条件の定理は無い。`classify` は関数なので、1 つの観測に判定はちょうど 1 つである（排他性と全域性は自明）。足りないのは「この判定が出るのはこの場合だけ」という読める形の特徴づけで、とくに ERROR と UNKNOWN は原因が複数あり、定義を読まないと分からない。
-  - 【確認】UNKNOWN は 3 つの原因（時間切れ、打ち切り、充足可能性の未確認）を区別しない。区別は `kernelChecked`（証明がカーネル検査に通ったことを別に記録）で一部補われる。充足可能性が未確認の場合に UNKNOWN になることは、名前の無い `example` 1 件だけである。
-  - 【確認】REQ-12 の条件 1・2（`contradiction_invalid`、`stated_unwitnessed_not_accepted`）は REQ-25 の条件 2・1 と同じ定理である。REQ-12 の条件 4 は REQ-13 のただ 1 つの条件と同じ定理である。
-  - 【確認】監査について形式仕様にあるのは次だけである: `Checkers.audit : Digest → Bool`（証明の成果物を受け取って真偽を返す関数）、`observeWith` で `c.kernel … && c.audit prf` を 1 つの真偽にまとめること、`CheckersSound.kernel`（カーネル検査と監査の**両方**が通ったら目標が成り立つ、という仮定）。監査が何を調べるか（`sorry`、未許可の公理、不完全な証明）、許可する公理の一覧、カーネルと監査のどちらが失敗したかの区別は、形式仕様に現れない。
-  - 【解釈】したがって REQ-13 の中心（不完全な証明・未許可の公理を**見つける**こと）は、形式仕様では信頼する検査器への仮定の側にある。命題が保証するのは「監査が不合格と返したら ERROR にする」「監査とカーネルの両方が通らない限り PROVED にしない」（後者は `classify_proved_iff` と `observeWith` から言えるが、REQ-13 には挙がっていない）である。形式化状況「形式化済み」は、読み手には監査そのものが形式化されているように見える。
-  - 【確認】Flowtract 自身の開発で使う監査（`formal/scripts/Audit.lean`、禁止トークン）は開発の検査であって、製品が利用者の証明に対して行う監査の仕様ではない。両者を結ぶ記述は形式仕様に無い。
-- **対応案**:
-  - 判定の数: 案 A = 要件文と「保証の分類」を 7 に改め、INVALID_ASSUMPTIONS（前提が矛盾していると示された。証明は中身が無い）を加える。案 B = INVALID_ASSUMPTIONS を ERROR か UNKNOWN に畳んで 6 に戻す。これは、矛盾した前提という利用者が直すべき事柄を、ツールの失敗や未確定と区別できなくするので、区別を弱める変更である（勧めない。判断材料として挙げるだけ）。
-  - 特徴づけ: 案 A = REQ-12 の条件に、既存の `classify_proved_iff`・`classify_conditional_iff`・`classify_refuted_iff`・`requirementVerdict_unsupported` を挙げる（参照だけ）。残り 4 つの判定は、条件として規則を文で書き、根拠は定義 `classify` とする。案 B = 残り 4 つにも必要十分条件の命題を求める（言葉で言えば「ERROR になるのは、ツールの失敗、検証に通らない反例、命題の不一致、カーネルか監査の不合格のときだけ」など）。レビューする人が定義を読まずに済む。案 C = 判定の規則全体を決定表として画面に出す（`classify` は有限の入力なので、既存の表の仕組み `Table.agrees_iff` の対象になりうる）。命題を増やさずに全体が読める。
-  - REQ-12 と REQ-25 の重複: REQ-12 は「判定の種類と、それぞれが出る場合」、REQ-25 は「充足可能性の証拠を求める理由と規則」と役割を分け、共通の 2 定理は REQ-25 の直接の命題、REQ-12 では参照とする案。REQ-13 との共通の 1 定理も同様（REQ-13 の直接、REQ-12 では参照）。
-  - 監査: 案 A = REQ-13 を「監査の結果の扱い」と「監査そのもの」に分けて書く。前者は条件 2 つ（不合格なら ERROR ／ カーネルと監査の両方に通らなければ PROVED にしない）で、既存の定理を挙げる。後者（何を調べるか: 証明の省略、許可されていない公理への依存。許可する公理の一覧はだれが決めるか）は外部信頼境界として明記し、形式化状況を「一部」に改める。案 B = 監査の内容を形式化する（証明の成果物が依存する公理の集合と、許可する一覧のモデルを入れ、「PROVED なら依存する公理は許可された一覧に含まれる」を命題にする）。検査器が公理の集合を正しく取り出すことはなお信頼境界に残る。後続フェーズの作業になる。案 C = 現状維持。
-  - カーネルと監査の失敗の区別: 判定は同じ ERROR でよいが、報告でどちらが失敗したかを示すかは別の条件（REQ-16 の側）として決める。
-- **オーナーが判断すべき事項**:
-  1. 判定は 7 種類（INVALID_ASSUMPTIONS を含む）でよいか。要件文を合わせてよいか。
-  2. 許可する公理の一覧と、監査が調べる項目は、Flowtract の仕様の中で定めるものか、検査器の外部仕様として信頼境界に置くものか。
-  3. 判定ごとの「出る場合」を、定理として持つか（案 B）、決定表の表示で読めればよいか（案 C）。
+**目的との対応**: G3-3「対応していないものは拒否する」。契約を使って証明することに当たる目標は目的ツリーに無い【確認】。**要件文**: 「外部処理の契約を使う証明は、契約を明示し根拠のない仮定で無条件合格にしない」（追加受入条件案）。**条件**: 0 件。**挙がっている定理**: `lowerQ_sound`、`lowerE_supported`、`supportOk_iff`、`unsupported_closure_rejected`（すべて他要件と共有）。
+
+**現状**【確認】
+
+- 閉包が解決・変換・型付けできない依頼は、どの方式でも通らない（`SupportValid`、`unsupported_closure_rejected`）。意味の定義の無い構文の元の意味論は「どの結果も許す」過大近似で、変換が拒否する（`srcSem`、Sql/Source.lean）。operation ノードは `supportedKind` で拒否。
+- **N-1**: レジストリには契約のための枠が既に在る。`SemanticsKind` に `contract (id : String)`（「明示された外部契約によって与えられる意味」）、`SupportLevel.contractBased`、非決定的な結果の関係 `FnSem.rel`。ただし `SigSpec.usable` が `status == .full` を要求するので、契約の項目は使えない（拒否される）。docstring は「契約と領域が明示された前提につながるまで受け付けない」と書く（Sql/Registry.lean）。
+- 完了計画は、契約の機構を F5、登録を G8 に割り当てている。その記述は「契約を**承認済み**前提と同格に扱い、未承認の契約に基づく判定は CONDITIONAL」である（docs/completion-plan.md）。これは、承認を扱わないとした 2026-12-10 の決定より前の書き方で、**現行の責任範囲と合っていない**【解釈】。
+- リリース判定は、明示された前提の**すべて**に、同じ snapshot での合格したデータ検査を求める（`ReleaseValid.confirmed`）。
+
+**「外部処理」の 3 つの種類**【解釈】（要件文はどれを指すか定めていない）
+
+| 種類 | 例 | 現在の扱い | 契約の形 |
+|---|---|---|---|
+| (i) 外部の**データ** | 外部ソース、外部テーブル（Sheets・GCS）、連携クエリの結果 | 閉包の外のソースとして受け入れ、内容は明示された前提とデータ検査で扱う（REQ-09・10・26） | データについての前提。**既に在る仕組み** |
+| (ii) SQL の中の外部**関数** | JavaScript / Python UDF、リモート関数、ML・AI 関数 | レジストリに使える項目が無いので閉包ごと拒否 | 引数と結果の関係（`FnSem.rel`）。SQL UDF は本体があるので契約ではなく展開で扱える（未実装） |
+| (iii) 外部の**処理ステップ** | operation、前後処理、ストアドプロシージャ、Python モデル | ノードの種類で拒否 | 実行前後の状態の関係。増分（REQ-32・G5）と同じ土台が要る |
+
+**製品の目的から見た必要性**【一般知識・未実測】: 営業・BI 系のパイプラインで多いのは (i)（外部テーブルを入力にする）で、これは今の仕組みの範囲にある。(ii) のうち JavaScript UDF・リモート関数は少数、ML・AI 関数は増えている。(iii) は Dataform の operations や dbt の hook として普通に使われる。N-3 により、(ii)(iii) が閉包に 1 つあれば、その最終テーブル全体が検証できない。影響は増分より狭いと見込まれるが、測っていない。
+
+**検証が健全に言えること**【解釈】
+
+- 契約 K を関数の意味（許される結果の関係）として置いて証明すれば、結論は「K を満たす**どの実装についても**、パイプラインは要件を満たす」である。これは健全で、無条件の合格ではない。K は証明が依る前提であり、明示され、報告に必ず現れなければならない。
+- 言えないこと: 実際の外部処理が K を満たすこと。これは形式証明の外に残る。根拠の種類は少なくとも 3 つあり、強さが違う: (1) その実行の実データで K を確かめる（その実行についてだけ言える）、(2) 提供元の公開仕様（`Basis` と同じ扱い）、(3) テストや人のレビュー（証明ではない。`Assurance` に `differentialTest`・`manualReview` という区別が既に在る【確認】）。
+- 現行のリリース判定は全前提のデータ確認を求めるので、データで確かめられない契約を明示された前提として置くと、リリース判定は通らない。これは安全側だが、「契約を使う証明」が永久にテスト省略につながらないことを意味する。ここが設計上の本当の未決事項である。
+
+**段階的な形式化の姿**【解釈】
+
+- 段階 0（現在）: 拒否。条件として「契約にもとづく項目は使用不可。意味の定義の無い呼び出しや operation を含む閉包は通さない。明示されていない契約で証明されるものは無い」を書く（既存: `unsupported_call_rejected`、`lowerE_supported`、`unsupported_kind_rejected`、定義 `SigSpec.usable`。新しい定理は不要）。
+- 段階 1: スカラー位置の契約関数。項目の `contract id` が、その命題の明示された前提に含まれるときだけ使える。命題:「ゲートを通過し、契約の項目が使われたなら、その契約は明示された前提に在り、報告に挙がる」。
+- 段階 2: 契約の根拠の区別を報告に出す（その実行のデータで確認／確認できない）。確認できない契約は「未確認の前提」として報告する（REQ-16 の既存の考え方）。
+- 段階 3: 処理ステップの契約（状態の関係）。G5 の後。
+
+**選択肢**
+
+- **A（要件は維持し、現在の条件と用語を明示する）**: 意味は変えない。段階 0 の条件を書き、「外部処理」を上の 3 種類として定義し、レジストリの枠（N-1）を課題に記録する。形式化は計画どおり F5・G8。
+- **B（A ＋ 契約の原則を今決める）**: 次の 3 点をオーナーが決め、F5 の設計の目標を固定する。①契約は Lean に書かれた明示された前提の一種であり、Flowtract は承認を扱わない（完了計画の「承認済み契約」という書き方を直す）。②契約に依る証明は、依った契約を必ず報告に挙げる。③実データで確認できない契約は「未確認の前提」として報告し、リリース判定は通さない（テストは残る）。
+- 「外部の関数・処理ステップは対象外とする」と縮める案は、D01 に反するので挙げない。
+
+**推奨: B**。理由: この要件で決まっていないのは形式化の量ではなく、人にしか決められない原則（何を根拠と認めるか、確かめられない契約をどう扱うか）である。③は現行のリリース判定の規則をそのまま保つので、安全性を弱めない。決まるまでは拒否のままである。
+
+**オーナーへの問い**: (1) 「外部処理」は (i)(ii)(iii) のどこまでを指すか。(2) 契約の根拠として何を認めるか。実データで確かめられない契約に依る証明は、リリース判定を通さない（テストを残す）でよいか。(3) 目的ツリーに「外部処理を、明示された契約のもとで検証できる」に当たる手段を足すか（現在は「拒否する」の下にあり、要件の後半に対応する目標が無い）。
 
 ---
 
-#### 7. REQ-22 自己検証 — 「実行できる仕様は Lean のまま実行する」という決定との整合
+## 5. REQ-39（意図的な変更の許容範囲）
 
-- **分類**: 要件文と決定の関係 = 3 現行方針との矛盾 ／ 証明義務 63 件が未証明 = 10 後続フェーズで対応予定の未実装事項 ／ Lean のまま実行する場合に残る境界 = 8 明示すべき外部信頼境界 ／ 目的ツリーに結びつかない = 1 要件そのものの不足（目標の側の不足）または 2 不要または重複した要件（要件を方針に吸収する場合）
-- **現行の目的・目標**: 対応なし（`Purposes.lean` のどの目標も REQ-22 を参照しない【確認】）。意図として近いのは G3-4・G6-2【解釈】。
-- **現行の要件**: 正しさに関わる変換・判定・前提検査の生成を、形式仕様と照合する。
-- **現行の条件**: 条件なし（`guarantees := []`）。
-- **現行の形式命題**:
-  - `gate_iff`（補助として 1 件）: 形式仕様の中の参照ゲート `gate` が真 ⇔ 合格条件 `GateValid`。製品の実装についての命題ではない【確認】。
-  - 関連（要件には挙がっていない）: `Obligations.lean` の証明義務 63 件（`⟨"OBL-` を数えた）。ほとんどが `refines` の形（候補の実装が、Lean の参照定義とすべての入力で同じ値を返す）。対象は `gate`・`releaseGate`・`ciDecision`・`classify`・`observeWith`・`genGoal`・`checkClosure`・`lowerQ`・`mkReport`・`Bundle.select`・`Assist.package`・`Assist.diagnose`・`Cli.parse`・`Html.escape`・`Effects.allowed` など。例外は `OBL-EFFECT-002`（`effectBounded`: 実行する作用が許可の範囲内）と `OBL-REG-002`（`soundFor`）【確認】。
-- **問題点**:
-  - 【確認】Obligations.lean 冒頭は決定を次のように書いている:「実行できる純粋な関数は Lean の定義のまま実行する。そのような関数には証明義務が要らない（食い違いうる第 2 の実装が無いから）」「カタログの表示モデル（`ofTm`、`statementView`、`catalog`、`diff`、`reach`、`canonicalOf`、`display`、`Table.agrees`）は義務なしで直接実行する」「検証エンジン（ゲート、報告など）の義務はこの原則の採用前に書いたもので、それらも直接実行するかどうかは、エンジンの設計時に決める」。CLAUDE.md は、この決定が「Flowtract 全体に適用」され、Rust を選ぶのは Lean の定義が計算できないか、測定した性能が実用にならない場合だけで、推測で二重実装を選ばない、と定める。
-  - 【解釈】この決定のもとでは、63 件の大半（`refines` の形で、対象が計算可能な Lean の定義であるもの）は、Rust で実装しない限り**不要になる**。照合の対象が無くなるからである。残るのは、(i) 決定が Rust の仕事と定める部分に対応するもの（コマンドライン、入出力、プロセス制御、隔離、データの受け渡し、HTML の描画）— 63 件の中では `Cli.parse` などの CLI、`Html.escape`・`Html.place`、`Effects`（とくに `OBL-EFFECT-002`）がこれに当たる、(ii) 性能などの理由を記録して Rust にした関数、である。どの義務がどちらに入るかの仕分けは、まだ行われていない（冒頭が「未決」と明記）。
-  - 【確認】要件文「変換・判定・前提検査の生成を形式仕様と照合する」は、二重実装を前提にした書き方である。Lean のまま実行する場合、「照合」という行為は存在せず、代わりに別の事柄が信頼境界になる: Lean のコンパイラと実行環境、Lean から Rust へのデータの受け渡し（直列化）、入力を Lean の値に読み込む処理（アダプター、検査器の結果の取り込み）。項目の limits・trust には既にこの 3 つが書かれている。
-  - 【確認】ゲートなどの参照定義は検査器 `Checkers`（関数を束ねた構造）を引数に取る。Lean のまま実行するには、検査器の結果（カーネル検査、監査、データ検査など入出力を伴うもの）を Lean の関数に値として渡す境界の設計が要る。これは形式仕様に現れておらず、エンジンの設計の未決事項である【解釈を含む: 「設計が要る」は読みである】。
-  - 【確認】形式化状況 `partly` は `gate_iff` が 1 件あることによるだけで、条件は 0 件、分類は D（不足）である。
-- **対応案**:
-  - 案 A（要件を決定に合わせて書き直す）: 要件を「正しさに関わる純粋な計算（変換、判定、検査クエリの生成、報告の内容）は、形式仕様の Lean の定義そのものを実行する。Lean で実行しないものは、理由を記録し、形式仕様と一致することを証明する」とする。条件は 3 つ: (1) 製品が実行する正しさに関わる関数は、Lean の定義そのものか、証明義務が登録された実装かのどちらかである、(2) 登録された証明義務は、証明されるまで未了として報告され、テストやレビューでは了としない（Obligations.lean 冒頭に既にある規則）、(3) Lean のまま実行するときに残る信頼境界（コンパイラと実行環境、直列化、入力の読み込み、描画）を明示する。(1) は形式命題にはならない（製品の構成についての事実で、ビルドの検査か人の確認による）。(2) は証明義務の一覧 `Obligations.catalog` と `ids_unique` が部品としてある。63 件は「不要（Lean を実行）／必要（Rust）」に仕分けし直す。
-  - 案 B（要件を廃止し、方針に吸収する）: REQ-22 を製品要件から外し、CLAUDE.md の設計原則と Obligations.lean・TrustBoundary.lean の記述で扱う。利用者に見える条件ではなく作り方の規則だ、という整理。目的ツリーに結びつかないことと整合する。ただし「実装が仕様どおりである根拠は何か」を要件カタログの上で読めなくなる。
-  - 案 C（現状維持、エンジン設計まで保留）: 要件文は変えず、検証エンジンをどちらで実装するかを決めた時点で見直す。その間、要件文は現行方針と合わないまま残り、63 件が「未証明の義務」として報告され続ける（実際には多くが不要になる見込みであることが読み取れない）。
-  - どの案でも、Rust で実装する部分の証明義務（とくに作用の制限 `OBL-EFFECT-002`）は外さない。Lean のまま実行することは、義務を無くすのではなく、照合の対象を無くすことである点を明記する。
-- **オーナーが判断すべき事項**:
-  1. 検証エンジンの純粋な関数（ゲートの判定、判定の分類、SQL の変換、報告の作成など）も、カタログと同じく Lean の定義のまま実行するか。これが決まらないと、REQ-22 が何を求めるかが定まらない。
-  2. REQ-22 を製品要件として残すか（案 A）、開発の方針として要件から外すか（案 B）。残す場合、目的ツリーのどの目標に結びつけるか（例: G3-4「証明が健全である」の下に「製品が形式仕様どおりに動く」という手段を足す）。
-  3. Lean のまま実行するときに残る信頼（Lean のコンパイラと実行環境、Lean と Rust の間のデータの受け渡し）を、検証なしの信頼境界として受け入れるか、追加の確認手段（例: 同じ入力を独立に再生して比べる）を求めるか。
+**目的との対応**: G1-3「変更の意図を命題として書ける」。**要件文**: 「観測射影・除外理由・版を仕様に明示して固定、無断除外不可」。**条件**: 0 件。**挙がっている定理**: `intentional_change_preserved`・`intentional_change_not_full`。どちらも、(金額, ラベル) の組を返す 2 つの具体的な意味論についての例で、ゲートについての命題ではない【確認 Delta.lean】。
 
-## B. テストの省略、増分更新、外部処理、検証方式
+**要件文の語ごとの候補の意味と、既存の定理**
 
-凡例: 【Lean で確認】= 定理の文・定義を読んで確かめたこと（ビルドや証明の再検査はしていない）。【解釈】= 読んだ内容からの私の解釈。
+| 候補の意味 | 既存の定義・定理 | 足りないもの |
+|---|---|---|
+| (a) 差分・等価性では観測範囲と保存の命題の指定が必須 | `PreservationValid`（`observationScope = some sc ∧ preservationStatement = some st`）、`preservationOk_iff`、`missing_preservation_statement_rejected`【確認】 | 範囲が無い場合の名前つきの拒否定理（定義から直ちに出る）。REQ-39 からの参照 |
+| (b) 保存の命題は、指定した対象・指定した範囲のもの | `PresDefValid`（`pd.target = …∧ pd.scope = sc`）【確認】 | 参照だけ |
+| (c) 証明されるのは、指定した範囲・命題についての目標 | `presVerdict` は `genPresGoal … sc st` を使い、`observeWith_proved` により宣言した目標は生成された目標に等しい。`gate_semantic_sound`、強化中の `gate_real_preservation`【確認】 | 参照だけ |
+| (d) 範囲・命題を変えたら以前の証拠は使えない | 目標が変わるので PROVED にならない（(c) から） | 保存の側には `genGoal_inj` に当たる定理も、再利用の基準（`reusable` は命題の証拠だけ）も無い |
+| (e) 範囲・命題の変更が比較で必ず見える | `TargetDiff.observationScope`・`preservationStatement := differing …`、`differing_none_iff`【確認 Catalog.lean】 | 製品の画面は成果物のページを出していないので、いまは表示されない（§7） |
+| (f) 対象のどの列も「観測する」か「除外する」かが明示されている | 無い。`PresDef` は観測する列の番号だけ。N-4 のとおり、列の番号の妥当性の検査も無く、空の列挙も通る | 構造と条件 |
+| (g) 検証に使った範囲・命題が、保存された要件の版のものと同じ | 無い（N-5） | 構造と条件 |
+| (h) 「版」: 基準の版が特定されている | `c.baselineOf br target = some b`、目標が基準の版を含む。`missing_baseline_rejected`・`baseline_mismatch_rejected`（REQ-36）【確認: PreservationValid。2 定理は名前のみ】 | 参照だけ |
+| (i) 「除外理由」 | 無い | 構造。または docstring に任意で書くと決める |
+| (j) 除外が業務上妥当である | 命題にできない | 人の判断として明示 |
 
-#### REQ-27 とテストの省略・代替（最重要）
+**問題**: 一般的な条件 (a)(b)(c)(h) は既にゲートに在るのに、要件には具体例 2 件しか挙がっていない。「無断除外不可」が (a)〜(g) のどれを指すか決まっていない。N-4・N-5 により、弱い保存の命題（観測する列が少ない、番号が範囲外）でも同じ「合格」になり、その弱さを機械的に示すものが無い。
 
-- **分類**（論点ごと）
-  - 論点 1「形式証明があればテストを省略できる」が独立した要件になっていない: **1 要件そのものの不足**
-  - 論点 2 省略の条件のうち 2 件の定理（`unresolved_test_not_omittable`、`foreign_test_not_omittable`）がどの要件にも挙がっていない: **6 既存の定理への参照不足**
-  - 論点 3 要件文「テストによる代替は形式証明済みにはしない」（性質 a）を、REQ-27 の条件が述べていない（逆向きの定理を挙げている）: **7 自然言語の説明と命題の不一致**（性質 a 自体は既存の定義・定理で表されている → 6 でもある。下記）
-  - 論点 4 要件文の「組織の品質ゲート」: **3 現行方針との矛盾**
-  - 論点 5 差分・等価性の方式では、引き継がれた（変更の無い）要件を根拠にテストを省略できない: **4 具体的な条件の不足**（人の判断が要る）
-  - 論点 6 `testOmittable_sound` の結論が「ある実行文脈で」止まり: **5 形式命題の不足・弱さ**
-  - 論点 7 テストの意味の登録（`testDef`）と含意の証明書の検査（`impliesTest`）: **8 明示すべき外部信頼境界**
-  - 論点 8 REQ-27 の残り（報告の分離）が REQ-16 と重なる: **2 不要または重複した要件**
-- **現行の目的・目標**: P（品質を維持しながら工数を削減）→ G4（不要なテストと再証明を減らせる）→ **G4-3「テストを証明で置き換える」**。G4-3 に結びつく要件は REQ-27 だけ【Lean で確認: Purposes.lean】。
-- **現行の要件**: 「形式証明結果と実データの前提確認結果と組織の品質ゲートを別個に報告する。テストによる代替は形式証明済みにはしない」（docs/requirements.md）。題名は「証明結果・データ検査・品質ゲートを別々に報告する」、分類は「報告と CI 判定」。なお、省略の条件に当たる文は requirements.md の「信頼境界の整理」に 1 文だけある（「省略対象のテストが検証する性質を承認済み命題が含意し、証拠と適用条件が一致する場合に限り、そのテストを代替可能とする」。要件 ID は無い）。
-- **現行の条件**（REQ-27 の guarantees）
-  - 明示された前提は、すべて、報告のデータ検査の行に現れる
-  - 省略を提案されたテストは、すべて報告され、省略可能と表示されるのは、省略の判定が認めたものだけである
-  - リリース判定を通過していなければ、テストを省略可能としない
-  - 実行の失敗でも不合格になるテストは、事後条件の証明だけでは省略可能としない
-  - 省略可能と判定されたテストの性質は、確認済みの前提を満たす入力に対する、すべての成功出力で成り立つ
-- **現行の形式命題**【Lean で確認】
-  - 定義 `testOmittable c rr t`: リリース判定 `releaseGate c rr` が真、かつ `c.testDef t.property = some (target, failsOnError)`（未登録なら偽）、かつ target が要求の対象テーブル、かつ必須命題の中に「id がテストの指す要件、種類が事後条件、`c.impliesTest (その命題の明示前提) 命題 テスト` が真」のものがある、かつ（failsOnError なら）同じ要件 id の正常終了の命題が必須命題にある。
-  - `no_omission_without_release`: `releaseGate c rr = false` なら省略不可。仮定なし。
-  - `unresolved_test_not_omittable`: `c.testDef t.property = none`（意味が登録されていない）なら省略不可。仮定なし。
-  - `foreign_test_not_omittable`: 登録された対象テーブルが要求の対象と違えば省略不可。仮定なし。
-  - `no_omission_without_success`: 登録上「実行の失敗でも不合格」のテストで、同じ要件の正常終了の命題が必須命題に 1 つも無ければ省略不可。
-  - `testOmittable_sound`: 検査器が健全（`CheckersSound σ c`）で省略可能なら、テストの意味 T が存在し、対象テーブルのテストとして登録されており、ある必須命題 p（テストの指す要件）について (i) p の明示前提を満たす入力のすべての成功出力で T が成り立つ、(ii) その前提は充足可能、(iii) 各前提は snapshot 上で「ある実行文脈で」成り立つ、(iv) failsOnError なら正常終了の命題 q があり、両方の前提を満たす入力のすべての結果でテストが合格する。出力は形式意味論 `versionSem` のもの。
-  - `replacement_sound_partial` / `replacement_sound_total`（TestReplacement.lean）: 抽象モデル。契約がテストの性質を含意し（`ImpliesTest`）、部分正当性（total はさらに正常終了）が成り立ち、入力が許容されるなら、成功出力で T（total は全結果で合格）。入力が許容されることは仮定（＝前提が実データで確認されていること）。同ファイルの反例 2 件（前提を満たさない実データではテストが証明の見逃す不具合を見つける／含意しない事後条件は代替にならない）は `example` で、名前が無く索引から引けない。
-  - `omissionBlockers_eq_nil_iff`: 省略を妨げる理由の一覧（リリース判定未通過・未登録・別テーブル・含意なし・正常終了なし）が空 ⇔ 省略可能。
-  - `mkReport_tests`: 報告のテストの行は提案されたテストと 1 対 1、`omittable` は `testOmittable` の値そのもの、残すテストの一覧 ＝ 提案されたうち省略不可のもの全部。
-  - `mkReport_assumptions`: 報告の前提の行 ＝ 明示された前提の全部（テストの有無に依らない）。
-- **問題点**
-  1. 【Lean で確認】製品の中心目的（テスト工程の削減）を支える定理 7 件は TestOmission/TestReplacement にそろっているが、要件としては REQ-27（報告）の条件 3 件として現れるだけである。`unresolved_test_not_omittable` と `foreign_test_not_omittable` を挙げているのは、レビュー指摘の項目 F1-RV-03 だけで、どの要件も挙げていない。
-  2. 【Lean で確認】性質 (a)「テストの合格を形式証明として扱わない」は、定理 1 件ではなく構造で成り立っている: 証拠の種類 `Artifact` に「テスト」は無い（proof / counterexample / timeout / exhausted / unsupported / toolFailure）。`Request`・`ReleaseRequest` にテスト結果の欄は無く、テスト（`List TestSpec`）は `mkReport` と `testOmittable` の入力でしかない。関連する既存定理: `classify_proved_iff`（PROVED ⇔ 目標一致・カーネルと監査が合格・前提が明示の範囲内・充足可能性の証拠ありの proof 観測。索引では RV-03 のみ）、`mkReport_proved_sound`（報告で「証明済み」の行は生成された目標が真。REQ-16）、`mkReport_decision`・`mkReport_proofGate`・`mkReport_releaseGate`（報告の判定はどの `tests` についてもゲートの判定に等しい＝テストの一覧に依らない。REQ-16）。同じ向きの命題が製品実装については `Sql.SupportRecord.not_shown_without_proof`（形式証明でない保証の実装は対応済みと表示しない。REQ-33）にある。REQ-27 はこれらを 1 件も挙げていない。
-  3. 【Lean で確認】`testOmittable` が探す命題は `rr.proof.spec.propositions`（その要求の必須命題）だけである。`ModeReq` により、差分方式では必須命題は追加・変更分だけ、等価性方式では空である。したがって、等価性方式ではテストは 1 件も省略可能にならず、差分方式では変更の無い（引き継がれた）要件が含意するテストは省略可能にならない。引き継ぎの健全性（`inherited_sound`）は別にあるが、テストの省略とはつながっていない。【解釈】安全側の制限であり誤りではないが、G4-2（影響範囲だけ検証）と G4-3（テストの置換）を同時に使う場面で効果が出ない。意図した制限かどうかはどこにも書かれていない。
-  4. 【Lean で確認】`testOmittable_sound` は内部で `releaseGate_semantic_sound`（文脈依存の前提は依頼と同じ文脈で確認済み、まで述べる）を使うが、結論では文脈の一致を捨てている（`∃ ctx, σ.holdsOn …` のみ）。同種の `inherited_sound` は文脈の一致まで結論に持つ。【解釈】追加の仮定なしで結論を強められる見込み（未検証）。
-  5. 【Lean で確認】「含意の証明書が無ければ省略不可」だけは、他の 4 条件と違って名前のついた拒否定理が無い。ただし `omissionBlockers_eq_nil_iff`（必要十分）と `testOmittable_sound` の結論（p の存在）が同じ内容を述べているので、不足ではない。
-  6. 【Lean で確認】省略の判定は `testDef`（テストの意味・対象・失敗時の扱いの登録）と `impliesTest`（含意の証明書の検査）に全面的に依る。`CheckersSound` はこの 2 つの健全性を仮定として置く。テストの `requirement`（どの要件が含意するか）は呼び出し側の申告だが、含意は検査器が確かめるので、誤った申告は省略不可になるだけである。【解釈】登録された意味が実際のテスト実装（dbt/Dataform のテスト SQL）と一致することは、形式仕様の外にある。
-  7. 定理が述べるのは形式意味論上の出力である。実際の BigQuery の実行への移行（エンジン適合）と、検査した snapshot が実際の入力であること（`holdsOn snapshot` と `asDenote … db` の結びつき）は、この定理の結論には無い【Lean で確認】。REQ-27 の limits/trust には既に書かれている。
-  8. 「形式証明で代替できない検査を報告する」（オーナー決定 2026-12-10）は、「省略を提案されたテストのうち省略不可のもの」（`mkReport_tests` の remainingTests）と「未確認の前提」（定義 `Report.openAssumptions`、命題なし）としてだけ表れている。提案されなかったテストは対象外【Lean で確認】。
-- **対応案**
+**選択肢**
 
-  **案 A（推奨の叩き台）: テストの省略を独立した中核要件にする。新しい定理は不要。**
-  - 目的: P のまま（品質を維持しながら工数を削減）。
-  - 目標: G4-3「テストを証明で置き換える」。
-  - 手段: 既存のテストが確かめる性質を、証明済みの要件が含意することを機械的に確かめ、前提が実データで確認されている場合に限り、そのテストを「省略可能」と判定して報告する。実際に外すかどうかは Flowtract の外で決める。
-  - 要件（新規、ID はオーナーが採番）: 「既存のテストを省略可能と判定するのは、そのテストが確かめる性質が、証明と前提の確認によって既に保証されている場合に限る。それ以外のテストは、理由とともに、残すテストとして報告する」。
-  - 条件と既存の定理:
+- **A（既存の定理を条件として挙げる。定理は足さない）**: 条件を (a)(b)(c)(h) とし、上の定理を挙げる。「除外理由」は Lean の docstring に任意で書くものとする。(f)(g) は「保証しないこと」と信頼境界に書く。具体例 2 件は補助のまま。結果: いま成り立っていることは正確に読める。弱い保存の命題の問題は残る。
+- **B（A ＋ 除外を Lean のデータとして明示させる）**: `PresDef` に除外する列の列挙を持たせ、ゲートに「観測する列と除外する列で、対象のスキーマの全列がちょうど覆われる（番号は妥当）」を加える。除外理由は docstring。結果: 「無断除外不可」が (f) として定まり、画面は「比べない列」を Lean から機械的に示せる。**合格条件を強める変更**（安全側）で、定義とゲート条件の追加が要る。
+- **C（A ＋ 保存された版との一致）**: 保存の命題・観測範囲・保存の前提を、保存された要件の版に含め、ゲートが一致を求める（命題の集合と同じ扱い）。**合格条件を強める変更**。REQ-04 の「保存されたものと一致しない要件は受け付けない」を保存の側にも及ぼす。
 
-    | 条件（満たすべきこと） | 直接述べる既存の定理 | 現在の引用元 |
-    |---|---|---|
-    | C1 リリース判定（証明 ＋ 全前提の実データ確認）を通過していなければ省略可能としない | `no_omission_without_release` | REQ-27 |
-    | C2 意味が登録されていないテストは省略可能としない | `unresolved_test_not_omittable` | 要件からの引用なし |
-    | C3 別のテーブルのテストは省略可能としない | `foreign_test_not_omittable` | 要件からの引用なし |
-    | C4 証明済みの事後条件が、その命題の明示前提のもとでテストの性質を含意すると確かめられていなければ省略可能としない | `omissionBlockers_eq_nil_iff`（必要十分）、`testOmittable_sound`（p の存在） | REQ-27（補助扱い） |
-    | C5 実行の失敗でも不合格になるテストは、同じ要件の正常終了の命題が無ければ省略可能としない | `no_omission_without_success` | REQ-27 |
-    | C6 省略可能と判定されたテストの性質は、確認済みで充足可能な前提を満たす入力の、すべての成功出力（C5 の場合はすべての結果）で成り立つ | `testOmittable_sound`、補助 `replacement_sound_partial`・`replacement_sound_total` | REQ-27 |
-    | C7 提案されたテストはすべて報告され、省略可能と表示されるのは判定が認めたものだけ。残すテストは理由つき | `mkReport_tests` | REQ-27、REQ-16 |
-    | C8 テストを省略可能としても、前提のデータ検査は報告から減らない | `mkReport_assumptions` | REQ-27、REQ-16 |
+**推奨: A をすぐに、B を「無断除外不可」の意味として採る。C は REQ-04 の整理（§1）と同じ原則なので併せて判断する。** 理由: 要件が無い資産の等価性検証（§6）では、保存の命題が実質的に唯一の要件になる。その強さ（何を比べ、何を比べないか）を Lean に不慣れな人がレビューできる最小の単位が、除外の明示である。B・C は合格条件の変更なのでオーナーの決定が要る。
 
-  - 本当に不足しているもの: 安全性の命題としては無い（C1〜C8 は既存の定理で足りる）。残るのは人の判断が要る 3 点: (i) 問題点 3（差分・等価性の方式で、引き継がれた要件を根拠に省略を認めるか。認めるなら「引き継ぎ済みと判定された事後条件が含意するテストも省略可能」という新しい条件と命題が要る。認めないなら scope に制限として明記するだけ）、(ii) 問題点 4（C6 の結論に「文脈依存の前提は依頼と同じ文脈で確認済み」を加える。命題の強化であり、弱めない）、(iii) 問題点 6 の信頼境界を trust に明記（誰がテストの意味を登録し、誰が含意の証明書を作るか。外部 AI が作り、検査器が検査する、という AI 境界の方針との対応）。
-  - この要件の「保証しないこと」: 省略可能と表示されたテストを実際に外す決定。登録されたテストの意味と実装の一致。snapshot が本番入力を代表すること。工数がどれだけ減るか（未測定の仮説）。
+**オーナーへの問い**: 「無断で除外できない」は (a)〜(g) のどれを指すか（推奨は (a)(c)(f)(g)）。「除外理由」は docstring に任意で書くものでよいか。目的は G1-3 のままでよいか、G4-2（保存の証明）にも結びつけるか。
 
-  **性質 (a) と (b) の分け方**
-  - (b)「形式証明があればテストを省略できる」= 上の新要件。
-  - (a)「テストの合格を形式証明として扱わない」= 別の性質。既存の定義と定理で表されている（問題点 2）。案 a-1: REQ-27 に残し、条件を「証明済みと判定・表示されるのは、検査を通った証明の証拠がある命題だけ。テストの結果は判定の入力にならない」として `classify_proved_iff`、`mkReport_proved_sound`、`mkReport_decision` を引用する（新定理なし）。案 a-2: REQ-12（判定の分類）または REQ-16（検証報告）の条件として移す。案 a-3: 「報告の証明の行と判定は、与えたテストの一覧に依らない」を、例について既にある `mkReport_examples_independent` と同じ形の 1 命題として追加する（既存の `mkReport_proofGate` 等から自明に従うので、必須ではない）。
+---
 
-  **REQ-27 に残るもの**
-  - 案 A-1: REQ-27 を「証明結果と、前提のデータ検査を、別の事実として報告する。テストの結果は証明に数えない」に絞る。条件は C8（`mkReport_assumptions`）と性質 (a)。題名・要件文から「組織の品質ゲート」を削る（論点 4）。
-  - 案 A-2: REQ-27 を廃止し、C8 と性質 (a) を REQ-16 に、省略を新要件に移す（REQ-16 は既に `mkReport_assumptions`・`mkReport_tests` を条件に持つので、報告の分離は重複している）。目的ツリーでは G4-3 → 新要件、G5-1 → REQ-16。
+## 6. REQ-40（段階的な導入。とくに要件が無い資産の等価性検証）
 
-  **案 B: 要件は増やさず、REQ-27 の題名・要件文を「テストの省略の条件」に書き換える。** 報告の分離は REQ-16 に任せる。ID が変わらない利点があるが、要件文の意味が入れ替わるので、Git の差分では「REQ-27 の変更」としてしか見えない。
+**目的との対応**: G4-2「変更の影響範囲だけを検証する」。**要件文**: 「旧業務要件の全面再定義不要、保存と正しさを区別」。v0.4 追加方針:「現行挙動から自動的に仕様を承認しない。既存要件が不足する場合は差分検証を併用する。既存の不具合を正しいとみなさない」。**条件**（4 件）: `coverage_transfer`、`inherited_sound`、`unconfirmed_not_inherited`、`full_inherits_nothing`。補助: `delta_not_full`、`preservation_without_baseline_proof`（具体例）。
 
-  **案 C: 現状維持で、C2・C3 の 2 定理を REQ-27 に追加引用するだけ。** 最小だが、中心目的が「報告」の要件の中に埋もれたままになる。
-- **オーナーが判断すべき事項**
-  1. 「テストを省略可能と判定する条件」を独立した要件にするか（案 A）、REQ-27 を書き換えるか（案 B）。独立させる場合、REQ-27 は絞って残すか（A-1）、REQ-16 に吸収して廃止するか（A-2）。
-  2. 省略を認める条件は C1〜C6 でよいか。特に「証明が通っただけでは足りず、すべての前提が実データで確認されたリリース判定の通過が要る」「テストの意味は登録が必須」を要件として認めるか。
-  3. 差分・等価性の方式で検証した場合、変更の無い（引き継がれた）要件が含意するテストも省略可能にしたいか（現在はできない。安全側）。
+**まず、2 つの事柄を分ける**
 
-#### REQ-32 状態遷移（全量再計算と増分更新）
+| | 既存の挙動の保存 | 既存の挙動が業務上正しい |
+|---|---|---|
+| 何を述べるか | 前提を満たすどの入力についても、基準の版と新しい版で、観測される結果の集合が同じ（`Preserves`）【確認 Delta.lean】 | 業務が求める性質（人が正しいと判断した Lean の命題）が、その版で成り立つ |
+| 何に相対的か | 基準の版、観測する列、保存の前提 | 要件の命題とその前提 |
+| だれが決めるか | 証明（機械） | 命題が正しい要件かは人。成り立つかは証明 |
+| 基準に不具合があると | 不具合もそのまま保存される（`baseline_bug`: 保存は成り立ち、要件は成り立たない）【確認】 | 成り立たない |
+| 仕様での橋渡し | 基準の版で**証明済み**の要件だけが、保存を通じて新しい版に移る（`coverage_transfer`: 基準での証明・前提の包含・観測範囲への依存の 3 つが要る）【確認】 | — |
 
-- **分類**
-  - 増分更新の意味論が無い: **10 後続フェーズで対応予定の未実装事項**（ただし「対応する」と決めているかは人の判断。下記）
-  - 題名・要件文（増分更新を表現する）と形式仕様（増分更新は拒否）: **7 自然言語の説明と命題の不一致**
-  - 要件文の後半（非決定性・すべての成功結果・正常終了は別要件）は定義で表され、定理は他要件にある: **6 既存の定理への参照不足**
-  - 条件が 1 件も無い: **4 具体的な条件の不足**
-- **現行の目的・目標**: G3（形式的に検証できる）→ G3-2「SQL の意味を保って変換する」。
-- **現行の要件**: 「状態遷移意味論は全量再計算と増分更新を表現する。非決定的処理は許容結果の関係として表現し、正常終了時要件はすべての許容成功結果について成立する必要がある。正常終了保証は失敗・発散も排除する別要件とする」（requirements.md、追加受入条件案）。
-- **現行の条件**: 条件なし（guarantees は空）。
-- **現行の形式命題**【Lean で確認】
-  - `Pipeline.exactDag_run`: レジストリが整合（節の仮定 `hg`）で、パイプラインが厳密に扱える範囲（`exactDag = true`）にあり、入力がカタログに適合するなら、全量再計算のモデル `RunDag` は必ず成功の結果を 1 つ持つ。
-  - `Pipeline.exactDag_det`: 同じ条件で、行の順序を除いて等しい 2 つの入力からのどの実行も成功し、結果は行の順序を除いて等しい。
-  - `Sql.FnSem.deterministic_unique`: 決定的と分類された関数の結果は、実行文脈に依らず 1 つ。
-  - `Sql.Examples.conn_absorbs_error`: AND/OR で片方が結果を決め、もう片方がエラーのとき、決まった値とエラーの両方が許される結果（具体的な構文についての命題）。
-  - 関連する定義: `RunDag`（ノードを順に実行し、テーブルの状態を更新。成功・失敗・発散）、`FnSem.rel`（非決定的な関数は許される結果の関係）、`PartialCorrect`（すべての成功結果で事後条件）、`TotalSuccess`（成功結果があり、失敗・発散が無い）。
-  - 関連する他要件の定理: `unsupported_kind_rejected`（incremental・operation のノードが閉包にあれば健全なゲートは通さない。REQ-26）、`partialCorrect_of_noSuccess`・`goalKind_inj`（REQ-23）。依存の検査では incremental の自己参照を「状態の参照」として受け入れる（`Dependency.checkClosure_refs`）が、実行の意味論は無い。
-- **問題点**
-  1. 【Lean で確認】増分更新（前回の状態に依存する実行）の意味論は定義されていない。`supportedKind` は table と view だけを認め、incremental はゲートで拒否される。したがって題名の半分は「表現する」ではなく「拒否する」で実現されている。fail-closed なので安全性の問題ではない。
-  2. 【Lean で確認】要件文の 3 つの文のうち、(i)「非決定性は許容結果の関係」は意味論の型（`Semantics`、`FnSem.rel`、`RunDag`）がそうなっているという定義上の事実、(ii)「すべての許容成功結果で成立」は `PartialCorrect` の定義の形、(iii)「正常終了は別要件」は `TotalSuccess` と REQ-23 の定理。いずれも REQ-32 の条件として挙げられる定理ではない。
-  3. 【解釈】挙がっている 4 定理はモデルの性質（厳密な範囲では必ず成功し結果が一意）で、要件文に対応する文が無い。`exactDag_run` は「実環境で失敗しない」と読み違えやすい（モデル内の事実であり、差分・等価性の保存証明で使う補助。G0-4 に挙がる）。
-- **対応案**
-  - 案 A（要件を現状に合わせて絞る）: 題名・要件を「パイプラインの実行の意味論は、全量再計算を、許される結果の関係として表す。増分更新は意味論を持たず、未対応として拒否する」にする。条件は (1)「incremental・operation のノードを含む閉包はゲートを通さない」（`unsupported_kind_rejected` を引用）、(2)「非決定的な処理では、許されるすべての結果を意味論が含む」（`conn_absorbs_error` を例として引用。一般命題は無い）。要件文の (ii)(iii) は REQ-23 に任せ、REQ-32 からは参照だけにする。`exactDag_run`・`exactDag_det` は REQ-38（保存証明）の補助へ移すか、補助のまま残す。新定理なし。
-  - 案 B（要件は維持し、未実装を明示）: 要件文は変えず、status を「増分更新は未形式化（後続フェーズ）」と明記し、条件は案 A の (1) だけを現在の条件として置く。増分更新に対応する時点で、状態を入力に含む意味論と「増分更新の結果が全量再計算と一致する」等の条件を別途決める（その条件自体が人の判断事項）。
-  - 案 C（REQ-32 を廃止して吸収）: 非決定性・成功結果の扱いは REQ-23、増分更新の拒否は REQ-26・REQ-31、意味論の対応範囲は REQ-33 に既にあるので、REQ-32 を独立要件としては持たない。増分更新への対応は、対応すると決めた時点で新しい要件として起こす。
-- **オーナーが判断すべき事項**
-  1. 増分更新（incremental）への対応は、製品の要件として今も持つか（案 B）、対応を決めるまで要件から外して「拒否する」だけを要件にするか（案 A・C）。
-  2. 増分更新に対応する場合、何を保証したいか（例: 増分更新の結果が全量再計算の結果と一致すること／増分更新そのものの事後条件）。これは形式化の前に人が決める必要がある。
+等価性の合格は左の列だけを述べる。右の列については何も述べない。
 
-#### REQ-34 外部処理の契約
+**いまの仕様が許していること**【確認 Gate.lean の `gate`・`ModeReq`・`PreservationValid`・`ConformanceValid`・`ReleaseValid`】
 
-- **分類**
-  - 「外部処理」「契約」の概念が形式仕様に無く、条件も無い: **1 要件そのものの不足**（要件文が何を対象にするか定まっていない）
-  - 現在の動作（一律に拒否）と挙がっている定理は REQ-07・REQ-31 と同じ: **2 不要または重複した要件**
-  - 契約を使う証明を扱うかどうか: **10 後続フェーズで対応予定の未実装事項**（扱うと決めた場合）
-  - 外部処理が契約どおりに動くこと: **8 明示すべき外部信頼境界**
-- **現行の目的・目標**: G3 → G3-3「対応していないものは拒否する」。契約そのものに対応する目標は無い（対応なし）。
-- **現行の要件**: 「外部処理の契約を使う証明は、契約を明示し根拠のない仮定で無条件合格にしない」（requirements.md、追加受入条件案）。
-- **現行の条件**: 条件なし（guarantees は空）。
-- **現行の形式命題**【Lean で確認】
-  - `Sql.lowerQ_sound`: 変換に成功したクエリは、変換前後で許される結果が同じ（REQ-07 と共有）。
-  - `Sql.lowerE_supported`: 変換に成功した式の関数呼び出しは、すべてレジストリに使用可能な定義を持つ。
-  - `supportOk_iff`: 検査関数 `supportOk` ⇔ 検証中の版と（あれば）基準の版の閉包が `supported`（解決でき、変換でき、型が合う）。
-  - `unsupported_closure_rejected`: 閉包が `supported` でない要求は、健全なゲートを通らない（方式・証拠に依らない）。
-  - 関連: `srcSem` は意味の無い構文に「どの結果も許す」という過大近似を与え、変換とゲートがそれを拒否する（Source.lean の docstring）。`unsupported_kind_rejected`（operation ノードは拒否。REQ-26）。
-- **問題点**
-  1. 【Lean で確認】UDF・リモート関数・外部テーブル・operation などを「外部処理」として表す定義も、「契約」を表す定義も無い（formal/Flowtract 全体を検索して該当なし）。現在の仕様は、意味の定義が無い呼び出しを含む閉包を一律に拒否する。
-  2. 【解釈】要件文の後半「根拠のない仮定で無条件合格にしない」は、現在は「仮定を置く手段が無いので合格しない」という形で、より強く成り立っている。前半「契約を明示して証明に使う」は、実現されていない機能である。
-  3. 【解釈】契約に近い既存の仕組みは 2 つある: (a) 外部ソースの中身についての仮定は「明示された前提」として書き、データ検査で確かめる（REQ-09・REQ-10、`conformance`）。(b) 関数レジストリの項目（非決定的な関数は `FnSem.rel`）は、組み込み関数の「契約」に当たり、整合性の義務（G0-1）がある。どちらも要件文の「外部処理の契約」とは結びつけられていない。
-  4. 4 件の定理はすべて他要件と共有で、この要件に固有の命題は無い【Lean で確認】。
-- **対応案**
-  - 案 A（現状を要件にする）: 要件を「形式的な意味の定義を持たない処理（UDF、リモート関数、operation など）を含むパイプラインは、仮定を置いて証明することを認めず、未対応として拒否する」に改める。条件は「意味の定義の無い呼び出しを含む閉包はゲートを通さない」（`unsupported_closure_rejected`、REQ-31 の `unsupported_call_rejected`）と「operation ノードは通さない」（`unsupported_kind_rejected`）。新定理なし。REQ-31 との重複は残るので、参照だけにしてもよい。
-  - 案 B（REQ-34 を廃止し REQ-31 に吸収）: 現在の内容は REQ-31（対応可否の判定と拒否）と同じなので、独立要件として持たない。契約を使う証明に対応すると決めた時点で、新しい要件として起こす。
-  - 案 C（契約を扱う要件として維持し、未実装を明示）: 要件文は維持。条件を人が先に決める必要がある。候補（言葉で）: 「契約は要件の前提として明示され、報告に必ず現れる」「契約を使った証明は、契約なしの証明と区別して報告される」「契約に根拠（検査またはレビューの記録）が無ければ、リリース判定を通さない」「契約は外部処理の識別子と版に結びつく」。いずれも新しい定義と命題が要る。外部処理が契約どおりに動くことは、形式証明の外（信頼境界）に残る。
-- **オーナーが判断すべき事項**
-  1. 「外部処理」とは何を指すか（UDF、リモート関数、外部テーブル、operation、ストアドプロシージャ等のどれか）。
-  2. 外部処理を含むパイプラインは、当面「拒否する」でよいか（案 A・B）、それとも契約を明示して証明に使えるようにすることを要件として持ち続けるか（案 C）。
-  3. 案 C の場合、契約の「根拠」として何を認めるか（データ検査、テスト、人のレビュー記録のどれを、どう報告上区別するか）。
+- 等価性方式は必須命題が空であることを求め（`ModeReq`）、ゲートの「空でない」は全要件方式にだけ効く（`nonempty : propositions ≠ [] ∨ mode ≠ .full`）。保存された要件の版の `entries` が空であることを禁じる条件は無い。したがって**要件が 1 件も無い対象の等価性の依頼は、定義の上では通りうる**。基準の要件の版と現在の要件の版は同じ内容でなければならない（同じ版でもよい）。
+- それでも要るもの: ①要件の版の登録（空でも）、②基準の実装の版の登録（`baselineOf`）、③ Lean で書いた保存の命題と観測範囲、④保存の前提（新旧両方のカタログへの適合を含意すると認定されたものを含む）、⑤新旧の閉包が table / view だけで、対応範囲内かつ厳密に扱える範囲、⑥ PROVED の保存の証拠が 1 つ以上、反証・矛盾なし、⑦リリースでは共通の前提と保存の前提のすべてが snapshot で確認済み。
+- 得られる結論: 生成された保存の証明目標が成り立つ（`gate_semantic_sound`）。形式意味論に適合する実行にも移る（`gate_real_preservation`）。それだけである。引き継ぎの一覧は登録された要件しか含まないので、要件が無ければ空である【確認 `inheritanceReport`】。
 
-#### REQ-35 全要件・差分・等価性の 3 つの検証方式
+**示されていないこと・制約**
 
-- **分類**
-  - 差分方式は共通の前提が基準と同じであることを求める（要件文に無い制限）: **4 具体的な条件の不足**（制限自体は形式仕様にあり、条件として明示されていない。意図の確認は人の判断）
-  - 受入条件「方式と保証範囲を区別して報告」を述べる定理をこの要件が挙げていない: **6 既存の定理への参照不足**
-  - `modeReqOk_iff` が「検査関数と条件の一致」で、要件の言葉で読めない／docstring なし 3 件: **7 自然言語の説明と命題の不一致**（読みやすさ）
-  - status が .complete: 上の 2 点が決まるまで強すぎる（6 に付随）
-- **現行の目的・目標**: G4 → G4-2「変更の影響範囲だけを検証する」。
-- **現行の要件**: 「全要件・差分・等価性の 3 検証方式。方式と保証範囲を区別して報告」（requirements.md v0.4、差分検証の必須方針として合意済み）。
-- **現行の条件**
-  - 方式ごとに、検証する命題の集合が決まっている
-  - 差分・等価性では、保存の証明に必要なものがそろっていなければ通過させない
-  - ゲートを通過したなら、求められた命題の証明目標が成り立ち、差分・等価性では保存の証明目標も成り立つ
-- **現行の形式命題**【Lean で確認】
-  - 定義 `ModeReq c r head`: 全要件 → 必須命題の集合 ＝ 現在の要件の集合。差分 → 基準の要件の版が指定・登録されていて、**基準の共通前提 ＝ 現在の共通前提**、かつ必須命題の集合 ＝ `deltaEntries`（現在の命題のうち、基準にそのままの形では無いもの）。等価性 → 基準の要件の版として登録されたものが現在の要件そのもの、かつ必須命題は空。
-  - `modeReqOk_iff`: 検査関数 `modeReqOk` が真 ⇔ `ModeReq`。
-  - `missing_preservation_statement_rejected`: 全要件以外の方式で、保存の命題が指定されていなければ健全なゲートは通さない。
-  - `missing_preservation_rejected`: 全要件以外の方式で、保存の証拠が 1 つも無ければ通さない。
-  - `invalid_preservation_rejected`: 特定された基準・観測範囲・保存の命題について、反証された、または前提が矛盾すると示された保存の証拠があれば通さない。
-  - `gate_semantic_sound`: 検査器が健全で、健全なゲートを通過したなら、各必須命題の生成された証明目標がその明示前提のもとで真、前提は充足可能。全要件以外では、基準・観測範囲・保存の命題について生成された保存の証明目標も真、保存の前提は充足可能。
-  - 補助: `preservationOk_iff`（保存の検査関数 ⇔ 条件 `PreservationValid`: 基準の版が登録どおり、基準の閉包も検査済み、観測範囲と保存の命題が定義済み、厳密な範囲、証拠が証明済みで矛盾なし）、`gate_real_preservation`（保存の実エンジンへの移行。REQ-38 と共有）。
-- **問題点**
-  1. 【Lean で確認】差分方式の条件 `base.commonAssumptions = head.commonAssumptions`: 共通の前提を 1 つでも追加・削除・変更すると、差分方式ではゲートを通らない（全要件方式が要る）。これを独立に述べる拒否定理は無く、要件文にも条件の題名にも無い（条件 1 の about に括弧書きで触れるだけ）。
-  2. 【Lean で確認＋解釈】この制限には安全上の理由がある。各命題の証明目標は「共通の前提 ＋ その命題の局所前提」（`statedFor`）のもとで立てられる。一方 `PropSpec`（id・種類・命題・局所前提）は共通の前提を含まないので、共通の前提が変わっても、命題は `deltaEntries` に「変更」として現れない。制限が無ければ、前提が変わったのに再検証されない命題が、差分検証を黙って通ることになる。つまり制限は過剰ではなく、外すと安全性が弱まる。緩めるなら「共通の前提が変わったら、全命題を差分の対象にする」等の別の条件が必要で、それは実質的に全要件方式である。
-  3. 【Lean で確認】受入条件「方式と保証範囲を区別して報告」: 報告は方式を持つ（`Report.mode := r.spec.mode`）が、それを述べる定理をこの要件は挙げていない。保証範囲の区別に当たる既存の定理は他要件にある: 追加・変更分と保存の結果を別々に報告（REQ-41）、引き継ぎの報告（`mkReport_inheritance`、`inheritanceReport_complete`、REQ-40）、各観点（`mkReport_aspects`、REQ-16）。
-  4. 【Lean で確認】等価性方式は、基準の要件の版と現在の要件の版が両方登録され、内容が同一であることを求める。要件が 1 つも無い資産（REQ-40 の想定）でも、空の要件集合を 2 つの版として登録する必要がある。
-  5. 【解釈】条件 1 を直接述べる命題が `modeReqOk_iff`（検査関数と条件の一致）で、読み手が方式ごとの義務を読むには `ModeReq` の定義を読む必要がある。方式ごとの読みやすい帰結は既にある: `gate_full_complete`（全要件方式で通過 → 現在の全命題が必須命題に含まれる。REQ-24）、`gate_delta_complete`（差分方式で通過 → 追加・変更された命題はすべて必須命題に含まれる。REQ-37 等）。REQ-35 はこれらを挙げていない。
-- **対応案**
-  - 案 A（制限を条件として明示。新定理なし）: 条件を追加「差分方式を使えるのは、共通の前提が基準と同じ場合に限る。共通の前提を変える変更は、全要件方式で検証する」。直接述べる命題として `modeReqOk_iff`（`ModeReq` の差分の節）を引用し、理由（問題点 2）を about と scope に書く。あわせて条件 1 に `gate_full_complete`・`gate_delta_complete` を引用して読みやすくする。
-  - 案 B（制限を独立した拒否命題にする）: 案 A に加え、他の拒否定理と同じ形の命題を 1 件追加する。言葉では「差分方式で、基準の共通前提と現在の共通前提が違う要求は、健全なゲートを通らない」。`ModeReq` から直ちに従うので証明上の新規性は無いが、制限が「拒否」として索引と報告の文言に現れる。
-  - 案 C（制限を緩める方向を検討する）: 共通の前提の変更を差分方式で扱えるようにする。この場合、「共通の前提が変わったら、その前提のもとで立つ全命題を再検証の対象に含める」ことを条件にしなければ安全性が弱まる（問題点 2）。効果は全要件方式とほぼ同じなので、利点は小さい。安全性を弱める形（前提の変更を無視する）は提案しない。
-  - 報告について（独立の選択）: 案 R1 = 受入条件「方式と保証範囲を区別して報告」を REQ-41・REQ-16・REQ-40 への参照とし、REQ-35 は「方式ごとのゲートの条件」に絞る（要件文の見直し）。案 R2 = REQ-35 に条件「報告は方式を示し、方式ごとに検証した範囲（必須命題、保存、引き継ぎ）を別々に示す」を加え、既存の `mkReport_inheritance`・`mkReport_aspects` 等を引用する。「報告の方式 ＝ 要求の方式」は現在は定義（`mkReport`）そのもので、命題としては無い。
-- **オーナーが判断すべき事項**
-  1. 「共通の前提を変える変更は差分検証では通らず、全要件の検証が要る」という制限を、要件の条件として認めるか（認めるなら案 A か B。制限の理由は、前提が変わった命題を再検証せずに通さないため）。
-  2. 「方式と保証範囲を区別して報告する」は REQ-35 の条件として持つか、報告の要件（REQ-16・REQ-41）に任せるか。
-  3. 要件が 1 つも無い資産の等価性検証でも、空の要件集合を基準と現在の両方に登録させる、という現在の形でよいか。
+1. **充足可能性**: 等価性の依頼がゲートを通りうることを示す定理が無い。`Examples.gates_satisfiable` は全要件と差分の 2 つだけ【確認 Fixtures.lean】。要件が空の例も無い。「定義の上で塞がれていない」は読みであって、機械的には確かめられていない。
+2. **N-6: 等価性だけの段階ではテストは省略可能にならない。** 工数の効果は「リファクタリングのたびの回帰確認」に限られ、既存テストの置換には、テストの性質を要件として書いて証明する次の段階が要る。
+3. **最初の差分検証で共通の前提を導入できない**: 差分方式は基準と現在の共通前提が等しいことを求める【確認 `ModeReq`】。要件ゼロの基準には共通前提が無いので、最初に足す要件の前提は命題ごとの前提として書くか、全要件方式で検証する。（この制約自体は安全上必要である: 共通前提は `PropSpec` に含まれず、変わっても差分に現れない【既存分析】。）
+4. **引き継ぎの制約**: 保存の前提がその要件自身の前提に含まれること、基準の版に対する証拠を毎回提示して検査し直すこと【確認 `coverageGaps`】。
+5. **対象の狭さ**: 増分・外部処理を閉包に含む資産は入口で拒否される（N-3）。要件が未整備の古い資産ほど、これらを含みやすい【一般知識・未実測】。
+6. **保存の命題の強さに下限が無い**（N-4）し、保存された版との照合も無い（N-5）。要件ゼロの資産では、合格の意味のすべてが保存の命題に懸かる。
+7. **「保存は正しさではない」の一般的な命題が無い**: 区別は定義（`coverageGaps` の `noBaselineProof`、`inheritedOk`）と具体例で保たれている。「基準の版で証明されていない要件は引き継ぎと報告されない」を言い切る名前つきの定理は無い（前提の未確認についての `unconfirmed_not_inherited` は在る）【確認 Inheritance.lean】。
+8. **表示**: 等価性の合格が「正しい」と読まれないことは命題にできない。要件 0 件であることを報告・画面が示すという条件も無い。
 
-## C. 保存、意図的な変更、段階的導入、保存の反例、置き場所の独立
+**選択肢**
 
-#### REQ-38 既存の挙動の保存証明
+- **A（条件を導入の道筋に沿って書き直す。定理は足さない）**: ①等価性から始める、②追加・変更分だけを形式化する（`gate_delta_complete`、`modeReqOk_iff`）、③引き継ぐ（現行の 4 件）の順に並べ、上の 1〜8 を「保証しないこと」「制約」として明記する。①に定理が無いことを課題に書き、状態を「一部」にする。
+- **B（A ＋ 最初の一歩と区別を機械的に示す）**: `gates_satisfiable` の文に等価性（要件が空）の場合を加える（信頼境界の非空虚性の例で、回帰テストではない）。「基準で証明されていない要件は引き継ぎにならない」を名前つきの定理にし、同じことを示している具体例 2 件を補助から外す（定理の数は増やさない方向）。
+- **C（B ＋ 要件ゼロの合格の意味を固定する）**: §5 の B・C（除外の明示、保存された版との一致）を採り、報告の条件に「対象の要件が 0 件であること、合格が述べるのは基準との一致だけであること」を加える。合格条件と報告を強める変更。
 
-- **分類**:
-  - 論点 A（`gate_real_preservation` の結論が観測の定義 `pd` の出どころを述べない）: **5 形式命題の不足・弱さ**（ゲートの健全性の問題ではない。下の結論 (ii)）
-  - 論点 B（観測範囲の識別子 `sc` と、実際に比べる列 `pd.columns` の対応は Lean の外）: **8 明示すべき外部信頼境界**
-  - 論点 C（基準の版のカタログへの適合が無い場合の拒否定理が挙がっていない）: **6 既存の定理への参照不足**（条件は `ConformanceValid` にある）
-  - 論点 D（重複・NULL・型・失敗・副作用、開始状態・文脈）: **7 自然言語の説明と命題の不一致** ＋ 副作用・増分は **10 後続フェーズ（G5）**
-- **現行の目的・目標**: G4-2「変更の影響範囲だけを検証する」（親 G4「不要なテストと再証明を減らせる」）。
-- **現行の要件**: 差分・等価性の検証で、基準の版と現在の版の出力が、仕様に明示された観測範囲で一致することを証明する。形式意味論上の証明が実際の実行について言えるための条件も定める（requirements.md: 「仕様が明示する観測範囲で同一許容入力・開始状態・文脈に対する新旧出力の一致、重複・NULL・型・失敗・副作用等を範囲に応じて扱う」）。
-- **現行の条件**:
-  - ゲートを通過したなら、形式意味論に適合する実際の実行どうしでも、観測範囲で新旧の出力が一致する
-  - 入力がカタログに適合することを含意すると認定された前提が無ければ、通過させない
-- **現行の形式命題**:
-  - `gate_real_preservation`（Gate.lean:913）: 仮定 `CheckersSound σ c`、`GateSound c g`、`g r = true`、`r.spec.mode ≠ .full`。結論 `∃ b pd ns os, r.impl.baseline = some b ∧ …（新旧の閉包が解決する）… ∧ ∀ rOld rNew,（各実行が形式意味論の許す結果だけを返す）→（保存の前提を満たす入力に必ず結果を返す）→ Preserves (asDenote σ.E r.spec.preservationAssumptions) rOld (presObs pd) rNew (presObs pd)`。`pd` は存在量化されるだけで、`r.spec.preservationStatement`・`r.spec.observationScope` との関係は結論に無い。
-  - `missing_conformance_rejected`（GateRejections.lean:190）: 全要件以外で、保存の前提のどれも現在の版のカタログへの適合を認定されていなければ、健全なゲートは通さない。
-  - `Pipeline.twoStage_equiv`: 具体例（補助）。
-- **問題点**:
-  - **論点 A の結論: (ii)。ゲートは観測範囲と保存の命題を束縛している。弱いのは `gate_real_preservation` の結論の書き方だけである。** 実ゲートが誤った要求を通す経路は見つからなかった。Lean を読んで確かめた連鎖:
-    1. 判定関数 `preservationOk`（Gate.lean:610）は `r.spec.observationScope`・`r.spec.preservationStatement` を `some sc`・`some st` として取り出し、その `sc`・`st` で `presDefOk c r sc st && … && provedNoConflict r.preservation (fun _ => true) (presVerdict c r.spec r.impl.version b sc st)` を求める。欠けていれば `false`。
-    2. `preservationOk_iff` により、これは `PreservationValid`（`r.spec.observationScope = some sc ∧ r.spec.preservationStatement = some st ∧ … ∧ PresDefValid c r sc st ∧ … ∧ ProvedNoConflict r.preservation … (presVerdict … b sc st)`）と同値。`gate_iff` で `GateValid.preservation` に入る。
-    3. `PresDefValid c r sc st := ∃ pd, c.lib.pres st = some pd ∧ pd.target = r.spec.target ∧ pd.scope = sc`。指定された命題 `st` の定義が、指定された対象・指定された範囲 `sc` のものであることを要求する。
-    4. `presVerdict` は `observeWith c s.preservationAssumptions (genPresGoal s v b sc st) pe.goal …`。`observeWith_proved` より、PROVED なら `dg = go used ∧ c.kernel (go used) prf = true`、すなわち証明者が宣言した目標は生成された目標 `genPresGoal … = ⟨.preservation, s.target, v, some b, st, some sc, used⟩` に等しく、検査器はその目標を検査している。証明者は範囲も命題も選べない。
-    5. `Goal.denote` の preservation の場合: `∃ pd b sc sem old, g.baseline = some b ∧ g.scope = some sc ∧ E.lib.pres g.statement = some pd ∧ pd.target = g.target ∧ pd.scope = sc ∧ … ∧ Preserves (asDenote E g.assumptions) old (presObs pd) sem (presObs pd)`。`E.lib.pres` は関数なので、`pd` は `st` から一意に決まる。`CheckersSound.lib : c.lib = σ.E.lib` により 3. の `pd` と同じもの。
-    6. `gate_semantic_sound`（Gate.lean:868、REQ-35 の直接の命題）の結論は `∃ b sc st, r.impl.baseline = some b ∧ r.spec.observationScope = some sc ∧ r.spec.preservationStatement = some st ∧ (genPresGoal r.spec r.impl.version b sc st r.spec.preservationAssumptions).denote σ.E ∧ satDenote …` で、**形式意味論の上では束縛が結論に書かれている**。
-    7. `gate_real_preservation` の証明は 6. を使い、`hden` を開いて得た `pd`（= `σ.E.lib.pres st` の値）をそのまま結論に渡すが、`obtain ⟨pd, b'', _, sem, old, hbb, _, _, _, _, …⟩` で `E.lib.pres st = some pd`・`pd.scope = sc` を捨てている。結論の `∃ pd` には条件が付かない。
-  - 文面だけを読んだときの弱さ: `pd.columns = []`（行数と失敗・発散だけを観測）のような `pd` でも結論は満たせる。したがって「この定理が成り立つこと」だけからは「指定した範囲で一致する」とは言えない。ただし、その保証は 6.（形式意味論）にはあり、実際の実行への移行の文だけが弱い。`gate_real_preservation` を使っている他の定理は無い（引き継ぎの `coverage_transfer` は 6. を使う）ので、弱さが他の定理に伝わってはいない。
-  - 論点 B: `r.spec.observationScope` は不透明な識別子で、Lean の中でその中身を解釈する定義は無い。実際に比べる列は保存の命題 `st` の定義（`PresDef.columns`）で決まり、範囲 `sc` との関係は「命題が自分の範囲として `sc` を名乗っている」（`pd.scope = sc`）ことだけである。識別子と定義の対応は Obligation.lean 冒頭に「external obligation: digest ↔ elaborated definition」とあり、証明の外。REQ-38 の trust には書かれていない。
-  - 論点 C: `ConformanceValid` は現在の版と基準の版の両方のカタログについて認定された前提を求める（Gate.lean:598）。拒否定理は現在の版の側だけ。
-  - 論点 D: 重複は `presObs`（射影した行の多重集合 `bagObs`）、失敗・発散は `Observed`／`Outcome.map`（`one_sided_failure_not_preserved` は例）で観測の定義に含まれる。NULL・型は値と射影の定義による。副作用・開始状態は対象外（全量再計算の table / view と exact fragment に限り、他は `inexact_rejected`・`unsupported_kind_rejected` で拒否）。要件文の文言より狭い。
-  - 確信度: 論点 A の結論 (ii) は高い（上の定義・定理の文を全部読んだ）。確かめていないこと: ビルド・カーネル再検査（指示により実行せず）、`classify` と `classify_proved_iff` の中身（`observeWith_proved` の文に依った）、`dag_preservation_transfer` の証明、製品の Rust 実装が `GateSound` を満たすこと（仮定）、`c.lib` が利用者の Lean ファイルを正しく読んだものであること（外部）。
-- **対応案**:
-  - A案（論点 A、命題を強める）: `gate_real_preservation` の結論に「`∃ sc st, r.spec.observationScope = some sc ∧ r.spec.preservationStatement = some st ∧ σ.E.lib.pres st = some pd ∧ pd.target = r.spec.target ∧ pd.scope = sc`」を加える。証明の中に既にある事実を捨てずに残すだけで、新しい仮定は要らない見込み（未検証）。言葉では「一致するのは、要求に指定された保存の命題が定める観測についてであり、その命題は指定された観測範囲のものである」。安全側の変更。
-  - B案（論点 A、命題は変えない）: REQ-38 の条件に `gate_semantic_sound`（束縛が結論にある）を併記し、説明に「実行への移行の定理は観測の出どころを文に書いていない」と明記する。読む人が 2 つの定理を突き合わせる負担が残る。
-  - C案（論点 B）: trust に「観測範囲の識別子と、保存の命題が定める観測列の対応は、命題の定義（利用者が書く Lean）と読み取りによる」を加える。あるいは範囲の中身を Lean の定義として持たせる（REQ-39 の対応案 B と同じ判断）。
-  - 論点 C: 基準の版の側の拒否定理を足すか、`conformanceOk_iff` をこの条件の直接の命題として挙げる（既存。新しい定理は不要）。
-  - 論点 D: 要件文を「全量再計算の table / view、exact fragment に限る。副作用・増分は未対応として拒否（G5 で対応）」に合わせるか、現状のまま issues に残すか。
-- **オーナーが判断すべき事項**:
-  1. 「実際の実行でも一致する」という定理の文に、「何について一致するか（指定した命題・指定した範囲）」を明記させるか（A案）、説明の補足にとどめるか（B案）。
-  2. 観測範囲は「保存の命題が名乗るラベル」でよいか、それとも範囲そのもの（比べる列、除外した列）を形式仕様の中で定義として持つべきか。
-  3. 要件文の「副作用・開始状態」を、現行の対応範囲（全量再計算のみ）に合わせて書き直すか。
+**推奨: B、および §5 の判断とあわせて C の報告の条件**。理由: REQ-40 は組織に導入する入口である。入口の最初の一歩が通りうることを示すものが無いまま「完了」とするのは強すぎる。区別を例でなく一般の命題で述べれば、基準の不具合を正しいと扱わないという v0.4 の方針を直接支えられる。
 
-#### REQ-39 意図的な変更の許容範囲
+**オーナーへの問い**: (1) 等価性だけの段階ではテストは 1 件も省略できない。導入の第一段階の効果は「リファクタリングの安全確認」でよいか。(2) 要件が無い資産でも、保存の命題・保存の前提を Lean で書き、基準を登録することを最初に求めてよいか。(3) 等価性の合格を「正しい」と取り違えさせないために、報告と画面に何を必ず表示させるか（要件 0 件、基準の版、比べた列と比べない列）。
 
-- **分類**:
-  - 「観測範囲の指定が必須で、保存はその範囲についてだけ求める」: **6 既存の定理への参照不足**（条件は既にゲートにある）
-  - 「除外理由」「版」を仕様に固定する: **4 具体的な条件の不足**（何を固定すれば満たすのかが定まっていない。構造も無い）
-  - 「無断除外不可」: **4 具体的な条件の不足**（「無断」の意味が未定）。除外の妥当性そのものは **9 人間による評価が必要な性質**
-  - 定理が具体例 2 件だけ: **5 形式命題の不足・弱さ**
-- **現行の目的・目標**: G1-3「変更の意図を命題として書ける」（親 G1）。所見では対応は弱いとされている。
-- **現行の要件**: 意図して挙動を変えるとき、比較する範囲（観測範囲）を仕様に明示し、明示した範囲についてだけ一致を求める（requirements.md: 「観測射影・除外理由・版を仕様に明示して固定、無断除外不可」）。
-- **現行の条件**: 条件なし（guarantees は空）。
-- **現行の形式命題**:
-  - `intentional_change_preserved`: 具体例。組 (金額, ラベル) を返す 2 つの実行は、第 1 成分への射影では保存される。
-  - `intentional_change_not_full`: 同じ例で、全体を観測すると保存されない。docstring の「exclusions must be explicit」は定理より強い。
-- **問題点**（Lean で確かめたこと）:
-  - 一般的な条件は既にゲートにある: `preservationOk` は `r.spec.observationScope = none` なら `false`（`preservationOk_iff`／`PreservationValid`）。保存の命題は指定された範囲のものでなければならない（`PresDefValid`: `pd.scope = sc`）。証明目標は範囲と命題を含み（`genPresGoal`）、通過すればその目標が成り立つ（`gate_semantic_sound`）。保存の命題が無い要求の拒否は `missing_preservation_statement_rejected`。観測範囲が無い要求の拒否は名前の付いた定理が無い（`preservationOk_iff` から直ちに出る）。
-  - 範囲・命題を変えると証明目標が変わる（`Goal` の `scope`・`statement` が変わる）ので以前の証拠は PROVED にならないが、通常の命題の `genGoal_inj`・`substitution_rejected`・`proved_goal_generated` に当たる保存の側の定理は無い。
-  - 2 つの要件集合の比較は、観測範囲と保存の命題の変化を項目として持つ（Catalog.lean `TargetDiff.observationScope`・`preservationStatement`）。これは定義であり、「変化が必ず表示される」ことを述べる定理があるかは確認していない。
-  - 「除外理由」を表す構造は無い。`PresDef` は `target`・`scope`・`columns`（観測する列）だけで、除外した列とその理由は持たない。観測は列の射影に限られる（行の絞り込みや値の丸めなどの観測は表せない）。
-  - 範囲を狭くし過ぎた（除外し過ぎた）ことを検出する仕組みは無い。これは人の判断に属するが、「人が判断すること」としての明示が limits の 1 行（観測範囲の選び方の妥当性）だけである。
-- **対応案**:
-  - A案（定理を増やさない）: 条件を 2 つ書き、既存の定理を挙げる。(1)「差分・等価性では観測範囲と保存の命題の指定が必須で、保存の命題は指定した範囲のものに限る」= `preservationOk_iff`、`missing_preservation_statement_rejected`。(2)「通過したなら、指定した範囲・命題の保存の証明目標が成り立つ」= `gate_semantic_sound`。「除外理由」は要件から外し、Lean の docstring に任意で書くものとする（「Lean が唯一の正本、目的・背景は docstring に任意」という決定に沿う）。具体例 2 件は補助のまま。
-  - B案（範囲を定義として持つ）: 観測範囲を「観測する列と、除外した列」の構造として Lean に持ち、除外が明示されたものに限ること（対象の列は、観測するか、除外として挙がっているかのどちらか）を命題にする。新しい定義と命題が要る。除外理由の文章は docstring。
-  - C案（「無断除外不可」を比較の側で述べる）: 「観測範囲・保存の命題が基準の集合と異なれば、比較に必ず挙がる」を条件にし、REQ-43 の比較の定義に対応する命題を探す・足す。除外の拡大を人が見落とさないことが目的ならこれが直接的。A案と併用できる。
-- **オーナーが判断すべき事項**:
-  1. 「無断で除外できない」とは何を指すか: (a) 範囲を指定しない検証は通らない、(b) 範囲を変えたら以前の証明は使えない、(c) 範囲を変えたことが比較で必ず見える、(d) 対象の全列について観測か除外かが明示されている、のどれ（複数可）か。
-  2. 「除外理由」を Flowtract が扱う要件として残すか、docstring に任意で書くものとして要件から外すか。
-  3. この要件の目的は G1-3（変更の意図を書ける）でよいか、G4-2（保存の証明）の条件として REQ-38 に吸収するか。
+---
 
-#### REQ-40 要件が未整備の資産への差分検証の導入
+## 7. REQ-03（形式モデルと実際のビューワーの対応）
 
-- **分類**:
-  - 段階導入の道筋（下の (a)(b)(c)）が成り立つことを述べる条件・命題が無い: **4 具体的な条件の不足**（道筋そのものは定義の上で塞がれていない。下記）
-  - 「保存は正しさではない」が具体例だけ: **6 既存の定理への参照不足**（一般的な仕組みは `coverageGaps` の `noBaselineProof` と `inherited_sound` にある）＋ 報告での見え方は **9 人間による評価が必要な性質**
-  - 導入の最初の一歩に要るもの（基準の登録、空の要件集合の登録、保存の前提の認定）: **8 明示すべき外部信頼境界**
-  - 増分更新などを含む既存資産は対象外: **10 後続フェーズで対応予定**（G5）
-- **現行の目的・目標**: G4-2「変更の影響範囲だけを検証する」。
-- **現行の要件**: 要件が書かれていない既存のパイプラインでも、変更分の命題と保存の証明だけで差分検証を始められる。ただし保存は正しさではなく、既存の要件を成り立つものとして扱うのは条件を満たす場合に限る（requirements.md: 「旧業務要件の全面再定義不要、保存と正しさを区別」）。
-- **現行の条件**:
-  - 欠落の無い既存の要件は、新しい版でも成り立つ
-  - 「引き継ぎ」とされた要件は、新しい版で成り立ち、その前提はリリースの snapshot で確認されている
-  - 自身の前提が確認されていない既存の要件は、引き継ぎとしない
-  - 全要件の検証では、何も引き継がない
-- **現行の形式命題**:
-  - `coverage_transfer`（Gate.lean:1120）: 健全な検査器、差分・等価性でゲート通過、`coverageGaps c r b st p = []`（基準の版で証明済み・保存の前提がその要件の前提に含まれる・命題が観測だけに依ると認定）なら、その要件の証明目標が新しい版で成り立つ。
-  - `inherited_sound`（Inheritance.lean:89）: 「引き継ぎ」なら、証明目標が成り立ち、前提は充足可能で、各前提がリリースの snapshot で成り立つ。
-  - `unconfirmed_not_inherited`、`full_inherits_nothing`: 引き継ぎとしない場合。
-  - `delta_not_full`、`preservation_without_baseline_proof`（`baseline_bug` の別名）: 具体例。
-- **問題点**（Lean で確かめたこと。道筋ごと）:
-  - **(a) まず基準に対する等価性・保存の検証から始める**: 定義の上では可能。等価性の方式の条件は `ModeReq`: `r.spec.baseReqRevision = some b ∧ c.reqStore b r.spec.target = some head ∧ r.spec.propositions = []`。`ReqVersion.entries` が空であることを禁じる条件は無く、`gate` の非空の条件は `(!propositions.isEmpty || mode != .full)` なので全要件以外では命題が空でも通りうる。ただし次が必要で、どれも「要件が無くても要る準備」である: ① 現在と基準の両方の要件の版に対して（空でも）要件集合が登録されていること（`requirementsOk`）、② 基準の実装の版が基準の要件の版に対して登録されていること（`c.baselineOf br target = some b`）、③ 観測範囲と保存の命題（Lean で書く。`PresDefValid`）、④ 保存の前提に、新旧のカタログへの適合を含意すると認定されたものがあること（`ConformanceValid`）、⑤ 新旧とも対応範囲かつ exact fragment（`SupportValid`・`ExactValid`）。**要件が空の等価性の要求が実際に通りうることを示す定理は無い**（`Examples.gates_satisfiable` は全要件と差分だけ。等価性の例は無い）。
-  - **(b) 新規・変更の要件だけを形式化する**: 差分の方式は `SameSet r.spec.propositions (Repository.deltaEntries base.entries head.entries)` を求める（`modeReqOk_iff`、`gate_delta_complete`、`changed_in_delta`、`delta_in_new`）。基準の集合が空なら、差分は新しく書いた要件の全部で、それだけを証明すればよい。既存の挙動のうち書いていないものは保存の証明が受け持つ。制約: 差分では `base.commonAssumptions = head.commonAssumptions`。共通の前提を足す・変える変更は差分で通らず、全要件の検証になる（個別の前提として書けば回避できる）。この制約は要件文にも説明にも無い（REQ-35 の所見と同じ）。
-  - **(c) 形式化された要件を段階的に増やす**: 成り立つ。ある回に追加した要件はその回に新しい版について証明され（差分の集合に入る）、次回以降は検証の対象の外になり、`coverageGaps` が空で前提が確認されていれば「引き継ぎ」になる（`coverage_transfer`、`inherited_sound`）。引き継げない要件は理由つきで漏れなく報告される（`inheritanceReport_complete`）。制約: 引き継ぎには「保存の前提がすべて、その要件自身の前提に含まれる」（`assumptionsNotIncluded`）が要る。保存の前提にはカタログ適合の前提が必ず入るので、引き継ぎたい要件はそれを自分の前提にも書く必要がある。また基準の版に対するその要件の証拠（`baselineEvidence`）を毎回提示し、検査し直す必要がある。
-  - **「保存は正しさではない」の区別が保たれている箇所**: ① `coverageGaps` は基準の版での証明が無ければ `noBaselineProof` を返し、`inheritedOk` は欠落が空であることを求める。基準で証明されていない要件は「引き継ぎ」にならない（定義による。これを言い切る名前付きの定理は無い。`inherited_sound` は逆方向＝引き継ぎなら成り立つ、を述べる）。② 要件が書かれていない挙動については、報告に載るのは保存の結果（`PreservationReport`）だけで、引き継ぎの一覧（`inheritanceReport`）は登録された要件しか含まない。つまり等価性の合格から「正しい」に当たる項目は生成されない。③ 一般論としての反例は `baseline_bug`（= `preservation_without_baseline_proof`）と `delta_not_full` の具体例。
-  - **区別が保たれていない・述べられていない箇所**: 等価性・差分の合格が「既存の挙動が正しい」と読まれないことは、表示の問題であり命題ではない（limits に 1 行あるだけ）。題名は「未整備の資産への導入」だが、条件 4 件はすべて「整備済みの既存要件の引き継ぎ」で、(a)(b) を述べる条件が 1 つも無い。status `.complete` は強い。
-  - 確かめていないこと: (a) の要求が通ることは定義を読んだ結果であり、具体例の構成や `decide` での確認はしていない。
-- **対応案**:
-  - A案（条件の書き直しだけ。定理は足さない）: 条件を道筋に沿って並べ直す。(1)「差分検証が求めるのは追加・変更された命題だけである」= `modeReqOk_iff`・`gate_delta_complete`（REQ-37 と共有）。(2)「検証の対象でない既存の要件は、基準での証明・前提の包含・観測範囲への依存の 3 つがそろい、前提が確認されたときだけ引き継ぎとする」= 現行の 4 件。(3) (a) の出発点（要件が空でも等価性の検証を始められる）は「定義の上で禁じられていないが、示す定理は無い」と issues に明記。status を `.partly` にするかはオーナー判断。
-  - B案（(a) を示す）: 「要件集合が空の等価性の要求で、ゲートを通るものが存在する」を `gates_satisfiable` と同じ形の非空虚性の例として足す（1 件。trust boundary の例であって回帰テストではない）。導入の最初の一歩が塞がれていないことが機械的に分かる。
-  - C案（区別を一般的な命題で述べる）: 「基準の版で証明されていない既存の要件は、引き継ぎと報告されない」を名前付きの定理にする（`unconfirmed_not_inherited` と同じ形。定義から直ちに出る見込み）。具体例 `preservation_without_baseline_proof` は重複なので補助から外す。
-  - いずれの案でも trust に「基準の版の登録、空の要件集合の登録、保存の前提がカタログ適合を含意するという認定」を導入の前提として書く。
-- **オーナーが判断すべき事項**:
-  1. 導入の最初の一歩として、要件が 1 つも無い資産でも「保存の命題（何を比べるか）と保存の前提」を Lean で書くことを求めてよいか（現行の定義ではそうなる）。
-  2. 「共通の前提を変えると差分検証は使えず全要件の検証になる」「引き継ぎたい要件は保存の前提を自分の前提にも書く」という 2 つの制約は、段階導入の妨げにならないか。意図した制約か。
-  3. 「等価性の検証に合格した」という結果を、既存の挙動が正しいことと取り違えさせないために、報告・ビューアに何を表示させるか（命題にはできない。表示の要件）。
+**目的との対応**: G2-1「要件の全体を読める」。**要件文**: プロジェクト全体の要件を、Lean を唯一の正本として機械的に一覧表示する。不足する情報は未実施・未定義と表示し、推測しない（requirements.md REQ-03）。**条件**: 14 件（下表）。
 
-#### REQ-41 追加要件と保存の独立した判定（保存の証明に対する反例）
+**対応の全体**【確認: Extract.lean `display`、Catalog.lean `catalog`、Generator/Main.lean、app.js の該当行】
 
-- **分類**:
-  - 保存の証明に対する反例が、検査済みの反例として表示されない: **1 要件そのものの不足**（要件文は「反例を別々に報告」。保存の反例を報告することを現行の条件は 1 つも述べていない）＋ **5 形式命題の不足・弱さ**（表示する構造と健全性の命題が無い）
-  - 「別々に報告」を直接述べる命題が無い: **5 形式命題の不足・弱さ**（報告の構造が別項目であることは定義による）
-  - 保存の前提を報告に載せること: **6 既存の定理への参照不足**に近い（`PreservationRow.assumptions` の定義にある。命題なし）
-- **現行の目的・目標**: G5-1「判定と報告を取り違えない」（親 G5）。
-- **現行の要件**: 差分検証の結果のうち、追加・変更された命題の証明、既存の挙動の保存、対象外の既存要件の扱いを別々に判定して報告し、既存の要件を報告から落とさない（requirements.md: 「追加要件と保存の結果、前提、反例を別々に報告」）。
-- **現行の条件**:
-  - 報告される保存の結果は、ゲートが使う保存の条件と同じである
-  - 対応していない範囲の依存閉包については、保存の判定として「未対応」だけを報告する
-  - 検証の対象に入っていない既存の要件は、漏れなく、引き継ぎの可否とともに報告される
-  - 「引き継ぎ」と報告されるのは、新しい版で成り立ち、前提が確認された要件だけである
-  - 表示する反例は、検査器が確認したものだけである
-- **現行の形式命題**:
-  - `preservationReport_ok`: `(preservationReport c r).ok = preservationOk c r`。
-  - `preservation_unsupported`: 閉包が対応範囲外なら、保存の判定はすべて UNSUPPORTED。
-  - `inheritanceReport_complete`、`mkReport_inheritance`、`inherited_sound`、`unconfirmed_not_inherited`: 引き継ぎの報告。
-  - `Review.refutation_sound`: `x ∈ refutations c r` なら、`x` は `r.spec.propositions` のある命題についてのもので、その証明目標（`genGoal`）は形式意味論の上で成り立たない。
-- **問題点**（Lean で確かめたこと）:
-  - `refutations c r := r.spec.propositions.flatMap fun p => r.evidence.filterMap (refutationOf c r p)`。見ているのは `r.spec.propositions` と `r.evidence` だけで、保存の証拠 `r.preservation` は対象外。`Refutation.key` の型は `String × ObligationKind`（post / success）で、保存の反例を入れる場所が構造に無い。
-  - 保存の証拠が反証された場合に起きること: ① ゲートは通さない（`invalid_preservation_rejected`。安全側）。② 報告には `PreservationRow.verdicts : List Verdict` の中の REFUTED として出る。**反例そのもの（witness の識別子）、どの前提のもとか、どの範囲・命題に対するものかを反例として示す項目は無い。** `PreservationRow` には `scope`・`statement`・`assumptions` があるが、verdict と証拠の対応（どの証拠の判定か）は一覧の順序だけ。
-  - 保存の反例が検査済みであること（反証と判定されたなら、生成された保存の証明目標は形式意味論の上で成り立たない）を述べる定理は無い。材料はある: `observeWith_refuted`（REFUTED なら `c.counterexample (go ap) w = true`）と `CheckersSound.counterexample`（`¬ g.denote σ.E`）。通常の命題の `conflict_implies_unsound`・`refutation_sound` に当たるものが保存の側に無いだけである。
-  - 注意（解釈）: 保存の目標の `¬ denote` は、「定義が無い・閉包が解決しない」場合も含む否定である。ゲートの他の条件が成り立つときに限って「ある入力で観測が食い違う」と読める。
-  - 利用の観点（解釈）: リファクタリングで等価性が崩れたとき、利用者が最も必要とするのは「どの入力で、どう食い違うか」である。現行は不合格になるだけで、その情報が検査済みの形では出ない。
-  - AI 向けの作業の診断（Assist.lean:293 付近）に保存の目標の未証明を返す項目があるが、反例の扱いまでは読んでいない（未確認）。
-- **対応案**:
-  - A案（要件として足す）: 条件「保存の証明に対して表示する反例は、検査器が確認したものだけであり、要求に指定された基準・範囲・保存の命題・保存の前提についてのものである」を加える。新しい命題が要る: 保存の反例の表示項目（基準の版、範囲、命題、前提、witness、形式モデル上の反例であること）の定義と、`refutation_sound`・`refutation_formal_only` に当たる健全性の定理。命題の反例と別の一覧にすれば「別々に報告」にも合う。
-  - B案（表示は足さず、境界を明記する）: 現行のまま、limits に「保存の証明に対する反例は、判定（REFUTED）として報告されるだけで、反例の内容は表示しない」と書く。要件文の「反例を別々に報告」は命題の反例に限ると読み替える。食い違いの原因調査は Flowtract の外になる。
-  - C案（最小）: 表示の構造は変えず、「保存の判定が REFUTED なら、保存の証明目標は形式意味論の上で成り立たない」という定理だけを足す（既存の定義から出る見込み）。witness は表示されないまま。
-  - 「別々に報告」については、どの案でも「報告の保存の項目は要求の保存の部分だけで決まり、命題ごとの項目は命題の証拠だけで決まる」を条件として書くか（定義から読める。命題にするなら 1 件）、定義による旨を説明に書くかを選ぶ。
-- **オーナーが判断すべき事項**:
-  1. 保存（等価性）が崩れたとき、Flowtract は「どの入力で食い違うか」という反例を検査済みの形で示すべきか（A案）、不合格の判定だけでよいか（B案）。
-  2. 要件文の「反例を別々に報告」は、保存の反例も含む意図か。
-  3. 保存の反例を示す場合も、命題の反例と同じく「形式モデル上の反例であり、実際の実行で起きるとは限らない」という扱いでよいか。
+| 層 | 何をするか | 根拠の種類 |
+|---|---|---|
+| Lean の環境 → `Extraction` | 宣言・索引・目的を取り出す（Generator/Read.lean） | 証明の外。実行のたびに組み立て直して比べる検査【既存分析】 |
+| `Catalog.display` | 表示モデルを作る。中で `catalog limit (projectOf x []) [] (fun _ => none) …` を呼ぶ: **成果物は空、検証報告は空、実装の指定は無し** | Lean の定義（定理の対象） |
+| `Generator/Main.lean` | 表示モデルを JSON に書く。書くのは modules・unplaced・requirements（`catalog.general`）・duplicateTargets・targets・goals・outline・diff など。`catalog.pages` は書かない。**ページが空でないか、差分に対象別の内容があれば「この版は成果物を書き出さない」として終了コード 3 で止まる** | 実行される Lean。止まる条件は生成器のコードに在り、形式モデルの命題ではない |
+| 数式・図表・簡潔表記 | Math.lean（読み戻して照合）、Views.lean（その実行でカーネルが検査した表）、Pretty.lean | 実行時の照合。一般定理ではない【既存分析】 |
+| Rust（catalog.rs・site.rs） | データの分割とサイトの組み立て | 信頼境界＋`scripts/check_catalog.py` |
+| app.js | 描画。「製品の実装についての形式証明」「実データの前提検査の結果」は固定で「検証結果未提供」と表示 | 描画の信頼境界 |
 
-#### REQ-44 要件の置き場所の独立
+**14 条件のうち、いま対象が空のもとで成り立つもの**
 
-- **分類**:
-  - 「任意のローカルパスを受ける」（別リポジトリの要件を読める）: **10 後続フェーズで対応予定の未実装事項**（CLI の入出力であり、形式仕様の対象外）＋ 識別子の計算は **8 明示すべき外部信頼境界**
-  - 「要件・実装の版の識別子を証跡に固定」: **2 不要または重複した要件**（REQ-04・14・15 の束縛の定理の再掲）。実装の版の側は **6 既存の定理への参照不足**
-  - 「内容を証跡に固定」: **3 現行方針との矛盾**の疑い（「履歴を持たない・過去の版を保存しない」。識別子の一致で代えている）
-  - 目的ツリーに対応する手段が無い: **1 要件そのものの不足**ではなく、目的の側の不足（ツリーに「要件を実装と別に管理できる」が無い）。人の判断。
-- **現行の目的・目標**: 対応なし（Purposes.lean のどの目標にも REQ-44 は無い）。
-- **現行の要件**: 要件が実装と別のリポジトリにあっても、証拠と報告を要件の版の識別子に結びつけ、別の版に対する証拠を受け付けない（requirements.md: 「任意のローカルパスを受け、実装・要件両方の版の識別子と内容を証跡に固定」）。
-- **現行の条件**:
-  - 別の要件の版に対して作られた証拠を含む要求は、通過させない
-  - 合格した報告が依拠する証明は、すべて、報告に記された要件の版とツールの版で作られている
-- **現行の形式命題**:
-  - `stale_reqRevision_rejected`: `e ∈ r.evidence` で `e.binding.reqRevision ≠ r.spec.reqRevision` なら、健全なゲートは通さない。
-  - `Bundle.passing_report_bound`: 報告の証明ゲートが合格なら、要求のどの証拠の束縛も、報告の要件の版・実装の識別子のツールの版に一致する。
-  - 補助: `reqRevision_change_blocks_reuse`（要件の版が違う証拠は再利用しない）、`attempt_reported`（各証拠の判定・束縛が報告に載る）、`Bundle.other_revision_not_selected`（保管場所から別の版の証拠を選ばない）。
-- **問題点**（Lean で確かめたこと）:
-  - 「置き場所の独立」に当たる内容は、形式仕様では構造の性質として成り立っている: `SpecIdentity.reqRevision : Digest` は不透明な識別子で、docstring に「Git のコミット ID でも、保存されたファイルのダイジェストでもよい。Git を要求しない」とある。実装の識別子（`ImplIdentity`）とは別の欄で、両者が同じリポジトリ・同じ版であることを求める条件はゲートに無い。つまり「別の場所にあってよい」は、禁止する条件が無いことによる。これを命題として述べるものは無く、述べるべき性質かどうかも自明でない（「パスを受ける」は入出力）。
-  - 束縛の定理は要件の版の側だけが挙がっている。実装の版の側は既にある: `proved_evidence_bound`（証拠は生成された目標と今回の束縛を持つ。目標は実装の版全体を含む）、`Bundle.report_identifies`（報告は対象・要件の版・実装の識別子・snapshot・文脈を要求のとおりに持つ）、保存の証拠については `stale_preservation_rejected`。REQ-44 には挙がっていない。
-  - 束縛は「記録」であり、記録だけを書き換えた場合ゲートは区別できない（Gate.lean の Provenance の説明、`rebinding_cannot_forge`: それでも生成された目標の有効な証明は必要）。証拠の保管の完全性は外部の義務と明記されている。REQ-44 の trust には無い。
-  - 「内容を証跡に固定」: 証跡が持つのは識別子で、内容そのものは持たない。現行方針（過去の版を保存しない、履歴を持たない）とは識別子で足りるという読みが整合する。
-  - 要件の版の識別子を、別リポジトリのどの範囲のファイルから計算するかは、どこにも定めが無い（所見どおり）。同じ内容に同じ識別子が付くこと、内容が違えば識別子が違うことは外部の信頼境界。
-- **対応案**:
-  - A案（要件を畳む）: REQ-44 のうち束縛の部分は REQ-04・14・15 に吸収し、REQ-44 を「要件は実装と別の場所で管理してよく、Flowtract は要件の版を不透明な識別子としてだけ扱う（Git にも場所にも依存しない）」という設計上の制約として残す。条件は「識別子の一致だけで照合する」1 件とし、既存の 2 定理と `proved_evidence_bound`・`Bundle.report_identifies` を挙げる。新しい定理は不要。
-  - B案（要件を残し、未実装を明示）: 「任意のローカルパスから要件を読める」を CLI の受入条件（後続フェーズ、証明の対象外）として残し、形式仕様の側は現行の 2 条件に実装の版の側の既存定理を足す。目的ツリーに手段（例: G6 の下に「要件を実装と別に管理できる」）を足す。
-  - C案（削除）: 「Flowtract は要件を管理しない。与えられた成果物を検証する」という責任範囲の決定により、置き場所は Flowtract の関知しないこととして REQ-44 を廃止し、束縛は既存要件に任せる。
-  - どの案でも「内容を証跡に固定」は「識別子を固定する（内容は保存しない）」に書き直すかを決める。識別子の計算範囲（どのファイルを含めるか）は外部の信頼境界として trust に書く。
-- **オーナーが判断すべき事項**:
-  1. 「要件を実装と別のリポジトリで管理できる」は、Flowtract の要件として残すか（B案）、識別子だけを扱うという設計上の制約に言い換えるか（A案）、責任範囲の外として廃止するか（C案）。
-  2. 証跡に固定するのは「版の識別子」だけでよいか。要件文の「内容」は、履歴を持たない方針に合わせて削るか。
-  3. 残す場合、目的ツリーのどこに置くか（新しい手段を足すか）。
-
-## D. そのほかの要件の指摘（分類別）
-
-## 残り 23 要件の所見の整理（判断材料）
-
-出典は `docs/requirement-review-findings.md`。REQ-01・07・10・43 は同文書に個別の節が無いため、`formal/Flowtract/Traceability.lean` の項目の `issues` を所見として扱った（表では「項目の issues」と記す）。「確認済」は、Traceability.lean の当該項目に定理名が挙がっているか否かを行番号で確かめたものである。定理の文そのものは読み直していない（所見の記述による）。分類は本整理での解釈である。
-
-### 1 要件そのものの不足
-
-| 要件 | 指摘（1 文） | 対応案（1 文、選択肢があれば A/B） | オーナーの判断事項（1 文） |
+| # | 条件 | 定理 | いまの画面に |
 |---|---|---|---|
-| REQ-01 / REQ-05 | CLI を外部 AI の標準作業インターフェースとする設計原則（CLAUDE.md）に当たる要件文が docs/requirements.md に明示されておらず、`describe_complete`（自己記述）は REQ-05 の要件文に無い事柄の定理である。 | A: REQ-01 の要件文に自己記述・作業インターフェースを追記し `describe_complete` を REQ-01 へ移す / B: 独立した要件にする / C: 現状のまま（REQ-05 の補助定理）。 | 外部 AI 向けインターフェースを、要件として独立に書くか REQ-01 に含めるか。 |
-| REQ-05 | 目的ツリーに「入力を推測しない・曖昧な入力を拒否する」に当たる手段が無く、G3-1・G1-2 への対応は緩い。 | A: 目的ツリーに手段を足す / B: G3-1 の説明を広げて CLI 入力も含める / C: 弱い対応のまま明記する。 | コマンドライン入力の厳格さを、目的ツリー上の独立した手段にするか。 |
-| REQ-20 | 認証情報の扱い、出力（報告・カタログ）に SQL・スキーマが書かれること、出力先がネットワーク上の場所でありうることが、要件にも形式仕様にも書かれていない。 | A: 「出力は機密を含みうる。出力先の管理は利用者の責任」を対象外・信頼境界に明記 / B: 出力内容の範囲と認証情報の扱いを要件として追加する。 | 出力物に含まれる SQL・スキーマと認証情報を、要件で扱うか、利用者責任の境界とするか。 |
-| REQ-43（G2 全体） | 人によるレビュー支援（G2）を支える要件は REQ-03 と REQ-43 だけで、「Lean に習熟していなくても読める」（G2-3）に要件が無い。 | A: 読みやすさは人の評価事項として明記し要件にしない / B: 説明文の必須項目など機械的に検査できる部分だけ要件にする。 | G2-3 を要件化するか、画面レビューで判断する事項として残すか。 |
+| 1 | 文は書かれたとおり、構造は元の項を表す | `statementView_faithful` | 当てはまる（つなぐ定理 `display_general`・`projectOf_library` は挙がっていない） |
+| 2 | 項目が無い文は「取得できない」 | `statementView_unavailable` | 当てはまる |
+| 3 | 成果物ごとにページ | `page_of_artifact`・`statement_on_page`（仮定 `a ∈ p.artifacts`）【確認】 | **対象が空** |
+| 4 | 必須命題は文と前提つきで過不足なく | `Review.proposition_shown` ほか | **対象が空**【既存分析】 |
+| 5 | 正常終了で覆われない事後条件を挙げる | Review の定理 | **対象が空**【既存分析】 |
+| 6 | 命題は例のすべてとともに | Review の定理 | **対象が空**【既存分析】 |
+| 7 | プロジェクト全体の一覧に漏れが無い | `lists_complete` | **対象が空**【既存分析】 |
+| 8 | 参照はすべて挙げ、解決は一意なときだけ | `mem_references`・`resolve_sound` | 当てはまる |
+| 9 | 表示は報告にも実装にも左右されない | `catalog_without_results`（ページについての文）【確認】 | **対象が空** |
+| 10 | 「この要件とこの実装の結果」は確認できたときだけ | `current_identified` ほか | **対象が空**【既存分析】 |
+| 11 | 比較は基準があるときだけ | `catalog_without_baseline`【確認】 | 一般要件の部分は当てはまる。対象別の部分は空 |
+| 12 | 通過したなら、表示される命題と前提は証明されたもの | `shown_is_proved` | **対象が空**【既存分析】 |
+| 13 | 抽出した宣言はすべて表示 | `display_complete`【確認】 | 当てはまる |
+| 14 | 直接の命題か補助定理のどちらか | `direct_or_supporting` | 当てはまる |
 
-### 2 不要または重複した要件
+8 条件（3〜7・9・10・12）は誤りではないが、いまの画面については何も述べていない。Flowtract 自身のカタログでも、架空の業務サンプルでも同じである。製品の中心的な価値（検証結果の表示、表示と証明の一致）がここに入っている。
 
-| 要件 | 指摘（1 文） | 対応案（1 文、選択肢があれば A/B） | オーナーの判断事項（1 文） |
-|---|---|---|---|
-| REQ-05 | 要件文の「要件の新規作成では対象だけでよい」は REQ-01 の `formalize_package` が述べており、REQ-05 には命題が無い（重複）。 | A: REQ-05 の要件文から削り REQ-01 に一本化 / B: REQ-05 から `formalize_package` を参照する。 | この文を REQ-05 から削ってよいか。 |
-| REQ-06 / REQ-26 | `gate_version_sound` が両方の要件に挙がり、結論が REQ-06 の範囲を超える（意味論の版、原子的な書き込み、ノードの種類）。 | A: REQ-06 は抽出・閉包の検査（`checkClosure_*`）、REQ-26 はゲート通過時の閉包、と境界を説明文で分ける / B: 2 要件を統合する。 | REQ-06 と REQ-26 を別の要件として残すか。 |
-| REQ-09 / REQ-31 | `type_mismatch_rejected`（REQ-09）と `column_type_mismatch_rejected`・`gate_columns_typed`（REQ-31）は、内容が「要件が対象テーブルの列・型に結びつく」（REQ-24 の主題）に近い（挙がっている位置は確認済）。 | A: REQ-24 の条件へ移す / B: REQ-24 に併記し元の要件では補助にする / C: 現状のまま。 | 列と型の一致を REQ-24 の条件として読むのが意図に合うか。 |
-| REQ-16 | `Cli.exit_zero_iff`（終了コード、REQ-17 の事柄）と `Assist.diagnose_nil_iff`（成果物の検査、REQ-18 の事柄）は検証報告の内容の命題ではない（REQ-16 の補助定理にあることは確認済）。 | A: REQ-16 から外す / B: 補助のまま理由を書く。 | REQ-16 を「報告の内容」だけに絞ってよいか。 |
-| REQ-19 / REQ-20 | `effects_bounded_safe` を共有し、`permitted_safe` の結論（通信なし・BigQuery 変更なし）が両方にまたがる。 | A: 境界を「書き込み＝REQ-19、送信＝REQ-20」と説明文で固定 / B: 「作用の制限」として 1 要件に統合する。 | 非破壊と機密保護を別の要件として保つか。 |
-| REQ-21 | 内容は設計上の分離（保守性）で利用者に見える条件ではなく、目的ツリーに「拡張しやすさ」の手段も無い（G3-1 に弱く対応）。 | A: 要件として残し目的ツリーに手段を足す / B: 設計方針に格下げし要件から外す / C: 「フレームワークに依らず同じ判定」という利用者に見える条件として書き直す。 | 拡張性を製品要件として持ち続けるか。 |
-| REQ-30 | `diagnose_nil_iff` は REQ-16・REQ-18 と共有の定理で、この要件の条件にはしていない（軽微）。 | 現状のまま（補助）でよいかの確認だけ。 | 特になし（確認のみ）。 |
-| REQ-37 / REQ-43 | 同じ 3 定理（`changed_in_delta`・`delta_in_new`・`gate_delta_complete`）が REQ-43 にも補助として挙がり、「比較」と「差分検証の入力」の境界が定理上重なる。 | A: REQ-43 は表示（比較）、REQ-37 はゲートの入力、と説明文で分け REQ-43 の補助から外す / B: 重複を許し相互参照を書く。 | 比較（REQ-43）と差分検証の入力（REQ-37）を別の要件として保つか。 |
+**問題**: (1) 読み手は 14 条件がいまの画面で成り立っていると受け取りうる。(2) 実行されるモデルと要件のモデルをつなぐ定理（`display_general`、`projectOf_library`、`projectOf_deps`、`declView_faithful`、`declView_references`、`diagnostics_complete`）が要件に挙がっていない【既存分析。`display_general` の文は確認】。(3) 成果物があれば止まる、という安全側の動作が生成器のコードにだけ在る。(4) REQ-43 の対象別の比較（§5 の (e)）も同じ理由で、いまは画面に出ない。
 
-### 3 現行方針との矛盾
+**選択肢**
 
-| 要件 | 指摘（1 文） | 対応案（1 文、選択肢があれば A/B） | オーナーの判断事項（1 文） |
-|---|---|---|---|
-| REQ-29 | 要件文の「承認対象」「不足前提は承認候補として別管理する」は、承認機能を持たない方針（2026-12-10）と合わない。 | A: 要件文を「証明の対象は生成された証明目標に限る。不足の前提は報告する」に改める / B: 該当の句だけ削る。 | 「承認候補の別管理」を削り、報告だけにしてよいか。 |
-| REQ-36 | 要件文は「Git の両コミット・コンパイル設定・依存閉包を固定、未取得を拒否」だが、形式仕様は取得を扱わず登録表 `baselineOf` との一致だけを述べ、方針も「履歴を持たない・Git に依存しない」である。 | A: 要件文を「与えられた基準の版の識別と登録の検査」に改める（題名は既に変更済み） / B: 取得も要件に残し、形式化の外として明記する。 | 基準の版の「取得」を Flowtract の要件から外してよいか。 |
+- **A（参照の補充と明示。定理は変えない）**: 当てはまる条件につなぐ定理を挙げる。8 条件には「業務要件の成果物を読み込む経路ができるまで、対象が無い」と書く。
+- **B（要件を 2 つの部分に分ける）**: 「形式仕様の宣言と、索引に挙げた要件のカタログ」（いま動いている。G2-1）と、「業務要件の成果物と検証結果のカタログ」（検証エンジンの段階。G5-1）。後者の条件と定理はそのまま保ち、状態を別に持つ。結果: 部分ごとに正直な状態になる。要件の ID か部分の区切りが 1 つ増える。弱めるものは無い。
+- **C（A ＋ 事実の表示）**: 画面の「状況」に、機械的な事実として「成果物 0 件・検証報告 0 件で生成」を出す（評価ではなく事実。第 4 次レビューの「状況は事実だけ」に沿う）。あわせて、生成器が成果物を見つけたら止まることを、信頼境界か条件として記録する。
 
-### 4 具体的な条件の不足
+**推奨: B と C の事実の表示**（ID を増やしたくなければ A と C）。理由: 中心的な価値に当たる条件が「成り立っているように見える」状態は、人のレビューの負担を増やし誤解を生む。説明文の注記より、構造で分けるほうが見落とされない。成果物の側の定理は、業務要件を載せるときに必要なので、弱めも外しもしない。
 
-| 要件 | 指摘（1 文） | 対応案（1 文、選択肢があれば A/B） | オーナーの判断事項（1 文） |
-|---|---|---|---|
-| REQ-05 | マニフェスト `flowtract.toml`（2026-12-10 決定）の読み取りと「コードを含まない」条件が、条件にも命題にもなっていない。 | A: 条件として追加し命題化する / B: 後続フェーズの未実装事項として明記する。 | マニフェストの条件を今の仕様に入れるか、後続に回すか。 |
-| REQ-06 | 実行設定は「意味論の版」と「原子的な書き込み」としてだけ現れ、場所・既定データセット・変数などが検証結果に影響しうるかは命題から分からない。 | A: 影響しうる設定項目を列挙し、識別子に含まれることを条件にする / B: 設定の識別子が全内容を束ねることを信頼境界に明記する。 | 実行設定のうち検証結果に関わる項目を、要件で特定する必要があるか。 |
-| REQ-09 | 要件文の「無条件合格にしない」の裏側（条件つきとして扱う）を述べる `classify_conditional_iff` は補助定理のままで、条件に上がっていない（補助であることは確認済）。 | A: 「明示されていない前提に依る証明は CONDITIONAL」を条件に昇格 / B: 現状のまま。 | 「条件つき合格として扱う」ことを満たすべき条件として見せるか。 |
-| REQ-19 | BigQuery からの読み取りは検査クエリだけがモデルにあり、snapshot の特定やスキーマの取得をどこから行うかが要件に書かれていない。 | A: 「BigQuery から読むのは検査クエリだけ。スキーマはコンパイル済み成果物から得る」と条件に書く / B: 取得の作用を許可の定義に加える。 | スキーマ・snapshot の情報を BigQuery から取得することを想定するか。 |
-| REQ-24 | 差分検証で必須命題が空のとき合格は保存証明だけに依るが、そのとき空虚な合格にならないことをこの要件は述べていない。 | A: 「差分検証で命題が空なら保存証明が必須」を条件として書き、既存のゲート条件（保存の欠落の拒否）を参照する / B: REQ-35 の側の条件として明記する。 | 変更命題が無い差分検証の合格を、どの要件の条件として読ませるか。 |
-| REQ-26 | 外部ソースは「閉包に入れなくてよいノード」としてだけ現れ、スキーマや内容についての条件が無い。 | A: 外部ソースの性質は前提（REQ-09・10）で述べる、と対象外に明記 / B: スキーマの一致を条件に加える。 | 外部ソースについて要件が求めることは何か（前提に任せるか）。 |
-| REQ-26 | 3 定理は検証中の版についてだけ述べ、基準の版の閉包についての同じ条件はここに挙がっていない。 | A: 基準の版にも同じ条件を求めると書き、該当する既存定理（`gate_baseline_sound` など）の有無を確かめて参照 / B: 基準の版は REQ-36 の範囲と明記する。 | 基準の版の依存閉包にも同じ検査を求めるか。 |
-| REQ-37 | 削除された要件は差分の集合に入らず差分検証のゲートは検査しないが、差分検証の報告で削除が見えることを述べる条件が REQ-37 にも REQ-41 にも無い。 | A: 「削除は比較（REQ-43）で示す。差分検証は検査しない」を対象外に明記 / B: 差分検証の報告に削除を載せる条件を追加する。 | 差分検証の報告自体に、削除された要件を表示させるか。 |
+**オーナーへの問い**: (1) REQ-03 を「いま表示しているもの」と「成果物と検証結果を載せたときのもの」に分けるか、1 つのまま注記するか。(2) 抽出の忠実さが、証明でなく実行のたびの照合に依ることを、この要件の信頼境界として受け入れるか。
 
-### 5 形式命題の不足・弱さ
+---
 
-| 要件 | 指摘（1 文） | 対応案（1 文、選択肢があれば A/B） | オーナーの判断事項（1 文） |
-|---|---|---|---|
-| REQ-05 | 「フレームワーク・対象などを指定できる」「必須オプションの欠落や不正な値の拒否」は `parse_ok_iff` の「整った入力」の定義の中にあり、個別の命題ではない（項目の issues）。 | A: 定義を説明文で引用して足りるとする / B: 個別の拒否の命題を足す。 | 定義を開いて読む形で十分か。 |
-| REQ-06 | 要件文は「検出」だが、命題は「受け付けない」だけで、何が未解決・不一致だったかの報告は述べていない。 | A: 要件文を「拒否」に合わせる / B: 原因の報告を条件にし命題を足す。 | 依存の問題は「拒否」で足りるか、原因の報告まで求めるか。 |
-| REQ-16 | 「機械可読形式で出す」は形式化されておらず、`exit_format_independent` は定義から自明（rfl）で形式ごとの内容の一致を述べない。 | A: 形式（JSON など）は証明の外と明記 / B: 形式に依らず同じ報告内容であることの命題を足す。 | 出力形式間の内容の一致を証明の対象にするか。 |
-| REQ-16 | 「形式証明で代替できない検査の報告」は提案されたテストのうち省略できないものとしてだけ現れ、「未確認の前提の報告」は `openAssumptions` の定義だけで命題が無い。 | A: 未確認の前提が報告に漏れなく載ることの命題を足す / B: 定義で足りるとし、提案されなかった検査は対象外と明記する。 | 2026-12-10 の決定（代替できない検査と未確認の前提を報告）を命題で裏づける必要があるか。 |
-| REQ-16 | 結論 notProved、検査状況 unverified・noCheck を特徴づける命題が無く、noEvidence・conflicting は片方向である。 | A: 表示値ごとの必要十分条件を足す / B: 安全側（誤って良く表示しない）の片方向で足りるとする。 | 報告の各表示値に「いつその表示になるか」の両方向を求めるか。 |
-| REQ-19 | 「読み取り専用の検査 SQL」は Query 型の性質に依り命題でなく、`bigquery_stated` は snapshot・文脈を結論に含まない。 | A: 型で保証されると説明文に書く / B: snapshot・文脈まで含む命題に強める（安全側の強化）。 | 検査クエリの束縛に snapshot・文脈まで含めることを求めるか。 |
-| REQ-21 | 「SQL 方言・意味論を分離」の命題が無く、`normalize_neutral` は定義から直ちに成り立ち、独立性はゲートだけ（リリース判定・報告・カタログは述べない）。 | A: 条件を「証明ゲートはフレームワークに依らない」だけに絞る / B: リリース判定・報告にも独立性の命題を足す。 | フレームワーク非依存をどこまで（ゲートだけか、報告・カタログもか）求めるか。 |
-| REQ-23 | 題名は「実行エラー」だが、SQL の実行時エラーを失敗として扱うことを述べる命題がこの要件に無く、2 定理はどちらも小さい。 | A: 題名を「事後条件と正常終了の区別」に改める / B: 実行時エラーが失敗になることを述べる既存の意味論の定理を探して参照する。 | この要件の中心は「エラーの扱い」か「2 種類の義務の区別」か。 |
-| REQ-25 | 「未確認の充足可能性は UNKNOWN」は名前のある定理でなく、Verdict.lean の無名の `example` だけである。 | A: example を名前つきの定理にして条件に挙げる / B: 「PROVED・CONDITIONAL にならない」で足りるとする。 | 未確認のときの判定（UNKNOWN）まで条件として示すか。 |
-| REQ-26 | 要件文の「実行文脈の一致」を述べる命題が無い（あるのは意味論の版と原子的な書き込みだけ）。 | A: 実行文脈の一致は REQ-10（前提検査の文脈）の範囲と明記 / B: 命題を足す。 | 「実行文脈の一致」はこの要件で何を指すか。 |
-| REQ-28 | 時間制限を設定できること、実際に打ち切られること（停止性）は形式化されておらず、G6-3 の「時間内に終わる」を支える命題が無い。 | A: 打ち切りは I/O 側の信頼境界と明記し、要件は「打ち切られたら UNKNOWN」に限る / B: 停止性を形式化する。 | 「時間内に終わる」を証明の対象にするか、実装・運用の境界とするか。 |
-| REQ-29 | 保存証明（PreservationEvidence）について「証拠の目標 = 生成された目標」に当たる条件を、挙がっている定理は述べていない。 | A: 既存の保存側の定理（`stale_preservation_rejected`、PreservationValid）で足りるか確かめて参照 / B: 保存証明の側の命題を足す。 | 保存証明にも「対象のすり替え不可」を同じ要件で示すか。 |
-| REQ-30 | HTML は文字列のエスケープの性質だけで、出力の可変部分がすべてエスケープを通ることは命題に無く、SQL を非信頼入力として扱う命題も無い。 | A: レンダリングは信頼境界と明記（CLAUDE.md の記載どおり） / B: 表示モデルの全可変部分がエスケープを通ることを命題にする。 | HTML 生成の安全性を、証明と信頼境界のどちらで扱うか。 |
-| REQ-31 | `closure_unsupported_located` は unresolved と notLowerable だけを述べ、illTyped のとき原因のノードが報告されることの定理が無い。 | A: illTyped の場合を足す / B: 型の不一致は別の報告（列と型の不一致）で示すと明記する。 | 型が合わない場合も原因ノードの特定を求めるか。 |
-| REQ-31 | 「すべての入力に対し成功または明示的な非対応・エラーを返す」を 1 つの命題として述べたものが無く、外部依存についての命題も無い。 | A: 既存の必要十分（`supportOk_iff` など）で足りると説明 / B: 全域性の命題を 1 つ足す。 | 「黙って失敗しない」を 1 つの読める命題で示す必要があるか。 |
-| REQ-33 | 「各版に」に当たる版と表の結びつきが命題に無く、表は関数とシグネチャだけで、構文・ノードの種類・設定は表になっていない。 | A: 要件文を現在の範囲（関数とシグネチャ）に合わせる / B: 版との束縛と、構文・ノード種類の表を足す。 | 対応表の範囲を関数だけでよいとするか。 |
+## 8. そのほかのレビュー事項（6 分類）
 
-### 6 既存の定理への参照不足
+出典: 第 4 次レビュー時点の `docs/requirement-review-decisions.md` §A〜§D と `docs/requirement-review-findings.md`（どちらも Git の履歴にある）。この節の各行は出典の記述に依り、定理の文は読み直していない【既存分析】（§1〜§7 で扱った要件は除く）。「対応の案」は提案で、決定ではない。
 
-| 要件 | 指摘（1 文） | 対応案（1 文、選択肢があれば A/B） | オーナーの判断事項（1 文） |
-|---|---|---|---|
-| REQ-01 | 「生成・検査が要件の正本を書き換えない」は REQ-19 の作用の定理（`inputs_not_written`）に依り、この要件の命題として挙がっていない（項目の issues）。 | A: REQ-01 の補助に `inputs_not_written` を挙げる / B: REQ-19 への参照を説明文に書くだけにする。 | 特になし（参照の追加でよいかの確認）。 |
-| REQ-09 | 直接の命題 `unstated_assumption_not_proved` は「明示された前提だけを使ったか」を真偽値で受け取るだけで、証拠の水準で同じことを述べる `proved_goal_generated` は REQ-08 に挙がっている（REQ-09 に無いことは確認済）。 | A: `proved_goal_generated` を REQ-09 の条件にも挙げる / B: 真偽値の計算（`observeWith`・`withinStated`）を説明文で引用する。 | 「使った前提はすべて明示された前提」を REQ-09 の条件として見せるか。 |
-| REQ-16 | 「限界」に当たる `notGuaranteed`、`mkReport_support`、`mkReport_inheritance` がこの要件に挙がっていない（REQ-16 の項目では issues にだけ現れることを確認済）。 | A: 条件「保証しないことを報告する」を足して参照 / B: REQ-03・REQ-33・REQ-41 の範囲として相互参照だけ書く。 | 検証報告の条件に「保証していないことの表示」を含めるか。 |
-| REQ-17 | `gate_iff` は検査器の判定で書かれた GateValid との同値で、証明目標が実際に成り立つこと（`gate_semantic_sound`）はこの要件に挙がっていない（確認済）。 | A: `gate_semantic_sound` を補助または条件に挙げ、検査器の健全性の仮定を明記 / B: 「CI 判定は検査器の判定に基づく」と説明を弱める。 | 「未証明を合格させない」を意味の水準まで含めて読ませるか。 |
-| REQ-17 | 要件文の 4 つの場合（未証明・未検査・失効した証跡・保存記録との不一致）の拒否定理は他の要件に散らばり、この要件だけでは合格条件 11 項目を定義から読むしかない。 | A: 4 つの場合の既存の拒否定理（`stale_*`、`conflicting_check_rejected` など）を補助に挙げる / B: 定義 GateValid を説明文で展開する。 | CI 判定の要件を、この項目だけで読み切れる形にする必要があるか。 |
-| REQ-19 | 要件文の「既存ファイルを明示指定なしに上書きしない」「入力へ書かない」に当たる `no_overwrite_unless_explicit`、`inputs_not_written`、`answer_operations_write_nothing` が Effects.lean にあるのに挙がっていない（項目では issues にだけ現れることを確認済）。 | 3 定理を条件として挙げる（新しい命題は不要）。 | 特になし（索引の漏れの修正でよいかの確認）。 |
-| REQ-20 | 起動する外部プログラムからの送信を防ぐ `spawn_sandboxed` がこの要件に挙がっていない（REQ-30 にはある。確認済）。 | `spawn_sandboxed` を条件または補助に挙げる。 | 特になし（参照の追加でよいかの確認）。 |
-| REQ-23 | 区別の実質（`genGoal_inj`、`Review.mem_notGuaranteed_success`、TotalSuccess と反例の同値）は他の要件にあり、この要件の 2 定理だけでは弱い。 | A: これらを補助・条件として挙げる / B: REQ-23 を REQ-08・REQ-11 に吸収する。 | REQ-23 を独立の要件として保つか。 |
-| REQ-24 | 題名と要件文の「明示された対象 ID に結びつく」を述べる定理がこの要件に挙がっていない（GateValid の target・types の条件はある）。 | A: REQ-09・31 にある列と型の定理（2 の行）と、対象の一致の定理を挙げる（無ければ GateValid から導く短い命題が要る） / B: 題名から「対象に結びつく」を外す。 | 「対象に結びつく」をこの要件の条件として残すか。 |
-| REQ-26 | 「SQL 参照の整合」の `checkClosure_refs` は REQ-06 にあり、ここに無い。また 3 定理は「GateSound ならば」の形で、実際のゲートの健全性（`gate_isSound`）は別定理である（項目では issues にだけ現れることを確認済）。 | `checkClosure_refs` と `gate_isSound` を補助に挙げ、仮定の解消を説明する。 | 特になし（参照の追加でよいかの確認）。 |
-| REQ-28 | 要件文の「技術的失敗は ERROR」に当たる定理（REQ-12・13 の `mismatch_or_audit_failure_error` が近い）がこの項目に挙がっていない（確認済）。 | A: 該当定理を挙げる（道具の失敗を含むかは文の確認が要る） / B: 要件文のこの句を REQ-12 へ移す。 | 技術的失敗の扱いを REQ-28 と REQ-12 のどちらに置くか。 |
-| REQ-30 | 要件文の「外部送信を制限する」の `Effects.no_network` がこの項目に挙がっていない（REQ-18・20 にはある。確認済）。 | `no_network` を補助に挙げる。 | 特になし（参照の追加でよいかの確認）。 |
-| REQ-31 | 要件文が挙げる組合せのうち、実行方式と設定の定理は REQ-26 にあり、ここに無い。 | A: REQ-26 の定理を補助に挙げる / B: 要件文で REQ-26 を参照する。 | 特になし（参照の追加でよいかの確認）。 |
-| REQ-37 | `gate_delta_complete` は片方向（追加・変更 ⊆ 検証対象）だけで、余分な命題を足した要求が通らないこと（ModeReq の SameSet）はこの定理から読めない。 | A: REQ-35 の `modeReqOk_iff` を参照し両方向を説明（REQ-37 に無いことは確認済） / B: 片方向だけを条件とし、逆方向は REQ-35 と明記する。 | 「検証対象は差分とちょうど一致する」を REQ-37 の条件として示すか。 |
+**オーナーが既に決め、適用中のもの（再論しない）**: Lean に不慣れなレビュアーのための新しい要件（REQ-45）／REQ-27 をテスト省略の中核要件とし、報告の部分を REQ-16 に統合／`gate_real_preservation` の強化（REQ-38。作業ツリーの差分で、結論に観測範囲・保存の命題・`pd` の出どころが加わっていることを確認した）／REQ-42 を REQ-15 に統合／REQ-22 を「Lean をそのまま実行する」に書き直し／REQ-44 を設計上の制約に変更／findings・gaps の一覧の削除。
 
-### 7 自然言語の説明と命題の不一致
+### 8.1 不足している要件
 
-| 要件 | 指摘（1 文） | 対応案（1 文、選択肢があれば A/B） | オーナーの判断事項（1 文） |
-|---|---|---|---|
-| REQ-05 | `resolveTarget_unique` の docstring は「曖昧な名前はすべての候補とともに報告する」と書くが、命題は「受け付けるのは候補がちょうど 1 つのとき」だけである。 | A: docstring を命題に合わせる / B: 候補の報告を命題にする。 | 曖昧な対象の「候補の報告」まで求めるか。 |
-| REQ-24 | 「空でない」は全要件検証だけで、差分検証では空でよく等価性検証では空が必須だが、題名は方式を限定していない。 | A: 題名を「全要件検証では…」と限定 / B: 方式ごとの条件を 3 行に分けて書く。 | 題名を方式別に書き分けるか。 |
-| REQ-25 | `contradiction_invalid` は命題一致・検査合格の証明に限った文で、題名だけ読むと常に INVALID_ASSUMPTIONS になるように見える（about に条件は記載済み、軽微）。 | 題名にも条件を入れる、または現状のまま。 | 特になし（軽微）。 |
-| REQ-26 | 棚卸しの分類は C（不明確）だが、`gate_version_sound` は直接の命題として読め、B（複数の命題）に近い。 | A: shape を B に改める / B: 現状のまま。 | 分類の変更を認めるか。 |
-| REQ-29 | 題名の「前後で変わらない」という時間の前後はモデルに無く、命題は「証拠の目標 = 現在の要件から生成した目標」である。 | A: 題名を「証明の対象は生成された証明目標に限る」に改める / B: 現状のまま、説明で補う。 | 題名を命題に合わせて変えてよいか。 |
-| REQ-33 | 要件文は「実装済み・検証済み意味論の対応表」だが、`supportTable_not_implemented` により現在の表では「実装済み」「対応済みと表示」は常に偽である。 | A: 要件文を「意味の定義・変換の証明・実装の証明を区別して表示する」に改める / B: 現状のまま、未実装であることを状態で示す（10 と関連）。 | 表が現時点で「何も実装済みと表示しない」ことを、要件文にどう反映するか。 |
-| REQ-36 | 題名を「新旧の版の取得と形式化」から「基準となる版の識別と登録」に言い換えた（Traceability の現行題名で確認済）が、意味の変更と見うる。 | A: 新題名を認める / B: 元に戻す。 | 題名の言い換えを認めるか。 |
-| REQ-06・16・17・23・24・28・36・37 | 直接の命題に docstring が無い、または指摘番号だけで始まるものがある（例: `checkClosure_unique_names`、`mkReport_proofGate`、`releaseGate_iff`、`goalKind_inj`、`empty_rejected`、`search_failure_unknown`、`missing_baseline_rejected`、`gate_delta_complete`）。 | 規約 §3 に沿って docstring を書く（命題は変えない）。 | 規約（未承認）の適用を進めてよいか。 |
+| 要件 | 点 | 対応の案 |
+|---|---|---|
+| REQ-01 / 05 | CLI を外部 AI の標準の作業インターフェースとする原則に当たる要件文が無い。`describe_complete` は REQ-05 の文に無い事柄 | REQ-01 の要件文に自己記述・作業インターフェースを書き、定理を REQ-01 に挙げる |
+| REQ-18 | 「外部 AI が証明を書くための材料を渡す」に当たる目標が目的ツリーに無い | 目標を足すか、REQ-01 にまとめるかを決める |
+| REQ-20 | 認証情報の扱い、出力（報告・カタログ）が SQL・スキーマを含むこと、出力先が要件に無い | 「出力は機密を含みうる。出力先の管理は利用者の責任」を信頼境界に明記。要件にするかは判断 |
+| REQ-41 | 保存の証明に対する反例が、検査済みの反例として報告されない（判定 REFUTED として出るだけ） | 保存の反例を報告する条件を加えるかを決める。加えるなら表示の構造と健全性の命題が要る |
+| REQ-40 / 16 | 要件 0 件の対象であること、等価性の合格が述べる範囲を、報告・画面が示す条件が無い（§6） | §6 の C |
+| REQ-05 | 「入力を推測しない」に当たる手段が目的ツリーに無い | 手段を足すか、G3-1 の説明を広げる |
 
-### 8 明示すべき外部信頼境界
+### 8.2 重複している要件
 
-| 要件 | 指摘（1 文） | 対応案（1 文、選択肢があれば A/B） | オーナーの判断事項（1 文） |
-|---|---|---|---|
-| REQ-06 / REQ-21 | 公式の成果物から `Extraction` を作るアダプタの忠実さはどの定理も述べていない（Adapter.lean 冒頭に境界として記載）のに、REQ-06 の状態は「完了」である。 | A: 状態を「一部」にし「取得は証明の外」と表示 / B: 状態は据え置き、信頼境界の表示を画面の第一階層に出す。 | アダプタの忠実さを誰がどう確かめるか（テスト、独立レビュー）。 |
-| REQ-19 | 出力先と入力の区別は文字列の比較で、入れ子・シンボリックリンク・大文字小文字・Windows のデバイス名（CON など、`safeName` は通す）は境界である。 | A: 境界として明記のまま / B: デバイス名の拒否など、安全側の条件を足す（強化）。 | ファイルシステムの差異を、境界のままにするか、条件を強めるか。 |
-| REQ-20 | `no_network` は許可の定義から自明で、「送信しない」の実際の強制は OS・サンドボックスに依る。 | 境界として表示し、強制の手段（隔離）を 10 の未実装事項と結びつける。 | 「許可されない」と「送信しない」の差を、画面でどう示すか。 |
-| REQ-23 | リソース不足・クォータ・権限など形式意味論の外の失敗は、正常終了の性質では扱えない（EngineLiveness に依る）。 | 境界として明記のまま（limits・trust に記載済み）。 | 特になし（表示の確認）。 |
-| REQ-24 | 「保存されている要件」は検査器の `reqStore` が返すもので、要件リポジトリの内容と一致することは境界である。 | 境界として明記し、識別子の計算範囲を定める場所を決める。 | 要件の保存内容との一致を、誰が保証するか。 |
-| REQ-25 | 充足可能性の判定はすべて検査器（`satWitness`、`satRefutation`）の健全性の仮定に依る。 | 境界として明記のまま（trust に記載済み）。 | 特になし（表示の確認）。 |
-| REQ-28 | タイムアウトと技術的失敗の区別は、製品の I/O 側が観測を正しく渡すことに依る。 | 境界として明記する。 | 特になし（表示の確認）。 |
-| REQ-36 | 登録表 `baselineOf`（要件の版 → 実装の版）を誰がどう登録するかが、どこにも書かれていない。 | A: 「利用者が明示した基準を、その実行の入力として渡す」と明記 / B: 登録の手続きを要件として定める。 | 基準の版の登録は誰の責任か（利用者の入力か、外部システムか）。 |
+| 要件 | 点 | 対応の案 |
+|---|---|---|
+| REQ-12 / 25 / 13 | REQ-12 の条件 1・2 は REQ-25 と、条件 4 は REQ-13 と同じ定理 | 役割を分ける: REQ-12 = 判定の種類と出る場合、REQ-25 = 充足可能性の規則、REQ-13 = 監査の結果の扱い。共通の定理は片方の直接、他方は参照 |
+| REQ-06 / 26 | `gate_version_sound` が両方に挙がる | REQ-06 = 抽出と閉包の検査、REQ-26 = ゲート通過時の閉包、と説明で分ける |
+| REQ-09 / 31 / 24 | 列と型の一致の定理が REQ-09・31 に在り、主題は REQ-24 に近い | REQ-24 に併記し、元では補助にする |
+| REQ-19 / 20 | `effects_bounded_safe` を共有 | 書き込み = REQ-19、送信 = REQ-20 と説明で固定。統合はしない |
+| REQ-37 / 43 | 同じ 3 定理が両方に挙がる | REQ-43 = 比較の表示、REQ-37 = ゲートの入力。REQ-43 の補助から外す |
+| REQ-05 / 01 | 「新規作成では対象だけでよい」が両方に在る | REQ-01 に一本化 |
+| REQ-16 | `Cli.exit_zero_iff`・`Assist.diagnose_nil_iff` は報告の内容の命題ではない | REQ-16 を報告の内容に絞り、2 定理は REQ-17・18 の側に置く |
+| REQ-34 / 31、REQ-32 / 23・26 | 現在の条件（拒否）は他要件と同じ定理 | **統合しない**（§3・§4: 要件の主題は別で、未形式化の部分が残っている）。参照として挙げる |
 
-### 9 人間による評価が必要な性質
+### 8.3 要件と形式命題の不一致
 
-| 要件 | 指摘（1 文） | 対応案（1 文、選択肢があれば A/B） | オーナーの判断事項（1 文） |
-|---|---|---|---|
-| REQ-01 / REQ-43 | 「自然言語の要件文と対話履歴を保存しない」「履歴を持たない」は命題でなく、該当する構造が形式仕様に無いことによる（項目の issues）。 | A: 「構造が無いこと」を人が確認する事項として表示 / B: 現状のまま。 | 「持たない」という要件を、構造の不在の確認で足りるとするか。 |
-| REQ-07 | 一部の命題が節の暗黙の変数（env、g、r、s）に依り、文だけでは何についての主張か読み取りにくい（項目の issues）。 | A: 変数を明示した文に書き直す（命題の意味は変えない） / B: 説明文で補う。 | 読みやすさのための文の書き直しを認めるか。 |
-| REQ-17 / REQ-33 | 「合格は妥当性・レビュー済み・リリース承認を意味しない」「未対応を製品全体の対象外と混同しない」は命題でなく表示上の約束である。 | 画面・報告の文言として人が確認する事項に挙げる。 | 表示の約束を、画面レビューの確認項目にするか。 |
-| REQ-33 | 完全対応の条件である「完全性のレビュー」は記録の名前があること（`completenessReview` が some）だけで成立し、レビューの内容と公式リファレンスの版は見えない。 | A: 人の評価事項として明示 / B: 記録に公式リファレンスの版を束ねる条件を足す。 | 完全性のレビューを誰が行い、何を記録として残すか。 |
+| 要件 | 点 | 対応の案 |
+|---|---|---|
+| 保証の分類 / REQ-12 | 「条件付き」の意味が要件文と Lean で逆向き（N-2）。判定は 6 と 7 | §2 |
+| REQ-08、D05、REQ-28 | 「証明を生成し」「探索」は、AI を呼ばない方針と主語が合わない。形式仕様は「目標の生成と、与えられた成果物の検査」で一貫 | 要件文の主語を「外部が作り、Flowtract が検査する」に直す |
+| REQ-29 | 「承認対象」「承認候補として別管理」は承認を扱わない方針と合わない。題名の「前後で変わらない」はモデルに無い | 「証明の対象は生成された証明目標に限る。不足の前提は報告する」に直す |
+| REQ-36 | 要件文は「取得」、形式仕様は登録表との一致だけ。題名は言い換え済み | 要件文を「与えられた基準の版の識別と登録の検査」に直すかを決める |
+| REQ-04 | 「一致しない例は受け付けない」と、例はゲートの条件でないという決定 | §1 |
+| REQ-11 | 条件の題名「反例が無いことと、要件が成り立つことは同じ」が、「反例の欄が空なら成り立つ」と読まれうる。UC05 の「最小限のデータ例と所在」は、最小性を示さないとする命題と合わない | 題名を言い直し、「見つからないこと・表示されていないことは成立を意味しない」を条件に加える。UC05 の文面を決める |
+| REQ-13 | 状態「形式化済み」だが、監査が何を調べるか・許す公理は形式仕様に無い（検査器への仮定の側） | 「監査の結果の扱い」と「監査そのもの」を分け、後者は信頼境界、状態は「一部」 |
+| REQ-33 | 要件文は「実装済み・検証済みの対応表」、現在の表は「実装済み」が常に偽 | 「意味の定義・変換の証明・実装の証明を区別して表示する」に直す |
+| REQ-38 | 要件文の「開始状態・副作用」は現行の範囲（全量再計算）より広い | G5 まで「未対応として拒否」と明記（要件は縮めない。§3 と同じ扱い） |
+| REQ-24 | 「空でない」は全要件方式だけ。題名は方式を限定していない | 方式ごとに書き分ける |
+| REQ-05、REQ-03 | docstring が命題より強い（`resolveTarget_unique`「候補とともに報告」、`definition_listed`、`intentional_change_not_full`） | docstring を命題に合わせるか、命題を足すかを個別に決める |
+| 完了計画 / REQ-34 | 「承認済み契約」という設計の記述が現行の責任範囲と合わない | §4 の B |
 
-### 10 後続フェーズで対応予定の未実装事項
+### 8.4 形式命題の不足または弱さ
 
-| 要件 | 指摘（1 文） | 対応案（1 文、選択肢があれば A/B） | オーナーの判断事項（1 文） |
-|---|---|---|---|
-| REQ-10 | 検査できる前提の形は、現時点では列の NOT NULL だけである（項目の issues）。 | 後続で前提の形を増やす範囲と順序を決める。 | 次に必要な前提の形は何か。 |
-| REQ-19 / REQ-20 / REQ-30 | 命題はすべて「許可（allowed）」についてで、実装が許可に従うことは未証明の義務（EFFECT_002）であり、隔離（サンドボックス）は製品で未実装である。 | A: 実装フェーズで義務を果たす（Rust の I/O 殻） / B: それまで状態を「一部」のまま保ち、未実装と表示する（3 件とも現在 .partly であることは確認済）。 | 作用の制限の実装義務を、どのフェーズの完了条件にするか。 |
-| REQ-33 | 対応表の「実装済み」は実装の証明が無いので常に偽である（7 の行と同じ事実）。 | 実装の証明ができた時点で表が変わることを明記する。 | 特になし（時期の確認）。 |
+（「参照」= 定理は既に在り、要件に挙がっていないだけ。新しい定理は不要）
 
-### 状態（完了）の表示が強すぎる疑いのある要件
+| 要件 | 点 | 対応の案 |
+|---|---|---|
+| REQ-35 | 差分方式は「共通の前提が基準と同じ」ことを求める。外すと再検証されない命題が通るので安全上必要だが、条件として書かれていない | 条件として明示（参照: `modeReqOk_iff`、`gate_full_complete`、`gate_delta_complete`）。緩める案は採らない |
+| REQ-11 | 表示する反例の意味は「生成した目標が偽」で、「違反する入力が存在する」と同じではない（定義が見つからない場合も偽） | 「違反の存在」まで述べる命題を足すか、題名を実際の内容に合わせるかを決める |
+| REQ-12 / 25 | UNKNOWN・UNSUPPORTED・INVALID_ASSUMPTIONS・ERROR の必要十分条件が無い。「未確認なら UNKNOWN」は無名の例だけ | §2 の B（決定表） |
+| REQ-41 | 保存の判定が REFUTED のとき、保存の目標が成り立たないことを述べる定理が無い | 8.1 の判断に従う |
+| REQ-39 / 40 | N-4・N-5、保存の側の「目標のすり替え不可」（REQ-29 と共通）、等価性の充足可能性 | §5・§6 |
+| REQ-16 | 「未確認の前提の報告」は定義だけ。表示値（notProved・unverified・noCheck）の特徴づけが無い。「機械可読形式」は形式化の外 | 未確認の前提が漏れなく載ることは命題にする価値がある（オーナー決定の裏づけ）。形式は証明の外と明記 |
+| REQ-19 | `bigquery_stated` が snapshot・文脈を結論に含まない | 含める形に強める（安全側） |
+| REQ-06 | 要件文は「検出」、命題は「受け付けない」だけ | 原因の報告まで求めるかを決める |
+| REQ-31 | 型が合わない場合に原因のノードが報告される定理が無い。「すべての入力に成功か明示的な非対応」を 1 つで述べる命題が無い | 型の場合を足すか、別の報告で示すと明記 |
+| REQ-33 | 版と表の結びつき、構文・ノードの種類の表が無い | 範囲を関数とシグネチャに合わせるか、足すかを決める |
+| REQ-21 | 独立性はゲートだけ（報告・カタログは述べない） | どこまで求めるかを決める |
+| REQ-23、REQ-26、REQ-28 | 実行時エラーを失敗として扱う命題／「実行文脈の一致」の命題／時間制限の設定と停止性が、その要件に無い | 題名を命題に合わせる、または既存定理を参照。停止性は信頼境界 |
+| REQ-30 | 出力の可変部分がすべてエスケープを通ることは命題に無い | 描画は信頼境界と明記（現行方針どおり） |
+| 参照（定理は在る） | REQ-01（`inputs_not_written`）、REQ-09（`proved_goal_generated`、`classify_conditional_iff`）、REQ-14（`stale_preservation_rejected`、`rebinding_cannot_forge`）、REQ-16（`mkReport_support`、`mkReport_inheritance`）、REQ-17（`gate_semantic_sound`、各拒否定理）、REQ-18（`prove_package`、`usable_iff`、`repair_package`）、REQ-19（`no_overwrite_unless_explicit` ほか 2 件）、REQ-20（`spawn_sandboxed`）、REQ-23（`genGoal_inj` ほか）、REQ-24（対象の一致）、REQ-26（`checkClosure_refs`、`gate_isSound`、基準の版の側）、REQ-28、REQ-30（`no_network`）、REQ-31（REQ-26 の定理）、REQ-37（`modeReqOk_iff`）、REQ-38（基準の版の適合: `conformanceOk_iff`） | 参照を足すだけ。まとめて 1 回の決定でよい |
 
-所見が明示するもの:
-- REQ-06: アダプタの忠実さ（要件文の「取得」）が証明の外なのに .complete。
-- REQ-23: 挙がっている 2 定理は小さく、区別の実質は他の要件にある。
-- REQ-36: 要件文の「未取得を拒否」「コンパイル設定の固定」まで含めると強すぎる。
-- REQ-37: 削除の扱いと逆方向（余分な命題の拒否）がこの要件から読めない（共通の注意で .complete が強いと指摘）。
+### 8.5 実装上の未対応
 
-所見の内容からの推定（所見は状態に触れていない。現在 .complete であることは確認済）:
-- REQ-09: 直接の命題は真偽値を受け取るだけで、証拠の水準の命題は REQ-08 にある。
-- REQ-17: 合格の意味の水準（`gate_semantic_sound`）が挙がっていない。
-- REQ-24: 「対象に結びつく」の定理が挙がっておらず、「空でない」は全要件検証だけ。
-- REQ-26: 「実行文脈の一致」の命題が無く、基準の版の閉包は対象外。
-- REQ-29: 要件文に方針と合わない句（承認候補）が残り、保存証明の側は述べていない。
+| 要件 | 点 | 対応の案 |
+|---|---|---|
+| REQ-32 | 増分更新の意味論（G5） | §3 |
+| REQ-34 | 契約の機構（F5・G8）。レジストリの枠は在る | §4 |
+| REQ-03 / 43 | 業務要件の成果物・検証報告を読み込む経路が無い（検証エンジンの段階）。対象別の比較も出ない | §7 |
+| REQ-19 / 20 / 30 | 命題は「許可」についてで、実装が許可に従うことは未証明の義務（EFFECT_002）。隔離は未実装。`flowtract docs` は隔離ができるまで実行を拒否する | 実装フェーズの完了条件にする。それまで状態は「一部」 |
+| REQ-10 | 検査できる前提の形は列の NOT NULL だけ | 次に必要な形と順序を決める |
+| REQ-33 | 対応表の「実装済み」は実装の証明が無いので常に偽 | 実装の証明ができた時点で変わると明記 |
+| REQ-05 | マニフェスト `flowtract.toml` の読み取りと「コードを含まない」条件が、条件にも命題にも無い | 条件に入れるか後続に回すかを決める |
+| REQ-18 | 独立した検査器での確かめ直しは形式仕様に現れない | 「作成者に依らず同じ検査をやり直せる」までか、「別の検査器でも確かめる」までかを決める |
+| REQ-07 ほか | SQL の意味論の範囲（JOIN・集約・順序など）は G1〜G9 | 計画どおり。初期リリースの完成条件はオーナーが別に定める |
 
-対象の 23 件のうち、ほかに .complete の REQ-07・REQ-25 には、状態を疑う所見は無い。
+### 8.6 人間による判断が必要な事項
 
+| 要件 | 点 | 対応の案 |
+|---|---|---|
+| すべて | 要件が正しい要件か、形式化が忠実か、説明文と命題が同じ意味か。独立した AI レビューは忠実さを数学的に保証しない | 画面と独立レビューで判断する事項として常に明示 |
+| REQ-39 / 40 | 観測範囲の選び方（何を比べないか）が業務上妥当か。等価性の合格を「正しい」と読ませない表示 | §5・§6 |
+| REQ-32 / 34 | 増分について何を保証したいか。契約の根拠として何を認めるか | §3・§4 |
+| REQ-13 | 許す公理の一覧と監査の項目を、仕様の中で定めるか、検査器の外部仕様として信頼するか | 決定が要る |
+| REQ-06 / 21 | 公式の成果物から抽出するアダプタの忠実さはどの定理も述べていない。状態は「完了」 | だれがどう確かめるかを決め、状態を見直す |
+| REQ-24 / 36 / 04 | 保存された要件（`reqStore`）、基準の登録（`baselineOf`）、識別子の計算範囲は検査器が返すもので、内容との一致は境界 | だれの責任か（利用者の入力か外部システムか）を決める |
+| REQ-27（適用中の残り） | テストの意味の登録と、含意の証明書をだれが作るか。差分・等価性で引き継いだ要件を根拠にテストを省略できない（安全側）ことを制限として認めるか | 決定が要る |
+| REQ-33 | 「完全性のレビュー」は記録の名前が在ることだけで成立する | だれが行い、何を残すかを決める |
+| REQ-17 / 33 | 「合格は妥当性・レビュー済み・承認を意味しない」「未対応を対象外と混同しない」は表示上の約束 | 画面レビューの確認項目にする |
+| REQ-01 / 43 | 「持たない」（自然言語の要件文、履歴）は構造の不在による | 構造の不在を人が確認する事項として扱う |
+| REQ-19 | ファイルシステムの差異（シンボリックリンク、大文字小文字、Windows のデバイス名） | 境界のままか、条件を強めるかを決める |
+| 状態の表示 | 「完了」が強すぎる疑い: REQ-06・09・17・23・24・26・29・36・37・40・12・13 | 上の各判断の後に見直す。判断の前に「完了」を保つ理由は無い |
+| 測定 | 工数削減率、増分・外部処理を閉包に含むテーブルの割合は未実測 | 対象案件で数える（§3・§4 の優先度の根拠になる） |
+
+---
+
+## 確かめていないこと
+
+- ビルド、公理の監査、カーネルでの再検査（指示により実行していない）。
+- 【既存分析】と記した定理の文。とくに REQ-03 の Review 側の定理、REQ-32 の 4 定理、§8 の各行。
+- `gate_real_preservation` の強化後の証明が通ること（差分の文面を読んだだけ）。
+- 等価性の依頼が実際にゲートを通ること（§6 は定義の読みである）。
+- 【一般知識・未実測】と記した、増分モデルや外部処理の実務上の頻度。
+- 製品の Rust 実装と描画（app.js は該当行だけ読んだ）。

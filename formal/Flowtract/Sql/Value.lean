@@ -30,6 +30,9 @@ def InInt64 (x : Int) : Prop := int64Min ≤ x ∧ x ≤ int64Max
 
 instance (x : Int) : Decidable (InInt64 x) := by unfold InInt64; infer_instance
 
+/-- 意味: SQL の値の型。いまは BOOL と INT64 の2つだけを扱う。
+
+例: 列 `amount` の型 INT64。 -/
 inductive SqlType where
   | bool
   | int64
@@ -41,7 +44,11 @@ inductive Datum where
   | int (i : Int)
   deriving DecidableEq, Repr
 
-/-- `none` = NULL. -/
+/-- `none` = NULL.
+
+意味: SQL の値1つ。NULL か、NULL でない値（真偽値または整数）。
+
+例: 整数 `120`、真偽値 TRUE、NULL。 -/
 abbrev Value := Option Datum
 
 def Value.null : Value := none
@@ -56,7 +63,11 @@ def Datum.HasType : Datum → SqlType → Prop
 instance (d : Datum) (t : SqlType) : Decidable (d.HasType t) := by
   cases d <;> cases t <;> simp only [Datum.HasType] <;> infer_instance
 
-/-- NULL has every type; a non-NULL value has the type of its datum. -/
+/-- NULL has every type; a non-NULL value has the type of its datum.
+
+意味: 値が指定した型を持つこと。NULL はどの型にも属し、NULL でない値はその中身の型に属する（INT64 なら範囲内の整数）。
+
+例: 整数 `120` は INT64 型を持つ。NULL は BOOL 型も INT64 型も持つ。 -/
 def Value.HasType (v : Value) (t : SqlType) : Prop := ∀ d, v = some d → d.HasType t
 
 instance (v : Value) (t : SqlType) : Decidable (v.HasType t) := by
@@ -68,18 +79,33 @@ instance (v : Value) (t : SqlType) : Decidable (v.HasType t) := by
 
 theorem Value.null_hasType (t : SqlType) : Value.HasType none t := fun _ h => nomatch h
 
+/-- 意味: テーブルの1行。列の値を位置の順に並べたもの。
+
+例: （`120`、TRUE、NULL）という3列の行。 -/
 abbrev Row := List Value
 
-/-- A bag of rows. -/
+/-- A bag of rows.
+
+意味: テーブルの内容。行の集まりで、同じ行が何度現れるかは区別するが、行の並び順は観測しない。
+
+例: `orders` の内容として、行（`1`、`120`）が2つと行（`2`、`80`）が1つ。 -/
 abbrev Table := List Row
 
 /-- Bag equality: same rows with the same multiplicities. -/
 def BagEq (a b : Table) : Prop := List.Perm a b
 
-/-- Column types of a table, by position. -/
+/-- Column types of a table, by position.
+
+意味: テーブルのスキーマ。各列の型を位置の順に並べたもの（列名は持たない）。
+
+例: 1列目が INT64、2列目が BOOL のテーブルのスキーマ。 -/
 abbrev Schema := List SqlType
 
-/-- The row has every column of the schema, with a value of the declared type. -/
+/-- The row has every column of the schema, with a value of the declared type.
+
+意味: 行がスキーマに合っていること。スキーマにあるどの列についても、行にその位置の値があり、宣言された型を持つ。
+
+例: 行（`120`、TRUE）は、スキーマ（INT64、BOOL）に合っている。 -/
 def Row.HasSchema (r : Row) (s : Schema) : Prop :=
   ∀ (i : Nat) (t : SqlType), s[i]? = some t → ∃ v : Value, r[i]? = some v ∧ Value.HasType v t
 
@@ -116,7 +142,11 @@ theorem Pointwise.of_map {α β : Type} {R : α → β → Prop} (f : α → β)
   | a :: as, h =>
     .cons (h a List.mem_cons_self) (Pointwise.of_map f as fun x hx => h x (List.mem_cons_of_mem _ hx))
 
-/-- Kinds of error. -/
+/-- Kinds of error.
+
+意味: SQL の式やクエリの評価で起こるエラーの種類。桁あふれ、存在しない列、存在しないテーブル、型の不一致、形式化されていない処理。
+
+例: INT64 の最大値に 1 を足したときの桁あふれ。 -/
 inductive SqlError where
   | overflow
   | unknownColumn

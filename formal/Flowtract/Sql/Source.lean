@@ -44,7 +44,11 @@ BigQuery's behaviour is contained in these outcomes is an external conformance o
 
 namespace Flowtract.Sql
 
-/-- Resolved scalar expression. -/
+/-- Resolved scalar expression.
+
+意味: 名前解決を終えた SQL の式。列の参照、定数、関数（演算子や AND・OR を含む）の呼び出しのいずれか。
+
+例: `amount + 1`（列の参照と定数 `1` を引数にした `+` の呼び出し）。 -/
 inductive Expr where
   | col (i : Nat)
   | lit (t : SqlType) (v : Value)
@@ -85,9 +89,14 @@ end
 
 instance : DecidableEq Expr := fun a b => decidable_of_iff _ (Expr.beq_iff a b)
 
+/-- 意味: 検証対象の SQL クエリ（`SELECT 式の並び FROM テーブル WHERE 条件` の形）。参照元テーブル、SELECT の式、WHERE の条件、ORDER BY、LIMIT から成る。
+
+例: `SELECT amount + 1 FROM orders WHERE amount > 0`。 -/
 structure Query where
   source : String
+  /-- 意味: SELECT 句に書かれた式の並び（出力の各列を計算する式）。例: `amount + 1`。 -/
   select : List Expr
+  /-- 意味: WHERE 句の条件式。TRUE になった行だけが残る。例: `amount > 0`。 -/
   filter : Expr
   /-- ORDER BY keys. Order-dependent processing has no formal semantics yet (I-04). -/
   orderBy : List Expr := []
@@ -95,18 +104,30 @@ structure Query where
   limit : Option Nat := none
   deriving DecidableEq
 
-/-- Queries whose semantics is formalized: no order-dependent clause (I-04). -/
+/-- Queries whose semantics is formalized: no order-dependent clause (I-04).
+
+意味: クエリに順序に依存する句（ORDER BY、LIMIT）が無いこと。形式的な意味が定義されているのは、この形のクエリだけである。
+
+例: `SELECT amount FROM orders WHERE amount > 0` は該当する。`... LIMIT 10` を付けると該当しない。 -/
 def Query.OrderFree (q : Query) : Prop := q.orderBy = [] ∧ q.limit = none
 
 instance (q : Query) : Decidable q.OrderFree := by unfold Query.OrderFree; infer_instance
 
-/-- Input database: named tables (bags). `none` = table absent. -/
+/-- Input database: named tables (bags). `none` = table absent.
+
+意味: クエリの入力となるデータベース。テーブル名ごとに、その内容（無ければ「存在しない」）を与える。
+
+例: `orders` には3行の内容があり、`customers` は存在しない、というデータベース。 -/
 abbrev Database := String → Option Table
 
 /-! ## Expressions -/
 
 mutual
-/-- `res` is a permitted result of the expression on row `r`. -/
+/-- `res` is a permitted result of the expression on row `r`.
+
+意味: 式の意味。ある行の上で式を評価したとき、どの結果（値またはエラー）が許されるかを定める関係。関数呼び出しの意味は関数レジストリの定義だけで決まる。
+
+例: `amount` が `120` の行の上で、式 `amount + 1` の許される結果は値 `121`。 -/
 def Expr.Sem (env : Env) (r : Row) : Expr → Res → Prop
   | .col i, res =>
     res = (match r[i]? with
@@ -122,11 +143,16 @@ def Expr.SemAll (env : Env) (r : Row) : List Expr → List Res → Prop
 end
 
 mutual
-/-- Every call in the expression has a usable registry entry, i.e. a formal meaning. -/
+/-- Every call in the expression has a usable registry entry, i.e. a formal meaning.
+
+意味: 式が対応範囲に入っていること。式に現れるすべての関数呼び出しが、関数レジストリに使用可能な定義を持つ。
+
+例: `amount + 1` は対応範囲に入る。レジストリに無い関数を呼ぶ式は入らない。 -/
 def Expr.supported (g : Registry) : Expr → Bool
   | .col _ => true
   | .lit _ _ => true
   | .call f sig args => (g.entry f sig).isSome && Expr.supportedList g args
+/-- 意味: 式の並びのすべての式が対応範囲に入っていること（`Expr.supported` を各式に当てはめたもの）。 -/
 def Expr.supportedList (g : Registry) : List Expr → Bool
   | [] => true
   | a :: as => a.supported g && Expr.supportedList g as
@@ -161,7 +187,11 @@ theorem Expr.supportedList_iff (g : Registry) : ∀ es : List Expr,
       fun x hx => h x (Or.inr hx)⟩⟩
 end
 
-/-- The calls of a query: filter and SELECT list. -/
+/-- The calls of a query: filter and SELECT list.
+
+意味: クエリに現れる関数呼び出しの一覧（WHERE の条件と SELECT の式の両方から集めたもの）。それぞれ、関数と解決済みのシグネチャ（引数の型と結果の型）の組。
+
+例: `SELECT amount + 1 FROM orders WHERE amount > 0` では、`+` と `>` の2つの呼び出し。 -/
 def Query.calls (q : Query) : List (FnRef × Signature) :=
   q.filter.calls ++ Expr.callsList q.select
 
@@ -194,7 +224,11 @@ def srcCore (env : Env) (q : Query) : Semantics Database Table := fun db o =>
 
 /-- Source semantics. For order-dependent queries (I-04) no meaning is formalized: every
 outcome is permitted (trivial over-approximation). Lowering rejects them, and the
-verification gate rejects every pipeline that does not lower. -/
+verification gate rejects every pipeline that does not lower.
+
+意味: SQL クエリの意味（変換前の側）。入力データベースごとに、許される実行結果（成功して得られるテーブル、または失敗）を定める。順序に依存するクエリには意味を定めておらず、どの結果も許されるものとして扱う。
+
+例: `SELECT amount FROM orders WHERE amount > 0` は、`orders` の行のうち `amount` が正のものを、任意の並び順で返して成功する。 -/
 def srcSem (env : Env) (q : Query) : Semantics Database Table := fun db o =>
   if q.OrderFree then srcCore env q db o else True
 

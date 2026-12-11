@@ -596,7 +596,11 @@ theorem core_consistent : Registry.core.Consistent where
     · exact FnSpec.consistent_one _ _ _ _ rfl (connSig'_consistent _) (operatorsBasis_recorded _)
     · exact FnSpec.consistent_one _ _ _ _ rfl (connSig'_consistent _) (operatorsBasis_recorded _)
 
-/-- The registry contains the core entries unchanged (it may contain more). -/
+/-- The registry contains the core entries unchanged (it may contain more).
+
+意味: 関数レジストリが中核の関数（製品が標準で持つ演算子・関数）の定義をそのまま含んでいること。それ以外の関数を追加で含んでいてもよい。
+
+例: 中核の関数に、利用者が独自の関数を1つ追加登録したレジストリ。 -/
 def Registry.IncludesCore (g : Registry) : Prop :=
   ∀ s ∈ Registry.core.specs, g.find s.id = some s
 

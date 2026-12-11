@@ -1,12 +1,13 @@
-//! A site from the catalog data of projects: static files, and one self-contained page.
+//! One self-contained page from the catalog data of projects.
 //!
-//! Both are the same application and the same data; only the way the application gets a
-//! part differs (a request relative to the page, or an element of the page). Every part
-//! is read as JSON and written again by `value`, so that nothing in the data — whoever
-//! made it — can end the element it is embedded in. Nothing is loaded from elsewhere:
-//! the content-security policy of each page allows only what the page itself carries.
+//! The page carries the application and every part of the data. A part is read as JSON,
+//! written again by `value`, compressed (`gzip`) and embedded as Base64 in an element of
+//! its own; the application expands a part when it is needed. Nothing in the data —
+//! whoever made it — can end the element it is embedded in. Nothing is loaded from
+//! elsewhere: the content-security policy allows only what the page itself carries.
 
 use crate::catalog::{hex, FORMAT};
+use crate::gzip::{base64, gzip};
 use crate::sha256::{csp_hash, sha256};
 use crate::value::{self, Res, Value};
 
@@ -19,11 +20,12 @@ pub struct Project {
 }
 
 pub struct Site {
-    /// The static site: relative path and content.
-    pub files: Vec<(String, String)>,
     /// The self-contained page.
     pub single: String,
     pub projects: usize,
+    /// The number of embedded parts and their size before compression.
+    pub parts: usize,
+    pub plain: usize,
 }
 
 fn valid_id(id: &str) -> bool {
@@ -106,40 +108,30 @@ pub fn assemble(projects: &[Project]) -> Res<Site> {
     parts.sort_by(|a, b| a.0.cmp(&b.0));
     parts.insert(0, ("projects.json".into(), list));
 
-    let head = "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n";
-    let page = format!(
-        "{}<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Flowtract</title>\n<link rel=\"stylesheet\" href=\"assets/style.css\">\n</head>\n<body>\n{}\n<script src=\"assets/app.js\"></script>\n</body>\n</html>\n",
-        head, SHELL
-    );
-    let mut files = vec![
-        ("index.html".to_string(), page),
-        ("assets/app.js".to_string(), APP_JS.to_string()),
-        ("assets/style.css".to_string(), STYLE_CSS.to_string()),
-    ];
-    files.extend(parts.iter().cloned());
-
     // the script and the style must not be able to end their own elements
     if APP_JS.contains("</script") || STYLE_CSS.contains("</style") {
         return Err("the application cannot be embedded".into());
     }
     let mut single = format!(
-        "{}<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src {}; style-src {}; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Flowtract</title>\n<style>{}</style>\n</head>\n<body>\n{}\n",
-        head,
+        "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src {}; style-src {}; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Flowtract</title>\n<style>{}</style>\n</head>\n<body>\n{}\n",
         csp_hash(APP_JS),
         csp_hash(STYLE_CSS),
         STYLE_CSS,
         SHELL
     );
+    let mut plain = 0;
     for (path, text) in &parts {
-        // `path` is made of checked identifiers and part names only
-        single.push_str(&format!("<script type=\"application/json\" data-part=\"{}\">", path));
-        single.push_str(text);
+        // `path` is made of checked identifiers and part names only; the content is
+        // Base64, which has no character that could end the element
+        plain += text.len();
+        single.push_str(&format!("<script type=\"application/gzip\" data-part=\"{}\">", path));
+        single.push_str(&base64(&gzip(text.as_bytes())));
         single.push_str("</script>\n");
     }
     single.push_str("<script>");
     single.push_str(APP_JS);
     single.push_str("</script>\n</body>\n</html>\n");
-    Ok(Site { files, single, projects: ids.len() })
+    Ok(Site { single, projects: ids.len(), parts: parts.len(), plain })
 }
 
 #[cfg(test)]

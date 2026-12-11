@@ -18,6 +18,9 @@ General theorems, for **every** consistent registry (so for every entry added la
 namespace Flowtract.Sql
 
 mutual
+/-- 意味: SQL の式に対する型検査。スキーマと関数レジストリのもとで式の型を計算し、型が合わない場合や使用可能な関数の定義が無い場合は「型なし」とする。
+
+例: 1列目が INT64 のスキーマで、式 `amount + 1`（`amount` は1列目）の型は INT64。 -/
 def Expr.typeOf (g : Registry) (s : Schema) : Expr → Option SqlType
   | .col i => s[i]?
   | .lit t v => if Value.HasType v t then some t else none
@@ -63,7 +66,15 @@ section
 variable {env : Env} {s : Schema} {r : Row}
 
 mutual
-/-- **型の健全性。** 型検査に通った式が成功して返す値は、型検査が計算した型を持つ。 -/
+/-- **型の健全性。** 型検査に通った式が成功して返す値は、型検査が計算した型を持つ。
+
+変数:
+* `env` — 実行環境（関数レジストリと実行時の文脈）。例: 中核の関数だけを登録したレジストリと、ある現在時刻
+* `s` — 入力テーブルのスキーマ。例: （INT64、BOOL）
+* `r` — 式を評価する行（スキーマに合っているもの）。例: （`120`、TRUE）
+* `e` — 型検査に通った SQL の式。例: `amount + 1`
+* `t` — 型検査が計算した型。例: INT64
+* `v` — 式が成功して返した値。例: `121` -/
 theorem Expr.type_sound (hg : env.reg.Consistent) (hr : r.HasSchema s) :
     ∀ (e : Expr) (t : SqlType), e.typeOf env.reg s = some t →
       ∀ v, e.Sem env r (.ok v) → Value.HasType v t

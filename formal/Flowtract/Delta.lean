@@ -24,7 +24,16 @@ variable {I S₁ S₂ O : Type}
 def Observed {S : Type} (run : Semantics I S) (obs : S → O) (i : I) (o : Outcome O) : Prop :=
   ∃ o', run i o' ∧ o'.map obs = o
 
-/-- REQ-38: behaviour preserved within the stated observation scope. -/
+/-- REQ-38: behaviour preserved within the stated observation scope.
+
+意味: 旧い版と新しい版で「振る舞いが保たれている」ということ。認められた入力（`adm`）のどれに
+ついても、観測範囲を通して見た実行結果の集まり（成功時の観測値、失敗、終わらない、のそれぞれ）
+が、旧い版（`oldRun` を `obsOld` で観測）と新しい版（`newRun` を `obsNew` で観測）でちょうど
+一致する。片方だけが失敗しうる場合は保たれていない。正しさとは別で、旧い版の不具合もそのまま
+保たれる。
+
+例: リファクタリングの前後で、label 列を観測範囲から除けば、sales_daily の残りの列の内容は
+どの入力でも同じになる。 -/
 def Preserves (adm : I → Prop) (oldRun : Semantics I S₁) (obsOld : S₁ → O)
     (newRun : Semantics I S₂) (obsNew : S₂ → O) : Prop :=
   ∀ i, adm i → ∀ o, Observed oldRun obsOld i o ↔ Observed newRun obsNew i o

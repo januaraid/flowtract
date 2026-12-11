@@ -3,142 +3,54 @@ elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
 Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
 == build
-✔ [90/102] Built Flowtract.TrustBoundary (381ms)
-✔ [92/102] Built Flowtract.Examples.EndToEnd (886ms)
-✔ [94/102] Built Flowtract.Examples.Review (1.2s)
-✔ [96/102] Built Flowtract.Examples.Report (1.2s)
-✔ [98/102] Built Flowtract.Traceability (875ms)
-✔ [100/102] Built Flowtract (386ms)
 Build completed successfully (102 jobs).
 == forbidden-tokens
 none
 == audit
 == requirements (status: C complete, P partial, D definitions only, U not formalized)
-REQ-01	P	14 theorems
-REQ-03	P	37 theorems
+REQ-01	P	18 theorems
+REQ-03	P	67 theorems
 REQ-04	P	5 theorems
-REQ-05	P	6 theorems
-REQ-06	C	13 theorems
-REQ-07	C	11 theorems
-REQ-08	P	4 theorems
-REQ-09	C	3 theorems
-REQ-10	P	12 theorems
-REQ-11	P	8 theorems
+REQ-05	P	9 theorems
+REQ-06	C	14 theorems
+REQ-07	C	28 theorems
+REQ-08	P	9 theorems
+REQ-09	C	4 theorems
+REQ-10	P	13 theorems
+REQ-11	P	10 theorems
 REQ-12	C	4 theorems
 REQ-13	C	1 theorems
-REQ-14	P	10 theorems
-REQ-15	P	10 theorems
-REQ-16	P	27 theorems
-REQ-17	C	5 theorems
-REQ-18	P	3 theorems
-REQ-19	P	7 theorems
+REQ-14	P	19 theorems
+REQ-15	P	13 theorems
+REQ-16	P	36 theorems
+REQ-17	C	8 theorems
+REQ-18	P	8 theorems
+REQ-19	P	11 theorems
 REQ-20	P	3 theorems
 REQ-21	P	2 theorems
-REQ-22	P	1 theorems
+REQ-22	P	2 theorems
 REQ-23	C	2 theorems
-REQ-24	C	5 theorems
+REQ-24	C	6 theorems
 REQ-25	C	4 theorems
 REQ-26	C	3 theorems
-REQ-27	P	8 theorems
+REQ-27	P	13 theorems
 REQ-28	P	1 theorems
-REQ-29	C	3 theorems
-REQ-30	P	9 theorems
-REQ-31	P	16 theorems
-REQ-32	P	4 theorems
-REQ-33	P	8 theorems
+REQ-29	C	4 theorems
+REQ-30	P	14 theorems
+REQ-31	P	35 theorems
+REQ-32	P	5 theorems
+REQ-33	P	12 theorems
 REQ-34	P	4 theorems
-REQ-35	C	7 theorems
+REQ-35	C	8 theorems
 REQ-36	C	3 theorems
 REQ-37	C	3 theorems
-REQ-38	P	3 theorems
+REQ-38	P	10 theorems
 REQ-39	P	2 theorems
-REQ-40	C	6 theorems
+REQ-40	C	8 theorems
 REQ-41	P	7 theorems
-REQ-42	P	8 theorems
-REQ-43	P	13 theorems
-REQ-44	P	5 theorems
-requirements: 43 (C 15, P 28, D 0, U 0)
-== review findings excluded by general theorems
-RV-01	5 theorems
-RV-02	4 theorems
-RV-03	5 theorems
-RV-04	4 theorems
-RV-05	3 theorems
-RV-06	5 theorems
-RV-07	3 theorems
-RV-08	4 theorems
-RV-09	4 theorems
-RV-10	4 theorems
-RV-11	3 theorems
-N-05	2 theorems
-RV-12	6 theorems
-RV-13	3 theorems
-RV-14	3 theorems
-RV-15	2 theorems
-RV-16	3 theorems
-N-16	3 theorems
-non-vacuity	1 theorems
-== connection gaps closed by theorems
-G-1 / G-8	5 theorems
-G-4	4 theorems
-G-5	3 theorems
-G-9	7 theorems
-G-10	4 theorems
-N-20	3 theorems
-N-25	7 theorems
-F1-RV-01	6 theorems
-F1-RV-02	9 theorems
-F1-RV-03	9 theorems
-G0-1	5 theorems
-G0-2	5 theorems
-G0-3	9 theorems
-G0-4	4 theorems
-G0-RV-01	12 theorems
-G0-RV-02	7 theorems
-G0-RV-03	5 theorems
-G0-RV-04	6 theorems
-G0-RV-05	15 theorems
-F2-3	6 theorems
-F2-5	5 theorems
-F2-6	6 theorems
-F2-8	13 theorems
-F2-RV-03	5 theorems
-G-6 / F3-1	6 theorems
-F3-2	8 theorems
-F3-3	6 theorems
-F3-4	7 theorems
-F3-5	4 theorems
-F3-6	11 theorems
-F3-7	4 theorems
-F3-8	4 theorems
-F3-9	3 theorems
-F3-RV-01	10 theorems
-F3-RV-02	5 theorems
-F3-RV-03	8 theorems
-F4-1	11 theorems
-F4-2	7 theorems
-F4-3	11 theorems
-F4-4	12 theorems
-F4-5	4 theorems
-F4-6	4 theorems
-F4-7	1 theorems
-F4-8	2 theorems
-F4-9	3 theorems
-F4-10	9 theorems
-F4-11	11 theorems
-F4-12	8 theorems
-F4-13	6 theorems
-F4-14	8 theorems
-F4-15	10 theorems
-F4-16	6 theorems
-F4-17	10 theorems
-F4-RV-07	6 theorems
-F4-18	6 theorems
-V-RV-02a	7 theorems
-V-RV-02b	8 theorems
-V-RV-02c	13 theorems
-V-RV-03	4 theorems
-F4 non-vacuity	5 theorems
+REQ-43	P	22 theorems
+REQ-45	P	9 theorems
+requirements: 42 (C 15, P 27, D 0, U 0)
 == Rust proof obligations (open: no Rust implementation has been proved yet)
 OBL-GATE-001	gate::proof_gate	Flowtract.gate	open
 OBL-GATE-002	gate::release_gate	Flowtract.releaseGate	open
@@ -203,23 +115,23 @@ OBL-ASSIST-001	assist::package	Flowtract.Assist.package	open
 OBL-ASSIST-002	assist::diagnose	Flowtract.Assist.diagnose	open
 OBL-ASSIST-003	assist::draft_problems	Flowtract.Assist.draftProblems	open
 OBL-HTML-002	html::place	Flowtract.Html.place	open
-declarations checked: 7168, theorems: 2184, required theorem references: 785, violations: 0
+declarations checked: 7166, theorems: 2184, required theorem references: 459, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 75331 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 75329 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
 stage             result  exit  seconds
-versions          pass    0     0
-build             pass    0     4
+versions          pass    0     1
+build             pass    0     0
 forbidden-tokens  pass    0     0
 audit             pass    0     2
-audit-selftest    pass    0     3
-leanchecker       pass    0     38
+audit-selftest    pass    0     2
+leanchecker       pass    0     37
 nanoda            pass    0     40
 VERIFY phase: PASS (exit 0)
 exit 0

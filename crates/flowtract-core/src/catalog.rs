@@ -22,8 +22,6 @@ pub struct Options {
     pub about: String,
     /// Group name and heading of each index of requirements.
     pub groups: Vec<(String, String)>,
-    /// The groups that are records of the development, not current requirements.
-    pub supplement: Vec<String>,
     /// How the data was made: label and text.
     pub made: Vec<(String, String)>,
 }
@@ -220,13 +218,6 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         .map(|(p, c)| Value::Arr(vec![Value::s(p), Value::Str(hex(&sha256(c.as_bytes()))), Value::n(c.len())]))
         .collect();
     let pairs = |xs: &[(String, String)]| Value::Arr(xs.iter().map(|(a, b)| Value::Arr(vec![Value::s(a), Value::s(b)])).collect());
-    let primary = reqs_out
-        .iter()
-        .filter(|r| match r.get("item").and_then(|i| i.get("group")) {
-            Some(Value::Str(g)) => !opts.supplement.contains(g),
-            _ => true,
-        })
-        .count();
     let mut cat = vec![
         ("format", Value::s(FORMAT)),
         (
@@ -236,8 +227,7 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
                 ("title", Value::s(&opts.title)),
                 ("about", Value::s(&opts.about)),
                 ("groups", pairs(&opts.groups)),
-                ("supplement", Value::Arr(opts.supplement.iter().map(|g| Value::s(g)).collect())),
-                ("requirements", Value::n(primary)),
+                ("requirements", Value::n(reqs_out.len())),
                 ("made", pairs(&opts.made)),
                 ("lean", need(&mut model, "lean")?),
                 ("roots", need(&mut model, "roots")?),

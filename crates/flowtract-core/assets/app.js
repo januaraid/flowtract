@@ -31,34 +31,57 @@
     for (var i = 2; i < arguments.length; i++) add(a, arguments[i]);
     return a;
   }
+  /* A general explanation behind an information mark: closed until asked for. Problems of
+   * the item itself are never put here; they are shown where they are. */
+  function info(body) {
+    var box = h('div', { class: 'inote', hidden: 'hidden' }, body);
+    var btn = h('button', { class: 'ib', type: 'button', 'aria-expanded': 'false', 'aria-label': '説明を表示する', title: '説明' }, 'i');
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation();
+      var on = box.hasAttribute('hidden');
+      if (on) box.removeAttribute('hidden'); else box.setAttribute('hidden', 'hidden');
+      btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    });
+    return { btn: btn, box: box };
+  }
+  function headI(tag, attrs, title, body) { var i = info(body); var e = h(tag, attrs, h('span', null, title), ' ', i.btn); return [e, i.box]; }
+  function ps() { return Array.prototype.map.call(arguments, function (t) { return h('p', null, t); }); }
   function none(t) { return h('span', { class: 'none' }, t || '書かれていない'); }
   function short(n) { var p = String(n).split('.'); return p[p.length - 1]; }
 
-  /* ---------- data access: the only part that differs between the two outputs ---------- */
-  var embedded = null;
+  /* ---------- data access: the parts of the data are elements of this page, compressed ---------- */
+  var embedded = Object.create(null);
   (function () {
-    var els = document.querySelectorAll('script[type="application/json"]'), i, p;
+    var els = document.querySelectorAll('script[type="application/gzip"]'), i, p;
     for (i = 0; i < els.length; i++) {
       p = els[i].getAttribute('data-part');
-      if (p) { embedded = embedded || Object.create(null); embedded[p] = els[i]; }
+      if (p) embedded[p] = els[i];
     }
   })();
-  var cache = Object.create(null);
+  // expanded parts are kept while they are among the most recently used; the lists of a
+  // project (catalog.json) and the list of projects are always kept
+  var cache = Object.create(null), recent = [], KEEP = 12, byName = new WeakMap();
+  function expand(path) {
+    var el = embedded[path];
+    if (!el) return Promise.reject(new Error('データの部品がありません: ' + path));
+    if (typeof DecompressionStream !== 'function') return Promise.reject(new Error('このブラウザには、圧縮されたデータを展開する機能（DecompressionStream）がありません。新しい版のブラウザで開いてください。'));
+    return new Promise(function (ok) {
+      var bin = atob(el.textContent), n = bin.length, bytes = new Uint8Array(n), i;
+      for (i = 0; i < n; i++) bytes[i] = bin.charCodeAt(i);
+      ok(new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    }).then(function (t) { return JSON.parse(t); }, function () {
+      throw new Error('データの部品を展開できません（壊れている可能性があります）: ' + path);
+    });
+  }
   function load(path) {
-    if (cache[path]) return cache[path];
-    var p;
-    if (embedded) {
-      p = new Promise(function (ok, no) {
-        var el = embedded[path];
-        if (!el) { no(new Error('部品がありません: ' + path)); return; }
-        try { ok(JSON.parse(el.textContent)); } catch (e) { no(e); }
-      });
-    } else {
-      p = fetch(path, { credentials: 'omit', cache: 'no-cache' }).then(function (r) {
-        if (!r.ok) throw new Error('読み込めません: ' + path + ' (' + r.status + ')');
-        return r.json();
-      });
+    var i = recent.indexOf(path);
+    if (i >= 0) recent.splice(i, 1);
+    if (!/(^|\/)(catalog|projects)\.json$/.test(path)) {
+      recent.push(path);
+      while (recent.length > KEEP) delete cache[recent.shift()];
     }
+    if (cache[path]) return cache[path];
+    var p = expand(path);
     cache[path] = p;
     p.catch(function () { delete cache[path]; });
     return p;
@@ -78,8 +101,7 @@
       P.goals = new Map(); cat.goals.forEach(function (g) { P.goals.set(g.id, g); });
       P.goalItems = new Map(); cat.goalItems.forEach(function (x) { P.goalItems.set(x[0], x[1]); });
       P.groupTitle = new Map(cat.project.groups);
-      P.supp = {}; (cat.project.supplement || []).forEach(function (g) { P.supp[g] = 1; });
-      P.reqs = P.items.filter(function (r) { return !P.supp[r.item.group]; });
+      P.reqs = P.items;
       P.sym = new Map(); (cat.symbols || []).forEach(function (r) { P.sym.set(r.id, r); });
       P.mark = new Map();
       if (!cat.project.compared) return P;
@@ -115,14 +137,15 @@
     var e = P.index.get(name);
     if (!e) return Promise.resolve(null);
     var path = partOf(P, e);
-    if (!P.parts[path]) {
-      P.parts[path] = load(P.base + path).then(function (data) {
+    return load(P.base + path).then(function (data) {
+      // the table of names is kept with the part, and goes when the part goes
+      if (!byName.has(data)) {
         var m = new Map();
         (Array.isArray(data) ? data : data.generated).forEach(function (d) { if (!m.has(d.name)) m.set(d.name, d); });
-        return m;
-      });
-    }
-    return P.parts[path].then(function (m) { return m.get(name) || null; });
+        byName.set(data, m);
+      }
+      return byName.get(data).get(name) || null;
+    });
   }
   function forms(P, name) {
     var e = P.index.get(name);
@@ -245,7 +268,9 @@
     (function walk(n) { used[n.k] = 1; (n.c || []).forEach(walk); })(t.tree);
     var how = t.agrees === true ? (t.by === 'spec' ? '形は、形式仕様の構造（Catalog.ofTm）の輪郭と一致することを生成時に照合している。' : '形は、元の項を組み立て直す照合に通った数式の表示モデルの輪郭と一致することを生成時に照合している。')
       : t.agrees === false ? '形の照合は一致しなかった（命題そのものを参照）。' : '形の照合は行っていない（確認済みではない）。';
-    w.appendChild(h('p', { class: 'vnote' }, '「かつ」「または」は条件の組合せで、順序や手順を表さない。葉は Lean の表記のまま。' + how));
+    var ti = info(ps('「かつ」「または」は条件の組合せで、順序や手順を表さない。葉は Lean の表記のままである。', how));
+    w.appendChild(h('div', { class: 'mh' }, h('span', null, '条件の構造'), ti.btn, t.agrees === true ? null : h('span', { class: 'state w' }, how)));
+    w.appendChild(ti.box);
     add(w, symTable(P, order.filter(function (k) { return used[k]; }), 'この図に出てくる論理の記号'));
     return w;
     function op(text) { return h('span', { class: 'opn' }, text); }
@@ -386,8 +411,15 @@
     function prec(n) {
       if (n.k === 'op') return rule(n.r).prec;
       if (BINDER[n.k] || n.k === 'app' && n.r === 'ite') return 0;
+      // a part kept in Lean's notation that is more than one word is not a closed unit
+      if (n.k === 'lean' && /\s/.test(segText(n.t))) return 0;
       return 9;
     }
+    // variables of the same name are different variables: each gets its number
+    var total = {}, nth = [];
+    vars.forEach(function (x) { total[x.n] = (total[x.n] || 0) + 1; nth.push(total[x.n]); });
+    function ruled(e, id) { e.setAttribute('data-r', id); return e; }
+    function item(n) { return par(n, prec(n) === 0); }
     function size(n) {
       var t = 0;
       if (n.k === 'lean') return segText(n.t).length;
@@ -398,7 +430,11 @@
       (n.c || []).forEach(function (c) { t += size(c) + 3; });
       return t;
     }
-    function v(id) { var x = vars[id], e = mm('mi', 'mv', x ? x.n : '?'); e.setAttribute('data-v', String(id)); return e; }
+    function v(id) {
+      var x = vars[id], e = mm('mi', 'mv', x ? x.n : '?');
+      if (x && total[x.n] > 1) e = mm('msub', null, e, mm('mn', null, String(nth[id])));
+      e.setAttribute('data-v', String(id)); return e;
+    }
     function cst(text, name) { var e = mm('mi', 'mc', text); e.setAttribute('data-c', name); return e; }
     function par(n, need) { var r = inl(n); return need ? mm('mrow', null, mo('('), r, mo(')')) : r; }
     function inl(n) {
@@ -407,28 +443,28 @@
         case 'var': return n.v == null || !vars[n.v] ? mm('mi', null, '?') : v(n.v);
         case 'const': return cst(n.t, n.n);
         case 'num': return mm('mn', null, n.t);
-        case 'str': return mm('ms', null, n.t);
+        case 'str': return mm('mtext', 'str', JSON.stringify(n.t));
         case 'lean': return mm('mtext', 'lean', segText(n.t));
         case 'proj': return mm('mrow', null, par(n.c[0], prec(n.c[0]) < 9), mo('.'), cst(n.f, n.n));
         case 'all': case 'ex':
-          return mm('mrow', null, mo(rule(n.k).sym), v(n.v), mo(':'), mm('mtext', 'lean', segText(vars[n.v].ty)), mo(','), inl(n.c[0]));
+          return mm('mrow', null, ruled(mo(rule(n.k).sym), n.k), v(n.v), mo(':'), mm('mtext', 'lean', segText(vars[n.v].ty)), mo(','), inl(n.c[0]));
         case 'lam':
-          return mm('mrow', null, v(n.v), mo(':'), mm('mtext', 'lean', segText(vars[n.v].ty)), mo('↦'), inl(n.c[0]));
+          return mm('mrow', null, v(n.v), mo(':'), mm('mtext', 'lean', segText(vars[n.v].ty)), ruled(mo('↦'), 'lam'), inl(n.c[0]));
         case 'app':
-          if (n.r === 'ite') return mm('mrow', null, mm('mtext', 'kw', 'if '), inl(n.c[0]), mm('mtext', 'kw', ' then '), inl(n.c[1]), mm('mtext', 'kw', ' else '), inl(n.c[2]));
+          if (n.r === 'ite') return mm('mrow', null, mm('mtext', 'kw', 'if '), item(n.c[0]), mm('mtext', 'kw', ' then '), item(n.c[1]), mm('mtext', 'kw', ' else '), item(n.c[2]));
           r = mm('mrow', null, par(n.f, prec(n.f) < 9));
-          if (n.c.length) { madd(r, mo('(')); n.c.forEach(function (c, i) { if (i) madd(r, mo(',')); madd(r, inl(c)); }); madd(r, mo(')')); }
+          if (n.c.length) { madd(r, mo('(')); n.c.forEach(function (c, i) { if (i) madd(r, mo(',')); madd(r, item(c)); }); madd(r, mo(')')); }
           return r;
         case 'op':
           ru = rule(n.r); p = ru.prec;
           if (ru.form === 'infix' || ru.form === 'infixrev') {
             a = n.c[ru.form === 'infix' ? 0 : 1]; b = n.c[ru.form === 'infix' ? 1 : 0];
-            return mm('mrow', null, par(a, prec(a) <= p), mo(ru.sym), par(b, prec(b) <= p));
+            return mm('mrow', null, par(a, prec(a) <= p), ruled(mo(ru.sym), n.r), par(b, prec(b) <= p));
           }
-          if (ru.form === 'prefix') return mm('mrow', null, mo(ru.sym), par(n.c[0], prec(n.c[0]) < 9));
-          if (ru.form === 'abs') return mm('mrow', null, mo('|'), inl(n.c[0]), mo('|'));
+          if (ru.form === 'prefix') return mm('mrow', null, ruled(mo(ru.sym), n.r), par(n.c[0], prec(n.c[0]) < 9));
+          if (ru.form === 'abs') return mm('mrow', null, ruled(mo('|'), n.r), item(n.c[0]), mo('|'));
           r = mm('mrow', null, mo(ru.form === 'list' ? '[' : '('));
-          n.c.forEach(function (c, i) { if (i) madd(r, mo(',')); madd(r, inl(c)); });
+          n.c.forEach(function (c, i) { if (i) madd(r, mo(',')); madd(r, item(c)); });
           madd(r, mo(ru.form === 'list' ? ']' : ')'));
           return r;
       }
@@ -444,7 +480,7 @@
         while (BINDER[cur.k]) {
           x = vars[cur.v];
           if (cur.k === 'lam') box.appendChild(h('div', { class: 'fb' }, top && m.of === 'body' ? h('span', { class: 'fw' }, '引数 ') : null, mm('math', null, v(cur.v)), ' : ', h('code', null, segs(P, x.ty, self)), top && m.of === 'body' ? null : ' ↦'));
-          else box.appendChild(h('div', { class: 'fb' }, mm('math', null, mo(rule(cur.k).sym), v(cur.v)), ' : ', h('code', null, segs(P, x.ty, self)), ' ,'));
+          else box.appendChild(h('div', { class: 'fb' }, mm('math', null, ruled(mo(rule(cur.k).sym), cur.k), v(cur.v)), ' : ', h('code', null, segs(P, x.ty, self)), ' ,'));
           cur = cur.c[0];
           if (top && m.of === 'body' && cur.k !== 'lam') top = false;
         }
@@ -458,7 +494,7 @@
         rows.push(cur);
         box = h('div', { class: 'fr' });
         rows.forEach(function (r, i) {
-          box.appendChild(h('div', { class: 'frow' }, h('span', { class: 'fs' }, i ? ru.sym : ''), h('div', { class: prec(r) <= ru.prec ? 'fg' : null }, blk(r))));
+          box.appendChild(h('div', { class: 'frow' }, i ? ruled(h('span', { class: 'fs' }, ru.sym), n.r) : h('span', { class: 'fs' }, ''), h('div', { class: prec(r) <= ru.prec ? 'fg' : null }, blk(r))));
         });
         return box;
       }
@@ -472,42 +508,86 @@
     if (!rs.length) return null;
     var lean = rs.some(function (r) { return r.lean; });
     var tb = h('table', { class: 'dt sy' }, h('tr', null, h('th', null, '記号'), h('th', null, '読み方'), h('th', null, '意味'), lean ? h('th', null, 'Lean の表記') : null));
+    var bySym = {};
+    rs.forEach(function (r) { bySym[r.sym] = (bySym[r.sym] || 0) + 1; });
     rs.forEach(function (r) {
-      tb.appendChild(h('tr', null, h('td', { class: 'sym' }, r.sym), h('td', null, r.read), h('td', null, r.mean), lean ? h('td', null, r.lean ? h('code', null, r.lean) : '') : null));
+      var tr = h('tr', null, h('td', { class: 'sym' }, r.sym), h('td', null, r.read, bySym[r.sym] > 1 ? h('div', { class: 'state w' }, 'この式には同じ記号の別の規則もある（' + r.group + '）。行に触れると、この規則の記号に印が付く') : null), h('td', null, r.mean), lean ? h('td', null, r.lean ? h('code', null, r.lean) : '') : null);
+      tr.setAttribute('data-r', r.id);
+      tb.appendChild(tr);
     });
-    return h('div', { class: 'ref' }, h('h4', null, title || 'この式に出てくる記号'), tb,
-      h('p', { class: 'vnote' }, '記号の説明は、変換の規則ごとに決まっている固定の文である。同じ記号でも、型によって規則と説明が分かれる。', link(route('p', P.id, 'symbols'), null, 'すべての記号を見る')));
+    return h('div', { class: 'ref' }, headI('h4', null, title || 'この式に出てくる記号', ps('記号の説明は、変換の規則ごとに決まっている固定の文である（人が書いたもので、式ごとに作ってはいない）。同じ記号でも、型によって規則と説明が分かれる。説明文が適切かどうかは、機械的には確かめていない。')), h('div', { class: 'scroll' }, tb),
+      h('p', { class: 'more' }, link(route('p', P.id, 'symbols'), null, 'すべての記号を見る')));
   }
   var BYWORD = { all: '∀（すべての）', ex: '∃（存在する）', lam: '↦（関数の引数）' };
-  function varTable(P, m, self) {
+  /* What the author wrote about the type of a variable: the first definition of this
+   * project named in the type that has a written meaning. Nothing is derived from names. */
+  function typeAbout(P, ty) {
+    var names = [];
+    (ty || []).forEach(function (x) { if (typeof x !== 'string' && names.indexOf(x[0]) < 0) { var e = P.index.get(x[0]); if (e && e[2] === 0) names.push(x[0]); } });
+    return names.reduce(function (acc, n) {
+      return acc.then(function (found) { return found || decl(P, n).then(function (x) { return x && x.about && x.about.mean ? { name: n, about: x.about } : null; }); });
+    }, Promise.resolve(null));
+  }
+  function varTable(P, m, d) {
     if (!m.vars.length) return null;
-    var seen = {}, tb = h('table', { class: 'dt' }, h('tr', null, h('th', null, '変数'), h('th', null, '型'), h('th', null, '導入'), h('th', null, '備考')));
+    var self = d.name, written = Object.create(null), seen = {}, dup = {};
+    m.vars.forEach(function (x) { dup[x.n] = (dup[x.n] || 0) + 1; });
+    ((d.about && d.about.vars) || []).forEach(function (v) { if (!(v[0] in written)) written[v[0]] = v; });
+    var tb = h('table', { class: 'dt vt' }, h('tr', null, h('th', null, '変数'), h('th', null, '意味'), h('th', null, '具体例'), h('th', null, '型')));
+    var tech = h('table', { class: 'dt' }, h('tr', null, h('th', null, '変数'), h('th', null, '導入'), h('th', null, '備考')));
     m.vars.forEach(function (x) {
       seen[x.n] = (seen[x.n] || 0) + 1;
+      var w = written[seen[x.n] > 1 ? x.n + '#' + seen[x.n] : x.n];
+      var mean = h('td'), ex = h('td');
+      if (w) { add(mean, w[1]); add(ex, w[2] != null ? w[2] : none('書かれていない')); }
+      else if (x.p) { add(mean, h('span', { class: 'meta' }, '前提（この型の命題が成り立つという仮定。型の欄を参照）')); add(ex, h('span', { class: 'meta' }, '—')); }
+      else {
+        add(mean, none('この命題での役割は書かれていない')); add(ex, none('書かれていない'));
+        typeAbout(P, x.ty).then(function (t) {
+          if (!t) return;
+          mean.appendChild(h('div', { class: 'tyab' }, h('span', { class: 'meta' }, '型 ' + short(t.name) + ' の説明: '), t.about.mean));
+          if (t.about.ex) { ex.textContent = ''; ex.appendChild(h('div', { class: 'tyab' }, h('span', { class: 'meta' }, '型 ' + short(t.name) + ' の例: '), t.about.ex)); }
+        });
+      }
+      var tr = h('tr', null, h('td', { class: 'sym' }, x.n, dup[x.n] > 1 ? h('sub', null, String(seen[x.n])) : null), mean, ex, h('td', null, h('code', null, segs(P, x.ty, self))));
+      tr.setAttribute('data-v', String(x.v));
+      tb.appendChild(tr);
       var notes = [];
       if (seen[x.n] > 1) notes.push('同じ名前の ' + seen[x.n] + ' つ目（別の変数。範囲が違う）');
       if (x.bk === 1 || x.bk === 2) notes.push('Lean では暗黙の引数（使うときに書かなくてよい）');
       if (x.bk === 3) notes.push('型についての前提（インスタンス）');
       if (x.p) notes.push('命題（その証明を表す変数）');
       if (!x.used) notes.push('後ろで使われていない');
-      var tr = h('tr', null, h('td', { class: 'sym' }, x.n), h('td', null, h('code', null, segs(P, x.ty, self))),
-        h('td', null, m.of === 'body' && x.by === 'lam' ? '定義の引数または関数の引数' : BYWORD[x.by]), h('td', { class: 'meta' }, notes.join('。')));
-      tr.setAttribute('data-v', String(x.v));
-      tb.appendChild(tr);
+      var tr2 = h('tr', null, h('td', { class: 'sym' }, x.n, dup[x.n] > 1 ? h('sub', null, String(seen[x.n])) : null), h('td', null, m.of === 'body' && x.by === 'lam' ? '定義の引数または関数の引数' : BYWORD[x.by]), h('td', { class: 'meta' }, notes.join('。')));
+      tr2.setAttribute('data-v', String(x.v));
+      tech.appendChild(tr2);
     });
-    return h('div', { class: 'ref' }, h('h4', null, '変数'), tb,
-      h('p', { class: 'vnote' }, '変数が使えるのは、それを導入した記号の後ろ、式の終わりか括弧（行の左の線）が閉じるまでである。行に触れると、式の中のその変数に印が付く。業務上の意味は、書かれていなければ表示しない（型と定義を参照）。'));
+    return h('div', { class: 'ref' }, headI('h4', null, '変数', ps(
+      '意味と具体例は、著者が Lean の説明文に書いたものをそのまま表示している。名前や型から推測したものではない。書かれていなければ「書かれていない」と表示し、変数の型に説明があればそれを添える。',
+      '具体例は理解のための例である。命題が当てはまる範囲を限るものではなく、証明やテストの代わりでもない。',
+      '変数が使えるのは、それを導入した記号の後ろ、式の終わりか括弧（行の左の線）が閉じるまでである。行に触れると、式の中のその変数に印が付く。同じ名前で範囲の違う変数は、別の変数として番号を付けている。')),
+      h('div', { class: 'scroll' }, tb),
+      h('details', { class: 'view sm' }, h('summary', null, '量化・暗黙の引数・範囲（技術的な情報）'), h('div', { class: 'scroll' }, tech)));
   }
   /* A referred definition, opened in place. */
   function defBox(P, name, self) {
     var e = P.index.get(name);
-    var d = h('details', { class: 'def' }, h('summary', null, h('span', { class: 'meta' }, kindWord(e[3]) + ' '), h('code', null, name))), done = false;
+    var gist = h('span', { class: 'gist' });
+    var d = h('details', { class: 'def' }, h('summary', null, h('span', { class: 'meta' }, kindWord(e[3]) + ' '), h('code', null, name), gist)), done = false;
     d.setAttribute('data-c', name);
+    decl(P, name).then(function (x) { if (x && x.about && x.about.mean) gist.textContent = ' — ' + x.about.mean; }, function () {});
     d.addEventListener('toggle', function () {
       if (!d.open || done) return; done = true;
       decl(P, name).then(function (x) {
         if (!x) { d.appendChild(h('p', { class: 'meta' }, '表示できない。')); return; }
-        d.appendChild(x.doc ? md(P, x.doc) : h('p', null, none('説明は書かれていない')));
+        var ab = x.about;
+        if (ab && (ab.mean || ab.ex)) {
+          d.appendChild(h('dl', { class: 'kv ab' }, h('dt', null, '意味'), h('dd', null, ab.mean || none('書かれていない')), h('dt', null, '具体例'), h('dd', null, ab.ex || none('書かれていない'))));
+          if (x.doc) d.appendChild(lazyView('著者が書いた説明文の全体', function () { return md(P, x.doc); }));
+        } else {
+          d.appendChild(h('p', { class: 'state w' }, 'この定義が何を表すか（意味・具体例）は書かれていない。'));
+          if (x.doc) d.appendChild(md(P, x.doc));
+        }
         if (x.pp && x.pp.signature) { d.appendChild(h('div', { class: 'meta' }, x.kind === 'theorem' ? '命題（Lean の表記）' : '引数と結果の型（Lean の表記）')); d.appendChild(h('div', { class: 'sig' }, segs(P, x.pp.signature, name))); }
         var v = x.views || {};
         if (v.math && !v.math.none) d.appendChild(lazyView(v.math.of === 'body' ? '定義の内容を数式で見る' : '数式で見る', function () { return mathView(P, x); }));
@@ -539,22 +619,35 @@
     var m = d.views && d.views.math, w = h('div', { class: 'mth' });
     if (!m) return null;
     if (m.none) {
-      w.appendChild(h('p', { class: 'meta' }, '数学記法では表示していない（表示モデルから元の項を組み立て直す照合に通らなかった）。Lean の形式命題を参照。'));
+      w.appendChild(h('p', { class: 'state w' }, '数学記法では表示していない（表示モデルから元の項を組み立て直す照合に通らなかった）。Lean の形式命題を参照。'));
       return w;
     }
-    w.appendChild(formula(P, m, d.name));
     var lean = m.rules.indexOf('lean') >= 0;
-    w.appendChild(h('p', { class: 'vnote' }, 'Lean の項から、決まった規則で作った表示。' + (lean ? '等幅の文字の部分は、数学記法にしていない Lean の表記である。' : '') +
-      (m.hidden ? ' Lean が自動で補う引数 ' + m.hidden + ' 個は表示していない（省略のない形は宣言のページにある）。' : '') +
-      ' 生成時に、この表示のもとになるモデルから元の項を組み立て直し、一致することを確かめている。記号の説明文が適切か、画面の描画が正しいかは、その照合の対象ではない。'));
+    var gen = info(ps(
+      'この数式は、Lean の項から、決まった規則の一覧で作った表示である。規則は項の定数・型・インスタンスで決まり、文字の置き換えや推測では作っていない。規則の無い部分は、Lean の表記のまま（等幅の文字）で残す。',
+      '生成のたびに、表示のもとになるモデルから元の項を組み立て直し、元の項と一致することを確かめている。一致しなければ数式は表示しない。',
+      'この照合が確かめるのはモデルまでである。記号の説明文が適切か、括弧や改行を含む画面の描画が正しいかは、照合の対象ではない。',
+      'Lean が自動で補う引数（型の引数、型についての前提）は表示していない。省略のない形は、宣言のページの「完全な形」にある。'));
+    w.appendChild(h('div', { class: 'mh' }, h('span', null, m.of === 'body' ? '定義の内容' : '命題'), gen.btn,
+      lean ? h('span', { class: 'meta' }, '等幅の部分は Lean の表記のまま') : null,
+      m.hidden ? h('span', { class: 'meta' }, '自動で補われる引数 ' + m.hidden + ' 個は非表示') : null));
+    w.appendChild(gen.box);
+    w.appendChild(formula(P, m, d.name));
     add(w, symTable(P, m.rules));
-    add(w, varTable(P, m, d.name));
+    add(w, varTable(P, m, d));
     add(w, defList(P, m.consts, d.name));
-    function mark(id, on) {
-      Array.prototype.forEach.call(w.querySelectorAll('[data-v]'), function (e) { if (e.getAttribute('data-v') === id) e.classList.toggle('hl', on); });
+    function mark(attr, id, on) {
+      Array.prototype.forEach.call(w.querySelectorAll('[' + attr + ']'), function (e) { if (e.getAttribute(attr) === id && !(e.closest('details.def') && w.contains(e.closest('details.def')))) e.classList.toggle('hl', on); });
     }
-    w.addEventListener('mouseover', function (ev) { var t = ev.target.closest ? ev.target.closest('[data-v]') : null; if (t && w.contains(t)) mark(t.getAttribute('data-v'), true); });
-    w.addEventListener('mouseout', function (ev) { var t = ev.target.closest ? ev.target.closest('[data-v]') : null; if (t && w.contains(t)) mark(t.getAttribute('data-v'), false); });
+    function over(on) {
+      return function (ev) {
+        var t = ev.target.closest ? ev.target.closest('[data-v],[data-r]') : null;
+        if (!t || !w.contains(t) || t.closest('details.def') && w.contains(t.closest('details.def'))) return;
+        if (t.hasAttribute('data-v')) mark('data-v', t.getAttribute('data-v'), on); else mark('data-r', t.getAttribute('data-r'), on);
+      };
+    }
+    w.addEventListener('mouseover', over(true));
+    w.addEventListener('mouseout', over(false));
     w.addEventListener('click', function (ev) {
       var t = ev.target.closest ? ev.target.closest('[data-c]') : null;
       if (!t || t.tagName.toLowerCase() === 'details' || !w.contains(t)) return;
@@ -697,16 +790,86 @@
 
   /* ---------- frame ---------- */
   var app = document.getElementById('app');
+  var MINW = 200, MAXW = 520, sideW = 272, sideOff = false, drawer = false;
+  function keep(k, v) { try { if (v === undefined) return window.localStorage.getItem(k); window.localStorage.setItem(k, v); } catch (e) { /* no storage: the setting lasts for this page only */ } return null; }
+  (function () {
+    var w = parseInt(keep('flowtract.side.width'), 10);
+    if (w >= MINW && w <= MAXW) sideW = w;
+    sideOff = keep('flowtract.side.closed') === '1';
+  })();
   function frame(P, here, page, wide) {
     document.title = (P ? P.cat.project.title + ' — ' : '') + 'Flowtract';
-    var top = h('div', { class: 'top' }, link(route(), 'name', 'Flowtract'));
-    if (P) top.appendChild(h('div', { class: 'proj' }, h('b', null, P.cat.project.title), link(route(), null, 'プロジェクト一覧')));
+    drawer = false;
+    var top = h('div', { class: 'top' });
     var fr = h('div', { class: 'frame' });
-    if (P) fr.appendChild(side(P, here));
-    var main = h('div', { class: 'main' }, h('div', { class: 'page' + (wide ? ' wide' : '') }, page));
+    function apply() {
+      fr.style.setProperty('--sw', sideW + 'px');
+      fr.classList.toggle('off', sideOff);
+      fr.classList.toggle('drawer', drawer);
+      if (menu) { menu.setAttribute('aria-expanded', sideOff ? 'false' : 'true'); }
+    }
+    var menu = null;
+    if (P) {
+      menu = h('button', { class: 'menu', type: 'button', 'aria-label': 'ナビゲーションを開閉する', title: 'ナビゲーションを開閉する' }, '☰');
+      menu.addEventListener('click', function () {
+        // on a narrow screen the navigation is a drawer over the page; otherwise a column
+        if (window.matchMedia && window.matchMedia('(max-width: 860px)').matches) drawer = !drawer;
+        else { sideOff = !sideOff; keep('flowtract.side.closed', sideOff ? '1' : '0'); }
+        apply();
+      });
+      top.appendChild(menu);
+    }
+    top.appendChild(link(route(), 'name', 'Flowtract'));
+    if (P) top.appendChild(h('div', { class: 'proj' }, h('b', null, P.cat.project.title), link(route(), null, 'プロジェクト一覧')));
+    if (P) {
+      var nav = side(P, here), grip = h('div', { class: 'grip', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'ナビゲーションの幅を変える', tabindex: '0', title: 'ドラッグで幅を変える' });
+      grip.addEventListener('pointerdown', function (ev) {
+        ev.preventDefault();
+        var x0 = ev.clientX, w0 = sideW;
+        function move(e) { sideW = Math.max(MINW, Math.min(MAXW, w0 + e.clientX - x0)); apply(); }
+        function up() { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); fr.classList.remove('drag'); keep('flowtract.side.width', String(sideW)); }
+        fr.classList.add('drag');
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+      });
+      grip.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+        ev.preventDefault();
+        sideW = Math.max(MINW, Math.min(MAXW, sideW + (ev.key === 'ArrowLeft' ? -16 : 16))); apply(); keep('flowtract.side.width', String(sideW));
+      });
+      nav.addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('a')) { drawer = false; apply(); } });
+      fr.appendChild(nav); fr.appendChild(grip);
+      fr.appendChild(h('div', { class: 'shade', onclick: function () { drawer = false; apply(); } }));
+    }
+    var pg = h('div', { class: 'page' + (wide ? ' wide' : '') }, page);
+    var main = h('div', { class: 'main' }, pg);
     fr.appendChild(main);
+    // the sections of the page: a column at the right edge, or folded above the page when narrow
+    var heads = Array.prototype.slice.call(pg.querySelectorAll('h2'));
+    var where = null;
+    if (heads.length >= 2) {
+      var mk = function () {
+        return heads.map(function (e) {
+          var t = e.firstChild ? e.firstChild.textContent : e.textContent;
+          return h('a', { href: '#', onclick: function (ev) { ev.preventDefault(); e.scrollIntoView(); } }, t);
+        });
+      };
+      var links = mk(), toc = h('nav', { class: 'toc', 'aria-label': 'このページの目次' }, h('b', null, 'このページ'), links);
+      fr.appendChild(toc);
+      var first = pg.querySelector('h1');
+      var fold = h('details', { class: 'tocn' }, h('summary', null, 'このページの目次'), mk());
+      if (first && first.parentNode === pg) pg.insertBefore(fold, first.nextSibling); else pg.insertBefore(fold, pg.firstChild);
+      var at = -1;
+      where = function () {
+        var top0 = main.getBoundingClientRect().top + 90, cur = 0;
+        heads.forEach(function (e, i) { if (e.getBoundingClientRect().top <= top0) cur = i; });
+        if (cur !== at) { at = cur; links.forEach(function (a, i) { a.classList.toggle('on', i === cur); }); }
+      };
+      main.addEventListener('scroll', where, { passive: true });
+    }
+    apply();
     app.textContent = ''; app.appendChild(top); app.appendChild(fr);
     main.scrollTop = 0;
+    if (where) where();
   }
   function side(P, here) {
     var s = h('nav', { class: 'side' });
@@ -721,7 +884,7 @@
       s.appendChild(sub);
     }
     s.appendChild(item(route('p', P.id, 'reqs'), '要件', 'reqs', P.reqs.length));
-    var sub2 = h('div', { class: 'sub' }), prim = P.cat.project.groups.filter(function (g) { return !P.supp[g[0]]; });
+    var sub2 = h('div', { class: 'sub' }), prim = P.cat.project.groups;
     if (prim.length > 1) prim.forEach(function (g) {
       var n = P.items.filter(function (r) { return r.item.group === g[0]; }).length;
       sub2.appendChild(item(route('p', P.id, 'reqs', g[0]), g[1], 'reqs:' + g[0], n));
@@ -735,15 +898,6 @@
     s.appendChild(h('hr'));
     s.appendChild(item(route('p', P.id, 'symbols'), '記号の読み方', 'symbols'));
     s.appendChild(item(route('p', P.id, 'ref'), '定義と定理（技術資料）', 'ref'));
-    var supp = P.cat.project.groups.filter(function (g) { return P.supp[g[0]]; });
-    if (supp.length) {
-      s.appendChild(h('div', { class: 'sh2' }, '開発管理情報（要件ではない）'));
-      var sub3 = h('div', { class: 'sub' });
-      supp.forEach(function (g) {
-        sub3.appendChild(item(route('p', P.id, 'reqs', g[0]), g[1], 'reqs:' + g[0], P.items.filter(function (r) { return r.item.group === g[0]; }).length));
-      });
-      s.appendChild(sub3);
-    }
     s.appendChild(item(route('p', P.id, 'about'), 'このカタログの読み方', 'about'));
     return s;
   }
@@ -803,7 +957,7 @@
         return h('li', null, (PROBLEM[p.kind] || p.kind) + ': ' + [p.goal, p.parent, p.target, p.id, p.ref && p.ref.join(' ')].filter(Boolean).join(' / '));
       })));
     }
-    var reqs = c.unlinked.filter(function (k) { return !P.supp[k[0]]; });
+    var reqs = c.unlinked;
     if (c.goals.length) {
       out.push(h('h3', null, '目的に結びついていない要件 ' + reqs.length + ' 件'));
       if (!reqs.length) out.push(h('p', null, none('なし')));
@@ -826,13 +980,10 @@
     page.push(h('div', { class: 'facts' },
       h('div', null, h('b', null, P.reqs.length), h('span', null, '要件')),
       c.goals.length ? h('div', null, h('b', null, c.bareGoals.length), h('span', null, '要件が挙がっていない目標・手段')) : null,
-      c.goals.length ? h('div', null, h('b', null, c.unlinked.filter(function (k) { return !P.supp[k[0]]; }).length), h('span', null, '目的に結びついていない要件')) : null,
+      c.goals.length ? h('div', null, h('b', null, c.unlinked.length), h('span', null, '目的に結びついていない要件')) : null,
       c.targets.length ? h('div', null, h('b', null, c.targets.length), h('span', null, '検証対象')) : null));
     page.push(h('p', { class: 'note' }, '件数は、書かれているものの数である。目標に要件が挙がっていること、命題が証明されていることは、目標の達成も、要件に不足が無いことも意味しない。それは読む人が判断する。'));
     if (c.goals.length) page.push(h('p', null, link(route('p', P.id, 'goals'), null, '目的から要件までの全体を見る')));
-    var sp = c.project.groups.filter(function (g) { return P.supp[g[0]]; });
-    if (sp.length) page.push(h('p', { class: 'meta' }, '要件とは別に、開発管理情報が収録されている（要件の数には含めていない）: ', sp.map(function (g, i) {
-      return [i ? '、' : '', link(route('p', P.id, 'reqs', g[0]), null, g[1] + ' ' + P.items.filter(function (r) { return r.item.group === g[0]; }).length + ' 件')]; })));
     if (P.diff) page.push(h('p', null, link(route('p', P.id, 'diff'), null, '比較対象との差分を見る')));
     page = page.concat(structureNotes(P));
     if (c.diagnostics.length) {
@@ -910,13 +1061,11 @@
       page.push(h('div', { class: 'dbar' }, link(route.apply(null, base), null, onlyChanged ? 'すべて表示' : null),
         link(route.apply(null, base.concat(['changed'])), null, onlyChanged ? null : '差分のあるものだけ表示')));
     }
-    if (!group) groups = groups.filter(function (g) { return !P.supp[g[0]]; });
-    if (group && P.supp[group]) page.push(h('p', { class: 'note' }, 'ここにあるのは現行の要件ではなく、開発の過程の記録（開発管理情報）である。要件の数には含めていない。'));
     groups.forEach(function (g) {
       var rows = P.items.filter(function (r) { return r.item.group === g[0] && (!onlyChanged || P.mark.get(keyOf(r.item))); });
       if (!group && groups.length > 1) page.push(h('h2', null, g[1]));
       if (!rows.length) { page.push(h('p', null, none(onlyChanged ? '差分のある要件はない' : 'なし'))); return; }
-      var tb = h('table', { class: 't' }, h('tr', null, h('th', null, '識別子'), h('th', null, P.supp[g[0]] ? '項目' : '要件'), h('th', null, '条件'), h('th', null, '形式命題のある条件'), h('th', null, '形式命題（直接／補助・関連）'), P.diff ? h('th', null, '差分') : null));
+      var tb = h('table', { class: 't' }, h('tr', null, h('th', null, '識別子'), h('th', null, '要件'), h('th', null, '条件'), h('th', null, '形式命題のある条件'), h('th', null, '形式命題（直接／補助・関連）'), P.diff ? h('th', null, '差分') : null));
       var lastT = null, lastC = null;
       rows.forEach(function (r) {
         var it = r.item, f = factsOf(P, r);
@@ -960,22 +1109,20 @@
       var decls = {}; res[0].forEach(function (d) { if (d) decls[d.name] = d; });
       var page = [crumb(P, link(route('p', P.id, 'reqs', it.group), null, P.groupTitle.get(it.group) || it.group), it.category || null, it.id)];
       page.push(h('h1', null, h('span', { class: 'meta' }, it.id + '　'), it.title || none('題名が書かれていない')));
-      if (P.supp[it.group]) page.push(h('p', { class: 'note' }, 'これは現行の要件ではなく、開発の過程の記録（' + (P.groupTitle.get(it.group) || it.group) + '）である。'));
       if (mark) {
         page.push(h('div', { class: 'tabs' }, link(itemRoute(P, it), mode ? null : 'on', '要件'), link(itemRoute(P, it) + '/diff', mode ? 'on' : null, '差分（' + MARK[mark] + '）')));
         if (mode) { page.push(reqDiff(P, r, decls)); return frame(P, 'reqs:' + it.group, page, true); }
       }
-      var toc = h('div', { class: 'toc' }, h('b', null, 'このページ'));
-      function sec(n, title) { var e = h('h2', { id: 's' + n }, title); toc.appendChild(h('a', { href: '#', onclick: function (ev) { ev.preventDefault(); e.scrollIntoView(); } }, title)); return e; }
+      function sec(n, title, note) { return note ? headI('h2', { id: 's' + n }, title, note) : h('h2', { id: 's' + n }, title); }
       var body = h('div');
-      body.appendChild(sec(2, '目的'));
+      add(body, sec(2, '目的'));
       body.appendChild(it.purpose ? h('p', { class: 'lead' }, it.purpose) : h('p', null, none()));
-      body.appendChild(sec(3, '対象'));
+      add(body, sec(3, '対象'));
       body.appendChild(it.subject ? h('p', null, it.subject) : h('p', null, none()));
       if (it.target) body.appendChild(h('p', null, '検証対象: ', h('code', null, it.target)));
-      body.appendChild(sec(4, '満たすべき条件'));
-      body.appendChild(h('p', { class: 'meta' }, 'まず、文で書かれた条件を読む。各条件の下の「形式命題」を開くと、数式、記号の読み方、変数と定義、図表、Lean の表記を、このページの中で確認できる。'));
-      body.appendChild(h('p', { class: 'meta' }, '文は著者が書いたもので、形式命題と同じ意味であることは機械的には確かめていない。条件が書かれていることは、それが成り立つと確かめられたことではない（→ 検証結果）。'));
+      add(body, sec(4, '満たすべき条件', ps(
+        'まず、文で書かれた条件を読む。各条件の下の「形式命題」を開くと、数式、記号の読み方、変数と定義、図表、Lean の表記を、このページの中で確認できる。',
+        '文は著者が書いたもので、形式命題と同じ意味であることは機械的には確かめていない。条件が書かれていることは、それが成り立つと確かめられたことではない（→ 検証結果）。')));
       var direct = {};
       if (!it.parts.length) body.appendChild(h('p', { class: 'state w' }, '満たすべき条件は書かれていない（要件を直接述べる命題と補助的な定理とを区別して書かれていない）。挙げられている命題は「技術的詳細」にある。'));
       it.parts.forEach(function (p, i) {
@@ -989,13 +1136,13 @@
         });
         body.appendChild(g);
       });
-      body.appendChild(sec(5, '適用範囲と制約'));
+      add(body, sec(5, '適用範囲と制約'));
       if (!it.notes.length) body.appendChild(h('p', null, none()));
       it.notes.forEach(function (n, i) {
         body.appendChild(h('h3', null, res[2][i]));
         body.appendChild(n[1].length ? h('ul', { class: 'plain' }, n[1].map(function (t) { return h('li', null, t); })) : h('p', null, none()));
       });
-      body.appendChild(sec(6, '関連する目的・目標'));
+      add(body, sec(6, '関連する目的・目標'));
       var gs = P.cat.goals.filter(function (g) { return (P.goalItems.get(g.id) || []).some(function (x) { return x.join('\u0000') === keyOf(it); }); });
       if (!P.cat.goals.length) body.appendChild(h('p', null, none('このプロジェクトには目的と目標が書かれていない')));
       else if (!gs.length) body.appendChild(h('p', { class: 'state w' }, 'この要件は、どの目標からも挙げられていない。'));
@@ -1004,7 +1151,10 @@
         goalPath(P, g.id).forEach(function (x, i) { if (i) add(p, ' › '); add(p, x.parent === '' ? x.title : link(route('p', P.id, 'goal', x.id), null, x.id + ' ' + x.title)); });
         body.appendChild(p);
       });
-      body.appendChild(sec(7, '検証結果'));
+      add(body, sec(7, '検証結果', ps(
+        'ここにあるのは、形式仕様とこのカタログのデータから確かめられる事実だけである。定理であることは、その命題が形式仕様の定義から導かれることを意味する。命題が要件を正しく表していること、要件が妥当であること、形式化が十分であることは意味せず、ここでは採点しない。',
+        '「形式仕様の中で証明された定理」は、仕様の定義どうしの関係についての証明である。「製品の実装についての形式証明」は、検証の対象（SQL とパイプライン）がその命題を満たすことの証明で、別のものである。',
+        '「検証結果未提供」は、このカタログに検証報告が与えられていないことを示す。検証が行われていないことを示すものではない。')));
       var f = factsOf(P, r), ax = [];
       all.forEach(function (n) { if (decls[n]) decls[n].axioms.forEach(function (a) { if (ax.indexOf(a) < 0) ax.push(a); }); });
       var yes = function (x) { return x ? '書かれている' : '書かれていない'; };
@@ -1014,13 +1164,11 @@
       add(fk, [h('dt', null, '条件に直接対応する形式命題'), h('dd', { class: f.without.length ? 'state w' : null }, f.conds ? f.withStmt + ' 件の条件に挙げられている（命題 ' + f.direct + ' 件）' + (f.without.length ? '。挙げられていない条件: ' + f.without.join('、') + ' 番' : '') : '—')]);
       add(fk, [h('dt', null, '補助的な定理・関連する定理'), h('dd', null, f.support + ' 件が挙げられている')]);
       add(fk, [h('dt', null, '形式仕様の中で証明された定理'), h('dd', null, '挙げられている命題 ' + f.all + ' 件のうち ' + f.thm + ' 件は定理で、コンパイルの際に Lean が証明を検査している' + (f.all - f.thm ? '。残り ' + (f.all - f.thm) + ' 件は定理ではない' : '') + '。依存する公理: ' + (ax.length ? ax.join('、') : 'なし'))]);
-      add(fk, [h('dt', null, '製品の実装についての形式証明'), h('dd', null, '検証結果未提供')]);
-      add(fk, [h('dt', null, '実データの前提検査の結果'), h('dd', null, '検証結果未提供')]);
+      add(fk, [h('dt', null, '製品の実装についての形式証明'), h('dd', { class: 'state w' }, '検証結果未提供')]);
+      add(fk, [h('dt', null, '実データの前提検査の結果'), h('dd', { class: 'state w' }, '検証結果未提供')]);
       body.appendChild(fk);
-      body.appendChild(h('p', { class: 'meta' }, 'ここにあるのは、形式仕様とこのカタログのデータから確かめられる事実だけである。定理であることは、その命題が形式仕様の定義から導かれることを意味する。命題が要件を正しく表していること、要件が妥当であること、形式化が十分であることは意味せず、ここでは採点しない。'));
-      body.appendChild(h('p', { class: 'meta' }, '「検証結果未提供」は、このカタログに検証報告が与えられていないことを示す。検証が行われていないことを示すものではない。'));
       if (r.statements.some(function (s) { return !s.available; })) body.appendChild(h('p', { class: 'state w' }, '一部の命題はカタログに無く、表示できない。'));
-      body.appendChild(sec(8, '技術的詳細'));
+      add(body, sec(8, '技術的詳細'));
       var sup = r.statements.filter(function (s) { return !direct[s.digest]; });
       var d1 = h('details', { class: 'tech' }, h('summary', null, (it.parts.length ? '補助的な定理・関連する定理 ' : '挙げられている命題 ') + sup.length + ' 件'));
       sup.forEach(function (s) {
@@ -1048,7 +1196,7 @@
         });
       });
       body.appendChild(d3);
-      page.push(h('div', { class: 'two' }, body, toc));
+      page.push(body);
       frame(P, 'reqs:' + it.group, page, true);
     });
   }
@@ -1270,16 +1418,19 @@
     sec('要件から証明まで', ['目的（何のために）、目標（どういう状態にしたいか）、手段（どう実現するか）、要件（何を求めるか）、条件（具体的に何が成り立たなければならないか）、形式命題（条件を厳密に書いたもの）、証明（実装が形式命題を満たす証拠）の順にたどる。目的・目標・要件・条件が妥当かは人が判断する。条件を形式命題に書き直す作業は AI が行える。その書き直しが忠実かは、作成者とは別の AI のレビューと人の確認によるもので、数学的に保証されるものではない。実装が形式命題を満たすことは、機械による証明で確かめる。']);
     sec('数式と記号', ['形式命題は、Lean の項から決まった規則で数学記法にして表示する。規則が無い部分は Lean の表記のまま（等幅の文字）で残し、似た記号に置き換えたり省いたりしない。数式の下に、その式に出てくる記号の読み方と意味、変数の型と範囲、参照している定義がある。定義はその場で開ける。', '生成時に、表示のもとになるモデルから元の項を組み立て直して、一致することを確かめている。この照合は、記号の説明文が適切であること、ブラウザが正しく描画することまでは確かめない。']);
     sec('図表', ['条件の構造・表・データ構造は、Lean の宣言から機械的に取り出した表示で、仕様の代わりではない。条件の「かつ」「または」は組合せであり、順序や手順を表さない。表は、有限個の入力すべてについて Lean の定義を評価したもので、入力の網羅と各行の値は生成時に Lean のカーネルが検査している。表にできない定義は、その理由を宣言のページに示す。']);
+    sec('数式の作り方と、確かめている範囲', ['数式は、Lean の項から決まった規則の一覧で作る。規則は項の定数・型・インスタンスで決まり、同じ記号でも型が違えば別の規則になる。規則の無い部分は Lean の表記のまま残し、推測で数式にはしない。', '生成のたびに、表示のもとになるモデルから元の項を組み立て直して一致を確かめ、一致しない数式は表示しない。この照合の対象はモデルまでで、記号の説明文が適切か、括弧・改行を含む画面の描画が正しいかは対象ではない。', 'Lean が自動で補う引数（型の引数、型についての前提）は表示しない。省略のない形は宣言のページにある。', '括弧: 結びつきがあいまいになりうるところには必ず括弧を付ける。行に分けて表示するときは、行の左の線が 1 組の括弧を表す。']);
+    sec('記号・変数・定義の説明', ['記号の説明は、変換の規則 1 つにつき 1 つの固定の文で、人が書いたものである。', '変数の意味と具体例、定義が何を表すかは、著者が Lean の説明文に書いたものをそのまま表示する。名前や型から推測はしない。書かれていなければ「書かれていない」と表示する。具体例は理解のための例で、命題の当てはまる範囲を限るものでも、証明やテストの代わりでもない。', '変数が使えるのは、それを導入した記号の後ろ、式の終わりか括弧が閉じるまでである。同じ名前で範囲の違う変数は別の変数として区別する。']);
+    sec('形式仕様の中の証明と、実装についての証明', ['定理であることは、その命題が形式仕様の定義から導かれることを Lean が検査した、という意味である。検証の対象（SQL とパイプライン）がその命題を満たすことの証明は別のもので、検証報告が与えられたときにだけ表示する。与えられていなければ「検証結果未提供」と表示する（検証が行われていないという意味ではない）。']);
     sec('差分', ['比較対象が指定されている場合だけ表示する。書かれたものと構造の違い、参照関係から見た影響の可能性を示す。意味が変わったか、同じままかは示さない。']);
     page.push(h('h2', null, 'このデータについて'));
     var kv = h('dl', { class: 'kv' }, h('dt', null, 'Lean'), h('dd', null, c.lean), h('dt', null, '対象のモジュール'), h('dd', null, c.roots.join('、')));
     c.made.forEach(function (m) { add(kv, [h('dt', null, m[0]), h('dd', null, m[1])]); });
-    add(kv, [h('dt', null, '表示の形'), h('dd', null, embedded ? '単一の HTML ファイル（データを内蔵）' : '静的サイト（データを必要に応じて読み込む）')]);
+    add(kv, [h('dt', null, '表示の形'), h('dd', null, '単一の HTML ファイル（データを圧縮して内蔵し、必要になった部分だけを展開する）')]);
     page.push(kv);
     frame(P, 'about', page);
   }
   function vSymbols(P) {
-    var page = [crumb(P, '記号の読み方'), h('h1', null, '記号の読み方'), h('p', { class: 'lead' }, 'このカタログの数式に出てくる記号の一覧。記号 1 つが変換の規則 1 つに対応し、説明は規則ごとに決まっている。同じ記号でも、型が違えば規則が違い、意味も違う。')];
+    var page = [crumb(P, '記号の読み方'), h('h1', null, '記号の読み方'), h('p', { class: 'lead' }, 'このカタログの数式に出てくる記号の一覧。同じ記号でも、型が違えば意味が違う。'), h('p', null, link(route('p', P.id, 'about'), null, '数式の作り方と、括弧・改行の読み方'))];
     var groups = [];
     P.sym.forEach(function (r) { if (groups.indexOf(r.group) < 0) groups.push(r.group); });
     if (!groups.length) page.push(h('p', null, none('このカタログには記号の一覧が無い')));
@@ -1289,7 +1440,7 @@
       P.sym.forEach(function (r) { if (r.group === g) tb.appendChild(h('tr', null, h('td', { class: 'sym' }, r.sym), h('td', null, r.read), h('td', null, r.mean), h('td', null, r.lean ? h('code', null, r.lean) : ''))); });
       page.push(tb);
     });
-    page.push(h('p', { class: 'meta' }, '括弧: 演算の結びつきがあいまいになりうるところには、必ず括弧を付けて表示する（たとえば ∧ と ∨ が混ざるとき）。行に分けて表示するときは、行の左の線が 1 組の括弧を表す。数は、型が自然数か整数のときだけ数字で表示する。'));
+
     frame(P, 'symbols', page, true);
   }
   function vError(P, msg) {
@@ -1302,14 +1453,6 @@
     var my = ++turn, raw = location.hash.replace(/^#\/?/, ''), seg;
     try { seg = raw === '' ? [] : raw.split('/').map(decodeURIComponent); } catch (e) { seg = ['?']; }
     var done;
-    if (!embedded && location.protocol === 'file:') {
-      // a browser does not let a page opened as a file read the data files next to it
-      frame(null, null, h('div', { class: 'err' }, h('h1', null, 'このページは、ファイルとして直接は開けません'),
-        h('p', null, 'これは静的サイト形式のカタログで、Web サーバー（社内の静的ホスティングなど）に置いて開く形式です。ブラウザは、ファイルとして開いたページが隣のデータファイルを読むことを許可しないため、内容を表示できません。'),
-        h('p', null, 'サーバーなしで見るには、同じフォルダにある単一ファイル版を開いてください: ', h('a', { href: 'flowtract-catalog.html' }, 'flowtract-catalog.html')),
-        h('p', { class: 'meta' }, '単一ファイル版は、同じ内容をすべて 1 つの HTML に収めたものです。')));
-      return;
-    }
     if (!seg.length) done = vProjects();
     else if (seg[0] !== 'p' || !seg[1] || !/^[a-z0-9-]+$/.test(seg[1])) done = Promise.resolve(vError(null, 'このアドレスに当たるページは無い。'));
     else {

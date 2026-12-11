@@ -24,21 +24,42 @@ namespace Flowtract.Assumption
 
 open Flowtract Flowtract.Sql
 
+/-- 意味: 入力データについての前提の形。証明が成り立つために入力データが満たしているはずの
+条件で、検査クエリを生成して実データで確かめられる。現在ある形は「ある列が NULL でない」の
+一つだけ。
+
+例: 「テーブル `orders` が存在し、その `customer_id` 列はどの行でも NULL でない」。 -/
 inductive Assumption where
   /-- Table exists and column `col` exists and is non-NULL in every row. `ty` is the type
   of the column: the generated check query needs it for the signature of `IS NULL`. -/
   | notNull (table : String) (col : Nat) (ty : SqlType)
   deriving DecidableEq, Repr
 
+/-- 意味: 前提が、あるデータベースの上で実際に成り立っていること。「NULL でない」の前提では、
+そのテーブルがデータベースにあり、どの行でも指定の列に NULL でない値が入っていること。
+
+例: `orders` の全行で `customer_id` に値が入っているデータベースでは、前提「`orders` の
+`customer_id` 列は NULL でない」が成り立つ。 -/
 def Assumption.Holds (db : Database) : Assumption → Prop
   | .notNull t c _ => ∃ rows, db t = some rows ∧ ∀ r ∈ rows, ∃ x, r[c]? = some (some x)
 
 /-- Generated violation query: returns the violating rows
-(`SELECT c FROM t WHERE c IS NULL`). -/
+(`SELECT c FROM t WHERE c IS NULL`).
+
+意味: 前提から生成する検査クエリ。前提に違反する行を返すクエリで、結果が空なら違反なし。
+
+例: 前提「`orders` の `customer_id` 列は NULL でない」に対する
+`SELECT customer_id FROM orders WHERE customer_id IS NULL`。 -/
 def Assumption.checkQuery : Assumption → Query
   | .notNull t c ty => { source := t, select := [.col c], filter := Expr.isNull ty (.col c) }
 
-/-- The check passes when the engine returns a successful, empty result (0 violations). -/
+/-- The check passes when the engine returns a successful, empty result (0 violations).
+
+意味: 前提の検査が合格すること。その前提の検査クエリをデータベースの上で実行した結果として、
+成功かつ空の結果（違反 0 件）がありうること。
+
+例: `orders` に `customer_id` が NULL の行が 1 件もないとき、検査クエリは空の結果で成功し、
+検査は合格する。 -/
 def CheckPasses (env : Env) (a : Assumption) (db : Database) : Prop :=
   srcSem env a.checkQuery db (.success [])
 
@@ -80,7 +101,12 @@ theorem nonNull_dropped (t : String) (c : Nat) (ty : SqlType) (r : Row) (x : Dat
 
 /-- **検査クエリが合格なら、前提は成り立つ。** 前提から生成した検査クエリが、ある
 データベースの上で違反する行なし（空の結果）で成功するなら、その前提はそのデータ
-ベースで成り立つ。 -/
+ベースで成り立つ。
+
+変数:
+* `env` — SQL の意味を定める環境（関数や演算子の登録簿を含み、基本の項目を備えるもの）。例: BigQuery の標準の関数と演算子を登録した環境
+* `a` — 検査される前提。例: 「`orders` の `customer_id` 列は NULL でない」
+* `db` — 検査クエリを実行したデータベース。例: 検証時のスナップショットにあるテーブル群 -/
 theorem check_sound (a : Assumption) (db : Database) (h : CheckPasses env a db) :
     a.Holds db := by
   cases a with
@@ -122,7 +148,12 @@ theorem check_result_empty (a : Assumption) (db : Database) (h : a.Holds db) (t 
     · cases ho
 
 /-- **前提が成り立つなら、検査クエリは合格する。** 成り立っている前提を、検査が誤って
-不合格にすることはない。 -/
+不合格にすることはない。
+
+変数:
+* `env` — SQL の意味を定める環境（関数や演算子の登録簿を含み、基本の項目を備えるもの）。例: BigQuery の標準の関数と演算子を登録した環境
+* `a` — 成り立っている前提。例: 「`orders` の `customer_id` 列は NULL でない」
+* `db` — その前提が成り立っているデータベース。例: `orders` の全行で `customer_id` に値が入っているスナップショット -/
 theorem check_complete (a : Assumption) (db : Database) (h : a.Holds db) :
     CheckPasses env a db := by
   cases a with

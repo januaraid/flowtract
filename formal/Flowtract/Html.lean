@@ -35,7 +35,11 @@ def escapeChars : List Char → List Char
   | [] => []
   | c :: cs => escapeChar c ++ escapeChars cs
 
-/-- Text as it is written into HTML. -/
+/-- Text as it is written into HTML.
+
+意味: 信頼できない文字列を、HTML に文字として書き込む形に変える。`&`、`<`、`>`、二重引用符、一重引用符の 5 文字を文字参照に置き換え、ほかの文字はそのままにする。
+
+例: `a<b` は `a&lt;b` になる。 -/
 def escape (s : String) : String := String.ofList (escapeChars s.toList)
 
 /-- Decoding of the five character references `escape` writes. -/
@@ -48,6 +52,9 @@ def unescapeChars : List Char → List Char
   | c :: r => c :: unescapeChars r
   | [] => []
 
+/-- 意味: `escape` が書く 5 種類の文字参照を元の文字に戻す。ブラウザが表示するときに行う復号を表す。
+
+例: `a&lt;b` は `a<b` に戻る。 -/
 def unescape (s : String) : String := String.ofList (unescapeChars s.toList)
 
 theorem unescapeChars_escapeChars : ∀ cs : List Char, unescapeChars (escapeChars cs) = cs
@@ -69,7 +76,10 @@ theorem unescapeChars_escapeChars : ∀ cs : List Char, unescapeChars (escapeCha
               rw [unescapeChars.eq_def]
               split <;> first | exact absurd rfl h1 | simp_all
 
-/-- **Fidelity**: decoding the escaped text gives the original text. -/
+/-- **Fidelity**: decoding the escaped text gives the original text.
+
+変数:
+* `s` — カタログに表示する元の文字列（信頼できない入力）。例: SQL の断片 `amount < 0 AND name = 'x'` -/
 theorem unescape_escape (s : String) : unescape (escape s) = s := by
   simp [unescape, escape, unescapeChars_escapeChars]
 
@@ -99,7 +109,11 @@ theorem escapeChar_no_markup (c d : Char) (hd : d ∈ escapeChar c) :
             subst hd
             exact ⟨by assumption, by assumption, by assumption, by assumption⟩
 
-/-- **No markup**: escaped text contains no `<`, `>`, `"` or `'`. -/
+/-- **No markup**: escaped text contains no `<`, `>`, `"` or `'`.
+
+変数:
+* `s` — カタログに表示する元の文字列（信頼できない入力）。例: `<script>` を含む要件の説明文
+* `d` — 書き込まれる文字列に含まれる任意の 1 文字。例: `&`、`l`、`t`、`;` など -/
 theorem escape_no_markup (s : String) (d : Char) (hd : d ∈ (escape s).toList) :
     d ≠ '<' ∧ d ≠ '>' ∧ d ≠ '"' ∧ d ≠ '\'' := by
   simp only [escape, String.toList_ofList] at hd

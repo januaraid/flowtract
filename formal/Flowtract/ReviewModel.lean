@@ -56,7 +56,11 @@ instance (s : SpecIdentity) (p q : PropSpec) : Decidable (SuccessCovers s p q) :
   inferInstanceAs (Decidable (q.key = (p.id, .success) ∧ q.statement = p.statement ∧
     ∀ a ∈ s.statedFor q, a ∈ s.statedFor p))
 
-/-- Some success obligation of the specification covers `p`. -/
+/-- Some success obligation of the specification covers `p`.
+
+意味: 命題 `p` が、同じ仕様のどれかの成功の義務に覆われていること。その成功の義務は同じ要件の識別子と同じ文を持ち、その前提はすべて `p` の前提でもある。覆われていれば、`p` の前提の下で実行の成功まで保証の対象になる。
+
+例: 事後条件「合計は負にならない」に対し、同じ文・同じ前提の成功の義務が仕様にある場合。 -/
 def SuccessCovered (s : SpecIdentity) (p : PropSpec) : Prop :=
   ∃ q ∈ s.propositions, SuccessCovers s p q
 
@@ -70,16 +74,30 @@ structure SuccessView where
   assumptions : AssumptionSet
   deriving DecidableEq, Repr
 
-/-- One required proposition, as shown. -/
+/-- One required proposition, as shown.
+
+意味: 要求された命題 1 件を表示する姿。識別子と保証の種類、証明される文、明示された前提、例、同じ要件の成功の義務、成功の義務に覆われているかどうかを持つ。
+
+例: `REQ-12` の事後条件「合計は負にならない」、前提 1 件、例 2 件、成功の義務なし。 -/
 structure PropView where
   /-- Identifier and **kind of guarantee**: `post` — every successful run yields an output
-  that satisfies the statement; `success` — the run succeeds, with such an output. -/
+  that satisfies the statement; `success` — the run succeeds, with such an output.
+
+  意味: 命題の識別子と保証の種類の組。保証の種類は、事後条件（成功した実行の出力が文を満たす）か、成功（実行が成功し、その出力が文を満たす）か。
+
+  例: （`REQ-12`、事後条件）。 -/
   key : String × ObligationKind
-  /-- The Lean statement that is proved. -/
+  /-- The Lean statement that is proved.
+
+  意味: 証明の対象となる Lean の文の内容識別子。 -/
   statement : Digest
-  /-- The assumptions stated for it: common and proposition-specific. -/
+  /-- The assumptions stated for it: common and proposition-specific.
+
+  意味: この命題に対して明示された前提。要件全体に共通のものと、この命題だけのもの。 -/
   assumptions : AssumptionSet
-  /-- The examples given for it; possibly none. -/
+  /-- The examples given for it; possibly none.
+
+  意味: この命題に付けられた例の一覧。1 件も無くてよい。 -/
   examples : List Example
   /-- The success obligations with the same requirement identifier, each with its own
   statement and assumptions. They need not agree with this proposition's. -/
@@ -89,6 +107,9 @@ structure PropView where
   successCovered : Bool
   deriving DecidableEq, Repr
 
+/-- 意味: 仕様 `s` と例の一覧から、命題 `p` の表示を機械的に作る。文と識別子は命題のもの、前提は仕様がその命題に対して明示するもの、例はその命題に付けられたものだけである。
+
+例: `REQ-12` の事後条件から、文・前提 1 件・例 2 件を持つ表示を作る。 -/
 def propView (s : SpecIdentity) (examples : List Example) (p : PropSpec) : PropView :=
   { key := p.key
     statement := p.statement
@@ -100,20 +121,34 @@ def propView (s : SpecIdentity) (examples : List Example) (p : PropSpec) : PropV
     successCovered := decide (SuccessCovered s p) }
 
 /-- What is **not** guaranteed, as far as it follows from the specification itself. A
-requirement that was never written down is not in this list: it cannot be. -/
+requirement that was never written down is not in this list: it cannot be.
+
+意味: 仕様そのものから分かる範囲での「保証されないこと」1 件。書かれなかった要件はここには現れない。
+
+例: 事後条件 `REQ-12` について「実行が成功することは保証の対象になっていない」。 -/
 inductive NotGuaranteed where
   /-- The postcondition is not covered by a success obligation (`SuccessCovers`): under
-  its assumptions, a failing run is not excluded. -/
+  its assumptions, a failing run is not excluded.
+
+  意味: その識別子の事後条件が、どの成功の義務にも覆われていないこと。その前提の下で、実行が失敗する場合は排除されていない。 -/
   | successNotCovered (key : String × ObligationKind)
   deriving DecidableEq, Repr
 
+/-- 意味: 仕様 `s` について「保証されないこと」の一覧を作る。成功の義務に覆われていない事後条件を、漏れなく、それだけを挙げる。
+
+例: 事後条件 2 件のうち 1 件だけに対応する成功の義務がある仕様なら、残りの 1 件が挙がる。 -/
 def notGuaranteed (s : SpecIdentity) : List NotGuaranteed :=
   (s.propositions.filter fun p => decide (p.kind = .post ∧ ¬ SuccessCovered s p)).map
     fun p => .successNotCovered p.key
 
 /-- A missing success guarantee is listed for every postcondition that no success
 obligation covers — also when a success obligation with the same identifier exists but
-has another statement or further assumptions — and for nothing else. -/
+has another statement or further assumptions — and for nothing else.
+
+変数:
+* `s` — 要件の仕様。例: `sales_daily` の要件の仕様（版 r3）
+* `k` — 命題の識別子と保証の種類の組。例: （`REQ-12`、事後条件）
+* `p` — 仕様の命題で、その識別子と種類を持つもの。例: 事後条件「合計は負にならない」 -/
 theorem mem_notGuaranteed_success (s : SpecIdentity) (k : String × ObligationKind) :
     .successNotCovered k ∈ notGuaranteed s ↔
       ∃ p ∈ s.propositions, p.key = k ∧ p.kind = .post ∧ ¬ SuccessCovered s p := by
@@ -125,17 +160,30 @@ theorem mem_notGuaranteed_success (s : SpecIdentity) (k : String × ObligationKi
   · rintro ⟨p, hp, rfl, hk, hn⟩
     exact ⟨p, ⟨hp, hk, hn⟩, rfl⟩
 
-/-- The canonical part of a view. -/
+/-- The canonical part of a view.
+
+意味: 要件 1 件について表示する内容の中心部分。仕様そのものと、そこから機械的に導かれた索引（命題ごとの表示、明示された前提すべて、保証されないこと）からなる。説明文や解釈は含まない。
+
+例: `sales_daily` の仕様、例 2 件、命題の表示 3 件、前提 1 件、保証されないこと 1 件。 -/
 structure Canonical where
-  /-- The requirement itself, in full. -/
+  /-- The requirement itself, in full.
+
+  意味: 要件の仕様そのもの。省略なしの全体。 -/
   spec : SpecIdentity
+  /-- 意味: 要件に付けられた例の一覧。 -/
   examples : List Example
+  /-- 意味: 仕様の命題それぞれの表示。命題 1 件につき 1 つ。 -/
   propositions : List PropView
-  /-- Every stated assumption: common, proposition-specific, of the preservation. -/
+  /-- Every stated assumption: common, proposition-specific, of the preservation.
+
+  意味: 明示された前提のすべて。要件全体に共通のもの、命題ごとのもの、意味保存についてのもの。 -/
   assumptions : AssumptionSet
   notGuaranteed : List NotGuaranteed
   deriving DecidableEq, Repr
 
+/-- 意味: 仕様 `s` と例の一覧から、表示する内容を機械的に作る。仕様と例のほかには何も使わない。
+
+例: `sales_daily` の仕様と例 2 件から、命題の表示・前提・保証されないことの一覧を作る。 -/
 def canonicalOf (s : SpecIdentity) (examples : List Example) : Canonical :=
   { spec := s
     examples := examples
@@ -150,25 +198,47 @@ theorem canonicalOf_inj {s s' : SpecIdentity} {x x' : List Example}
   ⟨congrArg Canonical.spec h, congrArg Canonical.examples h⟩
 
 /-- Completeness: every required proposition is shown, with its statement and exactly the
-assumptions stated for it. -/
+assumptions stated for it.
+
+変数:
+* `s` — 要件の仕様。例: `sales_daily` の要件の仕様（版 r3）
+* `x` — 要件に付けられた例の一覧。例: 正の例 1 件と負の例 1 件
+* `p` — 仕様が要求する命題。例: 事後条件「合計は負にならない」
+* `v` — その命題に対応する表示。例: `REQ-12` の文と前提 1 件を持つ表示 -/
 theorem proposition_shown (s : SpecIdentity) (x : List Example) (p : PropSpec)
     (hp : p ∈ s.propositions) :
     ∃ v ∈ (canonicalOf s x).propositions,
       v.key = p.key ∧ v.statement = p.statement ∧ v.assumptions = s.statedFor p :=
   ⟨propView s x p, List.mem_map.2 ⟨p, hp, rfl⟩, rfl, rfl, rfl⟩
 
-/-- Soundness: every proposition shown is a required proposition of the specification. -/
+/-- Soundness: every proposition shown is a required proposition of the specification.
+
+変数:
+* `s` — 要件の仕様。例: `sales_daily` の要件の仕様（版 r3）
+* `x` — 要件に付けられた例の一覧。例: 正の例 1 件と負の例 1 件
+* `v` — 表示される命題。例: `REQ-12` の表示
+* `p` — その表示の元になった仕様の命題。例: 事後条件「合計は負にならない」 -/
 theorem shown_proposition (s : SpecIdentity) (x : List Example) (v : PropView)
     (hv : v ∈ (canonicalOf s x).propositions) : ∃ p ∈ s.propositions, v = propView s x p := by
   obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hv
   exact ⟨p, hp, rfl⟩
 
 /-- Every stated assumption — common, proposition-specific, of the preservation — is
-shown. -/
+shown.
+
+変数:
+* `s` — 要件の仕様。例: `sales_daily` の要件の仕様（版 r3）
+* `x` — 要件に付けられた例の一覧。例: 正の例 1 件と負の例 1 件 -/
 theorem assumptions_shown (s : SpecIdentity) (x : List Example) :
     (canonicalOf s x).assumptions = s.allAssumptions := rfl
 
-/-- A proposition is shown with every example given for it. -/
+/-- A proposition is shown with every example given for it.
+
+変数:
+* `s` — 要件の仕様。例: `sales_daily` の要件の仕様（版 r3）
+* `x` — 要件に付けられた例の一覧。例: 正の例 1 件と負の例 1 件
+* `p` — 仕様の命題。例: 事後条件「合計は負にならない」
+* `e` — 例 1 件。例: `REQ-12` の事後条件に付けられた正の例 -/
 theorem mem_propView_examples (s : SpecIdentity) (x : List Example) (p : PropSpec)
     (e : Example) : e ∈ (propView s x p).examples ↔ e ∈ x ∧ e.proposition = p.key := by
   simp [propView]
@@ -178,7 +248,15 @@ theorem mem_propView_examples (s : SpecIdentity) (x : List Example) (p : PropSpe
 /-- **What is shown is what is proved.** When the gate passes (with sound checkers), every
 proposition shown is a required proposition; the generated goal for the statement shown,
 under the assumptions shown, holds for the verified version; and those assumptions are
-satisfiable. -/
+satisfiable.
+
+変数:
+* `σ` — 仕様や前提の文の意味を定める解釈。例: Lean の文の内容識別子に、その文が表す命題を対応させるもの
+* `c` — 検査器の一式（証明や反例を確認する外部の検査）。例: Lean の核による証明の検査と反例の検査
+* `g` — ゲート（依頼を通すかどうかを決める関数）。例: 製品が実装するリリースゲート
+* `r` — 検証の依頼。例: 対象テーブル `sales_daily`、要件の版 r3、実装の版 v12 を指定した依頼
+* `v` — その依頼の要件について表示される命題。例: `REQ-12` の表示
+* `p` — その表示の元になった仕様の命題。例: 事後条件「合計は負にならない」 -/
 theorem shown_is_proved (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (g : Request → Bool) (hg : GateSound c g) (r : Request) (h : g r = true) (v : PropView)
     (hv : v ∈ (canonicalOf r.spec r.examples).propositions) :
@@ -250,6 +328,7 @@ theorem status_ready_iff (c : Checkers) (r : Request) :
 notion of a minimal counterexample, so there is **no** constructor for "minimal": a
 counterexample can never be shown as the smallest one. -/
 inductive Minimality where
+  /-- 意味: 反例が最小であるかどうかは確立されていないこと。仕様は「最小の反例」を定義していないので、これ以外の値は無い。 -/
   | notEstablished
   deriving DecidableEq, Repr
 
@@ -266,6 +345,7 @@ inductive Minimality where
 A violation **observed on real data** is neither: it is the result of a data check
 (`CheckStatus.violated` in the verification report), a different kind of result. -/
 inductive RefutationScope where
+  /-- 意味: 形式モデルの上での反例であること。モデルが許す結果のどれかが文に反するという意味で、実際の実行環境で起こるとは限らない。 -/
   | formalModel
   | realizable
   deriving DecidableEq, Repr
@@ -276,15 +356,28 @@ table** whose output violates the statement.
 
 `closure` is the whole dependency closure of the verified version — the pipeline the
 counterexample runs through. It is context, **not a diagnosis**: it does not say which
-node causes the violation. Rows, columns and the faulty node are not identified. -/
+node causes the violation. Rows, columns and the faulty node are not identified.
+
+意味: 検査を通った反例 1 件を表示する姿。どの命題のどの文に対する反例か、反例が満たす前提、保存されている反例の実体、反例の及ぶ範囲、対象テーブル、通過するパイプライン全体を持つ。どのノードが原因かは示さない。
+
+例: `sales_daily` の事後条件「合計は負にならない」に対する、形式モデル上の反例。 -/
 structure Refutation where
+  /-- 意味: 反例が反する命題の識別子と保証の種類の組。 -/
   key : String × ObligationKind
+  /-- 意味: 反例が反する Lean の文の内容識別子。 -/
   statement : Digest
+  /-- 意味: 反例が満たしている、その命題に明示された前提。 -/
   assumptions : AssumptionSet
   witness : Digest
+  /-- 意味: 反例の及ぶ範囲。形式モデルの上での反例か、実環境で起こる反例か。表示されるのは常に前者である。 -/
   scope : RefutationScope
+  /-- 意味: 出力が文に反する対象テーブルの名前。
+
+  例: `sales_daily`。 -/
   target : String
+  /-- 意味: 検証された実装の版の依存の全体（反例が通過するパイプラインのノード名と内容識別子）。文脈として示すもので、原因の診断ではない。 -/
   closure : List (String × Digest)
+  /-- 意味: 反例の大きさについて確立されていること。常に「最小かどうかは確立されていない」である。 -/
   minimality : Minimality
   deriving DecidableEq, Repr
 
@@ -300,6 +393,9 @@ def refutationOf (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
       r.impl.version.closure, .notEstablished⟩ else none
   | _ => none
 
+/-- 意味: 検証の依頼 `r` について表示する反例の一覧。仕様の命題ごとに、依頼に添えられた証拠のうち、検査器が反例として確認したものを集める。
+
+例: `sales_daily` の依頼に添えられた証拠のうち、反例と確認された 1 件。 -/
 def refutations (c : Checkers) (r : Request) : List Refutation :=
   r.spec.propositions.flatMap fun p => r.evidence.filterMap (refutationOf c r p)
 
@@ -315,7 +411,14 @@ theorem requirementVerdict_refuted {c : Checkers} {r : Request} {p : PropSpec}
 /-- A counterexample is shown only if the checkers validated it: the generated goal for
 the proposition, under the stated assumptions, is false **in the formal semantics** of
 the verified version, whose closure has formal semantics. The target and the closure
-shown are those of that version. Nothing is claimed about real runs. -/
+shown are those of that version. Nothing is claimed about real runs.
+
+変数:
+* `σ` — 仕様や前提の文の意味を定める解釈。例: Lean の文の内容識別子に、その文が表す命題を対応させるもの
+* `c` — 検査器の一式（証明や反例を確認する外部の検査）。例: Lean の核による証明の検査と反例の検査
+* `r` — 検証の依頼。例: 対象テーブル `sales_daily`、要件の版 r3、実装の版 v12 を指定した依頼
+* `x` — 表示される反例。例: 事後条件「合計は負にならない」に対する反例
+* `p` — その反例が反する仕様の命題。例: 事後条件「合計は負にならない」 -/
 theorem refutation_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c) (r : Request)
     (x : Refutation) (hx : x ∈ refutations c r) :
     ∃ p ∈ r.spec.propositions, x.key = p.key ∧ x.statement = p.statement ∧
@@ -335,7 +438,14 @@ theorem refutation_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c) 
     · cases hx
   · cases hx
 
-/-- Every validated counterexample in the evidence is shown. -/
+/-- Every validated counterexample in the evidence is shown.
+
+変数:
+* `c` — 検査器の一式（証明や反例を確認する外部の検査）。例: Lean の核による証明の検査と反例の検査
+* `r` — 検証の依頼。例: 対象テーブル `sales_daily`、要件の版 r3、実装の版 v12 を指定した依頼
+* `p` — 仕様の命題。例: 事後条件「合計は負にならない」
+* `e` — 依頼に添えられた証拠で、その命題に対する反例と確認されたもの。例: 負の金額の注文を含む入力という反例
+* `x` — その証拠に対応して表示される反例。例: 事後条件「合計は負にならない」に対する反例 -/
 theorem refutation_complete (c : Checkers) (r : Request) (p : PropSpec)
     (hp : p ∈ r.spec.propositions) (e : ProofEvidence) (he : e ∈ r.evidence)
     (hk : e.key = p.key) (hv : requirementVerdict c r p e = .refuted) :
@@ -347,13 +457,21 @@ theorem refutation_complete (c : Checkers) (r : Request) (p : PropSpec)
   refine ⟨p, hp, e, he, ?_⟩
   simp [refutationOf, hw, hk, hv]
 
-/-- No counterexample is shown as minimal. -/
+/-- No counterexample is shown as minimal.
+
+変数:
+* `x` — 表示される反例。例: 事後条件「合計は負にならない」に対する反例 -/
 theorem refutation_not_minimal (x : Refutation) : x.minimality = .notEstablished := by
   cases x with
   | mk _ _ _ _ _ _ _ m => cases m; rfl
 
 /-- **Every counterexample shown is a counterexample of the formal model**, never shown as
-realizable in the real environment. -/
+realizable in the real environment.
+
+変数:
+* `c` — 検査器の一式（証明や反例を確認する外部の検査）。例: Lean の核による証明の検査と反例の検査
+* `r` — 検証の依頼。例: 対象テーブル `sales_daily`、要件の版 r3、実装の版 v12 を指定した依頼
+* `x` — その依頼について表示される反例。例: 事後条件「合計は負にならない」に対する反例 -/
 theorem refutation_formal_only (c : Checkers) (r : Request) (x : Refutation)
     (hx : x ∈ refutations c r) : x.scope = .formalModel := by
   simp only [refutations, List.mem_flatMap, List.mem_filterMap] at hx

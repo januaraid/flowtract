@@ -4,7 +4,7 @@ import Flowtract.ReviewModel
 
 /-!
 # Flowtract.Report — the verification report
-(REQ-16, REQ-27, REQ-31, REQ-33, REQ-41, REQ-44)
+(REQ-16, REQ-27, REQ-31, REQ-33, REQ-41)
 
 `mkReport` computes the verification report from the same inputs as the gates — the
 trusted checkers, the release request and the tests proposed for omission — and from
@@ -121,13 +121,22 @@ inductive Aspect where
   /-- Requirement and implementation fit together: well-formed specification for this
   target, checked closure with a supported configuration inside the formalized fragment,
   required set matching the requirement repository, statements typed against the target,
-  catalog conformance where needed. -/
+  catalog conformance where needed.
+
+  意味: 証明ゲートの条件を三つの観点に分けたうちの「整合」。要件と実装がかみ合っていること
+  （仕様の形が整っている、対象テーブルが一致する、パイプラインが対応範囲内にある、など）を表す。 -/
   | consistency
   /-- The evidence was produced by the present tool versions against the present
-  requirement revision. -/
+  requirement revision.
+
+  意味: 証明ゲートの条件を三つの観点に分けたうちの「来歴」。証拠が、今回のツールの版と今回の
+  要件の版で作られたものであることを表す。 -/
   | provenance
   /-- Every required proposition, and preservation where required, has an accepted proof
-  without conflict. -/
+  without conflict.
+
+  意味: 証明ゲートの条件を三つの観点に分けたうちの「形式証明」。必要な命題すべて（必要な場合は
+  既存の振る舞いの保存も）に、矛盾のない受理済みの証明があることを表す。 -/
   | proof
   deriving DecidableEq, Repr
 
@@ -139,20 +148,35 @@ def GateCondition.aspect : GateCondition → Aspect
 
 /-! ## Required propositions: formal proof -/
 
-/-- One piece of evidence for a proposition, as reported. -/
+/-- One piece of evidence for a proposition, as reported.
+
+意味: 検証報告書の中で、一つの命題に対して提出された証拠一件を表す行。その証拠への判定、
+検査器が観測した内容、来歴、証拠そのものを持つ。
+
+例: 要件 REQ-01 の事後条件に対して提出された証明一件が、判定「証明済み」、来歴は今回の実行の
+もの、と報告される行。 -/
 structure AttemptRow where
-  /-- UNSUPPORTED whenever the closure is outside the formalized fragment. -/
+  /-- UNSUPPORTED whenever the closure is outside the formalized fragment.
+
+  意味: この証拠一件への判定（証明済み、条件付き、反証、不明、対象外、仮定不正、エラーの
+  いずれか）。 -/
   verdict : Verdict
   /-- Recorded apart from the verdict: the kernel accepted the proof and the audit passed. -/
   kernelChecked : Bool
   /-- What the checkers observed (statement match, satisfiability of the stated and of
   the used assumptions, ...). -/
   observation : Observation
-  /-- Provenance: tool versions and requirement revision the evidence was produced with. -/
+  /-- Provenance: tool versions and requirement revision the evidence was produced with.
+
+  意味: この証拠の来歴。どのツールの版と、どの要件の版に対して作られた証拠かの記録。 -/
   binding : EvidenceBinding
   /-- The provenance is that of the present run (tool versions and requirement revision).
-  It does not enter the verdict. -/
+  It does not enter the verdict.
+
+  意味: この証拠の来歴が、今回の実行のもの（今回のツールの版と要件の版）と一致するかどうか。
+  判定には影響しない。 -/
   provenanceCurrent : Bool
+  /-- 意味: 提出された証拠そのもの（証明や反例などの成果物）。 -/
   artifact : Artifact
   deriving DecidableEq, Repr
 
@@ -170,21 +194,37 @@ def attemptsOf (r : Request) (p : PropSpec) : List ProofEvidence :=
 inductive Conclusion where
   /-- A checked proof of the generated goal under stated, satisfiable assumptions, no
   validated counterexample and no contradiction of assumptions; the closure has formal
-  semantics. -/
+  semantics.
+
+  意味: 報告書が命題について出す結論「証明済み」。明示された仮定（同時に成り立ちうることが
+  確認されたもの）のもとで検査済みの証明があり、反例も仮定の矛盾も見つかっていない。 -/
   | proved
   /-- The pipeline is outside the formalized fragment. Nothing is concluded, whatever
-  evidence exists. -/
+  evidence exists.
+
+  意味: 報告書が命題について出す結論「対象外」。パイプラインが形式化の範囲外にあるため、
+  どんな証拠があっても何も結論しない。 -/
   | unsupported
-  /-- No evidence was presented: not proved, and not attempted. -/
+  /-- No evidence was presented: not proved, and not attempted.
+
+  意味: 報告書が命題について出す結論「証拠なし」。この命題への証拠が一件も提出されていない。 -/
   | noEvidence
   /-- A checked proof exists together with a validated counterexample or a contradiction
-  of assumptions. -/
+  of assumptions.
+
+  意味: 報告書が命題について出す結論「矛盾あり」。検査済みの証明がある一方で、確認済みの反例
+  または仮定の矛盾も提出されている。 -/
   | conflicting
   /-- Evidence was presented, none of it is an accepted proof. The verdicts of the
   attempts say why (conditional, refuted, unknown, invalid assumptions, error). -/
   | notProved
   deriving DecidableEq, Repr
 
+/-- 意味: 必要な命題一つについて、報告書が出す結論を決める関数。パイプラインが形式化の範囲外
+なら「対象外」、矛盾のない受理済みの証明があれば「証明済み」、証拠が一件もなければ「証拠なし」、
+証明済みと判定された証拠があるのに反証や仮定の矛盾もあれば「矛盾あり」、それ以外は「未証明」。
+
+例: 要件 REQ-01 の事後条件に証明が一件だけ提出され、それが受理されたなら、結論は「証明済み」。 -/
 def conclusion (c : Checkers) (r : Request) (p : PropSpec) : Conclusion :=
   if closureStatus c r.impl.version ≠ .supported then .unsupported
   else if provedNoConflict r.evidence (fun e => e.key == p.key)
@@ -195,7 +235,13 @@ def conclusion (c : Checkers) (r : Request) (p : PropSpec) : Conclusion :=
   else .notProved
 
 /-- **"Proved" is reported exactly when the gate's condition for the proposition holds**
-and the closure is supported. -/
+and the closure is supported.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、要件の版 r3 と実装の版 v12 を指定した依頼
+* `p` — 結論を出す対象の、要件の命題。例: 要件 REQ-01 の事後条件「売上金額は負にならない」
+-/
 theorem conclusion_proved_iff (c : Checkers) (r : Request) (p : PropSpec) :
     conclusion c r p = .proved ↔
       closureStatus c r.impl.version = .supported ∧
@@ -214,6 +260,11 @@ theorem conclusion_proved_iff (c : Checkers) (r : Request) (p : PropSpec) :
       · split <;> simp
   · simp [hs]
 
+/-- 変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、要件の版 r3 と実装の版 v12 を指定した依頼
+* `p` — 結論を出す対象の、要件の命題。例: 要件 REQ-01 の事後条件「売上金額は負にならない」
+-/
 theorem conclusion_unsupported_iff (c : Checkers) (r : Request) (p : PropSpec) :
     conclusion c r p = .unsupported ↔ closureStatus c r.impl.version ≠ .supported := by
   unfold conclusion
@@ -226,7 +277,14 @@ theorem conclusion_unsupported_iff (c : Checkers) (r : Request) (p : PropSpec) :
       · split <;> simp
   · simp [hs]
 
-/-- "No evidence" is reported only if no evidence for the proposition was presented. -/
+/-- "No evidence" is reported only if no evidence for the proposition was presented.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、要件の版 r3 と実装の版 v12 を指定した依頼
+* `p` — 結論が「証拠なし」と報告された、要件の命題。例: 要件 REQ-02 の事後条件「注文 ID は重複しない」
+* `e` — 依頼に添えて提出された証拠の任意の一件。例: 要件 REQ-01 の事後条件に対する証明
+-/
 theorem conclusion_noEvidence (c : Checkers) (r : Request) (p : PropSpec)
     (h : conclusion c r p = .noEvidence) : ∀ e ∈ r.evidence, e.key ≠ p.key := by
   unfold conclusion at h
@@ -243,7 +301,15 @@ theorem conclusion_noEvidence (c : Checkers) (r : Request) (p : PropSpec)
       · split at h <;> cases h
 
 /-- "Conflicting" is reported only if an accepted proof and a validated counterexample
-or a contradiction of assumptions are both present. -/
+or a contradiction of assumptions are both present.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、要件の版 r3 と実装の版 v12 を指定した依頼
+* `p` — 結論が「矛盾あり」と報告された、要件の命題。例: 要件 REQ-01 の事後条件「売上金額は負にならない」
+* `e` — この命題への証拠のうち、「証明済み」と判定されるもの。例: 検査を通った証明
+* `e#2` — この命題への証拠のうち、「反証」または「仮定不正」と判定されるもの。例: 確認済みの反例
+-/
 theorem conclusion_conflicting (c : Checkers) (r : Request) (p : PropSpec)
     (h : conclusion c r p = .conflicting) :
     (∃ e ∈ r.evidence, e.key = p.key ∧ evidenceVerdict c r.spec r.impl.version p e = .proved) ∧
@@ -290,22 +356,48 @@ theorem conclusion_proved_sound (σ : Interp) (c : Checkers) (hc : CheckersSound
   obtain ⟨hs, ⟨e, _, _, hv⟩, _⟩ := (conclusion_proved_iff c r p).1 h
   exact ⟨hs, proved_semantics σ c hc hv⟩
 
+/-- 意味: 検証報告書の中で、必要な命題一つを表す行。命題の識別、命題の文、明示された仮定、
+結論、提出された証拠の一覧を持つ。
+
+例: 要件 REQ-01 の事後条件について、仮定「order_id は NULL でない」のもとで結論「証明済み」、
+提出された証拠は一件、という行。 -/
 structure ObligationRow where
-  /-- Identifier and kind of guarantee (postcondition or success). -/
+  /-- Identifier and kind of guarantee (postcondition or success).
+
+  意味: 命題の識別。要件 ID と、保証の種類（事後条件か、実行成功の保証か）の組。
+  例: 要件 ID「REQ-01」と種類「事後条件」。 -/
   key : String × ObligationKind
+  /-- 意味: 命題の文を指す識別子（内容から決まるダイジェスト）。 -/
   statement : Digest
-  /-- The assumptions stated for the proposition. -/
+  /-- The assumptions stated for the proposition.
+
+  意味: この命題に対して要件が明示している仮定の一覧（全命題に共通の仮定と、この命題だけの
+  仮定）。 -/
   assumptions : AssumptionSet
+  /-- 意味: この命題について報告書が出す結論（証明済み、対象外、証拠なし、矛盾あり、未証明）。 -/
   conclusion : Conclusion
+  /-- 意味: この命題に対して提出された証拠それぞれの行。 -/
   attempts : List AttemptRow
   deriving DecidableEq, Repr
 
+/-- 意味: 検証の依頼と命題一つから、報告書のその命題の行を作る関数。命題の識別・文・仮定を
+そのまま写し、結論と、その命題に提出された証拠すべての行を付ける。
+
+例: 要件 REQ-01 の事後条件に証明が二件提出されていれば、証拠の行を二つ持つ行ができる。 -/
 def obligationRow (c : Checkers) (r : Request) (p : PropSpec) : ObligationRow :=
   ⟨p.key, p.statement, r.spec.statedFor p, conclusion c r p,
     (attemptsOf r p).map (attemptRow c r p)⟩
 
 /-- Every piece of evidence presented for a proposition is reported with it, with the
-verdict the gate uses. -/
+verdict the gate uses.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、要件の版 r3 と実装の版 v12 を指定した依頼
+* `p` — 証拠が対象とする、要件の命題。例: 要件 REQ-01 の事後条件「売上金額は負にならない」
+* `e` — 依頼に添えて提出された、この命題への証拠。例: 要件 REQ-01 の事後条件に対する証明
+* `a` — 報告書のこの命題の行に載る、証拠の行。例: 上の証明を「証明済み」と報告する行
+-/
 theorem attempt_reported (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
     (he : e ∈ r.evidence) (hk : e.key = p.key) :
     ∃ a ∈ (obligationRow c r p).attempts, a.verdict = requirementVerdict c r p e ∧
@@ -325,7 +417,13 @@ theorem obligations_all_proved (c : Checkers) (r : Request)
 /-! ## Preservation (delta and equivalence) -/
 
 /-- The preservation obligation, as reported: the parts of the gate's condition and the
-verdicts of the evidence. -/
+verdicts of the evidence.
+
+意味: 差分検証・同値検証で、「既存の振る舞いが保たれている」という保存の義務について報告する行。
+基準とする実装の版、観測範囲、保存の文、仮定と、ゲートの保存条件の内訳（基準の版の登録、基準の
+版の妥当性、定義、厳密性、証明）、および証拠ごとの判定を持つ。
+
+例: 基準の実装の版 v11 に対し、観測範囲「label 列を除く全列」で保存が証明済み、と報告する行。 -/
 structure PreservationRow where
   baseline : VersionIdentity
   scope : Digest
@@ -342,7 +440,10 @@ structure PreservationRow where
   /-- Accepted proof of preservation, without conflict. -/
   proved : Bool
   /-- Verdict of every piece of preservation evidence; UNSUPPORTED if a closure is
-  outside the formalized fragment. -/
+  outside the formalized fragment.
+
+  意味: 保存について提出された証拠それぞれへの判定の一覧。パイプラインが形式化の範囲外なら
+  すべて「対象外」になる。 -/
   verdicts : List Verdict
   deriving DecidableEq, Repr
 
@@ -352,9 +453,15 @@ inductive PreservationReport where
   /-- Delta or equivalence without baseline requirement revision, baseline version,
   observation scope or preservation statement. -/
   | incomplete
+  /-- 意味: 保存の義務が検査された状態。その内訳を行 `row` として持つ。 -/
   | checked (row : PreservationRow)
   deriving DecidableEq, Repr
 
+/-- 意味: 検証の依頼から、保存についての報告を作る関数。全件検証なら「不要」。差分検証・同値検証
+で、基準の要件の版・基準の実装の版・観測範囲・保存の文のどれかが欠けていれば「不完全」。そろって
+いれば、ゲートの保存条件の内訳と証拠ごとの判定を載せた行。
+
+例: 差分検証の依頼に基準の実装の版が指定されていなければ、報告は「不完全」。 -/
 def preservationReport (c : Checkers) (r : Request) : PreservationReport :=
   match r.spec.mode with
   | .full => .notRequired
@@ -378,12 +485,22 @@ def preservationReport (c : Checkers) (r : Request) : PreservationReport :=
 def PreservationRow.established (x : PreservationRow) : Bool :=
   x.baselineRegistered && x.baselineVersion && x.definition && x.exact && x.proved
 
+/-- 意味: 保存についての報告が「条件を満たしている」かどうか。保存が不要なら真、情報が欠けて
+不完全なら偽、検査済みなら行の内訳（基準の版の登録、基準の版の妥当性、定義、厳密性、証明）が
+すべて成り立つときに真。
+
+例: 全件検証の報告では保存は不要なので真。 -/
 def PreservationReport.ok : PreservationReport → Bool
   | .notRequired => true
   | .incomplete => false
   | .checked row => row.established
 
-/-- The reported preservation result is the gate's preservation condition. -/
+/-- The reported preservation result is the gate's preservation condition.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、基準の実装の版 v11 からの差分検証を求める依頼
+-/
 theorem preservationReport_ok (c : Checkers) (r : Request) :
     (preservationReport c r).ok = preservationOk c r := by
   unfold preservationReport preservationOk
@@ -394,7 +511,14 @@ theorem preservationReport_ok (c : Checkers) (r : Request) :
       simp [PreservationReport.ok, PreservationRow.established]
 
 /-- No preservation verdict other than UNSUPPORTED is reported when a closure is outside
-the formalized fragment. -/
+the formalized fragment.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、基準の実装の版 v11 からの差分検証を求める依頼
+* `row` — 保存についての報告に載った行。例: 基準の実装の版 v11 に対する保存の検査結果の行
+* `v` — その行に載った、保存の証拠への判定の任意の一つ。例: 「対象外」
+-/
 theorem preservation_unsupported (c : Checkers) (r : Request) (row : PreservationRow)
     (h : preservationReport c r = .checked row) (hs : supportOk c r = false) :
     ∀ v ∈ row.verdicts, v = .unsupported := by
@@ -413,16 +537,32 @@ theorem preservation_unsupported (c : Checkers) (r : Request) (row : Preservatio
 /-! ## Support: the nodes of the closure -/
 
 inductive NodeSupport where
+  /-- 意味: このノードの SQL は形式化の範囲内にある（解決でき、順序に依存せず、呼び出す関数は
+  すべて登録簿に使える項目がある）。 -/
   | supported
-  /-- The compiled SQL of the node does not resolve. -/
+  /-- The compiled SQL of the node does not resolve.
+
+  意味: このノードのコンパイル済み SQL を解決できない（構文や参照を解釈できない）ため、範囲外。 -/
   | unresolved
-  /-- ORDER BY or LIMIT: no formal semantics. -/
+  /-- ORDER BY or LIMIT: no formal semantics.
+
+  意味: このノードの SQL が ORDER BY や LIMIT のように行の順序に依存し、形式的な意味を
+  与えられないため、範囲外。 -/
   | orderDependent
   /-- The calls — function, `SAFE.` flag and resolved signature — without a usable
-  registry entry. -/
+  registry entry.
+
+  意味: このノードの SQL が、関数の登録簿に使える項目のない関数呼び出しを含むため、範囲外。
+  該当する呼び出し（関数と、解決された引数・戻り値の型）の一覧 `calls` を持つ。
+  例: 登録簿に項目のない `REGEXP_EXTRACT(STRING, STRING)` の呼び出し。 -/
   | unsupportedCalls (calls : List (FnRef × Signature))
   deriving DecidableEq, Repr
 
+/-- 意味: パイプラインのノード一つ（コンパイル済み SQL）が形式化の範囲内かどうか、範囲外なら
+その理由を決める関数。SQL を解決できなければ「未解決」、行の順序に依存すれば「順序依存」、
+登録簿に使える項目のない関数呼び出しがあればその一覧、どれでもなければ「対応」。
+
+例: `SELECT ... ORDER BY amount LIMIT 10` を含むノードは「順序依存」。 -/
 def nodeSupport (c : Checkers) (sql : Digest) : NodeSupport :=
   match c.resolve sql with
   | none => .unresolved
@@ -434,7 +574,13 @@ def nodeSupport (c : Checkers) (sql : Digest) : NodeSupport :=
     else .orderDependent
 
 /-- **The classification is total and exact**: a node is reported as supported exactly
-when its SQL resolves and lowers. -/
+when its SQL resolves and lowers.
+
+変数:
+* `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
+* `sql` — ノードのコンパイル済み SQL を指す識別子（ダイジェスト）。例: ノード stg_orders の SQL のダイジェスト
+* `q` — その SQL を解決して得られた問い合わせ。例: `SELECT order_id, amount FROM raw_orders` を解釈した結果
+-/
 theorem nodeSupport_supported_iff (c : Checkers) (sql : Digest) :
     nodeSupport c sql = .supported ↔
       ∃ q, c.resolve sql = some q ∧ (lowerQ c.registry q).isSome = true := by
@@ -465,7 +611,15 @@ theorem nodeSupport_supported_iff (c : Checkers) (sql : Digest) :
         cases this
     · simp [hof]
 
-/-- The calls reported for a node are exactly its calls without a usable entry. -/
+/-- The calls reported for a node are exactly its calls without a usable entry.
+
+変数:
+* `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
+* `sql` — ノードのコンパイル済み SQL を指す識別子（ダイジェスト）。例: ノード stg_orders の SQL のダイジェスト
+* `calls` — そのノードについて「対応していない呼び出し」として報告された一覧。例: `REGEXP_EXTRACT(STRING, STRING)` の呼び出し一件
+* `q` — その SQL を解決して得られた問い合わせ。例: `SELECT REGEXP_EXTRACT(code, '[0-9]+') FROM raw_orders` を解釈した結果
+* `x` — 任意の関数呼び出し（関数と、解決された引数・戻り値の型の組）。例: `REGEXP_EXTRACT(STRING, STRING)`
+-/
 theorem mem_unsupportedCalls (c : Checkers) (sql : Digest) (calls : List (FnRef × Signature))
     (h : nodeSupport c sql = .unsupportedCalls calls) :
     ∃ q, c.resolve sql = some q ∧ q.OrderFree ∧
@@ -496,12 +650,22 @@ theorem nodeSupport_unresolved_iff (c : Checkers) (sql : Digest) :
     · split <;> simp
     · simp
 
+/-- 意味: 検証報告書の中で、パイプラインのノード一つを表す行。ノードの名前、コンパイル済み SQL
+の識別子、形式化の範囲内かどうか（範囲外ならその理由）を持つ。
+
+例: ノード `stg_orders` が ORDER BY を含むため「順序依存」と報告される行。 -/
 structure NodeRow where
   name : String
   sql : Digest
+  /-- 意味: このノードが形式化の範囲内かどうか。範囲外なら、未解決・順序依存・対応していない
+  関数呼び出しのどれが理由か。 -/
   support : NodeSupport
   deriving DecidableEq, Repr
 
+/-- 意味: 実装の版一つについて、最終テーブルが依存するすべてのノード（依存閉包）それぞれの行を
+作る関数。
+
+例: sales_daily が stg_orders と raw_orders に依存していれば、それらのノードごとに一行ずつ。 -/
 def nodeRows (c : Checkers) (v : VersionIdentity) : List NodeRow :=
   v.closure.map fun nd => ⟨nd.1, nd.2, nodeSupport c nd.2⟩
 
@@ -576,7 +740,13 @@ theorem lowerDag_none (g : Registry) : ∀ ns : List (String × Query), lowerDag
         exact ⟨x, List.mem_cons_of_mem _ hx, hxn⟩
       | some ps => simp [lowerDag, hq, hr] at h
 
-/-- A supported closure has no node reported as unsupported. -/
+/-- A supported closure has no node reported as unsupported.
+
+変数:
+* `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
+* `v` — 実装の版（コンパイル済み成果物と、最終テーブルが依存する全ノードの SQL を特定するもの）。例: sales_daily の実装の版 v12
+* `row` — その版について報告されるノードの行の任意の一つ。例: ノード stg_orders の行
+-/
 theorem closure_supported_nodes (c : Checkers) (v : VersionIdentity)
     (h : closureStatus c v = .supported) : ∀ row ∈ nodeRows c v, row.support = .supported := by
   obtain ⟨ns, plans, _, hns, hlow, _⟩ := (closureStatus_supported_iff c v).1 h
@@ -588,7 +758,15 @@ theorem closure_supported_nodes (c : Checkers) (v : VersionIdentity)
 
 /-- **An unsupported closure is located**: if the closure does not resolve, a node is
 reported as unresolved; if it does not lower, a node is reported as order dependent or
-with the calls that have no usable entry. -/
+with the calls that have no usable entry.
+
+変数:
+* `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
+* `v` — 実装の版（コンパイル済み成果物と、最終テーブルが依存する全ノードの SQL を特定するもの）。例: sales_daily の実装の版 v12
+* `row` — 「未解決」と報告されるノードの行。例: SQL を解釈できなかったノード stg_orders の行
+* `row#2` — 「順序依存」または「対応していない呼び出しあり」と報告されるノードの行。例: ORDER BY を含むノード top_customers の行
+* `calls` — そのノードについて報告される、対応していない関数呼び出しの一覧。例: `REGEXP_EXTRACT(STRING, STRING)` の呼び出し一件
+-/
 theorem closure_unsupported_located (c : Checkers) (v : VersionIdentity) :
     (closureStatus c v = .unresolved → ∃ row ∈ nodeRows c v, row.support = .unresolved) ∧
     (closureStatus c v = .notLowerable →
@@ -629,9 +807,15 @@ theorem closure_unsupported_located (c : Checkers) (v : VersionIdentity) :
 
 /-- Result of the data checks for one stated assumption. Not a verdict of a proof. -/
 inductive CheckStatus where
-  /-- A relevant check passed and no relevant check did otherwise. -/
+  /-- A relevant check passed and no relevant check did otherwise.
+
+  意味: 仮定についてのデータ検査の結果「確認済み」。この仮定・このスナップショットに該当する
+  検査のうち合格したものがあり、合格でないものは一つもない。 -/
   | confirmed
-  /-- A relevant check found the assumption false on the snapshot. -/
+  /-- A relevant check found the assumption false on the snapshot.
+
+  意味: 仮定についてのデータ検査の結果「違反」。該当する検査が、スナップショット上でこの仮定が
+  成り立たないことを見つけた。証明の反証とは別のもの。 -/
   | violated
   /-- Relevant check records exist, but a result could not be verified. -/
   | unverified
@@ -639,6 +823,13 @@ inductive CheckStatus where
   | noCheck
   deriving DecidableEq, Repr
 
+/-- 意味: 明示された仮定一つについて、リリース対象のスナップショットでのデータ検査の結果を
+まとめる関数。該当する検査が合格し、合格でない該当検査がなければ「確認済み」、仮定が成り立た
+ないと分かった該当検査があれば「違反」、該当する検査記録はあるが結果を確かめられなければ
+「未確認」、該当する検査記録がなければ「検査なし」。
+
+例: 仮定「order_id は NULL でない」を 2026-12-01 時点のスナップショットで検査して合格していれば
+「確認済み」。 -/
 def checkStatus (c : Checkers) (rr : ReleaseRequest) (a : String × Digest) : CheckStatus :=
   if confirmedBy rr.checks (checkRel c rr a) (checkPass c a) then .confirmed
   else if rr.checks.any (fun k => checkRel c rr a k &&
@@ -659,7 +850,15 @@ theorem checkStatus_confirmed_iff (c : Checkers) (rr : ReleaseRequest) (a : Stri
     · split <;> simp
 
 /-- A confirmed assumption holds on the release snapshot (in the release context, if it
-depends on the context). -/
+depends on the context).
+
+変数:
+* `σ` — 識別子（ダイジェスト）が実際に何を意味するかを与える解釈。例: 仮定のダイジェストに「order_id は NULL でない」という実際の条件を対応させる解釈
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `a` — 「確認済み」と報告された、明示された仮定（名前と定義の識別子）。例: 仮定「order_id は NULL でない」
+* `ctx` — その仮定が成り立つ実行コンテキスト。例: リリース時の実行日 2026-12-01 を含むコンテキスト
+-/
 theorem checkStatus_confirmed_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (rr : ReleaseRequest) (a : String × Digest) (h : checkStatus c rr a = .confirmed) :
     ∃ ctx, σ.holdsOn rr.snapshot a ctx ∧ (ctxDep c a = true → ctx = rr.context) := by
@@ -676,7 +875,15 @@ theorem checkStatus_confirmed_sound (σ : Interp) (c : Checkers) (hc : CheckersS
     · exact h1
 
 /-- A violated assumption is false on the release snapshot, for the context of the
-check. -/
+check.
+
+変数:
+* `σ` — 識別子（ダイジェスト）が実際に何を意味するかを与える解釈。例: 仮定のダイジェストに「order_id は NULL でない」という実際の条件を対応させる解釈
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `a` — 「違反」と報告された、明示された仮定（名前と定義の識別子）。例: 仮定「order_id は NULL でない」
+* `ctx` — その仮定が成り立たなかった、検査時の実行コンテキスト。例: 実行日 2026-12-01 を含むコンテキスト
+-/
 theorem checkStatus_violated_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (rr : ReleaseRequest) (a : String × Digest) (h : checkStatus c rr a = .violated) :
     ∃ ctx, ¬ σ.holdsOn rr.snapshot a ctx := by
@@ -691,7 +898,12 @@ theorem checkStatus_violated_sound (σ : Interp) (c : Checkers) (hc : CheckersSo
       exact ⟨k.context, by rw [← hks]; exact hc.dataFail _ _ _ _ hfail⟩
     · split at h <;> cases h
 
+/-- 意味: 検証報告書の中で、明示された仮定一つを表す行。仮定、その検査をリリース時のコンテキスト
+で行う必要があるかどうか、データ検査の結果を持つ。
+
+例: 仮定「order_id は NULL でない」が、リリース対象のスナップショットで「確認済み」と報告される行。 -/
 structure AssumptionRow where
+  /-- 意味: この行が対象とする仮定。仮定の名前と、その定義を指す識別子（ダイジェスト）の組。 -/
   assumption : String × Digest
   /-- The check must be made in the release context. -/
   contextDependent : Bool
@@ -752,9 +964,18 @@ theorem omissionBlockers_eq_nil_iff (c : Checkers) (rr : ReleaseRequest) (t : Te
       cases foe <;> cases h3 : rr.proof.spec.propositions.any (coversSuccess t) <;>
       simp [h1]
 
+/-- 意味: 検証報告書の中で、省略を提案された既存テスト一つを表す行。テスト、省略してよいか
+どうか、省略を妨げている理由の一覧を持つ。
+
+例: sales_daily の not_null テストが、リリースゲートを通過していないため省略不可、と報告される行。 -/
 structure TestRow where
+  /-- 意味: この行が対象とする、省略を提案された既存テスト。 -/
   test : TestSpec
+  /-- 意味: このテストを省略してよいかどうかの判断。 -/
   omittable : Bool
+  /-- 意味: このテストの省略を妨げている理由の一覧（リリースゲート未通過、テストが未登録、
+  別のテーブルのテスト、要件から導かれない、成功保証が必要なのに要求されていない）。
+  空なら妨げるものはない。 -/
   blockers : List OmissionBlocker
   deriving DecidableEq, Repr
 
@@ -763,36 +984,69 @@ def testRows (c : Checkers) (rr : ReleaseRequest) (tests : List TestSpec) : List
 
 /-! ## The report -/
 
+/-- 意味: 検証報告書。コマンドラインの出力とビューアの両方が読む一つのデータで、何を検証したか
+（対象テーブル、要件の版、実装の版、スナップショット）、ゲートの各条件とその成否、命題ごとの
+結論、保存、パイプラインの対応状況、仮定のデータ検査、継承、テストの省略可否などを並べる。
+報告書自身は合否を別に持たず、合否は並べた条件から読み取る。
+
+例: 対象テーブル sales_daily、要件の版 r3、実装の版 v12 について、必要な命題 5 件がすべて
+「証明済み」、仮定 2 件が「確認済み」と並んだ報告書。 -/
 structure Report where
   /-- Which gate decides (`GateSelection`). -/
   selection : GateSelection
+  /-- 意味: 検証の対象である最終テーブル（またはビュー）の名前。例: `sales_daily`。 -/
   target : String
   mode : Mode
+  /-- 意味: 検証に使った要件の版を指す識別子。例: 要件リポジトリのコミット ID。 -/
   reqRevision : Digest
+  /-- 意味: 検証した実装を特定する情報（実装の版、コンパイル済み成果物、依存するノードの SQL、
+  設定、ツールの版など）。 -/
   impl : ImplIdentity
+  /-- 意味: リリース対象のデータのスナップショット。テーブル名と、その時点の内容を指す識別子の
+  一覧。例: `raw_orders` の 2026-12-01 時点の内容。 -/
   snapshot : Snapshot
+  /-- 意味: リリース時の実行コンテキスト（実行日など、実行ごとに変わる条件）を指す識別子。 -/
   context : Digest
   conditions : List (GateCondition × Bool)
-  /-- State of the examples: those rejected, and whether they are the stored ones. -/
+  /-- State of the examples: those rejected, and whether they are the stored ones.
+
+  意味: 要件に添えられた例の状態。例として認められなかったものの一覧と、例が保管されている
+  ものと同じかどうか。証明ゲートの条件ではない。 -/
   exampleStatus : Review.Status
+  /-- 意味: 必要な命題それぞれの行（結論と、提出された証拠）。 -/
   obligations : List ObligationRow
+  /-- 意味: 形式モデル上の反例の一覧。実データで起きた違反とは別のもの。 -/
   refutations : List Review.Refutation
   preservation : PreservationReport
+  /-- 意味: 検証した実装の版のパイプライン全体（依存閉包）が形式化の範囲内かどうか。範囲外なら
+  未解決・変換不可・型が合わないのどれか。 -/
   closure : ClosureStatus
   baselineClosure : Option ClosureStatus
   nodes : List NodeRow
   baselineNodes : List NodeRow
+  /-- 意味: 関数の登録簿の対応表（関数ごと）。どの SQL 関数がどこまで形式化されているか。 -/
   functions : List FnSupport
+  /-- 意味: 関数の登録簿の対応表（引数・戻り値の型の組み合わせごと）。 -/
   signatures : List SupportRecord
   releaseConditions : List (ReleaseCondition × Bool)
+  /-- 意味: 明示された仮定それぞれの行（リリース対象のスナップショットでのデータ検査の結果）。 -/
   assumptions : List AssumptionRow
-  /-- Existing requirements outside the required set: inherited, or why not. -/
+  /-- Existing requirements outside the required set: inherited, or why not.
+
+  意味: 今回の検証対象に含まれない既存の要件それぞれについて、差分検証・同値検証の結果として
+  引き継がれるか、引き継がれないならその理由。 -/
   inheritance : List (PropSpec × InheritStatus)
+  /-- 意味: 省略を提案された既存テストそれぞれの行（省略してよいか、妨げている理由）。 -/
   tests : List TestRow
   /-- Postconditions without a covering success obligation. -/
   notGuaranteed : List Review.NotGuaranteed
   deriving DecidableEq, Repr
 
+/-- 意味: 検証報告書を作る関数。ゲートと同じ入力（信頼する検査器、どちらのゲートで判定するか、
+リリース判定の依頼、省略を提案されたテスト）だけから、報告書のすべての項目を計算する。
+
+例: sales_daily のリリース判定の依頼と、省略を提案された not_null テストから、条件の成否・命題
+ごとの結論・仮定の検査結果・テストの省略可否を並べた報告書ができる。 -/
 def mkReport (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests : List TestSpec) :
     Report :=
   let r := rr.proof
@@ -824,30 +1078,61 @@ def mkReport (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest) (tests :
 
 /-! ### Reading the report -/
 
+/-- 意味: 報告書から読み取る証明ゲートの合否。報告書に並んだ証明ゲートの条件がすべて成り立つ
+ときに真。
+
+例: 11 個の条件がすべて成立と並んでいれば真、一つでも不成立なら偽。 -/
 def Report.proofGate (x : Report) : Bool := x.conditions.all (·.2)
 
+/-- 意味: 報告書から読み取るリリースゲートの合否。報告書に並んだリリースゲートの条件（証明
+ゲート、スナップショット、仮定の確認）がすべて成り立つときに真。
+
+例: 証明ゲートは通過したが仮定の一つが未確認なら偽。 -/
 def Report.releaseGate (x : Report) : Bool := x.releaseConditions.all (·.2)
 
-/-- The decision of the report: the selected gate, read off the conditions listed. -/
+/-- The decision of the report: the selected gate, read off the conditions listed.
+
+意味: 報告書の合否。判定に選ばれたゲート（証明ゲートかリリースゲート）の合否を、報告書に並んだ
+条件から読み取ったもの。
+
+例: リリースゲートで判定する報告書なら、リリースゲートの条件がすべて成り立つときに合格。 -/
 def Report.decision (x : Report) : Bool :=
   match x.selection with
   | .proof => x.proofGate
   | .release => x.releaseGate
 
-/-- One aspect of the proof gate, read on its own: all its conditions hold. -/
+/-- One aspect of the proof gate, read on its own: all its conditions hold.
+
+意味: 証明ゲートの観点一つ（整合・来歴・形式証明）だけを取り出した合否。その観点に属する条件が
+すべて成り立つときに真。
+
+例: 観点「来歴」は、証拠が今回のツールの版と要件の版で作られているという条件が成り立てば真。 -/
 def Report.aspect (x : Report) (a : Aspect) : Bool :=
   (x.conditions.filter fun k => k.1.aspect == a).all (·.2)
 
 /-- Assumptions that a data check found false on the release snapshot: violations
-observed on real data. -/
+observed on real data.
+
+意味: 報告書の仮定のうち、データ検査の結果が「違反」のものの一覧。実データで観測された違反で
+あり、形式モデル上の反例とは別のもの。
+
+例: 仮定「order_id は NULL でない」がスナップショット上で成り立たなかった場合、その仮定が載る。 -/
 def Report.observedViolations (x : Report) : List (String × Digest) :=
   (x.assumptions.filter fun a => a.status == .violated).map (·.assumption)
 
-/-- The conditions that fail. -/
+/-- The conditions that fail.
+
+意味: 報告書に並んだ証明ゲートの条件のうち、成り立っていないものの一覧。
+
+例: 証拠の来歴が今回の実行のものでなければ、条件「来歴」が載る。 -/
 def Report.failed (x : Report) : List GateCondition :=
   (x.conditions.filter fun k => !k.2).map (·.1)
 
-/-- Tests that must still run: proposed for omission, but not omittable. -/
+/-- Tests that must still run: proposed for omission, but not omittable.
+
+意味: 省略を提案されたが省略できないと判断されたテストの一覧。引き続き実行が必要なテスト。
+
+例: リリースゲートを通過していなければ、提案されたテストはすべてここに残る。 -/
 def Report.remainingTests (x : Report) : List TestSpec :=
   (x.tests.filter fun t => !t.omittable).map (·.test)
 
@@ -857,22 +1142,48 @@ def Report.openAssumptions (x : Report) : List (String × Digest) :=
 
 /-! ### The report agrees with the verification result -/
 
+/-- 変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: リリースゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+-/
 theorem mkReport_proofGate (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) : (mkReport c sel rr tests).proofGate = gate c rr.proof :=
   (gate_eq_conditions c rr.proof).symm
 
+/-- 変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: リリースゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+-/
 theorem mkReport_releaseGate (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) : (mkReport c sel rr tests).releaseGate = releaseGate c rr :=
   (releaseGate_eq_conditions c rr).symm
 
-/-- **The decision of the report is the decision of the gate.** -/
+/-- **The decision of the report is the decision of the gate.**
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: リリースゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+-/
 theorem mkReport_decision (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) : (mkReport c sel rr tests).decision = ciDecision c sel rr := by
   cases sel
   · exact mkReport_proofGate c .proof rr tests
   · exact mkReport_releaseGate c .release rr tests
 
-/-- **Each aspect is exactly its part of the gate.** -/
+/-- **Each aspect is exactly its part of the gate.**
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: 証明ゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+-/
 theorem mkReport_aspects (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (mkReport c sel rr tests).aspect .provenance = bindingsOk rr.proof ∧
@@ -888,7 +1199,14 @@ theorem mkReport_aspects (c : Checkers) (sel : GateSelection) (rr : ReleaseReque
     simp [Report.aspect, mkReport, gateConditions, GateCondition.aspect, Bool.and_assoc]
 
 /-- The proof gate passes exactly when all three aspects hold. A proved proposition alone
-does not pass the gate. -/
+does not pass the gate.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: 証明ゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+-/
 theorem mkReport_proofGate_aspects (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (mkReport c sel rr tests).proofGate =
@@ -905,7 +1223,14 @@ theorem mkReport_proofGate_aspects (c : Checkers) (sel : GateSelection) (rr : Re
     cases conformanceOk c rr.proof <;> rfl
 
 /-- The state of the examples shown is "none rejected, stored" exactly when the check of
-the examples passes. -/
+the examples passes.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: 証明ゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: 要件に例を 3 件添えた、sales_daily の実装の版 v12 についての依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+-/
 theorem mkReport_examples (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (mkReport c sel rr tests).exampleStatus = ⟨[], true⟩ ↔ examplesOk c rr.proof = true := by
@@ -926,7 +1251,16 @@ theorem mkReport_examples_independent (c : Checkers) (sel : GateSelection)
   ⟨rfl, rfl, rfl⟩
 
 /-- Counterexamples in the report are counterexamples of the formal model only; the
-violations observed on real data are exactly the assumptions a data check found false. -/
+violations observed on real data are exactly the assumptions a data check found false.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: リリースゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+* `x` — 報告書に載った反例の任意の一件。例: 要件 REQ-01 の事後条件に対する、形式モデル上の反例
+* `a` — 任意の仮定（名前と定義の識別子）。例: 仮定「order_id は NULL でない」
+-/
 theorem mkReport_counterexamples (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (∀ x ∈ (mkReport c sel rr tests).refutations,
@@ -943,13 +1277,28 @@ theorem mkReport_counterexamples (c : Checkers) (sel : GateSelection) (rr : Rele
   · rintro ⟨ha, hst⟩
     exact ⟨_, ⟨⟨a, ha, rfl⟩, hst⟩, rfl⟩
 
-/-- No failed condition is listed exactly when the proof gate passes. -/
+/-- No failed condition is listed exactly when the proof gate passes.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: 証明ゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+-/
 theorem mkReport_failed_nil (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) : (mkReport c sel rr tests).failed = [] ↔ gate c rr.proof = true := by
   rw [← mkReport_proofGate c sel rr tests]
   simp [Report.failed, Report.proofGate, List.filter_eq_nil_iff, List.all_eq_true]
 
-/-- Every required proposition has exactly its row, in order. -/
+/-- Every required proposition has exactly its row, in order.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: 証明ゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+* `p` — 依頼の要件が必要としている命題の任意の一つ。例: 要件 REQ-01 の事後条件「売上金額は負にならない」
+-/
 theorem mkReport_obligations (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (mkReport c sel rr tests).obligations.map (·.key) = rr.proof.spec.propositions.map (·.key) ∧
@@ -958,7 +1307,17 @@ theorem mkReport_obligations (c : Checkers) (sel : GateSelection) (rr : ReleaseR
   refine ⟨?_, fun p hp => List.mem_map.2 ⟨p, hp, rfl⟩⟩
   simp [mkReport, obligationRow, Function.comp_def]
 
-/-- A row reported as proved is a proof (with sound checkers). -/
+/-- A row reported as proved is a proof (with sound checkers).
+
+変数:
+* `σ` — 識別子（ダイジェスト）が実際に何を意味するかを与える解釈。例: 命題のダイジェストに「売上金額は負にならない」という実際の条件を対応させる解釈
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: 証明ゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+* `row` — 報告書に載った命題の行のうち、結論が「証明済み」のもの。例: 要件 REQ-01 の事後条件の行
+* `p` — その行が表している、要件の命題。例: 要件 REQ-01 の事後条件「売上金額は負にならない」
+-/
 theorem mkReport_proved_sound (σ : Interp) (c : Checkers) (hc : CheckersSound σ c)
     (sel : GateSelection) (rr : ReleaseRequest) (tests : List TestSpec) (row : ObligationRow)
     (hrow : row ∈ (mkReport c sel rr tests).obligations) (hp : row.conclusion = .proved) :
@@ -970,7 +1329,15 @@ theorem mkReport_proved_sound (σ : Interp) (c : Checkers) (hc : CheckersSound �
   exact ⟨p, hpm, rfl, rfl, rfl, (conclusion_proved_sound σ c hc rr.proof p hp).2⟩
 
 /-- A passing report has no failed condition, a supported closure and every required
-proposition proved. -/
+proposition proved.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: 証明ゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+* `row` — 報告書に載った命題の行の任意の一つ。例: 要件 REQ-01 の事後条件の行
+-/
 theorem mkReport_pass (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) (h : (mkReport c sel rr tests).proofGate = true) :
     (mkReport c sel rr tests).failed = [] ∧
@@ -983,7 +1350,14 @@ theorem mkReport_pass (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
   exact (conclusion_proved_iff c rr.proof p).2 ⟨hv.support.1, hv.obligations p hp⟩
 
 /-- Every stated assumption has its row: omitting a test or passing the proof gate
-never removes a data check from the report. -/
+never removes a data check from the report.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: 証明ゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: 仮定を 2 件明示した要件についての、sales_daily の実装の版 v12 の依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+-/
 theorem mkReport_assumptions (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (mkReport c sel rr tests).assumptions.map (·.assumption) = rr.proof.spec.allAssumptions := by
@@ -991,7 +1365,16 @@ theorem mkReport_assumptions (c : Checkers) (sel : GateSelection) (rr : ReleaseR
 
 /-- Every test proposed for omission is reported: as omittable with no blocker — and
 then the omission is the gate's decision — or as remaining, with what prevents the
-omission. Nothing else is reported as omittable. -/
+omission. Nothing else is reported as omittable.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: リリースゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+* `row` — 報告書に載ったテストの行の任意の一つ。例: not_null テストの行
+* `t` — 任意の既存テスト。例: sales_daily の unique テスト
+-/
 theorem mkReport_tests (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (mkReport c sel rr tests).tests.map (·.test) = tests ∧
@@ -1013,13 +1396,30 @@ theorem mkReport_tests (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest
 
 /-- The existing requirements are reported as the inheritance decision computes them: none
 is left out, and "inherited" is reported only after a passing release gate, without
-coverage gap and with its own assumptions confirmed. -/
+coverage gap and with its own assumptions confirmed.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: リリースゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily について、基準の実装の版 v11 からの差分検証でリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+-/
 theorem mkReport_inheritance (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (mkReport c sel rr tests).inheritance = inheritanceReport c rr := rfl
 
 /-- The support tables of the report are those of the registry: one record per signature
-entry, one row per function. No record shows a product implementation. -/
+entry, one row per function. No record shows a product implementation.
+
+変数:
+* `c` — 信頼する検査器一式（関数の登録簿を含む）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: 証明ゲート
+* `rr` — リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+* `x` — 報告書の対応表（引数・戻り値の型の組み合わせごと）の任意の一件。例: `ABS(INT64)` の記録
+* `x#2` — 報告書の対応表（関数ごと）の任意の一行。例: 関数 `ABS` の行
+* `rec` — その関数の網羅性について確認が行われたことを示す記録。例: 関数 `ABS` の型の組み合わせを確認した記録
+-/
 theorem mkReport_support (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     (mkReport c sel rr tests).signatures = c.registry.supportTable ∧

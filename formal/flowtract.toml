@@ -12,15 +12,3 @@ src = "."
 constant = "Flowtract.Traceability.requirements"
 group = "requirements"
 title = "製品要件"
-
-[[catalog.index]]
-constant = "Flowtract.Traceability.findings"
-group = "findings"
-title = "レビュー指摘（一般定理で排除したもの）"
-role = "supplement"
-
-[[catalog.index]]
-constant = "Flowtract.Traceability.gaps"
-group = "gaps"
-title = "接続の欠落（定理で閉じたもの）"
-role = "supplement"

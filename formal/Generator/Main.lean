@@ -62,6 +62,46 @@ def toksJ (ts : List Tok) : String := Id.run do
 
 def kindJ (k : DeclKind) : String := q (kindWord k)
 
+/-- Lines of a paragraph put together: no blank between two lines where either side of
+the break is not ASCII (Japanese text), one blank otherwise. -/
+def joinLines : List String → String
+  | [] => ""
+  | [l] => l
+  | l :: m :: rest =>
+    let ascii (c : Option Char) := match c with | some c => c.toNat < 128 | none => false
+    l ++ (if ascii l.back? && ascii m.front? then " " else "") ++ joinLines (m :: rest)
+
+/-- What the author wrote about a declaration in its documentation comment, by the
+conventions of docs/lean-spec-conventions.md: a paragraph that starts with `意味:` (what
+it stands for), one that starts with `例:` (a concrete example), and after a line
+`変数:` one line per variable, `* \`name\` — role。例: example`. Only what is written is
+taken; nothing is derived from names or types. `null` where there is none of them. -/
+def aboutJ (doc : Option String) : String :=
+  match doc with
+  | none => "null"
+  | some d =>
+    let lines := (d.splitOn "\n").map fun l => l.trimAscii.toString
+    let para (keys : List String) : Option String :=
+      match lines.dropWhile (fun l => !keys.any (fun k => l.startsWith k)) with
+      | [] => none
+      | l :: rest =>
+        let key := (keys.find? (fun k => l.startsWith k)).getD ""
+        some (joinLines (((l.drop key.length).toString.trimAscii.toString :: rest.takeWhile (· ≠ "")).filter (· ≠ "")))
+    let vars := ((lines.dropWhile (fun l => l ≠ "変数:" && l ≠ "変数：")).drop 1).takeWhile (·.startsWith "* `")
+    let var (l : String) : Option String :=
+      match (l.drop 3).toString.splitOn "` — " with
+      | name :: rest@(_ :: _) =>
+        let text := "` — ".intercalate rest
+        match text.splitOn "。例: " with
+        | role :: ex@(_ :: _) => some (arr [q name, q role, q ("。例: ".intercalate ex)])
+        | _ => some (arr [q name, q text, "null"])
+      | _ => none
+    let mean := para ["意味:", "意味："]
+    let ex := para ["例:", "例："]
+    let vs := vars.filterMap var
+    if mean.isNone && ex.isNone && vs.isEmpty then "null"
+    else obj [("mean", opt q mean), ("ex", opt q ex), ("vars", arr vs)]
+
 def declJ (printedOf viewsOf : Std.HashMap String String) (v : DeclView) : String :=
   let c := v.decl
   let e := c.entry
@@ -70,7 +110,8 @@ def declJ (printedOf viewsOf : Std.HashMap String String) (v : DeclView) : Strin
     ("name", q e.name), ("kind", kindJ e.kind), ("digest", q c.digest), ("module", q c.module),
     ("lines", opt (fun (a, b) => arr [toString a, toString b]) c.lines),
     ("external", bool c.external), ("parent", opt q c.parent), ("axioms", strs c.axioms),
-    ("source", opt q e.source), ("doc", opt q e.doc), ("attributes", pairs e.attributes),
+    ("source", opt q e.source), ("doc", opt q e.doc), ("about", aboutJ e.doc),
+    ("attributes", pairs e.attributes),
     ("members", strs e.members),
     ("typeForm", toksJ v.typeForm), ("valueForm", opt toksJ v.valueForm),
     ("references", arr (v.references.map fun (n, d) => arr [q n, bool d.isSome])),

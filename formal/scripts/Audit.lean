@@ -9,8 +9,9 @@ any violation).
    {propext, Classical.choice, Quot.sound} (this rejects `sorryAx`, `Lean.ofReduceBool`
    from `native_decide`, `Lean.trustCompiler` and any project axiom) and must not be
    `unsafe`, `opaque` or an axiom.
-2. **Required theorems.** Every name in `Flowtract.Traceability` is a theorem, and every
-   requirement with status `C` has at least one.
+2. **Required theorems.** Every name cited by a requirement of
+   `Flowtract.Traceability.requirements` is a theorem, and every requirement with status
+   `C` has at least one.
 3. **Report.** Requirement status, Rust proof obligations (all open until a Rust
    implementation is translated and proved) — the unproven part of the product.
 -/
@@ -37,10 +38,8 @@ open Lean Elab Command
       unless allowed.contains a do bad := bad.push s!"{n} uses {a}"
   -- required theorems
   let reqs := Flowtract.Traceability.requirements
-  let finds := Flowtract.Traceability.findings
   let mut required := 0
-  let gaps := Flowtract.Traceability.gaps
-  for e in reqs ++ finds ++ gaps do
+  for e in reqs do
     if e.all.isEmpty && e.status == .complete then
       bad := bad.push s!"{e.id}: status {e.status.code} without a theorem"
     for t in e.all do
@@ -52,10 +51,6 @@ open Lean Elab Command
   for e in reqs do IO.println s!"{e.id}\t{e.status.code}\t{e.all.length} theorems"
   let count := fun (s : String) => (reqs.filter (·.status.code == s)).length
   IO.println s!"requirements: {reqs.length} (C {count "C"}, P {count "P"}, D {count "D"}, U {count "U"})"
-  IO.println "== review findings excluded by general theorems"
-  for e in finds do IO.println s!"{e.id}\t{e.all.length} theorems"
-  IO.println "== connection gaps closed by theorems"
-  for e in gaps do IO.println s!"{e.id}	{e.all.length} theorems"
   IO.println "== Rust proof obligations (open: no Rust implementation has been proved yet)"
   for o in Flowtract.Obligations.catalog do IO.println s!"{o.id}\t{o.rustItem}\t{o.leanRef}\topen"
   IO.println s!"declarations checked: {checked}, theorems: {theorems}, required theorem references: {required}, violations: {bad.size}"

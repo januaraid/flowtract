@@ -53,10 +53,22 @@ def output (target : String) : Outcome Database → Outcome Table
   | .failure => .failure
   | .divergence => .divergence
 
+/-- 意味: パイプライン全体の意味。ノードを並び順に一つずつ実行し（各ノードはその時点の
+データベースを読み、自分の名前のテーブルを置き換える）、最後に対象のテーブルを取り出した
+ときに、入力のデータベースに対して許される結果（成功した出力テーブル、失敗、終わらない）を
+表す。途中のノードが失敗すれば全体も失敗し、成功しても対象のテーブルがなければ失敗になる。
+
+例: `stg.orders`、`mart.sales` の順のパイプラインで、対象 `mart.sales` について、入力
+`raw.orders` から得られる `mart.sales` の内容。 -/
 def dagSem {α : Type} (sem : α → Semantics Database Table) (nodes : List (String × α))
     (target : String) : Semantics Database Table :=
   fun db o => ∃ o', RunDag sem nodes db o' ∧ output target o' = o
 
+/-- 意味: パイプラインの全ノードを、SQL のクエリから検証用の中間表現（実行計画）へ変換する。
+一つでも変換できないノードがあれば、全体として「なし」になる。
+
+例: `stg.orders` と `mart.sales` のクエリがどちらも変換できれば、同じ名前と順序の実行計画の
+並びが得られる。 -/
 def lowerDag (g : Registry) : List (String × Query) → Option (List (String × IR.Plan))
   | [] => some []
   | (n, q) :: rest =>
@@ -97,7 +109,16 @@ theorem runDag_lower (env : Env) (g : Registry) :
 
 /-- **パイプライン全体（DAG）の変換も、意味を保存する。** すべてのノードの変換に成功
 したとき、対象のテーブルについて、変換前の DAG と変換後の DAG は、どの入力に対しても
-許される結果が同じである。 -/
+許される結果が同じである。
+
+変数:
+* `env` — SQL の意味を定める環境（関数や演算子の登録簿を含む）。例: BigQuery の標準の関数と演算子を登録した環境
+* `g` — 変換に使う、関数や演算子の登録簿。例: BigQuery の標準の関数と演算子の登録簿
+* `nodes` — 変換前のパイプライン（ノード名とクエリの組を実行順に並べたもの）。例: `stg.orders`、`mart.sales` とそれぞれのクエリ
+* `plans` — 変換後のパイプライン（ノード名と実行計画の組の並び）。例: `stg.orders`、`mart.sales` とそれぞれの実行計画
+* `target` — 結果を見る対象のテーブルの名前。例: `mart.sales`
+* `db` — 任意の入力のデータベース。例: `raw.orders` に注文 3 行が入ったデータベース
+* `o` — 対象のテーブルについての任意の結果（成功した出力テーブル、失敗、終わらない）。例: 日別の売上合計 2 行のテーブルでの成功 -/
 theorem dagLowering_sound (env : Env) (g : Registry) (nodes : List (String × Query))
     (plans : List (String × IR.Plan)) (h : lowerDag g nodes = some plans) (target : String) :
     ∀ db o, dagSem (srcSem env) nodes target db o ↔ dagSem (IR.irSem env) plans target db o := by
@@ -143,7 +164,14 @@ theorem lowerDag_mem {g : Registry} : ∀ {nodes : List (String × Query)}
         · exact ⟨p, hq⟩
         · exact lowerDag_mem hr nq hm
 
-/-- Closure entries resolved to queries by a trusted resolver. -/
+/-- Closure entries resolved to queries by a trusted resolver.
+
+意味: 依存先の一覧（ノード名とコンパイル済み SQL の識別値の組）の各ノードを、識別値から
+クエリを引く関数 `resolve` でクエリに置き換えたもの。一つでもクエリを引けないノードがあれば
+「なし」になる。
+
+例: （`stg.orders`, `h0`）、（`mart.sales`, `h1`）から、`stg.orders` と `mart.sales` それぞれの
+クエリの並びを得る。 -/
 def pipelineNodes (resolve : Digest → Option Query) (closure : List (String × Digest)) :
     Option (List (String × Query)) :=
   closure.mapM fun nd => (resolve nd.2).map fun q => (nd.1, q)

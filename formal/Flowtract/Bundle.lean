@@ -2,7 +2,7 @@ import Flowtract.Report
 
 /-!
 # Flowtract.Bundle — identification of artifacts and shared proof evidence
-(REQ-14, REQ-15, REQ-42, REQ-44)
+(REQ-14, REQ-15)
 
 **No version-control system is required.** Requirements, implementation and compiled
 artifact are identified by opaque content identifiers (`SpecIdentity.reqRevision`,
@@ -39,7 +39,11 @@ namespace Flowtract.Bundle
 
 open Flowtract
 
-/-- A shared collection of proof evidence, from any number of people and runs. -/
+/-- A shared collection of proof evidence, from any number of people and runs.
+
+意味: 証明の証拠を集めた共有の保管場所。誰が、いつの実行で作った証拠でも入れてよい。
+
+例: CI のキャッシュや共有ディレクトリに置かれた、これまでの実行の証明ファイルの集まり。 -/
 abbrev Store := List ProofEvidence
 
 /-- The assumptions an evidence item declares to use. -/
@@ -48,7 +52,13 @@ def usedBy (s : SpecIdentity) (p : PropSpec) (ev : ProofEvidence) : AssumptionSe
   | .proof _ used => used
   | _ => s.statedFor p
 
-/-- The goal the present run generates for the item, if it is evidence for `p`. -/
+/-- The goal the present run generates for the item, if it is evidence for `p`.
+
+意味: 証拠 `ev` が命題 `p` への証拠だとしたときに、今回の実行（要件 `s` と実装 `i`）がその証拠に
+対して生成する証明目標。対象テーブル、実装の版、命題の文、証拠が使うと宣言した仮定から決まる。
+
+例: 要件の版 r3 の REQ-01 の事後条件と、実装の版 v12 から作られる「v12 の sales_daily は
+売上金額が負にならない」という証明目標。 -/
 def expectedGoal (s : SpecIdentity) (i : ImplIdentity) (p : PropSpec) (ev : ProofEvidence) :
     Goal :=
   genGoal s i.version p (usedBy s p ev)
@@ -57,13 +67,28 @@ def expectedGoal (s : SpecIdentity) (i : ImplIdentity) (p : PropSpec) (ev : Proo
 def belongs (s : SpecIdentity) (i : ImplIdentity) (ev : ProofEvidence) : Bool :=
   s.propositions.any fun p => reusable ev p.key (expectedGoal s i p ev) (genBinding s i)
 
-/-- The evidence of a store that belongs to the present run. -/
+/-- The evidence of a store that belongs to the present run.
+
+意味: 保管場所の証拠のうち、今回の実行のものだけを選び出す関数。命題の識別、宣言された証明
+目標、来歴（要件の版とツールの版）が、今回の実行が生成するものと完全に一致する証拠だけを選ぶ。
+選ぶことは受理することではなく、選ばれた証拠もゲートで改めて検査される。
+
+例: 共有キャッシュにある証拠のうち、要件の版 r3・実装の版 v12・現在のツールの版で作られたもの
+だけが選ばれ、実装の版 v11 のときの証拠は選ばれない。 -/
 def select (s : SpecIdentity) (i : ImplIdentity) (store : Store) : List ProofEvidence :=
   store.filter (belongs s i)
 
 /-- **厳密に一致するものだけを選ぶ。** 保管場所から選ばれた証拠は、仕様のある命題に
 ついてのもので、今回の実行がその命題に生成する証明目標をそのまま宣言しており、現在の
-要件の版と現在のツールで作られている。 -/
+要件の版と現在のツールで作られている。
+
+変数:
+* `s` — 今回の実行の要件（対象テーブル、要件の版、必要な命題と仮定）。例: sales_daily の要件の版 r3
+* `i` — 今回の実行の実装を特定する情報（実装の版、コンパイル済み成果物、ツールの版など）。例: 実装の版 v12
+* `store` — 証拠の共有の保管場所。例: CI のキャッシュにある証明ファイルの集まり
+* `ev` — 保管場所から選ばれた証拠。例: 要件 REQ-01 の事後条件に対する証明
+* `p` — その証拠が対象とする、要件の命題。例: 要件 REQ-01 の事後条件「売上金額は負にならない」
+-/
 theorem select_sound (s : SpecIdentity) (i : ImplIdentity) (store : Store)
     (ev : ProofEvidence) (h : ev ∈ select s i store) :
     ev ∈ store ∧ ∃ p ∈ s.propositions, ev.key = p.key ∧ ev.goal = expectedGoal s i p ev ∧
@@ -72,7 +97,15 @@ theorem select_sound (s : SpecIdentity) (i : ImplIdentity) (store : Store)
   obtain ⟨p, hp, hr⟩ := List.any_eq_true.1 hb
   exact ⟨hm, p, hp, reusable_sound _ _ _ _ hr⟩
 
-/-- 一致する証拠は、保管場所から漏れなく選ばれる。 -/
+/-- 一致する証拠は、保管場所から漏れなく選ばれる。
+
+変数:
+* `s` — 今回の実行の要件（対象テーブル、要件の版、必要な命題と仮定）。例: sales_daily の要件の版 r3
+* `i` — 今回の実行の実装を特定する情報（実装の版、コンパイル済み成果物、ツールの版など）。例: 実装の版 v12
+* `store` — 証拠の共有の保管場所。例: CI のキャッシュにある証明ファイルの集まり
+* `ev` — 保管場所にある証拠で、今回の実行のものと一致するもの。例: 要件 REQ-01 の事後条件に対する証明
+* `p` — その証拠が対象とする、要件の命題。例: 要件 REQ-01 の事後条件「売上金額は負にならない」
+-/
 theorem select_complete (s : SpecIdentity) (i : ImplIdentity) (store : Store)
     (ev : ProofEvidence) (hm : ev ∈ store) (p : PropSpec) (hp : p ∈ s.propositions)
     (hk : ev.key = p.key) (hg : ev.goal = expectedGoal s i p ev)
@@ -119,7 +152,14 @@ theorem other_tools_not_selected (s : SpecIdentity) (i : ImplIdentity) (store : 
   fun hm => h (by rw [select_bindings s i store ev hm]; rfl)
 
 /-- **The report identifies what it is about**: the target, the requirement revision and the whole implementation identity (revision, compiled artifact,
-closure, configuration, semantics and tool versions) of the request it was made for. -/
+closure, configuration, semantics and tool versions) of the request it was made for.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `sel` — どちらのゲートで判定するかの指定。例: リリースゲート
+* `rr` — 報告書のもとになった、リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の要件の版 r3、実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+-/
 theorem report_identifies (c : Checkers) (sel : GateSelection) (rr : ReleaseRequest)
     (tests : List TestSpec) :
     let x := mkReport c sel rr tests
@@ -130,7 +170,15 @@ theorem report_identifies (c : Checkers) (sel : GateSelection) (rr : ReleaseRequ
 
 /-- **A passing report is about one requirement revision and one implementation**: every
 proof it relied on was produced against the reported requirement revision with the
-reported tools. -/
+reported tools.
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決、データ検査などを行う部品）。例: 製品に組み込まれた検査器
+* `rr` — 報告書のもとになった、リリース判定の依頼（検証の依頼に、リリース対象データのスナップショットとデータ検査の記録を添えたもの）。例: sales_daily の要件の版 r3、実装の版 v12 を 2026-12-01 時点のデータでリリースしてよいかの依頼
+* `tests` — 省略を提案された既存テストの一覧。例: sales_daily の not_null テストと unique テスト
+* `sel` — どちらのゲートで判定するかの指定。例: 証明ゲート
+* `ev` — 依頼に添えて提出された証拠の任意の一件。例: 要件 REQ-01 の事後条件に対する証明
+-/
 theorem passing_report_bound (c : Checkers) (rr : ReleaseRequest) (tests : List TestSpec)
     (sel : GateSelection) (h : (mkReport c sel rr tests).proofGate = true) :
     ∀ ev ∈ rr.proof.evidence,

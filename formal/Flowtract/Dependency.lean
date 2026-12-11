@@ -29,39 +29,78 @@ namespace Flowtract.Dependency
 inductive NodeKind where
   | table
   | view
+  /-- 意味: ノードの種別の一つ「増分更新」。前回までの自分自身の内容を読んで更新するテーブル。
+
+  例: 毎日、前日分だけを追記していく `mart.sales`。 -/
   | incremental
   | operation
   deriving DecidableEq, Repr
 
+/-- 意味: パイプラインのノード一つ（テーブル、ビュー、増分更新テーブル、操作）。名前、種別、
+別名、宣言された依存先、コンパイル済み SQL の中の参照、コンパイル済み SQL の識別値からなる。
+
+例: 名前 `mart.sales`、種別はテーブル、依存先 `stg.orders`、SQL の中の参照 `stg.orders` の
+ノード。 -/
 structure Node where
+  /-- 意味: ノードの名前。例: `mart.sales`。 -/
   name : String
+  /-- 意味: ノードの種別（テーブル、ビュー、増分更新、操作）。 -/
   kind : NodeKind
   /-- Other names under which SQL may refer to this node (e.g. unqualified names). -/
   aliases : List String
+  /-- 意味: このノードが依存すると宣言されている相手（ノードまたはソース）の名前の一覧。
+  例: `stg.orders`。 -/
   declaredDeps : List String
+  /-- 意味: このノードのコンパイル済み SQL の中に現れる、他のテーブルなどへの参照の一覧。
+  例: `stg.orders`。 -/
   sqlRefs : List String
   /-- Digest of the node's compiled SQL (bound into `ImplIdentity.closure`, RV-09). -/
   sqlDigest : String
   deriving DecidableEq, Repr
 
+/-- 意味: 公式のコンパイル結果から得た依存グラフ。パイプラインのノードの一覧と、外部から
+与えられるソース（入力テーブル）の名前の一覧からなる。
+
+例: ノード `mart.sales` と `stg.orders`、ソース `raw.orders` からなるグラフ。 -/
 structure Graph where
+  /-- 意味: グラフに含まれるノードの一覧。 -/
   nodes : List Node
+  /-- 意味: 宣言されたソース（パイプラインの外から与えられる入力テーブル）の名前の一覧。
+  例: `raw.orders`。 -/
   sources : List String
   deriving DecidableEq, Repr
 
+/-- 意味: グラフの中から、その名前を持つノードを探す。なければ「なし」。
+
+例: 上のグラフで `mart.sales` を探すと、そのノードが見つかる。 -/
 def Graph.find? (g : Graph) (n : String) : Option Node := g.nodes.find? (·.name == n)
 
 /-- The implementation-identity view of a checked closure: every node with its compiled
-SQL digest, in certificate order (RV-09). `none` if a name is not a compiled node. -/
+SQL digest, in certificate order (RV-09). `none` if a name is not a compiled node.
+
+意味: 依存先の一覧 `S` の各ノードに、そのコンパイル済み SQL の識別値を添えた一覧。実装の版を
+特定するために使う。一覧の中にグラフのノードでない名前があれば「なし」。
+
+例: `S` が `stg.orders`、`mart.sales` のとき、（`stg.orders`, `h0`）、（`mart.sales`, `h1`）。 -/
 def closureIdentity (g : Graph) (S : List String) : Option (List (String × String)) :=
   S.mapM fun n => (g.find? n).map fun nd => (n, nd.sqlDigest)
 
-/-- Everything a reference string may denote. -/
+/-- Everything a reference string may denote.
+
+意味: 一つの参照の文字列が指しうるものすべて。名前または別名がその文字列に一致するノードと、
+名前が一致するソース。
+
+例: `orders` を別名に持つノードが `stg.orders` だけなら、`orders` の候補は `stg.orders` 一つ。 -/
 def Graph.candidates (g : Graph) (ref : String) : List String :=
   (g.nodes.filter fun nd => nd.name == ref || nd.aliases.contains ref).map (·.name) ++
     g.sources.filter (· == ref)
 
-/-- Unique resolution; `none` if unresolved or ambiguous. -/
+/-- Unique resolution; `none` if unresolved or ambiguous.
+
+意味: 参照の文字列が指す相手を一つに決める。候補がちょうど一つのときだけその名前を返し、
+候補がないか複数あるときは「なし」。
+
+例: `raw.orders` がソースとして一つだけあるとき、参照 `raw.orders` は `raw.orders` に決まる。 -/
 def Graph.resolve (g : Graph) (ref : String) : Option String :=
   match g.candidates ref with
   | [x] => some x
@@ -71,10 +110,18 @@ def Graph.resolve (g : Graph) (ref : String) : Option String :=
 def Edge (g : Graph) (a b : String) : Prop :=
   ∃ node, g.find? a = some node ∧ b ∈ node.declaredDeps
 
+/-- 意味: あるノードから別の名前へ、宣言された依存を一つ以上たどって行けること。
+
+例: `mart.sales` が `stg.orders` に依存し、`stg.orders` が `raw.orders` に依存するとき、
+`mart.sales` から `raw.orders` へ行ける。 -/
 inductive Path (g : Graph) : String → String → Prop
   | single {a b : String} : Edge g a b → Path g a b
   | tail {a b c : String} : Path g a b → Edge g b c → Path g a c
 
+/-- 意味: 起点 `root` から、宣言された依存を 0 回以上たどって届く名前であること。起点自身も
+含む。最終テーブルが直接・間接に依存するものすべてを表す。
+
+例: 起点 `mart.sales` から届くのは `mart.sales`、`stg.orders`、`raw.orders`。 -/
 inductive Reach (g : Graph) (root : String) : String → Prop
   | refl : Reach g root root
   | step {m d : String} : Reach g root m → Edge g m d → Reach g root d
@@ -91,6 +138,14 @@ def nodeOk (g : Graph) (S : List String) (n : String) : Bool :=
       (g.sources.contains d || (S.contains d && decide (S.idxOf d < S.idxOf n))) &&
       node.sqlRefs.any (fun r => g.resolve r == some d))
 
+/-- 意味: 最終テーブル `root` の依存先の一覧として出された `S`（依存先が先に来る順）を、
+グラフに照らして確かめる検査。ノード名と `S` に重複がないこと、`S` が `root` を含むこと、
+ソースの名前がノード名と重ならないこと、`S` の各ノードについて SQL の中の参照がすべて一つに
+決まり、宣言された依存と過不足なく対応し、依存先がソースか `S` の中でより前にあること
+（自分自身への参照は増分更新のノードだけ）を確かめる。
+
+例: 起点 `mart.sales`、`S` が `stg.orders`、`mart.sales` の順なら合格。順序が逆の場合や
+`stg.orders` が抜けている場合は不合格。 -/
 def checkClosure (g : Graph) (root : String) (S : List String) : Bool :=
   decide (g.nodes.map (·.name)).Nodup && decide S.Nodup && S.contains root &&
     g.sources.all (fun s => g.nodes.all (fun nd => nd.name != s)) && S.all (nodeOk g S)
@@ -149,7 +204,13 @@ theorem no_edge_from_source {g : Graph} {root : String} {S : List String} (F : F
   obtain ⟨hname, hmem⟩ := find?_name hf
   exact F.disjoint a ha node hmem hname
 
-/-- Transitive dependency closure is contained in `S` ∪ sources. -/
+/-- Transitive dependency closure is contained in `S` ∪ sources.
+
+変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ
+* `root` — 検証の対象である最終テーブルの名前。例: `mart.sales`
+* `S` — 検査に合格した依存先の一覧（依存先が先に来る順）。例: `stg.orders`、`mart.sales`
+* `n` — `root` から依存をたどって届く任意の名前。例: `raw.orders` -/
 theorem checkClosure_closed (g : Graph) (root : String) (S : List String)
     (h : checkClosure g root S = true) : ∀ n, Reach g root n → n ∈ S ∨ n ∈ g.sources := by
   have F := checkClosure_facts g root S h
@@ -175,7 +236,13 @@ theorem path_decreases {g : Graph} {root : String} {S : List String} (F : Facts 
       · exact Or.inl hs'
       · exact Or.inr ⟨hS', Nat.lt_trans hlt' hlt⟩
 
-/-- RV-06: no node of the closure lies on a dependency cycle. -/
+/-- RV-06: no node of the closure lies on a dependency cycle.
+
+変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ
+* `root` — 検証の対象である最終テーブルの名前。例: `mart.sales`
+* `S` — 検査に合格した依存先の一覧（依存先が先に来る順）。例: `stg.orders`、`mart.sales`
+* `n` — `root` から依存をたどって届く任意の名前（依存をたどって自分に戻ることはない）。例: `stg.orders` -/
 theorem checkClosure_acyclic (g : Graph) (root : String) (S : List String)
     (h : checkClosure g root S = true) : ∀ n, Reach g root n → ¬ Path g n n := by
   have F := checkClosure_facts g root S h
@@ -199,7 +266,16 @@ where
     | tail _ _ ih => exact ih
 
 /-- RV-06: every SQL reference resolves to exactly one object; a self-reference is
-allowed only as incremental state and is not a dependency. -/
+allowed only as incremental state and is not a dependency.
+
+変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ
+* `root` — 検証の対象である最終テーブルの名前。例: `mart.sales`
+* `S` — 検査に合格した依存先の一覧（依存先が先に来る順）。例: `stg.orders`、`mart.sales`
+* `n` — `S` に含まれる任意のノードの名前。例: `mart.sales`
+* `node` — グラフの中でその名前を持つノード。例: 名前 `mart.sales` の増分更新のノード
+* `r` — そのノードの SQL の中に現れる任意の参照。例: `stg.orders`
+* `x` — その参照が指すと一つに決まった相手の名前。例: `stg.orders` -/
 theorem checkClosure_refs (g : Graph) (root : String) (S : List String)
     (h : checkClosure g root S = true) : ∀ n ∈ S, ∃ node, g.find? n = some node ∧
       n ∉ node.declaredDeps ∧
@@ -214,6 +290,10 @@ theorem checkClosure_refs (g : Graph) (root : String) (S : List String)
     exact F.disjoint n hs node hmem hname
   · exact Nat.lt_irrefl _ hlt
 
+/-- 変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ
+* `root` — 検証の対象である最終テーブルの名前。例: `mart.sales`
+* `S` — 検査に合格した依存先の一覧（依存先が先に来る順）。例: `stg.orders`、`mart.sales` -/
 theorem checkClosure_unique_names (g : Graph) (root : String) (S : List String)
     (h : checkClosure g root S = true) : (g.nodes.map (·.name)).Nodup :=
   (checkClosure_facts g root S h).namesNodup

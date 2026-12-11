@@ -36,33 +36,61 @@ namespace Flowtract.Adapter
 
 open Flowtract Flowtract.Dependency
 
-/-- What an adapter extracts about one node. -/
+/-- What an adapter extracts about one node.
+
+意味: フレームワーク（Dataform または dbt）の公式のコンパイル結果から、ノード一つについて
+読み取った内容。名前、種別、別名、宣言された依存先、SQL の中の参照、コンパイル済み SQL。
+
+例: 名前 `mart.sales`、種別はテーブル、依存先 `stg.orders`、コンパイル済み SQL
+`SELECT ... FROM stg.orders` のノード。 -/
 structure RawNode where
   name : String
   kind : NodeKind
   aliases : List String
+  /-- 意味: このノードが依存すると宣言されている相手の名前の一覧。例: `stg.orders`。 -/
   declaredDeps : List String
   /-- References found in the compiled SQL. -/
   sqlRefs : List String
   /-- The compiled SQL as written in the artifact; `none` if the artifact has none for
-  this node. -/
+  this node.
+
+  意味: コンパイル結果に書かれている、このノードのコンパイル済み SQL。コンパイル結果に
+  このノードの SQL がなければ「なし」。 -/
   compiledSql : Option String
   deriving DecidableEq, Repr
 
-/-- The content of an extraction: what the verification is about. -/
+/-- The content of an extraction: what the verification is about.
+
+意味: 読み取った内容のうち、検証の対象になる部分。ノードの一覧と、宣言されたソースの名前の
+一覧。どのフレームワークから来たかは含まない。
+
+例: ノード `mart.sales`、`stg.orders` とソース `raw.orders`。 -/
 structure Content where
+  /-- 意味: 読み取ったノードの一覧。 -/
   nodes : List RawNode
+  /-- 意味: 宣言されたソース（パイプラインの外から与えられる入力テーブル）の名前の一覧。
+  例: `raw.orders`。 -/
   sources : List String
   deriving DecidableEq, Repr
 
-/-- What an adapter extracts from one official compiled artifact. -/
+/-- What an adapter extracts from one official compiled artifact.
+
+意味: 一つの公式のコンパイル結果から読み取ったもの全体。どのフレームワークか、コンパイル
+結果を書いた CLI の名前と版、そして検証の対象になる内容。
+
+例: dbt の CLI（版 1.9）が書いたコンパイル結果から読み取った、ノード 2 個とソース 1 個。 -/
 structure Extraction where
   framework : Cli.Framework
   /-- Name and version of the CLI that wrote the artifact, as recorded in it. -/
   producer : String × String
+  /-- 意味: 読み取ったもののうち、検証の対象になる内容（ノードとソース）。 -/
   content : Content
   deriving DecidableEq, Repr
 
+/-- 意味: 読み取った内容を受け付けない理由の種類。コンパイル済み SQL のないノード、同じ名前の
+ノードの重複、ノードでもソースでもない依存先、ノードでもありソースでもある名前、のいずれか。
+
+例: ノード `mart.sales` が、どこにもない `stg.customers` に依存すると宣言している。 -/
 inductive AdapterError where
   | missingCompiledSql (node : String)
   | duplicateNode (name : String)
@@ -70,6 +98,9 @@ inductive AdapterError where
   | sourceIsNode (name : String)
   deriving DecidableEq, Repr
 
+/-- 意味: 読み取った内容に含まれるノードの名前の一覧。
+
+例: `mart.sales`、`stg.orders`。 -/
 def Content.names (e : Content) : List String := e.nodes.map (·.name)
 
 /-- The defects of an extraction, in a fixed order. -/
@@ -81,7 +112,14 @@ def problems (e : Content) : List AdapterError :=
       (.danglingDependency n.name)) ++
   (e.sources.filter e.names.contains).map .sourceIsNode
 
-/-- A consistent extraction. -/
+/-- A consistent extraction.
+
+意味: 読み取った内容が整合していること。どのノードにもコンパイル済み SQL があり、ノード名に
+重複がなく、宣言された依存先がすべてノードかソースであり、ノードでもソースでもある名前が
+ないこと。
+
+例: ノード `mart.sales`（依存先 `stg.orders`）、`stg.orders`（依存先 `raw.orders`）とソース
+`raw.orders` からなり、両方のノードに SQL がある内容。 -/
 structure Consistent (e : Content) : Prop where
   /-- Every node has its compiled SQL. -/
   compiled : ∀ n ∈ e.nodes, n.compiledSql.isSome = true
@@ -115,7 +153,13 @@ theorem problems_eq_nil_iff (e : Content) : problems e = [] ↔ Consistent e := 
     · simpa using hc.disjoint s hs
 
 /-- The common graph of an extraction. The digest of a node is the digest of its compiled
-SQL (`h`). -/
+SQL (`h`).
+
+意味: 読み取った内容を、フレームワークによらない共通の依存グラフに写したもの。ノードと
+ソースはそのまま移し、各ノードにはコンパイル済み SQL の識別値（`h` で計算）を付ける。
+
+例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` の内容から作った、同じノードと
+ソースを持つ依存グラフ。 -/
 def toGraph (h : String → Digest) (e : Content) : Graph :=
   { nodes := e.nodes.map fun n =>
       ⟨n.name, n.kind, n.aliases, n.declaredDeps, n.sqlRefs, h (n.compiledSql.getD "")⟩
@@ -126,12 +170,23 @@ def normalizeContent (h : String → Digest) (e : Content) : Except AdapterError
   | [] => .ok (toGraph h e)
   | p :: _ => .error p
 
-/-- From an extraction to the common graph, or the first defect. -/
+/-- From an extraction to the common graph, or the first defect.
+
+意味: 読み取ったものを確かめて共通の依存グラフにする。内容に欠陥があれば、直さずに最初の
+欠陥を理由として返す。フレームワークの種類は見ない。
+
+例: 整合した内容なら依存グラフが得られ、SQL のないノードがあれば「コンパイル済み SQL が
+ない」という理由が返る。 -/
 def normalize (h : String → Digest) (e : Extraction) : Except AdapterError Graph :=
   normalizeContent h e.content
 
 /-- **An extraction is accepted exactly if it is consistent**, and then the graph is the
-graph of its content: nothing is added, dropped or repaired. -/
+graph of its content: nothing is added, dropped or repaired.
+
+変数:
+* `h` — SQL の文字列から識別値を計算する関数。例: SHA-256 による要約値の計算
+* `e` — 公式のコンパイル結果から読み取ったもの。例: dbt のコンパイル結果から読み取ったノード 2 個とソース 1 個
+* `g` — 受け付けた結果として得られる共通の依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ -/
 theorem normalize_ok_iff (h : String → Digest) (e : Extraction) (g : Graph) :
     normalize h e = .ok g ↔ Consistent e.content ∧ g = toGraph h e.content := by
   unfold normalize normalizeContent
@@ -145,14 +200,27 @@ theorem normalize_ok_iff (h : String → Digest) (e : Extraction) (g : Graph) :
     rw [(problems_eq_nil_iff _).2 hc] at hp
     cases hp
 
-/-- A node without compiled SQL is rejected. -/
+/-- A node without compiled SQL is rejected.
+
+変数:
+* `h` — SQL の文字列から識別値を計算する関数。例: SHA-256 による要約値の計算
+* `e` — 公式のコンパイル結果から読み取ったもの。例: Dataform のコンパイル結果から読み取ったノード 2 個とソース 1 個
+* `n` — 読み取ったノードのうち、コンパイル済み SQL のないもの。例: SQL が書かれていないノード `stg.orders`
+* `g` — 任意の依存グラフ（読み取ったものがこれとして受け付けられることはない）。例: ノード `mart.sales`、`stg.orders` のグラフ -/
 theorem missing_sql_rejected (h : String → Digest) (e : Extraction) (n : RawNode)
     (hn : n ∈ e.content.nodes) (hs : n.compiledSql = none) (g : Graph) :
     normalize h e ≠ .ok g := fun hg => by
   have := ((normalize_ok_iff h e g).1 hg).1.compiled n hn
   simp [hs] at this
 
-/-- A declared dependency that is neither a node nor a source is rejected. -/
+/-- A declared dependency that is neither a node nor a source is rejected.
+
+変数:
+* `h` — SQL の文字列から識別値を計算する関数。例: SHA-256 による要約値の計算
+* `e` — 公式のコンパイル結果から読み取ったもの。例: dbt のコンパイル結果から読み取ったノード 2 個とソース 1 個
+* `n` — 読み取ったノードの一つ。例: ノード `mart.sales`
+* `d` — そのノードが宣言している依存先で、ノードでもソースでもない名前。例: `stg.customers`
+* `g` — 任意の依存グラフ（読み取ったものがこれとして受け付けられることはない）。例: ノード `mart.sales`、`stg.orders` のグラフ -/
 theorem dangling_dependency_rejected (h : String → Digest) (e : Extraction) (n : RawNode)
     (hn : n ∈ e.content.nodes) (d : String) (hd : d ∈ n.declaredDeps)
     (h1 : d ∉ e.content.names) (h2 : d ∉ e.content.sources) (g : Graph) :
@@ -174,7 +242,12 @@ theorem normalize_nodes (h : String → Digest) (e : Extraction) (g : Graph)
   | none => simp [hs] at this
   | some sql => exact ⟨n, hn, sql, hs, rfl, rfl, rfl, by simp⟩
 
-/-- **`normalize` does not read the framework**: only the content of the extraction. -/
+/-- **`normalize` does not read the framework**: only the content of the extraction.
+
+変数:
+* `h` — SQL の文字列から識別値を計算する関数。例: SHA-256 による要約値の計算
+* `e` — 一方の、コンパイル結果から読み取ったもの。例: Dataform のコンパイル結果から読み取ったもの
+* `e'` — もう一方の、内容が `e` と同じ読み取り結果。例: 同じノードとソースを持つ、dbt のコンパイル結果から読み取ったもの -/
 theorem normalize_neutral (h : String → Digest) (e e' : Extraction)
     (hc : e.content = e'.content) : normalize h e = normalize h e' := by
   unfold normalize
@@ -188,13 +261,25 @@ def graphReader (h : String → Digest) (store : Digest → Option Extraction) :
     Digest → Option Graph :=
   fun d => (store d).bind fun e => (normalize h e).toOption
 
+/-- 意味: 検査の一式 `c` の「依存グラフの読み取り」を、コンパイル結果の置き場 `store` から
+読み取って共通の依存グラフにする方式に差し替えたもの。コンパイル結果がないか、受け付け
+られない場合は、依存グラフは得られない。
+
+例: 識別値からコンパイル結果の読み取り結果を引ける置き場を、製品の検査の一式に組み込む。 -/
 def withArtifacts (c : Checkers) (h : String → Digest) (store : Digest → Option Extraction) :
     Checkers :=
   { c with graph := graphReader h store }
 
 /-- **Verification after the conversion is independent of the framework**: two artifact
 stores whose extractions have the same content — whatever framework and CLI version they
-came from — give the same gate decision for every request. -/
+came from — give the same gate decision for every request.
+
+変数:
+* `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
+* `h` — SQL の文字列から識別値を計算する関数。例: SHA-256 による要約値の計算
+* `store` — 一方の、コンパイル結果の置き場（識別値から読み取り結果を引く）。例: Dataform のコンパイル結果から読み取ったものを収めた置き場
+* `store'` — もう一方の、どの識別値についても内容が `store` と同じ置き場。例: 同じ内容を、dbt のコンパイル結果から読み取ったものとして収めた置き場
+* `d` — コンパイル結果の任意の識別値。例: ある版のコンパイル結果の要約値 -/
 theorem gate_framework_independent (c : Checkers) (h : String → Digest)
     (store store' : Digest → Option Extraction)
     (hs : ∀ d, (store d).map (·.content) = (store' d).map (·.content)) :
@@ -212,7 +297,14 @@ theorem gate_framework_independent (c : Checkers) (h : String → Digest)
   rw [this]
 
 /-- **A missing or rejected artifact cannot pass**: if the artifact the request names is
-absent, or its extraction is not consistent, the gate does not accept the request. -/
+absent, or its extraction is not consistent, the gate does not accept the request.
+
+変数:
+* `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
+* `h` — SQL の文字列から識別値を計算する関数。例: SHA-256 による要約値の計算
+* `store` — コンパイル結果の置き場（識別値から読み取り結果を引く）。例: プロジェクトのコンパイル結果から読み取ったものを収めた置き場
+* `r` — 検証の依頼（その実装のコンパイル結果が置き場にないか、整合していない）。例: 対象テーブル `sales_daily`、実装の版 v12 の検証の依頼
+* `e` — 置き場にある、依頼が指すコンパイル結果の読み取り結果（あれば、整合していない）。例: SQL のないノードを含む読み取り結果 -/
 theorem rejected_artifact_blocks_gate (c : Checkers) (h : String → Digest)
     (store : Digest → Option Extraction) (r : Request)
     (hbad : ∀ e, store r.impl.compiledArtifact = some e → ¬ Consistent e.content) :

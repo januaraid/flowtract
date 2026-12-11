@@ -107,6 +107,9 @@ def Tm.binderKinds : Tm → List BinderKind
 
 /-! ## The complete form -/
 
+/-- 意味: 式の完全形を作る語 1 つ。表記そのものの語（記号）、式の中の名前や文字列、数のいずれか。完全形はこの語の並びで、省略も折りたたみもしない。
+
+例: 名前 `totalAmount` への参照は、語「const」と名前 `totalAmount` などの並びになる。 -/
 inductive Tok where
   /-- A word of the notation itself. -/
   | sym (s : String)
@@ -291,7 +294,11 @@ def RelOp.const : RelOp → String
   | .gt => "GT.gt"
   | .ge => "GE.ge"
 
-/-- The logical structure of a term. -/
+/-- The logical structure of a term.
+
+意味: Lean の式の論理構造を表す木。「すべての」「ある」「ならば」「かつ」「または」「でない」「同値」「等しい」、大小関係、条件式、関数の適用、変数、定義への参照などを区別する。認識できない部分はそのまま残す。
+
+例: 「すべての日 d について、合計 d は 0 以上」は、「すべての」の下に大小関係がある木になる。 -/
 inductive Node where
   | var (idx : Nat) (name : String)
   | ref (name : String) (levels : List Lvl)
@@ -324,7 +331,11 @@ inductive Node where
   | verbatim (text : String)
   deriving DecidableEq, Repr
 
-/-- The term a structure stands for. -/
+/-- The term a structure stands for.
+
+意味: 論理構造の木が表している元の式を復元する。構造から式が戻せるので、表示のために構造を読み取っても情報は失われない。
+
+例: 「A かつ B」の木は、連言を A と B に適用した式に戻る。 -/
 def Node.toTm : Node → Tm
   | .var i n => .var i n
   | .ref n ls => .const n ls

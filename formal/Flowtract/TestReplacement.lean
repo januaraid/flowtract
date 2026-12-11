@@ -18,7 +18,14 @@ variable {I S : Type}
 def ImpliesTest (c : Contract I S) (T : I → S → Prop) : Prop :=
   ∀ i s, c.admissible i → c.post i s → T i s
 
-/-- A test "passes" on an outcome only if the run succeeded and `T` holds. -/
+/-- A test "passes" on an outcome only if the run succeeded and `T` holds.
+
+意味: テストが、ある入力に対する一つの実行結果について「合格する」ということ。実行が成功し、
+かつその出力がテストの確かめる性質 `T` を満たすときだけ合格で、実行が失敗した場合や終わらない
+場合は合格ではない。
+
+例: sales_daily の計算が成功し、出力の order_id に NULL がなければ、not_null テストは合格。
+計算が失敗したなら合格ではない。 -/
 def TestPasses (T : I → S → Prop) (i : I) : Outcome S → Prop
   | .success s => T i s
   | _ => False
