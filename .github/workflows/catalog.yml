@@ -1,0 +1,155 @@
+# Requirement catalog of Flowtract's own specification, shared through GitHub Pages.
+#
+# This is an operation of this repository, not a function of the product: the Flowtract
+# command line neither uploads nor publishes anything. The workflow builds the catalog
+# (one self-contained HTML page) from the Lean specification of the pushed commit, checks
+# it, and hands it to GitHub Pages as index.html. The page is not committed.
+#
+# Publishing is off until the repository variable PUBLISH_CATALOG is set to "true"
+# (Settings > Secrets and variables > Actions > Variables) and Pages is set to the source
+# "GitHub Actions" (Settings > Pages). Until then the workflow only builds and checks.
+#
+# What it does not do: the phase verification (independent kernel replays,
+# formal/scripts/verify.sh phase) and the commit checks (audit) are separate steps of the
+# development process and are not repeated here.
+name: Requirement catalog
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: "Commit, tag or branch to compare with. Empty: the variable CATALOG_BASELINE, else the commit before this one."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# One deployment at a time; a running deployment is not cancelled half-way.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install Lean (elan, toolchain of formal/lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Restore build outputs
+        uses: actions/cache@v6
+        with:
+          path: |
+            formal/.lake
+            samples/sales/.lake
+            samples/sales-baseline/.lake
+            target
+            ~/.cargo/registry
+          key: build-${{ runner.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            build-${{ runner.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock') }}-
+
+      - name: Build the specification and the generator (Lean checks every proof)
+        working-directory: formal
+        run: |
+          lake build
+          lake build flowtract-model
+
+      - name: Build the sample projects
+        run: |
+          (cd samples/sales && lake build)
+          (cd samples/sales-baseline && lake build)
+
+      - name: Build and test the command line (Rust)
+        run: |
+          cargo build --release
+          cargo test --release
+
+      - name: Choose the baseline
+        id: baseline
+        env:
+          INPUT_BASELINE: ${{ inputs.baseline }}
+          VAR_BASELINE: ${{ vars.CATALOG_BASELINE }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          ref="$INPUT_BASELINE"
+          [ -n "$ref" ] || ref="$VAR_BASELINE"
+          if [ -z "$ref" ]; then
+            case "$BEFORE" in
+              ""|0000000000000000000000000000000000000000) ref="$(git rev-parse --verify --quiet HEAD~1 || true)" ;;
+              *) ref="$BEFORE" ;;
+            esac
+          fi
+          if [ -z "$ref" ]; then
+            echo "no baseline: the catalog is made without a comparison"
+            echo "sha=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # a baseline that was asked for and cannot be found is an error, not "no baseline"
+          sha="$(git rev-parse --verify "$ref^{commit}" 2>/dev/null || git rev-parse --verify "origin/$ref^{commit}")"
+          echo "baseline: $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Build the baseline specification
+        if: steps.baseline.outputs.sha != ''
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/baseline" "${{ steps.baseline.outputs.sha }}"
+          # start from the build outputs of this commit: Lake rebuilds only what differs
+          cp -r formal/.lake "$RUNNER_TEMP/baseline/formal/.lake"
+          (cd "$RUNNER_TEMP/baseline/formal" && lake build)
+
+      - name: Generate the catalog twice and check it
+        run: |
+          export LD_LIBRARY_PATH="$(cd formal && lean --print-prefix)/lib/lean${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          base="${{ steps.baseline.outputs.sha }}"
+          for n in 1 2; do
+            if [ -n "$base" ]; then
+              ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
+                --generator formal/.lake/build/bin/flowtract-model --trusted-own-code yes \
+                --revision "$GITHUB_SHA" --baseline "$RUNNER_TEMP/baseline/formal" --baseline-revision "$base"
+            else
+              ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
+                --generator formal/.lake/build/bin/flowtract-model --trusted-own-code yes \
+                --revision "$GITHUB_SHA"
+            fi
+            ./target/release/flowtract-dev catalog --requirements samples/sales --baseline samples/sales-baseline \
+              --out "out/data$n/sales" --generator formal/.lake/build/bin/flowtract-model --trusted-own-code yes \
+              --revision "$GITHUB_SHA" --baseline-revision "samples/sales-baseline@$GITHUB_SHA"
+            ./target/release/flowtract docs-site --catalogs "out/data$n" --out "out/page$n"
+          done
+          python3 scripts/check_catalog.py out/page1/flowtract-catalog.html out/data1 out/page2/flowtract-catalog.html
+          mkdir site
+          cp out/page1/flowtract-catalog.html site/index.html
+          ls -l site
+
+      - name: Hand the page to GitHub Pages
+        if: vars.PUBLISH_CATALOG == 'true' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: vars.PUBLISH_CATALOG == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

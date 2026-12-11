@@ -24,6 +24,11 @@ pub struct Options {
     pub groups: Vec<(String, String)>,
     /// How the data was made: label and text.
     pub made: Vec<(String, String)>,
+    /// What the caller calls the revision of the requirements (for example a commit
+    /// identifier) and that of the baseline; empty: not given. Shown as given: nothing
+    /// here reads a version control system or checks the label.
+    pub revision: String,
+    pub baseline_revision: String,
 }
 
 pub fn hex(d: &[u8]) -> String {
@@ -232,6 +237,8 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
                 ("lean", need(&mut model, "lean")?),
                 ("roots", need(&mut model, "roots")?),
                 ("compared", Value::Bool(compared)),
+                ("revision", Value::s(&opts.revision)),
+                ("baselineRevision", Value::s(&opts.baseline_revision)),
             ]),
         ),
         ("requirements", Value::Arr(reqs_out)),

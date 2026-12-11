@@ -4,7 +4,7 @@
 //! model generator only where the isolation of that process can be enforced; otherwise
 //! it refuses. `docs-site` reads generated catalog data only and runs nothing.
 
-use flowtract_cli::{docs, docs_site, finish, parse_docs, parse_site, Isolation, Outcome};
+use flowtract_cli::{docs, docs_site, finish, parse_docs, parse_site, Isolation, Labels, Outcome};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -15,7 +15,7 @@ fn main() {
                     .ok()
                     .and_then(|p| p.parent().map(|d| d.join(format!("flowtract-model{}", std::env::consts::EXE_SUFFIX))))
                     .unwrap_or_default();
-                docs(&a, Isolation::Required, &generator)
+                docs(&a, &Labels::default(), Isolation::Required, &generator)
             }
             Err(o) => o,
         },

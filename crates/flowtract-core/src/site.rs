@@ -72,6 +72,8 @@ fn checked(p: &Project) -> Res<(String, Value, Vec<(String, String)>)> {
         ("title".into(), project.get("title").cloned().unwrap_or(Value::Null)),
         ("about".into(), project.get("about").cloned().unwrap_or(Value::Null)),
         ("compared".into(), project.get("compared").cloned().unwrap_or(Value::Bool(false))),
+        ("revision".into(), project.get("revision").cloned().unwrap_or(Value::s(""))),
+        ("baselineRevision".into(), project.get("baselineRevision").cloned().unwrap_or(Value::s(""))),
         ("requirements".into(), project.get("requirements").cloned().unwrap_or_else(|| count("requirements"))),
         ("targets".into(), count("targets")),
         ("goals".into(), count("goals")),

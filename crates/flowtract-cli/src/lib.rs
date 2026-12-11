@@ -247,14 +247,35 @@ fn json_str(s: &str) -> String {
     o
 }
 
+/// Labels under which the caller identifies what the catalog is made from. They are
+/// shown as given and decide nothing.
+#[derive(Debug, Default)]
+pub struct Labels {
+    pub revision: Option<String>,
+    pub baseline_revision: Option<String>,
+}
+
+fn label(name: &str, v: &Option<String>) -> Result<String, Outcome> {
+    match v {
+        None => Ok(String::new()),
+        Some(s) if !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_graphic()) => Ok(s.clone()),
+        Some(_) => Err(Outcome::Usage(format!("{} takes 1 to 100 printable ASCII characters without spaces", name))),
+    }
+}
+
 /// The catalog of the Lean project in `args.requirements`, written to `args.out`.
-pub fn docs(args: &DocsArgs, isolation: Isolation, generator: &Path) -> Outcome {
-    match docs_inner(args, isolation, generator) {
+pub fn docs(args: &DocsArgs, labels: &Labels, isolation: Isolation, generator: &Path) -> Outcome {
+    match docs_inner(args, labels, isolation, generator) {
         Ok(o) | Err(o) => o,
     }
 }
 
-fn docs_inner(args: &DocsArgs, isolation: Isolation, generator: &Path) -> Result<Outcome, Outcome> {
+fn docs_inner(args: &DocsArgs, labels: &Labels, isolation: Isolation, generator: &Path) -> Result<Outcome, Outcome> {
+    let revision = label("--revision", &labels.revision)?;
+    let baseline_revision = label("--baseline-revision", &labels.baseline_revision)?;
+    if !baseline_revision.is_empty() && args.baseline.is_none() {
+        return Err(Outcome::Usage("--baseline-revision names the revision of the baseline; it needs --baseline <dir>".into()));
+    }
     let p = project(args.requirements.as_deref().unwrap())?;
     let baseline = match &args.baseline {
         Some(b) => Some(project(b)?),
@@ -313,6 +334,8 @@ fn docs_inner(args: &DocsArgs, isolation: Isolation, generator: &Path) -> Result
     let id = p.manifest.id.clone().unwrap_or_else(|| p.manifest.roots.first().map(|r| r.to_lowercase().replace('.', "-")).unwrap_or_default());
     let opts = catalog::Options {
         id,
+        revision,
+        baseline_revision,
         title: p.manifest.title.clone().unwrap_or_else(|| p.manifest.roots.join(", ")),
         about: p.manifest.about.clone().unwrap_or_default(),
         groups: p.manifest.indexes.iter().map(|i| (i.group.clone(), i.title.clone().unwrap_or_else(|| i.group.clone()))).collect(),

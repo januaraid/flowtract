@@ -899,6 +899,7 @@
     s.appendChild(item(route('p', P.id, 'symbols'), '記号の読み方', 'symbols'));
     s.appendChild(item(route('p', P.id, 'ref'), '定義と定理（技術資料）', 'ref'));
     s.appendChild(item(route('p', P.id, 'about'), 'このカタログの読み方', 'about'));
+    s.appendChild(revLine(P, 'rev foot'));
     return s;
   }
   function crumb(P) {
@@ -918,7 +919,8 @@
         a.appendChild(h('dl', null, h('dt', null, '要件'), h('dd', null, p.requirements + ' 件'),
           h('dt', null, '目的・目標'), h('dd', null, p.goals ? p.goals + ' 件' : '書かれていない'),
           h('dt', null, '検証対象'), h('dd', null, p.targets ? p.targets + ' 件' : 'なし'),
-          h('dt', null, '比較対象'), h('dd', null, p.compared ? 'あり（差分を表示）' : 'なし')));
+          h('dt', null, '比較対象'), h('dd', null, p.compared ? 'あり（差分を表示）' : 'なし'),
+          h('dt', null, '版'), h('dd', null, p.revision ? h('code', null, p.revision.slice(0, 12)) : none('指定なし'))));
         list.appendChild(a);
       });
       page.push(list);
@@ -969,8 +971,15 @@
   }
   var DIAG = { 'source-unconfirmed': '表示している原文が、コンパイルされたものと同じであることを確認できなかった（原文を編集した後に再コンパイルしていない場合など）。命題・型・定義の内容はコンパイル済みの環境から取り出しているので変わらないが、このモジュールの「原文」と説明文の表示は、環境と食い違っている可能性がある',
     'source-missing': '原文のファイルが無い。原文は表示できない' };
+  // the labels given when the catalog was made; shown as given
+  function revLine(P, cls) {
+    var c = P.cat.project, d = h('div', { class: cls });
+    d.appendChild(h('div', null, h('span', null, 'この版: '), c.revision ? h('code', { title: c.revision }, c.revision) : none('指定されていない')));
+    if (c.compared) d.appendChild(h('div', null, h('span', null, '比較対象: '), c.baselineRevision ? h('code', { title: c.baselineRevision }, c.baselineRevision) : none('版の指定なし')));
+    return d;
+  }
   function vHome(P) {
-    var c = P.cat, page = [h('h1', null, c.project.title), h('p', { class: 'lead' }, c.project.about || none())];
+    var c = P.cat, page = [h('h1', null, c.project.title), h('p', { class: 'lead' }, c.project.about || none()), revLine(P, 'rev'), h('p', { class: 'meta' }, '版の識別子は、カタログを作った人が指定した文字列（たとえばコミットの識別子）で、指定されたとおりに表示している。')];
     var roots = c.goals.filter(function (g) { return g.parent === ''; });
     if (!roots.length) page.push(h('p', { class: 'note' }, 'このプロジェクトには、目的と目標が書かれていない。'));
     roots.forEach(function (r) {
@@ -1276,6 +1285,7 @@
     var df = P.diff.diff, dc = P.diff.declChanges;
     var page = [crumb(P, '比較対象との差分'), h('h1', null, '比較対象との差分')];
     page.push(h('p', { class: 'lead' }, 'カタログを作るときに指定された比較対象と、現在の仕様との違い。'));
+    page.push(revLine(P, 'rev'));
     page.push(h('p', { class: 'note' }, '示すのは、書かれたものと構造の違い、そして参照関係から見て影響しうる範囲である。違いがあることは意味が変わったことの証明ではなく、違いが見つからないことは意味が同じことの証明ではない。差分検証・等価性検証（証明による保存の確認）とは別のものである。'));
     function reqs(title, m, xs, extra) {
       page.push(h('h2', null, title + ' ' + xs.length + ' 件'));
