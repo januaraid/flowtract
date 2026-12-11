@@ -87,6 +87,15 @@ External obligations (not established by Lean):
     table is shown only if it passes `Table.agrees` (`Table.agrees_iff`). Not
     established by proof: the generator's construction of these checks, that the cells
     printed for an input and a value read as that input and value, and the drawing;
+  - the mathematical notation of a proposition (generator, `Generator/Math.lean`): a
+    fixed list of rules turns the term into a display model; a rule is chosen by head
+    constant, types and instances, and what no rule covers stays in Lean's notation. At
+    every run the model is read back into a term by the meaning of its rules and
+    compared with the original term; a formula is shown only if they are equal. Not
+    established: the arguments a rule does not show are carried, not reconstructed; the
+    wording of the symbol reference (written by people, one fixed entry per rule) and
+    whether it explains the rule well; the text of leaves (Lean's pretty printer); the
+    drawing in the browser (MathML, parentheses, line breaks);
   - the comparison of conclusions under different variables (`Catalog.conclusionChange`):
     variables are matched by name; where that cannot be done, "not compared" is shown.
     A structural difference is never a statement about meaning;

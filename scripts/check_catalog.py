@@ -97,8 +97,13 @@ def main():
             bad.append("data file with a character that could end an element: " + k)
     js = read(fs["assets/app.js"]).decode("utf-8")
     css = read(fs["assets/style.css"]).decode("utf-8")
+    # the namespace name of MathML is an identifier for createElementNS, not an address that is loaded
+    MATHML_NS = "http://www.w3.org/1998/Math/MathML"
+    if js.count(MATHML_NS) > 1:
+        bad.append("the application names the MathML namespace more than once")
+    scanned = js.replace(MATHML_NS, "", 1)
     for word in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "srcdoc", "javascript:", "http://", "https://", "import(", "XMLHttpRequest", "WebSocket", "sendBeacon"):
-        if word in js:
+        if word in scanned:
             bad.append("the application uses " + word)
     for word in ("url(", "@import", "http://", "https://"):
         if word in css:

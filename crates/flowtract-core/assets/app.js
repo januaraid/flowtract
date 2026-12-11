@@ -78,6 +78,9 @@
       P.goals = new Map(); cat.goals.forEach(function (g) { P.goals.set(g.id, g); });
       P.goalItems = new Map(); cat.goalItems.forEach(function (x) { P.goalItems.set(x[0], x[1]); });
       P.groupTitle = new Map(cat.project.groups);
+      P.supp = {}; (cat.project.supplement || []).forEach(function (g) { P.supp[g] = 1; });
+      P.reqs = P.items.filter(function (r) { return !P.supp[r.item.group]; });
+      P.sym = new Map(); (cat.symbols || []).forEach(function (r) { P.sym.set(r.id, r); });
       P.mark = new Map();
       if (!cat.project.compared) return P;
       return load(base + 'diff.json').then(function (d) {
@@ -214,22 +217,7 @@
     if (!opt.bare) {
       var v2 = d.views;
       if (v2 && v2.tree) box.appendChild(lazyView('条件の構造', function () { return treeView(P, v2.tree, d.name); }));
-      // tables and data structures of the definitions the statement itself refers to
-      var seen = {};
-      (d.references || []).forEach(function (r) {
-        var e = P.index.get(r[0]);
-        if (!e || e[2] !== 0 || seen[r[0]] || !(e[4] & 6)) return;
-        seen[r[0]] = 1;
-        box.appendChild(lazyView((e[4] & 2 ? '表: ' : 'データ構造: ') + r[0], function () {
-          return decl(P, r[0]).then(function (x) {
-            var w = h('div');
-            if (x.doc) w.appendChild(md(P, x.doc.split('\n\n')[0]));
-            if (x.views.table && !x.views.table.none) w.appendChild(tableView(P, x));
-            if (x.views.fields) w.appendChild(fieldsView(P, x));
-            return w;
-          });
-        }));
-      });
+      refViews(P, d).forEach(function (x) { box.appendChild(x); });
       box.appendChild(h('div', { class: 'ft' }, link(declRoute(P, d.name), null, '原文・完全な形・依存を開く')));
     }
     return box;
@@ -253,8 +241,12 @@
       w.appendChild(pr);
     }
     w.appendChild(h('ul', null, node(t.tree)));
-    w.appendChild(h('p', { class: 'vnote' }, '「かつ」「または」は条件の組合せで、順序や手順を表さない。葉は Lean の表記のまま。' +
-      (t.agrees === true ? ' 形は形式仕様の構造（Catalog.ofTm）の輪郭と一致することを生成時に照合済み。' : t.agrees === false ? ' 形式仕様の構造との照合は一致しなかった（命題そのものを参照）。' : '')));
+    var used = {}, order = ['all', 'ex', 'imp', 'and', 'or', 'not', 'iff'];
+    (function walk(n) { used[n.k] = 1; (n.c || []).forEach(walk); })(t.tree);
+    var how = t.agrees === true ? (t.by === 'spec' ? '形は、形式仕様の構造（Catalog.ofTm）の輪郭と一致することを生成時に照合している。' : '形は、元の項を組み立て直す照合に通った数式の表示モデルの輪郭と一致することを生成時に照合している。')
+      : t.agrees === false ? '形の照合は一致しなかった（命題そのものを参照）。' : '形の照合は行っていない（確認済みではない）。';
+    w.appendChild(h('p', { class: 'vnote' }, '「かつ」「または」は条件の組合せで、順序や手順を表さない。葉は Lean の表記のまま。' + how));
+    add(w, symTable(P, order.filter(function (k) { return used[k]; }), 'この図に出てくる論理の記号'));
     return w;
     function op(text) { return h('span', { class: 'opn' }, text); }
     function kids(xs) { return h('ul', null, xs.map(node)); }
@@ -332,6 +324,20 @@
       add(foot, ' 「—」はその入力に無い項目。');
     }
     draw();
+    if (t.args) {
+      var aid = h('details', { class: 'view' }, h('summary', null, 'この表の読み方（列・値・「どれでも」の意味）'));
+      var at = h('table', { class: 'dt' }, h('tr', null, h('th', null, '引数'), h('th', null, '型'), h('th', null, '表の列')));
+      t.args.forEach(function (a, i) {
+        at.appendChild(h('tr', null, h('td', { class: 'sym' }, a[0]), h('td', null, h('code', null, a[1])),
+          h('td', null, t.columns.filter(function (c, j) { return t.cols[j] === i; }).join('、'))));
+      });
+      aid.appendChild(h('p', { class: 'vnote' }, '列は、定義 ', h('code', null, d.name), ' の引数である。引数の型が項目を持つときは、項目ごとに列になる（列名は「引数.項目」。名前の無い項目は #番号）。右端の列が結果で、型は ', h('code', null, t.result), '。'));
+      aid.appendChild(at);
+      aid.appendChild(h('p', { class: 'vnote' }, '「どれでも」: その列の値が何であっても、同じ行の他の列がその値なら結果は同じ、という意味。まとめる前の全行と同じ結果になることを検査している。「—」: その入力には無い項目。'));
+      var tn = t.args.map(function (a) { return a[2]; }).concat([t.resultName]).filter(function (n, i, xs) { return n && xs.indexOf(n) === i; });
+      add(aid, defList(P, tn, d.name, '値の型と結果の型の定義'));
+      w.appendChild(aid);
+    }
     return w;
   }
   function fieldsView(P, d) {
@@ -353,6 +359,264 @@
     w.appendChild(h('div', { class: 'db' }, tb));
     w.appendChild(h('div', { class: 'df' }, '型の定義から取り出した項目。矢印や流れは描かない。'));
     return w;
+  }
+
+  /* ---------- mathematical notation ----------
+   * Draws the display model the generator made. Which rule applies, what a symbol means
+   * and what is left in Lean's notation are decided there; here it is only drawn. */
+  var MML = 'http://www.w3.org/1998/Math/MathML';
+  function madd(e, c) {
+    if (c == null || c === false) return;
+    if (Array.isArray(c)) { c.forEach(function (x) { madd(e, x); }); return; }
+    e.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  function mm(tag, cls) {
+    var e = document.createElementNS(MML, tag), i;
+    if (cls) e.setAttribute('class', cls);
+    for (i = 2; i < arguments.length; i++) madd(e, arguments[i]);
+    return e;
+  }
+  function mo(t) { return mm('mo', null, t); }
+  function segText(s) { return (s || []).map(function (x) { return typeof x === 'string' ? x : x[1]; }).join(''); }
+  var BINDER = { all: 1, ex: 1, lam: 1 };
+
+  function formula(P, m, self) {
+    var vars = m.vars, R = P.sym;
+    function rule(id) { return R.get(id) || { prec: 9, sym: id, form: 'call' }; }
+    function prec(n) {
+      if (n.k === 'op') return rule(n.r).prec;
+      if (BINDER[n.k] || n.k === 'app' && n.r === 'ite') return 0;
+      return 9;
+    }
+    function size(n) {
+      var t = 0;
+      if (n.k === 'lean') return segText(n.t).length;
+      if (n.k === 'var') return vars[n.v] ? vars[n.v].n.length : 1;
+      if (typeof n.t === 'string') t += n.t.length;
+      if (BINDER[n.k]) t += 5 + vars[n.v].n.length + segText(vars[n.v].ty).length;
+      if (n.k === 'proj') t += n.f.length + 1; else if (n.f) t += size(n.f);
+      (n.c || []).forEach(function (c) { t += size(c) + 3; });
+      return t;
+    }
+    function v(id) { var x = vars[id], e = mm('mi', 'mv', x ? x.n : '?'); e.setAttribute('data-v', String(id)); return e; }
+    function cst(text, name) { var e = mm('mi', 'mc', text); e.setAttribute('data-c', name); return e; }
+    function par(n, need) { var r = inl(n); return need ? mm('mrow', null, mo('('), r, mo(')')) : r; }
+    function inl(n) {
+      var r, ru, p, a, b;
+      switch (n.k) {
+        case 'var': return n.v == null || !vars[n.v] ? mm('mi', null, '?') : v(n.v);
+        case 'const': return cst(n.t, n.n);
+        case 'num': return mm('mn', null, n.t);
+        case 'str': return mm('ms', null, n.t);
+        case 'lean': return mm('mtext', 'lean', segText(n.t));
+        case 'proj': return mm('mrow', null, par(n.c[0], prec(n.c[0]) < 9), mo('.'), cst(n.f, n.n));
+        case 'all': case 'ex':
+          return mm('mrow', null, mo(rule(n.k).sym), v(n.v), mo(':'), mm('mtext', 'lean', segText(vars[n.v].ty)), mo(','), inl(n.c[0]));
+        case 'lam':
+          return mm('mrow', null, v(n.v), mo(':'), mm('mtext', 'lean', segText(vars[n.v].ty)), mo('↦'), inl(n.c[0]));
+        case 'app':
+          if (n.r === 'ite') return mm('mrow', null, mm('mtext', 'kw', 'if '), inl(n.c[0]), mm('mtext', 'kw', ' then '), inl(n.c[1]), mm('mtext', 'kw', ' else '), inl(n.c[2]));
+          r = mm('mrow', null, par(n.f, prec(n.f) < 9));
+          if (n.c.length) { madd(r, mo('(')); n.c.forEach(function (c, i) { if (i) madd(r, mo(',')); madd(r, inl(c)); }); madd(r, mo(')')); }
+          return r;
+        case 'op':
+          ru = rule(n.r); p = ru.prec;
+          if (ru.form === 'infix' || ru.form === 'infixrev') {
+            a = n.c[ru.form === 'infix' ? 0 : 1]; b = n.c[ru.form === 'infix' ? 1 : 0];
+            return mm('mrow', null, par(a, prec(a) <= p), mo(ru.sym), par(b, prec(b) <= p));
+          }
+          if (ru.form === 'prefix') return mm('mrow', null, mo(ru.sym), par(n.c[0], prec(n.c[0]) < 9));
+          if (ru.form === 'abs') return mm('mrow', null, mo('|'), inl(n.c[0]), mo('|'));
+          r = mm('mrow', null, mo(ru.form === 'list' ? '[' : '('));
+          n.c.forEach(function (c, i) { if (i) madd(r, mo(',')); madd(r, inl(c)); });
+          madd(r, mo(ru.form === 'list' ? ']' : ')'));
+          return r;
+      }
+      return mm('mtext', 'lean', '?');
+    }
+    function line(x) { return h('div', { class: 'fl' }, mm('math', null, x)); }
+    /* Long formulas are laid out in rows. A bracket at the left of a row stands for a pair
+     * of parentheses around that row. */
+    function blk(n, top) {
+      var box, cur, rows, ru, x;
+      if (BINDER[n.k]) {
+        box = h('div', { class: 'fq' }); cur = n;
+        while (BINDER[cur.k]) {
+          x = vars[cur.v];
+          if (cur.k === 'lam') box.appendChild(h('div', { class: 'fb' }, top && m.of === 'body' ? h('span', { class: 'fw' }, '引数 ') : null, mm('math', null, v(cur.v)), ' : ', h('code', null, segs(P, x.ty, self)), top && m.of === 'body' ? null : ' ↦'));
+          else box.appendChild(h('div', { class: 'fb' }, mm('math', null, mo(rule(cur.k).sym), v(cur.v)), ' : ', h('code', null, segs(P, x.ty, self)), ' ,'));
+          cur = cur.c[0];
+          if (top && m.of === 'body' && cur.k !== 'lam') top = false;
+        }
+        box.appendChild(blk(cur));
+        return box;
+      }
+      if (n.k === 'op' && (n.r === 'imp' || n.r === 'and' || n.r === 'or' || n.r === 'iff') && size(n) > 60) {
+        ru = rule(n.r); rows = []; cur = n;
+        if (n.r === 'iff') { rows.push(n.c[0]); cur = n.c[1]; }
+        else while (cur.k === 'op' && cur.r === n.r) { rows.push(cur.c[0]); cur = cur.c[1]; }
+        rows.push(cur);
+        box = h('div', { class: 'fr' });
+        rows.forEach(function (r, i) {
+          box.appendChild(h('div', { class: 'frow' }, h('span', { class: 'fs' }, i ? ru.sym : ''), h('div', { class: prec(r) <= ru.prec ? 'fg' : null }, blk(r))));
+        });
+        return box;
+      }
+      return line(inl(n));
+    }
+    return h('div', { class: 'fm' }, blk(m.m, true));
+  }
+
+  function symTable(P, ids, title) {
+    var rs = ids.map(function (i) { return P.sym.get(i); }).filter(Boolean);
+    if (!rs.length) return null;
+    var lean = rs.some(function (r) { return r.lean; });
+    var tb = h('table', { class: 'dt sy' }, h('tr', null, h('th', null, '記号'), h('th', null, '読み方'), h('th', null, '意味'), lean ? h('th', null, 'Lean の表記') : null));
+    rs.forEach(function (r) {
+      tb.appendChild(h('tr', null, h('td', { class: 'sym' }, r.sym), h('td', null, r.read), h('td', null, r.mean), lean ? h('td', null, r.lean ? h('code', null, r.lean) : '') : null));
+    });
+    return h('div', { class: 'ref' }, h('h4', null, title || 'この式に出てくる記号'), tb,
+      h('p', { class: 'vnote' }, '記号の説明は、変換の規則ごとに決まっている固定の文である。同じ記号でも、型によって規則と説明が分かれる。', link(route('p', P.id, 'symbols'), null, 'すべての記号を見る')));
+  }
+  var BYWORD = { all: '∀（すべての）', ex: '∃（存在する）', lam: '↦（関数の引数）' };
+  function varTable(P, m, self) {
+    if (!m.vars.length) return null;
+    var seen = {}, tb = h('table', { class: 'dt' }, h('tr', null, h('th', null, '変数'), h('th', null, '型'), h('th', null, '導入'), h('th', null, '備考')));
+    m.vars.forEach(function (x) {
+      seen[x.n] = (seen[x.n] || 0) + 1;
+      var notes = [];
+      if (seen[x.n] > 1) notes.push('同じ名前の ' + seen[x.n] + ' つ目（別の変数。範囲が違う）');
+      if (x.bk === 1 || x.bk === 2) notes.push('Lean では暗黙の引数（使うときに書かなくてよい）');
+      if (x.bk === 3) notes.push('型についての前提（インスタンス）');
+      if (x.p) notes.push('命題（その証明を表す変数）');
+      if (!x.used) notes.push('後ろで使われていない');
+      var tr = h('tr', null, h('td', { class: 'sym' }, x.n), h('td', null, h('code', null, segs(P, x.ty, self))),
+        h('td', null, m.of === 'body' && x.by === 'lam' ? '定義の引数または関数の引数' : BYWORD[x.by]), h('td', { class: 'meta' }, notes.join('。')));
+      tr.setAttribute('data-v', String(x.v));
+      tb.appendChild(tr);
+    });
+    return h('div', { class: 'ref' }, h('h4', null, '変数'), tb,
+      h('p', { class: 'vnote' }, '変数が使えるのは、それを導入した記号の後ろ、式の終わりか括弧（行の左の線）が閉じるまでである。行に触れると、式の中のその変数に印が付く。業務上の意味は、書かれていなければ表示しない（型と定義を参照）。'));
+  }
+  /* A referred definition, opened in place. */
+  function defBox(P, name, self) {
+    var e = P.index.get(name);
+    var d = h('details', { class: 'def' }, h('summary', null, h('span', { class: 'meta' }, kindWord(e[3]) + ' '), h('code', null, name))), done = false;
+    d.setAttribute('data-c', name);
+    d.addEventListener('toggle', function () {
+      if (!d.open || done) return; done = true;
+      decl(P, name).then(function (x) {
+        if (!x) { d.appendChild(h('p', { class: 'meta' }, '表示できない。')); return; }
+        d.appendChild(x.doc ? md(P, x.doc) : h('p', null, none('説明は書かれていない')));
+        if (x.pp && x.pp.signature) { d.appendChild(h('div', { class: 'meta' }, x.kind === 'theorem' ? '命題（Lean の表記）' : '引数と結果の型（Lean の表記）')); d.appendChild(h('div', { class: 'sig' }, segs(P, x.pp.signature, name))); }
+        var v = x.views || {};
+        if (v.math && !v.math.none) d.appendChild(lazyView(v.math.of === 'body' ? '定義の内容を数式で見る' : '数式で見る', function () { return mathView(P, x); }));
+        if (v.table && !v.table.none) d.appendChild(tableView(P, x));
+        if (v.fields) d.appendChild(fieldsView(P, x));
+        if (x.kind === 'constructor' && x.parent == null) {
+          var owner = name.split('.').slice(0, -1).join('.');
+          if (P.index.has(owner)) d.appendChild(h('p', { class: 'meta' }, 'これは型 ', h('code', null, owner), ' の値の形の 1 つである。'));
+        }
+        d.appendChild(h('p', { class: 'meta' }, link(declRoute(P, name), null, '原文・完全な形・依存（宣言のページ）')));
+      });
+    });
+    return d;
+  }
+  function defList(P, names, self, title) {
+    var own = [], other = [];
+    names.forEach(function (n) {
+      var e = P.index.get(n);
+      if (n === self || !e) return;
+      if (e[2] === 0) own.push(n); else other.push(n);
+    });
+    if (!own.length && !other.length) return null;
+    var w = h('div', { class: 'ref' }, h('h4', null, title || '参照している定義'));
+    if (own.length) w.appendChild(h('div', { class: 'defs' }, own.map(function (n) { return defBox(P, n, self); })));
+    if (other.length) w.appendChild(h('p', { class: 'vnote' }, 'ライブラリ（Lean 本体など）と自動生成の宣言: ', other.map(function (n, i) { return [i ? '、' : '', h('code', null, link(declRoute(P, n), null, n))]; })));
+    return w;
+  }
+  function mathView(P, d) {
+    var m = d.views && d.views.math, w = h('div', { class: 'mth' });
+    if (!m) return null;
+    if (m.none) {
+      w.appendChild(h('p', { class: 'meta' }, '数学記法では表示していない（表示モデルから元の項を組み立て直す照合に通らなかった）。Lean の形式命題を参照。'));
+      return w;
+    }
+    w.appendChild(formula(P, m, d.name));
+    var lean = m.rules.indexOf('lean') >= 0;
+    w.appendChild(h('p', { class: 'vnote' }, 'Lean の項から、決まった規則で作った表示。' + (lean ? '等幅の文字の部分は、数学記法にしていない Lean の表記である。' : '') +
+      (m.hidden ? ' Lean が自動で補う引数 ' + m.hidden + ' 個は表示していない（省略のない形は宣言のページにある）。' : '') +
+      ' 生成時に、この表示のもとになるモデルから元の項を組み立て直し、一致することを確かめている。記号の説明文が適切か、画面の描画が正しいかは、その照合の対象ではない。'));
+    add(w, symTable(P, m.rules));
+    add(w, varTable(P, m, d.name));
+    add(w, defList(P, m.consts, d.name));
+    function mark(id, on) {
+      Array.prototype.forEach.call(w.querySelectorAll('[data-v]'), function (e) { if (e.getAttribute('data-v') === id) e.classList.toggle('hl', on); });
+    }
+    w.addEventListener('mouseover', function (ev) { var t = ev.target.closest ? ev.target.closest('[data-v]') : null; if (t && w.contains(t)) mark(t.getAttribute('data-v'), true); });
+    w.addEventListener('mouseout', function (ev) { var t = ev.target.closest ? ev.target.closest('[data-v]') : null; if (t && w.contains(t)) mark(t.getAttribute('data-v'), false); });
+    w.addEventListener('click', function (ev) {
+      var t = ev.target.closest ? ev.target.closest('[data-c]') : null;
+      if (!t || t.tagName.toLowerCase() === 'details' || !w.contains(t)) return;
+      var name = t.getAttribute('data-c');
+      Array.prototype.some.call(w.querySelectorAll('details.def'), function (x) {
+        if (x.getAttribute('data-c') !== name) return false;
+        x.open = true; x.scrollIntoView({ block: 'nearest' }); return true;
+      });
+    });
+    return w;
+  }
+  /* Tables and data structures of the definitions a declaration itself refers to. */
+  function refViews(P, d) {
+    var out = [], seen = {};
+    (d.references || []).forEach(function (r) {
+      var e = P.index.get(r[0]);
+      if (!e || e[2] !== 0 || seen[r[0]] || !(e[4] & 6)) return;
+      seen[r[0]] = 1;
+      out.push(lazyView((e[4] & 2 ? '表: ' : 'データ構造: ') + r[0], function () {
+        return decl(P, r[0]).then(function (x) {
+          var w = h('div');
+          if (x.doc) w.appendChild(md(P, x.doc.split('\n\n')[0]));
+          if (x.views.table && !x.views.table.none) w.appendChild(tableView(P, x));
+          if (x.views.fields) w.appendChild(fieldsView(P, x));
+          return w;
+        });
+      }));
+    });
+    return out;
+  }
+  /* A formal proposition under a condition: closed at first; formula, references, figures
+   * and Lean's notation inside. */
+  function stmtBox(P, d) {
+    var box = h('details', { class: 'stmt' }, h('summary', null, h('span', { class: 'meta' }, '形式命題（' + kindWord(d.kind) + '） '), h('code', null, d.name),
+      P.declMark && P.declMark.get(d.name) ? h('span', { class: 'chg' }, MARK[P.declMark.get(d.name)]) : null)), done = false;
+    box.addEventListener('toggle', function () {
+      if (!box.open || done) return; done = true;
+      var mv = mathView(P, d);
+      box.appendChild(h('h4', { class: 'sh' }, '数式'));
+      box.appendChild(mv || h('p', { class: 'meta' }, 'この宣言には数式の表示が無い（命題ではない）。'));
+      var figs = [];
+      if (d.views && d.views.tree) figs.push(lazyView('条件の構造', function () { return treeView(P, d.views.tree, d.name); }));
+      figs = figs.concat(refViews(P, d));
+      if (figs.length) { box.appendChild(h('h4', { class: 'sh' }, '図表')); figs.forEach(function (f) { box.appendChild(f); }); }
+      box.appendChild(h('h4', { class: 'sh' }, 'Lean の形式命題'));
+      box.appendChild(propBox(P, d, { bare: true }));
+      box.appendChild(h('p', { class: 'meta' }, link(declRoute(P, d.name), null, '原文・証明・完全な形・依存関係（宣言のページ）')));
+    });
+    return box;
+  }
+  /* What the catalog data says about a requirement; nothing is rated. */
+  function factsOf(P, r) {
+    var it = r.item, direct = {}, f = { conds: it.parts.length, withStmt: 0, without: [], direct: 0, thm: 0, all: 0 };
+    it.parts.forEach(function (p, i) { if (p.statements.length) f.withStmt++; else f.without.push(i + 1); p.statements.forEach(function (s) { direct[s] = 1; }); });
+    r.statements.forEach(function (s) {
+      f.all++;
+      if (direct[s.digest]) f.direct++;
+      var e = s.name && P.index.get(s.name);
+      if (e && e[3] === 'theorem') f.thm++;
+    });
+    f.support = f.all - f.direct;
+    return f;
   }
 
   /* ---------- text difference ---------- */
@@ -456,9 +720,9 @@
       });
       s.appendChild(sub);
     }
-    s.appendChild(item(route('p', P.id, 'reqs'), '要件', 'reqs', P.items.length));
-    var sub2 = h('div', { class: 'sub' });
-    P.cat.project.groups.forEach(function (g) {
+    s.appendChild(item(route('p', P.id, 'reqs'), '要件', 'reqs', P.reqs.length));
+    var sub2 = h('div', { class: 'sub' }), prim = P.cat.project.groups.filter(function (g) { return !P.supp[g[0]]; });
+    if (prim.length > 1) prim.forEach(function (g) {
       var n = P.items.filter(function (r) { return r.item.group === g[0]; }).length;
       sub2.appendChild(item(route('p', P.id, 'reqs', g[0]), g[1], 'reqs:' + g[0], n));
     });
@@ -469,7 +733,17 @@
       s.appendChild(item(route('p', P.id, 'diff'), '比較対象との差分', 'diff'));
     }
     s.appendChild(h('hr'));
+    s.appendChild(item(route('p', P.id, 'symbols'), '記号の読み方', 'symbols'));
     s.appendChild(item(route('p', P.id, 'ref'), '定義と定理（技術資料）', 'ref'));
+    var supp = P.cat.project.groups.filter(function (g) { return P.supp[g[0]]; });
+    if (supp.length) {
+      s.appendChild(h('div', { class: 'sh2' }, '開発管理情報（要件ではない）'));
+      var sub3 = h('div', { class: 'sub' });
+      supp.forEach(function (g) {
+        sub3.appendChild(item(route('p', P.id, 'reqs', g[0]), g[1], 'reqs:' + g[0], P.items.filter(function (r) { return r.item.group === g[0]; }).length));
+      });
+      s.appendChild(sub3);
+    }
     s.appendChild(item(route('p', P.id, 'about'), 'このカタログの読み方', 'about'));
     return s;
   }
@@ -529,20 +803,18 @@
         return h('li', null, (PROBLEM[p.kind] || p.kind) + ': ' + [p.goal, p.parent, p.target, p.id, p.ref && p.ref.join(' ')].filter(Boolean).join(' / '));
       })));
     }
-    var reqs = c.unlinked.filter(function (k) { return k[0] === (c.project.groups[0] || [''])[0]; });
-    var other = c.unlinked.length - reqs.length;
+    var reqs = c.unlinked.filter(function (k) { return !P.supp[k[0]]; });
     if (c.goals.length) {
-      out.push(h('h3', null, '目的に結びついていない要件'));
-      if (!c.unlinked.length) out.push(h('p', null, none('なし')));
-      else {
-        out.push(h('div', null, reqs.map(function (k) { var r = P.byKey.get(k.join('\u0000')); return r ? reqRow(P, r) : null; })));
-        if (other) out.push(h('p', { class: 'meta' }, 'ほかに、' + c.project.groups.slice(1).map(function (g) { return g[1]; }).join('、') + ' の ' + other + ' 件は、どの目標からも挙げられていない。'));
-      }
-      out.push(h('h3', null, '要件が挙がっていない目標'));
-      out.push(c.bareGoals.length ? h('ul', { class: 'plain' }, c.bareGoals.map(function (id) { var g = P.goals.get(id); return h('li', null, link(route('p', P.id, 'goal', g.parent || id), null, id + ' ' + (g ? g.title : ''))); })) : h('p', null, none('なし')));
+      out.push(h('h3', null, '目的に結びついていない要件 ' + reqs.length + ' 件'));
+      if (!reqs.length) out.push(h('p', null, none('なし')));
+      else out.push(h('div', null, reqs.map(function (k) { var r = P.byKey.get(k.join('\u0000')); return r ? reqRow(P, r) : null; })));
+      out.push(h('h3', null, '要件が挙がっていない目標・手段 ' + c.bareGoals.length + ' 件'));
+      out.push(c.bareGoals.length ? h('ul', { class: 'plain' }, c.bareGoals.map(function (id) { var g = P.goals.get(id); return h('li', { class: 'state w' }, link(route('p', P.id, 'goal', g.parent || id), null, id + ' ' + (g ? g.title : ''))); })) : h('p', null, none('なし')));
     }
     return out;
   }
+  var DIAG = { 'source-unconfirmed': '表示している原文が、コンパイルされたものと同じであることを確認できなかった（原文を編集した後に再コンパイルしていない場合など）。命題・型・定義の内容はコンパイル済みの環境から取り出しているので変わらないが、このモジュールの「原文」と説明文の表示は、環境と食い違っている可能性がある',
+    'source-missing': '原文のファイルが無い。原文は表示できない' };
   function vHome(P) {
     var c = P.cat, page = [h('h1', null, c.project.title), h('p', { class: 'lead' }, c.project.about || none())];
     var roots = c.goals.filter(function (g) { return g.parent === ''; });
@@ -552,30 +824,60 @@
       page.push(goalGrid(P, r.id));
     });
     page.push(h('div', { class: 'facts' },
-      c.project.groups.map(function (g) { return h('div', null, h('b', null, P.items.filter(function (r) { return r.item.group === g[0]; }).length), h('span', null, g[1])); }),
+      h('div', null, h('b', null, P.reqs.length), h('span', null, '要件')),
+      c.goals.length ? h('div', null, h('b', null, c.bareGoals.length), h('span', null, '要件が挙がっていない目標・手段')) : null,
+      c.goals.length ? h('div', null, h('b', null, c.unlinked.filter(function (k) { return !P.supp[k[0]]; }).length), h('span', null, '目的に結びついていない要件')) : null,
       c.targets.length ? h('div', null, h('b', null, c.targets.length), h('span', null, '検証対象')) : null));
-    page.push(h('p', { class: 'note' }, '件数は、書かれている要件の数である。目標に要件が挙がっていること、命題が証明されていることは、目標の達成も、要件に不足が無いことも意味しない。それは読む人が判断する。'));
+    page.push(h('p', { class: 'note' }, '件数は、書かれているものの数である。目標に要件が挙がっていること、命題が証明されていることは、目標の達成も、要件に不足が無いことも意味しない。それは読む人が判断する。'));
+    if (c.goals.length) page.push(h('p', null, link(route('p', P.id, 'goals'), null, '目的から要件までの全体を見る')));
+    var sp = c.project.groups.filter(function (g) { return P.supp[g[0]]; });
+    if (sp.length) page.push(h('p', { class: 'meta' }, '要件とは別に、開発管理情報が収録されている（要件の数には含めていない）: ', sp.map(function (g, i) {
+      return [i ? '、' : '', link(route('p', P.id, 'reqs', g[0]), null, g[1] + ' ' + P.items.filter(function (r) { return r.item.group === g[0]; }).length + ' 件')]; })));
     if (P.diff) page.push(h('p', null, link(route('p', P.id, 'diff'), null, '比較対象との差分を見る')));
     page = page.concat(structureNotes(P));
     if (c.diagnostics.length) {
       page.push(h('h3', null, '表示できなかったもの・確認できなかったもの'));
-      page.push(h('ul', { class: 'plain' }, c.diagnostics.map(function (d) { return h('li', null, [d.kind, d.what, d.subject, d.name, d.detail].filter(Boolean).join(' / ')); })));
+      page.push(h('ul', { class: 'plain' }, c.diagnostics.map(function (d) { var w = DIAG[d.what] || DIAG[d.kind]; return h('li', null, w ? [h('b', null, d.subject || d.name || ''), ' ' + w + '。', h('div', { class: 'meta' }, [d.what, d.detail].filter(Boolean).join(' / '))] : [d.kind, d.what, d.subject, d.name, d.detail].filter(Boolean).join(' / ')); })));
     }
     frame(P, 'home', page);
   }
+  var GKIND = { purpose: '目的', goal: '目標', means: '手段' };
   function vGoals(P, gid) {
     var top = gid ? P.goals.get(gid) : null;
     if (gid && !top) return vError(P, '目標 ' + gid + ' はこのプロジェクトに無い。');
     var page = [];
     if (!top) {
-      page.push(crumb(P, '目的と目標'), h('h1', null, '目的と目標'));
-      page.push(h('p', { class: 'lead' }, '目的から目標、要件へとたどる。「〜のために」の関係であり、定義の依存関係やデータの流れではない。'));
-      P.cat.goals.filter(function (g) { return g.parent === ''; }).forEach(function (r) {
-        page.push(h('div', { class: 'purpose' }, h('div', { class: 't' }, r.title), r.about ? h('p', null, r.about) : null));
-        page.push(goalGrid(P, r.id));
+      page.push(crumb(P, '目的と目標'), h('h1', null, '目的から要件まで'));
+      page.push(h('p', { class: 'lead' }, '目的（何のために）→ 目標（どういう状態にしたいか）→ 手段（どう実現するか）→ 要件（何を求めるか）の全体。「〜のために」の関係であり、定義の依存関係やデータの流れではない。'));
+      page.push(h('p', { class: 'note' }, '要件が挙がっていることは、目標が達成されていることも、要件が足りていることも意味しない。ここでは達成の度合いを計算しない。足りない要件・不要な要件が無いかは、読む人が判断する。'));
+      var refs = {};
+      P.cat.goals.forEach(function (g) { (P.goalItems.get(g.id) || []).forEach(function (k) { var q = k.join('\u0000'); (refs[q] = refs[q] || []).push(g.id); }); });
+      var holder = h('div', { class: 'gt' });
+      var bar = h('div', { class: 'dbar' });
+      [['すべて開く', true], ['すべて閉じる', false]].forEach(function (b) {
+        var bt = h('button', { type: 'button' }, b[0]);
+        bt.addEventListener('click', function () { Array.prototype.forEach.call(holder.querySelectorAll('details'), function (d) { d.open = b[1]; }); });
+        bar.appendChild(bt);
       });
+      page.push(bar);
+      var gnode = function (g, depth) {
+        var kids = goalChildren(P, g.id), rs = goalReqs(P, g.id), bare = !kids.length && !rs.length;
+        var d = h('details', { class: 'gn' + (bare ? ' bare' : ''), open: depth < 2 },
+          h('summary', null, h('span', { class: 'gk' }, GKIND[g.kind] || '（種別なし）'), h('span', { class: 'gi' }, g.id), h('span', { class: 'gtt' }, g.title),
+            bare ? h('span', { class: 'state w' }, '要件が挙がっていない') : h('span', { class: 'meta' }, '要件 ' + reqCountUnder(P, g.id) + ' 件')));
+        if (g.about) d.appendChild(h('p', { class: 'meta' }, g.about));
+        rs.forEach(function (r) {
+          d.appendChild(reqRow(P, r));
+          var o = (refs[keyOf(r.item)] || []).filter(function (x) { return x !== g.id; });
+          if (o.length) d.appendChild(h('div', { class: 'meta also' }, 'この要件は ' + o.join('、') + ' にも挙がっている'));
+        });
+        kids.forEach(function (k) { d.appendChild(gnode(k, depth + 1)); });
+        return d;
+      };
+      P.cat.goals.filter(function (g) { return g.parent === ''; }).forEach(function (r) { holder.appendChild(gnode(r, 0)); });
+      page.push(holder);
       page = page.concat(structureNotes(P));
-      return frame(P, 'goals', page);
+      return frame(P, 'goals', page, true);
     }
     var parent = P.goals.get(top.parent);
     page.push(crumb(P, link(route('p', P.id, 'goals'), null, '目的と目標'), parent && parent.parent !== '' ? link(route('p', P.id, 'goal', parent.id), null, parent.id) : null, top.id));
@@ -608,32 +910,28 @@
       page.push(h('div', { class: 'dbar' }, link(route.apply(null, base), null, onlyChanged ? 'すべて表示' : null),
         link(route.apply(null, base.concat(['changed'])), null, onlyChanged ? null : '差分のあるものだけ表示')));
     }
-    var names = [];
-    P.items.forEach(function (r) { r.item.attributes.forEach(function (a) { if (names.indexOf(a[0]) < 0) names.push(a[0]); }); });
-    return Promise.all(names.map(function (n) { return label(P, n); })).then(function (heads) {
-      var vals = [];
-      P.items.forEach(function (r) { r.item.attributes.forEach(function (a) { if (vals.indexOf(a[1]) < 0) vals.push(a[1]); }); });
-      return Promise.all(vals.map(function (n) { return label(P, n); })).then(function (vl) {
-        var vmap = {}; vals.forEach(function (v, i) { vmap[v] = vl[i]; });
-        groups.forEach(function (g) {
-          var rows = P.items.filter(function (r) { return r.item.group === g[0] && (!onlyChanged || P.mark.get(keyOf(r.item))); });
-          if (!group) page.push(h('h2', null, g[1]));
-          if (!rows.length) { page.push(h('p', null, none(onlyChanged ? '差分のある要件はない' : 'なし'))); return; }
-          var tb = h('table', { class: 't' }, h('tr', null, h('th', null, '識別子'), h('th', null, '要件'), heads.map(function (x) { return h('th', null, x); }), P.diff ? h('th', null, '差分') : null));
-          var lastT = null, lastC = null;
-          rows.forEach(function (r) {
-            var it = r.item;
-            if (it.target !== lastT && it.target !== '') { lastT = it.target; lastC = null; tb.appendChild(h('tr', { class: 'catrow' }, h('td', { colspan: 3 + heads.length }, '検証対象 ' + it.target))); }
-            if (it.category !== lastC && it.category !== '') { lastC = it.category; tb.appendChild(h('tr', { class: 'catrow' }, h('td', { colspan: 3 + heads.length }, it.category))); }
-            tb.appendChild(h('tr', null, h('td', { class: 'id' }, link(itemRoute(P, it), null, it.id)), h('td', null, link(itemRoute(P, it), null, it.title || '（題名なし）')),
-              names.map(function (n) { var a = it.attributes.filter(function (x) { return x[0] === n; })[0]; return h('td', { class: 'meta' }, a ? vmap[a[1]] : ''); }),
-              P.diff ? h('td', null, markSpan(P.mark.get(keyOf(it)))) : null));
-          });
-          page.push(tb);
-        });
-        frame(P, group ? 'reqs:' + group : 'reqs', page, true);
+    if (!group) groups = groups.filter(function (g) { return !P.supp[g[0]]; });
+    if (group && P.supp[group]) page.push(h('p', { class: 'note' }, 'ここにあるのは現行の要件ではなく、開発の過程の記録（開発管理情報）である。要件の数には含めていない。'));
+    groups.forEach(function (g) {
+      var rows = P.items.filter(function (r) { return r.item.group === g[0] && (!onlyChanged || P.mark.get(keyOf(r.item))); });
+      if (!group && groups.length > 1) page.push(h('h2', null, g[1]));
+      if (!rows.length) { page.push(h('p', null, none(onlyChanged ? '差分のある要件はない' : 'なし'))); return; }
+      var tb = h('table', { class: 't' }, h('tr', null, h('th', null, '識別子'), h('th', null, P.supp[g[0]] ? '項目' : '要件'), h('th', null, '条件'), h('th', null, '形式命題のある条件'), h('th', null, '形式命題（直接／補助・関連）'), P.diff ? h('th', null, '差分') : null));
+      var lastT = null, lastC = null;
+      rows.forEach(function (r) {
+        var it = r.item, f = factsOf(P, r);
+        if (it.target !== lastT && it.target !== '') { lastT = it.target; lastC = null; tb.appendChild(h('tr', { class: 'catrow' }, h('td', { colspan: 6 }, '検証対象 ' + it.target))); }
+        if (it.category !== lastC && it.category !== '') { lastC = it.category; tb.appendChild(h('tr', { class: 'catrow' }, h('td', { colspan: 6 }, it.category))); }
+        tb.appendChild(h('tr', null, h('td', { class: 'id' }, link(itemRoute(P, it), null, it.id)), h('td', null, link(itemRoute(P, it), null, it.title || '（題名なし）')),
+          h('td', { class: f.conds ? 'meta' : 'state w' }, f.conds ? f.conds + ' 件' : '書かれていない'),
+          h('td', { class: f.without.length ? 'state w' : 'meta' }, f.conds ? f.withStmt + ' 件' + (f.without.length ? '（無い条件 ' + f.without.length + '）' : '') : '—'),
+          h('td', { class: 'meta' }, f.direct + ' ／ ' + f.support),
+          P.diff ? h('td', null, markSpan(P.mark.get(keyOf(it)))) : null));
       });
+      page.push(tb);
     });
+    page.push(h('p', { class: 'meta' }, '列は書かれているものの数で、評価ではない。「形式命題のある条件」は、条件に直接対応する命題が挙げられている条件の数。命題が挙げられていることは、それが条件を正しく表していることを意味しない。'));
+    frame(P, group ? 'reqs:' + group : 'reqs', page, true);
   }
   function vTargets(P) {
     var page = [crumb(P, '検証対象'), h('h1', null, '検証対象'), h('p', { class: 'lead' }, '要件が何についてのものか。最終的なテーブルやビューごとに要件を並べる。')];
@@ -662,6 +960,7 @@
       var decls = {}; res[0].forEach(function (d) { if (d) decls[d.name] = d; });
       var page = [crumb(P, link(route('p', P.id, 'reqs', it.group), null, P.groupTitle.get(it.group) || it.group), it.category || null, it.id)];
       page.push(h('h1', null, h('span', { class: 'meta' }, it.id + '　'), it.title || none('題名が書かれていない')));
+      if (P.supp[it.group]) page.push(h('p', { class: 'note' }, 'これは現行の要件ではなく、開発の過程の記録（' + (P.groupTitle.get(it.group) || it.group) + '）である。'));
       if (mark) {
         page.push(h('div', { class: 'tabs' }, link(itemRoute(P, it), mode ? null : 'on', '要件'), link(itemRoute(P, it) + '/diff', mode ? 'on' : null, '差分（' + MARK[mark] + '）')));
         if (mode) { page.push(reqDiff(P, r, decls)); return frame(P, 'reqs:' + it.group, page, true); }
@@ -675,15 +974,17 @@
       body.appendChild(it.subject ? h('p', null, it.subject) : h('p', null, none()));
       if (it.target) body.appendChild(h('p', null, '検証対象: ', h('code', null, it.target)));
       body.appendChild(sec(4, '満たすべき条件'));
-      body.appendChild(h('p', { class: 'meta' }, '要件として述べられている条件と、それを表す Lean の命題。条件が書かれていることは、それが成り立つと確かめられたことではない（→ 検証結果）。説明文は著者が書いたもので、命題と同じ意味かどうかは機械的には確かめていない。'));
+      body.appendChild(h('p', { class: 'meta' }, 'まず、文で書かれた条件を読む。各条件の下の「形式命題」を開くと、数式、記号の読み方、変数と定義、図表、Lean の表記を、このページの中で確認できる。'));
+      body.appendChild(h('p', { class: 'meta' }, '文は著者が書いたもので、形式命題と同じ意味であることは機械的には確かめていない。条件が書かれていることは、それが成り立つと確かめられたことではない（→ 検証結果）。'));
       var direct = {};
-      if (!it.parts.length) body.appendChild(h('p', { class: 'note' }, 'この要件は、要件を直接述べる命題と補助的な定理とを区別して書かれていない。挙げられている命題は「技術的詳細」にある。'));
+      if (!it.parts.length) body.appendChild(h('p', { class: 'state w' }, '満たすべき条件は書かれていない（要件を直接述べる命題と補助的な定理とを区別して書かれていない）。挙げられている命題は「技術的詳細」にある。'));
       it.parts.forEach(function (p, i) {
         var g = h('div', { class: 'g' }, h('div', { class: 'no' }, i + 1), h('h3', null, p.title), p.about ? h('p', { class: 'say' }, p.about) : null);
+        if (!p.statements.length) g.appendChild(h('p', { class: 'state w' }, 'この条件に直接対応する形式命題は挙げられていない（形式化されていない、または対応が書かれていない）。'));
         p.statements.forEach(function (dg) {
           var s = stmtName[dg];
           direct[dg] = 1;
-          if (s && s.name && decls[s.name]) g.appendChild(propBox(P, decls[s.name]));
+          if (s && s.name && decls[s.name]) g.appendChild(stmtBox(P, decls[s.name]));
           else g.appendChild(h('p', { class: 'state w' }, '命題を表示できない（カタログに無い）: ' + (s && s.name || dg)));
         });
         body.appendChild(g);
@@ -704,21 +1005,30 @@
         body.appendChild(p);
       });
       body.appendChild(sec(7, '検証結果'));
-      var thm = all.filter(function (n) { return decls[n] && decls[n].kind === 'theorem'; }).length;
-      body.appendChild(h('ul', { class: 'plain' },
-        h('li', null, 'この要件が挙げる命題 ' + all.length + ' 件のうち ' + thm + ' 件は、Lean の環境にある定理である（コンパイルの際に Lean が証明を検査している）。' + (all.length - thm ? '残り ' + (all.length - thm) + ' 件は定理ではない。' : '')),
-        h('li', null, '保管された検証報告（実装に対する証明結果、データ検査の結果）: このカタログには読み込まれていない（未実施として扱う）。'),
-        r.statements.some(function (s) { return !s.available; }) ? h('li', { class: 'state w' }, '一部の命題はカタログに無く、表示できない。') : null));
-      body.appendChild(h('p', { class: 'meta' }, '定理であることは、その命題が形式仕様の定義から導かれることを意味する。命題が要件を正しく表していること、要件が妥当であることは意味しない。'));
+      var f = factsOf(P, r), ax = [];
+      all.forEach(function (n) { if (decls[n]) decls[n].axioms.forEach(function (a) { if (ax.indexOf(a) < 0) ax.push(a); }); });
+      var yes = function (x) { return x ? '書かれている' : '書かれていない'; };
+      var fk = h('dl', { class: 'kv facts2' });
+      add(fk, [h('dt', null, '要件の記述'), h('dd', null, '題名: ' + yes(it.title) + '　目的: ' + yes(it.purpose) + '　対象: ' + yes(it.subject))]);
+      add(fk, [h('dt', null, '満たすべき条件'), h('dd', null, f.conds ? f.conds + ' 件が書かれている' : '書かれていない')]);
+      add(fk, [h('dt', null, '条件に直接対応する形式命題'), h('dd', { class: f.without.length ? 'state w' : null }, f.conds ? f.withStmt + ' 件の条件に挙げられている（命題 ' + f.direct + ' 件）' + (f.without.length ? '。挙げられていない条件: ' + f.without.join('、') + ' 番' : '') : '—')]);
+      add(fk, [h('dt', null, '補助的な定理・関連する定理'), h('dd', null, f.support + ' 件が挙げられている')]);
+      add(fk, [h('dt', null, '形式仕様の中で証明された定理'), h('dd', null, '挙げられている命題 ' + f.all + ' 件のうち ' + f.thm + ' 件は定理で、コンパイルの際に Lean が証明を検査している' + (f.all - f.thm ? '。残り ' + (f.all - f.thm) + ' 件は定理ではない' : '') + '。依存する公理: ' + (ax.length ? ax.join('、') : 'なし'))]);
+      add(fk, [h('dt', null, '製品の実装についての形式証明'), h('dd', null, '検証結果未提供')]);
+      add(fk, [h('dt', null, '実データの前提検査の結果'), h('dd', null, '検証結果未提供')]);
+      body.appendChild(fk);
+      body.appendChild(h('p', { class: 'meta' }, 'ここにあるのは、形式仕様とこのカタログのデータから確かめられる事実だけである。定理であることは、その命題が形式仕様の定義から導かれることを意味する。命題が要件を正しく表していること、要件が妥当であること、形式化が十分であることは意味せず、ここでは採点しない。'));
+      body.appendChild(h('p', { class: 'meta' }, '「検証結果未提供」は、このカタログに検証報告が与えられていないことを示す。検証が行われていないことを示すものではない。'));
+      if (r.statements.some(function (s) { return !s.available; })) body.appendChild(h('p', { class: 'state w' }, '一部の命題はカタログに無く、表示できない。'));
       body.appendChild(sec(8, '技術的詳細'));
       var sup = r.statements.filter(function (s) { return !direct[s.digest]; });
       var d1 = h('details', { class: 'tech' }, h('summary', null, (it.parts.length ? '補助的な定理・関連する定理 ' : '挙げられている命題 ') + sup.length + ' 件'));
       sup.forEach(function (s) {
-        if (s.name && decls[s.name]) d1.appendChild(propBox(P, decls[s.name], { bare: false }));
+        if (s.name && decls[s.name]) d1.appendChild(stmtBox(P, decls[s.name]));
         else d1.appendChild(h('p', { class: 'state w' }, '表示できない: ' + (s.name || s.digest)));
       });
       body.appendChild(d1);
-      var d2 = h('details', { class: 'tech' }, h('summary', null, '属性と識別子'));
+      var d2 = h('details', { class: 'tech' }, h('summary', null, '著者が付けた属性と、命題の識別子'));
       var kv = h('dl', { class: 'kv' });
       res[1].forEach(function (a) { add(kv, [h('dt', null, a[0]), h('dd', null, a[1])]); });
       r.statements.forEach(function (s) { add(kv, [h('dt', null, s.name ? short(s.name) : '命題'), h('dd', null, h('code', null, s.digest))]); });
@@ -879,6 +1189,7 @@
       else page.push(h('p', { class: 'meta' }, '簡潔な表記は無い（原文と完全な形を参照）。'));
       if (d.kind === 'theorem' && d.pp && d.pp.statement) page.push(propBox(P, d, { bare: true }));
       var v = d.views;
+      if (v && v.math) { page.push(h('h2', null, v.math.of === 'body' ? '数式（定義の内容）' : '数式')); page.push(mathView(P, d)); }
       if (v && (v.tree || v.fields || v.table)) {
         page.push(h('h2', null, '図表（この宣言から機械的に取り出したもの）'));
         if (v.tree) { page.push(h('h3', null, v.tree.of === 'body' ? '条件の構造（定義の本体）' : '条件の構造')); page.push(treeView(P, v.tree, name)); }
@@ -892,6 +1203,8 @@
         declDiff(P, name).then(function (x) { holder.appendChild(x); });
       } else if (m === 'added') page.push(h('p', null, markSpan('added'), ' 比較対象には無い宣言。'));
       page.push(h('h2', null, '原文'));
+      if (mod && P.cat.diagnostics.some(function (x) { return x.what === 'source-unconfirmed' && x.subject === mod.name; }))
+        page.push(h('p', { class: 'state w' }, 'このモジュールの原文は、コンパイルされたものと同じであることを確認できていない。下の原文と説明文は、上の命題・型（コンパイル済みの環境から取り出したもの）と食い違っている可能性がある。'));
       page.push(d.source != null ? h('pre', { class: 'src' }, d.source) : h('p', null, none('原文は無い（自動で作られた宣言、またはライブラリ）')));
       page.push(h('h2', null, '技術的詳細'));
       var kv = h('dl', { class: 'kv' }, h('dt', null, '内容の識別子'), h('dd', null, h('code', null, d.digest)),
@@ -954,6 +1267,8 @@
     sec('何が表示されているか', ['要件の正本は Lean の形式仕様だけである。このカタログは、その仕様に書かれていることを、推測を加えずに並べ直して表示する。題名・目的・対象・適用範囲などの文は仕様の著者が Lean の中に書いたもので、命題と同じ意味であることは機械的には確かめていない。書かれていない項目は「書かれていない」と表示する。']);
     sec('読む人が判断すること', ['要件が業務の目的に合っているか。足りない要件、不要な要件、互いに矛盾する要件が無いか。命題が意図を表しているか。前提と適用範囲が妥当か。これらは証明では決まらず、このカタログも判定しない。']);
     sec('言葉の使い分け', ['「満たすべき条件」は、要件として述べられている条件である。述べられていることと、成り立つと確かめられたことは別で、後者は「検証結果」にだけ書く。定理であることは、命題が形式仕様の定義から導かれることを意味し、要件が妥当であることは意味しない。']);
+    sec('要件から証明まで', ['目的（何のために）、目標（どういう状態にしたいか）、手段（どう実現するか）、要件（何を求めるか）、条件（具体的に何が成り立たなければならないか）、形式命題（条件を厳密に書いたもの）、証明（実装が形式命題を満たす証拠）の順にたどる。目的・目標・要件・条件が妥当かは人が判断する。条件を形式命題に書き直す作業は AI が行える。その書き直しが忠実かは、作成者とは別の AI のレビューと人の確認によるもので、数学的に保証されるものではない。実装が形式命題を満たすことは、機械による証明で確かめる。']);
+    sec('数式と記号', ['形式命題は、Lean の項から決まった規則で数学記法にして表示する。規則が無い部分は Lean の表記のまま（等幅の文字）で残し、似た記号に置き換えたり省いたりしない。数式の下に、その式に出てくる記号の読み方と意味、変数の型と範囲、参照している定義がある。定義はその場で開ける。', '生成時に、表示のもとになるモデルから元の項を組み立て直して、一致することを確かめている。この照合は、記号の説明文が適切であること、ブラウザが正しく描画することまでは確かめない。']);
     sec('図表', ['条件の構造・表・データ構造は、Lean の宣言から機械的に取り出した表示で、仕様の代わりではない。条件の「かつ」「または」は組合せであり、順序や手順を表さない。表は、有限個の入力すべてについて Lean の定義を評価したもので、入力の網羅と各行の値は生成時に Lean のカーネルが検査している。表にできない定義は、その理由を宣言のページに示す。']);
     sec('差分', ['比較対象が指定されている場合だけ表示する。書かれたものと構造の違い、参照関係から見た影響の可能性を示す。意味が変わったか、同じままかは示さない。']);
     page.push(h('h2', null, 'このデータについて'));
@@ -962,6 +1277,20 @@
     add(kv, [h('dt', null, '表示の形'), h('dd', null, embedded ? '単一の HTML ファイル（データを内蔵）' : '静的サイト（データを必要に応じて読み込む）')]);
     page.push(kv);
     frame(P, 'about', page);
+  }
+  function vSymbols(P) {
+    var page = [crumb(P, '記号の読み方'), h('h1', null, '記号の読み方'), h('p', { class: 'lead' }, 'このカタログの数式に出てくる記号の一覧。記号 1 つが変換の規則 1 つに対応し、説明は規則ごとに決まっている。同じ記号でも、型が違えば規則が違い、意味も違う。')];
+    var groups = [];
+    P.sym.forEach(function (r) { if (groups.indexOf(r.group) < 0) groups.push(r.group); });
+    if (!groups.length) page.push(h('p', null, none('このカタログには記号の一覧が無い')));
+    groups.forEach(function (g) {
+      page.push(h('h2', null, g));
+      var tb = h('table', { class: 'dt sy' }, h('tr', null, h('th', null, '記号'), h('th', null, '読み方'), h('th', null, '意味'), h('th', null, 'Lean の表記')));
+      P.sym.forEach(function (r) { if (r.group === g) tb.appendChild(h('tr', null, h('td', { class: 'sym' }, r.sym), h('td', null, r.read), h('td', null, r.mean), h('td', null, r.lean ? h('code', null, r.lean) : ''))); });
+      page.push(tb);
+    });
+    page.push(h('p', { class: 'meta' }, '括弧: 演算の結びつきがあいまいになりうるところには、必ず括弧を付けて表示する（たとえば ∧ と ∨ が混ざるとき）。行に分けて表示するときは、行の左の線が 1 組の括弧を表す。数は、型が自然数か整数のときだけ数字で表示する。'));
+    frame(P, 'symbols', page, true);
   }
   function vError(P, msg) {
     frame(P, null, h('div', { class: 'err' }, h('h1', null, '表示できません'), h('p', null, msg), h('p', null, P ? link(route('p', P.id), null, P.cat.project.title + ' の概要へ') : link(route(), null, 'プロジェクト一覧へ'))));
@@ -999,6 +1328,7 @@
         if (v === 'ref' && n === 3) return vRef(P);
         if (v === 'mod' && n === 4) return vMod(P, seg[3]);
         if (v === 'about' && n === 3) return vAbout(P);
+        if (v === 'symbols' && n === 3) return vSymbols(P);
         return vError(P, 'このアドレスに当たるページは無い。');
       }, function () { if (my === turn) vError(null, 'プロジェクト ' + seg[1] + ' を読み込めない。プロジェクト一覧から選び直してください。'); });
     }

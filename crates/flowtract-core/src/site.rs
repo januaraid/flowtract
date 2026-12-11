@@ -70,7 +70,7 @@ fn checked(p: &Project) -> Res<(String, Value, Vec<(String, String)>)> {
         ("title".into(), project.get("title").cloned().unwrap_or(Value::Null)),
         ("about".into(), project.get("about").cloned().unwrap_or(Value::Null)),
         ("compared".into(), project.get("compared").cloned().unwrap_or(Value::Bool(false))),
-        ("requirements".into(), count("requirements")),
+        ("requirements".into(), project.get("requirements").cloned().unwrap_or_else(|| count("requirements"))),
         ("targets".into(), count("targets")),
         ("goals".into(), count("goals")),
         ("digest".into(), Value::Str(hex(&sha256(cat_text.as_bytes())))),

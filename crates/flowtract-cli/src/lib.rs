@@ -316,6 +316,7 @@ fn docs_inner(args: &DocsArgs, isolation: Isolation, generator: &Path) -> Result
         title: p.manifest.title.clone().unwrap_or_else(|| p.manifest.roots.join(", ")),
         about: p.manifest.about.clone().unwrap_or_default(),
         groups: p.manifest.indexes.iter().map(|i| (i.group.clone(), i.title.clone().unwrap_or_else(|| i.group.clone()))).collect(),
+        supplement: p.manifest.indexes.iter().filter(|i| i.supplement).map(|i| i.group.clone()).collect(),
         made: vec![
             ("generator".into(), "flowtract-model".into()),
             ("compared".into(), if baseline.is_some() { "yes".into() } else { "no".into() }),

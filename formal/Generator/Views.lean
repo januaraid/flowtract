@@ -1,5 +1,6 @@
 import Lean
 import Generator.Pretty
+import Generator.Math
 import Flowtract.Table
 
 /-!
@@ -27,15 +28,6 @@ open Lean Meta
 namespace Generator.Views
 
 open Generator
-
-def jarr (xs : List String) : String := "[" ++ ",".intercalate xs ++ "]"
-def jobj (kvs : List (String × String)) : String :=
-  "{" ++ ",".intercalate (kvs.map fun (k, v) => jq k ++ ":" ++ v) ++ "}"
-
-def segsOrText (e : Expr) : MetaM String := do
-  match ← pp e with
-  | some s => return segsJ s
-  | none => return jarr [jq "…"]
 
 /-! ## Condition structure -/
 
@@ -101,7 +93,7 @@ partial def outline : Node → String
 
 /-- The tree of a statement; of a definition whose body is a proposition: of that body,
 under its parameters. -/
-def treeOf (ci : ConstantInfo) (expected : Option String) : MetaM (Option String) := do
+def treeOf (ci : ConstantInfo) (expected bodyExpected : Option String) : MetaM (Option String) := do
   let wrap (j s : String) (extra : List (String × String)) : String :=
     jobj ([("tree", j), ("agrees", match expected with
       | some x => if x == s then "true" else "false"
@@ -110,15 +102,17 @@ def treeOf (ci : ConstantInfo) (expected : Option String) : MetaM (Option String
     match ci with
     | .thmInfo _ | .axiomInfo _ =>
       let (j, s) ← tree ci.type
-      return some (wrap j s [("of", jq "statement")])
+      return some (wrap j s [("of", jq "statement"), ("by", jq "spec")])
     | .defnInfo v =>
       lambdaTelescope v.value fun xs b => do
         if !(← isProp b) then return none
-        let (j, _) ← tree b
+        let (j, sb) ← tree b
         let ps ← xs.toList.mapM fun x => do
           let d ← x.fvarId!.getDecl
           return jarr [jq d.userName.toString, toString (bkNat d.binderInfo), ← segsOrText d.type]
-        return some (jobj [("tree", j), ("agrees", "null"), ("of", jq "body"), ("params", jarr ps)])
+        return some (jobj [("tree", j), ("agrees", match bodyExpected with
+          | some x => if x == sb then "true" else "false"
+          | none => "null"), ("of", jq "body"), ("by", jq "formula"), ("params", jarr ps)])
     | _ => return none
   catch _ => return none
 
@@ -364,9 +358,17 @@ def tableOf (ci : ConstantInfo) : M String := do
   let prodTy := as.dropLast.foldr (fun (_, d) acc => mkApp2 (.const ``Prod [.zero, .zero]) d acc)
     (as.getLast!.2)
   let mut heads : Array String := #[]
+  let mut cols : Array String := #[]
+  let mut argsJ : Array String := #[]
   let mut pos := 1
+  let headName (t : Expr) : String := match t.getAppFn with
+    | .const c _ => c.toString (escape := true)
+    | _ => ""
   for (n, d) in as do
-    heads := heads ++ (← headings (shownName n pos) d)
+    let hs ← headings (shownName n pos) d
+    heads := heads ++ hs
+    cols := cols ++ hs.map fun _ => toString (pos - 1)
+    argsJ := argsJ.push (jarr [jq (shownName n pos), jq (← (typeText d : MetaM String)), jq (headName d)])
     pos := pos + 1
   let inputs ← complete prodTy
   let env ← getEnv
@@ -398,7 +400,8 @@ def tableOf (ci : ConstantInfo) : M String := do
   let rowJ (r : List String × String) : String := jarr (r.1.map jq ++ [jq r.2])
   let foldJ (r : Folded) : String :=
     jarr ((r.1.map fun | .value t => jq t | .any => "null") ++ [jq r.2])
-  return jobj [("columns", jarr (heads.toList.map jq)), ("result", jq (← (typeText res : MetaM String))),
+  return jobj [("columns", jarr (heads.toList.map jq)), ("args", jarr argsJ.toList),
+    ("cols", jarr cols.toList), ("resultName", jq (headName res)), ("result", jq (← (typeText res : MetaM String))),
     ("inputs", toString rows.length), ("rows", jarr (rows.map rowJ)),
     ("folded", if ok then jarr (folded.map foldJ) else "null")]
 
@@ -424,7 +427,8 @@ def fieldsOf (ci : ConstantInfo) : MetaM (Option String) := do
 /-! ## All views of the declarations a person wrote -/
 
 def viewsOf (ci : ConstantInfo) (expected : Option String) : MetaM String := do
-  let t ← treeOf ci expected
+  let m ← Math.mathOf ci
+  let t ← treeOf ci expected (m.bind (·.2))
   let f ← fieldsOf ci
   let table ← try
       pure (some (← tableOf ci))
@@ -436,7 +440,7 @@ def viewsOf (ci : ConstantInfo) (expected : Option String) : MetaM String := do
         else pure (some (jobj [("none", jq code), ("detail", jq ("|".intercalate rest))]))
       | [] => pure none
   let o (x : Option String) : String := x.getD "null"
-  return jobj [("tree", o t), ("fields", o f), ("table", o table)]
+  return jobj [("tree", o t), ("fields", o f), ("table", o table), ("math", o (m.map (·.1)))]
 
 def all (env : Environment) (names : List (String × Name))
     (expected : Std.HashMap String String) : IO (Std.HashMap String String) := do

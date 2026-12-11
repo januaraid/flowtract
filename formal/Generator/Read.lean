@@ -503,7 +503,7 @@ def readGoals (env : Environment) (constant : Name) : Except String (List Purpos
         | none => throw s!"{constant}: field targets cannot be read"
     return { id := ← textField constant fs "id", title := ← textField constant fs "title"
              about := ← textField constant fs "about", parent := ← textField constant fs "parent"
-             requirements := reqs, targets }
+             requirements := reqs, targets, kind := ← textField constant fs "kind" }
 
 /-! ## Source files and their correspondence to the compiled modules -/
 

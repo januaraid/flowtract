@@ -273,6 +273,10 @@ structure Purpose where
   requirements : List ItemRef := []
   /-- Verification targets it is about. -/
   targets : List String := []
+  /-- What the author says it is: "purpose" (what it is for), "goal" (the state to reach),
+  "means" (how a goal is reached); empty: not said. It is shown as written and decides
+  nothing. -/
+  kind : String := ""
   deriving DecidableEq, Repr
 
 structure Project where

@@ -100,7 +100,8 @@ def keyJ (g : GeneralItem) : String := arr [q g.group, q g.target, q g.id]
 
 def goalJ (g : Purpose) : String :=
   obj [("id", q g.id), ("title", q g.title), ("about", q g.about), ("parent", q g.parent),
-    ("requirements", arr (g.requirements.map refJ)), ("targets", strs g.targets)]
+    ("requirements", arr (g.requirements.map refJ)), ("targets", strs g.targets),
+    ("kind", q g.kind)]
 
 def targetJ (t : TargetInfo) : String :=
   obj [("name", q t.name), ("title", q t.title), ("about", q t.about)]
@@ -254,7 +255,7 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
   -- content identity → name of the first declaration that has it (as `Extraction.byDigest`)
   let names : Std.HashMap String String :=
     x.decls.foldl (fun m c => m.insertIfNew c.digest c.entry.name) {}
-  h.putStr ("{\"format\":\"flowtract-display-3\"," ++ ",".intercalate
+  h.putStr ("{\"format\":\"flowtract-display-4\"," ++ ",".intercalate
     (header.map fun (k, v) => q k ++ ":" ++ v) ++ ",\"modules\":[")
   let mut first := true
   for m in d.modules do
@@ -418,7 +419,8 @@ unsafe def main (argv : List String) : IO UInt32 := do
   let t4 ← IO.monoMsNow
   IO.FS.withFile out .write fun h =>
     displayJ h x d cmp printedOf viewsOf [("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
-      ("limit", toString a.limit), ("compared", bool baseline.isSome)]
+      ("limit", toString a.limit), ("compared", bool baseline.isSome),
+      ("symbols", Math.rulesJ)]
   let t5 ← IO.monoMsNow
   IO.eprintln s!"declarations {n}, requirements {d.catalog.general.length}, diagnostics {d.diagnostics.length}"
   IO.eprintln s!"time ms: load {t1 - t0}, extract {t2 - t1}, model {t3 - t2}, notation {tv - t3}, views {t4 - tv}, write {t5 - t4}"

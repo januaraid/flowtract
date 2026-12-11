@@ -201,3 +201,57 @@ details.view[open]>summary{margin-bottom:8px}
 .twoside b{display:block;font-size:12px;color:var(--ink3);font-weight:400}
 @media (max-width:900px){.side{display:none}.page{padding:24px 18px 60px}.goals{grid-template-columns:1fr}.two,.cols,.mean,.prow,.twoside{grid-template-columns:1fr}.toc{display:none}}
 
+
+/* formal proposition under a condition: closed at first */
+details.stmt{border:1px solid var(--line);border-radius:3px;margin:8px 0;background:var(--paper)}
+details.stmt>summary{cursor:pointer;padding:7px 12px;font-size:13px;color:var(--brand-deep);overflow-wrap:anywhere}
+details.stmt>summary code{font-size:12.5px}
+details.stmt[open]>summary{border-bottom:1px solid var(--line);background:var(--quiet)}
+details.stmt>*:not(summary){margin-left:14px;margin-right:14px}
+details.stmt .sh{font:600 13px/1.6 var(--sans);color:var(--ink2);margin:16px 14px 6px;padding-top:10px;border-top:1px solid var(--line)}
+details.stmt summary+.sh{border-top:0;padding-top:0}
+details.stmt .prop{margin:0 14px 8px}
+.chg{margin-left:8px;font-size:12px;color:var(--warn)}
+
+/* formula */
+.fm{padding:12px 14px;border-left:3px solid var(--brand);background:var(--quiet);overflow-x:auto;font-size:16px;line-height:1.9}
+.fm math{font-size:17px}
+.fm .fb{white-space:nowrap}
+.fm .fb code{font-size:13px;color:var(--ink2)}
+.fm .fw{font:12px var(--sans);color:var(--ink3)}
+.fm .fq>.fr,.fm .fq>.fl,.fm .fq>.fq{margin-left:22px}
+.fm .frow{display:flex;align-items:baseline}
+.fm .fs{flex:0 0 30px;font-size:17px;color:var(--brand-deep);text-align:center}
+.fm .fg{border-left:2px solid var(--ink3);border-radius:6px 0 0 6px;padding-left:8px;margin:2px 0}
+.fm .fl{white-space:nowrap}
+.fm mtext.lean,.fm .lean{font-family:var(--mono);font-size:13px;color:var(--ink2)}
+.fm mtext.kw{font-family:var(--sans);font-size:13px;color:var(--ink2)}
+.fm mi.mc{cursor:pointer;color:var(--brand-deep)}
+.fm mi.mc:hover{text-decoration:underline}
+.mth .hl{background:#ffe9a8}
+.mth tr.hl td{background:#fff4cf}
+.ref{margin:14px 0 0}
+.ref h4{font:600 13px/1.6 var(--sans);margin:0 0 4px;color:var(--ink)}
+table.dt.sy td,.mth table.dt td{font-family:var(--sans)}
+table.dt td.sym{font:16px/1.5 "Cambria Math","STIX Two Math",var(--mono);white-space:nowrap;color:var(--brand-deep)}
+details.def{border-top:1px solid var(--line);padding:5px 2px}
+details.def>summary{cursor:pointer;font-size:13px;overflow-wrap:anywhere}
+details.def[open]{padding-bottom:10px}
+details.def[open]>summary{margin-bottom:6px;font-weight:600}
+details.def .sig{font-size:12.5px}
+.defs{border-bottom:1px solid var(--line)}
+
+/* overview of purposes */
+.gt details.gn{margin:4px 0 4px 0;padding-left:18px;border-left:1px solid var(--line)}
+.gt>details.gn{border-left:0;padding-left:0}
+.gt summary{cursor:pointer;padding:5px 0;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.gt .gk{flex:0 0 auto;font-size:11.5px;color:var(--ink3);border:1px solid var(--line);padding:0 6px;border-radius:2px;line-height:1.6}
+.gt .gi{font:12.5px var(--mono);color:var(--ink3)}
+.gt .gtt{font-weight:600}
+.gt>details.gn>summary .gtt{font:600 18px/1.5 var(--serif)}
+.gt details.bare>summary .gtt{color:var(--warn)}
+.gt .rq{margin-left:18px}
+.gt .also{margin-left:38px;font-size:12px}
+.gt details>p.meta{margin:0 0 6px 18px;font-size:13px}
+.side .sh2{padding:10px 20px 2px;font-size:11.5px;color:var(--ink3)}
+dl.facts2 dt{min-width:15em}
