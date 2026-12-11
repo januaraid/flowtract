@@ -25,7 +25,7 @@ control, isolation, the hand-over of data and the rendering of HTML.
 
 Run directly, without an obligation: the display model of the requirement catalog —
 `Catalog.ofTm`, `Catalog.statementView`, `Catalog.catalog`, `Catalog.diff`,
-`Reach.reach`, `Review.canonicalOf`, `Catalog.display`. What this does not cover is a
+`Reach.reach`, `Review.canonicalOf`, `Catalog.display`, `Table.agrees`. What this does not cover is a
 trust boundary and is listed in `Flowtract.TrustBoundary`: the Lean compiler and runtime
 that execute the definitions, the serialization of the model that is handed to Rust, and
 the rendering of it.

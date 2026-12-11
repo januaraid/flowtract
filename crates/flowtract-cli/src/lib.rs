@@ -1,9 +1,10 @@
 //! I/O shell of Flowtract: command line, files, processes.
 //!
-//! `docs` generates the requirement catalog. The display model is computed by the Lean
-//! generator (`flowtract-model`), which runs the definitions of the formal
-//! specification; this crate starts it, reads the model and writes the pages that
-//! `flowtract-core` renders.
+//! `docs` generates the catalog data of one project. The display model is computed by
+//! the Lean generator (`flowtract-model`), which runs the definitions of the formal
+//! specification; this crate starts it, reads the model and writes the parts
+//! `flowtract-core` regroups it into. `docs-site` assembles catalog data of several
+//! projects into a site; it reads generated data only and runs nothing.
 //!
 //! Running the generator means letting the Lean runtime load compiled modules of the
 //! project. For a project that is not trusted this is done only inside an isolation
@@ -14,7 +15,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use flowtract_core::{manifest, model, render};
+use flowtract_core::{catalog, manifest, site, value};
 
 /// Outcome of an operation; `exit_code` as in `Flowtract.Cli.exitCode`.
 #[derive(Debug)]
@@ -309,43 +310,54 @@ fn docs_inner(args: &DocsArgs, isolation: Isolation, generator: &Path) -> Result
     let text = input(fs::read_to_string(&model_file), "model", &model_file)?;
     let _ = fs::remove_file(&model_file);
 
-    let opts = render::Options {
-        title: p.manifest.title.clone(),
-        about_project: p.manifest.about.clone(),
+    let id = p.manifest.id.clone().unwrap_or_else(|| p.manifest.roots.first().map(|r| r.to_lowercase().replace('.', "-")).unwrap_or_default());
+    let opts = catalog::Options {
+        id,
+        title: p.manifest.title.clone().unwrap_or_else(|| p.manifest.roots.join(", ")),
+        about: p.manifest.about.clone().unwrap_or_default(),
         groups: p.manifest.indexes.iter().map(|i| (i.group.clone(), i.title.clone().unwrap_or_else(|| i.group.clone()))).collect(),
-        about: vec![
-            ("要件の場所".into(), shown(&p.dir)),
-            ("比較対象の場所".into(), baseline.as_ref().map_or("なし".into(), |b| shown(&b.dir))),
-            ("生成器".into(), "flowtract-model（形式仕様の定義 Flowtract.Catalog.display をそのまま実行）".into()),
+        made: vec![
+            ("generator".into(), "flowtract-model".into()),
+            ("compared".into(), if baseline.is_some() { "yes".into() } else { "no".into() }),
             (
-                "実行の区分".into(),
+                "run".into(),
                 match isolation {
-                    Isolation::Required => "隔離を強制して実行".into(),
-                    Isolation::TrustedOwnCode => "開発用: Flowtract 自身の信頼できるコードに対して、隔離なしで実行（製品としての利用ではない）".into(),
+                    Isolation::Required => "isolated".into(),
+                    Isolation::TrustedOwnCode => "trusted-own-code".into(),
                 },
             ),
         ],
     };
-    // deep terms: read and render on a thread with a large stack
-    let worker = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
-        let d = model::parse(&text)?;
-        let files = render::render(&d, &opts);
-        let own: usize = d.modules.iter().map(|m| m.decls.len()).sum();
-        Ok::<_, String>((files, d.requirements.len(), own, d.unplaced.len(), d.diagnostics.len()))
+    let worker = std::thread::Builder::new().stack_size(1 << 28).spawn(move || {
+        let model = value::parse(&text)?;
+        catalog::split(model, &opts)
     });
-    let (files, reqs, own, external, diags) = match worker.map(|h| h.join()) {
+    let files = match worker.map(|h| h.join()) {
         Ok(Ok(Ok(v))) => v,
         Ok(Ok(Err(e))) => return Err(Outcome::Input(e)),
-        _ => return Err(Outcome::Input("rendering failed".into())),
+        _ => return Err(Outcome::Input("reading the model failed".into())),
     };
+    let bytes = write_all(&out, &files)?;
+    Ok(Outcome::Delivered(format!(
+        "{{\"operation\":\"docs\",\"outcome\":\"delivered\",\"out\":{},\"entry\":{},\"files\":{},\"bytes\":{},\"compared\":{}}}",
+        json_str(&shown(&out)),
+        json_str(&shown(&out.join("catalog.json"))),
+        files.len(),
+        bytes,
+        baseline.is_some()
+    )))
+}
+
+/// Writes the files into the prepared output directory and records their names.
+fn write_all(out: &Path, files: &[(String, String)]) -> Result<usize, Outcome> {
     let mut list = String::new();
     let mut bytes = 0usize;
-    for (rel, content) in &files {
+    for (rel, content) in files {
         let path = out.join(rel);
         if let Some(dir) = path.parent() {
             input(fs::create_dir_all(dir), "output directory", dir)?;
         }
-        // create, never replace: what was there before has been removed above, by name
+        // create, never replace: what was there before has been removed, by name
         let mut f = input(fs::OpenOptions::new().write(true).create_new(true).open(&path), "output file", &path)?;
         input(f.write_all(content.as_bytes()), "output file", &path)?;
         bytes += content.len();
@@ -353,18 +365,116 @@ fn docs_inner(args: &DocsArgs, isolation: Isolation, generator: &Path) -> Result
         list.push('\n');
     }
     let marker = out.join(MARKER);
-    input(fs::write(&marker, &list), "record of the catalog", &marker)?;
+    input(fs::write(&marker, &list), "record of the output", &marker)?;
+    Ok(bytes)
+}
+
+#[derive(Debug, Default)]
+pub struct SiteArgs {
+    pub catalogs: Option<PathBuf>,
+    pub out: Option<PathBuf>,
+    pub overwrite: bool,
+}
+
+pub fn parse_site(args: &[String]) -> Result<SiteArgs, Outcome> {
+    let mut a = SiteArgs::default();
+    let mut i = 0;
+    while i < args.len() {
+        let key = args[i].as_str();
+        let Some(value) = args.get(i + 1) else {
+            return Err(Outcome::Usage(format!("option {} needs a value", key)));
+        };
+        let dup = |set: bool| if set { Err(Outcome::Usage(format!("option {} is given twice", key))) } else { Ok(()) };
+        match key {
+            "--catalogs" => {
+                dup(a.catalogs.is_some())?;
+                a.catalogs = Some(PathBuf::from(value));
+            }
+            "--out" => {
+                dup(a.out.is_some())?;
+                a.out = Some(PathBuf::from(value));
+            }
+            "--overwrite" => {
+                if value != "yes" {
+                    return Err(Outcome::Usage("--overwrite takes the value yes".into()));
+                }
+                dup(a.overwrite)?;
+                a.overwrite = true;
+            }
+            k => return Err(Outcome::Usage(format!("unknown option {}", k))),
+        }
+        i += 2;
+    }
+    if a.catalogs.is_none() || a.out.is_none() {
+        return Err(Outcome::Usage("docs-site needs --catalogs <dir> and --out <dir>".into()));
+    }
+    Ok(a)
+}
+
+/// The name of the self-contained page in the output directory.
+pub const SINGLE: &str = "flowtract-catalog.html";
+
+/// A site from the catalog data in the subdirectories of `args.catalogs`. Reads
+/// generated data only: no Lean code is loaded or run, nothing is published.
+pub fn docs_site(args: &SiteArgs) -> Outcome {
+    match docs_site_inner(args) {
+        Ok(o) | Err(o) => o,
+    }
+}
+
+fn docs_site_inner(args: &SiteArgs) -> Result<Outcome, Outcome> {
+    let root = args.catalogs.as_deref().unwrap();
+    let root = input(root.canonicalize(), "catalogs directory", root)?;
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for e in input(fs::read_dir(&root), "catalogs directory", &root)? {
+        let e = input(e, "catalogs directory", &root)?;
+        let p = e.path();
+        if p.is_dir() {
+            dirs.push(p);
+        }
+    }
+    dirs.sort();
+    if dirs.is_empty() {
+        return Err(Outcome::Input(format!("no catalog data in {}: a subdirectory per project is expected", shown(&root))));
+    }
+    let mut projects = Vec::new();
+    for d in &dirs {
+        // exactly the files the earlier `docs` run recorded
+        let marker = d.join(MARKER);
+        let list = fs::read_to_string(&marker).map_err(|_| {
+            Outcome::Input(format!("{} is not catalog data written by flowtract docs", shown(d)))
+        })?;
+        let mut files = Vec::new();
+        for rel in list.lines().filter(|l| !l.is_empty()) {
+            let r = Path::new(rel);
+            if r.is_absolute() || r.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+                return Err(Outcome::Input(format!("the record of {} names an unexpected path: {}", shown(d), rel)));
+            }
+            let f = d.join(r);
+            files.push((rel.to_string(), input(fs::read_to_string(&f), "catalog data", &f)?));
+        }
+        projects.push(site::Project { files });
+    }
+    let out = prepare_out(args.out.as_deref().unwrap(), args.overwrite, &[&root])?;
+    let worker = std::thread::Builder::new().stack_size(1 << 28).spawn(move || site::assemble(&projects));
+    let s = match worker.map(|h| h.join()) {
+        Ok(Ok(Ok(v))) => v,
+        Ok(Ok(Err(e))) => return Err(Outcome::Input(e)),
+        _ => return Err(Outcome::Input("assembling the site failed".into())),
+    };
+    let mut files = s.files;
+    let single_bytes = s.single.len();
+    files.push((SINGLE.to_string(), s.single));
+    let bytes = write_all(&out, &files)?;
     Ok(Outcome::Delivered(format!(
-        "{{\"operation\":\"docs\",\"outcome\":\"delivered\",\"out\":{},\"entry\":{},\"files\":{},\"bytes\":{},\"requirements\":{},\"declarations\":{},\"externalDeclarations\":{},\"notShown\":{},\"compared\":{},\"proofResults\":\"not performed\",\"dataCheckResults\":\"not performed\"}}",
+        "{{\"operation\":\"docs-site\",\"outcome\":\"delivered\",\"out\":{},\"entry\":{},\"single\":{},\"projects\":{},\"files\":{},\"siteBytes\":{},\"singleBytes\":{}}}",
         json_str(&shown(&out)),
         json_str(&shown(&out.join("index.html"))),
+        json_str(&shown(&out.join(SINGLE))),
+        s.projects,
         files.len(),
-        bytes,
-        reqs,
-        own,
-        external,
-        diags,
-        baseline.is_some()
+        bytes - single_bytes,
+        single_bytes
     )))
 }
 

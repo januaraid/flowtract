@@ -84,16 +84,20 @@ inductive Operation where
   | verify
   /-- Decide the release gate and report. -/
   | release
-  /-- Generate the requirement catalog of the project as self-contained HTML
-  (`Flowtract.Catalog`). Needs no proof and no AI. -/
+  /-- Generate the catalog data of the requirements of one project (`Flowtract.Catalog`).
+  Needs no proof and no AI. -/
   | docs
+  /-- Assemble generated catalog data of one or more projects into a site that is read in
+  a browser: as static files, and as one self-contained file. Reads only generated
+  catalog data; processes no Lean source and publishes nothing. -/
+  | docsSite
   /-- Run the generated check queries on BigQuery. The only operation that touches
   BigQuery; never run implicitly. -/
   | runChecks
   deriving DecidableEq, Repr
 
 def Operation.all : List Operation :=
-  [.describe, .instruct, .check, .verify, .release, .docs, .runChecks]
+  [.describe, .instruct, .check, .verify, .release, .docs, .docsSite, .runChecks]
 
 theorem Operation.mem_all (o : Operation) : o ∈ Operation.all := by
   cases o <;> simp [Operation.all]
@@ -105,6 +109,7 @@ def Operation.name : Operation → String
   | .verify => "verify"
   | .release => "release"
   | .docs => "docs"
+  | .docsSite => "docs-site"
   | .runChecks => "run-checks"
 
 inductive Opt where
@@ -126,6 +131,9 @@ inductive Opt where
   | baseline
   /-- Directory with stored verification reports and evidence to show. -/
   | results
+  /-- Directory whose subdirectories are the generated catalog data to assemble, one per
+  project. Each of them must be catalog data; nothing else is looked for. -/
+  | catalogs
   /-- Directory the operation may write to. It must not be one of the directories the
   operation reads. -/
   | out
@@ -136,7 +144,7 @@ inductive Opt where
 
 def Opt.all : List Opt :=
   [.framework, .project, .requirements, .target, .revision, .snapshot, .context, .task,
-   .artifact, .format, .baseline, .results, .out, .overwrite]
+   .artifact, .format, .baseline, .results, .catalogs, .out, .overwrite]
 
 theorem Opt.mem_all (o : Opt) : o ∈ Opt.all := by
   cases o <;> simp [Opt.all]
@@ -154,6 +162,7 @@ def Opt.name : Opt → String
   | .format => "format"
   | .baseline => "baseline"
   | .results => "results"
+  | .catalogs => "catalogs"
   | .out => "out"
   | .overwrite => "overwrite"
 
@@ -174,6 +183,7 @@ def Operation.required : Operation → List Opt
   | .verify => pipelineOpts
   | .release => pipelineOpts ++ [.snapshot, .context]
   | .docs => [.requirements, .out]
+  | .docsSite => [.catalogs, .out]
   | .runChecks => pipelineOpts ++ [.snapshot, .context, .out]
 
 /-- Options that may be given in addition. -/
@@ -184,6 +194,7 @@ def Operation.optional : Operation → List Opt
   | .verify => [.requirements, .format, .out, .overwrite]
   | .release => [.requirements, .format, .out, .overwrite]
   | .docs => [.project, .framework, .baseline, .results, .overwrite]
+  | .docsSite => [.overwrite]
   | .runChecks => [.requirements, .format, .overwrite]
 
 def Operation.allowed (o : Operation) : List Opt := o.required ++ o.optional

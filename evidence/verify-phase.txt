@@ -1,16 +1,17 @@
-# bash formal/scripts/verify.sh phase — run on the working tree after the specification changes of the second screen review
 == versions
 elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
 Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
 == build
-Build completed successfully (98 jobs).
+✔ [98/102] Built Flowtract.Traceability (767ms)
+✔ [100/102] Built Flowtract (387ms)
+Build completed successfully (102 jobs).
 == forbidden-tokens
 none
 == audit
 == requirements (status: C complete, P partial, D definitions only, U not formalized)
 REQ-01	P	14 theorems
-REQ-03	P	32 theorems
+REQ-03	P	37 theorems
 REQ-04	P	5 theorems
 REQ-05	P	6 theorems
 REQ-06	C	13 theorems
@@ -198,23 +199,23 @@ OBL-ASSIST-001	assist::package	Flowtract.Assist.package	open
 OBL-ASSIST-002	assist::diagnose	Flowtract.Assist.diagnose	open
 OBL-ASSIST-003	assist::draft_problems	Flowtract.Assist.draftProblems	open
 OBL-HTML-002	html::place	Flowtract.Html.place	open
-declarations checked: 7101, theorems: 2163, required theorem references: 780, violations: 0
+declarations checked: 7167, theorems: 2184, required theorem references: 785, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 75243 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 75329 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
 stage             result  exit  seconds
 versions          pass    0     0
-build             pass    0     0
+build             pass    0     1
 forbidden-tokens  pass    0     0
 audit             pass    0     2
-audit-selftest    pass    0     2
+audit-selftest    pass    0     3
 leanchecker       pass    0     38
 nanoda            pass    0     41
 VERIFY phase: PASS (exit 0)
-EXIT=0
+exit 0

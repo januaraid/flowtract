@@ -137,18 +137,19 @@ def reads : Operation → List Opt
   | .verify => [.project, .requirements]
   | .release => [.project, .requirements]
   | .docs => [.project, .requirements, .baseline, .results]
+  | .docsSite => [.catalogs]
   | .runChecks => [.project, .requirements]
 
 /-- The operations that write files (into the output directory). -/
 def writes : Operation → Bool
-  | .verify | .release | .docs | .runChecks => true
+  | .verify | .release | .docs | .docsSite | .runChecks => true
   | .describe | .instruct | .check => false
 
 /-- The programs an operation may run. -/
 def programs : Operation → List Program
   | .check | .verify | .release => [.leanElaborator, .proofChecker]
   | .docs => [.leanElaborator]
-  | .describe | .instruct | .runChecks => []
+  | .describe | .instruct | .docsSite | .runChecks => []
 
 /-- The directories an invocation reads. -/
 def readRoots (inv : Invocation) : List String :=

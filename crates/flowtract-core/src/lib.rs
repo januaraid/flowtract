@@ -1,16 +1,15 @@
-//! Pure core of Flowtract's catalog renderer.
+//! Pure core of Flowtract's catalog tooling.
 //!
 //! The display model is computed by the Lean definitions of the formal specification
-//! (`Flowtract.Catalog.display`) and arrives here as JSON. This crate reads it and turns
-//! it into HTML. It decides nothing about content: no resolution of names, no traversal
-//! of dependencies, no comparison. It performs no I/O.
+//! (`Flowtract.Catalog.display`) and arrives here as JSON. This crate regroups it into
+//! the parts of the catalog data of a project (`catalog`) and assembles catalog data of
+//! several projects into a site and into one self-contained page (`site`). It decides
+//! nothing about content: no resolution of names, no traversal of dependencies, no
+//! judgement of differences. It performs no I/O.
 
-pub mod expr;
-pub mod html;
-pub mod json;
+pub mod catalog;
 pub mod manifest;
-pub mod markdown;
-pub mod model;
-pub mod render;
 pub mod sha256;
+pub mod site;
 pub mod textdiff;
+pub mod value;

@@ -1,14 +1,23 @@
-"""Mechanical checks of a generated requirement catalog (the renderer is not proved).
+"""Mechanical checks of an assembled catalog site (the viewer application is not proved).
 
-    python scripts/check_catalog.py <catalog dir> [<second catalog dir of the same input>]
+    python scripts/check_catalog.py <site dir> [<second site dir of the same input>]
 
-Checks: every link leads to a page and an anchor that exist; the pages load nothing and
-run nothing except the one style sheet and the one script named by the content-security
-policy; no element or attribute through which a page could load or run something else.
+Checks of the data and the pages, without a browser:
+* every part a project lists exists and has the recorded SHA-256;
+* every statement of a requirement, every reference of a purpose and every transitive
+  dependency names something the catalog has;
+* no data file contains a character that could end an HTML element (<, >, &);
+* the pages load nothing from elsewhere: only the one script and the one style sheet, a
+  content-security policy without external sources, and in the single page a script
+  and a style whose hashes are the ones the policy names;
+* the single page embeds exactly the parts of the site, byte for byte;
+* the application never assigns markup (innerHTML, document.write, eval, ...).
 With a second directory: both runs gave the same files, byte for byte.
 Exit code 0: all checks passed; 1: a check failed.
 """
-import hashlib, html, os, re, sys
+import base64, hashlib, json, os, re, sys
+
+SINGLE = "flowtract-catalog.html"
 
 
 def files(root):
@@ -20,68 +29,115 @@ def files(root):
     return out
 
 
+def read(p):
+    with open(p, "rb") as f:
+        return f.read()
+
+
 def main():
     root = sys.argv[1]
     fs = files(root)
-    pages = {k: v for k, v in fs.items() if k.endswith(".html")}
     bad = []
-    if "index.html" not in pages:
-        bad.append("no catalog here: index.html is missing")
-    ids, links, decls, full = {}, [], 0, 0
-    for rel, path in pages.items():
-        t = open(path, encoding="utf-8").read()
-        ids[rel] = set(re.findall(r'\sid="([^"]*)"', t))
-        for h in re.findall(r'\shref="([^"]*)"', t):
-            links.append((rel, html.unescape(h)))
-        n = len(re.findall(r'<section (?:data-t="[^"]*" )?class="decl" id="', t))
-        if rel.endswith(".full.html"):
-            full += n
-        elif rel.startswith("mod/") or rel == "external.html":
-            decls += n
-        # nothing is loaded, nothing else runs (markup only: without the one script and style)
-        # Text is escaped, so every "<" of the file starts a tag the renderer wrote.
-        markup = re.sub(r"<(script|style)>.*?</\1>", "", t, flags=re.S)
-        tags = " ".join(sorted(set(re.findall(r"<[A-Za-z!][^>]*>", markup))))
-        for pat, what in [
-            (r"<(img|iframe|object|embed|link|form|base|audio|video|source|frame|applet|svg|math)\b", "element"),
-            (r'\s(src|srcset|action|formaction|poster|background|ping|style)\s*=', "attribute"),
-            (r"\son[a-z]+\s*=", "event handler"),
-            (r'href="\s*(?!\.\./|[A-Za-z0-9_.%-]+\.html|#|mod/|req/|target/|diff/)', "link out of the catalog"),
-            (r"javascript:", "script address"),
-        ]:
-            m = re.search(pat, tags, re.I)
-            if m:
-                bad.append(f"{rel}: forbidden {what}: {tags[max(0, m.start() - 40):m.end() + 40]!r}")
-        scripts = re.findall(r"<script>(.*?)</script>", t, re.S)
-        styles = re.findall(r"<style>(.*?)</style>", t, re.S)
-        if len(re.findall(r"<script", t)) != 1 or len(scripts) != 1 or len(re.findall(r"<style", t)) != 1 or len(styles) != 1:
-            bad.append(f"{rel}: not exactly one inline script and one inline style")
-            continue
-        csp = re.search(r'Content-Security-Policy" content="([^"]*)"', t)
-        import base64
-        want = lambda s: "'sha256-" + base64.b64encode(hashlib.sha256(s.encode("utf-8")).digest()).decode() + "'"
-        if not csp or "default-src 'none'" not in csp.group(1) or want(scripts[0]) not in csp.group(1) or want(styles[0]) not in csp.group(1):
-            bad.append(f"{rel}: content-security policy does not name exactly this script and style")
-    broken = 0
-    for rel, h in links:
-        target, _, frag = h.partition("#")
-        dest = rel if target == "" else os.path.normpath(os.path.join(os.path.dirname(rel), target)).replace("\\", "/")
-        if dest not in pages or (frag and frag not in ids[dest]):
-            broken += 1
-            if broken <= 10:
-                bad.append(f"{rel}: link {h!r} leads nowhere")
-    print(f"pages {len(pages)}, links {len(links)}, broken links {broken}")
-    print(f"declaration cards {decls}, complete forms {full}, requirement pages {sum(1 for k in pages if k.startswith('req/'))}")
+    for need in ("index.html", SINGLE, "assets/app.js", "assets/style.css", "projects.json"):
+        if need not in fs:
+            bad.append("missing: " + need)
+    if bad:
+        print("\n".join(bad)); print("CHECK FAILED"); return 1
+    projects = json.loads(read(fs["projects.json"]))["projects"]
+    stats = []
+    for p in projects:
+        base = "projects/%s/" % p["id"]
+        cat = json.loads(read(fs[base + "catalog.json"]))
+        for path, digest, size in cat["parts"]:
+            if base + path not in fs:
+                bad.append("%s: part %s is missing" % (p["id"], path)); continue
+            if hashlib.sha256(read(fs[base + path])).hexdigest() != digest:
+                bad.append("%s: part %s has another digest" % (p["id"], path))
+        names = {e[0] for e in cat["index"]}
+        keys = {(r["item"]["group"], r["item"]["target"], r["item"]["id"]) for r in cat["requirements"]}
+        nstat = 0
+        for r in cat["requirements"]:
+            ds = {s["digest"] for s in r["statements"]}
+            for s in r["statements"]:
+                nstat += 1
+                if s["name"] is None or s["name"] not in names:
+                    bad.append("%s: statement of %s is not in the catalog" % (p["id"], r["item"]["id"]))
+            for part in r["item"]["parts"]:
+                for d in part["statements"]:
+                    if d not in ds:
+                        bad.append("%s: %s names a statement it does not list" % (p["id"], r["item"]["id"]))
+        goals = {g["id"] for g in cat["goals"]}
+        for g in cat["goals"]:
+            if g["parent"] and g["parent"] not in goals and not cat["outline"]:
+                bad.append("%s: goal %s has no parent" % (p["id"], g["id"]))
+        for gid, ks in cat["goalItems"]:
+            for k in ks:
+                if tuple(k) not in keys:
+                    bad.append("%s: goal %s names a requirement that is not listed" % (p["id"], gid))
+        closure = json.loads(read(fs[base + "closure.json"]))
+        for d, c in closure.items():
+            for x in c or []:
+                if not (isinstance(x, int) and 0 <= x < len(cat["index"])):
+                    bad.append("%s: a dependency is not in the catalog: %r" % (p["id"], x)); break
+        refs = 0
+        for mi in range(len(cat["modules"])):
+            for d in json.loads(read(fs[base + "decl/%d.json" % mi])):
+                for n, _ in d["references"]:
+                    refs += 1
+                    if n not in names:
+                        bad.append("%s: %s refers to %s, which is not in the catalog" % (p["id"], d["name"], n))
+                for n in d["usedBy"] + d["generated"] + d["members"]:
+                    if n not in names:
+                        bad.append("%s: %s lists %s, which is not in the catalog" % (p["id"], d["name"], n))
+        stats.append("%s: requirements %d, statements %d, declarations %d, references %d" % (p["id"], len(keys), nstat, len(names), refs))
+    data = {k: v for k, v in fs.items() if k.endswith(".json")}
+    for k, v in data.items():
+        b = read(v)
+        if any(c in b for c in (b"<", b">", b"&", " ".encode(), " ".encode())):
+            bad.append("data file with a character that could end an element: " + k)
+    js = read(fs["assets/app.js"]).decode("utf-8")
+    css = read(fs["assets/style.css"]).decode("utf-8")
+    for word in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "srcdoc", "javascript:", "http://", "https://", "import(", "XMLHttpRequest", "WebSocket", "sendBeacon"):
+        if word in js:
+            bad.append("the application uses " + word)
+    for word in ("url(", "@import", "http://", "https://"):
+        if word in css:
+            bad.append("the style sheet uses " + word)
+    index = read(fs["index.html"]).decode("utf-8")
+    if re.findall(r'(?:src|href)="([^"]*)"', index) != ["assets/style.css", "assets/app.js"]:
+        bad.append("index.html loads something unexpected")
+    if "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'" not in index or "http" in index.lower().replace("http-equiv", ""):
+        bad.append("index.html: unexpected policy or address")
+    single = read(fs[SINGLE]).decode("utf-8")
+    h = lambda t: "'sha256-%s'" % base64.b64encode(hashlib.sha256(t.encode("utf-8")).digest()).decode()
+    m = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)">', single)
+    want = "default-src 'none'; script-src %s; style-src %s; base-uri 'none'; form-action 'none'" % (h(js), h(css))
+    if not m or m.group(1) != want:
+        bad.append("single page: the policy is not the expected one")
+    parts = re.findall(r'<script type="application/json" data-part="([^"]*)">(.*?)</script>', single, re.S)
+    rest = re.sub(r'<script type="application/json" data-part="[^"]*">.*?</script>\n', "", single, flags=re.S)
+    if rest.count("<script") != 1 or "<script>" + js + "</script>" not in rest or "<style>" + css + "</style>" not in rest:
+        bad.append("single page: unexpected script or style")
+    if re.search(r'\s(src|href|action|srcdoc)\s*=', rest.replace(js, "").replace(css, "")):
+        bad.append("single page: an element loads something")
+    emb = dict(parts)
+    if set(emb) != set(data):
+        bad.append("single page: its parts are not those of the site")
+    else:
+        for k in data:
+            if emb[k].encode("utf-8") != read(data[k]):
+                bad.append("single page: part differs from the site: " + k); break
+    print("\n".join(stats))
+    print("files %d, site bytes %d, single page bytes %d, embedded parts %d" % (len(fs), sum(os.path.getsize(v) for k, v in fs.items() if k != SINGLE), os.path.getsize(fs[SINGLE]), len(parts)))
     if len(sys.argv) > 2:
         other = files(sys.argv[2])
-        h = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
-        same = set(fs) == set(other) and all(h(fs[k]) == h(other[k]) for k in fs)
-        print(f"second run identical: {same} ({len(fs)} files)")
+        same = set(other) == set(fs) and all(read(fs[k]) == read(other[k]) for k in fs)
+        print("second run identical:", same)
         if not same:
             bad.append("the two runs differ")
-    for b in bad:
+    for b in bad[:40]:
         print("FAIL", b)
-    print("CHECK", "FAILED" if bad else "PASSED")
+    print("CHECK PASSED" if not bad else "CHECK FAILED (%d)" % len(bad))
     return 1 if bad else 0
 
 

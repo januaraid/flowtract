@@ -29,6 +29,9 @@ pub struct Manifest {
     pub targets: Option<String>,
     /// A Lean constant whose value lists the purposes and goals, if there are any.
     pub goals: Option<String>,
+    /// The identifier of the project in a site of several projects (`[a-z0-9-]+`); the
+    /// first root module in lower case if absent.
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,7 +101,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
     }
     let mut section = Section::None;
     let (mut roots, mut lib, mut src) = (None, None, None);
-    let (mut title, mut about, mut targets, mut goals) = (None, None, None, None);
+    let (mut title, mut about, mut targets, mut goals, mut id) = (None, None, None, None, None);
     let mut indexes: Vec<(Option<String>, Option<String>, Option<String>)> = Vec::new();
     for (n, raw) in text.lines().enumerate() {
         let line = n + 1;
@@ -151,6 +154,11 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                         return dup(line);
                     }
                 }
+                (Section::Catalog, "id", Value::Str(s)) => {
+                    if id.replace(s).is_some() {
+                        return dup(line);
+                    }
+                }
                 (Section::Catalog, "goals", Value::Str(s)) => {
                     if goals.replace(s).is_some() {
                         return dup(line);
@@ -200,6 +208,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         about,
         targets,
         goals,
+        id,
     })
 }
 

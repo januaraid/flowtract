@@ -1869,3 +1869,12 @@ DELTA モードの必須命題集合は、基準版の要件集合と現行の�
 - 対応: モックアップから検索を除外、要件画面の用語を変更、Lean の定義からの図式化を調査し、`prototypes/diagrams/Diagrams.lean`（製品と形式仕様の外）で決定表・対応表・条件構造・データ構造・手順・データの流れを機械的に生成、モックアップに組み込み。設計は `docs/viewer-spa-design.md` §11。
 - 形式仕様・生成器・描画の実装は変えていない（フェーズ検証の対象となる変更は無い）。
 - 状態: オーナーの設計レビュー待ち。未承認。
+
+## 31. ビューワー第 2 段階: SPA の実装と全要件の整備（2026-12-11）
+
+- 結果（オーナー）: コミット `7908a22` の画面設計の方向性を承認、第 2 段階の実装を許可（`docs/approvals.md`）。意味的妥当性・製品完成の承認ではない。
+- 形式仕様の変更: `Cli`（操作 `docs-site`、オプション `catalogs`）、`Effects`（`docs-site` は生成済みのカタログデータだけを読み、プログラムを実行しない）、`Extract`（結論の比較: 変数と前提の数が違うときは変数を名前で対応付けてから比べ、できなければ `conclusionUnconfirmed`。`conclusionChange_nil`、`conclusionUnconfirmed_only_shifted`）、`Table`（畳んだ決定表の検査 `agrees` と `agrees_iff`）、`Purposes`（Flowtract 自身の目的ツリー）、`Traceability`（43 要件の記述、新しい定理の登録）、`TrustBoundary`、`Obligations`。
+- 生成器: `Generator/Views.lean`（条件構造、有限の型の列挙と網羅性のカーネル検査、表、データ構造）。試作 `prototypes/diagrams` は削除。
+- Rust: 旧レンダラ（`render.rs`、`expr.rs`、`model.rs`、`markdown.rs`、`html.rs`、`json.rs`）を削除。`value.rs`、`catalog.rs`（カタログデータへの分割）、`site.rs`（静的サイトと単一 HTML の組み立て）、閲覧アプリケーション `assets/app.js`・`assets/style.css`。
+- 検証: フェーズ検証 1 回目は説明文中の禁止語で不合格、語を除いて再実行し合格（`evidence/verify-phase.txt`）。生成 2 回の一致、`scripts/check_catalog.py`、ブラウザでの巡回（183 ページ）と非信頼入力の確認。
+- 状態: 人による画面レビューと、形式仕様の意味的レビューで停止。G1 以降・検証エンジン・外部ホスティングには進まない。

@@ -515,6 +515,10 @@ inductive DeclChange where
   /-- The conclusion; of a definition that is not a proposition with leading
   quantifiers: its whole body. -/
   | conclusion
+  /-- The conclusions could not be compared: the two statements have different numbers of
+  variables and premises, and the variables the conclusion mentions could not be matched
+  by name. Neither "the same" nor "different" is claimed. -/
+  | conclusionUnconfirmed
   /-- Variables and premises are the same ones, in another order. -/
   | arrangement
   /-- The constructors of an inductive type. -/
@@ -525,6 +529,89 @@ def Binder.isHyp : Binder → Bool
   | .hyp .. => true
   | .var .. => false
 
+/-! ### Comparing conclusions under different variables and premises
+
+A variable is referred to by its position: the number of binders between the mention and
+its binder. When a premise is added or removed, every position behind it shifts, and two
+conclusions that read the same are different terms. So, when the two statements have
+different numbers of variables and premises, the variables are first matched **by
+name**, the positions in the old conclusion are rewritten to those of the new statement,
+and then the conclusions are compared. If a variable the conclusion mentions has no
+unique counterpart, nothing is claimed (`conclusionUnconfirmed`). -/
+
+/-- The position (from the outside) of the only quantified variable with this name. -/
+def binderPos (bs : List Binder) (x : String) : Option Nat :=
+  match (bs.zipIdx.filter fun (b, _) => match b with
+      | .var y .. => y == x
+      | .hyp .. => false).map (·.2) with
+  | [i] => some i
+  | _ => none
+
+/-- Where the variable at position `i` of the old statement is in the new one. -/
+def remap (ob nb : List Binder) (i : Nat) : Option Nat :=
+  if i < ob.length then
+    match ob[ob.length - 1 - i]? with
+    | some (.var x ..) =>
+      match binderPos ob x, binderPos nb x with
+      | some _, some q => some (nb.length - 1 - q)
+      | _, _ => none
+    | _ => none
+  else none
+
+/-- Rewrite the positions that point outside the node (`d`: binders passed inside it). -/
+def reindex (f : Nat → Option Nat) (d : Nat) : Node → Option Node
+  | .var i n => if i < d then some (.var i n) else (f (i - d)).map fun j => .var (j + d) n
+  | .ref n ls => some (.ref n ls)
+  | .lit l => some (.lit l)
+  | .sort l => some (.sort l)
+  | .app a b => do some (.app (← reindex f d a) (← reindex f d b))
+  | .lam x k ty b => do some (.lam x k (← reindex f d ty) (← reindex f (d + 1) b))
+  | .all x k p ty b => do some (.all x k p (← reindex f d ty) (← reindex f (d + 1) b))
+  | .imp x k a b => do some (.imp x k (← reindex f d a) (← reindex f (d + 1) b))
+  | .fn x k a b => do some (.fn x k (← reindex f d a) (← reindex f (d + 1) b))
+  | .bind x ty v b nd =>
+    do some (.bind x (← reindex f d ty) (← reindex f d v) (← reindex f (d + 1) b) nd)
+  | .proj s i e => do some (.proj s i (← reindex f d e))
+  | .mdata t e => do some (.mdata t (← reindex f d e))
+  | .ex ls x k ty b => do some (.ex ls x k (← reindex f d ty) (← reindex f (d + 1) b))
+  | .and a b => do some (.and (← reindex f d a) (← reindex f d b))
+  | .or a b => do some (.or (← reindex f d a) (← reindex f d b))
+  | .not a => do some (.not (← reindex f d a))
+  | .iff a b => do some (.iff (← reindex f d a) (← reindex f d b))
+  | .eq ls ty a b => do some (.eq ls (← reindex f d ty) (← reindex f d a) (← reindex f d b))
+  | .ne ls ty a b => do some (.ne ls (← reindex f d ty) (← reindex f d a) (← reindex f d b))
+  | .rel op ls ty i a b =>
+    do some (.rel op ls (← reindex f d ty) (← reindex f d i) (← reindex f d a) (← reindex f d b))
+  | .ite ls ty c i t e =>
+    do some (.ite ls (← reindex f d ty) (← reindex f d c) (← reindex f d i) (← reindex f d t)
+      (← reindex f d e))
+  | .verbatim t => some (.verbatim t)
+
+/-- How the conclusions of two statements compare. With the same number of variables and
+premises the positions mean the same, and the conclusions are compared as they are. -/
+def conclusionChange (a b : List Binder × Node) : List DeclChange :=
+  if a.1.length = b.1.length then (if a.2 = b.2 then [] else [.conclusion])
+  else
+    match reindex (remap a.1 b.1) 0 a.2 with
+    | some c => if c = b.2 then [] else [.conclusion]
+    | none => [.conclusionUnconfirmed]
+
+/-- "Not compared" is said only where positions do not mean the same. -/
+theorem conclusionUnconfirmed_only_shifted (a b : List Binder × Node)
+    (h : DeclChange.conclusionUnconfirmed ∈ conclusionChange a b) : a.1.length ≠ b.1.length := by
+  intro e
+  simp only [conclusionChange, e, ↓reduceIte] at h
+  split at h <;> simp at h
+
+/-- With the same variables and premises, no named change of the conclusion means the
+same conclusion. -/
+theorem conclusionChange_nil (a b : List Binder × Node) (hb : a.1 = b.1)
+    (h : conclusionChange a b = []) : a.2 = b.2 := by
+  simp only [conclusionChange, hb, ↓reduceIte] at h
+  by_cases e : a.2 = b.2
+  · exact e
+  · simp [e] at h
+
 def declChangeKinds (o n : Entry) : List DeclChange :=
   let a := telescope (ofTm o.term)
   let b := telescope (ofTm n.term)
@@ -533,7 +620,7 @@ def declChangeKinds (o n : Entry) : List DeclChange :=
   (if o.value.isSome = true ∧ o.type ≠ n.type then [.signature] else []) ++
   (if a.1.filter (!·.isHyp) = b.1.filter (!·.isHyp) then [] else [.variables]) ++
   (if a.1.filter (·.isHyp) = b.1.filter (·.isHyp) then [] else [.premises]) ++
-  (if a.2 = b.2 then [] else [.conclusion]) ++
+  conclusionChange a b ++
   (if a.1 = b.1 then [] else
     if a.1.filter (!·.isHyp) = b.1.filter (!·.isHyp) ∧ a.1.filter (·.isHyp) = b.1.filter (·.isHyp)
     then [.arrangement] else []) ++
@@ -552,7 +639,8 @@ theorem declChangeKinds_nil (o n : Entry) (h : declChangeKinds o n = []) :
       simp [hv, hp] at this
   have ht : o.term = n.term := by
     apply ofTm_injective
-    rw [← close_telescope (ofTm o.term), ← close_telescope (ofTm n.term), h1, hc]
+    rw [← close_telescope (ofTm o.term), ← close_telescope (ofTm n.term), h1,
+      conclusionChange_nil _ _ h1 hc]
   refine ⟨hk, ?_, ?_, hm⟩
   all_goals
     unfold Entry.term at ht

@@ -1,5 +1,6 @@
 import Generator.Read
 import Generator.Pretty
+import Generator.Views
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -40,69 +41,8 @@ def strs (xs : List String) : String := arr (xs.map q)
 
 def pairs (xs : List (String × String)) : String := arr (xs.map fun (a, b) => arr [q a, q b])
 
-partial def lvlJ (acc : String) : Lvl → String
-  | .zero => acc ++ "[\"z\"]"
-  | .succ l => lvlJ (acc ++ "[\"s\",") l ++ "]"
-  | .max a b => lvlJ (lvlJ (acc ++ "[\"m\",") a ++ ",") b ++ "]"
-  | .imax a b => lvlJ (lvlJ (acc ++ "[\"i\",") a ++ ",") b ++ "]"
-  | .param n => acc ++ "[\"p\"," ++ q n ++ "]"
-  | .other t => acc ++ "[\"o\"," ++ q t ++ "]"
-
-def lvlsJ (acc : String) (ls : List Lvl) : String := Id.run do
-  let mut a := acc ++ "["
-  let mut first := true
-  for l in ls do
-    if !first then a := a ++ ","
-    first := false
-    a := lvlJ a l
-  return a ++ "]"
-
 def bkJ : BinderKind → String
   | .default => "0" | .implicit => "1" | .strictImplicit => "2" | .instImplicit => "3"
-
-def relJ : RelOp → String
-  | .lt => "\"lt\"" | .le => "\"le\"" | .gt => "\"gt\"" | .ge => "\"ge\""
-
-/-- A node as a JSON array: a tag, then its fields in the order of the constructor. -/
-partial def nodeJ (acc : String) : Node → String
-  | .var i n => acc ++ "[\"v\"," ++ toString i ++ "," ++ q n ++ "]"
-  | .ref n ls => lvlsJ (acc ++ "[\"c\"," ++ q n ++ ",") ls ++ "]"
-  | .lit (.nat n) => acc ++ "[\"n\",\"" ++ toString n ++ "\"]"
-  | .lit (.str s) => acc ++ "[\"s\"," ++ q s ++ "]"
-  | .sort l => lvlJ (acc ++ "[\"S\",") l ++ "]"
-  | .app f a => nodeJ (nodeJ (acc ++ "[\"a\",") f ++ ",") a ++ "]"
-  | .lam x k ty b =>
-    nodeJ (nodeJ (acc ++ "[\"lam\"," ++ q x ++ "," ++ bkJ k ++ ",") ty ++ ",") b ++ "]"
-  | .all x k p ty b =>
-    nodeJ (nodeJ (acc ++ "[\"all\"," ++ q x ++ "," ++ bkJ k ++ "," ++ bool p ++ ",") ty ++ ",") b
-      ++ "]"
-  | .imp x k a b =>
-    nodeJ (nodeJ (acc ++ "[\"imp\"," ++ q x ++ "," ++ bkJ k ++ ",") a ++ ",") b ++ "]"
-  | .fn x k a b =>
-    nodeJ (nodeJ (acc ++ "[\"fn\"," ++ q x ++ "," ++ bkJ k ++ ",") a ++ ",") b ++ "]"
-  | .bind x ty v b nd =>
-    nodeJ (nodeJ (nodeJ (acc ++ "[\"let\"," ++ q x ++ ",") ty ++ ",") v ++ ",") b ++ "," ++
-      bool nd ++ "]"
-  | .proj s i e => nodeJ (acc ++ "[\"proj\"," ++ q s ++ "," ++ toString i ++ ",") e ++ "]"
-  | .mdata t e => nodeJ (acc ++ "[\"md\"," ++ q t ++ ",") e ++ "]"
-  | .ex ls x k ty b =>
-    nodeJ (nodeJ (lvlsJ (acc ++ "[\"ex\",") ls ++ "," ++ q x ++ "," ++ bkJ k ++ ",") ty ++ ",") b
-      ++ "]"
-  | .and a b => nodeJ (nodeJ (acc ++ "[\"and\",") a ++ ",") b ++ "]"
-  | .or a b => nodeJ (nodeJ (acc ++ "[\"or\",") a ++ ",") b ++ "]"
-  | .not a => nodeJ (acc ++ "[\"not\",") a ++ "]"
-  | .iff a b => nodeJ (nodeJ (acc ++ "[\"iff\",") a ++ ",") b ++ "]"
-  | .eq ls ty a b =>
-    nodeJ (nodeJ (nodeJ (lvlsJ (acc ++ "[\"eq\",") ls ++ ",") ty ++ ",") a ++ ",") b ++ "]"
-  | .ne ls ty a b =>
-    nodeJ (nodeJ (nodeJ (lvlsJ (acc ++ "[\"ne\",") ls ++ ",") ty ++ ",") a ++ ",") b ++ "]"
-  | .rel op ls ty i a b =>
-    nodeJ (nodeJ (nodeJ (nodeJ (lvlsJ (acc ++ "[\"rel\"," ++ relJ op ++ ",") ls ++ ",") ty ++ ",")
-      i ++ ",") a ++ ",") b ++ "]"
-  | .ite ls ty c i t e =>
-    nodeJ (nodeJ (nodeJ (nodeJ (nodeJ (lvlsJ (acc ++ "[\"ite\",") ls ++ ",") ty ++ ",") c ++ ",")
-      i ++ ",") t ++ ",") e ++ "]"
-  | .verbatim t => acc ++ "[\"vb\"," ++ q t ++ "]"
 
 /-- The complete form as one text: the tokens in order, separated by a space; a word of
 the notation as it is, a text of the term in double quotes (escaped as in JSON), a
@@ -122,20 +62,17 @@ def toksJ (ts : List Tok) : String := Id.run do
 
 def kindJ (k : DeclKind) : String := q (kindWord k)
 
-def declJ (printedOf : Std.HashMap String String) (v : DeclView) : String :=
+def declJ (printedOf viewsOf : Std.HashMap String String) (v : DeclView) : String :=
   let c := v.decl
   let e := c.entry
   obj [
-    ("pp", printedOf[e.name]?.getD "null"),
+    ("pp", printedOf[e.name]?.getD "null"), ("views", viewsOf[e.name]?.getD "null"),
     ("name", q e.name), ("kind", kindJ e.kind), ("digest", q c.digest), ("module", q c.module),
     ("lines", opt (fun (a, b) => arr [toString a, toString b]) c.lines),
     ("external", bool c.external), ("parent", opt q c.parent), ("axioms", strs c.axioms),
     ("source", opt q e.source), ("doc", opt q e.doc), ("attributes", pairs e.attributes),
     ("members", strs e.members),
-    ("signature", nodeJ "" v.signature),
-    ("leading", toString (telescope v.signature).1.length), ("body", opt (nodeJ "") v.body),
     ("typeForm", toksJ v.typeForm), ("valueForm", opt toksJ v.valueForm),
-    ("params", arr (v.params.map bkJ)),
     ("references", arr (v.references.map fun (n, d) => arr [q n, bool d.isSome])),
     ("dependenciesAvailable", bool v.dependencies.isSome),
     ("usedBy", strs v.usedBy), ("generated", strs v.generated)]
@@ -186,7 +123,8 @@ def itemChangeJ : ItemChange → String
 def declChangeJ : DeclChange → String
   | .kind => q "kind" | .body => q "body" | .signature => q "signature"
   | .variables => q "variables" | .premises => q "premises"
-  | .conclusion => q "conclusion" | .arrangement => q "arrangement"
+  | .conclusion => q "conclusion" | .conclusionUnconfirmed => q "conclusion-unconfirmed"
+  | .arrangement => q "arrangement"
   | .members => q "members"
 
 /-- A statement of a requirement. What is shown of it is the declaration with this
@@ -312,11 +250,11 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
       else none))]
 
 def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Compared)
-    (printedOf : Std.HashMap String String) (header : List (String × String)) : IO Unit := do
+    (printedOf viewsOf : Std.HashMap String String) (header : List (String × String)) : IO Unit := do
   -- content identity → name of the first declaration that has it (as `Extraction.byDigest`)
   let names : Std.HashMap String String :=
     x.decls.foldl (fun m c => m.insertIfNew c.digest c.entry.name) {}
-  h.putStr ("{\"format\":\"flowtract-display-2\"," ++ ",".intercalate
+  h.putStr ("{\"format\":\"flowtract-display-3\"," ++ ",".intercalate
     (header.map fun (k, v) => q k ++ ":" ++ v) ++ ",\"modules\":[")
   let mut first := true
   for m in d.modules do
@@ -329,14 +267,14 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
     for v in m.decls do
       if !f then h.putStr ","
       f := false
-      h.putStr (declJ printedOf v)
+      h.putStr (declJ printedOf viewsOf v)
     h.putStr "]}"
   h.putStr "],\"unplaced\":["
   first := true
   for v in d.unplaced do
     if !first then h.putStr ","
     first := false
-    h.putStr (declJ printedOf v)
+    h.putStr (declJ printedOf viewsOf v)
   h.putStr "],\"requirements\":["
   first := true
   for g in d.catalog.general do
@@ -460,6 +398,13 @@ unsafe def main (argv : List String) : IO UInt32 := do
   -- the concise notation, by Lean's pretty printer with the tables of the distribution
   let core ← try coreEnvironment catch e => IO.eprintln s!"Lean distribution: {e}"; return 3
   let printedOf ← printAll (graft core env) (written x names fun _ => true)
+  -- the views: condition structure, tables, data structure
+  let expected : Std.HashMap String String :=
+    (d.modules.flatMap (·.decls)).foldl (fun m v =>
+      if v.decl.external || v.decl.parent.isSome then m
+      else m.insert v.decl.entry.name (Views.outline v.signature)) {}
+  let viewsOf ← Views.all (graft core env) (written x names fun _ => true) expected
+  let tv ← IO.monoMsNow
   let cmp ← match baseline with
     | some (benv, bx, bnames) => do
       let dc := d.declChanges.getD ⟨[], [], []⟩
@@ -472,11 +417,11 @@ unsafe def main (argv : List String) : IO UInt32 := do
     | none => pure none
   let t4 ← IO.monoMsNow
   IO.FS.withFile out .write fun h =>
-    displayJ h x d cmp printedOf [("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
+    displayJ h x d cmp printedOf viewsOf [("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
       ("limit", toString a.limit), ("compared", bool baseline.isSome)]
   let t5 ← IO.monoMsNow
   IO.eprintln s!"declarations {n}, requirements {d.catalog.general.length}, diagnostics {d.diagnostics.length}"
-  IO.eprintln s!"time ms: load {t1 - t0}, extract {t2 - t1}, model {t3 - t2}, notation {t4 - t3}, write {t5 - t4}"
+  IO.eprintln s!"time ms: load {t1 - t0}, extract {t2 - t1}, model {t3 - t2}, notation {tv - t3}, views {t4 - tv}, write {t5 - t4}"
   return 0
 
 end Generator

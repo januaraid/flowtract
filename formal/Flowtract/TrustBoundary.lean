@@ -76,6 +76,20 @@ External obligations (not established by Lean):
     (`Catalog.Purpose`, `Catalog.TargetInfo`): what the author wrote, checked for
     structural problems only (`Catalog.outline_wellformed`). That a purpose is achieved
     or that its requirements are complete is not established by anything here;
+  - the views of a declaration (condition structure, table, data structure): derived by
+    the generator from the checked declaration, never from names or comments. The
+    condition structure follows `Catalog.ofTm`, from which the term is recovered
+    (`toTm_ofTm`); the outline of the tree that is shown is compared with the outline
+    of that structure at every run, and the texts of its leaves are Lean's notation.
+    For a table, the completeness of the enumerated inputs and every row are checked by
+    the Lean kernel at the run (a proof term for `∀ x, List.Mem x inputs`; definitional
+    equality of the function applied to the input and the value shown); the folded
+    table is shown only if it passes `Table.agrees` (`Table.agrees_iff`). Not
+    established by proof: the generator's construction of these checks, that the cells
+    printed for an input and a value read as that input and value, and the drawing;
+  - the comparison of conclusions under different variables (`Catalog.conclusionChange`):
+    variables are matched by name; where that cannot be done, "not compared" is shown.
+    A structural difference is never a statement about meaning;
   - content identities: that a digest names one content (collision resistance of the
     hash), and that a toolchain version names one library content;
   that a requirement
