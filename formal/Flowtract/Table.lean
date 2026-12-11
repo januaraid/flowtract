@@ -1,5 +1,6 @@
 /-
-Copyright (c) 2026 Flowtract authors. All rights reserved.
+Copyright (c) 2026 Flowtract authors.
+Released under the Apache License, Version 2.0, as described in the file LICENSE.
 -/
 
 /-!

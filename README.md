@@ -183,5 +183,10 @@ identifiers are in English.
 
 ## License
 
-No license has been chosen yet. Until one is published in this repository, no
-permission to use, copy, modify or distribute the contents is granted.
+Flowtract is licensed under the [Apache License, Version 2.0](LICENSE).
+
+The license covers the contents of this repository. It says nothing about the state of
+the product: Flowtract is under development, the verification engine is not implemented,
+and the effort reduction is a hypothesis that has not been measured (see
+[Current status](#current-status)). The software is provided as is, without warranties,
+as the license states.

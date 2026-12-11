@@ -1,7 +1,7 @@
 # What the requirement catalog of this Lean project is about (flowtract docs).
 [catalog]
 title = "Flowtract"
-about = "Flowtract 自身の形式仕様。Dataform/dbt の BigQuery 変換について、要件を Lean の命題として書き、実装が要件を満たすことを証明で確かめる製品の、要件と定義。"
+about = "Flowtract 自身の形式仕様。Dataform/dbt の BigQuery 変換について、要件を Lean の命題として書き、実装が要件を満たすことを証明で確かめる製品の、要件と定義。開発中の仕様であり、要件の意味的なレビューは途中で、題名・目的・説明文は確定していない。このカタログで定理とあるのは、形式仕様の定義どうしの関係を Lean が検査したという意味で、要件が妥当であると人が確認した、あるいは承認したという意味ではない。製品の検証エンジンは未実装で、製品の実装が要件を満たすことの証明はまだ無い。このカタログが公開されていることは、要件の承認も製品の正しさの保証も意味しない。"
 id = "flowtract"
 goals = "Flowtract.Purposes.goals"
 roots = ["Flowtract"]

@@ -88,7 +88,14 @@ jobs:
           if [ -z "$ref" ]; then
             case "$BEFORE" in
               ""|0000000000000000000000000000000000000000) ref="$(git rev-parse --verify --quiet HEAD~1 || true)" ;;
-              *) ref="$BEFORE" ;;
+              *)
+                # after a rewrite of the history the commit before the push is not in the
+                # repository any more: compare with the parent of this commit instead
+                if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then ref="$BEFORE"
+                else
+                  echo "the commit before this push is not in the history; using the parent commit"
+                  ref="$(git rev-parse --verify --quiet HEAD~1 || true)"
+                fi ;;
             esac
           fi
           if [ -z "$ref" ]; then

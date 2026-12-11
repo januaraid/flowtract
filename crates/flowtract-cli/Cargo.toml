@@ -3,6 +3,7 @@ name = "flowtract-cli"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "I/O shell of Flowtract: command line, files, processes."
 
 [[bin]]
