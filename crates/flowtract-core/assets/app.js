@@ -973,6 +973,14 @@
     var my = ++turn, raw = location.hash.replace(/^#\/?/, ''), seg;
     try { seg = raw === '' ? [] : raw.split('/').map(decodeURIComponent); } catch (e) { seg = ['?']; }
     var done;
+    if (!embedded && location.protocol === 'file:') {
+      // a browser does not let a page opened as a file read the data files next to it
+      frame(null, null, h('div', { class: 'err' }, h('h1', null, 'このページは、ファイルとして直接は開けません'),
+        h('p', null, 'これは静的サイト形式のカタログで、Web サーバー（社内の静的ホスティングなど）に置いて開く形式です。ブラウザは、ファイルとして開いたページが隣のデータファイルを読むことを許可しないため、内容を表示できません。'),
+        h('p', null, 'サーバーなしで見るには、同じフォルダにある単一ファイル版を開いてください: ', h('a', { href: 'flowtract-catalog.html' }, 'flowtract-catalog.html')),
+        h('p', { class: 'meta' }, '単一ファイル版は、同じ内容をすべて 1 つの HTML に収めたものです。')));
+      return;
+    }
     if (!seg.length) done = vProjects();
     else if (seg[0] !== 'p' || !seg[1] || !/^[a-z0-9-]+$/.test(seg[1])) done = Promise.resolve(vError(null, 'このアドレスに当たるページは無い。'));
     else {
