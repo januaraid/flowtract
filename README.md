@@ -162,9 +162,11 @@ Checks used during development are described in `CLAUDE.md` (section Verificatio
 ### Reading the catalog online
 
 A workflow (`.github/workflows/catalog.yml`) builds the catalog on every push to
-`main` and can hand it to GitHub Pages. Publishing is switched off at present; once it
-is enabled the latest catalog will be at the repository's GitHub Pages address, and a
-link to a requirement (the part of the address after `#`) opens that requirement.
+`main`, checks it and hands it to GitHub Pages. The latest catalog is at
+<https://januaraid.github.io/flowtract/>; a link to a requirement (the part of the
+address after `#`) opens that requirement. The catalog shows a specification under
+development: being published means neither that a requirement is approved nor that the
+product is correct.
 
 ## Repository layout
 
