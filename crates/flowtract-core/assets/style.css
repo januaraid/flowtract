@@ -318,3 +318,7 @@ table.dt th{white-space:nowrap}
 table.dt.sy td:nth-child(2){white-space:nowrap}
 .fm mtext.str{font-family:var(--mono);font-size:13px;color:var(--add)}
 .mth mo.hl,.mth .fs.hl{background:#ffe9a8}
+
+.gt details.why{margin:0 0 8px 36px;font-size:13.5px;color:var(--ink2)}
+.gt details.why>summary{cursor:pointer;width:max-content}
+.gt details.why p,.gt details.why ul{margin:.3rem 0 .3rem 1rem;max-width:44em;line-height:1.8}

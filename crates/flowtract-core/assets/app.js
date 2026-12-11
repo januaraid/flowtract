@@ -999,15 +999,15 @@
     var page = [];
     if (!top) {
       page.push(crumb(P, '目的と目標'), h('h1', null, '目的から要件まで'));
-      page.push(h('p', { class: 'lead' }, '目的（何のために）→ 目標（どういう状態にしたいか）→ 手段（どう実現するか）→ 要件（何を求めるか）の全体。「〜のために」の関係であり、定義の依存関係やデータの流れではない。'));
-      page.push(h('p', { class: 'note' }, '要件が挙がっていることは、目標が達成されていることも、要件が足りていることも意味しない。ここでは達成の度合いを計算しない。足りない要件・不要な要件が無いかは、読む人が判断する。'));
+      page.push(h('p', { class: 'lead' }, '目的（なぜ実現したいのか）→ 目標（どのような状態を実現したいのか）→ 手段（どうやってその状態を実現するのか）→ 要件（その手段を成り立たせるために何が必要か）の全体。各要件の「目的と条件」を開くと、なぜ必要か（著者が書いた目的）と、満たすべき条件が読める。「〜のために」の関係であり、定義の依存関係やデータの流れではない。'));
+      page.push(h('p', { class: 'note' }, '題名・目的・つながりは著者が Lean に書いたもので、このカタログは作っていない。つながりが適切かどうかは機械的には確かめられず、読む人が判断する。要件が挙がっていることは、目標が達成されていることも、要件が足りていることも意味しない。ここでは達成の度合いを計算しない。'));
       var refs = {};
       P.cat.goals.forEach(function (g) { (P.goalItems.get(g.id) || []).forEach(function (k) { var q = k.join('\u0000'); (refs[q] = refs[q] || []).push(g.id); }); });
       var holder = h('div', { class: 'gt' });
       var bar = h('div', { class: 'dbar' });
-      [['すべて開く', true], ['すべて閉じる', false]].forEach(function (b) {
+      [['すべて開く', true, 'details.gn'], ['すべて閉じる', false, 'details'], ['要件の目的と条件も開く', true, 'details']].forEach(function (b) {
         var bt = h('button', { type: 'button' }, b[0]);
-        bt.addEventListener('click', function () { Array.prototype.forEach.call(holder.querySelectorAll('details'), function (d) { d.open = b[1]; }); });
+        bt.addEventListener('click', function () { Array.prototype.forEach.call(holder.querySelectorAll(b[2]), function (d) { d.open = b[1]; }); });
         bar.appendChild(bt);
       });
       page.push(bar);
@@ -1019,6 +1019,11 @@
         if (g.about) d.appendChild(h('p', { class: 'meta' }, g.about));
         rs.forEach(function (r) {
           d.appendChild(reqRow(P, r));
+          var w = h('details', { class: 'why' }, h('summary', null, '目的と条件'));
+          w.appendChild(h('p', null, r.item.purpose || none('目的は書かれていない')));
+          if (r.item.parts.length) w.appendChild(h('ul', null, r.item.parts.map(function (q) { return h('li', null, q.title); })));
+          else w.appendChild(h('p', { class: 'state w' }, '条件が挙げられていない'));
+          d.appendChild(w);
           var o = (refs[keyOf(r.item)] || []).filter(function (x) { return x !== g.id; });
           if (o.length) d.appendChild(h('div', { class: 'meta also' }, 'この要件は ' + o.join('、') + ' にも挙がっている'));
         });

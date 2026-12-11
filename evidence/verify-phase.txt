@@ -115,23 +115,23 @@ OBL-ASSIST-001	assist::package	Flowtract.Assist.package	open
 OBL-ASSIST-002	assist::diagnose	Flowtract.Assist.diagnose	open
 OBL-ASSIST-003	assist::draft_problems	Flowtract.Assist.draftProblems	open
 OBL-HTML-002	html::place	Flowtract.Html.place	open
-declarations checked: 7166, theorems: 2184, required theorem references: 459, violations: 0
+declarations checked: 7178, theorems: 2188, required theorem references: 459, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 75329 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 75341 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
 stage             result  exit  seconds
-versions          pass    0     1
+versions          pass    0     0
 build             pass    0     0
 forbidden-tokens  pass    0     0
 audit             pass    0     2
 audit-selftest    pass    0     2
 leanchecker       pass    0     37
-nanoda            pass    0     40
+nanoda            pass    0     39
 VERIFY phase: PASS (exit 0)
 exit 0

@@ -74,6 +74,16 @@ information that decides nothing — the messages of the elaborator and the kern
   who or what produced it (`diagnose_nil_iff`, `exit_check`).
 * **A proof cannot change what is to be proved** (`proof_keeps_requirement`).
 
+## How a requirement is written
+
+The rules of authoring (`taskDirectives` of `formalize` and `amend`) carry the writing
+conventions to whatever AI does the work: say what must hold as a sentence, keep
+requirement and conditions apart and match conditions with statements, connect the
+requirement to the written purpose, goal and means, explain definitions and variables,
+and read the texts against the statements. These are rules of the work, not checks:
+the draft check stays structural (`draftProblems_nil_iff`), no gate reads them, and
+whether they were followed well is listed under `notJudged`.
+
 **Not established by proof.** That an AI understands the rendered instruction and
 follows it; whether the requirement it wrote is the right one, whether a requirement is
 missing, and whether a proposition says what was intended. People judge that with the
@@ -513,6 +523,21 @@ inductive Directive where
   | writeLean
   /-- An ambiguity is put to the person; it is not resolved by choosing a reading. -/
   | askWhenAmbiguous
+  /-- The title of a requirement is a sentence that says what has to hold; it is not a
+  noun or the name of a function. The requirement is told apart from its conditions:
+  each condition says concretely what must be the case and names the statements that
+  express it; a condition without a statement is left visibly without one. -/
+  | stateWhatMustHold
+  /-- Where the project writes purposes, goals and means, a requirement is written so
+  that reading down from the purpose shows why it is needed: its purpose text says so,
+  and it is listed under the means it makes work. Nothing is linked only to fill the
+  tree; a requirement that serves no written means is reported as an open item. -/
+  | connectToPurpose
+  /-- Definitions and variables carry, in documentation comments, the meaning and an
+  example a reader needs. Before reporting, the texts are read against the statements;
+  a text that says more, less or something else than its statement is corrected or
+  reported. -/
+  | explainAndCompare
   /-- Requirements that are not being changed keep their keys, statements and
   assumptions. -/
   | keepUnchangedRequirements
@@ -539,10 +564,11 @@ def commonDirectives : List Directive :=
 
 def taskDirectives : Task → List Directive
   | .formalize =>
-    [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous] ++
-      commonDirectives
+    [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
+     .stateWhatMustHold, .connectToPurpose, .explainAndCompare] ++ commonDirectives
   | .amend =>
     [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
+     .stateWhatMustHold, .connectToPurpose, .explainAndCompare,
      .keepUnchangedRequirements] ++ commonDirectives
   | .prove =>
     [.proveGivenGoal, .noProofShortcut, .useListedDefinitions, .stayWithinSupport] ++
@@ -572,12 +598,16 @@ inductive NotJudged where
   | completeness
   /-- Whether an assumption is acceptable. -/
   | assumption
+  /-- Whether titles, purposes, conditions and explanations are apt and agree with the
+  statements, and whether a requirement serves the means, goal and purpose it is listed
+  under. None of this is a condition of the draft check or of a gate. -/
+  | wordingAndConnection
   /-- Whether the AI followed the rules of the task: its products are checked instead. -/
   | rulesFollowed
   deriving DecidableEq, Repr
 
 def notJudged : List NotJudged :=
-  [.fidelity, .validity, .completeness, .assumption, .rulesFollowed]
+  [.fidelity, .validity, .completeness, .assumption, .wordingAndConnection, .rulesFollowed]
 
 /-- The steps of the work, in order. -/
 inductive Step where
