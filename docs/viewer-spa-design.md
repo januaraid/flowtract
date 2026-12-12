@@ -160,7 +160,7 @@ Lean は実行せず、何も公開しない。複数ファイルの静的サイ
 - 認証とアクセス制御は、ホスティング側の責任である。画面で見せないことは、アクセス制御ではない。1 つのページに集約するプロジェクトは、
   同じ閲覧の権限を前提とする。公開の前に、生成したデータの中身を確かめる。
 - このリポジトリのカタログを GitHub Pages で共有する仕組み（`.github/workflows/catalog.yml`）は、リポジトリの運用であり、製品の機能ではない
-  （`docs/oss-release-preparation.md`）。
+  （`CLAUDE.md` の「Open source and the published catalog」）。
 
 ## 8. 実測
 

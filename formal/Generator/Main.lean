@@ -14,7 +14,43 @@ and writes it as JSON for the renderer. Decides nothing about how it is shown.
                     [--targets <Constant>] [--goals <Constant>]
                     [--baseline-lib <dir> --baseline-src <dir>] [--limit <n>]
 
-Exit code: 0 written; 2 usage; 3 input (a module or the index cannot be read).
+Exit codes:
+
+* 0 — the model was written.
+* 2 — usage: the arguments are wrong. Nothing was read.
+* 3 — the project given cannot be used: a compiled module of the project (or of the
+  baseline) is missing or cannot be loaded, a constant named by the arguments is missing
+  or has not the expected form, a source or build-record file of the project cannot be
+  read, or the project contains something this version does not write (requirement
+  artifacts of final tables).
+* 5 — the generator's own processing failed: the Lean toolchain or the modules of the Lean
+  distribution cannot be found or loaded, the output file cannot be written, or an
+  exception was raised after the project had been loaded and extracted (notation, views).
+
+5 is used only where the cause is not the project given. Where the two cannot be told
+apart, the code is 3; these cases are:
+
+* Loading the project's modules also loads the modules of the Lean distribution they
+  import. A missing or unreadable distribution module at this point is reported like a
+  missing project module (3).
+* An exception during the extraction is reported as 3, also when its cause is a defect of
+  the extraction and not the project's files.
+
+Two cases are classified 5 although the project can cause them:
+
+* The modules `Init` and `Std` of the distribution are loaded through the same search path
+  as the project's library directory, so a library directory that itself contains modules
+  of these names could make that step fail.
+* The Lean toolchain is located by asking the `lean` command for its prefix (unless
+  `LEAN_SYSROOT` is set). The caller starts this program in the project directory, so
+  that the toolchain the project names is the one used. If the project names a toolchain
+  that cannot be used (for example a `lean-toolchain` file with a version that is not
+  installed), locating the toolchain fails and the code is 5; this cannot be told apart
+  from a missing Lean installation. (Stated from reading the code; not confirmed by a
+  run, which would have made the toolchain manager try to download the named version.)
+
+Any other way the process ends (a crash, a signal) is not an exit code of this program;
+the caller treats it as a failure of the generator.
 -/
 
 open Lean
@@ -433,8 +469,7 @@ def parseArgs : List String → Args → Except String Args
     | none => .error s!"--limit expects a number: {v}"
   | x :: _, _ => .error s!"unknown or incomplete option: {x}"
 
-def load (lib : String) (roots : List Name) : IO Environment := do
-  let sysroot ← findSysroot
+def load (sysroot : System.FilePath) (lib : String) (roots : List Name) : IO Environment := do
   initSearchPath sysroot [lib]
   -- Extension states are not loaded: that would run initializers of the project.
   importModules (roots.toArray.map fun r => { module := r }) {}
@@ -454,7 +489,7 @@ def written (x : Extraction) (names : Std.HashMap String Name) (only : String �
       names[c.entry.name]?.map (c.entry.name, ·)
     else none
 
-unsafe def main (argv : List String) : IO UInt32 := do
+unsafe def run (argv : List String) : IO UInt32 := do
   let a ← match parseArgs argv {} with
     | .ok a => pure a
     | .error e => IO.eprintln e; return 2
@@ -464,21 +499,30 @@ unsafe def main (argv : List String) : IO UInt32 := do
   if a.baselineLib.isSome != a.baselineSrc.isSome then
     IO.eprintln "--baseline-lib and --baseline-src are given together"; return 2
   let t0 ← IO.monoMsNow
+  -- the toolchain is not part of the project given: its absence is the generator's failure
+  -- (a project naming an unusable toolchain ends here too; see the header)
+  let sysroot ← try findSysroot catch e => IO.eprintln s!"Lean toolchain: {e}"; return 5
   let baseline ← match a.baselineLib, a.baselineSrc with
     | some bl, some bs => do
-      let env ← try load bl a.roots catch e => IO.eprintln s!"baseline: {e}"; return 3
+      let env ← try load sysroot bl a.roots catch e => IO.eprintln s!"baseline: {e}"; return 3
       -- a constant the older set does not have yet is no targets and no goals
       let has := fun (c : Option Name) => c.filter env.contains
-      match ← runExtract env { roots := a.roots, indexes := a.indexes, targets := has a.targets,
-                               goals := has a.goals, srcRoot := bs, libRoot := bl } with
+      -- an exception here (e.g. an unreadable source file) is reported as input, see above
+      let extracted ← try
+          runExtract env { roots := a.roots, indexes := a.indexes, targets := has a.targets,
+                           goals := has a.goals, srcRoot := bs, libRoot := bl }
+        catch e => IO.eprintln s!"baseline: {e}"; return 3
+      match extracted with
       | (.ok x, names) => pure (some (env, x, names))
       | (.error e, _) => IO.eprintln s!"baseline: {e}"; return 3
     | _, _ => pure none
-  let env ← try load lib a.roots catch e => IO.eprintln s!"{e}"; return 3
+  let env ← try load sysroot lib a.roots catch e => IO.eprintln s!"{e}"; return 3
   let t1 ← IO.monoMsNow
-  let (x, names) ← match ← runExtract env { roots := a.roots, indexes := a.indexes,
-                                             targets := a.targets, goals := a.goals,
-                                             srcRoot := src, libRoot := lib } with
+  let extracted ← try
+      runExtract env { roots := a.roots, indexes := a.indexes, targets := a.targets,
+                       goals := a.goals, srcRoot := src, libRoot := lib }
+    catch e => IO.eprintln s!"{e}"; return 3
+  let (x, names) ← match extracted with
     | (.ok x, names) => pure (x, names)
     | (.error e, _) => IO.eprintln e; return 3
   let t2 ← IO.monoMsNow
@@ -488,7 +532,7 @@ unsafe def main (argv : List String) : IO UInt32 := do
   if !d.catalog.pages.isEmpty || !(d.catalog.diff.all impactless) then
     IO.eprintln "requirement artifacts of final tables are not written by this version"; return 3
   -- the concise notation, by Lean's pretty printer with the tables of the distribution
-  let core ← try coreEnvironment catch e => IO.eprintln s!"Lean distribution: {e}"; return 3
+  let core ← try coreEnvironment catch e => IO.eprintln s!"Lean distribution: {e}"; return 5
   let printedOf ← printAll (graft core env) (written x names fun _ => true)
   -- the views: condition structure, tables, data structure
   let expected : Std.HashMap String String :=
@@ -508,14 +552,21 @@ unsafe def main (argv : List String) : IO UInt32 := do
       pure (some ({ old := bx, printed := p } : Compared))
     | none => pure none
   let t4 ← IO.monoMsNow
-  IO.FS.withFile out .write fun h =>
-    displayJ h x d cmp printedOf viewsOf [("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
-      ("limit", toString a.limit), ("compared", bool baseline.isSome),
-      ("symbols", Math.rulesJ)]
+  try
+    IO.FS.withFile out .write fun h =>
+      displayJ h x d cmp printedOf viewsOf [("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
+        ("limit", toString a.limit), ("compared", bool baseline.isSome),
+        ("symbols", Math.rulesJ)]
+  catch e => IO.eprintln s!"output {out}: {e}"; return 5
   let t5 ← IO.monoMsNow
   IO.eprintln s!"declarations {n}, requirements {d.catalog.general.length}, diagnostics {d.diagnostics.length}"
   IO.eprintln s!"time ms: load {t1 - t0}, extract {t2 - t1}, model {t3 - t2}, notation {tv - t3}, views {t4 - tv}, write {t5 - t4}"
   return 0
+
+/-- An exception that reaches this point was raised after the arguments were accepted and is
+not one of the input failures reported by `run`: the generator's own processing failed. -/
+unsafe def main (argv : List String) : IO UInt32 := do
+  try run argv catch e => IO.eprintln s!"internal error: {e}"; return 5
 
 end Generator
 

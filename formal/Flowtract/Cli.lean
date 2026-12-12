@@ -61,7 +61,7 @@ change without changing the contract.
   | 2 | usage | the invocation itself is wrong |
   | 3 | unusable input | artifacts missing, unreadable or inconsistent; evidence that does not belong to the run or that corresponds to no proposition of the specification |
   | 4 | unsupported | closure, function, configuration or environment outside the supported range |
-  | 5 | failure | Flowtract's own processing failed (a checker crashed, an I/O error); the run was interrupted by a resource limit; or the checkers accepted both a proof and a counterexample for the same proposition (an anomaly of the verification mechanism, reported with the conflicting evidence) |
+  | 5 | failure | Flowtract's own processing failed (a checker crashed, an I/O error); the run was interrupted by a resource limit; or the checkers accepted both a proof and a counterexample for the same proposition (an anomaly of the verification mechanism, reported with the conflicting evidence; the proof is one that passes the kernel check and the audit for the generated goal and uses only stated assumptions, with or without a satisfiability witness) |
 
   When several apply, the order is fixed: a wrong invocation runs nothing (2); a failure
   of Flowtract's own processing or an interruption ends the run without a report (5); a
@@ -1130,6 +1130,13 @@ theorem exit_verify_one_iff (c : Checkers) (r : Request) :
 対応範囲外（4）にもならない。逆に、判定の出た要件検証の終了コードが 5 になるのはこの場合だけで
 ある。どちらの証拠も優先されず、その命題の行は「未証明」（理由: 証拠の食い違い）のままで、
 食い違った証拠は報告の診断（`Report.conflicts`）に並ぶ。
+
+ここで言う「検査を通った証明」は、現在の仕様と実装から今回生成した証明目標について証明検査と
+監査を通り、明示された前提だけを使う証明である（`checkedProof`）。明示された前提の充足可能性の
+証人が別にあるかどうか、明示された前提の矛盾が示されているかどうかは、この判定を変えない
+（`checked_proof_counterexample_failure`）。通常の「証明済み」に要る充足可能性の検査は変わらない。
+確認済みの反例が無ければ、明示された前提の矛盾が示されていても 5 にはならない
+（`assumption_contradiction_not_conflict`）。
 
 「検査を通った証明」「確認済みの反例」があると言えるのは、その命題の検査が形式化された意味論の
 中で行えるときだけである（`HasConflict`）。実装の版が検査済みで対応範囲内になく、または命題の文が

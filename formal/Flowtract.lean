@@ -33,4 +33,5 @@ import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
 import Flowtract.Examples.Report
+import Flowtract.Examples.Incremental
 import Flowtract.Traceability

@@ -22,8 +22,8 @@ open Flowtract Flowtract.Sql Flowtract.Pipeline
 def qStg₀ : Query := keepAll "raw.orders"
 def qMart₀ : Query := keepAll "stg.orders"
 
-def res₀ : Digest → Option Query := fun d =>
-  if d = "h0" then some qStg₀ else if d = "h1" then some qMart₀ else none
+def res₀ : Digest → Option (NodeProgram Query) := fun d =>
+  if d = "h0" then some (.table qStg₀) else if d = "h1" then some (.table qMart₀) else none
 
 def cat₀ : Catalog := fun x => if x = "raw.orders" then some [.int64] else none
 
@@ -105,7 +105,7 @@ theorem c₀_sound : CheckersSound E₀ c₀ where
       simp [lib₀, hst]
     unfold Goal.denote
     rw [hkind]
-    exact ⟨_, dagSem (srcSem env₀) ns g.target, by simpa [E₀] using hreq, htgt.symm,
+    exact ⟨_, dagSem (nodeSem (srcSem env₀)) ns g.target, by simpa [E₀] using hreq, htgt.symm,
       by simp [versionSem, E₀, hns], fun _ _ _ _ => trivial⟩
   counterexample := by intro _ _ h; simp [c₀] at h
   satWitness := by

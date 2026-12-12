@@ -3,7 +3,7 @@ import Flowtract.Core.Outcome
 /-!
 # Flowtract.Core.Examples
 
-Concrete positive and negative examples for the core notions (first-task §3):
+Concrete positive and negative examples for the core notions:
 always-failing pipeline, nondeterministic bad outcome, contradictory assumptions.
 All statements are machine-checked.
 -/

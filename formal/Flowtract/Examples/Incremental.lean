@@ -1,0 +1,479 @@
+import Flowtract.Examples.Fixtures
+import Flowtract.Report
+
+/-!
+# Flowtract.Examples.Incremental — incremental updates in the formal model
+
+Small checked examples of the formal model of incremental updates
+(`Flowtract.Pipeline.nodeSem`, `Flowtract.Dependency.checkClosure`,
+`Flowtract.Verification`). Reading the update method, the keys and the two queries from
+real Dataform / dbt artifacts is part of the verification engine and does not exist yet;
+nothing here was checked against a real artifact or a real BigQuery run.
+
+1. **The update of one table** — the queries are fixed tables, so that only the update is
+   computed: a full-refresh node; the first run of an incremental node (the table does not
+   exist) and a run on a table that exists and is empty, which are different runs; a
+   requested full refresh; append; merge by key (update and insert, runtime error when
+   several result rows match one row, NULL keys inserted and matching nothing).
+2. **Propositions about the state before and after the run**: an append keeps every
+   existing row; a merge by key keeps the key unique when it is unique in the table before
+   the run and in the result of the incremental query — for one node and for a whole
+   pipeline, in the form of the contract a proof goal states.
+3. **Verification** — a world of checkers proved sound (`world_sound`) in which
+   `mart.sales` is an incremental table whose incremental query reads its own table:
+   accepted with append and with merge by key; an update method without a formal meaning
+   is outside the supported range (exit class 4) and located; an inconsistent declaration
+   is unusable input (exit class 3); a proof that uses an assumption about the state
+   before the run which the specification does not state is not accepted, and the same
+   proof is accepted once the assumption is stated — it is then listed in the report as an
+   assumption.
+
+The illegitimate self-references and the dependency cycle on the graph are the examples of
+`Flowtract.Dependency`.
+-/
+
+namespace Flowtract.Examples.Incremental
+
+open Flowtract Flowtract.Sql Flowtract.Pipeline Flowtract.Examples
+
+/-! ## 1. The update of one table -/
+
+/-- 意味: 例のための注文の行。列 0 が注文 ID、列 1 が金額。
+
+例: `order 2 200` は、注文 2、金額 200 の行。 -/
+def order (id amount : Int) : Row := [Value.int id, Value.int amount]
+
+/-- 意味: 例のためのクエリの意味。クエリを結果のテーブルそのもので表し、どの入力でもその
+テーブルを返して成功する。更新の部分だけを計算して見せるために使う。 -/
+def fixed : Table → Semantics Database Table := fun t _ o => o = .success t
+
+/-- 意味: 例の増分更新のノード。作成のクエリの結果は注文 1・2、増分クエリの結果は注文 3、
+方式は「追加」。 -/
+def salesAppend (fullRefresh : Bool) : NodeProgram Table :=
+  ⟨[order 1 100, order 2 200], some ⟨[order 3 300], .append, fullRefresh⟩⟩
+
+/-- 意味: `mart.sales` がまだ存在しない入力。 -/
+def dbAbsent : Database := fun _ => none
+
+/-- 意味: `mart.sales` が存在し、行が `rows` である入力。 -/
+def dbWith (rows : Table) : Database := fun t => if t = "mart.sales" then some rows else none
+
+/-- A full-refresh node: the table after the run is the result of the query, whatever the
+table held before. -/
+example (rows : Table) (o : Outcome Table) :
+    nodeSem fixed "mart.sales" (.table [order 1 100]) (dbWith rows) o ↔
+      o = .success [order 1 100] := Iff.rfl
+
+/-- **First run: the table does not exist.** The creation query runs; the result is its
+result. -/
+theorem first_run_creates (o : Outcome Table) :
+    nodeSem fixed "mart.sales" (salesAppend false) dbAbsent o ↔
+      o = .success [order 1 100, order 2 200] :=
+  nodeSem_creation fixed "mart.sales" _ ⟨[order 3 300], .append, false⟩ rfl dbAbsent
+    (Or.inl rfl) o
+
+/-- **The table exists and is empty: this is not the first run.** The incremental query
+runs and its result is appended to the zero existing rows. The table after the run holds
+order 3 only — not the orders 1 and 2 of the creation query. -/
+theorem empty_table_is_updated (o : Outcome Table) :
+    nodeSem fixed "mart.sales" (salesAppend false) (dbWith []) o ↔
+      ∃ t, o = .success t ∧ List.Perm [order 3 300] t := by
+  rw [nodeSem_incremental fixed "mart.sales" _ ⟨[order 3 300], .append, false⟩ rfl (dbWith [])
+    [] rfl rfl o]
+  constructor
+  · intro h
+    cases h with
+    | applied hq hu =>
+      cases hq
+      exact hu
+    | fail hq => cases hq
+    | diverge hq => cases hq
+  · intro h
+    exact .applied (q := [order 3 300]) rfl h
+
+/-- "Does not exist" and "exists and is empty" give different tables. -/
+theorem absent_differs_from_empty :
+    nodeSem fixed "mart.sales" (salesAppend false) dbAbsent
+        (.success [order 1 100, order 2 200]) ∧
+    ¬ nodeSem fixed "mart.sales" (salesAppend false) (dbWith [])
+        (.success [order 1 100, order 2 200]) := by
+  refine ⟨(first_run_creates _).2 rfl, fun h => ?_⟩
+  obtain ⟨t, ht, hp⟩ := (empty_table_is_updated _).1 h
+  cases ht
+  have := hp.length_eq
+  simp at this
+
+/-- **A requested full refresh**: the creation query runs although the table exists; the
+existing rows do not matter. -/
+theorem full_refresh_recreates (rows : Table) (o : Outcome Table) :
+    nodeSem fixed "mart.sales" (salesAppend true) (dbWith rows) o ↔
+      o = .success [order 1 100, order 2 200] :=
+  nodeSem_creation fixed "mart.sales" _ ⟨[order 3 300], .append, true⟩ rfl (dbWith rows)
+    (Or.inr rfl) o
+
+/-- **Append**: the existing rows and the result of the incremental query, as a bag. An
+existing duplicate stays a duplicate. -/
+theorem append_adds_rows :
+    nodeSem fixed "mart.sales" (salesAppend false) (dbWith [order 3 300, order 9 900])
+      (.success [order 3 300, order 9 900, order 3 300]) :=
+  (nodeSem_incremental fixed "mart.sales" _ ⟨[order 3 300], .append, false⟩ rfl _
+    [order 3 300, order 9 900] rfl rfl _).2 (.applied (q := [order 3 300]) rfl
+      ⟨_, rfl, List.Perm.refl _⟩)
+
+/-- **Merge by key, update and insert**: with column 0 as the key, the existing order 2 is
+replaced by the new row for order 2, order 3 is inserted, order 1 is kept. -/
+theorem merge_updates_and_inserts :
+    mergeConflict [0] [order 1 100, order 2 200] [order 2 250, order 3 300] = false ∧
+    mergeRows [0] [order 1 100, order 2 200] [order 2 250, order 3 300] =
+      [order 1 100, order 2 250, order 3 300] := by decide
+
+/-- The same as an outcome of the update: success with exactly these rows, in any order. -/
+theorem merge_outcome (o : Outcome Table) :
+    Updated (.mergeByKey [0]) [order 1 100, order 2 200] [order 2 250, order 3 300] o ↔
+      ∃ t, o = .success t ∧ List.Perm [order 1 100, order 2 250, order 3 300] t := by
+  rw [updated_merge_ok _ _ _ merge_updates_and_inserts.1, merge_updates_and_inserts.2]
+
+/-- **Merge by key, runtime error**: two result rows match the existing order 2. The
+update fails; no table is a permitted result. -/
+theorem merge_duplicate_source_fails (o : Outcome Table) :
+    Updated (.mergeByKey [0]) [order 1 100, order 2 200] [order 2 250, order 2 260] o ↔
+      o = .failure :=
+  updated_merge_conflict _ _ _ (by decide) o
+
+/-- Result rows with the same key that match **no** existing row are not an error: both
+are inserted. Uniqueness of the key in the table is therefore not established by the
+merge itself. -/
+theorem merge_duplicate_new_keys_inserted :
+    mergeConflict [0] [order 1 100] [order 3 300, order 3 310] = false ∧
+    mergeRows [0] [order 1 100] [order 3 300, order 3 310] =
+      [order 1 100, order 3 300, order 3 310] := by decide
+
+/-- **NULL keys**: a result row whose key is NULL matches nothing — not even an existing
+row whose key is NULL — and is inserted. Run twice, it is inserted twice. -/
+theorem merge_null_key_inserted :
+    mergeConflict [0] [[none, Value.int 100], order 2 200] [[none, Value.int 500]] = false ∧
+    mergeRows [0] [[none, Value.int 100], order 2 200] [[none, Value.int 500]] =
+      [[none, Value.int 100], order 2 200, [none, Value.int 500]] := by decide
+
+/-! ## 2. A proposition about the state before the run and the state after it -/
+
+/-- **An append keeps every existing row.** A requirement can speak about the state of the
+table before the run (it is part of the input) and about the state after the run (the
+result), in the ordinary form of a postcondition. For any incremental node with the
+append method and without a requested full refresh, whatever its queries are: every row
+the table held before the run is in the table after a successful run.
+
+変数:
+* `α` — クエリの型。例: SQL のクエリ
+* `sem` — クエリの意味。例: GoogleSQL のクエリの意味
+* `n` — ノードの名前。例: `mart.sales`
+* `P` — ノードの定義。例: 方式が「追加」の増分更新のノード
+* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」、全件更新の指定なし
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に 2 行ある入力
+* `t` — 実行後のテーブル。例: 3 行
+* `pre` — 更新前のテーブルの行。例: その 2 行
+* `r` — 更新前の任意の行。例: 注文 1 の行 -/
+theorem append_preserves_existing_rows {α : Type} (sem : α → Semantics Database Table)
+    (n : String) (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc)
+    (hm : inc.method = .append) (hf : inc.fullRefresh = false) :
+    PartialCorrect (nodeSem sem n P)
+      ⟨fun db => ∃ pre, db n = some pre,
+       fun db t => ∀ pre, db n = some pre → ∀ r ∈ pre, r ∈ t, false⟩ := by
+  rintro db t ⟨pre, hpre⟩ hrun pre' hpre' r hr
+  rw [hpre] at hpre'
+  cases hpre'
+  have h := (nodeSem_incremental sem n P inc hi db pre hpre hf _).1 hrun
+  cases h with
+  | applied hq hu =>
+    rw [hm] at hu
+    exact append_keeps_prestate_rows _ _ _ hu r hr
+
+/-- **A merge by key keeps the key unique** — a non-trivial postcondition about the state
+before the run and the state after it, for the real node semantics `nodeSem` with any
+query semantics (so also the GoogleSQL semantics `srcSem`). For any incremental node with
+the method merge by key and without a requested full refresh: if the table before the run
+holds no two rows that match on the key, and no successful result of the incremental query
+on this input holds two rows that match on the key, then the table after a successful run
+holds no two rows that match on the key. Both conditions are stated in the precondition;
+nothing is assumed silently. Rows with a NULL key match nothing, so the uniqueness is
+about non-NULL keys.
+
+変数:
+* `α` — クエリの型。例: SQL のクエリ
+* `sem` — クエリの意味。例: GoogleSQL のクエリの意味
+* `n` — ノードの名前。例: `mart.sales`
+* `P` — ノードの定義。例: 方式が「キーによる更新と追加」の増分更新のノード
+* `inc` — そのノードの増分実行のための宣言。例: キーが列 0、全件更新の指定なし
+* `keys` — キーの列の位置。例: 列 0
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に注文 1・2 の 2 行がある入力
+* `pre` — 更新前のテーブルの行。例: その 2 行
+* `q` — 増分クエリの成功した結果。例: 注文 2（新しい内容）と注文 3 の 2 行
+* `t` — 実行後のテーブル。例: 注文 1・2・3 の 3 行 -/
+theorem merge_node_preserves_key_uniqueness {α : Type} (sem : α → Semantics Database Table)
+    (n : String) (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc)
+    (keys : List Nat) (hm : inc.method = .mergeByKey keys) (hf : inc.fullRefresh = false) :
+    PartialCorrect (nodeSem sem n P)
+      ⟨fun db => (∃ pre, db n = some pre ∧ KeyUnique keys pre) ∧
+          ∀ q, sem inc.query db (.success q) → KeyUnique keys q,
+       fun _ t => KeyUnique keys t, false⟩ := by
+  rintro db t ⟨⟨pre, hpre, hu⟩, hq⟩ hrun
+  have h := (nodeSem_incremental sem n P inc hi db pre hpre hf _).1 hrun
+  cases h with
+  | applied hqr hup =>
+    rw [hm] at hup
+    simp only [Updated] at hup
+    split at hup
+    · cases hup
+    · obtain ⟨t', ht', hp⟩ := hup
+      cases ht'
+      exact (merge_preserves_key_uniqueness keys pre _ hu (hq _ hqr)).perm hp
+
+/-- **The same for a whole pipeline**, in the form of the contract a proof goal states
+(`PartialCorrect` of `dagSem`): for a pipeline whose node names are distinct and whose
+target is such a merge node, if the target table of the input database — the state before
+the run — holds no two rows that match on the key, and no successful result of the
+incremental query, on any database whose target table is that of the input, holds two rows
+that match on the key, then the target table after a successful run of the pipeline holds
+no two rows that match on the key. The condition on the result of the incremental query is
+a stated hypothesis; it is not derived from the SQL here.
+
+変数:
+* `α` — クエリの型。例: SQL のクエリ
+* `sem` — クエリの意味。例: GoogleSQL のクエリの意味
+* `nodes` — パイプラインのノードの並び。例: `stg.orders` と `mart.sales`
+* `n` — 対象テーブルの名前。例: `mart.sales`
+* `P` — 対象のノードの定義。例: 方式が「キーによる更新と追加」の増分更新のノード
+* `inc` — そのノードの増分実行のための宣言。例: キーが列 0、全件更新の指定なし
+* `keys` — キーの列の位置。例: 列 0
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に注文 1・2 の 2 行がある入力
+* `pre` — 対象テーブルの更新前の行。例: その 2 行
+* `db₁` — 対象テーブルが入力と同じである任意のデータベース。例: `stg.orders` が置き換わったデータベース
+* `q` — 増分クエリの成功した結果。例: 注文 2（新しい内容）と注文 3 の 2 行
+* `t` — 実行後の対象テーブル。例: 注文 1・2・3 の 3 行 -/
+theorem merge_pipeline_preserves_key_uniqueness {α : Type} (sem : α → Semantics Database Table)
+    (nodes : List (String × NodeProgram α)) (hnd : (nodes.map (·.1)).Nodup)
+    (n : String) (P : NodeProgram α) (hmem : (n, P) ∈ nodes)
+    (inc : Incremental α) (hi : P.incremental = some inc)
+    (keys : List Nat) (hm : inc.method = .mergeByKey keys) (hf : inc.fullRefresh = false) :
+    PartialCorrect (dagSem (nodeSem sem) nodes n)
+      ⟨fun db => (∃ pre, db n = some pre ∧ KeyUnique keys pre) ∧
+          ∀ db₁ q, db₁ n = db n → sem inc.query db₁ (.success q) → KeyUnique keys q,
+       fun _ t => KeyUnique keys t, false⟩ := by
+  rintro db t ⟨⟨pre, hpre, hu⟩, hq⟩ hrun
+  obtain ⟨db₁, h1, h2⟩ := dagSem_target_prestate (nodeSem sem) nodes hnd n P hmem db t hrun
+  exact merge_node_preserves_key_uniqueness sem n P inc hi keys hm hf db₁ t
+    ⟨⟨pre, by rw [h1]; exact hpre, hu⟩, fun q hqr => hq db₁ q h1 hqr⟩ h2
+
+/-- The premises are needed: result rows with the same key that match no existing row are
+all inserted, so the key is not unique after the merge although it was before. -/
+theorem merge_needs_unique_source :
+    KeyUnique [0] [order 1 100] ∧
+    ¬ KeyUnique [0] (mergeRows [0] [order 1 100] [order 3 300, order 3 310]) := by
+  unfold KeyUnique
+  decide
+
+/-! ## 3. Verification -/
+
+/-- An assumption about the state before the run: the existing `mart.sales` holds no row
+whose amount is NULL. -/
+def aPre : String × Digest := ("PRE-NO-NULL-AMOUNT", "a:pre")
+
+def libI : ReqLib where
+  req := lib₀.req
+  assume a :=
+    if a = aPre then some ⟨fun db => ∀ t, db "mart.sales" = some t → ∀ r ∈ t, r ≠ [none]⟩
+    else lib₀.assume a
+
+/-- A database on which every assumption of `libI` holds: `raw.orders` and `mart.sales`
+exist and are empty. -/
+def dbI : Database := fun t =>
+  if t = "raw.orders" then some [] else if t = "mart.sales" then some [] else none
+
+open Dependency in
+/-- `mart.sales` as an incremental table. Its creation query reads `stg.orders`; its
+incremental query refers to `mart.sales` itself — the state before the run. -/
+def gInc (kind : NodeKind) (incrementalRefs : Option (List String)) : Graph :=
+  { nodes := [{ name := "mart.sales", kind := kind, aliases := [], declaredDeps := ["stg.orders"],
+                sqlRefs := ["stg.orders"], sqlDigest := "h1", incrementalRefs := incrementalRefs },
+              { name := "stg.orders", kind := .view, aliases := [], declaredDeps := ["raw.orders"],
+                sqlRefs := ["raw.orders"], sqlDigest := "h0" }],
+    sources := ["raw.orders"] }
+
+/-- The resolved definitions: `stg.orders` is a full-refresh view; `mart.sales` is created
+from `stg.orders` and updated, with the given method, from a query that reads
+`mart.sales` itself. -/
+def resInc (method : UpdateMethod) : Digest → Option (NodeProgram Query) := fun d =>
+  if d = "h0" then some (.table qStg₀)
+  else if d = "h1" then some ⟨qMart₀, some ⟨keepAll "mart.sales", method, false⟩⟩
+  else none
+
+/-- The checkers of the example world, for a resolver, a graph and a specification. The
+kernel fixture accepts the proof `π1` of postcondition goals for `d1` (a trivial
+postcondition) whose version resolves. -/
+def world (res : Digest → Option (NodeProgram Query)) (g : Dependency.Graph)
+    (sp : SpecIdentity) : Checkers where
+  kernel gl prf :=
+    prf == "π1" && gl.statement == "d1" && gl.kind == .post && gl.target == "mart.sales" &&
+      (pipelineNodes res gl.impl.closure).isSome
+  audit _ := true
+  counterexample _ _ := false
+  satWitness as d := d == "w" && as.all fun a => (libI.assume a).isSome
+  satRefutation _ _ := false
+  resolve := res
+  lib := libI
+  registry := Registry.core
+  catalog _ := cat₀
+  graph d := if d == "art" then some g else none
+  config d := if d == "cfg" then some ⟨supportedSemantics, true, supportedDialect, supportedEngine⟩
+    else none
+  spec d t := if d == sp.specDigest && t == "mart.sales" then some sp else none
+
+theorem libI_assume_dbI (a : String × Digest) (d : AssumptionDef) (h : libI.assume a = some d) :
+    d.pred dbI := by
+  simp only [libI] at h
+  split at h
+  · cases h
+    intro t ht r hr
+    have : t = [] := by simpa [dbI] using ht.symm
+    subst this
+    cases hr
+  · simp only [lib₀] at h
+    split at h
+    · cases h
+      intro t k hk
+      simp only [cat₀] at hk
+      split at hk
+      · rename_i ht
+        subst ht
+        exact ⟨[], by simp [dbI], fun _ hr => by cases hr⟩
+      · cases hk
+    · split at h
+      · cases h; trivial
+      · cases h
+
+/-- The checkers of the example world are sound, for every resolver, graph and
+specification: the examples below are not about an unsound world. -/
+theorem world_sound (res : Digest → Option (NodeProgram Query)) (g : Dependency.Graph)
+    (sp : SpecIdentity) :
+    CheckersSound ⟨env₀, core_consistent, res, libI⟩ (world res g sp) where
+  kernel := by
+    intro gl prf hk _
+    simp only [world, Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hk
+    obtain ⟨⟨⟨⟨_, hst⟩, hkind⟩, htgt⟩, ns, hns⟩ := hk
+    have hreq : libI.req gl.statement = some ⟨"mart.sales", [.int64], fun _ _ => True⟩ := by
+      simp [libI, lib₀, hst]
+    unfold Goal.denote
+    rw [hkind]
+    exact ⟨_, dagSem (nodeSem (srcSem env₀)) ns gl.target, hreq, htgt.symm,
+      by simp [versionSem, hns], fun _ _ _ _ => trivial⟩
+  counterexample := by intro _ _ h; simp [world] at h
+  satWitness := by
+    intro as d h
+    simp only [world, Bool.and_eq_true, List.all_eq_true, Option.isSome_iff_exists] at h
+    refine ⟨dbI, fun a ha => ?_⟩
+    obtain ⟨d', hd'⟩ := h.2 a ha
+    exact ⟨d', hd', libI_assume_dbI a d' hd'⟩
+  satRefutation := by intro _ _ h; simp [world] at h
+  resolve := rfl
+  lib := rfl
+  registry := rfl
+
+/-- A proof of the proposition `p₁` that uses the assumptions `used`. -/
+def evOf (sp : SpecIdentity) (used : AssumptionSet) : ProofEvidence :=
+  { key := p₁.key, binding := genBinding sp impl₀,
+    goal := genGoal sp impl₀.version p₁ used,
+    artifact := .proof "π1" used, statedSat := .witness "w", usedSat := .witness "w" }
+
+def reqOf (sp : SpecIdentity) (used : AssumptionSet) : Request :=
+  { target := "mart.sales", spec := sp, impl := impl₀, closureOrder := order₀,
+    evidence := [evOf sp used] }
+
+/-- The graph in which the incremental query's reference to `mart.sales` is recorded. -/
+def gOk : Dependency.Graph := gInc .incremental (some ["mart.sales"])
+
+-- The decisions below unfold whole requests and reports; the default limit of the
+-- elaborator is too low for them.
+set_option maxRecDepth 100000
+
+/-- **A legitimate self-reference is accepted.** `mart.sales` is incremental, its
+incremental query reads `mart.sales` itself, the method is append: the dependency closure
+passes, the closure is supported, the verification is established. -/
+theorem append_accepted :
+    Dependency.checkClosure gOk "mart.sales" order₀ = true ∧
+    closureStatus (world (resInc .append) gOk spec₀) impl₀.version = .supported ∧
+    verify (world (resInc .append) gOk spec₀) (reqOf spec₀ [("A1", "a1")]) = true := by decide
+
+/-- The same with merge by key on column 0. -/
+theorem merge_accepted :
+    verify (world (resInc (.mergeByKey [0])) gOk spec₀) (reqOf spec₀ [("A1", "a1")]) = true := by
+  decide
+
+/-- **An update method without a formal meaning is outside the supported range.** The
+proof that is accepted for append is not accepted: exit class 4, the proposition is "not
+proved" with the reason "unsupported", and the report names the node and the method. -/
+theorem unsupported_method_rejected :
+    let rep := mkReport (world (resInc (.other "insert_overwrite")) gOk spec₀)
+      (reqOf spec₀ [("A1", "a1")])
+    rep.established = false ∧ rep.exitClass = .unsupported ∧ rep.exitClass.code = 4 ∧
+    rep.closure = .unsupportedUpdate ∧
+    rep.nodes = [⟨"stg.orders", "h0", .supported⟩,
+      ⟨"mart.sales", "h1", .unsupportedUpdate "insert_overwrite"⟩] ∧
+    rep.obligations.map (fun x => (x.result, x.reasons)) = [(.notProved, [.unsupported])] := by
+  decide
+
+/-- **An inconsistent declaration is unusable input** (exit class 3), whatever proof is
+presented: the incremental query reads `mart.sales` but the graph records no such
+reference in the incremental query; a merge without a key; an incremental query for a node
+that is not incremental. -/
+theorem inconsistent_declaration_unusable :
+    (mkReport (world (resInc .append) (gInc .incremental (some ["stg.orders"])) spec₀)
+      (reqOf spec₀ [("A1", "a1")])).exitClass = .unusableInput ∧
+    (mkReport (world (resInc (.mergeByKey [])) gOk spec₀)
+      (reqOf spec₀ [("A1", "a1")])).exitClass = .unusableInput ∧
+    (mkReport (world (resInc .append) (gInc .table (some ["mart.sales"])) spec₀)
+      (reqOf spec₀ [("A1", "a1")])).exitClass = .unusableInput ∧
+    (mkReport (world (resInc .append) (gInc .table none) spec₀)
+      (reqOf spec₀ [("A1", "a1")])).exitClass = .unusableInput := by decide
+
+/-- A merge key that is not a column of the table: the closure is not well typed (exit
+class 4). -/
+theorem merge_key_out_of_range :
+    closureStatus (world (resInc (.mergeByKey [3])) gOk spec₀) impl₀.version = .illTyped := by
+  decide
+
+/-- **A proof that uses an assumption about the state before the run which the
+specification does not state is not accepted.** The proof uses `aPre` ("the existing
+`mart.sales` holds no NULL amount"); the specification `spec₀` states only `A1` and `A2`.
+The verification is not established. -/
+theorem unstated_prestate_assumption_rejected :
+    let rep := mkReport (world (resInc .append) gOk spec₀) (reqOf spec₀ [("A1", "a1"), aPre])
+    verify (world (resInc .append) gOk spec₀) (reqOf spec₀ [("A1", "a1"), aPre]) = false ∧
+    rep.established = false ∧ rep.exitClass ≠ .success ∧
+    rep.obligations.map (fun x => x.result) = [.notProved] := by decide
+
+/-- The specification that states the assumption about the state before the run. -/
+def specPre : SpecIdentity :=
+  { spec₀ with specDigest := "r4", commonAssumptions := [("A1", "a1"), aPre] }
+
+/-- **The same proof is accepted once the assumption is stated**, and the report lists the
+assumption: the result is "proved under its assumptions". Nothing says that the existing
+table in fact satisfies it: that is to be confirmed outside, or established by proofs
+about the earlier runs (`Pipeline.invariant_after_runs`). -/
+theorem stated_prestate_assumption_listed :
+    let rep := mkReport (world (resInc .append) gOk specPre) (reqOf specPre [("A1", "a1"), aPre])
+    rep.established = true ∧ rep.exitClass = .success ∧
+    rep.assumptions = [("A1", "a1"), aPre, ("A2", "a2")] ∧
+    rep.obligations.map (fun x => (x.result, x.assumptions)) =
+      [(.proved, [("A1", "a1"), aPre, ("A2", "a2")])] := by decide
+
+/-- Non-vacuity: in a world of sound checkers the verification of an incremental table is
+established, and the general theorems then say what holds. -/
+theorem incremental_verification_satisfiable :
+    ∃ (E : Elab) (c : Checkers) (r : Request), CheckersSound E c ∧ verify c r = true ∧
+      ∃ n P inc, pipelineNodes c.resolve r.impl.closure = some [("stg.orders", .table qStg₀), (n, P)] ∧
+        P.incremental = some inc ∧ inc.query.source = n :=
+  ⟨_, _, _, world_sound (resInc .append) gOk spec₀, append_accepted.2.2, "mart.sales",
+    ⟨qMart₀, some ⟨keepAll "mart.sales", .append, false⟩⟩, ⟨keepAll "mart.sales", .append, false⟩,
+    rfl, rfl, rfl⟩
+
+end Flowtract.Examples.Incremental

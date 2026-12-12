@@ -1,0 +1,75 @@
+name: Bug report
+description: Something in Flowtract (command line, catalog viewer, formal specification, documents) does not behave as it should.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You may write in English or Japanese (英語・日本語のどちらでも投稿できます).
+
+        **This repository is public.** Do not include real business data, real SQL, real specifications, company or person names, project IDs, table names, internal URLs or credentials. Use fictional names and a minimal reproduction instead. See the [feedback guide](https://github.com/januaraid/flowtract/blob/main/docs/feedback-guide.md).
+
+        A security problem that should not be public does not belong here: use [private vulnerability reporting](https://github.com/januaraid/flowtract/security/advisories/new).
+
+        Only the first field is required. Fill in what you can.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: A short description of the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What you expected to happen.
+    validations:
+      required: false
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened instead. Include the exit code and the error message if there is one, after checking that the text contains no file paths, names or other internal information.
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The commands you ran, or what you did in the catalog page, in order.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: false
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: The smallest fictional input that shows the problem (Lean, SQL, command line). Never paste business SQL or a business specification; do not attach a catalog page generated from one.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Whatever applies.
+      placeholder: |
+        Flowtract commit or version:
+        Operating system:
+        Lean toolchain (formal/lean-toolchain or your project's):
+        Rust toolchain:
+        Browser and version (for the catalog page):
+    validations:
+      required: false
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: What the problem prevents or puts at risk, for example a wrong result shown as correct, a command that cannot be used, an inconvenience with a workaround.
+    validations:
+      required: false

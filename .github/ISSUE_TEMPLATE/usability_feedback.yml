@@ -1,0 +1,48 @@
+name: Usability feedback
+description: Something was hard to understand or to operate (catalog viewer, command line, documents, the way a specification is written).
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You may write in English or Japanese (英語・日本語のどちらでも投稿できます).
+
+        **This repository is public.** Do not include real business data, real SQL, real specifications, company or person names, project IDs, table names, internal URLs or credentials. Screenshots count too: take them from a fictional project. See the [feedback guide](https://github.com/januaraid/flowtract/blob/main/docs/feedback-guide.md).
+
+        A security problem that should not be public does not belong here: use [private vulnerability reporting](https://github.com/januaraid/flowtract/security/advisories/new).
+
+        Only the two fields marked as required are needed. Fill in what you can.
+  - type: textarea
+    id: task
+    attributes:
+      label: Task attempted
+      description: What you were trying to do.
+    validations:
+      required: true
+  - type: textarea
+    id: use-scene
+    attributes:
+      label: Use scene
+      description: Your role and the situation, for example reviewing a requirement without knowing Lean, or writing a first specification. A fictional description is enough.
+    validations:
+      required: false
+  - type: textarea
+    id: difficulty
+    attributes:
+      label: What was hard to understand or operate
+      description: The screen, command, message, notation or document, and what was unclear about it.
+    validations:
+      required: true
+  - type: textarea
+    id: expected-experience
+    attributes:
+      label: Expected experience
+      description: How you expected it to work or to read.
+    validations:
+      required: false
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggestion (optional)
+      description: An idea for an improvement, if you have one.
+    validations:
+      required: false

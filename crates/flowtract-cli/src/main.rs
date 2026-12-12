@@ -27,7 +27,7 @@ fn main() {
         },
         Some(op) => Outcome::Usage(format!("operation {} is not available in this version; available: docs, docs-site", op)),
         None => Outcome::Usage(format!(
-            "usage: flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes] | flowtract docs-site --catalogs <dir> --out <dir> [--overwrite yes]. docs: {} docs-site reads generated catalog data only and runs no Lean code. Exit codes: 0 delivered, 2 wrong use, 3 input not usable (also an option this version does not have), 5 a failure of the processing itself (the model generator could not be started or ended abnormally, writing the output failed).",
+            "usage: flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes] | flowtract docs-site --catalogs <dir> --out <dir> [--overwrite yes]. docs: {} docs-site reads generated catalog data only and runs no Lean code. Exit codes: 0 delivered, 2 wrong use, 3 input not usable (also an option this version does not have), 5 a failure of the processing itself (the model generator could not be started, reported a failure of its own processing or ended abnormally, writing the output failed).",
             TRUST_BOUNDARY
         )),
     };

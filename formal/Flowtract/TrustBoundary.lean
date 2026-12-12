@@ -41,7 +41,25 @@ External obligations (not established by Lean):
   store of specifications.
 * Composition: the real pipeline run is the sequential composition of real node runs
   with atomic writes (`Pipeline.RunDag`); per-node conformance then lifts
-  (`Pipeline.dagSem_mono`). Incremental / MERGE / partial writes are UNSUPPORTED.
+  (`Pipeline.dagSem_mono`). Of the incremental updates, append and merge by key have
+  a formal meaning (`Pipeline.nodeSem`, `Pipeline.Updated`); that the statements Dataform /
+  dbt generate for them (`INSERT`, `MERGE`, `CREATE OR REPLACE TABLE … AS`) behave in
+  BigQuery as that meaning says — NULL keys matching nothing, the failure when several
+  source rows match one row, no partial write, the table's state read before the write —
+  is not established by Lean. Every other update method is UNSUPPORTED
+  (`Pipeline.UpdateMethod.other`), and so are partial writes.
+* Column order of an incremental query: the formal model matches the columns of the result
+  of the incremental query to the columns of the table **by position** (`Pipeline.Updated`
+  appends the rows as they are; the merge keys are positions), while the `INSERT` and
+  `MERGE` statements Dataform / dbt generate match **by column name**. The type check
+  (`Pipeline.incrementalTyped`) sees only the sequence of column types, so two columns of
+  the same type in a different order pass it. The adapter must hand over the incremental
+  query with its output in the column order of the target table; that it does is not
+  established by Lean.
+* State before the run: that the table the real run starts from is the state the proof
+  goal quantifies over (present or absent, with the columns of the creation query) is not
+  established by Lean. A proof under an assumption about that state says nothing about
+  whether the state in fact satisfies it (`Pipeline.invariant_after_runs`).
 * Catalog conformance: that the real input tables have the schemas of the catalog the
   type check of the closure uses (`Checkers.catalog`) is not established by Lean.
 * Adapter fidelity (`Flowtract.Adapter`): the extraction says what the official compiled

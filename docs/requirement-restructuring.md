@@ -1,12 +1,11 @@
-# 要件体系と形式仕様の再構成（2026-12-12）
+# 要件体系と形式仕様の再構成
 
-オーナーの 3 回の決定（2026-12-12。G1〜G6 の意味的レビューの結果、再構成案 `be9d2bb` へのレビュー結果、
-`16677b0` に対する最終要件レビューの反映指示）に従って、要件体系と形式仕様（`formal/Flowtract`）を作り直した記録である。
+2026-12-12 のオーナーの 4 回の決定に従って作り直した、現在の要件体系と形式仕様（`formal/Flowtract`）についての文書である。
 現在の要件は Lean（`Traceability.lean`、`Purposes.lean`）とカタログにあり、責任範囲の説明は `docs/requirements.md` にある。
-この文書は、何を変え、何を廃止し、何を維持し、独立レビューで何が指摘され、何が未解決かをまとめる。
-以前の仕様と、この文書の以前の版は Git の履歴にある。
+この文書は、現在の開発に要るものだけを書く: いまの要件体系、番号の対応、廃止したもの、保証の扱い、形式命題の無い条件、
+独立レビューの記録、未解決の事項と実装者が独自に判断した事項。以前の仕様と、この文書の以前の版は Git の履歴にある。
 
-**状態**: オーナーが行ったのは設計上の決定（責任範囲、目的・目標・手段の構成、廃止と統合の方針）である。
+**状態**: オーナーが行ったのは設計上の決定（責任範囲、目的・目標・手段の構成、廃止と統合の方針、7.1 節の事項）である。
 個々の形式命題が条件を正しく表しているか、証明が健全かは、最終承認されていない。要件の題名・条件・説明の文と、
 条件への命題の割り当ては AI が書いた。独立した AI のレビュー（6 章）は、数学的な保証でも、オーナーの承認でもない。
 人による要件の妥当性の判断、AI による意味的なレビュー、機械検証の合格は、3 つの別のことである。
@@ -33,117 +32,56 @@
 | | G5-3 CI から、技術的な検証結果を利用できるようにする | REQ-17 |
 | G6 実際の業務環境で、安全に使える | G6-1 実行時の安全性を保つ | REQ-19、20、28、30 |
 
-要件は 31 件である（`16677b0` は 34 件、再構成案 `be9d2bb` は 38 件、その前は 42 件）。要件の数を減らすことは目的にしていない。
-存続する要件の番号は変えておらず、廃止した番号は使い回していない。
+要件は 31 件である。要件の数を減らすことは目的にしていない。存続する要件の番号は変えておらず、廃止した番号は使い回していない。
+G4 の手段が G4-3 の 1 つだけである構成は、オーナーが許容した（7.1 節）。
 
 検証は 1 つ（要件検証）である。現在の Lean 仕様と現在のコンパイル成果物を入力とし、形式化済みの条件をすべて、
 毎回、現在の入力から生成した証明目標に対して検査する。
 
 ## 2. 番号の対応
 
-### 2.1 `16677b0`（34 件）から現在（31 件）
+2026-12-12 の再構成の前の体系（42 件）から、現在（31 件）までの対応である。表に無い番号は、そのまま存続している。
 
-| `16677b0` | 現在 | 内容（オーナーの 3 回目の決定） |
+| 以前の番号 | 現在 | 理由 |
 |---|---|---|
-| REQ-38、REQ-39、手段 G4-2 | 廃止 | 等価性検証の全面廃止。正しさの基準は現在の形式仕様で、変更の前後の実装を比べる必要は無い |
-| REQ-34 | 独立の要件としては廃止。条件は REQ-08、REQ-16、REQ-31 にある | 外部のテーブル・関数・処理に、種類ごとの契約の仕組みを設けない。Lean に明示した前提として扱う |
-| REQ-34「明示した前提はすべて報告に挙がる」 | REQ-16（`mkReport_assumptions`。既にあった条件） | |
-| REQ-34「明示していない前提に依る証明は証明済みにならない」 | REQ-08（`unstated_assumption_not_proved`。既にあった条件） | |
-| REQ-34「意味論の定まっていない処理を含む閉包は成立しない」 | REQ-31 の新しい条件「前提を書いても、対応していない SQL の機能は検証できるようにならない」（`unsupported_kind_rejected`、`unsupported_closure_rejected`） | |
-| REQ-34「外部の処理を契約のもとで検証できる」（形式命題なし） | 削除 | 契約の仕組みは無い |
-| REQ-30（題名と内容） | REQ-30（番号は同じ。題名と内容を変えた） | OS の隔離を必須の実行条件とする方針の廃止。隔離についての条件 3 件を削除し、「操作に決められたプログラムだけを起動する」（`spawn_bound`）と、信頼境界の明示（形式命題なし）を置いた。HTML のエスケープの条件は、独立レビューのあと、現行のページの方式についての条件（形式命題なし）に置き換えた |
-| G4（手段 G4-2、G4-3） | G4（手段 G4-3 だけ） | 目標は変えていない。工数の削減は、要件の形式検証（G3）そのものによる |
-| G3-3（REQ-31、33、34） | G3-3（REQ-31、33） | |
+| REQ-02 | 廃止 | 自然言語の原文の条項を管理しない（Lean が唯一の正本。2026-12-10） |
+| REQ-09、REQ-29 | REQ-08 に統合 | 明示されていない前提の拒否と、命題のすり替えの拒否は、証明目標と前提の扱いという 1 つの要件である |
+| REQ-10、REQ-27 | REQ-16 に統合 | 外部で確かめる前提の提示と、証明済みの性質とその前提の提示は、報告の 1 つの要件である |
+| REQ-15、REQ-42、手段 G4-1 | 廃止 | 証明の再利用の仕組みを持たない。毎回、現在の証明目標に対して検査する |
+| REQ-35、REQ-36、REQ-37、REQ-40、REQ-41 | 廃止 | 検証方式の区別、基準版の登録、既存要件の引き継ぎ、差分検証に固有の必須命題の集合と報告を持たない |
+| REQ-38、REQ-39、手段 G4-2 | 廃止 | 等価性検証の全面廃止。正しさの基準は現在の形式仕様で、変更の前後の実装を比べない |
+| REQ-34 | 独立の要件としては廃止 | 外部の処理に契約の仕組みを設けず、Lean に明示した前提として扱う。条件は REQ-08（明示されていない前提の拒否）、REQ-16（前提の報告）、REQ-31（前提を書いても未対応の機能は検証できない）にある |
+| REQ-44 | 機能要件から除外 | 要件成果物の置き場所は利用者が決める、という設計上の制約（2026-12-11） |
+| REQ-30（題名と内容） | REQ-30（番号は同じ） | OS の隔離を必須の実行条件とする方針の廃止。隔離の条件を除き、起動するプログラムの規則、ページでの非信頼の文字列の扱い、信頼境界の明示を置いた |
+| REQ-32（題名と内容） | REQ-32（番号は同じ） | 増分更新を、更新前のテーブルの状態を入力に含む形式モデルとして表す（4 回目の決定）。題名を変え、条件を書き直した |
+| 手段 G6-1・G6-2・G6-3 | G6-1 | 実行時の安全性の 1 つの手段に集約 |
 
-題名が変わったのは REQ-30 と REQ-43 である（REQ-43 は「命題」を「命題と条件」にした）。
-`16677b0` と比べて条件（題名、説明の文、挙げる命題）が変わった要件は、次の 24 件である。
-`formal/Flowtract/Traceability.lean` の `16677b0` と現在の内容を機械的に比べて作った。
-「レビュー」とあるものは、独立レビュー（6 章）の指摘による変更で、ほかは 3 回目の決定の反映による。
-
-| 要件 | 条件の変更 |
-|---|---|
-| REQ-01 | 条件を追加: 形式命題が 1 つも無い下書きも、ほかに構造上の問題が無ければ、構造検査に通る（`Assist.draft_without_proposition_ok`）。説明の文を変更 2 件（パッケージが定義の本文を必ず含むとは述べないこと＝レビュー R1-08、構造検査の説明） |
-| REQ-04 | 条件を追加: 仕様のどの命題にも当たらない証拠を 1 つでも含む依頼は、検証が成立しない（`unmatched_evidence_rejected`。レビュー R1-04）。4 つの条件から等価性検証の定理（`stale_preservation_rejected`、`other_versions_rejected`、`equiv_spec_difference_rejected`、`presVerdict_ignores_binding`）と、その説明を除いた |
-| REQ-05 | 条件 1 件の題名から、等価性検証の呼び出しについての部分を除いた（命題は同じ `compiled_artifacts_named`）。操作は 6 つ |
-| REQ-06 | 閉包の検査の条件を書き直した: 閉包は、到達できる上流とちょうど一致する（`Dependency.checkClosure_reachable` を追加。レビュー R3-01）。条件を追加: 閉包のどのノードの解決済みのクエリも、宣言された依存先を読む（`verify_reads_declared`。レビュー R3-02）。`verify_version_sound` の条件の説明を、到達できないノードを含まないことに合わせた |
-| REQ-08 | 条件を追加: 前提が述べる対象と SQL が参照する対象の対応を保つ（形式命題なし）。このため形式化の状況が「すべて」から「一部」になった。「証明を提出しても、何を証明するかは変わらない」の説明を変更 |
-| REQ-11 | 「漏れなく表示」の条件を書き直した: 検査に通った反例は、同じ命題に検査を通った証明が出されていなければ、漏れなく表示される（`refutation_sound`、`conflict_reported` を追加。矛盾のある命題の反例は診断にだけ出る。レビュー R1-07）。説明の文を変更 2 件 |
-| REQ-12 | 条件を追加: 同じ命題に検査を通った証明と確認済みの反例の両方があるとき、どちらも優先せず、診断として示す（`rowConflict_iff`、`conflict_reported`）。挙げる命題の名前の変更（`rowOutcome_gated` → `rowOutcome_prechecked`）。説明の文を変更 2 件（証拠の申告による失敗と時間切れの扱い。レビュー R1-01） |
-| REQ-13 | 条件の題名に、許可する公理（`propext`、`Classical.choice`、`Quot.sound`）を明示した。形式命題は無いまま |
-| REQ-14 | 等価性検証の報告についての条件（`equivReport_identifies`）を削除。条件を追加: どの命題にも当たらなかった証拠がある報告は、成立していない（`unmatched_nil_iff`、`established_no_unmatched`、`unmatched_unusable`。レビュー R1-04） |
-| REQ-16 | 条件を追加: 証拠の矛盾が診断として報告に現れる（`conflict_reported`、`conflicts_nil_iff`、`decided_consistent`）。前提の区別の条件を、上流の証明の扱いを含めて書き直した（形式命題なし）。「報告の成否は検証の成否そのもの」から `mkEquivReport_established` を除いた |
-| REQ-17 | 終了コードの条件を書き直した（8 件が入れ替わった）: 0 になる場合を 3 つに分けて題名に書いた（レビュー R1-08）。1 になる条件に「証拠に矛盾が無い」を加えた。命題が 1 つも無い検証が 0 にならないこと。証拠の矛盾で 5 になる条件（`Cli.exit_verify_five_iff`、`exit_failure_iff`。矛盾はほかのどの条件よりも先。レビュー R1-02）。報告の条件の決まった順で大分類が決まること（`Report.exitClass_not_usage`、`Report.exitClass_failure_iff`）。条件を追加: Flowtract 自身の検査の失敗と中断は、必ず処理エラー（5）で終わる（形式命題なし。製品の実装の検査に委ねる。レビュー R1-01）。JSON の条件に「終了コードの詳しい理由を含む」を加えた |
-| REQ-18 | 成果物の種類は、要件の下書きと証明の 2 つ（`Assist.preserve_package` を除いた）。説明の文を変更 |
-| REQ-20 | 形式命題の無い条件の題名から「それが起動する外部プログラム」を除いた（利用者の Lean コードを処理する中での通信は、Flowtract が制限しないものとして対象外に書いた） |
-| REQ-21 | 2 つの条件の題名と命題から、等価性検証の部分を除いた（`equiv_unsupported_environment_rejected`）。説明の文を変更 2 件（`verification_framework_independent` が定義の言い換えであること。レビュー R1-09・R3-07） |
-| REQ-22 | 「参照定義と一致する実装は、性質を受け継ぐ」から `Obligations.escape_refines` を除いた（`Html.lean` の削除。レビュー R2-04・R3-03） |
-| REQ-23 | 条件を書き直した: 事後条件の義務と正常終了の義務は、別の証明目標になる（`goalKind_inj` を除き、`genGoal_inj`、`proved_goal_generated`、`substitution_error` を挙げた。`GoalKind` を `ObligationKind` に統合。レビュー R3-07） |
-| REQ-24 | 説明の文に、構造が正しいこと・形式化されていること・証明されていることの区別を書いた。命題は変えていない |
-| REQ-25 | 条件を書き直した: 明示された前提の矛盾、または明示された前提だけを使った証明が使った前提の矛盾が示されたら、前提の矛盾と判定する（`classify_invalidAssumptions_iff`、`unstated_contradiction_conditional` を追加。レビュー R1-05） |
-| REQ-26 | 条件を書き直した: 検証が成立したなら、依存閉包は到達できる上流とちょうど一致する（`Dependency.checkClosure_reachable` を追加。レビュー R3-01）。「内部の依存を外部の入力に置き換えない」に `verify_reads_declared` を加えた（レビュー R3-02・R3-09） |
-| REQ-28 | 中断の条件を書き直した: 中断の結果は、成功にも要件の不成立にもならず、時間切れを申告した証拠は、証明済みにも反例にもならない（`Cli.exit_classes`、`ExitClass.code_inj`、`failure_not_decisive`）。上限の指定の条件に `Cli.parse_ok_iff` を加え、説明を変えた（レビュー R1-08）。形式命題の無い条件 1 件の説明を変更 |
-| REQ-30 | 題名を変えた。隔離についての条件 3 件（`spawn_sandboxed` と、形式命題の無い 2 件）と、HTML のエスケープの条件（`Html.escape_no_markup`、`unescape_escape`、`place_some_iff`）を削除。追加: 起動が許されるのは、その操作に決められたプログラムだけである（`Effects.spawn_bound`）。カタログのページは、外部から来た文字列を、マークアップやスクリプトとして解釈される位置に置かない（形式命題なし。製品の実装の検査に委ねる。レビュー R2-04・R3-03）。信頼境界を自己記述と利用案内に明示する（形式命題なし。人の判断に委ねる） |
-| REQ-31 | 条件を追加: 前提を書いても、対応していない SQL の機能は検証できるようにならない（`unsupported_kind_rejected`、`unsupported_closure_rejected`）。ノードの種類の条件に `other_kind_unsupported` を加えた（種類「その他」は必ず未対応。レビュー R3-06）。閉包の条件から等価性検証の定理（`unsupported_new_rejected`、`unsupported_old_rejected`）を除いた |
-| REQ-32 | 増分更新の条件を、「更新前のテーブルの状態を入力の一部とする形式モデルとして表し、専用の検証方式を設けない」に変えた（形式命題なし） |
-| REQ-43 | 題名を変えた。条件を追加: 変更された要件の条件は、形式命題の有無にかかわらず、追加・削除・変更が条件ごとに漏れなく示される（`Catalog.conditionDelta_covers`、`conditionDelta_sound`、`partChanges_nil`、`conditionsRearranged_iff`）。「目的・目標・手段とのつながりの変更も、比較に示される」に命題を挙げた（`Catalog.goalDelta_covers`、`goalDelta_sound`、`purposeChanges_nil`。レビュー R2-12）。このため形式化の状況が「一部」から「すべて」になった |
-
-条件は変わらず、ほかの文（適用範囲、対象外、外部信頼境界、課題、目的）だけが変わった要件: REQ-03、REQ-07、REQ-19、REQ-47。
-何も変わっていない要件: REQ-33、REQ-45、REQ-46。削除した要件: REQ-34、REQ-38、REQ-39。
-この表は、条件の題名・説明・挙げる命題の名前の違いを挙げている。カタログの「変更」は、これに加えて、名前は同じで内容（定理の文）が変わった命題を持つ条件も、
-変更された条件として示す（8 章）。
-
-### 2.2 それ以前（42 件から `16677b0` の 34 件まで）
-
-廃止した番号を理解するのに要る範囲だけを残す。
-
-| 番号 | 扱い |
-|---|---|
-| REQ-02 | 廃止（2026-12-10。自然言語原文の条項の管理） |
-| REQ-09、REQ-29 | REQ-08 に統合（明示されていない前提の拒否、命題のすり替えの拒否） |
-| REQ-10、REQ-27 | REQ-16 に統合（外部で確かめる前提の提示、証明済みの性質とその前提の提示） |
-| REQ-15、REQ-42、手段 G4-1 | 廃止（証明の再利用） |
-| REQ-35、REQ-36、REQ-40 | 検証方式の区別、基準版の登録、既存要件の引き継ぎを廃止。等価性検証に要る部分は REQ-38 に移したが、REQ-38 も今回廃止した |
-| REQ-37、REQ-41 | 廃止（差分検証に固有の必須命題の集合と報告。等価性検証の報告は REQ-16 に移したが、今回削除した） |
-| REQ-44 | 機能要件から除外（2026-12-11） |
-| G6-1・G6-2・G6-3 | 1 つの手段 G6-1 に集約 |
+4 回目の決定（対象コミット `77c7377`）の反映で、条件（題名、説明の文、挙げる命題）が変わった要件は、REQ-04、06、11、12、14、16、17、24、25、26、31、32 の 12 件である
+（題名が変わったのは REQ-32）。条件は変わらず、ほかの文（適用範囲など）だけが変わった要件は REQ-07、REQ-08 である。
+`formal/Flowtract/Traceability.lean` の `77c7377` と現在の内容を機械的に比べて数えた。条件ごとの違いは、カタログの「変更」で確かめる（8 章）。
 
 ## 3. 形式仕様から廃止したもの
 
-旧仕様や互換のための機構は残していない。
-
-### 3.1 3 回目の決定と、独立レビューの指摘の修正で廃止したもの（`16677b0` との差分）
+旧仕様や互換のための機構は残していない。廃止した定義と定理の名前は、ここでは機構ごとの代表だけを挙げる（全体は Git の差分にある）。
 
 | 廃止した機構 | 削除した主なもの |
 |---|---|
-| 等価性検証 | ファイル `Equivalence.lean`、`Preservation.lean`、`Examples/Refactoring.lean` の全体。定義 `EquivRequest`、`EquivSpec`、`EquivValid`、`EquivSound`、`equivalent`、`Preserves`、`Refines`、`PresDef`、`PreservationEvidence`、`genPresGoal`、`genEquivBinding`、`presVerdict`。定理 `equiv_semantic_sound`、`equiv_real_preservation`、`equiv_versions_sound`、`equivalent_iff`、`missing_preservation_rejected`、`invalid_preservation_rejected`、`stale_preservation_rejected`、`missing_conformance_rejected`、`inexact_rejected`、`equivalence_is_not_correctness`、`refactoring_equivalent`、`twoStage_equiv` ほか |
-| 観測範囲、新旧のスキーマ、列の対応 | `ScopeNonempty`、`ScopeInRange`、`scopeOk`、`scopeRangeOk`、`Observed`、`ObsExact`、`bagObs`、`presObs`。定理 `empty_scope_rejected`、`out_of_range_scope_rejected`、`unknown_target_schema_rejected`、`exactDag_obs_det`、`exactDag_observed`、`preserves_transfer_partial`、`preserves_transfer_total` ほか |
-| 等価性の報告と結果 | `EquivCondition`、`EquivReport`、`mkEquivReport`、`equivOutcome`。定理 `mkEquivReport_established`、`equivReport_identifies`、`equivReport_scope`、`Cli.exit_equiv`、`equiv_exit_notEstablished_iff` |
-| CLI の操作とオプション | 操作 `equiv`、オプション `old-project`・`new-project`。操作は `describe`、`instruct`、`check`、`verify`、`docs`、`docs-site` の 6 つになった |
-| 外部 AI 向けの作業（保存の証明） | 成果物 `Product.preservation`、作業パッケージの `preserve`、`preservationProblems`。定理 `Assist.preserve_package`、`preservationProblems_nil_iff` |
-| 検査器と外部の義務 | `Checkers.equivSpec`、`Checkers.conformance`、`ConformanceValid`、`ExactValid`、`TrustBoundary.EngineExact` |
-| 証明義務 | `OBL-CLI-007`（等価性検証の結果）と、`OBL-HTML-001/002`（下の行）。残るのは `OBL-CLI-001/002/004/005/006`、`OBL-EFFECT-001/002` の 7 件 |
-| ページ単位のレンダラーのエスケープのモデル（独立レビュー R2-04・R3-03） | ファイル `Html.lean` の全体（`Html.escape`、`Html.place`、定理 `escape_no_markup`、`unescape_escape`、`place_some_iff`）、`Obligations.escape_refines`、証明義務 `OBL-HTML-001/002`。製品はこの仕組みを使っていなかった。現行のページの方式は REQ-30 の形式命題の無い条件に書いた |
-| 必須の隔離（サンドボックス） | `Effects.Isolation`、作用 `spawn` の隔離の引数、定理 `spawn_sandboxed`、`UnsupportedError.isolationUnavailable`。Rust の側では、`flowtract docs` が隔離を理由に実行を拒否する処理と、`flowtract-dev catalog` のフラグ `--trusted-own-code` |
-| 証明目標の種類の二重の型 | `GoalKind`、`ObligationKind.goalKind`、`goalKind_inj`（`ObligationKind` に一本化） |
-| 下書きの「命題が 1 つ以上」の条件 | `Assist.DraftOk` の `nonempty` と、問題の種類 `noProposition`。検証の側の `nonempty`（`VerifyValid`、`VerifyCondition.nonempty`）は残した |
-| 使われていない定義（独立レビュー R1-10・R3-08） | `Examples/Fixtures.lean` の、現在の定理が使わないフィクスチャ。`Sql.Lowering.ValidatorSound` |
-
-文書では、画面のモックアップ（`docs/mockups/viewer-spa.html`）を削除した（実装済みで、廃止した体系を載せていた）。
-
-仕様の行数（`formal/Flowtract` の Lean ファイル、コメントを含む）は、約 19,000 行から約 18,000 行になった。
-
-### 3.2 1 回目・2 回目の決定で廃止したもの（`16677b0` までに削除済み）
-
-| 廃止した機構 | 削除した主なもの |
-|---|---|
-| 検証モード（全要件・差分・等価性の切り替え）、差分検証、既存要件の引き継ぎ、基準版の登録 | `Mode`、`modeReqOk`、`Inheritance.lean` の全体、`coverageGaps`、`baselineOf` ほか |
-| 要件リポジトリと、登録された要件の版 | `Checkers.reqStore`、`Repository.ReqVersion`、`requirementsOk` ほか。2 つの要件集合の比較は `RequirementDiff.lean` に残した |
+| 検証モード（全要件・差分・等価性の切り替え）、差分検証、既存要件の引き継ぎ、基準版の登録 | `Mode`、`modeReqOk`、`Inheritance.lean` の全体、`coverageGaps`、`baselineOf` |
+| 等価性検証、観測範囲、新旧のスキーマ、列の対応、その報告と証明義務 | `Equivalence.lean`、`Preservation.lean`、`Examples/Refactoring.lean` の全体。`EquivRequest`、`Preserves`、`PreservationEvidence`、`genPresGoal`、`presVerdict`、`ScopeNonempty`、`Observed`、`EquivReport`、CLI の操作 `equiv`、成果物 `Product.preservation`、`Checkers.equivSpec`、証明義務 `OBL-CLI-007` |
+| 要件リポジトリと、登録された要件の版 | `Checkers.reqStore`、`Repository.ReqVersion`、`requirementsOk`。2 つの要件集合の比較は `RequirementDiff.lean` に残した |
 | リリースの判定と実データ | `releaseGate`、`ReleaseRequest`、`Snapshot`、`CheckRecord`、`Checkers.dataCheck`、`CheckSql.lean` と `Assumption.lean` の全体、BigQuery の作用、CLI の操作 `release`・`run-checks` |
 | テストの省略判定 | `TestOmission.lean`、`TestReplacement.lean` の全体 |
-| 具体例の管理と検査 | `Authoring.lean` の全体、`exampleStore`、`exampleCheck` ほか |
+| 具体例の管理と検査 | `Authoring.lean` の全体、`exampleStore`、`exampleCheck` |
 | 証明の再利用 | `Identity.reusable`、`Bundle.lean` の全体 |
-| 「ゲート」の呼称 | `gate` → `verify`、`GateValid` → `VerifyValid`、`GateSound` → `VerifySound`、ファイル名の変更 |
-| Rust の第 2 の実装への証明義務 | 「実行できる定義は Lean のまま実行する」原則により、第 2 の実装を持たない定義の義務を除いた |
+| 「ゲート」の呼称 | `gate` → `verify`、`GateValid` → `VerifyValid`、`GateSound` → `VerifySound` |
+| 必須の隔離（サンドボックス） | `Effects.Isolation`、作用 `spawn` の隔離の引数、`spawn_sandboxed`、`UnsupportedError.isolationUnavailable`。Rust の側の、隔離を理由に実行を拒否する処理 |
+| ページ単位のレンダラーのエスケープのモデル | `Html.lean` の全体、`Obligations.escape_refines`、証明義務 `OBL-HTML-001/002`。製品はこの仕組みを使っていなかった。現行のページの方式は REQ-30 の形式命題の無い条件にある |
+| 証明目標の種類の二重の型 | `GoalKind`、`goalKind_inj`（`ObligationKind` に一本化） |
+| 下書きの「命題が 1 つ以上」の条件 | `Assist.DraftOk` の `nonempty`、問題の種類 `noProposition`。検証の側の `nonempty`（`VerifyValid`、`VerifyCondition.nonempty`）は残した |
+| Rust の第 2 の実装への証明義務 | 「実行できる定義は Lean のまま実行する」原則により、第 2 の実装を持たない定義の義務を除いた。残るのは `OBL-CLI-001/002/004/005/006`、`OBL-EFFECT-001/002` の 7 件 |
+| 増分更新のノードの一律の拒否 | 種類 incremental を対応範囲外とする扱い。形式モデルに置き換えた（4.2 節、7.5 節） |
+
+CLI の操作は `describe`、`instruct`、`check`、`verify`、`docs`、`docs-site` の 6 つである。
 
 ## 4. 保証: 維持したもの、変えたもの、廃止したもの
 
@@ -155,59 +93,70 @@
 | 保証 | 主な定理 |
 |---|---|
 | 公式成果物の取り込み（欠落や不一致を補修しない） | `missing_graph_rejected`、`closure_mismatch_rejected`、`Adapter.rejected_artifact_blocks_verification`、`Adapter.dangling_dependency_rejected` |
-| 依存閉包の完全性 | `verify_version_sound`、`Dependency.checkClosure_closed`、`checkClosure_acyclic`、`checkClosure_refs` |
+| 依存閉包の完全性 | `verify_version_sound`、`Dependency.checkClosure_closed`、`checkClosure_reachable`、`checkClosure_acyclic`、`checkClosure_refs`、`verify_reads_declared` |
 | SQL とパイプラインの変換の意味の保存 | `Sql.lowerQ_sound`、`Pipeline.dagLowering_sound`、`verify_semantics_lowered` |
 | 型の整合性 | `verify_columns_typed`、`type_mismatch_rejected`、`column_type_mismatch_rejected` |
-| 未対応の処理の拒否 | `unsupported_closure_rejected`、`unlowerable_node_rejected`、`unsupported_call_rejected`、`unsupported_kind_rejected`、`unsupported_config_rejected`、`order_dependent_rejected` |
+| 未対応の処理の拒否 | `unsupported_closure_rejected`、`unlowerable_node_rejected`、`unsupported_call_rejected`、`unsupported_kind_rejected`、`other_kind_unsupported`、`unsupported_update_rejected`、`unsupported_config_rejected`、`order_dependent_rejected` |
 | 証明目標の生成、すり替えの拒否 | `proved_goal_generated`、`substitution_error`、`substitution_rejected`、`genGoal_inj` |
-| 明示されていない前提の拒否 | `unstated_assumption_not_proved`、`classify_proved_iff` |
+| 明示されていない前提の拒否 | `unstated_assumption_not_proved`、`classify_proved_iff`、`goal_covers_every_prestate` |
 | 空虚な証明の拒否 | `contradiction_invalid`、`stated_unwitnessed_not_accepted`、`proved_semantics` |
-| 不完全な証明と、許可されていない公理の拒否 | `mismatch_or_audit_failure_error`（監査の結果を受け取ったあとの判定。監査の中身は形式モデルに無い。7 章） |
-| 証拠の同一性と来歴 | `verify_covers_read_spec`、`spec_difference_rejected`、`stale_spec_rejected`、`stale_rejected`、`proved_evidence_bound`、`rebinding_cannot_forge`、`report_identifies`、`established_report_bound` |
-| 反例の健全性 | `classify_refuted_iff`、`rowResult_refuted_real`、`rowResult_refuted_sound`、`mkReport_refuted_sound`、`conflict_implies_unsound` |
+| 不完全な証明と、許可されていない公理の拒否 | `mismatch_or_audit_failure_error`（監査の結果を受け取ったあとの判定。監査の中身は形式モデルに無い。7.4 節） |
+| 証拠の同一性と来歴 | `verify_covers_read_spec`、`spec_difference_rejected`、`stale_spec_rejected`、`stale_rejected`、`proved_evidence_bound`、`rebinding_cannot_forge`、`report_identifies`、`established_report_bound`、`unused_error` |
+| 反例の健全性 | `classify_refuted_iff`、`rowResult_refuted_real`、`rowResult_refuted_sound`、`mkReport_refuted_sound`、`hasConflict_unsound` |
 | 検証結果の報告の正確性 | `mkReport_established`、`mkReport_proved_sound`、`verify_eq_conditions` |
-| 命題が 1 つも無い検証を成立としない | `empty_rejected`、`Cli.exit_verify` |
-| Flowtract 自身の作用の制限 | `Effects.no_network`、`write_confined`、`inputs_not_written`、`no_overwrite_unless_explicit`、`no_write_without_out`、`answer_operations_write_nothing`、`read_confined`、`permitted_safe`、`permitted_prefix`、`limits_cover_programs` |
+| 命題が 1 つも無い検証を成立としない | `empty_rejected`、`Cli.exit_verify`、`empty_spec_no_evidence`、`empty_spec_with_evidence` |
+| Flowtract 自身の作用の制限 | `Effects.no_network`、`write_confined`、`inputs_not_written`、`no_overwrite_unless_explicit`、`no_write_without_out`、`answer_operations_write_nothing`、`read_confined`、`permitted_safe`、`permitted_prefix`、`limits_cover_programs`、`spawn_bound` |
 | ビューワーの表示の忠実性 | `Catalog.lean`・`Extract.lean` の定理（表示モデルについて。ページの描画は対象でない） |
 
 ### 4.2 変えた保証
 
+「以前」は、2026-12-12 の再構成の途中の版（`16677b0` または `77c7377`）での扱いである。
+
 | 内容 | 以前 | 現在 |
 |---|---|---|
-| 同じ命題に、検査を通った証明と確認済みの反例の両方がある場合 | 未証明（理由: 証拠の食い違い）、終了コード 1 | 行は未証明のまま（証明済みにも反例ありにもしない）。報告の終了の大分類は、ほかにどの条件が成り立たなくても、処理エラー（終了コード 5）。診断 `Report.conflicts` に、対象の命題と食い違った証拠を示し、その命題の反例は反例の一覧には挙げない。検証の条件 `VerifyCondition.evidenceConsistent` を、条件の並びの先頭に加えた（`conflict_reported`、`exit_failure_iff`、`decided_consistent`、`Cli.exit_verify_five_iff`）。`verify` の成否は変わらない（`verify_eq_conditions`） |
+| 同じ命題に、検査を通った証明と確認済みの反例の両方がある場合 | `16677b0`: 未証明（証拠の食い違い）、終了コード 1。`77c7377`: 5 にするのは、明示された前提が同時に成り立ちうることの証人のある証明（判定が「証明済み」）と反例の組だけで、証人の無い証明や、明示された前提の矛盾が示された証明と反例の組は「反例あり」（1） | 「検査を通った証明」は、今回の証明目標についての証明で、証明検査と監査を通り、明示された前提だけを使っているもの（`checkedProof`、`checkedProof_iff`）。証人の有無には依らない（`checkedProof_ignores_sat`）。そのような証明と確認済みの反例があれば、その命題は証明済みにも反例ありにもならず、報告の終了の大分類は、ほかにどの条件が成り立たなくても処理エラー（5）である（`checked_proof_counterexample_failure`、`exit_failure_iff`、`Cli.exit_verify_five_iff`）。診断 `Report.conflicts` に命題と食い違った証拠を示し、その命題の反例は反例の一覧には挙げない。`HasConflict` は以前の定義より広い（`hasConflict_of_proved`）。判定の分類（`classify`）と、通常の証明の成立に要る充足可能性の検査は変えていない。`verify` の成否も変わらない（`verify_eq_conditions`） |
+| 検査を通った証明と、明示された前提の矛盾を示す証拠があり、反例が無い場合 | 終了コード 1 | 変えていない（`assumption_contradiction_not_conflict`）。決定として REQ-17・25 に書いた |
 | 報告の条件の順 | 入力（3）→ 対応範囲（4）→ 証明（1） | 証拠の矛盾（5）→ 入力（3）→ 対応範囲（4）→ 命題の文が対象に合う（3）→ 命題が 1 つ以上・証明（1） |
-| 終了コード 1 になる条件 | 入力が使え、対応範囲内で、証明が足りない | それに加えて、証拠に矛盾が無い（`Cli.exit_verify_one_iff`） |
-| 仕様のどの命題にも当たらない証拠 | 報告に挙がるだけで、依頼は成立しうる | 依頼は使えない入力（終了コード 3）。新しい入力の条件 `VerifyCondition.evidenceMatched`（`unmatched_evidence_rejected`、`established_no_unmatched`） |
-| 仕様に無い前提を使った証明に、使った前提の矛盾が示されている場合 | 前提の矛盾と判定し、同じ命題のほかの証明と食い違いになりえた | 「条件つき」（未証明）と分類する（`unstated_contradiction_conditional`）。ほかの有効な証明を巻き込まない |
+| 終了の区分の理由 | 成り立たなかった条件の一覧から読み取る | 終了の区分を決めた条件（成り立たなかった条件のうち最初のもの）を `Report.exitReason` が与える（`Report.exitClass_reason`）。命題が 1 つも無い仕様は、証拠が無ければ 1（理由は「命題が 1 つ以上ある」）、証拠が付いていれば 3（理由は「証拠が命題に当たる」）で、扱いは変えていない（`empty_spec_no_evidence`、`empty_spec_with_evidence`、`failed_nonempty_iff`、`failed_evidenceMatched_iff`） |
+| 仕様のどの命題にも当たらない証拠 | 報告に挙がるだけで、依頼は成立しうる | 依頼は使えない入力（3）。入力の条件 `VerifyCondition.evidenceMatched`（`unmatched_evidence_rejected`、`established_no_unmatched`） |
+| 仕様の命題には当たるが、別の実装の版・別の証明目標についての証拠 | 数えないだけで、報告に現れない | 扱いは同じ（証明にも反例にも数えない。`unused_error`。同じ命題に有効な証明があれば依頼は成立する。`unused_evidence_no_effect`）。使われなかった証拠の一覧 `Report.unused` に、理由（`UnusedReason`: 別の実装の版、別の証明目標）とともに挙げる（`unused_sound`、`unused_listed`、`evidence_accounted`） |
+| 仕様に無い前提を使った証明に、使った前提の矛盾が示されている場合 | 前提の矛盾と判定し、同じ命題のほかの証明と食い違いになりえた | 明示された前提が同時に成り立ちうると確認されているときは「条件つき」（未証明）と分類する（`unstated_contradiction_conditional`） |
 | 依存閉包 | 到達できるノードをすべて含む（余分なノードは検査しなかった） | 到達できる上流とちょうど一致する（`Dependency.checkClosure_reachable`）。各ノードの解決済みのクエリは、宣言された依存先を読む（`verify_reads_declared`） |
-| ノードの種類 | table、view、incremental、operation | それに加えて `other`（成果物に書かれた種別の名前つき）。必ず未対応（`other_kind_unsupported`） |
+| ノードの種類 | 対応する種類は table、view だけ | table、view、incremental が対応する種類。アダプターが知らない種類は `other`（成果物に書かれた種別の名前つき）で、必ず未対応（`other_kind_unsupported`） |
+| 増分更新のノード | 自分を読むノードは入力が使えない（3）、読まないノードは対応範囲外（4）で、どちらも検証できない | 更新前の状態を入力とする形式モデルがある（`Pipeline.nodeSem`。`nodeSem_creation`、`nodeSem_incremental`、`fullRefresh_ignores_prestate`）。更新方式は「追加」（`updated_append_iff`）と「キーによる更新と追加」（`updated_merge_ok`、`updated_merge_conflict`）に意味を定め、それ以外は対応範囲外（4）で、報告にノードと方式の名前を示す（`unsupported_update_rejected`、`closureStatus_unsupportedUpdate`、`nodeSupport_unsupportedUpdate_iff`）。増分更新の宣言の不整合は、入力が使えない（3） |
+| 自己参照 | 種別が incremental のノードの SQL だけ、自分への参照を許す | 自分への参照を認めるのは、増分更新のノードの増分クエリの中だけで、依存の辺にしない（`self_reference_only_incremental`）。増分更新でないノードの自己参照、テーブルを作るクエリの中の自己参照、2 つ以上のノードをまたぐ循環は、依存閉包の検査に通らない（`self_reference_nonincremental_rejected`、`creation_self_reference_rejected`、`dependency_cycle_rejected`） |
+| 実行をまたぐ性質 | 述べていない | 初期状態についての証明と、保存についての証明の両方があれば、テーブルの無い状態から始まるどの実行の列のあとでも成り立つ（`invariant_after_runs`）。片方だけでは足りない（`preservation_alone_insufficient`、`initial_alone_insufficient`） |
 | カタログでの報告の行と命題の結びつけ | キーが一致すれば結ぶ | キーと文の識別子の両方が一致するときだけ結ぶ |
-| 報告の終了の大分類 | `Report.exitClass_decided` | 「呼び出し方の誤りにはならない」（`Report.exitClass_not_usage`）と、処理エラーになる条件（`Report.exitClass_failure_iff`）に分けた |
-| 下書きの構造検査 | 命題が 1 つも無い下書きは通らない | ほかに構造上の問題が無ければ通る（`draft_without_proposition_ok`、`draftProblems_nil_iff`）。命題が 1 つも無い検証が成立しないことは変えていない |
-| プログラムの起動 | 隔離された環境の中でだけ許可（`spawn_sandboxed`） | その操作に決められたプログラムだけ許可（`spawn_bound`）。隔離は条件にしない |
-| 組合せの検査と未対応の理由 | `combinationOutcome` は、成果物のフレームワークと実行設定を一覧で受け取った（新旧 2 つの版のため）。未対応の理由に「隔離を強制できない」があった | 1 つの実装のフレームワークと実行設定を 1 つずつ受け取る。未対応の理由は、明示された組合せが対応していない場合だけである |
+| 下書きの構造検査 | 命題が 1 つも無い下書きは通らない | ほかに構造上の問題が無ければ通る（`draft_without_proposition_ok`、`draftProblems_nil_iff`） |
+| プログラムの起動 | 隔離された環境の中でだけ許可 | その操作に決められたプログラムだけ許可（`spawn_bound`）。隔離は条件にしない |
 | 自己記述 | 操作、オプション、終了コード、既定の上限 | それに加えて注記（`Cli.usageNotes`、`Description.notes`）: Flowtract 自身が行わないこと、利用者の Lean コードの副作用を制限しないこと、隔離と証明の健全性が別であること、上限が暫定であること |
+| 実装済みのコマンドの終了コード | 生成器の失敗はすべて「入力が使えない」（3） | 生成器（`formal/Generator/Main.lean`）が自分の処理の失敗を終了コード 5 で返し、コマンドはそれを処理の失敗（5）にする。区別できない場合は 7.2 節の 20 |
+
+増分更新の導入で文が変わった定理（`checkClosure_refs`、`verify_reads_declared`、`nodeSupport_supported_iff`、`closureStatus_supported_iff`、
+`verify_closure_supported`、`verify_semantics_lowered`、`closure_unsupported_located`、`unlowerable_node_rejected`、`order_dependent_rejected`、
+`unsupported_call_rejected`、`exactDag_run`、`exactDag_det`、`dagLowering_sound`、`Adapter.normalize_nodes` など）は、全件置換のノードについては
+以前と同じことを述べ、増分更新のノードについての内容が加わった形である。弱くなっていないことは、文を読み比べて確かめたもので、
+定理として述べてはいない（独立レビューで確かめる対象である。6.5 節）。
 
 ### 4.3 廃止した保証
 
 機構の廃止に伴って、次の保証は形式仕様から無くなった。必要とされなくなったもので、ほかの保証を弱める変更ではない
 （そうなっているかどうかは、独立レビューで確かめる対象である）。
 
-- 等価性検証の健全性（成立したなら保存の証明目標が成り立つこと、適合する実際の実行どうしで観測範囲の出力が一致すること）。
-- 何も観測しない等価性検証、範囲外の列を観測する等価性検証が成立しないこと。
-- 新旧の版の識別と、等価性の報告が何と何を比べたかを特定すること。
+- 等価性検証の健全性、何も観測しない・範囲外の列を観測する等価性検証が成立しないこと、新旧の版の識別と等価性の報告。
 - プログラムの起動が隔離された環境の中でだけ許可されること。
-- エスケープした文字列が HTML のタグや属性の区切りを含まず、元に戻せること（廃止したページ単位のレンダラーの仕組みについての定理で、
-  製品は使っていなかった。現行のページの安全性は、形式命題の無い条件として REQ-30 にある）。
+- エスケープした文字列が HTML のタグや属性の区切りを含まず、元に戻せること（廃止したページ単位のレンダラーについての定理）。
+- 差分検証の必須命題の集合、既存要件の引き継ぎ、証明の再利用の条件、実データの検査の記録、リリースの判定についての保証。
 
 ## 5. 形式命題の無い条件
 
-31 要件の条件 181 件のうち、形式命題のあるものは 154 件、無いものは 27 件である（`16677b0` は 34 要件、187 件、157 件、30 件）。
-要件の形式化の状況は、すべての条件に命題があるもの 15 件、一部のもの 15 件、命題の無いもの 1 件である（`16677b0` は 34 要件のうち 15 件、18 件、1 件）。
+31 要件の条件 193 件のうち、形式命題のあるものは 166 件、無いものは 27 件である。
+要件の形式化の状況は、すべての条件に命題があるもの 14 件、一部のもの 16 件、命題の無いもの 1 件である。
 カタログでは、条件ごとに形式命題が無いことを表示し、条件の説明の末尾に次の 3 種類のどれかを書いてある。
 件数は Lean の要件一覧（`formal/Flowtract/Traceability.lean`）から数えたもので、種類の分類は AI が付けた。件数は達成率ではない。
+それぞれをどの開発工程で形式化し、または検査するかは、`docs/completion-plan.md` 3 章・4 章にある。
 
-### 5.1 「形式命題は未作成。」（10 件）
+### 5.1 「形式命題は未作成。」（9 件）
 
 | 要件 | 条件 |
 |---|---|
@@ -218,15 +167,18 @@
 | REQ-28 | 中断された検証は、どの上限で中断されたかとともに報告される |
 | REQ-31 | 型が合わないために対応範囲に無い閉包でも、原因のノードが報告される |
 | REQ-32 | 結果が 1 つに決まらない処理を、許される結果の関係として表す |
-| REQ-32 | 増分更新を、更新前のテーブルの状態を入力の一部とする形式モデルとして表し、専用の検証方式を設けない |
 | REQ-46 | 要件体系は最終テーブル（またはビュー）ごとに 1 つで、複数の目的・目標・手段・要件・条件・形式命題を持てる |
 | REQ-46 | 検証は、現在入力された仕様だけを使い、変更の案件ごとの要件体系も、以前の版の要件も求めない |
 
-### 5.2 「製品の実装の検査に委ねる。」（15 件）
+`77c7377` では 10 件だった。REQ-32 の「増分更新を、更新前のテーブルの状態を入力の一部とする形式モデルとして表す」は、
+4 回目の決定の反映で形式命題を持つ条件に置き換わった。
+
+### 5.2 「製品の実装の検査に委ねる。」（16 件）
 
 | 要件 | 条件 |
 |---|---|
 | REQ-03 | カタログは、AI・サーバー・証明を使わずに、同じ入力から同じ内容の、1 つの自己完結した HTML として生成される |
+| REQ-06 | 増分更新のノードについて、アダプターは、作成のクエリ、増分クエリ、更新方式とそのキー、全件更新の指定を、成果物と実行設定に書かれたとおりに渡す |
 | REQ-13 | 監査は、不完全な証明（省略を含む証明）と、許可されていない公理への依存を見つける。許可する公理は、Lean の標準の 3 つ（propext、Classical.choice、Quot.sound）だけである |
 | REQ-17 | Flowtract 自身の検査の失敗と中断は、必ず処理エラー（5）で終わり、証拠や命題の結果として現れない |
 | REQ-17 | 機械可読な結果（JSON）は、報告と同じ内容を持ち、終了コードの詳しい理由を含む |
@@ -251,346 +203,404 @@
 
 ## 6. 独立レビュー
 
-3 回目の決定を反映した作業ツリー（`16677b0` からの変更）に対して、実装を担当した AI とは別の AI のレビュー担当 3 つが、
-範囲を分けてレビューした。レビュー担当はリポジトリのファイルを変更していない。
+**ここに記すレビューは、AI による読解と、限られた実行による確認である。数学的な保証ではなく、オーナーの承認でもない。見落としがありうる。**
+形式化が条件を忠実に述べていることを、レビューは保証しない。レビュー担当は合否を判断していない。
+レビュー担当は、実装を担当した AI とは別の AI で、リポジトリのファイルを変更していない。
 
-| 担当 | 範囲 | 方法 |
-|---|---|---|
-| R1 | 検証の中核（`Verification`、`Rejections`、`Verdict`、`Report`、`Identity`、`Obligation`、`Cli`、`Assist`、`Effects`、`TrustBoundary`、`Obligations` ほか）と、31 要件の条件と命題の対応 | 定義と定理の文の読解。リポジトリの外に置いた Lean ファイルでの `#print axioms`・`#check`・具体的な依頼の評価 |
-| R2 | 廃止した機構の残存、文書と正本の照合、Rust とワークフロー、生成器とビューワー、目的のツリー | 読解と検索。ビルド、検証スクリプト、ブラウザでの確認は行っていない |
-| R3 | SQL とパイプラインの意味論、入力の側（`Core`、`Sql`、`Pipeline`、`Dependency`、`Adapter`、`Obligation` ほか） | 定義と定理の文の読解。リポジトリの外に置いた Lean ファイルでの反例の構成と公理の確認 |
+### 6.1 3 回目の決定の反映に対するレビュー（対象: `16677b0` からの変更）
 
-**このレビューは、AI による読解と、限られた実行による確認である。数学的な保証ではなく、オーナーの承認でもない。見落としがありうる。**
-形式化が条件を忠実に述べていることを、このレビューは保証しない。人による要件の妥当性の判断、AI による意味的なレビュー、
-機械検証の合格は、3 つの別のことである。
+| 担当 | 範囲 | critical | major | minor | 計 |
+|---|---|---|---|---|---|
+| R1 | 検証の中核（`Verification`、`Rejections`、`Verdict`、`Report`、`Identity`、`Obligation`、`Cli`、`Assist`、`Effects`、`TrustBoundary`、`Obligations` ほか）と、要件の条件と命題の対応 | 0 | 4 | 9 | 13 |
+| R2 | 廃止した機構の残存、文書と正本の照合、Rust とワークフロー、生成器とビューワー、目的のツリー | 0 | 6 | 13 | 19 |
+| R3 | SQL とパイプラインの意味論、入力の側（`Core`、`Sql`、`Pipeline`、`Dependency`、`Adapter`、`Obligation` ほか） | 0 | 3 | 7 | 10 |
+| 計 | | 0 | 13 | 29 | 42 |
 
-### 6.1 指摘の件数
+方法は、定義と定理の文の読解と、リポジトリの外に置いた Lean ファイルでの `#print axioms`・`#check`・具体的な依頼の評価・反例の構成である
+（R2 は読解と検索だけ）。重大度はレビュー担当が付けた。
 
-| 担当 | critical | major | minor | 計 |
-|---|---|---|---|---|
-| R1 | 0 | 4 | 9 | 13 |
-| R2 | 0 | 6 | 13 | 19 |
-| R3 | 0 | 3 | 7 | 10 |
-| 計 | 0 | 13 | 29 | 42 |
+### 6.2 指摘と対応（42 件）
 
-重大度はレビュー担当が付けたものである。R1-04 には「minor 寄りの major」、R3-01 には「依頼の作り手を信頼しないなら critical」という注記があった。
-3 つの担当とも、指摘を挙げた時点では「未解決の指摘が残るので、独立レビュー合格とは言えない」としている。
-
-### 6.2 指摘と対応
-
-対応の欄: 「修正」は、形式仕様・コード・文書を変えたもの。「記録」は、要件の課題・対象外（`Traceability.lean` の `issues`・`limits`）や
-この文書の 7 章に書いたもの。「オーナー」は、決定から導けない意味的な判断で、実装者が確定させず、7 章に挙げたもの。
-修正が妥当かどうかは、再レビュー（6.4 節）で確かめる対象である。
+対応の欄: 「修正」は、形式仕様・コード・文書を変えたもの。「記録」は、要件の課題・対象外（`Traceability.lean` の `issues`・`limits`）か
+7 章に書いたもの。「決定」は、あとでオーナーが決めたもの（7.1 節）。
 
 | ID | 重大度 | 内容 | 対応 |
 |---|---|---|---|
-| R1-01 | major | ツールの失敗が、終了コード 1 になる経路（証拠の成果物）と 5 になる経路（処理の結果）の両方にあり、どちらになるかを定義が決めていない | 修正。証拠の成果物（ツールの失敗、未対応、時間切れ）は、証拠を作った側が自分の探索について申告したもので、その命題は未証明（1）と定義の説明に書いた。Flowtract 自身の検査の失敗と中断は証拠にも命題の結果にもならず、処理エラー（5）で終わる。後者は REQ-17 の形式命題の無い条件（製品の実装の検査に委ねる）にした。REQ-12・17・28 の文を合わせた |
-| R1-02 | major | 証明と反例の矛盾（5）が、入力の条件の不成立に隠れて 3 になる。優先順位が未決事項に挙がっていない | 修正。証拠の矛盾の条件（`evidenceConsistent`）を報告の条件の先頭に置き、ほかにどの条件が成り立たなくても 5 になるようにした（`exit_failure_iff`: 5 ⇔ ある命題に矛盾がある）。矛盾を数えるのは、命題の検証が形式意味論の中で行える場合だけである。この順は 7 章でオーナーに示す |
-| R1-03 | major | 決定のうち 3 点（前提と SQL の参照対象の対応、解消された前提と外部の前提の区別、増分更新の形式モデル）は、形式命題の無い条件の文としてだけ存在する | 記録・オーナー。条件は「形式命題は未作成」と表示している。7 章 |
-| R1-04 | major | 命題のキーが合わない証拠は検査されないので、証明された証明目標への反例が依頼に入っていても成立する | 修正。仕様のどの命題にも当たらない証拠が 1 つでもあれば、依頼は使えない入力（3）とした（条件 `evidenceMatched`、`unmatched_evidence_rejected`、`established_no_unmatched`）。REQ-04・14 に条件を追加 |
-| R1-05 | minor | (a) 証明と「前提の矛盾」の証拠の両方がある命題は 1 のまま。(b) 仕様に無い前提の矛盾を示す別の証拠が、有効な証明を未証明にする | (a) オーナー（REQ-17 の課題と 7 章）。(b) 修正: 仕様に無い前提を使った証明は、使った前提の矛盾が示されていても「条件つき」と分類し、ほかの有効な証明との食い違いにしない（`unstated_contradiction_conditional`） |
-| R1-06 | minor | 成立していない報告でも命題の行は「証明済み」になり、カタログは行をキーだけで命題に結びつける | 修正と記録。カタログが行を命題に結ぶのは、キーと文の識別子の両方が一致するときだけにした。行は報告の条件の成否とあわせて読むことを REQ-03 の対象外に書いた |
-| R1-07 | minor | 矛盾のある命題の反例が、報告の反例の一覧に無印で挙がる | 修正。矛盾のある命題の反例は反例の一覧に挙げず、矛盾の診断（`Report.conflicts`）にだけ示す。REQ-11 の条件を合わせた |
-| R1-08 | minor | 条件の文が、挙げた命題より広い箇所（REQ-01、17、26、28） | 修正。題名と説明の文を命題の範囲に合わせた。REQ-26 は R3-02 の修正で命題を足した |
-| R1-09 | minor | 定義を言い換えただけの命題が、条件を述べる命題として挙がっている | 記録。該当する要件の課題に「定義の言い換えである」と書いた（REQ-08・11・16・21・30） |
-| R1-10 | minor | 使われていないフィクスチャ（廃止した機構の例のためのもの） | 修正。現在の定理が使うものだけに減らした。厳密な断片（`Sql/Exact.lean`）の定理は REQ-07・32 の補助定理として残した |
-| R1-11 | minor | 名前の紛れ（`Aspect.consistency` と `VerifyCondition.consistent`） | 修正。`VerifyCondition.evidenceConsistent`、`evidenceConsistentOk` に改名した |
-| R1-12 | minor | G4 の手段は G4-3 だけで、その要件 REQ-16 は G5-1 と同じ | オーナー（7 章） |
-| R1-13 | minor | その他の残り（`RefutationScope.realizable`、証拠の申告による「未対応」、`CLAUDE.md` の古い記述） | `realizable` は意図して残した（7 章）。申告による「未対応」は R1-01 の文で扱った。`CLAUDE.md` は修正 |
-| R2-01 | major | カタログに表示される文に、廃止した等価性検証が現存する機能として残っている | 修正。閲覧アプリケーションの該当の文を除いた |
-| R2-02 | major | 画面のモックアップが廃止済みの体系を持ち、現行のものとして参照されている | 修正。モックアップを削除し（Git の履歴にある）、参照を除いた |
-| R2-03 | major | README が資源の上限を現在形で述べているが、実装済みのコマンドには上限が無い | 修正。README の信頼境界の節を「形式仕様が述べる規則」と「実装済みのコマンドがいま行うこと」に分け、上限が課されていないことを同じ場所に書いた。`flowtract docs` は上限のオプションを「この版では使えない」（終了コード 3）として拒否する |
-| R2-04 | major | HTML のエスケープの「Rust 実装」と証明義務が、存在しない実装を指している | 修正。`Html.lean` と証明義務 `OBL-HTML-001/002` を削除した（証明義務は 7 件）。REQ-30 の該当の条件を、製品が実際に使う方式の記述に書き直し、形式命題の無い条件（製品の実装の検査に委ねる）にした。文書を合わせた |
-| R2-05 | major | `docs/approvals.md` の「未承認のもの」が今回の変更を反映しておらず、無いファイルを指している | 一部修正（今回の変更の項目を追加し、再レビューのあとに列挙を補った。以前の項目は当時の記録として残し、挙げているファイルのうち今は無いものは Git の履歴にあると注記した。以前の項目を整理するかどうかはオーナー） |
-| R2-06 | major | 「旧文＋注記」の形の文書が残っている（`docs/first-task.md`、ビューワーの 2 文書） | ビューワーの 2 文書は、現行の内容だけに書き直した（修正）。`docs/first-task.md` は `16677b0` の文面に戻した。残すかどうかはオーナー（7 章） |
-| R2-07 | minor | `CLAUDE.md` に廃止した概念の語が残る | 修正 |
-| R2-08 | minor | 検証の証跡（`evidence/verify-phase.txt`）が `16677b0` のもののまま | フェーズ検証で作り直す |
-| R2-09 | minor | この文書の「条件を変えた要件」の表が網羅していない | 修正（2.1 節。正本の新旧を機械的に比べて作り直した） |
-| R2-10 | minor | 条件の差分で、「並び順または重複だけが違う」という結論を JavaScript が出している | 修正。形式仕様の定義（`Catalog.conditionsRearranged`、`conditionsRearranged_iff`）が判定する（7.3 節） |
-| R2-11 | minor | JavaScript に、新旧の比較や判定が残っている（命題の名前の集合の差、自動生成の宣言の推定など） | 修正。判定を Lean の側に移した。形式仕様の外（生成器、Rust）に残るものは 7.3 節に記録 |
-| R2-12 | minor | 目的のツリーの差分で、手段が「目標」と表示され、文が変わっただけの項目が削除と追加の両方に出る | 修正。目的のツリーの違いを形式仕様の定義（`Catalog.goalDelta`）が計算し、変更された項目は変更として、種別つきで示す。REQ-43 の該当の条件に命題を挙げた |
-| R2-13 | minor | 目的のツリーの文に承認についての記述がある。G4 の構成 | 修正（`Purposes.lean` の文から承認についての記述を除いた。`formal/flowtract.toml` の説明文に残っていた分は再レビューのあとに除いた）。G4 の構成はオーナー（7 章） |
-| R2-14 | minor | `Effects.lean` の説明と実装の食い違い（`docs` が起動するもの） | 修正。`docs` は表示モデルの生成器を起動し、生成器はプロジェクトのビルド済みのモジュールを読み込む、と書いた（`Program.modelGenerator`） |
-| R2-15 | minor | 信頼境界の文と、生成器が実際に行うことの違い | 修正。README と設計文書を、生成器が行うこと（ビルド済みのモジュールの読み込み。サンドボックスなし。安全性の保証は主張しない）に合わせた |
-| R2-16 | minor | `docs/requirements.md` の「`flowtract.toml` の内容も決まっていない」 | 修正（決まっていないのは、検証エンジンが使う項目である） |
-| R2-17 | minor | REQ-43 の題名が、新しい条件より狭い | 修正（題名を「命題と条件」にした） |
-| R2-18 | minor | 複数回に分けて push すると、公開ページの比較対象が `16677b0` でなくなる | 運用で対応（1 回のコミット、1 回の push） |
-| R2-19 | minor | `docs/history/` が追跡されている。生成済みのデータが古い | `docs/history/` はそのまま残した。オーナー（7 章）。データは公開の前に作り直す |
-| R3-01 | major | 依存閉包に、最終テーブルから到達できないノードを混ぜると、偽の事後条件が証明済みになりうる | 修正。閉包の検査は、閉包が到達できる上流とちょうど一致することを確かめる（`Dependency.checkClosure_reachable`）。REQ-06・26 の条件を合わせた |
-| R3-02 | major | 解決済みのクエリが実際に読むテーブルと、依存グラフを照合する検査が無い | 修正。閉包の各ノードの解決済みのクエリは、そのノードの宣言された依存先（ソースか、より前の閉包のノード）を読み、そのノード自身を読まないことを検査する（`readsDeclared`、`verify_reads_declared`）。照合の限界は REQ-06・26 に記録（7 章） |
-| R3-03 | major | REQ-30 の HTML の条件と `TrustBoundary` の記述は、製品が使っていない仕組みを述べている | 修正（R2-04 と同じ） |
-| R3-04 | minor | 証明目標は実行文脈を 1 つに固定しており、「どの文脈でも」を述べない | 記録（要件の課題）。文脈に依る関数を登録する前に決める |
-| R3-05 | minor | 充足可能だが成功する実行が 1 つも無い前提でも、事後条件は証明済みになる | 記録（REQ-25 の対象外） |
-| R3-06 | minor | ノードの種類に「その他」が無い | 修正。種類 `other`（成果物に書かれた種別の名前つき）を加え、必ず未対応とした（`other_kind_unsupported`） |
-| R3-07 | minor | 定義から直ちに成り立つ命題が、条件を直接述べる命題として挙がっている | 記録（REQ-21・23・32・43 の課題）。REQ-23 は挙げる命題を足した |
-| R3-08 | minor | 使われていない定義、等価性検証の名残 | 修正と記録。`Sql.Lowering.ValidatorSound` を削除。`Core.Contract.requireSuccess` と、登録項目の無い足場は残した（7 章）。`FnSpec.completenessReview` はオーナー（7 章） |
-| R3-09 | minor | REQ-26 の条件 2 の題名が命題より広い | 修正（R3-02 と同じ）。ソースとして宣言されたものの扱いは REQ-06 の対象外に記録 |
-| R3-10 | minor | 入力のスキーマは、カタログから証明目標の前提に入らない | 記録（要件の文に、入力がスキーマに適合することは利用者が前提として明示する、と書いた） |
+| R1-01 | major | ツールの失敗が、終了コード 1 になる経路と 5 になる経路の両方にある | 修正。証拠の中の申告は未証明（1）、Flowtract 自身の失敗と中断は 5（REQ-17 の形式命題の無い条件） |
+| R1-02 | major | 証明と反例の矛盾（5）が、入力の条件の不成立に隠れて 3 になる | 修正。証拠の矛盾の条件を報告の条件の先頭に置いた（`exit_failure_iff`） |
+| R1-03 | major | 決定のうち 3 点（前提と SQL の参照対象の対応、解消された前提と外部の前提の区別、増分更新の形式モデル）が言葉だけ | 記録。増分更新は 4 回目の決定で形式化した。残る 2 点の予定は `docs/completion-plan.md` 3 章 |
+| R1-04 | major | 命題のキーが合わない証拠は検査されず、依頼が成立する | 修正。どの命題にも当たらない証拠があれば、使えない入力（3） |
+| R1-05 | minor | (a) 証明と「前提の矛盾」の証拠の両方がある命題は 1。(b) 仕様に無い前提の矛盾を示す証拠が、有効な証明を未証明にする | (a) 決定（1 のまま）。(b) 修正（`unstated_contradiction_conditional`） |
+| R1-06 | minor | 成立していない報告でも行は「証明済み」になり、カタログは行をキーだけで命題に結ぶ | 修正（キーと文の識別子の両方）と記録 |
+| R1-07 | minor | 矛盾のある命題の反例が、反例の一覧に無印で挙がる | 修正。診断にだけ示す |
+| R1-08 | minor | 条件の文が、挙げた命題より広い箇所（REQ-01、17、26、28） | 修正 |
+| R1-09 | minor | 定義を言い換えただけの命題が、条件を述べる命題として挙がっている | 記録（7.2 節の 17） |
+| R1-10 | minor | 使われていないフィクスチャ | 修正 |
+| R1-11 | minor | 名前の紛れ（`Aspect.consistency` と `VerifyCondition.consistent`） | 修正（`evidenceConsistent` に改名） |
+| R1-12 | minor | G4 の手段は G4-3 だけで、その要件 REQ-16 は G5-1 と同じ | 決定（許容） |
+| R1-13 | minor | その他の残り（`RefutationScope.realizable`、申告による「未対応」、`CLAUDE.md` の古い記述） | 記録と修正 |
+| R2-01 | major | カタログに表示される文に、廃止した等価性検証が残っている | 修正 |
+| R2-02 | major | 画面のモックアップが廃止済みの体系を持つ | 修正（削除） |
+| R2-03 | major | README が資源の上限を現在形で述べているが、実装済みのコマンドには上限が無い | 修正。README を「形式仕様の規則」と「実装済みのコマンドがいま行うこと」に分けた |
+| R2-04 | major | HTML のエスケープの「Rust 実装」と証明義務が、存在しない実装を指している | 修正。`Html.lean` と証明義務 2 件を削除し、REQ-30 の条件を書き直した |
+| R2-05 | major | `docs/approvals.md` の「未承認のもの」が今回の変更を反映していない | 修正（項目を追加し、古い項目は当時の記録であるという注記を加えた） |
+| R2-06 | major | 「旧文＋注記」の形の文書が残っている | 修正。`docs/first-task.md` は 4 回目の決定で削除した |
+| R2-07 | minor | `CLAUDE.md` に廃止した概念の語が残る | 修正。4 回目の決定で、現行の規則だけに書き直した |
+| R2-08 | minor | フェーズ検証の証跡が古い | フェーズ検証で作り直す |
+| R2-09 | minor | この文書の「条件を変えた要件」の表が網羅していない | 修正 |
+| R2-10 | minor | 条件の差分の結論を JavaScript が出している | 修正（`Catalog.conditionsRearranged`。7.3 節） |
+| R2-11 | minor | JavaScript に、新旧の比較や判定が残っている | 修正。残るものは 7.3 節 |
+| R2-12 | minor | 目的のツリーの差分で、手段が「目標」と表示される | 修正（`Catalog.goalDelta`） |
+| R2-13 | minor | 目的のツリーの文に承認についての記述がある。G4 の構成 | 修正。G4 は決定 |
+| R2-14 | minor | `Effects.lean` の説明と実装の食い違い | 修正 |
+| R2-15 | minor | 信頼境界の文と、生成器が実際に行うことの違い | 修正 |
+| R2-16 | minor | `docs/requirements.md` の `flowtract.toml` についての文 | 修正 |
+| R2-17 | minor | REQ-43 の題名が、新しい条件より狭い | 修正 |
+| R2-18 | minor | 複数回に分けて push すると、公開ページの比較対象がずれる | 運用で対応 |
+| R2-19 | minor | `docs/history/` が追跡されている。生成済みのデータが古い | `docs/history/` は 4 回目の決定で削除した。データは公開の前に作り直す |
+| R3-01 | major | 依存閉包に到達できないノードを混ぜると、偽の事後条件が証明済みになりうる | 修正（`Dependency.checkClosure_reachable`） |
+| R3-02 | major | 解決済みのクエリが読むテーブルと、依存グラフを照合する検査が無い | 修正（`readsDeclared`、`verify_reads_declared`）。照合の限界は 7.2 節の 12 |
+| R3-03 | major | REQ-30 の HTML の条件が、製品が使っていない仕組みを述べている | 修正（R2-04 と同じ） |
+| R3-04 | minor | 証明目標は実行文脈を 1 つに固定している | 記録（7.2 節の 16） |
+| R3-05 | minor | 充足可能だが成功する実行が 1 つも無い前提でも、事後条件は証明済みになる | 記録（7.4 節） |
+| R3-06 | minor | ノードの種類に「その他」が無い | 修正（`other_kind_unsupported`） |
+| R3-07 | minor | 定義から直ちに成り立つ命題が、条件を直接述べる命題として挙がっている | 記録（7.2 節の 17） |
+| R3-08 | minor | 使われていない定義、等価性検証の名残 | 修正と記録（7.2 節の 14〜16） |
+| R3-09 | minor | REQ-26 の条件の題名が命題より広い | 修正 |
+| R3-10 | minor | 入力のスキーマは、カタログから証明目標の前提に入らない | 記録（利用者が前提として明示する） |
 
 ### 6.3 レビューしていないもの
 
-レビュー担当の報告による。次のものは、このレビューの対象になっていない。
+レビュー担当の報告による。次のものは、6.1・6.4 節のレビューの対象になっていない。
 
-- `Catalog.lean`・`Extract.lean`・`Term.lean`・`Table.lean`・`Reach.lean`・`RequirementDiff.lean` の定義と証明（R1 と R3 は、挙がっている定理の文の一部を
-  読んだだけである。R3 は冒頭と定義だけを読んだ）。REQ-03・43・45 が挙げる `Catalog` の命題の中身。
+- `Catalog.lean`・`Extract.lean`・`Term.lean`・`Table.lean`・`Reach.lean`・`RequirementDiff.lean` の定義と証明、REQ-03・43・45 が挙げる `Catalog` の命題の中身。
 - 31 要件の条件の文と命題の意味の一致の、全数の確認。日本語の説明文と命題の意味の一致。
-- 関数の意味（`$add`、`ABS`、比較、AND/OR、IS NULL、SAFE）が GoogleSQL の公式の仕様と一致するかどうか。BigQuery の実際の挙動との一致。
-  根拠の URL・取得日・ダイジェストの真偽。関数レジストリに、過大近似の意味論を持ちながら「使用可能」とされる項目が無いかどうか。
+- 関数の意味が GoogleSQL の公式の仕様と一致するかどうか。BigQuery の実際の挙動との一致。根拠の URL・取得日・ダイジェストの真偽。
 - 証明の正しさそのもの（ビルド済みの環境で `#print axioms` と `#check` が通ることだけを確かめた）。独立したカーネルでの再検査、
   `verify.sh`、全体のビルドは、レビュー担当は実行していない。
-- 閲覧アプリケーション（`app.js`）の全体、`style.css`、`Views.lean`・`Math.lean`・`Read.lean` の全体。実ブラウザでの画面。
-  カタログの再生成と決定性。Rust は、指摘の確認に要る範囲だけ。
-- `docs/oss-release-preparation.md`、`docs/lean-spec-conventions.md` と `docs/googlesql-formalization-plan.md` の全体、`docs/approvals.md` の古い行、
-  `docs/history/`、`docs/concept.md`。GitHub の設定、Pages、公開済みのページの内容。
-- 指摘の修正のあとに変わった定義と定理、書き直した文書（再レビューの対象）。
+- 閲覧アプリケーション（`app.js`）の全体、`style.css`、`Views.lean`・`Math.lean`・`Read.lean` の全体、実ブラウザでの画面、カタログの再生成と決定性。
+- `docs/lean-spec-conventions.md` と `docs/googlesql-formalization-plan.md` の全体、`docs/approvals.md` の古い行。GitHub の設定、公開済みのページの内容。
 
-### 6.4 再レビュー
+### 6.4 再レビュー（指摘の修正のあと）
 
-指摘の修正のあと、実装を担当した AI とは別の AI の再レビュー担当 2 つが、作業ツリーを読み取り専用で確認した。
+| 担当 | 範囲 |
+|---|---|
+| RR1 | 形式仕様の修正（R1・R3 の指摘と、R2 の指摘のうち形式仕様に関わるもの） |
+| RR2 | 文書、Rust、ビューワー（R2 の指摘） |
 
-| 担当 | 範囲 | 方法 |
-|---|---|---|
-| RR1 | 形式仕様の修正（R1・R3 の指摘と、R2 の指摘のうち形式仕様に関わるもの） | 定義と定理の文の読解。リポジトリの外に置いた自分の Lean ファイルでの具体的な依頼の評価（終了コードの場面）と `#print axioms`。一部は補助の AI（読み取り専用）の報告による |
-| RR2 | 文書、Rust、ビューワー（R2 の指摘） | 読解と検索、生成済みのデータとの照合。ビルド、検証スクリプト、ブラウザでの確認は行っていない |
+元の指摘 42 件の状態（再レビュー担当の報告による。語は報告のもの）:
 
-**この再レビューも、AI による読解と、限られた実行による確認である。数学的な保証ではなく、オーナーの承認でもない。** 再レビュー担当は
-合否を判断しておらず、状態を報告している。
-
-**元の指摘 42 件の状態**（再レビュー担当の報告による。語は報告のもの）:
-
-| 担当の指摘 | 修正が有効（RESOLVED） | 一部は修正、一部は記録 | 一部だけ（PARTLY） | 記録・オーナー判断として残すのが妥当（RECORDED-OK） | 未解決（NOT RESOLVED） | 計 |
+| 担当の指摘 | 修正が有効（RESOLVED） | 一部は修正、一部は記録 | 一部だけ（PARTLY） | 記録として残すのが妥当（RECORDED-OK） | 未解決（NOT RESOLVED） | 計 |
 |---|---|---|---|---|---|---|
-| R1（RR1 が確認） | 7 | 2（R1-05、R1-06） | 0 | 4 | 0 | 13 |
-| R3（RR1 が確認） | 5 | 1（R3-08） | 0 | 4 | 0 | 10 |
-| R2（RR2 が確認） | 12 | 1（R2-06） | 3（R2-05、R2-07、R2-13） | 1（R2-18） | 1（R2-08）。R2-19 は、記録が妥当な部分と未解決の部分（生成済みのデータが古い）の両方 | 19 |
+| R1 | 7 | 2 | 0 | 4 | 0 | 13 |
+| R3 | 5 | 1 | 0 | 4 | 0 | 10 |
+| R2 | 12 | 1 | 3 | 1 | 1（R2-08）。R2-19 は一部が未解決 | 19 |
 
-- RR1 は、R2-11 の形式仕様の側を「一部だけ」としている（JavaScript に残る処理。下の RR1-11）。
-- R2-08（フェーズ検証の証跡が `16677b0` のもののまま）は、フェーズ検証で証跡を作り直すことで対応する。この文書を書いた時点では、作り直していない。
-- 再レビュー担当が処置に異論を付けた指摘（DISPUTED）は無かった。
-
-**再レビューで新しく挙がった指摘**（RR1 が 13 件: major 2、minor 11。RR2 が 7 件: すべて minor。critical は挙がらなかった。
-挙がらなかったことは、無いことの証明ではない）:
+再レビュー担当が処置に異論を付けた指摘は無かった。再レビューで新しく挙がった指摘は 20 件（RR1 が 13 件: major 2、minor 11。RR2 が 7 件: すべて minor。
+critical は挙がらなかった。挙がらなかったことは、無いことの証明ではない）:
 
 | ID | 重大度 | 内容 | 対応 |
 |---|---|---|---|
-| RR1-01 | major | 証明検査と監査を通り、明示された前提だけを使うが、充足可能性の証人が無い証明（または明示された前提の矛盾が示された証明）と、確認済みの反例の両方がある命題は、「反例あり」・終了コード 1 になり、証拠の矛盾（5）に数えない | 記録・オーナー。動作は変えていない。REQ-17 の課題と 7.2 の 28 に挙げた。`Report.lean` の説明に、「検査を通った証明」が何を指すかを書いた |
-| RR1-02 | minor | 解決済みのクエリが自分の状態を読む増分更新のノードは、対応範囲外（4）でなく、入力が使えない（3）になる | 記録。動作は変えていない。REQ-31 の課題と 7.2 の 29。`Verification.lean` と `Report.lean` の例の文を、現在の定義で成り立つ内容に直した |
-| RR1-03 | major | 実装済みの `docs`・`docs-site` が、Flowtract 自身の処理の失敗を「入力が使えない」（3）で終える | 修正（Rust）。処理の失敗の結果（終了コード 5）を加え、入力の問題でないことがはっきりしている場合にだけ使う。区別できていない場合が残る（7.2 の 30） |
-| RR1-04 | minor | `ExitClass` の説明の「ほかの条件がどうであっても 5」に、命題の検査が形式意味論の中で行える場合という限定が無い | 修正（説明文） |
-| RR1-05 | minor | 命題が 1 つも無い仕様は、証拠が付くと 3、付かなければ 1（記録済みの帰結の確認） | オーナー（7.2 の 14） |
-| RR1-06 | minor | 別の実装の版についての証拠は、有効な証明の隣にあれば依頼の成立を妨げない（記録済みの帰結の確認） | オーナー（7.2 の 15） |
-| RR1-07 | minor | REQ-25 の条件と REQ-17 の課題の文が、`unstated_contradiction_conditional` より広い | 修正（文に「明示された前提が同時に成り立ちうると確認されているとき」の限定を足した。7.2 の 16 も） |
-| RR1-08 | minor | 条件の文が、挙げた命題より広い箇所（REQ-17、REQ-06 の 2 か所、REQ-03）。REQ-23 の課題の文が古い | 修正（文を狭めるか、「定義の形による」と書いた。REQ-23 の課題を現状に合わせた） |
-| RR1-09 | minor | REQ-30 の HTML の条件の文が、実装と検査より少し強い（「テキストノードとしてだけ」「外部のアドレスを持たない」「スクリプトとスタイルの要素が決まったものだけ」） | 修正（文を、実装と検査が実際に行うことに合わせた。`TrustBoundary.lean`、`Obligations.lean`、`docs/viewer-spa-design.md`、`docs/requirements.md` も） |
-| RR1-10 | minor | 差分で、変更された項目を「変更」として対にすることを述べる定理が無い | 修正。`Catalog.conditionDelta_paired` と `Catalog.goalDelta_paired` を加え、REQ-43 の該当の条件に挙げた。定理が述べない場合は、条件の文に「定義の形による」と書いた（7.2 の 31） |
-| RR1-11 | minor | 差分に関わる残り（`linkChanges` の説明と定義の違い、読まれていない `Diff.goals`、JavaScript に残る 2 つの計算、差分の外での固定の語「目標」） | 修正と記録。説明文を定義に合わせた。`Diff.goals` を削除した。JavaScript に残る計算は 7.3 に書いた。固定の語は、種別が分かる場所では種別で、分からない場所では「項目（目的・目標・手段）」と表示するようにした |
-| RR1-12 | minor | フェーズ検証の証跡が古い。6.4 が未記入 | 証跡はフェーズ検証で作り直す。6.4 はこの節 |
-| RR1-13 | minor | `Obligations.lean` の説明の、Rust の関数の列挙に、資源の上限（`OBL-CLI-005`）が無い | 修正（説明文） |
-| RR2-01 | minor | カタログに表示されるプロジェクトの説明に、承認についての記述が残る | 修正（`formal/flowtract.toml` から、その文を除いた） |
-| RR2-02 | minor | `docs/approvals.md` の「未承認のもの」が不完全で、無いファイルを指す古い項目が残る | 修正（未承認のものの列挙を補い、古い項目はその時点の記録であるという注記を加えた） |
+| RR1-01 | major | 証明検査と監査を通り、明示された前提だけを使うが、充足可能性の証人が無い証明と、確認済みの反例の両方がある命題は、「反例あり」・終了コード 1 になる | オーナーが決定（2026-12-12、4 回目の指示）: 5 とする。形式仕様を変えた（7.1 節） |
+| RR1-02 | minor | 解決済みのクエリが自分の状態を読む増分更新のノードは、対応範囲外（4）でなく、入力が使えない（3）になる | オーナーが決定（2026-12-12、4 回目の指示）: 増分更新の形式モデルを整備する。形式仕様を変えた（7.1 節、7.5 節） |
+| RR1-03 | major | 実装済みの `docs`・`docs-site` が、Flowtract 自身の処理の失敗を「入力が使えない」（3）で終える | 修正（処理の失敗は 5）。4 回目の決定で生成器の側の区別を加えた。区別できない場合は 7.2 節の 20 |
+| RR1-04 | minor | `ExitClass` の説明に、命題の検査が形式意味論の中で行える場合という限定が無い | 修正（説明文） |
+| RR1-05 | minor | 命題が 1 つも無い仕様は、証拠が付くと 3、付かなければ 1 | オーナーが決定（2026-12-12、4 回目の指示）: 現行のまま。理由を診断に明示する（`Report.exitReason`） |
+| RR1-06 | minor | 別の実装の版についての証拠は、有効な証明の隣にあれば依頼の成立を妨げない | オーナーが決定（2026-12-12、4 回目の指示）: 妨げない。使われなかった証拠を診断に示す（`Report.unused`） |
+| RR1-07 | minor | REQ-25 の条件と REQ-17 の課題の文が、`unstated_contradiction_conditional` より広い | 修正（文に限定を足した） |
+| RR1-08 | minor | 条件の文が、挙げた命題より広い箇所（REQ-17、06、03）。REQ-23 の課題の文が古い | 修正 |
+| RR1-09 | minor | REQ-30 の HTML の条件の文が、実装と検査より少し強い | 修正 |
+| RR1-10 | minor | 差分で、変更された項目を「変更」として対にすることを述べる定理が無い | 修正（`Catalog.conditionDelta_paired`、`Catalog.goalDelta_paired`。定理の外の場合は 7.2 節の 19） |
+| RR1-11 | minor | 差分に関わる残り（説明と定義の違い、読まれていない欄、JavaScript に残る 2 つの計算、固定の語「目標」） | 修正と記録（7.3 節） |
+| RR1-12 | minor | フェーズ検証の証跡が古い | フェーズ検証で作り直す |
+| RR1-13 | minor | `Obligations.lean` の説明の列挙に、資源の上限が無い | 修正（説明文） |
+| RR2-01 | minor | カタログに表示されるプロジェクトの説明に、承認についての記述が残る | 修正 |
+| RR2-02 | minor | `docs/approvals.md` の「未承認のもの」が不完全 | 修正 |
 | RR2-03 | minor | REQ-30 の条件の文と設計文書が、実装と検査より少し強い | 修正（RR1-09 と同じ） |
-| RR2-04 | minor | 生成済みのページとデータが、現在の Lean より古い。容量の数字が合わない | 修正（作り直し、`docs/viewer-spa-design.md` の容量を作り直したページの値にした） |
+| RR2-04 | minor | 生成済みのページとデータが、現在の Lean より古い | 修正（作り直した） |
 | RR2-05 | minor | フェーズ検証の証跡が、現在の作業ツリーのものでない | フェーズ検証で作り直す |
-| RR2-06 | minor | `CLAUDE.md` に、現行と合わない言い回しが残る | 2 か所の語を修正した。`CLAUDE.md` の日付つきの節のほかの部分は、オーナーの指示の記録なので変えていない（オーナー） |
+| RR2-06 | minor | `CLAUDE.md` に、現行と合わない言い回しが残る | 修正。4 回目の決定で、現行の規則だけに書き直した |
 | RR2-07 | minor | `flowtract docs` の実装に、処理エラー（5）の区分が無い | 修正（RR1-03 と同じ） |
 
-**再レビューの指摘への修正は、独立した AI による再度のレビューを受けていない。** 上の表の「修正」は、実装を担当した AI が行い、ビルドと
-コミット検証で確かめたものであり、修正が妥当かどうかを別の AI が確かめたものではない。新しく加えた定理（`conditionDelta_paired`、
-`goalDelta_paired`）、書き直した条件の文、Rust の終了コードの変更が、これに当たる。
+再レビューの指摘への修正のうち、実装を担当した AI が行ってビルドとコミット検証で確かめただけのもの（`conditionDelta_paired`、`goalDelta_paired`、
+書き直した条件の文、Rust の終了コードの変更）と、4 回目の決定の反映（7.1 節、7.5 節）は、6.5 節のレビューの対象である。
 
-**オーナーの判断を待つものとして残っている指摘**: RR1-01、RR1-02、RR1-05、RR1-06（7 章）。したがって、独立レビューは、未解決の指摘が残った状態である。
+### 6.5 4 回目の指示への対応のレビュー
+
+対象は、`77c7377` からの未コミットの作業ツリーのうち `formal/` と `crates/flowtract-cli` である。レビュー担当は 1 つの AI で、変更を書いた AI とは別であり、
+リポジトリのファイルを変更していない。**このレビューは数学的な保証ではなく、オーナーの承認でもない。** 形式命題が自然言語の要件に忠実かどうか、
+要件そのものが正しいかどうかは、このレビューからは決まらない。
+
+- 方法: 定義と定理の文の読解と、リポジトリの外に置いた Lean ファイルでの評価。証拠の組合せの場面 40 件、依存と増分更新の場面 40 件、
+  MERGE の評価 11 件、定理 137 件の公理の確認（今回新しいか本文が変わった 127 件と、関連する既存の 10 件。依存する公理は `propext`・`Classical.choice`・
+  `Quot.sound` だけ）。
+- 範囲: 証拠の矛盾の規則（RR1-01）、診断（RR1-05、RR1-06）、増分更新の形式モデル（RR1-02）、前回の再レビューのあとに加わった定理
+  （`Catalog.conditionDelta_paired` ほか）、生成器と Rust の終了コード。
+- 見ていないもの（レビュー担当の報告による）: 文書（`docs/`、`CLAUDE.md`、`README.md`、`.github/`）。`verify.sh`、カタログの生成と検査、`cargo` のビルドとテストは
+  レビュー担当は実行していない。証明の本文（Lean の検査と公理の一覧に依った）。説明文の全件の対照。`Assist.lean` が増分更新のノードの定義をどう渡すか。
+  形式モデルと、実際の BigQuery・dbt・Dataform の挙動の一致（調査の記録と照らしただけである）。
+- 結果: critical 0 件、major 0 件、minor 11 件（挙がらなかったことは、無いことの証明ではない）。指示の項目ごとの判定は、RR1-02 の 4（証明目標と
+  前提条件）だけが「一部」（PARTLY。R4-01）で、ほかは「満たす」（MET）。ここで言う「満たす」は、指示が決めたことを形式モデルが述べているという意味で、
+  形式モデルが実際の挙動に合うことではない。`77c7377` にあった定理で削除されたものは無く、文が変わった定理 34 件のうち、既存の保証を弱めたものは
+  見つからなかった。`classify`・`verify`・`obligationsOk`・`evidenceVerdict` は変わっていない。
+
+指摘と対応（11 件。**下の対応は、このレビューのあとに行ったものであり、このレビューの対象になっていない**）:
+
+| ID | 内容 | 対応 |
+|---|---|---|
+| R4-01 | 初期状態の証明・保存の証明・外部の前提への依存の区別は、定理と説明文にあるだけで、証明目標と報告には無い | 記録（オーナーの判断事項。7.5 節の 8、`docs/completion-plan.md` 3.3 節、REQ-32 の課題）。仕組みは足していない |
+| R4-02 | 意味論を拡張したのに、意味論の版の名前（`supportedSemantics`）が同じまま | 記録（名前は変えていない。7.5 節の 10、`docs/completion-plan.md` 3.3 節、`supportedSemantics` の説明文） |
+| R4-03 | 増分クエリの列とテーブルの列の対応は、形式モデルでは位置、dbt・Dataform では列名。型の検査は型の並びしか見ず、信頼境界にも書かれていなかった | 文を修正（REQ-06 の形式命題の無い条件と `limits`、REQ-32 の課題と `limits`、`TrustBoundary.lean`、`docs/requirements.md` 5.6 節）。7.5 節の 11 |
+| R4-04 | MERGE で置き換えられた元の行が無くなることを述べる定理が無い | 定理を追加（`Pipeline.merge_row_count`、`Pipeline.merge_removes_replaced`）。REQ-32 の条件の文を、定理が述べる範囲に合わせた |
+| R4-05 | 対象のノードが見る更新前の状態が入力のデータベースのものであることを、パイプラインの水準で述べる定理が無い | 定理を追加（`Pipeline.runDag_frame`、`Pipeline.runDag_node_prestate`、`Pipeline.dagSem_target_prestate`、`verify_target_prestate`）。上流のテーブルについて述べていないことは REQ-32 の課題に記録 |
+| R4-06 | 報告は、対応済みのノードの更新方式と全件更新の指定を示さない | 記録（REQ-16 と REQ-32 の課題、7.5 節の 12） |
+| R4-07 | 終了コード 3 と 5 の振り分けで、記録に無い場合が 2 つ | (a) 修正: 生成器が書いたモデルの形式の誤りは処理の失敗（5）。(b) 記録: プロジェクトが使えないツールチェーンを名指した場合は 5 になると読める。実行しては確かめていない（7.2 節の 20） |
+| R4-08 | 増分更新の検証の水準の例は、事後条件が自明 | 定理を追加（キーの一意性の維持: `Pipeline.merge_preserves_key_uniqueness`、`Examples.Incremental.merge_node_preserves_key_uniqueness`、`merge_pipeline_preserves_key_uniqueness`、`merge_needs_unique_source`）。証明目標を通した例が無いことは記録（REQ-32 の課題、7.5 節の 13） |
+| R4-09 | 終了コード 1 になる「前提の矛盾」のうち、証人も矛盾も受理された場合は、それ自体が検査器の異常である | 記録（オーナーへの確認事項。7.2 節の 21、REQ-17 の課題） |
+| R4-10 | 依存グラフの `incrementalRefs` と解決済みの増分クエリの照合は一方向。重複したキーの一覧を受け付ける | 記録（REQ-06 の課題、7.5 節の 14） |
+| R4-11 | 条件の題が、挙げた定理より少し広い箇所（REQ-32 の 3 箇所） | 修正（題と文を定理の範囲に合わせた。正常終了の証明目標については定理 `success_goal_covers_every_prestate` を追加） |
+
+あわせて、削除済みの文書への参照（`Core/Examples.lean` の説明）と、`Obligations.lean` の言い回し（ノードの「解決済みのクエリ」）を直した。
+
+対応で加えた定理と書き直した文は、実装を担当した AI が書き、ビルドとコミットの検査で確かめただけのものである。
+
+#### 確認のレビュー（修正と文書）
+
+上の指摘への修正と、最初のレビューが対象にしなかったもの（統合した `CLAUDE.md`、削除した文書、完了計画、Issue テンプレートとガイド、登録した Issue、文書と形式仕様の整合）を、実装担当とは別の AI がもう 1 回、読み取り専用で確認した。数学的な保証ではなく、オーナーの承認でもない。
+
+- 結果: critical 0、major 3、minor 9。major はどれも形式仕様の誤りではなく、記録と作業ツリーの状態についてのものである。
+- C-01（major）: 4 回目の指示の行が `docs/approvals.md` に無い → 行と「未承認のもの」の項目を追加した。
+- C-02（major）: `CLAUDE.md` が「このファイルの規則」を承認済みと書いていた → 承認されたのはこのファイルが記録するオーナーの決定であり、統合した文面は実装者が書いたものでレビューを経ていない、と書き直した。
+- C-03（major）: 新しいファイルがコミットの対象に入っていなかった → コミットに含めた。
+- C-04〜C-12（minor）: `verify_target_prestate` の説明文に、解決済みの並びが検査器の側のものであること（読み取りの側と一致するのは検査器が健全なとき）を追記。`KeyUnique` の説明文に、キーが空の場合と範囲外の場合を追記。`CLAUDE.md` で弱くなっていた言い回し（フェーズ検査を繰り返さない条件、製品が実装する定義の証明義務、読みやすい命題、言語）を戻した。「ネットワーク接続を行わない」を、コマンド自身についての記述に限定した（Lean のツールチェーン管理ツールは、未導入の版をダウンロードしようとすることがある。実行では確かめていない）。そのほか文書の食い違いを直した。`CLAUDE.md` の「反例が無い場合の前提の矛盾は 1」という言い回しは、形式仕様と一致する実装者の読み方として残した（7.2 節）。
+- これらの修正は、独立したレビューを受けていない。修正のあとに、既定のフェーズ検証をやり直した。
 
 ## 7. 未解決の事項と、実装者が独自に判断した事項
 
-オーナーの決定から直接は導けず、実装者（AI）が判断したもの、または決まっていないものである。確定したものとして扱わない。
-選択肢は提案であり、決定ではない。
+### 7.1 オーナーが決定したもの（2026-12-12、4 回目の指示）
 
-### 7.1 3 回目の決定の反映で、実装者が判断したこと
+以前はこの章に問いとして挙げていたものである。決定は扱いについてのもので、変えた命題が決定の文に忠実であることは、
+機械的には確かめられず、独立したレビューと人の判断による。
 
-1. **検証する命題が 1 つも無い場合の終了コードを 1 とした。** 決定は「0 としない。具体的な割り当てと理由を明示する」である。
-   理由: 入力は使え、処理は対応範囲内にあり、何も失敗していないので 3・4・5 に当たらず、証明された命題が無いので成功でもない。
-   報告では、成り立たなかった条件が「命題が 1 つ以上ある」であることから、未証明の命題がある場合と区別できる。
-   決定の 1 の意味（未証明の命題または反例が存在する）に、命題が無い場合は文字どおりには含まれない。別のコードにするか。
-2. **検査を通った証明と、「明示された前提が矛盾している」という証拠の両方がある命題は、終了コード 1 のままとした。**
-   5 にしたのは、検査を通った証明と確認済みの反例の両方がある場合だけである。決定が述べているのは証明と反例の場合で、
-   前提の矛盾の場合は述べていない。明示された前提について、充足可能性の証人と矛盾の証拠の両方が通るのも、検査器の異常ではある。5 にするか。
-3. **REQ-30 を、内容を狭め、題名を変えて存続させた。** 残したのは、操作に決められたプログラムだけを起動すること、
-   読み書きが指定された場所に限られること、SQL を実行しないこと、カタログのページでの非信頼の文字列の扱い、信頼境界の明示である。
-   廃止して REQ-19・20 に分ける選択肢もある。
-4. **REQ-08 が「一部だけ形式化」になった。** 決定の「前提条件と SQL の参照対象との対応を維持する」に当たる既存の定理が
-   見つからなかったので、形式命題の無い条件として加えた。証明目標の雛形が前提と実装の意味論に同じ入力を与えること、
-   明示された前提が要件ライブラリに定義されていなければ検証が成立しないことは定義にあるが、前提が名指すテーブルと、
-   依存閉包の SQL が参照する外部の入力を照合する命題は無い。
-5. **G4 を、手段 G4-3 だけの目標として残した。** 目標と目的（形式検証そのものによるテスト工数の削減）は維持し、
-   G4-3 の番号は詰めていない。G4-3 が参照する REQ-16 は G5-1 と同じ要件で、G4 に固有の要件は無い。手段が 1 つで、
-   しかもほかの手段と同じ要件を参照する目標のままでよいか（決定は「接続が適切か確認する」。適切かどうかは人の判断である）。
-6. **決定のうち 3 点は、言葉（形式命題の無い条件）としてだけ反映した。** (a) 前提が述べる対象と SQL の参照対象の対応（REQ-08。上の 4）。
-   (b) 実際の証明によって解消された前提と、外部で確かめる前提の区別（REQ-16）: 報告は、明示された前提をすべて 1 つの一覧に挙げ、
-   解消されたものを表す項目を持たない。「解消済み」と誤って表示する経路は無いが、区別そのものは表せない。証明が使った前提に基づく
-   区別を報告に置くか。(c) 増分更新を、更新前のテーブルの状態を入力の一部とする形式モデルとして扱うこと（REQ-32）: 条件の文だけを
-   決定に合わせ、増分更新のノードは未対応として拒否したままである。意味論の形式化は対応範囲の拡大に当たり、着手しない範囲に入ると判断した。
-7. **証拠の矛盾の診断（`Report.conflicts`）は、報告の命題の行から読み取るもので、報告の独立した欄ではない。**
-   機械可読な出力（JSON）にどう現れるかは形式化していない。
-8. **「技術的な失敗」は、報告のモデルの 1 つの項目ではない。** 命題の行の未証明の理由、成り立たなかった検証の条件、
-   証拠の矛盾の診断、終了の大分類として現れる。決定が挙げる 7 つの区別のうち、これだけは 1 つの欄に対応していない。
-   ビューワーでの示し方は、検証エンジンの実装のあとの画面の改善で決める。
-9. **許可する公理は REQ-13 の条件の文に名前を挙げたが、形式モデルには現れない。** モデルでは、監査は結果を受け取る検査器
-   （`Checkers.audit`）で、中身を持たない。一覧があるのは、Flowtract 自身の仕様の監査（`formal/scripts/Audit.lean`）である。
-   製品の監査が同じ一覧を使うことは、製品の実装の検査に委ねている。
-10. **新しい題名と条件の文は実装者が書いた。** REQ-30・REQ-43 の題名、2.1 節に挙げた新しい条件と書き直した条件の文、
-    G4・G4-3・G3-3・G6-1 の説明の文は、人のレビューを経ていない。命題と同じ意味であることは、機械的には確かめられない。
+- **検査を通った証明と確認済みの反例（RR1-01）**: 終了コード 5。証人の有無で変えない。通常の証明の成立に要る充足可能性の検査は維持する。
+  `Observation.checkedProof`、`checkedProof`、`HasCheckedProof` を定義し、`HasConflict` を「命題の行の事前の条件が成り立ち、検査を通った証明があり、
+  確認済みの反例がある」にした。決定を述べる定理は `checked_proof_counterexample_failure`、検査器の不健全を導く定理は `hasConflict_unsound`。
+  明示された前提の矛盾が示された証明と反例の組合せも、決定の文字どおり 5 とした（健全な検査器のもとでは、証明だけで証明目標が成り立つ。`checkedProof_semantics`）。
+- **明示された前提の矛盾**: 反例が無ければ、終了コード 1（`assumption_contradiction_not_conflict`。REQ-17、REQ-25）。
+- **命題が 1 つも無い仕様（RR1-05）**: 証拠が無ければ 1、証拠が付いていれば 3 のまま。理由を診断に明示する（`Report.exitReason`。REQ-17、REQ-24）。
+- **別の実装の版・別の証明目標についての証拠（RR1-06）**: 現在の実装に有効な証明があれば、検証の成立を妨げない。現在の証明としては使わず、
+  使われなかった証拠として診断に示す（`Report.unused`。REQ-04、REQ-14）。
+- **G4 の手段が 1 つ（G4-3）だけである構成**: 許容する。形式仕様は変えていない。
+- **増分更新（RR1-02）**: 未対応として拒否するだけの扱いをやめ、更新前の状態を入力とする形式モデルを形式仕様に置いた（4.2 節。意味論は `Pipeline.lean`、
+  依存は `Dependency.lean`、検査は `Verification.lean` と `Report.lean`、例は `formal/Flowtract/Examples/Incremental.lean`。REQ-32 を書き直し、
+  REQ-06、08、26、31 を合わせた）。実際の Dataform・dbt の成果物の読み取りと製品の機能は、検証エンジンとともに作るもので、まだ無い。
+  形式モデルが実際の Dataform・dbt・BigQuery の挙動に合っていることは、確かめられていない。実装者が判断したことは 7.5 節。
+- **生成器自身の処理の失敗と入力の不備の区別**: 生成器が、自分の処理の失敗を終了コード 5 で返すようにした（区別できない場合は 7.2 節の 20）。
+- **不要になった過去の開発指示と旧仕様の文書の整理**: `docs/first-task.md`、`docs/history/`、`docs/concept.md`、`docs/oss-release-preparation.md` を削除し
+  （Git の履歴にある）、`CLAUDE.md` を現行の規則だけに書き直した。承認の記録（`docs/approvals.md`）は残した。
+- **形式命題が未作成の条件の予定**: `docs/completion-plan.md` 3 章に書いた。
 
-### 7.2 独立レビューの指摘の修正で、実装者が判断したこと
+### 7.2 実装者が独自に判断し、決まっていないもの
 
-11. **証拠の矛盾を、ほかのすべての条件より先に見る（5 が最初）。** 報告の中の順は、証拠の矛盾（5）→ 入力が使える（3）→ 対応範囲（4）→
-    命題の文が対象に合う（3）→ 命題が 1 つ以上ある・証明がそろっている（1）である。決定は「有効な証明と有効な反例が同時に存在する場合は
-    終了コード 5 で終了する」と無条件に述べているので、入力の条件の不成立（3）に隠れないようにした。この順でよいか。
-12. **矛盾を数えるのは、命題の行の事前の条件が成り立つ場合だけとした。** 実装の版が検査済みで対応範囲内にあり、命題の文が対象に合うときにだけ、
-    証拠は「有効」でありうる。したがって、対応していない実行設定のもとで証明と反例の両方が出されている依頼は、5 ではなく 4（対応範囲外）になる。
-13. **仕様のどの命題にも当たらない証拠がある依頼を、使えない入力（3）とした（新しい入力の条件 `evidenceMatched`）。**
-    決定の「現在の SQL や形式仕様との対応を確認できない証明を拒否する」と、別の仕様やツールの版の証拠が 1 つでもあれば依頼の全体を
-    成立させない既存の規則に合わせた。黙って無視する（成立しうる）扱いや、診断だけにする扱いも考えられる。
-14. **命題が 1 つも無い仕様に証拠が付いている依頼は 3 になる。** 上の 13 の帰結で、どの証拠も命題に当たらないからである。
-    証拠の無い、命題が 1 つも無い仕様は 1 のままである（7.1 の 1）。決定の「検証対象が存在しない場合も 0 としない。具体的な割り当てと
-    理由を明示する」に対して、割り当てが証拠の有無で 2 通りになっている。そろえるか（再レビュー RR1-05）。
-15. **別の実装の版についての証明目標を宣言する証拠は、同じ命題に有効な証明があれば、依頼の成立を妨げない。**
-    その証拠は数えられないだけである。別の仕様の本文、別のツールの版、どの命題にも当たらない証拠の場合（1 つでもあれば成立しない）とは、
-    扱いが違う（REQ-04 の課題）。決定の「現在の SQL や形式仕様との対応を確認できない証明を拒否する」に照らして、そろえるか（再レビュー RR1-06）。
-16. **仕様に無い前提を使った証明は、明示された前提が同時に成り立ちうると確認されているときには、その証明が使った前提の矛盾が
-    示されていても、「条件つき」（未証明）とした。** 前提の矛盾とは判定せず、同じ命題のほかの有効な証明との食い違いにもしない
-    （`unstated_contradiction_conditional` が述べるのは、この場合である）。明示された前提の矛盾も示されている証明は、
-    前提の矛盾と判定され、ほかの有効な証明との食い違いになる（再レビュー RR1-07）。
-17. **`check` は、命題が 1 つも無い下書きに終了コード 0 を返す。** 0 は「構造検査で問題が無かった」という意味で、
-    「形式検証が成立した」という意味ではない（REQ-17 の条件の題名を、0 になる 3 つの場合に分けて書いた）。
-    0 を「形式検証の成立」とだけ読む CI には紛れる。`check` の 0 を別の表し方にするか。
-18. **クエリと依存グラフの照合は、名前の文字どおりの一致で、一方向だけである。** 検査するのは「解決済みのクエリが読むテーブルは、
-    そのノードの宣言された依存先の名前そのものである」ことで、別名を通した一致は見ない。逆向き（宣言された依存先をクエリが実際に読むこと）は
-    検査しないので、クエリが読まない宣言された依存先も閉包に含まれる（その SQL が対応範囲に無ければ、検証は成立しない）。
-19. **抽出が「ソース」として宣言したものは、宣言のとおり外部の入力として扱う。** それが実際にパイプラインの外から来る入力であることは、
-    形式仕様の中では確かめず、成果物の読み取り（アダプター）の側の信頼境界とした（REQ-06 の対象外）。
-    同じく、アダプターが知らない種類のノードを既知の種類に当てはめないことも、アダプターの側にある。
-20. **`Html.lean` を削除し、単一のページの HTML の安全性を、形式命題の無い条件（製品の実装の検査に委ねる）とした。**
-    削除したのは、廃止したページ単位のレンダラーのエスケープのモデルと、その証明義務 2 件である。現行のページの方式
-    （圧縮して Base64 にしたデータを実行されない要素に置く、テキストとしてだけ描画する、ポリシーで読み込みと通信を禁じる）のモデルは
-    形式仕様に無く、確かめているのは `scripts/check_catalog.py` の検査（生成したページと本文の語の検索）だけである。
-    現行の方式を形式仕様のモデルにするか。
-21. **画面のモックアップ（`docs/mockups/viewer-spa.html`）を削除した。** 実装済みで、廃止した体系を載せていたためである。Git の履歴にある。
-22. **`docs/first-task.md` と `docs/history/` は残した。** `docs/first-task.md` は `16677b0` の文面のままである（最初の作業の指示で、
-    現在の範囲と合わない記述を含む。`CLAUDE.md` の Workflow が参照している）。`docs/history/` は以前の記録である。
-    「以前の仕様と記録は Git の履歴だけに置く」という方針に照らして、削除するかどうか。
-23. **`FnSpec.completenessReview` を残した。** 関数レジストリのモデルの中にある「シグネチャの一覧が完全であるという宣言をレビューした記録の名前」で、
-    名前が書かれていることだけで「完全対応」の条件の 1 つが成り立つ（REQ-33 の課題。現在はどの関数にも書かれていない）。
-    レビューの記録の管理を持たない方針との関係で、残すか、除くか。
-24. **`Core.Contract.requireSuccess` を残した。** 証明目標の意味（`PartialCorrect`、`TotalSuccess`）はこの欄を読まないが、
-    `Correct` と例が使っている。
-25. **`Review.RefutationScope.realizable` を残した。** どこでも作られない構成子で、反例を「実環境で再現できる」と表示することが無いことを
-    型の上で示すために置いてある（説明文に明記）。
-26. **登録項目の無い足場を残した。** 集約関数、実行文脈に依る関数、関係としての意味、部分的な定義域のための構成子は、対応する登録項目が
-    まだ 1 つも無い（`Sql/Registry.lean` の説明に明記）。証明目標は実行文脈を 1 つに固定しているので、文脈に依る関数を登録する前に、
-    証明目標を文脈について全称にするか、文脈についての前提を書けるようにするかを決める必要がある（要件の課題に記載）。
-27. **定義の言い換えである命題を、条件を述べる命題として挙げたままにした。** 該当する要件の課題に、その旨を書いた
-    （`spawn_bound`、`mkReport_assumptions`、`proof_keeps_requirement`、`normalize_neutral`、`verification_framework_independent`、
-    `refutation_formal_only`、`genGoal_inj`、`FnSem.deterministic_unique`、`RequirementDiff.new_classified`）。
-    条件を「定義の形による」（形式命題なし）に移すか。
+オーナーの決定から直接は導けず、実装者（AI）が判断したものである。確定したものとして扱わない。選択肢は提案であり、決定ではない。
+増分更新についてのものは 7.5 節にまとめた。
 
-再レビューの指摘（6.4 節）を受けて加えたもの:
+報告と終了コード:
 
-28. **「有効な証明」に数えるのは、判定が「証明済み」の証拠だけである（再レビュー RR1-01。動作は変えていない）。**
-    証明検査と監査を通り、明示された前提だけを使っているが、明示された前提が同時に成り立ちうることの証人が無い証明、
-    または明示された前提の矛盾が示された証明は、判定が「不明」または「前提の矛盾」で、「検査を通った証明」に数えない。
-    そのような証明と確認済みの反例の両方がある命題は、結果が「反例あり」、終了コードは 1 で、証拠の矛盾（5）には数えず、
-    反例は反例の一覧に挙がる。検査器が健全なら、証明目標は成り立ち、かつ成り立たないことになるので、この組合せも起こらない。
-    決定の「有効な証明と有効な反例が同時に存在する場合は終了コード 5。どちらか一方を優先して判定してはならない」の「有効な証明」が、
-    このような証明を含むか。含むなら、矛盾の定義を「証明検査と監査を通り、明示された前提の範囲内の証明」と「確認済みの反例」に
-    変えることになる（7.1 の 2 と関係する）。
-29. **解決済みのクエリが自分自身の状態を読む増分更新のノードは、入力が使えない（3）として拒否される（再レビュー RR1-02。動作は変えていない）。**
-    クエリと依存の照合（`readsDeclared`、`verify_reads_declared`）が、ノードが自分自身を読むことを認めず、この照合が実装の識別の条件
-    （対応範囲の条件より先）に入っているためである。解決済みのクエリが自分以外の宣言された依存先を読む増分更新のノードは、
-    対応範囲外（4）になる。どちらも検証は成立しない。依存閉包の検査（`checkClosure`）は、増分更新の自己参照を状態の参照として
-    受け入れるので、2 つの検査の扱いは違っている。増分更新を、更新前の状態を入力とする形式モデルとして扱うとき（7.1 の 6 (c)）には、
-    `readsDeclared` と `verify_reads_declared` の「そのノード自身ではない」の部分を変える必要がある。それまでのあいだ、
-    この場合の分類を 4 にそろえるか。REQ-31 の課題に記載した。
-30. **実装済みのコマンド（`docs`、`docs-site`、`flowtract-dev catalog`）に、処理の失敗（終了コード 5）を加えた（再レビュー RR1-03、RR2-07）。**
-    5 にするのは、入力の問題でないことがはっきりしている場合だけである: 生成器を起動できない、生成器が終了コードなしで終わった、
-    生成器が自分の定めていない終了コードで終わった、生成器が書いたはずのモデルを読めない、作業スレッドが正常に終わらなかった、
-    入力を受け付けて出力先を用意したあとの書き込みに失敗した。生成器（`formal/Generator/Main.lean`）が定める終了コードは 0・2・3 で、
-    2 と 3 は「入力が使えない」（3）にする。**形式仕様の区分（Flowtract 自身の処理の失敗は必ず 5）との差として残るもの**:
-    (a) 生成器は、Lean の配布物やツールチェーンを読めないという自分の側の失敗も 3 で返す。(b) 生成器が捕まえなかった誤りは 5 になるが、
-    その中に入力が原因のものがありうる。(c) 生成器のファイルが所定の場所に無い場合は 3 である（開発用のコマンドでは利用者の指定、
-    製品のコマンドでは配置の問題で、どちらとも決められない）。(d) 出力先のディレクトリを作れない場合は 3 である。
-    (e) 中断（資源の上限）は、上限を課していないので、起こらない。REQ-17 の「Flowtract 自身の検査の失敗と中断は、必ず処理エラー（5）で
-    終わる」は、形式命題の無い条件（製品の実装の検査に委ねる）のままで、実装済みのコマンドについても確かめ終えていない。
-31. **差分で、変更された項目を「変更」として対にすることを述べる定理を加えた（再レビュー RR1-10）。**
-    `Catalog.conditionDelta_paired` と `Catalog.goalDelta_paired` は、どちらの側でもその題名（識別子）の項目が 1 件だけで、
-    内容が違うなら、削除と追加ではなく変更として挙がることを述べる。定義は、違いのある項目だけを数えて 1 件ずつなら対にするので、
-    同じ題名の項目がほかにもある場合の扱いは、定理の外にあり、定義の形による（REQ-43 の条件の文に、そう書いた）。
-    補助定理 `Catalog.change_filter_single` を加えた。
-32. **`Catalog.Diff` の欄 `goals` を削除した（再レビュー RR1-11）。** 生成器も定理も読んでいなかった。目的のツリーの違いは
-    `goalDelta` が計算する。
+1. **証拠の矛盾を、ほかのすべての条件より先に見る（5 が最初）。** 決定は無条件に 5 と述べているので、入力の条件の不成立（3）に隠れないようにした。
+2. **矛盾を数えるのは、命題の行の事前の条件が成り立つ場合だけとした。** 実装の版が検査済みで対応範囲内にあり、命題の文が対象に合うときにだけ、
+   証拠は「有効」でありうる。対応していない実行設定のもとで証明と反例の両方が出されている依頼は、5 ではなく 4（対応範囲外）のままである。
+3. **仕様のどの命題にも当たらない証拠がある依頼を、使えない入力（3）とした（`evidenceMatched`）。** 黙って無視する扱いや、診断だけにする扱いも考えられる。
+4. **終了の理由の機械可読な表し方を、`Report.exitReason`（成り立たなかった条件のうち最初のもの）とした。** 成り立たなかった条件の全体は、
+   報告の条件の一覧にある。JSON にどう現れるかは形式化していない（REQ-17 の形式命題の無い条件）。
+5. **使われなかった証拠は、命題の行と、報告の一覧 `Report.unused` の両方に現れる。** 行には証拠として数えられ（結果には使われない）、
+   一覧には理由とともに挙がる（`evidence_accounted`）。どちらか一方にするか。
+6. **証拠の矛盾の診断（`Report.conflicts`）は、報告の命題の行から読み取るもので、報告の独立した欄ではない。**
+7. **「技術的な失敗」は、報告のモデルの 1 つの項目ではない。** 命題の行の未証明の理由、成り立たなかった検証の条件、証拠の矛盾の診断、
+   終了の大分類として現れる。ビューワーでの示し方は、検証エンジンの実装のあとの画面の改善で決める。
+8. **仕様に無い前提を使った証明は、明示された前提が同時に成り立ちうると確認されているときには、その証明が使った前提の矛盾が示されていても、
+   「条件つき」（未証明）とした**（`unstated_contradiction_conditional`）。明示された前提の矛盾も示されている証明は、前提の矛盾と判定される。
+9. **`check` は、命題が 1 つも無い下書きに終了コード 0 を返す。** 0 は「構造検査で問題が無かった」という意味で、「形式検証が成立した」という意味ではない。
+   0 を「形式検証の成立」とだけ読む CI には紛れる。`check` の 0 を別の表し方にするか。
+
+前提と報告:
+
+10. **REQ-08 の「前提が述べる対象と SQL が参照する対象の対応」は、形式命題の無い条件である。** 証明目標の雛形が前提と実装の意味論に同じ入力を与えること、
+    明示された前提が要件ライブラリに定義されていなければ検証が成立しないことは定義にあるが、前提が名指すテーブルと、依存閉包の SQL が参照する
+    外部の入力を照合する命題は無い（予定は `docs/completion-plan.md` 3 章）。
+11. **REQ-16 の「解消された前提と、外部で確かめる前提の区別」は、形式命題の無い条件である。** 報告は、明示された前提をすべて 1 つの一覧に挙げ、
+    解消されたものを表す項目を持たない。「解消済み」と誤って表示する経路は無いが、区別そのものは表せない（予定は同上）。
+
+入力と依存:
+
+12. **クエリと依存グラフの照合は、名前の文字どおりの一致で、一方向だけである。** 別名を通した一致は見ない。宣言された依存先をクエリが実際に読むことは
+    検査しないので、クエリが読まない宣言された依存先も閉包に含まれる。
+13. **抽出が「ソース」として宣言したものは、宣言のとおり外部の入力として扱う。** それが実際にパイプラインの外から来る入力であること、
+    アダプターが知らない種類のノードを既知の種類に当てはめないことは、成果物の読み取り（アダプター）の側の信頼境界とした（REQ-06 の対象外）。
+
+残した定義:
+
+14. **`FnSpec.completenessReview` を残した。** 「シグネチャの一覧が完全であるという宣言をレビューした記録の名前」で、名前が書かれていることだけで
+    「完全対応」の条件の 1 つが成り立つ（REQ-33 の課題。現在はどの関数にも書かれていない）。レビューの記録の管理を持たない方針との関係で、残すか、除くか。
+15. **`Core.Contract.requireSuccess` と `Review.RefutationScope.realizable` を残した。** 前者は証明目標の意味が読まない欄で、`Correct` と例が使っている。
+    後者はどこでも作られない構成子で、反例を「実環境で再現できる」と表示することが無いことを型の上で示すために置いてある。
+16. **登録項目の無い足場を残した。** 集約関数、実行文脈に依る関数、関係としての意味、部分的な定義域のための構成子は、登録項目がまだ 1 つも無い。
+    証明目標は実行文脈を 1 つに固定しているので、文脈に依る関数を登録する前に、証明目標を文脈について全称にするか、文脈についての前提を
+    書けるようにするかを決める必要がある。
+17. **定義の言い換えである命題を、条件を述べる命題として挙げたままにした**（該当する要件の課題に記載: `spawn_bound`、`mkReport_assumptions`、
+    `proof_keeps_requirement`、`normalize_neutral`、`verification_framework_independent`、`refutation_formal_only`、`genGoal_inj`、
+    `FnSem.deterministic_unique`、`RequirementDiff.new_classified`）。条件を「定義の形による」（形式命題なし）に移すか。
+
+要件の文と構成:
+
+18. **REQ-30 を、内容を狭め、題名を変えて存続させた。** 廃止して REQ-19・20 に分ける選択肢もある。許可する公理は REQ-13 の条件の文に名前を挙げたが、
+    形式モデルには現れない（7.4 節）。単一のページの HTML の安全性は形式命題の無い条件で、現行の方式のモデルは形式仕様に無い。モデルにするか。
+    新しい題名と条件の文、G4・G4-3・G3-3・G6-1 の説明の文は実装者が書き、人のレビューを経ていない。
+19. **差分で、変更された項目を「変更」として対にする定理（`Catalog.conditionDelta_paired`、`Catalog.goalDelta_paired`）が述べるのは、どちらの側でも
+    その題名（識別子）の項目が 1 件だけの場合である。** 同じ題名の項目がほかにもある場合の扱いは、定義の形による（REQ-43 の条件の文に記載）。
+
+実装済みのコマンド:
+
+20. **実装済みのコマンド（`docs`、`docs-site`、`flowtract-dev catalog`）の処理の失敗（5）と、入力の失敗（3）の区別。**
+    生成器（`formal/Generator/Main.lean`）が定める終了コードは 0・2・3・5 である。生成器の 2（引数を受け付けない）と 3（与えられたプロジェクトを使えない）は
+    コマンドの 3 に、生成器の 5（Lean のツールチェーンが見つからない、Lean の配布物の `Init`・`Std` を読めない、モデルを書けない、プロジェクトを
+    読み終えたあとの内部の誤り）はコマンドの 5 にする。コマンドの側で 5 にするのは、ほかに、生成器を起動できない、生成器が終了コードなしで終わった、
+    生成器が自分の定めていない終了コードで終わった、生成器が書いたはずのモデルを読めない、生成器が書いたモデルを解釈できない（形式の誤り。
+    モデルは生成器自身の出力である。`docs-site` に与えられたカタログデータの誤りは、入力なので 3 のまま）、作業スレッドが正常に終わらなかった、
+    入力を受け付けて出力先を用意したあとの書き込みに失敗した場合である。5 にするのは、原因がプロジェクトでないと言える場合だけとした。
+    **区別できないもの、形式仕様の区分との差として残るもの**: (a) プロジェクトのモジュールを読み込むときに、それが import する Lean の配布物の
+    モジュールが読めない場合は 3 になる。(b) 抽出（宣言とソースの読み取り）の途中の誤りは、生成器の欠陥が原因でも 3 になる。
+    (c) 配布物の `Init`・`Std` の読み込みの失敗は 5 だが、プロジェクトのライブラリのディレクトリに同じ名前のモジュールがある場合には、
+    プロジェクトが原因でありうる。(d) 生成器のファイルが所定の場所に無い場合は 3 である。(e) 出力先のディレクトリを作れない場合は 3 である。
+    (f) 「この版が書かない内容（最終テーブルの要件の成果物）」は 3 で、対応範囲外（4）とはしていない。(g) 中断（資源の上限）は、上限を課していないので、
+    起こらない。(h) 生成器は、プロジェクトが名指すツールチェーンを使うために、プロジェクトのディレクトリで起動される。プロジェクトの `lean-toolchain` が
+    使えない版を名指していると、生成器は Lean のツールチェーンの場所を得られず、5 になると読める（Lean が導入されていない場合と区別できない）。
+    これはコードを読んだ結果で、実行しては確かめていない（実行すると、ツールチェーンの管理ツールが、名指された版の取得を試みるため）。3 にするか。REQ-17 の「Flowtract 自身の検査の失敗と中断は、必ず処理エラー（5）で終わる」は、実装済みのコマンドについても確かめ終えていない。
+    資源の上限のオプション（`--time-limit`、`--memory-limit`）は、「この版では使えない」として終了コード 3 で拒否する。
+
+オーナーへの確認事項（決定の文の読み方）:
+
+21. **明示された前提の矛盾が終了コード 1 になる場合のうち、充足可能性の証人と矛盾の証拠の両方が受理された場合。** 同じ明示された前提の集合に、
+    証人と矛盾の両方が受理されることは、検査器が健全なら起こらない。検査を通った証明と確認済みの反例の場合（5）と同じ種類の、検査器の異常である。
+    4 回目の決定の文（明示された前提条件自体の矛盾は終了コード 1）に従って 1 としている（`assumption_contradiction_not_conflict`）。
+    決定がこの場合まで意図したかは、文からは決まらない。問い: この場合も 1 でよいか。なお、未証明の理由の名前 `conflictingEvidence` は、
+    この場合（1）と、証拠の矛盾（5）の両方に付く（`rowReasons_conflicting_iff`。REQ-11、REQ-17 の課題）。
 
 ### 7.3 ビューワーの差分の判定の所在
-
-独立レビューの指摘（R2-10・R2-11・R2-12）を受けて、閲覧アプリケーション（JavaScript）に残っていた新旧の比較と判定を、Lean の側に移した。
-現在の状態は次のとおりである。
 
 - 形式仕様（`formal/Flowtract/Catalog.lean`）の定義が行うもの: 変更された要件ごとの、削除・追加された命題（名前ではなく内容の識別子で比べる）。
   条件の追加・削除・変更（`conditionDelta`）。「追加・削除・変更された条件は無く、違うのは条件の並び順または重複である」という判定
   （`conditionsRearranged`、`conditionsRearranged_iff`）。要件を挙げている目的・目標・手段の一覧の変化（`linkChanges`）。
-  目的のツリーの違い（`goalDelta`: 識別子で対応づけた追加・削除・変更。文やつながりが変わっただけの項目は、削除と追加ではなく変更として示し、
-  種別は著者が書いた `kind` で表示する。`goalDelta_covers`、`goalDelta_sound`、`purposeChanges_nil`）。
-  変更の種類のうち「目的・対象の文」は、目的（`purpose`）と対象（`subject`）に分けた。
+  目的のツリーの違い（`goalDelta`: 識別子で対応づけた追加・削除・変更。種別は著者が書いた `kind` で表示する。`goalDelta_covers`、`goalDelta_sound`、
+  `purposeChanges_nil`）。
 - 形式仕様の外の Lean（生成器 `formal/Generator/Main.lean`）が行うもの: 宣言の原文が新旧で同じかどうか（`sameSource`）。
   比較対象の側の宣言が人の書いたものかどうかの印。これらには、形式仕様の定義も定理も無い。
 - Rust（`crates/flowtract-core/src/catalog.rs`、`textdiff.rs`）が行うもの: 原文の行の対応づけ（左右・1 列の表示のため）。表示の補助で、何も判定しない。
-- JavaScript に残るもの: 件数を数えること、項目の有無を見ること、キーでデータを引くこと。再レビュー（RR1-11、RR2）が挙げた、
-  数える・引くより少し進んだ処理が 2 つある。(a) 条件の違いの見出しで、変更された条件のうち、古い方か新しい方に形式命題が無いものを
-  数える（`app.js` の `condWord`。生成器が出した新旧の条件の、形式命題の一覧が空かどうかを見る）。(b) 宣言の違いの画面で、
-  生成器が出した 2 つの一覧（原文や説明文が違う宣言の一覧と、内容が変わった宣言の印）の差を取り、「内容は同じで、原文や説明文だけが
-  違う宣言」を挙げる（内容が同じであることの根拠は、Lean の定理 `textChanges_same_content`。JavaScript が見るのは、印の有無である）。
+- JavaScript に残るもの: 件数を数えること、項目の有無を見ること、キーでデータを引くこと。数える・引くより少し進んだ処理が 2 つある。
+  (a) 条件の違いの見出しで、変更された条件のうち、古い方か新しい方に形式命題が無いものを数える（`app.js` の `condWord`）。
+  (b) 宣言の違いの画面で、生成器が出した 2 つの一覧（原文や説明文が違う宣言の一覧と、内容が変わった宣言の印）の差を取り、
+  「内容は同じで、原文や説明文だけが違う宣言」を挙げる（内容が同じであることの根拠は、Lean の定理 `textChanges_same_content`）。
   どちらも、新旧の文そのものを比べてはいないが、形式仕様の定義が出した値をそのまま描くだけではない。Lean の側に移すかどうかは決めていない。
 - 条件の変更の種類「挙げている形式命題」（`PartChange.statements`）は一覧の違い（並び順と重複を含む）で決まり、その下に生成器が示す
-  「外れた命題」「加わった命題」は所属の違いである。命題の並び順か重複だけが違う条件では、種類は挙がるが、その下には何も示されない
-  （現在のデータには、そのような条件は無い）。
-- `linkChanges` が件数を確かめるのは古い方だけである。新しい方に同じキーの要件が複数あれば、そのそれぞれが古い方の 1 件と対応づけられる
-  （説明文をそのように直した。定理は無い）。
-- 差分の外の画面で、目的のツリーの項目を、種別に関わらず「目標」と呼んでいた箇所（構造上の問題の文、項目のページの注記、
-  要件のページの注記）は、種別が分かる場所では著者が書いた種別（目的・目標・手段）で、分からない場所では
-  「項目（目的・目標・手段）」と表示するようにした。画面の確認（実ブラウザ）は、この変更については行っていない。
-
-REQ-43 の「目的・目標・手段とのつながりの変更も、比較に示される」は、これに伴って形式命題を持つ条件になり、REQ-43 はすべての条件に命題がある要件になった。
-`flowtract docs` と `flowtract-dev catalog` は、資源の上限のオプション（`--time-limit`、`--memory-limit`）を、未知のオプションとしてではなく、
-「この版では使えない（上限はこの版では課されない）」として終了コード 3 で拒否する（独立レビュー R2-03）。
+  「外れた命題」「加わった命題」は所属の違いである。命題の並び順か重複だけが違う条件では、種類は挙がるが、その下には何も示されない。
+- `linkChanges` が件数を確かめるのは古い方だけである。新しい方に同じキーの要件が複数あれば、そのそれぞれが古い方の 1 件と対応づけられる（定理は無い）。
+- 目的のツリーの項目の呼び方（種別が分かる場所では著者が書いた種別、分からない場所では「項目（目的・目標・手段）」）を変えたあとの画面は、
+  実ブラウザで確かめていない。
 
 ### 7.4 以前から未解決のもの
 
-- **監査の内容（REQ-13）**: 監査が何を調べるかは、形式仕様に無い（検査器への仮定の側にある）。
-- **アダプターの忠実さ（REQ-06・21）**: 公式の成果物から抽出する処理の忠実さは、どの定理も述べていない。
-  製品の実装のときに実際の成果物で確かめる（`docs/requirements.md` 13 章）。
+- **監査の内容（REQ-13）**: 監査が何を調べるかは、形式仕様に無い（検査器への仮定の側にある）。モデルでは、監査は結果を受け取る検査器
+  （`Checkers.audit`）で、許可する公理の一覧があるのは、Flowtract 自身の仕様の監査（`formal/scripts/Audit.lean`）である。
+  製品の監査が同じ一覧を使うことは、製品の実装の検査に委ねている。
+- **アダプターの忠実さ（REQ-06・21）**: 公式の成果物から抽出する処理の忠実さは、どの定理も述べていない。製品の実装のときに実際の成果物で確かめる。
 - **実行時の安全性（REQ-19・20・28・30）**: 命題は「許可」についてで、実装が従うことは実装の検査である。
   上限を課す方式、出力が SQL やスキーマを含みうることの扱い。実装済みのコマンドは、いまは上限を課していない。
 - **Rust への証明義務**: 7 件（`formal/Flowtract/Obligations.lean`）はすべて未解消で、対象の多くは未実装である。
-  検証エンジンのうち Lean で実行できない部分が出れば、義務か検査を加える必要がある。エンジンの設計のときに確かめる。
+  検証エンジンのうち Lean で実行できない部分が出れば、義務か検査を加える必要がある。
 - **REQ-03 の条件**: 検証結果を載せたときの表示についての条件は、いまの画面に対象が無い（検証エンジンが無いため）。
 - **成功する実行が 1 つも無い前提のもとでの事後条件**: 前提が充足可能でも、その前提のもとで正常終了する実行が無ければ、
   事後条件は中身なく成り立ち、証明済みになる（REQ-25 の対象外）。正常終了は別の義務として書く（REQ-23）。それで足りるか。
 - **要件の文の品質**: 直接挙げた定理のうち、説明文が英語だけ、または無いものがある（各要件の課題に記載）。`shape` の分類は AI が付けた。
-  補助定理の説明文の整備は継続して行い、検証エンジンの着手の条件にはしない。
 - **どの要件からも挙げられていない定理**: 汎用の補助定理は、無理に要件へ結びつけていない。
 
 実測していないもの: 工数の削減率、検証の性能、資源の上限の既定値の妥当性、実際の業務パイプラインでの対応範囲。
 
+### 7.5 増分更新の形式モデルで、実装者が判断したことと、未対応のまま残したもの
+
+4 回目の指示（RR1-02）の反映で、指示から直接は決まらず、実装者（AI）が判断したものである。確定したものとして扱わない。
+
+実装者が判断したこと:
+
+1. **更新前の状態の置き場所。** 入力のデータベースのうち、ノードの名前のテーブルを、そのノードの更新前の状態とした（無ければ「テーブルが無い」。
+   0 行でも「ある」）。通常の入力（ソース）とノードの名前が重ならないことは依存閉包の検査が見る。証明目標・前提・要件の型は変えていない。
+   その結果、全件置換のノードの名前のテーブルが入力にあっても、意味に影響しない。
+2. **ノードの識別値が束ねる範囲。** 増分更新のノードの識別値は、テーブルを作るクエリ、増分クエリ、更新方式とキー、全件更新の指定の全体を特定する。
+3. **全件更新の指定は、ノードごとに宣言された真偽値とした**（dbt の `full_refresh` 設定、Dataform の `protected` を反映できる）。別の指定は別の実装の版になる。
+   実行全体の指定からノードごとの値を求める規則は形式化していない（成果物の読み取りの側になる）。
+4. **不整合な宣言の分類。** 増分クエリが自分のテーブルを読むのに依存グラフにその参照が無い、キーの無い「キーによる更新と追加」、
+   種別が増分更新でないノードの増分クエリ、増分クエリの無い増分更新のノードは、入力が使えない（3）。「キーによる更新と追加」のキーが
+   テーブルの列でない場合と、増分クエリの列がテーブルを作るクエリの列と違う場合は、既存の「型が合わない」（`illTyped`）に含めたので、対応範囲外（4）になる。
+   後者を 3 にするかは決めていない。
+5. **増分更新のノードどうしが互いを読む場合は、循環として拒否する**（更新前の状態への参照として認めるのは、自分のテーブルだけ）。
+6. **テーブルを作るクエリは自分のテーブルを読めない**ものとした（増分更新のノードでも）。全件更新のときに既存のテーブルを読む作りの
+   パイプラインは、依存閉包の検査に通らない。
+7. **キーの一致**は、キーの列すべてで、両方の値が NULL でなく等しいこととした。形式仕様の値は整数と真偽値だけなので、値の等しさをそのまま使った。
+   ほかの型（浮動小数点数の NaN、照合順序つきの文字列など）の等しさは、型を増やすときに定める。
+8. **3 種類の証明の区別**（初期状態の証明、明示された前提のもとでの保存の証明、外部についての前提）は、報告の新しい分類としては設けず、
+   既存の仕組みを使った: 命題ごとの前提の一覧（`ObligationRow.assumptions`）と、外部で確かめる前提の一覧（`Report.assumptions`）。
+   更新前の状態についての前提を、ほかの前提と機械的に見分ける印は無い。証明目標と報告も 3 種類を区別しない: 保存についての命題は、
+   ほかの命題と同じ形で「前提のもとで証明済み」と報告され、初期状態の証明が保存の証明の前提を解消する関係（`invariant_after_runs`）を、
+   報告は表せない。区別があるのは定理と説明文の上だけである（独立レビューの R4-01。指示の「区別する」に対して「一部」と判定された）。
+   「過去のすべての実行について証明した」と述べる箇所は無い。問い: 定理と説明文の水準の区別で足りるとするか、報告に印を設けるか。
+   設けるなら、検証エンジンの段階（E0。3.2 節の「解消された前提」の区分と同じ問題である）で扱う。
+9. **アダプターの条件**（増分更新のノードについて、2 つのクエリ、更新方式とキー、全件更新の指定を渡すこと）は、抽出結果の項目を増やさず、
+   言葉の条件（製品の実装の検査に委ねる）として REQ-06 に置いた。そのため REQ-06 の形式化の状況は「一部」になった。
+   抽出結果には、増分クエリの中の参照の一覧だけを加えた。
+10. **意味論の版を表す文字列（`supportedSemantics`）は変えていない。** 増分更新の意味論を加える前と同じ値（`"flowtract-sem-0.6"`）である。
+    版の文字列をいつ変えるかの規則は無い（`docs/completion-plan.md` の E0 で定める予定）。独立レビュー（R4-02）の評価: table・view だけの依存閉包の意味は
+    変わらない（`nodeSem_table`）。種別が増分更新のノードを含む依存閉包は、拡張の前は必ず対応範囲外（4）だったので、同じ版名のもとで「証明済み」に
+    なった結果は存在しない。証明は毎回、今回生成した証明目標に対して検査し直すので、古い証拠がそのまま受理される経路は形式モデルに無い。
+    残るのは識別だけである: 同じ版名の報告が、同じ依存閉包について、拡張の前は「対応範囲外」、後は「証明済み」や「反例あり」になりうる。
+    版名は証明目標の一部なので、名前を変えれば拡張の前後の証明目標は別のものになる。問い: 今回、版名を上げるか（上げるなら、E0 の規則を待たずに上げるか）。
+11. **増分クエリの列とテーブルの列の対応は、形式モデルでは位置である。** Dataform・dbt が生成する INSERT・MERGE は列名で対応づける。
+    クエリの形式モデルに列名が無いので、増分クエリの出力を対象テーブルの列の並びに合わせて渡すことを、アダプターの責任とした
+    （REQ-06 の形式命題の無い条件、`TrustBoundary.lean`）。型の検査は列の型の並びしか見ないので、同じ型の列の順序の違いは検査で見つからない。
+    抽出結果に列名を持たせて照合するかは決めていない（E0・E1）。
+12. **報告のノードの行は、対応済みの増分更新のノードの更新方式と全件更新の指定を示さない。** 全件更新が指定されたノードの検証は、
+    全件更新での実行についてだけのもので、増分クエリと更新方式は意味に現れない。全件更新は実行時の指定でもあるので、どちらの実行を検証したかが
+    報告の読み手に見えない（分かるのは定義の識別値だけ）。報告に出すことを、検証エンジンの段階（E0・E5）で扱うか（R4-06）。
+13. **増分更新の検証の水準の例が受理する命題の事後条件は、自明である。** 自明でない事後条件（キーの一意性の維持）は、更新の結果・ノードの意味・
+    パイプライン全体の意味についての一般的な定理として加えた（`merge_preserves_key_uniqueness` ほか）。増分クエリの結果にキーの一致する 2 行が
+    無いことは仮定として置いており、SQL の意味論から導いていない。実際の SQL の意味論のもとで、自明でない命題を証明目標として証明し、
+    検査器の例で受理する増分更新の例は無い（R4-08）。検証エンジンに進む前に足すか。
+14. **依存グラフが記録した増分クエリの中の参照と、解決済みの増分クエリの照合は一方向である。** 解決済みの増分クエリが自分のテーブルを読むなら
+    記録が要るが、記録があって読まない場合は受け付ける。「キーによる更新と追加」のキーの一覧の重複も受け付ける（意味は重複の無い一覧と同じ）。
+    害は見つかっていない（R4-10。REQ-06 の課題）。両方向の一致を求めるか。
+
+未対応のまま残したもの（意味を定めず、拒否する）と、確かめられていないこと:
+
+- **更新方式**: パーティションの置換（`insert_overwrite`。静的・動的・コピーによるもの）、`microbatch`、`delete+insert`、述語つきの MERGE
+  （`incremental_predicates`、`updatePartitionFilter`）、更新する列を限定した MERGE（`merge_update_columns`、`merge_exclude_columns`）、
+  NULL を一致とみなすキー、スキーマ変更の扱い（`on_schema_change`、`onSchemaChange` の既定以外）、前後処理。生成される文が複数の文や
+  ジョブになり、不可分であることや、管理されたサービスでの挙動を公式の資料で確かめられていない。
+- **MERGE の一致条件が NULL になった行の扱い**と、**INSERT が重複を調べないこと**は、公式の資料の逐語的な記述としては確かめられていない。
+  形式モデルは調査の結果に沿って実装者が定めた（NULL のキーは何とも一致しない、追加は多重集合の和）。実際の挙動との一致は信頼境界である（REQ-32）。
+- **更新前のテーブルの列がテーブルを作るクエリの列と違う場合**（スキーマの変更）と、**テーブルの名前に既にビューがある場合**など、
+  テーブルの状態以外の既存の状態は表していない。
+- **dbt のコンパイル済み SQL** は、対象のテーブルの有無に応じて 2 つのクエリの一方だけを含む。両方を得る方法は決まっていない（REQ-06）。
+- **増分更新を含むパイプラインが必ず成功すること、結果が 1 つに決まること**を述べる命題は無い（結果が厳密に決まる範囲は全件置換のノードだけ）。
+- **上流の増分更新のノードの状態が実行をまたいで引き継がれること**は、実行の列の定義（`Runs`）に入れていない。
+- 形式モデルを実際の成果物や BigQuery の実行と突き合わせたことは無い。
+
 ## 8. カタログでの確認のしかた
 
 https://januaraid.github.io/flowtract/ の「Flowtract」プロジェクト。ページの版の表示で、どのコミットから作られ、
-どのコミットと比べているかを確かめる（比較対象は `16677b0`）。
+どのコミットと比べているかを確かめる。
 
-- 現在の体系: 「目的と目標」。G4 の手段が G4-3 だけであること、G3-3 が REQ-31・33 であること、どの目標にもつながっていない要件が無いこと。
-- `16677b0` との差分: 「変更」。削除された要件（REQ-34、38、39）、題名が変わった要件（REQ-30、REQ-43）、条件が追加・削除・変更された要件（2.1 節）、
-  削除された定義と定理（3.1 節）。形式命題の無い条件の追加・削除・変更も、ここに示される。
-- 新しい命題と依存: 要件のページの、条件ごとの形式命題と、参照している定義（REQ-12・16・17 の証拠の矛盾、REQ-04・14 の命題に当たらない証拠、
-  REQ-06・26 の依存閉包、REQ-01 の下書き）。
+- 現在の体系: 「目的と目標」。どの目標にもつながっていない要件が無いこと、G4 の手段が G4-3 だけであること。
+- 比較対象との差分: 「変更」。条件が追加・削除・変更された要件、追加・削除された定義と定理。形式命題の無い条件の追加・削除・変更も、ここに示される。
 - 形式命題の無い条件: 要件のページの条件に、形式命題が無いことが表示され、検証状況の欄に件数が出る（5 章の 27 件）。
-- 維持した保証: 4.1 節の定理を、要件のページでたどる。廃止したものは「変更」の削除の一覧にある。
+- 維持した保証: 4.1 節の定理を、要件のページでたどる。
 - 信頼境界の注記: REQ-30 のページと、`Cli.usageNotes` の定義。
 
 カタログに表示されることは、承認されたことも、正しいことも意味しない。

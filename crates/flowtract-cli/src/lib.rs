@@ -28,11 +28,20 @@ use flowtract_core::{catalog, manifest, site, value};
 ///
 /// `Failed` is a failure of Flowtract's own processing (`Outcome.failed` of the
 /// specification, exit code 5). It is used only where the failure is unambiguously not a
-/// matter of the input: the model generator could not be started, ended without an exit
-/// code or with a code it does not define, the model it reported as written cannot be
-/// read, a worker thread failed, or writing into the prepared output directory failed.
+/// matter of the input: the model generator could not be started, reported a failure of
+/// its own processing (its exit code 5), ended without an exit code or with a code it does
+/// not define, the model it reported as written cannot be read, cannot be parsed or has
+/// not the form of a display model of this version (the model is the generator's own
+/// output), a worker thread failed, or writing into the prepared output directory failed.
 /// Everything else that is not a usage error stays `Input`; where the cause cannot be
 /// told (for example a generator that is not where it is expected), it is `Input` too.
+/// Catalog data given to `docs-site` is input: malformed data there is `Input`.
+///
+/// One case is `Failed` although the project can cause it: the generator is started in
+/// the project directory, so that the toolchain the project names is the one used; if
+/// that toolchain cannot be found (for example a `lean-toolchain` file naming a version
+/// that is not installed), the generator cannot locate the Lean toolchain and reports its
+/// exit code 5, which cannot be told apart here from a missing Lean installation.
 #[derive(Debug)]
 pub enum Outcome {
     Delivered(String),
@@ -343,8 +352,12 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path) -> Result<Outc
             // project (modules not loadable, extraction refused, content this version does
             // not write); 2, it refused its arguments, which are built from the manifest.
             Some(c @ (2 | 3)) => Outcome::Input(format!("model generator refused the project (exit {}): {}", c, stderr)),
-            // Any other code is not one the generator defines (an uncaught error, a
-            // crash); no code means it was ended from outside.
+            // 5: the generator's own processing failed (Lean toolchain or distribution not
+            // loadable, the model not writable, an internal error after the project was
+            // read). Not a matter of the project given.
+            Some(5) => Outcome::Failed(format!("model generator failed (exit 5): {}", stderr)),
+            // Any other code is not one the generator defines (a crash); no code means it
+            // was ended from outside.
             Some(c) => Outcome::Failed(format!("model generator ended abnormally (exit {}): {}", c, stderr)),
             None => Outcome::Failed(format!("model generator ended without an exit code: {}", stderr)),
         });
@@ -371,7 +384,10 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path) -> Result<Outc
     });
     let files = match worker.map(|h| h.join()) {
         Ok(Ok(Ok(v))) => v,
-        Ok(Ok(Err(e))) => return Err(Outcome::Input(e)),
+        // the model is the output of the generator, which reported it as written: a model
+        // that cannot be parsed or has not the expected form is a failure of the
+        // processing, not of the project given
+        Ok(Ok(Err(e))) => return Err(Outcome::Failed(format!("the model written by the generator is malformed: {}", e))),
         _ => return Err(Outcome::Failed("reading the model failed: the worker thread did not end normally".into())),
     };
     let bytes = write_all(&out, &files)?;

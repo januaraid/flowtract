@@ -1,0 +1,50 @@
+name: Feature request
+description: A problem Flowtract does not solve yet, or a function you are missing.
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You may write in English or Japanese (英語・日本語のどちらでも投稿できます).
+
+        **This repository is public.** Do not include real business data, real SQL, real specifications, company or person names, project IDs, table names, internal URLs or credentials. Describe your situation with fictional names. See the [feedback guide](https://github.com/januaraid/flowtract/blob/main/docs/feedback-guide.md).
+
+        A security problem that should not be public does not belong here: use [private vulnerability reporting](https://github.com/januaraid/flowtract/security/advisories/new).
+
+        Only the first field is required. Fill in what you can.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: What you are trying to achieve and what stands in the way. The problem matters more than a particular solution.
+    validations:
+      required: true
+  - type: textarea
+    id: use-scene
+    attributes:
+      label: Concrete use scene
+      description: Who does what, in which situation. A fictional example is enough.
+    validations:
+      required: false
+  - type: textarea
+    id: expected-function
+    attributes:
+      label: Expected function
+      description: What you would like Flowtract to do.
+    validations:
+      required: false
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Current constraints
+      description: What you cannot do today, or what makes it costly.
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives, if any
+      description: Workarounds or other tools you use or have considered.
+    validations:
+      required: false

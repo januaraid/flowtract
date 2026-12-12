@@ -6,14 +6,18 @@ import Flowtract.Pipeline
 ## Shared data model and interface
 Stated requirement Lean and the Lean obtained from SQL speak about the **same**
 mathematical objects:
-* input: `Sql.Database` — named bags of rows of nullable values (`Sql.Value`);
-* output: `Sql.Table` — the bag of rows of the target table;
+* input: `Sql.Database` — named bags of rows of nullable values (`Sql.Value`): the
+  ordinary input tables and, under the name of a pipeline node, the state of that node's
+  table before the run (absent, or present with its rows; `Pipeline.PreState`);
+* output: `Sql.Table` — the bag of rows of the target table after the run (its final
+  state);
 * requirement library `ReqLib` (the elaborated, stated Lean files; external obligation:
   digest ↔ elaborated definition):
   - `req st`: target table, its columns with their types, postcondition `Database → Table → Prop`;
   - `assume a`: assumption predicate `Database → Prop`.
 * pipeline side: `versionSem` = composed semantics (`Pipeline.dagSem`) of the closure of
-  a `VersionIdentity`, resolved by the trusted resolver.
+  a `VersionIdentity`, resolved by the trusted resolver, each node with its declared
+  update (`Pipeline.nodeSem`).
 
 ## Denotation of a generated goal
 `Goal.denote` is a **fixed template** indexed only by the goal's fields:
@@ -65,12 +69,12 @@ structure Elab where
   /-- 意味: SQL の意味を決める環境。関数の登録簿と実行文脈を持ち、関数呼出しの意味を定める。 -/
   env : Env
   consistent : env.reg.Consistent
-  /-- 意味: コンパイル済み SQL の識別子から、その SQL が表すクエリへの、信頼される対応。解決できない識別子には結果が無い。 -/
-  resolve : Digest → Option Query
+  /-- 意味: ノードのコンパイル済みの定義の識別子から、その定義（作成のクエリと、増分更新のノードなら増分クエリ・更新方式・全件更新の指定）への、信頼される対応。解決できない識別子には結果が無い。 -/
+  resolve : Digest → Option (NodeProgram Query)
   /-- 意味: 明示された要件ライブラリ。要件の文と前提の定義を識別子から引く。 -/
   lib : ReqLib
 
-/-- 意味: 入力データベース db が前提の集合 as をすべて満たす、という条件。どの前提もライブラリに定義があり、その条件が db で成り立つこと。
+/-- 意味: 入力データベース db が前提の集合 as をすべて満たす、という条件。どの前提もライブラリに定義があり、その条件が db で成り立つこと。入力データベースは、通常の入力テーブルと、ノードのテーブルの更新前の状態を含むので、更新前の状態についての前提（例: 「更新前の `sales_daily` の注文IDは重複しない」）も、ほかの前提と同じ明示された前提である。
 
 例: 前提が「注文IDは重複しない」だけなら、注文IDに重複の無いデータベースがこの条件を満たす。 -/
 def asDenote (E : Elab) (as : AssumptionSet) (db : Database) : Prop :=
@@ -81,14 +85,14 @@ def asDenote (E : Elab) (as : AssumptionSet) (db : Database) : Prop :=
 例: 「金額はすべて正」と「金額はすべて負」を、空でないテーブルについて同時に前提にすると成り立たない。 -/
 def satDenote (E : Elab) (as : AssumptionSet) : Prop := ∃ db, asDenote E as db
 
-/-- 意味: 実装の版 v が対象テーブル target について表す意味（入力データベースと、対象テーブルについての実行結果の関係）。依存閉包の全ノードの SQL を解決し、ノードごとの意味を合成して得る。解決できなければ結果は無い。
+/-- 意味: 実装の版 v が対象テーブル target について表す意味（入力データベースと、対象テーブルについての実行結果の関係）。依存閉包の全ノードの定義を解決し、ノードごとの意味（全件置換、または更新前の状態への宣言された更新方式の適用）を合成して得る。入力データベースは更新前の状態を含み、結果は対象テーブルの更新後の最終状態である。解決できなければ結果は無い。
 
-例: 閉包が `stg_orders` と `sales_daily` の 2 ノードなら、2 つのクエリを依存の順に実行したときの `sales_daily` の結果。 -/
+例: 閉包が `stg_orders` と `sales_daily` の 2 ノードなら、2 つのノードを依存の順に実行したときの `sales_daily` の結果。 -/
 def versionSem (E : Elab) (v : VersionIdentity) (target : String) :
     Option (Semantics Database Table) :=
-  (pipelineNodes E.resolve v.closure).map fun ns => dagSem (srcSem E.env) ns target
+  (pipelineNodes E.resolve v.closure).map fun ns => dagSem (nodeSem (srcSem E.env)) ns target
 
-/-- 意味: 生成された証明目標 g が何を主張するかを、目標の項目だけから決める固定の雛形。種類が事後条件なら「前提を満たす入力に対して実装が成功したとき、その結果は要件の条件を満たす」。成功の保証なら「前提を満たす入力に対して、実装は必ず成功する」。どの場合も、文の定義がライブラリに在り、対象テーブルが一致し、版の意味が得られることを含む。
+/-- 意味: 生成された証明目標 g が何を主張するかを、目標の項目だけから決める固定の雛形。種類が事後条件なら「前提を満たす入力（更新前の状態を含む）に対して実装が成功したとき、その結果（更新後の最終状態）は要件の条件を満たす」。成功の保証なら「前提を満たす入力に対して、実装は必ず成功する」。どの場合も、文の定義がライブラリに在り、対象テーブルが一致し、版の意味が得られることを含む。
 
 例: 実装の版 v12、対象 `sales_daily`、文「売上金額は負にならない」、種類が事後条件の目標は、「前提を満たすどの入力でも、v12 が作る `sales_daily` に負の売上金額は無い」を主張する。 -/
 def Goal.denote (E : Elab) (g : Goal) : Prop :=

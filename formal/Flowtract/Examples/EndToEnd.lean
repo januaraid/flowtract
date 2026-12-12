@@ -108,7 +108,7 @@ theorem mart_row {env : Env} (r : Row) (v : Value) (hv : r[0]? = some v) (x : Op
 for every input satisfying the stated assumption, in every registry that includes the
 core entries and in every execution context. -/
 theorem pipeline_correct (env : Env) (hreg : env.reg.IncludesCore) :
-    PartialCorrect (dagSem (srcSem env) nodes "mart.sales") ⟨nn, post, false⟩ := by
+    PartialCorrect (dagSem (nodeSem (srcSem env)) (tables nodes) "mart.sales") ⟨nn, post, false⟩ := by
   intro db t hadm hrun
   obtain ⟨rows, hrows, hnn⟩ := hadm
   refine ⟨rows, hrows, ?_⟩
@@ -164,8 +164,8 @@ def lib : ReqLib where
   req st := if st = stmt then some ⟨"mart.sales", [.int64], post⟩ else none
   assume a := if a = aNN then some ⟨nn⟩ else none
 
-def resolveE : Digest → Option Query := fun d =>
-  if d = "sql:stg" then some qStg else if d = "sql:mart" then some qMart else none
+def resolveE : Digest → Option (NodeProgram Query) := fun d =>
+  if d = "sql:stg" then some (.table qStg) else if d = "sql:mart" then some (.table qMart) else none
 
 def E : Elab := ⟨env₁, core_consistent, resolveE, lib⟩
 
@@ -213,7 +213,7 @@ def c : Checkers where
     some ⟨supportedSemantics, true, supportedDialect, supportedEngine⟩ else none
   spec d t := if d == "spec:1" && t == "mart.sales" then some spec else none
 
-theorem pipelineNodes_E : pipelineNodes resolveE closureE = some nodes := by decide
+theorem pipelineNodes_E : pipelineNodes resolveE closureE = some (tables nodes) := by decide
 
 /-- (2) The checkers of the example world are sound: in particular the kernel checker
 accepts a proof only for the generated goal, whose meaning is established by
@@ -225,7 +225,7 @@ theorem c_sound : CheckersSound E c where
     obtain ⟨_, rfl⟩ := hk
     show Goal.denote E goal
     simp only [Goal.denote, goal, genGoal, pE]
-    refine ⟨⟨"mart.sales", [.int64], post⟩, dagSem (srcSem env₁) nodes "mart.sales", by simp [E, lib, stmt],
+    refine ⟨⟨"mart.sales", [.int64], post⟩, dagSem (nodeSem (srcSem env₁)) (tables nodes) "mart.sales", by simp [E, lib, stmt],
       rfl, by simp [versionSem, E, impl, ImplIdentity.version, spec, pipelineNodes_E], ?_⟩
     intro db t hadm hrun
     refine pipeline_correct env₁ core_includesCore db t ?_ hrun
@@ -276,16 +276,16 @@ on an input for which the stated assumption holds, is the bag of order amounts o
 stated assumption holds on the data (`hnn`), which Flowtract does not confirm; the
 soundness of the example checkers is proved (`c_sound`). -/
 theorem real_run_correct (real : Semantics Database Table)
-    (hconf : EngineConformance real (dagSem (srcSem env₁) nodes "mart.sales"))
+    (hconf : EngineConformance real (dagSem (nodeSem (srcSem env₁)) (tables nodes) "mart.sales"))
     (db : Database) (hnn : nn db) (t : Table) (hrun : real db (.success t)) : post db t := by
   obtain ⟨hden, _⟩ := verify_semantic_sound E c c_sound (verify c) (verify_isSound c) req
     verify_passes pE (by simp [req, spec])
   simp only [Goal.denote, genGoal, pE] at hden
   obtain ⟨rd, sem, hrd, _, hsem, hpc⟩ := hden
   have hrd' : rd = ⟨"mart.sales", [.int64], post⟩ := by simpa [E, lib, stmt] using hrd.symm
-  have hsem' : sem = dagSem (srcSem env₁) nodes "mart.sales" := by
+  have hsem' : sem = dagSem (nodeSem (srcSem env₁)) (tables nodes) "mart.sales" := by
     have : versionSem E req.impl.version req.spec.target =
-        some (dagSem (srcSem env₁) nodes "mart.sales") := by
+        some (dagSem (nodeSem (srcSem env₁)) (tables nodes) "mart.sales") := by
       simp [versionSem, E, req, impl, ImplIdentity.version, spec, pipelineNodes_E]
     exact Option.some.inj (hsem.symm.trans this)
   subst hrd'
@@ -298,7 +298,7 @@ theorem real_run_correct (real : Semantics Database Table)
 
 /-- On the example data the output is `120, 80, 120` in some order. -/
 theorem real_run_three_orders (real : Semantics Database Table)
-    (hconf : EngineConformance real (dagSem (srcSem env₁) nodes "mart.sales"))
+    (hconf : EngineConformance real (dagSem (nodeSem (srcSem env₁)) (tables nodes) "mart.sales"))
     (t : Table) (hrun : real dbE (.success t)) :
     List.Perm [[Value.int 120], [Value.int 80], [Value.int 120]] t := by
   obtain ⟨rows, hrows, hp⟩ := real_run_correct real hconf dbE nn_dbE t hrun
@@ -312,7 +312,7 @@ theorem real_run_three_orders (real : Semantics Database Table)
 /-- The stated assumption is necessary: without it the requirement is false (the NULL
 row is dropped by the filter, so an order is lost). -/
 theorem assumption_needed :
-    ¬ PartialCorrect (dagSem (srcSem env₁) nodes "mart.sales") ⟨fun _ => True, post, false⟩ := by
+    ¬ PartialCorrect (dagSem (nodeSem (srcSem env₁)) (tables nodes) "mart.sales") ⟨fun _ => True, post, false⟩ := by
   intro h
   have hc : Conforms cat dbNull := by
     intro tb k hk
@@ -328,7 +328,7 @@ theorem assumption_needed :
     · cases hk
   have hrun := exactDag_run env₁ core_consistent nodes cat (by decide) dbNull hc
   have hout : runExact env₁.reg nodes dbNull "mart.sales" = some [] := by decide
-  have hsem : dagSem (srcSem env₁) nodes "mart.sales" dbNull (.success []) :=
+  have hsem : dagSem (nodeSem (srcSem env₁)) (tables nodes) "mart.sales" dbNull (.success []) :=
     ⟨_, hrun, by simp [output, hout]⟩
   obtain ⟨rows, hrows, hp⟩ := h dbNull [] trivial hsem
   have hrows' : rows = [[none]] := by simpa [dbNull] using hrows.symm

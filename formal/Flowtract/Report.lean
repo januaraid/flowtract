@@ -27,13 +27,24 @@ What the report keeps apart:
   is reported, in the row of its proposition or here (`evidence_reported`). No goal is
   generated for such evidence and no checker is run on it; a request that carries it is
   not usable as it is (condition `evidenceMatched`, exit class `unusableInput`), so the
-  list is the diagnostic of that condition (`unmatched_nil_iff`).
+  list is the diagnostic of that condition (`unmatched_nil_iff`,
+  `failed_evidenceMatched_iff`).
+* **Evidence that was not used** — `unused`: evidence that matches a proposition but
+  declares another goal than the one generated for the current specification and
+  implementation, e.g. a proof about another implementation version, with the reason
+  (`UnusedReason`). Its verdict is ERROR: it is never counted as a proof or a
+  counterexample of the current implementation (`unused_sound`), and it does not keep the
+  verification from being established when valid proofs for the current implementation
+  exist (`unused_evidence_no_effect`). Every evidence item is in one of the three places
+  (`evidence_accounted`).
 * **Conditions** — `conditions`: every condition of the verification with its value
   (`verify_eq_conditions`), in the fixed order that decides the exit class
   (`Report.exitClass`).
 * **Conflicting evidence** — `Report.conflicts`: the propositions for which the checkers
   accepted both a proof and a counterexample of the same generated goal, each with the
-  conflicting pieces of evidence. This is an anomaly of the verification mechanism, not a
+  conflicting pieces of evidence. The proof is one that passes the kernel check and the
+  audit for the generated goal and uses only stated assumptions (`checkedProof`), with or
+  without a satisfiability witness for the stated assumptions. This is an anomaly of the verification mechanism, not a
   result about the requirement: neither side is preferred, the row stays "not proved"
   (reason `conflictingEvidence`), its counterexamples are not listed among the
   counterexamples of the report, and the exit class is `failure` whatever else the
@@ -87,17 +98,28 @@ in its place. The exit class is `failure` exactly when some proposition has such
 conflict (`exit_failure_iff`). (A conflict exists only where the verification of the
 proposition takes place inside the formalized semantics, `HasConflict`: for an unchecked
 or unsupported implementation version, or a statement that does not fit the target, no
-evidence is valid, so none conflicts. And "an accepted proof" is a proof with the verdict
-PROVED, which includes that the stated assumptions are confirmed satisfiable: a proof
-that passes the kernel check and the audit and uses only stated assumptions, but comes
-without a satisfiability witness or with a shown contradiction of the stated assumptions,
-is not an accepted proof. Together with an accepted counterexample it gives the row
-"counterexample" and the class `notEstablished` (1), not a conflict. Whether such a proof
-is a "valid proof" in the sense of the owner's rule on conflicting evidence is not
-decided; it is recorded as an open question, REQ-17.) "Not established for lack of proof" is reported
+evidence is valid, so none conflicts. And "an accepted proof" is here a proof that passes
+the kernel check and the audit for the goal generated from the current specification and
+implementation and uses only stated assumptions (`checkedProof`). Whether a satisfiability
+witness for the stated assumptions exists does not change the anomaly, and neither does a
+shown contradiction of the stated assumptions (owner decision 2026-12-12; with sound
+checkers the proof alone makes the goal true, `checkedProof_semantics`, so a validated
+counterexample next to it is a contradiction of the checkers either way,
+`hasConflict_unsound`). The ordinary result "proved" still requires the witness
+(`classify_proved_iff`). A proof that uses an assumption the specification does not state
+is not such a proof: next to a counterexample the row is "counterexample" (1). A shown
+contradiction of the stated assumptions next to a proof, without a counterexample, is not
+a conflict either: the proposition is not proved (1),
+`assumption_contradiction_not_conflict`.) "Not established for lack of proof" is reported
 only when the evidence is consistent, the input is usable and the pipeline is inside the
 supported range (`exit_notEstablished_iff`). A specification without any proposition is
-"not established", never a success: nothing failed, and nothing was proved.
+"not established", never a success: nothing failed, and nothing was proved. The reason is
+named: the failed condition is `nonempty` ("no formalized proposition to verify"),
+`empty_spec_no_evidence`. If evidence is presented although the specification has no
+proposition, the request is unusable (3): the failed conditions name both `evidenceMatched`
+and `nonempty`, and all the evidence is listed as matching no proposition
+(`empty_spec_with_evidence`). `Report.exitReason` is the first failed condition, the reason
+of the exit class.
 
 A failure of Flowtract's own checking (a checker that crashes, an I/O error, an
 interruption) produces no report at all: it is an outcome of its own
@@ -136,7 +158,9 @@ report. The mapping of every outcome to a class is `Flowtract.Cli.Outcome.exitCl
 成功（0）。その命題の検査が形式化された意味論の中で行えるとき（実装の版が検査済みで、依存閉包が
 対応範囲内にあり、命題の文が対象テーブルに合うとき。`propositionPrecheck`）に、その命題に検査を
 通った証明と確認済みの反例の両方があれば、ほかの条件がどうであっても 5 である: 検証の仕組み
-そのものの異常であり、入力の不備や証明の不足として報告しない。命題の検査がその意味論の中で
+そのものの異常であり、入力の不備や証明の不足として報告しない。ここで言う検査を通った証明は、
+今回生成した証明目標について証明検査と監査を通り、明示された前提だけを使う証明であり、充足可能性の
+証人があるかどうかは問わない。命題の検査がその意味論の中で
 行えないときは、どの証拠も有効と数えないので、証明と反例の両方が出されていても 5 にはならない。
 
 例: 仕様の命題のうち一つが未証明だった検証は「成立しない」、コンパイル成果物が読めなかった
@@ -377,8 +401,9 @@ theorem obligationsOk_split (c : Checkers) (r : Request) :
 
 例: 条件「来歴」（bindings）は、証拠がどれもこの依頼のものであること。 -/
 inductive VerifyCondition where
-  /-- 意味: 証拠に矛盾が無い。仕様のどの命題にも、検査を通った証明と確認済みの反例の両方が
-  出されていることが無い（`HasConflict`）。成り立たなければ、検証の仕組みの技術的な異常である。
+  /-- 意味: 証拠に矛盾が無い。仕様のどの命題にも、検査と監査を通り明示された前提だけを使う証明
+  （充足可能性の証人の有無は問わない）と確認済みの反例の両方が出されていることが無い
+  （`HasConflict`）。成り立たなければ、検証の仕組みの技術的な異常である。
   ほかのどの条件よりも先に並ぶ。 -/
   | evidenceConsistent
   /-- 意味: 仕様が整っている。 -/
@@ -569,18 +594,23 @@ theorem provedNoConflict_hasVerdict (c : Checkers) (r : Request) (p : PropSpec) 
 * その命題の検査が形式化された意味論の中で行えないなら（`propositionPrecheck`）、どんな証拠が
   あっても「未証明」。理由は、実行環境か依存閉包が対応範囲外なら「対応範囲外」、実装の版の入力が
   使えないか命題の文が対象テーブルに合わないなら「入力が使えない」。
-* 検査を通った証明があり、確認済みの反例も仮定の矛盾も無ければ「証明済み」。
-* 検査を通った証明があるのに、確認済みの反例または仮定の矛盾もあれば「未証明」（理由: 証拠の
+* 判定「証明済み」の証明があり、確認済みの反例も仮定の矛盾も無ければ「証明済み」。
+* 判定「証明済み」の証明があるのに、確認済みの反例または仮定の矛盾もあれば「未証明」（理由: 証拠の
   食い違い）。
-* 検査を通った証明が無く、確認済みの反例があれば「反例あり」。
+* 判定「証明済み」の証明は無いが、検査と監査を通り明示された前提だけを使う証明（充足可能性の
+  証人が無いもの、明示された前提の矛盾が示されているもの。`HasCheckedProof`）があり、確認済みの
+  反例もあれば「未証明」（理由: 証拠の食い違い）。充足可能性の証人の有無によらず、証明と反例の
+  両方があることは検証の仕組みの異常であり、反例の側を結果にしない。
+* 検査と監査を通り明示された前提だけを使う証明が無く、確認済みの反例があれば「反例あり」。
 * 証拠が一件も無ければ「未証明」（理由: 証拠なし）。
 * それ以外は「未証明」で、理由は出された証拠それぞれの判定から決まる理由を並べたもの。
 
 例: 要件の事後条件に証明が一件だけ提出され、それが受理されたなら、結果は「証明済み」で
-理由は無い。時間切れの証拠が一件だけなら、結果は「未証明」で理由は「不明」。増分更新のノードを
-含むパイプラインなら、証明が提出されていても「未証明」。理由は、そのノードの解決済みのクエリが
-自分以外の宣言された依存先を読むなら「対応範囲外」、自分自身の状態を読むなら（クエリと依存の
-照合に通らないので）「入力が使えない」。 -/
+理由は無い。時間切れの証拠が一件だけなら、結果は「未証明」で理由は「不明」。更新方式に意味が
+定められていない（例: `insert_overwrite`）増分更新のノードを含むパイプラインなら、証明が提出
+されていても「未証明」で、理由は「対応範囲外」。増分更新の宣言に不整合がある（増分クエリが
+自分のテーブルを読むのに依存グラフにその参照が無い、キーの無い「キーによる更新と追加」など）
+なら、定義と依存の照合に通らないので、理由は「入力が使えない」。 -/
 def rowOutcome (c : Checkers) (r : Request) (p : PropSpec) : Result × List NotProvedReason :=
   match propositionPrecheck c r p with
   | some x => (.notProved, [x])
@@ -588,7 +618,8 @@ def rowOutcome (c : Checkers) (r : Request) (p : PropSpec) : Result × List NotP
     if HasVerdict c r p .proved then
       if HasVerdict c r p .refuted ∨ HasVerdict c r p .invalidAssumptions
       then (.notProved, [.conflictingEvidence]) else (.proved, [])
-    else if HasVerdict c r p .refuted then (.refuted, [])
+    else if HasVerdict c r p .refuted then
+      if HasCheckedProof c r p then (.notProved, [.conflictingEvidence]) else (.refuted, [])
     else if (attemptsOf r p).isEmpty then (.notProved, [.noEvidence])
     else (.notProved, (attemptsOf r p).filterMap fun e =>
       (evidenceVerdict c r.spec r.impl.version p e).reason)
@@ -620,7 +651,8 @@ theorem rowResult_proved_precheck (c : Checkers) (r : Request) (p : PropSpec) :
     by_cases hp : HasVerdict c r p .proved <;>
       by_cases hr : HasVerdict c r p .refuted <;>
       by_cases hi : HasVerdict c r p .invalidAssumptions <;>
-      by_cases he : (attemptsOf r p).isEmpty = true <;> simp [hp, hr, hi, he]
+      by_cases hcp : HasCheckedProof c r p <;>
+      by_cases he : (attemptsOf r p).isEmpty = true <;> simp [hp, hr, hi, hcp, he]
 
 /-- 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -628,7 +660,8 @@ theorem rowResult_proved_precheck (c : Checkers) (r : Request) (p : PropSpec) :
 * `p` — 結果を出す対象の、要件の命題。例: 要件の事後条件「売上金額は負にならない」 -/
 theorem rowResult_refuted_precheck (c : Checkers) (r : Request) (p : PropSpec) :
     rowResult c r p = .refuted ↔
-      propositionPrecheck c r p = none ∧ HasVerdict c r p .refuted ∧ ¬ HasVerdict c r p .proved := by
+      propositionPrecheck c r p = none ∧ HasVerdict c r p .refuted ∧ ¬ HasCheckedProof c r p := by
+  have hpc := hasVerdict_proved_checkedProof c r p
   unfold rowResult rowOutcome
   cases hg : propositionPrecheck c r p with
   | some x => simp
@@ -636,7 +669,20 @@ theorem rowResult_refuted_precheck (c : Checkers) (r : Request) (p : PropSpec) :
     by_cases hp : HasVerdict c r p .proved <;>
       by_cases hr : HasVerdict c r p .refuted <;>
       by_cases hi : HasVerdict c r p .invalidAssumptions <;>
-      by_cases he : (attemptsOf r p).isEmpty = true <;> simp [hp, hr, hi, he]
+      by_cases hcp : HasCheckedProof c r p <;>
+      by_cases he : (attemptsOf r p).isEmpty = true <;> simp [hp, hr, hi, hcp, he]
+    all_goals exact absurd (hpc hp) hcp
+
+/-- **「反例あり」と報告された命題には、判定「証明済み」の証拠は無い。** 検査と監査を通り明示
+された前提だけを使う証明が無いという条件は、判定「証明済み」の証拠が無いという条件を含む。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 結果が「反例あり」と報告された、要件の命題。例: 要件の事後条件「売上金額は負にならない」 -/
+theorem rowResult_refuted_not_proved (c : Checkers) (r : Request) (p : PropSpec)
+    (h : rowResult c r p = .refuted) : ¬ HasVerdict c r p .proved :=
+  fun hp => ((rowResult_refuted_precheck c r p).1 h).2.2 (hasVerdict_proved_checkedProof c r p hp)
 
 /-- **「証明済み」と報告されるのは、その命題の検査が形式化された意味論の中で行われ、検査を
 通った証明があり、食い違う証拠が無いとき、かつそのときに限る。** 形式化された意味論の中で
@@ -657,8 +703,11 @@ theorem rowResult_proved_iff (c : Checkers) (r : Request) (p : PropSpec) :
     and_assoc]
 
 /-- **「反例あり」と報告されるのは、その命題の検査が形式化された意味論の中で行われ、確認済みの
-反例があり、検査を通った証明が無いとき、かつそのときに限る。** 実装の版が検査済みでない、
-対応範囲外である、命題の文が定義されていない、といった場合に「反例あり」とは報告されない。
+反例があり、検査と監査を通り明示された前提だけを使う証明が無いとき、かつそのときに限る。** 実装の
+版が検査済みでない、対応範囲外である、命題の文が定義されていない、といった場合に「反例あり」とは
+報告されない。充足可能性の証人の無い証明や、明示された前提の矛盾が示された証明であっても、検査と
+監査を通り明示された前提だけを使うものが出されていれば、「反例あり」とは報告されない（証拠の矛盾
+として扱う。`HasConflict`）。
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -668,7 +717,7 @@ theorem rowResult_refuted_iff (c : Checkers) (r : Request) (p : PropSpec) :
     rowResult c r p = .refuted ↔
       VersionValid c r.spec.target r.impl.version r.closureOrder ∧
       closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
-      HasVerdict c r p .refuted ∧ ¬ HasVerdict c r p .proved := by
+      HasVerdict c r p .refuted ∧ ¬ HasCheckedProof c r p := by
   rw [rowResult_refuted_precheck, propositionPrecheck_none_iff, and_assoc, and_assoc]
 
 /-- **「証明済み」と報告された命題は、検査した実装について証明されている。** 検査器が健全な
@@ -772,8 +821,9 @@ theorem rowOutcome_prechecked (c : Checkers) (r : Request) (p : PropSpec) (x : N
   simp [rowResult, rowReasons, rowOutcome, h]
 
 /-- **実行環境か依存閉包が対応範囲外なら、どの命題も「未証明」で、理由は「対応範囲外」である。**
-実装の版の入力は使えるが、書込みが不可分でない、増分更新のノードがある、方言やエンジンが
-違う、依存閉包が翻訳できない、のいずれかの場合である。どんな証拠が出されていても、証明済みにも
+実装の版の入力は使えるが、書込みが不可分でない、対応していない種別のノードがある、方言や
+エンジンが違う、依存閉包が翻訳できない（意味の定められていない更新方式の増分更新のノードが
+ある場合を含む）、のいずれかの場合である。どんな証拠が出されていても、証明済みにも
 反例ありにもならない。
 
 変数:
@@ -819,7 +869,8 @@ theorem rowReasons_nil_iff (c : Checkers) (r : Request) (p : PropSpec) :
   by_cases hp : HasVerdict c r p .proved <;>
     by_cases hr : HasVerdict c r p .refuted <;>
     by_cases hi : HasVerdict c r p .invalidAssumptions <;>
-    by_cases he : (attemptsOf r p).isEmpty = true <;> simp [hp, hr, hi, he]
+    by_cases hcp : HasCheckedProof c r p <;>
+    by_cases he : (attemptsOf r p).isEmpty = true <;> simp [hp, hr, hi, hcp, he]
   -- evidence was presented, none of it a proof or a counterexample: each has a reason
   all_goals
     cases hat : attemptsOf r p with
@@ -861,12 +912,15 @@ theorem rowReasons_noEvidence_iff (c : Checkers) (r : Request) (p : PropSpec) :
       by_cases hp : HasVerdict c r p .proved <;>
         by_cases hr : HasVerdict c r p .refuted <;>
         by_cases hi : HasVerdict c r p .invalidAssumptions <;>
-        simp [hp, hr, hi, he, hall, hreason]
+        by_cases hcp : HasCheckedProof c r p <;>
+        simp [hp, hr, hi, hcp, he, hall, hreason]
   | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl <;> simp
 
-/-- **「証拠の食い違い」が理由に挙がるのは、検査を通った証明と、確認済みの反例または仮定の
-矛盾の両方が出されているとき、かつそのときに限る**（その命題の検査は形式化された意味論の中で
-行える）。
+/-- **「証拠の食い違い」が理由に挙がるのは、検査と監査を通り明示された前提だけを使う証明と確認
+済みの反例の両方が出されているとき（証拠の矛盾）、または判定「証明済み」の証明と仮定の矛盾の両方が
+出されているとき、かつそのときに限る**（その命題の検査は形式化された意味論の中で行える）。前者は
+検証の仕組みの異常で、検証は「処理エラー」（終了コード 5）で終わる（`exit_failure_iff`）。後者は
+そうではなく、命題が未証明であるにとどまる（`assumption_contradiction_not_conflict`）。
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -874,19 +928,23 @@ theorem rowReasons_noEvidence_iff (c : Checkers) (r : Request) (p : PropSpec) :
 * `p` — 理由を出す対象の、要件の命題。例: 要件 REQ-SALES-01 の事後条件「売上金額は負にならない」 -/
 theorem rowReasons_conflicting_iff (c : Checkers) (r : Request) (p : PropSpec) :
     .conflictingEvidence ∈ rowReasons c r p ↔
-      propositionPrecheck c r p = none ∧ HasVerdict c r p .proved ∧
-        (HasVerdict c r p .refuted ∨ HasVerdict c r p .invalidAssumptions) := by
+      HasConflict c r p ∨
+        (propositionPrecheck c r p = none ∧ HasVerdict c r p .proved ∧
+          HasVerdict c r p .invalidAssumptions) := by
+  have hpc := hasVerdict_proved_checkedProof c r p
   have hreason : ∀ e : ProofEvidence,
       (evidenceVerdict c r.spec r.impl.version p e).reason ≠ some .conflictingEvidence :=
     fun e => (Verdict.reason_of_evidence _).2.1
-  unfold rowReasons rowOutcome
+  unfold HasConflict rowReasons rowOutcome
   cases hg : propositionPrecheck c r p with
   | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl <;> simp
   | none =>
     by_cases hp : HasVerdict c r p .proved <;>
       by_cases hr : HasVerdict c r p .refuted <;>
       by_cases hi : HasVerdict c r p .invalidAssumptions <;>
-      by_cases he : (attemptsOf r p).isEmpty = true <;> simp [hp, hr, hi, he, hreason]
+      by_cases hcp : HasCheckedProof c r p <;>
+      by_cases he : (attemptsOf r p).isEmpty = true <;> simp [hp, hr, hi, hcp, he, hreason]
+    all_goals exact absurd (hpc hp) hcp
 
 /-- 意味: 検証報告書の中で、仕様の命題一つを表す行。命題の識別、命題の文、その命題が依る
 明示された前提、利用者に示す結果、未証明のときの理由、提出された証拠の一覧を持つ。
@@ -926,7 +984,9 @@ def obligationRow (c : Checkers) (r : Request) (p : PropSpec) : ObligationRow :=
 /-! ### Conflicting evidence: the diagnostics -/
 
 /-- 意味: 証拠の矛盾の診断一件。対象の命題（識別、文、明示された前提）と、食い違っている証拠
-（検査を通った証明の行と、確認済みの反例の行）を持つ。どちらが正しいかは述べない。
+（検査と監査を通り明示された前提だけを使う証明の行と、確認済みの反例の行）を持つ。どちらが
+正しいかは述べない。証明の行には、充足可能性の証人の無いもの（判定「不明」）や、明示された前提の
+矛盾が示されたもの（判定「前提が矛盾」）も含まれる。
 
 例: 要件 REQ-SALES-01 の事後条件について、検査を通った証明一件と、確認済みの反例一件。 -/
 structure Conflict where
@@ -937,21 +997,25 @@ structure Conflict where
   /-- 意味: 対象の命題に対して仕様が明示している前提の一覧。証明も反例も、この前提のもとでの
   ものである。 -/
   assumptions : AssumptionSet
-  /-- 意味: その命題に出された証拠のうち、判定が「証明済み」のものの行。 -/
+  /-- 意味: その命題に出された証拠のうち、検査と監査を通り明示された前提だけを使う証明の行
+  （`Observation.checkedProof`）。判定は「証明済み」「不明」「前提が矛盾」のどれかである。 -/
   proofs : List AttemptRow
   /-- 意味: その命題に出された証拠のうち、判定が「反証」のものの行。 -/
   counterexamples : List AttemptRow
   deriving DecidableEq, Repr
 
-/-- 意味: 報告書の命題の行から読み取る、証拠の矛盾の診断。その行の証拠に、判定が「証明済み」の
-ものと「反証」のものの両方があるときだけ、診断がある。行にある情報だけから決まる。
+/-- 意味: 報告書の命題の行から読み取る、証拠の矛盾の診断。その行の証拠に、検査と監査を通り明示
+された前提だけを使う証明（検査器が確かめた事実から分かる。充足可能性の証人の有無は見ない）と、
+判定が「反証」のものの両方があるときだけ、診断がある。行にある情報だけから決まる。
 
-例: 証明済みの証拠一件と、時間切れの証拠一件だけの行には、診断は無い。 -/
+例: 証明済みの証拠一件と、時間切れの証拠一件だけの行には、診断は無い。充足可能性の証人の無い
+証明一件と、確認済みの反例一件の行には、診断がある。 -/
 def ObligationRow.conflict (row : ObligationRow) : Option Conflict :=
-  if (row.attempts.filter (·.verdict == .proved)).isEmpty ||
+  if (row.attempts.filter (·.observation.checkedProof)).isEmpty ||
       (row.attempts.filter (·.verdict == .refuted)).isEmpty then none
   else some ⟨row.key, row.statement, row.assumptions,
-    row.attempts.filter (·.verdict == .proved), row.attempts.filter (·.verdict == .refuted)⟩
+    row.attempts.filter (·.observation.checkedProof),
+    row.attempts.filter (·.verdict == .refuted)⟩
 
 /-- 変数:
 * `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
@@ -979,9 +1043,30 @@ theorem attempt_decisive_iff (c : Checkers) (r : Request) (p : PropSpec) (v : Ve
     rw [requirementVerdict_checked c r p e hg]
     exact hve
 
+/-- **命題の行に、検査と監査を通り明示された前提だけを使う証明の行があるのは、その命題にそのような
+証明が出されているとき、かつそのときに限る。**
+
+変数:
+* `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `a` — その命題の行に載る証拠の行。例: 検査を通った証明の行 -/
+theorem attempt_checkedProof_iff (c : Checkers) (r : Request) (p : PropSpec) :
+    (∃ a ∈ (obligationRow c r p).attempts, a.observation.checkedProof = true) ↔
+      HasCheckedProof c r p := by
+  constructor
+  · rintro ⟨a, ha, hav⟩
+    obtain ⟨e, he, rfl⟩ := List.mem_map.1 ha
+    obtain ⟨hev, hk⟩ := List.mem_filter.1 he
+    exact ⟨e, hev, by simpa using hk, hav⟩
+  · rintro ⟨e, hev, hk, hve⟩
+    exact ⟨attemptRow c r p e,
+      List.mem_map.2 ⟨e, List.mem_filter.2 ⟨hev, by simpa using hk⟩, rfl⟩, hve⟩
+
 /-- **命題の行に証拠の矛盾の診断があるのは、その命題について検査器の答えが矛盾しているとき、
 かつそのときに限る。** 診断は、対象の命題の識別・文・明示された前提と、その命題に出された証拠の
-うち判定が「証明済み」のものすべて、「反証」のものすべてを持つ。どちらも空でない。
+うち、検査と監査を通り明示された前提だけを使う証明のすべて、判定が「反証」のものすべてを持つ。
+どちらも空でない。
 
 変数:
 * `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
@@ -992,41 +1077,41 @@ theorem rowConflict_iff (c : Checkers) (r : Request) (p : PropSpec) :
     (HasConflict c r p ↔ ∃ d, (obligationRow c r p).conflict = some d) ∧
     ∀ d, (obligationRow c r p).conflict = some d →
       d.key = p.key ∧ d.statement = p.statement ∧ d.assumptions = r.spec.statedFor p ∧
-      d.proofs = (obligationRow c r p).attempts.filter (·.verdict == .proved) ∧
+      d.proofs = (obligationRow c r p).attempts.filter (·.observation.checkedProof) ∧
       d.counterexamples = (obligationRow c r p).attempts.filter (·.verdict == .refuted) ∧
       d.proofs ≠ [] ∧ d.counterexamples ≠ [] := by
-  have hne : ∀ v : Verdict, v = .proved ∨ v = .refuted →
-      ((obligationRow c r p).attempts.filter (·.verdict == v) ≠ [] ↔
-        propositionPrecheck c r p = none ∧ HasVerdict c r p v) := by
-    intro v hv
-    rw [← attempt_decisive_iff c r p v hv, ne_eq, List.filter_eq_nil_iff]
+  have hp : (obligationRow c r p).attempts.filter (·.observation.checkedProof) ≠ [] ↔
+      HasCheckedProof c r p := by
+    rw [← attempt_checkedProof_iff c r p, ne_eq, List.filter_eq_nil_iff]
     simp
-  have hp := hne .proved (Or.inl rfl)
-  have hr := hne .refuted (Or.inr rfl)
-  have hcond : (((obligationRow c r p).attempts.filter (·.verdict == .proved)).isEmpty ||
+  have hr : (obligationRow c r p).attempts.filter (·.verdict == .refuted) ≠ [] ↔
+      propositionPrecheck c r p = none ∧ HasVerdict c r p .refuted := by
+    rw [← attempt_decisive_iff c r p .refuted (Or.inr rfl), ne_eq, List.filter_eq_nil_iff]
+    simp
+  have hcond : (((obligationRow c r p).attempts.filter (·.observation.checkedProof)).isEmpty ||
       ((obligationRow c r p).attempts.filter (·.verdict == .refuted)).isEmpty) = true ↔
       ¬ HasConflict c r p := by
     rw [Bool.or_eq_true, List.isEmpty_iff, List.isEmpty_iff]
     unfold HasConflict
     constructor
     · rintro (h | h) ⟨hg, h1, h2⟩
-      · exact hp.2 ⟨hg, h1⟩ h
+      · exact hp.2 h1 h
       · exact hr.2 ⟨hg, h2⟩ h
     · intro hn
-      by_cases h1 : (obligationRow c r p).attempts.filter (·.verdict == .proved) = []
+      by_cases h1 : (obligationRow c r p).attempts.filter (·.observation.checkedProof) = []
       · exact Or.inl h1
       · by_cases h2 : (obligationRow c r p).attempts.filter (·.verdict == .refuted) = []
         · exact Or.inr h2
-        · exact absurd ⟨(hp.1 h1).1, (hp.1 h1).2, (hr.1 h2).2⟩ hn
+        · exact absurd ⟨(hr.1 h2).1, hp.1 h1, (hr.1 h2).2⟩ hn
   unfold ObligationRow.conflict
-  by_cases hb : (((obligationRow c r p).attempts.filter (·.verdict == .proved)).isEmpty ||
+  by_cases hb : (((obligationRow c r p).attempts.filter (·.observation.checkedProof)).isEmpty ||
       ((obligationRow c r p).attempts.filter (·.verdict == .refuted)).isEmpty) = true
   · simp only [hb, ↓reduceIte]
     have hn := hcond.1 hb
     exact ⟨⟨fun h => absurd h hn, fun ⟨d, hd⟩ => by cases hd⟩, fun d hd => by cases hd⟩
   · simp only [hb]
     have hc : HasConflict c r p := Classical.not_not.1 fun hn => hb (hcond.2 hn)
-    have h1 := hp.2 ⟨hc.1, hc.2.1⟩
+    have h1 := hp.2 hc.2.1
     have h2 := hr.2 ⟨hc.1, hc.2.2⟩
     refine ⟨⟨fun _ => ⟨_, rfl⟩, fun _ => hc⟩, fun d hd => ?_⟩
     cases hd
@@ -1126,131 +1211,346 @@ theorem unmatched_nil_iff (r : Request) : unmatchedEvidence r = [] ↔ EvidenceM
     obtain ⟨p, hp, hk⟩ := h e he
     simpa using ⟨p, hp, hk⟩
 
+/-! ### Evidence that was not used: declared for another goal -/
+
+/-- 意味: 証拠が検査に使われなかった理由。証拠が申告する証明目標が、現在の仕様と実装の版から今回
+生成した証明目標と違うとき、その違い方を表す。
+
+例: 一つ前の実装の版について作られた証明は「別の実装の版」。 -/
+inductive UnusedReason where
+  /-- 意味: 証拠が申告する証明目標が、検証している実装の版とは別の実装の版についてのものである。 -/
+  | otherImplementation
+  /-- 意味: 証拠が申告する証明目標が、実装の版は同じだが、今回生成した証明目標と違う（命題の文、
+  保証の種類、対象テーブル、前提のどれかが違う）。 -/
+  | otherGoal
+  deriving DecidableEq, Repr
+
+/-- 意味: 証拠 `e` が申告する証明目標が、命題 `p` について現在の仕様 `s` と実装の版 `v` から今回
+生成した証明目標と違うかどうかを調べ、違うならその理由を返す。証明は、証明が使った前提について
+生成した目標と比べる。反例は、明示された前提について生成した目標と比べる。時間切れなどの申告は
+証明目標を使わないので、ここでは「違わない」（結果なし）とする。違う証拠は、現在の実装についての
+証明や反例としては使われない（`unused_error`）。
+
+例: 実装の版 v11 の証明目標を申告した証明を、実装の版 v12 の検証に添えると「別の実装の版」。 -/
+def declaredGoalMismatch (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec)
+    (e : ProofEvidence) : Option UnusedReason :=
+  match e.artifact with
+  | .proof _ used =>
+    if e.goal = genGoal s v p used then none
+    else if e.goal.impl = v then some .otherGoal else some .otherImplementation
+  | .counterexample _ =>
+    if e.goal = genGoal s v p (s.statedFor p) then none
+    else if e.goal.impl = v then some .otherGoal else some .otherImplementation
+  | _ => none
+
+/-- **申告する証明目標が今回生成した証明目標と違う証拠の判定は「エラー」である。** そのような証拠は、
+別の実装の版についてのものであっても、現在の実装についての証明（証明済み）にも、反例（反証）にも、
+証拠の矛盾を作る「検査と監査を通った証明」にもならない。検査器の答えにも、充足可能性の証人にも
+依らない。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `s` — 検証する現在の仕様の識別情報。例: sales_daily の現在の仕様
+* `v` — 検証する実装の版。例: 実装の版 v12
+* `p` — 要件の命題 1 つ。例: 「売上金額は負にならない」という命題
+* `e` — その命題についての証拠 1 件。例: 実装の版 v11 の証明目標を申告した証明
+* `x` — 使われなかった理由。例: 「別の実装の版」 -/
+theorem unused_error (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec)
+    (e : ProofEvidence) (x : UnusedReason) (h : declaredGoalMismatch s v p e = some x) :
+    evidenceVerdict c s v p e = .error ∧ checkedProof c s v p e = false := by
+  unfold declaredGoalMismatch at h
+  unfold evidenceVerdict checkedProof
+  cases ha : e.artifact with
+  | proof prf used =>
+    rw [ha] at h
+    by_cases hg : e.goal = genGoal s v p used
+    · simp [hg] at h
+    · simp [observeWith, hg, classify, Observation.checkedProof]
+  | counterexample w =>
+    rw [ha] at h
+    by_cases hg : e.goal = genGoal s v p (s.statedFor p)
+    · simp [hg] at h
+    · simp [observeWith, hg, classify, Observation.checkedProof]
+  | timeout | exhausted | unsupported | toolFailure => rw [ha] at h; cases h
+
+/-- 意味: 検証報告書の中で、検査に使われなかった証拠一件を表す行。仕様の命題に対応するが、申告
+する証明目標が、現在の仕様と実装の版から今回生成した証明目標と違う証拠である。どの命題のものか、
+使われなかった理由、申告された証明目標、来歴、証拠そのものを持つ。このような証拠は命題の結果を
+変えず、検証の成立も妨げない。命題の行にも判定「エラー」の証拠として現れる。
+
+例: 要件 REQ-SALES-01 の事後条件に対する、実装の版 v11 の証明目標を申告した証明一件（理由: 別の
+実装の版）。 -/
+structure UnusedEvidence where
+  /-- 意味: この証拠が対応する命題の識別（要件 ID と保証の種類の組）。 -/
+  key : String × ObligationKind
+  /-- 意味: 使われなかった理由（別の実装の版、または別の証明目標）。 -/
+  reason : UnusedReason
+  /-- 意味: この証拠が申告している証明目標。どの実装の版・どの文・どの前提についての証拠かが
+  分かる。 -/
+  declared : Goal
+  /-- 意味: この証拠の来歴。どのツールの版と、どの仕様の本文に対して作られた証拠かの記録。 -/
+  binding : EvidenceBinding
+  /-- 意味: この証拠の来歴が、今回の実行のものと一致するかどうか。 -/
+  provenanceCurrent : Bool
+  /-- 意味: 提出された証拠そのもの（証明や反例などの成果物）。 -/
+  artifact : Artifact
+  deriving DecidableEq, Repr
+
+/-- 意味: 依頼に添えられた証拠のうち、仕様の命題に対応するが、申告する証明目標が今回生成した証明
+目標と違うために使われなかったものの一覧。命題の順、提出された順に並ぶ。
+
+例: 仕様の命題 REQ-SALES-01 の事後条件に、実装の版 v12 についての証明と、実装の版 v11 についての
+証明が添えられていれば、後者の一件。 -/
+def unusedEvidence (r : Request) : List UnusedEvidence :=
+  r.spec.propositions.flatMap fun p =>
+    (attemptsOf r p).filterMap fun e =>
+      (declaredGoalMismatch r.spec r.impl.version p e).map fun x =>
+        ⟨p.key, x, e.goal, e.binding, e.binding == genBinding r.spec r.impl, e.artifact⟩
+
+/-- **使われなかった証拠として並ぶのは、仕様の命題に対応し、申告する証明目標が今回生成した証明
+目標と違う証拠だけである。** その証拠の判定は「エラー」であり、現在の実装についての証明としても
+反例としても数えられていない。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `u` — 使われなかった証拠として並んだ行の一つ。例: 実装の版 v11 の証明目標を申告した証明の行
+* `p` — その証拠が対応する仕様の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その行のもとになった、依頼に添えられた証拠。例: 実装の版 v11 の証明目標を申告した証明 -/
+theorem unused_sound (c : Checkers) (r : Request) (u : UnusedEvidence)
+    (hu : u ∈ unusedEvidence r) :
+    ∃ p ∈ r.spec.propositions, ∃ e ∈ r.evidence, e.key = p.key ∧ u.key = p.key ∧
+      u.artifact = e.artifact ∧ u.declared = e.goal ∧ u.binding = e.binding ∧
+      declaredGoalMismatch r.spec r.impl.version p e = some u.reason ∧
+      evidenceVerdict c r.spec r.impl.version p e = .error ∧
+      checkedProof c r.spec r.impl.version p e = false := by
+  simp only [unusedEvidence, List.mem_flatMap, List.mem_filterMap, Option.map_eq_some_iff] at hu
+  obtain ⟨p, hp, e, he, x, hx, rfl⟩ := hu
+  obtain ⟨hev, hk⟩ := List.mem_filter.1 he
+  exact ⟨p, hp, e, hev, by simpa using hk, rfl, rfl, rfl, rfl, hx,
+    unused_error c r.spec r.impl.version p e x hx⟩
+
+/-- **申告する証明目標が今回生成した証明目標と違う証拠は、使われなかった証拠の一覧に、理由と
+ともに並ぶ。**
+
+変数:
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 仕様の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — 依頼に添えられた、その命題への証拠。例: 実装の版 v11 の証明目標を申告した証明
+* `x` — 使われなかった理由。例: 「別の実装の版」
+* `u` — 一覧に並ぶ行。例: その証明の行 -/
+theorem unused_listed (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositions)
+    (e : ProofEvidence) (he : e ∈ r.evidence) (hk : e.key = p.key) (x : UnusedReason)
+    (hx : declaredGoalMismatch r.spec r.impl.version p e = some x) :
+    ∃ u ∈ unusedEvidence r, u.key = e.key ∧ u.reason = x ∧ u.artifact = e.artifact ∧
+      u.declared = e.goal ∧ u.binding = e.binding := by
+  refine ⟨⟨p.key, x, e.goal, e.binding, e.binding == genBinding r.spec r.impl, e.artifact⟩, ?_,
+    hk.symm, rfl, rfl, rfl, rfl⟩
+  simp only [unusedEvidence, List.mem_flatMap, List.mem_filterMap, Option.map_eq_some_iff]
+  exact ⟨p, hp, e, List.mem_filter.2 ⟨he, by simpa using hk⟩, x, hx, rfl⟩
+
 /-! ## Support: the nodes of the closure -/
 
 inductive NodeSupport where
-  /-- 意味: このノードの SQL は形式化の範囲内にある（解決でき、順序に依存せず、呼び出す関数は
-  すべて登録簿に使える項目がある）。 -/
+  /-- 意味: このノードの定義は形式化の範囲内にある（解決でき、更新方式に意味が定められており、
+  どのクエリも順序に依存せず、呼び出す関数はすべて登録簿に使える項目がある）。 -/
   | supported
-  /-- The compiled SQL of the node does not resolve.
+  /-- The compiled definition of the node does not resolve.
 
-  意味: このノードのコンパイル済み SQL を解決できない（構文や参照を解釈できない）ため、範囲外。 -/
+  意味: このノードのコンパイル済みの定義を解決できない（構文や参照を解釈できない）ため、範囲外。 -/
   | unresolved
   /-- ORDER BY or LIMIT: no formal semantics.
 
-  意味: このノードの SQL が ORDER BY や LIMIT のように行の順序に依存し、形式的な意味を
-  与えられないため、範囲外。 -/
+  意味: このノードのクエリ（作成のクエリまたは増分クエリ）が ORDER BY や LIMIT のように行の
+  順序に依存し、形式的な意味を与えられないため、範囲外。 -/
   | orderDependent
   /-- The calls — function, `SAFE.` flag and resolved signature — without a usable
   registry entry.
 
-  意味: このノードの SQL が、関数の登録簿に使える項目のない関数呼び出しを含むため、範囲外。
+  意味: このノードのクエリが、関数の登録簿に使える項目のない関数呼び出しを含むため、範囲外。
   該当する呼び出し（関数と、解決された引数・戻り値の型）の一覧 `calls` を持つ。
   例: 登録簿に項目のない `REGEXP_EXTRACT(STRING, STRING)` の呼び出し。 -/
   | unsupportedCalls (calls : List (FnRef × Signature))
+  /-- The update method of the incremental node has no formal meaning; `method` is the
+  name the artifact gives it.
+
+  意味: この増分更新のノードの更新方式に意味が定められていない（追加、キーによる更新と追加の
+  どちらでもない）ため、範囲外。成果物に書かれている方式の名前 `method` を持つ。
+  例: `insert_overwrite`。 -/
+  | unsupportedUpdate (method : String)
   deriving DecidableEq, Repr
 
-/-- 意味: パイプラインのノード一つ（コンパイル済み SQL）が形式化の範囲内かどうか、範囲外なら
-その理由を決める関数。SQL を解決できなければ「未解決」、行の順序に依存すれば「順序依存」、
-登録簿に使える項目のない関数呼び出しがあればその一覧、どれでもなければ「対応」。
+/-- 意味: パイプラインのノード一つ（コンパイル済みの定義）が形式化の範囲内かどうか、範囲外なら
+その理由を決める関数。定義を解決できなければ「未解決」、更新方式に意味が定められていなければ
+その方式の名前、どれかのクエリが行の順序に依存すれば「順序依存」、登録簿に使える項目のない
+関数呼び出しがあればその一覧、どれでもなければ「対応」。
 
-例: `SELECT ... ORDER BY amount LIMIT 10` を含むノードは「順序依存」。 -/
+例: `SELECT ... ORDER BY amount LIMIT 10` を含むノードは「順序依存」。更新方式が
+`insert_overwrite` の増分更新のノードは「更新方式が対応範囲外（insert_overwrite）」。 -/
 def nodeSupport (c : Checkers) (sql : Digest) : NodeSupport :=
   match c.resolve sql with
   | none => .unresolved
-  | some q =>
-    if q.OrderFree then
-      match q.calls.filter fun x => (c.registry.entry x.1 x.2).isNone with
-      | [] => .supported
-      | x :: xs => .unsupportedCalls (x :: xs)
-    else .orderDependent
+  | some P =>
+    match P.unsupportedMethod with
+    | some name => .unsupportedUpdate name
+    | none =>
+      if ∀ q ∈ P.queries, q.OrderFree then
+        match (P.queries.flatMap (·.calls)).filter fun x => (c.registry.entry x.1 x.2).isNone with
+        | [] => .supported
+        | x :: xs => .unsupportedCalls (x :: xs)
+      else .orderDependent
+
+/-- A node definition lowers exactly if every one of its queries does. -/
+theorem lowerP_isSome_iff (g : Registry) (P : NodeProgram Query) :
+    (lowerP g P).isSome = true ↔ ∀ q ∈ P.queries, (lowerQ g q).isSome = true := by
+  constructor
+  · intro h q hq
+    obtain ⟨P', hP'⟩ := Option.isSome_iff_exists.1 h
+    obtain ⟨p, hp⟩ := NodeProgram.mapM_queries hP' q hq
+    simp [hp]
+  · intro h
+    cases hl : lowerP g P with
+    | some _ => rfl
+    | none =>
+      obtain ⟨q, hq, hn⟩ := NodeProgram.mapM_none hl
+      have := h q hq
+      rw [hn] at this
+      cases this
 
 /-- **The classification is total and exact**: a node is reported as supported exactly
-when its SQL resolves and lowers.
+when its definition resolves, its update method has a formal meaning, and every one of
+its queries lowers.
 
 変数:
 * `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
-* `sql` — ノードのコンパイル済み SQL を指す識別子（ダイジェスト）。例: ノード stg_orders の SQL のダイジェスト
-* `q` — その SQL を解決して得られた問い合わせ。例: `SELECT order_id, amount FROM raw_orders` を解釈した結果
+* `sql` — ノードのコンパイル済みの定義を指す識別子（ダイジェスト）。例: ノード stg_orders の定義のダイジェスト
+* `P` — その定義を解決して得られたノードの定義。例: `SELECT order_id, amount FROM raw_orders` を解釈したクエリだけを持つ定義
 -/
 theorem nodeSupport_supported_iff (c : Checkers) (sql : Digest) :
     nodeSupport c sql = .supported ↔
-      ∃ q, c.resolve sql = some q ∧ (lowerQ c.registry q).isSome = true := by
+      ∃ P, c.resolve sql = some P ∧ P.methodSupported = true ∧
+        (lowerP c.registry P).isSome = true := by
   unfold nodeSupport
   cases hq : c.resolve sql with
   | none => simp
-  | some q =>
-    simp only [Option.some.injEq, exists_eq_left', lowerQ_isSome_iff]
-    by_cases hof : q.OrderFree
-    · simp only [hof, ↓reduceIte, true_and]
-      cases hf : q.calls.filter fun x => (c.registry.entry x.1 x.2).isNone with
-      | nil =>
-        simp only [true_iff]
-        intro x hx
-        have hx' := List.filter_eq_nil_iff.1 hf x hx
-        cases he : c.registry.entry x.1 x.2 with
-        | none => simp [he] at hx'
-        | some _ => rfl
-      | cons y ys =>
+  | some P =>
+    simp only [Option.some.injEq, exists_eq_left', lowerP_isSome_iff, lowerQ_isSome_iff,
+      NodeProgram.methodSupported]
+    cases hm : P.unsupportedMethod with
+    | some name => simp
+    | none =>
+      simp only [Option.isNone_none, true_and]
+      by_cases hof : ∀ q ∈ P.queries, q.OrderFree
+      · rw [ite_eq_left hof]
+        cases hf : (P.queries.flatMap (·.calls)).filter
+            fun x => (c.registry.entry x.1 x.2).isNone with
+        | nil =>
+          simp only [true_iff]
+          intro q hq'
+          refine ⟨hof q hq', fun x hx => ?_⟩
+          have hx' := List.filter_eq_nil_iff.1 hf x (List.mem_flatMap.2 ⟨q, hq', hx⟩)
+          cases he : c.registry.entry x.1 x.2 with
+          | none => simp [he] at hx'
+          | some _ => rfl
+        | cons y ys =>
+          simp only [reduceCtorEq, false_iff]
+          intro hall
+          have hy : y ∈ (P.queries.flatMap (·.calls)).filter
+              fun x => (c.registry.entry x.1 x.2).isNone := by
+            rw [hf]; exact List.mem_cons_self
+          obtain ⟨hy1, hy2⟩ := List.mem_filter.1 hy
+          obtain ⟨q, hq', hyq⟩ := List.mem_flatMap.1 hy1
+          rw [Option.isNone_iff_eq_none] at hy2
+          have := (hall q hq').2 y hyq
+          rw [hy2] at this
+          cases this
+      · rw [ite_eq_right hof]
         simp only [reduceCtorEq, false_iff]
-        intro hall
-        have hy : y ∈ q.calls.filter fun x => (c.registry.entry x.1 x.2).isNone := by
-          rw [hf]; exact List.mem_cons_self
-        obtain ⟨hy1, hy2⟩ := List.mem_filter.1 hy
-        rw [Option.isNone_iff_eq_none] at hy2
-        have := hall y hy1
-        rw [hy2] at this
-        cases this
-    · simp [hof]
+        exact fun hall => hof fun q hq' => (hall q hq').1
 
-/-- The calls reported for a node are exactly its calls without a usable entry.
+/-- The calls reported for a node are exactly the calls of its queries without a usable
+entry.
 
 変数:
 * `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
-* `sql` — ノードのコンパイル済み SQL を指す識別子（ダイジェスト）。例: ノード stg_orders の SQL のダイジェスト
+* `sql` — ノードのコンパイル済みの定義を指す識別子（ダイジェスト）。例: ノード stg_orders の定義のダイジェスト
 * `calls` — そのノードについて「対応していない呼び出し」として報告された一覧。例: `REGEXP_EXTRACT(STRING, STRING)` の呼び出し一件
-* `q` — その SQL を解決して得られた問い合わせ。例: `SELECT REGEXP_EXTRACT(code, '[0-9]+') FROM raw_orders` を解釈した結果
+* `P` — その定義を解決して得られたノードの定義。例: `SELECT REGEXP_EXTRACT(code, '[0-9]+') FROM raw_orders` を解釈したクエリを持つ定義
+* `q` — そのノードの定義に含まれるクエリ（作成のクエリまたは増分クエリ）。例: その作成のクエリ
 * `x` — 任意の関数呼び出し（関数と、解決された引数・戻り値の型の組）。例: `REGEXP_EXTRACT(STRING, STRING)`
 -/
 theorem mem_unsupportedCalls (c : Checkers) (sql : Digest) (calls : List (FnRef × Signature))
     (h : nodeSupport c sql = .unsupportedCalls calls) :
-    ∃ q, c.resolve sql = some q ∧ q.OrderFree ∧
-      ∀ x, x ∈ calls ↔ x ∈ q.calls ∧ c.registry.entry x.1 x.2 = none := by
+    ∃ P, c.resolve sql = some P ∧ P.methodSupported = true ∧ (∀ q ∈ P.queries, q.OrderFree) ∧
+      ∀ x, x ∈ calls ↔ (∃ q ∈ P.queries, x ∈ q.calls) ∧ c.registry.entry x.1 x.2 = none := by
   unfold nodeSupport at h
   cases hq : c.resolve sql with
   | none => simp [hq] at h
-  | some q =>
+  | some P =>
     simp only [hq] at h
-    by_cases hof : q.OrderFree
-    · simp only [hof, ↓reduceIte] at h
-      cases hf : q.calls.filter fun x => (c.registry.entry x.1 x.2).isNone with
-      | nil => simp [hf] at h
-      | cons y ys =>
-        simp only [hf, NodeSupport.unsupportedCalls.injEq] at h
-        refine ⟨q, rfl, hof, fun x => ?_⟩
-        rw [← h, ← hf, List.mem_filter, Option.isNone_iff_eq_none]
-    · simp [hof] at h
+    cases hm : P.unsupportedMethod with
+    | some name => simp [hm] at h
+    | none =>
+      simp only [hm] at h
+      by_cases hof : ∀ q ∈ P.queries, q.OrderFree
+      · rw [ite_eq_left hof] at h
+        cases hf : (P.queries.flatMap (·.calls)).filter
+            fun x => (c.registry.entry x.1 x.2).isNone with
+        | nil => simp [hf] at h
+        | cons y ys =>
+          simp only [hf, NodeSupport.unsupportedCalls.injEq] at h
+          refine ⟨P, rfl, by simp [NodeProgram.methodSupported, hm], hof, fun x => ?_⟩
+          rw [← h, ← hf, List.mem_filter, Option.isNone_iff_eq_none, List.mem_flatMap]
+      · rw [ite_eq_right hof] at h
+        cases h
 
 theorem nodeSupport_unresolved_iff (c : Checkers) (sql : Digest) :
     nodeSupport c sql = .unresolved ↔ c.resolve sql = none := by
   unfold nodeSupport
   cases c.resolve sql with
   | none => simp
-  | some q =>
+  | some P =>
     simp only [reduceCtorEq, iff_false]
     split
-    · split <;> simp
     · simp
+    · split
+      · split <;> simp
+      · simp
 
-/-- 意味: 検証報告書の中で、パイプラインのノード一つを表す行。ノードの名前、コンパイル済み SQL
-の識別子、形式化の範囲内かどうか（範囲外ならその理由）を持つ。
+/-- A node is reported with an unsupported update method exactly when its definition
+resolves and its update method has no formal meaning; the name is the one the artifact
+gives.
+
+変数:
+* `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
+* `sql` — ノードのコンパイル済みの定義を指す識別子（ダイジェスト）。例: ノード sales_daily の定義のダイジェスト
+* `name` — 成果物に書かれている更新方式の名前。例: "insert_overwrite"
+* `P` — その定義を解決して得られたノードの定義。例: 更新方式が `insert_overwrite` の増分更新のノードの定義 -/
+theorem nodeSupport_unsupportedUpdate_iff (c : Checkers) (sql : Digest) (name : String) :
+    nodeSupport c sql = .unsupportedUpdate name ↔
+      ∃ P, c.resolve sql = some P ∧ P.unsupportedMethod = some name := by
+  unfold nodeSupport
+  cases c.resolve sql with
+  | none => simp
+  | some P =>
+    simp only [Option.some.injEq, exists_eq_left']
+    cases hm : P.unsupportedMethod with
+    | some name' => simp
+    | none =>
+      simp only [reduceCtorEq, iff_false]
+      split
+      · split <;> simp
+      · simp
+
+/-- 意味: 検証報告書の中で、パイプラインのノード一つを表す行。ノードの名前、コンパイル済みの
+定義の識別子、形式化の範囲内かどうか（範囲外ならその理由）を持つ。
 
 例: ノード `stg_orders` が ORDER BY を含むため「順序依存」と報告される行。 -/
 structure NodeRow where
   name : String
   sql : Digest
   /-- 意味: このノードが形式化の範囲内かどうか。範囲外なら、未解決・順序依存・対応していない
-  関数呼び出しのどれが理由か。 -/
+  関数呼び出し・意味の定められていない更新方式のどれが理由か。 -/
   support : NodeSupport
   deriving DecidableEq, Repr
 
@@ -1261,7 +1561,7 @@ structure NodeRow where
 def nodeRows (c : Checkers) (v : VersionIdentity) : List NodeRow :=
   v.closure.map fun nd => ⟨nd.1, nd.2, nodeSupport c nd.2⟩
 
-theorem pipelineNodes_cons (resolve : Digest → Option Query) (nd : String × Digest)
+theorem pipelineNodes_cons {α : Type} (resolve : Digest → Option α) (nd : String × Digest)
     (cl : List (String × Digest)) :
     pipelineNodes resolve (nd :: cl) =
       match resolve nd.2, pipelineNodes resolve cl with
@@ -1274,7 +1574,7 @@ theorem pipelineNodes_cons (resolve : Digest → Option Query) (nd : String × D
   | some q =>
     cases List.mapM (fun nd : String × Digest => (resolve nd.2).map fun q => (nd.1, q)) cl <;> rfl
 
-theorem pipelineNodes_none (resolve : Digest → Option Query) :
+theorem pipelineNodes_none {α : Type} (resolve : Digest → Option α) :
     ∀ cl : List (String × Digest), pipelineNodes resolve cl = none →
       ∃ nd ∈ cl, resolve nd.2 = none
   | [], h => by simp [pipelineNodes] at h
@@ -1289,8 +1589,8 @@ theorem pipelineNodes_none (resolve : Digest → Option Query) :
         exact ⟨x, List.mem_cons_of_mem _ hx, hxn⟩
       | some ns => simp [hq, hr] at h
 
-theorem pipelineNodes_some (resolve : Digest → Option Query) :
-    ∀ (cl : List (String × Digest)) (ns : List (String × Query)),
+theorem pipelineNodes_some {α : Type} (resolve : Digest → Option α) :
+    ∀ (cl : List (String × Digest)) (ns : List (String × α)),
       pipelineNodes resolve cl = some ns →
       (∀ nd ∈ cl, ∃ q, resolve nd.2 = some q ∧ (nd.1, q) ∈ ns) ∧
       (∀ nq ∈ ns, ∃ nd ∈ cl, nd.1 = nq.1 ∧ resolve nd.2 = some nq.2)
@@ -1319,11 +1619,12 @@ theorem pipelineNodes_some (resolve : Digest → Option Query) :
           · obtain ⟨x, hx, hx1, hx2⟩ := h2 nq hnq
             exact ⟨x, List.mem_cons_of_mem _ hx, hx1, hx2⟩
 
-theorem lowerDag_none (g : Registry) : ∀ ns : List (String × Query), lowerDag g ns = none →
-    ∃ nq ∈ ns, lowerQ g nq.2 = none
+theorem lowerDag_none (g : Registry) :
+    ∀ ns : List (String × NodeProgram Query), lowerDag g ns = none →
+      ∃ np ∈ ns, lowerP g np.2 = none
   | [], h => by simp [lowerDag] at h
   | (n, q) :: rest, h => by
-    cases hq : lowerQ g q with
+    cases hq : lowerP g q with
     | none => exact ⟨(n, q), List.mem_cons_self, hq⟩
     | some p =>
       cases hr : lowerDag g rest with
@@ -1336,64 +1637,92 @@ theorem lowerDag_none (g : Registry) : ∀ ns : List (String × Query), lowerDag
 
 変数:
 * `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
-* `v` — 実装の版（コンパイル済み成果物と、最終テーブルが依存する全ノードの SQL を特定するもの）。例: sales_daily の実装の版 v12
+* `v` — 実装の版（コンパイル済み成果物と、最終テーブルが依存する全ノードの定義を特定するもの）。例: sales_daily の実装の版 v12
 * `row` — その版について報告されるノードの行の任意の一つ。例: ノード stg_orders の行
 -/
 theorem closure_supported_nodes (c : Checkers) (v : VersionIdentity)
     (h : closureStatus c v = .supported) : ∀ row ∈ nodeRows c v, row.support = .supported := by
-  obtain ⟨ns, plans, _, hns, hlow, _⟩ := (closureStatus_supported_iff c v).1 h
+  obtain ⟨ns, plans, _, hns, hlow, _, hms⟩ := (closureStatus_supported_iff c v).1 h
   intro row hrow
   obtain ⟨nd, hnd, rfl⟩ := List.mem_map.1 hrow
-  obtain ⟨q, hq, hm⟩ := (pipelineNodes_some c.resolve v.closure ns hns).1 nd hnd
-  obtain ⟨p, hp⟩ := lowerDag_mem hlow (nd.1, q) hm
-  exact (nodeSupport_supported_iff c nd.2).2 ⟨q, hq, by simp [hp]⟩
+  obtain ⟨P, hq, hm⟩ := (pipelineNodes_some c.resolve v.closure ns hns).1 nd hnd
+  refine (nodeSupport_supported_iff c nd.2).2 ⟨P, hq, hms _ hm, ?_⟩
+  refine (lowerP_isSome_iff _ _).2 fun q hq' => ?_
+  obtain ⟨p, hp⟩ := lowerDag_mem hlow (nd.1, P) hm q hq'
+  simp [hp]
 
 /-- **An unsupported closure is located**: if the closure does not resolve, a node is
 reported as unresolved; if it does not lower, a node is reported as order dependent or
-with the calls that have no usable entry.
+with the calls that have no usable entry; if an update method has no formal meaning, a
+node is reported with the name of that method.
 
 変数:
 * `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
-* `v` — 実装の版（コンパイル済み成果物と、最終テーブルが依存する全ノードの SQL を特定するもの）。例: sales_daily の実装の版 v12
+* `v` — 実装の版（コンパイル済み成果物と、最終テーブルが依存する全ノードの定義を特定するもの）。例: sales_daily の実装の版 v12
 * `row` — 「未解決」と報告されるノードの行。例: SQL を解釈できなかったノード stg_orders の行
 * `row#2` — 「順序依存」または「対応していない呼び出しあり」と報告されるノードの行。例: ORDER BY を含むノード top_customers の行
 * `calls` — そのノードについて報告される、対応していない関数呼び出しの一覧。例: `REGEXP_EXTRACT(STRING, STRING)` の呼び出し一件
+* `row#3` — 「更新方式が対応範囲外」と報告されるノードの行。例: 更新方式が `insert_overwrite` の増分更新のノード sales_daily の行
+* `name` — そのノードについて報告される、成果物に書かれた更新方式の名前。例: "insert_overwrite"
 -/
 theorem closure_unsupported_located (c : Checkers) (v : VersionIdentity) :
     (closureStatus c v = .unresolved → ∃ row ∈ nodeRows c v, row.support = .unresolved) ∧
     (closureStatus c v = .notLowerable →
       ∃ row ∈ nodeRows c v, row.support = .orderDependent ∨
-        ∃ calls, row.support = .unsupportedCalls calls) := by
+        ∃ calls, row.support = .unsupportedCalls calls) ∧
+    (closureStatus c v = .unsupportedUpdate →
+      ∃ row ∈ nodeRows c v, ∃ name, row.support = .unsupportedUpdate name) := by
   unfold closureStatus
   cases hns : pipelineNodes c.resolve v.closure with
   | none =>
-    refine ⟨fun _ => ?_, fun h => by cases h⟩
+    refine ⟨fun _ => ?_, fun h => (by cases h), fun h => (by cases h)⟩
     obtain ⟨nd, hnd, hq⟩ := pipelineNodes_none c.resolve v.closure hns
     exact ⟨⟨nd.1, nd.2, nodeSupport c nd.2⟩, List.mem_map.2 ⟨nd, hnd, rfl⟩,
       by simp [nodeSupport, hq]⟩
   | some ns =>
-    cases hl : lowerDag c.registry ns with
-    | some plans =>
-      cases ht : typeDag c.registry (c.catalog v.compiledArtifact) ns <;> simp [hl, ht]
-    | none =>
-      refine ⟨fun h => by simp [hl] at h, fun _ => ?_⟩
-      obtain ⟨nq, hnq, hlq⟩ := lowerDag_none c.registry ns hl
-      obtain ⟨nd, hnd, _, hq⟩ := (pipelineNodes_some c.resolve v.closure ns hns).2 nq hnq
-      refine ⟨⟨nd.1, nd.2, nodeSupport c nd.2⟩, List.mem_map.2 ⟨nd, hnd, rfl⟩, ?_⟩
-      have hnot : nodeSupport c nd.2 ≠ .supported := by
-        intro hsup
-        obtain ⟨q, hq', hsome⟩ := (nodeSupport_supported_iff c nd.2).1 hsup
-        rw [hq] at hq'
-        cases hq'
-        rw [hlq] at hsome
-        cases hsome
-      cases hsup : nodeSupport c nd.2 with
-      | supported => exact absurd hsup hnot
-      | unresolved =>
-        rw [(nodeSupport_unresolved_iff c nd.2).1 hsup] at hq
-        cases hq
-      | orderDependent => exact Or.inl rfl
-      | unsupportedCalls calls => exact Or.inr ⟨calls, rfl⟩
+    by_cases hm : ns.all (fun np => np.2.methodSupported) = false
+    · refine ⟨fun h => (by simp [hm] at h), fun h => (by simp [hm] at h), fun _ => ?_⟩
+      have hex : ∃ np ∈ ns, np.2.methodSupported = false := by
+        have := List.all_eq_false.1 hm
+        obtain ⟨np, hnp, hf⟩ := this
+        exact ⟨np, hnp, by simpa using hf⟩
+      obtain ⟨np, hnp, hf⟩ := hex
+      obtain ⟨nd, hnd, _, hq⟩ := (pipelineNodes_some c.resolve v.closure ns hns).2 np hnp
+      cases hu : np.2.unsupportedMethod with
+      | none => simp [NodeProgram.methodSupported, hu] at hf
+      | some name =>
+        exact ⟨⟨nd.1, nd.2, nodeSupport c nd.2⟩, List.mem_map.2 ⟨nd, hnd, rfl⟩, name,
+          (nodeSupport_unsupportedUpdate_iff c nd.2 name).2 ⟨np.2, hq, hu⟩⟩
+    · have hm' : ns.all (fun np => np.2.methodSupported) = true := by simpa using hm
+      have hall : ∀ np ∈ ns, np.2.methodSupported = true := List.all_eq_true.1 hm'
+      cases hl : lowerDag c.registry ns with
+      | some plans =>
+        cases ht : typeDag c.registry (c.catalog v.compiledArtifact) ns <;> simp [hm', hl, ht]
+      | none =>
+        refine ⟨fun h => (by simp [hm', hl] at h), fun _ => ?_, fun h => (by simp [hm', hl] at h)⟩
+        obtain ⟨np, hnp, hlq⟩ := lowerDag_none c.registry ns hl
+        obtain ⟨nd, hnd, _, hq⟩ := (pipelineNodes_some c.resolve v.closure ns hns).2 np hnp
+        refine ⟨⟨nd.1, nd.2, nodeSupport c nd.2⟩, List.mem_map.2 ⟨nd, hnd, rfl⟩, ?_⟩
+        have hnot : nodeSupport c nd.2 ≠ .supported := by
+          intro hsup
+          obtain ⟨P, hq', _, hsome⟩ := (nodeSupport_supported_iff c nd.2).1 hsup
+          rw [hq] at hq'
+          cases hq'
+          rw [hlq] at hsome
+          cases hsome
+        cases hsup : nodeSupport c nd.2 with
+        | supported => exact absurd hsup hnot
+        | unresolved =>
+          rw [(nodeSupport_unresolved_iff c nd.2).1 hsup] at hq
+          cases hq
+        | orderDependent => exact Or.inl rfl
+        | unsupportedCalls calls => exact Or.inr ⟨calls, rfl⟩
+        | unsupportedUpdate name =>
+          obtain ⟨P, hq', hu⟩ := (nodeSupport_unsupportedUpdate_iff c nd.2 name).1 hsup
+          rw [hq] at hq'
+          cases hq'
+          have := hall np hnp
+          simp [NodeProgram.methodSupported, hu] at this
 
 /-! ## The report of a requirement verification -/
 
@@ -1426,6 +1755,16 @@ structure Report where
   一件でもあれば、条件「証拠と命題の対応」が成り立たず、検証は成立しない。これらの証拠の来歴も、
   条件「来歴」の成否に入る。 -/
   unmatched : List UnmatchedEvidence
+  /-- Evidence that matches a proposition but declares another goal than the one generated
+  for the current specification and implementation (e.g. a proof about another
+  implementation version). It is shown with the reason; it is counted neither as a proof
+  nor as a counterexample of the current implementation (`unused_sound`), and it does not
+  keep the verification from being established (`unused_evidence_no_effect`).
+
+  意味: 依頼に添えられた証拠のうち、仕様の命題に対応するが、申告する証明目標が今回生成した証明
+  目標と違うために使われなかったものの一覧（別の実装の版についての証拠など）。理由とともに並べる。
+  現在の実装についての証明としても反例としても数えず、検証の成立も妨げない。 -/
+  unused : List UnusedEvidence
   /-- 意味: 形式モデル上の反例の一覧。証拠に矛盾のある命題（検査を通った証明もある命題）の
   反例は、ここには並ばず、矛盾の診断にだけ現れる。 -/
   refutations : List Review.Refutation
@@ -1466,6 +1805,7 @@ def mkReport (c : Checkers) (r : Request) : Report :=
     conditions := verifyConditions c r
     obligations := r.spec.propositions.map (obligationRow c r)
     unmatched := unmatchedEvidence r
+    unused := unusedEvidence r
     refutations := Review.refutations c r
     closure := closureStatus c r.impl.version
     nodes := nodeRows c r.impl.version
@@ -1500,12 +1840,23 @@ def Report.aspect (x : Report) (a : Aspect) : Bool :=
 def Report.failed (x : Report) : List VerifyCondition :=
   (x.conditions.filter fun k => !k.2).map (·.1)
 
+/-- The reason of the exit class: the first condition that fails, in the order of the
+report. `none` when the verification is established.
+
+意味: 報告書から読み取る、終了の大分類の理由。報告書の並び順で最初に成り立たない条件である。
+すべて成り立てば「なし」。終了の大分類はこの条件に付く分類である（`Report.exitClass_reason`）。
+「命題が 1 つ以上ある」（`nonempty`）なら、検証する形式命題が無いことが理由であり、「証拠と命題の
+対応」（`evidenceMatched`）なら、仕様のどの命題にも対応しない証拠が添えられていることが理由である。
+
+例: 命題が一つも無く証拠も無い仕様の検証の理由は「命題が 1 つ以上ある」。 -/
+def Report.exitReason (x : Report) : Option VerifyCondition := firstFailed x.conditions
+
 /-- The conflicts of the evidence, read off the rows of the report: per proposition with
 both an accepted proof and an accepted counterexample, the proposition and the conflicting
 pieces of evidence. Diagnostic information; neither side is preferred.
 
-意味: 報告書から読み取る、証拠の矛盾の診断の一覧。命題の行のうち、証拠に判定「証明済み」のものと
-「反証」のものの両方がある行それぞれについて、対象の命題と、食い違っている証拠を並べる。
+意味: 報告書から読み取る、証拠の矛盾の診断の一覧。命題の行のうち、証拠に、検査と監査を通り明示
+された前提だけを使う証明と、判定「反証」のものの両方がある行それぞれについて、対象の命題と、食い違っている証拠を並べる。
 報告書の行にある情報だけから決まり、別に保持する項目ではない。
 
 例: 命題 5 件のうち 1 件に証明と反例の両方が出されていれば、その 1 件の診断。 -/
@@ -1524,6 +1875,17 @@ otherwise the class of the first failed condition in the fixed order of the repo
 そのうえ、ある命題に検査を通った証明と確認済みの反例の両方があれば、分類は「処理エラー」。 -/
 def Report.exitClass (x : Report) : ExitClass :=
   exitClassOf VerifyCondition.exitClass x.conditions
+
+/-- **終了の大分類は、理由である条件に付く分類である。** 理由が無ければ「成功」。
+
+変数:
+* `x` — 要件検証の報告書。例: 条件「来歴」が不成立と並んだ報告書 -/
+theorem Report.exitClass_reason (x : Report) :
+    x.exitClass = match x.exitReason with
+      | none => ExitClass.success
+      | some k => k.exitClass := by
+  unfold Report.exitClass exitClassOf Report.exitReason
+  cases firstFailed x.conditions <;> rfl
 
 /-! ### The report agrees with the verification result -/
 
@@ -1885,8 +2247,8 @@ theorem Report.exitClass_failure_iff (x : Report) :
 
 /-- **証拠の矛盾は、すべて診断に並ぶ。** 仕様の命題について検査器の答えが矛盾しているなら
 （検査を通った証明と確認済みの反例の両方がある）、報告書の診断の一覧に、その命題の識別・文・明示
-された前提と、食い違っている証拠（判定が「証明済み」のものすべてと「反証」のものすべて。どちらも
-空でない）を持つ診断がある。逆に、診断の一覧にあるのは、そのような命題についての診断だけである。
+された前提と、食い違っている証拠（検査と監査を通り明示された前提だけを使う証明のすべてと、判定が
+「反証」のものすべて。どちらも空でない）を持つ診断がある。逆に、診断の一覧にあるのは、そのような命題についての診断だけである。
 どちらの証拠が正しいかは述べない。
 
 変数:
@@ -1898,7 +2260,7 @@ theorem conflict_reported (c : Checkers) (r : Request) :
     (∀ p ∈ r.spec.propositions, HasConflict c r p →
       ∃ d ∈ (mkReport c r).conflicts, d.key = p.key ∧ d.statement = p.statement ∧
         d.assumptions = r.spec.statedFor p ∧
-        d.proofs = (obligationRow c r p).attempts.filter (·.verdict == .proved) ∧
+        d.proofs = (obligationRow c r p).attempts.filter (·.observation.checkedProof) ∧
         d.counterexamples = (obligationRow c r p).attempts.filter (·.verdict == .refuted) ∧
         d.proofs ≠ [] ∧ d.counterexamples ≠ []) ∧
     ∀ d ∈ (mkReport c r).conflicts,
@@ -1963,7 +2325,9 @@ theorem inputConditions_iff (c : Checkers) (r : Request) :
     exact ⟨h1, h2, h3, h4, hm, h5, h6, h7, h8⟩
 
 /-- **報告書の終了の大分類が「処理エラー」（終了コード 5）になるのは、ある命題に検査を通った証明と
-確認済みの反例の両方が出されているとき、かつそのときに限る。** ほかの条件（来歴、証拠と命題の
+確認済みの反例の両方が出されているとき、かつそのときに限る。** 検査を通った証明とは、今回生成した
+証明目標について証明検査と監査を通り、明示された前提だけを使う証明であり、充足可能性の証人の
+有無は問わない（`checkedProof`）。 ほかの条件（来歴、証拠と命題の
 対応、ほかの命題の文の型など）が成り立つかどうかには依らない。検証の仕組みの技術的な異常であり、
 どちらの証拠も優先しない: その命題は証明済みにも反例ありにもならず（`rowReasons_conflicting_iff`）、
 食い違った証拠は診断に並ぶ（`conflict_reported`）。入力の不備や未証明の命題がほかにあっても、
@@ -2095,5 +2459,277 @@ theorem decided_consistent (c : Checkers) (r : Request) :
       (mkReport c r).conflicts = [] ∧ ∀ p ∈ r.spec.propositions, ¬ HasConflict c r p := by
   rw [conflicts_nil_iff, and_self, Ne, exit_failure_iff]
   simp
+
+/-! ### The owner's rules on conflicting evidence, empty specifications and unused evidence -/
+
+/-- **検査と監査を通り明示された前提だけを使う証明と、確認済みの反例が、同じ命題に両方出された
+検証は、「処理エラー」（終了コード 5）で終わる。** 証明に充足可能性の証人が添えられているか
+どうか、明示された前提の矛盾が示されているかどうかには依らない（仮定に現れない）。その命題は
+「証明済み」にも「反例あり」にもならず、結果は「未証明」、理由は「証拠の食い違い」だけで、食い違った
+証拠は診断に並ぶ。その命題の検査が形式化された意味論の中で行えることが前提である。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 仕様の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e₁` — 検査と監査を通り、明示された前提だけを使う証明を添えた証拠。例: 充足可能性の証人の無い証明
+* `e₂` — 確認済みの反例を添えた証拠。例: 負の売上金額の行ができる入力
+* `d` — 報告書の診断の一覧にある、その命題についての診断。例: 証明一件と反例一件を持つ診断 -/
+theorem checked_proof_counterexample_failure (c : Checkers) (r : Request) (p : PropSpec)
+    (hp : p ∈ r.spec.propositions) (hpre : propositionPrecheck c r p = none)
+    (e₁ : ProofEvidence) (h₁ : e₁ ∈ r.evidence) (hk₁ : e₁.key = p.key)
+    (hc₁ : checkedProof c r.spec r.impl.version p e₁ = true)
+    (e₂ : ProofEvidence) (h₂ : e₂ ∈ r.evidence) (hk₂ : e₂.key = p.key)
+    (hv₂ : evidenceVerdict c r.spec r.impl.version p e₂ = .refuted) :
+    (mkReport c r).exitClass = .failure ∧ rowResult c r p = .notProved ∧
+      rowReasons c r p = [.conflictingEvidence] ∧
+      ∃ d ∈ (mkReport c r).conflicts, d.key = p.key ∧ d.statement = p.statement := by
+  have hcp : HasCheckedProof c r p := ⟨e₁, h₁, hk₁, hc₁⟩
+  have hr : HasVerdict c r p .refuted := ⟨e₂, h₂, hk₂, hv₂⟩
+  have hcf : HasConflict c r p := ⟨hpre, hcp, hr⟩
+  obtain ⟨d, hd, hdk, hds, _⟩ := (conflict_reported c r).1 p hp hcf
+  refine ⟨(exit_failure_iff c r).2 ⟨p, hp, hcf⟩, ?_, ?_, d, hd, hdk, hds⟩
+  · unfold rowResult rowOutcome
+    by_cases hpv : HasVerdict c r p .proved <;> simp [hpre, hpv, hr, hcp]
+  · unfold rowReasons rowOutcome
+    by_cases hpv : HasVerdict c r p .proved <;> simp [hpre, hpv, hr, hcp]
+
+/-- **明示された前提の矛盾は、証拠の矛盾（終了コード 5）ではない。** どの命題にも確認済みの反例が
+出されていない検証は、検査を通った証明と、明示された前提の矛盾を示す証拠の両方が出されていても、
+「処理エラー」では終わらない。その命題は「証明済み」にならず（結果は「未証明」）、検証は成立
+しない。入力が使え、処理が対応範囲内にあれば、終了の大分類は「成立しない」（終了コード 1）である。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 前提の矛盾を示す証拠が出された、仕様の命題。例: 要件 REQ-SALES-01 の事後条件
+* `q` — 仕様の命題の任意の一つ。例: 要件 REQ-SALES-02 の事後条件 -/
+theorem assumption_contradiction_not_conflict (c : Checkers) (r : Request) (p : PropSpec)
+    (hp : p ∈ r.spec.propositions) (hi : HasVerdict c r p .invalidAssumptions)
+    (hno : ∀ q ∈ r.spec.propositions, ¬ HasVerdict c r q .refuted) :
+    (mkReport c r).exitClass ≠ .failure ∧ (mkReport c r).exitClass ≠ .success ∧
+      rowResult c r p = .notProved ∧
+      (r.spec.WellFormed → r.spec.target = r.target →
+        c.spec r.spec.specDigest r.target = some r.spec → BindingsValid r → EvidenceMatched r →
+        VersionValid c r.spec.target r.impl.version r.closureOrder →
+        closureStatus c r.impl.version = .supported → TypesValid c r →
+        (mkReport c r).exitClass = .notEstablished) := by
+  have hnc : ∀ q ∈ r.spec.propositions, ¬ HasConflict c r q := fun q hq hc => hno q hq hc.2.2
+  have hnp : rowResult c r p ≠ .proved := fun h => ((rowResult_proved_precheck c r p).1 h).2.2.2 hi
+  have hnr : rowResult c r p ≠ .refuted := fun h => hno p hp ((rowResult_refuted_precheck c r p).1 h).2.1
+  refine ⟨fun h => ?_, fun h => ?_, ?_, fun h1 h2 h3 h4 h5 h6 h7 h8 => ?_⟩
+  · obtain ⟨q, hq, hc⟩ := (exit_failure_iff c r).1 h
+    exact hnc q hq hc
+  · rw [Report.exitClass_success_iff] at h
+    exact hnp ((mkReport_pass c r h).2.2 _ (List.mem_map.2 ⟨p, hp, rfl⟩))
+  · cases hres : rowResult c r p with
+    | proved => exact absurd hres hnp
+    | refuted => exact absurd hres hnr
+    | notProved => rfl
+  · exact (exit_notEstablished_iff c r).2 ⟨hnc, h1, h2, h3, h4, h5, h6, h7, h8, Or.inr ⟨p, hp, hnp⟩⟩
+
+/-- **成り立たない条件に「命題が 1 つ以上ある」が挙がるのは、仕様に形式命題が一つも無いとき、
+かつそのときに限る。** 検証する形式命題が無いことは、この条件の名前で報告書に明示される。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 形式命題を一つも持たない仕様を指定した依頼 -/
+theorem failed_nonempty_iff (c : Checkers) (r : Request) :
+    .nonempty ∈ (mkReport c r).failed ↔ r.spec.propositions = [] := by
+  simp [Report.failed, mkReport, verifyConditions, List.isEmpty_iff]
+
+/-- **成り立たない条件に「証拠と命題の対応」が挙がるのは、どの命題にも対応しない証拠の一覧が空で
+ないとき、かつそのときに限る。** 仕様のどの命題にも対応しない証拠が添えられていることは、この条件の
+名前と、その証拠の一覧で報告書に明示される。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 仕様に無い命題への証拠が 1 件まざっている依頼 -/
+theorem failed_evidenceMatched_iff (c : Checkers) (r : Request) :
+    .evidenceMatched ∈ (mkReport c r).failed ↔ (mkReport c r).unmatched ≠ [] := by
+  have h : (mkReport c r).unmatched = unmatchedEvidence r := rfl
+  rw [h, ne_eq, unmatched_nil_iff, ← evidenceMatchedOk_iff]
+  simp [Report.failed, mkReport, verifyConditions]
+
+/-- **形式命題が一つも無く、証拠も添えられていない検証は、成功では終わらず、成り立たない条件に
+「命題が 1 つ以上ある」が挙がり、「証拠と命題の対応」は挙がらない。** 入力が使え、処理が対応範囲内に
+あれば、終了の大分類は「成立しない」（終了コード 1）で、その理由（最初に成り立たない条件）は
+「命題が 1 つ以上ある」、すなわち検証する形式命題が無いことである。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 形式命題を一つも持たず、証拠も添えられていない依頼 -/
+theorem empty_spec_no_evidence (c : Checkers) (r : Request) (he : r.spec.propositions = [])
+    (hev : r.evidence = []) :
+    (mkReport c r).exitClass ≠ .success ∧ .nonempty ∈ (mkReport c r).failed ∧
+      .evidenceMatched ∉ (mkReport c r).failed ∧ (mkReport c r).unmatched = [] ∧
+      (r.spec.WellFormed → r.spec.target = r.target →
+        c.spec r.spec.specDigest r.target = some r.spec →
+        VersionValid c r.spec.target r.impl.version r.closureOrder →
+        closureStatus c r.impl.version = .supported → TypesValid c r →
+        (mkReport c r).exitClass = .notEstablished ∧
+          (mkReport c r).exitReason = some .nonempty) := by
+  have hm : EvidenceMatched r := by intro e hmem; rw [hev] at hmem; cases hmem
+  have hb : BindingsValid r := by intro e hmem; rw [hev] at hmem; cases hmem
+  have hun : (mkReport c r).unmatched = [] := (unmatched_nil_iff r).2 hm
+  refine ⟨fun h => ?_, (failed_nonempty_iff c r).2 he, ?_, hun, fun h1 h2 h3 h6 h7 h8 => ?_⟩
+  · rw [Report.exitClass_success_iff, mkReport_established] at h
+    exact (verify_sound c r h).nonempty he
+  · rw [failed_evidenceMatched_iff]
+    exact fun h => h hun
+  · have hcls : (mkReport c r).exitClass = .notEstablished :=
+      (exit_notEstablished_iff c r).2
+        ⟨fun q hq => (by rw [he] at hq; cases hq), h1, h2, h3, hb, hm, h6, h7, h8, Or.inl he⟩
+    refine ⟨hcls, ?_⟩
+    have hcons : evidenceConsistentOk c r = true :=
+      (evidenceConsistentOk_iff c r).2 fun q hq => by rw [he] at hq; cases hq
+    have hin := (inputConditions_iff c r).2 ⟨h1, h2, h3, hb, hm, h6, h7, h8⟩
+    simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at hin
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ := hin
+    show firstFailed (verifyConditions c r) = some .nonempty
+    simp [verifyConditions, firstFailed, hcons, a1, a2, a3, a4, a5, a6, a7, a8, a9, he]
+
+/-- **形式命題が一つも無いのに証拠が添えられている検証は、「入力が使えない」（終了コード 3）で
+終わる。** 成り立たない条件には「証拠と命題の対応」と「命題が 1 つ以上ある」の両方が挙がり、添え
+られた証拠は一件残らず「どの命題にも対応しない証拠」の一覧に並ぶ。理由（最初に成り立たない条件）は
+「証拠と命題の対応」か、それより前に並ぶ入力の条件（仕様、対象、入力の仕様との一致、来歴）で
+あり、どれも「入力が使えない」に分類される。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 形式命題を一つも持たない仕様に、証明の証拠が 1 件添えられた依頼 -/
+theorem empty_spec_with_evidence (c : Checkers) (r : Request) (he : r.spec.propositions = [])
+    (hev : r.evidence ≠ []) :
+    (mkReport c r).exitClass = .unusableInput ∧ .evidenceMatched ∈ (mkReport c r).failed ∧
+      .nonempty ∈ (mkReport c r).failed ∧
+      (mkReport c r).unmatched.map (·.artifact) = r.evidence.map (·.artifact) := by
+  have hnm : ¬ EvidenceMatched r := by
+    intro h
+    cases hl : r.evidence with
+    | nil => exact hev hl
+    | cons e es =>
+      obtain ⟨q, hq, _⟩ := h e (by rw [hl]; exact List.mem_cons_self)
+      rw [he] at hq
+      cases hq
+  have hall : (mkReport c r).unmatched.map (·.artifact) = r.evidence.map (·.artifact) := by
+    show (unmatchedEvidence r).map (·.artifact) = _
+    have hf : (r.evidence.filter fun _ => true) = r.evidence :=
+      List.filter_eq_self.2 fun _ _ => rfl
+    simp [unmatchedEvidence, he, Function.comp_def, hf]
+  refine ⟨unmatched_unusable c r (fun q hq => by rw [he] at hq; cases hq) hnm, ?_,
+    (failed_nonempty_iff c r).2 he, hall⟩
+  rw [failed_evidenceMatched_iff]
+  exact fun h => hnm ((unmatched_nil_iff r).1 h)
+
+/-- **報告書の「使われなかった証拠」は、申告する証明目標が今回生成した証明目標と違う証拠の一覧で
+ある。**
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼 -/
+theorem mkReport_unused (c : Checkers) (r : Request) :
+    (mkReport c r).unused = unusedEvidence r := rfl
+
+/-- **依頼に添えられた証拠は、一件残らず、次の三つのどれかとして報告書に現れる。** (1) 仕様のどの
+命題にも対応しない証拠は「どの命題にも対応しない証拠」の一覧に現れる。(2) 仕様の命題に対応し、
+申告する証明目標が今回生成した証明目標と違わない証拠は、その命題の行に、検証が使う判定とともに
+現れる。(3) 仕様の命題に対応するが、申告する証明目標が今回生成した証明目標と違う証拠（別の実装の
+版についての証拠など）は、その命題の行に現れるうえ、「使われなかった証拠」の一覧に理由とともに現れ、
+その判定は「エラー」である: 現在の実装についての証明としても反例としても数えられない。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `e` — 依頼に添えて提出された証拠の任意の一件。例: 実装の版 v11 の証明目標を申告した証明
+* `u` — どの命題にも対応しない証拠として載る行。例: 仕様に無い要件 ID への証拠の行
+* `p` — その証拠が対応する仕様の命題。例: 要件 REQ-SALES-01 の事後条件
+* `a` — その命題の行に載る、証拠の行。例: 上の証明を「エラー」と報告する行
+* `u#2` — 使われなかった証拠として載る行。例: 理由「別の実装の版」の行 -/
+theorem evidence_accounted (c : Checkers) (r : Request) (e : ProofEvidence)
+    (he : e ∈ r.evidence) :
+    (∃ u ∈ (mkReport c r).unmatched, u.key = e.key ∧ u.artifact = e.artifact ∧
+      u.binding = e.binding) ∨
+    ∃ p ∈ r.spec.propositions, e.key = p.key ∧
+      (∃ a ∈ (obligationRow c r p).attempts, a.verdict = requirementVerdict c r p e ∧
+        a.artifact = e.artifact ∧ a.binding = e.binding) ∧
+      (declaredGoalMismatch r.spec r.impl.version p e = none ∨
+        (evidenceVerdict c r.spec r.impl.version p e = .error ∧
+          ∃ u ∈ (mkReport c r).unused, u.key = e.key ∧ u.artifact = e.artifact ∧
+            u.declared = e.goal ∧ u.binding = e.binding ∧
+            declaredGoalMismatch r.spec r.impl.version p e = some u.reason)) := by
+  rcases evidence_reported c r e he with ⟨p, hp, hk, a, ha, hav, haa, hab, _⟩ | ⟨u, hu, h1, h2, h3, _⟩
+  · refine Or.inr ⟨p, hp, hk, ⟨a, ha, hav, haa, hab⟩, ?_⟩
+    cases hx : declaredGoalMismatch r.spec r.impl.version p e with
+    | none => exact Or.inl rfl
+    | some x =>
+      obtain ⟨u, hu, h1, h2, h3, h4, h5⟩ := unused_listed r p hp e he hk x hx
+      exact Or.inr ⟨(unused_error c r.spec r.impl.version p e x hx).1, u, hu, h1, h3, h4, h5,
+        by rw [h2]⟩
+  · exact Or.inl ⟨u, hu, h1, h2, h3⟩
+
+/-- An item whose verdict is ERROR whenever it is relevant changes nothing about the
+acceptance pattern "a proof and no conflict". -/
+theorem provedNoConflict_cons_error {α : Type} (x : α) (xs : List α) (rel : α → Bool)
+    (v : α → Verdict) (h : rel x = true → v x = .error) :
+    provedNoConflict (x :: xs) rel v = provedNoConflict xs rel v := by
+  unfold provedNoConflict
+  rw [List.any_cons, List.all_cons]
+  cases hr : rel x with
+  | false => rfl
+  | true =>
+    rw [h hr]
+    rfl
+
+/-- **使われなかった証拠は、検証の成否を変えない。** 仕様の命題に対応し、来歴が今回の実行の
+もので、対応するどの命題についても申告する証明目標が今回生成した証明目標と違う証拠（別の実装の
+版についての証拠など）を依頼に足しても、検証が成立するかどうかは同じである。したがって、現在の
+実装に対する有効な証明がそろっていれば、別の実装の版についての証拠が添えられていても検証は
+成立する。その証拠が現在の実装の証明として数えられることは無い（`unused_error`）。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `e` — 依頼に足す証拠。例: 実装の版 v11 の証明目標を申告した証明
+* `p` — その証拠が対応する仕様の命題。例: 要件 REQ-SALES-01 の事後条件 -/
+theorem unused_evidence_no_effect (c : Checkers) (r : Request) (e : ProofEvidence)
+    (hb : e.binding = genBinding r.spec r.impl)
+    (hm : ∃ p ∈ r.spec.propositions, e.key = p.key)
+    (hu : ∀ p ∈ r.spec.propositions, e.key = p.key →
+      (declaredGoalMismatch r.spec r.impl.version p e).isSome = true) :
+    verify c { r with evidence := e :: r.evidence } = verify c r := by
+  have h1 : bindingsOk { r with evidence := e :: r.evidence } = bindingsOk r := by
+    show (e :: r.evidence).all (fun e => e.binding == genBinding r.spec r.impl) = _
+    simp [bindingsOk, hb]
+  have h2 : evidenceMatchedOk { r with evidence := e :: r.evidence } = evidenceMatchedOk r := by
+    show (e :: r.evidence).all (fun e => r.spec.propositions.any fun p => e.key == p.key) = _
+    obtain ⟨p, hp, hk⟩ := hm
+    have : (r.spec.propositions.any fun p => e.key == p.key) = true :=
+      List.any_eq_true.2 ⟨p, hp, by simpa using hk⟩
+    simp [evidenceMatchedOk, this]
+  have h3 : obligationsOk c { r with evidence := e :: r.evidence } = obligationsOk c r := by
+    show (r.spec.propositions.all fun p =>
+      provedNoConflict (e :: r.evidence) (fun e => e.key == p.key)
+        (evidenceVerdict c r.spec r.impl.version p)) = _
+    unfold obligationsOk
+    rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+    refine forall_congr' fun p => forall_congr' fun hp => ?_
+    have heq : provedNoConflict (e :: r.evidence) (fun e => e.key == p.key)
+        (evidenceVerdict c r.spec r.impl.version p) =
+        provedNoConflict r.evidence (fun e => e.key == p.key)
+          (evidenceVerdict c r.spec r.impl.version p) := by
+      refine provedNoConflict_cons_error _ _ _ _ fun hrel => ?_
+      have hk : e.key = p.key := by simpa using hrel
+      obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 (hu p hp hk)
+      exact (unused_error c r.spec r.impl.version p e x hx).1
+    rw [heq]
+  show (decide r.spec.WellFormed && r.spec.target == r.target &&
+    c.spec r.spec.specDigest r.target == some r.spec && !r.spec.propositions.isEmpty &&
+    bindingsOk { r with evidence := e :: r.evidence } &&
+    evidenceMatchedOk { r with evidence := e :: r.evidence } &&
+    versionOk c r.spec.target r.impl.version r.closureOrder &&
+    closureStatus c r.impl.version == .supported && typesOk c r &&
+    obligationsOk c { r with evidence := e :: r.evidence }) = _
+  rw [h1, h2, h3]
+  rfl
 
 end Flowtract

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Feedback guide (read before posting from a work environment)
+    url: https://github.com/januaraid/flowtract/blob/main/docs/feedback-guide.md
+    about: How to give feedback without disclosing business data, SQL, specifications or internal names. English and Japanese.
+  - name: Report a security vulnerability privately
+    url: https://github.com/januaraid/flowtract/security/advisories/new
+    about: Security problems that should not be public go to private vulnerability reporting, not to a public issue.

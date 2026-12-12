@@ -17,8 +17,10 @@ Run directly, without an obligation:
   `versionOk`, `closureStatus`, the lowering and the type check of SQL, the
   registry and its support tables. `versionOk` includes the check that the given closure
   is exactly the set of nodes reachable from the target
-  (`Dependency.checkClosure_reachable`) and that the resolved query of every node of the
-  closure reads a declared dependency of that node (`verify_reads_declared`); neither is
+  (`Dependency.checkClosure_reachable`) and that every query of the resolved definition of
+  every node of the closure (the creation query and, for an incremental node, the
+  incremental query) reads a declared dependency of that node — the incremental query may
+  also read the node's own table before the run (`verify_reads_declared`); neither is
   done a second time in Rust;
 * the reports — `mkReport`, `Report.exitClass`, `Review.refutations`;
 * the work interface for external AI — `Assist.package`, `Assist.diagnose`,

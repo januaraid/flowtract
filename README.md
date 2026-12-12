@@ -74,11 +74,21 @@ assumptions that have to be confirmed outside. Writing an assumption never makes
 unsupported SQL feature verifiable. Within one pipeline project the upstream tables are
 part of the formal model; a table supplied by another project is an external input.
 
-**Incremental updates** are to be modelled with the table state before the update as
-part of the input, without a verification method of their own. Properties such as
-idempotence or agreement with a full refresh are not imposed; a user states them as
-requirements where needed. This is not formalized yet: incremental nodes are currently
-rejected as unsupported.
+**Incremental updates** are modelled with the table state before the update as part of
+the input, without a verification method of their own. The state before the update is
+kept apart from the state after it, and "the table does not exist yet" differs from "the
+table exists and is empty". The formal specification gives a meaning to first creation
+and full refresh (the table is replaced), to appending, and to update-and-insert by key
+(MERGE); every other update method is rejected as unsupported. A reference of an
+incremental query to its own table is a reference to the previous state, not a
+dependency; other self-references and cycles are rejected. What is needed of the
+previous state is an assumption the user states, and a proof under such an assumption is
+not a proof about all past runs. Properties such as idempotence or agreement with a full
+refresh are not imposed; a user states them as requirements where needed. **This is a
+formal model inside the specification only.** Reading the update method from real
+Dataform or dbt artifacts belongs to the verification engine, which does not exist, and
+the model has not been compared with real artifacts or with BigQuery: Flowtract cannot
+verify an incremental update today.
 
 ### What Flowtract does not do
 
@@ -196,7 +206,8 @@ development command `flowtract-dev catalog`.
 - `flowtract docs-site` reads generated catalog data only and runs no Lean code.
 - These commands write only into the named output directory, refuse an output directory
   that is inside or contains an input, replace an earlier catalog only with
-  `--overwrite yes`, and open no network connection.
+  `--overwrite yes`, and open no network connection themselves (the Lean toolchain
+  manager may try to download a toolchain that the project names and that is not installed).
 - **No resource limit is enforced today.** The implemented commands wait for the
   generator without a time limit and set no memory limit. The limit options of the
   command-line contract (`--time-limit`, `--memory-limit`) are refused as not available
@@ -204,13 +215,23 @@ development command `flowtract-dev catalog`.
 - Exit codes of the implemented commands: 0 the catalog was written; 2 wrong use; 3 the
   input is not usable (manifest, compiled modules, output directory, an option this
   version does not have, a project the generator refuses); 5 a failure of the processing
-  itself: the generator could not be started, ended without an exit code or with a code
-  it does not define, the model it wrote cannot be read, a worker thread failed, or
-  writing into the prepared output directory failed. Not every failure is told apart
-  yet: the generator reports its own failure to read the Lean distribution with the same
-  code as an unusable project (3), and a generator that is missing where it is expected
-  is reported as unusable input (3). 1 and 4 belong to operations that are not
-  implemented.
+  itself: the generator could not be started, reported a failure of its own processing
+  (its exit code 5: the Lean toolchain or distribution cannot be loaded, the model cannot
+  be written, an internal error after the project was read), ended without an exit code
+  or with a code it does not define, the model it wrote cannot be read or is malformed
+  (the model is the generator's own output; malformed catalog data given to `docs-site`
+  is input, 3), a worker thread
+  failed, or writing into the prepared output directory failed. 5 is used only where the
+  cause is not the input. Not every failure can be told apart: while the generator loads
+  the project's compiled modules, an unreadable module of the Lean distribution looks
+  like an unreadable module of the project and is reported as unusable input (3); an
+  error raised while the project's declarations and sources are extracted is reported as
+  3 even if its cause is a defect of the generator; a generator that is missing
+  where it is expected is reported as unusable input (3); and a project whose
+  `lean-toolchain` names a toolchain that cannot be used makes the generator fail to
+  locate Lean, which is reported as 5 like a missing Lean installation (read from the
+  code, not confirmed by a run). 1 and 4 belong to operations
+  that are not implemented.
 - No command connects to a database or runs SQL; there is no code for it.
 
 ## Current status
@@ -220,8 +241,8 @@ Available now:
 - The **formal specification of Flowtract itself** in Lean 4 (`formal/Flowtract`): the
   model of requirement verification, verdicts, the
   identification of evidence, reports and exit codes, the command-line contract, the
-  permitted effects, the work interface for external AI, the catalog, and a first
-  fragment of SQL semantics (see [Modules of the specification](#modules-of-the-specification)).
+  permitted effects, the work interface for external AI, the catalog, a first
+  fragment of SQL semantics, and a model of incremental updates (see [Modules of the specification](#modules-of-the-specification)).
   Theorems in it are checked by the Lean kernel, with no `sorry` and an axiom audit;
   at the completion of a phase they are replayed with independent kernel checkers.
   These are theorems *about the specification's model*, not about a product
@@ -247,15 +268,18 @@ Not implemented:
 The specification was restructured after the owner's design decisions of 2026-12-12
 and is under semantic review. Those decisions are about the design; the fidelity of the
 individual propositions, the texts in the catalog and the purpose tree are not
-approved and not final. An independent review by AI reviewers was carried out on the
-restructured specification (`docs/requirement-restructuring.md`, chapter 6); such a
-review is neither a mathematical guarantee nor the owner's approval.
+approved and not final. Reviews by AI reviewers independent of the implementer are
+recorded in `docs/requirement-restructuring.md`, chapter 6; such a review is neither a
+mathematical guarantee nor the owner's approval. Of the 193 conditions of the 31
+requirements, 27 have no formal proposition; when each is formalized or inspected, and a
+proposed plan for the verification engine (not started), are in
+`docs/completion-plan.md`.
 
 ### Modules of the specification
 
 | Module (`formal/Flowtract/…`) | Content |
 |---|---|
-| `Core/`, `Sql/`, `Pipeline`, `Dependency` | Outcomes; GoogleSQL values, source semantics, IR, lowering, typing and the function registry; the pipeline as a composition over the dependency closure of a final table. |
+| `Core/`, `Sql/`, `Pipeline`, `Dependency` | Outcomes; GoogleSQL values, source semantics, IR, lowering, typing and the function registry; the pipeline as a composition over the dependency closure of a final table, including incremental nodes whose previous table state is part of the input. |
 | `Adapter` | From the official compiled artifact of dbt or Dataform to the common graph. |
 | `Identity`, `Obligation`, `Verdict` | Identities of specification and implementation, generated proof goals and their meaning, the classification of checked evidence. |
 | `Verification`, `Rejections` | Requirement verification (`verify`, `VerifyValid`) and what every sound verification rejects. |
@@ -263,6 +287,7 @@ review is neither a mathematical guarantee nor the owner's approval.
 | `Assist` | The work interface for external AI. |
 | `Term`, `Catalog`, `Extract`, `Reach`, `Table`, `ReviewModel`, `RequirementDiff` | The requirement catalog: display model, dependencies, the comparison of two sets of requirements. |
 | `Traceability`, `Purposes` | The requirements of Flowtract itself with the theorems they cite, and the purpose tree. |
+| `Examples/` | Worked examples checked by Lean, among them an end-to-end verification and incremental updates. |
 | `TrustBoundary`, `Obligations` | External obligations as explicit hypotheses; the seven obligations on the Rust shell of the product (reading the command line, exit code, self-description, resource limits, handing over the verification outcome, permitted effects and their execution). All are open: most of that shell is not built. Executable definitions of the specification are run as Lean and carry no obligation; the assembly and drawing of the catalog page have no reference definition in the specification and are checked on the implementation. |
 
 ### Commands in the command-line contract
@@ -281,11 +306,11 @@ Exit codes of the contract:
 | Code | Meaning |
 |---|---|
 | 0 | Formal verification established: at least one proposition, every proposition properly proved, input and evidence consistent. Unformalized conditions or assumptions left to confirm outside do not deny it. |
-| 1 | An unproved proposition or a counterexample exists, on usable input inside the supported range and with consistent evidence. A specification with no proposition at all also ends here: it is never 0. Evidence in which its author reports a tool failure, a timeout or an unsupported construct of their own search leaves the proposition not proved. |
+| 1 | An unproved proposition or a counterexample exists, on usable input inside the supported range and with consistent evidence. A specification with no proposition at all and no evidence also ends here: it is never 0. Stated assumptions shown to be contradictory, without a counterexample, end here too. Evidence in which its author reports a tool failure, a timeout or an unsupported construct of their own search leaves the proposition not proved. |
 | 2 | Wrong use of the command line. Nothing was run. |
-| 3 | Input invalid or unusable: artifacts missing, unreadable or inconsistent; evidence made for another specification or tool version; evidence that corresponds to no proposition of the specification; a statement that does not fit the target. |
-| 4 | An unsupported feature is involved (execution environment, dependency closure, node kind, function). |
-| 5 | Processing error of Flowtract itself, interruption, a resource limit exceeded, or conflicting evidence: a valid proof and a valid counterexample for the same model, proposition and assumptions. Neither is preferred; the proposition and the conflicting evidence are given as diagnostics. |
+| 3 | Input invalid or unusable: artifacts missing, unreadable or inconsistent; evidence made for another specification or tool version; evidence that corresponds to no proposition of the specification (this includes a specification with no proposition that comes with evidence); an inconsistent declaration of an incremental node; a statement that does not fit the target. |
+| 4 | An unsupported feature is involved (execution environment, dependency closure, node kind, function, update method of an incremental node). |
+| 5 | Processing error of Flowtract itself, interruption, a resource limit exceeded, or conflicting evidence: a proof that passed the proof check and the audit using only stated assumptions, and a confirmed counterexample, for the same model, proposition and assumptions. Whether a witness for the satisfiability of the assumptions exists does not change this. Neither is preferred; the proposition and the conflicting evidence are given as diagnostics. |
 
 When several apply to a verification that reaches a report, the order is fixed
 (`formal/Flowtract/Report.lean`): conflicting evidence (5) comes first, whatever else is
@@ -293,7 +318,12 @@ wrong with the request; then the usability of the input (3); then the supported 
 (4); then statements that do not fit the target (3); then missing proofs (1). A conflict
 is counted only where the proposition can be checked at all (a checked, supported
 implementation and a fitting statement). A failure of Flowtract's own checking is never
-turned into evidence or into the result of a proposition: it ends with 5.
+turned into evidence or into the result of a proposition: it ends with 5. The report
+names the condition that decided the exit class (`Report.exitReason`). Evidence that
+belongs to a proposition but was made for another implementation version or another
+proof goal is not used as a proof or a counterexample of the current one, does not
+prevent an established verification when a valid proof exists, and is listed with its
+reason (`Report.unused`).
 
 Codes 2 to 5 never mean that a requirement fails or that a counterexample exists. The
 detailed reason is part of the verification report.
@@ -397,11 +427,23 @@ dataform-project/
 | `crates/` | Rust: command line, I/O, catalog data, page assembly, viewer assets. |
 | `samples/sales` | A fictional sample project for the viewer. No real data. |
 | `scripts/check_catalog.py` | Checks a generated page against its data. |
-| `docs/` | Requirements (`requirements.md`), the current plan, design notes and approval records, mostly in Japanese. Earlier records are in the Git history. |
+| `docs/` | Requirements (`requirements.md`), the current plan (`completion-plan.md`), design notes, the feedback guide (`feedback-guide.md`) and approval records, mostly in Japanese. Earlier records are in the Git history. |
+| `.github/ISSUE_TEMPLATE/` | Issue templates: bug report, feature request, usability feedback. |
+| `.github/workflows/catalog.yml` | Builds, checks and delivers the catalog page. |
 | `CLAUDE.md` | Development rules of this repository. |
 
 Most requirement texts and documents are currently written in Japanese; code and
 identifiers are in English.
+
+## Feedback
+
+Bug reports, feature requests and usability feedback are welcome as
+[issues](https://github.com/januaraid/flowtract/issues/new/choose), in English or
+Japanese. The issue tracker is public: before posting from a work environment, read the
+[feedback guide](docs/feedback-guide.md) (no real business data, SQL, specifications or
+internal names; a fictional minimal reproduction instead). Flowtract has no telemetry
+and no automatic reporting. Security problems that should not be public go to
+[private vulnerability reporting](https://github.com/januaraid/flowtract/security/advisories/new).
 
 ## License
 

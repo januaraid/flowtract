@@ -5,15 +5,27 @@ import Flowtract.Identity
 /-!
 # Flowtract.Pipeline — pipeline semantics of a dependency closure
 
+* `nodeSem`: the table of one node after the run. A full-refresh node (`table`, `view`)
+  is replaced by the result of its query. An incremental node is created from its creation
+  query when its table does not exist yet or a full refresh is requested, and otherwise
+  updated: the declared update method (`UpdateMethod`: append, merge by key) is applied to
+  the state before the run and the result of the incremental query, which may read that
+  state. The state before the run is part of the input database.
 * `RunDag`: composed semantics of a checked closure in topological order. Each node
-  reads the current database and replaces the table under its own name (full refresh). A failing or diverging node aborts the run; no partial write is observable
+  reads the current database and replaces the table under its own name by its state after
+  the run. A failing or diverging node aborts the run; no partial write is observable
   (atomic writes are required by the execution configuration).
-* `pipelineNodes`: closure (node name, compiled-SQL digest) mapped to resolved queries by
-  a trusted resolver (GoogleSQL resolution of compiled SQL; external obligation).
+* `pipelineNodes`: closure (node name, digest of the compiled definition) mapped to
+  resolved node definitions by a trusted resolver (GoogleSQL resolution of compiled SQL;
+  external obligation).
+* `Runs`, `invariant_after_runs`: what a property "after every run" needs: the initial
+  case and the preservation step, both.
 * `runDag_lower` / `dagLowering_sound`: per-node lowering preserves the composed semantics.
 * `runDag_mono` / `dagSem_mono`: node-level conformance lifts to the pipeline.
 
 ## DAG exactness
+The exact fragment contains full-refresh nodes only (`tables nodes`); nothing is stated
+here about the determinism of an incremental update.
 `exactDag g cat nodes` checks that every node is in the exact fragment with respect to
 the schemas available at that point (`cat`: schemas of the input tables from the catalog,
 extended by each node's output schema). For databases conforming to `cat`:
@@ -28,16 +40,651 @@ open Flowtract Flowtract.Sql
 def setTable (db : Database) (n : String) (t : Table) : Database :=
   fun x => if x = n then some t else db x
 
-inductive RunDag {α : Type} (sem : α → Semantics Database Table) :
+/-! ## Update of a table: the state before the run, the update method, the state after
+
+The input database of a run holds two kinds of tables, told apart by their names: under
+the name of a declared source an ordinary input table, and under the name of a pipeline
+node the **state of that node's table before the run** (`none`: the table does not exist;
+`some []`: it exists and is empty). That the two sets of names are disjoint is checked on
+the dependency graph (`Dependency.checkClosure`). The state after the run is the result of
+the run and a different value, although it carries the same table name.
+
+This is the formal model. Reading the update method, the keys and the two queries from
+real Dataform / dbt artifacts is part of the verification engine and does not exist yet. -/
+
+/-- 意味: パイプラインのノードのテーブルの、実行前（更新前）の状態。「なし」はテーブルがまだ
+存在しないこと、「あり」はテーブルが存在することで、中身が 0 行でも「あり」である。この 2 つは
+別の状態として区別する。
+
+例: 初回の実行の前の `mart.sales` は「なし」。一度作られたが 1 行も入っていない `mart.sales` は
+「あり（0 行）」。 -/
+abbrev PreState := Option Table
+
+/-- 意味: 入力のデータベース `db` のうち、名前 `n` のテーブルの更新前の状態だけを `pre` に
+差し替えたもの。ほかのテーブルは変えない。
+
+例: `withPre db "mart.sales" none` は、`mart.sales` がまだ存在しない入力。 -/
+def withPre (db : Database) (n : String) (pre : PreState) : Database :=
+  fun x => if x = n then pre else db x
+
+/-- 意味: 入力のデータベース `db` から、名前 `n` のテーブルを「存在しない」にしたもの。作成の
+クエリには、自分のテーブルの更新前の状態を見せないために使う。
+
+例: `dropTable db "mart.sales"` では、`mart.sales` を読もうとすると「テーブルが無い」になる。 -/
+def dropTable (db : Database) (n : String) : Database := withPre db n none
+
+/-- How the result of the incremental query is applied to the existing table. Declared
+data read from the compiled artifact and the run settings; never inferred.
+
+意味: 増分更新のノードで、増分クエリの結果を、既にあるテーブル（更新前の状態）にどう適用
+するかという、宣言された更新方式。コンパイル成果物と実行設定に書かれたものをそのまま持ち、
+推測で決めない。
+
+例: `uniqueKey` の無い Dataform の増分テーブルは「追加」。 -/
+inductive UpdateMethod where
+  /-- `INSERT` of the query result into the existing rows (bag union). dbt (BigQuery):
+  strategy `merge` without `unique_key` (a `MERGE … ON FALSE` that only inserts). Dataform:
+  no `uniqueKey` (`INSERT INTO`).
+
+  意味: 追加。増分クエリの結果の行を、既にある行にそのまま足す（多重集合の和）。重複は調べない。
+  dbt（BigQuery）では `unique_key` の無い `merge`、Dataform では `uniqueKey` の無い増分テーブルに
+  当たる。
+
+  例: 既に 2 行あるテーブルに、結果 1 行を追加して 3 行にする。 -/
+  | append
+  /-- `MERGE` on equality of the key columns (positions in the table's columns): update of
+  the matched rows with all columns of the source row, insert of the unmatched source rows.
+  dbt (BigQuery): `merge` with `unique_key`, without `merge_update_columns`,
+  `merge_exclude_columns`, `incremental_predicates`, with `on_schema_change: ignore` and
+  plain `=` on the keys. Dataform: `uniqueKey` without `updatePartitionFilter` and
+  `incrementalPredicates`, `onSchemaChange: IGNORE`.
+
+  意味: キーによる更新と追加（MERGE）。`keys` はキーの列の位置。既にある行のうち、キーが
+  結果の行と一致するものは、その結果の行に置き換える。どの既にある行とも一致しない結果の行は
+  追加する。キーに NULL を含む行は何とも一致しない。既にある 1 行に 2 行以上の結果の行が一致
+  すれば、実行時エラーである。dbt（BigQuery）では `unique_key` つきの `merge`（更新列の限定・
+  述語なし）、Dataform では `uniqueKey` つきの増分テーブル（絞り込みなし）に当たる。
+
+  例: 列 0 をキーとして、注文 2 の行を新しい内容に置き換え、注文 3 の行を追加する。 -/
+  | mergeByKey (keys : List Nat)
+  /-- Every other update method, with the name the artifact gives it. No meaning is
+  formalized for it and it is rejected as unsupported: partition replacement
+  (`insert_overwrite`, static, dynamic or by copy), `microbatch`, `delete+insert`, a merge
+  with extra predicates, with a subset of update columns or with NULL-matching keys, any
+  handling of schema changes. The statements these generate are scripts or several jobs
+  whose atomicity and whose behaviour in the managed services could not be confirmed from
+  official sources.
+
+  意味: 上のどれでもない更新方式。成果物に書かれている方式の名前をそのまま持つ。意味を
+  定めておらず、検査では必ず「対応範囲外」として退ける。パーティションの置換、microbatch、
+  delete+insert、述語つき・更新列を限定した・NULL を一致とみなす MERGE、スキーマ変更の扱いが
+  これに当たる。これらは生成される文が複数の文やジョブになり、不可分性や実際の挙動を公式の
+  資料で確かめられていない。
+
+  例: dbt の `insert_overwrite`。 -/
+  | other (name : String)
+  deriving DecidableEq, Repr
+
+/-- 意味: 増分更新のノードの、増分実行のための宣言。増分クエリ、更新方式、全件更新の指定
+からなる。
+
+例: 増分クエリ `SELECT … FROM stg.orders WHERE …`、方式は「追加」、全件更新の指定なし。 -/
+structure Incremental (α : Type) where
+  /-- 意味: 増分実行で評価するクエリ。通常の入力、上流の結果に加えて、自分のテーブルの更新前の
+  状態を読める。例: `SELECT … FROM stg.orders WHERE day > (SELECT MAX(day) FROM mart.sales)`。 -/
+  query : α
+  /-- 意味: 増分クエリの結果を更新前の状態に適用する方式。 -/
+  method : UpdateMethod
+  /-- A requested full refresh of this node: a declared run setting (dbt `--full-refresh` /
+  `full_refresh`, Dataform `--full-refresh` together with `protected`). It is part of the
+  input; Flowtract does not decide when a full refresh is to be made.
+
+  意味: この実行で、このノードを全件更新（作り直し）すると指定されているなら true。宣言された
+  実行設定であり、入力の一部である。いつ全件更新に切り替えるかは運用の判断で、Flowtract は
+  決めない。例: `--full-refresh` を付けた実行なら true。 -/
+  fullRefresh : Bool
+  deriving DecidableEq
+
+/-- The resolved definition of one node: the query that creates its table and, for an
+incremental node, the declaration of the incremental run.
+
+意味: ノード 1 つの解決済みの定義。テーブルを作るクエリ（作成のクエリ）と、増分更新のノード
+なら増分実行のための宣言からなる。table・view のノードには増分の宣言が無く、実行のたびに
+作成のクエリの結果でテーブル全体を置き換える。増分更新のノードでは、作成のクエリは初回の
+作成（テーブルがまだ無いとき）と全件更新のときに使う。Dataform は両方のクエリをコンパイル
+結果に持つ。dbt のコンパイル済み SQL は、対象のテーブルの有無によってどちらか一方になる。
+
+例: 作成のクエリ `SELECT … FROM stg.orders`、増分クエリ
+`SELECT … FROM stg.orders WHERE day > (SELECT MAX(day) FROM mart.sales)`、方式「追加」。 -/
+structure NodeProgram (α : Type) where
+  /-- 意味: テーブルを作るクエリ。table・view ではこれが唯一のクエリ。増分更新のノードでは、
+  初回の作成と全件更新のときに使う。自分のテーブルの更新前の状態は読まない。 -/
+  create : α
+  /-- 意味: 増分実行のための宣言。table・view のノードでは「なし」。 -/
+  incremental : Option (Incremental α)
+  deriving DecidableEq
+
+/-- 意味: 全件置換のノード（table・view）の定義。クエリが 1 つで、増分の宣言が無い。
+
+例: `NodeProgram.table (SELECT … FROM stg.orders)`。 -/
+def NodeProgram.table {α : Type} (q : α) : NodeProgram α := ⟨q, none⟩
+
+/-- 意味: ノードの定義に含まれるクエリの一覧。作成のクエリと、あれば増分クエリ。
+
+例: 増分更新のノードなら 2 つ、table のノードなら 1 つ。 -/
+def NodeProgram.queries {α : Type} (P : NodeProgram α) : List α :=
+  P.create :: (P.incremental.map (·.query)).toList
+
+/-- 意味: ノードの更新方式に意味が定められていないとき、成果物に書かれているその方式の名前。
+増分の宣言が無いノードと、方式が「追加」「キーによる更新と追加」のノードでは「なし」。
+
+例: 方式が `insert_overwrite`（その他）のノードでは `insert_overwrite`。 -/
+def NodeProgram.unsupportedMethod {α : Type} (P : NodeProgram α) : Option String :=
+  match P.incremental with
+  | none => none
+  | some inc =>
+    match inc.method with
+    | .other name => some name
+    | _ => none
+
+/-- 意味: ノードの更新方式に意味が定められているかどうか。増分の宣言が無いノードと、方式が
+「追加」「キーによる更新と追加」のノードは true。方式が「その他」なら false。
+
+例: 方式が `insert_overwrite`（その他）のノードは false。 -/
+def NodeProgram.methodSupported {α : Type} (P : NodeProgram α) : Bool :=
+  P.unsupportedMethod.isNone
+
+/-- 意味: 既にある行 `t` と結果の行 `s` が、キーの列で一致するかどうか。キーの列すべてについて、
+両方の値が NULL でなく、等しいときだけ true（SQL の `=` と同じく、NULL は何とも一致しない）。
+
+例: キーが列 0 で、`t` の列 0 が 2、`s` の列 0 が 2 なら true。どちらかが NULL なら false。 -/
+def matchesKey (keys : List Nat) (t s : Row) : Bool :=
+  keys.all fun k =>
+    match t[k]?, s[k]? with
+    | some (some a), some (some b) => a == b
+    | _, _ => false
+
+/-- 意味: キーによる更新と追加が実行時エラーになる場合かどうか。既にある行のどれか 1 つに、
+結果の行が 2 行以上一致するなら true（BigQuery の MERGE は、対象の 1 行にソースの複数の行が
+一致すると失敗する）。
+
+例: 結果に注文 2 の行が 2 行あり、テーブルに注文 2 の行が既にあるなら true。 -/
+def mergeConflict (keys : List Nat) (pre src : Table) : Bool :=
+  pre.any fun t => decide (1 < src.countP (matchesKey keys t))
+
+/-- 意味: キーによる更新と追加の結果の行。既にある行は、キーが一致する結果の行があればその行に
+置き換え、無ければそのまま残す。どの既にある行とも一致しない結果の行を、その後ろに足す。
+実行時エラーにならない場合（`mergeConflict` が false）の結果である。
+
+例: テーブルが注文 1・2、結果が注文 2（新しい内容）・3 なら、注文 1、注文 2（新しい内容）、
+注文 3。 -/
+def mergeRows (keys : List Nat) (pre src : Table) : Table :=
+  pre.map (fun t => (src.find? (matchesKey keys t)).getD t) ++
+    src.filter (fun s => !pre.any (fun t => matchesKey keys t s))
+
+/-- The outcomes of applying the update method to the state before the run `pre` and the
+result `q` of the incremental query.
+
+意味: 更新前の状態 `pre` に、増分クエリの結果 `q` を、更新方式に従って適用したときに許される
+結果。「追加」は必ず成功し、最終状態は `pre` と `q` を合わせた行（順序は問わない）。「キーに
+よる更新と追加」は、既にある 1 行に結果の 2 行以上が一致すれば失敗、そうでなければ成功で、
+最終状態は `mergeRows` の行（順序は問わない）。「その他」には意味を定めず、どの結果も許される
+ものとして扱う（検査では必ず対応範囲外として退ける）。
+
+例: 「追加」で `pre` が 2 行、`q` が 1 行なら、その 3 行からなるテーブルでの成功。 -/
+def Updated : UpdateMethod → Table → Table → Outcome Table → Prop
+  | .append, pre, q, o => ∃ t, o = .success t ∧ List.Perm (pre ++ q) t
+  | .mergeByKey keys, pre, q, o =>
+    if mergeConflict keys pre q then o = .failure
+    else ∃ t, o = .success t ∧ List.Perm (mergeRows keys pre q) t
+  | .other _, _, _, _ => True
+
+/-- 意味: 増分実行 1 回の結果。増分クエリの許される結果 `run` が成功ならその結果に更新方式を
+適用し、失敗または終わらないなら、そのまま失敗または終わらない（テーブルは変わらない）。
+
+例: 増分クエリが 1 行を返して成功し、方式が「追加」なら、更新前の行にその 1 行を足したテーブル。 -/
+inductive UpdateRun (run : Outcome Table → Prop) (m : UpdateMethod) (pre : Table) :
+    Outcome Table → Prop
+  | applied {q : Table} {o : Outcome Table} :
+      run (.success q) → Updated m pre q o → UpdateRun run m pre o
+  | fail : run .failure → UpdateRun run m pre .failure
+  | diverge : run .divergence → UpdateRun run m pre .divergence
+
+/-- The table of one node after the run, as permitted outcomes: the update applied to the
+state before the run and the result of the query that this run evaluates.
+
+意味: ノード 1 つの実行の意味。入力のデータベース（通常の入力、上流の結果、このノードの
+テーブルの更新前の状態を含む）に対して、実行後のこのノードのテーブル（最終状態）として
+許される結果を定める。
+
+* table・view（増分の宣言が無い）: 作成のクエリの結果そのもの（全件置換）。
+* 増分更新のノードで、テーブルがまだ無い（更新前の状態が「なし」）か、全件更新が指定されて
+  いる: 作成のクエリの結果そのもの。作成のクエリには自分のテーブルを見せない。
+* 増分更新のノードで、テーブルがあり、全件更新の指定が無い: 増分クエリを、更新前の状態を
+  含む入力で評価し、その結果を更新方式に従って更新前の状態に適用したもの。
+
+どの実行になるかは、与えられた更新前の状態と、宣言された全件更新の指定だけで決まる。
+
+例: `mart.sales` が既に 2 行あり、増分クエリの結果が 1 行、方式が「追加」なら、最終状態は 3 行。
+`mart.sales` がまだ無ければ、最終状態は作成のクエリの結果。 -/
+def nodeSem {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) :
+    Semantics Database Table :=
+  fun db o =>
+    match P.incremental with
+    | none => sem P.create db o
+    | some inc =>
+      match db n with
+      | none => sem P.create (dropTable db n) o
+      | some pre =>
+        if inc.fullRefresh then sem P.create (dropTable db n) o
+        else UpdateRun (sem inc.query db) inc.method pre o
+
+/-- A full-refresh node means its query. -/
+theorem nodeSem_table {α : Type} (sem : α → Semantics Database Table) (n : String) (q : α) :
+    nodeSem sem n (.table q) = sem q := rfl
+
+theorem dropTable_withPre (db : Database) (n : String) (pre : PreState) :
+    dropTable (withPre db n pre) n = dropTable db n := by
+  funext x
+  by_cases hx : x = n <;> simp [dropTable, withPre, hx]
+
+theorem withPre_self (db : Database) (n : String) : withPre db n (db n) = db := by
+  funext x
+  by_cases hx : x = n <;> simp [withPre, hx]
+
+/-- **増分更新のノードの作成の実行（テーブルがまだ無いか、全件更新が指定されている）では、
+最終状態は作成のクエリの結果そのものである。** 作成のクエリは、自分のテーブルを「存在しない」と
+した入力で評価される。
+
+変数:
+* `sem` — クエリの意味。例: GoogleSQL のクエリの意味
+* `n` — ノードの名前。例: `mart.sales`
+* `P` — ノードの解決済みの定義。例: 作成のクエリと増分クエリを持つ `mart.sales` の定義
+* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」の宣言
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` がまだ無い入力
+* `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
+theorem nodeSem_creation {α : Type} (sem : α → Semantics Database Table) (n : String)
+    (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc) (db : Database)
+    (hc : db n = none ∨ inc.fullRefresh = true) (o : Outcome Table) :
+    nodeSem sem n P db o ↔ sem P.create (dropTable db n) o := by
+  unfold nodeSem
+  rw [hi]
+  cases hn : db n with
+  | none => exact Iff.rfl
+  | some pre =>
+    rcases hc with hc | hc
+    · rw [hn] at hc
+      cases hc
+    · simp [hc]
+
+/-- **増分更新のノードの増分実行（テーブルがあり、全件更新の指定が無い）では、最終状態は、
+増分クエリの結果を、更新方式に従って更新前の状態に適用したものである。** 増分クエリは、
+更新前の状態を含む入力で評価される。
+
+変数:
+* `sem` — クエリの意味。例: GoogleSQL のクエリの意味
+* `n` — ノードの名前。例: `mart.sales`
+* `P` — ノードの解決済みの定義。例: 作成のクエリと増分クエリを持つ `mart.sales` の定義
+* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」の宣言
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に 2 行ある入力
+* `pre` — このノードのテーブルの更新前の内容。例: その 2 行
+* `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
+theorem nodeSem_incremental {α : Type} (sem : α → Semantics Database Table) (n : String)
+    (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc) (db : Database)
+    (pre : Table) (hn : db n = some pre) (hf : inc.fullRefresh = false) (o : Outcome Table) :
+    nodeSem sem n P db o ↔ UpdateRun (sem inc.query db) inc.method pre o := by
+  unfold nodeSem
+  simp [hi, hn, hf]
+
+/-- **作成の実行の結果は、更新前の状態に依らない。** 全件更新が指定された増分更新のノードでは、
+更新前の状態を何に差し替えても、許される結果は同じである。
+
+変数:
+* `sem` — クエリの意味。例: GoogleSQL のクエリの意味
+* `n` — ノードの名前。例: `mart.sales`
+* `P` — ノードの解決済みの定義。例: 全件更新が指定された `mart.sales` の定義
+* `inc` — そのノードの増分実行のための宣言。例: 全件更新の指定がある宣言
+* `db` — 入力のデータベース。例: `stg.orders` に 3 行ある入力
+* `pre` — 一方の更新前の状態。例: テーブルが無い
+* `pre'` — もう一方の更新前の状態。例: 2 行のテーブルがある
+* `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
+theorem fullRefresh_ignores_prestate {α : Type} (sem : α → Semantics Database Table) (n : String)
+    (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc)
+    (hf : inc.fullRefresh = true) (db : Database) (pre pre' : PreState) (o : Outcome Table) :
+    nodeSem sem n P (withPre db n pre) o ↔ nodeSem sem n P (withPre db n pre') o := by
+  rw [nodeSem_creation sem n P inc hi _ (Or.inr hf), nodeSem_creation sem n P inc hi _ (Or.inr hf),
+    dropTable_withPre, dropTable_withPre]
+
+theorem UpdateRun.imp {r₁ r₂ : Outcome Table → Prop} (h : ∀ o, r₁ o → r₂ o) {m : UpdateMethod}
+    {pre : Table} {o : Outcome Table} (hr : UpdateRun r₁ m pre o) : UpdateRun r₂ m pre o := by
+  cases hr with
+  | applied hq hu => exact .applied (h _ hq) hu
+  | fail hq => exact .fail (h _ hq)
+  | diverge hq => exact .diverge (h _ hq)
+
+/-- Node semantics is monotone in the semantics of the queries. -/
+theorem nodeSem_mono {α : Type} {s₁ s₂ : α → Semantics Database Table}
+    (h : ∀ a db o, s₁ a db o → s₂ a db o) (n : String) (P : NodeProgram α) (db : Database)
+    (o : Outcome Table) (hr : nodeSem s₁ n P db o) : nodeSem s₂ n P db o := by
+  unfold nodeSem at hr ⊢
+  cases hi : P.incremental with
+  | none =>
+    rw [hi] at hr
+    exact h _ _ _ hr
+  | some inc =>
+    rw [hi] at hr
+    cases hn : db n with
+    | none =>
+      rw [hn] at hr
+      exact h _ _ _ hr
+    | some pre =>
+      rw [hn] at hr
+      by_cases hf : inc.fullRefresh = true
+      · simp only [hf, ↓reduceIte] at hr ⊢
+        exact h _ _ _ hr
+      · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hr ⊢
+        exact hr.imp (h _ _)
+
+/-! ### What each update method does to the rows -/
+
+/-- **「追加」の適用は必ず成功し、最終状態は、更新前の行と増分クエリの結果の行を合わせたもの
+（順序を除く）である。**
+
+変数:
+* `pre` — 更新前のテーブルの行。例: 注文 1・2 の 2 行
+* `q` — 増分クエリの結果の行。例: 注文 3 の 1 行
+* `o` — 更新の結果。例: 注文 1・2・3 の 3 行での成功
+* `t` — 更新後のテーブルの行。例: 注文 1・2・3 の 3 行 -/
+theorem updated_append_iff (pre q : Table) (o : Outcome Table) :
+    Updated .append pre q o ↔ ∃ t, o = .success t ∧ List.Perm (pre ++ q) t := Iff.rfl
+
+/-- **「追加」の後のテーブルには、更新前の行がすべて残る。** したがって、更新前の状態が
+ある性質を破る行を含んでいれば、更新後の状態も含む。
+
+変数:
+* `pre` — 更新前のテーブルの行。例: 金額が負の行を 1 行含む 2 行
+* `q` — 増分クエリの結果の行。例: 金額が正の 1 行
+* `t` — 更新後のテーブルの行。例: その 3 行
+* `r` — 更新前の任意の行。例: 金額が負の行 -/
+theorem append_keeps_prestate_rows (pre q t : Table) (h : Updated .append pre q (.success t)) :
+    ∀ r ∈ pre, r ∈ t := by
+  obtain ⟨t', ht, hp⟩ := h
+  cases ht
+  exact fun r hr => hp.mem_iff.1 (List.mem_append_left _ hr)
+
+/-- **「キーによる更新と追加」は、既にある 1 行に結果の 2 行以上が一致するとき、失敗だけが
+許される。**
+
+変数:
+* `keys` — キーの列の位置。例: 列 0
+* `pre` — 更新前のテーブルの行。例: 注文 2 の行を含む 2 行
+* `q` — 増分クエリの結果の行。例: 注文 2 の行が 2 行
+* `o` — 更新の結果。例: 失敗 -/
+theorem updated_merge_conflict (keys : List Nat) (pre q : Table)
+    (h : mergeConflict keys pre q = true) (o : Outcome Table) :
+    Updated (.mergeByKey keys) pre q o ↔ o = .failure := by
+  simp [Updated, h]
+
+/-- **「キーによる更新と追加」は、既にあるどの行にも結果の行が高々 1 行しか一致しないとき、
+成功し、最終状態は `mergeRows` の行（順序を除く）である。**
+
+変数:
+* `keys` — キーの列の位置。例: 列 0
+* `pre` — 更新前のテーブルの行。例: 注文 1・2 の 2 行
+* `q` — 増分クエリの結果の行。例: 注文 2（新しい内容）と注文 3 の 2 行
+* `o` — 更新の結果。例: 注文 1、注文 2（新しい内容）、注文 3 の 3 行での成功
+* `t` — 更新後のテーブルの行。例: その 3 行 -/
+theorem updated_merge_ok (keys : List Nat) (pre q : Table)
+    (h : mergeConflict keys pre q = false) (o : Outcome Table) :
+    Updated (.mergeByKey keys) pre q o ↔
+      ∃ t, o = .success t ∧ List.Perm (mergeRows keys pre q) t := by
+  simp [Updated, h]
+
+/-- **キーに NULL を含む行は、どの行とも一致しない。** 結果の行のキーの列のどれかが、NULL で
+ない値を持たない（NULL であるか、列が無い）なら、その行は既にあるどの行とも一致しない。
+
+変数:
+* `keys` — キーの列の位置。例: 列 0
+* `t` — 既にある行。例: 注文 2 の行
+* `s` — 増分クエリの結果の行。例: キーが NULL の行
+* `k` — キーの列の 1 つで、`s` が NULL でない値を持たないもの。例: 列 0
+* `d` — NULL でない任意の値。例: 整数 2 -/
+theorem matchesKey_null (keys : List Nat) (t s : Row) (k : Nat) (hk : k ∈ keys)
+    (hs : ∀ d, s[k]? ≠ some (some d)) : matchesKey keys t s = false := by
+  cases hm : matchesKey keys t s with
+  | false => rfl
+  | true =>
+    have := List.all_eq_true.1 hm k hk
+    split at this
+    · rename_i a b _ hb
+      exact absurd hb (hs b)
+    · cases this
+
+/-- **「キーによる更新と追加」では、どの既にある行とも一致しない結果の行は、追加される。**
+キーに NULL を含む結果の行はこの場合に当たる（`matchesKey_null`）。同じキーの結果の行が複数
+あっても、既にある行と一致しなければ、すべて追加される。
+
+変数:
+* `keys` — キーの列の位置。例: 列 0
+* `pre` — 更新前のテーブルの行。例: 注文 1・2 の 2 行
+* `q` — 増分クエリの結果の行。例: 注文 3 の行を含む
+* `s` — 結果の行のうち、既にあるどの行とも一致しないもの。例: 注文 3 の行
+* `t` — 既にある任意の行。例: 注文 1 の行 -/
+theorem merge_inserts_unmatched (keys : List Nat) (pre q : Table) (s : Row) (hs : s ∈ q)
+    (hno : ∀ t ∈ pre, matchesKey keys t s = false) : s ∈ mergeRows keys pre q := by
+  refine List.mem_append_right _ (List.mem_filter.2 ⟨hs, ?_⟩)
+  simp only [Bool.not_eq_eq_eq_not, Bool.not_true, List.any_eq_false]
+  exact fun t ht => by simp [hno t ht]
+
+/-- **「キーによる更新と追加」では、どの結果の行とも一致しない既にある行は、そのまま残る。**
+
+変数:
+* `keys` — キーの列の位置。例: 列 0
+* `pre` — 更新前のテーブルの行。例: 注文 1・2 の 2 行
+* `q` — 増分クエリの結果の行。例: 注文 2・3 の 2 行
+* `t` — 既にある行のうち、どの結果の行とも一致しないもの。例: 注文 1 の行
+* `s` — 結果の任意の行。例: 注文 2 の行 -/
+theorem merge_keeps_unmatched (keys : List Nat) (pre q : Table) (t : Row) (ht : t ∈ pre)
+    (hno : ∀ s ∈ q, matchesKey keys t s = false) : t ∈ mergeRows keys pre q := by
+  refine List.mem_append_left _ (List.mem_map.2 ⟨t, ht, ?_⟩)
+  have : q.find? (matchesKey keys t) = none := List.find?_eq_none.2 fun s hs => by simp [hno s hs]
+  simp [this]
+
+/-- **「キーによる更新と追加」では、結果の行と一致する既にある行は、キーが一致する結果の行に
+置き換わる。**
+
+変数:
+* `keys` — キーの列の位置。例: 列 0
+* `pre` — 更新前のテーブルの行。例: 注文 1・2 の 2 行
+* `q` — 増分クエリの結果の行。例: 注文 2（新しい内容）の 1 行
+* `t` — 既にある行のうち、結果の行と一致するもの。例: 注文 2 の行
+* `s` — `t` と一致する結果の行。例: 注文 2（新しい内容）の行
+* `s'` — `t` に代わって最終状態に入る行。例: 注文 2（新しい内容）の行 -/
+theorem merge_replaces_matched (keys : List Nat) (pre q : Table) (t : Row) (ht : t ∈ pre)
+    (s : Row) (hs : s ∈ q) (hm : matchesKey keys t s = true) :
+    ∃ s' ∈ q, matchesKey keys t s' = true ∧ s' ∈ mergeRows keys pre q := by
+  cases hf : q.find? (matchesKey keys t) with
+  | none =>
+    have := List.find?_eq_none.1 hf s hs
+    exact absurd hm this
+  | some s' =>
+    refine ⟨s', List.mem_of_find?_eq_some hf, List.find?_some hf, ?_⟩
+    exact List.mem_append_left _ (List.mem_map.2 ⟨t, ht, by simp [hf]⟩)
+
+/-- **「キーによる更新と追加」の結果の行数は、既にある行の数に、どの既にある行とも一致しない
+結果の行の数を足したものである。** 既にある行は、置き換えられても残っても 1 行のままで、元の行と
+新しい行の両方が残ることはない。
+
+変数:
+* `keys` — キーの列の位置。例: 列 0
+* `pre` — 更新前のテーブルの行。例: 注文 1・2 の 2 行
+* `q` — 増分クエリの結果の行。例: 注文 2（新しい内容）と注文 3 の 2 行（結果は 3 行）
+* `s` — 結果の行。例: 注文 3 の行
+* `t` — 既にある行。例: 注文 1 の行 -/
+theorem merge_row_count (keys : List Nat) (pre q : Table) :
+    (mergeRows keys pre q).length =
+      pre.length + (q.filter (fun s => !pre.any (fun t => matchesKey keys t s))).length := by
+  simp [mergeRows]
+
+/-- **「キーによる更新と追加」では、結果の行と一致する行は、それと同じ行が結果に無ければ、
+最終状態に残らない。** 置き換えられた元の行そのものが最終状態に含まれるのは、同じ内容の行が
+増分クエリの結果にあるときだけである。
+
+変数:
+* `keys` — キーの列の位置。例: 列 0
+* `pre` — 更新前のテーブルの行。例: 注文 1・2 の 2 行
+* `q` — 増分クエリの結果の行。例: 注文 2（新しい内容）の 1 行
+* `t` — 結果の行と一致し、同じ内容の行が結果に無い行。例: 注文 2 の元の行
+* `s` — `t` と一致する結果の行。例: 注文 2（新しい内容）の行 -/
+theorem merge_removes_replaced (keys : List Nat) (pre q : Table) (t : Row)
+    (s : Row) (hs : s ∈ q) (hm : matchesKey keys t s = true) (hnq : t ∉ q) :
+    t ∉ mergeRows keys pre q := by
+  intro hmem
+  rcases List.mem_append.1 hmem with h | h
+  · obtain ⟨t', _, he⟩ := List.mem_map.1 h
+    cases hf : q.find? (matchesKey keys t') with
+    | none =>
+      simp only [hf, Option.getD_none] at he
+      subst he
+      have := List.find?_eq_none.1 hf s hs
+      exact absurd hm this
+    | some s' =>
+      simp only [hf, Option.getD_some] at he
+      subst he
+      exact hnq (List.mem_of_find?_eq_some hf)
+  · exact hnq (List.mem_filter.1 h).1
+
+/-- Matching on the key columns is symmetric. -/
+theorem matchesKey_symm (keys : List Nat) (a b : Row) (h : matchesKey keys a b = true) :
+    matchesKey keys b a = true := by
+  simp only [matchesKey, List.all_eq_true] at h ⊢
+  intro k hk
+  have := h k hk
+  split at this
+  · rename_i x y hx hy
+    simp only [hx, hy]
+    simp only [beq_iff_eq] at this ⊢
+    exact this.symm
+  · cases this
+
+/-- Matching on the key columns is transitive. -/
+theorem matchesKey_trans (keys : List Nat) (a b c : Row) (h₁ : matchesKey keys a b = true)
+    (h₂ : matchesKey keys b c = true) : matchesKey keys a c = true := by
+  simp only [matchesKey, List.all_eq_true] at h₁ h₂ ⊢
+  intro k hk
+  have e₁ := h₁ k hk
+  have e₂ := h₂ k hk
+  split at e₁
+  · rename_i x y hx hy
+    split at e₂
+    · rename_i y' z hy' hz
+      rw [hy] at hy'
+      cases hy'
+      simp only [hx, hz]
+      simp only [beq_iff_eq] at e₁ e₂ ⊢
+      exact e₁.trans e₂
+    · cases e₂
+  · cases e₁
+
+/-- 意味: テーブル `t` の中に、キーの列で一致する 2 行が無いこと（キーの一意性）。一致は
+`matchesKey` のもので、キーの列のどれかが NULL の行は、どの行とも一致しない。したがって、
+キーに NULL を含む行が何行あっても、この性質は破れない（SQL の `=` による比較と同じ扱い）。
+キーの列の並びが空なら、どの 2 行も一致する（2 行以上のテーブルは満たさない）。キーの位置が列の
+範囲の外なら、どの行も一致しない。検証では、どちらの宣言も受け付けない（前者は入力の不備、後者は
+型の不整合）。
+
+例: キーが列 0 で、注文 1・2・3 の 3 行からなるテーブルは満たす。注文 2 の行が 2 行あるテーブルは
+満たさない。 -/
+def KeyUnique (keys : List Nat) (t : Table) : Prop :=
+  t.Pairwise fun a b => matchesKey keys a b = false
+
+/-- Uniqueness of the key does not depend on the order of the rows. -/
+theorem KeyUnique.perm {keys : List Nat} {t t' : Table} (hp : List.Perm t t')
+    (h : KeyUnique keys t) : KeyUnique keys t' := by
+  unfold KeyUnique at h ⊢
+  refine (hp.pairwise_iff ?_).1 h
+  intro a b hab
+  cases hm : matchesKey keys b a with
+  | false => rfl
+  | true => rw [matchesKey_symm keys b a hm] at hab; cases hab
+
+/-- **「キーによる更新と追加」は、キーの一意性を保つ。** 更新前のテーブルの中にキーが一致する
+2 行が無く、増分クエリの結果の中にもキーが一致する 2 行が無ければ、同じキーでの更新の結果の
+中にも、キーが一致する 2 行は無い。どちらの仮定も必要で、Flowtract が補うことはない: 更新前の
+状態についての仮定は、仕様に明示した前提として書く（増分クエリの結果に同じキーの行が複数
+あれば、既にある行と一致しないかぎりすべて追加される）。キーに NULL を含む行はどの行とも一致
+しないので、ここで言う一意性は、NULL でないキーについてのものである。
+
+変数:
+* `keys` — キーの列の位置。例: 列 0
+* `pre` — 更新前のテーブルの行。例: 注文 1・2 の 2 行
+* `q` — 増分クエリの結果の行。例: 注文 2（新しい内容）と注文 3 の 2 行 -/
+theorem merge_preserves_key_uniqueness (keys : List Nat) (pre q : Table)
+    (hpre : KeyUnique keys pre) (hq : KeyUnique keys q) :
+    KeyUnique keys (mergeRows keys pre q) := by
+  unfold KeyUnique mergeRows
+  rw [List.pairwise_append]
+  refine ⟨?_, hq.sublist List.filter_sublist, ?_⟩
+  · rw [List.pairwise_map]
+    refine hpre.imp fun {a b} hab => ?_
+    cases hm : matchesKey keys ((q.find? (matchesKey keys a)).getD a)
+        ((q.find? (matchesKey keys b)).getD b) with
+    | false => rfl
+    | true =>
+      exfalso
+      cases ha : q.find? (matchesKey keys a) with
+      | none =>
+        cases hb : q.find? (matchesKey keys b) with
+        | none =>
+          simp only [ha, hb, Option.getD_none] at hm
+          rw [hm] at hab
+          cases hab
+        | some s₂ =>
+          simp only [ha, hb, Option.getD_none, Option.getD_some] at hm
+          have := List.find?_eq_none.1 ha s₂ (List.mem_of_find?_eq_some hb)
+          exact this hm
+      | some s₁ =>
+        have h1 : matchesKey keys a s₁ = true := List.find?_some ha
+        cases hb : q.find? (matchesKey keys b) with
+        | none =>
+          simp only [ha, hb, Option.getD_none, Option.getD_some] at hm
+          rw [matchesKey_trans keys a s₁ b h1 hm] at hab
+          cases hab
+        | some s₂ =>
+          simp only [ha, hb, Option.getD_some] at hm
+          have h2 : matchesKey keys b s₂ = true := List.find?_some hb
+          rw [matchesKey_trans keys a s₂ b (matchesKey_trans keys a s₁ s₂ h1 hm)
+            (matchesKey_symm keys b s₂ h2)] at hab
+          cases hab
+  · intro x hx s hs
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hx
+    obtain ⟨_, hun⟩ := List.mem_filter.1 hs
+    simp only [Bool.not_eq_eq_eq_not, Bool.not_true, List.any_eq_false] at hun
+    cases hm : matchesKey keys ((q.find? (matchesKey keys a)).getD a) s with
+    | false => rfl
+    | true =>
+      exfalso
+      cases hf : q.find? (matchesKey keys a) with
+      | none =>
+        simp only [hf, Option.getD_none] at hm
+        exact hun a ha hm
+      | some s₁ =>
+        simp only [hf, Option.getD_some] at hm
+        exact hun a ha (matchesKey_trans keys a s₁ s (List.find?_some hf) hm)
+
+/-! ## Running a closure -/
+
+inductive RunDag {α : Type} (sem : String → α → Semantics Database Table) :
     List (String × α) → Database → Outcome Database → Prop
   | nil (db : Database) : RunDag sem [] db (.success db)
   | step {n : String} {a : α} {rest : List (String × α)} {db : Database} {t : Table}
       {o : Outcome Database} :
-      sem a db (.success t) → RunDag sem rest (setTable db n t) o → RunDag sem ((n, a) :: rest) db o
+      sem n a db (.success t) → RunDag sem rest (setTable db n t) o →
+      RunDag sem ((n, a) :: rest) db o
   | fail {n : String} {a : α} {rest : List (String × α)} {db : Database} :
-      sem a db .failure → RunDag sem ((n, a) :: rest) db .failure
+      sem n a db .failure → RunDag sem ((n, a) :: rest) db .failure
   | diverge {n : String} {a : α} {rest : List (String × α)} {db : Database} :
-      sem a db .divergence → RunDag sem ((n, a) :: rest) db .divergence
+      sem n a db .divergence → RunDag sem ((n, a) :: rest) db .divergence
 
 def output (target : String) : Outcome Database → Outcome Table
   | .success db =>
@@ -48,38 +695,246 @@ def output (target : String) : Outcome Database → Outcome Table
   | .divergence => .divergence
 
 /-- 意味: パイプライン全体の意味。ノードを並び順に一つずつ実行し（各ノードはその時点の
-データベースを読み、自分の名前のテーブルを置き換える）、最後に対象のテーブルを取り出した
-ときに、入力のデータベースに対して許される結果（成功した出力テーブル、失敗、終わらない）を
-表す。途中のノードが失敗すれば全体も失敗し、成功しても対象のテーブルがなければ失敗になる。
+データベースを読み、自分の名前のテーブルを、そのノードの実行後の状態に置き換える）、最後に
+対象のテーブルを取り出したときに、入力のデータベースに対して許される結果（成功した出力
+テーブル、失敗、終わらない）を表す。入力のデータベースは、通常の入力テーブルと、各ノードの
+テーブルの更新前の状態を含む。成功した結果のテーブルは、対象のテーブルの更新後の最終状態で
+ある。途中のノードが失敗すれば全体も失敗し、成功しても対象のテーブルがなければ失敗になる。
 
 例: `stg.orders`、`mart.sales` の順のパイプラインで、対象 `mart.sales` について、入力
-`raw.orders` から得られる `mart.sales` の内容。 -/
-def dagSem {α : Type} (sem : α → Semantics Database Table) (nodes : List (String × α))
+`raw.orders` と更新前の `mart.sales` から得られる、更新後の `mart.sales` の内容。 -/
+def dagSem {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α))
     (target : String) : Semantics Database Table :=
   fun db o => ∃ o', RunDag sem nodes db o' ∧ output target o' = o
 
-/-- 意味: パイプラインの全ノードを、SQL のクエリから検証用の中間表現（実行計画）へ変換する。
-一つでも変換できないノードがあれば、全体として「なし」になる。
+/-- **実行は、閉包に名前の無いテーブルを変えない。** 実行が成功したとき、ノードの一覧に名前の
+無いテーブルは、実行後のデータベースでも、入力のデータベースと同じである。
 
-例: `stg.orders` と `mart.sales` のクエリがどちらも変換できれば、同じ名前と順序の実行計画の
+変数:
+* `sem` — ノードの意味。例: 全件置換、または更新前の状態への更新方式の適用
+* `nodes` — 実行するノードの並び（名前と定義の組）。例: `stg.orders` と `mart.sales`
+* `db` — 入力のデータベース。例: `raw.orders` に 3 行が入ったデータベース
+* `db'` — 実行後のデータベース。例: `stg.orders` と `mart.sales` が置き換わったデータベース
+* `x` — ノードの一覧に名前の無いテーブル。例: `raw.orders` -/
+theorem runDag_frame {α : Type} (sem : String → α → Semantics Database Table) :
+    ∀ (nodes : List (String × α)) (db db' : Database), RunDag sem nodes db (.success db') →
+      ∀ x, x ∉ nodes.map (·.1) → db' x = db x := by
+  intro nodes db db' h
+  generalize ho : Outcome.success db' = o at h
+  induction h with
+  | nil db => cases ho; intro x _; rfl
+  | @step n a rest db t o hs hr ih =>
+    intro x hx
+    simp only [List.map_cons, List.mem_cons, not_or] at hx
+    rw [ih ho x hx.2]
+    simp [setTable, hx.1]
+  | fail _ => cases ho
+  | diverge _ => cases ho
+
+/-- A successful run of `front ++ (n, a) :: back`, where no other node has the name `n`:
+the node `n` runs on a database in which the table `n` is still the one of the input, and
+the table `n` after the whole run is the result of that node. -/
+theorem runDag_split {α : Type} (sem : String → α → Semantics Database Table)
+    (n : String) (a : α) (back : List (String × α)) (hb : n ∉ back.map (·.1)) :
+    ∀ (front : List (String × α)) (db db' : Database), n ∉ front.map (·.1) →
+      RunDag sem (front ++ (n, a) :: back) db (.success db') →
+      ∃ db₁ t, RunDag sem front db (.success db₁) ∧ db₁ n = db n ∧
+        sem n a db₁ (.success t) ∧ db' n = some t
+  | [], db, db', _, h => by
+    cases h with
+    | step hs hr =>
+      rename_i t
+      refine ⟨db, t, .nil db, rfl, hs, ?_⟩
+      rw [runDag_frame sem back _ _ hr n hb]
+      simp [setTable]
+  | (m, b) :: front, db, db', hf, h => by
+    simp only [List.map_cons, List.mem_cons, not_or] at hf
+    cases h with
+    | step hs hr =>
+      obtain ⟨db₁, t, h1, h2, h3, h4⟩ := runDag_split sem n a back hb front _ db' hf.2 hr
+      refine ⟨db₁, t, .step hs h1, ?_, h3, h4⟩
+      rw [h2]
+      simp [setTable, hf.1]
+
+/-- **ノードが見る自分のテーブルの更新前の状態は、入力のデータベースのものである。** ノードの
+名前が重複しない並びの実行が成功したとき、どのノードについても: そのノードは、それより前の
+ノードを実行した後のデータベースで実行され、そのデータベースの中のこのノードの名前のテーブルは、
+入力のデータベースのもの（更新前の状態）のままである。実行後のデータベースのこのノードの名前の
+テーブルは、このノードの実行の結果である。
+
+変数:
+* `sem` — ノードの意味。例: 全件置換、または更新前の状態への更新方式の適用
+* `nodes` — 実行するノードの並び（名前と定義の組）。例: `stg.orders` と `mart.sales`
+* `n` — 並びの中のノードの名前。例: `mart.sales`
+* `a` — そのノードの定義。例: `mart.sales` の定義
+* `db` — 入力のデータベース（各ノードのテーブルの更新前の状態を含む）。例: `mart.sales` に 2 行ある入力
+* `db'` — 実行後のデータベース。例: `mart.sales` が 3 行になったデータベース
+* `front` — 並びのうち、このノードより前の部分。例: `stg.orders`
+* `back` — 並びのうち、このノードより後の部分。例: 空
+* `db₁` — このノードが実行されるときのデータベース。例: `stg.orders` が置き換わり、`mart.sales` は入力のままのデータベース
+* `t` — このノードの実行の結果のテーブル。例: 3 行 -/
+theorem runDag_node_prestate {α : Type} (sem : String → α → Semantics Database Table)
+    (nodes : List (String × α)) (hnd : (nodes.map (·.1)).Nodup) (n : String) (a : α)
+    (hm : (n, a) ∈ nodes) (db db' : Database) (h : RunDag sem nodes db (.success db')) :
+    ∃ front back db₁ t, nodes = front ++ (n, a) :: back ∧ RunDag sem front db (.success db₁) ∧
+      db₁ n = db n ∧ sem n a db₁ (.success t) ∧ db' n = some t := by
+  obtain ⟨front, back, rfl⟩ := List.append_of_mem hm
+  simp only [List.map_append, List.map_cons, List.nodup_append, List.nodup_cons,
+    List.mem_cons, ne_eq, forall_eq_or_imp] at hnd
+  obtain ⟨_, ⟨hb, _⟩, hfb⟩ := hnd
+  have hf : n ∉ front.map (·.1) := fun hx => (hfb n (by simpa using hx)).1 rfl
+  obtain ⟨db₁, t, h1, h2, h3, h4⟩ := runDag_split sem n a back hb front db db' hf h
+  exact ⟨front, back, db₁, t, rfl, h1, h2, h3, h4⟩
+
+/-- **パイプラインの結果である対象テーブルは、対象のノードを、対象テーブルが入力のままの
+データベースで実行した結果である。** ノードの名前が重複しない並びで、パイプライン全体の意味が
+対象テーブルの成功した結果 `t` を許すなら、対象のノードが `t` を結果として許すデータベースが
+あり、そのデータベースの対象テーブルは、入力のデータベースの対象テーブル（更新前の状態）で
+ある。要件の文が入力のデータベースの対象テーブルとして述べる更新前の状態と、対象のノードの
+意味が使う更新前の状態は、同じものである。そのデータベースのほかのテーブル（上流の結果）が
+入力とどう違うかは、ここでは述べない。
+
+変数:
+* `sem` — ノードの意味。例: 全件置換、または更新前の状態への更新方式の適用
+* `nodes` — 実行するノードの並び（名前と定義の組）。例: `stg.orders` と `mart.sales`
+* `target` — 対象テーブルの名前。例: `mart.sales`
+* `a` — 対象のノードの定義。例: `mart.sales` の定義
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に 2 行ある入力
+* `t` — 対象テーブルの成功した結果（更新後の最終状態）。例: 3 行
+* `db₁` — 対象のノードが実行されるときのデータベース。例: `stg.orders` が置き換わり、`mart.sales` は入力のままのデータベース -/
+theorem dagSem_target_prestate {α : Type} (sem : String → α → Semantics Database Table)
+    (nodes : List (String × α)) (hnd : (nodes.map (·.1)).Nodup) (target : String) (a : α)
+    (hm : (target, a) ∈ nodes) (db : Database) (t : Table)
+    (h : dagSem sem nodes target db (.success t)) :
+    ∃ db₁, db₁ target = db target ∧ sem target a db₁ (.success t) := by
+  obtain ⟨o', hr, ho⟩ := h
+  cases o' with
+  | success db' =>
+    obtain ⟨_, _, db₁, t₁, _, _, h2, h3, h4⟩ :=
+      runDag_node_prestate sem nodes hnd target a hm db db' hr
+    simp only [output, h4, Outcome.success.injEq] at ho
+    subst ho
+    exact ⟨db₁, h2, h3⟩
+  | failure => cases ho
+  | divergence => cases ho
+
+/-- 意味: クエリを変換する関数 `f` を、増分実行のための宣言の中のクエリに当てはめる。変換
+できなければ「なし」。更新方式と全件更新の指定は変えない。 -/
+def Incremental.mapM {α β : Type} (f : α → Option β) (i : Incremental α) :
+    Option (Incremental β) :=
+  (f i.query).map fun q => ⟨q, i.method, i.fullRefresh⟩
+
+/-- 意味: クエリを変換する関数 `f` を、ノードの定義のすべてのクエリ（作成のクエリと、あれば
+増分クエリ）に当てはめる。一つでも変換できなければ「なし」。更新方式などは変えない。 -/
+def NodeProgram.mapM {α β : Type} (f : α → Option β) (P : NodeProgram α) :
+    Option (NodeProgram β) :=
+  match f P.create, P.incremental with
+  | some c, none => some ⟨c, none⟩
+  | some c, some i => (i.mapM f).map fun i' => ⟨c, some i'⟩
+  | none, _ => none
+
+theorem NodeProgram.mapM_some {α β : Type} {f : α → Option β} {P : NodeProgram α}
+    {P' : NodeProgram β} (h : P.mapM f = some P') :
+    f P.create = some P'.create ∧
+      ((P.incremental = none ∧ P'.incremental = none) ∨
+        ∃ i q, P.incremental = some i ∧ f i.query = some q ∧
+          P'.incremental = some ⟨q, i.method, i.fullRefresh⟩) := by
+  unfold NodeProgram.mapM at h
+  cases hc : f P.create with
+  | none => simp [hc] at h
+  | some c =>
+    cases hi : P.incremental with
+    | none =>
+      simp only [hc, hi, Option.some.injEq] at h
+      subst h
+      exact ⟨rfl, Or.inl ⟨rfl, rfl⟩⟩
+    | some i =>
+      simp only [hc, hi, Incremental.mapM, Option.map_map] at h
+      cases hq : f i.query with
+      | none => simp [hq] at h
+      | some q =>
+        simp only [hq, Option.map_some, Function.comp_apply, Option.some.injEq] at h
+        subst h
+        exact ⟨rfl, Or.inr ⟨i, q, rfl, hq, rfl⟩⟩
+
+/-- If a program is mapped, every one of its queries is. -/
+theorem NodeProgram.mapM_queries {α β : Type} {f : α → Option β} {P : NodeProgram α}
+    {P' : NodeProgram β} (h : P.mapM f = some P') : ∀ q ∈ P.queries, ∃ p, f q = some p := by
+  obtain ⟨hc, hi⟩ := NodeProgram.mapM_some h
+  intro q hq
+  simp only [NodeProgram.queries, List.mem_cons] at hq
+  rcases hq with rfl | hq
+  · exact ⟨_, hc⟩
+  · rcases hi with ⟨hn, _⟩ | ⟨i, p, hi, hp, _⟩
+    · simp [hn] at hq
+    · simp only [hi, Option.map_some, Option.toList_some, List.mem_singleton] at hq
+      exact ⟨p, hq ▸ hp⟩
+
+/-- If a program is not mapped, one of its queries is not. -/
+theorem NodeProgram.mapM_none {α β : Type} {f : α → Option β} {P : NodeProgram α}
+    (h : P.mapM f = none) : ∃ q ∈ P.queries, f q = none := by
+  unfold NodeProgram.mapM at h
+  cases hc : f P.create with
+  | none => exact ⟨P.create, by simp [NodeProgram.queries], hc⟩
+  | some c =>
+    cases hi : P.incremental with
+    | none => simp [hc, hi] at h
+    | some i =>
+      simp only [hc, hi, Incremental.mapM, Option.map_eq_none_iff] at h
+      exact ⟨i.query, by simp [NodeProgram.queries, hi], h⟩
+
+/-- Mapping the queries of a node by a meaning-preserving translation preserves the
+meaning of the node, whatever its update method. -/
+theorem nodeSem_mapM {α β : Type} {s₁ : α → Semantics Database Table}
+    {s₂ : β → Semantics Database Table} {f : α → Option β}
+    (hf : ∀ a b, f a = some b → ∀ db o, s₁ a db o ↔ s₂ b db o) (n : String)
+    {P : NodeProgram α} {P' : NodeProgram β} (h : P.mapM f = some P') (db : Database)
+    (o : Outcome Table) : nodeSem s₁ n P db o ↔ nodeSem s₂ n P' db o := by
+  obtain ⟨hc, hi⟩ := NodeProgram.mapM_some h
+  have hcs := hf _ _ hc
+  unfold nodeSem
+  rcases hi with ⟨h1, h2⟩ | ⟨i, q, h1, hq, h2⟩
+  · rw [h1, h2]
+    exact hcs db o
+  · rw [h1, h2]
+    have hqs := hf _ _ hq
+    cases db n with
+    | none => exact hcs _ o
+    | some pre =>
+      by_cases hfr : i.fullRefresh = true
+      · simp only [hfr, ↓reduceIte]
+        exact hcs _ o
+      · simp only [hfr, Bool.false_eq_true, ↓reduceIte]
+        exact ⟨fun hr => hr.imp fun o' => (hqs db o').1, fun hr => hr.imp fun o' => (hqs db o').2⟩
+
+/-- 意味: ノードの定義を、SQL のクエリから検証用の中間表現（実行計画）へ変換する。作成の
+クエリと増分クエリのどちらかが変換できなければ「なし」。 -/
+def lowerP (g : Registry) (P : NodeProgram Query) : Option (NodeProgram IR.Plan) :=
+  P.mapM (lowerQ g)
+
+/-- 意味: パイプラインの全ノードを、SQL のクエリから検証用の中間表現（実行計画）へ変換する。
+一つでも変換できないクエリがあれば、全体として「なし」になる。更新方式は変えない。
+
+例: `stg.orders` と `mart.sales` のクエリがどれも変換できれば、同じ名前と順序の実行計画の
 並びが得られる。 -/
-def lowerDag (g : Registry) : List (String × Query) → Option (List (String × IR.Plan))
+def lowerDag (g : Registry) :
+    List (String × NodeProgram Query) → Option (List (String × NodeProgram IR.Plan))
   | [] => some []
-  | (n, q) :: rest =>
-    match lowerQ g q, lowerDag g rest with
+  | (n, P) :: rest =>
+    match lowerP g P, lowerDag g rest with
     | some p, some ps => some ((n, p) :: ps)
     | _, _ => none
 
 theorem runDag_lower (env : Env) (g : Registry) :
-    ∀ (nodes : List (String × Query)) (plans : List (String × IR.Plan)),
+    ∀ (nodes : List (String × NodeProgram Query)) (plans : List (String × NodeProgram IR.Plan)),
       lowerDag g nodes = some plans →
-      ∀ db o, RunDag (srcSem env) nodes db o ↔ RunDag (IR.irSem env) plans db o
+      ∀ db o, RunDag (nodeSem (srcSem env)) nodes db o ↔ RunDag (nodeSem (IR.irSem env)) plans db o
   | [], plans, h, db, o => by
     simp only [lowerDag, Option.some.injEq] at h
     subst h
     constructor <;> intro hr <;> cases hr <;> exact .nil _
   | (n, q) :: rest, plans, h, db, o => by
-    cases hq : lowerQ g q with
+    cases hq : lowerP g q with
     | none => simp [lowerDag, hq] at h
     | some p =>
       cases hr : lowerDag g rest with
@@ -87,7 +942,8 @@ theorem runDag_lower (env : Env) (g : Registry) :
       | some ps =>
         simp only [lowerDag, hq, hr, Option.some.injEq] at h
         subst h
-        have hs := lowerQ_sound env g q p hq
+        have hs := nodeSem_mapM (s₁ := srcSem env) (s₂ := IR.irSem env)
+          (fun a b hab => lowerQ_sound env g a b hab) n hq
         have ih := runDag_lower env g rest ps hr
         constructor
         · intro hrun
@@ -101,21 +957,24 @@ theorem runDag_lower (env : Env) (g : Registry) :
           | fail hsem => exact .fail ((hs _ _).2 hsem)
           | diverge hsem => exact .diverge ((hs _ _).2 hsem)
 
-/-- **パイプライン全体（DAG）の変換も、意味を保存する。** すべてのノードの変換に成功
-したとき、対象のテーブルについて、変換前の DAG と変換後の DAG は、どの入力に対しても
-許される結果が同じである。
+/-- **パイプライン全体（DAG）の変換も、意味を保存する。** すべてのノードのすべてのクエリ
+（作成のクエリと増分クエリ）の変換に成功したとき、対象のテーブルについて、変換前の DAG と
+変換後の DAG は、どの入力（更新前の状態を含む）に対しても許される結果が同じである。更新方式の
+適用は変換の前後で同じである。
 
 変数:
 * `env` — SQL の意味を定める環境（関数や演算子の登録簿を含む）。例: BigQuery の標準の関数と演算子を登録した環境
 * `g` — 変換に使う、関数や演算子の登録簿。例: BigQuery の標準の関数と演算子の登録簿
-* `nodes` — 変換前のパイプライン（ノード名とクエリの組を実行順に並べたもの）。例: `stg.orders`、`mart.sales` とそれぞれのクエリ
-* `plans` — 変換後のパイプライン（ノード名と実行計画の組の並び）。例: `stg.orders`、`mart.sales` とそれぞれの実行計画
+* `nodes` — 変換前のパイプライン（ノード名とノードの定義の組を実行順に並べたもの）。例: `stg.orders`、`mart.sales` とそれぞれのクエリ
+* `plans` — 変換後のパイプライン（ノード名と、実行計画からなるノードの定義の組の並び）。例: `stg.orders`、`mart.sales` とそれぞれの実行計画
 * `target` — 結果を見る対象のテーブルの名前。例: `mart.sales`
 * `db` — 任意の入力のデータベース。例: `raw.orders` に注文 3 行が入ったデータベース
 * `o` — 対象のテーブルについての任意の結果（成功した出力テーブル、失敗、終わらない）。例: 日別の売上合計 2 行のテーブルでの成功 -/
-theorem dagLowering_sound (env : Env) (g : Registry) (nodes : List (String × Query))
-    (plans : List (String × IR.Plan)) (h : lowerDag g nodes = some plans) (target : String) :
-    ∀ db o, dagSem (srcSem env) nodes target db o ↔ dagSem (IR.irSem env) plans target db o := by
+theorem dagLowering_sound (env : Env) (g : Registry) (nodes : List (String × NodeProgram Query))
+    (plans : List (String × NodeProgram IR.Plan)) (h : lowerDag g nodes = some plans)
+    (target : String) :
+    ∀ db o, dagSem (nodeSem (srcSem env)) nodes target db o ↔
+      dagSem (nodeSem (IR.irSem env)) plans target db o := by
   intro db o
   constructor
   · rintro ⟨o', hr, ho⟩
@@ -123,52 +982,173 @@ theorem dagLowering_sound (env : Env) (g : Registry) (nodes : List (String × Qu
   · rintro ⟨o', hr, ho⟩
     exact ⟨o', (runDag_lower env g nodes plans h db o').2 hr, ho⟩
 
-theorem runDag_mono {α : Type} {s₁ s₂ : α → Semantics Database Table}
-    (h : ∀ a db o, s₁ a db o → s₂ a db o) :
+theorem runDag_mono {α : Type} {s₁ s₂ : String → α → Semantics Database Table}
+    (h : ∀ n a db o, s₁ n a db o → s₂ n a db o) :
     ∀ {nodes : List (String × α)} {db : Database} {o : Outcome Database},
       RunDag s₁ nodes db o → RunDag s₂ nodes db o := by
   intro nodes db o hr
   induction hr with
   | nil db => exact .nil db
-  | step hsem _ ih => exact .step (h _ _ _ hsem) ih
-  | fail hsem => exact .fail (h _ _ _ hsem)
-  | diverge hsem => exact .diverge (h _ _ _ hsem)
+  | step hsem _ ih => exact .step (h _ _ _ _ hsem) ih
+  | fail hsem => exact .fail (h _ _ _ _ hsem)
+  | diverge hsem => exact .diverge (h _ _ _ _ hsem)
 
-theorem dagSem_mono {α : Type} {s₁ s₂ : α → Semantics Database Table}
-    (h : ∀ a db o, s₁ a db o → s₂ a db o) (nodes : List (String × α)) (target : String) :
+theorem dagSem_mono {α : Type} {s₁ s₂ : String → α → Semantics Database Table}
+    (h : ∀ n a db o, s₁ n a db o → s₂ n a db o) (nodes : List (String × α)) (target : String) :
     ∀ db o, dagSem s₁ nodes target db o → dagSem s₂ nodes target db o := by
   rintro db o ⟨o', hr, ho⟩
   exact ⟨o', runDag_mono h hr, ho⟩
 
 /-! ## From a closure to nodes -/
 
-/-- A closure that lowers has no node that does not lower. -/
-theorem lowerDag_mem {g : Registry} : ∀ {nodes : List (String × Query)}
-    {plans : List (String × IR.Plan)}, lowerDag g nodes = some plans →
-    ∀ nq ∈ nodes, ∃ p, lowerQ g nq.2 = some p
+/-- A closure that lowers has no query that does not lower. -/
+theorem lowerDag_mem {g : Registry} : ∀ {nodes : List (String × NodeProgram Query)}
+    {plans : List (String × NodeProgram IR.Plan)}, lowerDag g nodes = some plans →
+    ∀ np ∈ nodes, ∀ q ∈ np.2.queries, ∃ p, lowerQ g q = some p
   | [], _, _, _, h => absurd h List.not_mem_nil
-  | (n, q) :: rest, plans, h, nq, hm => by
-    cases hq : lowerQ g q with
+  | (n, P) :: rest, plans, h, np, hm => by
+    cases hq : lowerP g P with
     | none => simp [lowerDag, hq] at h
     | some p =>
       cases hr : lowerDag g rest with
       | none => simp [lowerDag, hq, hr] at h
       | some ps =>
         rcases List.mem_cons.1 hm with rfl | hm
-        · exact ⟨p, hq⟩
-        · exact lowerDag_mem hr nq hm
+        · exact NodeProgram.mapM_queries hq
+        · exact lowerDag_mem hr np hm
 
-/-- Closure entries resolved to queries by a trusted resolver.
+/-- Closure entries resolved to node definitions by a trusted resolver.
 
-意味: 依存先の一覧（ノード名とコンパイル済み SQL の識別値の組）の各ノードを、識別値から
-クエリを引く関数 `resolve` でクエリに置き換えたもの。一つでもクエリを引けないノードがあれば
+意味: 依存先の一覧（ノード名とコンパイル済みの定義の識別値の組）の各ノードを、識別値から
+ノードの定義を引く関数 `resolve` で定義に置き換えたもの。一つでも定義を引けないノードがあれば
 「なし」になる。
 
 例: （`stg.orders`, `h0`）、（`mart.sales`, `h1`）から、`stg.orders` と `mart.sales` それぞれの
-クエリの並びを得る。 -/
-def pipelineNodes (resolve : Digest → Option Query) (closure : List (String × Digest)) :
-    Option (List (String × Query)) :=
+定義（クエリと、増分更新なら更新方式）の並びを得る。 -/
+def pipelineNodes {α : Type} (resolve : Digest → Option α) (closure : List (String × Digest)) :
+    Option (List (String × α)) :=
   closure.mapM fun nd => (resolve nd.2).map fun q => (nd.1, q)
+
+/-- 意味: クエリだけの並びを、全件置換のノード（table・view）の定義の並びにしたもの。
+
+例: `stg.orders` と `mart.sales` のクエリの並びから、どちらも全件置換のノードである
+パイプライン。 -/
+def tables {α : Type} (nodes : List (String × α)) : List (String × NodeProgram α) :=
+  nodes.map fun nq => (nq.1, NodeProgram.table nq.2)
+
+theorem tables_cons {α : Type} (n : String) (q : α) (rest : List (String × α)) :
+    tables ((n, q) :: rest) = (n, NodeProgram.table q) :: tables rest := rfl
+
+/-! ## Runs in sequence: the initial state and the preservation step
+
+A property of the table "after every run" is not what one proof goal states. A proof goal
+speaks about one run: an input (with the state before the run) and the state after it. The
+definitions and theorems below make explicit what has to be established, and by which
+goals, before anything can be said about a sequence of runs. The sequence is a
+mathematical object of these theorems only: no run history is kept or managed. -/
+
+/-- 意味: 同じ対象テーブルについての実行の列。状態 `s` から始めて、各回の入力（通常の入力
+テーブルなど）の列 `dbs` で順に実行し、成功するたびに結果のテーブルを次の回の更新前の状態と
+したとき、最後の状態が `s'` であること。各回の入力（更新前の状態を差し込んだもの）は、外部に
+ついての条件 `adm` を満たすものに限る。定理の中で使う数学的な対象であり、実行の履歴を保存
+したり管理したりするものではない。
+
+例: テーブルが無い状態から、1 日目と 2 日目の入力で 2 回実行した後の `mart.sales` の状態。 -/
+inductive Runs (sem : Semantics Database Table) (target : String) (adm : Database → Prop) :
+    PreState → List Database → PreState → Prop
+  | nil (s : PreState) : Runs sem target adm s [] s
+  | cons {s s' : PreState} {db : Database} {t : Table} {dbs : List Database} :
+      adm (withPre db target s) → sem (withPre db target s) (.success t) →
+      Runs sem target adm (some t) dbs s' → Runs sem target adm s (db :: dbs) s'
+
+/-- **初期状態についての証明と、保存についての証明の両方があって初めて、テーブルが無い状態から
+始まるどの実行の列の後でも、性質が成り立つ。** 次の 2 つの、通常の証明目標と同じ形の命題が
+両方成り立つとする: (1) 初期状態について — テーブルがまだ無い入力（外部についての条件 `adm` を
+満たすもの）での実行が成功したら、結果は `P` を満たす。(2) 保存について — 更新前の状態が `P` を
+満たす入力（`adm` を満たすもの）での実行が成功したら、結果も `P` を満たす。このとき、テーブルが
+無い状態から始まり、毎回の入力が `adm` を満たす実行の列の後にテーブルがあれば、それは `P` を
+満たす。(2) の「更新前の状態が `P` を満たす」は前提であり、(2) だけからは、実際の更新前の状態が
+`P` を満たすことは出てこない（`preservation_alone_insufficient`）。
+
+変数:
+* `sem` — 対象テーブルについてのパイプラインの意味。例: `mart.sales` を作る依存閉包の意味
+* `target` — 対象テーブルの名前。例: `mart.sales`
+* `adm` — 毎回の入力に求める、外部についての条件（明示された前提）。例: `raw.orders` の注文 ID が重複しない
+* `P` — テーブルの性質。例: 注文 ID が重複しない
+* `dbs` — 各回の実行の入力の列。例: 1 日目と 2 日目の入力
+* `s'` — 最後の実行の後の状態。例: 2 日目の実行の後の `mart.sales`
+* `t` — 最後の実行の後のテーブルの内容。例: 注文 5 行 -/
+theorem invariant_after_runs (sem : Semantics Database Table) (target : String)
+    (adm : Database → Prop) (P : Table → Prop)
+    (hinit : PartialCorrect sem ⟨fun db => adm db ∧ db target = none, fun _ t => P t, false⟩)
+    (hstep : PartialCorrect sem
+      ⟨fun db => adm db ∧ ∃ pre, db target = some pre ∧ P pre, fun _ t => P t, false⟩) :
+    ∀ dbs s', Runs sem target adm none dbs s' → ∀ t, s' = some t → P t := by
+  have key : ∀ s dbs s', Runs sem target adm s dbs s' → (∀ pre, s = some pre → P pre) →
+      ∀ t, s' = some t → P t := by
+    intro s dbs s' hr
+    induction hr with
+    | nil s => exact fun h => h
+    | @cons s₀ _ db t _ ha hrun _ ih =>
+      intro hs
+      refine ih fun pre hpre => ?_
+      cases hpre
+      cases s₀ with
+      | none => exact hinit _ _ ⟨ha, by simp [withPre]⟩ hrun
+      | some pre₀ => exact hstep _ _ ⟨ha, pre₀, by simp [withPre], hs pre₀ rfl⟩ hrun
+  exact fun dbs s' hr => key none dbs s' hr (fun _ h => by cases h)
+
+/-- 意味: 例のための意味論。テーブルがまだ無ければ `created` を作り、あれば、更新前の内容に
+`added` の行を足す（「追加」）。クエリの結果を固定した、増分更新のノード 1 つのパイプラインに
+当たる。
+
+例: `appendOnly "t" [] [[none]]` は、最初の実行で空のテーブルを作り、以後の実行のたびに
+1 行を足す。 -/
+def appendOnly (target : String) (created added : Table) : Semantics Database Table :=
+  nodeSem (fun (t : Table) _ o => o = .success t) target
+    ⟨created, some ⟨added, .append, false⟩⟩
+
+/-- **保存の証明だけでは、実行の後に性質が成り立つとは言えない。** 性質「テーブルが空である」は、
+何も足さない「追加」の実行で保存される（更新前に空なら、更新後も空）。しかし、作成の実行が
+1 行を作るなら、テーブルが無い状態からの最初の実行の後、テーブルは空でない。保存の証明は、
+更新前の状態が性質を満たすことを前提としており、その前提が成り立つことは別に確かめなければ
+ならない。 -/
+theorem preservation_alone_insufficient :
+    ∃ (sem : Semantics Database Table) (target : String) (P : Table → Prop),
+      PartialCorrect sem
+        ⟨fun db => True ∧ ∃ pre, db target = some pre ∧ P pre, fun _ t => P t, false⟩ ∧
+      ∃ dbs s' t, Runs sem target (fun _ => True) none dbs s' ∧ s' = some t ∧ ¬ P t := by
+  refine ⟨appendOnly "t" [[none]] [], "t", fun t => t = [], ?_, [fun _ => none], some [[none]],
+    [[none]], ?_, rfl, by simp⟩
+  · rintro db t ⟨-, pre, hpre, rfl⟩ hrun
+    have hrun' := (nodeSem_incremental _ "t" _ ⟨[], .append, false⟩ rfl db [] hpre rfl _).1 hrun
+    cases hrun' with
+    | applied hq hu =>
+      cases hq
+      obtain ⟨t', ht', hp⟩ := hu
+      cases ht'
+      simpa using hp.symm
+  · refine .cons trivial ?_ (.nil _)
+    exact (nodeSem_creation _ "t" _ ⟨[], .append, false⟩ rfl _ (Or.inl (by simp [withPre])) _).2
+      rfl
+
+/-- **初期状態の証明だけでは、後の実行の後にも性質が成り立つとは言えない。** 作成の実行が
+空のテーブルを作るなら、性質「テーブルが空である」は最初の実行の後に成り立つ。しかし、
+1 行を足す「追加」の実行を続けると、2 回目の実行の後、テーブルは空でない。 -/
+theorem initial_alone_insufficient :
+    ∃ (sem : Semantics Database Table) (target : String) (P : Table → Prop),
+      PartialCorrect sem ⟨fun db => True ∧ db target = none, fun _ t => P t, false⟩ ∧
+      ∃ dbs s' t, Runs sem target (fun _ => True) none dbs s' ∧ s' = some t ∧ ¬ P t := by
+  refine ⟨appendOnly "t" [] [[none]], "t", fun t => t = [], ?_, [fun _ => none, fun _ => none],
+    some [[none]], [[none]], ?_, rfl, by simp⟩
+  · rintro db t ⟨-, hpre⟩ hrun
+    exact Outcome.success.inj
+      ((nodeSem_creation _ "t" _ ⟨[[none]], .append, false⟩ rfl db (Or.inl hpre) _).1 hrun)
+  · refine .cons (t := []) trivial ?_ (.cons (t := [[none]]) trivial ?_ (.nil _))
+    · exact (nodeSem_creation _ "t" _ ⟨[[none]], .append, false⟩ rfl _
+        (Or.inl (by simp [withPre])) _).2 rfl
+    · exact (nodeSem_incremental _ "t" _ ⟨[[none]], .append, false⟩ rfl _ [] (by simp [withPre])
+        rfl _).2 (.applied rfl ⟨_, rfl, List.Perm.refl _⟩)
 
 /-! ## DAG exactness -/
 
@@ -290,15 +1270,16 @@ theorem exactDag_cons {cat : Catalog} {n : String} {q : Query} {rest : List (Str
       simp only [hk, hos, Bool.and_eq_true] at h
       exact ⟨k, os, rfl, (Query.exactB_iff env.reg q k).1 h.1, hos, h.2⟩
 
-/-- Exact DAGs always succeed (liveness of the model). -/
+/-- Exact DAGs always succeed (liveness of the model). The nodes are full-refresh nodes. -/
 theorem exactDag_run :
     ∀ (nodes : List (String × Query)) (cat : Catalog), exactDag env.reg cat nodes = true →
       ∀ db, Conforms cat db →
-        RunDag (srcSem env) nodes db (.success (runExact env.reg nodes db))
+        RunDag (nodeSem (srcSem env)) (tables nodes) db (.success (runExact env.reg nodes db))
   | [], _, _, db, _ => .nil db
   | (n, q) :: rest, cat, h, db, hc => by
     obtain ⟨k, os, hk, hq, hos, hrest⟩ := exactDag_cons env h
-    exact .step ((node_char env hg q k hq cat hk db hc _).2 ⟨_, rfl, List.Perm.refl _⟩)
+    rw [tables_cons]
+    refine .step (a := NodeProgram.table q) ((node_char env hg q k hq cat hk db hc _).2 ⟨_, rfl, List.Perm.refl _⟩)
       (exactDag_run rest _ hrest _
         (conforms_set n hc (stepExact_schema env hg q k os hq cat hk hos db hc)))
 
@@ -307,7 +1288,8 @@ row-order-equal results. -/
 theorem exactDag_det :
     ∀ (nodes : List (String × Query)) (cat : Catalog), exactDag env.reg cat nodes = true →
       ∀ db db', Conforms cat db → DbEq db db' → ∀ o o',
-        RunDag (srcSem env) nodes db o → RunDag (srcSem env) nodes db' o' →
+        RunDag (nodeSem (srcSem env)) (tables nodes) db o →
+        RunDag (nodeSem (srcSem env)) (tables nodes) db' o' →
         ∃ d d', o = .success d ∧ o' = .success d' ∧ DbEq d d'
   | [], _, _, db, db', _, he, o, o', h1, h2 => by
     cases h1
@@ -319,6 +1301,7 @@ theorem exactDag_det :
     have ch := node_char env hg q k hq cat hk db hc
     have ch' := node_char env hg q k hq cat hk db' hc'
     have hp := stepExact_perm env q k cat hk db db' hc he
+    rw [tables_cons] at h1 h2
     cases h1 with
     | step hs1 hr1 =>
       cases h2 with
@@ -348,18 +1331,43 @@ end
 
 /-! ## Typing of a whole closure -/
 
+/-- 意味: クエリ 1 つを、その時点で使えるテーブルのスキーマ（カタログ）に照らして型付けし、
+出力の列の型の並びを返す。読むテーブルがカタログに無い、WHERE の条件の型が BOOL でない、
+SELECT の式に型が付かない、のいずれかなら「なし」。
+
+例: `SELECT amount FROM stg.orders` は、`stg.orders` が INT64 の 1 列なら、INT64 の 1 列。 -/
+def typeQ (g : Registry) (cat : Catalog) (q : Query) : Option Schema :=
+  match cat q.source with
+  | some s => if q.filter.typeOf g s = some .bool then q.outSchema g s else none
+  | none => none
+
+/-- 意味: 増分実行のための宣言が、作成のクエリの出力の列 `os` に合っているかどうか。増分クエリを、
+自分のテーブル `n` に列 `os` を与えたカタログで型付けした出力の列が `os` と同じであり、方式が
+「キーによる更新と追加」ならキーの列がどれも `os` の列であること。更新前のテーブル、作成の
+クエリ、増分クエリの列が同じであることを前提にした形式モデルであり、列の違い（スキーマの変更）は
+扱わない。
+
+例: 作成のクエリが 2 列、増分クエリが 3 列を出すなら false。キーが列 5 で列が 2 つなら false。 -/
+def incrementalTyped (g : Registry) (cat : Catalog) (n : String) (os : Schema)
+    (inc : Incremental Query) : Bool :=
+  typeQ g (cat.set n os) inc.query == some os &&
+    match inc.method with
+    | .mergeByKey keys => keys.all fun k => decide (k < os.length)
+    | _ => true
+
 /-- Every node is well typed with respect to the schemas available at that point (the
 catalog, extended by the output schema of each node): the filter has type BOOL and the
-SELECT list is well typed. The result is the catalog after the run. -/
-def typeDag (g : Registry) (cat : Catalog) : List (String × Query) → Option Catalog
+SELECT list is well typed; an incremental query is typed with the node's own table having
+the output schema of the creation query, and gives the same schema. The result is the
+catalog after the run. -/
+def typeDag (g : Registry) (cat : Catalog) : List (String × NodeProgram Query) → Option Catalog
   | [] => some cat
-  | (n, q) :: rest =>
-    match cat q.source with
-    | some s =>
-      if q.filter.typeOf g s = some .bool then
-        match q.outSchema g s with
-        | some os => typeDag g (cat.set n os) rest
-        | none => none
+  | (n, P) :: rest =>
+    match typeQ g cat P.create with
+    | some os =>
+      if (match P.incremental with
+          | none => true
+          | some inc => incrementalTyped g cat n os inc) then typeDag g (cat.set n os) rest
       else none
     | none => none
 

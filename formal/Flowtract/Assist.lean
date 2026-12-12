@@ -449,7 +449,10 @@ theorem accepted_proof_row (c : Checkers) (r : Request) (ev : ProofEvidence)
   have hpr : HasVerdict c r p .proved := ⟨ev, hmem, hk.symm, heq ▸ hall p hp hk⟩
   refine ⟨p, hp, hk, ?_⟩
   by_cases hconf : HasVerdict c r p .refuted ∨ HasVerdict c r p .invalidAssumptions
-  · exact Or.inr ((rowReasons_conflicting_iff c r p).2 ⟨hg, hpr, hconf⟩)
+  · refine Or.inr ((rowReasons_conflicting_iff c r p).2 ?_)
+    rcases hconf with hr | hi
+    · exact Or.inl (hasConflict_of_proved c r p hg hpr hr)
+    · exact Or.inr ⟨hg, hpr, hi⟩
   · exact Or.inl ((rowResult_proved_precheck c r p).2
       ⟨hg, hpr, fun h => hconf (Or.inl h), fun h => hconf (Or.inr h)⟩)
 

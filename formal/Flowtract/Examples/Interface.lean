@@ -81,8 +81,8 @@ open Adapter in
 /-- A consistent extraction becomes the common graph. -/
 theorem extraction_accepted :
     (normalize id ⟨.dbt, ("dbt", "1.0"),
-      ⟨[⟨"stg", .view, [], ["raw"], ["raw"], some "select * from raw"⟩,
-        ⟨"mart", .table, [], ["stg"], ["stg"], some "select * from stg"⟩], ["raw"]⟩⟩).toOption.map
+      ⟨[⟨"stg", .view, [], ["raw"], ["raw"], some "select * from raw", none⟩,
+        ⟨"mart", .table, [], ["stg"], ["stg"], some "select * from stg", none⟩], ["raw"]⟩⟩).toOption.map
       (fun g => g.nodes.map (·.name)) = some ["stg", "mart"] := by decide
 
 open Effects in

@@ -11,9 +11,12 @@ certificate and checks:
   (duplicate ids);
 * every reference in compiled SQL resolves to **exactly one** node or source
   (ambiguous / unresolved references);
-* a reference of a node to itself is accepted only for `incremental` nodes and is a
-  *state reference* (previous contents of the target), never a DAG dependency; a node
-  never declares itself as a dependency (legitimate self-reference vs cycle);
+* a reference of a node to itself is accepted only in the **incremental query** of an
+  `incremental` node. It is a reference to the *state of the node's table before the
+  run* — an input of the run — and never a DAG dependency. A node never declares itself
+  as a dependency, the query that creates a table never refers to that table, and a node
+  that is not incremental has no incremental query (legitimate reference to the state
+  before the run vs cycle);
 * every declared dependency is referenced in SQL, and every non-self reference is
   declared (no hidden / phantom dependency);
 * every declared dependency is a source or occurs **earlier** in `S` (cycles);
@@ -23,8 +26,10 @@ certificate and checks:
 Proved: reachable nodes are in `S` or are sources (`checkClosure_closed`), every member of
 `S` is reachable from the root (`checkClosure_reachable`) — so `S` is exactly the reachable
 nodes — the dependency relation restricted to reachable nodes is acyclic
-(`checkClosure_acyclic`), and references resolve uniquely with self-references only as
-incremental state (`checkClosure_refs`).
+(`checkClosure_acyclic`, `dependency_cycle_rejected`), and references resolve uniquely
+with self-references only as the state before the run, in the incremental query of an
+incremental node (`checkClosure_refs`, `self_reference_only_incremental`,
+`self_reference_nonincremental_rejected`, `creation_self_reference_rejected`).
 
 A kind of node the adapter does not know is carried as `NodeKind.other` with the name the
 artifact gives it; it is never one of the supported kinds.
@@ -35,7 +40,9 @@ namespace Flowtract.Dependency
 inductive NodeKind where
   | table
   | view
-  /-- 意味: ノードの種別の一つ「増分更新」。前回までの自分自身の内容を読んで更新するテーブル。
+  /-- 意味: ノードの種別の一つ「増分更新」。テーブルが既にあるとき、作り直さずに、増分クエリの
+  結果を既にある内容に適用して更新するテーブル。増分クエリは、自分のテーブルの更新前の状態を
+  読んでよい。
 
   例: 毎日、前日分だけを追記していく `mart.sales`。 -/
   | incremental
@@ -51,7 +58,8 @@ inductive NodeKind where
   deriving DecidableEq, Repr
 
 /-- 意味: パイプラインのノード一つ（テーブル、ビュー、増分更新テーブル、操作）。名前、種別、
-別名、宣言された依存先、コンパイル済み SQL の中の参照、コンパイル済み SQL の識別値からなる。
+別名、宣言された依存先、コンパイル済み SQL の中の参照、コンパイル済みの定義の識別値、増分
+クエリの中の参照からなる。
 
 例: 名前 `mart.sales`、種別はテーブル、依存先 `stg.orders`、SQL の中の参照 `stg.orders` の
 ノード。 -/
@@ -65,12 +73,31 @@ structure Node where
   /-- 意味: このノードが依存すると宣言されている相手（ノードまたはソース）の名前の一覧。
   例: `stg.orders`。 -/
   declaredDeps : List String
-  /-- 意味: このノードのコンパイル済み SQL の中に現れる、他のテーブルなどへの参照の一覧。
+  /-- 意味: このノードのテーブルを作るクエリ（table・view の唯一のクエリ。増分更新のノードでは
+  初回の作成と全件更新のクエリ）の中に現れる、他のテーブルなどへの参照の一覧。
   例: `stg.orders`。 -/
   sqlRefs : List String
-  /-- Digest of the node's compiled SQL (bound into `ImplIdentity.closure`). -/
+  /-- Digest of the node's compiled definition (bound into `ImplIdentity.closure`): for a
+  full-refresh node its compiled SQL; for an incremental node both compiled queries, the
+  update method with its keys and the full-refresh setting.
+
+  意味: このノードのコンパイル済みの定義の識別値。全件置換のノードではコンパイル済み SQL、増分
+  更新のノードでは 2 つのクエリ・更新方式とキー・全件更新の指定をまとめたものから計算した値。 -/
   sqlDigest : String
+  /-- References found in the compiled incremental query; `none` if the node has no
+  incremental query. A reference to the node itself in this list is the reference to the
+  state of the node's table before the run; it is not a dependency edge.
+
+  意味: 増分クエリの中に現れる参照の一覧。増分クエリが無いノードでは「なし」。この一覧の中の
+  自分自身への参照は、自分のテーブルの更新前の状態（入力の一部）への参照であり、依存の辺では
+  ない。例: `stg.orders` と、自分自身 `mart.sales`。 -/
+  incrementalRefs : Option (List String) := none
   deriving DecidableEq, Repr
+
+/-- 意味: ノードの SQL の中の参照すべて。作成のクエリの中の参照と、あれば増分クエリの中の参照。
+
+例: `stg.orders`（作成のクエリ）と、`stg.orders`・`mart.sales`（増分クエリ）。 -/
+def Node.allRefs (nd : Node) : List String := nd.sqlRefs ++ nd.incrementalRefs.getD []
 
 /-- 意味: 公式のコンパイル結果から得た依存グラフ。パイプラインのノードの一覧と、外部から
 与えられるソース（入力テーブル）の名前の一覧からなる。
@@ -140,17 +167,31 @@ inductive Reach (g : Graph) (root : String) : String → Prop
   | refl : Reach g root root
   | step {m d : String} : Reach g root m → Edge g m d → Reach g root d
 
+/-- 意味: 一覧 `S` の中のノード `n` についての検査。作成のクエリの中の参照は、どれも一つに
+決まり、自分自身ではなく、宣言された依存先であること。増分クエリがあるのは種別が増分更新の
+ときで、かつそのときに限ること。増分クエリの中の参照は、どれも一つに決まり、自分自身（更新前の
+状態への参照）か、宣言された依存先であること。宣言された依存先は、どれもソースか `S` の中で
+より前にあり、どちらかのクエリが参照していること。
+
+例: 種別が table のノードの SQL が自分自身を参照していれば不合格。種別が増分更新のノードの
+増分クエリが自分自身を参照するのは合格。 -/
 def nodeOk (g : Graph) (S : List String) (n : String) : Bool :=
   match g.find? n with
   | none => false
   | some node =>
     node.sqlRefs.all (fun r =>
       match g.resolve r with
-      | some x => if x == n then node.kind == .incremental else node.declaredDeps.contains x
+      | some x => x != n && node.declaredDeps.contains x
       | none => false) &&
+    (match node.incrementalRefs with
+     | none => node.kind != .incremental
+     | some refs => node.kind == .incremental && refs.all (fun r =>
+        match g.resolve r with
+        | some x => x == n || node.declaredDeps.contains x
+        | none => false)) &&
     node.declaredDeps.all (fun d =>
       (g.sources.contains d || (S.contains d && decide (S.idxOf d < S.idxOf n))) &&
-      node.sqlRefs.any (fun r => g.resolve r == some d))
+      node.allRefs.any (fun r => g.resolve r == some d))
 
 /-- 意味: 名前 `n` が、起点 `root` 自身であるか、一覧 `S` の中のどれかのノードが依存先として
 宣言している名前であること。最終テーブルが依存していないノードを一覧に混ぜていないかを
@@ -168,7 +209,8 @@ def neededIn (g : Graph) (root : String) (S : List String) (n : String) : Bool :
 グラフに照らして確かめる検査。ノード名と `S` に重複がないこと、`S` が `root` を含むこと、
 ソースの名前がノード名と重ならないこと、`S` の各ノードについて SQL の中の参照がすべて一つに
 決まり、宣言された依存と過不足なく対応し、依存先がソースか `S` の中でより前にあること
-（自分自身への参照は増分更新のノードだけ）、`S` の各ノードが `root` 自身か `S` の中のノードの
+（自分自身への参照は、増分更新のノードの増分クエリの中だけ。それは更新前の状態への参照で
+あり、依存ではない）、`S` の各ノードが `root` 自身か `S` の中のノードの
 依存先であること（`root` が依存していないノードを含まない）を確かめる。
 
 例: 起点 `mart.sales`、`S` が `stg.orders`、`mart.sales` の順なら合格。順序が逆の場合、
@@ -188,10 +230,12 @@ structure Facts (g : Graph) (root : String) (S : List String) : Prop where
   root : root ∈ S
   disjoint : ∀ s ∈ g.sources, ∀ nd ∈ g.nodes, nd.name ≠ s
   inS : ∀ n ∈ S, ∃ node, g.find? n = some node ∧
-    (∀ r ∈ node.sqlRefs, ∃ x, g.resolve r = some x ∧
-      (x = n → node.kind = .incremental) ∧ (x ≠ n → x ∈ node.declaredDeps)) ∧
+    (∀ r ∈ node.sqlRefs, ∃ x, g.resolve r = some x ∧ x ≠ n ∧ x ∈ node.declaredDeps) ∧
+    (node.incrementalRefs = none → node.kind ≠ .incremental) ∧
+    (∀ refs, node.incrementalRefs = some refs → node.kind = .incremental ∧
+      ∀ r ∈ refs, ∃ x, g.resolve r = some x ∧ (x ≠ n → x ∈ node.declaredDeps)) ∧
     (∀ d ∈ node.declaredDeps, (d ∈ g.sources ∨ (d ∈ S ∧ S.idxOf d < S.idxOf n)) ∧
-      ∃ r ∈ node.sqlRefs, g.resolve r = some d)
+      ∃ r ∈ node.allRefs, g.resolve r = some d)
   namesNodup : (g.nodes.map (·.name)).Nodup
   closureNodup : S.Nodup
 
@@ -217,22 +261,34 @@ theorem checkClosure_facts (g : Graph) (root : String) (S : List String)
   | some node =>
     simp only [nodeOk, hf, Bool.and_eq_true, List.all_eq_true, List.any_eq_true,
       Bool.or_eq_true, List.contains_iff_mem, decide_eq_true_eq, beq_iff_eq] at hc
-    obtain ⟨hrefs, hdeps⟩ := hc
-    refine ⟨node, rfl, fun r hr => ?_, fun d hd => hdeps d hd⟩
-    have := hrefs r hr
-    cases hres : g.resolve r with
-    | none => simp [hres] at this
-    | some x =>
-      rw [hres] at this
-      refine ⟨x, rfl, fun hx => ?_, fun hx => ?_⟩
-      · simpa [hx] using this
-      · simpa [hx] using this
+    obtain ⟨⟨hrefs, hinc⟩, hdeps⟩ := hc
+    refine ⟨node, rfl, fun r hr => ?_, fun hnone => ?_, fun refs hsome => ?_,
+      fun d hd => hdeps d hd⟩
+    · have := hrefs r hr
+      cases hres : g.resolve r with
+      | none => simp [hres] at this
+      | some x =>
+        rw [hres] at this
+        simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, List.contains_iff_mem] at this
+        exact ⟨x, rfl, this.1, this.2⟩
+    · rw [hnone] at hinc
+      simpa using hinc
+    · rw [hsome] at hinc
+      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hinc
+      refine ⟨hinc.1, fun r hr => ?_⟩
+      have := hinc.2 r hr
+      cases hres : g.resolve r with
+      | none => simp [hres] at this
+      | some x =>
+        rw [hres] at this
+        simp only [Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at this
+        exact ⟨x, rfl, fun hx => this.resolve_left hx⟩
 
 theorem edge_from_S {g : Graph} {root : String} {S : List String} (F : Facts g root S)
     {a b : String} (ha : a ∈ S) (he : Edge g a b) :
     b ∈ g.sources ∨ (b ∈ S ∧ S.idxOf b < S.idxOf a) := by
   obtain ⟨node, hf, hb⟩ := he
-  obtain ⟨node', hf', _, hdeps⟩ := F.inS a ha
+  obtain ⟨node', hf', _, _, _, hdeps⟩ := F.inS a ha
   rw [hf] at hf'
   cases hf'
   exact (hdeps b hb).1
@@ -335,8 +391,11 @@ where
     | single he => exact no_edge_from_source F ha he
     | tail _ _ ih => exact ih
 
-/-- Every SQL reference resolves to exactly one object; a self-reference is
-allowed only as incremental state and is not a dependency.
+/-- Every SQL reference resolves to exactly one object. A reference in the query that
+creates the table never resolves to the node itself and is a declared dependency. A node
+has an incremental query only if it is incremental, and a reference in the incremental
+query is either a declared dependency or the node itself — the state of its table before
+the run, which is not a dependency: no node declares itself as a dependency.
 
 変数:
 * `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ
@@ -344,21 +403,137 @@ allowed only as incremental state and is not a dependency.
 * `S` — 検査に合格した依存先の一覧（依存先が先に来る順）。例: `stg.orders`、`mart.sales`
 * `n` — `S` に含まれる任意のノードの名前。例: `mart.sales`
 * `node` — グラフの中でその名前を持つノード。例: 名前 `mart.sales` の増分更新のノード
-* `r` — そのノードの SQL の中に現れる任意の参照。例: `stg.orders`
-* `x` — その参照が指すと一つに決まった相手の名前。例: `stg.orders` -/
+* `r` — そのノードの作成のクエリの中に現れる任意の参照。例: `stg.orders`
+* `x` — その参照が指すと一つに決まった相手の名前。例: `stg.orders`
+* `refs` — そのノードの増分クエリの中の参照の一覧（増分クエリがあるとき）。例: `stg.orders` と `mart.sales`
+* `r#2` — 増分クエリの中に現れる任意の参照。例: `mart.sales`（自分のテーブルの更新前の状態）
+* `x#2` — その参照が指すと一つに決まった相手の名前。例: `mart.sales` -/
 theorem checkClosure_refs (g : Graph) (root : String) (S : List String)
     (h : checkClosure g root S = true) : ∀ n ∈ S, ∃ node, g.find? n = some node ∧
       n ∉ node.declaredDeps ∧
-      ∀ r ∈ node.sqlRefs, ∃ x, g.resolve r = some x ∧
-        (x = n → node.kind = .incremental) ∧ (x ≠ n → x ∈ node.declaredDeps) := by
+      (∀ r ∈ node.sqlRefs, ∃ x, g.resolve r = some x ∧ x ≠ n ∧ x ∈ node.declaredDeps) ∧
+      ∀ refs, node.incrementalRefs = some refs → node.kind = .incremental ∧
+        ∀ r ∈ refs, ∃ x, g.resolve r = some x ∧ (x ≠ n → x ∈ node.declaredDeps) := by
   have F := checkClosure_facts g root S h
   intro n hn
-  obtain ⟨node, hf, hrefs, hdeps⟩ := F.inS n hn
-  refine ⟨node, hf, fun hself => ?_, hrefs⟩
+  obtain ⟨node, hf, hrefs, _, hinc, hdeps⟩ := F.inS n hn
+  refine ⟨node, hf, fun hself => ?_, hrefs, hinc⟩
   rcases (hdeps n hself).1 with hs | ⟨_, hlt⟩
   · obtain ⟨hname, hmem⟩ := find?_name hf
     exact F.disjoint n hs node hmem hname
   · exact Nat.lt_irrefl _ hlt
+
+/-- **依存閉包の検査に通ったなら、ノードが自分自身を参照するのは、増分更新のノードの増分
+クエリの中だけである。** 閉包のノードの SQL の参照（作成のクエリまたは増分クエリの中）が
+そのノード自身に解決されるなら、そのノードの種別は増分更新であり、その参照は作成のクエリの
+中には無く、増分クエリの中にある。この参照は、自分のテーブルの更新前の状態への参照である。
+
+変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: 増分更新のノード `mart.sales` と `stg.orders`、ソース `raw.orders` のグラフ
+* `root` — 検証の対象である最終テーブルの名前。例: `mart.sales`
+* `S` — 検査に合格した依存先の一覧（依存先が先に来る順）。例: `stg.orders`、`mart.sales`
+* `n` — `S` に含まれるノードの名前。例: `mart.sales`
+* `node` — グラフの中でその名前を持つノード。例: 増分更新のノード `mart.sales`
+* `r` — そのノードの SQL の中の参照で、そのノード自身に解決されるもの。例: `mart.sales`
+* `refs` — そのノードの増分クエリの中の参照の一覧。例: `stg.orders` と `mart.sales` -/
+theorem self_reference_only_incremental (g : Graph) (root : String) (S : List String)
+    (h : checkClosure g root S = true) (n : String) (hn : n ∈ S) (node : Node)
+    (hf : g.find? n = some node) (r : String) (hr : r ∈ node.allRefs)
+    (hself : g.resolve r = some n) :
+    node.kind = .incremental ∧ r ∉ node.sqlRefs ∧
+      ∃ refs, node.incrementalRefs = some refs ∧ r ∈ refs := by
+  obtain ⟨node', hf', _, hrefs, hinc⟩ := checkClosure_refs g root S h n hn
+  rw [hf] at hf'
+  cases hf'
+  have hnot : r ∉ node.sqlRefs := by
+    intro hm
+    obtain ⟨x, hx, hne, _⟩ := hrefs r hm
+    rw [hself] at hx
+    exact hne (Option.some.inj hx).symm
+  cases hir : node.incrementalRefs with
+  | none =>
+    simp only [Node.allRefs, hir, Option.getD_none, List.append_nil] at hr
+    exact absurd hr hnot
+  | some refs =>
+    simp only [Node.allRefs, hir, Option.getD_some, List.mem_append] at hr
+    exact ⟨(hinc refs hir).1, hnot, refs, rfl, hr.resolve_left hnot⟩
+
+/-- **増分更新でないノードが自分自身を参照していれば、依存閉包の検査に通らない。**
+
+変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: 自分自身を読む table のノード `mart.sales` を含むグラフ
+* `root` — 検証の対象である最終テーブルの名前。例: `mart.sales`
+* `S` — 依存先の一覧として出された並び。例: `stg.orders`、`mart.sales`
+* `n` — `S` に含まれるノードの名前。例: `mart.sales`
+* `node` — グラフの中でその名前を持つ、増分更新でないノード。例: 種別が table の `mart.sales`
+* `r` — そのノードの SQL の中の参照で、そのノード自身に解決されるもの。例: `mart.sales` -/
+theorem self_reference_nonincremental_rejected (g : Graph) (root : String) (S : List String)
+    (n : String) (hn : n ∈ S) (node : Node) (hf : g.find? n = some node)
+    (hk : node.kind ≠ .incremental) (r : String) (hr : r ∈ node.allRefs)
+    (hself : g.resolve r = some n) : checkClosure g root S = false := by
+  cases h : checkClosure g root S with
+  | false => rfl
+  | true => exact absurd (self_reference_only_incremental g root S h n hn node hf r hr hself).1 hk
+
+/-- **テーブルを作るクエリが自分自身を参照していれば、ノードの種別が何であっても、依存閉包の
+検査に通らない。** 作成のクエリが評価されるとき、参照できる更新前の状態は無い。増分更新の
+ノードであっても同じである。
+
+変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: 作成のクエリが自分自身を読む増分更新のノード `mart.sales` を含むグラフ
+* `root` — 検証の対象である最終テーブルの名前。例: `mart.sales`
+* `S` — 依存先の一覧として出された並び。例: `stg.orders`、`mart.sales`
+* `n` — `S` に含まれるノードの名前。例: `mart.sales`
+* `node` — グラフの中でその名前を持つノード。例: 増分更新のノード `mart.sales`
+* `r` — そのノードの作成のクエリの中の参照で、そのノード自身に解決されるもの。例: `mart.sales` -/
+theorem creation_self_reference_rejected (g : Graph) (root : String) (S : List String)
+    (n : String) (hn : n ∈ S) (node : Node) (hf : g.find? n = some node) (r : String)
+    (hr : r ∈ node.sqlRefs) (hself : g.resolve r = some n) : checkClosure g root S = false := by
+  cases h : checkClosure g root S with
+  | false => rfl
+  | true =>
+    exact absurd hr (self_reference_only_incremental g root S h n hn node hf r
+      (List.mem_append_left _ hr) hself).2.1
+
+/-- **依存閉包の検査に通ったなら、増分クエリを持つのは増分更新のノードで、かつ増分更新の
+ノードは必ず増分クエリを持つ。**
+
+変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: 増分更新のノード `mart.sales` を含むグラフ
+* `root` — 検証の対象である最終テーブルの名前。例: `mart.sales`
+* `S` — 検査に合格した依存先の一覧。例: `stg.orders`、`mart.sales`
+* `n` — `S` に含まれるノードの名前。例: `mart.sales`
+* `node` — グラフの中でその名前を持つノード。例: 増分更新のノード `mart.sales` -/
+theorem checkClosure_incremental_declared (g : Graph) (root : String) (S : List String)
+    (h : checkClosure g root S = true) (n : String) (hn : n ∈ S) (node : Node)
+    (hf : g.find? n = some node) :
+    node.kind = .incremental ↔ node.incrementalRefs ≠ none := by
+  obtain ⟨node', hf', _, hnone, hsome, _⟩ := (checkClosure_facts g root S h).inS n hn
+  rw [hf] at hf'
+  cases hf'
+  constructor
+  · exact fun hk hn' => hnone hn' hk
+  · intro hne
+    cases hir : node.incrementalRefs with
+    | none => exact absurd hir hne
+    | some refs => exact (hsome refs hir).1
+
+/-- **宣言された依存をたどって自分に戻るノード（循環）が一覧にあれば、依存閉包の検査に
+通らない。** 2 つ以上のノードをまたぐ循環も、自分自身を依存先として宣言することも含む。
+増分更新のノードどうしが互いを読む場合も、循環として退ける: 更新前の状態への参照として
+認められるのは、自分自身のテーブルへの参照だけである。
+
+変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: `a` が `b` に、`b` が `a` に依存するグラフ
+* `root` — 検証の対象である最終テーブルの名前。例: `a`
+* `S` — 依存先の一覧として出された並び。例: `b`、`a`
+* `n` — `S` に含まれ、宣言された依存をたどって自分に戻るノードの名前。例: `a` -/
+theorem dependency_cycle_rejected (g : Graph) (root : String) (S : List String) (n : String)
+    (hn : n ∈ S) (hp : Path g n n) : checkClosure g root S = false := by
+  cases h : checkClosure g root S with
+  | false => rfl
+  | true =>
+    exact absurd hp (checkClosure_acyclic g root S h n (checkClosure_reachable g root S h n hn))
 
 /-- 変数:
 * `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ
@@ -400,17 +575,52 @@ example : checkClosure { exGraph with nodes := [salesNode, ordersNode, unrelated
 example : checkClosure { exGraph with nodes := [salesNode, ordersNode, unrelatedNode] }
     "mart.sales" ["stg.orders", "mart.sales"] = true := by decide
 
-/-- Positive: an incremental model that reads its own previous state. -/
+/-- Positive: an incremental model whose incremental query reads the state of its own
+table before the run. The reference is in `incrementalRefs`; it is not a declared
+dependency. -/
 def incSales : Node :=
-  { salesNode with kind := .incremental, sqlRefs := ["stg.orders", "mart.sales"] }
+  { salesNode with kind := .incremental, incrementalRefs := some ["stg.orders", "mart.sales"] }
 
 example : checkClosure { exGraph with nodes := [incSales, ordersNode] } "mart.sales"
     ["stg.orders", "mart.sales"] = true := by decide
 
-/-- Negative: the same self-reference in a non-incremental table. -/
+/-- Negative: the same self-reference in a table that is not incremental — in its query,
+or as an incremental query it must not have. -/
 def selfTable : Node := { salesNode with sqlRefs := ["stg.orders", "mart.sales"] }
 
 example : checkClosure { exGraph with nodes := [selfTable, ordersNode] } "mart.sales"
     ["stg.orders", "mart.sales"] = false := by decide
+
+example : checkClosure
+    { exGraph with nodes := [{ incSales with kind := .table }, ordersNode] } "mart.sales"
+    ["stg.orders", "mart.sales"] = false := by decide
+
+/-- Negative: an incremental model whose creation query reads its own table. There is no
+state before the run when the table is created. -/
+example : checkClosure
+    { exGraph with nodes := [{ incSales with sqlRefs := ["stg.orders", "mart.sales"] }, ordersNode] }
+    "mart.sales" ["stg.orders", "mart.sales"] = false := by decide
+
+/-- Negative: a node declared incremental without an incremental query. -/
+example : checkClosure
+    { exGraph with nodes := [{ salesNode with kind := .incremental }, ordersNode] } "mart.sales"
+    ["stg.orders", "mart.sales"] = false := by decide
+
+/-- Negative: two incremental models that read each other. Only a reference to the node's
+own table is a reference to a state before the run; this is a dependency cycle, in
+whatever order the closure is presented. -/
+def cycleA : Node :=
+  { name := "a", kind := .incremental, aliases := [], declaredDeps := ["b"], sqlRefs := ["b"],
+    sqlDigest := "ha", incrementalRefs := some ["b", "a"] }
+
+def cycleB : Node :=
+  { name := "b", kind := .incremental, aliases := [], declaredDeps := ["a"], sqlRefs := ["a"],
+    sqlDigest := "hb", incrementalRefs := some ["a", "b"] }
+
+example : checkClosure { nodes := [cycleA, cycleB], sources := [] } "a" ["b", "a"] = false := by
+  decide
+
+example : checkClosure { nodes := [cycleA, cycleB], sources := [] } "a" ["a", "b"] = false := by
+  decide
 
 end Flowtract.Dependency

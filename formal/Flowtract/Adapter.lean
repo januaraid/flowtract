@@ -55,14 +55,27 @@ structure RawNode where
   aliases : List String
   /-- 意味: このノードが依存すると宣言されている相手の名前の一覧。例: `stg.orders`。 -/
   declaredDeps : List String
-  /-- References found in the compiled SQL. -/
+  /-- References found in the compiled SQL that creates the node's table. -/
   sqlRefs : List String
-  /-- The compiled SQL as written in the artifact; `none` if the artifact has none for
-  this node.
+  /-- The compiled definition as written in the artifact; `none` if the artifact has none
+  for this node. For an incremental node it is everything that determines the update: both
+  compiled queries (creation and incremental), the update method with its keys and the
+  full-refresh setting. That an adapter delivers all of these for an incremental node is
+  not checked by this model; it belongs to the inspection of the product implementation,
+  which does not exist yet.
 
-  意味: コンパイル結果に書かれている、このノードのコンパイル済み SQL。コンパイル結果に
-  このノードの SQL がなければ「なし」。 -/
+  意味: コンパイル結果に書かれている、このノードのコンパイル済みの定義。コンパイル結果に
+  このノードの SQL がなければ「なし」。増分更新のノードでは、更新を決めるものすべて（作成の
+  クエリと増分クエリ、更新方式とキー、全件更新の指定）を含むものとする。アダプターが実際に
+  それらを渡すことは、この形式モデルでは確かめていない（製品の実装の検査に委ねる。実装は
+  まだ無い）。 -/
   compiledSql : Option String
+  /-- References found in the compiled incremental query; `none` if the artifact has no
+  incremental query for this node.
+
+  意味: 増分クエリの中の参照の一覧。コンパイル結果にこのノードの増分クエリがなければ「なし」。
+  例: `stg.orders` と、自分自身 `mart.sales`。 -/
+  incrementalRefs : Option (List String) := none
   deriving DecidableEq, Repr
 
 /-- The content of an extraction: what the verification is about.
@@ -168,7 +181,8 @@ SQL (`h`).
 ソースを持つ依存グラフ。 -/
 def toGraph (h : String → Digest) (e : Content) : Graph :=
   { nodes := e.nodes.map fun n =>
-      ⟨n.name, n.kind, n.aliases, n.declaredDeps, n.sqlRefs, h (n.compiledSql.getD "")⟩
+      ⟨n.name, n.kind, n.aliases, n.declaredDeps, n.sqlRefs, h (n.compiledSql.getD ""),
+        n.incrementalRefs⟩
     sources := e.sources }
 
 def normalizeContent (h : String → Digest) (e : Content) : Except AdapterError Graph :=
@@ -236,17 +250,18 @@ theorem dangling_dependency_rejected (h : String → Digest) (e : Extraction) (n
   · exact h2 h'
 
 /-- In an accepted graph every node is a node of the extraction, with the digest of its
-compiled SQL. -/
+compiled definition and the references of its incremental query unchanged. -/
 theorem normalize_nodes (h : String → Digest) (e : Extraction) (g : Graph)
     (hg : normalize h e = .ok g) (nd : Node) (hnd : nd ∈ g.nodes) :
     ∃ n ∈ e.content.nodes, ∃ sql, n.compiledSql = some sql ∧ nd.name = n.name ∧
-      nd.declaredDeps = n.declaredDeps ∧ nd.sqlRefs = n.sqlRefs ∧ nd.sqlDigest = h sql := by
+      nd.declaredDeps = n.declaredDeps ∧ nd.sqlRefs = n.sqlRefs ∧ nd.sqlDigest = h sql ∧
+      nd.incrementalRefs = n.incrementalRefs := by
   obtain ⟨hc, rfl⟩ := (normalize_ok_iff h e g).1 hg
   obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hnd
   have := hc.compiled n hn
   cases hs : n.compiledSql with
   | none => simp [hs] at this
-  | some sql => exact ⟨n, hn, sql, hs, rfl, rfl, rfl, by simp⟩
+  | some sql => exact ⟨n, hn, sql, hs, rfl, rfl, rfl, by simp, rfl⟩
 
 /-- **`normalize` does not read the framework**: only the content of the extraction.
 

@@ -185,6 +185,64 @@ theorem classify_proved_iff (o : Observation) :
   | counterexample v => cases v <;> simp [classify]
   | timeout | exhausted | unsupported | toolFailure => simp [classify]
 
+/-- A proof that the checkers accepted within the stated assumptions: the declared goal is
+the generated one, the kernel check and the audit passed, and only stated assumptions are
+used. Whether a satisfiability witness for the stated assumptions exists, and whether a
+contradiction of assumptions was shown, is not read.
+
+意味: 検査器が確かめた事実が「検査と監査を通り、明示された仮定だけを使う証明」であるかどうか。
+証明の文が生成された証明目標と一致し、再検査と依存の監査に合格し、明示された仮定だけを使って
+いれば真。仮定が同時に成り立ちうることの確認（充足可能性の証人）があるかどうか、仮定の矛盾が
+示されているかどうかは見ない。判定「証明済み」にはこれに加えて充足可能性の確認が要る
+（`classify_proved_iff`）。同じ命題に確認済みの反例もあるときに「証拠の矛盾」と数えるのは、
+この性質を持つ証明である。
+
+例: 検査と監査を通り、明示された仮定だけを使うが、仮定の充足可能性の証人が添えられていない証明は
+真（判定は「不明」）。明示されていない仮定を使う証明は偽。 -/
+def Observation.checkedProof : Observation → Bool
+  | .proof sm ok w _ _ => sm && ok && w
+  | _ => false
+
+/-- **「検査と監査を通り、明示された仮定だけを使う証明」であるかどうかは、充足可能性の検査の結果に
+依らない。**
+
+変数:
+* `sm` — 証明の文が要件の文と一致するかどうか。例: 一致していれば真
+* `ok` — 証明の再検査と依存の監査に合格したかどうか。例: 合格していれば真
+* `w` — 証明が明示された仮定だけを使っているかどうか。例: 明示された仮定だけなら真
+* `aS` — 明示された仮定が同時に成り立ちうるかの検査結果。例: 「未検査」
+* `uS` — 証明が使った仮定が同時に成り立ちうるかの検査結果。例: 「確認済み」
+* `aS'` — 明示された仮定についての、別の検査結果。例: 「矛盾」
+* `uS'` — 証明が使った仮定についての、別の検査結果。例: 「未検査」 -/
+theorem Observation.checkedProof_ignores_sat (sm ok w : Bool) (aS uS aS' uS' : SatResult) :
+    (Observation.proof sm ok w aS uS).checkedProof =
+      (Observation.proof sm ok w aS' uS').checkedProof := rfl
+
+/-- **判定「証明済み」の証明は、検査と監査を通り、明示された仮定だけを使う証明である。**
+
+変数:
+* `o` — 証拠一件について検査器が確かめた事実。例: 「証明であり、検査と監査に合格し、明示された仮定は確認済み」という事実 -/
+theorem classify_proved_checkedProof (o : Observation) (h : classify o = .proved) :
+    o.checkedProof = true := by
+  obtain ⟨uS, rfl, _⟩ := (classify_proved_iff o).1 h
+  rfl
+
+/-- **検査と監査を通り、明示された仮定だけを使う証明の判定は、「証明済み」「不明」「仮定不正」の
+どれかである。** 「証明済み」になるのは明示された仮定が同時に成り立ちうると確認され、矛盾が
+示されていないときだけで、充足可能性の確認が無ければ「不明」、仮定の矛盾が示されていれば
+「仮定不正」。
+
+変数:
+* `o` — 証拠一件について検査器が確かめた事実。例: 「証明であり、検査と監査に合格し、明示された仮定だけを使い、仮定は未検査」という事実 -/
+theorem checkedProof_verdict (o : Observation) (h : o.checkedProof = true) :
+    classify o = .proved ∨ classify o = .unknown ∨ classify o = .invalidAssumptions := by
+  cases o with
+  | proof sm ok w aS uS =>
+    cases sm <;> cases ok <;> cases w <;> cases aS <;> cases uS <;>
+      simp_all [classify, Observation.checkedProof]
+  | counterexample v => cases h
+  | timeout | exhausted | unsupported | toolFailure => cases h
+
 /-- 変数:
 * `o` — 証拠一件について検査器が確かめた事実。例: 「証明であり、明示されていない仮定を使っている」という事実
 * `uS` — 証明が使った仮定が同時に成り立ちうるかの検査結果。例: 「確認済み」 -/
