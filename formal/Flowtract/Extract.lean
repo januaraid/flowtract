@@ -3,7 +3,6 @@ import Std.Data.HashMap.Lemmas
 
 /-!
 # Flowtract.Extract — from the extracted declarations to what is displayed
-(REQ-03; viewer)
 
 The extractor reads the elaborated environment of a Lean project and gives, per
 declaration, what it found (`Decl`): name, kind, documentation comment, source text,
@@ -786,5 +785,32 @@ theorem display_general (limit : Nat) (x : Extraction) (b : Option Extraction) (
   refine ⟨⟨generalOf x.find i, _⟩, ?_, rfl, rfl⟩
   simp only [display, catalog, projectOf_general, List.mem_map]
   exact ⟨generalOf x.find i, ⟨i, hi, rfl⟩, rfl⟩
+
+/-- **索引の要件の条件は、形式命題を挙げていないものも含めて、すべて表示モデルに残る。** 索引に
+挙げた要件のページは、条件の題名と説明を、書かれたとおりに、同じ順で持つ。命題を 1 つも挙げて
+いない条件は、文の無い条件として、そのページにある。
+
+変数:
+* `limit` — 依存をたどる歩数の上限。例: 10000
+* `x` — 抽出器が取り出した結果。例: モジュール 5 件、宣言 300 件、索引の要件 12 件
+* `b` — 比較の相手として与えられた抽出の結果（無ければ「無し」）。例: 以前の時点の抽出の結果
+* `i` — 索引に挙げた要件。例: 条件 3 件（うち 1 件は命題を挙げていない）を持つ要件
+* `p` — その要件の、命題を挙げていない条件。例: 題名だけが書かれた条件 -/
+theorem display_conditions (limit : Nat) (x : Extraction) (b : Option Extraction) (i : IndexItem)
+    (hi : i ∈ x.index) :
+    ∃ g ∈ (display limit x b).catalog.general,
+      g.item.id = i.id ∧
+      g.item.parts.map (fun p => (p.title, p.about)) =
+        i.parts.map (fun p => (p.title, p.about)) ∧
+      ∀ p ∈ i.parts, p.statements = [] →
+        ({ title := p.title, about := p.about, statements := [] } : Part) ∈ g.item.parts := by
+  obtain ⟨g, hg, hitem, _⟩ := display_general limit x b i hi
+  refine ⟨g, hg, by rw [hitem]; rfl, ?_, ?_⟩
+  · rw [hitem]
+    simp [generalOf, List.map_map, Function.comp_def]
+  · intro p hp hs
+    rw [hitem]
+    simp only [generalOf, List.mem_map]
+    exact ⟨p, hp, by simp [hs]⟩
 
 end Flowtract.Catalog

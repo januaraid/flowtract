@@ -18,12 +18,12 @@ type BOOL.
   functions are all calls. The meaning of a call is `Registry.Apply` only: the entry
   decides, from a result (value or error) of every argument, which results are permitted.
   A call without a usable entry has no formal meaning (every result is permitted);
-  lowering rejects it and the verification gate rejects the pipeline.
+  lowering rejects it and the verification rejects the pipeline.
 
 `Expr.Sem env r e res` — `res` is a **permitted** result of `e` on row `r`. It is a
 relation: entries may be nondeterministic, and errors may or may not surface.
 
-## Error / evaluation-order model (explicit modelling decision, formal-review Q-04)
+## Error / evaluation-order model (explicit modelling decision)
 
 * Every argument of a call has a result in the model; whether an error of an argument
   becomes an error of the call is decided by the entry: always for eager entries
@@ -224,7 +224,7 @@ def srcCore (env : Env) (q : Query) : Semantics Database Table := fun db o =>
 
 /-- Source semantics. For order-dependent queries (I-04) no meaning is formalized: every
 outcome is permitted (trivial over-approximation). Lowering rejects them, and the
-verification gate rejects every pipeline that does not lower.
+verification rejects every pipeline that does not lower.
 
 意味: SQL クエリの意味（変換前の側）。入力データベースごとに、許される実行結果（成功して得られるテーブル、または失敗）を定める。順序に依存するクエリには意味を定めておらず、どの結果も許されるものとして扱う。
 

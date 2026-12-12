@@ -44,7 +44,7 @@ permitted result; a NULL-strict entry returns NULL on a NULL argument; errors oc
 where declared, and — if the entry says so — always there; a form agrees with its value
 function when no argument fails.
 
-Resolution is unique (G0-RV-05): a function is found only if it is the only one with its
+Resolution is unique: a function is found only if it is the only one with its
 identifier, and a signature resolves only to the only entry that covers it. Competing
 entries give no meaning (the call is rejected), and no result depends on the order of
 registration (`Registry.entry_perm`, `Registry.entry_reorder_sigs`).
@@ -326,7 +326,7 @@ structure FnSpec.Consistent (s : FnSpec) : Prop where
   sigs : ∀ g ∈ s.sigs, g.status = .full → g.Consistent
   basis : s.basis.Recorded
 
-/-! ## Unique resolution (G0-RV-05)
+/-! ## Unique resolution
 
 Resolution never depends on the order of registration: an element is selected only if it
 is the **only** one that matches. No match and more than one match both give `none`, and
@@ -531,7 +531,7 @@ def SigSpec.RuleFor (s : SigSpec) (f : FnRef) (o : Signature) (c : Ctx) (rs : Li
 
 /-- Permitted results of a call. A call without a usable entry has **no formal meaning**:
 every result is permitted, so nothing can be proved about it; lowering rejects it and the
-verification gate rejects the pipeline. -/
+verification rejects the pipeline. -/
 def Registry.Apply (g : Registry) (c : Ctx) (f : FnRef) (o : Signature) (rs : List Res)
     (res : Res) : Prop :=
   match g.entry f o with
@@ -575,7 +575,7 @@ theorem Registry.entry_spec {g : Registry} {f : FnRef} {o : Signature} {s : SigS
         exact ⟨sp, rfl, (only?_some hr).1, (only?_some hr).2, hu⟩
       · simp [hu] at h
 
-/-! ### The meaning of a call does not depend on the order of registration (G0-RV-05) -/
+/-! ### The meaning of a call does not depend on the order of registration -/
 
 /-- Reordering the functions of the registry changes no entry. -/
 theorem Registry.entry_perm {g g' : Registry} (h : g.specs.Perm g'.specs) (f : FnRef)
@@ -685,7 +685,7 @@ structure Env where
 
 /-! ## Support records (derived from the registry; never stored)
 
-The support table shown to users (REQ-33) is computed from the registry: **one record per
+The support table shown to users is computed from the registry: **one record per
 signature entry**, and a summary per function that is "full" only if the function's
 signatures are declared to be all listed, that declaration has been reviewed against the
 official reference, and all have full semantics. Semantics, lowering, product

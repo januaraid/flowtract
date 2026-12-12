@@ -3,125 +3,64 @@ elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
 Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
 == build
-Build completed successfully (102 jobs).
+Build completed successfully (92 jobs).
 == forbidden-tokens
 none
 == audit
 == requirements (status: C complete, P partial, D definitions only, U not formalized)
-REQ-01	P	18 theorems
-REQ-03	P	67 theorems
-REQ-04	P	5 theorems
-REQ-05	P	9 theorems
+REQ-01	C	8 theorems
+REQ-03	P	61 theorems
+REQ-04	C	14 theorems
+REQ-05	C	10 theorems
 REQ-06	C	14 theorems
-REQ-07	C	28 theorems
-REQ-08	P	9 theorems
-REQ-09	C	4 theorems
-REQ-10	P	13 theorems
-REQ-11	P	10 theorems
-REQ-12	C	4 theorems
-REQ-13	C	1 theorems
-REQ-14	P	19 theorems
-REQ-15	P	13 theorems
-REQ-16	P	36 theorems
-REQ-17	C	8 theorems
-REQ-18	P	8 theorems
-REQ-19	P	11 theorems
+REQ-07	C	30 theorems
+REQ-08	C	17 theorems
+REQ-11	P	12 theorems
+REQ-12	C	20 theorems
+REQ-13	P	2 theorems
+REQ-14	C	6 theorems
+REQ-16	P	16 theorems
+REQ-17	P	22 theorems
+REQ-18	C	10 theorems
+REQ-19	P	7 theorems
 REQ-20	P	3 theorems
-REQ-21	P	2 theorems
-REQ-22	P	2 theorems
+REQ-21	P	11 theorems
+REQ-22	P	7 theorems
 REQ-23	C	2 theorems
 REQ-24	C	6 theorems
-REQ-25	C	4 theorems
-REQ-26	C	3 theorems
-REQ-27	P	13 theorems
-REQ-28	P	1 theorems
-REQ-29	C	4 theorems
-REQ-30	P	14 theorems
-REQ-31	P	35 theorems
+REQ-25	C	5 theorems
+REQ-26	C	2 theorems
+REQ-28	P	9 theorems
+REQ-30	P	12 theorems
+REQ-31	P	40 theorems
 REQ-32	P	5 theorems
-REQ-33	P	12 theorems
+REQ-33	C	12 theorems
 REQ-34	P	4 theorems
-REQ-35	C	8 theorems
-REQ-36	C	3 theorems
-REQ-37	C	3 theorems
-REQ-38	P	10 theorems
-REQ-39	P	2 theorems
-REQ-40	C	8 theorems
-REQ-41	P	7 theorems
-REQ-43	P	22 theorems
-REQ-45	P	9 theorems
-requirements: 42 (C 15, P 27, D 0, U 0)
+REQ-38	P	20 theorems
+REQ-39	P	9 theorems
+REQ-43	P	19 theorems
+REQ-45	P	11 theorems
+REQ-46	U	0 theorems
+REQ-47	C	4 theorems
+requirements: 34 (C 15, P 18, D 0, U 1)
 == Rust proof obligations (open: no Rust implementation has been proved yet)
-OBL-GATE-001	gate::proof_gate	Flowtract.gate	open
-OBL-GATE-002	gate::release_gate	Flowtract.releaseGate	open
-OBL-GATE-003	gate::ci_decision	Flowtract.ciDecision	open
-OBL-VERDICT-004	verdict::kernel_checked	Flowtract.kernelChecked	open
-OBL-ASSUME-001	assumption::check_query	Flowtract.Assumption.Assumption.checkQuery	open
-OBL-VERDICT-001	verdict::classify	Flowtract.classify	open
-OBL-VERDICT-002	verdict::observe	Flowtract.observeWith	open
-OBL-VERDICT-003	verdict::sat_result	Flowtract.satResult	open
-OBL-GOAL-001	goal::generate	Flowtract.genGoal	open
-OBL-GOAL-002	goal::generate_preservation	Flowtract.genPresGoal	open
-OBL-DAG-001	dag::check_closure	Flowtract.Dependency.checkClosure	open
-OBL-DAG-002	dag::closure_identity	Flowtract.Dependency.closureIdentity	open
-OBL-DAG-003	gate::version_ok	Flowtract.versionOk	open
-OBL-REQ-001	requirements::requirements_ok	Flowtract.requirementsOk	open
-OBL-REQ-003	requirements::delta_entries	Flowtract.Repository.deltaEntries	open
-OBL-SQL-001	sql::lower_query	Flowtract.Sql.lowerQ	open
-OBL-SQL-002	sql::lower_dag	Flowtract.Pipeline.lowerDag	open
-OBL-SQL-003	sql::validate_lowering (alternative to OBL-SQL-001)	Flowtract.ValidatorSound	open
-OBL-SQL-004	sql::exact_dag	Flowtract.Pipeline.exactDag	open
-OBL-SQL-005	gate::exact_ok	Flowtract.exactOk	open
-OBL-SQL-006	pipeline::nodes	Flowtract.Pipeline.pipelineNodes	open
-OBL-DELTA-001	delta::coverage_gaps	Flowtract.coverageGaps	open
-OBL-REL-001	release::snapshot_ok	Flowtract.snapshotOk	open
-OBL-REL-002	release::check_relevant	Flowtract.checkRel	open
-OBL-REUSE-001	evidence::reusable	Flowtract.reusable	open
-OBL-GATE-004	evidence::bindings_ok	Flowtract.bindingsOk	open
-OBL-GATE-005	authoring::examples_ok	Flowtract.examplesOk	open
-OBL-GATE-007	gate::conformance_ok	Flowtract.conformanceOk	open
-OBL-DELTA-002	delta::inherit_status	Flowtract.inheritStatus	open
-OBL-DELTA-003	delta::inheritance_report	Flowtract.inheritanceReport	open
-OBL-DELTA-004	delta::inherited_ok	Flowtract.inheritedOk	open
-OBL-TEST-001	release::test_omittable	Flowtract.testOmittable	open
-OBL-TEST-002	release::covers_success	Flowtract.coversSuccess	open
-OBL-TYPE-001	sql::type_of	Flowtract.Sql.Expr.typeOf	open
-OBL-EVAL-001	sql::eval_exact	Flowtract.Sql.Expr.evalX	open
-OBL-REG-001	registry::find	Flowtract.Sql.Registry.find	open
-OBL-REG-002	registry::check_consistent	Flowtract.Sql.Registry.Consistent	open
-OBL-REG-003	registry::support_table	Flowtract.Sql.Registry.supportTable	open
-OBL-REG-004	registry::entry	Flowtract.Sql.Registry.entry	open
-OBL-REG-005	registry::function_table	Flowtract.Sql.Registry.functionTable	open
-OBL-REPORT-001	report::make_report	Flowtract.mkReport	open
-OBL-TYPE-002	ir::type_of	Flowtract.Sql.IR.IExpr.typeOf	open
-OBL-SQL-007	sql::type_dag	Flowtract.Pipeline.typeDag	open
-OBL-GATE-008	gate::closure_status	Flowtract.closureStatus	open
-OBL-GATE-009	gate::support_ok	Flowtract.supportOk	open
-OBL-GATE-010	gate::requirement_verdict	Flowtract.requirementVerdict	open
-OBL-AUTH-002	authoring::rejected_examples	Flowtract.rejectedExamples	open
-OBL-VIEW-003	review::status	Flowtract.Review.statusOf	open
-OBL-VIEW-004	review::refutations	Flowtract.Review.refutations	open
 OBL-CLI-001	cli::parse	Flowtract.Cli.parse	open
 OBL-CLI-002	cli::exit_code	Flowtract.Cli.exitCode	open
-OBL-CLI-003	cli::resolve_target	Flowtract.Cli.resolveTarget	open
 OBL-CLI-004	cli::describe	Flowtract.Cli.describe	open
-OBL-ADAPT-001	adapter::normalize	Flowtract.Adapter.normalize	open
-OBL-BUNDLE-001	bundle::select	Flowtract.Bundle.select	open
+OBL-CLI-005	cli::limits	Flowtract.Cli.Invocation.limits	open
+OBL-CLI-006	cli::verify_outcome	Flowtract.Cli.verifyOutcome	open
+OBL-CLI-007	cli::equiv_outcome	Flowtract.Cli.equivOutcome	open
 OBL-HTML-001	html::escape	Flowtract.Html.escape	open
+OBL-HTML-002	html::place	Flowtract.Html.place	open
 OBL-EFFECT-001	effects::allowed	Flowtract.Effects.allowed	open
 OBL-EFFECT-002	effects::run	Flowtract.Effects.Permitted	open
-OBL-EFFECT-003	effects::grant_of	Flowtract.Effects.grantOf	open
-OBL-ASSIST-001	assist::package	Flowtract.Assist.package	open
-OBL-ASSIST-002	assist::diagnose	Flowtract.Assist.diagnose	open
-OBL-ASSIST-003	assist::draft_problems	Flowtract.Assist.draftProblems	open
-OBL-HTML-002	html::place	Flowtract.Html.place	open
-declarations checked: 7178, theorems: 2188, required theorem references: 459, violations: 0
+declarations checked: 6962, theorems: 2212, required theorem references: 430, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 75341 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 74991 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
@@ -129,9 +68,8 @@ stage             result  exit  seconds
 versions          pass    0     0
 build             pass    0     0
 forbidden-tokens  pass    0     0
-audit             pass    0     2
+audit             pass    0     3
 audit-selftest    pass    0     2
-leanchecker       pass    0     37
-nanoda            pass    0     39
+leanchecker       pass    0     58
+nanoda            pass    0     58
 VERIFY phase: PASS (exit 0)
-exit 0

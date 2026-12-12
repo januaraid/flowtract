@@ -1,21 +1,20 @@
 import Flowtract.Sql.Lowering
 import Flowtract.Sql.Exact
 import Flowtract.Identity
-import Flowtract.Delta
+import Flowtract.Preservation
 
 /-!
-# Flowtract.Pipeline — pipeline semantics of a dependency closure (N-02, RV-09, RV-14, RV-15)
+# Flowtract.Pipeline — pipeline semantics of a dependency closure
 
 * `RunDag`: composed semantics of a checked closure in topological order. Each node
-  reads the current database and replaces the table under its own name (full refresh,
-  RV-15). A failing or diverging node aborts the run; no partial write is observable
-  (atomic writes are required by the execution configuration, RV-15).
+  reads the current database and replaces the table under its own name (full refresh). A failing or diverging node aborts the run; no partial write is observable
+  (atomic writes are required by the execution configuration).
 * `pipelineNodes`: closure (node name, compiled-SQL digest) mapped to resolved queries by
   a trusted resolver (GoogleSQL resolution of compiled SQL; external obligation).
 * `runDag_lower` / `dagLowering_sound`: per-node lowering preserves the composed semantics.
 * `runDag_mono` / `dagSem_mono`: node-level conformance lifts to the pipeline.
 
-## DAG exactness (RV-14, N-13, N-14)
+## DAG exactness
 `exactDag g cat nodes` checks that every node is in the exact fragment with respect to
 the schemas available at that point (`cat`: schemas of the input tables from the catalog,
 extended by each node's output schema). For databases conforming to `cat`:
@@ -176,7 +175,7 @@ def pipelineNodes (resolve : Digest → Option Query) (closure : List (String ×
     Option (List (String × Query)) :=
   closure.mapM fun nd => (resolve nd.2).map fun q => (nd.1, q)
 
-/-! ## DAG exactness (RV-14) -/
+/-! ## DAG exactness -/
 
 /-- Schema of each available table. -/
 abbrev Catalog := String → Option Schema
@@ -296,7 +295,7 @@ theorem exactDag_cons {cat : Catalog} {n : String} {q : Query} {rest : List (Str
       simp only [hk, hos, Bool.and_eq_true] at h
       exact ⟨k, os, rfl, (Query.exactB_iff env.reg q k).1 h.1, hos, h.2⟩
 
-/-- RV-14: exact DAGs always succeed (liveness of the model). -/
+/-- Exact DAGs always succeed (liveness of the model). -/
 theorem exactDag_run :
     ∀ (nodes : List (String × Query)) (cat : Catalog), exactDag env.reg cat nodes = true →
       ∀ db, Conforms cat db →
@@ -308,7 +307,7 @@ theorem exactDag_run :
       (exactDag_run rest _ hrest _
         (conforms_set n hc (stepExact_schema env hg q k os hq cat hk hos db hc)))
 
-/-- RV-14: every run of an exact DAG from row-order-equal inputs succeeds with
+/-- Every run of an exact DAG from row-order-equal inputs succeeds with
 row-order-equal results. -/
 theorem exactDag_det :
     ∀ (nodes : List (String × Query)) (cat : Catalog), exactDag env.reg cat nodes = true →
@@ -368,7 +367,7 @@ theorem output_obs_eq {O : Type} {obs : Table → O} (hobs : PermInv obs) {d d' 
   · simp only [output, ha, hb, Outcome.map, Outcome.success.injEq]
     exact hobs a b hp
 
-/-- RV-14: every row-order-invariant observation of the target of an exact DAG is
+/-- Every row-order-invariant observation of the target of an exact DAG is
 deterministic. -/
 theorem exactDag_obs_det {O : Type} {obs : Table → O} (hobs : PermInv obs)
     (nodes : List (String × Query)) (cat : Catalog)
@@ -393,7 +392,7 @@ theorem exactDag_observed {O : Type} {obs : Table → O} (hobs : PermInv obs)
   · rintro rfl
     exact ⟨_, ⟨_, hrun, rfl⟩, rfl⟩
 
-/-- RV-14: preservation between two exact DAGs transfers to the real engines, given
+/-- Preservation between two exact DAGs transfers to the real engines, given
 conformance and liveness only (no extra exactness assumption). -/
 theorem dag_preservation_transfer {O : Type} {obs : Table → O} (hobs : PermInv obs)
     (oldN newN : List (String × Query)) (envO envN : Catalog)
@@ -431,7 +430,7 @@ def typeDag (g : Registry) (cat : Catalog) : List (String × Query) → Option C
       else none
     | none => none
 
-/-! ## A two-stage pipeline and its inlined refactoring (RV-14 positive example) -/
+/-! ## A two-stage pipeline and its inlined refactoring (positive example) -/
 
 def keepAll (src : String) : Query :=
   { source := src, select := [.col 0], filter := .lit .bool (Value.bool true) }

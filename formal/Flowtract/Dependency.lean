@@ -1,6 +1,5 @@
 /-!
 # Flowtract.Dependency — dependency closure of a final table
-(REQ-05, REQ-06, REQ-26; RV-06)
 
 The dependency graph is taken from the official CLI compiled artifact (Dataform
 compilation result / dbt manifest); its faithfulness is an external obligation. This
@@ -9,15 +8,15 @@ takes the claimed closure `S` **in topological order** (dependencies first) as a
 certificate and checks:
 
 * node names are unique, `S` has no duplicates, declared sources are not node names
-  (RV-06: duplicate ids);
+  (duplicate ids);
 * every reference in compiled SQL resolves to **exactly one** node or source
-  (RV-06: ambiguous / unresolved references);
+  (ambiguous / unresolved references);
 * a reference of a node to itself is accepted only for `incremental` nodes and is a
   *state reference* (previous contents of the target), never a DAG dependency; a node
-  never declares itself as a dependency (RV-06: legitimate self-reference vs cycle);
+  never declares itself as a dependency (legitimate self-reference vs cycle);
 * every declared dependency is referenced in SQL, and every non-self reference is
   declared (no hidden / phantom dependency);
-* every declared dependency is a source or occurs **earlier** in `S` (RV-06: cycles).
+* every declared dependency is a source or occurs **earlier** in `S` (cycles).
 
 Proved: reachable nodes are in `S` or are sources (`checkClosure_closed`), the dependency
 relation restricted to reachable nodes is acyclic (`checkClosure_acyclic`), and references
@@ -54,7 +53,7 @@ structure Node where
   /-- 意味: このノードのコンパイル済み SQL の中に現れる、他のテーブルなどへの参照の一覧。
   例: `stg.orders`。 -/
   sqlRefs : List String
-  /-- Digest of the node's compiled SQL (bound into `ImplIdentity.closure`, RV-09). -/
+  /-- Digest of the node's compiled SQL (bound into `ImplIdentity.closure`). -/
   sqlDigest : String
   deriving DecidableEq, Repr
 
@@ -76,7 +75,7 @@ structure Graph where
 def Graph.find? (g : Graph) (n : String) : Option Node := g.nodes.find? (·.name == n)
 
 /-- The implementation-identity view of a checked closure: every node with its compiled
-SQL digest, in certificate order (RV-09). `none` if a name is not a compiled node.
+SQL digest, in certificate order. `none` if a name is not a compiled node.
 
 意味: 依存先の一覧 `S` の各ノードに、そのコンパイル済み SQL の識別値を添えた一覧。実装の版を
 特定するために使う。一覧の中にグラフのノードでない名前があれば「なし」。
@@ -236,7 +235,7 @@ theorem path_decreases {g : Graph} {root : String} {S : List String} (F : Facts 
       · exact Or.inl hs'
       · exact Or.inr ⟨hS', Nat.lt_trans hlt' hlt⟩
 
-/-- RV-06: no node of the closure lies on a dependency cycle.
+/-- No node of the closure lies on a dependency cycle.
 
 変数:
 * `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ
@@ -265,7 +264,7 @@ where
     | single he => exact no_edge_from_source F ha he
     | tail _ _ ih => exact ih
 
-/-- RV-06: every SQL reference resolves to exactly one object; a self-reference is
+/-- Every SQL reference resolves to exactly one object; a self-reference is
 allowed only as incremental state and is not a dependency.
 
 変数:

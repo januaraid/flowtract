@@ -1,18 +1,18 @@
-import Flowtract.Gate
+import Flowtract.Equivalence
 import Flowtract.Sql.CoreFns
 
 /-!
-# Flowtract.Examples.Fixtures — a small complete world in which the gates accept
+# Flowtract.Examples.Fixtures — a small complete world in which the verifications are established
 
-A two-node pipeline `raw.orders → stg.orders → mart.sales` in the exact fragment, an
-stated library, a baseline version, a requirement repository, and a
-checker set `c₀` that is **proved sound** (`c₀_sound`) for the interpretation `σ₀`.
+A two-node pipeline `raw.orders → stg.orders → mart.sales` in the exact fragment, a
+stated library, a second version of the pipeline, and a checker set `c₀` that is
+**proved sound** (`c₀_sound`) for the elaboration `E₀`.
 
-Purpose: **non-vacuity** of the gate theorems. The general theorems of `Flowtract.Gate`
-are implications from "the gate accepts"; `gates_satisfiable` shows that their hypotheses
-can hold together (sound checkers and accepted requests in full and delta mode, proof
-gate and release gate). Rejections are covered by general theorems
-(`Flowtract.Gate`, `Flowtract.GateRejections`), not by examples.
+Purpose: **non-vacuity** of the verification theorems. The general theorems of
+`Flowtract.Verification` and `Flowtract.Equivalence` are implications from "the
+verification accepts"; `verifications_satisfiable` shows that their hypotheses can hold
+together (sound checkers, an accepted requirement verification and an accepted
+equivalence verification). Rejections are covered by general theorems, not by examples.
 -/
 
 namespace Flowtract.Examples
@@ -31,8 +31,6 @@ def res₀ : Digest → Option Query := fun d =>
 
 def cat₀ : Catalog := fun x => if x = "raw.orders" then some [.int64] else none
 
-def snap₀ : Snapshot := [("raw.orders", "v1")]
-
 def db₀ : Database := fun t => if t = "raw.orders" then some [] else none
 
 /-- The core registry and an execution context. -/
@@ -46,18 +44,12 @@ def lib₀ : ReqLib where
     else none
   pres st := if st = "ps" then some ⟨"mart.sales", "scope", [0]⟩ else none
   assume a :=
-    if a = ("A1", "a1") then some ⟨Conforms cat₀, false⟩
-    else if a = ("A2", "a2") ∨ a = ("A9", "a9") then some ⟨fun _ => True, false⟩
-    else if a = ("A3", "a3") then some ⟨fun _ => True, true⟩
+    if a = ("A1", "a1") then some ⟨Conforms cat₀⟩
+    else if a = ("A2", "a2") ∨ a = ("A9", "a9") then some ⟨fun _ => True⟩
+    else if a = ("A3", "a3") then some ⟨fun _ => True⟩
     else none
-  sample _ := none
 
 def E₀ : Elab := ⟨env₀, core_consistent, res₀, lib₀⟩
-
-def σ₀ : Interp where
-  E := E₀
-  holdsOn s _ _ := s = snap₀
-  test td := if td = "t1" then some (fun _ _ => True) else none
 
 open Dependency in
 def g₀ : Graph :=
@@ -83,7 +75,8 @@ def p₂ : PropSpec := { id := "P2", kind := .post, statement := "d2", localAssu
 def order₀ : List String := ["stg.orders", "mart.sales"]
 def closure₀ : List (String × Digest) := [("stg.orders", "h0"), ("mart.sales", "h1")]
 
-def base₀ : VersionIdentity := ⟨"c0", "art0", closure₀, "cfg", supportedSemantics⟩
+/-- The old version of the pipeline, for the equivalence verification. -/
+def old₀ : VersionIdentity := ⟨"c0", "art0", closure₀, "cfg", supportedSemantics⟩
 
 /-- Kernel fixture: proofs of post goals for `d1`/`d2`/`d1weak` (trivial postconditions)
 whose version resolves, and preservation goals between versions that resolve to the same
@@ -94,22 +87,20 @@ def postOk (g : Goal) : Bool :=
 def presOk (g : Goal) : Bool :=
   g.kind == .preservation && g.statement == "ps" && g.target == "mart.sales" &&
     g.scope == some "scope" &&
-    match g.baseline with
+    match g.old with
     | some b => (pipelineNodes res₀ g.impl.closure).isSome &&
         pipelineNodes res₀ g.impl.closure == pipelineNodes res₀ b.closure
     | none => false
 
 def spec₀ : SpecIdentity :=
-  { target := "mart.sales", reqRevision := "r3", baseReqRevision := none, mode := .full,
-    propositions := [p₁], commonAssumptions := [("A1", "a1")], observationScope := none,
-    preservationStatement := none, preservationAssumptions := [] }
+  { target := "mart.sales", specDigest := "r3", propositions := [p₁],
+    commonAssumptions := [("A1", "a1")], unformalized := [] }
 
-/-- In delta mode the stated preservation assumptions contain `A1`, which is certified
-to imply conformance of the input to the catalog (N-20). -/
-def specΔ : SpecIdentity :=
-  { spec₀ with reqRevision := "r1", mode := .delta, baseReqRevision := some "r0", observationScope := some "scope",
-               preservationStatement := some "ps",
-               preservationAssumptions := [("A1", "a1"), ("A3", "a3")] }
+/-- The stated assumptions of the equivalence verification contain `A1`, which is
+certified to imply conformance of the input to the catalog. -/
+def equivSpec₀ : EquivSpec :=
+  { target := "mart.sales", specDigest := "e1", assumptions := [("A1", "a1"), ("A3", "a3")],
+    observationScope := "scope", statement := "ps" }
 
 def c₀ : Checkers where
   kernel g prf :=
@@ -125,25 +116,12 @@ def c₀ : Checkers where
   catalog _ := cat₀
   graph d := if d == "art" || d == "art0" then some g₀ else if d == "artBad" then some gBad₀
     else if d == "artInc" then some gInc₀ else none
-  config d := if d == "cfg" then some ⟨supportedSemantics, true⟩
-    else if d == "cfgNA" then some ⟨supportedSemantics, false⟩ else none
-  reqStore cm t :=
-    if t != "mart.sales" then none
-    else if cm == "r0" then some ⟨[], [("A1", "a1")]⟩
-    else if cm == "r1" then some ⟨[p₁], [("A1", "a1")]⟩
-    else if cm == "r2" then some ⟨[p₁, p₂], [("A1", "a1")]⟩
-    else if cm == "r3" then some ⟨[p₁], [("A1", "a1")]⟩
+  config d := if d == "cfg" then some ⟨supportedSemantics, true, supportedDialect, supportedEngine⟩
+    else if d == "cfgNA" then some ⟨supportedSemantics, false, supportedDialect, supportedEngine⟩
     else none
-  baselineOf br t := if (br == "r0" || br == "r1") && t == "mart.sales" then some base₀ else none
-  factors st ps := st == "d1" && ps == "ps"
-  dataCheck s _ _ d := if s == snap₀ && d == "ok" then some true
-    else if s != snap₀ && d == "ng" then some false else none
-  exampleStore cm t :=
-    if t == "mart.sales" && (cm == "r3" || cm == "r1") then some [] else none
-  exampleCheck _ _ _ _ _ := false
   conformance a _ := a == ("A1", "a1")
-  testDef td := if td == "t1" then some ("mart.sales", false) else none
-  impliesTest _ _ td := td == "t1"
+  spec d t := if d == "r3" && t == "mart.sales" then some spec₀ else none
+  equivSpec d t := if d == "e1" && t == "mart.sales" then some equivSpec₀ else none
 
 theorem lib₀_assume_db₀ (a : String × Digest) (d : AssumptionDef) (h : lib₀.assume a = some d) :
     d.pred db₀ := by
@@ -174,7 +152,7 @@ theorem lib₀_req_true {st : Digest} {rd : ReqDef} (h : lib₀.req st = some rd
       · cases h; intros; trivial
       · cases h
 
-theorem c₀_sound : CheckersSound σ₀ c₀ where
+theorem c₀_sound : CheckersSound E₀ c₀ where
   kernel := by
     intro g prf hk _
     simp only [c₀, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hk
@@ -185,11 +163,11 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
         rcases hst with (⟨_, h⟩ | ⟨_, h⟩) | ⟨_, h⟩ <;> simp [lib₀, h]
       unfold Goal.denote
       rw [hkind]
-      exact ⟨_, dagSem (srcSem env₀) ns g.target, by simpa [σ₀, E₀] using hreq, htgt.symm,
-        by simp [versionSem, σ₀, E₀, hns], fun _ _ _ _ => trivial⟩
+      exact ⟨_, dagSem (srcSem env₀) ns g.target, by simpa [E₀] using hreq, htgt.symm,
+        by simp [versionSem, E₀, hns], fun _ _ _ _ => trivial⟩
     · simp only [presOk, Bool.and_eq_true, beq_iff_eq] at hpres
       obtain ⟨⟨⟨⟨hkind, hst⟩, htgt⟩, hsc⟩, hb⟩ := hpres
-      cases hbase : g.baseline with
+      cases hbase : g.old with
       | none => rw [hbase] at hb; cases hb
       | some b =>
         rw [hbase] at hb
@@ -199,8 +177,8 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
         rw [hkind]
         have hnb : pipelineNodes res₀ b.closure = some ns := heq ▸ hns
         refine ⟨⟨"mart.sales", "scope", [0]⟩, b, "scope", dagSem (srcSem env₀) ns g.target,
-          dagSem (srcSem env₀) ns g.target, hbase, hsc, by simp [σ₀, E₀, lib₀, hst],
-          htgt.symm, rfl, by simp [versionSem, σ₀, E₀, hns], by simp [versionSem, σ₀, E₀, hnb],
+          dagSem (srcSem env₀) ns g.target, hbase, hsc, by simp [E₀, lib₀, hst],
+          htgt.symm, rfl, by simp [versionSem, E₀, hns], by simp [versionSem, E₀, hnb],
           fun _ _ _ => Iff.rfl⟩
   counterexample := by intro _ _ h; simp [c₀] at h
   satWitness := by
@@ -213,46 +191,17 @@ theorem c₀_sound : CheckersSound σ₀ c₀ where
   resolve := rfl
   lib := rfl
   registry := rfl
-  factors := by
-    intro st ps _ rd pd hrd _ db t t' _ _
-    exact lib₀_req_true hrd db t'
-  dataPass := by
-    intro s a ctx d h
-    show s = snap₀
-    by_cases hs : s = snap₀
-    · exact hs
-    · simp [c₀, hs] at h
-  dataFail := by
-    intro s a ctx d h hh
-    have hh' : s = snap₀ := hh
-    subst hh'
-    simp [c₀] at h
   conformance := by
     intro a art h d hd db hp
     have ha : a = ("A1", "a1") := by simpa [c₀] using h
     subst ha
-    have hd' : d = ⟨Conforms cat₀, false⟩ := by simpa [σ₀, E₀, lib₀] using hd.symm
+    have hd' : d = ⟨Conforms cat₀⟩ := by simpa [E₀, lib₀] using hd.symm
     subst hd'
     exact hp
-  testDef := by
-    intro td m h
-    have htd : td = "t1" := by
-      by_cases htd : td = "t1"
-      · exact htd
-      · simp [c₀, htd] at h
-    exact ⟨fun _ _ => True, by simp [σ₀, htd]⟩
-  impliesTest := by
-    intro as st td h rd T _ hT db t _ _
-    have htd : td = "t1" := by simpa [c₀] using h
-    have hT' : T = fun _ _ => True := by simpa [σ₀, htd] using hT.symm
-    subst hT'
-    trivial
-  exampleCheck := by intro _ _ _ _ _ h; simp [c₀] at h
-
 /-! ## Requests -/
 
 def impl₀ : ImplIdentity :=
-  { implRevision := "c1", compiledArtifact := "art", baseline := none, closure := closure₀,
+  { implRevision := "c1", compiledArtifact := "art", closure := closure₀,
     configuration := "cfg", semanticsVersion := supportedSemantics, toolVersions := [("lean", "4.36.0")] }
 
 def ev₀ : ProofEvidence :=
@@ -261,67 +210,28 @@ def ev₀ : ProofEvidence :=
     artifact := .proof "π1" [("A1", "a1")], statedSat := .witness "w", usedSat := .witness "w" }
 
 def req₀ : Request :=
-  { target := "mart.sales", spec := spec₀, examples := [], impl := impl₀,
-    closureOrder := order₀, baselineClosureOrder := [], evidence := [ev₀], preservation := [],
-    baselineEvidence := [] }
+  { target := "mart.sales", spec := spec₀, impl := impl₀, closureOrder := order₀,
+    evidence := [ev₀] }
 
-theorem req₀_passes : gate c₀ req₀ = true := by decide
+theorem req₀_passes : verify c₀ req₀ = true := by decide
 
-def implΔ : ImplIdentity := { impl₀ with baseline := some base₀ }
-
-def evΔ : ProofEvidence :=
-  { ev₀ with binding := genBinding specΔ implΔ,
-             goal := genGoal specΔ implΔ.version p₁ [("A1", "a1")] }
-
-def presΔ : PreservationEvidence :=
-  { binding := genBinding specΔ implΔ,
-    goal := genPresGoal specΔ implΔ.version base₀ "scope" "ps" [("A3", "a3")],
+def pres₀ : PreservationEvidence :=
+  { binding := genEquivBinding equivSpec₀ impl₀.toolVersions,
+    goal := genPresGoal equivSpec₀ impl₀.version old₀ [("A3", "a3")],
     artifact := .proof "πp" [("A3", "a3")], statedSat := .witness "w", usedSat := .witness "w" }
 
-/-- Evidence about the baseline, produced when the baseline was verified against the
-baseline requirement revision `r0` with the tools of that time. -/
-def evBase : ProofEvidence :=
-  { key := p₁.key, binding := ⟨[("lean", "4.30.0")], "r0"⟩,
-    goal := genGoal specΔ base₀ p₁ [("A1", "a1")],
-    artifact := .proof "π1" [("A1", "a1")], statedSat := .witness "w", usedSat := .witness "w" }
+def equiv₀ : EquivRequest :=
+  { target := "mart.sales", spec := equivSpec₀, old := old₀, new := impl₀.version,
+    toolVersions := impl₀.toolVersions, oldClosureOrder := order₀, newClosureOrder := order₀,
+    evidence := [pres₀] }
 
-def reqΔ : Request :=
-  { req₀ with spec := specΔ, impl := implΔ,
-              baselineClosureOrder := order₀, evidence := [evΔ], preservation := [presΔ],
-              baselineEvidence := [evBase] }
+theorem equiv₀_passes : equivalent c₀ equiv₀ = true := by decide
 
-theorem reqΔ_passes : gate c₀ reqΔ = true := by decide
-
-def chk (a : String × Digest) (ctx res : Digest) : CheckRecord := ⟨a, snap₀, ctx, res⟩
-
-def rel₀ : ReleaseRequest :=
-  { proof := req₀, snapshot := snap₀, context := "ctx",
-    checks := [chk ("A1", "a1") "ctx" "ok", chk ("A2", "a2") "ctx" "ok"] }
-
-theorem rel₀_passes : releaseGate c₀ rel₀ = true := by decide
-
-def relΔ : ReleaseRequest :=
-  { proof := reqΔ, snapshot := snap₀, context := "ctx",
-    checks := [chk ("A1", "a1") "ctx" "ok", chk ("A2", "a2") "ctx" "ok", chk ("A3", "a3") "ctx" "ok"] }
-
-theorem relΔ_passes : releaseGate c₀ relΔ = true := by decide
-
-/-- Non-vacuity (F1-RV-02): legitimate baseline evidence — older tool versions, baseline
-requirement revision — is usable: the delta gate accepts the request carrying it and the
-evidence is PROVED for the baseline version. -/
-theorem baseline_evidence_usable :
-    evBase.binding ≠ genBinding specΔ implΔ ∧ evBase ∈ reqΔ.baselineEvidence ∧
-      gate c₀ reqΔ = true ∧ evidenceVerdict c₀ specΔ base₀ p₁ evBase = .proved := by
-  decide
-
-/-- Non-vacuity: sound checkers exist for which the proof gate and the release gate accept
-a request, in full and in delta mode. -/
-theorem gates_satisfiable :
-    ∃ (σ : Interp) (c : Checkers), CheckersSound σ c ∧
-      (∃ rr : ReleaseRequest, rr.proof.spec.mode = .full ∧ gate c rr.proof = true ∧
-        releaseGate c rr = true) ∧
-      (∃ rr : ReleaseRequest, rr.proof.spec.mode = .delta ∧ gate c rr.proof = true ∧
-        releaseGate c rr = true) :=
-  ⟨σ₀, c₀, c₀_sound, ⟨rel₀, rfl, req₀_passes, rel₀_passes⟩, ⟨relΔ, rfl, reqΔ_passes, relΔ_passes⟩⟩
+/-- Non-vacuity: sound checkers exist for which a requirement verification and an
+equivalence verification are established. -/
+theorem verifications_satisfiable :
+    ∃ (E : Elab) (c : Checkers), CheckersSound E c ∧
+      (∃ r : Request, verify c r = true) ∧ (∃ q : EquivRequest, equivalent c q = true) :=
+  ⟨E₀, c₀, c₀_sound, ⟨req₀, req₀_passes⟩, ⟨equiv₀, equiv₀_passes⟩⟩
 
 end Flowtract.Examples

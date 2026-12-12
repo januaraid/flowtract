@@ -9,9 +9,8 @@ amount of every order) in the requirement catalog (`Flowtract.Catalog`), stated 
 so that the content of the viewer can be read here. The requirement is its Lean
 specification; there is no natural-language requirement text.
 
-* `propositions_shown`, `not_guaranteed_shown` — the proposition with its statement,
-  stated assumption and examples; what is not guaranteed as far as the specification
-  shows it.
+* `propositions_shown`, `not_guaranteed_shown` — the proposition with its statement and
+  stated assumption; what is not guaranteed as far as the specification shows it.
 * `structure_shown`, `parts_shown`, `complete_shown`, `doc_shown` — the logical structure read off the
   statement: two quantified variables with their types, one premise, and an existential
   conclusion with a conjunction and an equality; the reference that the library does
@@ -19,12 +18,10 @@ specification; there is no natural-language requirement text.
 * `dependencies_shown`, `dependencies_unavailable` — what the statement depends on,
   followed to the end; when the dependency information of a definition is not
   available, the dependencies are shown as undetermined, not as none.
-* `without_results`, `with_report` — the proof status is "not performed" until a report
-  for this requirement revision is given; then it is the conclusion of that report.
-* `status_shown` — no rejected example, and the examples are the stored ones.
+* `without_results`, `with_report` — the proof status is "not provided" until a report
+  for this specification text is given; then it is the conclusion of that report.
 * `comparison_shown` — compared with a set in which the assumption was not yet stated:
   the proposition itself is unchanged and is listed as possibly affected.
-* `requirement_constrains_output` — what the violating example establishes.
 
 All of this is example data. Whether `ORDERS-PRESERVED` states what its author wanted
 is not proved here or anywhere: it is the judgment the catalog is shown for.
@@ -32,9 +29,9 @@ is not proved here or anywhere: it is the judgment the catalog is shown for.
 
 namespace Flowtract.Examples.ReviewExample
 
-open Flowtract Flowtract.Sql Flowtract.Authoring Flowtract.Review Flowtract.Examples.EndToEnd
+open Flowtract Flowtract.Sql Flowtract.Review Flowtract.Examples.EndToEnd
 
-def view : Canonical := canonicalOf spec examplesE
+def view : Canonical := canonicalOf spec
 
 /-! ## Derived from the requirement -/
 
@@ -43,13 +40,6 @@ theorem propositions_shown :
       [{ key := ("ORDERS-PRESERVED", .post)
          statement := "req:mart.sales:orders-preserved"
          assumptions := [("raw.orders.amount-not-null", "assume:amount-not-null")]
-         examples :=
-           [⟨"EX-KEPT", ("ORDERS-PRESERVED", .post), .satisfies, "sample:three-orders-kept",
-              "proof:sample-kept"⟩,
-            ⟨"EX-DUPLICATE-LOST", ("ORDERS-PRESERVED", .post), .violates, "sample:duplicate-lost",
-              "proof:sample-duplicate-lost"⟩,
-            ⟨"EX-NO-AMOUNT", ("ORDERS-PRESERVED", .post), .outOfScope,
-              "sample:order-without-amount", "proof:sample-no-amount"⟩]
          successObligations := []
          successCovered := false }] := by
   decide
@@ -98,7 +88,7 @@ def firstColEntry : Catalog.Entry :=
     members := [], attributes := [] }
 
 def project : Catalog.Project :=
-  { artifacts := [⟨spec, examplesE, "sales"⟩]
+  { artifacts := [⟨spec, "sales"⟩]
     general := []
     library := fun d =>
       if d = stmt then some stmtEntry
@@ -177,36 +167,29 @@ theorem dependencies_unavailable :
 
 /-! ## Results -/
 
-/-- Without a report the proof status is "not performed". -/
+/-- Without a report the proof status is "not provided". -/
 theorem without_results :
     cat.proofStatus.map (·.2.2) = [[]] ∧
     cat.diff = none := by
   decide
 
-/-- The proof status the catalog shows, given the stored report of this requirement
-revision and the implementation the catalog is generated for. -/
-def statusFor (impl : Option ImplIdentity) : List (List (Catalog.Relation × Conclusion)) :=
-  (Catalog.catalog 100 project [mkReport c .release rel []] (fun _ => impl) none).proofStatus.map
+/-- The proof status the catalog shows, given the report of this specification text and
+the implementation the catalog is generated for. -/
+def statusFor (impl : Option ImplIdentity) :
+    List (List (Catalog.Relation × Result × List NotProvedReason)) :=
+  (Catalog.catalog 100 project [mkReport c req] (fun _ => impl) none).proofStatus.map
     (·.2.2)
 
-/-- The stored report of this requirement revision is shown with what it is about: as
-the result of the present implementation only if the catalog is generated for that
+/-- The given report of this specification text is shown with what it is about: as the
+result of the present implementation only if the catalog is generated for that
 implementation; without one the correspondence is unconfirmed, and for another
 implementation it is the result of another implementation. -/
 theorem with_report :
-    statusFor (some req.impl) = [[(.current, .proved)]] ∧
-    statusFor none = [[(.implementationUnconfirmed, .proved)]] ∧
+    statusFor (some req.impl) = [[(.current, .proved, [])]] ∧
+    statusFor none = [[(.implementationUnconfirmed, .proved, [])]] ∧
     statusFor (some { req.impl with implRevision := "rev:other" }) =
-      [[(.otherImplementation, .proved)]] := by
-  decide
-
-/-! ## State of the examples -/
-
-theorem status_shown : statusOf c req = ⟨[], true⟩ := by decide
-
-/-- The check of the examples passes. It is a result of its own, not part of the proof
-gate. -/
-theorem examples_checked : examplesOk c req = true := by decide
+      [[(.otherImplementation, .proved, [])]] :=
+  ⟨by decide, by decide, by decide⟩
 
 /-! ## Comparison with another requirement set -/
 
@@ -214,8 +197,7 @@ theorem examples_checked : examplesOk c req = true := by decide
 stated. -/
 def earlier : Catalog.Project :=
   { project with
-    artifacts := [⟨{ spec with commonAssumptions := [], reqRevision := "req:0" },
-      examplesE, "sales"⟩] }
+    artifacts := [⟨{ spec with commonAssumptions := [], specDigest := "spec:0" }, "sales"⟩] }
 
 /-- The proposition is neither added nor changed nor removed; the assumption is new, and
 the proposition is listed as possibly affected. -/
@@ -223,26 +205,9 @@ theorem comparison_shown :
     (Catalog.catalog 100 project [] (fun _ => none) (some earlier)).diff = some
       { targetsAdded := [], targetsRemoved := [], ambiguousTargets := []
         targets := [{ target := "mart.sales", added := [], changed := [], removed := []
-                      assumptions := ⟨[aNN], []⟩, examples := ⟨[], []⟩
-                      mode := none, preservationStatement := none, observationScope := none
+                      assumptions := ⟨[aNN], []⟩, unformalized := ⟨[], []⟩
                       affected := [pE], unconfirmed := [] }]
         general := ⟨[], []⟩, generalAffected := [], generalUnconfirmed := [] } := by
   decide
-
-/-! ## What the violating example establishes -/
-
-/-- The accepted example `EX-DUPLICATE-LOST` shows that the requirement constrains the
-output: it does not follow from the stated assumption alone. -/
-theorem requirement_constrains_output :
-    ¬ ∀ db t, asDenote σ.E [aNN] db → post db t := by
-  obtain ⟨p, hp, hk, hden⟩ := checked_examples_sound σ c c_sound req examples_checked
-    ⟨"EX-DUPLICATE-LOST", pE.key, .violates, "sample:duplicate-lost",
-      "proof:sample-duplicate-lost"⟩ (by simp [req, examplesE])
-  have hp' : p = pE := by simpa [req, spec] using hp
-  subst hp'
-  obtain ⟨rd, hrd, hn⟩ := violates_nontrivial hden
-  have hrd' : rd = ⟨"mart.sales", [.int64], post⟩ := by simpa [σ, E, lib, pE, stmt] using hrd.symm
-  subst hrd'
-  exact hn
 
 end Flowtract.Examples.ReviewExample

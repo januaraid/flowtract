@@ -1,14 +1,14 @@
 /-!
 # Flowtract.Core.Outcome
 
-Execution outcomes, contracts and the two separate guarantees required by D04 / REQ-23:
+Execution outcomes, contracts and the two separate guarantees:
 
 * `PartialCorrect`: every *successful* outcome of an admissible input satisfies the
   postcondition (says nothing about failure or divergence).
 * `TotalSuccess`: every admissible input has at least one successful outcome and no
   failing or diverging outcome.
 
-Executions are a *relation* (`Semantics`) so that nondeterminism (REQ-32) is modelled as
+Executions are a *relation* (`Semantics`) so that nondeterminism is modelled as
 several permitted outcomes for one input. A requirement must hold for **all** permitted
 successful outcomes; one good outcome is not enough.
 
@@ -39,7 +39,7 @@ abbrev Semantics (I S : Type) := I → Outcome S → Prop
 
 /-- A stated contract. `admissible` = stated assumptions `A(D,C)`,
 `post` = stated postcondition `P(D,C,O)`, `requireSuccess` = whether the stated
-requirement additionally demands the success guarantee (D04).
+requirement additionally demands the success guarantee.
 
 意味: 要件として述べられた契約。対象とする入力の条件（前提）、成功した結果が満たすべき条件（事後条件）、成功そのものまで求めるかどうか、の3つから成る。
 
@@ -67,12 +67,12 @@ def TotalSuccess (run : Semantics I S) (c : Contract I S) : Prop :=
 def Correct (run : Semantics I S) (c : Contract I S) : Prop :=
   PartialCorrect run c ∧ (c.requireSuccess = true → TotalSuccess run c)
 
-/-- Non-vacuity of the assumptions (REQ-25). Existence of a witness only; it does not
+/-- Non-vacuity of the assumptions. Existence of a witness only; it does not
 establish business adequacy of the assumptions. -/
 def Satisfiable (c : Contract I S) : Prop :=
   ∃ i, c.admissible i
 
-/-- Counterexample to partial correctness (REQ-11): an admissible input with a permitted
+/-- Counterexample to partial correctness: an admissible input with a permitted
 successful outcome that violates the postcondition.
 
 意味: 部分正当性への反例があること。前提を満たす入力と、その入力で許される成功した結果のうち、事後条件を破るものが存在する。

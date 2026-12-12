@@ -50,7 +50,7 @@ theorem alwaysFail_not_correct : ¬ Correct alwaysFail (idContract true) :=
   fun h => alwaysFail_not_total (h.2 rfl)
 
 /-- With `requireSuccess = false` the same pipeline is `Correct`: the report must
-therefore state separately that no success guarantee was given (D04). -/
+therefore state separately that no success guarantee was given. -/
 theorem alwaysFail_correct_without_success :
     Correct alwaysFail (idContract false) :=
   ⟨alwaysFail_partial, fun h => by cases h⟩
@@ -81,7 +81,7 @@ theorem contradictory_unsat : ¬ Satisfiable contradictory := by
   rw [h0] at h1
   cases h1
 
-/-- Even a postcondition of `False` is "proved" vacuously: hence the gate must demand
+/-- Even a postcondition of `False` is "proved" vacuously: hence the verification must demand
 satisfiability evidence. -/
 theorem contradictory_vacuous (run : Semantics Nat Nat) : Correct run contradictory :=
   let h := vacuous_of_unsatisfiable run contradictory contradictory_unsat

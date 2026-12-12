@@ -1,6 +1,5 @@
 /-!
 # Flowtract.Term — elaborated Lean terms, their complete form and their logical structure
-(REQ-03; viewer)
 
 The catalog shows statements and definitions as Lean elaborated them. This module fixes
 three things.

@@ -1,7 +1,7 @@
 import Flowtract.Core.Outcome
 
 /-!
-# Flowtract.Delta — full / delta / equivalence verification (REQ-35 – REQ-41)
+# Flowtract.Preservation — what an equivalence verification establishes
 
 Preservation is defined on the *same admissible input domain* as equality of the sets of
 **observed** permitted outcomes, where a stated observation projection maps each
@@ -9,7 +9,10 @@ version's output to a common observation type. Failure and divergence are observ
 such, so a version that may fail where the other succeeds is not equivalent.
 Inclusion (`Refines`) is a strictly weaker, separately reported guarantee.
 
-Preservation is *not* correctness: a baseline bug is preserved (`baseline_bug`).
+Preservation is *not* correctness: a defect of the old version is preserved
+(`equivalence_is_not_correctness`). And preservation within a restricted observation
+scope is not preservation of everything (`intentional_change_preserved`,
+`intentional_change_not_full`).
 -/
 
 namespace Flowtract
@@ -24,7 +27,7 @@ variable {I S₁ S₂ O : Type}
 def Observed {S : Type} (run : Semantics I S) (obs : S → O) (i : I) (o : Outcome O) : Prop :=
   ∃ o', run i o' ∧ o'.map obs = o
 
-/-- REQ-38: behaviour preserved within the stated observation scope.
+/-- Behaviour preserved within the stated observation scope.
 
 意味: 旧い版と新しい版で「振る舞いが保たれている」ということ。認められた入力（`adm`）のどれに
 ついても、観測範囲を通して見た実行結果の集まり（成功時の観測値、失敗、終わらない、のそれぞれ）
@@ -93,7 +96,7 @@ theorem preserves_transfer_total {adm : I → Prop} {oldRun : Semantics I S₁}
       obtain ⟨s', rfl⟩ := hall o' ho'
       cases hm
 
-/-! ### Transfer to the real engine (RV-05, Q-04)
+/-! ### Transfer to the real engine
 
 Requirement proofs transfer from a model to the engine under *conformance*
 (engine outcomes ⊆ model outcomes, `TrustBoundary.endToEnd_partial`). Equivalence does
@@ -146,7 +149,7 @@ theorem overapprox_equiv_not_real :
     have := (h 0 (.success 1)).2 (Or.inr rfl)
     cases this
 
-/-! ### Observational exactness from conformance (N-03)
+/-! ### Observational exactness from conformance
 
 For equivalence only the *observed* outcomes matter. If the model is deterministic up to
 the observation, observational exactness follows from conformance and liveness alone —
@@ -186,76 +189,13 @@ theorem obsExact_of_exact {S : Type} {adm : I → Prop} {real model : Semantics 
   · rintro ⟨o', ho', hm⟩
     exact ⟨o', (h i o').2 ho', hm⟩
 
-/-! ### Existing requirements under delta verification (RV-16)
-
-An unchanged requirement `post` with assumptions `adm'` carries over from the baseline to
-the new version only if (1) it was established for the baseline, (2) its admissible
-inputs are admissible for preservation (`adm' ⊆ adm`), and (3) it depends only on what is
-observed (`post` respects `obs`). Without (1) the baseline may be wrong (no baseline bug
-is accepted as correct); without (2) or (3) preservation says nothing about it. -/
-
-theorem preserves_transfer_restrict_partial {S O : Type} {adm adm' : I → Prop}
-    (hsub : ∀ i, adm' i → adm i) {old new : Semantics I S} {obs : S → O}
-    (h : Preserves adm old obs new obs) (post : I → S → Prop)
-    (hresp : ∀ i s s', obs s = obs s' → post i s → post i s') (b : Bool)
-    (hold : PartialCorrect old ⟨adm', post, b⟩) : PartialCorrect new ⟨adm', post, b⟩ := by
-  intro i s ha hr
-  obtain ⟨o', ho', hm⟩ := (h i (hsub i ha) (.success (obs s))).2 ⟨_, hr, rfl⟩
-  cases o' with
-  | success s' =>
-    simp only [Outcome.map, Outcome.success.injEq] at hm
-    exact hresp i s' s hm (hold i s' ha ho')
-  | failure => cases hm
-  | divergence => cases hm
-
-theorem preserves_transfer_restrict_total {S O : Type} {adm adm' : I → Prop}
-    (hsub : ∀ i, adm' i → adm i) {old new : Semantics I S} {obs : S → O}
-    (h : Preserves adm old obs new obs) (post post' : I → S → Prop) (b b' : Bool)
-    (hold : TotalSuccess old ⟨adm', post, b⟩) : TotalSuccess new ⟨adm', post', b'⟩ := by
-  intro i ha
-  obtain ⟨⟨s, hs⟩, hall⟩ := hold i ha
-  have hp := h i (hsub i ha)
-  refine ⟨?_, ?_⟩
-  · obtain ⟨o', ho', hm⟩ := (hp (.success (obs s))).1 ⟨_, hs, rfl⟩
-    cases o' with
-    | success s' => exact ⟨s', ho'⟩
-    | failure => cases hm
-    | divergence => cases hm
-  · intro o ho
-    cases o with
-    | success s' => exact ⟨s', rfl⟩
-    | failure =>
-      obtain ⟨o', ho', hm⟩ := (hp .failure).2 ⟨_, ho, rfl⟩
-      obtain ⟨s', rfl⟩ := hall o' ho'
-      cases hm
-    | divergence =>
-      obtain ⟨o', ho', hm⟩ := (hp .divergence).2 ⟨_, ho, rfl⟩
-      obtain ⟨s', rfl⟩ := hall o' ho'
-      cases hm
-
-/-! ### Mode guarantees (REQ-35, REQ-40, REQ-41) -/
-
-/-- Full: every active required proposition holds for the new version. -/
-def FullGuarantee {S : Type} (newRun : Semantics I S) (props : List (Contract I S)) : Prop :=
-  ∀ c ∈ props, Correct newRun c
-
-/-- Delta: added/changed propositions hold *and* behaviour is preserved in scope.
-Reported as two separate results. -/
-def DeltaGuarantee (newRun : Semantics I S₂) (deltaProps : List (Contract I S₂))
-    (adm : I → Prop) (oldRun : Semantics I S₁) (obsOld : S₁ → O) (obsNew : S₂ → O) : Prop :=
-  (∀ c ∈ deltaProps, Correct newRun c) ∧ Preserves adm oldRun obsOld newRun obsNew
-
-def EquivalenceGuarantee (adm : I → Prop) (oldRun : Semantics I S₁) (obsOld : S₁ → O)
-    (newRun : Semantics I S₂) (obsNew : S₂ → O) : Prop :=
-  Preserves adm oldRun obsOld newRun obsNew
-
 /-! ### Examples -/
 
 /-- Outputs are pairs (amount, label). -/
 def oldPair : Semantics Nat (Nat × Nat) := fun i o => o = .success (i, 0)
 def newPair : Semantics Nat (Nat × Nat) := fun i o => o = .success (i, 1)
 
-/-- Intentional change: the label column is excluded from the stated scope (REQ-39),
+/-- Intentional change: the label column is excluded from the stated scope,
 so behaviour is preserved on the projection `Prod.fst` ... -/
 theorem intentional_change_preserved :
     Preserves (fun _ => True) oldPair Prod.fst newPair Prod.fst := by
@@ -270,36 +210,19 @@ theorem intentional_change_not_full :
   cases ho'
   simp [Outcome.map] at hm
 
-/-- Baseline bug: the old version computes `i + 1` instead of the required `i`.
-A refactoring that keeps the bug is preserved, yet violates the requirement:
-preservation is not correctness (v0.4: 既存の不具合を正しいとみなさない). -/
+/-- A defect of the old version: it computes `i + 1` instead of the required `i`. -/
 def buggy : Semantics Nat Nat := fun i o => o = .success (i + 1)
 
-theorem baseline_bug :
+/-- **Equivalence is not correctness.** A refactoring that keeps a defect of the old
+version is preserved, yet violates the requirement: an equivalence verification never
+establishes that the business requirement holds. -/
+theorem equivalence_is_not_correctness :
     Preserves (fun _ => True) buggy id buggy id ∧
     ¬ PartialCorrect buggy ⟨fun _ => True, fun i s => s = i, false⟩ := by
   refine ⟨fun _ _ _ => Iff.rfl, ?_⟩
   intro h
   have := h 0 1 trivial rfl
   cases this
-
-/-- Delta verification passes for an unrelated added proposition while the full
-requirement fails: delta and full guarantees must be reported distinctly (REQ-41). -/
-theorem delta_not_full :
-    DeltaGuarantee buggy [⟨fun _ => True, fun i s => s > i, false⟩]
-      (fun _ => True) buggy id id ∧
-    ¬ FullGuarantee buggy [⟨fun _ => True, fun i s => s = i, false⟩] := by
-  refine ⟨⟨?_, fun _ _ _ => Iff.rfl⟩, ?_⟩
-  · intro c hc
-    simp only [List.mem_singleton] at hc
-    subst hc
-    refine ⟨?_, fun h => by cases h⟩
-    intro i s _ hr
-    cases hr
-    exact Nat.lt_succ_self i
-  · intro h
-    have := (h _ (List.mem_singleton.2 rfl)).1 0 1 trivial rfl
-    cases this
 
 def idRun : Semantics Nat Nat := fun i o => o = .success i
 
@@ -327,11 +250,5 @@ theorem refines_not_preserves :
     obtain ⟨o', ho', hm⟩ := (h 0 trivial (.success 1)).1 ⟨_, Or.inr rfl, rfl⟩
     cases ho'
     simp [Outcome.map] at hm
-
-/-- Without a baseline proof, preservation never yields the existing requirement: the
-preserved behaviour may be a baseline bug. -/
-theorem preservation_without_baseline_proof :
-    Preserves (fun _ => True) buggy id buggy id ∧
-    ¬ PartialCorrect buggy ⟨fun _ => True, fun i s => s = i, false⟩ := baseline_bug
 
 end Flowtract

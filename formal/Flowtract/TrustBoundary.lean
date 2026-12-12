@@ -1,46 +1,63 @@
 import Flowtract.Sql.Lowering
-import Flowtract.Assumption
-import Flowtract.Gate
-import Flowtract.Delta
+import Flowtract.Verification
+import Flowtract.Preservation
 
 /-!
 # Flowtract.TrustBoundary — external obligations and the conditional end-to-end chain
-(REQ-07, REQ-22, REQ-26, REQ-30, REQ-34, 信頼境界)
 
 Nothing here is assumed as an axiom. External obligations are explicit *hypotheses*;
-the end-to-end theorem states exactly which of them a real-world guarantee depends on.
+the end-to-end theorems state exactly which of them a real-world guarantee depends on.
 
 External obligations (not established by Lean):
-* `EngineConformance`   : every outcome BigQuery can produce for the compiled SQL is
-                           permitted by the source semantics (BigQuery ⊆ model).
+* `EngineConformance`   : every outcome the execution engine can produce for the compiled
+                           SQL is permitted by the source semantics (engine ⊆ model).
 * `EngineLiveness`      : the real engine yields some outcome (availability, quotas,
-                           IAM — residual operational checks).
-* `SnapshotBinding`     : the database checked by assumption queries is the database the
-                           verified run reads.
-* `EngineExact` (Delta) : engine outcomes coincide with the model; required only to
-                           transfer *equivalence / preservation* (RV-05, Q-04). Requirement
-                           proofs need conformance only.
-* `CheckersSound` (Gate): soundness of every trusted checker the gates re-run (RV-02).
+                           permissions — residual operational checks).
+* Stated assumptions    : whether an assumption the specification states holds on the
+                           real data. Flowtract has no access to real data; a proved
+                           proposition holds *under* its stated assumptions, and these are
+                           reported as assumptions to be confirmed outside (for example by
+                           dbt / Dataform tests and assertions).
+* `EngineExact` (Preservation) : engine outcomes coincide with the model; required only
+                           to transfer *equivalence / preservation*. Requirement proofs
+                           need conformance only.
+* `CheckersSound` (Verification): soundness of every trusted checker the verifications
+                           re-run.
 * Reader faithfulness: `Checkers.graph`, `catalog` and `config` read the official CLI
-  compiled artifact, catalog and execution configuration named by a `VersionIdentity`
-  (RV-09, RV-14, RV-15); `Checkers.reqStore` and `exampleStore` read the requirement sets
-  the user names by revision identifier (RV-10) — Flowtract keeps no history of them;
-  `Checkers.baselineOf` reads the registry of released versions (RV-13).
-  `Checkers.resolve` and
-  `Checkers.lib` must *equal* the trusted elaboration (`CheckersSound.resolve/lib`, RV-12).
+  compiled artifact, catalog and execution configuration (with the SQL dialect and the
+  execution engine) named by a `VersionIdentity`. `Checkers.resolve` and `Checkers.lib`
+  must *equal* the trusted elaboration (`CheckersSound.resolve/lib`).
+* Reading the Lean specification faithfully: `Checkers.spec` (and `Checkers.equivSpec`
+  for an equivalence verification) reads, from the specification text given as input and
+  identified by its digest, what that text states for the target: the propositions to
+  verify, the stated assumptions, the conditions without a formal proposition (and for an
+  equivalence the assumptions, the observation scope and the preservation statement). The
+  verifications compare the request with what this reader returns
+  (`VerifyValid.specification`, `spec_difference_rejected`, `verify_covers_read_spec`);
+  that the reader returns what the text says, and that the text is the one its digest
+  names, is not established by Lean. The reader reads the input of the run; it is not a
+  store of specifications.
 * Composition: the real pipeline run is the sequential composition of real node runs
-  with atomic writes (`Pipeline.RunDag`, RV-15); per-node conformance then lifts
+  with atomic writes (`Pipeline.RunDag`); per-node conformance then lifts
   (`Pipeline.dagSem_mono`). Incremental / MERGE / partial writes are UNSUPPORTED.
 * Catalog conformance: admissible inputs conform to the catalog arities used by the
-  exactness check (hypothesis of `Gate.gate_real_preservation`).
+  exactness check; in an equivalence verification this follows from stated assumptions
+  certified to imply it (`equiv_real_preservation`), which are themselves to be confirmed
+  outside.
 * Adapter fidelity (`Flowtract.Adapter`): the extraction says what the official compiled
   artifact of Dataform / dbt says. Checked after extraction: consistency only.
 * Enforcement of effects (`Flowtract.Effects`): that a path is inside a directory, that
   two directory names denote different places, that a file is created rather than
-  replaced, that the sandbox denies network and file access, that the BigQuery
-  credentials cannot write, that the query sent is the generated check query and reads
-  the named snapshot in the named context — operating system, sandbox mechanism,
-  BigQuery and account permissions.
+  replaced, that the sandbox denies network and file access — operating system and
+  sandbox mechanism.
+* Enforcement of resource limits (`Flowtract.Cli.Limits`): that a run is in fact stopped
+  when its time or memory limit is exceeded, that the stop is safe, and that no file is
+  left half-written — operating system and process control. The specification fixes only
+  that the limits are finite and positive, that every operation running a program accepts
+  them, and that an interrupted run ends without a report and never as a success.
+* Classification of an outcome by the shell: that a tool failure or an interruption is
+  reported as such (`Cli.Outcome.failed`, `interrupted`) and that the report handed over
+  is the one the Lean definitions computed.
 * Processing of untrusted Lean source and proof objects: validity is decided by kernel
   check and audit; what processing them may do to the machine is confined by the sandbox,
   not by the audit.
@@ -101,14 +118,14 @@ External obligations (not established by Lean):
     A structural difference is never a statement about meaning;
   - content identities: that a digest names one content (collision resistance of the
     hash), and that a toolchain version names one library content;
-  that a requirement
-  revision identifier and an implementation identity name one content each (a stored
-  report is related to an artifact by these identities).
+  that a specification
+  digest and an implementation identity name one content each (a report is related to
+  an artifact by these identities).
 * Work packages (`Flowtract.Assist`): that the Lean text, the lowered SQL and the goal
   text rendered for a digest or a goal are the content it stands for.
 * Outside Flowtract altogether: whether a requirement is the right one, whether its
-  formalization is faithful, who reviewed or approved it, who may change it, and whether
-  an organization releases. Flowtract has no approval, authentication or authorization
+  formalization is faithful, who reviewed or approved it, who may change it, and what an
+  organization accepts. Flowtract has no approval, authentication or authorization
   function; these belong to the systems and the practice of the organization.
 * Compiler artifact faithfulness, GoogleSQL resolver faithfulness, digest collision
   resistance, Lean kernel and toolchain correctness, Rust→Lean
@@ -145,24 +162,5 @@ theorem endToEnd_total {A B : Type} (lower : A → Option B)
   obtain ⟨o, ho⟩ := hlive i ha
   obtain ⟨s, rfl⟩ := (hproof i ha).2 o (toIr o ho)
   exact ⟨⟨s, ho⟩, fun o' ho' => (hproof i ha).2 o' (toIr o' ho')⟩
-
-/-- Concrete chain for the SQL fragment (semantic justification of the release gate,
-I-01): if the generated assumption checks pass on the
-snapshot that the run reads (`SnapshotBinding` as the hypothesis `hsnap`), then every
-successful real output on that snapshot satisfies the stated postcondition. -/
-theorem endToEnd_sql (env : Sql.Env) (hreg : env.reg.IncludesCore) (q : Sql.Query)
-    (p : Sql.IR.Plan) (hab : Sql.lowerQ env.reg q = some p) (real : Semantics Sql.Database Sql.Table)
-    (hconf : EngineConformance real (Sql.srcSem env q))
-    (as : List Assumption.Assumption) (post : Sql.Database → Sql.Table → Prop) (b : Bool)
-    (hproof : PartialCorrect (Sql.IR.irSem env p) ⟨Assumption.AllHold as, post, b⟩)
-    (checked actual : Sql.Database)
-    (hchecks : ∀ a ∈ as, Assumption.CheckPasses env a checked)
-    (hsnap : checked = actual)
-    (t : Sql.Table) (hrun : real actual (.success t)) : post actual t := by
-  subst hsnap
-  have hadm := (Assumption.checks_establish hreg as checked hchecks).1
-  exact endToEnd_partial (Sql.lowerQ env.reg) (Sql.srcSem env) (Sql.IR.irSem env)
-    (Sql.lowerQ_sound env env.reg)
-    q p hab real hconf ⟨_, post, b⟩ hproof checked t hadm hrun
 
 end Flowtract

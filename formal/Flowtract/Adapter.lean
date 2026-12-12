@@ -1,9 +1,9 @@
 import Flowtract.Cli
-import Flowtract.GateRejections
+import Flowtract.Rejections
+import Flowtract.Equivalence
 
 /-!
 # Flowtract.Adapter — from the compiled artifact of a framework to the common graph
-(REQ-06, REQ-21)
 
 Flowtract does not read Dataform or dbt project sources and does not run their compilers.
 Its input is the **official compiled artifact** the framework's own CLI wrote. An adapter
@@ -17,12 +17,15 @@ What is specified here is everything **after** the extraction:
   `Dependency.Graph`. It rejects — never repairs — a node without compiled SQL, a node
   name used twice, a declared dependency that is neither a node nor a source, and a name
   that is both a node and a source (`normalize_ok_iff`).
-* Nothing after the extraction reads the framework: `normalize` does not
-  (`normalize_neutral`), and the gate sees only the graph, so two extractions with the
-  same content give the same decision whatever framework they came from
-  (`gate_framework_independent`).
-* An artifact that is missing or rejected cannot pass the gate
-  (`rejected_artifact_blocks_gate`).
+* The framework the invocation names is compared with the framework of the extraction
+  before anything is processed (`declared_framework_checked`); a mismatch is unusable
+  input, never processed on a guess.
+* Nothing after that check reads the framework: `normalize` does not
+  (`normalize_neutral`), and the verifications see only the graph, so two extractions
+  with the same content give the same result whatever framework they came from
+  (`verification_framework_independent`).
+* A request whose artifact is missing or rejected is never accepted
+  (`rejected_artifact_blocks_verification`).
 
 **Trust boundary.** Whether an adapter extracts faithfully — whether the `Extraction`
 says what the official artifact says, and whether the artifact says what the framework
@@ -253,7 +256,7 @@ theorem normalize_neutral (h : String → Digest) (e e' : Extraction)
   unfold normalize
   rw [hc]
 
-/-! ## The gate sees the common graph only -/
+/-! ## The verifications see the common graph only -/
 
 /-- The graph reader of the checkers, backed by adapters: the artifact with the given
 digest, extracted and normalized. A missing or rejected artifact gives no graph. -/
@@ -272,7 +275,8 @@ def withArtifacts (c : Checkers) (h : String → Digest) (store : Digest → Opt
 
 /-- **Verification after the conversion is independent of the framework**: two artifact
 stores whose extractions have the same content — whatever framework and CLI version they
-came from — give the same gate decision for every request.
+came from — give the same result for every requirement verification and every
+equivalence verification.
 
 変数:
 * `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
@@ -280,10 +284,11 @@ came from — give the same gate decision for every request.
 * `store` — 一方の、コンパイル結果の置き場（識別値から読み取り結果を引く）。例: Dataform のコンパイル結果から読み取ったものを収めた置き場
 * `store'` — もう一方の、どの識別値についても内容が `store` と同じ置き場。例: 同じ内容を、dbt のコンパイル結果から読み取ったものとして収めた置き場
 * `d` — コンパイル結果の任意の識別値。例: ある版のコンパイル結果の要約値 -/
-theorem gate_framework_independent (c : Checkers) (h : String → Digest)
+theorem verification_framework_independent (c : Checkers) (h : String → Digest)
     (store store' : Digest → Option Extraction)
     (hs : ∀ d, (store d).map (·.content) = (store' d).map (·.content)) :
-    gate (withArtifacts c h store) = gate (withArtifacts c h store') := by
+    verify (withArtifacts c h store) = verify (withArtifacts c h store') ∧
+    equivalent (withArtifacts c h store) = equivalent (withArtifacts c h store') := by
   have : graphReader h store = graphReader h store' := by
     funext d
     have hd := hs d
@@ -295,9 +300,10 @@ theorem gate_framework_independent (c : Checkers) (h : String → Digest)
       rw [normalize_neutral h _ _ hd]
   unfold withArtifacts
   rw [this]
+  exact ⟨rfl, rfl⟩
 
 /-- **A missing or rejected artifact cannot pass**: if the artifact the request names is
-absent, or its extraction is not consistent, the gate does not accept the request.
+absent, or its extraction is not consistent, the verification does not accept the request.
 
 変数:
 * `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
@@ -305,12 +311,12 @@ absent, or its extraction is not consistent, the gate does not accept the reques
 * `store` — コンパイル結果の置き場（識別値から読み取り結果を引く）。例: プロジェクトのコンパイル結果から読み取ったものを収めた置き場
 * `r` — 検証の依頼（その実装のコンパイル結果が置き場にないか、整合していない）。例: 対象テーブル `sales_daily`、実装の版 v12 の検証の依頼
 * `e` — 置き場にある、依頼が指すコンパイル結果の読み取り結果（あれば、整合していない）。例: SQL のないノードを含む読み取り結果 -/
-theorem rejected_artifact_blocks_gate (c : Checkers) (h : String → Digest)
+theorem rejected_artifact_blocks_verification (c : Checkers) (h : String → Digest)
     (store : Digest → Option Extraction) (r : Request)
     (hbad : ∀ e, store r.impl.compiledArtifact = some e → ¬ Consistent e.content) :
-    gate (withArtifacts c h store) r ≠ true := by
+    verify (withArtifacts c h store) r ≠ true := by
   refine missing_graph_rejected (withArtifacts c h store) _
-    (fun r hr => gate_sound _ r hr) r ?_
+    (fun r hr => verify_sound _ r hr) r ?_
   show graphReader h store r.impl.compiledArtifact = none
   unfold graphReader
   cases hst : store r.impl.compiledArtifact with
@@ -320,5 +326,25 @@ theorem rejected_artifact_blocks_gate (c : Checkers) (h : String → Digest)
     cases hn : normalize h e with
     | error _ => rfl
     | ok g => exact absurd ((normalize_ok_iff h e g).1 hn).1 (hbad e hst)
+
+/-- **The framework the invocation names is compared with the framework of every artifact
+that was read.** The run proceeds past the check of the combination only if every
+extraction comes from the named framework; `--framework dbt` on a Dataform artifact ends
+the run as unusable input (`Cli.framework_mismatch_rejected`). After this check nothing
+reads the framework any more (`verification_framework_independent`).
+
+変数:
+* `inv` — コマンドの呼び出し。例: `--framework dbt --dialect googlesql --engine bigquery` を指定した「要件検証」の呼び出し
+* `xs` — 読み取ったコンパイル結果の読み取り結果の一覧（等価性検証では新旧の二つ）。例: dbt のコンパイル結果から読み取ったもの一つ
+* `cfgs` — コンパイル済み成果物から読み取った実行設定の一覧。例: 方言 `googlesql`、エンジン `bigquery` の設定一つ
+* `k` — 呼び出しが明示した組合せ。例: （`dbt`、`googlesql`、`bigquery`）
+* `x` — 読み取り結果の任意の一つ。例: 新しい版のコンパイル結果から読み取ったもの -/
+theorem declared_framework_checked (inv : Cli.Invocation) (xs : List Extraction)
+    (cfgs : List ExecConfig)
+    (h : Cli.combinationOutcome inv (xs.map (·.framework)) cfgs = none) (k : Cli.Combination)
+    (hk : inv.combination = some k) :
+    ∀ x ∈ xs, Cli.parseFramework k.framework = some x.framework :=
+  fun x hx => (Cli.combination_checked inv _ cfgs h k hk).2.1 x.framework
+    (List.mem_map.2 ⟨x, hx, rfl⟩)
 
 end Flowtract.Adapter

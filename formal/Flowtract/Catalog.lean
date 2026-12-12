@@ -1,10 +1,10 @@
 import Flowtract.Report
+import Flowtract.RequirementDiff
 import Flowtract.Reach
 import Flowtract.Term
 
 /-!
 # Flowtract.Catalog — the requirement catalog (the viewer)
-(REQ-03, REQ-31, REQ-43)
 
 Usability for people is the job of the viewer. The viewer is a **catalog of all
 requirements of a project**, generated as self-contained HTML by the command line
@@ -16,8 +16,7 @@ given (`catalog`).
 shows it **mechanically**: the Lean text as written, its logical structure, the
 documentation comments if there are any, assumptions and conclusion, the kind of
 guarantee, the definitions it refers to with their dependencies followed to the end,
-examples if there are any, proof results, results of data checks, and the difference to
-another set of requirements. It does not translate statements into natural language,
+proof results if they are given, and the difference to another set of requirements. It does not translate statements into natural language,
 does not explain them and does not judge them, and it requires no natural-language text
 for a requirement. Reading the catalog is how people find a requirement that is missing
 or a proposition that does not say what was intended — and then correct the Lean source.
@@ -26,12 +25,12 @@ It has no approve button and keeps no review state.
 ## What it is made from
 
 * the **requirement artifacts** of the project (`Artifact`): per final table the
-  specification and its examples, with the feature they belong to;
+  specification, with the feature it belongs to;
 * the **Lean library** of the project (`Project.library`, `Project.deps`): for a content
   digest the Lean text as written, its documentation comment if it has one, its
   elaborated term, and its dependencies;
-* optionally, stored **verification reports** (`Report`) — without them every result is
-  shown as "not performed", never as passed or failed;
+* optionally, given **verification reports** (`Report`) — without them every result is
+  shown as "not provided", never as passed or failed;
 * optionally, the **identity of the present implementation** of a final table — the
   catalog is generated without one just as well;
 * optionally, a second set of requirement artifacts to compare with (`diff`).
@@ -39,15 +38,13 @@ It has no approve button and keeps no review state.
 ## Results are shown with what they are about
 
 Every given report about a final table is shown, none is picked (`report_shown`), and
-each with its `Relation`: about this requirement revision and this implementation
-(`current`), about another implementation, about this requirement revision while no
+each with its `Relation`: about this specification text and this implementation
+(`current`), about another implementation, about this specification text while no
 implementation was named (so the correspondence cannot be confirmed), or about another
-requirement revision. A result is shown as current only if final table, requirement
-revision and implementation identity all agree (`current_identified`); without a named
-implementation nothing is (`no_current_without_implementation`). A conclusion or a data
-check never appears under another relation than that of its report
-(`conclusion_from_report`), and a data check of an assumption is shown with the snapshot
-and the execution context it was run on (`check_from_report`).
+specification text. A result is shown as current only if final table, digest of the
+specification and implementation identity all agree (`current_identified`); without a
+named implementation nothing is (`no_current_without_implementation`). A conclusion never
+appears under another relation than that of its report (`conclusion_from_report`).
 
 ## The mechanical structure of a statement
 
@@ -83,9 +80,9 @@ Flowtract's concern, and without a second set the catalog shows the current one 
 (`catalog_without_baseline`). Compared are, per final table (`TargetDiff`):
 
 * the propositions: added, changed, removed;
-* the stated assumptions, the definitions, the mode, the preservation statement and the
-  observation scope;
-* the positive and negative examples (`change_empty_iff`);
+* the stated assumptions and the definitions (`change_empty_iff`);
+* the conditions stated in words without a formal proposition: added, removed
+  (`unformalized_change_listed`);
 * the unchanged propositions below which something differs — **transitively**: `reach`
   follows the dependencies of the statement and of its stated assumptions to the end
   (`unlisted_unaffected`, `Covers`);
@@ -104,13 +101,13 @@ Three rules keep the comparison from saying more than it knows:
   dependencies carry is shown with all of them (`resolve_sound`).
 * **"Possibly affected" is a statement about dependencies.** It is not a claim that the
   meaning changed, and "unaffected" is not a proof that it did not: preservation of
-  meaning is what delta and equivalence verification establish, with a preservation
-  proof, for a named baseline.
+  meaning is what an equivalence verification establishes, with a preservation proof,
+  for two named versions.
 -/
 
 namespace Flowtract.Catalog
 
-open Flowtract Flowtract.Authoring Flowtract.Review Flowtract.Reach
+open Flowtract Flowtract.Review Flowtract.Reach
 
 /-! ## What the catalog is made from -/
 
@@ -186,16 +183,12 @@ def Entry.refs (e : Entry) : List String :=
 
 /-- The requirement artifact of one final table.
 
-意味: 1 つの最終テーブルについての要件成果物。要件の仕様、付けられた例、属する機能・領域の名前をまとめたもの。
+意味: 1 つの最終テーブルについての要件成果物。要件の仕様と、属する機能・領域の名前をまとめたもの。
 
-例: 最終テーブル `sales_daily` の要件一式（命題 3 件、例 2 件、区分「売上」）。 -/
+例: 最終テーブル `sales_daily` の要件一式（命題 3 件、区分「売上」）。 -/
 structure Artifact where
-  /-- 意味: 要件の仕様そのもの。対象の最終テーブル、要件の版、命題、明示された前提などを識別する情報。 -/
+  /-- 意味: 要件の仕様そのもの。対象の最終テーブル、仕様の本文の識別子、命題、明示された前提を識別する情報。 -/
   spec : SpecIdentity
-  /-- The examples given with it; possibly none.
-
-  意味: この要件に付けられた例の一覧。1 件も無くてよい。 -/
-  examples : List Example
   /-- The feature or subject area it belongs to.
 
   意味: この要件が属する機能・業務領域の名前。
@@ -365,7 +358,8 @@ def Project.targetNames (p : Project) : List String :=
 
 /-! ### Structural problems of the outline
 
-Found mechanically and reported. They never invalidate a proof: no gate looks at them. -/
+Found mechanically and reported. They never invalidate a proof: no verification looks at
+them. -/
 
 inductive OutlineProblem where
   /-- Two listed requirements with the same index, verification target and identifier. -/
@@ -640,44 +634,43 @@ theorem resolve_sound (p : Project) (d : Digest) (n : String) (x : Digest)
 
 /-! ## Results, if there are any -/
 
-/-- What a stored verification report has to do with a requirement artifact of the
-catalog and with the implementation the catalog was generated for. -/
+/-- What a given verification report has to do with a requirement artifact of the catalog
+and with the implementation the catalog was generated for. -/
 inductive Relation where
-  /-- The report is about this requirement revision and this implementation.
+  /-- The report is about this specification text and this implementation.
 
-  意味: レポートが、カタログのこの要件の版と、指定されたこの実装についてのものである場合。「現在の結果」として表示してよいのはこの場合だけである。 -/
+  意味: レポートが、カタログのこの仕様の本文と、指定されたこの実装についてのものである場合。「現在の結果」として表示してよいのはこの場合だけである。 -/
   | current
-  /-- About this requirement revision, but another implementation (an earlier or a
-  different one). -/
+  /-- About this specification text, but another implementation. -/
   | otherImplementation
-  /-- About this requirement revision; the catalog was generated without naming an
+  /-- About this specification text; the catalog was generated without naming an
   implementation, so whether the report is about the present one cannot be confirmed. -/
   | implementationUnconfirmed
-  /-- About another revision of the requirement. -/
+  /-- About another text of the specification. -/
   | otherRequirement
   deriving DecidableEq, Repr
 
 def relation (a : Artifact) (impl : Option ImplIdentity) (r : Report) : Relation :=
-  if r.reqRevision = a.spec.reqRevision then
+  if r.specDigest = a.spec.specDigest then
     match impl with
     | none => .implementationUnconfirmed
     | some i => if r.impl = i then .current else .otherImplementation
   else .otherRequirement
 
-/-- A stored report as shown on a page: always together with its relation.
+/-- A given report as shown on a page: always together with its relation.
 
-意味: ページに表示される、保存済みの検証レポート 1 件。必ず、そのレポートがこの要件・この実装とどういう関係にあるかと一緒に示す。
+意味: ページに表示される、与えられた検証レポート 1 件。必ず、そのレポートがこの要件・この実装とどういう関係にあるかと一緒に示す。
 
 例: `sales_daily` についてのレポートに「別の実装についての結果」という関係を付けたもの。 -/
 structure ShownResult where
-  /-- 意味: レポートがこの要件・この実装とどういう関係にあるか（現在のもの、別の実装、実装未確認、別の版の要件）。 -/
+  /-- 意味: レポートがこの要件・この実装とどういう関係にあるか（現在のもの、別の実装、実装未確認、別の本文の仕様）。 -/
   relation : Relation
   /-- 意味: 表示される検証レポートそのもの。 -/
   report : Report
   deriving DecidableEq, Repr
 
 /-- The results of a requirement artifact: **every** given report about its final table,
-each with its relation. The empty list is shown as "verification not performed". No
+each with its relation. The empty list is shown as "verification result not provided". No
 report is picked and none is dropped.
 
 意味: 要件成果物 `a` について表示する結果の一覧。与えられた検証レポートのうち、同じ最終テーブルについてのものすべてに、それぞれの関係を付けたもの。選びも捨てもしない。空なら「検証結果は提供されていない」と表示される。
@@ -687,46 +680,40 @@ def resultsOf (a : Artifact) (impl : Option ImplIdentity) (reports : List Report
     List ShownResult :=
   (reports.filter fun r => r.target == a.spec.target).map fun r => ⟨relation a impl r, r⟩
 
-/-- What the reports conclude about a proposition, each with the relation of its report;
-empty: not performed. -/
+/-- What the reports say about a proposition — the result and, when it is not proved,
+the reasons — each with the relation of its report; empty: not provided.
+
+意味: 命題 `key` について、表示する検証レポートそれぞれが述べている結果（証明済み、未証明、
+反例あり）と、未証明のときの理由。どれにも、そのレポートの関係を付ける。空なら「検証結果は
+提供されていない」と表示される。
+
+例: 現在の実装についてのレポートが「未証明、理由は証拠なし」と述べていれば、
+（現在の結果、未証明、［証拠なし］）。 -/
 def conclusions (rs : List ShownResult) (key : String × ObligationKind) :
-    List (Relation × Conclusion) :=
+    List (Relation × Result × List NotProvedReason) :=
   rs.flatMap fun s =>
-    (s.report.obligations.filter fun o => o.key == key).map fun o => (s.relation, o.conclusion)
-
-/-- The result of a data check of an assumption, as shown: with the snapshot it was run
-on and the execution context. -/
-structure ShownCheck where
-  relation : Relation
-  status : CheckStatus
-  snapshot : Snapshot
-  context : Digest
-  deriving DecidableEq, Repr
-
-def checks (rs : List ShownResult) (a : String × Digest) : List ShownCheck :=
-  rs.flatMap fun s =>
-    (s.report.assumptions.filter fun x => x.assumption == a).map fun x =>
-      ⟨s.relation, x.status, s.report.snapshot, s.report.context⟩
+    (s.report.obligations.filter fun o => o.key == key).map fun o =>
+      (s.relation, o.result, o.reasons)
 
 /-- **A result is shown as current only if it is about this requirement and this
-implementation**: the report is one of those given, its final table and requirement
-revision are those of the artifact, and its implementation identity is the one the
+implementation**: the report is one of those given, its final table and the digest of its
+specification are those of the artifact, and its implementation identity is the one the
 catalog was generated for.
 
 変数:
-* `a` — カタログに載る要件成果物。例: `sales_daily` の要件（版 r3）
+* `a` — カタログに載る要件成果物。例: `sales_daily` の現在の要件
 * `impl` — カタログの対象として指定された実装の識別情報（指定が無ければ「無し」）。例: 実装の版 v12
-* `reports` — 与えられた保存済みの検証レポートの一覧。例: `sales_daily` についてのレポート 2 件
+* `reports` — 与えられた検証レポートの一覧。例: `sales_daily` についてのレポート 2 件
 * `s` — その成果物のページに表示される結果（レポートと関係の組）。例: 「現在の結果」と表示されたレポート -/
 theorem current_identified (a : Artifact) (impl : Option ImplIdentity) (reports : List Report)
     (s : ShownResult) (hs : s ∈ resultsOf a impl reports) (hc : s.relation = .current) :
     s.report ∈ reports ∧ s.report.target = a.spec.target ∧
-    s.report.reqRevision = a.spec.reqRevision ∧ impl = some s.report.impl := by
+    s.report.specDigest = a.spec.specDigest ∧ impl = some s.report.impl := by
   simp only [resultsOf, List.mem_map, List.mem_filter, beq_iff_eq] at hs
   obtain ⟨r, ⟨hr, ht⟩, rfl⟩ := hs
   simp only [relation] at hc
   refine ⟨hr, ht, ?_⟩
-  by_cases hq : r.reqRevision = a.spec.reqRevision
+  by_cases hq : r.specDigest = a.spec.specDigest
   · refine ⟨hq, ?_⟩
     cases impl with
     | none => simp [hq] at hc
@@ -739,8 +726,8 @@ theorem current_identified (a : Artifact) (impl : Option ImplIdentity) (reports 
 /-- **Without a named implementation nothing is shown as current.**
 
 変数:
-* `a` — カタログに載る要件成果物。例: `sales_daily` の要件（版 r3）
-* `reports` — 与えられた保存済みの検証レポートの一覧。例: `sales_daily` についてのレポート 2 件
+* `a` — カタログに載る要件成果物。例: `sales_daily` の現在の要件
+* `reports` — 与えられた検証レポートの一覧。例: `sales_daily` についてのレポート 2 件
 * `s` — 実装を指定せずに作ったページに表示される結果。例: 「実装との対応は未確認」と表示されたレポート -/
 theorem no_current_without_implementation (a : Artifact) (reports : List Report)
     (s : ShownResult) (hs : s ∈ resultsOf a none reports) : s.relation ≠ .current := by
@@ -756,39 +743,26 @@ theorem report_shown (a : Artifact) (impl : Option ImplIdentity) (reports : List
   exact ⟨r, ⟨hr, ht⟩, rfl⟩
 
 /-- **A conclusion carries the relation of its report**: what a report about another
-implementation or another requirement revision says is never shown under another
+implementation or another specification text says is never shown under another
 relation. -/
 theorem conclusion_from_report (rs : List ShownResult) (key : String × ObligationKind)
-    (x : Relation × Conclusion) (hx : x ∈ conclusions rs key) :
+    (x : Relation × Result × List NotProvedReason) (hx : x ∈ conclusions rs key) :
     ∃ s ∈ rs, x.1 = s.relation ∧ ∃ o ∈ s.report.obligations, o.key = key ∧
-      x.2 = o.conclusion := by
+      x.2 = (o.result, o.reasons) := by
   simp only [conclusions, List.mem_flatMap, List.mem_map, List.mem_filter, beq_iff_eq] at hx
   obtain ⟨s, hs, o, ⟨ho, hk⟩, rfl⟩ := hx
   exact ⟨s, hs, rfl, o, ho, hk, rfl⟩
 
-/-- **A data check is shown with its snapshot and its execution context** — those of the
-report it comes from — and with the relation of that report. -/
-theorem check_from_report (rs : List ShownResult) (a : String × Digest) (x : ShownCheck)
-    (hx : x ∈ checks rs a) :
-    ∃ s ∈ rs, x.relation = s.relation ∧ x.snapshot = s.report.snapshot ∧
-      x.context = s.report.context ∧
-      ∃ row ∈ s.report.assumptions, row.assumption = a ∧ x.status = row.status := by
-  simp only [checks, List.mem_flatMap, List.mem_map, List.mem_filter, beq_iff_eq] at hx
-  obtain ⟨s, hs, row, ⟨hrow, ha⟩, rfl⟩ := hx
-  exact ⟨s, hs, rfl, rfl, rfl, row, hrow, ha, rfl⟩
-
 /-! ## Pages -/
 
-/-- The digests of every Lean text a requirement artifact consists of: statements,
-assumptions, preservation statement and observation scope. What they refer to is shown
-with each of them (`StatementView.closure`).
+/-- The digests of every Lean text a requirement artifact consists of: statements and
+assumptions. What they refer to is shown with each of them (`StatementView.closure`).
 
-意味: 要件成果物を構成する Lean の文すべての内容識別子。命題の文、明示された前提、意味保存の文、観測範囲を合わせたもの。
+意味: 要件成果物を構成する Lean の文すべての内容識別子。命題の文と、明示された前提を合わせたもの。
 
 例: 命題 3 件と前提 1 件を持つ成果物なら、4 件の内容識別子。 -/
 def statementDigests (a : Artifact) : List Digest :=
-  a.spec.propositions.map (·.statement) ++ a.spec.allAssumptions.map (·.2) ++
-    a.spec.preservationStatement.toList ++ a.spec.observationScope.toList
+  a.spec.propositions.map (·.statement) ++ a.spec.allAssumptions.map (·.2)
 
 /-- The page of one requirement artifact.
 
@@ -799,14 +773,14 @@ structure Page where
   /-- 意味: この要件が属する機能・業務領域の名前。 -/
   group : String
   /-- The artifact in full — which also identifies what is under review — and what
-  follows from it: propositions with kind of guarantee, assumptions, examples, and what
-  is not guaranteed as far as the specification shows it (`Review.Canonical`).
+  follows from it: propositions with kind of guarantee, assumptions, and what is not
+  guaranteed as far as the specification shows it (`Review.Canonical`).
 
-  意味: 成果物の全体と、そこから機械的に導かれる表示内容（命題と保証の種類、前提、例、保証されないこと）。 -/
+  意味: 成果物の全体と、そこから機械的に導かれる表示内容（命題と保証の種類、前提、保証されないこと）。 -/
   view : Canonical
   /-- 意味: 成果物を構成する Lean の文それぞれの表示（原文、構造、参照、依存）。 -/
   statements : List StatementView
-  /-- Empty: verification not performed.
+  /-- Empty: no verification result was provided.
 
   意味: この成果物について表示する検証レポートの一覧。それぞれ関係つき。空は検証結果が無いことを表す。 -/
   results : List ShownResult
@@ -818,7 +792,7 @@ structure Page where
 def page (limit : Nat) (p : Project) (reports : List Report)
     (impl : String → Option ImplIdentity) (a : Artifact) : Page :=
   { group := a.group
-    view := canonicalOf a.spec a.examples
+    view := canonicalOf a.spec
     statements := (statementDigests a).map (statementView limit p)
     results := resultsOf a (impl a.spec.target) reports }
 
@@ -895,15 +869,6 @@ theorem change_empty_iff {α : Type} [DecidableEq α] (old new : List α) :
     Decidable.not_not]
   exact ⟨fun h x => ⟨h.2 x, h.1 x⟩, fun h => ⟨fun x => (h x).2, fun x => (h x).1⟩⟩
 
-/-- Old and new value, if they differ. -/
-def differing {α : Type} [DecidableEq α] (old new : α) : Option (α × α) :=
-  if old = new then none else some (old, new)
-
-theorem differing_none_iff {α : Type} [DecidableEq α] (old new : α) :
-    differing old new = none ↔ old = new := by
-  unfold differing
-  split <;> simp [*]
-
 /-! ### Dependencies, transitively (`Flowtract.Reach`) -/
 
 /-- Whether something unchanged may be affected by a change below it. -/
@@ -976,11 +941,10 @@ structure TargetDiff where
   /-- 意味: 古い集合にあり、新しい集合には同じ識別子の命題が無いもの（削除された命題）。 -/
   removed : List PropSpec
   assumptions : Change (String × Digest)
-  /-- Positive and negative examples. -/
-  examples : Change Example
-  mode : Option (Mode × Mode)
-  preservationStatement : Option (Option Digest × Option Digest)
-  observationScope : Option (Option Digest × Option Digest)
+  /-- Conditions stated in words without a formal proposition that were added or removed.
+
+  意味: 形式命題の無い条件（言葉で書かれた条件）のうち、新しい集合で増えたものと、古い集合から消えたもの。形式命題の無い条件の追加や削除も、要件の違いとして見える。 -/
+  unformalized : Change String
   /-- Unchanged propositions below which something differs.
 
   意味: 命題そのものは変わっていないが、依存をたどった先のどこかに違いがあるもの（影響を受ける可能性がある命題）。意味が変わったという主張ではない。 -/
@@ -991,20 +955,17 @@ structure TargetDiff where
   unconfirmed : List PropSpec
   deriving DecidableEq, Repr
 
-/-- 意味: 同じ最終テーブルについて、古い集合の成果物 `a` と新しい集合の成果物 `b` を比べた結果を作る。命題の追加・変更・削除、前提・例・検証の方式などの違い、影響を受ける可能性がある命題、影響が未確認の命題を求める。
+/-- 意味: 同じ最終テーブルについて、古い集合の成果物 `a` と新しい集合の成果物 `b` を比べた結果を作る。命題の追加・変更・削除、前提の違い、形式命題の無い条件の追加・削除、影響を受ける可能性がある命題、影響が未確認の命題を求める。
 
 例: `sales_daily` の旧い要件と新しい要件を比べ、「命題 1 件が変更、1 件が影響の可能性あり」という結果。 -/
 def targetDiff (limit : Nat) (po : Project) (a : Artifact) (pn : Project) (b : Artifact) :
     TargetDiff :=
   { target := b.spec.target
-    added := Repository.added a.spec.propositions b.spec.propositions
-    changed := Repository.changed a.spec.propositions b.spec.propositions
-    removed := Repository.removed a.spec.propositions b.spec.propositions
+    added := RequirementDiff.added a.spec.propositions b.spec.propositions
+    changed := RequirementDiff.changed a.spec.propositions b.spec.propositions
+    removed := RequirementDiff.removed a.spec.propositions b.spec.propositions
     assumptions := change a.spec.allAssumptions b.spec.allAssumptions
-    examples := change a.examples b.examples
-    mode := differing a.spec.mode b.spec.mode
-    preservationStatement := differing a.spec.preservationStatement b.spec.preservationStatement
-    observationScope := differing a.spec.observationScope b.spec.observationScope
+    unformalized := change a.spec.unformalized b.spec.unformalized
     affected := b.spec.propositions.filter fun e =>
       a.spec.propositions.contains e && propImpact limit po a pn b e == .possiblyAffected
     unconfirmed := b.spec.propositions.filter fun e =>
@@ -1030,7 +991,7 @@ theorem unlisted_unaffected (limit : Nat) (po : Project) (a : Artifact) (pn : Pr
     e ∈ a.spec.propositions ∧ a.spec.statedFor e = b.spec.statedFor e ∧
     ∃ r, Covers po.deps (roots a.spec e) r ∧ Covers pn.deps (roots a.spec e) r := by
   have hold : e ∈ a.spec.propositions := by
-    rcases Repository.new_classified a.spec.propositions b.spec.propositions e he with h | h | h
+    rcases RequirementDiff.new_classified a.spec.propositions b.spec.propositions e he with h | h | h
     · exact h
     · exact absurd h hadd
     · exact absurd h hch
@@ -1047,6 +1008,24 @@ theorem unlisted_unaffected (limit : Nat) (po : Project) (a : Artifact) (pn : Pr
     exact ⟨hold, hs, (unaffected_same_dependencies _ _ _ _ _ hi).2⟩
   · simp [hs] at hi
 
+/-- **形式命題の無い条件の追加と削除は、テーブルごとの違いに挙がる。** 新しい集合にだけある
+条件は「追加」に、古い集合にだけある条件は「削除」に、ちょうどそれだけが挙がる。
+
+変数:
+* `limit` — 依存をたどる歩数の上限。例: 10000
+* `po` — 古い方の要件集合のプロジェクト。例: 以前の時点の要件一式
+* `a` — 古い方の要件成果物。例: `sales_daily` の以前の要件
+* `pn` — 新しい方の要件集合のプロジェクト。例: 現在の要件一式
+* `b` — 新しい方の要件成果物。例: `sales_daily` の現在の要件
+* `x` — 形式命題の無い条件の名前。例: 条件「返品は売上から除く」 -/
+theorem unformalized_change_listed (limit : Nat) (po : Project) (a : Artifact) (pn : Project)
+    (b : Artifact) (x : String) :
+    (x ∈ (targetDiff limit po a pn b).unformalized.added ↔
+      x ∈ b.spec.unformalized ∧ x ∉ a.spec.unformalized) ∧
+    (x ∈ (targetDiff limit po a pn b).unformalized.removed ↔
+      x ∈ a.spec.unformalized ∧ x ∉ b.spec.unformalized) :=
+  ⟨mem_change_added _ _ x, mem_change_removed _ _ x⟩
+
 /-- 消えた要件は、すべて一覧に挙がる。黙って落とされるものは無い。
 
 変数:
@@ -1060,7 +1039,7 @@ theorem unlisted_unaffected (limit : Nat) (po : Project) (a : Artifact) (pn : Pr
 theorem removed_listed (limit : Nat) (po : Project) (a : Artifact) (pn : Project)
     (b : Artifact) (e : PropSpec) (he : e ∈ a.spec.propositions) :
     (∃ n ∈ b.spec.propositions, n.key = e.key) ∨ e ∈ (targetDiff limit po a pn b).removed :=
-  Repository.old_classified _ _ e he
+  RequirementDiff.old_classified _ _ e he
 
 /-! ### The two sets -/
 
@@ -1316,8 +1295,8 @@ structure Catalog where
   diff : Option Diff
   deriving DecidableEq, Repr
 
-/-- **The requirement catalog of a project.** `reports`: the stored verification reports
-that were given, possibly none. `impl`: the identity of the present implementation of a
+/-- **The requirement catalog of a project.** `reports`: the verification reports that
+were given, possibly none. `impl`: the identity of the present implementation of a
 final table, if the catalog is generated for one. `baseline`: a second set of
 requirement artifacts to compare with, if one was named. `limit`: the bound of the
 dependency traversal of the comparison.
@@ -1334,12 +1313,12 @@ def catalog (limit : Nat) (p : Project) (reports : List Report)
 
 /-- **The catalog needs no proof and no implementation**: what it shows of the
 requirements depends neither on verification reports nor on an implementation, and
-without reports every result is "not performed".
+without reports every result is "not provided".
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
 * `p` — カタログの対象のプロジェクト。例: 売上パイプラインの要件一式と Lean ライブラリ
-* `reports` — 与えられた保存済みの検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
+* `reports` — 与えられた検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
 * `impl` — 最終テーブル名から、カタログの対象とする実装の識別情報を引く表（指定が無いテーブルは「無し」）。例: `sales_daily` には実装の版 v12、他は指定なし
 * `baseline` — 比較の相手として指定された 2 つ目の要件集合（指定が無ければ「無し」）。例: 以前の時点の要件一式
 * `x` — レポートを与えずに作ったカタログのページ。例: `sales_daily` の要件ページ -/
@@ -1360,7 +1339,7 @@ exactly the two sets given.
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
 * `p` — カタログの対象のプロジェクト。例: 売上パイプラインの要件一式と Lean ライブラリ
-* `reports` — 与えられた保存済みの検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
+* `reports` — 与えられた検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
 * `impl` — 最終テーブル名から、カタログの対象とする実装の識別情報を引く表（指定が無いテーブルは「無し」）。例: `sales_daily` には実装の版 v12、他は指定なし
 * `old` — 比較の相手として指定される 2 つ目の要件集合。例: 以前の時点の要件一式 -/
 theorem catalog_without_baseline (limit : Nat) (p : Project) (reports : List Report)
@@ -1377,7 +1356,7 @@ the same final table.
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
 * `p` — カタログの対象のプロジェクト。例: 売上パイプラインの要件一式と Lean ライブラリ
-* `reports` — 与えられた保存済みの検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
+* `reports` — 与えられた検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
 * `impl` — 最終テーブル名から、カタログの対象とする実装の識別情報を引く表（指定が無いテーブルは「無し」）。例: `sales_daily` には実装の版 v12、他は指定なし
 * `baseline` — 比較の相手として指定された 2 つ目の要件集合（指定が無ければ「無し」）。例: 以前の時点の要件一式
 * `a` — プロジェクトの要件成果物。例: `sales_daily` の要件一式
@@ -1386,17 +1365,17 @@ theorem page_of_artifact (limit : Nat) (p : Project) (reports : List Report)
     (impl : String → Option ImplIdentity) (baseline : Option Project) (a : Artifact)
     (ha : a ∈ p.artifacts) :
     ∃ x ∈ (catalog limit p reports impl baseline).pages,
-      x.view.spec = a.spec ∧ x.view.examples = a.examples ∧ x.group = a.group ∧
+      x.view.spec = a.spec ∧ x.group = a.group ∧
       x.results = resultsOf a (impl a.spec.target) reports := by
   simp only [catalog, List.mem_map]
-  exact ⟨_, ⟨a, ha, rfl⟩, rfl, rfl, rfl, rfl⟩
+  exact ⟨_, ⟨a, ha, rfl⟩, rfl, rfl, rfl⟩
 
 /-- Every Lean text of an artifact is on its page.
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
 * `p` — カタログの対象のプロジェクト。例: 売上パイプラインの要件一式と Lean ライブラリ
-* `reports` — 与えられた保存済みの検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
+* `reports` — 与えられた検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
 * `impl` — 最終テーブル名から、カタログの対象とする実装の識別情報を引く表（指定が無いテーブルは「無し」）。例: `sales_daily` には実装の版 v12、他は指定なし
 * `a` — プロジェクトの要件成果物。例: `sales_daily` の要件一式
 * `d` — その成果物を構成する Lean の文の内容識別子。例: 命題「合計は負にならない」の文の内容識別子 -/
@@ -1446,18 +1425,13 @@ def Catalog.dependencies (c : Catalog) : List (String × Digest × Digest) :=
 def Catalog.notGuaranteed (c : Catalog) : List (String × NotGuaranteed) :=
   c.pages.flatMap fun x => x.view.notGuaranteed.map fun n => (x.view.spec.target, n)
 
-/-- Proof status of every proposition: what each report concludes, with the relation of
-the report; empty: not performed. -/
+/-- Proof status of every proposition: the result and the reasons each report gives, with
+the relation of the report; empty: not provided. -/
 def Catalog.proofStatus (c : Catalog) :
-    List (String × (String × ObligationKind) × List (Relation × Conclusion)) :=
+    List (String × (String × ObligationKind) ×
+      List (Relation × Result × List NotProvedReason)) :=
   c.pages.flatMap fun x => x.view.propositions.map fun v =>
     (x.view.spec.target, v.key, conclusions x.results v.key)
-
-/-- Data checks of every stated assumption, each with snapshot, execution context and
-the relation of its report; empty: not performed. -/
-def Catalog.checkStatus (c : Catalog) : List (String × (String × Digest) × List ShownCheck) :=
-  c.pages.flatMap fun x => x.view.assumptions.map fun v =>
-    (x.view.spec.target, v, checks x.results v)
 
 /-- **The lists are complete**: every proposition, every stated assumption and every
 missing success guarantee of every artifact of the project is in them.
@@ -1465,7 +1439,7 @@ missing success guarantee of every artifact of the project is in them.
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
 * `p` — カタログの対象のプロジェクト。例: 売上パイプラインの要件一式と Lean ライブラリ
-* `reports` — 与えられた保存済みの検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
+* `reports` — 与えられた検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
 * `impl` — 最終テーブル名から、カタログの対象とする実装の識別情報を引く表（指定が無いテーブルは「無し」）。例: `sales_daily` には実装の版 v12、他は指定なし
 * `baseline` — 比較の相手として指定された 2 つ目の要件集合（指定が無ければ「無し」）。例: 以前の時点の要件一式
 * `a` — プロジェクトの要件成果物。例: `sales_daily` の要件一式
@@ -1476,7 +1450,7 @@ theorem lists_complete (limit : Nat) (p : Project) (reports : List Report)
     (impl : String → Option ImplIdentity) (baseline : Option Project) (a : Artifact)
     (ha : a ∈ p.artifacts) :
     (∀ e ∈ a.spec.propositions,
-      (a.spec.target, a.group, propView a.spec a.examples e) ∈
+      (a.spec.target, a.group, propView a.spec e) ∈
         (catalog limit p reports impl baseline).propositions) ∧
     (∀ x ∈ a.spec.allAssumptions,
       (a.spec.target, x) ∈ (catalog limit p reports impl baseline).assumptions) ∧
@@ -1497,7 +1471,7 @@ the statement is shown with `closure = none`.
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
 * `p` — カタログの対象のプロジェクト。例: 売上パイプラインの要件一式と Lean ライブラリ
-* `reports` — 与えられた保存済みの検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
+* `reports` — 与えられた検証レポートの一覧（無くてもよい）。例: `sales_daily` についてのレポート 2 件
 * `impl` — 最終テーブル名から、カタログの対象とする実装の識別情報を引く表（指定が無いテーブルは「無し」）。例: `sales_daily` には実装の版 v12、他は指定なし
 * `baseline` — 比較の相手として指定された 2 つ目の要件集合（指定が無ければ「無し」）。例: 以前の時点の要件一式
 * `a` — プロジェクトの要件成果物。例: `sales_daily` の要件一式

@@ -84,7 +84,7 @@ def requirements : List Requirement := [
     scope := ["受注 ID が一意で、為替レートがそろっている入力。"],
     limits := ["受注 ID が重複している入力、為替レートが欠けている入力については、何も保証しない。",
                "為替レートそのものが正しいこと。"],
-    trust := ["受注 ID の一意性と為替レートの網羅は、実データの検査で確かめる前提である。"] },
+    trust := ["受注 ID の一意性と為替レートの網羅は、Flowtract の外で確かめる前提である。"] },
   { id := "R-03", target := "mart.daily_sales", title := "対象の受注がある日を網羅する", category := "欠落の防止",
     purpose := "売上があった日がグラフから抜け落ちないことを求める。",
     subject := "最終テーブル mart.daily_sales の行の有無。",

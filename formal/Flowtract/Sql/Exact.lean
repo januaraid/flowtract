@@ -1,8 +1,8 @@
 import Flowtract.Sql.Typing
-import Flowtract.Delta
+import Flowtract.Preservation
 
 /-!
-# Flowtract.Sql.Exact — exact fragment for equivalence (N-03, RV-05, RV-14, Q-04)
+# Flowtract.Sql.Exact — exact fragment for equivalence
 
 The source semantics has several permitted outcomes only through run-time errors
 (evaluation order, overflow, missing columns, type errors), nondeterministic or
@@ -22,7 +22,7 @@ fragment has exactly one outcome up to bag equality (`exact_sem`,
 
 Adding an exact entry to the registry extends the fragment without any change here.
 Entries that can fail (`$add`, `ABS`), nondeterministic and context-dependent entries
-stay outside; extending the fragment by stated range assumptions is future work (N-03).
+stay outside; extending the fragment by stated range assumptions is future work.
 -/
 
 namespace Flowtract.Sql
@@ -342,7 +342,7 @@ theorem exact_sem (env : Env) (hg : env.reg.Consistent) (q : Query) (s : Schema)
 def Shaped (db : Database) (q : Query) (s : Schema) : Prop :=
   ∃ rows, db q.source = some rows ∧ ∀ r ∈ rows, Row.HasSchema r s
 
-/-- N-03: on the exact fragment the model is deterministic up to bag equality and has
+/-- On the exact fragment the model is deterministic up to bag equality and has
 no failure outcome. -/
 theorem exact_deterministic (env : Env) (hg : env.reg.Consistent) (q : Query) (s : Schema)
     (hq : q.ExactIn env.reg s) (db : Database) (hdb : Shaped db q s) :
@@ -364,7 +364,7 @@ theorem exact_obs_deterministic (env : Env) (hg : env.reg.Consistent) (q : Query
   simp only [bagObs]
   rw [← hp.count_eq, ← hp'.count_eq]
 
-/-- N-03 / RV-05: for exact-fragment queries, model preservation under the bag
+/-- For exact-fragment queries, model preservation under the bag
 observation transfers to conforming, live engines — exactness is derived, not assumed. -/
 theorem sql_preservation_transfer (env : Env) (hg : env.reg.Consistent) (qOld qNew : Query)
     (sOld sNew : Schema) (hOld : qOld.ExactIn env.reg sOld) (hNew : qNew.ExactIn env.reg sNew)

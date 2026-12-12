@@ -4,7 +4,7 @@ import Flowtract.Sql.IR
 /-!
 # Flowtract.Sql.Lowering — translation obligation and its proof
 
-`LoweringSound` is the generic translation obligation (REQ-07, REQ-22): whenever lowering
+`LoweringSound` is the generic translation obligation: whenever lowering
 succeeds, the *independently defined* source and target semantics permit exactly the
 same outcomes for every input. `lowerQ_sound` proves it for the whole expression language,
 for every registry and execution context — so also for every entry added to the registry
@@ -14,7 +14,7 @@ later, without a new proof. Beyond outcomes, lowering preserves
 * the **types**: the IR type checker computes the same type (`lowerE_typeOf`).
 
 Lowering is partial: `none` means "unsupported" and must yield verdict UNSUPPORTED,
-never an approximation (REQ-31, D01). It rejects order-dependent queries and every call
+never an approximation. It rejects order-dependent queries and every call
 without a usable registry entry for its resolved signature (unknown function, signature
 not covered, semantics not `full`, aggregate in a scalar position, `SAFE.` call of an
 entry without a `SAFE.` variant) — `lowerE_supported`.

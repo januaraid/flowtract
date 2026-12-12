@@ -1179,7 +1179,6 @@
       add(fk, [h('dt', null, '補助的な定理・関連する定理'), h('dd', null, f.support + ' 件が挙げられている')]);
       add(fk, [h('dt', null, '形式仕様の中で証明された定理'), h('dd', null, '挙げられている命題 ' + f.all + ' 件のうち ' + f.thm + ' 件は定理で、コンパイルの際に Lean が証明を検査している' + (f.all - f.thm ? '。残り ' + (f.all - f.thm) + ' 件は定理ではない' : '') + '。依存する公理: ' + (ax.length ? ax.join('、') : 'なし'))]);
       add(fk, [h('dt', null, '製品の実装についての形式証明'), h('dd', { class: 'state w' }, '検証結果未提供')]);
-      add(fk, [h('dt', null, '実データの前提検査の結果'), h('dd', { class: 'state w' }, '検証結果未提供')]);
       body.appendChild(fk);
       if (r.statements.some(function (s) { return !s.available; })) body.appendChild(h('p', { class: 'state w' }, '一部の命題はカタログに無く、表示できない。'));
       add(body, sec(8, '技術的詳細'));
@@ -1286,7 +1285,7 @@
     var page = [crumb(P, '比較対象との差分'), h('h1', null, '比較対象との差分')];
     page.push(h('p', { class: 'lead' }, 'カタログを作るときに指定された比較対象と、現在の仕様との違い。'));
     page.push(revLine(P, 'rev'));
-    page.push(h('p', { class: 'note' }, '示すのは、書かれたものと構造の違い、そして参照関係から見て影響しうる範囲である。違いがあることは意味が変わったことの証明ではなく、違いが見つからないことは意味が同じことの証明ではない。差分検証・等価性検証（証明による保存の確認）とは別のものである。'));
+    page.push(h('p', { class: 'note' }, '示すのは、書かれたものと構造の違い、そして参照関係から見て影響しうる範囲である。違いがあることは意味が変わったことの証明ではなく、違いが見つからないことは意味が同じことの証明ではない。等価性検証（証明による保存の確認）とは別のものである。'));
     function reqs(title, m, xs, extra) {
       page.push(h('h2', null, title + ' ' + xs.length + ' 件'));
       if (!xs.length) { page.push(h('p', null, none('なし'))); return; }

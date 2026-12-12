@@ -16,7 +16,7 @@ filtering, projection, failure of rows and its error kind, and typing.
 
 Every IR node keeps its type information: a constant has its type, an application its
 resolved signature. The IR cannot represent a call without a usable registry entry:
-lowering rejects it (fail closed, REQ-07 / REQ-31).
+lowering rejects it (fail closed).
 -/
 
 namespace Flowtract.Sql.IR
