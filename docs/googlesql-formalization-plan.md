@@ -1,5 +1,5 @@
 # GoogleSQL 形式化の棚卸しと標準関数レジストリ案（技術レビュー用・未承認）
-2026-12-09 の調査（基準コミット `aa67211`）。責任範囲に関わる記述（外部契約の扱いなど）は、2026-12-12 の決定に合わせてある。
+2026-12-09 の調査（基準コミット `aa67211`）。責任範囲に関わる記述は、2026-12-12 の決定（3 回目を含む）に合わせてある: 外部の関数や処理のための契約の仕組みは設けず、それらに求める性質は Lean に明示した前提として書く。前提を書くだけでは、未対応の SQL の機能は検証できるようにならない。等価性検証は無い。
 本書は**報告と方針案**であり、Lean の実装、既存要件の変更、製品実装には着手していない。
 
 ## 0. 調査方法と出典
@@ -13,10 +13,10 @@
   - 永続 UDF はデータを変更できず、外部システムとも通信できない（公式の制限事項）。
   - JavaScript UDF はサンドボックスで実行され、タイムアウトし得る。ビット演算は上位 32 ビットのみを扱う。
   - Python UDF の戻り値は「常に非決定的と仮定」され、結果はキャッシュされない。外部サービスの呼び出しも可能。
-  - リモート関数は Cloud Run 等のエンドポイントで実行され、BigQuery が**再試行することがある**（冪等性が契約上の論点になる）。タイムアウトし得る。
+  - リモート関数は Cloud Run 等のエンドポイントで実行され、BigQuery が**再試行することがある**（冪等性が論点になる）。タイムアウトし得る。
   - `VECTOR_SEARCH` は `top_k`、`distance_type`（EUCLIDEAN / COSINE / DOT_PRODUCT）、`options`（`use_brute_force`、`fraction_lists_to_search` など）を取る。ベクトル索引を使う場合は近似最近傍探索（ANN。再現率は索引設定に依存）で、`use_brute_force` を指定した場合、または使える索引がない場合は総当たりの厳密探索になる。
   - 継続クエリ（continuous queries）という実行方式がある（SQL UDF のみ使用可）。
-- **網羅性の確認と残り:** 関数は公式全関数表の全 417 件（同ページは「GoogleSQL for BigQuery がサポートする全関数」と記載）と、ML / AI 関数ナビゲーションの全 92 件を付録に収録した。UDF 種別・実行方式・検索とベクトルの機能区分は、上記の追加調査で公式資料により確認した。**残る確認範囲:** BigQuery ML の文（CREATE MODEL、EXPORT MODEL など ML 用 DDL）と、ML / AI 関数ごとのリファレンス本文は未取得である。これらは G8（外部契約の登録）の着手時に取得し、関数単位で契約項目を確定する。
+- **網羅性の確認と残り:** 関数は公式全関数表の全 417 件（同ページは「GoogleSQL for BigQuery がサポートする全関数」と記載）と、ML / AI 関数ナビゲーションの全 92 件を付録に収録した。UDF 種別・実行方式・検索とベクトルの機能区分は、上記の追加調査で公式資料により確認した。**残る確認範囲:** BigQuery ML の文（CREATE MODEL、EXPORT MODEL など ML 用 DDL）と、ML / AI 関数ごとのリファレンス本文は未取得である。これらは G8（外部に依存する機能）の着手時に取得し、関数単位で、形式モデル上の扱いと、前提として書く必要のある性質を確定する。
 - **未調査範囲の確認（2026-12-10、G0 独立レビュー指摘 G0-RV-04 に基づく）:** 公式リファレンスの `introduction` と `query-syntax` を取得し直し、本文からリンクされているページと構文要素を、これまでの取得ページ一覧と照合した。リファレンスの左ナビゲーション（ページの全一覧）は取得した内容に含まれず、**ページ一覧の網羅性は確認できていない**（記憶で補っていない）。確認できた残存範囲と調査予定は次のとおり。
   | 残存範囲（公式資料での確認状況） | 調査予定 |
   |---|---|
@@ -92,7 +92,7 @@ ARRAY, BOOL, BYTES, DATE, DATETIME, GEOGRAPHY, GRAPH_ELEMENT, GRAPH_PATH, INTERV
 - **式と条件:** 列参照（位置）、リテラル、`=`、`<`、IS NULL、AND / OR / NOT（Kleene 三値論理）。
 - **クエリ:** 単一表の SELECT 式列 / WHERE。bag 意味論と、評価順序による失敗の非決定性を扱う。ORDER BY / LIMIT と不透明関数は拒否する。
 - **パイプライン:** full refresh の table / view を、トポロジカル順に原子的に置換する DAG 合成（`RunDag`）。
-- **等価性の厳密性:** 列参照・定数・比較・三値論理だけの最小構文（`Sql.Exact`、`Pipeline.exactDag`）。
+- **結果が厳密に決まる範囲:** 列参照・定数・比較・三値論理だけの最小構文（`Sql.Exact`、`Pipeline.exactDag`）。
 
 ### 2.2 差分（機能群別）
 | 機能群 | 現行 | 差分 |
@@ -100,11 +100,11 @@ ARRAY, BOOL, BYTES, DATE, DATETIME, GEOGRAPHY, GRAPH_ELEMENT, GRAPH_PATH, INTERV
 | 型（§1.1） | INT64 のみ。BOOL は値ではなく条件の真理値 | 17 区分・パラメータ化型・照合・型変換規則が未形式化。**値の型付き領域とスキーマ型がない**（行は位置リストで型を持たない） |
 | 演算子・条件式（§1.2） | 加算・=・<・IS NULL・論理演算 | 他の算術、比較全般、IN / LIKE / BETWEEN / IS DISTINCT FROM、CASE / IF / COALESCE、SAFE 接頭辞、添字演算子、連結、短絡評価の公式規定 |
 | 標準関数（417） | 0 件（すべて不透明関数として拒否） | 全件。**関数呼び出しの共通基盤（レジストリ）がない** |
-| ML・AI（92） | 0 件 | 全件（§5 で外部契約） |
+| ML・AI（92） | 0 件 | 全件（§5。外部に依存する機能） |
 | クエリ構文（§1.3） | 単一表 SELECT / WHERE | 結合、集約、GROUP BY 拡張、DISTINCT、集合演算、サブクエリ（相関を含む）、WITH / RECURSIVE、UNNEST、PIVOT / UNPIVOT、ウィンドウ / QUALIFY、ORDER BY / LIMIT / OFFSET（順序付き関係）、TABLESAMPLE、MATCH_RECOGNIZE、GRAPH_TABLE、パイプ構文、値テーブル、テーブル関数、差分プライバシー・集約しきい値 |
 | DML・DDL・手続き（§1.6） | CREATE OR REPLACE 相当（暗黙） | INSERT / UPDATE / DELETE / TRUNCATE / MERGE の状態遷移、CREATE 各種、手続き言語、トランザクション、EXECUTE IMMEDIATE |
 | 実行方式（§1.7） | table / view | incremental 各戦略・MERGE・materialized view・ephemeral・snapshot・前後処理・パーティション。いずれも現行は UNSUPPORTED |
-| 実行コンテキスト | なし（`Interp.holdsOn` の文脈ダイジェストのみ） | 現在時刻、タイムゾーン、ユーザー、クエリパラメータ、タイムトラベル時点、メタデータ |
+| 実行コンテキスト | なし | 現在時刻、タイムゾーン、ユーザー、クエリパラメータ、タイムトラベル時点、メタデータ |
 | エラー意味論 | overflow・未知列・未知表、種類は観測しない | 関数ごとのエラー条件、SAFE 変換、ERROR 関数、実行時エラー（MERGE の重複一致など）、エラー種別の観測要否 |
 | UDF | なし | SQL UDF（本体の再帰的形式化）、テンプレート引数（ANY TYPE）、テーブル関数、JavaScript UDF、リモート関数、集約 UDF |
 
@@ -115,7 +115,7 @@ ARRAY, BOOL, BYTES, DATE, DATETIME, GEOGRAPHY, GRAPH_ELEMENT, GRAPH_PATH, INTERV
 4. **関係代数の構成子:** 単一表・射影・選択だけなので、結合・集約・ウィンドウ・集合演算・サブクエリを入れた構成子が必要。順序付き関係（ORDER BY の結果）と bag の両方を扱う。
 5. **非決定性の一般化:** 現在は短絡評価とエラーの過大近似だけを扱う。関数・集約ごとの非決定性（ANY_VALUE、ARRAY_AGG の順序、FLOAT64 集約、近似、乱数、TABLESAMPLE、同順位）を、許容結果の関係として一般化する必要がある。
 6. **実行コンテキスト:** 意味論の引数として現在時刻・タイムゾーン・パラメータなどを明示する必要がある。
-7. **保守的拡張:** 既存の定理（`lowerQ_sound`、`exactDag_*`、`twoStage_equiv`、検証の成立条件に関する定理）を壊さないよう、新しい意味論を旧断片に制限すると旧意味論と一致すること（保守的拡張定理）を証明する。
+7. **保守的拡張:** 既存の定理（`lowerQ_sound`、`exactDag_*`、検証の成立条件に関する定理）を壊さないよう、新しい意味論を旧断片に制限すると旧意味論と一致すること（保守的拡張定理）を証明する。
 
 ## 3. 共通意味論で形式化できる機能群
 ### 3.1 層構造（案）
@@ -130,9 +130,9 @@ ARRAY, BOOL, BYTES, DATE, DATETIME, GEOGRAPHY, GRAPH_ELEMENT, GRAPH_PATH, INTERV
 
 ### 3.2 カテゴリ別の意味論の分類（暫定）
 **F 完全意味論:** 公開仕様から入出力関係を一意または関係として定義できる。
-**S 公開標準依存:** 公式仕様が外部の公開標準を参照する。標準を形式化すれば F になるが、規模が大きい。当面は標準の版を根拠とする契約で扱える。
+**S 公開標準依存:** 公式仕様が外部の公開標準を参照する。標準を形式化すれば F になるが、規模が大きい。標準を形式化するまでの扱い（未対応とするか、型と決定性だけを定めた意味論として対応範囲に入れ、それ以上の性質は Lean に明示した前提として書くか）は、対応範囲を広げるときに決める。
 **R 関係（非決定・近似）:** 許容出力の集合として形式化する。
-**C 外部契約:** §5。
+**C 外部依存:** §5。公開仕様から入出力の関係が決まらない。
 **K コンテキスト依存:** L5 の値を入力に取る。
 
 | カテゴリ | 件数 | 分類 | 根拠・補足 |
@@ -152,10 +152,10 @@ ARRAY, BOOL, BYTES, DATE, DATETIME, GEOGRAPHY, GRAPH_ELEMENT, GRAPH_PATH, INTERV
 | approximate / hll / kll | 19 | R | 公式に記載された保証だけを関係に含める。記載のない誤差限界は仮定しない |
 | aggregate-dp-functions, 差分プライバシー句 | 4 | R（乱数ノイズ）、C（プライバシー保証は機能的正しさとは別の性質） | |
 | net_functions | 10 | F | |
-| hash_functions | 5 | S（FIPS 180-4 / MD5 / FarmHash） | 等価性の推論には決定性と型だけで足りることが多い |
-| compression-functions | 3 | C（Zstandard。展開∘圧縮＝恒等などの契約） | |
-| aead_encryption_functions, dlp_functions | 19 | C（鍵管理・暗号ライブラリ・KMS） | DETERMINISTIC_* の決定性は契約に記述 |
-| geography_functions | 71 | S / C（球面幾何。公式は S2 ライブラリに基づく計算） | 述語・構成子は公開仕様の範囲で関係として定義可能。数値結果は契約 |
+| hash_functions | 5 | S（FIPS 180-4 / MD5 / FarmHash） | 要件の証明には決定性と型だけで足りることが多い |
+| compression-functions | 3 | C（Zstandard。展開∘圧縮＝恒等などの性質は、前提として書く） | |
+| aead_encryption_functions, dlp_functions | 19 | C（鍵管理・暗号ライブラリ・KMS） | DETERMINISTIC_* の決定性は、前提として書く |
+| geography_functions | 71 | S / C（球面幾何。公式は S2 ライブラリに基づく計算） | 述語・構成子は公開仕様の範囲で関係として定義可能。数値結果は外部依存 |
 | search_functions, vectorindex, text-analysis | 6 | C（インデックス・アナライザー依存）、R（VECTOR_SEARCH の近似） | ベクトル索引なしの距離計算は F / R |
 | graph-sql-functions, GRAPH_TABLE | 12 | F（グラフ要素とパスの抽象モデル） | 規模が大きいため後段 |
 | objectref_functions, table-functions-built-in | 6 | C（Cloud Storage などの外部オブジェクト） | |
@@ -195,7 +195,6 @@ inductive Precision | exact | ieee754Binary64 | approximate (guarantee : Option 
 
 inductive SemanticsKind
   | full                               -- 公開仕様に基づく完全意味論
-  | contract (c : ContractId)          -- 仕様に明示された外部契約
   | partial (domain : DomainId)        -- 定義域の一部のみ形式化（範囲外は UNSUPPORTED）
   | unsupported
 
@@ -220,7 +219,7 @@ structure FnSpec where
   determinism : Determinism
   precision   : Precision
   context     : List CtxField
-  trust       : TrustRef                       -- 外部信頼境界（なし／契約／外部標準）
+  trust       : TrustRef                       -- 外部信頼境界（なし／外部標準）
   semantics   : SemanticsKind
   basis       : Basis
 ```
@@ -239,17 +238,17 @@ structure FnSpec where
 - **式評価:** `Expr.call fid args` の評価は、レジストリの `rel` だけを通る。
 - **lowering と判定:**
   - `semantics` が `full` なら通常どおり lowering する。
-  - `contract c` は、契約 `c` が現在の Lean 仕様に前提として明示されている場合に限り許可する。明示されていなければ UNSUPPORTED。契約が成り立つことは保証せず、証明で確かめられない契約は、外部で確かめるべき前提として報告する。
+  - 外部に依存する関数（§5）のための、契約による意味論の種類は設けない。そのような関数は、形式モデルへ変換する方法が対応範囲に入るまで UNSUPPORTED である。関数に求める性質を Lean に前提として書いても、UNSUPPORTED は変わらない（REQ-31）。
   - `partial` は定義域外を UNSUPPORTED とする。
   - `unsupported` は fail-closed とする。
-- **等価性の厳密性:** RV-14 の一般化。`deterministic ∧ precision = exact`（またはコンテキスト固定で決定的）な関数だけからなる式を、厳密性の最小構文に加える。非決定的な関数を含む場合は、観測が非決定性を吸収することの証明を求める。
+- **結果が厳密に決まる範囲（`Sql.Exact`）:** `deterministic ∧ precision = exact`（またはコンテキスト固定で決定的）な関数だけからなる式を、この範囲に加える。
 - **対応表（REQ-33）:** レジストリから自動導出する。
 
 ### 4.5 対応状況の管理（指示 §5）
 **現行（G0-RV-03 対応後）:** 対応表はシグネチャ単位（`SupportRecord.signature`）。関数全体を `full` と表示できるのは、公式シグネチャをすべて登録した宣言があり全シグネチャが `full` のときだけ（`FnSpec.level_full_iff`）。以下は当初案。
 対応度と4つの成熟度軸を独立に記録する。
 ```lean
-inductive SupportLevel | full | contractBased | partial | unsupported
+inductive SupportLevel | full | partial | unsupported
 
 structure SupportRecord where
   item            : FeatureId          -- 構文要素または関数（オーバーロード単位）
@@ -270,13 +269,13 @@ structure SupportRecord where
 |---|---|---|
 | SQL UDF（スカラー・集約） | 関数本体を L1 / L2 の式として再帰的に形式化する。テンプレート引数（ANY TYPE）は呼び出しごとに具体化する。再帰が許されるかは公式仕様を根拠に判定し、許される場合は停止性の義務を課す | 本体に未対応要素があれば、その判定を引き継ぐ |
 | SQL テーブル関数 | 本体クエリを L2 で形式化する | 同上 |
-| JavaScript UDF | ECMAScript の意味論を形式化する選択肢もあるが規模が大きい。当面は仕様に明示された外部契約とする（決定性・型・NULL・例外の扱いを契約に記述） | 契約が仕様に明示されていれば契約ベース。なければ UNSUPPORTED |
-| リモート関数 | 仕様に明示された外部契約（エンドポイントの挙動、決定性、障害時の扱い） | 同上 |
-| Python UDF | 公式に常に非決定的と仮定される。仕様に明示された外部契約（決定性を主張しない許容出力の関係）とする | 契約が仕様に明示されていれば契約ベース。なければ UNSUPPORTED |
-| SQL / JavaScript UDAF | SQL は本体を集約の意味論で形式化、JavaScript は契約 | SQL UDF・JavaScript UDF に準じる |
+| JavaScript UDF | ECMAScript の意味論を形式化する選択肢もあるが規模が大きい。形式化するまでは UNSUPPORTED。関数に求める性質（決定性・型・NULL・例外の扱い）は、Lean に明示した前提として書く | 形式モデルへ変換する方法が対応範囲に入るまで UNSUPPORTED。前提を書いても変わらない |
+| リモート関数 | 本体は BigQuery の外にある。関数に求める性質（エンドポイントの挙動、決定性、障害時の扱い）は、Lean に明示した前提として書く | 同上 |
+| Python UDF | 公式に常に非決定的と仮定される。形式モデルでは、決定性を主張しない許容出力の関係として表すことになる | 同上 |
+| SQL / JavaScript UDAF | SQL は本体を集約の意味論で形式化、JavaScript は JavaScript UDF に準じる | SQL UDF・JavaScript UDF に準じる |
 
-## 5. 外部契約が必要な機能とその理由
-| 機能 | 理由 | 契約に書くべき内容 |
+## 5. 外部に依存する機能と、前提として書くことになる内容
+| 機能 | 公開仕様から意味が決まらない理由 | 前提として書くことになる内容 |
 |---|---|---|
 | ML.*（67）・AI.*（25） | 学習済みモデル・生成 AI の出力は公開仕様から決まらない。モデル版・プロンプト・外部エンドポイントに依存し、非決定的 | 入出力の型と形状、NULL・エラー時の挙動、決定性の有無、モデル識別子の固定、検証が保証しない性質（出力内容の正しさ）の明記 |
 | リモート関数・JavaScript UDF・Python UDF | 本体が BigQuery の外、JavaScript エンジン、または Python 実行環境で実行される。Python UDF は公式に常に非決定的と仮定される。リモート関数は再試行され得る | 同上と、版、冪等性（リモート）、タイムアウト時の挙動 |
@@ -284,11 +283,11 @@ structure SupportRecord where
 | AEAD・DLP・鍵関数 | 暗号ライブラリ・鍵管理（KMS）に依存し、鍵は外部の秘密 | 復号∘暗号化＝恒等（同じ鍵）、DETERMINISTIC_* の決定性、鍵が不正なときの失敗 |
 | 圧縮（ZSTD） | 圧縮形式は外部標準 | 展開∘圧縮＝恒等、出力型 |
 | 地理空間（数値結果を返す関数） | 計算は S2 ライブラリに依存し、浮動小数点の結果を公開仕様は一意に定めない | 述語の意味（公開仕様の範囲）と許容誤差。仕様にない誤差限界は仮定しない |
-| SEARCH・VECTOR_SEARCH（索引利用＝ANN）・テキスト分析 | 索引・アナライザーの挙動、近似最近傍探索（再現率は索引設定に依存） | 返す行の型と件数の上限（`top_k`）、総当たり探索との関係として公式が述べる範囲。**総当たり（`use_brute_force`）の VECTOR_SEARCH は契約不要で、距離関数と top-k（同距離は関係）として完全意味論で形式化できる** |
+| SEARCH・VECTOR_SEARCH（索引利用＝ANN）・テキスト分析 | 索引・アナライザーの挙動、近似最近傍探索（再現率は索引設定に依存） | 返す行の型と件数の上限（`top_k`）、総当たり探索との関係として公式が述べる範囲。**総当たり（`use_brute_force`）の VECTOR_SEARCH は外部に依存せず、距離関数と top-k（同距離は関係）として完全意味論で形式化できる** |
 | 差分プライバシー | 出力はノイズ付き。プライバシー保証は機能的な正しさとは別 | 許容出力の関係（公式記載の範囲）、プライバシー予算は検証の対象外であることの明記 |
 | 近似集約・HLL・KLL | 公式に誤差限界の記載がない、または限定的 | 公式記載の保証のみ |
 
-方針（REQ-34、`docs/requirements.md` 5.6）: 契約は、利用者が現在の Lean 仕様に明示する前提の一種である。Flowtract は契約の承認を扱わず、宣言された契約が成り立つことを保証しない。契約に依る証明は、依った契約を報告に挙げ、証明で確かめられない契約は、外部で確かめるべき前提として報告する。意味論が定まっていない未対応の機能を、根拠の無い契約で置き換えることは認めない。
+方針（オーナー決定 2026-12-12。REQ-08・16・31、`docs/requirements.md` 5.3）: 外部のテーブル、関数、処理について、種類ごとの契約の仕組みは設けない。それらに求める性質は、利用者が現在の Lean 仕様に前提として明示する。Flowtract は、前提を証明目標に組み込み、明示されていない前提を使った証明を退け、外部で確かめる必要のある前提を報告する。前提が成り立つことは保証しない。2 つのことを区別する: (1) 外部の関数の呼び出しなどを形式モデルへ変換できること（SQL の意味論の対応範囲。この表の機能は、いずれも現在は未対応である）、(2) その関数に求める性質を前提として書くこと。前提を書くだけでは、未対応の SQL の機能は検証できるようにならない。この表の機能を形式モデルでどう表すか（たとえば、型だけが決まる許容出力の関係）は決まっておらず、対応範囲を広げるときに決める。
 
 ## 6. 形式化の実施順序と依存関係
 > 本節は、対応範囲を広げるときの順序の案である。G0（基盤）は形式仕様に入っている。G1 以降の着手は決まっていない（`docs/completion-plan.md` 3・4 章）。
@@ -297,30 +296,30 @@ structure SupportRecord where
 G0 基盤改修（型付き値・統一式・call・レジストリ核・Outcome/非決定性の一般化・Ctx・保守的拡張定理）
  ├─ G1 スカラー基礎: BOOL/INT64/NUMERIC/BIGNUMERIC/STRING/BYTES、演算子、条件式、CAST/SAFE_CAST、整数・NUMERIC の数学、基本文字列
  │    └─ G2 関係の核: JOIN 各種、GROUP BY＋基本集約（COUNT/SUM/MIN/MAX/COUNTIF/LOGICAL_*/AVG(NUMERIC)）、DISTINCT、集合演算、サブクエリ、WITH
- │         ├─ G3 複合型と日時: ARRAY/STRUCT/UNNEST、DATE/DATETIME/TIME/TIMESTAMP（tz は版付き契約から）、INTERVAL/RANGE、JSON、正規表現（RE2 版付き）
+ │         ├─ G3 複合型と日時: ARRAY/STRUCT/UNNEST、DATE/DATETIME/TIME/TIMESTAMP（tz データベースは版を固定する）、INTERVAL/RANGE、JSON、正規表現（RE2 版付き）
  │         ├─ G4 順序と窓: ORDER BY/LIMIT/OFFSET（順序付き関係）、ウィンドウ関数・QUALIFY、ナビゲーション・番号付け（同順位の関係）
  │         └─ G5 状態と実行方式: DML（INSERT/UPDATE/DELETE/TRUNCATE/MERGE）、incremental 各戦略、snapshot、前後処理、トランザクション、手続き言語の部分集合
  ├─ G6 数値の非決定性: FLOAT64（IEEE 754 抽象モデル）、統計集約、近似集約・スケッチ、RAND/UUID、TABLESAMPLE、差分プライバシー
  ├─ G7 外部標準依存: Unicode 正規化・照合、地理空間、ネット、ハッシュ、検索・ベクトル（完全探索側）
- ├─ G8 外部契約: ML/AI、リモート、JS UDF、外部表・連携、OBJ、暗号・DLP・圧縮
+ ├─ G8 外部依存: ML/AI、リモート、JS UDF、外部表・連携、OBJ、暗号・DLP・圧縮
  └─ G9 大規模構文: PIVOT/UNPIVOT・パイプ構文（脱糖）、MATCH_RECOGNIZE、GRAPH_TABLE、再帰 WITH、手続き言語全体
 ```
 - **G0 がすべての前提:** 現行の `Value := Option Int`・`Cond` 分離・関数呼び出しなしの構造では、レジストリを載せられない。
-- **G2 が実務上の最初の山場:** 多くの Dataform / dbt パイプラインが必要とする JOIN と集約を含む。等価性の厳密性（RV-14）も、決定的な集約で拡張する。
-- **G5 は REQ-32（増分更新）に直結する。**
+- **G2 が実務上の最初の山場:** 多くの Dataform / dbt パイプラインが必要とする JOIN と集約を含む。結果が厳密に決まる範囲（`Sql.Exact`）も、決定的な集約で拡張する。
+- **G5 は REQ-32（増分更新）に直結する。** 増分更新は、更新前のテーブルの状態を入力の一部とする形式モデルとして扱い、専用の検証方式は設けない（オーナー決定 2026-12-12）。
 - **G6・G7・G8 は G1 以降と並行して進められる:** レジストリのエントリ追加として独立性が高い。
 - **全段で共通の受入条件:** 既存の保証を一般の定理として保つ（回帰の例ではなく）。公理監査・監査の自己検査・独立カーネル検査を維持する。公式仕様の該当節をダイジェスト付きで根拠として記録する。
 
 ## 7. 既存の棚卸し・要件との関係
-- **REQ-07・31・33・34 と D01 の具体化:** 本書は、`docs/requirements.md` のこれらの要件を具体化する。レジストリの対応状況（§4.5）は REQ-33 の対応表の正本になる。
+- **REQ-07・31・33 と D01 の具体化:** 本書は、`docs/requirements.md` のこれらの要件を具体化する。レジストリの対応状況（§4.5）は REQ-33 の対応表の正本になる。
 - **既存要件は変更していない:** レジストリの導入、対応状況の 4 軸の管理を要件にする場合は、オーナーの判断を経て Lean の要件の一覧に書く。
 - **将来の対応範囲と仕様不足の区別:** 構文・関数の追加は将来の対応範囲の拡張である。一方、G0 の基盤（型付き値・関数呼び出し・レジストリ）がないことは、拡張を可能にするための**現在の構造上の不足**として扱う。
 
 ## 8. レビューで判断いただきたい点
 1. 層構造（§3.1）と G0 の基盤改修を先行すること。既存の証明は保守的拡張定理で引き継ぐ。
 2. レジストリの型案（§4.2）と、エントリごとの整合性の証明義務（§4.3）。
-3. 意味論の分類（F / S / R / C / K）と、S（公開標準依存）を当面は版付き契約で扱う方針。
-4. 外部契約の一覧（§5）と、契約を仕様に明示された前提として扱う方針。
+3. 意味論の分類（F / S / R / C / K）と、S（公開標準依存）を標準の形式化までどう扱うか。
+4. 外部に依存する機能の一覧（§5）と、それらを形式モデルでどう表すか（求める性質を Lean に明示した前提として書くことは、決定済みである）。
 5. 実施順序（§6）。特に G2（JOIN・集約）を実務上の最初の目標とすること。
 6. 未確認事項（Python UDF など §0 の UDF 種別、各関数の正式な分類）を、登録時に公式の該当節で確定する運用。
 

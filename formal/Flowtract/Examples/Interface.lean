@@ -6,9 +6,8 @@ import Flowtract.Effects
 # Flowtract.Examples.Interface — the interface contracts are satisfiable
 
 Non-vacuity of the interface contracts: a well-formed invocation is accepted and the same
-invocation with one defect is not; an invocation of the equivalence verification names
-both versions; a combination of framework, dialect and engine outside the supported list
-is not processed; a consistent extraction is accepted; a report is
+invocation with one defect is not; a limit given as an option replaces the default; a
+combination of framework, dialect and engine outside the supported list is not processed; a consistent extraction is accepted; a report is
 written only into the named output directory. General properties are the theorems of
 `Flowtract.Cli`, `Adapter`, `Effects` and `Assist`, not these examples.
 -/
@@ -32,19 +31,13 @@ theorem verify_accepted :
       some (.verify, .json, some "proj", some ⟨"dataform", "googlesql", "bigquery"⟩,
         defaultLimits) := by decide
 
-def equivRaw : Raw :=
-  ⟨"equiv", [("framework", "dbt"), ("dialect", "googlesql"), ("engine", "bigquery"),
-    ("old-project", "build/old"), ("new-project", "build/new"), ("target", "sales.daily"),
-    ("requirements", "reqs"), ("time-limit", "600")]⟩
-
-/-- An equivalence verification names the old and the new compiled project explicitly;
-a limit given as an option replaces the default, the other default stays. Without the
-old project the invocation is rejected. -/
-theorem equiv_accepted :
-    (parse equivRaw).toOption.map
-        (fun i => (i.operation, i.get .oldProject, i.get .newProject, i.limits)) =
-      some (.equiv, some "build/old", some "build/new", ⟨600, defaultLimits.memoryMegabytes⟩) ∧
-    (parse { equivRaw with options := equivRaw.options.filter (·.1 != "old-project") }).toOption =
+/-- A limit given as an option replaces the default, the other default stays. Without the
+project the invocation is rejected. -/
+theorem limit_accepted :
+    (parse { verifyRaw with options := verifyRaw.options ++ [("time-limit", "600")] }).toOption.map
+        (fun i => (i.operation, i.get .project, i.limits)) =
+      some (.verify, some "proj", ⟨600, defaultLimits.memoryMegabytes⟩) ∧
+    (parse { verifyRaw with options := verifyRaw.options.filter (·.1 != "project") }).toOption =
       none := by decide
 
 /-- A combination outside the supported list is not a usage error: the invocation is
@@ -56,12 +49,13 @@ theorem combination_not_guessed :
       (.engine, "bigquery"), (.project, "proj"), (.target, "t")]⟩
     let named : Invocation := ⟨.verify, [(.framework, "dbt"), (.dialect, "googlesql"),
       (.engine, "bigquery"), (.project, "proj"), (.target, "t")]⟩
-    (combinationOutcome other [.dbt] []).map exitCode = some 4 ∧
-    (combinationOutcome named [.dbt] [⟨supportedSemantics, true, "postgresql", "bigquery"⟩]).map
+    (combinationOutcome other .dbt ⟨supportedSemantics, true, "googlesql", "bigquery"⟩).map
+      exitCode = some 4 ∧
+    (combinationOutcome named .dbt ⟨supportedSemantics, true, "postgresql", "bigquery"⟩).map
       exitCode = some 3 ∧
-    (combinationOutcome named [.dataform]
-      [⟨supportedSemantics, true, "googlesql", "bigquery"⟩]).map exitCode = some 3 ∧
-    (combinationOutcome named [.dbt] [⟨supportedSemantics, true, "googlesql", "bigquery"⟩]).map
+    (combinationOutcome named .dataform
+      ⟨supportedSemantics, true, "googlesql", "bigquery"⟩).map exitCode = some 3 ∧
+    (combinationOutcome named .dbt ⟨supportedSemantics, true, "googlesql", "bigquery"⟩).map
       exitCode = none := by decide
 
 def errorOf (raw : Raw) : Option UsageError :=

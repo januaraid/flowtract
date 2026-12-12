@@ -43,8 +43,19 @@ each with its `Relation`: about this specification text and this implementation
 implementation was named (so the correspondence cannot be confirmed), or about another
 specification text. A result is shown as current only if final table, digest of the
 specification and implementation identity all agree (`current_identified`); without a
-named implementation nothing is (`no_current_without_implementation`). A conclusion never
-appears under another relation than that of its report (`conclusion_from_report`).
+named implementation nothing is (`no_current_without_implementation`). The relation is a
+statement about the report as a whole, decided by the identities it records. What a
+report says about one proposition is joined to a proposition of the catalog only if the
+row has the proposition's key **and** the identity of its statement (`conclusions`), and
+it never appears under another relation than that of its report
+(`conclusion_from_report`); a row about a different statement under the same key is not
+shown as a result of the proposition.
+
+A row is read together with the conditions of its report: the result "proved" of a row
+says that the checkers accepted a proof of the generated goal, while the report as a
+whole may still not be established (for instance because the evidence does not belong to
+the run). The catalog does not recompute a report; a given report is untrusted input, and
+that it was produced by Flowtract from the present inputs is not checked here.
 
 ## The mechanical structure of a statement
 
@@ -88,7 +99,10 @@ Flowtract's concern, and without a second set the catalog shows the current one 
   (`unlisted_unaffected`, `Covers`);
 
 and the requirements that are not about a final table (`Diff.general`,
-`general_unlisted_unaffected`).
+`general_unlisted_unaffected`). Of a listed requirement that changed, the conditions
+that were added, removed or changed are named one by one, with or without a formal
+proposition, matched by their title only (`conditionDelta`, `conditionDelta_covers`,
+`conditionDelta_sound`).
 
 Three rules keep the comparison from saying more than it knows:
 
@@ -100,9 +114,7 @@ Three rules keep the comparison from saying more than it knows:
   (`diff_covers_new`, `uniqueArtifact_sound`); a name in a statement that several
   dependencies carry is shown with all of them (`resolve_sound`).
 * **"Possibly affected" is a statement about dependencies.** It is not a claim that the
-  meaning changed, and "unaffected" is not a proof that it did not: preservation of
-  meaning is what an equivalence verification establishes, with a preservation proof,
-  for two named versions.
+  meaning changed, and "unaffected" is not a proof that it did not.
 -/
 
 namespace Flowtract.Catalog
@@ -681,24 +693,33 @@ def resultsOf (a : Artifact) (impl : Option ImplIdentity) (reports : List Report
   (reports.filter fun r => r.target == a.spec.target).map fun r => ⟨relation a impl r, r⟩
 
 /-- What the reports say about a proposition — the result and, when it is not proved,
-the reasons — each with the relation of its report; empty: not provided.
+the reasons — each with the relation of its report; empty: not provided. A row of a
+report is a statement about the proposition only if it has the proposition's key and the
+identity of its statement: a row with the same key about another statement (a report made
+for a specification in which that requirement read differently) is not joined to it.
 
-意味: 命題 `key` について、表示する検証レポートそれぞれが述べている結果（証明済み、未証明、
-反例あり）と、未証明のときの理由。どれにも、そのレポートの関係を付ける。空なら「検証結果は
-提供されていない」と表示される。
+意味: 命題（識別 `key`、文の識別子 `statement`）について、表示する検証レポートそれぞれが述べている
+結果（証明済み、未証明、反例あり）と、未証明のときの理由。レポートの行のうち、命題の識別が同じで、
+かつ文の識別子も同じものだけを、この命題についての結果として取り出す。識別が同じでも文が違う行は、
+別の文についての結果なので、取り出さない。どれにも、そのレポートの関係を付ける。空なら「検証結果は
+提供されていない」と表示される。行の結果は、そのレポートの条件の成否とあわせて読むものである:
+行が「証明済み」でも、レポート全体としては検証が成立していないことがある。
 
 例: 現在の実装についてのレポートが「未証明、理由は証拠なし」と述べていれば、
 （現在の結果、未証明、［証拠なし］）。 -/
-def conclusions (rs : List ShownResult) (key : String × ObligationKind) :
+def conclusions (rs : List ShownResult) (key : String × ObligationKind) (statement : Digest) :
     List (Relation × Result × List NotProvedReason) :=
   rs.flatMap fun s =>
-    (s.report.obligations.filter fun o => o.key == key).map fun o =>
+    (s.report.obligations.filter fun o => o.key == key && o.statement == statement).map fun o =>
       (s.relation, o.result, o.reasons)
 
-/-- **A result is shown as current only if it is about this requirement and this
-implementation**: the report is one of those given, its final table and the digest of its
-specification are those of the artifact, and its implementation identity is the one the
-catalog was generated for.
+/-- **A report is shown as current only if the identities it records are those of this
+requirement and this implementation**: the report is one of those given, its final table
+and the digest of its specification are those of the artifact, and its implementation
+identity is the one the catalog was generated for. This is about the report as a whole
+and about what it records; it does not say that the verification of the report is
+established, nor that each of its rows is about a proposition of the artifact (rows are
+joined by key and statement identity, `conclusion_from_report`).
 
 変数:
 * `a` — カタログに載る要件成果物。例: `sales_daily` の現在の要件
@@ -735,23 +756,37 @@ theorem no_current_without_implementation (a : Artifact) (reports : List Report)
   have := (current_identified a none reports s hs hc).2.2.2
   cases this
 
-/-- **Every report about the final table is shown**, whatever its relation. -/
+/-- **Every given report whose recorded final table is that of the artifact is shown**,
+whatever its relation and whether or not its verification is established. -/
 theorem report_shown (a : Artifact) (impl : Option ImplIdentity) (reports : List Report)
     (r : Report) (hr : r ∈ reports) (ht : r.target = a.spec.target) :
     ⟨relation a impl r, r⟩ ∈ resultsOf a impl reports := by
   simp only [resultsOf, List.mem_map, List.mem_filter, beq_iff_eq]
   exact ⟨r, ⟨hr, ht⟩, rfl⟩
 
-/-- **A conclusion carries the relation of its report**: what a report about another
-implementation or another specification text says is never shown under another
-relation. -/
+/-- **A conclusion is a row about this very statement, and carries the relation of its
+report**: what is shown as a result of a proposition is the result and the reasons of a
+row of a shown report whose key and whose statement identity are those of the
+proposition, under the relation of that report. What a report about another
+implementation or another specification text says is never shown under another relation,
+and a row about another statement is never shown as a result of the proposition.
+
+変数:
+* `rs` — ページに表示される結果（レポートと関係の組）の一覧。例: `sales_daily` についてのレポート 2 件
+* `key` — 命題の識別（要件 ID と保証の種類の組）。例: 要件 REQ-SALES-01 の事後条件
+* `statement` — その命題の文の識別子。例: 「売上金額は負にならない」の文のダイジェスト
+* `x` — その命題について表示される結果の一つ（関係、結果、理由の組）。例: （現在の結果、証明済み、理由なし）
+* `s` — その結果の出どころである、表示されるレポート。例: 現在の実装についてのレポート
+* `o` — そのレポートの中の、この命題の行。例: 要件 REQ-SALES-01 の事後条件の行 -/
 theorem conclusion_from_report (rs : List ShownResult) (key : String × ObligationKind)
-    (x : Relation × Result × List NotProvedReason) (hx : x ∈ conclusions rs key) :
+    (statement : Digest) (x : Relation × Result × List NotProvedReason)
+    (hx : x ∈ conclusions rs key statement) :
     ∃ s ∈ rs, x.1 = s.relation ∧ ∃ o ∈ s.report.obligations, o.key = key ∧
-      x.2 = (o.result, o.reasons) := by
-  simp only [conclusions, List.mem_flatMap, List.mem_map, List.mem_filter, beq_iff_eq] at hx
-  obtain ⟨s, hs, o, ⟨ho, hk⟩, rfl⟩ := hx
-  exact ⟨s, hs, rfl, o, ho, hk, rfl⟩
+      o.statement = statement ∧ x.2 = (o.result, o.reasons) := by
+  simp only [conclusions, List.mem_flatMap, List.mem_map, List.mem_filter, Bool.and_eq_true,
+    beq_iff_eq] at hx
+  obtain ⟨s, hs, o, ⟨ho, hk, hst⟩, rfl⟩ := hx
+  exact ⟨s, hs, rfl, o, ho, hk, hst, rfl⟩
 
 /-! ## Pages -/
 
@@ -868,6 +903,31 @@ theorem change_empty_iff {α : Type} [DecidableEq α] (old new : List α) :
   simp only [List.eq_nil_iff_forall_not_mem, mem_change_added, mem_change_removed, not_and,
     Decidable.not_not]
   exact ⟨fun h x => ⟨h.2 x, h.1 x⟩, fun h => ⟨fun x => (h x).2, fun x => (h x).1⟩⟩
+
+/-- If a property picks out exactly one item on each side and the two differ, each is the
+only item with that property among what was removed and among what was added.
+
+意味: ある性質 `f` を持つ項目が、古い一覧でも新しい一覧でもちょうど 1 件で、その 2 件が違うなら、
+「古い方にだけあるもの」の中でその性質を持つのは古い方の 1 件だけ、「新しい方にだけあるもの」の
+中でその性質を持つのは新しい方の 1 件だけである。 -/
+theorem change_filter_single {α : Type} [DecidableEq α] (f : α → Bool) (old new : List α)
+    (q p : α) (ho : old.filter f = [q]) (hn : new.filter f = [p]) (hne : q ≠ p) :
+    (change old new).removed.filter f = [q] ∧ (change old new).added.filter f = [p] := by
+  have hq : q ∈ old.filter f := by rw [ho]; simp
+  have hp : p ∈ new.filter f := by rw [hn]; simp
+  have hqn : q ∉ new := fun h => hne (by
+    have : q ∈ new.filter f := List.mem_filter.2 ⟨h, (List.mem_filter.1 hq).2⟩
+    rw [hn] at this; exact List.mem_singleton.1 this)
+  have hpo : p ∉ old := fun h => hne (by
+    have : p ∈ old.filter f := List.mem_filter.2 ⟨h, (List.mem_filter.1 hp).2⟩
+    rw [ho] at this; exact (List.mem_singleton.1 this).symm)
+  constructor
+  · have : (change old new).removed.filter f = (old.filter f).filter fun x => !new.contains x := by
+      simp [change, List.filter_filter, Bool.and_comm]
+    rw [this, ho]; simp [hqn]
+  · have : (change old new).added.filter f = (new.filter f).filter fun x => !old.contains x := by
+      simp [change, List.filter_filter, Bool.and_comm]
+    rw [this, hn]; simp [hpo]
 
 /-! ### Dependencies, transitively (`Flowtract.Reach`) -/
 
@@ -1068,8 +1128,6 @@ structure Diff where
   generalAffected : List GeneralItem
   /-- Unchanged general requirements whose dependencies cannot be compared. -/
   generalUnconfirmed : List GeneralItem
-  /-- Goals of the outline. A changed one is in both lists. -/
-  goals : Change Purpose := ⟨[], []⟩
   /-- Described verification targets. A changed one is in both lists. -/
   targetInfos : Change TargetInfo := ⟨[], []⟩
   deriving DecidableEq, Repr
@@ -1097,7 +1155,6 @@ def diff (limit : Nat) (old new : Project) : Diff :=
       old.general.contains g && generalImpact limit old new g == .possiblyAffected
     generalUnconfirmed := new.general.filter fun g =>
       old.general.contains g && generalImpact limit old new g == .unconfirmed
-    goals := change old.goals new.goals
     targetInfos := change old.targets new.targets }
 
 /-! ### What changed of a listed requirement
@@ -1112,8 +1169,10 @@ meaning changed is not decided here. -/
 inductive ItemChange where
   | title
   | category
-  /-- Purpose or subject. -/
-  | texts
+  /-- What it is for, in the author's words. -/
+  | purpose
+  /-- What it is about, in the author's words. -/
+  | subject
   | attributes
   /-- Remarks: scope, what is not guaranteed, trust boundaries, ... -/
   | notes
@@ -1127,7 +1186,8 @@ inductive ItemChange where
 def itemChanges (o n : GeneralItem) : List ItemChange :=
   (if o.title = n.title then [] else [.title]) ++
   (if o.category = n.category then [] else [.category]) ++
-  (if o.purpose = n.purpose ∧ o.subject = n.subject then [] else [.texts]) ++
+  (if o.purpose = n.purpose then [] else [.purpose]) ++
+  (if o.subject = n.subject then [] else [.subject]) ++
   (if o.attributes = n.attributes then [] else [.attributes]) ++
   (if o.notes = n.notes then [] else [.notes]) ++
   (if o.parts.map (fun p => (p.title, p.about)) = n.parts.map (fun p => (p.title, p.about))
@@ -1153,7 +1213,7 @@ theorem itemChanges_nil (o n : GeneralItem) (hk : o.key = n.key) (h : itemChange
     o = n := by
   simp only [itemChanges, List.append_eq_nil_iff, ite_eq_left_iff, reduceCtorEq, imp_false,
     Decidable.not_not] at h
-  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h3'⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
   have hp := parts_eq _ _ h6 h7.2
   simp only [GeneralItem.key, Prod.mk.injEq] at hk
   cases o; cases n
@@ -1197,6 +1257,444 @@ theorem itemDelta_covers (c : Change GeneralItem) (n : GeneralItem) (hn : n ∈ 
         simp only [List.mem_filter, beq_iff_eq] at this
         first | exact this.1 | exact this.2
       · cases h
+
+/-! ### What changed of the conditions of a listed requirement
+
+The conditions of a changed requirement are compared one by one, also those without a
+formal proposition. **The rule of matching is the title, word for word, and nothing
+else**: a condition of the old requirement and one of the new requirement are one
+condition that changed if they differ, have the same title, and each side has exactly
+one differing condition with that title. A condition whose title was rewritten is
+therefore listed as removed and added — it is not guessed which new condition continues
+which old one — and so are conditions that share a title. A condition that is the same
+on both sides, title, explanation and statements, is not listed; the order of the
+conditions and the number of conditions with the same content are not compared here
+(`conditionsRearranged` says when nothing but these differs). -/
+
+/-- What differs between two conditions with the same title.
+
+意味: 題名が同じ 2 つの条件（古い方と新しい方）の間で、何が違うかの種類。 -/
+inductive PartChange where
+  /-- The explanation text.
+
+  意味: 条件の説明文が違う。 -/
+  | about
+  /-- Both have formal propositions, and they are not the same ones (by content identity).
+
+  意味: どちらにも形式命題があり、挙げている形式命題が違う（内容の識別子で比べる）。 -/
+  | statements
+  /-- The old one has no formal proposition, the new one has.
+
+  意味: 古い方には形式命題が無く、新しい方にはある。 -/
+  | formalized
+  /-- The old one has formal propositions, the new one has none.
+
+  意味: 古い方には形式命題があり、新しい方には無い。 -/
+  | unformalized
+  deriving DecidableEq, Repr
+
+/-- 意味: 題名が同じ 2 つの条件 `o`（古い方）と `n`（新しい方）について、違いの種類を挙げる。説明文の違いと、形式命題の違い（有るものが無くなった、無かったものが付いた、挙げている命題が違う、のどれか 1 つ）。
+
+例: 説明文が書き直され、形式命題が無くなった条件なら「説明文」と「形式命題が無くなった」の 2 つ。 -/
+def partChanges (o n : Part) : List PartChange :=
+  (if o.about = n.about then [] else [.about]) ++
+  (if o.statements = n.statements then []
+   else if o.statements = [] then [.formalized]
+   else if n.statements = [] then [.unformalized]
+   else [.statements])
+
+/-- **違いの種類が 1 つも挙がらなければ、2 つの条件は同じである。**
+
+変数:
+* `o` — 古い方の条件。例: 条件「返品は売上から除く」（形式命題なし）
+* `n` — 新しい方の、同じ題名の条件。例: 条件「返品は売上から除く」（形式命題 1 件） -/
+theorem partChanges_nil (o n : Part) (ht : o.title = n.title) (h : partChanges o n = []) :
+    o = n := by
+  have ha : o.about = n.about := by
+    by_cases ha : o.about = n.about
+    · exact ha
+    · simp [partChanges, ha] at h
+  have hs : o.statements = n.statements := by
+    by_cases hs : o.statements = n.statements
+    · exact hs
+    · by_cases h1 : o.statements = [] <;> by_cases h2 : n.statements = [] <;>
+        first | exact absurd (h1.trans h2.symm) hs | simp [partChanges, hs, h1, h2] at h
+  cases o; cases n
+  simp_all
+
+/-- 意味: 1 つの要件の条件の違い。追加された条件、削除された条件、変更された条件（古い方、新しい方、違いの種類）。どの条件も、形式命題の有無にかかわらず、書かれたまま（題名、説明文、挙げている形式命題）で持つ。
+
+例: 「条件 1 件が追加（形式命題なし）、1 件は説明文が変更」という結果。 -/
+structure PartDelta where
+  /-- 意味: 新しい方にだけある条件。 -/
+  added : List Part
+  /-- 意味: 古い方にだけある条件。 -/
+  removed : List Part
+  /-- Old, new, and what differs.
+
+  意味: 題名で対応づけられた、違いのある条件の組。古い方、新しい方、違いの種類。 -/
+  changed : List (Part × Part × List PartChange)
+  deriving DecidableEq, Repr
+
+/-- The condition of the other list with the same title, if both lists have exactly one. -/
+def partCounterpart (own other : List Part) (p : Part) : Option Part :=
+  match other.filter (·.title == p.title), own.filter (·.title == p.title) with
+  | [x], [_] => some x
+  | _, _ => none
+
+def partDelta (c : Change Part) : PartDelta :=
+  { added := c.added.filter fun n => (partCounterpart c.added c.removed n).isNone
+    removed := c.removed.filter fun o => (partCounterpart c.removed c.added o).isNone
+    changed := c.added.filterMap fun n =>
+      (partCounterpart c.added c.removed n).map fun o => (o, n, partChanges o n) }
+
+/-- 意味: 同じ要件の古い方 `o` と新しい方 `n` について、条件の違いを求める。両方に同じ内容である条件は除き、残りを題名で対応づける。題名が同じで違いのある条件がそれぞれちょうど 1 件ずつなら「変更」、そうでなければ「追加」「削除」として挙げる。題名が書き換えられた条件は、削除と追加として挙がる。
+
+例: `REQ-12` の以前の版と現在の版を比べ、「条件『返品は売上から除く』が追加（形式命題なし）」という結果。 -/
+def conditionDelta (o n : GeneralItem) : PartDelta := partDelta (change o.parts n.parts)
+
+theorem partCounterpart_some (own other : List Part) (p x : Part) (hp : p ∈ own)
+    (h : partCounterpart own other p = some x) :
+    x ∈ other ∧ x.title = p.title ∧ partCounterpart other own x = some p := by
+  unfold partCounterpart at h
+  split at h
+  · rename_i x' y hx hy
+    cases h
+    have hx' : x ∈ other.filter (·.title == p.title) := by rw [hx]; simp
+    have hp' : p ∈ own.filter (·.title == p.title) := by simp [hp]
+    rw [hy] at hp'
+    have hpy : y = p := (List.mem_singleton.1 hp').symm
+    subst hpy
+    simp only [List.mem_filter, beq_iff_eq] at hx'
+    refine ⟨hx'.1, hx'.2, ?_⟩
+    simp only [partCounterpart, hx'.2, hx, hy]
+  · cases h
+
+/-- **条件の違いに挙がるのは、実際に違う条件だけである。** 「追加」は新しい方にだけある条件、
+「削除」は古い方にだけある条件である。「変更」は、古い方にだけある条件と新しい方にだけある
+条件の、題名が同じ組であり、その違いの種類が必ず 1 つ以上挙がる。形式命題の有無は問わない。
+
+変数:
+* `o` — 古い方の要件。例: `REQ-12` の以前の版
+* `n` — 新しい方の要件。例: `REQ-12` の現在の版
+* `p` — 条件。例: 条件「返品は売上から除く」（形式命題なし）
+* `a` — 変更として挙がった組の、古い方の条件。例: 説明文が書き直される前の条件
+* `b` — 変更として挙がった組の、新しい方の条件。例: 説明文が書き直された後の条件
+* `ks` — その組について挙がった違いの種類。例: 「説明文」 -/
+theorem conditionDelta_sound (o n : GeneralItem) :
+    (∀ p ∈ (conditionDelta o n).added, p ∈ n.parts ∧ p ∉ o.parts) ∧
+    (∀ p ∈ (conditionDelta o n).removed, p ∈ o.parts ∧ p ∉ n.parts) ∧
+    (∀ a b ks, (a, b, ks) ∈ (conditionDelta o n).changed →
+      (a ∈ o.parts ∧ a ∉ n.parts) ∧ (b ∈ n.parts ∧ b ∉ o.parts) ∧ a.title = b.title ∧
+      ks = partChanges a b ∧ ks ≠ []) := by
+  refine ⟨fun p hp => ?_, fun p hp => ?_, fun a b ks h => ?_⟩
+  · exact (mem_change_added _ _ p).1 (List.mem_filter.1 hp).1
+  · exact (mem_change_removed _ _ p).1 (List.mem_filter.1 hp).1
+  · simp only [conditionDelta, partDelta, List.mem_filterMap, Option.map_eq_some_iff,
+      Prod.mk.injEq] at h
+    obtain ⟨b', hb', a', hc, rfl, rfl, rfl⟩ := h
+    obtain ⟨ha, ht, _⟩ := partCounterpart_some _ _ _ _ hb' hc
+    have ha' := (mem_change_removed _ _ _).1 ha
+    have hb := (mem_change_added _ _ _).1 hb'
+    refine ⟨ha', hb, ht, rfl, fun hnil => ?_⟩
+    have := partChanges_nil _ _ ht hnil
+    subst this
+    exact ha'.2 hb.1
+
+/-- **条件の追加・削除・変更は、漏れなく挙がる。** 新しい方の条件は、古い方に同じ内容で
+あるか、「追加」に挙がるか、古い方の同じ題名の条件と組になって「変更」に挙がる。古い方の
+条件は、新しい方に同じ内容であるか、「削除」に挙がるか、新しい方の同じ題名の条件と組に
+なって「変更」に挙がる。形式命題の無い条件も同じである。
+
+変数:
+* `o` — 古い方の要件。例: `REQ-12` の以前の版
+* `n` — 新しい方の要件。例: `REQ-12` の現在の版
+* `p` — 新しい方の条件。例: 条件「返品は売上から除く」（形式命題なし）
+* `q` — 古い方の条件。例: 条件「合計は負にならない」（形式命題 1 件） -/
+theorem conditionDelta_covers (o n : GeneralItem) :
+    (∀ p ∈ n.parts, p ∈ o.parts ∨ p ∈ (conditionDelta o n).added ∨
+      ∃ q ∈ o.parts, q.title = p.title ∧
+        (q, p, partChanges q p) ∈ (conditionDelta o n).changed) ∧
+    (∀ q ∈ o.parts, q ∈ n.parts ∨ q ∈ (conditionDelta o n).removed ∨
+      ∃ p ∈ n.parts, q.title = p.title ∧
+        (q, p, partChanges q p) ∈ (conditionDelta o n).changed) := by
+  refine ⟨fun p hp => ?_, fun q hq => ?_⟩
+  · by_cases ho : p ∈ o.parts
+    · exact Or.inl ho
+    · have hadd : p ∈ (change o.parts n.parts).added := (mem_change_added _ _ p).2 ⟨hp, ho⟩
+      cases h : partCounterpart (change o.parts n.parts).added (change o.parts n.parts).removed p with
+      | none => exact Or.inr (Or.inl (List.mem_filter.2 ⟨hadd, by simp [h]⟩))
+      | some q =>
+        obtain ⟨hq, ht, _⟩ := partCounterpart_some _ _ _ _ hadd h
+        exact Or.inr (Or.inr ⟨q, ((mem_change_removed _ _ q).1 hq).1, ht,
+          List.mem_filterMap.2 ⟨p, hadd, by simp [h]⟩⟩)
+  · by_cases hn : q ∈ n.parts
+    · exact Or.inl hn
+    · have hrem : q ∈ (change o.parts n.parts).removed := (mem_change_removed _ _ q).2 ⟨hq, hn⟩
+      cases h : partCounterpart (change o.parts n.parts).removed (change o.parts n.parts).added q with
+      | none => exact Or.inr (Or.inl (List.mem_filter.2 ⟨hrem, by simp [h]⟩))
+      | some p =>
+        obtain ⟨hp, ht, hback⟩ := partCounterpart_some _ _ _ _ hrem h
+        exact Or.inr (Or.inr ⟨p, ((mem_change_added _ _ p).1 hp).1, ht.symm,
+          List.mem_filterMap.2 ⟨p, hp, by simp [hback]⟩⟩)
+
+/-- **題名がどちらの要件でもただ 1 件の条件は、内容が違えば、削除と追加ではなく「変更」として挙がる。**
+古い方でも新しい方でも、その題名を持つ条件が 1 件だけで、2 つの内容が違うなら、その 2 つは
+組になって「変更」に挙がる。形式命題の有無は問わない。
+
+変数:
+* `o` — 古い方の要件。例: `REQ-12` の以前の版
+* `n` — 新しい方の要件。例: `REQ-12` の現在の版
+* `q` — 古い方の、その題名を持つただ 1 件の条件。例: 説明文が書き直される前の条件
+* `p` — 新しい方の、同じ題名を持つただ 1 件の条件。例: 説明文が書き直された後の条件 -/
+theorem conditionDelta_paired (o n : GeneralItem) (q p : Part)
+    (ho : o.parts.filter (·.title == p.title) = [q])
+    (hn : n.parts.filter (·.title == p.title) = [p]) (hne : q ≠ p) :
+    (q, p, partChanges q p) ∈ (conditionDelta o n).changed := by
+  obtain ⟨hr, ha⟩ := change_filter_single (·.title == p.title) o.parts n.parts q p ho hn hne
+  have hp : p ∈ (change o.parts n.parts).added := by
+    have : p ∈ (change o.parts n.parts).added.filter (·.title == p.title) := by rw [ha]; simp
+    exact (List.mem_filter.1 this).1
+  simp only [conditionDelta, partDelta, List.mem_filterMap, Option.map_eq_some_iff, Prod.mk.injEq]
+  exact ⟨p, hp, q, by simp [partCounterpart, hr, ha], rfl, rfl, rfl⟩
+
+/-- 意味: 同じ要件の古い方 `o` と新しい方 `n` で、条件の一覧は違うのに、追加・削除・変更として挙がる条件が 1 つも無いかどうか。これが成り立つのは、両方が同じ条件を持ち、違うのが条件の並び順か、同じ内容の条件の数だけのときである（`conditionsRearranged_iff`）。
+
+例: 2 つの条件の順序だけを入れ替えた要件では成り立つ。条件を 1 件追加した要件では成り立たない。 -/
+def conditionsRearranged (o n : GeneralItem) : Bool :=
+  decide (o.parts ≠ n.parts) && decide (conditionDelta o n = ⟨[], [], []⟩)
+
+/-- **条件の一覧が違うのに条件の違いが 1 つも挙がらないのは、両方が同じ条件を持つときに限る。**
+つまり、古い方の条件はすべて同じ内容で新しい方にあり、新しい方の条件はすべて同じ内容で
+古い方にあって、違うのは並び順か、同じ内容の条件の数だけである。逆も成り立つ。
+
+変数:
+* `o` — 古い方の要件。例: `REQ-12` の以前の版
+* `n` — 新しい方の要件。例: `REQ-12` の現在の版（条件の順序だけを入れ替えたもの）
+* `p` — 条件。例: 条件「合計は負にならない」（形式命題 1 件） -/
+theorem conditionsRearranged_iff (o n : GeneralItem) :
+    conditionsRearranged o n = true ↔ o.parts ≠ n.parts ∧ ∀ p, p ∈ o.parts ↔ p ∈ n.parts := by
+  simp only [conditionsRearranged, Bool.and_eq_true, decide_eq_true_eq]
+  refine and_congr_right fun _ => ⟨fun h p => ?_, fun h => ?_⟩
+  · have hc := conditionDelta_covers o n
+    have ha : (conditionDelta o n).added = [] := by rw [h]
+    have hr : (conditionDelta o n).removed = [] := by rw [h]
+    have hch : (conditionDelta o n).changed = [] := by rw [h]
+    constructor
+    · intro hp
+      rcases hc.2 p hp with h1 | h1 | ⟨_, _, _, h1⟩
+      · exact h1
+      · simp [hr] at h1
+      · simp [hch] at h1
+    · intro hp
+      rcases hc.1 p hp with h1 | h1 | ⟨_, _, _, h1⟩
+      · exact h1
+      · simp [ha] at h1
+      · simp [hch] at h1
+  · have := (change_empty_iff o.parts n.parts).2 h
+    simp [conditionDelta, partDelta, this.1, this.2]
+
+/-! ### What changed of the outline of purposes
+
+The entries of the outline (purposes, goals, means) are compared like the conditions of a
+requirement. **The rule of matching is the identifier and nothing else**: an entry of the
+old outline and one of the new outline are one entry that changed if they differ, have the
+same identifier, and each side has exactly one differing entry with that identifier;
+otherwise they are listed as removed and added. What differs is named by kind. This
+compares what the author wrote; it decides nothing about whether a purpose is achieved or
+whether the requirements below it are the right ones. -/
+
+/-- What differs between two entries of the outline with the same identifier.
+
+意味: 識別子が同じ 2 つの項目（目的・目標・手段。古い方と新しい方）の間で、何が違うかの種類。 -/
+inductive PurposeChange where
+  /-- What the author says it is (purpose, goal, means).
+
+  意味: 作成者が書いた種別（目的・目標・手段）が違う。 -/
+  | kind
+  /-- 意味: 題名が違う。 -/
+  | title
+  /-- 意味: 説明文が違う。 -/
+  | about
+  /-- 意味: 親の項目が違う。 -/
+  | parent
+  /-- The requirements it refers to, as a list.
+
+  意味: 挙げている要件の一覧が違う（要件とのつながりの変更）。 -/
+  | requirements
+  /-- 意味: 関わる検証対象の一覧が違う。 -/
+  | targets
+  deriving DecidableEq, Repr
+
+/-- 意味: 識別子が同じ 2 つの項目 `o`（古い方）と `n`（新しい方）について、違いの種類を挙げる。
+
+例: 説明文が書き直され、挙げている要件が 1 件減った手段なら「説明文」と「挙げている要件」の 2 つ。 -/
+def purposeChanges (o n : Purpose) : List PurposeChange :=
+  (if o.kind = n.kind then [] else [.kind]) ++
+  (if o.title = n.title then [] else [.title]) ++
+  (if o.about = n.about then [] else [.about]) ++
+  (if o.parent = n.parent then [] else [.parent]) ++
+  (if o.requirements = n.requirements then [] else [.requirements]) ++
+  (if o.targets = n.targets then [] else [.targets])
+
+/-- **違いの種類が 1 つも挙がらなければ、2 つの項目は同じである。**
+
+変数:
+* `o` — 古い方の項目。例: 手段 `G3-3`（要件 3 件を挙げる）
+* `n` — 新しい方の、同じ識別子の項目。例: 手段 `G3-3`（要件 2 件を挙げる） -/
+theorem purposeChanges_nil (o n : Purpose) (hi : o.id = n.id) (h : purposeChanges o n = []) :
+    o = n := by
+  simp only [purposeChanges, List.append_eq_nil_iff, ite_eq_left_iff, reduceCtorEq, imp_false,
+    Decidable.not_not] at h
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h
+  cases o; cases n
+  simp_all
+
+/-- 意味: 目的の構成（目的・目標・手段）の違い。追加された項目、削除された項目、変更された項目（古い方、新しい方、違いの種類）。
+
+例: 「手段 1 件が削除、目標 1 件は説明文が変更」という結果。 -/
+structure PurposeDelta where
+  /-- 意味: 新しい方にだけある項目。 -/
+  added : List Purpose
+  /-- 意味: 古い方にだけある項目。 -/
+  removed : List Purpose
+  /-- Old, new, and what differs.
+
+  意味: 識別子で対応づけられた、違いのある項目の組。古い方、新しい方、違いの種類。 -/
+  changed : List (Purpose × Purpose × List PurposeChange)
+  deriving DecidableEq, Repr
+
+/-- The entry of the other list with the same identifier, if both lists have exactly one. -/
+def purposeCounterpart (own other : List Purpose) (g : Purpose) : Option Purpose :=
+  match other.filter (·.id == g.id), own.filter (·.id == g.id) with
+  | [x], [_] => some x
+  | _, _ => none
+
+def purposeDelta (c : Change Purpose) : PurposeDelta :=
+  { added := c.added.filter fun n => (purposeCounterpart c.added c.removed n).isNone
+    removed := c.removed.filter fun o => (purposeCounterpart c.removed c.added o).isNone
+    changed := c.added.filterMap fun n =>
+      (purposeCounterpart c.added c.removed n).map fun o => (o, n, purposeChanges o n) }
+
+/-- 意味: 目的の構成の古い方 `old` と新しい方 `new` について、項目の違いを求める。両方に同じ内容である項目は除き、残りを識別子で対応づける。識別子が同じで違いのある項目がそれぞれちょうど 1 件ずつなら「変更」、そうでなければ「追加」「削除」として挙げる。
+
+例: 以前の構成と現在の構成を比べ、「手段 `G4-2` が削除、目標 `G4` は説明文が変更」という結果。 -/
+def goalDelta (old new : List Purpose) : PurposeDelta := purposeDelta (change old new)
+
+theorem purposeCounterpart_some (own other : List Purpose) (p x : Purpose) (hp : p ∈ own)
+    (h : purposeCounterpart own other p = some x) :
+    x ∈ other ∧ x.id = p.id ∧ purposeCounterpart other own x = some p := by
+  unfold purposeCounterpart at h
+  split at h
+  · rename_i x' y hx hy
+    cases h
+    have hx' : x ∈ other.filter (·.id == p.id) := by rw [hx]; simp
+    have hp' : p ∈ own.filter (·.id == p.id) := by simp [hp]
+    rw [hy] at hp'
+    have hpy : y = p := (List.mem_singleton.1 hp').symm
+    subst hpy
+    simp only [List.mem_filter, beq_iff_eq] at hx'
+    refine ⟨hx'.1, hx'.2, ?_⟩
+    simp only [purposeCounterpart, hx'.2, hx, hy]
+  · cases h
+
+/-- **目的の構成の違いに挙がるのは、実際に違う項目だけである。** 「追加」は新しい方にだけある
+項目、「削除」は古い方にだけある項目である。「変更」は、古い方にだけある項目と新しい方に
+だけある項目の、識別子が同じ組であり、その違いの種類が必ず 1 つ以上挙がる。
+
+変数:
+* `old` — 古い方の目的の構成。例: 以前の時点の目的・目標・手段の一覧
+* `new` — 新しい方の目的の構成。例: 現在の目的・目標・手段の一覧
+* `p` — 項目。例: 手段 `G4-2`
+* `a` — 変更として挙がった組の、古い方の項目。例: 説明文が書き直される前の目標 `G4`
+* `b` — 変更として挙がった組の、新しい方の項目。例: 説明文が書き直された後の目標 `G4`
+* `ks` — その組について挙がった違いの種類。例: 「説明文」 -/
+theorem goalDelta_sound (old new : List Purpose) :
+    (∀ p ∈ (goalDelta old new).added, p ∈ new ∧ p ∉ old) ∧
+    (∀ p ∈ (goalDelta old new).removed, p ∈ old ∧ p ∉ new) ∧
+    (∀ a b ks, (a, b, ks) ∈ (goalDelta old new).changed →
+      (a ∈ old ∧ a ∉ new) ∧ (b ∈ new ∧ b ∉ old) ∧ a.id = b.id ∧
+      ks = purposeChanges a b ∧ ks ≠ []) := by
+  refine ⟨fun p hp => ?_, fun p hp => ?_, fun a b ks h => ?_⟩
+  · exact (mem_change_added _ _ p).1 (List.mem_filter.1 hp).1
+  · exact (mem_change_removed _ _ p).1 (List.mem_filter.1 hp).1
+  · simp only [goalDelta, purposeDelta, List.mem_filterMap, Option.map_eq_some_iff,
+      Prod.mk.injEq] at h
+    obtain ⟨b', hb', a', hc, rfl, rfl, rfl⟩ := h
+    obtain ⟨ha, ht, _⟩ := purposeCounterpart_some _ _ _ _ hb' hc
+    have ha' := (mem_change_removed _ _ _).1 ha
+    have hb := (mem_change_added _ _ _).1 hb'
+    refine ⟨ha', hb, ht, rfl, fun hnil => ?_⟩
+    have := purposeChanges_nil _ _ ht hnil
+    subst this
+    exact ha'.2 hb.1
+
+/-- **目的の構成の項目の追加・削除・変更は、漏れなく挙がる。** 新しい方の項目は、古い方に
+同じ内容であるか、「追加」に挙がるか、古い方の同じ識別子の項目と組になって「変更」に挙がる。
+古い方の項目は、新しい方に同じ内容であるか、「削除」に挙がるか、新しい方の同じ識別子の
+項目と組になって「変更」に挙がる。項目が挙げている要件の一覧は項目の内容の一部なので、
+要件とのつながりの変更も、こうして挙がる。
+
+変数:
+* `old` — 古い方の目的の構成。例: 以前の時点の目的・目標・手段の一覧
+* `new` — 新しい方の目的の構成。例: 現在の目的・目標・手段の一覧
+* `p` — 新しい方の項目。例: 手段 `G3-3`（要件 2 件を挙げる）
+* `q` — 古い方の項目。例: 手段 `G4-2` -/
+theorem goalDelta_covers (old new : List Purpose) :
+    (∀ p ∈ new, p ∈ old ∨ p ∈ (goalDelta old new).added ∨
+      ∃ q ∈ old, q.id = p.id ∧ (q, p, purposeChanges q p) ∈ (goalDelta old new).changed) ∧
+    (∀ q ∈ old, q ∈ new ∨ q ∈ (goalDelta old new).removed ∨
+      ∃ p ∈ new, q.id = p.id ∧ (q, p, purposeChanges q p) ∈ (goalDelta old new).changed) := by
+  refine ⟨fun p hp => ?_, fun q hq => ?_⟩
+  · by_cases ho : p ∈ old
+    · exact Or.inl ho
+    · have hadd : p ∈ (change old new).added := (mem_change_added _ _ p).2 ⟨hp, ho⟩
+      cases h : purposeCounterpart (change old new).added (change old new).removed p with
+      | none => exact Or.inr (Or.inl (List.mem_filter.2 ⟨hadd, by simp [h]⟩))
+      | some q =>
+        obtain ⟨hq, ht, _⟩ := purposeCounterpart_some _ _ _ _ hadd h
+        exact Or.inr (Or.inr ⟨q, ((mem_change_removed _ _ q).1 hq).1, ht,
+          List.mem_filterMap.2 ⟨p, hadd, by simp [h]⟩⟩)
+  · by_cases hn : q ∈ new
+    · exact Or.inl hn
+    · have hrem : q ∈ (change old new).removed := (mem_change_removed _ _ q).2 ⟨hq, hn⟩
+      cases h : purposeCounterpart (change old new).removed (change old new).added q with
+      | none => exact Or.inr (Or.inl (List.mem_filter.2 ⟨hrem, by simp [h]⟩))
+      | some p =>
+        obtain ⟨hp, ht, hback⟩ := purposeCounterpart_some _ _ _ _ hrem h
+        exact Or.inr (Or.inr ⟨p, ((mem_change_added _ _ p).1 hp).1, ht.symm,
+          List.mem_filterMap.2 ⟨p, hp, by simp [hback]⟩⟩)
+
+/-- **識別子がどちらの構成でもただ 1 件の項目は、内容が違えば、削除と追加ではなく「変更」として挙がる。**
+古い方でも新しい方でも、その識別子を持つ項目が 1 件だけで、2 つの内容が違うなら、その 2 つは
+組になって「変更」に挙がる。
+
+変数:
+* `old` — 古い方の目的の構成。例: 以前の時点の目的・目標・手段の一覧
+* `new` — 新しい方の目的の構成。例: 現在の目的・目標・手段の一覧
+* `q` — 古い方の、その識別子を持つただ 1 件の項目。例: 説明文が書き直される前の目標 `G4`
+* `p` — 新しい方の、同じ識別子を持つただ 1 件の項目。例: 説明文が書き直された後の目標 `G4` -/
+theorem goalDelta_paired (old new : List Purpose) (q p : Purpose)
+    (ho : old.filter (·.id == p.id) = [q]) (hn : new.filter (·.id == p.id) = [p]) (hne : q ≠ p) :
+    (q, p, purposeChanges q p) ∈ (goalDelta old new).changed := by
+  obtain ⟨hr, ha⟩ := change_filter_single (·.id == p.id) old new q p ho hn hne
+  have hp : p ∈ (change old new).added := by
+    have : p ∈ (change old new).added.filter (·.id == p.id) := by rw [ha]; simp
+    exact (List.mem_filter.1 this).1
+  simp only [goalDelta, purposeDelta, List.mem_filterMap, Option.map_eq_some_iff, Prod.mk.injEq]
+  exact ⟨p, hp, q, by simp [purposeCounterpart, hr, ha], rfl, rfl, rfl⟩
+
+/-- 意味: 新しい方の要件のうち、古い方に同じキー（索引・検証対象・識別子）の要件がちょうど 1 件あるものについて、その要件を挙げている項目（目的・目標・手段）の識別子の一覧が違うものを、新しい方の要件、古い方の一覧、新しい方の一覧の組で挙げる。古い方に同じキーの要件が 1 件でないときは、対応づけない。確かめるのは古い方の件数だけである: 新しい方に同じキーの要件が複数あれば、そのそれぞれが、古い方の 1 件と対応づけられる（同じキーの要件が複数あることは、構造上の問題として別に報告される）。
+
+例: `REQ-16` を挙げる項目が「`G4-2`、`G5-1`」から「`G4-3`、`G5-1`」に変わった、という結果。 -/
+def linkChanges (old new : Project) : List (GeneralItem × List String × List String) :=
+  new.general.filterMap fun g =>
+    match old.general.filter (·.key == g.key) with
+    | [o] =>
+      let a := goalsOf old.goals o
+      let b := goalsOf new.goals g
+      if a = b then none else some (g, a, b)
+    | _ => none
 
 /-- **新しい集合の最終テーブルは、すべて扱われる**: 新規である、古い集合のただ 1 つの
 成果物と比較される、曖昧なものとして一覧に挙がる、のいずれかである。位置や先頭一致で
@@ -1425,13 +1923,13 @@ def Catalog.dependencies (c : Catalog) : List (String × Digest × Digest) :=
 def Catalog.notGuaranteed (c : Catalog) : List (String × NotGuaranteed) :=
   c.pages.flatMap fun x => x.view.notGuaranteed.map fun n => (x.view.spec.target, n)
 
-/-- Proof status of every proposition: the result and the reasons each report gives, with
-the relation of the report; empty: not provided. -/
+/-- Proof status of every proposition: the result and the reasons each report gives for
+this key and this statement, with the relation of the report; empty: not provided. -/
 def Catalog.proofStatus (c : Catalog) :
     List (String × (String × ObligationKind) ×
       List (Relation × Result × List NotProvedReason)) :=
   c.pages.flatMap fun x => x.view.propositions.map fun v =>
-    (x.view.spec.target, v.key, conclusions x.results v.key)
+    (x.view.spec.target, v.key, conclusions x.results v.key v.statement)
 
 /-- **The lists are complete**: every proposition, every stated assumption and every
 missing success guarantee of every artifact of the project is in them.

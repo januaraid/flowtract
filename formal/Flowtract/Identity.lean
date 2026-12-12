@@ -8,15 +8,13 @@ external obligation).
 
 * `SpecIdentity` identifies the specification given as input to a requirement
   verification: the target, the digest of the specification text, the propositions to
-  verify and the stated assumptions. `EquivSpec` does the same for an equivalence
-  verification. The digest **identifies** the text that was given; Flowtract keeps no
-  versions of a specification and no registry of them.
+  verify and the stated assumptions. The digest **identifies** the text that was given;
+  Flowtract keeps no versions of a specification and no registry of them.
 * `VersionIdentity` identifies one implementation version: revision, compiled artifact,
   dependency closure, configuration, semantics version.
-* `Goal` is the **proof obligation** — kind, target table, implementation version, the
-  old version (preservation only), statement, observation scope, assumptions. Goals are
-  produced only by `genGoal` / `genPresGoal` from the stated specification and the
-  implementation identity. A prover (AI or human) supplies a proof artifact and declares
+* `Goal` is the **proof obligation** — kind, target table, implementation version,
+  statement, assumptions. Goals are produced only by `genGoal` from the stated
+  specification and the implementation identity. A prover (AI or human) supplies a proof artifact and declares
   which goal it proves; it is accepted only if that declaration equals the generated
   goal, so the prover cannot choose or alter what is proved.
 * Evidence carries its provenance (`EvidenceBinding`). Evidence is never carried over
@@ -139,88 +137,38 @@ structure ImplIdentity where
 def ImplIdentity.version (i : ImplIdentity) : VersionIdentity :=
   ⟨i.implRevision, i.compiledArtifact, i.closure, i.configuration, i.semanticsVersion⟩
 
-/-- The specification of an equivalence verification: which table is compared, under
-which stated assumptions, within which stated observation scope.
-
-意味: 等価性検証の仕様の識別情報。旧い版と新しい版の出力を、どのテーブルについて、どの前提のもとで、どの観測範囲で比べるかを定める。対象テーブル、仕様の本文の識別子、明示された前提、観測範囲、保存の命題から成る。どれも省略できない。
-
-例: 対象テーブル `sales_daily` について、前提「入力はカタログの型に合う」のもとで、`label` 列を除く全列を観測範囲として、旧い版と新しい版の出力が一致することを求める仕様。 -/
-structure EquivSpec where
-  /-- 意味: 比較の対象とする最終テーブル（またはビュー）の名前。例: `sales_daily` -/
-  target : String
-  /-- 意味: 入力として与えられた等価性検証の仕様の本文を特定する識別子。版を管理するためのものではない。 -/
-  specDigest : Digest
-  /-- 意味: 保存の命題に付く、明示された前提の一覧（前提の名前と内容の識別子の組）。 -/
-  assumptions : AssumptionSet
-  /-- 意味: 「同じ」とみなす観測範囲（どの列・どの性質を比べるか）の識別子。 -/
-  observationScope : Digest
-  /-- 意味: 旧い版から保存されるべき内容を述べた命題（保存の命題）の識別子。 -/
-  statement : Digest
-  deriving DecidableEq, Repr
-
-/-- 意味: 等価性検証の仕様が整っていること。同じ名前の前提が違う内容で2度現れない。
-
-例: 前提「A1」が2つの異なる内容で書かれている仕様は、整っていない。 -/
-def EquivSpec.WellFormed (s : EquivSpec) : Prop :=
-  ∀ a ∈ s.assumptions, ∀ b ∈ s.assumptions, a.1 = b.1 → a.2 = b.2
-
-instance (s : EquivSpec) : Decidable s.WellFormed := by
-  unfold EquivSpec.WellFormed; infer_instance
-
 /-! ## Generated proof obligations -/
 
-inductive GoalKind where
-  | post
-  | success
-  | preservation
-  deriving DecidableEq, Repr
-
-/-- 意味: 条件の種別（事後条件・成功の保証）を、対応する証明目標の種別に写す対応。違う種別は違う証明目標の種別になる。 -/
-def ObligationKind.goalKind : ObligationKind → GoalKind
-  | .post => .post
-  | .success => .success
-
-/-- 意味: 証明目標。何を証明しなければならないかを定める。種別、対象テーブル、実装の版、旧い版（保存のときだけ）、命題、観測範囲（保存のときだけ）、使う前提から成る。製品が仕様と実装から生成し、証明する側は選べない。
+/-- 意味: 証明目標。何を証明しなければならないかを定める。種別、対象テーブル、実装の版、命題、使う前提から成る。製品が仕様と実装から生成し、証明する側は選べない。
 
 例: 対象テーブル `sales_daily`、実装の版 v12 について、命題「売上合計が入力と一致する」を前提「重複キーが無い」のもとで証明する、という目標。 -/
 structure Goal where
-  /-- 意味: 証明目標の種別。事後条件、成功の保証、保存のいずれか。 -/
-  kind : GoalKind
+  /-- 意味: 証明目標の種別。事後条件か、成功の保証か。条件の種別そのものである。 -/
+  kind : ObligationKind
   /-- 意味: この証明目標が対象にしている最終テーブルの名前。 -/
   target : String
   /-- 意味: この証明目標が対象にしている実装の版。例: 実装の版 v12。 -/
   impl : VersionIdentity
-  /-- 意味: 保存の証明目標で、比較の相手となる旧い版。保存以外の目標には無い。 -/
-  old : Option VersionIdentity
   /-- 意味: 証明すべき命題の内容を表す識別子。 -/
   statement : Digest
-  /-- 意味: 保存の証明目標で、比較する観測範囲の識別子。保存以外の目標には無い。 -/
-  scope : Option Digest
   /-- 意味: 証明が使ってよい前提の一覧。 -/
   assumptions : AssumptionSet
   deriving DecidableEq, Repr
 
-/-- The only way an ordinary obligation's goal is formed: from the stated spec, the
+/-- The only way a goal is formed: from the stated spec, the
 stated proposition, the version under verification and the assumptions the proof
 uses (which are then compared with the stated ones).
 
-意味: 通常の条件1件に対する証明目標を生成する。仕様、検証対象の実装の版、条件、証明が使う前提から決まる。
+意味: 条件1件に対する証明目標を生成する。仕様、検証対象の実装の版、条件、証明が使う前提から決まる。
 
 例: `sales_daily` の仕様、実装の版 v12、条件 `REQ-SALES-01`、前提「重複キーが無い」から作った証明目標。 -/
 def genGoal (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) (used : AssumptionSet) :
     Goal :=
-  ⟨p.kind.goalKind, s.target, v, none, p.statement, none, used⟩
-
-/-- The only way the preservation goal is formed.
-
-意味: 保存の命題に対する証明目標を生成する。等価性検証の仕様（対象テーブル、観測範囲、保存の命題）、新しい版、旧い版、証明が使う前提から決まる。
-
-例: `sales_daily` について、新しい版 v12 が旧い版 v11 と指定した観測範囲で同じ結果になる、という証明目標。 -/
-def genPresGoal (s : EquivSpec) (v old : VersionIdentity) (used : AssumptionSet) : Goal :=
-  ⟨.preservation, s.target, v, some old, s.statement, some s.observationScope, used⟩
+  ⟨p.kind, s.target, v, p.statement, used⟩
 
 /-- A generated goal determines kind, target, version, statement and assumptions;
-any difference in one of them is a different goal.
+any difference in one of them is a different goal. In particular a postcondition and a
+success guarantee never have the same goal.
 
 変数:
 * `s` — 1つ目の仕様。例: `sales_daily` の仕様
@@ -233,16 +181,10 @@ any difference in one of them is a different goal.
 * `u'` — 2つ目の目標で証明が使う前提。例: 前提なし -/
 theorem genGoal_inj {s s' : SpecIdentity} {v v' : VersionIdentity} {p p' : PropSpec}
     {u u' : AssumptionSet} (h : genGoal s v p u = genGoal s' v' p' u') :
-    p.kind.goalKind = p'.kind.goalKind ∧ s.target = s'.target ∧ v = v' ∧
+    p.kind = p'.kind ∧ s.target = s'.target ∧ v = v' ∧
       p.statement = p'.statement ∧ u = u' := by
   simp only [genGoal, Goal.mk.injEq] at h
-  exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.2⟩
-
-/-- 変数:
-* `k` — 1つ目の条件の種別。例: 事後条件
-* `k'` — 2つ目の条件の種別。例: 成功の保証 -/
-theorem goalKind_inj {k k' : ObligationKind} (h : k.goalKind = k'.goalKind) : k = k' := by
-  cases k <;> cases k' <;> simp_all [ObligationKind.goalKind]
+  exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
 
 /-! ## Evidence -/
 
@@ -252,13 +194,38 @@ inductive SatArtifact where
   | none
   deriving DecidableEq, Repr
 
+/-- What the author of a piece of evidence submits for one proposition: a proof, a
+counterexample, or a statement about the author's own search (it timed out, it was
+exhausted, the pipeline is outside what the author's tools support, the author's tool
+failed). The last four are declarations of whoever produced the evidence. They never
+express a failure of Flowtract's own checking: a checker that crashes, an I/O error or an
+interruption of the verification ends the run without a report, as a processing failure
+(`Flowtract.Cli.Outcome.failed`, `Flowtract.Cli.Outcome.interrupted`, exit code 5), and is
+never recorded as evidence or as the result of a proposition.
+
+意味: 証拠を作った側（外部 AI や人）が、命題一つについて提出するもの。証明、反例、または自分の
+探索についての申告（時間切れ、探索の打ち切り、対応範囲外、ツールの失敗）のどれか。後の四つは
+証拠を作った側の申告であり、その命題が証明されていないことを意味するだけである。Flowtract 自身の
+検査の失敗（検査器の異常終了、入出力の失敗、中断）は、証拠としては表されない。それは報告を
+伴わない処理エラー（終了コード 5）として終わり、命題の結果にはならない。
+
+例: 外部 AI が証明の探索を打ち切り、「時間切れ」とだけ記録した証拠。 -/
 inductive Artifact where
   /-- 意味: 証明が提出されたこと。証明の識別子と、その証明が使った前提の一覧を持つ。例: 前提「重複キーが無い」だけを使った証明。 -/
   | proof (proofDigest : Digest) (used : AssumptionSet)
+  /-- 意味: 反例が提出されたこと。反例の識別子を持つ。 -/
   | counterexample (witness : Digest)
+  /-- 意味: 証拠を作った側の探索が時間切れで終わったという申告。Flowtract の検証が資源の上限で
+  中断されたこと（終了コード 5）とは別である。 -/
   | timeout
+  /-- 意味: 証拠を作った側が探索を尽くしたが、証明も反例も見つからなかったという申告。 -/
   | exhausted
+  /-- 意味: 証拠を作った側が、対応範囲の外にある処理を含むため証明も反例も作れなかったという
+  申告。Flowtract の検査が実行環境や依存閉包を対応範囲外と判定すること（終了コード 4）とは別で、
+  この申告だけなら命題が未証明であるにとどまる。 -/
   | unsupported
+  /-- 意味: 証拠を作った側が、自分の探索のツールが失敗したという申告。Flowtract 自身の検査器の
+  失敗ではない: それは証拠としては表されず、報告を伴わない処理エラー（終了コード 5）として終わる。 -/
   | toolFailure
   deriving DecidableEq, Repr
 
@@ -288,14 +255,6 @@ structure EvidenceBinding where
 def genBinding (s : SpecIdentity) (i : ImplIdentity) : EvidenceBinding :=
   ⟨i.toolVersions, s.specDigest⟩
 
-/-- The binding of evidence produced for an equivalence verification.
-
-意味: 今回の等価性検証で作られる証拠が持つべき束縛。依頼にあるツールの版と、等価性検証の仕様の本文の識別子から決まる。
-
-例: ツールの版が Lean 4.20.0、等価性検証の仕様の要約値が e1 という束縛。 -/
-def genEquivBinding (s : EquivSpec) (tools : List (String × String)) : EvidenceBinding :=
-  ⟨tools, s.specDigest⟩
-
 /-- Evidence for one obligation. `goal` is what the prover *declares* to have proved; it
 is accepted only if it equals the generated goal.
 
@@ -309,20 +268,7 @@ structure ProofEvidence where
   binding : EvidenceBinding
   /-- 意味: 証明した側が「これを証明した」と申告する証明目標。製品が生成した目標と一致するときだけ受け入れられる。 -/
   goal : Goal
-  /-- 意味: 提出物。証明、反例、時間切れ、探索の打ち切り、未対応、ツールの失敗のいずれか。 -/
-  artifact : Artifact
-  statedSat : SatArtifact
-  usedSat : SatArtifact
-  deriving DecidableEq, Repr
-
-/-- Evidence for the preservation obligation of an equivalence verification.
-
-意味: 保存の命題（旧い版から保存されるべき内容）に対する証拠。出どころ、申告する証明目標、提出物、前提が矛盾しないことの確認結果から成る。
-
-例: 新しい版 v12 が旧い版 v11 と同じ `sales_daily` を出力することの証明を提出した証拠。 -/
-structure PreservationEvidence where
-  binding : EvidenceBinding
-  goal : Goal
+  /-- 意味: 提出物。証明、反例、または証拠を作った側の申告（時間切れ、探索の打ち切り、未対応、ツールの失敗）のいずれか。 -/
   artifact : Artifact
   statedSat : SatArtifact
   usedSat : SatArtifact

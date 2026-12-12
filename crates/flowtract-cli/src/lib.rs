@@ -6,9 +6,16 @@
 //! `flowtract-core` regroups it into. `docs-site` assembles catalog data of several
 //! projects into a site; it reads generated data only and runs nothing.
 //!
-//! Running the generator means letting the Lean runtime load compiled modules of the
-//! project. For a project that is not trusted this is done only inside an isolation
-//! this program can enforce (`Isolation::Required`). Where it cannot, nothing is run.
+//! Trust boundary: running the generator means letting the Lean runtime load the compiled
+//! modules of the project given. This program provides no sandbox and does not restrict
+//! what Lean code of the project can do when it is built or loaded, and it claims no
+//! isolation. Running it only
+//! on trusted projects, or inside an isolation prepared by the user or their organization,
+//! is the user's responsibility; the usage text (`TRUST_BOUNDARY`) says so. Resource
+//! limits (`--time-limit`, `--memory-limit` of the specification) are not enforced by this
+//! version; the options are refused, never silently accepted. What this program itself does is unchanged: it never
+//! writes to its inputs, writes only into the named output directory, replaces an earlier
+//! catalog only on request, and makes no network access.
 
 use std::fs;
 use std::io::Write;
@@ -18,11 +25,20 @@ use std::process::Command;
 use flowtract_core::{catalog, manifest, site, value};
 
 /// Outcome of an operation; `exit_code` as in `Flowtract.Cli.exitCode`.
+///
+/// `Failed` is a failure of Flowtract's own processing (`Outcome.failed` of the
+/// specification, exit code 5). It is used only where the failure is unambiguously not a
+/// matter of the input: the model generator could not be started, ended without an exit
+/// code or with a code it does not define, the model it reported as written cannot be
+/// read, a worker thread failed, or writing into the prepared output directory failed.
+/// Everything else that is not a usage error stays `Input`; where the cause cannot be
+/// told (for example a generator that is not where it is expected), it is `Input` too.
 #[derive(Debug)]
 pub enum Outcome {
     Delivered(String),
     Usage(String),
     Input(String),
+    Failed(String),
 }
 
 pub fn exit_code(o: &Outcome) -> i32 {
@@ -30,16 +46,12 @@ pub fn exit_code(o: &Outcome) -> i32 {
         Outcome::Delivered(_) => 0,
         Outcome::Usage(_) => 2,
         Outcome::Input(_) => 3,
+        Outcome::Failed(_) => 5,
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Isolation {
-    /// The project is not trusted: run the generator only if isolation is enforced.
-    Required,
-    /// Development of Flowtract itself, on its own code. Not a product path.
-    TrustedOwnCode,
-}
+/// The trust boundary of `docs`, as stated in the usage text.
+pub const TRUST_BOUNDARY: &str = "Trust boundary: generating the catalog runs the model generator, which loads the compiled Lean modules of the project given. Flowtract provides no sandbox and does not restrict what Lean code of the project can do when it is built or loaded. Run it only on projects you trust, or inside an isolation that you or your organization prepare.";
 
 #[derive(Debug, Default)]
 pub struct DocsArgs {
@@ -86,6 +98,14 @@ pub fn parse_docs(args: &[String], extra: &[&str]) -> Result<(DocsArgs, Vec<(Str
                     key
                 )));
             }
+            // Options of `docs` in the specification (`Flowtract.Cli`). This version enforces
+            // no resource limit, so a limit is refused rather than accepted and ignored.
+            "--time-limit" | "--memory-limit" => {
+                return Err(Outcome::Input(format!(
+                    "option {} is not available in this version: resource limits are not enforced by this version, so no limit can be requested (limit the process from outside if one is needed)",
+                    key
+                )));
+            }
             k if extra.contains(&k) => {
                 if rest.iter().any(|(x, _): &(String, String)| x == k) {
                     return Err(Outcome::Usage(format!("option {} is given twice", k)));
@@ -97,18 +117,9 @@ pub fn parse_docs(args: &[String], extra: &[&str]) -> Result<(DocsArgs, Vec<(Str
         i += 2;
     }
     if a.requirements.is_none() || a.out.is_none() {
-        return Err(Outcome::Usage("docs needs --requirements <dir> and --out <dir>".into()));
+        return Err(Outcome::Usage(format!("docs needs --requirements <dir> and --out <dir>. {}", TRUST_BOUNDARY)));
     }
     Ok((a, rest))
-}
-
-/// Whether this program can enforce the isolation of the generator: no network, reads
-/// only from the project, writes only the model. No mechanism is implemented yet.
-pub fn isolation_enforceable() -> Result<(), String> {
-    Err(format!(
-        "no isolation mechanism is implemented for this platform ({}) in this version",
-        std::env::consts::OS
-    ))
 }
 
 const MARKER: &str = ".flowtract-catalog";
@@ -116,6 +127,11 @@ const MODEL: &str = ".flowtract-model.json";
 
 fn input<T>(r: std::io::Result<T>, what: &str, p: &Path) -> Result<T, Outcome> {
     r.map_err(|e| Outcome::Input(format!("{} {}: {}", what, p.display(), e)))
+}
+
+/// An I/O error of Flowtract's own processing, after the inputs were accepted.
+fn failed<T>(r: std::io::Result<T>, what: &str, p: &Path) -> Result<T, Outcome> {
+    r.map_err(|e| Outcome::Failed(format!("{} {}: {}", what, p.display(), e)))
 }
 
 struct Project {
@@ -264,13 +280,15 @@ fn label(name: &str, v: &Option<String>) -> Result<String, Outcome> {
 }
 
 /// The catalog of the Lean project in `args.requirements`, written to `args.out`.
-pub fn docs(args: &DocsArgs, labels: &Labels, isolation: Isolation, generator: &Path) -> Outcome {
-    match docs_inner(args, labels, isolation, generator) {
+/// Starts the generator, which loads the compiled Lean modules of the project; nothing
+/// here restricts what Lean code of the project can do (see `TRUST_BOUNDARY`).
+pub fn docs(args: &DocsArgs, labels: &Labels, generator: &Path) -> Outcome {
+    match docs_inner(args, labels, generator) {
         Ok(o) | Err(o) => o,
     }
 }
 
-fn docs_inner(args: &DocsArgs, labels: &Labels, isolation: Isolation, generator: &Path) -> Result<Outcome, Outcome> {
+fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path) -> Result<Outcome, Outcome> {
     let revision = label("--revision", &labels.revision)?;
     let baseline_revision = label("--baseline-revision", &labels.baseline_revision)?;
     if !baseline_revision.is_empty() && args.baseline.is_none() {
@@ -281,14 +299,6 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, isolation: Isolation, generator:
         Some(b) => Some(project(b)?),
         None => None,
     };
-    if isolation == Isolation::Required {
-        if let Err(why) = isolation_enforceable() {
-            return Err(Outcome::Input(format!(
-                "the catalog is not generated: generating it loads compiled Lean modules of the project, which is done only in an enforced isolation, and {}",
-                why
-            )));
-        }
-    }
     if !generator.is_file() {
         return Err(Outcome::Input(format!("model generator not found: {}", generator.display())));
     }
@@ -322,16 +332,24 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, isolation: Isolation, generator:
     if let Some(b) = &baseline {
         cmd.arg("--baseline-lib").arg(&b.lib).arg("--baseline-src").arg(&b.src);
     }
-    let run = input(cmd.output(), "model generator", &generator)?;
+    // the generator exists and the inputs were read: not being able to start it is a
+    // failure of the processing
+    let run = failed(cmd.output(), "starting the model generator", &generator)?;
     if !run.status.success() {
         let _ = fs::remove_file(&model_file);
-        return Err(Outcome::Input(format!(
-            "model generator failed (exit {}): {}",
-            run.status.code().map_or("none".to_string(), |c| c.to_string()),
-            String::from_utf8_lossy(&run.stderr).trim()
-        )));
+        let stderr = String::from_utf8_lossy(&run.stderr).trim().to_string();
+        return Err(match run.status.code() {
+            // The exit codes `formal/Generator/Main.lean` defines: 3, it could not use the
+            // project (modules not loadable, extraction refused, content this version does
+            // not write); 2, it refused its arguments, which are built from the manifest.
+            Some(c @ (2 | 3)) => Outcome::Input(format!("model generator refused the project (exit {}): {}", c, stderr)),
+            // Any other code is not one the generator defines (an uncaught error, a
+            // crash); no code means it was ended from outside.
+            Some(c) => Outcome::Failed(format!("model generator ended abnormally (exit {}): {}", c, stderr)),
+            None => Outcome::Failed(format!("model generator ended without an exit code: {}", stderr)),
+        });
     }
-    let text = input(fs::read_to_string(&model_file), "model", &model_file)?;
+    let text = failed(fs::read_to_string(&model_file), "model", &model_file)?;
     let _ = fs::remove_file(&model_file);
 
     let id = p.manifest.id.clone().unwrap_or_else(|| p.manifest.roots.first().map(|r| r.to_lowercase().replace('.', "-")).unwrap_or_default());
@@ -345,13 +363,6 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, isolation: Isolation, generator:
         made: vec![
             ("generator".into(), "flowtract-model".into()),
             ("compared".into(), if baseline.is_some() { "yes".into() } else { "no".into() }),
-            (
-                "run".into(),
-                match isolation {
-                    Isolation::Required => "isolated".into(),
-                    Isolation::TrustedOwnCode => "trusted-own-code".into(),
-                },
-            ),
         ],
     };
     let worker = std::thread::Builder::new().stack_size(1 << 28).spawn(move || {
@@ -361,7 +372,7 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, isolation: Isolation, generator:
     let files = match worker.map(|h| h.join()) {
         Ok(Ok(Ok(v))) => v,
         Ok(Ok(Err(e))) => return Err(Outcome::Input(e)),
-        _ => return Err(Outcome::Input("reading the model failed".into())),
+        _ => return Err(Outcome::Failed("reading the model failed: the worker thread did not end normally".into())),
     };
     let bytes = write_all(&out, &files)?;
     Ok(Outcome::Delivered(format!(
@@ -374,24 +385,27 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, isolation: Isolation, generator:
     )))
 }
 
-/// Writes the files into the prepared output directory and records their names.
+/// Writes the files into the prepared output directory and records their names. The
+/// inputs were accepted and the directory was prepared: an error here is a failure of
+/// the processing (exit code 5), and the directory may then hold an incomplete catalog
+/// without the record of its files.
 fn write_all(out: &Path, files: &[(String, String)]) -> Result<usize, Outcome> {
     let mut list = String::new();
     let mut bytes = 0usize;
     for (rel, content) in files {
         let path = out.join(rel);
         if let Some(dir) = path.parent() {
-            input(fs::create_dir_all(dir), "output directory", dir)?;
+            failed(fs::create_dir_all(dir), "output directory", dir)?;
         }
         // create, never replace: what was there before has been removed, by name
-        let mut f = input(fs::OpenOptions::new().write(true).create_new(true).open(&path), "output file", &path)?;
-        input(f.write_all(content.as_bytes()), "output file", &path)?;
+        let mut f = failed(fs::OpenOptions::new().write(true).create_new(true).open(&path), "output file", &path)?;
+        failed(f.write_all(content.as_bytes()), "output file", &path)?;
         bytes += content.len();
         list.push_str(rel);
         list.push('\n');
     }
     let marker = out.join(MARKER);
-    input(fs::write(&marker, &list), "record of the output", &marker)?;
+    failed(fs::write(&marker, &list), "record of the output", &marker)?;
     Ok(bytes)
 }
 
@@ -486,7 +500,7 @@ fn docs_site_inner(args: &SiteArgs) -> Result<Outcome, Outcome> {
     let s = match worker.map(|h| h.join()) {
         Ok(Ok(Ok(v))) => v,
         Ok(Ok(Err(e))) => return Err(Outcome::Input(e)),
-        _ => return Err(Outcome::Input("assembling the site failed".into())),
+        _ => return Err(Outcome::Failed("assembling the page failed: the worker thread did not end normally".into())),
     };
     let (projects, parts, plain) = (s.projects, s.parts, s.plain);
     let bytes = write_all(&out, &[(SINGLE.to_string(), s.single)])?;
@@ -509,6 +523,7 @@ pub fn finish(o: Outcome) -> i32 {
         Outcome::Delivered(json) => println!("{}", json),
         Outcome::Usage(m) => eprintln!("{{\"outcome\":\"usage\",\"message\":{}}}", json_str(&m)),
         Outcome::Input(m) => eprintln!("{{\"outcome\":\"input\",\"message\":{}}}", json_str(&m)),
+        Outcome::Failed(m) => eprintln!("{{\"outcome\":\"failed\",\"message\":{}}}", json_str(&m)),
     }
     code
 }

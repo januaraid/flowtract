@@ -18,11 +18,9 @@ goal says which state is to be reached, a means says how that state is reached. 
 requirement listed under a means is something that means needs in order to work; why it
 is needed is the requirement's own `purpose` text, which is not repeated here.
 
-The structure of purposes, goals and means is the one of the owner's decisions of
-2026-12-12 (`docs/requirements.md` §7); the owner approved that structure as the design
-direction. The `about` texts are the authors' and have not been reviewed as to their
-meaning, and neither have the individual requirements. A requirement that two means need
-is referred to by both (REQ-16 under G4-3 and G5-1).
+The structure of purposes, goals and means follows `docs/requirements.md` §7. The titles
+and `about` texts are the authors'. A requirement that two means need is referred to by
+both (REQ-16 under G4-3 and G5-1).
 -/
 
 namespace Flowtract.Purposes
@@ -31,7 +29,7 @@ open Flowtract.Catalog
 
 def goals : List Purpose := [
   { id := "P", kind := "purpose", title := "データパイプラインの品質を維持しながら、開発・検証の工数を削減する",
-    about := "Dataform / dbt の BigQuery 変換について、テストの作成と実行、レビュー、検証にかかる工数を、品質を下げずに減らす。形式検証はそのための手段である。工数の削減率は仮説であり、測定していない。目的・目標・手段の構成は 2026-12-12 にオーナーが設計方針として承認したもので、個々の要件の意味的なレビューは済んでいない。" },
+    about := "Dataform / dbt の BigQuery 変換について、テストの作成と実行、レビュー、検証にかかる工数を、品質を下げずに減らす。形式検証はそのための手段である。工数の削減率は仮説であり、測定していない。" },
   { id := "G1", kind := "goal", title := "要件を、厳密で機械的に検証できる形で定義できる", parent := "P",
     about := "要件の正本は Lean の形式仕様だけである。自然言語の要件文は管理しない。要件は最終テーブルごとに 1 つの体系として持ち、一部の条件だけを形式化した段階から使える。" },
   { id := "G1-1", kind := "means", title := "要件を Lean の命題として書く", parent := "G1",
@@ -57,8 +55,8 @@ def goals : List Purpose := [
     about := "証明するのは変換したものなので、変換が意味を変えれば、証明は実際のパイプラインについて何も言わない。SQL の式だけでなく、パイプラインの実行の意味論も対象である。",
     requirements := [{ id := "REQ-07" }, { id := "REQ-32" }] },
   { id := "G3-3", kind := "means", title := "対応している範囲を定め、検証できないものを誤って受理しない", parent := "G3",
-    about := "意味を定めていない処理を、近い意味や推測で置き換えて証明すると、誤った証明済みになる。外部の処理とテーブルは、明示された契約に基づいて扱う。",
-    requirements := [{ id := "REQ-31" }, { id := "REQ-33" }, { id := "REQ-34" }] },
+    about := "意味を定めていない処理を、近い意味や推測で置き換えて証明すると、誤った証明済みになる。外部のテーブル、関数、処理に求める性質は、Lean に明示した前提として書く。前提を書いても、対応していない処理は検証できるようにならない。",
+    requirements := [{ id := "REQ-31" }, { id := "REQ-33" }] },
   { id := "G3-4", kind := "means", title := "形式命題と証明を、作った者に依らず、健全に検査する", parent := "G3",
     about := "証明と反例を作るのは外部の AI か人で、Flowtract は検査する。別の仕様や別の実装についての証明、別の命題の証明、仕様に無い前提に依る証明、不完全な証明、矛盾した前提からの証明は、要件を確かめていない。作った者の報告を根拠にせず、Lean のカーネルで検査する。",
     requirements := [{ id := "REQ-04" }, { id := "REQ-08" }, { id := "REQ-13" }, { id := "REQ-18" }, { id := "REQ-23" }, { id := "REQ-24" }, { id := "REQ-25" }] },
@@ -66,10 +64,7 @@ def goals : List Purpose := [
     about := "形式仕様について証明したことが製品に当てはまるのは、製品が形式仕様の定義どおりに動くときだけである。",
     requirements := [{ id := "REQ-22" }] },
   { id := "G4", kind := "goal", title := "形式検証によって、テストの工数を削減できる", parent := "P",
-    about := "テストを減らせるのは、形式証明によって成立が確かめられた性質についてである。どのテストを減らすかは利用者が判断し、Flowtract は判定しない。削減の効果は仮説であり、測定していない。" },
-  { id := "G4-2", kind := "means", title := "変更の前後の実装の等価性を証明する", parent := "G4",
-    about := "リファクタリング、性能の改善、形式仕様が整っていない既存のパイプラインへの導入で、挙動が変わっていないことを、テストの追加ではなく証明で確かめる。通常の要件検証とは別の補助の検証であり、等価であることは業務要件が正しいことを意味しない。",
-    requirements := [{ id := "REQ-38" }, { id := "REQ-39" }] },
+    about := "工数の削減は、要件の形式検証（G3）によって得られる。テストを減らせるのは、形式証明によって成立が確かめられた性質についてである。そのために、何が証明され、何をほかの方法で確かめる必要が残るかを明確にする（G4-3）。どのテストを減らすかは利用者が判断し、Flowtract は判定しない。削減の効果は仮説であり、測定していない。" },
   { id := "G4-3", kind := "means", title := "形式証明で確かめられた性質と、別に確かめる必要がある条件を、明確にする", parent := "G4",
     about := "テストを減らしてよいかどうかを判断するには、何が証明され、その証明が何を前提にし、どの前提を外部で確かめる必要があり、どの条件が形式化されていないかが分からなければならない。Flowtract は、その根拠を報告に示すところまでを受け持つ。報告の要件は、G5-1 と同じものである。",
     requirements := [{ id := "REQ-16" }] },
@@ -87,7 +82,7 @@ def goals : List Purpose := [
   { id := "G6", kind := "goal", title := "実際の業務環境で、安全に使える", parent := "P",
     about := "実行時の安全性に限る。証明の検査の健全性は G3 が受け持つ。" },
   { id := "G6-1", kind := "means", title := "実行時の安全性を保つ", parent := "G6",
-    about := "利用者のファイルを意図せず変更しない。外部と通信せず、実データにアクセスしない。非信頼のコードを隔離して処理する。計算資源を制限し、上限を超えたら安全に終わる。",
+    about := "利用者のファイルを意図せず変更しない。Flowtract 自身は、外部と通信せず、実データにアクセスせず、指定された場所だけを読み書きする。計算資源を制限し、上限を超えたら安全に終わる。利用者の Lean コードの副作用は制限せず、隔離された環境の用意は利用者の責任である。",
     requirements := [{ id := "REQ-19" }, { id := "REQ-20" }, { id := "REQ-28" }, { id := "REQ-30" }] }]
 
 end Flowtract.Purposes

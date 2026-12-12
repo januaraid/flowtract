@@ -123,15 +123,15 @@ jobs:
           for n in 1 2; do
             if [ -n "$base" ]; then
               ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
-                --generator formal/.lake/build/bin/flowtract-model --trusted-own-code yes \
+                --generator formal/.lake/build/bin/flowtract-model \
                 --revision "$GITHUB_SHA" --baseline "$RUNNER_TEMP/baseline/formal" --baseline-revision "$base"
             else
               ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
-                --generator formal/.lake/build/bin/flowtract-model --trusted-own-code yes \
+                --generator formal/.lake/build/bin/flowtract-model \
                 --revision "$GITHUB_SHA"
             fi
             ./target/release/flowtract-dev catalog --requirements samples/sales --baseline samples/sales-baseline \
-              --out "out/data$n/sales" --generator formal/.lake/build/bin/flowtract-model --trusted-own-code yes \
+              --out "out/data$n/sales" --generator formal/.lake/build/bin/flowtract-model \
               --revision "$GITHUB_SHA" --baseline-revision "samples/sales-baseline@$GITHUB_SHA"
             ./target/release/flowtract docs-site --catalogs "out/data$n" --out "out/page$n"
           done

@@ -10,8 +10,6 @@ import Flowtract.Dependency
 import Flowtract.Verdict
 import Flowtract.Identity
 import Flowtract.Verification
-import Flowtract.Equivalence
-import Flowtract.Preservation
 import Flowtract.RequirementDiff
 import Flowtract.TrustBoundary
 import Flowtract.Pipeline
@@ -20,12 +18,10 @@ import Flowtract.Obligations
 import Flowtract.Rejections
 import Flowtract.Examples.Fixtures
 import Flowtract.Examples.EndToEnd
-import Flowtract.Examples.Refactoring
 import Flowtract.ReviewModel
 import Flowtract.Report
 import Flowtract.Cli
 import Flowtract.Adapter
-import Flowtract.Html
 import Flowtract.Effects
 import Flowtract.Reach
 import Flowtract.Assist

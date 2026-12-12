@@ -119,6 +119,7 @@
         d.declChanges.changed.forEach(function (n) { P.declMark.set(n, 'changed'); });
         d.declChanges.removed.forEach(function (n) { P.declMark.set(n, 'removed'); });
         P.textChange = new Map(); d.textChanges.forEach(function (t) { P.textChange.set(t.name, t); });
+        P.sameSource = new Set(df.sameSource);
         return P;
       });
     });
@@ -783,10 +784,50 @@
 
   var MARK = { added: '追加', removed: '削除', changed: '変更', affected: '影響の可能性', unconfirmed: '影響未確認' };
   var MARKCLS = { added: 'ad', removed: 'rm', changed: 'ch', affected: 'af', unconfirmed: 'af' };
-  var ITEMKIND = { title: '題名', category: '区分', texts: '目的・対象の文', attributes: '属性', notes: '適用範囲・制約などの文', guarantees: '満たすべき条件の構成', statements: '挙げている命題' };
+  var ITEMKIND = { title: '題名', category: '区分', purpose: '目的の文', subject: '対象の文', attributes: '属性', notes: '適用範囲・制約などの文', guarantees: '満たすべき条件の構成', statements: '挙げている命題' };
   var DECLKIND = { kind: '宣言の種類', body: '本体の有無', signature: '型', variables: '変数', premises: '前提', conclusion: '結論',
     'conclusion-unconfirmed': '結論（比較未確認: 変数の対応を確定できない）', arrangement: '変数と前提の並び', members: '構成子' };
   function markSpan(m) { return m ? h('span', { class: 'kind ' + MARKCLS[m] }, MARK[m]) : null; }
+  /* The difference of the conditions of a requirement. Which condition is which, and what
+     differs, is decided in Lean (Catalog.conditionDelta); here it is only drawn. */
+  var CONDKIND = { about: '説明文', statements: '挙げている形式命題', formalized: '形式命題が付いた', unformalized: '形式命題が無くなった' };
+  var CONDRULE = '条件は題名だけで対応づけている。題名が書き換えられた条件は、削除と追加として示す（どれがどれを引き継いだかは推測しない）。両方に同じ内容である条件は示さない。';
+  function formalSpan(c) { var n = c.statements.length; return h('span', { class: n ? 'state' : 'state w' }, n ? '形式命題あり（' + n + ' 件）' : '形式命題なし（未形式化）'); }
+  function bareCount(cs) { return cs.filter(function (c) { return !c.statements.length; }).length; }
+  function condLine(m, c) { return h('div', { class: 'ct' }, markSpan(m), h('div', null, h('span', { class: 'cn' }, c.title), '　', formalSpan(c))); }
+  /* Conditions of a requirement that is added or removed as a whole. */
+  function condList(m, cs) {
+    return h('div', { class: 'cds' }, cs.map(function (c) { return h('div', { class: 'cd' }, condLine(m, c), c.about ? h('p', { class: 'say' }, c.about) : null); }));
+  }
+  function condDiff(P, cd, full) {
+    var w = h('div', { class: 'cds' });
+    function names(xs, cur) { return xs.map(function (x) { return h('code', null, cur && P.index.has(x) ? link(declRoute(P, x), null, x) : x); }); }
+    function one(m, c, cur) {
+      var d = h('div', { class: 'cd' }, condLine(m, c), c.about ? h('p', { class: 'say' }, c.about) : null);
+      if (full && c.statements.length) d.appendChild(h('ul', { class: 'plain' }, names(c.statements, cur).map(function (x) { return h('li', null, x); })));
+      w.appendChild(d);
+    }
+    cd.added.forEach(function (c) { one('added', c, true); });
+    cd.removed.forEach(function (c) { one('removed', c, false); });
+    cd.changed.forEach(function (x) {
+      var d = h('div', { class: 'cd' }, h('div', { class: 'ct' }, markSpan('changed'), h('div', null, h('span', { class: 'cn' }, x.new.title))),
+        h('p', { class: 'meta' }, '違い: ' + x.kinds.map(function (k) { return CONDKIND[k] || k; }).join('、')),
+        h('p', { class: 'meta' }, '比較対象（旧）: ', formalSpan(x.old), '　現在（新）: ', formalSpan(x.new)));
+      if (full) {
+        if (x.kinds.indexOf('about') >= 0) d.appendChild(h('div', { class: 'twoside' }, h('div', { class: 'o' }, h('b', null, '比較対象（旧）の説明文'), x.old.about || none('なし')), h('div', { class: 'nw' }, h('b', null, '現在（新）の説明文'), x.new.about || none('なし'))));
+        if (x.statementsRemoved.length || x.statementsAdded.length) d.appendChild(h('ul', { class: 'plain' },
+          names(x.statementsRemoved, false).map(function (n) { return h('li', null, markSpan('removed'), ' ', n); }),
+          names(x.statementsAdded, true).map(function (n) { return h('li', null, markSpan('added'), ' ', n); })));
+      }
+      w.appendChild(d);
+    });
+    return w;
+  }
+  function condCount(cd) { return cd.added.length + cd.removed.length + cd.changed.length; }
+  function condWord(cd) {
+    var nb = bareCount(cd.added) + bareCount(cd.removed) + cd.changed.filter(function (x) { return !x.old.statements.length || !x.new.statements.length; }).length;
+    return '条件の違い: 追加 ' + cd.added.length + ' 件、削除 ' + cd.removed.length + ' 件、変更 ' + cd.changed.length + ' 件' + (nb ? '。このうち、形式命題の無い条件に関わるもの ' + nb + ' 件' : '');
+  }
 
   /* ---------- frame ---------- */
   var app = document.getElementById('app');
@@ -904,7 +945,7 @@
   }
   function crumb(P) {
     var c = h('div', { class: 'crumb' }, link(route('p', P.id), null, P.cat.project.title));
-    for (var i = 1; i < arguments.length; i++) { add(c, ' › '); add(c, arguments[i]); }
+    for (var i = 1; i < arguments.length; i++) { if (arguments[i] == null) continue; add(c, ' › '); add(c, arguments[i]); }
     return c;
   }
 
@@ -948,9 +989,9 @@
     });
     return g;
   }
-  var PROBLEM = { 'duplicate-item': '同じ識別子の要件が複数ある', 'duplicate-target': '同じ名前の検証対象が複数ある', 'duplicate-goal': '同じ識別子の目標が複数ある',
-    'missing-parent': '親の目標が無い', 'not-rooted': '根までたどれない（循環の可能性）', 'missing-requirement': '目標が挙げる要件が無い',
-    'ambiguous-requirement': '目標が挙げる要件が一意に決まらない', 'unknown-target': '目標が挙げる検証対象が無い' };
+  var PROBLEM = { 'duplicate-item': '同じ識別子の要件が複数ある', 'duplicate-target': '同じ名前の検証対象が複数ある', 'duplicate-goal': '同じ識別子の項目（目的・目標・手段）が複数ある',
+    'missing-parent': '親の項目が無い', 'not-rooted': '根までたどれない（循環の可能性）', 'missing-requirement': '項目（目的・目標・手段）が挙げる要件が無い',
+    'ambiguous-requirement': '項目（目的・目標・手段）が挙げる要件が一意に決まらない', 'unknown-target': '項目（目的・目標・手段）が挙げる検証対象が無い' };
   function structureNotes(P) {
     var out = [], c = P.cat;
     if (c.outline.length) {
@@ -1002,9 +1043,10 @@
     frame(P, 'home', page);
   }
   var GKIND = { purpose: '目的', goal: '目標', means: '手段' };
+  var GOALKIND = { kind: '種別', title: '題名', about: '説明文', parent: '親の項目', requirements: '挙げている要件', targets: '関わる検証対象' };
   function vGoals(P, gid) {
     var top = gid ? P.goals.get(gid) : null;
-    if (gid && !top) return vError(P, '目標 ' + gid + ' はこのプロジェクトに無い。');
+    if (gid && !top) return vError(P, '目的・目標・手段の項目 ' + gid + ' はこのプロジェクトに無い。');
     var page = [];
     if (!top) {
       page.push(crumb(P, '目的と目標'), h('h1', null, '目的から要件まで'));
@@ -1052,15 +1094,15 @@
     function block(g, title) {
       var rs = goalReqs(P, g.id), m = h('div', { class: 'mean' + (rs.length ? '' : ' empty') });
       m.appendChild(h('div', { class: 'mt' }, title, g.about && g !== top ? h('div', { class: 'meta' }, g.about) : null));
-      m.appendChild(h('div', null, rs.length ? rs.map(function (r) { return reqRow(P, r); }) : none('この目標には要件が挙がっていない')));
+      m.appendChild(h('div', null, rs.length ? rs.map(function (r) { return reqRow(P, r); }) : none('この' + (GKIND[g.kind] || '項目') + 'には要件が挙がっていない')));
       return m;
     }
-    if (goalReqs(P, top.id).length || !goalChildren(P, top.id).length) means.appendChild(block(top, 'この目標に直接挙がっている要件'));
+    if (goalReqs(P, top.id).length || !goalChildren(P, top.id).length) means.appendChild(block(top, 'この' + (GKIND[top.kind] || '項目') + 'に直接挙がっている要件'));
     goalChildren(P, top.id).forEach(function (g) {
       means.appendChild(block(g, [h('small', { class: 'meta' }, g.id + ' '), goalChildren(P, g.id).length ? link(route('p', P.id, 'goal', g.id), null, g.title) : g.title]));
     });
     page.push(means);
-    page.push(h('p', { class: 'note' }, '要件が挙がっていることは、この目標が達成されていることを意味しない。足りない要件が無いかは、読む人が判断する。'));
+    page.push(h('p', { class: 'note' }, '要件が挙がっていることは、この' + (GKIND[top.kind] || '項目') + 'が達成されていることを意味しない。足りない要件が無いかは、読む人が判断する。'));
     frame(P, 'goal:' + (parent && parent.parent === '' ? top.id : (parent ? parent.id : top.id)), page);
   }
   function attrCells(P, it) {
@@ -1159,7 +1201,7 @@
       add(body, sec(6, '関連する目的・目標'));
       var gs = P.cat.goals.filter(function (g) { return (P.goalItems.get(g.id) || []).some(function (x) { return x.join('\u0000') === keyOf(it); }); });
       if (!P.cat.goals.length) body.appendChild(h('p', null, none('このプロジェクトには目的と目標が書かれていない')));
-      else if (!gs.length) body.appendChild(h('p', { class: 'state w' }, 'この要件は、どの目標からも挙げられていない。'));
+      else if (!gs.length) body.appendChild(h('p', { class: 'state w' }, 'この要件は、どの目的・目標・手段からも挙げられていない。'));
       gs.forEach(function (g) {
         var p = h('p');
         goalPath(P, g.id).forEach(function (x, i) { if (i) add(p, ' › '); add(p, x.parent === '' ? x.title : link(route('p', P.id, 'goal', x.id), null, x.id + ' ' + x.title)); });
@@ -1229,7 +1271,7 @@
     return decl(P, name).then(function (n) {
       var rows = P.diff.text[name];
       if (rows && o && n && o.source != null && n.source != null) w.appendChild(diffTable(rows, o.source, n.source));
-      else if (o && n && o.source === n.source) w.appendChild(h('p', { class: 'meta' }, '原文は同じである（参照している定義の内容が違う）。'));
+      else if (P.sameSource.has(name)) w.appendChild(h('p', { class: 'meta' }, '原文（書かれた文字列）は、比較対象と現在とで同じである。違うのは、その原文から Lean が組み立てた内容（型や本体）である。'));
       else if (o && o.source != null && !n) w.appendChild(h('pre', { class: 'src' }, o.source));
       else w.appendChild(h('p', { class: 'meta' }, '原文の差分は表示できない。'));
       return w;
@@ -1244,20 +1286,30 @@
       w.appendChild(h('h2', null, '要件の記述の違い'));
       w.appendChild(h('p', null, '違いのある項目: ' + ch.kinds.map(function (x) { return ITEMKIND[x] || x; }).join('、')));
       var o = ch.old.item, n = ch.new.item;
+      /* What differs is named by Lean (ch.kinds, Catalog.itemChanges); a pair is drawn for a named kind. */
+      function has(kind) { return ch.kinds.indexOf(kind) >= 0; }
       function pair(title, a, b) {
-        if (a === b) return;
         w.appendChild(h('h3', null, title));
         w.appendChild(h('div', { class: 'twoside' }, h('div', { class: 'o' }, h('b', null, '比較対象（旧）'), a || none('なし')), h('div', { class: 'nw' }, h('b', null, '現在（新）'), b || none('なし'))));
       }
-      pair('題名', o.title, n.title); pair('区分', o.category, n.category); pair('目的', o.purpose, n.purpose); pair('対象', o.subject, n.subject);
-      function parts(x) { return x.parts.map(function (p, i) { return (i + 1) + '. ' + p.title + (p.about ? '\n   ' + p.about : ''); }).join('\n'); }
-      if (parts(o) !== parts(n)) pair('満たすべき条件', parts(o), parts(n));
+      if (has('title')) pair('題名', o.title, n.title);
+      if (has('category')) pair('区分', o.category, n.category);
+      if (has('purpose')) pair('目的', o.purpose, n.purpose);
+      if (has('subject')) pair('対象', o.subject, n.subject);
+      if (condCount(ch.conditions) || ch.conditionsRearranged) {
+        w.appendChild(h('h3', null, '満たすべき条件'));
+        w.appendChild(h('p', { class: 'meta' }, CONDRULE + ' 命題は内容で比べるので、名前が同じで内容が違う命題は、削除と追加の両方に出る。'));
+        if (condCount(ch.conditions)) { w.appendChild(h('p', null, condWord(ch.conditions))); w.appendChild(condDiff(P, ch.conditions, true)); }
+        if (ch.conditionsRearranged) w.appendChild(h('p', null, '追加・削除・変更された条件は無い。新旧は同じ条件を持ち、違うのは条件の並び順、または同じ内容の条件の数である。'));
+      }
       function notes(x) { return x.notes.map(function (m) { return short(m[0]) + ':\n' + m[1].map(function (t) { return '  ・' + t; }).join('\n'); }).join('\n'); }
-      if (notes(o) !== notes(n)) pair('適用範囲・制約など', notes(o), notes(n));
-      var gone = ch.old.names.filter(function (x) { return ch.new.names.indexOf(x) < 0; }), came = ch.new.names.filter(function (x) { return ch.old.names.indexOf(x) < 0; });
+      if (has('notes')) pair('適用範囲・制約など', notes(o), notes(n));
+      /* Which statements it no longer has and which it has newly: Catalog.change, by content identity. */
+      var gone = ch.statementsRemoved, came = ch.statementsAdded;
       if (gone.length || came.length) {
         w.appendChild(h('h3', null, '挙げている命題'));
-        w.appendChild(h('ul', { class: 'plain' }, gone.map(function (x) { return h('li', null, markSpan('removed'), ' ', h('code', null, x)); }), came.map(function (x) { return h('li', null, markSpan('added'), ' ', h('code', null, link(declRoute(P, x), null, x))); })));
+        w.appendChild(h('p', { class: 'meta' }, '命題は内容で比べる。名前が同じで内容が違う命題は、削除と追加の両方に出る。'));
+        w.appendChild(h('ul', { class: 'plain' }, gone.map(function (x) { return h('li', null, markSpan('removed'), ' ', h('code', null, x)); }), came.map(function (x) { return h('li', null, markSpan('added'), ' ', h('code', null, P.index.has(x) ? link(declRoute(P, x), null, x) : x)); })));
       }
     }
     var own = r.statements.filter(function (s) { return s.name && (P.declMark.get(s.name) || P.textChange.get(s.name)); });
@@ -1285,7 +1337,7 @@
     var page = [crumb(P, '比較対象との差分'), h('h1', null, '比較対象との差分')];
     page.push(h('p', { class: 'lead' }, 'カタログを作るときに指定された比較対象と、現在の仕様との違い。'));
     page.push(revLine(P, 'rev'));
-    page.push(h('p', { class: 'note' }, '示すのは、書かれたものと構造の違い、そして参照関係から見て影響しうる範囲である。違いがあることは意味が変わったことの証明ではなく、違いが見つからないことは意味が同じことの証明ではない。等価性検証（証明による保存の確認）とは別のものである。'));
+    page.push(h('p', { class: 'note' }, '示すのは、書かれたものと構造の違い、そして参照関係から見て影響しうる範囲である。差分はレビューの補助であり、検証ではない。違いがあることは意味が変わったことの証明ではなく、違いが見つからないことは意味が同じことの証明ではない。'));
     function reqs(title, m, xs, extra) {
       page.push(h('h2', null, title + ' ' + xs.length + ' 件'));
       if (!xs.length) { page.push(h('p', null, none('なし'))); return; }
@@ -1293,27 +1345,54 @@
         var it = x.item, cur = P.byKey.get(keyOf(it));
         var row = h('div', { class: 'rq' }, h('small', null, it.id), cur && m !== 'removed' ? link(itemRoute(P, it) + (m === 'added' ? '' : '/diff'), null, it.title) : h('span', null, it.title), h('span', { class: 'st' }, extra ? extra(x) : ''));
         page.push(row);
+        if (m === 'changed' && condCount(x.conditions)) page.push(h('details', { class: 'view cdf' }, h('summary', null, condWord(x.conditions)), condDiff(P, x.conditions, false)));
+        if ((m === 'added' || m === 'removed') && it.parts && it.parts.length) page.push(h('details', { class: 'view cdf' },
+          h('summary', null, (m === 'added' ? '追加された要件の条件 ' : '削除された要件の条件 ') + it.parts.length + ' 件' + (bareCount(it.parts) ? '（うち形式命題なし ' + bareCount(it.parts) + ' 件）' : '')), condList(m, it.parts)));
       });
     }
+    page.push(h('p', { class: 'meta' }, '要件ごとに、追加・削除・変更された条件を示す（形式命題の無い条件も含む）。' + CONDRULE));
     reqs('追加された要件', 'added', df.added);
     reqs('削除された要件', 'removed', df.removed);
     if (df.removed.length) page.push(h('p', { class: 'meta' }, '削除が正しいかどうかは、ここでは判断しない。'));
-    reqs('記述または命題が変更された要件', 'changed', df.changed.map(function (c) { return { item: c.new.item, kinds: c.kinds }; }), function (x) { return x.kinds.map(function (q) { return ITEMKIND[q] || q; }).join('、'); });
+    reqs('記述または命題が変更された要件', 'changed', df.changed.map(function (c) { return { item: c.new.item, kinds: c.kinds, conditions: c.conditions }; }), function (x) { return x.kinds.map(function (q) { return ITEMKIND[q] || q; }).join('、'); });
     reqs('影響の可能性がある要件（自身は同じで、参照する定義が違う）', 'affected', df.affected.map(function (a) { var r = P.byKey.get(a.key.join('\u0000')); return { item: r ? r.item : { id: a.key[2], title: '', group: a.key[0], target: a.key[1] }, causes: a.causes }; }),
       function (x) { return '違いのある宣言 ' + x.causes.length + ' 件'; });
     reqs('影響を確認できない要件', 'unconfirmed', df.unconfirmed.map(function (k) { var r = P.byKey.get(k.join('\u0000')); return { item: r ? r.item : { id: k[2], title: '', group: k[0], target: k[1] } }; }));
-    if (df.goalsAdded.length || df.goalsRemoved.length || df.links.length || df.targetsAdded.length || df.targetsRemoved.length) {
-      page.push(h('h2', null, '目的・目標・検証対象の違い'));
+    var gd = df.goals;
+    if (gd.added.length || gd.removed.length || gd.changed.length || df.links.length || df.targetsAdded.length || df.targetsRemoved.length) {
+      page.push(h('h2', null, '目的・目標・手段・検証対象の違い'));
+      page.push(h('p', { class: 'meta' }, '目的・目標・手段は識別子だけで対応づけている。種別は作成者が書いたとおりに示す。両方に同じ内容である項目は示さない。'));
       var ul = h('ul', { class: 'plain' });
-      df.goalsAdded.forEach(function (g) { ul.appendChild(h('li', null, markSpan('added'), ' 目標 ' + g.id + ' ' + g.title)); });
-      df.goalsRemoved.forEach(function (g) { ul.appendChild(h('li', null, markSpan('removed'), ' 目標 ' + g.id + ' ' + g.title)); });
+      /* Which entry is which, and what differs, is decided in Lean (Catalog.goalDelta); here it is only drawn. */
+      var gword = function (g) { return (GKIND[g.kind] || (g.kind ? g.kind : '（種別なし）')) + ' ' + g.id + ' ' + g.title; };
+      var refWord = function (r) { return (r[0] ? r[0] + ' / ' : '') + r[1]; };
+      gd.added.forEach(function (g) { ul.appendChild(h('li', null, markSpan('added'), ' ' + gword(g))); });
+      gd.removed.forEach(function (g) { ul.appendChild(h('li', null, markSpan('removed'), ' ' + gword(g))); });
+      gd.changed.forEach(function (x) {
+        var li = h('li', null, markSpan('changed'), ' ' + gword(x.new), h('div', { class: 'meta' }, '違い: ' + x.kinds.map(function (k) { return GOALKIND[k] || k; }).join('、')));
+        var two = function (title, a, b) { li.appendChild(h('div', { class: 'gch' }, h('div', { class: 'meta' }, title), h('div', { class: 'twoside' }, h('div', { class: 'o' }, h('b', null, '比較対象（旧）'), a || none('なし')), h('div', { class: 'nw' }, h('b', null, '現在（新）'), b || none('なし'))))); };
+        x.kinds.forEach(function (k) {
+          if (k === 'kind') two('種別', GKIND[x.old.kind] || x.old.kind, GKIND[x.new.kind] || x.new.kind);
+          else if (k === 'title') two('題名', x.old.title, x.new.title);
+          else if (k === 'about') two('説明文', x.old.about, x.new.about);
+          else if (k === 'parent') two('親の項目', x.old.parent, x.new.parent);
+          else if (k === 'targets') two('関わる検証対象', x.old.targets.join('、'), x.new.targets.join('、'));
+          else if (k === 'requirements') li.appendChild(h('div', { class: 'gch' }, h('div', { class: 'meta' }, '挙げている要件'),
+            x.requirementsRemoved.length || x.requirementsAdded.length ? h('ul', { class: 'plain' },
+              x.requirementsRemoved.map(function (r) { return h('li', null, markSpan('removed'), ' ' + refWord(r)); }),
+              x.requirementsAdded.map(function (r) { return h('li', null, markSpan('added'), ' ' + refWord(r)); })) : null,
+            h('div', { class: 'meta' }, '比較対象（旧）: ' + (x.old.requirements.map(refWord).join('、') || 'なし')), h('div', { class: 'meta' }, '現在（新）: ' + (x.new.requirements.map(refWord).join('、') || 'なし'))));
+        });
+        ul.appendChild(li);
+      });
       df.targetsAdded.forEach(function (t) { ul.appendChild(h('li', null, markSpan('added'), ' 検証対象 ' + t.name)); });
       df.targetsRemoved.forEach(function (t) { ul.appendChild(h('li', null, markSpan('removed'), ' 検証対象 ' + t.name)); });
-      df.links.forEach(function (l) { ul.appendChild(h('li', null, markSpan('changed'), ' ' + l.key[2] + ' を挙げる目標: ' + (l.old.join('、') || 'なし') + ' → ' + (l.new.join('、') || 'なし'))); });
+      df.links.forEach(function (l) { ul.appendChild(h('li', null, markSpan('changed'), ' ' + l.key[2] + ' を挙げる項目: ' + (l.old.join('、') || 'なし') + ' → ' + (l.new.join('、') || 'なし'))); });
       page.push(ul);
     }
     page.push(h('h2', null, '定義・定理の違い'));
-    function own(n) { var e = P.index.get(n); return e ? e[2] === 0 : (P.oldDecl.has(n) && !/\._|\.match_|\.eq_|\.rec$|\.casesOn$/.test(n)); }
+    /* Written by a person in a module of its set: the catalog data says it of the current set (index), the generator of the compared set (oldDecls). */
+    function own(n) { var e = P.index.get(n), o = P.oldDecl.get(n); return e ? e[2] === 0 : !!(o && o.written); }
     function declList(title, m, names) {
       var mine = names.filter(own), gen = names.length - mine.length;
       page.push(h('h3', null, title + ' ' + mine.length + ' 件'));

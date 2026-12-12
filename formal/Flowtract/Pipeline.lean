@@ -1,7 +1,6 @@
 import Flowtract.Sql.Lowering
 import Flowtract.Sql.Exact
 import Flowtract.Identity
-import Flowtract.Preservation
 
 /-!
 # Flowtract.Pipeline — pipeline semantics of a dependency closure
@@ -18,12 +17,8 @@ import Flowtract.Preservation
 `exactDag g cat nodes` checks that every node is in the exact fragment with respect to
 the schemas available at that point (`cat`: schemas of the input tables from the catalog,
 extended by each node's output schema). For databases conforming to `cat`:
-* the run is total and its result is unique **up to row order of every table**
-  (`exactDag_det`, using permutation invariance `stepExact_perm`);
-* hence the target observation `bagObs` is deterministic (`exactDag_obs_det`), and model
-  preservation transfers to conforming, live engines (`dag_preservation_transfer`).
-`twoStage_equiv` is a machine-checked equivalence of a two-stage pipeline and its
-inlined one-stage refactoring for **all** conforming inputs.
+* the run is total (`exactDag_run`) and its result is unique **up to row order of every
+  table** (`exactDag_det`, using permutation invariance `stepExact_perm`).
 -/
 
 namespace Flowtract.Pipeline
@@ -349,68 +344,6 @@ theorem exactDag_det :
       obtain ⟨_, hfe, _⟩ := (ch _).1 hf
       cases hfe
 
-/-- Observations that do not depend on row order. -/
-def PermInv {O : Type} (obs : Table → O) : Prop := ∀ t t', List.Perm t t' → obs t = obs t'
-
-omit hg in
-theorem bagObs_permInv : PermInv bagObs := by
-  intro t t' hp
-  funext r
-  simp [bagObs, hp.count_eq]
-
-omit hg in
-theorem output_obs_eq {O : Type} {obs : Table → O} (hobs : PermInv obs) {d d' : Database}
-    (target : String) (he : DbEq d d') :
-    (output target (.success d)).map obs = (output target (.success d')).map obs := by
-  rcases he target with ⟨h1, h2⟩ | ⟨a, b, ha, hb, hp⟩
-  · simp [output, h1, h2, Outcome.map]
-  · simp only [output, ha, hb, Outcome.map, Outcome.success.injEq]
-    exact hobs a b hp
-
-/-- Every row-order-invariant observation of the target of an exact DAG is
-deterministic. -/
-theorem exactDag_obs_det {O : Type} {obs : Table → O} (hobs : PermInv obs)
-    (nodes : List (String × Query)) (cat : Catalog)
-    (h : exactDag env.reg cat nodes = true) (target : String) (db : Database) (hc : Conforms cat db)
-    (o o' : Outcome Table) (h1 : dagSem (srcSem env) nodes target db o)
-    (h2 : dagSem (srcSem env) nodes target db o') : o.map obs = o'.map obs := by
-  obtain ⟨d1, hr1, rfl⟩ := h1
-  obtain ⟨d2, hr2, rfl⟩ := h2
-  obtain ⟨d, d', rfl, rfl, he⟩ := exactDag_det env hg nodes cat h db db hc (DbEq.refl db) _ _ hr1 hr2
-  exact output_obs_eq hobs target he
-
-theorem exactDag_observed {O : Type} {obs : Table → O} (hobs : PermInv obs)
-    (nodes : List (String × Query)) (cat : Catalog)
-    (h : exactDag env.reg cat nodes = true) (target : String) (db : Database) (hc : Conforms cat db)
-    (o : Outcome O) :
-    Observed (dagSem (srcSem env) nodes target) obs db o ↔
-      o = (output target (.success (runExact env.reg nodes db))).map obs := by
-  have hrun := exactDag_run env hg nodes cat h db hc
-  constructor
-  · rintro ⟨o', ho', rfl⟩
-    exact exactDag_obs_det env hg hobs nodes cat h target db hc _ _ ho' ⟨_, hrun, rfl⟩
-  · rintro rfl
-    exact ⟨_, ⟨_, hrun, rfl⟩, rfl⟩
-
-/-- Preservation between two exact DAGs transfers to the real engines, given
-conformance and liveness only (no extra exactness assumption). -/
-theorem dag_preservation_transfer {O : Type} {obs : Table → O} (hobs : PermInv obs)
-    (oldN newN : List (String × Query)) (envO envN : Catalog)
-    (hO : exactDag env.reg envO oldN = true) (hN : exactDag env.reg envN newN = true) (target : String)
-    (adm : Database → Prop) (hconf : ∀ db, adm db → Conforms envO db ∧ Conforms envN db)
-    (rOld rNew : Semantics Database Table)
-    (cOld : ∀ i o, rOld i o → dagSem (srcSem env) oldN target i o)
-    (cNew : ∀ i o, rNew i o → dagSem (srcSem env) newN target i o)
-    (lOld : ∀ i, adm i → ∃ o, rOld i o) (lNew : ∀ i, adm i → ∃ o, rNew i o)
-    (hpres : Preserves adm (dagSem (srcSem env) oldN target) obs
-      (dagSem (srcSem env) newN target) obs) :
-    Preserves adm rOld obs rNew obs :=
-  preserves_real_of_obsExact hpres
-    (obsExact_of_conformance cOld lOld fun db ha o o' h h' =>
-      exactDag_obs_det env hg hobs oldN envO hO target db (hconf db ha).1 o o' h h')
-    (obsExact_of_conformance cNew lNew fun db ha o o' h h' =>
-      exactDag_obs_det env hg hobs newN envN hN target db (hconf db ha).2 o o' h h')
-
 end
 
 /-! ## Typing of a whole closure -/
@@ -430,68 +363,10 @@ def typeDag (g : Registry) (cat : Catalog) : List (String × Query) → Option C
       else none
     | none => none
 
-/-! ## A two-stage pipeline and its inlined refactoring (positive example) -/
+/-- 意味: 元のテーブル `src` の 0 番目の列だけを、すべての行について取り出すクエリ。例に使う。
 
+例: `keepAll "raw.orders"` は、`raw.orders` の各行の 0 番目の列からなるテーブルを作る。 -/
 def keepAll (src : String) : Query :=
   { source := src, select := [.col 0], filter := .lit .bool (Value.bool true) }
-
-def qStg : Query := keepAll "raw"
-def qMartOld : Query := keepAll "stg"
-def qMartNew : Query := keepAll "raw"
-
-def oldDag : List (String × Query) := [("stg", qStg), ("mart", qMartOld)]
-def newDag : List (String × Query) := [("mart", qMartNew)]
-
-def cat₀ : Catalog := fun x => if x = "raw" then some [.int64] else none
-
-theorem oldDag_exact (g : Registry) : exactDag g cat₀ oldDag = true := by
-  simp [exactDag, oldDag, qStg, qMartOld, keepAll, cat₀, Catalog.set, Query.outSchema,
-    Query.exactB, Query.OrderFree, Expr.typesOf, Expr.typeOf, Expr.exact, Expr.exactList,
-    Value.HasType, Value.bool, Datum.HasType]
-
-theorem newDag_exact (g : Registry) : exactDag g cat₀ newDag = true := by
-  simp [exactDag, newDag, qMartNew, keepAll, cat₀, Query.outSchema,
-    Query.exactB, Query.OrderFree, Expr.typesOf, Expr.typeOf, Expr.exact, Expr.exactList,
-    Value.HasType, Value.bool, Datum.HasType]
-
-theorem filterMap_congr_mem {α β : Type} {f g : α → Option β} :
-    ∀ (l : List α), (∀ x ∈ l, f x = g x) → l.filterMap f = l.filterMap g
-  | [], _ => rfl
-  | x :: xs, h => by
-    simp only [List.filterMap_cons, h x List.mem_cons_self,
-      filterMap_congr_mem xs (fun y hy => h y (List.mem_cons_of_mem _ hy))]
-
-theorem rowResult_keepAll (g : Registry) (src : String) (r : Row) (v : Value)
-    (hv : r[0]? = some v) : rowResult g (keepAll src) r = some [v] := by
-  simp [rowResult, keepAll, Expr.evalX, Expr.evalXs, hv, Value.bool]
-
-/-- Machine-checked equivalence of a multi-stage pipeline and its refactoring, for every
-input conforming to the catalog, every consistent registry and every context. -/
-theorem twoStage_equiv (env : Env) (hg : env.reg.Consistent) :
-    Preserves (Conforms cat₀) (dagSem (srcSem env) oldDag "mart") bagObs
-      (dagSem (srcSem env) newDag "mart") bagObs := by
-  intro db hc o
-  rw [exactDag_observed env hg bagObs_permInv oldDag cat₀ (oldDag_exact _) "mart" db hc,
-    exactDag_observed env hg bagObs_permInv newDag cat₀ (newDag_exact _) "mart" db hc]
-  obtain ⟨rows, hrows, hsch⟩ := hc "raw" [.int64] (by simp [cat₀])
-  have hstg : stepExact env.reg qStg db = rows.filterMap (rowResult env.reg qStg) := by
-    simp [stepExact, qStg, keepAll, hrows]
-  have hnew : stepExact env.reg qMartNew db = rows.filterMap (rowResult env.reg qMartNew) := by
-    simp [stepExact, qMartNew, keepAll, hrows]
-  have hmart : stepExact env.reg qMartOld (setTable db "stg" (stepExact env.reg qStg db)) =
-      (rows.filterMap (rowResult env.reg qStg)).filterMap (rowResult env.reg qMartOld) := by
-    rw [hstg]
-    simp [stepExact, qMartOld, keepAll, setTable]
-  have heq : (rows.filterMap (rowResult env.reg qStg)).filterMap (rowResult env.reg qMartOld) =
-      rows.filterMap (rowResult env.reg qMartNew) := by
-    rw [List.filterMap_filterMap]
-    apply filterMap_congr_mem
-    intro r hr
-    obtain ⟨v, hv, -⟩ := hsch r hr 0 .int64 rfl
-    rw [show rowResult env.reg qStg r = some [v] from rowResult_keepAll _ "raw" r v hv,
-      show rowResult env.reg qMartNew r = some [v] from rowResult_keepAll _ "raw" r v hv]
-    simp only [Option.bind_some]
-    exact rowResult_keepAll _ "stg" [v] v rfl
-  simp [runExact, oldDag, newDag, setTable, output, hmart, hnew, heq]
 
 end Flowtract.Pipeline

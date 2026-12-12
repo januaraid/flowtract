@@ -1,5 +1,4 @@
 import Flowtract.Examples.EndToEnd
-import Flowtract.Examples.Fixtures
 import Flowtract.Report
 
 /-!
@@ -17,10 +16,6 @@ if every order has an amount), in three situations:
   is named. Exit class: not established.
 * `foreignEvidence` — the proof presented was produced against another specification
   text. The input is unusable: this is not reported as a lack of proof.
-
-And the report of the equivalence verification of `Flowtract.Examples.Fixtures`
-(`equivalence`): it names both versions and the observed columns, and without a
-preservation proof it is not established.
 -/
 
 namespace Flowtract.Examples.ReportExample
@@ -103,24 +98,5 @@ theorem foreign_evidence_unusable :
     foreignEvidence.failed = [.bindings] ∧ foreignEvidence.exitClass = .unusableInput ∧
     foreignEvidence.obligations.map (fun x => (x.result, x.attempts.map (·.provenanceCurrent))) =
       [(.proved, [false])] := by decide
-
-/-! ### The report of an equivalence verification -/
-
-def equivalence : EquivReport := mkEquivReport c₀ equiv₀
-
-/-- The equivalence report is established; it names the old and the new version, the
-observed columns and the stated assumptions (to be confirmed outside). -/
-theorem equivalence_established :
-    equivalence.established = true ∧ equivalence.exitClass = .success ∧
-    equivalence.old = old₀ ∧ equivalence.new = impl₀.version ∧
-    equivalence.observedColumns = some [0] ∧
-    equivalence.assumptions = equivSpec₀.assumptions ∧
-    equivalence.attempts.map (·.verdict) = [.proved] := by decide
-
-/-- Without a preservation proof the equivalence is not established: the only failed
-condition is the proof, and the exit class is "not established". -/
-theorem equivalence_without_proof :
-    (mkEquivReport c₀ { equiv₀ with evidence := [] }).failed = [.preservation] ∧
-    (mkEquivReport c₀ { equiv₀ with evidence := [] }).exitClass = .notEstablished := by decide
 
 end Flowtract.Examples.ReportExample

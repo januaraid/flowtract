@@ -1,6 +1,5 @@
 import Flowtract.Cli
 import Flowtract.Rejections
-import Flowtract.Equivalence
 
 /-!
 # Flowtract.Adapter — from the compiled artifact of a framework to the common graph
@@ -32,7 +31,9 @@ says what the official artifact says, and whether the artifact says what the fra
 would run — is not established by any theorem here. It is an external obligation of each
 adapter, to be discharged by review against the framework's official artifact format and
 by conformance tests on that boundary. The specification does not fix the artifact
-formats.
+formats. Part of that obligation: a node whose kind the adapter does not know is passed as
+`NodeKind.other` with the name the artifact gives the kind — never as one of the known
+kinds — so that it is rejected as unsupported (`other_kind_unsupported`).
 -/
 
 namespace Flowtract.Adapter
@@ -48,6 +49,8 @@ open Flowtract Flowtract.Dependency
 `SELECT ... FROM stg.orders` のノード。 -/
 structure RawNode where
   name : String
+  /-- 意味: ノードの種別。アダプターが知らない種別は、当てはめずに「その他」（成果物に書かれた
+  種別の名前つき）とする。例: テーブル。dbt の `snapshot` は「その他」。 -/
   kind : NodeKind
   aliases : List String
   /-- 意味: このノードが依存すると宣言されている相手の名前の一覧。例: `stg.orders`。 -/
@@ -275,8 +278,7 @@ def withArtifacts (c : Checkers) (h : String → Digest) (store : Digest → Opt
 
 /-- **Verification after the conversion is independent of the framework**: two artifact
 stores whose extractions have the same content — whatever framework and CLI version they
-came from — give the same result for every requirement verification and every
-equivalence verification.
+came from — give the same result for every requirement verification.
 
 変数:
 * `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
@@ -287,8 +289,7 @@ equivalence verification.
 theorem verification_framework_independent (c : Checkers) (h : String → Digest)
     (store store' : Digest → Option Extraction)
     (hs : ∀ d, (store d).map (·.content) = (store' d).map (·.content)) :
-    verify (withArtifacts c h store) = verify (withArtifacts c h store') ∧
-    equivalent (withArtifacts c h store) = equivalent (withArtifacts c h store') := by
+    verify (withArtifacts c h store) = verify (withArtifacts c h store') := by
   have : graphReader h store = graphReader h store' := by
     funext d
     have hd := hs d
@@ -300,7 +301,6 @@ theorem verification_framework_independent (c : Checkers) (h : String → Digest
       rw [normalize_neutral h _ _ hd]
   unfold withArtifacts
   rw [this]
-  exact ⟨rfl, rfl⟩
 
 /-- **A missing or rejected artifact cannot pass**: if the artifact the request names is
 absent, or its extraction is not consistent, the verification does not accept the request.
@@ -327,24 +327,21 @@ theorem rejected_artifact_blocks_verification (c : Checkers) (h : String → Dig
     | error _ => rfl
     | ok g => exact absurd ((normalize_ok_iff h e g).1 hn).1 (hbad e hst)
 
-/-- **The framework the invocation names is compared with the framework of every artifact
-that was read.** The run proceeds past the check of the combination only if every
+/-- **The framework the invocation names is compared with the framework of the artifact
+that was read.** The run proceeds past the check of the combination only if the
 extraction comes from the named framework; `--framework dbt` on a Dataform artifact ends
 the run as unusable input (`Cli.framework_mismatch_rejected`). After this check nothing
 reads the framework any more (`verification_framework_independent`).
 
 変数:
 * `inv` — コマンドの呼び出し。例: `--framework dbt --dialect googlesql --engine bigquery` を指定した「要件検証」の呼び出し
-* `xs` — 読み取ったコンパイル結果の読み取り結果の一覧（等価性検証では新旧の二つ）。例: dbt のコンパイル結果から読み取ったもの一つ
-* `cfgs` — コンパイル済み成果物から読み取った実行設定の一覧。例: 方言 `googlesql`、エンジン `bigquery` の設定一つ
-* `k` — 呼び出しが明示した組合せ。例: （`dbt`、`googlesql`、`bigquery`）
-* `x` — 読み取り結果の任意の一つ。例: 新しい版のコンパイル結果から読み取ったもの -/
-theorem declared_framework_checked (inv : Cli.Invocation) (xs : List Extraction)
-    (cfgs : List ExecConfig)
-    (h : Cli.combinationOutcome inv (xs.map (·.framework)) cfgs = none) (k : Cli.Combination)
+* `x` — コンパイル結果の読み取り結果。例: dbt のコンパイル結果から読み取ったもの
+* `cfg` — コンパイル済み成果物から読み取った実行設定。例: 方言 `googlesql`、エンジン `bigquery` の設定
+* `k` — 呼び出しが明示した組合せ。例: （`dbt`、`googlesql`、`bigquery`） -/
+theorem declared_framework_checked (inv : Cli.Invocation) (x : Extraction) (cfg : ExecConfig)
+    (h : Cli.combinationOutcome inv x.framework cfg = none) (k : Cli.Combination)
     (hk : inv.combination = some k) :
-    ∀ x ∈ xs, Cli.parseFramework k.framework = some x.framework :=
-  fun x hx => (Cli.combination_checked inv _ cfgs h k hk).2.1 x.framework
-    (List.mem_map.2 ⟨x, hx, rfl⟩)
+    Cli.parseFramework k.framework = some x.framework :=
+  (Cli.combination_checked inv _ cfg h k hk).2.1
 
 end Flowtract.Adapter

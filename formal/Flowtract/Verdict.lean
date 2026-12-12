@@ -7,18 +7,23 @@ from an untrusted report. The link between checker results and the mathematical
 propositions is established in `Flowtract.Verification` (`verify_semantic_sound`).
 
 Rules of the internal classification (`Verdict`, seven values):
-* tool failure → error; construct without formal semantics → unsupported;
+* tool failure declared by the author of the evidence → error; construct without formal
+  semantics, as declared by the author → unsupported (a failure of Flowtract's own
+  checkers is not an observation: it ends the run as a processing failure);
 * timeout / exhausted search → unknown (a failed search is never a refutation);
 * counterexample re-validated under the *stated* assumptions → refuted;
   a submitted counterexample that fails validation → error;
 * proof: statement differs from the stated one → error; the kernel re-check or the audit
   of axiom dependencies fails → error;
-* the stated assumption set *or* the set the proof uses is shown contradictory →
-  invalid assumptions;
+* the stated assumption set is shown contradictory, or the proof uses only stated
+  assumptions and the set it uses is shown contradictory → invalid assumptions;
 * proof uses only stated assumptions and the **stated set** is witnessed satisfiable →
   proved;
-* proof uses an assumption that is not stated, and both the stated set and the used set
-  are witnessed satisfiable → conditional;
+* proof uses an assumption that is not stated, the stated set is witnessed satisfiable
+  and the used set is witnessed satisfiable or shown contradictory → conditional. A
+  contradiction among assumptions the specification does not state says nothing about the
+  stated ones: such a proof is "not proved, unstated assumption", and it never counts
+  against another proof of the same proposition;
 * otherwise (a satisfiability witness is missing) → unknown, while the fact that the
   proof was kernel-checked is recorded separately (`kernelChecked`).
 
@@ -57,7 +62,10 @@ inductive Verdict where
   成り立ちうることも確認されている。 -/
   | proved
   /-- 意味: 判定「条件付き」。証明は検査を通ったが、要件に明示されていない仮定を使っている。
-  明示された仮定も、使われた仮定も、同時に成り立ちうることは確認されている。 -/
+  明示された仮定が同時に成り立ちうることは確認されている。証明が使った仮定は、同時に成り立ち
+  うると確認されているか、矛盾していると示されている（後者の証明は中身の無い証明であり、検査器が
+  確かめた事実 `Observation` にその旨が残る）。どちらの場合も、明示された仮定のもとでの証明では
+  ない。 -/
   | conditional
   /-- 意味: 判定「反証」。提出された反例が、明示された仮定のもとで確かに反例であると確認された。 -/
   | refuted
@@ -66,10 +74,11 @@ inductive Verdict where
   | unknown
   /-- 意味: 判定「対象外」。形式的な意味が定められていない構文が含まれ、何も結論しない。 -/
   | unsupported
-  /-- 意味: 判定「仮定不正」。明示された仮定、または証明が使った仮定が、互いに矛盾していると
-  示された。 -/
+  /-- 意味: 判定「仮定不正」。明示された仮定が互いに矛盾していると示された。または、明示された
+  仮定だけを使う証明について、その証明が使った仮定が互いに矛盾していると示された。明示されて
+  いない仮定を使う証明の、使った仮定の矛盾は、ここには入らない（判定は「条件付き」）。 -/
   | invalidAssumptions
-  /-- 意味: 判定「エラー」。ツールの失敗、証明の文が要件の文と違う、証明の再検査や依存の監査に
+  /-- 意味: 判定「エラー」。証拠を作った側のツールの失敗の申告、証明の文が要件の文と違う、証明の再検査や依存の監査に
   失敗、提出された反例が確認できない、のいずれか。 -/
   | error
   deriving DecidableEq, Repr
@@ -121,7 +130,10 @@ inductive Observation where
   | timeout
   /-- 意味: 探索を尽くしたが、証明も反例も見つからなかった。 -/
   | exhausted
+  /-- 意味: 証拠を作った側が、対応範囲の外にある処理を含むため証明も反例も作れなかったと申告した。 -/
   | unsupported
+  /-- 意味: 証拠を作った側が、自分の探索のツールが失敗したと申告した。Flowtract 自身の検査の
+  失敗ではない。 -/
   | toolFailure
   deriving DecidableEq, Repr
 
@@ -130,11 +142,19 @@ def withinStated (stated used : AssumptionSet) : Bool := used.all stated.contain
 
 /-- 意味: 検査器が確かめた事実から、証拠一件への判定を決める関数。ツールの失敗は「エラー」、
 形式的な意味のない構文は「対象外」、時間切れと探索の打ち切りは「不明」、確認できた反例は「反証」
-（確認できなければ「エラー」）。証明は、文の不一致や再検査・監査の失敗なら「エラー」、仮定の矛盾
-が示されれば「仮定不正」、明示された仮定だけを使いその仮定が同時に成り立ちうると確認済みなら
-「証明済み」、明示されていない仮定を使い両方の仮定が確認済みなら「条件付き」、それ以外は「不明」。
+（確認できなければ「エラー」）。証明は、文の不一致や再検査・監査の失敗なら「エラー」、明示された
+仮定の矛盾が示されれば「仮定不正」。明示された仮定だけを使う証明は、使った仮定の矛盾が示されれば
+「仮定不正」、明示された仮定が同時に成り立ちうると確認済みなら「証明済み」。明示されていない仮定を
+使う証明は、明示された仮定が確認済みで、使った仮定が確認済みか矛盾と示されていれば「条件付き」。
+それ以外は「不明」。
 
-例: 探索が時間切れで終わった証拠の判定は「不明」であり、「反証」にはならない。 -/
+ここで言う「ツールの失敗」「対象外」は、証拠を作った側が自分の探索について申告したものである
+（`Artifact.toolFailure`、`Artifact.unsupported`）。Flowtract 自身の検査の失敗は証拠としては
+表されず、判定にもならない。
+
+例: 探索が時間切れで終わった証拠の判定は「不明」であり、「反証」にはならない。明示されていない
+仮定 A9 を使い、A9 を含む仮定の矛盾が示された証明の判定は「条件付き」であり、「仮定不正」には
+ならない。 -/
 def classify : Observation → Verdict
   | .toolFailure => .error
   | .unsupported => .unsupported
@@ -144,9 +164,11 @@ def classify : Observation → Verdict
   | .proof sm ok w aS uS =>
     if sm = false then .error
     else if ok = false then .error
-    else if aS = .contradictory ∨ uS = .contradictory then .invalidAssumptions
-    else if w = true then (if aS = .witnessed then .proved else .unknown)
-    else if aS = .witnessed ∧ uS = .witnessed then .conditional
+    else if aS = .contradictory then .invalidAssumptions
+    else if w = true then
+      (if uS = .contradictory then .invalidAssumptions
+       else if aS = .witnessed then .proved else .unknown)
+    else if aS = .witnessed ∧ uS ≠ .unchecked then .conditional
     else .unknown
 
 /-- Recorded separately from the verdict. -/
@@ -163,8 +185,12 @@ theorem classify_proved_iff (o : Observation) :
   | counterexample v => cases v <;> simp [classify]
   | timeout | exhausted | unsupported | toolFailure => simp [classify]
 
+/-- 変数:
+* `o` — 証拠一件について検査器が確かめた事実。例: 「証明であり、明示されていない仮定を使っている」という事実
+* `uS` — 証明が使った仮定が同時に成り立ちうるかの検査結果。例: 「確認済み」 -/
 theorem classify_conditional_iff (o : Observation) :
-    classify o = .conditional ↔ o = .proof true true false .witnessed .witnessed := by
+    classify o = .conditional ↔
+      ∃ uS, o = .proof true true false .witnessed uS ∧ uS ≠ .unchecked := by
   cases o with
   | proof sm ok w aS uS =>
     cases sm <;> cases ok <;> cases w <;> cases aS <;> cases uS <;> simp [classify]
@@ -182,18 +208,54 @@ theorem classify_refuted_iff (o : Observation) :
   | counterexample v => cases v <;> simp [classify]
   | timeout | exhausted | unsupported | toolFailure => simp [classify]
 
-/-- A contradiction in the stated set or in the used set is reported as
-INVALID_ASSUMPTIONS whenever the proof itself checks.
+/-- A contradiction in the stated set, or in the set used by a proof that uses only stated
+assumptions, is reported as INVALID_ASSUMPTIONS whenever the proof itself checks.
 
 変数:
-* `w` — 証明が明示された仮定だけを使っているかどうか。例: 明示されていない仮定を使っていれば偽
+* `w` — 証明が明示された仮定だけを使っているかどうか。例: 明示された仮定だけなら真
 * `aS` — 明示された仮定が同時に成り立ちうるかの検査結果。例: 「矛盾」
 * `uS` — 証明が使った仮定が同時に成り立ちうるかの検査結果。例: 「確認済み」
 -/
 theorem contradiction_invalid (w : Bool) (aS uS : SatResult)
-    (h : aS = .contradictory ∨ uS = .contradictory) :
+    (h : aS = .contradictory ∨ (w = true ∧ uS = .contradictory)) :
     classify (.proof true true w aS uS) = .invalidAssumptions := by
   cases w <;> cases aS <;> cases uS <;> simp_all [classify]
+
+/-- **仮定不正と判定されるのは、明示された仮定の矛盾が示されたとき、または明示された仮定だけを
+使う証明の使った仮定の矛盾が示されたとき、かつそのときに限る**（証明は文が一致し、再検査と監査を
+通っている）。仕様が明示していない仮定を使う証明について、その使った仮定の矛盾が示されただけでは、
+仮定不正にはならない。
+
+変数:
+* `o` — 証拠一件について検査器が確かめた事実。例: 「証明であり、明示された仮定の矛盾が示された」という事実
+* `w` — 証明が明示された仮定だけを使っているかどうか。例: 明示された仮定だけなら真
+* `aS` — 明示された仮定が同時に成り立ちうるかの検査結果。例: 「矛盾」
+* `uS` — 証明が使った仮定が同時に成り立ちうるかの検査結果。例: 「確認済み」 -/
+theorem classify_invalidAssumptions_iff (o : Observation) :
+    classify o = .invalidAssumptions ↔
+      ∃ w aS uS, o = .proof true true w aS uS ∧
+        (aS = .contradictory ∨ (w = true ∧ uS = .contradictory)) := by
+  cases o with
+  | proof sm ok w aS uS =>
+    constructor
+    · intro h
+      refine ⟨w, aS, uS, ?_, ?_⟩ <;>
+        (cases sm <;> cases ok <;> cases w <;> cases aS <;> cases uS <;> simp_all [classify])
+    · rintro ⟨w', aS', uS', he, h⟩
+      cases he
+      exact contradiction_invalid _ _ _ h
+  | counterexample v => cases v <;> simp [classify]
+  | timeout | exhausted | unsupported | toolFailure => simp [classify]
+
+/-- **仕様が明示していない仮定を使う証明は、使った仮定の矛盾が示されても「条件付き」である**
+（明示された仮定が同時に成り立ちうると確認されているとき）。明示されていない仮定どうしの矛盾は、
+明示された仮定については何も言わないので、同じ命題のほかの証明と食い違う証拠にはならない。
+
+変数:
+* `uS` — 証明が使った仮定が同時に成り立ちうるかの検査結果。例: 「矛盾」 -/
+theorem unstated_contradiction_conditional (uS : SatResult) (h : uS ≠ .unchecked) :
+    classify (.proof true true false .witnessed uS) = .conditional := by
+  cases uS <;> simp_all [classify]
 
 /-- Without a satisfiability witness for the *stated* set, never PROVED or
 CONDITIONAL, even if the used set is witnessed.
@@ -279,15 +341,21 @@ inductive NotProvedReason where
   答えどうしが食い違っているので、証明済みとも反例ありともしない。 -/
   | conflictingEvidence
   /-- 意味: 証明は検査を通ったが、仕様が明示していない仮定を使っている。条件付きの証明であり、
-  無条件の証明としては示さない。 -/
+  無条件の証明としては示さない。使った仮定の矛盾が示されている場合も、この理由になる。 -/
   | unstatedAssumption
-  /-- 意味: 明示された仮定、または証明が使った仮定が、互いに矛盾していると示された。 -/
+  /-- 意味: 明示された仮定が互いに矛盾していると示された。または、明示された仮定だけを使う証明の
+  使った仮定が互いに矛盾していると示された。 -/
   | invalidAssumptions
   /-- 意味: 時間切れ、探索の打ち切り、または仮定が同時に成り立ちうることの確認が欠けている。 -/
   | unknown
-  /-- 意味: 対応範囲の外にある処理が含まれ、何も結論しない。 -/
+  /-- 意味: 対応範囲の外にある処理が含まれ、何も結論しない。検査によって実行環境か依存閉包が
+  対応範囲外と分かった場合と、証拠を作った側が「対応範囲外」と申告した場合（`Artifact.unsupported`）
+  の両方がこの理由になる。前者の検証は「対応範囲外」（終了コード 4）で終わり、後者だけなら命題が
+  未証明であるにとどまる。 -/
   | unsupported
-  /-- 意味: 証明目標の不一致、証明の再検査や依存の監査の失敗、確認できない反例、ツールの失敗。 -/
+  /-- 意味: 証明目標の不一致、証明の再検査や依存の監査の失敗、確認できない反例、証拠を作った側が
+  申告したツールの失敗。Flowtract 自身の検査の失敗はここには入らない（それは報告を伴わない
+  処理エラーとして終わる）。 -/
   | error
   /-- 意味: 証拠の中身を見る前に、検査が成り立たない。実装の版の入力が使えない（依存グラフや実行
   設定が読めない、依存閉包がコンパイル済み成果物のものと一致しない）、または命題の文が要件
@@ -354,7 +422,7 @@ theorem Verdict.reason_of_evidence (v : Verdict) :
 結果は必ず「未証明」である。
 
 変数:
-* `o` — 証拠一件について検査器が確かめた事実。例: 「ツールが失敗した」という事実 -/
+* `o` — 証拠一件について検査器が確かめた事実。例: 「証拠を作った側がツールの失敗を申告した」という事実 -/
 theorem failure_not_decisive (o : Observation)
     (h : o = .toolFailure ∨ o = .unsupported ∨ o = .timeout ∨ o = .exhausted) :
     (classify o).result = .notProved := by

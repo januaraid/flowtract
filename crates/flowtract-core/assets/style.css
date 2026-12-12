@@ -221,6 +221,16 @@ details.view[open]>summary{margin-bottom:8px}
 .twoside>div{border:1px solid var(--line);border-radius:6px;padding:8px 12px;min-width:0}
 .twoside .o{background:var(--del-bg)} .twoside .nw{background:var(--add-bg)}
 .twoside b{display:block;font-size:12px;color:var(--ink3);font-weight:400}
+.gch{margin:.3em 0 .7em}
+.cds{max-width:60em}
+.cd{border-top:1px solid var(--line);padding:6px 0}
+.cd .ct{display:grid;grid-template-columns:112px 1fr}
+.cd .ct .state{white-space:nowrap}
+.cd .ct .cn{font-weight:600}
+.cd p{margin:.3em 0 .3em 112px}
+.cd .say{color:var(--ink2)}
+.cd ul.plain,.cd .twoside{margin-left:112px}
+details.cdf{margin:0 0 6px 74px;border-top:0;padding:0}
 
 
 

@@ -32,12 +32,6 @@ def LoweringSound {A B I S : Type} (lower : A → Option B)
     (source : A → Semantics I S) (target : B → Semantics I S) : Prop :=
   ∀ a b, lower a = some b → ∀ i o, source a i o ↔ target b i o
 
-/-- Translation validation variant (concept.md §文献): a per-instance checker whose
-acceptance implies agreement. -/
-def ValidatorSound {A B I S : Type} (validate : A → B → Bool)
-    (source : A → Semantics I S) (target : B → Semantics I S) : Prop :=
-  ∀ a b, validate a b = true → ∀ i o, source a i o ↔ target b i o
-
 end Flowtract
 
 namespace Flowtract.Sql

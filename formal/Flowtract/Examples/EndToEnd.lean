@@ -162,7 +162,6 @@ def dbNull : Database := fun t => if t = "raw.orders" then some [[none]] else no
 
 def lib : ReqLib where
   req st := if st = stmt then some ⟨"mart.sales", [.int64], post⟩ else none
-  pres _ := none
   assume a := if a = aNN then some ⟨nn⟩ else none
 
 def resolveE : Digest → Option Query := fun d =>
@@ -212,9 +211,7 @@ def c : Checkers where
   graph d := if d == "artifact:1" then some graphE else none
   config d := if d == "config:1" then
     some ⟨supportedSemantics, true, supportedDialect, supportedEngine⟩ else none
-  conformance _ _ := false
   spec d t := if d == "spec:1" && t == "mart.sales" then some spec else none
-  equivSpec _ _ := none
 
 theorem pipelineNodes_E : pipelineNodes resolveE closureE = some nodes := by decide
 
@@ -227,7 +224,7 @@ theorem c_sound : CheckersSound E c where
     simp only [c, Bool.and_eq_true, beq_iff_eq] at hk
     obtain ⟨_, rfl⟩ := hk
     show Goal.denote E goal
-    simp only [Goal.denote, goal, genGoal, pE, ObligationKind.goalKind]
+    simp only [Goal.denote, goal, genGoal, pE]
     refine ⟨⟨"mart.sales", [.int64], post⟩, dagSem (srcSem env₁) nodes "mart.sales", by simp [E, lib, stmt],
       rfl, by simp [versionSem, E, impl, ImplIdentity.version, spec, pipelineNodes_E], ?_⟩
     intro db t hadm hrun
@@ -248,7 +245,6 @@ theorem c_sound : CheckersSound E c where
   resolve := rfl
   lib := rfl
   registry := rfl
-  conformance := by intro _ _ h; simp [c] at h
 
 /-! ## Request -/
 
@@ -284,7 +280,7 @@ theorem real_run_correct (real : Semantics Database Table)
     (db : Database) (hnn : nn db) (t : Table) (hrun : real db (.success t)) : post db t := by
   obtain ⟨hden, _⟩ := verify_semantic_sound E c c_sound (verify c) (verify_isSound c) req
     verify_passes pE (by simp [req, spec])
-  simp only [Goal.denote, genGoal, pE, ObligationKind.goalKind] at hden
+  simp only [Goal.denote, genGoal, pE] at hden
   obtain ⟨rd, sem, hrd, _, hsem, hpc⟩ := hden
   have hrd' : rd = ⟨"mart.sales", [.int64], post⟩ := by simpa [E, lib, stmt] using hrd.symm
   have hsem' : sem = dagSem (srcSem env₁) nodes "mart.sales" := by

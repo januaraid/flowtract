@@ -25,8 +25,12 @@ Theorems:
 * when the verification is established, what the view shows as a proposition with its
   assumptions is what was proved (`shown_is_proved`);
 * a counterexample is shown only if it was validated against the generated goal under the
-  stated assumptions (`refutation_sound`), and every validated one is shown
-  (`refutation_complete`).
+  stated assumptions and the proposition has no conflicting evidence (`refutation_sound`),
+  and every validated counterexample of a proposition without conflicting evidence is
+  shown (`refutation_complete`). Where the checkers accepted both a proof and a
+  counterexample of a proposition, its counterexamples are not listed here: they appear
+  in the conflict diagnostics of the report only (`Flowtract.conflict_reported`), so that
+  neither side is shown as if it had prevailed.
 
 **What this file does not establish.** Whether the propositions are the right
 requirement, whether one is missing, and whether a statement says what was intended.
@@ -324,7 +328,7 @@ structure Refutation where
   deriving DecidableEq, Repr
 
 /-- A counterexample is shown only if the verification of the proposition takes place
-inside the formalized semantics (`requirementVerdict`, `propositionGate`): for an
+inside the formalized semantics (`requirementVerdict`, `propositionPrecheck`): for an
 unsupported construct the semantics permits every outcome, for an unchecked closure the
 goal is not about the compiled artifact, and for a statement that is not defined the goal
 is false whatever the implementation does; a counterexample there would say nothing about
@@ -339,20 +343,22 @@ def refutationOf (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
       r.impl.version.closure⟩ else none
   | _ => none
 
-/-- 意味: 検証の依頼 `r` について表示する反例の一覧。仕様の命題ごとに、依頼に添えられた証拠のうち、検査器が反例として確認したものを集める。
+/-- 意味: 検証の依頼 `r` について表示する反例の一覧。仕様の命題ごとに、依頼に添えられた証拠のうち、検査器が反例として確認したものを集める。ただし、検査を通った証明と確認済みの反例の両方が出されている命題（`HasConflict`）の反例は、ここには並べない。その命題については検査器の答えが矛盾しており、反例の側だけが成り立ったように見せないためである。その反例は、報告書の矛盾の診断に並ぶ。
 
-例: `sales_daily` の依頼に添えられた証拠のうち、反例と確認された 1 件。 -/
+例: `sales_daily` の依頼に添えられた証拠のうち、反例と確認された 1 件。同じ命題に検査を通った証明もあれば、その反例は並ばない。 -/
 def refutations (c : Checkers) (r : Request) : List Refutation :=
-  r.spec.propositions.flatMap fun p => r.evidence.filterMap (refutationOf c r p)
+  r.spec.propositions.flatMap fun p =>
+    if HasConflict c r p then [] else r.evidence.filterMap (refutationOf c r p)
 
 theorem requirementVerdict_refuted {c : Checkers} {r : Request} {p : PropSpec}
     {e : ProofEvidence} (h : requirementVerdict c r p e = .refuted) :
-    propositionGate c r p = none ∧
+    propositionPrecheck c r p = none ∧
       evidenceVerdict c r.spec r.impl.version p e = .refuted := by
   obtain ⟨hg, heq⟩ := requirementVerdict_decisive c r p e (Or.inr h)
   exact ⟨hg, heq ▸ h⟩
 
-/-- A counterexample is shown only if the checkers validated it: the generated goal for
+/-- A counterexample is shown only if the checkers validated it and they accepted no proof
+of the same proposition: the generated goal for
 the proposition, under the stated assumptions, is false **in the formal semantics** of
 the verified version — a checked and supported version whose closure has formal
 semantics, with the statement defined and typed for the target, so that the goal is not
@@ -372,38 +378,48 @@ theorem refutation_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c) (r :
       x.closure = r.impl.version.closure ∧
       VersionValid c r.spec.target r.impl.version r.closureOrder ∧
       closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
+      ¬ HasConflict c r p ∧
       ¬ (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote E := by
-  simp only [refutations, List.mem_flatMap, List.mem_filterMap] at hx
-  obtain ⟨p, hp, e, _, hx⟩ := hx
+  simp only [refutations, List.mem_flatMap] at hx
+  obtain ⟨p, hp, hx⟩ := hx
+  by_cases hcf : HasConflict c r p
+  · simp [hcf] at hx
+  simp only [hcf, ↓reduceIte, List.mem_filterMap] at hx
+  obtain ⟨e, _, hx⟩ := hx
   unfold refutationOf at hx
   split at hx
   · split at hx
     · rename_i hv
       cases hx
-      obtain ⟨hgate, hev⟩ := requirementVerdict_refuted hv.2
-      obtain ⟨hver, hsup, hty⟩ := (propositionGate_none_iff c r p).1 hgate
+      obtain ⟨hpre, hev⟩ := requirementVerdict_refuted hv.2
+      obtain ⟨hver, hsup, hty⟩ := (propositionPrecheck_none_iff c r p).1 hpre
       obtain ⟨w', _, hw⟩ := observeWith_refuted hev
-      exact ⟨p, hp, rfl, rfl, rfl, rfl, rfl, hver, hsup, hty, hc.counterexample _ _ hw⟩
+      exact ⟨p, hp, rfl, rfl, rfl, rfl, rfl, hver, hsup, hty, hcf, hc.counterexample _ _ hw⟩
     · cases hx
   · cases hx
 
-/-- Every validated counterexample in the evidence is shown.
+/-- Every validated counterexample of a proposition without conflicting evidence is shown.
+For a proposition with conflicting evidence the counterexamples are in the conflict
+diagnostics of the report (`Flowtract.conflict_reported`).
 
 変数:
 * `c` — 検査器の一式（証明や反例を確認する外部の検査）。例: Lean の核による証明の検査と反例の検査
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 仕様の命題。例: 事後条件「合計は負にならない」
-* `e` — 依頼に添えられた証拠で、その命題に対する反例と確認されたもの。例: 負の金額の注文を含む入力という反例
+* `e` — 依頼に添えられた証拠で、その命題に対する反例と確認されたもの（その命題に検査を通った証明は出されていない）。例: 負の金額の注文を含む入力という反例
 * `x` — その証拠に対応して表示される反例。例: 事後条件「合計は負にならない」に対する反例 -/
 theorem refutation_complete (c : Checkers) (r : Request) (p : PropSpec)
     (hp : p ∈ r.spec.propositions) (e : ProofEvidence) (he : e ∈ r.evidence)
-    (hk : e.key = p.key) (hv : requirementVerdict c r p e = .refuted) :
+    (hk : e.key = p.key) (hv : requirementVerdict c r p e = .refuted)
+    (hnc : ¬ HasConflict c r p) :
     ∃ x ∈ refutations c r, x.key = p.key ∧ x.statement = p.statement := by
   obtain ⟨w, hw, _⟩ := observeWith_refuted (requirementVerdict_refuted hv).2
   refine ⟨⟨p.key, p.statement, r.spec.statedFor p, w, .formalModel, r.spec.target,
     r.impl.version.closure⟩, ?_, rfl, rfl⟩
-  simp only [refutations, List.mem_flatMap, List.mem_filterMap]
-  refine ⟨p, hp, e, he, ?_⟩
+  simp only [refutations, List.mem_flatMap]
+  refine ⟨p, hp, ?_⟩
+  simp only [hnc, ↓reduceIte, List.mem_filterMap]
+  refine ⟨e, he, ?_⟩
   simp [refutationOf, hw, hk, hv]
 
 /-- **Every counterexample shown is a counterexample of the formal model**, never shown as
@@ -415,8 +431,12 @@ realizable in the real environment.
 * `x` — その依頼について表示される反例。例: 事後条件「合計は負にならない」に対する反例 -/
 theorem refutation_formal_only (c : Checkers) (r : Request) (x : Refutation)
     (hx : x ∈ refutations c r) : x.scope = .formalModel := by
-  simp only [refutations, List.mem_flatMap, List.mem_filterMap] at hx
-  obtain ⟨p, _, e, _, hx⟩ := hx
+  simp only [refutations, List.mem_flatMap] at hx
+  obtain ⟨p, _, hx⟩ := hx
+  split at hx
+  · cases hx
+  simp only [List.mem_filterMap] at hx
+  obtain ⟨e, _, hx⟩ := hx
   unfold refutationOf at hx
   split at hx
   · split at hx

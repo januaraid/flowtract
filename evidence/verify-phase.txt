@@ -3,64 +3,58 @@ elan 4.5.0 (36ddaff58 2026-11-30)
 Lean (version 4.36.0, x86_64-w64-windows-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
 Lake version 5.0.0-src+611c117 (Lean version 4.36.0)
 == build
-Build completed successfully (92 jobs).
+Build completed successfully (84 jobs).
 == forbidden-tokens
 none
 == audit
 == requirements (status: C complete, P partial, D definitions only, U not formalized)
-REQ-01	C	8 theorems
+REQ-01	C	9 theorems
 REQ-03	P	61 theorems
-REQ-04	C	14 theorems
+REQ-04	C	12 theorems
 REQ-05	C	10 theorems
-REQ-06	C	14 theorems
+REQ-06	C	16 theorems
 REQ-07	C	30 theorems
-REQ-08	C	17 theorems
-REQ-11	P	12 theorems
-REQ-12	C	20 theorems
+REQ-08	P	17 theorems
+REQ-11	P	14 theorems
+REQ-12	C	26 theorems
 REQ-13	P	2 theorems
-REQ-14	C	6 theorems
-REQ-16	P	16 theorems
-REQ-17	P	22 theorems
-REQ-18	C	10 theorems
+REQ-14	C	8 theorems
+REQ-16	P	18 theorems
+REQ-17	P	28 theorems
+REQ-18	C	8 theorems
 REQ-19	P	7 theorems
 REQ-20	P	3 theorems
-REQ-21	P	11 theorems
-REQ-22	P	7 theorems
-REQ-23	C	2 theorems
+REQ-21	P	10 theorems
+REQ-22	P	6 theorems
+REQ-23	C	4 theorems
 REQ-24	C	6 theorems
-REQ-25	C	5 theorems
-REQ-26	C	2 theorems
-REQ-28	P	9 theorems
-REQ-30	P	12 theorems
-REQ-31	P	40 theorems
+REQ-25	C	7 theorems
+REQ-26	C	4 theorems
+REQ-28	P	11 theorems
+REQ-30	P	5 theorems
+REQ-31	P	41 theorems
 REQ-32	P	5 theorems
 REQ-33	C	12 theorems
-REQ-34	P	4 theorems
-REQ-38	P	20 theorems
-REQ-39	P	9 theorems
-REQ-43	P	19 theorems
+REQ-43	C	28 theorems
 REQ-45	P	11 theorems
 REQ-46	U	0 theorems
 REQ-47	C	4 theorems
-requirements: 34 (C 15, P 18, D 0, U 1)
+requirements: 31 (C 15, P 15, D 0, U 1)
 == Rust proof obligations (open: no Rust implementation has been proved yet)
 OBL-CLI-001	cli::parse	Flowtract.Cli.parse	open
 OBL-CLI-002	cli::exit_code	Flowtract.Cli.exitCode	open
 OBL-CLI-004	cli::describe	Flowtract.Cli.describe	open
 OBL-CLI-005	cli::limits	Flowtract.Cli.Invocation.limits	open
 OBL-CLI-006	cli::verify_outcome	Flowtract.Cli.verifyOutcome	open
-OBL-CLI-007	cli::equiv_outcome	Flowtract.Cli.equivOutcome	open
-OBL-HTML-001	html::escape	Flowtract.Html.escape	open
-OBL-HTML-002	html::place	Flowtract.Html.place	open
 OBL-EFFECT-001	effects::allowed	Flowtract.Effects.allowed	open
 OBL-EFFECT-002	effects::run	Flowtract.Effects.Permitted	open
-declarations checked: 6962, theorems: 2212, required theorem references: 430, violations: 0
+declarations checked: 6566, theorems: 2047, required theorem references: 423, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 74991 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 74525 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
@@ -68,8 +62,8 @@ stage             result  exit  seconds
 versions          pass    0     0
 build             pass    0     0
 forbidden-tokens  pass    0     0
-audit             pass    0     3
+audit             pass    0     2
 audit-selftest    pass    0     2
-leanchecker       pass    0     58
-nanoda            pass    0     58
+leanchecker       pass    0     38
+nanoda            pass    0     40
 VERIFY phase: PASS (exit 0)

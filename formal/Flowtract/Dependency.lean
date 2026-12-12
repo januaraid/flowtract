@@ -16,11 +16,18 @@ certificate and checks:
   never declares itself as a dependency (legitimate self-reference vs cycle);
 * every declared dependency is referenced in SQL, and every non-self reference is
   declared (no hidden / phantom dependency);
-* every declared dependency is a source or occurs **earlier** in `S` (cycles).
+* every declared dependency is a source or occurs **earlier** in `S` (cycles);
+* every member of `S` other than the root is a declared dependency of a member of `S`
+  (nothing added: a node the target does not depend on is not part of its closure).
 
-Proved: reachable nodes are in `S` or are sources (`checkClosure_closed`), the dependency
-relation restricted to reachable nodes is acyclic (`checkClosure_acyclic`), and references
-resolve uniquely with self-references only as incremental state (`checkClosure_refs`).
+Proved: reachable nodes are in `S` or are sources (`checkClosure_closed`), every member of
+`S` is reachable from the root (`checkClosure_reachable`) — so `S` is exactly the reachable
+nodes — the dependency relation restricted to reachable nodes is acyclic
+(`checkClosure_acyclic`), and references resolve uniquely with self-references only as
+incremental state (`checkClosure_refs`).
+
+A kind of node the adapter does not know is carried as `NodeKind.other` with the name the
+artifact gives it; it is never one of the supported kinds.
 -/
 
 namespace Flowtract.Dependency
@@ -33,6 +40,14 @@ inductive NodeKind where
   例: 毎日、前日分だけを追記していく `mart.sales`。 -/
   | incremental
   | operation
+  /-- A kind that is none of the above, with the name the compiled artifact gives it. An
+  adapter never maps such a node to one of the other kinds.
+
+  意味: ノードの種別の一つ「その他」。テーブル、ビュー、増分更新、操作のどれでもない種別で、
+  コンパイル結果に書かれている種別の名前をそのまま持つ。対応する種類として扱われることはない。
+
+  例: dbt の `snapshot` や `seed`、Dataform の `assertion`。 -/
+  | other (name : String)
   deriving DecidableEq, Repr
 
 /-- 意味: パイプラインのノード一つ（テーブル、ビュー、増分更新テーブル、操作）。名前、種別、
@@ -137,17 +152,31 @@ def nodeOk (g : Graph) (S : List String) (n : String) : Bool :=
       (g.sources.contains d || (S.contains d && decide (S.idxOf d < S.idxOf n))) &&
       node.sqlRefs.any (fun r => g.resolve r == some d))
 
+/-- 意味: 名前 `n` が、起点 `root` 自身であるか、一覧 `S` の中のどれかのノードが依存先として
+宣言している名前であること。最終テーブルが依存していないノードを一覧に混ぜていないかを
+確かめるために使う。
+
+例: 起点 `mart.sales`、`S` が `stg.orders`、`mart.sales` のとき、`stg.orders` は `mart.sales` の
+依存先なので成り立つ。どのノードの依存先でもない `junk` については成り立たない。 -/
+def neededIn (g : Graph) (root : String) (S : List String) (n : String) : Bool :=
+  n == root || S.any fun m =>
+    match g.find? m with
+    | some node => node.declaredDeps.contains n
+    | none => false
+
 /-- 意味: 最終テーブル `root` の依存先の一覧として出された `S`（依存先が先に来る順）を、
 グラフに照らして確かめる検査。ノード名と `S` に重複がないこと、`S` が `root` を含むこと、
 ソースの名前がノード名と重ならないこと、`S` の各ノードについて SQL の中の参照がすべて一つに
 決まり、宣言された依存と過不足なく対応し、依存先がソースか `S` の中でより前にあること
-（自分自身への参照は増分更新のノードだけ）を確かめる。
+（自分自身への参照は増分更新のノードだけ）、`S` の各ノードが `root` 自身か `S` の中のノードの
+依存先であること（`root` が依存していないノードを含まない）を確かめる。
 
-例: 起点 `mart.sales`、`S` が `stg.orders`、`mart.sales` の順なら合格。順序が逆の場合や
-`stg.orders` が抜けている場合は不合格。 -/
+例: 起点 `mart.sales`、`S` が `stg.orders`、`mart.sales` の順なら合格。順序が逆の場合、
+`stg.orders` が抜けている場合、`mart.sales` が依存していないノードが混ざっている場合は不合格。 -/
 def checkClosure (g : Graph) (root : String) (S : List String) : Bool :=
   decide (g.nodes.map (·.name)).Nodup && decide S.Nodup && S.contains root &&
-    g.sources.all (fun s => g.nodes.all (fun nd => nd.name != s)) && S.all (nodeOk g S)
+    g.sources.all (fun s => g.nodes.all (fun nd => nd.name != s)) && S.all (nodeOk g S) &&
+    S.all (neededIn g root S)
 
 theorem find?_name {g : Graph} {n : String} {node : Node} (h : g.find? n = some node) :
     node.name = n ∧ node ∈ g.nodes := by
@@ -155,6 +184,7 @@ theorem find?_name {g : Graph} {n : String} {node : Node} (h : g.find? n = some 
   exact ⟨by simpa using List.find?_some h, List.mem_of_find?_eq_some h⟩
 
 structure Facts (g : Graph) (root : String) (S : List String) : Prop where
+  needed : ∀ n ∈ S, n = root ∨ ∃ m ∈ S, Edge g m n
   root : root ∈ S
   disjoint : ∀ s ∈ g.sources, ∀ nd ∈ g.nodes, nd.name ≠ s
   inS : ∀ n ∈ S, ∃ node, g.find? n = some node ∧
@@ -169,8 +199,18 @@ theorem checkClosure_facts (g : Graph) (root : String) (S : List String)
     (h : checkClosure g root S = true) : Facts g root S := by
   simp only [checkClosure, Bool.and_eq_true, decide_eq_true_eq, List.contains_iff_mem,
     List.all_eq_true, bne_iff_ne, ne_eq] at h
-  obtain ⟨⟨⟨⟨hnd, hsnd⟩, hroot⟩, hdisj⟩, hall⟩ := h
-  refine ⟨hroot, fun s hs nd hnd' => hdisj s hs nd hnd', fun n hn => ?_, hnd, hsnd⟩
+  obtain ⟨⟨⟨⟨⟨hnd, hsnd⟩, hroot⟩, hdisj⟩, hall⟩, hneed⟩ := h
+  refine ⟨fun n hn => ?_, hroot, fun s hs nd hnd' => hdisj s hs nd hnd', fun n hn => ?_, hnd,
+    hsnd⟩
+  · have hc := hneed n hn
+    simp only [neededIn, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at hc
+    rcases hc with hc | ⟨m, hm, hc⟩
+    · exact Or.inl hc
+    · cases hf : g.find? m with
+      | none => simp [hf] at hc
+      | some node =>
+        simp only [hf, List.contains_iff_mem] at hc
+        exact Or.inr ⟨m, hm, node, hf, hc⟩
   have hc := hall n hn
   cases hf : g.find? n with
   | none => simp [nodeOk, hf] at hc
@@ -222,6 +262,37 @@ theorem checkClosure_closed (g : Graph) (root : String) (S : List String)
       · exact Or.inr hs
       · exact Or.inl hS
     · exact (no_edge_from_source F hm he).elim
+
+/-- Nothing is added to the closure: every member of a checked closure is reachable from
+the root. With `checkClosure_closed`, the checked closure is exactly the set of nodes
+reachable from the root.
+
+変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ
+* `root` — 検証の対象である最終テーブルの名前。例: `mart.sales`
+* `S` — 検査に合格した依存先の一覧（依存先が先に来る順）。例: `stg.orders`、`mart.sales`
+* `n` — `S` に含まれる任意のノードの名前。例: `stg.orders` -/
+theorem checkClosure_reachable (g : Graph) (root : String) (S : List String)
+    (h : checkClosure g root S = true) : ∀ n ∈ S, Reach g root n := by
+  have F := checkClosure_facts g root S h
+  have key : ∀ k n, n ∈ S → S.length - S.idxOf n ≤ k → Reach g root n := by
+    intro k
+    induction k with
+    | zero =>
+      intro n hn hk
+      have := List.idxOf_lt_length_of_mem hn
+      omega
+    | succ k ih =>
+      intro n hn hk
+      rcases F.needed n hn with hr | ⟨m, hm, he⟩
+      · exact hr ▸ .refl
+      · rcases edge_from_S F hm he with hs | ⟨_, hlt⟩
+        · obtain ⟨node, hf, _⟩ := F.inS n hn
+          obtain ⟨hname, hmem⟩ := find?_name hf
+          exact (F.disjoint n hs node hmem hname).elim
+        · have := List.idxOf_lt_length_of_mem hm
+          exact .step (ih m hm (by omega)) he
+  exact fun n hn => key _ n hn (Nat.le_refl _)
 
 theorem path_decreases {g : Graph} {root : String} {S : List String} (F : Facts g root S)
     {a b : String} (ha : a ∈ S) (hp : Path g a b) :
@@ -317,6 +388,17 @@ example : checkClosure exGraph "mart.sales" ["mart.sales", "stg.orders"] = false
 
 /-- Negative: missing transitive dependency. -/
 example : checkClosure exGraph "mart.sales" ["mart.sales"] = false := by decide
+
+/-- Negative: a node the target does not depend on is added to the closure. -/
+def unrelatedNode : Node :=
+  { name := "tmp.other", kind := .table, aliases := [], declaredDeps := ["raw.orders"],
+    sqlRefs := ["raw.orders"], sqlDigest := "h2" }
+
+example : checkClosure { exGraph with nodes := [salesNode, ordersNode, unrelatedNode] }
+    "mart.sales" ["tmp.other", "stg.orders", "mart.sales"] = false := by decide
+
+example : checkClosure { exGraph with nodes := [salesNode, ordersNode, unrelatedNode] }
+    "mart.sales" ["stg.orders", "mart.sales"] = true := by decide
 
 /-- Positive: an incremental model that reads its own previous state. -/
 def incSales : Node :=

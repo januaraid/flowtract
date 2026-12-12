@@ -25,11 +25,8 @@ change without changing the contract.
   configuration states ends it as unusable input; neither is processed on a guess
   (`combinationOutcome`, `combination_checked`, `framework_mismatch_rejected`).
 * **Requirement verification** (`verify`) is about one pipeline: the current compiled
-  artifact in `project` and the current Lean specification. **Equivalence verification**
-  (`equiv`) is a separate operation: the old and the new compiled artifacts are given
-  explicitly (`old-project`, `new-project`), together with the directory of the
-  specification and the target. Flowtract fetches no sources, chooses no commit and runs
-  no compiler.
+  artifact in `project` and the current Lean specification. Flowtract fetches no
+  sources, chooses no commit and runs no compiler.
 * The Lean specification may lie in the project itself or in another directory
   (`Invocation.requirementsRoot`); nothing requires either to be a Git repository.
 * A requirement is **authored** without a pipeline: `instruct` for a new requirement
@@ -38,8 +35,9 @@ change without changing the contract.
   natural-language requirement text: how a requirement is arrived at is between people
   and the AI they use. Verification is a separate step.
 * **Resource limits** are options with finite defaults defined here (`Limits`,
-  `defaultLimits`, `Invocation.limits`): a time limit and a memory limit for every
-  operation that runs a checker. There is no configuration file and no value that means
+  `defaultLimits`, `Invocation.limits`; the defaults, 3600 seconds and 8192 megabytes, are
+  provisional and are adjusted after measurements with real pipelines): a time limit and
+  a memory limit for every operation that runs a checker. There is no configuration file and no value that means
   "unlimited" (`limits_positive`); a value that is not a positive number is a usage error
   (`limits_given`).
 * An existing file is replaced only with the explicit option `overwrite`
@@ -47,24 +45,54 @@ change without changing the contract.
 * There is no operation that approves, signs off or records a review, none that decides
   whether something may be released, and none that reaches a database: approval, release
   and access control belong to the systems an organization already uses.
+* **No operation is refused for lack of an isolation mechanism.** Flowtract does not
+  require a sandbox of the operating system, a container or a virtual machine in order to
+  run. What it does itself is bounded (`Flowtract.Effects`); what Lean code supplied by
+  the user does while Lean elaborates or runs it is not restricted by Flowtract, and
+  preparing an isolated environment for code that is not trusted is up to the user or
+  their organization. The self-description says so (`Description.notes`).
 * `Outcome` is what an operation produces; `exitCode` maps it to the process exit code
   through its exit class (`ExitClass`):
 
   | code | class | when |
   |---|---|---|
-  | 0 | success | a delivered answer; an acceptable product; a requirement verification in which every proposition is proved and the integrity of input and evidence is confirmed; an established equivalence |
-  | 1 | not established | the verification was decided on usable input inside the supported range, and a proposition is not proved or refuted (or there is none); the equivalence is not established for lack of a valid proof; a product with problems |
+  | 0 | success | a delivered answer; an acceptable product; a requirement verification in which every proposition is proved and the integrity of input and evidence is confirmed |
+  | 1 | not established | the verification was decided without an inconsistency of the evidence, on usable input inside the supported range, and a proposition is not proved or has a counterexample, or the specification has no proposition at all; a product with problems |
   | 2 | usage | the invocation itself is wrong |
-  | 3 | unusable input | artifacts missing, unreadable or inconsistent; evidence that does not belong to the run |
+  | 3 | unusable input | artifacts missing, unreadable or inconsistent; evidence that does not belong to the run or that corresponds to no proposition of the specification |
   | 4 | unsupported | closure, function, configuration or environment outside the supported range |
-  | 5 | failure | a tool failed, or the run was interrupted by a resource limit |
+  | 5 | failure | Flowtract's own processing failed (a checker crashed, an I/O error); the run was interrupted by a resource limit; or the checkers accepted both a proof and a counterexample for the same proposition (an anomaly of the verification mechanism, reported with the conflicting evidence) |
+
+  When several apply, the order is fixed: a wrong invocation runs nothing (2); a failure
+  of Flowtract's own processing or an interruption ends the run without a report (5); a
+  run that reaches a report takes the class of the first failing condition of the report
+  (`Report.exitClass`, `verifyConditions`), in the order: conflicting evidence (5); the
+  usability of the input — specification, target, agreement with the specification read
+  from the input, provenance of the evidence, evidence matching a proposition,
+  implementation version — (3); the supported range — execution environment, dependency
+  closure — (4); the statements fitting the target (3; after the support conditions,
+  because the columns of the target are known only for a closure that translates); no
+  proposition or a proposition not proved (1); and success (0) only if no condition
+  fails. A conflict of the evidence is therefore reported as 5 whatever else is wrong
+  with the request (`exit_verify_five_iff`).
+
+  What a piece of evidence declares about its author's own search — a tool failure, a
+  timeout, an unsupported construct (`Artifact.toolFailure`, `Artifact.timeout`,
+  `Artifact.unsupported`) — is not a failure of Flowtract: the proposition is then not
+  proved (1). A failure of Flowtract's own checkers is never expressed as evidence or as
+  the result of a proposition; it is the outcome `failed` or `interrupted` (5). That the
+  product maps its own failures this way is an obligation on the product, not a theorem.
 
   The classes have pairwise different codes (`ExitClass.code_inj`); 0 means success and
-  nothing else (`exit_zero_iff`); a failed or interrupted run carries no report, so it is
-  never a success and never shows a proved proposition (`exit_five_iff`). The exit code
-  does not depend on the output format (`exit_format_independent`): human-readable and
-  machine-readable output are two renderings of the same outcome. What a calling system
-  accepts is its own decision; Flowtract reports and decides no release.
+  nothing else (`exit_zero_iff`); 5 means a failed or interrupted run, which carries no
+  report, or a report whose first failing condition — the first of all conditions — is
+  the consistency of the evidence
+  (`exit_five_iff`) — never a success, never "not proved", never a counterexample. A
+  specification without a proposition is never a success: it ends with 1
+  (`exit_verify_one_iff`). The exit code does not depend on the output format
+  (`exit_format_independent`): human-readable and machine-readable output are two
+  renderings of the same outcome. The detailed reasons are in the report. What a calling
+  system accepts is its own decision; Flowtract reports and decides no release.
 
 Rendering — the text and the JSON — is not defined here; it is an implementation
 obligation that both are functions of the `Outcome`.
@@ -98,15 +126,14 @@ inductive Task where
 
   例: テーブル `sales_daily` の現在の要件に、新しい条件を一つ書き足す作業。 -/
   | amend
-  /-- Produce a proof: of a proposition of the specification, or of the preservation
-  statement of an equivalence verification. -/
+  /-- Produce a proof of a proposition of the specification. -/
   | prove
   /-- Check a product and correct it from the reported errors. -/
   | repair
   deriving DecidableEq, Repr
 
 /-- 意味: コマンドラインで選べる操作（サブコマンド）の種類。説明、作業指示、検査、要件検証、
-等価性検証、カタログ生成、カタログの組み立ての七つ。
+カタログ生成、カタログの組み立ての六つ。
 
 例: `flowtract verify ...` と打ったときの操作は「要件検証」。 -/
 inductive Operation where
@@ -117,17 +144,10 @@ inductive Operation where
   | instruct
   /-- Check a product without deciding a verification: a requirement draft structurally
   (no pipeline and no proof is needed), or proof evidence against the generated goals of a
-  selected pipeline or of a selected pair of versions. -/
+  selected pipeline. -/
   | check
   /-- Decide the requirement verification and report. -/
   | verify
-  /-- Decide the equivalence verification of an old and a new version, both given
-  explicitly, and report.
-
-  意味: 操作「等価性検証」。明示的に与えた旧い版と新しい版のコンパイル済み成果物について、
-  明示された前提と観測範囲のもとで出力が一致するかを判定し、報告する。要件検証とは別の操作で
-  ある。 -/
-  | equiv
   /-- Generate the catalog data of the requirements of one project (`Flowtract.Catalog`).
   Needs no proof and no AI. -/
   | docs
@@ -138,21 +158,19 @@ inductive Operation where
   deriving DecidableEq, Repr
 
 def Operation.all : List Operation :=
-  [.describe, .instruct, .check, .verify, .equiv, .docs, .docsSite]
+  [.describe, .instruct, .check, .verify, .docs, .docsSite]
 
 theorem Operation.mem_all (o : Operation) : o ∈ Operation.all := by
   cases o <;> simp [Operation.all]
 
 /-- 意味: 操作をコマンドラインで指定するときの語（綴り）。
 
-例: 「要件検証」の語は `verify`、「等価性検証」の語は `equiv`、「カタログの組み立て」の語は
-`docs-site`。 -/
+例: 「要件検証」の語は `verify`、「カタログの組み立て」の語は `docs-site`。 -/
 def Operation.name : Operation → String
   | .describe => "describe"
   | .instruct => "instruct"
   | .check => "check"
   | .verify => "verify"
-  | .equiv => "equiv"
   | .docs => "docs"
   | .docsSite => "docs-site"
 
@@ -176,18 +194,6 @@ inductive Opt where
   | engine
   /-- Directory of the Dataform / dbt project (with its official compiled artifact). -/
   | project
-  /-- Directory of the old version of the project, with its official compiled artifact
-  (equivalence verification).
-
-  意味: 等価性検証で比べる旧い版のプロジェクトのディレクトリ（その公式のコンパイル済み成果物を
-  含む）を指定するオプション。例: `--old-project build/v11`。 -/
-  | oldProject
-  /-- Directory of the new version of the project, with its official compiled artifact
-  (equivalence verification).
-
-  意味: 等価性検証で比べる新しい版のプロジェクトのディレクトリ（その公式のコンパイル済み成果物を
-  含む）を指定するオプション。例: `--new-project build/v12`。 -/
-  | newProject
   /-- Directory of the Lean specification; the project itself if absent. -/
   | requirements
   | target
@@ -225,8 +231,8 @@ inductive Opt where
   deriving DecidableEq, Repr
 
 def Opt.all : List Opt :=
-  [.framework, .dialect, .engine, .project, .oldProject, .newProject, .requirements, .target,
-   .task, .artifact, .format, .baseline, .results, .catalogs, .out, .overwrite, .timeLimit,
+  [.framework, .dialect, .engine, .project, .requirements, .target, .task,
+   .artifact, .format, .baseline, .results, .catalogs, .out, .overwrite, .timeLimit,
    .memoryLimit]
 
 theorem Opt.mem_all (o : Opt) : o ∈ Opt.all := by
@@ -234,14 +240,12 @@ theorem Opt.mem_all (o : Opt) : o ∈ Opt.all := by
 
 /-- 意味: オプションをコマンドラインで指定するときの名前（綴り）。
 
-例: 「出力ディレクトリ」のオプションの名前は `out`、「旧い版のプロジェクト」は `old-project`。 -/
+例: 「出力ディレクトリ」のオプションの名前は `out`、「時間の上限」は `time-limit`。 -/
 def Opt.name : Opt → String
   | .framework => "framework"
   | .dialect => "dialect"
   | .engine => "engine"
   | .project => "project"
-  | .oldProject => "old-project"
-  | .newProject => "new-project"
   | .requirements => "requirements"
   | .target => "target"
   | .task => "task"
@@ -272,12 +276,6 @@ def axisOpts : List Opt := [.framework, .dialect, .engine]
 意味: 一つのパイプラインを指すのに要るオプション。三つの軸、プロジェクトのディレクトリ、対象。 -/
 def pipelineOpts : List Opt := axisOpts ++ [.project, .target]
 
-/-- The options an operation needs to say which two versions it compares.
-
-意味: 比べる二つの版を指すのに要るオプション。三つの軸、旧い版と新しい版のプロジェクトの
-ディレクトリ、対象、仕様のディレクトリ。 -/
-def equivOpts : List Opt := axisOpts ++ [.oldProject, .newProject, .target, .requirements]
-
 /-- The options that set the resource limits. -/
 def limitOpts : List Opt := [.timeLimit, .memoryLimit]
 
@@ -287,7 +285,6 @@ def Operation.required : Operation → List Opt
   | .instruct => [.task]
   | .check => [.artifact]
   | .verify => pipelineOpts
-  | .equiv => equivOpts
   | .docs => [.requirements, .out]
   | .docsSite => [.catalogs, .out]
 
@@ -295,11 +292,9 @@ def Operation.required : Operation → List Opt
 def Operation.optional : Operation → List Opt
   | .describe => [.format]
   | .instruct =>
-    axisOpts ++ [.project, .oldProject, .newProject, .target, .requirements, .artifact, .format]
-  | .check =>
-    axisOpts ++ [.project, .oldProject, .newProject, .target, .requirements, .format] ++ limitOpts
+    axisOpts ++ [.project, .target, .requirements, .artifact, .format]
+  | .check => axisOpts ++ [.project, .target, .requirements, .format] ++ limitOpts
   | .verify => [.requirements, .format, .out, .overwrite] ++ limitOpts
-  | .equiv => [.format, .out, .overwrite] ++ limitOpts
   | .docs => [.project, .framework, .baseline, .results, .overwrite] ++ limitOpts
   | .docsSite => [.overwrite]
 
@@ -334,8 +329,8 @@ inductive UsageError where
   | duplicateOption (opt : Opt)
   | missingOption (opt : Opt)
   | invalidValue (opt : Opt) (value : String)
-  /-- `instruct` and `check` name one pipeline completely, a pair of versions completely,
-  or neither; and `instruct` is given what its task needs. -/
+  /-- `instruct` and `check` name one pipeline completely or none; and `instruct` is given
+  what its task needs. -/
   | incompleteSelection
   deriving DecidableEq, Repr
 
@@ -417,40 +412,34 @@ def valueOk (o : Opt) (v : String) : Bool :=
 
 /-- What the options of an invocation select.
 
-意味: 呼び出しのオプションが何を指しているか。何も指していない、一つのパイプラインを指している、
-比べる二つの版を指している、のどれか。
+意味: 呼び出しのオプションが何を指しているか。何も指していないか、一つのパイプラインを指して
+いるか。
 
 例: 三つの軸、`project`、`target` をすべて指定した呼び出しは「一つのパイプライン」。 -/
 inductive Selection where
-  /-- 意味: パイプラインも、比べる二つの版も指していない（要件の下書きだけを扱う）。 -/
+  /-- 意味: パイプラインを指していない（要件の下書きだけを扱う）。 -/
   | none
   /-- 意味: 一つのパイプラインを、要るオプションをすべて指定して指している。 -/
   | pipeline
-  /-- 意味: 比べる旧い版と新しい版を、要るオプションをすべて指定して指している。 -/
-  | equivalence
   deriving DecidableEq, Repr
 
-/-- What the given options select: nothing, one pipeline (all of `pipelineOpts`, no old or
-new project), or a pair of versions (all of `equivOpts`, no single project). Anything in
-between selects nothing validly.
+/-- What the given options select: nothing, or one pipeline (all of `pipelineOpts`).
+Anything in between selects nothing validly.
 
 意味: 指定されたオプションの集まりが何を指しているかを決める。軸もプロジェクトも一つも指定して
-いなければ「なし」、一つのパイプラインに要るものがすべてあり旧い版・新しい版の指定が無ければ
-「パイプライン」、二つの版に要るものがすべてあり単独のプロジェクトの指定が無ければ「二つの版」。
-それ以外（中途半端な指定や、両方の混在）は決められない。
+いなければ「なし」、一つのパイプラインに要るものがすべてあれば「パイプライン」。それ以外
+（中途半端な指定）は決められない。
 
 例: `framework` だけを指定し `project` を指定しない集まりは、決められない。 -/
 def selectionOf (gs : List Opt) : Option Selection :=
-  if (axisOpts ++ [Opt.project, Opt.oldProject, Opt.newProject]).all (!gs.contains ·) then some .none
-  else if pipelineOpts.all gs.contains && !gs.contains .oldProject && !gs.contains .newProject
-  then some .pipeline
-  else if equivOpts.all gs.contains && !gs.contains .project then some .equivalence
+  if (axisOpts ++ [Opt.project]).all (!gs.contains ·) then some .none
+  else if pipelineOpts.all gs.contains then some .pipeline
   else none
 
 /-- What a task needs to be told. A **new** requirement is written for a target: no
 pipeline, no verification request. **Amending** needs, in addition, the directory that
-holds the current specification. Proving is about one pipeline or about a pair of
-versions. Repairing is about one product. -/
+holds the current specification. Proving is about one pipeline. Repairing is about one
+product. -/
 def taskOk (t : Task) (gs : List Opt) (sel : Selection) : Bool :=
   match t with
   | .formalize => gs.contains .target
@@ -462,8 +451,8 @@ def taskOk (t : Task) (gs : List Opt) (sel : Selection) : Bool :=
 def taskOf (opts : List (Opt × String)) : Option Task :=
   (opts.find? fun x => x.1 == .task).bind fun x => parseTask x.2
 
-/-- `instruct` and `check` select a pipeline completely, a pair of versions completely,
-or neither; `instruct` is given what its task needs. `check` without a selection checks a
+/-- `instruct` and `check` select a pipeline completely or none; `instruct` is given what
+its task needs. `check` without a selection checks a
 requirement draft. -/
 def selectionOk (op : Operation) (opts : List (Opt × String)) : Bool :=
   let gs := opts.map (·.1)
@@ -521,7 +510,7 @@ def parse (raw : Raw) : Except UsageError Invocation :=
 
 意味: コマンドの呼び出しが整っていること。その操作で使えるオプションだけが指定され、同じ
 オプションが二度なく、必須のオプションがすべてあり、どの値も受け付けられるもので、
-パイプライン（または比べる二つの版）の指定が全部そろっているか全くないかのどちらかであること。
+パイプラインの指定が全部そろっているか全くないかのどちらかであること。
 
 例: `verify` に、フレームワーク、方言、実行エンジン、プロジェクト、対象を一つずつ指定した
 呼び出しは整っている。 -/
@@ -738,11 +727,12 @@ structure Limits where
   memoryMegabytes : Nat
   deriving DecidableEq, Repr
 
-/-- The limits that apply when the invocation names none. The values are provisional:
-they are fixed when the product is implemented and its performance is measured.
+/-- The limits that apply when the invocation names none. The values are provisional
+defaults: they are adjusted after measurements with real pipelines.
 
-意味: 呼び出しが上限を指定しないときに使う既定の上限。有限の値である。値そのものは暫定で、製品の
-実装と性能の測定の段階で決める。
+意味: 呼び出しが上限を指定しないときに使う既定の上限。有限の値で、コマンドラインのオプションで
+変えられる。値（時間 3600 秒、メモリ 8192 メガバイト）は暫定の既定値で、実際のパイプラインで
+計測したあとに調整する。
 
 例: 時間 3600 秒、メモリ 8192 メガバイト。 -/
 def defaultLimits : Limits := ⟨3600, 8192⟩
@@ -909,54 +899,36 @@ theorem supported_combination (k : Combination) (h : k.supported = true) :
     List.mem_cons, List.not_mem_nil, or_false] at h
   rcases h with rfl | rfl <;> exact ⟨by decide, rfl, rfl⟩
 
-/-- **要件検証と等価性検証の呼び出しは、三つの軸をすべて明示している。** 整っている呼び出しなら、
+/-- **要件検証の呼び出しは、三つの軸をすべて明示している。** 整っている呼び出しなら、
 枠組み・方言・実行エンジンの組合せが必ず決まる。
 
 変数:
-* `inv` — 整っている、要件検証または等価性検証の呼び出し。例: `flowtract verify --framework dbt --dialect googlesql --engine bigquery --project . --target sales_daily`
+* `inv` — 整っている、要件検証の呼び出し。例: `flowtract verify --framework dbt --dialect googlesql --engine bigquery --project . --target sales_daily`
 * `k` — その呼び出しが明示した組合せ。例: （`dbt`、`googlesql`、`bigquery`） -/
 theorem verify_names_combination (inv : Invocation) (hw : WellFormed inv)
-    (hop : inv.operation = .verify ∨ inv.operation = .equiv) :
+    (hop : inv.operation = .verify) :
     ∃ k, inv.combination = some k := by
   have hreq : ∀ o ∈ axisOpts, o ∈ inv.operation.required := by
     intro o ho
-    rcases hop with h | h <;> rw [h] <;>
-      simp only [Operation.required, pipelineOpts, equivOpts, List.mem_append] <;> exact Or.inl ho
+    rw [hop]
+    simp only [Operation.required, pipelineOpts, List.mem_append]
+    exact Or.inl ho
   obtain ⟨f, hf⟩ := lookup_of_mem (hw.complete .framework (hreq _ (by simp [axisOpts])))
   obtain ⟨d, hd⟩ := lookup_of_mem (hw.complete .dialect (hreq _ (by simp [axisOpts])))
   obtain ⟨e, he⟩ := lookup_of_mem (hw.complete .engine (hreq _ (by simp [axisOpts])))
   exact ⟨⟨f, d, e⟩, by simp [Invocation.combination, Invocation.get, hf, hd, he]⟩
 
-/-- **受け付けた要件検証の呼び出しは、現行のコンパイル成果物だけを指し、受け付けた等価性検証の
-呼び出しは、新旧のコンパイル成果物を両方とも明示している。** 要件検証は `project` を持ち、
-`old-project` も `new-project` も持たない。等価性検証は `old-project` と `new-project` を
-持ち、`project` を持たない。
+/-- **受け付けた要件検証の呼び出しは、現行のコンパイル成果物のあるプロジェクトを明示している。**
+Flowtract が版を選んだり、既定の場所を推測したりすることは無い。
 
 変数:
 * `raw` — コマンドラインに打たれたままの入力。例: 操作の語 `verify` と `(project, .)` などの組の並び
-* `inv` — その入力から得られるコマンドの呼び出し。例: 対象 `sales_daily` を指定した「要件検証」の呼び出し -/
-theorem compiled_artifacts_named (raw : Raw) (inv : Invocation) (h : parse raw = .ok inv) :
-    (inv.operation = .verify →
-      (∃ v, inv.get .project = some v) ∧ inv.get .oldProject = none ∧
-        inv.get .newProject = none) ∧
-    (inv.operation = .equiv →
-      (∃ v, inv.get .oldProject = some v) ∧ (∃ v, inv.get .newProject = some v) ∧
-        inv.get .project = none) := by
+* `inv` — その入力から得られるコマンドの呼び出し。例: 対象 `sales_daily` を指定した「要件検証」の呼び出し
+* `v` — 呼び出しが `project` に指定した値。例: `.` -/
+theorem compiled_artifacts_named (raw : Raw) (inv : Invocation) (h : parse raw = .ok inv)
+    (hop : inv.operation = .verify) : ∃ v, inv.get .project = some v := by
   obtain ⟨_, _, hw⟩ := (parse_ok_iff raw inv).1 h
-  have absent : ∀ o, o ∉ inv.operation.allowed → inv.get o = none := by
-    intro o ho
-    cases hg : inv.get o with
-    | none => rfl
-    | some v => exact absurd (hw.applicable _ (lookup_mem hg)) ho
-  have present : ∀ o, o ∈ inv.operation.required → ∃ v, inv.get o = some v := fun o ho =>
-    lookup_of_mem (hw.complete o ho)
-  constructor
-  · intro hop
-    rw [hop] at absent present
-    exact ⟨present _ (by decide), absent _ (by decide), absent _ (by decide)⟩
-  · intro hop
-    rw [hop] at absent present
-    exact ⟨present _ (by decide), present _ (by decide), absent _ (by decide)⟩
+  exact lookup_of_mem (hw.complete .project (by rw [hop]; decide))
 
 /-! ## Outcomes and exit codes -/
 
@@ -989,16 +961,12 @@ inductive InputError where
 /-- Why an operation is outside the supported range before any verification is decided.
 
 意味: 検証の判定に入る前に、処理が対応範囲の外にあると分かった理由。明示された軸の組合せが
-処理する組合せの一覧に無いか、非信頼のプログラムを隔離して処理する仕組みをこの環境で強制
-できないかのどちらか。
+処理する組合せの一覧に無い。
 
 例: 方言に `postgresql` を指定した呼び出し。 -/
 inductive UnsupportedError where
   /-- 意味: 明示された組合せ `k` が、処理する組合せの一覧に無い。 -/
   | combination (k : Combination)
-  /-- 意味: Lean のソースや証明の成果物を隔離して処理する仕組みを、この環境では強制できない。
-  その場合は処理しない。 -/
-  | isolationUnavailable
   deriving DecidableEq, Repr
 
 /-- 意味: 資源の上限の種類。時間かメモリか。
@@ -1025,21 +993,22 @@ inductive Outcome where
   /-- The processing is outside the supported range; nothing was verified.
 
   意味: 操作の結果の一つ「対応範囲外」。何も検証されていない。`e` はその理由。依存閉包や関数が
-  対応範囲外であることは、検証の報告の中で報告される（その場合の結果は `verified` か `compared`）。
+  対応範囲外であることは、検証の報告の中で報告される（その場合の結果は `verified`）。
 
   例: 処理する組合せの一覧に無い方言を指定した呼び出し。 -/
   | unsupported (e : UnsupportedError)
-  /-- A tool failed; nothing is concluded.
+  /-- Flowtract's own processing failed; nothing is concluded.
 
-  意味: 操作の結果の一つ「処理の失敗」。検査に使うツールが失敗し、何も結論していない。報告は
-  伴わない。`detail` は失敗の内容。
+  意味: 操作の結果の一つ「処理の失敗」。Flowtract 自身の処理（検査に使うツールの実行、入出力）が
+  失敗し、何も結論していない。報告は伴わない。`detail` は失敗の内容。証拠を作った側が申告した
+  探索の失敗（`Artifact.toolFailure`）はこれではない。
 
   例: 証明検査プログラムが異常終了した。 -/
   | failed (detail : String)
   /-- The run was stopped by a resource limit; nothing is concluded.
 
   意味: 操作の結果の一つ「上限による中断」。資源の上限 `limit` を超えたので実行を止めた。報告は
-  伴わず、どの命題も証明済みとはしない。
+  伴わず、どの命題も証明済みとはしない。要件が成り立たないことも、反例があることも意味しない。
 
   例: 時間の上限 600 秒を超えた検証。 -/
   | interrupted (limit : LimitKind)
@@ -1050,21 +1019,16 @@ inductive Outcome where
 
   例: `verify` が判定を出し、「成立しない」とその理由を報告した。 -/
   | verified (report : Report)
-  /-- An equivalence verification was decided; the report says how.
-
-  意味: 操作の結果の一つ「等価性検証の判定が出た」。成立したかどうかと、その内訳は報告 `report`
-  に書かれる。
-
-  例: `equiv` が判定を出し、「成立」と報告した。 -/
-  | compared (report : EquivReport)
   /-- A product was checked: the diagnostics found (none = acceptable). -/
   | checked (problems : Nat)
   /-- An answer was delivered (description, work package, catalog). -/
   | delivered
 
 /-- 意味: 操作の結果から決まる終了の大分類。答えを届けた・問題の無い成果物は「成功」、判定の出た
-検証は報告から決まる分類、問題のある成果物は「成立しない」、呼び出し方の誤り・使えない入力・
-対応範囲外はそれぞれの分類、ツールの失敗と上限による中断は「失敗」。
+検証は報告から決まる分類（`Report.exitClass`）、問題のある成果物は「成立しない」、呼び出し方の
+誤り・使えない入力・対応範囲外はそれぞれの分類、Flowtract 自身の処理の失敗と上限による中断は
+「失敗」。複数が当てはまるときの順は決まっている: 呼び出し方の誤りは何も実行しない。処理の失敗と
+中断は報告を伴わずに終わる。報告まで進んだ実行は、報告の条件の並び順で決まる（証拠の矛盾が最初）。
 
 例: 時間の上限で中断された検証の大分類は「失敗」。 -/
 def Outcome.exitClass : Outcome → ExitClass
@@ -1074,7 +1038,6 @@ def Outcome.exitClass : Outcome → ExitClass
   | .failed _ => .failure
   | .interrupted _ => .failure
   | .verified report => report.exitClass
-  | .compared report => report.exitClass
   | .checked n => if n = 0 then .success else .notEstablished
   | .delivered => .success
 
@@ -1085,26 +1048,22 @@ def Outcome.exitClass : Outcome → ExitClass
 def exitCode (o : Outcome) : Nat := o.exitClass.code
 
 /-- **Exit code 0 means success and nothing else**: an established requirement
-verification, an established equivalence verification, a product without a problem, or a
-delivered answer.
+verification, a product without a problem, or a delivered answer.
 
 This is a statement about an outcome value. For an outcome that carries a report it says
 that the conditions listed in that report all hold; that the report is the one computed
 from the checkers and the request — and therefore that exit code 0 means the verification
-is established — holds for the outcomes built by `verifyOutcome` and `equivOutcome`
-(`exit_verify`, `exit_equiv`). That the product builds its outcomes of `verify` and
-`equiv` by exactly these two functions is an obligation on the product
-(`OBL-CLI-006`, `OBL-CLI-007` in `Flowtract.Obligations`), not a theorem about every
-value of `Outcome`.
+is established — holds for the outcomes built by `verifyOutcome` (`exit_verify`). That
+the product builds its outcomes of `verify` by exactly this function is an obligation on
+the product (`OBL-CLI-006` in `Flowtract.Obligations`), not a theorem about every value of
+`Outcome`.
 
 変数:
 * `o` — 操作の結果。例: 成立した要件検証の報告を伴う結果
-* `r` — 要件検証の報告。例: 条件がすべて成立と並んだ報告
-* `r#2` — 等価性検証の報告。例: 条件がすべて成立と並んだ報告 -/
+* `r` — 要件検証の報告。例: 条件がすべて成立と並んだ報告 -/
 theorem exit_zero_iff (o : Outcome) :
     exitCode o = 0 ↔
-      o = .delivered ∨ (∃ r, o = .verified r ∧ r.established = true) ∨
-        (∃ r, o = .compared r ∧ r.established = true) ∨ o = .checked 0 := by
+      o = .delivered ∨ (∃ r, o = .verified r ∧ r.established = true) ∨ o = .checked 0 := by
   show o.exitClass.code = ExitClass.success.code ↔ _
   rw [ExitClass.code_inj]
   cases o with
@@ -1114,7 +1073,6 @@ theorem exit_zero_iff (o : Outcome) :
   | failed d => simp [Outcome.exitClass]
   | interrupted k => simp [Outcome.exitClass]
   | verified r => simp [Outcome.exitClass, Report.exitClass_success_iff]
-  | compared r => simp [Outcome.exitClass, EquivReport.exitClass_success_iff]
   | checked n => cases n <;> simp [Outcome.exitClass]
   | delivered => simp [Outcome.exitClass]
 
@@ -1127,15 +1085,6 @@ theorem exit_zero_iff (o : Outcome) :
 def verifyOutcome (c : Checkers) (r : Request) : Outcome :=
   .verified (mkReport c r)
 
-/-- The outcome of deciding an equivalence verification: its report.
-
-意味: 等価性検証を判定する操作の結果。その判定について作られた報告を伴う「等価性検証の判定が
-出た」という結果になる。
-
-例: `equiv` の実行で、等価性検証の依頼について作られた報告を伴う結果。 -/
-def equivOutcome (c : Checkers) (q : EquivRequest) : Outcome :=
-  .compared (mkEquivReport c q)
-
 /-- **要件検証の終了コードが 0 になるのは、検証が成立したとき、かつそのときに限る。** すなわち、
 仕様の命題がすべて証明済みで、入力と証拠の整合も確かめられたときだけである。
 
@@ -1147,19 +1096,16 @@ theorem exit_verify (c : Checkers) (r : Request) :
   show (mkReport c r).exitClass.code = ExitClass.success.code ↔ _
   rw [ExitClass.code_inj, Report.exitClass_success_iff, mkReport_established]
 
-/-- **等価性検証の終了コードが 0 になるのは、等価性検証が成立したとき、かつそのときに限る。**
+/-- **要件検証の終了コードが 1 になるのは、証拠に矛盾が無く、入力が使え、処理が対応範囲内に
+あり、それでも証明が足りないとき、かつそのときに限る。** 仕様に命題が一つも無いか、結果が
+「証明済み」でない命題がある。同じ命題に検査を通った証明と確認済みの反例の両方がある場合（終了
+コード 5）、入力の不備（終了コード 3。仕様のどの命題にも対応しない証拠が添えられている場合を
+含む）、対応範囲外（終了コード 4）は、1 にならない。
 
-変数:
-* `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
-* `q` — 等価性検証の依頼。例: sales_daily について旧い版 v11 と新しい版 v12 を比べる依頼 -/
-theorem exit_equiv (c : Checkers) (q : EquivRequest) :
-    exitCode (equivOutcome c q) = 0 ↔ equivalent c q = true := by
-  show (mkEquivReport c q).exitClass.code = ExitClass.success.code ↔ _
-  rw [ExitClass.code_inj, EquivReport.exitClass_success_iff, mkEquivReport_established]
-
-/-- **要件検証の終了コードが 1 になるのは、入力が使え、処理が対応範囲内にあり、それでも証明が
-足りないとき、かつそのときに限る。** 仕様に命題が一つも無いか、結果が「証明済み」でない命題が
-ある。入力の不備（終了コード 3）や対応範囲外（終了コード 4）は、1 にならない。
+検証する命題が一つも無い仕様の検証は、終了コード 0 にならず、1 になる。入力は使え、処理は対応
+範囲内にあり、何も失敗していないので 3・4・5 のどれにも当たらず、証明された命題が無いので 0 でも
+ない。「形式検証が成立しない」を表すのが 1 である。報告の条件の一覧は、理由が未証明の命題では
+なく「命題が無い」こと（条件 `nonempty`）であると示す。
 
 変数:
 * `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
@@ -1167,8 +1113,10 @@ theorem exit_equiv (c : Checkers) (q : EquivRequest) :
 * `p` — 仕様の命題のうち、結果が「証明済み」でないもの。例: 証明が時間切れで終わった要件 REQ-SALES-02 の事後条件 -/
 theorem exit_verify_one_iff (c : Checkers) (r : Request) :
     exitCode (verifyOutcome c r) = 1 ↔
+      (∀ p ∈ r.spec.propositions, ¬ HasConflict c r p) ∧
       r.spec.WellFormed ∧ r.spec.target = r.target ∧
       c.spec r.spec.specDigest r.target = some r.spec ∧ BindingsValid r ∧
+      EvidenceMatched r ∧
       VersionValid c r.spec.target r.impl.version r.closureOrder ∧
       closureStatus c r.impl.version = .supported ∧ TypesValid c r ∧
       (r.spec.propositions = [] ∨ ∃ p ∈ r.spec.propositions, rowResult c r p ≠ .proved) := by
@@ -1176,14 +1124,35 @@ theorem exit_verify_one_iff (c : Checkers) (r : Request) :
   show (mkReport c r).exitClass.code = ExitClass.notEstablished.code ↔ _
   rw [ExitClass.code_inj]
 
-/-- A wrong invocation, unusable input, unsupported processing, a tool failure and an
-interruption each have their fixed non-zero code.
+/-- **同じ命題に、検査を通った証明と確認済みの反例の両方が出された要件検証は、終了コード 5 で
+終わる。** ほかの条件（証拠の来歴、ほかの命題の文の型など）が成り立つかどうかには依らない。検証の
+仕組みの技術的な異常であり、証明済み（0）にも、成立しない（1）にも、入力が使えない（3）にも、
+対応範囲外（4）にもならない。逆に、判定の出た要件検証の終了コードが 5 になるのはこの場合だけで
+ある。どちらの証拠も優先されず、その命題の行は「未証明」（理由: 証拠の食い違い）のままで、
+食い違った証拠は報告の診断（`Report.conflicts`）に並ぶ。
+
+「検査を通った証明」「確認済みの反例」があると言えるのは、その命題の検査が形式化された意味論の
+中で行えるときだけである（`HasConflict`）。実装の版が検査済みで対応範囲内になく、または命題の文が
+対象テーブルに合わなければ、有効な証拠は無く、ここで言う矛盾も無い。
+
+変数:
+* `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
+* `r` — 検証の依頼。例: 対象テーブル `sales_daily` について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 証明と反例の両方が検査を通った、仕様の命題。例: 要件 REQ-SALES-01 の事後条件 -/
+theorem exit_verify_five_iff (c : Checkers) (r : Request) :
+    exitCode (verifyOutcome c r) = 5 ↔ ∃ p ∈ r.spec.propositions, HasConflict c r p := by
+  rw [← exit_failure_iff]
+  show (mkReport c r).exitClass.code = ExitClass.failure.code ↔ _
+  rw [ExitClass.code_inj]
+
+/-- A wrong invocation, unusable input, unsupported processing, a failure of Flowtract's
+own processing and an interruption each have their fixed non-zero code.
 
 変数:
 * `e` — 呼び出し方の誤り。例: 必須のオプション `target` の不足
 * `i` — 入力が使えない理由。例: 指定した対象の名前に当たるノードがない
 * `u` — 対応範囲外である理由。例: 処理する組合せの一覧に無い方言の指定
-* `d` — ツールの失敗の内容。例: 証明検査プログラムの異常終了
+* `d` — Flowtract 自身の処理の失敗の内容。例: 証明検査プログラムの異常終了
 * `k` — 超えた上限の種類。例: 時間 -/
 theorem exit_classes (e : UsageError) (i : InputError) (u : UnsupportedError) (d : String)
     (k : LimitKind) :
@@ -1205,21 +1174,29 @@ theorem exit_two_iff (o : Outcome) : exitCode o = 2 ↔ ∃ e, o = .usage e := b
   | unsupported e => simp [Outcome.exitClass]
   | failed d => simp [Outcome.exitClass]
   | interrupted k => simp [Outcome.exitClass]
-  | verified r => simp [Outcome.exitClass, r.exitClass_decided.1]
-  | compared r => simp [Outcome.exitClass, r.exitClass_decided.1]
+  | verified r => simp [Outcome.exitClass, r.exitClass_not_usage]
   | checked n => cases n <;> simp [Outcome.exitClass]
   | delivered => simp [Outcome.exitClass]
 
-/-- **終了コード 5 は、ツールの失敗と、資源の上限による中断だけを表す。** どちらの結果も報告を
-伴わない。したがって、失敗した実行や中断された実行が成功（終了コード 0）になることは無く、
-命題を証明済みと示すことも無い。逆に、報告を伴う結果の終了コードが 5 になることは無い。
+/-- **終了コード 5 は、Flowtract 自身の処理の失敗、資源の上限による中断、証拠の矛盾のどれか
+だけを表す。** はじめの二つの結果は報告を伴わない。三つ目は、報告の条件のうち最初に成り立たない
+ものが「証拠に矛盾が無い」（`evidenceConsistent`。条件の並びの先頭）である報告を伴う結果で、同じ
+命題に検査を通った証明と確認済みの反例の両方がある場合である（`exit_verify_five_iff`）。
+したがって、終了コード 5 の結果が成功（終了コード 0）であることは無く、「成立しない」（終了
+コード 1）であることも無い。上限の超過や中断は、要件の不成立でも反例でもない。
+
+この定理が述べるのは一方向である: 終了コードが 5 なら、結果はこの三つのどれかである。Flowtract
+自身の処理が失敗したときに製品が必ず結果 `failed` を作ること（失敗を命題の「未証明」や証拠の
+判定として報告しないこと）は、この定理ではなく、製品の実装に求めることである。
 
 変数:
 * `o` — 操作の結果。例: 時間の上限で中断された検証の結果
-* `d` — ツールの失敗の内容。例: 証明検査プログラムの異常終了
-* `k` — 超えた上限の種類。例: 時間 -/
+* `d` — Flowtract 自身の処理の失敗の内容。例: 証明検査プログラムの異常終了
+* `k` — 超えた上限の種類。例: 時間
+* `r` — 要件検証の報告。例: 条件「証拠に矛盾が無い」が最初に不成立と並んだ報告 -/
 theorem exit_five_iff (o : Outcome) :
-    exitCode o = 5 ↔ (∃ d, o = .failed d) ∨ ∃ k, o = .interrupted k := by
+    exitCode o = 5 ↔ (∃ d, o = .failed d) ∨ (∃ k, o = .interrupted k) ∨
+      ∃ r, o = .verified r ∧ firstFailed r.conditions = some .evidenceConsistent := by
   show o.exitClass.code = ExitClass.failure.code ↔ _
   rw [ExitClass.code_inj]
   cases o with
@@ -1228,8 +1205,7 @@ theorem exit_five_iff (o : Outcome) :
   | unsupported e => simp [Outcome.exitClass]
   | failed d => simp [Outcome.exitClass]
   | interrupted k => simp [Outcome.exitClass]
-  | verified r => simp [Outcome.exitClass, r.exitClass_decided.2]
-  | compared r => simp [Outcome.exitClass, r.exitClass_decided.2]
+  | verified r => simp [Outcome.exitClass, r.exitClass_failure_iff]
   | checked n => cases n <;> simp [Outcome.exitClass]
   | delivered => simp [Outcome.exitClass]
 
@@ -1246,93 +1222,75 @@ theorem exit_format_independent (o : Outcome) (f g : Format) :
 /-! ### The combination is checked before anything is processed -/
 
 /-- What the named combination ends the run with, if it cannot be processed: unsupported
-if it is not in the list, unusable input if a compiled artifact was produced by another
-framework or a compiled configuration states another dialect or engine. `none`: the run
+if it is not in the list, unusable input if the compiled artifact was produced by another
+framework or the compiled configuration states another dialect or engine. `none`: the run
 proceeds.
 
 意味: 呼び出しが明示した軸の組合せを、処理に入る前に確かめた結果。組合せが処理する組合せの一覧に
-無ければ「対応範囲外」の結果、コンパイル済み成果物を作った枠組み `frameworks` のどれかが明示
-された枠組みと違うか、コンパイル済みの実行設定 `cfgs` のどれかが別の方言やエンジンを述べて
-いれば「入力が使えない」の結果になる。問題が無ければ（または呼び出しが組合せを指定する操作で
-なければ）結果は無く、処理に進む。食い違いをどちらかに寄せて処理することはしない。
+無ければ「対応範囲外」の結果、コンパイル済み成果物を作った枠組み `framework` が明示された枠組みと
+違うか、コンパイル済みの実行設定 `cfg` が別の方言やエンジンを述べていれば「入力が使えない」の
+結果になる。問題が無ければ（または呼び出しが組合せを指定する操作でなければ）結果は無く、処理に
+進む。食い違いをどちらかに寄せて処理することはしない。
 
 例: `--framework dbt` を指定したのに、読み取った成果物が Dataform のコンパイル結果なら、
 「入力が使えない」。`--dialect googlesql` を指定したのに、コンパイル済みの設定の方言が
 `postgresql` の場合も同じ。 -/
-def combinationOutcome (inv : Invocation) (frameworks : List Framework)
-    (cfgs : List ExecConfig) : Option Outcome :=
+def combinationOutcome (inv : Invocation) (framework : Framework) (cfg : ExecConfig) :
+    Option Outcome :=
   match inv.combination with
   | none => none
   | some k =>
     if k.supported then
-      match frameworks.find? fun f => parseFramework k.framework != some f with
-      | some f => some (.input (.framework k f))
-      | none =>
-        match cfgs.find? fun cfg => !(cfg.dialect == k.dialect && cfg.engine == k.engine) with
-        | none => none
-        | some cfg => some (.input (.combination k cfg.dialect cfg.engine))
+      if parseFramework k.framework = some framework then
+        if cfg.dialect = k.dialect ∧ cfg.engine = k.engine then none
+        else some (.input (.combination k cfg.dialect cfg.engine))
+      else some (.input (.framework k framework))
     else some (.unsupported (.combination k))
 
 /-- **未対応の組合せと、食い違った組合せは、推測で処理されない。** 処理に進むのは、明示された
-組合せが処理する組合せの一覧にあり、読み取ったどのコンパイル済み成果物も明示された枠組みが
-作ったものであり、読み取ったどの実行設定の方言とエンジンも、明示されたものと一致するときだけ
-である。
+組合せが処理する組合せの一覧にあり、読み取ったコンパイル済み成果物が明示された枠組みの作った
+ものであり、読み取った実行設定の方言とエンジンが、明示されたものと一致するときだけである。
 
 変数:
 * `inv` — コマンドの呼び出し。例: `--framework dbt --dialect googlesql --engine bigquery` を指定した「要件検証」の呼び出し
-* `frameworks` — 読み取ったコンパイル済み成果物それぞれを作った枠組みの一覧（等価性検証では新旧の二つ）。例: dbt 一つ
-* `cfgs` — コンパイル済み成果物から読み取った実行設定の一覧（等価性検証では新旧の二つ）。例: 方言 `googlesql`、エンジン `bigquery` の設定一つ
-* `k` — 呼び出しが明示した組合せ。例: （`dbt`、`googlesql`、`bigquery`）
-* `f` — 読み取った成果物を作った枠組みの任意の一つ。例: 新しい版の成果物を作った dbt
-* `cfg` — 読み取った実行設定の任意の一つ。例: 新しい版の実行設定 -/
-theorem combination_checked (inv : Invocation) (frameworks : List Framework)
-    (cfgs : List ExecConfig) (h : combinationOutcome inv frameworks cfgs = none)
+* `framework` — 読み取ったコンパイル済み成果物を作った枠組み。例: dbt
+* `cfg` — コンパイル済み成果物から読み取った実行設定。例: 方言 `googlesql`、エンジン `bigquery` の設定
+* `k` — 呼び出しが明示した組合せ。例: （`dbt`、`googlesql`、`bigquery`） -/
+theorem combination_checked (inv : Invocation) (framework : Framework) (cfg : ExecConfig)
+    (h : combinationOutcome inv framework cfg = none)
     (k : Combination) (hk : inv.combination = some k) :
-    k.supported = true ∧ (∀ f ∈ frameworks, parseFramework k.framework = some f) ∧
-      ∀ cfg ∈ cfgs, cfg.dialect = k.dialect ∧ cfg.engine = k.engine := by
+    k.supported = true ∧ parseFramework k.framework = some framework ∧
+      cfg.dialect = k.dialect ∧ cfg.engine = k.engine := by
   unfold combinationOutcome at h
   rw [hk] at h
   cases hs : k.supported with
   | false => simp [hs] at h
   | true =>
     simp only [hs, ↓reduceIte] at h
-    cases hfw : frameworks.find? fun f => parseFramework k.framework != some f with
-    | some x => simp only [hfw, reduceCtorEq] at h
-    | none =>
-      simp only [hfw] at h
-      refine ⟨rfl, fun f hf => ?_, fun cfg hcfg => ?_⟩
-      · have := List.find?_eq_none.1 hfw f hf
-        simpa using this
-      · cases hf : cfgs.find? fun cfg => !(cfg.dialect == k.dialect && cfg.engine == k.engine) with
-        | some x => simp only [hf, reduceCtorEq] at h
-        | none =>
-          have := List.find?_eq_none.1 hf cfg hcfg
-          simpa using this
+    by_cases hf : parseFramework k.framework = some framework
+    · by_cases hc : cfg.dialect = k.dialect ∧ cfg.engine = k.engine
+      · exact ⟨rfl, hf, hc⟩
+      · simp [hf, hc] at h
+    · simp [hf] at h
 
 /-- **枠組みの食い違いは「入力が使えない」で終わる。** 明示された組合せが処理する組合せの一覧に
-あっても、読み取ったコンパイル済み成果物のどれかが別の枠組みで作られていれば、処理には進まず、
+あっても、読み取ったコンパイル済み成果物が別の枠組みで作られていれば、処理には進まず、
 終了コードは 3 である。
 
 変数:
 * `inv` — コマンドの呼び出し。例: `--framework dbt` を指定した「要件検証」の呼び出し
-* `frameworks` — 読み取ったコンパイル済み成果物それぞれを作った枠組みの一覧。例: Dataform 一つ
-* `cfgs` — コンパイル済み成果物から読み取った実行設定の一覧。例: 方言 `googlesql` の設定一つ
+* `framework` — 読み取ったコンパイル済み成果物を作った枠組み（明示された枠組みと違う）。例: Dataform
+* `cfg` — コンパイル済み成果物から読み取った実行設定。例: 方言 `googlesql` の設定
 * `k` — 呼び出しが明示した組合せ。例: （`dbt`、`googlesql`、`bigquery`）
-* `f` — 読み取った成果物を作った枠組みのうち、明示された枠組みと違うもの。例: Dataform
 * `o` — 組合せを確かめた結果として出た、操作の結果。例: 「入力が使えない」の結果 -/
-theorem framework_mismatch_rejected (inv : Invocation) (frameworks : List Framework)
-    (cfgs : List ExecConfig) (k : Combination) (hk : inv.combination = some k)
-    (hs : k.supported = true) (f : Framework) (hf : f ∈ frameworks)
-    (hne : parseFramework k.framework ≠ some f) :
-    ∃ o, combinationOutcome inv frameworks cfgs = some o ∧ exitCode o = 3 := by
+theorem framework_mismatch_rejected (inv : Invocation) (framework : Framework)
+    (cfg : ExecConfig) (k : Combination) (hk : inv.combination = some k)
+    (hs : k.supported = true) (hne : parseFramework k.framework ≠ some framework) :
+    ∃ o, combinationOutcome inv framework cfg = some o ∧ exitCode o = 3 := by
   unfold combinationOutcome
   rw [hk]
-  simp only [hs, ↓reduceIte]
-  cases hfw : frameworks.find? fun f => parseFramework k.framework != some f with
-  | some x => exact ⟨_, rfl, rfl⟩
-  | none =>
-    have := List.find?_eq_none.1 hfw f hf
-    exact absurd (by simpa using this) hne
+  simp only [hs, ↓reduceIte, hne]
+  exact ⟨_, rfl, rfl⟩
 
 /-- **組合せを理由に処理を止めた実行は、対応範囲外（終了コード 4）か、入力が使えない（終了コード
 3）で終わる。** 一覧に無い組合せは前者、コンパイル済み成果物を作った枠組みやコンパイル済みの
@@ -1340,13 +1298,12 @@ theorem framework_mismatch_rejected (inv : Invocation) (frameworks : List Framew
 
 変数:
 * `inv` — コマンドの呼び出し。例: `--dialect postgresql` を指定した「要件検証」の呼び出し
-* `frameworks` — 読み取ったコンパイル済み成果物それぞれを作った枠組みの一覧。例: dbt 一つ
-* `cfgs` — コンパイル済み成果物から読み取った実行設定の一覧。例: 方言 `googlesql` の設定一つ
+* `framework` — 読み取ったコンパイル済み成果物を作った枠組み。例: dbt
+* `cfg` — コンパイル済み成果物から読み取った実行設定。例: 方言 `googlesql` の設定
 * `o` — 組合せを確かめた結果として出た、操作の結果。例: 「対応範囲外」の結果
 * `k` — 呼び出しが明示した組合せ。例: （`dbt`、`postgresql`、`bigquery`） -/
-theorem combination_exit (inv : Invocation) (frameworks : List Framework)
-    (cfgs : List ExecConfig) (o : Outcome)
-    (h : combinationOutcome inv frameworks cfgs = some o) :
+theorem combination_exit (inv : Invocation) (framework : Framework) (cfg : ExecConfig)
+    (o : Outcome) (h : combinationOutcome inv framework cfg = some o) :
     ∃ k, inv.combination = some k ∧
       ((k.supported = false ∧ exitCode o = 4) ∨ (k.supported = true ∧ exitCode o = 3)) := by
   unfold combinationOutcome at h
@@ -1362,19 +1319,15 @@ theorem combination_exit (inv : Invocation) (frameworks : List Framework)
       exact Or.inl ⟨rfl, rfl⟩
     | true =>
       simp only [hs, ↓reduceIte] at h
-      cases hfw : frameworks.find? fun f => parseFramework k.framework != some f with
-      | some x =>
-        simp only [hfw, Option.some.injEq] at h
-        subst h
-        exact Or.inr ⟨rfl, rfl⟩
-      | none =>
-        simp only [hfw] at h
-        cases hf : cfgs.find? fun cfg => !(cfg.dialect == k.dialect && cfg.engine == k.engine) with
-        | none => simp only [hf, reduceCtorEq] at h
-        | some x =>
-          simp only [hf, Option.some.injEq] at h
+      by_cases hf : parseFramework k.framework = some framework
+      · by_cases hc : cfg.dialect = k.dialect ∧ cfg.engine = k.engine
+        · simp [hf, hc] at h
+        · simp only [hf, hc, ↓reduceIte, Option.some.injEq] at h
           subst h
           exact Or.inr ⟨rfl, rfl⟩
+      · simp only [hf, ↓reduceIte, Option.some.injEq] at h
+        subst h
+        exact Or.inr ⟨rfl, rfl⟩
 
 /-! ## Self-description -/
 
@@ -1390,13 +1343,25 @@ structure OperationDoc where
 def exitClasses : List ExitClass :=
   [.success, .notEstablished, .usage, .unusableInput, .unsupported, .failure]
 
+/-- The notes of the self-description: what a user of the command line has to know that
+the tables do not say. Fixed sentences.
+
+意味: `describe` 操作が答える注記。操作やオプションの表からは読み取れない、利用にあたって知って
+おくべきことを、決まった文で述べる。信頼境界（Flowtract 自身が行うことと、利用者が与えた Lean の
+コードが行うことの違い）と、資源の上限の既定値が暫定であることを含む。 -/
+def usageNotes : List String :=
+  ["Flowtract itself does not modify its input files, writes only into the output directory that is named, replaces an existing file only with the explicit option, communicates with nothing outside, and neither connects to a database nor runs SQL.",
+   "The operations check and verify let Lean elaborate and check the Lean code of the specification and of the proofs; docs runs the model generator, which loads the compiled Lean modules of the project. Flowtract does not restrict the side effects of that code and requires no isolation mechanism. Run these operations only on code you trust, or inside an isolated environment that you or your organization prepare.",
+   "Isolation of the environment and logical soundness of proofs are different matters: the kernel check and the audit of axioms are applied in every environment.",
+   "The default resource limits are provisional. Exceeding a limit or an interruption ends the run with exit code 5; it is neither a failed requirement nor a counterexample."]
+
 /-- What `describe` tells: the operations with their options, the exit codes with their
-classes, and the default resource limits.
+classes, the default resource limits, and the notes.
 
 意味: `describe` 操作が答える、コマンドライン自身の説明。操作とそのオプション、終了コードと
-その意味（終了の大分類）、資源の上限の既定値からなる。
+その意味（終了の大分類）、資源の上限の既定値、注記からなる。
 
-例: 操作 7 個、終了コード 0〜5、既定の上限（時間とメモリ）。 -/
+例: 操作 6 個、終了コード 0〜5、既定の上限（時間とメモリ）、信頼境界についての注記。 -/
 structure Description where
   /-- 意味: 操作それぞれの説明（名前、必須のオプション、任意のオプション）。 -/
   operations : List OperationDoc
@@ -1404,6 +1369,8 @@ structure Description where
   exitCodes : List (Nat × ExitClass)
   /-- 意味: 上限を指定しないときに適用される既定の上限。 -/
   defaultLimits : Limits
+  /-- 意味: 利用にあたっての注記（信頼境界など）。 -/
+  notes : List String
   deriving DecidableEq, Repr
 
 /-- The description of the command line, computed from the same tables the parser and the
@@ -1412,7 +1379,8 @@ def describe : Description :=
   { operations := Operation.all.map fun o =>
       ⟨o, o.name, o.required.map Opt.name, o.optional.map Opt.name⟩
     exitCodes := exitClasses.map fun k => (k.code, k)
-    defaultLimits := defaultLimits }
+    defaultLimits := defaultLimits
+    notes := usageNotes }
 
 /-- **The description is complete and exact**: every operation is described, and an
 option is accepted for an operation exactly when the description lists it. -/

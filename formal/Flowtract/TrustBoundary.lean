@@ -1,6 +1,5 @@
 import Flowtract.Sql.Lowering
 import Flowtract.Verification
-import Flowtract.Preservation
 
 /-!
 # Flowtract.TrustBoundary — external obligations and the conditional end-to-end chain
@@ -17,22 +16,25 @@ External obligations (not established by Lean):
                            real data. Flowtract has no access to real data; a proved
                            proposition holds *under* its stated assumptions, and these are
                            reported as assumptions to be confirmed outside (for example by
-                           dbt / Dataform tests and assertions).
-* `EngineExact` (Preservation) : engine outcomes coincide with the model; required only
-                           to transfer *equivalence / preservation*. Requirement proofs
-                           need conformance only.
-* `CheckersSound` (Verification): soundness of every trusted checker the verifications
+                           dbt / Dataform tests and assertions). What is required of an
+                           external table, an external function or an external process is
+                           written in exactly this way, as an assumption stated in Lean;
+                           there is no separate mechanism per kind of external thing.
+                           Stating an assumption never makes an SQL construct without
+                           formal semantics verifiable: the supported range is decided by
+                           the formal semantics alone (`unsupported_closure_rejected`,
+                           `unsupported_kind_rejected`).
+* `CheckersSound` (Verification): soundness of every trusted checker the verification
                            re-run.
 * Reader faithfulness: `Checkers.graph`, `catalog` and `config` read the official CLI
   compiled artifact, catalog and execution configuration (with the SQL dialect and the
   execution engine) named by a `VersionIdentity`. `Checkers.resolve` and `Checkers.lib`
   must *equal* the trusted elaboration (`CheckersSound.resolve/lib`).
-* Reading the Lean specification faithfully: `Checkers.spec` (and `Checkers.equivSpec`
-  for an equivalence verification) reads, from the specification text given as input and
-  identified by its digest, what that text states for the target: the propositions to
-  verify, the stated assumptions, the conditions without a formal proposition (and for an
-  equivalence the assumptions, the observation scope and the preservation statement). The
-  verifications compare the request with what this reader returns
+* Reading the Lean specification faithfully: `Checkers.spec` reads, from the
+  specification text given as input and identified by its digest, what that text states
+  for the target: the propositions to verify, the stated assumptions, the conditions
+  without a formal proposition. The verification compares the request with what this
+  reader returns
   (`VerifyValid.specification`, `spec_difference_rejected`, `verify_covers_read_spec`);
   that the reader returns what the text says, and that the text is the one its digest
   names, is not established by Lean. The reader reads the input of the run; it is not a
@@ -40,30 +42,63 @@ External obligations (not established by Lean):
 * Composition: the real pipeline run is the sequential composition of real node runs
   with atomic writes (`Pipeline.RunDag`); per-node conformance then lifts
   (`Pipeline.dagSem_mono`). Incremental / MERGE / partial writes are UNSUPPORTED.
-* Catalog conformance: admissible inputs conform to the catalog arities used by the
-  exactness check; in an equivalence verification this follows from stated assumptions
-  certified to imply it (`equiv_real_preservation`), which are themselves to be confirmed
-  outside.
+* Catalog conformance: that the real input tables have the schemas of the catalog the
+  type check of the closure uses (`Checkers.catalog`) is not established by Lean.
 * Adapter fidelity (`Flowtract.Adapter`): the extraction says what the official compiled
   artifact of Dataform / dbt says. Checked after extraction: consistency only.
 * Enforcement of effects (`Flowtract.Effects`): that a path is inside a directory, that
   two directory names denote different places, that a file is created rather than
-  replaced, that the sandbox denies network and file access — operating system and
-  sandbox mechanism.
+  replaced — operating system. The permission is about what Flowtract itself does.
 * Enforcement of resource limits (`Flowtract.Cli.Limits`): that a run is in fact stopped
   when its time or memory limit is exceeded, that the stop is safe, and that no file is
   left half-written — operating system and process control. The specification fixes only
   that the limits are finite and positive, that every operation running a program accepts
   them, and that an interrupted run ends without a report and never as a success.
-* Classification of an outcome by the shell: that a tool failure or an interruption is
-  reported as such (`Cli.Outcome.failed`, `interrupted`) and that the report handed over
-  is the one the Lean definitions computed.
-* Processing of untrusted Lean source and proof objects: validity is decided by kernel
-  check and audit; what processing them may do to the machine is confined by the sandbox,
-  not by the audit.
-* HTML: decoding of character references by the browser, and that the generator of the
-  catalog writes untrusted text only through `Html.place`, into the position it names
-  (`Flowtract.Html`).
+* Classification of an outcome by the shell: that a failure of Flowtract's own processing
+  (a checker that crashes, an I/O error) or an interruption is reported as such
+  (`Cli.Outcome.failed`, `interrupted`) and never as the result of a proposition or as
+  evidence, and that the report handed over is the one the Lean definitions computed.
+  The formal model cannot express a failing checker (`Checkers.kernel` answers `Bool`);
+  what a piece of evidence declares about its author's own search (`Artifact.toolFailure`
+  and the like) is a different thing and only leaves the proposition not proved.
+* Lean code supplied by the user (specification, proofs): Lean elaborates and runs it,
+  and Flowtract does not claim to restrict its side effects. No isolation mechanism of the
+  operating system is a condition for running Flowtract; preparing an isolated environment
+  for code that is not trusted is the responsibility of the user or of their organization.
+  Isolation of the environment and logical soundness of proofs are different matters:
+  validity is decided by kernel check and audit, in every environment, and those checks
+  are not weakened.
+* The audit of axioms (`Checkers.audit`): a proof may depend on Lean's three standard
+  axioms `propext`, `Classical.choice` and `Quot.sound` and on nothing else (no axiom
+  that stands for an omitted proof, no axiom of the project or of the user, no axiom that
+  trusts the result of compiled code). The list is not part of the formal model, where the audit is a
+  checker whose answer is received; for Flowtract's own specification it is the list of
+  `formal/scripts/Audit.lean`. How a proof is found is not restricted: only the final
+  proof is checked.
+* The catalog page (HTML). No definition of this specification describes how the page is
+  assembled or drawn, and nothing about it is proved. What the product does: the catalog
+  data — untrusted — is embedded as gzip-compressed, Base64 encoded text in script
+  elements of a type the browser does not execute (Base64 has no character that could end
+  the element); the viewer application expands a part and puts every text into the page
+  as a text node or as the value of an attribute set through the DOM interface (encoded
+  for a URL where it becomes the fragment of a link inside the page), never by assigning
+  markup; the content-security policy of the page allows only the one script and the one
+  style the page carries, by their hashes, and no other source. The only string of the
+  application that has the form of an external address is the name of the MathML
+  namespace, an identifier for creating elements that is never fetched. Trusted for this: the Rust code that assembles the page
+  (`crates/flowtract-core/src/site.rs`), the viewer application
+  (`crates/flowtract-core/assets/app.js`) and the browser (Base64 decoding,
+  decompression, the enforcement of the policy, text nodes). `scripts/check_catalog.py`
+  checks a generated page mechanically as far as it goes: the policy is the expected one
+  with the hashes of the application, besides the data parts the page has exactly one
+  script element, the expected one, and it has the expected style element (that there is
+  no further style element is not counted; the policy lets no other style apply), no
+  element has an attribute that names something to load, the embedded parts are Base64
+  and expand to exactly the catalog data, and the source text of the application contains
+  none of a fixed list of words (markup assignment such as `innerHTML`, `document.write`,
+  `eval`, network functions, absolute addresses — the one occurrence of the MathML
+  namespace name excepted). That is a search of the text, not a
+  proof about the behaviour of the application in a browser.
 * External AI (`Flowtract.Assist`): that an AI follows the rules of a work package is
   not established; its products are checked like any other input.
 * Catalog (`Flowtract.Catalog`, `Flowtract.Extract`). The display model is computed by

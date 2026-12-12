@@ -1,6 +1,5 @@
 import Flowtract.Cli
 import Flowtract.Effects
-import Flowtract.Html
 
 /-!
 # Flowtract.Obligations — proof obligations of the Rust implementation
@@ -9,15 +8,19 @@ import Flowtract.Html
 definition here is computable and fast enough, the product executes the Lean definition
 and does not implement it a second time in Rust. Such a function needs no obligation,
 because there is no second implementation that could differ. Rust does the command line,
-input and output, process control, isolation, the hand-over of data and the rendering of
-HTML.
+input and output, process control, the hand-over of data and the assembly of the catalog
+page.
 
 Run directly, without an obligation:
 
-* the verification core — `verify`, `equivalent`, `classify`, `observeWith`, `genGoal`,
-  `genPresGoal`, `versionOk`, `closureStatus`, the lowering and the type check of SQL, the
-  registry and its support tables;
-* the reports — `mkReport`, `mkEquivReport`, `Report.exitClass`, `Review.refutations`;
+* the verification core — `verify`, `classify`, `observeWith`, `genGoal`,
+  `versionOk`, `closureStatus`, the lowering and the type check of SQL, the
+  registry and its support tables. `versionOk` includes the check that the given closure
+  is exactly the set of nodes reachable from the target
+  (`Dependency.checkClosure_reachable`) and that the resolved query of every node of the
+  closure reads a declared dependency of that node (`verify_reads_declared`); neither is
+  done a second time in Rust;
+* the reports — `mkReport`, `Report.exitClass`, `Review.refutations`;
 * the work interface for external AI — `Assist.package`, `Assist.diagnose`,
   `Assist.draftProblems`; the normalization of an extraction (`Adapter.normalize`); the
   resolution of a target name (`Cli.resolveTarget`) and the check of the named
@@ -36,9 +39,9 @@ Every Lean reference definition that the product **does** implement in Rust gets
 obligation: a proposition about a *candidate implementation* `f : Impl`, given as a
 named statement in `Flowtract.Obligations.Stmt`. These are the functions of the Rust
 shell: reading the command line, the exit code, the outcome a verification ends with (it
-must be the one built from the report the Lean definition computes, `Cli.verifyOutcome`
-and `Cli.equivOutcome`), the self-description, the permission of effects and the escaping
-of HTML. Forms:
+must be the one built from the report the Lean definition computes,
+`Cli.verifyOutcome`), the self-description, the resource limits that apply to an
+invocation (`OBL-CLI-005`) and the permission of effects. Forms:
 * `refines`: `f` computes the same value as the Lean reference on all inputs;
 * `effectBounded`: everything `f` does to the outside world is permitted.
 
@@ -49,6 +52,13 @@ open. Tests and reviews never discharge an obligation. Faithfulness of the trans
 
 The list is maintained by review: a new computable definition that the product must
 implement in Rust is added here in the change that introduces it.
+
+The catalog page has no obligation here, because no Lean reference definition describes
+how it is assembled or drawn: the page embeds the catalog data as compressed, Base64
+encoded text in script elements that are not executed, and the viewer application draws
+it through text nodes and attribute values set through the DOM interface, never as
+markup. That is a property of the Rust and JavaScript code, checked
+outside Lean (`scripts/check_catalog.py`) and listed in `Flowtract.TrustBoundary`.
 -/
 
 namespace Flowtract.Obligations
@@ -96,14 +106,6 @@ def CLI_005 (f : Cli.Invocation → Cli.Limits) : Prop := ∀ inv, f inv = inv.l
 the Lean definition computes from the checkers and the request — never an outcome with a
 report assembled elsewhere. -/
 def CLI_006 (f : Checkers → Request → Cli.Outcome) : Prop := ∀ c r, f c r = Cli.verifyOutcome c r
-/-- The outcome an equivalence verification ends with is the one built from the report
-that the Lean definition computes from the checkers and the request. -/
-def CLI_007 (f : Checkers → EquivRequest → Cli.Outcome) : Prop :=
-  ∀ c q, f c q = Cli.equivOutcome c q
-/-- Escaping of text placed into HTML. -/
-def HTML_001 (f : String → String) : Prop := ∀ s, f s = Html.escape s
-/-- Placing untrusted text into a position of an HTML document. -/
-def HTML_002 (f : Html.Position → String → Option String) : Prop := ∀ p s, f p s = Html.place p s
 /-- The permission of effects. -/
 def EFFECT_001 (f : Effects.Grant → Effects.Effect → Bool) : Prop :=
   ∀ g e, f g e = Effects.allowed g e
@@ -121,10 +123,6 @@ def catalog : List Obligation := [
   ⟨"OBL-CLI-005", "cli::limits", ``Flowtract.Cli.Invocation.limits, .refines, _, Stmt.CLI_005⟩,
   ⟨"OBL-CLI-006", "cli::verify_outcome", ``Flowtract.Cli.verifyOutcome, .refines, _,
     Stmt.CLI_006⟩,
-  ⟨"OBL-CLI-007", "cli::equiv_outcome", ``Flowtract.Cli.equivOutcome, .refines, _,
-    Stmt.CLI_007⟩,
-  ⟨"OBL-HTML-001", "html::escape", ``Flowtract.Html.escape, .refines, _, Stmt.HTML_001⟩,
-  ⟨"OBL-HTML-002", "html::place", ``Flowtract.Html.place, .refines, _, Stmt.HTML_002⟩,
   ⟨"OBL-EFFECT-001", "effects::allowed", ``Flowtract.Effects.allowed, .refines, _,
     Stmt.EFFECT_001⟩,
   ⟨"OBL-EFFECT-002", "effects::run", ``Flowtract.Effects.Permitted, .effectBounded,
@@ -157,24 +155,19 @@ theorem exit_code_refines (f : Cli.Outcome → Nat) (h : Stmt.CLI_002 f) (c : Ch
   exact Cli.exit_verify c r
 
 /-- **検証の結果の組み立てと終了コードの実装がどちらも参照定義と一致するなら、製品の要件検証が
-終了コード 0 で終わるのは検証が成立したとき、かつそのときに限り、等価性検証についても同じで
-ある。** 終了コードの定理（`Cli.exit_zero_iff`）は結果の値についての定理であり、報告が検査器と
+終了コード 0 で終わるのは検証が成立したとき、かつそのときに限る。** 終了コードの定理（`Cli.exit_zero_iff`）は結果の値についての定理であり、報告が検査器と
 依頼から計算されたものであることは、この義務が補う。
 
 変数:
 * `out` — 要件検証の結果を組み立てる候補の実装。例: Rust の `cli::verify_outcome` を Lean に写したもの
-* `outE` — 等価性検証の結果を組み立てる候補の実装。例: Rust の `cli::equiv_outcome` を Lean に写したもの
 * `f` — 終了コードを計算する候補の実装。例: Rust の `cli::exit_code` を Lean に写したもの
 * `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
-* `r` — 検証の依頼。例: 対象テーブル `sales_daily` について、現在の仕様と実装の版 v12 を指定した依頼
-* `q` — 等価性検証の依頼。例: `sales_daily` について旧い版 v11 と新しい版 v12 を比べる依頼 -/
-theorem outcome_refines (out : Checkers → Request → Cli.Outcome)
-    (outE : Checkers → EquivRequest → Cli.Outcome) (f : Cli.Outcome → Nat)
-    (ho : Stmt.CLI_006 out) (hoE : Stmt.CLI_007 outE) (h : Stmt.CLI_002 f) (c : Checkers)
-    (r : Request) (q : EquivRequest) :
-    (f (out c r) = 0 ↔ verify c r = true) ∧ (f (outE c q) = 0 ↔ equivalent c q = true) := by
-  rw [ho, hoE, h, h]
-  exact ⟨Cli.exit_verify c r, Cli.exit_equiv c q⟩
+* `r` — 検証の依頼。例: 対象テーブル `sales_daily` について、現在の仕様と実装の版 v12 を指定した依頼 -/
+theorem outcome_refines (out : Checkers → Request → Cli.Outcome) (f : Cli.Outcome → Nat)
+    (ho : Stmt.CLI_006 out) (h : Stmt.CLI_002 f) (c : Checkers) (r : Request) :
+    f (out c r) = 0 ↔ verify c r = true := by
+  rw [ho, h]
+  exact Cli.exit_verify c r
 
 /-- **上限の読み取りの実装が参照定義と一致するなら、どの呼び出しにも有限で正の上限が適用
 される。**
@@ -193,12 +186,5 @@ theorem effects_bounded_safe {ι : Type} (f : Effects.Grant → ι → List Effe
     (h : Stmt.EFFECT_002 f) (g : Effects.Grant) (x : ι) :
     ∀ e ∈ f g x, e.cls ≠ .externalCommunication :=
   Effects.permitted_safe g (f g x) (h g x)
-
-/-- An implementation that refines the escaping writes no markup and loses nothing. -/
-theorem escape_refines (f : String → String) (h : Stmt.HTML_001 f) (s : String) :
-    Html.unescape (f s) = s ∧
-    ∀ d ∈ (f s).toList, d ≠ '<' ∧ d ≠ '>' ∧ d ≠ '"' ∧ d ≠ '\'' := by
-  rw [h]
-  exact ⟨Html.unescape_escape s, Html.escape_no_markup s⟩
 
 end Flowtract.Obligations

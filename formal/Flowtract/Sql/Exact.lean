@@ -1,8 +1,7 @@
 import Flowtract.Sql.Typing
-import Flowtract.Preservation
 
 /-!
-# Flowtract.Sql.Exact — exact fragment for equivalence
+# Flowtract.Sql.Exact — the exact fragment
 
 The source semantics has several permitted outcomes only through run-time errors
 (evaluation order, overflow, missing columns, type errors), nondeterministic or
@@ -349,36 +348,5 @@ theorem exact_deterministic (env : Env) (hg : env.reg.Consistent) (q : Query) (s
     ∃ t₀, ∀ o, srcSem env q db o ↔ ∃ t, o = .success t ∧ List.Perm t₀ t := by
   obtain ⟨rows, hrows, hsch⟩ := hdb
   exact ⟨_, exact_sem env hg q s hq db rows hrows hsch⟩
-
-/-- Bag observation: multiplicity of every row. -/
-def bagObs (t : Table) : Row → Nat := fun r => t.count r
-
-theorem exact_obs_deterministic (env : Env) (hg : env.reg.Consistent) (q : Query) (s : Schema)
-    (hq : q.ExactIn env.reg s) (db : Database) (hdb : Shaped db q s) (o o' : Outcome Table)
-    (h : srcSem env q db o) (h' : srcSem env q db o') : o.map bagObs = o'.map bagObs := by
-  obtain ⟨t₀, ht₀⟩ := exact_deterministic env hg q s hq db hdb
-  obtain ⟨t, rfl, hp⟩ := (ht₀ o).1 h
-  obtain ⟨t', rfl, hp'⟩ := (ht₀ o').1 h'
-  simp only [Outcome.map, Outcome.success.injEq]
-  funext r
-  simp only [bagObs]
-  rw [← hp.count_eq, ← hp'.count_eq]
-
-/-- For exact-fragment queries, model preservation under the bag
-observation transfers to conforming, live engines — exactness is derived, not assumed. -/
-theorem sql_preservation_transfer (env : Env) (hg : env.reg.Consistent) (qOld qNew : Query)
-    (sOld sNew : Schema) (hOld : qOld.ExactIn env.reg sOld) (hNew : qNew.ExactIn env.reg sNew)
-    (adm : Database → Prop)
-    (hshape : ∀ db, adm db → Shaped db qOld sOld ∧ Shaped db qNew sNew)
-    (rOld rNew : Semantics Database Table)
-    (cOld : ∀ i o, rOld i o → srcSem env qOld i o) (cNew : ∀ i o, rNew i o → srcSem env qNew i o)
-    (lOld : ∀ i, adm i → ∃ o, rOld i o) (lNew : ∀ i, adm i → ∃ o, rNew i o)
-    (hpres : Preserves adm (srcSem env qOld) bagObs (srcSem env qNew) bagObs) :
-    Preserves adm rOld bagObs rNew bagObs :=
-  preserves_real_of_obsExact hpres
-    (obsExact_of_conformance cOld lOld fun db ha o o' h h' =>
-      exact_obs_deterministic env hg qOld sOld hOld db (hshape db ha).1 o o' h h')
-    (obsExact_of_conformance cNew lNew fun db ha o o' h h' =>
-      exact_obs_deterministic env hg qNew sNew hNew db (hshape db ha).2 o o' h h')
 
 end Flowtract.Sql

@@ -1,9 +1,10 @@
 //! `flowtract-dev` — development tool, **not part of the product**.
 //!
-//! Generates the catalog of Flowtract's own formal specification without isolation, so
-//! that the screens can be reviewed while the isolation of the product command is not
-//! implemented yet. It must only be pointed at code that is trusted: the generator
-//! loads the compiled Lean modules it is given.
+//! Generates the catalog of this repository's own projects like `flowtract docs`, with
+//! two things the product command does not have: the path of the generator
+//! (`--generator`) and labels of the revisions. The trust boundary is the same as for
+//! `flowtract docs`: the generator loads the compiled Lean modules it is given, and
+//! nothing here restricts what Lean code of the project can do.
 //!
 //! `--revision` and `--baseline-revision` are labels the caller gives (the workflow that
 //! shares the catalog of this repository passes commit identifiers). They are shown in
@@ -12,30 +13,28 @@
 
 use std::path::PathBuf;
 
-use flowtract_cli::{docs, finish, parse_docs, Isolation, Labels, Outcome};
+use flowtract_cli::{docs, finish, parse_docs, Labels, Outcome, TRUST_BOUNDARY};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let outcome = match args.first().map(String::as_str) {
-        Some("catalog") => match parse_docs(&args[1..], &["--generator", "--trusted-own-code", "--revision", "--baseline-revision"]) {
+        Some("catalog") => match parse_docs(&args[1..], &["--generator", "--revision", "--baseline-revision"]) {
             Ok((a, extra)) => {
                 let get = |k: &str| extra.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone());
-                match (get("--generator"), get("--trusted-own-code").as_deref()) {
-                    (Some(g), Some("yes")) => {
-                        eprintln!("flowtract-dev: development run on trusted own code, without isolation; not a product run");
+                match get("--generator") {
+                    Some(g) => {
                         let labels = Labels { revision: get("--revision"), baseline_revision: get("--baseline-revision") };
-                        docs(&a, &labels, Isolation::TrustedOwnCode, &PathBuf::from(g))
+                        docs(&a, &labels, &PathBuf::from(g))
                     }
-                    _ => Outcome::Usage(
-                        "flowtract-dev catalog needs --generator <flowtract-model> and --trusted-own-code yes".into(),
-                    ),
+                    None => Outcome::Usage("flowtract-dev catalog needs --generator <flowtract-model>".into()),
                 }
             }
             Err(o) => o,
         },
-        _ => Outcome::Usage(
-            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> --trusted-own-code yes [--baseline <dir>] [--overwrite yes] [--revision <label>] [--baseline-revision <label>]".into(),
-        ),
+        _ => Outcome::Usage(format!(
+            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--baseline <dir>] [--overwrite yes] [--revision <label>] [--baseline-revision <label>]. {}",
+            TRUST_BOUNDARY
+        )),
     };
     std::process::exit(finish(outcome));
 }

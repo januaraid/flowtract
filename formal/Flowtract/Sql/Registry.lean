@@ -163,8 +163,6 @@ inductive SemanticsKind where
 
   意味: 公開されている仕様にもとづいて、意味が完全に形式化されている状態。 -/
   | full
-  /-- Semantics given by a stated external contract. -/
-  | contract (id : String)
   /-- Only part of the domain is formalized. -/
   | partialDomain
   | unsupported
@@ -204,7 +202,7 @@ structure SigSpec where
   errors : Signature → Ctx → List Value → Prop
   /-- `SAFE.` variant (eager entries only). -/
   safe : Option SafeSpec
-  /-- 意味: このシグネチャの意味がどこまで形式化されているか（完全、外部の契約による、一部の範囲だけ、未対応）。 -/
+  /-- 意味: このシグネチャの意味がどこまで形式化されているか（完全、一部の範囲だけ、未対応）。 -/
   status : SemanticsKind
 
 /-- 意味: 関数レジストリに登録された1つの関数名の定義。関数の名前、シグネチャの定義の一覧、その一覧が公式リファレンスの全部であるという申告、根拠にした公式仕様、申告のレビュー記録から成る。
@@ -501,8 +499,8 @@ structure FnRef where
 
 /-- The entry gives a scalar call a formal meaning that verification may rely on: the
 status is `full`, the entry is scalar, and a `SAFE.` call has an eager entry with a
-`SAFE.` variant. Contract-based and partial entries are not accepted until contracts and
-domains are connected to stated assumptions. -/
+`SAFE.` variant. An entry with partial semantics is not accepted: writing an assumption
+does not make it usable. -/
 def SigSpec.usable (s : SigSpec) (f : FnRef) : Bool :=
   s.status == .full && s.body.isScalar && (!f.safe || (s.safe.isSome && s.body.isEager))
 
@@ -692,13 +690,12 @@ official reference, and all have full semantics. Semantics, lowering, product
 implementation and the assurance of the implementation are separate fields, so that a
 report can never show more than is established. -/
 
-/-- 意味: 対応状況の表に示す対応の度合い。完全、外部の契約による、一部の範囲だけ、未対応、のいずれか。
+/-- 意味: 対応状況の表に示す対応の度合い。完全、一部の範囲だけ、未対応、のいずれか。
 
 例: 関数 `ABS` の INT64 用シグネチャは「完全」。 -/
 inductive SupportLevel where
   /-- 意味: 意味が完全に形式化されているという対応の度合い。 -/
   | full
-  | contractBased
   | partialDomain
   | unsupported
   deriving DecidableEq, Repr
@@ -735,7 +732,6 @@ structure SupportRecord where
 
 def SemanticsKind.level : SemanticsKind → SupportLevel
   | .full => .full
-  | .contract _ => .contractBased
   | .partialDomain => .partialDomain
   | .unsupported => .unsupported
 

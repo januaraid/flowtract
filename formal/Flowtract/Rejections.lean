@@ -5,8 +5,7 @@ import Flowtract.Verification
 
 Consequences of `VerifyValid`, stated for **every** sound verification (`VerifySound`),
 not only for the reference definition. Together with the rejection theorems in
-`Flowtract.Verification` they replace example-based regression tests. The rejection
-theorems of equivalence verification are in `Flowtract.Equivalence`.
+`Flowtract.Verification` they replace example-based regression tests.
 
 Sections: provenance of evidence; implementation version; the specification given as input.
 -/

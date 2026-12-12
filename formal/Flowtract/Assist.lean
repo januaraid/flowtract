@@ -1,5 +1,4 @@
 import Flowtract.Effects
-import Flowtract.Equivalence
 import Flowtract.Reach
 
 /-!
@@ -26,10 +25,14 @@ comments.
    (`amend_gives_current`). The product is a requirement draft; its check
    (`draftProblems`) is **structural**: well-formed, unique keys, about the target,
    statements and assumptions defined in the library. It needs no pipeline and no proof
-   (`draftProblems_nil_iff`).
-2. **Formal verification** (`Work.prove`, `Work.preserve`). It is about one pipeline and
-   the current specification — or, for an equivalence verification, about an old and a
-   new version of a pipeline and the stated equivalence specification.
+   (`draftProblems_nil_iff`), and it does not ask for a formal proposition: a draft whose
+   conditions are all still written in words only can pass it. Three things are kept
+   apart: the structure of a requirement is correct (this check); its conditions are
+   formalized (the propositions of the specification; the others are listed as not
+   formalized); the formalized conditions are proved (the verification, which is never
+   established for a specification without a proposition, `empty_rejected`).
+2. **Formal verification** (`Work.prove`). It is about one pipeline and the current
+   specification.
 
 The first stage never replaces the second: a draft that passes its check is not
 verified. The converse holds: a requirement whose verification is established has no
@@ -43,9 +46,8 @@ becomes the current requirement only when the people who own it put it there.
 Work cannot be done from digests. A package carries, for everything it names, the
 **content**: the Lean text of every definition, statement and assumption (`Material`),
 the Lean code obtained from the compiled SQL of every node of the closure (`NodeInput`),
-every generated goal as Lean text (`GoalInput`) — for the propositions of the
-specification or, in an equivalence verification, for the preservation statement — and
-the library modules that may be imported.
+every generated goal as Lean text (`GoalInput`), one per proposition of the
+specification, and the library modules that may be imported.
 
 **Dependencies are followed to the end, and missing information is not "none".** The
 definitions a requirement depends on are found with the traversal the catalog uses
@@ -58,9 +60,8 @@ Whatever is missing is listed, machine-readably, in `Package.unavailable`: a tex
 goal, a node, or the dependencies of a statement. A package is `usable` only if nothing
 is (`usable_iff`). A digest alone never counts as available.
 
-A proof product — for a proposition (`Product.proof`) or for the preservation statement
-of an equivalence verification (`Product.preservation`) — is checked by the checks of the
-verification (`diagnose_nil_iff`).
+A proof product (`Product.proof`) is checked by the checks of the verification
+(`diagnose_nil_iff`).
 What is reported for a rejected one is concrete (`Diagnostic`): the goal that was
 expected and the one declared, what the checkers observed, the verdict, and — as
 information that decides nothing — the messages of the elaborator and the kernel.
@@ -111,27 +112,23 @@ structure Requirement where
 inductive ProductKind where
   /-- A requirement draft. -/
   | requirement
-  /-- Proof evidence: for a proposition of the specification or for the preservation
-  statement of an equivalence verification. -/
+  /-- Proof evidence for a proposition of the specification. -/
   | proof
   deriving DecidableEq, Repr
 
-/-- 意味: 外部の AI や人が作って Flowtract に検査させる成果物。要件（の下書き）、命題の証明の
-証拠、等価性検証の保存の証明の証拠のいずれか。
+/-- 意味: 外部の AI や人が作って Flowtract に検査させる成果物。要件（の下書き）か、命題の証明の
+証拠。
 
 例: 対象テーブル `sales_daily` の要件の下書き。あるいは、要件 `REQ-SALES-01` の事後条件の
 証明の証拠。 -/
 inductive Product where
   | requirement (d : Requirement)
   | proof (ev : ProofEvidence)
-  /-- Evidence for the preservation statement of an equivalence verification. -/
-  | preservation (ev : PreservationEvidence)
   deriving DecidableEq, Repr
 
 def Product.kind : Product → ProductKind
   | .requirement _ => .requirement
   | .proof _ => .proof
-  | .preservation _ => .proof
 
 /-- The directory, below the output directory, a product is written to. -/
 def ProductKind.destination : ProductKind → String
@@ -142,7 +139,7 @@ def ProductKind.destination : ProductKind → String
 machine-readable schema is generated from them. -/
 def ProductKind.schema : ProductKind → List Lean.Name
   | .requirement => [``SpecIdentity]
-  | .proof => [``ProofEvidence, ``PreservationEvidence]
+  | .proof => [``ProofEvidence]
 
 /-- Destinations are plain names: a product is written inside the output directory. -/
 theorem destination_safe (k : ProductKind) : Effects.safeName k.destination = true := by
@@ -168,8 +165,6 @@ inductive DraftProblem where
   | notWellFormed
   /-- The specification is not about the target that was named. -/
   | wrongTarget
-  /-- A specification without any proposition. -/
-  | noProposition
   /-- A stated assumption has no definition in the library. -/
   | assumptionUndefined (a : String × Digest)
   /-- The statement is not defined in the library as a requirement on the target. -/
@@ -180,15 +175,17 @@ inductive DraftProblem where
 target and the Lean library — and nothing else: no pipeline, no proof of a proposition.
 
 意味: 要件の下書きについて見つかった構造上の問題の一覧。仕様の形が整っていない、指定した
-対象と違う、命題が一つもない、前提の定義がライブラリにない、命題の内容がその対象の要件として
-ライブラリに定義されていない、を調べる。パイプラインと証明は使わない。
+対象と違う、前提の定義がライブラリにない、命題の内容がその対象の要件としてライブラリに定義
+されていない、を調べる。パイプラインと証明は使わない。形式命題が一つも無いことは、構造上の
+問題ではない: 条件を言葉で書いただけの段階の下書きも、ほかに問題が無ければ検査に通る
+（`draft_without_proposition_ok`）。構造が正しいこと、条件が形式化されている
+こと、形式化された条件が証明されていることは、別々の事柄である。
 
 例: 対象 `sales_daily` を指定したのに仕様の対象が `orders_daily` である下書きでは、「対象が
 違う」が挙がる。 -/
 def draftProblems (c : Checkers) (target : String) (d : Requirement) : List DraftProblem :=
   (if d.spec.WellFormed then [] else [.notWellFormed]) ++
   (if d.spec.target = target then [] else [.wrongTarget]) ++
-  (if d.spec.propositions = [] then [.noProposition] else []) ++
   (d.spec.allAssumptions.filter fun a => (c.lib.assume a).isNone).map .assumptionUndefined ++
   (d.spec.propositions.filter fun p => !statementDefined c target p).map
     fun p => .statementUndefined p.key
@@ -196,14 +193,15 @@ def draftProblems (c : Checkers) (target : String) (d : Requirement) : List Draf
 /-- What it means that a draft is structurally sound.
 
 意味: 要件の下書きが構造的に健全であること。仕様の形が整っており、指定した対象についての
-もので、命題が空でなく、前提と命題の内容がすべてライブラリに定義されていること。
+もので、前提と命題の内容がすべてライブラリに定義されていること。命題が一つも無くてもよい。
+これは構造についての条件であり、条件が形式化されていることも、証明されていることも意味しない。
+命題が一つも無い仕様の検証は成立しない（`empty_rejected`）。
 
 例: 対象 `sales_daily` の下書きで、命題 3 件の内容がどれも `sales_daily` の要件として
 ライブラリに定義されているもの。 -/
 structure DraftOk (c : Checkers) (target : String) (d : Requirement) : Prop where
   wellFormed : d.spec.WellFormed
   target : d.spec.target = target
-  nonempty : d.spec.propositions ≠ []
   assumptions : ∀ a ∈ d.spec.allAssumptions, ∃ x, c.lib.assume a = some x
   statements : ∀ p ∈ d.spec.propositions,
     ∃ rd, c.lib.req p.statement = some rd ∧ rd.target = d.spec.target
@@ -220,16 +218,14 @@ theorem draftProblems_nil_iff (c : Checkers) (target : String) (d : Requirement)
   simp only [draftProblems, List.append_eq_nil_iff, List.map_eq_nil_iff,
     List.filter_eq_nil_iff]
   constructor
-  · rintro ⟨⟨⟨⟨h1, h2⟩, h3⟩, h5⟩, h6⟩
-    refine ⟨?_, ?_, ?_, fun a ha => ?_, fun p hp => ?_⟩
+  · rintro ⟨⟨⟨h1, h2⟩, h5⟩, h6⟩
+    refine ⟨?_, ?_, fun a ha => ?_, fun p hp => ?_⟩
     · by_cases hw : d.spec.WellFormed
       · exact hw
       · simp [hw] at h1
     · by_cases ht : d.spec.target = target
       · exact ht
       · simp [ht] at h2
-    · intro hp
-      simp [hp] at h3
     · cases hx : c.lib.assume a with
       | none => exact absurd (h5 a ha) (by simp [hx])
       | some x => exact ⟨x, rfl⟩
@@ -241,8 +237,7 @@ theorem draftProblems_nil_iff (c : Checkers) (target : String) (d : Requirement)
       rw [ht]
       exact (statementDefined_iff c target p).1 (by simpa using this)
   · intro h
-    refine ⟨⟨⟨⟨by simp [h.wellFormed], by simp [h.target]⟩, by simp [h.nonempty]⟩,
-      fun a ha => ?_⟩, fun p hp => ?_⟩
+    refine ⟨⟨⟨by simp [h.wellFormed], by simp [h.target]⟩, fun a ha => ?_⟩, fun p hp => ?_⟩
     · obtain ⟨x, hx⟩ := h.assumptions a ha
       simp [hx]
     · have := h.statements p hp
@@ -256,16 +251,37 @@ theorem verified_draft_ok (c : Checkers) (g : Request → Bool) (hg : VerifySoun
     (r : Request) (h : g r = true) : draftProblems c r.target ⟨r.spec⟩ = [] := by
   have hv := hg r h
   refine (draftProblems_nil_iff c r.target _).2
-    ⟨hv.wellFormed, hv.target, hv.nonempty, hv.types.2, fun p hp => ?_⟩
+    ⟨hv.wellFormed, hv.target, hv.types.2, fun p hp => ?_⟩
   obtain ⟨rd, hrd, ht, _⟩ := hv.types.1 p hp
   exact ⟨rd, hrd, ht⟩
+
+/-- **形式命題が一つも無い下書きも、構造検査に通りうる。** 指定した対象についての下書きで、命題も
+前提もまだ書かれておらず、条件が言葉だけで書かれているものには、構造上の問題が無い。構造が
+正しいことは、条件が形式化されていることも、証明されていることも意味しない: その仕様の検証は
+成立しない（`empty_rejected`）。
+
+変数:
+* `c` — 検査に使う検査の一式。例: 製品が実装する検査の一式
+* `target` — 下書きを書いた対象の名前。例: `sales_daily`
+* `digest` — 下書きの本文の識別子。例: 仕様ファイル群の要約値
+* `conditions` — 言葉で書かれ、形式命題のまだ無い条件の一覧。例: 条件「返品は売上から除く」一件 -/
+theorem draft_without_proposition_ok (c : Checkers) (target : String) (digest : Digest)
+    (conditions : List String) :
+    draftProblems c target ⟨⟨target, digest, [], [], conditions⟩⟩ = [] := by
+  refine (draftProblems_nil_iff c target _).2 ⟨⟨List.nodup_nil, ?_⟩, rfl, ?_, ?_⟩
+  · intro a ha
+    simp [SpecIdentity.allAssumptions] at ha
+  · intro a ha
+    simp [SpecIdentity.allAssumptions] at ha
+  · intro p hp
+    cases hp
 
 /-! ## Stage 2: the check of proof products -/
 
 /-- What a product is checked against.
 
-意味: 成果物を何に照らして検査するか。対象の名前だけ（要件の下書きの検査）、パイプラインと
-その現在の仕様を指す要件検証の依頼、新旧二つの版を指す等価性検証の依頼、のいずれか。
+意味: 成果物を何に照らして検査するか。対象の名前だけ（要件の下書きの検査）か、パイプラインと
+その現在の仕様を指す要件検証の依頼。
 
 例: 対象 `sales_daily` だけを指定した下書きの検査。あるいは、`sales_daily` の実装の版 v12 に
 ついての検証の依頼に照らした証明の検査。 -/
@@ -274,8 +290,6 @@ inductive Subject where
   | draft (target : String)
   /-- A pipeline and its current specification. -/
   | pipeline (r : Request)
-  /-- An old and a new version of a pipeline and the stated equivalence specification. -/
-  | equivalence (q : EquivRequest)
 
 inductive Diagnostic where
   | draft (p : DraftProblem)
@@ -286,10 +300,6 @@ inductive Diagnostic where
   | foreignProvenance
   /-- The specification has no proposition with the key of the evidence. -/
   | noSuchProposition (key : String × ObligationKind)
-  /-- The product is not of the kind the subject is about: evidence for a proposition
-  given to an equivalence verification, or preservation evidence given to a requirement
-  verification. -/
-  | wrongSubject
   /-- The evidence does not establish the goal: the goal generated for the assumptions
   the evidence uses, the goal it declares, what the checkers observed, and the verdict. -/
   | notProved (expected declared : Goal) (observed : Observation) (verdict : Verdict)
@@ -315,63 +325,38 @@ def proofProblems (c : Checkers) (r : Request) (ev : ProofEvidence) : List Diagn
         ev.artifact ev.statedSat ev.usedSat)
       (requirementVerdict c r p ev)
 
-/-- The problems of evidence for the preservation statement of an equivalence
-verification. -/
-def preservationProblems (c : Checkers) (q : EquivRequest) (ev : PreservationEvidence) :
-    List Diagnostic :=
-  (if ev.binding = genEquivBinding q.spec q.toolVersions then [] else [.foreignProvenance]) ++
-  if presVerdict c q.spec q.new q.old ev = .proved then []
-  else [.notProved (genPresGoal q.spec q.new q.old (usedOf ev.artifact)) ev.goal
-    (observeWith c q.spec.assumptions (genPresGoal q.spec q.new q.old)
-      ev.goal ev.artifact ev.statedSat ev.usedSat)
-    (presVerdict c q.spec q.new q.old ev)]
-
 /-- **The problems of a product**, machine-readable.
 
 意味: 成果物の検査で見つかった問題の一覧（機械可読）。要件の下書きなら構造上の問題、証明の
 証拠なら、この依頼のものでない、該当する命題がない、証明が成立していない、などを挙げる。
-パイプラインなしに証明の証拠を出した場合は「パイプラインが必要」を、依頼の種類と証拠の種類が
-合わない場合は「照らす相手が違う」を挙げる。
+パイプラインなしに証明の証拠を出した場合は「パイプラインが必要」を挙げる。
 
 例: 別の仕様の本文に対して作られた証明の証拠を出すと、「この依頼のものでない」が挙がる。 -/
 def diagnose (c : Checkers) : Subject → Product → List Diagnostic
   | .draft target, .requirement d => (draftProblems c target d).map .draft
   | .pipeline r, .requirement d => (draftProblems c r.target d).map .draft
-  | .equivalence _, .requirement _ => [.wrongSubject]
   | .draft _, .proof _ => [.pipelineNeeded]
-  | .draft _, .preservation _ => [.pipelineNeeded]
   | .pipeline r, .proof ev => proofProblems c r ev
-  | .pipeline _, .preservation _ => [.wrongSubject]
-  | .equivalence _, .proof _ => [.wrongSubject]
-  | .equivalence q, .preservation ev => preservationProblems c q ev
 
 /-- What it means that a product is acceptable.
 
 意味: 成果物が受け入れられるものであること。要件の下書きなら構造的に健全であること。証明の
 証拠なら、この依頼の仕様と実装に結び付いており、該当する命題があり、その命題について、検証の
 報告が使う判定（`requirementVerdict`）が「証明済み」であること。実装の版が検査済みでない、
-対応範囲外である、命題の文が対象テーブルに合わない、のいずれかなら受け入れられない。保存の証明の証拠なら、等価性検証の依頼に結び付いており、生成された
-保存の目標について判定が「証明済み」であること。パイプラインなしの証明の証拠、依頼の種類に
-合わない成果物は受け入れられない。
+対応範囲外である、命題の文が対象テーブルに合わない、のいずれかなら受け入れられない。
+パイプラインなしの証明の証拠は受け入れられない。
 
 例: `sales_daily` の検証の依頼に結び付いた、要件 `REQ-SALES-01` の事後条件の証明で、検査の
 結果が「証明済み」のもの。 -/
 def Acceptable (c : Checkers) : Subject → Product → Prop
   | .draft target, .requirement d => DraftOk c target d
   | .pipeline r, .requirement d => DraftOk c r.target d
-  | .equivalence _, .requirement _ => False
   | .draft _, .proof _ => False
-  | .draft _, .preservation _ => False
   | .pipeline r, .proof ev =>
     ev.binding = genBinding r.spec r.impl ∧
     (∃ p ∈ r.spec.propositions, p.key = ev.key) ∧
     ∀ p ∈ r.spec.propositions, p.key = ev.key →
       requirementVerdict c r p ev = .proved
-  | .pipeline _, .preservation _ => False
-  | .equivalence _, .proof _ => False
-  | .equivalence q, .preservation ev =>
-    ev.binding = genEquivBinding q.spec q.toolVersions ∧
-      presVerdict c q.spec q.new q.old ev = .proved
 
 theorem proofProblems_nil_iff (c : Checkers) (r : Request) (ev : ProofEvidence) :
     proofProblems c r ev = [] ↔ Acceptable c (.pipeline r) (.proof ev) := by
@@ -399,19 +384,10 @@ theorem proofProblems_nil_iff (c : Checkers) (r : Request) (ev : ProofEvidence) 
     | nil => rw [hf] at hq'; cases hq'
     | cons _ _ => simp
 
-theorem preservationProblems_nil_iff (c : Checkers) (q : EquivRequest)
-    (ev : PreservationEvidence) :
-    preservationProblems c q ev = [] ↔ Acceptable c (.equivalence q) (.preservation ev) := by
-  simp only [preservationProblems, Acceptable, List.append_eq_nil_iff]
-  refine and_congr ?_ ?_
-  · by_cases hb : ev.binding = genEquivBinding q.spec q.toolVersions <;> simp [hb]
-  · by_cases hv : presVerdict c q.spec q.new q.old ev = .proved <;> simp [hv]
-
 /-- **No problem is reported exactly for acceptable products.** A requirement draft must
 be structurally sound; a proof must be for this run, for a proposition of the
-specification, and pass the kernel check, the audit and the checks of its assumptions; a
-preservation proof must do so for the generated preservation goal. Nothing depends on who
-made the product.
+specification, and pass the kernel check, the audit and the checks of its assumptions.
+Nothing depends on who made the product.
 
 変数:
 * `c` — 検査に使う検査の一式。例: 製品が実装する検査の一式
@@ -425,18 +401,11 @@ theorem diagnose_nil_iff (c : Checkers) (s : Subject) (p : Product) :
     | requirement d =>
       simp only [diagnose, Acceptable, List.map_eq_nil_iff, draftProblems_nil_iff]
     | proof ev => simp [diagnose, Acceptable]
-    | preservation ev => simp [diagnose, Acceptable]
   | pipeline r =>
     cases p with
     | requirement d =>
       simp only [diagnose, Acceptable, List.map_eq_nil_iff, draftProblems_nil_iff]
     | proof ev => exact proofProblems_nil_iff c r ev
-    | preservation ev => simp [diagnose, Acceptable]
-  | equivalence q =>
-    cases p with
-    | requirement d => simp [diagnose, Acceptable]
-    | proof ev => simp [diagnose, Acceptable]
-    | preservation ev => exact preservationProblems_nil_iff c q ev
 
 /-- **An accepted proof is evidence the verification counts.** It is bound to the run, and
 for its proposition the verification takes place inside the formalized semantics — the
@@ -457,7 +426,7 @@ theorem accepted_proof_counts (c : Checkers) (r : Request) (ev : ProofEvidence)
       evidenceVerdict c r.spec r.impl.version p ev = .proved := by
   obtain ⟨hb, ⟨p, hp, hk⟩, hall⟩ := (diagnose_nil_iff c (.pipeline r) (.proof ev)).1 h
   obtain ⟨hg, heq⟩ := requirementVerdict_decisive c r p ev (Or.inl (hall p hp hk))
-  obtain ⟨hv, hs, ht⟩ := (propositionGate_none_iff c r p).1 hg
+  obtain ⟨hv, hs, ht⟩ := (propositionPrecheck_none_iff c r p).1 hg
   exact ⟨hb, p, hp, hk, hv, hs, ht, heq ▸ hall p hp hk⟩
 
 /-- **An accepted proof makes its proposition "proved" in the verification report**, once
@@ -481,7 +450,7 @@ theorem accepted_proof_row (c : Checkers) (r : Request) (ev : ProofEvidence)
   refine ⟨p, hp, hk, ?_⟩
   by_cases hconf : HasVerdict c r p .refuted ∨ HasVerdict c r p .invalidAssumptions
   · exact Or.inr ((rowReasons_conflicting_iff c r p).2 ⟨hg, hpr, hconf⟩)
-  · exact Or.inl ((rowResult_proved_gate c r p).2
+  · exact Or.inl ((rowResult_proved_precheck c r p).2
       ⟨hg, hpr, fun h => hconf (Or.inl h), fun h => hconf (Or.inr h)⟩)
 
 /-- The result of checking a product. -/
@@ -523,23 +492,15 @@ theorem exit_check (c : Checkers) (messages : Product → List String) (s : Subj
 /-- Presenting evidence to a requirement verification. -/
 def withEvidence (r : Request) : Product → Request
   | .proof ev => { r with evidence := r.evidence ++ [ev] }
-  | .requirement _ | .preservation _ => r
-
-/-- Presenting evidence to an equivalence verification. -/
-def withPreservation (q : EquivRequest) : Product → EquivRequest
-  | .preservation ev => { q with evidence := q.evidence ++ [ev] }
-  | .requirement _ | .proof _ => q
+  | .requirement _ => r
 
 /-- **A proof cannot change what is to be proved**: presenting evidence leaves the
-specification, the implementation identity and the target as they are — in a requirement
-verification and in an equivalence verification. A requirement draft is never taken into
-a request by Flowtract. -/
-theorem proof_keeps_requirement (r : Request) (q : EquivRequest) (p : Product) :
-    ((withEvidence r p).spec = r.spec ∧ (withEvidence r p).impl = r.impl ∧
-      (withEvidence r p).target = r.target) ∧
-    ((withPreservation q p).spec = q.spec ∧ (withPreservation q p).old = q.old ∧
-      (withPreservation q p).new = q.new ∧ (withPreservation q p).target = q.target) := by
-  cases p <;> exact ⟨⟨rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl⟩
+specification, the implementation identity and the target as they are. A requirement
+draft is never taken into a request by Flowtract. -/
+theorem proof_keeps_requirement (r : Request) (p : Product) :
+    (withEvidence r p).spec = r.spec ∧ (withEvidence r p).impl = r.impl ∧
+      (withEvidence r p).target = r.target := by
+  cases p <;> exact ⟨rfl, rfl, rfl⟩
 
 /-! ## The rules of the work -/
 
@@ -710,9 +671,8 @@ structure Material where
   deriving DecidableEq, Repr
 
 structure GoalInput where
-  /-- The proposition the goal is for; `none`: the preservation statement of an
-  equivalence verification. -/
-  key : Option (String × ObligationKind)
+  /-- The proposition the goal is for. -/
+  key : String × ObligationKind
   goal : Goal
   /-- The goal as Lean text. -/
   lean : Option String
@@ -728,7 +688,7 @@ structure NodeInput where
 /-- Content a package names but cannot give. -/
 inductive Unavailable where
   | text (d : Digest)
-  | goal (key : Option (String × ObligationKind))
+  | goal (key : String × ObligationKind)
   | node (name : String)
   /-- The dependencies of this statement cannot be determined. -/
   | dependencies (statement : Digest)
@@ -750,8 +710,6 @@ inductive Work where
   | amend (current : Requirement)
   /-- Prove the propositions of the specification for a pipeline. -/
   | prove (r : Request)
-  /-- Prove the preservation statement of an equivalence verification. -/
-  | preserve (q : EquivRequest)
   /-- Correct a product that was checked. -/
   | repair (s : Subject) (p : Product)
 
@@ -759,7 +717,6 @@ def Work.task : Work → Task
   | .formalize .. => .formalize
   | .amend .. => .amend
   | .prove _ => .prove
-  | .preserve _ => .prove
   | .repair .. => .repair
 
 structure ProductSpec where
@@ -803,11 +760,9 @@ structure Package where
   undetermined : List Digest
   functions : List FnSupport
   signatures : List SupportRecord
-  /-- 意味: 証明すべき証明目標の一覧。要件検証では命題ごとに一つ、等価性検証では保存の目標。
-  それぞれ Lean の文を伴う。 -/
+  /-- 意味: 証明すべき証明目標の一覧。命題ごとに一つで、それぞれ Lean の文を伴う。 -/
   goals : List GoalInput
-  /-- The closure — in an equivalence verification the closures of both versions — as
-  Lean. -/
+  /-- The closure, as Lean. -/
   nodes : List NodeInput
   /-- The product to correct, with what its check reported. -/
   product : Option Product
@@ -834,15 +789,6 @@ def materials (ctx : Context) (ds : List Digest) : List Material :=
 def specDigests (s : SpecIdentity) : List Digest :=
   s.propositions.map (·.statement) ++ s.allAssumptions.map (·.2)
 
-/-- Every Lean text an equivalence specification consists of.
-
-意味: 等価性検証の仕様を構成する Lean の文すべて（識別値で指す）。保存の命題、観測範囲、
-すべての前提。
-
-例: 保存の命題、観測範囲、前提 1 件からなる仕様では、その 3 つの文の識別値。 -/
-def equivDigests (s : EquivSpec) : List Digest :=
-  s.statement :: s.observationScope :: s.assumptions.map (·.2)
-
 /-- Everything below a statement, each entry with its direct dependencies; `none`: the
 dependencies cannot be determined. The traversal is the one of the catalog. -/
 def closureOf (ctx : Context) (d : Digest) : Option (List (Digest × List Digest)) :=
@@ -866,7 +812,7 @@ proof may use fewer assumptions; the check compares the goal it declares with th
 generated one. -/
 def goalsOf (ctx : Context) (r : Request) : List GoalInput :=
   r.spec.propositions.map fun p =>
-    ⟨some p.key, genGoal r.spec r.impl.version p (r.spec.statedFor p),
+    ⟨p.key, genGoal r.spec r.impl.version p (r.spec.statedFor p),
       ctx.goalText (genGoal r.spec r.impl.version p (r.spec.statedFor p))⟩
 
 def nodesOf (ctx : Context) (r : Request) : List NodeInput :=
@@ -922,25 +868,9 @@ def withPipeline (ctx : Context) (r : Request) (p : Package) : Package :=
     goals := goalsOf ctx r
     nodes := nodesOf ctx r }
 
-/-- The content for work on the preservation proof of an equivalence verification: the
-texts of the equivalence specification with the definitions they depend on, the generated
-preservation goal with the stated assumptions, and the nodes of the new and of the old
-version. -/
-def withEquivalence (ctx : Context) (q : EquivRequest) (p : Package) : Package :=
-  { p with
-    target := some q.target
-    definitions := p.definitions ++ materials ctx
-      ((equivDigests q.spec).flatMap fun x => ((closureOf ctx x).getD []).flatMap (·.2))
-    statements := materials ctx (equivDigests q.spec)
-    undetermined := (equivDigests q.spec).filter fun x => (closureOf ctx x).isNone
-    goals := [⟨none, genPresGoal q.spec q.new q.old q.spec.assumptions,
-      ctx.goalText (genPresGoal q.spec q.new q.old q.spec.assumptions)⟩]
-    nodes := (q.new.closure ++ q.old.closure).map fun x => ⟨x.1, x.2, ctx.lowered x.2⟩ }
-
 /-- The content of a repair package, before the product and its diagnostics are added. -/
 def repairBase (ctx : Context) : Subject → Product → Package
   | .pipeline r, _ => withPipeline ctx r (basePackage ctx .repair)
-  | .equivalence q, _ => withEquivalence ctx q (basePackage ctx .repair)
   | .draft target, .requirement d =>
     { withRequirement ctx d (basePackage ctx .repair) with target := some target }
   | .draft target, _ => { basePackage ctx .repair with target := some target }
@@ -948,8 +878,7 @@ def repairBase (ctx : Context) : Subject → Product → Package
 /-- **The work package.**
 
 意味: 作業ごとに組み立てる作業パッケージ。新しい要件の作成では土台に対象だけを足し、改訂
-では現行の要件の内容を、証明ではパイプラインの証明目標とノードを（保存の証明では新旧二つの
-版のノードを）、修正では直す成果物と
+では現行の要件の内容を、証明ではパイプラインの証明目標とノードを、修正では直す成果物と
 その診断およびツールのメッセージを足す。
 
 例: 「`sales_daily` の要件の改訂」の作業に対する、現行の要件と参照する定義を含むパッケージ。 -/
@@ -959,7 +888,6 @@ def package (c : Checkers) (ctx : Context) : Work → Package
     { withRequirement ctx current (basePackage ctx .amend) with
       target := some current.spec.target }
   | .prove r => withPipeline ctx r (basePackage ctx .prove)
-  | .preserve q => withEquivalence ctx q (basePackage ctx .prove)
   | .repair s p =>
     { repairBase ctx s p with
       product := some p, diagnostics := diagnose c s p, messages := ctx.messages p }
@@ -1005,7 +933,6 @@ theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
   | formalize _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | amend _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | prove _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | preserve _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | repair s p =>
     cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -1078,7 +1005,7 @@ the specification and every node of the closure — each with its content as far
 tool has it. -/
 theorem prove_package (c : Checkers) (ctx : Context) (r : Request) :
     (∀ p ∈ r.spec.propositions,
-      ⟨some p.key, genGoal r.spec r.impl.version p (r.spec.statedFor p),
+      ⟨p.key, genGoal r.spec r.impl.version p (r.spec.statedFor p),
         ctx.goalText (genGoal r.spec r.impl.version p (r.spec.statedFor p))⟩ ∈
         (package c ctx (.prove r)).goals) ∧
     (∀ x ∈ r.impl.closure, ⟨x.1, x.2, ctx.lowered x.2⟩ ∈ (package c ctx (.prove r)).nodes) := by
@@ -1087,33 +1014,6 @@ theorem prove_package (c : Checkers) (ctx : Context) (r : Request) :
     exact ⟨p, hp, rfl⟩
   · simp only [package, withPipeline, nodesOf, List.mem_map]
     exact ⟨x, hx, rfl⟩
-
-/-- **The preservation proof package names the goal, every node of both versions, and the
-dependencies of every text**: the generated preservation goal under the stated
-assumptions, the nodes of the new and of the old closure, and for every text of the
-equivalence specification either the definitions it depends on or the report that they
-cannot be determined — never "no dependencies". -/
-theorem preserve_package (c : Checkers) (ctx : Context) (q : EquivRequest) :
-    (package c ctx (.preserve q)).goals =
-      [⟨none, genPresGoal q.spec q.new q.old q.spec.assumptions,
-        ctx.goalText (genPresGoal q.spec q.new q.old q.spec.assumptions)⟩] ∧
-    (∀ x ∈ q.new.closure ++ q.old.closure,
-      ⟨x.1, x.2, ctx.lowered x.2⟩ ∈ (package c ctx (.preserve q)).nodes) ∧
-    ∀ x ∈ equivDigests q.spec,
-      x ∈ (package c ctx (.preserve q)).undetermined ∨
-      ∃ r, Reach.Covers ctx.deps [x] r ∧
-        ∀ e ∈ r, ∀ y ∈ e.2, ⟨y, ctx.text y⟩ ∈ (package c ctx (.preserve q)).definitions := by
-  refine ⟨rfl, fun x hx => List.mem_map.2 ⟨x, hx, rfl⟩, fun x hx => ?_⟩
-  cases h : closureOf ctx x with
-  | none =>
-    refine Or.inl ?_
-    simp only [package, withEquivalence, List.mem_filter]
-    exact ⟨hx, by simp [h]⟩
-  | some r =>
-    refine Or.inr ⟨r, Reach.reach_covers _ _ _ _ h, fun e he y hy => ?_⟩
-    simp only [package, withEquivalence, materials, List.mem_append, List.mem_map,
-      List.mem_flatMap]
-    exact Or.inr ⟨y, ⟨x, hx, e, by simpa [h] using he, hy⟩, rfl⟩
 
 /-- **Repairing gives the product back with what its check reported.** -/
 theorem repair_package (c : Checkers) (ctx : Context) (s : Subject) (p : Product) :
