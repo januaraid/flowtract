@@ -30,6 +30,31 @@ External obligations (not established by Lean):
   compiled artifact, catalog and execution configuration (with the SQL dialect and the
   execution engine) named by a `VersionIdentity`. `Checkers.resolve` and `Checkers.lib`
   must *equal* the trusted elaboration (`CheckersSound.resolve/lib`).
+* Semantics digest (`Flowtract.SemanticsDigest`): the formal semantics is identified by a
+  digest computed from the content of the declarations that give a proof goal its meaning
+  and of everything they refer to; there is no hand-maintained version name. Lean
+  establishes what the digest covers and how it reacts to a change, for a *given*
+  extraction and a *given* hash (`closure_covers`, `digest_stable`, `digest_sensitive`).
+  Not established by Lean: that the extraction says what the Lean environment of the
+  running tool contains (reading the environment); that a content identity stands for one
+  content and that the hash of a closure does not collide (stated as an explicit
+  hypothesis in `digest_sensitive` and `digest_eq_same_semantics`, never postulated);
+  that the identity of an external declaration — name, type, and the Lean
+  distribution it comes from — stands for one content of the Lean core and Std library
+  (they are not followed); that the list of roots (`SemanticsDigest.roots`) names every
+  declaration a goal's meaning starts from (a human judgement); and that
+  `Checkers.semantics` is the value this definition gives for the tool's own environment.
+  `digest_sensitive` says no more than: different closures give different values provided
+  the hash does not collide on them. Deliberately outside the roots: the generation of
+  proof goals and the decisions of acceptance (goals are generated anew and compared at
+  every run). **Not reachable from today's roots: the conversion from SQL to the formal
+  model** (`Checkers.resolve` / `Elab.resolve`, a trusted refinement, not a Lean
+  definition): a change of the conversion would change the meaning of the goal for the
+  same SQL and would not change the digest. When the conversion becomes a Lean definition
+  (phase E2), the list of roots must be extended by it — a prerequisite of E2.
+  The computation over a real environment is not implemented: it belongs to the
+  verification engine (phase E3). No digest value of the real semantics exists today;
+  the examples use an obviously fictional value.
 * Reading the Lean specification faithfully: `Checkers.spec` reads, from the
   specification text given as input and identified by its digest, what that text states
   for the target: the propositions to verify, the stated assumptions, the conditions
@@ -55,7 +80,11 @@ External obligations (not established by Lean):
   (`Pipeline.incrementalTyped`) sees only the sequence of column types, so two columns of
   the same type in a different order pass it. The adapter must hand over the incremental
   query with its output in the column order of the target table; that it does is not
-  established by Lean.
+  established by Lean. The extraction carries no field for it: the names of the output
+  columns of a query are known only after the SQL is parsed (phase E2), so a comparison
+  of the two queries' column names cannot be stated over the artifact fields alone. It
+  has to be settled when the translation of SQL is built, before incremental nodes are
+  accepted by the product.
 * State before the run: that the table the real run starts from is the state the proof
   goal quantifies over (present or absent, with the columns of the creation query) is not
   established by Lean. A proof under an assumption about that state says nothing about
@@ -63,7 +92,17 @@ External obligations (not established by Lean):
 * Catalog conformance: that the real input tables have the schemas of the catalog the
   type check of the closure uses (`Checkers.catalog`) is not established by Lean.
 * Adapter fidelity (`Flowtract.Adapter`): the extraction says what the official compiled
-  artifact of Dataform / dbt says. Checked after extraction: consistency only.
+  artifact of Dataform / dbt says. Checked after extraction: consistency only. For an
+  incremental node this includes: both compiled queries, the declared method and keys as
+  written, the full-refresh setting of the run (`RawIncremental`), and **every declared
+  feature Flowtract gives no formal meaning** (`RawNode.declaredUnsupported`). Lean
+  establishes that a listed feature is rejected with its place and that a missing field is
+  never defaulted (`declared_unsupported_rejected`, `incomplete_incremental_rejected`);
+  that the adapter lists every such feature of the real artifact, and does not report a
+  query it did not read, is not established by Lean. How both queries are obtained for
+  dbt (whose compiled SQL holds one of them) is open and is examined with real artifacts
+  in phase E1. That the resolved definition (`Checkers.resolve`: method and key positions)
+  is the one the declared strategy and key names mean is part of the trusted elaboration.
 * Enforcement of effects (`Flowtract.Effects`): that a path is inside a directory, that
   two directory names denote different places, that a file is created rather than
   replaced — operating system. The permission is about what Flowtract itself does.

@@ -23,9 +23,12 @@ Exit codes:
   or has not the expected form, a source or build-record file of the project cannot be
   read, or the project contains something this version does not write (requirement
   artifacts of final tables).
-* 5 — the generator's own processing failed: the Lean toolchain or the modules of the Lean
-  distribution cannot be found or loaded, the output file cannot be written, or an
-  exception was raised after the project had been loaded and extracted (notation, views).
+* 5 — the generator's own processing failed, or the environment it needs is not there:
+  the Lean toolchain or the modules of the Lean distribution cannot be found or loaded,
+  the output file cannot be written, or an exception was raised after the project had been
+  loaded and extracted (notation, views). **A required toolchain that is not installed is
+  a problem of the execution environment and ends with 5** (owner decision 2026-12-12,
+  fifth directive); it is not unusable input (3).
 
 5 is used only where the cause is not the project given. Where the two cannot be told
 apart, the code is 3; these cases are:
@@ -36,18 +39,20 @@ apart, the code is 3; these cases are:
 * An exception during the extraction is reported as 3, also when its cause is a defect of
   the extraction and not the project's files.
 
-Two cases are classified 5 although the project can cause them:
+Two cases are classified 5 although the project has a part in them:
 
 * The modules `Init` and `Std` of the distribution are loaded through the same search path
   as the project's library directory, so a library directory that itself contains modules
   of these names could make that step fail.
 * The Lean toolchain is located by asking the `lean` command for its prefix (unless
   `LEAN_SYSROOT` is set). The caller starts this program in the project directory, so
-  that the toolchain the project names is the one used. If the project names a toolchain
-  that cannot be used (for example a `lean-toolchain` file with a version that is not
-  installed), locating the toolchain fails and the code is 5; this cannot be told apart
-  from a missing Lean installation. (Stated from reading the code; not confirmed by a
-  run, which would have made the toolchain manager try to download the named version.)
+  that the toolchain the project names is the one used. If the toolchain the project
+  names is not installed (for example a `lean-toolchain` file with a version that is not
+  there), locating the toolchain fails and the code is 5, like for a missing Lean
+  installation. This is the decided behaviour: a toolchain that is not installed is a
+  matter of the execution environment, whichever file names it. (That this path gives 5
+  is stated from reading the code; it was not exercised by a run, which would have made
+  the toolchain manager try to download the named version.)
 
 Any other way the process ends (a crash, a signal) is not an exit code of this program;
 the caller treats it as a failure of the generator.

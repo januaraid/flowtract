@@ -160,9 +160,18 @@ def dbE : Database := fun t =>
 /-- Data violating the assumption: one order without amount. -/
 def dbNull : Database := fun t => if t = "raw.orders" then some [[none]] else none
 
+/-- The definition of the stated assumption: it declares `raw.orders`, the only table it
+is about, and is evaluated on the input restricted to that table. -/
+def nnDef : AssumptionDef := { tables := ["raw.orders"], pred := nn }
+
+/-- The assumption depends on `raw.orders` only: on any database it holds exactly if `nn`
+holds. -/
+theorem nnDef_holds (db : Database) : nnDef.holds db ↔ nn db := by
+  simp [AssumptionDef.holds, nnDef, nn, restrictTo]
+
 def lib : ReqLib where
   req st := if st = stmt then some ⟨"mart.sales", [.int64], post⟩ else none
-  assume a := if a = aNN then some ⟨nn⟩ else none
+  assume a := if a = aNN then some nnDef else none
 
 def resolveE : Digest → Option (NodeProgram Query) := fun d =>
   if d = "sql:stg" then some (.table qStg) else if d = "sql:mart" then some (.table qMart) else none
@@ -181,7 +190,7 @@ def graphE : Graph :=
 
 def impl : ImplIdentity :=
   { implRevision := "impl:1", compiledArtifact := "artifact:1",
-    closure := closureE, configuration := "config:1", semanticsVersion := supportedSemantics,
+    closure := closureE, configuration := "config:1", semanticsDigest := "semantics:example",
     toolVersions := [("lean", "4.36.0"), ("flowtract", "0.7")] }
 
 def spec : SpecIdentity :=
@@ -207,10 +216,11 @@ def c : Checkers where
   resolve := resolveE
   lib := lib
   registry := Registry.core
+  semantics := "semantics:example"
   catalog _ := cat
   graph d := if d == "artifact:1" then some graphE else none
   config d := if d == "config:1" then
-    some ⟨supportedSemantics, true, supportedDialect, supportedEngine⟩ else none
+    some ⟨true, supportedDialect, supportedEngine⟩ else none
   spec d t := if d == "spec:1" && t == "mart.sales" then some spec else none
 
 theorem pipelineNodes_E : pipelineNodes resolveE closureE = some (tables nodes) := by decide
@@ -230,9 +240,9 @@ theorem c_sound : CheckersSound E c where
     intro db t hadm hrun
     refine pipeline_correct env₁ core_includesCore db t ?_ hrun
     obtain ⟨d, hd, hp⟩ := hadm aNN (by simp)
-    have hd' : d = ⟨nn⟩ := by simpa [E, lib] using hd.symm
+    have hd' : d = nnDef := by simpa [E, lib] using hd.symm
     subst hd'
-    exact hp
+    exact (nnDef_holds db).1 hp
   counterexample := by intro _ _ h; simp [c] at h
   satWitness := by
     intro as d h
@@ -240,7 +250,7 @@ theorem c_sound : CheckersSound E c where
     refine ⟨dbE, fun a ha => ?_⟩
     have := h.2 a ha
     subst this
-    exact ⟨⟨nn⟩, by simp [E, lib], nn_dbE⟩
+    exact ⟨nnDef, by simp [E, lib], (nnDef_holds dbE).2 nn_dbE⟩
   satRefutation := by intro _ _ h; simp [c] at h
   resolve := rfl
   lib := rfl
@@ -294,7 +304,7 @@ theorem real_run_correct (real : Semantics Database Table)
   intro a ha
   have ha' : a = aNN := by simpa [SpecIdentity.statedFor, req, spec, pE] using ha
   subst ha'
-  exact ⟨⟨nn⟩, by simp [E, lib], hnn⟩
+  exact ⟨nnDef, by simp [E, lib], (nnDef_holds db).2 hnn⟩
 
 /-- On the example data the output is `120, 80, 120` in some order. -/
 theorem real_run_three_orders (real : Semantics Database Table)

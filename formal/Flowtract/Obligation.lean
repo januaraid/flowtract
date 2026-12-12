@@ -14,7 +14,8 @@ mathematical objects:
 * requirement library `ReqLib` (the elaborated, stated Lean files; external obligation:
   digest ↔ elaborated definition):
   - `req st`: target table, its columns with their types, postcondition `Database → Table → Prop`;
-  - `assume a`: assumption predicate `Database → Prop`.
+  - `assume a`: the tables the assumption declares and its predicate, which is given the
+    input database restricted to the declared tables (`AssumptionDef.holds`).
 * pipeline side: `versionSem` = composed semantics (`Pipeline.dagSem`) of the closure of
   a `VersionIdentity`, resolved by the trusted resolver, each node with its declared
   update (`Pipeline.nodeSem`).
@@ -46,12 +47,143 @@ structure ReqDef where
   例: 「対象テーブルのどの行も売上金額が 0 以上である」。 -/
   post : Database → Table → Prop
 
-/-- 意味: 明示された前提 1 つの定義。入力データベースについての条件からなる。
+/-- 意味: 入力データベース `db` のうち、名前の一覧 `ts` にあるテーブルだけを残した見え方。一覧にある名前のテーブルは `db` のまま（テーブルが無いことと、あって 0 行であることの区別も残る）で、一覧に無い名前はどれも「テーブルが無い」になる。前提の条件には、この見え方だけが渡される。
 
-例: 「`orders` の `customer_id` 列はどの行でも NULL でない」という条件。 -/
+例: `ts` が `raw.orders` だけなら、`raw.orders` は元の内容のまま、`raw.customers` は元の内容が何であっても「無い」と見える。 -/
+def restrictTo (db : Database) (ts : List String) : Database :=
+  fun n => if n ∈ ts then db n else none
+
+/-- 意味: 明示された前提 1 つの定義。その前提が対象とするテーブルの宣言（内容を読むテーブルと、存在しないと述べるテーブル）と、宣言したテーブルについての条件からなる。条件が読めるのは宣言したテーブルだけである（`AssumptionDef.holds`）。
+
+例: 対象が `orders`、条件が「`orders` の `customer_id` 列はどの行でも NULL でない」という前提。増分更新の対象テーブル `sales_daily` を対象に宣言し、「更新前の `sales_daily` の注文 ID は重複しない」と述べる前提。`sales_daily` を「存在しない」と宣言する前提（初回の実行についての前提）。 -/
 structure AssumptionDef where
-  /-- 意味: 前提の内容。入力データベースが満たしているはずの条件。 -/
+  /-- 意味: この前提が内容を読むテーブルの名前の一覧。通常の入力テーブル（ソース）の名前か、増分更新のノードの名前（そのテーブルの更新前の状態を指す）。条件 `pred` に見えるのは、ここに挙げたテーブルだけである。
+
+  例: `orders`。更新前の状態について述べる前提なら `sales_daily`。 -/
+  tables : List String
+  /-- 意味: この前提が「実行前には存在しない」と述べるテーブルの名前の一覧。前提が成り立つとは、条件 `pred` に加えて、ここに挙げたテーブルがどれも入力データベースに無いことである。増分更新のノードの初回の実行（テーブルがまだ無い）についての前提を、条件の中身を読まずに見分けられるようにするための宣言である。
+
+  例: 初回の実行についての前提なら `sales_daily`。そうでない前提では空。 -/
+  absent : List String := []
+  /-- 意味: 前提の内容。宣言したテーブル（`tables`）だけを残した入力データベースが満たしているはずの条件。 -/
   pred : Database → Prop
+
+/-- 意味: 前提が対象として宣言しているテーブルの全部。内容を読むテーブルと、存在しないと述べるテーブル。
+
+例: `tables` が `orders`、`absent` が `sales_daily` なら、`orders` と `sales_daily`。 -/
+def AssumptionDef.declared (d : AssumptionDef) : List String := d.tables ++ d.absent
+
+/-- 意味: 前提 `d` が入力データベース `db` で成り立つ、という条件。`d` が存在しないと述べるテーブルがどれも `db` に無く、かつ、`d` が宣言したテーブルだけを残した見え方（`restrictTo`）が `d` の条件を満たすこと。宣言していないテーブルの内容は、この条件に現れない。
+
+例: 対象が `orders` の前提「`customer_id` は NULL でない」は、`orders` の内容だけで成否が決まる。 -/
+def AssumptionDef.holds (d : AssumptionDef) (db : Database) : Prop :=
+  (∀ n ∈ d.absent, db n = none) ∧ d.pred (restrictTo db d.tables)
+
+/-- **前提の成否は、その前提が宣言したテーブルの内容だけで決まる。** 二つの入力データベースで、前提が宣言したテーブル（内容を読むテーブルと、存在しないと述べるテーブル）の状態がどれも同じなら、ほかのテーブルの内容がどう違っていても、前提は一方で成り立つとき、かつそのときに限り、他方でも成り立つ。モデルで定義できるどの前提についても成り立ち、前提を書く人の宣言や確認には依らない: 条件に渡されるのが、宣言したテーブルだけを残した見え方だからである。
+
+変数:
+* `d` — 前提の定義。例: 対象が `orders` の「`customer_id` は NULL でない」
+* `db` — 一方の入力データベース。例: `orders` に 3 行、`customers` に 2 行
+* `db'` — もう一方の入力データベース。例: `orders` は同じ 3 行、`customers` は 0 行
+* `n` — 前提が宣言したテーブルの名前。例: `orders` -/
+theorem AssumptionDef.holds_congr (d : AssumptionDef) (db db' : Database)
+    (h : ∀ n ∈ d.declared, db n = db' n) : d.holds db ↔ d.holds db' := by
+  have ht : restrictTo db d.tables = restrictTo db' d.tables := by
+    funext n
+    by_cases hn : n ∈ d.tables
+    · simp [restrictTo, hn, h n (List.mem_append_left _ hn)]
+    · simp [restrictTo, hn]
+  have ha : (∀ n ∈ d.absent, db n = none) ↔ (∀ n ∈ d.absent, db' n = none) := by
+    constructor
+    · intro hx n hn
+      rw [← h n (List.mem_append_right _ hn)]
+      exact hx n hn
+    · intro hx n hn
+      rw [h n (List.mem_append_right _ hn)]
+      exact hx n hn
+  unfold AssumptionDef.holds
+  rw [ht, ha]
+
+/-! ## What a stated assumption is about, relative to the target table
+
+For an incremental target the state of the target table before the run is part of the
+input, and an assumption may declare it. From the declaration alone — without reading the
+predicate — three kinds of assumption are told apart. -/
+
+/-- 意味: 明示された前提が、対象テーブルに対して何についての前提かの区分。前提が宣言したテーブル
+だけから決まり、条件の中身は読まない。
+
+例: 対象 `sales_daily` を「存在しない」と宣言する前提は「初期状態」。`sales_daily` を内容を読む
+テーブルに宣言する前提は「更新前の状態」。`orders` だけを宣言する前提は「ほかの入力」。 -/
+inductive AssumptionAbout where
+  /-- 意味: 対象テーブルが実行前に存在しないと述べる前提（初回の実行についての前提）。この前提に
+  依る証明は、テーブルがまだ無い状態からの実行だけについての証明である。 -/
+  | initialState
+  /-- 意味: 対象テーブルの更新前の状態の内容について述べる前提（対象テーブルを内容を読むテーブルに
+  宣言し、存在しないとは述べていない）。保存についての証明（更新前の状態が性質を満たすなら、更新
+  後も満たす）は、この種類の前提に依る。その前提が実際の更新前の状態で成り立つことは、この証明
+  からは出てこない。 -/
+  | preState
+  /-- 意味: 対象テーブルの更新前の状態を宣言していない前提。通常の入力テーブル（ソース）や、ほかの
+  増分更新のノードの更新前の状態についての前提である。対象テーブルの更新前の状態が何であっても、
+  成否は変わらない。 -/
+  | otherInputs
+  deriving DecidableEq, Repr
+
+/-- 意味: 前提 `d` が、対象テーブル `target` に対して何についての前提かを、宣言から決める。対象を
+「存在しない」と宣言していれば「初期状態」、そうでなく対象を内容を読むテーブルに宣言していれば
+「更新前の状態」、どちらでもなければ「ほかの入力」。区分は宣言だけから決まり、条件の中身は
+読まない: 対象を内容を読むテーブル（`tables`）に宣言し、条件の中で「対象テーブルが存在しない」と
+述べる前提は、「初期状態」ではなく「更新前の状態」に区分される。
+
+例: `absent` に `sales_daily` を持つ前提は、対象 `sales_daily` に対して「初期状態」。 -/
+def AssumptionDef.about (d : AssumptionDef) (target : String) : AssumptionAbout :=
+  if target ∈ d.absent then .initialState
+  else if target ∈ d.tables then .preState
+  else .otherInputs
+
+/-- **前提の区分は、宣言と次のとおり対応する。** 「初期状態」は対象を存在しないと宣言している
+とき、「更新前の状態」は対象を内容を読むテーブルに宣言し、存在しないとは宣言していないとき、
+「ほかの入力」は対象を宣言していないとき、かつそれぞれそのときに限る。
+
+変数:
+* `d` — 前提の定義。例: `sales_daily` を内容を読むテーブルに宣言した前提
+* `target` — 対象テーブルの名前。例: `sales_daily` -/
+theorem AssumptionDef.about_iff (d : AssumptionDef) (target : String) :
+    (d.about target = .initialState ↔ target ∈ d.absent) ∧
+    (d.about target = .preState ↔ target ∈ d.tables ∧ target ∉ d.absent) ∧
+    (d.about target = .otherInputs ↔ target ∉ d.declared) := by
+  unfold AssumptionDef.about AssumptionDef.declared
+  by_cases ha : target ∈ d.absent <;> by_cases ht : target ∈ d.tables <;> simp [ha, ht]
+
+/-- **「初期状態」の前提が成り立つ入力では、対象テーブルは存在しない。** 条件の中身に依らず、
+宣言から成り立つ。したがって、この前提を使う証明が述べるのは、対象テーブルがまだ無い状態からの
+実行についてだけである。
+
+変数:
+* `d` — 前提の定義。例: `sales_daily` を存在しないと宣言した前提
+* `target` — 対象テーブルの名前。例: `sales_daily`
+* `db` — その前提が成り立つ入力データベース。例: `sales_daily` が無い入力 -/
+theorem AssumptionDef.initialState_absent (d : AssumptionDef) (target : String) (db : Database)
+    (h : d.about target = .initialState) (hh : d.holds db) : db target = none :=
+  hh.1 target ((d.about_iff target).1.1 h)
+
+/-- **「ほかの入力」の前提の成否は、対象テーブルの更新前の状態に依らない。** 入力データベースの
+対象テーブルの更新前の状態を、どの状態（テーブルが無い場合を含む）に差し替えても、前提は差し替える
+前に成り立つとき、かつそのときに限り、成り立つ。
+
+変数:
+* `d` — 前提の定義。例: `orders` だけを宣言した前提
+* `target` — 対象テーブルの名前。例: `sales_daily`
+* `db` — 入力データベース。例: `orders` に 3 行、`sales_daily` に 2 行
+* `pre` — 差し替える更新前の状態。例: テーブルが無い -/
+theorem AssumptionDef.otherInputs_any_prestate (d : AssumptionDef) (target : String)
+    (h : d.about target = .otherInputs) (db : Database) (pre : PreState) :
+    d.holds (withPre db target pre) ↔ d.holds db := by
+  have hn := (d.about_iff target).2.2.1 h
+  refine d.holds_congr _ _ fun n hd => ?_
+  have : n ≠ target := fun he => hn (he ▸ hd)
+  simp [withPre, this]
 
 /-- 意味: 明示された要件ライブラリ。要件の文と前提の定義を、識別子から引く表の組。
 
@@ -74,11 +206,11 @@ structure Elab where
   /-- 意味: 明示された要件ライブラリ。要件の文と前提の定義を識別子から引く。 -/
   lib : ReqLib
 
-/-- 意味: 入力データベース db が前提の集合 as をすべて満たす、という条件。どの前提もライブラリに定義があり、その条件が db で成り立つこと。入力データベースは、通常の入力テーブルと、ノードのテーブルの更新前の状態を含むので、更新前の状態についての前提（例: 「更新前の `sales_daily` の注文IDは重複しない」）も、ほかの前提と同じ明示された前提である。
+/-- 意味: 入力データベース db が前提の集合 as をすべて満たす、という条件。どの前提もライブラリに定義があり、その前提が db で成り立つこと（`AssumptionDef.holds`: 前提の条件は、その前提が宣言したテーブルだけを見る）。入力データベースは、通常の入力テーブルと、ノードのテーブルの更新前の状態を含むので、更新前の状態についての前提（例: 「更新前の `sales_daily` の注文IDは重複しない」）も、ほかの前提と同じ明示された前提である。
 
 例: 前提が「注文IDは重複しない」だけなら、注文IDに重複の無いデータベースがこの条件を満たす。 -/
 def asDenote (E : Elab) (as : AssumptionSet) (db : Database) : Prop :=
-  ∀ a ∈ as, ∃ d, E.lib.assume a = some d ∧ d.pred db
+  ∀ a ∈ as, ∃ d, E.lib.assume a = some d ∧ d.holds db
 
 /-- 意味: 前提の集合 as が充足可能である、という条件。すべての前提を同時に満たす入力データベースが少なくとも 1 つ在ること。矛盾した前提による中身の無い証明を退けるために使う。
 
@@ -103,6 +235,69 @@ def Goal.denote (E : Elab) (g : Goal) : Prop :=
   | .success => ∃ rd sem, E.lib.req g.statement = some rd ∧ rd.target = g.target ∧
       versionSem E g.impl g.target = some sem ∧
       TotalSuccess sem ⟨asDenote E g.assumptions, rd.post, true⟩
+
+/-- **前提の集合が満たされるかどうかは、それらの前提が宣言したテーブルの内容だけで決まる。** 二つの入力データベースで、集合のどの前提についても、その前提が宣言したテーブルの状態が同じなら、前提の集合は一方で満たされるとき、かつそのときに限り、他方でも満たされる。証明目標が入力に課す条件（`Goal.denote` の中の前提の部分）は、この形の条件である。
+
+変数:
+* `E` — 信頼される翻訳。例: 前提の識別子を「`customer_id` は NULL でない」に対応づける翻訳
+* `as` — 前提の集合。例: 前提 A1 と A2
+* `db` — 一方の入力データベース。例: `orders` に 3 行、`customers` に 2 行
+* `db'` — もう一方の入力データベース。例: `orders` は同じ 3 行、`customers` は 0 行
+* `a` — 集合の中の前提。例: A1
+* `d` — その前提の定義。例: 対象が `orders` の定義
+* `n` — その前提が宣言したテーブルの名前。例: `orders` -/
+theorem asDenote_congr (E : Elab) (as : AssumptionSet) (db db' : Database)
+    (h : ∀ a ∈ as, ∀ d, E.lib.assume a = some d → ∀ n ∈ d.declared, db n = db' n) :
+    asDenote E as db ↔ asDenote E as db' := by
+  constructor
+  · intro hd a ha
+    obtain ⟨d, hdef, hh⟩ := hd a ha
+    exact ⟨d, hdef, (d.holds_congr db db' (h a ha d hdef)).1 hh⟩
+  · intro hd a ha
+    obtain ⟨d, hdef, hh⟩ := hd a ha
+    exact ⟨d, hdef, (d.holds_congr db db' (h a ha d hdef)).2 hh⟩
+
+/-- **「初期状態」の前提を含む前提の集合が満たされる入力では、対象テーブルは存在しない。** その
+集合を仮定に持つ証明目標は、対象テーブルがまだ無い状態からの実行だけについて述べる。
+
+変数:
+* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
+* `as` — 前提の集合。例: 前提 A1 と、初期状態の前提 A0
+* `target` — 対象テーブルの名前。例: `sales_daily`
+* `a` — 集合の中の「初期状態」の前提。例: A0
+* `d` — その前提の定義。例: `sales_daily` を存在しないと宣言した定義
+* `db` — 前提の集合を満たす入力データベース。例: `sales_daily` が無い入力 -/
+theorem asDenote_initialState (E : Elab) (as : AssumptionSet) (target : String)
+    (a : String × Digest) (ha : a ∈ as) (d : AssumptionDef) (hd : E.lib.assume a = some d)
+    (habout : d.about target = .initialState) (db : Database) (h : asDenote E as db) :
+    db target = none := by
+  obtain ⟨d', hd', hh⟩ := h a ha
+  rw [hd] at hd'
+  cases hd'
+  exact d.initialState_absent target db habout hh
+
+/-- **対象テーブルの更新前の状態についての前提を含まない前提の集合は、どの更新前の状態でも同じ
+ように満たされる。** 集合のどの前提も「ほかの入力」についての前提なら、入力データベースの対象
+テーブルの更新前の状態をどう差し替えても、前提の集合が満たされるかどうかは変わらない。したがって、
+その集合を仮定に持つ証明目標は、対象テーブルのどの更新前の状態（テーブルが無い場合を含む）に
+ついても述べている。
+
+変数:
+* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
+* `as` — 前提の集合。例: `orders` についての前提 A1 だけ
+* `target` — 対象テーブルの名前。例: `sales_daily`
+* `a` — 集合の中の前提。例: A1
+* `d` — その前提の定義。例: `orders` だけを宣言した定義
+* `db` — 入力データベース。例: `orders` に 3 行、`sales_daily` に 2 行
+* `pre` — 差し替える更新前の状態。例: テーブルが無い -/
+theorem asDenote_any_prestate (E : Elab) (as : AssumptionSet) (target : String)
+    (h : ∀ a ∈ as, ∀ d, E.lib.assume a = some d → d.about target = .otherInputs)
+    (db : Database) (pre : PreState) :
+    asDenote E as (withPre db target pre) ↔ asDenote E as db := by
+  refine asDenote_congr E as _ _ fun a ha d hd n hn => ?_
+  have hnot := (d.about_iff target).2.2.1 (h a ha d hd)
+  have : n ≠ target := fun he => hnot (he ▸ hn)
+  simp [withPre, this]
 
 theorem asDenote_mono {E : Elab} {a b : AssumptionSet} (h : ∀ x ∈ a, x ∈ b) {db : Database}
     (hb : asDenote E b db) : asDenote E a db := fun x hx => hb x (h x hx)

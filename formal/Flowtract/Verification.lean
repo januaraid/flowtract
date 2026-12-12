@@ -24,10 +24,13 @@ as input (`Checkers.spec`); it states at least one proposition; every evidence i
 the nodes the target depends on — bound to the identity, in which every resolved query of
 every node reads a declared dependency of that node (the incremental query of an
 incremental node may instead read the node's own table: its state before the run), with
-a supported execution configuration (semantics version, atomic writes, SQL dialect,
-execution engine, node kinds); the whole closure resolves, has update methods with a
+a supported execution configuration (the semantics digest of the running tool, atomic
+writes, SQL dialect, execution engine, node kinds without declared features that have no
+formal meaning); the whole closure resolves, has update methods with a
 formal meaning, lowers and is well typed; every proposition's library definition has the specification's target
-and the target's columns with their types, and every stated assumption is defined; every
+and the target's columns with their types, every stated assumption is defined and declares
+only legitimate inputs of the closure (declared sources the closure reads, the state before
+the run of its incremental nodes; `AssumptionsScoped`); every
 proposition is PROVED for its **generated goal** without conflicting evidence.
 
 The reference definition `verify` is sound **and complete** for `VerifyValid`
@@ -47,12 +50,10 @@ open Flowtract.Sql Flowtract.Pipeline
 
 /-- Execution configuration read from `VersionIdentity.configuration`.
 
-意味: 実装の版の実行設定。どの版の意味論で動かすか、テーブルへの書込みが不可分かどうか、SQL の方言、実行エンジンを表す。パイプラインの枠組み、SQL の方言、実行エンジンは別々の軸であり、方言とエンジンはここに明示される。
+意味: 実装の版の実行設定。テーブルへの書込みが不可分かどうか、SQL の方言、実行エンジンを表す。パイプラインの枠組み、SQL の方言、実行エンジンは別々の軸であり、方言とエンジンはここに明示される。どの意味論で検証するかは実行設定が選ぶものではない: 実行中のツールが持つ意味論（`Checkers.semantics`）で検証する。
 
-例: 意味論の版が "flowtract-sem-0.6"、書込みは不可分、方言は "googlesql"、エンジンは "bigquery" という設定。 -/
+例: 書込みは不可分、方言は "googlesql"、エンジンは "bigquery" という設定。 -/
 structure ExecConfig where
-  /-- 意味: この設定が指定する、SQL の形式的意味論の版。例: "flowtract-sem-0.6" -/
-  semanticsVersion : String
   /-- Every node write is atomic (no partially written table is observable).
 
   意味: 各ノードの書込みが不可分で、書きかけのテーブルが外から見えないなら true。 -/
@@ -62,16 +63,6 @@ structure ExecConfig where
   /-- 意味: コンパイル済み SQL を実行するエンジンの名前。例: "bigquery" -/
   engine : String
   deriving DecidableEq, Repr
-
-/-- The semantics formalized here: full-refresh `table` / `view` nodes, `incremental`
-nodes with the update methods append and merge by key, atomic writes.
-
-意味: この仕様が形式化している意味論の版の名前（全件洗い替えの table と view、更新方式が「追加」「キーによる更新と追加」の incremental、不可分な書込み）。実装の版がこの名前の意味論を指定しているときだけ検証が成立しうる。
-
-例: 値は "flowtract-sem-0.6"。
-
-増分更新（incremental）の意味を加えたときに、この名前は変えていない。table・view だけの依存閉包の意味は変わらず、incremental のノードを含む依存閉包は、加える前は必ず対応範囲外だったので、同じ名前のもとで「証明済み」になった結果は無い。証明は毎回、今回生成した証明目標に対して検査し直す。ただし、同じ名前の報告が、同じ依存閉包について、加える前は「対応範囲外」、加えた後は「証明済み」や「反例あり」になりうる。名前を上げるかどうかは決まっていない（docs/requirement-restructuring.md 7 章）。 -/
-def supportedSemantics : String := "flowtract-sem-0.6"
 
 /-- 意味: この仕様が意味論を与えている SQL の方言の名前。実行設定がこの方言を指定しているときだけ検証が成立しうる。別の方言を推測で処理することはない。
 
@@ -111,8 +102,19 @@ structure Checkers where
   catalog : Digest → Catalog
   /-- 意味: コンパイル済み成果物の識別子から、ノードの依存グラフを読む読取り器。読めなければ結果は無い。 -/
   graph : Digest → Option Dependency.Graph
-  /-- 意味: 実行設定の識別子から、実行設定（意味論の版、書込みが不可分か、方言、エンジン）を読む読取り器。読めなければ結果は無い。 -/
+  /-- 意味: 実行設定の識別子から、実行設定（書込みが不可分か、方言、エンジン）を読む読取り器。読めなければ結果は無い。 -/
   config : Digest → Option ExecConfig
+  /-- The digest of the formal semantics these checkers work with: what the running tool
+  computes from its own compiled Lean environment for the declarations that give a proof
+  goal its meaning and everything they refer to (`Flowtract.SemanticsDigest.digest`). It is
+  not written by hand and not read from the input. That the value is the digest of the
+  semantics the checkers actually use is a trust boundary (`TrustBoundary`).
+
+  意味: この検査器の一式が使う形式意味論のダイジェスト。実行中のツールが、自分の Lean の環境から、
+  証明目標の意味を定める宣言とそれが参照するすべての宣言について機械的に計算した識別値。手で
+  書く値でも、入力から読む値でもない。実装の版がこの値と同じダイジェストを持つときだけ検証が
+  成立しうる。例: 要約値 `sha256:9f…`。 -/
+  semantics : Digest
   /-- Trusted reader of the Lean specification given as input: the specification text
   identified by the digest, for the named target. It reads the input of this run; it is
   not a store and keeps no revisions.
@@ -246,6 +248,30 @@ theorem proved_goal_generated (c : Checkers) {s : SpecIdentity} {v : VersionIden
     ∃ used, e.goal = genGoal s v p used ∧ ∀ x ∈ used, x ∈ s.statedFor p := by
   obtain ⟨_, used, _, hdg, _, _, hw, _⟩ := observeWith_proved h
   exact ⟨used, hdg, withinStated_sub hw⟩
+
+/-- **Evidence made under another semantics is never a proof for this one.** The
+semantics digest is part of the generated goal. Evidence whose declared goal carries
+another digest than the version under verification is not PROVED and is not a checked
+proof, whatever the checkers answer.
+
+**別の意味論のダイジェストを持つ証明目標を申告した証拠は、「証明済み」にならず、検査と監査を
+通った証明としても数えられない。** 意味論のダイジェストは証明目標の一部であり、検査するのは
+今回生成した証明目標だけである。検査器の答えには依らない。
+
+変数:
+* `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: 製品に組み込まれた検査器
+* `s` — 検証する現在の仕様の識別情報。例: sales_daily の現在の仕様
+* `v` — 検証する実装の版。例: 実装の版 v12（意味論のダイジェスト A）
+* `p` — 要件の命題 1 つ。例: 「売上金額は負にならない」という命題
+* `e` — その命題についての証拠 1 件。例: 意味論のダイジェスト B のもとの証明目標を申告した証明 -/
+theorem other_semantics_not_proved (c : Checkers) (s : SpecIdentity) (v : VersionIdentity)
+    (p : PropSpec) (e : ProofEvidence)
+    (h : e.goal.impl.semanticsDigest ≠ v.semanticsDigest) :
+    evidenceVerdict c s v p e ≠ .proved := by
+  intro hp
+  obtain ⟨used, hgoal, _⟩ := proved_goal_generated c hp
+  rw [hgoal] at h
+  exact h rfl
 
 /-- A proof whose declared goal differs from the generated goal in any field
 (statement, kind, target, version, assumptions) — e.g. a weaker statement — is ERROR.
@@ -388,13 +414,35 @@ theorem evidenceMatchedOk_iff (r : Request) : evidenceMatchedOk r = true ↔ Evi
 
 /-! ### A version is checked and its execution configuration supported -/
 
-/-- 意味: 依存グラフ g のノード n が、対応している種類（table、view、incremental）かを計算する。グラフに無いノードは false。incremental のノードの更新方式に意味が定められているかどうかは、ここではなく `closureStatus` が見る。
+/-- 意味: 依存グラフ g のノード n が、対応している種類（table、view、incremental）であり、かつ、成果物がそのノードについて、形式的な意味を定めていない機能を一つも宣言していないかを計算する。グラフに無いノードは false。incremental のノードの更新方式に意味が定められているかどうかは、ここではなく `closureStatus` が見る。
 
-例: operation のノードは false。コンパイル結果に `snapshot` と書かれた「その他」の種別のノードも false。 -/
+例: operation のノードは false。コンパイル結果に `snapshot` と書かれた「その他」の種別のノードも false。種別が table でも、前処理（`pre_operations`）が宣言されていれば false。 -/
 def supportedKind (g : Dependency.Graph) (n : String) : Bool :=
   match g.find? n with
-  | some nd => nd.kind == .table || nd.kind == .view || nd.kind == .incremental
+  | some nd => (nd.kind == .table || nd.kind == .view || nd.kind == .incremental) &&
+      nd.declaredUnsupported.isEmpty
   | none => false
+
+/-- **A node for which the artifact declares a feature without formal meaning is never
+supported**, whatever its kind. The declaration is not dropped and not read as something
+close to it.
+
+**成果物が、形式的な意味を定めていない機能を宣言しているノードは、種別が何であっても、対応して
+いるノードにならない。** 宣言を読み飛ばすことも、近い意味に読み替えることもない。
+
+変数:
+* `g` — コンパイル済み成果物から読んだ依存グラフ。例: stg_orders、sales_daily とその依存関係
+* `n` — グラフのノードの名前。例: sales_daily
+* `nd` — グラフの中でその名前を持つノード。例: 述語つきの MERGE を宣言した増分更新のノード
+* `f` — 宣言されている、意味を定めていない機能。例: （`incremental_predicates`、述語の文） -/
+theorem declared_unsupported_kind (g : Dependency.Graph) (n : String) (nd : Dependency.Node)
+    (f : String × String) (hf : g.find? n = some nd) (hd : f ∈ nd.declaredUnsupported) :
+    supportedKind g n = false := by
+  have : nd.declaredUnsupported.isEmpty = false := by
+    cases h : nd.declaredUnsupported with
+    | nil => rw [h] at hd; cases hd
+    | cons a l => rfl
+  simp [supportedKind, hf, this]
 
 /-- A node of a kind the adapter does not know is never of a supported kind, whatever name
 the artifact gives the kind.
@@ -438,7 +486,7 @@ def readsDeclared (g : Dependency.Graph) (resolve : Digest → Option (NodeProgr
     | none => true
   | none => false
 
-/-- 意味: 実装の版 v が検査済みで、その実行設定が対応範囲内かを計算する。依存グラフと実行設定が読めること、order が target の依存閉包の正しい並びであること、その閉包の識別子が v の記録と一致すること、設定と v の意味論の版が一致し対応済みの版であること、書込みが不可分であること、SQL の方言と実行エンジンが対応済みのものであること、全ノードが対応する種類であること、各ノードの解決済みの定義が依存グラフと合っていること（`readsDeclared`）、のすべてが必要。
+/-- 意味: 実装の版 v が検査済みで、その実行設定が対応範囲内かを計算する。依存グラフと実行設定が読めること、order が target の依存閉包の正しい並びであること、その閉包の識別子が v の記録と一致すること、v の意味論のダイジェストが実行中のツールのもの（`c.semantics`）と同じであること、書込みが不可分であること、SQL の方言と実行エンジンが対応済みのものであること、全ノードが対応する種類であること、各ノードの解決済みの定義が依存グラフと合っていること（`readsDeclared`）、のすべてが必要。
 
 例: 閉包の中に operation のノードが 1 つでもあれば false。方言が "googlesql" でなければ false。 -/
 def versionOk (c : Checkers) (target : String) (v : VersionIdentity) (order : List String) :
@@ -446,20 +494,20 @@ def versionOk (c : Checkers) (target : String) (v : VersionIdentity) (order : Li
   match c.graph v.compiledArtifact, c.config v.configuration with
   | some g, some cfg =>
     Dependency.checkClosure g target order && Dependency.closureIdentity g order == some v.closure &&
-      cfg.semanticsVersion == v.semanticsVersion && v.semanticsVersion == supportedSemantics &&
+      v.semanticsDigest == c.semantics &&
       cfg.atomicWrites && cfg.dialect == supportedDialect && cfg.engine == supportedEngine &&
       order.all (supportedKind g) && order.all (readsDeclared g c.resolve)
   | _, _ => false
 
-/-- 意味: 実装の版 v が検査済みで、その実行設定が対応範囲内である、という条件。依存グラフと実行設定が読め、order が target の依存閉包の正しい並びで、その閉包の識別子が v の記録と一致し、設定と v の意味論の版が一致して対応済みの版であり、書込みが不可分で、SQL の方言と実行エンジンが対応済みのもので、全ノードが対応する種類であり、各ノードの解決済みの定義が依存グラフと合っていること（`readsDeclared`）。`versionOk` が計算する内容と同じ。
+/-- 意味: 実装の版 v が検査済みで、その実行設定が対応範囲内である、という条件。依存グラフと実行設定が読め、order が target の依存閉包の正しい並びで、その閉包の識別子が v の記録と一致し、v の意味論のダイジェストが実行中のツールのもの（`c.semantics`）と同じであり、書込みが不可分で、SQL の方言と実行エンジンが対応済みのもので、全ノードが対応する種類であり、各ノードの解決済みの定義が依存グラフと合っていること（`readsDeclared`）。`versionOk` が計算する内容と同じ。
 
-例: `sales_daily` の閉包 3 ノードがすべて table で、意味論の版が "flowtract-sem-0.6"、書込みが不可分、方言が "googlesql"、エンジンが "bigquery" の版。 -/
+例: `sales_daily` の閉包 3 ノードがすべて table で、意味論のダイジェストが実行中のツールのものと同じ、書込みが不可分、方言が "googlesql"、エンジンが "bigquery" の版。 -/
 def VersionValid (c : Checkers) (target : String) (v : VersionIdentity) (order : List String) :
     Prop :=
   ∃ g cfg, c.graph v.compiledArtifact = some g ∧ c.config v.configuration = some cfg ∧
     Dependency.checkClosure g target order = true ∧
     Dependency.closureIdentity g order = some v.closure ∧
-    cfg.semanticsVersion = v.semanticsVersion ∧ v.semanticsVersion = supportedSemantics ∧
+    v.semanticsDigest = c.semantics ∧
     cfg.atomicWrites = true ∧ cfg.dialect = supportedDialect ∧ cfg.engine = supportedEngine ∧
     (∀ n ∈ order, supportedKind g n = true) ∧ ∀ n ∈ order, readsDeclared g c.resolve n = true
 
@@ -476,15 +524,13 @@ theorem versionOk_iff (c : Checkers) (target : String) (v : VersionIdentity)
 
 /-- The part of `versionOk` that is about the identity of the input: the compiled graph
 and the execution configuration can be read, the given order is the checked dependency
-closure of the target, its identity is the recorded one, the configuration and the
-identity name the same semantics version, and the resolved definition of every node agrees
+closure of the target, its identity is the recorded one, and the resolved definition of every node agrees
 with the dependency graph (`readsDeclared`): its queries read declared dependencies, an
 incremental query possibly the node's own table, and the declaration of the update is
 consistent.
 
 意味: 実装の版 `v` の入力が使えるかを計算する。依存グラフと実行設定が読めること、`order` が
-`target` の依存閉包の正しい並びであること、その閉包の識別子が `v` の記録と一致すること、設定と
-`v` が同じ意味論の版を指していること、各ノードの解決済みの定義が依存グラフと合っていること
+`target` の依存閉包の正しい並びであること、その閉包の識別子が `v` の記録と一致すること、各ノードの解決済みの定義が依存グラフと合っていること
 （クエリが読むテーブルが宣言された依存先であること。増分クエリは自分のテーブルの更新前の
 状態を読んでもよい。増分更新の宣言に不整合が無いこと）。対応範囲内かどうかは含まない（それは
 `environmentOk` と `closureStatus`）。
@@ -495,15 +541,16 @@ consistent.
 def identityOk (c : Checkers) (target : String) (v : VersionIdentity) (order : List String) :
     Bool :=
   match c.graph v.compiledArtifact, c.config v.configuration with
-  | some g, some cfg =>
+  | some g, some _ =>
     Dependency.checkClosure g target order && Dependency.closureIdentity g order == some v.closure &&
-      cfg.semanticsVersion == v.semanticsVersion && order.all (readsDeclared g c.resolve)
+      order.all (readsDeclared g c.resolve)
   | _, _ => false
 
-/-- The part of `versionOk` that is about the supported range: the semantics version,
-atomic writes, the SQL dialect, the execution engine and the node kinds.
+/-- The part of `versionOk` that is about the supported range: the semantics digest
+(the version names the semantics the running tool has: `c.semantics`), atomic writes, the SQL dialect, the execution engine and the node kinds.
 
-意味: 実装の版 `v` の実行環境が対応範囲内かを計算する。意味論の版が対応済みの版であること、
+意味: 実装の版 `v` の実行環境が対応範囲内かを計算する。意味論のダイジェストが実行中のツールのもの
+（`c.semantics`）と同じであること（別の意味論のもとでの検証は、このツールにはできない）、
 書込みが不可分であること、SQL の方言と実行エンジンが対応済みのものであること、全ノードが対応
 する種類（table、view、incremental）であること。依存グラフか実行設定が読めなければ false。
 incremental のノードの更新方式に意味が定められていること（追加、キーによる更新と追加）は、
@@ -513,7 +560,7 @@ incremental のノードの更新方式に意味が定められていること�
 def environmentOk (c : Checkers) (v : VersionIdentity) (order : List String) : Bool :=
   match c.graph v.compiledArtifact, c.config v.configuration with
   | some g, some cfg =>
-    v.semanticsVersion == supportedSemantics && cfg.atomicWrites &&
+    v.semanticsDigest == c.semantics && cfg.atomicWrites &&
       cfg.dialect == supportedDialect && cfg.engine == supportedEngine &&
       order.all (supportedKind g)
   | _, _ => false
@@ -563,18 +610,143 @@ theorem reqTypeOk_iff (c : Checkers) (r : Request) (p : PropSpec) :
   unfold reqTypeOk ReqTypeValid
   cases c.lib.req p.statement <;> simp
 
-/-- 意味: 仕様の命題のすべてについて、その文が要件ライブラリに定義され、依頼の対象テーブルについてのものであり、宣言した列（数、型、順序）が実装の対象テーブルのスキーマと一致すること、および明示された前提がすべてライブラリに定義されていることを計算する。
+/-! ### The tables a stated assumption is about
 
-例: 要件が 3 列を宣言しているのに実装の対象テーブルが 2 列なら false。 -/
+An assumption declares the tables it is about (`AssumptionDef.declared`), and its truth
+depends on those tables only (`AssumptionDef.holds_congr`). The verification checks that
+every declared table is a **legitimate input** of the dependency closure of the target: an
+ordinary input table that the closure reads, or the state before the run of an incremental
+node of the closure. A table that the pipeline computes (the result of an upstream node)
+is not an input: an assumption about it would be an assumption about a derived table, and
+what holds of it is to be proved from the SQL. A name the closure does not read is not an
+input either. -/
+
+/-- 意味: 名前 `t` が、依存グラフ `g` と依存閉包の並び `order` のもとで、検証対象の正当な入力で
+あるかを計算する。正当な入力は次の二つである。(1) 宣言されたソース（通常の入力テーブル）で、
+閉包のどれかのノードが依存先として宣言しているもの。(2) 閉包のノードで種別が増分更新のもの:
+その名前は、入力データベースでは、そのノードのテーブルの更新前の状態を指す。table・view の
+ノードの名前、閉包に無い名前、閉包のどのノードも依存していないソースは、正当な入力ではない。
+
+例: `mart.sales`（増分更新）が `stg.orders`（view）に依存し、`stg.orders` がソース `raw.orders` に
+依存するとき、`raw.orders` と `mart.sales` は正当な入力。`stg.orders` は計算されるテーブルなので
+正当な入力ではない。閉包が読まないソース `raw.customers` も正当な入力ではない。 -/
+def legitimateInput (g : Dependency.Graph) (order : List String) (t : String) : Bool :=
+  (g.sources.contains t && order.any fun n =>
+    match g.find? n with
+    | some nd => nd.declaredDeps.contains t
+    | none => false) ||
+  (order.contains t &&
+    match g.find? t with
+    | some nd => nd.kind == .incremental
+    | none => false)
+
+/-- 意味: 名前 `t` が検証対象の正当な入力である、という条件。(1) 宣言されたソースで、閉包の
+どれかのノードが依存先として宣言している。または (2) 閉包のノードで、種別が増分更新である（その
+名前は更新前の状態を指す）。`legitimateInput` が計算する内容と同じ。
+
+例: ソース `raw.orders` を閉包のノード `stg.orders` が依存先として宣言していれば、`raw.orders` は
+正当な入力。 -/
+def LegitimateInput (g : Dependency.Graph) (order : List String) (t : String) : Prop :=
+  (t ∈ g.sources ∧ ∃ n ∈ order, Dependency.Edge g n t) ∨
+  (t ∈ order ∧ ∃ nd, g.find? t = some nd ∧ nd.kind = .incremental)
+
+/-- 変数:
+* `g` — コンパイル済み成果物から読んだ依存グラフ。例: stg.orders、mart.sales とソース raw.orders
+* `order` — 依存閉包のノード名の並び。例: stg.orders、mart.sales の順
+* `t` — テーブルの名前。例: raw.orders -/
+theorem legitimateInput_iff (g : Dependency.Graph) (order : List String) (t : String) :
+    legitimateInput g order t = true ↔ LegitimateInput g order t := by
+  unfold legitimateInput LegitimateInput Dependency.Edge
+  simp only [Bool.or_eq_true, Bool.and_eq_true, List.contains_iff_mem, List.any_eq_true]
+  constructor
+  · rintro (⟨hs, n, hn, h⟩ | ⟨ho, h⟩)
+    · cases hf : g.find? n with
+      | none => simp [hf] at h
+      | some nd =>
+        simp only [hf, List.contains_iff_mem] at h
+        exact Or.inl ⟨hs, n, hn, nd, hf, h⟩
+    · cases hf : g.find? t with
+      | none => simp [hf] at h
+      | some nd =>
+        simp only [hf, beq_iff_eq] at h
+        exact Or.inr ⟨ho, nd, rfl, h⟩
+  · rintro (⟨hs, n, hn, nd, hf, h⟩ | ⟨ho, nd, hf, h⟩)
+    · exact Or.inl ⟨hs, n, hn, by simp [hf, h]⟩
+    · exact Or.inr ⟨ho, by simp [hf, h]⟩
+
+/-- 意味: 仕様が明示した前提のどれについても、その前提が宣言したテーブル（内容を読むテーブルと、
+存在しないと述べるテーブル）が、すべて検証対象の正当な入力であるかを計算する。依存グラフが
+読めないとき、前提の定義が無いときは false。
+
+例: 前提が `raw.customers` を宣言しているが、閉包のどのノードも `raw.customers` を読まないなら
+false。 -/
+def assumptionsScopedOk (c : Checkers) (r : Request) : Bool :=
+  match c.graph r.impl.version.compiledArtifact with
+  | some g => r.spec.allAssumptions.all fun a =>
+      match c.lib.assume a with
+      | some d => d.declared.all (legitimateInput g r.closureOrder)
+      | none => false
+  | none => false
+
+/-- 意味: 仕様が明示した前提のどれについても、その前提が宣言したテーブルが、すべて検証対象の
+正当な入力である、という条件。`assumptionsScopedOk` が計算する内容と同じ。
+
+例: 前提 A1 が `raw.orders` を宣言し、`raw.orders` が閉包の読むソースである仕様。 -/
+def AssumptionsScoped (c : Checkers) (r : Request) : Prop :=
+  ∃ g, c.graph r.impl.version.compiledArtifact = some g ∧
+    ∀ a ∈ r.spec.allAssumptions, ∃ d, c.lib.assume a = some d ∧
+      ∀ t ∈ d.declared, LegitimateInput g r.closureOrder t
+
+/-- 変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼 -/
+theorem assumptionsScopedOk_iff (c : Checkers) (r : Request) :
+    assumptionsScopedOk c r = true ↔ AssumptionsScoped c r := by
+  unfold assumptionsScopedOk AssumptionsScoped
+  cases hg : c.graph r.impl.version.compiledArtifact with
+  | none => simp
+  | some g =>
+    simp only [List.all_eq_true, Option.some.injEq, exists_eq_left']
+    constructor
+    · intro h a ha
+      have := h a ha
+      cases hd : c.lib.assume a with
+      | none => simp [hd] at this
+      | some d =>
+        simp only [hd, List.all_eq_true] at this
+        exact ⟨d, rfl, fun t ht => (legitimateInput_iff g _ t).1 (this t ht)⟩
+    · intro h a ha
+      obtain ⟨d, hd, hall⟩ := h a ha
+      simp only [hd, List.all_eq_true]
+      exact fun t ht => (legitimateInput_iff g _ t).2 (hall t ht)
+
+/-- 意味: 明示された前提の宣言のうち、検証対象の正当な入力でないテーブルを挙げた一覧（前提と、
+そのテーブルの名前の組）。報告の診断に使う。依存グラフが読めないとき、定義の無い前提については、
+何も挙げない（それらは別の条件が報告する）。
+
+例: 前提 A3 が、閉包の読まない `raw.customers` を宣言していれば、（A3、`raw.customers`）。 -/
+def assumptionScopeViolations (c : Checkers) (r : Request) : List ((String × Digest) × String) :=
+  match c.graph r.impl.version.compiledArtifact with
+  | some g => r.spec.allAssumptions.flatMap fun a =>
+      match c.lib.assume a with
+      | some d => (d.declared.filter fun t => !legitimateInput g r.closureOrder t).map fun t => (a, t)
+      | none => []
+  | none => []
+
+/-- 意味: 仕様の命題のすべてについて、その文が要件ライブラリに定義され、依頼の対象テーブルについてのものであり、宣言した列（数、型、順序）が実装の対象テーブルのスキーマと一致すること、明示された前提がすべてライブラリに定義されていること、および明示された前提が宣言したテーブルがすべて検証対象の正当な入力であること（`assumptionsScopedOk`）を計算する。
+
+例: 要件が 3 列を宣言しているのに実装の対象テーブルが 2 列なら false。前提が、依存閉包の読まないテーブルを宣言していれば false。 -/
 def typesOk (c : Checkers) (r : Request) : Bool :=
-  r.spec.propositions.all (reqTypeOk c r) && r.spec.allAssumptions.all fun a => (c.lib.assume a).isSome
+  r.spec.propositions.all (reqTypeOk c r) &&
+    (r.spec.allAssumptions.all fun a => (c.lib.assume a).isSome) && assumptionsScopedOk c r
 
 def TypesValid (c : Checkers) (r : Request) : Prop :=
   (∀ p ∈ r.spec.propositions, ReqTypeValid c r p) ∧
-  ∀ a ∈ r.spec.allAssumptions, ∃ d, c.lib.assume a = some d
+  (∀ a ∈ r.spec.allAssumptions, ∃ d, c.lib.assume a = some d) ∧ AssumptionsScoped c r
 
 theorem typesOk_iff (c : Checkers) (r : Request) : typesOk c r = true ↔ TypesValid c r := by
-  simp [typesOk, TypesValid, List.all_eq_true, reqTypeOk_iff, Option.isSome_iff_exists]
+  simp [typesOk, TypesValid, List.all_eq_true, reqTypeOk_iff, Option.isSome_iff_exists,
+    assumptionsScopedOk_iff, and_assoc]
 
 /-! ### Whole-closure support
 
@@ -1045,9 +1217,595 @@ theorem hasConflict_unsound (E : Elab) (c : Checkers) (r : Request) (p : PropSpe
   obtain ⟨_, ⟨e₁, _, _, h₁⟩, ⟨e₂, _, _, h₂⟩⟩ := h
   exact checkedProof_conflict_unsound E c h₁ h₂
 
+/-! ### Satisfiability of an assumption set: witness and contradiction both accepted
+
+A piece of evidence carries up to two satisfiability artifacts: one about the assumption
+set stated for its proposition (`statedSat`) and one about the set its proof uses
+(`usedSat`). Each is read only when the evidence is a proof accepted for the goal generated
+in this run that uses only stated assumptions (declared goal equal to the generated one,
+kernel check and audit passed, every used assumption stated: `checkedProof`), and only for
+a proposition whose verification takes place inside the formalized semantics.
+
+The anomaly (owner decision 2026-12-12, fifth directive) is about an **assumption set**,
+not about one proposition or one of the two artifacts: for the same set, a satisfiability
+witness and a proof of contradiction were both judged valid — whichever of the two
+artifacts carries them, and whichever proposition's evidence carries them. "The same set"
+means equal as sets of assumption identities (`sameAssumptions`): order and repetition do
+not matter.
+
+Only sets **within the stated assumptions** are counted (`carriesSat_within`): the set
+stated for a proposition, or the set used by a proof that uses only stated assumptions.
+The artifacts that come with a proof using an assumption the specification does not state
+take part in nothing (`unstated_carries_nothing`): such a proof is rejected as a proof of
+the requirement, and what is attached to it never turns another, correct proof into
+conflicting evidence. This keeps the guarantee that held before the fifth directive
+(decision of the implementer; whether sets that contain unstated assumptions are to be
+counted as well is a question to the owner, recorded in REQ-17). -/
+
+/-- 意味: 証拠の提出物が証明であるとき、その証明が使うと申告する前提の一覧。証明でなければ空。
+検査器が検査する証明目標は、この一覧をちょうど仮定に持つ目標である。
+
+例: 前提 A1 だけを使う証明なら、A1 の一件。 -/
+def Artifact.used : Artifact → AssumptionSet
+  | .proof _ used => used
+  | _ => []
+
+/-- 意味: 証拠 `e` に添えられた、命題 `p` に明示された前提の充足可能性の検査結果。証拠が、今回
+生成した証明目標について証明検査と監査を通り、明示された前提だけを使う証明であるときだけ読む
+（`Observation.statedSat`）。検査の対象は、命題に明示された前提の集合（`s.statedFor p`）である。
+仕様に無い前提を使う証明に添えられたものは読まない（結果は「未検査」）。
+
+例: 検査を通り明示された前提だけを使う証明に、明示された前提をすべて満たす実例が添えられ、検査器が
+それを有効と判定すれば「確認済み」。矛盾の証明が添えられ、有効と判定されれば「矛盾」。 -/
+def statedSatOf (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec)
+    (e : ProofEvidence) : SatResult :=
+  (observeWith c (s.statedFor p) (genGoal s v p) e.goal e.artifact e.statedSat
+    e.usedSat).statedSat
+
+/-- 意味: 証拠 `e` に添えられた、その証明が使った前提の集合（`e.artifact.used`）の充足可能性の
+検査結果。証拠が、今回生成した証明目標について証明検査と監査を通り、明示された前提だけを使う証明で
+あるときだけ読む（`Observation.usedSat`）。したがって、読まれるのは、明示された前提の範囲内の集合に
+ついての結果だけである。仕様に無い前提を使う証明に添えられたものは読まない（結果は「未検査」）。
+
+例: 検査を通り明示された前提だけを使う証明に、その証明が使った前提 A1 の矛盾の証明が添えられ、有効と
+判定されれば「矛盾」。 -/
+def usedSatOf (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec)
+    (e : ProofEvidence) : SatResult :=
+  (observeWith c (s.statedFor p) (genGoal s v p) e.goal e.artifact e.statedSat
+    e.usedSat).usedSat
+
+/-- **明示された前提の充足可能性の検査結果が「確認済み」「矛盾」であるとは、検査器がその証人、
+その矛盾の証明を、命題に明示された前提の集合について有効と判定したことである。**
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `s` — 検証する現在の仕様の識別情報。例: sales_daily の現在の仕様
+* `v` — 検証する実装の版。例: 実装の版 v12
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その命題についての証拠。例: 充足可能性の証人を添えた証明
+* `d` — 証拠に添えられた充足可能性の成果物の識別子。例: 前提をすべて満たす実例の識別子 -/
+theorem statedSatOf_checked (c : Checkers) (s : SpecIdentity) (v : VersionIdentity)
+    (p : PropSpec) (e : ProofEvidence) :
+    (statedSatOf c s v p e = .witnessed →
+      ∃ d, e.statedSat = .witness d ∧ c.satWitness (s.statedFor p) d = true) ∧
+    (statedSatOf c s v p e = .contradictory →
+      ∃ d, e.statedSat = .contradiction d ∧ c.satRefutation (s.statedFor p) d = true) := by
+  unfold statedSatOf
+  cases ha : e.artifact with
+  | proof prf used =>
+    simp only [observeWith, Observation.statedSat]
+    cases hb : (e.goal == genGoal s v p used &&
+        (c.kernel (genGoal s v p used) prf && c.audit prf) &&
+        withinStated (s.statedFor p) used) with
+    | false => simp
+    | true =>
+      simp only [↓reduceIte]
+      refine ⟨satResult_witnessed, fun h => ?_⟩
+      cases hs : e.statedSat with
+      | witness d => cases hw : c.satWitness (s.statedFor p) d <;> simp_all [satResult]
+      | contradiction d =>
+        refine ⟨d, rfl, ?_⟩
+        cases hr : c.satRefutation (s.statedFor p) d <;> simp_all [satResult]
+      | none => simp [hs, satResult] at h
+  | counterexample w => simp [observeWith, Observation.statedSat]
+  | timeout | exhausted | unsupported | toolFailure => simp [observeWith, Observation.statedSat]
+
+/-- **証明が使った前提の充足可能性の検査結果が「確認済み」「矛盾」であるとは、検査器がその証人、
+その矛盾の証明を、その証明が使った前提の集合について有効と判定したことである。**
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `s` — 検証する現在の仕様の識別情報。例: sales_daily の現在の仕様
+* `v` — 検証する実装の版。例: 実装の版 v12
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その命題についての証拠。例: 使った前提の矛盾の証明を添えた証明
+* `d` — 証拠に添えられた充足可能性の成果物の識別子。例: 矛盾の証明の識別子 -/
+theorem usedSatOf_checked (c : Checkers) (s : SpecIdentity) (v : VersionIdentity)
+    (p : PropSpec) (e : ProofEvidence) :
+    (usedSatOf c s v p e = .witnessed →
+      ∃ d, e.usedSat = .witness d ∧ c.satWitness e.artifact.used d = true) ∧
+    (usedSatOf c s v p e = .contradictory →
+      ∃ d, e.usedSat = .contradiction d ∧ c.satRefutation e.artifact.used d = true) := by
+  unfold usedSatOf
+  cases ha : e.artifact with
+  | proof prf used =>
+    simp only [observeWith, Observation.usedSat, Artifact.used]
+    cases hb : (e.goal == genGoal s v p used &&
+        (c.kernel (genGoal s v p used) prf && c.audit prf) &&
+        withinStated (s.statedFor p) used) with
+    | false => simp
+    | true =>
+      simp only [↓reduceIte]
+      refine ⟨satResult_witnessed, fun h => ?_⟩
+      cases hs : e.usedSat with
+      | witness d => cases hw : c.satWitness used d <;> simp_all [satResult]
+      | contradiction d =>
+        refine ⟨d, rfl, ?_⟩
+        cases hr : c.satRefutation used d <;> simp_all [satResult]
+      | none => simp [hs, satResult] at h
+  | counterexample w => simp [observeWith, Observation.usedSat]
+  | timeout | exhausted | unsupported | toolFailure => simp [observeWith, Observation.usedSat]
+
+/-- **充足可能性の検査結果が読まれる証拠は、今回生成した証明目標について証明検査と監査を通り、
+明示された前提だけを使う証明だけである。** 明示された前提についての結果でも、証明が使った前提に
+ついての結果でも、「未検査」でなければ、証拠は証明であり、申告した証明目標は今回生成した証明目標と
+一致し、カーネルの検査と監査を通っており、証明が使った前提はどれも命題に明示された前提である。別の
+証明目標（別の実装の版など）を申告した証拠、検査に通らない証明、仕様に無い前提を使う証明に添え
+られた証人や矛盾の証明は、読まれない。
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `s` — 検証する現在の仕様の識別情報。例: sales_daily の現在の仕様
+* `v` — 検証する実装の版。例: 実装の版 v12
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その命題についての証拠。例: 充足可能性の証人を添えた証明
+* `prf` — 証拠に含まれる証明の識別子。例: 提出された証明ファイルの識別子
+* `used` — 証明が使った前提の集合。例: 明示された前提 3 つのうち、証明が使った 2 つ -/
+theorem satOf_accepted (c : Checkers) (s : SpecIdentity) (v : VersionIdentity)
+    (p : PropSpec) (e : ProofEvidence)
+    (h : statedSatOf c s v p e ≠ .unchecked ∨ usedSatOf c s v p e ≠ .unchecked) :
+    ∃ prf used, e.artifact = .proof prf used ∧ e.goal = genGoal s v p used ∧
+      c.kernel (genGoal s v p used) prf = true ∧ c.audit prf = true ∧
+      withinStated (s.statedFor p) used = true :=
+  (checkedProof_iff c s v p e).1 (Observation.sat_checkedProof _ h)
+
+/-- The evidence `e`, presented for proposition `p`, carries the result `x` of a
+satisfiability check about the assumption set `S`: either `S` is (as a set) the set stated
+for `p` and the artifact about the stated set has the result `x`, or `S` is (as a set) the
+set the proof uses and the artifact about the used set has the result `x`. Both results
+are read only from a proof that passes the checks and uses only stated assumptions
+(`statedSatOf`, `usedSatOf`), so for a result other than "unchecked" the set `S` lies
+within the assumptions stated for `p` (`carriesSat_within`).
+
+意味: 命題 `p` に出された証拠 `e` が、前提の集合 `S` についての充足可能性の検査結果 `x` を持つこと。
+次のどちらかである。(1) `S` が `p` に明示された前提の集合と（集合として）同じで、明示された前提に
+ついての検査結果が `x`。(2) `S` が `e` の証明が使った前提の集合と（集合として）同じで、使った前提に
+ついての検査結果が `x`。集合として同じとは、並び順と重複を除いて同じ前提の識別からなることである
+（`sameAssumptions`）。どちらの検査結果も、今回生成した証明目標について証明検査と監査を通り、
+明示された前提だけを使う証明に添えられたものだけが「確認済み」「矛盾」になる（`satOf_accepted`）。
+したがって、「確認済み」か「矛盾」を持つ集合 `S` は、`p` に明示された前提の範囲内にある
+（`carriesSat_within`）。仕様に無い前提を使う証明は、どの集合についても何も持たない
+（`unstated_carries_nothing`）。
+
+例: 明示された前提が A1・A2 の命題に、A1 だけを使う証明が出され、A1・A2 を満たす実例と、A1 の矛盾の
+証明が添えられて、どちらも有効と判定された。この証拠は、集合 A1・A2 について「確認済み」を、集合
+A1 について「矛盾」を持つ。 -/
+def CarriesSat (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
+    (S : AssumptionSet) (x : SatResult) : Prop :=
+  (sameAssumptions (r.spec.statedFor p) S = true ∧
+      statedSatOf c r.spec r.impl.version p e = x) ∨
+    (sameAssumptions e.artifact.used S = true ∧ usedSatOf c r.spec r.impl.version p e = x)
+
+instance (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence) (S : AssumptionSet)
+    (x : SatResult) : Decidable (CarriesSat c r p e S x) :=
+  inferInstanceAs (Decidable
+    ((sameAssumptions (r.spec.statedFor p) S = true ∧
+        statedSatOf c r.spec r.impl.version p e = x) ∨
+      (sameAssumptions e.artifact.used S = true ∧ usedSatOf c r.spec r.impl.version p e = x)))
+
+/-- 変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その命題についての証拠。例: 充足可能性の証人を添えた証明
+* `S` — 前提の集合。例: A1・A2
+* `T` — `S` と集合として同じ前提の並び。例: A2・A1
+* `x` — 充足可能性の検査結果。例: 「確認済み」 -/
+theorem CarriesSat.congr {c : Checkers} {r : Request} {p : PropSpec} {e : ProofEvidence}
+    {S T : AssumptionSet} {x : SatResult} (hST : sameAssumptions S T = true)
+    (h : CarriesSat c r p e S x) : CarriesSat c r p e T x :=
+  h.imp (fun h => ⟨sameAssumptions_trans h.1 hST, h.2⟩)
+    (fun h => ⟨sameAssumptions_trans h.1 hST, h.2⟩)
+
+/-- 変数:
+* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
+* `S` — 前提の集合。例: A1・A2
+* `T` — `S` と集合として同じ前提の並び。例: A2・A1 -/
+theorem satDenote_congr (E : Elab) {S T : AssumptionSet} (h : sameAssumptions S T = true) :
+    satDenote E S ↔ satDenote E T := by
+  have hm := (sameAssumptions_iff S T).1 h
+  exact ⟨fun ⟨db, hdb⟩ => ⟨db, fun a ha => hdb a ((hm a).2 ha)⟩,
+    fun ⟨db, hdb⟩ => ⟨db, fun a ha => hdb a ((hm a).1 ha)⟩⟩
+
+/-- **証拠が前提の集合 `S` について「確認済み」を持つなら、検査器は、`S` と集合として同じ前提の
+並びについて、充足可能性の証人を有効と判定している。「矛盾」を持つなら、矛盾の証明を有効と判定
+している。**
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その命題についての証拠。例: 充足可能性の証人を添えた証明
+* `S` — 前提の集合。例: A1・A2
+* `T` — 検査器が判定した前提の並び（`S` と集合として同じ）。例: A2・A1
+* `d` — 証拠に添えられた充足可能性の成果物の識別子。例: 前提をすべて満たす実例の識別子 -/
+theorem carriesSat_checked (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
+    (S : AssumptionSet) :
+    (CarriesSat c r p e S .witnessed →
+      ∃ T d, sameAssumptions T S = true ∧ c.satWitness T d = true) ∧
+    (CarriesSat c r p e S .contradictory →
+      ∃ T d, sameAssumptions T S = true ∧ c.satRefutation T d = true) := by
+  constructor
+  · rintro (⟨hs, hx⟩ | ⟨hs, hx⟩)
+    · obtain ⟨d, _, hd⟩ := (statedSatOf_checked c _ _ p e).1 hx
+      exact ⟨_, d, hs, hd⟩
+    · obtain ⟨d, _, hd⟩ := (usedSatOf_checked c _ _ p e).1 hx
+      exact ⟨_, d, hs, hd⟩
+  · rintro (⟨hs, hx⟩ | ⟨hs, hx⟩)
+    · obtain ⟨d, _, hd⟩ := (statedSatOf_checked c _ _ p e).2 hx
+      exact ⟨_, d, hs, hd⟩
+    · obtain ⟨d, _, hd⟩ := (usedSatOf_checked c _ _ p e).2 hx
+      exact ⟨_, d, hs, hd⟩
+
+/-- **証拠が前提の集合 `S` について「確認済み」か「矛盾」を持つなら、その証拠は、検査と監査を通り
+明示された前提だけを使う証明であり、`S` の前提はどれも、その命題に明示された前提である。** 数え
+られる前提の集合は、明示された前提の範囲内のものだけである。
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その命題についての証拠。例: 充足可能性の証人を添えた証明
+* `S` — 前提の集合。例: A1・A2
+* `x` — 充足可能性の検査結果（「確認済み」か「矛盾」）。例: 「確認済み」
+* `a` — `S` にある前提一件の識別。例: 名前 A1 とその定義の識別子の組 -/
+theorem carriesSat_within (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
+    (S : AssumptionSet) (x : SatResult) (hx : x ≠ .unchecked) (h : CarriesSat c r p e S x) :
+    checkedProof c r.spec r.impl.version p e = true ∧ ∀ a ∈ S, a ∈ r.spec.statedFor p := by
+  have hne : statedSatOf c r.spec r.impl.version p e ≠ .unchecked ∨
+      usedSatOf c r.spec r.impl.version p e ≠ .unchecked := by
+    rcases h with ⟨_, h⟩ | ⟨_, h⟩
+    · exact Or.inl (fun h' => hx (h ▸ h'))
+    · exact Or.inr (fun h' => hx (h ▸ h'))
+  have hcp : checkedProof c r.spec r.impl.version p e = true :=
+    Observation.sat_checkedProof _ hne
+  obtain ⟨prf, used, ha, _, _, _, hw⟩ := (checkedProof_iff c _ _ p e).1 hcp
+  refine ⟨hcp, fun a haS => ?_⟩
+  rcases h with ⟨hs, _⟩ | ⟨hs, _⟩
+  · exact ((sameAssumptions_iff _ _).1 hs a).2 haS
+  · have hmem : a ∈ e.artifact.used := ((sameAssumptions_iff _ _).1 hs a).2 haS
+    rw [ha] at hmem
+    exact withinStated_sub hw a hmem
+
+/-- **仕様に無い前提を使う証明は、どの前提の集合についても、充足可能性の証人も矛盾の証明も持た
+ない。** その証明に添えられた証人や矛盾の証明が検査器に有効と判定されていても、数えない。添え
+られたものが、証明の使った集合（仕様に無い前提を含む）についてのものでも、命題に明示された集合に
+ついてのものでも同じである。
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その命題についての証拠。例: 仕様に無い前提 A9 を使い、矛盾の証明を添えた証明
+* `S` — 前提の集合。例: A1・A9
+* `x` — 充足可能性の検査結果（「確認済み」か「矛盾」）。例: 「矛盾」 -/
+theorem unstated_carries_nothing (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
+    (S : AssumptionSet) (x : SatResult) (hx : x ≠ .unchecked)
+    (hu : withinStated (r.spec.statedFor p) e.artifact.used = false) :
+    ¬ CarriesSat c r p e S x := by
+  intro h
+  obtain ⟨hcp, _⟩ := carriesSat_within c r p e S x hx h
+  obtain ⟨prf, used, ha, _, _, _, hw⟩ := (checkedProof_iff c _ _ p e).1 hcp
+  rw [ha] at hu
+  exact Bool.false_ne_true (hu.symm.trans hw)
+
+/-- **証拠が前提の集合について「矛盾」を持つなら、その証拠の判定は「前提が矛盾」である。** 数え
+られる矛盾の証明は、明示された前提だけを使う証明に添えられたものだけなので、明示された集合に
+ついてのものでも、証明が使った集合についてのものでも、判定の定義により「前提が矛盾」になる。
+したがって、その命題は「証明済み」にならず、その依頼の検証は成立しない。
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その命題についての証拠。例: 使った前提 A1 の矛盾の証明を添えた証明
+* `S` — 前提の集合。例: A1 -/
+theorem carriesSat_contradictory_invalid (c : Checkers) (r : Request) (p : PropSpec)
+    (e : ProofEvidence) (S : AssumptionSet) (h : CarriesSat c r p e S .contradictory) :
+    evidenceVerdict c r.spec r.impl.version p e = .invalidAssumptions :=
+  sat_contradictory_invalid _ (h.imp (·.2) (·.2))
+
+/-- Somewhere in the evidence of the request, the result `x` of a satisfiability check
+about the assumption set `S` was judged valid: by a piece of evidence presented for a
+proposition of the specification whose verification takes place inside the formalized
+semantics.
+
+意味: 依頼の証拠のどこかで、前提の集合 `S` についての充足可能性の検査結果 `x` が有効と判定されて
+いること。仕様の命題のどれかについて、その命題の検査が形式化された意味論の中で行え
+（`propositionPrecheck`）、その命題に出された証拠が `S` について `x` を持つ（`CarriesSat`）。どの
+命題の証拠かは問わない。数えるのは、検査と監査を通り明示された前提だけを使う証明に添えられた
+ものだけなので、`S` は、その証拠が出された命題に明示された前提の範囲内にある。
+
+例: 命題 P1 と P2 の明示された前提がどちらも A1 で、P2 の証明に A1 の矛盾の証明が添えられて有効と
+判定されていれば、集合 A1 について「矛盾」が成り立つ。 -/
+def HasSatClaim (c : Checkers) (r : Request) (S : AssumptionSet) (x : SatResult) : Prop :=
+  ∃ p ∈ r.spec.propositions, (∃ e ∈ r.evidence, e.key = p.key ∧ CarriesSat c r p e S x) ∧
+    propositionPrecheck c r p = none
+
+instance (c : Checkers) (r : Request) (S : AssumptionSet) (x : SatResult) :
+    Decidable (HasSatClaim c r S x) :=
+  inferInstanceAs (Decidable (∃ p ∈ r.spec.propositions,
+    (∃ e ∈ r.evidence, e.key = p.key ∧ CarriesSat c r p e S x) ∧
+      propositionPrecheck c r p = none))
+
+/-- 変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `S` — 前提の集合。例: A1・A2
+* `T` — `S` と集合として同じ前提の並び。例: A2・A1
+* `x` — 充足可能性の検査結果。例: 「矛盾」 -/
+theorem HasSatClaim.congr {c : Checkers} {r : Request} {S T : AssumptionSet} {x : SatResult}
+    (hST : sameAssumptions S T = true) (h : HasSatClaim c r S x) : HasSatClaim c r T x := by
+  obtain ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩ := h
+  exact ⟨p, hp, ⟨e, he, hk, hc.congr hST⟩, hpre⟩
+
+/-- **ある前提の集合の矛盾の証明が依頼の証拠のどこかで有効と判定されているなら、仕様のある命題に、
+判定「前提が矛盾」の証拠がある。** その命題の検査は形式化された意味論の中で行える。したがって、
+その命題は「証明済み」にならず、検証は成立しない。
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `S` — 前提の集合。例: A1
+* `q` — 矛盾の証明を添えた証拠が出された、仕様の命題。例: 要件 REQ-SALES-02 の事後条件 -/
+theorem hasSatClaim_contradictory_invalid (c : Checkers) (r : Request) (S : AssumptionSet)
+    (h : HasSatClaim c r S .contradictory) :
+    ∃ q ∈ r.spec.propositions, propositionPrecheck c r q = none ∧
+      HasVerdict c r q .invalidAssumptions := by
+  obtain ⟨q, hq, ⟨e, he, hk, hc⟩, hpre⟩ := h
+  exact ⟨q, hq, hpre, e, he, hk, carriesSat_contradictory_invalid c r q e S hc⟩
+
+/-- The checkers contradict each other about the satisfiability of an assumption set
+(owner decision 2026-12-12, fifth directive): for the **same** assumption set, a
+satisfiability witness and a proof of contradiction were both judged valid — whichever of
+the two satisfiability artifacts of a piece of evidence carries them (about the stated set
+or about the used set), and whichever proposition's evidence carries them. Only artifacts
+that come with a proof that passes the checks and uses only stated assumptions are counted,
+so the set lies within the stated assumptions of the propositions concerned
+(`carriesSat_within`); what comes with a proof using an unstated assumption is not counted
+(`unstated_carries_nothing`). With sound checkers this cannot happen
+(`satConflict_unsound`): it is a technical anomaly of the verification mechanism, not a
+result about a requirement.
+
+意味: 依頼の全体について、前提の充足可能性に関する検査器の答えどうしが矛盾していること。ある
+前提の集合 `S` について、充足可能性の証人が有効と判定された証拠と、矛盾の証明が有効と判定された
+証拠の両方が、依頼の証拠の中にある。証人と矛盾の証明が、証拠のどちらの成果物（明示された前提に
+ついてのもの、証明が使った前提についてのもの）として出されたか、どの命題の証拠に添えられたかは
+問わない。同じ集合とは、並び順と重複を除いて同じ前提の識別からなることである。数えるのは、今回
+生成した証明目標について証明検査と監査を通り、明示された前提だけを使う証明に添えられ、その命題の
+検査が形式化された意味論の中で行えるものだけである。したがって、数えられる集合は、明示された前提の
+範囲内のもの（命題に明示された集合、または明示された前提だけを使う証明が使った集合）だけである
+（`carriesSat_within`）。仕様に無い前提を使う証明に添えられた証人や矛盾の証明は、その証明が使った
+集合についてのものも、命題に明示された集合についてのものも、数えない（`unstated_carries_nothing`）:
+そのような証明は要件の証明としては退けられるものであり、それに添えられたものが、ほかの正しい証明を
+食い違いにすることは無い。検査器が健全ならこれは起こらない。矛盾の証明だけが有効で、同じ集合に
+ついての有効な証人がどこにも無い場合は、これには当たらない。ある集合の証人と、その真部分集合の
+矛盾の証明が並ぶ場合も、同じ集合ではないので、これには当たらない。
+
+例: 命題 P1 と P2 の明示された前提がどちらも A1 で、P1 の証明に A1 を満たす実例が、P2 の証明に A1 の
+矛盾の証明が添えられ、検査器が両方を有効と判定した。 -/
+def SatConflict (c : Checkers) (r : Request) : Prop :=
+  ∃ S, HasSatClaim c r S .witnessed ∧ HasSatClaim c r S .contradictory
+
+/-- **同じ前提の集合について、充足可能性の証人と矛盾の証明の両方が有効と判定されたなら、検査器の
+一式は、どの翻訳に対しても健全ではない。** 前提をすべて満たす入力が在ることと無いことは、前提の
+並び順や重複に依らないので、集合として同じ並びについての二つの判定は両立しない。
+
+変数:
+* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼 -/
+theorem satConflict_unsound (E : Elab) (c : Checkers) (r : Request)
+    (h : SatConflict c r) : ¬ CheckersSound E c := by
+  obtain ⟨S, ⟨p, _, ⟨e, _, _, hw⟩, _⟩, ⟨q, _, ⟨e', _, _, hr⟩, _⟩⟩ := h
+  intro hc
+  obtain ⟨T, d, hT, hd⟩ := (carriesSat_checked c r p e S).1 hw
+  obtain ⟨T', d', hT', hd'⟩ := (carriesSat_checked c r q e' S).2 hr
+  exact hc.satRefutation _ _ hd'
+    ((satDenote_congr E (sameAssumptions_trans hT (sameAssumptions_symm hT'))).1
+      (hc.satWitness _ _ hd))
+
+/-- The evidence of proposition `p` takes part in a contradiction of the checkers about the
+satisfiability of an assumption set: a piece of evidence presented for `p` carries a valid
+witness (or a valid proof of contradiction) for a set, and for the same set the opposite
+answer was judged valid somewhere in the evidence of the request — for `p` itself or for
+another proposition.
+
+The rows marked are those whose own evidence takes part. A row whose result is "proved"
+always carries a valid witness for its stated set, so it is marked whenever a contradiction
+of that set was judged valid anywhere (`hasSatConflict_of_proved`): no proposition is shown
+as proved under an assumption set the same checkers judged contradictory. A row that merely
+states the same set, without evidence that carries an answer about it, is not marked: its
+result does not rest on either answer; the run still ends as a processing failure
+(`satConflict_iff`).
+
+意味: 命題 `p` の証拠が、前提の充足可能性についての検査器の答えの食い違いに加わっていること。
+`p` の検査が形式化された意味論の中で行え、`p` に出された証拠が、ある前提の集合（`p` に明示された
+前提の集合か、その証拠の証明が使った前提の集合）について有効な証人を持ち、同じ集合についての矛盾の
+証明が依頼の証拠のどこかで有効と判定されている。または、`p` の証拠が有効な矛盾の証明を持ち、同じ
+集合についての証人がどこかで有効と判定されている。相手の証拠は、`p` 自身の証拠でも、ほかの命題の
+証拠でもよい。どちらの側も、検査と監査を通り明示された前提だけを使う証明に添えられたものだけを
+数える。
+
+印が付くのは、自分の証拠が食い違いに加わっている命題である。結果が「証明済み」になりうる命題は、
+明示された前提の集合についての有効な証人を必ず持つので、その集合の矛盾の証明がどこかで有効と判定
+されていれば必ず印が付く（`hasSatConflict_of_proved`）: 同じ検査器が矛盾と判定した前提の集合の
+もとで「証明済み」と示される命題は無い。同じ前提の集合を明示しているだけで、その集合についての
+答えを持つ証拠が自分に無い命題には、印は付かない（その結果はどちらの答えにも依っていない）。その
+場合も、検証の全体は処理エラーで終わる（`satConflict_iff`）。
+
+例: 命題 P1 と P2 の明示された前提がどちらも A1 で、P1 の証明に A1 を満たす実例が、P2 の証明に A1 の
+矛盾の証明が添えられ、どちらも有効と判定された。P1 にも P2 にも成り立つ。 -/
+def HasSatConflict (c : Checkers) (r : Request) (p : PropSpec) : Prop :=
+  (∃ e ∈ r.evidence, e.key = p.key ∧ ∃ S ∈ [r.spec.statedFor p, e.artifact.used],
+    (CarriesSat c r p e S .witnessed ∧ HasSatClaim c r S .contradictory) ∨
+      (CarriesSat c r p e S .contradictory ∧ HasSatClaim c r S .witnessed)) ∧
+    propositionPrecheck c r p = none
+
+instance (c : Checkers) (r : Request) (p : PropSpec) : Decidable (HasSatConflict c r p) :=
+  inferInstanceAs (Decidable
+    ((∃ e ∈ r.evidence, e.key = p.key ∧ ∃ S ∈ [r.spec.statedFor p, e.artifact.used],
+      (CarriesSat c r p e S .witnessed ∧ HasSatClaim c r S .contradictory) ∨
+        (CarriesSat c r p e S .contradictory ∧ HasSatClaim c r S .witnessed)) ∧
+      propositionPrecheck c r p = none))
+
+/-- 変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その命題についての証拠。例: 充足可能性の証人を添えた証明
+* `S` — 前提の集合。例: A1・A2
+* `x` — 充足可能性の検査結果（「確認済み」か「矛盾」）。例: 「確認済み」 -/
+theorem carriesSat_own_set {c : Checkers} {r : Request} {p : PropSpec} {e : ProofEvidence}
+    {S : AssumptionSet} {x : SatResult} (h : CarriesSat c r p e S x) :
+    ∃ T ∈ [r.spec.statedFor p, e.artifact.used], sameAssumptions T S = true ∧
+      CarriesSat c r p e T x := by
+  rcases h with ⟨hs, hx⟩ | ⟨hs, hx⟩
+  · exact ⟨_, by simp, hs, Or.inl ⟨sameAssumptions_refl _, hx⟩⟩
+  · exact ⟨_, by simp, hs, Or.inr ⟨sameAssumptions_refl _, hx⟩⟩
+
+/-- **命題の証拠が、ある前提の集合についての有効な証人（または有効な矛盾の証明）を持ち、同じ集合に
+ついての逆の答えが依頼の証拠のどこかで有効と判定されているなら、その命題の証拠は食い違いに加わって
+いる。**
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その命題についての証拠。例: 充足可能性の証人を添えた証明
+* `S` — 前提の集合。例: A1・A2 -/
+theorem hasSatConflict_intro (c : Checkers) (r : Request) (p : PropSpec)
+    (hpre : propositionPrecheck c r p = none) (e : ProofEvidence) (he : e ∈ r.evidence)
+    (hk : e.key = p.key) (S : AssumptionSet)
+    (h : (CarriesSat c r p e S .witnessed ∧ HasSatClaim c r S .contradictory) ∨
+      (CarriesSat c r p e S .contradictory ∧ HasSatClaim c r S .witnessed)) :
+    HasSatConflict c r p := by
+  rcases h with ⟨hc, hcl⟩ | ⟨hc, hcl⟩
+  · obtain ⟨T, hT, hTS, hcT⟩ := carriesSat_own_set hc
+    exact ⟨⟨e, he, hk, T, hT, Or.inl ⟨hcT, hcl.congr (sameAssumptions_symm hTS)⟩⟩, hpre⟩
+  · obtain ⟨T, hT, hTS, hcT⟩ := carriesSat_own_set hc
+    exact ⟨⟨e, he, hk, T, hT, Or.inr ⟨hcT, hcl.congr (sameAssumptions_symm hTS)⟩⟩, hpre⟩
+
+/-- **依頼の全体に前提の充足可能性についての食い違いがあるのは、仕様のある命題の証拠がその食い違いに
+加わっているとき、かつそのときに限る。** 証人を持つ証拠の命題と、矛盾の証明を持つ証拠の命題の
+どちらにも成り立つ。
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 証拠が食い違いに加わっている、仕様の命題。例: 要件 REQ-SALES-01 の事後条件 -/
+theorem satConflict_iff (c : Checkers) (r : Request) :
+    SatConflict c r ↔ ∃ p ∈ r.spec.propositions, HasSatConflict c r p := by
+  constructor
+  · rintro ⟨S, ⟨p, hp, ⟨e, he, hk, hw⟩, hpre⟩, hr⟩
+    exact ⟨p, hp, hasSatConflict_intro c r p hpre e he hk S (Or.inl ⟨hw, hr⟩)⟩
+  · rintro ⟨p, hp, ⟨e, he, hk, S, _, h⟩, hpre⟩
+    rcases h with ⟨hc, hcl⟩ | ⟨hc, hcl⟩
+    · exact ⟨S, ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩, hcl⟩
+    · exact ⟨S, hcl, ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩⟩
+
+/-- **証拠が食い違いに加わっている命題があるなら、検査器の一式は、どの翻訳に対しても健全ではない。**
+
+変数:
+* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 証拠が食い違いに加わっている命題。例: 要件 REQ-SALES-01 の事後条件 -/
+theorem hasSatConflict_unsound (E : Elab) (c : Checkers) (r : Request) (p : PropSpec)
+    (h : HasSatConflict c r p) : ¬ CheckersSound E c := by
+  obtain ⟨⟨e, _, _, S, _, h⟩, _⟩ := h
+  intro hc
+  rcases h with ⟨hw, ⟨q, _, ⟨e', _, _, hr⟩, _⟩⟩ | ⟨hr, ⟨q, _, ⟨e', _, _, hw⟩, _⟩⟩
+  · obtain ⟨T, d, hT, hd⟩ := (carriesSat_checked c r p e S).1 hw
+    obtain ⟨T', d', hT', hd'⟩ := (carriesSat_checked c r q e' S).2 hr
+    exact hc.satRefutation _ _ hd'
+      ((satDenote_congr E (sameAssumptions_trans hT (sameAssumptions_symm hT'))).1
+        (hc.satWitness _ _ hd))
+  · obtain ⟨T, d, hT, hd⟩ := (carriesSat_checked c r q e' S).1 hw
+    obtain ⟨T', d', hT', hd'⟩ := (carriesSat_checked c r p e S).2 hr
+    exact hc.satRefutation _ _ hd'
+      ((satDenote_congr E (sameAssumptions_trans hT (sameAssumptions_symm hT'))).1
+        (hc.satWitness _ _ hd))
+
+/-- **判定「証明済み」の証拠がある命題は、その命題に明示された前提の集合の矛盾の証明が依頼の証拠の
+どこかで有効と判定されていれば、食い違いに加わっている**（その命題の検査が形式化された意味論の中で
+行えるとき）。判定「証明済み」は、明示された前提の充足可能性の証人が有効と判定されたことを含むから
+である。矛盾の証明は、同じ命題の証拠に添えられていても、同じ前提の集合を持つほかの命題の証拠に
+添えられていてもよい。
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件 -/
+theorem hasSatConflict_of_proved (c : Checkers) (r : Request) (p : PropSpec)
+    (hpre : propositionPrecheck c r p = none) (h₁ : HasVerdict c r p .proved)
+    (h₂ : HasSatClaim c r (r.spec.statedFor p) .contradictory) : HasSatConflict c r p := by
+  obtain ⟨e, he, hk, hv⟩ := h₁
+  exact hasSatConflict_intro c r p hpre e he hk _
+    (Or.inl ⟨Or.inl ⟨sameAssumptions_refl _, classify_proved_statedSat _ hv⟩, h₂⟩)
+
+/-- 意味: 命題 `p` について、検証の仕組みに技術的な異常があること。次のどちらかである。(1) 証拠の
+矛盾（`HasConflict`）: 検査と監査を通り明示された前提だけを使う証明と、確認済みの反例の両方が
+ある。(2) 前提の充足可能性についての食い違い（`HasSatConflict`）: この命題の証拠が、ある前提の
+集合についての有効な証人か有効な矛盾の証明を持ち、同じ集合についての逆の答えも、依頼の証拠の
+どこかで（ほかの命題の証拠でもよい）有効と判定されている。どちらも、その命題の検査が形式化された
+意味論の中で行えるときに限る。検査器が健全なら起こらない（`hasAnomaly_unsound`）。異常のある
+検証は、処理エラー（終了コード 5）で終わる。
+
+例: 要件 REQ-SALES-01 の事後条件に、検査を通った証明と確認済みの反例が一件ずつ出されている。 -/
+def HasAnomaly (c : Checkers) (r : Request) (p : PropSpec) : Prop :=
+  HasConflict c r p ∨ HasSatConflict c r p
+
+instance (c : Checkers) (r : Request) (p : PropSpec) : Decidable (HasAnomaly c r p) :=
+  inferInstanceAs (Decidable (HasConflict c r p ∨ HasSatConflict c r p))
+
+/-- **技術的な異常は、検査器が健全でないことを意味する。** 証拠の矛盾でも、前提の充足可能性に
+ついての食い違いでも、検査器の一式は、どの翻訳に対しても健全ではない。
+
+変数:
+* `E` — 信頼される翻訳。例: 要件の文の識別子を条件に対応づける翻訳
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 異常のある命題。例: 要件 REQ-SALES-01 の事後条件 -/
+theorem hasAnomaly_unsound (E : Elab) (c : Checkers) (r : Request) (p : PropSpec)
+    (h : HasAnomaly c r p) : ¬ CheckersSound E c :=
+  h.elim (hasConflict_unsound E c r p) (hasSatConflict_unsound E c r p)
+
+/-- **異常は、その命題の検査が形式化された意味論の中で行えるときにだけある。** 実装の版が検査
+済みで対応範囲内になく、または命題の文が対象テーブルに合わなければ、どの証拠も有効と数えないので、
+異常も無い（対応範囲外の設定のもとでの証明と反例、証人と矛盾の証明は、対応範囲外として終わる）。
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対応していない SQL の方言を指定した実装の版についての依頼
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件 -/
+theorem hasAnomaly_precheck (c : Checkers) (r : Request) (p : PropSpec)
+    (h : HasAnomaly c r p) : propositionPrecheck c r p = none :=
+  h.elim (·.1) (·.2)
+
 /-! ### The requirement verification -/
 
-/-- 意味: 仕様の命題のすべてについて、その命題の証拠の中に「証明済み」のものがあり、「反証済み」や「前提が矛盾」のものが無いことを計算する。
+/-- 意味: 仕様の命題のすべてについて、その命題の証拠の中に「証明済み」のものがあり、「反証済み」や「前提が矛盾」のものが無いことを計算する。これが成り立てば、前提の充足可能性についての検査器の答えの食い違い（`SatConflict`）も無い: 数えられる矛盾の証明を持つ証拠の判定は「前提が矛盾」だからである（`obligations_no_satConflict`）。
 
 例: 仕様の命題 5 件のうち 1 件の証拠が時間切れだけなら false。 -/
 def obligationsOk (c : Checkers) (r : Request) : Bool :=
@@ -1096,11 +1854,37 @@ structure VerifyValid (c : Checkers) (r : Request) : Prop where
 
   意味: 依存閉包の全ノードが解決でき、更新方式に意味が定められており、変換でき、型が合っている。 -/
   support : closureStatus c r.impl.version = .supported
-  /-- 意味: どの命題の文も対象テーブルとその列の型に合い、明示された前提がすべて定義されている。 -/
+  /-- 意味: どの命題の文も対象テーブルとその列の型に合い、明示された前提がすべて定義されており、
+  明示された前提が宣言したテーブルがすべて検証対象の正当な入力である。 -/
   types : TypesValid c r
-  /-- 意味: 仕様のどの命題にも、証明済みの証拠があり、反証済みや前提が矛盾の証拠が無い。 -/
+  /-- 意味: 仕様のどの命題にも、証明済みの証拠があり、反証済みや前提が矛盾の証拠が無い。この
+  項目が成り立てば、検証の仕組みの技術的な異常は無い: 検査を通った証明と確認済みの反例が並ぶ
+  ことも、同じ前提の集合について充足可能性の証人と矛盾の証明の両方が有効と判定されていることも
+  無い（`obligations_no_satConflict`。数えられる矛盾の証明を持つ証拠の判定は「前提が矛盾」
+  だからである）。 -/
   obligations : ∀ p ∈ r.spec.propositions,
     ProvedNoConflict r.evidence (fun e => e.key == p.key) (evidenceVerdict c r.spec r.impl.version p)
+
+/-- **仕様のどの命題にも証明済みの証拠があり、反証済みや前提が矛盾の証拠が無いなら、前提の充足
+可能性についての検査器の答えの食い違いは無い。** 食い違いに数えられる矛盾の証明は、検査と監査を
+通り明示された前提だけを使う証明に添えられたものだけであり、そのような証拠の判定は「前提が矛盾」
+になる（`carriesSat_contradictory_invalid`）。したがって、検証が成立する条件に、食い違いが無いことを
+別に加える必要は無い。
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 仕様の命題の任意の一つ。例: 要件 REQ-SALES-01 の事後条件 -/
+theorem obligations_no_satConflict (c : Checkers) (r : Request)
+    (h : ∀ p ∈ r.spec.propositions,
+      ProvedNoConflict r.evidence (fun e => e.key == p.key)
+        (evidenceVerdict c r.spec r.impl.version p)) :
+    ¬ SatConflict c r ∧ ∀ p ∈ r.spec.propositions, ¬ HasSatConflict c r p := by
+  have hns : ¬ SatConflict c r := by
+    rintro ⟨S, _, hcn⟩
+    obtain ⟨q, hq, _, e, he, hk, hv⟩ := hasSatClaim_contradictory_invalid c r S hcn
+    exact ((h q hq).2 e he (by simpa using hk)).2 hv
+  exact ⟨hns, fun p hp hc => hns ((satConflict_iff c r).2 ⟨p, hp, hc⟩)⟩
 
 /-- Sound and complete: the reference definition accepts exactly the valid requests.
 
@@ -1307,8 +2091,8 @@ theorem verify_semantic_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c)
   exact proved_semantics E c hc hpr
 
 /-- The verified version's compiled graph was read, its closure checked (closed, with
-nothing added, acyclic) and bound to the identity; its configuration states the supported
-semantics with atomic writes, the supported SQL dialect and the supported engine; every
+nothing added, acyclic) and bound to the identity; the identity carries the semantics
+digest of the running tool; its configuration states atomic writes, the supported SQL dialect and the supported engine; every
 node is a `table`, a `view` or an `incremental` table.
 
 変数:
@@ -1316,7 +2100,7 @@ node is a `table`, a `view` or an `incremental` table.
 * `g` — 任意の検証の判定（検証の依頼を受け入れるかどうかを決める関数）。例: 製品が実装する要件検証 `verify c`
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `gr` — 実装の版のコンパイル済み成果物から読んだ依存グラフ。例: stg_orders、int_sales、sales_daily とその依存関係
-* `cfg` — 実装の版の実行設定。例: 意味論の版が flowtract-sem-0.6、書込みが不可分、方言が googlesql、エンジンが bigquery という設定
+* `cfg` — 実装の版の実行設定。例: 書込みが不可分、方言が googlesql、エンジンが bigquery という設定
 * `n` — 対象テーブルから依存をたどって到達するノード（閉包が閉じていることを述べる部分）。例: sales_daily が参照する stg_orders
 * `n#2` — 依頼の閉包の並びに含まれるノード（対象テーブルから依存をたどって到達できることを述べる部分）。例: int_sales
 * `n#3` — 対象テーブルから依存をたどって到達するノード（循環が無いことを述べる部分）。例: sales_daily が参照する stg_orders
@@ -1328,10 +2112,10 @@ theorem verify_version_sound (c : Checkers) (g : Request → Bool) (hg : VerifyS
       (∀ n, Dependency.Reach gr r.spec.target n → n ∈ r.closureOrder ∨ n ∈ gr.sources) ∧
       (∀ n ∈ r.closureOrder, Dependency.Reach gr r.spec.target n) ∧
       (∀ n, Dependency.Reach gr r.spec.target n → ¬ Dependency.Path gr n n) ∧
-      r.impl.semanticsVersion = supportedSemantics ∧ cfg.atomicWrites = true ∧
+      r.impl.semanticsDigest = c.semantics ∧ cfg.atomicWrites = true ∧
       cfg.dialect = supportedDialect ∧ cfg.engine = supportedEngine ∧
       ∀ n ∈ r.closureOrder, supportedKind gr n = true := by
-  obtain ⟨gr, cfg, hgr, hcfg, hck, hid, _, hsv, hat, hdi, hen, hk, _⟩ := (hg r h).version
+  obtain ⟨gr, cfg, hgr, hcfg, hck, hid, hsv, hat, hdi, hen, hk, _⟩ := (hg r h).version
   exact ⟨gr, cfg, hgr, hcfg, hid, Dependency.checkClosure_closed gr _ _ hck,
     Dependency.checkClosure_reachable gr _ _ hck,
     Dependency.checkClosure_acyclic gr _ _ hck, hsv, hat, hdi, hen, hk⟩
@@ -1398,7 +2182,7 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
               (inc.query.source ∈ gr.sources ∨
                 (inc.query.source ∈ r.closureOrder ∧
                   r.closureOrder.idxOf inc.query.source < r.closureOrder.idxOf np.1)))) := by
-  obtain ⟨gr, _, hgr, _, hck, hid, _, _, _, _, _, _, hreads⟩ := (hg r h).version
+  obtain ⟨gr, _, hgr, _, hck, hid, _, _, _, _, _, hreads⟩ := (hg r h).version
   obtain ⟨ns, _, _, hns, _, _, _⟩ :=
     (closureStatus_supported_iff c r.impl.version).1 (hg r h).support
   refine ⟨gr, ns, hgr, hns, fun np hnp => ?_⟩
@@ -1494,8 +2278,8 @@ theorem mapM_names {α β : Type} (f : α → Option β) (ka : α → String) (k
 /-- **検証が成立したなら、証明目標が述べる対象テーブルの更新前の状態は、対象のノードの意味が
 使う更新前の状態と同じものである。** ここで言う解決済みのノードの並びは、検査器が解決したもの
 （`c.resolve`）である。証明目標の意味論が使う並び（読み取りの側の解決）と同じになるのは、検査器が
-健全である（`CheckersSound.resolve`）ときで、この命題はそれを仮定に置いていない。 証明目標が対象とする意味論を作る解決済みのノードの並びは、
-名前が依頼の閉包の並びと同じで、重複が無く、対象テーブルのノードを含む。その並びのパイプライン
+健全である（`CheckersSound.resolve`）ときで、この命題はそれを仮定に置いていない。検査器が解決した
+その並びは、名前が依頼の閉包の並びと同じで、重複が無く、対象テーブルのノードを含む。その並びのパイプライン
 全体の意味（ノードの意味が何であっても）が、対象テーブルの成功した結果を許すなら、対象のノードが
 その結果を許すデータベースがあり、そのデータベースの対象テーブルは、入力のデータベースの対象
 テーブルである。したがって、要件の文が入力のデータベースの対象テーブルとして述べる更新前の
@@ -1576,6 +2360,123 @@ theorem success_goal_covers_every_prestate (E : Elab) (s : SpecIdentity) (v : Ve
     rw [withPre_self] at this
     exact this ha
 
+/-! ### What an established verification says about the stated assumptions -/
+
+/-- 変数:
+* `s` — 仕様。例: sales_daily の仕様
+* `p` — 仕様の命題。例: 要件 REQ-SALES-01 の事後条件
+* `a` — その命題に明示された前提。例: 前提 A1 -/
+theorem statedFor_sub_all (s : SpecIdentity) (p : PropSpec) (hp : p ∈ s.propositions) :
+    ∀ a ∈ s.statedFor p, a ∈ s.allAssumptions := by
+  intro a ha
+  rcases List.mem_append.1 ha with h | h
+  · exact List.mem_append_left _ h
+  · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨p, hp, h⟩)
+
+/-- **検証が成立したなら、仕様が明示したどの前提も、検証対象の正当な入力だけを対象に宣言して
+いる。** 前提が宣言したテーブル（内容を読むテーブルと、存在しないと述べるテーブル）のそれぞれは、
+次のどちらかである。(1) 宣言されたソース（通常の入力テーブル）で、対象テーブルから依存をたどって
+到達でき、閉包のあるノードがそれを依存先として宣言し、そのノードのコンパイル済み SQL の中に、
+それを指す参照がある。(2) 閉包のノードで、種別が増分更新である（その名前は、入力データベースでは、
+そのノードのテーブルの更新前の状態を指す）。閉包が読まないテーブル、上流のノードが計算する
+テーブル、どこにも無い名前を宣言した前提を持つ仕様の検証は、成立しない。
+
+ここで言う SQL の中の参照は、コンパイル成果物から読み取った依存グラフに記録された参照である。
+前提の条件が業務上正しいこと、SQL が読む入力のすべてに前提があること、列ごとの対応、前提の条件が
+宣言したテーブルを実際に使っていることは、ここでは述べない。
+
+変数:
+* `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
+* `g` — 任意の検証の判定（検証の依頼を受け入れるかどうかを決める関数）。例: 製品が実装する要件検証 `verify c`
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `gr` — 実装の版のコンパイル済み成果物から読んだ依存グラフ。例: stg_orders、sales_daily とその依存関係
+* `a` — 仕様が明示した前提。例: 前提 A1
+* `d` — その前提の定義。例: `raw.orders` を宣言した定義
+* `t` — その前提が宣言したテーブルの名前。例: `raw.orders`
+* `n` — そのテーブルを依存先として宣言している閉包のノードの名前。例: stg_orders
+* `node` — 依存グラフの中でその名前を持つノード。例: 依存先が `raw.orders` であるノード stg_orders
+* `ref` — そのノードの SQL の中の参照で、そのテーブルを指すもの。例: `raw.orders` -/
+theorem verify_assumptions_scoped (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
+    (r : Request) (h : g r = true) :
+    ∃ gr, c.graph r.impl.compiledArtifact = some gr ∧
+      ∀ a ∈ r.spec.allAssumptions, ∃ d, c.lib.assume a = some d ∧
+        ∀ t ∈ d.declared,
+          (t ∈ gr.sources ∧ Dependency.Reach gr r.spec.target t ∧
+            ∃ n ∈ r.closureOrder, ∃ node, gr.find? n = some node ∧ t ∈ node.declaredDeps ∧
+              ∃ ref ∈ node.allRefs, gr.resolve ref = some t) ∨
+          (t ∈ r.closureOrder ∧ ∃ node, gr.find? t = some node ∧ node.kind = .incremental) := by
+  obtain ⟨gr, _, hgr, _, hck, _⟩ := (hg r h).version
+  obtain ⟨g', hg', hsc⟩ := (hg r h).types.2.2
+  rw [hgr] at hg'
+  cases hg'
+  have F := Dependency.checkClosure_facts gr _ _ hck
+  refine ⟨gr, hgr, fun a ha => ?_⟩
+  obtain ⟨d, hd, hall⟩ := hsc a ha
+  refine ⟨d, hd, fun t ht => ?_⟩
+  rcases hall t ht with ⟨hs, n, hn, node, hf, hdep⟩ | h2
+  · obtain ⟨node', hf', _, _, _, hdeps⟩ := F.inS n hn
+    rw [hf] at hf'
+    cases hf'
+    exact Or.inl ⟨hs, .step (Dependency.checkClosure_reachable gr _ _ hck n hn) ⟨node, hf, hdep⟩,
+      n, hn, node, hf, hdep, (hdeps t hdep).2⟩
+  · exact Or.inr h2
+
+/-- **検証対象の正当な入力でないテーブルを宣言した前提を持つ仕様の検証は、成立しない。**
+
+変数:
+* `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
+* `g` — 任意の検証の判定（検証の依頼を受け入れるかどうかを決める関数）。例: 製品が実装する要件検証 `verify c`
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `gr` — 実装の版のコンパイル済み成果物から読んだ依存グラフ。例: stg_orders、sales_daily とその依存関係
+* `a` — 仕様が明示した前提。例: 前提 A3
+* `d` — その前提の定義。例: `raw.customers` を宣言した定義
+* `t` — その前提が宣言したテーブルで、正当な入力でないもの。例: 閉包が読まない `raw.customers` -/
+theorem assumption_outside_inputs_rejected (c : Checkers) (g : Request → Bool)
+    (hg : VerifySound c g) (r : Request) (gr : Dependency.Graph)
+    (hgr : c.graph r.impl.compiledArtifact = some gr) (a : String × Digest)
+    (ha : a ∈ r.spec.allAssumptions) (d : AssumptionDef) (hd : c.lib.assume a = some d)
+    (t : String) (ht : t ∈ d.declared) (hbad : ¬ LegitimateInput gr r.closureOrder t) :
+    g r ≠ true := by
+  intro hp
+  obtain ⟨g', hg', hsc⟩ := (hg r hp).types.2.2
+  have hgr' : c.graph r.impl.version.compiledArtifact = some gr := hgr
+  rw [hgr'] at hg'
+  cases hg'
+  obtain ⟨d', hd', hall⟩ := hsc a ha
+  rw [hd] at hd'
+  cases hd'
+  exact hbad (hall t ht)
+
+/-- **検証が成立したなら、証明目標が入力に課す条件は、検証対象の正当な入力の内容だけで決まる。**
+検査器が健全なとき: 仕様のどの命題についても、二つの入力データベースで、正当な入力（閉包が読む
+ソースと、閉包の増分更新のノードの更新前の状態）の状態がすべて同じなら、その命題に明示された
+前提は、一方で満たされるとき、かつそのときに限り、他方でも満たされる。それ以外のテーブル（閉包が
+読まないテーブル、table・view のノードの名前の下にある値）の内容がどう違っていても変わらない。
+
+変数:
+* `E` — 信頼される翻訳（コンパイル済み SQL と要件ライブラリが表す意味）。例: 前提の識別子を条件に対応づける翻訳
+* `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
+* `g` — 任意の検証の判定（検証の依頼を受け入れるかどうかを決める関数）。例: 製品が実装する要件検証 `verify c`
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `gr` — 実装の版のコンパイル済み成果物から読んだ依存グラフ。例: stg_orders、sales_daily とその依存関係
+* `p` — 仕様の命題。例: 要件 REQ-SALES-01 の事後条件
+* `db` — 一方の入力データベース。例: `raw.orders` に 3 行、`raw.customers` に 2 行
+* `db'` — もう一方の入力データベース。例: `raw.orders` は同じ 3 行、`raw.customers` は 0 行
+* `t` — 正当な入力であるテーブルの名前。例: `raw.orders` -/
+theorem verify_assumptions_inputs_only (E : Elab) (c : Checkers) (hc : CheckersSound E c)
+    (g : Request → Bool) (hg : VerifySound c g) (r : Request) (h : g r = true) :
+    ∃ gr, c.graph r.impl.compiledArtifact = some gr ∧
+      ∀ p ∈ r.spec.propositions, ∀ db db' : Database,
+        (∀ t, LegitimateInput gr r.closureOrder t → db t = db' t) →
+        (asDenote E (r.spec.statedFor p) db ↔ asDenote E (r.spec.statedFor p) db') := by
+  obtain ⟨gr, hgr, hsc⟩ := (hg r h).types.2.2
+  refine ⟨gr, hgr, fun p hp db db' hagree => ?_⟩
+  refine asDenote_congr E _ db db' fun a ha d hd t ht => ?_
+  obtain ⟨d', hd', hall⟩ := hsc a (statedFor_sub_all r.spec p hp a ha)
+  rw [hc.lib, hd] at hd'
+  cases hd'
+  exact hagree t (hall t ht)
+
 /-! ### Rejection theorems (hold for every sound verification) -/
 
 /-- **命題が 1 つも無い仕様の検証は、成立しない。**
@@ -1601,14 +2502,19 @@ theorem unsupported_kind_rejected (c : Checkers) (g : Request → Bool) (hg : Ve
     (r : Request) (gr : Dependency.Graph) (hgr : c.graph r.impl.compiledArtifact = some gr)
     (n : String) (hn : n ∈ r.closureOrder) (hk : supportedKind gr n = false) : g r ≠ true := by
   intro hp
-  obtain ⟨gr', _, hgr', _, _, _, _, _, _, _, _, hks, _⟩ := (hg r hp).version
+  obtain ⟨gr', _, hgr', _, _, _, _, _, _, _, hks, _⟩ := (hg r hp).version
   simp only [ImplIdentity.version] at hgr'
   rw [hgr] at hgr'
   cases hgr'
   rw [hks n hn] at hk
   cases hk
 
-/-- Non-atomic writes or another semantics version are rejected.
+/-- Non-atomic writes, or an implementation identity that names another semantics digest
+than the one the running tool computed for its own semantics, are rejected.
+
+**書込みが不可分でない実行設定の実装、または、実行中のツールの意味論のダイジェストと違う
+ダイジェストを持つ実装の識別では、検証は成立しない。** ダイジェストは証明目標の一部であり、
+ツールが持たない意味論のもとでの証明目標を、このツールが検査して成立とすることはない。
 
 変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
@@ -1617,10 +2523,10 @@ theorem unsupported_kind_rejected (c : Checkers) (g : Request → Bool) (hg : Ve
 * `cfg` — 実装の版の実行設定。例: 書込みが不可分でない設定 -/
 theorem unsupported_config_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (cfg : ExecConfig) (hcfg : c.config r.impl.configuration = some cfg)
-    (hbad : cfg.atomicWrites = false ∨ r.impl.semanticsVersion ≠ supportedSemantics) :
+    (hbad : cfg.atomicWrites = false ∨ r.impl.semanticsDigest ≠ c.semantics) :
     g r ≠ true := by
   intro hp
-  obtain ⟨_, cfg', _, hcfg', _, _, _, hsv, hat, _⟩ := (hg r hp).version
+  obtain ⟨_, cfg', _, hcfg', _, _, hsv, hat, _⟩ := (hg r hp).version
   simp only [ImplIdentity.version] at hcfg' hsv
   rw [hcfg] at hcfg'
   cases hcfg'
@@ -1642,7 +2548,7 @@ theorem unsupported_environment_rejected (c : Checkers) (g : Request → Bool)
     (hcfg : c.config r.impl.configuration = some cfg)
     (hbad : cfg.dialect ≠ supportedDialect ∨ cfg.engine ≠ supportedEngine) : g r ≠ true := by
   intro hp
-  obtain ⟨_, cfg', _, hcfg', _, _, _, _, _, hdi, hen, _⟩ := (hg r hp).version
+  obtain ⟨_, cfg', _, hcfg', _, _, _, _, hdi, hen, _⟩ := (hg r hp).version
   simp only [ImplIdentity.version] at hcfg'
   rw [hcfg] at hcfg'
   cases hcfg'

@@ -29,7 +29,9 @@ Run directly, without an obligation:
   combination (`Cli.combinationOutcome`), which work on data the Lean side already holds;
 * the display model of the requirement catalog — `Catalog.ofTm`, `Catalog.statementView`,
   `Catalog.catalog`, `Catalog.diff`, `Reach.reach`, `Review.canonicalOf`,
-  `Catalog.display`, `Table.agrees`.
+  `Catalog.display`, `Table.agrees`;
+* the scope of the semantics digest — `SemanticsDigest.closure` (the hash of the closure
+  and the reading of the environment are outside the specification; `TrustBoundary`).
 
 What this does not cover is a trust boundary and is listed in `Flowtract.TrustBoundary`:
 the Lean compiler and runtime that execute the definitions, the serialization of the data

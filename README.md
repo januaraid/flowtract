@@ -151,8 +151,10 @@ The explanatory texts in the catalog are written by the authors of the specifica
 their agreement with the propositions is not checked mechanically.
 
 Requirements and verification results are meant to be read in the same viewer, keeping
-apart: proved, not proved, counterexample, not formalized, assumptions to confirm
-outside, technical failure, and "verification result not provided". Without a
+apart: proved, not proved, counterexample, not formalized, assumptions that need
+confirmation outside (a proof accepted in that run depends on them), assumptions not
+used by the proofs of that run (which does not mean they were shown to hold), technical
+failure, and "verification result not provided". Without a
 verification report the page is the plain requirement catalog, which is the only form
 that exists today (there is no verification engine yet).
 
@@ -216,8 +218,8 @@ development command `flowtract-dev catalog`.
   input is not usable (manifest, compiled modules, output directory, an option this
   version does not have, a project the generator refuses); 5 a failure of the processing
   itself: the generator could not be started, reported a failure of its own processing
-  (its exit code 5: the Lean toolchain or distribution cannot be loaded, the model cannot
-  be written, an internal error after the project was read), ended without an exit code
+  (its exit code 5: the Lean toolchain is not installed or the distribution cannot be
+  loaded, the model cannot be written, an internal error after the project was read), ended without an exit code
   or with a code it does not define, the model it wrote cannot be read or is malformed
   (the model is the generator's own output; malformed catalog data given to `docs-site`
   is input, 3), a worker thread
@@ -227,10 +229,11 @@ development command `flowtract-dev catalog`.
   like an unreadable module of the project and is reported as unusable input (3); an
   error raised while the project's declarations and sources are extracted is reported as
   3 even if its cause is a defect of the generator; a generator that is missing
-  where it is expected is reported as unusable input (3); and a project whose
-  `lean-toolchain` names a toolchain that cannot be used makes the generator fail to
-  locate Lean, which is reported as 5 like a missing Lean installation (read from the
-  code, not confirmed by a run). 1 and 4 belong to operations
+  where it is expected is reported as unusable input (3). A required toolchain that is
+  not installed is a problem of the execution environment and ends with 5 — also when it
+  is the project's `lean-toolchain` that names it (decided behaviour; that this path
+  gives 5 is read from the code and was not exercised by a run, which would make the
+  toolchain manager try a download). 1 and 4 belong to operations
   that are not implemented.
 - No command connects to a database or runs SQL; there is no code for it.
 
@@ -266,14 +269,19 @@ Not implemented:
 - The checks that need a real product (see `docs/requirements.md`, chapter 13).
 
 The specification was restructured after the owner's design decisions of 2026-12-12
-and is under semantic review. Those decisions are about the design; the fidelity of the
+and is under semantic review. The owner's review of the requirement system and the
+basic policy is finished, and the current 31 requirements are the baseline for
+developing the verification engine; that is a decision about the design, not an
+approval of any individual proposition or of the product. The fidelity of the
 individual propositions, the texts in the catalog and the purpose tree are not
 approved and not final. Reviews by AI reviewers independent of the implementer are
 recorded in `docs/requirement-restructuring.md`, chapter 6; such a review is neither a
-mathematical guarantee nor the owner's approval. Of the 193 conditions of the 31
-requirements, 27 have no formal proposition; when each is formalized or inspected, and a
-proposed plan for the verification engine (not started), are in
-`docs/completion-plan.md`.
+mathematical guarantee nor the owner's approval. Of the 204 conditions of the 31
+requirements, 23 have no formal proposition; when each is formalized or inspected, and
+the development plan of the verification engine, are in `docs/completion-plan.md`.
+Of that plan only the first phase has been worked on: prerequisites in the formal
+specification (no product code). Reading Dataform/dbt artifacts and every later phase
+have not been started.
 
 ### Modules of the specification
 
@@ -306,11 +314,11 @@ Exit codes of the contract:
 | Code | Meaning |
 |---|---|
 | 0 | Formal verification established: at least one proposition, every proposition properly proved, input and evidence consistent. Unformalized conditions or assumptions left to confirm outside do not deny it. |
-| 1 | An unproved proposition or a counterexample exists, on usable input inside the supported range and with consistent evidence. A specification with no proposition at all and no evidence also ends here: it is never 0. Stated assumptions shown to be contradictory, without a counterexample, end here too. Evidence in which its author reports a tool failure, a timeout or an unsupported construct of their own search leaves the proposition not proved. |
+| 1 | An unproved proposition or a counterexample exists, on usable input inside the supported range and with consistent evidence. A specification with no proposition at all and no evidence also ends here: it is never 0. Stated assumptions shown to be contradictory end here too, with two exceptions that are 5: a confirmed counterexample together with a proof of the same proposition that passed the proof check and the audit using only stated assumptions; and a valid satisfiability witness and a valid proof of contradiction for the same set of assumptions, each attached to such a checked proof, anywhere in the evidence. Otherwise it is 1: in particular, a contradiction of the stated set attached to a proof that uses an assumption the specification does not state is not counted, so it ends here even when a valid witness for the same set exists, and next to a confirmed counterexample the proposition is refuted (1). A witness for a set next to a contradiction of a strict subset of it, with no witness for that subset, ends here as well. Evidence in which its author reports a tool failure, a timeout or an unsupported construct of their own search leaves the proposition not proved. |
 | 2 | Wrong use of the command line. Nothing was run. |
-| 3 | Input invalid or unusable: artifacts missing, unreadable or inconsistent; evidence made for another specification or tool version; evidence that corresponds to no proposition of the specification (this includes a specification with no proposition that comes with evidence); an inconsistent declaration of an incremental node; a statement that does not fit the target. |
-| 4 | An unsupported feature is involved (execution environment, dependency closure, node kind, function, update method of an incremental node). |
-| 5 | Processing error of Flowtract itself, interruption, a resource limit exceeded, or conflicting evidence: a proof that passed the proof check and the audit using only stated assumptions, and a confirmed counterexample, for the same model, proposition and assumptions. Whether a witness for the satisfiability of the assumptions exists does not change this. Neither is preferred; the proposition and the conflicting evidence are given as diagnostics. |
+| 3 | Input invalid or unusable: artifacts missing, unreadable or inconsistent; evidence made for another specification or tool version; evidence that corresponds to no proposition of the specification (this includes a specification with no proposition that comes with evidence); an inconsistent or incomplete declaration of an incremental node; a statement that does not fit the target; a stated assumption that declares a table which is not a legitimate input of the verification target (a source read in its dependency closure, or the previous state of an incremental node of the closure). |
+| 4 | An unsupported feature is involved (execution environment, dependency closure, node kind, function, update method of an incremental node, a declared feature without a formal meaning, an implementation identity whose semantics digest is not that of the running tool). A proof and a counterexample given under unsupported settings stay here. |
+| 5 | Processing error of Flowtract itself, interruption, a resource limit exceeded, or conflicting evidence: a proof that passed the proof check and the audit using only stated assumptions, and a confirmed counterexample, for the same model, proposition and assumptions. Whether a witness for the satisfiability of the assumptions exists does not change this. The same holds when a satisfiability witness and a proof of contradiction are both judged valid for the same assumption set among the evidence of the request: with evidence of the same proposition or of different propositions, about the stated set or about the set a proof used; the same set means the same assumption identities, whatever the order and repetition. Only witnesses and contradiction proofs attached to a proof that passed the checks and uses only stated assumptions are counted, so only assumption sets within the stated assumptions take part; what is attached to a proof that uses an assumption the specification does not state is not counted. A run that ends with 5 is a technical failure as a whole: no row of its report, "proved" included, is a result to rely on. Neither is preferred; the propositions, the assumption set and the conflicting evidence are given as diagnostics. A required toolchain that is not installed is a problem of the execution environment and also ends here. |
 
 When several apply to a verification that reaches a report, the order is fixed
 (`formal/Flowtract/Report.lean`): conflicting evidence (5) comes first, whatever else is
@@ -320,8 +328,8 @@ is counted only where the proposition can be checked at all (a checked, supporte
 implementation and a fitting statement). A failure of Flowtract's own checking is never
 turned into evidence or into the result of a proposition: it ends with 5. The report
 names the condition that decided the exit class (`Report.exitReason`). Evidence that
-belongs to a proposition but was made for another implementation version or another
-proof goal is not used as a proof or a counterexample of the current one, does not
+belongs to a proposition but was made under another semantics digest, for another
+implementation version or for another proof goal is not used as a proof or a counterexample of the current one, does not
 prevent an established verification when a valid proof exists, and is listed with its
 reason (`Report.unused`).
 

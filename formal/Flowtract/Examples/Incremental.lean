@@ -281,7 +281,8 @@ def aPre : String × Digest := ("PRE-NO-NULL-AMOUNT", "a:pre")
 def libI : ReqLib where
   req := lib₀.req
   assume a :=
-    if a = aPre then some ⟨fun db => ∀ t, db "mart.sales" = some t → ∀ r ∈ t, r ≠ [none]⟩
+    if a = aPre then some { tables := ["mart.sales"],
+                            pred := fun db => ∀ t, db "mart.sales" = some t → ∀ r ∈ t, r ≠ [none] }
     else lib₀.assume a
 
 /-- A database on which every assumption of `libI` holds: `raw.orders` and `mart.sales`
@@ -322,33 +323,36 @@ def world (res : Digest → Option (NodeProgram Query)) (g : Dependency.Graph)
   resolve := res
   lib := libI
   registry := Registry.core
+  semantics := "semantics:example"
   catalog _ := cat₀
   graph d := if d == "art" then some g else none
-  config d := if d == "cfg" then some ⟨supportedSemantics, true, supportedDialect, supportedEngine⟩
+  config d := if d == "cfg" then some ⟨true, supportedDialect, supportedEngine⟩
     else none
   spec d t := if d == sp.specDigest && t == "mart.sales" then some sp else none
 
 theorem libI_assume_dbI (a : String × Digest) (d : AssumptionDef) (h : libI.assume a = some d) :
-    d.pred dbI := by
+    d.holds dbI := by
   simp only [libI] at h
   split at h
   · cases h
+    refine ⟨fun _ hn => (nomatch hn), ?_⟩
     intro t ht r hr
-    have : t = [] := by simpa [dbI] using ht.symm
+    have : t = [] := by simpa [restrictTo, dbI] using ht.symm
     subst this
     cases hr
   · simp only [lib₀] at h
     split at h
     · cases h
+      refine ⟨fun _ hn => (nomatch hn), ?_⟩
       intro t k hk
       simp only [cat₀] at hk
       split at hk
       · rename_i ht
         subst ht
-        exact ⟨[], by simp [dbI], fun _ hr => by cases hr⟩
+        exact ⟨[], by simp [restrictTo, dbI], fun _ hr => by cases hr⟩
       · cases hk
     · split at h
-      · cases h; trivial
+      · cases h; exact ⟨fun _ hn => (nomatch hn), trivial⟩
       · cases h
 
 /-- The checkers of the example world are sound, for every resolver, graph and
@@ -416,8 +420,8 @@ theorem unsupported_method_rejected :
       (reqOf spec₀ [("A1", "a1")])
     rep.established = false ∧ rep.exitClass = .unsupported ∧ rep.exitClass.code = 4 ∧
     rep.closure = .unsupportedUpdate ∧
-    rep.nodes = [⟨"stg.orders", "h0", .supported⟩,
-      ⟨"mart.sales", "h1", .unsupportedUpdate "insert_overwrite"⟩] ∧
+    rep.nodes = [⟨"stg.orders", "h0", .supported, none, []⟩,
+      ⟨"mart.sales", "h1", .unsupportedUpdate "insert_overwrite", none, []⟩] ∧
     rep.obligations.map (fun x => (x.result, x.reasons)) = [(.notProved, [.unsupported])] := by
   decide
 
@@ -456,15 +460,70 @@ def specPre : SpecIdentity :=
   { spec₀ with specDigest := "r4", commonAssumptions := [("A1", "a1"), aPre] }
 
 /-- **The same proof is accepted once the assumption is stated**, and the report lists the
-assumption: the result is "proved under its assumptions". Nothing says that the existing
-table in fact satisfies it: that is to be confirmed outside, or established by proofs
-about the earlier runs (`Pipeline.invariant_after_runs`). -/
+assumption: the result is "proved under its assumptions". The assumption declares
+`mart.sales`, the incremental target itself, so the report classifies it as an assumption
+about the state before the run; the proof that uses it holds only for runs whose earlier
+state satisfies it. Nothing says that the existing table in fact satisfies it: that is to
+be confirmed outside, or established by proofs about the earlier runs
+(`Pipeline.invariant_after_runs`).
+
+The report also tells the use of each stated assumption apart: `A1` and the assumption
+about the state before the run are hypotheses of the goal the accepted proof proves, so
+they need confirmation outside; `A2` is stated but used by no accepted proof. That does not
+deny the establishment, and it does not say that `A2` holds. -/
 theorem stated_prestate_assumption_listed :
     let rep := mkReport (world (resInc .append) gOk specPre) (reqOf specPre [("A1", "a1"), aPre])
     rep.established = true ∧ rep.exitClass = .success ∧
     rep.assumptions = [("A1", "a1"), aPre, ("A2", "a2")] ∧
-    rep.obligations.map (fun x => (x.result, x.assumptions)) =
-      [(.proved, [("A1", "a1"), aPre, ("A2", "a2")])] := by decide
+    rep.obligations.map (fun x => (x.result, x.assumptions, x.used)) =
+      [(.proved, [("A1", "a1"), aPre, ("A2", "a2")],
+        [⟨("A1", "a1"), some .otherInputs⟩, ⟨aPre, some .preState⟩])] ∧
+    rep.assumptionRows =
+      [⟨("A1", "a1"), ["raw.orders"], some .otherInputs, .needsConfirmation⟩,
+       ⟨aPre, ["mart.sales"], some .preState, .needsConfirmation⟩,
+       ⟨("A2", "a2"), [], some .otherInputs, .unused⟩] ∧
+    rep.assumptionsWith .needsConfirmation = [("A1", "a1"), aPre] ∧
+    rep.assumptionsWith .unused = [("A2", "a2")] ∧
+    rep.assumptionsWith .undetermined = [] := by decide
+
+/-- **Without an accepted proof, no assumption is reported as unused.** The same
+specification with a proof the kernel fixture does not accept: the proposition is not
+proved, and the use of every stated assumption is "not determined". -/
+theorem usage_undetermined_without_proof :
+    let r := reqOf specPre [("A1", "a1"), aPre]
+    let rep := mkReport (world (resInc .append) gOk specPre)
+      { r with evidence := r.evidence.map fun e => { e with artifact := .proof "π2" [("A1", "a1"), aPre] } }
+    rep.exitClass = .notEstablished ∧
+    rep.obligations.map (fun x => (x.result, x.used)) = [(.notProved, [])] ∧
+    rep.assumptionsWith .needsConfirmation = [] ∧ rep.assumptionsWith .unused = [] ∧
+    rep.assumptionsWith .undetermined = [("A1", "a1"), aPre, ("A2", "a2")] := by decide
+
+/-- **An assumption about a table that is not an input of the verification target is
+rejected.** The same specification over the pipeline in which `mart.sales` is an ordinary
+table, rebuilt at every run: it has no state before the run, so `mart.sales` is not a
+legitimate input and the assumption that declares it makes the input unusable (exit code
+3). The diagnostic names the assumption and the table. -/
+theorem assumption_outside_inputs_unusable :
+    let c := world res₀ g₀ specPre
+    let r := reqOf specPre [("A1", "a1")]
+    verify c r = false ∧ (mkReport c r).failed = [.types] ∧
+    (mkReport c r).exitClass = .unusableInput ∧
+    assumptionScopeViolations c r = [(aPre, "mart.sales")] := by decide
+
+/-- **An assumption depends only on the tables it declares**, on a concrete case: `A1`
+declares `raw.orders`. A database that also holds an unrelated table with a row satisfies
+`A1` exactly if the database without that table does. -/
+example (extra : Table) :
+    ∀ d, libI.assume ("A1", "a1") = some d →
+      (d.holds (fun t => if t = "raw.customers" then some extra else dbI t) ↔ d.holds dbI) := by
+  intro d _
+  refine d.holds_congr _ _ fun n hn => ?_
+  have hd : d = { tables := ["raw.orders"], pred := Conforms cat₀ } := by
+    simp_all [libI, lib₀, aPre]
+  subst hd
+  have : n = "raw.orders" := by simpa [AssumptionDef.declared] using hn
+  subst this
+  simp
 
 /-- Non-vacuity: in a world of sound checkers the verification of an incremental table is
 established, and the general theorems then say what holds. -/
@@ -475,5 +534,73 @@ theorem incremental_verification_satisfiable :
   ⟨_, _, _, world_sound (resInc .append) gOk spec₀, append_accepted.2.2, "mart.sales",
     ⟨qMart₀, some ⟨keepAll "mart.sales", .append, false⟩⟩, ⟨keepAll "mart.sales", .append, false⟩,
     rfl, rfl, rfl⟩
+
+/-! ## The node at which typing fails, a declared feature without formal meaning, and
+evidence made under another semantics -/
+
+/-- **An ill-typed closure is located.** The merge key 5 is not a column of `mart.sales`
+(the table has one column): the closure is ill typed, the run ends as unsupported (4), and
+the report names the node and the reason. `stg.orders`, before it in the order, carries no
+reason. -/
+theorem ill_typed_located :
+    let rep := mkReport (world (resInc (.mergeByKey [0, 5])) gOk spec₀)
+      (reqOf spec₀ [("A1", "a1")])
+    rep.established = false ∧ rep.exitClass.code = 4 ∧ rep.closure = .illTyped ∧
+    rep.nodes.map (fun x => (x.name, x.typeFault)) =
+      [("stg.orders", none), ("mart.sales", some (.keyOutOfRange 5))] := by
+  decide
+
+open Dependency in
+/-- The graph of the example with a declared feature that has no formal meaning on
+`mart.sales`: extra predicates of the merge. -/
+def gDeclared : Graph :=
+  { gOk with nodes := gOk.nodes.map fun n =>
+      if n.name = "mart.sales" then
+        { n with declaredUnsupported := [("incremental_predicates", "DBT_INTERNAL_DEST.day > '2026-01-01'")] }
+      else n }
+
+/-- **A declared feature without formal meaning is rejected, not dropped.** With the same
+resolved definitions and the same proof that is accepted for the append update
+(`append_accepted`), the verification is not established: the run ends as unsupported (4),
+the proposition is "not proved" with the reason "unsupported", and the row of `mart.sales`
+lists the declared feature. -/
+theorem declared_feature_rejected :
+    let rep := mkReport (world (resInc .append) gDeclared spec₀) (reqOf spec₀ [("A1", "a1")])
+    verify (world (resInc .append) gOk spec₀) (reqOf spec₀ [("A1", "a1")]) = true ∧
+    rep.established = false ∧ rep.exitClass.code = 4 ∧
+    rep.nodes.map (fun x => (x.name, x.declaredUnsupported)) =
+      [("stg.orders", []),
+       ("mart.sales", [("incremental_predicates", "DBT_INTERNAL_DEST.day > '2026-01-01'")])] ∧
+    rep.obligations.map (fun x => (x.result, x.reasons)) = [(.notProved, [.unsupported])] := by
+  decide
+
+/-- The proof of the example, declared for the goal of the same implementation under
+another semantics digest. -/
+def evOtherSemantics : ProofEvidence :=
+  { key := p₁.key, binding := genBinding spec₀ impl₀,
+    goal := genGoal spec₀ { impl₀.version with semanticsDigest := "semantics:another" } p₁
+      [("A1", "a1")],
+    artifact := .proof "π1" [("A1", "a1")], statedSat := .witness "w", usedSat := .witness "w" }
+
+/-- **Evidence made under another semantics does not count.** The kernel fixture would
+accept the proof `π1` for the goal it declares; it is not used, because that goal carries
+another semantics digest than the implementation under verification. Alone it leaves the
+proposition not proved (exit code 1) and is listed as unused with the reason "another
+semantics"; next to the proof for the present goal it changes nothing (exit code 0) and is
+still listed. A request whose implementation identity names a digest the running tool
+does not have ends as unsupported (4). -/
+theorem other_semantics_not_counted :
+    let c := world (resInc .append) gOk spec₀
+    let r := reqOf spec₀ [("A1", "a1")]
+    let alone := mkReport c { r with evidence := [evOtherSemantics] }
+    let both := mkReport c { r with evidence := r.evidence ++ [evOtherSemantics] }
+    c.kernel evOtherSemantics.goal "π1" = true ∧
+    alone.established = false ∧ alone.exitClass.code = 1 ∧
+    alone.unused.map (·.reason) = [.otherSemantics] ∧
+    alone.obligations.map (·.result) = [.notProved] ∧
+    both.established = true ∧ both.exitClass.code = 0 ∧
+    both.unused.map (·.reason) = [.otherSemantics] ∧
+    (mkReport c { r with impl := { r.impl with semanticsDigest := "semantics:another" } }).exitClass.code = 4 := by
+  decide
 
 end Flowtract.Examples.Incremental

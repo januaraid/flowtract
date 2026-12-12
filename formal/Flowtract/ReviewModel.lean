@@ -28,9 +28,13 @@ Theorems:
   stated assumptions and the proposition has no conflicting evidence (`refutation_sound`),
   and every validated counterexample of a proposition without conflicting evidence is
   shown (`refutation_complete`). Where the checkers accepted both a proof and a
-  counterexample of a proposition, its counterexamples are not listed here: they appear
-  in the conflict diagnostics of the report only (`Flowtract.conflict_reported`), so that
-  neither side is shown as if it had prevailed.
+  counterexample of a proposition, or the evidence of a proposition takes part in a witness
+  and a contradiction of the same assumption set (`Flowtract.HasAnomaly`), its
+  counterexamples are not listed here: the
+  conflicting evidence appears in the diagnostics of the report
+  (`Flowtract.conflict_reported`, `Flowtract.assumptionConflict_reported`) and every piece
+  of evidence stays in the row of the proposition, so that no side is shown as if it had
+  prevailed.
 
 **What this file does not establish.** Whether the propositions are the right
 requirement, whether one is missing, and whether a statement says what was intended.
@@ -343,12 +347,12 @@ def refutationOf (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
       r.impl.version.closure⟩ else none
   | _ => none
 
-/-- 意味: 検証の依頼 `r` について表示する反例の一覧。仕様の命題ごとに、依頼に添えられた証拠のうち、検査器が反例として確認したものを集める。ただし、検査を通った証明と確認済みの反例の両方が出されている命題（`HasConflict`）の反例は、ここには並べない。その命題については検査器の答えが矛盾しており、反例の側だけが成り立ったように見せないためである。その反例は、報告書の矛盾の診断に並ぶ。
+/-- 意味: 検証の依頼 `r` について表示する反例の一覧。仕様の命題ごとに、依頼に添えられた証拠のうち、検査器が反例として確認したものを集める。ただし、検証の仕組みに技術的な異常のある命題（`HasAnomaly`: 検査を通った証明と確認済みの反例の両方が出されている、またはその命題の証拠が、同じ前提の集合についての充足可能性の証人と矛盾の証明の食い違いに加わっている。食い違いの相手はほかの命題の証拠でもよい）の反例は、ここには並べない。その命題については検査器の答えが矛盾しており、反例の側だけが成り立ったように見せないためである。その反例は、命題の行の証拠の一覧に判定とともに現れ、証明と反例の矛盾の場合は報告書の矛盾の診断にも並ぶ。
 
 例: `sales_daily` の依頼に添えられた証拠のうち、反例と確認された 1 件。同じ命題に検査を通った証明もあれば、その反例は並ばない。 -/
 def refutations (c : Checkers) (r : Request) : List Refutation :=
   r.spec.propositions.flatMap fun p =>
-    if HasConflict c r p then [] else r.evidence.filterMap (refutationOf c r p)
+    if HasAnomaly c r p then [] else r.evidence.filterMap (refutationOf c r p)
 
 theorem requirementVerdict_refuted {c : Checkers} {r : Request} {p : PropSpec}
     {e : ProofEvidence} (h : requirementVerdict c r p e = .refuted) :
@@ -357,8 +361,10 @@ theorem requirementVerdict_refuted {c : Checkers} {r : Request} {p : PropSpec}
   obtain ⟨hg, heq⟩ := requirementVerdict_decisive c r p e (Or.inr h)
   exact ⟨hg, heq ▸ h⟩
 
-/-- A counterexample is shown only if the checkers validated it and they accepted no proof
-of the same proposition: the generated goal for
+/-- A counterexample is shown only if the checkers validated it and the proposition has no
+technical anomaly (no accepted proof of the same proposition; no evidence of the
+proposition that takes part in an accepted witness together with an accepted contradiction
+of the same assumption set): the generated goal for
 the proposition, under the stated assumptions, is false **in the formal semantics** of
 the verified version — a checked and supported version whose closure has formal
 semantics, with the statement defined and typed for the target, so that the goal is not
@@ -378,11 +384,11 @@ theorem refutation_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c) (r :
       x.closure = r.impl.version.closure ∧
       VersionValid c r.spec.target r.impl.version r.closureOrder ∧
       closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
-      ¬ HasConflict c r p ∧
+      ¬ HasAnomaly c r p ∧
       ¬ (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote E := by
   simp only [refutations, List.mem_flatMap] at hx
   obtain ⟨p, hp, hx⟩ := hx
-  by_cases hcf : HasConflict c r p
+  by_cases hcf : HasAnomaly c r p
   · simp [hcf] at hx
   simp only [hcf, ↓reduceIte, List.mem_filterMap] at hx
   obtain ⟨e, _, hx⟩ := hx
@@ -398,8 +404,9 @@ theorem refutation_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c) (r :
     · cases hx
   · cases hx
 
-/-- Every validated counterexample of a proposition without conflicting evidence is shown.
-For a proposition with conflicting evidence the counterexamples are in the conflict
+/-- Every validated counterexample of a proposition without a technical anomaly
+(`HasAnomaly`) is shown. For a proposition with one, the counterexamples are among the
+attempts of its row, and for a conflict of proof and counterexample also in the conflict
 diagnostics of the report (`Flowtract.conflict_reported`).
 
 変数:
@@ -411,7 +418,7 @@ diagnostics of the report (`Flowtract.conflict_reported`).
 theorem refutation_complete (c : Checkers) (r : Request) (p : PropSpec)
     (hp : p ∈ r.spec.propositions) (e : ProofEvidence) (he : e ∈ r.evidence)
     (hk : e.key = p.key) (hv : requirementVerdict c r p e = .refuted)
-    (hnc : ¬ HasConflict c r p) :
+    (hnc : ¬ HasAnomaly c r p) :
     ∃ x ∈ refutations c r, x.key = p.key ∧ x.statement = p.statement := by
   obtain ⟨w, hw, _⟩ := observeWith_refuted (requirementVerdict_refuted hv).2
   refine ⟨⟨p.key, p.statement, r.spec.statedFor p, w, .formalModel, r.spec.target,

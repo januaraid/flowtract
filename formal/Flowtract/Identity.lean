@@ -11,7 +11,10 @@ external obligation).
   verify and the stated assumptions. The digest **identifies** the text that was given;
   Flowtract keeps no versions of a specification and no registry of them.
 * `VersionIdentity` identifies one implementation version: revision, compiled artifact,
-  dependency closure, configuration, semantics version.
+  dependency closure, configuration, semantics digest (the mechanically computed
+  identifier of the content of the formal semantics the goal is stated in and of
+  everything that semantics depends on: `Flowtract.SemanticsDigest`; there is no
+  hand-maintained name of a semantics version).
 * `Goal` is the **proof obligation** — kind, target table, implementation version,
   statement, assumptions. Goals are produced only by `genGoal` from the stated
   specification and the implementation identity. A prover (AI or human) supplies a proof artifact and declares
@@ -93,9 +96,9 @@ instance (s : SpecIdentity) : Decidable s.WellFormed := by
 
 /-- Identity of one implementation version.
 
-意味: 実装の1つの版を特定する情報。ソースの版、公式CLIがコンパイルした成果物、依存する全ノード、実行設定、意味論の版から成る。
+意味: 実装の1つの版を特定する情報。ソースの版、公式CLIがコンパイルした成果物、依存する全ノード、実行設定、意味論のダイジェストから成る。
 
-例: 実装の版 v12。コンパイル済み成果物の要約値、`stg_orders` → `sales_daily` の依存閉包、実行設定の要約値、意味論の版 `2026.1`。 -/
+例: 実装の版 v12。コンパイル済み成果物の要約値、`stg_orders` → `sales_daily` の依存閉包、実行設定の要約値、意味論のダイジェスト。 -/
 structure VersionIdentity where
   /-- Identifier of the revision of the project sources (opaque; not necessarily a Git
   commit id). What is verified is decided by the compiled artifact and the closure
@@ -109,8 +112,18 @@ structure VersionIdentity where
   closure : List (String × Digest)
   /-- Execution configuration (materializations, write mode, SQL dialect, engine). -/
   configuration : Digest
-  /-- 意味: 検証に使った SQL の形式的意味論の版。例: `2026.1` -/
-  semanticsVersion : String
+  /-- The digest of the formal semantics the proof goals of this version are stated in:
+  computed mechanically from the content of the declarations that give a goal its meaning
+  and of everything they refer to (`Flowtract.SemanticsDigest.digest`). It is part of
+  every generated goal (`Goal.impl`), so a proof or counterexample made for a goal under
+  another semantics is never evidence for this one. Nobody writes or updates this value
+  by hand; no list of versions is kept.
+
+  意味: 証明目標の意味を定める形式意味論の内容と、それが依存する定義の全体を、機械的に計算して
+  識別する値（意味論のダイジェスト）。手で付ける版名ではなく、意味論に関わる定義が変われば値が
+  変わる。証明目標の一部なので、別の意味論のもとで作られた証明や反例は、この版についての証拠に
+  ならない。例: 要約値 `sha256:9f…`。 -/
+  semanticsDigest : Digest
   deriving DecidableEq, Repr
 
 /-- 意味: 検証にかける実装の識別情報。検証対象の版の内容と、使ったツールの版を持つ。
@@ -125,17 +138,26 @@ structure ImplIdentity where
   closure : List (String × Digest)
   /-- 意味: 実行設定（マテリアライズの方式、書き込み方式、SQL の方言、実行エンジンなど）の識別子。 -/
   configuration : Digest
-  /-- 意味: 検証に使った SQL の形式的意味論の版。例: `2026.1` -/
-  semanticsVersion : String
-  /-- 意味: 検証に使ったツールの名前と版の一覧。例: （`dataform`、`3.0.0`）、（`lean`、`4.20.0`）。 -/
+  /-- 意味: 証明目標の意味を定める形式意味論のダイジェスト（機械的に計算した識別値。
+  `VersionIdentity.semanticsDigest` と同じもの）。 -/
+  semanticsDigest : Digest
+  /-- The tools used, with their versions. The version of Flowtract itself is one of the
+  entries (name `flowtract`): it is the identification meant for users. It is part of the
+  provenance of evidence (`genBinding`) and of the report; it is not part of a proof goal
+  and does not identify the semantics — that is `semanticsDigest`.
+
+  意味: 検証に使ったツールの名前と版の一覧。Flowtract 本体のバージョンもこの一覧の 1 項目
+  （名前 `flowtract`）で、利用者向けの識別情報である。証拠の来歴と報告には入るが、証明目標には
+  入らない。意味論を識別するのは `semanticsDigest` である。
+  例: （`flowtract`、`0.7`）、（`dataform`、`3.0.0`）、（`lean`、`4.20.0`）。 -/
   toolVersions : List (String × String)
   deriving DecidableEq, Repr
 
-/-- 意味: 実装の識別情報から、検証対象の版そのものを特定する部分（ソースの版、成果物、依存閉包、実行設定、意味論の版）を取り出したもの。ツールの版は含まない。
+/-- 意味: 実装の識別情報から、検証対象の版そのものを特定する部分（ソースの版、成果物、依存閉包、実行設定、意味論のダイジェスト）を取り出したもの。ツールの版は含まない。
 
 例: 実装の版 v12 の版識別情報。 -/
 def ImplIdentity.version (i : ImplIdentity) : VersionIdentity :=
-  ⟨i.implRevision, i.compiledArtifact, i.closure, i.configuration, i.semanticsVersion⟩
+  ⟨i.implRevision, i.compiledArtifact, i.closure, i.configuration, i.semanticsDigest⟩
 
 /-! ## Generated proof obligations -/
 

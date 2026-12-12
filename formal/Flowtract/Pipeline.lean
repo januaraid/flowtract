@@ -1371,6 +1371,234 @@ def typeDag (g : Registry) (cat : Catalog) : List (String × NodeProgram Query) 
       else none
     | none => none
 
+/-! ### Where the typing of a closure fails
+
+`typeDag` answers only whether the whole closure is well typed. `typeCulprit` goes through
+the nodes in the same order with the same catalogue and names the first node whose typing
+fails, with the reason. -/
+
+/-- 意味: ノード 1 つの型付けが失敗する理由。作成のクエリに型が付かない、増分クエリの出力の列が
+作成のクエリの出力の列と違う（増分クエリに型が付かない場合を含む）、「キーによる更新と追加」の
+キーが列の位置でない、のいずれか。
+
+例: 作成のクエリが 2 列、増分クエリが 3 列を出すなら「増分クエリ」。キーが列 5 で列が 2 つなら
+「キー 5 が列でない」。 -/
+inductive TypeFault where
+  /-- 意味: 作成のクエリに、その時点のカタログ（入力テーブルと、前のノードの出力の列）のもとで
+  型が付かない。読むテーブルがカタログに無い、WHERE の条件が BOOL でない、SELECT の式に型が
+  付かない、のいずれか。 -/
+  | createQuery
+  /-- 意味: 増分クエリを、自分のテーブルに作成のクエリの出力の列を与えたカタログで型付けした結果が、
+  作成のクエリの出力の列と同じにならない（型が付かない場合を含む）。 -/
+  | incrementalQuery
+  /-- 意味: 「キーによる更新と追加」のキー `key` が、テーブルの列の位置でない（列の数以上である）。
+  増分クエリの出力の列は作成のクエリのものと合っている。 -/
+  | keyOutOfRange (key : Nat)
+  deriving DecidableEq, Repr
+
+/-- 意味: 増分実行のための宣言 `inc` が作成のクエリの出力の列 `os` に合わない理由を求める。合って
+いれば「なし」。先に増分クエリの出力の列を見て、それが合っていれば、列の位置でない最初のキーを
+見る。
+
+例: 増分クエリの出力の列が違えば「増分クエリ」。列は合っていて、キーが列 0 と列 5、列が 2 つなら
+「キー 5 が列でない」。 -/
+def incrementalFault (g : Registry) (cat : Catalog) (n : String) (os : Schema)
+    (inc : Incremental Query) : Option TypeFault :=
+  if typeQ g (cat.set n os) inc.query ≠ some os then some .incrementalQuery
+  else
+    match inc.method with
+    | .mergeByKey keys => (keys.find? fun k => !decide (k < os.length)).map .keyOutOfRange
+    | _ => none
+
+/-- 意味: ノード 1 つ（名前 `n`、定義 `P`）を、その時点のカタログ `cat` のもとで型付けする。型が
+付けば出力の列の型の並び、付かなければその理由。`typeDag` がノードごとに行う検査と同じ内容を、
+理由つきで返す（`typeNode_ok_iff`）。
+
+例: 作成のクエリが読むテーブルがカタログに無ければ、理由「作成のクエリ」。 -/
+def typeNode (g : Registry) (cat : Catalog) (n : String) (P : NodeProgram Query) :
+    Except TypeFault Schema :=
+  match typeQ g cat P.create with
+  | none => .error .createQuery
+  | some os =>
+    match P.incremental with
+    | none => .ok os
+    | some inc =>
+      match incrementalFault g cat n os inc with
+      | none => .ok os
+      | some f => .error f
+
+/-- 意味: 依存の順に並んだノードの一覧を、`typeDag` と同じ順・同じカタログの更新でたどり、型付けに
+最初に失敗するノードの名前と理由を返す。どのノードも型が付けば「なし」。
+
+例: `stg.orders` は型が付き、次の `mart.sales` の増分クエリの列が合わなければ、
+（`mart.sales`、「増分クエリ」）。 -/
+def typeCulprit (g : Registry) (cat : Catalog) :
+    List (String × NodeProgram Query) → Option (String × TypeFault)
+  | [] => none
+  | (n, P) :: rest =>
+    match typeNode g cat n P with
+    | .ok os => typeCulprit g (cat.set n os) rest
+    | .error f => some (n, f)
+
+/-- **増分の宣言が合わない理由が無いのは、`incrementalTyped` が成り立つとき、ちょうどそのとき
+である。** 理由があるとき、それは次のとおりである: 「増分クエリ」は増分クエリの出力の列が作成の
+クエリのものと違うとき。「キー k が列でない」は、増分クエリの列は合っていて、方式が「キーによる
+更新と追加」で、k がそのキーの一つであり列の位置でないとき。
+
+変数:
+* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `cat` — その時点で使えるテーブルの列の型の表。例: 入力テーブルと前のノードの出力の列
+* `n` — ノードの名前。例: `mart.sales`
+* `os` — 作成のクエリの出力の列の型の並び。例: INT64 の 2 列
+* `inc` — 増分実行のための宣言。例: 増分クエリと方式「キーによる更新と追加」（キーは列 0）
+* `k` — 列の位置でないと報告されたキー。例: 5
+* `keys` — 宣言されたキーの一覧。例: 列 0 と列 5 -/
+theorem incrementalFault_spec (g : Registry) (cat : Catalog) (n : String) (os : Schema)
+    (inc : Incremental Query) :
+    (incrementalFault g cat n os inc = none ↔ incrementalTyped g cat n os inc = true) ∧
+    (incrementalFault g cat n os inc = some .incrementalQuery ↔
+      typeQ g (cat.set n os) inc.query ≠ some os) ∧
+    (∀ k, incrementalFault g cat n os inc = some (.keyOutOfRange k) →
+      typeQ g (cat.set n os) inc.query = some os ∧
+        ∃ keys, inc.method = .mergeByKey keys ∧ k ∈ keys ∧ ¬ k < os.length) := by
+  unfold incrementalFault incrementalTyped
+  by_cases hq : typeQ g (cat.set n os) inc.query = some os
+  · cases hm : inc.method with
+    | append => simp [hq]
+    | other name => simp [hq]
+    | mergeByKey keys =>
+      refine ⟨?_, by simp [hq], fun k hk => ?_⟩
+      · simp [hq, List.find?_eq_none]
+      · simp only [hq, ne_eq, not_true_eq_false, ↓reduceIte, Option.map_eq_some_iff,
+          TypeFault.keyOutOfRange.injEq] at hk
+        obtain ⟨k', hf, rfl⟩ := hk
+        have hmem := List.mem_of_find?_eq_some hf
+        have hp := List.find?_some hf
+        exact ⟨hq, keys, rfl, hmem, by simpa using hp⟩
+  · simp [hq]
+
+/-- **ノードの型付けが成功するのは、`typeDag` がそのノードについて確かめる条件が成り立つとき、
+ちょうどそのときである。** すなわち、作成のクエリに型が付き、増分の宣言があればそれが作成の
+クエリの出力の列に合っている（`incrementalTyped`）とき。
+
+変数:
+* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `cat` — その時点で使えるテーブルの列の型の表。例: 入力テーブルと前のノードの出力の列
+* `n` — ノードの名前。例: `mart.sales`
+* `P` — ノードの定義。例: 作成のクエリと増分の宣言
+* `os` — 出力の列の型の並び。例: INT64 の 2 列
+* `inc` — 増分実行のための宣言（あれば）。例: 増分クエリと方式「追加」 -/
+theorem typeNode_ok_iff (g : Registry) (cat : Catalog) (n : String) (P : NodeProgram Query)
+    (os : Schema) :
+    typeNode g cat n P = .ok os ↔
+      typeQ g cat P.create = some os ∧
+        ∀ inc, P.incremental = some inc → incrementalTyped g cat n os inc = true := by
+  unfold typeNode
+  cases hc : typeQ g cat P.create with
+  | none => simp
+  | some os' =>
+    cases hi : P.incremental with
+    | none => simp
+    | some inc =>
+      cases hf : incrementalFault g cat n os' inc with
+      | none =>
+        have := (incrementalFault_spec g cat n os' inc).1.1 hf
+        simp only [hf, Except.ok.injEq, Option.some.injEq, forall_eq']
+        constructor
+        · rintro rfl
+          exact ⟨rfl, this⟩
+        · rintro ⟨rfl, _⟩
+          rfl
+      | some f =>
+        simp only [hf, reduceCtorEq, Option.some.injEq, forall_eq', false_iff, not_and]
+        rintro rfl ht
+        rw [(incrementalFault_spec g cat n os' inc).1.2 ht] at hf
+        cases hf
+
+/-- **型付けに失敗したノードがあるとき、そのノードは一覧のノードであり、それより前のノードは
+すべて型が付き、そのノードは、前のノードの出力の列を加えたカタログのもとで、示された理由で型が
+付かない。** `typeCulprit` が（`n`、`f`）を返すなら、一覧は `pre ++ (n, P) :: post` と分けられ、
+`pre` は同じカタログ `cat` から始めて型が付き（`typeDag` が成功し、カタログ `cat'` を与える）、
+ノード `n` の型付けは `cat'` のもとで理由 `f` で失敗する。
+
+変数:
+* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `cat` — 入力テーブルの列の型の表。例: コンパイル成果物のカタログ
+* `ns` — 依存の順に並んだノードの一覧。例: `stg.orders`、`mart.sales`
+* `n` — 型付けに最初に失敗するノードの名前。例: `mart.sales`
+* `f` — 失敗の理由。例: 「増分クエリ」
+* `pre` — そのノードより前のノードの並び。例: `stg.orders`
+* `P` — そのノードの定義。例: 作成のクエリと増分の宣言
+* `post` — そのノードより後のノードの並び。例: 空
+* `cat'` — 前のノードの出力の列を加えたカタログ。例: `stg.orders` の列を加えたカタログ -/
+theorem typeCulprit_spec (g : Registry) :
+    ∀ (ns : List (String × NodeProgram Query)) (cat : Catalog) (n : String) (f : TypeFault),
+      typeCulprit g cat ns = some (n, f) →
+      ∃ pre P post cat', ns = pre ++ (n, P) :: post ∧ typeDag g cat pre = some cat' ∧
+        typeNode g cat' n P = .error f
+  | [], cat, n, f, h => by simp [typeCulprit] at h
+  | (m, Q) :: rest, cat, n, f, h => by
+    unfold typeCulprit at h
+    cases ht : typeNode g cat m Q with
+    | error f' =>
+      simp only [ht, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨[], Q, rest, cat, rfl, rfl, ht⟩
+    | ok os =>
+      simp only [ht] at h
+      obtain ⟨pre, P, post, cat', hsplit, hpre, hfail⟩ := typeCulprit_spec g rest _ n f h
+      obtain ⟨hq, hinc⟩ := (typeNode_ok_iff g cat m Q os).1 ht
+      refine ⟨(m, Q) :: pre, P, post, cat', by rw [hsplit]; rfl, ?_, hfail⟩
+      unfold typeDag
+      cases hi : Q.incremental with
+      | none => simp [hq, hpre]
+      | some inc => simp [hq, hinc inc hi, hpre]
+
+/-- **閉包の型付けが失敗するのは、型付けに失敗するノードが見つかるとき、ちょうどそのとき
+である。** `typeDag` が「なし」を返すことと、`typeCulprit` がノードと理由を返すことは同値である。
+型が合わない閉包には、必ず原因のノードがあり、原因のノードが報告されるのは型が合わない閉包だけ
+である。
+
+変数:
+* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `ns` — 依存の順に並んだノードの一覧。例: `stg.orders`、`mart.sales`
+* `cat` — 入力テーブルの列の型の表。例: コンパイル成果物のカタログ
+* `x` — 型付けに最初に失敗するノードの名前と理由。例: （`mart.sales`、「増分クエリ」） -/
+theorem typeDag_none_iff_culprit (g : Registry) :
+    ∀ (ns : List (String × NodeProgram Query)) (cat : Catalog),
+      typeDag g cat ns = none ↔ ∃ x, typeCulprit g cat ns = some x
+  | [], cat => by simp [typeDag, typeCulprit]
+  | (m, Q) :: rest, cat => by
+    unfold typeDag typeCulprit
+    cases ht : typeNode g cat m Q with
+    | error f =>
+      have hno : ∀ os, ¬ (typeQ g cat Q.create = some os ∧
+          ∀ inc, Q.incremental = some inc → incrementalTyped g cat m os inc = true) := by
+        intro os hok
+        rw [(typeNode_ok_iff g cat m Q os).2 hok] at ht
+        cases ht
+      cases hq : typeQ g cat Q.create with
+      | none => simp
+      | some os =>
+        cases hi : Q.incremental with
+        | none => exact absurd ⟨hq, by simp [hi]⟩ (hno os)
+        | some inc =>
+          have : incrementalTyped g cat m os inc = false := by
+            cases hb : incrementalTyped g cat m os inc with
+            | false => rfl
+            | true =>
+              exact absurd ⟨hq, fun inc' hinc' => by
+                rw [hi] at hinc'
+                cases hinc'
+                exact hb⟩ (hno os)
+          simp [this]
+    | ok os =>
+      obtain ⟨hq, hinc⟩ := (typeNode_ok_iff g cat m Q os).1 ht
+      have ih := typeDag_none_iff_culprit g rest (cat.set m os)
+      cases hi : Q.incremental with
+      | none => simpa [hq, hi] using ih
+      | some inc => simpa [hq, hi, hinc inc hi] using ih
+
 /-- 意味: 元のテーブル `src` の 0 番目の列だけを、すべての行について取り出すクエリ。例に使う。
 
 例: `keepAll "raw.orders"` は、`raw.orders` の各行の 0 番目の列からなるテーブルを作る。 -/

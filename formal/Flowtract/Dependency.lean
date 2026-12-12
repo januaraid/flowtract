@@ -92,6 +92,15 @@ structure Node where
   自分自身への参照は、自分のテーブルの更新前の状態（入力の一部）への参照であり、依存の辺では
   ない。例: `stg.orders` と、自分自身 `mart.sales`。 -/
   incrementalRefs : Option (List String) := none
+  /-- Features the artifact declares for this node that have no formal meaning: name and
+  what is declared, as written in the artifact. Carried so that the node is rejected as
+  unsupported, with the feature named — never dropped (`Flowtract.supportedKind`).
+
+  意味: 成果物がこのノードについて宣言している機能のうち、形式的な意味を定めていないものの一覧
+  （機能の名前と、宣言されている内容。成果物に書かれたまま）。読み飛ばさずに運び、このノードを
+  「対応範囲外」として退けるために持つ。
+  例: （`incremental_predicates`、`["DBT_INTERNAL_DEST.day > …"]`）、（`pre_operations`、`1 statement`）。 -/
+  declaredUnsupported : List (String × String) := []
   deriving DecidableEq, Repr
 
 /-- 意味: ノードの SQL の中の参照すべて。作成のクエリの中の参照と、あれば増分クエリの中の参照。

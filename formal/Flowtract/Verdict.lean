@@ -23,7 +23,11 @@ Rules of the internal classification (`Verdict`, seven values):
   and the used set is witnessed satisfiable or shown contradictory → conditional. A
   contradiction among assumptions the specification does not state says nothing about the
   stated ones: such a proof is "not proved, unstated assumption", and it never counts
-  against another proof of the same proposition;
+  against another proof of the same proposition. (The satisfiability artifacts that come
+  with a proof using an unstated assumption take part in no anomaly either: the anomaly
+  about an assumption set, `Flowtract.SatConflict`, reads only the artifacts that come with
+  a proof that passes the checks and uses only stated assumptions, `Observation.statedSat`,
+  `Observation.usedSat`.)
 * otherwise (a satisfiability witness is missing) → unknown, while the fact that the
   proof was kernel-checked is recorded separately (`kernelChecked`).
 
@@ -140,6 +144,44 @@ inductive Observation where
 /-- Every assumption used by the proof is a stated one (same id and digest). -/
 def withinStated (stated used : AssumptionSet) : Bool := used.all stated.contains
 
+/-- Two assumption lists are the same assumption set: each identity (id and digest of the
+definition) of one occurs in the other. Order and repetition do not matter. This is how
+assumption sets are compared wherever the question is "the same set" (`withinStated`
+compares by membership in the same way); a proof goal, by contrast, is compared as written.
+
+意味: 二つの前提の並びが、集合として同じであるかどうか。一方に現れる前提の識別（名前と定義の
+識別子の組）がどれも他方に現れ、逆も成り立てば真。並び順と重複は問わない。「明示された前提だけを
+使う」の判定（`withinStated`）と同じく、識別の所属で比べる。
+
+例: 前提 A1・A2 の並びと、A2・A1・A2 の並びは同じ集合。A1 だけの並びと A1・A2 の並びは違う集合。 -/
+def sameAssumptions (a b : AssumptionSet) : Bool := withinStated a b && withinStated b a
+
+/-- **二つの前提の並びが集合として同じであるのは、どの前提の識別も、一方に現れることと他方に
+現れることが同じであるとき、かつそのときに限る。**
+
+変数:
+* `a` — 前提の並び。例: A1・A2
+* `b` — もう一つの前提の並び。例: A2・A1
+* `x` — 前提一件の識別。例: 名前 A1 とその定義の識別子の組 -/
+theorem sameAssumptions_iff (a b : AssumptionSet) :
+    sameAssumptions a b = true ↔ ∀ x, x ∈ a ↔ x ∈ b := by
+  simp only [sameAssumptions, withinStated, Bool.and_eq_true, List.all_eq_true,
+    List.contains_iff_mem]
+  exact ⟨fun h x => ⟨fun hx => h.2 x hx, fun hx => h.1 x hx⟩,
+    fun h => ⟨fun x hx => (h x).2 hx, fun x hx => (h x).1 hx⟩⟩
+
+theorem sameAssumptions_refl (a : AssumptionSet) : sameAssumptions a a = true :=
+  (sameAssumptions_iff a a).2 fun _ => Iff.rfl
+
+theorem sameAssumptions_symm {a b : AssumptionSet} (h : sameAssumptions a b = true) :
+    sameAssumptions b a = true :=
+  (sameAssumptions_iff b a).2 fun x => ((sameAssumptions_iff a b).1 h x).symm
+
+theorem sameAssumptions_trans {a b d : AssumptionSet} (h₁ : sameAssumptions a b = true)
+    (h₂ : sameAssumptions b d = true) : sameAssumptions a d = true :=
+  (sameAssumptions_iff a d).2 fun x =>
+    ((sameAssumptions_iff a b).1 h₁ x).trans ((sameAssumptions_iff b d).1 h₂ x)
+
 /-- 意味: 検査器が確かめた事実から、証拠一件への判定を決める関数。ツールの失敗は「エラー」、
 形式的な意味のない構文は「対象外」、時間切れと探索の打ち切りは「不明」、確認できた反例は「反証」
 （確認できなければ「エラー」）。証明は、文の不一致や再検査・監査の失敗なら「エラー」、明示された
@@ -243,6 +285,135 @@ theorem checkedProof_verdict (o : Observation) (h : o.checkedProof = true) :
   | counterexample v => cases h
   | timeout | exhausted | unsupported | toolFailure => cases h
 
+/-- The result of the satisfiability check of the *stated* assumptions that comes with a
+proof the checkers accepted for the generated goal within the stated assumptions (statement
+matches, kernel check and audit passed, only stated assumptions used: `checkedProof`). For
+anything else: unchecked. This is what the anomaly about an assumption set
+(`Flowtract.SatConflict`) reads. The artifact that comes with a proof using an assumption
+the specification does not state is not read here (the verdict of that proof, `classify`,
+is a separate matter and is unchanged: a valid contradiction of the stated set makes it
+"invalid assumptions").
+
+意味: 検査器が確かめた事実から読み取る、明示された仮定の充足可能性の検査結果。証明の文が生成
+された証明目標と一致し、再検査と依存の監査に合格し、明示された仮定だけを使う証明
+（`checkedProof`）に添えられた検査結果だけを読む。それ以外の証拠（文の一致しない証明、検査に
+通らない証明、明示されていない仮定を使う証明、反例、時間切れなど）では「未検査」。前提の集合に
+ついての検査器の答えの食い違い（`Flowtract.SatConflict`）が数えるのは、ここで読まれる結果だけで
+ある。明示されていない仮定を使う証明に添えられた、明示された仮定の矛盾の証明は、ここでは読まれ
+ない（その証明の判定は別であり、変わらない: 判定の定義 `classify` により「仮定不正」になる）。
+
+例: 検査を通り、明示された仮定だけを使う証明に、明示された仮定をすべて満たす実例が添えられ、
+それが検査を通れば「確認済み」。明示されていない仮定 A9 を使う証明に添えられたものは「未検査」。 -/
+def Observation.statedSat : Observation → SatResult
+  | .proof sm ok w aS _ => if sm && ok && w then aS else .unchecked
+  | _ => .unchecked
+
+/-- The result of the satisfiability check of the assumptions the proof *uses* that comes
+with a proof the checkers accepted for the generated goal within the stated assumptions
+(statement matches, kernel check and audit passed, only stated assumptions used:
+`checkedProof`). For anything else: unchecked. The set such a proof uses lies within the
+stated assumptions; a set that contains an assumption the specification does not state is
+never read here.
+
+意味: 検査器が確かめた事実から読み取る、証明が使った仮定の集合の充足可能性の検査結果。証明の文が
+生成された証明目標と一致し、再検査と依存の監査に合格し、明示された仮定だけを使う証明
+（`checkedProof`）に添えられた検査結果だけを読む。それ以外の証拠では「未検査」。したがって、
+ここで読まれる結果は、明示された仮定の範囲内の集合についてのものだけである: 仕様が明示していない
+仮定を含む集合についての証人や矛盾の証明は、読まれない。
+
+例: 検査を通り、明示された仮定だけを使う証明に、その証明が使った仮定 A1 の矛盾の証明が添えられ、
+それが検査を通れば「矛盾」。明示されていない仮定 A9 を使う証明に添えられたものは「未検査」。 -/
+def Observation.usedSat : Observation → SatResult
+  | .proof sm ok w _ uS => if sm && ok && w then uS else .unchecked
+  | _ => .unchecked
+
+/-- **充足可能性の検査結果が「未検査」でない証拠は、検査と監査を通り、明示された仮定だけを使う
+証明である。** 明示されていない仮定を使う証明に添えられた証人や矛盾の証明は、読まれない。
+
+変数:
+* `o` — 証拠一件について検査器が確かめた事実。例: 「検査を通った証明であり、明示された仮定は確認済み」という事実 -/
+theorem Observation.sat_checkedProof (o : Observation)
+    (h : o.statedSat ≠ .unchecked ∨ o.usedSat ≠ .unchecked) : o.checkedProof = true := by
+  cases o with
+  | proof sm ok w aS uS =>
+    cases sm <;> cases ok <;> cases w <;>
+      simp_all [Observation.statedSat, Observation.usedSat, Observation.checkedProof]
+  | counterexample v => simp [Observation.statedSat, Observation.usedSat] at h
+  | timeout | exhausted | unsupported | toolFailure =>
+    simp [Observation.statedSat, Observation.usedSat] at h
+
+/-- **明示されていない仮定を使う証明からは、充足可能性の検査結果は読まれない。** 添えられた証人や
+矛盾の証明が検査器に有効と判定されていても、読み取る結果はどちらも「未検査」である。
+
+変数:
+* `sm` — 証明の文が要件の文と一致するかどうか。例: 一致していれば真
+* `ok` — 証明の再検査と依存の監査に合格したかどうか。例: 合格していれば真
+* `aS` — 明示された仮定が同時に成り立ちうるかの検査結果。例: 「矛盾」
+* `uS` — 証明が使った仮定が同時に成り立ちうるかの検査結果。例: 「確認済み」 -/
+theorem Observation.unstated_sat_unchecked (sm ok : Bool) (aS uS : SatResult) :
+    (Observation.proof sm ok false aS uS).statedSat = .unchecked ∧
+      (Observation.proof sm ok false aS uS).usedSat = .unchecked := by
+  simp [Observation.statedSat, Observation.usedSat]
+
+/-- **充足可能性の検査結果が「未検査」でない証拠は、生成された証明目標について再検査と監査を
+通った証明であり、その判定は「エラー」にも「対象外」にもならない。**
+
+変数:
+* `o` — 証拠一件について検査器が確かめた事実。例: 「検査を通った証明であり、明示された仮定は確認済み」という事実 -/
+theorem Observation.sat_checked (o : Observation)
+    (h : o.statedSat ≠ .unchecked ∨ o.usedSat ≠ .unchecked) :
+    kernelChecked o = true ∧ classify o ≠ .error ∧ classify o ≠ .unsupported := by
+  cases o with
+  | proof sm ok w aS uS =>
+    cases sm <;> cases ok <;> cases w <;> cases aS <;> cases uS <;>
+      simp_all [classify, Observation.statedSat, Observation.usedSat, kernelChecked]
+  | counterexample v => simp [Observation.statedSat, Observation.usedSat] at h
+  | timeout | exhausted | unsupported | toolFailure =>
+    simp [Observation.statedSat, Observation.usedSat] at h
+
+/-- **明示された仮定の矛盾が有効と判定された証拠の判定は、「仮定不正」である。** 判定の定義
+（`classify`）の、この場合への特徴づけであり、定義を開けば分かる。したがって、そのような証拠が
+ある命題は「証明済み」にならない。
+
+変数:
+* `o` — 証拠一件について検査器が確かめた事実。例: 「検査を通った証明であり、明示された仮定の矛盾が示された」という事実 -/
+theorem statedSat_contradictory_invalid (o : Observation) (h : o.statedSat = .contradictory) :
+    classify o = .invalidAssumptions := by
+  cases o with
+  | proof sm ok w aS uS =>
+    cases sm <;> cases ok <;> cases w <;> cases aS <;> cases uS <;>
+      simp_all [classify, Observation.statedSat]
+  | counterexample v => simp [Observation.statedSat] at h
+  | timeout | exhausted | unsupported | toolFailure => simp [Observation.statedSat] at h
+
+/-- **読み取られた充足可能性の検査結果が「矛盾」である証拠の判定は、「仮定不正」である。**
+明示された仮定についての結果でも、証明が使った仮定についての結果でもよい。結果が読まれるのは、
+検査と監査を通り明示された仮定だけを使う証明だけであり、そのような証明に有効な矛盾の証明が添え
+られていれば、判定の定義（`classify`）により「仮定不正」になる。したがって、前提の集合についての
+食い違いに「矛盾」の側として数えられる証拠がある命題は、「証明済み」にならない。
+
+変数:
+* `o` — 証拠一件について検査器が確かめた事実。例: 「検査を通り明示された仮定だけを使う証明であり、使った仮定の矛盾が示された」という事実 -/
+theorem sat_contradictory_invalid (o : Observation)
+    (h : o.statedSat = .contradictory ∨ o.usedSat = .contradictory) :
+    classify o = .invalidAssumptions := by
+  cases o with
+  | proof sm ok w aS uS =>
+    cases sm <;> cases ok <;> cases w <;> cases aS <;> cases uS <;>
+      simp_all [classify, Observation.statedSat, Observation.usedSat]
+  | counterexample v => simp [Observation.statedSat, Observation.usedSat] at h
+  | timeout | exhausted | unsupported | toolFailure =>
+    simp [Observation.statedSat, Observation.usedSat] at h
+
+/-- **判定「証明済み」の証拠では、明示された仮定の充足可能性は「確認済み」である。**
+
+変数:
+* `o` — 証拠一件について検査器が確かめた事実。例: 「検査を通った証明であり、明示された仮定は確認済み」という事実 -/
+theorem classify_proved_statedSat (o : Observation) (h : classify o = .proved) :
+    o.statedSat = .witnessed := by
+  obtain ⟨uS, rfl, _⟩ := (classify_proved_iff o).1 h
+  rfl
+
 /-- 変数:
 * `o` — 証拠一件について検査器が確かめた事実。例: 「証明であり、明示されていない仮定を使っている」という事実
 * `uS` — 証明が使った仮定が同時に成り立ちうるかの検査結果。例: 「確認済み」 -/
@@ -308,6 +479,8 @@ theorem classify_invalidAssumptions_iff (o : Observation) :
 /-- **仕様が明示していない仮定を使う証明は、使った仮定の矛盾が示されても「条件付き」である**
 （明示された仮定が同時に成り立ちうると確認されているとき）。明示されていない仮定どうしの矛盾は、
 明示された仮定については何も言わないので、同じ命題のほかの証明と食い違う証拠にはならない。
+そのような証明に添えられた充足可能性の証人や矛盾の証明は、前提の集合についての検査器の答えの
+食い違い（`Flowtract.SatConflict`）にも数えない（`Observation.unstated_sat_unchecked`）。
 
 変数:
 * `uS` — 証明が使った仮定が同時に成り立ちうるかの検査結果。例: 「矛盾」 -/
@@ -395,14 +568,22 @@ inductive Result where
 inductive NotProvedReason where
   /-- 意味: この命題への証拠が一件も出されていない。証明を試みて失敗したのではなく、試みが無い。 -/
   | noEvidence
-  /-- 意味: 検査を通った証明がある一方で、確認済みの反例、または仮定の矛盾も出されている。検査器の
-  答えどうしが食い違っているので、証明済みとも反例ありともしない。 -/
+  /-- 意味: 検査器の答えどうしが食い違っている。同じ命題に、検査を通った証明と確認済みの反例の
+  両方がある。または、この命題の証拠に添えられた充足可能性の証人か矛盾の証明が有効と判定され、
+  同じ仮定の集合（並び順と重複を除いて同じ）について、逆の答え（矛盾の証明か証人）も、依頼の証拠の
+  どこかで（ほかの命題の証拠でもよい）有効と判定されている。どちらの場合も、数えるのは、検査と
+  監査を通り明示された仮定だけを使う証明と、それに添えられた証人・矛盾の証明だけである（仕様が
+  明示していない仮定を使う証明と、それに添えられたものは数えない）。検証の仕組みの技術的な異常で
+  あり、証明済みとも反例ありともしない。この理由が挙がる検証は、処理エラー（終了コード 5）で
+  終わる。仮定の矛盾だけが示されていて、同じ集合についての有効な証人がどこにも無い場合は、この
+  理由ではなく「仮定の矛盾」（`invalidAssumptions`）である。 -/
   | conflictingEvidence
   /-- 意味: 証明は検査を通ったが、仕様が明示していない仮定を使っている。条件付きの証明であり、
   無条件の証明としては示さない。使った仮定の矛盾が示されている場合も、この理由になる。 -/
   | unstatedAssumption
   /-- 意味: 明示された仮定が互いに矛盾していると示された。または、明示された仮定だけを使う証明の
-  使った仮定が互いに矛盾していると示された。 -/
+  使った仮定が互いに矛盾していると示された。同じ命題にほかの証明が証明済みと判定されていても、
+  この証拠がある限り、命題は証明済みにならない。 -/
   | invalidAssumptions
   /-- 意味: 時間切れ、探索の打ち切り、または仮定が同時に成り立ちうることの確認が欠けている。 -/
   | unknown

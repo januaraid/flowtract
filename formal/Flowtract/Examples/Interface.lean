@@ -49,13 +49,13 @@ theorem combination_not_guessed :
       (.engine, "bigquery"), (.project, "proj"), (.target, "t")]⟩
     let named : Invocation := ⟨.verify, [(.framework, "dbt"), (.dialect, "googlesql"),
       (.engine, "bigquery"), (.project, "proj"), (.target, "t")]⟩
-    (combinationOutcome other .dbt ⟨supportedSemantics, true, "googlesql", "bigquery"⟩).map
+    (combinationOutcome other .dbt ⟨true, "googlesql", "bigquery"⟩).map
       exitCode = some 4 ∧
-    (combinationOutcome named .dbt ⟨supportedSemantics, true, "postgresql", "bigquery"⟩).map
+    (combinationOutcome named .dbt ⟨true, "postgresql", "bigquery"⟩).map
       exitCode = some 3 ∧
     (combinationOutcome named .dataform
-      ⟨supportedSemantics, true, "googlesql", "bigquery"⟩).map exitCode = some 3 ∧
-    (combinationOutcome named .dbt ⟨supportedSemantics, true, "googlesql", "bigquery"⟩).map
+      ⟨true, "googlesql", "bigquery"⟩).map exitCode = some 3 ∧
+    (combinationOutcome named .dbt ⟨true, "googlesql", "bigquery"⟩).map
       exitCode = none := by decide
 
 def errorOf (raw : Raw) : Option UsageError :=
@@ -80,10 +80,37 @@ theorem defects_rejected :
 open Adapter in
 /-- A consistent extraction becomes the common graph. -/
 theorem extraction_accepted :
-    (normalize id ⟨.dbt, ("dbt", "1.0"),
-      ⟨[⟨"stg", .view, [], ["raw"], ["raw"], some "select * from raw", none⟩,
-        ⟨"mart", .table, [], ["stg"], ["stg"], some "select * from stg", none⟩], ["raw"]⟩⟩).toOption.map
+    (normalize (·.createSql) ⟨.dbt, ("dbt", "1.0"),
+      ⟨[{ name := "stg", kind := .view, aliases := [], declaredDeps := ["raw"], sqlRefs := ["raw"],
+          compiledSql := some "select * from raw" },
+        { name := "mart", kind := .table, aliases := [], declaredDeps := ["stg"], sqlRefs := ["stg"],
+          compiledSql := some "select * from stg" }], ["raw"]⟩⟩).toOption.map
       (fun g => g.nodes.map (·.name)) = some ["stg", "mart"] := by decide
+
+open Adapter in
+/-- The declaration of an incremental node as an adapter extracts it. -/
+def rawIncremental (query : Option String) (fullRefresh : Option Bool) : Extraction :=
+  ⟨.dbt, ("dbt", "1.0"),
+    ⟨[{ name := "mart", kind := .incremental, aliases := [], declaredDeps := ["raw"],
+        sqlRefs := ["raw"], compiledSql := some "select * from raw",
+        incrementalRefs := query.map fun _ => ["raw", "mart"],
+        incremental := some ⟨query, some "merge", ["id"], fullRefresh⟩ }], ["raw"]⟩⟩
+
+open Adapter in
+/-- **An incremental node is accepted only with its whole declaration.** With both
+compiled queries and the full-refresh setting the extraction becomes the graph. Without
+the compiled incremental query (what the compiled SQL of dbt alone gives), or without the
+full-refresh setting, it is rejected with that reason; nothing is filled in. -/
+theorem incremental_declaration_required :
+    let reason := fun (x : Extraction) =>
+      match normalize (·.createSql) x with
+      | .ok _ => none
+      | .error e => some e
+    reason (rawIncremental (some "select * from raw where id > (select max(id) from mart)")
+      (some false)) = none ∧
+    reason (rawIncremental none (some false)) = some (.missingIncrementalQuery "mart") ∧
+    reason (rawIncremental (some "select * from raw") none) = some (.missingFullRefresh "mart") := by
+  decide
 
 open Effects in
 /-- A report is created in the output directory; it is not replaced without the explicit

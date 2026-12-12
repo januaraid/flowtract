@@ -61,7 +61,7 @@ change without changing the contract.
   | 2 | usage | the invocation itself is wrong |
   | 3 | unusable input | artifacts missing, unreadable or inconsistent; evidence that does not belong to the run or that corresponds to no proposition of the specification |
   | 4 | unsupported | closure, function, configuration or environment outside the supported range |
-  | 5 | failure | Flowtract's own processing failed (a checker crashed, an I/O error); the run was interrupted by a resource limit; or the checkers accepted both a proof and a counterexample for the same proposition (an anomaly of the verification mechanism, reported with the conflicting evidence; the proof is one that passes the kernel check and the audit for the generated goal and uses only stated assumptions, with or without a satisfiability witness) |
+  | 5 | failure | Flowtract's own processing failed (a checker crashed, an I/O error) or the execution environment lacks something the run needs (a required toolchain that is not installed); the run was interrupted by a resource limit; or an anomaly of the verification mechanism was found, reported with the conflicting evidence: the checkers accepted both a proof and a counterexample for the same proposition (the proof is one that passes the kernel check and the audit for the generated goal and uses only stated assumptions, with or without a satisfiability witness), or the checkers judged valid both a satisfiability witness and a proof of contradiction for the same assumption set (order and repetition ignored; the set stated for a proposition or the set a proof uses; for the same or for different propositions; counted only when attached to a proof that passes the checks and uses only stated assumptions, so only sets within the stated assumptions). A run that ends this way is a technical failure as a whole: no row of its report, "proved" included, is a result to rely on |
 
   When several apply, the order is fixed: a wrong invocation runs nothing (2); a failure
   of Flowtract's own processing or an interruption ends the run without a report (5); a
@@ -74,7 +74,13 @@ change without changing the contract.
   because the columns of the target are known only for a closure that translates); no
   proposition or a proposition not proved (1); and success (0) only if no condition
   fails. A conflict of the evidence is therefore reported as 5 whatever else is wrong
-  with the request (`exit_verify_five_iff`).
+  with the request (`exit_verify_five_iff`). Under a configuration outside the supported
+  range no proposition is proved and none has a confirmed counterexample, whatever
+  evidence is presented (`requirementVerdict_unsupported`), so proofs and counterexamples
+  submitted there cannot form a conflict (`hasAnomaly_precheck`): the run ends with 4 (decided, owner directive of
+  2026-12-12, fifth). A required toolchain that is not installed is a problem of the
+  execution environment: the run ends as `failed` (5), not as unusable input (decided,
+  same directive).
 
   What a piece of evidence declares about its author's own search — a tool failure, a
   timeout, an unsupported construct (`Artifact.toolFailure`, `Artifact.timeout`,
@@ -1000,10 +1006,11 @@ inductive Outcome where
   /-- Flowtract's own processing failed; nothing is concluded.
 
   意味: 操作の結果の一つ「処理の失敗」。Flowtract 自身の処理（検査に使うツールの実行、入出力）が
-  失敗し、何も結論していない。報告は伴わない。`detail` は失敗の内容。証拠を作った側が申告した
-  探索の失敗（`Artifact.toolFailure`）はこれではない。
+  失敗した、または実行環境に必要なものが無い（必要なツールチェーンが導入されていない）ために、
+  何も結論していない。報告は伴わない。`detail` は失敗の内容。証拠を作った側が申告した
+  探索の失敗（`Artifact.toolFailure`）はこれではない。入力が使えないこと（終了コード 3）でもない。
 
-  例: 証明検査プログラムが異常終了した。 -/
+  例: 証明検査プログラムが異常終了した。必要な Lean のツールチェーンが導入されていない。 -/
   | failed (detail : String)
   /-- The run was stopped by a resource limit; nothing is concluded.
 
@@ -1098,7 +1105,8 @@ theorem exit_verify (c : Checkers) (r : Request) :
 
 /-- **要件検証の終了コードが 1 になるのは、証拠に矛盾が無く、入力が使え、処理が対応範囲内に
 あり、それでも証明が足りないとき、かつそのときに限る。** 仕様に命題が一つも無いか、結果が
-「証明済み」でない命題がある。同じ命題に検査を通った証明と確認済みの反例の両方がある場合（終了
+「証明済み」でない命題がある。同じ命題に検査を通った証明と確認済みの反例の両方がある場合と、同じ
+前提の集合について充足可能性の証人と矛盾の証明の両方が有効と判定された場合（終了
 コード 5）、入力の不備（終了コード 3。仕様のどの命題にも対応しない証拠が添えられている場合を
 含む）、対応範囲外（終了コード 4）は、1 にならない。
 
@@ -1113,7 +1121,7 @@ theorem exit_verify (c : Checkers) (r : Request) :
 * `p` — 仕様の命題のうち、結果が「証明済み」でないもの。例: 証明が時間切れで終わった要件 REQ-SALES-02 の事後条件 -/
 theorem exit_verify_one_iff (c : Checkers) (r : Request) :
     exitCode (verifyOutcome c r) = 1 ↔
-      (∀ p ∈ r.spec.propositions, ¬ HasConflict c r p) ∧
+      (∀ p ∈ r.spec.propositions, ¬ HasAnomaly c r p) ∧
       r.spec.WellFormed ∧ r.spec.target = r.target ∧
       c.spec r.spec.specDigest r.target = some r.spec ∧ BindingsValid r ∧
       EvidenceMatched r ∧
@@ -1124,30 +1132,51 @@ theorem exit_verify_one_iff (c : Checkers) (r : Request) :
   show (mkReport c r).exitClass.code = ExitClass.notEstablished.code ↔ _
   rw [ExitClass.code_inj]
 
-/-- **同じ命題に、検査を通った証明と確認済みの反例の両方が出された要件検証は、終了コード 5 で
+/-- **同じ命題に、検査を通った証明と確認済みの反例の両方が出された要件検証と、同じ前提の集合に
+ついて充足可能性の証人と矛盾の証明の両方が有効と判定された要件検証は、終了コード 5 で
 終わる。** ほかの条件（証拠の来歴、ほかの命題の文の型など）が成り立つかどうかには依らない。検証の
-仕組みの技術的な異常であり、証明済み（0）にも、成立しない（1）にも、入力が使えない（3）にも、
-対応範囲外（4）にもならない。逆に、判定の出た要件検証の終了コードが 5 になるのはこの場合だけで
-ある。どちらの証拠も優先されず、その命題の行は「未証明」（理由: 証拠の食い違い）のままで、
-食い違った証拠は報告の診断（`Report.conflicts`）に並ぶ。
+仕組みの技術的な異常（`HasAnomaly`）であり、証明済み（0）にも、成立しない（1）にも、入力が
+使えない（3）にも、対応範囲外（4）にもならない。逆に、判定の出た要件検証の終了コードが 5 に
+なるのはこの二つの場合だけである。どちらの証拠も優先されず、食い違いに加わる証拠を持つ命題の行は
+「未証明」（理由: 証拠の食い違い）のままで、食い違った証拠は報告の診断（`Report.conflicts`、
+`Report.assumptionConflicts`）に並ぶ。
+
+二つ目の場合は、命題ごとの条件（`HasSatConflict`）で述べてあるが、依頼の証拠の全体について
+「同じ前提の集合について、証人と矛盾の証明の両方が有効と判定されている」ことと同じである
+（`satConflict_iff`）。証人と矛盾の証明が、同じ命題の証拠に添えられているか、同じ前提の集合を
+持つ別々の命題の証拠に添えられているか、明示された前提についてのものか、証明が使った前提に
+ついてのものかは問わない。同じ集合とは、並び順と重複を除いて同じ前提の識別からなることである。
+ある集合の証人と、その真部分集合の矛盾の証明が並ぶ場合は、これに当たらない。
+
+充足可能性の証人と矛盾の証明は、今回生成した証明目標について証明検査と監査を通り、明示された
+前提だけを使う証明に添えられたものだけを数える（`satOf_accepted`）。したがって、数える前提の
+集合は、明示された前提の範囲内のものだけである（`carriesSat_within`）。使われない証拠に添え
+られたものは、結果を変えない（`hasSatConflict_cons_inert`）。仕様に無い前提を使う証明に添え
+られたものも、異常を作ることも隠すことも無い（`unstated_evidence_no_anomaly`）。
+
+5 で終わった検証の報告は、全体として技術的な失敗の報告である。異常があるとき検査器は健全でない
+ので（`hasAnomaly_unsound`）、その報告のどの行も、「証明済み」と示された行を含めて、依拠してよい
+結果ではない。
 
 ここで言う「検査を通った証明」は、現在の仕様と実装から今回生成した証明目標について証明検査と
 監査を通り、明示された前提だけを使う証明である（`checkedProof`）。明示された前提の充足可能性の
 証人が別にあるかどうか、明示された前提の矛盾が示されているかどうかは、この判定を変えない
 （`checked_proof_counterexample_failure`）。通常の「証明済み」に要る充足可能性の検査は変わらない。
-確認済みの反例が無ければ、明示された前提の矛盾が示されていても 5 にはならない
+確認済みの反例が無く、同じ前提の集合についての有効な充足可能性の証人も無ければ、明示された
+前提の矛盾が示されていても 5 にはならず、その命題が未証明であるにとどまる
 （`assumption_contradiction_not_conflict`）。
 
-「検査を通った証明」「確認済みの反例」があると言えるのは、その命題の検査が形式化された意味論の
-中で行えるときだけである（`HasConflict`）。実装の版が検査済みで対応範囲内になく、または命題の文が
-対象テーブルに合わなければ、有効な証拠は無く、ここで言う矛盾も無い。
+「検査を通った証明」「確認済みの反例」「有効な証人」「有効な矛盾の証明」があると言えるのは、その
+命題の検査が形式化された意味論の中で行えるときだけである（`HasConflict`、`HasSatClaim`）。
+実装の版が検査済みで対応範囲内になく、または命題の文が対象テーブルに合わなければ、有効な証拠は
+無く、ここで言う異常も無い。
 
 変数:
 * `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
 * `r` — 検証の依頼。例: 対象テーブル `sales_daily` について、現在の仕様と実装の版 v12 を指定した依頼
-* `p` — 証明と反例の両方が検査を通った、仕様の命題。例: 要件 REQ-SALES-01 の事後条件 -/
+* `p` — 技術的な異常のある、仕様の命題。例: 証明と反例の両方が検査を通った、要件 REQ-SALES-01 の事後条件 -/
 theorem exit_verify_five_iff (c : Checkers) (r : Request) :
-    exitCode (verifyOutcome c r) = 5 ↔ ∃ p ∈ r.spec.propositions, HasConflict c r p := by
+    exitCode (verifyOutcome c r) = 5 ↔ ∃ p ∈ r.spec.propositions, HasAnomaly c r p := by
   rw [← exit_failure_iff]
   show (mkReport c r).exitClass.code = ExitClass.failure.code ↔ _
   rw [ExitClass.code_inj]
@@ -1188,7 +1217,8 @@ theorem exit_two_iff (o : Outcome) : exitCode o = 2 ↔ ∃ e, o = .usage e := b
 /-- **終了コード 5 は、Flowtract 自身の処理の失敗、資源の上限による中断、証拠の矛盾のどれか
 だけを表す。** はじめの二つの結果は報告を伴わない。三つ目は、報告の条件のうち最初に成り立たない
 ものが「証拠に矛盾が無い」（`evidenceConsistent`。条件の並びの先頭）である報告を伴う結果で、同じ
-命題に検査を通った証明と確認済みの反例の両方がある場合である（`exit_verify_five_iff`）。
+命題に検査を通った証明と確認済みの反例の両方がある場合、または同じ前提の集合について
+充足可能性の証人と矛盾の証明の両方が有効と判定された場合である（`exit_verify_five_iff`）。
 したがって、終了コード 5 の結果が成功（終了コード 0）であることは無く、「成立しない」（終了
 コード 1）であることも無い。上限の超過や中断は、要件の不成立でも反例でもない。
 

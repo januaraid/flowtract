@@ -28,6 +28,7 @@ import Flowtract.Assist
 import Flowtract.Term
 import Flowtract.Catalog
 import Flowtract.Extract
+import Flowtract.SemanticsDigest
 import Flowtract.Table
 import Flowtract.Purposes
 import Flowtract.Examples.Interface

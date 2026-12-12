@@ -70,7 +70,7 @@ information that decides nothing — the messages of the elaborator and the kern
 ## Guaranteed
 
 * **Deterministic and current.** `package` is a function of the tool and the work; it
-  carries the tool and semantics versions and the support table of exactly that tool
+  carries the tool version, the semantics digest and the support table of exactly that tool
   (`package_current`).
 * **Products are untrusted input.** A product is accepted by its check, never because of
   who or what produced it (`diagnose_nil_iff`, `exit_check`).
@@ -251,7 +251,7 @@ theorem verified_draft_ok (c : Checkers) (g : Request → Bool) (hg : VerifySoun
     (r : Request) (h : g r = true) : draftProblems c r.target ⟨r.spec⟩ = [] := by
   have hv := hg r h
   refine (draftProblems_nil_iff c r.target _).2
-    ⟨hv.wellFormed, hv.target, hv.types.2, fun p hp => ?_⟩
+    ⟨hv.wellFormed, hv.target, hv.types.2.1, fun p hp => ?_⟩
   obtain ⟨rd, hrd, ht, _⟩ := hv.types.1 p hp
   exact ⟨rd, hrd, ht⟩
 
@@ -431,9 +431,14 @@ theorem accepted_proof_counts (c : Checkers) (r : Request) (ev : ProofEvidence)
 
 /-- **An accepted proof makes its proposition "proved" in the verification report**, once
 it is among the evidence of the request, unless the request also carries a validated
-counterexample or a contradiction of assumptions for that proposition (then the reason
-"conflicting evidence" is reported). A product that `check` accepts is never one the
-verification silently does not count.
+counterexample or a contradiction of assumptions for that proposition, or a valid
+contradiction of the same assumption set anywhere in its evidence. Then the report
+names the reason: "conflicting evidence" for a technical anomaly (a validated
+counterexample, or evidence of the proposition that takes part in a valid witness and a
+valid contradiction of the same assumption set, wherever in the request the other side is),
+"contradictory assumptions" for a contradiction of assumptions without a valid witness for
+the same set. A product that `check` accepts is never one the verification silently does
+not count.
 
 変数:
 * `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
@@ -443,18 +448,19 @@ verification silently does not count.
 theorem accepted_proof_row (c : Checkers) (r : Request) (ev : ProofEvidence)
     (h : diagnose c (.pipeline r) (.proof ev) = []) (hmem : ev ∈ r.evidence) :
     ∃ p ∈ r.spec.propositions, p.key = ev.key ∧
-      (rowResult c r p = .proved ∨ .conflictingEvidence ∈ rowReasons c r p) := by
+      (rowResult c r p = .proved ∨ rowReasons c r p = [.conflictingEvidence] ∨
+        rowReasons c r p = [.invalidAssumptions]) := by
   obtain ⟨_, ⟨p, hp, hk⟩, hall⟩ := (diagnose_nil_iff c (.pipeline r) (.proof ev)).1 h
   obtain ⟨hg, heq⟩ := requirementVerdict_decisive c r p ev (Or.inl (hall p hp hk))
   have hpr : HasVerdict c r p .proved := ⟨ev, hmem, hk.symm, heq ▸ hall p hp hk⟩
   refine ⟨p, hp, hk, ?_⟩
-  by_cases hconf : HasVerdict c r p .refuted ∨ HasVerdict c r p .invalidAssumptions
-  · refine Or.inr ((rowReasons_conflicting_iff c r p).2 ?_)
-    rcases hconf with hr | hi
-    · exact Or.inl (hasConflict_of_proved c r p hg hpr hr)
-    · exact Or.inr ⟨hg, hpr, hi⟩
-  · exact Or.inl ((rowResult_proved_precheck c r p).2
-      ⟨hg, hpr, fun h => hconf (Or.inl h), fun h => hconf (Or.inr h)⟩)
+  by_cases ha : HasAnomaly c r p
+  · exact Or.inr (Or.inl (by simp [rowReasons, rowOutcome, hg, ha]))
+  · by_cases hi : HasVerdict c r p .invalidAssumptions
+    · exact Or.inr (Or.inr (by simp [rowReasons, rowOutcome, hg, ha, hpr, hi]))
+    · exact Or.inl ((rowResult_proved_precheck c r p).2
+        ⟨hg, hpr, fun hr => ha (Or.inl (hasConflict_of_proved c r p hg hpr hr)), hi,
+          fun hs => ha (Or.inr hs)⟩)
 
 /-- The result of checking a product. -/
 structure CheckResult where
@@ -632,14 +638,17 @@ def Step.operation : Step → Option Operation
 
 /-- What the running tool knows and can render.
 
-意味: 実行中のツールが知っていて、作業パッケージに書き出せる情報。ツールと意味論の版、関数の
+意味: 実行中のツールが知っていて、作業パッケージに書き出せる情報。ツールの版と意味論のダイジェスト、関数の
 登録簿、使ってよいライブラリの定義、識別値に対応する Lean の文、定義どうしの依存、SQL から
 得た Lean のコード、証明目標の Lean の文など。
 
 例: Flowtract のある版が持つ定義ライブラリと、仕様のディレクトリから読み取った命題の Lean の文。 -/
 structure Context where
+  /-- 意味: ツールの名前と版の一覧。Flowtract 本体のバージョン（利用者向けの識別情報）を含む。 -/
   toolVersions : List (String × String)
-  semanticsVersion : String
+  /-- 意味: 実行中のツールの意味論のダイジェスト（証明目標の意味を定める定義とその依存の内容から
+  機械的に計算した識別値。`Checkers.semantics` と同じ値）。手で付ける版名ではない。 -/
+  semanticsDigest : Digest
   registry : Registry
   /-- The library modules a statement or a proof may import. -/
   imports : List String
@@ -737,7 +746,10 @@ structure ProductSpec where
 structure Package where
   task : Task
   toolVersions : List (String × String)
-  semanticsVersion : String
+  /-- 意味: この作業パッケージを作ったツールの意味論のダイジェスト。証明目標はこの意味論のもとで
+  述べられる。別のダイジェストのツールで作った証明は、検査のときに別の証明目標についての証拠に
+  なり、使われない。 -/
+  semanticsDigest : Digest
   directives : List Directive
   /-- 意味: 作業の対象（最終テーブルまたはビュー）の名前。決まっていなければ「なし」。
   例: `sales_daily`。 -/
@@ -821,7 +833,7 @@ def goalsOf (ctx : Context) (r : Request) : List GoalInput :=
 def nodesOf (ctx : Context) (r : Request) : List NodeInput :=
   r.impl.closure.map fun x => ⟨x.1, x.2, ctx.lowered x.2⟩
 
-/-- 意味: どの作業にも共通する、作業パッケージの土台。作業の種類、ツールと意味論の版、その
+/-- 意味: どの作業にも共通する、作業パッケージの土台。作業の種類、ツールの版と意味論のダイジェスト、その
 作業の規則、ライブラリの定義（本体つき）、対応している関数の表、成果物の出し方、検査の操作、
 Flowtract が判断しないことの一覧、作業の手順を含む。対象、現行の要件、命題、証明目標、
 ノードはまだ入っていない。
@@ -830,7 +842,7 @@ Flowtract が判断しないことの一覧、作業の手順を含む。対象�
 def basePackage (ctx : Context) (t : Task) : Package :=
   { task := t
     toolVersions := ctx.toolVersions
-    semanticsVersion := ctx.semanticsVersion
+    semanticsDigest := ctx.semanticsDigest
     directives := taskDirectives t
     target := none
     current := none
@@ -926,7 +938,7 @@ library modules, the rules of the task, and what Flowtract does not judge. -/
 theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
     (package c ctx w).task = w.task ∧
     (package c ctx w).toolVersions = ctx.toolVersions ∧
-    (package c ctx w).semanticsVersion = ctx.semanticsVersion ∧
+    (package c ctx w).semanticsDigest = ctx.semanticsDigest ∧
     (package c ctx w).functions = ctx.registry.functionTable ∧
     (package c ctx w).signatures = ctx.registry.supportTable ∧
     (package c ctx w).imports = ctx.imports ∧

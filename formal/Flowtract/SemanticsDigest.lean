@@ -1,0 +1,373 @@
+import Flowtract.Extract
+import Flowtract.Sql.CoreFns
+
+/-!
+# Flowtract.SemanticsDigest — which semantics a verification was made under
+
+There is no hand-maintained name of a "semantics version". The formal semantics a proof
+goal is stated in is identified by a **digest that is computed**: from the content of the
+declarations that give a goal its meaning and of everything they refer to. The version of
+Flowtract itself (an entry of `ImplIdentity.toolVersions`) is the identification meant
+for users; it is not what identifies the semantics.
+
+* **Scope.** The declarations named in `roots` — the meaning of a generated goal
+  (`Goal.denote`, and through it the semantics of a version, of a closure, of a node with
+  its update, of SQL evaluation, and the meaning of stated assumptions), the meaning of
+  satisfiability of assumptions (`satDenote`), the decision whether a closure is inside the
+  formalized range (`closureStatus`: resolution, update methods, lowering, typing), the
+  schema of the target (`targetSchema`) and the function registry (`Sql.Registry.core`) —
+  and every declaration reachable from them by references. The list of roots is a choice,
+  written here explicitly; what is reachable is not a choice.
+* **Deliberately outside the scope.** The generation of proof goals and the decisions of
+  acceptance (`genGoal`, `verify`, `classify`, `observeWith`, `evidenceVerdict`, the checks
+  of types, of the scope of assumptions, of the version and of the environment, the
+  location of a typing fault, the classification of an assumption) are not reachable from
+  the roots and are not meant to be: a goal is generated anew at every run and compared
+  with the goal an evidence item declares, so a change of the generation or of an
+  acceptance decision cannot make old evidence count as a proof of the present goal.
+* **Not in the scope today: the conversion from SQL to the formal model.** `Goal.denote`
+  takes the elaboration as an argument (`Elab.resolve`: from the digest of a compiled
+  definition to the resolved node definition). The conversion itself is not a Lean
+  definition yet — it is a trust boundary — and it is **not reachable from any root**. A
+  change of the conversion would change what the goal for the same SQL means, and the
+  semantics digest would not change; the only thing in the provenance of evidence that
+  could differ is the tool version, which is the identification meant for users. When the
+  conversion becomes a Lean definition (phase E2), the list of roots has to be extended
+  by it: a prerequisite of E2, recorded here and in `TrustBoundary`. No placeholder root
+  is added before that definition exists.
+* **Method.** The declarations are read from the compiled Lean environment of the running
+  tool as an `Catalog.Extraction` (the reading the requirement catalog already uses). Each
+  declaration has a content identity (`Catalog.Decl.digest`: name, kind, type, body,
+  members; not documentation, not the wording of the source). The root names are turned
+  into content identities, the references are followed with `Reach.reach` — the same
+  traversal the catalog and the work packages use — and the result (`Closure`: the
+  identities of the roots, and every reachable identity with the identities it refers to)
+  is hashed.
+* **Determinism.** `closure` and `digest` are functions of the extraction, the root names
+  and the hash; the order of the traversal is fixed by the list of roots and by the order
+  of the references inside each declaration, both of which are part of what is identified.
+  Nothing depends on a clock, a path or the order of files.
+* **Dependencies.** A declaration of the project is identified by its content and followed
+  further. A declaration from outside (the Lean distribution, `Std`) is identified by its
+  name, its type and the identity of the library it comes from, and is not followed
+  further (`Catalog.depsOf`). The proof of a theorem is not part of the scope: it does not
+  change what a goal means.
+* **Fail closed.** If a root is not found, if the references of a reachable declaration
+  are not available, or if the bound of the traversal is reached, there is no digest
+  (`missing_root_no_digest`; `Reach.reach`). A missing digest is never replaced by a
+  constant.
+* **What is proved.** What the closure covers (`closure_covers`); a change outside the
+  closure does not change the digest (`closure_stable`, `digest_stable` — by design:
+  an edit that the meaning of goals does not depend on does not invalidate evidence); a
+  different closure gives a different digest unless the hash collides on these two inputs
+  (`digest_sensitive`), and equal digests mean the same dependency graph below the same
+  roots under the same assumption (`digest_eq_same_semantics`). That the hash does not
+  collide is a stated hypothesis, not a theorem.
+* **Trust boundary** (`TrustBoundary`): that the extraction is what the Lean environment
+  contains, that a content identity names one content, that a library identity names one
+  library content, the hash, and that `Checkers.semantics` is the value this definition
+  gives for the environment of the running tool.
+
+No list of digests is kept, no history, no compatibility table: a digest is compared with
+the digest of the running tool, and nothing else.
+-/
+
+namespace Flowtract.SemanticsDigest
+
+open Flowtract Flowtract.Reach Flowtract.Catalog
+
+/-- The declarations the semantics digest starts from. Every name is resolved when this
+file is compiled, so a renamed or deleted root breaks the build.
+
+意味: 意味論のダイジェストの出発点とする宣言の一覧。証明目標の意味（`Goal.denote`）、前提が同時に
+成り立ちうることの意味（`satDenote`）、依存閉包が対応範囲にあるかの判定（`closureStatus`）、対象
+テーブルのスキーマ（`targetSchema`）、関数レジストリ（`Sql.Registry.core`）。この一覧は選択であり、
+ここに明示する。一覧から参照をたどって届く宣言は、選択ではなく機械的に決まる。
+
+意図して一覧の外に置くもの: 証明目標の生成（`genGoal`）と受理の判定（`verify`、`classify`、証拠の
+判定、型・前提の範囲・版・実行環境の検査など）。証明目標は毎回生成し直して、証拠が宣言する目標と
+照合するので、これらが変わっても、古い証拠が現在の目標の証明として数えられることは無い。
+
+今は対象に入っていないもの: SQL から形式モデルへの変換（ノードの定義の解決、`Elab.resolve`）。
+`Goal.denote` は変換の結果を引数として受け取るだけで、変換そのものは Lean の定義ではなく（信頼
+境界である）、どの出発点からも届かない。変換が変われば、同じ SQL についての証明目標の意味は変わるが、
+このダイジェストは変わらない。変換を Lean の定義として実装するとき（E2）に、その定義をこの一覧に
+加える必要がある（E2 の前提事項）。それまで、見せかけの出発点は加えない。
+
+例: `Goal.denote` からは、実装の版の意味 `versionSem`、依存閉包の実行 `dagSem`、ノードの更新
+`nodeSem`、SQL の評価、前提の成立 `AssumptionDef.holds` に届く。 -/
+def roots : List Lean.Name :=
+  [``Flowtract.Goal.denote, ``Flowtract.satDenote, ``Flowtract.closureStatus,
+    ``Flowtract.targetSchema, ``Flowtract.Sql.Registry.core]
+
+/-- 意味: 出発点の宣言の名前を、抽出結果の宣言の名前と同じ書き方の文字列にしたもの。
+
+例: `Flowtract.Goal.denote`。 -/
+def rootNames : List String := roots.map (·.toString)
+
+/-- What is hashed: the content identities of the roots, in the order of the list of roots,
+and every reachable content identity with the content identities it refers to.
+
+意味: ダイジェストを計算する対象。出発点の宣言の内容識別子（一覧の順）と、そこから参照をたどって
+届くすべての宣言の内容識別子（それぞれ、直接参照する宣言の内容識別子の一覧つき）。内容識別子は
+宣言の名前・種類・型・本体・構成要素から計算した値なので、この一覧は「どの名前の宣言がどの内容
+か」を、届く範囲の全部について定める。
+
+例: `Goal.denote` の内容識別子と、それが参照する `versionSem`、`asDenote` などの内容識別子。 -/
+structure Closure where
+  /-- 意味: 出発点の宣言の内容識別子。出発点の一覧と同じ順。 -/
+  roots : List Digest
+  /-- 意味: 出発点から届く宣言それぞれの内容識別子と、その宣言が直接参照する宣言の内容識別子の一覧。 -/
+  entries : List (Digest × List Digest)
+  deriving DecidableEq, Repr
+
+/-- 意味: 名前の一覧を、抽出結果 `x` の宣言の内容識別子の一覧にする。一つでも見つからない名前が
+あれば「なし」。
+
+例: `Flowtract.Goal.denote` から、その宣言の内容識別子。 -/
+def rootIds (x : Extraction) (names : List String) : Option (List Digest) :=
+  names.mapM fun n => (x.find n).map (·.digest)
+
+/-- The closure of the named declarations in an extracted environment. `none`: a root is
+not found, the references of a reachable declaration are not available, or the bound was
+reached.
+
+意味: 抽出結果 `x`（Lean の環境から読み取った宣言の全体）の中で、名前の一覧 `names` の宣言から
+参照をたどって届く範囲。出発点が見つからない、届く宣言の参照先が入手できない、歩数の上限に達した、
+のいずれかなら「なし」で、そのときダイジェストは作られない。
+
+例: Flowtract 自身の仕様の抽出結果と `rootNames` から、意味論を定める宣言の全体。 -/
+def closure (limit : Nat) (x : Extraction) (names : List String) : Option Closure :=
+  (rootIds x names).bind fun ds =>
+    (reach (projectOf x []).deps limit ds []).map fun r => ⟨ds, r⟩
+
+/-- **The semantics digest**: the hash of the closure of `roots` in the environment of the
+running tool. `h` is the hash (SHA-256 of a canonical serialization in the product).
+
+意味: 意味論のダイジェスト。実行中のツールの Lean の環境の抽出結果 `x` について、`roots` から届く
+範囲（`closure`）を要約関数 `h` に掛けた値。範囲が決まらなければ「なし」。手で書く値ではない。
+
+例: Flowtract 自身の仕様の抽出結果から計算した `sha256:…`。 -/
+def digest (h : Closure → Digest) (limit : Nat) (x : Extraction) : Option Digest :=
+  (closure limit x rootNames).map h
+
+/-! ## What the closure covers -/
+
+/-- **The closure contains the roots and is closed under references.** Every root has an
+entry, every entry carries exactly the references of its declaration, and everything
+referred to has an entry again.
+
+**範囲は、出発点をすべて含み、参照について閉じている。** 出発点の宣言はどれも範囲にあり、範囲の
+各項目に付いた参照先は、その宣言の実際の参照先であり、参照先もまた範囲にある。したがって、証明
+目標の意味が（参照をたどって）依存する宣言は、どれも範囲に入っている。
+
+変数:
+* `limit` — 参照をたどる歩数の上限。例: 100000
+* `x` — Lean の環境から読み取った宣言の全体。例: Flowtract 自身の仕様の抽出結果
+* `names` — 出発点の宣言の名前の一覧。例: `rootNames`
+* `c` — 求めた範囲。例: 意味論を定める宣言の内容識別子の一覧 -/
+theorem closure_covers (limit : Nat) (x : Extraction) (names : List String) (c : Closure)
+    (h : closure limit x names = some c) :
+    rootIds x names = some c.roots ∧ Covers (projectOf x []).deps c.roots c.entries := by
+  unfold closure at h
+  cases hr : rootIds x names with
+  | none => simp [hr] at h
+  | some ds =>
+    simp only [hr, Option.bind_some, Option.map_eq_some_iff] at h
+    obtain ⟨r, hreach, rfl⟩ := h
+    exact ⟨rfl, reach_covers _ _ _ _ hreach⟩
+
+/-- A traversal gives the same result for every dependency function that agrees with the
+given one on the entries of the result. -/
+theorem reach_congr (deps deps' : Digest → Option (List Digest)) :
+    ∀ (n : Nat) (work : List Digest) (acc r : List (Digest × List Digest)),
+      reach deps n work acc = some r → (∀ e ∈ r, deps' e.1 = deps e.1) →
+      reach deps' n work acc = some r := by
+  intro n
+  induction n with
+  | zero =>
+    intro work acc r h _
+    cases work with
+    | nil => simpa [reach] using h
+    | cons d rest => simp [reach] at h
+  | succ n ih =>
+    intro work acc r h hagree
+    cases work with
+    | nil => simpa [reach] using h
+    | cons d rest =>
+      simp only [reach] at h ⊢
+      by_cases hv : acc.any (fun e => decide (e.1 = d)) = true
+      · simp only [hv, ite_true] at h ⊢
+        exact ih rest acc r h hagree
+      · simp only [hv, Bool.false_eq_true, ite_false] at h ⊢
+        cases hd : deps d with
+        | none => simp [hd] at h
+        | some ds =>
+          simp only [hd] at h
+          have hmem : (d, ds) ∈ r :=
+            (reach_spec deps n (ds ++ rest) (acc ++ [(d, ds)]) r h).1 (d, ds) (by simp)
+          have hd' : deps' d = some ds := by rw [hagree (d, ds) hmem]; exact hd
+          simp only [hd']
+          exact ih (ds ++ rest) (acc ++ [(d, ds)]) r h hagree
+
+/-- **A change outside the closure does not change the closure.** If in another
+environment the root names lead to the same content identities and every content identity
+of the closure has the same references, the closure is the same — whatever else differs
+between the two environments.
+
+**範囲の外の変更は、範囲を変えない。** 別の環境 `y` で、出発点の名前が同じ内容識別子に解決され、
+範囲の中のどの内容識別子についても参照先が同じなら、`y` での範囲は `x` での範囲と同じである。
+範囲に入らない宣言（たとえば要件カタログの表示、報告の組み立て、コマンドの引数の扱い）を
+どう変えても、範囲は変わらない。
+
+変数:
+* `limit` — 参照をたどる歩数の上限。例: 100000
+* `x` — 一方の環境の抽出結果。例: 変更前の Flowtract の仕様
+* `y` — もう一方の環境の抽出結果。例: カタログの表示だけを変えたあとの仕様
+* `names` — 出発点の宣言の名前の一覧。例: `rootNames`
+* `c` — `x` での範囲。例: 意味論を定める宣言の内容識別子の一覧
+* `e` — 範囲の中の項目の一つ。例: `versionSem` の内容識別子と、その参照先 -/
+theorem closure_stable (limit : Nat) (x y : Extraction) (names : List String) (c : Closure)
+    (h : closure limit x names = some c) (hroots : rootIds y names = rootIds x names)
+    (hdeps : ∀ e ∈ c.entries, (projectOf y []).deps e.1 = (projectOf x []).deps e.1) :
+    closure limit y names = some c := by
+  unfold closure at h ⊢
+  rw [hroots]
+  cases hr : rootIds x names with
+  | none => simp [hr] at h
+  | some ds =>
+    simp only [hr, Option.bind_some, Option.map_eq_some_iff] at h ⊢
+    obtain ⟨r, hreach, rfl⟩ := h
+    exact ⟨r, reach_congr _ _ limit ds [] r hreach hdeps, rfl⟩
+
+/-- **A change outside the closure does not change the semantics digest.** By design: an
+edit the meaning of proof goals does not depend on leaves the identification of the
+semantics as it is.
+
+**範囲の外の変更は、意味論のダイジェストを変えない。** 証明目標の意味が依存しない宣言の変更では、
+意味論の識別値は同じままである（意図した設計: 意味論に関わらない変更で、識別が変わることはない）。
+
+変数:
+* `h` — 範囲を要約値にする関数。例: 正準な直列化の SHA-256
+* `limit` — 参照をたどる歩数の上限。例: 100000
+* `x` — 一方の環境の抽出結果。例: 変更前の Flowtract の仕様
+* `y` — もう一方の環境の抽出結果。例: カタログの表示だけを変えたあとの仕様
+* `c` — `x` での範囲。例: 意味論を定める宣言の内容識別子の一覧
+* `e` — 範囲の中の項目の一つ。例: `versionSem` の内容識別子と、その参照先 -/
+theorem digest_stable (h : Closure → Digest) (limit : Nat) (x y : Extraction) (c : Closure)
+    (hx : closure limit x rootNames = some c) (hroots : rootIds y rootNames = rootIds x rootNames)
+    (hdeps : ∀ e ∈ c.entries, (projectOf y []).deps e.1 = (projectOf x []).deps e.1) :
+    digest h limit y = digest h limit x := by
+  unfold digest
+  rw [hx, closure_stable limit x y rootNames c hx hroots hdeps]
+
+/-! ## A change of the semantics changes the digest -/
+
+/-- **A changed declaration inside the closure changes the digest**, unless the hash
+collides on the two closures. If some declaration reachable from the roots in one
+environment has a content identity that no reachable declaration of the other environment
+has — its type, its body, its members or its name differ, or it is no longer referred to —
+the two digests differ. The hypothesis `hcoll` states the only way they could be equal: a
+collision of the hash on exactly these two inputs. The statement is exactly this and no
+more: different closures give different values provided the hash does not collide on these
+two closures. That a change which matters to the semantics is reflected in the digest rests
+on the trust boundary — the content identity of a declaration, the hash, the choice of the
+roots — not on this theorem.
+
+**範囲の中の宣言が変われば、ダイジェストが変わる（要約関数がこの 2 つの入力で衝突しない限り）。**
+一方の環境で出発点から届く宣言の内容識別子のうち、他方の環境で届くどの宣言の内容識別子とも違う
+ものが一つでもあれば（型・本体・構成要素・名前のどれかが変わった、または参照されなくなった）、
+2 つのダイジェストは違う。仮定 `hcoll` は、要約関数がこの 2 つの範囲で衝突しないことである。
+衝突しないことは証明しておらず、仮定として明示している。この命題が述べるのは、「範囲が違い、
+要約関数がこの 2 つの範囲で衝突しなければ、値が違う」ことだけである。意味論に影響する変更が
+識別値に反映されることの実質は、この命題にではなく、信頼境界（宣言の内容識別子が内容を表すこと、
+要約関数、出発点の選択）にある。
+
+変数:
+* `h` — 範囲を要約値にする関数。例: 正準な直列化の SHA-256
+* `limit` — 参照をたどる歩数の上限。例: 100000
+* `x` — 一方の環境の抽出結果。例: 変更前の Flowtract の仕様
+* `y` — もう一方の環境の抽出結果。例: `nodeSem` の定義を変えたあとの仕様
+* `cx` — `x` での範囲。例: 変更前の、意味論を定める宣言の内容識別子の一覧
+* `cy` — `y` での範囲。例: 変更後の一覧
+* `e` — `x` での範囲の項目で、その内容識別子が `y` での範囲に無いもの。例: 変更前の `nodeSem`
+* `e'` — `y` での範囲の任意の項目。例: 変更後の `nodeSem` -/
+theorem digest_sensitive (h : Closure → Digest) (limit : Nat) (x y : Extraction)
+    (cx cy : Closure) (hx : closure limit x rootNames = some cx)
+    (hy : closure limit y rootNames = some cy)
+    (e : Digest × List Digest) (he : e ∈ cx.entries) (hne : ∀ e' ∈ cy.entries, e'.1 ≠ e.1)
+    (hcoll : h cx = h cy → cx = cy) : digest h limit x ≠ digest h limit y := by
+  unfold digest
+  rw [hx, hy]
+  intro heq
+  have hc := hcoll (by simpa using heq)
+  subst hc
+  exact hne e he rfl
+
+/-- **Equal digests mean the same semantics content**, unless the hash collides: the root
+names lead to the same content identities in both environments, and one dependency graph
+below them is the graph of both.
+
+**ダイジェストが同じなら、意味論の内容が同じである（要約関数が衝突しない限り）。** 2 つの環境で、
+出発点の名前は同じ内容識別子に解決され、その下の依存グラフ（届く宣言の内容識別子と参照先）は
+同一である。
+
+変数:
+* `h` — 範囲を要約値にする関数。例: 正準な直列化の SHA-256
+* `limit` — 参照をたどる歩数の上限。例: 100000
+* `x` — 一方の環境の抽出結果。例: 証拠を作ったツールの仕様
+* `y` — もう一方の環境の抽出結果。例: 検査するツールの仕様
+* `d` — 両方の環境で得られた同じダイジェスト。例: `sha256:9f…`
+* `cx` — `x` での範囲。例: 証拠を作ったツールの、意味論を定める宣言の一覧
+* `cy` — `y` での範囲。例: 検査するツールの一覧 -/
+theorem digest_eq_same_semantics (h : Closure → Digest) (limit : Nat) (x y : Extraction)
+    (d : Digest) (hx : digest h limit x = some d) (hy : digest h limit y = some d)
+    (hcoll : ∀ cx cy, closure limit x rootNames = some cx → closure limit y rootNames = some cy →
+      h cx = h cy → cx = cy) :
+    ∃ c : Closure, rootIds x rootNames = some c.roots ∧ rootIds y rootNames = some c.roots ∧
+      Covers (projectOf x []).deps c.roots c.entries ∧
+      Covers (projectOf y []).deps c.roots c.entries := by
+  unfold digest at hx hy
+  cases hcx : closure limit x rootNames with
+  | none => simp [hcx] at hx
+  | some cx =>
+    cases hcy : closure limit y rootNames with
+    | none => simp [hcy] at hy
+    | some cy =>
+      simp only [hcx, hcy, Option.map_some, Option.some.injEq] at hx hy
+      have hc := hcoll cx cy hcx hcy (hx.trans hy.symm)
+      subst hc
+      obtain ⟨h1, h2⟩ := closure_covers limit x rootNames cx hcx
+      obtain ⟨h3, h4⟩ := closure_covers limit y rootNames cx hcy
+      exact ⟨cx, h1, h3, h2, h4⟩
+
+/-- **Without every root there is no digest.** A root that is not in the environment is
+not skipped.
+
+**出発点の宣言が一つでも環境に無ければ、ダイジェストは無い。** 見つからない出発点を飛ばして
+計算することはない。
+
+変数:
+* `h` — 範囲を要約値にする関数。例: 正準な直列化の SHA-256
+* `limit` — 参照をたどる歩数の上限。例: 100000
+* `x` — 環境の抽出結果。例: `Goal.denote` を読み取れなかった抽出結果
+* `n` — 見つからない出発点の名前。例: `Flowtract.Goal.denote` -/
+theorem missing_root_no_digest (h : Closure → Digest) (limit : Nat) (x : Extraction)
+    (n : String) (hn : n ∈ rootNames) (hf : x.find n = none) : digest h limit x = none := by
+  have key : ∀ (l : List String), n ∈ l →
+      l.mapM (fun n => (x.find n).map (·.digest)) = none := by
+    intro l
+    induction l with
+    | nil => intro hm; cases hm
+    | cons a l ih =>
+      intro hm
+      rw [List.mapM_cons]
+      rcases List.mem_cons.1 hm with rfl | hm
+      · simp [hf]
+      · cases (x.find a).map (·.digest) with
+        | none => rfl
+        | some v => simp [ih hm]
+  unfold digest closure rootIds
+  simp [key rootNames hn]
+
+end Flowtract.SemanticsDigest

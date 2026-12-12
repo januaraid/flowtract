@@ -37,11 +37,13 @@ use flowtract_core::{catalog, manifest, site, value};
 /// told (for example a generator that is not where it is expected), it is `Input` too.
 /// Catalog data given to `docs-site` is input: malformed data there is `Input`.
 ///
-/// One case is `Failed` although the project can cause it: the generator is started in
-/// the project directory, so that the toolchain the project names is the one used; if
-/// that toolchain cannot be found (for example a `lean-toolchain` file naming a version
-/// that is not installed), the generator cannot locate the Lean toolchain and reports its
-/// exit code 5, which cannot be told apart here from a missing Lean installation.
+/// A required toolchain that is not installed is a problem of the execution environment
+/// and is `Failed` (exit code 5; owner decision 2026-12-12, fifth directive), whichever
+/// file names the toolchain: the generator is started in the project directory, so that
+/// the toolchain the project names is the one used; if that toolchain is not installed
+/// (for example a `lean-toolchain` file naming a version that is not there), the generator
+/// cannot locate the Lean toolchain and reports its exit code 5, as for a missing Lean
+/// installation.
 #[derive(Debug)]
 pub enum Outcome {
     Delivered(String),
@@ -352,9 +354,11 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path) -> Result<Outc
             // project (modules not loadable, extraction refused, content this version does
             // not write); 2, it refused its arguments, which are built from the manifest.
             Some(c @ (2 | 3)) => Outcome::Input(format!("model generator refused the project (exit {}): {}", c, stderr)),
-            // 5: the generator's own processing failed (Lean toolchain or distribution not
-            // loadable, the model not writable, an internal error after the project was
-            // read). Not a matter of the project given.
+            // 5: the generator's own processing failed or its environment is missing (Lean
+            // toolchain not installed or distribution not loadable, the model not writable,
+            // an internal error after the project was read). Not unusable input: a
+            // toolchain that is not installed is a problem of the execution environment
+            // (decided: exit code 5).
             Some(5) => Outcome::Failed(format!("model generator failed (exit 5): {}", stderr)),
             // Any other code is not one the generator defines (a crash); no code means it
             // was ended from outside.

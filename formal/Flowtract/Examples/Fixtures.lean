@@ -36,8 +36,8 @@ def lib₀ : ReqLib where
   req st :=
     if st = "d1" then some ⟨"mart.sales", [.int64], fun _ _ => True⟩ else none
   assume a :=
-    if a = ("A1", "a1") then some ⟨Conforms cat₀⟩
-    else if a = ("A2", "a2") then some ⟨fun _ => True⟩
+    if a = ("A1", "a1") then some { tables := ["raw.orders"], pred := Conforms cat₀ }
+    else if a = ("A2", "a2") then some { tables := [], pred := fun _ => True }
     else none
 
 def E₀ : Elab := ⟨env₀, core_consistent, res₀, lib₀⟩
@@ -72,26 +72,28 @@ def c₀ : Checkers where
   resolve := res₀
   lib := lib₀
   registry := Registry.core
+  semantics := "semantics:example"
   catalog _ := cat₀
   graph d := if d == "art" then some g₀ else none
-  config d := if d == "cfg" then some ⟨supportedSemantics, true, supportedDialect, supportedEngine⟩
+  config d := if d == "cfg" then some ⟨true, supportedDialect, supportedEngine⟩
     else none
   spec d t := if d == "r3" && t == "mart.sales" then some spec₀ else none
 
 theorem lib₀_assume_db₀ (a : String × Digest) (d : AssumptionDef) (h : lib₀.assume a = some d) :
-    d.pred db₀ := by
+    d.holds db₀ := by
   simp only [lib₀] at h
   split at h
   · cases h
+    refine ⟨fun _ hn => (nomatch hn), ?_⟩
     intro t k hk
     simp only [cat₀] at hk
     split at hk
     · rename_i ht
       subst ht
-      exact ⟨[], by simp [db₀], fun _ hr => by cases hr⟩
+      exact ⟨[], by simp [restrictTo, db₀], fun _ hr => by cases hr⟩
     · cases hk
   · split at h
-    · cases h; trivial
+    · cases h; exact ⟨fun _ hn => (nomatch hn), trivial⟩
     · cases h
 
 theorem c₀_sound : CheckersSound E₀ c₀ where
@@ -123,7 +125,7 @@ theorem c₀_sound : CheckersSound E₀ c₀ where
 
 def impl₀ : ImplIdentity :=
   { implRevision := "c1", compiledArtifact := "art", closure := closure₀,
-    configuration := "cfg", semanticsVersion := supportedSemantics, toolVersions := [("lean", "4.36.0")] }
+    configuration := "cfg", semanticsDigest := "semantics:example", toolVersions := [("lean", "4.36.0")] }
 
 def ev₀ : ProofEvidence :=
   { key := p₁.key, binding := genBinding spec₀ impl₀,

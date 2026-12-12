@@ -31,7 +31,8 @@ def established : Report := mkReport c req
 theorem established_passes :
     established.established = true ∧ established.failed = [] := by decide
 
-/-- The proposition: proved, with the assumption it is proved under and the evidence. -/
+/-- The proposition: proved, with the assumption it is proved under, the evidence, and the
+assumption the accepted proof uses, which is about an input other than the target. -/
 theorem established_obligations :
     established.obligations =
       [{ key := ("ORDERS-PRESERVED", .post), statement := "req:mart.sales:orders-preserved"
@@ -40,13 +41,17 @@ theorem established_obligations :
                         observation := .proof true true true .witnessed .witnessed
                         binding := ⟨[("lean", "4.36.0"), ("flowtract", "0.7")], "spec:1"⟩
                         provenanceCurrent := true
-                        artifact := .proof "proof:orders-preserved" [aNN] }] }] := by decide
+                        artifact := .proof "proof:orders-preserved" [aNN] }]
+         used := [⟨aNN, some .otherInputs⟩] }] := by decide
 
-/-- The stated assumption is listed; the report says nothing about the data. The
-condition without a formal proposition is listed as it is written, and the verification
-is established all the same: exit class success. -/
+/-- The stated assumption is listed with the table it declares and its use: the accepted
+proof has it as a hypothesis, so it needs confirmation outside; the report says nothing
+about the data. The condition without a formal proposition is listed as it is written, and
+the verification is established all the same: exit class success. -/
 theorem established_assumptions :
     established.assumptions = [aNN] ∧
+    established.assumptionRows =
+      [⟨aNN, ["raw.orders"], some .otherInputs, .needsConfirmation⟩] ∧
     established.unformalized = ["売上金額の通貨は円である"] ∧
     established.exitClass = .success := by decide
 
@@ -58,7 +63,7 @@ reviewed against the official reference. Nothing is shown as implemented by the
 product. -/
 theorem established_support :
     established.closure = .supported ∧
-    established.nodes = [⟨"stg.orders", "sql:stg", .supported⟩, ⟨"mart.sales", "sql:mart", .supported⟩] ∧
+    established.nodes = [⟨"stg.orders", "sql:stg", .supported, none, []⟩, ⟨"mart.sales", "sql:mart", .supported, none, []⟩] ∧
     established.functions.map (fun x => (x.fn, x.level, x.registered, x.completeness)) =
       [("$add", .partialDomain, .full, .incomplete),
        ("$equal", .partialDomain, .full, .incomplete),
