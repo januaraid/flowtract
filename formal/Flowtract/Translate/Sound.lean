@@ -17,8 +17,10 @@ the meaning of the converted query. This file lifts it to a dependency closure o
   exactly the output columns of the statement, every cell a value (`setFull`). This is a
   definition of this file, written on the meaning of one statement
   (`Resolved.QueryStmt.sem`); it mentions neither the converted queries nor the pipeline
-  model. A view is treated like a table: its content is the result of its statement on
-  the database of that moment (modelling decision; the same one `Pipeline.nodeSem` makes).
+  model. In `RunStmts` every node is a table. Tables and logical views are told apart by
+  the second half of this file (`Stmt`, `RunClosureStmts`, `closureStmtsSem`): a statement
+  that creates a view evaluates nothing, and a statement that scans a view evaluates the
+  statement of the view at that moment (`stmtWithViews`).
 * **The pipeline model** (`Pipeline.dagSem` with `Pipeline.nodeSem`) of the converted
   queries, each as a node created by replacement (`NodeProgram.table`), over the value
   model of the database (`Resolved.erase`).
@@ -32,7 +34,13 @@ the meaning of the converted query. This file lifts it to a dependency closure o
 * `run_translated` — a run of the statements and a run of the model correspond step by
   step: every outcome of one is the outcome of the other, erased through the layout.
 * `translate_dag_sound` — the permitted outcomes for the target are the same on both
-  sides.
+  sides (every node a table).
+* `translate_closure_sound` — the same for a closure of tables and logical views: the
+  statements with `CREATE VIEW` evaluating nothing (`closureStmtsSem`) against
+  `Pipeline.closureSem` of the converted queries. Additional premise: every statement
+  scans every table it was converted against. For a view target whose closure contains a
+  table both sides permit every outcome (no meaning is claimed; `Translate.step` refuses
+  that shape).
 
 ## Premises of the lifting (hypotheses of the theorems)
 
@@ -48,15 +56,18 @@ the meaning of the converted query. This file lifts it to a dependency closure o
 
 ## What is not established here
 
-* **That `Translate.step` returns a translation with these premises.** `step` computes
-  every node by `convert` and `derivedColumns` against exactly such tables and checks
-  `typeDag`; that its answer satisfies `Translated` and that the names are different
-  (which the reading and `Dependency.checkClosure` are meant to ensure) is not a theorem.
-* Incremental nodes: the lifting covers `NodeProgram.table` only.
-* That `RunStmts` is what the framework and BigQuery do with the statements of a closure
-  (one statement per node, in this order, each replacing the table of its node, a view
-  like a table), and that a created table has exactly the derived columns in the derived
-  order: trust boundaries, as for a single statement.
+* That `Translate.step` returns a translation with these premises is not established
+  here; it is a theorem of `Flowtract.Translate` (`step_translated`, `step_sound`).
+* Incremental nodes: the lifting covers `NodeProgram.table` and logical views only.
+* That `RunClosureStmts` is what the framework and BigQuery do with the statements of a
+  closure (one statement per node, in this order, a table replaced by the result of its
+  statement, a view evaluated by its readers), and that a created table has exactly the
+  derived columns in the derived order: trust boundaries, as for a single statement.
+* Views whose query can fail: `stmtWithViews` makes a failure of the view's statement a
+  failure of its reader, which is narrower than what BigQuery was observed to do (it may
+  not evaluate a failing expression the reader does not need). The theorem holds for them
+  as a statement about the two definitions; the product refuses them
+  (`Pipeline.inexactView?`), so nothing is claimed about BigQuery for such a view.
 -/
 
 namespace Flowtract.Translate

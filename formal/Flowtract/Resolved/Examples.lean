@@ -1,6 +1,7 @@
 import Flowtract.Sql.CoreFns
 import Flowtract.Resolved.Preserve
 import Flowtract.Analyzer.Request
+import Flowtract.Resolved.Builtins
 import Flowtract.Translate.Sound
 
 /-!
@@ -352,5 +353,37 @@ theorem chain_sound (env : Env) (hreg : env.reg = Registry.core) (stamp : String
   Translate.translate_dag_sound (hreg ▸ core_consistent) inputs [stgItem, martItem] _
     chain_premises.1 chain_premises.2.1 (hreg ▸ chain_premises.2.2) (ordersDb stamp)
     (ordersDb_conforms stamp) o
+
+/-- **表は、解析器の異なる（名前、番号）の組を、同じレジストリの関数に写さない。** 表の関数の
+並びに重複が無い。`builtins_registered` の「同じ組を 2 度持たない」と合わせて、表は（名前、番号）
+の組とレジストリの関数の 1 対 1 の対応である。 -/
+theorem builtins_injective : (builtins.map (·.fn)).Nodup := by decide
+
+/-- The chain with `staging.stg_open` as a **logical view**: the same statements and
+queries, the node of the view marked as one. -/
+def stgView : Translate.Item := { stgItem with view := true }
+
+/-- `translate_closure_sound` applied to the chain `raw.orders` → view `staging.stg_open`
+→ table `mart.open_orders`: creating the view evaluates nothing, and the statement of the
+table evaluates the view when it runs. The statements were written by hand. **An
+illustration that the premises are satisfiable; not a test of the theorem.** -/
+theorem viewChain_sound (env : Env) (hreg : env.reg = Registry.core) (stamp : String)
+    (o : Outcome Table) :
+    Translate.closureStmtsSem env (layoutOf (Translate.schemasAfter inputs [stgView, martItem]))
+        (Translate.closureStmts [stgView, martItem]) "flowtract-fixture.mart.open_orders"
+        (ordersDb stamp) o ↔
+      Pipeline.closureSem (Sql.srcSem env) Pipeline.queryReads
+        (Translate.closureModel [stgView, martItem]) "flowtract-fixture.mart.open_orders"
+        (erase (layoutOf (Translate.schemasAfter inputs [stgView, martItem])) (ordersDb stamp)) o :=
+  Translate.translate_closure_sound (hreg ▸ core_consistent) inputs [stgView, martItem] _
+    (by decide) ⟨by decide, by decide, by decide, by decide, by decide, by decide, trivial⟩
+    (by decide) (hreg ▸ (by decide)) (ordersDb stamp) (ordersDb_conforms stamp) o
+
+/-- The view of the chain is in the fragment that cannot fail (`Pipeline.exactOut`,
+`Pipeline.inexactView?`). -/
+example :
+    (Pipeline.exactOut Registry.core (Translate.catalogOf inputs) [] stgView.query).isSome = true ∧
+      Pipeline.inexactView? Registry.core (fun _ => none) (Translate.catalogOf inputs) []
+        (Translate.closureModel [stgView]) = none := by decide
 
 end Flowtract.Resolved.Examples
