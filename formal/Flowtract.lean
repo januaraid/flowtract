@@ -57,6 +57,11 @@ import Flowtract.Term
 import Flowtract.Catalog
 import Flowtract.Extract
 import Flowtract.SemanticsDigest
+import Flowtract.Spec
+import Flowtract.Verify
+import Flowtract.Verify.Bridge
+import Flowtract.Verify.LibShape
+import Flowtract.Verify.Run
 import Flowtract.Table
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
