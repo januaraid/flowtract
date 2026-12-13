@@ -78,10 +78,24 @@ names share a number, `decode` answers the first one).
 ## What is proved and what is not
 
 Proved: `DecidableEq` of `Val` and `Msg` is a decision of equality (`Val.eq_of_beq`,
-`Val.beq_refl`). Proved one layer down: `Wire.parse_emit`. **Not proved**: that `decode`
-reads back what `encode` wrote (`decode ds t (encode ds m) = .ok m`), and that the bytes
-`encode` writes are what a protobuf library writes or accepts. These are checked on examples
-only (`Flowtract.Proto.Examples`), including bytes written by the protobuf library.
+`Val.beq_refl`). Proved one layer down: `Wire.parse_emit`, and for every accepted input
+`Wire.parseRange_sound` (`Flowtract.Proto.WireSound`: the accepted bytes are exactly the
+records of the fields read). Proved about `decode` itself, in `Flowtract.Proto.Faithful`, for
+every input and every table that `Descriptors.ofFileDescriptorSet` answers: when `decode`
+answers a message, the input is an encoding of that message in which every byte and every
+record is accounted for (`decode_encodes`), and two inputs with the same answer carry the same
+content — they differ at most in the length of varints, in the order of records of different
+field numbers and in the use of the packed form (`decode_injective`). So `decode` drops
+nothing: a field on the wire is in the answer or the input is refused.
+
+**Not proved**: that `decode` reads back what `encode` wrote (`decode ds t (encode ds m) =
+.ok m`), and that the bytes `encode` writes are what a protobuf library writes or accepts.
+These are checked on examples only (`Flowtract.Proto.Examples`), including bytes written by
+the protobuf library.
+
+The reading of one message is written in named steps (`oneOrPacked`, `valuesOfWire`,
+`fieldValues`, `decodeField`, `decodeMsg`) so that the statements above can be made about
+each of them.
 -/
 
 namespace Flowtract.Proto

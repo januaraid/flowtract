@@ -17,9 +17,12 @@ themselves. The same is stated for the content of a packed field (`parsePackedRa
 So no byte of an accepted input is skipped by the reader of the wire format, and the list of
 fields determines the bytes up to the length of the varints.
 
-Not stated here: that `IsFields` determines the list of fields from the bytes (unique
-reading); that an `IsFields` whose varints are at most 10 bytes long and fit 64 bits is
-accepted by `parseRange` (completeness).
+The relation has one reading only: the same bytes are the records of one list of fields
+(`IsFields.unique`), and packed content of a given element wire type is the content of one
+list of values (`IsBodies.unique`).
+
+Not stated here: that an `IsFields` whose varints are at most 10 bytes long and fit 64 bits
+is accepted by `parseRange` (completeness).
 -/
 
 namespace Flowtract.Proto.Wire
@@ -496,5 +499,194 @@ theorem parsePackedRange_sound {wireType : Nat} {b : ByteArray} {start stop : Na
       exact ⟨e2, by simpa using e3, by omega⟩
     · cases h
   · simp only [hc, ite_false] at h; cases h
+
+/-! ## The records determine the fields: one reading only -/
+
+theorem IsVarint.prefix_unique {l l' r r' : List UInt8} {n n' : Nat} (h : IsVarint l n)
+    (h' : IsVarint l' n') (e : l ++ r = l' ++ r') : l = l' ∧ n = n' ∧ r = r' := by
+  induction h generalizing l' n' with
+  | last x hx =>
+    cases h' with
+    | last x' hx' =>
+      simp only [List.cons_append, List.nil_append, List.cons.injEq] at e
+      obtain ⟨e1, e2⟩ := e
+      subst e1
+      exact ⟨rfl, rfl, e2⟩
+    | more x' rest' v' hx' _ =>
+      simp only [List.cons_append, List.nil_append, List.cons.injEq] at e
+      obtain ⟨e1, _⟩ := e
+      subst e1
+      exact absurd hx hx'
+  | more x rest v hx _ ih =>
+    cases h' with
+    | last x' hx' =>
+      simp only [List.cons_append, List.nil_append, List.cons.injEq] at e
+      obtain ⟨e1, _⟩ := e
+      subst e1
+      exact absurd hx' hx
+    | more x' rest' v' hx' ht' =>
+      simp only [List.cons_append, List.cons.injEq] at e
+      obtain ⟨e1, e2⟩ := e
+      subst e1
+      obtain ⟨g1, g2, g3⟩ := ih ht' e2
+      subst g1; subst g2
+      exact ⟨rfl, rfl, g3⟩
+
+theorem fixedList_inj : ∀ (width n n' : Nat), n < 256 ^ width → n' < 256 ^ width →
+    fixedList width n = fixedList width n' → n = n' := by
+  intro width
+  induction width with
+  | zero => intro n n' h h' _; simp at h h'; omega
+  | succ w ih =>
+    intro n n' h h' e
+    simp only [fixedList, List.cons.injEq] at e
+    obtain ⟨e1, e2⟩ := e
+    rw [Nat.pow_succ] at h h'
+    have := ih (n / 256) (n' / 256) (by omega) (by omega) e2
+    have e3 : (n % 256).toUInt8.toNat = (n' % 256).toUInt8.toNat := by rw [e1]
+    simp at e3
+    omega
+
+theorem append_inj_of_length {l l' r r' : List UInt8} (e : l ++ r = l' ++ r')
+    (hl : l.length = l'.length) : l = l' ∧ r = r' :=
+  List.append_inj e hl
+
+theorem IsBody.unique {w w' : WireVal} {l l' r r' : List UInt8} (h : IsBody w l)
+    (h' : IsBody w' l') (hw : w.wireType = w'.wireType) (e : l ++ r = l' ++ r') :
+    w = w' ∧ l = l' ∧ r = r' := by
+  cases h with
+  | varint hv =>
+    cases h' with
+    | varint hv' =>
+      obtain ⟨g1, g2, g3⟩ := hv.prefix_unique hv' e
+      exact ⟨by rw [UInt64.toNat.inj g2], g1, g3⟩
+    | fixed64 v' => cases hw
+    | bytes _ => cases hw
+    | fixed32 v' => cases hw
+  | fixed64 v =>
+    cases h' with
+    | varint _ => cases hw
+    | fixed64 v' =>
+      obtain ⟨g1, g2⟩ := append_inj_of_length e (by simp [fixedList_length])
+      have := fixedList_inj 8 _ _ (by rw [pow_256_8]; simpa using v.toNat_lt)
+        (by rw [pow_256_8]; simpa using v'.toNat_lt) g1
+      exact ⟨by rw [UInt64.toNat.inj this], g1, g2⟩
+    | bytes _ => cases hw
+    | fixed32 v' => cases hw
+  | bytes hv =>
+    cases h' with
+    | varint _ => cases hw
+    | fixed64 v' => cases hw
+    | bytes hv' =>
+      rename_i p l1 p' l1'
+      rw [List.append_assoc, List.append_assoc] at e
+      obtain ⟨g1, g2, g3⟩ := hv.prefix_unique hv' e
+      obtain ⟨g4, g5⟩ := append_inj_of_length g3 (by simpa using g2)
+      have : p = p' := by
+        apply ByteArray.ext
+        apply Array.ext'
+        exact g4
+      subst this; subst g1
+      exact ⟨rfl, rfl, g5⟩
+    | fixed32 v' => cases hw
+  | fixed32 v =>
+    cases h' with
+    | varint _ => cases hw
+    | fixed64 v' => cases hw
+    | bytes _ => cases hw
+    | fixed32 v' =>
+      obtain ⟨g1, g2⟩ := append_inj_of_length e (by simp [fixedList_length])
+      have := fixedList_inj 4 _ _ (by rw [pow_256_4]; simpa using v.toNat_lt)
+        (by rw [pow_256_4]; simpa using v'.toNat_lt) g1
+      exact ⟨by rw [UInt32.toNat.inj this], g1, g2⟩
+
+theorem WireVal.wireType_lt (w : WireVal) : w.wireType < 8 := by
+  cases w <;> simp [WireVal.wireType]
+
+theorem IsVarint.ne_nil {l : List UInt8} {n : Nat} (h : IsVarint l n) : l ≠ [] := by
+  cases h <;> simp
+
+theorem IsBody.ne_nil {w : WireVal} {l : List UInt8} (h : IsBody w l) : l ≠ [] := by
+  cases h with
+  | varint hv => exact hv.ne_nil
+  | fixed64 v => simp [fixedList]
+  | bytes hv => simp [hv.ne_nil]
+  | fixed32 v => simp [fixedList]
+
+theorem IsFields.unique' {fs : List (Nat × WireVal)} {bs : List UInt8} (h : IsFields fs bs) :
+    ∀ {fs' : List (Nat × WireVal)} {bs' : List UInt8}, IsFields fs' bs' → bs = bs' → fs = fs' := by
+  induction h with
+  | nil =>
+    intro fs' bs' h' e
+    cases h' with
+    | nil => rfl
+    | cons _ _ ht _ _ =>
+      have := ht.ne_nil
+      simp at e
+      exact absurd e.1 this
+  | @cons num w t body rest fs0 h1 h2 ht hb _ ih =>
+    intro fs' bs' h' e
+    cases h' with
+    | nil =>
+      have := ht.ne_nil
+      simp at e
+      exact absurd e.1 this
+    | @cons num' w' t' body' rest' fs0' h1' h2' ht' hb' hr' =>
+      obtain ⟨g1, g2, g3⟩ := ht.prefix_unique ht' e
+      have hw := w.wireType_lt
+      have hw' := w'.wireType_lt
+      have hn : num = num' := by omega
+      have hwt : w.wireType = w'.wireType := by omega
+      obtain ⟨g4, g5, g6⟩ := hb.unique hb' hwt g3
+      subst hn; subst g4
+      rw [ih hr' g6]
+
+/-- **1 つのバイトの並びをレコードの並びとして読む読み方は 1 通りしかない：同じバイトの並びが
+2 つのフィールドの並びのレコードであるなら、2 つの並びは等しい。**
+
+変数:
+- `fs`、`fs'`: フィールド（番号と値）の並び。
+- `bs`: バイトの並び。 -/
+theorem IsFields.unique {fs fs' : List (Nat × WireVal)} {bs : List UInt8} (h : IsFields fs bs)
+    (h' : IsFields fs' bs) : fs = fs' :=
+  h.unique' h' rfl
+
+theorem IsBodies.unique' {wt : Nat} {ws : List WireVal} {bs : List UInt8}
+    (h : IsBodies ws bs) :
+    ∀ {ws' : List WireVal} {bs' : List UInt8}, IsBodies ws' bs' → bs = bs' →
+      (∀ x ∈ ws, x.wireType = wt) → (∀ x ∈ ws', x.wireType = wt) → ws = ws' := by
+  induction h with
+  | nil =>
+    intro ws' bs' h' e _ _
+    cases h' with
+    | nil => rfl
+    | cons hb _ =>
+      have := hb.ne_nil
+      simp at e
+      exact absurd e.1 this
+  | @cons w l r ws0 hb _ ih =>
+    intro ws' bs' h' e hw hw'
+    cases h' with
+    | nil =>
+      have := hb.ne_nil
+      simp at e
+      exact absurd e.1 this
+    | @cons w' l' r' ws0' hb' hr' =>
+      have e1 := hw w (by simp)
+      have e2 := hw' w' (by simp)
+      obtain ⟨g1, g2, g3⟩ := hb.unique hb' (by rw [e1, e2]) e
+      subst g1
+      rw [ih hr' g3 (fun x hx => hw x (by simp [hx])) (fun x hx => hw' x (by simp [hx]))]
+
+/-- **packed 形式の中身を、決まった wire type の値の並びとして読む読み方は 1 通りしかない。**
+
+変数:
+- `wt`: 要素の wire type。
+- `ws`、`ws'`: 値の並び。どの値も wire type は `wt`。
+- `bs`: バイトの並び。 -/
+theorem IsBodies.unique {wt : Nat} {ws ws' : List WireVal} {bs : List UInt8} (h : IsBodies ws bs)
+    (h' : IsBodies ws' bs) (hw : ∀ x ∈ ws, x.wireType = wt) (hw' : ∀ x ∈ ws', x.wireType = wt) :
+    ws = ws' :=
+  h.unique' h' rfl hw hw'
 
 end Flowtract.Proto.Wire

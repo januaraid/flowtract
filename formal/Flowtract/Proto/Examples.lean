@@ -1,4 +1,5 @@
 import Flowtract.Proto.ExampleVectors
+import Flowtract.Proto.Faithful
 
 /-!
 # Flowtract.Proto.Examples — the protobuf reader on concrete bytes
@@ -6,7 +7,8 @@ import Flowtract.Proto.ExampleVectors
 Statements about concrete inputs, each checked by the kernel (`decide +kernel`: the
 definitions are evaluated as they are; no axiom is added). They are examples, not a proof
 of the general properties: what is proved in general is stated in `Flowtract.Proto.Wire`
-(`parse_emit`) and in the head of `Flowtract.Proto.Decode`.
+(`parse_emit`), `Flowtract.Proto.WireSound` and `Flowtract.Proto.Faithful` (`decode` loses
+nothing of its input) and in the head of `Flowtract.Proto.Decode`.
 
 1. **Against the protobuf library.** For the five invented schemas of
    `formal/scripts/proto-vectors` (`Flowtract.Proto.ExampleVectors`, generated): the reader
@@ -403,6 +405,16 @@ theorem set_refuses_extensions :
         = "extension e: number 200 is in no extension range of M"
       ∧ refusal (setOf [(4, msgD "M" [(5, sub [(1, .varint 100), (2, .varint 200)])]),
                          (7, fieldD "e" 199 1 5 [(2, str ".M")])])
+        = "" := by decide +kernel
+
+/-- Two values of an enum with the same name are refused (the name could not say which
+number was on the wire); two names for one number are accepted. -/
+theorem set_refuses_duplicate_enum_value_names :
+    refusal (setOf [(5, sub [(1, str "E"), (2, sub [(1, str "A"), (2, .varint 0)]),
+                              (2, sub [(1, str "A"), (2, .varint 1)])])])
+        = "enum E: value name A is declared twice"
+      ∧ refusal (setOf [(5, sub [(1, str "E"), (2, sub [(1, str "A"), (2, .varint 0)]),
+                                  (2, sub [(1, str "B"), (2, .varint 0)])])])
         = "" := by decide +kernel
 
 /-- A group field is recorded in the table (`FieldType.group`); the message is refused only

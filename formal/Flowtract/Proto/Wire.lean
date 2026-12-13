@@ -24,7 +24,9 @@ them are statements of ordinary arithmetic.
 `parse_emit` states that `parse` reads back what `emit` wrote, for every field list whose
 field numbers are in the valid range. It says nothing about bytes that `emit` did not write
 (for example that different byte strings give different field lists: they do not, because
-of the longer varints).
+of the longer varints). What holds of every input that `parse` accepts — the bytes are
+exactly the records of the fields read, and nothing is skipped — is stated in
+`Flowtract.Proto.WireSound`.
 
 All recursion is structural on a fuel value bounded by the input size. Reading works on
 indices into one byte array: `parseRange` reads a range of it and answers a
