@@ -156,7 +156,7 @@ jobs:
       run:
         shell: bash
     env:
-      PY: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+      PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
       RUNNER: analyzer/selftest/runner/target/release/ft-analyzer-selftest
       MODULE: analyzer-out/flowtract_analyzer.wasm
       # a host setting the module must not see
