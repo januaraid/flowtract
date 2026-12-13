@@ -264,7 +264,7 @@ theorem slotOf_value {table : String} {t : Schema.Table} {col : ScanCol} {p : Na
           cases h
           exact ⟨heq ▸ hpos, hty⟩
         · cases h
-      · cases h
+      · split at h <;> cases h
       · cases h
     · cases h
 

@@ -13,7 +13,7 @@ REQ-03	15 conditions	14 with propositions	62 theorems
 REQ-04	10 conditions	10 with propositions	29 theorems
 REQ-05	5 conditions	5 with propositions	10 theorems
 REQ-06	19 conditions	17 with propositions	64 theorems
-REQ-07	11 conditions	8 with propositions	55 theorems
+REQ-07	11 conditions	8 with propositions	58 theorems
 REQ-08	8 conditions	8 with propositions	29 theorems
 REQ-11	7 conditions	6 with propositions	16 theorems
 REQ-12	8 conditions	8 with propositions	45 theorems
@@ -49,22 +49,22 @@ OBL-CLI-005	cli::limits	Flowtract.Cli.Invocation.limits	open
 OBL-CLI-006	cli::verify_outcome	Flowtract.Cli.verifyOutcome	open
 OBL-EFFECT-001	effects::allowed	Flowtract.Effects.allowed	open
 OBL-EFFECT-002	effects::run	Flowtract.Effects.Permitted	open
-declarations checked: 11301, theorems: 3502, required theorem references: 764, violations: 0
+declarations checked: 11308, theorems: 3505, required theorem references: 767, violations: 0
 == audit-selftest
 rejected with all four violations reported (expected)
 == leanchecker
 leanchecker --fresh Flowtract: exit 0
 == nanoda
-Checked 80761 declarations with no typechecker errors, 1 pretty printer errors: [
+Checked 80769 declarations with no typechecker errors, 1 pretty printer errors: [
     "Unable to print axioms",
 ]
 == summary (phase)
 stage             result  exit  seconds
-versions          pass    0     0
-build             pass    0     1
+versions          pass    0     1
+build             pass    0     0
 forbidden-tokens  pass    0     0
-audit             pass    0     2
-audit-selftest    pass    0     2
-leanchecker       pass    0     49
-nanoda            pass    0     50
+audit             pass    0     4
+audit-selftest    pass    0     3
+leanchecker       pass    0     84
+nanoda            pass    0     62
 VERIFY phase: PASS (exit 0)

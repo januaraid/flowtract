@@ -176,15 +176,16 @@ pub(crate) struct Project {
 }
 
 pub(crate) fn project(dir: &Path) -> Result<Project, Outcome> {
-    let dir = input(dir.canonicalize(), "requirements directory", dir)?;
-    let file = dir.join("flowtract.toml");
-    let text = input(fs::read_to_string(&file), "manifest", &file)?;
+    // messages name the directory as the caller wrote it, never the resolved path (which the caller did
+    // not write and which shows more of the machine than the caller named)
+    let typed = dir;
+    let dir = input(dir.canonicalize(), "requirements directory", typed)?;
+    let text = input(fs::read_to_string(dir.join("flowtract.toml")), "manifest", &typed.join("flowtract.toml"))?;
     let m = manifest::parse(&text).map_err(Outcome::Input)?;
     let sub = |rel: &str, what: &str| -> Result<PathBuf, Outcome> {
-        let p = dir.join(rel);
-        let p = input(p.canonicalize(), what, &p)?;
+        let p = input(dir.join(rel).canonicalize(), what, &typed.join(rel))?;
         if !p.starts_with(&dir) {
-            return Err(Outcome::Input(format!("{} {} is outside the requirements directory", what, p.display())));
+            return Err(Outcome::Input(format!("{} {} is outside the requirements directory", what, typed.join(rel).display())));
         }
         Ok(p)
     };

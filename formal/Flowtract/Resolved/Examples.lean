@@ -1,6 +1,7 @@
 import Flowtract.Sql.CoreFns
 import Flowtract.Resolved.Preserve
 import Flowtract.Analyzer.Request
+import Flowtract.Translate.Sound
 
 /-!
 # Flowtract.Resolved.Examples — the conversion on the fixture table `mart.valid_orders`
@@ -201,6 +202,17 @@ theorem disagreeing_tree_refused :
     (Refusal.illScoped (.columnDisagrees "flowtract-fixture.raw.orders" 4)).kind = .toolFailure := by
   decide
 
+/-- A tree that calls the TIMESTAMP column a STRING: neither type has value semantics, and
+the scan still disagrees with the declaration — a fault of the tree, also when the column
+is not used. -/
+theorem misstated_kind_refused :
+    convert inputs
+      { output := [("order_id", 1)],
+        scan := .project (.table "flowtract-fixture.raw.orders"
+          [⟨1, 0, "order_id", .known .int64⟩, ⟨5, 4, "ordered_at", .noValue "STRING"⟩]) [1] [] } =
+      .error (.illScoped (.columnDisagrees "flowtract-fixture.raw.orders" 4)) := by
+  decide
+
 /-- `SELECT amount_cents + 1 FROM raw.orders` has an anonymous output column: there is no
 derived schema for a table made from it. -/
 theorem anonymous_output_refused :
@@ -284,5 +296,61 @@ theorem unknown_type_refused :
         { events with columns := events.columns ++ [{ name := "x", type := .other "FUTURETYPE" }] }
         events.table).toOption = none := by
   decide +kernel
+
+/-! ### A chain of two nodes: the premises of `translate_dag_sound` can hold together -/
+
+/-- `staging.stg_open`: `SELECT order_id, amount_cents, is_cancelled FROM raw.orders`,
+with its conversion against the declared inputs and its derived columns. -/
+def stgItem : Translate.Item :=
+  { name := "flowtract-fixture.staging.stg_open"
+    stmt := { output := [("order_id", 1), ("amount_cents", 3), ("is_cancelled", 4)],
+              scan := .project ordersScan [1, 3, 4] [] }
+    tables := inputs
+    query := { source := "flowtract-fixture.raw.orders", select := [.col 0, .col 2, .col 3],
+               filter := .lit .bool (Value.bool true) }
+    columns := [⟨"order_id", .int64⟩, ⟨"amount_cents", .int64⟩, ⟨"is_cancelled", .bool⟩] }
+
+/-- `mart.open_orders`: `SELECT order_id FROM staging.stg_open WHERE NOT is_cancelled`,
+converted against the table derived for `staging.stg_open`. -/
+def martItem : Translate.Item :=
+  { name := "flowtract-fixture.mart.open_orders"
+    stmt := { output := [("order_id", 1)],
+              scan := .project (.filter (.table "flowtract-fixture.staging.stg_open"
+                [⟨1, 0, "order_id", .known .int64⟩, ⟨2, 1, "amount_cents", .known .int64⟩,
+                 ⟨3, 2, "is_cancelled", .known .bool⟩])
+                (.call ⟨"$not", false⟩ notSig [.colRef 3 .bool])) [1] [] }
+    tables := [stgItem.table]
+    query := { source := "flowtract-fixture.staging.stg_open", select := [.col 0],
+               filter := .call ⟨"$not", false⟩ notSig [.col 2] }
+    columns := [⟨"order_id", .int64⟩] }
+
+/-- The premises of `Translate.translate_dag_sound` hold together for the chain
+`raw.orders` → `staging.stg_open` → `mart.open_orders`: distinct names, every node
+converted against the declared input and the derived table of the node before it, the
+model typed as a whole under the core registry, and (`ordersDb_conforms`) a database that
+conforms to the declared input. **An illustration that the premises are satisfiable (the
+theorem is not vacuous); it is not a test of the theorem**, and the statements were
+written by hand, not produced by an analyzer run. -/
+theorem chain_premises :
+    (inputs.map (·.table) ++ [stgItem, martItem].map (·.name)).Nodup ∧
+      Translate.Translated inputs [stgItem, martItem] ∧
+      (Pipeline.typeDag Registry.core (Translate.catalogOf inputs)
+        (Translate.model [stgItem, martItem])).isSome = true := by
+  refine ⟨by decide, ⟨by decide, by decide, by decide, by decide, by decide, by decide, trivial⟩,
+    by decide⟩
+
+/-- `translate_dag_sound` applied to the chain, for every environment whose registry is the
+core registry and every content of the unread TIMESTAMP columns. -/
+theorem chain_sound (env : Env) (hreg : env.reg = Registry.core) (stamp : String)
+    (o : Outcome Table) :
+    Translate.stmtsSem env (layoutOf (Translate.schemasAfter inputs [stgItem, martItem]))
+        (Translate.stmts [stgItem, martItem]) "flowtract-fixture.mart.open_orders"
+        (ordersDb stamp) o ↔
+      Pipeline.dagSem (Translate.nodeMeaning env) (Translate.model [stgItem, martItem])
+        "flowtract-fixture.mart.open_orders"
+        (erase (layoutOf (Translate.schemasAfter inputs [stgItem, martItem])) (ordersDb stamp)) o :=
+  Translate.translate_dag_sound (hreg ▸ core_consistent) inputs [stgItem, martItem] _
+    chain_premises.1 chain_premises.2.1 (hreg ▸ chain_premises.2.2) (ordersDb stamp)
+    (ordersDb_conforms stamp) o
 
 end Flowtract.Resolved.Examples

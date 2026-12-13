@@ -550,7 +550,15 @@ formal model. What it rests on and does not establish:
   definitions of the specification that are exercised on answers of the pinned build and
   on altered inputs; they are **tested, not proved**. What is proved about them is local
   (`Resolved.builtins_registered`: the table of built-in functions names only functions
-  of the registry, each once). A field of an answer that no rule names ends the
+  of the registry, each once). **The signature numbers of the built-in functions are
+  trusted.** The table `Resolved.builtin?` (`Flowtract/Resolved/Builtins.lean`) maps the
+  pair of a function name and the signature number of the analyzer (`context_id`; for
+  example the numbers of `$less` and `$equal` for INT64 and for BOOL arguments) to a
+  function of the registry. That a number means that function with those argument types
+  in the pinned analyzer build is taken from the source of that build and is checked only
+  through the argument and result types the same answer states (which `read` compares
+  with the registry entry) and through the finite comparisons with real runs; it is not
+  proved, and with another build the numbers are reviewed again. A field of an answer that no rule names ends the
   translation as outside the supported range; that every field which can change the
   meaning of a statement is among the fields the descriptor set declares is a property
   of GoogleSQL.
@@ -578,8 +586,12 @@ formal model. What it rests on and does not establish:
   differs only in case is unusable input; the comparison relies on the table-name
   extraction of the same module. Two declared tables whose names differ only in the case
   of ASCII letters are refused (`Schema.wellFormed`): the catalog of the analyzer could
-  not hold both. Two nodes of a project, or a node and a declared table, whose names
-  differ only in case are not compared by that rule.
+  not hold both. **Two nodes of a project, or a node and a declared table, whose names
+  differ only in case are accepted** (BigQuery table names are case-sensitive, so they
+  are different tables there; the analyzer's catalog is not). This is safe only while
+  the catalog of a statement cannot hold both — today every accepted statement reads
+  exactly one table — and it has to be settled before a statement that reads two tables
+  is accepted.
 * **Output schema of a translated node.** The table of a translated node is given to the
   analysis of later nodes with the derived column names and types, every column
   `NULLABLE`. That a table BigQuery creates from the query has these columns (names as

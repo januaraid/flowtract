@@ -20,6 +20,9 @@ were measured with the module before the Abseil patch; the limit requests were r
   "Not done" describe the earlier state.
 * The lock file that run wrote is `/analyzer/MODULE.bazel.lock`; the section "Lock file" describes the state
   before it.
+* The workflow ran again on commit `770b215`: the module was rebuilt on the Linux runner under the committed
+  lock file and was byte-identical to `/analyzer/bundle.sha256` (the second build on a runner), and the self-test
+  passed again on the four systems.
 * BigQuery was consulted afterwards, also for the host-dependent zone names:
   `/research/googlesql-analyzer/bigquery-e2/README.md`.
 * The limits adopted in the product differ from the proposal under "Run-time limits": memory 1 GiB and fuel

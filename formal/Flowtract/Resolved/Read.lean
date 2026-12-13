@@ -12,6 +12,12 @@ done with each field, and **a field that is present and is not in the table is a
 refusal** that names the message type and the field. Nothing is read from a default: a
 field is consumed only if it is on the wire.
 
+**`read` relies on the decoder.** A field that is not repeated is taken from the decoded
+message as it is; that the wire did not carry it twice is checked by `Proto.decode`,
+which refuses a second occurrence of a non-repeated field. `read` does not check it
+again: a `Msg` built by hand with two values for such a field is read by its first
+value.
+
 Dispositions: **C** consumed (it determines the result); **E** expected — must be absent
 or have exactly the stated value, anything else is refused; **I** ignored, with the
 reason.
@@ -107,7 +113,7 @@ arguments, is refused: the registry defines the binary connective only.
 
 What is **not** done here, because the conversion does it (`Flowtract.Resolved.convert`):
 the comparison of the columns of a table scan with the declared schema (position, name,
-type), the uniqueness of column ids, and the restriction to the accepted shape of scans.
+type — for a column without value semantics the name of its type kind), the uniqueness of column ids, and the restriction to the accepted shape of scans.
 
 **Not proved.** `read` is a parser of the analyzer's answer; that the typed model it
 returns is what the answer means is not a theorem. It is exercised on answers of the

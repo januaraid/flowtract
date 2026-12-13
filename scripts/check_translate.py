@@ -3,7 +3,7 @@
 
     python scripts/check_translate.py <flowtract-dev executable> <flowtract-translate executable>
                                       <flowtract-model executable> <analyzer bundle dir> <testdata/shop dir>
-                                      [--answers <dir>]
+                                      [--answers <dir>] [--measure-runs <n>]
 
 Needs the Lean toolchain (`lake`, `lean`) on PATH, the formal package built (the two Lean executables and the
 modules they import) and the two fixture projects built (`lake build` in testdata/shop/dataform/flowtract and
@@ -355,14 +355,25 @@ def check_usage(r):
         code, out, _ = r.run(args)
         check(code == expected and out == b"", f"{label}: exit code {expected} and no translation (got {code})")
     print(f"  {len(runs)} invocations")
-    # a limit that the run cannot keep: stopped, never delivered (the compilation of the module alone takes longer)
+    # The shortest time limit. Whether this machine finishes within one second is not known and nothing here
+    # assumes it (that a started program is stopped at the deadline, and at the memory limit, is checked with
+    # stand-ins that never end, in crates/flowtract-cli/tests/translate_loop.rs). Checked is what holds either
+    # way: the run is stopped (5: nothing printed, nothing written) or delivered completely (0: the one file,
+    # with the bytes of a run without a limit), and nothing else.
+    code, whole, _ = r.run([*base])
+    never = Path(tempfile.gettempdir()) / f"flowtract-check-translate-limit-{os.getpid()}"
+    shutil.rmtree(never, ignore_errors=True)
     start = time.perf_counter()
-    code, out, err = r.run([*base, "--time-limit", "1", "--out", Path(tempfile.gettempdir()) / "flowtract-check-translate-never-written"])
+    limited, out, err = r.run([*base, "--time-limit", "1", "--out", never])
     seconds = time.perf_counter() - start
-    check(code == 5 and out == b"" and len(err.strip()) > 0, f"--time-limit 1: the run is stopped with exit code 5 and a message (got {code})")
-    check(seconds < 15, f"--time-limit 1: the run ends near its deadline (took {seconds:.1f} s)")
-    print(f"  a run with --time-limit 1 ended after {seconds:.1f} s with exit code {code}")
-    check(not (Path(tempfile.gettempdir()) / "flowtract-check-translate-never-written").exists(), "--time-limit 1: no file was written")
+    written = sorted(p.name for p in never.iterdir()) if never.is_dir() else []
+    if limited == 5:
+        check(out == b"" and len(err.strip()) > 0 and written == [], f"--time-limit 1, stopped: a message, no translation and no file (files: {written})")
+    else:
+        check(limited == 0 and code == 0 and out == b"" and len(written) == 1 and (never / written[0]).read_bytes() == whole,
+              f"--time-limit 1: stopped (5) or delivered completely (0), nothing else (got {limited}, files: {written})")
+    shutil.rmtree(never, ignore_errors=True)
+    print(f"  a run with --time-limit 1 ended after {seconds:.1f} s with exit code {limited} ({'stopped' if limited == 5 else 'not stopped: this says nothing about the limit'})")
     code, out, _ = r.run([*base, "--time-limit", "3600", "--memory-limit", "8192"])
     check(code == 0 and answer(out) is not None, f"with limits the run can keep, the translation is delivered (got {code})")
 
@@ -399,25 +410,33 @@ def fixture_state(shop):
     return state
 
 
-def measure(r):
+def measure(r, count):
     print("measurements (mart.valid_orders, one run of flowtract-dev translate each)")
     for fw in ("dataform", "dbt"):
-        runs = [r.measured(fw, VALID_ORDERS) for _ in range(5)]
+        runs = [r.measured(fw, VALID_ORDERS) for _ in range(count)]
         check(all(code == 0 for _, _, code in runs), f"{fw}: the measured runs are delivered")
         times = [t for t, _, _ in runs]
         peaks = [p for _, p, _ in runs if p]
         peak = f"{max(peaks) / 2**20:.0f} MiB" if peaks else "not measured"
-        print(f"  {fw}: wall time median {statistics.median(times):.2f} s, min {min(times):.2f} s, max {max(times):.2f} s (5 runs); "
+        print(f"  {fw}: wall time median {statistics.median(times):.2f} s, min {min(times):.2f} s, max {max(times):.2f} s ({count} runs); "
               f"peak resident memory of the flowtract-dev process {peak} (the analyzer module is compiled at every start)")
 
 
 def main():
     args = sys.argv[1:]
     answers = None
-    if len(args) == 7 and args[5] == "--answers":
-        answers = Path(args[6])
-        answers.mkdir(parents=True, exist_ok=True)
-        args = args[:5]
+    measured_runs = 5
+    while len(args) >= 7 and args[-2] in ("--answers", "--measure-runs"):
+        if args[-2] == "--answers":
+            answers = Path(args[-1])
+            answers.mkdir(parents=True, exist_ok=True)
+        elif args[-1].isdigit() and int(args[-1]) >= 1:
+            # how often the measured run is repeated; the measurements are printed, no check depends on the number
+            measured_runs = int(args[-1])
+        else:
+            print(__doc__)
+            return 2
+        args = args[:-2]
     if len(args) != 5:
         print(__doc__)
         return 2
@@ -443,7 +462,7 @@ def main():
         check_valid_orders(r, tmp, answers)
         check_usage(r)
         n = check_cases(r, made, Path(os.environ.get("CHECK_TRANSLATE_CASES") or shop / "artifacts" / "TRANSLATE-CASES.md"))
-        measure(r)
+        measure(r, measured_runs)
         check_no_local_path(r, [shop, Path(tmp), Path.home(), r.dev.parent, r.translator.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
     print(f"{CHECKS} checks, {n} listed cases, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")

@@ -253,7 +253,8 @@ jobs:
           - macos-latest      # macOS arm64
           - macos-26-intel    # macOS x86_64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    # macOS x86_64 needed about 90 minutes in the first run of this job, the others 40 to 45
+    timeout-minutes: ${{ matrix.os == 'macos-26-intel' && 180 || 120 }}
     defaults:
       run:
         shell: bash
@@ -272,9 +273,11 @@ jobs:
           name: analyzer-module
           path: analyzer-out
 
+      # The installer script at a fixed commit of leanprover/elan (not a moving branch). The script itself
+      # downloads the current release of elan, and elan the toolchain formal/lean-toolchain names.
       - name: Install Lean (elan, toolchain of formal/lean-toolchain)
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
             | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
           if command -v cygpath > /dev/null; then cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"; else echo "$HOME/.elan/bin" >> "$GITHUB_PATH"; fi
 
@@ -327,7 +330,7 @@ jobs:
       - name: Check the conversion of the compiled SQL into the formal model
         run: |
           $PY scripts/check_translate.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --measure-runs 3
 
       - name: Upload the answers for mart.valid_orders
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

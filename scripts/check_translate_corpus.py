@@ -155,13 +155,24 @@ def check_corpus(dev, tools, tmp, project, env, jobs, expected, write_list):
     real = json.loads((REPO / "testdata" / "shop" / "artifacts" / "real" / "dataform" / "compile.json").read_text(encoding="utf-8"))
     (tmp / "artifacts").mkdir()
 
+    def arguments(case):
+        return [*tools, "--framework", "dataform", *AXES, "--project", str(project), "--compiled", str(tmp / "artifacts" / f"{case['id']}.json"), "--target", ".".join(NODE)]
+
     def run(case):
         sql = (CORPUS / case["file"]).read_text(encoding="utf-8")
         artifact = tmp / "artifacts" / f"{case['id']}.json"
         artifact.write_text(json.dumps(corpus_artifact(real, catalog, sql), indent=1), encoding="utf-8", newline="\n")
-        p = subprocess.run([str(dev), "translate", *tools, "--framework", "dataform", *AXES, "--project", str(project), "--compiled", str(artifact),
-                            "--target", ".".join(NODE)], capture_output=True, env=env)
+        p = subprocess.run([str(dev), "translate", *arguments(case)], capture_output=True, env=env)
         return case, p.returncode, p.stdout, p.stderr.decode("utf-8", "replace").strip()
+
+    def analysed(case):
+        """How many statements the analyzer was asked to analyse in the run of the case (`ft_analyze`), seen
+        in the hand-over of its last round; None if that is not available."""
+        p = subprocess.run([str(dev), "translate-input", *arguments(case)], capture_output=True, env=env)
+        try:
+            return sum(1 for r in json.loads(p.stdout.decode("utf-8"))["responses"] if str(r.get("id", "")).startswith("analyze:"))
+        except (ValueError, KeyError, TypeError):
+            return None
 
     started = time.perf_counter()
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -196,6 +207,23 @@ def check_corpus(dev, tools, tmp, project, env, jobs, expected, write_list):
     print(f"  {len(results)} cases in {seconds:.0f} s ({jobs} at a time); exit codes: " + ", ".join(f"{k}: {v}" for k, v in sorted(counts.items())))
     print("  refused, by exit code and by the expectation the corpus wrote for an analyzer: "
           + ", ".join(f"{code} / {exp}: {n}" for (code, exp), n in sorted(reasons.items())))
+    # What the refusals with 3 exercise. A case refused before any statement was analysed says nothing about
+    # the rules for SQL: only the table names of the statement were asked for, and the refusal is about the
+    # node as this inspection built it (its declared dependencies are the catalog tables whose full name
+    # occurs in the text, which need not be what a project would declare).
+    threes = [case for case, code, _, _ in results if code == 3]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        counts_analysed = list(pool.map(analysed, threes))
+    before = [c for c, n in zip(threes, counts_analysed) if n == 0]
+    after = [c for c, n in zip(threes, counts_analysed) if n]
+    unknown = [c for c, n in zip(threes, counts_analysed) if n is None]
+    print(f"  of the {len(threes)} cases refused with 3: {len(before)} before any statement was analysed (no ft_analyze request was made; "
+          f"the refusal concerns the node as this inspection built it, with dependencies derived from the text, and does not exercise the rules for SQL), "
+          f"{len(after)} after a statement was analysed, {len(unknown)} not determined")
+    print("    before analysis: " + ", ".join(f"{c['id']} {Path(c['file']).stem}" for c in before))
+    if after:
+        print("    after analysis: " + ", ".join(f"{c['id']} {Path(c['file']).stem}" for c in after))
+    print("  the refusals with 4 were not split in this way")
     print("  delivered (0): " + ", ".join(f"{c['id']} {Path(c['file']).stem}" for c, code, _, _ in results if code == 0))
     check(len(results) == len(cases) and len(results) > 200, "every case of the corpus was run")
     if write_list:

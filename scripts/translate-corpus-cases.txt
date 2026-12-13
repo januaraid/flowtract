@@ -2,7 +2,8 @@
 #
 # This list is not a definition of the supported range: it records which outcomes a reviewer looked at and
 # found to be what the formal model is meant to cover. The review was made by the implementing AI when the
-# script was written, not by the owner and not by an independent reviewer.
+# script was written; a second, independent AI review later read the ten corpus statements and the listed
+# mutants. Neither is a review by the owner.
 #
 # corpus <id> <exit>    a case of research/googlesql-analyzer/corpus whose translation may end with that
 #                       exit code: 0 (delivered; the statement is one SELECT over one table with columns of

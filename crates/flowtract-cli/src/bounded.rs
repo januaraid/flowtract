@@ -7,18 +7,22 @@
 //!
 //! Time: the started program is watched until it ends; at the deadline it is killed.
 //!
-//! Memory of a started program, by operating system:
-//! * Windows — the program is put into a job object with a limit on the committed memory of the process
-//!   (the system refuses an allocation beyond it) and with "kill on close", so that it does not outlive this
-//!   program; in addition its committed memory is sampled, and at the limit it is killed.
-//! * Linux — the limit is set as the address-space limit of the program before it starts (`RLIMIT_AS`: the
-//!   system refuses an allocation beyond it); in addition its resident memory (`VmRSS` of
-//!   `/proc/<pid>/status`) is sampled, and at the limit it is killed.
-//! * any other system (macOS) — **no memory limit is applied**: nothing here enforces it.
+//! Memory of a started program, by operating system. What is enforced is exactly this:
+//! * Windows — the committed memory of the program (`PagefileUsage`) is sampled every few milliseconds, and
+//!   at the limit the program is killed. In addition the program is in a job object whose limit on the
+//!   committed memory of the process is the limit plus one eighth: beyond that the system refuses an
+//!   allocation, whatever happens between two samples. The job object is closed with "kill on close", so
+//!   the program does not outlive this one.
+//! * Linux — the resident memory of the program (`VmRSS` of `/proc/<pid>/status`) is sampled every few
+//!   milliseconds, and at the limit the program is killed. Nothing else: no limit is set in the system (an
+//!   address-space limit, `RLIMIT_AS`, bounds another quantity and can keep a program from starting), so
+//!   memory taken between two samples is not prevented. If this program itself is killed, the started
+//!   program may be left running.
+//! * any other system (macOS among them) — **no memory limit is applied**: nothing here enforces it, and
+//!   a started program may be left running if this program itself is killed.
 //! A program killed by the sampling is reported as stopped by the memory limit. A program that ends on its
-//! own because the system refused an allocation is seen as a program that failed (the caller reports a
-//! failure of the tool, also exit code 5): the two cannot be told apart from outside. Sampling sees the
-//! memory every few milliseconds, not continuously.
+//! own because the system refused an allocation (Windows, beyond the limit plus one eighth) is seen as a
+//! program that failed (the caller reports a failure of the tool, also exit code 5).
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -54,9 +58,6 @@ const SAMPLE: Duration = Duration::from_millis(5);
 /// Starts `cmd` with `input` on its standard input and waits for its end, or for a limit.
 pub(crate) fn run(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> std::io::Result<Ended> {
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    if let Some(b) = bounds {
-        os::before_start(&mut cmd, b.memory);
-    }
     let mut child = cmd.spawn()?;
     let guard = match bounds {
         Some(b) => os::after_start(&child, b.memory),
@@ -108,7 +109,6 @@ pub(crate) fn command(exe: &Path, args: &[&str]) -> Command {
 mod os {
     use super::Child;
     use std::os::windows::io::AsRawHandle;
-    use std::process::Command;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -134,10 +134,8 @@ mod os {
         }
     }
 
-    pub(super) fn before_start(_cmd: &mut Command, _memory: u64) {}
-
-    /// Puts the program into a job object with the memory limit. If the system refuses, the sampling of
-    /// `memory_in_use` is what is left.
+    /// Puts the program into a job object that refuses memory beyond the limit plus one eighth. If the system
+    /// refuses the job object, the sampling of `memory_in_use` is what is left.
     pub(super) fn after_start(child: &Child, memory: u64) -> Guard {
         // SAFETY: plain calls of the Win32 API with a zeroed structure of the documented size and the handle
         // of a child this process owns; every result is checked.
@@ -148,7 +146,7 @@ mod os {
             }
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            info.ProcessMemoryLimit = usize::try_from(memory).unwrap_or(usize::MAX);
+            info.ProcessMemoryLimit = usize::try_from(memory.saturating_add(memory / 8)).unwrap_or(usize::MAX);
             let size = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
             if SetInformationJobObject(job, JobObjectExtendedLimitInformation, std::ptr::addr_of!(info).cast(), size) == 0
                 || AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) == 0
@@ -175,28 +173,12 @@ mod os {
 #[cfg(target_os = "linux")]
 mod os {
     use super::Child;
-    use std::os::unix::process::CommandExt;
-    use std::process::Command;
 
     pub(super) struct Guard;
 
     impl Guard {
         pub(super) fn none() -> Guard {
             Guard
-        }
-    }
-
-    /// The address-space limit of the program, set in the child before the program is loaded.
-    pub(super) fn before_start(cmd: &mut Command, memory: u64) {
-        // SAFETY: the closure runs between fork and exec and calls only setrlimit, which is async-signal-safe.
-        unsafe {
-            cmd.pre_exec(move || {
-                let limit = libc::rlimit { rlim_cur: memory as libc::rlim_t, rlim_max: memory as libc::rlim_t };
-                if libc::setrlimit(libc::RLIMIT_AS, &limit) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
         }
     }
 
@@ -216,7 +198,6 @@ mod os {
 #[cfg(not(any(windows, target_os = "linux")))]
 mod os {
     use super::Child;
-    use std::process::Command;
 
     pub(super) struct Guard;
 
@@ -225,8 +206,6 @@ mod os {
             Guard
         }
     }
-
-    pub(super) fn before_start(_cmd: &mut Command, _memory: u64) {}
 
     pub(super) fn after_start(_child: &Child, _memory: u64) -> Guard {
         Guard

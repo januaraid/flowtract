@@ -164,12 +164,14 @@ fn stand_in(mode: &str) -> i32 {
         ("ok", 2) => need(0, &[("q3", "ft_analyze", &garbage)]),
         ("slow", _) => hang(),
         ("hungry", _) => {
-            // more memory than the limit of the run, written to so that it is really used
+            // up to twice the memory limit of the run (256 MB), in small steps and written to, so that it is
+            // really used and a sample sees it grow; then it ends on its own, with a status no limit gives
             let mut held: Vec<Vec<u8>> = Vec::new();
-            loop {
-                held.push(vec![1u8; 16 << 20]);
-                std::thread::sleep(std::time::Duration::from_millis(2));
+            for _ in 0..512 {
+                held.push(vec![1u8; 1 << 20]);
+                std::thread::sleep(std::time::Duration::from_millis(4));
             }
+            return 9;
         }
         ("ok", 3) if to_file => with_file(last("0", "", "a note of the translator\n"), "answer.txt", &seen(&doc)),
         ("ok", 3) => last("0", &seen(&doc), "a note of the translator\n"),
@@ -399,16 +401,22 @@ fn checks() {
         }
     }
     assert!(clock.elapsed() < std::time::Duration::from_secs(20), "stopped at the deadline: {:?}", clock.elapsed());
+    let clock = std::time::Instant::now();
+    let hungry = case.run("hungry", &[]);
     if cfg!(any(windows, target_os = "linux")) {
-        match case.run("hungry", &[]) {
-            // killed at the limit by this program, or refused more memory by the system and ended on its own
-            Outcome::Final { code: 5, stderr, .. } if stderr == "stopped by the memory limit\n" => println!("ok: stopped by the memory limit"),
-            Outcome::Failed(m) if m.contains("translator") => println!("ok: the system refused the memory ({})", m.chars().take(120).collect::<String>()),
+        // killed by this program at the limit, and the end is the one the translator stated for the memory limit
+        match hungry {
+            Outcome::Final { code: 5, stdout: Some(o), stderr } if o.is_empty() && stderr == "stopped by the memory limit\n" => {}
             other => panic!("hungry: {:?}", other),
         }
+        println!("ok: a started program is stopped at the memory limit ({:?})", clock.elapsed());
     } else {
-        println!("NOT CHECKED on this system: no memory limit is applied to started programs");
+        // no memory limit on this system: the program takes twice the limit and ends on its own
+        failed(hungry, "exit 9");
+        println!("ok: on this system no memory limit is applied to started programs (the program took twice the limit and ended on its own)");
     }
+    assert!(flowtract_cli::TRANSLATE_BOUNDARY.contains("there is no memory limit on any other system (macOS among them)"));
+    assert!(flowtract_cli::TRANSLATE_BOUNDARY.contains("on Linux and macOS it may be left running"));
     let missing = Tools { translator: work.join("no-such-translator"), ..case.tools.clone() };
     std::env::set_var("FT_MOCK", "ok");
     failed(translate(&case.args(&[]), &missing), "could not be started");

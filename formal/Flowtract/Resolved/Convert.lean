@@ -124,7 +124,25 @@ def lookupId {β : Type} (c : ColId) : List (ColId × β) → Option β
   | [] => none
   | (k, b) :: rest => if k = c then some b else lookupId c rest
 
-/-- What one listed column of a table scan stands for, checked against the declaration. -/
+/-- The name of the type kind the analyzer states for a declared column that the request
+shows it (`Analyzer.typeProto?`): `ARRAY` for a REPEATED column, `DOUBLE` for FLOAT64,
+otherwise the name of the declared type.
+
+意味: 宣言された列について、解析器が走査の列に書く型の種類の名前。REPEATED の列は `ARRAY`、
+FLOAT64 は `DOUBLE`、それ以外は宣言された型の名前。
+
+例: `ordered_at TIMESTAMP` は `TIMESTAMP`。REPEATED の `tags STRING` は `ARRAY`。 -/
+def declaredKind (c : Schema.Column) : String :=
+  if c.mode = .repeated then "ARRAY"
+  else
+    match c.type with
+    | .float64 => "DOUBLE"
+    | t => t.name
+
+/-- What one listed column of a table scan stands for, checked against the declaration:
+the name, and the type — for a column with value semantics the value type, for a column
+without it the name of the type kind (`declaredKind`), so that a scan cannot call a
+declared TIMESTAMP column a STRING. -/
 def slotOf (table : String) (t : Schema.Table) (col : ScanCol) : Except Refusal Slot :=
   match t.columns[col.index]? with
   | none => .error (.illScoped (.indexOutOfRange table col.index))
@@ -133,7 +151,9 @@ def slotOf (table : String) (t : Schema.Table) (col : ScanCol) : Except Refusal 
       match col.type, t.modelPos col.index with
       | .known s, some (p, s') =>
         if s = s' then .ok (.value p s) else .error (.illScoped (.columnDisagrees table col.index))
-      | .noValue kind, none => .ok (.noValue c.name kind)
+      | .noValue kind, none =>
+        if kind = declaredKind c then .ok (.noValue c.name kind)
+        else .error (.illScoped (.columnDisagrees table col.index))
       | _, _ => .error (.illScoped (.columnDisagrees table col.index))
     else .error (.illScoped (.columnDisagrees table col.index))
 

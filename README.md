@@ -260,13 +260,19 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   statement that exceeds one ends the run with exit code 5, which says nothing about the
   SQL. `translate` accepts `--time-limit <seconds>` (default 3,600; one deadline for
   the whole run, at which a started program is killed) and `--memory-limit <megabytes>`
-  (default 8,192; applied to each Lean program it starts, by the operating system on
-  Windows and Linux; **on macOS no memory limit is applied**). The memory limit does not
-  change the fixed memory of the analyzer module and does not bound the `flowtract`
-  process itself, which needs about 1 GiB while it compiles the module. A run stopped by
-  a limit ends with exit code 5 and writes no partial file. That a limit really stops a
-  run is the work of this code and of the operating system; it is not proved.
-  <!-- TO ADJUST if the Rust side changes before the commit: written from the code. -->
+  (default 8,192; for each program it starts). The memory limit is applied on Windows
+  and Linux only, by sampling the memory of a started program every few milliseconds and
+  killing it at the limit (on Windows the system in addition refuses memory beyond the
+  limit plus one eighth; on Linux memory taken between two samples is not prevented);
+  **there is no memory limit on any other system (macOS among them)**. The memory limit
+  does not change the fixed limits of the analyzer module and does not bound the
+  `flowtract` process itself, which needs about 1 GiB while it compiles the module. If
+  `flowtract` itself is killed, a program it started ends with it on Windows; on Linux
+  and macOS it may be left running. A run stopped by a limit ends with exit code 5 and
+  writes no partial file. That a limit really stops a run is the work of this code and
+  of the operating system; it is not proved. The stop was tested with stand-in programs
+  on Windows; the same test runs on Linux and macOS in CI from the commit that contains
+  this text, and its result there was not known when this was written.
 - Exit codes of the catalog commands: 0 the catalog was written; 2 wrong use; 3 the
   input is not usable (manifest, compiled modules, output directory, an option this
   version does not have, a project the generator refuses); 5 a failure of the processing
@@ -364,9 +370,15 @@ Not implemented:
   was actually run: the catalog commands and `read` on Windows (development) and on
   Linux (CI, for the committed state), never on macOS; the analyzer module by its
   self-test on GitHub runners for Linux x86_64, Windows x86_64, macOS arm64 and macOS
-  x86_64; `flowtract translate` on one Windows development machine only.
-  <!-- TO ADJUST AFTER CI: the workflow jobs that run `translate` on the four systems
-  and compare the answers had never run when this was written. -->
+  x86_64; `flowtract translate` on one Windows development machine and, for commit
+  `770b215`, on GitHub runners: its checks passed on Linux x86_64, macOS arm64 and macOS
+  x86_64 and failed on Windows x86_64 in one check out of 253 (an error message printed
+  the resolved form of a path instead of the path as typed; every exit code and answer
+  was the expected one there too). The answers for `mart.valid_orders` from the three
+  passing systems are byte-identical (compared by hand); the workflow job that compares
+  all four systems did not run because of that failure. The message is fixed; the run on
+  the commit that contains this text is the first with the fix, and its result is not
+  known to this text.
   That one module is used everywhere is not taken as proof that every system gives the
   same result.
 - Coverage of GoogleSQL beyond the small formalized fragment.
@@ -398,8 +410,10 @@ not approved. The fidelity of the individual propositions, the texts in the cata
 the purpose tree are not approved and not final. Reviews by AI reviewers independent of
 the implementer are recorded in `docs/requirement-restructuring.md`, chapter 6; such a
 review is neither a mathematical guarantee nor the owner's approval. The work of phase
-E2 was reviewed once by an independent AI; the changes made in answer to its findings
-await re-review (`docs/formal-review.md`), and no review is called passed. Of the 242
+E2 was reviewed twice by AI reviewers independent of the implementer (the second
+review found no critical or major problem and 5 minor ones; the changes made in answer
+to it were not reviewed again; `docs/formal-review.md`). Whether a review is passed is
+the owner's judgement, and no review is called passed. Of the 242
 conditions of the 32 requirements, 207 have formal propositions attached and 35 have none (not yet
 formalized, left to the inspection of the product, or left to human judgement). These
 are counts, not a rating: Flowtract does not judge how complete a requirement is, and
@@ -677,8 +691,11 @@ reads nor outputs them; the answer lists them as left out, and that their conten
 change the result is a theorem of the specification. Everything else is refused with a
 reason, never approximated: joins, `GROUP BY` and aggregates, `DISTINCT`, `ORDER BY` /
 `LIMIT`, subqueries, `SELECT *` over a table with such a column, three-way `AND`, `-`,
-`>`, casts, unnamed or duplicate output columns, and any target whose closure contains
-an incremental table.
+`>`, a cast that remains in the analyzer's answer, unnamed or duplicate output
+columns, and any target whose closure contains an incremental table. What is judged is
+the tree the analyzer answers, not the keyword: a cast the analyzer removes leaves
+nothing to refuse, and `SELECT * REPLACE` is accepted or refused by the general rules
+applied to its expanded form.
 
 Exit codes of `translate`: 0 the conversion was delivered (never a verification
 result); 2 wrong use; 3 unusable input (whatever `read` refuses as such; an input table
