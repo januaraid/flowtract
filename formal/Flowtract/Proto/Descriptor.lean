@@ -41,6 +41,7 @@ What is refused (`Descriptors.ofFileDescriptorSet` answers with an error text):
   field;
 * two types (messages or enums) with the same fully qualified name;
 * two fields of a message — extensions included — with the same number or the same name;
+* two values of an enum with the same name (two names for one number are accepted);
 * `packed = true` on a field that is not a repeated scalar number or enum;
 * a oneof index outside the oneofs of the message, or on a field that is not optional;
 * an extension whose extendee is no message of the set, whose number lies in no extension
@@ -536,10 +537,23 @@ def finishMsg (md : MsgDesc) : Except String MsgDesc := do
 
 end Descriptor
 
+/-- 意味: 型の表が「名前と番号で取り違えが起きない」形か。どのメッセージ型でも 2 つのフィールドが
+同じ番号や同じ名前を持たず、どの列挙型でも 2 つの値が同じ名前を持たない。`decode` が何も失わない
+こと（`Flowtract.Proto.decode_injective`）は、この形の表について述べる。
+`Descriptors.ofFileDescriptorSet` が答える表は必ずこの形である（`ofFileDescriptorSet_wf`）。
+
+例: `optional int32 a = 1; optional int32 a = 2;` を持つ型のある表は、この形でない。 -/
+def Descriptors.wf (ds : Descriptors) : Bool :=
+  ds.messages.all (fun md =>
+    (Descriptor.firstDupNat (md.fields.toList.map (·.number))).isNone &&
+      (Descriptor.firstDup (md.fields.toList.map (·.name))).isNone) &&
+    ds.enums.all (fun ed => (Descriptor.firstDup (ed.values.toList.map (·.1))).isNone)
+
 open Descriptor in
 /-- 意味: 直列化された `google.protobuf.FileDescriptorSet` から、型の表を作る。説明できない内容
 （未知のフィールド、proto2・proto3 以外の構文、解決できない型名、重複する型名・フィールド番号・
-フィールド名など。冒頭の一覧のとおり）があれば、理由を付けて拒否する。 -/
+フィールド名・列挙値の名前など。冒頭の一覧のとおり）があれば、理由を付けて拒否する。答える表は
+必ず `Descriptors.wf` を満たす。 -/
 def Descriptors.ofFileDescriptorSet (b : ByteArray) : Except String Descriptors := do
   let raw ← readSet b
   if let some n := firstDup (raw.msgs.toList.map (·.name) ++ raw.enums.toList.map (·.name)) then
@@ -547,6 +561,83 @@ def Descriptors.ofFileDescriptorSet (b : ByteArray) : Except String Descriptors 
   let msgs ← raw.msgs.mapM (resolveMsg raw)
   let msgs ← raw.exts.foldlM (addExtension raw) msgs
   let msgs ← msgs.mapM finishMsg
-  pure { messages := msgs, enums := raw.enums }
+  let ds : Descriptors := { messages := msgs, enums := raw.enums }
+  if ds.wf then pure ds
+  else
+    match raw.enums.toList.findSome? (fun ed =>
+        (firstDup (ed.values.toList.map (·.1))).map (fun n => (ed.name, n))) with
+    | some (e, n) => .error s!"enum {e}: value name {n} is declared twice"
+    | none => .error "internal: a field number or a field name is declared twice"
+
+/-- **`Descriptors.ofFileDescriptorSet` が答える表では、どのメッセージ型でもフィールドの番号と名前が
+重複せず、どの列挙型でも値の名前が重複しない。**
+
+変数:
+- `b`: 直列化された記述子集合。
+- `ds`: 答えられた型の表。 -/
+theorem Descriptors.ofFileDescriptorSet_wf {b : ByteArray} {ds : Descriptors}
+    (h : Descriptors.ofFileDescriptorSet b = .ok ds) : ds.wf = true := by
+  unfold Descriptors.ofFileDescriptorSet at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  repeat' (split at h <;> try (first | cases h | contradiction))
+  assumption
+
+/-- A list without a repeated entry: equal entries are at equal positions. -/
+theorem Descriptor.firstDup_none {l : List String} (h : Descriptor.firstDup l = none) :
+    ∀ (i j : Nat) (x : String), l[i]? = some x → l[j]? = some x → i = j := by
+  induction l with
+  | nil => intro i j x hi; simp at hi
+  | cons a as ih =>
+    intro i j x hi hj
+    rw [Descriptor.firstDup] at h
+    by_cases ha : a ∈ as
+    · simp [ha] at h
+    · simp only [List.contains_eq_mem, ha, decide_false, Bool.false_eq_true, ite_false] at h
+      cases i with
+      | zero =>
+        cases j with
+        | zero => rfl
+        | succ j =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
+          simp only [List.getElem?_cons_succ] at hj
+          exact absurd (hi ▸ List.mem_of_getElem? hj) ha
+      | succ i =>
+        cases j with
+        | zero =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at hj
+          simp only [List.getElem?_cons_succ] at hi
+          exact absurd (hj ▸ List.mem_of_getElem? hi) ha
+        | succ j =>
+          simp only [List.getElem?_cons_succ] at hi hj
+          rw [ih h i j x hi hj]
+
+/-- A list without a repeated number: equal numbers are at equal positions. -/
+theorem Descriptor.firstDupNat_none {l : List Nat} (h : Descriptor.firstDupNat l = none) :
+    ∀ (i j : Nat) (x : Nat), l[i]? = some x → l[j]? = some x → i = j := by
+  induction l with
+  | nil => intro i j x hi; simp at hi
+  | cons a as ih =>
+    intro i j x hi hj
+    rw [Descriptor.firstDupNat] at h
+    by_cases ha : a ∈ as
+    · simp [ha] at h
+    · simp only [List.contains_eq_mem, ha, decide_false, Bool.false_eq_true, ite_false] at h
+      cases i with
+      | zero =>
+        cases j with
+        | zero => rfl
+        | succ j =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
+          simp only [List.getElem?_cons_succ] at hj
+          exact absurd (hi ▸ List.mem_of_getElem? hj) ha
+      | succ i =>
+        cases j with
+        | zero =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at hj
+          simp only [List.getElem?_cons_succ] at hi
+          exact absurd (hj ▸ List.mem_of_getElem? hi) ha
+        | succ j =>
+          simp only [List.getElem?_cons_succ] at hi hj
+          rw [ih h i j x hi hj]
 
 end Flowtract.Proto

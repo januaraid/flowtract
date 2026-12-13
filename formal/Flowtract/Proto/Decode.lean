@@ -305,28 +305,36 @@ def enumOfWire (ed : EnumDesc) (w : Item) : Except (DecodeErrorKind × String) V
       | none => .error (.unknownEnumNumber, s!"enum {ed.name} declares no name for number {i}")
   | _ => .error (.wireTypeMismatch, "wire type does not match the declared type")
 
+/-- 意味: 数値・列挙・文字列・バイト列のフィールドの 1 回の出現 `w` から、値の並びを読む。
+wire type が要素のもの（`elemWire`）なら値 1 つ。そうでなく、繰り返しのフィールド（`repeated`）で
+packed にできる型（`packable`）で、長さ付きの値なら、その中身を packed 形式として要素ごとに読む。
+それ以外は拒否する。`read` は要素 1 つの読み方。 -/
+def oneOrPacked (b : ByteArray) (repeated : Bool) (elemWire : Nat) (packable : Bool)
+    (read : Item → Except (DecodeErrorKind × String) Val) (w : Item) :
+    Except (DecodeErrorKind × String) (List Val) :=
+  if w.wireType = elemWire then
+    match read w with
+    | .ok v => .ok [v]
+    | .error e => .error e
+  else
+    match w with
+    | .span start stop =>
+      if repeated && packable then
+        match parsePackedRange elemWire b start stop with
+        | .ok ws => ws.mapM read
+        | .error e => .error (.malformedWire, s!"packed field: {e}")
+      else .error (.wireTypeMismatch, "wire type does not match the declared type")
+    | _ => .error (.wireTypeMismatch, "wire type does not match the declared type")
+
 /-- 意味: メッセージ以外の型のフィールドの 1 回の出現から、値の並びを読む。繰り返しの数値・
 列挙のフィールドでは、値 1 つの形と packed 形式の両方を受け付ける。 -/
 def valuesOfWire (ds : Descriptors) (b : ByteArray) (fd : FieldDesc) (w : Item) :
     Except (DecodeErrorKind × String) (List Val) :=
-  let one (elemWire : Nat) (packable : Bool)
-      (read : Item → Except (DecodeErrorKind × String) Val) :
-      Except (DecodeErrorKind × String) (List Val) :=
-    if w.wireType = elemWire then (read w).map (fun v => [v])
-    else
-      match w with
-      | .span start stop =>
-        if fd.label == .repeated && packable then
-          match parsePackedRange elemWire b start stop with
-          | .ok ws => ws.mapM read
-          | .error e => .error (.malformedWire, s!"packed field: {e}")
-        else .error (.wireTypeMismatch, "wire type does not match the declared type")
-      | _ => .error (.wireTypeMismatch, "wire type does not match the declared type")
   match fd.type with
-  | .scalar s => one s.wireType s.packable (scalarOfWire b s)
+  | .scalar s => oneOrPacked b (fd.label == .repeated) s.wireType s.packable (scalarOfWire b s) w
   | .enum j =>
     match ds.enums[j]? with
-    | some ed => one 0 true (enumOfWire ed)
+    | some ed => oneOrPacked b (fd.label == .repeated) 0 true (enumOfWire ed) w
     | none => .error (.internal, "enum index outside the descriptors")
   | .group => .error (.unsupported, "group fields are not supported")
   | .message _ => .error (.internal, "message field read as a scalar")
@@ -355,6 +363,46 @@ def finishMsg (md : MsgDesc) (path : List String) (buckets : Array (Array Val)) 
         | none => finishMsg md path buckets i seen ((fd.name, vs.toList) :: acc)
     | _, _ => .error ⟨.internal, path.reverse, "field index outside the message"⟩
 
+/-- 意味: フィールド `fd` の 1 回の出現 `w` から、値の並びを読む。メッセージ型のフィールドは
+長さ付きの値でなければならず、その範囲を `sub`（入れ子のメッセージの読み方）で読んだメッセージ
+1 つ。それ以外の型は `valuesOfWire`。`path` は場所（内側が先）。 -/
+def fieldValues (ds : Descriptors) (b : ByteArray) (path : List String)
+    (sub : Nat → List String → Nat → Nat → Except DecodeError Msg) (fd : FieldDesc) (w : Item) :
+    Except DecodeError (List Val) :=
+  match fd.type with
+  | .message j =>
+    match w with
+    | .span s e =>
+      match sub j (fd.name :: path) s e with
+      | .ok m => .ok [Val.msg m]
+      | .error err => .error err
+    | _ =>
+      .error ⟨.wireTypeMismatch, (fd.name :: path).reverse,
+        "wire type does not match the declared type"⟩
+  | _ =>
+    match valuesOfWire ds b fd w with
+    | .ok vs => .ok vs
+    | .error (k, d) => .error ⟨k, (fd.name :: path).reverse, d⟩
+
+/-- 意味: メッセージ型 `md` のメッセージを読む途中の 1 歩。ワイヤ上の 1 つのフィールド `f`（番号と
+値）を、その番号のフィールドの値の入れ物（`buckets` の、記述の中の位置の要素）の後ろに足す。型が
+宣言していない番号、繰り返しでないフィールドの 2 回目の出現、読めない値は拒否する。読み飛ばす
+分岐は無い。 -/
+def decodeField (ds : Descriptors) (b : ByteArray) (md : MsgDesc) (path : List String)
+    (sub : Nat → List String → Nat → Nat → Except DecodeError Msg)
+    (buckets : Array (Array Val)) (f : Nat × Item) : Except DecodeError (Array (Array Val)) :=
+  match md.fieldByNumber? f.1 with
+  | none =>
+    .error ⟨.unknownField, path.reverse, s!"{md.name} declares no field with number {f.1}"⟩
+  | some (i, fd) =>
+    match fieldValues ds b path sub fd f.2 with
+    | .error e => .error e
+    | .ok vals =>
+      if fd.label != .repeated && !(buckets[i]?.getD #[]).isEmpty then
+        .error ⟨.duplicateField, (fd.name :: path).reverse,
+          s!"field {fd.name} of {md.name} occurs more than once"⟩
+      else .ok (buckets.modify i (· ++ vals))
+
 /-- 意味: 表の `index` 番目の型のメッセージとして、バイト列 `b` の範囲 `start … stop` を読む。
 `fuel` は入れ子の深さの残り、`path` は場所（内側が先）。入れ子のメッセージは、同じバイト列の中の
 範囲として、複写せずに読む。 -/
@@ -371,34 +419,11 @@ def decodeMsg (ds : Descriptors) (b : ByteArray) :
       else
         match parseRange b start stop with
         | .error e => .error ⟨.malformedWire, path.reverse, e⟩
-        | .ok wire => do
-          let buckets ← wire.foldlM (init := Array.replicate md.fields.size (#[] : Array Val))
-            fun buckets f =>
-              match md.fieldByNumber? f.1 with
-              | none =>
-                .error ⟨.unknownField, path.reverse,
-                  s!"{md.name} declares no field with number {f.1}"⟩
-              | some (i, fd) => do
-                let vals ←
-                  match fd.type with
-                  | .message j =>
-                    match f.2 with
-                    | .span s e => do
-                      let m ← decodeMsg ds b fuel j (fd.name :: path) s e
-                      pure [Val.msg m]
-                    | _ =>
-                      .error ⟨.wireTypeMismatch, (fd.name :: path).reverse,
-                        "wire type does not match the declared type"⟩
-                  | _ =>
-                    match valuesOfWire ds b fd f.2 with
-                    | .ok vs => pure vs
-                    | .error (k, d) => .error ⟨k, (fd.name :: path).reverse, d⟩
-                let occurred := !(buckets[i]?.getD #[]).isEmpty
-                if fd.label != .repeated && occurred then
-                  .error ⟨.duplicateField, (fd.name :: path).reverse,
-                    s!"field {fd.name} of {md.name} occurs more than once"⟩
-                else pure (buckets.modify i (· ++ vals))
-          finishMsg md path buckets md.fields.size [] []
+        | .ok wire =>
+          match wire.foldlM (decodeField ds b md path (decodeMsg ds b fuel))
+              (Array.replicate md.fields.size (#[] : Array Val)) with
+          | .error e => .error e
+          | .ok buckets => finishMsg md path buckets md.fields.size [] []
 
 /-- 意味: `decode` と同じ。入れ子の深さの上限を `depth` にする。 -/
 def decodeWith (depth : Nat) (ds : Descriptors) (type : String) (b : ByteArray) :
