@@ -10,6 +10,9 @@ runs of exactly the tool versions named in the two `README.md` files.
 
 * `dataform/` — probe project, tools and evidence for Dataform CLI/Core 3.2.1.
 * `dbt/` — probe project, tools and evidence for dbt-core 1.12.8 with dbt-bigquery 1.12.5.
+  `dbt/evidence/full-refresh-real/` is a later addition (seventh owner directive): incremental
+  models whose body depends on the full-refresh request, observed on a real BigQuery; it was
+  sanitised by hand in the same way and has its own probe project.
 
 ## What was done to the evidence before it was committed
 

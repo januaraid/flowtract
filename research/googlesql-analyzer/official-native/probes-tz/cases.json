@@ -1,0 +1,401 @@
+[
+ {
+  "id": "t01",
+  "file": "cases/t01_nest_cast_string.sql",
+  "category": "nest",
+  "tests": "nest_cast_string",
+  "expected": null
+ },
+ {
+  "id": "t02",
+  "file": "cases/t02_nest_cast_date.sql",
+  "category": "nest",
+  "tests": "nest_cast_date",
+  "expected": null
+ },
+ {
+  "id": "t03",
+  "file": "cases/t03_nest_cast_datetime.sql",
+  "category": "nest",
+  "tests": "nest_cast_datetime",
+  "expected": null
+ },
+ {
+  "id": "t04",
+  "file": "cases/t04_nest_cast_time.sql",
+  "category": "nest",
+  "tests": "nest_cast_time",
+  "expected": null
+ },
+ {
+  "id": "t05",
+  "file": "cases/t05_nest_safe_cast_string.sql",
+  "category": "nest",
+  "tests": "nest_safe_cast_string",
+  "expected": null
+ },
+ {
+  "id": "t06",
+  "file": "cases/t06_nest_cast_date_string.sql",
+  "category": "nest",
+  "tests": "nest_cast_date_string",
+  "expected": null
+ },
+ {
+  "id": "t07",
+  "file": "cases/t07_nest_cast_string_bytes.sql",
+  "category": "nest",
+  "tests": "nest_cast_string_bytes",
+  "expected": null
+ },
+ {
+  "id": "t08",
+  "file": "cases/t08_nest_cast_string_date_safe.sql",
+  "category": "nest",
+  "tests": "nest_cast_string_date_safe",
+  "expected": null
+ },
+ {
+  "id": "t09",
+  "file": "cases/t09_nest_plain_cast_string.sql",
+  "category": "nest",
+  "tests": "nest_plain_cast_string",
+  "expected": null
+ },
+ {
+  "id": "t10",
+  "file": "cases/t10_nest_plain_cast_date.sql",
+  "category": "nest",
+  "tests": "nest_plain_cast_date",
+  "expected": null
+ },
+ {
+  "id": "t11",
+  "file": "cases/t11_nest_safe_outer_plain_inner.sql",
+  "category": "nest",
+  "tests": "nest_safe_outer_plain_inner",
+  "expected": null
+ },
+ {
+  "id": "t12",
+  "file": "cases/t12_op_is_null.sql",
+  "category": "op",
+  "tests": "op_is_null",
+  "expected": null
+ },
+ {
+  "id": "t13",
+  "file": "cases/t13_op_coalesce_unix_seconds.sql",
+  "category": "op",
+  "tests": "op_coalesce_unix_seconds",
+  "expected": null
+ },
+ {
+  "id": "t14",
+  "file": "cases/t14_op_if_is_null.sql",
+  "category": "op",
+  "tests": "op_if_is_null",
+  "expected": null
+ },
+ {
+  "id": "t15",
+  "file": "cases/t15_op_case_is_null.sql",
+  "category": "op",
+  "tests": "op_case_is_null",
+  "expected": null
+ },
+ {
+  "id": "t16",
+  "file": "cases/t16_op_ifnull.sql",
+  "category": "op",
+  "tests": "op_ifnull",
+  "expected": null
+ },
+ {
+  "id": "t17",
+  "file": "cases/t17_op_extract_date.sql",
+  "category": "op",
+  "tests": "op_extract_date",
+  "expected": null
+ },
+ {
+  "id": "t18",
+  "file": "cases/t18_op_string_function.sql",
+  "category": "op",
+  "tests": "op_string_function",
+  "expected": null
+ },
+ {
+  "id": "t19",
+  "file": "cases/t19_op_format_timestamp.sql",
+  "category": "op",
+  "tests": "op_format_timestamp",
+  "expected": null
+ },
+ {
+  "id": "t20",
+  "file": "cases/t20_fn_safe_timestamp_one_arg.sql",
+  "category": "fn",
+  "tests": "fn_safe_timestamp_one_arg",
+  "expected": null
+ },
+ {
+  "id": "t21",
+  "file": "cases/t21_fn_safe_timestamp_zone_arg.sql",
+  "category": "fn",
+  "tests": "fn_safe_timestamp_zone_arg",
+  "expected": null
+ },
+ {
+  "id": "t22",
+  "file": "cases/t22_fn_safe_parse_timestamp_zone_arg.sql",
+  "category": "fn",
+  "tests": "fn_safe_parse_timestamp_zone_arg",
+  "expected": null
+ },
+ {
+  "id": "t23",
+  "file": "cases/t23_fn_safe_parse_timestamp_zone_in_text.sql",
+  "category": "fn",
+  "tests": "fn_safe_parse_timestamp_zone_in_text",
+  "expected": null
+ },
+ {
+  "id": "t24",
+  "file": "cases/t24_fn_safe_date_zone_arg.sql",
+  "category": "fn",
+  "tests": "fn_safe_date_zone_arg",
+  "expected": null
+ },
+ {
+  "id": "t25",
+  "file": "cases/t25_fn_safe_cast_format.sql",
+  "category": "fn",
+  "tests": "fn_safe_cast_format",
+  "expected": null
+ },
+ {
+  "id": "t26",
+  "file": "cases/t26_range_safe_cast.sql",
+  "category": "range",
+  "tests": "range_safe_cast",
+  "expected": null
+ },
+ {
+  "id": "t27",
+  "file": "cases/t27_range_cast.sql",
+  "category": "range",
+  "tests": "range_cast",
+  "expected": null
+ },
+ {
+  "id": "t28",
+  "file": "cases/t28_range_safe_cast_then_string.sql",
+  "category": "range",
+  "tests": "range_safe_cast_then_string",
+  "expected": null
+ },
+ {
+  "id": "t29",
+  "file": "cases/t29_array_of_safe_cast.sql",
+  "category": "array",
+  "tests": "array_of_safe_cast",
+  "expected": null
+ },
+ {
+  "id": "t30",
+  "file": "cases/t30_struct_of_safe_cast.sql",
+  "category": "struct",
+  "tests": "struct_of_safe_cast",
+  "expected": null
+ },
+ {
+  "id": "t31",
+  "file": "cases/t31_array_safe_cast_elements.sql",
+  "category": "array",
+  "tests": "array_safe_cast_elements",
+  "expected": null
+ },
+ {
+  "id": "t32",
+  "file": "cases/t32_array_cast_elements.sql",
+  "category": "array",
+  "tests": "array_cast_elements",
+  "expected": null
+ },
+ {
+  "id": "t33",
+  "file": "cases/t33_array_typed_constructor.sql",
+  "category": "array",
+  "tests": "array_typed_constructor",
+  "expected": null
+ },
+ {
+  "id": "t34",
+  "file": "cases/t34_struct_safe_cast_fields.sql",
+  "category": "struct",
+  "tests": "struct_safe_cast_fields",
+  "expected": null
+ },
+ {
+  "id": "t35",
+  "file": "cases/t35_struct_typed_constructor.sql",
+  "category": "struct",
+  "tests": "struct_typed_constructor",
+  "expected": null
+ },
+ {
+  "id": "t36",
+  "file": "cases/t36_array_safe_cast_then_string.sql",
+  "category": "array",
+  "tests": "array_safe_cast_then_string",
+  "expected": null
+ },
+ {
+  "id": "t37",
+  "file": "cases/t37_pos_where_compare.sql",
+  "category": "pos",
+  "tests": "pos_where_compare",
+  "expected": null
+ },
+ {
+  "id": "t38",
+  "file": "cases/t38_pos_where_is_null.sql",
+  "category": "pos",
+  "tests": "pos_where_is_null",
+  "expected": null
+ },
+ {
+  "id": "t39",
+  "file": "cases/t39_pos_where_nested_string.sql",
+  "category": "pos",
+  "tests": "pos_where_nested_string",
+  "expected": null
+ },
+ {
+  "id": "t40",
+  "file": "cases/t40_pos_join_on.sql",
+  "category": "pos",
+  "tests": "pos_join_on",
+  "expected": null
+ },
+ {
+  "id": "t41",
+  "file": "cases/t41_pos_insert_values_safe_cast.sql",
+  "category": "pos",
+  "tests": "pos_insert_values_safe_cast",
+  "expected": null
+ },
+ {
+  "id": "t42",
+  "file": "cases/t42_pos_insert_values_string.sql",
+  "category": "pos",
+  "tests": "pos_insert_values_string",
+  "expected": null
+ },
+ {
+  "id": "t43",
+  "file": "cases/t43_pos_insert_values_nested_string.sql",
+  "category": "pos",
+  "tests": "pos_insert_values_nested_string",
+  "expected": null
+ },
+ {
+  "id": "t44",
+  "file": "cases/t44_pos_update_set.sql",
+  "category": "pos",
+  "tests": "pos_update_set",
+  "expected": null
+ },
+ {
+  "id": "t45",
+  "file": "cases/t45_pos_merge_condition.sql",
+  "category": "pos",
+  "tests": "pos_merge_condition",
+  "expected": null
+ },
+ {
+  "id": "t46",
+  "file": "cases/t46_pos_merge_condition_nested_string.sql",
+  "category": "pos",
+  "tests": "pos_merge_condition_nested_string",
+  "expected": null
+ },
+ {
+  "id": "t47",
+  "file": "cases/t47_pos_limit_free_group_by.sql",
+  "category": "pos",
+  "tests": "pos_limit_free_group_by",
+  "expected": null
+ },
+ {
+  "id": "t48",
+  "file": "cases/t48_other_safe_cast_datetime.sql",
+  "category": "other",
+  "tests": "other_safe_cast_datetime",
+  "expected": null
+ },
+ {
+  "id": "t49",
+  "file": "cases/t49_other_safe_cast_date.sql",
+  "category": "other",
+  "tests": "other_safe_cast_date",
+  "expected": null
+ },
+ {
+  "id": "t50",
+  "file": "cases/t50_other_safe_cast_time.sql",
+  "category": "other",
+  "tests": "other_safe_cast_time",
+  "expected": null
+ },
+ {
+  "id": "t51",
+  "file": "cases/t51_ctl_offset_nested_string.sql",
+  "category": "ctl",
+  "tests": "ctl_offset_nested_string",
+  "expected": null
+ },
+ {
+  "id": "t52",
+  "file": "cases/t52_ctl_no_zone_nested_date.sql",
+  "category": "ctl",
+  "tests": "ctl_no_zone_nested_date",
+  "expected": null
+ },
+ {
+  "id": "t53",
+  "file": "cases/t53_ctl_utc_name_nested_string.sql",
+  "category": "ctl",
+  "tests": "ctl_utc_name_nested_string",
+  "expected": null
+ },
+ {
+  "id": "t54",
+  "file": "cases/t54_ctl_bad_int_nested_string.sql",
+  "category": "ctl",
+  "tests": "ctl_bad_int_nested_string",
+  "expected": null
+ },
+ {
+  "id": "t55",
+  "file": "cases/t55_ctl_bad_timestamp_nested_string.sql",
+  "category": "ctl",
+  "tests": "ctl_bad_timestamp_nested_string",
+  "expected": null
+ },
+ {
+  "id": "t56",
+  "file": "cases/t56_ctl_unknown_zone_nested_string.sql",
+  "category": "ctl",
+  "tests": "ctl_unknown_zone_nested_string",
+  "expected": null
+ },
+ {
+  "id": "t57",
+  "file": "cases/t57_ctl_default_zone_literal_to_string.sql",
+  "category": "ctl",
+  "tests": "ctl_default_zone_literal_to_string",
+  "expected": null
+ }
+]

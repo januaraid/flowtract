@@ -1,0 +1,1 @@
+SELECT 1 AS i, 'a' AS s, TRUE AS b, 1.5 AS f, NUMERIC '1.5' AS n, DATE '2026-01-02' AS d, TIMESTAMP '2026-01-02 03:04:05+00' AS t, b'x' AS y

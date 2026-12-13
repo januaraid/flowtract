@@ -1,0 +1,1 @@
+INSERT INTO `flowtract-fixture`.mart.run_log (event, at) VALUES ('run finished', CURRENT_TIMESTAMP())

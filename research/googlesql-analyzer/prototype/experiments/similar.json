@@ -1,0 +1,164 @@
+{
+  "about": "Groups of deliberately similar statements (fictional tables). The driver reports, per group, which statements the analyzer maps to the same Resolved AST (analyzer-side normalisation) and which the converter maps to the same model term (collision) or rejects.",
+  "groups": [
+    {"id": "inside_model", "about": "the query of mart.valid_orders over a table whose columns all have model types, against the real source table", "statements": [
+      {"id": "a", "sql": "SELECT order_id, customer_id, amount_cents FROM `flowtract-fixture.raw.orders_narrow` WHERE NOT is_cancelled AND 0 < amount_cents"},
+      {"id": "b", "sql": "SELECT order_id, customer_id, amount_cents FROM `flowtract-fixture.raw.orders` WHERE NOT is_cancelled AND 0 < amount_cents"}
+    ]},
+    {"id": "baseline_spelling", "about": "whitespace, comments, keyword case, quoting style, parentheses", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < 10"},
+      {"id": "b", "sql": "select   order_id\nfrom `flowtract-fixture`.`raw`.`orders` -- comment\nwhere (amount_cents < (10))"},
+      {"id": "c", "sql": "SELECT /* block */ `order_id` FROM `flowtract-fixture.raw.orders` WHERE Amount_Cents < 10"},
+      {"id": "d", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < 0xA"}
+    ]},
+    {"id": "aliases", "about": "column alias, table alias, qualified reference", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders`"},
+      {"id": "b", "sql": "SELECT order_id AS id FROM `flowtract-fixture.raw.orders`"},
+      {"id": "c", "sql": "SELECT o.order_id FROM `flowtract-fixture.raw.orders` AS o"},
+      {"id": "d", "sql": "SELECT order_id AS order_id FROM `flowtract-fixture.raw.orders` o"}
+    ]},
+    {"id": "select_star", "about": "SELECT * against the explicit list", "statements": [
+      {"id": "a", "sql": "SELECT * FROM `flowtract-fixture.raw.order_items`"},
+      {"id": "b", "sql": "SELECT order_id, product_id, quantity, unit_price FROM `flowtract-fixture.raw.order_items`"},
+      {"id": "c", "sql": "SELECT order_id, customer_id, amount_cents, is_cancelled FROM `flowtract-fixture.raw.orders`"},
+      {"id": "d", "sql": "SELECT * EXCEPT (ordered_at, updated_at) FROM `flowtract-fixture.raw.orders`"},
+      {"id": "e", "sql": "SELECT order_id, order_id FROM `flowtract-fixture.raw.orders`"}
+    ]},
+    {"id": "where_true", "about": "no WHERE against WHERE TRUE (the model's query always has a condition)", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders`"},
+      {"id": "b", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE TRUE"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE NOT FALSE"}
+    ]},
+    {"id": "cast_unnecessary", "about": "a cast to the type the operand already has", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < 10"},
+      {"id": "b", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE CAST(amount_cents AS INT64) < 10"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE SAFE_CAST(amount_cents AS INT64) < 10"}
+    ]},
+    {"id": "cast_vs_safe_cast", "about": "CAST against SAFE_CAST, and against no cast", "statements": [
+      {"id": "a", "sql": "SELECT CAST(is_cancelled AS INT64) AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "b", "sql": "SELECT SAFE_CAST(is_cancelled AS INT64) AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "c", "sql": "SELECT is_cancelled AS x FROM `flowtract-fixture.raw.orders`"}
+    ]},
+    {"id": "literal_folding", "about": "a literal against expressions the analyzer may fold into a literal", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < 12"},
+      {"id": "b", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < CAST('12' AS INT64)"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < CAST(12 AS INT64)"},
+      {"id": "d", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < 6 + 6"},
+      {"id": "e", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < +12"},
+      {"id": "f", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < INT64 '12'"}
+    ]},
+    {"id": "negative_literal", "about": "a negative literal against unary minus", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < -12"},
+      {"id": "b", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < - 12"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < -(12)"},
+      {"id": "d", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < 0 - 12"}
+    ]},
+    {"id": "implicit_coercion", "about": "INT64 operand coerced to FLOAT64 against an explicit cast and against no coercion", "statements": [
+      {"id": "a", "sql": "SELECT product_id FROM `flowtract-fixture.raw.products` WHERE weight_kg < product_id"},
+      {"id": "b", "sql": "SELECT product_id FROM `flowtract-fixture.raw.products` WHERE weight_kg < CAST(product_id AS FLOAT64)"},
+      {"id": "c", "sql": "SELECT product_id FROM `flowtract-fixture.raw.products` WHERE product_id < 12"},
+      {"id": "d", "sql": "SELECT product_id FROM `flowtract-fixture.raw.products` WHERE product_id < 12.0"},
+      {"id": "e", "sql": "SELECT product_id FROM `flowtract-fixture.raw.products` WHERE CAST(product_id AS FLOAT64) < 12.0"},
+      {"id": "f", "sql": "SELECT product_id FROM `flowtract-fixture.raw.products` WHERE weight_kg < 12"},
+      {"id": "g", "sql": "SELECT product_id FROM `flowtract-fixture.raw.products` WHERE weight_kg < 12.0"}
+    ]},
+    {"id": "arithmetic_coercion", "about": "INT64 + INT64 against INT64 + FLOAT64 literal", "statements": [
+      {"id": "a", "sql": "SELECT amount_cents + 1 AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "b", "sql": "SELECT amount_cents + 1.0 AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "c", "sql": "SELECT 1 + amount_cents AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "d", "sql": "SELECT amount_cents + NUMERIC '1' AS x FROM `flowtract-fixture.raw.orders`"}
+    ]},
+    {"id": "null_handling", "about": "comparison with NULL, IS NULL, IS [NOT] DISTINCT FROM, IFNULL, COALESCE", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents = customer_id"},
+      {"id": "b", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents IS NOT DISTINCT FROM customer_id"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents IS NULL"},
+      {"id": "d", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents = NULL"},
+      {"id": "e", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents = CAST(NULL AS INT64)"},
+      {"id": "f", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents IS NOT NULL"},
+      {"id": "g", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE NOT (amount_cents IS NULL)"},
+      {"id": "h", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE NOT amount_cents IS NULL"}
+    ]},
+    {"id": "null_functions", "about": "IFNULL, COALESCE, IF, CASE over the same operands", "statements": [
+      {"id": "a", "sql": "SELECT amount_cents AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "b", "sql": "SELECT IFNULL(amount_cents, 0) AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "c", "sql": "SELECT COALESCE(amount_cents, 0) AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "d", "sql": "SELECT IF(amount_cents IS NULL, 0, amount_cents) AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "e", "sql": "SELECT CASE WHEN amount_cents IS NULL THEN 0 ELSE amount_cents END AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "f", "sql": "SELECT NULLIF(amount_cents, 0) AS x FROM `flowtract-fixture.raw.orders`"}
+    ]},
+    {"id": "comparison_spelling", "about": "!= against <>, NOT (=), and mirrored comparisons", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents != customer_id"},
+      {"id": "b", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents <> customer_id"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE NOT (amount_cents = customer_id)"},
+      {"id": "d", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < customer_id"},
+      {"id": "e", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE customer_id > amount_cents"},
+      {"id": "f", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE NOT (amount_cents >= customer_id)"},
+      {"id": "g", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE customer_id = amount_cents"},
+      {"id": "h", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents = customer_id"}
+    ]},
+    {"id": "connectives", "about": "order and grouping of AND / OR operands", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE NOT is_cancelled AND 0 < amount_cents"},
+      {"id": "b", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE 0 < amount_cents AND NOT is_cancelled"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE NOT is_cancelled AND 0 < amount_cents AND 0 < customer_id"},
+      {"id": "d", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE (NOT is_cancelled AND 0 < amount_cents) AND 0 < customer_id"},
+      {"id": "e", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE NOT is_cancelled AND (0 < amount_cents AND 0 < customer_id)"},
+      {"id": "f", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE NOT is_cancelled OR 0 < amount_cents"},
+      {"id": "g", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE NOT (is_cancelled AND 0 < amount_cents)"}
+    ]},
+    {"id": "between_in", "about": "BETWEEN and IN against their expansions", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents BETWEEN 1 AND 5"},
+      {"id": "b", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE 1 <= amount_cents AND amount_cents <= 5"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents IN (1)"},
+      {"id": "d", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents = 1"}
+    ]},
+    {"id": "safe_prefix", "about": "ABS against SAFE.ABS, and function name case", "statements": [
+      {"id": "a", "sql": "SELECT ABS(amount_cents) AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "b", "sql": "SELECT SAFE.ABS(amount_cents) AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "c", "sql": "SELECT abs(amount_cents) AS x FROM `flowtract-fixture.raw.orders`"},
+      {"id": "d", "sql": "SELECT ABS(weight_kg) AS x FROM `flowtract-fixture.raw.products`"}
+    ]},
+    {"id": "distinct", "about": "SELECT against SELECT DISTINCT / GROUP BY", "statements": [
+      {"id": "a", "sql": "SELECT customer_id FROM `flowtract-fixture.raw.orders`"},
+      {"id": "b", "sql": "SELECT DISTINCT customer_id FROM `flowtract-fixture.raw.orders`"},
+      {"id": "c", "sql": "SELECT customer_id FROM `flowtract-fixture.raw.orders` GROUP BY customer_id"},
+      {"id": "d", "sql": "SELECT ALL customer_id FROM `flowtract-fixture.raw.orders`"}
+    ]},
+    {"id": "order_limit", "about": "ORDER BY and LIMIT at the top and in a subquery", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders`"},
+      {"id": "b", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` ORDER BY order_id"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` LIMIT 10"},
+      {"id": "d", "sql": "SELECT order_id FROM (SELECT order_id FROM `flowtract-fixture.raw.orders`)"},
+      {"id": "e", "sql": "SELECT order_id FROM (SELECT order_id FROM `flowtract-fixture.raw.orders` ORDER BY order_id)"},
+      {"id": "f", "sql": "SELECT order_id FROM (SELECT order_id FROM `flowtract-fixture.raw.orders` ORDER BY order_id LIMIT 10)"},
+      {"id": "g", "sql": "WITH t AS (SELECT order_id FROM `flowtract-fixture.raw.orders`) SELECT order_id FROM t"}
+    ]},
+    {"id": "join_type", "about": "INNER, LEFT and comma joins", "statements": [
+      {"id": "a", "sql": "SELECT o.order_id FROM `flowtract-fixture.raw.orders` o JOIN `flowtract-fixture.raw.customers` c ON o.customer_id = c.customer_id"},
+      {"id": "b", "sql": "SELECT o.order_id FROM `flowtract-fixture.raw.orders` o LEFT JOIN `flowtract-fixture.raw.customers` c ON o.customer_id = c.customer_id"},
+      {"id": "c", "sql": "SELECT o.order_id FROM `flowtract-fixture.raw.orders` o, `flowtract-fixture.raw.customers` c WHERE o.customer_id = c.customer_id"},
+      {"id": "d", "sql": "SELECT o.order_id FROM `flowtract-fixture.raw.orders` o INNER JOIN `flowtract-fixture.raw.customers` c USING (customer_id)"}
+    ]},
+    {"id": "hints", "about": "statement hint, table hint, TABLESAMPLE, FOR SYSTEM_TIME", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders`"},
+      {"id": "b", "sql": "@{ num_workers = 1 } SELECT order_id FROM `flowtract-fixture.raw.orders`"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` @{ force_index = idx }"},
+      {"id": "d", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` TABLESAMPLE SYSTEM (10 PERCENT)"},
+      {"id": "e", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01 00:00:00+00'"},
+      {"id": "f", "sql": "SELECT AS STRUCT order_id FROM `flowtract-fixture.raw.orders`"},
+      {"id": "g", "sql": "SELECT AS VALUE order_id FROM `flowtract-fixture.raw.orders`"}
+    ]},
+    {"id": "timestamp_literal", "about": "TIMESTAMP literals with and without a time zone (the analyzer folds them with its default time zone, here UTC)", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at < TIMESTAMP '2026-01-01 00:00:00'"},
+      {"id": "b", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at < TIMESTAMP '2026-01-01 00:00:00+00'"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at < TIMESTAMP '2026-01-01 00:00:00 America/Los_Angeles'"},
+      {"id": "d", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at < '2026-01-01 00:00:00'"},
+      {"id": "e", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at < TIMESTAMP '2026-01-01 09:00:00+09'"}
+    ]},
+    {"id": "int64_bounds", "about": "literals at the edge of INT64 and arithmetic the analyzer could fold", "statements": [
+      {"id": "a", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < 9223372036854775807"},
+      {"id": "b", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < 9223372036854775806 + 1"},
+      {"id": "c", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < -9223372036854775808"},
+      {"id": "d", "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents < 9223372036854775808"}
+    ]}
+  ]
+}

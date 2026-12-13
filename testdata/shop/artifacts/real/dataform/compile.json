@@ -574,6 +574,34 @@
             "type": "table",
             "target": {
                 "schema": "mart",
+                "name": "jit_event_summary",
+                "database": "flowtract-fixture"
+            },
+            "disabled": false,
+            "fileName": "definitions/unsupported/jit_event_summary.js",
+            "actionDescriptor": {
+                "compilationMode": "ACTION_COMPILATION_MODE_JIT"
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "staging",
+                    "name": "order_events_log",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "jit_event_summary",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "TABLE",
+            "jitCode": "async (jctx) => {\n  const res = await jctx.adapter.execute({\n    statement: `SELECT DISTINCT event_type FROM ${jctx.ref(\"order_events_log\")}`,\n    rowLimit: 100,\n    fetchResults: true,\n  });\n  const columns = res.rows.map((r) => `COUNTIF(event_type = '${String(r.event_type).replace(/'/g, \"\")}')`).join(\", \");\n  return `SELECT order_id, ${columns || \"0\"} FROM ${jctx.ref(\"order_events_log\")} GROUP BY order_id`;\n}"
+        },
+        {
+            "type": "table",
+            "target": {
+                "schema": "mart",
                 "name": "js_defined_table",
                 "database": "flowtract-fixture"
             },
@@ -911,6 +939,11 @@
         {
             "schema": "mart",
             "name": "events_protected",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "jit_event_summary",
             "database": "flowtract-fixture"
         },
         {

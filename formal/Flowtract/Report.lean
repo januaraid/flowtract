@@ -74,6 +74,32 @@ What the report keeps apart:
   (`report_ignores_unformalized`).
 * **Not guaranteed** — `notGuaranteed`: postconditions without a covering success
   obligation.
+* **Outside premises** — `outsidePremises`, `expectedTables`, `outsideWriters`: what the
+  report names as to be confirmed outside, about the world outside the verified closure
+  and about the fidelity of the model, and that Flowtract cannot establish. They are
+  report content: none of them is a hypothesis of a generated proof goal today
+  (`Verification.genGoal` does not mention them), so the report does not say that a proof
+  used them; it says that the results describe the real pipeline only if they hold. They
+  are: that nothing outside the dependency closure (an action or
+  hook outside it, another project, a manual change) interferes with the tables of the
+  closure; that the statements which create and update the tables are the standard ones
+  of the framework for the declared update; and, for every incremental table of the
+  closure, that the table that already exists has the expected schema — the report names
+  the table and the concrete schema, derived from the creation query (`expectedTables`,
+  `Pipeline.expectedTables_derived`); if the closure is not well typed the expected tables
+  are "not available" (`none`), never a partial list, and no schema premise is listed.
+  They are premises, not results: no condition reads
+  them, they change no verdict and no exit class (`Report.established` and
+  `Report.exitClass` are computed from `conditions` alone, by definition), and nothing
+  in the report says that one of them was checked — in particular never that the schema of
+  a real table was compared. `outsideWriters` lists, as information, the nodes of the
+  graph outside the closure that are not supported nodes (operations, hooks, tables with
+  statements around their query): candidates that could write a table of the closure.
+  Their presence does not reject the target. An unsupported write that is part of the
+  processing of a node of the closure itself is different: it makes that node, and with
+  it the verification, unsupported (`Adapter.declared_unsupported_rejected`,
+  `Adapter.unsupported_node_rejected`). The product output of these lists comes with E3
+  (report) and E5 (viewer).
 
 **The exit class.** A report that is not established says which kind of failure it is,
 by the first condition that fails in a fixed order (`Report.exitClass`,
@@ -2980,6 +3006,59 @@ structure AssumptionRow where
 def assumptionRow (c : Checkers) (r : Request) (a : String × Digest) : AssumptionRow :=
   ⟨a, ((c.lib.assume a).map (·.declared)).getD [], aboutOf c r a, assumptionUse c r a⟩
 
+/-- Something the report names as to be confirmed outside: about the world outside the
+verified closure or about the fidelity of the model. Flowtract cannot establish it. It is
+report content, not a hypothesis of a generated proof goal.
+
+意味: 報告書が外部で確認する事項として挙げる、検証した依存閉包の外の世界、またはモデルの忠実性に
+ついての事項。Flowtract は確かめられない。仕様が明示する前提（`assumptions`）とは別のもので、
+利用者が書くのではなく、報告書が常に挙げる。生成される証明目標の仮定ではない（証明がこれを
+使うことは無い）。結果が実際のパイプラインについて述べていると言えるための条件である。
+
+例: 「`mart.orders_current` の既にあるテーブルは、列（INT64、INT64）のテーブルである」。 -/
+inductive OutsidePremise where
+  /-- 意味: 依存閉包の外の処理（閉包の外のアクションやフック、ほかのプロジェクト、手作業の変更）が、
+  挙げたテーブル（依存閉包のノード）に書き込まず、変更しないこと。 -/
+  | noInterference (tables : List String)
+  /-- 意味: テーブルを作る・更新する処理が、宣言された更新方式についての、枠組みの標準のもので
+  あること（作成と全件更新はクエリの結果での置換、追加は挿入、キーによる更新と追加は MERGE）。
+  Flowtract が検証するのは、この更新のモデルのもとでのコンパイル済みのクエリであり、枠組みが
+  生成する文そのものではない。 -/
+  | standardUpdate
+  /-- 意味: 増分更新のノードの既にあるテーブルが、期待するスキーマ（どのテーブルか、種別、列の
+  並び）に合っていること。実際のテーブルのスキーマは、Flowtract は読まない。 -/
+  | existingSchema (expected : ExpectedTable)
+  deriving DecidableEq, Repr
+
+/-- The expected tables of the closure of an implementation version: one for every
+incremental node, with the schema derived from its creation query. Not available (`none`)
+if the closure cannot be resolved or is not well typed. Column names are not provided until the SQL analysis delivers them.
+
+意味: 実装の版の依存閉包の、増分更新のノードそれぞれについて、既にあるテーブルに期待するスキーマの
+一覧（`Pipeline.expectedTables`）。閉包のノードを解決できないとき、型付けに失敗するノードがある
+ときは「提供できない」（`none`。途中までの一覧や空の一覧を、全部であるかのように返さない）。列の名前は、SQL の解析（E2）が
+与えるまで「提供されていない」とする（作らない）。 -/
+def closureExpectedTables (c : Checkers) (v : VersionIdentity) : Option (List ExpectedTable) :=
+  match pipelineNodes c.resolve v.closure with
+  | some ns => expectedTables c.registry (fun _ => none) (c.catalog v.compiledArtifact) ns
+  | none => none
+
+/-- The nodes of the graph outside the closure that are not supported nodes, each with its
+declared features without formal meaning. Information only.
+
+意味: 依存グラフのノードのうち、依存閉包の外にあって、対応しているノードでないもの（種別が
+テーブル・ビュー・増分更新でない、または意味を定めていない機能を宣言している）の名前と、宣言された
+機能の一覧。閉包のテーブルに書き込みうる候補として、情報として挙げるだけで、対象を拒否する理由には
+しない。依存グラフを読めなければ空（その場合、検証は別の条件で成立しない）。 -/
+def outsideWriters (c : Checkers) (v : VersionIdentity) : List (String × List (String × String)) :=
+  match c.graph v.compiledArtifact with
+  | some g =>
+    (g.nodes.filter fun n =>
+      !(v.closure.map (·.1)).contains n.name &&
+        (!(n.kind == .table || n.kind == .view || n.kind == .incremental) ||
+          !n.declaredUnsupported.isEmpty)).map fun n => (n.name, n.declaredUnsupported)
+  | none => []
+
 /-- 意味: 要件検証の報告書。コマンドラインの出力とビューアの両方が読む一つのデータで、何を検証したか
 （対象テーブル、仕様の本文の識別子、実装の版）、検証の各条件とその成否、命題ごとの結果、
 パイプラインの対応状況、明示された前提、形式化されていない条件などを並べる。報告書自身は成否を
@@ -3054,6 +3133,26 @@ structure Report where
   unformalized : List String
   /-- Postconditions without a covering success obligation. -/
   notGuaranteed : List Review.NotGuaranteed
+  /-- For every incremental table of the closure: the table and the concrete schema its
+  existing table is expected to have. To be confirmed outside; never compared with a real
+  table by Flowtract.
+
+  意味: 依存閉包の増分更新のテーブルそれぞれについて、どのテーブルが、どのスキーマ（種別、列の
+  並び）を持っていなければならないか。作成のクエリの出力から導出したもの。実際のテーブルがこの
+  とおりであることは外部で確認する事項で、Flowtract が実際のスキーマを確かめたという意味では
+  ない。「なし」は「提供できない」（閉包を解決できない、または型が合わない）であり、「増分更新の
+  テーブルが無い」（空の一覧）とは別である。検証の成否にも終了コードにも影響しない。現在、生成
+  される証明目標の仮定には入っていない（報告書の内容であり、モデルの忠実性についての前提）。 -/
+  expectedTables : Option (List ExpectedTable) := none
+  /-- 意味: 報告書が、外部で確認する事項として挙げる、依存閉包の外の世界とモデルの忠実性に
+  ついての事項の一覧（閉包の外からの干渉が無いこと、更新の処理が標準のものであること、増分更新の
+  テーブルごとの期待するスキーマ — 期待するテーブルが提供できないときは挙げない）。結果が実際の
+  パイプラインについて述べていると言えるのは、これらが成り立つときである。証明目標の仮定では
+  なく、検証の成否にも終了コードにも影響しない。 -/
+  outsidePremises : List OutsidePremise := []
+  /-- 意味: 依存閉包の外にあって、対応しているノードでないもの（閉包のテーブルに書き込みうる候補）の
+  一覧。情報であり、検証の成否にも終了コードにも影響しない。 -/
+  outsideWriters : List (String × List (String × String)) := []
   deriving DecidableEq, Repr
 
 /-- 意味: 要件検証の報告書を作る関数。検証と同じ入力（信頼する検査器と検証の依頼）だけから、
@@ -3077,7 +3176,12 @@ def mkReport (c : Checkers) (r : Request) : Report :=
     assumptions := r.spec.allAssumptions
     assumptionRows := r.spec.allAssumptions.map (assumptionRow c r)
     unformalized := r.spec.unformalized
-    notGuaranteed := Review.notGuaranteed r.spec }
+    notGuaranteed := Review.notGuaranteed r.spec
+    expectedTables := closureExpectedTables c r.impl.version
+    outsidePremises :=
+      .noInterference (r.impl.version.closure.map (·.1)) :: .standardUpdate ::
+        ((closureExpectedTables c r.impl.version).getD []).map .existingSchema
+    outsideWriters := outsideWriters c r.impl.version }
 
 /-! ### Reading the report -/
 

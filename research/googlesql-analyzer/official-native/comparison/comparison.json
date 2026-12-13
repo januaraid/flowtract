@@ -1,0 +1,288 @@
+{
+ "ast_native10_vs_redivis": {
+  "column_diff": [],
+  "compared": 149,
+  "different": [
+   "134_bq_pipe_syntax",
+   "155_udf_persistent_call"
+  ],
+  "equal": 147
+ },
+ "bq/(for reference) redivis WASM 2026.10.3, this run": {
+  "both_accept": 150,
+  "both_reject": 84,
+  "fa_other": 2,
+  "false_reject": 3
+ },
+ "bq/native 2026.10.3, corpus text as it is": {
+  "both_accept": 131,
+  "both_reject": 84,
+  "fa_other": 2,
+  "false_reject": 22
+ },
+ "bq/native 2026.10.3, table paths rewritten": {
+  "both_accept": 147,
+  "both_reject": 84,
+  "fa_other": 2,
+  "false_reject": 6
+ },
+ "bq/native 2026.12.2, corpus text as it is": {
+  "both_accept": 131,
+  "both_reject": 84,
+  "fa_other": 2,
+  "false_reject": 22
+ },
+ "bq/native 2026.12.2, table paths rewritten": {
+  "both_accept": 147,
+  "both_reject": 84,
+  "fa_other": 2,
+  "false_reject": 6
+ },
+ "bq_columns": {
+  "cases": 134,
+  "columns": 356,
+  "different": [
+   [
+    "012_alias_anonymous",
+    1
+   ],
+   [
+    "014_alias_duplicate_output_names",
+    2
+   ]
+  ]
+ },
+ "bridge-native-vs-own-wasm-2026.12.2.corpus": {
+  "both_error_different": 0,
+  "both_error_identical": 87,
+  "both_proto_different": 0,
+  "both_proto_identical": 152,
+  "requests": 239,
+  "verdict_different": 0
+ },
+ "bridge-native-vs-own-wasm-2026.12.2.corpus.fold-off": {
+  "both_error_different": 0,
+  "both_error_identical": 86,
+  "both_proto_different": 0,
+  "both_proto_identical": 153,
+  "requests": 239,
+  "verdict_different": 0
+ },
+ "bridge-native-vs-own-wasm-2026.12.2.probes": {
+  "both_error_different": 0,
+  "both_error_identical": 39,
+  "both_proto_different": 2,
+  "both_proto_identical": 99,
+  "requests": 148,
+  "verdict_different": 8
+ },
+ "bridge-native-vs-own-wasm-2026.12.2.probes-tz": {
+  "both_error_different": 0,
+  "both_error_identical": 0,
+  "both_proto_different": 38,
+  "both_proto_identical": 16,
+  "requests": 57,
+  "verdict_different": 3
+ },
+ "bridge-native-vs-own-wasm-2026.12.2.probes-tz.default-America-Los_Angeles": {
+  "both_error_different": 0,
+  "both_error_identical": 0,
+  "both_proto_different": 0,
+  "both_proto_identical": 0,
+  "requests": 57,
+  "verdict_different": 57
+ },
+ "bridge-native-vs-own-wasm-2026.12.2.probes-tz.default-Asia-Tokyo": {
+  "both_error_different": 0,
+  "both_error_identical": 0,
+  "both_proto_different": 0,
+  "both_proto_identical": 0,
+  "requests": 57,
+  "verdict_different": 57
+ },
+ "bridge-native-vs-own-wasm-2026.12.2.probes-tz.fold-off": {
+  "both_error_different": 0,
+  "both_error_identical": 0,
+  "both_proto_different": 0,
+  "both_proto_identical": 57,
+  "requests": 57,
+  "verdict_different": 0
+ },
+ "bridge-native-vs-own-wasm-2026.12.2.probes.fold-off": {
+  "both_error_different": 0,
+  "both_error_identical": 38,
+  "both_proto_different": 0,
+  "both_proto_identical": 105,
+  "requests": 148,
+  "verdict_different": 5
+ },
+ "bridge-native-vs-redivis.corpus": {
+  "both_error_different": 0,
+  "both_error_identical": 87,
+  "both_proto_different": 0,
+  "both_proto_identical": 152,
+  "requests": 239,
+  "verdict_different": 0
+ },
+ "bridge-native-vs-redivis.probes": {
+  "both_error_different": 0,
+  "both_error_identical": 39,
+  "both_proto_different": 2,
+  "both_proto_identical": 99,
+  "requests": 148,
+  "verdict_different": 8
+ },
+ "bridge-native-vs-redivis.probes-tz": {
+  "both_error_different": 0,
+  "both_error_identical": 0,
+  "both_proto_different": 38,
+  "both_proto_identical": 16,
+  "requests": 57,
+  "verdict_different": 3
+ },
+ "native10_vs_native12/corpus text as it is": {
+  "ast_text_diff": [],
+  "both_accept": 133,
+  "cases": 239,
+  "error_text_diff": [],
+  "verdict_diff": []
+ },
+ "native10_vs_native12/probe cases (official-na": {
+  "ast_text_diff": [],
+  "both_accept": 109,
+  "cases": 148,
+  "error_text_diff": [],
+  "verdict_diff": []
+ },
+ "native10_vs_native12/probe cases, script mode": {
+  "ast_text_diff": [],
+  "both_accept": 100,
+  "cases": 148,
+  "error_text_diff": [],
+  "verdict_diff": []
+ },
+ "native10_vs_native12/table paths rewritten": {
+  "ast_text_diff": [],
+  "both_accept": 149,
+  "cases": 239,
+  "error_text_diff": [],
+  "verdict_diff": []
+ },
+ "native10_vs_redivis/corpus": {
+  "both_accept": 133,
+  "both_reject": 87,
+  "error_text_diff": [
+   "156_udf_persistent_wrong_type_error",
+   "181_name_unqualified_table_error"
+  ],
+  "same_verdict": 220,
+  "verdict_diff_causes": {
+   "name_path": 16,
+   "pseudo": 2,
+   "tool_apply": 1
+  }
+ },
+ "native10_vs_redivis/table ": {
+  "both_accept": 149,
+  "both_reject": 87,
+  "error_text_diff": [
+   "156_udf_persistent_wrong_type_error",
+   "181_name_unqualified_table_error"
+  ],
+  "same_verdict": 236,
+  "verdict_diff_causes": {
+   "pseudo": 2,
+   "tool_apply": 1
+  }
+ },
+ "text_native2026.10.3_vs_goccy": {
+  "compared": 147,
+  "different": [
+   "073_group_by_rollup",
+   "132_bq_pivot",
+   "133_bq_unpivot",
+   "155_udf_persistent_call",
+   "158_udf_temp_sql",
+   "159_udf_temp_sql_inferred_return",
+   "160_udf_temp_js"
+  ],
+  "identical": 140
+ },
+ "text_native2026.12.2_vs_goccy": {
+  "compared": 147,
+  "different": [
+   "073_group_by_rollup",
+   "132_bq_pivot",
+   "133_bq_unpivot",
+   "155_udf_persistent_call",
+   "158_udf_temp_sql",
+   "159_udf_temp_sql_inferred_return",
+   "160_udf_temp_js"
+  ],
+  "identical": 140
+ },
+ "wasmtime-own-wasm-2026.12.2.corpus": {
+  "both_error_different": 0,
+  "both_error_identical": 87,
+  "both_proto_different": 0,
+  "both_proto_identical": 152,
+  "requests": 239,
+  "verdict_different": 0
+ },
+ "wasmtime-own-wasm-2026.12.2.probes": {
+  "both_error_different": 0,
+  "both_error_identical": 39,
+  "both_proto_different": 2,
+  "both_proto_identical": 98,
+  "requests": 148,
+  "verdict_different": 9
+ },
+ "wasmtime-own-wasm-2026.12.2.probes-tz": {
+  "both_error_different": 0,
+  "both_error_identical": 0,
+  "both_proto_different": 38,
+  "both_proto_identical": 16,
+  "requests": 57,
+  "verdict_different": 3
+ },
+ "wasmtime-own-wasm-2026.12.2.probes.stack1024": {
+  "both_error_different": 0,
+  "both_error_identical": 39,
+  "both_proto_different": 2,
+  "both_proto_identical": 99,
+  "requests": 148,
+  "verdict_different": 8
+ },
+ "wasmtime-redivis.corpus": {
+  "both_error_different": 0,
+  "both_error_identical": 87,
+  "both_proto_different": 0,
+  "both_proto_identical": 152,
+  "requests": 239,
+  "verdict_different": 0
+ },
+ "wasmtime-redivis.probes": {
+  "both_error_different": 0,
+  "both_error_identical": 39,
+  "both_proto_different": 2,
+  "both_proto_identical": 98,
+  "requests": 148,
+  "verdict_different": 9
+ },
+ "wasmtime-redivis.probes-tz": {
+  "both_error_different": 0,
+  "both_error_identical": 0,
+  "both_proto_different": 38,
+  "both_proto_identical": 16,
+  "requests": 57,
+  "verdict_different": 3
+ },
+ "wasmtime-redivis.probes.stack1024": {
+  "both_error_different": 0,
+  "both_error_identical": 39,
+  "both_proto_different": 2,
+  "both_proto_identical": 99,
+  "requests": 148,
+  "verdict_different": 8
+ }
+}

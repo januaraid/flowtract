@@ -1,0 +1,1 @@
+SELECT `ａ` AS v FROM (SELECT 1 AS `Ａ`)

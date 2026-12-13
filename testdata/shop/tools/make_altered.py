@@ -4,7 +4,8 @@
     python testdata/shop/tools/make_altered.py
 
 Reads  testdata/shop/artifacts/real/             (exact CLI output; never modified here;
-                                                  of dbt only `creation` and `incremental`)
+                                                  of dbt only `creation`, `incremental`
+                                                  and `full-refresh`)
 Writes testdata/shop/artifacts/altered/          (rewritten from scratch on every run;
                                                   not committed: .gitignore)
        testdata/shop/artifacts/ALTERED-CASES.md  (the list of the cases; committed)
@@ -16,10 +17,10 @@ Standard library only, deterministic: the same real artifacts give the same byte
 Every altered artifact is listed in ALTERED-CASES.md with a one-line description and the
 outcome of `flowtract read` for it. None of them was produced by Dataform or dbt.
 
-Every dbt case is a complete pair `creation/` + `incremental/` (manifest.json,
-run_results.json, compiled/), to be given as --compiled and --compiled-incremental, so
-that a case is rejected for its own defect and not for a missing file or a pair that
-does not fit together.
+Every dbt case is a complete triple `creation/` + `incremental/` + `full-refresh/`
+(manifest.json, run_results.json, compiled/), to be given as --compiled,
+--compiled-incremental and --compiled-full-refresh, so that a case is rejected for its
+own defect and not for a missing file or for results that do not fit together.
 """
 import copy
 import json
@@ -46,6 +47,12 @@ VALID_ORDERS = "flowtract-fixture.mart.valid_orders"
 ORDERS_CURRENT = "flowtract-fixture.mart.orders_current"
 ALONE = "`--compiled`, no `--compiled-incremental`"
 CREATION_ALONE = "The real creation set: the incremental SQL of the incremental models is not given."
+PAIR = "`--compiled` and `--compiled-incremental`, no `--compiled-full-refresh`"
+PAIR_ALONE = ("The real creation and incremental sets without the full-refresh set: the full-refresh "
+              "SQL of the incremental models whose full refresh is allowed is not given.")
+TRIPLE = "`--compiled`, with `dbt/incremental/` and `dbt/full-refresh/`"
+TRIPLE_WHAT = "The real creation set, read with the real incremental and full-refresh sets."
+EVENTS_LOG = "flowtract-fixture.staging.order_events_log"
 # (artifact below real/, what it is, read as, target, outcome, earlier proposal);
 # scripts/check_read.py knows the readings by the artifact and the text of "read as".
 REAL_CASES = [
@@ -64,6 +71,24 @@ REAL_CASES = [
     ("dbt/creation/",
      "The real creation set given twice: one compile result cannot be both states.",
      "`--compiled` and `--compiled-incremental` (the same directory)", "", INPUT, ""),
+    ("dbt/creation/", PAIR_ALONE, PAIR, "", DELIVERED, ""),
+    ("dbt/creation/", PAIR_ALONE, PAIR, VALID_ORDERS, DELIVERED, ""),
+    ("dbt/creation/", PAIR_ALONE, PAIR, EVENTS_LOG, UNSUPPORTED, ""),
+    ("dbt/creation/", PAIR_ALONE, PAIR, "flowtract-fixture.mart.events_protected", DELIVERED, ""),
+    ("dbt/creation/", TRIPLE_WHAT, TRIPLE, "flowtract-fixture.mart.events_since_cutoff", DELIVERED, ""),
+    ("dbt/creation/", TRIPLE_WHAT, TRIPLE, "flowtract-fixture.mart.events_protected_flag_branch", UNSUPPORTED, ""),
+    ("dbt/creation/", TRIPLE_WHAT, TRIPLE, "flowtract-fixture.mart.orders_flag_table", UNSUPPORTED, ""),
+    ("dbt/full-refresh/",
+     "Compiled with `--full-refresh`, given as the incremental state: the recorded flag does not fit the role.",
+     "`--compiled-incremental`, with `dbt/creation/` as `--compiled`", "", INPUT, ""),
+    ("dbt/incremental/",
+     "Compiled without `--full-refresh`, given as the full-refresh result (with another copy of itself "
+     "it would also be the same invocation; here with the real creation set only).",
+     "`--compiled-full-refresh`, with `dbt/creation/` as `--compiled`", "", INPUT, ""),
+    ("dataform/compile.json",
+     "The real compile result: `mart.jit_event_summary` is compiled at run time (`jitCode`), the "
+     "artifact has no query for it.",
+     "`--compiled`", "flowtract-fixture.mart.jit_event_summary", UNSUPPORTED, ""),
 ]
 EXPECTED = {
     "dataform/dangling-dependency.json": (INPUT, "", ""),
@@ -75,11 +100,14 @@ EXPECTED = {
     "dataform/unknown-table-type.json": (UNSUPPORTED, VALID_ORDERS, ""),
     "dataform/type-and-enum-type-disagree.json": (INPUT, "", ""),
     "dataform/unknown-incremental-strategy.json": (UNSUPPORTED, ORDERS_CURRENT, ""),
-    "dataform/unknown-core-version.json": (INPUT, "", UNSUPPORTED),
+    "dataform/unknown-core-version.json": (DELIVERED, "", UNSUPPORTED),
+    "dataform/blank-core-version.json": (INPUT, "", ""),
+    "dataform/core-version-without-digit.json": (INPUT, "", ""),
     "dataform/unknown-top-level-key.json": (UNSUPPORTED, "", ""),
     "dataform/source-and-table.json": (INPUT, "", ""),
     "dataform/truncated.json": (INPUT, "", ""),
     "dataform/not-json.json": (INPUT, "", ""),
+    "dataform/number-huge-exponent.json": (INPUT, "", ""),
     "dataform/empty-query.json": (INPUT, "", ""),
     "dataform/unknown-nested-key.json": (UNSUPPORTED, VALID_ORDERS, ""),
     "dataform/jit-compilation-mode.json": (UNSUPPORTED, VALID_ORDERS, ""),
@@ -94,8 +122,8 @@ EXPECTED = {
     "dbt/other-adapter/": (INPUT, "", UNSUPPORTED),
     "dbt/source-and-model/": (INPUT, "", ""),
     "dbt/empty-compiled-code/": (INPUT, "", ""),
-    "dbt/macro-override-merge/": (UNSUPPORTED, "", ""),
-    "dbt/is-incremental-override/": (UNSUPPORTED, "", ""),
+    "dbt/macro-override-merge/": (DELIVERED, "", UNSUPPORTED),
+    "dbt/is-incremental-override/": (DELIVERED, "", UNSUPPORTED),
     "dbt/package-macro-star/": (DELIVERED, "", ""),
     "dbt/args-defer/": (INPUT, "", ""),
     "dbt/args-select/": (INPUT, "", ""),
@@ -105,10 +133,19 @@ EXPECTED = {
     "dbt/compiled-file-missing/": (INPUT, "", ""),
     "dbt/pair-incremental-branch-missing/": (INPUT, "", ""),
     "dbt/pair-incremental-branch-not-rendered/": (DELIVERED, "", INPUT),
+    "dbt/pair-different-column-order/": (INPUT, "", ""),
     "dbt/pair-different-project-state/": (INPUT, "", ""),
     "dbt/pair-different-macro/": (INPUT, "", ""),
     "dbt/pair-different-project/": (INPUT, "", ""),
     "dbt/pair-different-dbt-version/": (INPUT, "", ""),
+    "dbt/refresh-without-flag/": (INPUT, "", ""),
+    "dbt/creation-with-flag/": (INPUT, "", ""),
+    "dbt/refresh-different-project-state/": (INPUT, "", ""),
+    "dbt/refresh-code-missing/": (INPUT, "", ""),
+    "dbt/hook-path-parent-segment/": (INPUT, "", ""),
+    "dbt/unconfirmed-dbt-version/": (DELIVERED, "", ""),
+    "dbt/dbt-version-without-digit/": (INPUT, "", ""),
+    "dbt/blank-dbt-version/": (INPUT, "", ""),
 }
 
 # ---------------------------------------------------------------- writing
@@ -202,6 +239,14 @@ def df_unknown_version(g):
     g["dataformCoreVersion"] = "99.0.0"
 
 
+def df_blank_version(g):
+    g["dataformCoreVersion"] = " "
+
+
+def df_version_without_digit(g):
+    g["dataformCoreVersion"] = "\u00a0"
+
+
 def df_unknown_top_level(g):
     g["futureActions"] = [{"target": {"schema": "mart", "name": "future",
                                       "database": "flowtract-fixture"}}]
@@ -234,8 +279,8 @@ def df_nested_unknown_key(g):
 
 
 def df_jit(g):
-    # The place of the field is that of core.proto (ActionDescriptor.compilation_mode); no
-    # artifact with it was observed, the value written here is invented.
+    # The value is the one the real artifact has for mart.jit_event_summary; here it is
+    # written on a table that also has a query.
     df_table(g, "mart", "valid_orders")["actionDescriptor"]["compilationMode"] = "ACTION_COMPILATION_MODE_JIT"
 
 
@@ -272,8 +317,15 @@ def dataform_cases():
             "mart.orders_current has the unknown incrementalStrategy `DELETE_INSERT`.",
             df_unknown_strategy)
     df_case("unknown-core-version",
-            "dataformCoreVersion is 99.0.0 (a version whose output format is not known).",
+            "dataformCoreVersion is 99.0.0 (a version that was not examined; every key of the "
+            "document is one the reading rules know, so it is read with a warning).",
             df_unknown_version)
+    df_case("blank-core-version",
+            "dataformCoreVersion is a blank text: the document names no tool version, which is "
+            "its provenance.", df_blank_version)
+    df_case("core-version-without-digit",
+            "dataformCoreVersion is one no-break space (U+00A0): a text without any digit names "
+            "no tool version.", df_version_without_digit)
     df_case("unknown-top-level-key",
             "The graph has an unknown top-level list of actions, `futureActions`.",
             df_unknown_top_level)
@@ -289,14 +341,23 @@ def dataform_cases():
     entry("dataform/not-json.json", "(written by the script)",
           "Human-readable CLI output instead of JSON (`--json` forgotten).")
 
+    marker = b'"dataformCoreVersion"'
+    assert raw.count(marker) == 1
+    write_bytes("dataform/number-huge-exponent.json",
+                raw.replace(marker, b'"zzNumber":1e999999999,' + marker))
+    entry("dataform/number-huge-exponent.json", DF_SOURCE,
+          "A member `zzNumber` with the number `1e999999999` is inserted: a number the reader "
+          "cannot represent. The strict JSON parsing of the shell refuses a number whose exponent "
+          "has more than four digits.")
+
     df_case("empty-query", "The table mart.valid_orders has the empty `query`.", df_empty_query)
     df_case("unknown-nested-key",
             "The `target` of mart.valid_orders has the unknown key `futureKey`.",
             df_nested_unknown_key)
     df_case("jit-compilation-mode",
-            "The `actionDescriptor` of mart.valid_orders has `compilationMode` (the field of "
-            "core.proto for compilation at run time; no real artifact with it was observed, "
-            "the value is invented).", df_jit)
+            "The `actionDescriptor` of mart.valid_orders has `compilationMode` "
+            "`ACTION_COMPILATION_MODE_JIT` (compilation at run time) although the table has a "
+            "`query`.", df_jit)
     df_case("duplicate-key-columns",
             "mart.orders_current has the uniqueKey `[order_id, order_id]`.",
             df_duplicate_key_columns)
@@ -315,28 +376,33 @@ def dbt_complete(variant, rel_dir, manifest_bytes=None):
         (OUT / rel_dir / "manifest.json").write_bytes(manifest_bytes)
 
 
+VARIANTS = ("creation", "incremental", "full-refresh")
+
+
 def dbt_both(name, description, change, files=None):
-    """The same change in the creation and in the incremental artifact: a complete pair
-    that agrees with itself, so that the pair check is not what rejects the case."""
+    """The same change in the three artifacts: a complete triple that agrees with itself,
+    so that the comparison of the compile results is not what rejects the case."""
     rel = f"dbt/{name}"
-    for variant in ("creation", "incremental"):
+    for variant in VARIANTS:
         manifest = dbt_load(variant)
         change(manifest)
         dbt_complete(variant, f"{rel}/{variant}", dbt_bytes(manifest))
         if files:
             files(f"{rel}/{variant}")
-    entry(rel + "/", "real/dbt/creation/ and real/dbt/incremental/ (the same change in both)",
-          description)
+    entry(rel + "/", "real/dbt/creation/, real/dbt/incremental/ and real/dbt/full-refresh/ "
+          "(the same change in all three)", description)
 
 
 def dbt_creation_only(name, description, manifest_bytes=None, files=None):
-    """A defect of the creation artifact alone; the incremental artifact is the real one."""
+    """A defect of the creation artifact alone; the other two artifacts are the real ones."""
     rel = f"dbt/{name}"
     dbt_complete("creation", f"{rel}/creation", manifest_bytes)
     dbt_complete("incremental", f"{rel}/incremental")
+    dbt_complete("full-refresh", f"{rel}/full-refresh")
     if files:
         files(f"{rel}/creation")
-    entry(rel + "/", "real/dbt/creation/; real/dbt/incremental/ unchanged", description)
+    entry(rel + "/", "real/dbt/creation/; real/dbt/incremental/ and real/dbt/full-refresh/ unchanged",
+          description)
 
 
 def compiled_file(rel_dir, node):
@@ -461,11 +527,12 @@ def dbt_cases():
 
     dbt_both("macro-override-merge",
              "The project has the macro `bigquery__get_merge_sql` (macro.shop.bigquery__get_merge_sql): "
-             "it replaces the built-in macro that writes the MERGE statement.",
+             "by its name it can replace the built-in macro that writes the MERGE statement.",
              add_macro("shop", "bigquery__get_merge_sql"))
     dbt_both("is-incremental-override",
-             "The project has the macro `is_incremental` (macro.shop.is_incremental): it replaces "
-             "the built-in macro that chooses the branch.", add_macro("shop", "is_incremental"))
+             "The project has the macro `is_incremental` (macro.shop.is_incremental): by its name "
+             "it can replace the built-in macro that chooses the branch.",
+             add_macro("shop", "is_incremental"))
     dbt_both("package-macro-star",
              "The invented package `shop_utils` has the macro `default__star` "
              "(macro.shop_utils.default__star): no built-in macro of dbt or dbt-bigquery is named "
@@ -518,16 +585,20 @@ def dbt_cases():
                       "missing; the unchanged manifest names it in compiled_path.",
                       files=lambda rel_dir: compiled_file(rel_dir, "mart/valid_orders.sql").unlink())
 
-    # Pairs (creation artifact + incremental artifact).
-    def pair(name, description, change_incremental, change_files=None):
+    # One artifact of the triple is changed; the other two are the real ones.
+    def pair(name, description, change_one, change_files=None, changed="incremental"):
         rel = f"dbt/{name}"
-        dbt_complete("creation", f"{rel}/creation")
-        inc = dbt_load("incremental")
-        change_incremental(inc)
-        dbt_complete("incremental", f"{rel}/incremental", dbt_bytes(inc))
+        for variant in VARIANTS:
+            if variant == changed:
+                m = dbt_load(variant)
+                change_one(m)
+                dbt_complete(variant, f"{rel}/{variant}", dbt_bytes(m))
+            else:
+                dbt_complete(variant, f"{rel}/{variant}")
         if change_files:
             change_files(rel)
-        entry(rel + "/", "real/dbt/creation/ (unchanged) and real/dbt/incremental/", description)
+        others = " and ".join(f"real/dbt/{v}/" for v in VARIANTS if v != changed)
+        entry(rel + "/", f"real/dbt/{changed}/; {others} unchanged", description)
 
     def inc_branch_missing(m):
         n = m["nodes"]["model.shop.orders_current"]
@@ -545,11 +616,14 @@ def dbt_cases():
         shutil.copyfile(compiled_file(f"{rel}/creation", "staging/order_events_log.sql"),
                         compiled_file(f"{rel}/incremental", "staging/order_events_log.sql"))
 
-    def other_project_state_file(rel):
-        f = compiled_file(f"{rel}/incremental", "mart/valid_orders.sql")
+    def other_project_state_file_of(rel, variant):
+        f = compiled_file(f"{rel}/{variant}", "mart/valid_orders.sql")
         data = f.read_bytes()
         assert b"0 < amount_cents" in data
         f.write_bytes(data.replace(b"0 < amount_cents", b"100 < amount_cents"))
+
+    def other_project_state_file(rel):
+        other_project_state_file_of(rel, "incremental")
 
     def other_project_state(m):
         n = m["nodes"]["model.shop.valid_orders"]
@@ -576,6 +650,14 @@ def dbt_cases():
          "In the incremental artifact model.shop.order_events_log has the SQL of the creation "
          "branch (also in compiled/): both artifacts show the same branch.",
          inc_same_as_creation, inc_same_as_creation_file)
+    def inc_columns_reordered(m):
+        cols = m["nodes"]["model.shop.valid_orders"]["columns"]
+        assert len(cols) > 1
+        m["nodes"]["model.shop.valid_orders"]["columns"] = dict(reversed(list(cols.items())))
+
+    pair("pair-different-column-order",
+         "In the incremental artifact the declared columns of model.shop.valid_orders are listed "
+         "in the reverse order (the same columns with the same content).", inc_columns_reordered)
     pair("pair-different-project-state",
          "The two artifacts come from different project states: in the incremental artifact "
          "model.shop.valid_orders has another raw_code, compiled_code (also in compiled/) "
@@ -589,6 +671,68 @@ def dbt_cases():
     pair("pair-different-dbt-version",
          "The two artifacts were written by different dbt versions (metadata.dbt_version).",
          other_dbt_version)
+
+    # The full-refresh artifact.
+    def set_run_arg(variant, key, value):
+        def files(rel):
+            path = OUT / rel / variant / "run_results.json"
+            results = json.loads(path.read_text(encoding="utf-8"))
+            if value is None:
+                results["args"].pop(key, None)
+            else:
+                results["args"][key] = value
+            path.write_bytes(json.dumps(results, ensure_ascii=False).encode("utf-8"))
+        return files
+
+    def refresh_code_missing(m):
+        n = m["nodes"]["model.shop.events_since_cutoff"]
+        n["compiled"] = False
+        del n["compiled_code"]
+        n["compiled_path"] = None
+
+    def hook_parent_segment(m):
+        hooks = [n for n in m["nodes"].values() if n["resource_type"] == "operation"]
+        assert hooks and all("\\.\\" in n["compiled_path"] for n in hooks)
+        n = hooks[0]
+        n["compiled_path"] = n["compiled_path"].replace("\\.\\", "\\hooks\\..\\", 1)
+
+    pair("refresh-without-flag",
+         "The run_results.json of the full-refresh artifact has no `args.full_refresh`: nothing "
+         "records that it was compiled with the flag.", lambda m: None,
+         set_run_arg("full-refresh", "full_refresh", None), changed="full-refresh")
+    pair("creation-with-flag",
+         "The run_results.json of the creation artifact says `args.full_refresh: true`.",
+         lambda m: None, set_run_arg("creation", "full_refresh", True), changed="creation")
+    pair("refresh-different-project-state",
+         "The full-refresh artifact comes from another project state: model.shop.valid_orders "
+         "has another raw_code, compiled_code (also in compiled/) and checksum.",
+         other_project_state,
+         lambda rel: other_project_state_file_of(rel, "full-refresh"), changed="full-refresh")
+    pair("refresh-code-missing",
+         "In the full-refresh artifact the incremental model model.shop.events_since_cutoff is "
+         "not compiled (no compiled_code): its full-refresh query is missing.",
+         refresh_code_missing, changed="full-refresh")
+    pair("hook-path-parent-segment",
+         "In the creation manifest the compiled_path of an on-run hook has a `..` segment "
+         "(`hooks\\..\\` inserted): the reader does not resolve `..`, so no compiled file is "
+         "found under that path.", hook_parent_segment, changed="creation")
+    dbt_both("unconfirmed-dbt-version",
+             "metadata.dbt_version is 1.11.0 in all three artifacts (manifest v12; a version that "
+             "was not examined).", other_dbt_version)
+
+    def blank_dbt_version(m):
+        m["metadata"]["dbt_version"] = ""
+
+    def dbt_version_without_digit(m):
+        m["metadata"]["dbt_version"] = "\u00a0"
+
+    dbt_both("dbt-version-without-digit",
+             "metadata.dbt_version is one no-break space (U+00A0) in all three artifacts: a text "
+             "without any digit names no tool version.", dbt_version_without_digit)
+
+    dbt_both("blank-dbt-version",
+             "metadata.dbt_version is empty in all three artifacts: the manifests name no tool "
+             "version, which is their provenance.", blank_dbt_version)
 
 
 # ---------------------------------------------------------------- main
@@ -616,15 +760,16 @@ def main():
         "# Altered artifacts (negative cases)",
         "",
         "Written by `python testdata/shop/tools/make_altered.py`, which derives the files below",
-        "`altered/` from the real artifacts in `real/` (of dbt: `real/dbt/creation` and",
-        "`real/dbt/incremental`). The files themselves are not committed (about 40 MB; the",
+        "`altered/` from the real artifacts in `real/` (of dbt: `real/dbt/creation`,",
+        "`real/dbt/incremental` and `real/dbt/full-refresh`). The files themselves are not committed (large; the",
         "script is deterministic); this list is. **None of these files is the output of",
         "Dataform or dbt.** Each one differs from a real artifact in exactly the way its",
         "description says. Do not edit by hand; change the script and run it again.",
         "",
         "A Dataform case is one file, given as `--compiled`. Every dbt case is a directory with",
-        "a complete pair `creation/` and `incremental/` (each `manifest.json`,",
-        "`run_results.json`, `compiled/`), given as `--compiled` and `--compiled-incremental`.",
+        "a complete triple `creation/`, `incremental/` and `full-refresh/` (each `manifest.json`,",
+        "`run_results.json`, `compiled/`), given as `--compiled`, `--compiled-incremental` and",
+        "`--compiled-full-refresh`.",
         "",
         "*Outcome* is the outcome and exit code of `flowtract read --framework ... --dialect",
         "googlesql --engine bigquery` for the case, with `--target` where one is named. It is",
@@ -649,9 +794,18 @@ def main():
         lines.append(f"| `{rel}` | `{source}` | {description} | {target} | {outcome} | {earlier} |")
     lines += [
         "",
-        "`dbt/package-macro-star/` is delivered: a macro of another package is refused only when",
-        "its name (without a leading `default__` / `bigquery__`) is the name of a built-in macro",
-        "or starts with `materialization_`; `star` is neither.",
+        "`dbt/macro-override-merge/` and `dbt/is-incremental-override/` are delivered with the",
+        "warning `macro_may_replace_builtin` for the macro (owner decision 2026-12-13, seventh",
+        "directive: a macro is not a reason to refuse; that the update follows the standard",
+        "processing is an outside confirmation). `dbt/package-macro-star/` is delivered without",
+        "that warning: `star` is not the name of a built-in macro. `dataform/unknown-core-version.json`",
+        "and `dbt/unconfirmed-dbt-version/` are delivered with the warning `version_not_confirmed`",
+        "(no refusal for a version number alone); a document that names no version at all",
+        "(`dataform/blank-core-version.json`, `dbt/blank-dbt-version/`; a text without any digit",
+        "counts as no version: `dataform/core-version-without-digit.json`,",
+        "`dbt/dbt-version-without-digit/`) is unusable input. Which",
+        "warning a case gets is defined by the specification and is not asserted by",
+        "`scripts/check_read.py`, which compares the exit codes of this list only.",
         "",
         "`dbt/pair-incremental-branch-not-rendered/` is delivered: a model whose incremental",
         "SQL equals its creation SQL is a legitimate model, so nothing in the two artifacts",
@@ -664,7 +818,12 @@ def main():
         "Unmodified CLI output, committed in `real/` (see `real/PROVENANCE.md`). The first three",
         "are artifacts a reader has to reject. The creation set of dbt alone is readable: each",
         "incremental model is then a node outside the supported range, which matters only for",
-        "a target whose closure has one.",
+        "a target whose closure has one. The same holds without the full-refresh set for the",
+        "incremental models whose full refresh is allowed (`staging.order_events_log`); a model",
+        "declared never to be rebuilt (`mart.events_protected`) needs no full-refresh set. With",
+        "all three sets, a model whose code under the flag fits no query of the model",
+        "(`mart.events_protected_flag_branch`, `mart.orders_flag_table`) is outside the",
+        "supported range.",
         "",
         "| Artifact (below `real/`) | What it is | Read as | Target | Outcome | Earlier proposal |",
         "| --- | --- | --- | --- | --- | --- |",

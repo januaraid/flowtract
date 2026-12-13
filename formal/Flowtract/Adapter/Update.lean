@@ -58,11 +58,11 @@ reports whether the version of the artifact is one of those examined
   rebuilt. **The statements are those of the built-in macros** of the packages `dbt` and
   `dbt_bigquery`. A project or an installed package can define macros that take their
   place (a materialization, `get_merge_sql`, an adapter-dispatched `bigquery__…` /
-  `default__…` macro); the compiled code does not show it. The reading of the manifest
-  therefore refuses, as unsupported, a manifest with a macro of another package that can
-  replace a built-in one (`Flowtract.Adapter.Dbt.macroOverrides`; the rule and its limits
-  — implementer's judgement, not tried against a real dbt, `dispatch` configuration not
-  in the manifest — are stated there).
+  `default__…` macro); the compiled code does not show it. That the update follows the
+  standard processing is an outside confirmation; the reading of the manifest reports a
+  macro of another package that can replace a built-in one as a warning and does not
+  refuse the manifest for it (`Flowtract.Adapter.Dbt.macroWarnings`; owner decision
+  2026-12-13, seventh directive; the limits are stated there).
 * A key entry that is not a plain column identifier (`plainColumn`) gives no merge by key:
   both tools paste the entry into the statement as text. A key list that names the same
   column twice gives no merge by key either.

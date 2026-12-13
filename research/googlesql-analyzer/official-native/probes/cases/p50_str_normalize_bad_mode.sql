@@ -1,0 +1,1 @@
+SELECT NORMALIZE('a', NFX) AS n

@@ -96,7 +96,7 @@ def rawIncremental (kind : Dependency.NodeKind) (query : Option String) : Extrac
   ⟨.dbt, ("dbt", "1.0"),
     ⟨[{ name := "mart", kind := kind, aliases := [], declaredDeps := ["raw"],
         compiledSql := some "select * from raw",
-        incremental := some ⟨query, some "merge", .columns ["id"], .mergeByKey ["id"], .allowed⟩ }],
+        incremental := some ⟨query, some "merge", .columns ["id"], .mergeByKey ["id"], .allowed, none⟩ }],
       ["raw"]⟩⟩
 
 open Adapter in

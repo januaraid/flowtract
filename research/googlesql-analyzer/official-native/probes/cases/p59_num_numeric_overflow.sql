@@ -1,0 +1,1 @@
+SELECT NUMERIC '1e29' AS a

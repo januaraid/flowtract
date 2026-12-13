@@ -7,6 +7,60 @@ import Flowtract.Verification
 Nothing here is assumed as an axiom. External obligations are explicit *hypotheses*;
 the end-to-end theorems state exactly which of them a real-world guarantee depends on.
 
+## What Flowtract is responsible for (owner decision 2026-12-13, seventh directive)
+
+Flowtract's responsibility is one statement: **the given compiled artifacts satisfy the
+formalized requirements under the stated premises**, established by proof. Not
+guaranteed, and reported where needed as an outside confirmation or a trust boundary:
+
+* that the compile conditions were exhaustive (every variable, target, state and flag
+  with which the project is ever compiled);
+* that the settings of the development and the production environment are appropriate;
+* that compile variables were applied exhaustively;
+* that the verified artifacts correspond to what production runs;
+* the correctness of Dataform and dbt themselves;
+* the correctness of BigQuery itself;
+* interference by processing outside the verified closure;
+* operational procedures and approvals.
+
+Flowtract connects to no real data and no production environment.
+
+**The compiled artifact is the authoritative object of verification** (same directive).
+The update method declared in the artifact is extracted and mapped to the update of the
+common formal model. The SQL a framework actually sends (the `INSERT`, `MERGE`,
+`CREATE OR REPLACE` it generates) is used only during the development of Flowtract, for
+comparison; obtaining or submitting it is never a condition of using the product, and
+there is no verification mode that takes it as an input. The plan is to give `INSERT`,
+`MERGE` and the like a formal semantics of their own and to prove them equivalent to the
+corresponding update of the model; that semantics does not exist yet (no definition of
+this specification describes a DML statement). **Such an equivalence proof, once it
+exists, will not show that the framework in fact generates that DML**: that it does
+stays a trust boundary, supported only by finite comparisons with real runs.
+
+**User-defined functions of BigQuery** (same directive) are a different thing from the
+macros that generate SQL. Nothing is implemented for them: a call of a function without
+an entry in the registry of functions (`Sql.Registry`) has no meaning and is
+unsupported, and its meaning is never guessed. The design that is allowed, not built: a
+function whose definition can be obtained and formalized is verified with that
+definition; otherwise what is required of it is an assumption stated in Lean — the place
+where it would attach is the meaning of a registry entry, which is already a relation on
+argument values (`Sql.FnSem`), with the property stated like any other outside
+assumption and reported as needing outside confirmation. Without the needed meaning no
+verification is established.
+
+**SQL parser** (same directive, and the owner's additional directive of the same day).
+No parser is adopted and none is part of this specification. Pipeline framework, SQL
+dialect, execution engine and SQL parser are independent axes; the first three are named
+by the caller (`Cli.Combination`), the parser is not an option today and gets no
+plug-in mechanism before one is needed. Per dialect the order of preference is: the
+official parser, a mature open-source parser, an implementation of our own — among the
+candidates that satisfy the product requirements (REQ-48: the three operating systems
+natively, no build environment, no outside service); a different parser per operating
+system is in principle not adopted. The correctness of a parser may be a trust boundary;
+the conversion of its result into the formal model is Flowtract's responsibility, and
+SQL a parser accepts but the formal semantics does not cover is detected and refused —
+acceptance by a parser is never verifiability.
+
 External obligations (not established by Lean):
 * `EngineConformance`   : every outcome the execution engine can produce for the compiled
                            SQL is permitted by the source semantics (engine ⊆ model).
@@ -81,18 +135,47 @@ External obligations (not established by Lean):
   of the incremental query to the columns of the table **by position** (`Pipeline.Updated`
   appends the rows as they are; the merge keys are positions), while the `INSERT` and
   `MERGE` statements Dataform / dbt generate match **by column name**. The type check
-  (`Pipeline.incrementalTyped`) sees only the sequence of column types, so two columns of
-  the same type in a different order pass it. The incremental query must be
-  taken with its output in the column order of the target table; that it is is not
-  established by Lean, and the reading of the artifacts (E1) does not look at columns. The extraction carries no field for it: the names of the output
-  columns of a query are known only after the SQL is parsed (phase E2), so a comparison
-  of the two queries' column names cannot be stated over the artifact fields alone. It
-  has to be settled when the translation of SQL is built, before incremental nodes are
-  accepted by the product.
+  (`Pipeline.incrementalTyped`, and `Pipeline.refreshTyped` for a full-refresh query of
+  its own) sees only the sequence of column types, so two columns of the same type in a
+  different order pass it. The conservative rule (implementer's judgement, not approved;
+  open for E2): the output columns of the incremental query and of a full-refresh query
+  must equal the expected columns of the table (`Pipeline.ExpectedTable`) in names, order
+  and types, and anything else is unsupported. The comparison of names is **not built**:
+  the names of the output columns of a query are known only after the SQL is parsed
+  (phase E2), the reading of the artifacts (E1) does not look at columns, and the
+  extraction carries no field for it. It has to be built with the translation of SQL,
+  before incremental nodes are accepted by the product.
 * State before the run: that the table the real run starts from is the state the proof
-  goal quantifies over (present or absent, with the columns of the creation query) is not
-  established by Lean. A proof under an assumption about that state says nothing about
-  whether the state in fact satisfies it (`Pipeline.invariant_after_runs`).
+  goal quantifies over (present or absent) is not established by Lean. A proof under an
+  assumption about that state says nothing about whether the state in fact satisfies it
+  (`Pipeline.invariant_after_runs`).
+* **Schema of the existing table of an incremental node** (owner decision 2026-12-13,
+  seventh directive). The model types the state before the run with the output schema of
+  the node's creation query. Which table must have which schema is derived
+  (`Pipeline.expectedTables`, `expectedTables_derived`) and carried by the verification
+  report (`Report.expectedTables`, `OutsidePremise.existingSchema`). **That the real table
+  has that schema is an outside confirmation**: Flowtract reads no warehouse, compares no
+  actual schema and never says it did. A table changed outside the model (a column added
+  by hand, by `on_schema_change`, by another tool) is not the state the proofs speak
+  about. **Today this premise is report content only**: it is not a hypothesis of any
+  generated proof goal (`Verification.genGoal` does not mention `Pipeline.PreConforms`),
+  so no proof uses it; it is a premise about the fidelity of the model — the model gives
+  the existing table the columns of the creation query — that the report names. Whether
+  the generated goal is to get the shape hypothesis is an open item for the owner. The
+  premise is about shape only (`Pipeline.PreConforms`): it gives no property of the rows.
+  For one well-typed node whose queries are in the exact fragment and for one run whose
+  input has the schemas of the catalogue (a hypothesis of the theorem, not a result), the
+  table after the run has the expected schema again (`Pipeline.exactNode_keeps_schema`,
+  which derives the schema of the query results from the soundness of the typing). **Not
+  proved:** that this holds along repeated runs or for the whole closure (that the
+  outputs of upstream nodes conform to the catalogue of the next node) — the theorem has
+  to be used run by run, with the conformance of each input shown separately —, the
+  connection between the list of expected tables (`expectedTables_derived`) and this
+  theorem, and anything outside the exact fragment. If the
+  closure is not well typed the expected tables are "not available", never a partial
+  list (`Pipeline.expectedTables_available_iff`). Column names are part of the expected
+  table but are "not provided" until the SQL analysis delivers them; the product output
+  of the list comes with E3 and E5.
 * Catalog conformance: that the real input tables have the schemas of the catalog the
   type check of the closure uses (`Checkers.catalog`) is not established by Lean.
 * Reading of compiled artifacts (`Flowtract.Adapter`, phase E1). The reading rules
@@ -106,6 +189,9 @@ External obligations (not established by Lean):
   unsupported (`classify_unknown`, `classify_feature`, `classifyAt_unknown`,
   `unsupported_node_rejected`), that a missing incremental query is never filled in
   (`incomplete_incremental_rejected`, `Dbt.incremental_without_result_unsupported`), that
+  a table compiled at run time and a model whose full-refresh query was not given are
+  carried as unsupported nodes without invented SQL (`Dataform.jit_unsupported`,
+  `Dbt.incremental_without_refresh_unsupported`), that
   an unusable reading ends with exit code 3 (`malformed_unusable`), and that an accepted
   extraction has no cycle among its declared dependencies (`normalize_acyclic`). **Not
   established by Lean:**
@@ -119,89 +205,165 @@ External obligations (not established by Lean):
     parsing and the rejection of repeated object keys (Rust shell — the reading rules of
     the specification do not detect a repeated key; they would read the first value), the
     SHA-256 of the files, the conversion of the parsed document into `Adapter.Json` and
-    the rendering of the answer (the executable `flowtract-read`). The comparison of a
-    value with a default depends on the order of the keys of an object and on the spelling
-    of a number: the tables of default values write objects with their keys sorted, which
-    is the order the conversion delivers, and a number is the text the conversion prints.
-    A value that arrives otherwise is reported as a feature that is used (the rejecting
-    side);
-  - **what else writes a table.** The closure of a target follows the declared
-    dependencies of the tables' own definitions. Statements of actions that are not
-    dependencies of a table — a Dataform operation, a dbt hook or operation, statements
-    another node runs before or after its query — can write that table. E1 does not
-    analyse their SQL: they are **not detected**. For a named target the report lists
-    every node outside the closure that is not a supported node
-    (`Adapter.outsideUnanalysed`, `outsideUnanalysed_complete`); that list says what was
-    not analysed, not what writes. The closure is never claimed to be everything that
-    determines the table. Whether such statements are analysed, or such a project is
-    rejected, is an open item for the owner (E2). Two limits of the list itself: no real
-    dbt artifact with `on-run-start` / `on-run-end` hooks was examined — that they appear
-    in the manifest as nodes of resource type `operation` is taken from the manifest
-    schema, not confirmed; and statements executed by `run_query` / `statement` calls of a
-    macro while a model is rendered or run, and `dbt run-operation`, are in **no** list of
-    nodes of the artifact, so they are in no list of the report either;
-  - **dbt macros that replace the built-in ones.** The compiled code is the SELECT only;
-    the statements that create and update a table come from the materialization and
-    strategy macros, and the mapping of the update assumes those of the packages `dbt` and
-    `dbt_bigquery`. The reading refuses (unsupported) a manifest with a macro of another
-    package whose name without a leading `default__` / `bigquery__` is the name (without
-    such a prefix) of a built-in macro, or whose name starts with `materialization_`,
-    except `generate_schema_name`, `generate_alias_name`, `generate_database_name`
-    (`Dbt.macroOverrides`, `Dbt.macro_override_unsupported`). A package macro reached only
-    through a `dispatch` search order for a base name that no built-in macro has is not
-    refused: it does not touch the built-in update statements. That rule is the implementer's judgement from the
-    rules by which dbt resolves macros and was **not** tried against a real dbt with an
-    overriding macro; that it catches every way of changing the statements is not
-    established. The project's `dispatch` configuration is not recorded in the manifest
-    and cannot be read; the built-in macros of the manifest are not compared with the
-    released packages (checked is only that every macro entry is keyed
-    `macro.<package_name>.<name>` and that the built-in macros the mapping rests on are
-    present, `Dbt.macroProblems`; otherwise the input is unusable). The rule also refuses
-    more than is needed: a package that defines a macro with the base name of a built-in
-    one (the review named `dbt_utils` macros such as `date_spine`, `generate_series`; not
-    checked against the package) makes the whole artifact unsupported, although without a
-    `dispatch` configuration such a macro does not replace the built-in one — `dispatch`
-    is not in the manifest, so refusal is the safe side; restricting the rule to the root
-    project's macros or to the macros the update uses is the owner's decision; differences between versions of dbt-bigquery are not visible. A
-    consequence: a project copy that overrides `is_incremental` to obtain the incremental
-    branch is refused — the compile results are to be made from the unmodified project;
+    the rendering of the answer (the executable `flowtract-read`). **The order of the
+    members of an object is carried as the file wrote it**: the shell hands every JSON
+    value over in an order-keeping form (hand-over format `flowtract-read-input/2`: an
+    object as the list of its members), because the JSON parser of the reader does not
+    keep that order; that the shell writes this form faithfully and the reader turns it
+    back faithfully is part of this boundary (checked for the declared columns of the
+    fixtures by `scripts/check_read.py`, which is not a proof). The reading rules read
+    lists that an artifact writes as objects in that order — the nodes, and the declared
+    columns of a dbt model, which are the documentation the project wrote in its YAML, in
+    the order of the YAML: they are **not compared with the warehouse** and not with the
+    output of the SQL, a column the YAML does not describe does not appear, and the order
+    is not the order of the columns of the real table. The comparison of two values
+    (`Json.same`) does not depend on the order of the members of an object, but it does
+    depend on the spelling of a number (a number is the text the conversion prints) and
+    on objects having no repeated key. A repeated key is rejected at two places, both
+    outside the specification: by the parser of the shell (unusable input, exit code 3)
+    and again by the conversion of the reader, which also refuses any member beside the
+    one the order-keeping form has (a failure of the hand-over, i.e. of the tool: exit
+    code 5), so that the reading rules do not depend on the shell alone. A number whose
+    exponent has more than four digits is refused by the parser of the shell as unusable
+    input: the reader cannot represent it, and a file with such a number is a problem of
+    the input, not of the tool. Because the comparison of values ignores the order of
+    members, the order is compared separately where the reading takes an order from an
+    object: two dbt compile results must list the entries of every section and the
+    declared columns of every node in the same order (`Dbt.orderProblems`; otherwise
+    unusable input). The answer is the format `flowtract-read-output/2`. A value that
+    differs from a default is reported as a feature that is used (the rejecting side);
+  - **what else writes a table** (owner decision 2026-12-13, seventh directive). The
+    closure of a target follows the declared dependencies of the tables' own definitions.
+    Statements of actions that are not dependencies of a table — a Dataform operation, a
+    dbt hook or operation, statements another node runs before or after its query —
+    another project, or a manual change can write that table. **That nothing outside the
+    closure interferes with the tables of the closure is a stated outside premise**
+    (`Adapter.outsidePremises`, `OutsidePremise.noInterference` in the verification
+    report); a target is never refused for the mere presence of such actions. What can be
+    detected stays listed as information: for a named target every node outside the
+    closure that is not a supported node (`Adapter.outsideUnanalysed`,
+    `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
+    analysed, not what writes, and it is not complete as a list of writers: statements
+    executed by `run_query` / `statement` calls of a macro while a model is rendered or
+    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. An
+    unsupported write that is part of the processing of a node **of the closure itself**
+    (statements before or after its query, its hooks) is a declared feature without
+    formal meaning of that node and makes the target unsupported
+    (`Dataform.table_unknown_or_feature_unsupported`,
+    `Dbt.model_unknown_or_feature_unsupported`, `declared_unsupported_rejected`). A real
+    dbt artifact with `on-run-start` / `on-run-end` hooks was examined (dbt-core 1.12.8 on
+    Windows): the hooks are nodes of resource type `operation`, and their `compiled_path`
+    is written with a `.` segment, which the comparison with the compiled files
+    normalises (`Dbt.normalPath`: separators and `.` segments only; `..` is never
+    resolved). The form of that path on Linux or macOS was not examined;
+  - **dbt macros that replace the built-in ones** (owner decision 2026-12-13, seventh
+    directive). The compiled code is the SELECT only; the statements that create and
+    update a table come from the materialization and strategy macros, and the mapping of
+    the update assumes those of the packages `dbt` and `dbt_bigquery`. **That the update
+    processing is the standard one is an outside confirmation** (`Adapter.outsidePremises`,
+    `OutsidePremise.standardUpdate`). The reading does not refuse a manifest for a macro:
+    a macro of another package whose name without a leading `default__` / `bigquery__` is
+    the name (without such a prefix) of a built-in macro, or whose name starts with
+    `materialization_` (except `generate_schema_name`, `generate_alias_name`,
+    `generate_database_name`), is reported as a warning with its identifier
+    (`Dbt.macroWarnings`, `Dbt.macro_replacement_warned`). Refused are only an update
+    method, strategy or materialization that is declared and not supported
+    (`mapped_other_rejected`, `unsupported_node_rejected`) and what the reading can
+    determine to disagree with the standard update model. Macro bodies are not read: a
+    warning does not say that the statements are changed, and the absence of a warning
+    does not say that they are not (a macro reached through `dispatch`, a macro called
+    from a model body, a changed built-in package). The project's `dispatch`
+    configuration is not recorded in the manifest; the built-in macros of the manifest
+    are not compared with the released packages (checked is only that every macro entry
+    is keyed `macro.<package_name>.<name>` and that the built-in macros the mapping rests
+    on are present, `Dbt.macroProblems`; otherwise the input is unusable); differences
+    between versions of dbt-bigquery are not visible;
   - **arguments of the dbt invocation.** Of `args` in `run_results.json` the reading
     examines `which`, `empty`, `full_refresh`, `defer`, `favor_state`, `introspect`,
     `sample`, `select`, `exclude`, `selector` (`Dbt.runProblems`, `Dbt.argTable`) and
-    compares `vars`, `target` and `profile` between the two compile results (`target` and
+    compares `vars`, `target` and `profile` between the compile results (`target` and
     `profile` are recorded only when given on the command line; absent keys are accepted,
     which is a judgement for versions other than the examined one). Every other argument is not
     examined; the table is the implementer's judgement from the documented meaning of the
     flags, not tried against a real dbt;
-  - **full refresh in dbt.** The model takes the full refresh of an incremental model to
-    be its creation query, compiled without the full-refresh flag. SQL that a project
-    renders only under that flag (`flags.FULL_REFRESH`, `should_full_refresh()` in Jinja)
-    is in none of the artifacts read and is not detected: for such a project the real
-    full refresh runs SQL that was never read. (A compile result made with the flag is
-    rejected.) Open item for the owner: a third compile result, or rejection where
-    detectable. For Dataform the compile result does not depend on the run flag, and a
-    full refresh runs the creation query;
+  - **full refresh in dbt** (owner decision 2026-12-13, seventh directive). dbt renders a
+    model again under the full-refresh flag, so there are three renderings: first creation
+    (no flag, table absent), incremental run (no flag, table present), explicit full
+    refresh (flag). The query of the explicit full refresh is read from a third compile
+    result (`--compiled-full-refresh`), which is required for every incremental model
+    whose full refresh is allowed (`Dbt.nodeKind`,
+    `Dbt.incremental_without_refresh_unsupported`) and is a component of its own of the
+    node (`Pipeline.Incremental.refresh`, `Pipeline.nodeSem`). **Checked:** that the third
+    result records the flag and the other two do not (`args.full_refresh`,
+    `Dbt.wrong_role_unusable`), that the results are different invocations and agree in
+    everything but times and what a rendering determines, and — when the third result is
+    given — that no table or view changes its code under the flag and that a model
+    declared never to be rebuilt has, under the flag, its creation or its incremental
+    code (`Dbt.flagDependence`). **Exactly what the comparison of two results leaves
+    out** (`Dbt.withoutRendering`, `Dbt.comparable`): `created_at` of every entry; and,
+    for the nodes whose compiled code is not compared — incremental models in every
+    comparison, every node in the comparison with the third result — `compiled_code` and
+    `depends_on.macros` (the list of the macros a rendering actually called, which
+    differs between renderings; no reading rule uses it). `depends_on.macros` is left out
+    only where the compiled code is left out too; for every other node both are compared.
+    **The flag reaches every model.** dbt passes `flags.FULL_REFRESH` to the body of
+    every model, not only of incremental ones, and the formal model has one query for a
+    table or view and no full-refresh run for a model declared never to be rebuilt. So
+    "the SQL does not depend on the full-refresh request of a run" is an outside premise
+    (`Adapter.outsidePremises`), with per-node warnings (`Dbt.flagWarnings`): **without a
+    third result nothing is compared**, and every table, every view and every model
+    declared never to be rebuilt gets the warning `flag_dependence_not_checked`; **with a
+    third result** tables and views are compared (a difference makes the node
+    unsupported), and a model declared never to be rebuilt keeps a warning
+    (`flag_dependence_one_rendering`): the third result is one rendering under the flag,
+    the state of the warehouse in which it was compiled is not recorded, and for such a
+    model the rendering under the flag depends on that state, so agreement with one of
+    the two codes does not show that the other state agrees. That a third result is not
+    required for a target whose closure has only tables and views is the implementer's
+    judgement, not approved (the alternative: require it for every dbt target). **Not
+    detectable, not checked:** the state of the warehouse
+    in which a result was compiled; that `dbt compile --full-refresh` renders what
+    `dbt run --full-refresh` sends (observed in a finite number of real runs of the
+    examined versions, not proved); a full-refresh request read through a project macro,
+    `invocation_args_dict` or a setting of `dbt_project.yml` (not examined). **Three compile results never cover
+    arbitrary Jinja branches**: a branch on a variable, the target, the time or the
+    result of a query during rendering is read only as it was compiled. A run that
+    overrides the declaration of a model is outside the model. `full_refresh: true`
+    (always rebuilt; the incremental query never runs) is outside the supported range —
+    the implementer's judgement, not approved. For Dataform the compile result does not
+    depend on the run flag, and a full refresh runs the creation query;
   - the tables of keys: that a key classified as "no effect" does not change what a node
     does, and that the listed default values mean "not used". They are the implementer's
     judgement from the artifacts of Dataform core 3.2.1, dbt-core 1.12.8 and dbt-bigquery
     1.12.5; some keys that were not in those artifacts are classified from their
     documented meaning (Dataform `tags`, `projectConfig.vars`; dbt top-level `disabled`),
     with the reason in the table. The value of a key classified as "no effect" is not
-    looked into. Another tool version of the same format is accepted and reported as not
-    confirmed (`versionConfirmed`, a note); whether that is acceptable is the owner's
-    question;
-  - for dbt: which of the two compile results was compiled in the creation state and which
-    in the incremental state is the caller's statement; the artifacts do not record the
-    state of the warehouse. Two results given the wrong way round, or a second one that
-    was compiled separately but not in the incremental state, cannot be told apart from
-    the right ones. Checked is only that the two are different invocations
-    (`Dbt.same_invocation_unusable`: the same compile result given twice is rejected) and
-    that they agree in everything but the times, the invocation and the compiled code of
-    incremental models (`Dbt.pairProblems`). For a named target the report lists the
-    incremental models of the closure whose two compiled codes are the same
-    (`TargetReport.sameBranches`) and the message says so; the exit code stays 0, because
-    this is legitimate for a model without an `is_incremental()` branch — whether it
-    should be refused is an open item for the owner. Environment variables,
+    looked into. **Versions** (owner decision 2026-12-13, seventh directive): no artifact
+    is refused for a version number alone. An artifact whose structure the rules can
+    interpret — every key classified; for dbt also manifest schema v12 and run-results
+    v6 — is read, and a tool version other than the examined one is reported as
+    "compatibility assumed, not confirmed" (`versionConfirmed`, the warning
+    `version_not_confirmed`, a note); the version is kept as provenance. That an
+    unexamined version writes the same keys with the same meaning and runs the same
+    statements is not established: it is an outside confirmation. An artifact that names no
+    tool version at all — the key missing, or a text without any ASCII digit, which
+    includes the empty text and texts of white space of any kind (`Adapter.namesVersion`)
+    — is unusable input: the version is the provenance of the artifact. The form of a
+    version number is not checked beyond that. That a Dataform
+    document of a core version outside 3.2.x is treated the same way is the implementer's
+    judgement, not approved;
+  - for dbt: which compile result was compiled in the creation state and which in the
+    incremental state is the caller's statement; the artifacts do not record the state of
+    the warehouse. Two results given the wrong way round, or a second one that was
+    compiled separately but not in the incremental state, cannot be told apart from the
+    right ones. Checked is only that the results are different invocations, that the
+    recorded full-refresh flag fits the role (`Dbt.wrong_role_unusable`) and that they
+    agree in everything but the times, the invocation and the compiled code
+    (`Dbt.pairProblems`). For a named target the report lists the incremental models of
+    the closure whose creation and incremental code are the same
+    (`TargetReport.sameBranches`) and the message says so; the exit code stays 0: the
+    same code in both is allowed (owner decision 2026-12-13, seventh directive), it is
+    legitimate for a model without an `is_incremental()` branch. Environment variables,
     the profile, results of macros that query the warehouse while compiling, and the
     version and behaviour flags of dbt-bigquery are not in the artifacts;
   - the mapping from the declared update to an update of the model

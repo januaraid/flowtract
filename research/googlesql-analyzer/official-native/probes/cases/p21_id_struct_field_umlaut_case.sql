@@ -1,0 +1,1 @@
+SELECT s.`ä` AS v FROM (SELECT STRUCT(1 AS `Ä`) AS s)

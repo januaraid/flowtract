@@ -1,0 +1,76 @@
+# real run: dbt run  -> exit 0
+--- [14] SQL  node=model.probe.x17fr_cfg_false
+create or replace table `flowtract-fixture`.`probe_dbt`.`x17fr_cfg_false`
+    OPTIONS()
+    as (
+SELECT k, v,
+  'False' AS flag_full_refresh,
+  'False' AS should_full_refresh,
+  'False' AS is_incremental,
+ 'creation'  AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+    );
+
+--- [22] RESULT 1 of 6 OK created sql incremental model probe_dbt.x17fr_cfg_false .......... [CREATE TABLE (<stats>) in <time>]
+
+--- [31] SQL  node=model.probe.x17fr_cfg_none
+create or replace table `flowtract-fixture`.`probe_dbt`.`x17fr_cfg_none`
+    OPTIONS()
+    as (
+SELECT k, v,
+  'False' AS flag_full_refresh,
+  'False' AS should_full_refresh,
+  'False' AS is_incremental,
+ 'creation'  AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+    );
+
+--- [39] RESULT 2 of 6 OK created sql incremental model probe_dbt.x17fr_cfg_none ........... [CREATE TABLE (<stats>) in <time>]
+
+--- [48] SQL  node=model.probe.x17fr_cfg_true
+create or replace table `flowtract-fixture`.`probe_dbt`.`x17fr_cfg_true`
+    OPTIONS()
+    as (
+SELECT k, v,
+  'False' AS flag_full_refresh,
+  'True' AS should_full_refresh,
+  'False' AS is_incremental,
+ 'creation'  AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+    );
+
+--- [56] RESULT 3 of 6 OK created sql incremental model probe_dbt.x17fr_cfg_true ........... [CREATE TABLE (<stats>) in <time>]
+
+--- [65] SQL  node=model.probe.x17fr_flag
+create or replace table `flowtract-fixture`.`probe_dbt`.`x17fr_flag`
+    OPTIONS()
+    as (
+SELECT k, v,
+ 'creation'  AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+    );
+
+--- [73] RESULT 4 of 6 OK created sql incremental model probe_dbt.x17fr_flag ............... [CREATE TABLE (<stats>) in <time>]
+
+--- [82] SQL  node=model.probe.x17fr_plain
+create or replace table `flowtract-fixture`.`probe_dbt`.`x17fr_plain`
+    OPTIONS()
+    as (
+SELECT k, v, 'plain' AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+    );
+
+--- [90] RESULT 5 of 6 OK created sql incremental model probe_dbt.x17fr_plain .............. [CREATE TABLE (<stats>) in <time>]
+
+--- [99] SQL  node=model.probe.x17fr_sfr
+create or replace table `flowtract-fixture`.`probe_dbt`.`x17fr_sfr`
+    OPTIONS()
+    as (
+SELECT k, v,
+ 'creation'  AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+    );
+
+--- [107] RESULT 6 of 6 OK created sql incremental model probe_dbt.x17fr_sfr ................ [CREATE TABLE (<stats>) in <time>]
+
+=== exit 0; 6 statements, 0 API calls listed

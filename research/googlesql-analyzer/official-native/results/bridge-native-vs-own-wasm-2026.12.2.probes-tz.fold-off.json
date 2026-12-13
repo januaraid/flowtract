@@ -1,0 +1,12 @@
+{
+ "label": "tz_nofold: bridge_native 2026.12.2_nofold (A) vs WebAssembly module (B)",
+ "summary": {
+  "requests": 57,
+  "both_proto_identical": 57,
+  "both_proto_different": 0,
+  "both_error_identical": 0,
+  "both_error_different": 0,
+  "verdict_different": 0
+ },
+ "differences": []
+}

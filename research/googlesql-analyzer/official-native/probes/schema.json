@@ -1,0 +1,67 @@
+{
+ "project": "flowtract-fixture",
+ "tables": [
+  {
+   "dataset": "raw",
+   "name": "orders",
+   "kind": "table",
+   "columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "ordered_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  {
+   "dataset": "raw",
+   "name": "customers",
+   "kind": "table",
+   "columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  {
+   "dataset": "raw",
+   "name": "products",
+   "kind": "table",
+   "columns": [
+    {
+     "name": "product_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "price",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "weight_kg",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ ],
+ "functions": []
+}

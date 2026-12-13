@@ -595,6 +595,34 @@
             "type": "table",
             "target": {
                 "schema": "mart",
+                "name": "jit_event_summary",
+                "database": "flowtract-fixture"
+            },
+            "disabled": false,
+            "fileName": "definitions/unsupported/jit_event_summary.js",
+            "actionDescriptor": {
+                "compilationMode": "ACTION_COMPILATION_MODE_JIT"
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "staging",
+                    "name": "order_events_log",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "jit_event_summary",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "TABLE",
+            "jitCode": "async (jctx) => {\n  const res = await jctx.adapter.execute({\n    statement: `SELECT DISTINCT event_type FROM ${jctx.ref(\"order_events_log\")}`,\n    rowLimit: 100,\n    fetchResults: true,\n  });\n  const columns = res.rows.map((r) => `COUNTIF(event_type = '${String(r.event_type).replace(/'/g, \"\")}')`).join(\", \");\n  return `SELECT order_id, ${columns || \"0\"} FROM ${jctx.ref(\"order_events_log\")} GROUP BY order_id`;\n}"
+        },
+        {
+            "type": "table",
+            "target": {
+                "schema": "mart",
                 "name": "js_defined_table",
                 "database": "flowtract-fixture"
             },
@@ -801,12 +829,12 @@
             {
                 "fileName": "definitions/mart/broken_ref.sqlx",
                 "message": "Could not resolve \"no_such_table\"",
-                "stack": "Error: Could not resolve \"no_such_table\"\n    at t.Session.resolve (T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:154535)\n    at y.resolve (T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:104358)\n    at y.ref (T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:104224)\n    at Object.sqlContextable (T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\definitions\\mart\\broken_ref.sqlx:25:24)\n    at T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:151966\n    at y.apply (T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:105069)\n    at g.compileAot (T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:101584)\n    at g.compile (T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:100501)\n    at T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:160292\n    at Array.forEach (<anonymous>)"
+                "stack": "Error: Could not resolve \"no_such_table\"\n    at t.Session.resolve (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:154535)\n    at y.resolve (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:104358)\n    at y.ref (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:104224)\n    at Object.sqlContextable (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\definitions\\mart\\broken_ref.sqlx:25:24)\n    at T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:151966\n    at y.apply (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:105069)\n    at g.compileAot (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:101584)\n    at g.compile (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:100501)\n    at T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:160292\n    at Array.forEach (<anonymous>)"
             },
             {
                 "fileName": "definitions/mart/broken_ref.sqlx",
                 "message": "Missing dependency detected: Action \"flowtract-fixture.mart.broken_ref\" depends on \"{\"name\":\"no_such_table\",\"includeDependentAssertions\":false}\" which does not exist",
-                "stack": "Error: Missing dependency detected: Action \"flowtract-fixture.mart.broken_ref\" depends on \"{\"name\":\"no_such_table\",\"includeDependentAssertions\":false}\" which does not exist\n    at T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:160973\n    at Array.forEach (<anonymous>)\n    at t.Session.fullyQualifyDependencies (T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:160780)\n    at t.Session.compile (T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:158454)\n    at t.main (T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\node_modules\\@dataform\\core\\bundle.js:16:142867)\n    at Object.<anonymous> (T:\\ovr\\tmp\\dataform--24528-x8AzsDLjEhAS\\index.js:5:40)\n    at VmRunner.executeModule (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46480:32)\n    at VmRunner.run (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46415:22)\n    at compile$1 (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46625:25)\n    at process.<anonymous> (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46645:38)",
+                "stack": "Error: Missing dependency detected: Action \"flowtract-fixture.mart.broken_ref\" depends on \"{\"name\":\"no_such_table\",\"includeDependentAssertions\":false}\" which does not exist\n    at T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:160973\n    at Array.forEach (<anonymous>)\n    at t.Session.fullyQualifyDependencies (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:160780)\n    at t.Session.compile (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:158454)\n    at t.main (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:142867)\n    at Object.<anonymous> (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\index.js:5:40)\n    at VmRunner.executeModule (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46480:32)\n    at VmRunner.run (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46415:22)\n    at compile$1 (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46625:25)\n    at process.<anonymous> (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46645:38)",
                 "actionName": "flowtract-fixture.mart.broken_ref",
                 "actionTarget": {
                     "schema": "mart",
@@ -956,6 +984,11 @@
         {
             "schema": "mart",
             "name": "events_protected",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "jit_event_summary",
             "database": "flowtract-fixture"
         },
         {

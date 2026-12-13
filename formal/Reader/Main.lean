@@ -21,9 +21,11 @@ already says.
 
 Nothing is judged here. What this file does, and what is therefore a trust boundary:
 parsing the input document (`Lean.Json`), converting it into `Flowtract.Adapter.Json`
-(objects arrive with their keys sorted and without repeated keys: the shell's parser
-rejects a document with a repeated key), computing SHA-256 of texts, and rendering the
-answer.
+(the members of an object arrive in the order of the file, carried by the order-keeping
+form of the shell, and without repeated keys: the shell's parser rejects a document with a
+repeated key), computing SHA-256 of texts, and rendering the answer. The members of the
+objects of the **answer** are written in alphabetical order by the JSON printer used
+here; lists of the answer keep their order.
 
 Exit status: 0 if an answer document was written, whatever the outcome in it; 1 if this
 program itself failed (the input document is not what the protocol says).
@@ -33,14 +35,35 @@ open Flowtract Flowtract.Adapter
 
 namespace Reader
 
-/-- The JSON value of the specification for a parsed JSON value. -/
-partial def toSpec : Lean.Json → Json
-  | .null => .null
-  | .bool b => .bool b
-  | .num n => .num (toString n)
-  | .str s => .str s
-  | .arr xs => .arr (xs.toList.map toSpec)
-  | .obj kvs => .obj ((kvs.foldl (init := #[]) fun acc k v => acc.push (k, toSpec v)).toList)
+/-- The JSON value of the specification for the content of a file as the shell hands it
+over. The shell writes an object as `{"o":[[key, value], ...]}` with the members in the
+order of the file and an array as `{"a":[...]}` (`in_order` of the shell), because the
+JSON parser used here does not keep the order of the members of an object. Anything that
+is not of that form — a member beside `o` / `a`, a key that occurs twice in the list of
+members — is an error of the protocol, and so is a member the protocol does not name in
+the document itself or in one of its artifact or file entries (`onlyKeys`): the reader stops, which the shell reports as a
+failure of the tool. (The shell refuses a file with a repeated key before; this is the
+second line.) -/
+partial def toSpec : Lean.Json → Except String Json
+  | .null => pure .null
+  | .bool b => pure (.bool b)
+  | .num n => pure (.num (toString n))
+  | .str s => pure (.str s)
+  | j@(.obj kvs) => do
+    if kvs.foldl (init := 0) (fun n _ _ => n + 1) != 1 then
+      throw "input document: a value of a file is not in the order-keeping form (one member, o or a)"
+    match j.getObjVal? "o", j.getObjVal? "a" with
+    | .ok (.arr ms), .error _ => do
+      let fs ← ms.toList.mapM fun m =>
+        match m with
+        | .arr #[.str k, v] => do pure (k, ← toSpec v)
+        | _ => throw "input document: a member of an object is not a pair of a key and a value"
+      if !(fs.map (·.1)).Nodup then
+        throw "input document: a key occurs twice in an object"
+      pure (.obj fs)
+    | .error _, .ok (.arr xs) => do pure (.arr (← xs.toList.mapM toSpec))
+    | _, _ => throw "input document: a value of a file is not in the order-keeping form"
+  | .arr _ => throw "input document: a value of a file is not in the order-keeping form"
 
 /-- SHA-256 of a text (of its UTF-8 bytes), in hexadecimal. -/
 def sha (s : String) : String := Generator.Sha256.hex s.toUTF8
@@ -82,13 +105,29 @@ def optStrField (j : Lean.Json) (k : String) : String :=
   | .ok (.str s) => s
   | _ => ""
 
+/-- An object of the input document has no member beside the ones the protocol names. A
+member the reader does not know is an error of the protocol, like a malformed value of a
+file: the reader stops instead of ignoring it. -/
+def onlyKeys (what : String) (allowed : List String) : Lean.Json → Except String Unit
+  | .obj kvs =>
+    match (kvs.foldl (init := ([] : List String)) fun acc k _ => k :: acc).find?
+        (fun k => !allowed.contains k) with
+    | some k => throw ("input document: " ++ what ++ " has the unknown member " ++ k)
+    | none => pure ()
+  | _ => throw ("input document: " ++ what ++ " is not an object")
+
 /-- One JSON file handed over by the shell. -/
 def fileIn (j : Lean.Json) : Except String FileIn := do
+  onlyKeys "a file" ["name", "sha256", "bytes", "json", "error"] j
+  let json ← match j.getObjVal? "json" with
+    | .ok v => do pure (some (← toSpec v))
+    | .error _ => pure none
   pure { name := ← strField j "name", sha256 := ← strField j "sha256", bytes := ← natField j "bytes"
-         json := (j.getObjVal? "json").toOption.map toSpec, error := optStrField j "error" }
+         json := json, error := optStrField j "error" }
 
 /-- One text file handed over by the shell. -/
 def textIn (j : Lean.Json) : Except String TextIn := do
+  onlyKeys "a text file" ["path", "sha256", "bytes", "text", "error"] j
   let text ← match j.getObjVal? "text" with
     | .ok (.str s) => pure (some s)
     | .ok _ => throw "input document: key text is not a string"
@@ -98,6 +137,7 @@ def textIn (j : Lean.Json) : Except String TextIn := do
 
 /-- One artifact (the content an option names) handed over by the shell. -/
 def artifactIn (j : Lean.Json) : Except String ArtifactIn := do
+  onlyKeys "an artifact" ["option", "kind", "detail", "files", "texts"] j
   pure { option := ← strField j "option", kind := ← strField j "kind"
          detail := optStrField j "detail"
          files := ← (← optArr j "files").mapM fileIn
@@ -111,8 +151,9 @@ def optionIn (j : Lean.Json) : Except String (String × String) :=
 
 /-- The input document as the value the specification reads (`ReadInput`). -/
 def readInput (j : Lean.Json) : Except String ReadInput := do
+  onlyKeys "the document" ["schema", "operation", "options", "artifacts"] j
   let schema ← strField j "schema"
-  if schema != "flowtract-read-input/1" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-read-input/2" then throw ("input document: unknown schema " ++ schema)
   pure { operation := ← strField j "operation"
          options := ← (← arrField j "options").mapM optionIn
          artifacts := ← (← arrField j "artifacts").mapM artifactIn }
@@ -146,6 +187,9 @@ def methodJ : DeclaredUpdate → Lean.Json
 def incrementalJ (inc : RawIncremental) : Lean.Json :=
   Lean.Json.mkObj
     [ ("query", optS inc.query), ("querySha256", optS (inc.query.map sha)),
+      ("refresh", match inc.refresh with
+        | some q => Lean.Json.mkObj [("query", .str q), ("querySha256", .str (sha q))]
+        | none => .null),
       ("declaredStrategy", optS inc.strategy),
       ("declaredKey", .str inc.uniqueKey.written),
       ("method", methodJ inc.update),
@@ -230,6 +274,10 @@ def reportJ (input : ReadInput) (rep : ReadReport) : Lean.Json :=
               ("notAnalysed", located t.outside),
               ("sameBranches", strs t.sameBranches) ]
         | none => .null),
+      ("verification", .str verificationState),
+      ("warnings", .arr (r.warnings.map fun w => Lean.Json.mkObj
+        [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)]).toArray),
+      ("outsidePremises", strs (outsidePremises r)),
       ("notes", strs rep.notes) ]
 
 /-- One line for a usage error. -/
@@ -288,10 +336,10 @@ def formatOf (input : ReadInput) : String :=
   | .json => "json"
   | .human => "human"
 
-/-- The answer document (`flowtract-read-output/1`). -/
+/-- The answer document (`flowtract-read-output/2`). -/
 def answerJ (input : ReadInput) (a : Answer) : Lean.Json :=
   Lean.Json.mkObj
-    [ ("schema", "flowtract-read-output/1"),
+    [ ("schema", "flowtract-read-output/2"),
       ("outcome", .str (outcomeName a.outcome)),
       ("exit", .num (Cli.exitCode a.outcome)),
       ("format", .str (formatOf input)),

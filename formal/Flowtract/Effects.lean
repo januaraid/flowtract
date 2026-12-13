@@ -202,7 +202,7 @@ def reads : Operation → List Opt
   | .instruct => [.project, .requirements, .artifact]
   | .check => [.project, .requirements, .artifact]
   | .verify => [.project, .requirements]
-  | .read => [.compiled, .compiledIncremental]
+  | .read => [.compiled, .compiledIncremental, .compiledFullRefresh]
   | .docs => [.project, .requirements, .baseline, .results]
   | .docsSite => [.catalogs]
 

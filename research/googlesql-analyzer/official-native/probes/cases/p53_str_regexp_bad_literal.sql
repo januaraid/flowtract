@@ -1,0 +1,1 @@
+SELECT REGEXP_CONTAINS('a', r'(') AS v

@@ -1,0 +1,1 @@
+SELECT CAST('x' AS INT64) AS a

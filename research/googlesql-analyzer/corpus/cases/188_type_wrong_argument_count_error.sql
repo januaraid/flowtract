@@ -1,0 +1,1 @@
+SELECT SUBSTR() AS x

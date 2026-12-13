@@ -1,0 +1,1 @@
+MERGE INTO `flowtract-fixture.mart.order_ids_seen` AS T USING (SELECT customer_id FROM `flowtract-fixture.raw.customers`) AS S ON T.order_id = S.customer_id WHEN NOT MATCHED THEN INSERT (order_id) VALUES (S.order_id)

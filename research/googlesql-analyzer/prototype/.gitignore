@@ -1,0 +1,9 @@
+# Build outputs and everything fetched from third parties stay out of the repository.
+lean/.lake/
+rust-helper/target/
+node_modules/
+*.wasm
+*.cwasm
+/work/
+/out/
+__pycache__/

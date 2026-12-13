@@ -1,0 +1,1 @@
+SELECT JSON_VALUE(attrs, '$.color') AS s, JSON_QUERY(attrs, '$.a') AS q, attrs.color AS dot, PARSE_JSON('{"a": 1}') AS pj, TO_JSON_STRING(dims) AS js, INT64(attrs.n) AS n FROM `flowtract-fixture.raw.products`

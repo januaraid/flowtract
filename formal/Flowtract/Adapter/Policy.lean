@@ -242,6 +242,13 @@ def isBoolOrNull (j : Json) : Bool := j.isNull || isBool j
 あれば、SQL が無いものとして扱う（成果物は「使えない」）。 -/
 def blank (s : String) : Bool := s.toList.all Char.isWhitespace
 
+/-- 意味: 文字列が、ツールの版の表記として読めること: ASCII の数字（0〜9）を少なくとも 1 つ含む。
+空の文字列、空白だけの文字列（改行しない空白 U+00A0 などを含む）、数字を含まない語は、版を
+書いていないものとして扱う。版の番号の形（`1.12.8` など）までは求めない。
+
+例: `1.12.8`、`3.2.1`、`99.0.0-beta` は true。空、空白だけ、`unknown` は false。 -/
+def namesVersion (s : String) : Bool := s.toList.any Char.isDigit
+
 /-- 意味: 文字列の最初の行（最初の改行の前まで）。 -/
 def firstLine (s : String) : String :=
   String.ofList (s.toList.takeWhile fun c => c != '\n' && c != '\r')
@@ -268,6 +275,27 @@ structure NodeInfo where
   /-- 意味: 成果物に書かれた列の一覧（名前と、書かれていれば型）。成果物が列を持たない
   （Dataform）ときは「なし」。列の記述は利用者が書いたもので、SQL が実際に作る列とは限らない。 -/
   columns : Option (List (String × String))
+  deriving DecidableEq, Repr
+
+/-- A warning of a reading: something the artifacts show that does not put anything
+outside the supported range, but that the verification cannot settle and that therefore
+has to be confirmed outside Flowtract.
+
+意味: 読み取りの警告一つ。成果物から見えたことのうち、対応範囲の外にする理由ではないが、検証では
+決められず、Flowtract の外で確認しなければならないこと。種類（決まった語）、何についてか（マクロの
+識別名、ツールの版、ノードの名前など。書かれたまま）、外で確認すべきことの文からなる。警告は、
+終了コードを変えない。警告があることは、その事項が成り立たないことを意味せず、警告が無いことは、
+その事項が成り立つことを意味しない（読み取りが見分けられるものだけを挙げる）。
+
+例: 種類 `macro_may_replace_builtin`、対象 `macro.shop.bigquery__get_merge_sql`、確認すべきこと
+「このマクロが、テーブルを更新する文を標準のものから変えていないこと」。 -/
+structure Warning where
+  /-- 意味: 警告の種類を表す、決まった語。例: `version_not_confirmed`。 -/
+  code : String
+  /-- 意味: 何についての警告か（成果物に書かれたままの名前）。例: `macro.shop.get_merge_sql`。 -/
+  subject : String
+  /-- 意味: Flowtract の外で確認すべきこと。 -/
+  confirm : String
   deriving DecidableEq, Repr
 
 /-- What a reader delivers from the artifacts it is given.
@@ -300,6 +328,9 @@ structure Reading where
   sameBranches : List String
   /-- 意味: この読み取りに当てはまる注記（信頼境界など）。 -/
   notes : List String
+  /-- 意味: この読み取りの警告の一覧（`Warning`）。外で確認すべきことを、対象ごとに挙げる。終了
+  コードを変えない。 -/
+  warnings : List Warning := []
   deriving Repr
 
 /-- 意味: 成果物に書かれた実行先から決まる、SQL の方言と実行エンジン。`bigquery` なら方言は

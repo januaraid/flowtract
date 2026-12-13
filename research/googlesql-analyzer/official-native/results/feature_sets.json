@@ -1,0 +1,31 @@
+{
+ "a": "options_2026.10.3.proto",
+ "b": "options_2026.12.2.proto",
+ "all_features": {
+  "a": 366,
+  "b": 372
+ },
+ "maximum": {
+  "a": 261,
+  "b": 265
+ },
+ "maximum_only_in_a": [],
+ "maximum_only_in_b": [
+  "FEATURE_LOOKUP_TABLE_TVF",
+  "FEATURE_NULLIF_WITH_LAMBDA",
+  "FEATURE_SECURE_CONTEXT",
+  "FEATURE_TUMBLE_HOP_TVFS"
+ ],
+ "enum_values_only_in_a": [
+  "FEATURE_DECLARATIVE_TYPE_FRAMEWORK"
+ ],
+ "enum_values_only_in_b": [
+  "FEATURE_ARRAY_REDUCE",
+  "FEATURE_ARRAY_SORT",
+  "FEATURE_DISABLE_TRANSITIVE_PUBLIC_PROTO_IMPORTS",
+  "FEATURE_INSERT_OR_UPDATE_USING",
+  "FEATURE_MEASURE_CONTEXT_SHIFT",
+  "FEATURE_SQL_GRAPH_UPDATABLE_GRAPH_ELEMENT_TYPE",
+  "FEATURE_STRING_LITERAL_TABLE_REFERENCES"
+ ]
+}

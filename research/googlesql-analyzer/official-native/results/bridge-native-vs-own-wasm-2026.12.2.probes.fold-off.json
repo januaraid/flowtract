@@ -1,0 +1,48 @@
+{
+ "label": "probes_nofold: bridge_native 2026.12.2_nofold (A) vs WebAssembly module (B)",
+ "summary": {
+  "requests": 148,
+  "both_proto_identical": 105,
+  "both_proto_different": 0,
+  "both_error_identical": 38,
+  "both_error_different": 0,
+  "verdict_different": 5
+ },
+ "differences": [
+  {
+   "case": "p02_tz_literal_named_tokyo",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "p04_tz_literal_named_dst",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "p91_tz_literal_etc_utc",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "p94_tz_literal_dst_gap",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "p96_tz_range_timestamp_named",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid RANGE literal value: Invalid time zone: Asia/Tokyo [at 1:8]"
+  }
+ ]
+}

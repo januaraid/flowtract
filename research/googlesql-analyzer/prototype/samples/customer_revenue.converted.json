@@ -1,0 +1,10 @@
+{
+ "analyzer": "accepted",
+ "converter": "rejected",
+ "id": "dbt__mart.customer_revenue__create",
+ "reason": {
+  "at": "resolvedQueryStmtNode.query.resolvedProjectScanNode.inputScan.resolvedAggregateScanBaseNode",
+  "class": "unsupported-node",
+  "detail": "this kind of scan has no rule in the converter"
+ }
+}

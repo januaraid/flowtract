@@ -209,7 +209,15 @@ impl<'a> P<'a> {
                     if !matches!(self.s.get(self.i), Some(b'0'..=b'9')) {
                         return self.err("bad number");
                     }
+                    let exponent = self.i;
                     self.digits();
+                    // The reader cannot represent a number with a huge exponent. Such a
+                    // file is refused here, as unusable input, and not left to fail there.
+                    // The digits are counted as written (leading zeros included), so this is
+                    // a limit of this reader: such a number can be valid JSON.
+                    if self.i - exponent > 4 {
+                        return self.err("a number whose exponent is written with five or more digits is not read (a limit of this reader, not of JSON)");
+                    }
                 }
                 if matches!(self.s.get(self.i), Some(b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')) {
                     return self.err("bad number");
@@ -341,13 +349,13 @@ mod tests {
             r#"{"a":1,"b":2,"a":3}"#,
             r#"{"x":{"a":1,"a":1}}"#,
             r#"{"a":1,"\u0061":2}"#,
-            "01", "1.", "-", "1e", "+1", ".5", "1.e3", "0x10", "--1", "1-2",
+            "1e99999", "1E-00000", "01", "1.", "-", "1e", "+1", ".5", "1.e3", "0x10", "--1", "1-2",
             "\u{feff}{}", "{} {}", "", "[1,]", "{\"a\":1,}", "'a'", "NaN", "\"a\nb\"",
         ] {
             assert!(parse(bad).is_err(), "accepted: {}", bad);
         }
-        let v = parse(r#"{"a":[0,-0,1.50,1e5,-2.5E-3,12345678901234567890123],"b":{"a":1}}"#).unwrap();
+        let v = parse(r#"{"a":[0,-0,1.50,1e5,-2.5E-3,1e+9999,12345678901234567890123],"b":{"a":1}}"#).unwrap();
         // numbers keep their text
-        assert_eq!(v.text(), r#"{"a":[0,-0,1.50,1e5,-2.5E-3,12345678901234567890123],"b":{"a":1}}"#);
+        assert_eq!(v.text(), r#"{"a":[0,-0,1.50,1e5,-2.5E-3,1e+9999,12345678901234567890123],"b":{"a":1}}"#);
     }
 }

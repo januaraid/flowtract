@@ -1,0 +1,1 @@
+SELECT CAST(SAFE_CAST('not a timestamp' AS TIMESTAMP) AS STRING) AS v

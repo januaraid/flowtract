@@ -1,0 +1,1 @@
+SELECT `ς` AS v FROM (SELECT 1 AS `Σ`)

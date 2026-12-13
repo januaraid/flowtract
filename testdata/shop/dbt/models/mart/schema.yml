@@ -16,5 +16,7 @@ models:
     description: "Revenue per customer; reads the final table mart.valid_orders."
   - name: orders_current
     description: "Incremental MERGE by unique key: the latest state of every order."
+  - name: events_since_cutoff
+    description: "Incremental append whose explicit full refresh has a query of its own (a branch on flags.FULL_REFRESH): three different compiled queries."
   - name: event_type_counts
     description: "Events per type; reads the upstream incremental table staging.order_events_log."

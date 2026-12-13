@@ -1,0 +1,21 @@
+# Research code (prototype), not product code. No product crate depends on this, and it is
+# deliberately outside the workspace of the repository.
+[package]
+name = "gsql-handover"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "parallel-compilation", "std"] }
+protox = "0.10"
+prost = "0.14"
+prost-reflect = { version = "0.16", features = ["serde"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+
+[profile.release]
+opt-level = 2

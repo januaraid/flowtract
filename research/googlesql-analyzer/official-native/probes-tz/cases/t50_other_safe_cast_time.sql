@@ -1,0 +1,1 @@
+SELECT SAFE_CAST('00:00:00 Asia/Tokyo' AS TIME) AS v

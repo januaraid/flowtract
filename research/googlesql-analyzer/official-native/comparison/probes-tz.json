@@ -1,0 +1,2539 @@
+[
+ {
+  "case": "t01_nest_cast_string",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2025-12-31 15:00:00+00\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRING"
+  ],
+  "native_type_kinds": [
+   "STRING"
+  ],
+  "class": "A. SILENT: NULL instead of a value; no TIMESTAMP type anywhere in either tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t02_nest_cast_date",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS DATE) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "DATE",
+    "value": "{\"dateValue\": 20453}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "DATE",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "DATE"
+  ],
+  "native_type_kinds": [
+   "DATE"
+  ],
+  "class": "A. SILENT: NULL instead of a value; no TIMESTAMP type anywhere in either tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> DATE)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t03_nest_cast_datetime",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS DATETIME) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "DATETIME",
+    "value": "{\"datetimeValue\": {\"bitFieldDatetimeSeconds\": \"135949905920\", \"nanos\": 0}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "DATETIME",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "DATETIME"
+  ],
+  "native_type_kinds": [
+   "DATETIME"
+  ],
+  "class": "A. SILENT: NULL instead of a value; no TIMESTAMP type anywhere in either tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> DATETIME)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t04_nest_cast_time",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS TIME) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIME",
+    "value": "{\"timeValue\": \"65970697666560\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIME",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "TIME"
+  ],
+  "native_type_kinds": [
+   "TIME"
+  ],
+  "class": "A. SILENT: NULL instead of a value; no TIMESTAMP type anywhere in either tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> TIME)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t05_nest_safe_cast_string",
+  "sql": "SELECT SAFE_CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2025-12-31 15:00:00+00\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRING"
+  ],
+  "native_type_kinds": [
+   "STRING"
+  ],
+  "class": "A. SILENT: NULL instead of a value; no TIMESTAMP type anywhere in either tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t06_nest_cast_date_string",
+  "sql": "SELECT CAST(CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS DATE) AS STRING) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2025-12-31\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRING"
+  ],
+  "native_type_kinds": [
+   "STRING"
+  ],
+  "class": "A. SILENT: NULL instead of a value; no TIMESTAMP type anywhere in either tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(DATE -> STRING)",
+    "Cast(TIMESTAMP -> DATE)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t07_nest_cast_string_bytes",
+  "sql": "SELECT CAST(CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING) AS BYTES) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "BYTES",
+    "value": "{\"bytesValue\": \"MjAyNS0xMi0zMSAxNTowMDowMCswMA==\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "BYTES",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "BYTES"
+  ],
+  "native_type_kinds": [
+   "BYTES"
+  ],
+  "class": "A. SILENT: NULL instead of a value; no TIMESTAMP type anywhere in either tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> BYTES)",
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t08_nest_cast_string_date_safe",
+  "sql": "SELECT SAFE_CAST(CAST(CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS DATE) AS STRING) AS DATE) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "DATE",
+    "value": "{\"dateValue\": 20453}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "DATE",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "DATE"
+  ],
+  "native_type_kinds": [
+   "DATE"
+  ],
+  "class": "A. SILENT: NULL instead of a value; no TIMESTAMP type anywhere in either tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> DATE)",
+    "Cast(DATE -> STRING)",
+    "Cast(TIMESTAMP -> DATE)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t09_nest_plain_cast_string",
+  "sql": "SELECT CAST(CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2025-12-31 15:00:00+00\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 00:00:00 Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "STRING"
+  ],
+  "class": "C. module keeps an unfolded Cast over the STRING literal (same expression, other tree)",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": false,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t10_nest_plain_cast_date",
+  "sql": "SELECT CAST(CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS DATE) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "DATE",
+    "value": "{\"dateValue\": 20453}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 00:00:00 Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "DATE",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "DATE"
+  ],
+  "class": "C. module keeps an unfolded Cast over the STRING literal (same expression, other tree)",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> DATE)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": false,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t11_nest_safe_outer_plain_inner",
+  "sql": "SELECT SAFE_CAST(CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2025-12-31 15:00:00+00\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 00:00:00 Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "STRING"
+  ],
+  "class": "C. module keeps an unfolded Cast over the STRING literal (same expression, other tree)",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t12_op_is_null",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) IS NULL AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "BOOL",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "BOOL",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t13_op_coalesce_unix_seconds",
+  "sql": "SELECT COALESCE(UNIX_SECONDS(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)), 0) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"0\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"0\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\"",
+    "type=INT64, value=0"
+   ]
+  }
+ },
+ {
+  "case": "t14_op_if_is_null",
+  "sql": "SELECT IF(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) IS NULL, 1, 2) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"1\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"2\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"1\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"2\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "BOOL",
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "BOOL",
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\"",
+    "type=INT64, value=1",
+    "type=INT64, value=2"
+   ]
+  }
+ },
+ {
+  "case": "t15_op_case_is_null",
+  "sql": "SELECT CASE WHEN SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) IS NULL THEN 'a' ELSE 'b' END AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"a\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"b\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"a\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"b\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "BOOL",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "BOOL",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\"",
+    "type=STRING, value=\"a\"",
+    "type=STRING, value=\"b\""
+   ]
+  }
+ },
+ {
+  "case": "t16_op_ifnull",
+  "sql": "SELECT IFNULL(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP), TIMESTAMP '2000-01-01 00:00:00+00') AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   },
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2000-01-01T00:00:00Z\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   },
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2000-01-01T00:00:00Z\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\"",
+    "type=TIMESTAMP, value=2000-01-01 00:00:00+00, has_explicit_type=TRUE"
+   ]
+  }
+ },
+ {
+  "case": "t17_op_extract_date",
+  "sql": "SELECT EXTRACT(DATE FROM SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "DATE",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "DATE",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t18_op_string_function",
+  "sql": "SELECT STRING(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t19_op_format_timestamp",
+  "sql": "SELECT FORMAT_TIMESTAMP('%F', SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"%F\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"%F\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"%F\"",
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t20_fn_safe_timestamp_one_arg",
+  "sql": "SELECT SAFE.TIMESTAMP('2026-01-01 00:00:00 Asia/Tokyo') AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 00:00:00 Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 00:00:00 Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [],
+   "return_null_on_error": false,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t21_fn_safe_timestamp_zone_arg",
+  "sql": "SELECT SAFE.TIMESTAMP('2026-01-01 00:00:00', 'Asia/Tokyo') AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 00:00:00\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 00:00:00\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [],
+   "return_null_on_error": false,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00\"",
+    "type=STRING, value=\"Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t22_fn_safe_parse_timestamp_zone_arg",
+  "sql": "SELECT SAFE.PARSE_TIMESTAMP('%F', '2026-01-01', 'Asia/Tokyo') AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"%F\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"%F\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [],
+   "return_null_on_error": false,
+   "literals": [
+    "type=STRING, value=\"%F\"",
+    "type=STRING, value=\"2026-01-01\"",
+    "type=STRING, value=\"Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t23_fn_safe_parse_timestamp_zone_in_text",
+  "sql": "SELECT SAFE.PARSE_TIMESTAMP('%F %Z', '2026-01-01 Asia/Tokyo') AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"%F %Z\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"%F %Z\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [],
+   "return_null_on_error": false,
+   "literals": [
+    "type=STRING, value=\"%F %Z\"",
+    "type=STRING, value=\"2026-01-01 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t24_fn_safe_date_zone_arg",
+  "sql": "SELECT SAFE.DATE(TIMESTAMP '2026-01-01 00:00:00+00', 'Asia/Tokyo') AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2026-01-01T00:00:00Z\"}",
+    "has_explicit_type": true
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2026-01-01T00:00:00Z\"}",
+    "has_explicit_type": true
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"Asia/Tokyo\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "DATE",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [],
+   "return_null_on_error": false,
+   "literals": [
+    "type=TIMESTAMP, value=2026-01-01 00:00:00+00, has_explicit_type=TRUE",
+    "type=STRING, value=\"Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t25_fn_safe_cast_format",
+  "sql": "SELECT SAFE_CAST('2026-01-01 Asia/Tokyo' AS TIMESTAMP FORMAT 'YYYY-MM-DD TZR') AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 Asia/Tokyo\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"YYYY-MM-DD TZR\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 Asia/Tokyo\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"YYYY-MM-DD TZR\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 Asia/Tokyo\"",
+    "type=STRING, value=\"YYYY-MM-DD TZR\""
+   ]
+  }
+ },
+ {
+  "case": "t26_range_safe_cast",
+  "sql": "SELECT SAFE_CAST('[2026-01-01 00:00:00 Asia/Tokyo, 2026-02-01 00:00:00 Asia/Tokyo)' AS RANGE<TIMESTAMP>) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "RANGE",
+    "value": "{\"rangeValue\": {\"end\": {\"timestampValue\": \"2026-01-31T15:00:00Z\"}, \"start\": {\"timestampValue\": \"2025-12-31T15:00:00Z\"}}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "RANGE",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "RANGE",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "RANGE",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> RANGE<TIMESTAMP>)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"[2026-01-01 00:00:00 Asia/Tokyo, 2026-02-01 00:00:00 Asia/Tokyo)\""
+   ]
+  }
+ },
+ {
+  "case": "t27_range_cast",
+  "sql": "SELECT CAST('[2026-01-01 00:00:00 Asia/Tokyo, 2026-02-01 00:00:00 Asia/Tokyo)' AS RANGE<TIMESTAMP>) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "RANGE",
+    "value": "{\"rangeValue\": {\"end\": {\"timestampValue\": \"2026-01-31T15:00:00Z\"}, \"start\": {\"timestampValue\": \"2025-12-31T15:00:00Z\"}}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"[2026-01-01 00:00:00 Asia/Tokyo, 2026-02-01 00:00:00 Asia/Tokyo)\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "RANGE",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "RANGE",
+   "TIMESTAMP"
+  ],
+  "class": "C. module keeps an unfolded Cast over the STRING literal (same expression, other tree)",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> RANGE<TIMESTAMP>)"
+   ],
+   "return_null_on_error": false,
+   "literals": [
+    "type=STRING, value=\"[2026-01-01 00:00:00 Asia/Tokyo, 2026-02-01 00:00:00 Asia/Tokyo)\""
+   ]
+  }
+ },
+ {
+  "case": "t28_range_safe_cast_then_string",
+  "sql": "SELECT CAST(SAFE_CAST('[2026-01-01 00:00:00 Asia/Tokyo, 2026-02-01 00:00:00 Asia/Tokyo)' AS RANGE<TIMESTAMP>) AS STRING) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"[2025-12-31 15:00:00+00, 2026-01-31 15:00:00+00)\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRING"
+  ],
+  "native_type_kinds": [
+   "STRING"
+  ],
+  "class": "A. SILENT: NULL instead of a value; no TIMESTAMP type anywhere in either tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(RANGE<TIMESTAMP> -> STRING)",
+    "Cast(STRING -> RANGE<TIMESTAMP>)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"[2026-01-01 00:00:00 Asia/Tokyo, 2026-02-01 00:00:00 Asia/Tokyo)\""
+   ]
+  }
+ },
+ {
+  "case": "t29_array_of_safe_cast",
+  "sql": "SELECT [SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)] AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "ARRAY",
+    "value": "{\"arrayValue\": {\"element\": [{\"timestampValue\": \"2025-12-31T15:00:00Z\"}]}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "ARRAY",
+    "value": "{\"arrayValue\": {\"element\": [{}]}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "ARRAY",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "ARRAY",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t30_struct_of_safe_cast",
+  "sql": "SELECT STRUCT(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS t) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRUCT",
+    "value": "{\"structValue\": {\"field\": [{\"timestampValue\": \"2025-12-31T15:00:00Z\"}]}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRUCT",
+    "value": "{\"structValue\": {\"field\": [{}]}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRUCT",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "STRUCT",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t31_array_safe_cast_elements",
+  "sql": "SELECT SAFE_CAST(['2026-01-01 00:00:00 Asia/Tokyo'] AS ARRAY<TIMESTAMP>) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "ARRAY",
+    "value": "{\"arrayValue\": {\"element\": [{\"timestampValue\": \"2025-12-31T15:00:00Z\"}]}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "ARRAY",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "ARRAY",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "ARRAY",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(ARRAY<STRING> -> ARRAY<TIMESTAMP>)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=ARRAY<STRING>, value=[\"2026-01-01 00:00:00 Asia/Tokyo\"]"
+   ]
+  }
+ },
+ {
+  "case": "t32_array_cast_elements",
+  "sql": "SELECT CAST(['2026-01-01 00:00:00 Asia/Tokyo'] AS ARRAY<TIMESTAMP>) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "ARRAY",
+    "value": "{\"arrayValue\": {\"element\": [{\"timestampValue\": \"2025-12-31T15:00:00Z\"}]}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "ARRAY",
+    "value": "{\"arrayValue\": {\"element\": [{\"stringValue\": \"2026-01-01 00:00:00 Asia/Tokyo\"}]}}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "ARRAY",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "ARRAY",
+   "TIMESTAMP"
+  ],
+  "class": "C. module keeps an unfolded Cast over the STRING literal (same expression, other tree)",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(ARRAY<STRING> -> ARRAY<TIMESTAMP>)"
+   ],
+   "return_null_on_error": false,
+   "literals": [
+    "type=ARRAY<STRING>, value=[\"2026-01-01 00:00:00 Asia/Tokyo\"]"
+   ]
+  }
+ },
+ {
+  "case": "t33_array_typed_constructor",
+  "sql": "SELECT ARRAY<TIMESTAMP>['2026-01-01 00:00:00 Asia/Tokyo'] AS v",
+  "native": "accepted",
+  "module": "rejected",
+  "module_error": "Could not cast literal \"2026-01-01 00:00:00 Asia/Tokyo\" to type TIMESTAMP [at 1:25]",
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "ARRAY",
+    "value": "{\"arrayValue\": {\"element\": [{\"timestampValue\": \"2025-12-31T15:00:00Z\"}]}}",
+    "has_explicit_type": true
+   }
+  ],
+  "class": "D. module rejects (with an error text)",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": false,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t34_struct_safe_cast_fields",
+  "sql": "SELECT SAFE_CAST(STRUCT('2026-01-01 00:00:00 Asia/Tokyo' AS t) AS STRUCT<t TIMESTAMP>) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRUCT",
+    "value": "{\"structValue\": {\"field\": [{\"timestampValue\": \"2025-12-31T15:00:00Z\"}]}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRUCT",
+    "value": "{\"structValue\": {\"field\": [{}]}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRUCT",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "STRUCT",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRUCT<t STRING> -> STRUCT<t TIMESTAMP>)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRUCT<t STRING>, value={t:\"2026-01-01 00:00:00 Asia/Tokyo\"}"
+   ]
+  }
+ },
+ {
+  "case": "t35_struct_typed_constructor",
+  "sql": "SELECT STRUCT<t TIMESTAMP>('2026-01-01 00:00:00 Asia/Tokyo') AS v",
+  "native": "accepted",
+  "module": "rejected",
+  "module_error": "Could not cast literal \"2026-01-01 00:00:00 Asia/Tokyo\" to type TIMESTAMP [at 1:28]",
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRUCT",
+    "value": "{\"structValue\": {\"field\": [{\"timestampValue\": \"2025-12-31T15:00:00Z\"}]}}",
+    "has_explicit_type": true
+   }
+  ],
+  "class": "D. module rejects (with an error text)",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": false,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t36_array_safe_cast_then_string",
+  "sql": "SELECT CAST(SAFE_CAST(['2026-01-01 00:00:00 Asia/Tokyo'] AS ARRAY<TIMESTAMP>) AS ARRAY<STRING>) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "ARRAY",
+    "value": "{\"arrayValue\": {\"element\": [{\"stringValue\": \"2025-12-31 15:00:00+00\"}]}}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "ARRAY",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "ARRAY",
+   "STRING"
+  ],
+  "native_type_kinds": [
+   "ARRAY",
+   "STRING"
+  ],
+  "class": "A. SILENT: NULL instead of a value; no TIMESTAMP type anywhere in either tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(ARRAY<TIMESTAMP> -> ARRAY<STRING>)",
+    "Cast(ARRAY<STRING> -> ARRAY<TIMESTAMP>)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=ARRAY<STRING>, value=[\"2026-01-01 00:00:00 Asia/Tokyo\"]"
+   ]
+  }
+ },
+ {
+  "case": "t37_pos_where_compare",
+  "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at > SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "BOOL",
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "BOOL",
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t38_pos_where_is_null",
+  "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) IS NULL",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "BOOL",
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "BOOL",
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t39_pos_where_nested_string",
+  "sql": "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING) IS NULL",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2025-12-31 15:00:00+00\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "BOOL",
+   "INT64",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "BOOL",
+   "INT64",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t40_pos_join_on",
+  "sql": "SELECT o.order_id FROM `flowtract-fixture.raw.orders` AS o JOIN `flowtract-fixture.raw.customers` AS c ON o.customer_id = c.customer_id AND SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) IS NOT NULL",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "BOOL",
+   "INT64",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "BOOL",
+   "INT64",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t41_pos_insert_values_safe_cast",
+  "sql": "INSERT INTO `flowtract-fixture.raw.orders` (order_id, customer_id, ordered_at) VALUES (1, 2, SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP))",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"1\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"2\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"1\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"2\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=INT64, value=1",
+    "type=INT64, value=2",
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t42_pos_insert_values_string",
+  "sql": "INSERT INTO `flowtract-fixture.raw.orders` (order_id, customer_id, ordered_at) VALUES (1, 2, '2026-01-01 00:00:00 Asia/Tokyo')",
+  "native": "accepted",
+  "module": "rejected",
+  "module_error": "Could not cast literal \"2026-01-01 00:00:00 Asia/Tokyo\" to type TIMESTAMP [at 1:94]",
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"1\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"2\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "class": "D. module rejects (with an error text)",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": false,
+   "literals": [
+    "type=INT64, value=1",
+    "type=INT64, value=2",
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t43_pos_insert_values_nested_string",
+  "sql": "INSERT INTO `flowtract-fixture.raw.customers` (customer_id, country) VALUES (1, CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING))",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"1\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2025-12-31 15:00:00+00\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"1\"}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "INT64",
+   "STRING"
+  ],
+  "native_type_kinds": [
+   "INT64",
+   "STRING"
+  ],
+  "class": "A. SILENT: NULL instead of a value; no TIMESTAMP type anywhere in either tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=INT64, value=1",
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t44_pos_update_set",
+  "sql": "UPDATE `flowtract-fixture.raw.orders` SET ordered_at = SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) WHERE TRUE",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "BOOL",
+    "value": "{\"boolValue\": true}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "BOOL",
+    "value": "{\"boolValue\": true}",
+    "has_explicit_type": false
+   },
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "BOOL",
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "BOOL",
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=BOOL, value=true",
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t45_pos_merge_condition",
+  "sql": "MERGE `flowtract-fixture.raw.orders` AS t USING `flowtract-fixture.raw.customers` AS s ON t.customer_id = s.customer_id AND t.ordered_at > SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) WHEN MATCHED THEN UPDATE SET order_id = 1",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "{\"timestampValue\": \"2025-12-31T15:00:00Z\"}",
+    "has_explicit_type": true
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"1\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIMESTAMP",
+    "value": "NULL",
+    "has_explicit_type": true
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"1\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "BOOL",
+   "INT64",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "BOOL",
+   "INT64",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\"",
+    "type=INT64, value=1"
+   ]
+  }
+ },
+ {
+  "case": "t46_pos_merge_condition_nested_string",
+  "sql": "MERGE `flowtract-fixture.raw.orders` AS t USING `flowtract-fixture.raw.customers` AS s ON t.customer_id = s.customer_id AND s.country = CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING) WHEN MATCHED THEN UPDATE SET order_id = 1",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2025-12-31 15:00:00+00\"}",
+    "has_explicit_type": true
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"1\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   },
+   {
+    "type": "INT64",
+    "value": "{\"int64Value\": \"1\"}",
+    "has_explicit_type": false
+   }
+  ],
+  "module_type_kinds": [
+   "BOOL",
+   "INT64",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "BOOL",
+   "INT64",
+   "STRING",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\"",
+    "type=INT64, value=1"
+   ]
+  }
+ },
+ {
+  "case": "t47_pos_limit_free_group_by",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS DATE) AS d, COUNT(*) AS n FROM `flowtract-fixture.raw.orders` GROUP BY d",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": false,
+  "native_literals": [
+   {
+    "type": "DATE",
+    "value": "{\"dateValue\": 20453}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "DATE",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "DATE",
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "native_type_kinds": [
+   "DATE",
+   "INT64",
+   "TIMESTAMP"
+  ],
+  "class": "B. SILENT: NULL instead of a value; the TIMESTAMP type occurs somewhere in the tree",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> DATE)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t48_other_safe_cast_datetime",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS DATETIME) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "DATETIME",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "DATETIME",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "DATETIME"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> DATETIME)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t49_other_safe_cast_date",
+  "sql": "SELECT SAFE_CAST('2026-01-01 Asia/Tokyo' AS DATE) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "DATE",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "DATE",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "DATE"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> DATE)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t50_other_safe_cast_time",
+  "sql": "SELECT SAFE_CAST('00:00:00 Asia/Tokyo' AS TIME) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "TIME",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "TIME",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "TIME"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(STRING -> TIME)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"00:00:00 Asia/Tokyo\""
+   ]
+  }
+ },
+ {
+  "case": "t51_ctl_offset_nested_string",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00+09' AS TIMESTAMP) AS STRING) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2025-12-31 15:00:00+00\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2025-12-31 15:00:00+00\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRING"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00+09\""
+   ]
+  }
+ },
+ {
+  "case": "t52_ctl_no_zone_nested_date",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00' AS TIMESTAMP) AS DATE) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "DATE",
+    "value": "{\"dateValue\": 20454}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "DATE",
+    "value": "{\"dateValue\": 20454}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "DATE"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> DATE)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00\""
+   ]
+  }
+ },
+ {
+  "case": "t53_ctl_utc_name_nested_string",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 UTC' AS TIMESTAMP) AS STRING) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 00:00:00+00\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 00:00:00+00\"}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRING"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 UTC\""
+   ]
+  }
+ },
+ {
+  "case": "t54_ctl_bad_int_nested_string",
+  "sql": "SELECT CAST(SAFE_CAST('abc' AS INT64) AS STRING) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRING"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(INT64 -> STRING)",
+    "Cast(STRING -> INT64)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"abc\""
+   ]
+  }
+ },
+ {
+  "case": "t55_ctl_bad_timestamp_nested_string",
+  "sql": "SELECT CAST(SAFE_CAST('not a timestamp' AS TIMESTAMP) AS STRING) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRING"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"not a timestamp\""
+   ]
+  }
+ },
+ {
+  "case": "t56_ctl_unknown_zone_nested_string",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Mars/Phobos' AS TIMESTAMP) AS STRING) AS v",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "NULL",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "STRING"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(STRING -> TIMESTAMP)"
+   ],
+   "return_null_on_error": true,
+   "literals": [
+    "type=STRING, value=\"2026-01-01 00:00:00 Mars/Phobos\""
+   ]
+  }
+ },
+ {
+  "case": "t57_ctl_default_zone_literal_to_string",
+  "sql": "SELECT CAST(TIMESTAMP '2026-01-01 00:00:00' AS STRING) AS v, CAST(TIMESTAMP '2026-01-01 00:00:00' AS DATE) AS d",
+  "native": "accepted",
+  "module": "accepted",
+  "module_error": null,
+  "answers_identical": true,
+  "native_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 00:00:00+00\"}",
+    "has_explicit_type": true
+   },
+   {
+    "type": "DATE",
+    "value": "{\"dateValue\": 20454}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_literals": [
+   {
+    "type": "STRING",
+    "value": "{\"stringValue\": \"2026-01-01 00:00:00+00\"}",
+    "has_explicit_type": true
+   },
+   {
+    "type": "DATE",
+    "value": "{\"dateValue\": 20454}",
+    "has_explicit_type": true
+   }
+  ],
+  "module_type_kinds": [
+   "DATE",
+   "STRING"
+  ],
+  "class": "identical",
+  "native_tool_fold_off": {
+   "verdict": "accepted",
+   "error": null,
+   "casts": [
+    "Cast(TIMESTAMP -> STRING)",
+    "Cast(TIMESTAMP -> DATE)"
+   ],
+   "return_null_on_error": false,
+   "literals": [
+    "type=TIMESTAMP, value=2026-01-01 08:00:00+00, has_explicit_type=TRUE",
+    "type=TIMESTAMP, value=2026-01-01 08:00:00+00, has_explicit_type=TRUE"
+   ]
+  }
+ }
+]

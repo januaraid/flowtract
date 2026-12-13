@@ -1,0 +1,1 @@
+SELECT CONCAT(country, '-', CAST(customer_id AS STRING)) AS a, LOWER(country) AS b, LENGTH(country) AS c, REGEXP_CONTAINS(country, r'^J') AS d, SPLIT(country, ',') AS e, FORMAT('%d', customer_id) AS f, country || '!' AS g, STARTS_WITH(country, 'J') AS h FROM `flowtract-fixture.raw.customers`

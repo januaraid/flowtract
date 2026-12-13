@@ -1,0 +1,3139 @@
+[
+ {
+  "id": "001",
+  "file": "cases/001_select_columns.sql",
+  "category": "select",
+  "tests": "plain column selection",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "amount_cents",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "002",
+  "file": "cases/002_select_star.sql",
+  "category": "select",
+  "tests": "SELECT * expansion in table column order",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "country",
+    "type": "STRING"
+   },
+   {
+    "name": "is_test",
+    "type": "BOOL"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "003",
+  "file": "cases/003_select_literals_no_from.sql",
+  "category": "select",
+  "tests": "literal types without FROM",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "i",
+    "type": "INT64"
+   },
+   {
+    "name": "s",
+    "type": "STRING"
+   },
+   {
+    "name": "b",
+    "type": "BOOL"
+   },
+   {
+    "name": "f",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "n",
+    "type": "NUMERIC"
+   },
+   {
+    "name": "d",
+    "type": "DATE"
+   },
+   {
+    "name": "t",
+    "type": "TIMESTAMP"
+   },
+   {
+    "name": "y",
+    "type": "BYTES"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "run_for_values": true
+ },
+ {
+  "id": "004",
+  "file": "cases/004_select_distinct.sql",
+  "category": "select",
+  "tests": "SELECT DISTINCT",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "005",
+  "file": "cases/005_select_trailing_comma.sql",
+  "category": "select",
+  "tests": "trailing comma in the select list is allowed in GoogleSQL",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "amount_cents",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "006",
+  "file": "cases/006_select_double_quoted_string.sql",
+  "category": "select",
+  "tests": "double quotes delimit a STRING literal, not an identifier",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "s",
+    "type": "STRING"
+   },
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "007",
+  "file": "cases/007_where_not_and.sql",
+  "category": "where",
+  "tests": "NOT / AND / comparison (the fragment of the current Lean model)",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "008",
+  "file": "cases/008_where_like_between_in.sql",
+  "category": "where",
+  "tests": "LIKE, BETWEEN, IN list",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "009",
+  "file": "cases/009_where_non_bool_error.sql",
+  "category": "where",
+  "tests": "WHERE needs BOOL; INT64 is not coerced",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "010",
+  "file": "cases/010_where_ne_operators.sql",
+  "category": "where",
+  "tests": "both != and <> are accepted",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "011",
+  "file": "cases/011_alias_expression.sql",
+  "category": "alias",
+  "tests": "aliases with and without AS",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "plus_one",
+    "type": "INT64"
+   },
+   {
+    "name": "twice",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "012",
+  "file": "cases/012_alias_anonymous.sql",
+  "category": "alias",
+  "tests": "an expression without alias gets a generated name (BigQuery: f0_)",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "f0_",
+    "type": "INT64"
+   },
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "013",
+  "file": "cases/013_alias_in_where_error.sql",
+  "category": "alias",
+  "tests": "a SELECT alias is not visible in WHERE",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "014",
+  "file": "cases/014_alias_duplicate_output_names.sql",
+  "category": "alias",
+  "tests": "the same output name twice is allowed in a query result",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated",
+  "note": "BigQuery renames the second column in the result schema"
+ },
+ {
+  "id": "015",
+  "file": "cases/015_alias_order_by_limit.sql",
+  "category": "alias",
+  "tests": "ORDER BY an alias, LIMIT/OFFSET",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "016",
+  "file": "cases/016_alias_table_duplicate_error.sql",
+  "category": "alias",
+  "tests": "the same table alias twice in FROM",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "017",
+  "file": "cases/017_null_is_null.sql",
+  "category": "null",
+  "tests": "IS NULL / IS NOT NULL",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "a",
+    "type": "BOOL"
+   },
+   {
+    "name": "b",
+    "type": "BOOL"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "run_for_values": true
+ },
+ {
+  "id": "018",
+  "file": "cases/018_null_literal_equals.sql",
+  "category": "null",
+  "tests": "comparison with the literal NULL",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "x",
+    "type": "BOOL"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "docs: result NULL; an earlier note of the dev environment says BigQuery rejects a literal NULL operand of = in some positions",
+  "run_for_values": true
+ },
+ {
+  "id": "019",
+  "file": "cases/019_null_three_valued_logic.sql",
+  "category": "null",
+  "tests": "Kleene AND/OR/NOT with typed NULL",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "eq",
+    "type": "BOOL"
+   },
+   {
+    "name": "a",
+    "type": "BOOL"
+   },
+   {
+    "name": "o",
+    "type": "BOOL"
+   },
+   {
+    "name": "n",
+    "type": "BOOL"
+   },
+   {
+    "name": "a2",
+    "type": "BOOL"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "expected values: NULL, false, true, NULL, NULL",
+  "run_for_values": true
+ },
+ {
+  "id": "020",
+  "file": "cases/020_null_in_list.sql",
+  "category": "null",
+  "tests": "IN / NOT IN with NULL in the list",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "BOOL"
+   },
+   {
+    "name": "b",
+    "type": "BOOL"
+   },
+   {
+    "name": "c",
+    "type": "BOOL"
+   },
+   {
+    "name": "d",
+    "type": "BOOL"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "expected values: NULL, NULL, true, NULL",
+  "run_for_values": true
+ },
+ {
+  "id": "021",
+  "file": "cases/021_null_not_in_subquery.sql",
+  "category": "null",
+  "tests": "NOT IN (subquery) with NULLs on both sides",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "event_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "the subquery returns a NULL, so no row qualifies",
+  "run_for_values": true
+ },
+ {
+  "id": "022",
+  "file": "cases/022_null_coalesce_ifnull_nullif.sql",
+  "category": "null",
+  "tests": "COALESCE / IFNULL / NULLIF; type of an all-NULL COALESCE",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "INT64"
+   },
+   {
+    "name": "b",
+    "type": "INT64"
+   },
+   {
+    "name": "c",
+    "type": "INT64"
+   },
+   {
+    "name": "d",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "d: untyped NULL defaults to INT64",
+  "run_for_values": true
+ },
+ {
+  "id": "023",
+  "file": "cases/023_null_coalesce_supertype.sql",
+  "category": "null",
+  "tests": "COALESCE over INT64 and FLOAT64 literal",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "x",
+    "type": "FLOAT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "024",
+  "file": "cases/024_null_bare.sql",
+  "category": "null",
+  "tests": "type of a bare NULL column",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "n",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "025",
+  "file": "cases/025_null_is_distinct_from.sql",
+  "category": "null",
+  "tests": "IS DISTINCT FROM, IS TRUE, IS NOT FALSE",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "d",
+    "type": "BOOL"
+   },
+   {
+    "name": "t",
+    "type": "BOOL"
+   },
+   {
+    "name": "f",
+    "type": "BOOL"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "run_for_values": true
+ },
+ {
+  "id": "026",
+  "file": "cases/026_null_aggregate_empty.sql",
+  "category": "null",
+  "tests": "aggregates over zero rows",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "s",
+    "type": "INT64"
+   },
+   {
+    "name": "c",
+    "type": "INT64"
+   },
+   {
+    "name": "n",
+    "type": "INT64"
+   },
+   {
+    "name": "a",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "m",
+    "type": "TIMESTAMP"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "expected values: NULL, 0, 0, NULL, NULL",
+  "run_for_values": true
+ },
+ {
+  "id": "027",
+  "file": "cases/027_null_aggregate_skips_null.sql",
+  "category": "null",
+  "tests": "SUM/COUNT/AVG skip NULL inputs",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "s",
+    "type": "INT64"
+   },
+   {
+    "name": "c",
+    "type": "INT64"
+   },
+   {
+    "name": "n",
+    "type": "INT64"
+   },
+   {
+    "name": "a",
+    "type": "FLOAT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "with the sample rows: 1200, 2, 3, 600.0",
+  "run_for_values": true
+ },
+ {
+  "id": "028",
+  "file": "cases/028_null_comparison_filter.sql",
+  "category": "null",
+  "tests": "a NULL comparison drops the row; so does its negation",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "gt",
+    "type": "INT64"
+   },
+   {
+    "name": "not_gt",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "with the sample rows: 1, 1 (three rows in the table)",
+  "run_for_values": true
+ },
+ {
+  "id": "029",
+  "file": "cases/029_cast_basic.sql",
+  "category": "cast",
+  "tests": "explicit casts",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "s",
+    "type": "STRING"
+   },
+   {
+    "name": "i",
+    "type": "INT64"
+   },
+   {
+    "name": "n",
+    "type": "NUMERIC"
+   },
+   {
+    "name": "f",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "r",
+    "type": "INT64"
+   },
+   {
+    "name": "r2",
+    "type": "INT64"
+   },
+   {
+    "name": "r3",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "FLOAT64 to INT64 rounds half away from zero: 2, 3, -3",
+  "run_for_values": true
+ },
+ {
+  "id": "030",
+  "file": "cases/030_cast_safe_cast.sql",
+  "category": "cast",
+  "tests": "SAFE_CAST returns NULL instead of an error",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "INT64"
+   },
+   {
+    "name": "b",
+    "type": "DATE"
+   },
+   {
+    "name": "c",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "run_for_values": true
+ },
+ {
+  "id": "031",
+  "file": "cases/031_cast_invalid_value_runtime.sql",
+  "category": "cast",
+  "tests": "a cast that is well typed and fails on the value",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "analysis accepts; execution fails (Bad int64 value) with the sample rows",
+  "run_for_values": true
+ },
+ {
+  "id": "032",
+  "file": "cases/032_cast_invalid_literal.sql",
+  "category": "cast",
+  "tests": "a cast of a constant that cannot succeed",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "well typed; whether BigQuery reports it at analysis (constant folding) or at run time is what is observed",
+  "run_for_values": true
+ },
+ {
+  "id": "033",
+  "file": "cases/033_cast_disallowed_error.sql",
+  "category": "cast",
+  "tests": "BOOL to DATE is not a valid cast",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "034",
+  "file": "cases/034_coerce_arithmetic.sql",
+  "category": "coercion",
+  "tests": "INT64 / NUMERIC / FLOAT64 in arithmetic",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "NUMERIC"
+   },
+   {
+    "name": "b",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "c",
+    "type": null
+   },
+   {
+    "name": "d",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "e",
+    "type": "INT64"
+   },
+   {
+    "name": "g",
+    "type": "NUMERIC"
+   },
+   {
+    "name": "h",
+    "type": "NUMERIC"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "c (NUMERIC column + floating point literal) not predicted: literal coercion to NUMERIC or implicit coercion to FLOAT64",
+  "run_for_values": true
+ },
+ {
+  "id": "035",
+  "file": "cases/035_coerce_arithmetic_float_column.sql",
+  "category": "coercion",
+  "tests": "NUMERIC column with FLOAT64 column",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "b",
+    "type": "FLOAT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "036",
+  "file": "cases/036_coerce_comparison.sql",
+  "category": "coercion",
+  "tests": "comparison across numeric types",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "BOOL"
+   },
+   {
+    "name": "b",
+    "type": "BOOL"
+   },
+   {
+    "name": "c",
+    "type": "BOOL"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "037",
+  "file": "cases/037_coerce_string_literal_to_date.sql",
+  "category": "coercion",
+  "tests": "a STRING literal is coerced to DATE in a comparison",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "product_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "038",
+  "file": "cases/038_coerce_string_column_to_date_error.sql",
+  "category": "coercion",
+  "tests": "a STRING column is not coerced to DATE",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "039",
+  "file": "cases/039_coerce_int_string_compare_error.sql",
+  "category": "coercion",
+  "tests": "INT64 = STRING literal has no signature",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "040",
+  "file": "cases/040_coerce_timestamp_date_compare_error.sql",
+  "category": "coercion",
+  "tests": "TIMESTAMP compared with DATE",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "041",
+  "file": "cases/041_coerce_string_literal_to_timestamp.sql",
+  "category": "coercion",
+  "tests": "STRING literal coerced to TIMESTAMP",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "042",
+  "file": "cases/042_coerce_union_supertype.sql",
+  "category": "coercion",
+  "tests": "UNION ALL column supertypes",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "x",
+    "type": "NUMERIC"
+   },
+   {
+    "name": "y",
+    "type": "FLOAT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "043",
+  "file": "cases/043_coerce_union_incompatible_error.sql",
+  "category": "coercion",
+  "tests": "UNION ALL of INT64 and STRING",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "044",
+  "file": "cases/044_coerce_union_column_count_error.sql",
+  "category": "coercion",
+  "tests": "UNION ALL with different column counts",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "045",
+  "file": "cases/045_coerce_case_supertype.sql",
+  "category": "coercion",
+  "tests": "CASE / IF branch supertypes",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "NUMERIC"
+   },
+   {
+    "name": "b",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "c",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "046",
+  "file": "cases/046_coerce_case_incompatible_error.sql",
+  "category": "coercion",
+  "tests": "CASE branches INT64 and STRING",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "047",
+  "file": "cases/047_coerce_function_arguments.sql",
+  "category": "coercion",
+  "tests": "INT64 arguments of FLOAT64 functions",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "b",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "c",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "d",
+    "type": "INT64"
+   },
+   {
+    "name": "e",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "048",
+  "file": "cases/048_coerce_int64_overflow.sql",
+  "category": "coercion",
+  "tests": "INT64 overflow of constants",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "x",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "well typed; overflow error at analysis (constant folding) or at run time",
+  "run_for_values": true
+ },
+ {
+  "id": "049",
+  "file": "cases/049_coerce_int64_overflow_column.sql",
+  "category": "coercion",
+  "tests": "INT64 overflow at run time",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "x",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "analysis accepts; execution fails with the sample rows",
+  "run_for_values": true
+ },
+ {
+  "id": "050",
+  "file": "cases/050_coerce_concat_operator_error.sql",
+  "category": "coercion",
+  "tests": "|| does not coerce INT64 to STRING",
+  "expected": "semantic_error",
+  "run_for_values": true
+ },
+ {
+  "id": "051",
+  "file": "cases/051_coerce_string_plus_int_error.sql",
+  "category": "coercion",
+  "tests": "'a' + 1",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "052",
+  "file": "cases/052_coerce_division_by_zero.sql",
+  "category": "coercion",
+  "tests": "SAFE_DIVIDE and IEEE_DIVIDE by zero",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "b",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "c",
+    "type": "FLOAT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "run_for_values": true
+ },
+ {
+  "id": "053",
+  "file": "cases/053_case_searched.sql",
+  "category": "case",
+  "tests": "searched CASE without ELSE (NULL)",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "size",
+    "type": "STRING"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "run_for_values": true
+ },
+ {
+  "id": "054",
+  "file": "cases/054_case_simple_null.sql",
+  "category": "case",
+  "tests": "simple CASE: WHEN NULL never matches",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "x",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "the row with country NULL gives 0",
+  "run_for_values": true
+ },
+ {
+  "id": "055",
+  "file": "cases/055_case_condition_not_bool_error.sql",
+  "category": "case",
+  "tests": "WHEN condition must be BOOL",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "056",
+  "file": "cases/056_join_inner_on.sql",
+  "category": "join",
+  "tests": "INNER JOIN ... ON",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "country",
+    "type": "STRING"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "057",
+  "file": "cases/057_join_left.sql",
+  "category": "join",
+  "tests": "LEFT JOIN",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "run_for_values": true
+ },
+ {
+  "id": "058",
+  "file": "cases/058_join_full_using.sql",
+  "category": "join",
+  "tests": "FULL JOIN ... USING; the USING column is the coalesced one",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "amount_cents",
+    "type": "INT64"
+   },
+   {
+    "name": "event_type",
+    "type": "STRING"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "run_for_values": true
+ },
+ {
+  "id": "059",
+  "file": "cases/059_join_cross.sql",
+  "category": "join",
+  "tests": "CROSS JOIN",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "060",
+  "file": "cases/060_join_comma.sql",
+  "category": "join",
+  "tests": "comma join",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "061",
+  "file": "cases/061_join_using_select_star.sql",
+  "category": "join",
+  "tests": "SELECT * over USING: the key column appears once, first",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "amount_cents",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "062",
+  "file": "cases/062_join_implicit_table_alias.sql",
+  "category": "join",
+  "tests": "the last path component is the implicit alias",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "country",
+    "type": "STRING"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "063",
+  "file": "cases/063_join_ambiguous_column_error.sql",
+  "category": "join",
+  "tests": "unqualified column present on both sides",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "064",
+  "file": "cases/064_join_on_type_mismatch_error.sql",
+  "category": "join",
+  "tests": "ON compares INT64 with STRING",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "065",
+  "file": "cases/065_join_missing_condition_error.sql",
+  "category": "join",
+  "tests": "INNER JOIN without ON / USING",
+  "expected": "syntax_error",
+  "note": "expected to be reported as a syntax error"
+ },
+ {
+  "id": "066",
+  "file": "cases/066_join_using_unknown_column_error.sql",
+  "category": "join",
+  "tests": "USING column missing on one side",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "067",
+  "file": "cases/067_group_count_sum.sql",
+  "category": "aggregate",
+  "tests": "GROUP BY with COUNT(*) and SUM",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "n",
+    "type": "INT64"
+   },
+   {
+    "name": "total",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "NULL customer_id forms its own group",
+  "run_for_values": true
+ },
+ {
+  "id": "068",
+  "file": "cases/068_group_count_distinct.sql",
+  "category": "aggregate",
+  "tests": "COUNT(DISTINCT ...)",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "n",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "note": "NULL is not counted: 1",
+  "run_for_values": true
+ },
+ {
+  "id": "069",
+  "file": "cases/069_group_having.sql",
+  "category": "aggregate",
+  "tests": "HAVING",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "total",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "070",
+  "file": "cases/070_group_by_ordinal.sql",
+  "category": "aggregate",
+  "tests": "GROUP BY ordinal",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "d",
+    "type": "DATE"
+   },
+   {
+    "name": "n",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "071",
+  "file": "cases/071_group_by_alias.sql",
+  "category": "aggregate",
+  "tests": "GROUP BY a SELECT alias",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "d",
+    "type": "DATE"
+   },
+   {
+    "name": "n",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "072",
+  "file": "cases/072_group_by_all.sql",
+  "category": "aggregate",
+  "tests": "GROUP BY ALL",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "is_cancelled",
+    "type": "BOOL"
+   },
+   {
+    "name": "n",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "073",
+  "file": "cases/073_group_by_rollup.sql",
+  "category": "aggregate",
+  "tests": "GROUP BY ROLLUP",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "total",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "074",
+  "file": "cases/074_group_sum_numeric_avg.sql",
+  "category": "aggregate",
+  "tests": "result types of SUM / AVG per input type",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "NUMERIC"
+   },
+   {
+    "name": "b",
+    "type": "NUMERIC"
+   },
+   {
+    "name": "c",
+    "type": "FLOAT64"
+   },
+   {
+    "name": "d",
+    "type": "INT64"
+   },
+   {
+    "name": "e",
+    "type": "NUMERIC"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "075",
+  "file": "cases/075_group_misc_aggregates.sql",
+  "category": "aggregate",
+  "tests": "ARRAY_AGG / STRING_AGG / COUNTIF / ANY_VALUE / LOGICAL_OR",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "ids",
+    "type": "ARRAY<INT64>"
+   },
+   {
+    "name": "s",
+    "type": "STRING"
+   },
+   {
+    "name": "c",
+    "type": "INT64"
+   },
+   {
+    "name": "v",
+    "type": "INT64"
+   },
+   {
+    "name": "l",
+    "type": "BOOL"
+   },
+   {
+    "name": "ad",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "076",
+  "file": "cases/076_group_non_grouped_column_error.sql",
+  "category": "aggregate",
+  "tests": "a column that is neither grouped nor aggregated",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "077",
+  "file": "cases/077_group_aggregate_in_where_error.sql",
+  "category": "aggregate",
+  "tests": "aggregate function in WHERE",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "078",
+  "file": "cases/078_group_nested_aggregate_error.sql",
+  "category": "aggregate",
+  "tests": "aggregate of an aggregate",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "079",
+  "file": "cases/079_group_sum_string_error.sql",
+  "category": "aggregate",
+  "tests": "SUM over STRING",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "080",
+  "file": "cases/080_group_mixed_without_group_by_error.sql",
+  "category": "aggregate",
+  "tests": "aggregate and plain column without GROUP BY",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "081",
+  "file": "cases/081_cte_simple.sql",
+  "category": "cte",
+  "tests": "WITH",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "082",
+  "file": "cases/082_cte_chained.sql",
+  "category": "cte",
+  "tests": "a CTE that reads an earlier CTE",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "total",
+    "type": "INT64"
+   },
+   {
+    "name": "country",
+    "type": "STRING"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "083",
+  "file": "cases/083_cte_shadows_table_name.sql",
+  "category": "cte",
+  "tests": "a CTE named like a table: the unqualified name is the CTE",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "STRING"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "084",
+  "file": "cases/084_cte_inner_shadows_outer.sql",
+  "category": "cte",
+  "tests": "an inner WITH shadows an outer CTE of the same name",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a1",
+    "type": "INT64"
+   },
+   {
+    "name": "a2",
+    "type": "STRING"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "run_for_values": true
+ },
+ {
+  "id": "085",
+  "file": "cases/085_cte_recursive.sql",
+  "category": "cte",
+  "tests": "WITH RECURSIVE",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "i",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "086",
+  "file": "cases/086_cte_forward_reference_error.sql",
+  "category": "cte",
+  "tests": "a non-recursive CTE cannot read a later one",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "087",
+  "file": "cases/087_cte_duplicate_name_error.sql",
+  "category": "cte",
+  "tests": "two CTEs with the same name",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "088",
+  "file": "cases/088_subquery_scalar.sql",
+  "category": "subquery",
+  "tests": "scalar subquery",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "mx",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "089",
+  "file": "cases/089_subquery_in.sql",
+  "category": "subquery",
+  "tests": "IN (subquery)",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "event_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "090",
+  "file": "cases/090_subquery_exists_correlated.sql",
+  "category": "subquery",
+  "tests": "correlated EXISTS",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "091",
+  "file": "cases/091_subquery_correlated_scalar.sql",
+  "category": "subquery",
+  "tests": "correlated scalar subquery",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "n",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "092",
+  "file": "cases/092_subquery_array.sql",
+  "category": "subquery",
+  "tests": "ARRAY subquery",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "ids",
+    "type": "ARRAY<INT64>"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "093",
+  "file": "cases/093_subquery_derived_table.sql",
+  "category": "subquery",
+  "tests": "subquery in FROM",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "n",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "094",
+  "file": "cases/094_subquery_scalar_two_columns_error.sql",
+  "category": "subquery",
+  "tests": "a scalar subquery with two columns",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "095",
+  "file": "cases/095_subquery_in_type_mismatch_error.sql",
+  "category": "subquery",
+  "tests": "IN subquery of another type",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "096",
+  "file": "cases/096_subquery_correlated_inner_shadows.sql",
+  "category": "subquery",
+  "tests": "an inner column hides the outer one of the same name",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "097",
+  "file": "cases/097_window_row_number.sql",
+  "category": "window",
+  "tests": "ROW_NUMBER",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "rn",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "098",
+  "file": "cases/098_window_sum_frame.sql",
+  "category": "window",
+  "tests": "SUM OVER with a frame; LAG",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "running",
+    "type": "INT64"
+   },
+   {
+    "name": "prev",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "099",
+  "file": "cases/099_window_named.sql",
+  "category": "window",
+  "tests": "named WINDOW",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "r",
+    "type": "INT64"
+   },
+   {
+    "name": "s",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "100",
+  "file": "cases/100_window_qualify.sql",
+  "category": "window",
+  "tests": "QUALIFY",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "101",
+  "file": "cases/101_window_in_where_error.sql",
+  "category": "window",
+  "tests": "analytic function in WHERE",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "102",
+  "file": "cases/102_window_unknown_named_error.sql",
+  "category": "window",
+  "tests": "OVER an undefined window name",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "103",
+  "file": "cases/103_insert_values.sql",
+  "category": "insert",
+  "tests": "INSERT ... VALUES",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "104",
+  "file": "cases/104_insert_select.sql",
+  "category": "insert",
+  "tests": "INSERT ... SELECT",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "105",
+  "file": "cases/105_insert_without_column_list.sql",
+  "category": "insert",
+  "tests": "INSERT without column list",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "106",
+  "file": "cases/106_insert_literal_coercion.sql",
+  "category": "insert",
+  "tests": "STRING literal into a DATE column",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "107",
+  "file": "cases/107_insert_int_into_numeric.sql",
+  "category": "insert",
+  "tests": "INT64 expression into a NUMERIC column (implicit coercion)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "108",
+  "file": "cases/108_insert_column_count_error.sql",
+  "category": "insert",
+  "tests": "more values than columns",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "109",
+  "file": "cases/109_insert_type_mismatch_error.sql",
+  "category": "insert",
+  "tests": "STRING into an INT64 column",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "110",
+  "file": "cases/110_insert_float_into_int_error.sql",
+  "category": "insert",
+  "tests": "FLOAT64 column expression into an INT64 column (no narrowing)",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "111",
+  "file": "cases/111_insert_unknown_column_error.sql",
+  "category": "insert",
+  "tests": "unknown target column",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "112",
+  "file": "cases/112_insert_unknown_table_error.sql",
+  "category": "insert",
+  "tests": "unknown target table",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "113",
+  "file": "cases/113_update_where.sql",
+  "category": "dml",
+  "tests": "UPDATE",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "114",
+  "file": "cases/114_delete_where.sql",
+  "category": "dml",
+  "tests": "DELETE",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "115",
+  "file": "cases/115_delete_without_where_error.sql",
+  "category": "dml",
+  "tests": "DELETE without WHERE is rejected by BigQuery",
+  "expected": "syntax_error",
+  "note": "GoogleSQL for BigQuery requires WHERE; the kind of error is as BigQuery reports it"
+ },
+ {
+  "id": "116",
+  "file": "cases/116_merge_key_equality.sql",
+  "category": "merge",
+  "tests": "MERGE by key equality, update and insert (the form Dataform writes)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "117",
+  "file": "cases/117_merge_dbt_form.sql",
+  "category": "merge",
+  "tests": "MERGE as dbt-bigquery writes it (aliases DBT_INTERNAL_DEST / DBT_INTERNAL_SOURCE)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "118",
+  "file": "cases/118_merge_on_false.sql",
+  "category": "merge",
+  "tests": "MERGE ... ON FALSE (dbt insert_overwrite form): delete by predicate and insert",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "119",
+  "file": "cases/119_merge_not_matched_by_source.sql",
+  "category": "merge",
+  "tests": "WHEN NOT MATCHED BY SOURCE THEN DELETE; conditions on WHEN",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "120",
+  "file": "cases/120_merge_insert_row.sql",
+  "category": "merge",
+  "tests": "INSERT ROW",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "121",
+  "file": "cases/121_merge_update_type_error.sql",
+  "category": "merge",
+  "tests": "UPDATE SET with a STRING for an INT64 column",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "122",
+  "file": "cases/122_merge_unknown_source_column_error.sql",
+  "category": "merge",
+  "tests": "INSERT VALUES names a column the source does not have",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "123",
+  "file": "cases/123_merge_on_not_bool_error.sql",
+  "category": "merge",
+  "tests": "ON expression is not BOOL",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "124",
+  "file": "cases/124_bq_backtick_per_part.sql",
+  "category": "bigquery",
+  "tests": "each path part quoted separately (as dbt writes)",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "125",
+  "file": "cases/125_bq_dash_project_unquoted.sql",
+  "category": "bigquery",
+  "tests": "unquoted project id with a dash",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "126",
+  "file": "cases/126_bq_unnest_struct_field.sql",
+  "category": "bigquery",
+  "tests": "UNNEST with correlated comma join, WITH OFFSET, STRUCT field access",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "product_id",
+    "type": "INT64"
+   },
+   {
+    "name": "tag",
+    "type": "STRING"
+   },
+   {
+    "name": "off",
+    "type": "INT64"
+   },
+   {
+    "name": "w",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "127",
+  "file": "cases/127_bq_array_struct_literals.sql",
+  "category": "bigquery",
+  "tests": "ARRAY and STRUCT constructors, element access, element supertype",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "ARRAY<INT64>"
+   },
+   {
+    "name": "s",
+    "type": "STRUCT<x INT64, y STRING>"
+   },
+   {
+    "name": "t",
+    "type": "ARRAY<STRING>"
+   },
+   {
+    "name": "m",
+    "type": "ARRAY<FLOAT64>"
+   },
+   {
+    "name": "first",
+    "type": "INT64"
+   },
+   {
+    "name": "missing",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "128",
+  "file": "cases/128_bq_array_functions.sql",
+  "category": "bigquery",
+  "tests": "ARRAY_LENGTH, GENERATE_ARRAY, IN UNNEST",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "n",
+    "type": "INT64"
+   },
+   {
+    "name": "g",
+    "type": "ARRAY<INT64>"
+   },
+   {
+    "name": "has_new",
+    "type": "BOOL"
+   },
+   {
+    "name": "joined",
+    "type": "STRING"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "129",
+  "file": "cases/129_bq_select_star_except_replace.sql",
+  "category": "bigquery",
+  "tests": "SELECT * EXCEPT (...) REPLACE (...)",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "amount_cents",
+    "type": "INT64"
+   },
+   {
+    "name": "ordered_at",
+    "type": "TIMESTAMP"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "130",
+  "file": "cases/130_bq_select_star_except_unknown_error.sql",
+  "category": "bigquery",
+  "tests": "EXCEPT names a column that does not exist",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "131",
+  "file": "cases/131_bq_select_as_struct.sql",
+  "category": "bigquery",
+  "tests": "SELECT AS STRUCT in an ARRAY subquery; SELECT AS VALUE",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "items",
+    "type": "ARRAY<STRUCT<order_id INT64, amount_cents INT64>>"
+   },
+   {
+    "name": "ids",
+    "type": "ARRAY<STRUCT<id INT64>>"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "132",
+  "file": "cases/132_bq_pivot.sql",
+  "category": "bigquery",
+  "tests": "PIVOT",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "n_shipped",
+    "type": "INT64"
+   },
+   {
+    "name": "n_paid",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "133",
+  "file": "cases/133_bq_unpivot.sql",
+  "category": "bigquery",
+  "tests": "UNPIVOT",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "v",
+    "type": "INT64"
+   },
+   {
+    "name": "k",
+    "type": "STRING"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "134",
+  "file": "cases/134_bq_pipe_syntax.sql",
+  "category": "bigquery",
+  "tests": "pipe syntax",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "customer_id",
+    "type": "INT64"
+   },
+   {
+    "name": "total",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "135",
+  "file": "cases/135_bq_tablesample.sql",
+  "category": "bigquery",
+  "tests": "TABLESAMPLE",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "136",
+  "file": "cases/136_bq_partitiontime.sql",
+  "category": "bigquery",
+  "tests": "_PARTITIONTIME pseudo-column of an ingestion-time partitioned table",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "view_id",
+    "type": "INT64"
+   },
+   {
+    "name": "pt",
+    "type": "TIMESTAMP"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "137",
+  "file": "cases/137_bq_partitiontime_on_plain_table_error.sql",
+  "category": "bigquery",
+  "tests": "_PARTITIONTIME on a table without ingestion-time partitioning",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "138",
+  "file": "cases/138_bq_wildcard_table_suffix.sql",
+  "category": "bigquery",
+  "tests": "wildcard table and _TABLE_SUFFIX",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "event_id",
+    "type": "INT64"
+   },
+   {
+    "name": "sfx",
+    "type": "STRING"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "139",
+  "file": "cases/139_bq_for_system_time.sql",
+  "category": "bigquery",
+  "tests": "FOR SYSTEM_TIME AS OF",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "140",
+  "file": "cases/140_bq_query_parameters.sql",
+  "category": "bigquery",
+  "tests": "named query parameters",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs",
+  "parameters": [
+   {
+    "name": "cid",
+    "type": "INT64",
+    "value": "10"
+   },
+   {
+    "name": "since",
+    "type": "TIMESTAMP",
+    "value": "2026-01-01 00:00:00+00"
+   }
+  ]
+ },
+ {
+  "id": "141",
+  "file": "cases/141_bq_query_parameter_missing_error.sql",
+  "category": "bigquery",
+  "tests": "a parameter that is not supplied",
+  "expected": "semantic_error",
+  "note": "also executed: a dry run may not check that every parameter is supplied",
+  "run_for_values": true
+ },
+ {
+  "id": "142",
+  "file": "cases/142_bq_json_functions.sql",
+  "category": "bigquery",
+  "tests": "JSON type and functions",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "s",
+    "type": "STRING"
+   },
+   {
+    "name": "q",
+    "type": "JSON"
+   },
+   {
+    "name": "dot",
+    "type": "JSON"
+   },
+   {
+    "name": "pj",
+    "type": "JSON"
+   },
+   {
+    "name": "js",
+    "type": "STRING"
+   },
+   {
+    "name": "n",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "143",
+  "file": "cases/143_bq_safe_prefix.sql",
+  "category": "bigquery",
+  "tests": "SAFE. prefix",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "STRING"
+   },
+   {
+    "name": "b",
+    "type": "DATE"
+   },
+   {
+    "name": "c",
+    "type": "FLOAT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "144",
+  "file": "cases/144_bq_date_timestamp_functions.sql",
+  "category": "bigquery",
+  "tests": "date and timestamp functions",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "d",
+    "type": "DATE"
+   },
+   {
+    "name": "m",
+    "type": "DATE"
+   },
+   {
+    "name": "secs",
+    "type": "INT64"
+   },
+   {
+    "name": "y",
+    "type": "INT64"
+   },
+   {
+    "name": "da",
+    "type": "DATE"
+   },
+   {
+    "name": "fy",
+    "type": "STRING"
+   },
+   {
+    "name": "today",
+    "type": "DATE"
+   },
+   {
+    "name": "ts2",
+    "type": "TIMESTAMP"
+   },
+   {
+    "name": "dj",
+    "type": "DATE"
+   },
+   {
+    "name": "tt",
+    "type": "TIMESTAMP"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "145",
+  "file": "cases/145_bq_string_functions.sql",
+  "category": "bigquery",
+  "tests": "string functions",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "STRING"
+   },
+   {
+    "name": "b",
+    "type": "STRING"
+   },
+   {
+    "name": "c",
+    "type": "INT64"
+   },
+   {
+    "name": "d",
+    "type": "BOOL"
+   },
+   {
+    "name": "e",
+    "type": "ARRAY<STRING>"
+   },
+   {
+    "name": "f",
+    "type": "STRING"
+   },
+   {
+    "name": "g",
+    "type": "STRING"
+   },
+   {
+    "name": "h",
+    "type": "BOOL"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "146",
+  "file": "cases/146_bq_set_operations_mixed.sql",
+  "category": "bigquery",
+  "tests": "different set operators in one query without parentheses",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated",
+  "note": "not predicted: GoogleSQL may require parentheses when different set operators are mixed; observed"
+ },
+ {
+  "id": "147",
+  "file": "cases/147_bq_intersect_distinct.sql",
+  "category": "bigquery",
+  "tests": "INTERSECT DISTINCT",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "148",
+  "file": "cases/148_bq_union_without_all_error.sql",
+  "category": "bigquery",
+  "tests": "bare UNION (GoogleSQL requires ALL or DISTINCT)",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "149",
+  "file": "cases/149_bq_except_without_distinct_error.sql",
+  "category": "bigquery",
+  "tests": "bare EXCEPT",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "150",
+  "file": "cases/150_bq_script_declare_begin.sql",
+  "category": "bigquery",
+  "tests": "scripting: DECLARE, SET, BEGIN ... END, IF, EXECUTE IMMEDIATE",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated",
+  "note": "a script; a dry run of a script gives no result schema"
+ },
+ {
+  "id": "151",
+  "file": "cases/151_bq_create_table_partition_options.sql",
+  "category": "bigquery",
+  "tests": "CREATE TABLE ... PARTITION BY ... CLUSTER BY ... OPTIONS ... AS SELECT",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "152",
+  "file": "cases/152_bq_create_table_columns.sql",
+  "category": "bigquery",
+  "tests": "CREATE TABLE with a column list and types",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "153",
+  "file": "cases/153_bq_create_view.sql",
+  "category": "bigquery",
+  "tests": "CREATE OR REPLACE VIEW",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "154",
+  "file": "cases/154_bq_create_table_as_select_type_error.sql",
+  "category": "bigquery",
+  "tests": "CREATE TABLE with declared column types that the query does not match",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "155",
+  "file": "cases/155_udf_persistent_call.sql",
+  "category": "udf",
+  "tests": "call of a persistent SQL UDF",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "order_id",
+    "type": "INT64"
+   },
+   {
+    "name": "units",
+    "type": "NUMERIC"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "156",
+  "file": "cases/156_udf_persistent_wrong_type_error.sql",
+  "category": "udf",
+  "tests": "persistent UDF called with a STRING",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "157",
+  "file": "cases/157_udf_persistent_unknown_error.sql",
+  "category": "udf",
+  "tests": "unknown persistent function",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "158",
+  "file": "cases/158_udf_temp_sql.sql",
+  "category": "udf",
+  "tests": "CREATE TEMP FUNCTION (SQL) and its use",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "y",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "159",
+  "file": "cases/159_udf_temp_sql_inferred_return.sql",
+  "category": "udf",
+  "tests": "temp SQL UDF without RETURNS: the type is inferred from the body",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "y",
+    "type": "FLOAT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "160",
+  "file": "cases/160_udf_temp_js.sql",
+  "category": "udf",
+  "tests": "JavaScript UDF",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "n",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "161",
+  "file": "cases/161_udf_temp_any_type.sql",
+  "category": "udf",
+  "tests": "templated argument (ANY TYPE)",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "INT64"
+   },
+   {
+    "name": "b",
+    "type": "FLOAT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "162",
+  "file": "cases/162_syntax_keyword_typo.sql",
+  "category": "syntax_error",
+  "tests": "misspelled keyword",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "163",
+  "file": "cases/163_syntax_missing_from_item.sql",
+  "category": "syntax_error",
+  "tests": "FROM without a table",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "164",
+  "file": "cases/164_syntax_unbalanced_paren.sql",
+  "category": "syntax_error",
+  "tests": "unbalanced parenthesis",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "165",
+  "file": "cases/165_syntax_reserved_alias.sql",
+  "category": "syntax_error",
+  "tests": "reserved keyword as alias",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "166",
+  "file": "cases/166_syntax_unterminated_string.sql",
+  "category": "syntax_error",
+  "tests": "unterminated string literal",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "167",
+  "file": "cases/167_syntax_double_where.sql",
+  "category": "syntax_error",
+  "tests": "two WHERE clauses",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "168",
+  "file": "cases/168_syntax_limit_without_count.sql",
+  "category": "syntax_error",
+  "tests": "LIMIT without a number",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "169",
+  "file": "cases/169_syntax_double_equals.sql",
+  "category": "syntax_error",
+  "tests": "== is not an operator",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "170",
+  "file": "cases/170_syntax_postgres_cast.sql",
+  "category": "syntax_error",
+  "tests": ":: cast of another dialect",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "171",
+  "file": "cases/171_syntax_ilike.sql",
+  "category": "syntax_error",
+  "tests": "ILIKE of another dialect",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "172",
+  "file": "cases/172_syntax_select_top.sql",
+  "category": "syntax_error",
+  "tests": "SELECT TOP of another dialect",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "173",
+  "file": "cases/173_syntax_limit_comma.sql",
+  "category": "syntax_error",
+  "tests": "LIMIT a, b of another dialect",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "174",
+  "file": "cases/174_syntax_group_by_before_where.sql",
+  "category": "syntax_error",
+  "tests": "clauses in the wrong order",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "175",
+  "file": "cases/175_syntax_missing_select_list.sql",
+  "category": "syntax_error",
+  "tests": "empty select list",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "176",
+  "file": "cases/176_syntax_legacy_bracket_table.sql",
+  "category": "syntax_error",
+  "tests": "[bracket] table of legacy SQL",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "177",
+  "file": "cases/177_syntax_two_statements_no_separator.sql",
+  "category": "syntax_error",
+  "tests": "two statements without a semicolon",
+  "expected": "syntax_error"
+ },
+ {
+  "id": "178",
+  "file": "cases/178_syntax_hash_comment_ok.sql",
+  "category": "syntax_error",
+  "tests": "control case: # line comment is valid GoogleSQL and must be accepted",
+  "expected": "accept",
+  "expected_columns": [
+   {
+    "name": "a",
+    "type": "INT64"
+   }
+  ],
+  "expected_columns_source": "expected from docs"
+ },
+ {
+  "id": "179",
+  "file": "cases/179_name_unknown_column_error.sql",
+  "category": "semantic_error",
+  "tests": "unknown column",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "180",
+  "file": "cases/180_name_unknown_table_error.sql",
+  "category": "semantic_error",
+  "tests": "unknown table in an existing dataset",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "181",
+  "file": "cases/181_name_unqualified_table_error.sql",
+  "category": "semantic_error",
+  "tests": "an unqualified table name without default dataset",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "182",
+  "file": "cases/182_name_unknown_table_alias_error.sql",
+  "category": "semantic_error",
+  "tests": "unknown table alias as qualifier",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "183",
+  "file": "cases/183_name_unknown_function_error.sql",
+  "category": "semantic_error",
+  "tests": "unknown function",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "184",
+  "file": "cases/184_name_unknown_struct_field_error.sql",
+  "category": "semantic_error",
+  "tests": "unknown STRUCT field",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "185",
+  "file": "cases/185_name_order_by_unknown_error.sql",
+  "category": "semantic_error",
+  "tests": "ORDER BY an unknown name",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "186",
+  "file": "cases/186_name_table_name_after_alias_error.sql",
+  "category": "semantic_error",
+  "tests": "the table name is not visible once an alias is given",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "187",
+  "file": "cases/187_type_wrong_argument_type_error.sql",
+  "category": "semantic_error",
+  "tests": "LENGTH of INT64",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "188",
+  "file": "cases/188_type_wrong_argument_count_error.sql",
+  "category": "semantic_error",
+  "tests": "SUBSTR without arguments",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "189",
+  "file": "cases/189_type_not_on_int_error.sql",
+  "category": "semantic_error",
+  "tests": "NOT applied to INT64",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "190",
+  "file": "cases/190_type_bool_arithmetic_error.sql",
+  "category": "semantic_error",
+  "tests": "BOOL + INT64",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "191",
+  "file": "cases/191_type_date_add_wrong_type_error.sql",
+  "category": "semantic_error",
+  "tests": "DATE_ADD on an INT64 column",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "192",
+  "file": "cases/192_type_unnest_non_array_error.sql",
+  "category": "semantic_error",
+  "tests": "UNNEST of a non-array",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "193",
+  "file": "cases/193_type_array_of_mixed_error.sql",
+  "category": "semantic_error",
+  "tests": "ARRAY literal with INT64 and STRING",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "194",
+  "file": "cases/194_type_compare_struct_lt_error.sql",
+  "category": "semantic_error",
+  "tests": "< on STRUCT values",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "195",
+  "file": "cases/195_type_group_by_array_error.sql",
+  "category": "semantic_error",
+  "tests": "GROUP BY an ARRAY column",
+  "expected": "semantic_error",
+  "run_for_values": true
+ },
+ {
+  "id": "196",
+  "file": "cases/196_type_in_list_mismatch_error.sql",
+  "category": "semantic_error",
+  "tests": "IN list of another type",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "197",
+  "file": "cases/197_type_between_mismatch_error.sql",
+  "category": "semantic_error",
+  "tests": "BETWEEN with STRING bounds on INT64",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "198",
+  "file": "cases/198_type_having_non_bool_error.sql",
+  "category": "semantic_error",
+  "tests": "HAVING with an INT64 expression",
+  "expected": "semantic_error"
+ },
+ {
+  "id": "199",
+  "file": "cases/199_type_limit_non_integer_error.sql",
+  "category": "semantic_error",
+  "tests": "LIMIT with a STRING",
+  "expected": "semantic_error",
+  "note": "may be reported as a syntax error"
+ },
+ {
+  "id": "200",
+  "file": "cases/200_fx_dataform_customer_revenue_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.customer_revenue (table, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "201",
+  "file": "cases/201_fx_dataform_daily_revenue_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.daily_revenue (table, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "202",
+  "file": "cases/202_fx_dataform_daily_revenue_mv_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.daily_revenue_mv (view, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "203",
+  "file": "cases/203_fx_dataform_disabled_table_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.disabled_table (table, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "204",
+  "file": "cases/204_fx_dataform_event_type_counts_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.event_type_counts (table, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "205",
+  "file": "cases/205_fx_dataform_events_incremental_ops_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.events_incremental_ops (incremental, query)",
+  "expected": "semantic_error",
+  "note": "reads the script variable `watermark` that a pre-operation declares; as a statement of its own the name is unknown"
+ },
+ {
+  "id": "206",
+  "file": "cases/206_fx_dataform_events_insert_overwrite_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.events_insert_overwrite (incremental, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "207",
+  "file": "cases/207_fx_dataform_events_insert_overwrite_incremental.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.events_insert_overwrite (incremental, incrementalQuery)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "208",
+  "file": "cases/208_fx_dataform_events_merge_predicates_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.events_merge_predicates (incremental, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "209",
+  "file": "cases/209_fx_dataform_events_partitioned_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.events_partitioned (incremental, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "210",
+  "file": "cases/210_fx_dataform_events_partitioned_incremental.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.events_partitioned (incremental, incrementalQuery)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "211",
+  "file": "cases/211_fx_dataform_events_protected_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.events_protected (incremental, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "212",
+  "file": "cases/212_fx_dataform_events_protected_incremental.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.events_protected (incremental, incrementalQuery)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "213",
+  "file": "cases/213_fx_dataform_js_defined_table_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.js_defined_table (table, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "214",
+  "file": "cases/214_fx_dataform_order_ids_seen_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.order_ids_seen (incremental, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "215",
+  "file": "cases/215_fx_dataform_order_ids_seen_incremental.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.order_ids_seen (incremental, incrementalQuery)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "216",
+  "file": "cases/216_fx_dataform_orders_current_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.orders_current (incremental, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "217",
+  "file": "cases/217_fx_dataform_orders_current_incremental.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.orders_current (incremental, incrementalQuery)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "218",
+  "file": "cases/218_fx_dataform_orders_with_ops_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.orders_with_ops (table, query)",
+  "expected": "semantic_error",
+  "note": "reads the script variable `cutoff` that a pre-operation declares; as a statement of its own the name is unknown"
+ },
+ {
+  "id": "219",
+  "file": "cases/219_fx_dataform_shipped_events_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.shipped_events (incremental, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "220",
+  "file": "cases/220_fx_dataform_shipped_events_incremental.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.shipped_events (incremental, incrementalQuery)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "221",
+  "file": "cases/221_fx_dataform_valid_orders_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: mart.valid_orders (table, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "222",
+  "file": "cases/222_fx_dataform_order_events_log_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: staging.order_events_log (incremental, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "223",
+  "file": "cases/223_fx_dataform_order_events_log_incremental.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: staging.order_events_log (incremental, incrementalQuery)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "224",
+  "file": "cases/224_fx_dataform_stg_customers_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: staging.stg_customers (view, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "225",
+  "file": "cases/225_fx_dataform_stg_orders_create.sql",
+  "category": "fixture_dataform",
+  "tests": "compiled SQL of the Dataform fixture: staging.stg_orders (view, query)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "226",
+  "file": "cases/226_fx_dbt_order_events_log_create.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/staging/order_events_log.sql (creation compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "227",
+  "file": "cases/227_fx_dbt_stg_customers_create.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/staging/stg_customers.sql (creation compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "228",
+  "file": "cases/228_fx_dbt_stg_orders_create.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/staging/stg_orders.sql (creation compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "229",
+  "file": "cases/229_fx_dbt_customer_revenue_create.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/mart/customer_revenue.sql (creation compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "230",
+  "file": "cases/230_fx_dbt_daily_revenue_create.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/mart/daily_revenue.sql (creation compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "231",
+  "file": "cases/231_fx_dbt_event_type_counts_create.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/mart/event_type_counts.sql (creation compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "232",
+  "file": "cases/232_fx_dbt_orders_current_create.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/mart/orders_current.sql (creation compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "233",
+  "file": "cases/233_fx_dbt_valid_orders_create.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/mart/valid_orders.sql (creation compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "234",
+  "file": "cases/234_fx_dbt_order_ids_seen_create.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/branch_deps/order_ids_seen.sql (creation compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "235",
+  "file": "cases/235_fx_dbt_shipped_events_create.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/branch_deps/shipped_events.sql (creation compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "236",
+  "file": "cases/236_fx_dbt_order_events_log_incremental.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/staging/order_events_log.sql (incremental compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "237",
+  "file": "cases/237_fx_dbt_orders_current_incremental.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/mart/orders_current.sql (incremental compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "238",
+  "file": "cases/238_fx_dbt_order_ids_seen_incremental.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/branch_deps/order_ids_seen.sql (incremental compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ },
+ {
+  "id": "239",
+  "file": "cases/239_fx_dbt_shipped_events_incremental.sql",
+  "category": "fixture_dbt",
+  "tests": "compiled SQL of the dbt fixture: models/branch_deps/shipped_events.sql (incremental compile)",
+  "expected": "accept",
+  "expected_columns": null,
+  "expected_columns_source": "not stated"
+ }
+]

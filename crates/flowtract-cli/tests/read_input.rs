@@ -39,7 +39,7 @@ fn is_hex_digest(t: &str) -> bool {
 fn real_artifacts_are_described_as_they_are_on_disk() {
     let file = real("dataform/compile.json");
     let doc = document(&["--framework", "dataform", "--compiled", &file, "--framework", "x"]);
-    assert_eq!(s(&doc, "schema"), "flowtract-read-input/1");
+    assert_eq!(s(&doc, "schema"), "flowtract-read-input/2");
     assert_eq!(s(&doc, "operation"), "read");
     // options as typed: order and repetition kept, names without the dashes
     let typed: Vec<Vec<&str>> = doc.get("options").unwrap().arr().iter().map(|p| p.arr().iter().map(|x| x.str().unwrap()).collect()).collect();
@@ -53,7 +53,7 @@ fn real_artifacts_are_described_as_they_are_on_disk() {
     assert_eq!((s(&files[0], "name"), s(&files[0], "error")), ("", ""));
     assert_eq!(n(&files[0], "bytes"), fs::metadata(&file).unwrap().len());
     assert!(is_hex_digest(s(&files[0], "sha256")));
-    assert!(matches!(files[0].get("json"), Some(Value::Obj(_))));
+    assert!(matches!(files[0].get("json").and_then(|v| v.get("o")), Some(Value::Arr(_))));
 
     let (creation, incremental) = (real("dbt/creation"), real("dbt/incremental"));
     let doc = document(&["--compiled-incremental", &incremental, "--compiled", &creation]);
@@ -66,7 +66,7 @@ fn real_artifacts_are_described_as_they_are_on_disk() {
         for f in files {
             assert_eq!(n(f, "bytes"), fs::metadata(Path::new(dir).join(s(f, "name"))).unwrap().len());
             assert!(is_hex_digest(s(f, "sha256")) && s(f, "error").is_empty());
-            assert!(matches!(f.get("json"), Some(Value::Obj(_))));
+            assert!(matches!(f.get("json").and_then(|v| v.get("o")), Some(Value::Arr(_))));
         }
         let texts = a.get("texts").unwrap().arr();
         let paths: Vec<&str> = texts.iter().map(|t| s(t, "path")).collect();
@@ -92,7 +92,7 @@ fn what_cannot_be_read_is_described_and_never_guessed() {
     fs::write(dir.join("twice.json"), br#"{"nodes":{"a":1,"a":2}}"#).unwrap();
     fs::write(dir.join("latin1.json"), b"{\"a\":\"\xe9\"}").unwrap();
     fs::write(dir.join("trailing.json"), b"{} {}").unwrap();
-    fs::write(dir.join("good.json"), b"{\"a\":1.50}").unwrap();
+    fs::write(dir.join("good.json"), b"{\"b\":[1.50,{}],\"a\":null}").unwrap();
     fs::write(dir.join("ignored.txt"), b"x").unwrap();
     fs::write(dir.join("other/ignored.json"), b"{}").unwrap();
     fs::write(dir.join("compiled/a/bad.sql"), b"SELECT '\xff'").unwrap();
@@ -106,7 +106,8 @@ fn what_cannot_be_read_is_described_and_never_guessed() {
 
     let files = arts[0].get("files").unwrap().arr();
     assert_eq!(files.iter().map(|f| s(f, "name")).collect::<Vec<_>>(), vec!["good.json", "latin1.json", "trailing.json", "twice.json"]);
-    assert_eq!(files[0].get("json").unwrap().text(), r#"{"a":1.50}"#);
+    // the value in the order-keeping form: the members of an object as the file wrote them
+    assert_eq!(files[0].get("json").unwrap().text(), r#"{"o":[["b",{"a":[1.50,{"o":[]}]}],["a",null]]}"#);
     for (f, reason) in files[1..].iter().zip(["not UTF-8", "after the value", "occurs twice"]) {
         assert!(f.get("json").is_none() && s(f, "error").contains(reason), "{}", f.text());
         assert!(is_hex_digest(s(f, "sha256")) && n(f, "bytes") > 0);

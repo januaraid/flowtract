@@ -1,0 +1,7 @@
+version: 2
+sources:
+  - name: src
+    database: "{{ env_var('FLOWTRACT_BQ_PROJECT') }}"
+    schema: "{{ env_var('PROBE_SOURCE_DATASET', 'probe_source') }}"
+    tables:
+      - name: x17fr_src     # k INT64, v STRING

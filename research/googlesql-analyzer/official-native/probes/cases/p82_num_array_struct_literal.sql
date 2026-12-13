@@ -1,0 +1,1 @@
+SELECT [1, 2.5, NUMERIC '3'] AS a, STRUCT(1 AS x, 'a' AS y) AS s, ARRAY<FLOAT64>[1, 2] AS f

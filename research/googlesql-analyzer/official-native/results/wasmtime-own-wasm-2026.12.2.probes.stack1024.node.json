@@ -1,0 +1,12 @@
+{
+ "label": "own12_probes 2026.12.2 own module, max wasm stack 1024 KiB: module under Node (A) vs module under wasmtime (B)",
+ "summary": {
+  "requests": 148,
+  "both_proto_identical": 101,
+  "both_proto_different": 0,
+  "both_error_identical": 47,
+  "both_error_different": 0,
+  "verdict_different": 0
+ },
+ "differences": []
+}

@@ -233,6 +233,24 @@ inductive Opt where
   ことを確かめる）。Dataform では指定できない（一つの成果物が両方のクエリを持つ）。
   例: `--compiled-incremental target-incremental`。 -/
   | compiledIncremental
+  /-- dbt only: the directory `dbt compile --full-refresh` wrote, from which the queries of
+  the explicit full refresh are read. dbt renders a model once more under the full-refresh
+  flag, so the query of an explicit full refresh can differ from the one of the first
+  creation and from the incremental one. Needed for every incremental model whose full
+  refresh the project allows; without it such a model is a node outside the supported
+  range. That the directory was compiled with the flag is checked from what the artifacts
+  record (`run_results.json`, `args.full_refresh`). Not an option for Dataform, which
+  rebuilds with the creation query of the one artifact.
+
+  意味: dbt だけのオプション。`dbt compile --full-refresh` が書いたディレクトリを指定し、そこから
+  明示的な全件更新のクエリを読む。dbt は全件更新の指定のもとでモデルをもう一度展開するので、
+  明示的な全件更新のクエリは、初回の作成のクエリとも増分クエリとも違うことがある。全件更新が
+  許されている増分更新のモデルには、これが要る（無ければ、そのモデルは対応範囲外のノードになる）。
+  このディレクトリが全件更新の指定のもとでコンパイルされたことは、成果物が記録している範囲で
+  確かめる（`run_results.json` の `args.full_refresh`）。Dataform では指定できない（全件更新は、
+  一つの成果物の作成のクエリを使う）。
+  例: `--compiled-full-refresh target-full-refresh`。 -/
+  | compiledFullRefresh
   /-- Directory of the Lean specification; the project itself if absent. -/
   | requirements
   | target
@@ -270,7 +288,8 @@ inductive Opt where
   deriving DecidableEq, Repr
 
 def Opt.all : List Opt :=
-  [.framework, .dialect, .engine, .project, .compiled, .compiledIncremental, .requirements,
+  [.framework, .dialect, .engine, .project, .compiled, .compiledIncremental,
+   .compiledFullRefresh, .requirements,
    .target, .task,
    .artifact, .format, .baseline, .results, .catalogs, .out, .overwrite, .timeLimit,
    .memoryLimit]
@@ -288,6 +307,7 @@ def Opt.name : Opt → String
   | .project => "project"
   | .compiled => "compiled"
   | .compiledIncremental => "compiled-incremental"
+  | .compiledFullRefresh => "compiled-full-refresh"
   | .requirements => "requirements"
   | .target => "target"
   | .task => "task"
@@ -338,7 +358,7 @@ def Operation.optional : Operation → List Opt
     axisOpts ++ [.project, .target, .requirements, .artifact, .format]
   | .check => axisOpts ++ [.project, .target, .requirements, .format] ++ limitOpts
   | .verify => [.requirements, .format, .out, .overwrite] ++ limitOpts
-  | .read => [.compiledIncremental, .target, .format] ++ limitOpts
+  | .read => [.compiledIncremental, .compiledFullRefresh, .target, .format] ++ limitOpts
   | .docs => [.project, .framework, .baseline, .results, .overwrite] ++ limitOpts
   | .docsSite => [.overwrite]
 
@@ -892,7 +912,12 @@ theorem resolveTarget_unique (g : Dependency.Graph) (name x : String) :
   | nil => simp
   | cons a t => cases t <;> simp
 
-/-! ## The three axes: framework, SQL dialect, execution engine -/
+/-! ## The three axes: framework, SQL dialect, execution engine
+
+The SQL parser is a fourth, independent axis of the design (owner decision 2026-12-13,
+seventh directive). It is not an option of the command line: no parser is adopted yet,
+and no mechanism for exchanging one is built before it is needed. The same parser is to
+be used on every operating system (`Flowtract.TrustBoundary`, REQ-48). -/
 
 /-- 意味: 処理の種類を決める三つの軸の組合せ。パイプラインの枠組み、SQL の方言、実行エンジンの
 名前からなる。三つは別々の軸で、呼び出しが明示して与える。

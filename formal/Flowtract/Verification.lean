@@ -463,10 +463,11 @@ the graph alone; this check ties the two together. The query that creates the ta
 a declared dependency. The node has an incremental part exactly if its kind is
 incremental; the incremental query reads a declared dependency, or the node's own table —
 its state before the run — and then only if the graph records that reference in the
-incremental query; a merge has at least one key. A node whose compiled definition does
+incremental query; a merge has at least one key; a full-refresh query of its own reads a
+declared dependency, like the creation query. A node whose compiled definition does
 not resolve passes here and is reported by `closureStatus`.
 
-意味: 依存グラフ g のノード n について、解決して得たノードの定義が依存グラフと合っているかを計算する。作成のクエリが読むテーブルが宣言された依存先の一つであること。増分実行のための宣言があるのは種別が incremental のときで、かつそのときに限ること。増分クエリが読むテーブルは、宣言された依存先の一つか、自分自身（更新前の状態）であり、自分自身を読むのは、依存グラフが増分クエリの中の自分自身への参照を記録しているときに限ること。方式が「キーによる更新と追加」ならキーが 1 つ以上あること。グラフに無いノードは false。定義が解決できないノードはここでは true とし、解決できないことは `closureStatus` が扱う。
+意味: 依存グラフ g のノード n について、解決して得たノードの定義が依存グラフと合っているかを計算する。作成のクエリが読むテーブルが宣言された依存先の一つであること。増分実行のための宣言があるのは種別が incremental のときで、かつそのときに限ること。増分クエリが読むテーブルは、宣言された依存先の一つか、自分自身（更新前の状態）であり、自分自身を読むのは、依存グラフが増分クエリの中の自分自身への参照を記録しているときに限ること。方式が「キーによる更新と追加」ならキーが 1 つ以上あること。全件更新のクエリを別に持つなら、それが読むテーブルも、作成のクエリと同じく、宣言された依存先の一つであること（自分自身は読めない）。グラフに無いノードは false。定義が解決できないノードはここでは true とし、解決できないことは `closureStatus` が扱う。
 
 例: `mart.sales` の依存先が `stg.orders` だけなのに、解決したクエリが `hidden.t` を読むなら false。種別が table なのに増分クエリがあれば false。キーの無い「キーによる更新と追加」は false。 -/
 def readsDeclared (g : Dependency.Graph) (resolve : Digest → Option (NodeProgram Query))
@@ -480,9 +481,12 @@ def readsDeclared (g : Dependency.Graph) (resolve : Digest → Option (NodeProgr
       | none => nd.kind != .incremental
       | some inc =>
         nd.kind == .incremental && inc.method != .mergeByKey [] &&
-        if inc.query.source = n then
+        (if inc.query.source = n then
           (nd.incrementalRefs.getD []).any fun r => g.resolve r == some n
-        else nd.declaredDeps.contains inc.query.source
+        else nd.declaredDeps.contains inc.query.source) &&
+        match inc.refresh with
+        | none => true
+        | some r => nd.declaredDeps.contains r.source
     | none => true
   | none => false
 
@@ -2332,7 +2336,9 @@ theorem mapM_some_mem {α β : Type} (f : α → Option β) :
 種別は増分更新ではない。(3) 増分実行のための宣言があるノードの種別は増分更新であり、方式が
 キーの無い「キーによる更新と追加」ではなく、増分クエリが読むテーブルは、そのノード自身（依存
 グラフが増分クエリの中の自分自身への参照を記録している）か、宣言された依存先（ソースであるか、
-より前にあるノード）である。依存グラフに現れないテーブルを読むクエリや、宣言されていない上流を
+より前にあるノード）である。全件更新のクエリを別に持つなら、それが読むテーブルも、作成のクエリと
+同じ条件を満たす（宣言された依存先で、自分自身ではなく、ソースかより前のノード）。依存グラフに
+現れないテーブルを読むクエリや、宣言されていない上流を
 読むクエリを持つ実装の検証は成立しない。何が「ソース」として宣言されているかは、コンパイル
 成果物から読み取ったとおりに扱う。
 
@@ -2345,7 +2351,8 @@ theorem mapM_some_mem {α β : Type} (f : α → Option β) :
 * `np` — その一覧の中のノード 1 つ（ノード名とノードの定義の組）。例: ノード sales_daily と、stg_orders を読むクエリを持つ定義
 * `node` — 依存グラフの中でその名前を持つノード。例: 依存先が stg_orders であるノード sales_daily
 * `inc` — そのノードの増分実行のための宣言（あるとき）。例: 増分クエリが stg_orders と自分自身を読む、方式「追加」の宣言
-* `x` — 増分クエリの中の参照で、そのノード自身を指すもの。例: sales_daily -/
+* `x` — 増分クエリの中の参照で、そのノード自身を指すもの。例: sales_daily
+* `q` — そのノードが別に持つ全件更新のクエリ（あるとき）。例: stg_orders を読むクエリ -/
 theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (h : g r = true) :
     ∃ gr ns, c.graph r.impl.compiledArtifact = some gr ∧
@@ -2363,7 +2370,12 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
             (inc.query.source ∈ node.declaredDeps ∧
               (inc.query.source ∈ gr.sources ∨
                 (inc.query.source ∈ r.closureOrder ∧
-                  r.closureOrder.idxOf inc.query.source < r.closureOrder.idxOf np.1)))) := by
+                  r.closureOrder.idxOf inc.query.source < r.closureOrder.idxOf np.1)))) ∧
+          ∀ q, inc.refresh = some q →
+            q.source ∈ node.declaredDeps ∧ q.source ≠ np.1 ∧
+              (q.source ∈ gr.sources ∨
+                (q.source ∈ r.closureOrder ∧
+                  r.closureOrder.idxOf q.source < r.closureOrder.idxOf np.1)) := by
   obtain ⟨gr, _, hgr, _, hck, hid, _, _, _, _, _, hreads⟩ := (hg r h).version
   obtain ⟨ns, _, _, hns, _, _, _⟩ :=
     (closureStatus_supported_iff c r.impl.version).1 (hg r h).support
@@ -2395,13 +2407,18 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
     · have hsome' : P.incremental = some inc := hsome
       rw [hsome'] at hinc
       simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at hinc
-      obtain ⟨⟨hk, hmeth⟩, hsrc⟩ := hinc
-      refine ⟨hk, hmeth, ?_⟩
-      by_cases hs : inc.query.source = n
-      · simp only [hs, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hsrc
-        exact Or.inl ⟨hs, hsrc⟩
-      · simp only [hs, ↓reduceIte, List.contains_iff_mem] at hsrc
-        exact Or.inr ⟨hsrc, (hdeps _ hsrc).1⟩
+      obtain ⟨⟨⟨hk, hmeth⟩, hsrc⟩, hrefresh⟩ := hinc
+      refine ⟨hk, hmeth, ?_, fun q hq => ?_⟩
+      · by_cases hs : inc.query.source = n
+        · simp only [hs, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hsrc
+          exact Or.inl ⟨hs, hsrc⟩
+        · simp only [hs, ↓reduceIte, List.contains_iff_mem] at hsrc
+          exact Or.inr ⟨hsrc, (hdeps _ hsrc).1⟩
+      · have hq' : inc.refresh = some q := hq
+        simp only [hq', List.contains_iff_mem] at hrefresh
+        refine ⟨hrefresh, fun he => hself ?_, (hdeps _ hrefresh).1⟩
+        have he' : q.source = n := he
+        exact he' ▸ hrefresh
 
 /-- **生成される証明目標の入力についての条件は、明示された前提だけであり、更新前の状態にも
 それ以外の条件は付かない。** 事後条件の命題について、生成された証明目標が成り立つことは、次と

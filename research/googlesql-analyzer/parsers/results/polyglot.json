@@ -1,0 +1,9033 @@
+[
+ {
+  "id": "001",
+  "file": "cases/001_select_columns.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "002",
+  "file": "cases/002_select_star.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "country",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "is_test",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "003",
+  "file": "cases/003_select_literals_no_from.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "i",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "f",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 4
+    },
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 5
+    },
+    {
+     "kind": "named",
+     "name": "t",
+     "ordinal": 6
+    },
+    {
+     "kind": "named",
+     "name": "y",
+     "ordinal": 7
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "004",
+  "file": "cases/004_select_distinct.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "005",
+  "file": "cases/005_select_trailing_comma.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "006",
+  "file": "cases/006_select_double_quoted_string.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "007",
+  "file": "cases/007_where_not_and.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "008",
+  "file": "cases/008_where_like_between_in.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "009",
+  "file": "cases/009_where_non_bool_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E211",
+     "severity": "error",
+     "message": "WHERE expects a boolean predicate, found integer"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "010",
+  "file": "cases/010_where_ne_operators.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "011",
+  "file": "cases/011_alias_expression.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "plus_one",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "twice",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "012",
+  "file": "cases/012_alias_anonymous.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "_col_0",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "013",
+  "file": "cases/013_alias_in_where_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E201",
+     "severity": "error",
+     "message": "Unknown column 'a' in table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "014",
+  "file": "cases/014_alias_duplicate_output_names.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "015",
+  "file": "cases/015_alias_order_by_limit.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "016",
+  "file": "cases/016_alias_table_duplicate_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "017",
+  "file": "cases/017_null_is_null.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "018",
+  "file": "cases/018_null_literal_equals.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "019",
+  "file": "cases/019_null_three_valued_logic.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "eq",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "o",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "a2",
+     "ordinal": 4
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "020",
+  "file": "cases/020_null_in_list.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "021",
+  "file": "cases/021_null_not_in_subquery.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "022",
+  "file": "cases/022_null_coalesce_ifnull_nullif.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "023",
+  "file": "cases/023_null_coalesce_supertype.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "024",
+  "file": "cases/024_null_bare.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "025",
+  "file": "cases/025_null_is_distinct_from.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "t",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "f",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "026",
+  "file": "cases/026_null_aggregate_empty.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "m",
+     "ordinal": 4
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "027",
+  "file": "cases/027_null_aggregate_skips_null.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "028",
+  "file": "cases/028_null_comparison_filter.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "gt",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "not_gt",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "029",
+  "file": "cases/029_cast_basic.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "i",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "f",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "r",
+     "ordinal": 4
+    },
+    {
+     "kind": "named",
+     "name": "r2",
+     "ordinal": 5
+    },
+    {
+     "kind": "named",
+     "name": "r3",
+     "ordinal": 6
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "030",
+  "file": "cases/030_cast_safe_cast.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "031",
+  "file": "cases/031_cast_invalid_value_runtime.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "032",
+  "file": "cases/032_cast_invalid_literal.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "033",
+  "file": "cases/033_cast_disallowed_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "034",
+  "file": "cases/034_coerce_arithmetic.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_items'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "e",
+     "ordinal": 4
+    },
+    {
+     "kind": "named",
+     "name": "g",
+     "ordinal": 5
+    },
+    {
+     "kind": "named",
+     "name": "h",
+     "ordinal": 6
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "035",
+  "file": "cases/035_coerce_arithmetic_float_column.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "036",
+  "file": "cases/036_coerce_comparison.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_items'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "037",
+  "file": "cases/037_coerce_string_literal_to_date.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E217",
+     "severity": "error",
+     "message": "Incompatible comparison between date and string"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "product_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "038",
+  "file": "cases/038_coerce_string_column_to_date_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E217",
+     "severity": "error",
+     "message": "Incompatible comparison between date and string"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "product_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "039",
+  "file": "cases/039_coerce_int_string_compare_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E217",
+     "severity": "error",
+     "message": "Incompatible comparison between integer and string"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "040",
+  "file": "cases/040_coerce_timestamp_date_compare_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "041",
+  "file": "cases/041_coerce_string_literal_to_timestamp.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E217",
+     "severity": "error",
+     "message": "Incompatible comparison between timestamp and string"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "042",
+  "file": "cases/042_coerce_union_supertype.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_items'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "y",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "043",
+  "file": "cases/043_coerce_union_incompatible_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E215",
+     "severity": "error",
+     "message": "UNION column 1 has incompatible types: integer vs string"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "044",
+  "file": "cases/044_coerce_union_column_count_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    },
+    {
+     "code": "E216",
+     "severity": "error",
+     "message": "UNION operands return different column counts: left 2, right 1"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E216",
+     "severity": "error",
+     "message": "UNION operands return different column counts: left 2, right 1"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "045",
+  "file": "cases/045_coerce_case_supertype.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_items'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "046",
+  "file": "cases/046_coerce_case_incompatible_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_items'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "047",
+  "file": "cases/047_coerce_function_arguments.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "e",
+     "ordinal": 4
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "048",
+  "file": "cases/048_coerce_int64_overflow.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "049",
+  "file": "cases/049_coerce_int64_overflow_column.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "050",
+  "file": "cases/050_coerce_concat_operator_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "051",
+  "file": "cases/051_coerce_string_plus_int_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E212",
+     "severity": "error",
+     "message": "Arithmetic operation expects numeric-compatible operands, found string and integer"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E212",
+     "severity": "error",
+     "message": "Arithmetic operation expects numeric-compatible operands, found string and integer"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "052",
+  "file": "cases/052_coerce_division_by_zero.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "053",
+  "file": "cases/053_case_searched.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "size",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "054",
+  "file": "cases/054_case_simple_null.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "055",
+  "file": "cases/055_case_condition_not_bool_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "056",
+  "file": "cases/056_join_inner_on.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "country",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "057",
+  "file": "cases/057_join_left.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "058",
+  "file": "cases/058_join_full_using.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "event_type",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "059",
+  "file": "cases/059_join_cross.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "060",
+  "file": "cases/060_join_comma.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "061",
+  "file": "cases/061_join_using_select_star.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.valid_orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.order_ids_seen'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "062",
+  "file": "cases/062_join_implicit_table_alias.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    },
+    {
+     "code": "E222",
+     "severity": "error",
+     "message": "Unknown table or alias 'orders' referenced by column 'order_id'"
+    },
+    {
+     "code": "E222",
+     "severity": "error",
+     "message": "Unknown table or alias 'customers' referenced by column 'country'"
+    },
+    {
+     "code": "E222",
+     "severity": "error",
+     "message": "Unknown table or alias 'orders' referenced by column 'customer_id'"
+    },
+    {
+     "code": "E222",
+     "severity": "error",
+     "message": "Unknown table or alias 'customers' referenced by column 'customer_id'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "country",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "063",
+  "file": "cases/063_join_ambiguous_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "064",
+  "file": "cases/064_join_on_type_mismatch_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E217",
+     "severity": "error",
+     "message": "Incompatible comparison between integer and string"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "065",
+  "file": "cases/065_join_missing_condition_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "066",
+  "file": "cases/066_join_using_unknown_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "067",
+  "file": "cases/067_group_count_sum.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "total",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "068",
+  "file": "cases/068_group_count_distinct.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "069",
+  "file": "cases/069_group_having.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "total",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "070",
+  "file": "cases/070_group_by_ordinal.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "071",
+  "file": "cases/071_group_by_alias.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "072",
+  "file": "cases/072_group_by_all.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "is_cancelled",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "073",
+  "file": "cases/073_group_by_rollup.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E230",
+     "severity": "error",
+     "message": "Column must be grouped or used in an aggregate function"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E230",
+     "severity": "error",
+     "message": "Column must be grouped or used in an aggregate function"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "total",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "074",
+  "file": "cases/074_group_sum_numeric_avg.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_items'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "e",
+     "ordinal": 4
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "075",
+  "file": "cases/075_group_misc_aggregates.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "ids",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "v",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "l",
+     "ordinal": 4
+    },
+    {
+     "kind": "named",
+     "name": "ad",
+     "ordinal": 5
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "076",
+  "file": "cases/076_group_non_grouped_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E230",
+     "severity": "error",
+     "message": "Column must be grouped or used in an aggregate function"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E230",
+     "severity": "error",
+     "message": "Column must be grouped or used in an aggregate function"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "077",
+  "file": "cases/077_group_aggregate_in_where_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E231",
+     "severity": "error",
+     "message": "Aggregate function is not allowed in this clause or inside another aggregate"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E231",
+     "severity": "error",
+     "message": "Aggregate function is not allowed in this clause or inside another aggregate"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "078",
+  "file": "cases/078_group_nested_aggregate_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E231",
+     "severity": "error",
+     "message": "Aggregate function is not allowed in this clause or inside another aggregate"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E231",
+     "severity": "error",
+     "message": "Aggregate function is not allowed in this clause or inside another aggregate"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "079",
+  "file": "cases/079_group_sum_string_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "080",
+  "file": "cases/080_group_mixed_without_group_by_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E230",
+     "severity": "error",
+     "message": "Column must be grouped or used in an aggregate function"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E230",
+     "severity": "error",
+     "message": "Column must be grouped or used in an aggregate function"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "081",
+  "file": "cases/081_cte_simple.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "082",
+  "file": "cases/082_cte_chained.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "total",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "country",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "083",
+  "file": "cases/083_cte_shadows_table_name.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "084",
+  "file": "cases/084_cte_inner_shadows_outer.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a1",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "a2",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "085",
+  "file": "cases/085_cte_recursive.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "i",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "086",
+  "file": "cases/086_cte_forward_reference_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'b'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'b'"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "087",
+  "file": "cases/087_cte_duplicate_name_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "088",
+  "file": "cases/088_subquery_scalar.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "mx",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "089",
+  "file": "cases/089_subquery_in.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.valid_orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "090",
+  "file": "cases/090_subquery_exists_correlated.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "091",
+  "file": "cases/091_subquery_correlated_scalar.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "092",
+  "file": "cases/092_subquery_array.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "ids",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "093",
+  "file": "cases/093_subquery_derived_table.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "094",
+  "file": "cases/094_subquery_scalar_two_columns_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "095",
+  "file": "cases/095_subquery_in_type_mismatch_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "096",
+  "file": "cases/096_subquery_correlated_inner_shadows.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "097",
+  "file": "cases/097_window_row_number.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "rn",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "098",
+  "file": "cases/098_window_sum_frame.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "running",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "prev",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "099",
+  "file": "cases/099_window_named.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "r",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "100",
+  "file": "cases/100_window_qualify.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "101",
+  "file": "cases/101_window_in_where_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E232",
+     "severity": "error",
+     "message": "Window function is not allowed in this clause or inside another aggregate/window function"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E232",
+     "severity": "error",
+     "message": "Window function is not allowed in this clause or inside another aggregate/window function"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "102",
+  "file": "cases/102_window_unknown_named_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "103",
+  "file": "cases/103_insert_values.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.order_ids_seen'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "104",
+  "file": "cases/104_insert_select.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.shipped_events'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "105",
+  "file": "cases/105_insert_without_column_list.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.order_ids_seen'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "106",
+  "file": "cases/106_insert_literal_coercion.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.daily_revenue'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E214",
+     "severity": "error",
+     "message": "INSERT assignment type mismatch for '\"flowtract-fixture\".\"mart\".\"daily_revenue\".order_date': expected date, found string"
+    }
+   ]
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "107",
+  "file": "cases/107_insert_int_into_numeric.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_items'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "_col_1",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "_col_2",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "108",
+  "file": "cases/108_insert_column_count_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.order_ids_seen'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E214",
+     "severity": "error",
+     "message": "INSERT row 1 has 2 values but target has 1 columns"
+    }
+   ]
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "109",
+  "file": "cases/109_insert_type_mismatch_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.order_ids_seen'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E214",
+     "severity": "error",
+     "message": "INSERT assignment type mismatch for '\"flowtract-fixture\".\"mart\".\"order_ids_seen\".order_id': expected integer, found string"
+    }
+   ]
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "110",
+  "file": "cases/110_insert_float_into_int_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.order_ids_seen'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "weight_kg",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "111",
+  "file": "cases/111_insert_unknown_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.order_ids_seen'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E201",
+     "severity": "error",
+     "message": "Unknown column 'nope' in table 'order_ids_seen'"
+    }
+   ]
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "112",
+  "file": "cases/112_insert_unknown_table_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.no_such_table'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.no_such_table'"
+    }
+   ]
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "113",
+  "file": "cases/113_update_where.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.orders_current'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "114",
+  "file": "cases/114_delete_where.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.orders_current'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "115",
+  "file": "cases/115_delete_without_where_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.orders_current'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "116",
+  "file": "cases/116_merge_key_equality.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.orders_current'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "117",
+  "file": "cases/117_merge_dbt_form.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.orders_current'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "118",
+  "file": "cases/118_merge_on_false.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.shipped_events'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "119",
+  "file": "cases/119_merge_not_matched_by_source.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.orders_current'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "120",
+  "file": "cases/120_merge_insert_row.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.order_ids_seen'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "121",
+  "file": "cases/121_merge_update_type_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.orders_current'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "122",
+  "file": "cases/122_merge_unknown_source_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.order_ids_seen'"
+    },
+    {
+     "code": "E201",
+     "severity": "error",
+     "message": "Unknown column 'order_id' in table 's'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E201",
+     "severity": "error",
+     "message": "Unknown column 'order_id' in table 's'"
+    }
+   ]
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "123",
+  "file": "cases/123_merge_on_not_bool_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.order_ids_seen'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E211",
+     "severity": "error",
+     "message": "MERGE ON expects a boolean predicate, found integer"
+    }
+   ]
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "124",
+  "file": "cases/124_bq_backtick_per_part.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "125",
+  "file": "cases/125_bq_dash_project_unquoted.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "126",
+  "file": "cases/126_bq_unnest_struct_field.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "product_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "tag",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "off",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "w",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "127",
+  "file": "cases/127_bq_array_struct_literals.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "t",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "m",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "first",
+     "ordinal": 4
+    },
+    {
+     "kind": "named",
+     "name": "missing",
+     "ordinal": 5
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "128",
+  "file": "cases/128_bq_array_functions.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "g",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "has_new",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "joined",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "129",
+  "file": "cases/129_bq_select_star_except_replace.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "ordered_at",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "130",
+  "file": "cases/130_bq_select_star_except_unknown_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "is_cancelled",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "ordered_at",
+     "ordinal": 4
+    },
+    {
+     "kind": "named",
+     "name": "updated_at",
+     "ordinal": 5
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "131",
+  "file": "cases/131_bq_select_as_struct.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "items",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "ids",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "132",
+  "file": "cases/132_bq_pivot.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "shipped_n",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "paid_n",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "133",
+  "file": "cases/133_bq_unpivot.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": [
+    {
+     "code": "W001",
+     "severity": "warning",
+     "message": "SELECT * is discouraged; specify columns explicitly for better performance and maintainability"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "k",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "v",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "134",
+  "file": "cases/134_bq_pipe_syntax.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 1, column 39: Invalid expression / Unexpected token"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 43: Invalid expression / Unexpected token"
+ },
+ {
+  "id": "135",
+  "file": "cases/135_bq_tablesample.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "136",
+  "file": "cases/136_bq_partitiontime.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.page_views'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E201",
+     "severity": "error",
+     "message": "Unknown column '_partitiontime' in table 'flowtract-fixture.raw.page_views'"
+    },
+    {
+     "code": "E201",
+     "severity": "error",
+     "message": "Unknown column '_partitiontime' in table 'flowtract-fixture.raw.page_views'"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "view_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "pt",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "137",
+  "file": "cases/137_bq_partitiontime_on_plain_table_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E201",
+     "severity": "error",
+     "message": "Unknown column '_partitiontime' in table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "pt",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "138",
+  "file": "cases/138_bq_wildcard_table_suffix.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.events_*'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.events_*'"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "sfx",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "139",
+  "file": "cases/139_bq_for_system_time.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 1, column 94: Invalid expression / Unexpected token"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 98: Invalid expression / Unexpected token"
+ },
+ {
+  "id": "140",
+  "file": "cases/140_bq_query_parameters.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "141",
+  "file": "cases/141_bq_query_parameter_missing_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "142",
+  "file": "cases/142_bq_json_functions.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "q",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "dot",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "pj",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "js",
+     "ordinal": 4
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 5
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "143",
+  "file": "cases/143_bq_safe_prefix.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "144",
+  "file": "cases/144_bq_date_timestamp_functions.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "m",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "secs",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "y",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "da",
+     "ordinal": 4
+    },
+    {
+     "kind": "named",
+     "name": "fy",
+     "ordinal": 5
+    },
+    {
+     "kind": "named",
+     "name": "today",
+     "ordinal": 6
+    },
+    {
+     "kind": "named",
+     "name": "ts2",
+     "ordinal": 7
+    },
+    {
+     "kind": "named",
+     "name": "dj",
+     "ordinal": 8
+    },
+    {
+     "kind": "named",
+     "name": "tt",
+     "ordinal": 9
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "145",
+  "file": "cases/145_bq_string_functions.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "b",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "c",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "d",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "e",
+     "ordinal": 4
+    },
+    {
+     "kind": "named",
+     "name": "f",
+     "ordinal": 5
+    },
+    {
+     "kind": "named",
+     "name": "g",
+     "ordinal": 6
+    },
+    {
+     "kind": "named",
+     "name": "h",
+     "ordinal": 7
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "146",
+  "file": "cases/146_bq_set_operations_mixed.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.valid_orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "147",
+  "file": "cases/147_bq_intersect_distinct.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "148",
+  "file": "cases/148_bq_union_without_all_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "149",
+  "file": "cases/149_bq_except_without_distinct_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "150",
+  "file": "cases/150_bq_script_declare_begin.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 5, column 104: Invalid expression / Unexpected token"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 5, column 108: Invalid expression / Unexpected token"
+ },
+ {
+  "id": "151",
+  "file": "cases/151_bq_create_table_partition_options.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "152",
+  "file": "cases/152_bq_create_table_columns.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "TranspileError: Invalid input: output_columns requires a SELECT or set-operation query"
+ },
+ {
+  "id": "153",
+  "file": "cases/153_bq_create_view.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "154",
+  "file": "cases/154_bq_create_table_as_select_type_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "155",
+  "file": "cases/155_udf_persistent_call.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 61: Invalid expression / Unexpected token"
+ },
+ {
+  "id": "156",
+  "file": "cases/156_udf_persistent_wrong_type_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 51: Invalid expression / Unexpected token"
+ },
+ {
+  "id": "157",
+  "file": "cases/157_udf_persistent_unknown_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 47: Invalid expression / Unexpected token"
+ },
+ {
+  "id": "158",
+  "file": "cases/158_udf_temp_sql.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 2
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "ParseError: Expected 1 statement, found 2"
+ },
+ {
+  "id": "159",
+  "file": "cases/159_udf_temp_sql_inferred_return.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 2
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "ParseError: Expected 1 statement, found 2"
+ },
+ {
+  "id": "160",
+  "file": "cases/160_udf_temp_js.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 2
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "ParseError: Expected 1 statement, found 2"
+ },
+ {
+  "id": "161",
+  "file": "cases/161_udf_temp_any_type.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 2
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns_error": "ParseError: Expected 1 statement, found 2"
+ },
+ {
+  "id": "162",
+  "file": "cases/162_syntax_keyword_typo.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 1, column 20: Invalid expression / Unexpected token"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 20: Invalid expression / Unexpected token"
+ },
+ {
+  "id": "163",
+  "file": "cases/163_syntax_missing_from_item.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 1, column 21: Expected table name or subquery, got From"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Expected table name or subquery, got From"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Expected table name or subquery, got From"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 21: Expected table name or subquery, got From"
+ },
+ {
+  "id": "164",
+  "file": "cases/164_syntax_unbalanced_paren.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 1, column 30: Expected RParen, got From ('FROM') near [amount_cents + 1 FROM flowtract-fixture.raw.orders]"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Expected RParen, got From ('FROM') near [amount_cents + 1 FROM flowtract-fixture.raw.orders]"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Expected RParen, got From ('FROM') near [amount_cents + 1 FROM flowtract-fixture.raw]"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 30: Expected RParen, got From ('FROM') near [amount_cents + 1 FROM flowtract-fixture.raw]"
+ },
+ {
+  "id": "165",
+  "file": "cases/165_syntax_reserved_alias.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "select",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "166",
+  "file": "cases/166_syntax_unterminated_string.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Tokenization error at line 2, column 1: Unterminated string"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E002",
+     "severity": "error",
+     "message": "Unterminated string"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E002",
+     "severity": "error",
+     "message": "Unterminated string"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Tokenization error at line 2, column 1: Unterminated string"
+ },
+ {
+  "id": "167",
+  "file": "cases/167_syntax_double_where.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 1, column 69: Invalid expression / Unexpected token"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 73: Invalid expression / Unexpected token"
+ },
+ {
+  "id": "168",
+  "file": "cases/168_syntax_limit_without_count.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 1, column 58: Unexpected token: Limit"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Unexpected token: Limit"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Unexpected token: Limit"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 62: Unexpected token: Limit"
+ },
+ {
+  "id": "169",
+  "file": "cases/169_syntax_double_equals.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "170",
+  "file": "cases/170_syntax_postgres_cast.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "s",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "171",
+  "file": "cases/171_syntax_ilike.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "172",
+  "file": "cases/172_syntax_select_top.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "173",
+  "file": "cases/173_syntax_limit_comma.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "W004",
+     "severity": "warning",
+     "message": "LIMIT without ORDER BY produces non-deterministic results"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": [
+    {
+     "code": "W004",
+     "severity": "warning",
+     "message": "LIMIT without ORDER BY produces non-deterministic results"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "174",
+  "file": "cases/174_syntax_group_by_before_where.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 1, column 82: Invalid expression / Unexpected token"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 86: Invalid expression / Unexpected token"
+ },
+ {
+  "id": "175",
+  "file": "cases/175_syntax_missing_select_list.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "176",
+  "file": "cases/176_syntax_legacy_bracket_table.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 1, column 23: Expected table name or subquery, got LBracket"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Expected table name or subquery, got LBracket"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Expected table name or subquery, got LBracket"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 23: Expected table name or subquery, got LBracket"
+ },
+ {
+  "id": "177",
+  "file": "cases/177_syntax_two_statements_no_separator.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 1, column 21: Invalid expression / Unexpected token"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Invalid expression / Unexpected token"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 21: Invalid expression / Unexpected token"
+ },
+ {
+  "id": "178",
+  "file": "cases/178_syntax_hash_comment_ok.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "a",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "179",
+  "file": "cases/179_name_unknown_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E201",
+     "severity": "error",
+     "message": "Unknown column 'no_such_column' in table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "no_such_column",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "180",
+  "file": "cases/180_name_unknown_table_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.no_such_table'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.no_such_table'"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "181",
+  "file": "cases/181_name_unqualified_table_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "182",
+  "file": "cases/182_name_unknown_table_alias_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E222",
+     "severity": "error",
+     "message": "Unknown table or alias 'x' referenced by column 'order_id'"
+    }
+   ]
+  },
+  "output_columns_error": "TranspileError: Internal error: Lineage qualification failed with schema: Unknown table: x"
+ },
+ {
+  "id": "183",
+  "file": "cases/183_name_unknown_function_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "184",
+  "file": "cases/184_name_unknown_struct_field_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "z",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "185",
+  "file": "cases/185_name_order_by_unknown_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E201",
+     "severity": "error",
+     "message": "Unknown column 'nope' in table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "186",
+  "file": "cases/186_name_table_name_after_alias_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E222",
+     "severity": "error",
+     "message": "Unknown table or alias 'orders' referenced by column 'order_id'"
+    }
+   ]
+  },
+  "output_columns_error": "TranspileError: Internal error: Lineage qualification failed with schema: Unknown table: orders"
+ },
+ {
+  "id": "187",
+  "file": "cases/187_type_wrong_argument_type_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E213",
+     "severity": "error",
+     "message": "Function 'length' argument 1 expects a string or binary argument, found integer"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "188",
+  "file": "cases/188_type_wrong_argument_count_error.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "ParseError: Parse error at line 1, column 16: Unexpected token: RParen"
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Unexpected token: RParen"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E003",
+     "severity": "error",
+     "message": "Unexpected token: RParen"
+    }
+   ]
+  },
+  "output_columns_error": "ParseError: Parse error at line 1, column 16: Unexpected token: RParen"
+ },
+ {
+  "id": "189",
+  "file": "cases/189_type_not_on_int_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E211",
+     "severity": "error",
+     "message": "NOT expects boolean, found integer"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "190",
+  "file": "cases/190_type_bool_arithmetic_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E212",
+     "severity": "error",
+     "message": "Arithmetic operation expects numeric-compatible operands, found boolean and integer"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "191",
+  "file": "cases/191_type_date_add_wrong_type_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "192",
+  "file": "cases/192_type_unnest_non_array_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "193",
+  "file": "cases/193_type_array_of_mixed_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "194",
+  "file": "cases/194_type_compare_struct_lt_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "x",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "195",
+  "file": "cases/195_type_group_by_array_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.products'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "tags",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "n",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "196",
+  "file": "cases/196_type_in_list_mismatch_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E217",
+     "severity": "error",
+     "message": "IN item type string is incompatible with integer"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "197",
+  "file": "cases/197_type_between_mismatch_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E217",
+     "severity": "error",
+     "message": "BETWEEN bounds are incompatible with integer (found string and string)"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "198",
+  "file": "cases/198_type_having_non_bool_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E211",
+     "severity": "error",
+     "message": "HAVING expects a boolean predicate, found integer"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E211",
+     "severity": "error",
+     "message": "HAVING expects a boolean predicate, found integer"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "199",
+  "file": "cases/199_type_limit_non_integer_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "W004",
+     "severity": "warning",
+     "message": "LIMIT without ORDER BY produces non-deterministic results"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": [
+    {
+     "code": "W004",
+     "severity": "warning",
+     "message": "LIMIT without ORDER BY produces non-deterministic results"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "200",
+  "file": "cases/200_fx_dataform_customer_revenue_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.staging.stg_customers'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.valid_orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "country",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "revenue_cents",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "201",
+  "file": "cases/201_fx_dataform_daily_revenue_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.staging.stg_orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_date",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "revenue_cents",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "order_count",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "202",
+  "file": "cases/202_fx_dataform_daily_revenue_mv_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.valid_orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.staging.stg_orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_date",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "revenue_cents",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "203",
+  "file": "cases/203_fx_dataform_disabled_table_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "204",
+  "file": "cases/204_fx_dataform_event_type_counts_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.staging.order_events_log'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_type",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "event_count",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "205",
+  "file": "cases/205_fx_dataform_events_incremental_ops_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E201",
+     "severity": "error",
+     "message": "Unknown column 'watermark' in table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "206",
+  "file": "cases/206_fx_dataform_events_insert_overwrite_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "207",
+  "file": "cases/207_fx_dataform_events_insert_overwrite_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "208",
+  "file": "cases/208_fx_dataform_events_merge_predicates_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "209",
+  "file": "cases/209_fx_dataform_events_partitioned_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "event_type",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "210",
+  "file": "cases/210_fx_dataform_events_partitioned_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "event_type",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "211",
+  "file": "cases/211_fx_dataform_events_protected_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "212",
+  "file": "cases/212_fx_dataform_events_protected_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.events_protected'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "213",
+  "file": "cases/213_fx_dataform_js_defined_table_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.staging.stg_customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "214",
+  "file": "cases/214_fx_dataform_order_ids_seen_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.staging.stg_orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "215",
+  "file": "cases/215_fx_dataform_order_ids_seen_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.order_ids_seen'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "216",
+  "file": "cases/216_fx_dataform_orders_current_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "is_cancelled",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "updated_at",
+     "ordinal": 4
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "217",
+  "file": "cases/217_fx_dataform_orders_current_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.orders_current'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "is_cancelled",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "updated_at",
+     "ordinal": 4
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "218",
+  "file": "cases/218_fx_dataform_orders_with_ops_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E201",
+     "severity": "error",
+     "message": "Unknown column 'cutoff' in table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "219",
+  "file": "cases/219_fx_dataform_shipped_events_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "220",
+  "file": "cases/220_fx_dataform_shipped_events_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.valid_orders'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.mart.shipped_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "221",
+  "file": "cases/221_fx_dataform_valid_orders_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "222",
+  "file": "cases/222_fx_dataform_order_events_log_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "event_type",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "223",
+  "file": "cases/223_fx_dataform_order_events_log_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.order_events'"
+    },
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.staging.order_events_log'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "event_type",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "224",
+  "file": "cases/224_fx_dataform_stg_customers_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.customers'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "country",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "225",
+  "file": "cases/225_fx_dataform_stg_orders_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "reject",
+   "diagnostics": [
+    {
+     "code": "E200",
+     "severity": "error",
+     "message": "Unknown table 'flowtract-fixture.raw.orders'"
+    }
+   ]
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "order_date",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "updated_at",
+     "ordinal": 4
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "226",
+  "file": "cases/226_fx_dbt_order_events_log_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "event_type",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "227",
+  "file": "cases/227_fx_dbt_stg_customers_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "country",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "228",
+  "file": "cases/228_fx_dbt_stg_orders_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "order_date",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "updated_at",
+     "ordinal": 4
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "229",
+  "file": "cases/229_fx_dbt_customer_revenue_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "country",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "revenue_cents",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "230",
+  "file": "cases/230_fx_dbt_daily_revenue_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_date",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "revenue_cents",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "order_count",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "231",
+  "file": "cases/231_fx_dbt_event_type_counts_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_type",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "event_count",
+     "ordinal": 1
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "232",
+  "file": "cases/232_fx_dbt_orders_current_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "is_cancelled",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "updated_at",
+     "ordinal": 4
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "233",
+  "file": "cases/233_fx_dbt_valid_orders_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "234",
+  "file": "cases/234_fx_dbt_order_ids_seen_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "235",
+  "file": "cases/235_fx_dbt_shipped_events_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "236",
+  "file": "cases/236_fx_dbt_order_events_log_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "event_type",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 3
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "237",
+  "file": "cases/237_fx_dbt_orders_current_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "customer_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "amount_cents",
+     "ordinal": 2
+    },
+    {
+     "kind": "named",
+     "name": "is_cancelled",
+     "ordinal": 3
+    },
+    {
+     "kind": "named",
+     "name": "updated_at",
+     "ordinal": 4
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "238",
+  "file": "cases/238_fx_dbt_order_ids_seen_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 0
+    }
+   ],
+   "ordinalComplete": true
+  }
+ },
+ {
+  "id": "239",
+  "file": "cases/239_fx_dbt_shipped_events_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": 1
+  },
+  "validate": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "validate_requoted": {
+   "verdict": "accept",
+   "diagnostics": []
+  },
+  "output_columns": {
+   "columns": [
+    {
+     "kind": "named",
+     "name": "event_id",
+     "ordinal": 0
+    },
+    {
+     "kind": "named",
+     "name": "order_id",
+     "ordinal": 1
+    },
+    {
+     "kind": "named",
+     "name": "occurred_at",
+     "ordinal": 2
+    }
+   ],
+   "ordinalComplete": true
+  }
+ }
+]

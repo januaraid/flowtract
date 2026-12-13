@@ -1,0 +1,412 @@
+{
+ "label": "tz_own_tokyo: bridge_native 2026.12.2 (A) vs WebAssembly module (B)",
+ "summary": {
+  "requests": 57,
+  "both_proto_identical": 0,
+  "both_proto_different": 0,
+  "both_error_identical": 0,
+  "both_error_different": 0,
+  "verdict_different": 57
+ },
+ "differences": [
+  {
+   "case": "t01_nest_cast_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t02_nest_cast_date",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t03_nest_cast_datetime",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t04_nest_cast_time",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t05_nest_safe_cast_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t06_nest_cast_date_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t07_nest_cast_string_bytes",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t08_nest_cast_string_date_safe",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t09_nest_plain_cast_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t10_nest_plain_cast_date",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t11_nest_safe_outer_plain_inner",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t12_op_is_null",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t13_op_coalesce_unix_seconds",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t14_op_if_is_null",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t15_op_case_is_null",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t16_op_ifnull",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t17_op_extract_date",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t18_op_string_function",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t19_op_format_timestamp",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t20_fn_safe_timestamp_one_arg",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t21_fn_safe_timestamp_zone_arg",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t22_fn_safe_parse_timestamp_zone_arg",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t23_fn_safe_parse_timestamp_zone_in_text",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t24_fn_safe_date_zone_arg",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t25_fn_safe_cast_format",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t26_range_safe_cast",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t27_range_cast",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t28_range_safe_cast_then_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t29_array_of_safe_cast",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t30_struct_of_safe_cast",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t31_array_safe_cast_elements",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t32_array_cast_elements",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t33_array_typed_constructor",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t34_struct_safe_cast_fields",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t35_struct_typed_constructor",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t36_array_safe_cast_then_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t37_pos_where_compare",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t38_pos_where_is_null",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t39_pos_where_nested_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t40_pos_join_on",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t41_pos_insert_values_safe_cast",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t42_pos_insert_values_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t43_pos_insert_values_nested_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t44_pos_update_set",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t45_pos_merge_condition",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t46_pos_merge_condition_nested_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t47_pos_limit_free_group_by",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t48_other_safe_cast_datetime",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t49_other_safe_cast_date",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t50_other_safe_cast_time",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t51_ctl_offset_nested_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t52_ctl_no_zone_nested_date",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t53_ctl_utc_name_nested_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t54_ctl_bad_int_nested_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t55_ctl_bad_timestamp_nested_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t56_ctl_unknown_zone_nested_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  },
+  {
+   "case": "t57_ctl_default_zone_literal_to_string",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid time zone: Asia/Tokyo"
+  }
+ ]
+}

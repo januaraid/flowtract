@@ -19,10 +19,12 @@ Run directly, without an obligation:
   is exactly the set of nodes reachable from the target
   (`Dependency.checkClosure_reachable`) and that every query of the resolved definition of
   every node of the closure (the creation query and, for an incremental node, the
-  incremental query) reads a declared dependency of that node — the incremental query may
-  also read the node's own table before the run (`verify_reads_declared`); neither is
-  done a second time in Rust;
-* the reports — `mkReport`, `Report.exitClass`, `Review.refutations`;
+  incremental query and the full-refresh query where the node has one of its own) reads a
+  declared dependency of that node — the incremental query may also read the node's own
+  table before the run (`verify_reads_declared`); neither is done a second time in Rust;
+* the reports — `mkReport`, `Report.exitClass`, `Review.refutations`, and the lists of
+  outside premises the report carries (`closureExpectedTables` with
+  `Pipeline.expectedTables`, `outsideWriters`);
 * the work interface for external AI — `Assist.package`, `Assist.diagnose`,
   `Assist.draftProblems`; the normalization of an extraction (`Adapter.normalize`); the
   resolution of a target name (`Cli.resolveTarget`) and the check of the named
@@ -31,7 +33,9 @@ Run directly, without an obligation:
   `Adapter.readAnswer` with everything it uses: `Cli.parse`, the reading rules
   `Adapter.Dataform.read` and `Adapter.Dbt.read` (classification of keys
   `Adapter.classify`, the mapping of the declared update `Adapter.dataformUpdate` /
-  `Adapter.dbtUpdate`, the checks of the dbt artifacts `Adapter.Dbt.malformed`),
+  `Adapter.dbtUpdate`, the checks of the dbt artifacts `Adapter.Dbt.malformed`, the
+  warnings `Adapter.Dbt.warnings` / `Adapter.Dataform.warnings` and the outside premises
+  `Adapter.outsidePremises`),
   `Adapter.problems`, `Adapter.dependencyOrder`, `Adapter.resolveTarget`,
   `Adapter.targetClosure`, `Cli.exitCode`, and the canonical text of a node's definition
   `Adapter.Definition.canonical`. The shell hands over the content of the files and

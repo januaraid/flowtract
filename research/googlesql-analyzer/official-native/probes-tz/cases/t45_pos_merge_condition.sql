@@ -1,0 +1,1 @@
+MERGE `flowtract-fixture.raw.orders` AS t USING `flowtract-fixture.raw.customers` AS s ON t.customer_id = s.customer_id AND t.ordered_at > SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) WHEN MATCHED THEN UPDATE SET order_id = 1

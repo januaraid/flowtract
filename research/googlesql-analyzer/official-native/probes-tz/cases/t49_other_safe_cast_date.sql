@@ -1,0 +1,1 @@
+SELECT SAFE_CAST('2026-01-01 Asia/Tokyo' AS DATE) AS v

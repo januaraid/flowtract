@@ -1,0 +1,1 @@
+SELECT CAST(b'\xc3\xa4' AS STRING) AS a, CAST('ä' AS BYTES) AS b, CAST(b'abc' AS STRING FORMAT 'HEX') AS c

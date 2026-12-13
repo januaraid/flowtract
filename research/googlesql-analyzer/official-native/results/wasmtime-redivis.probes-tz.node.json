@@ -1,0 +1,12 @@
+{
+ "label": "tz_red 2026.10.3 redivis module: module under Node (A) vs module under wasmtime (B)",
+ "summary": {
+  "requests": 57,
+  "both_proto_identical": 54,
+  "both_proto_different": 0,
+  "both_error_identical": 3,
+  "both_error_different": 0,
+  "verdict_different": 0
+ },
+ "differences": []
+}

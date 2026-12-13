@@ -1,0 +1,45 @@
+{
+ "document": "dbt__mart.valid_orders__create",
+ "base_converter_verdict": "converted-query-only",
+ "altered_documents": 570,
+ "outcomes": {
+  "added": {
+   "rejected": 130
+  },
+  "removed": {
+   "rejected": 244,
+   "same result": 28,
+   "different result": 1
+  },
+  "changed": {
+   "different result": 10,
+   "rejected": 155,
+   "same result": 2
+  }
+ },
+ "fields_by_outcome": {
+  "removed: same result": {
+   "isValueTable": 1,
+   "isOrdered": 3,
+   "nodeSource": 3,
+   "serializationId": 1,
+   "alias": 1,
+   "readAsRowType": 1,
+   "typeAnnotationMap": 6,
+   "isDeprecated": 3,
+   "isCorrelated": 2,
+   "functionCallInfo": 3,
+   "usesOperationCollation": 1,
+   "hasExplicitType": 1,
+   "floatLiteralId": 1,
+   "preserveInLiteralRemover": 1
+  },
+  "changed: same result": {
+   "alias": 1,
+   "usesOperationCollation": 1
+  },
+  "removed: different result": {
+   "int64Value": 1
+  }
+ }
+}

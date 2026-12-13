@@ -24,3 +24,9 @@ So `dbt compile --full-refresh` yields a third SQL text for such a model. Not ob
 real `dbt run --full-refresh` sends this SELECT inside its CREATE statement (expected from the
 way the materialization uses the compiled code, but not run). `flowtract read` of E1 refuses a
 compile result made with the flag.
+
+Later addition: the behaviour was afterwards observed on a real BigQuery, including that
+`dbt run --full-refresh` sends the SELECT of `dbt compile --full-refresh` — see
+`full-refresh-real/EVIDENCE.md` (a finite number of runs of the same versions, not a proof).
+Since then `flowtract read` takes a compile result made with the flag through
+`--compiled-full-refresh`; given as one of the other two results it is still refused.

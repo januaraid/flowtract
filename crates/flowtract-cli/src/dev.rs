@@ -13,7 +13,7 @@
 //!
 //! `read-input` takes the arguments of `flowtract read` and prints the input document
 //! that `read` would hand to the reader (`flowtract-read`), without starting it: the files
-//! named by `--compiled` / `--compiled-incremental` are read, nothing is judged, nothing
+//! named by `--compiled` / `--compiled-incremental` / `--compiled-full-refresh` are read, nothing is judged, nothing
 //! is written. It is the means to run the reader by hand
 //! (`flowtract-dev read-input ... | flowtract-read`). `read --reader <flowtract-read>
 //! <the options of flowtract read>` is `flowtract read` with the path of the reader given

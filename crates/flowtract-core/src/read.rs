@@ -10,8 +10,10 @@
 //! * describes the bytes of a file: length, SHA-256, and either the JSON value they are
 //!   (read strictly, see `value`) or their text, or the reason why they are neither;
 //! * puts these descriptions and the options as typed into the input document
-//!   (`flowtract-read-input/1`);
-//! * checks that the answer has the envelope of `flowtract-read-output/1` and takes the
+//!   (`flowtract-read-input/2`). The JSON value of a file is handed over in a form that
+//!   keeps the order of the members of every object as the file wrote it (`in_order`):
+//!   the reader's JSON parser does not keep the order of the members of an object;
+//! * checks that the answer has the envelope of `flowtract-read-output/2` and takes the
 //!   exit code and the output format the answer states;
 //! * renders the answer as plain text. The rendering is generic: every member of the
 //!   answer is shown under the name it has, so that a field this code does not know stays
@@ -26,8 +28,8 @@
 use crate::sha256::sha256;
 use crate::value::{self, Res, Value};
 
-pub const INPUT_SCHEMA: &str = "flowtract-read-input/1";
-pub const OUTPUT_SCHEMA: &str = "flowtract-read-output/1";
+pub const INPUT_SCHEMA: &str = "flowtract-read-input/2";
+pub const OUTPUT_SCHEMA: &str = "flowtract-read-output/2";
 
 /// Members of the answer whose text is not printed by the plain-text rendering (compiled
 /// SQL): their length is shown instead. The digest the reader computed is a member of its
@@ -59,7 +61,23 @@ fn described(key: &str, name: &str, bytes: &[u8]) -> Vec<(String, Value)> {
     ]
 }
 
-/// A file read as JSON: `json` if the bytes are one JSON value, else `error`.
+/// A JSON value in the form in which the input document carries the content of a file:
+/// an object is `{"o":[[key, value], ...]}` with its members in the order of the file, an
+/// array is `{"a":[...]}`, every other value is itself. Nothing is dropped, renamed or
+/// reordered; the reader turns the form back into the value.
+pub fn in_order(v: Value) -> Value {
+    match v {
+        Value::Obj(ms) => Value::Obj(vec![(
+            "o".to_string(),
+            Value::Arr(ms.into_iter().map(|(k, x)| Value::Arr(vec![Value::Str(k), in_order(x)])).collect()),
+        )]),
+        Value::Arr(xs) => Value::Obj(vec![("a".to_string(), Value::Arr(xs.into_iter().map(in_order).collect()))]),
+        other => other,
+    }
+}
+
+/// A file read as JSON: `json` (the value, in the form of `in_order`) if the bytes are one
+/// JSON value, else `error`.
 pub fn json_file(name: &str, bytes: &[u8]) -> Value {
     let mut m = described("name", name, bytes);
     let parsed = match std::str::from_utf8(bytes) {
@@ -68,7 +86,7 @@ pub fn json_file(name: &str, bytes: &[u8]) -> Value {
     };
     match parsed {
         Ok(v) => {
-            m.push(("json".to_string(), v));
+            m.push(("json".to_string(), in_order(v)));
             m.push(("error".to_string(), Value::s("")));
         }
         Err(e) => m.push(("error".to_string(), Value::s(&e))),
@@ -100,7 +118,7 @@ pub fn not_read(key: &str, name: &str, error: &str) -> Value {
     ])
 }
 
-/// What one `--compiled` / `--compiled-incremental` names on disk.
+/// What one `--compiled` / `--compiled-incremental` / `--compiled-full-refresh` names on disk.
 pub fn artifact(option: &str, kind: &str, detail: &str, files: Vec<Value>, texts: Vec<Value>) -> Value {
     Value::Obj(vec![
         ("option".to_string(), Value::s(option)),
@@ -270,7 +288,7 @@ mod tests {
     fn rendering_keeps_every_member_and_no_control_character() {
         // the trust boundary of the plain-text rendering: nothing is dropped except the
         // text of the members named in HIDDEN_TEXT, and nothing acts on a terminal
-        let text = r#"{"schema":"flowtract-read-output/1","format":"human","report":{"future":{"deep":[{"x":[1,[2]]}]},
+        let text = r#"{"schema":"flowtract-read-output/2","format":"human","report":{"future":{"deep":[{"x":[1,[2]]}]},
             "nodes":[{"name":"a\u001b[31m","createSql":"SELECT 1\n","createSqlSha256":"ab","incremental":null,"deps":["p","q"],
             "method":{"kind":"mergeByKey","columns":["k"]}}],"order":null,"problems":[],"notes":["one sentence","two"]},"message":"m","exit":3,"outcome":"input"}"#;
         let a = answer(text).unwrap();
@@ -285,10 +303,10 @@ mod tests {
         assert!(!r.contains("SELECT") && !r.chars().any(|c| c.is_control() && c != '\n'));
         // an answer this version cannot act on is refused
         for bad in [
-            r#"{"schema":"flowtract-read-output/2","outcome":"delivered","exit":0}"#,
-            r#"{"schema":"flowtract-read-output/1","outcome":"delivered","exit":5}"#,
-            r#"{"schema":"flowtract-read-output/1","outcome":"delivered","exit":"0"}"#,
-            r#"{"schema":"flowtract-read-output/1","exit":0}"#,
+            r#"{"schema":"flowtract-read-output/1","outcome":"delivered","exit":0}"#,
+            r#"{"schema":"flowtract-read-output/2","outcome":"delivered","exit":5}"#,
+            r#"{"schema":"flowtract-read-output/2","outcome":"delivered","exit":"0"}"#,
+            r#"{"schema":"flowtract-read-output/2","exit":0}"#,
             r#"{"outcome":"delivered","exit":0}"#,
             "",
         ] {

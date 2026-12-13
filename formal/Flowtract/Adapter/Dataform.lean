@@ -3,8 +3,8 @@ import Flowtract.Adapter.Policy
 /-!
 # Flowtract.Adapter.Dataform — reading the compile result of Dataform
 
-The artifact is the JSON document that `dataform compile --json` writes (Dataform core
-3.2.x; examined: 3.2.1). It is one document: every table has its creation query (`query`)
+The artifact is the JSON document that `dataform compile --json` writes (examined:
+Dataform core 3.2.1). It is one document: every table has its creation query (`query`)
 and, if it is incremental, its incremental query (`incrementalQuery`); `dependencyTargets`
 is the union of the dependencies of both queries and of the operations around them. The
 document has no format version; the only identification of its form is
@@ -28,9 +28,22 @@ document has no format version; the only identification of its form is
   entries of its `columns`) (`Flowtract.Adapter.Policy`). An unknown key or a feature that
   is used makes the table — or, outside tables, the artifact — unsupported. A key that
   only an incremental table can have (`incrementalQuery`, `uniqueKey`, `protected`, …) on
-  a table that is not incremental is an unknown key there. A setting for compilation at
-  run time (`jitCode`, `actionDescriptor.compilationMode`, `jitData`) is in no table or
-  accepted only when empty: such a table is never read as supported.
+  a table that is not incremental is an unknown key there.
+* **Compilation at run time (JiT).** A table whose SQL is produced only when it runs
+  (`jitCode`, or `actionDescriptor.compilationMode` = `ACTION_COMPILATION_MODE_JIT`) has
+  no `query` in the compile result: there is no SQL to verify. It is carried as a node of
+  kind `other` with the name `jitKind` ("compiled at run time") — outside the supported
+  range for a target whose closure contains it, listed otherwise; the rest of the document
+  is read (`kindOf`, `jit_unsupported`). Its SQL is never guessed from `jitCode`. A
+  non-empty `jitData` of the document makes the artifact unsupported as before.
+* **Versions.** No version is refused for its number alone. The document has no format
+  version, so what guards the reading is the classification of every key: a document of
+  another core version is read when every key is known and well-formed, with the warning
+  "compatibility assumed, not confirmed" (`warnings`); anything the rules do not know is
+  unsupported or unusable as for the examined version. Confirmed with a real artifact is
+  3.2.1 only. (That the number alone decides nothing is the owner's decision; that a
+  document of another major version is treated like one of another patch version is the
+  implementer's judgement, not approved.)
 * **Update.** The declaration of the update of an incremental table is mapped by
   `dataformUpdate` and `dataformFullRefresh` (`Flowtract.Adapter.Update`).
 * **Full refresh.** `dataform compile` has no full-refresh setting: the compile result is
@@ -41,8 +54,7 @@ document has no format version; the only identification of its form is
   refresh runs is left unread for a supported table.
 * **Unusable (exit code 3)**: the document is not an object, `graphErrors` is not empty
   (the compiler reported errors: the document does not describe a pipeline that compiles),
-  a core version outside 3.2.x, a key that is read has an unexpected type or a required one
-  is missing, `type` and `enumType` disagree, a name is missing, a `query` or
+  a key that is read has an unexpected type or a required one is missing, `type` and `enumType` disagree, a name is missing, a `query` or
   `incrementalQuery` that is empty or only white space (treated as missing SQL).
   **Unsupported (exit code 4)**: everything the document says well-formedly that the
   formal semantics does not cover.
@@ -54,8 +66,13 @@ dependencies of each action's own definition. An operation, or a pre/post operat
 another table, can write a table it is not a declared dependency of; the SQL of such
 actions is not analysed in E1, so which tables they write is not known. For a named
 target the report lists every action outside the target's closure that is not a
-supported table (`Flowtract.Adapter.outsideUnanalysed`); nothing more is claimed
-(`Flowtract.TrustBoundary`).
+supported table (`Flowtract.Adapter.outsideUnanalysed`) as information; the target is not
+refused for it. That nothing outside the closure writes the tables of the closure is an
+outside premise of every verification result (`Flowtract.TrustBoundary`). Statements that
+are part of the processing of a table of the closure itself (`preOps`, `postOps`,
+`incrementalPreOps`, `incrementalPostOps`) make that table — and so the target —
+unsupported (`table_unknown_or_feature_unsupported`,
+`Flowtract.Adapter.declared_unsupported_rejected`).
 -/
 
 namespace Flowtract.Adapter.Dataform
@@ -64,13 +81,9 @@ open Flowtract Flowtract.Adapter Flowtract.Dependency
 
 /-- The core versions whose artifacts were examined when the rules were written.
 
-意味: 読み取りの規則を作るときに、実際の成果物を調べた Dataform Core の版の一覧。これ以外の
-3.2.x は「互換性を仮定しているが、確認していない」と報告する。 -/
+意味: 読み取りの規則を作るときに、実際の成果物を調べた Dataform Core の版の一覧。これ以外の版の
+文書は、構造を解釈できる限り読み取り、「互換性を仮定しているが、確認していない」と警告する。 -/
 def confirmedVersions : List String := ["3.2.1"]
-
-/-- 意味: 版の文字列が、読み取りの規則が対象とする系列（3.2.x）であること。 -/
-def versionAccepted (v : String) : Bool :=
-  v.toList.take 4 == "3.2.".toList && decide (4 < v.length)
 
 /-- 意味: `target` の形のオブジェクト（`database`、`schema`、`name`）から作る名前。3 つとも文字列で
 あるときだけ決まる。 -/
@@ -252,13 +265,30 @@ def declarationFields : List Field :=
 def typePairs : List (String × String × NodeKind) :=
   [("table", "TABLE", .table), ("view", "VIEW", .view), ("incremental", "INCREMENTAL", .incremental)]
 
-/-- The kind of a table: a supported kind only if `type` and `enumType` both name it; any
-other type is carried as written.
+/-- 意味: 実行時にコンパイルされるテーブルを運ぶ種別（「その他」）の名前。 -/
+def jitKind : String :=
+  "table compiled at run time (JiT): the compile result has no SQL for it"
 
-意味: テーブルの種別。`type` と `enumType` の両方が同じ対応している種別を指すときだけ、その種別。
-それ以外は、当てはめずに「その他」（`type` に書かれた名前。無ければ `enumType`、どちらも無ければ
-`unknown`）。 -/
+/-- Whether a table is compiled at run time: it carries `jitCode`, or its
+`actionDescriptor.compilationMode` says so.
+
+意味: テーブルが、実行時にコンパイルされるもの（JiT）であること。`jitCode` を持つ、または
+`actionDescriptor.compilationMode` が `ACTION_COMPILATION_MODE_JIT` である。こうしたテーブルの SQL は、
+実行のときに初めて作られ、コンパイル結果には無い（`query` が無い）。 -/
+def isJit (t : Json) : Bool :=
+  (t.get? "jitCode").isSome ||
+    ((t.get? "actionDescriptor").bind (·.getStr? "compilationMode")) ==
+      some "ACTION_COMPILATION_MODE_JIT"
+
+/-- The kind of a table: a supported kind only if `type` and `enumType` both name it and
+the table is not compiled at run time; any other type is carried as written.
+
+意味: テーブルの種別。実行時にコンパイルされるテーブル（`isJit`）は、`type` が何であっても
+「その他」（名前は `jitKind`）。それ以外は、`type` と `enumType` の両方が同じ対応している種別を
+指すときだけ、その種別。それ以外は、当てはめずに「その他」（`type` に書かれた名前。無ければ
+`enumType`、どちらも無ければ `unknown`）。 -/
 def kindOf (t : Json) : NodeKind :=
+  if isJit t then .other jitKind else
   match t.getStr? "type", t.getStr? "enumType" with
   | some ty, some en =>
     match typePairs.find? (fun p => p.1 == ty && p.2.1 == en) with
@@ -358,18 +388,18 @@ def blankSql (t : Json) (key : String) : List String :=
 /-- The reasons for which the document is unusable.
 
 意味: 文書が「使えない」理由の一覧。文書がオブジェクトでない、`graphErrors` が空でない
-（コンパイラが誤りを報告している）、ツールの版が 3.2.x でない、読み取るキーの型が違う・必須の
+（コンパイラが誤りを報告している）、読み取るキーの型が違う・必須の
 キーが無い、`type` と `enumType` が食い違う、対応している種別のテーブルのクエリ（`query`、
 `incrementalQuery`）が空か空白だけである（SQL が無いものとして扱う）。 -/
 def malformed (j : Json) : List String :=
   if !j.isObj then ["the compile result is not a JSON object"] else
   shapeProblems topFields "compile result" j ++
+  (if !namesVersion (version j) then
+    ["the compile result names no tool version (dataformCoreVersion is missing or has no digit): the tool version is the provenance of the artifact"]
+   else []) ++
   (match j.get? "graphErrors" with
     | some g => if g.fields.isEmpty then [] else [graphErrorsMessage g]
     | none => []) ++
-  (if versionAccepted (version j) then [] else
-    ["dataformCoreVersion " ++ version j ++
-      " is not a version whose compile result this reader reads (3.2.x)"]) ++
   shapeProblems projectFields "projectConfig" ((j.get? "projectConfig").getD (.obj [])) ++
   (entries j "tables").flatMap (fun t =>
     actionProblems "table" t ++
@@ -410,9 +440,16 @@ def notes (j : Json) : List String :=
     "Columns are not part of the compile result: not delivered.",
     "A table declared `protected` is taken as never rebuilt (a run with --full-refresh still runs its incremental statement); a run with --override-protected rebuilds it and is outside the model.",
     "A full refresh is modelled as running the creation query (`query`). The compile result does not depend on the run flag --full-refresh.",
-    "Dependencies are those of each action's own definition. Statements of other actions (operations, pre/post operations of other tables) that write a table are not analysed here and are not part of that table's closure." ] ++
+    "Dependencies are those of each action's own definition. Statements of other actions (operations, pre/post operations of other tables) that write a table are not analysed here and are not part of that table's closure. That nothing outside the closure of a verified table (such an action, another project, a manual change) writes the tables of the closure is an outside premise, not checked.",
+    "A table compiled at run time (JiT: jitCode, compilationMode JIT) has no SQL in the compile result; it is carried as an unsupported node and its SQL is never derived from jitCode." ] ++
   (if confirmedVersions.contains (version j) then [] else
     [ "VERSION NOT CONFIRMED: tool version " ++ version j ++ " is not the examined version (3.2.1). The compile result was read on the assumption that it has the same form and meaning; this was not checked." ])
+
+/-- 意味: この読み取りの警告。ツールの版が調べた版でないこと。 -/
+def warnings (j : Json) : List Warning :=
+  if confirmedVersions.contains (version j) then [] else
+    [ { code := "version_not_confirmed", subject := "dataform " ++ version j
+        confirm := "The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (3.2.1). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version." } ]
 
 /-- The reading of a Dataform compile result.
 
@@ -430,7 +467,8 @@ def read (j : Json) : Reading :=
     unsupported := unsupported j
     info := (nodes j).map fun n => ⟨n.name, n.name, none⟩
     sameBranches := []
-    notes := notes j }
+    notes := notes j
+    warnings := warnings j }
 
 /-! ## What the rule guarantees -/
 
@@ -578,19 +616,42 @@ theorem graph_errors_unusable (j : Json) (g : Json) (hg : j.get? "graphErrors" =
   · simp
   · simp [hg, hne]
 
-/-- **A document of a core version outside 3.2.x is unusable.**
+/-- **A document of a core version that was not examined is always read with the warning
+"compatibility assumed, not confirmed".** No version is refused for its number alone, and
+none but the examined one is read without the warning.
 
-**ツールの版が 3.2.x でない文書は、「使えない」とされる。** 形式の版を持たない文書なので、
-知らない版の文書を、知っている形式として読むことはしない。
+**ツールの版が、調べた版（3.2.1）でない文書の読み取りには、版が確認されていないことの警告
+（`version_not_confirmed`）が必ずあり、「版を確認した」とは報告されない。** 版の番号だけを理由に
+文書を拒否することはしない（知らないキー・形の違いは、キーの表が別に拒否する）。確認していない版を
+確認した版として報告することもない。
 
 変数:
-* `j` — コンパイル結果の文書。例: `dataformCoreVersion` が `4.0.0` の文書 -/
-theorem unknown_version_unusable (j : Json) (h : versionAccepted (version j) = false) :
-    (read j).malformed ≠ [] := by
-  show malformed j ≠ []
-  unfold malformed
-  split
-  · simp
-  · simp [h]
+* `j` — コンパイル結果の文書。例: `dataformCoreVersion` が `3.3.0` の文書
+* `w` — その警告。例: 対象が `dataform 3.3.0` の警告 -/
+theorem unconfirmed_version_warned (j : Json) (h : confirmedVersions.contains (version j) = false) :
+    (read j).versionConfirmed = false ∧
+      ∃ w ∈ (read j).warnings, w.code = "version_not_confirmed" := by
+  refine ⟨h, ?_⟩
+  show ∃ w ∈ warnings j, _
+  unfold warnings
+  rw [h]
+  exact ⟨_, List.mem_singleton.2 rfl, rfl⟩
+
+/-- **A table compiled at run time is never read as supported, and no SQL is read for it
+from `jitCode`.**
+
+**実行時にコンパイルされるテーブル（`isJit`）は、対応しているノードとして読み取られることはない。**
+種別は「その他」（実行時にコンパイルされる、という名前）で、対応範囲の外にある理由が必ず付き、
+更新の宣言を持たず、作成のクエリは `query` に書かれたもの（無ければ「なし」）のままである:
+`jitCode` から SQL を作ることはしない。
+
+変数:
+* `t` — `tables` の要素。例: `jitCode` を持ち `query` を持たないテーブル -/
+theorem jit_unsupported (t : Json) (h : isJit t = true) :
+    (tableNode t).kind = .other jitKind ∧ (tableNode t).unsupported ≠ [] ∧
+      (tableNode t).incremental = none ∧ (tableNode t).compiledSql = t.getStr? "query" := by
+  have hk : kindOf t = .other jitKind := by simp [kindOf, h]
+  refine ⟨hk, ?_, by simp [tableNode, hk], rfl⟩
+  simp [RawNode.unsupported, tableNode, hk, supportedNodeKind]
 
 end Flowtract.Adapter.Dataform

@@ -18,18 +18,25 @@ feature value with its default (for example `lookback` with `1`), and a number t
 arrives in another spelling is then reported as a feature that is used: the failure is on
 the rejecting side.
 
-An object is a list of key/value pairs in the order in which it was delivered, and **the
-order matters**: `Json.same` compares objects pair by pair in order, and `get?` takes the
-first pair with the key. The conversion delivers the keys of an object sorted; the default
-values of the key tables that are objects are therefore written with their keys sorted.
-An object that arrives in another order is not equal to its default and is reported as a
-feature that is used — again the rejecting side.
+An object is a list of key/value pairs **in the order in which the file wrote them**: the
+transport keeps that order (`Flowtract.TrustBoundary`). The order is information where an
+artifact uses an object as a list — the declared columns of a dbt model are an object
+keyed by the column name, in the order of the project's YAML — and the reading rules read
+such lists in that order. For the comparison of two values the order of the members of an
+object does not matter: `Json.same` compares objects as sets of members (the same number
+of members, and every member of the first with the same value in the second), so a
+default value of a key table can be written in any order. `get?` takes the first pair
+with the key.
 
-A repeated key in an object is **not** detected here. The shell's parser rejects a file
-with a repeated key before anything is handed over, and the conversion cannot deliver one
-(its objects have each key once). That rejection is outside the formal specification: a
-trust boundary (`Flowtract.TrustBoundary`). If an object with a repeated key did arrive,
-`get?` would read the first value and `classify` would classify every pair.
+A repeated key in an object is **not** detected here. It is rejected twice before the
+reading rules see a value: the shell's parser rejects a file with a repeated key (unusable
+input), and the conversion of the reader, which receives every object as the list of its
+members, rejects a list in which a key occurs twice (a failure of the hand-over). Both
+rejections are outside the formal specification: a trust boundary
+(`Flowtract.TrustBoundary`). If an object with a repeated key did arrive,
+`get?` would read the first value, `classify` would classify every pair, and `same` — which
+looks every key of its first argument up in the second — could call two objects the same
+that are not.
 -/
 
 namespace Flowtract.Adapter
@@ -135,28 +142,34 @@ def renderFields : List (String × Json) → String
 end
 
 mutual
-/-- 意味: 2 つの値が同じかどうか。構造を順にたどって比べる。数は文字として、オブジェクトは
-キーと値の組の並びとして（順序も含めて）比べる。
+/-- 意味: 2 つの値が同じかどうか。構造を順にたどって比べる。数は文字として、配列は順序も含めて
+比べる。オブジェクトは、キーと値の組の集まりとして比べ、組の順序は問わない（組の数が同じで、
+1 つ目のどの組のキーも 2 つ目にあって値が同じ）。同じキーが 2 度現れるオブジェクトは渡されない
+ことを前提にしている（信頼境界）。
 
-例: `{"a": 1}` と `{"a": 1}` は同じ。`{"a": 1}` と `{"a": 2}` は違う。 -/
+例: `{"a": 1, "b": 2}` と `{"b": 2, "a": 1}` は同じ。`{"a": 1}` と `{"a": 2}` は違う。`[1, 2]` と
+`[2, 1]` は違う。 -/
 def same : Json → Json → Bool
   | .null, .null => true
   | .bool a, .bool b => a == b
   | .num a, .num b => a == b
   | .str a, .str b => a == b
   | .arr a, .arr b => sameItems a b
-  | .obj a, .obj b => sameFields a b
+  | .obj a, .obj b => a.length == b.length && sameFields a b
   | _, _ => false
 /-- 意味: 2 つの配列の要素が、順に同じであること。 -/
 def sameItems : List Json → List Json → Bool
   | [], [] => true
   | x :: xs, y :: ys => same x y && sameItems xs ys
   | _, _ => false
-/-- 意味: 2 つのオブジェクトのキーと値の組が、順に同じであること。 -/
+/-- 意味: 1 つ目のオブジェクトのどの組についても、2 つ目のオブジェクトに同じキーがあり、その値が
+同じであること。 -/
 def sameFields : List (String × Json) → List (String × Json) → Bool
-  | [], [] => true
-  | (k, x) :: xs, (l, y) :: ys => k == l && same x y && sameFields xs ys
-  | _, _ => false
+  | [], _ => true
+  | (k, x) :: xs, b =>
+    (match b.lookup k with
+      | some y => same x y
+      | none => false) && sameFields xs b
 end
 
 end Json

@@ -1,0 +1,1 @@
+SELECT x.a FROM (SELECT 1 AS a, 2 AS A) AS x

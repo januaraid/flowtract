@@ -1,0 +1,4259 @@
+[
+ {
+  "file": "cases/001_select_columns.sql",
+  "id": "001",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "amount_cents",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/002_select_star.sql",
+  "id": "002",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "country",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "is_test",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/003_select_literals_no_from.sql",
+  "id": "003",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Unsupported Value 'SingleQuotedByteStringLiteral(\"x\")'",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/004_select_distinct.sql",
+  "id": "004",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/005_select_trailing_comma.sql",
+  "id": "005",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "amount_cents",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/006_select_double_quoted_string.sql",
+  "id": "006",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Utf8",
+     "name": "s",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/007_where_not_and.sql",
+  "id": "007",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/008_where_like_between_in.sql",
+  "id": "008",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/009_where_non_bool_error.sql",
+  "id": "009",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Cannot create filter with non-boolean predicate 'flowtract-fixture.raw.orders.amount_cents' returning Int64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/010_where_ne_operators.sql",
+  "id": "010",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/011_alias_expression.sql",
+  "id": "011",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "plus_one",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "twice",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/012_alias_anonymous.sql",
+  "id": "012",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "flowtract-fixture.raw.orders.amount_cents + Int64(1)",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/013_alias_in_where_error.sql",
+  "id": "013",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named a.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/014_alias_duplicate_output_names.sql",
+  "id": "014",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Projections require unique expression names but the expression \"flowtract-fixture.raw.orders.order_id\" at position 0 and \"flowtract-fixture.raw.orders.order_id\" at position 1 have the same name. Consider aliasing (\"AS\") one of them.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/015_alias_order_by_limit.sql",
+  "id": "015",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/016_alias_table_duplicate_error.sql",
+  "id": "016",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: Schema contains duplicate qualified field name a.customer_id",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/017_null_is_null.sql",
+  "id": "017",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "a",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "b",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/018_null_literal_equals.sql",
+  "id": "018",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Boolean",
+     "name": "x",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/019_null_three_valued_logic.sql",
+  "id": "019",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL type INT64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/020_null_in_list.sql",
+  "id": "020",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL type INT64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/021_null_not_in_subquery.sql",
+  "id": "021",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/022_null_coalesce_ifnull_nullif.sql",
+  "id": "022",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "a",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "b",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "c",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Null",
+     "name": "d",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/023_null_coalesce_supertype.sql",
+  "id": "023",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Float64",
+     "name": "x",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/024_null_bare.sql",
+  "id": "024",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Null",
+     "name": "n",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/025_null_is_distinct_from.sql",
+  "id": "025",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Boolean",
+     "name": "d",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "t",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "f",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/026_null_aggregate_empty.sql",
+  "id": "026",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "s",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "c",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "n",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Float64",
+     "name": "a",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "m",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/027_null_aggregate_skips_null.sql",
+  "id": "027",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "s",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "c",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "n",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Float64",
+     "name": "a",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/028_null_comparison_filter.sql",
+  "id": "028",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "gt",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "not_gt",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/029_cast_basic.sql",
+  "id": "029",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL type INT64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/030_cast_safe_cast.sql",
+  "id": "030",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL type INT64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/031_cast_invalid_value_runtime.sql",
+  "id": "031",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL type INT64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/032_cast_invalid_literal.sql",
+  "id": "032",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL type INT64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/033_cast_disallowed_error.sql",
+  "id": "033",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Date32",
+     "name": "d",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/034_coerce_arithmetic.sql",
+  "id": "034",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'div'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/035_coerce_arithmetic_float_column.sql",
+  "id": "035",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Float64",
+     "name": "a",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Float64",
+     "name": "b",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/036_coerce_comparison.sql",
+  "id": "036",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Boolean",
+     "name": "a",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "b",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "c",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/037_coerce_string_literal_to_date.sql",
+  "id": "037",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "product_id",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/038_coerce_string_column_to_date_error.sql",
+  "id": "038",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "product_id",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/039_coerce_int_string_compare_error.sql",
+  "id": "039",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Boolean",
+     "name": "x",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/040_coerce_timestamp_date_compare_error.sql",
+  "id": "040",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/041_coerce_string_literal_to_timestamp.sql",
+  "id": "041",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/042_coerce_union_supertype.sql",
+  "id": "042",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Decimal128(38, 9)",
+     "name": "x",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Float64",
+     "name": "y",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/043_coerce_union_incompatible_error.sql",
+  "id": "043",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Utf8",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/044_coerce_union_column_count_error.sql",
+  "id": "044",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: UNION queries have different number of columns",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/045_coerce_case_supertype.sql",
+  "id": "045",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'if'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/046_coerce_case_incompatible_error.sql",
+  "id": "046",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Utf8",
+     "name": "x",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/047_coerce_function_arguments.sql",
+  "id": "047",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'mod'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/048_coerce_int64_overflow.sql",
+  "id": "048",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "x",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/049_coerce_int64_overflow_column.sql",
+  "id": "049",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "x",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/050_coerce_concat_operator_error.sql",
+  "id": "050",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Utf8",
+     "name": "s",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/051_coerce_string_plus_int_error.sql",
+  "id": "051",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Cannot coerce arithmetic expression Utf8 + Int64 to valid types",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/052_coerce_division_by_zero.sql",
+  "id": "052",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'safe_divide'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/053_case_searched.sql",
+  "id": "053",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Utf8",
+     "name": "size",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/054_case_simple_null.sql",
+  "id": "054",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "x",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/055_case_condition_not_bool_error.sql",
+  "id": "055",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "x",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/056_join_inner_on.sql",
+  "id": "056",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "country",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/057_join_left.sql",
+  "id": "057",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/058_join_full_using.sql",
+  "id": "058",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "amount_cents",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "event_type",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/059_join_cross.sql",
+  "id": "059",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/060_join_comma.sql",
+  "id": "060",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/061_join_using_select_star.sql",
+  "id": "061",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "amount_cents",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/062_join_implicit_table_alias.sql",
+  "id": "062",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "country",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/063_join_ambiguous_column_error.sql",
+  "id": "063",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: Ambiguous reference to unqualified field order_id",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/064_join_on_type_mismatch_error.sql",
+  "id": "064",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/065_join_missing_condition_error.sql",
+  "id": "065",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/066_join_using_unknown_column_error.sql",
+  "id": "066",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named order_id.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/067_group_count_sum.sql",
+  "id": "067",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "n",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "total",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/068_group_count_distinct.sql",
+  "id": "068",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "n",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/069_group_having.sql",
+  "id": "069",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "total",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/070_group_by_ordinal.sql",
+  "id": "070",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'date'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/071_group_by_alias.sql",
+  "id": "071",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'date'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/072_group_by_all.sql",
+  "id": "072",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "is_cancelled",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "n",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/073_group_by_rollup.sql",
+  "id": "073",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "total",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/074_group_sum_numeric_avg.sql",
+  "id": "074",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Decimal128(38, 9)",
+     "name": "a",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Decimal256(42, 13)",
+     "name": "b",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Float64",
+     "name": "c",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "d",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Decimal128(38, 9)",
+     "name": "e",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/075_group_misc_aggregates.sql",
+  "id": "075",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Calling ARRAY_AGG: LIMIT not supported in function arguments: 2",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/076_group_non_grouped_column_error.sql",
+  "id": "076",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Column in SELECT must be in GROUP BY or an aggregate function: While expanding wildcard, column \"flowtract-fixture.raw.orders.order_id\" must appear in the GROUP BY clause or must be part of an aggregate function, currently only \"flowtract-fixture.raw.orders.customer_id, count(",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/077_group_aggregate_in_where_error.sql",
+  "id": "077",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Aggregate functions are not allowed in the WHERE clause. Consider using HAVING instead",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/078_group_nested_aggregate_error.sql",
+  "id": "078",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Aggregate function calls cannot be nested: 'count(Int64(1))' is nested inside 'sum(count(Int64(1)) AS count(*))'",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/079_group_sum_string_error.sql",
+  "id": "079",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Function 'sum' failed to match any signature, errors: Error during planning: Function 'sum' requires Decimal, but received String (DataType: Utf8).,Error during planning: Function 'sum' requires UInt64, but received String (DataType: Utf8).,Error during planning: Function 'sum",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/080_group_mixed_without_group_by_error.sql",
+  "id": "080",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Column in SELECT must be in GROUP BY or an aggregate function: While expanding wildcard, column \"flowtract-fixture.raw.orders.customer_id\" must appear in the GROUP BY clause or must be part of an aggregate function, currently only \"count(Int64(1))\" appears in the SELECT clause",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/081_cte_simple.sql",
+  "id": "081",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/082_cte_chained.sql",
+  "id": "082",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "total",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "country",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/083_cte_shadows_table_name.sql",
+  "id": "083",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Utf8",
+     "name": "order_id",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/084_cte_inner_shadows_outer.sql",
+  "id": "084",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: WITH query name \"t\" specified more than once",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/085_cte_recursive.sql",
+  "id": "085",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "i",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/086_cte_forward_reference_error.sql",
+  "id": "086",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: table 'datafusion.public.b' not found",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/087_cte_duplicate_name_error.sql",
+  "id": "087",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: WITH query name \"a\" specified more than once",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/088_subquery_scalar.sql",
+  "id": "088",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "mx",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/089_subquery_in.sql",
+  "id": "089",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/090_subquery_exists_correlated.sql",
+  "id": "090",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/091_subquery_correlated_scalar.sql",
+  "id": "091",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "n",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/092_subquery_array.sql",
+  "id": "092",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'array'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/093_subquery_derived_table.sql",
+  "id": "093",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "n",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/094_subquery_scalar_two_columns_error.sql",
+  "id": "094",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Too many columns! The subquery should only return one column: flowtract-fixture.raw.orders.order_id, flowtract-fixture.raw.orders.customer_id",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/095_subquery_in_type_mismatch_error.sql",
+  "id": "095",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/096_subquery_correlated_inner_shadows.sql",
+  "id": "096",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/097_window_row_number.sql",
+  "id": "097",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "UInt64",
+     "name": "rn",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/098_window_sum_frame.sql",
+  "id": "098",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "running",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "prev",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/099_window_named.sql",
+  "id": "099",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "UInt64",
+     "name": "r",
+     "nullable": false
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "s",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/100_window_qualify.sql",
+  "id": "100",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/101_window_in_where_error.sql",
+  "id": "101",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Window function calls are not allowed in WHERE: 'row_number() ORDER BY [flowtract-fixture.raw.orders.order_id ASC NULLS LAST] RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW'",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/102_window_unknown_named_error.sql",
+  "id": "102",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: The window w is not defined!",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/103_insert_values.sql",
+  "id": "103",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/104_insert_select.sql",
+  "id": "104",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/105_insert_without_column_list.sql",
+  "id": "105",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/106_insert_literal_coercion.sql",
+  "id": "106",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/107_insert_int_into_numeric.sql",
+  "id": "107",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Projections require unique expression names but the expression \"Int64(1)\" at position 1 and \"Int64(1)\" at position 2 have the same name. Consider aliasing (\"AS\") one of them.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/108_insert_column_count_error.sql",
+  "id": "108",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Inconsistent data length across values list: got 2 values in row 0 but expected 1",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/109_insert_type_mismatch_error.sql",
+  "id": "109",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/110_insert_float_into_int_error.sql",
+  "id": "110",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/111_insert_unknown_column_error.sql",
+  "id": "111",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named nope.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/112_insert_unknown_table_error.sql",
+  "id": "112",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: table 'flowtract-fixture.mart.no_such_table' not found",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/113_update_where.sql",
+  "id": "113",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/114_delete_where.sql",
+  "id": "114",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/115_delete_without_where_error.sql",
+  "id": "115",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/116_merge_key_equality.sql",
+  "id": "116",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/117_merge_dbt_form.sql",
+  "id": "117",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/118_merge_on_false.sql",
+  "id": "118",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'date'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/119_merge_not_matched_by_source.sql",
+  "id": "119",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/120_merge_insert_row.sql",
+  "id": "120",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: MERGE INSERT ROW is not supported",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/121_merge_update_type_error.sql",
+  "id": "121",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "UInt64",
+     "name": "count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/122_merge_unknown_source_column_error.sql",
+  "id": "122",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named s.order_id. Did you mean 't.order_id'?",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/123_merge_on_not_bool_error.sql",
+  "id": "123",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: MERGE INSERT ROW is not supported",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/124_bq_backtick_per_part.sql",
+  "id": "124",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/125_bq_dash_project_unquoted.sql",
+  "id": "125",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/126_bq_unnest_struct_field.sql",
+  "id": "126",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: UNNEST table factor with offset is not supported yet",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/127_bq_array_struct_literals.sql",
+  "id": "127",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named array.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/128_bq_array_functions.sql",
+  "id": "128",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'generate_array'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/129_bq_select_star_except_replace.sql",
+  "id": "129",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "amount_cents",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "ordered_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/130_bq_select_star_except_unknown_error.sql",
+  "id": "130",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named nope.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/131_bq_select_as_struct.sql",
+  "id": "131",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'array'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/132_bq_pivot.sql",
+  "id": "132",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported ast node Pivot { table: Derived { lateral: false, subquery: Query { with: None, body: Select(Select { select_token: TokenWithSpan { token: Word(Word { value: \"SELECT\", quote_style: None, keyword: SELECT }), span: Span(Location(1,16)..Location(1,22)) }, op",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/133_bq_unpivot.sql",
+  "id": "133",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported ast node Unpivot { table: Derived { lateral: false, subquery: Query { with: None, body: Select(Select { select_token: TokenWithSpan { token: Word(Word { value: \"SELECT\", quote_style: None, keyword: SELECT }), span: Span(Location(1,16)..Location(1,22)) }, ",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/134_bq_pipe_syntax.sql",
+  "id": "134",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named is_cancelled.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/135_bq_tablesample.sql",
+  "id": "135",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/136_bq_partitiontime.sql",
+  "id": "136",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named _partitiontime.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/137_bq_partitiontime_on_plain_table_error.sql",
+  "id": "137",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named _partitiontime.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/138_bq_wildcard_table_suffix.sql",
+  "id": "138",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: table 'flowtract-fixture.raw.events_*' not found",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/139_bq_for_system_time.sql",
+  "id": "139",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/140_bq_query_parameters.sql",
+  "id": "140",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: variable [\"@cid\"] has no type information",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/141_bq_query_parameter_missing_error.sql",
+  "id": "141",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: variable [\"@missing\"] has no type information",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/142_bq_json_functions.sql",
+  "id": "142",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'json_value'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/143_bq_safe_prefix.sql",
+  "id": "143",
+  "parse": {
+   "error": "SQL error: ParserError(\"Expected: end of statement, found: ( at Line: 1, Column: 19\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/144_bq_date_timestamp_functions.sql",
+  "id": "144",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'date'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/145_bq_string_functions.sql",
+  "id": "145",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'regexp_contains'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/146_bq_set_operations_mixed.sql",
+  "id": "146",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/147_bq_intersect_distinct.sql",
+  "id": "147",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/148_bq_union_without_all_error.sql",
+  "id": "148",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/149_bq_except_without_distinct_error.sql",
+  "id": "149",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/150_bq_script_declare_begin.sql",
+  "id": "150",
+  "parse": {
+   "statements": 2,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL statement: DECLARE watermark TIMESTAMP DEFAULT TIMESTAMP '2026-01-01'",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/151_bq_create_table_partition_options.sql",
+  "id": "151",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL statement: CREATE OR REPLACE TABLE `flowtract-fixture`.`mart`.`events_by_day` PARTITION BY DATE(occurred_at) CLUSTER BY order_id OPTIONS(description = 'fictional', require_partition_filter = true) AS SELECT event_id, order_id, occurred_at FROM `flowtr",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/152_bq_create_table_columns.sql",
+  "id": "152",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Partition by not supported",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/153_bq_create_view.sql",
+  "id": "153",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/154_bq_create_table_as_select_type_error.sql",
+  "id": "154",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Utf8View",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/155_udf_persistent_call.sql",
+  "id": "155",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'flowtract-fixture.lib.cents_to_units'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/156_udf_persistent_wrong_type_error.sql",
+  "id": "156",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'flowtract-fixture.lib.cents_to_units'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/157_udf_persistent_unknown_error.sql",
+  "id": "157",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'flowtract-fixture.lib.no_such_fn'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/158_udf_temp_sql.sql",
+  "id": "158",
+  "parse": {
+   "statements": 2,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL type INT64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/159_udf_temp_sql_inferred_return.sql",
+  "id": "159",
+  "parse": {
+   "statements": 2,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL type INT64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/160_udf_temp_js.sql",
+  "id": "160",
+  "parse": {
+   "statements": 2,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL type INT64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/161_udf_temp_any_type.sql",
+  "id": "161",
+  "parse": {
+   "statements": 2,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: Unsupported SQL type ANY TYPE",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/162_syntax_keyword_typo.sql",
+  "id": "162",
+  "parse": {
+   "error": "SQL error: ParserError(\"Expected: an SQL statement, found: SELEC at Line: 1, Column: 1\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/163_syntax_missing_from_item.sql",
+  "id": "163",
+  "parse": {
+   "error": "SQL error: ParserError(\"Expected: identifier, found: EOF\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/164_syntax_unbalanced_paren.sql",
+  "id": "164",
+  "parse": {
+   "error": "SQL error: ParserError(\"Expected: ), found: FROM at Line: 1, Column: 26\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/165_syntax_reserved_alias.sql",
+  "id": "165",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "select",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/166_syntax_unterminated_string.sql",
+  "id": "166",
+  "parse": {
+   "error": "SQL error: TokenizerError(\"Unterminated string literal at Line: 1, Column: 9\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/167_syntax_double_where.sql",
+  "id": "167",
+  "parse": {
+   "error": "SQL error: ParserError(\"Expected: end of statement, found: WHERE at Line: 1, Column: 64\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/168_syntax_limit_without_count.sql",
+  "id": "168",
+  "parse": {
+   "error": "SQL error: ParserError(\"Expected: an expression, found: EOF\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/169_syntax_double_equals.sql",
+  "id": "169",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/170_syntax_postgres_cast.sql",
+  "id": "170",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Utf8View",
+     "name": "s",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/171_syntax_ilike.sql",
+  "id": "171",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/172_syntax_select_top.sql",
+  "id": "172",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "This feature is not implemented: TOP",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/173_syntax_limit_comma.sql",
+  "id": "173",
+  "parse": {
+   "error": "SQL error: ParserError(\"Expected: end of statement, found: , at Line: 1, Column: 60\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/174_syntax_group_by_before_where.sql",
+  "id": "174",
+  "parse": {
+   "error": "SQL error: ParserError(\"Expected: end of statement, found: WHERE at Line: 1, Column: 77\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/175_syntax_missing_select_list.sql",
+  "id": "175",
+  "parse": {
+   "error": "SQL error: ParserError(\"Expected an expression, found: FROM at Line: 1, Column: 13\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/176_syntax_legacy_bracket_table.sql",
+  "id": "176",
+  "parse": {
+   "error": "SQL error: ParserError(\"Expected: identifier, found: [ at Line: 1, Column: 22\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/177_syntax_two_statements_no_separator.sql",
+  "id": "177",
+  "parse": {
+   "error": "SQL error: ParserError(\"Expected: end of statement, found: SELECT at Line: 1, Column: 15\")",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/178_syntax_hash_comment_ok.sql",
+  "id": "178",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "a",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/179_name_unknown_column_error.sql",
+  "id": "179",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named no_such_column.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/180_name_unknown_table_error.sql",
+  "id": "180",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: table 'flowtract-fixture.raw.no_such_table' not found",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/181_name_unqualified_table_error.sql",
+  "id": "181",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: table 'datafusion.public.orders' not found",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/182_name_unknown_table_alias_error.sql",
+  "id": "182",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named x.order_id. Did you mean 'o.order_id'?",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/183_name_unknown_function_error.sql",
+  "id": "183",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'no_such_function'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/184_name_unknown_struct_field_error.sql",
+  "id": "184",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Field z not found in struct",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/185_name_order_by_unknown_error.sql",
+  "id": "185",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named nope.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/186_name_table_name_after_alias_error.sql",
+  "id": "186",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named orders.order_id. Did you mean 'o.order_id'?",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/187_type_wrong_argument_type_error.sql",
+  "id": "187",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int32",
+     "name": "x",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/188_type_wrong_argument_count_error.sql",
+  "id": "188",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: 'substr' does not support zero arguments. No function matches the given name and argument types 'substr()'. You might need to add explicit type casts.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/189_type_not_on_int_error.sql",
+  "id": "189",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Unary operator 'NOT' requires a boolean expression, got Int64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/190_type_bool_arithmetic_error.sql",
+  "id": "190",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Cannot coerce arithmetic expression Boolean + Int64 to valid types",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/191_type_date_add_wrong_type_error.sql",
+  "id": "191",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'date_add'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/192_type_unnest_non_array_error.sql",
+  "id": "192",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: unnest() can only be applied to array, struct and null",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/193_type_array_of_mixed_error.sql",
+  "id": "193",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "List(Int64)",
+     "name": "x",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/194_type_compare_struct_lt_error.sql",
+  "id": "194",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Boolean",
+     "name": "x",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/195_type_group_by_array_error.sql",
+  "id": "195",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "List(Utf8)",
+     "name": "tags",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "n",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/196_type_in_list_mismatch_error.sql",
+  "id": "196",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/197_type_between_mismatch_error.sql",
+  "id": "197",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/198_type_having_non_bool_error.sql",
+  "id": "198",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Cannot create filter with non-boolean predicate 'count(Int64(1))' returning Int64",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/199_type_limit_non_integer_error.sql",
+  "id": "199",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/200_fx_dataform_customer_revenue_create.sql",
+  "id": "200",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "country",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "revenue_cents",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/201_fx_dataform_daily_revenue_create.sql",
+  "id": "201",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Date32",
+     "name": "order_date",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "revenue_cents",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/202_fx_dataform_daily_revenue_mv_create.sql",
+  "id": "202",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: Ambiguous reference to unqualified field amount_cents",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/203_fx_dataform_disabled_table_create.sql",
+  "id": "203",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/204_fx_dataform_event_type_counts_create.sql",
+  "id": "204",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Utf8",
+     "name": "event_type",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "event_count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/205_fx_dataform_events_incremental_ops_create.sql",
+  "id": "205",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named watermark.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/206_fx_dataform_events_insert_overwrite_create.sql",
+  "id": "206",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/207_fx_dataform_events_insert_overwrite_incremental.sql",
+  "id": "207",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'timestamp_sub'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/208_fx_dataform_events_merge_predicates_create.sql",
+  "id": "208",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/209_fx_dataform_events_partitioned_create.sql",
+  "id": "209",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "event_type",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/210_fx_dataform_events_partitioned_incremental.sql",
+  "id": "210",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'timestamp_sub'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/211_fx_dataform_events_protected_create.sql",
+  "id": "211",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/212_fx_dataform_events_protected_incremental.sql",
+  "id": "212",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/213_fx_dataform_js_defined_table_create.sql",
+  "id": "213",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/214_fx_dataform_order_ids_seen_create.sql",
+  "id": "214",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/215_fx_dataform_order_ids_seen_incremental.sql",
+  "id": "215",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/216_fx_dataform_orders_current_create.sql",
+  "id": "216",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "amount_cents",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "is_cancelled",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "updated_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/217_fx_dataform_orders_current_incremental.sql",
+  "id": "217",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "amount_cents",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "is_cancelled",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "updated_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/218_fx_dataform_orders_with_ops_create.sql",
+  "id": "218",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Schema error: No field named cutoff.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/219_fx_dataform_shipped_events_create.sql",
+  "id": "219",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/220_fx_dataform_shipped_events_incremental.sql",
+  "id": "220",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/221_fx_dataform_valid_orders_create.sql",
+  "id": "221",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "amount_cents",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/222_fx_dataform_order_events_log_create.sql",
+  "id": "222",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "event_type",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/223_fx_dataform_order_events_log_incremental.sql",
+  "id": "223",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "event_type",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/224_fx_dataform_stg_customers_create.sql",
+  "id": "224",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "country",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/225_fx_dataform_stg_orders_create.sql",
+  "id": "225",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'date'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/226_fx_dbt_order_events_log_create.sql",
+  "id": "226",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "event_type",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/227_fx_dbt_stg_customers_create.sql",
+  "id": "227",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "country",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/228_fx_dbt_stg_orders_create.sql",
+  "id": "228",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "error": "Error during planning: Invalid function 'date'.",
+   "verdict": "reject"
+  }
+ },
+ {
+  "file": "cases/229_fx_dbt_customer_revenue_create.sql",
+  "id": "229",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "country",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "revenue_cents",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/230_fx_dbt_daily_revenue_create.sql",
+  "id": "230",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Date32",
+     "name": "order_date",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "revenue_cents",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/231_fx_dbt_event_type_counts_create.sql",
+  "id": "231",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Utf8",
+     "name": "event_type",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "event_count",
+     "nullable": false
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/232_fx_dbt_orders_current_create.sql",
+  "id": "232",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "amount_cents",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "is_cancelled",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "updated_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/233_fx_dbt_valid_orders_create.sql",
+  "id": "233",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "amount_cents",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/234_fx_dbt_order_ids_seen_create.sql",
+  "id": "234",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/235_fx_dbt_shipped_events_create.sql",
+  "id": "235",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/236_fx_dbt_order_events_log_incremental.sql",
+  "id": "236",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Utf8",
+     "name": "event_type",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/237_fx_dbt_orders_current_incremental.sql",
+  "id": "237",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "customer_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "amount_cents",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Boolean",
+     "name": "is_cancelled",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "updated_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/238_fx_dbt_order_ids_seen_incremental.sql",
+  "id": "238",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ },
+ {
+  "file": "cases/239_fx_dbt_shipped_events_incremental.sql",
+  "id": "239",
+  "parse": {
+   "statements": 1,
+   "verdict": "accept"
+  },
+  "plan": {
+   "output_columns": [
+    {
+     "arrow_type": "Int64",
+     "name": "event_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Int64",
+     "name": "order_id",
+     "nullable": true
+    },
+    {
+     "arrow_type": "Timestamp(µs, \"UTC\")",
+     "name": "occurred_at",
+     "nullable": true
+    }
+   ],
+   "verdict": "accept"
+  }
+ }
+]

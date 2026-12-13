@@ -1,0 +1,17 @@
+# Research prototype, not product code. The formal specification is used as it is,
+# through a path dependency; nothing of it is copied or changed.
+name = "gsql-convert"
+version = "0.0.0"
+defaultTargets = ["gsql-convert"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+[[require]]
+name = "flowtract-formal"
+path = "../../../../formal"
+
+[[lean_lib]]
+name = "Convert"
+
+[[lean_exe]]
+name = "gsql-convert"
+root = "Main"

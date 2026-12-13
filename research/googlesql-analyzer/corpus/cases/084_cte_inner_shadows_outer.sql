@@ -1,0 +1,1 @@
+WITH t AS (SELECT 1 AS a), u AS (WITH t AS (SELECT 'x' AS a) SELECT a FROM t) SELECT t.a AS a1, u.a AS a2 FROM t CROSS JOIN u

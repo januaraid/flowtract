@@ -1,0 +1,1 @@
+SELECT * FROM (SELECT 1 AS `ä`) AS l JOIN (SELECT 1 AS `Ä`) AS r USING (`ä`)

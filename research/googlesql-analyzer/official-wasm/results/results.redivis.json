@@ -1,0 +1,3086 @@
+{
+ "tool": "redivis_dump.mjs (prototype) over redivis/googlesql-wasm v0.3.0",
+ "upstream_version": "2026.10.3",
+ "product_mode": "PRODUCT_EXTERNAL",
+ "features": "max (computed from options.proto annotations)",
+ "enabled_feature_count": 261,
+ "default_timezone": "UTC",
+ "emulate_bq_catalog": true,
+ "cases": [
+  {
+   "case": "001_select_columns",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "001_select_columns.resolved.pb"
+  },
+  {
+   "case": "002_select_star",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "country",
+     "type": "STRING"
+    },
+    {
+     "name": "is_test",
+     "type": "BOOL"
+    }
+   ],
+   "ast_file": "002_select_star.resolved.pb"
+  },
+  {
+   "case": "003_select_literals_no_from",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "i",
+     "type": "INT64"
+    },
+    {
+     "name": "s",
+     "type": "STRING"
+    },
+    {
+     "name": "b",
+     "type": "BOOL"
+    },
+    {
+     "name": "f",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "n",
+     "type": "NUMERIC"
+    },
+    {
+     "name": "d",
+     "type": "DATE"
+    },
+    {
+     "name": "t",
+     "type": "TIMESTAMP"
+    },
+    {
+     "name": "y",
+     "type": "BYTES"
+    }
+   ],
+   "ast_file": "003_select_literals_no_from.resolved.pb"
+  },
+  {
+   "case": "004_select_distinct",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "004_select_distinct.resolved.pb"
+  },
+  {
+   "case": "005_select_trailing_comma",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "005_select_trailing_comma.resolved.pb"
+  },
+  {
+   "case": "006_select_double_quoted_string",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "STRING"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "006_select_double_quoted_string.resolved.pb"
+  },
+  {
+   "case": "007_where_not_and",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "007_where_not_and.resolved.pb"
+  },
+  {
+   "case": "008_where_like_between_in",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "008_where_like_between_in.resolved.pb"
+  },
+  {
+   "case": "009_where_non_bool_error",
+   "verdict": "rejected",
+   "error": "WHERE clause should return type BOOL, but returns INT64 [at 1:59]"
+  },
+  {
+   "case": "010_where_ne_operators",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "010_where_ne_operators.resolved.pb"
+  },
+  {
+   "case": "011_alias_expression",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "plus_one",
+     "type": "INT64"
+    },
+    {
+     "name": "twice",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "011_alias_expression.resolved.pb"
+  },
+  {
+   "case": "012_alias_anonymous",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "$col1",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "012_alias_anonymous.resolved.pb"
+  },
+  {
+   "case": "013_alias_in_where_error",
+   "verdict": "rejected",
+   "error": "Unrecognized name: a [at 1:68]"
+  },
+  {
+   "case": "014_alias_duplicate_output_names",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "014_alias_duplicate_output_names.resolved.pb"
+  },
+  {
+   "case": "015_alias_order_by_limit",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "015_alias_order_by_limit.resolved.pb"
+  },
+  {
+   "case": "016_alias_table_duplicate_error",
+   "verdict": "rejected",
+   "error": "Duplicate table alias a in the same FROM clause [at 1:98]"
+  },
+  {
+   "case": "017_null_is_null",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "a",
+     "type": "BOOL"
+    },
+    {
+     "name": "b",
+     "type": "BOOL"
+    }
+   ],
+   "ast_file": "017_null_is_null.resolved.pb"
+  },
+  {
+   "case": "018_null_literal_equals",
+   "verdict": "rejected",
+   "error": "Operands of = cannot be literal NULL [at 1:12]"
+  },
+  {
+   "case": "019_null_three_valued_logic",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "eq",
+     "type": "BOOL"
+    },
+    {
+     "name": "a",
+     "type": "BOOL"
+    },
+    {
+     "name": "o",
+     "type": "BOOL"
+    },
+    {
+     "name": "n",
+     "type": "BOOL"
+    },
+    {
+     "name": "a2",
+     "type": "BOOL"
+    }
+   ],
+   "ast_file": "019_null_three_valued_logic.resolved.pb"
+  },
+  {
+   "case": "020_null_in_list",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "BOOL"
+    },
+    {
+     "name": "b",
+     "type": "BOOL"
+    },
+    {
+     "name": "c",
+     "type": "BOOL"
+    },
+    {
+     "name": "d",
+     "type": "BOOL"
+    }
+   ],
+   "ast_file": "020_null_in_list.resolved.pb"
+  },
+  {
+   "case": "021_null_not_in_subquery",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "021_null_not_in_subquery.resolved.pb"
+  },
+  {
+   "case": "022_null_coalesce_ifnull_nullif",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64"
+    },
+    {
+     "name": "b",
+     "type": "INT64"
+    },
+    {
+     "name": "c",
+     "type": "INT64"
+    },
+    {
+     "name": "d",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "022_null_coalesce_ifnull_nullif.resolved.pb"
+  },
+  {
+   "case": "023_null_coalesce_supertype",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "FLOAT64"
+    }
+   ],
+   "ast_file": "023_null_coalesce_supertype.resolved.pb"
+  },
+  {
+   "case": "024_null_bare",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "n",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "024_null_bare.resolved.pb"
+  },
+  {
+   "case": "025_null_is_distinct_from",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "d",
+     "type": "BOOL"
+    },
+    {
+     "name": "t",
+     "type": "BOOL"
+    },
+    {
+     "name": "f",
+     "type": "BOOL"
+    }
+   ],
+   "ast_file": "025_null_is_distinct_from.resolved.pb"
+  },
+  {
+   "case": "026_null_aggregate_empty",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "INT64"
+    },
+    {
+     "name": "c",
+     "type": "INT64"
+    },
+    {
+     "name": "n",
+     "type": "INT64"
+    },
+    {
+     "name": "a",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "m",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "026_null_aggregate_empty.resolved.pb"
+  },
+  {
+   "case": "027_null_aggregate_skips_null",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "INT64"
+    },
+    {
+     "name": "c",
+     "type": "INT64"
+    },
+    {
+     "name": "n",
+     "type": "INT64"
+    },
+    {
+     "name": "a",
+     "type": "FLOAT64"
+    }
+   ],
+   "ast_file": "027_null_aggregate_skips_null.resolved.pb"
+  },
+  {
+   "case": "028_null_comparison_filter",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "gt",
+     "type": "INT64"
+    },
+    {
+     "name": "not_gt",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "028_null_comparison_filter.resolved.pb"
+  },
+  {
+   "case": "029_cast_basic",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "STRING"
+    },
+    {
+     "name": "i",
+     "type": "INT64"
+    },
+    {
+     "name": "n",
+     "type": "NUMERIC"
+    },
+    {
+     "name": "f",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "r",
+     "type": "INT64"
+    },
+    {
+     "name": "r2",
+     "type": "INT64"
+    },
+    {
+     "name": "r3",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "029_cast_basic.resolved.pb"
+  },
+  {
+   "case": "030_cast_safe_cast",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64"
+    },
+    {
+     "name": "b",
+     "type": "DATE"
+    },
+    {
+     "name": "c",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "030_cast_safe_cast.resolved.pb"
+  },
+  {
+   "case": "031_cast_invalid_value_runtime",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "031_cast_invalid_value_runtime.resolved.pb"
+  },
+  {
+   "case": "032_cast_invalid_literal",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "032_cast_invalid_literal.resolved.pb"
+  },
+  {
+   "case": "033_cast_disallowed_error",
+   "verdict": "rejected",
+   "error": "Invalid cast from BOOL to DATE [at 1:13]"
+  },
+  {
+   "case": "034_coerce_arithmetic",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "NUMERIC"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "c",
+     "type": "NUMERIC"
+    },
+    {
+     "name": "d",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "e",
+     "type": "INT64"
+    },
+    {
+     "name": "g",
+     "type": "NUMERIC"
+    },
+    {
+     "name": "h",
+     "type": "NUMERIC"
+    }
+   ],
+   "ast_file": "034_coerce_arithmetic.resolved.pb"
+  },
+  {
+   "case": "035_coerce_arithmetic_float_column",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64"
+    }
+   ],
+   "ast_file": "035_coerce_arithmetic_float_column.resolved.pb"
+  },
+  {
+   "case": "036_coerce_comparison",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "BOOL"
+    },
+    {
+     "name": "b",
+     "type": "BOOL"
+    },
+    {
+     "name": "c",
+     "type": "BOOL"
+    }
+   ],
+   "ast_file": "036_coerce_comparison.resolved.pb"
+  },
+  {
+   "case": "037_coerce_string_literal_to_date",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "product_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "037_coerce_string_literal_to_date.resolved.pb"
+  },
+  {
+   "case": "038_coerce_string_column_to_date_error",
+   "verdict": "rejected",
+   "error": "No matching signature for operator >= for argument types: DATE, STRING\n  Signature: T1 >= T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {STRING, DATE}\n  Signature: JSON >= JSON\n    Argument 1: Unable to coerce type DATE to expected type JSON\n  Signature: JSON >= JSON\n    Argument 2: Unable to coerce type STRING to expected type JSON [at 1:63]"
+  },
+  {
+   "case": "039_coerce_int_string_compare_error",
+   "verdict": "rejected",
+   "error": "No matching signature for operator = for argument types: INT64, STRING\n  Signature: T1 = T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {INT64, STRING}\n  Signature: JSON = JSON\n    Argument 1: Unable to coerce type INT64 to expected type JSON\n  Signature: JSON = JSON\n    Argument 2: Unable to coerce type STRING to expected type JSON [at 1:8]"
+  },
+  {
+   "case": "040_coerce_timestamp_date_compare_error",
+   "verdict": "rejected",
+   "error": "No matching signature for operator > for argument types: TIMESTAMP, DATE\n  Signature: T1 > T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {DATE, TIMESTAMP}\n  Signature: JSON > JSON\n    Argument 1: Unable to coerce type TIMESTAMP to expected type JSON\n  Signature: JSON > JSON\n    Argument 2: Unable to coerce type DATE to expected type JSON [at 1:59]"
+  },
+  {
+   "case": "041_coerce_string_literal_to_timestamp",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "041_coerce_string_literal_to_timestamp.resolved.pb"
+  },
+  {
+   "case": "042_coerce_union_supertype",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "NUMERIC"
+    },
+    {
+     "name": "y",
+     "type": "FLOAT64"
+    }
+   ],
+   "ast_file": "042_coerce_union_supertype.resolved.pb"
+  },
+  {
+   "case": "043_coerce_union_incompatible_error",
+   "verdict": "rejected",
+   "error": "Column 1 in UNION ALL has incompatible types: INT64, STRING [at 1:63]"
+  },
+  {
+   "case": "044_coerce_union_column_count_error",
+   "verdict": "rejected",
+   "error": "Queries in UNION ALL have mismatched column count; query 1 has 2 columns, query 2 has 1 column [at 1:76]"
+  },
+  {
+   "case": "045_coerce_case_supertype",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "NUMERIC"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "c",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "045_coerce_case_supertype.resolved.pb"
+  },
+  {
+   "case": "046_coerce_case_incompatible_error",
+   "verdict": "rejected",
+   "error": "No matching signature for operator CASE; all THEN/ELSE arguments must be coercible to a common type but found: INT64, STRING; actual argument types (WHEN THEN) ELSE: (BOOL INT64) STRING [at 1:8]"
+  },
+  {
+   "case": "047_coerce_function_arguments",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "d",
+     "type": "INT64"
+    },
+    {
+     "name": "e",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "047_coerce_function_arguments.resolved.pb"
+  },
+  {
+   "case": "048_coerce_int64_overflow",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "048_coerce_int64_overflow.resolved.pb"
+  },
+  {
+   "case": "049_coerce_int64_overflow_column",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "049_coerce_int64_overflow_column.resolved.pb"
+  },
+  {
+   "case": "050_coerce_concat_operator_error",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "050_coerce_concat_operator_error.resolved.pb"
+  },
+  {
+   "case": "051_coerce_string_plus_int_error",
+   "verdict": "rejected",
+   "error": "Could not cast literal \"a\" to type DATE [at 1:8]"
+  },
+  {
+   "case": "052_coerce_division_by_zero",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64"
+    }
+   ],
+   "ast_file": "052_coerce_division_by_zero.resolved.pb"
+  },
+  {
+   "case": "053_case_searched",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "size",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "053_case_searched.resolved.pb"
+  },
+  {
+   "case": "054_case_simple_null",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "x",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "054_case_simple_null.resolved.pb"
+  },
+  {
+   "case": "055_case_condition_not_bool_error",
+   "verdict": "rejected",
+   "error": "No matching signature for operator CASE; all WHEN argument types must be BOOL but found: INT64; actual argument types (WHEN THEN) ELSE: (INT64 INT64) INT64 [at 1:8]"
+  },
+  {
+   "case": "056_join_inner_on",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "country",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "056_join_inner_on.resolved.pb"
+  },
+  {
+   "case": "057_join_left",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "057_join_left.resolved.pb"
+  },
+  {
+   "case": "058_join_full_using",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "058_join_full_using.resolved.pb"
+  },
+  {
+   "case": "059_join_cross",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "059_join_cross.resolved.pb"
+  },
+  {
+   "case": "060_join_comma",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "060_join_comma.resolved.pb"
+  },
+  {
+   "case": "061_join_using_select_star",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "061_join_using_select_star.resolved.pb"
+  },
+  {
+   "case": "062_join_implicit_table_alias",
+   "verdict": "rejected",
+   "error": "Unrecognized name: orders; Did you mean order_id? [at 1:121]"
+  },
+  {
+   "case": "063_join_ambiguous_column_error",
+   "verdict": "rejected",
+   "error": "Column name order_id is ambiguous [at 1:8]"
+  },
+  {
+   "case": "064_join_on_type_mismatch_error",
+   "verdict": "rejected",
+   "error": "No matching signature for operator = for argument types: INT64, STRING\n  Signature: T1 = T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {INT64, STRING}\n  Signature: JSON = JSON\n    Argument 1: Unable to coerce type INT64 to expected type JSON\n  Signature: JSON = JSON\n    Argument 2: Unable to coerce type STRING to expected type JSON [at 1:107]"
+  },
+  {
+   "case": "065_join_missing_condition_error",
+   "verdict": "rejected",
+   "error": "INNER JOIN must have an immediately following ON or USING clause [at 1:60]"
+  },
+  {
+   "case": "066_join_using_unknown_column_error",
+   "verdict": "rejected",
+   "error": "Column order_id in USING clause not found on right side of join [at 1:97]"
+  },
+  {
+   "case": "067_group_count_sum",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "n",
+     "type": "INT64"
+    },
+    {
+     "name": "total",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "067_group_count_sum.resolved.pb"
+  },
+  {
+   "case": "068_group_count_distinct",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "n",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "068_group_count_distinct.resolved.pb"
+  },
+  {
+   "case": "069_group_having",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "total",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "069_group_having.resolved.pb"
+  },
+  {
+   "case": "070_group_by_ordinal",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "d",
+     "type": "DATE"
+    },
+    {
+     "name": "n",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "070_group_by_ordinal.resolved.pb"
+  },
+  {
+   "case": "071_group_by_alias",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "d",
+     "type": "DATE"
+    },
+    {
+     "name": "n",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "071_group_by_alias.resolved.pb"
+  },
+  {
+   "case": "072_group_by_all",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL"
+    },
+    {
+     "name": "n",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "072_group_by_all.resolved.pb"
+  },
+  {
+   "case": "073_group_by_rollup",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "total",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "073_group_by_rollup.resolved.pb"
+  },
+  {
+   "case": "074_group_sum_numeric_avg",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "NUMERIC"
+    },
+    {
+     "name": "b",
+     "type": "NUMERIC"
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64"
+    },
+    {
+     "name": "d",
+     "type": "INT64"
+    },
+    {
+     "name": "e",
+     "type": "NUMERIC"
+    }
+   ],
+   "ast_file": "074_group_sum_numeric_avg.resolved.pb"
+  },
+  {
+   "case": "075_group_misc_aggregates",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "ids",
+     "type": "ARRAY<INT64>"
+    },
+    {
+     "name": "s",
+     "type": "STRING"
+    },
+    {
+     "name": "c",
+     "type": "INT64"
+    },
+    {
+     "name": "v",
+     "type": "INT64"
+    },
+    {
+     "name": "l",
+     "type": "BOOL"
+    },
+    {
+     "name": "ad",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "075_group_misc_aggregates.resolved.pb"
+  },
+  {
+   "case": "076_group_non_grouped_column_error",
+   "verdict": "rejected",
+   "error": "SELECT list expression references column order_id which is neither grouped nor aggregated [at 1:21]"
+  },
+  {
+   "case": "077_group_aggregate_in_where_error",
+   "verdict": "rejected",
+   "error": "Aggregate function SUM not allowed in WHERE clause [at 1:62]"
+  },
+  {
+   "case": "078_group_nested_aggregate_error",
+   "verdict": "rejected",
+   "error": "Multi-level aggregation requires the enclosing aggregate function to have one or more GROUP BY modifiers. [at 1:8]"
+  },
+  {
+   "case": "079_group_sum_string_error",
+   "verdict": "rejected",
+   "error": "No matching signature for aggregate function SUM\n  Argument types: STRING\n  Signature: SUM(INT64)\n    Argument 1: Unable to coerce type STRING to expected type INT64\n  Signature: SUM(FLOAT64)\n    Argument 1: Unable to coerce type STRING to expected type FLOAT64\n  Signature: SUM(NUMERIC)\n    Argument 1: Unable to coerce type STRING to expected type NUMERIC\n  Signature: SUM(BIGNUMERIC)\n    Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC\n  Signature: SUM(INTERVAL)\n    Argument 1: Unable to coerce type STRING to expected type INTERVAL [at 1:8]"
+  },
+  {
+   "case": "080_group_mixed_without_group_by_error",
+   "verdict": "rejected",
+   "error": "SELECT list expression references column customer_id which is neither grouped nor aggregated [at 1:8]"
+  },
+  {
+   "case": "081_cte_simple",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "081_cte_simple.resolved.pb"
+  },
+  {
+   "case": "082_cte_chained",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "total",
+     "type": "INT64"
+    },
+    {
+     "name": "country",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "082_cte_chained.resolved.pb"
+  },
+  {
+   "case": "083_cte_shadows_table_name",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "083_cte_shadows_table_name.resolved.pb"
+  },
+  {
+   "case": "084_cte_inner_shadows_outer",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a1",
+     "type": "INT64"
+    },
+    {
+     "name": "a2",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "084_cte_inner_shadows_outer.resolved.pb"
+  },
+  {
+   "case": "085_cte_recursive",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "i",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "085_cte_recursive.resolved.pb"
+  },
+  {
+   "case": "086_cte_forward_reference_error",
+   "verdict": "rejected",
+   "error": "Table not found: b [at 1:26]"
+  },
+  {
+   "case": "087_cte_duplicate_name_error",
+   "verdict": "rejected",
+   "error": "Duplicate alias a for WITH subquery [at 1:28]"
+  },
+  {
+   "case": "088_subquery_scalar",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "mx",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "088_subquery_scalar.resolved.pb"
+  },
+  {
+   "case": "089_subquery_in",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "089_subquery_in.resolved.pb"
+  },
+  {
+   "case": "090_subquery_exists_correlated",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "090_subquery_exists_correlated.resolved.pb"
+  },
+  {
+   "case": "091_subquery_correlated_scalar",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "n",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "091_subquery_correlated_scalar.resolved.pb"
+  },
+  {
+   "case": "092_subquery_array",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "ids",
+     "type": "ARRAY<INT64>"
+    }
+   ],
+   "ast_file": "092_subquery_array.resolved.pb"
+  },
+  {
+   "case": "093_subquery_derived_table",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "n",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "093_subquery_derived_table.resolved.pb"
+  },
+  {
+   "case": "094_subquery_scalar_two_columns_error",
+   "verdict": "rejected",
+   "error": "Scalar subquery cannot have more than one column unless using SELECT AS STRUCT to build STRUCT values [at 1:8]"
+  },
+  {
+   "case": "095_subquery_in_type_mismatch_error",
+   "verdict": "rejected",
+   "error": "Cannot execute IN subquery with uncomparable types INT64 and STRING [at 1:59]"
+  },
+  {
+   "case": "096_subquery_correlated_inner_shadows",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "096_subquery_correlated_inner_shadows.resolved.pb"
+  },
+  {
+   "case": "097_window_row_number",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "rn",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "097_window_row_number.resolved.pb"
+  },
+  {
+   "case": "098_window_sum_frame",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "running",
+     "type": "INT64"
+    },
+    {
+     "name": "prev",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "098_window_sum_frame.resolved.pb"
+  },
+  {
+   "case": "099_window_named",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "r",
+     "type": "INT64"
+    },
+    {
+     "name": "s",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "099_window_named.resolved.pb"
+  },
+  {
+   "case": "100_window_qualify",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "100_window_qualify.resolved.pb"
+  },
+  {
+   "case": "101_window_in_where_error",
+   "verdict": "rejected",
+   "error": "Analytic function not allowed in WHERE clause [at 1:59]"
+  },
+  {
+   "case": "102_window_unknown_named_error",
+   "verdict": "rejected",
+   "error": "Unrecognized window alias w [at 1:31]"
+  },
+  {
+   "case": "103_insert_values",
+   "verdict": "accepted",
+   "node_kind": "insertStmt",
+   "ast_file": "103_insert_values.resolved.pb"
+  },
+  {
+   "case": "104_insert_select",
+   "verdict": "accepted",
+   "node_kind": "insertStmt",
+   "ast_file": "104_insert_select.resolved.pb"
+  },
+  {
+   "case": "105_insert_without_column_list",
+   "verdict": "accepted",
+   "node_kind": "insertStmt",
+   "ast_file": "105_insert_without_column_list.resolved.pb"
+  },
+  {
+   "case": "106_insert_literal_coercion",
+   "verdict": "accepted",
+   "node_kind": "insertStmt",
+   "ast_file": "106_insert_literal_coercion.resolved.pb"
+  },
+  {
+   "case": "107_insert_int_into_numeric",
+   "verdict": "accepted",
+   "node_kind": "insertStmt",
+   "ast_file": "107_insert_int_into_numeric.resolved.pb"
+  },
+  {
+   "case": "108_insert_column_count_error",
+   "verdict": "rejected",
+   "error": "Inserted row has wrong column count; Has 2, expected 1 [at 1:71]"
+  },
+  {
+   "case": "109_insert_type_mismatch_error",
+   "verdict": "rejected",
+   "error": "Value has type STRING which cannot be inserted into column order_id, which has type INT64 [at 1:72]"
+  },
+  {
+   "case": "110_insert_float_into_int_error",
+   "verdict": "rejected",
+   "error": "Query column 1 has type FLOAT64 which cannot be inserted into column order_id, which has type INT64 [at 1:64]"
+  },
+  {
+   "case": "111_insert_unknown_column_error",
+   "verdict": "rejected",
+   "error": "Column nope is not present in table flowtract-fixture.mart.order_ids_seen [at 1:54]"
+  },
+  {
+   "case": "112_insert_unknown_table_error",
+   "verdict": "rejected",
+   "error": "Table not found: `flowtract-fixture.mart.no_such_table` [at 1:13]"
+  },
+  {
+   "case": "113_update_where",
+   "verdict": "accepted",
+   "node_kind": "updateStmt",
+   "ast_file": "113_update_where.resolved.pb"
+  },
+  {
+   "case": "114_delete_where",
+   "verdict": "accepted",
+   "node_kind": "deleteStmt",
+   "ast_file": "114_delete_where.resolved.pb"
+  },
+  {
+   "case": "115_delete_without_where_error",
+   "verdict": "rejected",
+   "error": "DELETE must have a WHERE clause [at 1:1]"
+  },
+  {
+   "case": "116_merge_key_equality",
+   "verdict": "accepted",
+   "node_kind": "mergeStmt",
+   "ast_file": "116_merge_key_equality.resolved.pb"
+  },
+  {
+   "case": "117_merge_dbt_form",
+   "verdict": "accepted",
+   "node_kind": "mergeStmt",
+   "ast_file": "117_merge_dbt_form.resolved.pb"
+  },
+  {
+   "case": "118_merge_on_false",
+   "verdict": "accepted",
+   "node_kind": "mergeStmt",
+   "ast_file": "118_merge_on_false.resolved.pb"
+  },
+  {
+   "case": "119_merge_not_matched_by_source",
+   "verdict": "accepted",
+   "node_kind": "mergeStmt",
+   "ast_file": "119_merge_not_matched_by_source.resolved.pb"
+  },
+  {
+   "case": "120_merge_insert_row",
+   "verdict": "accepted",
+   "node_kind": "mergeStmt",
+   "ast_file": "120_merge_insert_row.resolved.pb"
+  },
+  {
+   "case": "121_merge_update_type_error",
+   "verdict": "rejected",
+   "error": "Value of type STRING cannot be assigned to amount_cents, which has type INT64 [at 1:179]"
+  },
+  {
+   "case": "122_merge_unknown_source_column_error",
+   "verdict": "rejected",
+   "error": "Name order_id not found inside S [at 1:208]"
+  },
+  {
+   "case": "123_merge_on_not_bool_error",
+   "verdict": "rejected",
+   "error": "merge condition should return type BOOL, but returns INT64 [at 1:125]"
+  },
+  {
+   "case": "124_bq_backtick_per_part",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "124_bq_backtick_per_part.resolved.pb"
+  },
+  {
+   "case": "125_bq_dash_project_unquoted",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "125_bq_dash_project_unquoted.resolved.pb"
+  },
+  {
+   "case": "126_bq_unnest_struct_field",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "product_id",
+     "type": "INT64"
+    },
+    {
+     "name": "tag",
+     "type": "STRING"
+    },
+    {
+     "name": "off",
+     "type": "INT64"
+    },
+    {
+     "name": "w",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "126_bq_unnest_struct_field.resolved.pb"
+  },
+  {
+   "case": "127_bq_array_struct_literals",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "ARRAY<INT64>"
+    },
+    {
+     "name": "s",
+     "type": "STRUCT<x INT64, y STRING>"
+    },
+    {
+     "name": "t",
+     "type": "ARRAY<STRING>"
+    },
+    {
+     "name": "m",
+     "type": "ARRAY<FLOAT64>"
+    },
+    {
+     "name": "first",
+     "type": "INT64"
+    },
+    {
+     "name": "missing",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "127_bq_array_struct_literals.resolved.pb"
+  },
+  {
+   "case": "128_bq_array_functions",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "n",
+     "type": "INT64"
+    },
+    {
+     "name": "g",
+     "type": "ARRAY<INT64>"
+    },
+    {
+     "name": "has_new",
+     "type": "BOOL"
+    },
+    {
+     "name": "joined",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "128_bq_array_functions.resolved.pb"
+  },
+  {
+   "case": "129_bq_select_star_except_replace",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    },
+    {
+     "name": "ordered_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "129_bq_select_star_except_replace.resolved.pb"
+  },
+  {
+   "case": "130_bq_select_star_except_unknown_error",
+   "verdict": "rejected",
+   "error": "Column nope in SELECT * EXCEPT list does not exist [at 1:18]"
+  },
+  {
+   "case": "131_bq_select_as_struct",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "items",
+     "type": "ARRAY<STRUCT<order_id INT64, amount_cents INT64>>"
+    },
+    {
+     "name": "ids",
+     "type": "ARRAY<STRUCT<id INT64>>"
+    }
+   ],
+   "ast_file": "131_bq_select_as_struct.resolved.pb"
+  },
+  {
+   "case": "132_bq_pivot",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "n_shipped",
+     "type": "INT64"
+    },
+    {
+     "name": "n_paid",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "132_bq_pivot.resolved.pb"
+  },
+  {
+   "case": "133_bq_unpivot",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "v",
+     "type": "INT64"
+    },
+    {
+     "name": "k",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "133_bq_unpivot.resolved.pb"
+  },
+  {
+   "case": "134_bq_pipe_syntax",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "total",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "134_bq_pipe_syntax.resolved.pb"
+  },
+  {
+   "case": "135_bq_tablesample",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "135_bq_tablesample.resolved.pb"
+  },
+  {
+   "case": "136_bq_partitiontime",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "view_id",
+     "type": "INT64"
+    },
+    {
+     "name": "pt",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "136_bq_partitiontime.resolved.pb"
+  },
+  {
+   "case": "137_bq_partitiontime_on_plain_table_error",
+   "verdict": "rejected",
+   "error": "Unrecognized name: _PARTITIONTIME [at 1:8]"
+  },
+  {
+   "case": "138_bq_wildcard_table_suffix",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "sfx",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "138_bq_wildcard_table_suffix.resolved.pb"
+  },
+  {
+   "case": "139_bq_for_system_time",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "139_bq_for_system_time.resolved.pb"
+  },
+  {
+   "case": "140_bq_query_parameters",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "140_bq_query_parameters.resolved.pb"
+  },
+  {
+   "case": "141_bq_query_parameter_missing_error",
+   "verdict": "rejected",
+   "error": "Query parameter 'missing' not found [at 1:73]"
+  },
+  {
+   "case": "142_bq_json_functions",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "STRING"
+    },
+    {
+     "name": "q",
+     "type": "JSON"
+    },
+    {
+     "name": "dot",
+     "type": "JSON"
+    },
+    {
+     "name": "pj",
+     "type": "JSON"
+    },
+    {
+     "name": "js",
+     "type": "STRING"
+    },
+    {
+     "name": "n",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "142_bq_json_functions.resolved.pb"
+  },
+  {
+   "case": "143_bq_safe_prefix",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "STRING"
+    },
+    {
+     "name": "b",
+     "type": "DATE"
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64"
+    }
+   ],
+   "ast_file": "143_bq_safe_prefix.resolved.pb"
+  },
+  {
+   "case": "144_bq_date_timestamp_functions",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "d",
+     "type": "DATE"
+    },
+    {
+     "name": "m",
+     "type": "DATE"
+    },
+    {
+     "name": "secs",
+     "type": "INT64"
+    },
+    {
+     "name": "y",
+     "type": "INT64"
+    },
+    {
+     "name": "da",
+     "type": "DATE"
+    },
+    {
+     "name": "fy",
+     "type": "STRING"
+    },
+    {
+     "name": "today",
+     "type": "DATE"
+    },
+    {
+     "name": "ts2",
+     "type": "TIMESTAMP"
+    },
+    {
+     "name": "dj",
+     "type": "DATE"
+    },
+    {
+     "name": "tt",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "144_bq_date_timestamp_functions.resolved.pb"
+  },
+  {
+   "case": "145_bq_string_functions",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "STRING"
+    },
+    {
+     "name": "b",
+     "type": "STRING"
+    },
+    {
+     "name": "c",
+     "type": "INT64"
+    },
+    {
+     "name": "d",
+     "type": "BOOL"
+    },
+    {
+     "name": "e",
+     "type": "ARRAY<STRING>"
+    },
+    {
+     "name": "f",
+     "type": "STRING"
+    },
+    {
+     "name": "g",
+     "type": "STRING"
+    },
+    {
+     "name": "h",
+     "type": "BOOL"
+    }
+   ],
+   "ast_file": "145_bq_string_functions.resolved.pb"
+  },
+  {
+   "case": "146_bq_set_operations_mixed",
+   "verdict": "rejected",
+   "error": "Syntax error: Different set operations cannot be used in the same query without using parentheses for grouping [at 1:127]"
+  },
+  {
+   "case": "147_bq_intersect_distinct",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "147_bq_intersect_distinct.resolved.pb"
+  },
+  {
+   "case": "148_bq_union_without_all_error",
+   "verdict": "rejected",
+   "error": "Syntax error: Expected keyword ALL or keyword DISTINCT but got keyword SELECT [at 1:59]"
+  },
+  {
+   "case": "149_bq_except_without_distinct_error",
+   "verdict": "rejected",
+   "error": "EXCEPT must be followed by ALL, DISTINCT, or \"(\" [at 1:53]"
+  },
+  {
+   "case": "150_bq_script_declare_begin",
+   "verdict": "rejected",
+   "error": "Syntax error: Unexpected keyword DECLARE [at 1:1]"
+  },
+  {
+   "case": "151_bq_create_table_partition_options",
+   "verdict": "accepted",
+   "node_kind": "createTableAsSelectStmt",
+   "ast_file": "151_bq_create_table_partition_options.resolved.pb"
+  },
+  {
+   "case": "152_bq_create_table_columns",
+   "verdict": "rejected",
+   "error": "Unrecognized name: _PARTITIONDATE [at 1:192]"
+  },
+  {
+   "case": "153_bq_create_view",
+   "verdict": "accepted",
+   "node_kind": "createViewStmt",
+   "ast_file": "153_bq_create_view.resolved.pb"
+  },
+  {
+   "case": "154_bq_create_table_as_select_type_error",
+   "verdict": "rejected",
+   "error": "Column 'order_id' has type STRING which cannot be coerced from query output type INT64 [at 1:57]"
+  },
+  {
+   "case": "155_udf_persistent_call",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "units",
+     "type": "NUMERIC"
+    }
+   ],
+   "ast_file": "155_udf_persistent_call.resolved.pb"
+  },
+  {
+   "case": "156_udf_persistent_wrong_type_error",
+   "verdict": "rejected",
+   "error": "No matching signature for function FLOWTRACT_UDF:FLOWTRACT-FIXTURE.LIB.CENTS_TO_UNITS\n  Argument types: STRING\n  Signature: FLOWTRACT-FIXTURE.LIB.CENTS_TO_UNITS(INT64)\n    Argument 1: Unable to coerce type STRING to expected type INT64 [at 1:8]"
+  },
+  {
+   "case": "157_udf_persistent_unknown_error",
+   "verdict": "rejected",
+   "error": "Function not found: `flowtract-fixture.lib.no_such_fn` [at 1:8]"
+  },
+  {
+   "case": "158_udf_temp_sql",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "y",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "158_udf_temp_sql.resolved.pb"
+  },
+  {
+   "case": "159_udf_temp_sql_inferred_return",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "y",
+     "type": "FLOAT64"
+    }
+   ],
+   "ast_file": "159_udf_temp_sql_inferred_return.resolved.pb"
+  },
+  {
+   "case": "160_udf_temp_js",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "n",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "160_udf_temp_js.resolved.pb"
+  },
+  {
+   "case": "161_udf_temp_any_type",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64"
+    }
+   ],
+   "ast_file": "161_udf_temp_any_type.resolved.pb"
+  },
+  {
+   "case": "162_syntax_keyword_typo",
+   "verdict": "rejected",
+   "error": "Syntax error: Unexpected identifier \"SELEC\" [at 1:1]"
+  },
+  {
+   "case": "163_syntax_missing_from_item",
+   "verdict": "rejected",
+   "error": "Syntax error: Unexpected end of statement [at 1:21]"
+  },
+  {
+   "case": "164_syntax_unbalanced_paren",
+   "verdict": "rejected",
+   "error": "Syntax error: Expected \",\" but got keyword FROM [at 1:26]"
+  },
+  {
+   "case": "165_syntax_reserved_alias",
+   "verdict": "rejected",
+   "error": "Syntax error: Unexpected keyword SELECT [at 1:20]"
+  },
+  {
+   "case": "166_syntax_unterminated_string",
+   "verdict": "rejected",
+   "error": "Syntax error: Unclosed string literal [at 1:8]"
+  },
+  {
+   "case": "167_syntax_double_where",
+   "verdict": "rejected",
+   "error": "Syntax error: Expected \";\" or end of input but got keyword WHERE [at 1:64]"
+  },
+  {
+   "case": "168_syntax_limit_without_count",
+   "verdict": "rejected",
+   "error": "Syntax error: Unexpected end of statement [at 1:58]"
+  },
+  {
+   "case": "169_syntax_double_equals",
+   "verdict": "rejected",
+   "error": "Syntax error: Unexpected \"=\" [at 1:69]"
+  },
+  {
+   "case": "170_syntax_postgres_cast",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "170_syntax_postgres_cast.resolved.pb"
+  },
+  {
+   "case": "171_syntax_ilike",
+   "verdict": "rejected",
+   "error": "Syntax error: Expected \";\" or end of input but got identifier \"ILIKE\" [at 1:73]"
+  },
+  {
+   "case": "172_syntax_select_top",
+   "verdict": "rejected",
+   "error": "Syntax error: Expected \";\" or end of input but got integer literal \"1\" [at 1:12]"
+  },
+  {
+   "case": "173_syntax_limit_comma",
+   "verdict": "rejected",
+   "error": "Syntax error: Expected \";\" or end of input but got \",\" [at 1:60]"
+  },
+  {
+   "case": "174_syntax_group_by_before_where",
+   "verdict": "rejected",
+   "error": "Syntax error: Expected \";\" or end of input but got keyword WHERE [at 1:77]"
+  },
+  {
+   "case": "175_syntax_missing_select_list",
+   "verdict": "rejected",
+   "error": "Syntax error: SELECT list must not be empty [at 1:8]"
+  },
+  {
+   "case": "176_syntax_legacy_bracket_table",
+   "verdict": "rejected",
+   "error": "Syntax error: Unexpected \"[\" [at 1:22]"
+  },
+  {
+   "case": "177_syntax_two_statements_no_separator",
+   "verdict": "rejected",
+   "error": "Syntax error: Expected \";\" or end of input but got keyword SELECT [at 1:15]"
+  },
+  {
+   "case": "178_syntax_hash_comment_ok",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "178_syntax_hash_comment_ok.resolved.pb"
+  },
+  {
+   "case": "179_name_unknown_column_error",
+   "verdict": "rejected",
+   "error": "Unrecognized name: no_such_column [at 1:8]"
+  },
+  {
+   "case": "180_name_unknown_table_error",
+   "verdict": "rejected",
+   "error": "Table not found: `flowtract-fixture.raw.no_such_table` [at 1:20]"
+  },
+  {
+   "case": "181_name_unqualified_table_error",
+   "verdict": "rejected",
+   "error": "Table not found: orders; Did you mean raw.flowtract-fixture.raw.orders? [at 1:22]"
+  },
+  {
+   "case": "182_name_unknown_table_alias_error",
+   "verdict": "rejected",
+   "error": "Unrecognized name: x [at 1:8]"
+  },
+  {
+   "case": "183_name_unknown_function_error",
+   "verdict": "rejected",
+   "error": "Function not found: NO_SUCH_FUNCTION [at 1:8]"
+  },
+  {
+   "case": "184_name_unknown_struct_field_error",
+   "verdict": "rejected",
+   "error": "Field name z does not exist in STRUCT<w INT64, h INT64> [at 1:13]"
+  },
+  {
+   "case": "185_name_order_by_unknown_error",
+   "verdict": "rejected",
+   "error": "Unrecognized name: nope [at 1:62]"
+  },
+  {
+   "case": "186_name_table_name_after_alias_error",
+   "verdict": "rejected",
+   "error": "Unrecognized name: orders; Did you mean order_id? [at 1:8]"
+  },
+  {
+   "case": "187_type_wrong_argument_type_error",
+   "verdict": "rejected",
+   "error": "No matching signature for function LENGTH\n  Argument types: INT64\n  Signature: LENGTH(STRING)\n    Argument 1: Unable to coerce type INT64 to expected type STRING\n  Signature: LENGTH(BYTES)\n    Argument 1: Unable to coerce type INT64 to expected type BYTES [at 1:8]"
+  },
+  {
+   "case": "188_type_wrong_argument_count_error",
+   "verdict": "rejected",
+   "error": "No matching signature for function SUBSTR with no arguments\n  Signature: SUBSTR(STRING, INT64, [INT64])\n    Signature requires at least 2 arguments, found 0 arguments\n  Signature: SUBSTR(BYTES, INT64, [INT64])\n    Signature requires at least 2 arguments, found 0 arguments [at 1:8]"
+  },
+  {
+   "case": "189_type_not_on_int_error",
+   "verdict": "rejected",
+   "error": "No matching signature for operator NOT\n  Argument types: INT64\n  Signature: NOT (BOOL)\n    Argument 1: Unable to coerce type INT64 to expected type BOOL [at 1:8]"
+  },
+  {
+   "case": "190_type_bool_arithmetic_error",
+   "verdict": "rejected",
+   "error": "No matching signature for operator +\n  Argument types: BOOL, INT64\n  Signature: INT64 + INT64\n    Argument 1: Unable to coerce type BOOL to expected type INT64\n  Signature: FLOAT64 + FLOAT64\n    Argument 1: Unable to coerce type BOOL to expected type FLOAT64\n  Signature: NUMERIC + NUMERIC\n    Argument 1: Unable to coerce type BOOL to expected type NUMERIC\n  Signature: BIGNUMERIC + BIGNUMERIC\n    Argument 1: Unable to coerce type BOOL to expected type BIGNUMERIC\n  Signature: DATE + INT64\n    Argument 1: Unable to coerce type BOOL to expected type DATE\n  Signature: INT64 + DATE\n    Argument 1: Unable to coerce type BOOL to expected type INT64\n  Signature: TIMESTAMP + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type TIMESTAMP\n  Signature: INTERVAL + TIMESTAMP\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL\n  Signature: DATE + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type DATE\n  Signature: INTERVAL + DATE\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL\n  Signature: DATETIME + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type DATETIME\n  Signature: INTERVAL + DATETIME\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL\n  Signature: INTERVAL + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL [at 1:8]"
+  },
+  {
+   "case": "191_type_date_add_wrong_type_error",
+   "verdict": "rejected",
+   "error": "No matching signature for function DATE_ADD for argument types: INT64, INTERVAL INT64 DATE_TIME_PART\n  Signature: DATE_ADD(DATE, INTERVAL INT64 DATE_TIME_PART)\n    Argument 1: Unable to coerce type INT64 to expected type DATE\n  Signature: DATE_ADD(DATETIME, INTERVAL INT64 DATE_TIME_PART)\n    Argument 1: Unable to coerce type INT64 to expected type DATETIME\n  Signature: DATE_ADD(TIMESTAMP, INTERVAL INT64 DATE_TIME_PART)\n    Argument 1: Unable to coerce type INT64 to expected type TIMESTAMP [at 1:8]"
+  },
+  {
+   "case": "192_type_unnest_non_array_error",
+   "verdict": "rejected",
+   "error": "Values referenced in UNNEST must be arrays. UNNEST contains expression of type STRING [at 1:62]"
+  },
+  {
+   "case": "193_type_array_of_mixed_error",
+   "verdict": "rejected",
+   "error": "Array elements of types {INT64, STRING} do not have a common supertype [at 1:8]"
+  },
+  {
+   "case": "194_type_compare_struct_lt_error",
+   "verdict": "rejected",
+   "error": "Less than is not defined for arguments of type STRUCT<w INT64, h INT64> [at 1:8]"
+  },
+  {
+   "case": "195_type_group_by_array_error",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "tags",
+     "type": "ARRAY<STRING>"
+    },
+    {
+     "name": "n",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "195_type_group_by_array_error.resolved.pb"
+  },
+  {
+   "case": "196_type_in_list_mismatch_error",
+   "verdict": "rejected",
+   "error": "No matching signature for operator IN for argument types INT64 and {STRING} [at 1:68]"
+  },
+  {
+   "case": "197_type_between_mismatch_error",
+   "verdict": "rejected",
+   "error": "No matching signature for operator BETWEEN\n  Argument types: INT64, STRING, STRING\n  Signature: (JSON) BETWEEN (JSON) AND (JSON)\n    Argument 1: Unable to coerce type INT64 to expected type JSON\n  Signature: (T1) BETWEEN (T1) AND (T1)\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {INT64, STRING} [at 1:68]"
+  },
+  {
+   "case": "198_type_having_non_bool_error",
+   "verdict": "rejected",
+   "error": "HAVING clause should return type BOOL, but returns INT64 [at 1:84]"
+  },
+  {
+   "case": "199_type_limit_non_integer_error",
+   "verdict": "rejected",
+   "error": "LIMIT ... OFFSET ... expects INT64, got STRING [at 1:59]"
+  },
+  {
+   "case": "200_fx_dataform_customer_revenue_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "country",
+     "type": "STRING"
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "200_fx_dataform_customer_revenue_create.resolved.pb"
+  },
+  {
+   "case": "201_fx_dataform_daily_revenue_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_date",
+     "type": "DATE"
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64"
+    },
+    {
+     "name": "order_count",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "201_fx_dataform_daily_revenue_create.resolved.pb"
+  },
+  {
+   "case": "202_fx_dataform_daily_revenue_mv_create",
+   "verdict": "rejected",
+   "error": "Column name amount_cents is ambiguous [at 3:7]"
+  },
+  {
+   "case": "203_fx_dataform_disabled_table_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "203_fx_dataform_disabled_table_create.resolved.pb"
+  },
+  {
+   "case": "204_fx_dataform_event_type_counts_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_type",
+     "type": "STRING"
+    },
+    {
+     "name": "event_count",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "204_fx_dataform_event_type_counts_create.resolved.pb"
+  },
+  {
+   "case": "205_fx_dataform_events_incremental_ops_create",
+   "verdict": "rejected",
+   "error": "Unrecognized name: watermark [at 6:21]"
+  },
+  {
+   "case": "206_fx_dataform_events_insert_overwrite_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "206_fx_dataform_events_insert_overwrite_create.resolved.pb"
+  },
+  {
+   "case": "207_fx_dataform_events_insert_overwrite_incremental",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "207_fx_dataform_events_insert_overwrite_incremental.resolved.pb"
+  },
+  {
+   "case": "208_fx_dataform_events_merge_predicates_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "208_fx_dataform_events_merge_predicates_create.resolved.pb"
+  },
+  {
+   "case": "209_fx_dataform_events_partitioned_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "209_fx_dataform_events_partitioned_create.resolved.pb"
+  },
+  {
+   "case": "210_fx_dataform_events_partitioned_incremental",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "210_fx_dataform_events_partitioned_incremental.resolved.pb"
+  },
+  {
+   "case": "211_fx_dataform_events_protected_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "211_fx_dataform_events_protected_create.resolved.pb"
+  },
+  {
+   "case": "212_fx_dataform_events_protected_incremental",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "212_fx_dataform_events_protected_incremental.resolved.pb"
+  },
+  {
+   "case": "213_fx_dataform_js_defined_table_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "213_fx_dataform_js_defined_table_create.resolved.pb"
+  },
+  {
+   "case": "214_fx_dataform_order_ids_seen_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "214_fx_dataform_order_ids_seen_create.resolved.pb"
+  },
+  {
+   "case": "215_fx_dataform_order_ids_seen_incremental",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "215_fx_dataform_order_ids_seen_incremental.resolved.pb"
+  },
+  {
+   "case": "216_fx_dataform_orders_current_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "216_fx_dataform_orders_current_create.resolved.pb"
+  },
+  {
+   "case": "217_fx_dataform_orders_current_incremental",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "217_fx_dataform_orders_current_incremental.resolved.pb"
+  },
+  {
+   "case": "218_fx_dataform_orders_with_ops_create",
+   "verdict": "rejected",
+   "error": "Unrecognized name: cutoff [at 6:7]"
+  },
+  {
+   "case": "219_fx_dataform_shipped_events_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "219_fx_dataform_shipped_events_create.resolved.pb"
+  },
+  {
+   "case": "220_fx_dataform_shipped_events_incremental",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "220_fx_dataform_shipped_events_incremental.resolved.pb"
+  },
+  {
+   "case": "221_fx_dataform_valid_orders_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "221_fx_dataform_valid_orders_create.resolved.pb"
+  },
+  {
+   "case": "222_fx_dataform_order_events_log_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "222_fx_dataform_order_events_log_create.resolved.pb"
+  },
+  {
+   "case": "223_fx_dataform_order_events_log_incremental",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "223_fx_dataform_order_events_log_incremental.resolved.pb"
+  },
+  {
+   "case": "224_fx_dataform_stg_customers_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "country",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "224_fx_dataform_stg_customers_create.resolved.pb"
+  },
+  {
+   "case": "225_fx_dataform_stg_orders_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    },
+    {
+     "name": "order_date",
+     "type": "DATE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "225_fx_dataform_stg_orders_create.resolved.pb"
+  },
+  {
+   "case": "226_fx_dbt_order_events_log_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "226_fx_dbt_order_events_log_create.resolved.pb"
+  },
+  {
+   "case": "227_fx_dbt_stg_customers_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "country",
+     "type": "STRING"
+    }
+   ],
+   "ast_file": "227_fx_dbt_stg_customers_create.resolved.pb"
+  },
+  {
+   "case": "228_fx_dbt_stg_orders_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    },
+    {
+     "name": "order_date",
+     "type": "DATE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "228_fx_dbt_stg_orders_create.resolved.pb"
+  },
+  {
+   "case": "229_fx_dbt_customer_revenue_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "country",
+     "type": "STRING"
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "229_fx_dbt_customer_revenue_create.resolved.pb"
+  },
+  {
+   "case": "230_fx_dbt_daily_revenue_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_date",
+     "type": "DATE"
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64"
+    },
+    {
+     "name": "order_count",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "230_fx_dbt_daily_revenue_create.resolved.pb"
+  },
+  {
+   "case": "231_fx_dbt_event_type_counts_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_type",
+     "type": "STRING"
+    },
+    {
+     "name": "event_count",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "231_fx_dbt_event_type_counts_create.resolved.pb"
+  },
+  {
+   "case": "232_fx_dbt_orders_current_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "232_fx_dbt_orders_current_create.resolved.pb"
+  },
+  {
+   "case": "233_fx_dbt_valid_orders_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "233_fx_dbt_valid_orders_create.resolved.pb"
+  },
+  {
+   "case": "234_fx_dbt_order_ids_seen_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "234_fx_dbt_order_ids_seen_create.resolved.pb"
+  },
+  {
+   "case": "235_fx_dbt_shipped_events_create",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "235_fx_dbt_shipped_events_create.resolved.pb"
+  },
+  {
+   "case": "236_fx_dbt_order_events_log_incremental",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "236_fx_dbt_order_events_log_incremental.resolved.pb"
+  },
+  {
+   "case": "237_fx_dbt_orders_current_incremental",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "237_fx_dbt_orders_current_incremental.resolved.pb"
+  },
+  {
+   "case": "238_fx_dbt_order_ids_seen_incremental",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "ast_file": "238_fx_dbt_order_ids_seen_incremental.resolved.pb"
+  },
+  {
+   "case": "239_fx_dbt_shipped_events_incremental",
+   "verdict": "accepted",
+   "node_kind": "queryStmt",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "ast_file": "239_fx_dbt_shipped_events_incremental.resolved.pb"
+  }
+ ]
+}

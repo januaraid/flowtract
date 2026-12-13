@@ -5,10 +5,12 @@ fixture projects `../../dataform` and `../../dbt`. Nothing was edited afterwards
 negative cases that were made by rewriting these files are generated into `../altered/`
 (not committed; listed in `../ALTERED-CASES.md`), never here.
 
-Generated on 2026-12-13 (UTC 2026-12-12 23:56–23:58), Windows 11, Git Bash. All sets were
-generated again together after the last change of the fixture sources (the list form of
-`unique_key` in `orders_current`, the model `orders_string_key`, the predicate of
-`events_merge_predicates`), with the procedure below.
+Generated on 2026-12-13 (UTC 07:25–07:30), Windows 11, Git Bash. All sets were generated
+again together after the last change of the fixture sources (dbt: the `on-run-start` /
+`on-run-end` hooks in `dbt_project.yml`, the models `events_since_cutoff`,
+`events_protected_flag_branch` and `orders_flag_table`, which branch on
+`flags.FULL_REFRESH`; Dataform: the table `jit_event_summary`, compiled at run time), with
+the procedure below. The set `dbt/full-refresh/` is new.
 
 The artifacts were produced offline: no warehouse, no connection to Google Cloud. Separately,
 during the investigation of phase E1, the compiled SQL and the update behaviour were
@@ -54,8 +56,10 @@ Any neutral path works.
 | `dataform/compile.json` | `dataform compile --json > compile.json` | 0 (stderr empty) |
 | `dataform/compile-with-errors.json` | the same command in a copy of the project (`definitions/` and `workflow_settings.yaml`) to which `tools/dataform_broken/broken_ref.sqlx` was added as `definitions/mart/broken_ref.sqlx`; `TEMP` and `TMP` set to a neutral directory, CLI started from the neutral drive | 1 (the JSON is still printed; the errors are in `graphErrors` and, as text, on stderr) |
 
-`compile.json` is byte-identical between runs, between working directories, and with or
-without the `flowtract/` directory in the project. `compile-with-errors.json` is a real
+`compile.json` was byte-identical between the two runs made for this generation (the CLI
+started from two different install paths). For the earlier state of the project it was
+also compared between working directories and with and without the `flowtract/` directory
+in the project (identical); that comparison was not repeated after the last change. `compile-with-errors.json` is a real
 artifact of a project that does not compile; a reader must reject it. Its
 `graphErrors.compilationErrors[].stack` holds absolute paths of the machine that compiled
 (the temporary directory the CLI copies the project to, with a random name, and the
@@ -71,14 +75,15 @@ the warehouse which relations exist. It was run without any connection to Google
   declared state (`--state none`: no table exists; `--state all`: every table exists).
 
 (An override of the macro `is_incremental` in a copy of the project also yields the two
-branches without a stub, but a compile result of a project that replaces a built-in macro
-is refused by `flowtract read`; no such set is stored.)
+branches without a stub, but that is a compile result of a changed project; no such set
+is stored.)
 
 | Directory | Method | Command (in the project directory) | Exit code |
 | --- | --- | --- | --- |
 | `dbt/parse/` | no connection, no credentials (`profiles.yml`) | `dbt parse --profiles-dir .` | 0 |
 | `dbt/creation/` | stub, `--state none` | `dbt compile --no-populate-cache --profiles-dir profiles-offline` | 0 |
 | `dbt/incremental/` | stub, `--state all` | `dbt compile --no-populate-cache --profiles-dir profiles-offline` | 0 |
+| `dbt/full-refresh/` | stub, `--state all` | `dbt compile --no-populate-cache --full-refresh --profiles-dir profiles-offline` | 0 |
 | `dbt/incremental-empty-flag/` | stub, `--state all` | `dbt compile --no-populate-cache --empty --profiles-dir profiles-offline` | 0 |
 
 The stub was started with
@@ -87,6 +92,13 @@ The stub was started with
 
 Each set holds `manifest.json`, `run_results.json` and `compiled/` exactly as dbt wrote
 them to `target/` (`parse/` has the manifest only: `dbt parse` compiles nothing and writes no run results).
+`full-refresh/` is the compile result of the explicit full refresh: its `run_results.json`
+has `args.full_refresh: true` (the other sets do not have the key), and
+`events_since_cutoff`, `events_protected_flag_branch` and `orders_flag_table` have the code
+of their `flags.FULL_REFRESH` branch. Under the flag the `depends_on.macros` of the first
+two do not list `macro.dbt.is_incremental` (their body does not reach that call), while
+the creation and the incremental set list it: dbt records the macros a rendering called.
+The environment variable `DBT_FULL_REFRESH` was unset in every run.
 `incremental-empty-flag/` is a real artifact that a reader must reject: `--empty` rewrites
 every `ref` and `source` into `(select * from ... where false limit 0)`.
 
@@ -100,7 +112,9 @@ and `osi_document.json` (empty for this project), `perf_info.json` (timings), `l
 Checked for user names, absolute paths, machine names and anonymous ids.
 
 * Dataform `compile.json`: none. File names are relative with `/`.
-* Dataform `compile-with-errors.json`: absolute paths in the stack traces (see above).
+* Dataform `compile-with-errors.json`: absolute paths in the stack traces (see above),
+  written by the CLI: paths on the substituted drive `T:` (`T:\…\tmp\dataform--…\node_modules\…`,
+  the temporary copy of the project, and `T:\tools\dataform\…`, the install path of the CLI).
 * dbt `manifest.json`: `nodes["seed.shop.country_names"].root_path` is the absolute project
   directory (`S:\dbt` here). `metadata.user_id` is `null` because anonymous usage
   statistics are off; `metadata.invocation_id` is a random id of the run.
@@ -116,4 +130,7 @@ Harmless and different on every run: `generated_at`, `invocation_id`,
 The dbt artifacts were written on Windows: relative paths in the manifest use `\`
 (`original_file_path`, `path`, `patch_path`, `compiled_path`), and the files under
 `compiled/` have CRLF line endings although `compiled_code` in the manifest has LF (the
-source files are LF). The Dataform JSON has `/` and LF.
+source files are LF). The Dataform JSON has `/` and LF. The `compiled_path` of the two
+on-run hooks has a `.` segment (`target\compiled\shop\.\dbt_project.yml\hooks\...`),
+while their files are under `compiled/shop/dbt_project.yml/hooks/`. What dbt writes there
+on Linux or macOS was not examined.

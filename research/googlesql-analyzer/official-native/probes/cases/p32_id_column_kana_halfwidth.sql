@@ -1,0 +1,1 @@
+SELECT `ｶ` AS v FROM (SELECT 1 AS `カ`)

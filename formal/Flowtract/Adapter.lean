@@ -135,6 +135,26 @@ structure RawIncremental where
   意味: プロジェクトが、このテーブルを全件更新で作り直さないと宣言しているかどうか。実行の指定
   ではない。 -/
   fullRefresh : Pipeline.FullRefresh
+  /-- The compiled query of the explicit full refresh, as written, where the artifacts
+  hold one of its own; `none`: the full refresh runs the creation query. Dataform rebuilds
+  with the creation query of its one artifact (`none`). dbt renders the model again under
+  the full-refresh flag, so for a dbt model whose full refresh is allowed this is the
+  compiled code of the same node in the compile result made with `--full-refresh` — kept
+  as written also when it equals the creation query (that an equal query needs no proof of
+  its own is `Pipeline.nodeSem_refresh_same`). A dbt model that is never rebuilt
+  (`full_refresh: false`) has `none`. Without that compile result a dbt model whose full
+  refresh is allowed is not read as an incremental node at all
+  (`Flowtract.Adapter.Dbt.nodeKind`).
+
+  意味: 明示的な全件更新のコンパイル済みクエリ（書かれたまま）。成果物が、作成のクエリとは別に
+  持つときだけ「あり」。「なし」は、全件更新が作成のクエリを評価することを表す。Dataform は「なし」
+  （一つの成果物の作成のクエリで作り直す）。dbt は、全件更新の指定のもとでモデルをもう一度展開する
+  ので、全件更新が許されているモデルでは、`--full-refresh` を付けたコンパイル結果の同じノードの
+  コンパイル済みコードを、作成のクエリと同じであってもそのまま持つ。作り直さないと宣言された
+  （`full_refresh: false`）モデルは「なし」。全件更新のコンパイル結果が与えられていないとき、全件
+  更新が許されている dbt のモデルは、増分更新のノードとして読み取られない。
+  例: 全件更新のときだけ全期間を読み直すモデルの、全期間を読むクエリ。 -/
+  refresh : Option String := none
   deriving DecidableEq, Repr
 
 /-- The compiled definition of a node: what its digest covers.
@@ -488,12 +508,15 @@ compiled definition.
 
 意味: 読み取ったノードを、共通の依存グラフのノードに写したもの。名前・種別・別名・宣言された
 依存先はそのまま。SQL の中の参照は、SQL の解析 `refs`（E2 の部品）が、作成のクエリと増分クエリの
-コンパイル済み SQL から見つけたもの。識別値は、コンパイル済みの定義から `h` で計算する。意味を
+コンパイル済み SQL から見つけたもの。全件更新のクエリを別に持つノードでは、その中の参照を、作成の
+クエリの中の参照に加える（どちらも、自分のテーブルを見せない入力で評価するクエリであり、宣言
+された依存先だけを読まなければならない。全件更新のときだけ読むテーブルを落とさない）。識別値は、コンパイル済みの定義から `h` で計算する。意味を
 定めていない宣言された機能の一覧には、更新の宣言が「意味を定めていない」に対応づけられた場合の
 項目を加える。SQL の無いノード（対応していない種別）の参照は空とする。 -/
 def RawNode.toNode (refs : String → List String) (h : Definition → Digest) (n : RawNode) : Node :=
   { name := n.name, kind := n.kind, aliases := n.aliases, declaredDeps := n.declaredDeps
-    sqlRefs := (n.compiledSql.map refs).getD []
+    sqlRefs := (n.compiledSql.map refs).getD [] ++
+      (((n.incremental.bind (·.refresh)).map refs).getD [])
     sqlDigest := h n.definition
     incrementalRefs := (n.incremental.bind (·.query)).map refs
     declaredUnsupported := n.declaredUnsupported ++ n.updateUnsupported }
@@ -604,7 +627,8 @@ theorem normalize_nodes (refs : String → List String) (h : Definition → Dige
     (g : Graph) (hg : normalize refs h e = .ok g) (nd : Node) (hnd : nd ∈ g.nodes) :
     ∃ n ∈ e.content.nodes, nd.name = n.name ∧ nd.kind = n.kind ∧
       nd.declaredDeps = n.declaredDeps ∧
-      nd.sqlRefs = (n.compiledSql.map refs).getD [] ∧
+      nd.sqlRefs = (n.compiledSql.map refs).getD [] ++
+        (((n.incremental.bind (·.refresh)).map refs).getD []) ∧
       nd.sqlDigest = h n.definition ∧
       nd.incrementalRefs = (n.incremental.bind (·.query)).map refs ∧
       nd.declaredUnsupported = n.declaredUnsupported ++ n.updateUnsupported := by

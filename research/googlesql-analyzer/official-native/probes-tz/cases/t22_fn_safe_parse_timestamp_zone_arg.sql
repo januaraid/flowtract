@@ -1,0 +1,1 @@
+SELECT SAFE.PARSE_TIMESTAMP('%F', '2026-01-01', 'Asia/Tokyo') AS v

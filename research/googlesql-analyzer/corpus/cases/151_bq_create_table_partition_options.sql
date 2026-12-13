@@ -1,0 +1,1 @@
+CREATE OR REPLACE TABLE `flowtract-fixture.mart.events_by_day` PARTITION BY DATE(occurred_at) CLUSTER BY order_id OPTIONS (description = 'fictional', require_partition_filter = TRUE) AS SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events`

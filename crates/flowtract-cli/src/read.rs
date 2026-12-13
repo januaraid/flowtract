@@ -1,7 +1,7 @@
 //! `flowtract read`: the I/O around the Lean reader of compiled artifacts.
 //!
-//! What this code does: it takes the options as typed, reads the files that `--compiled`
-//! and `--compiled-incremental` name, describes their bytes (`flowtract_core::read`),
+//! What this code does: it takes the options as typed, reads the files that `--compiled`,
+//! `--compiled-incremental` and `--compiled-full-refresh` name, describes their bytes (`flowtract_core::read`),
 //! starts the reader `flowtract-read`, writes the input document to its standard input,
 //! reads its answer from its standard output, prints the answer (as the document, or
 //! rendered as plain text, as the answer asks) and ends with the exit code the answer
@@ -45,7 +45,7 @@ use flowtract_core::value::Value;
 use crate::Outcome;
 
 /// What `read` does and what it does not restrict, as stated in the usage text.
-pub const READ_BOUNDARY: &str = "read: reads the compiled artifacts named (a file, or a directory: its *.json files and the files below its subdirectory compiled) and hands them to the reader flowtract-read, expected beside this executable, which runs the definitions of the formal specification and decides everything, including the options. It runs no compiler and no SQL, connects to nothing and writes no file. --time-limit and --memory-limit are refused: this version enforces no resource limit. Which dbt directory holds which branch is the caller's statement.";
+pub const READ_BOUNDARY: &str = "read: reads the compiled artifacts named (a file, or a directory: its *.json files and the files below its subdirectory compiled) and hands them to the reader flowtract-read, expected beside this executable, which runs the definitions of the formal specification and decides everything, including the options. It runs no compiler and no SQL, connects to nothing and writes no file. --time-limit and --memory-limit are refused: this version enforces no resource limit. Which dbt directory holds which state (creation, incremental, full refresh) is the caller's statement. Exit code 0 of read means that reading succeeded; it is never a verification result.";
 
 /// The options as typed: pairs `--name value`, names without the dashes, in order,
 /// repetitions kept. Whether a name exists and a value is allowed is not decided here.
@@ -189,12 +189,12 @@ fn artifact(option: &str, path: &Path) -> Value {
     core::artifact(option, "directory", "", sorted(files), sorted(texts))
 }
 
-/// The input document for the options given: every occurrence of `compiled` and
-/// `compiled-incremental` is read from disk, in the order typed.
+/// The input document for the options given: every occurrence of `compiled`,
+/// `compiled-incremental` and `compiled-full-refresh` is read from disk, in the order typed.
 pub fn input_document(options: &[(String, String)]) -> Value {
     let artifacts = options
         .iter()
-        .filter(|(k, _)| k == "compiled" || k == "compiled-incremental")
+        .filter(|(k, _)| k == "compiled" || k == "compiled-incremental" || k == "compiled-full-refresh")
         .map(|(k, v)| artifact(k, Path::new(v)))
         .collect();
     core::input(options, artifacts)

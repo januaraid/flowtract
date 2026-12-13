@@ -1,0 +1,1 @@
+SELECT `Ä`.v FROM (SELECT 1 AS v) AS `ä`

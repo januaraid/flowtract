@@ -1,0 +1,1038 @@
+[
+ {
+  "id": "p001",
+  "file": "cases/p01_tz_literal_default.sql",
+  "category": "tz",
+  "tests": "tz_literal_default",
+  "expected": null
+ },
+ {
+  "id": "p002",
+  "file": "cases/p02_tz_literal_named_tokyo.sql",
+  "category": "tz",
+  "tests": "tz_literal_named_tokyo",
+  "expected": null
+ },
+ {
+  "id": "p003",
+  "file": "cases/p03_tz_literal_offset.sql",
+  "category": "tz",
+  "tests": "tz_literal_offset",
+  "expected": null
+ },
+ {
+  "id": "p004",
+  "file": "cases/p04_tz_literal_named_dst.sql",
+  "category": "tz",
+  "tests": "tz_literal_named_dst",
+  "expected": null
+ },
+ {
+  "id": "p005",
+  "file": "cases/p05_tz_literal_named_utc.sql",
+  "category": "tz",
+  "tests": "tz_literal_named_utc",
+  "expected": null
+ },
+ {
+  "id": "p006",
+  "file": "cases/p06_tz_literal_unknown_zone.sql",
+  "category": "tz",
+  "tests": "tz_literal_unknown_zone",
+  "expected": null
+ },
+ {
+  "id": "p007",
+  "file": "cases/p07_tz_cast_string_default.sql",
+  "category": "tz",
+  "tests": "tz_cast_string_default",
+  "expected": null
+ },
+ {
+  "id": "p008",
+  "file": "cases/p08_tz_cast_string_named.sql",
+  "category": "tz",
+  "tests": "tz_cast_string_named",
+  "expected": null
+ },
+ {
+  "id": "p009",
+  "file": "cases/p09_tz_cast_date_to_timestamp.sql",
+  "category": "tz",
+  "tests": "tz_cast_date_to_timestamp",
+  "expected": null
+ },
+ {
+  "id": "p010",
+  "file": "cases/p10_tz_cast_timestamp_to_date.sql",
+  "category": "tz",
+  "tests": "tz_cast_timestamp_to_date",
+  "expected": null
+ },
+ {
+  "id": "p011",
+  "file": "cases/p11_tz_cast_timestamp_to_string.sql",
+  "category": "tz",
+  "tests": "tz_cast_timestamp_to_string",
+  "expected": null
+ },
+ {
+  "id": "p012",
+  "file": "cases/p12_tz_function_named.sql",
+  "category": "tz",
+  "tests": "tz_function_named",
+  "expected": null
+ },
+ {
+  "id": "p013",
+  "file": "cases/p13_tz_at_time_zone.sql",
+  "category": "tz",
+  "tests": "tz_at_time_zone",
+  "expected": null
+ },
+ {
+  "id": "p014",
+  "file": "cases/p14_tz_literal_nanos.sql",
+  "category": "tz",
+  "tests": "tz_literal_nanos",
+  "expected": null
+ },
+ {
+  "id": "p015",
+  "file": "cases/p15_tz_literal_max.sql",
+  "category": "tz",
+  "tests": "tz_literal_max",
+  "expected": null
+ },
+ {
+  "id": "p016",
+  "file": "cases/p16_tz_literal_min.sql",
+  "category": "tz",
+  "tests": "tz_literal_min",
+  "expected": null
+ },
+ {
+  "id": "p017",
+  "file": "cases/p17_tz_literal_out_of_range.sql",
+  "category": "tz",
+  "tests": "tz_literal_out_of_range",
+  "expected": null
+ },
+ {
+  "id": "p018",
+  "file": "cases/p18_tz_datetime_literal.sql",
+  "category": "tz",
+  "tests": "tz_datetime_literal",
+  "expected": null
+ },
+ {
+  "id": "p019",
+  "file": "cases/p19_tz_time_literal.sql",
+  "category": "tz",
+  "tests": "tz_time_literal",
+  "expected": null
+ },
+ {
+  "id": "p020",
+  "file": "cases/p20_tz_date_invalid.sql",
+  "category": "tz",
+  "tests": "tz_date_invalid",
+  "expected": null
+ },
+ {
+  "id": "p021",
+  "file": "cases/p21_id_struct_field_umlaut_case.sql",
+  "category": "id",
+  "tests": "id_struct_field_umlaut_case",
+  "expected": null
+ },
+ {
+  "id": "p022",
+  "file": "cases/p22_id_column_umlaut_case.sql",
+  "category": "id",
+  "tests": "id_column_umlaut_case",
+  "expected": null
+ },
+ {
+  "id": "p023",
+  "file": "cases/p23_id_column_umlaut_same.sql",
+  "category": "id",
+  "tests": "id_column_umlaut_same",
+  "expected": null
+ },
+ {
+  "id": "p024",
+  "file": "cases/p24_id_column_cyrillic_case.sql",
+  "category": "id",
+  "tests": "id_column_cyrillic_case",
+  "expected": null
+ },
+ {
+  "id": "p025",
+  "file": "cases/p25_id_column_greek_sigma.sql",
+  "category": "id",
+  "tests": "id_column_greek_sigma",
+  "expected": null
+ },
+ {
+  "id": "p026",
+  "file": "cases/p26_id_column_greek_final_sigma.sql",
+  "category": "id",
+  "tests": "id_column_greek_final_sigma",
+  "expected": null
+ },
+ {
+  "id": "p027",
+  "file": "cases/p27_id_column_sharp_s.sql",
+  "category": "id",
+  "tests": "id_column_sharp_s",
+  "expected": null
+ },
+ {
+  "id": "p028",
+  "file": "cases/p28_id_column_turkish_i.sql",
+  "category": "id",
+  "tests": "id_column_turkish_i",
+  "expected": null
+ },
+ {
+  "id": "p029",
+  "file": "cases/p29_id_column_fullwidth_vs_ascii.sql",
+  "category": "id",
+  "tests": "id_column_fullwidth_vs_ascii",
+  "expected": null
+ },
+ {
+  "id": "p030",
+  "file": "cases/p30_id_column_fullwidth_case.sql",
+  "category": "id",
+  "tests": "id_column_fullwidth_case",
+  "expected": null
+ },
+ {
+  "id": "p031",
+  "file": "cases/p31_id_column_composed_vs_decomposed.sql",
+  "category": "id",
+  "tests": "id_column_composed_vs_decomposed",
+  "expected": null
+ },
+ {
+  "id": "p032",
+  "file": "cases/p32_id_column_kana_halfwidth.sql",
+  "category": "id",
+  "tests": "id_column_kana_halfwidth",
+  "expected": null
+ },
+ {
+  "id": "p033",
+  "file": "cases/p33_id_column_japanese_same.sql",
+  "category": "id",
+  "tests": "id_column_japanese_same",
+  "expected": null
+ },
+ {
+  "id": "p034",
+  "file": "cases/p34_id_duplicate_umlaut_case_star.sql",
+  "category": "id",
+  "tests": "id_duplicate_umlaut_case_star",
+  "expected": null
+ },
+ {
+  "id": "p035",
+  "file": "cases/p35_id_ambiguous_umlaut_case.sql",
+  "category": "id",
+  "tests": "id_ambiguous_umlaut_case",
+  "expected": null
+ },
+ {
+  "id": "p036",
+  "file": "cases/p36_id_ambiguous_ascii_case.sql",
+  "category": "id",
+  "tests": "id_ambiguous_ascii_case",
+  "expected": null
+ },
+ {
+  "id": "p037",
+  "file": "cases/p37_id_table_alias_umlaut_case.sql",
+  "category": "id",
+  "tests": "id_table_alias_umlaut_case",
+  "expected": null
+ },
+ {
+  "id": "p038",
+  "file": "cases/p38_id_cte_umlaut_case.sql",
+  "category": "id",
+  "tests": "id_cte_umlaut_case",
+  "expected": null
+ },
+ {
+  "id": "p039",
+  "file": "cases/p39_id_group_by_alias_umlaut_case.sql",
+  "category": "id",
+  "tests": "id_group_by_alias_umlaut_case",
+  "expected": null
+ },
+ {
+  "id": "p040",
+  "file": "cases/p40_id_struct_duplicate_field_case.sql",
+  "category": "id",
+  "tests": "id_struct_duplicate_field_case",
+  "expected": null
+ },
+ {
+  "id": "p041",
+  "file": "cases/p41_id_parameter_free_function_case.sql",
+  "category": "id",
+  "tests": "id_parameter_free_function_case",
+  "expected": null
+ },
+ {
+  "id": "p042",
+  "file": "cases/p42_id_using_umlaut_case.sql",
+  "category": "id",
+  "tests": "id_using_umlaut_case",
+  "expected": null
+ },
+ {
+  "id": "p043",
+  "file": "cases/p43_coll_collate_function.sql",
+  "category": "coll",
+  "tests": "coll_collate_function",
+  "expected": null
+ },
+ {
+  "id": "p044",
+  "file": "cases/p44_coll_order_by_collate.sql",
+  "category": "coll",
+  "tests": "coll_order_by_collate",
+  "expected": null
+ },
+ {
+  "id": "p045",
+  "file": "cases/p45_coll_like.sql",
+  "category": "coll",
+  "tests": "coll_like",
+  "expected": null
+ },
+ {
+  "id": "p046",
+  "file": "cases/p46_coll_bad_name.sql",
+  "category": "coll",
+  "tests": "coll_bad_name",
+  "expected": null
+ },
+ {
+  "id": "p047",
+  "file": "cases/p47_coll_binary.sql",
+  "category": "coll",
+  "tests": "coll_binary",
+  "expected": null
+ },
+ {
+  "id": "p048",
+  "file": "cases/p48_str_upper_lower.sql",
+  "category": "str",
+  "tests": "str_upper_lower",
+  "expected": null
+ },
+ {
+  "id": "p049",
+  "file": "cases/p49_str_normalize.sql",
+  "category": "str",
+  "tests": "str_normalize",
+  "expected": null
+ },
+ {
+  "id": "p050",
+  "file": "cases/p50_str_normalize_bad_mode.sql",
+  "category": "str",
+  "tests": "str_normalize_bad_mode",
+  "expected": null
+ },
+ {
+  "id": "p051",
+  "file": "cases/p51_str_literal_escape.sql",
+  "category": "str",
+  "tests": "str_literal_escape",
+  "expected": null
+ },
+ {
+  "id": "p052",
+  "file": "cases/p52_str_literal_bad_escape.sql",
+  "category": "str",
+  "tests": "str_literal_bad_escape",
+  "expected": null
+ },
+ {
+  "id": "p053",
+  "file": "cases/p53_str_regexp_bad_literal.sql",
+  "category": "str",
+  "tests": "str_regexp_bad_literal",
+  "expected": null
+ },
+ {
+  "id": "p054",
+  "file": "cases/p54_str_format_bad.sql",
+  "category": "str",
+  "tests": "str_format_bad",
+  "expected": null
+ },
+ {
+  "id": "p055",
+  "file": "cases/p55_str_like_literal.sql",
+  "category": "str",
+  "tests": "str_like_literal",
+  "expected": null
+ },
+ {
+  "id": "p056",
+  "file": "cases/p56_num_int64_max.sql",
+  "category": "num",
+  "tests": "num_int64_max",
+  "expected": null
+ },
+ {
+  "id": "p057",
+  "file": "cases/p57_num_int64_overflow.sql",
+  "category": "num",
+  "tests": "num_int64_overflow",
+  "expected": null
+ },
+ {
+  "id": "p058",
+  "file": "cases/p58_num_numeric_max.sql",
+  "category": "num",
+  "tests": "num_numeric_max",
+  "expected": null
+ },
+ {
+  "id": "p059",
+  "file": "cases/p59_num_numeric_overflow.sql",
+  "category": "num",
+  "tests": "num_numeric_overflow",
+  "expected": null
+ },
+ {
+  "id": "p060",
+  "file": "cases/p60_num_numeric_rounding.sql",
+  "category": "num",
+  "tests": "num_numeric_rounding",
+  "expected": null
+ },
+ {
+  "id": "p061",
+  "file": "cases/p61_num_bignumeric_max.sql",
+  "category": "num",
+  "tests": "num_bignumeric_max",
+  "expected": null
+ },
+ {
+  "id": "p062",
+  "file": "cases/p62_num_bignumeric_overflow.sql",
+  "category": "num",
+  "tests": "num_bignumeric_overflow",
+  "expected": null
+ },
+ {
+  "id": "p063",
+  "file": "cases/p63_num_float_literals.sql",
+  "category": "num",
+  "tests": "num_float_literals",
+  "expected": null
+ },
+ {
+  "id": "p064",
+  "file": "cases/p64_num_float_overflow.sql",
+  "category": "num",
+  "tests": "num_float_overflow",
+  "expected": null
+ },
+ {
+  "id": "p065",
+  "file": "cases/p65_num_cast_string_int.sql",
+  "category": "num",
+  "tests": "num_cast_string_int",
+  "expected": null
+ },
+ {
+  "id": "p066",
+  "file": "cases/p66_num_cast_string_int_fullwidth.sql",
+  "category": "num",
+  "tests": "num_cast_string_int_fullwidth",
+  "expected": null
+ },
+ {
+  "id": "p067",
+  "file": "cases/p67_num_cast_string_float.sql",
+  "category": "num",
+  "tests": "num_cast_string_float",
+  "expected": null
+ },
+ {
+  "id": "p068",
+  "file": "cases/p68_num_cast_string_numeric.sql",
+  "category": "num",
+  "tests": "num_cast_string_numeric",
+  "expected": null
+ },
+ {
+  "id": "p069",
+  "file": "cases/p69_num_cast_float_to_int.sql",
+  "category": "num",
+  "tests": "num_cast_float_to_int",
+  "expected": null
+ },
+ {
+  "id": "p070",
+  "file": "cases/p70_num_cast_float_to_int_overflow.sql",
+  "category": "num",
+  "tests": "num_cast_float_to_int_overflow",
+  "expected": null
+ },
+ {
+  "id": "p071",
+  "file": "cases/p71_num_cast_int_to_numeric.sql",
+  "category": "num",
+  "tests": "num_cast_int_to_numeric",
+  "expected": null
+ },
+ {
+  "id": "p072",
+  "file": "cases/p72_num_cast_numeric_to_float.sql",
+  "category": "num",
+  "tests": "num_cast_numeric_to_float",
+  "expected": null
+ },
+ {
+  "id": "p073",
+  "file": "cases/p73_num_cast_numeric_to_string.sql",
+  "category": "num",
+  "tests": "num_cast_numeric_to_string",
+  "expected": null
+ },
+ {
+  "id": "p074",
+  "file": "cases/p74_num_cast_bool.sql",
+  "category": "num",
+  "tests": "num_cast_bool",
+  "expected": null
+ },
+ {
+  "id": "p075",
+  "file": "cases/p75_num_coerce_literal_numeric.sql",
+  "category": "num",
+  "tests": "num_coerce_literal_numeric",
+  "expected": null
+ },
+ {
+  "id": "p076",
+  "file": "cases/p76_num_interval_literal.sql",
+  "category": "num",
+  "tests": "num_interval_literal",
+  "expected": null
+ },
+ {
+  "id": "p077",
+  "file": "cases/p77_num_json_literal.sql",
+  "category": "num",
+  "tests": "num_json_literal",
+  "expected": null
+ },
+ {
+  "id": "p078",
+  "file": "cases/p78_num_json_bad.sql",
+  "category": "num",
+  "tests": "num_json_bad",
+  "expected": null
+ },
+ {
+  "id": "p079",
+  "file": "cases/p79_num_range_literal.sql",
+  "category": "num",
+  "tests": "num_range_literal",
+  "expected": null
+ },
+ {
+  "id": "p080",
+  "file": "cases/p80_num_bytes_cast.sql",
+  "category": "num",
+  "tests": "num_bytes_cast",
+  "expected": null
+ },
+ {
+  "id": "p081",
+  "file": "cases/p81_num_date_cast.sql",
+  "category": "num",
+  "tests": "num_date_cast",
+  "expected": null
+ },
+ {
+  "id": "p082",
+  "file": "cases/p82_num_array_struct_literal.sql",
+  "category": "num",
+  "tests": "num_array_struct_literal",
+  "expected": null
+ },
+ {
+  "id": "p083",
+  "file": "cases/p83_tz_safe_cast_string_named.sql",
+  "category": "tz",
+  "tests": "tz_safe_cast_string_named",
+  "expected": null
+ },
+ {
+  "id": "p084",
+  "file": "cases/p84_tz_safe_cast_string_default.sql",
+  "category": "tz",
+  "tests": "tz_safe_cast_string_default",
+  "expected": null
+ },
+ {
+  "id": "p085",
+  "file": "cases/p85_tz_safe_cast_string_bad.sql",
+  "category": "tz",
+  "tests": "tz_safe_cast_string_bad",
+  "expected": null
+ },
+ {
+  "id": "p086",
+  "file": "cases/p86_tz_coerce_string_named_compare.sql",
+  "category": "tz",
+  "tests": "tz_coerce_string_named_compare",
+  "expected": null
+ },
+ {
+  "id": "p087",
+  "file": "cases/p87_tz_coerce_string_default_compare.sql",
+  "category": "tz",
+  "tests": "tz_coerce_string_default_compare",
+  "expected": null
+ },
+ {
+  "id": "p088",
+  "file": "cases/p88_tz_coerce_string_named_function.sql",
+  "category": "tz",
+  "tests": "tz_coerce_string_named_function",
+  "expected": null
+ },
+ {
+  "id": "p089",
+  "file": "cases/p89_tz_coerce_string_named_between.sql",
+  "category": "tz",
+  "tests": "tz_coerce_string_named_between",
+  "expected": null
+ },
+ {
+  "id": "p090",
+  "file": "cases/p90_tz_coerce_string_named_in.sql",
+  "category": "tz",
+  "tests": "tz_coerce_string_named_in",
+  "expected": null
+ },
+ {
+  "id": "p091",
+  "file": "cases/p91_tz_literal_etc_utc.sql",
+  "category": "tz",
+  "tests": "tz_literal_etc_utc",
+  "expected": null
+ },
+ {
+  "id": "p092",
+  "file": "cases/p92_tz_literal_utc_offset_name.sql",
+  "category": "tz",
+  "tests": "tz_literal_utc_offset_name",
+  "expected": null
+ },
+ {
+  "id": "p093",
+  "file": "cases/p93_tz_literal_z_suffix.sql",
+  "category": "tz",
+  "tests": "tz_literal_z_suffix",
+  "expected": null
+ },
+ {
+  "id": "p094",
+  "file": "cases/p94_tz_literal_dst_gap.sql",
+  "category": "tz",
+  "tests": "tz_literal_dst_gap",
+  "expected": null
+ },
+ {
+  "id": "p095",
+  "file": "cases/p95_tz_literal_leap_second.sql",
+  "category": "tz",
+  "tests": "tz_literal_leap_second",
+  "expected": null
+ },
+ {
+  "id": "p096",
+  "file": "cases/p96_tz_range_timestamp_named.sql",
+  "category": "tz",
+  "tests": "tz_range_timestamp_named",
+  "expected": null
+ },
+ {
+  "id": "p097",
+  "file": "cases/p97_tz_range_timestamp_default.sql",
+  "category": "tz",
+  "tests": "tz_range_timestamp_default",
+  "expected": null
+ },
+ {
+  "id": "p098",
+  "file": "cases/p98_tz_cast_timestamp_to_datetime.sql",
+  "category": "tz",
+  "tests": "tz_cast_timestamp_to_datetime",
+  "expected": null
+ },
+ {
+  "id": "p099",
+  "file": "cases/p99_tz_cast_datetime_to_timestamp.sql",
+  "category": "tz",
+  "tests": "tz_cast_datetime_to_timestamp",
+  "expected": null
+ },
+ {
+  "id": "p100",
+  "file": "cases/p100_tz_cast_format_clause.sql",
+  "category": "tz",
+  "tests": "tz_cast_format_clause",
+  "expected": null
+ },
+ {
+  "id": "p101",
+  "file": "cases/p101_tz_cast_at_time_zone.sql",
+  "category": "tz",
+  "tests": "tz_cast_at_time_zone",
+  "expected": null
+ },
+ {
+  "id": "p102",
+  "file": "cases/p102_tz_date_from_timestamp_zone.sql",
+  "category": "tz",
+  "tests": "tz_date_from_timestamp_zone",
+  "expected": null
+ },
+ {
+  "id": "p103",
+  "file": "cases/p103_tz_bad_zone_argument.sql",
+  "category": "tz",
+  "tests": "tz_bad_zone_argument",
+  "expected": null
+ },
+ {
+  "id": "p104",
+  "file": "cases/p104_tz_datetime_bad_hour.sql",
+  "category": "tz",
+  "tests": "tz_datetime_bad_hour",
+  "expected": null
+ },
+ {
+  "id": "p105",
+  "file": "cases/p105_tz_date_leap_day.sql",
+  "category": "tz",
+  "tests": "tz_date_leap_day",
+  "expected": null
+ },
+ {
+  "id": "p106",
+  "file": "cases/p106_tz_date_leap_day_bad.sql",
+  "category": "tz",
+  "tests": "tz_date_leap_day_bad",
+  "expected": null
+ },
+ {
+  "id": "p107",
+  "file": "cases/p107_tz_datetime_t_separator.sql",
+  "category": "tz",
+  "tests": "tz_datetime_t_separator",
+  "expected": null
+ },
+ {
+  "id": "p108",
+  "file": "cases/p108_c_strtod_boundaries.sql",
+  "category": "c",
+  "tests": "c_strtod_boundaries",
+  "expected": null
+ },
+ {
+  "id": "p109",
+  "file": "cases/p109_c_strtod_underflow_overflow.sql",
+  "category": "c",
+  "tests": "c_strtod_underflow_overflow",
+  "expected": null
+ },
+ {
+  "id": "p110",
+  "file": "cases/p110_c_strtod_forms.sql",
+  "category": "c",
+  "tests": "c_strtod_forms",
+  "expected": null
+ },
+ {
+  "id": "p111",
+  "file": "cases/p111_c_strtod_hex_rejected.sql",
+  "category": "c",
+  "tests": "c_strtod_hex_rejected",
+  "expected": null
+ },
+ {
+  "id": "p112",
+  "file": "cases/p112_c_strtod_rounding.sql",
+  "category": "c",
+  "tests": "c_strtod_rounding",
+  "expected": null
+ },
+ {
+  "id": "p113",
+  "file": "cases/p113_c_float_literal_rounding.sql",
+  "category": "c",
+  "tests": "c_float_literal_rounding",
+  "expected": null
+ },
+ {
+  "id": "p114",
+  "file": "cases/p114_c_float_to_string.sql",
+  "category": "c",
+  "tests": "c_float_to_string",
+  "expected": null
+ },
+ {
+  "id": "p115",
+  "file": "cases/p115_c_float_to_string_special.sql",
+  "category": "c",
+  "tests": "c_float_to_string_special",
+  "expected": null
+ },
+ {
+  "id": "p116",
+  "file": "cases/p116_c_float32.sql",
+  "category": "c",
+  "tests": "c_float32",
+  "expected": null
+ },
+ {
+  "id": "p117",
+  "file": "cases/p117_c_int_parse_forms.sql",
+  "category": "c",
+  "tests": "c_int_parse_forms",
+  "expected": null
+ },
+ {
+  "id": "p118",
+  "file": "cases/p118_c_int_parse_overflow.sql",
+  "category": "c",
+  "tests": "c_int_parse_overflow",
+  "expected": null
+ },
+ {
+  "id": "p119",
+  "file": "cases/p119_c_int_parse_bad.sql",
+  "category": "c",
+  "tests": "c_int_parse_bad",
+  "expected": null
+ },
+ {
+  "id": "p120",
+  "file": "cases/p120_c_int_to_string.sql",
+  "category": "c",
+  "tests": "c_int_to_string",
+  "expected": null
+ },
+ {
+  "id": "p121",
+  "file": "cases/p121_c_float_to_numeric.sql",
+  "category": "c",
+  "tests": "c_float_to_numeric",
+  "expected": null
+ },
+ {
+  "id": "p122",
+  "file": "cases/p122_c_float_to_numeric_overflow.sql",
+  "category": "c",
+  "tests": "c_float_to_numeric_overflow",
+  "expected": null
+ },
+ {
+  "id": "p123",
+  "file": "cases/p123_c_float_to_bignumeric.sql",
+  "category": "c",
+  "tests": "c_float_to_bignumeric",
+  "expected": null
+ },
+ {
+  "id": "p124",
+  "file": "cases/p124_c_float_to_bignumeric_overflow.sql",
+  "category": "c",
+  "tests": "c_float_to_bignumeric_overflow",
+  "expected": null
+ },
+ {
+  "id": "p125",
+  "file": "cases/p125_c_numeric_parameterized.sql",
+  "category": "c",
+  "tests": "c_numeric_parameterized",
+  "expected": null
+ },
+ {
+  "id": "p126",
+  "file": "cases/p126_c_numeric_parameterized_overflow.sql",
+  "category": "c",
+  "tests": "c_numeric_parameterized_overflow",
+  "expected": null
+ },
+ {
+  "id": "p127",
+  "file": "cases/p127_c_string_parameterized.sql",
+  "category": "c",
+  "tests": "c_string_parameterized",
+  "expected": null
+ },
+ {
+  "id": "p128",
+  "file": "cases/p128_c_numeric_to_int.sql",
+  "category": "c",
+  "tests": "c_numeric_to_int",
+  "expected": null
+ },
+ {
+  "id": "p129",
+  "file": "cases/p129_c_numeric_to_int_overflow.sql",
+  "category": "c",
+  "tests": "c_numeric_to_int_overflow",
+  "expected": null
+ },
+ {
+  "id": "p130",
+  "file": "cases/p130_c_numeric_to_string.sql",
+  "category": "c",
+  "tests": "c_numeric_to_string",
+  "expected": null
+ },
+ {
+  "id": "p131",
+  "file": "cases/p131_c_numeric_literal_forms.sql",
+  "category": "c",
+  "tests": "c_numeric_literal_forms",
+  "expected": null
+ },
+ {
+  "id": "p132",
+  "file": "cases/p132_c_json_numbers.sql",
+  "category": "c",
+  "tests": "c_json_numbers",
+  "expected": null
+ },
+ {
+  "id": "p133",
+  "file": "cases/p133_c_json_numbers_ok.sql",
+  "category": "c",
+  "tests": "c_json_numbers_ok",
+  "expected": null
+ },
+ {
+  "id": "p134",
+  "file": "cases/p134_c_interval_forms.sql",
+  "category": "c",
+  "tests": "c_interval_forms",
+  "expected": null
+ },
+ {
+  "id": "p135",
+  "file": "cases/p135_c_interval_overflow.sql",
+  "category": "c",
+  "tests": "c_interval_overflow",
+  "expected": null
+ },
+ {
+  "id": "p136",
+  "file": "cases/p136_c_bytes_string_casts.sql",
+  "category": "c",
+  "tests": "c_bytes_string_casts",
+  "expected": null
+ },
+ {
+  "id": "p137",
+  "file": "cases/p137_c_bytes_invalid_utf8.sql",
+  "category": "c",
+  "tests": "c_bytes_invalid_utf8",
+  "expected": null
+ },
+ {
+  "id": "p138",
+  "file": "cases/p138_c_bool_casts.sql",
+  "category": "c",
+  "tests": "c_bool_casts",
+  "expected": null
+ },
+ {
+  "id": "p139",
+  "file": "cases/p139_c_date_arith_literals.sql",
+  "category": "c",
+  "tests": "c_date_arith_literals",
+  "expected": null
+ },
+ {
+  "id": "p140",
+  "file": "cases/p140_c_array_struct_coercion.sql",
+  "category": "c",
+  "tests": "c_array_struct_coercion",
+  "expected": null
+ },
+ {
+  "id": "p141",
+  "file": "cases/p141_c_like_any.sql",
+  "category": "c",
+  "tests": "c_like_any",
+  "expected": null
+ },
+ {
+  "id": "p142",
+  "file": "cases/p142_c_emoji_identifier.sql",
+  "category": "c",
+  "tests": "c_emoji_identifier",
+  "expected": null
+ },
+ {
+  "id": "p143",
+  "file": "cases/p143_c_error_message_non_ascii.sql",
+  "category": "c",
+  "tests": "c_error_message_non_ascii",
+  "expected": null
+ },
+ {
+  "id": "p144",
+  "file": "cases/p144_c_long_in_list.sql",
+  "category": "c",
+  "tests": "c_long_in_list",
+  "expected": null
+ },
+ {
+  "id": "p145",
+  "file": "cases/p145_c_left_deep_sum.sql",
+  "category": "c",
+  "tests": "c_left_deep_sum",
+  "expected": null
+ },
+ {
+  "id": "p146",
+  "file": "cases/p146_c_nested_parens.sql",
+  "category": "c",
+  "tests": "c_nested_parens",
+  "expected": null
+ },
+ {
+  "id": "p147",
+  "file": "cases/p147_c_nested_case.sql",
+  "category": "c",
+  "tests": "c_nested_case",
+  "expected": null
+ },
+ {
+  "id": "p148",
+  "file": "cases/p148_c_nested_subqueries.sql",
+  "category": "c",
+  "tests": "c_nested_subqueries",
+  "expected": null
+ }
+]

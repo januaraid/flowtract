@@ -1,0 +1,131 @@
+{
+ "resolvedStatement": {
+  "resolvedQueryStmtNode": {
+   "outputColumnList": [
+    {
+     "name": "order_id",
+     "column": {
+      "columnId": "1",
+      "tableName": "flowtract-fixture.raw.orders",
+      "name": "order_id",
+      "type": {
+       "typeKind": "TYPE_INT64"
+      }
+     }
+    },
+    {
+     "name": "amount_cents",
+     "column": {
+      "columnId": "3",
+      "tableName": "flowtract-fixture.raw.orders",
+      "name": "amount_cents",
+      "type": {
+       "typeKind": "TYPE_INT64"
+      }
+     }
+    }
+   ],
+   "isValueTable": false,
+   "query": {
+    "resolvedProjectScanNode": {
+     "parent": {
+      "columnList": [
+       {
+        "columnId": "1",
+        "tableName": "flowtract-fixture.raw.orders",
+        "name": "order_id",
+        "type": {
+         "typeKind": "TYPE_INT64"
+        }
+       },
+       {
+        "columnId": "3",
+        "tableName": "flowtract-fixture.raw.orders",
+        "name": "amount_cents",
+        "type": {
+         "typeKind": "TYPE_INT64"
+        }
+       }
+      ],
+      "isOrdered": false,
+      "nodeSource": ""
+     },
+     "inputScan": {
+      "resolvedTableScanNode": {
+       "parent": {
+        "columnList": [
+         {
+          "columnId": "1",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "order_id",
+          "type": {
+           "typeKind": "TYPE_INT64"
+          }
+         },
+         {
+          "columnId": "2",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "customer_id",
+          "type": {
+           "typeKind": "TYPE_INT64"
+          }
+         },
+         {
+          "columnId": "3",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "amount_cents",
+          "type": {
+           "typeKind": "TYPE_INT64"
+          }
+         },
+         {
+          "columnId": "4",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "is_cancelled",
+          "type": {
+           "typeKind": "TYPE_BOOL"
+          }
+         },
+         {
+          "columnId": "5",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "ordered_at",
+          "type": {
+           "typeKind": "TYPE_TIMESTAMP"
+          }
+         },
+         {
+          "columnId": "6",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "updated_at",
+          "type": {
+           "typeKind": "TYPE_TIMESTAMP"
+          }
+         }
+        ],
+        "isOrdered": false,
+        "nodeSource": ""
+       },
+       "table": {
+        "name": "flowtract-fixture.raw.orders",
+        "serializationId": "0",
+        "fullName": "flowtract-fixture.raw.orders"
+       },
+       "columnIndexList": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+       ],
+       "alias": "",
+       "readAsRowType": false
+      }
+     }
+    }
+   }
+  }
+ },
+ "resumeBytePosition": 66
+}

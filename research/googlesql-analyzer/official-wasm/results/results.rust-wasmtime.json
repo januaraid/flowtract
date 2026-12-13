@@ -1,0 +1,2884 @@
+{
+  "cases": [
+    {
+      "case": "001_select_columns",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "002_select_star",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "country",
+          "type": "STRING"
+        },
+        {
+          "name": "is_test",
+          "type": "BOOL"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "003_select_literals_no_from",
+      "output_columns": [
+        {
+          "name": "i",
+          "type": "INT64"
+        },
+        {
+          "name": "s",
+          "type": "STRING"
+        },
+        {
+          "name": "b",
+          "type": "BOOL"
+        },
+        {
+          "name": "f",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "n",
+          "type": "NUMERIC"
+        },
+        {
+          "name": "d",
+          "type": "DATE"
+        },
+        {
+          "name": "t",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "y",
+          "type": "BYTES"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedLiteral : STRING\n    ResolvedComputedColumn\n      ResolvedLiteral : BOOL\n    ResolvedComputedColumn\n      ResolvedLiteral : FLOAT64\n    ResolvedComputedColumn\n      ResolvedLiteral : NUMERIC\n    ResolvedComputedColumn\n      ResolvedLiteral : DATE\n    ResolvedComputedColumn\n      ResolvedLiteral : TIMESTAMP\n    ResolvedComputedColumn\n      ResolvedLiteral : BYTES\n    ResolvedSingleRowScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "004_select_distinct",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedAggregateScan\n    ResolvedTableScan\n    ResolvedComputedColumn\n      ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "005_select_trailing_comma",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "006_select_double_quoted_string",
+      "output_columns": [
+        {
+          "name": "s",
+          "type": "STRING"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedLiteral : STRING\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedColumnRef : STRING\n        ResolvedLiteral : STRING\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "007_where_not_and",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$and\n        ResolvedFunctionCall : BOOL fn=$not\n          ResolvedColumnRef : BOOL\n        ResolvedFunctionCall : BOOL fn=$less\n          ResolvedLiteral : INT64\n          ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "008_where_like_between_in",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$and\n        ResolvedFunctionCall : BOOL fn=$like\n          ResolvedColumnRef : STRING\n          ResolvedLiteral : STRING\n        ResolvedFunctionCall : BOOL fn=$between\n          ResolvedColumnRef : INT64\n          ResolvedLiteral : INT64\n          ResolvedLiteral : INT64\n        ResolvedFunctionCall : BOOL fn=$in\n          ResolvedColumnRef : STRING\n          ResolvedLiteral : STRING\n          ResolvedLiteral : STRING\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "009_where_non_bool_error",
+      "error": "googlesql error: WHERE clause should return type BOOL, but returns INT64 [at 1:59]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "010_where_ne_operators",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$and\n        ResolvedFunctionCall : BOOL fn=$not_equal\n          ResolvedColumnRef : INT64\n          ResolvedLiteral : INT64\n        ResolvedFunctionCall : BOOL fn=$not_equal\n          ResolvedColumnRef : INT64\n          ResolvedLiteral : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "011_alias_expression",
+      "output_columns": [
+        {
+          "name": "plus_one",
+          "type": "INT64"
+        },
+        {
+          "name": "twice",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=$add\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=$multiply\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "012_alias_anonymous",
+      "output_columns": [
+        {
+          "name": "$col1",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=$add\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "013_alias_in_where_error",
+      "error": "googlesql error: Unrecognized name: a [at 1:68]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "014_alias_duplicate_output_names",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "015_alias_order_by_limit",
+      "output_columns": [
+        {
+          "name": "id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedLimitOffsetScan\n    ResolvedOrderByScan\n      ResolvedTableScan\n      ResolvedOrderByItem\n        ResolvedColumnRef : INT64\n    ResolvedLiteral : INT64\n    ResolvedLiteral : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "016_alias_table_duplicate_error",
+      "error": "googlesql error: Duplicate table alias a in the same FROM clause [at 1:98]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "017_null_is_null",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "a",
+          "type": "BOOL"
+        },
+        {
+          "name": "b",
+          "type": "BOOL"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$is_null\n        ResolvedColumnRef : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$not\n        ResolvedFunctionCall : BOOL fn=$is_null\n          ResolvedColumnRef : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "018_null_literal_equals",
+      "error": "googlesql error: Operands of = cannot be literal NULL [at 1:12]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "019_null_three_valued_logic",
+      "output_columns": [
+        {
+          "name": "eq",
+          "type": "BOOL"
+        },
+        {
+          "name": "a",
+          "type": "BOOL"
+        },
+        {
+          "name": "o",
+          "type": "BOOL"
+        },
+        {
+          "name": "n",
+          "type": "BOOL"
+        },
+        {
+          "name": "a2",
+          "type": "BOOL"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$and\n        ResolvedLiteral : BOOL\n        ResolvedLiteral : BOOL\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$or\n        ResolvedLiteral : BOOL\n        ResolvedLiteral : BOOL\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$not\n        ResolvedLiteral : BOOL\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$and\n        ResolvedLiteral : BOOL\n        ResolvedLiteral : BOOL\n    ResolvedSingleRowScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "020_null_in_list",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "BOOL"
+        },
+        {
+          "name": "b",
+          "type": "BOOL"
+        },
+        {
+          "name": "c",
+          "type": "BOOL"
+        },
+        {
+          "name": "d",
+          "type": "BOOL"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$in\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$not\n        ResolvedFunctionCall : BOOL fn=$in\n          ResolvedLiteral : INT64\n          ResolvedLiteral : INT64\n          ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$in\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$in\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n    ResolvedSingleRowScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "021_null_not_in_subquery",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$not\n        ResolvedSubqueryExpr : BOOL\n          ResolvedColumnRef : INT64\n          ResolvedProjectScan\n            ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "022_null_coalesce_ifnull_nullif",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "INT64"
+        },
+        {
+          "name": "b",
+          "type": "INT64"
+        },
+        {
+          "name": "c",
+          "type": "INT64"
+        },
+        {
+          "name": "d",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=coalesce\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=ifnull\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=nullif\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=coalesce\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "023_null_coalesce_supertype",
+      "output_columns": [
+        {
+          "name": "x",
+          "type": "FLOAT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=coalesce\n        ResolvedCast : FLOAT64\n          ResolvedColumnRef : INT64\n        ResolvedLiteral : FLOAT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "024_null_bare",
+      "output_columns": [
+        {
+          "name": "n",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedLiteral : INT64\n    ResolvedSingleRowScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "025_null_is_distinct_from",
+      "output_columns": [
+        {
+          "name": "d",
+          "type": "BOOL"
+        },
+        {
+          "name": "t",
+          "type": "BOOL"
+        },
+        {
+          "name": "f",
+          "type": "BOOL"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$is_distinct_from\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$is_true\n        ResolvedColumnRef : BOOL\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$not\n        ResolvedFunctionCall : BOOL fn=$is_false\n          ResolvedColumnRef : BOOL\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "026_null_aggregate_empty",
+      "output_columns": [
+        {
+          "name": "s",
+          "type": "INT64"
+        },
+        {
+          "name": "c",
+          "type": "INT64"
+        },
+        {
+          "name": "n",
+          "type": "INT64"
+        },
+        {
+          "name": "a",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "m",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedFilterScan\n        ResolvedTableScan\n        ResolvedLiteral : BOOL\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=sum\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=count\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=$count_star\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : FLOAT64 fn=avg\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : TIMESTAMP fn=min\n          ResolvedColumnRef : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "027_null_aggregate_skips_null",
+      "output_columns": [
+        {
+          "name": "s",
+          "type": "INT64"
+        },
+        {
+          "name": "c",
+          "type": "INT64"
+        },
+        {
+          "name": "n",
+          "type": "INT64"
+        },
+        {
+          "name": "a",
+          "type": "FLOAT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=sum\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=count\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=$count_star\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : FLOAT64 fn=avg\n          ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "028_null_comparison_filter",
+      "output_columns": [
+        {
+          "name": "gt",
+          "type": "INT64"
+        },
+        {
+          "name": "not_gt",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedSubqueryExpr : INT64\n        ResolvedProjectScan\n          ResolvedAggregateScan\n            ResolvedFilterScan\n              ResolvedTableScan\n              ResolvedFunctionCall : BOOL fn=$greater\n                ResolvedColumnRef : INT64\n                ResolvedLiteral : INT64\n            ResolvedComputedColumn\n              ResolvedAggregateFunctionCall : INT64 fn=$count_star\n    ResolvedComputedColumn\n      ResolvedSubqueryExpr : INT64\n        ResolvedProjectScan\n          ResolvedAggregateScan\n            ResolvedFilterScan\n              ResolvedTableScan\n              ResolvedFunctionCall : BOOL fn=$not\n                ResolvedFunctionCall : BOOL fn=$greater\n                  ResolvedColumnRef : INT64\n                  ResolvedLiteral : INT64\n            ResolvedComputedColumn\n              ResolvedAggregateFunctionCall : INT64 fn=$count_star\n    ResolvedSingleRowScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "029_cast_basic",
+      "output_columns": [
+        {
+          "name": "s",
+          "type": "STRING"
+        },
+        {
+          "name": "i",
+          "type": "INT64"
+        },
+        {
+          "name": "n",
+          "type": "NUMERIC"
+        },
+        {
+          "name": "f",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "r",
+          "type": "INT64"
+        },
+        {
+          "name": "r2",
+          "type": "INT64"
+        },
+        {
+          "name": "r3",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedCast : STRING\n        ResolvedColumnRef : INT64\n    ResolvedComputedColumn\n      ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedCast : NUMERIC\n        ResolvedColumnRef : INT64\n    ResolvedComputedColumn\n      ResolvedCast : FLOAT64\n        ResolvedColumnRef : INT64\n    ResolvedComputedColumn\n      ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedLiteral : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "030_cast_safe_cast",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "INT64"
+        },
+        {
+          "name": "b",
+          "type": "DATE"
+        },
+        {
+          "name": "c",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedLiteral : DATE\n    ResolvedComputedColumn\n      ResolvedCast : INT64\n        ResolvedColumnRef : STRING\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "031_cast_invalid_value_runtime",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedCast : INT64\n        ResolvedColumnRef : STRING\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "032_cast_invalid_literal",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedCast : INT64\n        ResolvedLiteral : STRING\n    ResolvedSingleRowScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "033_cast_disallowed_error",
+      "error": "googlesql error: Invalid cast from BOOL to DATE [at 1:13]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "034_coerce_arithmetic",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "NUMERIC"
+        },
+        {
+          "name": "b",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "c",
+          "type": "NUMERIC"
+        },
+        {
+          "name": "d",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "e",
+          "type": "INT64"
+        },
+        {
+          "name": "g",
+          "type": "NUMERIC"
+        },
+        {
+          "name": "h",
+          "type": "NUMERIC"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : NUMERIC fn=$multiply\n        ResolvedCast : NUMERIC\n          ResolvedColumnRef : INT64\n        ResolvedColumnRef : NUMERIC\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=$add\n        ResolvedCast : FLOAT64\n          ResolvedColumnRef : INT64\n        ResolvedLiteral : FLOAT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : NUMERIC fn=$add\n        ResolvedColumnRef : NUMERIC\n        ResolvedLiteral : NUMERIC\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=$divide\n        ResolvedCast : FLOAT64\n          ResolvedColumnRef : INT64\n        ResolvedLiteral : FLOAT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=div\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : NUMERIC fn=$multiply\n        ResolvedColumnRef : NUMERIC\n        ResolvedLiteral : NUMERIC\n    ResolvedComputedColumn\n      ResolvedFunctionCall : NUMERIC fn=$divide\n        ResolvedColumnRef : NUMERIC\n        ResolvedLiteral : NUMERIC\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "035_coerce_arithmetic_float_column",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "b",
+          "type": "FLOAT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=$multiply\n        ResolvedCast : FLOAT64\n          ResolvedColumnRef : NUMERIC\n        ResolvedColumnRef : FLOAT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=$add\n        ResolvedCast : FLOAT64\n          ResolvedColumnRef : INT64\n        ResolvedColumnRef : FLOAT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "036_coerce_comparison",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "BOOL"
+        },
+        {
+          "name": "b",
+          "type": "BOOL"
+        },
+        {
+          "name": "c",
+          "type": "BOOL"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedCast : NUMERIC\n          ResolvedColumnRef : INT64\n        ResolvedColumnRef : NUMERIC\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$less\n        ResolvedCast : FLOAT64\n          ResolvedColumnRef : INT64\n        ResolvedLiteral : FLOAT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$greater\n        ResolvedColumnRef : NUMERIC\n        ResolvedLiteral : NUMERIC\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "037_coerce_string_literal_to_date",
+      "output_columns": [
+        {
+          "name": "product_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$greater_or_equal\n        ResolvedColumnRef : DATE\n        ResolvedLiteral : DATE\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "038_coerce_string_column_to_date_error",
+      "error": "googlesql error: No matching signature for operator >= for argument types: DATE, STRING\n  Signature: T1 >= T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {STRING, DATE} [at 1:63]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "039_coerce_int_string_compare_error",
+      "error": "googlesql error: No matching signature for operator = for argument types: INT64, STRING\n  Signature: T1 = T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {INT64, STRING} [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "040_coerce_timestamp_date_compare_error",
+      "error": "googlesql error: No matching signature for operator > for argument types: TIMESTAMP, DATE\n  Signature: T1 > T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {DATE, TIMESTAMP} [at 1:59]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "041_coerce_string_literal_to_timestamp",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$greater\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedLiteral : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "042_coerce_union_supertype",
+      "output_columns": [
+        {
+          "name": "x",
+          "type": "NUMERIC"
+        },
+        {
+          "name": "y",
+          "type": "FLOAT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedSetOperationScan\n    ResolvedSetOperationItem\n      ResolvedProjectScan\n        ResolvedComputedColumn\n          ResolvedCast : NUMERIC\n            ResolvedColumnRef : INT64\n        ResolvedComputedColumn\n          ResolvedCast : FLOAT64\n            ResolvedColumnRef : INT64\n        ResolvedProjectScan\n          ResolvedTableScan\n    ResolvedSetOperationItem\n      ResolvedProjectScan\n        ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "043_coerce_union_incompatible_error",
+      "error": "googlesql error: Column 1 in UNION ALL has incompatible types: INT64, STRING [at 1:63]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "044_coerce_union_column_count_error",
+      "error": "googlesql error: Queries in UNION ALL have mismatched column count; query 1 has 2 columns, query 2 has 1 column [at 1:76]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "045_coerce_case_supertype",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "NUMERIC"
+        },
+        {
+          "name": "b",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "c",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : NUMERIC fn=$case_no_value\n        ResolvedFunctionCall : BOOL fn=$greater\n          ResolvedColumnRef : INT64\n          ResolvedLiteral : INT64\n        ResolvedCast : NUMERIC\n          ResolvedColumnRef : INT64\n        ResolvedColumnRef : NUMERIC\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=$case_no_value\n        ResolvedFunctionCall : BOOL fn=$greater\n          ResolvedColumnRef : INT64\n          ResolvedLiteral : INT64\n        ResolvedLiteral : FLOAT64\n        ResolvedLiteral : FLOAT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=if\n        ResolvedFunctionCall : BOOL fn=$greater\n          ResolvedColumnRef : INT64\n          ResolvedLiteral : INT64\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "046_coerce_case_incompatible_error",
+      "error": "googlesql error: No matching signature for operator CASE; all THEN/ELSE arguments must be coercible to a common type but found: INT64, STRING; actual argument types (WHEN THEN) ELSE: (BOOL INT64) STRING [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "047_coerce_function_arguments",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "b",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "c",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "d",
+          "type": "INT64"
+        },
+        {
+          "name": "e",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=sqrt\n        ResolvedLiteral : FLOAT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=round\n        ResolvedFunctionCall : FLOAT64 fn=$divide\n          ResolvedCast : FLOAT64\n            ResolvedColumnRef : INT64\n          ResolvedLiteral : FLOAT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=pow\n        ResolvedLiteral : FLOAT64\n        ResolvedLiteral : FLOAT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=mod\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=abs\n        ResolvedColumnRef : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "048_coerce_int64_overflow",
+      "output_columns": [
+        {
+          "name": "x",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=$add\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n    ResolvedSingleRowScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "049_coerce_int64_overflow_column",
+      "output_columns": [
+        {
+          "name": "x",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=$add\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "050_coerce_concat_operator_error",
+      "output_columns": [
+        {
+          "name": "s",
+          "type": "STRING"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : STRING fn=concat\n        ResolvedCast : STRING\n          ResolvedColumnRef : INT64\n        ResolvedLiteral : STRING\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "051_coerce_string_plus_int_error",
+      "error": "googlesql error: Could not cast literal \"a\" to type DATE [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "052_coerce_division_by_zero",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "b",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "c",
+          "type": "FLOAT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=safe_divide\n        ResolvedLiteral : FLOAT64\n        ResolvedLiteral : FLOAT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=ieee_divide\n        ResolvedLiteral : FLOAT64\n        ResolvedLiteral : FLOAT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=safe_divide\n        ResolvedCast : FLOAT64\n          ResolvedColumnRef : INT64\n        ResolvedLiteral : FLOAT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "053_case_searched",
+      "output_columns": [
+        {
+          "name": "size",
+          "type": "STRING"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : STRING fn=$case_no_value\n        ResolvedFunctionCall : BOOL fn=$greater\n          ResolvedColumnRef : INT64\n          ResolvedLiteral : INT64\n        ResolvedLiteral : STRING\n        ResolvedFunctionCall : BOOL fn=$greater\n          ResolvedColumnRef : INT64\n          ResolvedLiteral : INT64\n        ResolvedLiteral : STRING\n        ResolvedLiteral : STRING\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "054_case_simple_null",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "x",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=$case_with_value\n        ResolvedColumnRef : STRING\n        ResolvedLiteral : STRING\n        ResolvedLiteral : INT64\n        ResolvedLiteral : STRING\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "055_case_condition_not_bool_error",
+      "error": "googlesql error: No matching signature for operator CASE; all WHEN argument types must be BOOL but found: INT64; actual argument types (WHEN THEN) ELSE: (INT64 INT64) INT64 [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "056_join_inner_on",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "country",
+          "type": "STRING"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedJoinScan\n      ResolvedTableScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedColumnRef : INT64\n        ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "057_join_left",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedJoinScan\n      ResolvedTableScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedColumnRef : INT64\n        ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "058_join_full_using",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        },
+        {
+          "name": "event_type",
+          "type": "STRING"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedProjectScan\n      ResolvedComputedColumn\n        ResolvedFunctionCall : INT64 fn=coalesce\n          ResolvedColumnRef : INT64\n          ResolvedColumnRef : INT64\n      ResolvedJoinScan\n        ResolvedTableScan\n        ResolvedTableScan\n        ResolvedFunctionCall : BOOL fn=$equal\n          ResolvedColumnRef : INT64\n          ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "059_join_cross",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedJoinScan\n      ResolvedTableScan\n      ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "060_join_comma",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedJoinScan\n        ResolvedTableScan\n        ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedColumnRef : INT64\n        ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "061_join_using_select_star",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedJoinScan\n      ResolvedTableScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedColumnRef : INT64\n        ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "062_join_implicit_table_alias",
+      "error": "googlesql error: Unrecognized name: orders; Did you mean order_id? [at 1:121]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "063_join_ambiguous_column_error",
+      "error": "googlesql error: Column name order_id is ambiguous [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "064_join_on_type_mismatch_error",
+      "error": "googlesql error: No matching signature for operator = for argument types: INT64, STRING\n  Signature: T1 = T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {INT64, STRING} [at 1:107]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "065_join_missing_condition_error",
+      "error": "googlesql error: INNER JOIN must have an immediately following ON or USING clause [at 1:60]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "066_join_using_unknown_column_error",
+      "error": "googlesql error: Column order_id in USING clause not found on right side of join [at 1:97]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "067_group_count_sum",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "n",
+          "type": "INT64"
+        },
+        {
+          "name": "total",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=$count_star\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=sum\n          ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "068_group_count_distinct",
+      "output_columns": [
+        {
+          "name": "n",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=count\n          ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "069_group_having",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "total",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedAggregateScan\n        ResolvedTableScan\n        ResolvedComputedColumn\n          ResolvedColumnRef : INT64\n        ResolvedComputedColumn\n          ResolvedAggregateFunctionCall : INT64 fn=sum\n            ResolvedColumnRef : INT64\n        ResolvedComputedColumn\n          ResolvedAggregateFunctionCall : INT64 fn=sum\n            ResolvedColumnRef : INT64\n      ResolvedFunctionCall : BOOL fn=$greater\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "070_group_by_ordinal",
+      "output_columns": [
+        {
+          "name": "d",
+          "type": "DATE"
+        },
+        {
+          "name": "n",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedFunctionCall : DATE fn=date\n          ResolvedColumnRef : TIMESTAMP\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=$count_star\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "071_group_by_alias",
+      "output_columns": [
+        {
+          "name": "d",
+          "type": "DATE"
+        },
+        {
+          "name": "n",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedFunctionCall : DATE fn=date\n          ResolvedColumnRef : TIMESTAMP\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=$count_star\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "072_group_by_all",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "is_cancelled",
+          "type": "BOOL"
+        },
+        {
+          "name": "n",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedColumnRef : BOOL\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=$count_star\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "073_group_by_rollup",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "total",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=sum\n          ResolvedColumnRef : INT64\n      ResolvedGroupingSet\n        ResolvedColumnRef : INT64\n      ResolvedGroupingSet\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "074_group_sum_numeric_avg",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "NUMERIC"
+        },
+        {
+          "name": "b",
+          "type": "NUMERIC"
+        },
+        {
+          "name": "c",
+          "type": "FLOAT64"
+        },
+        {
+          "name": "d",
+          "type": "INT64"
+        },
+        {
+          "name": "e",
+          "type": "NUMERIC"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : NUMERIC fn=sum\n          ResolvedColumnRef : NUMERIC\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : NUMERIC fn=avg\n          ResolvedColumnRef : NUMERIC\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : FLOAT64 fn=avg\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=sum\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : NUMERIC fn=max\n          ResolvedColumnRef : NUMERIC\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "075_group_misc_aggregates",
+      "output_columns": [
+        {
+          "name": "ids",
+          "type": "ARRAY<INT64>"
+        },
+        {
+          "name": "s",
+          "type": "STRING"
+        },
+        {
+          "name": "c",
+          "type": "INT64"
+        },
+        {
+          "name": "v",
+          "type": "INT64"
+        },
+        {
+          "name": "l",
+          "type": "BOOL"
+        },
+        {
+          "name": "ad",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : ARRAY<INT64> fn=array_agg\n          ResolvedColumnRef : INT64\n          ResolvedOrderByItem\n            ResolvedColumnRef : INT64\n          ResolvedLiteral : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : STRING fn=string_agg\n          ResolvedCast : STRING\n            ResolvedColumnRef : INT64\n          ResolvedLiteral : STRING\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=countif\n          ResolvedColumnRef : BOOL\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=any_value\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : BOOL fn=logical_or\n          ResolvedColumnRef : BOOL\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=approx_count_distinct\n          ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "076_group_non_grouped_column_error",
+      "error": "googlesql error: SELECT list expression references column order_id which is neither grouped nor aggregated [at 1:21]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "077_group_aggregate_in_where_error",
+      "error": "googlesql error: Aggregate function SUM not allowed in WHERE clause [at 1:62]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "078_group_nested_aggregate_error",
+      "error": "googlesql error: Multi-level aggregation requires the enclosing aggregate function to have one or more GROUP BY modifiers. [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "079_group_sum_string_error",
+      "error": "googlesql error: No matching signature for aggregate function SUM\n  Argument types: STRING\n  Signature: SUM(INT64)\n    Argument 1: Unable to coerce type STRING to expected type INT64\n  Signature: SUM(FLOAT64)\n    Argument 1: Unable to coerce type STRING to expected type FLOAT64\n  Signature: SUM(NUMERIC)\n    Argument 1: Unable to coerce type STRING to expected type NUMERIC\n  Signature: SUM(BIGNUMERIC)\n    Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC\n  Signature: SUM(INTERVAL)\n    Argument 1: Unable to coerce type STRING to expected type INTERVAL [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "080_group_mixed_without_group_by_error",
+      "error": "googlesql error: SELECT list expression references column customer_id which is neither grouped nor aggregated [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "081_cte_simple",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedWithScan\n    ResolvedWithEntry\n      ResolvedProjectScan\n        ResolvedFilterScan\n          ResolvedTableScan\n          ResolvedFunctionCall : BOOL fn=$not\n            ResolvedColumnRef : BOOL\n    ResolvedProjectScan\n      ResolvedFilterScan\n        ResolvedWithRefScan\n        ResolvedFunctionCall : BOOL fn=$greater\n          ResolvedColumnRef : INT64\n          ResolvedLiteral : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "082_cte_chained",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "total",
+          "type": "INT64"
+        },
+        {
+          "name": "country",
+          "type": "STRING"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedWithScan\n    ResolvedWithEntry\n      ResolvedProjectScan\n        ResolvedTableScan\n    ResolvedWithEntry\n      ResolvedProjectScan\n        ResolvedAggregateScan\n          ResolvedWithRefScan\n          ResolvedComputedColumn\n            ResolvedColumnRef : INT64\n          ResolvedComputedColumn\n            ResolvedAggregateFunctionCall : INT64 fn=sum\n              ResolvedColumnRef : INT64\n    ResolvedProjectScan\n      ResolvedJoinScan\n        ResolvedWithRefScan\n        ResolvedTableScan\n        ResolvedFunctionCall : BOOL fn=$equal\n          ResolvedColumnRef : INT64\n          ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "083_cte_shadows_table_name",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "STRING"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedWithScan\n    ResolvedWithEntry\n      ResolvedProjectScan\n        ResolvedComputedColumn\n          ResolvedLiteral : STRING\n        ResolvedSingleRowScan\n    ResolvedProjectScan\n      ResolvedWithRefScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "084_cte_inner_shadows_outer",
+      "output_columns": [
+        {
+          "name": "a1",
+          "type": "INT64"
+        },
+        {
+          "name": "a2",
+          "type": "STRING"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedWithScan\n    ResolvedWithEntry\n      ResolvedProjectScan\n        ResolvedComputedColumn\n          ResolvedLiteral : INT64\n        ResolvedSingleRowScan\n    ResolvedWithEntry\n      ResolvedWithScan\n        ResolvedWithEntry\n          ResolvedProjectScan\n            ResolvedComputedColumn\n              ResolvedLiteral : STRING\n            ResolvedSingleRowScan\n        ResolvedProjectScan\n          ResolvedWithRefScan\n    ResolvedProjectScan\n      ResolvedJoinScan\n        ResolvedWithRefScan\n        ResolvedWithRefScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "085_cte_recursive",
+      "output_columns": [
+        {
+          "name": "i",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedWithScan\n    ResolvedWithEntry\n      ResolvedRecursiveScan\n        ResolvedSetOperationItem\n          ResolvedProjectScan\n            ResolvedComputedColumn\n              ResolvedLiteral : INT64\n            ResolvedSingleRowScan\n        ResolvedSetOperationItem\n          ResolvedProjectScan\n            ResolvedComputedColumn\n              ResolvedFunctionCall : INT64 fn=$add\n                ResolvedColumnRef : INT64\n                ResolvedLiteral : INT64\n            ResolvedFilterScan\n              ResolvedRecursiveRefScan\n              ResolvedFunctionCall : BOOL fn=$less\n                ResolvedColumnRef : INT64\n                ResolvedLiteral : INT64\n    ResolvedProjectScan\n      ResolvedWithRefScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "086_cte_forward_reference_error",
+      "error": "googlesql error: Table not found: b [at 1:26]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "087_cte_duplicate_name_error",
+      "error": "googlesql error: Duplicate alias a for WITH subquery [at 1:28]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "088_subquery_scalar",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "mx",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedSubqueryExpr : INT64\n        ResolvedProjectScan\n          ResolvedAggregateScan\n            ResolvedTableScan\n            ResolvedComputedColumn\n              ResolvedAggregateFunctionCall : INT64 fn=max\n                ResolvedColumnRef : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "089_subquery_in",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedSubqueryExpr : BOOL\n        ResolvedColumnRef : INT64\n        ResolvedProjectScan\n          ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "090_subquery_exists_correlated",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedSubqueryExpr : BOOL\n        ResolvedColumnRef : INT64\n        ResolvedProjectScan\n          ResolvedComputedColumn\n            ResolvedLiteral : INT64\n          ResolvedFilterScan\n            ResolvedTableScan\n            ResolvedFunctionCall : BOOL fn=$equal\n              ResolvedColumnRef : INT64\n              ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "091_subquery_correlated_scalar",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "n",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedSubqueryExpr : INT64\n        ResolvedColumnRef : INT64\n        ResolvedProjectScan\n          ResolvedAggregateScan\n            ResolvedFilterScan\n              ResolvedTableScan\n              ResolvedFunctionCall : BOOL fn=$equal\n                ResolvedColumnRef : INT64\n                ResolvedColumnRef : INT64\n            ResolvedComputedColumn\n              ResolvedAggregateFunctionCall : INT64 fn=$count_star\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "092_subquery_array",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "ids",
+          "type": "ARRAY<INT64>"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedSubqueryExpr : ARRAY<INT64>\n        ResolvedColumnRef : INT64\n        ResolvedOrderByScan\n          ResolvedFilterScan\n            ResolvedTableScan\n            ResolvedFunctionCall : BOOL fn=$equal\n              ResolvedColumnRef : INT64\n              ResolvedColumnRef : INT64\n          ResolvedOrderByItem\n            ResolvedColumnRef : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "093_subquery_derived_table",
+      "output_columns": [
+        {
+          "name": "n",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedProjectScan\n      ResolvedAggregateScan\n        ResolvedTableScan\n        ResolvedComputedColumn\n          ResolvedAggregateFunctionCall : INT64 fn=$count_star\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "094_subquery_scalar_two_columns_error",
+      "error": "googlesql error: Scalar subquery cannot have more than one column unless using SELECT AS STRUCT to build STRUCT values [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "095_subquery_in_type_mismatch_error",
+      "error": "googlesql error: Cannot execute IN subquery with uncomparable types INT64 and STRING [at 1:59]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "096_subquery_correlated_inner_shadows",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedSubqueryExpr : BOOL\n        ResolvedColumnRef : INT64\n        ResolvedProjectScan\n          ResolvedComputedColumn\n            ResolvedLiteral : INT64\n          ResolvedFilterScan\n            ResolvedTableScan\n            ResolvedFunctionCall : BOOL fn=$equal\n              ResolvedColumnRef : INT64\n              ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "097_window_row_number",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "rn",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAnalyticScan\n      ResolvedTableScan\n      ResolvedAnalyticFunctionGroup\n        ResolvedWindowPartitioning\n          ResolvedColumnRef : INT64\n        ResolvedWindowOrdering\n          ResolvedOrderByItem\n            ResolvedColumnRef : TIMESTAMP\n        ResolvedComputedColumn\n          ResolvedAnalyticFunctionCall : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "098_window_sum_frame",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "running",
+          "type": "INT64"
+        },
+        {
+          "name": "prev",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAnalyticScan\n      ResolvedTableScan\n      ResolvedAnalyticFunctionGroup\n        ResolvedWindowPartitioning\n          ResolvedColumnRef : INT64\n        ResolvedWindowOrdering\n          ResolvedOrderByItem\n            ResolvedColumnRef : TIMESTAMP\n        ResolvedComputedColumn\n          ResolvedAnalyticFunctionCall : INT64\n            ResolvedColumnRef : INT64\n            ResolvedWindowFrame\n              ResolvedWindowFrameExpr\n              ResolvedWindowFrameExpr\n      ResolvedAnalyticFunctionGroup\n        ResolvedWindowPartitioning\n          ResolvedColumnRef : INT64\n        ResolvedWindowOrdering\n          ResolvedOrderByItem\n            ResolvedColumnRef : TIMESTAMP\n        ResolvedComputedColumn\n          ResolvedAnalyticFunctionCall : INT64\n            ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "099_window_named",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "r",
+          "type": "INT64"
+        },
+        {
+          "name": "s",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAnalyticScan\n      ResolvedTableScan\n      ResolvedAnalyticFunctionGroup\n        ResolvedWindowPartitioning\n          ResolvedColumnRef : INT64\n        ResolvedWindowOrdering\n          ResolvedOrderByItem\n            ResolvedColumnRef : INT64\n        ResolvedComputedColumn\n          ResolvedAnalyticFunctionCall : INT64\n        ResolvedComputedColumn\n          ResolvedAnalyticFunctionCall : INT64\n            ResolvedColumnRef : INT64\n            ResolvedWindowFrame\n              ResolvedWindowFrameExpr\n              ResolvedWindowFrameExpr\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "100_window_qualify",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedAnalyticScan\n        ResolvedFilterScan\n          ResolvedTableScan\n          ResolvedLiteral : BOOL\n        ResolvedAnalyticFunctionGroup\n          ResolvedWindowPartitioning\n            ResolvedColumnRef : INT64\n          ResolvedWindowOrdering\n            ResolvedOrderByItem\n              ResolvedColumnRef : TIMESTAMP\n          ResolvedComputedColumn\n            ResolvedAnalyticFunctionCall : INT64\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "101_window_in_where_error",
+      "error": "googlesql error: Analytic function not allowed in WHERE clause [at 1:59]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "102_window_unknown_named_error",
+      "error": "googlesql error: Unrecognized window alias w [at 1:31]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "103_insert_values",
+      "output_columns": [],
+      "tree": "ResolvedInsertStmt\n  ResolvedTableScan\n  ResolvedInsertRow\n    ResolvedDMLValue\n      ResolvedLiteral : INT64\n  ResolvedInsertRow\n    ResolvedDMLValue\n      ResolvedLiteral : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "104_insert_select",
+      "output_columns": [],
+      "tree": "ResolvedInsertStmt\n  ResolvedTableScan\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedColumnRef : STRING\n        ResolvedLiteral : STRING\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "105_insert_without_column_list",
+      "output_columns": [],
+      "tree": "ResolvedInsertStmt\n  ResolvedTableScan\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "106_insert_literal_coercion",
+      "output_columns": [],
+      "tree": "ResolvedInsertStmt\n  ResolvedTableScan\n  ResolvedInsertRow\n    ResolvedDMLValue\n      ResolvedLiteral : DATE\n    ResolvedDMLValue\n      ResolvedLiteral : INT64\n    ResolvedDMLValue\n      ResolvedLiteral : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "107_insert_int_into_numeric",
+      "output_columns": [],
+      "tree": "ResolvedInsertStmt\n  ResolvedTableScan\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedCast : NUMERIC\n        ResolvedColumnRef : INT64\n    ResolvedProjectScan\n      ResolvedComputedColumn\n        ResolvedLiteral : INT64\n      ResolvedComputedColumn\n        ResolvedLiteral : INT64\n      ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "108_insert_column_count_error",
+      "error": "googlesql error: Inserted row has wrong column count; Has 2, expected 1 [at 1:71]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "109_insert_type_mismatch_error",
+      "error": "googlesql error: Value has type STRING which cannot be inserted into column order_id, which has type INT64 [at 1:72]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "110_insert_float_into_int_error",
+      "error": "googlesql error: Query column 1 has type FLOAT64 which cannot be inserted into column order_id, which has type INT64 [at 1:64]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "111_insert_unknown_column_error",
+      "error": "googlesql error: Column nope is not present in table flowtract-fixture.mart.order_ids_seen [at 1:54]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "112_insert_unknown_table_error",
+      "error": "googlesql error: Table not found: `flowtract-fixture.mart.no_such_table` [at 1:13]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "113_update_where",
+      "output_columns": [],
+      "tree": "ResolvedUpdateStmt\n  ResolvedTableScan\n  ResolvedFunctionCall : BOOL fn=$equal\n    ResolvedColumnRef : INT64\n    ResolvedLiteral : INT64\n  ResolvedUpdateItem\n    ResolvedColumnRef : INT64\n    ResolvedDMLValue\n      ResolvedLiteral : INT64\n  ResolvedUpdateItem\n    ResolvedColumnRef : BOOL\n    ResolvedDMLValue\n      ResolvedLiteral : BOOL\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "114_delete_where",
+      "output_columns": [],
+      "tree": "ResolvedDeleteStmt\n  ResolvedTableScan\n  ResolvedColumnRef : BOOL\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "115_delete_without_where_error",
+      "error": "googlesql error: DELETE must have a WHERE clause [at 1:1]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "116_merge_key_equality",
+      "output_columns": [],
+      "tree": "ResolvedMergeStmt\n  ResolvedTableScan\n  ResolvedProjectScan\n    ResolvedTableScan\n  ResolvedFunctionCall : BOOL fn=$equal\n    ResolvedColumnRef : INT64\n    ResolvedColumnRef : INT64\n  ResolvedMergeWhen\n    ResolvedUpdateItem\n      ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n    ResolvedUpdateItem\n      ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n    ResolvedUpdateItem\n      ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n    ResolvedUpdateItem\n      ResolvedColumnRef : BOOL\n      ResolvedDMLValue\n        ResolvedColumnRef : BOOL\n    ResolvedUpdateItem\n      ResolvedColumnRef : TIMESTAMP\n      ResolvedDMLValue\n        ResolvedColumnRef : TIMESTAMP\n  ResolvedMergeWhen\n    ResolvedInsertRow\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : BOOL\n      ResolvedDMLValue\n        ResolvedColumnRef : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "117_merge_dbt_form",
+      "output_columns": [],
+      "tree": "ResolvedMergeStmt\n  ResolvedTableScan\n  ResolvedProjectScan\n    ResolvedTableScan\n  ResolvedFunctionCall : BOOL fn=$equal\n    ResolvedColumnRef : INT64\n    ResolvedColumnRef : INT64\n  ResolvedMergeWhen\n    ResolvedUpdateItem\n      ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n    ResolvedUpdateItem\n      ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n  ResolvedMergeWhen\n    ResolvedInsertRow\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : BOOL\n      ResolvedDMLValue\n        ResolvedColumnRef : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "118_merge_on_false",
+      "output_columns": [],
+      "tree": "ResolvedMergeStmt\n  ResolvedTableScan\n  ResolvedProjectScan\n    ResolvedTableScan\n  ResolvedLiteral : BOOL\n  ResolvedMergeWhen\n    ResolvedFunctionCall : BOOL fn=$in\n      ResolvedFunctionCall : DATE fn=date\n        ResolvedColumnRef : TIMESTAMP\n      ResolvedLiteral : DATE\n      ResolvedLiteral : DATE\n  ResolvedMergeWhen\n    ResolvedInsertRow\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "119_merge_not_matched_by_source",
+      "output_columns": [],
+      "tree": "ResolvedMergeStmt\n  ResolvedTableScan\n  ResolvedTableScan\n  ResolvedFunctionCall : BOOL fn=$equal\n    ResolvedColumnRef : INT64\n    ResolvedColumnRef : INT64\n  ResolvedMergeWhen\n    ResolvedColumnRef : BOOL\n  ResolvedMergeWhen\n    ResolvedUpdateItem\n      ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n  ResolvedMergeWhen\n    ResolvedInsertRow\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n      ResolvedDMLValue\n        ResolvedColumnRef : BOOL\n      ResolvedDMLValue\n        ResolvedColumnRef : TIMESTAMP\n  ResolvedMergeWhen\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "120_merge_insert_row",
+      "output_columns": [],
+      "tree": "ResolvedMergeStmt\n  ResolvedTableScan\n  ResolvedProjectScan\n    ResolvedTableScan\n  ResolvedFunctionCall : BOOL fn=$equal\n    ResolvedColumnRef : INT64\n    ResolvedColumnRef : INT64\n  ResolvedMergeWhen\n    ResolvedInsertRow\n      ResolvedDMLValue\n        ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "121_merge_update_type_error",
+      "error": "googlesql error: Value of type STRING cannot be assigned to amount_cents, which has type INT64 [at 1:179]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "122_merge_unknown_source_column_error",
+      "error": "googlesql error: Name order_id not found inside S [at 1:208]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "123_merge_on_not_bool_error",
+      "error": "googlesql error: merge condition should return type BOOL, but returns INT64 [at 1:125]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "124_bq_backtick_per_part",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "125_bq_dash_project_unquoted",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "126_bq_unnest_struct_field",
+      "output_columns": [
+        {
+          "name": "product_id",
+          "type": "INT64"
+        },
+        {
+          "name": "tag",
+          "type": "STRING"
+        },
+        {
+          "name": "off",
+          "type": "INT64"
+        },
+        {
+          "name": "w",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedGetStructField : INT64\n        ResolvedColumnRef : STRUCT<w INT64, h INT64>\n    ResolvedArrayScan\n      ResolvedTableScan\n      ResolvedColumnRef : ARRAY<STRING>\n      ResolvedColumnHolder\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "127_bq_array_struct_literals",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "ARRAY<INT64>"
+        },
+        {
+          "name": "s",
+          "type": "STRUCT<x INT64, y STRING>"
+        },
+        {
+          "name": "t",
+          "type": "ARRAY<STRING>"
+        },
+        {
+          "name": "m",
+          "type": "ARRAY<FLOAT64>"
+        },
+        {
+          "name": "first",
+          "type": "INT64"
+        },
+        {
+          "name": "missing",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedLiteral : ARRAY<INT64>\n    ResolvedComputedColumn\n      ResolvedLiteral : STRUCT<x INT64, y STRING>\n    ResolvedComputedColumn\n      ResolvedLiteral : ARRAY<STRING>\n    ResolvedComputedColumn\n      ResolvedLiteral : ARRAY<FLOAT64>\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=$array_at_offset\n        ResolvedLiteral : ARRAY<INT64>\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=$safe_array_at_offset\n        ResolvedLiteral : ARRAY<INT64>\n        ResolvedLiteral : INT64\n    ResolvedSingleRowScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "128_bq_array_functions",
+      "output_columns": [
+        {
+          "name": "n",
+          "type": "INT64"
+        },
+        {
+          "name": "g",
+          "type": "ARRAY<INT64>"
+        },
+        {
+          "name": "has_new",
+          "type": "BOOL"
+        },
+        {
+          "name": "joined",
+          "type": "STRING"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=array_length\n        ResolvedColumnRef : ARRAY<STRING>\n    ResolvedComputedColumn\n      ResolvedFunctionCall : ARRAY<INT64> fn=generate_array\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=$in_array\n        ResolvedLiteral : STRING\n        ResolvedColumnRef : ARRAY<STRING>\n    ResolvedComputedColumn\n      ResolvedFunctionCall : STRING fn=array_to_string\n        ResolvedColumnRef : ARRAY<STRING>\n        ResolvedLiteral : STRING\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "129_bq_select_star_except_replace",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        },
+        {
+          "name": "ordered_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=$multiply\n        ResolvedColumnRef : INT64\n        ResolvedLiteral : INT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "130_bq_select_star_except_unknown_error",
+      "error": "googlesql error: Column nope in SELECT * EXCEPT list does not exist [at 1:18]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "131_bq_select_as_struct",
+      "output_columns": [
+        {
+          "name": "items",
+          "type": "ARRAY<STRUCT<order_id INT64, amount_cents INT64>>"
+        },
+        {
+          "name": "ids",
+          "type": "ARRAY<STRUCT<id INT64>>"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedSubqueryExpr : ARRAY<STRUCT<order_id INT64, amount_cents INT64>>\n        ResolvedProjectScan\n          ResolvedComputedColumn\n            ResolvedMakeStruct : STRUCT<order_id INT64, amount_cents INT64>\n              ResolvedColumnRef : INT64\n              ResolvedColumnRef : INT64\n          ResolvedProjectScan\n            ResolvedTableScan\n    ResolvedComputedColumn\n      ResolvedSubqueryExpr : ARRAY<STRUCT<id INT64>>\n        ResolvedProjectScan\n          ResolvedComputedColumn\n            ResolvedMakeStruct : STRUCT<id INT64>\n              ResolvedColumnRef : INT64\n          ResolvedTableScan\n    ResolvedSingleRowScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "132_bq_pivot",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "n_shipped",
+          "type": "INT64"
+        },
+        {
+          "name": "n_paid",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedProjectScan\n        ResolvedComputedColumn\n          ResolvedColumnRef : STRING\n        ResolvedComputedColumn\n          ResolvedColumnRef : INT64\n        ResolvedProjectScan\n          ResolvedComputedColumn\n            ResolvedColumnRef : INT64\n          ResolvedComputedColumn\n            ResolvedColumnRef : STRING\n          ResolvedComputedColumn\n            ResolvedColumnRef : INT64\n          ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=count\n          ResolvedFunctionCall : INT64 fn=if\n            ResolvedFunctionCall : BOOL fn=$is_not_distinct_from\n              ResolvedColumnRef : STRING\n              ResolvedLiteral : STRING\n            ResolvedColumnRef : INT64\n            ResolvedLiteral : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=count\n          ResolvedFunctionCall : INT64 fn=if\n            ResolvedFunctionCall : BOOL fn=$is_not_distinct_from\n              ResolvedColumnRef : STRING\n              ResolvedLiteral : STRING\n            ResolvedColumnRef : INT64\n            ResolvedLiteral : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "133_bq_unpivot",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "v",
+          "type": "INT64"
+        },
+        {
+          "name": "k",
+          "type": "STRING"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedProjectScan\n      ResolvedComputedColumn\n        ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedGetStructField : INT64\n          ResolvedColumnRef : STRUCT<v INT64, k STRING>\n      ResolvedComputedColumn\n        ResolvedGetStructField : STRING\n          ResolvedColumnRef : STRUCT<v INT64, k STRING>\n      ResolvedFilterScan\n        ResolvedArrayScan\n          ResolvedProjectScan\n            ResolvedTableScan\n          ResolvedFunctionCall : ARRAY<STRUCT<v INT64, k STRING>> fn=$make_array\n            ResolvedMakeStruct : STRUCT<v INT64, k STRING>\n              ResolvedColumnRef : INT64\n              ResolvedLiteral : STRING\n            ResolvedMakeStruct : STRUCT<v INT64, k STRING>\n              ResolvedColumnRef : INT64\n              ResolvedLiteral : STRING\n        ResolvedFunctionCall : BOOL fn=$not\n          ResolvedFunctionCall : BOOL fn=$is_null\n            ResolvedGetStructField : INT64\n              ResolvedColumnRef : STRUCT<v INT64, k STRING>\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "134_bq_pipe_syntax",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "total",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOrderByScan\n    ResolvedAggregateScan\n      ResolvedFilterScan\n        ResolvedTableScan\n        ResolvedFunctionCall : BOOL fn=$not\n          ResolvedColumnRef : BOOL\n      ResolvedComputedColumn\n        ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=sum\n          ResolvedColumnRef : INT64\n    ResolvedOrderByItem\n      ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "135_bq_tablesample",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedSampleScan\n      ResolvedTableScan\n      ResolvedLiteral : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "136_bq_partitiontime",
+      "error": "googlesql error: Unrecognized name: _PARTITIONTIME [at 1:84]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "137_bq_partitiontime_on_plain_table_error",
+      "error": "googlesql error: Unrecognized name: _PARTITIONTIME [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "138_bq_wildcard_table_suffix",
+      "error": "googlesql error: Table not found: `flowtract-fixture.raw.events_*`; Did you mean flowtract-fixture.raw.orders? [at 1:44]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "139_bq_for_system_time",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n      ResolvedFunctionCall : TIMESTAMP fn=current_timestamp\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "140_bq_query_parameters",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$and\n        ResolvedFunctionCall : BOOL fn=$equal\n          ResolvedColumnRef : INT64\n          ResolvedParameter : INT64\n        ResolvedFunctionCall : BOOL fn=$greater_or_equal\n          ResolvedColumnRef : TIMESTAMP\n          ResolvedParameter : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "141_bq_query_parameter_missing_error",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedColumnRef : INT64\n        ResolvedParameter : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "142_bq_json_functions",
+      "output_columns": [
+        {
+          "name": "s",
+          "type": "STRING"
+        },
+        {
+          "name": "q",
+          "type": "JSON"
+        },
+        {
+          "name": "dot",
+          "type": "JSON"
+        },
+        {
+          "name": "pj",
+          "type": "JSON"
+        },
+        {
+          "name": "js",
+          "type": "STRING"
+        },
+        {
+          "name": "n",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : STRING fn=json_value\n        ResolvedColumnRef : JSON\n        ResolvedLiteral : STRING\n    ResolvedComputedColumn\n      ResolvedFunctionCall : JSON fn=json_query\n        ResolvedColumnRef : JSON\n        ResolvedLiteral : STRING\n    ResolvedComputedColumn\n      ResolvedGetJsonField : JSON\n        ResolvedColumnRef : JSON\n    ResolvedComputedColumn\n      ResolvedFunctionCall : JSON fn=parse_json\n        ResolvedLiteral : STRING\n        ResolvedLiteral : STRING\n    ResolvedComputedColumn\n      ResolvedFunctionCall : STRING fn=to_json_string\n        ResolvedColumnRef : STRUCT<w INT64, h INT64>\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=int64\n        ResolvedGetJsonField : JSON\n          ResolvedColumnRef : JSON\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "143_bq_safe_prefix",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "STRING"
+        },
+        {
+          "name": "b",
+          "type": "DATE"
+        },
+        {
+          "name": "c",
+          "type": "FLOAT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : STRING fn=substr\n        ResolvedColumnRef : STRING\n        ResolvedLiteral : INT64\n        ResolvedLiteral : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : DATE fn=parse_date\n        ResolvedLiteral : STRING\n        ResolvedColumnRef : STRING\n    ResolvedComputedColumn\n      ResolvedFunctionCall : FLOAT64 fn=log\n        ResolvedLiteral : FLOAT64\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "144_bq_date_timestamp_functions",
+      "output_columns": [
+        {
+          "name": "d",
+          "type": "DATE"
+        },
+        {
+          "name": "m",
+          "type": "DATE"
+        },
+        {
+          "name": "secs",
+          "type": "INT64"
+        },
+        {
+          "name": "y",
+          "type": "INT64"
+        },
+        {
+          "name": "da",
+          "type": "DATE"
+        },
+        {
+          "name": "fy",
+          "type": "STRING"
+        },
+        {
+          "name": "today",
+          "type": "DATE"
+        },
+        {
+          "name": "ts2",
+          "type": "TIMESTAMP"
+        },
+        {
+          "name": "dj",
+          "type": "DATE"
+        },
+        {
+          "name": "tt",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : DATE fn=date\n        ResolvedColumnRef : TIMESTAMP\n    ResolvedComputedColumn\n      ResolvedFunctionCall : DATE fn=date_trunc\n        ResolvedFunctionCall : DATE fn=date\n          ResolvedColumnRef : TIMESTAMP\n        ResolvedLiteral : `googlesql.functions.DateTimestampPart`\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=timestamp_diff\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedLiteral : `googlesql.functions.DateTimestampPart`\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=$extract\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedLiteral : `googlesql.functions.DateTimestampPart`\n    ResolvedComputedColumn\n      ResolvedFunctionCall : DATE fn=date_add\n        ResolvedLiteral : DATE\n        ResolvedLiteral : INT64\n        ResolvedLiteral : `googlesql.functions.DateTimestampPart`\n    ResolvedComputedColumn\n      ResolvedFunctionCall : STRING fn=format_timestamp\n        ResolvedLiteral : STRING\n        ResolvedColumnRef : TIMESTAMP\n    ResolvedComputedColumn\n      ResolvedFunctionCall : DATE fn=current_date\n    ResolvedComputedColumn\n      ResolvedFunctionCall : TIMESTAMP fn=timestamp_sub\n        ResolvedFunctionCall : TIMESTAMP fn=current_timestamp\n        ResolvedLiteral : INT64\n        ResolvedLiteral : `googlesql.functions.DateTimestampPart`\n    ResolvedComputedColumn\n      ResolvedFunctionCall : DATE fn=date\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedLiteral : STRING\n    ResolvedComputedColumn\n      ResolvedFunctionCall : TIMESTAMP fn=timestamp_trunc\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedLiteral : `googlesql.functions.DateTimestampPart`\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "145_bq_string_functions",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "STRING"
+        },
+        {
+          "name": "b",
+          "type": "STRING"
+        },
+        {
+          "name": "c",
+          "type": "INT64"
+        },
+        {
+          "name": "d",
+          "type": "BOOL"
+        },
+        {
+          "name": "e",
+          "type": "ARRAY<STRING>"
+        },
+        {
+          "name": "f",
+          "type": "STRING"
+        },
+        {
+          "name": "g",
+          "type": "STRING"
+        },
+        {
+          "name": "h",
+          "type": "BOOL"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : STRING fn=concat\n        ResolvedColumnRef : STRING\n        ResolvedLiteral : STRING\n        ResolvedCast : STRING\n          ResolvedColumnRef : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : STRING fn=lower\n        ResolvedColumnRef : STRING\n    ResolvedComputedColumn\n      ResolvedFunctionCall : INT64 fn=length\n        ResolvedColumnRef : STRING\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=regexp_contains\n        ResolvedColumnRef : STRING\n        ResolvedLiteral : STRING\n    ResolvedComputedColumn\n      ResolvedFunctionCall : ARRAY<STRING> fn=split\n        ResolvedColumnRef : STRING\n        ResolvedLiteral : STRING\n    ResolvedComputedColumn\n      ResolvedFunctionCall : STRING fn=format\n        ResolvedLiteral : STRING\n        ResolvedColumnRef : INT64\n    ResolvedComputedColumn\n      ResolvedFunctionCall : STRING fn=concat\n        ResolvedColumnRef : STRING\n        ResolvedLiteral : STRING\n    ResolvedComputedColumn\n      ResolvedFunctionCall : BOOL fn=starts_with\n        ResolvedColumnRef : STRING\n        ResolvedLiteral : STRING\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "146_bq_set_operations_mixed",
+      "error": "googlesql error: Syntax error: Different set operations cannot be used in the same query without using parentheses for grouping [at 1:127]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "147_bq_intersect_distinct",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedSetOperationScan\n    ResolvedSetOperationItem\n      ResolvedProjectScan\n        ResolvedTableScan\n    ResolvedSetOperationItem\n      ResolvedProjectScan\n        ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "148_bq_union_without_all_error",
+      "error": "googlesql error: Syntax error: Expected keyword ALL or keyword DISTINCT but got keyword SELECT [at 1:59]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "149_bq_except_without_distinct_error",
+      "error": "googlesql error: EXCEPT must be followed by ALL, DISTINCT, or \"(\" [at 1:53]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "150_bq_script_declare_begin",
+      "error": "googlesql error: Syntax error: Unexpected keyword DECLARE [at 1:1]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "151_bq_create_table_partition_options",
+      "output_columns": [],
+      "tree": "ResolvedCreateTableAsSelectStmt\n  ResolvedOption\n    ResolvedLiteral : STRING\n  ResolvedOption\n    ResolvedLiteral : BOOL\n  ResolvedColumnDefinition\n  ResolvedColumnDefinition\n  ResolvedColumnDefinition\n  ResolvedFunctionCall : DATE fn=date\n    ResolvedColumnRef : TIMESTAMP\n  ResolvedColumnRef : INT64\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "152_bq_create_table_columns",
+      "error": "googlesql error: Unrecognized name: _PARTITIONDATE [at 1:192]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "153_bq_create_view",
+      "output_columns": [],
+      "tree": "ResolvedCreateViewStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n  ResolvedColumnDefinition\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "154_bq_create_table_as_select_type_error",
+      "error": "googlesql error: Column 'order_id' has type STRING which cannot be coerced from query output type INT64 [at 1:57]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "155_udf_persistent_call",
+      "error": "googlesql error: Function not found: `flowtract-fixture.lib.cents_to_units` [at 1:18]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "156_udf_persistent_wrong_type_error",
+      "error": "googlesql error: Function not found: `flowtract-fixture.lib.cents_to_units` [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "157_udf_persistent_unknown_error",
+      "error": "googlesql error: Function not found: `flowtract-fixture.lib.no_such_fn` [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "158_udf_temp_sql",
+      "error": "googlesql error: Syntax error: Expected end of input but got keyword SELECT [at 2:1]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "159_udf_temp_sql_inferred_return",
+      "error": "googlesql error: Syntax error: Expected end of input but got keyword SELECT [at 2:1]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "160_udf_temp_js",
+      "error": "googlesql error: Syntax error: Expected end of input but got keyword SELECT [at 2:1]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "161_udf_temp_any_type",
+      "error": "googlesql error: Syntax error: Expected end of input but got keyword SELECT [at 2:1]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "162_syntax_keyword_typo",
+      "error": "googlesql error: Syntax error: Unexpected identifier \"SELEC\" [at 1:1]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "163_syntax_missing_from_item",
+      "error": "googlesql error: Syntax error: Unexpected end of statement [at 1:21]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "164_syntax_unbalanced_paren",
+      "error": "googlesql error: Syntax error: Expected \",\" but got keyword FROM [at 1:26]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "165_syntax_reserved_alias",
+      "error": "googlesql error: Syntax error: Unexpected keyword SELECT [at 1:20]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "166_syntax_unterminated_string",
+      "error": "googlesql error: Syntax error: Unclosed string literal [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "167_syntax_double_where",
+      "error": "googlesql error: Syntax error: Expected end of input but got keyword WHERE [at 1:64]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "168_syntax_limit_without_count",
+      "error": "googlesql error: Syntax error: Unexpected end of statement [at 1:58]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "169_syntax_double_equals",
+      "error": "googlesql error: Syntax error: Unexpected \"=\" [at 1:69]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "170_syntax_postgres_cast",
+      "error": "googlesql error: Syntax error: Expected end of input but got \":\" [at 1:20]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "171_syntax_ilike",
+      "error": "googlesql error: Syntax error: Expected end of input but got identifier \"ILIKE\" [at 1:73]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "172_syntax_select_top",
+      "error": "googlesql error: Syntax error: Expected end of input but got integer literal \"1\" [at 1:12]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "173_syntax_limit_comma",
+      "error": "googlesql error: Syntax error: Expected end of input but got \",\" [at 1:60]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "174_syntax_group_by_before_where",
+      "error": "googlesql error: Syntax error: Expected end of input but got keyword WHERE [at 1:77]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "175_syntax_missing_select_list",
+      "error": "googlesql error: Syntax error: SELECT list must not be empty [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "176_syntax_legacy_bracket_table",
+      "error": "googlesql error: Syntax error: Unexpected \"[\" [at 1:22]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "177_syntax_two_statements_no_separator",
+      "error": "googlesql error: Syntax error: Expected end of input but got keyword SELECT [at 1:15]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "178_syntax_hash_comment_ok",
+      "output_columns": [
+        {
+          "name": "a",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedLiteral : INT64\n    ResolvedSingleRowScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "179_name_unknown_column_error",
+      "error": "googlesql error: Unrecognized name: no_such_column [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "180_name_unknown_table_error",
+      "error": "googlesql error: Table not found: `flowtract-fixture.raw.no_such_table` [at 1:20]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "181_name_unqualified_table_error",
+      "error": "googlesql error: Table not found: orders [at 1:22]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "182_name_unknown_table_alias_error",
+      "error": "googlesql error: Unrecognized name: x [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "183_name_unknown_function_error",
+      "error": "googlesql error: Function not found: NO_SUCH_FUNCTION [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "184_name_unknown_struct_field_error",
+      "error": "googlesql error: Field name z does not exist in STRUCT<w INT64, h INT64> [at 1:13]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "185_name_order_by_unknown_error",
+      "error": "googlesql error: Unrecognized name: nope [at 1:62]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "186_name_table_name_after_alias_error",
+      "error": "googlesql error: Unrecognized name: orders; Did you mean order_id? [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "187_type_wrong_argument_type_error",
+      "error": "googlesql error: No matching signature for function LENGTH\n  Argument types: INT64\n  Signature: LENGTH(STRING)\n    Argument 1: Unable to coerce type INT64 to expected type STRING\n  Signature: LENGTH(BYTES)\n    Argument 1: Unable to coerce type INT64 to expected type BYTES [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "188_type_wrong_argument_count_error",
+      "error": "googlesql error: No matching signature for function SUBSTR with no arguments\n  Signature: SUBSTR(STRING, INT64, [INT64])\n    Signature requires at least 2 arguments, found 0 arguments\n  Signature: SUBSTR(BYTES, INT64, [INT64])\n    Signature requires at least 2 arguments, found 0 arguments [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "189_type_not_on_int_error",
+      "error": "googlesql error: No matching signature for operator NOT\n  Argument types: INT64\n  Signature: NOT (BOOL)\n    Argument 1: Unable to coerce type INT64 to expected type BOOL [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "190_type_bool_arithmetic_error",
+      "error": "googlesql error: No matching signature for operator +\n  Argument types: BOOL, INT64\n  Signature: INT64 + INT64\n    Argument 1: Unable to coerce type BOOL to expected type INT64\n  Signature: FLOAT64 + FLOAT64\n    Argument 1: Unable to coerce type BOOL to expected type FLOAT64\n  Signature: NUMERIC + NUMERIC\n    Argument 1: Unable to coerce type BOOL to expected type NUMERIC\n  Signature: BIGNUMERIC + BIGNUMERIC\n    Argument 1: Unable to coerce type BOOL to expected type BIGNUMERIC\n  Signature: DATE + INT64\n    Argument 1: Unable to coerce type BOOL to expected type DATE\n  Signature: INT64 + DATE\n    Argument 1: Unable to coerce type BOOL to expected type INT64\n  Signature: TIMESTAMP + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type TIMESTAMP\n  Signature: INTERVAL + TIMESTAMP\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL\n  Signature: DATE + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type DATE\n  Signature: INTERVAL + DATE\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL\n  Signature: DATETIME + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type DATETIME\n  Signature: INTERVAL + DATETIME\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL\n  Signature: INTERVAL + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "191_type_date_add_wrong_type_error",
+      "error": "googlesql error: No matching signature for function DATE_ADD for argument types: INT64, INTERVAL INT64 DATE_TIME_PART\n  Signature: DATE_ADD(DATE, INTERVAL INT64 DATE_TIME_PART)\n    Argument 1: Unable to coerce type INT64 to expected type DATE\n  Signature: DATE_ADD(DATETIME, INTERVAL INT64 DATE_TIME_PART)\n    Argument 1: Unable to coerce type INT64 to expected type DATETIME\n  Signature: DATE_ADD(TIMESTAMP, INTERVAL INT64 DATE_TIME_PART)\n    Argument 1: Unable to coerce type INT64 to expected type TIMESTAMP [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "192_type_unnest_non_array_error",
+      "error": "googlesql error: Values referenced in UNNEST must be arrays. UNNEST contains expression of type STRING [at 1:62]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "193_type_array_of_mixed_error",
+      "error": "googlesql error: Array elements of types {INT64, STRING} do not have a common supertype [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "194_type_compare_struct_lt_error",
+      "error": "googlesql error: Less than is not defined for arguments of type STRUCT<w INT64, h INT64> [at 1:8]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "195_type_group_by_array_error",
+      "output_columns": [
+        {
+          "name": "tags",
+          "type": "ARRAY<STRING>"
+        },
+        {
+          "name": "n",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedColumnRef : ARRAY<STRING>\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=$count_star\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "196_type_in_list_mismatch_error",
+      "error": "googlesql error: No matching signature for operator IN for argument types INT64 and {STRING} [at 1:68]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "197_type_between_mismatch_error",
+      "error": "googlesql error: No matching signature for operator BETWEEN\n  Argument types: INT64, STRING, STRING\n  Signature: (T1) BETWEEN (T1) AND (T1)\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {INT64, STRING} [at 1:68]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "198_type_having_non_bool_error",
+      "error": "googlesql error: HAVING clause should return type BOOL, but returns INT64 [at 1:84]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "199_type_limit_non_integer_error",
+      "error": "googlesql error: LIMIT ... OFFSET ... expects INT64, got STRING [at 1:59]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "200_fx_dataform_customer_revenue_create",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "country",
+          "type": "STRING"
+        },
+        {
+          "name": "revenue_cents",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedJoinScan\n        ResolvedTableScan\n        ResolvedTableScan\n        ResolvedFunctionCall : BOOL fn=$equal\n          ResolvedColumnRef : INT64\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedColumnRef : STRING\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=sum\n          ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "201_fx_dataform_daily_revenue_create",
+      "output_columns": [
+        {
+          "name": "order_date",
+          "type": "DATE"
+        },
+        {
+          "name": "revenue_cents",
+          "type": "INT64"
+        },
+        {
+          "name": "order_count",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedColumnRef : DATE\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=sum\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=$count_star\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "202_fx_dataform_daily_revenue_mv_create",
+      "error": "googlesql error: Column name amount_cents is ambiguous [at 3:7]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "203_fx_dataform_disabled_table_create",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "204_fx_dataform_event_type_counts_create",
+      "output_columns": [
+        {
+          "name": "event_type",
+          "type": "STRING"
+        },
+        {
+          "name": "event_count",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedColumnRef : STRING\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=$count_star\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "205_fx_dataform_events_incremental_ops_create",
+      "error": "googlesql error: Unrecognized name: watermark [at 6:21]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "206_fx_dataform_events_insert_overwrite_create",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "207_fx_dataform_events_insert_overwrite_incremental",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$greater_or_equal\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedFunctionCall : TIMESTAMP fn=timestamp_sub\n          ResolvedFunctionCall : TIMESTAMP fn=current_timestamp\n          ResolvedLiteral : INT64\n          ResolvedLiteral : `googlesql.functions.DateTimestampPart`\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "208_fx_dataform_events_merge_predicates_create",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "209_fx_dataform_events_partitioned_create",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "event_type",
+          "type": "STRING"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "210_fx_dataform_events_partitioned_incremental",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "event_type",
+          "type": "STRING"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$greater_or_equal\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedFunctionCall : TIMESTAMP fn=timestamp_sub\n          ResolvedFunctionCall : TIMESTAMP fn=current_timestamp\n          ResolvedLiteral : INT64\n          ResolvedLiteral : `googlesql.functions.DateTimestampPart`\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "211_fx_dataform_events_protected_create",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "212_fx_dataform_events_protected_incremental",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$greater\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedSubqueryExpr : TIMESTAMP\n          ResolvedProjectScan\n            ResolvedAggregateScan\n              ResolvedTableScan\n              ResolvedComputedColumn\n                ResolvedAggregateFunctionCall : TIMESTAMP fn=max\n                  ResolvedColumnRef : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "213_fx_dataform_js_defined_table_create",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "214_fx_dataform_order_ids_seen_create",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "215_fx_dataform_order_ids_seen_incremental",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$not\n        ResolvedSubqueryExpr : BOOL\n          ResolvedColumnRef : INT64\n          ResolvedProjectScan\n            ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "216_fx_dataform_orders_current_create",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        },
+        {
+          "name": "is_cancelled",
+          "type": "BOOL"
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "217_fx_dataform_orders_current_incremental",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        },
+        {
+          "name": "is_cancelled",
+          "type": "BOOL"
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$greater\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedSubqueryExpr : TIMESTAMP\n          ResolvedProjectScan\n            ResolvedAggregateScan\n              ResolvedTableScan\n              ResolvedComputedColumn\n                ResolvedAggregateFunctionCall : TIMESTAMP fn=max\n                  ResolvedColumnRef : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "218_fx_dataform_orders_with_ops_create",
+      "error": "googlesql error: Unrecognized name: cutoff [at 6:7]",
+      "verdict": "rejected"
+    },
+    {
+      "case": "219_fx_dataform_shipped_events_create",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedColumnRef : STRING\n        ResolvedLiteral : STRING\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "220_fx_dataform_shipped_events_incremental",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$and\n        ResolvedFunctionCall : BOOL fn=$equal\n          ResolvedColumnRef : STRING\n          ResolvedLiteral : STRING\n        ResolvedSubqueryExpr : BOOL\n          ResolvedColumnRef : INT64\n          ResolvedProjectScan\n            ResolvedTableScan\n        ResolvedFunctionCall : BOOL fn=$greater\n          ResolvedColumnRef : TIMESTAMP\n          ResolvedSubqueryExpr : TIMESTAMP\n            ResolvedProjectScan\n              ResolvedAggregateScan\n                ResolvedTableScan\n                ResolvedComputedColumn\n                  ResolvedAggregateFunctionCall : TIMESTAMP fn=max\n                    ResolvedColumnRef : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "221_fx_dataform_valid_orders_create",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$and\n        ResolvedFunctionCall : BOOL fn=$not\n          ResolvedColumnRef : BOOL\n        ResolvedFunctionCall : BOOL fn=$less\n          ResolvedLiteral : INT64\n          ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "222_fx_dataform_order_events_log_create",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "event_type",
+          "type": "STRING"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "223_fx_dataform_order_events_log_incremental",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "event_type",
+          "type": "STRING"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$greater\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedSubqueryExpr : TIMESTAMP\n          ResolvedProjectScan\n            ResolvedAggregateScan\n              ResolvedTableScan\n              ResolvedComputedColumn\n                ResolvedAggregateFunctionCall : TIMESTAMP fn=max\n                  ResolvedColumnRef : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "224_fx_dataform_stg_customers_create",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "country",
+          "type": "STRING"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$not\n        ResolvedColumnRef : BOOL\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "225_fx_dataform_stg_orders_create",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        },
+        {
+          "name": "order_date",
+          "type": "DATE"
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : DATE fn=date\n        ResolvedColumnRef : TIMESTAMP\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$not\n        ResolvedColumnRef : BOOL\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "226_fx_dbt_order_events_log_create",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "event_type",
+          "type": "STRING"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "227_fx_dbt_stg_customers_create",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "country",
+          "type": "STRING"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$not\n        ResolvedColumnRef : BOOL\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "228_fx_dbt_stg_orders_create",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        },
+        {
+          "name": "order_date",
+          "type": "DATE"
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedComputedColumn\n      ResolvedFunctionCall : DATE fn=date\n        ResolvedColumnRef : TIMESTAMP\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$not\n        ResolvedColumnRef : BOOL\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "229_fx_dbt_customer_revenue_create",
+      "output_columns": [
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "country",
+          "type": "STRING"
+        },
+        {
+          "name": "revenue_cents",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedJoinScan\n        ResolvedTableScan\n        ResolvedTableScan\n        ResolvedFunctionCall : BOOL fn=$equal\n          ResolvedColumnRef : INT64\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedColumnRef : STRING\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=sum\n          ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "230_fx_dbt_daily_revenue_create",
+      "output_columns": [
+        {
+          "name": "order_date",
+          "type": "DATE"
+        },
+        {
+          "name": "revenue_cents",
+          "type": "INT64"
+        },
+        {
+          "name": "order_count",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedColumnRef : DATE\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=sum\n          ResolvedColumnRef : INT64\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=$count_star\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "231_fx_dbt_event_type_counts_create",
+      "output_columns": [
+        {
+          "name": "event_type",
+          "type": "STRING"
+        },
+        {
+          "name": "event_count",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedAggregateScan\n      ResolvedTableScan\n      ResolvedComputedColumn\n        ResolvedColumnRef : STRING\n      ResolvedComputedColumn\n        ResolvedAggregateFunctionCall : INT64 fn=$count_star\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "232_fx_dbt_orders_current_create",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        },
+        {
+          "name": "is_cancelled",
+          "type": "BOOL"
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "233_fx_dbt_valid_orders_create",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$and\n        ResolvedFunctionCall : BOOL fn=$not\n          ResolvedColumnRef : BOOL\n        ResolvedFunctionCall : BOOL fn=$less\n          ResolvedLiteral : INT64\n          ResolvedColumnRef : INT64\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "234_fx_dbt_order_ids_seen_create",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "235_fx_dbt_shipped_events_create",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$equal\n        ResolvedColumnRef : STRING\n        ResolvedLiteral : STRING\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "236_fx_dbt_order_events_log_incremental",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "event_type",
+          "type": "STRING"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$greater\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedSubqueryExpr : TIMESTAMP\n          ResolvedProjectScan\n            ResolvedAggregateScan\n              ResolvedTableScan\n              ResolvedComputedColumn\n                ResolvedAggregateFunctionCall : TIMESTAMP fn=max\n                  ResolvedColumnRef : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "237_fx_dbt_orders_current_incremental",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "customer_id",
+          "type": "INT64"
+        },
+        {
+          "name": "amount_cents",
+          "type": "INT64"
+        },
+        {
+          "name": "is_cancelled",
+          "type": "BOOL"
+        },
+        {
+          "name": "updated_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$greater\n        ResolvedColumnRef : TIMESTAMP\n        ResolvedSubqueryExpr : TIMESTAMP\n          ResolvedProjectScan\n            ResolvedAggregateScan\n              ResolvedTableScan\n              ResolvedComputedColumn\n                ResolvedAggregateFunctionCall : TIMESTAMP fn=max\n                  ResolvedColumnRef : TIMESTAMP\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "238_fx_dbt_order_ids_seen_incremental",
+      "output_columns": [
+        {
+          "name": "order_id",
+          "type": "INT64"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$not\n        ResolvedSubqueryExpr : BOOL\n          ResolvedColumnRef : INT64\n          ResolvedProjectScan\n            ResolvedTableScan\n",
+      "verdict": "accepted"
+    },
+    {
+      "case": "239_fx_dbt_shipped_events_incremental",
+      "output_columns": [
+        {
+          "name": "event_id",
+          "type": "INT64"
+        },
+        {
+          "name": "order_id",
+          "type": "INT64"
+        },
+        {
+          "name": "occurred_at",
+          "type": "TIMESTAMP"
+        }
+      ],
+      "tree": "ResolvedQueryStmt\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedOutputColumn\n  ResolvedProjectScan\n    ResolvedFilterScan\n      ResolvedTableScan\n      ResolvedFunctionCall : BOOL fn=$and\n        ResolvedFunctionCall : BOOL fn=$equal\n          ResolvedColumnRef : STRING\n          ResolvedLiteral : STRING\n        ResolvedSubqueryExpr : BOOL\n          ResolvedColumnRef : INT64\n          ResolvedProjectScan\n            ResolvedTableScan\n        ResolvedFunctionCall : BOOL fn=$greater\n          ResolvedColumnRef : TIMESTAMP\n          ResolvedSubqueryExpr : TIMESTAMP\n            ResolvedProjectScan\n              ResolvedAggregateScan\n                ResolvedTableScan\n                ResolvedComputedColumn\n                  ResolvedAggregateFunctionCall : TIMESTAMP fn=max\n                    ResolvedColumnRef : TIMESTAMP\n",
+      "verdict": "accepted"
+    }
+  ],
+  "tool": "rsprobe over crate googlesql 0.5.0 (wasmtime)"
+}

@@ -1,0 +1,7338 @@
+[
+ {
+  "id": "001",
+  "file": "cases/001_select_columns.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, amount_cents FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "002",
+  "file": "cases/002_select_star.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT * FROM `flowtract-fixture.raw.customers`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "is_test",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "003",
+  "file": "cases/003_select_literals_no_from.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT 1 AS i, 'a' AS s, TRUE AS b, 1.5 AS f, CAST('1.5' AS NUMERIC) AS n, CAST('2026-01-02' AS DATE) AS d, CAST('2026-01-02 03:04:05+00' AS TIMESTAMP) AS t, b'x' AS y"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "i",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "s",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "f",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "NUMERIC",
+     "unknown": false
+    },
+    {
+     "name": "d",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "t",
+     "type": "TIMESTAMP",
+     "unknown": false
+    },
+    {
+     "name": "y",
+     "type": "BYTES",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "004",
+  "file": "cases/004_select_distinct.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT DISTINCT customer_id FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "005",
+  "file": "cases/005_select_trailing_comma.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, amount_cents FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "006",
+  "file": "cases/006_select_double_quoted_string.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT 'abc' AS s, customer_id FROM `flowtract-fixture.raw.customers` WHERE country = 'JP'"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "007",
+  "file": "cases/007_where_not_and.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE NOT is_cancelled AND 0 < amount_cents"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "008",
+  "file": "cases/008_where_like_between_in.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id FROM `flowtract-fixture.raw.customers` WHERE country LIKE 'J%' AND customer_id BETWEEN 1 AND 10 AND country IN ('JP', 'US')"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "009",
+  "file": "cases/009_where_non_bool_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "010",
+  "file": "cases/010_where_ne_operators.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE amount_cents <> 0 AND customer_id <> 1"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "011",
+  "file": "cases/011_alias_expression.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT amount_cents + 1 AS plus_one, amount_cents * 2 AS twice FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "plus_one",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "twice",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "012",
+  "file": "cases/012_alias_anonymous.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT amount_cents + 1, order_id FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "_col_0",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "013",
+  "file": "cases/013_alias_in_where_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT amount_cents AS a FROM `flowtract-fixture.raw.orders` WHERE a > 0"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "014",
+  "file": "cases/014_alias_duplicate_output_names.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, order_id FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "015",
+  "file": "cases/015_alias_order_by_limit.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id AS id FROM `flowtract-fixture.raw.orders` ORDER BY id DESC LIMIT 2 OFFSET 1"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "016",
+  "file": "cases/016_alias_table_duplicate_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT 1 AS x FROM `flowtract-fixture.raw.orders` AS a JOIN `flowtract-fixture.raw.customers` AS a ON TRUE"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Alias already used: a"
+  }
+ },
+ {
+  "id": "017",
+  "file": "cases/017_null_is_null.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, amount_cents IS NULL AS a, NOT amount_cents IS NULL AS b FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "a",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "018",
+  "file": "cases/018_null_literal_equals.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT NULL AS x"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "019",
+  "file": "cases/019_null_three_valued_logic.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT CAST(NULL AS INT64) = 1 AS eq, CAST(NULL AS BOOL) AND FALSE AS a, CAST(NULL AS BOOL) OR TRUE AS o, NOT CAST(NULL AS BOOL) AS n, CAST(NULL AS BOOL) AND TRUE AS a2"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "eq",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "a",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "o",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "a2",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "020",
+  "file": "cases/020_null_in_list.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT 1 IN (2, NULL) AS a, NOT 1 IN (2, NULL) AS b, 1 IN (1, NULL) AS c, CAST(NULL AS INT64) IN (1) AS d"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "d",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "021",
+  "file": "cases/021_null_not_in_subquery.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id FROM `flowtract-fixture.raw.order_events` WHERE NOT order_id IN (SELECT customer_id FROM `flowtract-fixture.raw.orders`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "022",
+  "file": "cases/022_null_coalesce_ifnull_nullif.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT COALESCE(amount_cents, 0) AS a, IFNULL(amount_cents, 0) AS b, NULLIF(amount_cents, 0) AS c, COALESCE(NULL, NULL) AS d FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "d",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "023",
+  "file": "cases/023_null_coalesce_supertype.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT COALESCE(amount_cents, 1.5) AS x FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "FLOAT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "024",
+  "file": "cases/024_null_bare.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT NULL AS n"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "025",
+  "file": "cases/025_null_is_distinct_from.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT amount_cents IS DISTINCT FROM NULL AS d, is_cancelled IS TRUE AS t, NOT is_cancelled IS FALSE AS f FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "d",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "t",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "f",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "026",
+  "file": "cases/026_null_aggregate_empty.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT SUM(amount_cents) AS s, COUNT(amount_cents) AS c, COUNT(*) AS n, AVG(amount_cents) AS a, MIN(ordered_at) AS m FROM `flowtract-fixture.raw.orders` WHERE FALSE"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "m",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "027",
+  "file": "cases/027_null_aggregate_skips_null.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT SUM(amount_cents) AS s, COUNT(amount_cents) AS c, COUNT(*) AS n, AVG(amount_cents) AS a FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "028",
+  "file": "cases/028_null_comparison_filter.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT (SELECT COUNT(*) FROM `flowtract-fixture.raw.orders` WHERE amount_cents > 100) AS gt, (SELECT COUNT(*) FROM `flowtract-fixture.raw.orders` WHERE NOT (amount_cents > 100)) AS not_gt"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "gt",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "not_gt",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "029",
+  "file": "cases/029_cast_basic.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT CAST(amount_cents AS STRING) AS s, CAST('12' AS INT64) AS i, CAST(amount_cents AS NUMERIC) AS n, CAST(amount_cents AS FLOAT64) AS f, CAST(1.5 AS INT64) AS r, CAST(2.5 AS INT64) AS r2, CAST(-2.5 AS INT64) AS r3 FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "i",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "NUMERIC",
+     "unknown": false
+    },
+    {
+     "name": "f",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "r2",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "r3",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "030",
+  "file": "cases/030_cast_safe_cast.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT SAFE_CAST('x' AS INT64) AS a, SAFE_CAST('2026-13-01' AS DATE) AS b, SAFE_CAST(country AS INT64) AS c FROM `flowtract-fixture.raw.customers`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "031",
+  "file": "cases/031_cast_invalid_value_runtime.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT CAST(country AS INT64) AS a FROM `flowtract-fixture.raw.customers`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "032",
+  "file": "cases/032_cast_invalid_literal.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT CAST('x' AS INT64) AS a"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "033",
+  "file": "cases/033_cast_disallowed_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT CAST(is_cancelled AS DATE) AS d FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "d",
+     "type": "DATE",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "034",
+  "file": "cases/034_coerce_arithmetic.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT quantity * unit_price AS a, quantity + 1.5 AS b, unit_price + 1.5 AS c, quantity / 2 AS d, DIV(quantity, 2) AS e, unit_price * 2 AS g, unit_price / 3 AS h FROM `flowtract-fixture.raw.order_items`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "NUMERIC",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "NUMERIC",
+     "unknown": false
+    },
+    {
+     "name": "d",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "e",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "g",
+     "type": "NUMERIC",
+     "unknown": false
+    },
+    {
+     "name": "h",
+     "type": "NUMERIC",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "035",
+  "file": "cases/035_coerce_arithmetic_float_column.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT price * weight_kg AS a, product_id + weight_kg AS b FROM `flowtract-fixture.raw.products`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "036",
+  "file": "cases/036_coerce_comparison.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT quantity = unit_price AS a, quantity < 1.5 AS b, unit_price > 1 AS c FROM `flowtract-fixture.raw.order_items`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "037",
+  "file": "cases/037_coerce_string_literal_to_date.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT product_id FROM `flowtract-fixture.raw.products` WHERE released_on >= '2026-01-01'"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "product_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "038",
+  "file": "cases/038_coerce_string_column_to_date_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT product_id FROM `flowtract-fixture.raw.products` WHERE released_on >= name"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "product_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "039",
+  "file": "cases/039_coerce_int_string_compare_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id = '1' AS x FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "040",
+  "file": "cases/040_coerce_timestamp_date_compare_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at > CAST('2026-01-01' AS DATE)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "041",
+  "file": "cases/041_coerce_string_literal_to_timestamp.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at > '2026-01-01'"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "042",
+  "file": "cases/042_coerce_union_supertype.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Union"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT quantity AS x, quantity AS y FROM `flowtract-fixture.raw.order_items` UNION ALL SELECT price, weight_kg FROM `flowtract-fixture.raw.products`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "y",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "043",
+  "file": "cases/043_coerce_union_incompatible_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Union"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` UNION ALL SELECT country FROM `flowtract-fixture.raw.customers`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "044",
+  "file": "cases/044_coerce_union_column_count_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Union"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, customer_id FROM `flowtract-fixture.raw.orders` UNION ALL SELECT customer_id FROM `flowtract-fixture.raw.customers`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "045",
+  "file": "cases/045_coerce_case_supertype.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT CASE WHEN quantity > 1 THEN quantity ELSE unit_price END AS a, CASE WHEN quantity > 1 THEN 1 ELSE 2.5 END AS b, IF(quantity > 1, quantity, NULL) AS c FROM `flowtract-fixture.raw.order_items`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "NUMERIC",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "046",
+  "file": "cases/046_coerce_case_incompatible_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT CASE WHEN quantity > 1 THEN quantity ELSE 'many' END AS x FROM `flowtract-fixture.raw.order_items`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "047",
+  "file": "cases/047_coerce_function_arguments.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT SQRT(4) AS a, ROUND(amount_cents / 3, 2) AS b, POW(2, 10) AS c, MOD(7, 2) AS d, ABS(amount_cents) AS e FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "d",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "e",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "048",
+  "file": "cases/048_coerce_int64_overflow.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT 9223372036854775807 + 1 AS x"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "049",
+  "file": "cases/049_coerce_int64_overflow_column.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT amount_cents + 9223372036854775807 AS x FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "050",
+  "file": "cases/050_coerce_concat_operator_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT amount_cents || 'x' AS s FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "051",
+  "file": "cases/051_coerce_string_plus_int_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT 'a' + 1 AS x"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "052",
+  "file": "cases/052_coerce_division_by_zero.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT SAFE_DIVIDE(1, 0) AS a, IEEE_DIVIDE(1, 0) AS b, SAFE_DIVIDE(amount_cents, 0) AS c FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "053",
+  "file": "cases/053_case_searched.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT CASE WHEN amount_cents > 1000 THEN 'big' WHEN amount_cents > 0 THEN 'small' END AS size FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "size",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "054",
+  "file": "cases/054_case_simple_null.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id, CASE country WHEN 'JP' THEN 1 WHEN NULL THEN 2 ELSE 0 END AS x FROM `flowtract-fixture.raw.customers`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "055",
+  "file": "cases/055_case_condition_not_bool_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT CASE WHEN amount_cents THEN 1 ELSE 0 END AS x FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "056",
+  "file": "cases/056_join_inner_on.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT o.order_id, c.country FROM `flowtract-fixture.raw.orders` AS o INNER JOIN `flowtract-fixture.raw.customers` AS c ON o.customer_id = c.customer_id"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "057",
+  "file": "cases/057_join_left.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT c.customer_id, o.order_id FROM `flowtract-fixture.raw.customers` AS c LEFT JOIN `flowtract-fixture.raw.orders` AS o ON o.customer_id = c.customer_id"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "058",
+  "file": "cases/058_join_full_using.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, o.amount_cents, e.event_type FROM `flowtract-fixture.raw.orders` AS o FULL JOIN `flowtract-fixture.raw.order_events` AS e USING (order_id)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "059",
+  "file": "cases/059_join_cross.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT c.customer_id, o.order_id FROM `flowtract-fixture.raw.customers` AS c CROSS JOIN `flowtract-fixture.raw.orders` AS o"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "060",
+  "file": "cases/060_join_comma.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT c.customer_id, o.order_id FROM `flowtract-fixture.raw.customers` AS c CROSS JOIN `flowtract-fixture.raw.orders` AS o WHERE o.customer_id = c.customer_id"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "061",
+  "file": "cases/061_join_using_select_star.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT * FROM `flowtract-fixture.mart.valid_orders` JOIN `flowtract-fixture.mart.order_ids_seen` USING (order_id)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "062",
+  "file": "cases/062_join_implicit_table_alias.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT orders.order_id, customers.country FROM `flowtract-fixture.raw.orders` JOIN `flowtract-fixture.raw.customers` ON orders.customer_id = customers.customer_id"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "063",
+  "file": "cases/063_join_ambiguous_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` AS o JOIN `flowtract-fixture.raw.order_events` AS e ON o.order_id = e.order_id"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Column 'order_id' could not be resolved. Line: 1, Col: 15"
+  }
+ },
+ {
+  "id": "064",
+  "file": "cases/064_join_on_type_mismatch_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT o.order_id FROM `flowtract-fixture.raw.orders` AS o JOIN `flowtract-fixture.raw.customers` AS c ON o.customer_id = c.country"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "065",
+  "file": "cases/065_join_missing_condition_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT o.order_id FROM `flowtract-fixture.raw.orders` AS o INNER JOIN `flowtract-fixture.raw.customers` AS c"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "066",
+  "file": "cases/066_join_using_unknown_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT 1 AS x FROM `flowtract-fixture.raw.orders` JOIN `flowtract-fixture.raw.customers` USING (order_id)"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Cannot automatically join: order_id"
+  }
+ },
+ {
+  "id": "067",
+  "file": "cases/067_group_count_sum.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id, COUNT(*) AS n, SUM(amount_cents) AS total FROM `flowtract-fixture.raw.orders` GROUP BY customer_id"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "total",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "068",
+  "file": "cases/068_group_count_distinct.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT COUNT(DISTINCT customer_id) AS n FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "069",
+  "file": "cases/069_group_having.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id, SUM(amount_cents) AS total FROM `flowtract-fixture.raw.orders` GROUP BY customer_id HAVING SUM(amount_cents) > 100"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "total",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "070",
+  "file": "cases/070_group_by_ordinal.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT DATE(ordered_at) AS d, COUNT(*) AS n FROM `flowtract-fixture.raw.orders` GROUP BY 1"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "d",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "071",
+  "file": "cases/071_group_by_alias.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT DATE(ordered_at) AS d, COUNT(*) AS n FROM `flowtract-fixture.raw.orders` GROUP BY d"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "d",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "072",
+  "file": "cases/072_group_by_all.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id, is_cancelled, COUNT(*) AS n FROM `flowtract-fixture.raw.orders` GROUP BY ALL"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "073",
+  "file": "cases/073_group_by_rollup.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id, SUM(amount_cents) AS total FROM `flowtract-fixture.raw.orders` GROUP BY ROLLUP (customer_id)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "total",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "074",
+  "file": "cases/074_group_sum_numeric_avg.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT SUM(unit_price) AS a, AVG(unit_price) AS b, AVG(quantity) AS c, SUM(quantity) AS d, MAX(unit_price) AS e FROM `flowtract-fixture.raw.order_items`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "NUMERIC",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "NUMERIC",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64",
+     "unknown": false
+    },
+    {
+     "name": "d",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "e",
+     "type": "NUMERIC",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "075",
+  "file": "cases/075_group_misc_aggregates.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT ARRAY_AGG(order_id IGNORE NULLS ORDER BY order_id LIMIT 2) AS ids, STRING_AGG(CAST(order_id AS STRING), ',') AS s, COUNTIF(is_cancelled) AS c, ANY_VALUE(customer_id) AS v, LOGICAL_OR(is_cancelled) AS l, APPROX_COUNT_DISTINCT(customer_id) AS ad FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "ids",
+     "type": "ARRAY<INT64>",
+     "unknown": false
+    },
+    {
+     "name": "s",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "l",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "ad",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "076",
+  "file": "cases/076_group_non_grouped_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id, order_id, COUNT(*) AS n FROM `flowtract-fixture.raw.orders` GROUP BY customer_id"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "077",
+  "file": "cases/077_group_aggregate_in_where_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id FROM `flowtract-fixture.raw.orders` WHERE SUM(amount_cents) > 0 GROUP BY customer_id"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "078",
+  "file": "cases/078_group_nested_aggregate_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT SUM(COUNT(*)) AS x FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "079",
+  "file": "cases/079_group_sum_string_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT SUM(country) AS x FROM `flowtract-fixture.raw.customers`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "080",
+  "file": "cases/080_group_mixed_without_group_by_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id, COUNT(*) AS n FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "081",
+  "file": "cases/081_cte_simple.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "WITH v AS (SELECT order_id, amount_cents FROM `flowtract-fixture.raw.orders` WHERE NOT is_cancelled) SELECT order_id FROM v WHERE amount_cents > 0"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "082",
+  "file": "cases/082_cte_chained.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "WITH a AS (SELECT customer_id, amount_cents FROM `flowtract-fixture.raw.orders`), b AS (SELECT customer_id, SUM(amount_cents) AS total FROM a GROUP BY customer_id) SELECT b.customer_id, b.total, c.country FROM b JOIN `flowtract-fixture.raw.customers` AS c USING (customer_id)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "total",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "083",
+  "file": "cases/083_cte_shadows_table_name.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "WITH orders AS (SELECT 'x' AS order_id) SELECT order_id FROM orders"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "084",
+  "file": "cases/084_cte_inner_shadows_outer.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "WITH t AS (SELECT 1 AS a), u AS (WITH t AS (SELECT 'x' AS a) SELECT a FROM t) SELECT t.a AS a1, u.a AS a2 FROM t CROSS JOIN u"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a1",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "a2",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "085",
+  "file": "cases/085_cte_recursive.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT i FROM n"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "i",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "086",
+  "file": "cases/086_cte_forward_reference_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "WITH a AS (SELECT x FROM b), b AS (SELECT 1 AS x) SELECT x FROM a"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Column 'x' could not be resolved. Line: 1, Col: 19"
+  }
+ },
+ {
+  "id": "087",
+  "file": "cases/087_cte_duplicate_name_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "WITH a AS (SELECT 1 AS x), a AS (SELECT 2 AS x) SELECT x FROM a"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "088",
+  "file": "cases/088_subquery_scalar.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, (SELECT MAX(amount_cents) FROM `flowtract-fixture.raw.orders`) AS mx FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "mx",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "089",
+  "file": "cases/089_subquery_in.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id FROM `flowtract-fixture.raw.order_events` WHERE order_id IN (SELECT order_id FROM `flowtract-fixture.mart.valid_orders`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "090",
+  "file": "cases/090_subquery_exists_correlated.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT c.customer_id FROM `flowtract-fixture.raw.customers` AS c WHERE EXISTS(SELECT 1 FROM `flowtract-fixture.raw.orders` AS o WHERE o.customer_id = c.customer_id)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "091",
+  "file": "cases/091_subquery_correlated_scalar.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT c.customer_id, (SELECT COUNT(*) FROM `flowtract-fixture.raw.orders` AS o WHERE o.customer_id = c.customer_id) AS n FROM `flowtract-fixture.raw.customers` AS c"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "092",
+  "file": "cases/092_subquery_array.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT c.customer_id, ARRAY(SELECT o.order_id FROM `flowtract-fixture.raw.orders` AS o WHERE o.customer_id = c.customer_id ORDER BY o.order_id) AS ids FROM `flowtract-fixture.raw.customers` AS c"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "ids",
+     "type": "ARRAY<INT64>",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "093",
+  "file": "cases/093_subquery_derived_table.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT t.n FROM (SELECT COUNT(*) AS n FROM `flowtract-fixture.raw.orders`) AS t"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "094",
+  "file": "cases/094_subquery_scalar_two_columns_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT (SELECT order_id, customer_id FROM `flowtract-fixture.raw.orders`) AS x"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "095",
+  "file": "cases/095_subquery_in_type_mismatch_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE order_id IN (SELECT country FROM `flowtract-fixture.raw.customers`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "096",
+  "file": "cases/096_subquery_correlated_inner_shadows.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT o.order_id FROM `flowtract-fixture.raw.orders` AS o WHERE EXISTS(SELECT 1 FROM `flowtract-fixture.raw.order_events` WHERE order_id = o.order_id)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "097",
+  "file": "cases/097_window_row_number.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY ordered_at DESC) AS rn FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "rn",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "098",
+  "file": "cases/098_window_sum_frame.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, SUM(amount_cents) OVER (PARTITION BY customer_id ORDER BY ordered_at ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running, LAG(amount_cents) OVER (PARTITION BY customer_id ORDER BY ordered_at) AS prev FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "running",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "prev",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "099",
+  "file": "cases/099_window_named.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, RANK() OVER w AS r, SUM(amount_cents) OVER w AS s FROM `flowtract-fixture.raw.orders` WINDOW w AS (PARTITION BY customer_id ORDER BY amount_cents)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "100",
+  "file": "cases/100_window_qualify.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, customer_id FROM `flowtract-fixture.raw.orders` WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY updated_at DESC) = 1"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "101",
+  "file": "cases/101_window_in_where_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ROW_NUMBER() OVER (ORDER BY order_id) = 1"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "102",
+  "file": "cases/102_window_unknown_named_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT SUM(amount_cents) OVER w AS s FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "103",
+  "file": "cases/103_insert_values.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Insert"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "INSERT INTO `flowtract-fixture.mart.order_ids_seen` (order_id) VALUES (1), (2)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "104",
+  "file": "cases/104_insert_select.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Insert"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "INSERT INTO `flowtract-fixture.mart.shipped_events` (event_id, order_id, occurred_at) SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events` WHERE event_type = 'shipped'"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "105",
+  "file": "cases/105_insert_without_column_list.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Insert"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "INSERT INTO `flowtract-fixture.mart.order_ids_seen` SELECT order_id FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "106",
+  "file": "cases/106_insert_literal_coercion.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Insert"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "INSERT INTO `flowtract-fixture.mart.daily_revenue` (order_date, revenue_cents, order_count) VALUES ('2026-01-01', 1, 1)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "107",
+  "file": "cases/107_insert_int_into_numeric.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Insert"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "INSERT INTO `flowtract-fixture.raw.order_items` (order_id, product_id, quantity, unit_price) SELECT order_id, 1, 1, amount_cents FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "108",
+  "file": "cases/108_insert_column_count_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Insert"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "INSERT INTO `flowtract-fixture.mart.order_ids_seen` (order_id) VALUES (1, 2)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "109",
+  "file": "cases/109_insert_type_mismatch_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Insert"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "INSERT INTO `flowtract-fixture.mart.order_ids_seen` (order_id) VALUES ('a')"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "110",
+  "file": "cases/110_insert_float_into_int_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Insert"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "INSERT INTO `flowtract-fixture.mart.order_ids_seen` (order_id) SELECT weight_kg FROM `flowtract-fixture.raw.products`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "111",
+  "file": "cases/111_insert_unknown_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Insert"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "INSERT INTO `flowtract-fixture.mart.order_ids_seen` (nope) VALUES (1)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "112",
+  "file": "cases/112_insert_unknown_table_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Insert"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "INSERT INTO `flowtract-fixture.mart.no_such_table` (order_id) VALUES (1)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "113",
+  "file": "cases/113_update_where.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Update"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "UPDATE `flowtract-fixture.mart.orders_current` SET amount_cents = 0, is_cancelled = TRUE WHERE order_id = 1"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "114",
+  "file": "cases/114_delete_where.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Delete"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "DELETE FROM `flowtract-fixture.mart.orders_current` WHERE is_cancelled"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "115",
+  "file": "cases/115_delete_without_where_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Delete"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "DELETE FROM `flowtract-fixture.mart.orders_current`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "116",
+  "file": "cases/116_merge_key_equality.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Merge"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "MERGE INTO `flowtract-fixture.mart.orders_current` AS T USING (SELECT order_id, customer_id, amount_cents, is_cancelled, updated_at FROM `flowtract-fixture.raw.orders`) AS S ON T.order_id = S.order_id WHEN MATCHED THEN UPDATE SET `order_id` = S.order_id, `customer_id` = S.customer_id, `amount_cents` = S.amount_cents, `is_cancelled` = S.is_cancelled, `updated_at` = S.updated_at WHEN NOT MATCHED THEN INSERT (`order_id`, `customer_id`, `amount_cents`, `is_cancelled`, `updated_at`) VALUES (`order_id`, `customer_id`, `amount_cents`, `is_cancelled`, `updated_at`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "117",
+  "file": "cases/117_merge_dbt_form.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Merge"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "MERGE INTO `flowtract-fixture.mart.orders_current` AS DBT_INTERNAL_DEST USING (SELECT order_id, customer_id, amount_cents, is_cancelled, updated_at FROM `flowtract-fixture.raw.orders`) AS DBT_INTERNAL_SOURCE ON ((DBT_INTERNAL_SOURCE.order_id = DBT_INTERNAL_DEST.order_id)) WHEN MATCHED THEN UPDATE SET `order_id` = DBT_INTERNAL_SOURCE.`order_id`, `amount_cents` = DBT_INTERNAL_SOURCE.`amount_cents` WHEN NOT MATCHED THEN INSERT (`order_id`, `customer_id`, `amount_cents`, `is_cancelled`, `updated_at`) VALUES (`order_id`, `customer_id`, `amount_cents`, `is_cancelled`, `updated_at`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "118",
+  "file": "cases/118_merge_on_false.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Merge"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "MERGE INTO `flowtract-fixture.mart.shipped_events` AS DBT_INTERNAL_DEST USING (SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events`) AS DBT_INTERNAL_SOURCE ON FALSE WHEN NOT MATCHED BY SOURCE AND DATE(DBT_INTERNAL_DEST.occurred_at) IN (CAST('2026-01-01' AS DATE), CAST('2026-01-02' AS DATE)) THEN delete WHEN NOT MATCHED THEN INSERT (`event_id`, `order_id`, `occurred_at`) VALUES (`event_id`, `order_id`, `occurred_at`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "119",
+  "file": "cases/119_merge_not_matched_by_source.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Merge"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "MERGE INTO `flowtract-fixture.mart.orders_current` AS T USING `flowtract-fixture.raw.orders` AS S ON T.order_id = S.order_id WHEN MATCHED AND S.is_cancelled THEN DELETE WHEN MATCHED THEN UPDATE SET amount_cents = S.amount_cents WHEN NOT MATCHED THEN INSERT (order_id, customer_id, amount_cents, is_cancelled, updated_at) VALUES (S.order_id, S.customer_id, S.amount_cents, S.is_cancelled, S.updated_at) WHEN NOT MATCHED BY SOURCE THEN DELETE"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "120",
+  "file": "cases/120_merge_insert_row.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Merge"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "MERGE INTO `flowtract-fixture.mart.order_ids_seen` AS T USING (SELECT order_id FROM `flowtract-fixture.raw.orders`) AS S ON T.order_id = S.order_id WHEN NOT MATCHED THEN INSERT ROW"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "121",
+  "file": "cases/121_merge_update_type_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Merge"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "MERGE INTO `flowtract-fixture.mart.orders_current` AS T USING `flowtract-fixture.raw.customers` AS S ON T.customer_id = S.customer_id WHEN MATCHED THEN UPDATE SET amount_cents = S.country"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "122",
+  "file": "cases/122_merge_unknown_source_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Merge"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "MERGE INTO `flowtract-fixture.mart.order_ids_seen` AS T USING (SELECT customer_id FROM `flowtract-fixture.raw.customers`) AS S ON T.order_id = S.customer_id WHEN NOT MATCHED THEN INSERT (order_id) VALUES (S.order_id)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "123",
+  "file": "cases/123_merge_on_not_bool_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Merge"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "MERGE INTO `flowtract-fixture.mart.order_ids_seen` AS T USING (SELECT order_id FROM `flowtract-fixture.raw.orders`) AS S ON T.order_id WHEN NOT MATCHED THEN INSERT ROW"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "124",
+  "file": "cases/124_bq_backtick_per_part.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture`.`raw`.`orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "125",
+  "file": "cases/125_bq_dash_project_unquoted.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM flowtract-fixture.raw.orders"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "126",
+  "file": "cases/126_bq_unnest_struct_field.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT p.product_id, tag, off, p.dims.w AS w FROM `flowtract-fixture.raw.products` AS p CROSS JOIN UNNEST(p.tags) AS tag WITH OFFSET AS off"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "product_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "tag",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "off",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "w",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "127",
+  "file": "cases/127_bq_array_struct_literals.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT [1, 2, 3] AS a, STRUCT(1 AS x, 'a' AS y) AS s, ARRAY<STRING>['a'] AS t, [1, 2.5] AS m, [1, 2, 3][OFFSET(0)] AS first, [1, 2][SAFE_OFFSET(5)] AS missing"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "ARRAY<INT64>",
+     "unknown": false
+    },
+    {
+     "name": "s",
+     "type": "STRUCT<`x` INT64, `y` STRING>",
+     "unknown": false
+    },
+    {
+     "name": "t",
+     "type": "ARRAY<STRING>",
+     "unknown": false
+    },
+    {
+     "name": "m",
+     "type": "ARRAY<FLOAT64>",
+     "unknown": false
+    },
+    {
+     "name": "first",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "missing",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "128",
+  "file": "cases/128_bq_array_functions.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT ARRAY_LENGTH(tags) AS n, GENERATE_ARRAY(1, 3) AS g, 'new' IN UNNEST(tags) AS has_new, ARRAY_TO_STRING(tags, ',') AS joined FROM `flowtract-fixture.raw.products`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "g",
+     "type": "ARRAY<INT64>",
+     "unknown": false
+    },
+    {
+     "name": "has_new",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "joined",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "129",
+  "file": "cases/129_bq_select_star_except_replace.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT * EXCEPT (is_cancelled, updated_at) REPLACE (amount_cents * 2 AS amount_cents) FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "ordered_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "130",
+  "file": "cases/130_bq_select_star_except_unknown_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT * EXCEPT (nope) FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "ordered_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "131",
+  "file": "cases/131_bq_select_as_struct.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT ARRAY(SELECT AS STRUCT order_id, amount_cents FROM `flowtract-fixture.raw.orders`) AS items, ARRAY(SELECT AS VALUE STRUCT(order_id AS id) FROM `flowtract-fixture.raw.orders`) AS ids"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "items",
+     "type": "ARRAY<STRUCT<order_id INT64, amount_cents INT64>>",
+     "unknown": false
+    },
+    {
+     "name": "ids",
+     "type": "ARRAY<STRUCT<`id` INT64>>",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "132",
+  "file": "cases/132_bq_pivot.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT * FROM (SELECT order_id, event_type, event_id FROM `flowtract-fixture.raw.order_events`) PIVOT(COUNT(event_id) AS n FOR event_type IN ('shipped', 'paid'))"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "n_shipped",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "n_paid",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "133",
+  "file": "cases/133_bq_unpivot.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT * FROM (SELECT order_id, amount_cents, customer_id FROM `flowtract-fixture.raw.orders`) UNPIVOT(v FOR k IN (amount_cents, customer_id))"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "k",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "134",
+  "file": "cases/134_bq_pipe_syntax.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "WITH __tmp1 AS (SELECT customer_id, SUM(amount_cents) AS total FROM `flowtract-fixture.raw.orders` WHERE NOT is_cancelled GROUP BY customer_id) SELECT * FROM __tmp1 ORDER BY total DESC"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "total",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "135",
+  "file": "cases/135_bq_tablesample.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` TABLESAMPLE SYSTEM (10 PERCENT)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "136",
+  "file": "cases/136_bq_partitiontime.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT view_id, _PARTITIONTIME AS pt FROM `flowtract-fixture.raw.page_views` WHERE _PARTITIONTIME >= CAST('2026-01-01' AS TIMESTAMP)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "view_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "pt",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "137",
+  "file": "cases/137_bq_partitiontime_on_plain_table_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT _PARTITIONTIME AS pt FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "pt",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "138",
+  "file": "cases/138_bq_wildcard_table_suffix.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, _TABLE_SUFFIX AS sfx FROM `flowtract-fixture.raw.events_*` WHERE _TABLE_SUFFIX BETWEEN '20260101' AND '20260102'"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Column 'event_id' could not be resolved. Line: 1, Col: 15"
+  }
+ },
+ {
+  "id": "139",
+  "file": "cases/139_bq_for_system_time.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "140",
+  "file": "cases/140_bq_query_parameters.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE customer_id = @cid AND ordered_at >= @since"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "141",
+  "file": "cases/141_bq_query_parameter_missing_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE customer_id = @missing"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "142",
+  "file": "cases/142_bq_json_functions.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT JSON_VALUE(attrs, '$.color') AS s, JSON_QUERY(attrs, '$.a') AS q, attrs.color AS dot, PARSE_JSON('{\"a\": 1}') AS pj, TO_JSON_STRING(dims) AS js, INT64(attrs.n) AS n FROM `flowtract-fixture.raw.products`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "q",
+     "type": "JSON",
+     "unknown": false
+    },
+    {
+     "name": "dot",
+     "type": "JSON",
+     "unknown": false
+    },
+    {
+     "name": "pj",
+     "type": "JSON",
+     "unknown": false
+    },
+    {
+     "name": "js",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "143",
+  "file": "cases/143_bq_safe_prefix.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT SAFE.SUBSTR(name, 0, -1) AS a, SAFE.PARSE_DATE('%F', name) AS b, SAFE.LOG(-1.0) AS c FROM `flowtract-fixture.raw.products`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "144",
+  "file": "cases/144_bq_date_timestamp_functions.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT DATE(ordered_at) AS d, DATE_TRUNC(DATE(ordered_at), MONTH) AS m, TIMESTAMP_DIFF(updated_at, ordered_at, SECOND) AS secs, EXTRACT(YEAR FROM ordered_at) AS y, DATE_ADD(CAST('2026-01-31' AS DATE), INTERVAL '1' MONTH) AS da, FORMAT_TIMESTAMP('%Y', ordered_at) AS fy, CURRENT_DATE AS today, TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL '2' DAY) AS ts2, DATE(ordered_at, 'Asia/Tokyo') AS dj, TIMESTAMP_TRUNC(ordered_at, DAY) AS tt FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "d",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "m",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "secs",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "y",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "da",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "fy",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "today",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "ts2",
+     "type": "TIMESTAMP",
+     "unknown": false
+    },
+    {
+     "name": "dj",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "tt",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "145",
+  "file": "cases/145_bq_string_functions.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT CONCAT(country, '-', CAST(customer_id AS STRING)) AS a, LOWER(country) AS b, LENGTH(country) AS c, REGEXP_CONTAINS(country, '^J') AS d, SPLIT(country, ',') AS e, FORMAT('%d', customer_id) AS f, country || '!' AS g, STARTS_WITH(country, 'J') AS h FROM `flowtract-fixture.raw.customers`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "b",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "d",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "e",
+     "type": "ARRAY<STRING>",
+     "unknown": false
+    },
+    {
+     "name": "f",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "g",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "h",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "146",
+  "file": "cases/146_bq_set_operations_mixed.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Union"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` EXCEPT DISTINCT SELECT order_id FROM `flowtract-fixture.raw.order_events` UNION DISTINCT SELECT order_id FROM `flowtract-fixture.mart.valid_orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "147",
+  "file": "cases/147_bq_intersect_distinct.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Intersect"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` INTERSECT DISTINCT SELECT order_id FROM `flowtract-fixture.raw.order_events`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "148",
+  "file": "cases/148_bq_union_without_all_error.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Expected DISTINCT or ALL for Union. Line 1, Col: 64."
+  }
+ },
+ {
+  "id": "149",
+  "file": "cases/149_bq_except_without_distinct_error.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Expected DISTINCT or ALL for Except. Line 1, Col: 65."
+  }
+ },
+ {
+  "id": "150",
+  "file": "cases/150_bq_script_declare_begin.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Declare",
+    "Command",
+    "Command",
+    "Command",
+    "EndStatement"
+   ],
+   "fallback_command": true,
+   "regenerated": [
+    "DECLARE watermark TIMESTAMP DEFAULT CAST('2026-01-01' AS TIMESTAMP)",
+    "BEGIN SET watermark = (SELECT MAX(occurred_at) FROM `flowtract-fixture.raw.order_events`)",
+    "IF watermark IS NOT NULL THEN\n    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM `flowtract-fixture.raw.order_events` WHERE occurred_at > ?' USING watermark",
+    "END IF",
+    "END"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "151",
+  "file": "cases/151_bq_create_table_partition_options.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Create"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "CREATE OR REPLACE TABLE `flowtract-fixture.mart.events_by_day` PARTITION BY DATE(occurred_at) CLUSTER BY order_id OPTIONS (description='fictional', require_partition_filter=TRUE) AS SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "152",
+  "file": "cases/152_bq_create_table_columns.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Create"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "CREATE TABLE IF NOT EXISTS `flowtract-fixture.mart.new_table` (id INT64 NOT NULL, label STRING OPTIONS (description='x'), amounts ARRAY<NUMERIC>, info STRUCT<a INT64, b DATE>) PARTITION BY _PARTITIONDATE"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "153",
+  "file": "cases/153_bq_create_view.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Create"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "CREATE OR REPLACE VIEW `flowtract-fixture.staging.v_orders` AS SELECT order_id FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "154",
+  "file": "cases/154_bq_create_table_as_select_type_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Create"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "CREATE OR REPLACE TABLE `flowtract-fixture.mart.typed` (order_id STRING) AS SELECT order_id FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": null,
+   "any_unknown": null
+  }
+ },
+ {
+  "id": "155",
+  "file": "cases/155_udf_persistent_call.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, `flowtract-fixture.lib.cents_to_units`(amount_cents) AS units FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "units",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "156",
+  "file": "cases/156_udf_persistent_wrong_type_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT `flowtract-fixture.lib.cents_to_units`('a') AS units"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "units",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "157",
+  "file": "cases/157_udf_persistent_unknown_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT `flowtract-fixture.lib.no_such_fn`(1) AS x"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "158",
+  "file": "cases/158_udf_temp_sql.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Create",
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "CREATE TEMPORARY FUNCTION add_one(x INT64) RETURNS INT64 AS (x + 1)",
+    "SELECT add_one(amount_cents) AS y FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "y",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "159",
+  "file": "cases/159_udf_temp_sql_inferred_return.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Create",
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "CREATE TEMPORARY FUNCTION half(x INT64) AS (x / 2)",
+    "SELECT half(amount_cents) AS y FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "y",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "160",
+  "file": "cases/160_udf_temp_js.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Create",
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "CREATE TEMPORARY FUNCTION js_len(s STRING) RETURNS INT64 LANGUAGE js AS 'return s === null ? null : s.length;'",
+    "SELECT js_len(country) AS n FROM `flowtract-fixture.raw.customers`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "n",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "161",
+  "file": "cases/161_udf_temp_any_type.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Create",
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "CREATE TEMPORARY FUNCTION twice(x ANY TYPE) AS (x + x)",
+    "SELECT twice(amount_cents) AS a, twice(1.5) AS b FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "UNKNOWN",
+     "unknown": true
+    },
+    {
+     "name": "b",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "162",
+  "file": "cases/162_syntax_keyword_typo.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Invalid expression / Unexpected token. Line 1, Col: 19."
+  }
+ },
+ {
+  "id": "163",
+  "file": "cases/163_syntax_missing_from_item.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Expected table name but got <Token token_type: TokenType.SENTINEL, text: SENTINEL, line: 1, col: 1, start: 0, end: 0, comments: []>. Line 1, Col: 20."
+  }
+ },
+ {
+  "id": "164",
+  "file": "cases/164_syntax_unbalanced_paren.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Expecting ). Line 1, Col: 29."
+  }
+ },
+ {
+  "id": "165",
+  "file": "cases/165_syntax_reserved_alias.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Invalid expression / Unexpected token. Line 1, Col: 25."
+  }
+ },
+ {
+  "id": "166",
+  "file": "cases/166_syntax_unterminated_string.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Error tokenizing 'SELECT 'abc AS s'"
+  }
+ },
+ {
+  "id": "167",
+  "file": "cases/167_syntax_double_where.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Found multiple 'WHERE' clauses. Line 1, Col: 68."
+  }
+ },
+ {
+  "id": "168",
+  "file": "cases/168_syntax_limit_without_count.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Required keyword: 'expression' missing for <class 'sqlglot.expressions.query.Limit'>. Line 1, Col: 57."
+  }
+ },
+ {
+  "id": "169",
+  "file": "cases/169_syntax_double_equals.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE order_id = 1"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "170",
+  "file": "cases/170_syntax_postgres_cast.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT CAST(amount_cents AS STRING) AS s FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "s",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "171",
+  "file": "cases/171_syntax_ilike.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id FROM `flowtract-fixture.raw.customers` WHERE LOWER(country) LIKE LOWER('j%')"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "172",
+  "file": "cases/172_syntax_select_top.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Invalid expression / Unexpected token. Line 1, Col: 12."
+  }
+ },
+ {
+  "id": "173",
+  "file": "cases/173_syntax_limit_comma.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` LIMIT 2 OFFSET 1"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "174",
+  "file": "cases/174_syntax_group_by_before_where.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id FROM `flowtract-fixture.raw.orders` WHERE TRUE GROUP BY customer_id"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "175",
+  "file": "cases/175_syntax_missing_select_list.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "176",
+  "file": "cases/176_syntax_legacy_bracket_table.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Expected table name but got <Token token_type: TokenType.L_BRACKET, text: [, line: 1, col: 22, start: 21, end: 21, comments: []>. Line 1, Col: 22."
+  }
+ },
+ {
+  "id": "177",
+  "file": "cases/177_syntax_two_statements_no_separator.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Invalid expression / Unexpected token. Line 1, Col: 20."
+  }
+ },
+ {
+  "id": "178",
+  "file": "cases/178_syntax_hash_comment_ok.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT 1 AS a /* trailing comment */ /* another */ /* block */"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "179",
+  "file": "cases/179_name_unknown_column_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT no_such_column FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Column 'no_such_column' could not be resolved. Line: 1, Col: 21"
+  }
+ },
+ {
+  "id": "180",
+  "file": "cases/180_name_unknown_table_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT 1 AS x FROM `flowtract-fixture.raw.no_such_table`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "181",
+  "file": "cases/181_name_unqualified_table_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM orders"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "182",
+  "file": "cases/182_name_unknown_table_alias_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT x.order_id FROM `flowtract-fixture.raw.orders` AS o"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Column 'order_id' could not be resolved for table: 'x'. Line: 1, Col: 17"
+  }
+ },
+ {
+  "id": "183",
+  "file": "cases/183_name_unknown_function_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT NO_SUCH_FUNCTION(order_id) AS x FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "184",
+  "file": "cases/184_name_unknown_struct_field_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT dims.z AS z FROM `flowtract-fixture.raw.products`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "z",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "185",
+  "file": "cases/185_name_order_by_unknown_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` ORDER BY nope"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Column 'nope' could not be resolved. Line: 1, Col: 65"
+  }
+ },
+ {
+  "id": "186",
+  "file": "cases/186_name_table_name_after_alias_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT orders.order_id FROM `flowtract-fixture.raw.orders` AS o"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Column 'order_id' could not be resolved for table: 'orders'. Line: 1, Col: 22"
+  }
+ },
+ {
+  "id": "187",
+  "file": "cases/187_type_wrong_argument_type_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT LENGTH(order_id) AS x FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "188",
+  "file": "cases/188_type_wrong_argument_count_error.sql",
+  "parse": {
+   "verdict": "reject",
+   "error": "Required keyword: 'this' missing for <class 'sqlglot.expressions.string.Substring'>. Line 1, Col: 15."
+  }
+ },
+ {
+  "id": "189",
+  "file": "cases/189_type_not_on_int_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT NOT amount_cents AS x FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "190",
+  "file": "cases/190_type_bool_arithmetic_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT is_cancelled + 1 AS x FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "191",
+  "file": "cases/191_type_date_add_wrong_type_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT DATE_ADD(customer_id, INTERVAL '1' DAY) AS x FROM `flowtract-fixture.raw.customers`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "192",
+  "file": "cases/192_type_unnest_non_array_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT x FROM `flowtract-fixture.raw.customers` AS c CROSS JOIN UNNEST(c.country) AS x"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "UNKNOWN",
+     "unknown": true
+    }
+   ],
+   "any_unknown": true
+  }
+ },
+ {
+  "id": "193",
+  "file": "cases/193_type_array_of_mixed_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT [1, 'a'] AS x"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "ARRAY<INT64>",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "194",
+  "file": "cases/194_type_compare_struct_lt_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT dims < dims AS x FROM `flowtract-fixture.raw.products`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "x",
+     "type": "BOOL",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "195",
+  "file": "cases/195_type_group_by_array_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT tags, COUNT(*) AS n FROM `flowtract-fixture.raw.products` GROUP BY tags"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "tags",
+     "type": "ARRAY<STRING>",
+     "unknown": false
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "196",
+  "file": "cases/196_type_in_list_mismatch_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE order_id IN ('a', 'b')"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "197",
+  "file": "cases/197_type_between_mismatch_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE order_id BETWEEN 'a' AND 'z'"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "198",
+  "file": "cases/198_type_having_non_bool_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id FROM `flowtract-fixture.raw.orders` GROUP BY customer_id HAVING COUNT(*)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "199",
+  "file": "cases/199_type_limit_non_integer_error.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders` LIMIT 'a'"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "200",
+  "file": "cases/200_fx_dataform_customer_revenue_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT c.customer_id, c.country, SUM(o.amount_cents) AS revenue_cents FROM `flowtract-fixture.staging.stg_customers` AS c INNER JOIN `flowtract-fixture.mart.valid_orders` AS o ON o.customer_id = c.customer_id GROUP BY c.customer_id, c.country"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "201",
+  "file": "cases/201_fx_dataform_daily_revenue_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_date, SUM(amount_cents) AS revenue_cents, COUNT(*) AS order_count FROM `flowtract-fixture.staging.stg_orders` GROUP BY order_date"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_date",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_count",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "202",
+  "file": "cases/202_fx_dataform_daily_revenue_mv_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_date, SUM(amount_cents) AS revenue_cents FROM `flowtract-fixture.mart.valid_orders` AS o INNER JOIN `flowtract-fixture.staging.stg_orders` AS s USING (order_id) GROUP BY order_date"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Column 'amount_cents' could not be resolved. Line: 3, Col: 18"
+  }
+ },
+ {
+  "id": "203",
+  "file": "cases/203_fx_dataform_disabled_table_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "204",
+  "file": "cases/204_fx_dataform_event_type_counts_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_type, COUNT(*) AS event_count FROM `flowtract-fixture.staging.order_events_log` GROUP BY event_type"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "event_count",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "205",
+  "file": "cases/205_fx_dataform_events_incremental_ops_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events` WHERE occurred_at > watermark"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Column 'watermark' could not be resolved. Line: 6, Col: 29"
+  }
+ },
+ {
+  "id": "206",
+  "file": "cases/206_fx_dataform_events_insert_overwrite_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "207",
+  "file": "cases/207_fx_dataform_events_insert_overwrite_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events` WHERE occurred_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL '2' DAY)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "208",
+  "file": "cases/208_fx_dataform_events_merge_predicates_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "209",
+  "file": "cases/209_fx_dataform_events_partitioned_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, event_type, occurred_at FROM `flowtract-fixture.raw.order_events`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "210",
+  "file": "cases/210_fx_dataform_events_partitioned_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, event_type, occurred_at FROM `flowtract-fixture.raw.order_events` WHERE occurred_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL '7' DAY)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "211",
+  "file": "cases/211_fx_dataform_events_protected_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "212",
+  "file": "cases/212_fx_dataform_events_protected_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events` WHERE occurred_at > (SELECT MAX(occurred_at) FROM `flowtract-fixture.mart.events_protected`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "213",
+  "file": "cases/213_fx_dataform_js_defined_table_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id FROM `flowtract-fixture.staging.stg_customers`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "214",
+  "file": "cases/214_fx_dataform_order_ids_seen_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.staging.stg_orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "215",
+  "file": "cases/215_fx_dataform_order_ids_seen_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture.raw.order_events` WHERE NOT order_id IN (SELECT order_id FROM `flowtract-fixture.mart.order_ids_seen`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "216",
+  "file": "cases/216_fx_dataform_orders_current_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, customer_id, amount_cents, is_cancelled, updated_at FROM `flowtract-fixture.raw.orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "217",
+  "file": "cases/217_fx_dataform_orders_current_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, customer_id, amount_cents, is_cancelled, updated_at FROM `flowtract-fixture.raw.orders` WHERE updated_at > (SELECT MAX(updated_at) FROM `flowtract-fixture.mart.orders_current`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "218",
+  "file": "cases/218_fx_dataform_orders_with_ops_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, customer_id, amount_cents FROM `flowtract-fixture.raw.orders` WHERE cutoff < amount_cents"
+   ]
+  },
+  "qualify": {
+   "verdict": "reject",
+   "error": "Column 'cutoff' could not be resolved. Line: 6, Col: 12"
+  }
+ },
+ {
+  "id": "219",
+  "file": "cases/219_fx_dataform_shipped_events_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events` WHERE event_type = 'shipped'"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "220",
+  "file": "cases/220_fx_dataform_shipped_events_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, occurred_at FROM `flowtract-fixture.raw.order_events` WHERE event_type = 'shipped' AND order_id IN (SELECT order_id FROM `flowtract-fixture.mart.valid_orders`) AND occurred_at > (SELECT MAX(occurred_at) FROM `flowtract-fixture.mart.shipped_events`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "221",
+  "file": "cases/221_fx_dataform_valid_orders_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, customer_id, amount_cents FROM `flowtract-fixture.raw.orders` WHERE NOT is_cancelled AND 0 < amount_cents"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "222",
+  "file": "cases/222_fx_dataform_order_events_log_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, event_type, occurred_at FROM `flowtract-fixture.raw.order_events`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "223",
+  "file": "cases/223_fx_dataform_order_events_log_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, event_type, occurred_at FROM `flowtract-fixture.raw.order_events` WHERE occurred_at > (SELECT MAX(occurred_at) FROM `flowtract-fixture.staging.order_events_log`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "224",
+  "file": "cases/224_fx_dataform_stg_customers_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id, country FROM `flowtract-fixture.raw.customers` WHERE NOT is_test"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "225",
+  "file": "cases/225_fx_dataform_stg_orders_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, customer_id, amount_cents, DATE(ordered_at) AS order_date, updated_at FROM `flowtract-fixture.raw.orders` WHERE NOT is_cancelled"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_date",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "226",
+  "file": "cases/226_fx_dbt_order_events_log_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, event_type, occurred_at FROM `flowtract-fixture`.`raw`.`order_events`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "227",
+  "file": "cases/227_fx_dbt_stg_customers_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT customer_id, country FROM `flowtract-fixture`.`raw`.`customers` WHERE NOT is_test"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "228",
+  "file": "cases/228_fx_dbt_stg_orders_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, customer_id, amount_cents, DATE(ordered_at) AS order_date, updated_at FROM `flowtract-fixture`.`raw`.`orders` WHERE NOT is_cancelled"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_date",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "229",
+  "file": "cases/229_fx_dbt_customer_revenue_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT c.customer_id, c.country, SUM(o.amount_cents) AS revenue_cents FROM `flowtract-fixture`.`staging`.`stg_customers` AS c INNER JOIN `flowtract-fixture`.`mart`.`valid_orders` AS o ON o.customer_id = c.customer_id GROUP BY c.customer_id, c.country"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "230",
+  "file": "cases/230_fx_dbt_daily_revenue_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_date, SUM(amount_cents) AS revenue_cents, COUNT(*) AS order_count FROM `flowtract-fixture`.`staging`.`stg_orders` GROUP BY order_date"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_date",
+     "type": "DATE",
+     "unknown": false
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_count",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "231",
+  "file": "cases/231_fx_dbt_event_type_counts_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_type, COUNT(*) AS event_count FROM `flowtract-fixture`.`staging`.`order_events_log` GROUP BY event_type"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "event_count",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "232",
+  "file": "cases/232_fx_dbt_orders_current_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, customer_id, amount_cents, is_cancelled, updated_at FROM `flowtract-fixture`.`raw`.`orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "233",
+  "file": "cases/233_fx_dbt_valid_orders_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, customer_id, amount_cents FROM `flowtract-fixture`.`raw`.`orders` WHERE NOT is_cancelled AND 0 < amount_cents"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "234",
+  "file": "cases/234_fx_dbt_order_ids_seen_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture`.`staging`.`stg_orders`"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "235",
+  "file": "cases/235_fx_dbt_shipped_events_create.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "/* depends_on: `flowtract-fixture`.`mart`.`valid_orders` */ SELECT event_id, order_id, occurred_at FROM `flowtract-fixture`.`raw`.`order_events` WHERE event_type = 'shipped'"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "236",
+  "file": "cases/236_fx_dbt_order_events_log_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT event_id, order_id, event_type, occurred_at FROM `flowtract-fixture`.`raw`.`order_events` WHERE occurred_at > (SELECT MAX(occurred_at) FROM `flowtract-fixture`.`staging`.`order_events_log`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "237",
+  "file": "cases/237_fx_dbt_orders_current_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id, customer_id, amount_cents, is_cancelled, updated_at FROM `flowtract-fixture`.`raw`.`orders` WHERE updated_at > (SELECT MAX(updated_at) FROM `flowtract-fixture`.`mart`.`orders_current`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "unknown": false
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "238",
+  "file": "cases/238_fx_dbt_order_ids_seen_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "SELECT order_id FROM `flowtract-fixture`.`raw`.`order_events` WHERE NOT order_id IN (SELECT order_id FROM `flowtract-fixture`.`mart`.`order_ids_seen`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ },
+ {
+  "id": "239",
+  "file": "cases/239_fx_dbt_shipped_events_incremental.sql",
+  "parse": {
+   "verdict": "accept",
+   "statements": [
+    "Select"
+   ],
+   "fallback_command": false,
+   "regenerated": [
+    "/* depends_on: `flowtract-fixture`.`mart`.`valid_orders` */ SELECT event_id, order_id, occurred_at FROM `flowtract-fixture`.`raw`.`order_events` WHERE event_type = 'shipped' AND order_id IN (SELECT order_id FROM `flowtract-fixture`.`mart`.`valid_orders`) AND occurred_at > (SELECT MAX(occurred_at) FROM `flowtract-fixture`.`mart`.`shipped_events`)"
+   ]
+  },
+  "qualify": {
+   "verdict": "accept"
+  },
+  "annotate": {
+   "verdict": "accept",
+   "output_columns": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "unknown": false
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "unknown": false
+    }
+   ],
+   "any_unknown": false
+  }
+ }
+]

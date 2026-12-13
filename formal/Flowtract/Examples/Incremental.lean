@@ -53,7 +53,7 @@ def fixed : Table → Semantics Database Table := fun t _ o => o = .success t
 /-- 意味: 例の増分更新のノード。作成のクエリの結果は注文 1・2、増分クエリの結果は注文 3、
 方式は「追加」。`fr` は、全件更新を許すかどうかの宣言。 -/
 def salesAppend (fr : FullRefresh) : NodeProgram Table :=
-  ⟨[order 1 100, order 2 200], some ⟨[order 3 300], .append, fr⟩⟩
+  ⟨[order 1 100, order 2 200], some ⟨[order 3 300], .append, fr, none⟩⟩
 
 /-- 意味: `mart.sales` がまだ存在しない入力。 -/
 def dbAbsent : Database := fun _ => none
@@ -72,7 +72,7 @@ result — whether or not the project allows a full refresh. -/
 theorem first_run_creates (fr : FullRefresh) (o : Outcome Table) :
     nodeSem fixed "mart.sales" (salesAppend fr) dbAbsent o ↔
       o = .success [order 1 100, order 2 200] :=
-  nodeSem_creation fixed "mart.sales" _ ⟨[order 3 300], .append, fr⟩ rfl dbAbsent rfl o
+  nodeSem_creation fixed "mart.sales" _ ⟨[order 3 300], .append, fr, none⟩ rfl rfl dbAbsent rfl o
 
 /-- **The table exists and is empty: this is not the first run.** For a table the project
 never rebuilds, the incremental query runs and its result is appended to the zero existing
@@ -81,7 +81,7 @@ query. -/
 theorem empty_table_is_updated (o : Outcome Table) :
     nodeSem fixed "mart.sales" (salesAppend .never) (dbWith []) o ↔
       ∃ t, o = .success t ∧ List.Perm [order 3 300] t := by
-  rw [nodeSem_incremental fixed "mart.sales" _ ⟨[order 3 300], .append, .never⟩ rfl (dbWith [])
+  rw [nodeSem_incremental fixed "mart.sales" _ ⟨[order 3 300], .append, .never, none⟩ rfl (dbWith [])
     [] rfl rfl o]
   constructor
   · intro h
@@ -115,7 +115,7 @@ theorem existing_table_permits_both_runs (rows : Table) (o : Outcome Table) :
     nodeSem fixed "mart.sales" (salesAppend .allowed) (dbWith rows) o ↔
       o = .success [order 1 100, order 2 200] ∨
         ∃ t, o = .success t ∧ List.Perm (rows ++ [order 3 300]) t := by
-  rw [nodeSem_existing fixed "mart.sales" _ ⟨[order 3 300], .append, .allowed⟩ rfl (dbWith rows)
+  rw [nodeSem_existing fixed "mart.sales" _ ⟨[order 3 300], .append, .allowed, none⟩ rfl (dbWith rows)
     rows rfl o]
   refine or_congr ⟨fun h => h.2, fun h => ⟨rfl, h⟩⟩ ⟨fun h => ?_, fun h => ?_⟩
   · cases h with
@@ -132,7 +132,7 @@ not a full refresh is allowed. -/
 theorem append_adds_rows (fr : FullRefresh) :
     nodeSem fixed "mart.sales" (salesAppend fr) (dbWith [order 3 300, order 9 900])
       (.success [order 3 300, order 9 900, order 3 300]) :=
-  (nodeSem_existing fixed "mart.sales" _ ⟨[order 3 300], .append, fr⟩ rfl _
+  (nodeSem_existing fixed "mart.sales" _ ⟨[order 3 300], .append, fr, none⟩ rfl _
     [order 3 300, order 9 900] rfl _).2 (Or.inr (.applied (q := [order 3 300]) rfl
       ⟨_, rfl, List.Perm.refl _⟩))
 
@@ -229,7 +229,7 @@ query semantics (so also the GoogleSQL semantics `srcSem`), covering every run t
 allows on an existing table. For any incremental node with the method merge by key: if the
 table before the run holds no two rows that match on the key, no successful result of the
 incremental query on this input holds two rows that match on the key, and — where a full
-refresh is allowed — no successful result of the creation query (evaluated without the
+refresh is allowed — no successful result of the full-refresh query (the creation query unless the node has a full-refresh query of its own; evaluated without the
 node's own table) holds two rows that match on the key, then the table after a successful
 run holds no two rows that match on the key. All conditions are stated in the
 precondition; nothing is assumed silently. Rows with a NULL key match nothing, so the
@@ -254,7 +254,7 @@ theorem merge_node_preserves_key_uniqueness {α : Type} (sem : α → Semantics 
       ⟨fun db => (∃ pre, db n = some pre ∧ KeyUnique keys pre) ∧
           (∀ q, sem inc.query db (.success q) → KeyUnique keys q) ∧
           (inc.fullRefresh = .allowed →
-            ∀ q, sem P.create (dropTable db n) (.success q) → KeyUnique keys q),
+            ∀ q, sem (P.refreshQuery inc) (dropTable db n) (.success q) → KeyUnique keys q),
        fun _ t => KeyUnique keys t, false⟩ := by
   rintro db t ⟨⟨pre, hpre, hu⟩, hq, hc⟩ hrun
   rcases (nodeSem_existing sem n P inc hi db pre hpre _).1 hrun with ⟨hf, hcr⟩ | h
@@ -303,7 +303,7 @@ theorem merge_pipeline_preserves_key_uniqueness {α : Type} (sem : α → Semant
       ⟨fun db => (∃ pre, db n = some pre ∧ KeyUnique keys pre) ∧
           (∀ db₁ q, db₁ n = db n → sem inc.query db₁ (.success q) → KeyUnique keys q) ∧
           (inc.fullRefresh = .allowed →
-            ∀ db₁ q, db₁ n = none → sem P.create db₁ (.success q) → KeyUnique keys q),
+            ∀ db₁ q, db₁ n = none → sem (P.refreshQuery inc) db₁ (.success q) → KeyUnique keys q),
        fun _ t => KeyUnique keys t, false⟩ := by
   rintro db t ⟨⟨pre, hpre, hu⟩, hq, hc⟩ hrun
   obtain ⟨db₁, h1, h2⟩ := dagSem_target_prestate (nodeSem sem) nodes hnd n P hmem db t hrun
@@ -353,7 +353,7 @@ from `stg.orders` and updated, with the given method, from a query that reads
 allowed, so the goals of the examples speak about the full refresh and the incremental run. -/
 def resInc (method : UpdateMethod) : Digest → Option (NodeProgram Query) := fun d =>
   if d = "h0" then some (.table qStg₀)
-  else if d = "h1" then some ⟨qMart₀, some ⟨keepAll "mart.sales", method, .allowed⟩⟩
+  else if d = "h1" then some ⟨qMart₀, some ⟨keepAll "mart.sales", method, .allowed, none⟩⟩
   else none
 
 /-- The checkers of the example world, for a resolver, a graph and a specification. The
@@ -598,8 +598,8 @@ theorem incremental_verification_satisfiable :
       ∃ n P inc, pipelineNodes c.resolve r.impl.closure = some [("stg.orders", .table qStg₀), (n, P)] ∧
         P.incremental = some inc ∧ inc.query.source = n :=
   ⟨_, _, _, world_sound (resInc .append) gOk spec₀, append_accepted.2.2, "mart.sales",
-    ⟨qMart₀, some ⟨keepAll "mart.sales", .append, .allowed⟩⟩,
-    ⟨keepAll "mart.sales", .append, .allowed⟩,
+    ⟨qMart₀, some ⟨keepAll "mart.sales", .append, .allowed, none⟩⟩,
+    ⟨keepAll "mart.sales", .append, .allowed, none⟩,
     rfl, rfl, rfl⟩
 
 /-! ## The node at which typing fails, a declared feature without formal meaning, and

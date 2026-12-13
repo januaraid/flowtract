@@ -1,0 +1,122 @@
+# real run: dbt run  -> exit 0
+--- [15] SQL  node=model.probe.x17fr_cfg_false
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x17fr_cfg_false` as DBT_INTERNAL_DEST
+        using (
+SELECT k, v,
+  'False' AS flag_full_refresh,
+  'False' AS should_full_refresh,
+  'True' AS is_incremental,
+ 'incremental'  AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`flag_full_refresh` = DBT_INTERNAL_SOURCE.`flag_full_refresh`,`should_full_refresh` = DBT_INTERNAL_SOURCE.`should_full_refresh`,`is_incremental` = DBT_INTERNAL_SOURCE.`is_incremental`,`branch` = DBT_INTERNAL_SOURCE.`branch`
+    when not matched then insert
+        (`k`, `v`, `flag_full_refresh`, `should_full_refresh`, `is_incremental`, `branch`)
+    values
+        (`k`, `v`, `flag_full_refresh`, `should_full_refresh`, `is_incremental`, `branch`)
+
+--- [22] RESULT 1 of 6 OK created sql incremental model probe_dbt.x17fr_cfg_false .......... [MERGE (<stats>) in <time>]
+
+--- [32] SQL  node=model.probe.x17fr_cfg_none
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x17fr_cfg_none` as DBT_INTERNAL_DEST
+        using (
+SELECT k, v,
+  'False' AS flag_full_refresh,
+  'False' AS should_full_refresh,
+  'True' AS is_incremental,
+ 'incremental'  AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`flag_full_refresh` = DBT_INTERNAL_SOURCE.`flag_full_refresh`,`should_full_refresh` = DBT_INTERNAL_SOURCE.`should_full_refresh`,`is_incremental` = DBT_INTERNAL_SOURCE.`is_incremental`,`branch` = DBT_INTERNAL_SOURCE.`branch`
+    when not matched then insert
+        (`k`, `v`, `flag_full_refresh`, `should_full_refresh`, `is_incremental`, `branch`)
+    values
+        (`k`, `v`, `flag_full_refresh`, `should_full_refresh`, `is_incremental`, `branch`)
+
+--- [39] RESULT 2 of 6 OK created sql incremental model probe_dbt.x17fr_cfg_none ........... [MERGE (<stats>) in <time>]
+
+--- [49] SQL  node=model.probe.x17fr_cfg_true
+create or replace table `flowtract-fixture`.`probe_dbt`.`x17fr_cfg_true`
+    OPTIONS()
+    as (
+SELECT k, v,
+  'False' AS flag_full_refresh,
+  'True' AS should_full_refresh,
+  'False' AS is_incremental,
+ 'creation'  AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+    );
+
+--- [57] RESULT 3 of 6 OK created sql incremental model probe_dbt.x17fr_cfg_true ........... [CREATE TABLE (<stats>) in <time>]
+
+--- [67] SQL  node=model.probe.x17fr_flag
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x17fr_flag` as DBT_INTERNAL_DEST
+        using (
+SELECT k, v,
+ 'incremental'  AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`branch` = DBT_INTERNAL_SOURCE.`branch`
+    when not matched then insert
+        (`k`, `v`, `branch`)
+    values
+        (`k`, `v`, `branch`)
+
+--- [74] RESULT 4 of 6 OK created sql incremental model probe_dbt.x17fr_flag ............... [MERGE (<stats>) in <time>]
+
+--- [84] SQL  node=model.probe.x17fr_plain
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x17fr_plain` as DBT_INTERNAL_DEST
+        using (
+SELECT k, v, 'plain' AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+WHERE k >= (SELECT IFNULL(MAX(k), 0) FROM `flowtract-fixture`.`probe_dbt`.`x17fr_plain`)
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`branch` = DBT_INTERNAL_SOURCE.`branch`
+    when not matched then insert
+        (`k`, `v`, `branch`)
+    values
+        (`k`, `v`, `branch`)
+
+--- [91] RESULT 5 of 6 OK created sql incremental model probe_dbt.x17fr_plain .............. [MERGE (<stats>) in <time>]
+
+--- [101] SQL  node=model.probe.x17fr_sfr
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x17fr_sfr` as DBT_INTERNAL_DEST
+        using (
+SELECT k, v,
+ 'incremental'  AS branch
+FROM `flowtract-fixture`.`probe_source`.`x17fr_src`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`branch` = DBT_INTERNAL_SOURCE.`branch`
+    when not matched then insert
+        (`k`, `v`, `branch`)
+    values
+        (`k`, `v`, `branch`)
+
+--- [108] RESULT 6 of 6 OK created sql incremental model probe_dbt.x17fr_sfr ................ [MERGE (<stats>) in <time>]
+
+=== exit 0; 6 statements, 0 API calls listed

@@ -1,0 +1,5452 @@
+[
+ {
+  "id": "001",
+  "file": "cases/001_select_columns.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "002",
+  "file": "cases/002_select_star.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_test",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "003",
+  "file": "cases/003_select_literals_no_from.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "i",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "f",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "t",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "y",
+     "type": "BYTES",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "i",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "f",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "t",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "y",
+     "type": "BYTES",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     "a",
+     true,
+     "1.5",
+     "1.5",
+     "2026-01-02",
+     "2026-01-02 03:04:05+00:00",
+     "b'x'"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "004",
+  "file": "cases/004_select_distinct.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "005",
+  "file": "cases/005_select_trailing_comma.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "006",
+  "file": "cases/006_select_double_quoted_string.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "s",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "007",
+  "file": "cases/007_where_not_and.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "008",
+  "file": "cases/008_where_like_between_in.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "009",
+  "file": "cases/009_where_non_bool_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "WHERE clause should return type BOOL, but returns INT64"
+   }
+  }
+ },
+ {
+  "id": "010",
+  "file": "cases/010_where_ne_operators.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "011",
+  "file": "cases/011_alias_expression.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "plus_one",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "twice",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "012",
+  "file": "cases/012_alias_anonymous.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "f0_",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "013",
+  "file": "cases/013_alias_in_where_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Unrecognized name: a"
+   }
+  }
+ },
+ {
+  "id": "014",
+  "file": "cases/014_alias_duplicate_output_names.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id_1",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "015",
+  "file": "cases/015_alias_order_by_limit.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "016",
+  "file": "cases/016_alias_table_duplicate_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Duplicate table alias a in the same FROM clause"
+   }
+  }
+ },
+ {
+  "id": "017",
+  "file": "cases/017_null_is_null.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     false,
+     true
+    ],
+    [
+     2,
+     true,
+     false
+    ],
+    [
+     3,
+     false,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "018",
+  "file": "cases/018_null_literal_equals.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Operands of = cannot be literal NULL"
+   }
+  }
+ },
+ {
+  "id": "019",
+  "file": "cases/019_null_three_valued_logic.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "eq",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "o",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a2",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "eq",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "o",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a2",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     false,
+     true,
+     null,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "020",
+  "file": "cases/020_null_in_list.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     null,
+     true,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "021",
+  "file": "cases/021_null_not_in_subquery.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "022",
+  "file": "cases/022_null_coalesce_ifnull_nullif.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     0,
+     0,
+     null,
+     null
+    ],
+    [
+     0,
+     0,
+     null,
+     null
+    ],
+    [
+     1200,
+     1200,
+     1200,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "023",
+  "file": "cases/023_null_coalesce_supertype.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "x",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "024",
+  "file": "cases/024_null_bare.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "025",
+  "file": "cases/025_null_is_distinct_from.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "d",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "t",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "f",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "d",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "t",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "f",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false,
+     false
+    ],
+    [
+     true,
+     false,
+     false
+    ],
+    [
+     true,
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "026",
+  "file": "cases/026_null_aggregate_empty.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "m",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "m",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     0,
+     0,
+     null,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "027",
+  "file": "cases/027_null_aggregate_skips_null.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1200,
+     2,
+     3,
+     "600.0"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "028",
+  "file": "cases/028_null_comparison_filter.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "gt",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "not_gt",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "gt",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "not_gt",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     1
+    ]
+   ]
+  }
+ },
+ {
+  "id": "029",
+  "file": "cases/029_cast_basic.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "s",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "i",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "f",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r2",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r3",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "s",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "i",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "f",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r2",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r3",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     "0",
+     12,
+     "0",
+     "0.0",
+     2,
+     3,
+     -3
+    ],
+    [
+     "1200",
+     12,
+     "1200",
+     "1200.0",
+     2,
+     3,
+     -3
+    ],
+    [
+     null,
+     12,
+     null,
+     null,
+     2,
+     3,
+     -3
+    ]
+   ]
+  }
+ },
+ {
+  "id": "030",
+  "file": "cases/030_cast_safe_cast.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "031",
+  "file": "cases/031_cast_invalid_value_runtime.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Bad int64 value: US"
+   }
+  }
+ },
+ {
+  "id": "032",
+  "file": "cases/032_cast_invalid_literal.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Bad int64 value: x"
+   }
+  }
+ },
+ {
+  "id": "033",
+  "file": "cases/033_cast_disallowed_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Invalid cast from BOOL to DATE"
+   }
+  }
+ },
+ {
+  "id": "034",
+  "file": "cases/034_coerce_arithmetic.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "e",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "g",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "h",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "e",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "g",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "h",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     "11",
+     "3.5",
+     "7",
+     "1.0",
+     1,
+     "11",
+     "1.833333333"
+    ],
+    [
+     null,
+     "2.5",
+     null,
+     "0.5",
+     0,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     "2.5",
+     null,
+     null,
+     "2",
+     "0.333333333"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "035",
+  "file": "cases/035_coerce_arithmetic_float_column.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "036",
+  "file": "cases/036_coerce_comparison.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "037",
+  "file": "cases/037_coerce_string_literal_to_date.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "product_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "038",
+  "file": "cases/038_coerce_string_column_to_date_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for operator >= for argument types: DATE, STRING\n  Signature: T1 >= T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {STRING, DATE}"
+   }
+  }
+ },
+ {
+  "id": "039",
+  "file": "cases/039_coerce_int_string_compare_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for operator = for argument types: INT64, STRING\n  Signature: T1 = T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {INT64, STRING}"
+   }
+  }
+ },
+ {
+  "id": "040",
+  "file": "cases/040_coerce_timestamp_date_compare_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for operator > for argument types: TIMESTAMP, DATE\n  Signature: T1 > T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {DATE, TIMESTAMP}"
+   }
+  }
+ },
+ {
+  "id": "041",
+  "file": "cases/041_coerce_string_literal_to_timestamp.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "042",
+  "file": "cases/042_coerce_union_supertype.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "x",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "y",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "043",
+  "file": "cases/043_coerce_union_incompatible_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Column 1 in UNION ALL has incompatible types: INT64, STRING"
+   }
+  }
+ },
+ {
+  "id": "044",
+  "file": "cases/044_coerce_union_column_count_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Queries in UNION ALL have mismatched column count; query 1 has 2 columns, query 2 has 1 column"
+   }
+  }
+ },
+ {
+  "id": "045",
+  "file": "cases/045_coerce_case_supertype.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "046",
+  "file": "cases/046_coerce_case_incompatible_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for operator CASE; all THEN/ELSE arguments must be coercible to a common type but found: INT64, STRING; actual argument types (WHEN THEN) ELSE: (BOOL INT64) STRING"
+   }
+  }
+ },
+ {
+  "id": "047",
+  "file": "cases/047_coerce_function_arguments.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "e",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "048",
+  "file": "cases/048_coerce_int64_overflow.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "049",
+  "file": "cases/049_coerce_int64_overflow_column.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "050",
+  "file": "cases/050_coerce_concat_operator_error.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "s",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "s",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     "0x"
+    ],
+    [
+     "1200x"
+    ],
+    [
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "051",
+  "file": "cases/051_coerce_string_plus_int_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Could not cast literal \"a\" to type DATE"
+   }
+  }
+ },
+ {
+  "id": "052",
+  "file": "cases/052_coerce_division_by_zero.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     "inf",
+     null
+    ],
+    [
+     null,
+     "inf",
+     null
+    ],
+    [
+     null,
+     "inf",
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "053",
+  "file": "cases/053_case_searched.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "size",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "size",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     "big"
+    ],
+    [
+     null
+    ],
+    [
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "054",
+  "file": "cases/054_case_simple_null.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     10,
+     1
+    ],
+    [
+     11,
+     0
+    ],
+    [
+     12,
+     0
+    ]
+   ]
+  }
+ },
+ {
+  "id": "055",
+  "file": "cases/055_case_condition_not_bool_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for operator CASE; all WHEN argument types must be BOOL but found: INT64; actual argument types (WHEN THEN) ELSE: (INT64 INT64) INT64"
+   }
+  }
+ },
+ {
+  "id": "056",
+  "file": "cases/056_join_inner_on.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "057",
+  "file": "cases/057_join_left.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     10,
+     1
+    ],
+    [
+     10,
+     2
+    ],
+    [
+     11,
+     null
+    ],
+    [
+     12,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "058",
+  "file": "cases/058_join_full_using.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     1200,
+     "paid"
+    ],
+    [
+     1,
+     1200,
+     "shipped"
+    ],
+    [
+     2,
+     null,
+     null
+    ],
+    [
+     3,
+     0,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "059",
+  "file": "cases/059_join_cross.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "060",
+  "file": "cases/060_join_comma.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "061",
+  "file": "cases/061_join_using_select_star.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "062",
+  "file": "cases/062_join_implicit_table_alias.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Unrecognized name: orders; Did you mean order_id?"
+   }
+  }
+ },
+ {
+  "id": "063",
+  "file": "cases/063_join_ambiguous_column_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Column name order_id is ambiguous"
+   }
+  }
+ },
+ {
+  "id": "064",
+  "file": "cases/064_join_on_type_mismatch_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for operator = for argument types: INT64, STRING\n  Signature: T1 = T1\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {INT64, STRING}"
+   }
+  }
+ },
+ {
+  "id": "065",
+  "file": "cases/065_join_missing_condition_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "INNER JOIN must have an immediately following ON or USING clause"
+   }
+  }
+ },
+ {
+  "id": "066",
+  "file": "cases/066_join_using_unknown_column_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Column order_id in USING clause not found on right side of join"
+   }
+  }
+ },
+ {
+  "id": "067",
+  "file": "cases/067_group_count_sum.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "total",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "total",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     10,
+     2,
+     1200
+    ],
+    [
+     null,
+     1,
+     0
+    ]
+   ]
+  }
+ },
+ {
+  "id": "068",
+  "file": "cases/068_group_count_distinct.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ]
+   ]
+  }
+ },
+ {
+  "id": "069",
+  "file": "cases/069_group_having.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "total",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "070",
+  "file": "cases/070_group_by_ordinal.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "d",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "071",
+  "file": "cases/071_group_by_alias.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "d",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "072",
+  "file": "cases/072_group_by_all.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "073",
+  "file": "cases/073_group_by_rollup.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "total",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "074",
+  "file": "cases/074_group_sum_numeric_avg.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "e",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "075",
+  "file": "cases/075_group_misc_aggregates.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "ids",
+     "type": "ARRAY<INT64>",
+     "mode": "REPEATED"
+    },
+    {
+     "name": "s",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "l",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "ad",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "076",
+  "file": "cases/076_group_non_grouped_column_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "SELECT list expression references column order_id which is neither grouped nor aggregated"
+   }
+  }
+ },
+ {
+  "id": "077",
+  "file": "cases/077_group_aggregate_in_where_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Aggregate function SUM not allowed in WHERE clause"
+   }
+  }
+ },
+ {
+  "id": "078",
+  "file": "cases/078_group_nested_aggregate_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Multi-level aggregation requires the enclosing aggregate function to have one or more GROUP BY modifiers."
+   }
+  }
+ },
+ {
+  "id": "079",
+  "file": "cases/079_group_sum_string_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for aggregate function SUM\n  Argument types: STRING\n  Signature: SUM(INT64)\n    Argument 1: Unable to coerce type STRING to expected type INT64\n  Signature: SUM(FLOAT64)\n    Argument 1: Unable to coerce type STRING to expected type FLOAT64\n  Signature: SUM(NUMERIC)\n    Argument 1: Unable to coerce type STRING to expected type NUMERIC\n  Signature: SUM(BIGNUMERIC)\n    Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC\n  Signature: SUM(INTERVAL)\n    Argument 1: Unable to coerce type STRING to expected type INTERVAL"
+   }
+  }
+ },
+ {
+  "id": "080",
+  "file": "cases/080_group_mixed_without_group_by_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "SELECT list expression references column customer_id which is neither grouped nor aggregated"
+   }
+  }
+ },
+ {
+  "id": "081",
+  "file": "cases/081_cte_simple.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "082",
+  "file": "cases/082_cte_chained.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "total",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "083",
+  "file": "cases/083_cte_shadows_table_name.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "084",
+  "file": "cases/084_cte_inner_shadows_outer.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a1",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a2",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a1",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a2",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     "x"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "085",
+  "file": "cases/085_cte_recursive.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "i",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "086",
+  "file": "cases/086_cte_forward_reference_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalid",
+    "kind": "semantic",
+    "message": "Table \"b\" must be qualified with a dataset (e.g. dataset.table)."
+   }
+  }
+ },
+ {
+  "id": "087",
+  "file": "cases/087_cte_duplicate_name_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Duplicate alias a for WITH subquery"
+   }
+  }
+ },
+ {
+  "id": "088",
+  "file": "cases/088_subquery_scalar.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "mx",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "089",
+  "file": "cases/089_subquery_in.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "090",
+  "file": "cases/090_subquery_exists_correlated.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "091",
+  "file": "cases/091_subquery_correlated_scalar.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "092",
+  "file": "cases/092_subquery_array.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Correlated subqueries that reference other tables are not supported unless they can be de-correlated, such as by transforming them into an efficient JOIN."
+   }
+  }
+ },
+ {
+  "id": "093",
+  "file": "cases/093_subquery_derived_table.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "094",
+  "file": "cases/094_subquery_scalar_two_columns_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Scalar subquery cannot have more than one column unless using SELECT AS STRUCT to build STRUCT values"
+   }
+  }
+ },
+ {
+  "id": "095",
+  "file": "cases/095_subquery_in_type_mismatch_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Cannot execute IN subquery with uncomparable types INT64 and STRING"
+   }
+  }
+ },
+ {
+  "id": "096",
+  "file": "cases/096_subquery_correlated_inner_shadows.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "097",
+  "file": "cases/097_window_row_number.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "rn",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "098",
+  "file": "cases/098_window_sum_frame.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "running",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "prev",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "099",
+  "file": "cases/099_window_named.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "100",
+  "file": "cases/100_window_qualify.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "101",
+  "file": "cases/101_window_in_where_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Analytic function not allowed in WHERE clause"
+   }
+  }
+ },
+ {
+  "id": "102",
+  "file": "cases/102_window_unknown_named_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Unrecognized window alias w"
+   }
+  }
+ },
+ {
+  "id": "103",
+  "file": "cases/103_insert_values.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "INSERT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "104",
+  "file": "cases/104_insert_select.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "INSERT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "105",
+  "file": "cases/105_insert_without_column_list.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "INSERT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "106",
+  "file": "cases/106_insert_literal_coercion.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "INSERT",
+   "schema": [
+    {
+     "name": "order_date",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_count",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "107",
+  "file": "cases/107_insert_int_into_numeric.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "INSERT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "product_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "quantity",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "unit_price",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "108",
+  "file": "cases/108_insert_column_count_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Inserted row has wrong column count; Has 2, expected 1"
+   }
+  }
+ },
+ {
+  "id": "109",
+  "file": "cases/109_insert_type_mismatch_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Value has type STRING which cannot be inserted into column order_id, which has type INT64"
+   }
+  }
+ },
+ {
+  "id": "110",
+  "file": "cases/110_insert_float_into_int_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Query column 1 has type FLOAT64 which cannot be inserted into column order_id, which has type INT64"
+   }
+  }
+ },
+ {
+  "id": "111",
+  "file": "cases/111_insert_unknown_column_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Column nope is not present in table flowtract-fixture.mart.order_ids_seen"
+   }
+  }
+ },
+ {
+  "id": "112",
+  "file": "cases/112_insert_unknown_table_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "notFound",
+    "kind": "semantic",
+    "message": "Not found: Table flowtract-fixture:mart.no_such_table was not found"
+   }
+  }
+ },
+ {
+  "id": "113",
+  "file": "cases/113_update_where.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "UPDATE",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "114",
+  "file": "cases/114_delete_where.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "DELETE",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "115",
+  "file": "cases/115_delete_without_where_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "DELETE must have a WHERE clause"
+   }
+  }
+ },
+ {
+  "id": "116",
+  "file": "cases/116_merge_key_equality.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "MERGE",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "117",
+  "file": "cases/117_merge_dbt_form.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "MERGE",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "118",
+  "file": "cases/118_merge_on_false.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "MERGE",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "119",
+  "file": "cases/119_merge_not_matched_by_source.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "MERGE",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "120",
+  "file": "cases/120_merge_insert_row.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "MERGE",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "121",
+  "file": "cases/121_merge_update_type_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Value of type STRING cannot be assigned to amount_cents, which has type INT64"
+   }
+  }
+ },
+ {
+  "id": "122",
+  "file": "cases/122_merge_unknown_source_column_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Name order_id not found inside S"
+   }
+  }
+ },
+ {
+  "id": "123",
+  "file": "cases/123_merge_on_not_bool_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "merge condition should return type BOOL, but returns INT64"
+   }
+  }
+ },
+ {
+  "id": "124",
+  "file": "cases/124_bq_backtick_per_part.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "125",
+  "file": "cases/125_bq_dash_project_unquoted.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "126",
+  "file": "cases/126_bq_unnest_struct_field.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "product_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "tag",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "off",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "127",
+  "file": "cases/127_bq_array_struct_literals.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "ARRAY<INT64>",
+     "mode": "REPEATED"
+    },
+    {
+     "name": "s",
+     "type": "STRUCT<x INT64, y STRING>",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "t",
+     "type": "ARRAY<STRING>",
+     "mode": "REPEATED"
+    },
+    {
+     "name": "m",
+     "type": "ARRAY<FLOAT64>",
+     "mode": "REPEATED"
+    },
+    {
+     "name": "first",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "missing",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "128",
+  "file": "cases/128_bq_array_functions.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "g",
+     "type": "ARRAY<INT64>",
+     "mode": "REPEATED"
+    },
+    {
+     "name": "has_new",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "joined",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "129",
+  "file": "cases/129_bq_select_star_except_replace.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "ordered_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "130",
+  "file": "cases/130_bq_select_star_except_unknown_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Column nope in SELECT * EXCEPT list does not exist"
+   }
+  }
+ },
+ {
+  "id": "131",
+  "file": "cases/131_bq_select_as_struct.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "items",
+     "type": "ARRAY<STRUCT<order_id INT64, amount_cents INT64>>",
+     "mode": "REPEATED"
+    },
+    {
+     "name": "ids",
+     "type": "ARRAY<STRUCT<id INT64>>",
+     "mode": "REPEATED"
+    }
+   ]
+  }
+ },
+ {
+  "id": "132",
+  "file": "cases/132_bq_pivot.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n_shipped",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n_paid",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "133",
+  "file": "cases/133_bq_unpivot.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "k",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "134",
+  "file": "cases/134_bq_pipe_syntax.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "total",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "135",
+  "file": "cases/135_bq_tablesample.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "136",
+  "file": "cases/136_bq_partitiontime.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "view_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "pt",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "137",
+  "file": "cases/137_bq_partitiontime_on_plain_table_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Unrecognized name: _PARTITIONTIME"
+   }
+  }
+ },
+ {
+  "id": "138",
+  "file": "cases/138_bq_wildcard_table_suffix.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "sfx",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "139",
+  "file": "cases/139_bq_for_system_time.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "140",
+  "file": "cases/140_bq_query_parameters.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "141",
+  "file": "cases/141_bq_query_parameter_missing_error.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Query parameter 'missing' not found"
+   }
+  }
+ },
+ {
+  "id": "142",
+  "file": "cases/142_bq_json_functions.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "s",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "q",
+     "type": "JSON",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "dot",
+     "type": "JSON",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "pj",
+     "type": "JSON",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "js",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "143",
+  "file": "cases/143_bq_safe_prefix.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "144",
+  "file": "cases/144_bq_date_timestamp_functions.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "d",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "m",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "secs",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "y",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "da",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "fy",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "today",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "ts2",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "dj",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "tt",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "145",
+  "file": "cases/145_bq_string_functions.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "e",
+     "type": "ARRAY<STRING>",
+     "mode": "REPEATED"
+    },
+    {
+     "name": "f",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "g",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "h",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "146",
+  "file": "cases/146_bq_set_operations_mixed.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Different set operations cannot be used in the same query without using parentheses for grouping"
+   }
+  }
+ },
+ {
+  "id": "147",
+  "file": "cases/147_bq_intersect_distinct.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "148",
+  "file": "cases/148_bq_union_without_all_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Expected keyword ALL or keyword DISTINCT but got keyword SELECT"
+   }
+  }
+ },
+ {
+  "id": "149",
+  "file": "cases/149_bq_except_without_distinct_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "EXCEPT must be followed by ALL, DISTINCT, or \"(\""
+   }
+  }
+ },
+ {
+  "id": "150",
+  "file": "cases/150_bq_script_declare_begin.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SCRIPT",
+   "schema": null
+  }
+ },
+ {
+  "id": "151",
+  "file": "cases/151_bq_create_table_partition_options.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "CREATE_TABLE_AS_SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "152",
+  "file": "cases/152_bq_create_table_columns.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "CREATE_TABLE",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "REQUIRED"
+    },
+    {
+     "name": "label",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amounts",
+     "type": "ARRAY<NUMERIC>",
+     "mode": "REPEATED"
+    },
+    {
+     "name": "info",
+     "type": "STRUCT<a INT64, b DATE>",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "153",
+  "file": "cases/153_bq_create_view.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "CREATE_VIEW",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "154",
+  "file": "cases/154_bq_create_table_as_select_type_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Column 'order_id' has type STRING which cannot be coerced from query output type INT64"
+   }
+  }
+ },
+ {
+  "id": "155",
+  "file": "cases/155_udf_persistent_call.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "units",
+     "type": "NUMERIC",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "156",
+  "file": "cases/156_udf_persistent_wrong_type_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for function flowtract-fixture.lib.cents_to_units\n  Argument types: STRING\n  Signature: flowtract-fixture.lib.cents_to_units(INT64)\n    Argument 1: Unable to coerce type STRING to expected type INT64"
+   }
+  }
+ },
+ {
+  "id": "157",
+  "file": "cases/157_udf_persistent_unknown_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Function not found: `flowtract-fixture.lib.no_such_fn`"
+   }
+  }
+ },
+ {
+  "id": "158",
+  "file": "cases/158_udf_temp_sql.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "y",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "159",
+  "file": "cases/159_udf_temp_sql_inferred_return.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "y",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "160",
+  "file": "cases/160_udf_temp_js.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "161",
+  "file": "cases/161_udf_temp_any_type.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "162",
+  "file": "cases/162_syntax_keyword_typo.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Unexpected identifier \"SELEC\""
+   }
+  }
+ },
+ {
+  "id": "163",
+  "file": "cases/163_syntax_missing_from_item.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Unexpected end of script"
+   }
+  }
+ },
+ {
+  "id": "164",
+  "file": "cases/164_syntax_unbalanced_paren.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Expected \",\" but got keyword FROM"
+   }
+  }
+ },
+ {
+  "id": "165",
+  "file": "cases/165_syntax_reserved_alias.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Unexpected keyword SELECT"
+   }
+  }
+ },
+ {
+  "id": "166",
+  "file": "cases/166_syntax_unterminated_string.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Unclosed string literal"
+   }
+  }
+ },
+ {
+  "id": "167",
+  "file": "cases/167_syntax_double_where.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Expected end of input but got keyword WHERE"
+   }
+  }
+ },
+ {
+  "id": "168",
+  "file": "cases/168_syntax_limit_without_count.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Unexpected end of script"
+   }
+  }
+ },
+ {
+  "id": "169",
+  "file": "cases/169_syntax_double_equals.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Unexpected \"=\""
+   }
+  }
+ },
+ {
+  "id": "170",
+  "file": "cases/170_syntax_postgres_cast.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "CAST operators are not supported"
+   }
+  }
+ },
+ {
+  "id": "171",
+  "file": "cases/171_syntax_ilike.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Expected end of input but got identifier \"ILIKE\""
+   }
+  }
+ },
+ {
+  "id": "172",
+  "file": "cases/172_syntax_select_top.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Expected end of input but got integer literal \"1\""
+   }
+  }
+ },
+ {
+  "id": "173",
+  "file": "cases/173_syntax_limit_comma.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Expected end of input but got \",\""
+   }
+  }
+ },
+ {
+  "id": "174",
+  "file": "cases/174_syntax_group_by_before_where.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Expected end of input but got keyword WHERE"
+   }
+  }
+ },
+ {
+  "id": "175",
+  "file": "cases/175_syntax_missing_select_list.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: SELECT list must not be empty"
+   }
+  }
+ },
+ {
+  "id": "176",
+  "file": "cases/176_syntax_legacy_bracket_table.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Unexpected \"[\". If this is a table identifier, escape the name with `, e.g. `table.name` rather than [table.name]."
+   }
+  }
+ },
+ {
+  "id": "177",
+  "file": "cases/177_syntax_two_statements_no_separator.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "syntax",
+    "message": "Syntax error: Expected end of input but got keyword SELECT"
+   }
+  }
+ },
+ {
+  "id": "178",
+  "file": "cases/178_syntax_hash_comment_ok.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "179",
+  "file": "cases/179_name_unknown_column_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Unrecognized name: no_such_column"
+   }
+  }
+ },
+ {
+  "id": "180",
+  "file": "cases/180_name_unknown_table_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "notFound",
+    "kind": "semantic",
+    "message": "Not found: Table flowtract-fixture:raw.no_such_table was not found"
+   }
+  }
+ },
+ {
+  "id": "181",
+  "file": "cases/181_name_unqualified_table_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalid",
+    "kind": "semantic",
+    "message": "Table \"orders\" must be qualified with a dataset (e.g. dataset.table)."
+   }
+  }
+ },
+ {
+  "id": "182",
+  "file": "cases/182_name_unknown_table_alias_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Unrecognized name: x"
+   }
+  }
+ },
+ {
+  "id": "183",
+  "file": "cases/183_name_unknown_function_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Function not found: NO_SUCH_FUNCTION"
+   }
+  }
+ },
+ {
+  "id": "184",
+  "file": "cases/184_name_unknown_struct_field_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Field name z does not exist in STRUCT<w INT64, h INT64>"
+   }
+  }
+ },
+ {
+  "id": "185",
+  "file": "cases/185_name_order_by_unknown_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Unrecognized name: nope"
+   }
+  }
+ },
+ {
+  "id": "186",
+  "file": "cases/186_name_table_name_after_alias_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Unrecognized name: orders; Did you mean order_id?"
+   }
+  }
+ },
+ {
+  "id": "187",
+  "file": "cases/187_type_wrong_argument_type_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for function LENGTH\n  Argument types: INT64\n  Signature: LENGTH(STRING)\n    Argument 1: Unable to coerce type INT64 to expected type STRING\n  Signature: LENGTH(BYTES)\n    Argument 1: Unable to coerce type INT64 to expected type BYTES"
+   }
+  }
+ },
+ {
+  "id": "188",
+  "file": "cases/188_type_wrong_argument_count_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for function SUBSTR with no arguments\n  Signature: SUBSTR(STRING, INT64, [INT64])\n    Signature requires at least 2 arguments, found 0 arguments\n  Signature: SUBSTR(BYTES, INT64, [INT64])\n    Signature requires at least 2 arguments, found 0 arguments"
+   }
+  }
+ },
+ {
+  "id": "189",
+  "file": "cases/189_type_not_on_int_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for operator NOT\n  Argument types: INT64\n  Signature: NOT (BOOL)\n    Argument 1: Unable to coerce type INT64 to expected type BOOL"
+   }
+  }
+ },
+ {
+  "id": "190",
+  "file": "cases/190_type_bool_arithmetic_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for operator +\n  Argument types: BOOL, INT64\n  Signature: INT64 + INT64\n    Argument 1: Unable to coerce type BOOL to expected type INT64\n  Signature: FLOAT64 + FLOAT64\n    Argument 1: Unable to coerce type BOOL to expected type FLOAT64\n  Signature: NUMERIC + NUMERIC\n    Argument 1: Unable to coerce type BOOL to expected type NUMERIC\n  Signature: BIGNUMERIC + BIGNUMERIC\n    Argument 1: Unable to coerce type BOOL to expected type BIGNUMERIC\n  Signature: DATE + INT64\n    Argument 1: Unable to coerce type BOOL to expected type DATE\n  Signature: INT64 + DATE\n    Argument 1: Unable to coerce type BOOL to expected type INT64\n  Signature: TIMESTAMP + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type TIMESTAMP\n  Signature: INTERVAL + TIMESTAMP\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL\n  Signature: DATE + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type DATE\n  Signature: INTERVAL + DATE\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL\n  Signature: DATETIME + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type DATETIME\n  Signature: INTERVAL + DATETIME\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL\n  Signature: INTERVAL + INTERVAL\n    Argument 1: Unable to coerce type BOOL to expected type INTERVAL"
+   }
+  }
+ },
+ {
+  "id": "191",
+  "file": "cases/191_type_date_add_wrong_type_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for function DATE_ADD for argument types: INT64, INTERVAL INT64 DATE_TIME_PART\n  Signature: DATE_ADD(DATE, INTERVAL INT64 DATE_TIME_PART)\n    Argument 1: Unable to coerce type INT64 to expected type DATE\n  Signature: DATE_ADD(DATETIME, INTERVAL INT64 DATE_TIME_PART)\n    Argument 1: Unable to coerce type INT64 to expected type DATETIME\n  Signature: DATE_ADD(TIMESTAMP, INTERVAL INT64 DATE_TIME_PART)\n    Argument 1: Unable to coerce type INT64 to expected type TIMESTAMP"
+   }
+  }
+ },
+ {
+  "id": "192",
+  "file": "cases/192_type_unnest_non_array_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Values referenced in UNNEST must be arrays. UNNEST contains expression of type STRING"
+   }
+  }
+ },
+ {
+  "id": "193",
+  "file": "cases/193_type_array_of_mixed_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Array elements of types {INT64, STRING} do not have a common supertype"
+   }
+  }
+ },
+ {
+  "id": "194",
+  "file": "cases/194_type_compare_struct_lt_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Less than is not defined for arguments of type STRUCT<w INT64, h INT64>"
+   }
+  }
+ },
+ {
+  "id": "195",
+  "file": "cases/195_type_group_by_array_error.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "tags",
+     "type": "ARRAY<STRING>",
+     "mode": "REPEATED"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "tags",
+     "type": "ARRAY<STRING>",
+     "mode": "REPEATED"
+    },
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "196",
+  "file": "cases/196_type_in_list_mismatch_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for operator IN for argument types INT64 and {STRING}"
+   }
+  }
+ },
+ {
+  "id": "197",
+  "file": "cases/197_type_between_mismatch_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "No matching signature for operator BETWEEN\n  Argument types: INT64, STRING, STRING\n  Signature: (T1) BETWEEN (T1) AND (T1)\n    Unable to find common supertype for templated argument <T1>\n      Input types for <T1>: {INT64, STRING}"
+   }
+  }
+ },
+ {
+  "id": "198",
+  "file": "cases/198_type_having_non_bool_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "HAVING clause should return type BOOL, but returns INT64"
+   }
+  }
+ },
+ {
+  "id": "199",
+  "file": "cases/199_type_limit_non_integer_error.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "LIMIT expects an integer literal or parameter"
+   }
+  }
+ },
+ {
+  "id": "200",
+  "file": "cases/200_fx_dataform_customer_revenue_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "201",
+  "file": "cases/201_fx_dataform_daily_revenue_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_date",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_count",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "202",
+  "file": "cases/202_fx_dataform_daily_revenue_mv_create.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Column name amount_cents is ambiguous"
+   }
+  }
+ },
+ {
+  "id": "203",
+  "file": "cases/203_fx_dataform_disabled_table_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "204",
+  "file": "cases/204_fx_dataform_event_type_counts_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "event_count",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "205",
+  "file": "cases/205_fx_dataform_events_incremental_ops_create.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Unrecognized name: watermark"
+   }
+  }
+ },
+ {
+  "id": "206",
+  "file": "cases/206_fx_dataform_events_insert_overwrite_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "207",
+  "file": "cases/207_fx_dataform_events_insert_overwrite_incremental.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "208",
+  "file": "cases/208_fx_dataform_events_merge_predicates_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "209",
+  "file": "cases/209_fx_dataform_events_partitioned_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "210",
+  "file": "cases/210_fx_dataform_events_partitioned_incremental.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "211",
+  "file": "cases/211_fx_dataform_events_protected_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "212",
+  "file": "cases/212_fx_dataform_events_protected_incremental.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "213",
+  "file": "cases/213_fx_dataform_js_defined_table_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "214",
+  "file": "cases/214_fx_dataform_order_ids_seen_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "215",
+  "file": "cases/215_fx_dataform_order_ids_seen_incremental.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "216",
+  "file": "cases/216_fx_dataform_orders_current_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "217",
+  "file": "cases/217_fx_dataform_orders_current_incremental.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "218",
+  "file": "cases/218_fx_dataform_orders_with_ops_create.sql",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "kind": "semantic",
+    "message": "Unrecognized name: cutoff"
+   }
+  }
+ },
+ {
+  "id": "219",
+  "file": "cases/219_fx_dataform_shipped_events_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "220",
+  "file": "cases/220_fx_dataform_shipped_events_incremental.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "221",
+  "file": "cases/221_fx_dataform_valid_orders_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "222",
+  "file": "cases/222_fx_dataform_order_events_log_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "223",
+  "file": "cases/223_fx_dataform_order_events_log_incremental.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "224",
+  "file": "cases/224_fx_dataform_stg_customers_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "225",
+  "file": "cases/225_fx_dataform_stg_orders_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_date",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "226",
+  "file": "cases/226_fx_dbt_order_events_log_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "227",
+  "file": "cases/227_fx_dbt_stg_customers_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "228",
+  "file": "cases/228_fx_dbt_stg_orders_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_date",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "229",
+  "file": "cases/229_fx_dbt_customer_revenue_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "country",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "230",
+  "file": "cases/230_fx_dbt_daily_revenue_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_date",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "revenue_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_count",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "231",
+  "file": "cases/231_fx_dbt_event_type_counts_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "event_count",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "232",
+  "file": "cases/232_fx_dbt_orders_current_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "233",
+  "file": "cases/233_fx_dbt_valid_orders_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "234",
+  "file": "cases/234_fx_dbt_order_ids_seen_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "235",
+  "file": "cases/235_fx_dbt_shipped_events_create.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "236",
+  "file": "cases/236_fx_dbt_order_events_log_incremental.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "event_type",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "237",
+  "file": "cases/237_fx_dbt_orders_current_incremental.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "amount_cents",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_cancelled",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "238",
+  "file": "cases/238_fx_dbt_order_ids_seen_incremental.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "239",
+  "file": "cases/239_fx_dbt_shipped_events_incremental.sql",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "event_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "occurred_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ }
+]

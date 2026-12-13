@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS `flowtract-fixture`.mart.run_log (event STRING, at TIMESTAMP)

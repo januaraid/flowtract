@@ -177,6 +177,22 @@ structure Incremental (α : Type) where
   検証の対象から外れることは無い。実際にいつ全件更新を行うかは運用の判断で、Flowtract は
   扱わない。例: 宣言が無ければ「許される」。 -/
   fullRefresh : FullRefresh
+  /-- The query of the explicit full refresh, where the compiled artifacts give one of its
+  own; `none`: the full refresh runs the creation query. Dataform rebuilds with the creation
+  query (`query`), so its nodes have `none`. dbt renders the model once more under the
+  full-refresh flag (`flags.FULL_REFRESH`, `should_full_refresh()`): the compile result of
+  the explicit full refresh can hold another query than the one of the first creation.
+  Like the creation query it is evaluated without the node's own table. It has no effect
+  when the project declares that the table is never rebuilt.
+
+  意味: 明示的な全件更新のときに評価するクエリ。成果物が、作成のクエリとは別に、全件更新のための
+  クエリを持つときだけ「あり」。「なし」は、全件更新が作成のクエリを評価することを表す。Dataform は
+  全件更新でも作成のクエリ（`query`）を使うので「なし」。dbt は、全件更新の指定のもとでモデルを
+  もう一度展開するので（`flags.FULL_REFRESH`）、明示的な全件更新のコンパイル結果のクエリが、初回の
+  作成のクエリと違うことがある。作成のクエリと同じく、自分のテーブルを見せない入力で評価する。
+  プロジェクトが「作り直さない」と宣言しているときは、使われない。
+  例: 作成のクエリは全期間を読み、全件更新のクエリは直近 3 年だけを読むモデル。 -/
+  refresh : Option α := none
   deriving DecidableEq
 
 /-- The resolved definition of one node: the query that creates its table and, for an
@@ -205,11 +221,24 @@ structure NodeProgram (α : Type) where
 例: `NodeProgram.table (SELECT … FROM stg.orders)`。 -/
 def NodeProgram.table {α : Type} (q : α) : NodeProgram α := ⟨q, none⟩
 
-/-- 意味: ノードの定義に含まれるクエリの一覧。作成のクエリと、あれば増分クエリ。
+/-- 意味: ノードの定義に含まれるクエリの一覧。作成のクエリと、あれば増分クエリ、あれば全件更新の
+クエリ。
 
-例: 増分更新のノードなら 2 つ、table のノードなら 1 つ。 -/
+例: 増分更新のノードなら 2 つ（全件更新のクエリを別に持てば 3 つ）、table のノードなら 1 つ。 -/
 def NodeProgram.queries {α : Type} (P : NodeProgram α) : List α :=
-  P.create :: (P.incremental.map (·.query)).toList
+  P.create :: (match P.incremental with
+    | none => []
+    | some inc => inc.query :: inc.refresh.toList)
+
+/-- The query a full refresh of the node evaluates: the full-refresh query of its own if
+the node has one, else the creation query.
+
+意味: 全件更新のときに評価するクエリ。増分実行のための宣言が全件更新のクエリを持てばそれ、
+持たなければ作成のクエリ。
+
+例: Dataform の増分テーブルでは、作成のクエリ。 -/
+def NodeProgram.refreshQuery {α : Type} (P : NodeProgram α) (inc : Incremental α) : α :=
+  inc.refresh.getD P.create
 
 /-- 意味: ノードの更新方式に意味が定められていないとき、成果物に書かれているその方式の名前。
 増分の宣言が無いノードと、方式が「追加」「キーによる更新と追加」のノードでは「なし」。
@@ -295,12 +324,15 @@ the project's code allows on the given state before the run.
 
 * table・view（増分の宣言が無い）: 作成のクエリの結果そのもの（全件置換）。
 * 増分更新のノードで、テーブルがまだ無い（更新前の状態が「なし」）: 作成のクエリの結果
-  そのもの（初回の作成）。作成のクエリには自分のテーブルを見せない。
+  そのもの（初回の作成）。作成のクエリには自分のテーブルを見せない。ノードが全件更新のクエリを
+  別に持ち、全件更新が許されているときは、全件更新のクエリの結果も許される（全件更新の指定を
+  付けた実行は、テーブルがまだ無くても、全件更新のクエリを評価する）。
 * 増分更新のノードで、テーブルがある: 次の実行のどちらの結果も許される。
   (1) 増分実行 — 増分クエリを、更新前の状態を含む入力で評価し、その結果を更新方式に従って
-  更新前の状態に適用したもの。(2) 全件更新 — 作成のクエリを、自分のテーブルを見せない入力で
-  評価した結果そのもの。ただし、プロジェクトがこのテーブルを作り直さないと宣言している
-  （`FullRefresh.never`）ときは、(1) だけである。
+  更新前の状態に適用したもの。(2) 全件更新 — 全件更新のクエリ（`NodeProgram.refreshQuery`:
+  ノードが全件更新のクエリを別に持てばそれ、持たなければ作成のクエリ）を、自分のテーブルを
+  見せない入力で評価した結果そのもの。ただし、プロジェクトがこのテーブルを作り直さないと宣言
+  している（`FullRefresh.never`）ときは、(1) だけである。
 
 ある実行が全件更新かどうかは、入力に含めない。したがって、このノードについて証明された
 命題は、許される実行のどれが行われても成り立ち、実行時の指定によって、作成のクエリか
@@ -316,9 +348,11 @@ def nodeSem {α : Type} (sem : α → Semantics Database Table) (n : String) (P 
     | none => sem P.create db o
     | some inc =>
       match db n with
-      | none => sem P.create (dropTable db n) o
+      | none =>
+        sem P.create (dropTable db n) o ∨
+          (inc.fullRefresh = .allowed ∧ sem (P.refreshQuery inc) (dropTable db n) o)
       | some pre =>
-        (inc.fullRefresh = .allowed ∧ sem P.create (dropTable db n) o) ∨
+        (inc.fullRefresh = .allowed ∧ sem (P.refreshQuery inc) (dropTable db n) o) ∨
           UpdateRun (sem inc.query db) inc.method pre o
 
 /-- A full-refresh node means its query. -/
@@ -334,9 +368,31 @@ theorem withPre_self (db : Database) (n : String) : withPre db n (db n) = db := 
   funext x
   by_cases hx : x = n <;> simp [withPre, hx]
 
-/-- **増分更新のノードの初回の作成（テーブルがまだ無い）では、最終状態は作成のクエリの結果
-そのものである。** 作成のクエリは、自分のテーブルを「存在しない」とした入力で評価される。
-全件更新を許すかどうかの宣言には依らない。
+/-- **テーブルがまだ無い増分更新のノードで許される結果は、作成のクエリの結果と、全件更新が
+許されているなら全件更新のクエリの結果の、どちらかであり、それに限る。** どちらのクエリも、自分の
+テーブルを「存在しない」とした入力で評価される。全件更新の指定を付けた実行は、テーブルがまだ
+無くても全件更新のクエリを評価するので、全件更新のクエリを別に持つノードでは、初回の作成に
+ついても、両方のクエリについて命題が成り立たなければ証明できない。
+
+変数:
+* `sem` — クエリの意味。例: GoogleSQL のクエリの意味
+* `n` — ノードの名前。例: `mart.sales`
+* `P` — ノードの解決済みの定義。例: 作成のクエリと増分クエリと全件更新のクエリを持つ定義
+* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」、全件更新は許される
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` がまだ無い入力
+* `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
+theorem nodeSem_absent {α : Type} (sem : α → Semantics Database Table) (n : String)
+    (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc) (db : Database)
+    (hc : db n = none) (o : Outcome Table) :
+    nodeSem sem n P db o ↔
+      sem P.create (dropTable db n) o ∨
+        (inc.fullRefresh = .allowed ∧ sem (P.refreshQuery inc) (dropTable db n) o) := by
+  unfold nodeSem
+  simp [hi, hc]
+
+/-- **全件更新のクエリを別に持たない増分更新のノードの初回の作成（テーブルがまだ無い）では、
+最終状態は作成のクエリの結果そのものである。** 作成のクエリは、自分のテーブルを「存在しない」と
+した入力で評価される。全件更新を許すかどうかの宣言には依らない。
 
 変数:
 * `sem` — クエリの意味。例: GoogleSQL のクエリの意味
@@ -346,18 +402,19 @@ theorem withPre_self (db : Database) (n : String) : withPre db n (db n) = db := 
 * `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` がまだ無い入力
 * `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
 theorem nodeSem_creation {α : Type} (sem : α → Semantics Database Table) (n : String)
-    (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc) (db : Database)
+    (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc)
+    (hr : inc.refresh = none) (db : Database)
     (hc : db n = none) (o : Outcome Table) :
     nodeSem sem n P db o ↔ sem P.create (dropTable db n) o := by
   unfold nodeSem
-  simp [hi, hc]
+  simp [hi, hc, NodeProgram.refreshQuery, hr]
 
 /-- **テーブルが既にある増分更新のノードで許される結果は、増分実行の結果と、全件更新が
 許されているなら全件更新の結果の、どちらかであり、それに限る。** 増分実行の結果は、増分
 クエリ（更新前の状態を含む入力で評価する）の結果を、更新方式に従って更新前の状態に適用した
-もの。全件更新の結果は、作成のクエリ（自分のテーブルを「存在しない」とした入力で評価する）の
-結果そのもの。ある実行がどちらであるかは入力に無いので、このノードについての命題は、両方に
-ついて成り立たなければ証明できない。
+もの。全件更新の結果は、全件更新のクエリ（ノードが別に持てばそれ、持たなければ作成のクエリ。
+自分のテーブルを「存在しない」とした入力で評価する）の結果そのもの。ある実行がどちらであるかは
+入力に無いので、このノードについての命題は、両方について成り立たなければ証明できない。
 
 変数:
 * `sem` — クエリの意味。例: GoogleSQL のクエリの意味
@@ -371,7 +428,7 @@ theorem nodeSem_existing {α : Type} (sem : α → Semantics Database Table) (n 
     (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc) (db : Database)
     (pre : Table) (hn : db n = some pre) (o : Outcome Table) :
     nodeSem sem n P db o ↔
-      (inc.fullRefresh = .allowed ∧ sem P.create (dropTable db n) o) ∨
+      (inc.fullRefresh = .allowed ∧ sem (P.refreshQuery inc) (dropTable db n) o) ∨
         UpdateRun (sem inc.query db) inc.method pre o := by
   unfold nodeSem
   simp [hi, hn]
@@ -396,8 +453,9 @@ theorem nodeSem_incremental {α : Type} (sem : α → Semantics Database Table) 
   rw [nodeSem_existing sem n P inc hi db pre hn]
   simp [hf]
 
-/-- **全件更新の結果は、同じ入力から自分のテーブルを取り除いた入力での、初回の作成の結果で
-ある。** 全件更新が許されている増分更新のノードでは、入力のデータベースからこのノードの
+/-- **全件更新のクエリを別に持たないノードでは、全件更新の結果は、同じ入力から自分のテーブルを
+取り除いた入力での、初回の作成の結果である。** 全件更新が許されていて、全件更新が作成のクエリを
+評価する（`refresh` が「なし」）増分更新のノードでは、入力のデータベースからこのノードの
 テーブルを「存在しない」にしたものに対して許される結果（初回の作成の結果）は、どれも、もとの
 入力のデータベース（テーブルがあってもよい）に対しても許される結果である。
 
@@ -417,17 +475,28 @@ theorem nodeSem_incremental {α : Type} (sem : α → Semantics Database Table) 
 * `o` — このノードのテーブルについての結果。例: 作成のクエリの結果の 3 行での成功 -/
 theorem fullRefresh_is_creation {α : Type} (sem : α → Semantics Database Table) (n : String)
     (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc)
-    (hf : inc.fullRefresh = .allowed) (db : Database) (o : Outcome Table)
+    (hf : inc.fullRefresh = .allowed) (hr : inc.refresh = none) (db : Database)
+    (o : Outcome Table)
     (h : nodeSem sem n P (dropTable db n) o) : nodeSem sem n P db o := by
   have hd : dropTable (dropTable db n) n = dropTable db n := dropTable_withPre db n none
-  rw [nodeSem_creation sem n P inc hi _ (by simp [dropTable, withPre]), hd] at h
+  rw [nodeSem_creation sem n P inc hi hr _ (by simp [dropTable, withPre]), hd] at h
   cases hn : db n with
-  | none => exact (nodeSem_creation sem n P inc hi db hn o).2 h
-  | some pre => exact (nodeSem_existing sem n P inc hi db pre hn o).2 (Or.inl ⟨hf, h⟩)
+  | none => exact (nodeSem_creation sem n P inc hi hr db hn o).2 h
+  | some pre =>
+    exact (nodeSem_existing sem n P inc hi db pre hn o).2
+      (Or.inl ⟨hf, by simpa [NodeProgram.refreshQuery, hr] using h⟩)
 
-/-- **テーブルが既にある増分更新のノードで許される結果は、全件更新が許されているなら、
-テーブルを取り除いた入力での初回の作成の結果か、増分実行の結果であり、それに限る。**
-全件更新の結果と、同じほかの入力での初回の作成の結果は、同じものである。
+/-- **全件更新のクエリを別に持たない増分更新のノードで、テーブルが既にあるときに許される結果は、
+全件更新が許されているなら、テーブルを取り除いた入力での初回の作成の結果か、増分実行の結果で
+あり、それに限る。** 全件更新の結果と、同じほかの入力での初回の作成の結果は、同じものである。
+全件更新のクエリを別に持つノードでは、この言い換えは成り立たず、全件更新のクエリについての証明が
+別に要る（`nodeSem_existing`）。
+
+これは定義の 1 行の言い換えではない: 定義は、テーブルがある入力での全件更新を「テーブルを見せない
+入力で作成のクエリを評価する」と書いているだけで、それが「テーブルを取り除いた別の入力に対する、
+このノードの意味（初回の作成）」と同じものであることは、2 つの入力でのノードの意味を関係づける
+主張である（テーブルを取り除く操作を 2 度行っても同じであることを使う）。したがって、初回の作成の
+経路について証明したことは、全件更新の経路についての証明になる。
 
 変数:
 * `sem` — クエリの意味。例: GoogleSQL のクエリの意味
@@ -439,14 +508,50 @@ theorem fullRefresh_is_creation {α : Type} (sem : α → Semantics Database Tab
 * `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
 theorem nodeSem_allowed_iff {α : Type} (sem : α → Semantics Database Table) (n : String)
     (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc)
-    (hf : inc.fullRefresh = .allowed) (db : Database) (pre : Table) (hn : db n = some pre)
-    (o : Outcome Table) :
+    (hf : inc.fullRefresh = .allowed) (hr : inc.refresh = none) (db : Database) (pre : Table)
+    (hn : db n = some pre) (o : Outcome Table) :
     nodeSem sem n P db o ↔
       nodeSem sem n P (dropTable db n) o ∨ UpdateRun (sem inc.query db) inc.method pre o := by
   have hd : dropTable (dropTable db n) n = dropTable db n := dropTable_withPre db n none
   rw [nodeSem_existing sem n P inc hi db pre hn,
-    nodeSem_creation sem n P inc hi (dropTable db n) (by simp [dropTable, withPre]), hd]
-  simp [hf]
+    nodeSem_creation sem n P inc hi hr (dropTable db n) (by simp [dropTable, withPre]), hd]
+  simp [hf, NodeProgram.refreshQuery, hr]
+
+/-- **A full-refresh query with the same meaning as the creation query needs no proof of
+its own.** If the query of the explicit full refresh means the same as the creation query
+— in particular if it is the same query — the node means the same as the node without a
+full-refresh query of its own: what is proved for the one holds for the other.
+
+**全件更新のクエリの意味が作成のクエリの意味と同じなら（とくに、同じクエリなら）、そのノードの
+意味は、全件更新のクエリを別に持たないノードの意味と同じである。** したがって、初回の作成と
+全件更新のクエリが同じノードでは、全件更新のための証明を別に書く必要が無い: 全件更新のクエリを
+別に持たないノードについての証明が、そのまま使える。クエリが違い、意味が同じであることも示せ
+ないときは、全件更新のクエリについての証明が別に要る。
+
+これは定義の 1 行の言い換えではない: 2 つの別々のノードの定義（全件更新のクエリを別に持つものと、
+持たないもの）の意味が、どの入力・どの結果についても同じであることを、クエリの**意味**が等しいと
+いう仮定（クエリの文面が同じであることより弱い）のもとで述べている。仮定は、定義の枝を選ぶのでは
+なく、全件更新の経路の意味を作成の経路の意味に書き換えるために使う。「全件更新のクエリと、意味に
+影響する設定が同じなら、証明を二重に書かせない」という条件を担うのは、この定理である。
+
+変数:
+* `sem` — クエリの意味。例: GoogleSQL のクエリの意味
+* `n` — ノードの名前。例: `mart.sales`
+* `P` — ノードの解決済みの定義。例: 作成のクエリと増分クエリと全件更新のクエリを持つ `mart.sales` の定義
+* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」、全件更新は許される
+* `q` — 全件更新のクエリ。例: 作成のクエリと同じ `SELECT … FROM stg.orders`
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に 2 行ある入力
+* `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
+theorem nodeSem_refresh_same {α : Type} (sem : α → Semantics Database Table) (n : String)
+    (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc) (q : α)
+    (hr : inc.refresh = some q) (hq : sem q = sem P.create) (db : Database) (o : Outcome Table) :
+    nodeSem sem n P db o ↔
+      nodeSem sem n { P with incremental := some { inc with refresh := none } } db o := by
+  unfold nodeSem
+  simp only [hi]
+  cases db n with
+  | none => simp [NodeProgram.refreshQuery, hr, hq]
+  | some pre => simp [NodeProgram.refreshQuery, hr, hq]
 
 theorem UpdateRun.imp {r₁ r₂ : Outcome Table → Prop} (h : ∀ o, r₁ o → r₂ o) {m : UpdateMethod}
     {pre : Table} {o : Outcome Table} (hr : UpdateRun r₁ m pre o) : UpdateRun r₂ m pre o := by
@@ -469,7 +574,7 @@ theorem nodeSem_mono {α : Type} {s₁ s₂ : α → Semantics Database Table}
     cases hn : db n with
     | none =>
       rw [hn] at hr
-      exact h _ _ _ hr
+      exact hr.imp (h _ _ _) (fun hc => ⟨hc.1, h _ _ _ hc.2⟩)
     | some pre =>
       rw [hn] at hr
       exact hr.imp (fun hc => ⟨hc.1, h _ _ _ hc.2⟩) (fun hu => hu.imp (h _ _))
@@ -911,7 +1016,10 @@ theorem dagSem_target_prestate {α : Type} (sem : String → α → Semantics Da
 できなければ「なし」。更新方式と、全件更新を許すかどうかの宣言は変えない。 -/
 def Incremental.mapM {α β : Type} (f : α → Option β) (i : Incremental α) :
     Option (Incremental β) :=
-  (f i.query).map fun q => ⟨q, i.method, i.fullRefresh⟩
+  match f i.query, i.refresh with
+  | some q, none => some ⟨q, i.method, i.fullRefresh, none⟩
+  | some q, some r => (f r).map fun r' => ⟨q, i.method, i.fullRefresh, some r'⟩
+  | none, _ => none
 
 /-- 意味: クエリを変換する関数 `f` を、ノードの定義のすべてのクエリ（作成のクエリと、あれば
 増分クエリ）に当てはめる。一つでも変換できなければ「なし」。更新方式などは変えない。 -/
@@ -927,7 +1035,9 @@ theorem NodeProgram.mapM_some {α β : Type} {f : α → Option β} {P : NodePro
     f P.create = some P'.create ∧
       ((P.incremental = none ∧ P'.incremental = none) ∨
         ∃ i q, P.incremental = some i ∧ f i.query = some q ∧
-          P'.incremental = some ⟨q, i.method, i.fullRefresh⟩) := by
+          ((i.refresh = none ∧ P'.incremental = some ⟨q, i.method, i.fullRefresh, none⟩) ∨
+            ∃ r r', i.refresh = some r ∧ f r = some r' ∧
+              P'.incremental = some ⟨q, i.method, i.fullRefresh, some r'⟩)) := by
   unfold NodeProgram.mapM at h
   cases hc : f P.create with
   | none => simp [hc] at h
@@ -938,13 +1048,22 @@ theorem NodeProgram.mapM_some {α β : Type} {f : α → Option β} {P : NodePro
       subst h
       exact ⟨rfl, Or.inl ⟨rfl, rfl⟩⟩
     | some i =>
-      simp only [hc, hi, Incremental.mapM, Option.map_map] at h
+      simp only [hc, hi, Incremental.mapM] at h
       cases hq : f i.query with
       | none => simp [hq] at h
       | some q =>
-        simp only [hq, Option.map_some, Function.comp_apply, Option.some.injEq] at h
-        subst h
-        exact ⟨rfl, Or.inr ⟨i, q, rfl, hq, rfl⟩⟩
+        cases hr : i.refresh with
+        | none =>
+          simp only [hq, hr, Option.map_some, Option.some.injEq] at h
+          subst h
+          exact ⟨rfl, Or.inr ⟨i, q, rfl, hq, Or.inl ⟨hr, rfl⟩⟩⟩
+        | some r =>
+          cases hr' : f r with
+          | none => simp [hq, hr, hr'] at h
+          | some r' =>
+            simp only [hq, hr, hr', Option.map_some, Option.some.injEq] at h
+            subst h
+            exact ⟨rfl, Or.inr ⟨i, q, rfl, hq, Or.inr ⟨r, r', hr, hr', rfl⟩⟩⟩
 
 /-- If a program is mapped, every one of its queries is. -/
 theorem NodeProgram.mapM_queries {α β : Type} {f : α → Option β} {P : NodeProgram α}
@@ -954,10 +1073,15 @@ theorem NodeProgram.mapM_queries {α β : Type} {f : α → Option β} {P : Node
   simp only [NodeProgram.queries, List.mem_cons] at hq
   rcases hq with rfl | hq
   · exact ⟨_, hc⟩
-  · rcases hi with ⟨hn, _⟩ | ⟨i, p, hi, hp, _⟩
+  · rcases hi with ⟨hn, _⟩ | ⟨i, p, hi, hp, hrest⟩
     · simp [hn] at hq
-    · simp only [hi, Option.map_some, Option.toList_some, List.mem_singleton] at hq
-      exact ⟨p, hq ▸ hp⟩
+    · simp only [hi, List.mem_cons] at hq
+      rcases hq with rfl | hq
+      · exact ⟨p, hp⟩
+      · rcases hrest with ⟨hr, _⟩ | ⟨r, r', hr, hr', _⟩
+        · simp [hr] at hq
+        · simp only [hr, Option.toList_some, List.mem_singleton] at hq
+          exact ⟨r', hq ▸ hr'⟩
 
 /-- If a program is not mapped, one of its queries is not. -/
 theorem NodeProgram.mapM_none {α β : Type} {f : α → Option β} {P : NodeProgram α}
@@ -969,13 +1093,22 @@ theorem NodeProgram.mapM_none {α β : Type} {f : α → Option β} {P : NodePro
     cases hi : P.incremental with
     | none => simp [hc, hi] at h
     | some i =>
-      simp only [hc, hi, Incremental.mapM, Option.map_eq_none_iff] at h
-      exact ⟨i.query, by simp [NodeProgram.queries, hi], h⟩
+      simp only [hc, hi, Option.map_eq_none_iff] at h
+      unfold Incremental.mapM at h
+      cases hq : f i.query with
+      | none => exact ⟨i.query, by simp [NodeProgram.queries, hi], hq⟩
+      | some q =>
+        cases hr : i.refresh with
+        | none => simp [hq, hr] at h
+        | some r =>
+          simp only [hq, hr, Option.map_eq_none_iff] at h
+          exact ⟨r, by simp [NodeProgram.queries, hi, hr], h⟩
 
 /-- Mapping the queries of a node by a meaning-preserving translation preserves the
 meaning of the node, whatever its update method and whether or not a full refresh is
-allowed: the creation query and the incremental query are both translated, and the
-permitted runs are the same before and after. -/
+allowed: the creation query, the incremental query and the full-refresh query (where the
+node has one of its own) are all translated, and the permitted runs are the same before
+and after. -/
 theorem nodeSem_mapM {α β : Type} {s₁ : α → Semantics Database Table}
     {s₂ : β → Semantics Database Table} {f : α → Option β}
     (hf : ∀ a b, f a = some b → ∀ db o, s₁ a db o ↔ s₂ b db o) (n : String)
@@ -984,16 +1117,30 @@ theorem nodeSem_mapM {α β : Type} {s₁ : α → Semantics Database Table}
   obtain ⟨hc, hi⟩ := NodeProgram.mapM_some h
   have hcs := hf _ _ hc
   unfold nodeSem
-  rcases hi with ⟨h1, h2⟩ | ⟨i, q, h1, hq, h2⟩
+  rcases hi with ⟨h1, h2⟩ | ⟨i, q, h1, hq, hrest⟩
   · rw [h1, h2]
     exact hcs db o
-  · rw [h1, h2]
-    have hqs := hf _ _ hq
-    cases db n with
-    | none => exact hcs _ o
-    | some pre =>
-      exact or_congr (and_congr_right fun _ => hcs _ o)
-        ⟨fun hr => hr.imp fun o' => (hqs db o').1, fun hr => hr.imp fun o' => (hqs db o').2⟩
+  · have hqs := hf _ _ hq
+    have hupd : ∀ pre, UpdateRun (s₁ i.query db) i.method pre o ↔
+        UpdateRun (s₂ q db) i.method pre o := fun pre =>
+      ⟨fun hr => hr.imp fun o' => (hqs db o').1, fun hr => hr.imp fun o' => (hqs db o').2⟩
+    rcases hrest with ⟨hr, h2⟩ | ⟨r, r', hr, hr', h2⟩
+    · rw [h1, h2]
+      cases db n with
+      | none =>
+        simp only [NodeProgram.refreshQuery, hr, Option.getD_none]
+        exact or_congr (hcs _ o) (and_congr_right fun _ => hcs _ o)
+      | some pre =>
+        simp only [NodeProgram.refreshQuery, hr, Option.getD_none]
+        exact or_congr (and_congr_right fun _ => hcs _ o) (hupd pre)
+    · rw [h1, h2]
+      cases db n with
+      | none =>
+        simp only [NodeProgram.refreshQuery, hr, Option.getD_some]
+        exact or_congr (hcs _ o) (and_congr_right fun _ => hf _ _ hr' _ o)
+      | some pre =>
+        simp only [NodeProgram.refreshQuery, hr, Option.getD_some]
+        exact or_congr (and_congr_right fun _ => hf _ _ hr' _ o) (hupd pre)
 
 /-- 意味: ノードの定義を、SQL のクエリから検証用の中間表現（実行計画）へ変換する。作成の
 クエリと増分クエリのどちらかが変換できなければ「なし」。 -/
@@ -1225,7 +1372,7 @@ theorem invariant_after_runs (sem : Semantics Database Table) (target : String)
 1 行を足す。 -/
 def appendOnly (target : String) (created added : Table) : Semantics Database Table :=
   nodeSem (fun (t : Table) _ o => o = .success t) target
-    ⟨created, some ⟨added, .append, .never⟩⟩
+    ⟨created, some ⟨added, .append, .never, none⟩⟩
 
 /-- **保存の証明だけでは、実行の後に性質が成り立つとは言えない。** 性質「テーブルが空である」は、
 何も足さない「追加」の実行で保存される（更新前に空なら、更新後も空）。しかし、作成の実行が
@@ -1240,7 +1387,7 @@ theorem preservation_alone_insufficient :
   refine ⟨appendOnly "t" [[none]] [], "t", fun t => t = [], ?_, [fun _ => none], some [[none]],
     [[none]], ?_, rfl, by simp⟩
   · rintro db t ⟨-, pre, hpre, rfl⟩ hrun
-    have hrun' := (nodeSem_incremental _ "t" _ ⟨[], .append, .never⟩ rfl db [] hpre rfl _).1 hrun
+    have hrun' := (nodeSem_incremental _ "t" _ ⟨[], .append, .never, none⟩ rfl db [] hpre rfl _).1 hrun
     cases hrun' with
     | applied hq hu =>
       cases hq
@@ -1248,7 +1395,7 @@ theorem preservation_alone_insufficient :
       cases ht'
       simpa using hp.symm
   · refine .cons trivial ?_ (.nil _)
-    exact (nodeSem_creation _ "t" _ ⟨[], .append, .never⟩ rfl _ (by simp [withPre]) _).2
+    exact (nodeSem_creation _ "t" _ ⟨[], .append, .never, none⟩ rfl rfl _ (by simp [withPre]) _).2
       rfl
 
 /-- **初期状態の証明だけでは、後の実行の後にも性質が成り立つとは言えない。** 作成の実行が
@@ -1262,11 +1409,11 @@ theorem initial_alone_insufficient :
     some [[none]], [[none]], ?_, rfl, by simp⟩
   · rintro db t ⟨-, hpre⟩ hrun
     exact Outcome.success.inj
-      ((nodeSem_creation _ "t" _ ⟨[[none]], .append, .never⟩ rfl db hpre _).1 hrun)
+      ((nodeSem_creation _ "t" _ ⟨[[none]], .append, .never, none⟩ rfl rfl db hpre _).1 hrun)
   · refine .cons (t := []) trivial ?_ (.cons (t := [[none]]) trivial ?_ (.nil _))
-    · exact (nodeSem_creation _ "t" _ ⟨[[none]], .append, .never⟩ rfl _
+    · exact (nodeSem_creation _ "t" _ ⟨[[none]], .append, .never, none⟩ rfl rfl _
         (by simp [withPre]) _).2 rfl
-    · exact (nodeSem_incremental _ "t" _ ⟨[[none]], .append, .never⟩ rfl _ [] (by simp [withPre])
+    · exact (nodeSem_incremental _ "t" _ ⟨[[none]], .append, .never, none⟩ rfl _ [] (by simp [withPre])
         rfl _).2 (.applied rfl ⟨_, rfl, List.Perm.refl _⟩)
 
 /-! ## DAG exactness -/
@@ -1474,10 +1621,21 @@ def incrementalTyped (g : Registry) (cat : Catalog) (n : String) (os : Schema)
     | .mergeByKey keys => keys.all fun k => decide (k < os.length)
     | _ => true
 
+/-- 意味: 全件更新のクエリを別に持つ増分更新のノードで、そのクエリが、作成のクエリの出力の列
+`os` に合っているかどうか。全件更新のクエリを、作成のクエリと同じカタログ（自分のテーブルを
+含まない）で型付けした出力の列が `os` と同じであること。全件更新のクエリを別に持たなければ true。
+
+例: 作成のクエリが 2 列、全件更新のクエリが 3 列を出すなら false。 -/
+def refreshTyped (g : Registry) (cat : Catalog) (os : Schema) (inc : Incremental Query) : Bool :=
+  match inc.refresh with
+  | none => true
+  | some r => typeQ g cat r == some os
+
 /-- Every node is well typed with respect to the schemas available at that point (the
 catalog, extended by the output schema of each node): the filter has type BOOL and the
 SELECT list is well typed; an incremental query is typed with the node's own table having
-the output schema of the creation query, and gives the same schema. The result is the
+the output schema of the creation query, and gives the same schema; a full-refresh query
+of its own is typed like the creation query and gives the same schema. The result is the
 catalog after the run. -/
 def typeDag (g : Registry) (cat : Catalog) : List (String × NodeProgram Query) → Option Catalog
   | [] => some cat
@@ -1486,7 +1644,8 @@ def typeDag (g : Registry) (cat : Catalog) : List (String × NodeProgram Query) 
     | some os =>
       if (match P.incremental with
           | none => true
-          | some inc => incrementalTyped g cat n os inc) then typeDag g (cat.set n os) rest
+          | some inc => incrementalTyped g cat n os inc && refreshTyped g cat os inc) then
+        typeDag g (cat.set n os) rest
       else none
     | none => none
 
@@ -1513,6 +1672,10 @@ inductive TypeFault where
   /-- 意味: 「キーによる更新と追加」のキー `key` が、テーブルの列の位置でない（列の数以上である）。
   増分クエリの出力の列は作成のクエリのものと合っている。 -/
   | keyOutOfRange (key : Nat)
+  /-- 意味: 全件更新のクエリ（ノードが別に持つもの）を、作成のクエリと同じカタログで型付けした
+  結果が、作成のクエリの出力の列と同じにならない（型が付かない場合を含む）。増分クエリとキーは
+  合っている。 -/
+  | refreshQuery
   deriving DecidableEq, Repr
 
 /-- 意味: 増分実行のための宣言 `inc` が作成のクエリの出力の列 `os` に合わない理由を求める。合って
@@ -1543,7 +1706,7 @@ def typeNode (g : Registry) (cat : Catalog) (n : String) (P : NodeProgram Query)
     | none => .ok os
     | some inc =>
       match incrementalFault g cat n os inc with
-      | none => .ok os
+      | none => if refreshTyped g cat os inc then .ok os else .error .refreshQuery
       | some f => .error f
 
 /-- 意味: 依存の順に並んだノードの一覧を、`typeDag` と同じ順・同じカタログの更新でたどり、型付けに
@@ -1598,7 +1761,8 @@ theorem incrementalFault_spec (g : Registry) (cat : Catalog) (n : String) (os : 
 
 /-- **ノードの型付けが成功するのは、`typeDag` がそのノードについて確かめる条件が成り立つとき、
 ちょうどそのときである。** すなわち、作成のクエリに型が付き、増分の宣言があればそれが作成の
-クエリの出力の列に合っている（`incrementalTyped`）とき。
+クエリの出力の列に合っていて（`incrementalTyped`）、全件更新のクエリを別に持てばそれも作成の
+クエリの出力の列に合っている（`refreshTyped`）とき。
 
 変数:
 * `g` — 関数の登録簿。例: 製品の関数レジストリ
@@ -1611,7 +1775,8 @@ theorem typeNode_ok_iff (g : Registry) (cat : Catalog) (n : String) (P : NodePro
     (os : Schema) :
     typeNode g cat n P = .ok os ↔
       typeQ g cat P.create = some os ∧
-        ∀ inc, P.incremental = some inc → incrementalTyped g cat n os inc = true := by
+        ∀ inc, P.incremental = some inc →
+          incrementalTyped g cat n os inc = true ∧ refreshTyped g cat os inc = true := by
   unfold typeNode
   cases hc : typeQ g cat P.create with
   | none => simp
@@ -1621,18 +1786,36 @@ theorem typeNode_ok_iff (g : Registry) (cat : Catalog) (n : String) (P : NodePro
     | some inc =>
       cases hf : incrementalFault g cat n os' inc with
       | none =>
-        have := (incrementalFault_spec g cat n os' inc).1.1 hf
-        simp only [hf, Except.ok.injEq, Option.some.injEq, forall_eq']
-        constructor
-        · rintro rfl
-          exact ⟨rfl, this⟩
-        · rintro ⟨rfl, _⟩
-          rfl
+        have hty := (incrementalFault_spec g cat n os' inc).1.1 hf
+        cases hr : refreshTyped g cat os' inc with
+        | true =>
+          simp only [hf, hr, ↓reduceIte, Except.ok.injEq]
+          constructor
+          · intro h
+            subst h
+            exact ⟨rfl, fun inc' hinc' => by cases hinc'; exact ⟨hty, hr⟩⟩
+          · rintro ⟨hos, _⟩
+            cases hos
+            simp
+        | false =>
+          simp only [hf, hr]
+          constructor
+          · intro h
+            simp at h
+          · rintro ⟨hos, hall⟩
+            cases hos
+            have h2 := (hall inc rfl).2
+            rw [hr] at h2
+            cases h2
       | some f =>
-        simp only [hf, reduceCtorEq, Option.some.injEq, forall_eq', false_iff, not_and]
-        rintro rfl ht
-        rw [(incrementalFault_spec g cat n os' inc).1.2 ht] at hf
-        cases hf
+        simp only [hf]
+        constructor
+        · intro h
+          simp at h
+        · rintro ⟨hos, hall⟩
+          cases hos
+          rw [(incrementalFault_spec g cat n _ inc).1.2 (hall inc rfl).1] at hf
+          cases hf
 
 /-- **型付けに失敗したノードがあるとき、そのノードは一覧のノードであり、それより前のノードは
 すべて型が付き、そのノードは、前のノードの出力の列を加えたカタログのもとで、示された理由で型が
@@ -1692,7 +1875,8 @@ theorem typeDag_none_iff_culprit (g : Registry) :
     cases ht : typeNode g cat m Q with
     | error f =>
       have hno : ∀ os, ¬ (typeQ g cat Q.create = some os ∧
-          ∀ inc, Q.incremental = some inc → incrementalTyped g cat m os inc = true) := by
+          ∀ inc, Q.incremental = some inc →
+            incrementalTyped g cat m os inc = true ∧ refreshTyped g cat os inc = true) := by
         intro os hok
         rw [(typeNode_ok_iff g cat m Q os).2 hok] at ht
         cases ht
@@ -1702,14 +1886,14 @@ theorem typeDag_none_iff_culprit (g : Registry) :
         cases hi : Q.incremental with
         | none => exact absurd ⟨hq, by simp [hi]⟩ (hno os)
         | some inc =>
-          have : incrementalTyped g cat m os inc = false := by
-            cases hb : incrementalTyped g cat m os inc with
+          have : (incrementalTyped g cat m os inc && refreshTyped g cat os inc) = false := by
+            cases hb : (incrementalTyped g cat m os inc && refreshTyped g cat os inc) with
             | false => rfl
             | true =>
               exact absurd ⟨hq, fun inc' hinc' => by
                 rw [hi] at hinc'
                 cases hinc'
-                exact hb⟩ (hno os)
+                simpa using hb⟩ (hno os)
           simp [this]
     | ok os =>
       obtain ⟨hq, hinc⟩ := (typeNode_ok_iff g cat m Q os).1 ht
@@ -1717,6 +1901,523 @@ theorem typeDag_none_iff_culprit (g : Registry) :
       cases hi : Q.incremental with
       | none => simpa [hq, hi] using ih
       | some inc => simpa [hq, hi, hinc inc hi] using ih
+
+/-! ## The expected schema of the existing table of an incremental node
+
+An incremental run starts from a table that already exists. The model types that table —
+the state before the run — with the output schema of the node's creation query
+(`typeDag`, `incrementalTyped`): the incremental query is typed with the node's own table
+at that schema and must give the same schema. This section names that schema as a thing
+of its own, so that the verification report can say **which table must have which
+schema** (`expectedTables`).
+
+* **Derived, never declared a second time.** The expected schema of an incremental node is
+  computed from the output of its creation query: the column types in order from the
+  typing of the closure, the column names from the SQL analysis (phase E2; until the query
+  model carries output column names they are "not provided", never invented), the kind of
+  relation (always a table: only incremental nodes have an expected table, and an
+  incremental node is a table), and whether a column
+  may hold NULL (every column may: the value model lets NULL have every type). Other
+  attributes of a table that change the result of an update — partitioning, clustering,
+  partition filters — are declared features without formal meaning and make the node
+  unsupported, so the expected table has none.
+* **An outside confirmation, and today report content only.** That the real table has this
+  schema is not established by Flowtract, which never reads a warehouse: it is a premise
+  about the state before the run, to be confirmed outside (adding a column to the
+  production table, back-filling it, are outside Flowtract). The report lists the expected
+  tables; nothing ever states that an actual schema was compared. **The premise is not a
+  hypothesis of any generated proof goal**: `Verification.genGoal` does not mention
+  `PreConforms`, so a proof cannot use it, and what it expresses is a premise about the
+  fidelity of the model (the formal model gives the existing table the columns of the
+  creation query) that the report names. Whether the generated goal is to get the shape
+  hypothesis is an open item for the owner.
+* **Shape only.** The premise (`PreConforms`) says that the rows of the existing table have
+  the expected column types. It says nothing about which rows there are
+  (`preConforms_shape_only`, a supporting theorem that follows almost directly from the
+  definition). A property of the rows of the state before the run is a stated assumption
+  of the specification, as before.
+* **Kept by one run, within the exact fragment.** For one node whose queries are in the
+  exact fragment and well typed, and one run: if the input of that run has the schemas of
+  the catalogue (a hypothesis) and the existing table has the expected schema, the table
+  after the run — first creation, incremental run or full refresh — has it again
+  (`exactNode_keeps_schema`). That this lifts to repeated runs and to the whole closure
+  (the outputs of upstream nodes conforming to the catalogue) is not proved; and no
+  theorem connects `expectedTables_derived` with it (it needs that the catalogue does not
+  contain the node's own table, which `expectedTables_derived` does not give). Outside
+  the exact fragment nothing of the kind is proved (a query whose ORDER BY/LIMIT
+  the model leaves open has every outcome in the model).
+* **Not available is said, not shown as empty.** If the closure is not well typed, no
+  expected table is computed: `expectedTables` answers "not available", never a partial
+  list (`expectedTables_available_iff`).
+* **Matching of columns (open, phase E2).** The statements the frameworks generate match
+  the columns of the incremental query to those of the table by name; the model appends
+  and merges rows by position. The conservative rule for now: the output columns of the
+  incremental query — and of a full-refresh query of its own — must equal the expected
+  columns in names, order and types; anything else is unsupported. Types and order are
+  checked by `incrementalTyped` / `refreshTyped`; the comparison of names can only be made
+  when the SQL is analysed and is to be built there (`Flowtract.TrustBoundary`). -/
+
+/-- 意味: 既にあるリレーションの種別。期待するスキーマを持つのは増分更新のノードだけで、その
+更新前の状態は必ずテーブルなので、値は「テーブル」だけである（報告書が種別を明示するために置く）。
+
+例: `mart.orders_current` はテーブル。 -/
+inductive RelationKind where
+  /-- 意味: テーブル。 -/
+  | table
+  deriving DecidableEq, Repr
+
+/-- 意味: 既にあるテーブルに期待する列一つ。列の名前（SQL の解析から得られるまでは「提供されて
+いない」）、型、NULL を持ちうるかどうか。
+
+例: 名前 `order_id`、型 INT64、NULL を持ちうる。 -/
+structure ExpectedColumn where
+  /-- 意味: 列の名前。SQL の解析（E2）が作成のクエリの出力の列の名前を与えるまでは「なし」
+  （提供されていない。推測で埋めない）。 -/
+  name : Option String
+  /-- 意味: 列の型。作成のクエリの出力の、その位置の列の型。 -/
+  type : SqlType
+  /-- 意味: この列が NULL を持ちうるかどうか。現在の値のモデルでは、NULL はどの型にも属するので、
+  どの列も「持ちうる」。 -/
+  nullable : Bool
+  deriving DecidableEq, Repr
+
+/-- The schema the existing table of an incremental node is expected to have.
+
+意味: 増分更新のノードの、既にあるテーブル（更新前の状態）に期待するスキーマ。どのテーブルか、
+リレーションの種別、列の並び（名前、型、NULL を持ちうるか。順序も含む）。成果物と SQL から
+導出するもので、利用者が別に宣言するものではない。実際のテーブルがこのとおりであることは、
+Flowtract は確かめない（外部で確認する事項）。
+
+例: テーブル `mart.orders_current`、種別はテーブル、列は（`order_id` INT64）、（`amount_cents`
+INT64）の順。 -/
+structure ExpectedTable where
+  /-- 意味: 期待を当てはめるテーブルの名前（増分更新のノードの名前）。 -/
+  table : String
+  /-- 意味: リレーションの種別。増分更新のノードでは、テーブル。 -/
+  kind : RelationKind
+  /-- 意味: 期待する列の並び（順序を含む）。 -/
+  columns : List ExpectedColumn
+  deriving DecidableEq, Repr
+
+/-- 意味: 期待するテーブルの、列の型の並び（形式モデルのスキーマ）。 -/
+def ExpectedTable.schema (e : ExpectedTable) : Schema := e.columns.map (·.type)
+
+/-- 意味: 増分更新のノード `n` の、既にあるテーブルに期待するスキーマを、作成のクエリの出力の列の
+型の並び `os` と、列の名前 `names`（SQL の解析から。まだ得られなければ「なし」）から作る。名前は、
+数が列の数と合うときだけ付ける。合わなければ、名前は「提供されていない」とする（別の名前を
+当てはめない）。
+
+例: `os` が（INT64、INT64）、名前が `order_id`、`amount_cents` なら、その 2 列。 -/
+def expectedTable (n : String) (names : Option (List String)) (os : Schema) : ExpectedTable :=
+  { table := n, kind := .table
+    columns :=
+      match names with
+      | some ns =>
+        if ns.length = os.length then (ns.zip os).map fun x => ⟨some x.1, x.2, true⟩
+        else os.map fun t => ⟨none, t, true⟩
+      | none => os.map fun t => ⟨none, t, true⟩ }
+
+/-- 補助定理: 期待するテーブルの列の型の並びは、作成のクエリの出力の列の型の並びそのもので
+ある（列の名前が得られているかどうかに依らない）。
+
+変数:
+* `n` — 増分更新のノードの名前。例: `mart.orders_current`
+* `names` — 作成のクエリの出力の列の名前（あれば）。例: `order_id`、`amount_cents`
+* `os` — 作成のクエリの出力の列の型の並び。例: INT64 の 2 列 -/
+theorem expectedTable_schema (n : String) (names : Option (List String)) (os : Schema) :
+    (expectedTable n names os).schema = os := by
+  unfold expectedTable ExpectedTable.schema
+  cases names with
+  | none => simp [List.map_map, Function.comp_def]
+  | some ns =>
+    by_cases h : ns.length = os.length
+    · simp only [h, ↓reduceIte, List.map_map, Function.comp_def]
+      exact List.map_snd_zip (Nat.le_of_eq h.symm)
+    · simp [h, List.map_map, Function.comp_def]
+
+/-- The expected tables of a closure: one for every incremental node, in dependency order,
+each with the output schema of its creation query. The nodes are gone through as `typeDag`
+does, with the same catalogue. If the typing of a node fails, the answer is "not
+available": no partial list is given.
+
+意味: 依存閉包の増分更新のノードそれぞれについて、既にあるテーブルに期待するスキーマの一覧
+（依存の順）。`typeDag` と同じ順・同じカタログの更新でノードをたどり、増分更新のノードごとに、
+作成のクエリの出力の列から期待するテーブルを作る。型付けに失敗するノードがあれば、答えは
+「提供できない」（`none`）であり、途中までの一覧を返すことはない（一部だけの一覧を、全部であるかの
+ように見せない）。`names` は、ノードの名前から、その作成のクエリの出力の列の名前を与える（SQL の
+解析から。得られなければ「なし」）。
+
+例: `stg.orders`（ビュー）、`mart.orders_current`（増分更新）の閉包なら、`mart.orders_current` の
+1 件。`mart.orders_current` の増分クエリの列が合わなければ「提供できない」。 -/
+def expectedTables (g : Registry) (names : String → Option (List String)) (cat : Catalog) :
+    List (String × NodeProgram Query) → Option (List ExpectedTable)
+  | [] => some []
+  | (n, P) :: rest =>
+    match typeNode g cat n P with
+    | .ok os =>
+      (expectedTables g names (cat.set n os) rest).map fun es =>
+        (if P.incremental.isSome then [expectedTable n (names n) os] else []) ++ es
+    | .error _ => none
+
+/-- 補助定理: ノード 1 つの型付けが成功するとき、`typeDag` は、そのノードの出力の列を加えた
+カタログで残りのノードを調べた結果と同じである。
+
+変数:
+* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `cat` — その時点のカタログ。例: 入力テーブルの列の型の表
+* `n` — ノードの名前。例: `stg.orders`
+* `P` — ノードの定義。例: 作成のクエリだけを持つ定義
+* `rest` — 後のノードの並び。例: `mart.orders_current`
+* `os` — そのノードの出力の列の型の並び。例: INT64 の 2 列 -/
+theorem typeDag_cons_ok (g : Registry) (cat : Catalog) (n : String) (P : NodeProgram Query)
+    (rest : List (String × NodeProgram Query)) (os : Schema) (h : typeNode g cat n P = .ok os) :
+    typeDag g cat ((n, P) :: rest) = typeDag g (cat.set n os) rest := by
+  obtain ⟨hq, hinc⟩ := (typeNode_ok_iff g cat n P os).1 h
+  conv => lhs; unfold typeDag
+  cases hi : P.incremental with
+  | none => simp [hq]
+  | some inc => simp [hq, hinc inc hi]
+
+/-- **期待するテーブルの一覧が提供されるのは、閉包の型付けが成功するとき、ちょうどそのときで
+ある。** 型の合わない閉包について、途中までの一覧が返ることは無い。
+
+変数:
+* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `names` — ノードの名前から、作成のクエリの出力の列の名前を与える対応。例: SQL の解析の結果
+* `nodes` — 依存の順に並んだノードの一覧。例: `stg.orders`、`mart.orders_current`
+* `cat` — 入力テーブルの列の型の表。例: コンパイル成果物のカタログ -/
+theorem expectedTables_available_iff (g : Registry) (names : String → Option (List String)) :
+    ∀ (nodes : List (String × NodeProgram Query)) (cat : Catalog),
+      (expectedTables g names cat nodes).isSome = (typeDag g cat nodes).isSome
+  | [], cat => by simp [expectedTables, typeDag]
+  | (n, P) :: rest, cat => by
+    unfold expectedTables
+    cases ht : typeNode g cat n P with
+    | ok os =>
+      rw [typeDag_cons_ok g cat n P rest os ht]
+      simpa using expectedTables_available_iff g names rest (cat.set n os)
+    | error f =>
+      have hne : ∀ os, typeNode g cat n P ≠ .ok os := by simp [ht]
+      cases hd : typeDag g cat ((n, P) :: rest) with
+      | none => rfl
+      | some c =>
+        exfalso
+        unfold typeDag at hd
+        cases hq : typeQ g cat P.create with
+        | none => simp [hq] at hd
+        | some os =>
+          refine hne os ((typeNode_ok_iff g cat n P os).2 ⟨hq, ?_⟩)
+          intro inc hi
+          simp only [hq, hi] at hd
+          by_cases hc : incrementalTyped g cat n os inc && refreshTyped g cat os inc
+          · simpa using hc
+          · simp [hc] at hd
+
+/-- **提供された期待するテーブルの一覧に挙がるのは、閉包の増分更新のノードだけであり、その列の型の
+並びは、そのノードの作成のクエリを、その時点のカタログ（入力テーブルと、前のノードの出力の列）で
+型付けした出力の列そのものである。** 種別は必ずテーブルである。利用者が宣言した値や、要件の文から
+取った値は入らない。
+
+変数:
+* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `names` — ノードの名前から、作成のクエリの出力の列の名前を与える対応。例: SQL の解析の結果
+* `nodes` — 依存の順に並んだノードの一覧。例: `stg.orders`、`mart.orders_current`
+* `cat` — 入力テーブルの列の型の表。例: コンパイル成果物のカタログ
+* `es` — 提供された一覧。例: `mart.orders_current` の 1 件
+* `e` — 一覧に挙がった、期待するテーブル。例: `mart.orders_current` の 2 列
+* `pre` — そのノードより前のノードの並び。例: `stg.orders`
+* `P` — そのノードの定義。例: 作成のクエリと増分の宣言
+* `post` — そのノードより後のノードの並び。例: 空
+* `cat'` — 前のノードの出力の列を加えたカタログ。例: `stg.orders` の列を加えたカタログ -/
+theorem expectedTables_derived (g : Registry) (names : String → Option (List String)) :
+    ∀ (nodes : List (String × NodeProgram Query)) (cat : Catalog) (es : List ExpectedTable)
+      (e : ExpectedTable), expectedTables g names cat nodes = some es → e ∈ es →
+      ∃ pre P post cat', nodes = pre ++ (e.table, P) :: post ∧ P.incremental.isSome = true ∧
+        e.kind = .table ∧ typeDag g cat pre = some cat' ∧
+        typeNode g cat' e.table P = .ok e.schema ∧ typeQ g cat' P.create = some e.schema
+  | [], cat, es, e, hes, h => by
+    simp only [expectedTables, Option.some.injEq] at hes
+    subst hes
+    cases h
+  | (n, P) :: rest, cat, es, e, hes, h => by
+    unfold expectedTables at hes
+    cases ht : typeNode g cat n P with
+    | error f => simp [ht] at hes
+    | ok os =>
+      simp only [ht, Option.map_eq_some_iff] at hes
+      obtain ⟨es', hes', rfl⟩ := hes
+      rcases List.mem_append.1 h with hl | hr
+      · by_cases hinc : P.incremental.isSome = true
+        · simp only [hinc, ↓reduceIte, List.mem_singleton] at hl
+          subst hl
+          refine ⟨[], P, rest, cat, rfl, hinc, rfl, rfl, ?_, ?_⟩
+          · rw [expectedTable_schema]
+            exact ht
+          · rw [expectedTable_schema]
+            exact ((typeNode_ok_iff g cat n P os).1 ht).1
+        · simp [hinc] at hl
+      · obtain ⟨pre, P', post, cat', hsplit, hinc', hkind, hpre, hnode, hq'⟩ :=
+          expectedTables_derived g names rest _ es' e hes' hr
+        refine ⟨(n, P) :: pre, P', post, cat', by rw [hsplit]; rfl, hinc', hkind, ?_, hnode, hq'⟩
+        rw [typeDag_cons_ok g cat n P pre os ht]
+        exact hpre
+
+/-- The premise about the tables that already exist: where an expected table exists in the
+input database, its rows have the expected column types. A table that does not exist
+satisfies it.
+
+意味: 既にあるテーブルについての前提。入力のデータベースで、期待するテーブルの一覧のどのテーブルに
+ついても、それが存在するなら、そのどの行も、期待する列の型の並びに合っている。テーブルが存在
+しない場合は、何も求めない。行の内容（どの行があるか、値が何か）については、型のほかには何も
+述べない。実際のテーブルがこの前提を満たすことは、Flowtract は確かめない（外部で確認する事項）。
+
+例: `mart.orders_current` に 2 行あり、どちらも（INT64、INT64）の行なら成り立つ。0 行でも、
+テーブルが無くても成り立つ。 -/
+def PreConforms (E : List ExpectedTable) (db : Database) : Prop :=
+  ∀ e ∈ E, ∀ pre, db e.table = some pre → ∀ r ∈ pre, Row.HasSchema r e.schema
+
+/-- 補助定理（定義からほぼ直接に従う）。**The premise about the existing tables constrains
+their shape only.** Whatever follows
+from it about the existing table of an incremental node holds for every table whose rows
+have the expected column types — whichever rows these are, an empty table included.
+
+**既にあるテーブルについての前提から、そのテーブルについて導けることは、期待する列の型に合う
+行からなるどのテーブルについても成り立つ。** したがって、この前提は、行の内容についての性質
+（どの行があるか、重複が無い、ある値の範囲にある、など）を、型のほかには何も与えない。そうした
+性質は、仕様に明示した前提として書かなければ使えない。これは `PreConforms` の定義（行の型だけを
+述べる）を言い換えたものに近く、要件の条件を成立させる定理としては数えない。また、`PreConforms` は、
+現在、生成される証明目標（`Verification.genGoal`）のどの仮定にも現れない。
+
+変数:
+* `E` — 期待するテーブルの一覧。例: `mart.orders_current` の 2 列
+* `db` — 前提を満たす、ある入力のデータベース。例: `mart.orders_current` に 2 行ある入力
+* `e` — 一覧の、期待するテーブルの一つ。例: `mart.orders_current`
+* `e'` — 一覧の、同じテーブルについての項目（あれば、列の型の並びが同じ）。例: 同じ項目
+* `Q` — 既にあるテーブルの内容についての任意の性質。例: 「注文 ID に重複が無い」
+* `db'` — 前提を満たす任意の入力のデータベース。例: `mart.orders_current` に 3 行ある入力
+* `t` — 期待する列の型に合う行からなる任意のテーブル。例: 同じ注文 ID の行を 2 つ持つテーブル -/
+theorem preConforms_shape_only (E : List ExpectedTable) (db : Database) (h : PreConforms E db)
+    (e : ExpectedTable) (hE : ∀ e' ∈ E, e'.table = e.table → e'.schema = e.schema)
+    (Q : Table → Prop)
+    (hQ : ∀ db', PreConforms E db' → ∀ t, db' e.table = some t → Q t)
+    (t : Table) (ht : ∀ r ∈ t, Row.HasSchema r e.schema) : Q t := by
+  refine hQ (withPre db e.table (some t)) ?_ t (by simp [withPre])
+  intro e' he' pre hpre r hr
+  by_cases hx : e'.table = e.table
+  · simp only [withPre, hx, ↓reduceIte, Option.some.injEq] at hpre
+    subst hpre
+    rw [hE e' he' hx]
+    exact ht r hr
+  · simp only [withPre, hx, ↓reduceIte] at hpre
+    exact h e' he' pre hpre r hr
+
+/-- 補助定理: 意味を定めている更新方式（追加、キーによる更新と追加）の適用が成功したとき、更新前の
+行と増分クエリの結果の行がどれもスキーマ `s` に合っていれば、更新後の行もどれも `s` に合っている
+（`nodeSem_keeps_schema` の証明に使う）。
+
+変数:
+* `m` — 更新方式。例: 追加
+* `s` — 列の型の並び。例: INT64 の 2 列
+* `pre` — 更新前の行。例: 2 行
+* `q` — 増分クエリの結果。例: 1 行
+* `t` — 更新後の行。例: 3 行
+* `name` — 意味を定めていない方式の名前（`m` はそうした方式ではない）。例: `insert_overwrite` -/
+theorem updated_keeps_schema (m : UpdateMethod) (s : Schema) (pre q t : Table)
+    (hm : ∀ name, m ≠ .other name)
+    (hpre : ∀ r ∈ pre, Row.HasSchema r s) (hq : ∀ r ∈ q, Row.HasSchema r s)
+    (h : Updated m pre q (.success t)) : ∀ r ∈ t, Row.HasSchema r s := by
+  intro r hr
+  cases m with
+  | append =>
+    obtain ⟨t', ht', hp⟩ := h
+    cases ht'
+    rcases List.mem_append.1 (hp.mem_iff.2 hr) with h1 | h1
+    · exact hpre r h1
+    · exact hq r h1
+  | mergeByKey keys =>
+    have h' : if mergeConflict keys pre q then Outcome.success t = .failure
+        else ∃ t', Outcome.success t = .success t' ∧ List.Perm (mergeRows keys pre q) t' := h
+    by_cases hc : mergeConflict keys pre q = true
+    · simp only [hc, ↓reduceIte] at h'
+      cases h'
+    · simp only [hc] at h'
+      obtain ⟨t', ht', hp⟩ := h'
+      cases ht'
+      rcases List.mem_append.1 (hp.mem_iff.2 hr) with h1 | h1
+      · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 h1
+        cases hf : q.find? (matchesKey keys a) with
+        | none => simpa using hpre a ha
+        | some b => simpa using hq b (List.mem_of_find?_eq_some hf)
+      · exact hq r (List.mem_filter.1 h1).1
+  | other name => exact absurd rfl (hm name)
+
+/-- 補助定理: ノードの実行の後のテーブルのスキーマ。ノードが**この入力で**評価するクエリ（作成の
+クエリと全件更新のクエリは、自分のテーブルを見せない入力で。増分クエリは、入力そのもので）の
+結果の行がスキーマ `s` に合い、更新方式に意味が定められていて、更新前の状態（テーブルがあれば）の
+行が `s` に合っていれば、成功した実行の後のテーブルの行は、どれも `s` に合う。クエリについての
+仮定は、この入力についてだけ置く（どの入力についても、ではない）。これを満たすことを、型付けと
+入力の適合から導くのが `exactNode_keeps_schema` である。
+
+変数:
+* `sem` — クエリの意味。例: GoogleSQL のクエリの意味
+* `n` — ノードの名前。例: `mart.orders_current`
+* `P` — ノードの解決済みの定義。例: 作成のクエリと増分クエリを持つ定義
+* `s` — 期待する列の型の並び。例: INT64 の 2 列
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.orders_current` に 2 行ある入力
+* `inc` — 増分実行のための宣言（あれば）。例: 増分クエリと方式「追加」
+* `pre` — このノードのテーブルの更新前の内容（あれば）。例: その 2 行
+* `t` — 実行後のこのノードのテーブル。例: 3 行 -/
+theorem nodeSem_keeps_schema {α : Type} (sem : α → Semantics Database Table) (n : String)
+    (P : NodeProgram α) (s : Schema) (db : Database)
+    (hcreate : ∀ t, sem P.create (if P.incremental.isSome then dropTable db n else db) (.success t) →
+      ∀ r ∈ t, Row.HasSchema r s)
+    (hrefresh : ∀ inc, P.incremental = some inc → ∀ t,
+      sem (P.refreshQuery inc) (dropTable db n) (.success t) → ∀ r ∈ t, Row.HasSchema r s)
+    (hinc : ∀ inc pre, P.incremental = some inc → db n = some pre → ∀ t,
+      sem inc.query db (.success t) → ∀ r ∈ t, Row.HasSchema r s)
+    (hm : P.methodSupported = true)
+    (hpre : ∀ pre, db n = some pre → ∀ r ∈ pre, Row.HasSchema r s)
+    (t : Table) (h : nodeSem sem n P db (.success t)) : ∀ r ∈ t, Row.HasSchema r s := by
+  unfold nodeSem at h
+  cases hi : P.incremental with
+  | none =>
+    rw [hi] at h
+    simp only [hi, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hcreate
+    exact hcreate t h
+  | some inc =>
+    rw [hi] at h
+    simp only [hi, Option.isSome_some, ↓reduceIte] at hcreate
+    cases hn : db n with
+    | none =>
+      rw [hn] at h
+      rcases h with h | ⟨-, h⟩
+      · exact hcreate t h
+      · exact hrefresh inc hi t h
+    | some pre =>
+      rw [hn] at h
+      rcases h with ⟨-, h⟩ | h
+      · exact hrefresh inc hi t h
+      · cases h with
+        | applied hrun hu =>
+          refine updated_keeps_schema inc.method s pre _ t ?_ (hpre pre hn) (hinc inc pre hi hn _ hrun) hu
+          intro name hname
+          simp [NodeProgram.methodSupported, NodeProgram.unsupportedMethod, hi, hname] at hm
+
+section
+variable (env : Env) (hg : env.reg.Consistent)
+include hg
+
+/-- 補助定理: 型の付いた、正確に扱える範囲のクエリを、カタログに適合する入力で評価して成功した
+結果の行は、型付けが与える出力の列の型の並びに合う。
+
+変数:
+* `q` — クエリ。例: `stg.orders` から 2 列を取り出すクエリ
+* `cat` — テーブルの列の型の表。例: `stg.orders` が INT64 の 2 列
+* `os` — 型付けが与える出力の列の型の並び。例: INT64 の 2 列
+* `k` — クエリが読むテーブルの列の型の並び。例: INT64 の 2 列
+* `db` — カタログに適合する入力。例: `stg.orders` に 2 行ある入力
+* `t` — クエリの結果。例: 2 行 -/
+theorem typedExact_schema (q : Query) (cat : Catalog) (os : Schema)
+    (ht : typeQ env.reg cat q = some os)
+    (hx : ∀ k, cat q.source = some k → q.ExactIn env.reg k)
+    (db : Database) (hc : Conforms cat db) (t : Table) (h : srcSem env q db (.success t)) :
+    ∀ r ∈ t, Row.HasSchema r os := by
+  unfold typeQ at ht
+  cases hk : cat q.source with
+  | none => simp [hk] at ht
+  | some k =>
+    simp only [hk] at ht
+    have hos : q.outSchema env.reg k = some os := by
+      by_cases hf : q.filter.typeOf env.reg k = some .bool
+      · simpa [hf] using ht
+      · simp [hf] at ht
+    obtain ⟨t', ht', hp⟩ := (node_char env hg q k (hx k hk) cat hk db hc _).1 h
+    cases ht'
+    intro r hr
+    exact stepExact_schema env hg q k os (hx k hk) cat hk hos db hc r (hp.mem_iff.2 hr)
+
+/-- **One run of one node keeps the expected schema**: if the input of the run has the
+schemas of the catalogue and the existing table has the expected schema, the table after
+the run — whichever run the code permits — has the expected schema again; for a well-typed
+node whose queries are in the exact fragment.
+
+**1 つのノードの 1 回の実行について: 入力のテーブルがカタログの列の型に合い、既にあるテーブルが
+期待するスキーマに合っていれば、その実行（許されるどの実行でも）の後のテーブルも、同じスキーマに
+合っている。** 対象は、型付けに成功し
+（`typeNode`。出力の列は `os`）、どのクエリも正確に扱える範囲にあり、更新方式に意味が定められて
+いるノードである。成功した実行（初回の作成、全件更新、増分実行のどれでも）の後のテーブルの行は、
+どれも `os` に合う。クエリの結果がスキーマに合うことは、仮定ではなく、型付けの健全性
+（`stepExact_schema`）から導いている。したがって、実際のテーブルが期待するスキーマに合うことの
+外部での確認が要るのは、その実行の前の状態についてである。正確に扱える範囲の外のクエリ（並び順や
+件数の制限をモデルが定めないもの）については、この性質は証明していない。
+
+この定理が述べるのは、1 つのノードの 1 回の実行である。その実行の入力がカタログに適合すること
+（`Conforms cat db`）と、カタログがこのノード自身のテーブルを含まないこと（`cat n = none`）は
+仮定であり、この定理からは出ない。実行を繰り返したとき、または依存の順に並んだ閉包の全体で
+成り立つことを述べる定理（上流のノードの出力がカタログに適合することを含む持ち上げ）は、まだ
+無い: 繰り返しについては、各回の入力が適合することを別に示したうえで、この定理を回ごとに使う
+ことになる。また、`expectedTables_derived` が与えるのは型付けの事実であって `cat n = none` では
+ないので、期待するテーブルの一覧とこの定理をつなぐ定理も、まだ無い。
+
+変数:
+* `n` — ノードの名前。例: `mart.orders_current`
+* `P` — ノードの解決済みの定義。例: 作成のクエリと増分クエリを持つ定義
+* `cat` — その時点のカタログ（入力テーブルと、前のノードの出力の列。自分のテーブルは含まない）。
+  例: `stg.orders` が INT64 の 2 列
+* `os` — 期待する列の型の並び（作成のクエリの出力の列）。例: INT64 の 2 列
+* `q` — ノードのクエリの一つ（作成のクエリか全件更新のクエリ）。例: 作成のクエリ
+* `inc` — 増分実行のための宣言（あれば）。例: 増分クエリと方式「追加」
+* `k` — クエリが読むテーブルの列の型の並び。例: INT64 の 2 列
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.orders_current` に 2 行ある入力
+* `pre` — このノードのテーブルの更新前の内容（あれば）。例: その 2 行
+* `t` — 実行後のこのノードのテーブル。例: 3 行 -/
+theorem exactNode_keeps_schema (n : String) (P : NodeProgram Query) (cat : Catalog) (os : Schema)
+    (ht : typeNode env.reg cat n P = .ok os) (hn : cat n = none)
+    (hx : ∀ q, (q = P.create ∨ ∃ inc, P.incremental = some inc ∧ q = P.refreshQuery inc) →
+      ∀ k, cat q.source = some k → q.ExactIn env.reg k)
+    (hxi : ∀ inc, P.incremental = some inc →
+      ∀ k, (cat.set n os) inc.query.source = some k → inc.query.ExactIn env.reg k)
+    (hm : P.methodSupported = true)
+    (db : Database) (hc : Conforms cat db)
+    (hpre : ∀ pre, db n = some pre → ∀ r ∈ pre, Row.HasSchema r os)
+    (t : Table) (h : nodeSem (srcSem env) n P db (.success t)) : ∀ r ∈ t, Row.HasSchema r os := by
+  obtain ⟨hq, hinc⟩ := (typeNode_ok_iff env.reg cat n P os).1 ht
+  have hdrop : Conforms cat (dropTable db n) := by
+    intro x k hk
+    have hx' : x ≠ n := fun e => by rw [e, hn] at hk; cases hk
+    simpa [dropTable, withPre, hx'] using hc x k hk
+  refine nodeSem_keeps_schema (srcSem env) n P os db ?_ ?_ ?_ hm hpre t h
+  · intro t' h'
+    by_cases hi : P.incremental.isSome = true
+    · simp only [hi, ↓reduceIte] at h'
+      exact typedExact_schema env hg P.create cat os hq (hx _ (Or.inl rfl)) _ hdrop t' h'
+    · simp only [hi] at h'
+      exact typedExact_schema env hg P.create cat os hq (hx _ (Or.inl rfl)) _ hc t' h'
+  · intro inc hi t' h'
+    have hr : typeQ env.reg cat (P.refreshQuery inc) = some os := by
+      have := (hinc inc hi).2
+      unfold refreshTyped at this
+      unfold NodeProgram.refreshQuery
+      cases hrf : inc.refresh with
+      | none => simpa [hrf] using hq
+      | some r => simpa [hrf] using this
+    exact typedExact_schema env hg _ cat os hr (hx _ (Or.inr ⟨inc, hi, rfl⟩)) _ hdrop t' h'
+  · intro inc pre hi hdb t' h'
+    have hti : typeQ env.reg (cat.set n os) inc.query = some os := by
+      have := (hinc inc hi).1
+      simp only [incrementalTyped, Bool.and_eq_true, beq_iff_eq] at this
+      exact this.1
+    have hci : Conforms (cat.set n os) db := by
+      intro x k hk
+      by_cases hx' : x = n
+      · simp only [Catalog.set, hx', ↓reduceIte, Option.some.injEq] at hk
+        subst hk
+        exact ⟨pre, by rw [hx']; exact hdb, hpre pre hdb⟩
+      · simp only [Catalog.set, hx', ↓reduceIte] at hk
+        exact hc x k hk
+    exact typedExact_schema env hg inc.query _ os hti (hxi inc hi) db hci t' h'
+
+end
 
 /-- 意味: 元のテーブル `src` の 0 番目の列だけを、すべての行について取り出すクエリ。例に使う。
 

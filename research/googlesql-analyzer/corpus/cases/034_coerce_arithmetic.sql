@@ -1,0 +1,1 @@
+SELECT quantity * unit_price AS a, quantity + 1.5 AS b, unit_price + 1.5 AS c, quantity / 2 AS d, DIV(quantity, 2) AS e, unit_price * 2 AS g, unit_price / 3 AS h FROM `flowtract-fixture.raw.order_items`

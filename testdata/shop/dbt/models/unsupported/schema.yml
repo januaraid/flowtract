@@ -22,6 +22,10 @@ models:
     description: "Unsupported: reads an ephemeral model."
   - name: events_protected
     description: "Unsupported: full_refresh false (never fully refreshed)."
+  - name: events_protected_flag_branch
+    description: "Unsupported when a full-refresh compile result is given: full_refresh false, but the body branches on flags.FULL_REFRESH (dbt renders the body with the flag even for such a model)."
+  - name: orders_flag_table
+    description: "Unsupported when a full-refresh compile result is given: a table whose query depends on flags.FULL_REFRESH."
   - name: events_always_rebuilt
     description: "Unsupported: full_refresh true (every run is a full refresh)."
   - name: orders_expression_key

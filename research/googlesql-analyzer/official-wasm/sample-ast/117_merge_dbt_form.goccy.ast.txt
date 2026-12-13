@@ -1,0 +1,54 @@
+MergeStmt
++-table_scan=
+| +-TableScan(column_list=flowtract-fixture.mart.orders_current.[order_id#1, customer_id#2, amount_cents#3, is_cancelled#4, updated_at#5], table=flowtract-fixture.mart.orders_current, column_index_list=[0, 1, 2, 3, 4], alias="DBT_INTERNAL_DEST")
++-column_access_list=READ_WRITE,WRITE,WRITE,WRITE,WRITE
++-from_scan=
+| +-ProjectScan
+|   +-column_list=flowtract-fixture.raw.orders.[order_id#6, customer_id#7, amount_cents#8, is_cancelled#9, updated_at#11]
+|   +-input_scan=
+|     +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#6, customer_id#7, amount_cents#8, is_cancelled#9, ordered_at#10, updated_at#11], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2, 3, 4, 5])
++-merge_expr=
+| +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)
+|   +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.order_id#6)
+|   +-ColumnRef(type=INT64, column=flowtract-fixture.mart.orders_current.order_id#1)
++-when_clause_list=
+  +-MergeWhen
+  | +-match_type=MATCHED
+  | +-action_type=UPDATE
+  | +-update_item_list=
+  |   +-UpdateItem
+  |   | +-target=
+  |   | | +-ColumnRef(type=INT64, column=flowtract-fixture.mart.orders_current.order_id#1)
+  |   | +-set_value=
+  |   |   +-DMLValue
+  |   |     +-value=
+  |   |       +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.order_id#6)
+  |   +-UpdateItem
+  |     +-target=
+  |     | +-ColumnRef(type=INT64, column=flowtract-fixture.mart.orders_current.amount_cents#3)
+  |     +-set_value=
+  |       +-DMLValue
+  |         +-value=
+  |           +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.amount_cents#8)
+  +-MergeWhen
+    +-match_type=NOT_MATCHED_BY_TARGET
+    +-action_type=INSERT
+    +-insert_column_list=flowtract-fixture.mart.orders_current.[order_id#1, customer_id#2, amount_cents#3, is_cancelled#4, updated_at#5]
+    +-insert_row=
+      +-InsertRow
+        +-value_list=
+          +-DMLValue
+          | +-value=
+          |   +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.order_id#6)
+          +-DMLValue
+          | +-value=
+          |   +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.customer_id#7)
+          +-DMLValue
+          | +-value=
+          |   +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.amount_cents#8)
+          +-DMLValue
+          | +-value=
+          |   +-ColumnRef(type=BOOL, column=flowtract-fixture.raw.orders.is_cancelled#9)
+          +-DMLValue
+            +-value=
+              +-ColumnRef(type=TIMESTAMP, column=flowtract-fixture.raw.orders.updated_at#11)

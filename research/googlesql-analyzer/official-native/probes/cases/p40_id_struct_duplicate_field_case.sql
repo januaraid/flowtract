@@ -1,0 +1,1 @@
+SELECT s.a AS v FROM (SELECT STRUCT(1 AS a, 2 AS A) AS s)

@@ -1,0 +1,245 @@
+{
+ "resolvedStatement": {
+  "resolvedQueryStmtNode": {
+   "outputColumnList": [
+    {
+     "name": "$col1",
+     "column": {
+      "columnId": "7",
+      "tableName": "$query",
+      "name": "$col1",
+      "type": {
+       "typeKind": "TYPE_INT64"
+      }
+     }
+    },
+    {
+     "name": "order_id",
+     "column": {
+      "columnId": "1",
+      "tableName": "flowtract-fixture.raw.orders",
+      "name": "order_id",
+      "type": {
+       "typeKind": "TYPE_INT64"
+      }
+     }
+    }
+   ],
+   "isValueTable": false,
+   "query": {
+    "resolvedProjectScanNode": {
+     "parent": {
+      "columnList": [
+       {
+        "columnId": "7",
+        "tableName": "$query",
+        "name": "$col1",
+        "type": {
+         "typeKind": "TYPE_INT64"
+        }
+       },
+       {
+        "columnId": "1",
+        "tableName": "flowtract-fixture.raw.orders",
+        "name": "order_id",
+        "type": {
+         "typeKind": "TYPE_INT64"
+        }
+       }
+      ],
+      "isOrdered": false,
+      "nodeSource": ""
+     },
+     "exprList": [
+      {
+       "column": {
+        "columnId": "7",
+        "tableName": "$query",
+        "name": "$col1",
+        "type": {
+         "typeKind": "TYPE_INT64"
+        }
+       },
+       "expr": {
+        "resolvedFunctionCallBaseNode": {
+         "resolvedFunctionCallNode": {
+          "parent": {
+           "parent": {
+            "type": {
+             "typeKind": "TYPE_INT64"
+            },
+            "typeAnnotationMap": {}
+           },
+           "function": {
+            "name": "GoogleSQL:$add"
+           },
+           "signature": {
+            "argument": [
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_INT64"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             },
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_INT64"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             }
+            ],
+            "returnType": {
+             "kind": "ARG_KIND_EXPR_FIXED",
+             "type": {
+              "typeKind": "TYPE_INT64"
+             },
+             "options": {
+              "cardinality": "REQUIRED",
+              "extraRelationInputColumnsAllowed": true
+             },
+             "numOccurrences": 1
+            },
+            "contextId": "4",
+            "options": {
+             "isDeprecated": false
+            }
+           },
+           "argumentList": [
+            {
+             "resolvedColumnRefNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_INT64"
+               },
+               "typeAnnotationMap": {}
+              },
+              "column": {
+               "columnId": "3",
+               "tableName": "flowtract-fixture.raw.orders",
+               "name": "amount_cents",
+               "type": {
+                "typeKind": "TYPE_INT64"
+               }
+              },
+              "isCorrelated": false
+             }
+            },
+            {
+             "resolvedLiteralNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_INT64"
+               },
+               "typeAnnotationMap": {}
+              },
+              "value": {
+               "type": {
+                "typeKind": "TYPE_INT64"
+               },
+               "value": {
+                "int64Value": "1"
+               }
+              },
+              "hasExplicitType": false,
+              "floatLiteralId": "0",
+              "preserveInLiteralRemover": false
+             }
+            }
+           ],
+           "errorMode": "DEFAULT_ERROR_MODE"
+          },
+          "functionCallInfo": {}
+         }
+        }
+       }
+      }
+     ],
+     "inputScan": {
+      "resolvedTableScanNode": {
+       "parent": {
+        "columnList": [
+         {
+          "columnId": "1",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "order_id",
+          "type": {
+           "typeKind": "TYPE_INT64"
+          }
+         },
+         {
+          "columnId": "2",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "customer_id",
+          "type": {
+           "typeKind": "TYPE_INT64"
+          }
+         },
+         {
+          "columnId": "3",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "amount_cents",
+          "type": {
+           "typeKind": "TYPE_INT64"
+          }
+         },
+         {
+          "columnId": "4",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "is_cancelled",
+          "type": {
+           "typeKind": "TYPE_BOOL"
+          }
+         },
+         {
+          "columnId": "5",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "ordered_at",
+          "type": {
+           "typeKind": "TYPE_TIMESTAMP"
+          }
+         },
+         {
+          "columnId": "6",
+          "tableName": "flowtract-fixture.raw.orders",
+          "name": "updated_at",
+          "type": {
+           "typeKind": "TYPE_TIMESTAMP"
+          }
+         }
+        ],
+        "isOrdered": false,
+        "nodeSource": ""
+       },
+       "table": {
+        "name": "flowtract-fixture.raw.orders",
+        "serializationId": "0",
+        "fullName": "flowtract-fixture.raw.orders"
+       },
+       "columnIndexList": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+       ],
+       "alias": "",
+       "readAsRowType": false
+      }
+     }
+    }
+   }
+  }
+ },
+ "resumeBytePosition": 70
+}

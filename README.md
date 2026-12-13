@@ -96,8 +96,10 @@ and a proof under such an assumption is not a proof about all past runs: a prope
 after repeated updates needs a proof about the initial state and a proof of preservation
 together. Properties such as idempotence or agreement with a full refresh are not
 imposed; a user states them as requirements where needed. **State of the product:**
-`flowtract read` reads both queries, the declared update method with its key and the
-full-refresh declaration from real Dataform and dbt artifacts. SQL analysis, generation
+`flowtract read` reads the creation query, the incremental query and (for dbt) the
+query rendered under an explicit full refresh, the declared update method with its key
+and the full-refresh declaration from real Dataform and dbt artifacts. A formal
+semantics of the INSERT / MERGE statements the frameworks send does not exist yet. SQL analysis, generation
 of proof goals and proof checking do not exist: Flowtract cannot verify an incremental
 update today.
 
@@ -278,15 +280,30 @@ Available now:
 - **Reading of compiled artifacts**: `flowtract read` reads the output of
   `dataform compile --json` or the `target` directories of `dbt compile` and reports
   nodes, compiled SQL, declared dependencies, the update method of incremental nodes and
-  what is outside the supported range (see
-  [Reading compiled artifacts](#reading-compiled-dataform-and-dbt-artifacts)). It is the
-  first step of the verification engine and verifies nothing by itself.
+  what is outside the supported range, with warnings and the premises to confirm outside
+  (see [Reading compiled artifacts](#reading-compiled-dataform-and-dbt-artifacts)). It is
+  the first step of the verification engine and verifies nothing by itself: exit code 0
+  of `read` means the reading succeeded, never that a verification was established.
 
 Not implemented:
 
 - The verification engine as a product: analysing and translating real SQL, generating
   goals, checking proofs and counterexamples, and reporting. Only the reading of
   Dataform/dbt artifacts exists. No pipeline can be verified today.
+- A SQL parser or analyzer: none is adopted. The selection principles and the supported
+  operating systems are the owner's decisions; an investigation with the implementer's
+  recommendation (a proposal, not a decision) is in
+  `docs/googlesql-analyzer-investigation.md`, its prototypes in
+  `research/googlesql-analyzer/` (not product code).
+- A formal semantics of DML statements (INSERT, MERGE) and proofs that they agree with
+  the update model: decided as the direction, not written.
+- Product output of the expected schema of existing tables and of the outside premises
+  of a verification: only definitions in the formal specification exist.
+- BigQuery user-defined functions: a call of a function outside the registry is
+  unsupported; nothing else is implemented.
+- Distribution for Windows, macOS and Linux (a product requirement, REQ-48): no
+  distribution form is decided. What exists was run on Windows (development) and on
+  Linux (CI, for the committed state); nothing was run on macOS.
 - Coverage of GoogleSQL beyond the small formalized fragment.
 - The command `verify` and the work interface for external AI (`describe`, `instruct`,
   `check`): specified in `formal/Flowtract/Cli.lean`, not built.
@@ -296,35 +313,33 @@ Not implemented:
 
 The specification was restructured after the owner's design decisions of 2026-12-12
 and is under semantic review. The owner's review of the requirement system and the
-basic policy is finished, and the current 31 requirements are the baseline for
+basic policy is finished, and the then 31 requirements became the baseline for
 developing the verification engine; that is a decision about the design, not an
-approval of any individual proposition or of the product. The fidelity of the
-individual propositions, the texts in the catalog and the purpose tree are not
-approved and not final. Reviews by AI reviewers independent of the implementer are
-recorded in `docs/requirement-restructuring.md`, chapter 6; such a review is neither a
-mathematical guarantee nor the owner's approval. Of the 216 conditions of the 31
-requirements, 23 have no formal proposition; when each is formalized or inspected, and
-the development plan of the verification engine, are in `docs/completion-plan.md`.
+approval of any individual proposition or of the product. On 2026-12-13 the owner
+decided further design points after reading the reports of E1 and of the
+investigation E1.5 (the sentence of responsibility, writers outside the dependency
+closure, three dbt compile results, the compiled artifact as the authoritative object
+with a planned formal semantics of DML, the expected schema of existing tables, macros
+and compile conditions, user-defined functions, versions, the principles for choosing a
+SQL parser, the supported operating systems as a product requirement). Those decisions
+are approved; what was written to reflect them (definitions, theorems, product code,
+requirement texts including the new REQ-48, design proposals) was written by AI and is
+not approved. The fidelity of the individual propositions, the texts in the catalog and
+the purpose tree are not approved and not final. Reviews by AI reviewers independent of
+the implementer are recorded in `docs/requirement-restructuring.md`, chapter 6; such a
+review is neither a mathematical guarantee nor the owner's approval, and the responses
+to the latest review round were not reviewed again. Of the 231 conditions of the 32
+requirements, 68 have no formal proposition: for 35 of them the definition itself states
+the condition (a theorem that only unfolds a definition is not counted as the
+proposition of a condition; the criterion is the implementer's and not approved), the
+others are not yet formalized, left to the inspection of the product, or left to human
+judgement. When each is formalized or inspected, and the development plan of the
+verification engine, are in `docs/completion-plan.md`.
 Of that plan two phases have been worked on: prerequisites in the formal specification
 (E0; its basic policy and work were approved by the owner on 2026-12-13, which is not an
 approval of the semantic validity of every proposition), and reading the compiled
-artifacts of Dataform and dbt (E1; not yet reviewed by the owner). SQL analysis and
-every later phase have not been started.
-
-### Modules of the specification
-
-| Module (`formal/Flowtract/…`) | Content |
-|---|---|
-| `Core/`, `Sql/`, `Pipeline`, `Dependency` | Outcomes; GoogleSQL values, source semantics, IR, lowering, typing and the function registry; the pipeline as a composition over the dependency closure of a final table, including incremental nodes whose previous table state is part of the input. |
-| `Adapter`, `Adapter/` | From the official compiled artifact of dbt or Dataform to the common graph: the reading rules of each framework (`Dataform`, `Dbt`), the classification of keys (`Policy`), the mapping of the declared update to an update method (`Update`), dependency order, target and closure, and the judgement of the operation `read` (`Read`). These definitions are run as they are by the reader (`formal/Reader`). |
-| `Identity`, `Obligation`, `Verdict` | Identities of specification and implementation, generated proof goals and their meaning, the classification of checked evidence. |
-| `Verification`, `Rejections` | Requirement verification (`verify`, `VerifyValid`) and what every sound verification rejects. |
-| `Report`, `Cli`, `Effects` | Reports and results (proved / not proved / counterexample), the command-line contract and exit codes, what an operation may do to the outside world. |
-| `Assist` | The work interface for external AI. |
-| `Term`, `Catalog`, `Extract`, `Reach`, `Table`, `ReviewModel`, `RequirementDiff` | The requirement catalog: display model, dependencies, the comparison of two sets of requirements. |
-| `Traceability`, `Purposes` | The requirements of Flowtract itself with the theorems they cite, and the purpose tree. |
-| `Examples/` | Worked examples checked by Lean, among them an end-to-end verification and incremental updates. |
-| `TrustBoundary`, `Obligations` | External obligations as explicit hypotheses; the seven obligations on the Rust shell of the product (reading the command line, exit code, self-description, resource limits, handing over the verification outcome, permitted effects and their execution). All are open: most of that shell is not built. Executable definitions of the specification are run as Lean and carry no obligation; the assembly and drawing of the catalog page have no reference definition in the specification and are checked on the implementation. |
+artifacts of Dataform and dbt (E1; its content is not approved by the owner). SQL
+analysis and every later phase have not been started.
 
 ### Commands in the command-line contract
 
@@ -379,11 +394,14 @@ flowtract read --framework dataform --dialect googlesql --engine bigquery \
   --target flowtract-fixture.mart.valid_orders
 
 # dbt: the target directory of `dbt compile` (manifest.json, run_results.json, compiled/).
-# One compile result holds one branch of an incremental model, so two are given:
-# one compiled while the tables did not exist, one compiled while they existed.
+# One compile result holds one rendering of an incremental model, so three are given:
+# one compiled without a full-refresh flag while the tables did not exist (creation),
+# one compiled without it while they existed (incremental),
+# one compiled with `dbt compile --full-refresh` (explicit full refresh).
 flowtract read --framework dbt --dialect googlesql --engine bigquery \
   --compiled testdata/shop/artifacts/real/dbt/creation \
   --compiled-incremental testdata/shop/artifacts/real/dbt/incremental \
+  --compiled-full-refresh testdata/shop/artifacts/real/dbt/full-refresh \
   --target flowtract-fixture.mart.orders_current --format json
 ```
 
@@ -391,36 +409,49 @@ What it reports: the framework and tool version found in the artifact, the files
 with their SHA-256, the sources, and for every node its full name
 (`database.schema.name`), kind, declared dependencies, compiled SQL with its hash and a
 digest of its definition; for an incremental node also the incremental query, the
-strategy and key as written, the update method they map to (append, update-and-insert
-by key columns, or "other" with the reason) and whether the project allows a full
-refresh; a dependency order; and, with `--target`, the dependency closure of that node
-over the declared dependencies with everything in it that is outside the supported
-range. `--target` takes the full node name. `--format` is `human` (default) or `json`.
+full-refresh query where there is a separate one (dbt), the strategy and key as written,
+the update method they map to (append, update-and-insert by key columns, or "other" with
+the reason) and whether the project allows a full refresh; a dependency order; and, with
+`--target`, the dependency closure of that node over the declared dependencies with
+everything in it that is outside the supported range. Every answer also carries
+`verification: none`, a list of warnings (kind, subject, what to confirm) and the list of
+premises that must be confirmed outside Flowtract; the warnings are about the whole
+artifact, not only about the closure of the target. `--target` takes the full node name.
+`--format` is `human` (default) or `json` (format name `flowtract-read-output/2`).
 
 What it does not do: it analyses no SQL (so it cannot say whether the SQL is inside the
 supported fragment, nor which tables the SQL really reads), generates no proof goal and
 verifies nothing. **A reading report is never a verification result**, and exit code 0
-of `read` means only that the artifacts were read and accepted.
+of `read` means only that the artifacts were read and accepted, never that a formal
+verification was established; the message of a delivered answer begins by saying so.
 
 Exit codes of `read`: 0 the artifacts were read and accepted (without `--target`, nodes
 outside the supported range are listed and do not change the code); 2 wrong use (for
-example `--compiled-incremental` with Dataform, whose one artifact holds both queries);
-3 unusable input (a file missing or not JSON, a compile result that reports errors, a
-tool or format version outside the range below, another warehouse than BigQuery, an
-unknown target, a missing node or query, a dependency without a node or source, a cycle,
-dbt compile results that do not belong together, the same compile result given twice,
-a dbt compile made with `--empty`, by another command, with a full-refresh flag or with
-an argument that can change the compiled SQL (the keys `defer`, `favor_state`,
-`introspect`, `sample`, `select`, `exclude`, `selector` of `args` in `run_results.json`),
-two dbt compile results whose `args` differ in `vars`, `target` or `profile`, a dbt
-manifest that lacks one of the built-in macros the update mapping relies on or has a
-macro entry whose key is not `macro.<package_name>.<name>`, a resource-limit option); 4 something outside the supported range in the artifact as a
+example `--compiled-incremental` or `--compiled-full-refresh` with Dataform, whose one
+artifact holds both queries); 3 unusable input (a file missing or not JSON, a compile
+result that reports errors, an artifact that names no tool version, a dbt manifest or
+run results of another format version than v12 / v6, dbt compile results of different
+dbt versions, another warehouse than BigQuery, an unknown target, a missing node or
+query, a dependency without a node or source, a cycle, dbt compile results that do not
+belong together or whose nodes or declared columns are in a different order, the same
+compile result given twice, a compile result in the wrong role (a full-refresh flag
+recorded in the creation or incremental result, or none recorded in the full-refresh
+result), a dbt compile made with `--empty`, by another command or with an argument that
+can change the compiled SQL (the keys `defer`, `favor_state`, `introspect`, `sample`,
+`select`, `exclude`, `selector` of `args` in `run_results.json`), dbt compile results
+whose `args` differ in `vars`, `target` or `profile`, a dbt manifest that lacks one of
+the built-in macros the update mapping relies on or has a macro entry whose key is not
+`macro.<package_name>.<name>`, a compiled path of a hook that matches no compiled file,
+a file with a repeated object key or a number whose exponent is written with five or
+more digits (a limit of the reader, not of JSON),
+a resource-limit option); 4 something outside the supported range in the artifact as a
 whole or in the closure of the target (an unknown key, a node kind other than table,
-view or incremental, a declared feature without a formal meaning such as hooks or
-partition settings, an update method other than append or merge by key columns, a dbt
-macro of the project or of a package that can replace a built-in macro, an incremental
-dbt model when no incremental compile result was given); 5 a failure of the processing
-itself (the reader cannot be started or its answer cannot be read).
+view or incremental, a Dataform table compiled at run time (JiT), a declared feature
+without a formal meaning such as hooks or partition settings, an update method other
+than append or merge by key columns, an incremental dbt model for which a needed compile
+result was not given, a dbt model whose compiled code depends on the full-refresh flag
+in a way the model cannot express); 5 a failure of the processing itself (the reader
+cannot be started or its answer cannot be read).
 
 The order of the judgement is the specification's and is the implementer's choice, not
 yet confirmed by the owner: wrong use first, then unusable artifacts, then what is
@@ -431,10 +462,15 @@ wrong. A usage error is printed in the human format even with `--format json`.
 Limits, all refused or reported, never guessed around:
 
 - **Versions.** Confirmed with real artifacts are exactly Dataform CLI and Core 3.2.1 and
-  dbt-core 1.12.8 with dbt-bigquery 1.12.5 (manifest schema v12, run-results v6). Other
-  Dataform Core 3.2.x versions and other dbt versions that write manifest v12 are read
-  and reported as "compatibility assumed, not confirmed". Everything else is refused.
-  Only the local command lines were checked, not managed Dataform or dbt Cloud.
+  dbt-core 1.12.8 with dbt-bigquery 1.12.5 (manifest schema v12, run-results v6). An
+  artifact of another version is not refused for its version number alone: it is read
+  when its structure is the known one and every key can be classified, and the answer
+  then carries the warning `version_not_confirmed` ("compatibility assumed, not
+  confirmed") and keeps the version as provenance. This is not an unconditional
+  acceptance of unknown versions: a dbt manifest that is not v12 or run results that are
+  not v6, an artifact that names no tool version, and unknown keys are refused as
+  described above. Only the local command lines were checked, not managed Dataform or
+  dbt Cloud.
 - **Update methods.** Append and merge by a list of key columns only. Partition
   replacement, `microbatch`, `delete+insert`, merge with predicates or restricted
   columns, schema-change handling, pre/post operations and hooks are outside the
@@ -443,28 +479,38 @@ Limits, all refused or reported, never guessed around:
 - **Unknown keys fail closed.** A key the reading rules do not know, or a feature key
   with a value other than "not used", puts the node (or the artifact) outside the
   supported range. The rules are strict on purpose, so ordinary projects will meet this.
-- **dbt needs both compile results to read incremental models.** Without
-  `--compiled-incremental` the artifact is still read: incremental models become nodes
-  outside the supported range (exit 4 only when one is in the closure of the target),
-  ordinary tables and views are unaffected. Compiling needs a BigQuery client object even
-  though no query is run; `testdata/shop/README.md` shows how to compile both branches
-  without credentials against a local stand-in. `--full-refresh`, `--empty` and unit-test
-  SQL are not ways to obtain a branch, and a project copy that overrides
-  `is_incremental()` is refused by the macro rule below.
-- **dbt macros that replace built-in ones.** The statements that update a table come
+- **dbt needs three compile results for an incremental model that may be fully
+  refreshed**, and two (creation, incremental) for one declared `full_refresh: false`.
+  Without the needed results the artifact is still read: such incremental models become
+  nodes outside the supported range (exit 4 only when one is in the closure of the
+  target), ordinary tables and views are unaffected. `full_refresh: true` is outside the
+  supported range. Compiling needs a BigQuery client object even though no query is run;
+  `testdata/shop/README.md` shows how to compile without credentials against a local
+  stand-in. `--empty` and unit-test SQL are not ways to obtain a rendering. Three compile
+  results never cover every branch a Jinja template can take: only the given artifacts
+  are what a later proof would be about.
+- **SQL that depends on the full-refresh flag.** dbt passes the flag to the body of every
+  model, not only of incremental ones. When the full-refresh result is given, a table or
+  view whose code changes with the flag, and a never-rebuilt model whose code under the
+  flag equals neither of its two other renderings, are nodes outside the supported
+  range; a never-rebuilt model whose code under the flag equals one of them is read with
+  the warning `flag_dependence_one_rendering`. When no full-refresh result is given,
+  nothing can be compared and tables, views and never-rebuilt models carry the warning
+  `flag_dependence_not_checked`. These rules are the implementer's judgement.
+- **dbt macros that may replace built-in ones.** The statements that update a table come
   from dbt's macros, not from the compiled SQL. A macro outside the packages `dbt` and
   `dbt_bigquery` whose name (without a leading `default__` / `bigquery__`) equals that of
-  a built-in macro, or whose name starts with `materialization_`, puts the whole artifact
-  outside the supported range (4). `generate_schema_name`, `generate_alias_name` and
-  `generate_database_name` are excepted. This rule is the implementer's judgement from
-  names and was not tried against a real dbt run; the project's `dispatch` configuration
-  is not in the manifest. A consequence, not confirmed with a real package: a project
-  that merely installs a package defining macros with built-in names is expected to be
-  refused as a whole, even if it never uses them (an open question for the owner).
+  a built-in macro, or whose name starts with `materialization_`, no longer refuses the
+  artifact: it is reported as the warning `macro_may_replace_builtin` with the macro's
+  identity, and that the update statements are the standard ones becomes a premise to
+  confirm outside (`generate_schema_name`, `generate_alias_name` and
+  `generate_database_name` are excepted). Macro bodies are not read: a warning does not
+  show that a statement was changed, and its absence does not show that none was. The
+  project's `dispatch` configuration is not in the manifest.
 - **Identical branches.** When an incremental dbt model in the closure of the target has
-  the same compiled code in both compile results, the report says so in its message and
-  in `target.sameBranches`; the exit code stays 0 (whether it should be 4 is an open
-  question for the owner).
+  the same compiled code in the creation and the incremental compile result, the report
+  says so in its message and in `target.sameBranches`; this is allowed and the exit code
+  stays 0.
 
 Trust boundary of reading. The reading rules, the mapping of the update method and the
 whole judgement are definitions of the formal specification
@@ -479,20 +525,28 @@ apply:
 - the tables of keys (which key has no effect), written from the artifacts of the
   confirmed versions;
 - for dbt: which compile result is of the creation state and which of the incremental
-  state is your statement; a swapped pair cannot be detected. The version and behaviour
+  state is your statement; a swapped pair cannot be detected (the full-refresh result is
+  told apart by the recorded flag). The state of the warehouse at each compile is not
+  recorded. That `dbt compile --full-refresh` renders the SQL a run with that flag uses
+  was observed on a real warehouse a finite number of times
+  (`research/execution-sql/dbt/evidence/full-refresh-real/`), not proved. The version and behaviour
   flags of dbt-bigquery, the profile, environment variables and the results of macros
   that query the warehouse are not in the artifacts;
 - declared dependencies are what the artifact lists; dbt computes them with the creation
   branch, so a source used only in the incremental branch is missing. This is reported,
   not repaired;
 - actions outside the dependency closure of the target that may write its tables
-  (Dataform operations, dbt hooks) are not analysed; with `--target` the report lists
-  the nodes outside the closure that are not supported nodes, in its message and in
-  `target.notAnalysed`, and the code stays 0. No real dbt artifact with `on-run-start` /
-  `on-run-end` hooks was examined, and statements a model runs through `run_query` or
-  `statement` calls appear in no list;
-- SQL that dbt renders only under a full-refresh flag is not read: a full refresh is
-  modelled as running the creation query.
+  (Dataform operations, dbt hooks) are not analysed and do not refuse the target: that
+  nothing outside the closure interferes is a premise to confirm outside. With `--target`
+  the report lists the nodes outside the closure that are not supported nodes, in its
+  message and in `target.notAnalysed`, and the code stays 0. Statements a model runs
+  through `run_query` or `statement` calls, and `dbt run-operation`, appear in no list;
+- that the statements which create and update a table are the framework's standard ones
+  (macro bodies are not read), and that the existing table of an incremental node has
+  the expected schema (nothing reads a real warehouse);
+- the order of object members is transported as written (hand-over format
+  `flowtract-read-input/2`); that transport is checked by `scripts/check_read.py`, not
+  proved.
 
 `testdata/shop` holds the fictional projects used for this (the same invented shop as a
 Dataform and as a dbt project, no real data), the artifacts the official command lines

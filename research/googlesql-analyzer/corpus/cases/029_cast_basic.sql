@@ -1,0 +1,1 @@
+SELECT CAST(amount_cents AS STRING) AS s, CAST('12' AS INT64) AS i, CAST(amount_cents AS NUMERIC) AS n, CAST(amount_cents AS FLOAT64) AS f, CAST(1.5 AS INT64) AS r, CAST(2.5 AS INT64) AS r2, CAST(-2.5 AS INT64) AS r3 FROM `flowtract-fixture.raw.orders`

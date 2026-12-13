@@ -1,0 +1,1 @@
+SELECT `金額` AS v FROM (SELECT 1 AS `金額`)

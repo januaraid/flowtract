@@ -13,6 +13,13 @@ test-paths: ["tests"]
 flags:
   send_anonymous_usage_stats: false
 
+# Hooks of the whole run. Their statements are in no model's dependencies; a reader
+# lists them and does not analyse them.
+on-run-start:
+  - "CREATE TABLE IF NOT EXISTS `flowtract-fixture`.mart.run_log (event STRING, at TIMESTAMP)"
+on-run-end:
+  - "INSERT INTO `flowtract-fixture`.mart.run_log (event, at) VALUES ('run finished', CURRENT_TIMESTAMP())"
+
 models:
   shop:
     staging:

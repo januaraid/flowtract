@@ -1,0 +1,1 @@
+SELECT [1, NULL, 2.5] AS a, [STRUCT(1 AS x), STRUCT(2.5 AS x)] AS b, IF(TRUE, [1], []) AS c, COALESCE(NULL, 1, 2.5) AS d

@@ -1,0 +1,92 @@
+{
+ "label": "own12_probes 2026.12.2 own module: bridge_native (A) vs module under wasmtime (B)",
+ "summary": {
+  "requests": 148,
+  "both_proto_identical": 98,
+  "both_proto_different": 2,
+  "both_error_identical": 39,
+  "both_error_different": 0,
+  "verdict_different": 9
+ },
+ "differences": [
+  {
+   "case": "p02_tz_literal_named_tokyo",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "p04_tz_literal_named_dst",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "p08_tz_cast_string_named",
+   "kind": "proto",
+   "a_bytes": 130,
+   "b_bytes": 173,
+   "a_sha256": "8798ec7b83a6edcee141a6f0c1e7645a84741e57b873a0403b20b1b16772fc9c",
+   "b_sha256": "651bbe21931ed117bbe2661787cb2af3326e3d355151da96f2253707b6e5fb62"
+  },
+  {
+   "case": "p145_c_left_deep_sum",
+   "a": "proto",
+   "b": "missing",
+   "a_error": null,
+   "b_error": null
+  },
+  {
+   "case": "p83_tz_safe_cast_string_named",
+   "kind": "proto",
+   "a_bytes": 130,
+   "b_bytes": 121,
+   "a_sha256": "89f5ac91f9e60de661a36b8e305f6e8226e0dc1c827fac4e3c0696c5526305af",
+   "b_sha256": "77c538fdedc1ffdef435d81bdf8ca745061ae35bbfda5365241925125df967ab"
+  },
+  {
+   "case": "p86_tz_coerce_string_named_compare",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Could not cast literal \"2026-01-01 00:00:00 Asia/Tokyo\" to type TIMESTAMP [at 1:72]"
+  },
+  {
+   "case": "p88_tz_coerce_string_named_function",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Could not cast literal \"2026-01-01 00:00:00 Asia/Tokyo\" to type TIMESTAMP [at 1:35]"
+  },
+  {
+   "case": "p90_tz_coerce_string_named_in",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Could not cast literal \"2026-01-01 00:00:00 Asia/Tokyo\" to type TIMESTAMP [at 1:74]"
+  },
+  {
+   "case": "p91_tz_literal_etc_utc",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "p94_tz_literal_dst_gap",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "p96_tz_range_timestamp_named",
+   "a": "proto",
+   "b": "error",
+   "a_error": null,
+   "b_error": "Invalid RANGE literal value: Invalid time zone: Asia/Tokyo [at 1:8]"
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+SELECT order_id, SUM(amount_cents) OVER (PARTITION BY customer_id ORDER BY ordered_at ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running, LAG(amount_cents) OVER (PARTITION BY customer_id ORDER BY ordered_at) AS prev FROM `flowtract-fixture.raw.orders`

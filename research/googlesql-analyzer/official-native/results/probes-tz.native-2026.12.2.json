@@ -1,0 +1,1335 @@
+{
+ "binary_sha256": "029697282843fb331334a028d1dc3bd309c9c1c251f1742a7a967a42394ffb2e",
+ "cases": [
+  {
+   "case": "t01_nest_cast_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=\"2025-12-31 07:00:00-08\", has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t02_nest_cast_date",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "DATE"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [DATE]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=DATE, value=2025-12-31, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "DATE"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t03_nest_cast_datetime",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "DATETIME"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [DATETIME]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=DATETIME, value=2025-12-31 07:00:00, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "DATETIME"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t04_nest_cast_time",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "TIME"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [TIME]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=TIME, value=07:00:00, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "TIME"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t05_nest_safe_cast_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=\"2025-12-31 07:00:00-08\", has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t06_nest_cast_date_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=\"2025-12-31\", has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t07_nest_cast_string_bytes",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "BYTES"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [BYTES]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=BYTES, value=b\"2025-12-31 07:00:00-08\", has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "BYTES"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t08_nest_cast_string_date_safe",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "DATE"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [DATE]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=DATE, value=2025-12-31, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "DATE"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t09_nest_plain_cast_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=\"2025-12-31 07:00:00-08\", has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t10_nest_plain_cast_date",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "DATE"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [DATE]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=DATE, value=2025-12-31, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "DATE"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t11_nest_safe_outer_plain_inner",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=\"2025-12-31 07:00:00-08\", has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t12_op_is_null",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "BOOL"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [BOOL]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall(GoogleSQL:$is_null(TIMESTAMP) -> BOOL)\n    |     +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "BOOL"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t13_op_coalesce_unix_seconds",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "INT64"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [INT64]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall(GoogleSQL:coalesce(repeated(2) INT64) -> INT64)\n    |     +-FunctionCall(GoogleSQL:unix_seconds(TIMESTAMP) -> INT64)\n    |     | +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)\n    |     +-Literal(type=INT64, value=0)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "INT64"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t14_op_if_is_null",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "INT64"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [INT64]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall(GoogleSQL:if(BOOL, INT64, INT64) -> INT64)\n    |     +-FunctionCall(GoogleSQL:$is_null(TIMESTAMP) -> BOOL)\n    |     | +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)\n    |     +-Literal(type=INT64, value=1)\n    |     +-Literal(type=INT64, value=2)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "INT64"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t15_op_case_is_null",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall(GoogleSQL:$case_no_value(repeated(1) BOOL, repeated(1) STRING, STRING) -> STRING)\n    |     +-FunctionCall(GoogleSQL:$is_null(TIMESTAMP) -> BOOL)\n    |     | +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)\n    |     +-Literal(type=STRING, value=\"a\")\n    |     +-Literal(type=STRING, value=\"b\")\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t16_op_ifnull",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [TIMESTAMP]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall(GoogleSQL:ifnull(TIMESTAMP, TIMESTAMP) -> TIMESTAMP)\n    |     +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)\n    |     +-Literal(type=TIMESTAMP, value=2000-01-01 00:00:00+00, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "TIMESTAMP"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t17_op_extract_date",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "DATE"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [DATE]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall(GoogleSQL:$extract_date(TIMESTAMP, optional(0) STRING) -> DATE)\n    |     +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "DATE"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t18_op_string_function",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall(GoogleSQL:string(TIMESTAMP, optional(0) STRING) -> STRING)\n    |     +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t19_op_format_timestamp",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall(GoogleSQL:format_timestamp(STRING, TIMESTAMP, optional(0) STRING) -> STRING)\n    |     +-Literal(type=STRING, value=\"%F\")\n    |     +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t20_fn_safe_timestamp_one_arg",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [TIMESTAMP]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall({SAFE_ERROR_MODE} GoogleSQL:timestamp(STRING, optional(0) STRING) -> TIMESTAMP)\n    |     +-Literal(type=STRING, value=\"2026-01-01 00:00:00 Asia/Tokyo\")\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "TIMESTAMP"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t21_fn_safe_timestamp_zone_arg",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [TIMESTAMP]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall({SAFE_ERROR_MODE} GoogleSQL:timestamp(STRING, optional(1) STRING) -> TIMESTAMP)\n    |     +-Literal(type=STRING, value=\"2026-01-01 00:00:00\")\n    |     +-Literal(type=STRING, value=\"Asia/Tokyo\")\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "TIMESTAMP"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t22_fn_safe_parse_timestamp_zone_arg",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [TIMESTAMP]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall({SAFE_ERROR_MODE} GoogleSQL:parse_timestamp(STRING, STRING, optional(1) STRING) -> TIMESTAMP)\n    |     +-Literal(type=STRING, value=\"%F\")\n    |     +-Literal(type=STRING, value=\"2026-01-01\")\n    |     +-Literal(type=STRING, value=\"Asia/Tokyo\")\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "TIMESTAMP"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t23_fn_safe_parse_timestamp_zone_in_text",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [TIMESTAMP]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall({SAFE_ERROR_MODE} GoogleSQL:parse_timestamp(STRING, STRING, optional(0) STRING) -> TIMESTAMP)\n    |     +-Literal(type=STRING, value=\"%F %Z\")\n    |     +-Literal(type=STRING, value=\"2026-01-01 Asia/Tokyo\")\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "TIMESTAMP"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t24_fn_safe_date_zone_arg",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "DATE"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [DATE]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-FunctionCall({SAFE_ERROR_MODE} GoogleSQL:date(TIMESTAMP, optional(1) STRING) -> DATE)\n    |     +-Literal(type=TIMESTAMP, value=2026-01-01 00:00:00+00, has_explicit_type=TRUE)\n    |     +-Literal(type=STRING, value=\"Asia/Tokyo\")\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "DATE"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t25_fn_safe_cast_format",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "TIMESTAMP"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [TIMESTAMP]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 :=\n    |   +-Cast(STRING -> TIMESTAMP)\n    |     +-Literal(type=STRING, value=\"2026-01-01 Asia/Tokyo\")\n    |     +-return_null_on_error=TRUE\n    |     +-format=\n    |       +-Literal(type=STRING, value=\"YYYY-MM-DD TZR\")\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "TIMESTAMP"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t26_range_safe_cast",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "RANGE<TIMESTAMP>"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [RANGE<TIMESTAMP>]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=RANGE<TIMESTAMP>, value=[2025-12-31 15:00:00+00, 2026-01-31 15:00:00+00), has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "RANGE<TIMESTAMP>"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t27_range_cast",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "RANGE<TIMESTAMP>"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [RANGE<TIMESTAMP>]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=RANGE<TIMESTAMP>, value=[2025-12-31 15:00:00+00, 2026-01-31 15:00:00+00), has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "RANGE<TIMESTAMP>"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t28_range_safe_cast_then_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=\"[2025-12-31 07:00:00-08, 2026-01-31 07:00:00-08)\", has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t29_array_of_safe_cast",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "ARRAY<TIMESTAMP>"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [ARRAY<TIMESTAMP>]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=ARRAY<TIMESTAMP>, value=[2025-12-31 15:00:00+00], has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "ARRAY<TIMESTAMP>"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t30_struct_of_safe_cast",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRUCT<t TIMESTAMP>"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRUCT<t TIMESTAMP>]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRUCT<t TIMESTAMP>, value={t:2025-12-31 15:00:00+00}, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRUCT<t TIMESTAMP>"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t31_array_safe_cast_elements",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "ARRAY<TIMESTAMP>"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [ARRAY<TIMESTAMP>]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=ARRAY<TIMESTAMP>, value=[2025-12-31 15:00:00+00], has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "ARRAY<TIMESTAMP>"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t32_array_cast_elements",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "ARRAY<TIMESTAMP>"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [ARRAY<TIMESTAMP>]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=ARRAY<TIMESTAMP>, value=[2025-12-31 15:00:00+00], has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "ARRAY<TIMESTAMP>"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t33_array_typed_constructor",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "ARRAY<TIMESTAMP>"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [ARRAY<TIMESTAMP>]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=ARRAY<TIMESTAMP>, value=[2025-12-31 15:00:00+00], has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "ARRAY<TIMESTAMP>"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t34_struct_safe_cast_fields",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRUCT<t TIMESTAMP>"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRUCT<t TIMESTAMP>]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRUCT<t TIMESTAMP>, value={t:2025-12-31 15:00:00+00}, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRUCT<t TIMESTAMP>"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t35_struct_typed_constructor",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRUCT<t TIMESTAMP>"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRUCT<t TIMESTAMP>]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRUCT<t TIMESTAMP>, value={t:2025-12-31 15:00:00+00}, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRUCT<t TIMESTAMP>"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t36_array_safe_cast_then_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "ARRAY<STRING>"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [ARRAY<STRING>]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=ARRAY<STRING>, value=[\"2025-12-31 07:00:00-08\"], has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "ARRAY<STRING>"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t37_pos_where_compare",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-flowtract-fixture.raw.orders.order_id#1 AS order_id [INT64]\n+-query=\n  +-ProjectScan\n    +-column_list=[flowtract-fixture.raw.orders.order_id#1]\n    +-input_scan=\n      +-FilterScan\n        +-column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3]\n        +-input_scan=\n        | +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2])\n        +-filter_expr=\n          +-FunctionCall(GoogleSQL:$greater(TIMESTAMP, TIMESTAMP) -> BOOL)\n            +-ColumnRef(type=TIMESTAMP, column=flowtract-fixture.raw.orders.ordered_at#3)\n            +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "order_id",
+       "type": "INT64"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t38_pos_where_is_null",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-flowtract-fixture.raw.orders.order_id#1 AS order_id [INT64]\n+-query=\n  +-ProjectScan\n    +-column_list=[flowtract-fixture.raw.orders.order_id#1]\n    +-input_scan=\n      +-FilterScan\n        +-column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3]\n        +-input_scan=\n        | +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2])\n        +-filter_expr=\n          +-FunctionCall(GoogleSQL:$is_null(TIMESTAMP) -> BOOL)\n            +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "order_id",
+       "type": "INT64"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t39_pos_where_nested_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-flowtract-fixture.raw.orders.order_id#1 AS order_id [INT64]\n+-query=\n  +-ProjectScan\n    +-column_list=[flowtract-fixture.raw.orders.order_id#1]\n    +-input_scan=\n      +-FilterScan\n        +-column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3]\n        +-input_scan=\n        | +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2])\n        +-filter_expr=\n          +-FunctionCall(GoogleSQL:$is_null(STRING) -> BOOL)\n            +-Literal(type=STRING, value=\"2025-12-31 07:00:00-08\", has_explicit_type=TRUE)",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "order_id",
+       "type": "INT64"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t40_pos_join_on",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-flowtract-fixture.raw.orders.order_id#1 AS order_id [INT64]\n+-query=\n  +-ProjectScan\n    +-column_list=[flowtract-fixture.raw.orders.order_id#1]\n    +-input_scan=\n      +-JoinScan\n        +-column_list=[flowtract-fixture.raw.orders.order_id#1, flowtract-fixture.raw.orders.customer_id#2, flowtract-fixture.raw.orders.ordered_at#3, flowtract-fixture.raw.customers.customer_id#4, flowtract-fixture.raw.customers.country#5]\n        +-left_scan=\n        | +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2], alias=\"o\")\n        +-right_scan=\n        | +-TableScan(column_list=flowtract-fixture.raw.customers.[customer_id#4, country#5], table=flowtract-fixture.raw.customers, column_index_list=[0, 1], alias=\"c\")\n        +-join_expr=\n          +-FunctionCall(GoogleSQL:$and(BOOL, repeated(1) BOOL) -> BOOL)\n            +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)\n            | +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.customer_id#2)\n            | +-ColumnRef(type=INT64, column=flowtract-fixture.raw.customers.customer_id#4)\n            +-FunctionCall(GoogleSQL:$not(BOOL) -> BOOL)\n              +-FunctionCall(GoogleSQL:$is_null(TIMESTAMP) -> BOOL)\n                +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "order_id",
+       "type": "INT64"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t41_pos_insert_values_safe_cast",
+   "exit_code": 0,
+   "statements": [
+    {
+     "ast": "InsertStmt\n+-table_scan=\n| +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2])\n+-insert_column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3]\n+-row_list=\n| +-InsertRow\n|   +-value_list=\n|     +-DMLValue\n|     | +-value=\n|     |   +-Literal(type=INT64, value=1)\n|     +-DMLValue\n|     | +-value=\n|     |   +-Literal(type=INT64, value=2)\n|     +-DMLValue\n|       +-value=\n|         +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)\n+-column_access_list=WRITE,WRITE,WRITE",
+     "node_kind": "InsertStmt",
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t42_pos_insert_values_string",
+   "exit_code": 0,
+   "statements": [
+    {
+     "ast": "InsertStmt\n+-table_scan=\n| +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2])\n+-insert_column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3]\n+-row_list=\n| +-InsertRow\n|   +-value_list=\n|     +-DMLValue\n|     | +-value=\n|     |   +-Literal(type=INT64, value=1)\n|     +-DMLValue\n|     | +-value=\n|     |   +-Literal(type=INT64, value=2)\n|     +-DMLValue\n|       +-value=\n|         +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00)\n+-column_access_list=WRITE,WRITE,WRITE",
+     "node_kind": "InsertStmt",
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t43_pos_insert_values_nested_string",
+   "exit_code": 0,
+   "statements": [
+    {
+     "ast": "InsertStmt\n+-table_scan=\n| +-TableScan(column_list=flowtract-fixture.raw.customers.[customer_id#1, country#2], table=flowtract-fixture.raw.customers, column_index_list=[0, 1])\n+-insert_column_list=flowtract-fixture.raw.customers.[customer_id#1, country#2]\n+-row_list=\n| +-InsertRow\n|   +-value_list=\n|     +-DMLValue\n|     | +-value=\n|     |   +-Literal(type=INT64, value=1)\n|     +-DMLValue\n|       +-value=\n|         +-Literal(type=STRING, value=\"2025-12-31 07:00:00-08\", has_explicit_type=TRUE)\n+-column_access_list=WRITE,WRITE",
+     "node_kind": "InsertStmt",
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t44_pos_update_set",
+   "exit_code": 0,
+   "statements": [
+    {
+     "ast": "UpdateStmt\n+-table_scan=\n| +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2])\n+-column_access_list=NONE,NONE,WRITE\n+-where_expr=\n| +-Literal(type=BOOL, value=true)\n+-update_item_list=\n  +-UpdateItem\n    +-target=\n    | +-ColumnRef(type=TIMESTAMP, column=flowtract-fixture.raw.orders.ordered_at#3)\n    +-set_value=\n      +-DMLValue\n        +-value=\n          +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)",
+     "node_kind": "UpdateStmt",
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t45_pos_merge_condition",
+   "exit_code": 0,
+   "statements": [
+    {
+     "ast": "MergeStmt\n+-table_scan=\n| +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2], alias=\"t\")\n+-column_access_list=WRITE,READ,READ\n+-from_scan=\n| +-TableScan(column_list=flowtract-fixture.raw.customers.[customer_id#4, country#5], table=flowtract-fixture.raw.customers, column_index_list=[0, 1], alias=\"s\")\n+-merge_expr=\n| +-FunctionCall(GoogleSQL:$and(BOOL, repeated(1) BOOL) -> BOOL)\n|   +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)\n|   | +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.customer_id#2)\n|   | +-ColumnRef(type=INT64, column=flowtract-fixture.raw.customers.customer_id#4)\n|   +-FunctionCall(GoogleSQL:$greater(TIMESTAMP, TIMESTAMP) -> BOOL)\n|     +-ColumnRef(type=TIMESTAMP, column=flowtract-fixture.raw.orders.ordered_at#3)\n|     +-Literal(type=TIMESTAMP, value=2025-12-31 15:00:00+00, has_explicit_type=TRUE)\n+-when_clause_list=\n  +-MergeWhen\n    +-match_type=MATCHED\n    +-action_type=UPDATE\n    +-update_item_list=\n      +-UpdateItem\n        +-target=\n        | +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.order_id#1)\n        +-set_value=\n          +-DMLValue\n            +-value=\n              +-Literal(type=INT64, value=1)",
+     "node_kind": "MergeStmt",
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t46_pos_merge_condition_nested_string",
+   "exit_code": 0,
+   "statements": [
+    {
+     "ast": "MergeStmt\n+-table_scan=\n| +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2], alias=\"t\")\n+-column_access_list=WRITE,READ,NONE\n+-from_scan=\n| +-TableScan(column_list=flowtract-fixture.raw.customers.[customer_id#4, country#5], table=flowtract-fixture.raw.customers, column_index_list=[0, 1], alias=\"s\")\n+-merge_expr=\n| +-FunctionCall(GoogleSQL:$and(BOOL, repeated(1) BOOL) -> BOOL)\n|   +-FunctionCall(GoogleSQL:$equal(INT64, INT64) -> BOOL)\n|   | +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.customer_id#2)\n|   | +-ColumnRef(type=INT64, column=flowtract-fixture.raw.customers.customer_id#4)\n|   +-FunctionCall(GoogleSQL:$equal(STRING, STRING) -> BOOL)\n|     +-ColumnRef(type=STRING, column=flowtract-fixture.raw.customers.country#5)\n|     +-Literal(type=STRING, value=\"2025-12-31 07:00:00-08\", has_explicit_type=TRUE)\n+-when_clause_list=\n  +-MergeWhen\n    +-match_type=MATCHED\n    +-action_type=UPDATE\n    +-update_item_list=\n      +-UpdateItem\n        +-target=\n        | +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.order_id#1)\n        +-set_value=\n          +-DMLValue\n            +-value=\n              +-Literal(type=INT64, value=1)",
+     "node_kind": "MergeStmt",
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t47_pos_limit_free_group_by",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "d",
+     "type": "DATE"
+    },
+    {
+     "name": "n",
+     "type": "INT64"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$groupby.d#5 AS d [DATE]\n| +-$aggregate.n#4 AS n [INT64]\n+-query=\n  +-ProjectScan\n    +-column_list=[$groupby.d#5, $aggregate.n#4]\n    +-input_scan=\n      +-AggregateScan\n        +-column_list=[$groupby.d#5, $aggregate.n#4]\n        +-input_scan=\n        | +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, ordered_at#3], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2])\n        +-group_by_list=\n        | +-d#5 := Literal(type=DATE, value=2025-12-31, has_explicit_type=TRUE)\n        +-aggregate_list=\n          +-n#4 := AggregateFunctionCall(GoogleSQL:$count_star() -> INT64)",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "d",
+       "type": "DATE"
+      },
+      {
+       "name": "n",
+       "type": "INT64"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t48_other_safe_cast_datetime",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "DATETIME"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [DATETIME]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=DATETIME, value=NULL, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "DATETIME"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t49_other_safe_cast_date",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "DATE"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [DATE]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=DATE, value=NULL, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "DATE"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t50_other_safe_cast_time",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "TIME"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [TIME]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=TIME, value=NULL, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "TIME"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t51_ctl_offset_nested_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=\"2025-12-31 07:00:00-08\", has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t52_ctl_no_zone_nested_date",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "DATE"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [DATE]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=DATE, value=2026-01-01, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "DATE"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t53_ctl_utc_name_nested_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=\"2025-12-31 16:00:00-08\", has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t54_ctl_bad_int_nested_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=NULL, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t55_ctl_bad_timestamp_nested_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=NULL, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t56_ctl_unknown_zone_nested_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n+-query=\n  +-ProjectScan\n    +-column_list=[$query.v#1]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=NULL, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  },
+  {
+   "case": "t57_ctl_default_zone_literal_to_string",
+   "exit_code": 0,
+   "output_columns": [
+    {
+     "name": "v",
+     "type": "STRING"
+    },
+    {
+     "name": "d",
+     "type": "DATE"
+    }
+   ],
+   "statements": [
+    {
+     "ast": "QueryStmt\n+-output_column_list=\n| +-$query.v#1 AS v [STRING]\n| +-$query.d#2 AS d [DATE]\n+-query=\n  +-ProjectScan\n    +-column_list=$query.[v#1, d#2]\n    +-expr_list=\n    | +-v#1 := Literal(type=STRING, value=\"2026-01-01 00:00:00-08\", has_explicit_type=TRUE)\n    | +-d#2 := Literal(type=DATE, value=2026-01-01, has_explicit_type=TRUE)\n    +-input_scan=\n      +-SingleRowScan",
+     "node_kind": "QueryStmt",
+     "output_columns": [
+      {
+       "name": "v",
+       "type": "STRING"
+      },
+      {
+       "name": "d",
+       "type": "DATE"
+      }
+     ],
+     "verdict": "accepted"
+    }
+   ],
+   "verdict": "accepted"
+  }
+ ],
+ "catalog": "CREATE TABLE / CREATE FUNCTION prelude, one quoted name per object",
+ "default_time_zone": "America/Los_Angeles (built in; the tool has no flag for it)",
+ "flags": [
+  "--mode=analyze",
+  "--catalog=none",
+  "--product_mode=external",
+  "--enabled_language_features=MAXIMUM",
+  "--sql_mode=query",
+  "--use_box_glyphs=false",
+  "--prune_unused_columns=false",
+  "--enabled_ast_rewrites=NONE",
+  "--fold_literal_cast=true"
+ ],
+ "release": "2026.12.2",
+ "rewrite_paths": false,
+ "tool": "official pre-built execute_query (Linux x86_64), run_corpus.py",
+ "tz_env": null,
+ "utc_script": false
+}

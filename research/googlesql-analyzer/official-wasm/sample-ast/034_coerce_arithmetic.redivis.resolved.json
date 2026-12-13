@@ -1,0 +1,1028 @@
+{
+ "resolvedStatement": {
+  "resolvedQueryStmtNode": {
+   "outputColumnList": [
+    {
+     "name": "a",
+     "column": {
+      "columnId": "5",
+      "tableName": "$query",
+      "name": "a",
+      "type": {
+       "typeKind": "TYPE_NUMERIC"
+      }
+     }
+    },
+    {
+     "name": "b",
+     "column": {
+      "columnId": "6",
+      "tableName": "$query",
+      "name": "b",
+      "type": {
+       "typeKind": "TYPE_DOUBLE"
+      }
+     }
+    },
+    {
+     "name": "c",
+     "column": {
+      "columnId": "7",
+      "tableName": "$query",
+      "name": "c",
+      "type": {
+       "typeKind": "TYPE_NUMERIC"
+      }
+     }
+    },
+    {
+     "name": "d",
+     "column": {
+      "columnId": "8",
+      "tableName": "$query",
+      "name": "d",
+      "type": {
+       "typeKind": "TYPE_DOUBLE"
+      }
+     }
+    },
+    {
+     "name": "e",
+     "column": {
+      "columnId": "9",
+      "tableName": "$query",
+      "name": "e",
+      "type": {
+       "typeKind": "TYPE_INT64"
+      }
+     }
+    },
+    {
+     "name": "g",
+     "column": {
+      "columnId": "10",
+      "tableName": "$query",
+      "name": "g",
+      "type": {
+       "typeKind": "TYPE_NUMERIC"
+      }
+     }
+    },
+    {
+     "name": "h",
+     "column": {
+      "columnId": "11",
+      "tableName": "$query",
+      "name": "h",
+      "type": {
+       "typeKind": "TYPE_NUMERIC"
+      }
+     }
+    }
+   ],
+   "isValueTable": false,
+   "query": {
+    "resolvedProjectScanNode": {
+     "parent": {
+      "columnList": [
+       {
+        "columnId": "5",
+        "tableName": "$query",
+        "name": "a",
+        "type": {
+         "typeKind": "TYPE_NUMERIC"
+        }
+       },
+       {
+        "columnId": "6",
+        "tableName": "$query",
+        "name": "b",
+        "type": {
+         "typeKind": "TYPE_DOUBLE"
+        }
+       },
+       {
+        "columnId": "7",
+        "tableName": "$query",
+        "name": "c",
+        "type": {
+         "typeKind": "TYPE_NUMERIC"
+        }
+       },
+       {
+        "columnId": "8",
+        "tableName": "$query",
+        "name": "d",
+        "type": {
+         "typeKind": "TYPE_DOUBLE"
+        }
+       },
+       {
+        "columnId": "9",
+        "tableName": "$query",
+        "name": "e",
+        "type": {
+         "typeKind": "TYPE_INT64"
+        }
+       },
+       {
+        "columnId": "10",
+        "tableName": "$query",
+        "name": "g",
+        "type": {
+         "typeKind": "TYPE_NUMERIC"
+        }
+       },
+       {
+        "columnId": "11",
+        "tableName": "$query",
+        "name": "h",
+        "type": {
+         "typeKind": "TYPE_NUMERIC"
+        }
+       }
+      ],
+      "isOrdered": false,
+      "nodeSource": ""
+     },
+     "exprList": [
+      {
+       "column": {
+        "columnId": "5",
+        "tableName": "$query",
+        "name": "a",
+        "type": {
+         "typeKind": "TYPE_NUMERIC"
+        }
+       },
+       "expr": {
+        "resolvedFunctionCallBaseNode": {
+         "resolvedFunctionCallNode": {
+          "parent": {
+           "parent": {
+            "type": {
+             "typeKind": "TYPE_NUMERIC"
+            },
+            "typeAnnotationMap": {}
+           },
+           "function": {
+            "name": "GoogleSQL:$multiply"
+           },
+           "signature": {
+            "argument": [
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_NUMERIC"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             },
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_NUMERIC"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             }
+            ],
+            "returnType": {
+             "kind": "ARG_KIND_EXPR_FIXED",
+             "type": {
+              "typeKind": "TYPE_NUMERIC"
+             },
+             "options": {
+              "cardinality": "REQUIRED",
+              "extraRelationInputColumnsAllowed": true
+             },
+             "numOccurrences": 1
+            },
+            "contextId": "251",
+            "options": {
+             "isDeprecated": false
+            }
+           },
+           "argumentList": [
+            {
+             "resolvedCastNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               },
+               "typeAnnotationMap": {}
+              },
+              "expr": {
+               "resolvedColumnRefNode": {
+                "parent": {
+                 "type": {
+                  "typeKind": "TYPE_INT64"
+                 },
+                 "typeAnnotationMap": {}
+                },
+                "column": {
+                 "columnId": "3",
+                 "tableName": "flowtract-fixture.raw.order_items",
+                 "name": "quantity",
+                 "type": {
+                  "typeKind": "TYPE_INT64"
+                 }
+                },
+                "isCorrelated": false
+               }
+              },
+              "returnNullOnError": false,
+              "typeModifiers": {}
+             }
+            },
+            {
+             "resolvedColumnRefNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               },
+               "typeAnnotationMap": {}
+              },
+              "column": {
+               "columnId": "4",
+               "tableName": "flowtract-fixture.raw.order_items",
+               "name": "unit_price",
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               }
+              },
+              "isCorrelated": false
+             }
+            }
+           ],
+           "errorMode": "DEFAULT_ERROR_MODE"
+          },
+          "functionCallInfo": {}
+         }
+        }
+       }
+      },
+      {
+       "column": {
+        "columnId": "6",
+        "tableName": "$query",
+        "name": "b",
+        "type": {
+         "typeKind": "TYPE_DOUBLE"
+        }
+       },
+       "expr": {
+        "resolvedFunctionCallBaseNode": {
+         "resolvedFunctionCallNode": {
+          "parent": {
+           "parent": {
+            "type": {
+             "typeKind": "TYPE_DOUBLE"
+            },
+            "typeAnnotationMap": {}
+           },
+           "function": {
+            "name": "GoogleSQL:$add"
+           },
+           "signature": {
+            "argument": [
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_DOUBLE"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             },
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_DOUBLE"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             }
+            ],
+            "returnType": {
+             "kind": "ARG_KIND_EXPR_FIXED",
+             "type": {
+              "typeKind": "TYPE_DOUBLE"
+             },
+             "options": {
+              "cardinality": "REQUIRED",
+              "extraRelationInputColumnsAllowed": true
+             },
+             "numOccurrences": 1
+            },
+            "contextId": "2",
+            "options": {
+             "isDeprecated": false
+            }
+           },
+           "argumentList": [
+            {
+             "resolvedCastNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_DOUBLE"
+               },
+               "typeAnnotationMap": {}
+              },
+              "expr": {
+               "resolvedColumnRefNode": {
+                "parent": {
+                 "type": {
+                  "typeKind": "TYPE_INT64"
+                 },
+                 "typeAnnotationMap": {}
+                },
+                "column": {
+                 "columnId": "3",
+                 "tableName": "flowtract-fixture.raw.order_items",
+                 "name": "quantity",
+                 "type": {
+                  "typeKind": "TYPE_INT64"
+                 }
+                },
+                "isCorrelated": false
+               }
+              },
+              "returnNullOnError": false,
+              "typeModifiers": {}
+             }
+            },
+            {
+             "resolvedLiteralNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_DOUBLE"
+               },
+               "typeAnnotationMap": {}
+              },
+              "value": {
+               "type": {
+                "typeKind": "TYPE_DOUBLE"
+               },
+               "value": {
+                "doubleValue": 1.5
+               }
+              },
+              "hasExplicitType": false,
+              "floatLiteralId": "1",
+              "preserveInLiteralRemover": false
+             }
+            }
+           ],
+           "errorMode": "DEFAULT_ERROR_MODE"
+          },
+          "functionCallInfo": {}
+         }
+        }
+       }
+      },
+      {
+       "column": {
+        "columnId": "7",
+        "tableName": "$query",
+        "name": "c",
+        "type": {
+         "typeKind": "TYPE_NUMERIC"
+        }
+       },
+       "expr": {
+        "resolvedFunctionCallBaseNode": {
+         "resolvedFunctionCallNode": {
+          "parent": {
+           "parent": {
+            "type": {
+             "typeKind": "TYPE_NUMERIC"
+            },
+            "typeAnnotationMap": {}
+           },
+           "function": {
+            "name": "GoogleSQL:$add"
+           },
+           "signature": {
+            "argument": [
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_NUMERIC"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             },
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_NUMERIC"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             }
+            ],
+            "returnType": {
+             "kind": "ARG_KIND_EXPR_FIXED",
+             "type": {
+              "typeKind": "TYPE_NUMERIC"
+             },
+             "options": {
+              "cardinality": "REQUIRED",
+              "extraRelationInputColumnsAllowed": true
+             },
+             "numOccurrences": 1
+            },
+            "contextId": "248",
+            "options": {
+             "isDeprecated": false
+            }
+           },
+           "argumentList": [
+            {
+             "resolvedColumnRefNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               },
+               "typeAnnotationMap": {}
+              },
+              "column": {
+               "columnId": "4",
+               "tableName": "flowtract-fixture.raw.order_items",
+               "name": "unit_price",
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               }
+              },
+              "isCorrelated": false
+             }
+            },
+            {
+             "resolvedLiteralNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               },
+               "typeAnnotationMap": {}
+              },
+              "value": {
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               },
+               "value": {
+                "numericValue": "AC9oWQ=="
+               }
+              },
+              "hasExplicitType": false,
+              "floatLiteralId": "0",
+              "preserveInLiteralRemover": false
+             }
+            }
+           ],
+           "errorMode": "DEFAULT_ERROR_MODE"
+          },
+          "functionCallInfo": {}
+         }
+        }
+       }
+      },
+      {
+       "column": {
+        "columnId": "8",
+        "tableName": "$query",
+        "name": "d",
+        "type": {
+         "typeKind": "TYPE_DOUBLE"
+        }
+       },
+       "expr": {
+        "resolvedFunctionCallBaseNode": {
+         "resolvedFunctionCallNode": {
+          "parent": {
+           "parent": {
+            "type": {
+             "typeKind": "TYPE_DOUBLE"
+            },
+            "typeAnnotationMap": {}
+           },
+           "function": {
+            "name": "GoogleSQL:$divide"
+           },
+           "signature": {
+            "argument": [
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_DOUBLE"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             },
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_DOUBLE"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             }
+            ],
+            "returnType": {
+             "kind": "ARG_KIND_EXPR_FIXED",
+             "type": {
+              "typeKind": "TYPE_DOUBLE"
+             },
+             "options": {
+              "cardinality": "REQUIRED",
+              "extraRelationInputColumnsAllowed": true
+             },
+             "numOccurrences": 1
+            },
+            "contextId": "40",
+            "options": {
+             "isDeprecated": false
+            }
+           },
+           "argumentList": [
+            {
+             "resolvedCastNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_DOUBLE"
+               },
+               "typeAnnotationMap": {}
+              },
+              "expr": {
+               "resolvedColumnRefNode": {
+                "parent": {
+                 "type": {
+                  "typeKind": "TYPE_INT64"
+                 },
+                 "typeAnnotationMap": {}
+                },
+                "column": {
+                 "columnId": "3",
+                 "tableName": "flowtract-fixture.raw.order_items",
+                 "name": "quantity",
+                 "type": {
+                  "typeKind": "TYPE_INT64"
+                 }
+                },
+                "isCorrelated": false
+               }
+              },
+              "returnNullOnError": false,
+              "typeModifiers": {}
+             }
+            },
+            {
+             "resolvedLiteralNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_DOUBLE"
+               },
+               "typeAnnotationMap": {}
+              },
+              "value": {
+               "type": {
+                "typeKind": "TYPE_DOUBLE"
+               },
+               "value": {
+                "doubleValue": 2
+               }
+              },
+              "hasExplicitType": false,
+              "floatLiteralId": "0",
+              "preserveInLiteralRemover": false
+             }
+            }
+           ],
+           "errorMode": "DEFAULT_ERROR_MODE"
+          },
+          "functionCallInfo": {}
+         }
+        }
+       }
+      },
+      {
+       "column": {
+        "columnId": "9",
+        "tableName": "$query",
+        "name": "e",
+        "type": {
+         "typeKind": "TYPE_INT64"
+        }
+       },
+       "expr": {
+        "resolvedFunctionCallBaseNode": {
+         "resolvedFunctionCallNode": {
+          "parent": {
+           "parent": {
+            "type": {
+             "typeKind": "TYPE_INT64"
+            },
+            "typeAnnotationMap": {}
+           },
+           "function": {
+            "name": "GoogleSQL:div"
+           },
+           "signature": {
+            "argument": [
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_INT64"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             },
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_INT64"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             }
+            ],
+            "returnType": {
+             "kind": "ARG_KIND_EXPR_FIXED",
+             "type": {
+              "typeKind": "TYPE_INT64"
+             },
+             "options": {
+              "cardinality": "REQUIRED",
+              "extraRelationInputColumnsAllowed": true
+             },
+             "numOccurrences": 1
+            },
+            "contextId": "1353",
+            "options": {
+             "isDeprecated": false
+            }
+           },
+           "argumentList": [
+            {
+             "resolvedColumnRefNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_INT64"
+               },
+               "typeAnnotationMap": {}
+              },
+              "column": {
+               "columnId": "3",
+               "tableName": "flowtract-fixture.raw.order_items",
+               "name": "quantity",
+               "type": {
+                "typeKind": "TYPE_INT64"
+               }
+              },
+              "isCorrelated": false
+             }
+            },
+            {
+             "resolvedLiteralNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_INT64"
+               },
+               "typeAnnotationMap": {}
+              },
+              "value": {
+               "type": {
+                "typeKind": "TYPE_INT64"
+               },
+               "value": {
+                "int64Value": "2"
+               }
+              },
+              "hasExplicitType": false,
+              "floatLiteralId": "0",
+              "preserveInLiteralRemover": false
+             }
+            }
+           ],
+           "errorMode": "DEFAULT_ERROR_MODE"
+          },
+          "functionCallInfo": {}
+         }
+        }
+       }
+      },
+      {
+       "column": {
+        "columnId": "10",
+        "tableName": "$query",
+        "name": "g",
+        "type": {
+         "typeKind": "TYPE_NUMERIC"
+        }
+       },
+       "expr": {
+        "resolvedFunctionCallBaseNode": {
+         "resolvedFunctionCallNode": {
+          "parent": {
+           "parent": {
+            "type": {
+             "typeKind": "TYPE_NUMERIC"
+            },
+            "typeAnnotationMap": {}
+           },
+           "function": {
+            "name": "GoogleSQL:$multiply"
+           },
+           "signature": {
+            "argument": [
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_NUMERIC"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             },
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_NUMERIC"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             }
+            ],
+            "returnType": {
+             "kind": "ARG_KIND_EXPR_FIXED",
+             "type": {
+              "typeKind": "TYPE_NUMERIC"
+             },
+             "options": {
+              "cardinality": "REQUIRED",
+              "extraRelationInputColumnsAllowed": true
+             },
+             "numOccurrences": 1
+            },
+            "contextId": "251",
+            "options": {
+             "isDeprecated": false
+            }
+           },
+           "argumentList": [
+            {
+             "resolvedColumnRefNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               },
+               "typeAnnotationMap": {}
+              },
+              "column": {
+               "columnId": "4",
+               "tableName": "flowtract-fixture.raw.order_items",
+               "name": "unit_price",
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               }
+              },
+              "isCorrelated": false
+             }
+            },
+            {
+             "resolvedLiteralNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               },
+               "typeAnnotationMap": {}
+              },
+              "value": {
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               },
+               "value": {
+                "numericValue": "AJQ1dw=="
+               }
+              },
+              "hasExplicitType": false,
+              "floatLiteralId": "0",
+              "preserveInLiteralRemover": false
+             }
+            }
+           ],
+           "errorMode": "DEFAULT_ERROR_MODE"
+          },
+          "functionCallInfo": {}
+         }
+        }
+       }
+      },
+      {
+       "column": {
+        "columnId": "11",
+        "tableName": "$query",
+        "name": "h",
+        "type": {
+         "typeKind": "TYPE_NUMERIC"
+        }
+       },
+       "expr": {
+        "resolvedFunctionCallBaseNode": {
+         "resolvedFunctionCallNode": {
+          "parent": {
+           "parent": {
+            "type": {
+             "typeKind": "TYPE_NUMERIC"
+            },
+            "typeAnnotationMap": {}
+           },
+           "function": {
+            "name": "GoogleSQL:$divide"
+           },
+           "signature": {
+            "argument": [
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_NUMERIC"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             },
+             {
+              "kind": "ARG_KIND_EXPR_FIXED",
+              "type": {
+               "typeKind": "TYPE_NUMERIC"
+              },
+              "options": {
+               "cardinality": "REQUIRED",
+               "extraRelationInputColumnsAllowed": true
+              },
+              "numOccurrences": 1
+             }
+            ],
+            "returnType": {
+             "kind": "ARG_KIND_EXPR_FIXED",
+             "type": {
+              "typeKind": "TYPE_NUMERIC"
+             },
+             "options": {
+              "cardinality": "REQUIRED",
+              "extraRelationInputColumnsAllowed": true
+             },
+             "numOccurrences": 1
+            },
+            "contextId": "250",
+            "options": {
+             "isDeprecated": false
+            }
+           },
+           "argumentList": [
+            {
+             "resolvedColumnRefNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               },
+               "typeAnnotationMap": {}
+              },
+              "column": {
+               "columnId": "4",
+               "tableName": "flowtract-fixture.raw.order_items",
+               "name": "unit_price",
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               }
+              },
+              "isCorrelated": false
+             }
+            },
+            {
+             "resolvedLiteralNode": {
+              "parent": {
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               },
+               "typeAnnotationMap": {}
+              },
+              "value": {
+               "type": {
+                "typeKind": "TYPE_NUMERIC"
+               },
+               "value": {
+                "numericValue": "AF7QsgA="
+               }
+              },
+              "hasExplicitType": false,
+              "floatLiteralId": "0",
+              "preserveInLiteralRemover": false
+             }
+            }
+           ],
+           "errorMode": "DEFAULT_ERROR_MODE"
+          },
+          "functionCallInfo": {}
+         }
+        }
+       }
+      }
+     ],
+     "inputScan": {
+      "resolvedTableScanNode": {
+       "parent": {
+        "columnList": [
+         {
+          "columnId": "1",
+          "tableName": "flowtract-fixture.raw.order_items",
+          "name": "order_id",
+          "type": {
+           "typeKind": "TYPE_INT64"
+          }
+         },
+         {
+          "columnId": "2",
+          "tableName": "flowtract-fixture.raw.order_items",
+          "name": "product_id",
+          "type": {
+           "typeKind": "TYPE_INT64"
+          }
+         },
+         {
+          "columnId": "3",
+          "tableName": "flowtract-fixture.raw.order_items",
+          "name": "quantity",
+          "type": {
+           "typeKind": "TYPE_INT64"
+          }
+         },
+         {
+          "columnId": "4",
+          "tableName": "flowtract-fixture.raw.order_items",
+          "name": "unit_price",
+          "type": {
+           "typeKind": "TYPE_NUMERIC"
+          }
+         }
+        ],
+        "isOrdered": false,
+        "nodeSource": ""
+       },
+       "table": {
+        "name": "flowtract-fixture.raw.order_items",
+        "serializationId": "0",
+        "fullName": "flowtract-fixture.raw.order_items"
+       },
+       "columnIndexList": [
+        "0",
+        "1",
+        "2",
+        "3"
+       ],
+       "alias": "",
+       "readAsRowType": false
+      }
+     }
+    }
+   }
+  }
+ },
+ "resumeBytePosition": 203
+}

@@ -1,0 +1,164 @@
+{
+ "note": "Measured once on one machine (WSL2 Ubuntu 22.04 x86_64, 16 logical CPUs, 15 GB RAM given to WSL), as a normal user, no root, no Docker. Times depend on the machine and on what was already cached; not a benchmark. peak_total_rss_mb = sum of resident memory of all processes of the user, sampled every 2 s.",
+ "missing_on_stock_image_needs_root": [
+  "libc6-dev",
+  "linux-libc-dev"
+ ],
+ "worked_around_without_root": "scripts/setup_sysroot.sh unpacks the Ubuntu packages into a user directory; llvm.sysroot(path=...) added to MODULE.bazel of the checkout",
+ "builds": [
+  {
+   "what": "execute_query, native, tag 2026.12.2",
+   "bazel": "9.3.2",
+   "options": "-c opt --dynamic_mode=off",
+   "actions": 7984,
+   "runs": [
+    {
+     "jobs": 12,
+     "result": "memory exhausted after about 7,860 actions and about 12 minutes; WSL virtual machine unresponsive and terminated",
+     "peak_total_rss_mb": 15300
+    },
+    {
+     "jobs": 5,
+     "result": "success (resumed; remaining about 120 actions)",
+     "wall_s": 373,
+     "peak_total_rss_mb": 11178
+    }
+   ],
+   "output": {
+    "bytes": 95948264,
+    "sha256": "029697282843fb331334a028d1dc3bd309c9c1c251f1742a7a967a42394ffb2e",
+    "equals_official_release_binary": true
+   }
+  },
+  {
+   "what": "bridge_native, native, tag 2026.10.3 (unpatched source)",
+   "bazel": "7.6.1",
+   "actions": 2865,
+   "runs": [
+    {
+     "jobs": 6,
+     "result": "success, cold",
+     "wall_s": 849,
+     "peak_total_rss_mb": 13801
+    }
+   ],
+   "output": {
+    "bytes": 80506464,
+    "sha256": "25ae4cc726f1b32ca3a22bb8993e0a8f42777728d8497a71cb77da043e792a06"
+   }
+  },
+  {
+   "what": "bridge_native, native, tag 2026.12.2 (unpatched source)",
+   "bazel": "9.3.2",
+   "actions": 7540,
+   "runs": [
+    {
+     "jobs": 5,
+     "result": "success, cold output base (2,970 compile/link actions executed)",
+     "wall_s": 699,
+     "peak_total_rss_mb": 13416
+    }
+   ],
+   "output": {
+    "bytes": 82368144,
+    "sha256": "10c0f8fdf6b4feab008dc260b8e48d38a3decd2295f1ab13740df9b7ab8c7c25"
+   }
+  },
+  {
+   "what": "googlesql_wasm (Emscripten), redivis/googlesql-wasm v0.3.0 recipe retargeted to tag 2026.12.2",
+   "actions": 7386,
+   "patches": {
+    "icu_disable_tools.patch": "applies unchanged",
+    "analyzer_options_utc.patch": "applies unchanged",
+    "internal_utils_int64_shift.patch": "applies unchanged"
+   },
+   "changes_to_the_recipe": [
+    "git_override commit -> commit of tag 2026.12.2; versions of protobuf, abseil-cpp, rules_cc, bazel_skylib, platforms -> those of the tag; .bazelversion -> 9.3.2",
+    "emsdk module 4.0.17 -> 7.0.5 (4.0.17 fails in analysis under Bazel 9.3.2: emscripten_toolchain/toolchain.bzl, 'provides' got NoneType)",
+    "python.toolchain(python_version = '3.11', is_default = True) in the root module (otherwise: no matching wheel for jinja2, the dependency module parses its pip requirements for 3.11 only)",
+    "build --@rules_go//go/config:linkmode=pie (set in googlesql's own .bazelrc, absent from the recipe's; without it the Go host tool textmapper does not link with the LLVM toolchain)",
+    "only on this machine: toolchains_llvm with a user sysroot as host toolchain (the recipe expects a host C compiler)"
+   ],
+   "runs": [
+    {
+     "emsdk": "4.0.17",
+     "jobs": 4,
+     "result": "analysis error (emsdk / Bazel 9)",
+     "wall_s": 21
+    },
+    {
+     "emsdk": "7.0.5",
+     "jobs": 4,
+     "result": "analysis error (Python wheel)",
+     "wall_s": 24
+    },
+    {
+     "emsdk": "7.0.5",
+     "jobs": 4,
+     "result": "link error of Go host tool after 5,854 actions",
+     "wall_s": 410,
+     "peak_total_rss_mb": 4172
+    },
+    {
+     "emsdk": "7.0.5",
+     "jobs": 4,
+     "result": "success (continued; 1,573 actions executed)",
+     "wall_s": 618,
+     "peak_total_rss_mb": 8950
+    },
+    {
+     "emsdk": "7.0.5",
+     "jobs": 4,
+     "result": "success, second build in another directory = empty output base, shared repository cache; 7,386 actions executed, 0 action cache hits; light native jobs ran beside it",
+     "wall_s": 786,
+     "peak_total_rss_mb": 10481,
+     "peak_note": "includes the other jobs"
+    }
+   ],
+   "output": {
+    "file": "googlesql_bridge.wasm",
+    "bytes": 26335409,
+    "sha256": "864551c7fcd84d2bdc316a61a806ec9620f0aa8be89a4085b33b413f4aa1dbcc",
+    "redivis_v0.3.0_module_bytes": 25425871,
+    "second_build_sha256": "864551c7fcd84d2bdc316a61a806ec9620f0aa8be89a4085b33b413f4aa1dbcc",
+    "second_build_identical": true,
+    "js_loader_sha256_both_builds": "9498457ed7fbb3252fc9fc08b16565296356ba54e9a3502c98fcecbb70a8f635"
+   },
+   "not_done": [
+    "build on a CI runner or another machine",
+    "other host OS",
+    "module with a time zone database (one attempt failed at the link step: file_packager cannot find emcc in the sandboxed emsdk layout)"
+   ],
+   "variants": [
+    {
+     "FT_NO_FOLD": "1",
+     "what": "bridge.cc with options.set_fold_literal_cast(false)",
+     "wall_s_incremental": 57,
+     "bytes": 26335435,
+     "sha256": "ee21afa23abdc439c1b51736c6e03105cc9e7d80e77c8d076451725ec0142206"
+    }
+   ]
+  },
+  {
+   "what": "bridge_native, native, tag 2026.12.2, FT_NO_FOLD=1",
+   "bazel": "9.3.2",
+   "runs": [
+    {
+     "jobs": 3,
+     "result": "success, incremental (bridge only)",
+     "wall_s": 19
+    }
+   ],
+   "output": {
+    "bytes": 82368176
+   }
+  }
+ ],
+ "bazel_output_root_after_all_builds_gb": 46,
+ "bazel_output_root_after_execute_query_only_gb": 17,
+ "disk": {
+  "one_output_base_of_the_module_build_gb": 1.5,
+  "shared_cache_directory_under_output_user_root_gb": 28,
+  "note": "du counts hard-linked files once; everything under the output user root together was 46 GB before the second module build"
+ }
+}

@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS `flowtract-fixture.mart.new_table` (id INT64 NOT NULL, label STRING OPTIONS (description = 'x'), amounts ARRAY<NUMERIC>, info STRUCT<a INT64, b DATE>) PARTITION BY _PARTITIONDATE

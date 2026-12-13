@@ -1,0 +1,1 @@
+SELECT JSON '{' AS j

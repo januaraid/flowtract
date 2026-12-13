@@ -23,15 +23,16 @@ offline, without any warehouse (see "Offline artifacts and the later comparison"
   reject (`dataform/compile-with-errors.json`, `dbt/incremental-empty-flag/`).
 * `artifacts/altered/` holds files that **no CLI produced**. Each is a real artifact with
   one deliberate defect (a missing node, a cycle, a missing branch, ...). The files are
-  not in the repository (about 40 MB, ignored by `.gitignore`); generate them with
+  not in the repository (about 75 MB, ignored by `.gitignore`); generate them with
 
       python testdata/shop/tools/make_altered.py
 
   (standard library only, deterministic; it reads `artifacts/real/dataform/compile.json`,
-  `artifacts/real/dbt/creation` and `artifacts/real/dbt/incremental`). The list of the
+  `artifacts/real/dbt/creation`, `artifacts/real/dbt/incremental` and
+  `artifacts/real/dbt/full-refresh`). The list of the
   cases, each with a one-line description and the outcome of `flowtract read` for it, is
   `artifacts/ALTERED-CASES.md`; the script rewrites it, and it is committed. Every dbt
-  case is a complete pair `creation/` + `incremental/`.
+  case is a complete triple `creation/` + `incremental/` + `full-refresh/`.
 
 `python scripts/check_read.py <flowtract executable> <flowtract-read executable> testdata/shop` reads the
 real artifacts and every case with the product and compares the answers with the files
@@ -66,8 +67,9 @@ both projects, as far as the frameworks allow.
 | `mart.event_type_counts` | table | final table that reads an upstream incremental table (`staging.order_events_log`) |
 | `mart.shipped_events` | incremental | a dependency (`mart.valid_orders`) that appears only in the incremental branch |
 | `mart.order_ids_seen` | incremental | a dependency (`staging.stg_orders`) that appears only in the creation branch; the incremental branch reads `raw.order_events` instead |
+| `mart.events_since_cutoff` (dbt only) | incremental, no unique key | an explicit full refresh with a query of its own: the model branches on `flags.FULL_REFRESH`, so the three compile results (creation, incremental, `--full-refresh`) hold three different queries. Dataform has no counterpart: its compile result does not depend on the run flag |
 
-The first ten rows are the "clean" part: `definitions/{sources,staging,mart,branch_deps}`
+The rows above are the "clean" part: `definitions/{sources,staging,mart,branch_deps}`
 and `models/{sources.yml,staging,mart,branch_deps}`.
 
 In dbt, `shipped_events` needs the comment `-- depends_on: {{ ref('valid_orders') }}`:
@@ -94,6 +96,7 @@ Kept in separate files: `dataform/definitions/unsupported/`, and in dbt
 | `daily_revenue_mv` | a materialized view |
 | `disabled_table` | `disabled: true` |
 | `js_defined_table` (`.js`) | an action defined with the JavaScript API |
+| `jit_event_summary` (`.js`) | a table compiled at run time (`jitCode`, just-in-time compilation): the compile result holds no query for it |
 
 | dbt | What |
 | --- | --- |
@@ -103,8 +106,11 @@ Kept in separate files: `dataform/definitions/unsupported/`, and in dbt
 | `models/unsupported/orders_merge_columns` | `merge_update_columns`, `on_schema_change: append_new_columns`; generic data tests (`unique`, `not_null`) |
 | `models/unsupported/orders_with_hooks` | `pre_hook`, `post_hook` |
 | `models/unsupported/eph_recent_orders`, `orders_via_ephemeral` | an ephemeral model and its reader |
-| `models/unsupported/events_protected` | `full_refresh: false` |
+| `models/unsupported/events_protected` | `full_refresh: false`. **Not unsupported**: since the seventh directive the declaration is read (`fullRefresh: never`) and the model is a supported incremental node, delivered with a warning (`flag_dependence_not_checked` without, `flag_dependence_one_rendering` with the full-refresh compile result). It stays in this directory, and its description in `schema.yml` still says "Unsupported", because changing either would change the committed compile results |
 | `models/unsupported/events_always_rebuilt` | `full_refresh: true` |
+| `models/unsupported/events_protected_flag_branch` | `full_refresh: false` and a branch on `flags.FULL_REFRESH`: dbt renders the body with the flag even for such a model, so the compiled code under the flag is neither the creation nor the incremental query (seen only when the full-refresh compile result is given) |
+| `models/unsupported/orders_flag_table` | a table whose query branches on `flags.FULL_REFRESH` (seen only when the full-refresh compile result is given) |
+| `dbt_project.yml` (`on-run-start`, `on-run-end`) | hooks of the whole run: nodes of resource type `operation`, in no model's dependencies |
 | `models/unsupported/orders_expression_key` | a `unique_key` that is an SQL expression |
 | `models/unsupported/orders_string_key` | a `unique_key` written as a string (`'order_id'`) instead of a list: how NULL keys match then depends on a project flag that no artifact records |
 | `models/unsupported/py_order_counts.py` | a Python model |
@@ -168,6 +174,9 @@ for the BigQuery metadata API (`tools/bq_stub.py`; it holds no data and runs no 
     $STUB --state all &                                         # every table exists
     dbt compile --no-populate-cache --profiles-dir profiles-offline
     # -> artifacts/real/dbt/incremental
+    # the explicit full refresh, with the stub in the same state:
+    dbt compile --no-populate-cache --full-refresh --profiles-dir profiles-offline
+    # -> artifacts/real/dbt/full-refresh
     # and, for the set a reader has to reject, with the stub in the same state:
     dbt compile --no-populate-cache --empty --profiles-dir profiles-offline
     # -> artifacts/real/dbt/incremental-empty-flag
@@ -177,10 +186,12 @@ cannot build its client object without one) and an API endpoint on 127.0.0.1. Do
 `dbt compile` with it while the stub is not running: dbt would retry the unreachable
 endpoint for minutes.
 
-Overriding the macro `is_incremental` in the project is not a way to obtain the two
-branches: a compile result of a project that replaces a built-in macro is refused by
-`flowtract read` as outside the supported range (the altered case
-`dbt/is-incremental-override/` in `artifacts/ALTERED-CASES.md` shows it).
+Overriding the macro `is_incremental` in the project is not the way the stored sets were
+made: the compile results are to be made from the unmodified project. A compile result of
+a project with such a macro is read by `flowtract read` with the warning
+`macro_may_replace_builtin` (the altered case `dbt/is-incremental-override/` in
+`artifacts/ALTERED-CASES.md` shows it); that the update follows the standard processing
+is then to be confirmed outside Flowtract.
 
 `target/`, `logs/`, `node_modules/`, `dbt_packages/` and `.lake/` are ignored by
 `.gitignore`; line endings of the sources are LF on every platform (`.gitattributes`).

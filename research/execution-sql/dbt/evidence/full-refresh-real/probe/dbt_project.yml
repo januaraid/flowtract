@@ -1,0 +1,10 @@
+# Fictional probe project: how a dbt incremental model can depend on the full-refresh request
+# (dbt-core 1.12.8, dbt-bigquery 1.12.5). No real data. The project id comes from the environment
+# variable FLOWTRACT_BQ_PROJECT, the input dataset from PROBE_SOURCE_DATASET (default probe_source).
+name: probe
+version: "1.0"
+config-version: 2
+profile: shop
+model-paths: ["models"]
+flags:
+  send_anonymous_usage_stats: false

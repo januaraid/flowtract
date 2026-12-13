@@ -1,0 +1,1 @@
+SELECT CAST('１２' AS INT64) AS a

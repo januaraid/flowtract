@@ -13,8 +13,10 @@ nothing.
 
 The order of the judgement, and the exit class of each step:
 
-1. the command line is parsed by `Cli.parse` (usage, 2); `--compiled-incremental` together
-   with `--framework dataform` is a usage error — a Dataform artifact holds both queries;
+1. the command line is parsed by `Cli.parse` (usage, 2); `--compiled-incremental` or
+   `--compiled-full-refresh` together with `--framework dataform` is a usage error — a
+   Dataform artifact holds both queries and rebuilds with its creation query
+   (`misapplied`);
 2. a combination of framework, dialect and engine that is not supported: unsupported (4);
 3. the artifact is missing, unreadable, not JSON, or not recognisable as the artifact of
    a framework: unusable (3). The framework is recognised from the artifact itself — a
@@ -46,7 +48,18 @@ anything unsupported in the artifact.
 line passes `Cli.parse`, and `human` when it does not: an option of a command line that
 cannot be parsed is not relied on, so a usage error found by the parser is printed in the
 human format even when `--format json` was typed. A usage error found after parsing
-(`--compiled-incremental` with Dataform) is printed in the named format.
+(`--compiled-incremental` or `--compiled-full-refresh` with Dataform) is printed in the
+named format.
+
+**Exit code 0 of `read` is not a verification.** A delivered answer says that the
+artifacts were read and are consistent, and — with a target — that nothing the reading
+can see puts its closure outside the supported range. It never says that a verification
+was established: `read` analyses no SQL and proves nothing. The first sentence of the
+message of every delivered answer says so (`ReadReport.deliveredMessage`), the report
+carries the field `verification` with the fixed value `verificationState` (`none`), and
+the outside premises of any later verification are listed (`outsidePremises`,
+`Reading.warnings`). A `read` without `--target` stays exit code 0 (owner decision,
+seventh directive).
 
 **Without a target, nodes outside the supported range do not prevent a delivered
 answer**: the report lists them per node. A project usually has such nodes somewhere, and
@@ -119,7 +132,7 @@ def compiledOf (a : ArtifactIn) : Dbt.Compiled :=
   let problem (n : String) : List String :=
     match file n with
     | none => [label ++ ": " ++ n ++ " is missing"]
-    | some f => if f.json.isSome then [] else [label ++ ": " ++ n ++ " is not valid JSON: " ++ f.error]
+    | some f => if f.json.isSome then [] else [label ++ ": " ++ n ++ " could not be read as JSON: " ++ f.error]
   { label := label
     manifest := (file "manifest.json").bind (·.json)
     runResults := (file "run_results.json").bind (·.json)
@@ -132,8 +145,19 @@ recognised from the artifact, never from the option.
 意味: 渡された成果物がどの枠組みのものかを、成果物そのものから見分けて、その枠組みの読み取りの
 規則を当てる。ファイルで、その文書に `dataformCoreVersion` があれば Dataform。ディレクトリで、
 `manifest.json` があれば dbt。成果物が無い・読めない・JSON でない・どちらとも見分けられない
-ときは、理由を返す。`wantIncremental` は、呼び出しが `--compiled-incremental` を指定したかどうか。 -/
-def recognise (i : ReadInput) (wantIncremental : Bool) : Except String Reading :=
+ときは、理由を返す。`wantIncremental`・`wantFullRefresh` は、呼び出しが `--compiled-incremental`・
+`--compiled-full-refresh` を指定したかどうか。指定されたのに渡されていない・ディレクトリでない
+ときは、理由を返す（指定されたコンパイル結果を、無いものとして読み進めることはしない）。 -/
+def recognise (i : ReadInput) (wantIncremental wantFullRefresh : Bool) : Except String Reading :=
+  let second (want : Bool) (opt : String) : Except String (Option Dbt.Compiled) :=
+    if want then
+      match i.artifacts.find? (·.option == opt) with
+      | none => .error ("--" ++ opt ++ ": no artifact was handed over")
+      | some b =>
+        if b.kind == "directory" then .ok (some (compiledOf b))
+        else .error ("--" ++ opt ++ ": not a directory that can be read (" ++ b.kind ++
+          (if b.detail == "" then "" else ": " ++ b.detail) ++ ")")
+    else .ok none
   match i.artifacts.find? (·.option == "compiled") with
   | none => .error "--compiled: no artifact was handed over"
   | some a =>
@@ -141,7 +165,7 @@ def recognise (i : ReadInput) (wantIncremental : Bool) : Except String Reading :
       match a.files with
       | [f] =>
         match f.json with
-        | none => .error ("--compiled: the file is not valid JSON: " ++ f.error)
+        | none => .error ("--compiled: the file could not be read as JSON: " ++ f.error)
         | some j =>
           if (j.get? "dataformCoreVersion").isSome then .ok (Dataform.read j)
           else .error "--compiled: the file is not recognised as a Dataform compile result (no dataformCoreVersion); a dbt compile result is given as a directory"
@@ -149,14 +173,12 @@ def recognise (i : ReadInput) (wantIncremental : Bool) : Except String Reading :
     else if a.kind == "directory" then
       if (a.files.find? (·.name == "manifest.json")).isNone then
         .error "--compiled: the directory has no manifest.json: not recognised as a dbt compile result; a Dataform compile result is given as a file"
-      else if wantIncremental then
-        match i.artifacts.find? (·.option == "compiled-incremental") with
-        | none => .error "--compiled-incremental: no artifact was handed over"
-        | some b =>
-          if b.kind == "directory" then .ok (Dbt.read (compiledOf a) (some (compiledOf b)))
-          else .error ("--compiled-incremental: not a directory that can be read (" ++ b.kind ++
-            (if b.detail == "" then "" else ": " ++ b.detail) ++ ")")
-      else .ok (Dbt.read (compiledOf a) none)
+      else
+        match second wantIncremental "compiled-incremental",
+            second wantFullRefresh "compiled-full-refresh" with
+        | .error msg, _ => .error msg
+        | .ok _, .error msg => .error msg
+        | .ok inc, .ok fr => .ok (Dbt.read (compiledOf a) inc fr)
     else .error ("--compiled: cannot be read (" ++ a.kind ++
       (if a.detail == "" then "" else ": " ++ a.detail) ++ ")")
 
@@ -196,11 +218,38 @@ structure TargetReport where
   sameBranches : List String
   deriving DecidableEq, Repr
 
+/-- The premises of every later verification result about a target that the reading cannot
+establish and that have to be confirmed outside Flowtract.
+
+意味: この読み取りをもとにした検証結果が前提とすることのうち、読み取りでは確かめられず、Flowtract の
+外で確認しなければならないことの一覧（決まった文）。成果物が、実行されるプロジェクトの公式の
+コンパイル結果そのものであること。依存閉包の外の処理（閉包の外のアクション・フック、ほかの
+プロジェクト、手作業の変更）が、閉包のテーブルに干渉しないこと。テーブルを作る・更新する処理が、
+枠組みの標準のものであること。dbt では、どのコンパイル結果がどの状態のものかという申告が正しい
+こと。ツールの版が調べた版でなければ、互換性。対象ごとに挙げる具体的な事項（マクロ、版など）は
+`Reading.warnings` にある。これらは、成り立つことを Flowtract が確かめた事項ではない。 -/
+def outsidePremises (r : Reading) : List String :=
+  [ "The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.",
+    "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure (the detectable candidates are listed, per target, in target.notAnalysed; they are information, not a rejection).",
+    "The statements that create and update the tables are the standard ones of the framework for the declared update (creation and full refresh replace the table by the result of the query; append inserts; merge by key updates and inserts). Flowtract verifies the compiled queries under this update model, not the statements the framework generates." ] ++
+  (if r.extraction.framework = .dbt then
+    [ "dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).",
+      "dbt: the SQL of no table, no view and no model declared never to be rebuilt (full_refresh: false) depends on the full-refresh request of a run (flags.FULL_REFRESH reaches the body of every model; the formal model has one query for a table or view and no full-refresh run for a model that is never rebuilt). Without --compiled-full-refresh nothing was compared; with it one rendering under the flag was compared. The models concerned are named in warnings (flag_dependence_not_checked, flag_dependence_one_rendering)." ]
+   else []) ++
+  (if r.versionConfirmed then [] else
+    [ "The tool version is not the examined one: compatibility of the artifact format and of the executed statements is assumed, not confirmed." ])
+
+/-- 意味: 操作 `read` の答えが、検証について述べること。決まった語 `none`: 検証は行っておらず、
+成立もしていない。操作 `read` のどの答えでも、この値である。 -/
+def verificationState : String := "none"
+
 /-- The judgement about a named target.
 
 意味: 対象が指定されたときの判定。名前がちょうど一つのノードを指さなければ「入力が使えない」。
-対象の依存閉包（宣言された依存の上）に、対応範囲の外にあるものがあれば「対応範囲外」。無ければ
-「答えを届けた」。閉包の外にあって対応しているノードでないもの、閉包の中で 2 つのコンパイル済みコードが同じ増分更新のノード（`same` の
+対象の依存閉包（宣言された依存の上）に、対応範囲の外にあるものがあれば「対応範囲外」（閉包の
+ノード自身の処理の一部である、意味を定めていない書き込み — 前後に実行する文、フック — は、その
+ノードの「意味を定めていない宣言された機能」として、ここに入る）。無ければ「答えを届けた」。
+閉包の外に書き込みうるものがあることだけを理由に、対象を拒否することはしない。閉包の外にあって対応しているノードでないもの、閉包の中で 2 つのコンパイル済みコードが同じ増分更新のノード（`same` の
 うち閉包にあるもの）は、報告に挙げるだけで、判定を変えない。 -/
 def judgeTarget (e : Content) (same : List String) (t : String) :
     Cli.Outcome × Option TargetReport :=
@@ -271,7 +320,7 @@ def targetNotes (named : Bool) (t : Option TargetReport) : List String :=
     | some tr =>
       (if tr.outside.isEmpty then [] else
         [ "NOT ANALYSED: " ++ toString (tr.outside.map (·.1)).eraseDups.length ++
-          " node(s) outside the closure of the target are not supported nodes (operations, hooks, tests, nodes with declared features without formal meaning; listed in target.notAnalysed). Their SQL is not analysed: whether one of them writes a table of the closure is not known. The closure follows the declared dependencies of the tables' own definitions only." ]) ++
+          " node(s) outside the closure of the target are not supported nodes (operations, hooks, tests, nodes with declared features without formal meaning; listed in target.notAnalysed). Their SQL is not analysed: whether one of them writes a table of the closure is not known. This is information, not a rejection: that nothing outside the closure interferes with its tables is an outside premise (outsidePremises). The closure follows the declared dependencies of the tables' own definitions only." ]) ++
       (if tr.sameBranches.isEmpty then [] else
         [ "SAME COMPILED CODE IN BOTH COMPILE RESULTS: " ++ ", ".intercalate tr.sameBranches ++
           " (incremental model(s) in the closure of the target; listed in target.sameBranches). This is legitimate for a model without an is_incremental() branch. Otherwise the second compile result was not compiled in the incremental state, and the query read as the incremental query is not the one that runs; which compile result is of which state is the caller's statement and is not checked." ])
@@ -281,7 +330,7 @@ def targetNotes (named : Bool) (t : Option TargetReport) : List String :=
 検証結果ではないこと。 -/
 def ReadReport.notes (rep : ReadReport) : List String :=
   rep.reading.notes ++ targetNotes rep.targetNamed rep.target ++
-    [ "This is a report of what was read from the compiled artifacts. It is not a verification result: no SQL was analysed and nothing was proved." ]
+    [ "This is a report of what was read from the compiled artifacts. It is not a verification result: no SQL was analysed and nothing was proved. Exit code 0 of read means that reading succeeded, never that a verification was established." ]
 
 /-- 意味: 読み取ったノードのうち、増分の状態のコンパイル結果が与えられなかったために、増分更新の
 ノードとして読み取られなかったもの（dbt。種別「その他」、名前は `Dbt.noIncrementalResult`）の数。 -/
@@ -289,11 +338,21 @@ def ReadReport.withoutIncrementalResult (rep : ReadReport) : Nat :=
   (rep.reading.extraction.content.nodes.filter fun n =>
     n.kind == .other Dbt.noIncrementalResult).length
 
-/-- The message of a delivered answer (exit code 0). It says, in the first lines a reader
+/-- 意味: 読み取ったノードのうち、全件更新のコンパイル結果が与えられなかったために、増分更新の
+ノードとして読み取られなかったもの（dbt。種別「その他」、名前は `Dbt.noFullRefreshResult`）の数。 -/
+def ReadReport.withoutFullRefreshResult (rep : ReadReport) : Nat :=
+  (rep.reading.extraction.content.nodes.filter fun n =>
+    n.kind == .other Dbt.noFullRefreshResult).length
+
+/-- The message of a delivered answer (exit code 0). Its first sentence says that reading
+succeeded and that this is not a verification; then it says, in the first lines a reader
 sees, what the exit code does not cover.
 
-意味: 「答えを届けた」（終了コード 0）ときの、答えの先頭に出す文。終了コード 0 が述べていない
-ことを、注記の一覧を読まなくても分かるように、ここに書く。対象が指定されていなければ、対応範囲の
+意味: 「答えを届けた」（終了コード 0）ときの、答えの先頭に出す文。最初の文で、「読み取りが成功
+した」ことと、それが「検証が成立した」ことではないことを述べる（`read` の終了コード 0 を、検証の
+成立と読み違えないようにする）。続けて、終了コード 0 が述べていないことを、注記の一覧を読まなくても
+分かるように書く。警告があれば、その数。全件更新のコンパイル結果が与えられず、増分更新のノードと
+して読み取られなかったモデルがあれば、その数。対象が指定されていなければ、対応範囲の
 判定をしていないこと。対象が指定されていれば、閉包の外にあって解析していないノードの数、閉包の
 中で 2 つのコンパイル済みコードが同じ増分更新のモデルの数とその意味。増分の状態のコンパイル結果が
 与えられず、増分更新のノードとして読み取られなかったモデルがあれば、その数。最後に、検証結果では
@@ -302,6 +361,7 @@ sees, what the exit code does not cover.
 例: 対象を指定し、閉包の外に対応していないノードが 13 個あるとき、文は「…13 node(s) outside the
 closure of the target are not supported nodes and were NOT analysed…」を含む。 -/
 def ReadReport.deliveredMessage (rep : ReadReport) : String :=
+  "READING SUCCEEDED; NO VERIFICATION WAS PERFORMED OR ESTABLISHED. " ++
   (match rep.targetNamed, rep.target with
     | true, some tr =>
       "The compiled artifacts were read; nothing the reading can see puts the closure of the target outside the supported range (the SQL was not analysed)." ++
@@ -317,7 +377,25 @@ def ReadReport.deliveredMessage (rep : ReadReport) : String :=
     " No incremental compile result was given (--compiled-incremental): " ++
     toString rep.withoutIncrementalResult ++
     " incremental model(s) were not read as incremental nodes and are outside the supported range.") ++
-  " This is not a verification result."
+  (if rep.withoutFullRefreshResult = 0 then "" else
+    " No full-refresh compile result was given (--compiled-full-refresh): " ++
+    toString rep.withoutFullRefreshResult ++
+    " incremental model(s) whose full refresh is allowed were not read as incremental nodes and are outside the supported range.") ++
+  (if rep.reading.warnings.isEmpty then "" else
+    " " ++ toString rep.reading.warnings.length ++
+    " warning(s) name what has to be confirmed outside Flowtract (warnings); they concern the whole artifact, not only the closure of a target.") ++
+  " Exit code 0 of read is not a verification result."
+
+/-- The first option on the command line that names a second compile result of dbt
+although the framework is given as Dataform.
+
+意味: 枠組みが Dataform と指定されているのに付いている、dbt だけのオプション（増分の状態の
+コンパイル結果、全件更新のコンパイル結果）のうち、最初のもの。無ければ「なし」。Dataform の成果物は
+一つで両方のクエリを持ち、全件更新は作成のクエリを使うので、これらは呼び出し方の誤りである。 -/
+def misapplied (inv : Cli.Invocation) : Option Cli.Opt :=
+  if inv.get .framework = some "dataform" then
+    [Cli.Opt.compiledIncremental, .compiledFullRefresh].find? fun o => (inv.get o).isSome
+  else none
 
 /-- 意味: 操作 `read` の答え。結果（終了コードはここから決まる）と、作れたところまでの報告。 -/
 structure Answer where
@@ -334,15 +412,16 @@ def readAnswer (i : ReadInput) : Answer :=
   | .error e => ⟨.usage e, none⟩
   | .ok inv =>
     if inv.operation ≠ .read then ⟨.usage (.unknownOperation i.operation), none⟩
-    else if inv.get .framework = some "dataform" ∧ (inv.get .compiledIncremental).isSome then
-      ⟨.usage (.notApplicable .compiledIncremental), none⟩
+    else if (misapplied inv).isSome then
+      ⟨.usage (.notApplicable ((misapplied inv).getD .compiledIncremental)), none⟩
     else
       match inv.combination with
       | none => ⟨.usage (.missingOption .framework), none⟩
       | some k =>
         if k.supported = false then ⟨.unsupported (.combination k), none⟩
         else
-          match recognise i (inv.get .compiledIncremental).isSome with
+          match recognise i (inv.get .compiledIncremental).isSome
+              (inv.get .compiledFullRefresh).isSome with
           | .error msg => ⟨.input (.artifact msg), none⟩
           | .ok r =>
             ⟨(judge inv r).1,
@@ -379,8 +458,8 @@ def optStr : Option String → Json
 
 /-- The canonical text of a node's definition: what its digest is computed from. It names
 every part of the definition: kind, creation query, the declaration of the update (query,
-strategy and key as written, mapped update, full-refresh declaration) and the declared
-features without formal meaning.
+strategy and key as written, mapped update, full-refresh declaration, the full-refresh
+query where the node has one of its own) and the declared features without formal meaning.
 
 意味: ノードのコンパイル済みの定義の、正準な文字列。識別値は、この文字列の SHA-256 とする。定義の
 すべての部分（種別、作成のクエリ、更新の宣言、意味を定めていない宣言された機能）を、決まった
@@ -397,7 +476,8 @@ def Definition.canonical (d : Definition) : String :=
         | some inc => .obj
           [ ("query", optStr inc.query), ("declaredStrategy", optStr inc.strategy),
             ("declaredKey", .str inc.uniqueKey.written), ("method", inc.update.toJson),
-            ("fullRefresh", .str (fullRefreshName inc.fullRefresh)) ]),
+            ("fullRefresh", .str (fullRefreshName inc.fullRefresh)),
+            ("refresh", optStr inc.refresh) ]),
       ("declaredUnsupported", .arr (d.declaredUnsupported.map fun f =>
         .arr [.str f.1, .str f.2])) ]).render
 
@@ -582,8 +662,8 @@ else the artifact says and whatever target is named.
 
 **使えない理由が一つでもある読み取りについての判定は、「入力が使えない」（終了コード 3）である。**
 ほかに何が書かれていても、どの対象が指定されていても、対応範囲外（4）や「答えを届けた」（0）に
-なることはない。Dataform の `graph_errors_unusable`・`unknown_version_unusable`、dbt の
-`run_unusable`・`same_invocation_unusable` が「使えない理由がある」と述べる読み取りは、これにより
+なることはない。Dataform の `graph_errors_unusable`、dbt の `run_unusable`・`wrong_role_unusable` が
+「使えない理由がある」と述べる読み取りは、これにより
 終了コード 3 になる。
 
 変数:
@@ -614,7 +694,8 @@ no defect.
 theorem read_delivered (i : ReadInput) (h : Cli.exitCode (readAnswer i).outcome = 0) :
     ∃ inv rep, Cli.parse ⟨i.operation, i.options⟩ = .ok inv ∧ inv.operation = .read ∧
       (readAnswer i).report = some rep ∧
-      recognise i (inv.get .compiledIncremental).isSome = .ok rep.reading ∧
+      recognise i (inv.get .compiledIncremental).isSome
+        (inv.get .compiledFullRefresh).isSome = .ok rep.reading ∧
       (judge inv rep.reading).1 = .delivered ∧
       rep.problems = [] ∧ rep.order.isSome = true ∧ rep.target = (judge inv rep.reading).2 := by
   have hd := (read_exit_zero_iff i).1 h
@@ -626,10 +707,9 @@ theorem read_delivered (i : ReadInput) (h : Cli.exitCode (readAnswer i).outcome 
     by_cases hop : inv.operation ≠ .read
     · simp [hop] at hd
     · simp only [hop, ↓reduceIte] at hd ⊢
-      by_cases hdf : inv.get .framework = some "dataform" ∧
-          (inv.get .compiledIncremental).isSome
+      by_cases hdf : (misapplied inv).isSome = true
       · simp [hdf] at hd
-      · simp only [hdf, ↓reduceIte] at hd ⊢
+      · simp only [hdf] at hd ⊢
         cases hk : inv.combination with
         | none => simp [hk] at hd
         | some k =>
@@ -637,7 +717,8 @@ theorem read_delivered (i : ReadInput) (h : Cli.exitCode (readAnswer i).outcome 
           by_cases hs : k.supported = false
           · simp [hs] at hd
           · simp only [hs] at hd ⊢
-            cases hr : recognise i (inv.get .compiledIncremental).isSome with
+            cases hr : recognise i (inv.get .compiledIncremental).isSome
+                (inv.get .compiledFullRefresh).isSome with
             | error msg => simp [hr] at hd
             | ok r =>
               simp only [hr] at hd ⊢

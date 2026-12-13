@@ -1,0 +1,26 @@
+{
+  "about": "HAND-WRITTEN. The schemas of the external input tables of the fictional shop fixture (testdata/shop). Neither the Dataform compile result nor the output of `flowtract read` carries them; the dbt manifest carries the column names and types that sources.yml happens to declare (documentation, not checked by dbt), and `flowtract read` does not pass them on. Everything is fictional.",
+  "project": "flowtract-fixture",
+  "tables": [
+    {"dataset": "raw", "name": "orders", "kind": "table", "columns": [
+        {"name": "order_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "customer_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "amount_cents", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "is_cancelled", "type": "BOOL", "mode": "NULLABLE"},
+        {"name": "ordered_at", "type": "TIMESTAMP", "mode": "NULLABLE"},
+        {"name": "updated_at", "type": "TIMESTAMP", "mode": "NULLABLE"}
+    ]},
+    {"dataset": "raw", "name": "customers", "kind": "table", "columns": [
+        {"name": "customer_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "country", "type": "STRING", "mode": "NULLABLE"},
+        {"name": "is_test", "type": "BOOL", "mode": "NULLABLE"}
+    ]},
+    {"dataset": "raw", "name": "order_events", "kind": "table", "columns": [
+        {"name": "event_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "order_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "event_type", "type": "STRING", "mode": "NULLABLE"},
+        {"name": "occurred_at", "type": "TIMESTAMP", "mode": "NULLABLE"}
+    ]}
+  ],
+  "functions": []
+}

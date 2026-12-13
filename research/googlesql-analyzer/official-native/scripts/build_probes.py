@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Write the probe corpus (time zones, Unicode identifiers, collation, literal folding) in the layout of the
+shared corpus, so that the same runners can be used.  usage: build_probes.py <probes dir>
+Every name is fictional. The cases have no expectation: they exist to compare builds of the analyzer."""
+import json, os, sys
+
+P = [
+ # --- time zones / TIMESTAMP literal folding
+ ("tz_literal_default", "SELECT TIMESTAMP '2026-01-01 00:00:00' AS t"),
+ ("tz_literal_named_tokyo", "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Tokyo' AS t"),
+ ("tz_literal_offset", "SELECT TIMESTAMP '2026-01-01 00:00:00+09' AS t"),
+ ("tz_literal_named_dst", "SELECT TIMESTAMP '2026-07-01 00:00:00 America/New_York' AS t"),
+ ("tz_literal_named_utc", "SELECT TIMESTAMP '2026-01-01 00:00:00 UTC' AS t"),
+ ("tz_literal_unknown_zone", "SELECT TIMESTAMP '2026-01-01 00:00:00 Mars/Phobos' AS t"),
+ ("tz_cast_string_default", "SELECT CAST('2026-01-01 00:00:00' AS TIMESTAMP) AS t"),
+ ("tz_cast_string_named", "SELECT CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS t"),
+ ("tz_cast_date_to_timestamp", "SELECT CAST(DATE '2026-01-01' AS TIMESTAMP) AS t"),
+ ("tz_cast_timestamp_to_date", "SELECT CAST(TIMESTAMP '2026-01-01 03:00:00+00' AS DATE) AS d"),
+ ("tz_cast_timestamp_to_string", "SELECT CAST(TIMESTAMP '2026-01-01 03:00:00+00' AS STRING) AS s"),
+ ("tz_function_named", "SELECT TIMESTAMP('2026-01-01 00:00:00', 'Asia/Tokyo') AS t"),
+ ("tz_at_time_zone", "SELECT EXTRACT(HOUR FROM TIMESTAMP '2026-01-01 00:00:00+00' AT TIME ZONE 'Asia/Tokyo') AS h"),
+ ("tz_literal_nanos", "SELECT TIMESTAMP '2026-01-01 00:00:00.123456789+00' AS t"),
+ ("tz_literal_max", "SELECT TIMESTAMP '9999-12-31 23:59:59.999999+00' AS t"),
+ ("tz_literal_min", "SELECT TIMESTAMP '0001-01-01 00:00:00+00' AS t"),
+ ("tz_literal_out_of_range", "SELECT TIMESTAMP '10000-01-01 00:00:00+00' AS t"),
+ ("tz_datetime_literal", "SELECT DATETIME '2026-01-01 00:00:00' AS t"),
+ ("tz_time_literal", "SELECT CAST('12:34:56.789' AS TIME) AS t"),
+ ("tz_date_invalid", "SELECT DATE '2026-02-30' AS d"),
+ # --- non-ASCII identifiers (ICU case folding / normalisation)
+ ("id_struct_field_umlaut_case", "SELECT s.`ä` AS v FROM (SELECT STRUCT(1 AS `Ä`) AS s)"),
+ ("id_column_umlaut_case", "SELECT `ä` AS v FROM (SELECT 1 AS `Ä`)"),
+ ("id_column_umlaut_same", "SELECT `ä` AS v FROM (SELECT 1 AS `ä`)"),
+ ("id_column_cyrillic_case", "SELECT `д` AS v FROM (SELECT 1 AS `Д`)"),
+ ("id_column_greek_sigma", "SELECT `σ` AS v FROM (SELECT 1 AS `Σ`)"),
+ ("id_column_greek_final_sigma", "SELECT `ς` AS v FROM (SELECT 1 AS `Σ`)"),
+ ("id_column_sharp_s", "SELECT `ss` AS v FROM (SELECT 1 AS `ß`)"),
+ ("id_column_turkish_i", "SELECT `i` AS v FROM (SELECT 1 AS `İ`)"),
+ ("id_column_fullwidth_vs_ascii", "SELECT `ａ` AS v FROM (SELECT 1 AS `a`)"),
+ ("id_column_fullwidth_case", "SELECT `ａ` AS v FROM (SELECT 1 AS `Ａ`)"),
+ ("id_column_composed_vs_decomposed", "SELECT `é` AS v FROM (SELECT 1 AS `é`)"),
+ ("id_column_kana_halfwidth", "SELECT `ｶ` AS v FROM (SELECT 1 AS `カ`)"),
+ ("id_column_japanese_same", "SELECT `金額` AS v FROM (SELECT 1 AS `金額`)"),
+ ("id_duplicate_umlaut_case_star", "SELECT * FROM (SELECT 1 AS `ä`, 2 AS `Ä`)"),
+ ("id_ambiguous_umlaut_case", "SELECT x.`ä` FROM (SELECT 1 AS `ä`, 2 AS `Ä`) AS x"),
+ ("id_ambiguous_ascii_case", "SELECT x.a FROM (SELECT 1 AS a, 2 AS A) AS x"),
+ ("id_table_alias_umlaut_case", "SELECT `Ä`.v FROM (SELECT 1 AS v) AS `ä`"),
+ ("id_cte_umlaut_case", "WITH `ä` AS (SELECT 1 AS v) SELECT v FROM `Ä`"),
+ ("id_group_by_alias_umlaut_case", "SELECT order_id AS `ä`, COUNT(*) AS n FROM `flowtract-fixture.raw.orders` GROUP BY `Ä`"),
+ ("id_struct_duplicate_field_case", "SELECT s.a AS v FROM (SELECT STRUCT(1 AS a, 2 AS A) AS s)"),
+ ("id_parameter_free_function_case", "SELECT cOnCaT('a', 'b') AS v"),
+ ("id_using_umlaut_case", "SELECT * FROM (SELECT 1 AS `ä`) AS l JOIN (SELECT 1 AS `Ä`) AS r USING (`ä`)"),
+ # --- collation
+ ("coll_collate_function", "SELECT COLLATE('a', 'und:ci') = 'A' AS v"),
+ ("coll_order_by_collate", "SELECT country FROM `flowtract-fixture.raw.customers` ORDER BY country COLLATE 'und:ci'"),
+ ("coll_like", "SELECT COLLATE('abc', 'und:ci') LIKE 'A%' AS v"),
+ ("coll_bad_name", "SELECT COLLATE('a', 'no_such_collation') = 'A' AS v"),
+ ("coll_binary", "SELECT COLLATE('a', 'binary') = 'A' AS v"),
+ # --- string functions that use ICU at run time (analysis only)
+ ("str_upper_lower", "SELECT UPPER('straße') AS u, LOWER('İ') AS l"),
+ ("str_normalize", "SELECT NORMALIZE('é', NFKC) AS n, NORMALIZE_AND_CASEFOLD('Ａ', NFKC) AS c"),
+ ("str_normalize_bad_mode", "SELECT NORMALIZE('a', NFX) AS n"),
+ ("str_literal_escape", "SELECT '\\u00e4' = 'ä' AS v, b'\\xff' AS b, '\\U0001F600' AS e"),
+ ("str_literal_bad_escape", "SELECT '\\ud800' AS v"),
+ ("str_regexp_bad_literal", "SELECT REGEXP_CONTAINS('a', r'(') AS v"),
+ ("str_format_bad", "SELECT FORMAT('%d', 'a') AS v"),
+ ("str_like_literal", "SELECT 'ä' LIKE 'Ä' AS v"),
+ # --- literal folding in the numeric base layer (wasm32 / 128-bit integers)
+ ("num_int64_max", "SELECT 9223372036854775807 AS a, -9223372036854775808 AS b, 0x7FFFFFFFFFFFFFFF AS c"),
+ ("num_int64_overflow", "SELECT 9223372036854775808 AS a"),
+ ("num_numeric_max", "SELECT NUMERIC '99999999999999999999999999999.999999999' AS a, NUMERIC '-99999999999999999999999999999.999999999' AS b"),
+ ("num_numeric_overflow", "SELECT NUMERIC '1e29' AS a"),
+ ("num_numeric_rounding", "SELECT NUMERIC '0.1234567895' AS a, NUMERIC '1e-9' AS b, NUMERIC '1.5e3' AS c"),
+ ("num_bignumeric_max", "SELECT BIGNUMERIC '578960446186580977117854925043439539266.34992332820282019728792003956564819967' AS a, BIGNUMERIC '-578960446186580977117854925043439539266.34992332820282019728792003956564819968' AS b"),
+ ("num_bignumeric_overflow", "SELECT BIGNUMERIC '578960446186580977117854925043439539266.34992332820282019728792003956564819968' AS a"),
+ ("num_float_literals", "SELECT 1e308 AS a, 4.9e-324 AS b, 0.1 AS c, 1.7976931348623157e308 AS d, 123456789012345678 AS e, 1.0000000000000002 AS f"),
+ ("num_float_overflow", "SELECT 1e309 AS a"),
+ ("num_cast_string_int", "SELECT CAST('12' AS INT64) AS a, CAST(' 12 ' AS INT64) AS b, CAST('0x10' AS INT64) AS c, CAST('-0' AS INT64) AS d"),
+ ("num_cast_string_int_fullwidth", "SELECT CAST('１２' AS INT64) AS a"),
+ ("num_cast_string_float", "SELECT CAST('1e3' AS FLOAT64) AS a, CAST('nan' AS FLOAT64) AS b, CAST('-inf' AS FLOAT64) AS c, CAST('0.1' AS FLOAT64) AS d"),
+ ("num_cast_string_numeric", "SELECT CAST('0.1' AS NUMERIC) AS a, CAST('1e2' AS BIGNUMERIC) AS b, CAST('123456789.123456789' AS NUMERIC) AS c"),
+ ("num_cast_float_to_int", "SELECT CAST(2.5 AS INT64) AS a, CAST(-2.5 AS INT64) AS b, CAST(3.5 AS INT64) AS c"),
+ ("num_cast_float_to_int_overflow", "SELECT CAST(1e20 AS INT64) AS a"),
+ ("num_cast_int_to_numeric", "SELECT CAST(9223372036854775807 AS NUMERIC) AS a, CAST(1 AS BIGNUMERIC) AS b, CAST(0.1 AS NUMERIC) AS c"),
+ ("num_cast_numeric_to_float", "SELECT CAST(NUMERIC '0.1' AS FLOAT64) AS a, CAST(BIGNUMERIC '1e38' AS FLOAT64) AS b, CAST(NUMERIC '12345678901234567890.123456789' AS FLOAT64) AS c"),
+ ("num_cast_numeric_to_string", "SELECT CAST(NUMERIC '-0.5' AS STRING) AS a, CAST(1e100 AS STRING) AS b, CAST(0.1 AS STRING) AS c"),
+ ("num_cast_bool", "SELECT CAST('true' AS BOOL) AS a, CAST(1 AS BOOL) AS b, CAST('yes' AS BOOL) AS c"),
+ ("num_coerce_literal_numeric", "SELECT price + 2 AS a, price * 0.1 AS b, weight_kg + 1 AS c FROM `flowtract-fixture.raw.products`"),
+ ("num_interval_literal", "SELECT INTERVAL '1-2 3 4:5:6.789' YEAR TO SECOND AS i, INTERVAL 3 DAY AS d"),
+ ("num_json_literal", "SELECT JSON '{\"a\": 1.0, \"b\": [1e2, 12345678901234567890]}' AS j"),
+ ("num_json_bad", "SELECT JSON '{' AS j"),
+ ("num_range_literal", "SELECT RANGE<DATE> '[2026-01-01, 2026-02-01)' AS r"),
+ ("num_bytes_cast", "SELECT CAST(b'\\xe4' AS STRING) AS s"),
+ ("num_date_cast", "SELECT CAST('2026-01-01' AS DATE) AS a, CAST('2026-1-1' AS DATE) AS b, CAST(DATE '2026-01-01' AS STRING) AS c"),
+ ("num_array_struct_literal", "SELECT [1, 2.5, NUMERIC '3'] AS a, STRUCT(1 AS x, 'a' AS y) AS s, ARRAY<FLOAT64>[1, 2] AS f"),
+ # --- second batch, written after the first comparison: more places where a time zone database, the C library
+ #     (number parsing / printing) or 128-bit arithmetic is used while a literal is folded
+ ("tz_safe_cast_string_named", "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS t"),
+ ("tz_safe_cast_string_default", "SELECT SAFE_CAST('2026-01-01 00:00:00' AS TIMESTAMP) AS t"),
+ ("tz_safe_cast_string_bad", "SELECT SAFE_CAST('not a timestamp' AS TIMESTAMP) AS t"),
+ ("tz_coerce_string_named_compare", "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at > '2026-01-01 00:00:00 Asia/Tokyo'"),
+ ("tz_coerce_string_default_compare", "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at > '2026-01-01 00:00:00'"),
+ ("tz_coerce_string_named_function", "SELECT TIMESTAMP_DIFF(ordered_at, '2026-01-01 00:00:00 Asia/Tokyo', HOUR) AS h FROM `flowtract-fixture.raw.orders`"),
+ ("tz_coerce_string_named_between", "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at BETWEEN '2026-01-01 Asia/Tokyo' AND '2026-02-01 Asia/Tokyo'"),
+ ("tz_coerce_string_named_in", "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE ordered_at IN ('2026-01-01 00:00:00 Asia/Tokyo')"),
+ ("tz_literal_etc_utc", "SELECT TIMESTAMP '2026-01-01 00:00:00 Etc/UTC' AS a, TIMESTAMP '2026-01-01 00:00:00 GMT' AS b"),
+ ("tz_literal_utc_offset_name", "SELECT TIMESTAMP '2026-01-01 00:00:00 UTC+9' AS a"),
+ ("tz_literal_z_suffix", "SELECT TIMESTAMP '2026-01-01T00:00:00Z' AS a, TIMESTAMP '2026-01-01 00:00:00z' AS b"),
+ ("tz_literal_dst_gap", "SELECT TIMESTAMP '2026-03-08 02:30:00 America/Los_Angeles' AS a"),
+ ("tz_literal_leap_second", "SELECT TIMESTAMP '2026-06-30 23:59:60+00' AS a"),
+ ("tz_range_timestamp_named", "SELECT RANGE<TIMESTAMP> '[2026-01-01 00:00:00 Asia/Tokyo, 2026-02-01 00:00:00 Asia/Tokyo)' AS r"),
+ ("tz_range_timestamp_default", "SELECT RANGE<TIMESTAMP> '[2026-01-01 00:00:00, 2026-02-01 00:00:00)' AS r"),
+ ("tz_cast_timestamp_to_datetime", "SELECT CAST(TIMESTAMP '2026-01-01 03:00:00+00' AS DATETIME) AS a, CAST(TIMESTAMP '2026-01-01 03:00:00+00' AS TIME) AS b"),
+ ("tz_cast_datetime_to_timestamp", "SELECT CAST(DATETIME '2026-01-01 03:00:00' AS TIMESTAMP) AS a"),
+ ("tz_cast_format_clause", "SELECT CAST('2026-01-01 Asia/Tokyo' AS TIMESTAMP FORMAT 'YYYY-MM-DD TZR') AS a"),
+ ("tz_cast_at_time_zone", "SELECT CAST('2026-01-01 00:00:00' AS TIMESTAMP FORMAT 'YYYY-MM-DD HH24:MI:SS' AT TIME ZONE 'Asia/Tokyo') AS a"),
+ ("tz_date_from_timestamp_zone", "SELECT DATE(TIMESTAMP '2026-01-01 00:00:00+00', 'Asia/Tokyo') AS d, STRING(TIMESTAMP '2026-01-01 00:00:00+00', 'Asia/Tokyo') AS s"),
+ ("tz_bad_zone_argument", "SELECT DATE(TIMESTAMP '2026-01-01 00:00:00+00', 'Mars/Phobos') AS d"),
+ ("tz_datetime_bad_hour", "SELECT DATETIME '2026-01-01 24:00:00' AS a"),
+ ("tz_date_leap_day", "SELECT DATE '2024-02-29' AS a, DATE '9999-12-31' AS b, DATE '0001-01-01' AS c"),
+ ("tz_date_leap_day_bad", "SELECT DATE '2026-02-29' AS a"),
+ ("tz_datetime_t_separator", "SELECT CAST('2026-01-01T00:00:00' AS DATETIME) AS a, CAST('2026-01-01 00:00:00.123456789' AS DATETIME) AS b"),
+ ("c_strtod_boundaries", "SELECT CAST('1.7976931348623157e308' AS FLOAT64) AS a, CAST('4.9e-324' AS FLOAT64) AS b, CAST('2.2250738585072014e-308' AS FLOAT64) AS c, CAST('2.2250738585072011e-308' AS FLOAT64) AS d"),
+ ("c_strtod_underflow_overflow", "SELECT CAST('1e-400' AS FLOAT64) AS a, CAST('1e400' AS FLOAT64) AS b"),
+ ("c_strtod_forms", "SELECT CAST('+inf' AS FLOAT64) AS a, CAST('Infinity' AS FLOAT64) AS b, CAST('.5' AS FLOAT64) AS c, CAST('5.' AS FLOAT64) AS d, CAST('1E3' AS FLOAT64) AS e"),
+ ("c_strtod_hex_rejected", "SELECT CAST('0x1p3' AS FLOAT64) AS a"),
+ ("c_strtod_rounding", "SELECT CAST('0.30000000000000004' AS FLOAT64) AS a, CAST('9007199254740993' AS FLOAT64) AS b, CAST('0.1' AS FLOAT64) + 0.2 AS c"),
+ ("c_float_literal_rounding", "SELECT 0.30000000000000004 AS a, 9007199254740993.0 AS b, 1.7976931348623159e308 AS c, 2.2250738585072011e-308 AS d, 5e-324 AS e, 2.4703282292062328e-324 AS f"),
+ ("c_float_to_string", "SELECT CAST(0.1 AS STRING) AS a, CAST(1e21 AS STRING) AS b, CAST(1e-7 AS STRING) AS c, CAST(123456789.123 AS STRING) AS d, CAST(-0.0 AS STRING) AS e, CAST(1.0 AS STRING) AS f, CAST(1e15 AS STRING) AS g, CAST(1e16 AS STRING) AS h"),
+ ("c_float_to_string_special", "SELECT CAST(CAST('nan' AS FLOAT64) AS STRING) AS a, CAST(CAST('-inf' AS FLOAT64) AS STRING) AS b, CAST(0.30000000000000004 AS STRING) AS c, CAST(5e-324 AS STRING) AS d"),
+ ("c_float32", "SELECT CAST(0.1 AS FLOAT32) AS a, CAST('3.4028235e38' AS FLOAT32) AS b, CAST(16777217 AS FLOAT32) AS c, CAST(1e39 AS FLOAT32) AS d"),
+ ("c_int_parse_forms", "SELECT CAST('+12' AS INT64) AS a, CAST('0x1F' AS INT64) AS b, CAST('-0x8000000000000000' AS INT64) AS c, CAST('9223372036854775807' AS INT64) AS d, CAST('-9223372036854775808' AS INT64) AS e"),
+ ("c_int_parse_overflow", "SELECT CAST('9223372036854775808' AS INT64) AS a"),
+ ("c_int_parse_bad", "SELECT CAST('1_000' AS INT64) AS a"),
+ ("c_int_to_string", "SELECT CAST(-9223372036854775807 - 1 AS STRING) AS a, CAST(9223372036854775807 AS STRING) AS b, CAST(TRUE AS STRING) AS c"),
+ ("c_float_to_numeric", "SELECT CAST(0.1 AS NUMERIC) AS a, CAST(1e-9 AS NUMERIC) AS b, CAST(1.5e-10 AS NUMERIC) AS c, CAST(123456789.987654321 AS NUMERIC) AS d, CAST(1e28 AS NUMERIC) AS e, CAST(-1e28 AS NUMERIC) AS f, CAST(2.5e-10 AS NUMERIC) AS g"),
+ ("c_float_to_numeric_overflow", "SELECT CAST(1e29 AS NUMERIC) AS a"),
+ ("c_float_to_bignumeric", "SELECT CAST(1e38 AS BIGNUMERIC) AS a, CAST(0.1 AS BIGNUMERIC) AS b, CAST(1e-38 AS BIGNUMERIC) AS c, CAST(5.7e38 AS BIGNUMERIC) AS d, CAST(-5.7e38 AS BIGNUMERIC) AS e"),
+ ("c_float_to_bignumeric_overflow", "SELECT CAST(5.8e38 AS BIGNUMERIC) AS a"),
+ ("c_numeric_parameterized", "SELECT CAST('1.005' AS NUMERIC(10, 2)) AS a, CAST('-1.005' AS NUMERIC(10, 2)) AS b, CAST(NUMERIC '2.5' AS NUMERIC(2, 0)) AS c, CAST('12345678.125' AS BIGNUMERIC(20, 2)) AS d"),
+ ("c_numeric_parameterized_overflow", "SELECT CAST('123.45' AS NUMERIC(4, 2)) AS a"),
+ ("c_string_parameterized", "SELECT CAST('abc' AS STRING(2)) AS a"),
+ ("c_numeric_to_int", "SELECT CAST(NUMERIC '2.5' AS INT64) AS a, CAST(NUMERIC '-2.5' AS INT64) AS b, CAST(BIGNUMERIC '9223372036854775807.4' AS INT64) AS c"),
+ ("c_numeric_to_int_overflow", "SELECT CAST(BIGNUMERIC '9223372036854775807.5' AS INT64) AS a"),
+ ("c_numeric_to_string", "SELECT CAST(NUMERIC '1.500' AS STRING) AS a, CAST(BIGNUMERIC '-0.00000000000000000000000000000000000001' AS STRING) AS b, CAST(NUMERIC '1e10' AS STRING) AS c"),
+ ("c_numeric_literal_forms", "SELECT NUMERIC '+1.' AS a, NUMERIC '.5' AS b, NUMERIC '1E-9' AS c, NUMERIC '0.0000000005' AS d, NUMERIC '-0.0000000005' AS e, BIGNUMERIC '1e-38' AS f, BIGNUMERIC '5e-39' AS g"),
+ ("c_json_numbers", "SELECT JSON '1e400' AS a"),
+ ("c_json_numbers_ok", "SELECT JSON '[0.1, 1e308, -0, 18446744073709551615, 1.0e2, 123456789012345678901234567890]' AS a"),
+ ("c_interval_forms", "SELECT INTERVAL '1.5' SECOND AS a, INTERVAL '-1-2' YEAR TO MONTH AS b, INTERVAL '10000' YEAR AS c, CAST('P1Y2M3DT4H5M6.789S' AS INTERVAL) AS d"),
+ ("c_interval_overflow", "SELECT INTERVAL '10001' YEAR AS a"),
+ ("c_bytes_string_casts", "SELECT CAST(b'\\xc3\\xa4' AS STRING) AS a, CAST('ä' AS BYTES) AS b, CAST(b'abc' AS STRING FORMAT 'HEX') AS c"),
+ ("c_bytes_invalid_utf8", "SELECT CAST(b'\\xff\\xfe' AS STRING) AS a"),
+ ("c_bool_casts", "SELECT CAST('TRUE' AS BOOL) AS a, CAST('f' AS BOOL) AS b, CAST(0 AS BOOL) AS c, CAST(TRUE AS INT64) AS d"),
+ ("c_date_arith_literals", "SELECT DATE_TRUNC(DATE '2026-01-07', WEEK(MONDAY)) AS a, EXTRACT(ISOWEEK FROM DATE '2026-01-01') AS b, DATE '2026-01-31' + 1 AS c"),
+ ("c_array_struct_coercion", "SELECT [1, NULL, 2.5] AS a, [STRUCT(1 AS x), STRUCT(2.5 AS x)] AS b, IF(TRUE, [1], []) AS c, COALESCE(NULL, 1, 2.5) AS d"),
+ ("c_like_any", "SELECT 'ä' LIKE ANY ('Ä%', 'ä%') AS a, 'a' IN UNNEST(['a', 'b']) AS b"),
+ ("c_emoji_identifier", "SELECT `😀` AS `🙂` FROM (SELECT 1 AS `😀`)"),
+ ("c_error_message_non_ascii", "SELECT `カラム` FROM (SELECT 1 AS `列`)"),
+ ("c_long_in_list", "SELECT order_id FROM `flowtract-fixture.raw.orders` WHERE order_id IN (" + ", ".join(str(i) for i in range(1, 2001)) + ")"),
+ ("c_left_deep_sum", "SELECT " + " + ".join(["1"] * 400) + " AS s"),
+ ("c_nested_parens", "SELECT " + "(" * 200 + "1" + ")" * 200 + " AS s"),
+ ("c_nested_case", "SELECT " + "".join("CASE WHEN order_id = %d THEN %d ELSE " % (i, i) for i in range(60)) + "0" + " END" * 60 + " AS s FROM `flowtract-fixture.raw.orders`"),
+ ("c_nested_subqueries", "SELECT * FROM " + "(SELECT * FROM " * 60 + "`flowtract-fixture.raw.orders`" + ")" * 60),
+]
+
+
+def main():
+    out = sys.argv[1]
+    os.makedirs(os.path.join(out, "cases"), exist_ok=True)
+    cases = []
+    for i, (name, sql) in enumerate(P, 1):
+        f = "cases/p%02d_%s.sql" % (i, name)
+        open(os.path.join(out, f), "w", encoding="utf-8", newline="\n").write(sql + "\n")
+        cases.append({"id": "p%03d" % i, "file": f, "category": name.split("_")[0], "tests": name, "expected": None})
+    json.dump(cases, open(os.path.join(out, "cases.json"), "w", encoding="utf-8", newline="\n"), ensure_ascii=False, indent=1)
+    schema = {"project": "flowtract-fixture", "tables": [
+        {"dataset": "raw", "name": "orders", "kind": "table", "columns": [
+            {"name": "order_id", "type": "INT64", "mode": "NULLABLE"}, {"name": "customer_id", "type": "INT64", "mode": "NULLABLE"},
+            {"name": "ordered_at", "type": "TIMESTAMP", "mode": "NULLABLE"}]},
+        {"dataset": "raw", "name": "customers", "kind": "table", "columns": [
+            {"name": "customer_id", "type": "INT64", "mode": "NULLABLE"}, {"name": "country", "type": "STRING", "mode": "NULLABLE"}]},
+        {"dataset": "raw", "name": "products", "kind": "table", "columns": [
+            {"name": "product_id", "type": "INT64", "mode": "NULLABLE"}, {"name": "price", "type": "NUMERIC", "mode": "NULLABLE"},
+            {"name": "weight_kg", "type": "FLOAT64", "mode": "NULLABLE"}]}], "functions": []}
+    json.dump(schema, open(os.path.join(out, "schema.json"), "w", encoding="utf-8", newline="\n"), ensure_ascii=False, indent=1)
+    print(len(cases), "probe cases")
+
+
+main()

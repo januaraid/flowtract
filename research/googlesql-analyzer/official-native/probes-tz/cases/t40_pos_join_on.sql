@@ -1,0 +1,1 @@
+SELECT o.order_id FROM `flowtract-fixture.raw.orders` AS o JOIN `flowtract-fixture.raw.customers` AS c ON o.customer_id = c.customer_id AND SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) IS NOT NULL

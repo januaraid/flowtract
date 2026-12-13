@@ -1,0 +1,14 @@
+QueryStmt
++-output_column_list=
+| +-$query.$col1#7 AS `$col1` [INT64]
+| +-flowtract-fixture.raw.orders.order_id#1 AS order_id [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=[$query.$col1#7, flowtract-fixture.raw.orders.order_id#1]
+    +-expr_list=
+    | +-$col1#7 :=
+    |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
+    |     +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.amount_cents#3)
+    |     +-Literal(type=INT64, value=1)
+    +-input_scan=
+      +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, amount_cents#3, is_cancelled#4, ordered_at#5, updated_at#6], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2, 3, 4, 5])

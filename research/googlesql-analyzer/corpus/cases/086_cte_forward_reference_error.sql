@@ -1,0 +1,1 @@
+WITH a AS (SELECT x FROM b), b AS (SELECT 1 AS x) SELECT x FROM a

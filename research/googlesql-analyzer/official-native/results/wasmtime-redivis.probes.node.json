@@ -1,0 +1,20 @@
+{
+ "label": "nreq_probes 2026.10.3 redivis module: module under Node (A) vs module under wasmtime (B)",
+ "summary": {
+  "requests": 148,
+  "both_proto_identical": 100,
+  "both_proto_different": 0,
+  "both_error_identical": 47,
+  "both_error_different": 0,
+  "verdict_different": 1
+ },
+ "differences": [
+  {
+   "case": "p145_c_left_deep_sum",
+   "a": "proto",
+   "b": "missing",
+   "a_error": null,
+   "b_error": null
+  }
+ ]
+}

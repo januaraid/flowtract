@@ -1,0 +1,1 @@
+SELECT CAST(b'\xe4' AS STRING) AS s

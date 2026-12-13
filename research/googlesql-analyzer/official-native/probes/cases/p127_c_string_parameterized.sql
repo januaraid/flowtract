@@ -1,0 +1,1 @@
+SELECT CAST('abc' AS STRING(2)) AS a

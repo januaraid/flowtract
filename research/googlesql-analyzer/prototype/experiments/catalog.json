@@ -1,0 +1,48 @@
+{
+  "about": "Catalog of the similar-statement experiment: fictional tables of the shop fixture plus one table with FLOAT64 / NUMERIC / DATE columns and `raw.orders_narrow`, a variant of `raw.orders` without the TIMESTAMP columns (every column has a type of the formal model).",
+  "project": "flowtract-fixture",
+  "tables": [
+    {"dataset": "raw", "name": "orders", "kind": "table", "columns": [
+        {"name": "order_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "customer_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "amount_cents", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "is_cancelled", "type": "BOOL", "mode": "NULLABLE"},
+        {"name": "ordered_at", "type": "TIMESTAMP", "mode": "NULLABLE"},
+        {"name": "updated_at", "type": "TIMESTAMP", "mode": "NULLABLE"}
+    ]},
+    {"dataset": "raw", "name": "customers", "kind": "table", "columns": [
+        {"name": "customer_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "country", "type": "STRING", "mode": "NULLABLE"},
+        {"name": "is_test", "type": "BOOL", "mode": "NULLABLE"}
+    ]},
+    {"dataset": "raw", "name": "order_events", "kind": "table", "columns": [
+        {"name": "event_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "order_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "event_type", "type": "STRING", "mode": "NULLABLE"},
+        {"name": "occurred_at", "type": "TIMESTAMP", "mode": "NULLABLE"}
+    ]},
+    {"dataset": "raw", "name": "products", "kind": "table", "columns": [
+        {"name": "product_id", "type": "INT64", "mode": "REQUIRED"},
+        {"name": "name", "type": "STRING", "mode": "NULLABLE"},
+        {"name": "price", "type": "NUMERIC", "mode": "NULLABLE"},
+        {"name": "weight_kg", "type": "FLOAT64", "mode": "NULLABLE"},
+        {"name": "released_on", "type": "DATE", "mode": "NULLABLE"},
+        {"name": "tags", "type": "ARRAY<STRING>", "mode": "REPEATED", "element_type": "STRING"},
+        {"name": "dims", "type": "STRUCT<w INT64, h INT64>", "mode": "NULLABLE", "fields": [{"name": "w", "type": "INT64", "mode": "NULLABLE"}, {"name": "h", "type": "INT64", "mode": "NULLABLE"}]},
+        {"name": "attrs", "type": "JSON", "mode": "NULLABLE"}
+    ]},
+    {"dataset": "raw", "name": "order_items", "kind": "table", "columns": [
+        {"name": "order_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "product_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "quantity", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "unit_price", "type": "NUMERIC", "mode": "NULLABLE"}
+    ]},
+    {"dataset": "raw", "name": "orders_narrow", "kind": "table", "columns": [
+        {"name": "order_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "customer_id", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "amount_cents", "type": "INT64", "mode": "NULLABLE"},
+        {"name": "is_cancelled", "type": "BOOL", "mode": "NULLABLE"}
+    ]}
+  ],
+  "functions": []
+}

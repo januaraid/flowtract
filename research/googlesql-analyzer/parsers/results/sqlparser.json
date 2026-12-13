@@ -1,0 +1,2125 @@
+[
+ {
+  "file": "cases/001_select_columns.sql",
+  "id": "001",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/002_select_star.sql",
+  "id": "002",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/003_select_literals_no_from.sql",
+  "id": "003",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/004_select_distinct.sql",
+  "id": "004",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/005_select_trailing_comma.sql",
+  "id": "005",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/006_select_double_quoted_string.sql",
+  "id": "006",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/007_where_not_and.sql",
+  "id": "007",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/008_where_like_between_in.sql",
+  "id": "008",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/009_where_non_bool_error.sql",
+  "id": "009",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/010_where_ne_operators.sql",
+  "id": "010",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/011_alias_expression.sql",
+  "id": "011",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/012_alias_anonymous.sql",
+  "id": "012",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/013_alias_in_where_error.sql",
+  "id": "013",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/014_alias_duplicate_output_names.sql",
+  "id": "014",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/015_alias_order_by_limit.sql",
+  "id": "015",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/016_alias_table_duplicate_error.sql",
+  "id": "016",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/017_null_is_null.sql",
+  "id": "017",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/018_null_literal_equals.sql",
+  "id": "018",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/019_null_three_valued_logic.sql",
+  "id": "019",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/020_null_in_list.sql",
+  "id": "020",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/021_null_not_in_subquery.sql",
+  "id": "021",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/022_null_coalesce_ifnull_nullif.sql",
+  "id": "022",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/023_null_coalesce_supertype.sql",
+  "id": "023",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/024_null_bare.sql",
+  "id": "024",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/025_null_is_distinct_from.sql",
+  "id": "025",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/026_null_aggregate_empty.sql",
+  "id": "026",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/027_null_aggregate_skips_null.sql",
+  "id": "027",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/028_null_comparison_filter.sql",
+  "id": "028",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/029_cast_basic.sql",
+  "id": "029",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/030_cast_safe_cast.sql",
+  "id": "030",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/031_cast_invalid_value_runtime.sql",
+  "id": "031",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/032_cast_invalid_literal.sql",
+  "id": "032",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/033_cast_disallowed_error.sql",
+  "id": "033",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/034_coerce_arithmetic.sql",
+  "id": "034",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/035_coerce_arithmetic_float_column.sql",
+  "id": "035",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/036_coerce_comparison.sql",
+  "id": "036",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/037_coerce_string_literal_to_date.sql",
+  "id": "037",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/038_coerce_string_column_to_date_error.sql",
+  "id": "038",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/039_coerce_int_string_compare_error.sql",
+  "id": "039",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/040_coerce_timestamp_date_compare_error.sql",
+  "id": "040",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/041_coerce_string_literal_to_timestamp.sql",
+  "id": "041",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/042_coerce_union_supertype.sql",
+  "id": "042",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/043_coerce_union_incompatible_error.sql",
+  "id": "043",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/044_coerce_union_column_count_error.sql",
+  "id": "044",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/045_coerce_case_supertype.sql",
+  "id": "045",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/046_coerce_case_incompatible_error.sql",
+  "id": "046",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/047_coerce_function_arguments.sql",
+  "id": "047",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/048_coerce_int64_overflow.sql",
+  "id": "048",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/049_coerce_int64_overflow_column.sql",
+  "id": "049",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/050_coerce_concat_operator_error.sql",
+  "id": "050",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/051_coerce_string_plus_int_error.sql",
+  "id": "051",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/052_coerce_division_by_zero.sql",
+  "id": "052",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/053_case_searched.sql",
+  "id": "053",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/054_case_simple_null.sql",
+  "id": "054",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/055_case_condition_not_bool_error.sql",
+  "id": "055",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/056_join_inner_on.sql",
+  "id": "056",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/057_join_left.sql",
+  "id": "057",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/058_join_full_using.sql",
+  "id": "058",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/059_join_cross.sql",
+  "id": "059",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/060_join_comma.sql",
+  "id": "060",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/061_join_using_select_star.sql",
+  "id": "061",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/062_join_implicit_table_alias.sql",
+  "id": "062",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/063_join_ambiguous_column_error.sql",
+  "id": "063",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/064_join_on_type_mismatch_error.sql",
+  "id": "064",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/065_join_missing_condition_error.sql",
+  "id": "065",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/066_join_using_unknown_column_error.sql",
+  "id": "066",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/067_group_count_sum.sql",
+  "id": "067",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/068_group_count_distinct.sql",
+  "id": "068",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/069_group_having.sql",
+  "id": "069",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/070_group_by_ordinal.sql",
+  "id": "070",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/071_group_by_alias.sql",
+  "id": "071",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/072_group_by_all.sql",
+  "id": "072",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/073_group_by_rollup.sql",
+  "id": "073",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/074_group_sum_numeric_avg.sql",
+  "id": "074",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/075_group_misc_aggregates.sql",
+  "id": "075",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/076_group_non_grouped_column_error.sql",
+  "id": "076",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/077_group_aggregate_in_where_error.sql",
+  "id": "077",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/078_group_nested_aggregate_error.sql",
+  "id": "078",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/079_group_sum_string_error.sql",
+  "id": "079",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/080_group_mixed_without_group_by_error.sql",
+  "id": "080",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/081_cte_simple.sql",
+  "id": "081",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/082_cte_chained.sql",
+  "id": "082",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/083_cte_shadows_table_name.sql",
+  "id": "083",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/084_cte_inner_shadows_outer.sql",
+  "id": "084",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/085_cte_recursive.sql",
+  "id": "085",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/086_cte_forward_reference_error.sql",
+  "id": "086",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/087_cte_duplicate_name_error.sql",
+  "id": "087",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/088_subquery_scalar.sql",
+  "id": "088",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/089_subquery_in.sql",
+  "id": "089",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/090_subquery_exists_correlated.sql",
+  "id": "090",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/091_subquery_correlated_scalar.sql",
+  "id": "091",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/092_subquery_array.sql",
+  "id": "092",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/093_subquery_derived_table.sql",
+  "id": "093",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/094_subquery_scalar_two_columns_error.sql",
+  "id": "094",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/095_subquery_in_type_mismatch_error.sql",
+  "id": "095",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/096_subquery_correlated_inner_shadows.sql",
+  "id": "096",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/097_window_row_number.sql",
+  "id": "097",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/098_window_sum_frame.sql",
+  "id": "098",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/099_window_named.sql",
+  "id": "099",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/100_window_qualify.sql",
+  "id": "100",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/101_window_in_where_error.sql",
+  "id": "101",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/102_window_unknown_named_error.sql",
+  "id": "102",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/103_insert_values.sql",
+  "id": "103",
+  "statement_kinds": [
+   "Insert"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/104_insert_select.sql",
+  "id": "104",
+  "statement_kinds": [
+   "Insert"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/105_insert_without_column_list.sql",
+  "id": "105",
+  "statement_kinds": [
+   "Insert"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/106_insert_literal_coercion.sql",
+  "id": "106",
+  "statement_kinds": [
+   "Insert"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/107_insert_int_into_numeric.sql",
+  "id": "107",
+  "statement_kinds": [
+   "Insert"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/108_insert_column_count_error.sql",
+  "id": "108",
+  "statement_kinds": [
+   "Insert"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/109_insert_type_mismatch_error.sql",
+  "id": "109",
+  "statement_kinds": [
+   "Insert"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/110_insert_float_into_int_error.sql",
+  "id": "110",
+  "statement_kinds": [
+   "Insert"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/111_insert_unknown_column_error.sql",
+  "id": "111",
+  "statement_kinds": [
+   "Insert"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/112_insert_unknown_table_error.sql",
+  "id": "112",
+  "statement_kinds": [
+   "Insert"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/113_update_where.sql",
+  "id": "113",
+  "statement_kinds": [
+   "Update"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/114_delete_where.sql",
+  "id": "114",
+  "statement_kinds": [
+   "Delete"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/115_delete_without_where_error.sql",
+  "id": "115",
+  "statement_kinds": [
+   "Delete"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/116_merge_key_equality.sql",
+  "id": "116",
+  "statement_kinds": [
+   "Merge"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/117_merge_dbt_form.sql",
+  "id": "117",
+  "statement_kinds": [
+   "Merge"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/118_merge_on_false.sql",
+  "id": "118",
+  "statement_kinds": [
+   "Merge"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/119_merge_not_matched_by_source.sql",
+  "id": "119",
+  "statement_kinds": [
+   "Merge"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/120_merge_insert_row.sql",
+  "id": "120",
+  "statement_kinds": [
+   "Merge"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/121_merge_update_type_error.sql",
+  "id": "121",
+  "statement_kinds": [
+   "Merge"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/122_merge_unknown_source_column_error.sql",
+  "id": "122",
+  "statement_kinds": [
+   "Merge"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/123_merge_on_not_bool_error.sql",
+  "id": "123",
+  "statement_kinds": [
+   "Merge"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/124_bq_backtick_per_part.sql",
+  "id": "124",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/125_bq_dash_project_unquoted.sql",
+  "id": "125",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/126_bq_unnest_struct_field.sql",
+  "id": "126",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/127_bq_array_struct_literals.sql",
+  "id": "127",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/128_bq_array_functions.sql",
+  "id": "128",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/129_bq_select_star_except_replace.sql",
+  "id": "129",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/130_bq_select_star_except_unknown_error.sql",
+  "id": "130",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/131_bq_select_as_struct.sql",
+  "id": "131",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/132_bq_pivot.sql",
+  "id": "132",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/133_bq_unpivot.sql",
+  "id": "133",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/134_bq_pipe_syntax.sql",
+  "id": "134",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/135_bq_tablesample.sql",
+  "id": "135",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/136_bq_partitiontime.sql",
+  "id": "136",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/137_bq_partitiontime_on_plain_table_error.sql",
+  "id": "137",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/138_bq_wildcard_table_suffix.sql",
+  "id": "138",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/139_bq_for_system_time.sql",
+  "id": "139",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/140_bq_query_parameters.sql",
+  "id": "140",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/141_bq_query_parameter_missing_error.sql",
+  "id": "141",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/142_bq_json_functions.sql",
+  "id": "142",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/143_bq_safe_prefix.sql",
+  "id": "143",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/144_bq_date_timestamp_functions.sql",
+  "id": "144",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/145_bq_string_functions.sql",
+  "id": "145",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/146_bq_set_operations_mixed.sql",
+  "id": "146",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/147_bq_intersect_distinct.sql",
+  "id": "147",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/148_bq_union_without_all_error.sql",
+  "id": "148",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/149_bq_except_without_distinct_error.sql",
+  "id": "149",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/150_bq_script_declare_begin.sql",
+  "id": "150",
+  "statement_kinds": [
+   "Declare",
+   "StartTransaction"
+  ],
+  "statements": 2,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/151_bq_create_table_partition_options.sql",
+  "id": "151",
+  "statement_kinds": [
+   "CreateTable"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/152_bq_create_table_columns.sql",
+  "id": "152",
+  "statement_kinds": [
+   "CreateTable"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/153_bq_create_view.sql",
+  "id": "153",
+  "statement_kinds": [
+   "CreateView"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/154_bq_create_table_as_select_type_error.sql",
+  "id": "154",
+  "statement_kinds": [
+   "CreateTable"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/155_udf_persistent_call.sql",
+  "id": "155",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/156_udf_persistent_wrong_type_error.sql",
+  "id": "156",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/157_udf_persistent_unknown_error.sql",
+  "id": "157",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/158_udf_temp_sql.sql",
+  "id": "158",
+  "statement_kinds": [
+   "CreateFunction",
+   "Query"
+  ],
+  "statements": 2,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/159_udf_temp_sql_inferred_return.sql",
+  "id": "159",
+  "statement_kinds": [
+   "CreateFunction",
+   "Query"
+  ],
+  "statements": 2,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/160_udf_temp_js.sql",
+  "id": "160",
+  "statement_kinds": [
+   "CreateFunction",
+   "Query"
+  ],
+  "statements": 2,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/161_udf_temp_any_type.sql",
+  "id": "161",
+  "statement_kinds": [
+   "CreateFunction",
+   "Query"
+  ],
+  "statements": 2,
+  "verdict": "accept"
+ },
+ {
+  "error": "sql parser error: Expected: an SQL statement, found: SELEC at Line: 1, Column: 1",
+  "file": "cases/162_syntax_keyword_typo.sql",
+  "id": "162",
+  "verdict": "reject"
+ },
+ {
+  "error": "sql parser error: Expected: identifier, found: EOF",
+  "file": "cases/163_syntax_missing_from_item.sql",
+  "id": "163",
+  "verdict": "reject"
+ },
+ {
+  "error": "sql parser error: Expected: ), found: FROM at Line: 1, Column: 26",
+  "file": "cases/164_syntax_unbalanced_paren.sql",
+  "id": "164",
+  "verdict": "reject"
+ },
+ {
+  "file": "cases/165_syntax_reserved_alias.sql",
+  "id": "165",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "error": "sql parser error: Unterminated string literal at Line: 1, Column: 9",
+  "file": "cases/166_syntax_unterminated_string.sql",
+  "id": "166",
+  "verdict": "reject"
+ },
+ {
+  "error": "sql parser error: Expected: end of statement, found: WHERE at Line: 1, Column: 64",
+  "file": "cases/167_syntax_double_where.sql",
+  "id": "167",
+  "verdict": "reject"
+ },
+ {
+  "error": "sql parser error: Expected: an expression, found: EOF",
+  "file": "cases/168_syntax_limit_without_count.sql",
+  "id": "168",
+  "verdict": "reject"
+ },
+ {
+  "file": "cases/169_syntax_double_equals.sql",
+  "id": "169",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/170_syntax_postgres_cast.sql",
+  "id": "170",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/171_syntax_ilike.sql",
+  "id": "171",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/172_syntax_select_top.sql",
+  "id": "172",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "error": "sql parser error: Expected: end of statement, found: , at Line: 1, Column: 60",
+  "file": "cases/173_syntax_limit_comma.sql",
+  "id": "173",
+  "verdict": "reject"
+ },
+ {
+  "error": "sql parser error: Expected: end of statement, found: WHERE at Line: 1, Column: 77",
+  "file": "cases/174_syntax_group_by_before_where.sql",
+  "id": "174",
+  "verdict": "reject"
+ },
+ {
+  "error": "sql parser error: Expected an expression, found: FROM at Line: 1, Column: 13",
+  "file": "cases/175_syntax_missing_select_list.sql",
+  "id": "175",
+  "verdict": "reject"
+ },
+ {
+  "error": "sql parser error: Expected: identifier, found: [ at Line: 1, Column: 22",
+  "file": "cases/176_syntax_legacy_bracket_table.sql",
+  "id": "176",
+  "verdict": "reject"
+ },
+ {
+  "error": "sql parser error: Expected: end of statement, found: SELECT at Line: 1, Column: 15",
+  "file": "cases/177_syntax_two_statements_no_separator.sql",
+  "id": "177",
+  "verdict": "reject"
+ },
+ {
+  "file": "cases/178_syntax_hash_comment_ok.sql",
+  "id": "178",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/179_name_unknown_column_error.sql",
+  "id": "179",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/180_name_unknown_table_error.sql",
+  "id": "180",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/181_name_unqualified_table_error.sql",
+  "id": "181",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/182_name_unknown_table_alias_error.sql",
+  "id": "182",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/183_name_unknown_function_error.sql",
+  "id": "183",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/184_name_unknown_struct_field_error.sql",
+  "id": "184",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/185_name_order_by_unknown_error.sql",
+  "id": "185",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/186_name_table_name_after_alias_error.sql",
+  "id": "186",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/187_type_wrong_argument_type_error.sql",
+  "id": "187",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/188_type_wrong_argument_count_error.sql",
+  "id": "188",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/189_type_not_on_int_error.sql",
+  "id": "189",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/190_type_bool_arithmetic_error.sql",
+  "id": "190",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/191_type_date_add_wrong_type_error.sql",
+  "id": "191",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/192_type_unnest_non_array_error.sql",
+  "id": "192",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/193_type_array_of_mixed_error.sql",
+  "id": "193",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/194_type_compare_struct_lt_error.sql",
+  "id": "194",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/195_type_group_by_array_error.sql",
+  "id": "195",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/196_type_in_list_mismatch_error.sql",
+  "id": "196",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/197_type_between_mismatch_error.sql",
+  "id": "197",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/198_type_having_non_bool_error.sql",
+  "id": "198",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/199_type_limit_non_integer_error.sql",
+  "id": "199",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/200_fx_dataform_customer_revenue_create.sql",
+  "id": "200",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/201_fx_dataform_daily_revenue_create.sql",
+  "id": "201",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/202_fx_dataform_daily_revenue_mv_create.sql",
+  "id": "202",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/203_fx_dataform_disabled_table_create.sql",
+  "id": "203",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/204_fx_dataform_event_type_counts_create.sql",
+  "id": "204",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/205_fx_dataform_events_incremental_ops_create.sql",
+  "id": "205",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/206_fx_dataform_events_insert_overwrite_create.sql",
+  "id": "206",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/207_fx_dataform_events_insert_overwrite_incremental.sql",
+  "id": "207",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/208_fx_dataform_events_merge_predicates_create.sql",
+  "id": "208",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/209_fx_dataform_events_partitioned_create.sql",
+  "id": "209",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/210_fx_dataform_events_partitioned_incremental.sql",
+  "id": "210",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/211_fx_dataform_events_protected_create.sql",
+  "id": "211",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/212_fx_dataform_events_protected_incremental.sql",
+  "id": "212",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/213_fx_dataform_js_defined_table_create.sql",
+  "id": "213",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/214_fx_dataform_order_ids_seen_create.sql",
+  "id": "214",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/215_fx_dataform_order_ids_seen_incremental.sql",
+  "id": "215",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/216_fx_dataform_orders_current_create.sql",
+  "id": "216",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/217_fx_dataform_orders_current_incremental.sql",
+  "id": "217",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/218_fx_dataform_orders_with_ops_create.sql",
+  "id": "218",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/219_fx_dataform_shipped_events_create.sql",
+  "id": "219",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/220_fx_dataform_shipped_events_incremental.sql",
+  "id": "220",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/221_fx_dataform_valid_orders_create.sql",
+  "id": "221",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/222_fx_dataform_order_events_log_create.sql",
+  "id": "222",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/223_fx_dataform_order_events_log_incremental.sql",
+  "id": "223",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/224_fx_dataform_stg_customers_create.sql",
+  "id": "224",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/225_fx_dataform_stg_orders_create.sql",
+  "id": "225",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/226_fx_dbt_order_events_log_create.sql",
+  "id": "226",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/227_fx_dbt_stg_customers_create.sql",
+  "id": "227",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/228_fx_dbt_stg_orders_create.sql",
+  "id": "228",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/229_fx_dbt_customer_revenue_create.sql",
+  "id": "229",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/230_fx_dbt_daily_revenue_create.sql",
+  "id": "230",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/231_fx_dbt_event_type_counts_create.sql",
+  "id": "231",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/232_fx_dbt_orders_current_create.sql",
+  "id": "232",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/233_fx_dbt_valid_orders_create.sql",
+  "id": "233",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/234_fx_dbt_order_ids_seen_create.sql",
+  "id": "234",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/235_fx_dbt_shipped_events_create.sql",
+  "id": "235",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/236_fx_dbt_order_events_log_incremental.sql",
+  "id": "236",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/237_fx_dbt_orders_current_incremental.sql",
+  "id": "237",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/238_fx_dbt_order_ids_seen_incremental.sql",
+  "id": "238",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ },
+ {
+  "file": "cases/239_fx_dbt_shipped_events_incremental.sql",
+  "id": "239",
+  "statement_kinds": [
+   "Query"
+  ],
+  "statements": 1,
+  "verdict": "accept"
+ }
+]

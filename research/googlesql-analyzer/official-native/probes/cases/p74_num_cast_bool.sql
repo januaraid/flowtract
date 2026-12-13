@@ -1,0 +1,1 @@
+SELECT CAST('true' AS BOOL) AS a, CAST(1 AS BOOL) AS b, CAST('yes' AS BOOL) AS c

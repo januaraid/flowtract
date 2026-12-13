@@ -1,0 +1,46 @@
+QueryStmt
++-output_column_list=
+| +-$query.a#5 AS a [NUMERIC]
+| +-$query.b#6 AS b [DOUBLE]
+| +-$query.c#7 AS c [NUMERIC]
+| +-$query.d#8 AS d [DOUBLE]
+| +-$query.e#9 AS e [INT64]
+| +-$query.g#10 AS g [NUMERIC]
+| +-$query.h#11 AS h [NUMERIC]
++-query=
+  +-ProjectScan
+    +-column_list=$query.[a#5, b#6, c#7, d#8, e#9, g#10, h#11]
+    +-expr_list=
+    | +-a#5 :=
+    | | +-FunctionCall(GoogleSQL:$multiply(NUMERIC, NUMERIC) -> NUMERIC)
+    | |   +-Cast(INT64 -> NUMERIC)
+    | |   | +-ColumnRef(type=INT64, column=flowtract-fixture.raw.order_items.quantity#3)
+    | |   +-ColumnRef(type=NUMERIC, column=flowtract-fixture.raw.order_items.unit_price#4)
+    | +-b#6 :=
+    | | +-FunctionCall(GoogleSQL:$add(DOUBLE, DOUBLE) -> DOUBLE)
+    | |   +-Cast(INT64 -> DOUBLE)
+    | |   | +-ColumnRef(type=INT64, column=flowtract-fixture.raw.order_items.quantity#3)
+    | |   +-Literal(type=DOUBLE, value=1.5, float_literal_id=1)
+    | +-c#7 :=
+    | | +-FunctionCall(GoogleSQL:$add(NUMERIC, NUMERIC) -> NUMERIC)
+    | |   +-ColumnRef(type=NUMERIC, column=flowtract-fixture.raw.order_items.unit_price#4)
+    | |   +-Literal(type=NUMERIC, value=1.5)
+    | +-d#8 :=
+    | | +-FunctionCall(GoogleSQL:$divide(DOUBLE, DOUBLE) -> DOUBLE)
+    | |   +-Cast(INT64 -> DOUBLE)
+    | |   | +-ColumnRef(type=INT64, column=flowtract-fixture.raw.order_items.quantity#3)
+    | |   +-Literal(type=DOUBLE, value=2)
+    | +-e#9 :=
+    | | +-FunctionCall(GoogleSQL:div(INT64, INT64) -> INT64)
+    | |   +-ColumnRef(type=INT64, column=flowtract-fixture.raw.order_items.quantity#3)
+    | |   +-Literal(type=INT64, value=2)
+    | +-g#10 :=
+    | | +-FunctionCall(GoogleSQL:$multiply(NUMERIC, NUMERIC) -> NUMERIC)
+    | |   +-ColumnRef(type=NUMERIC, column=flowtract-fixture.raw.order_items.unit_price#4)
+    | |   +-Literal(type=NUMERIC, value=2)
+    | +-h#11 :=
+    |   +-FunctionCall(GoogleSQL:$divide(NUMERIC, NUMERIC) -> NUMERIC)
+    |     +-ColumnRef(type=NUMERIC, column=flowtract-fixture.raw.order_items.unit_price#4)
+    |     +-Literal(type=NUMERIC, value=3)
+    +-input_scan=
+      +-TableScan(column_list=flowtract-fixture.raw.order_items.[order_id#1, product_id#2, quantity#3, unit_price#4], table=flowtract-fixture.raw.order_items, column_index_list=[0, 1, 2, 3])

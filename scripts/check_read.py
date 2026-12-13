@@ -11,9 +11,20 @@ beside the executable given, the size of the input document is measured with it.
 What the reading means is decided by the definitions of the formal specification, which
 the reader runs; this script does not repeat them. It checks what no proof covers: that
 the bytes of the artifact files arrive in the report unchanged (the files are read here
-independently, with Python's json and hashlib), that the exit code is the one the answer
-and the list of cases state, that nothing of this machine's paths appears in an answer,
-and that two runs give the same output. Standard library only. (The environment variable
+independently, with Python's json and hashlib), that the order of the members of an
+object arrives unchanged (the nodes of a dbt manifest and the declared columns of its
+models, compared with the order of the file as Python's json keeps it), that the fields
+of the answer the specification defines arrive in the printed output (`message`,
+`verification`, `warnings`, `outsidePremises` are present and of the right JSON type —
+not what they say), that the exit code is the one the answer and the list of cases
+state, that nothing of this machine's paths appears in an answer, and that two runs give
+the same output. It does not assert which warning a case gets, the wording of a message
+or which node is supported: those are definitions of the specification, and asserting
+them here would repeat them. The exit codes of the list of cases and of the few target
+readings below are the one exception: they are the expectations written in
+artifacts/ALTERED-CASES.md and testdata/shop/README.md, compared with what the
+executables return, to see that the executable boundary delivers the judgement of the
+reader. Standard library only. (The environment variable
 CHECK_READ_CASES names another list of cases than artifacts/ALTERED-CASES.md: the means to
 see this script fail on a wrong expectation.) Nothing is written outside
 a temporary directory; the altered cases are generated into it.
@@ -141,6 +152,11 @@ def check_dataform(r, real):
         n = nodes.get(name(t["target"]))
         if n is None:
             continue
+        if "query" not in t:
+            # a table compiled at run time: the artifact has no SQL, and the report invents none
+            check("jitCode" in t and n["createSql"] is None and n["kindSupported"] is False,
+                  f"dataform: {n['name']} has no query in the artifact and none in the report")
+            continue
         check(n["createSql"] == t["query"], f"dataform: createSql of {n['name']} is the artifact's query")
         check(n["createSqlSha256"] == hashlib.sha256(t["query"].encode("utf-8")).hexdigest(), f"dataform: createSqlSha256 of {n['name']}")
         check(sorted(n["declaredDeps"]) == sorted(name(d) for d in t.get("dependencyTargets", [])), f"dataform: declared dependencies of {n['name']}")
@@ -160,15 +176,35 @@ def check_dataform(r, real):
     print(f"  {len(actions)} actions, {len(graph['tables'])} tables ({incremental} incremental), {files} artifact file(s) compared")
 
 
+def dbt_sets(real):
+    """The options that name the three real dbt compile results."""
+    return ["--compiled", real / "dbt" / "creation", "--compiled-incremental", real / "dbt" / "incremental",
+            "--compiled-full-refresh", real / "dbt" / "full-refresh"]
+
+
+def well_formed_extras(label, doc):
+    """The fields of a delivered answer that the specification defines arrive in the
+    printed output with their JSON types. What they say is not checked here."""
+    report = (doc or {}).get("report") or {}
+    ws = report.get("warnings")
+    check(isinstance((doc or {}).get("message"), str) and len(doc["message"]) > 0
+          and isinstance(report.get("verification"), str)
+          and isinstance(ws, list) and all(isinstance(w, dict) and all(isinstance(w.get(k), str) for k in ("code", "subject", "confirm")) for w in ws)
+          and isinstance(report.get("outsidePremises"), list) and all(isinstance(x, str) for x in report["outsidePremises"]),
+          f"{label}: message, verification, warnings and outsidePremises arrive in the answer")
+
+
 def check_dbt(r, real):
-    print("real dbt pair")
-    creation, incremental = real / "dbt" / "creation", real / "dbt" / "incremental"
-    code, doc = r.answer("--framework", "dbt", *AXES, "--compiled", creation, "--compiled-incremental", incremental)
+    print("real dbt compile results (creation, incremental, full refresh)")
+    creation, incremental, refresh = real / "dbt" / "creation", real / "dbt" / "incremental", real / "dbt" / "full-refresh"
+    code, doc = r.answer("--framework", "dbt", *AXES, *dbt_sets(real))
     report = delivered("dbt", code, doc)
     if report is None:
         return
     mc = json.loads((creation / "manifest.json").read_text(encoding="utf-8"))
     mi = json.loads((incremental / "manifest.json").read_text(encoding="utf-8"))
+    mf = json.loads((refresh / "manifest.json").read_text(encoding="utf-8"))
+    with_refresh = 0
     by_id = {n["id"]: n for n in report["nodes"]}
     unique = once(report, "id")
     sources = {k: f"{s['database']}.{s['schema']}.{s['identifier']}" for k, s in mc["sources"].items()}
@@ -182,22 +218,38 @@ def check_dbt(r, real):
         # the naming rule: a node is named as the report names it, a source database.schema.identifier
         deps = [sources[d] if d in sources else by_id[d]["name"] if d in by_id else d for d in m["depends_on"].get("nodes", [])]
         check(sorted(n["declaredDeps"]) == sorted(deps), f"dbt: declared dependencies of {uid}")
+        # member order: the declared columns arrive in the order of the file
+        check([c["name"] for c in n["columns"]] == list(m.get("columns", {})), f"dbt: declared columns of {uid} in the order of the manifest")
         if n["incremental"] is not None:
             with_incremental += 1
             inc = n["incremental"]
             check(inc["query"] == mi["nodes"][uid].get("compiled_code"), f"dbt: incremental query of {uid} is compiled_code of the incremental manifest")
+            if inc.get("refresh") is not None:
+                with_refresh += 1
+                code_f = mf["nodes"][uid].get("compiled_code")
+                check(inc["refresh"]["query"] == code_f and inc["refresh"]["querySha256"] == hashlib.sha256(code_f.encode("utf-8")).hexdigest(),
+                      f"dbt: full-refresh query of {uid} is compiled_code of the full-refresh manifest")
             key = m["config"].get("unique_key")
             written = inc["declaredKey"]
             check((written == "" and key is None) or (written != "" and json.loads(written) == key), f"dbt: unique key of {uid} as written")
-    files = check_files("dbt", report, {"compiled": creation, "compiled-incremental": incremental})
-    print(f"  {len(mc['nodes'])} nodes of the manifest ({with_incremental} with an incremental part), {files} artifact files compared")
+    hooks = [uid for uid, m in mc["nodes"].items() if m["resource_type"] == "operation"]
+    check(len(hooks) >= 2 and all(h in by_id for h in hooks), "dbt: the on-run hooks of the real artifact arrive as nodes of the report")
+    # member order: the nodes of the manifest arrive in the order of the file
+    ids = [n["id"] for n in report["nodes"]]
+    check([i for i in ids if i in mc["nodes"]] == list(mc["nodes"]), "dbt: the nodes arrive in the order of the manifest")
+    check(any(len(m.get("columns", {})) >= 2 and list(m["columns"]) != sorted(m["columns"]) for m in mc["nodes"].values()),
+          "dbt: the fixture has a model whose declared columns are not in alphabetical order (the order check can fail)")
+    well_formed_extras("dbt", doc)
+    files = check_files("dbt", report, {"compiled": creation, "compiled-incremental": incremental, "compiled-full-refresh": refresh})
+    print(f"  {len(mc['nodes'])} nodes of the manifest ({with_incremental} with an incremental part, {with_refresh} with a full-refresh query, "
+          f"{len(hooks)} on-run hooks), {files} artifact files compared")
 
 
 def check_targets(r, real):
     print("--target")
     sets = {
         "dataform": ["--framework", "dataform", *AXES, "--compiled", real / "dataform" / "compile.json"],
-        "dbt": ["--framework", "dbt", *AXES, "--compiled", real / "dbt" / "creation", "--compiled-incremental", real / "dbt" / "incremental"],
+        "dbt": ["--framework", "dbt", *AXES, *dbt_sets(real)],
     }
     for fw, base in sets.items():
         def target(name):
@@ -235,6 +287,10 @@ def check_targets(r, real):
     not_analysed = ((doc or {}).get("report") or {}).get("target") or {}
     check(code == 0 and any(x["node"] == P + "staging.op_purge_old_events" for x in not_analysed.get("notAnalysed", [])),
           f"dataform: target staging.order_events_log is delivered and op_purge_old_events is listed as not analysed (got {code})")
+    for fw in sets:
+        code, doc = r.answer(*sets[fw])
+        check(code == 0, f"{fw}: read without a target (got {code})")
+        well_formed_extras(fw, doc)
     # dbt without the incremental set: targets without and with an incremental model in the closure
     alone = ["--framework", "dbt", *AXES, "--compiled", real / "dbt" / "creation"]
     for name, expected in [("mart.customer_revenue", 0), ("mart.orders_current", 4)]:
@@ -263,6 +319,7 @@ def check_cases(r, shop, altered, listing):
     rows = cases(listing)
     creation, incremental = real / "dbt" / "creation", real / "dbt" / "incremental"
     alone = ["--framework", "dbt", "--compiled", creation]
+    pair_only = [*alone, "--compiled-incremental", incremental]
     # the readings of real artifacts, by the artifact and the text of the column "Read as"
     real_runs = {
         ("dataform/compile-with-errors.json", "`--compiled`"):
@@ -274,6 +331,15 @@ def check_cases(r, shop, altered, listing):
         ("dbt/creation/", "`--compiled`, no `--compiled-incremental`"): alone,
         ("dbt/creation/", "`--compiled` and `--compiled-incremental` (the same directory)"):
             [*alone, "--compiled-incremental", creation],
+        ("dbt/creation/", "`--compiled` and `--compiled-incremental`, no `--compiled-full-refresh`"): pair_only,
+        ("dbt/creation/", "`--compiled`, with `dbt/incremental/` and `dbt/full-refresh/`"):
+            [*pair_only, "--compiled-full-refresh", real / "dbt" / "full-refresh"],
+        ("dbt/full-refresh/", "`--compiled-incremental`, with `dbt/creation/` as `--compiled`"):
+            [*alone, "--compiled-incremental", real / "dbt" / "full-refresh"],
+        ("dbt/incremental/", "`--compiled-full-refresh`, with `dbt/creation/` as `--compiled`"):
+            [*alone, "--compiled-full-refresh", incremental],
+        ("dataform/compile.json", "`--compiled`"):
+            ["--framework", "dataform", "--compiled", real / "dataform" / "compile.json"],
     }
     listed = {row[1] for row in rows if row[0]}
     on_disk = {f"dataform/{p.name}" for p in (altered / "dataform").iterdir()} | {f"dbt/{p.name}/" for p in (altered / "dbt").iterdir()}
@@ -286,21 +352,22 @@ def check_cases(r, shop, altered, listing):
             if artifact.startswith("dataform/"):
                 args = ["--framework", "dataform", "--compiled", path]
             else:
-                args = ["--framework", "dbt", "--compiled", path / "creation", "--compiled-incremental", path / "incremental"]
+                args = ["--framework", "dbt", "--compiled", path / "creation", "--compiled-incremental", path / "incremental",
+                        "--compiled-full-refresh", path / "full-refresh"]
         else:
             args = real_runs.get((artifact, read_as))
             if args is None:
                 continue
         label = ("altered/" if is_altered else "real/") + artifact
-        if not is_altered and args[-1] == creation:
-            label += " alone" if len(args) == 4 else " twice"
+        if not is_altered:
+            label += " (" + read_as.replace("`", "") + ")"
         with_target = ["--target", target] if target else []
         code, doc = r.answer(*args, *AXES, *with_target)
         print(f"  {label:<52} {'yes' if target else '':<8} {expected}      {code}")
         check(expected is not None and code == expected, f"{label}{' with target ' + target if target else ''}: exit code {expected} as listed (got {code})")
         check(code in (0, 2, 3, 4) and doc is not None and doc.get("exit") == code, f"{label}: an answer, not a failure of the processing (got {code})")
         if code == 3:
-            check(doc is not None and doc.get("message", "").startswith("unusable input: "), f"{label}: the message says that the input is unusable")
+            check(doc is not None and isinstance(doc.get("message"), str) and len(doc["message"]) > 0, f"{label}: the answer carries a message")
         if expected != 0:
             check(code != 0, f"{label}: listed as rejected and not delivered")
         if target and is_altered:
@@ -309,7 +376,7 @@ def check_cases(r, shop, altered, listing):
     # the same compiled code in both dbt compile results is delivered, and named
     pair = altered / "dbt" / "pair-incremental-branch-not-rendered"
     code, doc = r.answer("--framework", "dbt", *AXES, "--compiled", pair / "creation", "--compiled-incremental", pair / "incremental",
-                         "--target", P + "staging.order_events_log")
+                         "--compiled-full-refresh", pair / "full-refresh", "--target", P + "staging.order_events_log")
     same = (((doc or {}).get("report") or {}).get("target") or {}).get("sameBranches", [])
     check(code == 0 and P + "staging.order_events_log" in same,
           f"altered/dbt/pair-incremental-branch-not-rendered: target staging.order_events_log is delivered and named in target.sameBranches (got {code})")
@@ -325,7 +392,7 @@ def check_cases(r, shop, altered, listing):
 def check_usage(r, real, tmp):
     print("command line")
     df = ["--compiled", real / "dataform" / "compile.json"]
-    pair = ["--compiled", real / "dbt" / "creation", "--compiled-incremental", real / "dbt" / "incremental"]
+    pair = dbt_sets(real)
     runs = [
         ("no --engine", 2, ["--framework", "dataform", "--dialect", "googlesql", *df]),
         ("no --compiled", 2, ["--framework", "dataform", *AXES]),
@@ -333,6 +400,7 @@ def check_usage(r, real, tmp):
         ("--framework twice", 2, ["--framework", "dataform", "--framework", "dataform", *AXES, *df]),
         ("an option without a value", 2, ["--framework", "dataform", *AXES, *df, "--target"]),
         ("--compiled-incremental with dataform", 2, ["--framework", "dataform", *AXES, *df, "--compiled-incremental", real / "dbt" / "incremental"]),
+        ("--compiled-full-refresh with dataform", 2, ["--framework", "dataform", *AXES, *df, "--compiled-full-refresh", real / "dbt" / "full-refresh"]),
         ("a dbt directory read as dataform", 3, ["--framework", "dataform", *AXES, "--compiled", real / "dbt" / "creation"]),
         ("a Dataform file read as dbt", 3, ["--framework", "dbt", *AXES, *df]),
         ("a Dataform file read as dbt, as both sets", 3, ["--framework", "dbt", *AXES, *df, "--compiled-incremental", real / "dataform" / "compile.json"]),
@@ -353,8 +421,8 @@ def check_same_output(r, real):
     sets = [
         ("Dataform artifact", [real / "dataform" / "compile.json"],
          ["--framework", "dataform", *AXES, "--compiled", real / "dataform" / "compile.json"]),
-        ("dbt pair", [real / "dbt" / "creation", real / "dbt" / "incremental"],
-         ["--framework", "dbt", *AXES, "--compiled", real / "dbt" / "creation", "--compiled-incremental", real / "dbt" / "incremental"]),
+        ("dbt compile results (three)", [real / "dbt" / "creation", real / "dbt" / "incremental", real / "dbt" / "full-refresh"],
+         ["--framework", "dbt", *AXES, *dbt_sets(real)]),
     ]
     for label, paths, args in sets:
         for fmt in ("json", "human"):

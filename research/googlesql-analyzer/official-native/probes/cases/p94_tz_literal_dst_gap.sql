@@ -1,0 +1,1 @@
+SELECT TIMESTAMP '2026-03-08 02:30:00 America/Los_Angeles' AS a

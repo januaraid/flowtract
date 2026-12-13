@@ -1,0 +1,1 @@
+WITH a AS (SELECT customer_id, amount_cents FROM `flowtract-fixture.raw.orders`), b AS (SELECT customer_id, SUM(amount_cents) AS total FROM a GROUP BY customer_id) SELECT b.customer_id, b.total, c.country FROM b JOIN `flowtract-fixture.raw.customers` AS c USING (customer_id)

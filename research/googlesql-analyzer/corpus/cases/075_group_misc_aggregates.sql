@@ -1,0 +1,1 @@
+SELECT ARRAY_AGG(order_id IGNORE NULLS ORDER BY order_id LIMIT 2) AS ids, STRING_AGG(CAST(order_id AS STRING), ',') AS s, COUNTIF(is_cancelled) AS c, ANY_VALUE(customer_id) AS v, LOGICAL_OR(is_cancelled) AS l, APPROX_COUNT_DISTINCT(customer_id) AS ad FROM `flowtract-fixture.raw.orders`

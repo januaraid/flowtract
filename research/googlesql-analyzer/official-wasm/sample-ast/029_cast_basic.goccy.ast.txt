@@ -1,0 +1,28 @@
+QueryStmt
++-output_column_list=
+| +-$query.s#7 AS s [STRING]
+| +-$query.i#8 AS i [INT64]
+| +-$query.n#9 AS n [NUMERIC]
+| +-$query.f#10 AS f [DOUBLE]
+| +-$query.r#11 AS r [INT64]
+| +-$query.r2#12 AS r2 [INT64]
+| +-$query.r3#13 AS r3 [INT64]
++-query=
+  +-ProjectScan
+    +-column_list=$query.[s#7, i#8, n#9, f#10, r#11, r2#12, r3#13]
+    +-expr_list=
+    | +-s#7 :=
+    | | +-Cast(INT64 -> STRING)
+    | |   +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.amount_cents#3)
+    | +-i#8 := Literal(type=INT64, value=12, has_explicit_type=TRUE)
+    | +-n#9 :=
+    | | +-Cast(INT64 -> NUMERIC)
+    | |   +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.amount_cents#3)
+    | +-f#10 :=
+    | | +-Cast(INT64 -> DOUBLE)
+    | |   +-ColumnRef(type=INT64, column=flowtract-fixture.raw.orders.amount_cents#3)
+    | +-r#11 := Literal(type=INT64, value=2, has_explicit_type=TRUE)
+    | +-r2#12 := Literal(type=INT64, value=3, has_explicit_type=TRUE)
+    | +-r3#13 := Literal(type=INT64, value=-3, has_explicit_type=TRUE)
+    +-input_scan=
+      +-TableScan(column_list=flowtract-fixture.raw.orders.[order_id#1, customer_id#2, amount_cents#3, is_cancelled#4, ordered_at#5, updated_at#6], table=flowtract-fixture.raw.orders, column_index_list=[0, 1, 2, 3, 4, 5])

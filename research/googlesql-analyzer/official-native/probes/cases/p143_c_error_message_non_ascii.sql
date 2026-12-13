@@ -1,0 +1,1 @@
+SELECT `カラム` FROM (SELECT 1 AS `列`)

@@ -1,0 +1,7 @@
+# Prototype only: replaces the upstream .bazelrc (whose --config=clang passes gcc/clang-only flags) for an MSVC attempt.
+common --enable_platform_specific_config
+build --cxxopt=/std:c++20 --host_cxxopt=/std:c++20
+build --copt=/utf-8 --host_copt=/utf-8
+build --java_runtime_version=remotejdk_11
+build --define=pom_version=LOCAL-SNAPSHOT
+build --action_env=VSLANG=1033 --host_action_env=VSLANG=1033

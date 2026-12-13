@@ -1,0 +1,16 @@
+# Research code, not product code. No product crate depends on this, and it is deliberately outside the
+# workspace of the repository. Same wasmtime version and features as ../../prototype/rust-helper.
+[package]
+name = "bridge-wasmtime"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "parallel-compilation", "std"] }
+
+[profile.release]
+opt-level = 2

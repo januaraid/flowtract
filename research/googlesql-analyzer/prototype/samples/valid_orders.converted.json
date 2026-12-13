@@ -1,0 +1,59 @@
+{
+ "analyzer": "accepted",
+ "converter": "converted-query-only",
+ "id": "dbt__mart.valid_orders__create",
+ "lowers": true,
+ "output_columns": [
+  {
+   "name": "order_id",
+   "type": "INT64"
+  },
+  {
+   "name": "customer_id",
+   "type": "INT64"
+  },
+  {
+   "name": "amount_cents",
+   "type": "INT64"
+  }
+ ],
+ "source": {
+  "columns": [
+   {
+    "name": "order_id",
+    "position": 0,
+    "type": "INT64"
+   },
+   {
+    "name": "customer_id",
+    "position": 1,
+    "type": "INT64"
+   },
+   {
+    "name": "amount_cents",
+    "position": 2,
+    "type": "INT64"
+   },
+   {
+    "name": "is_cancelled",
+    "position": 3,
+    "type": "BOOL"
+   },
+   {
+    "name": "ordered_at",
+    "position": 4,
+    "type": "TYPE_TIMESTAMP"
+   },
+   {
+    "name": "updated_at",
+    "position": 5,
+    "type": "TYPE_TIMESTAMP"
+   }
+  ],
+  "schema_expressible": false,
+  "schema_gap": "column 4 (ordered_at) has type TYPE_TIMESTAMP, which SqlType does not have (a row of this table cannot be written as a model Row)",
+  "table": "flowtract-fixture.raw.orders",
+  "typeQ_gives_output_types": false
+ },
+ "term": "{ source := \"flowtract-fixture.raw.orders\", select := [(.col 0), (.col 1), (.col 2)], filter := (.call ⟨\"$and\", false⟩ ⟨[.bool, .bool], .bool⟩ [(.call ⟨\"$not\", false⟩ ⟨[.bool], .bool⟩ [(.col 3)]), (.call ⟨\"$less\", false⟩ ⟨[.int64, .int64], .bool⟩ [(.lit .int64 (some (.int (0)))), (.col 2)])]), orderBy := [], limit := none }"
+}
