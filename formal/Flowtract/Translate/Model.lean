@@ -51,15 +51,28 @@ structure Exchange where
   responseSha256 : String
   deriving DecidableEq, Repr
 
-/-- 意味: 変換したノード 1 つ。名前、コンパイル済みの定義の識別値、種別、変換したクエリ、出力の列
-（名前と型、出力の順）、クエリが読むテーブルの名前。 -/
+/-- 意味: 変換したノード 1 つ。名前、コンパイル済みの定義の識別値、種別（成果物に書かれた語と、
+論理ビューかどうか）、変換したクエリ、出力の列（名前と型、出力の順）、クエリが読むテーブルの名前。
+加えて、変換のもとになったもの: 解析器の答えを読んだ解決済みの文と、その文を解析器に渡したときの
+テーブルの宣言（宣言された入力と、それより前のノードの導出した列）。この 2 つは答えの文書には
+書かず、変換の答えが意味保存の定理の前提を満たすこと（`Flowtract.Translate.step_translated`）を
+述べるために持つ。 -/
 structure NodeOut where
   name : String
   definitionDigest : String
   kind : String
+  /-- Whether the node is a logical view: it holds its query and is evaluated when it is
+  read (`Pipeline.ClosureNode.view`). Otherwise the node is a table. -/
+  view : Bool
   query : Query
   columns : List Resolved.DerivedColumn
   reads : List String
+  /-- The resolved statement the query was converted from (`Resolved.read` of the decoded
+  answer of the analyzer). Not written into the answer. -/
+  stmt : Resolved.QueryStmt
+  /-- The tables the statement was analysed and converted against. Not written into the
+  answer. -/
+  tables : List Schema.Table
   deriving DecidableEq
 
 /-- 意味: 変換に使った解析器とランタイムの識別（シェルが報告し、固定した値と一致したもの）。 -/
@@ -95,6 +108,16 @@ structure Translation where
   /-- Nodes outside the closure that are not supported nodes and were not analysed. -/
   notAnalysed : List (String × String × String)
 
+/-- **The formal model a translation delivers**: the nodes of the closure in dependency
+order, each a table (created by replacement with the result of its query) or a logical
+view (its query, evaluated when it is read) — the argument of `Pipeline.closureSem`.
+
+意味: 変換が渡す形式モデル。依存の順に並べた閉包のノードで、それぞれ、テーブル（クエリの結果による
+全件置換）か、論理ビュー（クエリの定義。参照されたときに評価される）である。 -/
+def Translation.model (t : Translation) : List (String × Pipeline.ClosureNode Query) :=
+  t.nodes.map fun n =>
+    (n.name, if n.view then .view n.query else .table (Pipeline.NodeProgram.table n.query))
+
 /-! ## Fixed texts -/
 
 /-- **The first statement of every answer of a successful translation.** It begins with
@@ -119,9 +142,9 @@ def trustStatements : List String :=
     "The answer of the analyzer is decoded with the descriptor set of that build and read by an allow-list (Flowtract.Proto.decode, Flowtract.Resolved.read); both are exercised on answers of the pinned build and are not proved.",
     "The conversion of the resolved statement into the query of the formal model keeps the meaning (theorem Flowtract.Resolved.convert_preserves) with respect to the meaning the specification gives to the resolved statement (Flowtract.Resolved.sem). That this meaning is the meaning of GoogleSQL and of BigQuery is assumed, not proved.",
     "Only the query of each node was translated. That the framework creates the table by replacing it with the result of that query is the premise of the standard update statements (outsidePremises); the statements the framework sends are in no compiled artifact.",
-    "A view is modelled like a table: a node whose content is the result of its query on the tables as they are when the node is run, replaced as a whole (in the statement model of the specification: CREATE OR REPLACE TABLE … AS, also for a view). The model does not state that a view is evaluated again whenever it is read.",
+    "Tables and logical views are different in the model (Flowtract.Pipeline.closureSem): a table holds the result of its query from the moment its node is run; a logical view holds its query, nothing is evaluated when its node is run, and a node that reads the view evaluates the query of the view at that moment. Only a view whose query cannot fail (the exact fragment, Flowtract.Pipeline.exactOut) is translated. That BigQuery evaluates a reader of such a view like the query of the view followed by the reader is assumed (observed in a finite number of cases), not proved. A view whose query may fail, a view target whose closure contains a table, and a materialized view are refused.",
     "The schema of the table of a node of the closure is not declared: it is derived from the node's own translation (the names and types of its output columns, in output order, every column NULLABLE) and given to the analyzer for the statements of the later nodes. That the framework and BigQuery create the table with exactly these columns in this order is assumed, not proved.",
-    "The composition over several nodes: for a closure of tables and views, that running the resolved statements in dependency order means the same as the pipeline model of the converted queries is a theorem under stated premises (Flowtract.Translate.translate_dag_sound). That this translation satisfies those premises is not established by a theorem, and that the statements of a closure are run in this way is assumed." ]
+    "The composition over several nodes: for a closure of tables and views, that running the resolved statements in dependency order (a statement that creates a view evaluates nothing; a reader evaluates the view) means the same as the pipeline model of the converted queries is a theorem under stated premises (Flowtract.Translate.translate_closure_sound), and that every translation this command delivers satisfies those premises is a theorem as well (Flowtract.Translate.step_translated, Flowtract.Translate.step_sound). That the framework and BigQuery run the statements of a closure in this way is assumed, not proved." ]
 
 /-- The premise stated for one external input table.
 
@@ -335,8 +358,9 @@ def Translation.render (t : Translation) : String :=
   "import Flowtract.Pipeline\nimport Flowtract.Schema\n\n" ++
   "/-!\nWritten by `flowtract translate`. NO VERIFICATION WAS PERFORMED OR ESTABLISHED.\n\n" ++
   "The formal model of the compiled SQL of the target below and of its dependency closure:\n" ++
-  "one query (`Flowtract.Sql.Query`) per node, in dependency order, and the declared schemas\n" ++
-  "of the external input tables. A column of a query is a position in the model table of its\n" ++
+  "one query (`Flowtract.Sql.Query`) per node, in dependency order, each node a table or a\n" ++
+  "logical view (`Flowtract.Pipeline.ClosureNode`), and the declared schemas of the external\n" ++
+  "input tables. A column of a query is a position in the model table of its\n" ++
   "source (`Flowtract.Schema.Table.modelSchema`). This file states no requirement and proves\n" ++
   "nothing. What took part in the translation is identified by the definitions at the end\n" ++
   "(`identity`).\n\n" ++
@@ -350,10 +374,15 @@ def Translation.render (t : Translation) : String :=
   "def inputs : List Schema.Table := [" ++
   (if t.sources.isEmpty then "" else "\n" ++ ",\n".intercalate (t.sources.map Schema.Table.lean)) ++
   " ]\n\n" ++
-  "/-- The nodes of the closure in dependency order, each with its query. -/\n" ++
-  "def nodes : List (String × Pipeline.NodeProgram Query) := [" ++
+  "/-- The nodes of the closure in dependency order, each with its query: a table (replaced\n" ++
+  "by the result of the query when the node is run) or a logical view (the query, evaluated\n" ++
+  "when the view is read). The argument of `Pipeline.closureSem`. -/\n" ++
+  "def nodes : List (String × Pipeline.ClosureNode Query) := [" ++
   (if t.nodes.isEmpty then "" else "\n" ++ ",\n".intercalate (t.nodes.map fun n =>
-    "  (" ++ leanStr n.name ++ ",\n    Pipeline.NodeProgram.table\n      " ++ queryLean n.query ++ ")")) ++
+    "  (" ++ leanStr n.name ++ ",\n    " ++
+      (if n.view then "Pipeline.ClosureNode.view"
+        else "Pipeline.ClosureNode.table <| Pipeline.NodeProgram.table") ++
+      "\n      " ++ queryLean n.query ++ ")")) ++
   " ]\n\n" ++
   "/-- The output column names of every node, in output order. -/\n" ++
   "def columnNames : List (String × List String) := [" ++
