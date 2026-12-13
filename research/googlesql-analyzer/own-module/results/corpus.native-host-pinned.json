@@ -1,0 +1,11 @@
+{
+ "label": "corpus: native (host tzdata) vs native (pinned tzdata)",
+ "requests": 239,
+ "identical": 239,
+ "different": 0,
+ "tally": {
+  "identical accepted": 148,
+  "identical rejected": 91
+ },
+ "differences": []
+}

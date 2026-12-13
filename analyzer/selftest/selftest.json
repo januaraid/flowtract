@@ -1,0 +1,670 @@
+{
+ "comment": "Settings and cases of the analyzer self-test (make_requests.py). The language features and statement kinds are enum numbers of googlesql/public/options.proto and resolved_node_kind.proto as the investigation's requests carried them; they are the self-test's setting, not the product's. Fictional schema.",
+ "default_timezone": "UTC",
+ "prune_unused_columns": false,
+ "preserve_column_aliases": true,
+ "enabled_language_features": [
+  1,
+  2,
+  5,
+  123,
+  14112,
+  170,
+  6,
+  8,
+  9,
+  10,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  22,
+  23,
+  85,
+  146,
+  92,
+  25,
+  26,
+  27,
+  28,
+  29,
+  30,
+  31,
+  32,
+  33,
+  34,
+  35,
+  40,
+  41,
+  42,
+  43,
+  53,
+  58,
+  68,
+  81,
+  93,
+  98,
+  115,
+  116,
+  118,
+  137,
+  49,
+  50,
+  51,
+  56,
+  57,
+  59,
+  87,
+  63,
+  64,
+  65,
+  66,
+  67,
+  70,
+  71,
+  73,
+  76,
+  77,
+  91,
+  97,
+  101,
+  112,
+  113,
+  125,
+  128,
+  131,
+  135,
+  129,
+  130,
+  133,
+  164,
+  103,
+  105,
+  106,
+  141,
+  109,
+  111,
+  114,
+  138,
+  139,
+  154,
+  159,
+  126,
+  150,
+  152,
+  153,
+  155,
+  168,
+  173,
+  180,
+  181,
+  188,
+  11001,
+  11002,
+  11003,
+  11004,
+  11005,
+  11006,
+  11007,
+  11008,
+  11009,
+  11010,
+  11011,
+  12001,
+  12002,
+  12003,
+  12004,
+  12005,
+  12006,
+  12007,
+  12008,
+  12009,
+  12010,
+  12011,
+  13001,
+  13002,
+  13004,
+  13005,
+  13006,
+  13007,
+  13008,
+  13009,
+  13010,
+  13011,
+  13012,
+  13013,
+  13014,
+  13015,
+  13016,
+  13017,
+  13018,
+  13019,
+  13020,
+  13022,
+  13023,
+  13024,
+  13025,
+  13026,
+  13028,
+  13029,
+  13030,
+  13031,
+  13032,
+  13033,
+  13034,
+  13035,
+  13036,
+  13037,
+  13038,
+  13039,
+  13040,
+  13041,
+  13042,
+  13043,
+  161,
+  13044,
+  13045,
+  14000,
+  14004,
+  14005,
+  14006,
+  14007,
+  14008,
+  14036,
+  14041,
+  14059,
+  14107,
+  14069,
+  14062,
+  14067,
+  14092,
+  14063,
+  14072,
+  14078,
+  14095,
+  14091,
+  14100,
+  14120,
+  14121,
+  14125,
+  14128,
+  158,
+  14009,
+  14010,
+  14011,
+  14015,
+  14016,
+  14017,
+  14018,
+  14135,
+  14020,
+  14021,
+  14023,
+  14070,
+  14025,
+  14026,
+  14027,
+  14028,
+  14029,
+  14030,
+  14032,
+  14033,
+  14037,
+  14038,
+  14039,
+  14042,
+  14043,
+  14045,
+  14046,
+  14047,
+  14048,
+  14049,
+  14050,
+  14052,
+  14053,
+  14055,
+  14056,
+  14057,
+  14058,
+  14073,
+  14060,
+  14065,
+  14064,
+  14066,
+  14068,
+  14071,
+  14074,
+  14075,
+  143,
+  14083,
+  14084,
+  14086,
+  14088,
+  14089,
+  14090,
+  14093,
+  15001,
+  14098,
+  14101,
+  14105,
+  14114,
+  14115,
+  14116,
+  14122,
+  14123,
+  14124,
+  179,
+  14134,
+  14136,
+  14127,
+  14126,
+  14132,
+  14130,
+  999002
+ ],
+ "supported_statement_kinds": [
+  37,
+  310,
+  38,
+  316,
+  282,
+  287,
+  288,
+  95,
+  97,
+  157,
+  249,
+  90,
+  40,
+  107,
+  41,
+  182,
+  42,
+  152,
+  43,
+  234,
+  44,
+  45,
+  46,
+  47,
+  120,
+  48,
+  49,
+  122,
+  123,
+  124,
+  50,
+  121,
+  183,
+  98,
+  63,
+  64,
+  66,
+  101,
+  133,
+  69,
+  70,
+  134,
+  328,
+  292,
+  127,
+  236,
+  160,
+  250,
+  205,
+  115,
+  118,
+  71,
+  72,
+  191,
+  73,
+  330,
+  192,
+  74,
+  242,
+  196,
+  75,
+  145,
+  99,
+  76,
+  88,
+  80,
+  175,
+  83,
+  86,
+  87,
+  119,
+  235,
+  125,
+  140,
+  142,
+  154,
+  155,
+  319,
+  325,
+  177,
+  180,
+  186,
+  223,
+  345,
+  227,
+  308,
+  263,
+  264,
+  306,
+  307
+ ],
+ "tables": [
+  {
+   "dataset": "shop",
+   "name": "orders",
+   "columns": [
+    {
+     "name": "order_id",
+     "type": "INT64"
+    },
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "amount",
+     "type": "NUMERIC"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL"
+    },
+    {
+     "name": "ordered_at",
+     "type": "TIMESTAMP"
+    }
+   ]
+  },
+  {
+   "dataset": "shop",
+   "name": "customers",
+   "columns": [
+    {
+     "name": "customer_id",
+     "type": "INT64"
+    },
+    {
+     "name": "country",
+     "type": "STRING"
+    }
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "id": "a01_select_columns",
+   "sql": "SELECT order_id, amount FROM shop.orders"
+  },
+  {
+   "id": "a02_where_bool",
+   "sql": "SELECT order_id FROM shop.orders WHERE is_valid = TRUE AND amount > 0"
+  },
+  {
+   "id": "a03_join_aggregate",
+   "sql": "SELECT c.country, COUNT(*) AS n, SUM(o.amount) AS total FROM shop.orders AS o JOIN shop.customers AS c ON o.customer_id = c.customer_id GROUP BY c.country"
+  },
+  {
+   "id": "a04_null_logic",
+   "sql": "SELECT NULL = NULL, NULL AND FALSE, COALESCE(NULL, 1), 1 IN (1, NULL)"
+  },
+  {
+   "id": "a05_cast_fold",
+   "sql": "SELECT CAST('12' AS INT64), SAFE_CAST('x' AS INT64), CAST(1.5 AS NUMERIC)"
+  },
+  {
+   "id": "a06_window",
+   "sql": "SELECT order_id, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY ordered_at) AS rn FROM shop.orders"
+  },
+  {
+   "id": "a07_cte_subquery",
+   "sql": "WITH v AS (SELECT * FROM shop.orders WHERE is_valid) SELECT customer_id, (SELECT MAX(amount) FROM v AS i WHERE i.customer_id = o.customer_id) FROM v AS o"
+  },
+  {
+   "id": "a08_non_ascii",
+   "sql": "SELECT 'äÄ日本語' AS `列`, UPPER('straße'), '\\u00e4' = 'ä'"
+  },
+  {
+   "id": "a09_sum_200_terms",
+   "sql": "SELECT 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1"
+  },
+  {
+   "id": "a10_merge",
+   "sql": "MERGE shop.orders AS t USING (SELECT * FROM shop.orders) AS s ON t.order_id = s.order_id WHEN MATCHED THEN UPDATE SET amount = s.amount WHEN NOT MATCHED THEN INSERT ROW"
+  },
+  {
+   "id": "r01_unknown_column",
+   "sql": "SELECT no_such_column FROM shop.orders"
+  },
+  {
+   "id": "r02_unknown_table",
+   "sql": "SELECT 1 FROM shop.no_such_table"
+  },
+  {
+   "id": "r03_type_error",
+   "sql": "SELECT 'abc' + 1"
+  },
+  {
+   "id": "r04_syntax_error",
+   "sql": "SELECT FROM WHERE"
+  },
+  {
+   "id": "r05_two_statements",
+   "sql": "SELECT 1; SELECT 2"
+  },
+  {
+   "id": "r06_where_not_bool",
+   "sql": "SELECT order_id FROM shop.orders WHERE amount"
+  },
+  {
+   "id": "t01_named_zone_literal",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Tokyo'"
+  },
+  {
+   "id": "t02_safe_cast_named_zone",
+   "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)"
+  },
+  {
+   "id": "t03_safe_cast_no_timestamp_node",
+   "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+  },
+  {
+   "id": "t04_dst_gap",
+   "sql": "SELECT TIMESTAMP '2026-03-08 02:30:00 America/New_York', TIMESTAMP '2026-11-01 01:30:00 America/New_York'"
+  },
+  {
+   "id": "t05_history_tokyo_1948",
+   "sql": "SELECT CAST(SAFE_CAST('1948-07-01 12:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+  },
+  {
+   "id": "t06_history_moscow",
+   "sql": "SELECT TIMESTAMP '2012-01-01 12:00:00 Europe/Moscow', TIMESTAMP '2015-01-01 12:00:00 Europe/Moscow'"
+  },
+  {
+   "id": "t07_apia_skipped_day",
+   "sql": "SELECT TIMESTAMP '2011-12-30 12:00:00 Pacific/Apia'"
+  },
+  {
+   "id": "t08_link_calcutta",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Calcutta' = TIMESTAMP '2026-01-01 00:00:00 Asia/Kolkata'"
+  },
+  {
+   "id": "t09_unknown_zone",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Tokio'"
+  },
+  {
+   "id": "t10_unknown_zone_safe_cast",
+   "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Tokio' AS TIMESTAMP)"
+  },
+  {
+   "id": "t11_host_names_absent",
+   "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 localtime' AS TIMESTAMP), SAFE_CAST('2026-01-01 00:00:00 /etc/localtime' AS TIMESTAMP), SAFE_CAST('2026-01-01 00:00:00 posixrules' AS TIMESTAMP)"
+  },
+  {
+   "id": "t12_fixed_offset",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00+09:00', TIMESTAMP '2026-01-01 00:00:00 UTC'"
+  },
+  {
+   "id": "t13_default_zone_utc",
+   "sql": "SELECT TIMESTAMP '2026-03-08 02:30:00', CAST(TIMESTAMP '2026-01-01 20:00:00+00' AS DATE)"
+  },
+  {
+   "id": "t14_default_zone_tokyo",
+   "sql": "SELECT TIMESTAMP '2026-03-08 02:30:00', CAST(TIMESTAMP '2026-01-01 20:00:00+00' AS DATE)",
+   "default_timezone": "Asia/Tokyo"
+  },
+  {
+   "id": "t15_default_zone_new_york_gap",
+   "sql": "SELECT TIMESTAMP '2026-03-08 02:30:00', CAST(DATETIME '2026-11-01 01:30:00' AS TIMESTAMP)",
+   "default_timezone": "America/New_York"
+  },
+  {
+   "id": "t16_default_zone_unknown",
+   "sql": "SELECT 1",
+   "default_timezone": "Asia/Tokio"
+  },
+  {
+   "id": "t17_range_limits",
+   "sql": "SELECT TIMESTAMP '0001-01-01 00:00:00 UTC', TIMESTAMP '9999-12-31 23:59:59.999999 UTC', SAFE_CAST('0001-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)"
+  },
+  {
+   "id": "t18_far_future_rule",
+   "sql": "SELECT TIMESTAMP '2500-07-01 12:00:00 America/New_York'"
+  },
+  {
+   "id": "i01_no_default_timezone",
+   "sql": "SELECT 1",
+   "defect": "no_default_timezone"
+  },
+  {
+   "id": "i02_no_builtin_function_options",
+   "sql": "SELECT 1",
+   "defect": "no_builtin_function_options"
+  },
+  {
+   "id": "i03_no_language_options",
+   "sql": "SELECT 1",
+   "defect": "no_language_options"
+  },
+  {
+   "id": "i04_garbage",
+   "sql": "",
+   "defect": "garbage"
+  },
+  {
+   "id": "i05_no_prune_unused_columns",
+   "sql": "SELECT 1",
+   "defect": "no_prune_unused_columns"
+  },
+  {
+   "id": "i06_no_preserve_column_aliases",
+   "sql": "SELECT 1",
+   "defect": "no_preserve_column_aliases"
+  },
+  {
+   "id": "n01_sum_300_terms",
+   "sql": "SELECT amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount + amount FROM shop.orders"
+  },
+  {
+   "id": "n02_parentheses_100",
+   "sql": "SELECT ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((amount)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) FROM shop.orders"
+  },
+  {
+   "id": "n03_subquery_depth_20",
+   "sql": "SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM (SELECT order_id FROM shop.orders))))))))))))))))))))"
+  },
+  {
+   "id": "z90_name_localtime",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 localtime'"
+  },
+  {
+   "id": "z91_name_absolute_path",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 /etc/localtime'"
+  },
+  {
+   "id": "t19_dst_overlap",
+   "sql": "SELECT TIMESTAMP '2026-11-01 01:30:00 America/New_York', SAFE_CAST('2026-11-01 01:30:00 America/New_York' AS TIMESTAMP)"
+  },
+  {
+   "id": "t20_date_boundary",
+   "sql": "SELECT CAST(TIMESTAMP '2026-01-01 00:00:00 Asia/Tokyo' AS DATE), DATE(TIMESTAMP '2026-01-01 00:00:00+09', 'Asia/Tokyo'), CAST('2025-12-31 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP)"
+  },
+  {
+   "id": "t21_dst_gap_london",
+   "sql": "SELECT TIMESTAMP '2026-03-29 01:30:00 Europe/London', TIMESTAMP '2026-10-25 01:30:00 Europe/London'"
+  },
+  {
+   "id": "z92_name_libc_localtime",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 libc:localtime'"
+  },
+  {
+   "id": "z93_name_libc_utc",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 libc:UTC'"
+  },
+  {
+   "id": "z94_name_file_prefix",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 file:Asia/Tokyo'"
+  },
+  {
+   "id": "z95_name_posix_dir",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 posix/Asia/Tokyo', TIMESTAMP '2026-01-01 00:00:00 right/Asia/Tokyo'"
+  },
+  {
+   "id": "z96_name_posixrules",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 posixrules'"
+  },
+  {
+   "id": "z97_name_relative_path",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/../Asia/Tokyo'"
+  },
+  {
+   "id": "z98_safe_cast_localtime_is_null",
+   "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 localtime' AS TIMESTAMP), SAFE_CAST('2026-01-01 00:00:00 libc:localtime' AS TIMESTAMP), SAFE_CAST('2026-01-01 00:00:00 /etc/localtime' AS TIMESTAMP)"
+  },
+  {
+   "id": "z99_default_zone_localtime",
+   "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00'",
+   "default_timezone": "localtime"
+  }
+ ],
+ "table_name_cases": [
+  {
+   "id": "t01_join",
+   "sql": "SELECT 1 FROM shop.orders AS o JOIN shop.customers AS c ON o.customer_id = c.customer_id"
+  },
+  {
+   "id": "t02_cte_and_subquery",
+   "sql": "WITH recent AS (SELECT * FROM shop.orders) SELECT * FROM recent WHERE customer_id IN (SELECT customer_id FROM shop.customers)"
+  },
+  {
+   "id": "t03_quoted_paths",
+   "sql": "SELECT * FROM `proj.shop.orders` UNION ALL SELECT * FROM `proj`.shop.orders UNION ALL SELECT * FROM unknown_dataset.unknown_table"
+  },
+  {
+   "id": "t04_no_table",
+   "sql": "SELECT 1"
+  },
+  {
+   "id": "t05_syntax_error",
+   "sql": "SELECT FROM WHERE"
+  },
+  {
+   "id": "t06_two_statements",
+   "sql": "SELECT 1; SELECT 2"
+  },
+  {
+   "id": "t07_no_options",
+   "sql": "SELECT 1",
+   "defect": "no_options"
+  }
+ ]
+}

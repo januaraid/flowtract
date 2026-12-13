@@ -1,0 +1,17 @@
+# Self-test runner of the analyzer module. Deliberately outside the workspace of the repository: no product crate
+# depends on it. The wasmtime version is pinned by Cargo.lock.
+[package]
+name = "ft-analyzer-selftest"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+wasmtime = { version = "=51.0.1", default-features = false, features = ["runtime", "cranelift", "parallel-compilation", "std"] }
+sha2 = "0.10"
+
+[profile.release]
+opt-level = 2

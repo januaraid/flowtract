@@ -1,0 +1,10 @@
+{
+ "label": "tz_la: native (host tzdata) vs native (pinned tzdata)",
+ "requests": 57,
+ "identical": 57,
+ "different": 0,
+ "tally": {
+  "identical accepted": 57
+ },
+ "differences": []
+}

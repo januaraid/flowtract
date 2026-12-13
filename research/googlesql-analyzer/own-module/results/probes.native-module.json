@@ -1,0 +1,11 @@
+{
+ "label": "probes: native (pinned tzdata) vs module",
+ "requests": 148,
+ "identical": 148,
+ "different": 0,
+ "tally": {
+  "identical accepted": 109,
+  "identical rejected": 39
+ },
+ "differences": []
+}

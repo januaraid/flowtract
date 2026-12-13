@@ -1,0 +1,11 @@
+{
+ "label": "icu: native (host tzdata) vs native (pinned tzdata)",
+ "requests": 51,
+ "identical": 51,
+ "different": 0,
+ "tally": {
+  "identical accepted": 31,
+  "identical rejected": 20
+ },
+ "differences": []
+}

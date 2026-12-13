@@ -1,0 +1,154 @@
+{
+ "label": "tz2_utc: native (host tzdata) vs native (pinned tzdata)",
+ "requests": 750,
+ "identical": 730,
+ "different": 20,
+ "tally": {
+  "DIFFERENT accepted": 16,
+  "DIFFERENT accepted / rejected": 4,
+  "identical accepted": 673,
+  "identical rejected": 57
+ },
+ "differences": [
+  {
+   "case": "z191_amsterdam_1937_lit",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(151 bytes)",
+   "b_text": "(151 bytes)"
+  },
+  {
+   "case": "z192_amsterdam_1937_cast",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(151 bytes)",
+   "b_text": "(151 bytes)"
+  },
+  {
+   "case": "z193_amsterdam_1937_safe",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(151 bytes)",
+   "b_text": "(151 bytes)"
+  },
+  {
+   "case": "z194_amsterdam_1937_nest",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(161 bytes)",
+   "b_text": "(161 bytes)"
+  },
+  {
+   "case": "z195_amsterdam_1937_cmp",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(547 bytes)",
+   "b_text": "(547 bytes)"
+  },
+  {
+   "case": "z286_no_localtime_lit",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z287_no_localtime_cast",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z288_no_localtime_safe",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z289_no_localtime_nest",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(161 bytes)",
+   "b_text": "(161 bytes)"
+  },
+  {
+   "case": "z290_no_localtime_cmp",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(542 bytes)",
+   "b_text": "(542 bytes)"
+  },
+  {
+   "case": "z291_no_posixrules_lit",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z292_no_posixrules_cast",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(187 bytes)"
+  },
+  {
+   "case": "z293_no_posixrules_safe",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z294_no_posixrules_nest",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(161 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z295_no_posixrules_cmp",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(542 bytes)",
+   "b_text": "Could not cast literal \"2026-01-01 00:00:00 posixrules\" to type TIMESTAMP [at 1:21]"
+  },
+  {
+   "case": "z296_no_posix_dir_lit",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z297_no_posix_dir_cast",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(193 bytes)"
+  },
+  {
+   "case": "z298_no_posix_dir_safe",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z299_no_posix_dir_nest",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(161 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z300_no_posix_dir_cmp",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(542 bytes)",
+   "b_text": "Could not cast literal \"2026-01-01 00:00:00 posix/Asia/Tokyo\" to type TIMESTAMP [at 1:21]"
+  }
+ ]
+}

@@ -1,0 +1,206 @@
+[
+ {
+  "id": "u01_ident_case_ascii",
+  "sql": "SELECT ORDER_ID FROM raw.orders"
+ },
+ {
+  "id": "u02_ident_case_non_ascii_alias",
+  "sql": "SELECT x.`ä` FROM (SELECT 1 AS `Ä`) AS x"
+ },
+ {
+  "id": "u03_ident_same_non_ascii",
+  "sql": "SELECT x.`ä` FROM (SELECT 1 AS `ä`) AS x"
+ },
+ {
+  "id": "u04_ident_nfc_vs_nfd",
+  "sql": "SELECT x.`é` FROM (SELECT 1 AS `é`) AS x"
+ },
+ {
+  "id": "u05_ident_fullwidth",
+  "sql": "SELECT x.`ＡＢ` FROM (SELECT 1 AS `AB`) AS x"
+ },
+ {
+  "id": "u06_ident_sharp_s",
+  "sql": "SELECT x.`STRASSE` FROM (SELECT 1 AS `straße`) AS x"
+ },
+ {
+  "id": "u07_ident_turkish_i",
+  "sql": "SELECT x.`İ` FROM (SELECT 1 AS `i`) AS x"
+ },
+ {
+  "id": "u08_ident_kelvin",
+  "sql": "SELECT x.`K` FROM (SELECT 1 AS `K`) AS x"
+ },
+ {
+  "id": "u09_struct_field_case_non_ascii",
+  "sql": "SELECT s.`ä` FROM (SELECT STRUCT(1 AS `Ä`) AS s)"
+ },
+ {
+  "id": "u10_struct_cast_field_names",
+  "sql": "SELECT CAST(STRUCT(1 AS `Ä`, 'x' AS b) AS STRUCT<`ä` INT64, B STRING>)"
+ },
+ {
+  "id": "u11_struct_cast_literal_fold",
+  "sql": "SELECT CAST(STRUCT('1' AS `é`) AS STRUCT<`É` INT64>)"
+ },
+ {
+  "id": "u12_duplicate_alias_case",
+  "sql": "SELECT * FROM (SELECT 1 AS `ä`, 2 AS `Ä`)"
+ },
+ {
+  "id": "u13_using_non_ascii",
+  "sql": "SELECT * FROM (SELECT 1 AS `ä`) AS a JOIN (SELECT 1 AS `Ä`) AS b USING (`ä`)"
+ },
+ {
+  "id": "u14_group_by_alias_non_ascii",
+  "sql": "SELECT amount AS `Größe`, COUNT(*) FROM (SELECT 1 AS amount) GROUP BY `GRÖSSE`"
+ },
+ {
+  "id": "u15_cte_name_case_non_ascii",
+  "sql": "WITH `Tä` AS (SELECT 1 AS x) SELECT x FROM `tÄ`"
+ },
+ {
+  "id": "u16_param_like_names",
+  "sql": "SELECT 1 AS `日本語`, 2 AS `ﾆﾎﾝｺﾞ`"
+ },
+ {
+  "id": "u20_collate_function",
+  "sql": "SELECT COLLATE('a', 'und:ci') = 'A'"
+ },
+ {
+  "id": "u21_collate_order_by",
+  "sql": "SELECT country FROM raw.customers ORDER BY country COLLATE 'de'"
+ },
+ {
+  "id": "u22_collate_bad_name",
+  "sql": "SELECT country FROM raw.customers ORDER BY country COLLATE 'no_such_collation:xx'"
+ },
+ {
+  "id": "u23_collate_binary",
+  "sql": "SELECT COLLATE('a', 'binary') < 'B'"
+ },
+ {
+  "id": "u24_collate_cast_fold",
+  "sql": "SELECT CAST(COLLATE('1', 'und:ci') AS INT64)"
+ },
+ {
+  "id": "u30_normalize_literal",
+  "sql": "SELECT NORMALIZE('é', NFD), NORMALIZE_AND_CASEFOLD('Straße', NFKC)"
+ },
+ {
+  "id": "u31_upper_lower_literal",
+  "sql": "SELECT UPPER('straße'), LOWER('İ'), INITCAP('ǆ')"
+ },
+ {
+  "id": "u32_like_literal",
+  "sql": "SELECT 'ä' LIKE 'Ä', 'ß' LIKE '_', 'é' LIKE '_'"
+ },
+ {
+  "id": "u33_regexp_literal",
+  "sql": "SELECT REGEXP_CONTAINS('ä', r'\\p{L}'), REGEXP_CONTAINS('x', r'(?i)X')"
+ },
+ {
+  "id": "u34_regexp_bad_pattern",
+  "sql": "SELECT REGEXP_CONTAINS('x', r'(')"
+ },
+ {
+  "id": "u35_compare_literals",
+  "sql": "SELECT 'ä' = 'Ä', 'é' = 'é', 'a' < 'ä'"
+ },
+ {
+  "id": "u36_length",
+  "sql": "SELECT LENGTH('é'), CHAR_LENGTH('𝄞'), BYTE_LENGTH('𝄞')"
+ },
+ {
+  "id": "u37_cast_string_bytes",
+  "sql": "SELECT CAST('ｱ𝄞' AS BYTES), CAST(b'\\xe3\\x81\\x82' AS STRING), SAFE_CAST(b'\\xff' AS STRING)"
+ },
+ {
+  "id": "u38_cast_bytes_invalid_utf8",
+  "sql": "SELECT CAST(b'\\xff\\xfe' AS STRING)"
+ },
+ {
+  "id": "u39_string_literal_invalid_escape",
+  "sql": "SELECT '\\ud800'"
+ },
+ {
+  "id": "u40_string_literal_escapes",
+  "sql": "SELECT '\\U0001F600', '\\x41', '\\101', 'a\\tb'"
+ },
+ {
+  "id": "u41_format_literal",
+  "sql": "SELECT FORMAT('%s %d %.3f %T', 'ä', 1, 1.5, DATE '2026-01-01')"
+ },
+ {
+  "id": "u42_cast_numeric_text",
+  "sql": "SELECT CAST('１２' AS INT64)"
+ },
+ {
+  "id": "u43_safe_cast_fullwidth_digits",
+  "sql": "SELECT SAFE_CAST('１２' AS INT64), SAFE_CAST(' 12 ' AS INT64), SAFE_CAST('1e3' AS FLOAT64), SAFE_CAST('٣' AS INT64)"
+ },
+ {
+  "id": "u44_cast_bool_text",
+  "sql": "SELECT CAST('TRUE' AS BOOL), SAFE_CAST('ｔｒｕｅ' AS BOOL), CAST('İ' AS BOOL)"
+ },
+ {
+  "id": "u45_cast_date_text_unicode",
+  "sql": "SELECT SAFE_CAST('２０２６-01-01' AS DATE), SAFE_CAST('2026‑01‑01' AS DATE)"
+ },
+ {
+  "id": "u46_cast_interval_text",
+  "sql": "SELECT CAST('1-2 3 4:5:6' AS INTERVAL), SAFE_CAST('１' AS NUMERIC)"
+ },
+ {
+  "id": "u47_whitespace_unicode",
+  "sql": "SELECT 1"
+ },
+ {
+  "id": "u48_whitespace_ideographic",
+  "sql": "SELECT　1"
+ },
+ {
+  "id": "u49_bom",
+  "sql": "﻿SELECT 1"
+ },
+ {
+  "id": "u50_identifier_unquoted_non_ascii",
+  "sql": "SELECT 1 AS größe"
+ },
+ {
+  "id": "u51_comment_non_ascii",
+  "sql": "SELECT 1 -- 日本語のコメント\n, 2 /* ｺﾒﾝﾄ */"
+ },
+ {
+  "id": "u52_error_position_after_non_ascii",
+  "sql": "SELECT 'ä日本語𝄞', no_such"
+ },
+ {
+  "id": "u53_error_position_tab",
+  "sql": "SELECT\t'ä',\n\tno_such"
+ },
+ {
+  "id": "u54_net_idn",
+  "sql": "SELECT NET.HOST('http://日本語.jp/x'), NET.REG_DOMAIN('http://www.例え.jp')"
+ },
+ {
+  "id": "u55_soundex_etc",
+  "sql": "SELECT SOUNDEX('Äpfel'), EDIT_DISTANCE('ä', 'a'), TO_CODE_POINTS('ä'), UNICODE('ä'), CHR(228), ASCII('ä')"
+ },
+ {
+  "id": "u56_like_any_collation",
+  "sql": "SELECT 'a' LIKE ANY ('A', 'b'), CONTAINS_SUBSTR('Ä', 'ä')"
+ },
+ {
+  "id": "u57_json_literal",
+  "sql": "SELECT JSON '{\"ä\": \"\\u00e9\\ud83d\\ude00\"}', SAFE_CAST('{\"a\":1' AS JSON)"
+ },
+ {
+  "id": "u58_parse_numeric",
+  "sql": "SELECT PARSE_NUMERIC('１'), CAST('1,000' AS INT64)"
+ },
+ {
+  "id": "u59_split_literal",
+  "sql": "SELECT SPLIT('ä,Ä', ','), STARTS_WITH('ä', 'Ä'), STRPOS('aä', 'ä')"
+ }
+]

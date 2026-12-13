@@ -1,0 +1,12 @@
+{
+ "label": "selftest: module under Node vs module under wasmtime",
+ "requests": 56,
+ "identical": 56,
+ "different": 0,
+ "tally": {
+  "identical accepted": 32,
+  "identical invalid_request": 8,
+  "identical rejected": 16
+ },
+ "differences": []
+}

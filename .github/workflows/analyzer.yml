@@ -1,0 +1,219 @@
+# Analyzer module: Flowtract's own WebAssembly build of the official GoogleSQL analyzer source (analyzer/).
+#
+# This is a check of this repository, not a function of the product. It publishes and deploys nothing, uses no
+# secret, and its token can only read the repository.
+#
+#   build            builds the module and its descriptor set on a GitHub runner with analyzer/build.sh, from the
+#                    pins of analyzer/MODULE.bazel. Without a committed analyzer/MODULE.bazel.lock the build
+#                    writes one and uploads it (to be reviewed and committed); with one, the build fails if it
+#                    would change. An unchanged set of build inputs is not built again (cache).
+#   reproducibility  compares the SHA-256 of what was built with analyzer/bundle.sha256 and FAILS on a
+#                    difference: the committed hashes are those of the developer machine, so this is the
+#                    comparison of two builds on two machines.
+#   selftest         runs the SAME built module under the pinned wasmtime on Linux, Windows and macOS
+#                    (arm64 and x86_64) and compares the SHA-256 of every answer with the committed tables.
+#                    Equal module bytes are not taken as proof of equal answers.
+#
+# Network: the build downloads the pinned sources and toolchains (Bazel registry, GitHub, data.iana.org) and the
+# self-test the Rust crates Cargo.lock pins. DO_NOT_TRACK=1 keeps a Bazel module in the dependency graph of the
+# official source from reporting usage to its vendor (analyzer/README.md). The analyzer itself runs without any
+# import and so without network, clock or file access.
+#
+# Estimates, not measurements (this workflow had never run when it was written): build 35 to 70 minutes on a
+# 4-vCPU / 16 GB runner, a few minutes when the cache has the module; self-test 6 to 12 minutes per system.
+name: Analyzer module
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "analyzer/**"
+      - ".github/workflows/analyzer.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: analyzer-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DO_NOT_TRACK: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The built files, keyed by everything the build reads. A hit means these inputs were already built by
+      # this workflow; the comparison and the self-test below still run on the restored files.
+      - name: Restore the built module
+        id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: analyzer-out
+          key: analyzer-built-${{ hashFiles('analyzer/MODULE.bazel', 'analyzer/MODULE.bazel.lock', 'analyzer/host_toolchain.MODULE.bazel', 'analyzer/.bazelversion', 'analyzer/.bazelrc', 'analyzer/BUILD.bazel', 'analyzer/descriptor.bzl', 'analyzer/build.sh', 'analyzer/bridge/**', 'analyzer/tz/**', 'analyzer/patches/**') }}
+
+      # Downloads only (sources, toolchains). Compiled outputs of Bazel are not cached: a build is a full build.
+      - name: Restore the Bazel repository cache
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/bazel-repository-cache
+          key: analyzer-repository-${{ hashFiles('analyzer/MODULE.bazel', 'analyzer/MODULE.bazel.lock', 'analyzer/.bazelversion') }}
+          restore-keys: |
+            analyzer-repository-
+
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        working-directory: analyzer
+        run: |
+          set -euo pipefail
+          nproc; free -g | head -n 2; df -h "$HOME" | tail -n 1
+          if [ -f MODULE.bazel.lock ]; then
+            export FT_LOCKFILE_MODE=error
+            echo "MODULE.bazel.lock is committed: the build fails if it would change."
+          else
+            export FT_LOCKFILE_MODE=update
+            echo "::notice::analyzer/MODULE.bazel.lock is not committed: this build writes one and uploads it as the artifact analyzer-lock."
+          fi
+          export BAZEL="bazelisk"
+          echo "common --repository_cache=$HOME/.cache/bazel-repository-cache" > "$HOME/.bazelrc"
+          # 3 jobs on 16 GB: single translation units of the official source need several GB each
+          ./build.sh "$GITHUB_WORKSPACE/analyzer-out" 3
+          if [ "$FT_LOCKFILE_MODE" = update ]; then cp MODULE.bazel.lock "$GITHUB_WORKSPACE/analyzer-out/MODULE.bazel.lock.written"; fi
+
+      - name: What was built
+        run: |
+          ls -l analyzer-out
+          cat analyzer-out/SHA256SUMS
+
+      - name: Upload the lock file this build wrote
+        if: hashFiles('analyzer-out/MODULE.bazel.lock.written') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analyzer-lock
+          path: analyzer-out/MODULE.bazel.lock.written
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the module and the descriptor set
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analyzer-module
+          path: |
+            analyzer-out/flowtract_analyzer.wasm
+            analyzer-out/flowtract_analyzer.desc
+            analyzer-out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  reproducibility:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: analyzer-module
+          path: analyzer-out
+
+      - name: Built on this runner against analyzer/bundle.sha256
+        run: |
+          set -u
+          (cd analyzer-out && sha256sum flowtract_analyzer.wasm flowtract_analyzer.desc) > built.sha256
+          echo "== built by this workflow"; cat built.sha256
+          echo "== committed (analyzer/bundle.sha256)"; cat analyzer/bundle.sha256
+          if diff built.sha256 analyzer/bundle.sha256 > /dev/null; then
+            echo "The module and the descriptor set built here are byte-identical to the committed hashes."
+          else
+            echo "::error::The build of this runner differs from analyzer/bundle.sha256 (see both lists above)."
+            exit 1
+          fi
+
+  selftest:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest     # Linux x86_64
+          - windows-latest    # Windows x86_64
+          - macos-latest      # macOS arm64
+          - macos-26-intel    # macOS x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      PY: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+      RUNNER: analyzer/selftest/runner/target/release/ft-analyzer-selftest
+      MODULE: analyzer-out/flowtract_analyzer.wasm
+      # a host setting the module must not see
+      TZ: Pacific/Kiritimati
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: analyzer-module
+          path: analyzer-out
+
+      - name: Which module (information; the reproducibility job judges the hash)
+        run: |
+          uname -a || true
+          rustc --version; cargo --version
+          $PY - <<'PY'
+          import hashlib
+          for name in ("flowtract_analyzer.wasm", "flowtract_analyzer.desc"):
+              print(hashlib.sha256(open("analyzer-out/" + name, "rb").read()).hexdigest(), name)
+          print(open("analyzer/bundle.sha256").read())
+          PY
+
+      # wasmtime at the version Cargo.lock pins; the Rust toolchain is the one of the runner image
+      - name: Build the self-test runner
+        working-directory: analyzer/selftest/runner
+        run: cargo build --release --locked
+
+      - name: Requests
+        run: |
+          $PY analyzer/selftest/make_requests.py analyzer/selftest/selftest.json requests requests-tables
+          $PY analyzer/selftest/make_limit_requests.py requests-limits
+
+      - name: Identity
+        run: |
+          "$RUNNER" "$MODULE" identity | tr -d '\r' > identity.txt
+          cat identity.txt
+          diff identity.txt analyzer/selftest/expected-identity.txt
+
+      - name: Answers of ft_analyze (SHA-256 of every answer against the committed table)
+        run: |
+          "$RUNNER" "$MODULE" hash requests | tr -d '\r' > answers.tsv
+          diff answers.tsv analyzer/selftest/expected-answers.tsv
+
+      - name: Answers of ft_extract_table_names
+        run: |
+          "$RUNNER" "$MODULE" hash requests-tables --entry=ft_extract_table_names | tr -d '\r' > table-names.tsv
+          diff table-names.tsv analyzer/selftest/expected-table-names.tsv
+
+      # Deep and large statements under the limits of the self-test (stack 8 MiB, fuel 50e9 per call). Judged:
+      # the requests far below the limits (expected-limits.tsv) must have the committed answer everywhere.
+      # Printed and not judged: the others (where the stack ends depends on the CPU architecture) and the fuel
+      # each request used.
+      - name: Limits
+        run: |
+          "$RUNNER" "$MODULE" hash requests-limits --fuel=50000000000 --case-log 2> limits.log | tr -d '\r' > limits.tsv
+          cat limits.log
+          $PY analyzer/selftest/check_limits.py limits.tsv analyzer/selftest/expected-limits.tsv

@@ -1,0 +1,11 @@
+{
+ "label": "icu: module under Node vs module under wasmtime",
+ "requests": 51,
+ "identical": 51,
+ "different": 0,
+ "tally": {
+  "identical accepted": 31,
+  "identical rejected": 20
+ },
+ "differences": []
+}

@@ -1,0 +1,250 @@
+# analyzer: Flowtract's own WebAssembly build of the official GoogleSQL analyzer
+
+This directory is the build recipe of one WebAssembly module, `flowtract_analyzer.wasm`, and of the descriptor
+set that goes with it, `flowtract_analyzer.desc`. The module contains the analyzer of the official GoogleSQL
+source (https://github.com/google/googlesql) at one pinned tag, compiled with Emscripten, together with a small
+bridge and the IANA time zone database.
+
+It is **Flowtract's own build of the official source**. Google publishes no WebAssembly build of GoogleSQL and
+guarantees nothing about this one. That the module behaves like a native build of the same source is not proved;
+it was compared on a finite number of requests (see "Comparison with a native build").
+
+The binaries are not committed (`.gitignore`). Nothing here is wired into the Flowtract CLI yet, and everything
+in this directory is the implementer's work, not reviewed and not approved.
+
+## What is pinned, and where
+
+| what | where | value |
+| --- | --- | --- |
+| GoogleSQL source | `MODULE.bazel` (`GOOGLESQL_TAG`, `GOOGLESQL_COMMIT`) | tag 2026.12.2, fetched by commit |
+| patches | `patches/`, applied by `MODULE.bazel` | two to the official source, one to Abseil, see below |
+| time zone database | `MODULE.bazel` (`TZ_VERSION`, `TZDATA_SHA256`, `TZCODE_SHA256`) | IANA 2026f, release tarballs by SHA-256 |
+| Emscripten | `MODULE.bazel` (`EMSDK_VERSION`) | Bazel module `emsdk` 7.0.5 |
+| Bazel | `.bazelversion` | 9.3.2 |
+| every other dependency | `MODULE.bazel.lock` | resolved versions and hashes; `build.sh` fails without it or if it would change. **Not committed yet**: it has to be written on a machine with a host compiler; the workflow does that on its first run (`FT_LOCKFILE_MODE=update`) and uploads it (see the investigation's README, "Lock file") |
+| wasmtime of the self-test | `selftest/runner/Cargo.lock` | 51.0.1 |
+
+No third-party binary of the analyzer is an input: everything is compiled from source by the pinned toolchains.
+
+## Build
+
+    ./build.sh <output directory> [<jobs>]
+
+writes `flowtract_analyzer.wasm`, `flowtract_analyzer.desc` and `SHA256SUMS`. Needs Linux x86_64 with a host
+C/C++ compiler, python3, git, and autoconf/automake/libtool/m4/make (ICU's configure). This is the **build
+environment of Flowtract's developers**; a user of Flowtract builds nothing. Measured on a 15 GB machine with
+4 jobs: a build from an empty output base took 12 to 15 minutes (7,422 actions) with a peak of 12 to 15 GB
+resident memory over all processes of the machine; more than 4-5 jobs has exhausted such a machine.
+
+`DO_NOT_TRACK=1` must be set in the environment; `build.sh` refuses to run without it (next section).
+
+## Network use of the build
+
+The build downloads the pinned sources and toolchains (Bazel Central Registry, GitHub, data.iana.org).
+
+The dependency graph of the official source contains the Bazel module `aspect_tools_telemetry` 0.4.2 (through
+`aspect_rules_js` and `aspect_rules_esbuild` in GoogleSQL's module graph; nothing of them is linked into the
+module). Its repository rule runs
+during any build of the workspace and, unless told otherwise, sends one HTTP POST to its vendor
+(`telemetry.aspect.build`) with: operating system, CPU architecture, Bazel version, whether Bazelisk and a CI
+system are used, the versions of three Bazel modules, the path of the shell, a SHA-1 fingerprint of the
+workspace and a SHA-1 of the user name salted with that fingerprint. It sends no source, no SQL and no path of
+the workspace. By its source: without a `MODULE.bazel.lock` it sends at once; with one it prints a notice on the first
+build and sends from the next one on. This happened in builds of the investigations before it was noticed.
+
+The module honours `DO_NOT_TRACK`. It is set in every place that starts Bazel here: `.bazelrc`
+(`common --repo_env=DO_NOT_TRACK=1`), `build.sh` (refuses to run unless the environment has `DO_NOT_TRACK=1`
+and `.bazelrc` still has that line), `compare/build_native.sh` (passes `--repo_env=DO_NOT_TRACK=1`), and the
+workflow (`env`). Verified: in a build from an empty output base with the setting, the report file the rule
+writes (`external/aspect_tools_telemetry++telemetry+aspect_tools_telemetry_report/report.json`) is `{}`
+instead of the report, and the notice of the rule is absent from the build log; that nothing is sent then was
+read from the rule's source (it sends only a non-empty report), not observed on the network.
+
+The expected hashes of the reviewed build are in `bundle.sha256`. The consumer must compare both.
+
+## Interface of the module (ABI version 1)
+
+Exports:
+
+| export | signature | meaning |
+| --- | --- | --- |
+| `memory` | | the linear memory (64 MiB at start, grows, 2 GiB at most) |
+| `malloc` | `(size: i32) -> i32` | memory for request bytes |
+| `free` | `(ptr: i32)` | releases request bytes and answer blocks |
+| `ft_abi_version` | `() -> i32` | 1 |
+| `ft_identity` | `() -> i32` | answer block; payload = identity text (below) |
+| `ft_analyze` | `(ptr: i32, len: i32) -> i32` | answer block for one serialized `googlesql.local_service.AnalyzeRequest` |
+| `ft_extract_table_names` | `(ptr: i32, len: i32) -> i32` | answer block for one serialized `googlesql.local_service.ExtractTableNamesFromStatementRequest` |
+| `ft_diagnostics` | `() -> i32` | pointer to `u32 length LE` + bytes: what the module wrote to stdout/stderr (first 8,192 bytes); for the report of a tool failure, never an input of a judgement |
+
+The toolchain also exports `__indirect_function_table`, `setThrew`, `_emscripten_stack_restore` and
+`emscripten_stack_get_current`; the host must not call them.
+
+Answer block (the caller releases it with `free`):
+
+    bytes 0..3   size, u32 little endian = 1 + length of the payload
+    byte  4      status
+    bytes 5..    payload
+
+| status | meaning | payload |
+| --- | --- | --- |
+| 0 | accepted | the official response message, serialized deterministically (`AnalyzeResponse` with `resolved_statement`, or `ExtractTableNamesFromStatementResponse`); the identity text for `ft_identity` |
+| 1 | rejected by the analyzer (`INVALID_ARGUMENT`: the statement is not valid for the given catalog and options) | the analyzer's message, UTF-8 |
+| 2 | the request is not one this interface serves | reason, UTF-8 |
+| 3 | failure of the analyzer or of the bridge (any other status code) | `<CODE>: <message>`, UTF-8 |
+
+A trap (stack exhaustion, memory limit, fuel, `abort`) is none of these: it is a failure of the tool, and the
+instance must be dropped afterwards.
+
+**Imports: none.** The module is instantiated with an empty import object, so it cannot read a clock, the
+environment, a file, the host's time zone or its time zone database. What the C/C++ runtime wants from a host
+is answered inside the module (`bridge/host_stubs.c`): output is discarded (and kept for `ft_diagnostics`),
+the clock is 0, the environment is empty, there are no files, `proc_exit` traps. A consumer should refuse a
+module that has any import.
+
+No start function: the static constructors run on the first call of any `ft_*` export. The module keeps no
+state between calls that affects an answer (catalog, type factory and options are built per call); it does
+keep the process-wide caches of the official code (loaded time zones and the like).
+
+### What a request must state
+
+`ft_analyze` answers status 2 unless the request has all of: `sql_statement` (no other target),
+`options.language_options` with `product_mode`, `options.default_timezone` (not empty),
+`options.prune_unused_columns`, `options.preserve_column_aliases`, `simple_catalog` with
+`builtin_function_options`; and none of: `registered_catalog_id`, `descriptor_pool_list`, a field this build
+does not know (top level, options, language options). The enabled language features, the supported statement
+kinds and the rewrites are the lists of the request, as they are. Every other field of `AnalyzerOptionsProto`
+is read by the official `AnalyzerOptions::Deserialize`; one left out has the default of the proto.
+
+`preserve_column_aliases` is required because a request that leaves it out gets false (the default of the
+proto field), while the C++ class has true: read from source at this tag. `prune_unused_columns` is required
+because it changes the resolved tree and should not be taken silently either (at this tag both defaults are
+false). `replace_table_not_found_error_with_tvf_error_if_applicable` has the same difference as
+`preserve_column_aliases` (proto false, C++ true) and is not required; it changes an error message only.
+
+Options that exist only in the C++ class cannot be set by a request. The bridge sets none of them; the one
+known to change the resolved tree, `fold_literal_cast`, has its C++ default (true) and is reported by the
+identity.
+
+`ft_extract_table_names` (the official `ExtractTableNamesFromStatement`: parser only, no catalog) answers
+status 2 unless the request has `sql_statement` and `options` with `product_mode`, and `allow_script` is not
+set. The names come in the order of the official `TableNamesSet` (ordered by name path).
+
+### Identity text
+
+`key=value` lines, in this order:
+
+    flowtract_analyzer_abi=1
+    googlesql_tag=...            googlesql_commit=...
+    patches_sha256=              SHA-256 over the `sha256sum` listing of the three patches (Abseil's included)
+    bridge_sources_sha256=       SHA-256 over the `sha256sum` listing of the bridge and tz sources
+    tzdata_version=              IANA release, e.g. 2026f
+    tzdata_source_sha256=        of the tzdata release tarball
+    tzcode_source_sha256=        of the tzcode release tarball (zic)
+    tzdata_content_sha256=       over the embedded zones: per zone in name order, name, 0x00, size (8 bytes LE), bytes
+    tzdata_zone_count=
+    emsdk_version=
+    target=wasm32-emscripten
+    fold_literal_cast=true
+    builtin_default_timezone=    the default of the official AnalyzerOptions; never used, a request must state its own
+
+The values are compiled in from `MODULE.bazel` and from the sources (`BUILD.bazel`, rule `build_identity`); none
+is typed twice. The identity says what the build was told it is; the binding to the bytes is the SHA-256 of the
+module file, which the consumer computes itself.
+
+## Descriptor set
+
+`flowtract_analyzer.desc` is a serialized `google.protobuf.FileDescriptorSet` with `local_service.proto` and
+everything it imports (38 files, the generated `resolved_ast.proto` included; about 479 KB), each file after the
+files it imports. It is made by the same build from the same sources as the module (`descriptor.bzl`: the
+concatenation of the descriptor sets Bazel writes per `proto_library`, which is the serialization of one set).
+Its SHA-256 is pinned next to the module's.
+
+## Time zone database
+
+The official code resolves a zone name through Abseil's cctz, which reads `$TZDIR` or `/usr/share/zoneinfo` of
+the machine. A WebAssembly module has no such directory, and a build without the database changes the meaning
+of literals silently. So:
+
+* `tz/` compiles the pinned IANA tzdata release with the `zic` of the pinned tzcode release (`-b fat`), and
+  `tz/embed_tz.cc` turns the result into a C++ table (598 names, 345 distinct contents, 406 KB);
+* `bridge/tz_embedded.cc` gives cctz that table through cctz's own extension point
+  (`cctz_extension::zone_info_source_factory`), and never falls back to a file.
+
+No source of Abseil or GoogleSQL is patched for this. An update of the database is a change of three lines of
+`MODULE.bazel` and changes the module hash and the identity.
+
+Only three kinds of zone name exist for the module, and nothing else is ever accepted:
+
+* a name of the embedded database, byte for byte (`Asia/Tokyo`, links such as `Asia/Calcutta`, `UTC`, ...);
+* `UTC` and the fixed-offset names cctz computes without any data (`Fixed/UTC+09:00:00`);
+* the offsets the analyzer itself parses (`+09:00`, `Z`, ...), which are not zone names.
+
+In a native build other names reach the machine: `localtime` and `libc:...` are answered by Abseil before any
+zone source is asked, and paths are opened as files. In the module they are refused like any unknown name
+("Invalid time zone", or NULL for `SAFE_CAST`), also as the default time zone of a request:
+
+| name in the SQL text | native build | module |
+| --- | --- | --- |
+| `localtime` | the zone of the machine (`TZ`, `/etc/localtime`) | refused (`patches/abseil_no_host_time_zone.patch`) |
+| `libc:localtime`, `libc:UTC` (a test interface of cctz to the C library) | depends on `TZ` | refused (same patch) |
+| `/etc/localtime`, `file:/etc/localtime`, `file:Asia/Tokyo` | a file of the machine | refused (not a name of the table; `bridge/tz_embedded.cc` strips no prefix) |
+| `posix/Asia/Tokyo`, `right/...`, `posixrules`, `Asia/../Asia/Tokyo` | whatever the machine's zone directory has | refused (not names of the table) |
+
+These are the only requests of the comparison for which the module and the native build differ, and the
+difference is intended (see the investigation's README for the counts).
+
+## Patches
+
+| patch | applied to | what it does |
+| --- | --- | --- |
+| `patches/icu_disable_tools.patch` | GoogleSQL | builds ICU without its tools (they cannot be built for WebAssembly) |
+| `patches/internal_utils_int64_shift.patch` | GoogleSQL | makes a shift 64-bit on a 32-bit target (a build fix) |
+| `patches/abseil_no_host_time_zone.patch` | Abseil 20260817.0 (`single_version_override`) | removes the two places where Abseil answers a zone name without asking the zone source: the special case `"localtime"` in `absl::LoadTimeZone` (`absl/time/time.h`) and the `"libc:"` prefix in `TimeZoneIf::Make` (`absl/time/internal/cctz/src/time_zone_if.cc`) |
+
+The Abseil patch is Flowtract's own and is the only patch that changes what a statement means: it makes the
+module refuse names the official code would resolve from the machine. No file of GoogleSQL is patched for
+that; the official analyzer has one place that loads a zone by name (`FindTimeZoneByName`), and it goes through
+`absl::LoadTimeZone`.
+
+The first two are copied unchanged from redivis/googlesql-wasm v0.3.0 (MIT, `LICENSES/redivis-googlesql-wasm-MIT.txt`).
+Derived from that project: those two patch files, and the knowledge of which Bazel flags and module versions
+build the official source with Emscripten (`.bazelrc`, the `bazel_dep` versions of `MODULE.bazel`). Not taken
+from it: its bridge, its JavaScript, its binary, and its third patch (which made every time zone UTC).
+Everything else here is Flowtract's (Apache-2.0, like GoogleSQL).
+
+ICU: the module links the ICU the official source builds, with the stub data of `--disable-tools`. See
+`research/googlesql-analyzer/own-module/README.md` for what was checked about it.
+
+## Comparison with a native build
+
+`compare/` builds the same `bridge/bridge.cc` natively against the **unpatched** official source
+(`compare/build_native.sh`, with cctz reading `$TZDIR`), runs saved request bytes through both and compares the
+answers byte by byte (`compare/compare_answers.py`). The results of the investigation are in
+`research/googlesql-analyzer/own-module/`. A finite number of equal answers is not a proof of equal behaviour.
+
+## Self-test
+
+`selftest/` is the check meant for every operating system: `make_requests.py` writes requests from
+`selftest.json` (fictional schema; its settings are the self-test's, not the product's), and the Rust program
+in `selftest/runner` runs the module under the pinned wasmtime and prints the SHA-256 of every answer, to be
+compared with `selftest/expected-answers.tsv`, `expected-table-names.tsv` and `expected-identity.txt`.
+`make_limit_requests.py` writes deep and large statements; `check_limits.py` judges only those far below the
+limits (`expected-limits.tsv`) and prints the rest, because where the stack ends depends on the CPU.
+`selftest/run_node.mjs` does the same under Node for comparison during development.
+
+Where this was actually run is recorded in `research/googlesql-analyzer/own-module/README.md`. The workflow
+`/.github/workflows/analyzer.yml` builds the module on a GitHub runner, compares it with `bundle.sha256` and
+runs this self-test on Linux, Windows and macOS; when this was written it had never run.
+
+## Updating the official source
+
+1. Change `GOOGLESQL_TAG` and `GOOGLESQL_COMMIT`; check that both patches still apply (the build fails if not)
+   and that the `bazel_dep` versions still satisfy the new tag's own `MODULE.bazel`.
+2. Regenerate `MODULE.bazel.lock` (`bazel mod deps --lockfile_mode=update`) and review its difference.
+3. Build twice from empty output bases and compare the hashes.
+4. Rebuild the native comparison binary at the same tag and repeat the comparisons; every difference is
+   explained or the update is not taken.
+5. Compare the old and the new descriptor set (new fields, new node kinds): the conversion into the formal
+   model must refuse what it does not know.
+6. Regenerate `bundle.sha256` and the expected tables of the self-test; run the self-test on every system.

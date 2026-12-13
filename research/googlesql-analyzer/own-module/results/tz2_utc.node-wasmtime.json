@@ -1,0 +1,11 @@
+{
+ "label": "tz2_utc: module under Node vs module under wasmtime",
+ "requests": 750,
+ "identical": 750,
+ "different": 0,
+ "tally": {
+  "identical accepted": 679,
+  "identical rejected": 71
+ },
+ "differences": []
+}

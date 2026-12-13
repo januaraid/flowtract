@@ -1,0 +1,50 @@
+{
+ "label": "selftest: native (pinned tzdata), TZ=UTC vs TZ=America/New_York",
+ "requests": 56,
+ "identical": 51,
+ "different": 5,
+ "tally": {
+  "DIFFERENT accepted": 4,
+  "DIFFERENT rejected / accepted": 1,
+  "identical accepted": 33,
+  "identical invalid_request": 7,
+  "identical rejected": 11
+ },
+ "differences": [
+  {
+   "case": "t11_host_names_absent",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(369 bytes)",
+   "b_text": "(369 bytes)"
+  },
+  {
+   "case": "z90_name_localtime",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z92_name_libc_localtime",
+   "a": "rejected",
+   "b": "accepted",
+   "a_text": "Invalid TIMESTAMP literal [at 1:8]",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z98_safe_cast_localtime_is_null",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(369 bytes)",
+   "b_text": "(378 bytes)"
+  },
+  {
+   "case": "z99_default_zone_localtime",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(146 bytes)"
+  }
+ ]
+}

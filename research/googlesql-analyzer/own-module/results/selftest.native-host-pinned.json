@@ -1,0 +1,58 @@
+{
+ "label": "selftest: native (host tzdata) vs native (pinned tzdata)",
+ "requests": 56,
+ "identical": 50,
+ "different": 6,
+ "tally": {
+  "DIFFERENT accepted": 4,
+  "DIFFERENT accepted / rejected": 1,
+  "DIFFERENT rejected": 1,
+  "identical accepted": 33,
+  "identical invalid_request": 7,
+  "identical rejected": 10
+ },
+ "differences": [
+  {
+   "case": "t11_host_names_absent",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(378 bytes)",
+   "b_text": "(369 bytes)"
+  },
+  {
+   "case": "z90_name_localtime",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z95_name_posix_dir",
+   "a": "rejected",
+   "b": "rejected",
+   "a_text": "Invalid TIMESTAMP literal [at 1:58]",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z96_name_posixrules",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z98_safe_cast_localtime_is_null",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(369 bytes)",
+   "b_text": "(369 bytes)"
+  },
+  {
+   "case": "z99_default_zone_localtime",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(146 bytes)"
+  }
+ ]
+}

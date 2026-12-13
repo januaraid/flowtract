@@ -1,0 +1,52 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+exports_files([
+    "embed_tz.cc",
+    "tzdata.BUILD",
+    "tzcode.BUILD",
+])
+
+# Host tool: turns a directory written by zic into C++ data (see embed_tz.cc)
+cc_binary(
+    name = "embed_tz",
+    srcs = ["embed_tz.cc"],
+)
+
+# The zoneinfo files of the pinned release, compiled by the zic of the same release, as one generated source.
+# zic and embed_tz run on the build host; what they write is data that does not depend on the host
+# ("fat" TZif files; zones in byte order of their names). The temporary directory lies in the sandbox of the action.
+genrule(
+    name = "tz_embedded_data",
+    srcs = [
+        "@tzdata//:zone_sources",
+        "@tzdata//:version",
+    ],
+    outs = ["tz_embedded_data.inc"],
+    cmd = """
+        set -eu
+        D=$$(mktemp -d)
+        $(location @tzcode//:zic) -b fat -d "$$D" $(locations @tzdata//:zone_sources)
+        read -r V < $(location @tzdata//:version)
+        $(location :embed_tz) "$$D" "$$V" > $@
+    """,
+    tools = [
+        ":embed_tz",
+        "@tzcode//:zic",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The same compiled zoneinfo as a tar archive of plain files, for the native comparison build (TZDIR) only.
+# Not an input of the module.
+genrule(
+    name = "zoneinfo_tar",
+    srcs = ["@tzdata//:zone_sources"],
+    outs = ["zoneinfo.tar"],
+    cmd = """
+        set -eu
+        D=$$(mktemp -d)
+        $(location @tzcode//:zic) -b fat -d "$$D" $(locations @tzdata//:zone_sources)
+        tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --hard-dereference -cf $@ -C "$$D" .
+    """,
+    tools = ["@tzcode//:zic"],
+)

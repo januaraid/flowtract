@@ -1,0 +1,189 @@
+{
+ "label": "tz2_utc: native (pinned tzdata) vs module",
+ "requests": 750,
+ "identical": 725,
+ "different": 25,
+ "tally": {
+  "DIFFERENT accepted": 15,
+  "DIFFERENT accepted / rejected": 10,
+  "identical accepted": 664,
+  "identical rejected": 61
+ },
+ "differences": [
+  {
+   "case": "z286_no_localtime_lit",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z287_no_localtime_cast",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(186 bytes)"
+  },
+  {
+   "case": "z288_no_localtime_safe",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z289_no_localtime_nest",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(161 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z290_no_localtime_cmp",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(542 bytes)",
+   "b_text": "Could not cast literal \"2026-01-01 00:00:00 localtime\" to type TIMESTAMP [at 1:21]"
+  },
+  {
+   "case": "z306_no_absolute_lit",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z307_no_absolute_cast",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(191 bytes)"
+  },
+  {
+   "case": "z308_no_absolute_safe",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z309_no_absolute_nest",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(161 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z310_no_absolute_cmp",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(542 bytes)",
+   "b_text": "Could not cast literal \"2026-01-01 00:00:00 /etc/localtime\" to type TIMESTAMP [at 1:21]"
+  },
+  {
+   "case": "z311_no_file_prefix_lit",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z312_no_file_prefix_cast",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(192 bytes)"
+  },
+  {
+   "case": "z313_no_file_prefix_safe",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z314_no_file_prefix_nest",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(161 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z315_no_file_prefix_cmp",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(542 bytes)",
+   "b_text": "Could not cast literal \"2026-01-01 00:00:00 file:Asia/Tokyo\" to type TIMESTAMP [at 1:21]"
+  },
+  {
+   "case": "z316_no_file_absolute_lit",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z317_no_file_absolute_cast",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(196 bytes)"
+  },
+  {
+   "case": "z318_no_file_absolute_safe",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z319_no_file_absolute_nest",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(161 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z320_no_file_absolute_cmp",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(542 bytes)",
+   "b_text": "Could not cast literal \"2026-01-01 00:00:00 file:/etc/localtime\" to type TIMESTAMP [at 1:21]"
+  },
+  {
+   "case": "z331_no_libc_utc_lit",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z332_no_libc_utc_cast",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(185 bytes)"
+  },
+  {
+   "case": "z333_no_libc_utc_safe",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z334_no_libc_utc_nest",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(161 bytes)",
+   "b_text": "(137 bytes)"
+  },
+  {
+   "case": "z335_no_libc_utc_cmp",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(542 bytes)",
+   "b_text": "Could not cast literal \"2026-01-01 00:00:00 libc:UTC\" to type TIMESTAMP [at 1:21]"
+  }
+ ]
+}

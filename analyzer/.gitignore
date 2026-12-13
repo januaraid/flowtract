@@ -1,0 +1,6 @@
+/bazel-*
+/out/
+*.wasm
+*.cwasm
+/selftest/runner/target/
+__pycache__/

@@ -1,0 +1,5252 @@
+[
+ {
+  "id": "z001_tokyo_lit",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z002_tokyo_cast",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z003_tokyo_safe",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z004_tokyo_nest",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z005_tokyo_cmp",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z006_newyork_lit",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 America/New_York",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 America/New_York'"
+ },
+ {
+  "id": "z007_newyork_cast",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 America/New_York",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z008_newyork_safe",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 America/New_York",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z009_newyork_nest",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 America/New_York",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 America/New_York' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z010_newyork_cmp",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 America/New_York",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 America/New_York' FROM raw.orders"
+ },
+ {
+  "id": "z011_london_summer_lit",
+  "category": "named",
+  "moment": "2026-07-01 12:00:00 Europe/London",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 12:00:00 Europe/London'"
+ },
+ {
+  "id": "z012_london_summer_cast",
+  "category": "named",
+  "moment": "2026-07-01 12:00:00 Europe/London",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 12:00:00 Europe/London' AS TIMESTAMP)"
+ },
+ {
+  "id": "z013_london_summer_safe",
+  "category": "named",
+  "moment": "2026-07-01 12:00:00 Europe/London",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 12:00:00 Europe/London' AS TIMESTAMP)"
+ },
+ {
+  "id": "z014_london_summer_nest",
+  "category": "named",
+  "moment": "2026-07-01 12:00:00 Europe/London",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 12:00:00 Europe/London' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z015_london_summer_cmp",
+  "category": "named",
+  "moment": "2026-07-01 12:00:00 Europe/London",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 12:00:00 Europe/London' FROM raw.orders"
+ },
+ {
+  "id": "z016_lord_howe_lit",
+  "category": "named",
+  "moment": "2026-01-15 12:00:00 Australia/Lord_Howe",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-15 12:00:00 Australia/Lord_Howe'"
+ },
+ {
+  "id": "z017_lord_howe_cast",
+  "category": "named",
+  "moment": "2026-01-15 12:00:00 Australia/Lord_Howe",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-15 12:00:00 Australia/Lord_Howe' AS TIMESTAMP)"
+ },
+ {
+  "id": "z018_lord_howe_safe",
+  "category": "named",
+  "moment": "2026-01-15 12:00:00 Australia/Lord_Howe",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-15 12:00:00 Australia/Lord_Howe' AS TIMESTAMP)"
+ },
+ {
+  "id": "z019_lord_howe_nest",
+  "category": "named",
+  "moment": "2026-01-15 12:00:00 Australia/Lord_Howe",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-15 12:00:00 Australia/Lord_Howe' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z020_lord_howe_cmp",
+  "category": "named",
+  "moment": "2026-01-15 12:00:00 Australia/Lord_Howe",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-15 12:00:00 Australia/Lord_Howe' FROM raw.orders"
+ },
+ {
+  "id": "z021_kathmandu_lit",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Asia/Kathmandu",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Kathmandu'"
+ },
+ {
+  "id": "z022_kathmandu_cast",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Asia/Kathmandu",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/Kathmandu' AS TIMESTAMP)"
+ },
+ {
+  "id": "z023_kathmandu_safe",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Asia/Kathmandu",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Kathmandu' AS TIMESTAMP)"
+ },
+ {
+  "id": "z024_kathmandu_nest",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Asia/Kathmandu",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Kathmandu' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z025_kathmandu_cmp",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Asia/Kathmandu",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/Kathmandu' FROM raw.orders"
+ },
+ {
+  "id": "z026_chatham_lit",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Pacific/Chatham",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Pacific/Chatham'"
+ },
+ {
+  "id": "z027_chatham_cast",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Pacific/Chatham",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Pacific/Chatham' AS TIMESTAMP)"
+ },
+ {
+  "id": "z028_chatham_safe",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Pacific/Chatham",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Pacific/Chatham' AS TIMESTAMP)"
+ },
+ {
+  "id": "z029_chatham_nest",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Pacific/Chatham",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Pacific/Chatham' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z030_chatham_cmp",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Pacific/Chatham",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Pacific/Chatham' FROM raw.orders"
+ },
+ {
+  "id": "z031_st_johns_lit",
+  "category": "named",
+  "moment": "2026-07-01 00:00:00 America/St_Johns",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 America/St_Johns'"
+ },
+ {
+  "id": "z032_st_johns_cast",
+  "category": "named",
+  "moment": "2026-07-01 00:00:00 America/St_Johns",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 America/St_Johns' AS TIMESTAMP)"
+ },
+ {
+  "id": "z033_st_johns_safe",
+  "category": "named",
+  "moment": "2026-07-01 00:00:00 America/St_Johns",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 America/St_Johns' AS TIMESTAMP)"
+ },
+ {
+  "id": "z034_st_johns_nest",
+  "category": "named",
+  "moment": "2026-07-01 00:00:00 America/St_Johns",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 America/St_Johns' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z035_st_johns_cmp",
+  "category": "named",
+  "moment": "2026-07-01 00:00:00 America/St_Johns",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 America/St_Johns' FROM raw.orders"
+ },
+ {
+  "id": "z036_casablanca_lit",
+  "category": "named",
+  "moment": "2026-03-01 12:00:00 Africa/Casablanca",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-03-01 12:00:00 Africa/Casablanca'"
+ },
+ {
+  "id": "z037_casablanca_cast",
+  "category": "named",
+  "moment": "2026-03-01 12:00:00 Africa/Casablanca",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-03-01 12:00:00 Africa/Casablanca' AS TIMESTAMP)"
+ },
+ {
+  "id": "z038_casablanca_safe",
+  "category": "named",
+  "moment": "2026-03-01 12:00:00 Africa/Casablanca",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-03-01 12:00:00 Africa/Casablanca' AS TIMESTAMP)"
+ },
+ {
+  "id": "z039_casablanca_nest",
+  "category": "named",
+  "moment": "2026-03-01 12:00:00 Africa/Casablanca",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-03-01 12:00:00 Africa/Casablanca' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z040_casablanca_cmp",
+  "category": "named",
+  "moment": "2026-03-01 12:00:00 Africa/Casablanca",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-03-01 12:00:00 Africa/Casablanca' FROM raw.orders"
+ },
+ {
+  "id": "z041_dublin_winter_lit",
+  "category": "named",
+  "moment": "2026-01-01 12:00:00 Europe/Dublin",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 12:00:00 Europe/Dublin'"
+ },
+ {
+  "id": "z042_dublin_winter_cast",
+  "category": "named",
+  "moment": "2026-01-01 12:00:00 Europe/Dublin",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 12:00:00 Europe/Dublin' AS TIMESTAMP)"
+ },
+ {
+  "id": "z043_dublin_winter_safe",
+  "category": "named",
+  "moment": "2026-01-01 12:00:00 Europe/Dublin",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 12:00:00 Europe/Dublin' AS TIMESTAMP)"
+ },
+ {
+  "id": "z044_dublin_winter_nest",
+  "category": "named",
+  "moment": "2026-01-01 12:00:00 Europe/Dublin",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 12:00:00 Europe/Dublin' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z045_dublin_winter_cmp",
+  "category": "named",
+  "moment": "2026-01-01 12:00:00 Europe/Dublin",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 12:00:00 Europe/Dublin' FROM raw.orders"
+ },
+ {
+  "id": "z046_kiritimati_lit",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Pacific/Kiritimati",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Pacific/Kiritimati'"
+ },
+ {
+  "id": "z047_kiritimati_cast",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Pacific/Kiritimati",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Pacific/Kiritimati' AS TIMESTAMP)"
+ },
+ {
+  "id": "z048_kiritimati_safe",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Pacific/Kiritimati",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Pacific/Kiritimati' AS TIMESTAMP)"
+ },
+ {
+  "id": "z049_kiritimati_nest",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Pacific/Kiritimati",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Pacific/Kiritimati' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z050_kiritimati_cmp",
+  "category": "named",
+  "moment": "2026-01-01 00:00:00 Pacific/Kiritimati",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Pacific/Kiritimati' FROM raw.orders"
+ },
+ {
+  "id": "z051_sao_paulo_lit",
+  "category": "named",
+  "moment": "2026-12-01 12:00:00 America/Sao_Paulo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-12-01 12:00:00 America/Sao_Paulo'"
+ },
+ {
+  "id": "z052_sao_paulo_cast",
+  "category": "named",
+  "moment": "2026-12-01 12:00:00 America/Sao_Paulo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-12-01 12:00:00 America/Sao_Paulo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z053_sao_paulo_safe",
+  "category": "named",
+  "moment": "2026-12-01 12:00:00 America/Sao_Paulo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-12-01 12:00:00 America/Sao_Paulo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z054_sao_paulo_nest",
+  "category": "named",
+  "moment": "2026-12-01 12:00:00 America/Sao_Paulo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-12-01 12:00:00 America/Sao_Paulo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z055_sao_paulo_cmp",
+  "category": "named",
+  "moment": "2026-12-01 12:00:00 America/Sao_Paulo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-12-01 12:00:00 America/Sao_Paulo' FROM raw.orders"
+ },
+ {
+  "id": "z056_micros_lit",
+  "category": "named",
+  "moment": "2026-06-30 23:59:59.999999 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-06-30 23:59:59.999999 Asia/Tokyo'"
+ },
+ {
+  "id": "z057_micros_cast",
+  "category": "named",
+  "moment": "2026-06-30 23:59:59.999999 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-06-30 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z058_micros_safe",
+  "category": "named",
+  "moment": "2026-06-30 23:59:59.999999 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-06-30 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z059_micros_nest",
+  "category": "named",
+  "moment": "2026-06-30 23:59:59.999999 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-06-30 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z060_micros_cmp",
+  "category": "named",
+  "moment": "2026-06-30 23:59:59.999999 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-06-30 23:59:59.999999 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z061_ny_gap_lit",
+  "category": "dst",
+  "moment": "2026-03-08 02:30:00 America/New_York",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-03-08 02:30:00 America/New_York'"
+ },
+ {
+  "id": "z062_ny_gap_cast",
+  "category": "dst",
+  "moment": "2026-03-08 02:30:00 America/New_York",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-03-08 02:30:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z063_ny_gap_safe",
+  "category": "dst",
+  "moment": "2026-03-08 02:30:00 America/New_York",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-03-08 02:30:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z064_ny_gap_nest",
+  "category": "dst",
+  "moment": "2026-03-08 02:30:00 America/New_York",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-03-08 02:30:00 America/New_York' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z065_ny_gap_cmp",
+  "category": "dst",
+  "moment": "2026-03-08 02:30:00 America/New_York",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-03-08 02:30:00 America/New_York' FROM raw.orders"
+ },
+ {
+  "id": "z066_ny_before_gap_lit",
+  "category": "dst",
+  "moment": "2026-03-08 01:59:59.999999 America/New_York",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-03-08 01:59:59.999999 America/New_York'"
+ },
+ {
+  "id": "z067_ny_before_gap_cast",
+  "category": "dst",
+  "moment": "2026-03-08 01:59:59.999999 America/New_York",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-03-08 01:59:59.999999 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z068_ny_before_gap_safe",
+  "category": "dst",
+  "moment": "2026-03-08 01:59:59.999999 America/New_York",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-03-08 01:59:59.999999 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z069_ny_before_gap_nest",
+  "category": "dst",
+  "moment": "2026-03-08 01:59:59.999999 America/New_York",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-03-08 01:59:59.999999 America/New_York' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z070_ny_before_gap_cmp",
+  "category": "dst",
+  "moment": "2026-03-08 01:59:59.999999 America/New_York",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-03-08 01:59:59.999999 America/New_York' FROM raw.orders"
+ },
+ {
+  "id": "z071_ny_after_gap_lit",
+  "category": "dst",
+  "moment": "2026-03-08 03:00:00 America/New_York",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-03-08 03:00:00 America/New_York'"
+ },
+ {
+  "id": "z072_ny_after_gap_cast",
+  "category": "dst",
+  "moment": "2026-03-08 03:00:00 America/New_York",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-03-08 03:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z073_ny_after_gap_safe",
+  "category": "dst",
+  "moment": "2026-03-08 03:00:00 America/New_York",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-03-08 03:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z074_ny_after_gap_nest",
+  "category": "dst",
+  "moment": "2026-03-08 03:00:00 America/New_York",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-03-08 03:00:00 America/New_York' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z075_ny_after_gap_cmp",
+  "category": "dst",
+  "moment": "2026-03-08 03:00:00 America/New_York",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-03-08 03:00:00 America/New_York' FROM raw.orders"
+ },
+ {
+  "id": "z076_ny_overlap_lit",
+  "category": "dst",
+  "moment": "2026-11-01 01:30:00 America/New_York",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-11-01 01:30:00 America/New_York'"
+ },
+ {
+  "id": "z077_ny_overlap_cast",
+  "category": "dst",
+  "moment": "2026-11-01 01:30:00 America/New_York",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-11-01 01:30:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z078_ny_overlap_safe",
+  "category": "dst",
+  "moment": "2026-11-01 01:30:00 America/New_York",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-11-01 01:30:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z079_ny_overlap_nest",
+  "category": "dst",
+  "moment": "2026-11-01 01:30:00 America/New_York",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-11-01 01:30:00 America/New_York' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z080_ny_overlap_cmp",
+  "category": "dst",
+  "moment": "2026-11-01 01:30:00 America/New_York",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-11-01 01:30:00 America/New_York' FROM raw.orders"
+ },
+ {
+  "id": "z081_ny_after_overlap_lit",
+  "category": "dst",
+  "moment": "2026-11-01 02:00:00 America/New_York",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-11-01 02:00:00 America/New_York'"
+ },
+ {
+  "id": "z082_ny_after_overlap_cast",
+  "category": "dst",
+  "moment": "2026-11-01 02:00:00 America/New_York",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-11-01 02:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z083_ny_after_overlap_safe",
+  "category": "dst",
+  "moment": "2026-11-01 02:00:00 America/New_York",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-11-01 02:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z084_ny_after_overlap_nest",
+  "category": "dst",
+  "moment": "2026-11-01 02:00:00 America/New_York",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-11-01 02:00:00 America/New_York' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z085_ny_after_overlap_cmp",
+  "category": "dst",
+  "moment": "2026-11-01 02:00:00 America/New_York",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-11-01 02:00:00 America/New_York' FROM raw.orders"
+ },
+ {
+  "id": "z086_london_gap_lit",
+  "category": "dst",
+  "moment": "2026-03-29 01:30:00 Europe/London",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-03-29 01:30:00 Europe/London'"
+ },
+ {
+  "id": "z087_london_gap_cast",
+  "category": "dst",
+  "moment": "2026-03-29 01:30:00 Europe/London",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-03-29 01:30:00 Europe/London' AS TIMESTAMP)"
+ },
+ {
+  "id": "z088_london_gap_safe",
+  "category": "dst",
+  "moment": "2026-03-29 01:30:00 Europe/London",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-03-29 01:30:00 Europe/London' AS TIMESTAMP)"
+ },
+ {
+  "id": "z089_london_gap_nest",
+  "category": "dst",
+  "moment": "2026-03-29 01:30:00 Europe/London",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-03-29 01:30:00 Europe/London' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z090_london_gap_cmp",
+  "category": "dst",
+  "moment": "2026-03-29 01:30:00 Europe/London",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-03-29 01:30:00 Europe/London' FROM raw.orders"
+ },
+ {
+  "id": "z091_london_overlap_lit",
+  "category": "dst",
+  "moment": "2026-10-25 01:30:00 Europe/London",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-10-25 01:30:00 Europe/London'"
+ },
+ {
+  "id": "z092_london_overlap_cast",
+  "category": "dst",
+  "moment": "2026-10-25 01:30:00 Europe/London",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-10-25 01:30:00 Europe/London' AS TIMESTAMP)"
+ },
+ {
+  "id": "z093_london_overlap_safe",
+  "category": "dst",
+  "moment": "2026-10-25 01:30:00 Europe/London",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-10-25 01:30:00 Europe/London' AS TIMESTAMP)"
+ },
+ {
+  "id": "z094_london_overlap_nest",
+  "category": "dst",
+  "moment": "2026-10-25 01:30:00 Europe/London",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-10-25 01:30:00 Europe/London' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z095_london_overlap_cmp",
+  "category": "dst",
+  "moment": "2026-10-25 01:30:00 Europe/London",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-10-25 01:30:00 Europe/London' FROM raw.orders"
+ },
+ {
+  "id": "z096_lord_howe_gap_lit",
+  "category": "dst",
+  "moment": "2026-10-04 02:15:00 Australia/Lord_Howe",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-10-04 02:15:00 Australia/Lord_Howe'"
+ },
+ {
+  "id": "z097_lord_howe_gap_cast",
+  "category": "dst",
+  "moment": "2026-10-04 02:15:00 Australia/Lord_Howe",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-10-04 02:15:00 Australia/Lord_Howe' AS TIMESTAMP)"
+ },
+ {
+  "id": "z098_lord_howe_gap_safe",
+  "category": "dst",
+  "moment": "2026-10-04 02:15:00 Australia/Lord_Howe",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-10-04 02:15:00 Australia/Lord_Howe' AS TIMESTAMP)"
+ },
+ {
+  "id": "z099_lord_howe_gap_nest",
+  "category": "dst",
+  "moment": "2026-10-04 02:15:00 Australia/Lord_Howe",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-10-04 02:15:00 Australia/Lord_Howe' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z100_lord_howe_gap_cmp",
+  "category": "dst",
+  "moment": "2026-10-04 02:15:00 Australia/Lord_Howe",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-10-04 02:15:00 Australia/Lord_Howe' FROM raw.orders"
+ },
+ {
+  "id": "z101_lord_howe_overlap_lit",
+  "category": "dst",
+  "moment": "2026-04-05 01:45:00 Australia/Lord_Howe",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-04-05 01:45:00 Australia/Lord_Howe'"
+ },
+ {
+  "id": "z102_lord_howe_overlap_cast",
+  "category": "dst",
+  "moment": "2026-04-05 01:45:00 Australia/Lord_Howe",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-04-05 01:45:00 Australia/Lord_Howe' AS TIMESTAMP)"
+ },
+ {
+  "id": "z103_lord_howe_overlap_safe",
+  "category": "dst",
+  "moment": "2026-04-05 01:45:00 Australia/Lord_Howe",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-04-05 01:45:00 Australia/Lord_Howe' AS TIMESTAMP)"
+ },
+ {
+  "id": "z104_lord_howe_overlap_nest",
+  "category": "dst",
+  "moment": "2026-04-05 01:45:00 Australia/Lord_Howe",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-04-05 01:45:00 Australia/Lord_Howe' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z105_lord_howe_overlap_cmp",
+  "category": "dst",
+  "moment": "2026-04-05 01:45:00 Australia/Lord_Howe",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-04-05 01:45:00 Australia/Lord_Howe' FROM raw.orders"
+ },
+ {
+  "id": "z106_sydney_gap_lit",
+  "category": "dst",
+  "moment": "2026-10-04 02:30:00 Australia/Sydney",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-10-04 02:30:00 Australia/Sydney'"
+ },
+ {
+  "id": "z107_sydney_gap_cast",
+  "category": "dst",
+  "moment": "2026-10-04 02:30:00 Australia/Sydney",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-10-04 02:30:00 Australia/Sydney' AS TIMESTAMP)"
+ },
+ {
+  "id": "z108_sydney_gap_safe",
+  "category": "dst",
+  "moment": "2026-10-04 02:30:00 Australia/Sydney",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-10-04 02:30:00 Australia/Sydney' AS TIMESTAMP)"
+ },
+ {
+  "id": "z109_sydney_gap_nest",
+  "category": "dst",
+  "moment": "2026-10-04 02:30:00 Australia/Sydney",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-10-04 02:30:00 Australia/Sydney' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z110_sydney_gap_cmp",
+  "category": "dst",
+  "moment": "2026-10-04 02:30:00 Australia/Sydney",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-10-04 02:30:00 Australia/Sydney' FROM raw.orders"
+ },
+ {
+  "id": "z111_la_gap_lit",
+  "category": "dst",
+  "moment": "2026-03-08 02:30:00 America/Los_Angeles",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-03-08 02:30:00 America/Los_Angeles'"
+ },
+ {
+  "id": "z112_la_gap_cast",
+  "category": "dst",
+  "moment": "2026-03-08 02:30:00 America/Los_Angeles",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-03-08 02:30:00 America/Los_Angeles' AS TIMESTAMP)"
+ },
+ {
+  "id": "z113_la_gap_safe",
+  "category": "dst",
+  "moment": "2026-03-08 02:30:00 America/Los_Angeles",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-03-08 02:30:00 America/Los_Angeles' AS TIMESTAMP)"
+ },
+ {
+  "id": "z114_la_gap_nest",
+  "category": "dst",
+  "moment": "2026-03-08 02:30:00 America/Los_Angeles",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-03-08 02:30:00 America/Los_Angeles' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z115_la_gap_cmp",
+  "category": "dst",
+  "moment": "2026-03-08 02:30:00 America/Los_Angeles",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-03-08 02:30:00 America/Los_Angeles' FROM raw.orders"
+ },
+ {
+  "id": "z116_casablanca_ramadan_lit",
+  "category": "dst",
+  "moment": "2026-02-15 02:30:00 Africa/Casablanca",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-02-15 02:30:00 Africa/Casablanca'"
+ },
+ {
+  "id": "z117_casablanca_ramadan_cast",
+  "category": "dst",
+  "moment": "2026-02-15 02:30:00 Africa/Casablanca",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-02-15 02:30:00 Africa/Casablanca' AS TIMESTAMP)"
+ },
+ {
+  "id": "z118_casablanca_ramadan_safe",
+  "category": "dst",
+  "moment": "2026-02-15 02:30:00 Africa/Casablanca",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-02-15 02:30:00 Africa/Casablanca' AS TIMESTAMP)"
+ },
+ {
+  "id": "z119_casablanca_ramadan_nest",
+  "category": "dst",
+  "moment": "2026-02-15 02:30:00 Africa/Casablanca",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-02-15 02:30:00 Africa/Casablanca' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z120_casablanca_ramadan_cmp",
+  "category": "dst",
+  "moment": "2026-02-15 02:30:00 Africa/Casablanca",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-02-15 02:30:00 Africa/Casablanca' FROM raw.orders"
+ },
+ {
+  "id": "z121_tokyo_1948_gap_lit",
+  "category": "history",
+  "moment": "1948-05-02 00:30:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1948-05-02 00:30:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z122_tokyo_1948_gap_cast",
+  "category": "history",
+  "moment": "1948-05-02 00:30:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('1948-05-02 00:30:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z123_tokyo_1948_gap_safe",
+  "category": "history",
+  "moment": "1948-05-02 00:30:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1948-05-02 00:30:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z124_tokyo_1948_gap_nest",
+  "category": "history",
+  "moment": "1948-05-02 00:30:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1948-05-02 00:30:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z125_tokyo_1948_gap_cmp",
+  "category": "history",
+  "moment": "1948-05-02 00:30:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1948-05-02 00:30:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z126_tokyo_1948_summer_lit",
+  "category": "history",
+  "moment": "1948-07-01 12:00:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1948-07-01 12:00:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z127_tokyo_1948_summer_cast",
+  "category": "history",
+  "moment": "1948-07-01 12:00:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('1948-07-01 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z128_tokyo_1948_summer_safe",
+  "category": "history",
+  "moment": "1948-07-01 12:00:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1948-07-01 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z129_tokyo_1948_summer_nest",
+  "category": "history",
+  "moment": "1948-07-01 12:00:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1948-07-01 12:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z130_tokyo_1948_summer_cmp",
+  "category": "history",
+  "moment": "1948-07-01 12:00:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1948-07-01 12:00:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z131_tokyo_1950_summer_lit",
+  "category": "history",
+  "moment": "1950-07-01 12:00:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1950-07-01 12:00:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z132_tokyo_1950_summer_cast",
+  "category": "history",
+  "moment": "1950-07-01 12:00:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('1950-07-01 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z133_tokyo_1950_summer_safe",
+  "category": "history",
+  "moment": "1950-07-01 12:00:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1950-07-01 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z134_tokyo_1950_summer_nest",
+  "category": "history",
+  "moment": "1950-07-01 12:00:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1950-07-01 12:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z135_tokyo_1950_summer_cmp",
+  "category": "history",
+  "moment": "1950-07-01 12:00:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1950-07-01 12:00:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z136_tokyo_1951_overlap_lit",
+  "category": "history",
+  "moment": "1951-09-08 00:30:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1951-09-08 00:30:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z137_tokyo_1951_overlap_cast",
+  "category": "history",
+  "moment": "1951-09-08 00:30:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('1951-09-08 00:30:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z138_tokyo_1951_overlap_safe",
+  "category": "history",
+  "moment": "1951-09-08 00:30:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1951-09-08 00:30:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z139_tokyo_1951_overlap_nest",
+  "category": "history",
+  "moment": "1951-09-08 00:30:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1951-09-08 00:30:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z140_tokyo_1951_overlap_cmp",
+  "category": "history",
+  "moment": "1951-09-08 00:30:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1951-09-08 00:30:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z141_tokyo_1952_summer_lit",
+  "category": "history",
+  "moment": "1952-07-01 12:00:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1952-07-01 12:00:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z142_tokyo_1952_summer_cast",
+  "category": "history",
+  "moment": "1952-07-01 12:00:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('1952-07-01 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z143_tokyo_1952_summer_safe",
+  "category": "history",
+  "moment": "1952-07-01 12:00:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1952-07-01 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z144_tokyo_1952_summer_nest",
+  "category": "history",
+  "moment": "1952-07-01 12:00:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1952-07-01 12:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z145_tokyo_1952_summer_cmp",
+  "category": "history",
+  "moment": "1952-07-01 12:00:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1952-07-01 12:00:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z146_tokyo_1887_lmt_lit",
+  "category": "history",
+  "moment": "1887-12-31 12:00:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1887-12-31 12:00:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z147_tokyo_1887_lmt_cast",
+  "category": "history",
+  "moment": "1887-12-31 12:00:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('1887-12-31 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z148_tokyo_1887_lmt_safe",
+  "category": "history",
+  "moment": "1887-12-31 12:00:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1887-12-31 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z149_tokyo_1887_lmt_nest",
+  "category": "history",
+  "moment": "1887-12-31 12:00:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1887-12-31 12:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z150_tokyo_1887_lmt_cmp",
+  "category": "history",
+  "moment": "1887-12-31 12:00:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1887-12-31 12:00:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z151_moscow_2011_gap_lit",
+  "category": "history",
+  "moment": "2011-03-27 02:30:00 Europe/Moscow",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2011-03-27 02:30:00 Europe/Moscow'"
+ },
+ {
+  "id": "z152_moscow_2011_gap_cast",
+  "category": "history",
+  "moment": "2011-03-27 02:30:00 Europe/Moscow",
+  "shape": "cast",
+  "sql": "SELECT CAST('2011-03-27 02:30:00 Europe/Moscow' AS TIMESTAMP)"
+ },
+ {
+  "id": "z153_moscow_2011_gap_safe",
+  "category": "history",
+  "moment": "2011-03-27 02:30:00 Europe/Moscow",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2011-03-27 02:30:00 Europe/Moscow' AS TIMESTAMP)"
+ },
+ {
+  "id": "z154_moscow_2011_gap_nest",
+  "category": "history",
+  "moment": "2011-03-27 02:30:00 Europe/Moscow",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2011-03-27 02:30:00 Europe/Moscow' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z155_moscow_2011_gap_cmp",
+  "category": "history",
+  "moment": "2011-03-27 02:30:00 Europe/Moscow",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2011-03-27 02:30:00 Europe/Moscow' FROM raw.orders"
+ },
+ {
+  "id": "z156_moscow_2012_lit",
+  "category": "history",
+  "moment": "2012-01-01 12:00:00 Europe/Moscow",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2012-01-01 12:00:00 Europe/Moscow'"
+ },
+ {
+  "id": "z157_moscow_2012_cast",
+  "category": "history",
+  "moment": "2012-01-01 12:00:00 Europe/Moscow",
+  "shape": "cast",
+  "sql": "SELECT CAST('2012-01-01 12:00:00 Europe/Moscow' AS TIMESTAMP)"
+ },
+ {
+  "id": "z158_moscow_2012_safe",
+  "category": "history",
+  "moment": "2012-01-01 12:00:00 Europe/Moscow",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2012-01-01 12:00:00 Europe/Moscow' AS TIMESTAMP)"
+ },
+ {
+  "id": "z159_moscow_2012_nest",
+  "category": "history",
+  "moment": "2012-01-01 12:00:00 Europe/Moscow",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2012-01-01 12:00:00 Europe/Moscow' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z160_moscow_2012_cmp",
+  "category": "history",
+  "moment": "2012-01-01 12:00:00 Europe/Moscow",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2012-01-01 12:00:00 Europe/Moscow' FROM raw.orders"
+ },
+ {
+  "id": "z161_moscow_2014_overlap_lit",
+  "category": "history",
+  "moment": "2014-10-26 01:30:00 Europe/Moscow",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2014-10-26 01:30:00 Europe/Moscow'"
+ },
+ {
+  "id": "z162_moscow_2014_overlap_cast",
+  "category": "history",
+  "moment": "2014-10-26 01:30:00 Europe/Moscow",
+  "shape": "cast",
+  "sql": "SELECT CAST('2014-10-26 01:30:00 Europe/Moscow' AS TIMESTAMP)"
+ },
+ {
+  "id": "z163_moscow_2014_overlap_safe",
+  "category": "history",
+  "moment": "2014-10-26 01:30:00 Europe/Moscow",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2014-10-26 01:30:00 Europe/Moscow' AS TIMESTAMP)"
+ },
+ {
+  "id": "z164_moscow_2014_overlap_nest",
+  "category": "history",
+  "moment": "2014-10-26 01:30:00 Europe/Moscow",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2014-10-26 01:30:00 Europe/Moscow' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z165_moscow_2014_overlap_cmp",
+  "category": "history",
+  "moment": "2014-10-26 01:30:00 Europe/Moscow",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2014-10-26 01:30:00 Europe/Moscow' FROM raw.orders"
+ },
+ {
+  "id": "z166_moscow_2015_lit",
+  "category": "history",
+  "moment": "2015-01-01 12:00:00 Europe/Moscow",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2015-01-01 12:00:00 Europe/Moscow'"
+ },
+ {
+  "id": "z167_moscow_2015_cast",
+  "category": "history",
+  "moment": "2015-01-01 12:00:00 Europe/Moscow",
+  "shape": "cast",
+  "sql": "SELECT CAST('2015-01-01 12:00:00 Europe/Moscow' AS TIMESTAMP)"
+ },
+ {
+  "id": "z168_moscow_2015_safe",
+  "category": "history",
+  "moment": "2015-01-01 12:00:00 Europe/Moscow",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2015-01-01 12:00:00 Europe/Moscow' AS TIMESTAMP)"
+ },
+ {
+  "id": "z169_moscow_2015_nest",
+  "category": "history",
+  "moment": "2015-01-01 12:00:00 Europe/Moscow",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2015-01-01 12:00:00 Europe/Moscow' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z170_moscow_2015_cmp",
+  "category": "history",
+  "moment": "2015-01-01 12:00:00 Europe/Moscow",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2015-01-01 12:00:00 Europe/Moscow' FROM raw.orders"
+ },
+ {
+  "id": "z171_apia_skipped_day_lit",
+  "category": "history",
+  "moment": "2011-12-30 12:00:00 Pacific/Apia",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2011-12-30 12:00:00 Pacific/Apia'"
+ },
+ {
+  "id": "z172_apia_skipped_day_cast",
+  "category": "history",
+  "moment": "2011-12-30 12:00:00 Pacific/Apia",
+  "shape": "cast",
+  "sql": "SELECT CAST('2011-12-30 12:00:00 Pacific/Apia' AS TIMESTAMP)"
+ },
+ {
+  "id": "z173_apia_skipped_day_safe",
+  "category": "history",
+  "moment": "2011-12-30 12:00:00 Pacific/Apia",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2011-12-30 12:00:00 Pacific/Apia' AS TIMESTAMP)"
+ },
+ {
+  "id": "z174_apia_skipped_day_nest",
+  "category": "history",
+  "moment": "2011-12-30 12:00:00 Pacific/Apia",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2011-12-30 12:00:00 Pacific/Apia' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z175_apia_skipped_day_cmp",
+  "category": "history",
+  "moment": "2011-12-30 12:00:00 Pacific/Apia",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2011-12-30 12:00:00 Pacific/Apia' FROM raw.orders"
+ },
+ {
+  "id": "z176_apia_before_lit",
+  "category": "history",
+  "moment": "2011-12-29 23:59:59 Pacific/Apia",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2011-12-29 23:59:59 Pacific/Apia'"
+ },
+ {
+  "id": "z177_apia_before_cast",
+  "category": "history",
+  "moment": "2011-12-29 23:59:59 Pacific/Apia",
+  "shape": "cast",
+  "sql": "SELECT CAST('2011-12-29 23:59:59 Pacific/Apia' AS TIMESTAMP)"
+ },
+ {
+  "id": "z178_apia_before_safe",
+  "category": "history",
+  "moment": "2011-12-29 23:59:59 Pacific/Apia",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2011-12-29 23:59:59 Pacific/Apia' AS TIMESTAMP)"
+ },
+ {
+  "id": "z179_apia_before_nest",
+  "category": "history",
+  "moment": "2011-12-29 23:59:59 Pacific/Apia",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2011-12-29 23:59:59 Pacific/Apia' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z180_apia_before_cmp",
+  "category": "history",
+  "moment": "2011-12-29 23:59:59 Pacific/Apia",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2011-12-29 23:59:59 Pacific/Apia' FROM raw.orders"
+ },
+ {
+  "id": "z181_apia_after_lit",
+  "category": "history",
+  "moment": "2011-12-31 00:00:00 Pacific/Apia",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2011-12-31 00:00:00 Pacific/Apia'"
+ },
+ {
+  "id": "z182_apia_after_cast",
+  "category": "history",
+  "moment": "2011-12-31 00:00:00 Pacific/Apia",
+  "shape": "cast",
+  "sql": "SELECT CAST('2011-12-31 00:00:00 Pacific/Apia' AS TIMESTAMP)"
+ },
+ {
+  "id": "z183_apia_after_safe",
+  "category": "history",
+  "moment": "2011-12-31 00:00:00 Pacific/Apia",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2011-12-31 00:00:00 Pacific/Apia' AS TIMESTAMP)"
+ },
+ {
+  "id": "z184_apia_after_nest",
+  "category": "history",
+  "moment": "2011-12-31 00:00:00 Pacific/Apia",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2011-12-31 00:00:00 Pacific/Apia' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z185_apia_after_cmp",
+  "category": "history",
+  "moment": "2011-12-31 00:00:00 Pacific/Apia",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2011-12-31 00:00:00 Pacific/Apia' FROM raw.orders"
+ },
+ {
+  "id": "z186_ny_1883_lmt_lit",
+  "category": "history",
+  "moment": "1883-11-18 11:00:00 America/New_York",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1883-11-18 11:00:00 America/New_York'"
+ },
+ {
+  "id": "z187_ny_1883_lmt_cast",
+  "category": "history",
+  "moment": "1883-11-18 11:00:00 America/New_York",
+  "shape": "cast",
+  "sql": "SELECT CAST('1883-11-18 11:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z188_ny_1883_lmt_safe",
+  "category": "history",
+  "moment": "1883-11-18 11:00:00 America/New_York",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1883-11-18 11:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z189_ny_1883_lmt_nest",
+  "category": "history",
+  "moment": "1883-11-18 11:00:00 America/New_York",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1883-11-18 11:00:00 America/New_York' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z190_ny_1883_lmt_cmp",
+  "category": "history",
+  "moment": "1883-11-18 11:00:00 America/New_York",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1883-11-18 11:00:00 America/New_York' FROM raw.orders"
+ },
+ {
+  "id": "z191_amsterdam_1937_lit",
+  "category": "history",
+  "moment": "1937-06-30 12:00:00 Europe/Amsterdam",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1937-06-30 12:00:00 Europe/Amsterdam'"
+ },
+ {
+  "id": "z192_amsterdam_1937_cast",
+  "category": "history",
+  "moment": "1937-06-30 12:00:00 Europe/Amsterdam",
+  "shape": "cast",
+  "sql": "SELECT CAST('1937-06-30 12:00:00 Europe/Amsterdam' AS TIMESTAMP)"
+ },
+ {
+  "id": "z193_amsterdam_1937_safe",
+  "category": "history",
+  "moment": "1937-06-30 12:00:00 Europe/Amsterdam",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1937-06-30 12:00:00 Europe/Amsterdam' AS TIMESTAMP)"
+ },
+ {
+  "id": "z194_amsterdam_1937_nest",
+  "category": "history",
+  "moment": "1937-06-30 12:00:00 Europe/Amsterdam",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1937-06-30 12:00:00 Europe/Amsterdam' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z195_amsterdam_1937_cmp",
+  "category": "history",
+  "moment": "1937-06-30 12:00:00 Europe/Amsterdam",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1937-06-30 12:00:00 Europe/Amsterdam' FROM raw.orders"
+ },
+ {
+  "id": "z196_pyongyang_2016_lit",
+  "category": "history",
+  "moment": "2016-01-01 12:00:00 Asia/Pyongyang",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2016-01-01 12:00:00 Asia/Pyongyang'"
+ },
+ {
+  "id": "z197_pyongyang_2016_cast",
+  "category": "history",
+  "moment": "2016-01-01 12:00:00 Asia/Pyongyang",
+  "shape": "cast",
+  "sql": "SELECT CAST('2016-01-01 12:00:00 Asia/Pyongyang' AS TIMESTAMP)"
+ },
+ {
+  "id": "z198_pyongyang_2016_safe",
+  "category": "history",
+  "moment": "2016-01-01 12:00:00 Asia/Pyongyang",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2016-01-01 12:00:00 Asia/Pyongyang' AS TIMESTAMP)"
+ },
+ {
+  "id": "z199_pyongyang_2016_nest",
+  "category": "history",
+  "moment": "2016-01-01 12:00:00 Asia/Pyongyang",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2016-01-01 12:00:00 Asia/Pyongyang' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z200_pyongyang_2016_cmp",
+  "category": "history",
+  "moment": "2016-01-01 12:00:00 Asia/Pyongyang",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2016-01-01 12:00:00 Asia/Pyongyang' FROM raw.orders"
+ },
+ {
+  "id": "z201_pyongyang_2019_lit",
+  "category": "history",
+  "moment": "2019-01-01 12:00:00 Asia/Pyongyang",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2019-01-01 12:00:00 Asia/Pyongyang'"
+ },
+ {
+  "id": "z202_pyongyang_2019_cast",
+  "category": "history",
+  "moment": "2019-01-01 12:00:00 Asia/Pyongyang",
+  "shape": "cast",
+  "sql": "SELECT CAST('2019-01-01 12:00:00 Asia/Pyongyang' AS TIMESTAMP)"
+ },
+ {
+  "id": "z203_pyongyang_2019_safe",
+  "category": "history",
+  "moment": "2019-01-01 12:00:00 Asia/Pyongyang",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2019-01-01 12:00:00 Asia/Pyongyang' AS TIMESTAMP)"
+ },
+ {
+  "id": "z204_pyongyang_2019_nest",
+  "category": "history",
+  "moment": "2019-01-01 12:00:00 Asia/Pyongyang",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2019-01-01 12:00:00 Asia/Pyongyang' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z205_pyongyang_2019_cmp",
+  "category": "history",
+  "moment": "2019-01-01 12:00:00 Asia/Pyongyang",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2019-01-01 12:00:00 Asia/Pyongyang' FROM raw.orders"
+ },
+ {
+  "id": "z206_sao_paulo_2018_dst_lit",
+  "category": "history",
+  "moment": "2018-12-01 12:00:00 America/Sao_Paulo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2018-12-01 12:00:00 America/Sao_Paulo'"
+ },
+ {
+  "id": "z207_sao_paulo_2018_dst_cast",
+  "category": "history",
+  "moment": "2018-12-01 12:00:00 America/Sao_Paulo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2018-12-01 12:00:00 America/Sao_Paulo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z208_sao_paulo_2018_dst_safe",
+  "category": "history",
+  "moment": "2018-12-01 12:00:00 America/Sao_Paulo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2018-12-01 12:00:00 America/Sao_Paulo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z209_sao_paulo_2018_dst_nest",
+  "category": "history",
+  "moment": "2018-12-01 12:00:00 America/Sao_Paulo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2018-12-01 12:00:00 America/Sao_Paulo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z210_sao_paulo_2018_dst_cmp",
+  "category": "history",
+  "moment": "2018-12-01 12:00:00 America/Sao_Paulo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2018-12-01 12:00:00 America/Sao_Paulo' FROM raw.orders"
+ },
+ {
+  "id": "z211_kolkata_1943_lit",
+  "category": "history",
+  "moment": "1943-01-01 12:00:00 Asia/Kolkata",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1943-01-01 12:00:00 Asia/Kolkata'"
+ },
+ {
+  "id": "z212_kolkata_1943_cast",
+  "category": "history",
+  "moment": "1943-01-01 12:00:00 Asia/Kolkata",
+  "shape": "cast",
+  "sql": "SELECT CAST('1943-01-01 12:00:00 Asia/Kolkata' AS TIMESTAMP)"
+ },
+ {
+  "id": "z213_kolkata_1943_safe",
+  "category": "history",
+  "moment": "1943-01-01 12:00:00 Asia/Kolkata",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1943-01-01 12:00:00 Asia/Kolkata' AS TIMESTAMP)"
+ },
+ {
+  "id": "z214_kolkata_1943_nest",
+  "category": "history",
+  "moment": "1943-01-01 12:00:00 Asia/Kolkata",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1943-01-01 12:00:00 Asia/Kolkata' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z215_kolkata_1943_cmp",
+  "category": "history",
+  "moment": "1943-01-01 12:00:00 Asia/Kolkata",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1943-01-01 12:00:00 Asia/Kolkata' FROM raw.orders"
+ },
+ {
+  "id": "z216_monrovia_1971_lit",
+  "category": "history",
+  "moment": "1971-06-01 12:00:00 Africa/Monrovia",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1971-06-01 12:00:00 Africa/Monrovia'"
+ },
+ {
+  "id": "z217_monrovia_1971_cast",
+  "category": "history",
+  "moment": "1971-06-01 12:00:00 Africa/Monrovia",
+  "shape": "cast",
+  "sql": "SELECT CAST('1971-06-01 12:00:00 Africa/Monrovia' AS TIMESTAMP)"
+ },
+ {
+  "id": "z218_monrovia_1971_safe",
+  "category": "history",
+  "moment": "1971-06-01 12:00:00 Africa/Monrovia",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1971-06-01 12:00:00 Africa/Monrovia' AS TIMESTAMP)"
+ },
+ {
+  "id": "z219_monrovia_1971_nest",
+  "category": "history",
+  "moment": "1971-06-01 12:00:00 Africa/Monrovia",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1971-06-01 12:00:00 Africa/Monrovia' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z220_monrovia_1971_cmp",
+  "category": "history",
+  "moment": "1971-06-01 12:00:00 Africa/Monrovia",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1971-06-01 12:00:00 Africa/Monrovia' FROM raw.orders"
+ },
+ {
+  "id": "z221_manila_1844_lit",
+  "category": "history",
+  "moment": "1844-12-31 12:00:00 Asia/Manila",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1844-12-31 12:00:00 Asia/Manila'"
+ },
+ {
+  "id": "z222_manila_1844_cast",
+  "category": "history",
+  "moment": "1844-12-31 12:00:00 Asia/Manila",
+  "shape": "cast",
+  "sql": "SELECT CAST('1844-12-31 12:00:00 Asia/Manila' AS TIMESTAMP)"
+ },
+ {
+  "id": "z223_manila_1844_safe",
+  "category": "history",
+  "moment": "1844-12-31 12:00:00 Asia/Manila",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1844-12-31 12:00:00 Asia/Manila' AS TIMESTAMP)"
+ },
+ {
+  "id": "z224_manila_1844_nest",
+  "category": "history",
+  "moment": "1844-12-31 12:00:00 Asia/Manila",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1844-12-31 12:00:00 Asia/Manila' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z225_manila_1844_cmp",
+  "category": "history",
+  "moment": "1844-12-31 12:00:00 Asia/Manila",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1844-12-31 12:00:00 Asia/Manila' FROM raw.orders"
+ },
+ {
+  "id": "z226_juneau_1867_lit",
+  "category": "history",
+  "moment": "1867-10-18 12:00:00 America/Juneau",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1867-10-18 12:00:00 America/Juneau'"
+ },
+ {
+  "id": "z227_juneau_1867_cast",
+  "category": "history",
+  "moment": "1867-10-18 12:00:00 America/Juneau",
+  "shape": "cast",
+  "sql": "SELECT CAST('1867-10-18 12:00:00 America/Juneau' AS TIMESTAMP)"
+ },
+ {
+  "id": "z228_juneau_1867_safe",
+  "category": "history",
+  "moment": "1867-10-18 12:00:00 America/Juneau",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1867-10-18 12:00:00 America/Juneau' AS TIMESTAMP)"
+ },
+ {
+  "id": "z229_juneau_1867_nest",
+  "category": "history",
+  "moment": "1867-10-18 12:00:00 America/Juneau",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1867-10-18 12:00:00 America/Juneau' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z230_juneau_1867_cmp",
+  "category": "history",
+  "moment": "1867-10-18 12:00:00 America/Juneau",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1867-10-18 12:00:00 America/Juneau' FROM raw.orders"
+ },
+ {
+  "id": "z231_ny_2040_summer_lit",
+  "category": "future",
+  "moment": "2040-07-01 12:00:00 America/New_York",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2040-07-01 12:00:00 America/New_York'"
+ },
+ {
+  "id": "z232_ny_2040_summer_cast",
+  "category": "future",
+  "moment": "2040-07-01 12:00:00 America/New_York",
+  "shape": "cast",
+  "sql": "SELECT CAST('2040-07-01 12:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z233_ny_2040_summer_safe",
+  "category": "future",
+  "moment": "2040-07-01 12:00:00 America/New_York",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2040-07-01 12:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z234_ny_2040_summer_nest",
+  "category": "future",
+  "moment": "2040-07-01 12:00:00 America/New_York",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2040-07-01 12:00:00 America/New_York' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z235_ny_2040_summer_cmp",
+  "category": "future",
+  "moment": "2040-07-01 12:00:00 America/New_York",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2040-07-01 12:00:00 America/New_York' FROM raw.orders"
+ },
+ {
+  "id": "z236_ny_2500_summer_lit",
+  "category": "future",
+  "moment": "2500-07-01 12:00:00 America/New_York",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2500-07-01 12:00:00 America/New_York'"
+ },
+ {
+  "id": "z237_ny_2500_summer_cast",
+  "category": "future",
+  "moment": "2500-07-01 12:00:00 America/New_York",
+  "shape": "cast",
+  "sql": "SELECT CAST('2500-07-01 12:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z238_ny_2500_summer_safe",
+  "category": "future",
+  "moment": "2500-07-01 12:00:00 America/New_York",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2500-07-01 12:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z239_ny_2500_summer_nest",
+  "category": "future",
+  "moment": "2500-07-01 12:00:00 America/New_York",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2500-07-01 12:00:00 America/New_York' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z240_ny_2500_summer_cmp",
+  "category": "future",
+  "moment": "2500-07-01 12:00:00 America/New_York",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2500-07-01 12:00:00 America/New_York' FROM raw.orders"
+ },
+ {
+  "id": "z241_ny_9999_summer_lit",
+  "category": "future",
+  "moment": "9999-07-01 12:00:00 America/New_York",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '9999-07-01 12:00:00 America/New_York'"
+ },
+ {
+  "id": "z242_ny_9999_summer_cast",
+  "category": "future",
+  "moment": "9999-07-01 12:00:00 America/New_York",
+  "shape": "cast",
+  "sql": "SELECT CAST('9999-07-01 12:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z243_ny_9999_summer_safe",
+  "category": "future",
+  "moment": "9999-07-01 12:00:00 America/New_York",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('9999-07-01 12:00:00 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z244_ny_9999_summer_nest",
+  "category": "future",
+  "moment": "9999-07-01 12:00:00 America/New_York",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('9999-07-01 12:00:00 America/New_York' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z245_ny_9999_summer_cmp",
+  "category": "future",
+  "moment": "9999-07-01 12:00:00 America/New_York",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '9999-07-01 12:00:00 America/New_York' FROM raw.orders"
+ },
+ {
+  "id": "z246_london_3000_gap_lit",
+  "category": "future",
+  "moment": "3000-03-30 01:30:00 Europe/London",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '3000-03-30 01:30:00 Europe/London'"
+ },
+ {
+  "id": "z247_london_3000_gap_cast",
+  "category": "future",
+  "moment": "3000-03-30 01:30:00 Europe/London",
+  "shape": "cast",
+  "sql": "SELECT CAST('3000-03-30 01:30:00 Europe/London' AS TIMESTAMP)"
+ },
+ {
+  "id": "z248_london_3000_gap_safe",
+  "category": "future",
+  "moment": "3000-03-30 01:30:00 Europe/London",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('3000-03-30 01:30:00 Europe/London' AS TIMESTAMP)"
+ },
+ {
+  "id": "z249_london_3000_gap_nest",
+  "category": "future",
+  "moment": "3000-03-30 01:30:00 Europe/London",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('3000-03-30 01:30:00 Europe/London' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z250_london_3000_gap_cmp",
+  "category": "future",
+  "moment": "3000-03-30 01:30:00 Europe/London",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '3000-03-30 01:30:00 Europe/London' FROM raw.orders"
+ },
+ {
+  "id": "z251_no_tokio_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokio",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Tokio'"
+ },
+ {
+  "id": "z252_no_tokio_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokio",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/Tokio' AS TIMESTAMP)"
+ },
+ {
+  "id": "z253_no_tokio_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokio",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Tokio' AS TIMESTAMP)"
+ },
+ {
+  "id": "z254_no_tokio_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokio",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokio' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z255_no_tokio_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokio",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/Tokio' FROM raw.orders"
+ },
+ {
+  "id": "z256_no_lowercase_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 asia/tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 asia/tokyo'"
+ },
+ {
+  "id": "z257_no_lowercase_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 asia/tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 asia/tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z258_no_lowercase_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 asia/tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 asia/tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z259_no_lowercase_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 asia/tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 asia/tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z260_no_lowercase_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 asia/tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 asia/tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z261_no_uppercase_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 ASIA/TOKYO",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 ASIA/TOKYO'"
+ },
+ {
+  "id": "z262_no_uppercase_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 ASIA/TOKYO",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 ASIA/TOKYO' AS TIMESTAMP)"
+ },
+ {
+  "id": "z263_no_uppercase_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 ASIA/TOKYO",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 ASIA/TOKYO' AS TIMESTAMP)"
+ },
+ {
+  "id": "z264_no_uppercase_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 ASIA/TOKYO",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 ASIA/TOKYO' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z265_no_uppercase_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 ASIA/TOKYO",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 ASIA/TOKYO' FROM raw.orders"
+ },
+ {
+  "id": "z266_no_jst_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 JST",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 JST'"
+ },
+ {
+  "id": "z267_no_jst_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 JST",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 JST' AS TIMESTAMP)"
+ },
+ {
+  "id": "z268_no_jst_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 JST",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 JST' AS TIMESTAMP)"
+ },
+ {
+  "id": "z269_no_jst_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 JST",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 JST' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z270_no_jst_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 JST",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 JST' FROM raw.orders"
+ },
+ {
+  "id": "z271_no_region_only_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/'"
+ },
+ {
+  "id": "z272_no_region_only_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/' AS TIMESTAMP)"
+ },
+ {
+  "id": "z273_no_region_only_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/' AS TIMESTAMP)"
+ },
+ {
+  "id": "z274_no_region_only_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z275_no_region_only_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/' FROM raw.orders"
+ },
+ {
+  "id": "z276_no_region_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia'"
+ },
+ {
+  "id": "z277_no_region_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia' AS TIMESTAMP)"
+ },
+ {
+  "id": "z278_no_region_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia' AS TIMESTAMP)"
+ },
+ {
+  "id": "z279_no_region_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z280_no_region_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia' FROM raw.orders"
+ },
+ {
+  "id": "z281_no_dotdot_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/../Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/../Asia/Tokyo'"
+ },
+ {
+  "id": "z282_no_dotdot_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/../Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/../Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z283_no_dotdot_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/../Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/../Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z284_no_dotdot_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/../Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/../Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z285_no_dotdot_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/../Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/../Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z286_no_localtime_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 localtime",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 localtime'"
+ },
+ {
+  "id": "z287_no_localtime_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 localtime",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 localtime' AS TIMESTAMP)"
+ },
+ {
+  "id": "z288_no_localtime_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 localtime",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 localtime' AS TIMESTAMP)"
+ },
+ {
+  "id": "z289_no_localtime_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 localtime",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 localtime' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z290_no_localtime_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 localtime",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 localtime' FROM raw.orders"
+ },
+ {
+  "id": "z291_no_posixrules_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 posixrules",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 posixrules'"
+ },
+ {
+  "id": "z292_no_posixrules_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 posixrules",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 posixrules' AS TIMESTAMP)"
+ },
+ {
+  "id": "z293_no_posixrules_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 posixrules",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 posixrules' AS TIMESTAMP)"
+ },
+ {
+  "id": "z294_no_posixrules_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 posixrules",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 posixrules' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z295_no_posixrules_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 posixrules",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 posixrules' FROM raw.orders"
+ },
+ {
+  "id": "z296_no_posix_dir_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 posix/Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 posix/Asia/Tokyo'"
+ },
+ {
+  "id": "z297_no_posix_dir_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 posix/Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 posix/Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z298_no_posix_dir_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 posix/Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 posix/Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z299_no_posix_dir_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 posix/Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 posix/Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z300_no_posix_dir_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 posix/Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 posix/Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z301_no_right_dir_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 right/Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 right/Asia/Tokyo'"
+ },
+ {
+  "id": "z302_no_right_dir_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 right/Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 right/Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z303_no_right_dir_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 right/Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 right/Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z304_no_right_dir_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 right/Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 right/Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z305_no_right_dir_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 right/Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 right/Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z306_no_absolute_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 /etc/localtime",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 /etc/localtime'"
+ },
+ {
+  "id": "z307_no_absolute_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 /etc/localtime",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 /etc/localtime' AS TIMESTAMP)"
+ },
+ {
+  "id": "z308_no_absolute_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 /etc/localtime",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 /etc/localtime' AS TIMESTAMP)"
+ },
+ {
+  "id": "z309_no_absolute_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 /etc/localtime",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 /etc/localtime' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z310_no_absolute_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 /etc/localtime",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 /etc/localtime' FROM raw.orders"
+ },
+ {
+  "id": "z311_no_file_prefix_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 file:Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 file:Asia/Tokyo'"
+ },
+ {
+  "id": "z312_no_file_prefix_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 file:Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 file:Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z313_no_file_prefix_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 file:Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 file:Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z314_no_file_prefix_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 file:Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 file:Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z315_no_file_prefix_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 file:Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 file:Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z316_no_file_absolute_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 file:/etc/localtime",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 file:/etc/localtime'"
+ },
+ {
+  "id": "z317_no_file_absolute_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 file:/etc/localtime",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 file:/etc/localtime' AS TIMESTAMP)"
+ },
+ {
+  "id": "z318_no_file_absolute_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 file:/etc/localtime",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 file:/etc/localtime' AS TIMESTAMP)"
+ },
+ {
+  "id": "z319_no_file_absolute_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 file:/etc/localtime",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 file:/etc/localtime' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z320_no_file_absolute_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 file:/etc/localtime",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 file:/etc/localtime' FROM raw.orders"
+ },
+ {
+  "id": "z321_no_tab_file_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 zone.tab",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 zone.tab'"
+ },
+ {
+  "id": "z322_no_tab_file_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 zone.tab",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 zone.tab' AS TIMESTAMP)"
+ },
+ {
+  "id": "z323_no_tab_file_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 zone.tab",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 zone.tab' AS TIMESTAMP)"
+ },
+ {
+  "id": "z324_no_tab_file_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 zone.tab",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 zone.tab' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z325_no_tab_file_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 zone.tab",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 zone.tab' FROM raw.orders"
+ },
+ {
+  "id": "z326_no_libc_localtime_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 libc:localtime",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 libc:localtime'"
+ },
+ {
+  "id": "z327_no_libc_localtime_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 libc:localtime",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 libc:localtime' AS TIMESTAMP)"
+ },
+ {
+  "id": "z328_no_libc_localtime_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 libc:localtime",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 libc:localtime' AS TIMESTAMP)"
+ },
+ {
+  "id": "z329_no_libc_localtime_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 libc:localtime",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 libc:localtime' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z330_no_libc_localtime_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 libc:localtime",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 libc:localtime' FROM raw.orders"
+ },
+ {
+  "id": "z331_no_libc_utc_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 libc:UTC",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 libc:UTC'"
+ },
+ {
+  "id": "z332_no_libc_utc_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 libc:UTC",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 libc:UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z333_no_libc_utc_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 libc:UTC",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 libc:UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z334_no_libc_utc_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 libc:UTC",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 libc:UTC' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z335_no_libc_utc_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 libc:UTC",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 libc:UTC' FROM raw.orders"
+ },
+ {
+  "id": "z336_no_colon_localtime_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 :localtime",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 :localtime'"
+ },
+ {
+  "id": "z337_no_colon_localtime_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 :localtime",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 :localtime' AS TIMESTAMP)"
+ },
+ {
+  "id": "z338_no_colon_localtime_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 :localtime",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 :localtime' AS TIMESTAMP)"
+ },
+ {
+  "id": "z339_no_colon_localtime_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 :localtime",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 :localtime' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z340_no_colon_localtime_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 :localtime",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 :localtime' FROM raw.orders"
+ },
+ {
+  "id": "z341_no_fixed_prefix_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Fixed/UTC+09:00:00",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Fixed/UTC+09:00:00'"
+ },
+ {
+  "id": "z342_no_fixed_prefix_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Fixed/UTC+09:00:00",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Fixed/UTC+09:00:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z343_no_fixed_prefix_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Fixed/UTC+09:00:00",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Fixed/UTC+09:00:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z344_no_fixed_prefix_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Fixed/UTC+09:00:00",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Fixed/UTC+09:00:00' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z345_no_fixed_prefix_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Fixed/UTC+09:00:00",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Fixed/UTC+09:00:00' FROM raw.orders"
+ },
+ {
+  "id": "z346_no_trailing_blank_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo ",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Tokyo '"
+ },
+ {
+  "id": "z347_no_trailing_blank_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo ",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/Tokyo ' AS TIMESTAMP)"
+ },
+ {
+  "id": "z348_no_trailing_blank_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo ",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo ' AS TIMESTAMP)"
+ },
+ {
+  "id": "z349_no_trailing_blank_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo ",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo ' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z350_no_trailing_blank_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo ",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/Tokyo ' FROM raw.orders"
+ },
+ {
+  "id": "z351_no_two_zones_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo UTC",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Tokyo UTC'"
+ },
+ {
+  "id": "z352_no_two_zones_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo UTC",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/Tokyo UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z353_no_two_zones_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo UTC",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z354_no_two_zones_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo UTC",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Tokyo UTC' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z355_no_two_zones_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Asia/Tokyo UTC",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/Tokyo UTC' FROM raw.orders"
+ },
+ {
+  "id": "z356_old_est_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 EST",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 EST'"
+ },
+ {
+  "id": "z357_old_est_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 EST",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 EST' AS TIMESTAMP)"
+ },
+ {
+  "id": "z358_old_est_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 EST",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 EST' AS TIMESTAMP)"
+ },
+ {
+  "id": "z359_old_est_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 EST",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 EST' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z360_old_est_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 EST",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 EST' FROM raw.orders"
+ },
+ {
+  "id": "z361_old_est5edt_lit",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 EST5EDT",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 EST5EDT'"
+ },
+ {
+  "id": "z362_old_est5edt_cast",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 EST5EDT",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 EST5EDT' AS TIMESTAMP)"
+ },
+ {
+  "id": "z363_old_est5edt_safe",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 EST5EDT",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 EST5EDT' AS TIMESTAMP)"
+ },
+ {
+  "id": "z364_old_est5edt_nest",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 EST5EDT",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 EST5EDT' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z365_old_est5edt_cmp",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 EST5EDT",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 EST5EDT' FROM raw.orders"
+ },
+ {
+  "id": "z366_old_pst8pdt_lit",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 PST8PDT",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 PST8PDT'"
+ },
+ {
+  "id": "z367_old_pst8pdt_cast",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 PST8PDT",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 PST8PDT' AS TIMESTAMP)"
+ },
+ {
+  "id": "z368_old_pst8pdt_safe",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 PST8PDT",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 PST8PDT' AS TIMESTAMP)"
+ },
+ {
+  "id": "z369_old_pst8pdt_nest",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 PST8PDT",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 PST8PDT' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z370_old_pst8pdt_cmp",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 PST8PDT",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 PST8PDT' FROM raw.orders"
+ },
+ {
+  "id": "z371_old_factory_lit",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Factory",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Factory'"
+ },
+ {
+  "id": "z372_old_factory_cast",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Factory",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Factory' AS TIMESTAMP)"
+ },
+ {
+  "id": "z373_old_factory_safe",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Factory",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Factory' AS TIMESTAMP)"
+ },
+ {
+  "id": "z374_old_factory_nest",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Factory",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Factory' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z375_old_factory_cmp",
+  "category": "nonexistent",
+  "moment": "2026-01-01 00:00:00 Factory",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Factory' FROM raw.orders"
+ },
+ {
+  "id": "z376_posix_tz_string_lit",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 JST-9",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 JST-9'"
+ },
+ {
+  "id": "z377_posix_tz_string_cast",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 JST-9",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 JST-9' AS TIMESTAMP)"
+ },
+ {
+  "id": "z378_posix_tz_string_safe",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 JST-9",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 JST-9' AS TIMESTAMP)"
+ },
+ {
+  "id": "z379_posix_tz_string_nest",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 JST-9",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 JST-9' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z380_posix_tz_string_cmp",
+  "category": "nonexistent",
+  "moment": "2026-07-01 00:00:00 JST-9",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 JST-9' FROM raw.orders"
+ },
+ {
+  "id": "z381_end_of_year_lit",
+  "category": "boundary",
+  "moment": "2026-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-12-31 23:59:59.999999 Asia/Tokyo'"
+ },
+ {
+  "id": "z382_end_of_year_cast",
+  "category": "boundary",
+  "moment": "2026-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-12-31 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z383_end_of_year_safe",
+  "category": "boundary",
+  "moment": "2026-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-12-31 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z384_end_of_year_nest",
+  "category": "boundary",
+  "moment": "2026-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-12-31 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z385_end_of_year_cmp",
+  "category": "boundary",
+  "moment": "2026-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-12-31 23:59:59.999999 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z386_leap_day_lit",
+  "category": "boundary",
+  "moment": "2024-02-29 12:00:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2024-02-29 12:00:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z387_leap_day_cast",
+  "category": "boundary",
+  "moment": "2024-02-29 12:00:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2024-02-29 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z388_leap_day_safe",
+  "category": "boundary",
+  "moment": "2024-02-29 12:00:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2024-02-29 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z389_leap_day_nest",
+  "category": "boundary",
+  "moment": "2024-02-29 12:00:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2024-02-29 12:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z390_leap_day_cmp",
+  "category": "boundary",
+  "moment": "2024-02-29 12:00:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2024-02-29 12:00:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z391_no_leap_day_lit",
+  "category": "boundary",
+  "moment": "2026-02-29 12:00:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-02-29 12:00:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z392_no_leap_day_cast",
+  "category": "boundary",
+  "moment": "2026-02-29 12:00:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-02-29 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z393_no_leap_day_safe",
+  "category": "boundary",
+  "moment": "2026-02-29 12:00:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-02-29 12:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z394_no_leap_day_nest",
+  "category": "boundary",
+  "moment": "2026-02-29 12:00:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-02-29 12:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z395_no_leap_day_cmp",
+  "category": "boundary",
+  "moment": "2026-02-29 12:00:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-02-29 12:00:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z396_leap_day_2000_lit",
+  "category": "boundary",
+  "moment": "2000-02-29 23:59:59.999999 America/New_York",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2000-02-29 23:59:59.999999 America/New_York'"
+ },
+ {
+  "id": "z397_leap_day_2000_cast",
+  "category": "boundary",
+  "moment": "2000-02-29 23:59:59.999999 America/New_York",
+  "shape": "cast",
+  "sql": "SELECT CAST('2000-02-29 23:59:59.999999 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z398_leap_day_2000_safe",
+  "category": "boundary",
+  "moment": "2000-02-29 23:59:59.999999 America/New_York",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2000-02-29 23:59:59.999999 America/New_York' AS TIMESTAMP)"
+ },
+ {
+  "id": "z399_leap_day_2000_nest",
+  "category": "boundary",
+  "moment": "2000-02-29 23:59:59.999999 America/New_York",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2000-02-29 23:59:59.999999 America/New_York' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z400_leap_day_2000_cmp",
+  "category": "boundary",
+  "moment": "2000-02-29 23:59:59.999999 America/New_York",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2000-02-29 23:59:59.999999 America/New_York' FROM raw.orders"
+ },
+ {
+  "id": "z401_no_leap_day_1900_lit",
+  "category": "boundary",
+  "moment": "1900-02-29 00:00:00 Europe/London",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1900-02-29 00:00:00 Europe/London'"
+ },
+ {
+  "id": "z402_no_leap_day_1900_cast",
+  "category": "boundary",
+  "moment": "1900-02-29 00:00:00 Europe/London",
+  "shape": "cast",
+  "sql": "SELECT CAST('1900-02-29 00:00:00 Europe/London' AS TIMESTAMP)"
+ },
+ {
+  "id": "z403_no_leap_day_1900_safe",
+  "category": "boundary",
+  "moment": "1900-02-29 00:00:00 Europe/London",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1900-02-29 00:00:00 Europe/London' AS TIMESTAMP)"
+ },
+ {
+  "id": "z404_no_leap_day_1900_nest",
+  "category": "boundary",
+  "moment": "1900-02-29 00:00:00 Europe/London",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1900-02-29 00:00:00 Europe/London' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z405_no_leap_day_1900_cmp",
+  "category": "boundary",
+  "moment": "1900-02-29 00:00:00 Europe/London",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1900-02-29 00:00:00 Europe/London' FROM raw.orders"
+ },
+ {
+  "id": "z406_min_utc_lit",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 UTC",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '0001-01-01 00:00:00 UTC'"
+ },
+ {
+  "id": "z407_min_utc_cast",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 UTC",
+  "shape": "cast",
+  "sql": "SELECT CAST('0001-01-01 00:00:00 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z408_min_utc_safe",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 UTC",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('0001-01-01 00:00:00 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z409_min_utc_nest",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 UTC",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('0001-01-01 00:00:00 UTC' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z410_min_utc_cmp",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 UTC",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '0001-01-01 00:00:00 UTC' FROM raw.orders"
+ },
+ {
+  "id": "z411_max_utc_lit",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 UTC",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '9999-12-31 23:59:59.999999 UTC'"
+ },
+ {
+  "id": "z412_max_utc_cast",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 UTC",
+  "shape": "cast",
+  "sql": "SELECT CAST('9999-12-31 23:59:59.999999 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z413_max_utc_safe",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 UTC",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('9999-12-31 23:59:59.999999 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z414_max_utc_nest",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 UTC",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('9999-12-31 23:59:59.999999 UTC' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z415_max_utc_cmp",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 UTC",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '9999-12-31 23:59:59.999999 UTC' FROM raw.orders"
+ },
+ {
+  "id": "z416_min_tokyo_lit",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '0001-01-01 00:00:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z417_min_tokyo_cast",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('0001-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z418_min_tokyo_safe",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('0001-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z419_min_tokyo_nest",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('0001-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z420_min_tokyo_cmp",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '0001-01-01 00:00:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z421_min_tokyo_inside_lit",
+  "category": "boundary",
+  "moment": "0001-01-01 09:18:59 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '0001-01-01 09:18:59 Asia/Tokyo'"
+ },
+ {
+  "id": "z422_min_tokyo_inside_cast",
+  "category": "boundary",
+  "moment": "0001-01-01 09:18:59 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('0001-01-01 09:18:59 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z423_min_tokyo_inside_safe",
+  "category": "boundary",
+  "moment": "0001-01-01 09:18:59 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('0001-01-01 09:18:59 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z424_min_tokyo_inside_nest",
+  "category": "boundary",
+  "moment": "0001-01-01 09:18:59 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('0001-01-01 09:18:59 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z425_min_tokyo_inside_cmp",
+  "category": "boundary",
+  "moment": "0001-01-01 09:18:59 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '0001-01-01 09:18:59 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z426_min_tokyo_lmt_edge_lit",
+  "category": "boundary",
+  "moment": "0001-01-01 09:19:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '0001-01-01 09:19:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z427_min_tokyo_lmt_edge_cast",
+  "category": "boundary",
+  "moment": "0001-01-01 09:19:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('0001-01-01 09:19:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z428_min_tokyo_lmt_edge_safe",
+  "category": "boundary",
+  "moment": "0001-01-01 09:19:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('0001-01-01 09:19:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z429_min_tokyo_lmt_edge_nest",
+  "category": "boundary",
+  "moment": "0001-01-01 09:19:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('0001-01-01 09:19:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z430_min_tokyo_lmt_edge_cmp",
+  "category": "boundary",
+  "moment": "0001-01-01 09:19:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '0001-01-01 09:19:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z431_max_tokyo_lit",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '9999-12-31 23:59:59.999999 Asia/Tokyo'"
+ },
+ {
+  "id": "z432_max_tokyo_cast",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('9999-12-31 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z433_max_tokyo_safe",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('9999-12-31 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z434_max_tokyo_nest",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('9999-12-31 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z435_max_tokyo_cmp",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '9999-12-31 23:59:59.999999 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z436_min_la_lit",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 America/Los_Angeles",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '0001-01-01 00:00:00 America/Los_Angeles'"
+ },
+ {
+  "id": "z437_min_la_cast",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 America/Los_Angeles",
+  "shape": "cast",
+  "sql": "SELECT CAST('0001-01-01 00:00:00 America/Los_Angeles' AS TIMESTAMP)"
+ },
+ {
+  "id": "z438_min_la_safe",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 America/Los_Angeles",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('0001-01-01 00:00:00 America/Los_Angeles' AS TIMESTAMP)"
+ },
+ {
+  "id": "z439_min_la_nest",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 America/Los_Angeles",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('0001-01-01 00:00:00 America/Los_Angeles' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z440_min_la_cmp",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00 America/Los_Angeles",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '0001-01-01 00:00:00 America/Los_Angeles' FROM raw.orders"
+ },
+ {
+  "id": "z441_max_la_lit",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 America/Los_Angeles",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '9999-12-31 23:59:59.999999 America/Los_Angeles'"
+ },
+ {
+  "id": "z442_max_la_cast",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 America/Los_Angeles",
+  "shape": "cast",
+  "sql": "SELECT CAST('9999-12-31 23:59:59.999999 America/Los_Angeles' AS TIMESTAMP)"
+ },
+ {
+  "id": "z443_max_la_safe",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 America/Los_Angeles",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('9999-12-31 23:59:59.999999 America/Los_Angeles' AS TIMESTAMP)"
+ },
+ {
+  "id": "z444_max_la_nest",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 America/Los_Angeles",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('9999-12-31 23:59:59.999999 America/Los_Angeles' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z445_max_la_cmp",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999 America/Los_Angeles",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '9999-12-31 23:59:59.999999 America/Los_Angeles' FROM raw.orders"
+ },
+ {
+  "id": "z446_max_la_inside_lit",
+  "category": "boundary",
+  "moment": "9999-12-31 15:59:59.999999 America/Los_Angeles",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '9999-12-31 15:59:59.999999 America/Los_Angeles'"
+ },
+ {
+  "id": "z447_max_la_inside_cast",
+  "category": "boundary",
+  "moment": "9999-12-31 15:59:59.999999 America/Los_Angeles",
+  "shape": "cast",
+  "sql": "SELECT CAST('9999-12-31 15:59:59.999999 America/Los_Angeles' AS TIMESTAMP)"
+ },
+ {
+  "id": "z448_max_la_inside_safe",
+  "category": "boundary",
+  "moment": "9999-12-31 15:59:59.999999 America/Los_Angeles",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('9999-12-31 15:59:59.999999 America/Los_Angeles' AS TIMESTAMP)"
+ },
+ {
+  "id": "z449_max_la_inside_nest",
+  "category": "boundary",
+  "moment": "9999-12-31 15:59:59.999999 America/Los_Angeles",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('9999-12-31 15:59:59.999999 America/Los_Angeles' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z450_max_la_inside_cmp",
+  "category": "boundary",
+  "moment": "9999-12-31 15:59:59.999999 America/Los_Angeles",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '9999-12-31 15:59:59.999999 America/Los_Angeles' FROM raw.orders"
+ },
+ {
+  "id": "z451_min_plus9_lit",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00+09:00",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '0001-01-01 00:00:00+09:00'"
+ },
+ {
+  "id": "z452_min_plus9_cast",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00+09:00",
+  "shape": "cast",
+  "sql": "SELECT CAST('0001-01-01 00:00:00+09:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z453_min_plus9_safe",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00+09:00",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('0001-01-01 00:00:00+09:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z454_min_plus9_nest",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00+09:00",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('0001-01-01 00:00:00+09:00' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z455_min_plus9_cmp",
+  "category": "boundary",
+  "moment": "0001-01-01 00:00:00+09:00",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '0001-01-01 00:00:00+09:00' FROM raw.orders"
+ },
+ {
+  "id": "z456_max_minus1_lit",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999-01:00",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '9999-12-31 23:59:59.999999-01:00'"
+ },
+ {
+  "id": "z457_max_minus1_cast",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999-01:00",
+  "shape": "cast",
+  "sql": "SELECT CAST('9999-12-31 23:59:59.999999-01:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z458_max_minus1_safe",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999-01:00",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('9999-12-31 23:59:59.999999-01:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z459_max_minus1_nest",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999-01:00",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('9999-12-31 23:59:59.999999-01:00' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z460_max_minus1_cmp",
+  "category": "boundary",
+  "moment": "9999-12-31 23:59:59.999999-01:00",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '9999-12-31 23:59:59.999999-01:00' FROM raw.orders"
+ },
+ {
+  "id": "z461_year_zero_lit",
+  "category": "boundary",
+  "moment": "0000-12-31 23:59:59 UTC",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '0000-12-31 23:59:59 UTC'"
+ },
+ {
+  "id": "z462_year_zero_cast",
+  "category": "boundary",
+  "moment": "0000-12-31 23:59:59 UTC",
+  "shape": "cast",
+  "sql": "SELECT CAST('0000-12-31 23:59:59 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z463_year_zero_safe",
+  "category": "boundary",
+  "moment": "0000-12-31 23:59:59 UTC",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('0000-12-31 23:59:59 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z464_year_zero_nest",
+  "category": "boundary",
+  "moment": "0000-12-31 23:59:59 UTC",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('0000-12-31 23:59:59 UTC' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z465_year_zero_cmp",
+  "category": "boundary",
+  "moment": "0000-12-31 23:59:59 UTC",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '0000-12-31 23:59:59 UTC' FROM raw.orders"
+ },
+ {
+  "id": "z466_year_10000_lit",
+  "category": "boundary",
+  "moment": "10000-01-01 00:00:00 UTC",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '10000-01-01 00:00:00 UTC'"
+ },
+ {
+  "id": "z467_year_10000_cast",
+  "category": "boundary",
+  "moment": "10000-01-01 00:00:00 UTC",
+  "shape": "cast",
+  "sql": "SELECT CAST('10000-01-01 00:00:00 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z468_year_10000_safe",
+  "category": "boundary",
+  "moment": "10000-01-01 00:00:00 UTC",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('10000-01-01 00:00:00 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z469_year_10000_nest",
+  "category": "boundary",
+  "moment": "10000-01-01 00:00:00 UTC",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('10000-01-01 00:00:00 UTC' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z470_year_10000_cmp",
+  "category": "boundary",
+  "moment": "10000-01-01 00:00:00 UTC",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '10000-01-01 00:00:00 UTC' FROM raw.orders"
+ },
+ {
+  "id": "z471_leap_second_lit",
+  "category": "boundary",
+  "moment": "2016-12-31 23:59:60 UTC",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2016-12-31 23:59:60 UTC'"
+ },
+ {
+  "id": "z472_leap_second_cast",
+  "category": "boundary",
+  "moment": "2016-12-31 23:59:60 UTC",
+  "shape": "cast",
+  "sql": "SELECT CAST('2016-12-31 23:59:60 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z473_leap_second_safe",
+  "category": "boundary",
+  "moment": "2016-12-31 23:59:60 UTC",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2016-12-31 23:59:60 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z474_leap_second_nest",
+  "category": "boundary",
+  "moment": "2016-12-31 23:59:60 UTC",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2016-12-31 23:59:60 UTC' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z475_leap_second_cmp",
+  "category": "boundary",
+  "moment": "2016-12-31 23:59:60 UTC",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2016-12-31 23:59:60 UTC' FROM raw.orders"
+ },
+ {
+  "id": "z476_hour_24_lit",
+  "category": "boundary",
+  "moment": "2026-01-01 24:00:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 24:00:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z477_hour_24_cast",
+  "category": "boundary",
+  "moment": "2026-01-01 24:00:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 24:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z478_hour_24_safe",
+  "category": "boundary",
+  "moment": "2026-01-01 24:00:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 24:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z479_hour_24_nest",
+  "category": "boundary",
+  "moment": "2026-01-01 24:00:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 24:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z480_hour_24_cmp",
+  "category": "boundary",
+  "moment": "2026-01-01 24:00:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 24:00:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z481_epoch_tokyo_lit",
+  "category": "boundary",
+  "moment": "1970-01-01 09:00:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1970-01-01 09:00:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z482_epoch_tokyo_cast",
+  "category": "boundary",
+  "moment": "1970-01-01 09:00:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('1970-01-01 09:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z483_epoch_tokyo_safe",
+  "category": "boundary",
+  "moment": "1970-01-01 09:00:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1970-01-01 09:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z484_epoch_tokyo_nest",
+  "category": "boundary",
+  "moment": "1970-01-01 09:00:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1970-01-01 09:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z485_epoch_tokyo_cmp",
+  "category": "boundary",
+  "moment": "1970-01-01 09:00:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1970-01-01 09:00:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z486_before_epoch_lit",
+  "category": "boundary",
+  "moment": "1969-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1969-12-31 23:59:59.999999 Asia/Tokyo'"
+ },
+ {
+  "id": "z487_before_epoch_cast",
+  "category": "boundary",
+  "moment": "1969-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('1969-12-31 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z488_before_epoch_safe",
+  "category": "boundary",
+  "moment": "1969-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1969-12-31 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z489_before_epoch_nest",
+  "category": "boundary",
+  "moment": "1969-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1969-12-31 23:59:59.999999 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z490_before_epoch_cmp",
+  "category": "boundary",
+  "moment": "1969-12-31 23:59:59.999999 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1969-12-31 23:59:59.999999 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z491_y2038_lit",
+  "category": "boundary",
+  "moment": "2038-01-19 03:14:08 UTC",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2038-01-19 03:14:08 UTC'"
+ },
+ {
+  "id": "z492_y2038_cast",
+  "category": "boundary",
+  "moment": "2038-01-19 03:14:08 UTC",
+  "shape": "cast",
+  "sql": "SELECT CAST('2038-01-19 03:14:08 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z493_y2038_safe",
+  "category": "boundary",
+  "moment": "2038-01-19 03:14:08 UTC",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2038-01-19 03:14:08 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z494_y2038_nest",
+  "category": "boundary",
+  "moment": "2038-01-19 03:14:08 UTC",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2038-01-19 03:14:08 UTC' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z495_y2038_cmp",
+  "category": "boundary",
+  "moment": "2038-01-19 03:14:08 UTC",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2038-01-19 03:14:08 UTC' FROM raw.orders"
+ },
+ {
+  "id": "z496_midnight_tokyo_is_previous_day_lit",
+  "category": "boundary",
+  "moment": "2026-03-01 00:00:00 Asia/Tokyo",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-03-01 00:00:00 Asia/Tokyo'"
+ },
+ {
+  "id": "z497_midnight_tokyo_is_previous_day_cast",
+  "category": "boundary",
+  "moment": "2026-03-01 00:00:00 Asia/Tokyo",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-03-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z498_midnight_tokyo_is_previous_day_safe",
+  "category": "boundary",
+  "moment": "2026-03-01 00:00:00 Asia/Tokyo",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-03-01 00:00:00 Asia/Tokyo' AS TIMESTAMP)"
+ },
+ {
+  "id": "z499_midnight_tokyo_is_previous_day_nest",
+  "category": "boundary",
+  "moment": "2026-03-01 00:00:00 Asia/Tokyo",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-03-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z500_midnight_tokyo_is_previous_day_cmp",
+  "category": "boundary",
+  "moment": "2026-03-01 00:00:00 Asia/Tokyo",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-03-01 00:00:00 Asia/Tokyo' FROM raw.orders"
+ },
+ {
+  "id": "z501_off_plus0900_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+09:00",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00+09:00'"
+ },
+ {
+  "id": "z502_off_plus0900_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+09:00",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00+09:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z503_off_plus0900_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+09:00",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00+09:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z504_off_plus0900_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+09:00",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00+09:00' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z505_off_plus0900_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+09:00",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00+09:00' FROM raw.orders"
+ },
+ {
+  "id": "z506_off_plus09_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+09",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00+09'"
+ },
+ {
+  "id": "z507_off_plus09_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+09",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00+09' AS TIMESTAMP)"
+ },
+ {
+  "id": "z508_off_plus09_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+09",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00+09' AS TIMESTAMP)"
+ },
+ {
+  "id": "z509_off_plus09_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+09",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00+09' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z510_off_plus09_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+09",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00+09' FROM raw.orders"
+ },
+ {
+  "id": "z511_off_minus08_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00-08",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00-08'"
+ },
+ {
+  "id": "z512_off_minus08_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00-08",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00-08' AS TIMESTAMP)"
+ },
+ {
+  "id": "z513_off_minus08_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00-08",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00-08' AS TIMESTAMP)"
+ },
+ {
+  "id": "z514_off_minus08_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00-08",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00-08' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z515_off_minus08_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00-08",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00-08' FROM raw.orders"
+ },
+ {
+  "id": "z516_off_utc_plus9_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 UTC+9",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 UTC+9'"
+ },
+ {
+  "id": "z517_off_utc_plus9_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 UTC+9",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 UTC+9' AS TIMESTAMP)"
+ },
+ {
+  "id": "z518_off_utc_plus9_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 UTC+9",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 UTC+9' AS TIMESTAMP)"
+ },
+ {
+  "id": "z519_off_utc_plus9_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 UTC+9",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 UTC+9' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z520_off_utc_plus9_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 UTC+9",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 UTC+9' FROM raw.orders"
+ },
+ {
+  "id": "z521_off_utc_minus0330_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 UTC-03:30",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 UTC-03:30'"
+ },
+ {
+  "id": "z522_off_utc_minus0330_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 UTC-03:30",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 UTC-03:30' AS TIMESTAMP)"
+ },
+ {
+  "id": "z523_off_utc_minus0330_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 UTC-03:30",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 UTC-03:30' AS TIMESTAMP)"
+ },
+ {
+  "id": "z524_off_utc_minus0330_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 UTC-03:30",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 UTC-03:30' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z525_off_utc_minus0330_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 UTC-03:30",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 UTC-03:30' FROM raw.orders"
+ },
+ {
+  "id": "z526_off_plus14_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+14:00",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00+14:00'"
+ },
+ {
+  "id": "z527_off_plus14_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+14:00",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00+14:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z528_off_plus14_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+14:00",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00+14:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z529_off_plus14_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+14:00",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00+14:00' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z530_off_plus14_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+14:00",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00+14:00' FROM raw.orders"
+ },
+ {
+  "id": "z531_off_plus1401_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+14:01",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00+14:01'"
+ },
+ {
+  "id": "z532_off_plus1401_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+14:01",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00+14:01' AS TIMESTAMP)"
+ },
+ {
+  "id": "z533_off_plus1401_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+14:01",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00+14:01' AS TIMESTAMP)"
+ },
+ {
+  "id": "z534_off_plus1401_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+14:01",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00+14:01' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z535_off_plus1401_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00+14:01",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00+14:01' FROM raw.orders"
+ },
+ {
+  "id": "z536_off_minus12_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00-12:00",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00-12:00'"
+ },
+ {
+  "id": "z537_off_minus12_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00-12:00",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00-12:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z538_off_minus12_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00-12:00",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00-12:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z539_off_minus12_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00-12:00",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00-12:00' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z540_off_minus12_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00-12:00",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00-12:00' FROM raw.orders"
+ },
+ {
+  "id": "z541_off_z_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00Z",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00Z'"
+ },
+ {
+  "id": "z542_off_z_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00Z",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00Z' AS TIMESTAMP)"
+ },
+ {
+  "id": "z543_off_z_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00Z",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00Z' AS TIMESTAMP)"
+ },
+ {
+  "id": "z544_off_z_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00Z",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00Z' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z545_off_z_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00Z",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00Z' FROM raw.orders"
+ },
+ {
+  "id": "z546_off_blank_z_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Z",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Z'"
+ },
+ {
+  "id": "z547_off_blank_z_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Z",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Z' AS TIMESTAMP)"
+ },
+ {
+  "id": "z548_off_blank_z_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Z",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Z' AS TIMESTAMP)"
+ },
+ {
+  "id": "z549_off_blank_z_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Z",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Z' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z550_off_blank_z_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Z",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Z' FROM raw.orders"
+ },
+ {
+  "id": "z551_off_t_separator_lit",
+  "category": "offset",
+  "moment": "2026-01-01T00:00:00+09:00",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01T00:00:00+09:00'"
+ },
+ {
+  "id": "z552_off_t_separator_cast",
+  "category": "offset",
+  "moment": "2026-01-01T00:00:00+09:00",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01T00:00:00+09:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z553_off_t_separator_safe",
+  "category": "offset",
+  "moment": "2026-01-01T00:00:00+09:00",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01T00:00:00+09:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z554_off_t_separator_nest",
+  "category": "offset",
+  "moment": "2026-01-01T00:00:00+09:00",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01T00:00:00+09:00' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z555_off_t_separator_cmp",
+  "category": "offset",
+  "moment": "2026-01-01T00:00:00+09:00",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01T00:00:00+09:00' FROM raw.orders"
+ },
+ {
+  "id": "z556_off_etc_gmt_plus9_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT+9",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Etc/GMT+9'"
+ },
+ {
+  "id": "z557_off_etc_gmt_plus9_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT+9",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Etc/GMT+9' AS TIMESTAMP)"
+ },
+ {
+  "id": "z558_off_etc_gmt_plus9_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT+9",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Etc/GMT+9' AS TIMESTAMP)"
+ },
+ {
+  "id": "z559_off_etc_gmt_plus9_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT+9",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Etc/GMT+9' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z560_off_etc_gmt_plus9_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT+9",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Etc/GMT+9' FROM raw.orders"
+ },
+ {
+  "id": "z561_off_etc_gmt_minus14_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT-14",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Etc/GMT-14'"
+ },
+ {
+  "id": "z562_off_etc_gmt_minus14_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT-14",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Etc/GMT-14' AS TIMESTAMP)"
+ },
+ {
+  "id": "z563_off_etc_gmt_minus14_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT-14",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Etc/GMT-14' AS TIMESTAMP)"
+ },
+ {
+  "id": "z564_off_etc_gmt_minus14_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT-14",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Etc/GMT-14' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z565_off_etc_gmt_minus14_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT-14",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Etc/GMT-14' FROM raw.orders"
+ },
+ {
+  "id": "z566_off_etc_gmt_minus15_lit",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT-15",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Etc/GMT-15'"
+ },
+ {
+  "id": "z567_off_etc_gmt_minus15_cast",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT-15",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Etc/GMT-15' AS TIMESTAMP)"
+ },
+ {
+  "id": "z568_off_etc_gmt_minus15_safe",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT-15",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Etc/GMT-15' AS TIMESTAMP)"
+ },
+ {
+  "id": "z569_off_etc_gmt_minus15_nest",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT-15",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Etc/GMT-15' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z570_off_etc_gmt_minus15_cmp",
+  "category": "offset",
+  "moment": "2026-01-01 00:00:00 Etc/GMT-15",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Etc/GMT-15' FROM raw.orders"
+ },
+ {
+  "id": "z571_utc_lit",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 UTC",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 UTC'"
+ },
+ {
+  "id": "z572_utc_cast",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 UTC",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z573_utc_safe",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 UTC",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z574_utc_nest",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 UTC",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 UTC' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z575_utc_cmp",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 UTC",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 UTC' FROM raw.orders"
+ },
+ {
+  "id": "z576_etc_utc_lit",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/UTC",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Etc/UTC'"
+ },
+ {
+  "id": "z577_etc_utc_cast",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/UTC",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Etc/UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z578_etc_utc_safe",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/UTC",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Etc/UTC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z579_etc_utc_nest",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/UTC",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Etc/UTC' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z580_etc_utc_cmp",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/UTC",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Etc/UTC' FROM raw.orders"
+ },
+ {
+  "id": "z581_gmt_lit",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 GMT",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 GMT'"
+ },
+ {
+  "id": "z582_gmt_cast",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 GMT",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 GMT' AS TIMESTAMP)"
+ },
+ {
+  "id": "z583_gmt_safe",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 GMT",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 GMT' AS TIMESTAMP)"
+ },
+ {
+  "id": "z584_gmt_nest",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 GMT",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 GMT' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z585_gmt_cmp",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 GMT",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 GMT' FROM raw.orders"
+ },
+ {
+  "id": "z586_etc_gmt_lit",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/GMT",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Etc/GMT'"
+ },
+ {
+  "id": "z587_etc_gmt_cast",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/GMT",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Etc/GMT' AS TIMESTAMP)"
+ },
+ {
+  "id": "z588_etc_gmt_safe",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/GMT",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Etc/GMT' AS TIMESTAMP)"
+ },
+ {
+  "id": "z589_etc_gmt_nest",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/GMT",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Etc/GMT' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z590_etc_gmt_cmp",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/GMT",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Etc/GMT' FROM raw.orders"
+ },
+ {
+  "id": "z591_gmt0_lit",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 GMT0",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 GMT0'"
+ },
+ {
+  "id": "z592_gmt0_cast",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 GMT0",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 GMT0' AS TIMESTAMP)"
+ },
+ {
+  "id": "z593_gmt0_safe",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 GMT0",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 GMT0' AS TIMESTAMP)"
+ },
+ {
+  "id": "z594_gmt0_nest",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 GMT0",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 GMT0' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z595_gmt0_cmp",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 GMT0",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 GMT0' FROM raw.orders"
+ },
+ {
+  "id": "z596_zulu_lit",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Zulu",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Zulu'"
+ },
+ {
+  "id": "z597_zulu_cast",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Zulu",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Zulu' AS TIMESTAMP)"
+ },
+ {
+  "id": "z598_zulu_safe",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Zulu",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Zulu' AS TIMESTAMP)"
+ },
+ {
+  "id": "z599_zulu_nest",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Zulu",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Zulu' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z600_zulu_cmp",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Zulu",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Zulu' FROM raw.orders"
+ },
+ {
+  "id": "z601_uct_lit",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 UCT",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 UCT'"
+ },
+ {
+  "id": "z602_uct_cast",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 UCT",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 UCT' AS TIMESTAMP)"
+ },
+ {
+  "id": "z603_uct_safe",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 UCT",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 UCT' AS TIMESTAMP)"
+ },
+ {
+  "id": "z604_uct_nest",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 UCT",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 UCT' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z605_uct_cmp",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 UCT",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 UCT' FROM raw.orders"
+ },
+ {
+  "id": "z606_universal_lit",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Universal",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Universal'"
+ },
+ {
+  "id": "z607_universal_cast",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Universal",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Universal' AS TIMESTAMP)"
+ },
+ {
+  "id": "z608_universal_safe",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Universal",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Universal' AS TIMESTAMP)"
+ },
+ {
+  "id": "z609_universal_nest",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Universal",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Universal' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z610_universal_cmp",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Universal",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Universal' FROM raw.orders"
+ },
+ {
+  "id": "z611_etc_unknown_lit",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/Unknown",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Etc/Unknown'"
+ },
+ {
+  "id": "z612_etc_unknown_cast",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/Unknown",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Etc/Unknown' AS TIMESTAMP)"
+ },
+ {
+  "id": "z613_etc_unknown_safe",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/Unknown",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Etc/Unknown' AS TIMESTAMP)"
+ },
+ {
+  "id": "z614_etc_unknown_nest",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/Unknown",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Etc/Unknown' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z615_etc_unknown_cmp",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 Etc/Unknown",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Etc/Unknown' FROM raw.orders"
+ },
+ {
+  "id": "z616_utc_lowercase_lit",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 utc",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 utc'"
+ },
+ {
+  "id": "z617_utc_lowercase_cast",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 utc",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 utc' AS TIMESTAMP)"
+ },
+ {
+  "id": "z618_utc_lowercase_safe",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 utc",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 utc' AS TIMESTAMP)"
+ },
+ {
+  "id": "z619_utc_lowercase_nest",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 utc",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 utc' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z620_utc_lowercase_cmp",
+  "category": "utc",
+  "moment": "2026-01-01 00:00:00 utc",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 utc' FROM raw.orders"
+ },
+ {
+  "id": "z621_calcutta_lit",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Calcutta",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Calcutta'"
+ },
+ {
+  "id": "z622_calcutta_cast",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Calcutta",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/Calcutta' AS TIMESTAMP)"
+ },
+ {
+  "id": "z623_calcutta_safe",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Calcutta",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Calcutta' AS TIMESTAMP)"
+ },
+ {
+  "id": "z624_calcutta_nest",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Calcutta",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Calcutta' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z625_calcutta_cmp",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Calcutta",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/Calcutta' FROM raw.orders"
+ },
+ {
+  "id": "z626_kolkata_lit",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Kolkata",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Kolkata'"
+ },
+ {
+  "id": "z627_kolkata_cast",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Kolkata",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/Kolkata' AS TIMESTAMP)"
+ },
+ {
+  "id": "z628_kolkata_safe",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Kolkata",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Kolkata' AS TIMESTAMP)"
+ },
+ {
+  "id": "z629_kolkata_nest",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Kolkata",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Kolkata' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z630_kolkata_cmp",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Kolkata",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/Kolkata' FROM raw.orders"
+ },
+ {
+  "id": "z631_katmandu_lit",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Katmandu",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Katmandu'"
+ },
+ {
+  "id": "z632_katmandu_cast",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Katmandu",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/Katmandu' AS TIMESTAMP)"
+ },
+ {
+  "id": "z633_katmandu_safe",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Katmandu",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Katmandu' AS TIMESTAMP)"
+ },
+ {
+  "id": "z634_katmandu_nest",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Katmandu",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Katmandu' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z635_katmandu_cmp",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Katmandu",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/Katmandu' FROM raw.orders"
+ },
+ {
+  "id": "z636_us_pacific_lit",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 US/Pacific",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 US/Pacific'"
+ },
+ {
+  "id": "z637_us_pacific_cast",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 US/Pacific",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 US/Pacific' AS TIMESTAMP)"
+ },
+ {
+  "id": "z638_us_pacific_safe",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 US/Pacific",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 US/Pacific' AS TIMESTAMP)"
+ },
+ {
+  "id": "z639_us_pacific_nest",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 US/Pacific",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 US/Pacific' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z640_us_pacific_cmp",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 US/Pacific",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 US/Pacific' FROM raw.orders"
+ },
+ {
+  "id": "z641_japan_lit",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Japan",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Japan'"
+ },
+ {
+  "id": "z642_japan_cast",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Japan",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Japan' AS TIMESTAMP)"
+ },
+ {
+  "id": "z643_japan_safe",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Japan",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Japan' AS TIMESTAMP)"
+ },
+ {
+  "id": "z644_japan_nest",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Japan",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Japan' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z645_japan_cmp",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Japan",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Japan' FROM raw.orders"
+ },
+ {
+  "id": "z646_saigon_lit",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Saigon",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Saigon'"
+ },
+ {
+  "id": "z647_saigon_cast",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Saigon",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/Saigon' AS TIMESTAMP)"
+ },
+ {
+  "id": "z648_saigon_safe",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Saigon",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Saigon' AS TIMESTAMP)"
+ },
+ {
+  "id": "z649_saigon_nest",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Saigon",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Saigon' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z650_saigon_cmp",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Saigon",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/Saigon' FROM raw.orders"
+ },
+ {
+  "id": "z651_kiev_lit",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 Europe/Kiev",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 Europe/Kiev'"
+ },
+ {
+  "id": "z652_kiev_cast",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 Europe/Kiev",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 Europe/Kiev' AS TIMESTAMP)"
+ },
+ {
+  "id": "z653_kiev_safe",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 Europe/Kiev",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 Europe/Kiev' AS TIMESTAMP)"
+ },
+ {
+  "id": "z654_kiev_nest",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 Europe/Kiev",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 Europe/Kiev' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z655_kiev_cmp",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 Europe/Kiev",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 Europe/Kiev' FROM raw.orders"
+ },
+ {
+  "id": "z656_kyiv_lit",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 Europe/Kyiv",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 Europe/Kyiv'"
+ },
+ {
+  "id": "z657_kyiv_cast",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 Europe/Kyiv",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 Europe/Kyiv' AS TIMESTAMP)"
+ },
+ {
+  "id": "z658_kyiv_safe",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 Europe/Kyiv",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 Europe/Kyiv' AS TIMESTAMP)"
+ },
+ {
+  "id": "z659_kyiv_nest",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 Europe/Kyiv",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 Europe/Kyiv' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z660_kyiv_cmp",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 Europe/Kyiv",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 Europe/Kyiv' FROM raw.orders"
+ },
+ {
+  "id": "z661_buenos_aires_lit",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 America/Buenos_Aires",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 America/Buenos_Aires'"
+ },
+ {
+  "id": "z662_buenos_aires_cast",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 America/Buenos_Aires",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 America/Buenos_Aires' AS TIMESTAMP)"
+ },
+ {
+  "id": "z663_buenos_aires_safe",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 America/Buenos_Aires",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 America/Buenos_Aires' AS TIMESTAMP)"
+ },
+ {
+  "id": "z664_buenos_aires_nest",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 America/Buenos_Aires",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 America/Buenos_Aires' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z665_buenos_aires_cmp",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 America/Buenos_Aires",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 America/Buenos_Aires' FROM raw.orders"
+ },
+ {
+  "id": "z666_rangoon_lit",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Rangoon",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 Asia/Rangoon'"
+ },
+ {
+  "id": "z667_rangoon_cast",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Rangoon",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 Asia/Rangoon' AS TIMESTAMP)"
+ },
+ {
+  "id": "z668_rangoon_safe",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Rangoon",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 Asia/Rangoon' AS TIMESTAMP)"
+ },
+ {
+  "id": "z669_rangoon_nest",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Rangoon",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 Asia/Rangoon' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z670_rangoon_cmp",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 Asia/Rangoon",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 Asia/Rangoon' FROM raw.orders"
+ },
+ {
+  "id": "z671_gb_lit",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 GB",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 GB'"
+ },
+ {
+  "id": "z672_gb_cast",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 GB",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 GB' AS TIMESTAMP)"
+ },
+ {
+  "id": "z673_gb_safe",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 GB",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 GB' AS TIMESTAMP)"
+ },
+ {
+  "id": "z674_gb_nest",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 GB",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 GB' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z675_gb_cmp",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 GB",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 GB' FROM raw.orders"
+ },
+ {
+  "id": "z676_prc_lit",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 PRC",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00 PRC'"
+ },
+ {
+  "id": "z677_prc_cast",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 PRC",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00 PRC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z678_prc_safe",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 PRC",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00 PRC' AS TIMESTAMP)"
+ },
+ {
+  "id": "z679_prc_nest",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 PRC",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00 PRC' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z680_prc_cmp",
+  "category": "link",
+  "moment": "2026-01-01 00:00:00 PRC",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00 PRC' FROM raw.orders"
+ },
+ {
+  "id": "z681_godthab_lit",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Godthab",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 America/Godthab'"
+ },
+ {
+  "id": "z682_godthab_cast",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Godthab",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 America/Godthab' AS TIMESTAMP)"
+ },
+ {
+  "id": "z683_godthab_safe",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Godthab",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 America/Godthab' AS TIMESTAMP)"
+ },
+ {
+  "id": "z684_godthab_nest",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Godthab",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 America/Godthab' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z685_godthab_cmp",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Godthab",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 America/Godthab' FROM raw.orders"
+ },
+ {
+  "id": "z686_nuuk_lit",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Nuuk",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 America/Nuuk'"
+ },
+ {
+  "id": "z687_nuuk_cast",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Nuuk",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 America/Nuuk' AS TIMESTAMP)"
+ },
+ {
+  "id": "z688_nuuk_safe",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Nuuk",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 America/Nuuk' AS TIMESTAMP)"
+ },
+ {
+  "id": "z689_nuuk_nest",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Nuuk",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 America/Nuuk' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z690_nuuk_cmp",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Nuuk",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 America/Nuuk' FROM raw.orders"
+ },
+ {
+  "id": "z691_ciudad_juarez_lit",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Ciudad_Juarez",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 America/Ciudad_Juarez'"
+ },
+ {
+  "id": "z692_ciudad_juarez_cast",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Ciudad_Juarez",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 America/Ciudad_Juarez' AS TIMESTAMP)"
+ },
+ {
+  "id": "z693_ciudad_juarez_safe",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Ciudad_Juarez",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 America/Ciudad_Juarez' AS TIMESTAMP)"
+ },
+ {
+  "id": "z694_ciudad_juarez_nest",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Ciudad_Juarez",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 America/Ciudad_Juarez' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z695_ciudad_juarez_cmp",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Ciudad_Juarez",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 America/Ciudad_Juarez' FROM raw.orders"
+ },
+ {
+  "id": "z696_coyhaique_lit",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Coyhaique",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-07-01 00:00:00 America/Coyhaique'"
+ },
+ {
+  "id": "z697_coyhaique_cast",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Coyhaique",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-07-01 00:00:00 America/Coyhaique' AS TIMESTAMP)"
+ },
+ {
+  "id": "z698_coyhaique_safe",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Coyhaique",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-07-01 00:00:00 America/Coyhaique' AS TIMESTAMP)"
+ },
+ {
+  "id": "z699_coyhaique_nest",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Coyhaique",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-07-01 00:00:00 America/Coyhaique' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z700_coyhaique_cmp",
+  "category": "link",
+  "moment": "2026-07-01 00:00:00 America/Coyhaique",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-07-01 00:00:00 America/Coyhaique' FROM raw.orders"
+ },
+ {
+  "id": "z701_default_plain_lit",
+  "category": "default",
+  "moment": "2026-01-01 00:00:00",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01 00:00:00'"
+ },
+ {
+  "id": "z702_default_plain_cast",
+  "category": "default",
+  "moment": "2026-01-01 00:00:00",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01 00:00:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z703_default_plain_safe",
+  "category": "default",
+  "moment": "2026-01-01 00:00:00",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01 00:00:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z704_default_plain_nest",
+  "category": "default",
+  "moment": "2026-01-01 00:00:00",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01 00:00:00' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z705_default_plain_cmp",
+  "category": "default",
+  "moment": "2026-01-01 00:00:00",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01 00:00:00' FROM raw.orders"
+ },
+ {
+  "id": "z706_default_ny_gap_time_lit",
+  "category": "default",
+  "moment": "2026-03-08 02:30:00",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-03-08 02:30:00'"
+ },
+ {
+  "id": "z707_default_ny_gap_time_cast",
+  "category": "default",
+  "moment": "2026-03-08 02:30:00",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-03-08 02:30:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z708_default_ny_gap_time_safe",
+  "category": "default",
+  "moment": "2026-03-08 02:30:00",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-03-08 02:30:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z709_default_ny_gap_time_nest",
+  "category": "default",
+  "moment": "2026-03-08 02:30:00",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-03-08 02:30:00' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z710_default_ny_gap_time_cmp",
+  "category": "default",
+  "moment": "2026-03-08 02:30:00",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-03-08 02:30:00' FROM raw.orders"
+ },
+ {
+  "id": "z711_default_tokyo_1948_gap_time_lit",
+  "category": "default",
+  "moment": "1948-05-02 00:30:00",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '1948-05-02 00:30:00'"
+ },
+ {
+  "id": "z712_default_tokyo_1948_gap_time_cast",
+  "category": "default",
+  "moment": "1948-05-02 00:30:00",
+  "shape": "cast",
+  "sql": "SELECT CAST('1948-05-02 00:30:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z713_default_tokyo_1948_gap_time_safe",
+  "category": "default",
+  "moment": "1948-05-02 00:30:00",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('1948-05-02 00:30:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z714_default_tokyo_1948_gap_time_nest",
+  "category": "default",
+  "moment": "1948-05-02 00:30:00",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('1948-05-02 00:30:00' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z715_default_tokyo_1948_gap_time_cmp",
+  "category": "default",
+  "moment": "1948-05-02 00:30:00",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '1948-05-02 00:30:00' FROM raw.orders"
+ },
+ {
+  "id": "z716_default_min_lit",
+  "category": "default",
+  "moment": "0001-01-01 00:00:00",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '0001-01-01 00:00:00'"
+ },
+ {
+  "id": "z717_default_min_cast",
+  "category": "default",
+  "moment": "0001-01-01 00:00:00",
+  "shape": "cast",
+  "sql": "SELECT CAST('0001-01-01 00:00:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z718_default_min_safe",
+  "category": "default",
+  "moment": "0001-01-01 00:00:00",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('0001-01-01 00:00:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z719_default_min_nest",
+  "category": "default",
+  "moment": "0001-01-01 00:00:00",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('0001-01-01 00:00:00' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z720_default_min_cmp",
+  "category": "default",
+  "moment": "0001-01-01 00:00:00",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '0001-01-01 00:00:00' FROM raw.orders"
+ },
+ {
+  "id": "z721_default_max_lit",
+  "category": "default",
+  "moment": "9999-12-31 23:59:59.999999",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '9999-12-31 23:59:59.999999'"
+ },
+ {
+  "id": "z722_default_max_cast",
+  "category": "default",
+  "moment": "9999-12-31 23:59:59.999999",
+  "shape": "cast",
+  "sql": "SELECT CAST('9999-12-31 23:59:59.999999' AS TIMESTAMP)"
+ },
+ {
+  "id": "z723_default_max_safe",
+  "category": "default",
+  "moment": "9999-12-31 23:59:59.999999",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('9999-12-31 23:59:59.999999' AS TIMESTAMP)"
+ },
+ {
+  "id": "z724_default_max_nest",
+  "category": "default",
+  "moment": "9999-12-31 23:59:59.999999",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('9999-12-31 23:59:59.999999' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z725_default_max_cmp",
+  "category": "default",
+  "moment": "9999-12-31 23:59:59.999999",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '9999-12-31 23:59:59.999999' FROM raw.orders"
+ },
+ {
+  "id": "z726_default_date_only_lit",
+  "category": "default",
+  "moment": "2026-01-01",
+  "shape": "lit",
+  "sql": "SELECT TIMESTAMP '2026-01-01'"
+ },
+ {
+  "id": "z727_default_date_only_cast",
+  "category": "default",
+  "moment": "2026-01-01",
+  "shape": "cast",
+  "sql": "SELECT CAST('2026-01-01' AS TIMESTAMP)"
+ },
+ {
+  "id": "z728_default_date_only_safe",
+  "category": "default",
+  "moment": "2026-01-01",
+  "shape": "safe",
+  "sql": "SELECT SAFE_CAST('2026-01-01' AS TIMESTAMP)"
+ },
+ {
+  "id": "z729_default_date_only_nest",
+  "category": "default",
+  "moment": "2026-01-01",
+  "shape": "nest",
+  "sql": "SELECT CAST(SAFE_CAST('2026-01-01' AS TIMESTAMP) AS STRING)"
+ },
+ {
+  "id": "z730_default_date_only_cmp",
+  "category": "default",
+  "moment": "2026-01-01",
+  "shape": "cmp",
+  "sql": "SELECT ordered_at < '2026-01-01' FROM raw.orders"
+ },
+ {
+  "id": "z731_x_date_to_ts",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT CAST(DATE '2026-03-08' AS TIMESTAMP)"
+ },
+ {
+  "id": "z732_x_datetime_to_ts_gap",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT CAST(DATETIME '2026-03-08 02:30:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z733_x_datetime_to_ts_1948",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT CAST(DATETIME '1948-05-02 00:30:00' AS TIMESTAMP)"
+ },
+ {
+  "id": "z734_x_ts_to_string",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT CAST(TIMESTAMP '2026-01-01 00:00:00+00' AS STRING)"
+ },
+ {
+  "id": "z735_x_ts_to_string_1948",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT CAST(TIMESTAMP '1948-06-30 15:00:00+00' AS STRING)"
+ },
+ {
+  "id": "z736_x_ts_to_date",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT CAST(TIMESTAMP '2026-01-01 20:00:00+00' AS DATE)"
+ },
+ {
+  "id": "z737_x_ts_to_datetime",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT CAST(TIMESTAMP '2026-01-01 20:00:00+00' AS DATETIME)"
+ },
+ {
+  "id": "z738_x_ts_to_time",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT CAST(TIMESTAMP '2026-01-01 20:00:00+00' AS TIME)"
+ },
+ {
+  "id": "z739_x_string_to_date_via_ts",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT CAST(CAST('2026-01-01 00:30:00 America/New_York' AS TIMESTAMP) AS DATE)"
+ },
+ {
+  "id": "z740_x_range_ts",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT RANGE<TIMESTAMP> '[2026-01-01 00:00:00 Asia/Tokyo, 2026-03-08 02:30:00 America/New_York)'"
+ },
+ {
+  "id": "z741_x_range_ts_no_zone",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT RANGE<TIMESTAMP> '[2026-01-01 00:00:00, 2026-01-02 00:00:00)'"
+ },
+ {
+  "id": "z742_x_array_safe",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT [SAFE_CAST('2026-11-01 01:30:00 America/New_York' AS TIMESTAMP), SAFE_CAST('2026-01-01 00:00:00 Asia/Tokio' AS TIMESTAMP)]"
+ },
+ {
+  "id": "z743_x_insert_values",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "INSERT INTO raw.orders (order_id, customer_id, ordered_at) VALUES (1, 2, '2011-12-30 12:00:00 Pacific/Apia')"
+ },
+ {
+  "id": "z744_x_where_between",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT order_id FROM raw.orders WHERE ordered_at BETWEEN '2026-03-08 02:30:00 America/New_York' AND '2026-11-01 01:30:00 America/New_York'"
+ },
+ {
+  "id": "z745_x_in_list",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT order_id FROM raw.orders WHERE ordered_at IN ('2026-01-01 00:00:00 Asia/Calcutta', '2026-01-01 00:00:00 Europe/Kiev')"
+ },
+ {
+  "id": "z746_x_coalesce_safe",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT COALESCE(SAFE_CAST('1951-09-08 00:30:00 Asia/Tokyo' AS TIMESTAMP), ordered_at) FROM raw.orders"
+ },
+ {
+  "id": "z747_x_function_zone_arg",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT TIMESTAMP('2026-01-01 00:00:00', 'Asia/Tokyo'), STRING(TIMESTAMP '2026-01-01 00:00:00+00', 'Asia/Tokio')"
+ },
+ {
+  "id": "z748_x_at_time_zone",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT CAST(ordered_at AS STRING AT TIME ZONE 'Asia/Tokio') FROM raw.orders"
+ },
+ {
+  "id": "z749_x_current_timestamp",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT CURRENT_TIMESTAMP(), CURRENT_DATE(), CURRENT_DATE('Asia/Tokyo')"
+ },
+ {
+  "id": "z750_x_extract_zone",
+  "category": "default",
+  "moment": null,
+  "shape": "extra",
+  "sql": "SELECT EXTRACT(HOUR FROM TIMESTAMP '2026-01-01 00:00:00+00' AT TIME ZONE 'Asia/Tokyo')"
+ }
+]

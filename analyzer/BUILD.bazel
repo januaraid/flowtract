@@ -1,0 +1,128 @@
+load("@emsdk//emscripten_toolchain:wasm_rules.bzl", "wasm_cc_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load(":descriptor.bzl", "transitive_descriptor_set")
+
+exports_files(glob(["patches/*.patch"]) + ["host_toolchain.MODULE.bazel"])
+
+# What the module reports about its own build (bridge.cc, Identity()). Nothing is written by hand: the pins are
+# read from MODULE.bazel, the hashes are computed from the files.
+#   FT_PATCHES_SHA256         sha256 over the `sha256sum` lines (hash, two blanks, name) of the patches in the
+#                             order of the list below (byte order of the names)
+#   FT_BRIDGE_SOURCES_SHA256  the same over the sources of this directory that are compiled into the module
+genrule(
+    name = "build_identity",
+    srcs = [
+        "MODULE.bazel",
+        ":patch_files",
+        ":bridge_sources",
+    ],
+    outs = ["ft_build_identity.h"],
+    cmd = """
+        set -eu
+        pin() { sed -n "s/^$$1 = \\"\\(.*\\)\\"$$/\\1/p" $(location MODULE.bazel); }
+        listing() { for f in "$$@"; do printf '%s  %s\\n' "$$(sha256sum < "$$f" | cut -d' ' -f1)" "$$(basename "$$f")"; done | LC_ALL=C sort -k2; }
+        {
+          for n in GOOGLESQL_TAG GOOGLESQL_COMMIT TZ_VERSION TZDATA_SHA256 TZCODE_SHA256 EMSDK_VERSION; do
+            v="$$(pin $$n)"; [ -n "$$v" ] || { echo "pin $$n not found in MODULE.bazel" >&2; exit 1; }
+            printf '#define FT_%s "%s"\\n' "$$n" "$$v"
+          done
+          printf '#define FT_PATCHES_SHA256 "%s"\\n' "$$(listing $(locations :patch_files) | sha256sum | cut -d' ' -f1)"
+          printf '#define FT_BRIDGE_SOURCES_SHA256 "%s"\\n' "$$(listing $(locations :bridge_sources) | sha256sum | cut -d' ' -f1)"
+        } > $@
+    """,
+)
+
+filegroup(
+    name = "patch_files",
+    srcs = [
+        "patches/abseil_no_host_time_zone.patch",
+        "patches/icu_disable_tools.patch",
+        "patches/internal_utils_int64_shift.patch",
+    ],
+)
+
+filegroup(
+    name = "bridge_sources",
+    srcs = [
+        "bridge/bridge.cc",
+        "bridge/host_stubs.c",
+        "bridge/tz_embedded.cc",
+        "bridge/tz_embedded.h",
+        "//tz:embed_tz.cc",
+    ],
+)
+
+cc_library(
+    name = "build_identity_header",
+    hdrs = [":build_identity"],
+)
+
+cc_library(
+    name = "tz_embedded",
+    srcs = [
+        "bridge/tz_embedded.cc",
+        "//tz:tz_embedded_data",
+    ],
+    hdrs = ["bridge/tz_embedded.h"],
+    deps = [
+        "@com_google_absl//absl/base:config",
+        "@com_google_absl//absl/time",
+        "@com_google_absl//absl/time/internal/cctz:time_zone",
+    ],
+    alwayslink = True,
+)
+
+cc_binary(
+    name = "flowtract_analyzer",
+    srcs = [
+        "bridge/bridge.cc",
+        "bridge/host_stubs.c",
+    ],
+    linkopts = [
+        "-sEXPORTED_FUNCTIONS=_ft_abi_version,_ft_identity,_ft_analyze,_ft_extract_table_names,_ft_diagnostics,_malloc,_free",
+        # One self-contained module without JavaScript glue
+        "-sSTANDALONE_WASM=1",
+        "-sWASM_BIGINT=1",
+        # A library without main(): the C++ constructors run on the first call (bridge.cc, EnsureInitialized)
+        "-Wl,--no-entry",
+        "-sALLOW_MEMORY_GROWTH=1",
+        "-sINITIAL_MEMORY=64MB",
+        "-sMAXIMUM_MEMORY=2GB",
+        # The shadow stack in linear memory (C++ objects whose address is taken); the parser recurses deeply
+        "-sSTACK_SIZE=16MB",
+        "-sASSERTIONS=0",
+        "-sUSE_PTHREADS=0",
+        "-sNO_FILESYSTEM=1",
+    ],
+    deps = [
+        ":build_identity_header",
+        ":tz_embedded",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+        "@com_google_protobuf//:protobuf",
+        "@googlesql//googlesql/local_service:local_service_cc_proto",
+        "@googlesql//googlesql/public:analyzer",
+        "@googlesql//googlesql/public:analyzer_options",
+        "@googlesql//googlesql/public:analyzer_output",
+        "@googlesql//googlesql/public:simple_catalog",
+        "@googlesql//googlesql/public:type",
+        "@googlesql//googlesql/resolved_ast",
+        "@googlesql//googlesql/resolved_ast:serialization_cc_proto",
+    ],
+)
+
+# The descriptors of every message of the requests and answers (local_service.proto and all it imports, the
+# generated resolved_ast.proto included), from the same sources the module is compiled from. Shipped next to the
+# module: a consumer decodes the answers with it.
+transitive_descriptor_set(
+    name = "descriptor_set",
+    out = "flowtract_analyzer.desc",
+    deps = ["@googlesql//googlesql/local_service:local_service_proto"],
+)
+
+# Builds :flowtract_analyzer with the Emscripten toolchain; the module is flowtract_analyzer_wasm/flowtract_analyzer.wasm
+wasm_cc_binary(
+    name = "flowtract_analyzer_wasm",
+    cc_target = ":flowtract_analyzer",
+)

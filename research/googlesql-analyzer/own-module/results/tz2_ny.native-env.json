@@ -1,0 +1,84 @@
+{
+ "label": "tz2_ny: native (pinned tzdata), TZ=UTC vs TZ=America/New_York",
+ "requests": 750,
+ "identical": 740,
+ "different": 10,
+ "tally": {
+  "DIFFERENT accepted": 8,
+  "DIFFERENT rejected / accepted": 2,
+  "identical accepted": 679,
+  "identical rejected": 61
+ },
+ "differences": [
+  {
+   "case": "z286_no_localtime_lit",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z287_no_localtime_cast",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z288_no_localtime_safe",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(146 bytes)",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z289_no_localtime_nest",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(161 bytes)",
+   "b_text": "(161 bytes)"
+  },
+  {
+   "case": "z290_no_localtime_cmp",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(542 bytes)",
+   "b_text": "(542 bytes)"
+  },
+  {
+   "case": "z326_no_libc_localtime_lit",
+   "a": "rejected",
+   "b": "accepted",
+   "a_text": "Invalid TIMESTAMP literal [at 1:8]",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z327_no_libc_localtime_cast",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(191 bytes)",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z328_no_libc_localtime_safe",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(137 bytes)",
+   "b_text": "(146 bytes)"
+  },
+  {
+   "case": "z329_no_libc_localtime_nest",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(137 bytes)",
+   "b_text": "(161 bytes)"
+  },
+  {
+   "case": "z330_no_libc_localtime_cmp",
+   "a": "rejected",
+   "b": "accepted",
+   "a_text": "Could not cast literal \"2026-01-01 00:00:00 libc:localtime\" to type TIMESTAMP [at 1:21]",
+   "b_text": "(542 bytes)"
+  }
+ ]
+}

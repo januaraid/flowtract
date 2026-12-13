@@ -1,0 +1,11 @@
+{
+ "label": "tz2_tokyo: module under Node vs module under wasmtime",
+ "requests": 750,
+ "identical": 750,
+ "different": 0,
+ "tally": {
+  "identical accepted": 677,
+  "identical rejected": 73
+ },
+ "differences": []
+}

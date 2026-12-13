@@ -1,0 +1,61 @@
+corpus node: requests=239 accepted=148 rejected=91 invalid_request=0 analyzer_failure=0 run_ms=866 memory_mb=64 diagnostics_bytes=0
+corpus wasmtime: requests=239 accepted=148 rejected=91 invalid_request=0 analyzer_failure=0 traps=0 load_ms=3902 first_call_ms=6 run_ms=773 memory_mb=64 stack_kib=8192 precompiled=false max_fuel_per_call=0
+corpus: module under Node vs module under wasmtime: requests=239 identical=239 different=0 {"identical accepted": 148, "identical rejected": 91}
+corpus: native (pinned tzdata) vs module: requests=239 identical=239 different=0 {"identical accepted": 148, "identical rejected": 91}
+corpus: native (host tzdata) vs native (pinned tzdata): requests=239 identical=239 different=0 {"identical accepted": 148, "identical rejected": 91}
+corpus: native (pinned tzdata), TZ=UTC vs TZ=America/New_York: requests=239 identical=239 different=0 {"identical accepted": 148, "identical rejected": 91}
+probes node: requests=148 accepted=109 rejected=39 invalid_request=0 analyzer_failure=0 run_ms=1006 memory_mb=64 diagnostics_bytes=0
+probes wasmtime: requests=148 accepted=109 rejected=39 invalid_request=0 analyzer_failure=0 traps=0 load_ms=2293 first_call_ms=6 run_ms=719 memory_mb=64 stack_kib=8192 precompiled=false max_fuel_per_call=0
+probes: module under Node vs module under wasmtime: requests=148 identical=148 different=0 {"identical accepted": 109, "identical rejected": 39}
+probes: native (pinned tzdata) vs module: requests=148 identical=148 different=0 {"identical accepted": 109, "identical rejected": 39}
+probes: native (host tzdata) vs native (pinned tzdata): requests=148 identical=148 different=0 {"identical accepted": 109, "identical rejected": 39}
+probes: native (pinned tzdata), TZ=UTC vs TZ=America/New_York: requests=148 identical=148 different=0 {"identical accepted": 109, "identical rejected": 39}
+tz_utc node: requests=57 accepted=57 rejected=0 invalid_request=0 analyzer_failure=0 run_ms=267 memory_mb=64 diagnostics_bytes=0
+tz_utc wasmtime: requests=57 accepted=57 rejected=0 invalid_request=0 analyzer_failure=0 traps=0 load_ms=3256 first_call_ms=7 run_ms=313 memory_mb=64 stack_kib=8192 precompiled=false max_fuel_per_call=0
+tz_utc: module under Node vs module under wasmtime: requests=57 identical=57 different=0 {"identical accepted": 57}
+tz_utc: native (pinned tzdata) vs module: requests=57 identical=57 different=0 {"identical accepted": 57}
+tz_utc: native (host tzdata) vs native (pinned tzdata): requests=57 identical=57 different=0 {"identical accepted": 57}
+tz_utc: native (pinned tzdata), TZ=UTC vs TZ=America/New_York: requests=57 identical=57 different=0 {"identical accepted": 57}
+tz_tokyo node: requests=57 accepted=57 rejected=0 invalid_request=0 analyzer_failure=0 run_ms=259 memory_mb=64 diagnostics_bytes=0
+tz_tokyo wasmtime: requests=57 accepted=57 rejected=0 invalid_request=0 analyzer_failure=0 traps=0 load_ms=2542 first_call_ms=6 run_ms=345 memory_mb=64 stack_kib=8192 precompiled=false max_fuel_per_call=0
+tz_tokyo: module under Node vs module under wasmtime: requests=57 identical=57 different=0 {"identical accepted": 57}
+tz_tokyo: native (pinned tzdata) vs module: requests=57 identical=57 different=0 {"identical accepted": 57}
+tz_tokyo: native (host tzdata) vs native (pinned tzdata): requests=57 identical=57 different=0 {"identical accepted": 57}
+tz_tokyo: native (pinned tzdata), TZ=UTC vs TZ=America/New_York: requests=57 identical=57 different=0 {"identical accepted": 57}
+tz_la node: requests=57 accepted=57 rejected=0 invalid_request=0 analyzer_failure=0 run_ms=259 memory_mb=64 diagnostics_bytes=0
+tz_la wasmtime: requests=57 accepted=57 rejected=0 invalid_request=0 analyzer_failure=0 traps=0 load_ms=2306 first_call_ms=6 run_ms=276 memory_mb=64 stack_kib=8192 precompiled=false max_fuel_per_call=0
+tz_la: module under Node vs module under wasmtime: requests=57 identical=57 different=0 {"identical accepted": 57}
+tz_la: native (pinned tzdata) vs module: requests=57 identical=57 different=0 {"identical accepted": 57}
+tz_la: native (host tzdata) vs native (pinned tzdata): requests=57 identical=57 different=0 {"identical accepted": 57}
+tz_la: native (pinned tzdata), TZ=UTC vs TZ=America/New_York: requests=57 identical=57 different=0 {"identical accepted": 57}
+tz2_utc node: requests=750 accepted=679 rejected=71 invalid_request=0 analyzer_failure=0 run_ms=1882 memory_mb=64 diagnostics_bytes=0
+tz2_utc wasmtime: requests=750 accepted=679 rejected=71 invalid_request=0 analyzer_failure=0 traps=0 load_ms=2007 first_call_ms=4 run_ms=1927 memory_mb=64 stack_kib=8192 precompiled=false max_fuel_per_call=0
+tz2_utc: module under Node vs module under wasmtime: requests=750 identical=750 different=0 {"identical accepted": 679, "identical rejected": 71}
+tz2_utc: native (pinned tzdata) vs module: requests=750 identical=725 different=25 {"DIFFERENT accepted": 15, "DIFFERENT accepted / rejected": 10, "identical accepted": 664, "identical rejected": 61}
+tz2_utc: native (host tzdata) vs native (pinned tzdata): requests=750 identical=730 different=20 {"DIFFERENT accepted": 16, "DIFFERENT accepted / rejected": 4, "identical accepted": 673, "identical rejected": 57}
+tz2_utc: native (pinned tzdata), TZ=UTC vs TZ=America/New_York: requests=750 identical=740 different=10 {"DIFFERENT accepted": 8, "DIFFERENT rejected / accepted": 2, "identical accepted": 681, "identical rejected": 59}
+tz2_tokyo node: requests=750 accepted=677 rejected=73 invalid_request=0 analyzer_failure=0 run_ms=1860 memory_mb=64 diagnostics_bytes=0
+tz2_tokyo wasmtime: requests=750 accepted=677 rejected=73 invalid_request=0 analyzer_failure=0 traps=0 load_ms=2008 first_call_ms=4 run_ms=1855 memory_mb=64 stack_kib=8192 precompiled=false max_fuel_per_call=0
+tz2_tokyo: module under Node vs module under wasmtime: requests=750 identical=750 different=0 {"identical accepted": 677, "identical rejected": 73}
+tz2_tokyo: native (pinned tzdata) vs module: requests=750 identical=725 different=25 {"DIFFERENT accepted": 15, "DIFFERENT accepted / rejected": 10, "identical accepted": 662, "identical rejected": 63}
+tz2_tokyo: native (host tzdata) vs native (pinned tzdata): requests=750 identical=730 different=20 {"DIFFERENT accepted": 16, "DIFFERENT accepted / rejected": 4, "identical accepted": 671, "identical rejected": 59}
+tz2_tokyo: native (pinned tzdata), TZ=UTC vs TZ=America/New_York: requests=750 identical=740 different=10 {"DIFFERENT accepted": 8, "DIFFERENT rejected / accepted": 2, "identical accepted": 679, "identical rejected": 61}
+tz2_ny node: requests=750 accepted=677 rejected=73 invalid_request=0 analyzer_failure=0 run_ms=1868 memory_mb=64 diagnostics_bytes=0
+tz2_ny wasmtime: requests=750 accepted=677 rejected=73 invalid_request=0 analyzer_failure=0 traps=0 load_ms=2014 first_call_ms=4 run_ms=1889 memory_mb=64 stack_kib=8192 precompiled=false max_fuel_per_call=0
+tz2_ny: module under Node vs module under wasmtime: requests=750 identical=750 different=0 {"identical accepted": 677, "identical rejected": 73}
+tz2_ny: native (pinned tzdata) vs module: requests=750 identical=725 different=25 {"DIFFERENT accepted": 15, "DIFFERENT accepted / rejected": 10, "identical accepted": 662, "identical rejected": 63}
+tz2_ny: native (host tzdata) vs native (pinned tzdata): requests=750 identical=730 different=20 {"DIFFERENT accepted": 16, "DIFFERENT accepted / rejected": 4, "identical accepted": 671, "identical rejected": 59}
+tz2_ny: native (pinned tzdata), TZ=UTC vs TZ=America/New_York: requests=750 identical=740 different=10 {"DIFFERENT accepted": 8, "DIFFERENT rejected / accepted": 2, "identical accepted": 679, "identical rejected": 61}
+icu node: requests=51 accepted=31 rejected=20 invalid_request=0 analyzer_failure=0 run_ms=232 memory_mb=64 diagnostics_bytes=0
+icu wasmtime: requests=51 accepted=31 rejected=20 invalid_request=0 analyzer_failure=0 traps=0 load_ms=2015 first_call_ms=4 run_ms=130 memory_mb=64 stack_kib=8192 precompiled=false max_fuel_per_call=0
+icu: module under Node vs module under wasmtime: requests=51 identical=51 different=0 {"identical accepted": 31, "identical rejected": 20}
+icu: native (pinned tzdata) vs module: requests=51 identical=51 different=0 {"identical accepted": 31, "identical rejected": 20}
+icu: native (host tzdata) vs native (pinned tzdata): requests=51 identical=51 different=0 {"identical accepted": 31, "identical rejected": 20}
+icu: native (pinned tzdata), TZ=UTC vs TZ=America/New_York: requests=51 identical=51 different=0 {"identical accepted": 31, "identical rejected": 20}
+selftest node: requests=56 accepted=32 rejected=16 invalid_request=8 analyzer_failure=0 run_ms=248 memory_mb=64 diagnostics_bytes=0
+selftest wasmtime: requests=56 accepted=32 rejected=16 invalid_request=8 analyzer_failure=0 traps=0 load_ms=2087 first_call_ms=4 run_ms=220 memory_mb=64 stack_kib=8192 precompiled=false max_fuel_per_call=0
+selftest: module under Node vs module under wasmtime: requests=56 identical=56 different=0 {"identical accepted": 32, "identical invalid_request": 8, "identical rejected": 16}
+selftest: native (pinned tzdata) vs module: requests=56 identical=49 different=7 {"DIFFERENT accepted": 2, "DIFFERENT accepted / invalid_request": 1, "DIFFERENT accepted / rejected": 4, "identical accepted": 30, "identical invalid_request": 7, "identical rejected": 12}
+selftest: native (host tzdata) vs native (pinned tzdata): requests=56 identical=50 different=6 {"DIFFERENT accepted": 4, "DIFFERENT accepted / rejected": 1, "DIFFERENT rejected": 1, "identical accepted": 33, "identical invalid_request": 7, "identical rejected": 10}
+selftest: native (pinned tzdata), TZ=UTC vs TZ=America/New_York: requests=56 identical=51 different=5 {"DIFFERENT accepted": 4, "DIFFERENT rejected / accepted": 1, "identical accepted": 33, "identical invalid_request": 7, "identical rejected": 11}
+table names: node = wasmtime = native (7 requests)

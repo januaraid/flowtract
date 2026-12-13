@@ -1,0 +1,65 @@
+{
+ "label": "selftest: native (pinned tzdata) vs module",
+ "requests": 56,
+ "identical": 49,
+ "different": 7,
+ "tally": {
+  "DIFFERENT accepted": 2,
+  "DIFFERENT accepted / invalid_request": 1,
+  "DIFFERENT accepted / rejected": 4,
+  "identical accepted": 30,
+  "identical invalid_request": 7,
+  "identical rejected": 12
+ },
+ "differences": [
+  {
+   "case": "t11_host_names_absent",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(369 bytes)",
+   "b_text": "(351 bytes)"
+  },
+  {
+   "case": "z90_name_localtime",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z91_name_absolute_path",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z93_name_libc_utc",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z94_name_file_prefix",
+   "a": "accepted",
+   "b": "rejected",
+   "a_text": "(146 bytes)",
+   "b_text": "Invalid TIMESTAMP literal [at 1:8]"
+  },
+  {
+   "case": "z98_safe_cast_localtime_is_null",
+   "a": "accepted",
+   "b": "accepted",
+   "a_text": "(369 bytes)",
+   "b_text": "(351 bytes)"
+  },
+  {
+   "case": "z99_default_zone_localtime",
+   "a": "accepted",
+   "b": "invalid_request",
+   "a_text": "(146 bytes)",
+   "b_text": "options: Invalid time zone: localtime"
+  }
+ ]
+}
