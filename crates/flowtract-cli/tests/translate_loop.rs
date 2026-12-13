@@ -415,8 +415,8 @@ fn checks() {
         failed(hungry, "exit 9");
         println!("ok: on this system no memory limit is applied to started programs (the program took twice the limit and ended on its own)");
     }
-    assert!(flowtract_cli::TRANSLATE_BOUNDARY.contains("there is no memory limit on any other system (macOS among them)"));
-    assert!(flowtract_cli::TRANSLATE_BOUNDARY.contains("on Linux and macOS it may be left running"));
+    assert!(flowtract_cli::LIMITS_BOUNDARY.contains("there is no memory limit on any other system (macOS among them)"));
+    assert!(flowtract_cli::LIMITS_BOUNDARY.contains("on Linux and macOS it may be left running"));
     let missing = Tools { translator: work.join("no-such-translator"), ..case.tools.clone() };
     std::env::set_var("FT_MOCK", "ok");
     failed(translate(&case.args(&[]), &missing), "could not be started");

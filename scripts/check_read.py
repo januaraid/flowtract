@@ -408,8 +408,9 @@ def check_usage(r, real, tmp):
         ("a path that does not exist", 3, ["--framework", "dataform", *AXES, "--compiled", Path(tmp) / "no-such-file.json"]),
         ("another dialect", 4, ["--framework", "dataform", "--dialect", "postgresql", "--engine", "bigquery", *df]),
         ("another engine", 4, ["--framework", "dbt", "--dialect", "googlesql", "--engine", "snowflake", *pair]),
-        ("--time-limit (not enforced by this version: refused)", 3, ["--framework", "dataform", *AXES, *df, "--time-limit", "60"]),
-        ("--memory-limit (not enforced by this version: refused)", 3, ["--framework", "dataform", *AXES, *df, "--memory-limit", "1024"]),
+        ("--time-limit (accepted; the run ends long before the limit)", 0, ["--framework", "dataform", *AXES, *df, "--time-limit", "60"]),
+        ("--memory-limit (accepted; the run stays far below the limit)", 0, ["--framework", "dataform", *AXES, *df, "--memory-limit", "1024"]),
+        ("--time-limit 0 (not a limit: the reader's judgement)", 2, ["--framework", "dataform", *AXES, *df, "--time-limit", "0"]),
     ]
     for label, expected, args in runs:
         code, _, _ = r.run(*args)

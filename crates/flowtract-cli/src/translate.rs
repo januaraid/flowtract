@@ -60,9 +60,10 @@
 //! * time — one deadline for the whole run, counted from the start of this code. A started program
 //!   (`flowtract-model`, `flowtract-translate`) is killed at the deadline (`bounded::run`). Everything else
 //!   (reading the files, compiling and calling the analyzer module, building the documents) runs on a worker
-//!   thread; at the deadline the run ends with the stated end and the process exits, which ends the worker,
-//!   whatever it is doing. A call of the analyzer is in addition bounded by its fuel. The output file is
-//!   written under a lock, and that it was written is recorded under the same lock: a run stopped by the
+//!   thread (`bounded::within`, the mechanism every bounded operation uses); at the deadline the run ends
+//!   with the stated end and the process exits, which ends the worker, whatever it is doing. A call of the
+//!   analyzer is in addition bounded by its fuel. The output file is written under a lock
+//!   (`bounded::write_once`), and that it was written is recorded under the same lock: a run stopped by the
 //!   deadline writes nothing afterwards, and a run whose file was already written completely when the
 //!   deadline came ends with the end the translator decided, not with "no file was written". Not covered:
 //!   the first call of the translator (step 1), and the printing of the end itself;
@@ -96,19 +97,18 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use flowtract_analyzer::{Bundle, Limits, Reply};
 use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
-use crate::bounded::{self, Bounds, Ended, Stopped};
-use crate::read::{input_document, options_of};
-use crate::{project, shown, Outcome};
+use crate::bounded::{self, Bounds, Ended, Gate, Stopped};
+use crate::read::{exchange, input_document, options_of};
+use crate::{as_typed, project, shown, Outcome};
 
 /// What `translate` does and what it does not restrict, as stated in the usage text.
-pub const TRANSLATE_BOUNDARY: &str = "translate: reads the compiled artifacts named as read does, asks the model generator flowtract-model for the schemas the project declares (it loads the compiled Lean modules of the project: the trust boundary of docs applies), runs the analyzer module built into this program (WebAssembly without imports: it reaches no file, clock or network) on the requests the translator flowtract-translate states, and prints what the translator decides; both executables are expected beside this one. It runs no compiler, connects to nothing, sends no SQL anywhere and writes only one file into the directory --out names (an existing file only with --overwrite yes, never into the project directory itself or a place the invocation reads). The generator needs the shared library of the Lean toolchain on the library path of the caller. --time-limit (seconds, the whole run) and --memory-limit (megabytes, each started program) are enforced by this program: a started program is killed at the deadline. The memory limit is applied on Windows and Linux only, by sampling the memory of a started program every few milliseconds and killing it at the limit (on Windows the system in addition refuses memory beyond the limit plus one eighth); there is no memory limit on any other system (macOS among them). The analyzer module has its own fixed limits, and the memory of this program itself is not bounded. If this program itself is killed, a program it started ends with it on Windows; on Linux and macOS it may be left running. Exit code 0 of translate means that the translation was delivered; it is never a verification result.";
+pub const TRANSLATE_BOUNDARY: &str = "translate: reads the compiled artifacts named as read does, asks the model generator flowtract-model for the schemas the project declares (it loads the compiled Lean modules of the project: the trust boundary of docs applies), runs the analyzer module built into this program (WebAssembly without imports: it reaches no file, clock or network) on the requests the translator flowtract-translate states, and prints what the translator decides; both executables are expected beside this one. It runs no compiler, connects to nothing, sends no SQL anywhere and writes only one file into the directory --out names (an existing file only with --overwrite yes, never into the project directory itself or a place the invocation reads). The generator needs the shared library of the Lean toolchain on the library path of the caller. The resource limits are enforced as stated for every operation; the analyzer module has its own fixed limits, which the options do not change, and a memory limit below the fixed memory of the analyzer is refused. Exit code 0 of translate means that the translation was delivered; it is never a verification result.";
 
 /// The limits applied to every call of the analyzer module. They are reported to the translator, which
 /// compares them with the pinned ones; changing them here without the Lean side ends every run with 5.
@@ -155,20 +155,6 @@ impl Run {
     }
 }
 
-/// The state of the output file. The worker writes the file under this lock and records that it did; a run
-/// stopped by the deadline looks at the state under the same lock, and closes it only if nothing was written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Written {
-    /// Not written; it may still be written.
-    NotYet,
-    /// Not written, and never to be written: the deadline stopped the run.
-    Never,
-    /// Written completely.
-    Done,
-}
-
-type Gate = Arc<Mutex<Written>>;
-
 /// `flowtract translate`.
 pub fn translate(args: &[String], tools: &Tools) -> Outcome {
     let started = Instant::now();
@@ -182,70 +168,16 @@ pub fn translate(args: &[String], tools: &Tools) -> Outcome {
         Err(o) => return o,
     };
     let (on_time, deadline) = (run.stopped(Stopped::Time), run.bounds.deadline);
-    let gate: Gate = Arc::new(Mutex::new(Written::NotYet));
-    let (tools, worker_gate) = (tools.clone(), gate.clone());
-    let (done, result) = mpsc::channel();
-    let worker = std::thread::Builder::new().stack_size(1 << 28).spawn(move || {
-        let outcome = match translate_inner(&options, &tools, &run, &worker_gate) {
-            Ok(o) | Err(o) => o,
-        };
-        let _ = done.send(outcome);
-    });
-    if worker.is_err() {
-        return failed("translation failed: the worker thread could not be started");
-    }
-    // a started program is killed by the worker at the deadline; a little later everything else is given up
-    let patience = deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(500);
-    match result.recv_timeout(patience) {
-        Ok(o) => o,
-        Err(mpsc::RecvTimeoutError::Disconnected) => failed("translation failed: the worker thread did not end normally"),
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            // under the lock: either the file was written completely, or it is never written
-            let Ok(mut state) = gate.lock() else {
-                return failed("translation failed: the worker thread did not end normally");
-            };
-            // the worker ended while this thread was waking up: its end is the end of the run
-            if let Ok(o) = result.try_recv() {
-                return o;
-            }
-            if *state == Written::Done {
-                // the file is there: "no file was written" would be false. The worker has only its end left to
-                // hand over, and that end is what is reported.
-                drop(state);
-                return result.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| {
-                    failed("the time limit was reached after the output file had been written completely, and the run did not hand over its end: the file is there, the end of the run is not known")
-                });
-            }
-            *state = Written::Never;
-            // the worker is left where it is; the process ends when the caller has printed this
-            on_time
-        }
-    }
+    let tools = tools.clone();
+    bounded::within(deadline, "translation", on_time, move |gate| match translate_inner(&options, &tools, &run, gate) {
+        Ok(o) | Err(o) => o,
+    })
 }
 
 /// One call of the translator: `document` to its standard input, its step back.
 fn ask(tools: &Tools, args: &[&str], document: String, run: Option<&Run>) -> Result<Value, Outcome> {
-    let who = |what: &str, detail: &str| failed(format!("the {} {}: {}", TRANSLATOR, what, detail));
-    let ended = bounded::run(bounded::command(&tools.translator, args), document.into_bytes(), run.map(|r| &r.bounds))
-        .map_err(|e| who("could not be started (it is expected beside this executable)", &e.to_string()))?;
-    let (status, stdout, stderr, took_input) = match ended {
-        Ended::Exited { status, stdout, stderr, took_input } => (status, stdout, stderr, took_input),
-        Ended::Stopped(by) => return Err(run.map(|r| r.stopped(by)).unwrap_or_else(|| failed("a program was stopped without a limit"))),
-    };
-    let stderr = String::from_utf8_lossy(&stderr).trim().to_string();
-    match status.code() {
-        Some(0) => {}
-        // also its exit code 1: the input was not what the protocol says (for example a repeated key)
-        Some(c) => return Err(who(&format!("failed (exit {})", c), &stderr)),
-        None => return Err(who("ended without an exit code", &stderr)),
-    }
-    if !took_input {
-        return Err(who("ended before it had taken the whole input", &stderr));
-    }
-    if !stderr.is_empty() {
-        eprintln!("{}", stderr);
-    }
-    step_of(&String::from_utf8(stdout).map_err(|_| who("gave an answer that cannot be used", "not UTF-8"))?)
+    let stopped = |by| run.map(|r| r.stopped(by)).unwrap_or_else(|| failed("a program was stopped without a limit"));
+    step_of(&exchange(&tools.translator, args, TRANSLATOR, document, run.map(|r| &r.bounds), stopped)?)
 }
 
 /// Step 1: the end of the run the command line alone decides (`Err`), or the limits of the run.
@@ -379,39 +311,33 @@ fn write_file(out: &Path, name: &str, content: &str, overwrite: bool, inputs: &I
         )));
     }
     // from here on under the lock of the deadline: the file is written completely or not at all
-    let mut state = gate.lock().map_err(|_| failed("the output file was not written: the run was given up"))?;
-    if *state != Written::NotYet {
-        return Err(failed("the output file was not written: the time limit stopped the run"));
-    }
-    match fs::symlink_metadata(&dir) {
-        Ok(m) if m.is_dir() => {}
-        Ok(_) => return Err(refused(format!("output {} exists and is not a directory", out.display()))),
-        Err(_) => fs::create_dir_all(&dir).map_err(|e| failed(format!("output directory {}: {}", out.display(), e)))?,
-    }
-    let cannot = |e: std::io::Error| failed(format!("output file {} in {}: {}", name, out.display(), e));
-    // exclusively: an existing name, also a link, is never opened
-    let create = |path: &Path| fs::OpenOptions::new().write(true).create_new(true).open(path).and_then(|mut f| f.write_all(content.as_bytes()).and_then(|_| f.sync_all()));
-    let written = match fs::symlink_metadata(&file) {
-        Ok(m) if !m.is_file() => Err(refused(format!("{} in the output directory {} exists and is not a regular file", name, out.display()))),
-        Ok(_) if !overwrite => Err(refused(format!("the file {} exists in the output directory {}; replace it with --overwrite yes", name, out.display()))),
-        Ok(_) => {
-            // a new file beside it, moved over the name: the name is replaced, never followed
-            let beside = dir.join(format!(".{}.{}.new", name, std::process::id()));
-            create(&beside).and_then(|_| fs::rename(&beside, &file)).map_err(|e| {
-                let _ = fs::remove_file(&beside);
-                cannot(e)
-            })
+    bounded::write_once(gate, || {
+        match fs::symlink_metadata(&dir) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return Err(refused(format!("output {} exists and is not a directory", out.display()))),
+            Err(_) => fs::create_dir_all(&dir).map_err(|e| failed(format!("output directory {}: {}", out.display(), e)))?,
         }
-        Err(_) => create(&file).map_err(|e| match e.kind() {
-            // it appeared since it was looked at
-            std::io::ErrorKind::AlreadyExists => refused(format!("the file {} exists in the output directory {}; replace it with --overwrite yes", name, out.display())),
-            _ => cannot(e),
-        }),
-    };
-    if written.is_ok() {
-        *state = Written::Done;
-    }
-    written
+        let cannot = |e: std::io::Error| failed(format!("output file {} in {}: {}", name, out.display(), e));
+        // exclusively: an existing name, also a link, is never opened
+        let create = |path: &Path| fs::OpenOptions::new().write(true).create_new(true).open(path).and_then(|mut f| f.write_all(content.as_bytes()).and_then(|_| f.sync_all()));
+        match fs::symlink_metadata(&file) {
+            Ok(m) if !m.is_file() => Err(refused(format!("{} in the output directory {} exists and is not a regular file", name, out.display()))),
+            Ok(_) if !overwrite => Err(refused(format!("the file {} exists in the output directory {}; replace it with --overwrite yes", name, out.display()))),
+            Ok(_) => {
+                // a new file beside it, moved over the name: the name is replaced, never followed
+                let beside = dir.join(format!(".{}.{}.new", name, std::process::id()));
+                create(&beside).and_then(|_| fs::rename(&beside, &file)).map_err(|e| {
+                    let _ = fs::remove_file(&beside);
+                    cannot(e)
+                })
+            }
+            Err(_) => create(&file).map_err(|e| match e.kind() {
+                // it appeared since it was looked at
+                std::io::ErrorKind::AlreadyExists => refused(format!("the file {} exists in the output directory {}; replace it with --overwrite yes", name, out.display())),
+                _ => cannot(e),
+            }),
+        }
+    })
 }
 
 /// A step `final` as the outcome: exit code and the texts to print.
@@ -484,15 +410,7 @@ fn schemas(dir: &Path, generator: &Path, run: &Run) -> Result<(Vec<u8>, Vec<Path
     };
     // The generator is given resolved paths (it runs in another directory). In what it says, the project
     // directory is named as the caller wrote it: the resolved path is not something the caller wrote.
-    let stderr = {
-        let said = String::from_utf8_lossy(&stderr).trim().to_string();
-        let resolved = p.dir.display().to_string();
-        let said = said.replace(&resolved, &shown(dir));
-        match resolved.strip_prefix(r"\\?\") {
-            Some(plain) => said.replace(plain, &shown(dir)),
-            None => said,
-        }
-    };
+    let stderr = as_typed(String::from_utf8_lossy(&stderr).trim(), &[(&p.dir, dir)]);
     match status.code() {
         Some(0) => Ok((stdout, read)),
         // the exit codes of the generator, as `docs` reads them: 2 and 3, it could not use the project

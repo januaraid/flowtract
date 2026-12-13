@@ -30,7 +30,7 @@
 
 use std::path::PathBuf;
 
-use flowtract_cli::{docs, finish, parse_docs, read, read_input, translate, Labels, Outcome, Tools, TRUST_BOUNDARY};
+use flowtract_cli::{docs, finish, parse_docs, read, read_input, translate, Labels, Outcome, Tools, LIMITS_BOUNDARY, TRUST_BOUNDARY};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -76,8 +76,8 @@ fn main() {
             }
         }
         _ => Outcome::Usage(format!(
-            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--baseline <dir>] [--overwrite yes] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read> | flowtract-dev translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of flowtract translate> | flowtract-dev translate-input <the same> (prints the last hand-over to the translator). {}",
-            TRUST_BOUNDARY
+            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--baseline <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read> | flowtract-dev translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of flowtract translate> | flowtract-dev translate-input <the same> (prints the last hand-over to the translator). {} {}",
+            TRUST_BOUNDARY, LIMITS_BOUNDARY
         )),
     };
     std::process::exit(finish(outcome));
