@@ -1,0 +1,65 @@
+{
+ "actions": [
+  {
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_postfail",
+    "database": "flowtract-fixture"
+   },
+   "tasks": [
+    {
+     "status": 3,
+     "timing": {
+      "startTimeMillis": "<removed>",
+      "endTimeMillis": "<removed>"
+     },
+     "metadata": {
+      "bigquery": {
+       "jobId": "<job-1>"
+      }
+     },
+     "compiledSql": "INSERT INTO `flowtract-fixture.probe_dataform.x15df_side` (tag, n) VALUES ('postfail_pre', 1);\ncreate or replace table `flowtract-fixture.probe_dataform.x15df_postfail` as \n\n\nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`;\nSELECT ERROR('x15 post-operation failure')",
+     "errorMessage": "bigquery error: Query error: x15 post-operation failure at [6:1]"
+    }
+   ],
+   "status": 3,
+   "timing": {
+    "startTimeMillis": "<removed>",
+    "endTimeMillis": "<removed>"
+   }
+  },
+  {
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_op_txn",
+    "database": "flowtract-fixture"
+   },
+   "tasks": [
+    {
+     "status": 3,
+     "timing": {
+      "startTimeMillis": "<removed>",
+      "endTimeMillis": "<removed>"
+     },
+     "metadata": {
+      "bigquery": {
+       "jobId": "<job-2>"
+      }
+     },
+     "compiledSql": "\nBEGIN TRANSACTION;\nINSERT INTO `flowtract-fixture.probe_dataform.x15df_side` (tag, n) VALUES ('txn_inside', 1);\nSELECT ERROR('x15 failure inside a transaction');\nCOMMIT TRANSACTION;\n",
+     "errorMessage": "bigquery error: Query error: x15 failure inside a transaction at [4:1]"
+    }
+   ],
+   "status": 3,
+   "timing": {
+    "startTimeMillis": "<removed>",
+    "endTimeMillis": "<removed>"
+   }
+  }
+ ],
+ "status": 3,
+ "timing": {
+  "startTimeMillis": "<removed>",
+  "endTimeMillis": "<removed>"
+ }
+}

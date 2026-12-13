@@ -1,0 +1,25 @@
+{
+ "type": "MATERIALIZED_VIEW",
+ "schema": {
+  "fields": [
+   {
+    "name": "k",
+    "type": "INTEGER"
+   },
+   {
+    "name": "n",
+    "type": "INTEGER"
+   }
+  ]
+ },
+ "materializedView": {
+  "enableRefresh": true,
+  "lastRefreshTime": "<removed>",
+  "query": "SELECT k, COUNT(*) AS n FROM `flowtract-fixture.probe_source.x15df_src` GROUP BY k",
+  "refreshIntervalMs": "1800000"
+ },
+ "tableReference": {
+  "datasetId": "probe_dataform",
+  "tableId": "x15df_mv"
+ }
+}

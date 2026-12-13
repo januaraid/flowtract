@@ -1,0 +1,189 @@
+# stand-in (in-process, state absent.json, nothing sent): dbt run  -> exit 0
+--- [12] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [19] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [27] SQL  node=model.probe.x15dbt_custom_mat
+create table `flowtract-fixture`.`probe_dbt`.`x15dbt_custom_mat` as (
+select k, v from `flowtract-fixture`.`probe_source`.`x15dbt_src`)
+
+--- [36] RESULT 1 of 17 OK created sql probe_mat model probe_dbt.x15dbt_custom_mat ......... [CREATE TABLE (<stats>) in <time>]
+
+--- [42] SQL  node=model.probe.x15dbt_dyn
+select distinct c from `flowtract-fixture`.`probe_source`.`x15dbt_cat` order by c
+
+--- [54] SQL  node=model.probe.x15dbt_dyn
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_dyn`
+    OPTIONS()
+    as (
+select k, countif(v = 'a') as n_a, countif(v = 'b') as n_b
+from `flowtract-fixture`.`probe_source`.`x15dbt_src` group by k
+    );
+
+--- [63] RESULT 2 of 17 OK created sql table model probe_dbt.x15dbt_dyn .................... [CREATE TABLE (<stats>) in <time>]
+
+--- [72] SQL  node=model.probe.x15dbt_from_seed
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_from_seed`
+    OPTIONS()
+    as (
+select s.code, s.label, count(t.k) as n from `flowtract-fixture`.`probe_dbt`.`x15dbt_seed` s
+left join `flowtract-fixture`.`probe_source`.`x15dbt_src` t on t.v = s.code group by 1, 2
+    );
+
+--- [81] RESULT 3 of 17 OK created sql table model probe_dbt.x15dbt_from_seed .............. [CREATE TABLE (<stats>) in <time>]
+
+--- [89] SQL  node=model.probe.x15dbt_hooks
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'pre x15dbt_hooks')
+
+--- [97] SQL  node=model.probe.x15dbt_hooks
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_hooks`
+    OPTIONS()
+    as (
+select k, v from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [106] SQL  node=model.probe.x15dbt_hooks
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'post x15dbt_hooks')
+
+--- [113] SQL  node=model.probe.x15dbt_hooks
+select 1
+
+--- [122] RESULT 4 of 17 OK created sql table model probe_dbt.x15dbt_hooks .................. [CREATE TABLE (<stats>) in <time>]
+
+--- [131] SQL  node=model.probe.x15dbt_inc_append
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_append`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [140] RESULT 5 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_append ....... [CREATE TABLE (<stats>) in <time>]
+
+--- [149] SQL  node=model.probe.x15dbt_inc_io
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_io`
+    partition by d
+    OPTIONS(
+      require_partition_filter=True
+    )
+    as (
+select k, v, w, d from `flowtract-fixture`.`probe_source`.`x15dbt_src` where d is not null
+    );
+
+--- [158] RESULT 6 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_io ........... [CREATE TABLE (<stats>) in <time>]
+
+--- [167] SQL  node=model.probe.x15dbt_inc_merge
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_merge`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [176] RESULT 7 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_merge ........ [CREATE TABLE (<stats>) in <time>]
+
+--- [185] SQL  node=model.probe.x15dbt_inc_order
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_order`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [194] RESULT 8 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_order ........ [CREATE TABLE (<stats>) in <time>]
+
+--- [203] SQL  node=model.probe.x15dbt_inc_part
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_part`
+    partition by d
+    OPTIONS()
+    as (
+select k, v, w, d from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [212] RESULT 9 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_part ......... [CREATE TABLE (<stats>) in <time>]
+
+--- [221] SQL  node=model.probe.x15dbt_inc_protected
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_protected`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [230] RESULT 10 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_protected ... [CREATE TABLE (<stats>) in <time>]
+
+--- [239] SQL  node=model.probe.x15dbt_osc_append
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_append`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [248] RESULT 11 of 17 OK created sql incremental model probe_dbt.x15dbt_osc_append ...... [CREATE TABLE (<stats>) in <time>]
+
+--- [257] SQL  node=model.probe.x15dbt_osc_fail
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_fail`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [266] RESULT 12 of 17 OK created sql incremental model probe_dbt.x15dbt_osc_fail ........ [CREATE TABLE (<stats>) in <time>]
+
+--- [275] SQL  node=model.probe.x15dbt_osc_ignore
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_ignore`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [284] RESULT 13 of 17 OK created sql incremental model probe_dbt.x15dbt_osc_ignore ...... [CREATE TABLE (<stats>) in <time>]
+
+--- [293] SQL  node=model.probe.x15dbt_osc_sync
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_sync`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [302] RESULT 14 of 17 OK created sql incremental model probe_dbt.x15dbt_osc_sync ........ [CREATE TABLE (<stats>) in <time>]
+
+--- [313] SQL  node=model.probe.x15dbt_star
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_star`
+    OPTIONS()
+    as (
+select k, v, d
+from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [322] RESULT 15 of 17 OK created sql table model probe_dbt.x15dbt_star .................. [CREATE TABLE (<stats>) in <time>]
+
+--- [331] SQL  node=model.probe.x15dbt_tbl
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_tbl`
+    OPTIONS(
+      description="""probe table with persisted docs""",
+      labels=[('probe', 'x15')]
+    )
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [343] API  PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_tbl  -> 200
+{"description": "probe table with persisted docs"}
+
+--- [349] API  PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_tbl  -> 200
+{"schema": {"fields": [{"description": "the key", "fields": [], "mode": "NULLABLE", "name": "k", "policyTags": {"names": []}, "type": "INTEGER"}, {"description": "a value", "fields": [], "mode": "NULLABLE", "name": "v", "policyTags": {"names": []}, "type": "STRING"}, {"fields": [], "mode": "NULLABLE", "name": "w", "type": "INTEGER"}]}}
+
+--- [350] RESULT 16 of 17 OK created sql table model probe_dbt.x15dbt_tbl ................... [CREATE TABLE (<stats>) in <time>]
+
+--- [359] SQL  node=model.probe.x15dbt_vw
+create or replace view `flowtract-fixture`.`probe_dbt`.`x15dbt_vw`
+  OPTIONS()
+  as
+select k, v from `flowtract-fixture`.`probe_dbt`.`x15dbt_tbl` where k is not null;
+
+--- [366] RESULT 17 of 17 OK created sql view model probe_dbt.x15dbt_vw ..................... [CREATE VIEW (0 processed) in <time>]
+
+--- [370] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 17 results')
+
+--- [377] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+=== exit 0; 23 statements, 2 API calls listed

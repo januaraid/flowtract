@@ -1,0 +1,9 @@
+# target/run of the real run r10-osc-typechange compared with what was sent
+| node | statements sent | API calls (state-changing) | file in target/run | file text equals statement no. | sent but not in target/run |
+| --- | --- | --- | --- | --- | --- |
+| operation.probe.probe-on-run-start-0 | 1 | 0 | NO | - | 1 statements, 0 API calls |
+| model.probe.x15dbt_osc_append | 2 | 0 | yes | 2 | 1 statements, 0 API calls |
+| model.probe.x15dbt_osc_fail | 1 | 0 | NO | - | 1 statements, 0 API calls |
+| model.probe.x15dbt_osc_ignore | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_osc_sync | 3 | 1 | yes | 3 | 2 statements, 1 API calls |
+| operation.probe.probe-on-run-end-0 | 1 | 0 | NO | - | 1 statements, 0 API calls |

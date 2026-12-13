@@ -1,0 +1,2 @@
+config { type: "operations", hasOutput: true, description: "probe: operation with output" }
+CREATE OR REPLACE TABLE ${self()} AS SELECT k, v FROM ${ref("x15df_tbl")}

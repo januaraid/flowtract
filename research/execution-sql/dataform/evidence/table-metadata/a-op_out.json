@@ -1,0 +1,19 @@
+{
+ "type": "TABLE",
+ "schema": {
+  "fields": [
+   {
+    "name": "k",
+    "type": "INTEGER"
+   },
+   {
+    "name": "v",
+    "type": "STRING"
+   }
+  ]
+ },
+ "tableReference": {
+  "datasetId": "probe_dataform",
+  "tableId": "x15df_op_out"
+ }
+}

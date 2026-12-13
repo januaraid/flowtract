@@ -1,0 +1,8 @@
+| node | items A | items B | result |
+| --- | --- | --- | --- |
+| operation.probe.probe-on-run-start-0 | 1 | 1 | identical |
+| snapshot.probe.x15dbt_snap | 6 | 6 | identical |
+| operation.probe.probe-on-run-end-0 | 1 | 1 | identical |
+
+3 nodes identical, 0 different (after ignoring query comment, whitespace, temp-table digits)
+

@@ -1,0 +1,34 @@
+# job history (INFORMATION_SCHEMA.JOBS_BY_USER) of the real run r11-run-fullrefresh
+| # | parent | job_type | statement_type | state | destination | dml_statistics | labels | query (start) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 |  | QUERY | CREATE_TABLE | DONE | probe_dbt.x15dbt_audit |  | dbt_invocation_id | create table if not exists probe_dbt.x15dbt_audit (ts timestamp, w |
+| 2 |  | QUERY | TRUNCATE_TABLE | DONE | probe_dbt.x15dbt_custom_mat | {"inserted_row_count":null,"deleted_row_count":2,"updated_row_count":null} | dbt_invocation_id | truncate table `flowtract-fixture`.`probe_dbt`.`x15dbt_custom_mat` |
+| 3 |  | QUERY | INSERT | DONE | probe_dbt.x15dbt_custom_mat | {"inserted_row_count":1,"deleted_row_count":null,"updated_row_count":null} | dbt_invocation_id | insert into `flowtract-fixture`.`probe_dbt`.`x15dbt_custom_mat` (k |
+| 4 |  | QUERY | SELECT | DONE | (anonymous result table) |  | dbt_invocation_id | select distinct c from `flowtract-fixture`.`probe_source`.`x15dbt_ |
+| 5 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_dyn |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_dy |
+| 6 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_from_seed |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_fr |
+| 7 |  | QUERY | INSERT | DONE | probe_dbt.x15dbt_audit | {"inserted_row_count":1,"deleted_row_count":null,"updated_row_count":null} | dbt_invocation_id | insert into probe_dbt.x15dbt_audit (ts, what) values (current_time |
+| 8 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_hooks |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_ho |
+| 9 |  | QUERY | INSERT | DONE | probe_dbt.x15dbt_audit | {"inserted_row_count":1,"deleted_row_count":null,"updated_row_count":null} | dbt_invocation_id | insert into probe_dbt.x15dbt_audit (ts, what) values (current_time |
+| 10 |  | QUERY | SELECT | DONE | (anonymous result table) |  | dbt_invocation_id | select 1 |
+| 11 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_inc_append |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_in |
+| 12 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_inc_io |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_in |
+| 13 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_inc_merge |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_in |
+| 14 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_inc_order |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_in |
+| 15 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_inc_part |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_in |
+| 16 |  | QUERY | MERGE | DONE | probe_dbt.x15dbt_inc_protected | {"inserted_row_count":1,"deleted_row_count":0,"updated_row_count":0} | dbt_invocation_id | -- back compat for old kwarg name merge into `flowtract-fixture`.`p |
+| 17 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_osc_append |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_os |
+| 18 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_osc_fail |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_os |
+| 19 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_osc_ignore |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_os |
+| 20 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_osc_sync |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_os |
+| 21 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_star |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_st |
+| 22 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_tbl |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_tb |
+| 23 |  | QUERY | CREATE_VIEW | DONE | probe_dbt.x15dbt_vw |  | dbt_invocation_id | create or replace view `flowtract-fixture`.`probe_dbt`.`x15dbt_vw` |
+| 24 |  | QUERY | INSERT | DONE | probe_dbt.x15dbt_audit | {"inserted_row_count":1,"deleted_row_count":null,"updated_row_count":null} | dbt_invocation_id | insert into probe_dbt.x15dbt_audit (ts, what) values (current_time |
+
+24 jobs (0 script child jobs)
+statements in the capture: 24; top-level jobs in the history: 24; statements of the capture without a job of equal text: 0
+state-changing API calls of the capture that are not query jobs (3) - none of them appears in the job history unless it is a load/copy job:
+   DELETE /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_inc_part
+   PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_tbl
+   PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_tbl

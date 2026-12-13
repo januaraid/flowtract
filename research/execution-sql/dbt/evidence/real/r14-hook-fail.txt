@@ -1,0 +1,38 @@
+# real run: dbt run --select x15dbt_hooks --vars "{fail_post: true}"  -> exit 1
+--- [9] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [15] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [22] SQL  node=model.probe.x15dbt_hooks
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'pre x15dbt_hooks')
+
+--- [31] SQL  node=model.probe.x15dbt_hooks
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_hooks`
+    OPTIONS()
+    as (
+select k, v from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [39] SQL  node=model.probe.x15dbt_hooks
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'post x15dbt_hooks')
+
+--- [46] SQL  node=model.probe.x15dbt_hooks
+select error("x15 post-hook failure")
+
+--- [50] RESULT Database Error in model x15dbt_hooks (models\x15dbt_hooks.sql)
+  x15 post-hook failure
+  compiled code at <target-path>\run\probe\models\x15dbt_hooks.sql
+
+--- [51] RESULT 1 of 1 ERROR creating sql table model probe_dbt.x15dbt_hooks ............... [ERROR in <time>]
+
+--- [56] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 1 results')
+
+--- [63] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+--- [65] RESULT   Database Error in model x15dbt_hooks (models\x15dbt_hooks.sql)
+  x15 post-hook failure
+  compiled code at <target-path>\run\probe\models\x15dbt_hooks.sql
+
+=== exit 1; 6 statements, 0 API calls listed

@@ -1,0 +1,163 @@
+# real run: dbt run --select x15dbt_osc_ignore x15dbt_osc_append x15dbt_osc_sync x15dbt_osc_fail --vars "{shape: typechange}"  -> exit 1
+--- [9] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [15] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [22] SQL  node=model.probe.x15dbt_osc_append
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_append__dbt_tmp<N>`
+    OPTIONS(
+      expiration_timestamp=TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 hour)
+    )
+    as (
+select k, v, cast(w as string) as w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [38] SQL  node=model.probe.x15dbt_osc_append
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_append` as DBT_INTERNAL_DEST
+        using (
+        select
+        * from `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_append__dbt_tmp<N>`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`w` = DBT_INTERNAL_SOURCE.`w`
+    when not matched then insert
+        (`k`, `v`, `w`)
+    values
+        (`k`, `v`, `w`)
+
+--- [44] RESULT Database Error in model x15dbt_osc_append (models\x15dbt_osc_append.sql)
+  Value of type STRING cannot be assigned to w, which has type INT64 at [26:75]
+  compiled code at <target-path>\run\probe\models\x15dbt_osc_append.sql
+
+--- [45] RESULT 1 of 4 ERROR creating sql incremental model probe_dbt.x15dbt_osc_append .... [ERROR in <time>]
+
+--- [54] SQL  node=model.probe.x15dbt_osc_fail
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_fail__dbt_tmp<N>`
+    OPTIONS(
+      expiration_timestamp=TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 hour)
+    )
+    as (
+select k, v, cast(w as string) as w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [64] RESULT Compilation Error in model x15dbt_osc_fail (models\x15dbt_osc_fail.sql)
+  
+              The source and target schemas on this incremental model are out of sync!
+              They can be reconciled in several ways:
+                - set the `on_schema_change` config to either append_new_columns or sync_all_columns, depending on your situation.
+                - Re-run the incremental model with `full_refresh: True` to update the target schema.
+                - update the schema manually and re-run the process.
+  
+              Additional troubleshooting context:
+                 Source columns not in target: []
+                 Target columns not in source: []
+                 New column types: [{'column_name': 'w', 'new_type': 'STRING'}]
+          
+  
+  > in macro bigquery__process_schema_changes (macros\materializations\models\incremental\on_schema_change.sql)
+  > called by macro materialization_incremental_bigquery (macros\materializations\incremental.sql)
+  > called by model x15dbt_osc_fail (models\x15dbt_osc_fail.sql)
+
+--- [65] RESULT 2 of 4 ERROR creating sql incremental model probe_dbt.x15dbt_osc_fail ...... [ERROR in <time>]
+
+--- [76] SQL  node=model.probe.x15dbt_osc_ignore
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_ignore` as DBT_INTERNAL_DEST
+        using (
+select k, v, cast(w as string) as w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`w` = DBT_INTERNAL_SOURCE.`w`
+    when not matched then insert
+        (`k`, `v`, `w`)
+    values
+        (`k`, `v`, `w`)
+
+--- [82] RESULT Database Error in model x15dbt_osc_ignore (models\x15dbt_osc_ignore.sql)
+  Value of type STRING cannot be assigned to w, which has type INT64 at [25:75]
+  compiled code at <target-path>\run\probe\models\x15dbt_osc_ignore.sql
+
+--- [83] RESULT 3 of 4 ERROR creating sql incremental model probe_dbt.x15dbt_osc_ignore .... [ERROR in <time>]
+
+--- [92] SQL  node=model.probe.x15dbt_osc_sync
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_sync__dbt_tmp<N>`
+    OPTIONS(
+      expiration_timestamp=TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 hour)
+    )
+    as (
+select k, v, cast(w as string) as w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [107] SQL  node=model.probe.x15dbt_osc_sync
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_sync`
+    OPTIONS()
+    as (
+    select
+          `k`,
+          `v`,
+          CAST(`w` AS STRING) AS `w`
+    from `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_sync`
+    );
+
+--- [117] SQL  node=model.probe.x15dbt_osc_sync
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_sync` as DBT_INTERNAL_DEST
+        using (
+        select
+        * from `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_sync__dbt_tmp<N>`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`w` = DBT_INTERNAL_SOURCE.`w`
+    when not matched then insert
+        (`k`, `v`, `w`)
+    values
+        (`k`, `v`, `w`)
+
+--- [124] API  DELETE /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_osc_sync__dbt_tmp<N>  -> ok
+
+
+--- [125] RESULT 4 of 4 OK created sql incremental model probe_dbt.x15dbt_osc_sync .......... [MERGE (<stats>) in <time>]
+
+--- [129] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 4 results')
+
+--- [136] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+--- [138] RESULT   Database Error in model x15dbt_osc_append (models\x15dbt_osc_append.sql)
+  Value of type STRING cannot be assigned to w, which has type INT64 at [26:75]
+  compiled code at <target-path>\run\probe\models\x15dbt_osc_append.sql
+
+--- [139] RESULT   Compilation Error in model x15dbt_osc_fail (models\x15dbt_osc_fail.sql)
+  
+              The source and target schemas on this incremental model are out of sync!
+              They can be reconciled in several ways:
+                - set the `on_schema_change` config to either append_new_columns or sync_all_columns, depending on your situation.
+                - Re-run the incremental model with `full_refresh: True` to update the target schema.
+                - update the schema manually and re-run the process.
+  
+              Additional troubleshooting context:
+                 Source columns not in target: []
+                 Target columns not in source: []
+                 New column types: [{'column_name': 'w', 'new_type': 'STRING'}]
+          
+  
+  > in macro bigquery__process_schema_changes (macros\materializations\models\incremental\on_schema_change.sql)
+  > called by macro materialization_incremental_bigquery (macros\materializations\incremental.sql)
+  > called by model x15dbt_osc_fail (models\x15dbt_osc_fail.sql)
+
+--- [140] RESULT   Database Error in model x15dbt_osc_ignore (models\x15dbt_osc_ignore.sql)
+  Value of type STRING cannot be assigned to w, which has type INT64 at [25:75]
+  compiled code at <target-path>\run\probe\models\x15dbt_osc_ignore.sql
+
+=== exit 1; 9 statements, 1 API calls listed

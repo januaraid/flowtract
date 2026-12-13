@@ -1,0 +1,25 @@
+{
+ "type": "TABLE",
+ "description": "probe: merge by key",
+ "schema": {
+  "fields": [
+   {
+    "description": "the key",
+    "name": "k",
+    "type": "INTEGER"
+   },
+   {
+    "name": "v",
+    "type": "STRING"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER"
+   }
+  ]
+ },
+ "tableReference": {
+  "datasetId": "probe_dataform",
+  "tableId": "x15df_mrg"
+ }
+}

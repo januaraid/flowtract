@@ -1,0 +1,12 @@
+| node | items A | items B | result |
+| --- | --- | --- | --- |
+| operation.probe.probe-on-run-start-0 | 1 | 1 | identical |
+| model.probe.x15dbt_dyn | 2 | 2 | DIFFERENT from item 2 |
+| operation.probe.probe-on-run-end-0 | 1 | 1 | identical |
+
+2 nodes identical, 1 different (after ignoring query comment, whitespace, temp-table digits)
+
+## model.probe.x15dbt_dyn, item 2
+A: ('SQL', "create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_dyn` OPTIONS() as ( select k, countif(v = 'a') as n_a, countif(v = 'b') as n_b, countif(v = 'c') as n_c from `flowtract-fixture`.`probe_source`.`x15dbt_src` group by k );")
+B: ('SQL', "create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_dyn` OPTIONS() as ( select k, countif(v = 'a') as n_a, countif(v = 'b') as n_b from `flowtract-fixture`.`probe_source`.`x15dbt_src` group by k );")
+

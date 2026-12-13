@@ -1,0 +1,74 @@
+{
+    "projectConfig": {
+        "warehouse": "bigquery",
+        "defaultSchema": "probe_dataform",
+        "assertionSchema": "probe_dataform",
+        "schemaSuffix": "dev",
+        "defaultDatabase": "flowtract-fixture",
+        "tablePrefix": "p",
+        "vars": {
+            "shape": "base",
+            "postfail": "0"
+        },
+        "defaultLocation": "US"
+    },
+    "runConfig": {
+        "actions": [
+            "*x15df_mrg"
+        ],
+        "fullRefresh": false,
+        "overrideProtected": false
+    },
+    "actions": [
+        {
+            "tasks": [
+                {
+                    "type": "statement",
+                    "statement": "create or replace table `flowtract-fixture.probe_dataform_dev.p_x15df_mrg` as \nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`"
+                }
+            ],
+            "type": "table",
+            "target": {
+                "schema": "probe_dataform_dev",
+                "name": "p_x15df_mrg",
+                "database": "flowtract-fixture"
+            },
+            "tableType": "incremental",
+            "fileName": "definitions/x15df_mrg.sqlx",
+            "actionDescriptor": {
+                "description": "probe: merge by key",
+                "columns": [
+                    {
+                        "description": "the key",
+                        "path": [
+                            "k"
+                        ]
+                    }
+                ]
+            },
+            "hermeticity": "NON_HERMETIC",
+            "dependencyTargets": [
+                {
+                    "schema": "probe_source",
+                    "name": "x15df_src",
+                    "database": "flowtract-fixture"
+                }
+            ]
+        }
+    ],
+    "warehouseState": {},
+    "declarationTargets": [
+        {
+            "schema": "probe_source",
+            "name": "x15df_src",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "probe_source",
+            "name": "x15df_ev",
+            "database": "flowtract-fixture"
+        }
+    ],
+    "jitData": {}
+}
+

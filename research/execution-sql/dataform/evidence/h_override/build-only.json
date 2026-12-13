@@ -1,0 +1,89 @@
+{
+ "projectConfig": {
+  "warehouse": "bigquery",
+  "defaultSchema": "probe_dataform",
+  "assertionSchema": "probe_dataform",
+  "defaultDatabase": "flowtract-fixture",
+  "vars": {
+   "shape": "base",
+   "postfail": "0"
+  },
+  "defaultLocation": "US"
+ },
+ "runConfig": {
+  "actions": [
+   "x15df_prot"
+  ],
+  "fullRefresh": true,
+  "overrideProtected": true
+ },
+ "actions": [
+  {
+   "tasks": [
+    {
+     "type": "statement",
+     "statement": "create or replace table `flowtract-fixture.probe_dataform.x15df_prot` as \nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`"
+    }
+   ],
+   "type": "table",
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_prot",
+    "database": "flowtract-fixture"
+   },
+   "tableType": "incremental",
+   "fileName": "definitions/x15df_prot.sqlx",
+   "hermeticity": "NON_HERMETIC",
+   "dependencyTargets": [
+    {
+     "schema": "probe_source",
+     "name": "x15df_src",
+     "database": "flowtract-fixture"
+    }
+   ]
+  }
+ ],
+ "warehouseState": {
+  "tables": [
+   {
+    "target": {
+     "schema": "probe_dataform",
+     "name": "x15df_prot",
+     "database": "flowtract-fixture"
+    },
+    "fields": [
+     {
+      "name": "k",
+      "primitive": "INTEGER"
+     },
+     {
+      "name": "v",
+      "primitive": "STRING"
+     },
+     {
+      "name": "w",
+      "primitive": "INTEGER"
+     }
+    ],
+    "lastUpdatedMillis": "<removed>",
+    "type": "TABLE",
+    "bigquery": {
+     "hasStreamingBuffer": false
+    }
+   }
+  ]
+ },
+ "declarationTargets": [
+  {
+   "schema": "probe_source",
+   "name": "x15df_src",
+   "database": "flowtract-fixture"
+  },
+  {
+   "schema": "probe_source",
+   "name": "x15df_ev",
+   "database": "flowtract-fixture"
+  }
+ ],
+ "jitData": {}
+}

@@ -1,0 +1,47 @@
+# every CLI invocation of the probe, in order (each also had: --credentials <credentials file> --default-database <real project id> --default-location US)
+[b0-buildonly-absent] dataform run --build-only --json -> exit 0
+[a_absent.build] dataform run --build-only --json --actions "x15df_*"  -> exit 0
+[a_absent.dry] dataform run --dry-run --json --actions "x15df_*"  -> exit 1
+[a_absent.run] dataform run --json --actions "x15df_*"  --job-labels x15case=a_absent -> exit 1
+[b_present.build] dataform run --build-only --json --actions "x15df_*"  -> exit 0
+[b_present.dry] dataform run --dry-run --json --actions "x15df_*"  -> exit 0
+[b_present.run] dataform run --json --actions "x15df_*"  --job-labels x15case=b_present -> exit 0
+[c_nullagain.build] dataform run --build-only --json --actions x15df_app,x15df_mrg,x15df_js,x15df_ord  -> exit 0
+[c_nullagain.dry] dataform run --dry-run --json --actions x15df_app,x15df_mrg,x15df_js,x15df_ord  -> exit 0
+[c_nullagain.run] dataform run --json --actions x15df_app,x15df_mrg,x15df_js,x15df_ord  --job-labels x15case=c_nullagain -> exit 0
+[d_duptarget.build] dataform run --build-only --json --actions x15df_mrg  -> exit 0
+[d_duptarget.dry] dataform run --dry-run --json --actions x15df_mrg  -> exit 0
+[d_duptarget.run] dataform run --json --actions x15df_mrg  --job-labels x15case=d_duptarget -> exit 0
+[e_dupsource.build] dataform run --build-only --json --actions x15df_app,x15df_mrg,x15df_js,x15df_ord  -> exit 0
+[e_dupsource.dry] dataform run --dry-run --json --actions x15df_app,x15df_mrg,x15df_js,x15df_ord  -> exit 0
+[e_dupsource.run] dataform run --json --actions x15df_app,x15df_mrg,x15df_js,x15df_ord  --job-labels x15case=e_dupsource -> exit 1
+[f_empty.build] dataform run --build-only --json --actions x15df_app,x15df_mrg  -> exit 0
+[f_empty.dry] dataform run --dry-run --json --actions x15df_app,x15df_mrg  -> exit 0
+[f_empty.run] dataform run --json --actions x15df_app,x15df_mrg  --job-labels x15case=f_empty -> exit 0
+[g_reset_add] dataform run --json --full-refresh --actions "x15df_sc*" --vars=shape=base,postfail=0 -> exit 0
+[g_add.build] dataform run --build-only --json --actions "x15df_sc*" --vars=shape=add,postfail=0 -> exit 0
+[g_add.dry] dataform run --dry-run --json --actions "x15df_sc*" --vars=shape=add,postfail=0 -> exit 0
+[g_add.run] dataform run --json --actions "x15df_sc*" --vars=shape=add,postfail=0 --job-labels x15case=g_add -> exit 1
+[g_reset_remove] dataform run --json --full-refresh --actions "x15df_sc*" --vars=shape=base,postfail=0 -> exit 0
+[g_remove.build] dataform run --build-only --json --actions "x15df_sc*" --vars=shape=remove,postfail=0 -> exit 0
+[g_remove.dry] dataform run --dry-run --json --actions "x15df_sc*" --vars=shape=remove,postfail=0 -> exit 1
+[g_remove.run] dataform run --json --actions "x15df_sc*" --vars=shape=remove,postfail=0 --job-labels x15case=g_remove -> exit 1
+[g_reset_type] dataform run --json --full-refresh --actions "x15df_sc*" --vars=shape=base,postfail=0 -> exit 0
+[g_type.build] dataform run --build-only --json --actions "x15df_sc*" --vars=shape=type,postfail=0 -> exit 0
+[g_type.dry] dataform run --dry-run --json --actions "x15df_sc*" --vars=shape=type,postfail=0 -> exit 1
+[g_type.run] dataform run --json --actions "x15df_sc*" --vars=shape=type,postfail=0 --job-labels x15case=g_type -> exit 1
+[h_fullrefresh.build] dataform run --build-only --json --full-refresh --actions x15df_app,x15df_mrg,x15df_prot,x15df_io,x15df_ops  -> exit 0
+[h_fullrefresh.dry] dataform run --dry-run --json --full-refresh --actions x15df_app,x15df_mrg,x15df_prot,x15df_io,x15df_ops  -> exit 0
+[h_fullrefresh.run] dataform run --json --full-refresh --actions x15df_app,x15df_mrg,x15df_prot,x15df_io,x15df_ops  --job-labels x15case=h_fullrefresh -> exit 0
+[h_override.build] dataform run --build-only --json --full-refresh --override-protected --actions x15df_prot  -> exit 0
+[h_override.dry] dataform run --dry-run --json --full-refresh --override-protected --actions x15df_prot  -> exit 0
+[h_override.run] dataform run --json --full-refresh --override-protected --actions x15df_prot  --job-labels x15case=h_override -> exit 0
+[i_postfail.build] dataform run --build-only --json --actions x15df_postfail,x15df_op_txn --vars=shape=base,postfail=1 -> exit 0
+[i_postfail.dry] dataform run --dry-run --json --actions x15df_postfail,x15df_op_txn --vars=shape=base,postfail=1 -> exit 0
+[i_postfail.run] dataform run --json --actions x15df_postfail,x15df_op_txn --vars=shape=base,postfail=1 --job-labels x15case=i_postfail -> exit 1
+[j_assert.build] dataform run --build-only --json --actions x15df_tbl --include-dependents  -> exit 0
+[j_assert.dry] dataform run --dry-run --json --actions x15df_tbl --include-dependents  -> exit 1
+[j_assert.run] dataform run --json --actions x15df_tbl --include-dependents  --job-labels x15case=j_assert -> exit 1
+[k_after.build] dataform run --build-only --json --actions x15df_tbl,x15df_assert,x15df_after_assert,x15df_jit  -> exit 0
+[k_after.dry] dataform run --dry-run --json --actions x15df_tbl,x15df_assert,x15df_after_assert,x15df_jit  -> exit 0
+[k_after.run] dataform run --json --actions x15df_tbl,x15df_assert,x15df_after_assert,x15df_jit  --job-labels x15case=k_after -> exit 0

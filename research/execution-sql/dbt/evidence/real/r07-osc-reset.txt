@@ -1,0 +1,48 @@
+# real run: dbt run --full-refresh --select x15dbt_osc_ignore x15dbt_osc_append x15dbt_osc_sync x15dbt_osc_fail  -> exit 0
+--- [9] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [15] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [24] SQL  node=model.probe.x15dbt_osc_append
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_append`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [32] RESULT 1 of 4 OK created sql incremental model probe_dbt.x15dbt_osc_append ........ [CREATE TABLE (<stats>) in <time>]
+
+--- [42] SQL  node=model.probe.x15dbt_osc_fail
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_fail`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [50] RESULT 2 of 4 OK created sql incremental model probe_dbt.x15dbt_osc_fail .......... [CREATE TABLE (<stats>) in <time>]
+
+--- [60] SQL  node=model.probe.x15dbt_osc_ignore
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_ignore`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [68] RESULT 3 of 4 OK created sql incremental model probe_dbt.x15dbt_osc_ignore ........ [CREATE TABLE (<stats>) in <time>]
+
+--- [78] SQL  node=model.probe.x15dbt_osc_sync
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_sync`
+    OPTIONS()
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [86] RESULT 4 of 4 OK created sql incremental model probe_dbt.x15dbt_osc_sync .......... [CREATE TABLE (<stats>) in <time>]
+
+--- [90] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 4 results')
+
+--- [97] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+=== exit 0; 6 statements, 0 API calls listed

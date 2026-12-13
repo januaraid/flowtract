@@ -1,0 +1,52 @@
+# real run: dbt run  -> exit 1
+--- [9] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (at timestamp, what string)
+
+--- [13] RESULT 1 of 1 ERROR hook: probe.on-run-start.0 ........................................ [ERROR in <time>]
+
+--- [14] RESULT 1 of 17 SKIP relation probe_dbt.x15dbt_tbl ................................. [SKIP]
+
+--- [15] RESULT 2 of 17 SKIP relation probe_dbt.x15dbt_inc_merge ........................... [SKIP]
+
+--- [16] RESULT 3 of 17 SKIP relation probe_dbt.x15dbt_dyn ................................. [SKIP]
+
+--- [17] RESULT 4 of 17 SKIP relation probe_dbt.x15dbt_hooks ............................... [SKIP]
+
+--- [18] RESULT 5 of 17 SKIP relation probe_dbt.x15dbt_inc_order ........................... [SKIP]
+
+--- [19] RESULT 6 of 17 SKIP relation probe_dbt.x15dbt_inc_append .......................... [SKIP]
+
+--- [20] RESULT 7 of 17 SKIP relation probe_dbt.x15dbt_from_seed ........................... [SKIP]
+
+--- [21] RESULT 8 of 17 SKIP relation probe_dbt.x15dbt_osc_sync ............................ [SKIP]
+
+--- [22] RESULT 9 of 17 SKIP relation probe_dbt.x15dbt_inc_part ............................ [SKIP]
+
+--- [23] RESULT 10 of 17 SKIP relation probe_dbt.x15dbt_inc_protected ...................... [SKIP]
+
+--- [24] RESULT 11 of 17 SKIP relation probe_dbt.x15dbt_osc_fail ........................... [SKIP]
+
+--- [25] RESULT 12 of 17 SKIP relation probe_dbt.x15dbt_custom_mat ......................... [SKIP]
+
+--- [26] RESULT 13 of 17 SKIP relation probe_dbt.x15dbt_vw ................................. [SKIP]
+
+--- [27] RESULT 14 of 17 SKIP relation probe_dbt.x15dbt_osc_append ......................... [SKIP]
+
+--- [28] RESULT 15 of 17 SKIP relation probe_dbt.x15dbt_star ............................... [SKIP]
+
+--- [29] RESULT 16 of 17 SKIP relation probe_dbt.x15dbt_inc_io ............................. [SKIP]
+
+--- [30] RESULT 17 of 17 SKIP relation probe_dbt.x15dbt_osc_ignore ......................... [SKIP]
+
+--- [33] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (at, what) values (current_timestamp(), 'run-end 0 results')
+
+--- [37] RESULT 1 of 1 ERROR hook: probe.on-run-end.0 .......................................... [ERROR in <time>]
+
+--- [39] RESULT   probe.on-run-start.0 failed, error:
+ Syntax error: Unexpected keyword AT at [2:56]
+
+--- [40] RESULT   probe.on-run-end.0 failed, error:
+ Syntax error: Unexpected keyword AT at [2:41]
+
+=== exit 1; 2 statements, 0 API calls listed

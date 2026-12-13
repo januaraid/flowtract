@@ -1,0 +1,6 @@
+# stand-in (in-process, state present.json, nothing sent): dbt show --select x15dbt_inc_merge  -> exit 0
+--- [12] SQL  node=model.probe.x15dbt_inc_merge
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+  limit 5
+
+=== exit 0; 1 statements, 0 API calls listed

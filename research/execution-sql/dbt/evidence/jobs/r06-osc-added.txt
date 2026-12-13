@@ -1,0 +1,19 @@
+# job history (INFORMATION_SCHEMA.JOBS_BY_USER) of the real run r06-osc-added
+| # | parent | job_type | statement_type | state | destination | dml_statistics | labels | query (start) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 |  | QUERY | CREATE_TABLE | DONE | probe_dbt.x15dbt_audit |  | dbt_invocation_id | create table if not exists probe_dbt.x15dbt_audit (ts timestamp, w |
+| 2 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_osc_append__dbt_tmp<N> |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_os |
+| 3 |  | QUERY | MERGE | DONE | probe_dbt.x15dbt_osc_append | {"inserted_row_count":1,"deleted_row_count":0,"updated_row_count":0} | dbt_invocation_id | -- back compat for old kwarg name merge into `flowtract-fixture`.`p |
+| 4 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_osc_fail__dbt_tmp<N> |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_os |
+| 5 |  | QUERY | MERGE | DONE | probe_dbt.x15dbt_osc_ignore | {"inserted_row_count":1,"deleted_row_count":0,"updated_row_count":0} | dbt_invocation_id | -- back compat for old kwarg name merge into `flowtract-fixture`.`p |
+| 6 |  | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_osc_sync__dbt_tmp<N> |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_os |
+| 7 |  | QUERY | MERGE | DONE | probe_dbt.x15dbt_osc_sync | {"inserted_row_count":1,"deleted_row_count":0,"updated_row_count":0} | dbt_invocation_id | -- back compat for old kwarg name merge into `flowtract-fixture`.`p |
+| 8 |  | QUERY | INSERT | DONE | probe_dbt.x15dbt_audit | {"inserted_row_count":1,"deleted_row_count":null,"updated_row_count":null} | dbt_invocation_id | insert into probe_dbt.x15dbt_audit (ts, what) values (current_time |
+
+8 jobs (0 script child jobs)
+statements in the capture: 8; top-level jobs in the history: 8; statements of the capture without a job of equal text: 0
+state-changing API calls of the capture that are not query jobs (4) - none of them appears in the job history unless it is a load/copy job:
+   PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_osc_append
+   DELETE /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_osc_append__dbt_tmp<N>
+   PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_osc_sync
+   DELETE /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_osc_sync__dbt_tmp<N>

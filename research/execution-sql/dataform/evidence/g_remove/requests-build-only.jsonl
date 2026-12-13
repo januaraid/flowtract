@@ -1,0 +1,5 @@
+{"method": "GET", "path": "/bigquery/v2/projects/flowtract-fixture/datasets/probe_dataform/tables/x15df_sc_extend", "status": 200, "body": null}
+{"method": "GET", "path": "/bigquery/v2/projects/flowtract-fixture/datasets/probe_dataform/tables/x15df_sc_sync", "status": 200, "body": null}
+{"method": "GET", "path": "/bigquery/v2/projects/flowtract-fixture/datasets/probe_dataform/tables/x15df_scm_sync", "status": 200, "body": null}
+{"method": "GET", "path": "/bigquery/v2/projects/flowtract-fixture/datasets/probe_dataform/tables/x15df_sc_ignore", "status": 200, "body": null}
+{"method": "GET", "path": "/bigquery/v2/projects/flowtract-fixture/datasets/probe_dataform/tables/x15df_sc_fail", "status": 200, "body": null}

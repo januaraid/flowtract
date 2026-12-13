@@ -1,0 +1,29 @@
+{
+ "type": "TABLE",
+ "description": "probe: plain table",
+ "labels": {
+  "probe": "x15"
+ },
+ "schema": {
+  "fields": [
+   {
+    "description": "the key",
+    "name": "k",
+    "type": "INTEGER"
+   },
+   {
+    "description": "the value",
+    "name": "v",
+    "type": "STRING"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER"
+   }
+  ]
+ },
+ "tableReference": {
+  "datasetId": "probe_dataform",
+  "tableId": "x15df_tbl"
+ }
+}

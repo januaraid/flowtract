@@ -1,0 +1,11 @@
+| node | items A | items B | result |
+| --- | --- | --- | --- |
+| operation.probe.probe-on-run-start-0 | 1 | 1 | identical |
+| model.probe.x15dbt_osc_append | 4 | 4 | identical |
+| model.probe.x15dbt_osc_fail | 1 | 1 | identical |
+| model.probe.x15dbt_osc_ignore | 1 | 1 | identical |
+| model.probe.x15dbt_osc_sync | 4 | 4 | identical |
+| operation.probe.probe-on-run-end-0 | 1 | 1 | identical |
+
+6 nodes identical, 0 different (after ignoring query comment, whitespace, temp-table digits)
+

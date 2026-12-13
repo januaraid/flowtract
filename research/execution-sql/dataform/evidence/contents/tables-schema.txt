@@ -1,0 +1,72 @@
+## columns before g_add (after full refresh with shape=base)
+table_name,cols
+x15df_sc_extend,"k INT64, v STRING, w INT64"
+x15df_sc_fail,"k INT64, v STRING, w INT64"
+x15df_sc_ignore,"k INT64, v STRING, w INT64"
+x15df_sc_sync,"k INT64, v STRING, w INT64"
+x15df_scm_sync,"k INT64, v STRING, w INT64"
+
+## columns after g_add
+table_name,cols
+x15df_sc_extend,"k INT64, v STRING, w INT64, x INT64"
+x15df_sc_fail,"k INT64, v STRING, w INT64"
+x15df_sc_ignore,"k INT64, v STRING, w INT64"
+x15df_sc_sync,"k INT64, v STRING, w INT64, x INT64"
+x15df_scm_sync,"k INT64, v STRING, w INT64, x INT64"
+
+## after g_add (source S1 (1,a,10),(2,b,20); before: 2 rows k,v,w)
+t,n,content
+x15df_sc_extend,4,"{""k"":1,""v"":""a"",""w"":10,""x"":20} {""k"":1,""v"":""a"",""w"":10,""x"":null} {""k"":2,""v"":""b"",""w"":20,""x"":40} {""k"":2,""v"":""b"",""w"":20,""x"":null}"
+x15df_sc_fail,2,"{""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""b"",""w"":20}"
+x15df_sc_ignore,4,"{""k"":1,""v"":""a"",""w"":10} {""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""b"",""w"":20} {""k"":2,""v"":""b"",""w"":20}"
+x15df_sc_sync,4,"{""k"":1,""v"":""a"",""w"":10,""x"":20} {""k"":1,""v"":""a"",""w"":10,""x"":null} {""k"":2,""v"":""b"",""w"":20,""x"":40} {""k"":2,""v"":""b"",""w"":20,""x"":null}"
+x15df_scm_sync,2,"{""k"":1,""v"":""a"",""w"":10,""x"":20} {""k"":2,""v"":""b"",""w"":20,""x"":40}"
+
+## columns before g_remove (after full refresh with shape=base)
+table_name,cols
+x15df_sc_extend,"k INT64, v STRING, w INT64"
+x15df_sc_fail,"k INT64, v STRING, w INT64"
+x15df_sc_ignore,"k INT64, v STRING, w INT64"
+x15df_sc_sync,"k INT64, v STRING, w INT64"
+x15df_scm_sync,"k INT64, v STRING, w INT64"
+
+## columns after g_remove
+table_name,cols
+x15df_sc_extend,"k INT64, v STRING, w INT64"
+x15df_sc_fail,"k INT64, v STRING, w INT64"
+x15df_sc_ignore,"k INT64, v STRING, w INT64"
+x15df_sc_sync,"k INT64, v STRING"
+x15df_scm_sync,"k INT64, v STRING"
+
+## after g_remove (source S1 (1,a,10),(2,b,20); before: 2 rows k,v,w)
+t,n,content
+x15df_sc_extend,2,"{""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""b"",""w"":20}"
+x15df_sc_fail,2,"{""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""b"",""w"":20}"
+x15df_sc_ignore,2,"{""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""b"",""w"":20}"
+x15df_sc_sync,4,"{""k"":1,""v"":""a""} {""k"":1,""v"":""a""} {""k"":2,""v"":""b""} {""k"":2,""v"":""b""}"
+x15df_scm_sync,2,"{""k"":1,""v"":""a""} {""k"":2,""v"":""b""}"
+
+## columns before g_type (after full refresh with shape=base)
+table_name,cols
+x15df_sc_extend,"k INT64, v STRING, w INT64"
+x15df_sc_fail,"k INT64, v STRING, w INT64"
+x15df_sc_ignore,"k INT64, v STRING, w INT64"
+x15df_sc_sync,"k INT64, v STRING, w INT64"
+x15df_scm_sync,"k INT64, v STRING, w INT64"
+
+## columns after g_type
+table_name,cols
+x15df_sc_extend,"k INT64, v STRING, w INT64"
+x15df_sc_fail,"k INT64, v STRING, w INT64"
+x15df_sc_ignore,"k INT64, v STRING, w INT64"
+x15df_sc_sync,"k INT64, v STRING, w INT64"
+x15df_scm_sync,"k INT64, v STRING, w INT64"
+
+## after g_type (source S1 (1,a,10),(2,b,20); before: 2 rows k,v,w)
+t,n,content
+x15df_sc_extend,2,"{""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""b"",""w"":20}"
+x15df_sc_fail,2,"{""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""b"",""w"":20}"
+x15df_sc_ignore,2,"{""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""b"",""w"":20}"
+x15df_sc_sync,2,"{""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""b"",""w"":20}"
+x15df_scm_sync,2,"{""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""b"",""w"":20}"
+

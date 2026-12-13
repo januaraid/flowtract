@@ -1,0 +1,27 @@
+{
+ "type": "TABLE",
+ "schema": {
+  "fields": [
+   {
+    "name": "id",
+    "type": "INTEGER"
+   },
+   {
+    "name": "d",
+    "type": "DATE"
+   },
+   {
+    "name": "v",
+    "type": "STRING"
+   }
+  ]
+ },
+ "timePartitioning": {
+  "field": "d",
+  "type": "DAY"
+ },
+ "tableReference": {
+  "datasetId": "probe_dataform",
+  "tableId": "x15df_io"
+ }
+}

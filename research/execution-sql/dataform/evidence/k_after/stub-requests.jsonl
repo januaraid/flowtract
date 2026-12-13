@@ -1,0 +1,3 @@
+{"method": "GET", "path": "/projects/flowtract-fixture/datasets/probe_dataform/tables/x15df_after_assert?prettyPrint=false", "status": 404, "body": null}
+{"method": "GET", "path": "/projects/flowtract-fixture/datasets/probe_dataform/tables/x15df_jit?prettyPrint=false", "status": 200, "body": null}
+{"method": "GET", "path": "/projects/flowtract-fixture/datasets/probe_dataform/tables/x15df_tbl?prettyPrint=false", "status": 200, "body": null}

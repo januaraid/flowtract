@@ -1,0 +1,5 @@
+# real run: dbt compile  -> exit 0
+--- [14] SQL  node=model.probe.x15dbt_dyn
+select distinct c from `flowtract-fixture`.`probe_source`.`x15dbt_cat` order by c
+
+=== exit 0; 1 statements, 0 API calls listed

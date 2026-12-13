@@ -1,0 +1,24 @@
+| node | items A | items B | result |
+| --- | --- | --- | --- |
+| operation.probe.probe-on-run-start-0 | 1 | 1 | identical |
+| model.probe.x15dbt_custom_mat | 2 | 2 | identical |
+| model.probe.x15dbt_dyn | 2 | 2 | identical |
+| model.probe.x15dbt_from_seed | 1 | 1 | identical |
+| model.probe.x15dbt_hooks | 4 | 4 | identical |
+| model.probe.x15dbt_inc_append | 1 | 1 | identical |
+| model.probe.x15dbt_inc_io | 1 | 1 | identical |
+| model.probe.x15dbt_inc_merge | 1 | 1 | identical |
+| model.probe.x15dbt_inc_order | 1 | 1 | identical |
+| model.probe.x15dbt_inc_part | 1 | 1 | identical |
+| model.probe.x15dbt_inc_protected | 1 | 1 | identical |
+| model.probe.x15dbt_osc_append | 3 | 3 | identical |
+| model.probe.x15dbt_osc_fail | 3 | 3 | identical |
+| model.probe.x15dbt_osc_ignore | 1 | 1 | identical |
+| model.probe.x15dbt_osc_sync | 3 | 3 | identical |
+| model.probe.x15dbt_star | 1 | 1 | identical |
+| model.probe.x15dbt_tbl | 3 | 3 | identical |
+| model.probe.x15dbt_vw | 1 | 1 | identical |
+| operation.probe.probe-on-run-end-0 | 1 | 1 | identical |
+
+19 nodes identical, 0 different (after ignoring query comment, whitespace, temp-table digits)
+

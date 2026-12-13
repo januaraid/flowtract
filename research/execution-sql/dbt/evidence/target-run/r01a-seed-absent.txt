@@ -1,0 +1,6 @@
+# target/run of the real run r01a-seed-absent compared with what was sent
+| node | statements sent | API calls (state-changing) | file in target/run | file text equals statement no. | sent but not in target/run |
+| --- | --- | --- | --- | --- | --- |
+| operation.probe.probe-on-run-start-0 | 1 | 0 | NO | - | 1 statements, 0 API calls |
+| seed.probe.x15dbt_seed | 1 | 1 | yes | none (text differs) | 1 statements, 1 API calls |
+| operation.probe.probe-on-run-end-0 | 1 | 0 | NO | - | 1 statements, 0 API calls |

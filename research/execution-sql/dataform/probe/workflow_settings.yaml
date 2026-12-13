@@ -1,0 +1,10 @@
+# Fictional probe project of the E1.5 investigation (Dataform). No real data, no real project id.
+# The real project id is given only on the command line (--default-database).
+defaultProject: flowtract-fixture
+defaultLocation: US
+defaultDataset: probe_dataform
+defaultAssertionDataset: probe_dataform
+dataformCoreVersion: 3.2.1
+vars:
+  shape: base
+  postfail: "0"

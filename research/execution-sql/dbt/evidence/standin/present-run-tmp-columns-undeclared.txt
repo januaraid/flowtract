@@ -1,0 +1,350 @@
+# stand-in (in-process, state present.json, nothing sent): dbt run  -> exit 1
+--- [12] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [19] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [26] SQL  node=model.probe.x15dbt_custom_mat
+truncate table `flowtract-fixture`.`probe_dbt`.`x15dbt_custom_mat`
+
+--- [36] SQL  node=model.probe.x15dbt_custom_mat
+insert into `flowtract-fixture`.`probe_dbt`.`x15dbt_custom_mat` (k, v)
+select k, v from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+
+--- [43] RESULT 1 of 17 OK created sql probe_mat model probe_dbt.x15dbt_custom_mat ......... [INSERT (<stats>) in <time>]
+
+--- [49] SQL  node=model.probe.x15dbt_dyn
+select distinct c from `flowtract-fixture`.`probe_source`.`x15dbt_cat` order by c
+
+--- [63] SQL  node=model.probe.x15dbt_dyn
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_dyn`
+    OPTIONS()
+    as (
+select k, countif(v = 'a') as n_a, countif(v = 'b') as n_b
+from `flowtract-fixture`.`probe_source`.`x15dbt_src` group by k
+    );
+
+--- [72] RESULT 2 of 17 OK created sql table model probe_dbt.x15dbt_dyn .................... [CREATE TABLE (<stats>) in <time>]
+
+--- [83] SQL  node=model.probe.x15dbt_from_seed
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_from_seed`
+    OPTIONS()
+    as (
+select s.code, s.label, count(t.k) as n from `flowtract-fixture`.`probe_dbt`.`x15dbt_seed` s
+left join `flowtract-fixture`.`probe_source`.`x15dbt_src` t on t.v = s.code group by 1, 2
+    );
+
+--- [92] RESULT 3 of 17 OK created sql table model probe_dbt.x15dbt_from_seed .............. [CREATE TABLE (<stats>) in <time>]
+
+--- [100] SQL  node=model.probe.x15dbt_hooks
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'pre x15dbt_hooks')
+
+--- [110] SQL  node=model.probe.x15dbt_hooks
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_hooks`
+    OPTIONS()
+    as (
+select k, v from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [119] SQL  node=model.probe.x15dbt_hooks
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'post x15dbt_hooks')
+
+--- [126] SQL  node=model.probe.x15dbt_hooks
+select 1
+
+--- [135] RESULT 4 of 17 OK created sql table model probe_dbt.x15dbt_hooks .................. [CREATE TABLE (<stats>) in <time>]
+
+--- [146] SQL  node=model.probe.x15dbt_inc_append
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_append` as DBT_INTERNAL_DEST
+        using (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+where coalesce(k, -1) >= (select coalesce(max(k), -1) from `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_append`)
+        ) as DBT_INTERNAL_SOURCE
+        on (FALSE)
+    when not matched then insert
+        (`k`, `v`, `w`)
+    values
+        (`k`, `v`, `w`)
+
+--- [153] RESULT 5 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_append ....... [MERGE (<stats>) in <time>]
+
+--- [164] SQL  node=model.probe.x15dbt_inc_io
+-- generated script to merge partitions into `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_io`
+      declare dbt_partitions_for_replacement array<date>;
+       -- 1. create a temp table with model data
+    create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_io__dbt_tmp<N>`
+    partition by d
+    OPTIONS(
+      expiration_timestamp=TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 hour)
+    )
+    as (
+select k, v, w, d from `flowtract-fixture`.`probe_source`.`x15dbt_src` where d is not null
+    );
+      -- 2. define partitions to update
+      set (dbt_partitions_for_replacement) = (
+          select as struct
+              -- IGNORE NULLS: this needs to be aligned to _dbt_max_partition, which ignores null
+              array_agg(distinct date(d) IGNORE NULLS)
+          from `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_io__dbt_tmp<N>`
+      );
+      -- 3. run the merge statement
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_io` as DBT_INTERNAL_DEST
+        using (
+        select
+        * from `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_io__dbt_tmp<N>`
+      ) as DBT_INTERNAL_SOURCE
+        on FALSE
+    when not matched by source
+         and date(DBT_INTERNAL_DEST.d) in unnest(dbt_partitions_for_replacement)
+        then delete
+    when not matched then insert
+        (`k`, `v`, `w`, `d`)
+    values
+        (`k`, `v`, `w`, `d`)
+;
+      -- 4. clean up the temp table
+      drop table if exists `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_io__dbt_tmp<N>`
+
+--- [171] RESULT 6 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_io ........... [SCRIPT (0 processed) in <time>]
+
+--- [182] SQL  node=model.probe.x15dbt_inc_merge
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_merge` as DBT_INTERNAL_DEST
+        using (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`w` = DBT_INTERNAL_SOURCE.`w`
+    when not matched then insert
+        (`k`, `v`, `w`)
+    values
+        (`k`, `v`, `w`)
+
+--- [189] RESULT 7 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_merge ........ [MERGE (<stats>) in <time>]
+
+--- [200] SQL  node=model.probe.x15dbt_inc_order
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_order` as DBT_INTERNAL_DEST
+        using (
+select w, v, k from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`w` = DBT_INTERNAL_SOURCE.`w`
+    when not matched then insert
+        (`k`, `v`, `w`)
+    values
+        (`k`, `v`, `w`)
+
+--- [207] RESULT 8 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_order ........ [MERGE (<stats>) in <time>]
+
+--- [218] SQL  node=model.probe.x15dbt_inc_part
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_part` as DBT_INTERNAL_DEST
+        using (
+select k, v, w, d from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`w` = DBT_INTERNAL_SOURCE.`w`,`d` = DBT_INTERNAL_SOURCE.`d`
+    when not matched then insert
+        (`k`, `v`, `w`, `d`)
+    values
+        (`k`, `v`, `w`, `d`)
+
+--- [225] RESULT 9 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_part ......... [MERGE (<stats>) in <time>]
+
+--- [236] SQL  node=model.probe.x15dbt_inc_protected
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_protected` as DBT_INTERNAL_DEST
+        using (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+        ) as DBT_INTERNAL_SOURCE
+        on (FALSE)
+    when not matched then insert
+        (`k`, `v`, `w`)
+    values
+        (`k`, `v`, `w`)
+
+--- [243] RESULT 10 of 17 OK created sql incremental model probe_dbt.x15dbt_inc_protected ... [MERGE (<stats>) in <time>]
+
+--- [251] SQL  node=model.probe.x15dbt_osc_append
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_append__dbt_tmp<N>`
+    OPTIONS(
+      expiration_timestamp=TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 hour)
+    )
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [274] SQL  node=model.probe.x15dbt_osc_append
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_append` as DBT_INTERNAL_DEST
+        using (
+        select
+        * from `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_append__dbt_tmp<N>`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`w` = DBT_INTERNAL_SOURCE.`w`
+    when not matched then insert
+        (`k`, `v`, `w`)
+    values
+        (`k`, `v`, `w`)
+
+--- [282] API  DELETE /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_osc_append__dbt_tmp<N>  -> 204
+
+
+--- [283] RESULT 11 of 17 OK created sql incremental model probe_dbt.x15dbt_osc_append ...... [MERGE (<stats>) in <time>]
+
+--- [291] SQL  node=model.probe.x15dbt_osc_fail
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_fail__dbt_tmp<N>`
+    OPTIONS(
+      expiration_timestamp=TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 hour)
+    )
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [304] RESULT Compilation Error in model x15dbt_osc_fail (models\x15dbt_osc_fail.sql)
+  
+              The source and target schemas on this incremental model are out of sync!
+              They can be reconciled in several ways:
+                - set the `on_schema_change` config to either append_new_columns or sync_all_columns, depending on your situation.
+                - Re-run the incremental model with `full_refresh: True` to update the target schema.
+                - update the schema manually and re-run the process.
+  
+              Additional troubleshooting context:
+                 Source columns not in target: []
+                 Target columns not in source: [<BigQueryColumn k (INT64, NULLABLE)>, <BigQueryColumn v (STRING, NULLABLE)>, <BigQueryColumn w (INT64, NULLABLE)>]
+                 New column types: []
+          
+  
+  > in macro bigquery__process_schema_changes (macros\materializations\models\incremental\on_schema_change.sql)
+  > called by macro materialization_incremental_bigquery (macros\materializations\incremental.sql)
+  > called by model x15dbt_osc_fail (models\x15dbt_osc_fail.sql)
+
+--- [305] RESULT 12 of 17 ERROR creating sql incremental model probe_dbt.x15dbt_osc_fail .... [ERROR in <time>]
+
+--- [317] SQL  node=model.probe.x15dbt_osc_ignore
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_ignore` as DBT_INTERNAL_DEST
+        using (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`w` = DBT_INTERNAL_SOURCE.`w`
+    when not matched then insert
+        (`k`, `v`, `w`)
+    values
+        (`k`, `v`, `w`)
+
+--- [324] RESULT 13 of 17 OK created sql incremental model probe_dbt.x15dbt_osc_ignore ...... [MERGE (<stats>) in <time>]
+
+--- [332] SQL  node=model.probe.x15dbt_osc_sync
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_sync__dbt_tmp<N>`
+    OPTIONS(
+      expiration_timestamp=TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 hour)
+    )
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [354] SQL  node=model.probe.x15dbt_osc_sync
+alter table `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_sync` drop column `k`, drop column `v`, drop column `w`
+
+--- [367] SQL  node=model.probe.x15dbt_osc_sync
+-- back compat for old kwarg name
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_sync` as DBT_INTERNAL_DEST
+        using (
+        select
+        * from `flowtract-fixture`.`probe_dbt`.`x15dbt_osc_sync__dbt_tmp<N>`
+        ) as DBT_INTERNAL_SOURCE
+        on (
+                    DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+                )
+    when matched then update set
+        `k` = DBT_INTERNAL_SOURCE.`k`,`v` = DBT_INTERNAL_SOURCE.`v`,`w` = DBT_INTERNAL_SOURCE.`w`
+    when not matched then insert
+        (`k`, `v`, `w`)
+    values
+        (`k`, `v`, `w`)
+
+--- [375] API  DELETE /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_osc_sync__dbt_tmp<N>  -> 204
+
+
+--- [376] RESULT 14 of 17 OK created sql incremental model probe_dbt.x15dbt_osc_sync ........ [MERGE (<stats>) in <time>]
+
+--- [389] SQL  node=model.probe.x15dbt_star
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_star`
+    OPTIONS()
+    as (
+select k, v, d
+from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [398] RESULT 15 of 17 OK created sql table model probe_dbt.x15dbt_star .................. [CREATE TABLE (<stats>) in <time>]
+
+--- [409] SQL  node=model.probe.x15dbt_tbl
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_tbl`
+    OPTIONS(
+      description="""probe table with persisted docs""",
+      labels=[('probe', 'x15')]
+    )
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [421] API  PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_tbl  -> 200
+{"description": "probe table with persisted docs"}
+
+--- [427] API  PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_tbl  -> 200
+{"schema": {"fields": [{"description": "the key", "fields": [], "mode": "NULLABLE", "name": "k", "policyTags": {"names": []}, "type": "INTEGER"}, {"description": "a value", "fields": [], "mode": "NULLABLE", "name": "v", "policyTags": {"names": []}, "type": "STRING"}, {"fields": [], "mode": "NULLABLE", "name": "w", "type": "INTEGER"}]}}
+
+--- [428] RESULT 16 of 17 OK created sql table model probe_dbt.x15dbt_tbl ................... [CREATE TABLE (<stats>) in <time>]
+
+--- [437] SQL  node=model.probe.x15dbt_vw
+create or replace view `flowtract-fixture`.`probe_dbt`.`x15dbt_vw`
+  OPTIONS()
+  as
+select k, v from `flowtract-fixture`.`probe_dbt`.`x15dbt_tbl` where k is not null;
+
+--- [444] RESULT 17 of 17 OK created sql view model probe_dbt.x15dbt_vw ..................... [CREATE VIEW (0 processed) in <time>]
+
+--- [448] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 17 results')
+
+--- [455] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+--- [457] RESULT   Compilation Error in model x15dbt_osc_fail (models\x15dbt_osc_fail.sql)
+  
+              The source and target schemas on this incremental model are out of sync!
+              They can be reconciled in several ways:
+                - set the `on_schema_change` config to either append_new_columns or sync_all_columns, depending on your situation.
+                - Re-run the incremental model with `full_refresh: True` to update the target schema.
+                - update the schema manually and re-run the process.
+  
+              Additional troubleshooting context:
+                 Source columns not in target: []
+                 Target columns not in source: [<BigQueryColumn k (INT64, NULLABLE)>, <BigQueryColumn v (STRING, NULLABLE)>, <BigQueryColumn w (INT64, NULLABLE)>]
+                 New column types: []
+          
+  
+  > in macro bigquery__process_schema_changes (macros\materializations\models\incremental\on_schema_change.sql)
+  > called by macro materialization_incremental_bigquery (macros\materializations\incremental.sql)
+  > called by model x15dbt_osc_fail (models\x15dbt_osc_fail.sql)
+
+=== exit 1; 27 statements, 4 API calls listed

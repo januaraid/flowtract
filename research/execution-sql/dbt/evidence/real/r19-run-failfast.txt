@@ -1,0 +1,72 @@
+# real run: dbt run --fail-fast --select x15dbt_tbl+ x15dbt_hooks x15dbt_from_seed --vars "{fail_post: true}"  -> exit 1
+--- [9] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [15] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [24] SQL  node=model.probe.x15dbt_from_seed
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_from_seed`
+    OPTIONS()
+    as (
+select s.code, s.label, count(t.k) as n from `flowtract-fixture`.`probe_dbt`.`x15dbt_seed` s
+left join `flowtract-fixture`.`probe_source`.`x15dbt_src` t on t.v = s.code group by 1, 2
+    );
+
+--- [32] RESULT 1 of 4 OK created sql table model probe_dbt.x15dbt_from_seed ............... [CREATE TABLE (<stats>) in <time>]
+
+--- [40] SQL  node=model.probe.x15dbt_hooks
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'pre x15dbt_hooks')
+
+--- [49] SQL  node=model.probe.x15dbt_hooks
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_hooks`
+    OPTIONS()
+    as (
+select k, v from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [57] SQL  node=model.probe.x15dbt_hooks
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'post x15dbt_hooks')
+
+--- [66] SQL  node=model.probe.x15dbt_hooks
+select error("x15 post-hook failure")
+
+--- [70] RESULT Database Error in model x15dbt_hooks (models\x15dbt_hooks.sql)
+  x15 post-hook failure
+  compiled code at <target-path>\run\probe\models\x15dbt_hooks.sql
+
+--- [71] RESULT 2 of 4 ERROR creating sql table model probe_dbt.x15dbt_hooks ............... [ERROR in <time>]
+
+--- [82] SQL  node=model.probe.x15dbt_tbl
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_tbl`
+    OPTIONS(
+      description="""probe table with persisted docs""",
+      labels=[('probe', 'x15')]
+    )
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [91] API  PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_tbl  -> ok
+{"description": "probe table with persisted docs"}
+
+--- [94] API  PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_tbl  -> ok
+{"schema": {"fields": [{"description": "the key", "fields": [], "mode": "NULLABLE", "name": "k", "policyTags": {"names": []}, "type": "INTEGER"}, {"description": "a value", "fields": [], "mode": "NULLABLE", "name": "v", "policyTags": {"names": []}, "type": "STRING"}, {"fields": [], "mode": "NULLABLE", "name": "w", "type": "INTEGER"}]}}
+
+--- [95] RESULT 3 of 4 OK created sql table model probe_dbt.x15dbt_tbl ..................... [CREATE TABLE (<stats>) in <time>]
+
+--- [97] RESULT   Database Error in model x15dbt_hooks (models\x15dbt_hooks.sql)
+  x15 post-hook failure
+  compiled code at <target-path>\run\probe\models\x15dbt_hooks.sql
+
+--- [100] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 4 results')
+
+--- [107] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+--- [109] RESULT   Database Error in model x15dbt_hooks (models\x15dbt_hooks.sql)
+  x15 post-hook failure
+  compiled code at <target-path>\run\probe\models\x15dbt_hooks.sql
+
+--- [110] RESULT   Skipping due to fail_fast
+
+=== exit 1; 8 statements, 2 API calls listed

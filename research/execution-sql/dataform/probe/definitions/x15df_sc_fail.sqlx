@@ -1,0 +1,2 @@
+config { type: "incremental", onSchemaChange: "FAIL" }
+SELECT ${shape.cols()} FROM ${ref("x15df_src")}

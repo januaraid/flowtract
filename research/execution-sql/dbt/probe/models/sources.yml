@@ -1,0 +1,19 @@
+version: 2
+sources:
+  - name: src
+    database: "{{ env_var('FLOWTRACT_BQ_PROJECT') }}"
+    schema: probe_source
+    tables:
+      - name: x15dbt_src     # k INT64, v STRING, w INT64, d DATE
+      - name: x15dbt_cat     # c STRING
+models:
+  - name: x15dbt_tbl
+    description: "probe table with persisted docs"
+    config:
+      persist_docs: {relation: true, columns: true}
+      labels: {probe: "x15"}
+    columns:
+      - name: k
+        description: "the key"
+      - name: v
+        description: "a value"

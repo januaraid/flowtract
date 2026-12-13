@@ -1,0 +1,5 @@
+config {
+  type: "table",
+  assertions: { uniqueKey: ["k"], nonNull: ["v"] }
+}
+SELECT k, v FROM ${ref("x15df_src")} WHERE k IS NOT NULL

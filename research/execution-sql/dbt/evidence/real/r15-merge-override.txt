@@ -1,0 +1,27 @@
+# real run: dbt run --select x15dbt_inc_merge --vars "{override_merge: true}"  -> exit 0
+--- [9] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [15] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [24] SQL  node=model.probe.x15dbt_inc_merge
+-- back compat for old kwarg name
+    /* probe: project override of get_merge_sql */
+    merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_merge` as DBT_INTERNAL_DEST
+    using (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+        ) as DBT_INTERNAL_SOURCE
+    on DBT_INTERNAL_SOURCE.k = DBT_INTERNAL_DEST.k
+    when matched and DBT_INTERNAL_SOURCE.w > DBT_INTERNAL_DEST.w then update set v = DBT_INTERNAL_SOURCE.v, w = DBT_INTERNAL_SOURCE.w
+    when not matched then insert (`k`, `v`, `w`)
+      values (`k`, `v`, `w`)
+    when not matched by source then delete
+
+--- [31] RESULT 1 of 1 OK created sql incremental model probe_dbt.x15dbt_inc_merge ......... [MERGE (<stats>) in <time>]
+
+--- [35] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 1 results')
+
+--- [42] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+=== exit 0; 3 statements, 0 API calls listed

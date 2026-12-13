@@ -1,0 +1,69 @@
+# real run: dbt snapshot  -> exit 0
+--- [9] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [15] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [22] SQL  node=snapshot.probe.x15dbt_snap
+select * from (
+    select *,
+        to_hex(md5(concat(coalesce(cast(k as string), ''), '|',coalesce(cast(
+    current_timestamp()
+ as string), '')))) as dbt_scd_id,
+    current_timestamp()
+ as dbt_updated_at,
+    current_timestamp()
+ as dbt_valid_from,
+  coalesce(nullif(
+    current_timestamp()
+,
+    current_timestamp()
+), null)
+  as dbt_valid_to
+from (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src` where k is not null
+    ) sbq
+    ) as __dbt_sbq
+    where false and current_timestamp() = current_timestamp()
+    limit 0
+
+--- [27] SQL  node=snapshot.probe.x15dbt_snap
+select * from (
+        select
+    current_timestamp()
+ as dbt_snapshot_time
+    ) as __dbt_sbq
+    where false and current_timestamp() = current_timestamp()
+    limit 0
+
+--- [33] SQL  node=snapshot.probe.x15dbt_snap
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_snap`
+    OPTIONS()
+    as (
+    select *,
+        to_hex(md5(concat(coalesce(cast(k as string), ''), '|',coalesce(cast(
+    current_timestamp()
+ as string), '')))) as dbt_scd_id,
+    current_timestamp()
+ as dbt_updated_at,
+    current_timestamp()
+ as dbt_valid_from,
+  coalesce(nullif(
+    current_timestamp()
+,
+    current_timestamp()
+), null)
+  as dbt_valid_to
+from (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src` where k is not null
+    ) sbq
+    );
+
+--- [41] RESULT 1 of 1 OK snapshotted probe_dbt.x15dbt_snap ................................ [CREATE TABLE (<stats>) in <time>]
+
+--- [45] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 1 results')
+
+--- [52] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+=== exit 0; 5 statements, 0 API calls listed

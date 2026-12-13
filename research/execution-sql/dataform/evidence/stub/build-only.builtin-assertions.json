@@ -1,0 +1,140 @@
+{
+    "projectConfig": {
+        "warehouse": "bigquery",
+        "defaultSchema": "probe_dataform",
+        "assertionSchema": "probe_dataform",
+        "defaultDatabase": "flowtract-fixture",
+        "vars": {
+            "shape": "base",
+            "postfail": "0"
+        },
+        "defaultLocation": "US"
+    },
+    "runConfig": {
+        "actions": [
+            "*x15df_builtin*"
+        ],
+        "fullRefresh": false,
+        "overrideProtected": false
+    },
+    "actions": [
+        {
+            "tasks": [
+                {
+                    "type": "statement",
+                    "statement": "create or replace table `flowtract-fixture.probe_dataform.x15df_builtin` as \nSELECT k, v FROM `flowtract-fixture.probe_source.x15df_src` WHERE k IS NOT NULL"
+                }
+            ],
+            "type": "table",
+            "target": {
+                "schema": "probe_dataform",
+                "name": "x15df_builtin",
+                "database": "flowtract-fixture"
+            },
+            "tableType": "table",
+            "fileName": "definitions/x15df_builtin.sqlx",
+            "hermeticity": "NON_HERMETIC",
+            "dependencyTargets": [
+                {
+                    "schema": "probe_source",
+                    "name": "x15df_src",
+                    "database": "flowtract-fixture"
+                }
+            ]
+        },
+        {
+            "tasks": [
+                {
+                    "type": "statement",
+                    "statement": "\n      create or replace view `flowtract-fixture.probe_dataform.probe_dataform_x15df_builtin_assertions_uniqueKey_0` as \nSELECT\n  *\nFROM (\n  SELECT\n    k,\n    COUNT(1) AS index_row_count\n  FROM `flowtract-fixture.probe_dataform.x15df_builtin`\n  GROUP BY k\n  ) AS data\nWHERE index_row_count > 1\n"
+                },
+                {
+                    "type": "assertion",
+                    "statement": "select sum(1) as row_count from `flowtract-fixture.probe_dataform.probe_dataform_x15df_builtin_assertions_uniqueKey_0`"
+                }
+            ],
+            "type": "assertion",
+            "target": {
+                "schema": "probe_dataform",
+                "name": "probe_dataform_x15df_builtin_assertions_uniqueKey_0",
+                "database": "flowtract-fixture"
+            },
+            "fileName": "definitions/x15df_builtin.sqlx",
+            "hermeticity": "HERMETIC",
+            "dependencyTargets": [
+                {
+                    "schema": "probe_dataform",
+                    "name": "x15df_builtin",
+                    "database": "flowtract-fixture"
+                }
+            ]
+        },
+        {
+            "tasks": [
+                {
+                    "type": "statement",
+                    "statement": "\n      create or replace view `flowtract-fixture.probe_dataform.probe_dataform_x15df_builtin_assertions_rowConditions` as \nSELECT\n  'v IS NOT NULL' AS failing_row_condition,\n  *\nFROM `flowtract-fixture.probe_dataform.x15df_builtin`\nWHERE NOT (v IS NOT NULL)\n"
+                },
+                {
+                    "type": "assertion",
+                    "statement": "select sum(1) as row_count from `flowtract-fixture.probe_dataform.probe_dataform_x15df_builtin_assertions_rowConditions`"
+                }
+            ],
+            "type": "assertion",
+            "target": {
+                "schema": "probe_dataform",
+                "name": "probe_dataform_x15df_builtin_assertions_rowConditions",
+                "database": "flowtract-fixture"
+            },
+            "fileName": "definitions/x15df_builtin.sqlx",
+            "hermeticity": "HERMETIC",
+            "dependencyTargets": [
+                {
+                    "schema": "probe_dataform",
+                    "name": "x15df_builtin",
+                    "database": "flowtract-fixture"
+                }
+            ]
+        }
+    ],
+    "warehouseState": {
+        "tables": [
+            {
+                "target": {
+                    "schema": "probe_dataform",
+                    "name": "x15df_builtin",
+                    "database": "flowtract-fixture"
+                },
+                "fields": [
+                    {
+                        "name": "k",
+                        "primitive": "INTEGER"
+                    },
+                    {
+                        "name": "v",
+                        "primitive": "STRING"
+                    }
+                ],
+                "lastUpdatedMillis": "<removed>",
+                "type": "TABLE",
+                "bigquery": {
+                    "hasStreamingBuffer": false
+                }
+            }
+        ]
+    },
+    "declarationTargets": [
+        {
+            "schema": "probe_source",
+            "name": "x15df_src",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "probe_source",
+            "name": "x15df_ev",
+            "database": "flowtract-fixture"
+        }
+    ],
+    "jitData": {}
+}
+

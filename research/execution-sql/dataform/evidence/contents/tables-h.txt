@@ -1,0 +1,12 @@
+## after h_fullrefresh (--full-refresh; source (7,g,70); ev unchanged)
+t,n,content
+x15df_app,1,"{""k"":7,""v"":""g"",""w"":70}"
+x15df_io,3,"{""id"":3,""d"":""2026-01-02"",""v"":""c""} {""id"":4,""d"":""2026-01-03"",""v"":""d""} {""id"":5,""d"":null,""v"":""nulldate""}"
+x15df_mrg,1,"{""k"":7,""v"":""g"",""w"":70}"
+x15df_ops,1,"{""k"":7,""v"":""g"",""w"":70,""mode"":""creation""}"
+x15df_prot,6,"{""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""B"",""w"":21} {""k"":2,""v"":""b"",""w"":20} {""k"":3,""v"":""c"",""w"":30} {""k"":7,""v"":""g"",""w"":70} {""k"":null,""v"":""n"",""w"":1}"
+
+## after h_override (--full-refresh --override-protected)
+t,n,content
+x15df_prot,1,"{""k"":7,""v"":""g"",""w"":70}"
+

@@ -1,0 +1,22 @@
+# target/run of the real run r01-run-absent compared with what was sent
+| node | statements sent | API calls (state-changing) | file in target/run | file text equals statement no. | sent but not in target/run |
+| --- | --- | --- | --- | --- | --- |
+| operation.probe.probe-on-run-start-0 | 1 | 0 | NO | - | 1 statements, 0 API calls |
+| model.probe.x15dbt_custom_mat | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_dyn | 2 | 0 | yes | 2 | 1 statements, 0 API calls |
+| model.probe.x15dbt_from_seed | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_hooks | 4 | 0 | yes | 2 | 3 statements, 0 API calls |
+| model.probe.x15dbt_inc_append | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_inc_io | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_inc_merge | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_inc_order | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_inc_part | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_inc_protected | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_osc_append | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_osc_fail | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_osc_ignore | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_osc_sync | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_star | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| model.probe.x15dbt_tbl | 1 | 2 | yes | 1 | 0 statements, 2 API calls |
+| model.probe.x15dbt_vw | 1 | 0 | yes | 1 | 0 statements, 0 API calls |
+| operation.probe.probe-on-run-end-0 | 1 | 0 | NO | - | 1 statements, 0 API calls |

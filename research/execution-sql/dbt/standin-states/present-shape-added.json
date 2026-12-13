@@ -1,0 +1,1016 @@
+{
+ "datasets": [
+  "probe_source",
+  "probe_dbt"
+ ],
+ "declared_schemas": {
+  "probe_dbt.x15dbt_tbl": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_inc_append": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_inc_merge": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_inc_order": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_osc_ignore": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_osc_append": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_osc_sync": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_osc_fail": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_inc_protected": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_inc_io": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "d",
+    "type": "DATE",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_inc_part": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "d",
+    "type": "DATE",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_hooks": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_custom_mat": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_dyn": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "n_a",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "n_b",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_star": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "d",
+    "type": "DATE",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_from_seed": [
+   {
+    "name": "code",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "label",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "n",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_audit": [
+   {
+    "name": "ts",
+    "type": "TIMESTAMP"
+   },
+   {
+    "name": "what",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_seed": [
+   {
+    "name": "code",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "label",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_osc_ignore__dbt_tmp": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w2",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_osc_append__dbt_tmp": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w2",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_osc_sync__dbt_tmp": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w2",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_osc_fail__dbt_tmp": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w2",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_snap": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "dbt_scd_id",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "dbt_updated_at",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "dbt_valid_from",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "dbt_valid_to",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE"
+   }
+  ],
+  "probe_dbt.x15dbt_snap__dbt_tmp": [
+   {
+    "name": "k",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "v",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "w",
+    "type": "INTEGER",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "dbt_updated_at",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "dbt_valid_from",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "dbt_valid_to",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "dbt_scd_id",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "dbt_change_type",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   },
+   {
+    "name": "dbt_unique_key",
+    "type": "STRING",
+    "mode": "NULLABLE"
+   }
+  ]
+ },
+ "query_answers": [
+  {
+   "match": "select \\* from \\(\\s*select v, w from",
+   "fields": [
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  },
+  {
+   "match": "as dbt_snapshot_time",
+   "fields": [
+    {
+     "name": "dbt_snapshot_time",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  },
+  {
+   "match": "as dbt_scd_id",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "dbt_scd_id",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "dbt_updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "dbt_valid_from",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "dbt_valid_to",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  },
+  {
+   "match": "select distinct c from",
+   "fields": [
+    {
+     "name": "c",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     "a"
+    ],
+    [
+     "b"
+    ]
+   ]
+  }
+ ],
+ "tables": {
+  "probe_source.x15dbt_src": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_source.x15dbt_cat": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "c",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_tbl": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_inc_append": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_inc_merge": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_inc_order": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_osc_ignore": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_osc_append": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_osc_sync": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_osc_fail": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_inc_protected": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_inc_io": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    }
+   ],
+   "timePartitioning": {
+    "type": "DAY",
+    "field": "d"
+   },
+   "requirePartitionFilter": true
+  },
+  "probe_dbt.x15dbt_inc_part": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    }
+   ],
+   "timePartitioning": {
+    "type": "DAY",
+    "field": "d"
+   }
+  },
+  "probe_dbt.x15dbt_hooks": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_custom_mat": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_dyn": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n_a",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n_b",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_star": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "DATE",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_from_seed": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "code",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "label",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_audit": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "ts",
+     "type": "TIMESTAMP"
+    },
+    {
+     "name": "what",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_seed": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "code",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "label",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "probe_dbt.x15dbt_vw": {
+   "type": "VIEW",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ],
+   "view": {
+    "query": "select 1"
+   }
+  },
+  "probe_dbt.x15dbt_snap": {
+   "type": "TABLE",
+   "fields": [
+    {
+     "name": "k",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "w",
+     "type": "INTEGER",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "dbt_scd_id",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "dbt_updated_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "dbt_valid_from",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "dbt_valid_to",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ }
+}

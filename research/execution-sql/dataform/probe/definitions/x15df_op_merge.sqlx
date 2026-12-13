@@ -1,0 +1,12 @@
+config { type: "operations", hasOutput: true }
+CREATE TABLE IF NOT EXISTS ${self()} (k INT64, v STRING, w INT64)
+---
+MERGE ${self()} T
+USING (
+  SELECT k, v, w FROM ${ref("x15df_src")}
+  WHERE k IS NOT NULL
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY k ORDER BY w DESC, v DESC) = 1
+) S
+ON T.k = S.k
+WHEN MATCHED AND S.w > T.w THEN UPDATE SET v = S.v, w = S.w
+WHEN NOT MATCHED BY TARGET THEN INSERT (k, v, w) VALUES (S.k, S.v, S.w)

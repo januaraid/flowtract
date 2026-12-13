@@ -1,0 +1,30 @@
+# stand-in (in-process, state present.json, nothing sent): dbt build --select x15dbt_tbl  -> exit 0
+--- [12] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [19] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [29] SQL  node=model.probe.x15dbt_tbl
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_tbl`
+    OPTIONS(
+      description="""probe table with persisted docs""",
+      labels=[('probe', 'x15')]
+    )
+    as (
+select k, v, w from `flowtract-fixture`.`probe_source`.`x15dbt_src`
+    );
+
+--- [41] API  PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_tbl  -> 200
+{"description": "probe table with persisted docs"}
+
+--- [47] API  PATCH /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_tbl  -> 200
+{"schema": {"fields": [{"description": "the key", "fields": [], "mode": "NULLABLE", "name": "k", "policyTags": {"names": []}, "type": "INTEGER"}, {"description": "a value", "fields": [], "mode": "NULLABLE", "name": "v", "policyTags": {"names": []}, "type": "STRING"}, {"fields": [], "mode": "NULLABLE", "name": "w", "type": "INTEGER"}]}}
+
+--- [48] RESULT 1 of 1 OK created sql table model probe_dbt.x15dbt_tbl ..................... [CREATE TABLE (<stats>) in <time>]
+
+--- [52] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 1 results')
+
+--- [59] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+=== exit 0; 3 statements, 2 API calls listed

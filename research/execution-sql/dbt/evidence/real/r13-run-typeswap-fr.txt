@@ -1,0 +1,23 @@
+# real run: dbt run --full-refresh --select x15dbt_vw  -> exit 0
+--- [9] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [15] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [22] API  DELETE /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_vw  -> ok
+
+
+--- [24] SQL  node=model.probe.x15dbt_vw
+create or replace view `flowtract-fixture`.`probe_dbt`.`x15dbt_vw`
+  OPTIONS()
+  as
+select k, v from `flowtract-fixture`.`probe_dbt`.`x15dbt_tbl` where k is not null;
+
+--- [30] RESULT 1 of 1 OK created sql view model probe_dbt.x15dbt_vw ....................... [CREATE VIEW (0 processed) in <time>]
+
+--- [34] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 1 results')
+
+--- [41] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+=== exit 0; 3 statements, 1 API calls listed

@@ -1,0 +1,5 @@
+{"method": "GET", "path": "/bigquery/v2/projects/flowtract-fixture/datasets/probe_dataform/tables/x15df_prot", "status": 200, "body": null}
+{"method": "GET", "path": "/bigquery/v2/projects/flowtract-fixture/datasets", "status": 200, "body": null}
+{"method": "POST", "path": "/bigquery/v2/projects/flowtract-fixture/jobs", "status": 200, "body": {"configuration": {"query": {"useLegacySql": false, "query": "create or replace table `flowtract-fixture.probe_dataform.x15df_prot` as \nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`", "maxResults": 1, "reservation": ""}, "labels": {"x15case": "h_override"}}, "jobReference": {"projectId": "flowtract-fixture", "jobId": "<job-1>", "location": "US"}}}
+{"method": "GET", "path": "/bigquery/v2/projects/flowtract-fixture/queries/<job-1>", "status": 200, "body": null}
+{"method": "GET", "path": "/bigquery/v2/projects/flowtract-fixture/jobs/<job-1>", "status": 200, "body": null}

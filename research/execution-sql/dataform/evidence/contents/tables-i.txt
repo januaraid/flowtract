@@ -1,0 +1,10 @@
+## before i_postfail
+t,n,content
+x15df_postfail,3,"{""k"":2,""v"":""B"",""w"":21} {""k"":3,""v"":""c"",""w"":30} {""k"":null,""v"":""n"",""w"":1}"
+x15df_side,10,"{""tag"":""ops_post_creation"",""n"":1} {""tag"":""ops_post_creation"",""n"":2} {""tag"":""ops_post_incremental"",""n"":5} {""tag"":""ops_pre_creation"",""n"":1} {""tag"":""ops_pre_creation"",""n"":1} {""tag"":""ops_pre_incremental"",""n"":1} {""tag"":""postfail_pre"",""n"":1} {""tag"":""postfail_pre"",""n"":1} {""tag"":""txn_inside"",""n"":1} {""tag"":""txn_inside"",""n"":1}"
+
+## after i_postfail (source (7,g,70); post-operation = SELECT ERROR(...); x15df_op_txn fails inside BEGIN TRANSACTION)
+t,n,content
+x15df_postfail,1,"{""k"":7,""v"":""g"",""w"":70}"
+x15df_side,11,"{""tag"":""ops_post_creation"",""n"":1} {""tag"":""ops_post_creation"",""n"":2} {""tag"":""ops_post_incremental"",""n"":5} {""tag"":""ops_pre_creation"",""n"":1} {""tag"":""ops_pre_creation"",""n"":1} {""tag"":""ops_pre_incremental"",""n"":1} {""tag"":""postfail_pre"",""n"":1} {""tag"":""postfail_pre"",""n"":1} {""tag"":""postfail_pre"",""n"":1} {""tag"":""txn_inside"",""n"":1} {""tag"":""txn_inside"",""n"":1}"
+

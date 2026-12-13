@@ -1,0 +1,19 @@
+# job history (INFORMATION_SCHEMA.JOBS_BY_USER) of the real run r03-run-nullkey
+| # | parent | job_type | statement_type | state | destination | dml_statistics | labels | query (start) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 |  | QUERY | CREATE_TABLE | DONE | probe_dbt.x15dbt_audit |  | dbt_invocation_id | create table if not exists probe_dbt.x15dbt_audit (ts timestamp, w |
+| 2 |  | QUERY | MERGE | DONE | probe_dbt.x15dbt_inc_append | {"inserted_row_count":2,"deleted_row_count":0,"updated_row_count":0} | dbt_invocation_id | -- back compat for old kwarg name merge into `flowtract-fixture`.`p |
+| 3 |  | QUERY | SCRIPT | DONE |  |  | dbt_invocation_id | -- generated script to merge partitions into `flowtract-fixture`.`p |
+| 4 | 3 | QUERY | CREATE_TABLE_AS_SELECT | DONE | probe_dbt.x15dbt_inc_io__dbt_tmp<N> |  | dbt_invocation_id | create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_in |
+| 5 | 3 | QUERY | SELECT | DONE | (anonymous result table) |  | dbt_invocation_id | SELECT STRUCT<STRUCT<ARRAY<DATE>>>(( select as struct -- IGNORE NULLS: |
+| 6 | 3 | QUERY | MERGE | DONE | probe_dbt.x15dbt_inc_io | {"inserted_row_count":2,"deleted_row_count":1,"updated_row_count":0} | dbt_invocation_id | merge into `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_io` as DBT_ |
+| 7 | 3 | QUERY | DROP_TABLE | DONE | probe_dbt.x15dbt_inc_io__dbt_tmp<N> |  | dbt_invocation_id | drop table if exists `flowtract-fixture`.`probe_dbt`.`x15dbt_inc_i |
+| 8 |  | QUERY | MERGE | DONE | probe_dbt.x15dbt_inc_merge | {"inserted_row_count":2,"deleted_row_count":0,"updated_row_count":1} | dbt_invocation_id | -- back compat for old kwarg name merge into `flowtract-fixture`.`p |
+| 9 |  | QUERY | MERGE | DONE | probe_dbt.x15dbt_inc_order | {"inserted_row_count":2,"deleted_row_count":0,"updated_row_count":1} | dbt_invocation_id | -- back compat for old kwarg name merge into `flowtract-fixture`.`p |
+| 10 |  | QUERY | MERGE | DONE | probe_dbt.x15dbt_inc_part | {"inserted_row_count":2,"deleted_row_count":0,"updated_row_count":1} | dbt_invocation_id | -- back compat for old kwarg name merge into `flowtract-fixture`.`p |
+| 11 |  | QUERY | MERGE | DONE | probe_dbt.x15dbt_inc_protected | {"inserted_row_count":3,"deleted_row_count":0,"updated_row_count":0} | dbt_invocation_id | -- back compat for old kwarg name merge into `flowtract-fixture`.`p |
+| 12 |  | QUERY | INSERT | DONE | probe_dbt.x15dbt_audit | {"inserted_row_count":1,"deleted_row_count":null,"updated_row_count":null} | dbt_invocation_id | insert into probe_dbt.x15dbt_audit (ts, what) values (current_time |
+
+12 jobs (4 script child jobs)
+statements in the capture: 8; top-level jobs in the history: 8; statements of the capture without a job of equal text: 0
+state-changing API calls of the capture that are not query jobs (0) - none of them appears in the job history unless it is a load/copy job:

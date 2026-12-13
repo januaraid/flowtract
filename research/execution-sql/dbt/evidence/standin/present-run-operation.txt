@@ -1,0 +1,2 @@
+# stand-in (in-process, state present.json, nothing sent): dbt run-operation probe_shape_select  -> exit 0
+=== exit 0; 0 statements, 0 API calls listed

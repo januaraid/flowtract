@@ -1,0 +1,153 @@
+{
+ "projectConfig": {
+  "warehouse": "bigquery",
+  "defaultSchema": "probe_dataform",
+  "assertionSchema": "probe_dataform",
+  "defaultDatabase": "flowtract-fixture",
+  "vars": {
+   "shape": "base",
+   "postfail": "0"
+  },
+  "defaultLocation": "US"
+ },
+ "runConfig": {
+  "actions": [
+   "x15df_app",
+   "x15df_mrg"
+  ],
+  "fullRefresh": false,
+  "overrideProtected": false
+ },
+ "actions": [
+  {
+   "tasks": [
+    {
+     "type": "statement",
+     "statement": "insert into `flowtract-fixture.probe_dataform.x15df_app`\n(`k`,`v`,`w`)\nselect `k`,`v`,`w`\nfrom (\nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`\nWHERE k IS NOT NULL OR k IS NULL\n\n) as insertions"
+    }
+   ],
+   "type": "table",
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_app",
+    "database": "flowtract-fixture"
+   },
+   "tableType": "incremental",
+   "fileName": "definitions/x15df_app.sqlx",
+   "hermeticity": "NON_HERMETIC",
+   "dependencyTargets": [
+    {
+     "schema": "probe_source",
+     "name": "x15df_src",
+     "database": "flowtract-fixture"
+    }
+   ]
+  },
+  {
+   "tasks": [
+    {
+     "type": "statement",
+     "statement": "merge `flowtract-fixture.probe_dataform.x15df_mrg` DATAFORM_DEST\nusing (\nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`\n\n) DATAFORM_SOURCE\non DATAFORM_DEST.k = DATAFORM_SOURCE.k \n\nwhen matched then\n  update set `k` = DATAFORM_SOURCE.`k`,`v` = DATAFORM_SOURCE.`v`,`w` = DATAFORM_SOURCE.`w`\nwhen not matched then\n  insert (`k`,`v`,`w`) values (`k`,`v`,`w`)"
+    }
+   ],
+   "type": "table",
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_mrg",
+    "database": "flowtract-fixture"
+   },
+   "tableType": "incremental",
+   "fileName": "definitions/x15df_mrg.sqlx",
+   "actionDescriptor": {
+    "description": "probe: merge by key",
+    "columns": [
+     {
+      "description": "the key",
+      "path": [
+       "k"
+      ]
+     }
+    ]
+   },
+   "hermeticity": "NON_HERMETIC",
+   "dependencyTargets": [
+    {
+     "schema": "probe_source",
+     "name": "x15df_src",
+     "database": "flowtract-fixture"
+    }
+   ]
+  }
+ ],
+ "warehouseState": {
+  "tables": [
+   {
+    "target": {
+     "schema": "probe_dataform",
+     "name": "x15df_app",
+     "database": "flowtract-fixture"
+    },
+    "fields": [
+     {
+      "name": "k",
+      "primitive": "INTEGER"
+     },
+     {
+      "name": "v",
+      "primitive": "STRING"
+     },
+     {
+      "name": "w",
+      "primitive": "INTEGER"
+     }
+    ],
+    "lastUpdatedMillis": "<removed>",
+    "type": "TABLE",
+    "bigquery": {
+     "hasStreamingBuffer": false
+    }
+   },
+   {
+    "target": {
+     "schema": "probe_dataform",
+     "name": "x15df_mrg",
+     "database": "flowtract-fixture"
+    },
+    "fields": [
+     {
+      "name": "k",
+      "description": "the key",
+      "primitive": "INTEGER"
+     },
+     {
+      "name": "v",
+      "primitive": "STRING"
+     },
+     {
+      "name": "w",
+      "primitive": "INTEGER"
+     }
+    ],
+    "lastUpdatedMillis": "<removed>",
+    "description": "probe: merge by key",
+    "type": "TABLE",
+    "bigquery": {
+     "hasStreamingBuffer": false
+    }
+   }
+  ]
+ },
+ "declarationTargets": [
+  {
+   "schema": "probe_source",
+   "name": "x15df_src",
+   "database": "flowtract-fixture"
+  },
+  {
+   "schema": "probe_source",
+   "name": "x15df_ev",
+   "database": "flowtract-fixture"
+  }
+ ],
+ "jitData": {}
+}

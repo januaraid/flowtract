@@ -1,0 +1,10 @@
+config { type: "incremental", dependencies: ["x15df_side"] }
+pre_operations {
+  DECLARE x15_mode STRING DEFAULT ${when(incremental(), `'incremental'`, `'creation'`)};
+  ---
+  INSERT INTO ${ref("x15df_side")} (tag, n) VALUES (CONCAT('ops_pre_', x15_mode), 1)
+}
+post_operations {
+  INSERT INTO ${ref("x15df_side")} (tag, n) SELECT CONCAT('ops_post_', x15_mode), COUNT(*) FROM ${self()}
+}
+SELECT k, v, w, x15_mode AS mode FROM ${ref("x15df_src")}

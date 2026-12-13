@@ -1,0 +1,232 @@
+{
+ "actions": [
+  {
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_app",
+    "database": "flowtract-fixture"
+   },
+   "tasks": [
+    {
+     "status": 2,
+     "timing": {
+      "startTimeMillis": "<removed>",
+      "endTimeMillis": "<removed>"
+     },
+     "metadata": {
+      "bigquery": {
+       "jobId": "<job-1>",
+       "totalBytesBilled": "<removed>",
+       "totalBytesProcessed": "<removed>",
+       "referencedTables": [
+        {
+         "schema": "probe_source",
+         "name": "x15df_src",
+         "database": "flowtract-fixture"
+        }
+       ],
+       "schemaFields": [
+        {
+         "name": "k",
+         "primitive": "INTEGER"
+        },
+        {
+         "name": "v",
+         "primitive": "STRING"
+        },
+        {
+         "name": "w",
+         "primitive": "INTEGER"
+        }
+       ]
+      }
+     },
+     "compiledSql": "create or replace table `flowtract-fixture.probe_dataform.x15df_app` as \nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`"
+    }
+   ],
+   "status": 2,
+   "timing": {
+    "startTimeMillis": "<removed>",
+    "endTimeMillis": "<removed>"
+   }
+  },
+  {
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_io",
+    "database": "flowtract-fixture"
+   },
+   "tasks": [
+    {
+     "status": 2,
+     "timing": {
+      "startTimeMillis": "<removed>",
+      "endTimeMillis": "<removed>"
+     },
+     "metadata": {
+      "bigquery": {
+       "jobId": "<job-2>",
+       "totalBytesBilled": "<removed>",
+       "totalBytesProcessed": "<removed>",
+       "referencedTables": [
+        {
+         "schema": "probe_source",
+         "name": "x15df_ev",
+         "database": "flowtract-fixture"
+        }
+       ],
+       "schemaFields": [
+        {
+         "name": "id",
+         "primitive": "INTEGER"
+        },
+        {
+         "name": "d",
+         "primitive": "DATE"
+        },
+        {
+         "name": "v",
+         "primitive": "STRING"
+        }
+       ]
+      }
+     },
+     "compiledSql": "create or replace table `flowtract-fixture.probe_dataform.x15df_io` partition by d as \nSELECT id, d, v FROM `flowtract-fixture.probe_source.x15df_ev`"
+    }
+   ],
+   "status": 2,
+   "timing": {
+    "startTimeMillis": "<removed>",
+    "endTimeMillis": "<removed>"
+   }
+  },
+  {
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_mrg",
+    "database": "flowtract-fixture"
+   },
+   "tasks": [
+    {
+     "status": 2,
+     "timing": {
+      "startTimeMillis": "<removed>",
+      "endTimeMillis": "<removed>"
+     },
+     "metadata": {
+      "bigquery": {
+       "jobId": "<job-3>",
+       "totalBytesBilled": "<removed>",
+       "totalBytesProcessed": "<removed>",
+       "referencedTables": [
+        {
+         "schema": "probe_source",
+         "name": "x15df_src",
+         "database": "flowtract-fixture"
+        }
+       ],
+       "schemaFields": [
+        {
+         "name": "k",
+         "primitive": "INTEGER"
+        },
+        {
+         "name": "v",
+         "primitive": "STRING"
+        },
+        {
+         "name": "w",
+         "primitive": "INTEGER"
+        }
+       ]
+      }
+     },
+     "compiledSql": "create or replace table `flowtract-fixture.probe_dataform.x15df_mrg` as \nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`"
+    }
+   ],
+   "status": 2,
+   "timing": {
+    "startTimeMillis": "<removed>",
+    "endTimeMillis": "<removed>"
+   }
+  },
+  {
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_ops",
+    "database": "flowtract-fixture"
+   },
+   "tasks": [
+    {
+     "status": 2,
+     "timing": {
+      "startTimeMillis": "<removed>",
+      "endTimeMillis": "<removed>"
+     },
+     "metadata": {
+      "bigquery": {
+       "jobId": "<job-4>",
+       "totalBytesBilled": "<removed>",
+       "totalBytesProcessed": "<removed>",
+       "referencedTables": [],
+       "schemaFields": []
+      }
+     },
+     "compiledSql": "DECLARE x15_mode STRING DEFAULT 'creation';\nINSERT INTO `flowtract-fixture.probe_dataform.x15df_side` (tag, n) VALUES (CONCAT('ops_pre_', x15_mode), 1);\ncreate or replace table `flowtract-fixture.probe_dataform.x15df_ops` as \n\n\nSELECT k, v, w, x15_mode AS mode FROM `flowtract-fixture.probe_source.x15df_src`;\nINSERT INTO `flowtract-fixture.probe_dataform.x15df_side` (tag, n) SELECT CONCAT('ops_post_', x15_mode), COUNT(*) FROM `flowtract-fixture.probe_dataform.x15df_ops`"
+    }
+   ],
+   "status": 2,
+   "timing": {
+    "startTimeMillis": "<removed>",
+    "endTimeMillis": "<removed>"
+   }
+  },
+  {
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_prot",
+    "database": "flowtract-fixture"
+   },
+   "tasks": [
+    {
+     "status": 2,
+     "timing": {
+      "startTimeMillis": "<removed>",
+      "endTimeMillis": "<removed>"
+     },
+     "metadata": {
+      "bigquery": {
+       "jobId": "<job-5>",
+       "totalBytesBilled": "<removed>",
+       "totalBytesProcessed": "<removed>",
+       "referencedTables": [
+        {
+         "schema": "probe_source",
+         "name": "x15df_src",
+         "database": "flowtract-fixture"
+        },
+        {
+         "schema": "probe_dataform",
+         "name": "x15df_prot",
+         "database": "flowtract-fixture"
+        }
+       ],
+       "schemaFields": []
+      }
+     },
+     "compiledSql": "insert into `flowtract-fixture.probe_dataform.x15df_prot`\n(`k`,`v`,`w`)\nselect `k`,`v`,`w`\nfrom (\nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`\n\n) as insertions"
+    }
+   ],
+   "status": 2,
+   "timing": {
+    "startTimeMillis": "<removed>",
+    "endTimeMillis": "<removed>"
+   }
+  }
+ ],
+ "status": 2,
+ "timing": {
+  "startTimeMillis": "<removed>",
+  "endTimeMillis": "<removed>"
+ }
+}

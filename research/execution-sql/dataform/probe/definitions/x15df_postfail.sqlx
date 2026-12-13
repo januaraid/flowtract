@@ -1,0 +1,8 @@
+config { type: "table", dependencies: ["x15df_side"] }
+pre_operations {
+  INSERT INTO ${ref("x15df_side")} (tag, n) VALUES ('postfail_pre', 1)
+}
+post_operations {
+  ${dataform.projectConfig.vars.postfail === "1" ? `SELECT ERROR('x15 post-operation failure')` : `SELECT 1`}
+}
+SELECT k, v, w FROM ${ref("x15df_src")}

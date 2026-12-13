@@ -1,0 +1,23 @@
+# stand-in (in-process, state present.json, nothing sent): dbt seed  -> exit 0
+--- [12] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [19] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [26] API  DELETE /projects/flowtract-fixture/datasets/probe_dbt/tables/x15dbt_seed  -> 204
+
+
+--- [27] API  UPLOAD jobs (load job, file upload)  -> None
+{"load": {"fieldDelimiter": ",", "schema": {"fields": [{"mode": "NULLABLE", "name": "code", "type": "string"}, {"mode": "NULLABLE", "name": "label", "type": "string"}]}, "skipLeadingRows": "1", "writeDisposition": "WRITE_TRUNCATE"}}
+
+--- [29] SQL  node=seed.probe.x15dbt_seed
+alter table `flowtract-fixture`.`probe_dbt`.`x15dbt_seed` set OPTIONS()
+
+--- [37] RESULT 1 of 1 OK loaded seed file probe_dbt.x15dbt_seed ........................... [INSERT 2 in <time>]
+
+--- [41] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 1 results')
+
+--- [48] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+=== exit 0; 3 statements, 2 API calls listed

@@ -1,0 +1,119 @@
+{
+ "projectConfig": {
+  "warehouse": "bigquery",
+  "defaultSchema": "probe_dataform",
+  "assertionSchema": "probe_dataform",
+  "defaultDatabase": "flowtract-fixture",
+  "vars": {
+   "shape": "base",
+   "postfail": "1"
+  },
+  "defaultLocation": "US"
+ },
+ "runConfig": {
+  "actions": [
+   "x15df_postfail",
+   "x15df_op_txn"
+  ],
+  "fullRefresh": false,
+  "overrideProtected": false
+ },
+ "actions": [
+  {
+   "tasks": [
+    {
+     "type": "statement",
+     "statement": "INSERT INTO `flowtract-fixture.probe_dataform.x15df_side` (tag, n) VALUES ('postfail_pre', 1);\ncreate or replace table `flowtract-fixture.probe_dataform.x15df_postfail` as \n\n\nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`;\nSELECT ERROR('x15 post-operation failure')"
+    }
+   ],
+   "type": "table",
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_postfail",
+    "database": "flowtract-fixture"
+   },
+   "tableType": "table",
+   "fileName": "definitions/x15df_postfail.sqlx",
+   "hermeticity": "NON_HERMETIC",
+   "dependencyTargets": [
+    {
+     "schema": "probe_dataform",
+     "name": "x15df_side",
+     "database": "flowtract-fixture"
+    },
+    {
+     "schema": "probe_source",
+     "name": "x15df_src",
+     "database": "flowtract-fixture"
+    }
+   ]
+  },
+  {
+   "tasks": [
+    {
+     "type": "statement",
+     "statement": "\nBEGIN TRANSACTION;\nINSERT INTO `flowtract-fixture.probe_dataform.x15df_side` (tag, n) VALUES ('txn_inside', 1);\nSELECT ERROR('x15 failure inside a transaction');\nCOMMIT TRANSACTION;\n"
+    }
+   ],
+   "type": "operation",
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_op_txn",
+    "database": "flowtract-fixture"
+   },
+   "fileName": "definitions/x15df_op_txn.sqlx",
+   "hermeticity": "NON_HERMETIC",
+   "dependencyTargets": [
+    {
+     "schema": "probe_dataform",
+     "name": "x15df_side",
+     "database": "flowtract-fixture"
+    }
+   ],
+   "hasOutput": false
+  }
+ ],
+ "warehouseState": {
+  "tables": [
+   {
+    "target": {
+     "schema": "probe_dataform",
+     "name": "x15df_postfail",
+     "database": "flowtract-fixture"
+    },
+    "fields": [
+     {
+      "name": "k",
+      "primitive": "INTEGER"
+     },
+     {
+      "name": "v",
+      "primitive": "STRING"
+     },
+     {
+      "name": "w",
+      "primitive": "INTEGER"
+     }
+    ],
+    "lastUpdatedMillis": "<removed>",
+    "type": "TABLE",
+    "bigquery": {
+     "hasStreamingBuffer": false
+    }
+   }
+  ]
+ },
+ "declarationTargets": [
+  {
+   "schema": "probe_source",
+   "name": "x15df_src",
+   "database": "flowtract-fixture"
+  },
+  {
+   "schema": "probe_source",
+   "name": "x15df_ev",
+   "database": "flowtract-fixture"
+  }
+ ],
+ "jitData": {}
+}

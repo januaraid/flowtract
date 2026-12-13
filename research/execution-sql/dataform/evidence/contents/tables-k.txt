@@ -1,0 +1,6 @@
+## after k_after (source S1)
+t,n,content
+x15df_after_assert,2,"{""k"":1,""v"":""a""} {""k"":2,""v"":""b""}"
+x15df_jit,2,"{""k"":1,""seen_at_jit_time"":""[{\""fields\"":{\""f\"":{\""listValue\"":{\""values\"":[{\""structValue\"":{\""fields\"":{\""v\"":{\""stringValue\"":\""2\""}}}}]}}}}]""} {""k"":2,""seen_at_jit_time"":""[{\""fields\"":{\""f\"":{\""listValue\"":{\""values\"":[{\""structValue\"":{\""fields\"":{\""v\"":{\""stringValue\"":\""2\""}}}}]}}}}]""}"
+x15df_tbl,2,"{""k"":1,""v"":""a"",""w"":10} {""k"":2,""v"":""b"",""w"":20}"
+

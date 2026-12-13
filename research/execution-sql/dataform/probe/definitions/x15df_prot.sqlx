@@ -1,0 +1,2 @@
+config { type: "incremental", protected: true }
+SELECT k, v, w FROM ${ref("x15df_src")}

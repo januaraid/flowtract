@@ -1,0 +1,6 @@
+config {
+  type: "incremental",
+  incrementalStrategy: "INSERT_OVERWRITE",
+  bigquery: { partitionBy: "d" }
+}
+SELECT id, d, v FROM ${ref("x15df_ev")}

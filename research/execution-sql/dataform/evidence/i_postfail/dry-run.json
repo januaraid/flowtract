@@ -1,0 +1,72 @@
+{
+ "actions": [
+  {
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_postfail",
+    "database": "flowtract-fixture"
+   },
+   "tasks": [
+    {
+     "status": 2,
+     "timing": {
+      "startTimeMillis": "<removed>",
+      "endTimeMillis": "<removed>"
+     },
+     "metadata": {
+      "bigquery": {
+       "totalBytesProcessed": "<removed>",
+       "referencedTables": [],
+       "schemaFields": []
+      }
+     },
+     "compiledSql": "INSERT INTO `flowtract-fixture.probe_dataform.x15df_side` (tag, n) VALUES ('postfail_pre', 1);\ncreate or replace table `flowtract-fixture.probe_dataform.x15df_postfail` as \n\n\nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`;\nSELECT ERROR('x15 post-operation failure')"
+    }
+   ],
+   "status": 2,
+   "timing": {
+    "startTimeMillis": "<removed>",
+    "endTimeMillis": "<removed>"
+   }
+  },
+  {
+   "target": {
+    "schema": "probe_dataform",
+    "name": "x15df_op_txn",
+    "database": "flowtract-fixture"
+   },
+   "tasks": [
+    {
+     "status": 2,
+     "timing": {
+      "startTimeMillis": "<removed>",
+      "endTimeMillis": "<removed>"
+     },
+     "metadata": {
+      "bigquery": {
+       "totalBytesProcessed": "<removed>",
+       "referencedTables": [],
+       "schemaFields": [
+        {
+         "name": "ignored_result",
+         "primitive": "INTEGER"
+        }
+       ]
+      }
+     },
+     "compiledSql": "\nBEGIN TRANSACTION;\nINSERT INTO `flowtract-fixture.probe_dataform.x15df_side` (tag, n) VALUES ('txn_inside', 1);\nSELECT ERROR('x15 failure inside a transaction');\nCOMMIT TRANSACTION;\n"
+    }
+   ],
+   "status": 2,
+   "timing": {
+    "startTimeMillis": "<removed>",
+    "endTimeMillis": "<removed>"
+   }
+  }
+ ],
+ "status": 2,
+ "timing": {
+  "startTimeMillis": "<removed>",
+  "endTimeMillis": "<removed>"
+ }
+}

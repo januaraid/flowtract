@@ -1,0 +1,2 @@
+config { type: "view", materialized: true }
+SELECT k, COUNT(*) AS n FROM ${ref("x15df_src")} GROUP BY k

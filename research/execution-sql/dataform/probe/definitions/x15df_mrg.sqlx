@@ -1,0 +1,7 @@
+config {
+  type: "incremental",
+  uniqueKey: ["k"],
+  description: "probe: merge by key",
+  columns: { k: "the key" }
+}
+SELECT k, v, w FROM ${ref("x15df_src")}

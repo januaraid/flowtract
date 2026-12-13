@@ -1,0 +1,5 @@
+config { type: "operations", dependencies: ["x15df_side"] }
+BEGIN TRANSACTION;
+INSERT INTO ${ref("x15df_side")} (tag, n) VALUES ('txn_inside', 1);
+${dataform.projectConfig.vars.postfail === "1" ? `SELECT ERROR('x15 failure inside a transaction');` : ``}
+COMMIT TRANSACTION;

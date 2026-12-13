@@ -1,0 +1,21 @@
+# Fictional probe project of the E1.5 investigation (dbt-core 1.12.8, dbt-bigquery 1.12.5).
+# No real data; the project id comes from the environment variable FLOWTRACT_BQ_PROJECT.
+name: probe
+version: "1.0"
+config-version: 2
+profile: shop
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+flags:
+  send_anonymous_usage_stats: false
+vars:
+  shape: base            # base | added | removed | typechange  (schema-change cases)
+  fail_post: false       # true: the post-hook of x15dbt_hooks fails
+  override_merge: false  # true: the project macro changes the MERGE text
+  part: day              # day | month (partitioning of x15dbt_inc_part)
+on-run-start:
+  - "create table if not exists {{ target.schema }}.x15dbt_audit (ts timestamp, what string)"
+on-run-end:
+  - "insert into {{ target.schema }}.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end {{ results | length }} results')"

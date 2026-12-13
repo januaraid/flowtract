@@ -1,0 +1,9 @@
+config { type: "operations", hasOutput: true }
+DECLARE x15_exists INT64 DEFAULT (
+  SELECT COUNT(*) FROM `${dataform.projectConfig.defaultDatabase}.probe_dataform.INFORMATION_SCHEMA.TABLES`
+  WHERE table_name = 'x15df_dyn_out');
+IF x15_exists = 0 THEN
+  EXECUTE IMMEDIATE """CREATE TABLE ${self()} AS SELECT 1 AS gen, 'created' AS how""";
+ELSE
+  EXECUTE IMMEDIATE FORMAT("""INSERT INTO ${self()} (gen, how) SELECT MAX(gen) + 1, '%s' FROM ${self()}""", 'appended');
+END IF;

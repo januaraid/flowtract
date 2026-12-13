@@ -1,0 +1,24 @@
+{
+ "type": "VIEW",
+ "description": "probe: view",
+ "schema": {
+  "fields": [
+   {
+    "name": "k",
+    "type": "INTEGER"
+   },
+   {
+    "name": "v",
+    "type": "STRING"
+   }
+  ]
+ },
+ "view": {
+  "query": "SELECT k, v FROM `flowtract-fixture.probe_dataform.x15df_tbl` WHERE k IS NOT NULL",
+  "useLegacySql": false
+ },
+ "tableReference": {
+  "datasetId": "probe_dataform",
+  "tableId": "x15df_view"
+ }
+}

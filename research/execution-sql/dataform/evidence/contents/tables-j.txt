@@ -1,0 +1,6 @@
+## after j_assert (source has a row with w = -1: the assertion fails)
+t,n,content
+x15df_op_out,2,"{""k"":7,""v"":""g""} {""k"":8,""v"":""neg""}"
+x15df_tbl,3,"{""k"":7,""v"":""g"",""w"":70} {""k"":8,""v"":""neg"",""w"":-1} {""k"":999,""v"":""written by another action"",""w"":1}"
+x15df_view,3,"{""k"":7,""v"":""g""} {""k"":8,""v"":""neg""} {""k"":999,""v"":""written by another action""}"
+

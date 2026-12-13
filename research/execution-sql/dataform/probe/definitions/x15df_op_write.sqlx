@@ -1,0 +1,4 @@
+config { type: "operations" }
+INSERT INTO ${ref("x15df_tbl")} (k, v, w) VALUES (999, 'written by another action', 0)
+---
+UPDATE ${ref("x15df_tbl")} SET w = w + 1 WHERE k = 999

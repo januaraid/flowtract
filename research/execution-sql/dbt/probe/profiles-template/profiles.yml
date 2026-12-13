@@ -1,0 +1,24 @@
+# Template only (no real value). Real warehouse: method oauth with application-default credentials.
+# Stand-in: `standin` target, placeholder token (not a credential), local endpoint.
+shop:
+  target: dev
+  outputs:
+    dev:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('FLOWTRACT_BQ_PROJECT') }}"
+      dataset: probe_dbt
+      location: US
+      threads: 1
+      maximum_bytes_billed: 1073741824
+      job_retries: 0
+    standin:
+      type: bigquery
+      method: oauth-secrets
+      token: placeholder-not-a-credential
+      api_endpoint: "http://127.0.0.1:{{ env_var('STANDIN_PORT', '19060') }}"
+      project: "{{ env_var('FLOWTRACT_BQ_PROJECT') }}"
+      dataset: probe_dbt
+      location: US
+      threads: 1
+      job_retries: 0

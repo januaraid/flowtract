@@ -1,0 +1,25 @@
+# stand-in (in-process, state present.json, nothing sent): dbt run --select x15dbt_dyn  -> exit 0
+--- [12] SQL  node=operation.probe.probe-on-run-start-0
+create table if not exists probe_dbt.x15dbt_audit (ts timestamp, what string)
+
+--- [19] RESULT 1 of 1 OK hook: probe.on-run-start.0 ........................................... [OK in <time>]
+
+--- [24] SQL  node=model.probe.x15dbt_dyn
+select distinct c from `flowtract-fixture`.`probe_source`.`x15dbt_cat` order by c
+
+--- [38] SQL  node=model.probe.x15dbt_dyn
+create or replace table `flowtract-fixture`.`probe_dbt`.`x15dbt_dyn`
+    OPTIONS()
+    as (
+select k, countif(v = 'a') as n_a, countif(v = 'b') as n_b
+from `flowtract-fixture`.`probe_source`.`x15dbt_src` group by k
+    );
+
+--- [47] RESULT 1 of 1 OK created sql table model probe_dbt.x15dbt_dyn ..................... [CREATE TABLE (<stats>) in <time>]
+
+--- [51] SQL  node=operation.probe.probe-on-run-end-0
+insert into probe_dbt.x15dbt_audit (ts, what) values (current_timestamp(), 'run-end 1 results')
+
+--- [58] RESULT 1 of 1 OK hook: probe.on-run-end.0 ............................................. [OK in <time>]
+
+=== exit 0; 4 statements, 0 API calls listed

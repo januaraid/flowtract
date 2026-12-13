@@ -1,0 +1,120 @@
+{
+    "actions": [
+        {
+            "target": {
+                "schema": "probe_dataform",
+                "name": "x15df_mrg",
+                "database": "flowtract-fixture"
+            },
+            "tasks": [
+                {
+                    "status": 2,
+                    "timing": {
+                        "startTimeMillis": "<removed>",
+                        "endTimeMillis": "<removed>"
+                    },
+                    "metadata": {
+                        "bigquery": {
+                            "jobId": "dataform-<uuid>",
+                            "totalBytesBilled": "<removed>",
+                            "totalBytesProcessed": "<removed>",
+                            "referencedTables": [],
+                            "schemaFields": []
+                        }
+                    },
+                    "compiledSql": "create schema if not exists `flowtract-fixture.probe_dataform`;\nbegin\nmerge `flowtract-fixture.probe_dataform.x15df_mrg` DATAFORM_DEST\nusing (\nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`\n\n) DATAFORM_SOURCE\non DATAFORM_DEST.k = DATAFORM_SOURCE.k \n\nwhen matched then\n  update set `k` = DATAFORM_SOURCE.`k`,`v` = DATAFORM_SOURCE.`v`,`w` = DATAFORM_SOURCE.`w`\nwhen not matched then\n  insert (`k`,`v`,`w`) values (`k`,`v`,`w`);\nend;"
+                }
+            ],
+            "status": 2,
+            "timing": {
+                "startTimeMillis": "<removed>",
+                "endTimeMillis": "<removed>"
+            }
+        },
+        {
+            "target": {
+                "schema": "probe_dataform",
+                "name": "x15df_tbl",
+                "database": "flowtract-fixture"
+            },
+            "tasks": [
+                {
+                    "status": 2,
+                    "timing": {
+                        "startTimeMillis": "<removed>",
+                        "endTimeMillis": "<removed>"
+                    },
+                    "metadata": {
+                        "bigquery": {
+                            "jobId": "dataform-<uuid>",
+                            "totalBytesBilled": "<removed>",
+                            "totalBytesProcessed": "<removed>",
+                            "referencedTables": [],
+                            "schemaFields": []
+                        }
+                    },
+                    "compiledSql": "create or replace table `flowtract-fixture.probe_dataform.x15df_tbl` as \nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`"
+                }
+            ],
+            "status": 2,
+            "timing": {
+                "startTimeMillis": "<removed>",
+                "endTimeMillis": "<removed>"
+            }
+        },
+        {
+            "target": {
+                "schema": "probe_dataform",
+                "name": "x15df_assert",
+                "database": "flowtract-fixture"
+            },
+            "tasks": [
+                {
+                    "status": 2,
+                    "timing": {
+                        "startTimeMillis": "<removed>",
+                        "endTimeMillis": "<removed>"
+                    },
+                    "metadata": {
+                        "bigquery": {
+                            "jobId": "dataform-<uuid>",
+                            "totalBytesBilled": "<removed>",
+                            "totalBytesProcessed": "<removed>",
+                            "referencedTables": [],
+                            "schemaFields": []
+                        }
+                    },
+                    "compiledSql": "\n      create or replace view `flowtract-fixture.probe_dataform.x15df_assert` as \nSELECT * FROM `flowtract-fixture.probe_dataform.x15df_tbl` WHERE w < 0\n"
+                },
+                {
+                    "status": 2,
+                    "timing": {
+                        "startTimeMillis": "<removed>",
+                        "endTimeMillis": "<removed>"
+                    },
+                    "metadata": {
+                        "bigquery": {
+                            "jobId": "dataform-<uuid>",
+                            "totalBytesBilled": "<removed>",
+                            "totalBytesProcessed": "<removed>",
+                            "referencedTables": [],
+                            "schemaFields": []
+                        }
+                    },
+                    "compiledSql": "select sum(1) as row_count from `flowtract-fixture.probe_dataform.x15df_assert`"
+                }
+            ],
+            "status": 2,
+            "timing": {
+                "startTimeMillis": "<removed>",
+                "endTimeMillis": "<removed>"
+            }
+        }
+    ],
+    "status": 2,
+    "timing": {
+        "startTimeMillis": "<removed>",
+        "endTimeMillis": "<removed>"
+    }
+}
+

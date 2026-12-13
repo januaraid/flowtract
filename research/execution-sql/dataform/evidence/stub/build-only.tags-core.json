@@ -1,0 +1,159 @@
+{
+    "projectConfig": {
+        "warehouse": "bigquery",
+        "defaultSchema": "probe_dataform",
+        "assertionSchema": "probe_dataform",
+        "defaultDatabase": "flowtract-fixture",
+        "vars": {
+            "shape": "base",
+            "postfail": "0"
+        },
+        "defaultLocation": "US"
+    },
+    "runConfig": {
+        "fullRefresh": false,
+        "tags": [
+            "core"
+        ],
+        "overrideProtected": false
+    },
+    "actions": [
+        {
+            "tasks": [
+                {
+                    "type": "statement",
+                    "statement": "create or replace table `flowtract-fixture.probe_dataform.x15df_tbl` as \nSELECT k, v, w FROM `flowtract-fixture.probe_source.x15df_src`"
+                }
+            ],
+            "type": "table",
+            "target": {
+                "schema": "probe_dataform",
+                "name": "x15df_tbl",
+                "database": "flowtract-fixture"
+            },
+            "tableType": "table",
+            "fileName": "definitions/x15df_tbl.sqlx",
+            "actionDescriptor": {
+                "description": "probe: plain table",
+                "columns": [
+                    {
+                        "description": "the key",
+                        "path": [
+                            "k"
+                        ]
+                    },
+                    {
+                        "description": "the value",
+                        "path": [
+                            "v"
+                        ]
+                    }
+                ],
+                "bigqueryLabels": {
+                    "probe": "x15"
+                }
+            },
+            "hermeticity": "NON_HERMETIC",
+            "dependencyTargets": [
+                {
+                    "schema": "probe_source",
+                    "name": "x15df_src",
+                    "database": "flowtract-fixture"
+                }
+            ]
+        },
+        {
+            "tasks": [
+                {
+                    "type": "statement",
+                    "statement": "create or replace view `flowtract-fixture.probe_dataform.x15df_view` as \nSELECT k, v FROM `flowtract-fixture.probe_dataform.x15df_tbl` WHERE k IS NOT NULL"
+                }
+            ],
+            "type": "table",
+            "target": {
+                "schema": "probe_dataform",
+                "name": "x15df_view",
+                "database": "flowtract-fixture"
+            },
+            "tableType": "view",
+            "fileName": "definitions/x15df_view.sqlx",
+            "actionDescriptor": {
+                "description": "probe: view"
+            },
+            "hermeticity": "NON_HERMETIC",
+            "dependencyTargets": [
+                {
+                    "schema": "probe_dataform",
+                    "name": "x15df_tbl",
+                    "database": "flowtract-fixture"
+                }
+            ]
+        }
+    ],
+    "warehouseState": {
+        "tables": [
+            {
+                "target": {
+                    "schema": "probe_dataform",
+                    "name": "x15df_tbl",
+                    "database": "flowtract-fixture"
+                },
+                "fields": [
+                    {
+                        "name": "k",
+                        "primitive": "INTEGER"
+                    },
+                    {
+                        "name": "v",
+                        "primitive": "STRING"
+                    },
+                    {
+                        "name": "w",
+                        "primitive": "INTEGER"
+                    }
+                ],
+                "lastUpdatedMillis": "<removed>",
+                "type": "TABLE",
+                "bigquery": {
+                    "hasStreamingBuffer": false
+                }
+            },
+            {
+                "target": {
+                    "schema": "probe_dataform",
+                    "name": "x15df_view",
+                    "database": "flowtract-fixture"
+                },
+                "fields": [
+                    {
+                        "name": "k",
+                        "primitive": "INTEGER"
+                    },
+                    {
+                        "name": "v",
+                        "primitive": "STRING"
+                    }
+                ],
+                "lastUpdatedMillis": "<removed>",
+                "type": "VIEW",
+                "bigquery": {
+                    "hasStreamingBuffer": false
+                }
+            }
+        ]
+    },
+    "declarationTargets": [
+        {
+            "schema": "probe_source",
+            "name": "x15df_src",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "probe_source",
+            "name": "x15df_ev",
+            "database": "flowtract-fixture"
+        }
+    ],
+    "jitData": {}
+}
+

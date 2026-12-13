@@ -1,0 +1,11 @@
+# job history (INFORMATION_SCHEMA.JOBS_BY_USER) of the real run r01a-seed-absent
+| # | parent | job_type | statement_type | state | destination | dml_statistics | labels | query (start) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 |  | QUERY | CREATE_TABLE | DONE | probe_dbt.x15dbt_audit |  | dbt_invocation_id | create table if not exists probe_dbt.x15dbt_audit (ts timestamp, w |
+| 2 |  | QUERY | ALTER_TABLE | DONE | probe_dbt.x15dbt_seed |  | dbt_invocation_id | alter table `flowtract-fixture`.`probe_dbt`.`x15dbt_seed` set OPTI |
+| 3 |  | QUERY | INSERT | DONE | probe_dbt.x15dbt_audit | {"inserted_row_count":1,"deleted_row_count":null,"updated_row_count":null} | dbt_invocation_id | insert into probe_dbt.x15dbt_audit (ts, what) values (current_time |
+
+3 jobs (0 script child jobs)
+statements in the capture: 3; top-level jobs in the history: 3; statements of the capture without a job of equal text: 0
+state-changing API calls of the capture that are not query jobs (1) - none of them appears in the job history unless it is a load/copy job:
+   UPLOAD jobs (load job, file upload)

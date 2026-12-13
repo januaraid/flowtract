@@ -1,0 +1,8 @@
+config {
+  type: "table",
+  description: "probe: plain table",
+  columns: { k: "the key", v: "the value" },
+  bigquery: { labels: { probe: "x15" } },
+  tags: ["core"]
+}
+SELECT k, v, w FROM ${ref("x15df_src")}
