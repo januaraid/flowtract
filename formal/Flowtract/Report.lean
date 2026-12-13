@@ -109,24 +109,23 @@ counterexample next to it is a contradiction of the checkers either way,
 `hasConflict_unsound`). The ordinary result "proved" still requires the witness
 (`classify_proved_iff`). A proof that uses an assumption the specification does not state
 is not such a proof: next to a counterexample the row is "counterexample" (1). The second
-anomaly (owner decision 2026-12-12, fifth directive) is about an assumption set: for the
-same set — equal as sets of assumption identities — a satisfiability witness and a proof
-of contradiction were both judged valid, whichever satisfiability artifact of a piece of
-evidence carries them (about the stated set or about the set the proof uses) and whichever
-proposition's evidence carries them (`SatConflict`, `satConflict_iff`,
-`witness_contradiction_failure`). Only artifacts that come with a proof that passes the
-checks and uses only stated assumptions are counted, so only sets within the stated
-assumptions take part (`carriesSat_within`); what comes with a proof that uses an
-assumption the specification does not state takes part in neither anomaly and, unless a
-valid contradiction of the stated set makes its verdict "invalid assumptions", changes no
-exit class and no result (`unstated_evidence_no_anomaly`, `unstated_evidence_no_effect`;
-decision of the implementer, question to the owner whether such sets are to be counted).
-A shown contradiction of assumptions without a valid
-witness for the same set anywhere is not an anomaly: the proposition is not proved (1),
-`assumption_contradiction_not_conflict`. A witness for a set next to a contradiction of a
-strict subset of it is not "the same set" and stays (1); logically it is the same kind of
-contradiction of the checkers, and whether it is to end as (5) is an open question for the
-owner. A report that ends as (5) is, as a whole, the report of a technical failure: under
+anomaly (owner decisions 2026-12-12, fifth directive, and 2026-12-13, sixth directive) is
+about assumption sets: a satisfiability witness for a set and a proof of contradiction for
+a set contained in it — the same set or a strict subset, as sets of assumption identities
+— were both judged valid, whichever satisfiability artifact of a piece of evidence carries
+them (about the stated set or about the set the proof uses) and whichever proposition's
+evidence carries them (`SatConflict`, `satConflict_iff`, `witness_contradiction_failure`).
+Only artifacts that come with a proof that passes the checks for the goal generated in
+this run and uses only stated assumptions are counted, so only sets within the stated
+assumptions take part (`carriesSat_within`, `carriesSat_current_goal`); what comes with a
+proof that uses an assumption the specification does not state takes part in neither
+anomaly and, unless a valid contradiction of the stated set makes its verdict "invalid
+assumptions", changes no exit class and no result (`unstated_evidence_no_anomaly`,
+`unstated_evidence_no_effect`); it stays in the report, in the row of its proposition
+(`evidence_accounted`). A shown contradiction of assumptions without a valid witness for
+that set or a set containing it anywhere is not an anomaly: the proposition is not proved
+(1), `assumption_contradiction_not_conflict`. A contradiction of a set next to a witness
+of a strict subset of it is not an anomaly either. owner. A report that ends as (5) is, as a whole, the report of a technical failure: under
 an anomaly the checkers are not sound (`hasAnomaly_unsound`), so no row of that report —
 including a row shown as "proved" — is a result to rely on.) "Not established for lack of proof" is reported
 only when the evidence is consistent, the input is usable and the pipeline is inside the
@@ -178,11 +177,13 @@ report. The mapping of every outcome to a class is `Flowtract.Cli.Outcome.exitCl
 通った証明と確認済みの反例の両方があれば、ほかの条件がどうであっても 5 である: 検証の仕組み
 そのものの異常であり、入力の不備や証明の不足として報告しない。ここで言う検査を通った証明は、
 今回生成した証明目標について証明検査と監査を通り、明示された前提だけを使う証明であり、充足可能性の
-証人があるかどうかは問わない。同じく、同じ前提の集合（並び順と重複を除いて同じ）について、充足
-可能性の証人と矛盾の証明の両方が有効と判定されていれば、ほかの条件がどうであっても 5 である
-（二つ目の異常。証人と矛盾の証明は、同じ命題の証拠に添えられていても別々の命題の証拠に添えられて
-いてもよく、明示された前提の集合についてのものでも証明が使った前提の集合についてのものでもよい。
-数えるのは、検査と監査を通り明示された前提だけを使う証明に添えられたものだけである）。命題の検査が
+証人があるかどうかは問わない。同じく、ある前提の集合の充足可能性の証人と、その集合に含まれる
+集合（並び順と重複を除いて、同じ集合か真部分集合）の矛盾の証明の両方が有効と判定されていれば、
+ほかの条件がどうであっても 5 である（二つ目の異常。証人と矛盾の証明は、同じ命題の証拠に添えられて
+いても別々の命題の証拠に添えられていてもよく、明示された前提の集合についてのものでも証明が使った
+前提の集合についてのものでもよい。数えるのは、検査と監査を通り明示された前提だけを使う証明に
+添えられたものだけである。ある集合の矛盾の証明と、その真部分集合の証人が並ぶことは、異常では
+ない）。命題の検査が
 その意味論の中で行えないときは、どの証拠も有効と数えないので、証明と反例の両方、証人と矛盾の証明の
 両方が出されていても 5 にはならない。5 で終わった報告は、全体として技術的な失敗の報告である: 異常が
 あるとき検査器は健全でない（`hasAnomaly_unsound`）ので、その報告のどの行も、「証明済み」と示された
@@ -211,8 +212,8 @@ inductive ExitClass where
   | unsupported
   /-- 意味: 処理エラー（終了コード 5）。Flowtract 自身の検証の処理が失敗した、資源の上限で中断
   された、または検証の仕組みに技術的な異常がある（同じ証明目標に、検査を通った証明と確認済みの
-  反例の両方がある。または、同じ前提の集合について、充足可能性の証人と矛盾の証明の両方が有効と
-  判定されている）。要件が成り立たないことも、反例があることも意味しない。技術的な異常で終わった
+  反例の両方がある。または、ある前提の集合の充足可能性の証人と、その集合に含まれる集合（同じ集合を
+  含む）の矛盾の証明の両方が有効と判定されている）。要件が成り立たないことも、反例があることも意味しない。技術的な異常で終わった
   報告では、検査器が健全でないことが分かっているので（`hasAnomaly_unsound`）、「証明済み」と
   示された行を含めて、どの行も依拠してよい結果ではない。証拠を作った側が申告した探索の失敗や
   時間切れは、ここには入らない（その命題が未証明であるにとどまる）。 -/
@@ -377,10 +378,10 @@ def attemptsOf (r : Request) (p : PropSpec) : List ProofEvidence :=
   r.evidence.filter fun e => e.key == p.key
 
 /-- 意味: 仕様のどの命題にも、検証の仕組みの技術的な異常（`HasAnomaly`: 検査を通った証明と
-確認済みの反例の両方がある、またはその命題の証拠が、同じ前提の集合についての充足可能性の証人と
-矛盾の証明の食い違いに加わっている）が無いことを計算する。どの命題にも後者が無いことは、依頼の
-全体で、同じ前提の集合について証人と矛盾の証明の両方が有効と判定されていることが無いことと同じで
-ある（`satConflict_iff`）。
+確認済みの反例の両方がある、またはその命題の証拠が、前提の集合の充足可能性の証人と、その集合に
+含まれる集合（同じ集合を含む）の矛盾の証明の食い違いに加わっている）が無いことを計算する。どの
+命題にも後者が無いことは、依頼の全体で、ある集合の証人と、その集合に含まれる集合の矛盾の証明の
+両方が有効と判定されていることが無いことと同じである（`satConflict_iff`）。
 
 例: 命題 5 件のうち 1 件に、検査を通った証明と確認済みの反例の両方が出されていれば false。 -/
 def evidenceConsistentOk (c : Checkers) (r : Request) : Bool :=
@@ -440,11 +441,12 @@ theorem obligationsOk_split (c : Checkers) (r : Request) :
 inductive VerifyCondition where
   /-- 意味: 証拠に矛盾が無い。仕様のどの命題にも、検査と監査を通り明示された前提だけを使う証明
   （充足可能性の証人の有無は問わない）と確認済みの反例の両方が出されていることが無く
-  （`HasConflict`）、依頼の証拠のどこにも、同じ前提の集合について充足可能性の証人と矛盾の証明の
-  両方が有効と判定されていることが無い（`SatConflict`。証人と矛盾の証明が別々の命題の証拠に
-  添えられている場合、証明が使った前提についてのものである場合を含む。同じ集合とは、並び順と重複を
-  除いて同じ前提の識別からなること。数えるのは、検査と監査を通り明示された前提だけを使う証明に
-  添えられたものだけで、仕様に無い前提を使う証明に添えられたものは数えない）。成り立たなければ、
+  （`HasConflict`）、依頼の証拠のどこにも、ある前提の集合の充足可能性の証人と、その集合に
+  含まれる集合の矛盾の証明の両方が有効と判定されていることが無い（`SatConflict`。証人と矛盾の
+  証明が別々の命題の証拠に添えられている場合、証明が使った前提についてのものである場合を含む。
+  含まれるとは、並び順と重複を除いて、矛盾の証明の側の前提の識別がどれも証人の側の集合にある
+  こと: 同じ集合でも真部分集合でもよい。数えるのは、検査と監査を通り明示された前提だけを使う
+  証明に添えられたものだけで、仕様に無い前提を使う証明に添えられたものは数えない）。成り立たなければ、
   検証の仕組みの技術的な異常である
   （`HasAnomaly`）。ほかのどの条件よりも先に並ぶ。 -/
   | evidenceConsistent
@@ -643,15 +645,16 @@ theorem provedNoConflict_hasVerdict (c : Checkers) (r : Request) (p : PropSpec) 
   使えないか命題の文が対象テーブルに合わないなら「入力が使えない」。
 * 検証の仕組みに技術的な異常があれば（`HasAnomaly`）「未証明」で、理由は「証拠の食い違い」だけ。
   異常とは、検査と監査を通り明示された前提だけを使う証明（充足可能性の証人の有無は問わない）と
-  確認済みの反例の両方があること、または、この命題の証拠が持つ有効な充足可能性の証人（か有効な
-  矛盾の証明）と同じ前提の集合について、逆の答えも依頼の証拠のどこかで（ほかの命題の証拠でもよい）
-  有効と判定されていること。どちらの側も結果にしない。証人と矛盾の証明は、検査と監査を通り明示
+  確認済みの反例の両方があること、または、この命題の証拠が有効な充足可能性の証人を持ち、その
+  集合に含まれる集合（同じ集合を含む）の矛盾の証明も依頼の証拠のどこかで（ほかの命題の証拠でも
+  よい）有効と判定されていること、あるいは、有効な矛盾の証明を持ち、その集合を含む集合の証人も
+  どこかで有効と判定されていること。どちらの側も結果にしない。証人と矛盾の証明は、検査と監査を通り明示
   された前提だけを使う証明に添えられたものだけを数える。
 * 異常が無く、判定「証明済み」の証明があり、仮定の矛盾を示す証拠が無ければ「証明済み」。
 * 異常が無く、判定「証明済み」の証明があるが、仮定の矛盾を示す証拠もあれば「未証明」（理由:
-  仮定の矛盾）。異常が無いので、その矛盾は、異常に数えられない矛盾である: 同じ集合についての、
-  数えられる有効な証人がどこにも無い矛盾か、仕様に無い前提を使う証明に添えられていて数えられない
-  矛盾（この場合は、同じ集合についての有効な証人がどこかにあっても、ここに入る）。
+  仮定の矛盾）。異常が無いので、その矛盾は、異常に数えられない矛盾である: その集合を含む集合
+  （同じ集合を含む）についての、数えられる有効な証人がどこにも無い矛盾か、仕様に無い前提を使う
+  証明に添えられていて数えられない矛盾（この場合は、有効な証人がどこかにあっても、ここに入る）。
 * 異常が無く、判定「証明済み」の証明が無く、確認済みの反例があれば「反例あり」。
 * 証拠が一件も無ければ「未証明」（理由: 証拠なし）。
 * それ以外は「未証明」で、理由は出された証拠それぞれの判定から決まる理由を並べたもの。
@@ -753,7 +756,7 @@ theorem rowResult_refuted_not_proved (c : Checkers) (r : Request) (p : PropSpec)
 行われるとは、実装の版が検査済みで実行設定が対応範囲内にあり、依存閉包の全体が翻訳でき、命題の
 文が対象テーブルとその列の型に合うことである。食い違う証拠が無いとは、その命題に確認済みの反例も
 前提の矛盾を示す証拠も無く、その命題の証拠が、前提の充足可能性についての検査器の答えの食い違い
-（同じ前提の集合についての有効な証人と有効な矛盾の証明。相手はほかの命題の証拠でもよい）に
+（ある前提の集合の有効な証人と、その集合に含まれる集合の有効な矛盾の証明。相手はほかの命題の証拠でもよい）に
 加わっていないことである。これは検証がその命題に課す条件そのものである。
 
 変数:
@@ -780,8 +783,9 @@ theorem rowResult_proved_iff (c : Checkers) (r : Request) (p : PropSpec) :
 報告されない。充足可能性の証人の無い証明や、明示された前提の矛盾が示された証明であっても、検査と
 監査を通り明示された前提だけを使うものが出されていれば、「反例あり」とは報告されない（証拠の矛盾
 として扱う。`HasConflict`）。証拠が前提の充足可能性についての食い違いに加わっている命題
-（`HasSatConflict`: その証拠が持つ有効な証人か有効な矛盾の証明と同じ前提の集合について、逆の
-答えも依頼の証拠のどこかで有効と判定されている）も、「反例あり」とは報告されない。
+（`HasSatConflict`: その証拠が持つ有効な証人の集合に含まれる集合の矛盾の証明か、その証拠が持つ
+有効な矛盾の証明の集合を含む集合の証人も、依頼の証拠のどこかで有効と判定されている）も、「反例
+あり」とは報告されない。
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -1007,11 +1011,12 @@ theorem rowReasons_noEvidence_iff (c : Checkers) (r : Request) (p : PropSpec) :
 
 /-- **「証拠の食い違い」が理由に挙がるのは、その命題に検証の仕組みの技術的な異常があるとき、
 かつそのときに限る。** 異常とは、検査と監査を通り明示された前提だけを使う証明と確認済みの反例の
-両方が出されていること（証拠の矛盾）、または、その命題の証拠が持つ有効な充足可能性の証人（か
-有効な矛盾の証明）と同じ前提の集合について、逆の答えも依頼の証拠のどこかで（ほかの命題の証拠でも
-よい）有効と判定されていること（`HasAnomaly`）。この理由が挙がる検証は「処理エラー」
-（終了コード 5）で終わる（`exit_failure_iff`）。前提の矛盾だけが示されていて、同じ集合についての
-有効な証人がどこにも無い場合は、この理由ではなく「仮定の矛盾」が挙がり、命題が未証明であるに
+両方が出されていること（証拠の矛盾）、または、その命題の証拠が前提の充足可能性についての食い
+違いに加わっていること（有効な証人を持ち、その集合に含まれる集合の矛盾の証明も依頼の証拠の
+どこかで有効と判定されている。または、有効な矛盾の証明を持ち、その集合を含む集合の証人もどこかで
+有効と判定されている。相手はほかの命題の証拠でもよい）（`HasAnomaly`）。この理由が挙がる検証は
+「処理エラー」（終了コード 5）で終わる（`exit_failure_iff`）。前提の矛盾だけが示されていて、その
+集合を含む集合（同じ集合を含む）についての有効な証人がどこにも無い場合は、この理由ではなく「仮定の矛盾」が挙がり、命題が未証明であるに
 とどまる。
 
 変数:
@@ -1244,9 +1249,145 @@ structure UsedAssumption where
   about : Option AssumptionAbout
   deriving DecidableEq, Repr
 
+/-! ### An incremental target: which runs a row speaks about
+
+For a target that is an incremental node, the state of the table before the run is part of
+the input, and a proposition may be proved under an assumption about that state. The
+report says, per row, for which runs the accepted proofs of the row establish the
+proposition — the runs from the absent table (first creation) and the runs on an existing
+table (incremental run or, where allowed, full refresh) — as far as that follows from the
+**declarations** of the assumptions the accepted proofs use (`AssumptionDef.about`). The
+predicates of the assumptions are not read: where the answer depends on them, the report
+says so (`RunCoverage.underPreState`) and never claims more
+(`AssumptionDef.preState_scope_undetermined`). "Uses" is the conservative notion of this
+file: being a hypothesis of the goal an accepted proof proves; an assumption so used need
+not be logically necessary for the proposition, so a row may be reported as covering less
+than what is in fact true of the SQL — never more. -/
+
+/-- 意味: 増分更新の対象テーブルについて、命題の行の受理された証明が、ある種類の実行（テーブルが
+無い状態からの実行、またはテーブルが既にある実行）のどこまでに及ぶか。受理された証明が使う前提の
+宣言だけから決まり、前提の条件の中身は読まない。総合評価ではない。
+
+例: 「ほかの入力」の前提だけを使う証明は、どちらの種類の実行についても「すべて」。 -/
+inductive RunCoverage where
+  /-- 意味: その種類の実行のすべてに及ぶ。受理された証明が使う前提（外部で確かめる前提）を満たす
+  入力である限り、その種類のどの実行についても、命題が成り立つことが証明されている。 -/
+  | every
+  /-- 意味: その種類の実行のうち、入力が、受理された証明が使う「更新前の状態」の前提を満たす
+  ものに限って及ぶ。その前提がどの状態で成り立つか（テーブルが無い状態で成り立つか、テーブルが
+  あるどの状態で成り立つか、成り立つ状態があるか）は、宣言からは決まらないので、ここでは述べ
+  ない。保存についての証明は、テーブルが既にある実行について、この形になる。 -/
+  | underPreState
+  /-- 意味: この行は、その種類の実行について何も確立していない。結果が「証明済み」でないか、
+  受理された証明が使う「初期状態」の前提によって、証明がテーブルの無い状態からの実行に限られて
+  いる。その種類の実行で命題が成り立たない、という意味ではない。 -/
+  | nothing
+  /-- 意味: 確定していない。受理された証明が使う前提に、定義が得られないものがあり、何についての
+  前提かが分からない。 -/
+  | undetermined
+  deriving DecidableEq, Repr
+
+/-- 意味: 増分更新の対象テーブルについての、命題の行の受理された証明が及ぶ範囲。テーブルがまだ
+無い状態からの実行（初回の作成）についてと、テーブルが既にある実行（増分実行と、許されていれば
+全件更新）についての二つ。
+
+例: 「初期状態」の前提に依る証明は、初期状態について「すべて」、既にある実行について「何も確立
+していない」。 -/
+structure PreStateCoverage where
+  /-- 意味: 対象テーブルがまだ無い状態からの実行（初回の作成）について。 -/
+  initial : RunCoverage
+  /-- 意味: 対象テーブルが既にある実行（増分実行と、宣言が許していれば全件更新）について。 -/
+  update : RunCoverage
+  deriving DecidableEq, Repr
+
+/-- 意味: 命題の結果 `result` と、受理された証明が使う前提それぞれの区分 `abouts`（定義が無ければ
+「なし」）から、証明が及ぶ範囲を決める。
+
+* 結果が「証明済み」でなければ、どちらの種類の実行についても「何も確立していない」。
+* 区分が分からない前提があれば、どちらも「確定していない」。
+* 「初期状態」の前提があれば、既にある実行については「何も確立していない」。初期状態については、
+  「更新前の状態」の前提もあれば「その前提を満たすものに限る」、無ければ「すべて」。
+* 「初期状態」の前提が無く「更新前の状態」の前提があれば、どちらも「その前提を満たすものに限る」。
+* 「ほかの入力」の前提だけなら（前提が無い場合を含む）、どちらも「すべて」。
+
+例: 結果が「証明済み」で、使う前提が「ほかの入力」の A1 と「更新前の状態」の A2 なら、どちらの
+種類の実行についても「その前提を満たすものに限る」。 -/
+def coverageOf (result : Result) (abouts : List (Option AssumptionAbout)) : PreStateCoverage :=
+  if result ≠ .proved then ⟨.nothing, .nothing⟩
+  else if none ∈ abouts then ⟨.undetermined, .undetermined⟩
+  else if some .initialState ∈ abouts then
+    ⟨if some .preState ∈ abouts then .underPreState else .every, .nothing⟩
+  else if some .preState ∈ abouts then ⟨.underPreState, .underPreState⟩
+  else ⟨.every, .every⟩
+
+/-- **証明が及ぶ範囲の区分は、結果と、使う前提の区分に、次のとおり対応する。**
+
+(1) 結果が「証明済み」でなければ、どちらの種類の実行についても「何も確立していない」。
+(2) 既にある実行について「すべて」になるのは、結果が「証明済み」で、使う前提がどれも「ほかの
+入力」についてのものであるとき、かつそのときに限る。そのとき、初期状態についても「すべて」である。
+(3) 初期状態について「すべて」になるのは、結果が「証明済み」で、使う前提のどれも区分が分かり、
+「更新前の状態」についてのものが無いとき、かつそのときに限る。
+(4) 結果が「証明済み」のとき、既にある実行について「何も確立していない」になるのは、使う前提の
+どれも区分が分かり、「初期状態」についてのものがあるとき、かつそのときに限る。
+
+変数:
+* `result` — 命題の結果。例: 「証明済み」
+* `abouts` — 受理された証明が使う前提それぞれの区分。例: 「ほかの入力」と「更新前の状態」
+* `u` — その区分の一つ。例: 「ほかの入力」 -/
+theorem coverageOf_spec (result : Result) (abouts : List (Option AssumptionAbout)) :
+    (result ≠ .proved → coverageOf result abouts = ⟨.nothing, .nothing⟩) ∧
+    ((coverageOf result abouts).update = .every ↔
+      result = .proved ∧ ∀ u ∈ abouts, u = some .otherInputs) ∧
+    ((coverageOf result abouts).update = .every → (coverageOf result abouts).initial = .every) ∧
+    ((coverageOf result abouts).initial = .every ↔
+      result = .proved ∧ none ∉ abouts ∧ some .preState ∉ abouts) ∧
+    (result = .proved → ((coverageOf result abouts).update = .nothing ↔
+      none ∉ abouts ∧ some .initialState ∈ abouts)) := by
+  have hall : none ∉ abouts → some AssumptionAbout.initialState ∉ abouts →
+      some AssumptionAbout.preState ∉ abouts → ∀ u ∈ abouts, u = some .otherInputs := by
+    intro h0 h1 h2 u hu
+    match u, hu with
+    | none, hu => exact absurd hu h0
+    | some .initialState, hu => exact absurd hu h1
+    | some .preState, hu => exact absurd hu h2
+    | some .otherInputs, _ => rfl
+  unfold coverageOf
+  by_cases hr : result = .proved <;> by_cases h0 : none ∈ abouts <;>
+    by_cases h1 : some AssumptionAbout.initialState ∈ abouts <;>
+    by_cases h2 : some AssumptionAbout.preState ∈ abouts <;>
+    simp only [hr, h0, h1, h2, ne_eq, not_true_eq_false, not_false_eq_true, ↓reduceIte,
+      reduceCtorEq, false_iff, true_iff, false_and, true_and, and_true, and_false, imp_self,
+      false_imp_iff, and_self, iff_false] <;>
+    first
+      | exact hall h0 h1 h2
+      | exact fun h => by first | (have := h _ h0; cases this) | (have := h _ h1; cases this) | (have := h _ h2; cases this)
+      | trivial
+
+/-- 意味: 依頼の対象テーブルが増分更新のノードかどうか。検証する実装の版の依存閉包の記録で、
+対象テーブルの名前を持つノードの定義を解決し、それが増分実行のための宣言を持てば真。対象の
+ノードが依存閉包の記録に無いか、定義を解決できなければ偽（そのとき、どの命題も「証明済み」には
+ならない）。
+
+例: `sales_daily` の定義が、作成のクエリと、方式「追加」の増分クエリを持てば真。table や view なら偽。 -/
+def targetIncremental (c : Checkers) (r : Request) : Bool :=
+  match (r.impl.version.closure.lookup r.spec.target).bind c.resolve with
+  | some P => P.incremental.isSome
+  | none => false
+
+/-- 意味: 命題 `p` の行に載る、受理された証明が及ぶ範囲。対象テーブルが増分更新のノードであれば、
+命題の結果と、受理された証明が使う前提の区分から決まる範囲（`coverageOf`）。増分更新のノードで
+なければ「なし」: 更新前の状態という考えが無いので、この項目そのものが無い。
+
+例: 増分更新の `sales_daily` について、「初期状態」の前提に依る証明済みの命題は、初期状態に
+ついて「すべて」、既にある実行について「何も確立していない」。 -/
+def rowCoverage (c : Checkers) (r : Request) (p : PropSpec) : Option PreStateCoverage :=
+  if targetIncremental c r then
+    some (coverageOf (rowResult c r p) ((rowUsed c r p).map (aboutOf c r)))
+  else none
+
 /-- 意味: 検証報告書の中で、仕様の命題一つを表す行。命題の識別、命題の文、その命題に明示された
 前提、利用者に示す結果、未証明のときの理由、提出された証拠の一覧、受理された証明が使う前提の
-一覧を持つ。
+一覧を持つ。対象テーブルが増分更新のノードなら、受理された証明が及ぶ範囲も持つ。
 
 例: 要件 REQ-SALES-01 の事後条件について、前提「order_id は NULL でない」のもとで結果「証明済み」、
 提出された証拠は一件、という行。 -/
@@ -1283,6 +1424,18 @@ structure ObligationRow where
   `Pipeline.preservation_alone_insufficient`）。どちらの前提にも依らない証明は、どの更新前の状態に
   ついても成り立つ。「ほかの入力」の前提は、外部で確かめる通常の前提である。 -/
   used : List UsedAssumption
+  /-- For an incremental target: for which runs — from the absent table, on an existing
+  table — the accepted proofs of the row establish the proposition, as far as the
+  declarations of the used assumptions determine it. Absent for any other target.
+
+  意味: 対象テーブルが増分更新のノードのとき、この命題の受理された証明が及ぶ範囲。テーブルが
+  まだ無い状態からの実行についてと、テーブルが既にある実行についての二つを、「すべて」「使う
+  『更新前の状態』の前提を満たすものに限る」「何も確立していない」「確定していない」のどれかで
+  示す。使う前提の宣言だけから機械的に決まる。対象テーブルが増分更新のノードでなければ「なし」。
+  「すべて」「限る」は、受理された証明が使う前提（`used`。外部で確かめる）のもとでのことである。
+  どちらの種類の実行についても範囲が示されていても、それだけでは、繰り返し実行した後に性質が
+  成り立つことの証明にはならない（`goals_invariant_after_runs` が要る関係を述べる）。 -/
+  coverage : Option PreStateCoverage
   deriving DecidableEq, Repr
 
 /-- 意味: 検証の依頼と命題一つから、報告書のその命題の行を作る関数。命題の識別・文・前提を
@@ -1292,7 +1445,7 @@ structure ObligationRow where
 def obligationRow (c : Checkers) (r : Request) (p : PropSpec) : ObligationRow :=
   ⟨p.key, p.statement, r.spec.statedFor p, rowResult c r p, rowReasons c r p,
     (attemptsOf r p).map (attemptRow c r p),
-    (rowUsed c r p).map fun a => ⟨a, aboutOf c r a⟩⟩
+    (rowUsed c r p).map (fun a => ⟨a, aboutOf c r a⟩), rowCoverage c r p⟩
 
 /-- **命題の行の「受理された証明が使う前提」は、受理された証明が使う前提それぞれに、その前提の
 宣言から決まる区分を添えたものである。**
@@ -1359,6 +1512,205 @@ theorem row_initial_state_only (E : Elab) (c : Checkers) (hc : CheckersSound E c
   | some d =>
     simp only [aboutOf, hd, Option.map_some, Option.some.injEq] at hab
     exact asDenote_initialState E _ _ u.assumption hm d (hc.lib ▸ hd) hab.symm db h
+
+/-- **結果が「証明済み」でない命題の行は、どの種類の実行についても、何も確立していないと示す。**
+対象テーブルが増分更新のノードのとき: 行の範囲が、初期状態についてか既にある実行についてかの
+どちらかで「何も確立していない」以外であれば、その命題の結果は「証明済み」である。未証明の行や
+反例のある行が、どれかの実行を覆うと示されることは無い。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 増分更新の対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 仕様の命題。例: 要件 REQ-SALES-01 の事後条件
+* `cv` — その命題の行に載る範囲。例: 初期状態について「すべて」、既にある実行について「何も確立していない」 -/
+theorem coverage_only_proved (c : Checkers) (r : Request) (p : PropSpec) (cv : PreStateCoverage)
+    (h : rowCoverage c r p = some cv) (hne : cv.initial ≠ .nothing ∨ cv.update ≠ .nothing) :
+    rowResult c r p = .proved := by
+  unfold rowCoverage at h
+  split at h
+  · cases h
+    apply Classical.byContradiction
+    intro hr
+    rw [(coverageOf_spec _ _).1 hr] at hne
+    rcases hne with h | h <;> exact h rfl
+  · cases h
+
+/-- **既にある実行について「すべて」と示された事後条件の命題は、対象テーブルのどの更新前の状態
+から始まる実行についても成り立つ。** 検査器が健全なとき: 行の範囲が、既にある実行について
+「すべて」であれば、命題の文の定義と実装の版の意味が得られ、受理された証明が使う前提を満たす
+どの入力についても、その入力の対象テーブルの更新前の状態をどう差し替えても（テーブルが無い場合を
+含む）、成功した実行の結果は要件の条件を満たす。受理された証明が使う前提はどれも「ほかの入力」に
+ついてのもので、更新前の状態を差し替えても成否が変わらないからである。使う前提（外部で確かめる）の
+もとでのことであり、初回の作成、増分実行、許されていれば全件更新のどの実行にも当てはまる。
+
+変数:
+* `E` — 信頼される翻訳（コンパイル済み SQL と要件ライブラリが表す意味）。例: 要件の文の識別子を条件に対応づける翻訳
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 増分更新の対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 仕様の命題（事後条件）。例: 要件 REQ-SALES-01 の事後条件
+* `cv` — その命題の行に載る範囲。例: どちらの種類の実行についても「すべて」
+* `rd` — 命題の文の定義。例: `sales_daily` の「金額は負にならない」の定義
+* `sem` — 実装の版の、対象テーブルについての意味。例: 依存閉包の定義が定める入力と結果の関係
+* `db` — 受理された証明が使う前提を満たす入力データベース。例: `raw.orders` に 3 行ある入力
+* `pre` — 差し替える、対象テーブルの更新前の状態。例: テーブルが無い、または 2 行ある
+* `t` — 成功した実行の結果のテーブル。例: 3 行 -/
+theorem coverage_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E c)
+    (r : Request) (p : PropSpec) (hk : p.kind = .post) (cv : PreStateCoverage)
+    (h : rowCoverage c r p = some cv) (hu : cv.update = .every) :
+    ∃ rd sem, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
+      versionSem E r.impl.version r.spec.target = some sem ∧
+      ∀ (db : Database) (pre : PreState) (t : Table), asDenote E (rowUsed c r p) db →
+        sem (withPre db r.spec.target pre) (.success t) →
+        rd.post (withPre db r.spec.target pre) t := by
+  have hpr := coverage_only_proved c r p cv h (Or.inr (by rw [hu]; decide))
+  unfold rowCoverage at h
+  split at h
+  · cases h
+    have hall := ((coverageOf_spec _ _).2.1.1 hu).2
+    have hg := rowUsed_sufficient E c hc r p hpr
+    simp only [Goal.denote, genGoal, hk] at hg
+    obtain ⟨rd, sem, h1, h2, h3, hpc⟩ := hg
+    refine ⟨rd, sem, h1, h2, h3, fun db pre t ha hr => hpc _ _ ?_ hr⟩
+    refine (row_covers_every_prestate E c hc r p (fun u hu' => ?_) db pre).2 ha
+    obtain ⟨hm, hab⟩ := (row_used_iff c r p u).1 hu'
+    rw [hab]
+    exact hall _ (List.mem_map.2 ⟨_, hm, rfl⟩)
+  · cases h
+
+/-- **結果が「証明済み」で、既にある実行について「何も確立していない」と示された行の証明は、
+対象テーブルがまだ無い状態からの実行だけについての証明である。** 検査器が健全なとき:
+受理された証明が使う前提を満たすどの入力でも、対象テーブルは存在しない。テーブルが既にある実行
+（増分実行、全件更新）については、この行は何も述べていない。
+
+変数:
+* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 増分更新の対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 結果が「証明済み」の命題。例: 要件 REQ-SALES-01 の事後条件
+* `cv` — その命題の行に載る範囲。例: 初期状態について「すべて」、既にある実行について「何も確立していない」
+* `db` — 受理された証明が使う前提を満たす入力データベース。例: `sales_daily` が無い入力 -/
+theorem coverage_update_nothing (E : Elab) (c : Checkers) (hc : CheckersSound E c)
+    (r : Request) (p : PropSpec) (hpr : rowResult c r p = .proved) (cv : PreStateCoverage)
+    (h : rowCoverage c r p = some cv) (hu : cv.update = .nothing)
+    (db : Database) (ha : asDenote E (rowUsed c r p) db) : db r.spec.target = none := by
+  unfold rowCoverage at h
+  split at h
+  · cases h
+    obtain ⟨a, hm, hab⟩ := List.mem_map.1 (((coverageOf_spec _ _).2.2.2.2 hpr).1 hu).2
+    exact row_initial_state_only E c hc r p ⟨a, aboutOf c r a⟩
+      ((row_used_iff c r p _).2 ⟨hm, rfl⟩) hab db ha
+  · cases h
+
+/-! ### An incremental target: the rows of one statement together
+
+The same statement may be given to several propositions of a specification: typically one
+proved under an assumption "the table does not exist" (the initial state) and one proved
+under an assumption about the state before the run (preservation). The summary below puts
+the rows of one statement and kind side by side: which rows establish it for the runs from
+the absent table, which for the runs on an existing table, and on which used assumptions
+each rests. It is derived from the rows, holds no judgement of its own and no rating, and
+does not exist for a target that is not incremental. -/
+
+/-- 意味: 文ごとのまとめに載る、命題の行一件。命題の識別、その種類の実行に及ぶ範囲（「すべて」
+「使う『更新前の状態』の前提を満たすものに限る」「確定していない」のどれか）、受理された証明が
+使う前提の一覧を持つ。
+
+例: 要件 REQ-SALES-02 の事後条件、「その前提を満たすものに限る」、使う前提は「更新前の
+`sales_daily` の注文 ID は重複しない」と A1。 -/
+structure CoveringRow where
+  /-- 意味: 命題の識別（要件 ID と保証の種類の組）。 -/
+  key : String × ObligationKind
+  /-- 意味: その行の受理された証明が、その種類の実行に及ぶ範囲。「何も確立していない」の行は
+  載らない。 -/
+  coverage : RunCoverage
+  /-- 意味: その行の受理された証明が使う前提の一覧（区分つき）。この範囲は、これらの前提の
+  もとでのものである。 -/
+  used : List UsedAssumption
+  deriving DecidableEq, Repr
+
+/-- 意味: 増分更新の対象テーブルについての、文ごとのまとめ一件。命題の文と保証の種類、その文と
+種類を持つ命題の行のうち、テーブルがまだ無い状態からの実行について何かを確立している行の一覧と、
+テーブルが既にある実行について何かを確立している行の一覧を持つ。一覧が空なら、その種類の実行に
+ついて、この文を確立している証明は今回の検証に無い。評価や点数は持たない。
+
+例: 文「注文 ID は重複しない」（事後条件）について、初期状態の側に REQ-SALES-01 の行（「すべて」）、
+既にある実行の側に REQ-SALES-02 の行（「その前提を満たすものに限る」）。 -/
+structure StatementCoverage where
+  /-- 意味: 命題の文を指す識別子。 -/
+  statement : Digest
+  /-- 意味: 保証の種類（事後条件か、実行成功の保証か）。 -/
+  kind : ObligationKind
+  /-- 意味: この文と種類を持つ命題の行のうち、対象テーブルがまだ無い状態からの実行について、
+  範囲が「何も確立していない」でないもの。 -/
+  initial : List CoveringRow
+  /-- 意味: この文と種類を持つ命題の行のうち、対象テーブルが既にある実行について、範囲が「何も
+  確立していない」でないもの。 -/
+  update : List CoveringRow
+  deriving DecidableEq, Repr
+
+/-- 意味: 命題の行の並びから、文 `st`・種類 `k` を持ち、範囲を持ち、`sel` が選ぶ種類の実行に
+ついての範囲が「何も確立していない」でない行を、まとめの行にして集める。
+
+例: `sel` が「既にある実行について」なら、保存についての証明済みの行が集まる。 -/
+def coveringRows (rows : List ObligationRow) (st : Digest) (k : ObligationKind)
+    (sel : PreStateCoverage → RunCoverage) : List CoveringRow :=
+  rows.filterMap fun row =>
+    match row.coverage with
+    | some cv =>
+      if row.statement = st ∧ row.key.2 = k ∧ sel cv ≠ .nothing
+      then some ⟨row.key, sel cv, row.used⟩ else none
+    | none => none
+
+/-- 意味: 命題の行の並びから読み取る、文ごとのまとめの一覧。範囲を持つ行（対象テーブルが増分更新の
+ノードであるときの行）に現れる文と種類の組それぞれ（同じ組は一度だけ）について、まとめ一件を
+作る。行にある情報だけから決まる。範囲を持つ行が無ければ空。
+
+例: 同じ文を持つ命題が 2 件（初期状態についてと保存について）あれば、その文についてのまとめ一件。 -/
+def statementCoverageOf (rows : List ObligationRow) : List StatementCoverage :=
+  (((rows.filter (·.coverage.isSome)).map fun row => (row.statement, row.key.2)).eraseDups).map
+    fun sk => ⟨sk.1, sk.2, coveringRows rows sk.1 sk.2 (·.initial),
+      coveringRows rows sk.1 sk.2 (·.update)⟩
+
+/-- 変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 増分更新の対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `st` — 命題の文の識別子。例: 「注文 ID は重複しない」の識別子
+* `k` — 保証の種類。例: 事後条件
+* `sel` — 範囲のうち、どの種類の実行についてのものを見るか。例: 既にある実行について
+* `w` — まとめの行。例: REQ-SALES-02 の事後条件の行
+* `p` — その行の命題。例: 要件 REQ-SALES-02 の事後条件
+* `cv` — その命題の行に載る範囲。例: どちらも「その前提を満たすものに限る」 -/
+theorem mem_coveringRows_iff (c : Checkers) (r : Request) (st : Digest) (k : ObligationKind)
+    (sel : PreStateCoverage → RunCoverage) (w : CoveringRow) :
+    w ∈ coveringRows (r.spec.propositions.map (obligationRow c r)) st k sel ↔
+      ∃ p ∈ r.spec.propositions, p.statement = st ∧ p.kind = k ∧
+        ∃ cv, rowCoverage c r p = some cv ∧ sel cv ≠ .nothing ∧
+          w = ⟨p.key, sel cv, (obligationRow c r p).used⟩ := by
+  simp only [coveringRows, List.mem_filterMap, List.mem_map]
+  constructor
+  · rintro ⟨_, ⟨p, hp, rfl⟩, h⟩
+    cases hcv : rowCoverage c r p with
+    | none =>
+      have : (obligationRow c r p).coverage = none := hcv
+      simp [this] at h
+    | some cv =>
+      have hcv' : (obligationRow c r p).coverage = some cv := hcv
+      simp only [hcv'] at h
+      split at h
+      · rename_i hc
+        cases h
+        exact ⟨p, hp, hc.1, hc.2.1, cv, hcv, hc.2.2, rfl⟩
+      · cases h
+  · rintro ⟨p, hp, hs, hk, cv, hcv, hne, rfl⟩
+    refine ⟨obligationRow c r p, ⟨p, hp, rfl⟩, ?_⟩
+    have hcv' : (obligationRow c r p).coverage = some cv := hcv
+    have hc : (obligationRow c r p).statement = st ∧ (obligationRow c r p).key.2 = k ∧
+        sel cv ≠ .nothing := ⟨hs, hk, hne⟩
+    simp only [hcv']
+    split
+    · rfl
+    · rename_i hn
+      exact absurd hc hn
 
 /-! ### Conflicting evidence: the diagnostics -/
 
@@ -1496,7 +1848,7 @@ theorem rowConflict_iff (c : Checkers) (r : Request) (p : PropSpec) :
     cases hd
     exact ⟨rfl, rfl, rfl, rfl, rfl, h1, h2⟩
 
-/-! ### Witness and contradiction of the same assumption set: the diagnostics -/
+/-! ### Witness of an assumption set and contradiction of a subset: the diagnostics -/
 
 /-- 意味: 前提の充足可能性についての食い違いに加わる証拠一件。どの命題に出された証拠か（命題の
 識別）と、その証拠の行を持つ。
@@ -1509,22 +1861,27 @@ structure SatEvidence where
   attempt : AttemptRow
   deriving DecidableEq, Repr
 
-/-- 意味: 前提の充足可能性についての食い違いの診断一件。前提の集合一つと、その集合について食い
-違っている証拠（充足可能性の証人が有効と判定された証拠すべてと、矛盾の証明が有効と判定された証拠
-すべて）を、それぞれが出された命題の識別とともに持つ。証拠は、別々の命題に出されたものでもよい。
-どちらが正しいかは述べない。
+/-- 意味: 前提の充足可能性についての食い違いの診断一件。充足可能性の証人が有効と判定された前提の
+集合、その集合に含まれ（同じ集合でも真部分集合でもよい）矛盾の証明が有効と判定された前提の集合、
+食い違っている証拠（前者の集合の証人が有効と判定された証拠すべてと、後者の集合の矛盾の証明が
+有効と判定された証拠すべて）を、それぞれが出された命題の識別とともに持つ。証拠は、別々の命題に
+出されたものでもよい。どちらが正しいかは述べない。
 
-例: 前提 A1 について、要件 REQ-SALES-01 の事後条件に出された、実例を添えた証明一件と、要件
-REQ-SALES-02 の事後条件に出された、矛盾の証明を添えた証明一件。 -/
+例: 証人の側の集合が A1・A2、矛盾の証明の側の集合が A1 で、要件 REQ-SALES-01 の事後条件に出された、
+A1・A2 を満たす実例を添えた証明一件と、要件 REQ-SALES-02 の事後条件に出された、A1 の矛盾の証明を
+添えた証明一件。 -/
 structure AssumptionConflict where
-  /-- 意味: 証人と矛盾の証明の両方が有効と判定された、前提の集合。証拠が持つ集合は、これと並び順や
+  /-- 意味: 充足可能性の証人が有効と判定された、前提の集合。証拠が持つ集合は、これと並び順や
   重複が違っていてもよい（集合として同じ）。 -/
   assumptions : AssumptionSet
-  /-- 意味: 依頼の証拠のうち、この前提の集合についての充足可能性の証人が有効と判定されたもの
-  すべて。それぞれ、出された命題の識別を添える。 -/
+  /-- 意味: 矛盾の証明が有効と判定された、前提の集合。`assumptions` に含まれる（同じ集合でも、
+  真部分集合でもよい）。証拠が持つ集合は、これと並び順や重複が違っていてもよい。 -/
+  contradicted : AssumptionSet
+  /-- 意味: 依頼の証拠のうち、前提の集合 `assumptions` についての充足可能性の証人が有効と判定
+  されたものすべて。それぞれ、出された命題の識別を添える。 -/
   witnesses : List SatEvidence
-  /-- 意味: 依頼の証拠のうち、この前提の集合についての矛盾の証明が有効と判定されたものすべて。
-  それぞれ、出された命題の識別を添える。 -/
+  /-- 意味: 依頼の証拠のうち、前提の集合 `contradicted` についての矛盾の証明が有効と判定された
+  ものすべて。それぞれ、出された命題の識別を添える。 -/
   contradictions : List SatEvidence
   deriving DecidableEq, Repr
 
@@ -1590,17 +1947,19 @@ theorem distinctAssumptionSets_covers (l : List AssumptionSet) :
       · exact List.mem_cons_of_mem _ (ih.2 S (List.mem_filter.1 hS).1)
 
 /-- 意味: 報告書の命題の行の並びから読み取る、前提の充足可能性についての食い違いの診断の一覧。行に
-現れる前提の集合それぞれ（集合として同じものは一度だけ）について、その集合の証人が有効と判定された
-証拠と、矛盾の証明が有効と判定された証拠の両方があるときに、診断一件を作る。行にある情報だけから
-決まる。
+現れる前提の集合（集合として同じものは一度だけ）の組 `W`・`C` のうち、`C` が `W` に含まれ（同じ
+集合を含む）、`W` の証人が有効と判定された証拠と、`C` の矛盾の証明が有効と判定された証拠の両方が
+あるものそれぞれについて、診断一件を作る。行にある情報だけから決まる。
 
-例: 命題 P1 の証拠に前提 A1 を満たす実例が、命題 P2 の証拠に A1 の矛盾の証明が添えられ、どちらも
-有効と判定されていれば、集合 A1 についての診断一件。 -/
+例: 命題 P1 の証拠に前提 A1・A2 を満たす実例が、命題 P2 の証拠に A1 の矛盾の証明が添えられ、
+どちらも有効と判定されていれば、証人の側が A1・A2、矛盾の証明の側が A1 である診断一件。 -/
 def assumptionConflictsOf (rows : List ObligationRow) : List AssumptionConflict :=
-  (distinctAssumptionSets (satCandidates rows)).filterMap fun S =>
-    if (satEvidence rows S .witnessed).isEmpty || (satEvidence rows S .contradictory).isEmpty
-    then none
-    else some ⟨S, satEvidence rows S .witnessed, satEvidence rows S .contradictory⟩
+  (distinctAssumptionSets (satCandidates rows)).flatMap fun W =>
+    (distinctAssumptionSets (satCandidates rows)).filterMap fun C =>
+      if subAssumptions C W && !(satEvidence rows W .witnessed).isEmpty &&
+          !(satEvidence rows C .contradictory).isEmpty
+      then some ⟨W, C, satEvidence rows W .witnessed, satEvidence rows C .contradictory⟩
+      else none
 
 /-- 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -1708,76 +2067,97 @@ theorem satEvidence_ne_nil_iff (c : Checkers) (r : Request) (S : AssumptionSet) 
     rw [hnil] at this
     cases this
 
+/-- 変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `S` — 前提の集合。例: A2・A1
+* `x` — 充足可能性の検査結果（「確認済み」か「矛盾」）。例: 「矛盾」
+* `S'` — 診断に使う集合の並びにある、`S` と集合として同じもの。例: A1・A2 -/
+theorem satClaim_candidate (c : Checkers) (r : Request) (S : AssumptionSet) (x : SatResult)
+    (h : HasSatClaim c r S x) :
+    ∃ S' ∈ distinctAssumptionSets (satCandidates (r.spec.propositions.map (obligationRow c r))),
+      sameAssumptions S' S = true ∧ HasSatClaim c r S' x := by
+  obtain ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩ := h
+  obtain ⟨T, hT, hTS, _⟩ := carriesSat_own_set hc
+  have hcand : T ∈ satCandidates (r.spec.propositions.map (obligationRow c r)) := by
+    simp only [satCandidates, List.mem_flatMap, List.mem_map]
+    refine ⟨obligationRow c r p, ⟨p, hp, rfl⟩, ?_⟩
+    rcases List.mem_cons.1 hT with rfl | hT
+    · exact List.mem_cons_self
+    · have hT' : T = e.artifact.used := by simpa using hT
+      subst hT'
+      exact List.mem_cons_of_mem _ (List.mem_map.2 ⟨attemptRow c r p e,
+        List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, by simpa using hk⟩, rfl⟩, rfl⟩)
+  obtain ⟨S', hS', hS'T⟩ := (distinctAssumptionSets_covers _).1 T hcand
+  have hsame : sameAssumptions S' S = true := sameAssumptions_trans hS'T hTS
+  exact ⟨S', hS', hsame,
+    HasSatClaim.congr (sameAssumptions_symm hsame) ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩⟩
+
 /-- **前提の充足可能性についての食い違いは、すべて診断に並び、診断にあるのは食い違いだけである。**
 
-(1) 報告書の命題の行から読み取る診断それぞれについて: 証人の側の証拠の一覧も、矛盾の証明の側の
-証拠の一覧も空でない。証人の側にあるのは、仕様の命題に出され、その命題の検査が形式化された意味論の
-中で行え、診断の前提の集合についての充足可能性の証人が有効と判定された証拠の行すべてであり、それ
-だけである。矛盾の証明の側も同じである。どの証拠にも、出された命題の識別が添えられる。証人の側の
+(1) 報告書の命題の行から読み取る診断それぞれについて: 矛盾の証明の側の集合は、証人の側の集合に
+含まれる（同じ集合を含む）。証人の側の証拠の一覧も、矛盾の証明の側の証拠の一覧も空でない。証人の
+側にあるのは、仕様の命題に出され、その命題の検査が形式化された意味論の中で行え、診断の証人の側の
+集合についての充足可能性の証人が有効と判定された証拠の行すべてであり、それだけである。矛盾の
+証明の側にあるのは、同じ条件で、診断の矛盾の証明の側の集合についての矛盾の証明が有効と判定された
+証拠の行すべてであり、それだけである。どの証拠にも、出された命題の識別が添えられる。証人の側の
 証拠と矛盾の証明の側の証拠は、別々の命題に出されたものでもよい。
 
-(2) ある前提の集合 `S` について、充足可能性の証人と矛盾の証明の両方が依頼の証拠のどこかで有効と
-判定されているなら、`S` と集合として同じ前提の集合についての診断がある。
+(2) 前提の集合 `W` の充足可能性の証人と、`W` に含まれる集合 `C` の矛盾の証明の両方が依頼の証拠の
+どこかで有効と判定されているなら、証人の側が `W` と、矛盾の証明の側が `C` と集合として同じである
+診断がある。
 
 どちらの証拠が正しいかは述べない。
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `d` — 診断の一覧にある診断。例: 前提 A1 について、証人の証拠一件と矛盾の証明の証拠一件を持つ診断
+* `d` — 診断の一覧にある診断。例: 証人の側が A1・A2、矛盾の証明の側が A1 で、証拠を一件ずつ持つ診断
 * `w` — 診断にある証拠一件。例: 要件 REQ-SALES-01 の事後条件に出された、実例を添えた証明の行
 * `p` — その証拠が出された仕様の命題。例: 要件 REQ-SALES-01 の事後条件
 * `e` — もとの証拠。例: 実例を添えた証明
-* `S` — 証人と矛盾の証明の両方が有効と判定された前提の集合。例: A1 -/
+* `W` — 証人が有効と判定された前提の集合。例: A1・A2
+* `C` — `W` に含まれる、矛盾の証明が有効と判定された前提の集合。例: A1 -/
 theorem assumptionConflictsOf_spec (c : Checkers) (r : Request) :
     (∀ d ∈ assumptionConflictsOf (r.spec.propositions.map (obligationRow c r)),
+      subAssumptions d.contradicted d.assumptions = true ∧
       d.witnesses ≠ [] ∧ d.contradictions ≠ [] ∧
       (∀ w, w ∈ d.witnesses ↔ ∃ p ∈ r.spec.propositions, ∃ e ∈ r.evidence, e.key = p.key ∧
         CarriesSat c r p e d.assumptions .witnessed ∧ propositionPrecheck c r p = none ∧
         w = ⟨p.key, attemptRow c r p e⟩) ∧
       (∀ w, w ∈ d.contradictions ↔ ∃ p ∈ r.spec.propositions, ∃ e ∈ r.evidence,
-        e.key = p.key ∧ CarriesSat c r p e d.assumptions .contradictory ∧
+        e.key = p.key ∧ CarriesSat c r p e d.contradicted .contradictory ∧
         propositionPrecheck c r p = none ∧ w = ⟨p.key, attemptRow c r p e⟩)) ∧
-    ∀ S, HasSatClaim c r S .witnessed → HasSatClaim c r S .contradictory →
+    ∀ W C, subAssumptions C W = true → HasSatClaim c r W .witnessed →
+      HasSatClaim c r C .contradictory →
       ∃ d ∈ assumptionConflictsOf (r.spec.propositions.map (obligationRow c r)),
-        sameAssumptions d.assumptions S = true := by
+        sameAssumptions d.assumptions W = true ∧ sameAssumptions d.contradicted C = true := by
   constructor
   · intro d hd
-    obtain ⟨S, _, hS⟩ := List.mem_filterMap.1 hd
-    by_cases hb : ((satEvidence (r.spec.propositions.map (obligationRow c r)) S
-        .witnessed).isEmpty ||
-      (satEvidence (r.spec.propositions.map (obligationRow c r)) S .contradictory).isEmpty) =
-        true
-    · simp [hb] at hS
-    · simp only [hb, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hS
+    obtain ⟨W, _, hd⟩ := List.mem_flatMap.1 hd
+    obtain ⟨C, _, hS⟩ := List.mem_filterMap.1 hd
+    by_cases hb : (subAssumptions C W &&
+        !(satEvidence (r.spec.propositions.map (obligationRow c r)) W .witnessed).isEmpty &&
+        !(satEvidence (r.spec.propositions.map (obligationRow c r)) C
+          .contradictory).isEmpty) = true
+    · simp only [hb, ↓reduceIte, Option.some.injEq] at hS
       subst hS
-      simp only [Bool.or_eq_true, List.isEmpty_iff, not_or] at hb
-      exact ⟨hb.1, hb.2, mem_satEvidence_iff c r S .witnessed (by decide),
-        mem_satEvidence_iff c r S .contradictory (by decide)⟩
-  · intro S hw hcn
-    obtain ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩ := hw
-    obtain ⟨T, hT, hTS, _⟩ := carriesSat_own_set hc
-    have hcand : T ∈ satCandidates (r.spec.propositions.map (obligationRow c r)) := by
-      simp only [satCandidates, List.mem_flatMap, List.mem_map]
-      refine ⟨obligationRow c r p, ⟨p, hp, rfl⟩, ?_⟩
-      rcases List.mem_cons.1 hT with rfl | hT
-      · exact List.mem_cons_self
-      · have hT' : T = e.artifact.used := by simpa using hT
-        subst hT'
-        exact List.mem_cons_of_mem _ (List.mem_map.2 ⟨attemptRow c r p e,
-          List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, by simpa using hk⟩, rfl⟩, rfl⟩)
-    obtain ⟨S', hS', hS'T⟩ := (distinctAssumptionSets_covers _).1 T hcand
-    have hsame : sameAssumptions S' S = true := sameAssumptions_trans hS'T hTS
-    have hw' : HasSatClaim c r S' .witnessed :=
-      HasSatClaim.congr (sameAssumptions_symm hsame) ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩
-    have hcn' : HasSatClaim c r S' .contradictory :=
-      HasSatClaim.congr (sameAssumptions_symm hsame) hcn
-    have h1 := (satEvidence_ne_nil_iff c r S' .witnessed (by decide)).2 hw'
-    have h2 := (satEvidence_ne_nil_iff c r S' .contradictory (by decide)).2 hcn'
-    refine ⟨⟨S', satEvidence (r.spec.propositions.map (obligationRow c r)) S' .witnessed,
-      satEvidence (r.spec.propositions.map (obligationRow c r)) S' .contradictory⟩,
-      List.mem_filterMap.2 ⟨S', hS', ?_⟩, hsame⟩
-    simp [List.isEmpty_iff, h1, h2]
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hb
+      exact ⟨hb.1.1, hb.1.2, hb.2, mem_satEvidence_iff c r W .witnessed (by decide),
+        mem_satEvidence_iff c r C .contradictory (by decide)⟩
+    · simp [hb] at hS
+  · intro W C hsub hw hcn
+    obtain ⟨W', hW', hWs, hw'⟩ := satClaim_candidate c r W _ hw
+    obtain ⟨C', hC', hCs, hcn'⟩ := satClaim_candidate c r C _ hcn
+    have hsub' : subAssumptions C' W' = true :=
+      subAssumptions_trans ((sameAssumptions_iff_sub C' C).1 hCs).1
+        (subAssumptions_trans hsub ((sameAssumptions_iff_sub W' W).1 hWs).2)
+    have h1 := (satEvidence_ne_nil_iff c r W' .witnessed (by decide)).2 hw'
+    have h2 := (satEvidence_ne_nil_iff c r C' .contradictory (by decide)).2 hcn'
+    refine ⟨⟨W', C', satEvidence (r.spec.propositions.map (obligationRow c r)) W' .witnessed,
+      satEvidence (r.spec.propositions.map (obligationRow c r)) C' .contradictory⟩,
+      List.mem_flatMap.2 ⟨W', hW', List.mem_filterMap.2 ⟨C', hC', ?_⟩⟩, hWs, hCs⟩
+    simp [h1, h2, hsub']
 
 /-- Every piece of evidence presented for a proposition is reported with it, with the
 verdict the verification uses.
@@ -2747,22 +3127,96 @@ pieces of evidence. Diagnostic information; neither side is preferred.
 def Report.conflicts (x : Report) : List Conflict := x.obligations.filterMap (·.conflict)
 
 /-- The conflicts about the satisfiability of assumption sets, read off the rows of the
-report: per assumption set for which both a witness and a contradiction were judged valid
-anywhere in the evidence, the set and every piece of evidence on either side, each with the
-proposition it was presented for.
+report: per pair of a set for which a witness was judged valid and a set contained in it
+for which a contradiction was judged valid anywhere in the evidence, the two sets and
+every piece of evidence on either side, each with the proposition it was presented for.
 
 意味: 報告書から読み取る、前提の充足可能性についての食い違いの診断の一覧。命題の行に現れる前提の
 集合（行の明示された前提の集合と、証拠の証明が使った前提の集合。集合として同じものは一度だけ）の
-うち、充足可能性の証人が有効と判定された証拠と、矛盾の証明が有効と判定された証拠の両方があるもの
-それぞれについて、前提の集合と、食い違っている証拠のすべてを、それぞれが出された命題の識別と
-ともに並べる。証人の側と矛盾の証明の側の証拠は、別々の命題の行のものでもよい。報告書の行にある
-情報だけから決まり、別に保持する項目ではない。
+うち、充足可能性の証人が有効と判定された証拠のある集合と、それに含まれ（同じ集合を含む）、矛盾の
+証明が有効と判定された証拠のある集合の組それぞれについて、証人の側の集合、矛盾の証明の側の集合、
+食い違っている証拠のすべてを、それぞれが出された命題の識別とともに並べる。証人の側と矛盾の証明の
+側の証拠は、別々の命題の行のものでもよい。報告書の行にある情報だけから決まり、別に保持する項目
+ではない。
 
-例: 命題 P1 の証明に前提 A1 を満たす実例が、命題 P2 の証明に A1 の矛盾の証明が添えられ、どちらも
-有効と判定されていれば、集合 A1 についての診断一件（証人の側に P1 の証拠、矛盾の証明の側に P2 の
-証拠）。 -/
+例: 命題 P1 の証明に前提 A1・A2 を満たす実例が、命題 P2 の証明に A1 の矛盾の証明が添えられ、
+どちらも有効と判定されていれば、証人の側の集合が A1・A2、矛盾の証明の側の集合が A1 である診断
+一件（証人の側に P1 の証拠、矛盾の証明の側に P2 の証拠）。 -/
 def Report.assumptionConflicts (x : Report) : List AssumptionConflict :=
   assumptionConflictsOf x.obligations
+
+/-- The summary per statement for an incremental target, read off the rows of the report.
+
+意味: 報告書から読み取る、増分更新の対象テーブルについての文ごとのまとめの一覧。命題の文と保証の
+種類の組ごとに、その文を、テーブルがまだ無い状態からの実行について確立している行と、テーブルが
+既にある実行について確立している行を、それぞれの範囲と、受理された証明が使う前提とともに並べる。
+必要な証明が成立しているかを読み取るための並びであり、評価ではない: どちらの側にも行があっても、
+それだけでは、繰り返し実行した後に性質が成り立つことの証明にはならない（初期状態の証明が与える
+性質と、保存の証明が更新前の状態に仮定する性質が噛み合うことが要る。`goals_invariant_after_runs`）。
+報告書の行にある情報だけから決まり、別に保持する項目ではない。対象テーブルが増分更新のノードで
+なければ空で、この考えそのものが無い。
+
+例: 文「注文 ID は重複しない」について、初期状態の側に REQ-SALES-01 の行（使う前提は「`sales_daily`
+は存在しない」）、既にある実行の側に REQ-SALES-02 の行（使う前提は「更新前の `sales_daily` の注文
+ID は重複しない」と A1）。 -/
+def Report.statementCoverage (x : Report) : List StatementCoverage :=
+  statementCoverageOf x.obligations
+
+/-- **増分更新の対象テーブルについての文ごとのまとめに並ぶのは、その文と種類を持つ命題の行の
+うち、その種類の実行について何かを確立しているもののすべてであり、それだけである。**
+
+(1) まとめそれぞれについて: 初期状態の側にあるのは、仕様の命題のうち、まとめの文と種類を持ち、
+行の範囲が初期状態について「何も確立していない」でないもの（したがって結果は「証明済み」。
+`coverage_only_proved`）の行すべてであり、それだけである。行には、その範囲と、受理された証明が使う
+前提が添えられる。既にある実行の側も同じである。
+
+(2) 対象テーブルが増分更新のノードなら、仕様の命題それぞれについて、その文と種類のまとめがある
+（どちらの側も空でありうる: その文を確立している証明が今回の検証に無い、と読める）。
+
+(3) 対象テーブルが増分更新のノードでなければ、まとめの一覧は空で、どの命題の行も範囲を持たない。
+
+まとめは、どの行が何を確立しているかを並べるだけである。初期状態の側と既にある実行の側の両方に
+行があることは、繰り返し実行した後に性質が成り立つことを意味しない。
+
+変数:
+* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 増分更新の対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `sc` — 報告書のまとめの一覧にあるまとめ。例: 文「注文 ID は重複しない」（事後条件）についてのまとめ
+* `w` — まとめの行。例: REQ-SALES-02 の事後条件の行
+* `p` — 仕様の命題。例: 要件 REQ-SALES-02 の事後条件
+* `cv` — その命題の行に載る範囲。例: どちらも「その前提を満たすものに限る」 -/
+theorem statementCoverage_reported (c : Checkers) (r : Request) :
+    (∀ sc ∈ (mkReport c r).statementCoverage,
+      (∀ w, w ∈ sc.initial ↔ ∃ p ∈ r.spec.propositions, p.statement = sc.statement ∧
+        p.kind = sc.kind ∧ ∃ cv, rowCoverage c r p = some cv ∧ cv.initial ≠ .nothing ∧
+          w = ⟨p.key, cv.initial, (obligationRow c r p).used⟩) ∧
+      (∀ w, w ∈ sc.update ↔ ∃ p ∈ r.spec.propositions, p.statement = sc.statement ∧
+        p.kind = sc.kind ∧ ∃ cv, rowCoverage c r p = some cv ∧ cv.update ≠ .nothing ∧
+          w = ⟨p.key, cv.update, (obligationRow c r p).used⟩)) ∧
+    (targetIncremental c r = true → ∀ p ∈ r.spec.propositions,
+      ∃ sc ∈ (mkReport c r).statementCoverage,
+        sc.statement = p.statement ∧ sc.kind = p.kind) ∧
+    (targetIncremental c r = false → (mkReport c r).statementCoverage = [] ∧
+      ∀ p ∈ r.spec.propositions, (obligationRow c r p).coverage = none) := by
+  refine ⟨fun sc hsc => ?_, fun hinc p hp => ?_, fun hinc => ?_⟩
+  · obtain ⟨sk, _, rfl⟩ := List.mem_map.1 hsc
+    exact ⟨mem_coveringRows_iff c r _ _ _, mem_coveringRows_iff c r _ _ _⟩
+  · refine ⟨_, List.mem_map.2 ⟨(p.statement, p.kind), List.mem_eraseDups.2
+      (List.mem_map.2 ⟨obligationRow c r p, List.mem_filter.2
+        ⟨List.mem_map.2 ⟨p, hp, rfl⟩, ?_⟩, rfl⟩), rfl⟩, rfl, rfl⟩
+    show (rowCoverage c r p).isSome = true
+    simp [rowCoverage, hinc]
+  · have hnone : ∀ p, (obligationRow c r p).coverage = none := fun p => by
+      show rowCoverage c r p = none
+      simp [rowCoverage, hinc]
+    refine ⟨?_, fun p _ => hnone p⟩
+    show statementCoverageOf (r.spec.propositions.map (obligationRow c r)) = []
+    have : (r.spec.propositions.map (obligationRow c r)).filter (·.coverage.isSome) = [] := by
+      rw [List.filter_eq_nil_iff]
+      intro row hrow
+      obtain ⟨p, _, rfl⟩ := List.mem_map.1 hrow
+      simp [hnone p]
+    simp [statementCoverageOf, this]
 
 /-- 意味: 報告書から読み取る、使用の区分が `u` である明示された前提の一覧。
 
@@ -3382,14 +3836,15 @@ theorem inputConditions_iff (c : Checkers) (r : Request) :
 技術的な異常があるとき、かつそのときに限る。** 異常とは、(1) 検査を通った証明と確認済みの反例の
 両方が出されていること、または (2) その命題の証拠が、前提の充足可能性についての検査器の答えの
 食い違いに加わっていること（`HasAnomaly`）。(2) がどれかの命題にあるのは、依頼の証拠の全体で、
-同じ前提の集合について充足可能性の証人と矛盾の証明の両方が有効と判定されているとき、かつその
-ときに限る（`satConflict_iff`）: 証人と矛盾の証明が同じ命題の証拠に添えられていても、同じ前提の
-集合を持つ別々の命題の証拠に添えられていてもよく、明示された前提についてのものでも、証明が使った
-前提についてのものでもよい。同じ集合とは、並び順と重複を除いて同じ前提の識別からなることである。
+ある前提の集合の充足可能性の証人と、その集合に含まれる集合の矛盾の証明の両方が有効と判定されて
+いるとき、かつそのときに限る（`satConflict_iff`）: 証人と矛盾の証明が同じ命題の証拠に添えられて
+いても、別々の命題の証拠に添えられていてもよく、明示された前提についてのものでも、証明が使った
+前提についてのものでもよい。含まれるとは、並び順と重複を除いて、矛盾の証明の側の前提の識別が
+どれも証人の側の集合にあることである（同じ集合でも、真部分集合でもよい）。
 数えるのは、検査と監査を通り明示された前提だけを使う証明に添えられた証人と矛盾の証明だけであり、
 したがって、明示された前提の範囲内の集合だけである（`carriesSat_within`）。仕様に無い前提を使う
 証明に添えられたものは数えない（`unstated_evidence_no_anomaly`）。
-ある集合の証人と、その真部分集合の矛盾の証明が並ぶ場合は、同じ集合ではないので (2) に当たらない。
+ある集合の矛盾の証明と、その真部分集合の証人が並ぶ場合は、(2) に当たらない。
 検査を通った証明とは、今回生成した証明目標に
 ついて証明検査と監査を通り、明示された前提だけを使う証明であり、充足可能性の証人の有無は問わない
 （`checkedProof`）。ほかの条件（来歴、証拠と命題の対応、ほかの命題の文の型など）が成り立つか
@@ -3427,8 +3882,8 @@ theorem exit_failure_iff (c : Checkers) (r : Request) :
 
 /-- **「成立しない」（終了コード 1）と報告されるのは、証拠に矛盾が無く、入力が使え、処理が対応
 範囲内にあり、それでも証明が足りないとき、かつそのときに限る。** すなわち、どの命題にも検査を
-通った証明と確認済みの反例の両方が出されていることが無く、どの命題の証拠も、同じ前提の集合に
-ついての充足可能性の証人と矛盾の証明の食い違いに加わっておらず、仕様が整い、対象テーブルが一致し、
+通った証明と確認済みの反例の両方が出されていることが無く、どの命題の証拠も、前提の集合の充足
+可能性の証人と、その集合に含まれる集合の矛盾の証明の食い違いに加わっておらず、仕様が整い、対象テーブルが一致し、
 依頼の仕様が入力の仕様から読んだ内容そのもので、証拠がどれもこの依頼のもので、どれも仕様の命題の
 どれかに対応し、実装の版が検査済みで実行設定が対応範囲内にあり、依存閉包の全体が翻訳でき、文が
 対象テーブルの型に合っていて、明示された前提がどれも定義され、検証対象の正当な入力だけを宣言
@@ -3545,14 +4000,17 @@ theorem assumption_scope_unusable (c : Checkers) (r : Request)
 
 /-- **前提の充足可能性についての食い違いは、すべて診断に並び、診断にあるのは食い違いだけである。**
 
-(1) 報告書の診断それぞれについて: 証人の側の証拠の一覧も、矛盾の証明の側の証拠の一覧も空でない。
-証人の側にあるのは、仕様の命題に出され、その命題の検査が形式化された意味論の中で行え、診断の前提の
-集合についての充足可能性の証人が有効と判定された証拠の行すべてであり、それだけである。矛盾の証明の
-側も同じである。どの証拠にも、出された命題の識別が添えられる。証人の側の証拠と矛盾の証明の側の
-証拠は、別々の命題に出されたものでもよい。
+(1) 報告書の診断それぞれについて: 矛盾の証明の側の集合は、証人の側の集合に含まれる（同じ集合を
+含む）。証人の側の証拠の一覧も、矛盾の証明の側の証拠の一覧も空でない。証人の側にあるのは、仕様の
+命題に出され、その命題の検査が形式化された意味論の中で行え、診断の証人の側の集合についての充足
+可能性の証人が有効と判定された証拠の行すべてであり、それだけである。矛盾の証明の側にあるのは、
+同じ条件で、診断の矛盾の証明の側の集合についての矛盾の証明が有効と判定された証拠の行すべてで
+あり、それだけである。どの証拠にも、出された命題の識別が添えられる。証人の側の証拠と矛盾の証明の
+側の証拠は、別々の命題に出されたものでもよい。
 
-(2) ある前提の集合 `S` について、充足可能性の証人と矛盾の証明の両方が依頼の証拠のどこかで有効と
-判定されているなら、`S` と集合として同じ（並び順と重複を除いて同じ）前提の集合についての診断がある。
+(2) 前提の集合 `W` の充足可能性の証人と、`W` に含まれる集合 `C`（`W` と同じ集合でも真部分集合
+でもよい）の矛盾の証明の両方が依頼の証拠のどこかで有効と判定されているなら、証人の側が `W` と、
+矛盾の証明の側が `C` と集合として同じ（並び順と重複を除いて同じ）である診断がある。
 
 (3) 証拠が食い違いに加わっている仕様の命題それぞれについて、その命題に出された証拠を、証人の側か
 矛盾の証明の側に持つ診断がある。
@@ -3562,22 +4020,26 @@ theorem assumption_scope_unusable (c : Checkers) (r : Request)
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `d` — 報告書の診断の一覧にある診断。例: 前提 A1 について、証人の証拠一件と矛盾の証明の証拠一件を持つ診断
+* `d` — 報告書の診断の一覧にある診断。例: 証人の側が A1・A2、矛盾の証明の側が A1 で、証拠を一件ずつ持つ診断
 * `w` — 診断にある証拠一件。例: 要件 REQ-SALES-01 の事後条件に出された、実例を添えた証明の行
 * `p` — その証拠が出された仕様の命題。例: 要件 REQ-SALES-01 の事後条件
 * `e` — もとの証拠。例: 実例を添えた証明
-* `S` — 証人と矛盾の証明の両方が有効と判定された前提の集合。例: A1 -/
+* `W` — 証人が有効と判定された前提の集合。例: A1・A2
+* `C` — `W` に含まれる、矛盾の証明が有効と判定された前提の集合。例: A1 -/
 theorem assumptionConflict_reported (c : Checkers) (r : Request) :
     (∀ d ∈ (mkReport c r).assumptionConflicts,
+      subAssumptions d.contradicted d.assumptions = true ∧
       d.witnesses ≠ [] ∧ d.contradictions ≠ [] ∧
       (∀ w, w ∈ d.witnesses ↔ ∃ p ∈ r.spec.propositions, ∃ e ∈ r.evidence, e.key = p.key ∧
         CarriesSat c r p e d.assumptions .witnessed ∧ propositionPrecheck c r p = none ∧
         w = ⟨p.key, attemptRow c r p e⟩) ∧
       (∀ w, w ∈ d.contradictions ↔ ∃ p ∈ r.spec.propositions, ∃ e ∈ r.evidence,
-        e.key = p.key ∧ CarriesSat c r p e d.assumptions .contradictory ∧
+        e.key = p.key ∧ CarriesSat c r p e d.contradicted .contradictory ∧
         propositionPrecheck c r p = none ∧ w = ⟨p.key, attemptRow c r p e⟩)) ∧
-    (∀ S, HasSatClaim c r S .witnessed → HasSatClaim c r S .contradictory →
-      ∃ d ∈ (mkReport c r).assumptionConflicts, sameAssumptions d.assumptions S = true) ∧
+    (∀ W C, subAssumptions C W = true → HasSatClaim c r W .witnessed →
+      HasSatClaim c r C .contradictory →
+      ∃ d ∈ (mkReport c r).assumptionConflicts,
+        sameAssumptions d.assumptions W = true ∧ sameAssumptions d.contradicted C = true) ∧
     ∀ p ∈ r.spec.propositions, HasSatConflict c r p →
       ∃ d ∈ (mkReport c r).assumptionConflicts,
         (∃ w ∈ d.witnesses, w.key = p.key) ∨ ∃ w ∈ d.contradictions, w.key = p.key := by
@@ -3585,11 +4047,13 @@ theorem assumptionConflict_reported (c : Checkers) (r : Request) :
   refine ⟨h1, h2, ?_⟩
   rintro p hp ⟨⟨e, he, hk, S, _, h⟩, hpre⟩
   rcases h with ⟨hc, hcl⟩ | ⟨hc, hcl⟩
-  · obtain ⟨d, hd, hsame⟩ := h2 S ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩ hcl
-    exact ⟨d, hd, Or.inl ⟨⟨p.key, attemptRow c r p e⟩, ((h1 d hd).2.2.1 _).2
+  · obtain ⟨C, hsub, hcn⟩ := (hasSubContradiction_iff c r S).1 hcl
+    obtain ⟨d, hd, hsame, _⟩ := h2 S C hsub ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩ hcn
+    exact ⟨d, hd, Or.inl ⟨⟨p.key, attemptRow c r p e⟩, ((h1 d hd).2.2.2.1 _).2
       ⟨p, hp, e, he, hk, hc.congr (sameAssumptions_symm hsame), hpre, rfl⟩, rfl⟩⟩
-  · obtain ⟨d, hd, hsame⟩ := h2 S hcl ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩
-    exact ⟨d, hd, Or.inr ⟨⟨p.key, attemptRow c r p e⟩, ((h1 d hd).2.2.2 _).2
+  · obtain ⟨W, hsub, hw⟩ := (hasSuperWitness_iff c r S).1 hcl
+    obtain ⟨d, hd, _, hsame⟩ := h2 W S hsub hw ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩
+    exact ⟨d, hd, Or.inr ⟨⟨p.key, attemptRow c r p e⟩, ((h1 d hd).2.2.2.2 _).2
       ⟨p, hp, e, he, hk, hc.congr (sameAssumptions_symm hsame), hpre, rfl⟩, rfl⟩⟩
 
 /-- **前提の充足可能性についての診断の一覧が空であるのは、仕様のどの命題の証拠も食い違いに加わって
@@ -3611,7 +4075,7 @@ theorem assumptionConflicts_nil_iff (c : Checkers) (r : Request) :
     cases hcs : (mkReport c r).assumptionConflicts with
     | nil => rfl
     | cons d ds =>
-      obtain ⟨hw, hcn, hwi, hci⟩ :=
+      obtain ⟨hsub, hw, hcn, hwi, hci⟩ :=
         (assumptionConflict_reported c r).1 d (by rw [hcs]; exact List.mem_cons_self)
       cases hws : d.witnesses with
       | nil => exact absurd hws hw
@@ -3624,12 +4088,12 @@ theorem assumptionConflicts_nil_iff (c : Checkers) (r : Request) :
           obtain ⟨q, hq, e', he', hk', hc', hpre', _⟩ :=
             (hci w').1 (by rw [hcns]; exact List.mem_cons_self)
           exact absurd (hasSatConflict_intro c r p hpre e he hk _
-            (Or.inl ⟨hc, q, hq, ⟨e', he', hk', hc'⟩, hpre'⟩)) (h p hp)
+            (Or.inl ⟨hc, _, hsub, q, hq, ⟨e', he', hk', hc'⟩, hpre'⟩)) (h p hp)
 
 /-- **終了の大分類が「処理エラー」でない報告書には、技術的な異常が無く、その逆も成り立つ。** 成功・
 成立しない・入力が使えない・対応範囲外のどれで終わった報告書にも、検査を通った証明と確認済みの
-反例の両方が出された命題は無く、証拠が、同じ前提の集合についての充足可能性の証人と矛盾の証明の
-食い違いに加わっている命題も無く、二つの診断の一覧はどちらも空である。異常が、ほかの分類の陰に隠れることは
+反例の両方が出された命題は無く、証拠が、前提の集合の充足可能性の証人と、その集合に含まれる集合の
+矛盾の証明の食い違いに加わっている命題も無く、二つの診断の一覧はどちらも空である。異常が、ほかの分類の陰に隠れることは
 無い。
 
 変数:
@@ -3681,90 +4145,100 @@ theorem checked_proof_counterexample_failure (c : Checkers) (r : Request) (p : P
   · simp [rowResult, rowOutcome, hpre, han]
   · simp [rowReasons, rowOutcome, hpre, han]
 
-/-- **同じ前提の集合について、充足可能性の証人と矛盾の証明の両方が有効と判定された検証は、
-「処理エラー」（終了コード 5）で終わる。** 証人と矛盾の証明が、証拠のどちらの成果物（明示された
-前提についてのもの、証明が使った前提についてのもの）として出されたか、同じ命題の証拠に添えられたか
-別々の命題の証拠に添えられたかには依らない（`CarriesSat`）。同じ集合とは、並び順と重複を除いて
-同じ前提の識別からなることである。証人も矛盾の証明も、検査と監査を通り明示された前提だけを使う
-証明に添えられたものであること（仮定の `CarriesSat` が含む。`carriesSat_within`）が前提である。
-証人を持つ証拠の命題も、矛盾の証明を持つ証拠の命題も、「証明済み」
-にも「反例あり」にもならず、結果は「未証明」、理由は「証拠の食い違い」だけである。食い違った二つの
-証拠は、前提の集合と、それぞれが出された命題の識別とともに、同じ診断に並ぶ。それぞれの命題の検査が
-形式化された意味論の中で行えることが前提である（対応範囲外の設定のもとでは、対応範囲外として
-終わる）。検査器が健全ならこの状況は起こらない（`satConflict_unsound`）。
+/-- **ある前提の集合の充足可能性の証人と、その集合に含まれる集合の矛盾の証明の両方が有効と判定
+された検証は、「処理エラー」（終了コード 5）で終わる。** 含まれる集合は、同じ集合でも真部分集合
+でもよい（並び順と重複を除いて、矛盾の証明の側の前提の識別がどれも証人の側の集合にある）。証人と
+矛盾の証明が、証拠のどちらの成果物（明示された前提についてのもの、証明が使った前提についての
+もの）として出されたか、同じ命題の証拠に添えられたか別々の命題の証拠に添えられたかには依らない
+（`CarriesSat`）。証人も矛盾の証明も、今回生成した証明目標について検査と監査を通り明示された前提
+だけを使う証明に添えられたものであること（仮定の `CarriesSat` が含む。`carriesSat_within`、
+`carriesSat_current_goal`）が前提である。証人を持つ証拠の命題も、矛盾の証明を持つ証拠の命題も、
+「証明済み」にも「反例あり」にもならず、結果は「未証明」、理由は「証拠の食い違い」だけである。
+食い違った二つの証拠は、証人の側の集合と矛盾の証明の側の集合、それぞれが出された命題の識別と
+ともに、同じ診断に並ぶ。それぞれの命題の検査が形式化された意味論の中で行えることが前提である
+（対応範囲外の設定のもとでは、対応範囲外として終わる）。検査器が健全ならこの状況は起こらない
+（`satConflict_unsound`）。逆向き（ある集合の矛盾の証明と、その真部分集合の証人）は、この定理の
+範囲に無く、異常ではない。
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `S` — 証人と矛盾の証明の両方が有効と判定された前提の集合。例: A1
+* `W` — 証人が有効と判定された前提の集合。例: A1・A2
+* `C` — `W` に含まれる、矛盾の証明が有効と判定された前提の集合。例: A1
 * `p₁` — 証人を持つ証拠が出された仕様の命題。例: 要件 REQ-SALES-01 の事後条件
-* `e₁` — `S` の充足可能性の証人が有効と判定された証拠。例: 前提を満たす実例を添えた証明
+* `e₁` — `W` の充足可能性の証人が有効と判定された証拠。例: 前提を満たす実例を添えた証明
 * `p₂` — 矛盾の証明を持つ証拠が出された仕様の命題（`p₁` と同じでもよい）。例: 要件 REQ-SALES-02 の事後条件
-* `e₂` — `S` の矛盾の証明が有効と判定された証拠。例: 矛盾の証明を添えた証明
-* `d` — 報告書の診断の一覧にある、その集合についての診断。例: 証人の証拠一件と矛盾の証明の証拠一件を持つ診断 -/
-theorem witness_contradiction_failure (c : Checkers) (r : Request) (S : AssumptionSet)
+* `e₂` — `C` の矛盾の証明が有効と判定された証拠。例: 矛盾の証明を添えた証明
+* `d` — 報告書の診断の一覧にある、その二つの集合についての診断。例: 証人の証拠一件と矛盾の証明の証拠一件を持つ診断 -/
+theorem witness_contradiction_failure (c : Checkers) (r : Request) (W C : AssumptionSet)
+    (hsub : subAssumptions C W = true)
     (p₁ : PropSpec) (hp₁ : p₁ ∈ r.spec.propositions)
     (hpre₁ : propositionPrecheck c r p₁ = none)
     (e₁ : ProofEvidence) (h₁ : e₁ ∈ r.evidence) (hk₁ : e₁.key = p₁.key)
-    (hs₁ : CarriesSat c r p₁ e₁ S .witnessed)
+    (hs₁ : CarriesSat c r p₁ e₁ W .witnessed)
     (p₂ : PropSpec) (hp₂ : p₂ ∈ r.spec.propositions)
     (hpre₂ : propositionPrecheck c r p₂ = none)
     (e₂ : ProofEvidence) (h₂ : e₂ ∈ r.evidence) (hk₂ : e₂.key = p₂.key)
-    (hs₂ : CarriesSat c r p₂ e₂ S .contradictory) :
+    (hs₂ : CarriesSat c r p₂ e₂ C .contradictory) :
     (mkReport c r).exitClass = .failure ∧
       rowResult c r p₁ = .notProved ∧ rowReasons c r p₁ = [.conflictingEvidence] ∧
       rowResult c r p₂ = .notProved ∧ rowReasons c r p₂ = [.conflictingEvidence] ∧
-      ∃ d ∈ (mkReport c r).assumptionConflicts, sameAssumptions d.assumptions S = true ∧
+      ∃ d ∈ (mkReport c r).assumptionConflicts, sameAssumptions d.assumptions W = true ∧
+        sameAssumptions d.contradicted C = true ∧
         ⟨p₁.key, attemptRow c r p₁ e₁⟩ ∈ d.witnesses ∧
         ⟨p₂.key, attemptRow c r p₂ e₂⟩ ∈ d.contradictions := by
-  have hw : HasSatClaim c r S .witnessed := ⟨p₁, hp₁, ⟨e₁, h₁, hk₁, hs₁⟩, hpre₁⟩
-  have hcn : HasSatClaim c r S .contradictory := ⟨p₂, hp₂, ⟨e₂, h₂, hk₂, hs₂⟩, hpre₂⟩
+  have hw : HasSatClaim c r W .witnessed := ⟨p₁, hp₁, ⟨e₁, h₁, hk₁, hs₁⟩, hpre₁⟩
+  have hcn : HasSatClaim c r C .contradictory := ⟨p₂, hp₂, ⟨e₂, h₂, hk₂, hs₂⟩, hpre₂⟩
   have han₁ : HasAnomaly c r p₁ :=
-    Or.inr (hasSatConflict_intro c r p₁ hpre₁ e₁ h₁ hk₁ S (Or.inl ⟨hs₁, hcn⟩))
+    Or.inr (hasSatConflict_intro c r p₁ hpre₁ e₁ h₁ hk₁ W (Or.inl ⟨hs₁, C, hsub, hcn⟩))
   have han₂ : HasAnomaly c r p₂ :=
-    Or.inr (hasSatConflict_intro c r p₂ hpre₂ e₂ h₂ hk₂ S (Or.inr ⟨hs₂, hw⟩))
-  obtain ⟨d, hd, hsame⟩ := (assumptionConflict_reported c r).2.1 S hw hcn
-  obtain ⟨_, _, hwi, hci⟩ := (assumptionConflict_reported c r).1 d hd
-  refine ⟨(exit_failure_iff c r).2 ⟨p₁, hp₁, han₁⟩, ?_, ?_, ?_, ?_, d, hd, hsame,
-    (hwi _).2 ⟨p₁, hp₁, e₁, h₁, hk₁, hs₁.congr (sameAssumptions_symm hsame), hpre₁, rfl⟩,
-    (hci _).2 ⟨p₂, hp₂, e₂, h₂, hk₂, hs₂.congr (sameAssumptions_symm hsame), hpre₂, rfl⟩⟩
+    Or.inr (hasSatConflict_intro c r p₂ hpre₂ e₂ h₂ hk₂ C (Or.inr ⟨hs₂, W, hsub, hw⟩))
+  obtain ⟨d, hd, hsW, hsC⟩ := (assumptionConflict_reported c r).2.1 W C hsub hw hcn
+  obtain ⟨_, _, _, hwi, hci⟩ := (assumptionConflict_reported c r).1 d hd
+  refine ⟨(exit_failure_iff c r).2 ⟨p₁, hp₁, han₁⟩, ?_, ?_, ?_, ?_, d, hd, hsW, hsC,
+    (hwi _).2 ⟨p₁, hp₁, e₁, h₁, hk₁, hs₁.congr (sameAssumptions_symm hsW), hpre₁, rfl⟩,
+    (hci _).2 ⟨p₂, hp₂, e₂, h₂, hk₂, hs₂.congr (sameAssumptions_symm hsC), hpre₂, rfl⟩⟩
   · simp [rowResult, rowOutcome, hpre₁, han₁]
   · simp [rowReasons, rowOutcome, hpre₁, han₁]
   · simp [rowResult, rowOutcome, hpre₂, han₂]
   · simp [rowReasons, rowOutcome, hpre₂, han₂]
 
-/-- **結果が「証明済み」と報告される命題に明示された前提の集合について、矛盾の証明が有効と判定
-された証拠は、依頼のどこにも無い。** 同じ命題の証拠にも、同じ前提の集合（並び順と重複を除いて同じ）を
-持つほかの命題の証拠にも無い。あれば、その命題は「証明済み」ではなく「未証明」（理由: 証拠の
-食い違い）と報告され、検証は処理エラーで終わる（`witness_contradiction_failure`）。
+/-- **結果が「証明済み」と報告される命題に明示された前提の集合についても、その部分集合についても、
+矛盾の証明が有効と判定された証拠は、依頼のどこにも無い。** 同じ命題の証拠にも、ほかの命題の証拠
+にも無い。あれば、その命題は「証明済み」ではなく「未証明」（理由: 証拠の食い違い）と報告され、
+検証は処理エラーで終わる（`witness_contradiction_failure`）。
 
-述べているのは次の範囲だけである。(1) 同じ集合についてだけ: その集合の真部分集合の矛盾の証明が
-ほかの命題の証拠で有効と判定されていても、この命題は「証明済み」と報告されうる。(2) 数えられる
-矛盾の証明についてだけ（`HasSatClaim`）: 検査と監査を通り明示された前提だけを使う証明に添えられた
-もの。仕様に無い前提を使う証明に添えられた、明示された集合の矛盾の証明は、ここには数えない（その
-証拠が同じ命題のものなら、その判定「前提の矛盾」によって、命題は「証明済み」にならない。ほかの
-命題のものなら、この命題は「証明済み」と報告されうる）。
+述べているのは次の範囲だけである。(1) 明示された前提の集合に含まれる集合（同じ集合を含む）に
+ついてだけ: 明示された前提に、ほかの前提を足した集合の矛盾の証明がほかの命題の証拠で有効と判定
+されていても、この命題は「証明済み」と報告されうる（足した集合の矛盾は、もとの集合の矛盾では
+ない）。(2) 数えられる矛盾の証明についてだけ（`HasSatClaim`）: 検査と監査を通り明示された前提
+だけを使う証明に添えられたもの。仕様に無い前提を使う証明に添えられた矛盾の証明は、ここには
+数えない（その証拠が同じ命題のもので、明示された集合の矛盾の証明なら、その判定「前提の矛盾」に
+よって、命題は「証明済み」にならない。ほかの命題のものなら、この命題は「証明済み」と報告されうる。
+その証拠は、出された命題の行に、検査器が確かめた事実とともに並ぶ）。
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `p` — 結果が「証明済み」と報告された命題。例: 要件 REQ-SALES-01 の事後条件 -/
+* `p` — 結果が「証明済み」と報告された命題。例: 要件 REQ-SALES-01 の事後条件（明示された前提は A1・A2）
+* `C` — その命題に明示された前提の集合に含まれる、任意の前提の集合。例: A1 -/
 theorem proved_row_no_contradiction (c : Checkers) (r : Request) (p : PropSpec)
-    (h : rowResult c r p = .proved) :
-    ¬ HasSatClaim c r (r.spec.statedFor p) .contradictory := by
+    (h : rowResult c r p = .proved) (C : AssumptionSet)
+    (hsub : subAssumptions C (r.spec.statedFor p) = true) :
+    ¬ HasSatClaim c r C .contradictory := by
   obtain ⟨hpre, hpr, _, _, hns⟩ := (rowResult_proved_precheck c r p).1 h
-  exact fun hcl => hns (hasSatConflict_of_proved c r p hpre hpr hcl)
+  exact fun hcl => hns (hasSatConflict_of_proved c r p hpre hpr ⟨C, hsub, hcl⟩)
 
 /-- **明示された前提の矛盾だけでは、処理エラー（終了コード 5）にならない。** どの命題にも確認
-済みの反例が出されておらず、どの前提の集合についても、有効な充足可能性の証人と有効な矛盾の証明が
-並んでいない（`SatConflict` でない）検証は、前提の矛盾を示す証拠が出されていても、「処理エラー」
-では終わらない。その命題は「証明済み」にならず（結果は「未証明」）、検証は成立しない。入力が使え、
-処理が対応範囲内にあれば、終了の大分類は「成立しない」（終了コード 1）である。同じ前提の集合に
-ついて、有効な証人と有効な矛盾の証明がともに、検査と監査を通り明示された前提だけを使う証明に
-添えられている場合は、処理エラーである（`witness_contradiction_failure`）。`SatConflict` が数える
-のは、そのような証明に添えられたものだけである: 矛盾の証明が、仕様に無い前提を使う証明に添えられた
-ものであれば、同じ集合についての有効な証人が出されていても、処理エラーにはならず、この定理の範囲に
-入る。
+済みの反例が出されておらず、前提の充足可能性についての検査器の答えの食い違いが（`SatConflict` でない: ある集合の有効な証人と、その集合に含まれる集合の有効な矛盾の
+証明が、依頼の証拠のどこにも並んでいない）検証は、前提の矛盾を示す証拠が出されていても、「処理
+エラー」では終わらない。その命題は「証明済み」にならず（結果は「未証明」）、検証は成立しない。
+入力が使え、処理が対応範囲内にあれば、終了の大分類は「成立しない」（終了コード 1）である。ある
+集合の有効な証人と、その集合に含まれる集合（同じ集合を含む）の有効な矛盾の証明がともに、検査と
+監査を通り明示された前提だけを使う証明に添えられている場合は、処理エラーである
+（`witness_contradiction_failure`）。`SatConflict` が数えるのは、そのような証明に添えられたもの
+だけである: 矛盾の証明が、仕様に無い前提を使う証明に添えられたものであれば、有効な証人が出されて
+いても、処理エラーにはならず、この定理の範囲に入る。
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -3967,12 +4441,19 @@ theorem hasSatConflict_cons_noClaim (c : Checkers) (r : Request) (e : ProofEvide
       · exact ⟨q, hq, ⟨e', he', hk, hc⟩, hpre⟩
     · rintro ⟨q, hq, ⟨e', he', hk, hc⟩, hpre⟩
       exact ⟨q, hq, ⟨e', List.mem_cons_of_mem _ he', hk, hc⟩, hpre⟩
+  have hsub : ∀ S, HasSubContradiction c { r with evidence := e :: r.evidence } S ↔
+      HasSubContradiction c r S := fun S =>
+    (hasSubContradiction_iff c _ S).trans ((exists_congr fun C =>
+      and_congr_right fun _ => hclaim C _ (by decide)).trans (hasSubContradiction_iff c r S).symm)
+  have hsup : ∀ S, HasSuperWitness c { r with evidence := e :: r.evidence } S ↔
+      HasSuperWitness c r S := fun S =>
+    (hasSuperWitness_iff c _ S).trans ((exists_congr fun W =>
+      and_congr_right fun _ => hclaim W _ (by decide)).trans (hasSuperWitness_iff c r S).symm)
   constructor
   · rintro ⟨⟨e', he', hk, S, hS, h⟩, hpre⟩
-    have h' : (CarriesSat c r p e' S .witnessed ∧ HasSatClaim c r S .contradictory) ∨
-        (CarriesSat c r p e' S .contradictory ∧ HasSatClaim c r S .witnessed) :=
-      h.imp (fun h => ⟨h.1, (hclaim S _ (by decide)).1 h.2⟩)
-        (fun h => ⟨h.1, (hclaim S _ (by decide)).1 h.2⟩)
+    have h' : (CarriesSat c r p e' S .witnessed ∧ HasSubContradiction c r S) ∨
+        (CarriesSat c r p e' S .contradictory ∧ HasSuperWitness c r S) :=
+      h.imp (fun h => ⟨h.1, (hsub S).1 h.2⟩) (fun h => ⟨h.1, (hsup S).1 h.2⟩)
     rcases List.mem_cons.1 he' with rfl | he'
     · rcases h' with ⟨hc, _⟩ | ⟨hc, _⟩
       · exact absurd hc (hcar p hp hk S _ (by decide))
@@ -3980,8 +4461,7 @@ theorem hasSatConflict_cons_noClaim (c : Checkers) (r : Request) (e : ProofEvide
     · exact ⟨⟨e', he', hk, S, hS, h'⟩, hpre⟩
   · rintro ⟨⟨e', he', hk, S, hS, h⟩, hpre⟩
     exact ⟨⟨e', List.mem_cons_of_mem _ he', hk, S, hS,
-      h.imp (fun h => ⟨h.1, (hclaim S _ (by decide)).2 h.2⟩)
-        (fun h => ⟨h.1, (hclaim S _ (by decide)).2 h.2⟩)⟩, hpre⟩
+      h.imp (fun h => ⟨h.1, (hsub S).2 h.2⟩) (fun h => ⟨h.1, (hsup S).2 h.2⟩)⟩, hpre⟩
 
 /-- **判定が「エラー」になる証拠を依頼に足しても、前提の充足可能性についての食い違いは変わらない。**
 足す証拠が、対応するどの命題についても判定「エラー」（申告する証明目標が今回生成した証明目標と違う

@@ -1,0 +1,8 @@
+name = "shop-fixture"
+version = "0.1.0"
+defaultTargets = ["Shop"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# Placeholder for E3: specification and proofs of the fictional shop fixture.
+[[lean_lib]]
+name = "Shop"

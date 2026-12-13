@@ -1,0 +1,63 @@
+version: 2
+
+models:
+  - name: events_insert_overwrite
+    description: "Unsupported: incremental strategy insert_overwrite (replaces whole partitions)."
+  - name: events_microbatch
+    description: "Unsupported: incremental strategy microbatch."
+  - name: events_partitioned
+    description: "Unsupported: partitioned incremental MERGE with incremental_predicates."
+  - name: orders_merge_columns
+    description: "Unsupported: merge_update_columns and on_schema_change."
+    columns:
+      - name: order_id
+        data_tests:
+          - unique
+          - not_null
+  - name: orders_with_hooks
+    description: "Unsupported: pre and post hooks."
+  - name: eph_recent_orders
+    description: "Unsupported: an ephemeral model (inlined into its readers as a CTE)."
+  - name: orders_via_ephemeral
+    description: "Unsupported: reads an ephemeral model."
+  - name: events_protected
+    description: "Unsupported: full_refresh false (never fully refreshed)."
+  - name: events_always_rebuilt
+    description: "Unsupported: full_refresh true (every run is a full refresh)."
+  - name: orders_expression_key
+    description: "Unsupported: a unique_key that is an SQL expression instead of a column."
+  - name: orders_string_key
+    description: "Unsupported: a unique_key written as a string (how NULL keys match depends on a project flag that no artifact records)."
+  - name: py_order_counts
+    description: "Unsupported: a Python model."
+
+unit_tests:
+  - name: order_events_log_incremental_branch
+    description: "Research item: macro override of is_incremental in a unit test (true)."
+    model: order_events_log
+    overrides:
+      macros:
+        is_incremental: true
+    given:
+      - input: source('raw', 'order_events')
+        rows:
+          - {event_id: 2, order_id: 1, event_type: 'shipped', occurred_at: '2024-01-02 00:00:00+00'}
+      - input: this
+        rows:
+          - {event_id: 1, order_id: 1, event_type: 'created', occurred_at: '2024-01-01 00:00:00+00'}
+    expect:
+      rows:
+        - {event_id: 2, order_id: 1, event_type: 'shipped', occurred_at: '2024-01-02 00:00:00+00'}
+  - name: order_events_log_creation_branch
+    description: "Research item: macro override of is_incremental in a unit test (false)."
+    model: order_events_log
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: source('raw', 'order_events')
+        rows:
+          - {event_id: 1, order_id: 1, event_type: 'created', occurred_at: '2024-01-01 00:00:00+00'}
+    expect:
+      rows:
+        - {event_id: 1, order_id: 1, event_type: 'created', occurred_at: '2024-01-01 00:00:00+00'}

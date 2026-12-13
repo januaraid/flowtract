@@ -1,0 +1,8 @@
+config {
+  type: "table",
+  schema: "mart",
+  disabled: true,
+  description: "Unsupported: a disabled action."
+}
+
+SELECT order_id FROM ${ref("raw", "orders")}

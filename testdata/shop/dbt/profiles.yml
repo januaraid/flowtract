@@ -1,0 +1,12 @@
+# Fictional profile: no credentials. "oauth" would use application default credentials,
+# which the fixture commands deliberately make unavailable (see ../README.md).
+shop:
+  target: dev
+  outputs:
+    dev:
+      type: bigquery
+      method: oauth
+      project: flowtract-fixture
+      dataset: staging
+      location: US
+      threads: 1

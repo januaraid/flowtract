@@ -1,0 +1,7 @@
+config {
+  type: "table",
+  schema: "mart",
+  description: "Deliberately broken: refers to an action that does not exist."
+}
+
+SELECT order_id FROM ${ref("no_such_table")}

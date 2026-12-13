@@ -1,0 +1,43 @@
+{
+  "mart.orders_current": [
+    {"name": "order_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "customer_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "amount_cents", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "is_cancelled", "type": "BOOLEAN", "mode": "NULLABLE"},
+    {"name": "updated_at", "type": "TIMESTAMP", "mode": "NULLABLE"}
+  ],
+  "staging.order_events_log": [
+    {"name": "event_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "order_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "event_type", "type": "STRING", "mode": "NULLABLE"},
+    {"name": "occurred_at", "type": "TIMESTAMP", "mode": "NULLABLE"}
+  ],
+  "mart.orders_merge_columns": [
+    {"name": "order_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "customer_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "amount_cents", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "updated_at", "type": "TIMESTAMP", "mode": "NULLABLE"}
+  ],
+  "mart.events_partitioned": [
+    {"name": "event_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "order_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "event_type", "type": "STRING", "mode": "NULLABLE"},
+    {"name": "occurred_at", "type": "TIMESTAMP", "mode": "NULLABLE"}
+  ],
+  "mart.orders_string_key": [
+    {"name": "order_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "customer_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "amount_cents", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "updated_at", "type": "TIMESTAMP", "mode": "NULLABLE"}
+  ],
+  "mart.orders_expression_key": [
+    {"name": "order_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "customer_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "amount_cents", "type": "INTEGER", "mode": "NULLABLE"}
+  ],
+  "mart.events_insert_overwrite": [
+    {"name": "event_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "order_id", "type": "INTEGER", "mode": "NULLABLE"},
+    {"name": "occurred_at", "type": "TIMESTAMP", "mode": "NULLABLE"}
+  ]
+}

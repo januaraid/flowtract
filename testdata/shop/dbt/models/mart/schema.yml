@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: valid_orders
+    description: "Full refresh, one source, one filter. Inside the current SQL semantics of Flowtract."
+    columns:
+      - name: order_id
+        data_type: int64
+      - name: customer_id
+        data_type: int64
+      - name: amount_cents
+        data_type: int64
+  - name: daily_revenue
+    description: "Revenue per order date."
+  - name: customer_revenue
+    description: "Revenue per customer; reads the final table mart.valid_orders."
+  - name: orders_current
+    description: "Incremental MERGE by unique key: the latest state of every order."
+  - name: event_type_counts
+    description: "Events per type; reads the upstream incremental table staging.order_events_log."

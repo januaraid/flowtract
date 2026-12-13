@@ -1,36 +1,60 @@
 import Flowtract.Cli
 import Flowtract.Rejections
+import Flowtract.Adapter.Update
 
 /-!
 # Flowtract.Adapter — from the compiled artifact of a framework to the common graph
 
 Flowtract does not read Dataform or dbt project sources and does not run their compilers.
-Its input is the **official compiled artifact** the framework's own CLI wrote. An adapter
-— one per framework — reads that artifact and extracts an `Extraction`: the nodes with
-their names, kinds, aliases, declared dependencies, the references found in the compiled
-SQL, and the compiled SQL itself, plus the declared sources. For an incremental node it
-also extracts what the artifact and the run settings declare about the update
-(`RawIncremental`: the compiled incremental query, the declared strategy, the declared
-unique key, the full-refresh setting), and for every node the declared features that have
-no formal meaning (`RawNode.declaredUnsupported`).
+Its input is the **official compiled artifact** the framework's own CLI wrote. The reading
+rules — one set per framework, `Flowtract.Adapter.Dataform` and `Flowtract.Adapter.Dbt` —
+are definitions of this specification over the JSON value of the artifact
+(`Flowtract.Adapter.Json`) and are run as they are. They produce an `Extraction`: the nodes
+with their names, kinds, aliases, declared dependencies and compiled SQL, plus the declared
+sources. For an incremental node they also deliver the declaration of the update
+(`RawIncremental`: the compiled incremental query, the strategy and the unique key as
+written, the update these mean by the mapping rule of `Flowtract.Adapter.Update`, and
+whether the project declares that the table is never rebuilt), and for every node the
+declared features that have no formal meaning (`RawNode.declaredUnsupported`).
 
-What is specified here is everything **after** the extraction:
+This module is what is common to the frameworks:
 
-* `normalize` checks the extraction and turns it into the framework-neutral
-  `Dependency.Graph`. It rejects — never repairs — a node without compiled SQL, a node
-  name used twice, a declared dependency that is neither a node nor a source, a name
-  that is both a node and a source, and an incremental node whose declaration of the
-  update is missing or incomplete: no declaration, no compiled incremental query, no
-  full-refresh setting — nothing of this is filled in with a default (`normalize_ok_iff`,
-  `incomplete_incremental_rejected`). The digest of a node covers its whole definition:
-  the creation query and the declaration of the update (`normalize_nodes`,
-  `normalize_incremental_delivered`).
-* A declared feature without formal meaning (a partition overwrite, extra merge
-  predicates, a handling of schema changes, statements run before or after the query, …)
-  is carried into the graph and makes the node unsupported: the verification is never
-  established (`declared_unsupported_rejected`) and the report names the node and the
-  feature (`Flowtract.declared_unsupported_located`). It is unsupported (exit code 4), not
-  unusable input: the artifact was read, and says something the semantics does not cover.
+* **Phase E1 reads; it does not analyse SQL.** An extraction carries the compiled SQL as
+  text and no list of references found in it. The references are found when the SQL is
+  analysed (phase E2); `toGraph` therefore takes that analysis as a parameter (`refs`, from
+  an SQL text to the references in it) and the checks of this module that can be made at
+  reading time are defined on the extraction alone.
+* `problems` lists the defects of an extraction, and `normalize` turns a consistent one
+  into the framework-neutral `Dependency.Graph`. Rejected — never repaired — are: a table,
+  view or incremental node without compiled SQL, a node name used twice, a declared
+  dependency that is neither a node nor a source, a name that is both a node and a source,
+  an incremental node whose declaration of the update is missing or has no compiled
+  incremental query (nothing is filled in; the creation query is never used as the
+  incremental one), a declaration of an update on a node that is not incremental, and
+  declared dependencies that cannot be ordered — a dependency cycle (`normalize_ok_iff`,
+  `incomplete_incremental_rejected`, `dependencyOrder_sound`, `normalize_acyclic`). A node
+  of another kind (an operation, a seed, a test, …) needs no SQL: it is carried so that
+  nothing a table depends on is dropped, and is never supported.
+* The digest of a node covers its whole definition: its kind, the creation query, the
+  declaration of the update with both the declaration as written and the mapped update,
+  and the declared features without formal meaning (`Definition`, `normalize_nodes`).
+* A declared feature without formal meaning, a node kind that is not table, view or
+  incremental, and an update that the mapping rule gives no formal meaning make the node
+  unsupported in the graph: the verification is never established
+  (`unsupported_node_rejected`, `declared_unsupported_rejected`, `mapped_other_rejected`)
+  and the report names the node and the feature (`Flowtract.declared_unsupported_located`).
+  It is unsupported (exit code 4), not unusable input: the artifact was read, and says
+  something the semantics does not cover.
+* The target is identified at reading time by the rule of the verification
+  (`resolveTarget`, `resolveTarget_toGraph`), and its closure over the declared
+  dependencies is computed and checked (`targetClosure`, `targetClosure_sound`). That
+  closure follows the declared dependencies of the tables' own definitions. It is **not**
+  everything that determines a table: an action that is not a dependency of the table —
+  an operation, a hook, a statement run before or after another node's query — can write
+  it, and E1 does not analyse such SQL. The nodes outside the closure that are not
+  supported nodes are listed for the caller (`outsideUnanalysed`,
+  `outsideUnanalysed_complete`); whether one of them writes a table of the closure is not
+  known (`Flowtract.TrustBoundary`).
 * The framework the invocation names is compared with the framework of the extraction
   before anything is processed (`declared_framework_checked`); a mismatch is unusable
   input, never processed on a guess.
@@ -41,94 +65,112 @@ What is specified here is everything **after** the extraction:
 * A request whose artifact is missing or rejected is never accepted
   (`rejected_artifact_blocks_verification`).
 
-**Trust boundary.** Whether an adapter extracts faithfully — whether the `Extraction`
-says what the official artifact says, and whether the artifact says what the framework
-would run — is not established by any theorem here. It is an external obligation of each
-adapter, to be discharged by review against the framework's official artifact format and
-by conformance tests on that boundary. The specification does not fix the artifact
-formats. Part of that obligation: a node whose kind the adapter does not know is passed as
-`NodeKind.other` with the name the artifact gives the kind — never as one of the known
-kinds — so that it is rejected as unsupported (`other_kind_unsupported`).
+**Limits of what E1 establishes about dependencies.** The declared dependencies are what
+the artifact lists. For Dataform that list is the union over both queries and the
+operations around them. For dbt it is computed with the creation branch: it is complete
+for `ref()` but can miss a `source()` used only in the incremental branch, and it never
+contains the node's reference to its own table. E1 does not repair this and does not claim
+that the closure over declared dependencies is the closure of what the SQL reads: that
+every reference in the SQL is a declared dependency is checked when the SQL is analysed
+(`Dependency.checkClosure`, `nodeOk`), and a node whose incremental query reads an
+undeclared table is rejected there.
+
+**Trust boundary.** That the artifact says what the framework would run, that the reading
+rules know every field that changes what a node does for the tool versions that were
+examined, and the transport of the artifact into the JSON value (file reading and parsing
+in the Rust shell, conversion in the executable) are not established by any theorem here
+(`Flowtract.TrustBoundary`).
 -/
 
 namespace Flowtract.Adapter
 
 open Flowtract Flowtract.Dependency
 
-/-- What the artifact and the run settings declare about the update of an incremental
-node, as written. Nothing here is interpreted: which update method the declaration means
-(append, merge by key, something without formal meaning) is decided when the node's
-definition is resolved (`Checkers.resolve`), not here.
+/-- What the artifact declares about the update of an incremental node: the declaration as
+written, and the update it means by the mapping rule of the framework.
 
-意味: 増分更新のノードについて、成果物と実行設定が宣言している内容。書かれているまま持ち、解釈は
-しない（どの更新方式に当たるかは、ノードの定義を解決するときに決まる）。コンパイル済みの増分
-クエリ、宣言された更新の方式の名前、宣言されたキーの列名、全件更新の指定からなる。
+意味: 増分更新のノードについて、成果物が宣言している内容。コンパイル済みの増分クエリ、宣言された
+方式の名前とキー（書かれたまま）、その宣言が対応づけの規則（`Flowtract.Adapter.Update`）で表す更新、
+全件更新を許すかどうかの宣言からなる。実行時の指定（今回の実行が全件更新かどうか）は含まない。
 
-例: Dataform の増分テーブルで `uniqueKey: ["order_id"]`、方式の宣言なし、全件更新の指定なし。 -/
+例: Dataform の増分テーブルで `uniqueKey: ["order_id"]`、方式の宣言なし、`protected` なし。更新は
+列 `order_id` をキーとする「キーによる更新と追加」、全件更新は「許される」。 -/
 structure RawIncremental where
-  /-- The compiled incremental query; `none` if the artifact does not have it. Dataform
-  writes both queries into its compiled result. The compiled SQL of dbt is one of the two
-  — which one depends on whether the table existed when the project was compiled — so a
-  dbt adapter that has only that artifact cannot deliver both, and has to say so here
-  (or for the creation query) with `none`; it is then rejected, not guessed.
+  /-- The compiled incremental query; `none` if the artifacts given do not have it. Dataform
+  writes both queries into its compiled result. A dbt compile result holds one of the two —
+  which one depends on whether the table existed when the project was compiled — so for dbt
+  the incremental query comes from a second compile result that the caller names. Without
+  a second compile result the dbt reading does not produce an incremental node at all: the
+  model is carried as an unsupported node of kind `other`, without this declaration
+  (`Flowtract.Adapter.Dbt.nodeKind`). `none` here therefore means that a second compile
+  result was given but has no compiled code for this node; such a node is rejected
+  (`incomplete_incremental_rejected`), never guessed.
 
-  意味: コンパイル済みの増分クエリ。成果物に無ければ「なし」。Dataform のコンパイル結果は作成の
-  クエリと増分クエリの両方を持つ。dbt のコンパイル済み SQL はどちらか一方（コンパイル時に対象の
-  テーブルがあったかどうかで決まる）なので、その成果物だけでは両方を渡せない。渡せない側は
-  「なし」とし、推測で補わない（そのノードは受け付けられない）。 -/
+  意味: コンパイル済みの増分クエリ。与えられた成果物に無ければ「なし」。Dataform のコンパイル結果は
+  作成のクエリと増分クエリの両方を持つ。dbt のコンパイル結果はどちらか一方だけなので、増分クエリは、
+  呼び出し側が指定した 2 つ目のコンパイル結果から読む。2 つ目のコンパイル結果が与えられていない
+  ときは、dbt の読み取りは増分更新のノードを作らない（そのモデルは、種別「その他」の、対応範囲の
+  外にあるノードになり、この宣言を持たない。`Flowtract.Adapter.Dbt.nodeKind`）。したがって、ここが
+  「なし」になるのは、2 つ目が与えられたのに、そのノードのコードがそこに無いときである。その
+  ノードを含む読み取り結果は受け付けられず（`incomplete_incremental_rejected`）、推測で補わない。 -/
   query : Option String
   /-- The declared update strategy, by the name the artifact gives it; `none` if none is
-  declared (the tool's default then applies; which default that is, is knowledge of the
-  resolver, not a value filled in here). dbt: `incremental_strategy`. Dataform:
-  `incrementalStrategy`.
+  declared. dbt: `incremental_strategy`. Dataform: `incrementalStrategy`.
 
-  意味: 宣言された更新の方式の名前（成果物に書かれたまま）。宣言が無ければ「なし」（ツールの
-  既定が適用される。ここで既定値を書き込むことはしない）。例: dbt の `merge`、`insert_overwrite`。 -/
+  意味: 宣言された更新の方式の名前（成果物に書かれたまま）。宣言が無ければ「なし」。
+  例: dbt の `merge`、`insert_overwrite`。Dataform の `INCREMENTAL_STRATEGY_UNSPECIFIED`。 -/
   strategy : Option String
-  /-- The declared unique key: column names, as written. Empty if none is declared. dbt:
-  `unique_key`. Dataform: `uniqueKey`.
+  /-- The declared unique key, as written. dbt: `unique_key`. Dataform: `uniqueKey`.
 
-  意味: 宣言されたキーの列名の一覧（成果物に書かれたまま）。宣言が無ければ空。例: `order_id`。 -/
-  uniqueKey : List String
-  /-- The run setting: is a full refresh of this node requested? `none` if the setting was
-  not given to the adapter. It is never taken to be "no" by default.
+  意味: 宣言されたキー（成果物に書かれたままの形）。例: 一覧 `order_id`。 -/
+  uniqueKey : DeclaredKey
+  /-- The update the declaration means by the mapping rule of the framework
+  (`dataformUpdate`, `dbtUpdate`); the key columns are names, as written.
 
-  意味: この実行で、このノードの全件更新（作り直し）が指定されているかどうか。アダプターに設定が
-  渡されていなければ「なし」で、「指定なし」とみなすことはしない（そのノードは受け付けられない）。
-  例: `--full-refresh` を付けた実行なら「あり・true」。 -/
-  fullRefresh : Option Bool
+  意味: 宣言が、フレームワークの対応づけの規則で表す更新。キーの列は名前のまま持つ。 -/
+  update : DeclaredUpdate
+  /-- Whether the project declares that the table is never rebuilt (Dataform `protected`,
+  dbt `full_refresh: false`). A declaration of the project, never a setting of a run.
+
+  意味: プロジェクトが、このテーブルを全件更新で作り直さないと宣言しているかどうか。実行の指定
+  ではない。 -/
+  fullRefresh : Pipeline.FullRefresh
   deriving DecidableEq, Repr
 
 /-- The compiled definition of a node: what its digest covers.
 
-意味: ノードのコンパイル済みの定義。識別値（ダイジェスト）を計算する対象で、作成のクエリの
-コンパイル済み SQL と、増分更新のノードならその宣言（増分クエリ、方式、キー、全件更新の指定）。
+意味: ノードのコンパイル済みの定義。識別値（ダイジェスト）を計算する対象で、ノードの種別、作成の
+クエリのコンパイル済み SQL、増分更新のノードならその宣言（増分クエリ、書かれたままの方式とキー、
+対応づけた更新、全件更新を許すかどうか）、意味を定めていない宣言された機能の一覧。
 
-例: 作成の SQL `SELECT … FROM stg.orders` と、増分クエリ・キー `order_id`・全件更新なしの宣言。 -/
+例: 種別は増分更新、作成の SQL `SELECT … FROM stg.orders`、増分クエリ、キー `order_id` の宣言。 -/
 structure Definition where
-  /-- 意味: テーブルを作るクエリのコンパイル済み SQL。 -/
-  createSql : String
+  /-- 意味: ノードの種別。 -/
+  kind : NodeKind
+  /-- 意味: テーブルを作るクエリのコンパイル済み SQL。無ければ「なし」。 -/
+  createSql : Option String
   /-- 意味: 増分更新の宣言。増分更新でないノードでは「なし」。 -/
   incremental : Option RawIncremental
+  /-- 意味: 意味を定めていない宣言された機能の一覧（名前と、書かれた内容）。 -/
+  declaredUnsupported : List (String × String)
   deriving DecidableEq, Repr
 
-/-- What an adapter extracts about one node.
+/-- What the reading extracts about one node.
 
 意味: フレームワーク（Dataform または dbt）の公式のコンパイル結果から、ノード一つについて
-読み取った内容。名前、種別、別名、宣言された依存先、SQL の中の参照、コンパイル済み SQL。
+読み取った内容。名前、種別、別名、宣言された依存先、コンパイル済み SQL、増分更新の宣言、意味を
+定めていない宣言された機能。SQL の中の参照は含まない（SQL の解析は E2 で行う）。
 
-例: 名前 `mart.sales`、種別はテーブル、依存先 `stg.orders`、コンパイル済み SQL
-`SELECT ... FROM stg.orders` のノード。 -/
+例: 名前 `p.mart.sales`、種別はテーブル、依存先 `p.stg.orders`、コンパイル済み SQL
+`SELECT ... FROM p.stg.orders` のノード。 -/
 structure RawNode where
   name : String
-  /-- 意味: ノードの種別。アダプターが知らない種別は、当てはめずに「その他」（成果物に書かれた
+  /-- 意味: ノードの種別。読み取りの規則が知らない種別は、当てはめずに「その他」（成果物に書かれた
   種別の名前つき）とする。例: テーブル。dbt の `snapshot` は「その他」。 -/
   kind : NodeKind
   aliases : List String
-  /-- 意味: このノードが依存すると宣言されている相手の名前の一覧。例: `stg.orders`。 -/
+  /-- 意味: このノードが依存すると宣言されている相手の名前の一覧。例: `p.stg.orders`。 -/
   declaredDeps : List String
-  /-- References found in the compiled SQL that creates the node's table. -/
-  sqlRefs : List String
   /-- The compiled SQL of the query that creates the node's table, as written in the
   artifact; `none` if the artifact has none for this node. For an incremental node this is
   the creation query (first run and full refresh); the incremental query and the rest of
@@ -138,74 +180,95 @@ structure RawNode where
   コンパイル結果にこのノードの SQL がなければ「なし」。増分更新のノードでは作成のクエリ（初回の
   作成と全件更新に使う）で、増分クエリとそのほかの宣言は `incremental` に持つ。 -/
   compiledSql : Option String
-  /-- References found in the compiled incremental query; `none` if the artifact has no
-  incremental query for this node.
-
-  意味: 増分クエリの中の参照の一覧。コンパイル結果にこのノードの増分クエリがなければ「なし」。
-  例: `stg.orders` と、自分自身 `mart.sales`。 -/
-  incrementalRefs : Option (List String) := none
   /-- The declaration of the update of an incremental node; `none` for every other node.
-  A node of kind incremental without it, or with a part of it missing, is rejected
+  A node of kind incremental without it, or without its incremental query, is rejected
   (`incrementalProblem`).
 
   意味: 増分更新のノードの、更新についての宣言。増分更新でないノードでは「なし」。種別が増分更新
-  なのにこれが無い、または一部が欠けているノードは、受け付けられない。 -/
+  なのにこれが無い、または増分クエリが欠けているノードは、受け付けられない。 -/
   incremental : Option RawIncremental := none
   /-- Features the artifact declares for this node that have no formal meaning, each with
-  its name and what is declared, as written. An adapter lists here everything it reads
-  about the node that the extraction has no other place for and that changes what the node
-  does: partition overwrite and its settings, extra merge predicates
-  (`incremental_predicates`, `updatePartitionFilter`), a subset of update columns
-  (`merge_update_columns`, `merge_exclude_columns`), a handling of schema changes other
-  than "ignore" (`on_schema_change`, `onSchemaChange`), statements run before or after the
-  query (`pre_hook`, `post_hook`, `preOps`, `postOps`). It never drops such a declaration.
+  its name and what is declared, as written. The reading rules list here every key of the
+  node that is classified as such a feature and has a value other than its default, and
+  every key they do not know (`Flowtract.Adapter.Policy`).
 
   意味: 成果物がこのノードについて宣言している機能のうち、形式的な意味を定めていないものの一覧
   （名前と、宣言されている内容。書かれたまま）。パーティションの置換、MERGE の追加の述語、更新列の
-  限定、スキーマ変更の扱い（無視以外）、クエリの前後に実行する文などが当たる。アダプターはこれらを
-  読み飛ばさず、ここに挙げる。一つでもあれば、そのノードは「対応範囲外」になる。
-  例: （`on_schema_change`、`append_new_columns`）。 -/
+  限定、スキーマ変更の扱い（無視以外）、クエリの前後に実行する文などと、読み取りの規則が知らない
+  キーが当たる。一つでもあれば、そのノードは「対応範囲外」になる。
+  例: （`on_schema_change`、`"append_new_columns"`）。 -/
   declaredUnsupported : List (String × String) := []
   deriving DecidableEq, Repr
 
-/-- 意味: 読み取ったノードの、コンパイル済みの定義（識別値を計算する対象）。作成の SQL と、増分
-更新の宣言。
+/-- 意味: 読み取ったノードの、コンパイル済みの定義（識別値を計算する対象）。 -/
+def RawNode.definition (n : RawNode) : Definition :=
+  ⟨n.kind, n.compiledSql, n.incremental, n.declaredUnsupported⟩
 
-例: 作成の SQL と、増分クエリ・キー・全件更新の指定。 -/
-def RawNode.definition (n : RawNode) : Definition := ⟨n.compiledSql.getD "", n.incremental⟩
+/-- 意味: ノードの種別が、対応している種類（テーブル、ビュー、増分更新）かどうか。これらの種別の
+ノードは、テーブルを作るクエリを必ず持つ。
+
+例: 操作（operation）と「その他」は偽。 -/
+def supportedNodeKind (k : NodeKind) : Bool := k == .table || k == .view || k == .incremental
+
+/-- 意味: ノードの種別を、報告のために文字にしたもの。「その他」は成果物に書かれた種別の名前。 -/
+def kindName : NodeKind → String
+  | .table => "table"
+  | .view => "view"
+  | .incremental => "incremental"
+  | .operation => "operation"
+  | .other name => name
+
+/-- 意味: ノードの更新の宣言が、対応づけの規則で「意味を定めていない」になったとき、そのことを
+表す項目（`update method` と理由）。それ以外では空。 -/
+def RawNode.updateUnsupported (n : RawNode) : List (String × String) :=
+  (n.incremental.map (·.update.unsupported)).getD []
+
+/-- Everything that puts a node outside the supported range, as far as the reading can
+tell: its kind, the declared features without formal meaning, an update without formal
+meaning.
+
+意味: 読み取りの時点で分かる、このノードが対応範囲の外にある理由の一覧。種別が対応していない
+（`node kind` と種別の名前）、意味を定めていない宣言された機能、意味を定めていない更新。空なら、
+読み取りの時点では対応範囲の外にある理由が見つかっていない（SQL が対応範囲にあるかどうかは、
+ここでは分からない）。
+
+例: Dataform の操作のノードでは（`node kind`、`operation`）。 -/
+def RawNode.unsupported (n : RawNode) : List (String × String) :=
+  (if supportedNodeKind n.kind then [] else [("node kind", kindName n.kind)]) ++
+    n.declaredUnsupported ++ n.updateUnsupported
 
 /-- The content of an extraction: what the verification is about.
 
 意味: 読み取った内容のうち、検証の対象になる部分。ノードの一覧と、宣言されたソースの名前の
 一覧。どのフレームワークから来たかは含まない。
 
-例: ノード `mart.sales`、`stg.orders` とソース `raw.orders`。 -/
+例: ノード `p.mart.sales`、`p.stg.orders` とソース `p.raw.orders`。 -/
 structure Content where
   /-- 意味: 読み取ったノードの一覧。 -/
   nodes : List RawNode
   /-- 意味: 宣言されたソース（パイプラインの外から与えられる入力テーブル）の名前の一覧。
-  例: `raw.orders`。 -/
+  例: `p.raw.orders`。 -/
   sources : List String
   deriving DecidableEq, Repr
 
-/-- What an adapter extracts from one official compiled artifact.
+/-- What is extracted from the official compiled artifacts of one project.
 
-意味: 一つの公式のコンパイル結果から読み取ったもの全体。どのフレームワークか、コンパイル
-結果を書いた CLI の名前と版、そして検証の対象になる内容。
+意味: 一つのプロジェクトの公式のコンパイル結果から読み取ったもの全体。どのフレームワークか、
+コンパイル結果を書いたツールの名前と版、そして検証の対象になる内容。
 
-例: dbt の CLI（版 1.9）が書いたコンパイル結果から読み取った、ノード 2 個とソース 1 個。 -/
+例: dbt（版 1.12.8）が書いたコンパイル結果から読み取った、ノード 2 個とソース 1 個。 -/
 structure Extraction where
   framework : Cli.Framework
-  /-- Name and version of the CLI that wrote the artifact, as recorded in it. -/
+  /-- Name and version of the tool that wrote the artifact, as recorded in it. -/
   producer : String × String
   /-- 意味: 読み取ったもののうち、検証の対象になる内容（ノードとソース）。 -/
   content : Content
   deriving DecidableEq, Repr
 
-/-- 意味: 読み取った内容を受け付けない理由の種類。コンパイル済み SQL のないノード、同じ名前の
-ノードの重複、ノードでもソースでもない依存先、ノードでもありソースでもある名前、増分更新の
-宣言の欠落（宣言そのもの、増分クエリ、全件更新の指定）、増分更新でないノードに付いた増分更新の
-宣言、のいずれか。
+/-- 意味: 読み取った内容を受け付けない理由の種類。コンパイル済み SQL のない（テーブル・ビュー・
+増分更新の）ノード、同じ名前のノードの重複、ノードでもソースでもない依存先、ノードでもあり
+ソースでもある名前、増分更新の宣言の欠落（宣言そのもの、増分クエリ）、増分更新でないノードに
+付いた増分更新の宣言、宣言された依存を順に並べられないこと（循環）、のいずれか。
 
 例: ノード `mart.sales` が、どこにもない `stg.customers` に依存すると宣言している。増分更新の
 ノード `mart.sales` に、コンパイル済みの増分クエリが無い。 -/
@@ -218,15 +281,16 @@ inductive AdapterError where
   | missingIncrementalDeclaration (node : String)
   /-- 意味: 増分更新の宣言に、コンパイル済みの増分クエリが無い。 -/
   | missingIncrementalQuery (node : String)
-  /-- 意味: 増分更新の宣言に、全件更新の指定（実行設定）が無い。 -/
-  | missingFullRefresh (node : String)
   /-- 意味: 種別が増分更新でないノードに、増分更新の宣言が付いている。 -/
   | incrementalOnOtherKind (node : String)
+  /-- 意味: 宣言された依存を、依存先が先に来る順に並べられない。`stuck` は並べられなかった
+  ノード（循環の上にあるノードと、それらに依存するノード）。 -/
+  | noDependencyOrder (stuck : List String)
   deriving DecidableEq, Repr
 
 /-- 意味: ノード一つの、増分更新の宣言についての欠陥。欠陥が無ければ「なし」。種別が増分更新なら、
-宣言があり、コンパイル済みの増分クエリと全件更新の指定がどちらもあること。種別が増分更新で
-なければ、宣言が無いこと。欠けているものを既定値で補うことはしない。
+宣言があり、コンパイル済みの増分クエリがあること。種別が増分更新でなければ、宣言が無いこと。
+欠けているものを補うことはしない。
 
 例: 種別が増分更新で、宣言の増分クエリが「なし」なら「増分クエリが無い」。 -/
 def incrementalProblem (n : RawNode) : Option AdapterError :=
@@ -236,28 +300,25 @@ def incrementalProblem (n : RawNode) : Option AdapterError :=
   | some inc =>
     if n.kind ≠ .incremental then some (.incrementalOnOtherKind n.name)
     else if inc.query.isNone then some (.missingIncrementalQuery n.name)
-    else if inc.fullRefresh.isNone then some (.missingFullRefresh n.name)
     else none
 
 /-- **増分更新の宣言に欠陥が無いのは、次のとき、ちょうどそのときである。** 種別が増分更新で
-あることと宣言があることが一致し、宣言があるなら、コンパイル済みの増分クエリと全件更新の指定が
-どちらもある。
+あることと宣言があることが一致し、宣言があるなら、コンパイル済みの増分クエリがある。
 
 変数:
 * `n` — 読み取ったノード。例: 増分更新のノード `mart.sales`
-* `inc` — そのノードの増分更新の宣言。例: 増分クエリ、キー `order_id`、全件更新なし
-* `q` — コンパイル済みの増分クエリ。例: `SELECT … WHERE day > (SELECT MAX(day) FROM mart.sales)`
-* `fr` — 全件更新の指定。例: false -/
+* `inc` — そのノードの増分更新の宣言。例: 増分クエリ、キー `order_id` の宣言
+* `q` — コンパイル済みの増分クエリ。例: `SELECT … WHERE day > (SELECT MAX(day) FROM mart.sales)` -/
 theorem incrementalProblem_none_iff (n : RawNode) :
     incrementalProblem n = none ↔
       (n.kind = .incremental ↔ n.incremental.isSome = true) ∧
-        ∀ inc, n.incremental = some inc → ∃ q fr, inc.query = some q ∧ inc.fullRefresh = some fr := by
+        ∀ inc, n.incremental = some inc → ∃ q, inc.query = some q := by
   unfold incrementalProblem
   cases hi : n.incremental with
   | none => by_cases hk : n.kind = .incremental <;> simp [hk]
   | some inc =>
     by_cases hk : n.kind = .incremental
-    · cases hq : inc.query <;> cases hf : inc.fullRefresh <;> simp [hk, hq, hf]
+    · cases hq : inc.query <;> simp [hk, hq]
     · simp [hk]
 
 /-- 意味: 読み取った内容に含まれるノードの名前の一覧。
@@ -265,45 +326,141 @@ theorem incrementalProblem_none_iff (n : RawNode) :
 例: `mart.sales`、`stg.orders`。 -/
 def Content.names (e : Content) : List String := e.nodes.map (·.name)
 
-/-- The defects of an extraction, in a fixed order. -/
+/-! ## A dependency order of the declared dependencies -/
+
+/-- 意味: 名前 `d` が、宣言されたソースであり、ノードの名前ではないこと（パイプラインの外から
+与えられる入力）。 -/
+def Content.external (e : Content) (d : String) : Bool :=
+  e.sources.contains d && !e.names.contains d
+
+/-- 意味: 名前の並び `S` が、読み取った内容の依存の順になっているかの検査。すべてのノードの名前が
+`S` にあり、どのノードの宣言された依存先も、`S` の中でそのノードより前にあるか、ノードでない
+ソースであること。
+
+例: `stg.orders`、`mart.sales` の順は合格。逆の順は不合格。 -/
+def orderOk (e : Content) (S : List String) : Bool :=
+  e.names.all S.contains &&
+    e.nodes.all fun n => n.declaredDeps.all fun d =>
+      (S.contains d && decide (S.idxOf d < S.idxOf n.name)) || e.external d
+
+/-- 意味: 並びを作る 1 回の走査。まだ並べていないノードのうち、宣言された依存先がすべて並べ
+終わっているか外部の入力であるものを、成果物の順に、並びの後ろに足す。 -/
+def orderPass (e : Content) (placed : List String) : List String :=
+  e.nodes.foldl (fun acc n =>
+    if !acc.contains n.name && n.declaredDeps.all (fun d => acc.contains d || e.external d)
+    then acc ++ [n.name] else acc) placed
+
+/-- 意味: 走査を、並びが伸びなくなるまで（多くとも `fuel` 回）繰り返す。 -/
+def orderLoop (e : Content) : Nat → List String → List String
+  | 0, placed => placed
+  | fuel + 1, placed =>
+    let next := orderPass e placed
+    if next.length = placed.length then placed else orderLoop e fuel next
+
+/-- 意味: 走査で並べられたノードの名前の並び（検査の前）。 -/
+def orderCandidate (e : Content) : List String := orderLoop e e.nodes.length []
+
+/-- A dependency order of all nodes over the declared dependencies, or `none`. The order is
+found by repeated passes and is delivered only if it passes `orderOk`: what is guaranteed
+about it rests on that check alone, not on how it was found.
+
+意味: 宣言された依存について、すべてのノードを依存先が先に来る順に並べたもの。並べられなければ
+「なし」。並びは走査で作り、検査 `orderOk` に通ったときだけ返す（保証は、作り方ではなく検査による）。
+
+例: ノード `mart.sales`（依存先 `stg.orders`）と `stg.orders` なら、`stg.orders`、`mart.sales`。
+互いに依存する 2 つのノードがあれば「なし」。 -/
+def dependencyOrder (e : Content) : Option (List String) :=
+  if orderOk e (orderCandidate e) then some (orderCandidate e) else none
+
+/-- **依存の順が得られたなら、すべてのノードがその並びにあり、どのノードの宣言された依存先も、
+並びの中でそのノードより前にあるか、ノードでないソースである。**
+
+変数:
+* `e` — 読み取った内容。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders`
+* `S` — 得られた依存の順。例: `stg.orders`、`mart.sales`
+* `n` — 読み取ったノードの一つ。例: `mart.sales`
+* `d` — そのノードの宣言された依存先。例: `stg.orders` -/
+theorem dependencyOrder_sound (e : Content) (S : List String) (h : dependencyOrder e = some S) :
+    (∀ n ∈ e.nodes, n.name ∈ S) ∧
+      ∀ n ∈ e.nodes, ∀ d ∈ n.declaredDeps,
+        (d ∈ S ∧ S.idxOf d < S.idxOf n.name) ∨ (d ∈ e.sources ∧ d ∉ e.names) := by
+  unfold dependencyOrder at h
+  split at h
+  · rename_i hok
+    cases h
+    simp only [orderOk, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
+      List.contains_iff_mem, decide_eq_true_eq, Content.external, Bool.not_eq_true'] at hok
+    refine ⟨fun n hn => hok.1 _ (List.mem_map.2 ⟨n, hn, rfl⟩), fun n hn d hd => ?_⟩
+    rcases hok.2 n hn d hd with h1 | h2
+    · exact Or.inl h1
+    · refine Or.inr ⟨h2.1, fun hm => ?_⟩
+      have h3 := h2.2
+      rw [List.contains_iff_mem.2 hm] at h3
+      cases h3
+  · cases h
+
+/-- 意味: 依存の順に並べられなかったノードの名前の一覧。 -/
+def stuckNodes (e : Content) : List String :=
+  e.names.filter fun n => !(orderCandidate e).contains n
+
+/-- The defects of an extraction, in a fixed order.
+
+意味: 読み取った内容の欠陥の一覧（決まった順）。コンパイル済み SQL の無い、対応している種別の
+ノード、重複した名前、ノードでもソースでもない依存先、ノードでもあるソース、更新の宣言の欠落・
+増分クエリの欠落・増分更新でないノードの宣言、依存の循環。空なら、内容は整合している
+（`problems_eq_nil_iff`）。 -/
 def problems (e : Content) : List AdapterError :=
-  (e.nodes.filter (·.compiledSql.isNone)).map (fun n => .missingCompiledSql n.name) ++
+  (e.nodes.filter fun n => supportedNodeKind n.kind && n.compiledSql.isNone).map
+      (fun n => .missingCompiledSql n.name) ++
   (e.names.filter fun n => decide (1 < e.names.count n)).map .duplicateNode ++
   (e.nodes.flatMap fun n =>
     (n.declaredDeps.filter fun d => !(e.names.contains d || e.sources.contains d)).map
       (.danglingDependency n.name)) ++
   (e.sources.filter e.names.contains).map .sourceIsNode ++
-  e.nodes.filterMap incrementalProblem
+  e.nodes.filterMap incrementalProblem ++
+  (if (dependencyOrder e).isSome then [] else [.noDependencyOrder (stuckNodes e)])
 
 /-- A consistent extraction.
 
-意味: 読み取った内容が整合していること。どのノードにもコンパイル済み SQL があり、ノード名に
-重複がなく、宣言された依存先がすべてノードかソースであり、ノードでもソースでもある名前が
-なく、増分更新の宣言に欠落が無いこと（増分更新のノードには、増分クエリと全件更新の指定を含む
-宣言があり、ほかのノードには宣言が無い）。
+意味: 読み取った内容が整合していること。テーブル・ビュー・増分更新のどのノードにもコンパイル済み
+SQL があり、ノード名に重複がなく、宣言された依存先がすべてノードかソースであり、ノードでも
+ソースでもある名前がなく、増分更新の宣言に欠落が無く（増分更新のノードには、増分クエリを含む
+宣言があり、ほかのノードには宣言が無い）、宣言された依存を依存先が先に来る順に並べられること
+（循環が無い）。
 
 例: ノード `mart.sales`（依存先 `stg.orders`）、`stg.orders`（依存先 `raw.orders`）とソース
 `raw.orders` からなり、両方のノードに SQL がある内容。 -/
 structure Consistent (e : Content) : Prop where
-  /-- Every node has its compiled SQL. -/
-  compiled : ∀ n ∈ e.nodes, n.compiledSql.isSome = true
+  /-- Every table, view and incremental node has its compiled SQL. -/
+  compiled : ∀ n ∈ e.nodes, supportedNodeKind n.kind = true → n.compiledSql.isSome = true
   /-- No node name twice. -/
   unique : e.names.Nodup
   /-- Every declared dependency is a node or a declared source. -/
   resolved : ∀ n ∈ e.nodes, ∀ d ∈ n.declaredDeps, d ∈ e.names ∨ d ∈ e.sources
   /-- No name is both a node and a source. -/
   disjoint : ∀ s ∈ e.sources, s ∉ e.names
-  /-- The declaration of the update is there, complete, exactly for the incremental nodes. -/
+  /-- The declaration of the update is there, with its query, exactly for the incremental nodes. -/
   incremental : ∀ n ∈ e.nodes, incrementalProblem n = none
+  /-- The declared dependencies can be ordered: there is no cycle. -/
+  ordered : (dependencyOrder e).isSome = true
 
+/-- 補助定理: 読み取った内容に欠陥が一つも挙がらないことは、その内容が整合していること
+（`Consistent`）と同じである（`normalize_ok_iff` などの証明に使う）。
+
+変数:
+* `e` — 読み取った内容。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` -/
 theorem problems_eq_nil_iff (e : Content) : problems e = [] ↔ Consistent e := by
   simp only [problems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff,
     List.flatMap_eq_nil_iff, decide_eq_true_eq, Nat.not_lt, Bool.not_eq_true',
-    Bool.not_eq_false, Bool.or_eq_true, List.contains_iff_mem, Bool.not_eq_true,
-    Option.isNone_eq_false_iff, List.filterMap_eq_nil_iff]
+    Bool.not_eq_false, Bool.or_eq_true, List.contains_iff_mem,
+    List.filterMap_eq_nil_iff, Bool.and_eq_true, not_and, Option.isNone_iff_eq_none]
   constructor
-  · rintro ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩
-    refine ⟨fun n hn => by simpa using h1 n hn, ?_, h3, fun s hs hm => ?_, h5⟩
+  · rintro ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
+    refine ⟨fun n hn hk => ?_, ?_, h3, fun s hs hm => ?_, h5, ?_⟩
+    · have := h1 n hn hk
+      cases hs : n.compiledSql with
+      | none => exact absurd hs this
+      | some _ => rfl
     · rw [List.nodup_iff_count]
       intro a
       by_cases ha : a ∈ e.names
@@ -312,32 +469,51 @@ theorem problems_eq_nil_iff (e : Content) : problems e = [] ↔ Consistent e := 
         exact Nat.zero_le _
     · have := h4 s hs
       simp [hm] at this
+    · cases ho : (dependencyOrder e).isSome with
+      | true => rfl
+      | false => simp [ho] at h6
   · intro hc
-    refine ⟨⟨⟨⟨fun n hn => by simpa using hc.compiled n hn, fun a _ => ?_⟩, hc.resolved⟩,
-      fun s hs => ?_⟩, hc.incremental⟩
+    refine ⟨⟨⟨⟨⟨fun n hn hk hs => ?_, fun a _ => ?_⟩, hc.resolved⟩, fun s hs => ?_⟩,
+      hc.incremental⟩, by simp [hc.ordered]⟩
+    · have := hc.compiled n hn hk
+      simp [hs] at this
     · exact List.nodup_iff_count.1 hc.unique a
     · simpa using hc.disjoint s hs
 
-/-- The common graph of an extraction. The digest of a node is the digest of its compiled
-definition (`h`): the creation query and, for an incremental node, the declaration of the
-update. The declared features without formal meaning are carried over as they are.
+/-! ## The common graph -/
 
-意味: 読み取った内容を、フレームワークによらない共通の依存グラフに写したもの。ノードと
-ソースはそのまま移し、各ノードにはコンパイル済みの定義（作成の SQL と増分更新の宣言）の識別値
-（`h` で計算）を付ける。意味を定めていない宣言された機能の一覧は、そのまま運ぶ。
+/-- The node of the common graph for an extracted node. `refs` is the analysis of SQL that
+finds the references in a compiled SQL text (phase E2); `h` computes the digest of a
+compiled definition.
+
+意味: 読み取ったノードを、共通の依存グラフのノードに写したもの。名前・種別・別名・宣言された
+依存先はそのまま。SQL の中の参照は、SQL の解析 `refs`（E2 の部品）が、作成のクエリと増分クエリの
+コンパイル済み SQL から見つけたもの。識別値は、コンパイル済みの定義から `h` で計算する。意味を
+定めていない宣言された機能の一覧には、更新の宣言が「意味を定めていない」に対応づけられた場合の
+項目を加える。SQL の無いノード（対応していない種別）の参照は空とする。 -/
+def RawNode.toNode (refs : String → List String) (h : Definition → Digest) (n : RawNode) : Node :=
+  { name := n.name, kind := n.kind, aliases := n.aliases, declaredDeps := n.declaredDeps
+    sqlRefs := (n.compiledSql.map refs).getD []
+    sqlDigest := h n.definition
+    incrementalRefs := (n.incremental.bind (·.query)).map refs
+    declaredUnsupported := n.declaredUnsupported ++ n.updateUnsupported }
+
+/-- The common graph of an extraction.
+
+意味: 読み取った内容を、フレームワークによらない共通の依存グラフに写したもの。ノードとソースは
+そのまま移す（`RawNode.toNode`）。
 
 例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` の内容から作った、同じノードと
 ソースを持つ依存グラフ。 -/
-def toGraph (h : Definition → Digest) (e : Content) : Graph :=
-  { nodes := e.nodes.map fun n =>
-      { name := n.name, kind := n.kind, aliases := n.aliases, declaredDeps := n.declaredDeps
-        sqlRefs := n.sqlRefs, sqlDigest := h n.definition
-        incrementalRefs := n.incrementalRefs, declaredUnsupported := n.declaredUnsupported }
-    sources := e.sources }
+def toGraph (refs : String → List String) (h : Definition → Digest) (e : Content) : Graph :=
+  { nodes := e.nodes.map (RawNode.toNode refs h), sources := e.sources }
 
-def normalizeContent (h : Definition → Digest) (e : Content) : Except AdapterError Graph :=
+/-- 意味: 読み取った内容を、共通の依存グラフにする。欠陥が一つでもあれば、最初の欠陥を理由として
+受け付けない（補修しない）。 -/
+def normalizeContent (refs : String → List String) (h : Definition → Digest) (e : Content) :
+    Except AdapterError Graph :=
   match problems e with
-  | [] => .ok (toGraph h e)
+  | [] => .ok (toGraph refs h e)
   | p :: _ => .error p
 
 /-- From an extraction to the common graph, or the first defect.
@@ -345,20 +521,23 @@ def normalizeContent (h : Definition → Digest) (e : Content) : Except AdapterE
 意味: 読み取ったものを確かめて共通の依存グラフにする。内容に欠陥があれば、直さずに最初の
 欠陥を理由として返す。フレームワークの種類は見ない。
 
-例: 整合した内容なら依存グラフが得られ、SQL のないノードがあれば「コンパイル済み SQL が
+例: 整合した内容なら依存グラフが得られ、SQL のないテーブルのノードがあれば「コンパイル済み SQL が
 ない」という理由が返る。 -/
-def normalize (h : Definition → Digest) (e : Extraction) : Except AdapterError Graph :=
-  normalizeContent h e.content
+def normalize (refs : String → List String) (h : Definition → Digest) (e : Extraction) :
+    Except AdapterError Graph :=
+  normalizeContent refs h e.content
 
 /-- **An extraction is accepted exactly if it is consistent**, and then the graph is the
 graph of its content: nothing is added, dropped or repaired.
 
 変数:
-* `h` — ノードのコンパイル済みの定義（作成の SQL と増分の宣言）から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `e` — 公式のコンパイル結果から読み取ったもの。例: dbt のコンパイル結果から読み取ったノード 2 個とソース 1 個
 * `g` — 受け付けた結果として得られる共通の依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ -/
-theorem normalize_ok_iff (h : Definition → Digest) (e : Extraction) (g : Graph) :
-    normalize h e = .ok g ↔ Consistent e.content ∧ g = toGraph h e.content := by
+theorem normalize_ok_iff (refs : String → List String) (h : Definition → Digest) (e : Extraction)
+    (g : Graph) :
+    normalize refs h e = .ok g ↔ Consistent e.content ∧ g = toGraph refs h e.content := by
   unfold normalize normalizeContent
   cases hp : problems e.content with
   | nil =>
@@ -370,189 +549,460 @@ theorem normalize_ok_iff (h : Definition → Digest) (e : Extraction) (g : Graph
     rw [(problems_eq_nil_iff _).2 hc] at hp
     cases hp
 
-/-- A node without compiled SQL is rejected.
+/-- A table, view or incremental node without compiled SQL is rejected.
 
 変数:
-* `h` — ノードのコンパイル済みの定義（作成の SQL と増分の宣言）から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `e` — 公式のコンパイル結果から読み取ったもの。例: Dataform のコンパイル結果から読み取ったノード 2 個とソース 1 個
-* `n` — 読み取ったノードのうち、コンパイル済み SQL のないもの。例: SQL が書かれていないノード `stg.orders`
+* `n` — 読み取ったノードのうち、種別がテーブル・ビュー・増分更新で、コンパイル済み SQL のないもの。例: SQL が書かれていないノード `stg.orders`
 * `g` — 任意の依存グラフ（読み取ったものがこれとして受け付けられることはない）。例: ノード `mart.sales`、`stg.orders` のグラフ -/
-theorem missing_sql_rejected (h : Definition → Digest) (e : Extraction) (n : RawNode)
-    (hn : n ∈ e.content.nodes) (hs : n.compiledSql = none) (g : Graph) :
-    normalize h e ≠ .ok g := fun hg => by
-  have := ((normalize_ok_iff h e g).1 hg).1.compiled n hn
+theorem missing_sql_rejected (refs : String → List String) (h : Definition → Digest)
+    (e : Extraction) (n : RawNode) (hn : n ∈ e.content.nodes)
+    (hk : supportedNodeKind n.kind = true) (hs : n.compiledSql = none) (g : Graph) :
+    normalize refs h e ≠ .ok g := fun hg => by
+  have := ((normalize_ok_iff refs h e g).1 hg).1.compiled n hn hk
   simp [hs] at this
 
 /-- A declared dependency that is neither a node nor a source is rejected.
 
 変数:
-* `h` — ノードのコンパイル済みの定義（作成の SQL と増分の宣言）から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `e` — 公式のコンパイル結果から読み取ったもの。例: dbt のコンパイル結果から読み取ったノード 2 個とソース 1 個
 * `n` — 読み取ったノードの一つ。例: ノード `mart.sales`
 * `d` — そのノードが宣言している依存先で、ノードでもソースでもない名前。例: `stg.customers`
 * `g` — 任意の依存グラフ（読み取ったものがこれとして受け付けられることはない）。例: ノード `mart.sales`、`stg.orders` のグラフ -/
-theorem dangling_dependency_rejected (h : Definition → Digest) (e : Extraction) (n : RawNode)
+theorem dangling_dependency_rejected (refs : String → List String) (h : Definition → Digest)
+    (e : Extraction) (n : RawNode)
     (hn : n ∈ e.content.nodes) (d : String) (hd : d ∈ n.declaredDeps)
     (h1 : d ∉ e.content.names) (h2 : d ∉ e.content.sources) (g : Graph) :
-    normalize h e ≠ .ok g := fun hg => by
-  rcases ((normalize_ok_iff h e g).1 hg).1.resolved n hn d hd with h' | h'
+    normalize refs h e ≠ .ok g := fun hg => by
+  rcases ((normalize_ok_iff refs h e g).1 hg).1.resolved n hn d hd with h' | h'
   · exact h1 h'
   · exact h2 h'
 
-/-- In an accepted graph every node is a node of the extraction, with its kind, its
-dependencies and references, the references of its incremental query and its declared
-features without formal meaning unchanged, and with the digest of its compiled definition:
-the creation query together with the declaration of the update.
+/-- In an accepted graph every node is a node of the extraction, with its kind and its
+declared dependencies unchanged, with the references the analysis finds in its compiled
+SQL, with its declared features without formal meaning (to which an update without formal
+meaning is added), and with the digest of its compiled definition.
 
-**受け付けたグラフのどのノードも、読み取ったノードの一つであり、種別・依存先・参照・増分クエリの
-中の参照・意味を定めていない宣言された機能はそのままで、識別値は、作成の SQL と増分更新の宣言を
-合わせた定義から計算した値である。** 正規化は、これらの項目を落とさず、書き換えない。
+**受け付けたグラフのどのノードも、読み取ったノードの一つであり、種別と宣言された依存先はその
+ままで、SQL の中の参照は、解析がそのノードのコンパイル済み SQL から見つけたもの、識別値は、
+コンパイル済みの定義（種別、作成の SQL、増分更新の宣言、意味を定めていない宣言された機能）から
+計算した値である。** 意味を定めていない宣言された機能は落とさず、更新の宣言が「意味を定めて
+いない」に対応づけられたときの項目を加える。
 
 変数:
-* `h` — ノードのコンパイル済みの定義（作成の SQL と増分の宣言）から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `e` — 公式のコンパイル結果から読み取ったもの。例: Dataform のコンパイル結果から読み取ったノード 2 個とソース 1 個
 * `g` — 受け付けた結果として得られる共通の依存グラフ。例: ノード `mart.sales`、`stg.orders` のグラフ
 * `nd` — そのグラフのノードの一つ。例: `mart.sales`
-* `n` — 対応する、読み取ったノード。例: 読み取った `mart.sales`
-* `sql` — そのノードの作成のクエリのコンパイル済み SQL。例: `SELECT … FROM stg.orders` -/
-theorem normalize_nodes (h : Definition → Digest) (e : Extraction) (g : Graph)
-    (hg : normalize h e = .ok g) (nd : Node) (hnd : nd ∈ g.nodes) :
-    ∃ n ∈ e.content.nodes, ∃ sql, n.compiledSql = some sql ∧ nd.name = n.name ∧
-      nd.kind = n.kind ∧
-      nd.declaredDeps = n.declaredDeps ∧ nd.sqlRefs = n.sqlRefs ∧
-      nd.sqlDigest = h ⟨sql, n.incremental⟩ ∧
-      nd.incrementalRefs = n.incrementalRefs ∧
-      nd.declaredUnsupported = n.declaredUnsupported := by
-  obtain ⟨hc, rfl⟩ := (normalize_ok_iff h e g).1 hg
+* `n` — 対応する、読み取ったノード。例: 読み取った `mart.sales` -/
+theorem normalize_nodes (refs : String → List String) (h : Definition → Digest) (e : Extraction)
+    (g : Graph) (hg : normalize refs h e = .ok g) (nd : Node) (hnd : nd ∈ g.nodes) :
+    ∃ n ∈ e.content.nodes, nd.name = n.name ∧ nd.kind = n.kind ∧
+      nd.declaredDeps = n.declaredDeps ∧
+      nd.sqlRefs = (n.compiledSql.map refs).getD [] ∧
+      nd.sqlDigest = h n.definition ∧
+      nd.incrementalRefs = (n.incremental.bind (·.query)).map refs ∧
+      nd.declaredUnsupported = n.declaredUnsupported ++ n.updateUnsupported := by
+  obtain ⟨_, rfl⟩ := (normalize_ok_iff refs h e g).1 hg
   obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hnd
-  have := hc.compiled n hn
-  cases hs : n.compiledSql with
-  | none => simp [hs] at this
-  | some sql => exact ⟨n, hn, sql, hs, rfl, rfl, rfl, rfl, by simp [RawNode.definition, hs], rfl, rfl⟩
+  exact ⟨n, hn, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **For every incremental node of an accepted graph, the extraction delivered the whole
-declaration of the update, and the node's digest covers it.** Both compiled queries, the
-declared strategy, the declared key and the full-refresh setting are there — none of them
-missing, none filled in — and the digest of the node is computed from all of them. A node
-that is not incremental has no such declaration.
+/-- **For every incremental node of an accepted graph, the extraction delivered both
+compiled queries and the declaration of the update, and the node's digest covers them.**
+A node that is not incremental has no such declaration.
 
 **受け付けたグラフの増分更新のノードには、必ず、作成のクエリと増分クエリの両方のコンパイル済み
-SQL、宣言された方式とキー、全件更新の指定がそろっており、ノードの識別値はそのすべてから計算
-されている。** 欠けたまま、または既定値で補われて受け付けられることはない。増分更新でない
-ノードには、増分更新の宣言が無い。
+SQL と、更新の宣言（書かれたままの方式とキー、対応づけた更新、全件更新を許すかどうか）がそろって
+おり、ノードの識別値はそのすべてから計算されている。** グラフが記録する増分クエリの中の参照は、
+解析がその増分クエリから見つけたものである。欠けたまま、または補われて受け付けられることは
+ない。増分更新でないノードには、増分更新の宣言が無い。
 
 変数:
-* `h` — ノードのコンパイル済みの定義（作成の SQL と増分の宣言）から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `e` — 公式のコンパイル結果から読み取ったもの。例: Dataform のコンパイル結果から読み取ったもの
 * `g` — 受け付けた結果として得られる共通の依存グラフ。例: ノード `mart.sales`、`stg.orders` のグラフ
 * `nd` — そのグラフのノードの一つ。例: 増分更新のノード `mart.sales`
 * `n` — 対応する、読み取ったノード。例: 読み取った `mart.sales`
 * `sql` — 作成のクエリのコンパイル済み SQL。例: `SELECT … FROM stg.orders`
-* `inc` — 増分更新の宣言。例: 増分クエリ、キー `order_id`、全件更新なし
-* `q` — コンパイル済みの増分クエリ。例: `SELECT … WHERE day > (SELECT MAX(day) FROM mart.sales)`
-* `fr` — 全件更新の指定。例: false -/
-theorem normalize_incremental_delivered (h : Definition → Digest) (e : Extraction) (g : Graph)
-    (hg : normalize h e = .ok g) (nd : Node) (hnd : nd ∈ g.nodes) :
+* `inc` — 増分更新の宣言。例: 増分クエリ、キー `order_id` の宣言
+* `q` — コンパイル済みの増分クエリ。例: `SELECT … WHERE day > (SELECT MAX(day) FROM mart.sales)` -/
+theorem normalize_incremental_delivered (refs : String → List String) (h : Definition → Digest)
+    (e : Extraction) (g : Graph)
+    (hg : normalize refs h e = .ok g) (nd : Node) (hnd : nd ∈ g.nodes) :
     ∃ n ∈ e.content.nodes, nd.name = n.name ∧
       (nd.kind = .incremental →
-        ∃ sql inc q fr, n.compiledSql = some sql ∧ n.incremental = some inc ∧
-          inc.query = some q ∧ inc.fullRefresh = some fr ∧
-          nd.sqlDigest = h ⟨sql, some inc⟩) ∧
+        ∃ sql inc q, n.compiledSql = some sql ∧ n.incremental = some inc ∧
+          inc.query = some q ∧
+          nd.sqlDigest = h ⟨.incremental, some sql, some inc, n.declaredUnsupported⟩ ∧
+          nd.incrementalRefs = some (refs q)) ∧
       (nd.kind ≠ .incremental → n.incremental = none) := by
-  obtain ⟨n, hn, sql, hsql, hname, hkind, -, -, hdig, -, -⟩ := normalize_nodes h e g hg nd hnd
-  have hinc := (incrementalProblem_none_iff n).1
-    (((normalize_ok_iff h e g).1 hg).1.incremental n hn)
-  refine ⟨n, hn, hname, fun hk => ?_, fun hk => ?_⟩
-  · rw [hkind] at hk
-    have hsome := hinc.1.1 hk
+  obtain ⟨hc, rfl⟩ := (normalize_ok_iff refs h e g).1 hg
+  obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hnd
+  have hinc := (incrementalProblem_none_iff n).1 (hc.incremental n hn)
+  refine ⟨n, hn, rfl, fun hk => ?_, fun hk => ?_⟩
+  · have hk' : n.kind = .incremental := hk
+    have hsome := hinc.1.1 hk'
+    have hsql := hc.compiled n hn (by simp [supportedNodeKind, hk'])
     cases hi : n.incremental with
     | none => simp [hi] at hsome
     | some inc =>
-      obtain ⟨q, fr, hq, hfr⟩ := hinc.2 inc hi
-      exact ⟨sql, inc, q, fr, hsql, rfl, hq, hfr, by rw [hdig, hi]⟩
-  · rw [hkind] at hk
+      obtain ⟨q, hq⟩ := hinc.2 inc hi
+      cases hs : n.compiledSql with
+      | none => simp [hs] at hsql
+      | some sql =>
+        refine ⟨sql, inc, q, rfl, rfl, hq, ?_, ?_⟩
+        · show h n.definition = _
+          simp [RawNode.definition, hk', hs, hi]
+        · show (n.incremental.bind (·.query)).map refs = _
+          simp [hi, hq]
+  · have hk' : n.kind ≠ .incremental := hk
     cases hi : n.incremental with
     | none => rfl
-    | some inc => exact absurd (hinc.1.2 (by simp [hi])) hk
+    | some inc => exact absurd (hinc.1.2 (by simp [hi])) hk'
 
-/-- **An incremental node whose declaration of the update is missing or incomplete is
-rejected**, and so is a declaration of an update on a node that is not incremental. What
-is missing is not filled in: no default strategy, no assumed "no full refresh", no reuse of
-the creation query as the incremental one.
+/-- **An incremental node whose declaration of the update is missing or has no compiled
+incremental query is rejected**, and so is a declaration of an update on a node that is
+not incremental. The query and the declaration are not filled in: no reuse of the creation
+query as the incremental one. (One thing does have a default, in the reading rules and not
+here: a project that does not declare whether a full refresh is possible is read as
+`allowed` — the side on which more has to be verified. An absent full-refresh declaration
+is therefore not a defect; an earlier form of this rule rejected it.)
 
-**増分更新の宣言が欠けている、または不完全なノードを含む読み取り結果は、受け付けられない。**
-種別が増分更新なのに宣言が無い、コンパイル済みの増分クエリが無い、全件更新の指定が無い、の
-いずれか、または増分更新でないノードに宣言が付いている場合である。欠けているものを既定値で
-補うことはない。
+**増分更新の宣言が欠けている、または増分クエリの無いノードを含む読み取り結果は、受け付けられ
+ない。** 種別が増分更新なのに宣言が無い、コンパイル済みの増分クエリが無い、のいずれか、または
+増分更新でないノードに宣言が付いている場合である。欠けている増分クエリや宣言を補うことはない
+（作成のクエリを増分クエリとして使うこともない）。既定があるのは 1 点だけで、それは読み取りの
+規則の側にある: 全件更新を許すかどうかをプロジェクトが宣言していなければ、「許される」と読む
+（証明すべき範囲が広い側）。したがって、全件更新の宣言が無いことは欠陥ではない（以前の形の規則は
+これを拒否していたが、宣言の意味を「実行時の指定」から「プロジェクトの宣言」に改めたときに
+やめた）。
 
 変数:
-* `h` — ノードのコンパイル済みの定義（作成の SQL と増分の宣言）から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `e` — 公式のコンパイル結果から読み取ったもの。例: dbt のコンパイル結果から読み取ったもの
 * `n` — 読み取ったノードのうち、増分更新の宣言に欠陥のあるもの。例: 増分クエリを得られなかった `mart.sales`
 * `inc` — そのノードの増分更新の宣言（あれば）。例: 増分クエリが「なし」の宣言
 * `g` — 任意の依存グラフ（読み取ったものがこれとして受け付けられることはない）。例: ノード `mart.sales`、`stg.orders` のグラフ -/
-theorem incomplete_incremental_rejected (h : Definition → Digest) (e : Extraction) (n : RawNode)
+theorem incomplete_incremental_rejected (refs : String → List String) (h : Definition → Digest)
+    (e : Extraction) (n : RawNode)
     (hn : n ∈ e.content.nodes)
     (hbad : (n.kind = .incremental ∧ n.incremental = none) ∨
-      ∃ inc, n.incremental = some inc ∧
-        (inc.query = none ∨ inc.fullRefresh = none ∨ n.kind ≠ .incremental)) (g : Graph) :
-    normalize h e ≠ .ok g := fun hg => by
+      ∃ inc, n.incremental = some inc ∧ (inc.query = none ∨ n.kind ≠ .incremental)) (g : Graph) :
+    normalize refs h e ≠ .ok g := fun hg => by
   obtain ⟨hiff, hall⟩ := (incrementalProblem_none_iff n).1
-    (((normalize_ok_iff h e g).1 hg).1.incremental n hn)
-  rcases hbad with ⟨hk, hnone⟩ | ⟨inc, hi, hq | hf | hk⟩
+    (((normalize_ok_iff refs h e g).1 hg).1.incremental n hn)
+  rcases hbad with ⟨hk, hnone⟩ | ⟨inc, hi, hq | hk⟩
   · have := hiff.1 hk
     simp [hnone] at this
-  · obtain ⟨q, _, hq', _⟩ := hall inc hi
+  · obtain ⟨q, hq'⟩ := hall inc hi
     rw [hq] at hq'
     cases hq'
-  · obtain ⟨_, fr, _, hf'⟩ := hall inc hi
-    rw [hf] at hf'
-    cases hf'
   · exact hk (hiff.2 (by simp [hi]))
 
 /-- **`normalize` does not read the framework**: only the content of the extraction.
 
 変数:
-* `h` — ノードのコンパイル済みの定義（作成の SQL と増分の宣言）から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `e` — 一方の、コンパイル結果から読み取ったもの。例: Dataform のコンパイル結果から読み取ったもの
 * `e'` — もう一方の、内容が `e` と同じ読み取り結果。例: 同じノードとソースを持つ、dbt のコンパイル結果から読み取ったもの -/
-theorem normalize_neutral (h : Definition → Digest) (e e' : Extraction)
-    (hc : e.content = e'.content) : normalize h e = normalize h e' := by
+theorem normalize_neutral (refs : String → List String) (h : Definition → Digest)
+    (e e' : Extraction)
+    (hc : e.content = e'.content) : normalize refs h e = normalize refs h e' := by
   unfold normalize
   rw [hc]
 
+/-! ## No cycle among the declared dependencies -/
+
+/-- 補助定理: 共通の依存グラフの辺は、読み取ったノードの宣言された依存先から来る（`ordered_acyclic`
+の証明に使う）。
+
+変数:
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `e` — 読み取った内容。例: ノード `mart.sales`、`stg.orders`
+* `a` — 辺の元のノードの名前。例: `mart.sales`
+* `b` — 辺の先の名前。例: `stg.orders`
+* `n` — 名前が `a` の、読み取ったノード。例: `mart.sales` -/
+theorem toGraph_edge {refs : String → List String} {h : Definition → Digest} {e : Content}
+    {a b : String} (he : Edge (toGraph refs h e) a b) :
+    ∃ n ∈ e.nodes, n.name = a ∧ b ∈ n.declaredDeps := by
+  obtain ⟨node, hf, hb⟩ := he
+  obtain ⟨hname, hmem⟩ := find?_name hf
+  obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hmem
+  exact ⟨n, hn, hname, hb⟩
+
+/-- **依存の順が得られた読み取り結果の依存グラフには、宣言された依存をたどって自分に戻るノードが
+無い（循環が無い）。** SQL の解析や識別値の計算のしかたに依らない。
+
+変数:
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `e` — 読み取った内容。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders`
+* `S` — 得られた依存の順。例: `stg.orders`、`mart.sales`
+* `n` — 任意の名前（宣言された依存をたどって自分に戻ることはない）。例: `mart.sales` -/
+theorem ordered_acyclic (refs : String → List String) (h : Definition → Digest) (e : Content)
+    (S : List String) (hS : dependencyOrder e = some S) (n : String) :
+    ¬ Path (toGraph refs h e) n n := by
+  obtain ⟨-, hdeps⟩ := dependencyOrder_sound e S hS
+  have edge : ∀ a b, Edge (toGraph refs h e) a b →
+      a ∈ e.names ∧ ((b ∈ S ∧ S.idxOf b < S.idxOf a) ∨ b ∉ e.names) := by
+    intro a b he
+    obtain ⟨m, hm, rfl, hb⟩ := toGraph_edge he
+    refine ⟨List.mem_map.2 ⟨m, hm, rfl⟩, ?_⟩
+    rcases hdeps m hm b hb with h1 | h2
+    · exact Or.inl h1
+    · exact Or.inr h2.2
+  have path : ∀ a b, Path (toGraph refs h e) a b →
+      a ∈ e.names ∧ ((b ∈ S ∧ S.idxOf b < S.idxOf a) ∨ b ∉ e.names) := by
+    intro a b hp
+    induction hp with
+    | single he => exact edge _ _ he
+    | tail _ he ih =>
+      obtain ⟨hb, hc⟩ := edge _ _ he
+      refine ⟨ih.1, ?_⟩
+      rcases ih.2 with ⟨_, hlt⟩ | hnot
+      · rcases hc with ⟨hcS, hlt'⟩ | hc'
+        · exact Or.inl ⟨hcS, Nat.lt_trans hlt' hlt⟩
+        · exact Or.inr hc'
+      · exact absurd hb hnot
+  intro hp
+  obtain ⟨hn, hlt | hnot⟩ := path n n hp
+  · exact Nat.lt_irrefl _ hlt.2
+  · exact hnot hn
+
+/-- **受け付けたグラフには、宣言された依存の循環が無い。** 循環のある読み取り結果は、どの対象に
+ついての検証よりも前に、読み取りの時点で受け付けられない。
+
+変数:
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `e` — 公式のコンパイル結果から読み取ったもの。例: Dataform のコンパイル結果から読み取ったもの
+* `g` — 受け付けた結果として得られる共通の依存グラフ。例: ノード `mart.sales`、`stg.orders` のグラフ
+* `n` — 任意の名前。例: `mart.sales` -/
+theorem normalize_acyclic (refs : String → List String) (h : Definition → Digest) (e : Extraction)
+    (g : Graph) (hg : normalize refs h e = .ok g) (n : String) : ¬ Path g n n := by
+  obtain ⟨hc, rfl⟩ := (normalize_ok_iff refs h e g).1 hg
+  cases hS : dependencyOrder e.content with
+  | none => exact absurd hc.ordered (by simp [hS])
+  | some S => exact ordered_acyclic refs h e.content S hS n
+
+/-! ## The target and its closure, at reading time -/
+
+/-- 意味: 一つの名前が指しうるものすべて（読み取った内容の上で）。名前または別名が一致するノードと、
+名前が一致するソース。依存グラフの `Graph.candidates` と同じ規則である。 -/
+def Content.candidates (e : Content) (ref : String) : List String :=
+  (e.nodes.filter fun n => n.name == ref || n.aliases.contains ref).map (·.name) ++
+    e.sources.filter (· == ref)
+
+/-- 意味: 指定された対象の名前が、読み取った内容のどれを指すかを決める。候補がちょうど一つの
+ときだけその名前を返し、候補がなければ「不明」、複数あれば「あいまい」の誤りを返す。検証のときの
+規則（`Cli.resolveTarget`）と同じである。 -/
+def resolveTarget (e : Content) (name : String) : Except Cli.TargetError String :=
+  match e.candidates name with
+  | [] => .error (.unknown name)
+  | [x] => .ok x
+  | xs => .error (.ambiguous name xs)
+
+/-- 補助定理: 一つの名前が指しうるものは、読み取った内容の上でも、それから作った依存グラフの上でも
+同じである（`resolveTarget_toGraph` の証明に使う）。
+
+変数:
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `e` — 読み取った内容。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders`
+* `ref` — 名前。例: `mart.sales` -/
+theorem candidates_toGraph (refs : String → List String) (h : Definition → Digest) (e : Content)
+    (ref : String) : (toGraph refs h e).candidates ref = e.candidates ref := by
+  simp only [Graph.candidates, toGraph, Content.candidates, List.filter_map, List.map_map]
+  rfl
+
+/-- **読み取りの時点での対象の名前の解決は、検証のときの解決（依存グラフの上での解決）と同じ結果を
+与える。** SQL の解析や識別値の計算のしかたに依らない。
+
+変数:
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `e` — 読み取った内容。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders`
+* `name` — コマンドで指定された対象の名前。例: `mart.sales` -/
+theorem resolveTarget_toGraph (refs : String → List String) (h : Definition → Digest)
+    (e : Content) (name : String) :
+    Cli.resolveTarget (toGraph refs h e) name = resolveTarget e name := by
+  unfold Cli.resolveTarget resolveTarget
+  rw [candidates_toGraph]
+  rfl
+
+/-- 意味: 名前 `name` のノードの、宣言された依存先。その名前のノードが無ければ空。 -/
+def Content.depsOf (e : Content) (name : String) : List String :=
+  ((e.nodes.find? (·.name == name)).map (·.declaredDeps)).getD []
+
+/-- 意味: 対象 `target` の依存閉包として出された並び `C`（依存先が先に来る順）を、宣言された依存に
+照らして確かめる検査。重複が無く、対象を含み、どの要素もノードの名前で、その宣言された依存先が
+`C` の中でより前にあるか、ノードでないソースであり、どの要素も、対象自身か `C` の中のノードの
+依存先であること。`Dependency.checkClosure` の条件のうち、SQL の中の参照に関わらない部分である。 -/
+def closureOk (e : Content) (target : String) (C : List String) : Bool :=
+  decide C.Nodup && C.contains target &&
+    C.all (fun n => e.names.contains n && (e.depsOf n).all fun d =>
+      (C.contains d && decide (C.idxOf d < C.idxOf n)) || e.external d) &&
+    C.all (fun n => n == target || C.any fun m => (e.depsOf m).contains n)
+
+/-- 意味: 依存の順 `S` の中から、対象 `target` が直接・間接に依存するノード（対象自身を含む）を、
+`S` の順のまま取り出した並び（検査の前）。`S` を後ろからたどり、対象自身か、既に選んだノードの
+依存先であるものを選ぶ。 -/
+def closureCandidate (e : Content) (target : String) (S : List String) : List String :=
+  let needed := S.reverse.foldl (fun acc n =>
+    if n == target || acc.any (fun m => (e.depsOf m).contains n) then acc ++ [n] else acc) []
+  S.filter needed.contains
+
+/-- The closure of a target over the declared dependencies, dependencies first; `none` if
+the dependencies cannot be ordered or the target is not a node. Delivered only if it passes
+`closureOk`.
+
+意味: 対象 `target` の、宣言された依存についての依存閉包（依存先が先に来る順）。依存を並べられ
+ない、または対象がノードでないときは「なし」。検査 `closureOk` に通ったときだけ返す。SQL の中の
+参照は見ていないので、これは「宣言された依存の上での閉包」であり、SQL が読むテーブルがすべて
+宣言されていることは、SQL を解析するときに確かめる。
+
+例: 対象 `mart.sales`（依存先 `stg.orders`）なら、`stg.orders`、`mart.sales`。 -/
+def targetClosure (e : Content) (target : String) : Option (List String) :=
+  (dependencyOrder e).bind fun S =>
+    if closureOk e target (closureCandidate e target S) then
+      some (closureCandidate e target S)
+    else none
+
+/-- **対象の依存閉包が得られたなら、その並びは重複が無く、対象を含み、どの要素もノードで、その
+宣言された依存先は並びの中でより前にあるかノードでないソースであり、どの要素も対象自身か並びの
+中のノードの依存先である。** 並びは、対象が宣言された依存をたどって届くノードをすべて含み、
+届かないノードを含まない、ということの、宣言された依存の上での条件である。
+
+変数:
+* `e` — 読み取った内容。例: ノード `mart.sales`、`stg.orders`、`tmp.other` とソース `raw.orders`
+* `target` — 対象のノードの名前。例: `mart.sales`
+* `C` — 得られた依存閉包。例: `stg.orders`、`mart.sales`
+* `n` — `C` の要素。例: `mart.sales`
+* `d` — そのノードの宣言された依存先。例: `stg.orders`
+* `m` — `C` の中の、`n` に依存するノード。例: `mart.sales` -/
+theorem targetClosure_sound (e : Content) (target : String) (C : List String)
+    (h : targetClosure e target = some C) :
+    C.Nodup ∧ target ∈ C ∧
+      (∀ n ∈ C, n ∈ e.names ∧ ∀ d ∈ e.depsOf n,
+        (d ∈ C ∧ C.idxOf d < C.idxOf n) ∨ (d ∈ e.sources ∧ d ∉ e.names)) ∧
+      ∀ n ∈ C, n = target ∨ ∃ m ∈ C, n ∈ e.depsOf m := by
+  unfold targetClosure at h
+  cases hS : dependencyOrder e with
+  | none => simp [hS] at h
+  | some S =>
+    simp only [hS, Option.bind_some] at h
+    split at h
+    · rename_i hok
+      cases h
+      simp only [closureOk, Bool.and_eq_true, decide_eq_true_eq, List.contains_iff_mem,
+        List.all_eq_true, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at hok
+      obtain ⟨⟨⟨hnd, ht⟩, hdeps⟩, hneed⟩ := hok
+      refine ⟨hnd, ht, fun n hn => ⟨(hdeps n hn).1, fun d hd => ?_⟩, hneed⟩
+      rcases (hdeps n hn).2 d hd with h1 | h2
+      · exact Or.inl h1
+      · simp only [Content.external, Bool.and_eq_true, List.contains_iff_mem,
+          Bool.not_eq_true'] at h2
+        refine Or.inr ⟨h2.1, fun hm => ?_⟩
+        have h3 := h2.2
+        rw [List.contains_iff_mem.2 hm] at h3
+        cases h3
+    · cases h
+
+/-- 意味: 依存閉包 `C` のノードが宣言された依存先とするもののうち、外部の入力（ノードでない
+ソース）の一覧。重複は除く。 -/
+def closureSources (e : Content) (C : List String) : List String :=
+  ((C.flatMap e.depsOf).filter e.external).eraseDups
+
+/-- 意味: 依存閉包 `C` の中で、読み取りの時点で対応範囲の外にあると分かる項目の一覧（ノードの
+名前、理由の名前、内容）。 -/
+def closureUnsupported (e : Content) (C : List String) : List (String × String × String) :=
+  C.flatMap fun name =>
+    match e.nodes.find? (·.name == name) with
+    | some n => n.unsupported.map fun f => (name, f.1, f.2)
+    | none => []
+
+/-- The nodes of the extraction outside a closure that are not supported nodes, each with
+the reasons: its kind (an operation, a hook, a test, …) or a declared feature without
+formal meaning (statements run before or after a query, …). Their SQL is not analysed by
+the reading, so whether one of them writes a table of the closure is **not known**.
+
+意味: 依存閉包 `C` の外にあるノードのうち、対応しているノードでないもの（種別が対応していない、
+または意味を定めていない機能を宣言している）の一覧（ノードの名前、理由の名前、内容）。こうした
+ノード（操作、フック、テスト、前後に文を実行するテーブルなど）の SQL は、読み取りでは解析しない
+ので、閉包の中のテーブルに書き込むかどうかは分からない。「書き込まない」とは言えないものの一覧で
+あり、「書き込む」ものの一覧ではない。
+
+例: 対象 `staging.order_events_log` の閉包の外にある操作 `op_purge_old_events` は、
+（その名前、`node kind`、`operation`）。 -/
+def outsideUnanalysed (e : Content) (C : List String) : List (String × String × String) :=
+  (e.nodes.filter fun n => !C.contains n.name).flatMap fun n =>
+    n.unsupported.map fun f => (n.name, f.1, f.2)
+
+/-- **閉包の外にあって対応しているノードでないものは、理由とともに、すべて一覧に挙がる。**
+
+変数:
+* `e` — 読み取った内容。例: テーブル `staging.order_events_log` と操作 `op_purge_old_events`
+* `C` — 対象の依存閉包。例: `staging.order_events_log`
+* `n` — 閉包の外にあるノード。例: 操作 `op_purge_old_events`
+* `f` — そのノードが対応範囲の外にある理由の一つ。例: （`node kind`、`operation`） -/
+theorem outsideUnanalysed_complete (e : Content) (C : List String) (n : RawNode)
+    (hn : n ∈ e.nodes) (hC : n.name ∉ C) (f : String × String) (hf : f ∈ n.unsupported) :
+    (n.name, f.1, f.2) ∈ outsideUnanalysed e C := by
+  refine List.mem_flatMap.2 ⟨n, List.mem_filter.2 ⟨hn, ?_⟩, List.mem_map.2 ⟨f, hf, rfl⟩⟩
+  simpa using hC
+
 /-! ## The verifications see the common graph only -/
 
-/-- The graph reader of the checkers, backed by adapters: the artifact with the given
-digest, extracted and normalized. A missing or rejected artifact gives no graph. -/
-def graphReader (h : Definition → Digest) (store : Digest → Option Extraction) :
-    Digest → Option Graph :=
-  fun d => (store d).bind fun e => (normalize h e).toOption
+/-- The graph reader of the checkers, backed by the reading: the artifact with the given
+digest, extracted and normalized. A missing or rejected artifact gives no graph.
+
+意味: 検査が使う「依存グラフの読み出し」を、読み取りで作ったもの。識別値が指す成果物を読み取り、
+共通の依存グラフに直す。成果物が無い、または読み取った内容が受け付けられないときは、グラフは
+「なし」。
+
+変数:
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `store` — 識別値から、読み取ったものを引く対応。例: 与えられた成果物の読み取り -/
+def graphReader (refs : String → List String) (h : Definition → Digest)
+    (store : Digest → Option Extraction) : Digest → Option Graph :=
+  fun d => (store d).bind fun e => (normalize refs h e).toOption
 
 /-- 意味: 検査の一式 `c` の「依存グラフの読み取り」を、コンパイル結果の置き場 `store` から
 読み取って共通の依存グラフにする方式に差し替えたもの。コンパイル結果がないか、受け付け
 られない場合は、依存グラフは得られない。
 
 例: 識別値からコンパイル結果の読み取り結果を引ける置き場を、製品の検査の一式に組み込む。 -/
-def withArtifacts (c : Checkers) (h : Definition → Digest) (store : Digest → Option Extraction) :
-    Checkers :=
-  { c with graph := graphReader h store }
+def withArtifacts (c : Checkers) (refs : String → List String) (h : Definition → Digest)
+    (store : Digest → Option Extraction) : Checkers :=
+  { c with graph := graphReader refs h store }
 
 /-- **Verification after the conversion is independent of the framework**: two artifact
-stores whose extractions have the same content — whatever framework and CLI version they
+stores whose extractions have the same content — whatever framework and tool version they
 came from — give the same result for every requirement verification.
 
 変数:
 * `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
-* `h` — ノードのコンパイル済みの定義（作成の SQL と増分の宣言）から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `store` — 一方の、コンパイル結果の置き場（識別値から読み取り結果を引く）。例: Dataform のコンパイル結果から読み取ったものを収めた置き場
 * `store'` — もう一方の、どの識別値についても内容が `store` と同じ置き場。例: 同じ内容を、dbt のコンパイル結果から読み取ったものとして収めた置き場
 * `d` — コンパイル結果の任意の識別値。例: ある版のコンパイル結果の要約値 -/
-theorem verification_framework_independent (c : Checkers) (h : Definition → Digest)
+theorem verification_framework_independent (c : Checkers) (refs : String → List String)
+    (h : Definition → Digest)
     (store store' : Digest → Option Extraction)
     (hs : ∀ d, (store d).map (·.content) = (store' d).map (·.content)) :
-    verify (withArtifacts c h store) = verify (withArtifacts c h store') := by
-  have : graphReader h store = graphReader h store' := by
+    verify (withArtifacts c refs h store) = verify (withArtifacts c refs h store') := by
+  have : graphReader refs h store = graphReader refs h store' := by
     funext d
     have hd := hs d
     unfold graphReader
@@ -560,7 +1010,7 @@ theorem verification_framework_independent (c : Checkers) (h : Definition → Di
       Option.map_some, reduceCtorEq, Option.some.injEq] at hd
     · rfl
     · simp only [Option.bind_some]
-      rw [normalize_neutral h _ _ hd]
+      rw [normalize_neutral refs h _ _ hd]
   unfold withArtifacts
   rw [this]
 
@@ -569,27 +1019,35 @@ absent, or its extraction is not consistent, the verification does not accept th
 
 変数:
 * `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
-* `h` — ノードのコンパイル済みの定義（作成の SQL と増分の宣言）から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `store` — コンパイル結果の置き場（識別値から読み取り結果を引く）。例: プロジェクトのコンパイル結果から読み取ったものを収めた置き場
 * `r` — 検証の依頼（その実装のコンパイル結果が置き場にないか、整合していない）。例: 対象テーブル `sales_daily`、実装の版 v12 の検証の依頼
 * `e` — 置き場にある、依頼が指すコンパイル結果の読み取り結果（あれば、整合していない）。例: SQL のないノードを含む読み取り結果 -/
-theorem rejected_artifact_blocks_verification (c : Checkers) (h : Definition → Digest)
+theorem rejected_artifact_blocks_verification (c : Checkers) (refs : String → List String)
+    (h : Definition → Digest)
     (store : Digest → Option Extraction) (r : Request)
     (hbad : ∀ e, store r.impl.compiledArtifact = some e → ¬ Consistent e.content) :
-    verify (withArtifacts c h store) r ≠ true := by
-  refine missing_graph_rejected (withArtifacts c h store) _
+    verify (withArtifacts c refs h store) r ≠ true := by
+  refine missing_graph_rejected (withArtifacts c refs h store) _
     (fun r hr => verify_sound _ r hr) r ?_
-  show graphReader h store r.impl.compiledArtifact = none
+  show graphReader refs h store r.impl.compiledArtifact = none
   unfold graphReader
   cases hst : store r.impl.compiledArtifact with
   | none => rfl
   | some e =>
     simp only [Option.bind_some]
-    cases hn : normalize h e with
+    cases hn : normalize refs h e with
     | error _ => rfl
-    | ok g => exact absurd ((normalize_ok_iff h e g).1 hn).1 (hbad e hst)
+    | ok g => exact absurd ((normalize_ok_iff refs h e g).1 hn).1 (hbad e hst)
 
-/-- In a list without repeated names, looking a member up by its name finds that member. -/
+/-- In a list without repeated names, looking a member up by its name finds that member.
+
+補助定理: 名前に重複の無い一覧では、要素を名前で引くと、その要素そのものが見つかる。
+
+変数:
+* `l` — ノードの一覧。例: 読み取ったノード
+* `n` — その一覧の要素。例: `mart.sales` -/
 theorem find_by_name (l : List RawNode) (hu : (l.map (·.name)).Nodup) (n : RawNode)
     (hn : n ∈ l) : l.find? (fun m => m.name == n.name) = some n := by
   induction l with
@@ -602,6 +1060,81 @@ theorem find_by_name (l : List RawNode) (hu : (l.map (·.name)).Nodup) (n : RawN
       have hb : (a.name == n.name) = false := by simpa using hne
       rw [List.find?_cons, hb]
       exact ih hu.2 hn'
+
+/-- **整合した読み取り結果のノードが、依存グラフで対応しているノードになるのは、読み取りの時点で
+対応範囲の外にある理由（`RawNode.unsupported`）が一つも無いとき、ちょうどそのときである。**
+読み取りが報告する「対応範囲の外にある理由」と、検証のときのノードの対応の判定（`supportedKind`）
+は、同じものを見ている。
+
+変数:
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `e` — 整合した読み取り結果の内容。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders`
+* `n` — 読み取ったノードの一つ。例: `mart.sales` -/
+theorem supportedKind_iff_unsupported_nil (refs : String → List String) (h : Definition → Digest)
+    (e : Content) (hc : Consistent e) (n : RawNode) (hn : n ∈ e.nodes) :
+    supportedKind (toGraph refs h e) n.name = true ↔ n.unsupported = [] := by
+  have hfind : (toGraph refs h e).find? n.name = some (n.toNode refs h) := by
+    unfold Graph.find? toGraph
+    rw [List.find?_map]
+    have := find_by_name e.nodes hc.unique n hn
+    simp only [Function.comp_def]
+    show Option.map _ (e.nodes.find? (fun m => m.name == n.name)) = _
+    rw [this]
+    rfl
+  have hkind : (if supportedNodeKind n.kind = true then ([] : List (String × String))
+      else [("node kind", kindName n.kind)]) = [] ↔ supportedNodeKind n.kind = true := by
+    cases supportedNodeKind n.kind <;> simp
+  simp only [supportedKind, hfind, RawNode.toNode, RawNode.unsupported, Bool.and_eq_true,
+    List.isEmpty_iff, List.append_eq_nil_iff, hkind]
+  show (supportedNodeKind n.kind = true ∧ _) ↔ _
+  constructor
+  · rintro ⟨hk, h1, h2⟩
+    exact ⟨⟨hk, h1⟩, h2⟩
+  · rintro ⟨⟨hk, h1⟩, h2⟩
+    exact ⟨hk, h1, h2⟩
+
+/-- **A node that the reading finds outside the supported range never passes**: if the
+artifact the request names has, in the closure, a node of a kind that is not table, view
+or incremental, a node with a declared feature without formal meaning, or an incremental
+node whose declared update has no formal meaning, the verification is not established —
+whatever the specification states and whatever evidence is presented.
+
+**読み取りが対応範囲の外にあると見つけたノードが依存閉包にあれば、検証は成立しない。** 種別が
+テーブル・ビュー・増分更新でないノード、意味を定めていない機能を宣言したノード、宣言された更新が
+意味を定めていないものに対応づけられた増分更新のノードのどれについても、仕様と証拠が何で
+あっても成立しない。
+
+変数:
+* `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `store` — コンパイル結果の置き場（識別値から読み取り結果を引く）。例: プロジェクトのコンパイル結果から読み取ったものを収めた置き場
+* `r` — 検証の依頼。例: 対象テーブル `sales_daily`、実装の版 v12 の検証の依頼
+* `e` — 置き場にある、依頼が指すコンパイル結果の読み取り結果。例: dbt のコンパイル結果から読み取ったもの
+* `n` — 読み取ったノードのうち、対応範囲の外にある理由を持つもの。例: `insert_overwrite` を宣言した `mart.sales` -/
+theorem unsupported_node_rejected (c : Checkers) (refs : String → List String)
+    (h : Definition → Digest)
+    (store : Digest → Option Extraction) (r : Request) (e : Extraction)
+    (he : store r.impl.compiledArtifact = some e) (n : RawNode) (hn : n ∈ e.content.nodes)
+    (hf : n.unsupported ≠ []) (hclo : n.name ∈ r.closureOrder) :
+    verify (withArtifacts c refs h store) r ≠ true := by
+  by_cases hc : Consistent e.content
+  · have hgr : (withArtifacts c refs h store).graph r.impl.compiledArtifact =
+        some (toGraph refs h e.content) := by
+      show graphReader refs h store r.impl.compiledArtifact = _
+      unfold graphReader
+      rw [he, Option.bind_some, (normalize_ok_iff refs h e _).2 ⟨hc, rfl⟩]
+      rfl
+    refine unsupported_kind_rejected (withArtifacts c refs h store) _
+      (fun r hr => verify_sound _ r hr) r _ hgr n.name hclo ?_
+    cases hk : supportedKind (toGraph refs h e.content) n.name with
+    | false => rfl
+    | true => exact absurd ((supportedKind_iff_unsupported_nil refs h e.content hc n hn).1 hk) hf
+  · exact rejected_artifact_blocks_verification c refs h store r fun e' he' hc' => by
+      rw [he] at he'
+      cases he'
+      exact hc hc'
 
 /-- **A declared feature without formal meaning never passes**: if the artifact the
 request names declares, for a node of the closure, a feature that has no formal meaning,
@@ -616,41 +1149,55 @@ the report names the node and the feature: `Flowtract.declared_unsupported_locat
 
 変数:
 * `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
-* `h` — ノードのコンパイル済みの定義（作成の SQL と増分の宣言）から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
 * `store` — コンパイル結果の置き場（識別値から読み取り結果を引く）。例: プロジェクトのコンパイル結果から読み取ったものを収めた置き場
 * `r` — 検証の依頼。例: 対象テーブル `sales_daily`、実装の版 v12 の検証の依頼
 * `e` — 置き場にある、依頼が指すコンパイル結果の読み取り結果。例: dbt のコンパイル結果から読み取ったもの
 * `n` — 読み取ったノードのうち、意味を定めていない機能が宣言されているもの。例: `incremental_predicates` を宣言した `mart.sales`
 * `f` — その機能の名前と内容。例: （`incremental_predicates`、述語の文） -/
-theorem declared_unsupported_rejected (c : Checkers) (h : Definition → Digest)
+theorem declared_unsupported_rejected (c : Checkers) (refs : String → List String)
+    (h : Definition → Digest)
     (store : Digest → Option Extraction) (r : Request) (e : Extraction)
     (he : store r.impl.compiledArtifact = some e) (n : RawNode) (hn : n ∈ e.content.nodes)
     (f : String × String) (hf : f ∈ n.declaredUnsupported) (hclo : n.name ∈ r.closureOrder) :
-    verify (withArtifacts c h store) r ≠ true := by
-  by_cases hc : Consistent e.content
-  · have hgr : (withArtifacts c h store).graph r.impl.compiledArtifact =
-        some (toGraph h e.content) := by
-      show graphReader h store r.impl.compiledArtifact = _
-      unfold graphReader
-      rw [he, Option.bind_some, (normalize_ok_iff h e _).2 ⟨hc, rfl⟩]
-      rfl
-    refine unsupported_kind_rejected (withArtifacts c h store) _
-      (fun r hr => verify_sound _ r hr) r _ hgr n.name hclo ?_
-    refine declared_unsupported_kind _ n.name
-      { name := n.name, kind := n.kind, aliases := n.aliases, declaredDeps := n.declaredDeps
-        sqlRefs := n.sqlRefs, sqlDigest := h n.definition
-        incrementalRefs := n.incrementalRefs, declaredUnsupported := n.declaredUnsupported }
-      f ?_ hf
-    unfold Graph.find? toGraph
-    rw [List.find?_map]
-    have := find_by_name e.content.nodes hc.unique n hn
-    simp only [Function.comp_def]
-    rw [this]
-    rfl
-  · exact rejected_artifact_blocks_verification c h store r fun e' he' hc' => by
-      rw [he] at he'
-      cases he'
-      exact hc hc'
+    verify (withArtifacts c refs h store) r ≠ true := by
+  refine unsupported_node_rejected c refs h store r e he n hn (fun hnil => ?_) hclo
+  simp only [RawNode.unsupported, List.append_eq_nil_iff] at hnil
+  rw [hnil.1.2] at hf
+  cases hf
+
+/-- **An update that the mapping rule gives no formal meaning never passes**: if the
+declared update of an incremental node of the closure is mapped to "no formal meaning"
+(an unknown or unsupported strategy, a key that cannot be determined exactly), the
+verification is not established. This does not depend on how the node's definition is
+resolved later: the node is unsupported in the graph itself.
+
+**宣言された更新が、対応づけの規則で「意味を定めていない」になった増分更新のノードが依存閉包に
+あれば、検証は成立しない。** 方式の名前が知らないもの・対応していないものである場合と、キーを
+正確に決められない場合である。ノードの定義をあとでどう解決するかに依らず、依存グラフの上で、
+そのノードは対応しているノードにならない。
+
+変数:
+* `c` — 判定に使う検査の一式。例: 製品が実装する検査の一式
+* `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
+* `h` — ノードのコンパイル済みの定義から識別値を計算する関数。例: 正準な直列化の SHA-256
+* `store` — コンパイル結果の置き場（識別値から読み取り結果を引く）。例: プロジェクトのコンパイル結果から読み取ったものを収めた置き場
+* `r` — 検証の依頼。例: 対象テーブル `sales_daily`、実装の版 v12 の検証の依頼
+* `e` — 置き場にある、依頼が指すコンパイル結果の読み取り結果。例: dbt のコンパイル結果から読み取ったもの
+* `n` — 読み取った増分更新のノード。例: `mart.sales`
+* `inc` — そのノードの増分更新の宣言。例: 方式 `insert_overwrite` の宣言
+* `reason` — 意味を定めていない理由（成果物に書かれた方式の名前など）。例: `insert_overwrite` -/
+theorem mapped_other_rejected (c : Checkers) (refs : String → List String)
+    (h : Definition → Digest)
+    (store : Digest → Option Extraction) (r : Request) (e : Extraction)
+    (he : store r.impl.compiledArtifact = some e) (n : RawNode) (hn : n ∈ e.content.nodes)
+    (inc : RawIncremental) (hi : n.incremental = some inc) (reason : String)
+    (hu : inc.update = .other reason) (hclo : n.name ∈ r.closureOrder) :
+    verify (withArtifacts c refs h store) r ≠ true := by
+  refine unsupported_node_rejected c refs h store r e he n hn (fun hnil => ?_) hclo
+  simp [RawNode.unsupported, RawNode.updateUnsupported, hi, hu,
+    DeclaredUpdate.unsupported] at hnil
 
 /-- **The framework the invocation names is compared with the framework of the artifact
 that was read.** The run proceeds past the check of the combination only if the

@@ -1,0 +1,13 @@
+config {
+  type: "incremental",
+  schema: "mart",
+  uniqueKey: ["event_id"],
+  incrementalPredicates: ["DATAFORM_DEST.occurred_at >= TIMESTAMP '2020-01-01 00:00:00+00'"],
+  description: "Unsupported: incremental MERGE with incrementalPredicates."
+}
+
+SELECT
+  event_id,
+  order_id,
+  occurred_at
+FROM ${ref("raw", "order_events")}

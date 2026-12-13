@@ -1,0 +1,43 @@
+version: 2
+
+sources:
+  - name: raw
+    database: flowtract-fixture
+    schema: raw
+    description: "External inputs of the fictional shop."
+    tables:
+      - name: orders
+        description: "External input: one row per order (fictional)."
+        columns:
+          - name: order_id
+            data_type: int64
+          - name: customer_id
+            data_type: int64
+          - name: amount_cents
+            data_type: int64
+          - name: is_cancelled
+            data_type: bool
+          - name: ordered_at
+            data_type: timestamp
+          - name: updated_at
+            data_type: timestamp
+      - name: customers
+        description: "External input: one row per customer (fictional)."
+        columns:
+          - name: customer_id
+            data_type: int64
+          - name: country
+            data_type: string
+          - name: is_test
+            data_type: bool
+      - name: order_events
+        description: "External input: status events of orders (fictional)."
+        columns:
+          - name: event_id
+            data_type: int64
+          - name: order_id
+            data_type: int64
+          - name: event_type
+            data_type: string
+          - name: occurred_at
+            data_type: timestamp

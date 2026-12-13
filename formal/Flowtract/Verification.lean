@@ -90,7 +90,7 @@ structure Checkers where
   satWitness : AssumptionSet → Digest → Bool
   /-- 意味: 前提が矛盾していることの検査器。前提の集まりと矛盾の証明の識別子を受け取り、矛盾が確かめられれば true。 -/
   satRefutation : AssumptionSet → Digest → Bool
-  /-- 意味: ノードのコンパイル済みの定義の識別子から、解決済みのノードの定義（作成のクエリと、増分更新のノードなら増分クエリ・更新方式・全件更新の指定）を得る読取り器。解決できなければ結果は無い。 -/
+  /-- 意味: ノードのコンパイル済みの定義の識別子から、解決済みのノードの定義（作成のクエリと、増分更新のノードなら増分クエリ・更新方式・全件更新を許すかどうかの宣言）を得る読取り器。解決できなければ結果は無い。 -/
   resolve : Digest → Option (NodeProgram Query)
   /-- 意味: 検査に使う要件ライブラリ。要件の文と前提の定義を識別子から引く。 -/
   lib : ReqLib
@@ -1226,21 +1226,37 @@ in this run that uses only stated assumptions (declared goal equal to the genera
 kernel check and audit passed, every used assumption stated: `checkedProof`), and only for
 a proposition whose verification takes place inside the formalized semantics.
 
-The anomaly (owner decision 2026-12-12, fifth directive) is about an **assumption set**,
-not about one proposition or one of the two artifacts: for the same set, a satisfiability
-witness and a proof of contradiction were both judged valid — whichever of the two
-artifacts carries them, and whichever proposition's evidence carries them. "The same set"
-means equal as sets of assumption identities (`sameAssumptions`): order and repetition do
-not matter.
+The anomaly (owner decisions 2026-12-12, fifth directive, and 2026-12-13, sixth directive)
+is about **assumption sets**, not about one proposition or one of the two artifacts: a
+satisfiability witness for a set `W` and a proof of contradiction for a set `C` contained
+in `W` were both judged valid — whichever of the two artifacts carries them, and whichever
+proposition's evidence carries them. "Contained" is containment of sets of assumption
+identities (`subAssumptions`): order and repetition do not matter, and the case `C = W`
+(`sameAssumptions`) is included. A model of `W` is a model of every subset of `W`, so
+sound checkers cannot give both answers (`satConflict_unsound`). The other direction is
+**not** an anomaly: a contradiction of a set next to a witness of a strict subset of it is
+consistent (a larger set of assumptions may be contradictory while a part of it is
+satisfiable).
 
 Only sets **within the stated assumptions** are counted (`carriesSat_within`): the set
 stated for a proposition, or the set used by a proof that uses only stated assumptions.
 The artifacts that come with a proof using an assumption the specification does not state
 take part in nothing (`unstated_carries_nothing`): such a proof is rejected as a proof of
 the requirement, and what is attached to it never turns another, correct proof into
-conflicting evidence. This keeps the guarantee that held before the fifth directive
-(decision of the implementer; whether sets that contain unstated assumptions are to be
-counted as well is a question to the owner, recorded in REQ-17). -/
+conflicting evidence (owner decision 2026-12-13: evidence that depends on an assumption
+the specification does not state does not prevent a legitimate proof from being
+established; it stays in the diagnostics of the report — in the row of its proposition).
+
+Both sides are evidence **for the goal generated in this run** and are read under one
+interpretation: a counted artifact comes with a proof whose declared goal equals the
+generated goal — the same implementation version, hence the same semantics digest, the
+same statement and target (`satOf_accepted`, `carriesSat_current_goal`); evidence declared
+for another implementation or another semantics digest is never counted. And an
+assumption identity means, on both sides, the definition the one requirement library of
+the request gives it (`Checkers.lib`, equal to `E.lib` for sound checkers): the witness
+checker and the refutation checker are judged against the same `satDenote E`
+(`CheckersSound.satWitness`, `CheckersSound.satRefutation`), so "the same assumption
+identity" is the same assumption definition. -/
 
 /-- 意味: 証拠の提出物が証明であるとき、その証明が使うと申告する前提の一覧。証明でなければ空。
 検査器が検査する証明目標は、この一覧をちょうど仮定に持つ目標である。
@@ -1427,6 +1443,19 @@ theorem satDenote_congr (E : Elab) {S T : AssumptionSet} (h : sameAssumptions S 
   exact ⟨fun ⟨db, hdb⟩ => ⟨db, fun a ha => hdb a ((hm a).2 ha)⟩,
     fun ⟨db, hdb⟩ => ⟨db, fun a ha => hdb a ((hm a).1 ha)⟩⟩
 
+/-- **前提の集合が同時に成り立ちうるなら、その部分集合も同時に成り立ちうる。** 前提をすべて
+満たす入力は、その一部の前提もすべて満たすからである。前提の識別は、一つの要件ライブラリ
+（`E.lib`）の定義で解釈する。逆は成り立たない: 部分集合が同時に成り立ちえても、前提を足した
+集合は矛盾しうる。
+
+変数:
+* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
+* `C` — 前提の集合。例: A1
+* `W` — `C` を含む前提の集合。例: A1・A2 -/
+theorem satDenote_mono (E : Elab) {C W : AssumptionSet} (h : subAssumptions C W = true) :
+    satDenote E W → satDenote E C :=
+  fun ⟨db, hdb⟩ => ⟨db, asDenote_mono ((subAssumptions_iff C W).1 h) hdb⟩
+
 /-- **証拠が前提の集合 `S` について「確認済み」を持つなら、検査器は、`S` と集合として同じ前提の
 並びについて、充足可能性の証人を有効と判定している。「矛盾」を持つなら、矛盾の証明を有効と判定
 している。**
@@ -1486,6 +1515,35 @@ theorem carriesSat_within (c : Checkers) (r : Request) (p : PropSpec) (e : Proof
   · have hmem : a ∈ e.artifact.used := ((sameAssumptions_iff _ _).1 hs a).2 haS
     rw [ha] at hmem
     exact withinStated_sub hw a hmem
+
+/-- **数えられる充足可能性の証人と矛盾の証明は、今回生成した証明目標についての証拠に添えられた
+ものだけである。** 証拠が前提の集合 `S` について「確認済み」か「矛盾」を持つなら、その証拠は
+証明であり、申告した証明目標は、現在の仕様と検証中の実装の版から今回生成した証明目標そのもので
+ある。したがって、申告した証明目標の実装の版は検証中の実装の版であり、意味論のダイジェストも
+同じである。別の実装の版や、別の意味論のダイジェストのもとの証明目標を申告した証拠に添えられた
+証人や矛盾の証明は、数えない。充足可能性の検査器が判定するのは、依頼の一つの要件ライブラリ
+（`Checkers.lib`）が定める前提の定義についてであり（`CheckersSound.satWitness`、
+`CheckersSound.satRefutation`）、証人の側と矛盾の証明の側で、同じ前提の識別は同じ定義を指す。
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `e` — その命題についての証拠。例: 充足可能性の証人を添えた証明
+* `S` — 前提の集合。例: A1・A2
+* `x` — 充足可能性の検査結果（「確認済み」か「矛盾」）。例: 「確認済み」
+* `prf` — 証拠に含まれる証明の識別子。例: 提出された証明ファイルの識別子
+* `used` — 証明が使った前提の集合。例: A1 -/
+theorem carriesSat_current_goal (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
+    (S : AssumptionSet) (x : SatResult) (hx : x ≠ .unchecked) (h : CarriesSat c r p e S x) :
+    ∃ prf used, e.artifact = .proof prf used ∧
+      e.goal = genGoal r.spec r.impl.version p used ∧
+      e.goal.impl = r.impl.version ∧
+      e.goal.impl.semanticsDigest = r.impl.version.semanticsDigest ∧
+      e.goal.statement = p.statement ∧ e.goal.target = r.spec.target := by
+  obtain ⟨hcp, _⟩ := carriesSat_within c r p e S x hx h
+  obtain ⟨prf, used, ha, hg, _, _, _⟩ := (checkedProof_iff c _ _ p e).1 hcp
+  exact ⟨prf, used, ha, hg, by rw [hg]; rfl, by rw [hg]; rfl, by rw [hg]; rfl, by rw [hg]; rfl⟩
 
 /-- **仕様に無い前提を使う証明は、どの前提の集合についても、充足可能性の証人も矛盾の証明も持た
 ない。** その証明に添えられた証人や矛盾の証明が検査器に有効と判定されていても、数えない。添え
@@ -1575,99 +1633,53 @@ theorem hasSatClaim_contradictory_invalid (c : Checkers) (r : Request) (S : Assu
   obtain ⟨q, hq, ⟨e, he, hk, hc⟩, hpre⟩ := h
   exact ⟨q, hq, hpre, e, he, hk, carriesSat_contradictory_invalid c r q e S hc⟩
 
-/-- The checkers contradict each other about the satisfiability of an assumption set
-(owner decision 2026-12-12, fifth directive): for the **same** assumption set, a
-satisfiability witness and a proof of contradiction were both judged valid — whichever of
-the two satisfiability artifacts of a piece of evidence carries them (about the stated set
-or about the used set), and whichever proposition's evidence carries them. Only artifacts
-that come with a proof that passes the checks and uses only stated assumptions are counted,
-so the set lies within the stated assumptions of the propositions concerned
-(`carriesSat_within`); what comes with a proof using an unstated assumption is not counted
-(`unstated_carries_nothing`). With sound checkers this cannot happen
-(`satConflict_unsound`): it is a technical anomaly of the verification mechanism, not a
-result about a requirement.
+/-- Somewhere in the evidence of the request, a proof of contradiction was judged valid
+for an assumption set contained in `W` (`subAssumptions`; `W` itself included).
 
-意味: 依頼の全体について、前提の充足可能性に関する検査器の答えどうしが矛盾していること。ある
-前提の集合 `S` について、充足可能性の証人が有効と判定された証拠と、矛盾の証明が有効と判定された
-証拠の両方が、依頼の証拠の中にある。証人と矛盾の証明が、証拠のどちらの成果物（明示された前提に
-ついてのもの、証明が使った前提についてのもの）として出されたか、どの命題の証拠に添えられたかは
-問わない。同じ集合とは、並び順と重複を除いて同じ前提の識別からなることである。数えるのは、今回
-生成した証明目標について証明検査と監査を通り、明示された前提だけを使う証明に添えられ、その命題の
-検査が形式化された意味論の中で行えるものだけである。したがって、数えられる集合は、明示された前提の
-範囲内のもの（命題に明示された集合、または明示された前提だけを使う証明が使った集合）だけである
-（`carriesSat_within`）。仕様に無い前提を使う証明に添えられた証人や矛盾の証明は、その証明が使った
-集合についてのものも、命題に明示された集合についてのものも、数えない（`unstated_carries_nothing`）:
-そのような証明は要件の証明としては退けられるものであり、それに添えられたものが、ほかの正しい証明を
-食い違いにすることは無い。検査器が健全ならこれは起こらない。矛盾の証明だけが有効で、同じ集合に
-ついての有効な証人がどこにも無い場合は、これには当たらない。ある集合の証人と、その真部分集合の
-矛盾の証明が並ぶ場合も、同じ集合ではないので、これには当たらない。
+意味: 依頼の証拠のどこかで、前提の集合 `W` に含まれる集合（`W` と同じ集合を含む）についての矛盾の
+証明が有効と判定されていること。仕様の命題のどれかについて、その命題の検査が形式化された意味論の
+中で行え、その命題に出された証拠が、命題に明示された前提の集合か、その証明が使った前提の集合に
+ついて「矛盾」を持ち、その集合が（集合として）`W` に含まれる。数えるのは、検査と監査を通り
+明示された前提だけを使う証明に添えられたものだけである。
 
-例: 命題 P1 と P2 の明示された前提がどちらも A1 で、P1 の証明に A1 を満たす実例が、P2 の証明に A1 の
-矛盾の証明が添えられ、検査器が両方を有効と判定した。 -/
-def SatConflict (c : Checkers) (r : Request) : Prop :=
-  ∃ S, HasSatClaim c r S .witnessed ∧ HasSatClaim c r S .contradictory
+例: `W` が A1・A2 で、命題 P2 の証明（A1 だけを使う）に A1 の矛盾の証明が添えられて有効と判定
+されていれば成り立つ。 -/
+def HasSubContradiction (c : Checkers) (r : Request) (W : AssumptionSet) : Prop :=
+  ∃ q ∈ r.spec.propositions, (∃ e ∈ r.evidence, e.key = q.key ∧
+    ∃ C ∈ [r.spec.statedFor q, e.artifact.used],
+      subAssumptions C W = true ∧ CarriesSat c r q e C .contradictory) ∧
+    propositionPrecheck c r q = none
 
-/-- **同じ前提の集合について、充足可能性の証人と矛盾の証明の両方が有効と判定されたなら、検査器の
-一式は、どの翻訳に対しても健全ではない。** 前提をすべて満たす入力が在ることと無いことは、前提の
-並び順や重複に依らないので、集合として同じ並びについての二つの判定は両立しない。
+instance (c : Checkers) (r : Request) (W : AssumptionSet) :
+    Decidable (HasSubContradiction c r W) :=
+  inferInstanceAs (Decidable (∃ q ∈ r.spec.propositions, (∃ e ∈ r.evidence, e.key = q.key ∧
+    ∃ C ∈ [r.spec.statedFor q, e.artifact.used],
+      subAssumptions C W = true ∧ CarriesSat c r q e C .contradictory) ∧
+    propositionPrecheck c r q = none))
 
-変数:
-* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
-* `c` — 検査器の一式。例: 製品に組み込まれた検査器
-* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼 -/
-theorem satConflict_unsound (E : Elab) (c : Checkers) (r : Request)
-    (h : SatConflict c r) : ¬ CheckersSound E c := by
-  obtain ⟨S, ⟨p, _, ⟨e, _, _, hw⟩, _⟩, ⟨q, _, ⟨e', _, _, hr⟩, _⟩⟩ := h
-  intro hc
-  obtain ⟨T, d, hT, hd⟩ := (carriesSat_checked c r p e S).1 hw
-  obtain ⟨T', d', hT', hd'⟩ := (carriesSat_checked c r q e' S).2 hr
-  exact hc.satRefutation _ _ hd'
-    ((satDenote_congr E (sameAssumptions_trans hT (sameAssumptions_symm hT'))).1
-      (hc.satWitness _ _ hd))
+/-- Somewhere in the evidence of the request, a satisfiability witness was judged valid
+for an assumption set that contains `C` (`subAssumptions`; `C` itself included).
 
-/-- The evidence of proposition `p` takes part in a contradiction of the checkers about the
-satisfiability of an assumption set: a piece of evidence presented for `p` carries a valid
-witness (or a valid proof of contradiction) for a set, and for the same set the opposite
-answer was judged valid somewhere in the evidence of the request — for `p` itself or for
-another proposition.
+意味: 依頼の証拠のどこかで、前提の集合 `C` を含む集合（`C` と同じ集合を含む）についての充足
+可能性の証人が有効と判定されていること。仕様の命題のどれかについて、その命題の検査が形式化
+された意味論の中で行え、その命題に出された証拠が、命題に明示された前提の集合か、その証明が
+使った前提の集合について「確認済み」を持ち、`C` が（集合として）その集合に含まれる。数えるのは、
+検査と監査を通り明示された前提だけを使う証明に添えられたものだけである。
 
-The rows marked are those whose own evidence takes part. A row whose result is "proved"
-always carries a valid witness for its stated set, so it is marked whenever a contradiction
-of that set was judged valid anywhere (`hasSatConflict_of_proved`): no proposition is shown
-as proved under an assumption set the same checkers judged contradictory. A row that merely
-states the same set, without evidence that carries an answer about it, is not marked: its
-result does not rest on either answer; the run still ends as a processing failure
-(`satConflict_iff`).
+例: `C` が A1 で、命題 P1（明示された前提は A1・A2）の証明に A1・A2 を満たす実例が添えられて
+有効と判定されていれば成り立つ。 -/
+def HasSuperWitness (c : Checkers) (r : Request) (C : AssumptionSet) : Prop :=
+  ∃ q ∈ r.spec.propositions, (∃ e ∈ r.evidence, e.key = q.key ∧
+    ∃ W ∈ [r.spec.statedFor q, e.artifact.used],
+      subAssumptions C W = true ∧ CarriesSat c r q e W .witnessed) ∧
+    propositionPrecheck c r q = none
 
-意味: 命題 `p` の証拠が、前提の充足可能性についての検査器の答えの食い違いに加わっていること。
-`p` の検査が形式化された意味論の中で行え、`p` に出された証拠が、ある前提の集合（`p` に明示された
-前提の集合か、その証拠の証明が使った前提の集合）について有効な証人を持ち、同じ集合についての矛盾の
-証明が依頼の証拠のどこかで有効と判定されている。または、`p` の証拠が有効な矛盾の証明を持ち、同じ
-集合についての証人がどこかで有効と判定されている。相手の証拠は、`p` 自身の証拠でも、ほかの命題の
-証拠でもよい。どちらの側も、検査と監査を通り明示された前提だけを使う証明に添えられたものだけを
-数える。
-
-印が付くのは、自分の証拠が食い違いに加わっている命題である。結果が「証明済み」になりうる命題は、
-明示された前提の集合についての有効な証人を必ず持つので、その集合の矛盾の証明がどこかで有効と判定
-されていれば必ず印が付く（`hasSatConflict_of_proved`）: 同じ検査器が矛盾と判定した前提の集合の
-もとで「証明済み」と示される命題は無い。同じ前提の集合を明示しているだけで、その集合についての
-答えを持つ証拠が自分に無い命題には、印は付かない（その結果はどちらの答えにも依っていない）。その
-場合も、検証の全体は処理エラーで終わる（`satConflict_iff`）。
-
-例: 命題 P1 と P2 の明示された前提がどちらも A1 で、P1 の証明に A1 を満たす実例が、P2 の証明に A1 の
-矛盾の証明が添えられ、どちらも有効と判定された。P1 にも P2 にも成り立つ。 -/
-def HasSatConflict (c : Checkers) (r : Request) (p : PropSpec) : Prop :=
-  (∃ e ∈ r.evidence, e.key = p.key ∧ ∃ S ∈ [r.spec.statedFor p, e.artifact.used],
-    (CarriesSat c r p e S .witnessed ∧ HasSatClaim c r S .contradictory) ∨
-      (CarriesSat c r p e S .contradictory ∧ HasSatClaim c r S .witnessed)) ∧
-    propositionPrecheck c r p = none
-
-instance (c : Checkers) (r : Request) (p : PropSpec) : Decidable (HasSatConflict c r p) :=
-  inferInstanceAs (Decidable
-    ((∃ e ∈ r.evidence, e.key = p.key ∧ ∃ S ∈ [r.spec.statedFor p, e.artifact.used],
-      (CarriesSat c r p e S .witnessed ∧ HasSatClaim c r S .contradictory) ∨
-        (CarriesSat c r p e S .contradictory ∧ HasSatClaim c r S .witnessed)) ∧
-      propositionPrecheck c r p = none))
+instance (c : Checkers) (r : Request) (C : AssumptionSet) :
+    Decidable (HasSuperWitness c r C) :=
+  inferInstanceAs (Decidable (∃ q ∈ r.spec.propositions, (∃ e ∈ r.evidence, e.key = q.key ∧
+    ∃ W ∈ [r.spec.statedFor q, e.artifact.used],
+      subAssumptions C W = true ∧ CarriesSat c r q e W .witnessed) ∧
+    propositionPrecheck c r q = none))
 
 /-- 変数:
 * `c` — 検査器の一式。例: 製品に組み込まれた検査器
@@ -1684,27 +1696,197 @@ theorem carriesSat_own_set {c : Checkers} {r : Request} {p : PropSpec} {e : Proo
   · exact ⟨_, by simp, hs, Or.inl ⟨sameAssumptions_refl _, hx⟩⟩
   · exact ⟨_, by simp, hs, Or.inr ⟨sameAssumptions_refl _, hx⟩⟩
 
-/-- **命題の証拠が、ある前提の集合についての有効な証人（または有効な矛盾の証明）を持ち、同じ集合に
-ついての逆の答えが依頼の証拠のどこかで有効と判定されているなら、その命題の証拠は食い違いに加わって
-いる。**
+/-- **`W` に含まれる集合の矛盾の証明が依頼の証拠のどこかで有効と判定されているのは、`W` に
+（集合として）含まれるある前提の集合について、矛盾の証明が有効と判定されているとき、かつその
+ときに限る。**
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `W` — 前提の集合。例: A1・A2
+* `C` — `W` に含まれる、矛盾の証明が有効と判定された前提の集合。例: A1 -/
+theorem hasSubContradiction_iff (c : Checkers) (r : Request) (W : AssumptionSet) :
+    HasSubContradiction c r W ↔
+      ∃ C, subAssumptions C W = true ∧ HasSatClaim c r C .contradictory := by
+  constructor
+  · rintro ⟨q, hq, ⟨e, he, hk, C, _, hsub, hc⟩, hpre⟩
+    exact ⟨C, hsub, q, hq, ⟨e, he, hk, hc⟩, hpre⟩
+  · rintro ⟨C, hsub, q, hq, ⟨e, he, hk, hc⟩, hpre⟩
+    obtain ⟨T, hT, hTC, hcT⟩ := carriesSat_own_set hc
+    exact ⟨q, hq, ⟨e, he, hk, T, hT,
+      subAssumptions_trans ((sameAssumptions_iff_sub T C).1 hTC).1 hsub, hcT⟩, hpre⟩
+
+/-- **`C` を含む集合の充足可能性の証人が依頼の証拠のどこかで有効と判定されているのは、`C` を
+（集合として）含むある前提の集合について、証人が有効と判定されているとき、かつそのときに限る。**
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
+* `C` — 前提の集合。例: A1
+* `W` — `C` を含む、証人が有効と判定された前提の集合。例: A1・A2 -/
+theorem hasSuperWitness_iff (c : Checkers) (r : Request) (C : AssumptionSet) :
+    HasSuperWitness c r C ↔
+      ∃ W, subAssumptions C W = true ∧ HasSatClaim c r W .witnessed := by
+  constructor
+  · rintro ⟨q, hq, ⟨e, he, hk, W, _, hsub, hc⟩, hpre⟩
+    exact ⟨W, hsub, q, hq, ⟨e, he, hk, hc⟩, hpre⟩
+  · rintro ⟨W, hsub, q, hq, ⟨e, he, hk, hc⟩, hpre⟩
+    obtain ⟨T, hT, hTW, hcT⟩ := carriesSat_own_set hc
+    exact ⟨q, hq, ⟨e, he, hk, T, hT,
+      subAssumptions_trans hsub ((sameAssumptions_iff_sub T W).1 hTW).2, hcT⟩, hpre⟩
+
+/-- The checkers contradict each other about the satisfiability of assumption sets (owner
+decisions 2026-12-12, fifth directive, and 2026-12-13, sixth directive): a satisfiability
+witness for a set `W` and a proof of contradiction for a set `C` **contained in `W`** were
+both judged valid — whichever of the two satisfiability artifacts of a piece of evidence
+carries them (about the stated set or about the used set), and whichever proposition's
+evidence carries them. `C` may be `W` itself or a strict subset. Only artifacts that come
+with a proof that passes the checks for the goal generated in this run and uses only
+stated assumptions are counted, so both sets lie within the stated assumptions of the
+propositions concerned (`carriesSat_within`, `carriesSat_current_goal`); what comes with a
+proof using an unstated assumption is not counted (`unstated_carries_nothing`). With sound
+checkers this cannot happen (`satConflict_unsound`): it is a technical anomaly of the
+verification mechanism, not a result about a requirement. A contradiction of a set next to
+a witness of a strict subset of it is not this anomaly.
+
+意味: 依頼の全体について、前提の充足可能性に関する検査器の答えどうしが矛盾していること。ある
+前提の集合 `W` について充足可能性の証人が有効と判定された証拠と、`W` に含まれる前提の集合 `C`
+（`W` と同じ集合でも、真部分集合でもよい）について矛盾の証明が有効と判定された証拠の両方が、
+依頼の証拠の中にある。`W` の前提をすべて満たす入力は `C` の前提もすべて満たすので、検査器が
+健全ならこれは起こらない。証人と矛盾の証明が、証拠のどちらの成果物（明示された前提についての
+もの、証明が使った前提についてのもの）として出されたか、どの命題の証拠に添えられたかは問わない。
+含まれるとは、並び順と重複を除いて、`C` の前提の識別がどれも `W` にあることである。数えるのは、
+今回生成した証明目標について証明検査と監査を通り、明示された前提だけを使う証明に添えられ、その
+命題の検査が形式化された意味論の中で行えるものだけである。したがって、数えられる集合は、明示
+された前提の範囲内のもの（命題に明示された集合、または明示された前提だけを使う証明が使った集合）
+だけであり（`carriesSat_within`）、どちらの側も、今回生成した証明目標（同じ実装の版、同じ意味論の
+ダイジェスト）についての証拠である（`carriesSat_current_goal`）。仕様に無い前提を使う証明に添え
+られた証人や矛盾の証明は、その証明が使った集合についてのものも、命題に明示された集合についての
+ものも、数えない（`unstated_carries_nothing`）: そのような証明は要件の証明としては退けられるもので
+あり、それに添えられたものが、ほかの正しい証明を食い違いにすることは無い。
+
+これに当たらない場合: 矛盾の証明だけが有効で、その集合を含む集合（同じ集合を含む）についての
+有効な証人がどこにも無い場合。ある集合の矛盾の証明と、その真部分集合の証人が並ぶ場合（前提を
+足した集合が矛盾し、その一部は同時に成り立ちうる、ということはありうる）。
+
+例: 命題 P1 の明示された前提が A1・A2、命題 P2 の明示された前提が A1 で、P1 の証明に A1・A2 を
+満たす実例が、P2 の証明に A1 の矛盾の証明が添えられ、検査器が両方を有効と判定した。 -/
+def SatConflict (c : Checkers) (r : Request) : Prop :=
+  ∃ W C, subAssumptions C W = true ∧
+    HasSatClaim c r W .witnessed ∧ HasSatClaim c r C .contradictory
+
+/-- 変数:
+* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `W` — 証人が有効と判定された前提の集合。例: A1・A2
+* `C` — `W` に含まれる、矛盾の証明が有効と判定された前提の集合。例: A1
+* `T` — 検査器が証人を判定した前提の並び（`W` と集合として同じ）。例: A2・A1
+* `d` — 証人の識別子。例: 前提をすべて満たす実例の識別子
+* `T'` — 検査器が矛盾の証明を判定した前提の並び（`C` と集合として同じ）。例: A1
+* `d'` — 矛盾の証明の識別子。例: 矛盾の証明の識別子 -/
+theorem sat_answers_unsound (E : Elab) (c : Checkers) {W C : AssumptionSet}
+    (hsub : subAssumptions C W = true)
+    (hw : ∃ T d, sameAssumptions T W = true ∧ c.satWitness T d = true)
+    (hr : ∃ T' d', sameAssumptions T' C = true ∧ c.satRefutation T' d' = true) :
+    ¬ CheckersSound E c := by
+  obtain ⟨T, d, hT, hd⟩ := hw
+  obtain ⟨T', d', hT', hd'⟩ := hr
+  intro hc
+  exact hc.satRefutation _ _ hd'
+    ((satDenote_congr E hT').2 (satDenote_mono E hsub
+      ((satDenote_congr E hT).1 (hc.satWitness _ _ hd))))
+
+/-- **ある前提の集合の充足可能性の証人と、その集合に含まれる集合（同じ集合を含む）の矛盾の証明の
+両方が有効と判定されたなら、検査器の一式は、どの翻訳に対しても健全ではない。** 前提をすべて
+満たす入力は、その一部の前提もすべて満たす。前提をすべて満たす入力が在ることと無いことは、前提の
+並び順や重複にも依らない。前提の識別は、証人の側でも矛盾の証明の側でも、同じ翻訳の同じ要件
+ライブラリの定義で解釈する。
+
+変数:
+* `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼 -/
+theorem satConflict_unsound (E : Elab) (c : Checkers) (r : Request)
+    (h : SatConflict c r) : ¬ CheckersSound E c := by
+  obtain ⟨W, C, hsub, ⟨p, _, ⟨e, _, _, hw⟩, _⟩, ⟨q, _, ⟨e', _, _, hr⟩, _⟩⟩ := h
+  exact sat_answers_unsound E c hsub ((carriesSat_checked c r p e W).1 hw)
+    ((carriesSat_checked c r q e' C).2 hr)
+
+/-- The evidence of proposition `p` takes part in a contradiction of the checkers about the
+satisfiability of assumption sets: a piece of evidence presented for `p` carries a valid
+witness for a set and a proof of contradiction of a set contained in it was judged valid
+somewhere in the evidence of the request, or it carries a valid proof of contradiction for
+a set and a witness for a set containing it was judged valid somewhere — for `p` itself or
+for another proposition.
+
+The rows marked are those whose own evidence takes part. A row whose result is "proved"
+always carries a valid witness for its stated set, so it is marked whenever a contradiction
+of that set **or of any subset of it** was judged valid anywhere
+(`hasSatConflict_of_proved`): no proposition is shown as proved under an assumption set of
+which the same checkers judged a part contradictory. A row that merely states such a set,
+without evidence that carries an answer about it, is not marked: its result does not rest
+on either answer; the run still ends as a processing failure (`satConflict_iff`).
+
+意味: 命題 `p` の証拠が、前提の充足可能性についての検査器の答えの食い違いに加わっていること。
+`p` の検査が形式化された意味論の中で行え、次のどちらかが成り立つ。(1) `p` に出された証拠が、ある
+前提の集合（`p` に明示された前提の集合か、その証拠の証明が使った前提の集合）について有効な証人を
+持ち、その集合に含まれる集合（同じ集合を含む）の矛盾の証明が、依頼の証拠のどこかで有効と判定
+されている（`HasSubContradiction`）。(2) `p` の証拠が、ある前提の集合について有効な矛盾の証明を
+持ち、その集合を含む集合（同じ集合を含む）の証人が、どこかで有効と判定されている
+（`HasSuperWitness`）。相手の証拠は、`p` 自身の証拠でも、ほかの命題の証拠でもよい。どちらの側も、
+検査と監査を通り明示された前提だけを使う証明に添えられたものだけを数える。
+
+印が付くのは、自分の証拠が食い違いに加わっている命題である。結果が「証明済み」になりうる命題は、
+明示された前提の集合についての有効な証人を必ず持つので、その集合か、その部分集合の矛盾の証明が
+どこかで有効と判定されていれば必ず印が付く（`hasSatConflict_of_proved`）: 同じ検査器が一部を矛盾と
+判定した前提の集合のもとで「証明済み」と示される命題は無い。そのような前提の集合を明示している
+だけで、その集合についての答えを持つ証拠が自分に無い命題には、印は付かない（その結果はどちらの
+答えにも依っていない）。その場合も、検証の全体は処理エラーで終わる（`satConflict_iff`）。
+
+例: 命題 P1 の明示された前提が A1・A2、命題 P2 の明示された前提が A1 で、P1 の証明に A1・A2 を
+満たす実例が、P2 の証明に A1 の矛盾の証明が添えられ、どちらも有効と判定された。P1 にも P2 にも
+成り立つ。 -/
+def HasSatConflict (c : Checkers) (r : Request) (p : PropSpec) : Prop :=
+  (∃ e ∈ r.evidence, e.key = p.key ∧ ∃ S ∈ [r.spec.statedFor p, e.artifact.used],
+    (CarriesSat c r p e S .witnessed ∧ HasSubContradiction c r S) ∨
+      (CarriesSat c r p e S .contradictory ∧ HasSuperWitness c r S)) ∧
+    propositionPrecheck c r p = none
+
+instance (c : Checkers) (r : Request) (p : PropSpec) : Decidable (HasSatConflict c r p) :=
+  inferInstanceAs (Decidable
+    ((∃ e ∈ r.evidence, e.key = p.key ∧ ∃ S ∈ [r.spec.statedFor p, e.artifact.used],
+      (CarriesSat c r p e S .witnessed ∧ HasSubContradiction c r S) ∨
+        (CarriesSat c r p e S .contradictory ∧ HasSuperWitness c r S)) ∧
+      propositionPrecheck c r p = none))
+
+/-- **命題の証拠が、ある前提の集合についての有効な証人を持ち、その集合に含まれる集合の矛盾の
+証明が依頼の証拠のどこかで有効と判定されているなら、または、有効な矛盾の証明を持ち、その集合を
+含む集合の証人がどこかで有効と判定されているなら、その命題の証拠は食い違いに加わっている。**
+含まれる集合・含む集合には、同じ集合を含む。
 
 変数:
 * `c` — 検査器の一式。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
 * `e` — その命題についての証拠。例: 充足可能性の証人を添えた証明
-* `S` — 前提の集合。例: A1・A2 -/
+* `S` — 前提の集合。例: A1・A2
+* `C` — `S` に含まれる、矛盾の証明が有効と判定された前提の集合。例: A1
+* `W` — `S` を含む、証人が有効と判定された前提の集合。例: A1・A2・A3 -/
 theorem hasSatConflict_intro (c : Checkers) (r : Request) (p : PropSpec)
     (hpre : propositionPrecheck c r p = none) (e : ProofEvidence) (he : e ∈ r.evidence)
     (hk : e.key = p.key) (S : AssumptionSet)
-    (h : (CarriesSat c r p e S .witnessed ∧ HasSatClaim c r S .contradictory) ∨
-      (CarriesSat c r p e S .contradictory ∧ HasSatClaim c r S .witnessed)) :
+    (h : (CarriesSat c r p e S .witnessed ∧
+        ∃ C, subAssumptions C S = true ∧ HasSatClaim c r C .contradictory) ∨
+      (CarriesSat c r p e S .contradictory ∧
+        ∃ W, subAssumptions S W = true ∧ HasSatClaim c r W .witnessed)) :
     HasSatConflict c r p := by
-  rcases h with ⟨hc, hcl⟩ | ⟨hc, hcl⟩
+  rcases h with ⟨hc, C, hsub, hcl⟩ | ⟨hc, W, hsub, hcl⟩
   · obtain ⟨T, hT, hTS, hcT⟩ := carriesSat_own_set hc
-    exact ⟨⟨e, he, hk, T, hT, Or.inl ⟨hcT, hcl.congr (sameAssumptions_symm hTS)⟩⟩, hpre⟩
+    exact ⟨⟨e, he, hk, T, hT, Or.inl ⟨hcT, (hasSubContradiction_iff c r T).2
+      ⟨C, subAssumptions_trans hsub ((sameAssumptions_iff_sub T S).1 hTS).2, hcl⟩⟩⟩, hpre⟩
   · obtain ⟨T, hT, hTS, hcT⟩ := carriesSat_own_set hc
-    exact ⟨⟨e, he, hk, T, hT, Or.inr ⟨hcT, hcl.congr (sameAssumptions_symm hTS)⟩⟩, hpre⟩
+    exact ⟨⟨e, he, hk, T, hT, Or.inr ⟨hcT, (hasSuperWitness_iff c r T).2
+      ⟨W, subAssumptions_trans ((sameAssumptions_iff_sub T S).1 hTS).1 hsub, hcl⟩⟩⟩, hpre⟩
 
 /-- **依頼の全体に前提の充足可能性についての食い違いがあるのは、仕様のある命題の証拠がその食い違いに
 加わっているとき、かつそのときに限る。** 証人を持つ証拠の命題と、矛盾の証明を持つ証拠の命題の
@@ -1717,12 +1899,14 @@ theorem hasSatConflict_intro (c : Checkers) (r : Request) (p : PropSpec)
 theorem satConflict_iff (c : Checkers) (r : Request) :
     SatConflict c r ↔ ∃ p ∈ r.spec.propositions, HasSatConflict c r p := by
   constructor
-  · rintro ⟨S, ⟨p, hp, ⟨e, he, hk, hw⟩, hpre⟩, hr⟩
-    exact ⟨p, hp, hasSatConflict_intro c r p hpre e he hk S (Or.inl ⟨hw, hr⟩)⟩
+  · rintro ⟨W, C, hsub, ⟨p, hp, ⟨e, he, hk, hw⟩, hpre⟩, hr⟩
+    exact ⟨p, hp, hasSatConflict_intro c r p hpre e he hk W (Or.inl ⟨hw, C, hsub, hr⟩)⟩
   · rintro ⟨p, hp, ⟨e, he, hk, S, _, h⟩, hpre⟩
     rcases h with ⟨hc, hcl⟩ | ⟨hc, hcl⟩
-    · exact ⟨S, ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩, hcl⟩
-    · exact ⟨S, hcl, ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩⟩
+    · obtain ⟨C, hsub, hcn⟩ := (hasSubContradiction_iff c r S).1 hcl
+      exact ⟨S, C, hsub, ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩, hcn⟩
+    · obtain ⟨W, hsub, hw⟩ := (hasSuperWitness_iff c r S).1 hcl
+      exact ⟨W, S, hsub, hw, ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩⟩
 
 /-- **証拠が食い違いに加わっている命題があるなら、検査器の一式は、どの翻訳に対しても健全ではない。**
 
@@ -1734,32 +1918,29 @@ theorem satConflict_iff (c : Checkers) (r : Request) :
 theorem hasSatConflict_unsound (E : Elab) (c : Checkers) (r : Request) (p : PropSpec)
     (h : HasSatConflict c r p) : ¬ CheckersSound E c := by
   obtain ⟨⟨e, _, _, S, _, h⟩, _⟩ := h
-  intro hc
-  rcases h with ⟨hw, ⟨q, _, ⟨e', _, _, hr⟩, _⟩⟩ | ⟨hr, ⟨q, _, ⟨e', _, _, hw⟩, _⟩⟩
-  · obtain ⟨T, d, hT, hd⟩ := (carriesSat_checked c r p e S).1 hw
-    obtain ⟨T', d', hT', hd'⟩ := (carriesSat_checked c r q e' S).2 hr
-    exact hc.satRefutation _ _ hd'
-      ((satDenote_congr E (sameAssumptions_trans hT (sameAssumptions_symm hT'))).1
-        (hc.satWitness _ _ hd))
-  · obtain ⟨T, d, hT, hd⟩ := (carriesSat_checked c r q e' S).1 hw
-    obtain ⟨T', d', hT', hd'⟩ := (carriesSat_checked c r p e S).2 hr
-    exact hc.satRefutation _ _ hd'
-      ((satDenote_congr E (sameAssumptions_trans hT (sameAssumptions_symm hT'))).1
-        (hc.satWitness _ _ hd))
+  rcases h with ⟨hw, hcl⟩ | ⟨hr, hcl⟩
+  · obtain ⟨C, hsub, q, _, ⟨e', _, _, hr⟩, _⟩ := (hasSubContradiction_iff c r S).1 hcl
+    exact sat_answers_unsound E c hsub ((carriesSat_checked c r p e S).1 hw)
+      ((carriesSat_checked c r q e' C).2 hr)
+  · obtain ⟨W, hsub, q, _, ⟨e', _, _, hw⟩, _⟩ := (hasSuperWitness_iff c r S).1 hcl
+    exact sat_answers_unsound E c hsub ((carriesSat_checked c r q e' W).1 hw)
+      ((carriesSat_checked c r p e S).2 hr)
 
-/-- **判定「証明済み」の証拠がある命題は、その命題に明示された前提の集合の矛盾の証明が依頼の証拠の
-どこかで有効と判定されていれば、食い違いに加わっている**（その命題の検査が形式化された意味論の中で
-行えるとき）。判定「証明済み」は、明示された前提の充足可能性の証人が有効と判定されたことを含むから
-である。矛盾の証明は、同じ命題の証拠に添えられていても、同じ前提の集合を持つほかの命題の証拠に
-添えられていてもよい。
+/-- **判定「証明済み」の証拠がある命題は、その命題に明示された前提の集合か、その部分集合の矛盾の
+証明が依頼の証拠のどこかで有効と判定されていれば、食い違いに加わっている**（その命題の検査が
+形式化された意味論の中で行えるとき）。判定「証明済み」は、明示された前提の充足可能性の証人が
+有効と判定されたことを含むからである。矛盾の証明は、同じ命題の証拠に添えられていても、ほかの
+命題の証拠に添えられていてもよい。
 
 変数:
 * `c` — 検査器の一式。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件 -/
+* `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
+* `C` — その命題に明示された前提の集合に含まれる、矛盾の証明が有効と判定された集合。例: A1 -/
 theorem hasSatConflict_of_proved (c : Checkers) (r : Request) (p : PropSpec)
     (hpre : propositionPrecheck c r p = none) (h₁ : HasVerdict c r p .proved)
-    (h₂ : HasSatClaim c r (r.spec.statedFor p) .contradictory) : HasSatConflict c r p := by
+    (h₂ : ∃ C, subAssumptions C (r.spec.statedFor p) = true ∧
+      HasSatClaim c r C .contradictory) : HasSatConflict c r p := by
   obtain ⟨e, he, hk, hv⟩ := h₁
   exact hasSatConflict_intro c r p hpre e he hk _
     (Or.inl ⟨Or.inl ⟨sameAssumptions_refl _, classify_proved_statedSat _ hv⟩, h₂⟩)
@@ -1767,8 +1948,9 @@ theorem hasSatConflict_of_proved (c : Checkers) (r : Request) (p : PropSpec)
 /-- 意味: 命題 `p` について、検証の仕組みに技術的な異常があること。次のどちらかである。(1) 証拠の
 矛盾（`HasConflict`）: 検査と監査を通り明示された前提だけを使う証明と、確認済みの反例の両方が
 ある。(2) 前提の充足可能性についての食い違い（`HasSatConflict`）: この命題の証拠が、ある前提の
-集合についての有効な証人か有効な矛盾の証明を持ち、同じ集合についての逆の答えも、依頼の証拠の
-どこかで（ほかの命題の証拠でもよい）有効と判定されている。どちらも、その命題の検査が形式化された
+集合についての有効な証人を持ち、その集合に含まれる集合（同じ集合を含む）の矛盾の証明も、依頼の
+証拠のどこかで（ほかの命題の証拠でもよい）有効と判定されている。または、有効な矛盾の証明を持ち、
+その集合を含む集合の証人も、どこかで有効と判定されている。どちらも、その命題の検査が形式化された
 意味論の中で行えるときに限る。検査器が健全なら起こらない（`hasAnomaly_unsound`）。異常のある
 検証は、処理エラー（終了コード 5）で終わる。
 
@@ -1859,9 +2041,9 @@ structure VerifyValid (c : Checkers) (r : Request) : Prop where
   types : TypesValid c r
   /-- 意味: 仕様のどの命題にも、証明済みの証拠があり、反証済みや前提が矛盾の証拠が無い。この
   項目が成り立てば、検証の仕組みの技術的な異常は無い: 検査を通った証明と確認済みの反例が並ぶ
-  ことも、同じ前提の集合について充足可能性の証人と矛盾の証明の両方が有効と判定されていることも
-  無い（`obligations_no_satConflict`。数えられる矛盾の証明を持つ証拠の判定は「前提が矛盾」
-  だからである）。 -/
+  ことも、ある前提の集合の充足可能性の証人と、その集合に含まれる集合（同じ集合を含む）の矛盾の
+  証明の両方が有効と判定されていることも無い（`obligations_no_satConflict`。数えられる矛盾の
+  証明を持つ証拠の判定は「前提が矛盾」だからである）。 -/
   obligations : ∀ p ∈ r.spec.propositions,
     ProvedNoConflict r.evidence (fun e => e.key == p.key) (evidenceVerdict c r.spec r.impl.version p)
 
@@ -1881,8 +2063,8 @@ theorem obligations_no_satConflict (c : Checkers) (r : Request)
         (evidenceVerdict c r.spec r.impl.version p)) :
     ¬ SatConflict c r ∧ ∀ p ∈ r.spec.propositions, ¬ HasSatConflict c r p := by
   have hns : ¬ SatConflict c r := by
-    rintro ⟨S, _, hcn⟩
-    obtain ⟨q, hq, _, e, he, hk, hv⟩ := hasSatClaim_contradictory_invalid c r S hcn
+    rintro ⟨_, C, _, _, hcn⟩
+    obtain ⟨q, hq, _, e, he, hk, hv⟩ := hasSatClaim_contradictory_invalid c r C hcn
     exact ((h q hq).2 e he (by simpa using hk)).2 hv
   exact ⟨hns, fun p hp hc => hns ((satConflict_iff c r).2 ⟨p, hp, hc⟩)⟩
 

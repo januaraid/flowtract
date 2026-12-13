@@ -1,0 +1,14 @@
+config {
+  type: "view",
+  schema: "staging",
+  description: "Orders that are not cancelled, with the order date."
+}
+
+SELECT
+  order_id,
+  customer_id,
+  amount_cents,
+  DATE(ordered_at) AS order_date,
+  updated_at
+FROM ${ref("raw", "orders")}
+WHERE NOT is_cancelled

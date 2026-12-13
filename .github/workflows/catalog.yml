@@ -5,6 +5,11 @@
 # (one self-contained HTML page) from the Lean specification of the pushed commit, checks
 # it, and hands it to GitHub Pages as index.html. The page is not committed.
 #
+# It also builds the artifact reader (flowtract-read) and runs scripts/check_read.py on
+# the fictional projects of testdata/shop: a check of what no proof covers in the reading
+# of compiled Dataform and dbt artifacts. That check runs neither Dataform nor dbt, uses
+# only the artifacts in the repository and opens no connection to BigQuery.
+#
 # Publishing is off until the repository variable PUBLISH_CATALOG is set to "true"
 # (Settings > Secrets and variables > Actions > Variables) and Pages is set to the source
 # "GitHub Actions" (Settings > Pages). Until then the workflow only builds and checks.
@@ -60,11 +65,12 @@ jobs:
           restore-keys: |
             build-${{ runner.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock') }}-
 
-      - name: Build the specification and the generator (Lean checks every proof)
+      - name: Build the specification, the generator and the artifact reader (Lean checks every proof)
         working-directory: formal
         run: |
           lake build
           lake build flowtract-model
+          lake build flowtract-read
 
       - name: Build the sample projects
         run: |
@@ -75,6 +81,10 @@ jobs:
         run: |
           cargo build --release
           cargo test --release
+
+      - name: Check the reading of compiled artifacts (fictional Dataform and dbt projects)
+        run: |
+          python3 scripts/check_read.py target/release/flowtract-dev formal/.lake/build/bin/flowtract-read testdata/shop
 
       - name: Choose the baseline
         id: baseline

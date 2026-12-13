@@ -1,0 +1,11 @@
+config {
+  type: "view",
+  schema: "staging",
+  description: "Customers without test accounts."
+}
+
+SELECT
+  customer_id,
+  country
+FROM ${ref("raw", "customers")}
+WHERE NOT is_test

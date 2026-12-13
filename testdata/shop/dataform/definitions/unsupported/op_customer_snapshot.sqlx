@@ -1,0 +1,10 @@
+config {
+  type: "operations",
+  schema: "mart",
+  hasOutput: true,
+  description: "Unsupported: an operation that creates its own output table."
+}
+
+CREATE OR REPLACE TABLE ${self()} AS
+SELECT customer_id, country, CURRENT_TIMESTAMP() AS captured_at
+FROM ${ref("stg_customers")}

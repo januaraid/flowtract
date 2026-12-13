@@ -1,0 +1,14 @@
+# Placeholder for E3: the requirement catalog settings of the fixture project (flowtract docs).
+# Shape copied from samples/sales. Nothing here has been verified.
+[catalog]
+title = "Shop fixture"
+about = "A fictional online shop. Placeholder specification for one final table; no real data or business."
+roots = ["Shop"]
+lib = ".lake/build/lib/lean"
+src = "."
+targets = "Shop.targets"
+
+[[catalog.index]]
+constant = "Shop.requirements"
+group = "requirements"
+title = "Requirements"

@@ -1,0 +1,33 @@
+# Fictional online shop. No real project, data or credentials.
+name: shop
+version: "1.0.0"
+config-version: 2
+profile: shop
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  shop:
+    staging:
+      +schema: staging
+    mart:
+      +schema: mart
+    branch_deps:
+      +schema: mart
+    unsupported:
+      +schema: mart
+
+seeds:
+  shop:
+    +schema: raw
+
+snapshots:
+  shop:
+    +target_schema: mart

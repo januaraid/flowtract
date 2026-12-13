@@ -1,0 +1,13 @@
+config {
+  type: "incremental",
+  schema: "staging",
+  description: "Incremental append without a unique key; reads its own previous state."
+}
+
+SELECT
+  event_id,
+  order_id,
+  event_type,
+  occurred_at
+FROM ${ref("raw", "order_events")}
+${when(incremental(), `WHERE occurred_at > (SELECT MAX(occurred_at) FROM ${self()})`)}

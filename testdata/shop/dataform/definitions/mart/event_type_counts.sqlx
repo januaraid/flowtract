@@ -1,0 +1,11 @@
+config {
+  type: "table",
+  schema: "mart",
+  description: "Events per type; reads the upstream incremental table staging.order_events_log."
+}
+
+SELECT
+  event_type,
+  COUNT(*) AS event_count
+FROM ${ref("order_events_log")}
+GROUP BY event_type

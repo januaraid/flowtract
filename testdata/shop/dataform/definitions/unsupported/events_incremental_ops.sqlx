@@ -1,0 +1,24 @@
+config {
+  type: "incremental",
+  schema: "mart",
+  description: "Unsupported: pre and post operations that differ between the creation and the incremental run."
+}
+
+pre_operations {
+  DECLARE watermark TIMESTAMP DEFAULT (
+    ${when(incremental(),
+      `SELECT MAX(occurred_at) FROM ${self()}`,
+      `SELECT TIMESTAMP '1970-01-01 00:00:00+00'`)}
+  );
+}
+
+post_operations {
+  ${when(incremental(), `SELECT 1`, `SELECT 0`)}
+}
+
+SELECT
+  event_id,
+  order_id,
+  occurred_at
+FROM ${ref("raw", "order_events")}
+WHERE occurred_at > watermark

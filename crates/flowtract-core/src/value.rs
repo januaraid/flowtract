@@ -1,5 +1,11 @@
 //! JSON as a value: read strictly, written in one fixed form.
 //!
+//! Reading is strict: the text is one JSON value of RFC 8259 and nothing else. A member
+//! name that occurs twice in one object is an error (it is never resolved first-wins or
+//! last-wins), a number has the grammar of the RFC and keeps its text, a string has no raw
+//! control character and no lone surrogate. The input is a `str`: text that is not UTF-8
+//! is refused by the caller before it gets here.
+//!
 //! The writer never emits `<`, `>`, `&`, U+2028 or U+2029 as such (they are written as
 //! `\uXXXX`), so that a written value can stand inside an HTML `script` element of data
 //! without being able to end it. Object members keep the order they were read in.
@@ -30,6 +36,11 @@ impl<'a> P<'a> {
     }
     fn ws(&mut self) {
         while self.i < self.s.len() && matches!(self.s[self.i], b' ' | b'\n' | b'\r' | b'\t') {
+            self.i += 1;
+        }
+    }
+    fn digits(&mut self) {
+        while matches!(self.s.get(self.i), Some(b'0'..=b'9')) {
             self.i += 1;
         }
     }
@@ -158,6 +169,14 @@ impl<'a> P<'a> {
                         Some(b',') => self.i += 1,
                         Some(b'}') => {
                             self.i += 1;
+                            // a name given twice is refused, never resolved to one of the two
+                            let mut names: Vec<&str> = xs.iter().map(|(k, _)| k.as_str()).collect();
+                            names.sort_unstable();
+                            if let Some(w) = names.windows(2).find(|w| w[0] == w[1]) {
+                                let mut shown = String::new();
+                                write_str(&mut shown, w[0]);
+                                return Err(format!("JSON: member name {} occurs twice in the object ending at byte {}", shown, self.i));
+                            }
                             return Ok(Value::Obj(xs));
                         }
                         _ => return self.err("expected ',' or '}'"),
@@ -165,15 +184,37 @@ impl<'a> P<'a> {
                 }
             }
             b'-' | b'0'..=b'9' => {
+                // -? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?
                 let start = self.i;
-                while self.i < self.s.len() && matches!(self.s[self.i], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9') {
+                if self.s[self.i] == b'-' {
                     self.i += 1;
                 }
-                let t = std::str::from_utf8(&self.s[start..self.i]).unwrap().to_string();
-                if t.parse::<f64>().is_err() {
+                match self.s.get(self.i) {
+                    Some(b'0') => self.i += 1,
+                    Some(b'1'..=b'9') => self.digits(),
+                    _ => return self.err("bad number"),
+                }
+                if self.s.get(self.i) == Some(&b'.') {
+                    self.i += 1;
+                    if !matches!(self.s.get(self.i), Some(b'0'..=b'9')) {
+                        return self.err("bad number");
+                    }
+                    self.digits();
+                }
+                if matches!(self.s.get(self.i), Some(b'e' | b'E')) {
+                    self.i += 1;
+                    if matches!(self.s.get(self.i), Some(b'+' | b'-')) {
+                        self.i += 1;
+                    }
+                    if !matches!(self.s.get(self.i), Some(b'0'..=b'9')) {
+                        return self.err("bad number");
+                    }
+                    self.digits();
+                }
+                if matches!(self.s.get(self.i), Some(b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')) {
                     return self.err("bad number");
                 }
-                Ok(Value::Num(t))
+                Ok(Value::Num(std::str::from_utf8(&self.s[start..self.i]).unwrap().to_string()))
             }
             _ => self.err("unexpected character"),
         }
@@ -291,5 +332,22 @@ mod tests {
         assert_eq!(parse(&t).unwrap(), v);
         assert!(parse("{\"a\":1} x").is_err());
         assert!(parse("\"\\ud800\"").is_err());
+    }
+
+    #[test]
+    fn reading_is_strict() {
+        // the trust boundary of reading files that Flowtract did not write
+        for bad in [
+            r#"{"a":1,"b":2,"a":3}"#,
+            r#"{"x":{"a":1,"a":1}}"#,
+            r#"{"a":1,"\u0061":2}"#,
+            "01", "1.", "-", "1e", "+1", ".5", "1.e3", "0x10", "--1", "1-2",
+            "\u{feff}{}", "{} {}", "", "[1,]", "{\"a\":1,}", "'a'", "NaN", "\"a\nb\"",
+        ] {
+            assert!(parse(bad).is_err(), "accepted: {}", bad);
+        }
+        let v = parse(r#"{"a":[0,-0,1.50,1e5,-2.5E-3,12345678901234567890123],"b":{"a":1}}"#).unwrap();
+        // numbers keep their text
+        assert_eq!(v.text(), r#"{"a":[0,-0,1.50,1e5,-2.5E-3,12345678901234567890123],"b":{"a":1}}"#);
     }
 }

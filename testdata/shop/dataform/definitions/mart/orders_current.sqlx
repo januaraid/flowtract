@@ -1,0 +1,15 @@
+config {
+  type: "incremental",
+  schema: "mart",
+  uniqueKey: ["order_id"],
+  description: "Incremental MERGE by unique key: the latest state of every order."
+}
+
+SELECT
+  order_id,
+  customer_id,
+  amount_cents,
+  is_cancelled,
+  updated_at
+FROM ${ref("raw", "orders")}
+${when(incremental(), `WHERE updated_at > (SELECT MAX(updated_at) FROM ${self()})`)}

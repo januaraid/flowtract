@@ -1,0 +1,24 @@
+config {
+  type: "table",
+  schema: "mart",
+  description: "Unsupported: pre and post operations, built-in assertions.",
+  assertions: {
+    uniqueKey: ["order_id"],
+    nonNull: ["order_id", "customer_id"]
+  }
+}
+
+pre_operations {
+  DECLARE cutoff INT64 DEFAULT 0;
+}
+
+post_operations {
+  GRANT `roles/bigquery.dataViewer` ON TABLE ${self()} TO "group:analysts@example.com"
+}
+
+SELECT
+  order_id,
+  customer_id,
+  amount_cents
+FROM ${ref("raw", "orders")}
+WHERE cutoff < amount_cents

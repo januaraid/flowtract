@@ -1,0 +1,119 @@
+# Provenance of the real artifacts
+
+Everything in this directory is the **unmodified output of the official CLIs**, run on the
+fixture projects `../../dataform` and `../../dbt`. Nothing was edited afterwards. The
+negative cases that were made by rewriting these files are generated into `../altered/`
+(not committed; listed in `../ALTERED-CASES.md`), never here.
+
+Generated on 2026-12-13 (UTC 2026-12-12 23:56–23:58), Windows 11, Git Bash. All sets were
+generated again together after the last change of the fixture sources (the list form of
+`unique_key` in `orders_current`, the model `orders_string_key`, the predicate of
+`events_merge_predicates`), with the procedure below.
+
+The artifacts were produced offline: no warehouse, no connection to Google Cloud. Separately,
+during the investigation of phase E1, the compiled SQL and the update behaviour were
+compared with compiles and runs on a private development project and agreed for all models
+that were run; no detail and no output of that project is stored here.
+
+## Tools
+
+| Tool | Version | Source |
+| --- | --- | --- |
+| Dataform CLI (`@dataform/cli`) | 3.2.1 | npm |
+| Dataform Core (`@dataform/core`) | 3.2.1 (`dataformCoreVersion` in `workflow_settings.yaml`; installed by the CLI itself at compile time) | npm |
+| Node.js / npm | 24.22.0 / 11.19.1 | |
+| dbt-core | 1.12.8 | PyPI |
+| dbt-bigquery | 1.12.5 | PyPI |
+| dbt-adapters / dbt-common | 1.25.0 / 1.39.0 | PyPI (dependencies) |
+| Python | 3.13.15 | |
+
+Format versions the artifacts state themselves: Dataform `dataformCoreVersion` = `3.2.1`
+(the compile JSON has no separate format version); dbt `metadata.dbt_schema_version` =
+`https://schemas.getdbt.com/dbt/manifest/v12.json` (manifest) and
+`https://schemas.getdbt.com/dbt/run-results/v6.json` (run results).
+
+## Environment of every run
+
+    CLOUDSDK_CONFIG=<an empty directory>      # no gcloud configuration, no application default credentials
+    GOOGLE_APPLICATION_CREDENTIALS            # unset
+    NO_GCE_CHECK=true  METADATA_SERVER_DETECTION=none
+    DBT_SEND_ANONYMOUS_USAGE_STATS=False  DO_NOT_TRACK=1
+    PYTHONUTF8=1
+
+No run used a credential or reached Google Cloud. The GCP project id `flowtract-fixture` is
+fictional.
+
+The commands were run from drive letters mapped with `subst` (`S:` = `testdata/shop`,
+`T:` = a scratch directory), because some artifacts record absolute paths (see below).
+Any neutral path works.
+
+## Dataform
+
+| File | Command (in `S:\dataform`) | Exit code |
+| --- | --- | --- |
+| `dataform/compile.json` | `dataform compile --json > compile.json` | 0 (stderr empty) |
+| `dataform/compile-with-errors.json` | the same command in a copy of the project (`definitions/` and `workflow_settings.yaml`) to which `tools/dataform_broken/broken_ref.sqlx` was added as `definitions/mart/broken_ref.sqlx`; `TEMP` and `TMP` set to a neutral directory, CLI started from the neutral drive | 1 (the JSON is still printed; the errors are in `graphErrors` and, as text, on stderr) |
+
+`compile.json` is byte-identical between runs, between working directories, and with or
+without the `flowtract/` directory in the project. `compile-with-errors.json` is a real
+artifact of a project that does not compile; a reader must reject it. Its
+`graphErrors.compilationErrors[].stack` holds absolute paths of the machine that compiled
+(the temporary directory the CLI copies the project to, with a random name, and the
+install path of the CLI) — the reason for the neutral paths.
+
+## dbt
+
+`dbt compile` with dbt-bigquery cannot run without a client object for BigQuery and asks
+the warehouse which relations exist. It was run without any connection to Google Cloud:
+
+* **stub**: the unmodified project, profile `dbt/profiles-offline` (placeholder token, API
+  endpoint on 127.0.0.1), and `tools/bq_stub.py` answering the metadata lookups from a
+  declared state (`--state none`: no table exists; `--state all`: every table exists).
+
+(An override of the macro `is_incremental` in a copy of the project also yields the two
+branches without a stub, but a compile result of a project that replaces a built-in macro
+is refused by `flowtract read`; no such set is stored.)
+
+| Directory | Method | Command (in the project directory) | Exit code |
+| --- | --- | --- | --- |
+| `dbt/parse/` | no connection, no credentials (`profiles.yml`) | `dbt parse --profiles-dir .` | 0 |
+| `dbt/creation/` | stub, `--state none` | `dbt compile --no-populate-cache --profiles-dir profiles-offline` | 0 |
+| `dbt/incremental/` | stub, `--state all` | `dbt compile --no-populate-cache --profiles-dir profiles-offline` | 0 |
+| `dbt/incremental-empty-flag/` | stub, `--state all` | `dbt compile --no-populate-cache --empty --profiles-dir profiles-offline` | 0 |
+
+The stub was started with
+`python -I tools/bq_stub.py --port 19050 --state <none|all> --datasets raw,staging,mart --schemas tools/stub_schemas.json`
+(and `--log <file>` outside the repository).
+
+Each set holds `manifest.json`, `run_results.json` and `compiled/` exactly as dbt wrote
+them to `target/` (`parse/` has the manifest only: `dbt parse` compiles nothing and writes no run results).
+`incremental-empty-flag/` is a real artifact that a reader must reject: `--empty` rewrites
+every `ref` and `source` into `(select * from ... where false limit 0)`.
+
+Not stored, with the reason: `graph.gpickle` (a Python pickle; loading it runs code, and
+`parent_map` / `child_map` of the manifest carry the same graph), `partial_parse.msgpack`
+(dbt's parse cache), `graph_summary.json` (derived from the graph), `semantic_manifest.json`
+and `osi_document.json` (empty for this project), `perf_info.json` (timings), `logs/`.
+
+## Data about the machine in the artifacts
+
+Checked for user names, absolute paths, machine names and anonymous ids.
+
+* Dataform `compile.json`: none. File names are relative with `/`.
+* Dataform `compile-with-errors.json`: absolute paths in the stack traces (see above).
+* dbt `manifest.json`: `nodes["seed.shop.country_names"].root_path` is the absolute project
+  directory (`S:\dbt` here). `metadata.user_id` is `null` because anonymous usage
+  statistics are off; `metadata.invocation_id` is a random id of the run.
+* dbt `run_results.json`: `args.project_dir` and `args.log_path` are absolute paths
+  (`S:\dbt`, `S:\dbt\logs`); `args.invocation_command` is the command line.
+
+Harmless and different on every run: `generated_at`, `invocation_id`,
+`invocation_started_at`, `run_started_at`, `created_at` of every node, and the timings in
+`run_results.json`.
+
+## Windows
+
+The dbt artifacts were written on Windows: relative paths in the manifest use `\`
+(`original_file_path`, `path`, `patch_path`, `compiled_path`), and the files under
+`compiled/` have CRLF line endings although `compiled_code` in the manifest has LF (the
+source files are LF). The Dataform JSON has `/` and LF.

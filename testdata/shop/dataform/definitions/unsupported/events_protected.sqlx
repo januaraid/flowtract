@@ -1,0 +1,14 @@
+config {
+  type: "incremental",
+  schema: "mart",
+  protected: true,
+  onSchemaChange: "EXTEND",
+  description: "Unsupported: protected (never fully refreshed) and onSchemaChange."
+}
+
+SELECT
+  event_id,
+  order_id,
+  occurred_at
+FROM ${ref("raw", "order_events")}
+${when(incremental(), `WHERE occurred_at > (SELECT MAX(occurred_at) FROM ${self()})`)}

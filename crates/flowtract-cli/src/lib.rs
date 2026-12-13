@@ -4,18 +4,22 @@
 //! the Lean generator (`flowtract-model`), which runs the definitions of the formal
 //! specification; this crate starts it, reads the model and writes the parts
 //! `flowtract-core` regroups it into. `docs-site` assembles catalog data of several
-//! projects into a site; it reads generated data only and runs nothing.
+//! projects into a site; it reads generated data only and runs nothing. `read` (module
+//! `read`) hands compiled artifacts of Dataform or dbt to the Lean reader
+//! (`flowtract-read`) and reports its answer; what it does and its trust boundary are
+//! stated there.
 //!
-//! Trust boundary: running the generator means letting the Lean runtime load the compiled
+//! Trust boundary of `docs`: running the generator means letting the Lean runtime load the compiled
 //! modules of the project given. This program provides no sandbox and does not restrict
 //! what Lean code of the project can do when it is built or loaded, and it claims no
 //! isolation. Running it only
 //! on trusted projects, or inside an isolation prepared by the user or their organization,
 //! is the user's responsibility; the usage text (`TRUST_BOUNDARY`) says so. Resource
 //! limits (`--time-limit`, `--memory-limit` of the specification) are not enforced by this
-//! version; the options are refused, never silently accepted. What this program itself does is unchanged: it never
+//! version; `docs` refuses the options, never silently accepts them (the options of `read`
+//! are not judged here at all: the reader decides them). What this program itself does is unchanged: it never
 //! writes to its inputs, writes only into the named output directory, replaces an earlier
-//! catalog only on request, and makes no network access.
+//! catalog only on request, and makes no network access. `read` writes no file at all.
 
 use std::fs;
 use std::io::Write;
@@ -23,6 +27,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use flowtract_core::{catalog, manifest, site, value};
+
+pub mod read;
+pub use read::{read, read_input, READ_BOUNDARY};
 
 /// Outcome of an operation; `exit_code` as in `Flowtract.Cli.exitCode`.
 ///
@@ -44,12 +51,21 @@ use flowtract_core::{catalog, manifest, site, value};
 /// (for example a `lean-toolchain` file naming a version that is not there), the generator
 /// cannot locate the Lean toolchain and reports its exit code 5, as for a missing Lean
 /// installation.
+///
+/// `Answered` is the outcome of `read`: the Lean reader computed the outcome and its exit
+/// code (`Cli.exitCode`: 0 delivered, 2 wrong use, 3 input not usable, 4 unsupported), and
+/// this program passes both on unchanged; `text` is the answer, printed on standard output
+/// whatever the code. For `read`, a reader that cannot be started (also one that is not
+/// where it is expected), ends with a status other than 0 or does not answer in the form
+/// of this version is `Failed`: the reader is a part of Flowtract, and nothing was said
+/// about the input.
 #[derive(Debug)]
 pub enum Outcome {
     Delivered(String),
     Usage(String),
     Input(String),
     Failed(String),
+    Answered { code: i32, text: String },
 }
 
 pub fn exit_code(o: &Outcome) -> i32 {
@@ -58,6 +74,7 @@ pub fn exit_code(o: &Outcome) -> i32 {
         Outcome::Usage(_) => 2,
         Outcome::Input(_) => 3,
         Outcome::Failed(_) => 5,
+        Outcome::Answered { code, .. } => *code,
     }
 }
 
@@ -541,6 +558,7 @@ pub fn finish(o: Outcome) -> i32 {
     let code = exit_code(&o);
     match o {
         Outcome::Delivered(json) => println!("{}", json),
+        Outcome::Answered { text, .. } => println!("{}", text),
         Outcome::Usage(m) => eprintln!("{{\"outcome\":\"usage\",\"message\":{}}}", json_str(&m)),
         Outcome::Input(m) => eprintln!("{{\"outcome\":\"input\",\"message\":{}}}", json_str(&m)),
         Outcome::Failed(m) => eprintln!("{{\"outcome\":\"failed\",\"message\":{}}}", json_str(&m)),

@@ -1,0 +1,682 @@
+#!/usr/bin/env python3
+"""Derives the altered (negative-case) artifacts from the real ones.
+
+    python testdata/shop/tools/make_altered.py
+
+Reads  testdata/shop/artifacts/real/             (exact CLI output; never modified here;
+                                                  of dbt only `creation` and `incremental`)
+Writes testdata/shop/artifacts/altered/          (rewritten from scratch on every run;
+                                                  not committed: .gitignore)
+       testdata/shop/artifacts/ALTERED-CASES.md  (the list of the cases; committed)
+
+An output directory other than artifacts/altered/ can be named as the only argument (it
+must not exist or must be empty); ALTERED-CASES.md is then not rewritten.
+
+Standard library only, deterministic: the same real artifacts give the same bytes.
+Every altered artifact is listed in ALTERED-CASES.md with a one-line description and the
+outcome of `flowtract read` for it. None of them was produced by Dataform or dbt.
+
+Every dbt case is a complete pair `creation/` + `incremental/` (manifest.json,
+run_results.json, compiled/), to be given as --compiled and --compiled-incremental, so
+that a case is rejected for its own defect and not for a missing file or a pair that
+does not fit together.
+"""
+import copy
+import json
+import shutil
+import sys
+from pathlib import Path
+
+SHOP = Path(__file__).resolve().parent.parent
+REAL = SHOP / "artifacts" / "real"
+DEFAULT_OUT = SHOP / "artifacts" / "altered"
+OUT = DEFAULT_OUT
+
+INDEX = []  # (path relative to altered/, derived from, description)
+
+# The outcome of `flowtract read` for each case: exit code, the --target the case is read
+# with ("" = none), and the class its author proposed before the reader existed where
+# that differs ("" = the same). The codes are what the reader of the formal specification
+# answered when this list was last updated (scripts/check_read.py compares every run with
+# it); they are observations of that reader, not decisions made here.
+INPUT = "unusable input (3)"
+UNSUPPORTED = "unsupported (4)"
+DELIVERED = "delivered (0)"
+VALID_ORDERS = "flowtract-fixture.mart.valid_orders"
+ORDERS_CURRENT = "flowtract-fixture.mart.orders_current"
+ALONE = "`--compiled`, no `--compiled-incremental`"
+CREATION_ALONE = "The real creation set: the incremental SQL of the incremental models is not given."
+# (artifact below real/, what it is, read as, target, outcome, earlier proposal);
+# scripts/check_read.py knows the readings by the artifact and the text of "read as".
+REAL_CASES = [
+    ("dataform/compile-with-errors.json",
+     "The compile result of a project that does not compile (`graphErrors`).",
+     "`--compiled`", "", INPUT, ""),
+    ("dbt/incremental-empty-flag/",
+     "Compiled with `--empty`: every `ref` and `source` is rewritten into an empty subquery.",
+     "`--compiled-incremental`, with `dbt/creation/` as `--compiled`", "", INPUT, ""),
+    ("dbt/parse/",
+     "`dbt parse` only: a manifest without compiled SQL and without run results.",
+     "`--compiled`, with `dbt/incremental/` as `--compiled-incremental`", "", INPUT, ""),
+    ("dbt/creation/", CREATION_ALONE, ALONE, "", DELIVERED, INPUT),
+    ("dbt/creation/", CREATION_ALONE, ALONE, VALID_ORDERS, DELIVERED, INPUT),
+    ("dbt/creation/", CREATION_ALONE, ALONE, "flowtract-fixture.staging.order_events_log", UNSUPPORTED, INPUT),
+    ("dbt/creation/",
+     "The real creation set given twice: one compile result cannot be both states.",
+     "`--compiled` and `--compiled-incremental` (the same directory)", "", INPUT, ""),
+]
+EXPECTED = {
+    "dataform/dangling-dependency.json": (INPUT, "", ""),
+    "dataform/unknown-dependency.json": (INPUT, "", ""),
+    "dataform/missing-query.json": (INPUT, "", ""),
+    "dataform/duplicate-target.json": (INPUT, "", ""),
+    "dataform/dependency-cycle.json": (INPUT, "", ""),
+    "dataform/incremental-query-missing.json": (INPUT, "", ""),
+    "dataform/unknown-table-type.json": (UNSUPPORTED, VALID_ORDERS, ""),
+    "dataform/type-and-enum-type-disagree.json": (INPUT, "", ""),
+    "dataform/unknown-incremental-strategy.json": (UNSUPPORTED, ORDERS_CURRENT, ""),
+    "dataform/unknown-core-version.json": (INPUT, "", UNSUPPORTED),
+    "dataform/unknown-top-level-key.json": (UNSUPPORTED, "", ""),
+    "dataform/source-and-table.json": (INPUT, "", ""),
+    "dataform/truncated.json": (INPUT, "", ""),
+    "dataform/not-json.json": (INPUT, "", ""),
+    "dataform/empty-query.json": (INPUT, "", ""),
+    "dataform/unknown-nested-key.json": (UNSUPPORTED, VALID_ORDERS, ""),
+    "dataform/jit-compilation-mode.json": (UNSUPPORTED, VALID_ORDERS, ""),
+    "dataform/duplicate-key-columns.json": (UNSUPPORTED, ORDERS_CURRENT, ""),
+    "dbt/dangling-dependency/": (INPUT, "", ""),
+    "dbt/node-not-compiled/": (INPUT, "", ""),
+    "dbt/duplicate-relation/": (INPUT, "", ""),
+    "dbt/dependency-cycle/": (INPUT, "", ""),
+    "dbt/unknown-resource-type/": (UNSUPPORTED, VALID_ORDERS, ""),
+    "dbt/unknown-materialization/": (UNSUPPORTED, VALID_ORDERS, ""),
+    "dbt/unknown-schema-version/": (INPUT, "", UNSUPPORTED),
+    "dbt/other-adapter/": (INPUT, "", UNSUPPORTED),
+    "dbt/source-and-model/": (INPUT, "", ""),
+    "dbt/empty-compiled-code/": (INPUT, "", ""),
+    "dbt/macro-override-merge/": (UNSUPPORTED, "", ""),
+    "dbt/is-incremental-override/": (UNSUPPORTED, "", ""),
+    "dbt/package-macro-star/": (DELIVERED, "", ""),
+    "dbt/args-defer/": (INPUT, "", ""),
+    "dbt/args-select/": (INPUT, "", ""),
+    "dbt/duplicate-json-key/": (INPUT, "", ""),
+    "dbt/truncated/": (INPUT, "", ""),
+    "dbt/compiled-file-disagrees/": (INPUT, "", ""),
+    "dbt/compiled-file-missing/": (INPUT, "", ""),
+    "dbt/pair-incremental-branch-missing/": (INPUT, "", ""),
+    "dbt/pair-incremental-branch-not-rendered/": (DELIVERED, "", INPUT),
+    "dbt/pair-different-project-state/": (INPUT, "", ""),
+    "dbt/pair-different-macro/": (INPUT, "", ""),
+    "dbt/pair-different-project/": (INPUT, "", ""),
+    "dbt/pair-different-dbt-version/": (INPUT, "", ""),
+}
+
+# ---------------------------------------------------------------- writing
+
+def write_bytes(rel, data):
+    path = OUT / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def dataform_bytes(graph):
+    # The Dataform CLI prints the graph with an indentation of four spaces.
+    return (json.dumps(graph, indent=4, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def dbt_bytes(manifest):
+    # dbt writes the manifest on one line with the default separators.
+    return json.dumps(manifest, ensure_ascii=False).encode("utf-8")
+
+
+def entry(rel, source, description):
+    INDEX.append((rel, source, description))
+
+
+# ---------------------------------------------------------------- Dataform
+
+DF_SOURCE = "real/dataform/compile.json"
+
+
+def df_load():
+    return json.loads((REAL / "dataform" / "compile.json").read_text(encoding="utf-8"))
+
+
+def df_table(graph, schema, name):
+    for t in graph["tables"]:
+        if t["target"]["schema"] == schema and t["target"]["name"] == name:
+            return t
+    raise KeyError((schema, name))
+
+
+def df_case(name, description, change):
+    graph = df_load()
+    change(graph)
+    rel = f"dataform/{name}.json"
+    write_bytes(rel, dataform_bytes(graph))
+    entry(rel, DF_SOURCE, description)
+
+
+def df_remove_stg_orders(g):
+    gone = {"schema": "staging", "name": "stg_orders"}
+    g["tables"] = [t for t in g["tables"]
+                   if (t["target"]["schema"], t["target"]["name"]) != ("staging", "stg_orders")]
+    g["targets"] = [t for t in g["targets"]
+                    if (t["schema"], t["name"]) != (gone["schema"], gone["name"])]
+
+
+def df_no_query(g):
+    del df_table(g, "mart", "valid_orders")["query"]
+
+
+def df_duplicate(g):
+    t = copy.deepcopy(df_table(g, "mart", "daily_revenue"))
+    t["query"] = "\n\nSELECT 1 AS order_date, 2 AS revenue_cents, 3 AS order_count\n"
+    g["tables"].append(t)
+
+
+def df_cycle(g):
+    stg = df_table(g, "staging", "stg_orders")
+    stg["dependencyTargets"].append(copy.deepcopy(df_table(g, "mart", "daily_revenue")["target"]))
+    stg["query"] = stg["query"].replace(
+        "WHERE NOT is_cancelled",
+        "WHERE NOT is_cancelled\n  AND DATE(ordered_at) IN "
+        "(SELECT order_date FROM `flowtract-fixture.mart.daily_revenue`)")
+
+
+def df_no_incremental_query(g):
+    del df_table(g, "staging", "order_events_log")["incrementalQuery"]
+
+
+def df_unknown_type(g):
+    t = df_table(g, "mart", "valid_orders")
+    t["type"] = "external"
+    t["enumType"] = "EXTERNAL"
+
+
+def df_type_disagrees(g):
+    df_table(g, "mart", "valid_orders")["enumType"] = "INCREMENTAL"
+
+
+def df_unknown_version(g):
+    g["dataformCoreVersion"] = "99.0.0"
+
+
+def df_unknown_top_level(g):
+    g["futureActions"] = [{"target": {"schema": "mart", "name": "future",
+                                      "database": "flowtract-fixture"}}]
+
+
+def df_source_and_table(g):
+    t = copy.deepcopy(df_table(g, "mart", "valid_orders"))
+    t["target"] = {"schema": "raw", "name": "orders", "database": "flowtract-fixture"}
+    t["canonicalTarget"] = dict(t["target"])
+    t["dependencyTargets"] = []
+    t["query"] = "\n\nSELECT 1 AS order_id\n"
+    g["tables"].append(t)
+
+
+def df_unknown_dependency(g):
+    df_table(g, "mart", "daily_revenue")["dependencyTargets"].append(
+        {"schema": "staging", "name": "no_such_action", "database": "flowtract-fixture"})
+
+
+def df_unknown_strategy(g):
+    df_table(g, "mart", "orders_current")["incrementalStrategy"] = "DELETE_INSERT"
+
+
+def df_empty_query(g):
+    df_table(g, "mart", "valid_orders")["query"] = ""
+
+
+def df_nested_unknown_key(g):
+    df_table(g, "mart", "valid_orders")["target"]["futureKey"] = "x"
+
+
+def df_jit(g):
+    # The place of the field is that of core.proto (ActionDescriptor.compilation_mode); no
+    # artifact with it was observed, the value written here is invented.
+    df_table(g, "mart", "valid_orders")["actionDescriptor"]["compilationMode"] = "ACTION_COMPILATION_MODE_JIT"
+
+
+def df_duplicate_key_columns(g):
+    df_table(g, "mart", "orders_current")["uniqueKey"] = ["order_id", "order_id"]
+
+
+def dataform_cases():
+    df_case("dangling-dependency",
+            "The view staging.stg_orders is removed although mart.daily_revenue and others depend on it.",
+            df_remove_stg_orders)
+    df_case("unknown-dependency",
+            "mart.daily_revenue lists a dependency target that no action or declaration has.",
+            df_unknown_dependency)
+    df_case("missing-query",
+            "The table mart.valid_orders has no `query` (no compiled SQL).",
+            df_no_query)
+    df_case("duplicate-target",
+            "Two tables have the target mart.daily_revenue, with different queries.",
+            df_duplicate)
+    df_case("dependency-cycle",
+            "staging.stg_orders depends on mart.daily_revenue, which depends on staging.stg_orders.",
+            df_cycle)
+    df_case("incremental-query-missing",
+            "The incremental table staging.order_events_log has no `incrementalQuery`.",
+            df_no_incremental_query)
+    df_case("unknown-table-type",
+            "mart.valid_orders has the unknown type `external` / enumType `EXTERNAL`.",
+            df_unknown_type)
+    df_case("type-and-enum-type-disagree",
+            "mart.valid_orders has type `table` but enumType `INCREMENTAL`.",
+            df_type_disagrees)
+    df_case("unknown-incremental-strategy",
+            "mart.orders_current has the unknown incrementalStrategy `DELETE_INSERT`.",
+            df_unknown_strategy)
+    df_case("unknown-core-version",
+            "dataformCoreVersion is 99.0.0 (a version whose output format is not known).",
+            df_unknown_version)
+    df_case("unknown-top-level-key",
+            "The graph has an unknown top-level list of actions, `futureActions`.",
+            df_unknown_top_level)
+    df_case("source-and-table",
+            "raw.orders is a declaration (source) and also the target of a table.",
+            df_source_and_table)
+
+    raw = (REAL / "dataform" / "compile.json").read_bytes()
+    write_bytes("dataform/truncated.json", raw[: len(raw) * 3 // 5])
+    entry("dataform/truncated.json", DF_SOURCE,
+          "The first three fifths of the bytes: not valid JSON.")
+    write_bytes("dataform/not-json.json", b"Compiling...\n\nCompiled 24 action(s).\n")
+    entry("dataform/not-json.json", "(written by the script)",
+          "Human-readable CLI output instead of JSON (`--json` forgotten).")
+
+    df_case("empty-query", "The table mart.valid_orders has the empty `query`.", df_empty_query)
+    df_case("unknown-nested-key",
+            "The `target` of mart.valid_orders has the unknown key `futureKey`.",
+            df_nested_unknown_key)
+    df_case("jit-compilation-mode",
+            "The `actionDescriptor` of mart.valid_orders has `compilationMode` (the field of "
+            "core.proto for compilation at run time; no real artifact with it was observed, "
+            "the value is invented).", df_jit)
+    df_case("duplicate-key-columns",
+            "mart.orders_current has the uniqueKey `[order_id, order_id]`.",
+            df_duplicate_key_columns)
+
+
+# ---------------------------------------------------------------- dbt
+
+def dbt_load(variant):
+    return json.loads((REAL / "dbt" / variant / "manifest.json").read_text(encoding="utf-8"))
+
+
+def dbt_complete(variant, rel_dir, manifest_bytes=None):
+    """A complete artifact directory: the real set `variant`, with another manifest if given."""
+    shutil.copytree(REAL / "dbt" / variant, OUT / rel_dir)
+    if manifest_bytes is not None:
+        (OUT / rel_dir / "manifest.json").write_bytes(manifest_bytes)
+
+
+def dbt_both(name, description, change, files=None):
+    """The same change in the creation and in the incremental artifact: a complete pair
+    that agrees with itself, so that the pair check is not what rejects the case."""
+    rel = f"dbt/{name}"
+    for variant in ("creation", "incremental"):
+        manifest = dbt_load(variant)
+        change(manifest)
+        dbt_complete(variant, f"{rel}/{variant}", dbt_bytes(manifest))
+        if files:
+            files(f"{rel}/{variant}")
+    entry(rel + "/", "real/dbt/creation/ and real/dbt/incremental/ (the same change in both)",
+          description)
+
+
+def dbt_creation_only(name, description, manifest_bytes=None, files=None):
+    """A defect of the creation artifact alone; the incremental artifact is the real one."""
+    rel = f"dbt/{name}"
+    dbt_complete("creation", f"{rel}/creation", manifest_bytes)
+    dbt_complete("incremental", f"{rel}/incremental")
+    if files:
+        files(f"{rel}/creation")
+    entry(rel + "/", "real/dbt/creation/; real/dbt/incremental/ unchanged", description)
+
+
+def compiled_file(rel_dir, node):
+    return OUT / rel_dir / "compiled" / "shop" / "models" / node
+
+
+def dbt_remove_stg_orders(m):
+    del m["nodes"]["model.shop.stg_orders"]
+
+
+def dbt_not_compiled(m):
+    n = m["nodes"]["model.shop.valid_orders"]
+    n["compiled"] = False
+    del n["compiled_code"]
+    n["compiled_path"] = None
+
+
+def dbt_duplicate_relation(m):
+    n = copy.deepcopy(m["nodes"]["model.shop.daily_revenue"])
+    n["unique_id"] = "model.shop.daily_revenue_copy"
+    n["name"] = "daily_revenue_copy"
+    n["fqn"] = ["shop", "mart", "daily_revenue_copy"]
+    # database, schema, alias and relation_name stay those of mart.daily_revenue
+    m["nodes"]["model.shop.daily_revenue_copy"] = n
+
+
+def dbt_cycle(m):
+    m["nodes"]["model.shop.stg_orders"]["depends_on"]["nodes"].append("model.shop.daily_revenue")
+    m["nodes"]["model.shop.stg_orders"]["refs"].append(
+        {"name": "daily_revenue", "package": None, "version": None})
+    m["parent_map"]["model.shop.stg_orders"].append("model.shop.daily_revenue")
+    m["child_map"]["model.shop.daily_revenue"].append("model.shop.stg_orders")
+
+
+def dbt_unknown_resource_type(m):
+    m["nodes"]["model.shop.valid_orders"]["resource_type"] = "future_model"
+
+
+def dbt_unknown_schema_version(m):
+    m["metadata"]["dbt_schema_version"] = "https://schemas.getdbt.com/dbt/manifest/v99.json"
+
+
+def dbt_unknown_materialization(m):
+    m["nodes"]["model.shop.valid_orders"]["config"]["materialized"] = "future_table"
+
+
+def dbt_other_adapter(m):
+    m["metadata"]["adapter_type"] = "snowflake"
+
+
+def dbt_source_and_model(m):
+    n = copy.deepcopy(m["nodes"]["model.shop.valid_orders"])
+    n["unique_id"] = "model.shop.orders"
+    n["name"] = "orders"
+    n["alias"] = "orders"
+    n["schema"] = "raw"
+    n["fqn"] = ["shop", "mart", "orders"]
+    n["relation_name"] = m["sources"]["source.shop.raw.orders"]["relation_name"]
+    n["depends_on"]["nodes"] = []
+    n["sources"] = []
+    n["compiled_code"] = "\n\nSELECT 1 AS order_id\n"
+    n["path"] = "mart\\orders.sql"
+    n["original_file_path"] = "models\\mart\\orders.sql"
+    n["compiled_path"] = n["compiled_path"].replace("valid_orders.sql", "orders.sql")
+    m["nodes"]["model.shop.orders"] = n
+
+
+def dbt_source_and_model_file(rel_dir):
+    # the compiled file of the added model, so that the file check is not what rejects
+    compiled_file(rel_dir, "mart/orders.sql").write_bytes(b"\r\n\r\nSELECT 1 AS order_id\r\n")
+
+
+def dbt_cases():
+    dbt_both("dangling-dependency",
+             "The node model.shop.stg_orders is removed although model.shop.daily_revenue "
+             "and others depend on it.", dbt_remove_stg_orders)
+    dbt_both("node-not-compiled",
+             "model.shop.valid_orders is not compiled: `compiled` false, no `compiled_code`.",
+             dbt_not_compiled)
+    dbt_both("duplicate-relation",
+             "A second model, model.shop.daily_revenue_copy, has the relation of "
+             "mart.daily_revenue (same database, schema, alias, relation_name).",
+             dbt_duplicate_relation)
+    dbt_both("dependency-cycle",
+             "model.shop.stg_orders depends on model.shop.daily_revenue, which depends on "
+             "model.shop.stg_orders.", dbt_cycle)
+    dbt_both("unknown-resource-type",
+             "model.shop.valid_orders has the unknown resource_type `future_model`.",
+             dbt_unknown_resource_type)
+    dbt_both("unknown-materialization",
+             "model.shop.valid_orders has the unknown materialization `future_table`.",
+             dbt_unknown_materialization)
+    dbt_both("unknown-schema-version",
+             "metadata.dbt_schema_version is manifest/v99 (a format that is not known).",
+             dbt_unknown_schema_version)
+    dbt_both("other-adapter",
+             "metadata.adapter_type is `snowflake` (not the adapter the fixture was compiled with).",
+             dbt_other_adapter)
+    dbt_both("source-and-model",
+             "The model model.shop.orders (with its compiled file) has the relation of the "
+             "source raw.orders.", dbt_source_and_model, dbt_source_and_model_file)
+
+    def empty_code(m):
+        m["nodes"]["model.shop.valid_orders"]["compiled_code"] = ""
+
+    dbt_both("empty-compiled-code",
+             "model.shop.valid_orders has the empty `compiled_code` (and an empty compiled file).",
+             empty_code,
+             lambda rel_dir: compiled_file(rel_dir, "mart/valid_orders.sql").write_bytes(b""))
+
+    def add_macro(package, name):
+        def change(m):
+            macro = copy.deepcopy(m["macros"]["macro.shop.generate_schema_name"])
+            macro["name"] = name
+            macro["package_name"] = package
+            macro["unique_id"] = f"macro.{package}.{name}"
+            macro["path"] = f"macros\\{name}.sql"
+            macro["original_file_path"] = f"macros\\{name}.sql"
+            macro["macro_sql"] = "{% macro " + name + "() %}{% endmacro %}"
+            m["macros"][macro["unique_id"]] = macro
+        return change
+
+    dbt_both("macro-override-merge",
+             "The project has the macro `bigquery__get_merge_sql` (macro.shop.bigquery__get_merge_sql): "
+             "it replaces the built-in macro that writes the MERGE statement.",
+             add_macro("shop", "bigquery__get_merge_sql"))
+    dbt_both("is-incremental-override",
+             "The project has the macro `is_incremental` (macro.shop.is_incremental): it replaces "
+             "the built-in macro that chooses the branch.", add_macro("shop", "is_incremental"))
+    dbt_both("package-macro-star",
+             "The invented package `shop_utils` has the macro `default__star` "
+             "(macro.shop_utils.default__star): no built-in macro of dbt or dbt-bigquery is named "
+             "`star`, so nothing built-in is replaced.", add_macro("shop_utils", "default__star"))
+
+    def run_args(key, value):
+        def files(rel_dir):
+            path = OUT / rel_dir / "run_results.json"
+            results = json.loads(path.read_text(encoding="utf-8"))
+            results["args"][key] = value
+            path.write_bytes(json.dumps(results, ensure_ascii=False).encode("utf-8"))
+        return files
+
+    dbt_both("args-defer", "run_results.json says the compile was made with `args.defer: true`.",
+             lambda m: None, run_args("defer", True))
+    dbt_both("args-select",
+             "run_results.json says the compile was made with `args.select: [valid_orders]`.",
+             lambda m: None, run_args("select", ["valid_orders"]))
+
+    # A key that occurs twice in the JSON text of `nodes` (two different bodies).
+    m = dbt_load("creation")
+    second = copy.deepcopy(m["nodes"]["model.shop.valid_orders"])
+    second["compiled_code"] = "\n\nSELECT 1 AS order_id\n"
+    m["nodes"]["@@DUPLICATE@@"] = second
+    text = json.dumps(m, ensure_ascii=False)
+    assert text.count('"@@DUPLICATE@@"') == 1
+    text = text.replace('"@@DUPLICATE@@"', '"model.shop.valid_orders"')
+    dbt_creation_only("duplicate-json-key",
+                      "In the creation manifest the key model.shop.valid_orders occurs twice in "
+                      "the JSON object `nodes`, with different compiled SQL.",
+                      text.encode("utf-8"))
+
+    raw = (REAL / "dbt" / "creation" / "manifest.json").read_bytes()
+    dbt_creation_only("truncated",
+                      "The first three fifths of the bytes of the creation manifest: not valid JSON.",
+                      raw[: len(raw) * 3 // 5])
+
+    def file_disagrees(rel_dir):
+        sql = compiled_file(rel_dir, "mart/valid_orders.sql")
+        data = sql.read_bytes()
+        assert b"0 < amount_cents" in data
+        sql.write_bytes(data.replace(b"0 < amount_cents", b"0 <= amount_cents"))
+
+    dbt_creation_only("compiled-file-disagrees",
+                      "In the creation artifact compiled/shop/models/mart/valid_orders.sql says "
+                      "`0 <= amount_cents`; compiled_code in the unchanged manifest says "
+                      "`0 < amount_cents`.", files=file_disagrees)
+    dbt_creation_only("compiled-file-missing",
+                      "In the creation artifact compiled/shop/models/mart/valid_orders.sql is "
+                      "missing; the unchanged manifest names it in compiled_path.",
+                      files=lambda rel_dir: compiled_file(rel_dir, "mart/valid_orders.sql").unlink())
+
+    # Pairs (creation artifact + incremental artifact).
+    def pair(name, description, change_incremental, change_files=None):
+        rel = f"dbt/{name}"
+        dbt_complete("creation", f"{rel}/creation")
+        inc = dbt_load("incremental")
+        change_incremental(inc)
+        dbt_complete("incremental", f"{rel}/incremental", dbt_bytes(inc))
+        if change_files:
+            change_files(rel)
+        entry(rel + "/", "real/dbt/creation/ (unchanged) and real/dbt/incremental/", description)
+
+    def inc_branch_missing(m):
+        n = m["nodes"]["model.shop.orders_current"]
+        n["compiled"] = False
+        del n["compiled_code"]
+        n["compiled_path"] = None
+
+    def inc_same_as_creation(m):
+        creation = dbt_load("creation")
+        n = m["nodes"]["model.shop.order_events_log"]
+        n["compiled_code"] = creation["nodes"]["model.shop.order_events_log"]["compiled_code"]
+
+    def inc_same_as_creation_file(rel):
+        # the compiled file follows the manifest, so that the file check is not what rejects
+        shutil.copyfile(compiled_file(f"{rel}/creation", "staging/order_events_log.sql"),
+                        compiled_file(f"{rel}/incremental", "staging/order_events_log.sql"))
+
+    def other_project_state_file(rel):
+        f = compiled_file(f"{rel}/incremental", "mart/valid_orders.sql")
+        data = f.read_bytes()
+        assert b"0 < amount_cents" in data
+        f.write_bytes(data.replace(b"0 < amount_cents", b"100 < amount_cents"))
+
+    def other_project_state(m):
+        n = m["nodes"]["model.shop.valid_orders"]
+        n["raw_code"] = n["raw_code"].replace("0 < amount_cents", "100 < amount_cents")
+        n["compiled_code"] = n["compiled_code"].replace("0 < amount_cents", "100 < amount_cents")
+        n["checksum"]["checksum"] = "0" * 64
+
+    def other_macro_state(m):
+        macro = m["macros"]["macro.shop.generate_schema_name"]
+        macro["macro_sql"] = macro["macro_sql"].replace("custom_schema_name | trim",
+                                                        "custom_schema_name | trim | lower")
+
+    def other_project(m):
+        m["metadata"]["project_name"] = "shop_copy"
+        m["metadata"]["project_id"] = "0" * 32
+
+    def other_dbt_version(m):
+        m["metadata"]["dbt_version"] = "1.11.0"
+
+    pair("pair-incremental-branch-missing",
+         "In the incremental artifact the incremental model model.shop.orders_current is not "
+         "compiled (no compiled_code): its incremental query is missing.", inc_branch_missing)
+    pair("pair-incremental-branch-not-rendered",
+         "In the incremental artifact model.shop.order_events_log has the SQL of the creation "
+         "branch (also in compiled/): both artifacts show the same branch.",
+         inc_same_as_creation, inc_same_as_creation_file)
+    pair("pair-different-project-state",
+         "The two artifacts come from different project states: in the incremental artifact "
+         "model.shop.valid_orders has another raw_code, compiled_code (also in compiled/) "
+         "and checksum.", other_project_state, other_project_state_file)
+    pair("pair-different-macro",
+         "The two artifacts come from different project states: in the incremental artifact "
+         "the macro macro.shop.generate_schema_name has another macro_sql.", other_macro_state)
+    pair("pair-different-project",
+         "The two artifacts belong to different projects: metadata.project_name and project_id "
+         "differ.", other_project)
+    pair("pair-different-dbt-version",
+         "The two artifacts were written by different dbt versions (metadata.dbt_version).",
+         other_dbt_version)
+
+
+# ---------------------------------------------------------------- main
+
+def main():
+    global OUT
+    if len(sys.argv) > 2:
+        print("usage: make_altered.py [<output directory>]", file=sys.stderr)
+        return 2
+    if len(sys.argv) == 2:
+        OUT = Path(sys.argv[1]).resolve()
+        if OUT.exists() and (not OUT.is_dir() or any(OUT.iterdir())):
+            print("the output directory named exists and is not empty", file=sys.stderr)
+            return 2
+    elif OUT.exists():
+        shutil.rmtree(OUT)
+    OUT.mkdir(parents=True, exist_ok=True)
+    dataform_cases()
+    dbt_cases()
+    assert [rel for rel, _, _ in INDEX] == list(EXPECTED), "EXPECTED lists the cases in order"
+    if OUT != DEFAULT_OUT:
+        print(f"wrote {len(INDEX)} altered artifacts to the directory named")
+        return 0
+    lines = [
+        "# Altered artifacts (negative cases)",
+        "",
+        "Written by `python testdata/shop/tools/make_altered.py`, which derives the files below",
+        "`altered/` from the real artifacts in `real/` (of dbt: `real/dbt/creation` and",
+        "`real/dbt/incremental`). The files themselves are not committed (about 40 MB; the",
+        "script is deterministic); this list is. **None of these files is the output of",
+        "Dataform or dbt.** Each one differs from a real artifact in exactly the way its",
+        "description says. Do not edit by hand; change the script and run it again.",
+        "",
+        "A Dataform case is one file, given as `--compiled`. Every dbt case is a directory with",
+        "a complete pair `creation/` and `incremental/` (each `manifest.json`,",
+        "`run_results.json`, `compiled/`), given as `--compiled` and `--compiled-incremental`.",
+        "",
+        "*Outcome* is the outcome and exit code of `flowtract read --framework ... --dialect",
+        "googlesql --engine bigquery` for the case, with `--target` where one is named. It is",
+        "what the reader of the formal specification answers (`scripts/check_read.py` compares",
+        "every run with this list), not a decision made here. *Earlier proposal* is filled where",
+        "the author of the case had expected another class before the reader existed.",
+        "",
+        "A node outside the supported range does not change the outcome of a reading without",
+        "`--target` (the reading is delivered and the node is listed as unsupported); it makes",
+        "the outcome *unsupported* when the node is in the closure of the target. The cases",
+        "with a target below are of this kind: without `--target` their outcome is delivered (0).",
+        "",
+        "None of the cases is a wrong use of the command line (exit code 2): that class concerns",
+        "the options (for example `--compiled-incremental` with Dataform), not an artifact.",
+        "",
+        "| Artifact (below `altered/`) | Derived from | What was changed | Target | Outcome | Earlier proposal |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for rel, source, description in INDEX:
+        outcome, target, earlier = EXPECTED[rel]
+        target = f"`{target}`" if target else ""
+        lines.append(f"| `{rel}` | `{source}` | {description} | {target} | {outcome} | {earlier} |")
+    lines += [
+        "",
+        "`dbt/package-macro-star/` is delivered: a macro of another package is refused only when",
+        "its name (without a leading `default__` / `bigquery__`) is the name of a built-in macro",
+        "or starts with `materialization_`; `star` is neither.",
+        "",
+        "`dbt/pair-incremental-branch-not-rendered/` is delivered: a model whose incremental",
+        "SQL equals its creation SQL is a legitimate model, so nothing in the two artifacts",
+        "tells that the second one was not compiled in the incremental state. Which directory",
+        "holds which branch is the caller's statement (a trust boundary the report names). With",
+        "a target whose closure has such a model, the report lists it in `target.sameBranches`.",
+        "",
+        "## Real artifacts, read in other ways than the real pair",
+        "",
+        "Unmodified CLI output, committed in `real/` (see `real/PROVENANCE.md`). The first three",
+        "are artifacts a reader has to reject. The creation set of dbt alone is readable: each",
+        "incremental model is then a node outside the supported range, which matters only for",
+        "a target whose closure has one.",
+        "",
+        "| Artifact (below `real/`) | What it is | Read as | Target | Outcome | Earlier proposal |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for artifact, what, read_as, target, outcome, earlier in REAL_CASES:
+        target = f"`{target}`" if target else ""
+        lines.append(f"| `{artifact}` | {what} | {read_as} | {target} | {outcome} | {earlier} |")
+    lines.append("")
+    (SHOP / "artifacts" / "ALTERED-CASES.md").write_bytes("\n".join(lines).encode("utf-8"))
+    print(f"wrote {len(INDEX)} altered artifacts to {OUT.relative_to(SHOP.parent.parent)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

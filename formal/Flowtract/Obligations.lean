@@ -27,6 +27,17 @@ Run directly, without an obligation:
   `Assist.draftProblems`; the normalization of an extraction (`Adapter.normalize`); the
   resolution of a target name (`Cli.resolveTarget`) and the check of the named
   combination (`Cli.combinationOutcome`), which work on data the Lean side already holds;
+* the reading of compiled artifacts (the operation `read`, executable `flowtract-read`) —
+  `Adapter.readAnswer` with everything it uses: `Cli.parse`, the reading rules
+  `Adapter.Dataform.read` and `Adapter.Dbt.read` (classification of keys
+  `Adapter.classify`, the mapping of the declared update `Adapter.dataformUpdate` /
+  `Adapter.dbtUpdate`, the checks of the dbt artifacts `Adapter.Dbt.malformed`),
+  `Adapter.problems`, `Adapter.dependencyOrder`, `Adapter.resolveTarget`,
+  `Adapter.targetClosure`, `Cli.exitCode`, and the canonical text of a node's definition
+  `Adapter.Definition.canonical`. The shell hands over the content of the files and
+  prints the answer; it selects no field and decides nothing, so there is no obligation
+  of agreement for it. What the shell and the executable do around the definitions is a
+  trust boundary (`TrustBoundary`);
 * the display model of the requirement catalog — `Catalog.ofTm`, `Catalog.statementView`,
   `Catalog.catalog`, `Catalog.diff`, `Reach.reach`, `Review.canonicalOf`,
   `Catalog.display`, `Table.agrees`;

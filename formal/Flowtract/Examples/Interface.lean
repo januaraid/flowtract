@@ -1,5 +1,5 @@
 import Flowtract.Assist
-import Flowtract.Adapter
+import Flowtract.Adapter.Read
 import Flowtract.Effects
 
 /-!
@@ -78,38 +78,112 @@ theorem defects_rejected :
       some (.invalidValue .memoryLimit "unlimited") := by decide
 
 open Adapter in
-/-- A consistent extraction becomes the common graph. -/
+/-- A consistent extraction becomes the common graph. The references in the SQL are not
+part of an extraction: they are found by the analysis of the SQL, given here as a
+function that finds none. -/
 theorem extraction_accepted :
-    (normalize (·.createSql) ⟨.dbt, ("dbt", "1.0"),
-      ⟨[{ name := "stg", kind := .view, aliases := [], declaredDeps := ["raw"], sqlRefs := ["raw"],
+    (normalize (fun _ => []) (fun d => d.createSql.getD "") ⟨.dbt, ("dbt", "1.0"),
+      ⟨[{ name := "stg", kind := .view, aliases := [], declaredDeps := ["raw"],
           compiledSql := some "select * from raw" },
-        { name := "mart", kind := .table, aliases := [], declaredDeps := ["stg"], sqlRefs := ["stg"],
+        { name := "mart", kind := .table, aliases := [], declaredDeps := ["stg"],
           compiledSql := some "select * from stg" }], ["raw"]⟩⟩).toOption.map
       (fun g => g.nodes.map (·.name)) = some ["stg", "mart"] := by decide
 
 open Adapter in
-/-- The declaration of an incremental node as an adapter extracts it. -/
-def rawIncremental (query : Option String) (fullRefresh : Option Bool) : Extraction :=
+/-- The declaration of an incremental node as a reading rule extracts it: the strategy
+and the key as written, the update they mean, and that the table may be rebuilt. -/
+def rawIncremental (kind : Dependency.NodeKind) (query : Option String) : Extraction :=
   ⟨.dbt, ("dbt", "1.0"),
-    ⟨[{ name := "mart", kind := .incremental, aliases := [], declaredDeps := ["raw"],
-        sqlRefs := ["raw"], compiledSql := some "select * from raw",
-        incrementalRefs := query.map fun _ => ["raw", "mart"],
-        incremental := some ⟨query, some "merge", ["id"], fullRefresh⟩ }], ["raw"]⟩⟩
+    ⟨[{ name := "mart", kind := kind, aliases := [], declaredDeps := ["raw"],
+        compiledSql := some "select * from raw",
+        incremental := some ⟨query, some "merge", .columns ["id"], .mergeByKey ["id"], .allowed⟩ }],
+      ["raw"]⟩⟩
 
 open Adapter in
 /-- **An incremental node is accepted only with its whole declaration.** With both
-compiled queries and the full-refresh setting the extraction becomes the graph. Without
-the compiled incremental query (what the compiled SQL of dbt alone gives), or without the
-full-refresh setting, it is rejected with that reason; nothing is filled in. -/
+compiled queries the extraction becomes the graph. Without the compiled incremental query
+(what one compile result of dbt alone gives) it is rejected with that reason; nothing is
+filled in. A declaration of an update on a node that is not incremental is rejected too. -/
 theorem incremental_declaration_required :
     let reason := fun (x : Extraction) =>
-      match normalize (·.createSql) x with
+      match normalize (fun _ => []) (fun d => d.createSql.getD "") x with
       | .ok _ => none
       | .error e => some e
-    reason (rawIncremental (some "select * from raw where id > (select max(id) from mart)")
-      (some false)) = none ∧
-    reason (rawIncremental none (some false)) = some (.missingIncrementalQuery "mart") ∧
-    reason (rawIncremental (some "select * from raw") none) = some (.missingFullRefresh "mart") := by
+    reason (rawIncremental .incremental
+      (some "select * from raw where id > (select max(id) from mart)")) = none ∧
+    reason (rawIncremental .incremental none) = some (.missingIncrementalQuery "mart") ∧
+    reason (rawIncremental .table (some "select * from raw")) =
+      some (.incrementalOnOtherKind "mart") := by
+  decide
+
+open Adapter in
+/-- **A dependency cycle is rejected when the artifact is read**: two nodes that depend on
+each other cannot be ordered, and the reason names them. -/
+theorem cycle_rejected :
+    (match normalize (fun _ => []) (fun d => d.createSql.getD "") ⟨.dataform, ("dataform", "3.2.1"),
+      ⟨[{ name := "a", kind := .table, aliases := [], declaredDeps := ["b"],
+          compiledSql := some "select * from b" },
+        { name := "b", kind := .table, aliases := [], declaredDeps := ["a"],
+          compiledSql := some "select * from a" }], []⟩⟩ with
+      | .ok _ => none
+      | .error e => some e) = some (.noDependencyOrder ["a", "b"]) := by decide
+
+open Adapter in
+/-- **The mapping from a declared update to an update of the model.** Dataform: a unique
+key means update-and-insert by that key, no key means append, also when the strategy
+`MERGE` is written; another strategy has no formal meaning. dbt (BigQuery): a key written
+as a list of column names means update-and-insert by key; a key written as a string, and
+any strategy other than `merge`, have no formal meaning. -/
+theorem update_mapping :
+    dataformUpdate none (.columns ["order_id"]) = .mergeByKey ["order_id"] ∧
+    dataformUpdate (some "MERGE") .absent = .append ∧
+    dataformUpdate (some "INSERT_OVERWRITE") .absent = .other "INSERT_OVERWRITE" ∧
+    dbtUpdate none (.columns ["order_id"]) = .mergeByKey ["order_id"] ∧
+    dbtUpdate none .absent = .append ∧
+    dbtUpdate (some "insert_overwrite") (.columns ["order_id"]) = .other "insert_overwrite" ∧
+    (∃ reason, dbtUpdate (some "merge") (.text "order_id") = .other reason) := by
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, _, rfl⟩
+
+open Adapter in
+/-- **An unknown key is reported, a feature at its default is not.** A Dataform table with
+`preOps` and with a key the rules do not know: both are reported; `disabled: false` is not. -/
+theorem unknown_key_reported :
+    (Dataform.tableNode (.obj
+      [ ("type", .str "table"), ("enumType", .str "TABLE"),
+        ("target", .obj [("database", .str "p"), ("schema", .str "mart"), ("name", .str "t")]),
+        ("query", .str "select 1"), ("disabled", .bool false),
+        ("preOps", .arr [.str "DECLARE x INT64"]), ("newSetting", .bool true) ])).declaredUnsupported =
+      [("preOps", "[\"DECLARE x INT64\"]"), ("unknown key: newSetting", "true")] := by
+  decide
+
+open Adapter in
+/-- What the shell hands over for `read` on a small Dataform compile result: one source,
+one table that reads it. -/
+def readInput (framework : String) (extra : List (String × Json)) : ReadInput :=
+  { operation := "read"
+    options := [("framework", framework), ("dialect", "googlesql"), ("engine", "bigquery"),
+      ("compiled", "compile.json"), ("target", "p.mart.t")]
+    artifacts := [⟨"compiled", "file", "",
+      [⟨"", "", 0, some (.obj
+        [ ("dataformCoreVersion", .str "3.2.1"),
+          ("projectConfig", .obj [("warehouse", .str "bigquery")]),
+          ("declarations", .arr [.obj [("target",
+            .obj [("database", .str "p"), ("schema", .str "raw"), ("name", .str "s")])]]),
+          ("tables", .arr [.obj ([ ("type", .str "table"), ("enumType", .str "TABLE"),
+            ("target", .obj [("database", .str "p"), ("schema", .str "mart"), ("name", .str "t")]),
+            ("dependencyTargets", .arr [.obj
+              [("database", .str "p"), ("schema", .str "raw"), ("name", .str "s")]]),
+            ("query", .str "select * from `p.raw.s`") ] ++ extra)]) ]), ""⟩], []⟩] }
+
+open Adapter in
+/-- **The operation `read` on a small artifact.** Read as it is, the answer is delivered
+(exit code 0). Named as a dbt artifact it is unusable input (3). With statements run
+before the query in the table that is the target it is unsupported (4). -/
+theorem read_outcomes :
+    exitCode (readAnswer (readInput "dataform" [])).outcome = 0 ∧
+    exitCode (readAnswer (readInput "dbt" [])).outcome = 3 ∧
+    exitCode (readAnswer (readInput "dataform" [("preOps", .arr [.str "DECLARE x INT64"])])).outcome
+      = 4 := by
   decide
 
 open Effects in

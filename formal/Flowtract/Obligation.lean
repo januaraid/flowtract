@@ -185,6 +185,29 @@ theorem AssumptionDef.otherInputs_any_prestate (d : AssumptionDef) (target : Str
   have : n ≠ target := fun he => hn (he ▸ hd)
   simp [withPre, this]
 
+/-- **「更新前の状態」の前提が、テーブルのどの状態で成り立つかは、宣言からは決まらない。**
+同じ宣言（対象テーブルを内容を読むテーブルに宣言し、存在しないとは宣言していない）を持つ二つの
+前提で、一方は対象テーブルが無い入力でだけ成り立ち、もう一方は対象テーブルがある入力でだけ
+成り立つものがある。したがって、「更新前の状態」の前提に依る証明が、テーブルがまだ無い状態からの
+実行に及ぶか、テーブルが既にある実行のどれに及ぶかを、宣言だけから述べることはできない。条件の
+中身を読まない報告は、これを「確定していない」とする。
+
+変数:
+* `target` — 対象テーブルの名前。例: `sales_daily`
+* `d₁` — 対象テーブルが無い入力でだけ成り立つ「更新前の状態」の前提。例: 条件が「`sales_daily` は存在しない」
+* `d₂` — 対象テーブルがある入力でだけ成り立つ「更新前の状態」の前提。例: 条件が「`sales_daily` は存在する」
+* `db` — 入力データベース。例: `sales_daily` に 2 行ある入力 -/
+theorem AssumptionDef.preState_scope_undetermined (target : String) :
+    ∃ d₁ d₂ : AssumptionDef, d₁.about target = .preState ∧ d₂.about target = .preState ∧
+      d₁.tables = d₂.tables ∧ d₁.absent = d₂.absent ∧
+      (∀ db, d₁.holds db ↔ db target = none) ∧ (∀ db, d₂.holds db ↔ db target ≠ none) := by
+  refine ⟨⟨[target], [], fun db => db target = none⟩, ⟨[target], [], fun db => db target ≠ none⟩,
+    ?_, ?_, rfl, rfl, fun db => ?_, fun db => ?_⟩
+  · simp [AssumptionDef.about]
+  · simp [AssumptionDef.about]
+  · simp [AssumptionDef.holds, restrictTo]
+  · simp [AssumptionDef.holds, restrictTo]
+
 /-- 意味: 明示された要件ライブラリ。要件の文と前提の定義を、識別子から引く表の組。
 
 例: 識別子 d1 から「売上金額は負にならない」という要件の文の定義を引く表。 -/
@@ -201,7 +224,7 @@ structure Elab where
   /-- 意味: SQL の意味を決める環境。関数の登録簿と実行文脈を持ち、関数呼出しの意味を定める。 -/
   env : Env
   consistent : env.reg.Consistent
-  /-- 意味: ノードのコンパイル済みの定義の識別子から、その定義（作成のクエリと、増分更新のノードなら増分クエリ・更新方式・全件更新の指定）への、信頼される対応。解決できない識別子には結果が無い。 -/
+  /-- 意味: ノードのコンパイル済みの定義の識別子から、その定義（作成のクエリと、増分更新のノードなら増分クエリ・更新方式・全件更新を許すかどうかの宣言）への、信頼される対応。解決できない識別子には結果が無い。 -/
   resolve : Digest → Option (NodeProgram Query)
   /-- 意味: 明示された要件ライブラリ。要件の文と前提の定義を識別子から引く。 -/
   lib : ReqLib
@@ -217,7 +240,7 @@ def asDenote (E : Elab) (as : AssumptionSet) (db : Database) : Prop :=
 例: 「金額はすべて正」と「金額はすべて負」を、空でないテーブルについて同時に前提にすると成り立たない。 -/
 def satDenote (E : Elab) (as : AssumptionSet) : Prop := ∃ db, asDenote E as db
 
-/-- 意味: 実装の版 v が対象テーブル target について表す意味（入力データベースと、対象テーブルについての実行結果の関係）。依存閉包の全ノードの定義を解決し、ノードごとの意味（全件置換、または更新前の状態への宣言された更新方式の適用）を合成して得る。入力データベースは更新前の状態を含み、結果は対象テーブルの更新後の最終状態である。解決できなければ結果は無い。
+/-- 意味: 実装の版 v が対象テーブル target について表す意味（入力データベースと、対象テーブルについての実行結果の関係）。依存閉包の全ノードの定義を解決し、ノードごとの意味（全件置換、または増分更新のノードについてコードが許す実行のすべて: 初回の作成、増分実行、許されていれば全件更新）を合成して得る。上流の増分更新のノードについても同じである。入力データベースは更新前の状態を含み、結果は対象テーブルの更新後の最終状態である。ある実行が全件更新かどうかは入力に無い。解決できなければ結果は無い。
 
 例: 閉包が `stg_orders` と `sales_daily` の 2 ノードなら、2 つのノードを依存の順に実行したときの `sales_daily` の結果。 -/
 def versionSem (E : Elab) (v : VersionIdentity) (target : String) :
@@ -315,5 +338,91 @@ theorem denote_weaken (E : Elab) (g : Goal) (b : AssumptionSet) (h : ∀ x ∈ g
     rw [hk] at hg
     obtain ⟨rd, sem, h1, h2, h3, hts⟩ := hg
     exact ⟨rd, sem, h1, h2, h3, fun i ha => hts i (asDenote_mono h ha)⟩
+
+/-! ## Repeated runs: an initial-state goal and a preservation goal together
+
+One proof goal speaks about one run. The theorem below says when two goals of the same
+implementation version and target — one about the runs from the absent table, one about
+the runs on an existing table that satisfies a property `Q` — give `Q` after every run of
+a sequence (`Pipeline.Runs`). It also says exactly what else is needed, and none of that
+is checked by a verification:
+
+* how the assumptions of the two goals relate to `Q` and to the assumptions `others` that
+  are required of every run (`hinitial`, `hpreserve`);
+* that the statements of the two goals give `Q` (`hpostI`, `hpostP`);
+* that `others` holds at every run — a hypothesis inside `Runs`, to be confirmed outside.
+
+A verification establishes the two goals (and reports the assumptions they use); whether
+the four relations hold is a matter of the Lean definitions of the assumptions and
+statements, to be proved or judged by the author and the reviewer. The report therefore
+never says that a property holds after every run. -/
+
+/-- **初期状態についての証明目標と、保存についての証明目標の両方が成り立てば、テーブルが無い
+状態から始まるどの成功した実行の列の後でも、対象テーブルは性質 `Q` を満たす。** 同じ実装の版と
+同じ対象テーブルについての、事後条件の証明目標 `gI`（初期状態）と `gP`（保存）が成り立つとする。
+加えて、次の関係が成り立つとする。
+
+* (`hinitial`) 対象テーブルが無く、毎回の実行に求める前提 `others` を満たす入力は、`gI` の前提を
+  すべて満たす（`gI` は、テーブルが無いことと `others` のほかには何も仮定していない）。
+* (`hpreserve`) 対象テーブルがあってその内容が `Q` を満たし、`others` を満たす入力は、`gP` の
+  前提をすべて満たす（`gP` は、更新前のテーブルが `Q` を満たすことと `others` のほかには何も仮定
+  していない）。
+* (`hpostI`、`hpostP`) `gI` と `gP` の要件の条件は、それぞれの前提を満たす入力のもとで、結果の
+  テーブルが `Q` を満たすことを含む。
+
+このとき、実装の版の意味が得られ、テーブルが無い状態から始まり、各回の更新前の状態が直前の
+実行の結果で、各回の入力が `others` を満たす、成功した実行の列（`Pipeline.Runs`）の後にテーブルが
+あれば、それは `Q` を満たす。各回の実行は、コードが許す実行のどれでもよい（初回の作成、増分
+実行、許されていれば全件更新）: 証明目標がそのすべてについて述べているからである。対象テーブル
+以外の入力（ソースのテーブル、上流のノードのテーブルの更新前の状態）は、回ごとに違ってよい。
+
+仮定に置いた四つの関係は、検証では確かめない: 前提と要件の文の Lean の定義についての事柄で
+あり、書く人が証明するか、レビューで判断する。各回の入力が `others` を満たすことも、仮定で
+あって証明されない（外部で確かめる）。述べているのは形式モデルの上の成功した実行の列について
+であり、実在のテーブルの実行の履歴についてではない。失敗した実行の後のテーブルの状態を形式
+モデルは与えないので、実在のテーブルに当てはまるのは、各回の更新前の状態が直前の成功した実行の
+結果であるときに限る。
+
+変数:
+* `E` — 信頼される翻訳。例: 要件の文と前提の識別子を条件に対応づける翻訳
+* `gI` — 初期状態についての証明目標。例: 前提「`sales_daily` は存在しない」と A1 のもとで「注文 ID は重複しない」
+* `gP` — 保存についての証明目標。例: 前提「更新前の `sales_daily` の注文 ID は重複しない」と A1 のもとで「注文 ID は重複しない」
+* `others` — 毎回の実行に求める前提の集合。例: `raw.orders` についての前提 A1
+* `Q` — 対象テーブルの性質。例: 注文 ID が重複しない
+* `db` — 入力のデータベース。例: `raw.orders` に 3 行、`sales_daily` が無い入力
+* `pre` — 対象テーブルの更新前の内容。例: 注文 2 行
+* `rd` — 証明目標の文の定義。例: `sales_daily` の「注文 ID は重複しない」の定義
+* `t` — 実行後の対象テーブルの内容。例: 注文 3 行
+* `sem` — 実装の版の、対象テーブルについての意味。例: 依存閉包の定義が定める入力と結果の関係
+* `dbs` — 各回の実行の入力の列。例: 1 日目と 2 日目の入力
+* `s'` — 最後の実行の後の状態。例: 2 日目の実行の後の `sales_daily`
+* `t#2` — 最後の実行の後のテーブルの内容。例: 注文 5 行 -/
+theorem goals_invariant_after_runs (E : Elab) (gI gP : Goal) (others : AssumptionSet)
+    (Q : Table → Prop) (hkI : gI.kind = .post) (hkP : gP.kind = .post)
+    (htarget : gP.target = gI.target) (himpl : gP.impl = gI.impl)
+    (hI : gI.denote E) (hP : gP.denote E)
+    (hinitial : ∀ db, db gI.target = none → asDenote E others db →
+      asDenote E gI.assumptions db)
+    (hpreserve : ∀ db pre, db gI.target = some pre → Q pre → asDenote E others db →
+      asDenote E gP.assumptions db)
+    (hpostI : ∀ rd, E.lib.req gI.statement = some rd →
+      ∀ db t, asDenote E gI.assumptions db → rd.post db t → Q t)
+    (hpostP : ∀ rd, E.lib.req gP.statement = some rd →
+      ∀ db t, asDenote E gP.assumptions db → rd.post db t → Q t) :
+    ∃ sem, versionSem E gI.impl gI.target = some sem ∧
+      ∀ dbs s', Runs sem gI.target (asDenote E others) none dbs s' → ∀ t, s' = some t → Q t := by
+  unfold Goal.denote at hI hP
+  rw [hkI] at hI
+  rw [hkP, htarget, himpl] at hP
+  obtain ⟨rdI, sem, hrI, _, hsem, hpcI⟩ := hI
+  obtain ⟨rdP, sem', hrP, _, hsem', hpcP⟩ := hP
+  rw [hsem] at hsem'
+  cases hsem'
+  refine ⟨sem, hsem, invariant_after_runs sem gI.target (asDenote E others) Q ?_ ?_⟩
+  · rintro db t ⟨ha, hn⟩ hrun
+    exact hpostI rdI hrI db t (hinitial db hn ha) (hpcI db t (hinitial db hn ha) hrun)
+  · rintro db t ⟨ha, pre, hn, hq⟩ hrun
+    exact hpostP rdP hrP db t (hpreserve db pre hn hq ha)
+      (hpcP db t (hpreserve db pre hn hq ha) hrun)
 
 end Flowtract

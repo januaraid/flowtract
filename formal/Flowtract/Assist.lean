@@ -432,12 +432,13 @@ theorem accepted_proof_counts (c : Checkers) (r : Request) (ev : ProofEvidence)
 /-- **An accepted proof makes its proposition "proved" in the verification report**, once
 it is among the evidence of the request, unless the request also carries a validated
 counterexample or a contradiction of assumptions for that proposition, or a valid
-contradiction of the same assumption set anywhere in its evidence. Then the report
-names the reason: "conflicting evidence" for a technical anomaly (a validated
-counterexample, or evidence of the proposition that takes part in a valid witness and a
-valid contradiction of the same assumption set, wherever in the request the other side is),
-"contradictory assumptions" for a contradiction of assumptions without a valid witness for
-the same set. A product that `check` accepts is never one the verification silently does
+contradiction of its stated assumption set or of a subset of it anywhere in its evidence.
+Then the report names the reason: "conflicting evidence" for a technical anomaly (a
+validated counterexample, or evidence of the proposition that takes part in a valid
+witness of an assumption set and a valid contradiction of a set contained in it — the same
+set or a strict subset —, wherever in the request the other side is), "contradictory
+assumptions" for a contradiction of assumptions without a valid witness for that set or a
+set containing it. A product that `check` accepts is never one the verification silently does
 not count.
 
 変数:

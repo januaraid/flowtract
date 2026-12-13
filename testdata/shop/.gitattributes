@@ -1,0 +1,4 @@
+# Fixture sources are LF on every platform so that compiled artifacts are reproducible.
+* text eol=lf
+*.json -text
+artifacts/** -text

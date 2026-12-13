@@ -1,0 +1,6 @@
+config {
+  type: "declaration",
+  schema: "raw",
+  name: "order_events",
+  description: "External input: status events of orders (fictional)."
+}

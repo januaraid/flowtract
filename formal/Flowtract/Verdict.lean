@@ -25,7 +25,8 @@ Rules of the internal classification (`Verdict`, seven values):
   stated ones: such a proof is "not proved, unstated assumption", and it never counts
   against another proof of the same proposition. (The satisfiability artifacts that come
   with a proof using an unstated assumption take part in no anomaly either: the anomaly
-  about an assumption set, `Flowtract.SatConflict`, reads only the artifacts that come with
+  about assumption sets — a witness for a set and a contradiction of a set contained in
+  it —, `Flowtract.SatConflict`, reads only the artifacts that come with
   a proof that passes the checks and uses only stated assumptions, `Observation.statedSat`,
   `Observation.usedSat`.)
 * otherwise (a satisfiability witness is missing) → unknown, while the fact that the
@@ -181,6 +182,39 @@ theorem sameAssumptions_trans {a b d : AssumptionSet} (h₁ : sameAssumptions a 
     (h₂ : sameAssumptions b d = true) : sameAssumptions a d = true :=
   (sameAssumptions_iff a d).2 fun x =>
     ((sameAssumptions_iff a b).1 h₁ x).trans ((sameAssumptions_iff b d).1 h₂ x)
+
+/-- The assumption list `a` is, as a set, contained in the assumption list `b`: every
+identity (id and digest of the definition) of `a` occurs in `b`. Order and repetition do
+not matter; equal sets are contained in each other.
+
+意味: 前提の並び `a` が、集合として、前提の並び `b` に含まれるかどうか。`a` に現れる前提の識別
+（名前と定義の識別子の組）がどれも `b` に現れれば真。並び順と重複は問わない。集合として同じ
+並びは、互いに含まれる。
+
+例: A1 だけの並びは、A2・A1 の並びに含まれる。A1・A3 の並びは、A1・A2 の並びに含まれない。 -/
+def subAssumptions (a b : AssumptionSet) : Bool := withinStated b a
+
+/-- **前提の並び `a` が集合として `b` に含まれるのは、`a` に現れる前提の識別がどれも `b` に
+現れるとき、かつそのときに限る。**
+
+変数:
+* `a` — 前提の並び。例: A1
+* `b` — もう一つの前提の並び。例: A2・A1
+* `x` — 前提一件の識別。例: 名前 A1 とその定義の識別子の組 -/
+theorem subAssumptions_iff (a b : AssumptionSet) :
+    subAssumptions a b = true ↔ ∀ x ∈ a, x ∈ b := by
+  simp [subAssumptions, withinStated, List.all_eq_true]
+
+/-- 集合として同じであるとは、互いに含まれることである。 -/
+theorem sameAssumptions_iff_sub (a b : AssumptionSet) :
+    sameAssumptions a b = true ↔ subAssumptions a b = true ∧ subAssumptions b a = true := by
+  simp only [sameAssumptions, subAssumptions, Bool.and_eq_true]
+  exact And.comm
+
+theorem subAssumptions_trans {a b d : AssumptionSet} (h₁ : subAssumptions a b = true)
+    (h₂ : subAssumptions b d = true) : subAssumptions a d = true :=
+  (subAssumptions_iff a d).2 fun x hx =>
+    (subAssumptions_iff b d).1 h₂ x ((subAssumptions_iff a b).1 h₁ x hx)
 
 /-- 意味: 検査器が確かめた事実から、証拠一件への判定を決める関数。ツールの失敗は「エラー」、
 形式的な意味のない構文は「対象外」、時間切れと探索の打ち切りは「不明」、確認できた反例は「反証」
@@ -569,14 +603,16 @@ inductive NotProvedReason where
   /-- 意味: この命題への証拠が一件も出されていない。証明を試みて失敗したのではなく、試みが無い。 -/
   | noEvidence
   /-- 意味: 検査器の答えどうしが食い違っている。同じ命題に、検査を通った証明と確認済みの反例の
-  両方がある。または、この命題の証拠に添えられた充足可能性の証人か矛盾の証明が有効と判定され、
-  同じ仮定の集合（並び順と重複を除いて同じ）について、逆の答え（矛盾の証明か証人）も、依頼の証拠の
-  どこかで（ほかの命題の証拠でもよい）有効と判定されている。どちらの場合も、数えるのは、検査と
-  監査を通り明示された仮定だけを使う証明と、それに添えられた証人・矛盾の証明だけである（仕様が
-  明示していない仮定を使う証明と、それに添えられたものは数えない）。検証の仕組みの技術的な異常で
-  あり、証明済みとも反例ありともしない。この理由が挙がる検証は、処理エラー（終了コード 5）で
-  終わる。仮定の矛盾だけが示されていて、同じ集合についての有効な証人がどこにも無い場合は、この
-  理由ではなく「仮定の矛盾」（`invalidAssumptions`）である。 -/
+  両方がある。または、この命題の証拠に添えられた充足可能性の証人が有効と判定され、その仮定の
+  集合か、その部分集合（並び順と重複を除いて、含まれる集合）についての矛盾の証明も、依頼の証拠の
+  どこかで（ほかの命題の証拠でもよい）有効と判定されている。または、この命題の証拠に添えられた
+  矛盾の証明が有効と判定され、その仮定の集合か、それを含む集合についての証人も、依頼の証拠の
+  どこかで有効と判定されている。どの場合も、数えるのは、検査と監査を通り明示された仮定だけを
+  使う証明と、それに添えられた証人・矛盾の証明だけである（仕様が明示していない仮定を使う証明と、
+  それに添えられたものは数えない）。検証の仕組みの技術的な異常であり、証明済みとも反例ありとも
+  しない。この理由が挙がる検証は、処理エラー（終了コード 5）で終わる。仮定の矛盾だけが示されて
+  いて、その集合を含む集合（同じ集合を含む）についての有効な証人がどこにも無い場合は、この理由
+  ではなく「仮定の矛盾」（`invalidAssumptions`）である。 -/
   | conflictingEvidence
   /-- 意味: 証明は検査を通ったが、仕様が明示していない仮定を使っている。条件付きの証明であり、
   無条件の証明としては示さない。使った仮定の矛盾が示されている場合も、この理由になる。 -/

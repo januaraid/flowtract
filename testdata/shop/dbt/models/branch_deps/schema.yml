@@ -1,0 +1,7 @@
+version: 2
+
+models:
+  - name: shipped_events
+    description: "A dependency that appears only in the incremental branch (mart.valid_orders)."
+  - name: order_ids_seen
+    description: "A dependency that appears only in the creation branch (staging.stg_orders)."

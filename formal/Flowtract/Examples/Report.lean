@@ -42,7 +42,12 @@ theorem established_obligations :
                         binding := ⟨[("lean", "4.36.0"), ("flowtract", "0.7")], "spec:1"⟩
                         provenanceCurrent := true
                         artifact := .proof "proof:orders-preserved" [aNN] }]
-         used := [⟨aNN, some .otherInputs⟩] }] := by decide
+         used := [⟨aNN, some .otherInputs⟩], coverage := none }] := by decide
+
+/-- The target is an ordinary table, rebuilt at every run: there is no state before the run,
+so the rows carry no coverage of pre-run states and the report has no summary per
+statement. -/
+theorem established_no_prestate_notion : established.statementCoverage = [] := by decide
 
 /-- The stated assumption is listed with the table it declares and its use: the accepted
 proof has it as a hypothesis, so it needs confirmation outside; the report says nothing

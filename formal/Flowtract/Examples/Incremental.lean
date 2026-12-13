@@ -12,12 +12,15 @@ nothing here was checked against a real artifact or a real BigQuery run.
 
 1. **The update of one table** — the queries are fixed tables, so that only the update is
    computed: a full-refresh node; the first run of an incremental node (the table does not
-   exist) and a run on a table that exists and is empty, which are different runs; a
-   requested full refresh; append; merge by key (update and insert, runtime error when
+   exist) and a run on a table that exists and is empty, which are different runs; a table
+   that exists and may be rebuilt, for which the full refresh and the incremental run are
+   both permitted outcomes; append; merge by key (update and insert, runtime error when
    several result rows match one row, NULL keys inserted and matching nothing).
 2. **Propositions about the state before and after the run**: an append keeps every
-   existing row; a merge by key keeps the key unique when it is unique in the table before
-   the run and in the result of the incremental query — for one node and for a whole
+   existing row when the project declares that the table is never rebuilt, and does not
+   when a full refresh is allowed; a merge by key keeps the key unique when it is unique in
+   the table before the run, in the result of the incremental query and — where a full
+   refresh is allowed — in the result of the creation query: for one node and for a whole
    pipeline, in the form of the contract a proof goal states.
 3. **Verification** — a world of checkers proved sound (`world_sound`) in which
    `mart.sales` is an incremental table whose incremental query reads its own table:
@@ -48,9 +51,9 @@ def order (id amount : Int) : Row := [Value.int id, Value.int amount]
 def fixed : Table → Semantics Database Table := fun t _ o => o = .success t
 
 /-- 意味: 例の増分更新のノード。作成のクエリの結果は注文 1・2、増分クエリの結果は注文 3、
-方式は「追加」。 -/
-def salesAppend (fullRefresh : Bool) : NodeProgram Table :=
-  ⟨[order 1 100, order 2 200], some ⟨[order 3 300], .append, fullRefresh⟩⟩
+方式は「追加」。`fr` は、全件更新を許すかどうかの宣言。 -/
+def salesAppend (fr : FullRefresh) : NodeProgram Table :=
+  ⟨[order 1 100, order 2 200], some ⟨[order 3 300], .append, fr⟩⟩
 
 /-- 意味: `mart.sales` がまだ存在しない入力。 -/
 def dbAbsent : Database := fun _ => none
@@ -65,20 +68,20 @@ example (rows : Table) (o : Outcome Table) :
       o = .success [order 1 100] := Iff.rfl
 
 /-- **First run: the table does not exist.** The creation query runs; the result is its
-result. -/
-theorem first_run_creates (o : Outcome Table) :
-    nodeSem fixed "mart.sales" (salesAppend false) dbAbsent o ↔
+result — whether or not the project allows a full refresh. -/
+theorem first_run_creates (fr : FullRefresh) (o : Outcome Table) :
+    nodeSem fixed "mart.sales" (salesAppend fr) dbAbsent o ↔
       o = .success [order 1 100, order 2 200] :=
-  nodeSem_creation fixed "mart.sales" _ ⟨[order 3 300], .append, false⟩ rfl dbAbsent
-    (Or.inl rfl) o
+  nodeSem_creation fixed "mart.sales" _ ⟨[order 3 300], .append, fr⟩ rfl dbAbsent rfl o
 
-/-- **The table exists and is empty: this is not the first run.** The incremental query
-runs and its result is appended to the zero existing rows. The table after the run holds
-order 3 only — not the orders 1 and 2 of the creation query. -/
+/-- **The table exists and is empty: this is not the first run.** For a table the project
+never rebuilds, the incremental query runs and its result is appended to the zero existing
+rows. The table after the run holds order 3 only — not the orders 1 and 2 of the creation
+query. -/
 theorem empty_table_is_updated (o : Outcome Table) :
-    nodeSem fixed "mart.sales" (salesAppend false) (dbWith []) o ↔
+    nodeSem fixed "mart.sales" (salesAppend .never) (dbWith []) o ↔
       ∃ t, o = .success t ∧ List.Perm [order 3 300] t := by
-  rw [nodeSem_incremental fixed "mart.sales" _ ⟨[order 3 300], .append, false⟩ rfl (dbWith [])
+  rw [nodeSem_incremental fixed "mart.sales" _ ⟨[order 3 300], .append, .never⟩ rfl (dbWith [])
     [] rfl rfl o]
   constructor
   · intro h
@@ -93,32 +96,45 @@ theorem empty_table_is_updated (o : Outcome Table) :
 
 /-- "Does not exist" and "exists and is empty" give different tables. -/
 theorem absent_differs_from_empty :
-    nodeSem fixed "mart.sales" (salesAppend false) dbAbsent
+    nodeSem fixed "mart.sales" (salesAppend .never) dbAbsent
         (.success [order 1 100, order 2 200]) ∧
-    ¬ nodeSem fixed "mart.sales" (salesAppend false) (dbWith [])
+    ¬ nodeSem fixed "mart.sales" (salesAppend .never) (dbWith [])
         (.success [order 1 100, order 2 200]) := by
-  refine ⟨(first_run_creates _).2 rfl, fun h => ?_⟩
+  refine ⟨(first_run_creates _ _).2 rfl, fun h => ?_⟩
   obtain ⟨t, ht, hp⟩ := (empty_table_is_updated _).1 h
   cases ht
   have := hp.length_eq
   simp at this
 
-/-- **A requested full refresh**: the creation query runs although the table exists; the
-existing rows do not matter. -/
-theorem full_refresh_recreates (rows : Table) (o : Outcome Table) :
-    nodeSem fixed "mart.sales" (salesAppend true) (dbWith rows) o ↔
-      o = .success [order 1 100, order 2 200] :=
-  nodeSem_creation fixed "mart.sales" _ ⟨[order 3 300], .append, true⟩ rfl (dbWith rows)
-    (Or.inr rfl) o
+/-- **A table that exists and may be rebuilt: the full refresh and the incremental run are
+both permitted outcomes, and nothing else is.** Whether a run is a full refresh is not an
+input of the model. The full refresh gives the result of the creation query (the existing
+rows do not matter); the incremental run appends the result of the incremental query to the
+existing rows. A proposition about this node has to hold for both. -/
+theorem existing_table_permits_both_runs (rows : Table) (o : Outcome Table) :
+    nodeSem fixed "mart.sales" (salesAppend .allowed) (dbWith rows) o ↔
+      o = .success [order 1 100, order 2 200] ∨
+        ∃ t, o = .success t ∧ List.Perm (rows ++ [order 3 300]) t := by
+  rw [nodeSem_existing fixed "mart.sales" _ ⟨[order 3 300], .append, .allowed⟩ rfl (dbWith rows)
+    rows rfl o]
+  refine or_congr ⟨fun h => h.2, fun h => ⟨rfl, h⟩⟩ ⟨fun h => ?_, fun h => ?_⟩
+  · cases h with
+    | applied hq hu =>
+      cases hq
+      exact hu
+    | fail hq => cases hq
+    | diverge hq => cases hq
+  · exact .applied (q := [order 3 300]) rfl h
 
 /-- **Append**: the existing rows and the result of the incremental query, as a bag. An
-existing duplicate stays a duplicate. -/
-theorem append_adds_rows :
-    nodeSem fixed "mart.sales" (salesAppend false) (dbWith [order 3 300, order 9 900])
+existing duplicate stays a duplicate. The incremental run is a permitted run whether or
+not a full refresh is allowed. -/
+theorem append_adds_rows (fr : FullRefresh) :
+    nodeSem fixed "mart.sales" (salesAppend fr) (dbWith [order 3 300, order 9 900])
       (.success [order 3 300, order 9 900, order 3 300]) :=
-  (nodeSem_incremental fixed "mart.sales" _ ⟨[order 3 300], .append, false⟩ rfl _
-    [order 3 300, order 9 900] rfl rfl _).2 (.applied (q := [order 3 300]) rfl
-      ⟨_, rfl, List.Perm.refl _⟩)
+  (nodeSem_existing fixed "mart.sales" _ ⟨[order 3 300], .append, fr⟩ rfl _
+    [order 3 300, order 9 900] rfl _).2 (Or.inr (.applied (q := [order 3 300]) rfl
+      ⟨_, rfl, List.Perm.refl _⟩))
 
 /-- **Merge by key, update and insert**: with column 0 as the key, the existing order 2 is
 replaced by the new row for order 2, order 3 is inserted, order 1 is kept. -/
@@ -157,25 +173,27 @@ theorem merge_null_key_inserted :
 
 /-! ## 2. A proposition about the state before the run and the state after it -/
 
-/-- **An append keeps every existing row.** A requirement can speak about the state of the
-table before the run (it is part of the input) and about the state after the run (the
-result), in the ordinary form of a postcondition. For any incremental node with the
-append method and without a requested full refresh, whatever its queries are: every row
-the table held before the run is in the table after a successful run.
+/-- **An append keeps every existing row — for a table the project never rebuilds.** A
+requirement can speak about the state of the table before the run (it is part of the input)
+and about the state after the run (the result), in the ordinary form of a postcondition.
+For any incremental node with the append method that the project declares never to be
+rebuilt, whatever its queries are: every row the table held before the run is in the table
+after a successful run. Where a full refresh is allowed the proposition is false
+(`full_refresh_drops_existing_rows`).
 
 変数:
 * `α` — クエリの型。例: SQL のクエリ
 * `sem` — クエリの意味。例: GoogleSQL のクエリの意味
 * `n` — ノードの名前。例: `mart.sales`
 * `P` — ノードの定義。例: 方式が「追加」の増分更新のノード
-* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」、全件更新の指定なし
+* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」、作り直さない
 * `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に 2 行ある入力
 * `t` — 実行後のテーブル。例: 3 行
 * `pre` — 更新前のテーブルの行。例: その 2 行
 * `r` — 更新前の任意の行。例: 注文 1 の行 -/
 theorem append_preserves_existing_rows {α : Type} (sem : α → Semantics Database Table)
     (n : String) (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc)
-    (hm : inc.method = .append) (hf : inc.fullRefresh = false) :
+    (hm : inc.method = .append) (hf : inc.fullRefresh = .never) :
     PartialCorrect (nodeSem sem n P)
       ⟨fun db => ∃ pre, db n = some pre,
        fun db t => ∀ pre, db n = some pre → ∀ r ∈ pre, r ∈ t, false⟩ := by
@@ -188,54 +206,78 @@ theorem append_preserves_existing_rows {α : Type} (sem : α → Semantics Datab
     rw [hm] at hu
     exact append_keeps_prestate_rows _ _ _ hu r hr
 
+/-- **The incremental query alone does not establish a proposition about an incremental
+table.** The same append node, with a full refresh allowed: "every existing row is kept"
+holds for the incremental run, and is false for the node, because the full refresh is a
+permitted run and replaces the table by the result of the creation query. The existing
+order 9 is not in the table after that run. -/
+theorem full_refresh_drops_existing_rows :
+    ¬ PartialCorrect (nodeSem fixed "mart.sales" (salesAppend .allowed))
+      ⟨fun db => ∃ pre, db "mart.sales" = some pre,
+       fun db t => ∀ pre, db "mart.sales" = some pre → ∀ r ∈ pre, r ∈ t, false⟩ := by
+  intro h
+  have hrun : nodeSem fixed "mart.sales" (salesAppend .allowed) (dbWith [order 9 900])
+      (.success [order 1 100, order 2 200]) :=
+    (existing_table_permits_both_runs _ _).2 (Or.inl rfl)
+  have := h (dbWith [order 9 900]) _ ⟨_, rfl⟩ hrun [order 9 900] rfl (order 9 900) (by simp)
+  revert this
+  decide
+
 /-- **A merge by key keeps the key unique** — a non-trivial postcondition about the state
 before the run and the state after it, for the real node semantics `nodeSem` with any
-query semantics (so also the GoogleSQL semantics `srcSem`). For any incremental node with
-the method merge by key and without a requested full refresh: if the table before the run
-holds no two rows that match on the key, and no successful result of the incremental query
-on this input holds two rows that match on the key, then the table after a successful run
-holds no two rows that match on the key. Both conditions are stated in the precondition;
-nothing is assumed silently. Rows with a NULL key match nothing, so the uniqueness is
-about non-NULL keys.
+query semantics (so also the GoogleSQL semantics `srcSem`), covering every run the code
+allows on an existing table. For any incremental node with the method merge by key: if the
+table before the run holds no two rows that match on the key, no successful result of the
+incremental query on this input holds two rows that match on the key, and — where a full
+refresh is allowed — no successful result of the creation query (evaluated without the
+node's own table) holds two rows that match on the key, then the table after a successful
+run holds no two rows that match on the key. All conditions are stated in the
+precondition; nothing is assumed silently. Rows with a NULL key match nothing, so the
+uniqueness is about non-NULL keys.
 
 変数:
 * `α` — クエリの型。例: SQL のクエリ
 * `sem` — クエリの意味。例: GoogleSQL のクエリの意味
 * `n` — ノードの名前。例: `mart.sales`
 * `P` — ノードの定義。例: 方式が「キーによる更新と追加」の増分更新のノード
-* `inc` — そのノードの増分実行のための宣言。例: キーが列 0、全件更新の指定なし
+* `inc` — そのノードの増分実行のための宣言。例: キーが列 0、全件更新は許される
 * `keys` — キーの列の位置。例: 列 0
 * `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に注文 1・2 の 2 行がある入力
 * `pre` — 更新前のテーブルの行。例: その 2 行
 * `q` — 増分クエリの成功した結果。例: 注文 2（新しい内容）と注文 3 の 2 行
+* `q#2` — 作成のクエリの成功した結果。例: 注文 1・2・3 の 3 行
 * `t` — 実行後のテーブル。例: 注文 1・2・3 の 3 行 -/
 theorem merge_node_preserves_key_uniqueness {α : Type} (sem : α → Semantics Database Table)
     (n : String) (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc)
-    (keys : List Nat) (hm : inc.method = .mergeByKey keys) (hf : inc.fullRefresh = false) :
+    (keys : List Nat) (hm : inc.method = .mergeByKey keys) :
     PartialCorrect (nodeSem sem n P)
       ⟨fun db => (∃ pre, db n = some pre ∧ KeyUnique keys pre) ∧
-          ∀ q, sem inc.query db (.success q) → KeyUnique keys q,
+          (∀ q, sem inc.query db (.success q) → KeyUnique keys q) ∧
+          (inc.fullRefresh = .allowed →
+            ∀ q, sem P.create (dropTable db n) (.success q) → KeyUnique keys q),
        fun _ t => KeyUnique keys t, false⟩ := by
-  rintro db t ⟨⟨pre, hpre, hu⟩, hq⟩ hrun
-  have h := (nodeSem_incremental sem n P inc hi db pre hpre hf _).1 hrun
-  cases h with
-  | applied hqr hup =>
-    rw [hm] at hup
-    simp only [Updated] at hup
-    split at hup
-    · cases hup
-    · obtain ⟨t', ht', hp⟩ := hup
-      cases ht'
-      exact (merge_preserves_key_uniqueness keys pre _ hu (hq _ hqr)).perm hp
+  rintro db t ⟨⟨pre, hpre, hu⟩, hq, hc⟩ hrun
+  rcases (nodeSem_existing sem n P inc hi db pre hpre _).1 hrun with ⟨hf, hcr⟩ | h
+  · exact hc hf t hcr
+  · cases h with
+    | applied hqr hup =>
+      rw [hm] at hup
+      simp only [Updated] at hup
+      split at hup
+      · cases hup
+      · obtain ⟨t', ht', hp⟩ := hup
+        cases ht'
+        exact (merge_preserves_key_uniqueness keys pre _ hu (hq _ hqr)).perm hp
 
 /-- **The same for a whole pipeline**, in the form of the contract a proof goal states
 (`PartialCorrect` of `dagSem`): for a pipeline whose node names are distinct and whose
 target is such a merge node, if the target table of the input database — the state before
-the run — holds no two rows that match on the key, and no successful result of the
-incremental query, on any database whose target table is that of the input, holds two rows
-that match on the key, then the target table after a successful run of the pipeline holds
-no two rows that match on the key. The condition on the result of the incremental query is
-a stated hypothesis; it is not derived from the SQL here.
+the run — holds no two rows that match on the key, no successful result of the incremental
+query, on any database whose target table is that of the input, holds two rows that match
+on the key, and — where a full refresh is allowed — the same holds of the creation query
+on any database without the target table, then the target table after a successful run of
+the pipeline holds no two rows that match on the key. The conditions on the results of the
+two queries are stated hypotheses; they are not derived from the SQL here.
 
 変数:
 * `α` — クエリの型。例: SQL のクエリ
@@ -243,26 +285,31 @@ a stated hypothesis; it is not derived from the SQL here.
 * `nodes` — パイプラインのノードの並び。例: `stg.orders` と `mart.sales`
 * `n` — 対象テーブルの名前。例: `mart.sales`
 * `P` — 対象のノードの定義。例: 方式が「キーによる更新と追加」の増分更新のノード
-* `inc` — そのノードの増分実行のための宣言。例: キーが列 0、全件更新の指定なし
+* `inc` — そのノードの増分実行のための宣言。例: キーが列 0、全件更新は許される
 * `keys` — キーの列の位置。例: 列 0
 * `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に注文 1・2 の 2 行がある入力
 * `pre` — 対象テーブルの更新前の行。例: その 2 行
 * `db₁` — 対象テーブルが入力と同じである任意のデータベース。例: `stg.orders` が置き換わったデータベース
 * `q` — 増分クエリの成功した結果。例: 注文 2（新しい内容）と注文 3 の 2 行
+* `db₁#2` — 対象テーブルの無い任意のデータベース。例: `stg.orders` だけがあるデータベース
+* `q#2` — 作成のクエリの成功した結果。例: 注文 1・2・3 の 3 行
 * `t` — 実行後の対象テーブル。例: 注文 1・2・3 の 3 行 -/
 theorem merge_pipeline_preserves_key_uniqueness {α : Type} (sem : α → Semantics Database Table)
     (nodes : List (String × NodeProgram α)) (hnd : (nodes.map (·.1)).Nodup)
     (n : String) (P : NodeProgram α) (hmem : (n, P) ∈ nodes)
     (inc : Incremental α) (hi : P.incremental = some inc)
-    (keys : List Nat) (hm : inc.method = .mergeByKey keys) (hf : inc.fullRefresh = false) :
+    (keys : List Nat) (hm : inc.method = .mergeByKey keys) :
     PartialCorrect (dagSem (nodeSem sem) nodes n)
       ⟨fun db => (∃ pre, db n = some pre ∧ KeyUnique keys pre) ∧
-          ∀ db₁ q, db₁ n = db n → sem inc.query db₁ (.success q) → KeyUnique keys q,
+          (∀ db₁ q, db₁ n = db n → sem inc.query db₁ (.success q) → KeyUnique keys q) ∧
+          (inc.fullRefresh = .allowed →
+            ∀ db₁ q, db₁ n = none → sem P.create db₁ (.success q) → KeyUnique keys q),
        fun _ t => KeyUnique keys t, false⟩ := by
-  rintro db t ⟨⟨pre, hpre, hu⟩, hq⟩ hrun
+  rintro db t ⟨⟨pre, hpre, hu⟩, hq, hc⟩ hrun
   obtain ⟨db₁, h1, h2⟩ := dagSem_target_prestate (nodeSem sem) nodes hnd n P hmem db t hrun
-  exact merge_node_preserves_key_uniqueness sem n P inc hi keys hm hf db₁ t
-    ⟨⟨pre, by rw [h1]; exact hpre, hu⟩, fun q hqr => hq db₁ q h1 hqr⟩ h2
+  exact merge_node_preserves_key_uniqueness sem n P inc hi keys hm db₁ t
+    ⟨⟨pre, by rw [h1]; exact hpre, hu⟩, fun q hqr => hq db₁ q h1 hqr,
+      fun hf q hqr => hc hf _ q (by simp [dropTable, withPre]) hqr⟩ h2
 
 /-- The premises are needed: result rows with the same key that match no existing row are
 all inserted, so the key is not unique after the merge although it was before. -/
@@ -302,10 +349,11 @@ def gInc (kind : NodeKind) (incrementalRefs : Option (List String)) : Graph :=
 
 /-- The resolved definitions: `stg.orders` is a full-refresh view; `mart.sales` is created
 from `stg.orders` and updated, with the given method, from a query that reads
-`mart.sales` itself. -/
+`mart.sales` itself. The project declares nothing about rebuilding: a full refresh is
+allowed, so the goals of the examples speak about the full refresh and the incremental run. -/
 def resInc (method : UpdateMethod) : Digest → Option (NodeProgram Query) := fun d =>
   if d = "h0" then some (.table qStg₀)
-  else if d = "h1" then some ⟨qMart₀, some ⟨keepAll "mart.sales", method, false⟩⟩
+  else if d = "h1" then some ⟨qMart₀, some ⟨keepAll "mart.sales", method, .allowed⟩⟩
   else none
 
 /-- The checkers of the example world, for a resolver, a graph and a specification. The
@@ -486,6 +534,24 @@ theorem stated_prestate_assumption_listed :
     rep.assumptionsWith .unused = [("A2", "a2")] ∧
     rep.assumptionsWith .undetermined = [] := by decide
 
+/-- **For the incremental target the report says which runs the accepted proof speaks
+about.** The proof above uses an assumption about the state before the run and no
+assumption "the table does not exist": the row is reported as covering, of the runs from
+the absent table and of the runs on an existing table, those whose input satisfies that
+assumption — which states these are is not read off the declaration, and the report does
+not say. The summary of the statement lists the row on both sides with that coverage. The
+same specification without an accepted proof covers nothing, and the summary lists no row. -/
+theorem prestate_proof_coverage :
+    let r := reqOf specPre [("A1", "a1"), aPre]
+    let rep := mkReport (world (resInc .append) gOk specPre) r
+    let rep' := mkReport (world (resInc .append) gOk specPre)
+      { r with evidence := r.evidence.map fun e => { e with artifact := .proof "π2" [("A1", "a1"), aPre] } }
+    rep.obligations.map (·.coverage) = [some ⟨.underPreState, .underPreState⟩] ∧
+    rep.statementCoverage.map (fun x => (x.initial.map (·.coverage), x.update.map (·.coverage))) =
+      [([.underPreState], [.underPreState])] ∧
+    rep'.obligations.map (·.coverage) = [some ⟨.nothing, .nothing⟩] ∧
+    rep'.statementCoverage.map (fun x => (x.initial, x.update)) = [([], [])] := by decide
+
 /-- **Without an accepted proof, no assumption is reported as unused.** The same
 specification with a proof the kernel fixture does not accept: the proposition is not
 proved, and the use of every stated assumption is "not determined". -/
@@ -532,7 +598,8 @@ theorem incremental_verification_satisfiable :
       ∃ n P inc, pipelineNodes c.resolve r.impl.closure = some [("stg.orders", .table qStg₀), (n, P)] ∧
         P.incremental = some inc ∧ inc.query.source = n :=
   ⟨_, _, _, world_sound (resInc .append) gOk spec₀, append_accepted.2.2, "mart.sales",
-    ⟨qMart₀, some ⟨keepAll "mart.sales", .append, false⟩⟩, ⟨keepAll "mart.sales", .append, false⟩,
+    ⟨qMart₀, some ⟨keepAll "mart.sales", .append, .allowed⟩⟩,
+    ⟨keepAll "mart.sales", .append, .allowed⟩,
     rfl, rfl, rfl⟩
 
 /-! ## The node at which typing fails, a declared feature without formal meaning, and

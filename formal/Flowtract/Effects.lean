@@ -81,7 +81,7 @@ open Flowtract Flowtract.Cli
 /-- The external programs an operation can run. A closed list.
 
 意味: Flowtract の操作が起動できる外部プログラムの種類。Lean の解釈プログラム、証明検査
-プログラム、カタログの表示モデルの生成プログラムの三つだけで、これ以外は起動できない。
+プログラム、カタログの表示モデルの生成プログラム、コンパイル済み成果物の読み取りプログラムの四つだけで、これ以外は起動できない。
 
 例: `check` 操作が、提出された証明を確かめるために起動する証明検査プログラム。 -/
 inductive Program where
@@ -98,6 +98,14 @@ inductive Program where
   | modelGenerator
   /-- Replays proof objects in a kernel and audits their axioms. -/
   | proofChecker
+  /-- Runs the reading rules of this specification (`Flowtract.Adapter.Read`) on the
+  content of the compiled artifacts that it is handed. It opens no file, elaborates no
+  source and loads no code of the user.
+
+  意味: コンパイル済み成果物の読み取りの規則（この仕様の定義そのもの）を、渡された成果物の内容に
+  対して実行するプログラム。自分ではファイルを開かず、ソースを解釈せず、利用者のコードを読み
+  込まない。 -/
+  | artifactReader
   deriving DecidableEq, Repr
 
 /-- 意味: 操作が外の世界に対して行う一つひとつの働きかけ（ファイルの読み書き、通信、
@@ -194,18 +202,20 @@ def reads : Operation → List Opt
   | .instruct => [.project, .requirements, .artifact]
   | .check => [.project, .requirements, .artifact]
   | .verify => [.project, .requirements]
+  | .read => [.compiled, .compiledIncremental]
   | .docs => [.project, .requirements, .baseline, .results]
   | .docsSite => [.catalogs]
 
 /-- The operations that write files (into the output directory). -/
 def writes : Operation → Bool
   | .verify | .docs | .docsSite => true
-  | .describe | .instruct | .check => false
+  | .describe | .instruct | .check | .read => false
 
 /-- The programs an operation may run. -/
 def programs : Operation → List Program
   | .check | .verify => [.leanElaborator, .proofChecker]
   | .docs => [.modelGenerator]
+  | .read => [.artifactReader]
   | .describe | .instruct | .docsSite => []
 
 /-- The directories an invocation reads. -/

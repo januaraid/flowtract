@@ -1,0 +1,16 @@
+config {
+  type: "incremental",
+  schema: "mart",
+  incrementalStrategy: "INSERT_OVERWRITE",
+  description: "Unsupported: incremental strategy INSERT_OVERWRITE (replaces whole partitions).",
+  bigquery: {
+    partitionBy: "DATE(occurred_at)"
+  }
+}
+
+SELECT
+  event_id,
+  order_id,
+  occurred_at
+FROM ${ref("raw", "order_events")}
+${when(incremental(), `WHERE occurred_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)`)}

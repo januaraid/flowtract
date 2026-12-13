@@ -1,34 +1,43 @@
 //! `flowtract` — the product command line.
 //!
-//! This version implements `docs` and `docs-site` for Lean projects. `docs` runs the
+//! This version implements `docs` and `docs-site` for Lean projects, and `read` for
+//! compiled artifacts of Dataform and dbt. `docs` runs the
 //! model generator (`flowtract-model`, expected beside this executable), which loads the
 //! compiled Lean modules of the project given; what Lean code of the project can do is
 //! not restricted here, and the usage text states this trust boundary. `docs-site` reads generated catalog data
-//! only and runs nothing.
+//! only and runs nothing. `read` reads the artifact files named and starts the reader
+//! (`flowtract-read`, expected beside this executable), which runs the definitions of the
+//! formal specification: the options of `read`, the content of the artifacts, the outcome
+//! and the exit code are decided there, not here (`flowtract_cli::read`).
 
-use flowtract_cli::{docs, docs_site, finish, parse_docs, parse_site, Labels, Outcome, TRUST_BOUNDARY};
+use flowtract_cli::{docs, docs_site, finish, parse_docs, parse_site, read, Labels, Outcome, READ_BOUNDARY, TRUST_BOUNDARY};
+
+/// An executable of Flowtract beside this one.
+fn beside(name: &str) -> std::path::PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join(format!("{}{}", name, std::env::consts::EXE_SUFFIX))))
+        .unwrap_or_default()
+}
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Ok(args) = std::env::args_os().skip(1).map(|a| a.into_string()).collect::<Result<Vec<String>, _>>() else {
+        std::process::exit(finish(Outcome::Usage("an argument is not Unicode text".into())));
+    };
     let outcome = match args.first().map(String::as_str) {
         Some("docs") => match parse_docs(&args[1..], &[]) {
-            Ok((a, _)) => {
-                let generator = std::env::current_exe()
-                    .ok()
-                    .and_then(|p| p.parent().map(|d| d.join(format!("flowtract-model{}", std::env::consts::EXE_SUFFIX))))
-                    .unwrap_or_default();
-                docs(&a, &Labels::default(), &generator)
-            }
+            Ok((a, _)) => docs(&a, &Labels::default(), &beside("flowtract-model")),
             Err(o) => o,
         },
+        Some("read") => read(&args[1..], &beside("flowtract-read")),
         Some("docs-site") => match parse_site(&args[1..]) {
             Ok(a) => docs_site(&a),
             Err(o) => o,
         },
-        Some(op) => Outcome::Usage(format!("operation {} is not available in this version; available: docs, docs-site", op)),
+        Some(op) => Outcome::Usage(format!("operation {} is not available in this version; available: docs, docs-site, read", op)),
         None => Outcome::Usage(format!(
-            "usage: flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes] | flowtract docs-site --catalogs <dir> --out <dir> [--overwrite yes]. docs: {} docs-site reads generated catalog data only and runs no Lean code. Exit codes: 0 delivered, 2 wrong use, 3 input not usable (also an option this version does not have), 5 a failure of the processing itself (the model generator could not be started, reported a failure of its own processing or ended abnormally, writing the output failed).",
-            TRUST_BOUNDARY
+            "usage: flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes] | flowtract docs-site --catalogs <dir> --out <dir> [--overwrite yes] | flowtract read --framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--target <name>] [--format <human|json>]. docs: {} docs-site reads generated catalog data only and runs no Lean code. {} Exit codes: 0 delivered, 2 wrong use, 3 input not usable (also an option this version does not have: the resource limits), 4 unsupported (read only: a feature, version or combination that is not supported), 5 a failure of the processing itself (the model generator or the reader could not be started, reported a failure of its own processing, ended abnormally or gave an answer that cannot be used; writing the output failed).",
+            TRUST_BOUNDARY, READ_BOUNDARY
         )),
     };
     std::process::exit(finish(outcome));

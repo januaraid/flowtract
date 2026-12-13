@@ -1,0 +1,12 @@
+config {
+  type: "table",
+  schema: "mart",
+  description: "Revenue per order date."
+}
+
+SELECT
+  order_date,
+  SUM(amount_cents) AS revenue_cents,
+  COUNT(*) AS order_count
+FROM ${ref("stg_orders")}
+GROUP BY order_date

@@ -61,7 +61,7 @@ change without changing the contract.
   | 2 | usage | the invocation itself is wrong |
   | 3 | unusable input | artifacts missing, unreadable or inconsistent; evidence that does not belong to the run or that corresponds to no proposition of the specification |
   | 4 | unsupported | closure, function, configuration or environment outside the supported range |
-  | 5 | failure | Flowtract's own processing failed (a checker crashed, an I/O error) or the execution environment lacks something the run needs (a required toolchain that is not installed); the run was interrupted by a resource limit; or an anomaly of the verification mechanism was found, reported with the conflicting evidence: the checkers accepted both a proof and a counterexample for the same proposition (the proof is one that passes the kernel check and the audit for the generated goal and uses only stated assumptions, with or without a satisfiability witness), or the checkers judged valid both a satisfiability witness and a proof of contradiction for the same assumption set (order and repetition ignored; the set stated for a proposition or the set a proof uses; for the same or for different propositions; counted only when attached to a proof that passes the checks and uses only stated assumptions, so only sets within the stated assumptions). A run that ends this way is a technical failure as a whole: no row of its report, "proved" included, is a result to rely on |
+  | 5 | failure | Flowtract's own processing failed (a checker crashed, an I/O error) or the execution environment lacks something the run needs (a required toolchain that is not installed); the run was interrupted by a resource limit; or an anomaly of the verification mechanism was found, reported with the conflicting evidence: the checkers accepted both a proof and a counterexample for the same proposition (the proof is one that passes the kernel check and the audit for the generated goal and uses only stated assumptions, with or without a satisfiability witness), or the checkers judged valid both a satisfiability witness for an assumption set and a proof of contradiction for a set contained in it — the same set or a strict subset, as sets of assumption identities (order and repetition ignored; each the set stated for a proposition or the set a proof uses; for the same or for different propositions; counted only when attached to a proof that passes the checks for the generated goal and uses only stated assumptions, so only sets within the stated assumptions; a contradiction of a set next to a witness of a strict subset of it is not an anomaly). A run that ends this way is a technical failure as a whole: no row of its report, "proved" included, is a result to rely on |
 
   When several apply, the order is fixed: a wrong invocation runs nothing (2); a failure
   of Flowtract's own processing or an interruption ends the run without a report (5); a
@@ -139,7 +139,7 @@ inductive Task where
   deriving DecidableEq, Repr
 
 /-- 意味: コマンドラインで選べる操作（サブコマンド）の種類。説明、作業指示、検査、要件検証、
-カタログ生成、カタログの組み立ての六つ。
+コンパイル済み成果物の読み取り、カタログ生成、カタログの組み立ての七つ。
 
 例: `flowtract verify ...` と打ったときの操作は「要件検証」。 -/
 inductive Operation where
@@ -154,6 +154,17 @@ inductive Operation where
   | check
   /-- Decide the requirement verification and report. -/
   | verify
+  /-- Read the official compiled artifacts of a Dataform or dbt project and report what
+  was read: the nodes with their compiled SQL, kinds, declared dependencies and update
+  declarations, a dependency order, what is outside the supported range, and what makes
+  the artifacts unusable. It analyses no SQL, generates no proof goal and verifies
+  nothing; its answer is never a verification result.
+
+  意味: Dataform または dbt の公式のコンパイル済み成果物を読み取り、読み取った内容を報告する操作。
+  ノードとそのコンパイル済み SQL・種別・宣言された依存・更新の宣言、依存の順、対応範囲の外に
+  あるもの、成果物が使えない理由を答える。SQL の解析、証明目標の生成、検証はしない。その答えは
+  検証結果ではない。 -/
+  | read
   /-- Generate the catalog data of the requirements of one project (`Flowtract.Catalog`).
   Needs no proof and no AI. -/
   | docs
@@ -164,7 +175,7 @@ inductive Operation where
   deriving DecidableEq, Repr
 
 def Operation.all : List Operation :=
-  [.describe, .instruct, .check, .verify, .docs, .docsSite]
+  [.describe, .instruct, .check, .verify, .read, .docs, .docsSite]
 
 theorem Operation.mem_all (o : Operation) : o ∈ Operation.all := by
   cases o <;> simp [Operation.all]
@@ -177,6 +188,7 @@ def Operation.name : Operation → String
   | .instruct => "instruct"
   | .check => "check"
   | .verify => "verify"
+  | .read => "read"
   | .docs => "docs"
   | .docsSite => "docs-site"
 
@@ -200,6 +212,27 @@ inductive Opt where
   | engine
   /-- Directory of the Dataform / dbt project (with its official compiled artifact). -/
   | project
+  /-- The compiled artifact the operation `read` reads. Dataform: the file that holds the
+  output of `dataform compile --json`. dbt: the directory `dbt compile` wrote (`target`),
+  compiled in the state in which the tables are created (first run or full refresh).
+
+  意味: 操作 `read` が読むコンパイル済み成果物を指定するオプション。Dataform では
+  `dataform compile --json` の出力を収めたファイル、dbt では `dbt compile` が書いたディレクトリ
+  （`target`）で、テーブルを作る状態（初回の作成または全件更新）でコンパイルしたもの。
+  例: `--compiled target-creation`。 -/
+  | compiled
+  /-- dbt only: the directory `dbt compile` wrote in the state in which the incremental
+  tables already exist, from which the compiled incremental queries are read. That the two
+  directories were compiled in these two states is the caller's statement; Flowtract
+  checks that the two agree in everything else. Not an option for Dataform, whose single
+  artifact holds both queries.
+
+  意味: dbt だけのオプション。増分更新のテーブルが既にある状態で `dbt compile` が書いたディレクトリ
+  を指定し、そこからコンパイル済みの増分クエリを読む。2 つのディレクトリがそれぞれの状態で
+  コンパイルされたことは、呼び出し側の申告である（Flowtract は、それ以外の点で 2 つが一致する
+  ことを確かめる）。Dataform では指定できない（一つの成果物が両方のクエリを持つ）。
+  例: `--compiled-incremental target-incremental`。 -/
+  | compiledIncremental
   /-- Directory of the Lean specification; the project itself if absent. -/
   | requirements
   | target
@@ -237,7 +270,8 @@ inductive Opt where
   deriving DecidableEq, Repr
 
 def Opt.all : List Opt :=
-  [.framework, .dialect, .engine, .project, .requirements, .target, .task,
+  [.framework, .dialect, .engine, .project, .compiled, .compiledIncremental, .requirements,
+   .target, .task,
    .artifact, .format, .baseline, .results, .catalogs, .out, .overwrite, .timeLimit,
    .memoryLimit]
 
@@ -252,6 +286,8 @@ def Opt.name : Opt → String
   | .dialect => "dialect"
   | .engine => "engine"
   | .project => "project"
+  | .compiled => "compiled"
+  | .compiledIncremental => "compiled-incremental"
   | .requirements => "requirements"
   | .target => "target"
   | .task => "task"
@@ -291,6 +327,7 @@ def Operation.required : Operation → List Opt
   | .instruct => [.task]
   | .check => [.artifact]
   | .verify => pipelineOpts
+  | .read => axisOpts ++ [.compiled]
   | .docs => [.requirements, .out]
   | .docsSite => [.catalogs, .out]
 
@@ -301,6 +338,7 @@ def Operation.optional : Operation → List Opt
     axisOpts ++ [.project, .target, .requirements, .artifact, .format]
   | .check => axisOpts ++ [.project, .target, .requirements, .format] ++ limitOpts
   | .verify => [.requirements, .format, .out, .overwrite] ++ limitOpts
+  | .read => [.compiledIncremental, .target, .format] ++ limitOpts
   | .docs => [.project, .framework, .baseline, .results, .overwrite] ++ limitOpts
   | .docsSite => [.overwrite]
 
@@ -967,12 +1005,21 @@ inductive InputError where
 /-- Why an operation is outside the supported range before any verification is decided.
 
 意味: 検証の判定に入る前に、処理が対応範囲の外にあると分かった理由。明示された軸の組合せが
-処理する組合せの一覧に無い。
+処理する組合せの一覧に無い、または、読み取ったコンパイル済み成果物が、形式的な意味を定めて
+いないものを宣言している。
 
 例: 方言に `postgresql` を指定した呼び出し。 -/
 inductive UnsupportedError where
   /-- 意味: 明示された組合せ `k` が、処理する組合せの一覧に無い。 -/
   | combination (k : Combination)
+  /-- The compiled artifacts were read and declare something without formal meaning: for
+  the artifact as a whole (`node` is empty) or for a node of the closure of the target.
+
+  意味: コンパイル済み成果物を読み取れたが、形式的な意味を定めていないものが宣言されている。
+  `items` はその一覧（ノードの名前、機能の名前、書かれた内容）。ノードの名前が空の項目は、成果物
+  全体についてのもの（読み取りの規則が知らないキーなど）。
+  例: （`p.mart.sales`、`update method`、`insert_overwrite`）。 -/
+  | artifact (items : List (String × String × String))
   deriving DecidableEq, Repr
 
 /-- 意味: 資源の上限の種類。時間かメモリか。
@@ -1132,9 +1179,9 @@ theorem exit_verify_one_iff (c : Checkers) (r : Request) :
   show (mkReport c r).exitClass.code = ExitClass.notEstablished.code ↔ _
   rw [ExitClass.code_inj]
 
-/-- **同じ命題に、検査を通った証明と確認済みの反例の両方が出された要件検証と、同じ前提の集合に
-ついて充足可能性の証人と矛盾の証明の両方が有効と判定された要件検証は、終了コード 5 で
-終わる。** ほかの条件（証拠の来歴、ほかの命題の文の型など）が成り立つかどうかには依らない。検証の
+/-- **同じ命題に、検査を通った証明と確認済みの反例の両方が出された要件検証と、ある前提の集合の
+充足可能性の証人と、その集合に含まれる集合（同じ集合か真部分集合）の矛盾の証明の両方が有効と
+判定された要件検証は、終了コード 5 で終わる。** ほかの条件（証拠の来歴、ほかの命題の文の型など）が成り立つかどうかには依らない。検証の
 仕組みの技術的な異常（`HasAnomaly`）であり、証明済み（0）にも、成立しない（1）にも、入力が
 使えない（3）にも、対応範囲外（4）にもならない。逆に、判定の出た要件検証の終了コードが 5 に
 なるのはこの二つの場合だけである。どちらの証拠も優先されず、食い違いに加わる証拠を持つ命題の行は
@@ -1142,15 +1189,18 @@ theorem exit_verify_one_iff (c : Checkers) (r : Request) :
 `Report.assumptionConflicts`）に並ぶ。
 
 二つ目の場合は、命題ごとの条件（`HasSatConflict`）で述べてあるが、依頼の証拠の全体について
-「同じ前提の集合について、証人と矛盾の証明の両方が有効と判定されている」ことと同じである
-（`satConflict_iff`）。証人と矛盾の証明が、同じ命題の証拠に添えられているか、同じ前提の集合を
-持つ別々の命題の証拠に添えられているか、明示された前提についてのものか、証明が使った前提に
-ついてのものかは問わない。同じ集合とは、並び順と重複を除いて同じ前提の識別からなることである。
-ある集合の証人と、その真部分集合の矛盾の証明が並ぶ場合は、これに当たらない。
+「ある前提の集合の証人と、その集合に含まれる集合の矛盾の証明の両方が有効と判定されている」
+ことと同じである（`satConflict_iff`）。証人と矛盾の証明が、同じ命題の証拠に添えられているか、
+別々の命題の証拠に添えられているか、明示された前提についてのものか、証明が使った前提に
+ついてのものかは問わない。含まれるとは、並び順と重複を除いて、矛盾の証明の側の前提の識別が
+どれも証人の側の集合にあることである（同じ集合でも、真部分集合でもよい）。逆向き（ある集合の
+矛盾の証明と、その真部分集合の証人）は、これに当たらない。
 
 充足可能性の証人と矛盾の証明は、今回生成した証明目標について証明検査と監査を通り、明示された
 前提だけを使う証明に添えられたものだけを数える（`satOf_accepted`）。したがって、数える前提の
-集合は、明示された前提の範囲内のものだけである（`carriesSat_within`）。使われない証拠に添え
+集合は、明示された前提の範囲内のものだけであり（`carriesSat_within`）、どちらの側も、今回生成した
+証明目標（検証中の実装の版、同じ意味論のダイジェスト）を申告した証拠である
+（`carriesSat_current_goal`）。使われない証拠に添え
 られたものは、結果を変えない（`hasSatConflict_cons_inert`）。仕様に無い前提を使う証明に添え
 られたものも、異常を作ることも隠すことも無い（`unstated_evidence_no_anomaly`）。
 
@@ -1162,7 +1212,8 @@ theorem exit_verify_one_iff (c : Checkers) (r : Request) :
 監査を通り、明示された前提だけを使う証明である（`checkedProof`）。明示された前提の充足可能性の
 証人が別にあるかどうか、明示された前提の矛盾が示されているかどうかは、この判定を変えない
 （`checked_proof_counterexample_failure`）。通常の「証明済み」に要る充足可能性の検査は変わらない。
-確認済みの反例が無く、同じ前提の集合についての有効な充足可能性の証人も無ければ、明示された
+確認済みの反例が無く、矛盾が示された集合を含む集合（同じ集合を含む）についての有効な充足可能性の
+証人も無ければ、明示された
 前提の矛盾が示されていても 5 にはならず、その命題が未証明であるにとどまる
 （`assumption_contradiction_not_conflict`）。
 
@@ -1217,8 +1268,9 @@ theorem exit_two_iff (o : Outcome) : exitCode o = 2 ↔ ∃ e, o = .usage e := b
 /-- **終了コード 5 は、Flowtract 自身の処理の失敗、資源の上限による中断、証拠の矛盾のどれか
 だけを表す。** はじめの二つの結果は報告を伴わない。三つ目は、報告の条件のうち最初に成り立たない
 ものが「証拠に矛盾が無い」（`evidenceConsistent`。条件の並びの先頭）である報告を伴う結果で、同じ
-命題に検査を通った証明と確認済みの反例の両方がある場合、または同じ前提の集合について
-充足可能性の証人と矛盾の証明の両方が有効と判定された場合である（`exit_verify_five_iff`）。
+命題に検査を通った証明と確認済みの反例の両方がある場合、または、ある前提の集合の充足可能性の
+証人と、その集合に含まれる集合（同じ集合か真部分集合）の矛盾の証明の両方が有効と判定された
+場合である（`exit_verify_five_iff`）。
 したがって、終了コード 5 の結果が成功（終了コード 0）であることは無く、「成立しない」（終了
 コード 1）であることも無い。上限の超過や中断は、要件の不成立でも反例でもない。
 
@@ -1398,7 +1450,7 @@ classes, the default resource limits, and the notes.
 意味: `describe` 操作が答える、コマンドライン自身の説明。操作とそのオプション、終了コードと
 その意味（終了の大分類）、資源の上限の既定値、注記からなる。
 
-例: 操作 6 個、終了コード 0〜5、既定の上限（時間とメモリ）、信頼境界についての注記。 -/
+例: 操作 7 個、終了コード 0〜5、既定の上限（時間とメモリ）、信頼境界についての注記。 -/
 structure Description where
   /-- 意味: 操作それぞれの説明（名前、必須のオプション、任意のオプション）。 -/
   operations : List OperationDoc

@@ -1,0 +1,649 @@
+import Flowtract.Adapter.Dataform
+import Flowtract.Adapter.Dbt
+
+/-!
+# Flowtract.Adapter.Read — the operation `read`
+
+`flowtract read` reads the official compiled artifacts of a Dataform or dbt project and
+answers what was read. This module defines the whole judgement of that operation as one
+function, `readAnswer`, from the content the shell hands over (`ReadInput`: the command
+line as typed and the content of the files it names) to the outcome and the report. The
+product runs this definition as it is; the shell reads files and prints, and decides
+nothing.
+
+The order of the judgement, and the exit class of each step:
+
+1. the command line is parsed by `Cli.parse` (usage, 2); `--compiled-incremental` together
+   with `--framework dataform` is a usage error — a Dataform artifact holds both queries;
+2. a combination of framework, dialect and engine that is not supported: unsupported (4);
+3. the artifact is missing, unreadable, not JSON, or not recognisable as the artifact of
+   a framework: unusable (3). The framework is recognised from the artifact itself — a
+   file whose document has `dataformCoreVersion`, a directory with `manifest.json` — never
+   taken from the option;
+4. the reading rule of the recognised framework is applied; what it finds unusable
+   (`Reading.malformed`): unusable (3);
+5. the named framework, dialect and engine are compared with the recognised framework and
+   with what the artifact says about where it runs (`Cli.combinationOutcome`): a
+   disagreement is unusable (3);
+6. the defects of the extraction (`problems`: missing SQL, duplicate names, dangling
+   dependencies, incomplete declarations of updates, a dependency cycle): unusable (3);
+7. what the artifact as a whole declares without formal meaning: unsupported (4);
+8. if a target is named: a name that does not denote exactly one node is unusable (3);
+   anything outside the supported range in the closure of the target over the declared
+   dependencies: unsupported (4);
+9. otherwise the answer is delivered (0).
+
+This order is **decided by the definition** (`readAnswer`, `judge`) and is the judgement of
+the implementer, not a decision of the owner. Two consequences that are not the plain
+order "usage, input, unsupported": an unsupported combination (4, step 2) is judged before
+the artifact is looked at, so it wins over a missing or broken artifact (3); and what the
+artifact as a whole declares without formal meaning (4, step 7) is judged before the
+target is resolved, so it wins over a target name that denotes no node (3, step 8). A
+usage error (2) always comes first, an unusable artifact (3, steps 3 to 6) always before
+anything unsupported in the artifact.
+
+**The format of the answer** (`answerFormat`) is the one `--format` names when the command
+line passes `Cli.parse`, and `human` when it does not: an option of a command line that
+cannot be parsed is not relied on, so a usage error found by the parser is printed in the
+human format even when `--format json` was typed. A usage error found after parsing
+(`--compiled-incremental` with Dataform) is printed in the named format.
+
+**Without a target, nodes outside the supported range do not prevent a delivered
+answer**: the report lists them per node. A project usually has such nodes somewhere, and
+whether they matter is decided by the target. In that case **the supported range was not
+judged for any table**: the report says so in a field (`ReadReport.rangeJudged` is false)
+and in a note (`targetNotes`). With a target, exit code 0 says that nothing the reading
+can see puts the closure outside the supported range (`read_delivered`). It never says
+that the SQL is supported — the SQL is not analysed — and it is not a verification
+result.
+
+**The closure is not everything that determines a table.** It follows the declared
+dependencies of the tables' own definitions. Nodes outside it that are not supported
+nodes — operations, hooks, tests, tables with statements run before or after their query
+— may write a table of the closure; their SQL is not analysed. The target report lists
+them (`TargetReport.outside`) and a note says so whenever the list is not empty. They do
+not change the outcome: whether such a project is to be rejected, or the statements
+analysed, is not decided (E2).
+
+Rule for unusable (3) against unsupported (4): unusable is an artifact that does not
+describe one well-formed pipeline in the form the reading rules read (broken, incomplete,
+inconsistent, of another format); unsupported is an artifact that was read and says
+something the formal semantics does not cover.
+-/
+
+namespace Flowtract.Adapter
+
+open Flowtract Flowtract.Dependency
+
+/-- 意味: シェルから渡された、JSON のファイル一つ。名前、内容の SHA-256、大きさ、解釈した JSON の
+値（解釈できなければ「なし」と、その誤りの文）。 -/
+structure FileIn where
+  name : String
+  sha256 : String
+  bytes : Nat
+  json : Option Json
+  error : String
+
+/-- 意味: シェルから渡された、テキストのファイル一つ（dbt の `compiled/` の下）。相対パス、内容の
+SHA-256、大きさ、内容（UTF-8 でなければ「なし」）。 -/
+structure TextIn where
+  path : String
+  sha256 : String
+  bytes : Nat
+  text : Option String
+  error : String
+
+/-- 意味: シェルから渡された、オプション一つが指す成果物。オプションの名前、ディスク上で何で
+あったか（`file`、`directory`、`missing`、`unreadable`）、その内容。 -/
+structure ArtifactIn where
+  option : String
+  kind : String
+  detail : String
+  files : List FileIn
+  texts : List TextIn
+
+/-- What the shell hands over: the command line as typed and the content of the artifacts.
+
+意味: シェルが渡すもの全体。打たれたままのコマンドライン（操作の語と、オプションの名前と値の
+並び）と、成果物の内容。 -/
+structure ReadInput where
+  operation : String
+  options : List (String × String)
+  artifacts : List ArtifactIn
+
+/-- 意味: 成果物（ディレクトリ）から、dbt のコンパイル結果一つ分を取り出す。`manifest.json` と
+`run_results.json` が無い・JSON として解釈できないことは、欠陥として記録する。 -/
+def compiledOf (a : ArtifactIn) : Dbt.Compiled :=
+  let label := "--" ++ a.option
+  let file (n : String) : Option FileIn := a.files.find? (·.name == n)
+  let problem (n : String) : List String :=
+    match file n with
+    | none => [label ++ ": " ++ n ++ " is missing"]
+    | some f => if f.json.isSome then [] else [label ++ ": " ++ n ++ " is not valid JSON: " ++ f.error]
+  { label := label
+    manifest := (file "manifest.json").bind (·.json)
+    runResults := (file "run_results.json").bind (·.json)
+    texts := a.texts.map fun t => (t.path, t.text)
+    problems := problem "manifest.json" ++ problem "run_results.json" }
+
+/-- Recognise the artifact and apply the reading rule of its framework. The framework is
+recognised from the artifact, never from the option.
+
+意味: 渡された成果物がどの枠組みのものかを、成果物そのものから見分けて、その枠組みの読み取りの
+規則を当てる。ファイルで、その文書に `dataformCoreVersion` があれば Dataform。ディレクトリで、
+`manifest.json` があれば dbt。成果物が無い・読めない・JSON でない・どちらとも見分けられない
+ときは、理由を返す。`wantIncremental` は、呼び出しが `--compiled-incremental` を指定したかどうか。 -/
+def recognise (i : ReadInput) (wantIncremental : Bool) : Except String Reading :=
+  match i.artifacts.find? (·.option == "compiled") with
+  | none => .error "--compiled: no artifact was handed over"
+  | some a =>
+    if a.kind == "file" then
+      match a.files with
+      | [f] =>
+        match f.json with
+        | none => .error ("--compiled: the file is not valid JSON: " ++ f.error)
+        | some j =>
+          if (j.get? "dataformCoreVersion").isSome then .ok (Dataform.read j)
+          else .error "--compiled: the file is not recognised as a Dataform compile result (no dataformCoreVersion); a dbt compile result is given as a directory"
+      | _ => .error "--compiled: exactly one file is expected"
+    else if a.kind == "directory" then
+      if (a.files.find? (·.name == "manifest.json")).isNone then
+        .error "--compiled: the directory has no manifest.json: not recognised as a dbt compile result; a Dataform compile result is given as a file"
+      else if wantIncremental then
+        match i.artifacts.find? (·.option == "compiled-incremental") with
+        | none => .error "--compiled-incremental: no artifact was handed over"
+        | some b =>
+          if b.kind == "directory" then .ok (Dbt.read (compiledOf a) (some (compiledOf b)))
+          else .error ("--compiled-incremental: not a directory that can be read (" ++ b.kind ++
+            (if b.detail == "" then "" else ": " ++ b.detail) ++ ")")
+      else .ok (Dbt.read (compiledOf a) none)
+    else .error ("--compiled: cannot be read (" ++ a.kind ++
+      (if a.detail == "" then "" else ": " ++ a.detail) ++ ")")
+
+/-- 意味: 読み取った内容を受け付けない理由を、文にしたもの。 -/
+def AdapterError.describe : AdapterError → String
+  | .missingCompiledSql n => "node " ++ n ++ " has no compiled SQL"
+  | .duplicateNode n => "the name " ++ n ++ " is used by more than one node"
+  | .danglingDependency n d =>
+    "node " ++ n ++ " depends on " ++ d ++ ", which is neither a node nor a declared source"
+  | .sourceIsNode n => "the name " ++ n ++ " is both a node and a declared source"
+  | .missingIncrementalDeclaration n =>
+    "incremental node " ++ n ++ " has no declaration of its update"
+  | .missingIncrementalQuery n =>
+    "incremental node " ++ n ++ " has no compiled incremental query (for dbt: the compile result given with --compiled-incremental has no compiled code for this node)"
+  | .incrementalOnOtherKind n =>
+    "node " ++ n ++ " is not incremental but has a declaration of an incremental update"
+  | .noDependencyOrder stuck =>
+    "the declared dependencies have a cycle; nodes that cannot be ordered: " ++
+      ", ".intercalate stuck
+
+/-- 意味: 対象についての報告。決まった対象の名前、宣言された依存の上での依存閉包（依存先が先）、
+閉包が外から受け取る入力（ソース）、閉包の中で対応範囲の外にあるもの、閉包の外にあって対応して
+いるノードでないもの。 -/
+structure TargetReport where
+  name : String
+  closure : List String
+  sources : List String
+  unsupported : List (String × String × String)
+  /-- 意味: 閉包の外にあるノードのうち、対応しているノードでないもの（`outsideUnanalysed`）。
+  その SQL は解析していないので、閉包の中のテーブルに書き込むかどうかは分からない。 -/
+  outside : List (String × String × String)
+  /-- 意味: 閉包の中の増分更新のノードのうち、与えられた 2 つのコンパイル結果のコンパイル済み
+  コードが同じもの（dbt）。分岐（`is_incremental()`）を持たないモデルでは正当にそうなる。分岐を
+  持つモデルでそうなるのは、2 つ目のコンパイル結果が増分の状態でコンパイルされていないときで
+  ある。どちらであるかは成果物からは分からない（どちらがどの状態かは呼び出し側の申告）。判定は
+  変えない。 -/
+  sameBranches : List String
+  deriving DecidableEq, Repr
+
+/-- The judgement about a named target.
+
+意味: 対象が指定されたときの判定。名前がちょうど一つのノードを指さなければ「入力が使えない」。
+対象の依存閉包（宣言された依存の上）に、対応範囲の外にあるものがあれば「対応範囲外」。無ければ
+「答えを届けた」。閉包の外にあって対応しているノードでないもの、閉包の中で 2 つのコンパイル済みコードが同じ増分更新のノード（`same` の
+うち閉包にあるもの）は、報告に挙げるだけで、判定を変えない。 -/
+def judgeTarget (e : Content) (same : List String) (t : String) :
+    Cli.Outcome × Option TargetReport :=
+  match resolveTarget e t with
+  | .error err => (.input (.target err), none)
+  | .ok x =>
+    match targetClosure e x with
+    | none =>
+      (.input (.artifact ("target " ++ x ++ " is a declared source, not a node of the pipeline")),
+        none)
+    | some C =>
+      match closureUnsupported e C with
+      | [] =>
+        (.delivered,
+          some ⟨x, C, closureSources e C, [], outsideUnanalysed e C, C.filter same.contains⟩)
+      | u :: us =>
+        (.unsupported (.artifact (u :: us)),
+          some ⟨x, C, closureSources e C, u :: us, outsideUnanalysed e C,
+            C.filter same.contains⟩)
+
+/-- The judgement about a reading (steps 4 to 9 of the order above).
+
+意味: 読み取ったものについての判定。使えない理由があれば「入力が使えない」。明示された組合せが
+成果物と食い違えば「入力が使えない」。読み取った内容に欠陥があれば「入力が使えない」。成果物
+全体について対応範囲の外にあるものがあれば「対応範囲外」。対象が指定されていれば対象についての
+判定。それ以外は「答えを届けた」。 -/
+def judge (inv : Cli.Invocation) (r : Reading) : Cli.Outcome × Option TargetReport :=
+  match r.malformed with
+  | m :: _ => (.input (.artifact m), none)
+  | [] =>
+    match Cli.combinationOutcome inv r.extraction.framework r.config with
+    | some o => (o, none)
+    | none =>
+      match problems r.extraction.content with
+      | p :: _ => (.input (.artifact p.describe), none)
+      | [] =>
+        match r.unsupported with
+        | u :: us => (.unsupported (.artifact (u :: us)), none)
+        | [] =>
+          match inv.get .target with
+          | none => (.delivered, none)
+          | some t => judgeTarget r.extraction.content r.sameBranches t
+
+/-- The report of a reading.
+
+意味: 読み取りの報告。読み取ったもの、依存の順（循環があれば「なし」）、読み取った内容の欠陥、
+対象が指定されたかどうか、対象についての報告（対象が指定され、決まったとき）。検証結果ではない。 -/
+structure ReadReport where
+  reading : Reading
+  order : Option (List String)
+  problems : List AdapterError
+  /-- 意味: 呼び出しが対象（`--target`）を指定したかどうか。 -/
+  targetNamed : Bool
+  target : Option TargetReport
+
+/-- 意味: この報告で、対応範囲にあるかどうかの判定が、あるテーブルについて行われたかどうか。対象が
+指定され、その依存閉包が決まったときだけ真。偽のとき、終了コード 0 は「成果物を読み取れた」と
+いうことだけを表し、どのテーブルについても「対応範囲にある」とは言っていない。 -/
+def ReadReport.rangeJudged (rep : ReadReport) : Bool := rep.targetNamed && rep.target.isSome
+
+/-- 意味: 対象に関わる注記。対象が指定されていなければ、対応範囲の判定をしていないこと。対象の
+閉包の外に、対応しているノードでないものがあれば、その数と、それらを解析していないこと。閉包の
+中に、2 つのコンパイル済みコードが同じ増分更新のノードがあれば、その名前と、それが何を意味しうるか。 -/
+def targetNotes (named : Bool) (t : Option TargetReport) : List String :=
+  (if named then [] else
+    [ "NO TARGET WAS NAMED (--target): whether any table is inside the supported range was NOT judged. Exit code 0 says only that the artifacts were read and are consistent; nodes outside the supported range are listed per node and did not affect the exit code." ]) ++
+  (match t with
+    | some tr =>
+      (if tr.outside.isEmpty then [] else
+        [ "NOT ANALYSED: " ++ toString (tr.outside.map (·.1)).eraseDups.length ++
+          " node(s) outside the closure of the target are not supported nodes (operations, hooks, tests, nodes with declared features without formal meaning; listed in target.notAnalysed). Their SQL is not analysed: whether one of them writes a table of the closure is not known. The closure follows the declared dependencies of the tables' own definitions only." ]) ++
+      (if tr.sameBranches.isEmpty then [] else
+        [ "SAME COMPILED CODE IN BOTH COMPILE RESULTS: " ++ ", ".intercalate tr.sameBranches ++
+          " (incremental model(s) in the closure of the target; listed in target.sameBranches). This is legitimate for a model without an is_incremental() branch. Otherwise the second compile result was not compiled in the incremental state, and the query read as the incremental query is not the one that runs; which compile result is of which state is the caller's statement and is not checked." ])
+    | none => [])
+
+/-- 意味: 報告に載せる注記の全体。読み取りの規則の注記、対象に関わる注記、そして、この報告が
+検証結果ではないこと。 -/
+def ReadReport.notes (rep : ReadReport) : List String :=
+  rep.reading.notes ++ targetNotes rep.targetNamed rep.target ++
+    [ "This is a report of what was read from the compiled artifacts. It is not a verification result: no SQL was analysed and nothing was proved." ]
+
+/-- 意味: 読み取ったノードのうち、増分の状態のコンパイル結果が与えられなかったために、増分更新の
+ノードとして読み取られなかったもの（dbt。種別「その他」、名前は `Dbt.noIncrementalResult`）の数。 -/
+def ReadReport.withoutIncrementalResult (rep : ReadReport) : Nat :=
+  (rep.reading.extraction.content.nodes.filter fun n =>
+    n.kind == .other Dbt.noIncrementalResult).length
+
+/-- The message of a delivered answer (exit code 0). It says, in the first lines a reader
+sees, what the exit code does not cover.
+
+意味: 「答えを届けた」（終了コード 0）ときの、答えの先頭に出す文。終了コード 0 が述べていない
+ことを、注記の一覧を読まなくても分かるように、ここに書く。対象が指定されていなければ、対応範囲の
+判定をしていないこと。対象が指定されていれば、閉包の外にあって解析していないノードの数、閉包の
+中で 2 つのコンパイル済みコードが同じ増分更新のモデルの数とその意味。増分の状態のコンパイル結果が
+与えられず、増分更新のノードとして読み取られなかったモデルがあれば、その数。最後に、検証結果では
+ないこと。
+
+例: 対象を指定し、閉包の外に対応していないノードが 13 個あるとき、文は「…13 node(s) outside the
+closure of the target are not supported nodes and were NOT analysed…」を含む。 -/
+def ReadReport.deliveredMessage (rep : ReadReport) : String :=
+  (match rep.targetNamed, rep.target with
+    | true, some tr =>
+      "The compiled artifacts were read; nothing the reading can see puts the closure of the target outside the supported range (the SQL was not analysed)." ++
+      (if tr.outside.isEmpty then "" else
+        " " ++ toString (tr.outside.map (·.1)).eraseDups.length ++
+        " node(s) outside the closure of the target are not supported nodes and were NOT analysed (target.notAnalysed): whether one of them writes a table of the closure is not known.") ++
+      (if tr.sameBranches.isEmpty then "" else
+        " " ++ toString tr.sameBranches.length ++
+        " incremental model(s) of the closure have the same compiled code in both compile results (target.sameBranches): legitimate for a model without an is_incremental() branch; otherwise the second compile result was not compiled in the incremental state, which is the caller's statement and is not checked.")
+    | _, _ =>
+      "The compiled artifacts were read. No target was named: whether any table is inside the supported range was not judged.") ++
+  (if rep.withoutIncrementalResult = 0 then "" else
+    " No incremental compile result was given (--compiled-incremental): " ++
+    toString rep.withoutIncrementalResult ++
+    " incremental model(s) were not read as incremental nodes and are outside the supported range.") ++
+  " This is not a verification result."
+
+/-- 意味: 操作 `read` の答え。結果（終了コードはここから決まる）と、作れたところまでの報告。 -/
+structure Answer where
+  outcome : Cli.Outcome
+  report : Option ReadReport
+
+/-- **The operation `read`**: from what the shell hands over to the outcome and the report.
+
+意味: 操作 `read` の判定の全体。シェルが渡したもの（打たれたままのコマンドラインと成果物の内容）
+から、結果と報告を作る。コマンドラインの確認、組合せの確認、成果物の見分けと読み取り、
+読み取ったものについての判定を、この順に行う。 -/
+def readAnswer (i : ReadInput) : Answer :=
+  match Cli.parse ⟨i.operation, i.options⟩ with
+  | .error e => ⟨.usage e, none⟩
+  | .ok inv =>
+    if inv.operation ≠ .read then ⟨.usage (.unknownOperation i.operation), none⟩
+    else if inv.get .framework = some "dataform" ∧ (inv.get .compiledIncremental).isSome then
+      ⟨.usage (.notApplicable .compiledIncremental), none⟩
+    else
+      match inv.combination with
+      | none => ⟨.usage (.missingOption .framework), none⟩
+      | some k =>
+        if k.supported = false then ⟨.unsupported (.combination k), none⟩
+        else
+          match recognise i (inv.get .compiledIncremental).isSome with
+          | .error msg => ⟨.input (.artifact msg), none⟩
+          | .ok r =>
+            ⟨(judge inv r).1,
+              some ⟨r, dependencyOrder r.extraction.content, problems r.extraction.content,
+                (inv.get .target).isSome, (judge inv r).2⟩⟩
+
+/-- The format in which the answer is printed.
+
+意味: 答えを出す形式。コマンドラインが確認（`Cli.parse`）を通ったときは、`--format` が指定した
+形式。通らなかったときは、人が読む形式（確認を通らないコマンドラインのオプションは当てにしない
+ので、`--format json` と打たれていても、確認で見つかった呼び出し方の誤りは人が読む形式で出る）。 -/
+def answerFormat (i : ReadInput) : Cli.Format :=
+  match Cli.parse ⟨i.operation, i.options⟩ with
+  | .ok inv => inv.format
+  | .error _ => .human
+
+/-! ## The identification of a node's definition -/
+
+/-- 意味: 対応づけた更新を、JSON の値にしたもの。 -/
+def DeclaredUpdate.toJson : DeclaredUpdate → Json
+  | .append => .obj [("kind", .str "append")]
+  | .mergeByKey cols => .obj [("kind", .str "mergeByKey"), ("columns", .arr (cols.map .str))]
+  | .other reason => .obj [("kind", .str "other"), ("name", .str reason)]
+
+/-- 意味: 全件更新を許すかどうかを、文字にしたもの。 -/
+def fullRefreshName : Pipeline.FullRefresh → String
+  | .allowed => "allowed"
+  | .never => "never"
+
+/-- 意味: 文字列か「なし」を、JSON の値にしたもの。 -/
+def optStr : Option String → Json
+  | some s => .str s
+  | none => .null
+
+/-- The canonical text of a node's definition: what its digest is computed from. It names
+every part of the definition: kind, creation query, the declaration of the update (query,
+strategy and key as written, mapped update, full-refresh declaration) and the declared
+features without formal meaning.
+
+意味: ノードのコンパイル済みの定義の、正準な文字列。識別値は、この文字列の SHA-256 とする。定義の
+すべての部分（種別、作成のクエリ、更新の宣言、意味を定めていない宣言された機能）を、決まった
+順に書く。対応している種別と同じ名前の「その他」の種別を区別するため、「その他」には接頭辞を
+付ける。 -/
+def Definition.canonical (d : Definition) : String :=
+  (Json.obj
+    [ ("kind", .str (match d.kind with
+        | .other name => "other:" ++ name
+        | k => kindName k)),
+      ("createSql", optStr d.createSql),
+      ("incremental", match d.incremental with
+        | none => .null
+        | some inc => .obj
+          [ ("query", optStr inc.query), ("declaredStrategy", optStr inc.strategy),
+            ("declaredKey", .str inc.uniqueKey.written), ("method", inc.update.toJson),
+            ("fullRefresh", .str (fullRefreshName inc.fullRefresh)) ]),
+      ("declaredUnsupported", .arr (d.declaredUnsupported.map fun f =>
+        .arr [.str f.1, .str f.2])) ]).render
+
+/-! ## What the operation guarantees -/
+
+/-- 意味: 結果が、操作 `read` の出しうる種類（答えを届けた、呼び出し方の誤り、入力が使えない、
+対応範囲外）であること。検証の判定や成果物の検査の結果ではない。 -/
+def readKind : Cli.Outcome → Bool
+  | .delivered | .usage _ | .input _ | .unsupported _ => true
+  | _ => false
+
+/-- 補助定理: 組合せの確認が返す結果は、操作 `read` の出しうる種類で、「答えを届けた」ではない
+（`judge_kind`、`judge_delivered` の証明に使う）。
+
+変数:
+* `inv` — コマンドの呼び出し。例: `read --framework dbt …`
+* `f` — 成果物から見分けた枠組み。例: Dataform
+* `cfg` — 成果物に書かれた実行先から決まる設定。例: 方言 `googlesql`、エンジン `bigquery`
+* `o` — 確認が返した結果。例: 枠組みの食い違いによる「入力が使えない」 -/
+theorem combinationOutcome_kind (inv : Cli.Invocation) (f : Cli.Framework) (cfg : ExecConfig)
+    (o : Cli.Outcome) (h : Cli.combinationOutcome inv f cfg = some o) :
+    readKind o = true ∧ o ≠ .delivered := by
+  unfold Cli.combinationOutcome at h
+  split at h
+  · cases h
+  · split at h
+    · split at h
+      · split at h
+        · cases h
+        · cases h; exact ⟨rfl, by simp⟩
+      · cases h; exact ⟨rfl, by simp⟩
+    · cases h; exact ⟨rfl, by simp⟩
+
+/-- 補助定理: 対象についての判定の結果は、操作 `read` の出しうる種類である。
+
+変数:
+* `e` — 読み取った内容。例: ノード `mart.sales`、`stg.orders`
+* `same` — 2 つのコンパイル済みコードが同じ増分更新のノードの名前。例: 空
+* `t` — 指定された対象の名前。例: `mart.sales` -/
+theorem judgeTarget_kind (e : Content) (same : List String) (t : String) :
+    readKind (judgeTarget e same t).1 = true := by
+  unfold judgeTarget
+  split
+  · rfl
+  · split
+    · rfl
+    · split <;> rfl
+
+/-- 補助定理: 読み取ったものについての判定の結果は、操作 `read` の出しうる種類である。
+
+変数:
+* `inv` — コマンドの呼び出し。例: `read --framework dataform …`
+* `r` — 読み取ったもの。例: Dataform のコンパイル結果の読み取り -/
+theorem judge_kind (inv : Cli.Invocation) (r : Reading) : readKind (judge inv r).1 = true := by
+  unfold judge
+  split
+  · rfl
+  · split
+    · rename_i o ho
+      exact (combinationOutcome_kind _ _ _ o ho).1
+    · split
+      · rfl
+      · split
+        · rfl
+        · split
+          · rfl
+          · exact judgeTarget_kind _ _ _
+
+/-- 補助定理: 操作 `read` の結果は、答えを届けた・呼び出し方の誤り・入力が使えない・対応範囲外の
+どれかである（`read_exit_zero_iff` の証明に使う）。
+
+変数:
+* `i` — シェルが渡したもの。例: `read --framework dbt …` のコマンドラインと成果物の内容 -/
+theorem readAnswer_kind (i : ReadInput) : readKind (readAnswer i).outcome = true := by
+  unfold readAnswer
+  split
+  · rfl
+  · split
+    · rfl
+    · split
+      · rfl
+      · split
+        · rfl
+        · split
+          · rfl
+          · split
+            · rfl
+            · exact judge_kind _ _
+
+/-- **操作 `read` の終了コードが 0 になるのは、結果が「答えを届けた」のとき、ちょうどそのときで
+ある。** 呼び出し方の誤り、使えない入力、対応範囲外で 0 になることはない。
+
+変数:
+* `i` — シェルが渡したもの。例: `read --framework dbt …` のコマンドラインと、2 つのディレクトリの内容 -/
+theorem read_exit_zero_iff (i : ReadInput) :
+    Cli.exitCode (readAnswer i).outcome = 0 ↔ (readAnswer i).outcome = .delivered := by
+  have hk := readAnswer_kind i
+  rw [Cli.exit_zero_iff]
+  constructor
+  · rintro (h | ⟨r, h, -⟩ | h)
+    · exact h
+    · rw [h] at hk; cases hk
+    · rw [h] at hk; cases hk
+  · exact Or.inl
+
+/-- **If the judgement of a reading is "delivered", the reading was accepted in full**:
+nothing makes the artifacts unusable, the named framework, dialect and engine agree with
+the artifact, the extraction is consistent (so its common graph exists and has no cycle),
+nothing in the artifact as a whole is outside the supported range, and — if a target is
+named — the name denotes exactly one node and nothing the reading can see puts a node of
+its closure over the declared dependencies outside the supported range.
+
+**読み取ったものについての判定が「答えを届けた」なら、読み取りは全面的に受け付けられている。**
+成果物を使えなくする理由が無く、明示された枠組み・方言・エンジンが成果物と一致し、読み取った
+内容は整合しており（したがって共通の依存グラフが得られ、循環が無い）、成果物全体について
+対応範囲の外にあるものが無い。対象が指定されていれば、その名前はちょうど一つのノードを指し、
+その依存閉包（宣言された依存の上）のどのノードにも、読み取りの時点で分かる「対応範囲の外に
+ある理由」が無い。SQL が対応範囲にあることは、ここからは言えない（SQL は解析していない）。
+閉包の外にあって対応しているノードでないもの（操作、フックなど）は、報告に挙がるだけで、この
+判定を変えない。それらが閉包の中のテーブルに書き込まないことも、ここからは言えない。閉包の中で
+2 つのコンパイル済みコードが同じ増分更新のノードも、報告に挙がるだけで、この判定を変えない
+（増分クエリとして読んだものが、実際に実行される増分クエリであることは、ここからは言えない）。
+対象が指定されていなければ、対応範囲の判定は、どのテーブルについても行われていない。
+
+変数:
+* `inv` — コマンドの呼び出し。例: `read --framework dataform … --target p.mart.sales`
+* `r` — 読み取ったもの。例: Dataform のコンパイル結果の読み取り
+* `t` — 指定された対象の名前。例: `p.mart.sales`
+* `x` — その名前が指すノード。例: `p.mart.sales`
+* `C` — 対象の依存閉包。例: `p.stg.orders`、`p.mart.sales` -/
+theorem judge_delivered (inv : Cli.Invocation) (r : Reading)
+    (h : (judge inv r).1 = .delivered) :
+    r.malformed = [] ∧
+      Cli.combinationOutcome inv r.extraction.framework r.config = none ∧
+      Consistent r.extraction.content ∧ r.unsupported = [] ∧
+      ∀ t, inv.get .target = some t →
+        ∃ x C, resolveTarget r.extraction.content t = .ok x ∧
+          targetClosure r.extraction.content x = some C ∧
+          closureUnsupported r.extraction.content C = [] ∧
+          (judge inv r).2 = some ⟨x, C, closureSources r.extraction.content C, [],
+            outsideUnanalysed r.extraction.content C, C.filter r.sameBranches.contains⟩ := by
+  unfold judge at h ⊢
+  cases hm : r.malformed with
+  | cons m ms => simp [hm] at h
+  | nil =>
+    simp only [hm] at h ⊢
+    cases hc : Cli.combinationOutcome inv r.extraction.framework r.config with
+    | some o =>
+      simp only [hc] at h
+      exact absurd h (combinationOutcome_kind _ _ _ o hc).2
+    | none =>
+      simp only [hc] at h ⊢
+      cases hp : problems r.extraction.content with
+      | cons p ps => simp [hp] at h
+      | nil =>
+        simp only [hp] at h ⊢
+        cases hu : r.unsupported with
+        | cons u us => simp [hu] at h
+        | nil =>
+          simp only [hu] at h ⊢
+          refine ⟨trivial, trivial, (problems_eq_nil_iff _).1 hp, trivial, fun t ht => ?_⟩
+          simp only [ht] at h ⊢
+          unfold judgeTarget at h ⊢
+          cases hr : resolveTarget r.extraction.content t with
+          | error err => simp [hr] at h
+          | ok x =>
+            simp only [hr] at h ⊢
+            cases hcl : targetClosure r.extraction.content x with
+            | none => simp [hcl] at h
+            | some C =>
+              simp only [hcl] at h ⊢
+              cases hcu : closureUnsupported r.extraction.content C with
+              | cons u us => simp [hcu] at h
+              | nil =>
+                refine ⟨x, C, ?_, ?_, hcu, ?_⟩
+                · first | rfl | exact hr
+                · first | rfl | exact hcl
+                · first | rfl | simp [hcu]
+
+/-- **A reading that is unusable ends with "unusable input" (exit code 3)**, whatever
+else the artifact says and whatever target is named.
+
+**使えない理由が一つでもある読み取りについての判定は、「入力が使えない」（終了コード 3）である。**
+ほかに何が書かれていても、どの対象が指定されていても、対応範囲外（4）や「答えを届けた」（0）に
+なることはない。Dataform の `graph_errors_unusable`・`unknown_version_unusable`、dbt の
+`run_unusable`・`same_invocation_unusable` が「使えない理由がある」と述べる読み取りは、これにより
+終了コード 3 になる。
+
+変数:
+* `inv` — コマンドの呼び出し。例: `read --framework dbt …`
+* `r` — 読み取ったもの。例: `--empty` を付けてコンパイルした結果の読み取り -/
+theorem malformed_unusable (inv : Cli.Invocation) (r : Reading) (h : r.malformed ≠ []) :
+    (∃ m, (judge inv r).1 = .input (.artifact m)) ∧ Cli.exitCode (judge inv r).1 = 3 := by
+  unfold judge
+  cases hm : r.malformed with
+  | nil => exact absurd hm h
+  | cons m ms => exact ⟨⟨m, rfl⟩, rfl⟩
+
+/-- **If `read` ends with exit code 0, the command line was a well-formed `read`, the
+artifacts were recognised and read, and the reading was accepted in full**
+(`judge_delivered`); the report carries the reading, a dependency order of all nodes and
+no defect.
+
+**操作 `read` が終了コード 0 で終わったなら、コマンドラインは確認を通った `read` の呼び出しで
+あり、成果物は見分けられて読み取られ、読み取りは全面的に受け付けられている。** 報告は、その
+読み取りと、すべてのノードの依存の順を持ち、読み取った内容の欠陥は無い。枠組みが食い違う
+成果物、使えない成果物、循環のある成果物、対応範囲の外にあるものを対象の依存閉包に含む成果物で、
+終了コードが 0 になることはない。
+
+変数:
+* `i` — シェルが渡したもの。例: `read --framework dbt …` のコマンドラインと、2 つのディレクトリの内容
+* `inv` — 確認を通った呼び出し。例: 操作 `read`、枠組み `dbt`
+* `rep` — 読み取りの報告。例: ノード 31 個の読み取りの報告 -/
+theorem read_delivered (i : ReadInput) (h : Cli.exitCode (readAnswer i).outcome = 0) :
+    ∃ inv rep, Cli.parse ⟨i.operation, i.options⟩ = .ok inv ∧ inv.operation = .read ∧
+      (readAnswer i).report = some rep ∧
+      recognise i (inv.get .compiledIncremental).isSome = .ok rep.reading ∧
+      (judge inv rep.reading).1 = .delivered ∧
+      rep.problems = [] ∧ rep.order.isSome = true ∧ rep.target = (judge inv rep.reading).2 := by
+  have hd := (read_exit_zero_iff i).1 h
+  unfold readAnswer at hd ⊢
+  cases hp : Cli.parse ⟨i.operation, i.options⟩ with
+  | error e => simp [hp] at hd
+  | ok inv =>
+    simp only [hp] at hd ⊢
+    by_cases hop : inv.operation ≠ .read
+    · simp [hop] at hd
+    · simp only [hop, ↓reduceIte] at hd ⊢
+      by_cases hdf : inv.get .framework = some "dataform" ∧
+          (inv.get .compiledIncremental).isSome
+      · simp [hdf] at hd
+      · simp only [hdf, ↓reduceIte] at hd ⊢
+        cases hk : inv.combination with
+        | none => simp [hk] at hd
+        | some k =>
+          simp only [hk] at hd ⊢
+          by_cases hs : k.supported = false
+          · simp [hs] at hd
+          · simp only [hs] at hd ⊢
+            cases hr : recognise i (inv.get .compiledIncremental).isSome with
+            | error msg => simp [hr] at hd
+            | ok r =>
+              simp only [hr] at hd ⊢
+              have hj := judge_delivered inv r hd
+              refine ⟨inv, _, rfl, by simpa using hop, rfl, hr, hd, ?_, ?_, rfl⟩
+              · exact (problems_eq_nil_iff _).2 hj.2.2.1
+              · exact hj.2.2.1.ordered
+
+end Flowtract.Adapter

@@ -10,10 +10,18 @@
 //! shares the catalog of this repository passes commit identifiers). They are shown in
 //! the catalog as given. The product command `flowtract docs` has no such option: its
 //! options are those of the formal specification (`Flowtract.Cli`).
+//!
+//! `read-input` takes the arguments of `flowtract read` and prints the input document
+//! that `read` would hand to the reader (`flowtract-read`), without starting it: the files
+//! named by `--compiled` / `--compiled-incremental` are read, nothing is judged, nothing
+//! is written. It is the means to run the reader by hand
+//! (`flowtract-dev read-input ... | flowtract-read`). `read --reader <flowtract-read>
+//! <the options of flowtract read>` is `flowtract read` with the path of the reader given
+//! (first, as for `catalog --generator`) instead of the reader beside the executable.
 
 use std::path::PathBuf;
 
-use flowtract_cli::{docs, finish, parse_docs, Labels, Outcome, TRUST_BOUNDARY};
+use flowtract_cli::{docs, finish, parse_docs, read, read_input, Labels, Outcome, TRUST_BOUNDARY};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -31,8 +39,13 @@ fn main() {
             }
             Err(o) => o,
         },
+        Some("read-input") => read_input(&args[1..]),
+        Some("read") => match (args.get(1).map(String::as_str), args.get(2)) {
+            (Some("--reader"), Some(reader)) => read(&args[3..], &PathBuf::from(reader)),
+            _ => Outcome::Usage("flowtract-dev read needs --reader <flowtract-read> as its first option".into()),
+        },
         _ => Outcome::Usage(format!(
-            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--baseline <dir>] [--overwrite yes] [--revision <label>] [--baseline-revision <label>]. {}",
+            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--baseline <dir>] [--overwrite yes] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read>. {}",
             TRUST_BOUNDARY
         )),
     };

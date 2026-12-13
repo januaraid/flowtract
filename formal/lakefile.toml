@@ -17,3 +17,13 @@ globs = ["Generator.+"]
 name = "flowtract-model"
 root = "Generator.Main"
 supportInterpreter = true
+
+# The reader of compiled artifacts: runs the reading rules of the specification
+# (Flowtract.Adapter.readAnswer) on the content the shell hands over.
+[[lean_lib]]
+name = "Reader"
+globs = ["Reader.+"]
+
+[[lean_exe]]
+name = "flowtract-read"
+root = "Reader.Main"

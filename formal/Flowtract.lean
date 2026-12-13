@@ -21,7 +21,13 @@ import Flowtract.Examples.EndToEnd
 import Flowtract.ReviewModel
 import Flowtract.Report
 import Flowtract.Cli
+import Flowtract.Adapter.Json
+import Flowtract.Adapter.Update
 import Flowtract.Adapter
+import Flowtract.Adapter.Policy
+import Flowtract.Adapter.Dataform
+import Flowtract.Adapter.Dbt
+import Flowtract.Adapter.Read
 import Flowtract.Effects
 import Flowtract.Reach
 import Flowtract.Assist

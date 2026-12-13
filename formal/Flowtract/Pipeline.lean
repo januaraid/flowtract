@@ -7,10 +7,14 @@ import Flowtract.Identity
 
 * `nodeSem`: the table of one node after the run. A full-refresh node (`table`, `view`)
   is replaced by the result of its query. An incremental node is created from its creation
-  query when its table does not exist yet or a full refresh is requested, and otherwise
-  updated: the declared update method (`UpdateMethod`: append, merge by key) is applied to
-  the state before the run and the result of the incremental query, which may read that
-  state. The state before the run is part of the input database.
+  query when its table does not exist yet. When the table exists, the permitted outcomes
+  are those of **every run the project's code allows**: the incremental run (the declared
+  update method — `UpdateMethod`: append, merge by key — applied to the state before the
+  run and the result of the incremental query, which may read that state) and, unless the
+  project declares that the table is never rebuilt (`FullRefresh.never`), the full refresh
+  (the creation query again). Whether a particular run is a full refresh is not an input:
+  a proposition proved for the node holds whichever of the permitted runs happens. The
+  state before the run is part of the input database.
 * `RunDag`: composed semantics of a checked closure in topological order. Each node
   reads the current database and replaces the table under its own name by its state after
   the run. A failing or diverging node aborts the run; no partial write is observable
@@ -19,7 +23,7 @@ import Flowtract.Identity
   resolved node definitions by a trusted resolver (GoogleSQL resolution of compiled SQL;
   external obligation).
 * `Runs`, `invariant_after_runs`: what a property "after every run" needs: the initial
-  case and the preservation step, both.
+  case and the preservation step, both, each for every run the code allows.
 * `runDag_lower` / `dagLowering_sound`: per-node lowering preserves the composed semantics.
 * `runDag_mono` / `dagSem_mono`: node-level conformance lifts to the pipeline.
 
@@ -125,24 +129,54 @@ inductive UpdateMethod where
   | other (name : String)
   deriving DecidableEq, Repr
 
-/-- 意味: 増分更新のノードの、増分実行のための宣言。増分クエリ、更新方式、全件更新の指定
-からなる。
+/-- Whether the project's code allows the table of an incremental node to be rebuilt by a
+full refresh. Declared data read from the compiled artifact; never a setting of one run.
 
-例: 増分クエリ `SELECT … FROM stg.orders WHERE …`、方式は「追加」、全件更新の指定なし。 -/
+意味: 増分更新のノードのテーブルを、全件更新（作成のクエリによる作り直し）で作り直すことを、
+プロジェクトのコードが許しているかどうかの宣言。コンパイル成果物に書かれた宣言であり、1 回の
+実行の指定ではない。ある実行が全件更新かどうかは、入力に含めない: 許されている実行のすべてを
+検証の対象にする。
+
+例: Dataform の `protected: true`、dbt の `full_refresh: false` を宣言したノードは「作り直さない」。
+宣言の無いノードは「許される」。 -/
+inductive FullRefresh where
+  /-- A full refresh may be requested for any run (dbt `--full-refresh`, Dataform
+  `--full-refresh`): both the full refresh and the incremental run are permitted runs of an
+  existing table, and both are verified.
+
+  意味: 全件更新が許される。どの実行でも、全件更新を指定できる。テーブルが既にあるときの実行は、
+  全件更新（作成のクエリ）にも増分実行にもなりうるので、両方を検証の対象にする。 -/
+  | allowed
+  /-- The project declares that the table is never rebuilt (Dataform `protected: true`,
+  dbt `full_refresh: false`): a run on an existing table is always the incremental run.
+  The table is still created by the creation query when it does not exist.
+
+  意味: 作り直さない。プロジェクトが、このテーブルを全件更新で作り直さないと宣言している。
+  テーブルが既にあるときの実行は、必ず増分実行である。テーブルがまだ無いときは、この宣言が
+  あっても、作成のクエリでテーブルを作る。 -/
+  | never
+  deriving DecidableEq, Repr
+
+/-- 意味: 増分更新のノードの、増分実行のための宣言。増分クエリ、更新方式、全件更新を許すか
+どうかの宣言からなる。
+
+例: 増分クエリ `SELECT … FROM stg.orders WHERE …`、方式は「追加」、全件更新は許される。 -/
 structure Incremental (α : Type) where
   /-- 意味: 増分実行で評価するクエリ。通常の入力、上流の結果に加えて、自分のテーブルの更新前の
   状態を読める。例: `SELECT … FROM stg.orders WHERE day > (SELECT MAX(day) FROM mart.sales)`。 -/
   query : α
   /-- 意味: 増分クエリの結果を更新前の状態に適用する方式。 -/
   method : UpdateMethod
-  /-- A requested full refresh of this node: a declared run setting (dbt `--full-refresh` /
-  `full_refresh`, Dataform `--full-refresh` together with `protected`). It is part of the
-  input; Flowtract does not decide when a full refresh is to be made.
+  /-- Whether the project's code allows a full refresh of this node (`FullRefresh`). It is
+  a declaration of the project, not a setting of the run under verification: no run
+  setting removes the full refresh or the incremental run from what is verified. When a
+  full refresh is in fact made is an operational matter outside Flowtract.
 
-  意味: この実行で、このノードを全件更新（作り直し）すると指定されているなら true。宣言された
-  実行設定であり、入力の一部である。いつ全件更新に切り替えるかは運用の判断で、Flowtract は
-  決めない。例: `--full-refresh` を付けた実行なら true。 -/
-  fullRefresh : Bool
+  意味: このノードの全件更新（作り直し）を、プロジェクトのコードが許しているかどうかの宣言。
+  検証する実行についての指定ではない: 実行時の指定によって、全件更新か増分実行のどちらかが
+  検証の対象から外れることは無い。実際にいつ全件更新を行うかは運用の判断で、Flowtract は
+  扱わない。例: 宣言が無ければ「許される」。 -/
+  fullRefresh : FullRefresh
   deriving DecidableEq
 
 /-- The resolved definition of one node: the query that creates its table and, for an
@@ -151,8 +185,10 @@ incremental node, the declaration of the incremental run.
 意味: ノード 1 つの解決済みの定義。テーブルを作るクエリ（作成のクエリ）と、増分更新のノード
 なら増分実行のための宣言からなる。table・view のノードには増分の宣言が無く、実行のたびに
 作成のクエリの結果でテーブル全体を置き換える。増分更新のノードでは、作成のクエリは初回の
-作成（テーブルがまだ無いとき）と全件更新のときに使う。Dataform は両方のクエリをコンパイル
-結果に持つ。dbt のコンパイル済み SQL は、対象のテーブルの有無によってどちらか一方になる。
+作成（テーブルがまだ無いとき）と全件更新のときに使う。増分更新のノードの検証は、作成の
+クエリと増分クエリの両方を対象にする: どちらか一方だけでは、ノードの定義にならない。
+Dataform は両方のクエリをコンパイル結果に持つ。dbt のコンパイル済み SQL は、対象のテーブルの
+有無によってどちらか一方になる。
 
 例: 作成のクエリ `SELECT … FROM stg.orders`、増分クエリ
 `SELECT … FROM stg.orders WHERE day > (SELECT MAX(day) FROM mart.sales)`、方式「追加」。 -/
@@ -250,22 +286,28 @@ inductive UpdateRun (run : Outcome Table → Prop) (m : UpdateMethod) (pre : Tab
   | fail : run .failure → UpdateRun run m pre .failure
   | diverge : run .divergence → UpdateRun run m pre .divergence
 
-/-- The table of one node after the run, as permitted outcomes: the update applied to the
-state before the run and the result of the query that this run evaluates.
+/-- The table of one node after the run, as permitted outcomes: the outcomes of every run
+the project's code allows on the given state before the run.
 
 意味: ノード 1 つの実行の意味。入力のデータベース（通常の入力、上流の結果、このノードの
 テーブルの更新前の状態を含む）に対して、実行後のこのノードのテーブル（最終状態）として
-許される結果を定める。
+許される結果を定める。許される結果は、プロジェクトのコードが許す実行のすべての結果である。
 
 * table・view（増分の宣言が無い）: 作成のクエリの結果そのもの（全件置換）。
-* 増分更新のノードで、テーブルがまだ無い（更新前の状態が「なし」）か、全件更新が指定されて
-  いる: 作成のクエリの結果そのもの。作成のクエリには自分のテーブルを見せない。
-* 増分更新のノードで、テーブルがあり、全件更新の指定が無い: 増分クエリを、更新前の状態を
-  含む入力で評価し、その結果を更新方式に従って更新前の状態に適用したもの。
+* 増分更新のノードで、テーブルがまだ無い（更新前の状態が「なし」）: 作成のクエリの結果
+  そのもの（初回の作成）。作成のクエリには自分のテーブルを見せない。
+* 増分更新のノードで、テーブルがある: 次の実行のどちらの結果も許される。
+  (1) 増分実行 — 増分クエリを、更新前の状態を含む入力で評価し、その結果を更新方式に従って
+  更新前の状態に適用したもの。(2) 全件更新 — 作成のクエリを、自分のテーブルを見せない入力で
+  評価した結果そのもの。ただし、プロジェクトがこのテーブルを作り直さないと宣言している
+  （`FullRefresh.never`）ときは、(1) だけである。
 
-どの実行になるかは、与えられた更新前の状態と、宣言された全件更新の指定だけで決まる。
+ある実行が全件更新かどうかは、入力に含めない。したがって、このノードについて証明された
+命題は、許される実行のどれが行われても成り立ち、実行時の指定によって、作成のクエリか
+増分クエリの一方が検証の対象から外れることは無い。
 
-例: `mart.sales` が既に 2 行あり、増分クエリの結果が 1 行、方式が「追加」なら、最終状態は 3 行。
+例: `mart.sales` が既に 2 行あり、増分クエリの結果が 1 行、方式が「追加」、全件更新は許される
+なら、3 行の最終状態（増分実行）と、作成のクエリの結果（全件更新）の両方が許される。
 `mart.sales` がまだ無ければ、最終状態は作成のクエリの結果。 -/
 def nodeSem {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) :
     Semantics Database Table :=
@@ -276,8 +318,8 @@ def nodeSem {α : Type} (sem : α → Semantics Database Table) (n : String) (P 
       match db n with
       | none => sem P.create (dropTable db n) o
       | some pre =>
-        if inc.fullRefresh then sem P.create (dropTable db n) o
-        else UpdateRun (sem inc.query db) inc.method pre o
+        (inc.fullRefresh = .allowed ∧ sem P.create (dropTable db n) o) ∨
+          UpdateRun (sem inc.query db) inc.method pre o
 
 /-- A full-refresh node means its query. -/
 theorem nodeSem_table {α : Type} (sem : α → Semantics Database Table) (n : String) (q : α) :
@@ -292,9 +334,9 @@ theorem withPre_self (db : Database) (n : String) : withPre db n (db n) = db := 
   funext x
   by_cases hx : x = n <;> simp [withPre, hx]
 
-/-- **増分更新のノードの作成の実行（テーブルがまだ無いか、全件更新が指定されている）では、
-最終状態は作成のクエリの結果そのものである。** 作成のクエリは、自分のテーブルを「存在しない」と
-した入力で評価される。
+/-- **増分更新のノードの初回の作成（テーブルがまだ無い）では、最終状態は作成のクエリの結果
+そのものである。** 作成のクエリは、自分のテーブルを「存在しない」とした入力で評価される。
+全件更新を許すかどうかの宣言には依らない。
 
 変数:
 * `sem` — クエリの意味。例: GoogleSQL のクエリの意味
@@ -305,55 +347,106 @@ theorem withPre_self (db : Database) (n : String) : withPre db n (db n) = db := 
 * `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
 theorem nodeSem_creation {α : Type} (sem : α → Semantics Database Table) (n : String)
     (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc) (db : Database)
-    (hc : db n = none ∨ inc.fullRefresh = true) (o : Outcome Table) :
+    (hc : db n = none) (o : Outcome Table) :
     nodeSem sem n P db o ↔ sem P.create (dropTable db n) o := by
   unfold nodeSem
-  rw [hi]
-  cases hn : db n with
-  | none => exact Iff.rfl
-  | some pre =>
-    rcases hc with hc | hc
-    · rw [hn] at hc
-      cases hc
-    · simp [hc]
+  simp [hi, hc]
 
-/-- **増分更新のノードの増分実行（テーブルがあり、全件更新の指定が無い）では、最終状態は、
-増分クエリの結果を、更新方式に従って更新前の状態に適用したものである。** 増分クエリは、
-更新前の状態を含む入力で評価される。
+/-- **テーブルが既にある増分更新のノードで許される結果は、増分実行の結果と、全件更新が
+許されているなら全件更新の結果の、どちらかであり、それに限る。** 増分実行の結果は、増分
+クエリ（更新前の状態を含む入力で評価する）の結果を、更新方式に従って更新前の状態に適用した
+もの。全件更新の結果は、作成のクエリ（自分のテーブルを「存在しない」とした入力で評価する）の
+結果そのもの。ある実行がどちらであるかは入力に無いので、このノードについての命題は、両方に
+ついて成り立たなければ証明できない。
 
 変数:
 * `sem` — クエリの意味。例: GoogleSQL のクエリの意味
 * `n` — ノードの名前。例: `mart.sales`
 * `P` — ノードの解決済みの定義。例: 作成のクエリと増分クエリを持つ `mart.sales` の定義
-* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」の宣言
+* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」、全件更新は許される
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に 2 行ある入力
+* `pre` — このノードのテーブルの更新前の内容。例: その 2 行
+* `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
+theorem nodeSem_existing {α : Type} (sem : α → Semantics Database Table) (n : String)
+    (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc) (db : Database)
+    (pre : Table) (hn : db n = some pre) (o : Outcome Table) :
+    nodeSem sem n P db o ↔
+      (inc.fullRefresh = .allowed ∧ sem P.create (dropTable db n) o) ∨
+        UpdateRun (sem inc.query db) inc.method pre o := by
+  unfold nodeSem
+  simp [hi, hn]
+
+/-- **プロジェクトが作り直さないと宣言した増分更新のノードでは、テーブルが既にあるときの
+最終状態は、増分クエリの結果を、更新方式に従って更新前の状態に適用したものである。** 増分
+クエリは、更新前の状態を含む入力で評価される。全件更新が許されているノードでは、増分実行の
+結果は許される結果の一部であり（`nodeSem_existing`）、ほかに全件更新の結果がある。
+
+変数:
+* `sem` — クエリの意味。例: GoogleSQL のクエリの意味
+* `n` — ノードの名前。例: `mart.sales`
+* `P` — ノードの解決済みの定義。例: 作成のクエリと増分クエリを持つ `mart.sales` の定義
+* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」、作り直さない
 * `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に 2 行ある入力
 * `pre` — このノードのテーブルの更新前の内容。例: その 2 行
 * `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
 theorem nodeSem_incremental {α : Type} (sem : α → Semantics Database Table) (n : String)
     (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc) (db : Database)
-    (pre : Table) (hn : db n = some pre) (hf : inc.fullRefresh = false) (o : Outcome Table) :
+    (pre : Table) (hn : db n = some pre) (hf : inc.fullRefresh = .never) (o : Outcome Table) :
     nodeSem sem n P db o ↔ UpdateRun (sem inc.query db) inc.method pre o := by
-  unfold nodeSem
-  simp [hi, hn, hf]
+  rw [nodeSem_existing sem n P inc hi db pre hn]
+  simp [hf]
 
-/-- **作成の実行の結果は、更新前の状態に依らない。** 全件更新が指定された増分更新のノードでは、
-更新前の状態を何に差し替えても、許される結果は同じである。
+/-- **全件更新の結果は、同じ入力から自分のテーブルを取り除いた入力での、初回の作成の結果で
+ある。** 全件更新が許されている増分更新のノードでは、入力のデータベースからこのノードの
+テーブルを「存在しない」にしたものに対して許される結果（初回の作成の結果）は、どれも、もとの
+入力のデータベース（テーブルがあってもよい）に対しても許される結果である。
+
+初回の作成と全件更新は、どちらも作成のクエリを、自分のテーブルを見せない入力で評価するので、
+結果のテーブルは、ほかの入力から同じように決まる。違うのは入力のデータベースである: 初回の
+作成ではテーブルが無く、全件更新ではテーブルがある。明示された前提と要件の条件は入力の
+データベースについて述べるので、テーブルが無いことを前提にした証明は、全件更新には及ばない。
+更新前の状態に触れる要件の条件は、全件更新では、テーブルがある入力について成り立たなければ
+ならない。
 
 変数:
 * `sem` — クエリの意味。例: GoogleSQL のクエリの意味
 * `n` — ノードの名前。例: `mart.sales`
-* `P` — ノードの解決済みの定義。例: 全件更新が指定された `mart.sales` の定義
-* `inc` — そのノードの増分実行のための宣言。例: 全件更新の指定がある宣言
-* `db` — 入力のデータベース。例: `stg.orders` に 3 行ある入力
-* `pre` — 一方の更新前の状態。例: テーブルが無い
-* `pre'` — もう一方の更新前の状態。例: 2 行のテーブルがある
-* `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
-theorem fullRefresh_ignores_prestate {α : Type} (sem : α → Semantics Database Table) (n : String)
+* `P` — ノードの解決済みの定義。例: 作成のクエリと増分クエリを持つ `mart.sales` の定義
+* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」、全件更新は許される
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に 2 行ある入力
+* `o` — このノードのテーブルについての結果。例: 作成のクエリの結果の 3 行での成功 -/
+theorem fullRefresh_is_creation {α : Type} (sem : α → Semantics Database Table) (n : String)
     (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc)
-    (hf : inc.fullRefresh = true) (db : Database) (pre pre' : PreState) (o : Outcome Table) :
-    nodeSem sem n P (withPre db n pre) o ↔ nodeSem sem n P (withPre db n pre') o := by
-  rw [nodeSem_creation sem n P inc hi _ (Or.inr hf), nodeSem_creation sem n P inc hi _ (Or.inr hf),
-    dropTable_withPre, dropTable_withPre]
+    (hf : inc.fullRefresh = .allowed) (db : Database) (o : Outcome Table)
+    (h : nodeSem sem n P (dropTable db n) o) : nodeSem sem n P db o := by
+  have hd : dropTable (dropTable db n) n = dropTable db n := dropTable_withPre db n none
+  rw [nodeSem_creation sem n P inc hi _ (by simp [dropTable, withPre]), hd] at h
+  cases hn : db n with
+  | none => exact (nodeSem_creation sem n P inc hi db hn o).2 h
+  | some pre => exact (nodeSem_existing sem n P inc hi db pre hn o).2 (Or.inl ⟨hf, h⟩)
+
+/-- **テーブルが既にある増分更新のノードで許される結果は、全件更新が許されているなら、
+テーブルを取り除いた入力での初回の作成の結果か、増分実行の結果であり、それに限る。**
+全件更新の結果と、同じほかの入力での初回の作成の結果は、同じものである。
+
+変数:
+* `sem` — クエリの意味。例: GoogleSQL のクエリの意味
+* `n` — ノードの名前。例: `mart.sales`
+* `P` — ノードの解決済みの定義。例: 作成のクエリと増分クエリを持つ `mart.sales` の定義
+* `inc` — そのノードの増分実行のための宣言。例: 方式「追加」、全件更新は許される
+* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.sales` に 2 行ある入力
+* `pre` — このノードのテーブルの更新前の内容。例: その 2 行
+* `o` — このノードのテーブルについての結果。例: 3 行のテーブルでの成功 -/
+theorem nodeSem_allowed_iff {α : Type} (sem : α → Semantics Database Table) (n : String)
+    (P : NodeProgram α) (inc : Incremental α) (hi : P.incremental = some inc)
+    (hf : inc.fullRefresh = .allowed) (db : Database) (pre : Table) (hn : db n = some pre)
+    (o : Outcome Table) :
+    nodeSem sem n P db o ↔
+      nodeSem sem n P (dropTable db n) o ∨ UpdateRun (sem inc.query db) inc.method pre o := by
+  have hd : dropTable (dropTable db n) n = dropTable db n := dropTable_withPre db n none
+  rw [nodeSem_existing sem n P inc hi db pre hn,
+    nodeSem_creation sem n P inc hi (dropTable db n) (by simp [dropTable, withPre]), hd]
+  simp [hf]
 
 theorem UpdateRun.imp {r₁ r₂ : Outcome Table → Prop} (h : ∀ o, r₁ o → r₂ o) {m : UpdateMethod}
     {pre : Table} {o : Outcome Table} (hr : UpdateRun r₁ m pre o) : UpdateRun r₂ m pre o := by
@@ -379,11 +472,7 @@ theorem nodeSem_mono {α : Type} {s₁ s₂ : α → Semantics Database Table}
       exact h _ _ _ hr
     | some pre =>
       rw [hn] at hr
-      by_cases hf : inc.fullRefresh = true
-      · simp only [hf, ↓reduceIte] at hr ⊢
-        exact h _ _ _ hr
-      · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hr ⊢
-        exact hr.imp (h _ _)
+      exact hr.imp (fun hc => ⟨hc.1, h _ _ _ hc.2⟩) (fun hu => hu.imp (h _ _))
 
 /-! ### What each update method does to the rows -/
 
@@ -819,7 +908,7 @@ theorem dagSem_target_prestate {α : Type} (sem : String → α → Semantics Da
   | divergence => cases ho
 
 /-- 意味: クエリを変換する関数 `f` を、増分実行のための宣言の中のクエリに当てはめる。変換
-できなければ「なし」。更新方式と全件更新の指定は変えない。 -/
+できなければ「なし」。更新方式と、全件更新を許すかどうかの宣言は変えない。 -/
 def Incremental.mapM {α β : Type} (f : α → Option β) (i : Incremental α) :
     Option (Incremental β) :=
   (f i.query).map fun q => ⟨q, i.method, i.fullRefresh⟩
@@ -884,7 +973,9 @@ theorem NodeProgram.mapM_none {α β : Type} {f : α → Option β} {P : NodePro
       exact ⟨i.query, by simp [NodeProgram.queries, hi], h⟩
 
 /-- Mapping the queries of a node by a meaning-preserving translation preserves the
-meaning of the node, whatever its update method. -/
+meaning of the node, whatever its update method and whether or not a full refresh is
+allowed: the creation query and the incremental query are both translated, and the
+permitted runs are the same before and after. -/
 theorem nodeSem_mapM {α β : Type} {s₁ : α → Semantics Database Table}
     {s₂ : β → Semantics Database Table} {f : α → Option β}
     (hf : ∀ a b, f a = some b → ∀ db o, s₁ a db o ↔ s₂ b db o) (n : String)
@@ -901,11 +992,8 @@ theorem nodeSem_mapM {α β : Type} {s₁ : α → Semantics Database Table}
     cases db n with
     | none => exact hcs _ o
     | some pre =>
-      by_cases hfr : i.fullRefresh = true
-      · simp only [hfr, ↓reduceIte]
-        exact hcs _ o
-      · simp only [hfr, Bool.false_eq_true, ↓reduceIte]
-        exact ⟨fun hr => hr.imp fun o' => (hqs db o').1, fun hr => hr.imp fun o' => (hqs db o').2⟩
+      exact or_congr (and_congr_right fun _ => hcs _ o)
+        ⟨fun hr => hr.imp fun o' => (hqs db o').1, fun hr => hr.imp fun o' => (hqs db o').2⟩
 
 /-- 意味: ノードの定義を、SQL のクエリから検証用の中間表現（実行計画）へ変換する。作成の
 クエリと増分クエリのどちらかが変換できなければ「なし」。 -/
@@ -1045,13 +1133,36 @@ A property of the table "after every run" is not what one proof goal states. A p
 speaks about one run: an input (with the state before the run) and the state after it. The
 definitions and theorems below make explicit what has to be established, and by which
 goals, before anything can be said about a sequence of runs. The sequence is a
-mathematical object of these theorems only: no run history is kept or managed. -/
+mathematical object of these theorems only: no run history is kept or managed.
+
+What the sequence models, and what it does not:
+
+* It is a sequence of **successful runs of the model**, each of which may be any run the
+  project's code allows (first creation, incremental run, full refresh where allowed:
+  `nodeSem`). It is not the execution history of a real table.
+* The table before run k+1 is the result of run k. Everything else in the input of a run
+  — the source tables, and the tables of upstream nodes before the run — is given anew
+  for every run and may differ from run to run; it only has to satisfy the stated
+  condition `adm` at each run. That the tables of upstream incremental nodes are in fact
+  carried over between runs is not modelled (an over-approximation: more sequences).
+* A failed or diverging run is not an element of the sequence. The model gives such a run
+  no database after it (`RunDag`, `output`: the outcome is `failure` or `divergence`
+  without a state), so the model itself does not say that the table is unchanged after a
+  failed run. For the node that fails this is the atomic-write requirement of the
+  execution configuration (a trust boundary); upstream nodes that succeeded before the
+  failure have written their tables. The theorems therefore apply to a real table only if
+  the table before each run is the result of the previous successful run — or, after any
+  other event, again satisfies what the preservation step assumes of it. -/
 
 /-- 意味: 同じ対象テーブルについての実行の列。状態 `s` から始めて、各回の入力（通常の入力
 テーブルなど）の列 `dbs` で順に実行し、成功するたびに結果のテーブルを次の回の更新前の状態と
 したとき、最後の状態が `s'` であること。各回の入力（更新前の状態を差し込んだもの）は、外部に
-ついての条件 `adm` を満たすものに限る。定理の中で使う数学的な対象であり、実行の履歴を保存
-したり管理したりするものではない。
+ついての条件 `adm` を満たすものに限る。対象テーブル以外の入力（ソースのテーブル、上流の
+ノードのテーブルの更新前の状態）は、回ごとに与えられ、回ごとに違ってよい。列に入るのは、
+形式モデルの上で成功した実行だけである（各回は、許される実行のどれでもよい）。失敗した実行や
+終わらない実行は列に入らず、その後のテーブルの状態を形式モデルは与えない。定理の中で使う
+数学的な対象であり、実在のテーブルの実行の履歴ではなく、実行の履歴を保存したり管理したり
+するものでもない。
 
 例: テーブルが無い状態から、1 日目と 2 日目の入力で 2 回実行した後の `mart.sales` の状態。 -/
 inductive Runs (sem : Semantics Database Table) (target : String) (adm : Database → Prop) :
@@ -1069,6 +1180,14 @@ inductive Runs (sem : Semantics Database Table) (target : String) (adm : Databas
 無い状態から始まり、毎回の入力が `adm` を満たす実行の列の後にテーブルがあれば、それは `P` を
 満たす。(2) の「更新前の状態が `P` を満たす」は前提であり、(2) だけからは、実際の更新前の状態が
 `P` を満たすことは出てこない（`preservation_alone_insufficient`）。
+
+(1) と (2) は、許される実行のすべてについての命題である: テーブルが既にあるときに全件更新が
+許されているなら、(2) は、増分実行の結果だけでなく、全件更新の結果についても成り立たなければ
+ならない。毎回の入力が `adm` を満たすことは、この定理の仮定（実行の列の定義の中）であり、
+証明されない: 外部で確かめる事柄である。述べているのは形式モデルの上の成功した実行の列に
+ついてであり、実在のテーブルの実行の履歴についてではない。失敗した実行の後のテーブルの状態は
+形式モデルが与えないので、この定理が実在のテーブルに当てはまるのは、各回の更新前の状態が、
+直前の成功した実行の結果であるときに限る。
 
 変数:
 * `sem` — 対象テーブルについてのパイプラインの意味。例: `mart.sales` を作る依存閉包の意味
@@ -1099,14 +1218,14 @@ theorem invariant_after_runs (sem : Semantics Database Table) (target : String)
   exact fun dbs s' hr => key none dbs s' hr (fun _ h => by cases h)
 
 /-- 意味: 例のための意味論。テーブルがまだ無ければ `created` を作り、あれば、更新前の内容に
-`added` の行を足す（「追加」）。クエリの結果を固定した、増分更新のノード 1 つのパイプラインに
-当たる。
+`added` の行を足す（「追加」）。クエリの結果を固定した、作り直さないと宣言された増分更新の
+ノード 1 つのパイプラインに当たる。
 
 例: `appendOnly "t" [] [[none]]` は、最初の実行で空のテーブルを作り、以後の実行のたびに
 1 行を足す。 -/
 def appendOnly (target : String) (created added : Table) : Semantics Database Table :=
   nodeSem (fun (t : Table) _ o => o = .success t) target
-    ⟨created, some ⟨added, .append, false⟩⟩
+    ⟨created, some ⟨added, .append, .never⟩⟩
 
 /-- **保存の証明だけでは、実行の後に性質が成り立つとは言えない。** 性質「テーブルが空である」は、
 何も足さない「追加」の実行で保存される（更新前に空なら、更新後も空）。しかし、作成の実行が
@@ -1121,7 +1240,7 @@ theorem preservation_alone_insufficient :
   refine ⟨appendOnly "t" [[none]] [], "t", fun t => t = [], ?_, [fun _ => none], some [[none]],
     [[none]], ?_, rfl, by simp⟩
   · rintro db t ⟨-, pre, hpre, rfl⟩ hrun
-    have hrun' := (nodeSem_incremental _ "t" _ ⟨[], .append, false⟩ rfl db [] hpre rfl _).1 hrun
+    have hrun' := (nodeSem_incremental _ "t" _ ⟨[], .append, .never⟩ rfl db [] hpre rfl _).1 hrun
     cases hrun' with
     | applied hq hu =>
       cases hq
@@ -1129,7 +1248,7 @@ theorem preservation_alone_insufficient :
       cases ht'
       simpa using hp.symm
   · refine .cons trivial ?_ (.nil _)
-    exact (nodeSem_creation _ "t" _ ⟨[], .append, false⟩ rfl _ (Or.inl (by simp [withPre])) _).2
+    exact (nodeSem_creation _ "t" _ ⟨[], .append, .never⟩ rfl _ (by simp [withPre]) _).2
       rfl
 
 /-- **初期状態の証明だけでは、後の実行の後にも性質が成り立つとは言えない。** 作成の実行が
@@ -1143,11 +1262,11 @@ theorem initial_alone_insufficient :
     some [[none]], [[none]], ?_, rfl, by simp⟩
   · rintro db t ⟨-, hpre⟩ hrun
     exact Outcome.success.inj
-      ((nodeSem_creation _ "t" _ ⟨[[none]], .append, false⟩ rfl db (Or.inl hpre) _).1 hrun)
+      ((nodeSem_creation _ "t" _ ⟨[[none]], .append, .never⟩ rfl db hpre _).1 hrun)
   · refine .cons (t := []) trivial ?_ (.cons (t := [[none]]) trivial ?_ (.nil _))
-    · exact (nodeSem_creation _ "t" _ ⟨[[none]], .append, false⟩ rfl _
-        (Or.inl (by simp [withPre])) _).2 rfl
-    · exact (nodeSem_incremental _ "t" _ ⟨[[none]], .append, false⟩ rfl _ [] (by simp [withPre])
+    · exact (nodeSem_creation _ "t" _ ⟨[[none]], .append, .never⟩ rfl _
+        (by simp [withPre]) _).2 rfl
+    · exact (nodeSem_incremental _ "t" _ ⟨[[none]], .append, .never⟩ rfl _ [] (by simp [withPre])
         rfl _).2 (.applied rfl ⟨_, rfl, List.Perm.refl _⟩)
 
 /-! ## DAG exactness -/

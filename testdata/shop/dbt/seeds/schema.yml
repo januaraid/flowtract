@@ -1,0 +1,5 @@
+version: 2
+
+seeds:
+  - name: country_names
+    description: "Unsupported: a seed (data loaded from a CSV file of the project)."

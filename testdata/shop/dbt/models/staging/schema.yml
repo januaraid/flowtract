@@ -1,0 +1,9 @@
+version: 2
+
+models:
+  - name: stg_orders
+    description: "Orders that are not cancelled, with the order date."
+  - name: stg_customers
+    description: "Customers without test accounts."
+  - name: order_events_log
+    description: "Incremental append without a unique key; reads its own previous state."

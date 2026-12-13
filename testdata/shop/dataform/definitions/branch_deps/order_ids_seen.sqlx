@@ -1,0 +1,10 @@
+config {
+  type: "incremental",
+  schema: "mart",
+  description: "A dependency that appears only in the creation branch (staging.stg_orders)."
+}
+
+${when(incremental(),
+`SELECT order_id FROM ${ref("raw", "order_events")}
+WHERE order_id NOT IN (SELECT order_id FROM ${self()})`,
+`SELECT order_id FROM ${ref("stg_orders")}`)}

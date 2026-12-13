@@ -1,0 +1,14 @@
+config {
+  type: "incremental",
+  schema: "mart",
+  description: "A dependency that appears only in the incremental branch (mart.valid_orders)."
+}
+
+SELECT
+  event_id,
+  order_id,
+  occurred_at
+FROM ${ref("raw", "order_events")}
+WHERE event_type = 'shipped'
+${when(incremental(), `AND order_id IN (SELECT order_id FROM ${ref("valid_orders")})
+AND occurred_at > (SELECT MAX(occurred_at) FROM ${self()})`)}
