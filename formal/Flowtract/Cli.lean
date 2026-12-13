@@ -25,13 +25,18 @@ change without changing the contract.
   configuration states ends it as unusable input; neither is processed on a guess
   (`combinationOutcome`, `combination_checked`, `framework_mismatch_rejected`).
 * **Requirement verification** (`verify`) is about one pipeline: the current compiled
-  artifact in `project` and the current Lean specification. Flowtract fetches no
-  sources, chooses no commit and runs no compiler.
+  artifacts, named with the options of `translate` (`compiled`, and for dbt
+  `compiled-incremental` and `compiled-full-refresh`), and the current Lean specification
+  in the Lean project `project` (`verify_names_artifacts`). `check` and `instruct` take
+  the same options when they are about a pipeline. Flowtract fetches no sources, chooses
+  no commit and runs no compiler.
 * The Lean specification may lie in the project itself or in another directory
   (`Invocation.requirementsRoot`); nothing requires either to be a Git repository.
 * A requirement is **authored** without a pipeline: `instruct` for a new requirement
   takes the target, for an amendment also the directory of the specification (`taskOk`);
-  `check` without a pipeline checks a requirement draft structurally. Flowtract takes no
+  `check` without a pipeline checks a requirement draft structurally. The option
+  `artifact` names the kind of product (`requirement` or `proof`); a proof is checked
+  only with a pipeline (`selectionOk`). Flowtract takes no
   natural-language requirement text: how a requirement is arrived at is between people
   and the AI they use. Verification is a separate step.
 * **Resource limits** are options with finite defaults defined here (`Limits`,
@@ -229,13 +234,24 @@ inductive Opt where
 
   意味: コンパイル済み SQL を実行するエンジンを指定するオプション。例: `--engine bigquery`。 -/
   | engine
-  /-- Directory of the Dataform / dbt project (with its official compiled artifact). -/
+  /-- Directory of the Lean project of the user: the directory with `flowtract.toml`, the
+  declared schemas of the external input tables, the requirement systems and the proofs
+  (the same meaning for `translate`, `verify`, `check` and `instruct`; for `docs` the
+  project whose catalog is generated). The compiled artifacts of Dataform / dbt are named
+  separately (`compiled`).
+
+  意味: 利用者の Lean プロジェクトのディレクトリを指定するオプション。`flowtract.toml`、外部入力
+  テーブルのスキーマの宣言、要件体系、証明があるディレクトリ（`translate`、`verify`、`check`、
+  `instruct` で同じ意味）。Dataform / dbt のコンパイル済み成果物は、別のオプション（`compiled`）で
+  指定する。例: `--project flowtract`。 -/
   | project
-  /-- The compiled artifact the operation `read` reads. Dataform: the file that holds the
+  /-- The compiled artifact the operation reads (`read`, `translate`, `verify`, and
+  `check` and `instruct` when they are about a pipeline). Dataform: the file that holds the
   output of `dataform compile --json`. dbt: the directory `dbt compile` wrote (`target`),
   compiled in the state in which the tables are created (first run or full refresh).
 
-  意味: 操作 `read` が読むコンパイル済み成果物を指定するオプション。Dataform では
+  意味: 操作（`read`、`translate`、`verify`、パイプラインを指定した `check` と `instruct`）が読む
+  コンパイル済み成果物を指定するオプション。Dataform では
   `dataform compile --json` の出力を収めたファイル、dbt では `dbt compile` が書いたディレクトリ
   （`target`）で、テーブルを作る状態（初回の作成または全件更新）でコンパイルしたもの。
   例: `--compiled target-creation`。 -/
@@ -276,7 +292,14 @@ inductive Opt where
   | requirements
   | target
   | task
-  /-- The product to check or to repair. -/
+  /-- The kind of product to check or to repair: `requirement` (a requirement system of
+  the project) or `proof` (the evidence of the project; needs a pipeline). The product
+  itself is read from the Lean project (`project`); the option names no file.
+
+  意味: 検査する（または直す）成果物の種類を指定するオプション。`requirement`（プロジェクトの
+  要件体系）か `proof`（プロジェクトの証拠。パイプラインの指定が要る）。成果物そのものは Lean
+  プロジェクト（`project`）から読む。ファイルを指定するオプションではない。
+  例: `--artifact requirement`。 -/
   | artifact
   | format
   /-- Directory of the requirement artifacts to compare with (difference view). -/
@@ -357,7 +380,7 @@ def axisOpts : List Opt := [.framework, .dialect, .engine]
 /-- The options an operation needs to say which pipeline it is about.
 
 意味: 一つのパイプラインを指すのに要るオプション。三つの軸、プロジェクトのディレクトリ、対象。 -/
-def pipelineOpts : List Opt := axisOpts ++ [.project, .target]
+def pipelineOpts : List Opt := axisOpts ++ [.project, .compiled, .target]
 
 /-- The options that set the resource limits. -/
 def limitOpts : List Opt := [.timeLimit, .memoryLimit]
@@ -366,7 +389,7 @@ def limitOpts : List Opt := [.timeLimit, .memoryLimit]
 def Operation.required : Operation → List Opt
   | .describe => []
   | .instruct => [.task]
-  | .check => [.artifact]
+  | .check => [.artifact, .project]
   | .verify => pipelineOpts
   | .read => axisOpts ++ [.compiled]
   | .translate => axisOpts ++ [.project, .compiled, .target]
@@ -377,9 +400,14 @@ def Operation.required : Operation → List Opt
 def Operation.optional : Operation → List Opt
   | .describe => [.format]
   | .instruct =>
-    axisOpts ++ [.project, .target, .requirements, .artifact, .format]
-  | .check => axisOpts ++ [.project, .target, .requirements, .format] ++ limitOpts
-  | .verify => [.requirements, .format, .out, .overwrite] ++ limitOpts
+    axisOpts ++ [.project, .compiled, .compiledIncremental, .compiledFullRefresh, .target,
+      .requirements, .artifact, .format, .out, .overwrite] ++ limitOpts
+  | .check =>
+    axisOpts ++ [.compiled, .compiledIncremental, .compiledFullRefresh, .target, .requirements,
+      .format] ++ limitOpts
+  | .verify =>
+    [.compiledIncremental, .compiledFullRefresh, .requirements, .format, .out, .overwrite] ++
+      limitOpts
   | .read => [.compiledIncremental, .compiledFullRefresh, .target, .format] ++ limitOpts
   | .translate =>
     [.compiledIncremental, .compiledFullRefresh, .format, .out, .overwrite] ++ limitOpts
@@ -484,6 +512,17 @@ def formatOk (op : Operation) (o : Opt) (v : String) : Bool :=
     | some f => op.formats.contains f
     | none => true
 
+/-- The kinds of product the option `artifact` names.
+
+意味: オプション `artifact` が指定する成果物の種類。要件（要件体系）か、証明（証拠）。 -/
+inductive ArtifactKind where
+  | requirement
+  | proof
+  deriving DecidableEq, Repr
+
+def parseArtifact (v : String) : Option ArtifactKind :=
+  if v = "requirement" then some .requirement else if v = "proof" then some .proof else none
+
 def parseTask (v : String) : Option Task :=
   if v = "formalize" then some .formalize
   else if v = "amend" then some .amend
@@ -520,6 +559,7 @@ def valueOk (o : Opt) (v : String) : Bool :=
     match o with
     | .format => (parseFormat v).isSome
     | .task => (parseTask v).isSome
+    | .artifact => (parseArtifact v).isSome
     | .overwrite => v == "yes"
     | .timeLimit | .memoryLimit => (parseLimit v).isSome
     | _ => true
@@ -546,7 +586,8 @@ Anything in between selects nothing validly.
 
 例: `framework` だけを指定し `project` を指定しない集まりは、決められない。 -/
 def selectionOf (gs : List Opt) : Option Selection :=
-  if (axisOpts ++ [Opt.project]).all (!gs.contains ·) then some .none
+  if (axisOpts ++ [Opt.compiled, Opt.compiledIncremental, Opt.compiledFullRefresh]).all
+      (!gs.contains ·) then some .none
   else if pipelineOpts.all gs.contains then some .pipeline
   else none
 
@@ -565,9 +606,14 @@ def taskOk (t : Task) (gs : List Opt) (sel : Selection) : Bool :=
 def taskOf (opts : List (Opt × String)) : Option Task :=
   (opts.find? fun x => x.1 == .task).bind fun x => parseTask x.2
 
+/-- The kind of product an option list names, if it names a valid one. -/
+def artifactOf (opts : List (Opt × String)) : Option ArtifactKind :=
+  (opts.find? fun x => x.1 == .artifact).bind fun x => parseArtifact x.2
+
 /-- `instruct` and `check` select a pipeline completely or none; `instruct` is given what
-its task needs. `check` without a selection checks a
-requirement draft. -/
+its task needs. `check` without a selection checks a requirement draft; checking a proof
+needs a pipeline, because a proof is checked against the goal generated from the compiled
+artifacts. -/
 def selectionOk (op : Operation) (opts : List (Opt × String)) : Bool :=
   let gs := opts.map (·.1)
   match op with
@@ -578,7 +624,10 @@ def selectionOk (op : Operation) (opts : List (Opt × String)) : Bool :=
       match taskOf opts with
       | some t => taskOk t gs sel
       | none => true
-  | .check => (selectionOf gs).isSome
+  | .check =>
+    match selectionOf gs with
+    | none => false
+    | some sel => artifactOf opts != some .proof || sel == .pipeline
   | _ => true
 
 /-- The violations of the contract, in a fixed order. -/
@@ -1030,7 +1079,7 @@ theorem supported_combination (k : Combination) (h : k.supported = true) :
 枠組み・方言・実行エンジンの組合せが必ず決まる。
 
 変数:
-* `inv` — 整っている、要件検証の呼び出し。例: `flowtract verify --framework dbt --dialect googlesql --engine bigquery --project . --target sales_daily`
+* `inv` — 整っている、要件検証の呼び出し。例: `flowtract verify --framework dbt --dialect googlesql --engine bigquery --project flowtract --compiled target --target sales_daily`
 * `k` — その呼び出しが明示した組合せ。例: （`dbt`、`googlesql`、`bigquery`） -/
 theorem verify_names_combination (inv : Invocation) (hw : WellFormed inv)
     (hop : inv.operation = .verify) :
@@ -1045,8 +1094,9 @@ theorem verify_names_combination (inv : Invocation) (hw : WellFormed inv)
   obtain ⟨e, he⟩ := lookup_of_mem (hw.complete .engine (hreq _ (by simp [axisOpts])))
   exact ⟨⟨f, d, e⟩, by simp [Invocation.combination, Invocation.get, hf, hd, he]⟩
 
-/-- **受け付けた要件検証の呼び出しは、現行のコンパイル成果物のあるプロジェクトを明示している。**
-Flowtract が版を選んだり、既定の場所を推測したりすることは無い。
+/-- **受け付けた要件検証の呼び出しは、プロジェクトを明示している。** プロジェクトは、要件体系と
+証明のある Lean プロジェクトのディレクトリである（コンパイル済み成果物を明示していることは
+`verify_names_artifacts`）。Flowtract が版を選んだり、既定の場所を推測したりすることは無い。
 
 変数:
 * `raw` — コマンドラインに打たれたままの入力。例: 操作の語 `verify` と `(project, .)` などの組の並び
@@ -1056,6 +1106,24 @@ theorem compiled_artifacts_named (raw : Raw) (inv : Invocation) (h : parse raw =
     (hop : inv.operation = .verify) : ∃ v, inv.get .project = some v := by
   obtain ⟨_, _, hw⟩ := (parse_ok_iff raw inv).1 h
   exact lookup_of_mem (hw.complete .project (by rw [hop]; decide))
+
+/-- **An accepted verification names the compiled artifact and the target.** Flowtract
+looks for no artifact at a default place and chooses no target.
+
+**受け付けた要件検証の呼び出しは、コンパイル済み成果物と対象を明示している。** Flowtract が、既定の
+場所から成果物を探したり、対象を選んだりすることは無い。
+
+変数:
+* `raw` — コマンドラインに打たれたままの入力。例: 操作の語 `verify` と `(compiled, target)` などの組の並び
+* `inv` — その入力から得られるコマンドの呼び出し。例: 対象 `sales_daily` を指定した「要件検証」の呼び出し
+* `a` — 呼び出しが `compiled` に指定した値。例: `target`
+* `t` — 呼び出しが `target` に指定した値。例: `sales_daily` -/
+theorem verify_names_artifacts (raw : Raw) (inv : Invocation) (h : parse raw = .ok inv)
+    (hop : inv.operation = .verify) :
+    (∃ a, inv.get .compiled = some a) ∧ ∃ t, inv.get .target = some t := by
+  obtain ⟨_, _, hw⟩ := (parse_ok_iff raw inv).1 h
+  exact ⟨lookup_of_mem (hw.complete .compiled (by rw [hop]; decide)),
+    lookup_of_mem (hw.complete .target (by rw [hop]; decide))⟩
 
 /-! ## Outcomes and exit codes -/
 

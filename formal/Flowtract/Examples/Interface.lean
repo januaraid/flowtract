@@ -20,7 +20,8 @@ set_option maxRecDepth 100000
 
 def verifyRaw : Raw :=
   ⟨"verify", [("framework", "dataform"), ("dialect", "googlesql"), ("engine", "bigquery"),
-    ("project", "proj"), ("target", "sales.daily"), ("format", "json")]⟩
+    ("project", "proj"), ("compiled", "compiled.json"), ("target", "sales.daily"),
+    ("format", "json")]⟩
 
 /-- A well-formed invocation is accepted as given; the requirements are read from the
 project when no other place is named, the three axes are those named, and the default
