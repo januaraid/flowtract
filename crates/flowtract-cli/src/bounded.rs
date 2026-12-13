@@ -1,11 +1,22 @@
-//! Running an executable of Flowtract under the resource limits of a run.
+//! The resource limits of a run: started programs, and the work this program does itself.
 //!
-//! The limits themselves (how many seconds, how many megabytes, and what is printed when one of them stops
-//! the run) are stated by the formal specification (`Flowtract.Translate.proceed?`); this code only applies
-//! them to a started program. That a run is in fact stopped is not proved anywhere: it is this code and the
-//! operating system (trust boundary, `Flowtract.Effects`).
+//! One mechanism for every operation that has the options `--time-limit` and `--memory-limit` (`read`,
+//! `translate`, `docs`; `Flowtract.Cli.Operation.optional`). The values of the limits and what is printed
+//! when one of them stops a run are stated by the formal specification for `translate`
+//! (`Flowtract.Translate.proceed?`); for `read` and `docs` no definition hands them to this program, and
+//! `Limits` below reads them from the command line by the rule of `Flowtract.Cli.parseLimit` with the defaults
+//! of `Flowtract.Cli.defaultLimits`. That a run is in fact stopped is not proved anywhere: it is this code and
+//! the operating system (trust boundary, `Flowtract.Effects`).
 //!
-//! Time: the started program is watched until it ends; at the deadline it is killed.
+//! Time, on every system:
+//! * a started program is watched until it ends; at the deadline it is killed (`run`);
+//! * everything else an operation does runs on a worker thread (`within`); at the deadline the run ends with
+//!   the stated end and the process exits, which ends the worker, whatever it is doing;
+//! * an output is written under a lock (`write_once`), and that it was written is recorded under the same
+//!   lock: a run stopped by the deadline writes nothing afterwards, and a run whose output was already written
+//!   completely when the deadline came ends with its own end, not with "nothing was written". A write that
+//!   has begun is therefore completed, also past the deadline.
+//! Not covered: the printing of the end itself.
 //!
 //! Memory of a started program, by operating system. What is enforced is exactly this:
 //! * Windows — the committed memory of the program (`PagefileUsage`) is sampled every few milliseconds, and
@@ -22,12 +33,20 @@
 //!   a started program may be left running if this program itself is killed.
 //! A program killed by the sampling is reported as stopped by the memory limit. A program that ends on its
 //! own because the system refused an allocation (Windows, beyond the limit plus one eighth) is seen as a
-//! program that failed (the caller reports a failure of the tool, also exit code 5).
+//! program that failed (the caller reports a failure of the tool, also exit code 5). The memory of this
+//! program itself is not bounded.
 
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use crate::Outcome;
+
+/// What is enforced of the resource limits, per operating system, as stated in the usage text of every
+/// operation that has the options.
+pub const LIMITS_BOUNDARY: &str = "Resource limits of read, translate and docs (docs-site has none): --time-limit (seconds, the whole run; default 3600) and --memory-limit (megabytes, each started program; default 8192) are enforced by this program. The time limit is enforced on every system: a started program is killed at the deadline, and what this program does itself is given up at the deadline; a run stopped by a limit ends with exit code 5, prints no answer and writes no output, and an output that has begun to be written when the deadline comes is completed (an output file is written completely or not at all). Not covered by the time limit: printing the end of the run, and for translate the first judgement of the command line. The memory limit is applied on Windows and Linux only, by sampling the memory of a started program every few milliseconds and killing it at the limit (on Windows the system in addition refuses memory beyond the limit plus one eighth); there is no memory limit on any other system (macOS among them). The memory of this program itself is not bounded. If this program itself is killed, a program it started ends with it on Windows; on Linux and macOS it may be left running.";
 
 /// The limits applied to started programs.
 #[derive(Debug, Clone, Copy)]
@@ -51,6 +70,121 @@ pub(crate) enum Ended {
     Exited { status: ExitStatus, stdout: Vec<u8>, stderr: Vec<u8>, took_input: bool },
     /// Killed by this code because of a limit.
     Stopped(Stopped),
+}
+
+/// The limits of a run of `read` or `docs`, read from the command line by this program.
+///
+/// The rule is the one of the formal specification (`Flowtract.Cli.parseLimit`: a positive decimal number;
+/// `Flowtract.Cli.defaultLimits`), written here a second time because no definition hands the limits of
+/// these operations to the shell (for `translate` the translator does). Whether the command line is valid is
+/// not decided with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Limits {
+    pub seconds: u64,
+    pub megabytes: u64,
+}
+
+/// `Flowtract.Cli.defaultLimits`.
+pub(crate) const DEFAULT_LIMITS: Limits = Limits { seconds: 3600, megabytes: 8192 };
+
+/// The value of a limit option: ASCII digits only, not zero. A number beyond 64 bits is the largest one
+/// (a limit that is never reached).
+pub(crate) fn limit_value(text: &str) -> Option<u64> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let n = text.bytes().fold(0u64, |n, b| n.saturating_mul(10).saturating_add(u64::from(b - b'0')));
+    (n != 0).then_some(n)
+}
+
+impl Limits {
+    /// The limits applied to started programs in a run that began at `started`.
+    pub(crate) fn bounds(&self, started: Instant) -> Bounds {
+        // beyond about thirty years the deadline is not a limit any more, and a clock cannot hold every number
+        let deadline = started + Duration::from_secs(self.seconds.min(1_000_000_000));
+        Bounds { deadline, memory: self.megabytes.saturating_mul(1 << 20) }
+    }
+
+    /// The end of a run that a limit stopped (exit code 5). `nothing` says what was not delivered.
+    pub(crate) fn interrupted(&self, by: Stopped, nothing: &str) -> Outcome {
+        let limit = match by {
+            Stopped::Time => format!("the time limit of {} seconds (--time-limit)", self.seconds),
+            Stopped::Memory => format!("the memory limit of {} megabytes (--memory-limit)", self.megabytes),
+        };
+        Outcome::Interrupted(format!("interrupted: {} was exceeded; the run was stopped, {}. This is a technical interruption, not a result about the input.", limit, nothing))
+    }
+}
+
+/// The state of the output of a run. The worker writes the output under this lock and records that it did; a
+/// run stopped by the deadline looks at the state under the same lock, and closes it only if nothing was
+/// written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Written {
+    /// Not written; it may still be written.
+    NotYet,
+    /// Not written, and never to be written: the deadline stopped the run.
+    Never,
+    /// Written completely.
+    Done,
+}
+
+pub(crate) type Gate = Arc<Mutex<Written>>;
+
+/// Runs `work` (named `what` in the messages) on a worker thread with a large stack and waits for its end
+/// until the deadline; `on_time` is the end of a run the deadline stops. A started program is killed by the
+/// worker at the deadline (`run`); a little later everything else is given up: the worker is left where it
+/// is, and the process ends when the caller has printed the end.
+pub(crate) fn within(deadline: Instant, what: &str, on_time: Outcome, work: impl FnOnce(&Gate) -> Outcome + Send + 'static) -> Outcome {
+    let gave_up = || Outcome::Failed(format!("{} failed: the worker thread did not end normally", what));
+    let gate: Gate = Arc::new(Mutex::new(Written::NotYet));
+    let worker_gate = gate.clone();
+    let (done, result) = mpsc::channel();
+    let worker = std::thread::Builder::new().stack_size(1 << 28).spawn(move || {
+        let _ = done.send(work(&worker_gate));
+    });
+    if worker.is_err() {
+        return Outcome::Failed(format!("{} failed: the worker thread could not be started", what));
+    }
+    let patience = deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(500);
+    match result.recv_timeout(patience) {
+        Ok(o) => o,
+        Err(mpsc::RecvTimeoutError::Disconnected) => gave_up(),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            // under the lock: either the output was written completely, or it is never written
+            let Ok(mut state) = gate.lock() else {
+                return gave_up();
+            };
+            // the worker ended while this thread was waking up: its end is the end of the run
+            if let Ok(o) = result.try_recv() {
+                return o;
+            }
+            if *state == Written::Done {
+                // the output is there: "nothing was written" would be false. The worker has only its end left
+                // to hand over, and that end is what is reported.
+                drop(state);
+                return result.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| {
+                    Outcome::Failed(format!("{}: the time limit was reached after the output had been written completely, and the run did not hand over its end: the output is there, the end of the run is not known", what))
+                });
+            }
+            *state = Written::Never;
+            on_time
+        }
+    }
+}
+
+/// Writes the output of a run, with `write`, unless the deadline has closed the run. The lock is held while
+/// `write` runs, so the deadline does not interrupt it; that the output was written is recorded only if
+/// `write` succeeds.
+pub(crate) fn write_once<T>(gate: &Gate, write: impl FnOnce() -> Result<T, Outcome>) -> Result<T, Outcome> {
+    let mut state = gate.lock().map_err(|_| Outcome::Failed("the output was not written: the run was given up".into()))?;
+    if *state != Written::NotYet {
+        return Err(Outcome::Failed("the output was not written: the time limit stopped the run".into()));
+    }
+    let written = write();
+    if written.is_ok() {
+        *state = Written::Done;
+    }
+    written
 }
 
 const SAMPLE: Duration = Duration::from_millis(5);

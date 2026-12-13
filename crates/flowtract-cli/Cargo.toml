@@ -27,3 +27,9 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 name = "translate_loop"
 path = "tests/translate_loop.rs"
 harness = false
+
+# The resource limits of `read` and `docs`, with a stand-in for the Lean executables (the test program is its own stand-in).
+[[test]]
+name = "limits"
+path = "tests/limits.rs"
+harness = false

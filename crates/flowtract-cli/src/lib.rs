@@ -14,23 +14,39 @@
 //! what Lean code of the project can do when it is built or loaded, and it claims no
 //! isolation. Running it only
 //! on trusted projects, or inside an isolation prepared by the user or their organization,
-//! is the user's responsibility; the usage text (`TRUST_BOUNDARY`) says so. Resource
-//! limits (`--time-limit`, `--memory-limit` of the specification) are not enforced by this
-//! version; `docs` refuses the options, never silently accepts them (the options of `read`
-//! are not judged here at all: the reader decides them). What this program itself does is unchanged: it never
-//! writes to its inputs, writes only into the named output directory, replaces an earlier
-//! catalog only on request, and makes no network access. `read` writes no file at all.
+//! is the user's responsibility; the usage text (`TRUST_BOUNDARY`) says so. What this program
+//! itself does: it never writes to its inputs, writes only into the named output directory, replaces
+//! an earlier catalog only on request, and makes no network access. `read` writes no file at all.
+//!
+//! Resource limits (`--time-limit`, `--memory-limit` of the specification) are enforced for `read`,
+//! `translate` and `docs` by one mechanism (module `bounded`, which says what is enforced on which
+//! operating system; the usage text `LIMITS_BOUNDARY` says the same). `docs-site` has no such option in
+//! the specification and none here. For `docs`: one deadline for the whole run; the model generator is
+//! killed at the deadline or at the memory limit (the file it was writing is removed), everything else is
+//! given up at the deadline, and the catalog is written under the lock of the deadline. A run that a limit
+//! stops ends with exit code 5 and leaves an earlier catalog in the output directory as it was: the files
+//! of the new catalog are first written completely under temporary names, and only then the earlier files
+//! are removed and the new ones moved to their names. (Not covered: an output directory that did not exist
+//! is created before the generator runs and stays, empty, when the run is stopped.)
+//!
+//! Messages name a directory as the caller typed it, never the resolved path (which the caller did not
+//! write and which shows more of the machine than the caller named); so do the paths in the answer of
+//! `docs` and `docs-site`.
 
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use flowtract_core::{catalog, manifest, site, value};
 
 pub mod read;
 mod bounded;
 pub mod translate;
+pub use bounded::LIMITS_BOUNDARY;
+use bounded::{Ended, Gate, Limits, Stopped, Written, DEFAULT_LIMITS};
 pub use read::{read, read_input, READ_BOUNDARY};
 pub use translate::{translate, Tools, TRANSLATE_BOUNDARY};
 
@@ -46,6 +62,10 @@ pub use translate::{translate, Tools, TRANSLATE_BOUNDARY};
 /// Everything else that is not a usage error stays `Input`; where the cause cannot be
 /// told (for example a generator that is not where it is expected), it is `Input` too.
 /// Catalog data given to `docs-site` is input: malformed data there is `Input`.
+///
+/// `Interrupted` is a run that a resource limit stopped (`Outcome.interrupted` of the specification,
+/// exit code 5, as for `Failed`): nothing was delivered, and nothing is said about the input. (A run of
+/// `translate` a limit stops is a `Final` with the end the translator stated.)
 ///
 /// A required toolchain that is not installed is a problem of the execution environment
 /// and is `Failed` (exit code 5; owner decision 2026-12-12, fifth directive), whichever
@@ -68,6 +88,7 @@ pub enum Outcome {
     Usage(String),
     Input(String),
     Failed(String),
+    Interrupted(String),
     Answered { code: i32, text: String },
     /// The outcome of `translate`: the Lean translator decided the exit code and both texts, which are
     /// printed as they are (nothing added, no line end).
@@ -79,7 +100,7 @@ pub fn exit_code(o: &Outcome) -> i32 {
         Outcome::Delivered(_) => 0,
         Outcome::Usage(_) => 2,
         Outcome::Input(_) => 3,
-        Outcome::Failed(_) => 5,
+        Outcome::Failed(_) | Outcome::Interrupted(_) => 5,
         Outcome::Answered { code, .. } | Outcome::Final { code, .. } => *code,
     }
 }
@@ -87,12 +108,16 @@ pub fn exit_code(o: &Outcome) -> i32 {
 /// The trust boundary of `docs`, as stated in the usage text.
 pub const TRUST_BOUNDARY: &str = "Trust boundary: generating the catalog runs the model generator, which loads the compiled Lean modules of the project given. Flowtract provides no sandbox and does not restrict what Lean code of the project can do when it is built or loaded. Run it only on projects you trust, or inside an isolation that you or your organization prepare.";
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct DocsArgs {
     pub requirements: Option<PathBuf>,
     pub out: Option<PathBuf>,
     pub baseline: Option<PathBuf>,
     pub overwrite: bool,
+    /// `--time-limit`, in seconds; without it the default of the specification.
+    pub time_limit: Option<u64>,
+    /// `--memory-limit`, in megabytes; without it the default of the specification.
+    pub memory_limit: Option<u64>,
 }
 
 /// Options of `docs`. `extra`: options only the caller knows, each taking one value.
@@ -132,13 +157,15 @@ pub fn parse_docs(args: &[String], extra: &[&str]) -> Result<(DocsArgs, Vec<(Str
                     key
                 )));
             }
-            // Options of `docs` in the specification (`Flowtract.Cli`). This version enforces
-            // no resource limit, so a limit is refused rather than accepted and ignored.
+            // The resource limits (`Flowtract.Cli.parseLimit`: a positive decimal number; another value
+            // is wrong use, `Flowtract.Cli.valueOk`).
             "--time-limit" | "--memory-limit" => {
-                return Err(Outcome::Input(format!(
-                    "option {} is not available in this version: resource limits are not enforced by this version, so no limit can be requested (limit the process from outside if one is needed)",
-                    key
-                )));
+                let slot = if key == "--time-limit" { &mut a.time_limit } else { &mut a.memory_limit };
+                dup(slot.is_some())?;
+                let Some(n) = bounded::limit_value(value) else {
+                    return Err(Outcome::Usage(format!("{} takes a positive whole number ({})", key, if key == "--time-limit" { "seconds" } else { "megabytes" })));
+                };
+                *slot = Some(n);
             }
             k if extra.contains(&k) => {
                 if rest.iter().any(|(x, _): &(String, String)| x == k) {
@@ -169,6 +196,8 @@ fn failed<T>(r: std::io::Result<T>, what: &str, p: &Path) -> Result<T, Outcome> 
 }
 
 pub(crate) struct Project {
+    /// The directory as the caller typed it.
+    pub(crate) typed: PathBuf,
     pub(crate) dir: PathBuf,
     pub(crate) manifest: manifest::Manifest,
     pub(crate) lib: PathBuf,
@@ -191,7 +220,7 @@ pub(crate) fn project(dir: &Path) -> Result<Project, Outcome> {
     };
     let lib = sub(&m.lib, "compiled modules")?;
     let src = sub(&m.src, "sources")?;
-    Ok(Project { dir, manifest: m, lib, src })
+    Ok(Project { typed: typed.to_path_buf(), dir, manifest: m, lib, src })
 }
 
 /// A path as the user writes it (without the long-path prefix of Windows).
@@ -200,10 +229,41 @@ pub(crate) fn shown(p: &Path) -> String {
     s.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(s)
 }
 
-/// The output directory, ready to be written: new, empty, or a catalog written earlier
-/// that the invocation allows to replace. Never a directory with other content, and
-/// never a directory that is or contains an input.
-fn prepare_out(out: &Path, overwrite: bool, inputs: &[&Path]) -> Result<PathBuf, Outcome> {
+/// What a program that was given resolved paths said, with each resolved directory named as the caller
+/// typed it (`places`: resolved, typed): the resolved path is not something the caller wrote.
+pub(crate) fn as_typed(said: &str, places: &[(&Path, &Path)]) -> String {
+    let mut said = said.to_string();
+    for (resolved, typed) in places {
+        let (resolved, typed) = (resolved.display().to_string(), shown(typed));
+        said = said.replace(&resolved, &typed);
+        if let Some(plain) = resolved.strip_prefix(r"\\?\") {
+            said = said.replace(plain, &typed);
+        }
+    }
+    said
+}
+
+/// An input directory: as the caller typed it (for the messages), and where it is.
+struct Place<'a> {
+    typed: &'a Path,
+    dir: &'a Path,
+}
+
+/// The output directory of a run.
+struct Out {
+    /// As the caller typed it: what messages and the answer name.
+    typed: PathBuf,
+    /// Where it is.
+    dir: PathBuf,
+    /// The files of the catalog an earlier run wrote there, which this run replaces: removed when the new
+    /// catalog is written, not before.
+    earlier: Vec<PathBuf>,
+}
+
+/// The output directory, checked and — if it did not exist — created: new, empty, or a catalog written
+/// earlier that the invocation allows to replace. Never a directory with other content, and never a
+/// directory that is or contains an input. Nothing that exists is changed here.
+fn prepare_out(out: &Path, overwrite: bool, inputs: &[Place]) -> Result<Out, Outcome> {
     // Where the output would be, before anything is created: the nearest existing
     // ancestor, resolved, and the rest of the path below it.
     {
@@ -218,7 +278,7 @@ fn prepare_out(out: &Path, overwrite: bool, inputs: &[&Path]) -> Result<PathBuf,
                 _ => return Err(Outcome::Input(format!("output directory {} cannot be located", out.display()))),
             }
         }
-        let mut at = input(base.canonicalize(), "output directory", &base)?;
+        let mut at = input(base.canonicalize(), "output directory", out)?;
         for n in rest.iter().rev() {
             if n == ".." || n == "." {
                 return Err(Outcome::Input(format!("output directory {} cannot be located", out.display())));
@@ -226,11 +286,11 @@ fn prepare_out(out: &Path, overwrite: bool, inputs: &[&Path]) -> Result<PathBuf,
             at.push(n);
         }
         for i in inputs {
-            if at.starts_with(i) {
+            if at.starts_with(i.dir) {
                 return Err(Outcome::Input(format!(
                     "output directory {} is inside an input directory {}: inputs are never written",
-                    shown(&at),
-                    shown(i)
+                    out.display(),
+                    i.typed.display()
                 )));
             }
         }
@@ -238,46 +298,47 @@ fn prepare_out(out: &Path, overwrite: bool, inputs: &[&Path]) -> Result<PathBuf,
     if out.exists() {
         let canon = input(out.canonicalize(), "output directory", out)?;
         for i in inputs {
-            if i.starts_with(&canon) {
+            if i.dir.starts_with(&canon) {
                 return Err(Outcome::Input(format!(
                     "output directory {} is or contains an input directory {}",
-                    shown(&canon),
-                    shown(i)
+                    out.display(),
+                    i.typed.display()
                 )));
             }
         }
         if !canon.is_dir() {
-            return Err(Outcome::Input(format!("output {} exists and is not a directory", shown(&canon))));
+            return Err(Outcome::Input(format!("output {} exists and is not a directory", out.display())));
         }
-        let empty = input(fs::read_dir(&canon), "output directory", &canon)?.next().is_none();
+        let empty = input(fs::read_dir(&canon), "output directory", out)?.next().is_none();
+        let mut earlier = Vec::new();
         if !empty {
             let marker = canon.join(MARKER);
             let Ok(list) = fs::read_to_string(&marker) else {
                 return Err(Outcome::Input(format!(
                     "output directory {} exists, is not empty and is not a catalog written by flowtract: nothing is written into it",
-                    shown(&canon)
+                    out.display()
                 )));
             };
             if !overwrite {
                 return Err(Outcome::Input(format!(
                     "output directory {} already holds a catalog; replace it with --overwrite yes",
-                    shown(&canon)
+                    out.display()
                 )));
             }
-            // remove exactly the files the earlier run wrote
+            // exactly the files the earlier run wrote
             for rel in list.lines().filter(|l| !l.is_empty()) {
                 let rel = Path::new(rel);
                 if rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
                     return Err(Outcome::Input(format!("the record of the earlier catalog names an unexpected path: {}", rel.display())));
                 }
-                let _ = fs::remove_file(canon.join(rel));
+                earlier.push(rel.to_path_buf());
             }
-            let _ = fs::remove_file(&marker);
+            earlier.push(PathBuf::from(MARKER));
         }
-        Ok(canon)
+        Ok(Out { typed: out.to_path_buf(), dir: canon, earlier })
     } else {
         input(fs::create_dir_all(out), "output directory", out)?;
-        input(out.canonicalize(), "output directory", out)
+        Ok(Out { typed: out.to_path_buf(), dir: input(out.canonicalize(), "output directory", out)?, earlier: Vec::new() })
     }
 }
 
@@ -300,7 +361,7 @@ fn json_str(s: &str) -> String {
 
 /// Labels under which the caller identifies what the catalog is made from. They are
 /// shown as given and decide nothing.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Labels {
     pub revision: Option<String>,
     pub baseline_revision: Option<String>,
@@ -314,16 +375,26 @@ fn label(name: &str, v: &Option<String>) -> Result<String, Outcome> {
     }
 }
 
+/// What a stopped run of `docs` did not deliver.
+const NO_CATALOG: &str = "no catalog was written, and an earlier catalog in the output directory is as it was";
+
 /// The catalog of the Lean project in `args.requirements`, written to `args.out`.
 /// Starts the generator, which loads the compiled Lean modules of the project; nothing
-/// here restricts what Lean code of the project can do (see `TRUST_BOUNDARY`).
+/// here restricts what Lean code of the project can do (see `TRUST_BOUNDARY`). The run is
+/// under the resource limits of `args` (`bounded`).
 pub fn docs(args: &DocsArgs, labels: &Labels, generator: &Path) -> Outcome {
-    match docs_inner(args, labels, generator) {
-        Ok(o) | Err(o) => o,
-    }
+    let started = Instant::now();
+    let limits = Limits { seconds: args.time_limit.unwrap_or(DEFAULT_LIMITS.seconds), megabytes: args.memory_limit.unwrap_or(DEFAULT_LIMITS.megabytes) };
+    let (args, labels, generator) = (args.clone(), labels.clone(), generator.to_path_buf());
+    let deadline = limits.bounds(started).deadline;
+    bounded::within(deadline, "generating the catalog", limits.interrupted(Stopped::Time, NO_CATALOG), move |gate| {
+        match docs_inner(&args, &labels, &generator, &limits, started, gate) {
+            Ok(o) | Err(o) => o,
+        }
+    })
 }
 
-fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path) -> Result<Outcome, Outcome> {
+fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path, limits: &Limits, started: Instant, gate: &Gate) -> Result<Outcome, Outcome> {
     let revision = label("--revision", &labels.revision)?;
     let baseline_revision = label("--baseline-revision", &labels.baseline_revision)?;
     if !baseline_revision.is_empty() && args.baseline.is_none() {
@@ -337,16 +408,18 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path) -> Result<Outc
     if !generator.is_file() {
         return Err(Outcome::Input(format!("model generator not found: {}", generator.display())));
     }
-    let mut inputs: Vec<&Path> = vec![&p.dir];
+    let mut inputs = vec![Place { typed: &p.typed, dir: &p.dir }];
     if let Some(b) = &baseline {
-        inputs.push(&b.dir);
+        inputs.push(Place { typed: &b.typed, dir: &b.dir });
     }
     let out = prepare_out(args.out.as_deref().unwrap(), args.overwrite, &inputs)?;
 
     // the display model, computed by the Lean definitions
-    let model_file = out.join(MODEL);
+    let model_file = out.dir.join(MODEL);
+    let model_typed = out.typed.join(MODEL);
     // by its full path: a relative one would be resolved differently per platform once
     // the generator is started in another directory
+    let typed_generator = generator;
     let generator = input(generator.canonicalize(), "model generator", generator)?;
     let mut cmd = Command::new(&generator);
     // in the project directory, so that the toolchain the project names is the one used
@@ -369,11 +442,24 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path) -> Result<Outc
     }
     // the generator exists and the inputs were read: not being able to start it is a
     // failure of the processing
-    let run = failed(cmd.output(), "starting the model generator", &generator)?;
-    if !run.status.success() {
+    let run = failed(bounded::run(cmd, Vec::new(), Some(&limits.bounds(started))), "starting the model generator", typed_generator)?;
+    let (status, stderr) = match run {
+        Ended::Exited { status, stderr, .. } => (status, stderr),
+        Ended::Stopped(by) => {
+            // what the generator had written of the model, if anything
+            let _ = fs::remove_file(&model_file);
+            return Err(limits.interrupted(by, NO_CATALOG));
+        }
+    };
+    if !status.success() {
         let _ = fs::remove_file(&model_file);
-        let stderr = String::from_utf8_lossy(&run.stderr).trim().to_string();
-        return Err(match run.status.code() {
+        // the generator was given resolved paths; what it says names the directories as the caller did
+        let mut places: Vec<(&Path, &Path)> = vec![(&out.dir, &out.typed), (&p.dir, &p.typed)];
+        if let Some(b) = &baseline {
+            places.push((&b.dir, &b.typed));
+        }
+        let stderr = as_typed(String::from_utf8_lossy(&stderr).trim(), &places);
+        return Err(match status.code() {
             // The exit codes `formal/Generator/Main.lean` defines: 3, it could not use the
             // project (modules not loadable, extraction refused, content this version does
             // not write); 2, it refused its arguments, which are built from the manifest.
@@ -390,8 +476,9 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path) -> Result<Outc
             None => Outcome::Failed(format!("model generator ended without an exit code: {}", stderr)),
         });
     }
-    let text = failed(fs::read_to_string(&model_file), "model", &model_file)?;
+    let text = fs::read_to_string(&model_file);
     let _ = fs::remove_file(&model_file);
+    let text = failed(text, "model", &model_typed)?;
 
     let id = p.manifest.id.clone().unwrap_or_else(|| p.manifest.roots.first().map(|r| r.to_lowercase().replace('.', "-")).unwrap_or_default());
     let opts = catalog::Options {
@@ -406,51 +493,88 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path) -> Result<Outc
             ("compared".into(), if baseline.is_some() { "yes".into() } else { "no".into() }),
         ],
     };
-    let worker = std::thread::Builder::new().stack_size(1 << 28).spawn(move || {
-        let model = value::parse(&text)?;
-        catalog::split(model, &opts)
-    });
-    let files = match worker.map(|h| h.join()) {
-        Ok(Ok(Ok(v))) => v,
-        // the model is the output of the generator, which reported it as written: a model
-        // that cannot be parsed or has not the expected form is a failure of the
-        // processing, not of the project given
-        Ok(Ok(Err(e))) => return Err(Outcome::Failed(format!("the model written by the generator is malformed: {}", e))),
-        _ => return Err(Outcome::Failed("reading the model failed: the worker thread did not end normally".into())),
-    };
-    let bytes = write_all(&out, &files)?;
+    // on this thread: it is the worker of the run, with a large stack (`bounded::within`).
+    // The model is the output of the generator, which reported it as written: a model
+    // that cannot be parsed or has not the expected form is a failure of the
+    // processing, not of the project given
+    let files = value::parse(&text)
+        .and_then(|model| catalog::split(model, &opts))
+        .map_err(|e| Outcome::Failed(format!("the model written by the generator is malformed: {}", e)))?;
+    let bytes = write_all(&out, &files, gate)?;
     Ok(Outcome::Delivered(format!(
         "{{\"operation\":\"docs\",\"outcome\":\"delivered\",\"out\":{},\"entry\":{},\"files\":{},\"bytes\":{},\"compared\":{}}}",
-        json_str(&shown(&out)),
-        json_str(&shown(&out.join("catalog.json"))),
+        json_str(&shown(&out.typed)),
+        json_str(&shown(&out.typed.join("catalog.json"))),
         files.len(),
         bytes,
         baseline.is_some()
     )))
 }
 
-/// Writes the files into the prepared output directory and records their names. The
-/// inputs were accepted and the directory was prepared: an error here is a failure of
-/// the processing (exit code 5), and the directory may then hold an incomplete catalog
-/// without the record of its files.
-fn write_all(out: &Path, files: &[(String, String)]) -> Result<usize, Outcome> {
-    let mut list = String::new();
-    let mut bytes = 0usize;
-    for (rel, content) in files {
-        let path = out.join(rel);
-        if let Some(dir) = path.parent() {
-            failed(fs::create_dir_all(dir), "output directory", dir)?;
+/// Writes the files into the prepared output directory, records their names and removes the catalog an
+/// earlier run wrote there. Under the lock of the deadline (`bounded::write_once`): a run the time limit
+/// stopped writes nothing, and a write that has begun is completed.
+///
+/// Order: 1. every new file, and the record of their names, completely under a temporary name beside its
+/// place — an error up to here removes the temporary files and leaves the directory as it was, an earlier
+/// catalog included; 2. the files of the earlier catalog are removed, by name; 3. the new files are moved to
+/// their names (never over an existing file), the record last. The inputs were accepted and the directory
+/// was prepared: an error is a failure of the processing (exit code 5); after an error in step 2 or 3 the
+/// directory may hold an incomplete catalog without the record of its files. The files are not forced to
+/// the disk before the run ends (a power failure is not what the lock is about).
+fn write_all(out: &Out, files: &[(String, String)], gate: &Gate) -> Result<usize, Outcome> {
+    bounded::write_once(gate, || {
+        let mut list = String::new();
+        let mut bytes = 0usize;
+        for (rel, content) in files {
+            bytes += content.len();
+            list.push_str(rel);
+            list.push('\n');
         }
-        // create, never replace: what was there before has been removed, by name
-        let mut f = failed(fs::OpenOptions::new().write(true).create_new(true).open(&path), "output file", &path)?;
-        failed(f.write_all(content.as_bytes()), "output file", &path)?;
-        bytes += content.len();
-        list.push_str(rel);
-        list.push('\n');
-    }
-    let marker = out.join(MARKER);
-    failed(fs::write(&marker, &list), "record of the output", &marker)?;
-    Ok(bytes)
+        // (temporary name, final name, name for the messages)
+        let mut moves: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::new();
+        let mut made: Vec<PathBuf> = Vec::new();
+        let written = files.iter().map(|(rel, content)| (rel.as_str(), content.as_str())).chain([(MARKER, list.as_str())]).try_for_each(|(rel, content)| {
+            let (path, typed) = (out.dir.join(rel), out.typed.join(rel));
+            let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+                return Err(Outcome::Failed(format!("output file {}: not a file name", typed.display())));
+            };
+            if !dir.is_dir() {
+                failed(fs::create_dir_all(dir), "output directory", typed.parent().unwrap_or(&typed))?;
+                made.push(dir.to_path_buf());
+            }
+            let mut temporary = std::ffi::OsString::from(".");
+            temporary.push(name);
+            temporary.push(format!(".{}.new", std::process::id()));
+            let temporary = dir.join(temporary);
+            // create, never replace
+            let created = fs::OpenOptions::new().write(true).create_new(true).open(&temporary);
+            moves.push((temporary, path, typed));
+            let (_, _, typed) = moves.last().unwrap();
+            failed(created.and_then(|mut f| f.write_all(content.as_bytes())), "output file", typed)
+        });
+        if let Err(e) = written {
+            for (temporary, _, _) in &moves {
+                let _ = fs::remove_file(temporary);
+            }
+            // the directories made for them, if nothing else is in them
+            for dir in made.iter().rev() {
+                let _ = fs::remove_dir(dir);
+            }
+            return Err(e);
+        }
+        for rel in &out.earlier {
+            let _ = fs::remove_file(out.dir.join(rel));
+        }
+        for (temporary, path, typed) in &moves {
+            // what was there before has been removed, by name: a file that is still there is not replaced
+            if fs::symlink_metadata(path).is_ok() {
+                return Err(Outcome::Failed(format!("output file {}: exists and was not written by the earlier run", typed.display())));
+            }
+            failed(fs::rename(temporary, path), "output file", typed)?;
+        }
+        Ok(bytes)
+    })
 }
 
 #[derive(Debug, Default)]
@@ -507,39 +631,39 @@ pub fn docs_site(args: &SiteArgs) -> Outcome {
 }
 
 fn docs_site_inner(args: &SiteArgs) -> Result<Outcome, Outcome> {
-    let root = args.catalogs.as_deref().unwrap();
-    let root = input(root.canonicalize(), "catalogs directory", root)?;
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    for e in input(fs::read_dir(&root), "catalogs directory", &root)? {
-        let e = input(e, "catalogs directory", &root)?;
+    let typed_root = args.catalogs.as_deref().unwrap();
+    let root = input(typed_root.canonicalize(), "catalogs directory", typed_root)?;
+    // (where it is, as the caller would write it)
+    let mut dirs: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for e in input(fs::read_dir(&root), "catalogs directory", typed_root)? {
+        let e = input(e, "catalogs directory", typed_root)?;
         let p = e.path();
         if p.is_dir() {
-            dirs.push(p);
+            dirs.push((p, typed_root.join(e.file_name())));
         }
     }
     dirs.sort();
     if dirs.is_empty() {
-        return Err(Outcome::Input(format!("no catalog data in {}: a subdirectory per project is expected", shown(&root))));
+        return Err(Outcome::Input(format!("no catalog data in {}: a subdirectory per project is expected", typed_root.display())));
     }
     let mut projects = Vec::new();
-    for d in &dirs {
+    for (d, typed) in &dirs {
         // exactly the files the earlier `docs` run recorded
         let marker = d.join(MARKER);
         let list = fs::read_to_string(&marker).map_err(|_| {
-            Outcome::Input(format!("{} is not catalog data written by flowtract docs", shown(d)))
+            Outcome::Input(format!("{} is not catalog data written by flowtract docs", typed.display()))
         })?;
         let mut files = Vec::new();
         for rel in list.lines().filter(|l| !l.is_empty()) {
             let r = Path::new(rel);
             if r.is_absolute() || r.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
-                return Err(Outcome::Input(format!("the record of {} names an unexpected path: {}", shown(d), rel)));
+                return Err(Outcome::Input(format!("the record of {} names an unexpected path: {}", typed.display(), rel)));
             }
-            let f = d.join(r);
-            files.push((rel.to_string(), input(fs::read_to_string(&f), "catalog data", &f)?));
+            files.push((rel.to_string(), input(fs::read_to_string(d.join(r)), "catalog data", &typed.join(r))?));
         }
         projects.push(site::Project { files });
     }
-    let out = prepare_out(args.out.as_deref().unwrap(), args.overwrite, &[&root])?;
+    let out = prepare_out(args.out.as_deref().unwrap(), args.overwrite, &[Place { typed: typed_root, dir: &root }])?;
     let worker = std::thread::Builder::new().stack_size(1 << 28).spawn(move || site::assemble(&projects));
     let s = match worker.map(|h| h.join()) {
         Ok(Ok(Ok(v))) => v,
@@ -547,11 +671,12 @@ fn docs_site_inner(args: &SiteArgs) -> Result<Outcome, Outcome> {
         _ => return Err(Outcome::Failed("assembling the page failed: the worker thread did not end normally".into())),
     };
     let (projects, parts, plain) = (s.projects, s.parts, s.plain);
-    let bytes = write_all(&out, &[(SINGLE.to_string(), s.single)])?;
+    // no resource limit for this operation: a lock that no deadline closes
+    let bytes = write_all(&out, &[(SINGLE.to_string(), s.single)], &Arc::new(Mutex::new(Written::NotYet)))?;
     Ok(Outcome::Delivered(format!(
         "{{\"operation\":\"docs-site\",\"outcome\":\"delivered\",\"out\":{},\"page\":{},\"projects\":{},\"parts\":{},\"dataBytes\":{},\"pageBytes\":{}}}",
-        json_str(&shown(&out)),
-        json_str(&shown(&out.join(SINGLE))),
+        json_str(&shown(&out.typed)),
+        json_str(&shown(&out.typed.join(SINGLE))),
         projects,
         parts,
         plain,
@@ -574,6 +699,7 @@ pub fn finish(o: Outcome) -> i32 {
         Outcome::Usage(m) => eprintln!("{{\"outcome\":\"usage\",\"message\":{}}}", json_str(&m)),
         Outcome::Input(m) => eprintln!("{{\"outcome\":\"input\",\"message\":{}}}", json_str(&m)),
         Outcome::Failed(m) => eprintln!("{{\"outcome\":\"failed\",\"message\":{}}}", json_str(&m)),
+        Outcome::Interrupted(m) => eprintln!("{{\"outcome\":\"interrupted\",\"message\":{}}}", json_str(&m)),
     }
     code
 }

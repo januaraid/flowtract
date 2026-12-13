@@ -10,14 +10,21 @@
 //! kind, a file that is not JSON, the content of an artifact — all of this is handed over
 //! and judged by the definitions of the formal specification that the reader runs. The
 //! only refusals of this code are an argument list that is not pairs `--name value` (there
-//! is nothing to hand over; exit code 2), a resource limit (`--time-limit`,
-//! `--memory-limit`: the specification gives `read` these options and leaves their
-//! enforcement on the reader process to this program, which does not enforce any in this
-//! version; as for `docs`, the options are refused with exit code 3 before anything is
-//! read or started, never accepted and ignored) and failures of the processing itself
+//! is nothing to hand over; exit code 2) and failures of the processing itself
 //! (exit code 5): the reader cannot be started, ends with a status other than 0 (its exit
-//! status 1 is a failure of its own processing), or does not answer in the form of this
-//! version.
+//! status 1 is a failure of its own processing), does not answer in the form of this
+//! version, or a resource limit stopped the run.
+//!
+//! Resource limits (`--time-limit`, `--memory-limit`): the specification gives `read` these options and
+//! leaves their enforcement to this program. They are enforced with the mechanism of `translate`
+//! (`crate::bounded`, which says what is enforced on which operating system): one deadline for the whole run,
+//! counted from the start of this code — the reader is killed at the deadline, and the reading of the files
+//! and the building of the document, which run on a worker thread, are given up at the deadline; the memory
+//! of the reader is limited on Windows and Linux only. A run a limit stops ends with exit code 5 and prints
+//! no answer. Whether the options are valid is the reader's judgement like everything else; this code only
+//! needs the two numbers, and no definition of the specification hands them over, so it reads them itself by
+//! the rule of the specification (`bounded::Limits`): the value of an option typed exactly once that is a
+//! positive decimal number, and the default otherwise (the reader refuses such a command line anyway).
 //!
 //! What is read from disk, and nothing else: for a path that is a file, that file; for a
 //! path that is a directory, every regular file directly in it whose name ends in `.json`,
@@ -35,17 +42,17 @@
 //! resolved to an absolute one.
 
 use std::fs;
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::time::Instant;
 
 use flowtract_core::read as core;
 use flowtract_core::value::Value;
 
+use crate::bounded::{self, Bounds, Ended, Limits, Stopped, DEFAULT_LIMITS};
 use crate::Outcome;
 
 /// What `read` does and what it does not restrict, as stated in the usage text.
-pub const READ_BOUNDARY: &str = "read: reads the compiled artifacts named (a file, or a directory: its *.json files and the files below its subdirectory compiled) and hands them to the reader flowtract-read, expected beside this executable, which runs the definitions of the formal specification and decides everything, including the options. It runs no compiler and no SQL, connects to nothing and writes no file. --time-limit and --memory-limit are refused: this version enforces no resource limit. Which dbt directory holds which state (creation, incremental, full refresh) is the caller's statement. Exit code 0 of read means that reading succeeded; it is never a verification result.";
+pub const READ_BOUNDARY: &str = "read: reads the compiled artifacts named (a file, or a directory: its *.json files and the files below its subdirectory compiled) and hands them to the reader flowtract-read, expected beside this executable, which runs the definitions of the formal specification and decides everything, including the options. It runs no compiler and no SQL, connects to nothing and writes no file. Which dbt directory holds which state (creation, incremental, full refresh) is the caller's statement. Exit code 0 of read means that reading succeeded; it is never a verification result.";
 
 /// The options as typed: pairs `--name value`, names without the dashes, in order,
 /// repetitions kept. Whether a name exists and a value is allowed is not decided here.
@@ -226,61 +233,64 @@ pub fn read_input(args: &[String]) -> Outcome {
     }
 }
 
+/// The limits of the run, from the options as typed (`bounded::Limits`).
+fn limits_of(options: &[(String, String)]) -> Limits {
+    let typed = |name: &str, default: u64| {
+        let mut values = options.iter().filter(|(k, _)| k == name).map(|(_, v)| v.as_str());
+        match (values.next(), values.next()) {
+            (Some(v), None) => bounded::limit_value(v).unwrap_or(default),
+            _ => default,
+        }
+    };
+    Limits { seconds: typed("time-limit", DEFAULT_LIMITS.seconds), megabytes: typed("memory-limit", DEFAULT_LIMITS.megabytes) }
+}
+
+/// What a stopped run of `read` did not deliver.
+const NOTHING: &str = "the reading was not finished and no answer is printed";
+
 /// `flowtract read`: hands the artifacts to `reader` and reports its answer.
 pub fn read(args: &[String], reader: &Path) -> Outcome {
+    let started = Instant::now();
     let options = match options(args) {
         Ok(o) => o,
         Err(o) => return o,
     };
+    let limits = limits_of(&options);
+    let bounds = limits.bounds(started);
     let reader = reader.to_path_buf();
-    match on_large_stack(move || read_inner(&options, &reader)) {
-        Ok(o) | Err(o) => o,
-    }
+    bounded::within(bounds.deadline, "reading", limits.interrupted(Stopped::Time, NOTHING), move |_| read_inner(&options, &reader, &limits, &bounds))
 }
 
 /// One exchange with an executable of Flowtract (`who`: what it is, for the messages): `document` goes to its
 /// standard input, its standard output comes back as text. Anything else is a failure of the processing: the
 /// executable cannot be started, ends with a status other than 0, did not take the whole input or did not
-/// write UTF-8. What it wrote to its standard error is passed on.
-pub(crate) fn exchange(exe: &Path, args: &[&str], who: &str, document: String) -> Result<String, Outcome> {
+/// write UTF-8. What it wrote to its standard error is passed on. With `bounds` the executable runs under the
+/// limits of the run, and `stopped` says how a run ends that one of them stops.
+pub(crate) fn exchange(exe: &Path, args: &[&str], who: &str, document: String, bounds: Option<&Bounds>, stopped: impl FnOnce(Stopped) -> Outcome) -> Result<String, Outcome> {
     let failed = |what: &str, detail: &str| Outcome::Failed(format!("the {} {}: {}", who, what, detail));
-    let mut child = match Command::new(exe).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
-        Ok(c) => c,
-        Err(e) => return Err(failed("could not be started (it is expected beside this executable)", &e.to_string())),
+    let ended = bounded::run(bounded::command(exe, args), document.into_bytes(), bounds).map_err(|e| failed("could not be started (it is expected beside this executable)", &e.to_string()))?;
+    let (status, stdout, stderr, took_input) = match ended {
+        Ended::Exited { status, stdout, stderr, took_input } => (status, stdout, stderr, took_input),
+        Ended::Stopped(by) => return Err(stopped(by)),
     };
-    // written while the answer is read, so that neither side waits for the other
-    let mut stdin = child.stdin.take().expect("standard input of the child is piped");
-    let writer = std::thread::spawn(move || stdin.write_all(document.as_bytes()));
-    let run = match child.wait_with_output() {
-        Ok(r) => r,
-        Err(e) => return Err(failed("could not be waited for", &e.to_string())),
-    };
-    let wrote = writer.join();
-    let stderr = String::from_utf8_lossy(&run.stderr).trim().to_string();
-    match run.status.code() {
+    let stderr = String::from_utf8_lossy(&stderr).trim().to_string();
+    match status.code() {
         Some(0) => {}
         Some(c) => return Err(failed(&format!("failed (exit {})", c), &stderr)),
         None => return Err(failed("ended without an exit code", &stderr)),
     }
-    if !matches!(wrote, Ok(Ok(()))) {
+    if !took_input {
         return Err(failed("ended before it had taken the whole input", &stderr));
     }
     if !stderr.is_empty() {
         eprintln!("{}", stderr);
     }
-    String::from_utf8(run.stdout).map_err(|_| failed("gave an answer that cannot be used", "not UTF-8"))
+    String::from_utf8(stdout).map_err(|_| failed("gave an answer that cannot be used", "not UTF-8"))
 }
 
-fn read_inner(options: &[(String, String)], reader: &Path) -> Outcome {
-    // This version enforces no resource limit on the reader, so a limit is refused rather
-    // than accepted and ignored (the same convention as for `docs`).
-    if let Some((k, _)) = options.iter().find(|(k, _)| k == "time-limit" || k == "memory-limit") {
-        return Outcome::Input(format!(
-            "option --{} is not available in this version: resource limits are not enforced by this version, so no limit can be requested (limit the process from outside if one is needed)",
-            k
-        ));
-    }
-    let text = match exchange(reader, &[], "reader flowtract-read", input_document(options).text()) {
+fn read_inner(options: &[(String, String)], reader: &Path, limits: &Limits, bounds: &Bounds) -> Outcome {
+    let document = input_document(options).text();
+    let text = match exchange(reader, &[], "reader flowtract-read", document, Some(bounds), |by| limits.interrupted(by, NOTHING)) {
         Ok(t) => t,
         Err(o) => return o,
     };

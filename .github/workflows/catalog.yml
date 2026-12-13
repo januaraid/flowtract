@@ -46,9 +46,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The installer script at a fixed commit of leanprover/elan (not a moving branch). The script itself
+      # downloads the current release of elan, and elan the toolchain formal/lean-toolchain names.
       - name: Install Lean (elan, toolchain of formal/lean-toolchain)
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
             | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
@@ -79,8 +81,12 @@ jobs:
 
       - name: Build and test the command line (Rust)
         run: |
+          # no path of the build machine in the executables: the workspace, the Cargo home and the rustup
+          # home are remapped to fixed names (scripts/check_no_local_paths.py says how), and the result is checked
+          export CARGO_ENCODED_RUSTFLAGS="$(python3 scripts/check_no_local_paths.py --flags)"
           cargo build --release
           cargo test --release
+          python3 scripts/check_no_local_paths.py target/release/flowtract target/release/flowtract-dev
 
       - name: Check the reading of compiled artifacts (fictional Dataform and dbt projects)
         run: |
