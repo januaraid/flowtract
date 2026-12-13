@@ -1,5 +1,6 @@
 import Flowtract.Extract
 import Flowtract.Sql.CoreFns
+import Flowtract.Translate
 
 /-!
 # Flowtract.SemanticsDigest — which semantics a verification was made under
@@ -25,16 +26,19 @@ for users; it is not what identifies the semantics.
   the roots and are not meant to be: a goal is generated anew at every run and compared
   with the goal an evidence item declares, so a change of the generation or of an
   acceptance decision cannot make old evidence count as a proof of the present goal.
-* **Not in the scope today: the conversion from SQL to the formal model.** `Goal.denote`
-  takes the elaboration as an argument (`Elab.resolve`: from the digest of a compiled
-  definition to the resolved node definition). The conversion itself is not a Lean
-  definition yet — it is a trust boundary — and it is **not reachable from any root**. A
-  change of the conversion would change what the goal for the same SQL means, and the
-  semantics digest would not change; the only thing in the provenance of evidence that
-  could differ is the tool version, which is the identification meant for users. When the
-  conversion becomes a Lean definition (phase E2), the list of roots has to be extended
-  by it: a prerequisite of E2, recorded here and in `TrustBoundary`. No placeholder root
-  is added before that definition exists.
+* **The conversion from SQL to the formal model** is in the scope as far as it is a Lean
+  definition: the roots `Translate.step` (the whole translation step: what is asked of the
+  analyzer, the pinned analyzer build, its settings and the limits of its runtime — the
+  digests of the module and of the descriptor set are constants of `Analyzer.pinned` and
+  so part of the content —, the decoding and the allow-list reading of its answers, the
+  conversion `Resolved.convert`, the derivation of output schemas, the judgement) and
+  `Translate.Translation.render` (the Lean source handed on). A change of any of these
+  changes the digest. **Outside the scope, and a trust boundary:** the analyzer module
+  itself (identified by its pinned digest only), the shell that runs it, and the
+  connection of a translation to `Goal.denote`, which still takes the elaboration as an
+  argument (`Elab.resolve`): no definition yet states that the elaboration of a
+  verification is the result of `Translate.step` (phase E3). No digest value has been
+  computed from the real environment; none may be presented as computed.
 * **Method.** The declarations are read from the compiled Lean environment of the running
   tool as an `Catalog.Extraction` (the reading the requirement catalog already uses). Each
   declaration has a content identity (`Catalog.Decl.digest`: name, kind, type, body,
@@ -88,17 +92,20 @@ file is compiled, so a renamed or deleted root breaks the build.
 判定、型・前提の範囲・版・実行環境の検査など）。証明目標は毎回生成し直して、証拠が宣言する目標と
 照合するので、これらが変わっても、古い証拠が現在の目標の証明として数えられることは無い。
 
-今は対象に入っていないもの: SQL から形式モデルへの変換（ノードの定義の解決、`Elab.resolve`）。
-`Goal.denote` は変換の結果を引数として受け取るだけで、変換そのものは Lean の定義ではなく（信頼
-境界である）、どの出発点からも届かない。変換が変われば、同じ SQL についての証明目標の意味は変わるが、
-このダイジェストは変わらない。変換を Lean の定義として実装するとき（E2）に、その定義をこの一覧に
-加える必要がある（E2 の前提事項）。それまで、見せかけの出発点は加えない。
+SQL から形式モデルへの変換は、Lean の定義である範囲で対象に入る: 変換の 1 段 `Translate.step`
+（解析器への要求、固定した解析器のビルドとその設定・ランタイムの上限、答えの復号と許可リストによる
+読み取り、変換 `Resolved.convert`、出力の列の導出、判定）と、次に渡す Lean のソースの書き出し
+`Translate.Translation.render`。これらが変われば、ダイジェストは変わる。対象の外にあり、信頼境界で
+あるもの: 解析器のモジュールそのもの（固定したダイジェストで識別するだけ）、それを動かすシェル、
+変換の結果と `Goal.denote` のつながり（`Goal.denote` は今も変換の結果を引数として受け取るだけで、
+検証で使う解決が `Translate.step` の結果であることを述べる定義はまだ無い。E3）。
 
 例: `Goal.denote` からは、実装の版の意味 `versionSem`、依存閉包の実行 `dagSem`、ノードの更新
 `nodeSem`、SQL の評価、前提の成立 `AssumptionDef.holds` に届く。 -/
 def roots : List Lean.Name :=
   [``Flowtract.Goal.denote, ``Flowtract.satDenote, ``Flowtract.closureStatus,
-    ``Flowtract.targetSchema, ``Flowtract.Sql.Registry.core]
+    ``Flowtract.targetSchema, ``Flowtract.Sql.Registry.core,
+    ``Flowtract.Translate.step, ``Flowtract.Translate.Translation.render]
 
 /-- 意味: 出発点の宣言の名前を、抽出結果の宣言の名前と同じ書き方の文字列にしたもの。
 

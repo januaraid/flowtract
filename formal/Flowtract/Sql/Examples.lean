@@ -4,6 +4,8 @@ import Flowtract.Sql.CoreSem
 /-!
 # Flowtract.Sql.Examples — consequences of the semantics a reviewer can check by eye
 
+* `conn_null_error`, `conn_nondeciding_error` (general): `NULL AND <error>` may give NULL or
+  the error; `TRUE AND <error>` gives the error only.
 * `conn_absorbs_error` (general): `FALSE AND <error>` and `TRUE OR <error>` may succeed or
   fail — the evaluation order of AND / OR is not fixed.
 * `add_overflow`: INT64 overflow of `+` is an error, never wrap-around.
@@ -29,6 +31,41 @@ theorem conn_absorbs_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c :
     (Expr.conn c a b).Sem env r (.error e) :=
   ⟨(conn_sem h c a b r _).2 ⟨_, _, ha, hb, Or.inr (Or.inl ⟨Or.inl rfl, rfl⟩)⟩,
     (conn_sem h c a b r _).2 ⟨_, _, ha, hb, Or.inl ⟨e, Or.inr rfl, rfl⟩⟩⟩
+
+/-- A NULL operand and an operand that fails: both NULL and the error are permitted
+results (in either order of the operands). In a filter the NULL drops the row, so
+`WHERE keep AND ABS(x) = 1` may succeed where `keep` is NULL and `ABS(x)` fails — the
+behaviour observed on BigQuery for AND; for OR the same freedom is the implementer's
+judgement. -/
+theorem conn_null_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c : Conn)
+    (a b : Expr) (e : SqlError) (ha : a.Sem env r (.ok none)) (hb : b.Sem env r (.error e)) :
+    (Expr.conn c a b).Sem env r (.ok none) ∧ (Expr.conn c a b).Sem env r (.error e) ∧
+      (Expr.conn c b a).Sem env r (.ok none) ∧ (Expr.conn c b a).Sem env r (.error e) :=
+  ⟨(conn_sem h c a b r _).2 ⟨_, _, ha, hb, Or.inr (Or.inr (Or.inl ⟨⟨e, Or.inr ⟨rfl, rfl⟩⟩, rfl⟩))⟩,
+    (conn_sem h c a b r _).2 ⟨_, _, ha, hb, Or.inl ⟨e, Or.inr rfl, rfl⟩⟩,
+    (conn_sem h c b a r _).2 ⟨_, _, hb, ha, Or.inr (Or.inr (Or.inl ⟨⟨e, Or.inl ⟨rfl, rfl⟩⟩, rfl⟩))⟩,
+    (conn_sem h c b a r _).2 ⟨_, _, hb, ha, Or.inl ⟨e, Or.inl rfl, rfl⟩⟩⟩
+
+/-- A TRUE operand of AND (a FALSE operand of OR: the value that does not decide) and an
+operand that fails: the error is the only permitted result. The widened freedom concerns
+NULL only. -/
+theorem conn_nondeciding_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c : Conn)
+    (a b : Expr) (e : SqlError) (res : Res)
+    (ha : ∀ ra, a.Sem env r ra → ra = .ok (Value.bool (!c.absorbing)))
+    (hb : ∀ rb, b.Sem env r rb → rb = .error e)
+    (hres : (Expr.conn c a b).Sem env r res) : res = .error e := by
+  obtain ⟨ra, rb, hra, hrb, hout⟩ := (conn_sem h c a b r res).1 hres
+  cases ha ra hra
+  cases hb rb hrb
+  rcases hout with ⟨e', he | he, rfl⟩ | ⟨habs | habs, _⟩ | ⟨⟨e', ⟨he, _⟩ | ⟨he, _⟩⟩, _⟩ |
+    ⟨x, y, _, hy, _⟩
+  · cases he
+  · cases he; rfl
+  · cases c <;> cases habs
+  · cases habs
+  · cases he
+  · cases he
+  · cases hy
 
 /-- `9223372036854775807 + 1` has exactly one permitted result: the overflow error. -/
 theorem add_overflow (c : Ctx) (res : Res) :

@@ -1,0 +1,14 @@
+[package]
+name = "flowtract-analyzer"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Runs the analyzer bundle (a WebAssembly module without imports) of Flowtract. The only crate that depends on a WebAssembly runtime; transport only, no judgement."
+build = "build.rs"
+
+[dependencies]
+flowtract-core = { path = "../flowtract-core" }
+# Exact version: the runtime is part of what a translation is identified by (the shell reports it to the Lean
+# side, which compares it with the pinned one). Features: see THIRD-PARTY.md for why each one is on or off.
+wasmtime = { version = "=51.0.1", default-features = false, features = ["runtime", "cranelift", "parallel-compilation", "std"] }

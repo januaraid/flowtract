@@ -1,0 +1,12 @@
+config {
+  type: "view",
+  schema: "mart",
+  description: "Invalid SQL, kept as a negative case: the column amount_cents is in both joined tables, so the reference is ambiguous and BigQuery rejects the query. Dataform compiles it all the same."
+}
+
+SELECT
+  order_date,
+  SUM(amount_cents) AS revenue_cents
+FROM ${ref("valid_orders")} AS o
+INNER JOIN ${ref("stg_orders")} AS s USING (order_id)
+GROUP BY order_date

@@ -106,6 +106,23 @@ inductive Program where
   対して実行するプログラム。自分ではファイルを開かず、ソースを解釈せず、利用者のコードを読み
   込まない。 -/
   | artifactReader
+  /-- Runs the translation step of this specification (`Flowtract.Translate.step`) on the
+  document it is handed: the content of the compiled artifacts, the declared schemas and
+  the answers of the analyzer. It opens no file, elaborates no source and loads no code of
+  the user.
+
+  意味: 変換の 1 段（この仕様の定義 `Flowtract.Translate.step` そのもの）を、渡された文書（成果物の
+  内容、スキーマの宣言、解析器の答え）に対して実行するプログラム。自分ではファイルを開かず、
+  ソースを解釈せず、利用者のコードを読み込まない。 -/
+  | translator
+  /-- The pinned GoogleSQL analyzer: a WebAssembly module built from the official GoogleSQL
+  source, run inside the shell's WebAssembly runtime with no import (no file, no clock, no
+  network). It is handed a request and answers bytes.
+
+  意味: 固定した GoogleSQL の解析器。公式の GoogleSQL のソースからビルドした WebAssembly の
+  モジュールで、シェルの WebAssembly ランタイムの中で、インポートなし（ファイル、時計、通信なし）で
+  実行する。要求を受け取り、バイト列を答える。 -/
+  | analyzer
   deriving DecidableEq, Repr
 
 /-- 意味: 操作が外の世界に対して行う一つひとつの働きかけ（ファイルの読み書き、通信、
@@ -203,12 +220,13 @@ def reads : Operation → List Opt
   | .check => [.project, .requirements, .artifact]
   | .verify => [.project, .requirements]
   | .read => [.compiled, .compiledIncremental, .compiledFullRefresh]
+  | .translate => [.project, .compiled, .compiledIncremental, .compiledFullRefresh]
   | .docs => [.project, .requirements, .baseline, .results]
   | .docsSite => [.catalogs]
 
 /-- The operations that write files (into the output directory). -/
 def writes : Operation → Bool
-  | .verify | .docs | .docsSite => true
+  | .verify | .translate | .docs | .docsSite => true
   | .describe | .instruct | .check | .read => false
 
 /-- The programs an operation may run. -/
@@ -216,6 +234,7 @@ def programs : Operation → List Program
   | .check | .verify => [.leanElaborator, .proofChecker]
   | .docs => [.modelGenerator]
   | .read => [.artifactReader]
+  | .translate => [.modelGenerator, .translator, .analyzer]
   | .describe | .instruct | .docsSite => []
 
 /-- The directories an invocation reads. -/

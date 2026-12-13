@@ -16,3 +16,17 @@ path = "src/dev.rs"
 
 [dependencies]
 flowtract-core = { path = "../flowtract-core" }
+flowtract-analyzer = { path = "../flowtract-analyzer" }
+
+# The memory limit of started programs (src/bounded.rs): job objects on Windows, RLIMIT_AS on Linux.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.191"
+
+# The loop of `translate` with stand-ins for the two Lean executables (the test program is its own stand-in).
+[[test]]
+name = "translate_loop"
+path = "tests/translate_loop.rs"
+harness = false

@@ -42,6 +42,24 @@ Run directly, without an obligation:
   prints the answer; it selects no field and decides nothing, so there is no obligation
   of agreement for it. What the shell and the executable do around the definitions is a
   trust boundary (`TrustBoundary`);
+* the translation of compiled SQL (the operation `translate`, executable
+  `flowtract-translate`) — `Translate.step` with everything it uses: `Cli.parse`,
+  `Adapter.readAnswer`, the pinned analyzer build and its settings (`Analyzer.pinned`,
+  `Analyzer.pinnedRuntime`, `Analyzer.settings`), the requests (`Analyzer.analyzeRequest`,
+  `Analyzer.extractRequest`, `Proto.encode`), the decoding and reading of the answers
+  (`Proto.decode`, `Resolved.read`), the conversion (`Resolved.convert`,
+  `Resolved.derivedColumns`), the dependency check (`Adapter.toGraph`,
+  `Dependency.checkClosure`), the typing of the closure (`Pipeline.typeDag`), the codec of
+  the declared schemas (`Schema.ofJson`) and the two forms of the answer
+  (`Translate.Translation.toJson`, `Translate.Translation.render`,
+  `Translate.StepOutput.final?`); the reading of declared schemas as literals
+  (`Generator.Schemas.read`, in the model generator) and the conversion of table metadata
+  (`Schema.ofBigQueryTableJson`, `Schema.render`). The shell runs the analyzer module on
+  the requests the step states and hands the answers back as bytes; it looks into neither
+  and decides nothing about SQL, so there is no obligation of agreement for it. What the
+  shell does around the definitions — running the module under the reported limits,
+  starting the generator, writing the one output file (`Effects.allowed`) — is a trust
+  boundary (`TrustBoundary`);
 * the display model of the requirement catalog — `Catalog.ofTm`, `Catalog.statementView`,
   `Catalog.catalog`, `Catalog.diff`, `Reach.reach`, `Review.canonicalOf`,
   `Catalog.display`, `Table.agrees`;

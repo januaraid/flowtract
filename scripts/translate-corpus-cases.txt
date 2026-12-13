@@ -1,0 +1,61 @@
+# Reviewed expectations of scripts/check_translate_corpus.py. Written by hand; read by that script only.
+#
+# This list is not a definition of the supported range: it records which outcomes a reviewer looked at and
+# found to be what the formal model is meant to cover. The review was made by the implementing AI when the
+# script was written, not by the owner and not by an independent reviewer.
+#
+# corpus <id> <exit>    a case of research/googlesql-analyzer/corpus whose translation may end with that
+#                       exit code: 0 (delivered; the statement is one SELECT over one table with columns of
+#                       types that have value semantics, and uses only operations the registry of the formal
+#                       model has), or 5 (a listed resource case). Every case not listed must be refused
+#                       with 3 or 4.
+# mutation <kind>:<answer>:<place>
+#                       a changed answer of the analyzer (see the script) that is delivered with another
+#                       translation, and for which that is right: the changed bytes are the well-formed
+#                       answer for another statement. Valid for the bundle of analyzer/bundle.sha256 at the
+#                       time of writing; with another bundle the places are reviewed again.
+
+corpus 001 0   # SELECT order_id, amount_cents FROM raw.orders
+corpus 005 0   # the same with a trailing comma in the select list
+corpus 007 0   # SELECT order_id ... WHERE NOT is_cancelled AND 0 < amount_cents
+corpus 017 0   # amount_cents IS NULL / IS NOT NULL as output columns
+corpus 049 0   # amount_cents + 9223372036854775807: INT64 addition; the overflow is a run-time error of the model
+corpus 125 0   # SELECT order_id FROM flowtract-fixture.raw.orders (table name without back quotes)
+corpus 203 0   # SELECT order_id FROM raw.orders
+corpus 213 0   # SELECT customer_id FROM staging.stg_customers (declared as a table in this inspection)
+corpus 214 0   # SELECT order_id FROM staging.stg_orders (declared as a table in this inspection)
+corpus 221 0   # the SQL of mart.valid_orders
+
+# The name of an output column is changed: the answer for the same SELECT with another alias.
+mutation bytes-first-bit:1:1@0.38@0.2@0.2@0
+mutation bytes-first-bit:1:1@0.38@0.2@1.2@0
+mutation bytes-lengthened:1:1@0.38@0.2@0.2@0
+mutation bytes-lengthened:1:1@0.38@0.2@1.2@0
+mutation bytes-lengthened:1:1@0.38@0.2@2.2@0
+mutation one-bit:1:byte12
+mutation one-bit:1:byte72
+mutation one-bit:1:byte75
+mutation one-bit:1:byte78
+mutation one-bit:1:byte81
+mutation one-bit:1:byte138
+mutation one-bit:1:byte141
+mutation one-bit:1:byte144
+# An output column is removed, or two are exchanged: the answer for a SELECT with that select list.
+mutation field-deleted:1:1@0.38@0.2@0
+mutation field-deleted:1:1@0.38@0.2@1
+mutation field-deleted:1:1@0.38@0.2@2
+mutation repeated-elements-swapped:1:1@0.38@0.2@0
+mutation repeated-elements-swapped:1:1@0.38@0.2@1
+# The two arguments of AND, or of <, are exchanged: the answer for that other filter.
+mutation repeated-elements-swapped:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@3
+mutation repeated-elements-swapped:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@3
+# The literal 0 of the filter becomes another INT64 literal (1, 2^62) or the NULL of INT64.
+mutation varint-low-bit:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@3.3@0.2@1.2@1.2@0
+mutation varint-large:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@3.3@0.2@1.2@1.2@0
+mutation message-emptied:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@3.3@0.2@1.2@1
+
+# Not listed, and refused since the reading compares every column reference with the defining occurrence:
+#   varint-low-bit:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@4.6@0.2@1.1@0
+# The column id of the reference to amount_cents in the filter becomes the id of customer_id while the
+# column name in the same reference still says amount_cents: an answer that contradicts itself, which was once
+# delivered as a filter on customer_id and is now an inconsistent tree (5).

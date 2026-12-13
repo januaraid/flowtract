@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""End-to-end check of `flowtract translate` on the shop fixture (trust boundary, not a proof).
+
+    python scripts/check_translate.py <flowtract-dev executable> <flowtract-translate executable>
+                                      <flowtract-model executable> <analyzer bundle dir> <testdata/shop dir>
+                                      [--answers <dir>]
+
+Needs the Lean toolchain (`lake`, `lean`) on PATH, the formal package built (the two Lean executables and the
+modules they import) and the two fixture projects built (`lake build` in testdata/shop/dataform/flowtract and
+testdata/shop/dbt/flowtract). `--answers <dir>` copies the two answers for mart.valid_orders (JSON) into the
+directory named, for a comparison between machines.
+
+What a translation is — which SQL is inside the supported range, what the formal model of a query is, every
+exit code — is decided by the definitions of the formal specification, which the translator runs; this script
+does not repeat them. It checks what no proof covers:
+
+* the hand-over: the SHA-256 of the artifact files, of the analyzer module, of the descriptor set and of the
+  schemas the model generator printed arrive in the answer as this script computes them from the disk; the
+  requests of the answer are the ones the analyzer answered, in order;
+* that the same table translated from the Dataform artifact and from the dbt compile results gives the same
+  query, the same layout of the source and the same derived columns (two frameworks, one model);
+* that the fields of the answer arrive in the printed output (`verification` is `none`, the message starts
+  with the statement that nothing was verified), that the Lean form of the answer is accepted by Lean in the
+  fixture project, that the file written with `--out` has the bytes of the standard output, that an existing
+  file is not replaced without `--overwrite yes` and that nothing is written into a place the run reads;
+* that the exit code is the one the list of cases states (testdata/shop/artifacts/TRANSLATE-CASES.md: the
+  expectations written there, compared with what the executables return, to see that the executable boundary
+  delivers the judgement of the translator), that a run which does not end with 0 prints no translation, and
+  that the cases listed as failures of the tool never end with 0;
+* that two runs give the same bytes, that no output contains a path of this machine (other than an argument
+  repeated as it was typed), and that no file of the
+  fixture was changed by the runs.
+
+It does not assert the wording of a refusal, which node is refused for which reason, or the content of a
+query: asserting them here would repeat the specification. Standard library only. Nothing is written outside
+a temporary directory (and the directory `--answers` names); the cases are generated into it. The environment
+variable CHECK_TRANSLATE_CASES names another list of cases: the means to see this script fail on a wrong
+expectation.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+FAILURES = []
+CHECKS = 0
+AXES = ["--dialect", "googlesql", "--engine", "bigquery"]
+P = "flowtract-fixture."
+VALID_ORDERS = P + "mart.valid_orders"
+REPO = Path(__file__).resolve().parent.parent
+
+
+def check(ok, what):
+    global CHECKS
+    CHECKS += 1
+    if not ok:
+        FAILURES.append(what)
+        print("  FAILED:", what)
+    return ok
+
+
+def sha(data):
+    return hashlib.sha256(data if isinstance(data, bytes) else Path(data).read_bytes()).hexdigest()
+
+
+def lean_environment(formal):
+    """The environment in which a Lean program that loads compiled modules finds the shared library of the
+    toolchain: the product does not locate it (as for `flowtract docs`)."""
+    env = dict(os.environ)
+    prefix = subprocess.run(["lean", "--print-prefix"], cwd=formal, capture_output=True, encoding="utf-8", errors="replace", check=True).stdout.strip()
+    if os.name == "nt":
+        env["PATH"] = str(Path(prefix) / "bin") + os.pathsep + env.get("PATH", "")
+    else:
+        for name in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+            env[name] = str(Path(prefix) / "lib" / "lean") + (os.pathsep + env[name] if env.get(name) else "")
+    return env
+
+
+def peak_memory(process):
+    """Waits for the process; its peak resident memory in bytes where the system tells (else None)."""
+    if os.name == "nt":
+        import ctypes
+        import ctypes.wintypes as w
+
+        class Counters(ctypes.Structure):
+            _fields_ = [("cb", w.DWORD), ("PageFaultCount", w.DWORD)] + [(n, ctypes.c_size_t) for n in (
+                "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+        process.wait()
+        c = Counters()
+        c.cb = ctypes.sizeof(Counters)
+        psapi = ctypes.WinDLL("psapi")
+        psapi.GetProcessMemoryInfo.argtypes = [w.HANDLE, ctypes.POINTER(Counters), w.DWORD]
+        return c.PeakWorkingSetSize if psapi.GetProcessMemoryInfo(int(process._handle), ctypes.byref(c), c.cb) else None
+    try:
+        _, status, usage = os.wait4(process.pid, 0)
+    except (OSError, AttributeError):
+        process.wait()
+        return None
+    process.returncode = os.waitstatus_to_exitcode(status)
+    return usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+
+
+class Runner:
+    def __init__(self, dev, translator, generator, bundle, shop, env):
+        self.dev, self.bundle, self.shop, self.env = Path(dev).resolve(), Path(bundle).resolve(), shop, env
+        self.translator, self.generator = Path(translator).resolve(), Path(generator).resolve()
+        self.real = shop / "artifacts" / "real"
+        self.outputs = []
+        self.runs = 0
+
+    def tools(self, bundle=None):
+        return ["--translator", str(self.translator), "--generator", str(self.generator), "--analyzer-bundle", str(bundle or self.bundle)]
+
+    def artifacts(self, framework):
+        if framework == "dataform":
+            return ["--compiled", self.real / "dataform" / "compile.json"]
+        return ["--compiled", self.real / "dbt" / "creation", "--compiled-incremental", self.real / "dbt" / "incremental",
+                "--compiled-full-refresh", self.real / "dbt" / "full-refresh"]
+
+    def project(self, framework):
+        return self.shop / framework / "flowtract"
+
+    def run(self, args, operation="translate", bundle=None):
+        """Exit code, standard output, standard error."""
+        p = subprocess.run([str(self.dev), operation, *self.tools(bundle), *[str(a) for a in args]], capture_output=True, env=self.env)
+        self.runs += 1
+        if operation == "translate":
+            self.outputs.append(([str(a) for a in args], p.stdout + p.stderr))
+        return p.returncode, p.stdout, p.stderr
+
+    def target(self, framework, target, *more, compiled=None, project=None, bundle=None, operation="translate"):
+        args = ["--framework", framework, *AXES, "--project", project or self.project(framework),
+                *(compiled or self.artifacts(framework)), "--target", target, *more]
+        return self.run(args, operation, bundle)
+
+    def measured(self, framework, target):
+        args = [str(self.dev), "translate", *self.tools(), "--framework", framework, *AXES, "--project", str(self.project(framework)),
+                *[str(a) for a in self.artifacts(framework)], "--target", target]
+        start = time.perf_counter()
+        p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self.env)
+        peak = peak_memory(p)
+        return time.perf_counter() - start, peak, p.returncode
+
+
+def answer(out):
+    try:
+        return json.loads(out.decode("utf-8"))
+    except ValueError:
+        return None
+
+
+def files_of(framework, r):
+    """(option, name) -> path, for every artifact file `read` describes."""
+    if framework == "dataform":
+        return {("compiled", ""): r.real / "dataform" / "compile.json"}
+    found = {}
+    for option, d in (("compiled", "creation"), ("compiled-incremental", "incremental"), ("compiled-full-refresh", "full-refresh")):
+        root = r.real / "dbt" / d
+        for f in root.glob("*.json"):
+            found[(option, f.name)] = f
+        for f in (root / "compiled").rglob("*"):
+            if f.is_file():
+                found[(option, f.relative_to(root).as_posix())] = f
+    return found
+
+
+def check_valid_orders(r, tmp, answers):
+    print("mart.valid_orders from the Dataform artifact and from the dbt compile results")
+    docs, texts = {}, {}
+    for fw in ("dataform", "dbt"):
+        code, out, err = r.target(fw, VALID_ORDERS)
+        doc = answer(out)
+        if not check(code == 0 and doc is not None and doc.get("exit") == 0 and doc.get("outcome") == "delivered", f"{fw}: delivered with exit code 0 (got {code})"):
+            print("   ", err.decode("utf-8", "replace")[:400])
+            continue
+        docs[fw], texts[fw] = doc, out
+        check(doc.get("verification") == "none", f"{fw}: the answer states verification: none")
+        first = str(doc.get("message", "")).split(".")[0].upper()
+        check("NO VERIFICATION" in first, f"{fw}: the message begins with the statement that nothing was verified")
+        check(doc.get("target") == VALID_ORDERS and isinstance(doc.get("outsidePremises"), list) and len(doc["outsidePremises"]) > 0
+              and isinstance(doc.get("warnings"), list) and isinstance(doc.get("nodes"), list), f"{fw}: target, nodes, warnings and outsidePremises arrive in the answer")
+        again = r.target(fw, VALID_ORDERS)
+        check(again[0] == 0 and again[1] == out and again[2] == err, f"{fw}: two runs give the same bytes")
+        # the hand-over
+        identity = doc.get("identity") or {}
+        analyzer = identity.get("analyzer") or {}
+        check(analyzer.get("moduleSha256") == sha(r.bundle / "flowtract_analyzer.wasm") and analyzer.get("descriptorSha256") == sha(r.bundle / "flowtract_analyzer.desc"),
+              f"{fw}: the SHA-256 of the module and of the descriptor set are the ones of the bundle files")
+        on_disk = files_of(fw, r)
+        named = {(a["option"], a["name"]): a["sha256"] for a in identity.get("artifacts", [])}
+        check(set(named) == set(on_disk) and all(named[k] == sha(on_disk[k]) for k in named if k in on_disk),
+              f"{fw}: the artifact files of the answer are the files on disk, with their SHA-256 ({len(named)} files)")
+        project = r.project(fw)
+        manifest = (project / "flowtract.toml").read_text(encoding="utf-8")
+        constant = re.search(r'^schemas\s*=\s*"([^"]+)"', manifest, re.M).group(1)
+        root = re.search(r'^roots\s*=\s*\["([^"]+)"', manifest, re.M).group(1)
+        lib = re.search(r'^lib\s*=\s*"([^"]+)"', manifest, re.M).group(1)
+        printed = subprocess.run([str(r.generator), "--root", root, "--lib", str(project / lib), "--schemas", constant], cwd=project, capture_output=True, env=r.env)
+        check(printed.returncode == 0 and identity.get("schemasSha256") == sha(printed.stdout), f"{fw}: schemasSha256 is the SHA-256 of what the model generator prints")
+        code, last, _ = r.target(fw, VALID_ORDERS, operation="translate-input")
+        handed = answer(last) or {}
+        asked = [x.get("id") for x in identity.get("requests", [])]
+        check(code == 0 and len(asked) > 0 and asked == [x.get("id") for x in handed.get("responses", [])],
+              f"{fw}: the requests of the answer are the ones the analyzer answered, in order ({len(asked)})")
+        # the Lean form
+        code, source, err = r.target(fw, VALID_ORDERS, "--format", "lean")
+        check(code == 0 and len(source) > 0 and "NO VERIFICATION" in err.decode("utf-8", "replace").upper(), f"{fw}: --format lean is delivered, with the statement on the standard error (got {code})")
+        lean_file = Path(tmp) / f"Translated-{fw}.lean"
+        lean_file.write_bytes(source)
+        accepted = subprocess.run(["lake", "env", "lean", str(lean_file)], cwd=project, capture_output=True, encoding="utf-8", errors="replace", env=r.env)
+        if not check(accepted.returncode == 0, f"{fw}: Lean accepts the Lean form of the answer in the fixture project"):
+            print("   ", (accepted.stdout + accepted.stderr)[:600])
+        # the output directory
+        out_dir = Path(tmp) / f"out-{fw}"
+        code, printed_out, _ = r.target(fw, VALID_ORDERS, "--out", out_dir)
+        written = sorted(p.name for p in out_dir.iterdir()) if out_dir.is_dir() else []
+        check(code == 0 and printed_out == b"" and len(written) == 1 and (out_dir / written[0]).read_bytes() == out,
+              f"{fw}: with --out one file is written, with the bytes of the standard output of a run without --out (got {code}, {written})")
+        if len(written) == 1:
+            (out_dir / written[0]).write_bytes(b"kept")
+            code, _, _ = r.target(fw, VALID_ORDERS, "--out", out_dir)
+            check(code == 3 and (out_dir / written[0]).read_bytes() == b"kept", f"{fw}: an existing file is not replaced without --overwrite yes (got {code})")
+            code, _, _ = r.target(fw, VALID_ORDERS, "--out", out_dir, "--overwrite", "yes")
+            check(code == 0 and (out_dir / written[0]).read_bytes() == out, f"{fw}: with --overwrite yes the file is replaced (got {code})")
+            code, _, _ = r.target(fw, VALID_ORDERS, "--out", out_dir, "--format", "lean")
+            check(code == 0 and sorted(p.name for p in out_dir.iterdir()) != written and any((out_dir / n).read_bytes() == source for n in os.listdir(out_dir)),
+                  f"{fw}: the Lean form is written under a name of its own, with the bytes of the standard output (got {code})")
+        lake = project / ".lake"
+        before_lake = sorted(p.name for p in lake.iterdir())
+        for inside in (project, lake, lake / "build" / "lib" / "lean", lake / "new-directory", on_disk[next(iter(sorted(on_disk)))]):
+            code, printed_out, _ = r.target(fw, VALID_ORDERS, "--out", inside, "--overwrite", "yes")
+            check(code == 3 and printed_out == b"", f"{fw}: nothing is written into the project directory itself or a place the run reads (--out .../{inside.name}; got {code})")
+        check(sorted(p.name for p in lake.iterdir()) == before_lake, f"{fw}: nothing was created in a place the run reads")
+        if answers is not None:
+            (answers / f"valid_orders-{fw}.json").write_bytes(out)
+    if len(docs) == 2:
+        a, b = docs["dataform"], docs["dbt"]
+        node = lambda d: [n for n in d["nodes"] if n["name"] == VALID_ORDERS]
+        check(len(node(a)) == 1 and len(node(b)) == 1 and node(a)[0]["query"] == node(b)[0]["query"] and node(a)[0]["query"],
+              "the query of mart.valid_orders is the same from both frameworks")
+        check(node(a)[0]["columns"] == node(b)[0]["columns"] and len(node(a)[0]["columns"]) > 0, "the derived columns of mart.valid_orders are the same from both frameworks")
+        check(a["sources"] == b["sources"] and len(a["sources"]) > 0, "the layout of the sources is the same from both frameworks")
+        check(a["identity"]["analyzer"] == b["identity"]["analyzer"] and a["identity"]["schemasSha256"] == b["identity"]["schemasSha256"],
+              "the analyzer and the declared schemas are the same for both frameworks")
+    return texts
+
+
+def cases_module(shop):
+    """The generator of the cases, for what it says about its own cases."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("make_translate_cases", shop / "tools" / "make_translate_cases.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def cases(listing):
+    """The rows of TRANSLATE-CASES.md: (case, target, exit code)."""
+    rows = []
+    for line in listing.read_text(encoding="utf-8").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if not line.startswith("| `") or len(cells) < 3:
+            continue
+        code = re.search(r"\((\d)\)", cells[-1])
+        rows.append((cells[0].strip("`"), cells[-2].strip("`"), int(code.group(1)) if code else None))
+    return rows
+
+
+def build_projects(made, env):
+    """Builds the Lean project of the project cases and gives every case the compiled modules."""
+    built = subprocess.run(["lake", "build"], cwd=made / "lean", capture_output=True, encoding="utf-8", errors="replace", env=env)
+    if built.returncode != 0:
+        print("lake build of the project cases failed:", built.stdout[-2000:], built.stderr[-2000:])
+        return False
+    lib = made / "lean" / ".lake" / "build" / "lib" / "lean"
+    for case in list((made / "project").iterdir()) + list((made / "combined").iterdir()):
+        shutil.copytree(lib, case / "lib", dirs_exist_ok=True)
+    return True
+
+
+def check_cases(r, made, listing):
+    print(f"cases ({listing.name})")
+    rows = cases(listing)
+    generated = {f"dataform/{p.name}" for p in (made / "dataform").iterdir()} | {f"{kind}/{p.name}/" for kind in ("project", "combined", "bundle") for p in (made / kind).iterdir()}
+    unused_case, unused = cases_module(r.shop).unused_columns()
+    check({c for c, _, _ in rows if not c.startswith("real/")} == generated, "the list names exactly the cases that the script generates")
+    check(len({(c, t) for c, t, _ in rows}) == len(rows), "no case is listed twice")
+    counts = {}
+    print(f"  {'case':<44} {'target':<62} listed observed")
+    for case, target, expected in rows:
+        if case.startswith("real/"):
+            code, out, err = r.target(case.split("/")[1], target)
+        elif case.startswith("dataform/"):
+            code, out, err = r.target("dataform", target, compiled=["--compiled", made / case])
+        elif case.startswith("project/"):
+            code, out, err = r.target("dataform", target, project=made / case)
+        elif case.startswith("combined/"):
+            code, out, err = r.target("dataform", target, project=made / case, compiled=["--compiled", made / case / "compile.json"])
+        else:
+            code, out, err = r.target("dataform", target, bundle=made / case)
+        counts[code] = counts.get(code, 0) + 1
+        print(f"  {case:<44} {target[:62]:<62} {expected}      {code}")
+        label = f"{case} with target {target}"
+        check(expected is not None and code == expected, f"{label}: exit code {expected} as listed (got {code})")
+        if code == 0:
+            doc = answer(out)
+            check(doc is not None and doc.get("exit") == 0 and doc.get("verification") == "none" and doc.get("target") == target, f"{label}: a delivered answer for the target, with verification: none")
+        else:
+            check(out == b"" and len(err.strip()) > 0, f"{label}: no translation on the standard output, and a message on the standard error")
+        if expected == 5:
+            check(code != 0, f"{label}: a failure of the tool is never delivered")
+        if case == unused_case and code == 0:
+            # the hand-over of the columns that are left out of the model: the ones the case declares unused
+            doc = answer(out) or {}
+            dropped = [[c.get("name") for c in s_.get("dropped", [])] for s_ in doc.get("sources", [])]
+            check(dropped == [unused], f"{label}: the answer lists the unused columns of the source as left out of the model ({dropped})")
+        if case == "project/unknown-type-in-the-source/":
+            text = err.decode("utf-8", "replace")
+            check(all(part in text for part in ("flowtract-fixture.raw.orders", "note", "FUTURETYPE")), f"{label}: the message names the table, the column and the type")
+    print("  exit codes observed: " + ", ".join(f"{k}: {v}" for k, v in sorted(counts.items())))
+    # a failure of the tool is the same failure on a second run
+    for case, target, expected in rows:
+        if expected == 5 and case.startswith("dataform/"):
+            a = r.target("dataform", target, compiled=["--compiled", made / case])
+            b = r.target("dataform", target, compiled=["--compiled", made / case])
+            check(a == b and a[0] == 5, f"{case}: the failure is the same on a second run (got {a[0]}, {b[0]})")
+    return len(rows)
+
+
+def check_usage(r):
+    print("command line (judged by the translator before anything else is started)")
+    df = r.artifacts("dataform")
+    base = ["--framework", "dataform", *AXES, "--project", r.project("dataform"), *df, "--target", VALID_ORDERS]
+    runs = [
+        ("no --project", 2, ["--framework", "dataform", *AXES, *df, "--target", VALID_ORDERS]),
+        ("no --target", 2, ["--framework", "dataform", *AXES, "--project", r.project("dataform"), *df]),
+        ("an unknown option", 2, [*base, "--no-such-option", "x"]),
+        ("--target twice", 2, [*base, "--target", VALID_ORDERS]),
+        ("an option without a value", 2, [*base, "--out"]),
+        ("--format human", 2, [*base, "--format", "human"]),
+        ("--overwrite no", 2, [*base, "--overwrite", "no"]),
+        ("--time-limit 0", 2, [*base, "--time-limit", "0"]),
+        ("--memory-limit below the fixed memory of the analyzer", 3, [*base, "--memory-limit", "100"]),
+        ("a project directory that does not exist", 3, ["--framework", "dataform", *AXES, "--project", r.shop / "no-such-project", *df, "--target", VALID_ORDERS]),
+    ]
+    for label, expected, args in runs:
+        code, out, _ = r.run(args)
+        check(code == expected and out == b"", f"{label}: exit code {expected} and no translation (got {code})")
+    print(f"  {len(runs)} invocations")
+    # a limit that the run cannot keep: stopped, never delivered (the compilation of the module alone takes longer)
+    start = time.perf_counter()
+    code, out, err = r.run([*base, "--time-limit", "1", "--out", Path(tempfile.gettempdir()) / "flowtract-check-translate-never-written"])
+    seconds = time.perf_counter() - start
+    check(code == 5 and out == b"" and len(err.strip()) > 0, f"--time-limit 1: the run is stopped with exit code 5 and a message (got {code})")
+    check(seconds < 15, f"--time-limit 1: the run ends near its deadline (took {seconds:.1f} s)")
+    print(f"  a run with --time-limit 1 ended after {seconds:.1f} s with exit code {code}")
+    check(not (Path(tempfile.gettempdir()) / "flowtract-check-translate-never-written").exists(), "--time-limit 1: no file was written")
+    code, out, _ = r.run([*base, "--time-limit", "3600", "--memory-limit", "8192"])
+    check(code == 0 and answer(out) is not None, f"with limits the run can keep, the translation is delivered (got {code})")
+
+
+def check_no_local_path(r, places):
+    markers = set()
+    for p in places:
+        s = str(p)
+        if len(s) > 3:
+            markers |= {s.lower(), s.replace("\\", "/").lower(), s.replace("\\", "\\\\").lower()}
+    found = 0
+    for typed, out in r.outputs:
+        text = out.decode("utf-8", "replace")
+        # a message may repeat an argument as it was typed: that is not a path the program found out
+        for a in sorted(typed, key=len, reverse=True):
+            if len(a) > 3:
+                # as typed, and as a JSON text repeats it
+                text = text.replace(a, "<argument>").replace(a.replace("\\", "\\\\"), "<argument>")
+        if any(m in text.lower() for m in markers):
+            found += 1
+            if found <= 3:
+                print("  an output with a local path:", text.strip()[:500])
+    check(found == 0, f"no output contains an absolute path of this machine, other than an argument as typed ({found} of {len(r.outputs)} outputs do)")
+    print(f"no local path in {len(r.outputs)} outputs: {'yes' if found == 0 else 'NO'}")
+
+
+def fixture_state(shop):
+    """SHA-256 of every file of the fixture that a run may read (build outputs of Lean excluded)."""
+    state = {}
+    for root in (shop / "artifacts" / "real", shop / "dataform" / "flowtract", shop / "dbt" / "flowtract"):
+        for f in root.rglob("*"):
+            if f.is_file() and ".lake" not in f.parts:
+                state[str(f)] = sha(f)
+    return state
+
+
+def measure(r):
+    print("measurements (mart.valid_orders, one run of flowtract-dev translate each)")
+    for fw in ("dataform", "dbt"):
+        runs = [r.measured(fw, VALID_ORDERS) for _ in range(5)]
+        check(all(code == 0 for _, _, code in runs), f"{fw}: the measured runs are delivered")
+        times = [t for t, _, _ in runs]
+        peaks = [p for _, p, _ in runs if p]
+        peak = f"{max(peaks) / 2**20:.0f} MiB" if peaks else "not measured"
+        print(f"  {fw}: wall time median {statistics.median(times):.2f} s, min {min(times):.2f} s, max {max(times):.2f} s (5 runs); "
+              f"peak resident memory of the flowtract-dev process {peak} (the analyzer module is compiled at every start)")
+
+
+def main():
+    args = sys.argv[1:]
+    answers = None
+    if len(args) == 7 and args[5] == "--answers":
+        answers = Path(args[6])
+        answers.mkdir(parents=True, exist_ok=True)
+        args = args[:5]
+    if len(args) != 5:
+        print(__doc__)
+        return 2
+    shop = Path(args[4]).resolve()
+    formal = REPO / "formal"
+    for p in (Path(args[0]), Path(args[1]), Path(args[2]), Path(args[3]) / "flowtract_analyzer.wasm", shop / "artifacts" / "real" / "dataform" / "compile.json"):
+        if not p.is_file():
+            print(f"not found: {p}")
+            return 2
+    env = lean_environment(formal)
+    r = Runner(args[0], args[1], args[2], args[3], shop, env)
+    before = fixture_state(shop)
+    started = time.perf_counter()
+    with tempfile.TemporaryDirectory(prefix="flowtract-check-translate-") as tmp:
+        made = Path(tmp) / "cases"
+        generated = subprocess.run([sys.executable, str(shop / "tools" / "make_translate_cases.py"), str(made), "--formal", str(formal), "--bundle", str(r.bundle)],
+                                   capture_output=True, encoding="utf-8", errors="replace")
+        if generated.returncode != 0:
+            print("make_translate_cases.py failed:", generated.stdout, generated.stderr)
+            return 1
+        if not build_projects(made, env):
+            return 1
+        check_valid_orders(r, tmp, answers)
+        check_usage(r)
+        n = check_cases(r, made, Path(os.environ.get("CHECK_TRANSLATE_CASES") or shop / "artifacts" / "TRANSLATE-CASES.md"))
+        measure(r)
+        check_no_local_path(r, [shop, Path(tmp), Path.home(), r.dev.parent, r.translator.parent, r.bundle, Path.cwd(), REPO])
+    check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
+    print(f"{CHECKS} checks, {n} listed cases, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
+    if FAILURES:
+        print(f"CHECK FAILED ({len(FAILURES)}):")
+        for f in FAILURES:
+            print("  -", f)
+        return 1
+    print("CHECK PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

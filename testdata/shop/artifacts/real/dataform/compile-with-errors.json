@@ -75,6 +75,39 @@
             "incrementalStrategy": "INCREMENTAL_STRATEGY_UNSPECIFIED"
         },
         {
+            "type": "view",
+            "target": {
+                "schema": "mart",
+                "name": "daily_revenue_ambiguous",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT\n  order_date,\n  SUM(amount_cents) AS revenue_cents\nFROM `flowtract-fixture.mart.valid_orders` AS o\nINNER JOIN `flowtract-fixture.staging.stg_orders` AS s USING (order_id)\nGROUP BY order_date\n",
+            "disabled": false,
+            "fileName": "definitions/invalid/daily_revenue_ambiguous.sqlx",
+            "actionDescriptor": {
+                "description": "Invalid SQL, kept as a negative case: the column amount_cents is in both joined tables, so the reference is ambiguous and BigQuery rejects the query. Dataform compiles it all the same."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "mart",
+                    "name": "valid_orders",
+                    "database": "flowtract-fixture"
+                },
+                {
+                    "schema": "staging",
+                    "name": "stg_orders",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "daily_revenue_ambiguous",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "VIEW"
+        },
+        {
             "type": "table",
             "target": {
                 "schema": "mart",
@@ -342,7 +375,7 @@
                 "name": "daily_revenue_mv",
                 "database": "flowtract-fixture"
             },
-            "query": "\n\nSELECT\n  order_date,\n  SUM(amount_cents) AS revenue_cents\nFROM `flowtract-fixture.mart.valid_orders` AS o\nINNER JOIN `flowtract-fixture.staging.stg_orders` AS s USING (order_id)\nGROUP BY order_date\n",
+            "query": "\n\nSELECT\n  order_date,\n  SUM(o.amount_cents) AS revenue_cents\nFROM `flowtract-fixture.mart.valid_orders` AS o\nINNER JOIN `flowtract-fixture.staging.stg_orders` AS s USING (order_id)\nGROUP BY order_date\n",
             "disabled": false,
             "fileName": "definitions/unsupported/daily_revenue_mv.sqlx",
             "actionDescriptor": {
@@ -829,12 +862,12 @@
             {
                 "fileName": "definitions/mart/broken_ref.sqlx",
                 "message": "Could not resolve \"no_such_table\"",
-                "stack": "Error: Could not resolve \"no_such_table\"\n    at t.Session.resolve (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:154535)\n    at y.resolve (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:104358)\n    at y.ref (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:104224)\n    at Object.sqlContextable (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\definitions\\mart\\broken_ref.sqlx:25:24)\n    at T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:151966\n    at y.apply (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:105069)\n    at g.compileAot (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:101584)\n    at g.compile (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:100501)\n    at T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:160292\n    at Array.forEach (<anonymous>)"
+                "stack": "Error: Could not resolve \"no_such_table\"\n    at t.Session.resolve (T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:154535)\n    at y.resolve (T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:104358)\n    at y.ref (T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:104224)\n    at Object.sqlContextable (T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\definitions\\mart\\broken_ref.sqlx:25:24)\n    at T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:151966\n    at y.apply (T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:105069)\n    at g.compileAot (T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:101584)\n    at g.compile (T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:100501)\n    at T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:160292\n    at Array.forEach (<anonymous>)"
             },
             {
                 "fileName": "definitions/mart/broken_ref.sqlx",
                 "message": "Missing dependency detected: Action \"flowtract-fixture.mart.broken_ref\" depends on \"{\"name\":\"no_such_table\",\"includeDependentAssertions\":false}\" which does not exist",
-                "stack": "Error: Missing dependency detected: Action \"flowtract-fixture.mart.broken_ref\" depends on \"{\"name\":\"no_such_table\",\"includeDependentAssertions\":false}\" which does not exist\n    at T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:160973\n    at Array.forEach (<anonymous>)\n    at t.Session.fullyQualifyDependencies (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:160780)\n    at t.Session.compile (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:158454)\n    at t.main (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\node_modules\\@dataform\\core\\bundle.js:16:142867)\n    at Object.<anonymous> (T:\\regen7\\tmp\\dataform--31256-0uhy5ugCx8B8\\index.js:5:40)\n    at VmRunner.executeModule (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46480:32)\n    at VmRunner.run (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46415:22)\n    at compile$1 (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46625:25)\n    at process.<anonymous> (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46645:38)",
+                "stack": "Error: Missing dependency detected: Action \"flowtract-fixture.mart.broken_ref\" depends on \"{\"name\":\"no_such_table\",\"includeDependentAssertions\":false}\" which does not exist\n    at T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:160973\n    at Array.forEach (<anonymous>)\n    at t.Session.fullyQualifyDependencies (T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:160780)\n    at t.Session.compile (T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:158454)\n    at t.main (T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\node_modules\\@dataform\\core\\bundle.js:16:142867)\n    at Object.<anonymous> (T:\\regen8\\tmp\\dataform--6972-6jxiKJSHGsqx\\index.js:5:40)\n    at VmRunner.executeModule (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46480:32)\n    at VmRunner.run (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46415:22)\n    at compile$1 (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46625:25)\n    at process.<anonymous> (T:\\tools\\dataform\\node_modules\\@dataform\\cli\\worker_bundle.js:46645:38)",
                 "actionName": "flowtract-fixture.mart.broken_ref",
                 "actionTarget": {
                     "schema": "mart",
@@ -904,6 +937,11 @@
         {
             "schema": "mart",
             "name": "shipped_events",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "daily_revenue_ambiguous",
             "database": "flowtract-fixture"
         },
         {

@@ -101,7 +101,8 @@ structure RawIncremental where
   which one depends on whether the table existed when the project was compiled — so for dbt
   the incremental query comes from a second compile result that the caller names. Without
   a second compile result the dbt reading does not produce an incremental node at all: the
-  model is carried as an unsupported node of kind `other`, without this declaration
+  model is carried as a node of kind `other` (not read as an incremental node; a target
+  whose closure contains it is unusable input), without this declaration
   (`Flowtract.Adapter.Dbt.nodeKind`). `none` here therefore means that a second compile
   result was given but has no compiled code for this node; such a node is rejected
   (`incomplete_incremental_rejected`), never guessed.

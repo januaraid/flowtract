@@ -18,10 +18,19 @@
 //! (`flowtract-dev read-input ... | flowtract-read`). `read --reader <flowtract-read>
 //! <the options of flowtract read>` is `flowtract read` with the path of the reader given
 //! (first, as for `catalog --generator`) instead of the reader beside the executable.
+//!
+//! `translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>]
+//! <the options of flowtract translate>` is `flowtract translate` with the paths of the two Lean executables
+//! given (first, in any order). `--analyzer-bundle` names a directory with `flowtract_analyzer.wasm` and
+//! `flowtract_analyzer.desc` to load at run time instead of the bundle built into the executable; the product
+//! command has no such option and needs no file for the analyzer. `translate-input` takes the same arguments,
+//! runs the same loop and prints, instead of the end of the run, the document of the last round (the complete
+//! hand-over to the translator, with every answer of the analyzer module): the means to run the translator by
+//! hand (`flowtract-translate < document`). It writes no file.
 
 use std::path::PathBuf;
 
-use flowtract_cli::{docs, finish, parse_docs, read, read_input, Labels, Outcome, TRUST_BOUNDARY};
+use flowtract_cli::{docs, finish, parse_docs, read, read_input, translate, Labels, Outcome, Tools, TRUST_BOUNDARY};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -44,8 +53,30 @@ fn main() {
             (Some("--reader"), Some(reader)) => read(&args[3..], &PathBuf::from(reader)),
             _ => Outcome::Usage("flowtract-dev read needs --reader <flowtract-read> as its first option".into()),
         },
+        Some(op @ ("translate" | "translate-input")) => {
+            let print_last_input = op == "translate-input";
+            // the options of the development tool come first, each once
+            let (mut translator, mut generator, mut bundle) = (None, None, None);
+            let mut at = 1;
+            while let (Some(key), Some(value)) = (args.get(at), args.get(at + 1)) {
+                let slot = match key.as_str() {
+                    "--translator" => &mut translator,
+                    "--generator" => &mut generator,
+                    "--analyzer-bundle" => &mut bundle,
+                    _ => break,
+                };
+                if slot.replace(PathBuf::from(value)).is_some() {
+                    break;
+                }
+                at += 2;
+            }
+            match (translator, generator) {
+                (Some(translator), Some(generator)) => translate(&args[at..], &Tools { translator, generator, analyzer_bundle: bundle, print_last_input }),
+                _ => Outcome::Usage("flowtract-dev translate needs --translator <flowtract-translate> and --generator <flowtract-model> as its first options ([--analyzer-bundle <dir>] with them)".into()),
+            }
+        }
         _ => Outcome::Usage(format!(
-            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--baseline <dir>] [--overwrite yes] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read>. {}",
+            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--baseline <dir>] [--overwrite yes] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read> | flowtract-dev translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of flowtract translate> | flowtract-dev translate-input <the same> (prints the last hand-over to the translator). {}",
             TRUST_BOUNDARY
         )),
     };

@@ -50,11 +50,16 @@ pub const READ_BOUNDARY: &str = "read: reads the compiled artifacts named (a fil
 /// The options as typed: pairs `--name value`, names without the dashes, in order,
 /// repetitions kept. Whether a name exists and a value is allowed is not decided here.
 pub fn options(args: &[String]) -> Result<Vec<(String, String)>, Outcome> {
+    options_of("read", args)
+}
+
+/// `options` for the operation named (the name appears in the message only).
+pub fn options_of(operation: &str, args: &[String]) -> Result<Vec<(String, String)>, Outcome> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < args.len() {
         let Some(name) = args[i].strip_prefix("--") else {
-            return Err(Outcome::Usage(format!("{} is not an option: read takes pairs --name value", args[i])));
+            return Err(Outcome::Usage(format!("{} is not an option: {} takes pairs --name value", args[i], operation)));
         };
         let Some(value) = args.get(i + 1) else {
             return Err(Outcome::Usage(format!("option {} needs a value", args[i])));
@@ -201,7 +206,7 @@ pub fn input_document(options: &[(String, String)]) -> Value {
 }
 
 /// Reading can meet deeply nested JSON: it runs on a thread with a large stack.
-fn on_large_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Outcome> {
+pub(crate) fn on_large_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Outcome> {
     match std::thread::Builder::new().stack_size(1 << 28).spawn(f).map(|h| h.join()) {
         Ok(Ok(v)) => Ok(v),
         _ => Err(Outcome::Failed("reading failed: the worker thread did not end normally".into())),
@@ -233,6 +238,39 @@ pub fn read(args: &[String], reader: &Path) -> Outcome {
     }
 }
 
+/// One exchange with an executable of Flowtract (`who`: what it is, for the messages): `document` goes to its
+/// standard input, its standard output comes back as text. Anything else is a failure of the processing: the
+/// executable cannot be started, ends with a status other than 0, did not take the whole input or did not
+/// write UTF-8. What it wrote to its standard error is passed on.
+pub(crate) fn exchange(exe: &Path, args: &[&str], who: &str, document: String) -> Result<String, Outcome> {
+    let failed = |what: &str, detail: &str| Outcome::Failed(format!("the {} {}: {}", who, what, detail));
+    let mut child = match Command::new(exe).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
+        Ok(c) => c,
+        Err(e) => return Err(failed("could not be started (it is expected beside this executable)", &e.to_string())),
+    };
+    // written while the answer is read, so that neither side waits for the other
+    let mut stdin = child.stdin.take().expect("standard input of the child is piped");
+    let writer = std::thread::spawn(move || stdin.write_all(document.as_bytes()));
+    let run = match child.wait_with_output() {
+        Ok(r) => r,
+        Err(e) => return Err(failed("could not be waited for", &e.to_string())),
+    };
+    let wrote = writer.join();
+    let stderr = String::from_utf8_lossy(&run.stderr).trim().to_string();
+    match run.status.code() {
+        Some(0) => {}
+        Some(c) => return Err(failed(&format!("failed (exit {})", c), &stderr)),
+        None => return Err(failed("ended without an exit code", &stderr)),
+    }
+    if !matches!(wrote, Ok(Ok(()))) {
+        return Err(failed("ended before it had taken the whole input", &stderr));
+    }
+    if !stderr.is_empty() {
+        eprintln!("{}", stderr);
+    }
+    String::from_utf8(run.stdout).map_err(|_| failed("gave an answer that cannot be used", "not UTF-8"))
+}
+
 fn read_inner(options: &[(String, String)], reader: &Path) -> Outcome {
     // This version enforces no resource limit on the reader, so a limit is refused rather
     // than accepted and ignored (the same convention as for `docs`).
@@ -242,36 +280,11 @@ fn read_inner(options: &[(String, String)], reader: &Path) -> Outcome {
             k
         ));
     }
-    let document = input_document(options).text();
-    let failed = |what: &str, detail: &str| Outcome::Failed(format!("the reader flowtract-read {}: {}", what, detail));
-    let mut child = match Command::new(reader).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
-        Ok(c) => c,
-        Err(e) => return failed("could not be started (it is expected beside this executable)", &e.to_string()),
-    };
-    // written while the answer is read, so that neither side waits for the other
-    let mut stdin = child.stdin.take().expect("standard input of the reader is piped");
-    let writer = std::thread::spawn(move || stdin.write_all(document.as_bytes()));
-    let run = match child.wait_with_output() {
-        Ok(r) => r,
-        Err(e) => return failed("could not be waited for", &e.to_string()),
-    };
-    let wrote = writer.join();
-    let stderr = String::from_utf8_lossy(&run.stderr).trim().to_string();
-    match run.status.code() {
-        Some(0) => {}
-        Some(c) => return failed(&format!("failed (exit {})", c), &stderr),
-        None => return failed("ended without an exit code", &stderr),
-    }
-    if !matches!(wrote, Ok(Ok(()))) {
-        return failed("ended before it had taken the whole input", &stderr);
-    }
-    if !stderr.is_empty() {
-        eprintln!("{}", stderr);
-    }
-    let text = match String::from_utf8(run.stdout) {
+    let text = match exchange(reader, &[], "reader flowtract-read", input_document(options).text()) {
         Ok(t) => t,
-        Err(_) => return failed("gave an answer that cannot be used", "not UTF-8"),
+        Err(o) => return o,
     };
+    let failed = |what: &str, detail: &str| Outcome::Failed(format!("the reader flowtract-read {}: {}", what, detail));
     match core::answer(&text) {
         Ok(a) => {
             let text = if a.json { a.doc.text() } else { core::render(&a.doc).trim_end().to_string() };

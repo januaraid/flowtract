@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verification of the current formal specification (the only one; earlier versions are in Git).
 #   bash formal/scripts/verify.sh commit   build, forbidden tokens, audit (axioms, required
-#                                           theorems, status report), check of the audit itself
+#                                           theorems, counts per requirement), check of the audit itself
 #   bash formal/scripts/verify.sh phase    commit + independent kernel replays (leanchecker
 #                                           --fresh, nanoda) of the whole specification
 # During development use `lake build` (incremental) and `lake env lean <file>`.

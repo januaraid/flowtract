@@ -6,3 +6,10 @@ leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
 # Placeholder for E3: specification and proofs of the fictional shop fixture.
 [[lean_lib]]
 name = "Shop"
+
+# The formal package: `Flowtract.Schema` (the type of the declared schemas of the external
+# input tables, Shop/Inputs.lean). In this repository it is the sibling directory; a real
+# project names the released package instead.
+[[require]]
+name = "flowtract-formal"
+path = "../../../../formal"

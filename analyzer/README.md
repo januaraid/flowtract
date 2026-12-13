@@ -9,7 +9,8 @@ It is **Flowtract's own build of the official source**. Google publishes no WebA
 guarantees nothing about this one. That the module behaves like a native build of the same source is not proved;
 it was compared on a finite number of requests (see "Comparison with a native build").
 
-The binaries are not committed (`.gitignore`). Nothing here is wired into the Flowtract CLI yet, and everything
+The binaries are not committed (`.gitignore`). The Rust crate `crates/flowtract-analyzer` embeds the module
+into the CLI at build time (`FLOWTRACT_ANALYZER_BUNDLE`), and `flowtract translate` uses it. Everything
 in this directory is the implementer's work, not reviewed and not approved.
 
 ## What is pinned, and where
@@ -21,7 +22,7 @@ in this directory is the implementer's work, not reviewed and not approved.
 | time zone database | `MODULE.bazel` (`TZ_VERSION`, `TZDATA_SHA256`, `TZCODE_SHA256`) | IANA 2026f, release tarballs by SHA-256 |
 | Emscripten | `MODULE.bazel` (`EMSDK_VERSION`) | Bazel module `emsdk` 7.0.5 |
 | Bazel | `.bazelversion` | 9.3.2 |
-| every other dependency | `MODULE.bazel.lock` | resolved versions and hashes; `build.sh` fails without it or if it would change. **Not committed yet**: it has to be written on a machine with a host compiler; the workflow does that on its first run (`FT_LOCKFILE_MODE=update`) and uploads it (see the investigation's README, "Lock file") |
+| every other dependency | `MODULE.bazel.lock` | resolved versions and hashes; `build.sh` fails without it or if it would change. It was written by the first run of the workflow on a GitHub runner (a machine with a host compiler; `FT_LOCKFILE_MODE=update`) and committed as that run uploaded it |
 | wasmtime of the self-test | `selftest/runner/Cargo.lock` | 51.0.1 |
 
 No third-party binary of the analyzer is an input: everything is compiled from source by the pinned toolchains.
@@ -235,7 +236,9 @@ limits (`expected-limits.tsv`) and prints the rest, because where the stack ends
 
 Where this was actually run is recorded in `research/googlesql-analyzer/own-module/README.md`. The workflow
 `/.github/workflows/analyzer.yml` builds the module on a GitHub runner, compares it with `bundle.sha256` and
-runs this self-test on Linux, Windows and macOS; when this was written it had never run.
+runs this self-test on Linux, Windows and macOS. Its first complete run (on commit 9c904f4) built a module
+byte-identical to `bundle.sha256` on the Linux runner and passed the self-test on Linux x86_64, Windows x86_64,
+macOS arm64 and macOS x86_64. That is one run per system, not a guarantee for other machines.
 
 ## Updating the official source
 

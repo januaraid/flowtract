@@ -1,0 +1,13 @@
+syntax = "proto2";
+package t1;
+
+message S {
+  optional double d = 1;
+  optional float f = 2;
+  optional int64 i64 = 3;
+  optional uint64 u64 = 4;
+  optional int32 i32 = 5;
+  optional fixed64 x64 = 6;
+  optional fixed32 x32 = 7;
+  optional bool b = 8;
+}

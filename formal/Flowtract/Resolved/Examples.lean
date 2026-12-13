@@ -1,0 +1,288 @@
+import Flowtract.Sql.CoreFns
+import Flowtract.Resolved.Preserve
+import Flowtract.Analyzer.Request
+
+/-!
+# Flowtract.Resolved.Examples — the conversion on the fixture table `mart.valid_orders`
+
+The fictional shop of `testdata/shop` (invented names, no real data):
+
+    SELECT order_id, customer_id, amount_cents
+    FROM `flowtract-fixture.raw.orders`
+    WHERE NOT is_cancelled AND 0 < amount_cents
+
+`raw.orders` has six columns; the two TIMESTAMP columns are never read.
+
+* `validOrders` is the statement as a term of the Resolved AST model, written by hand in
+  the form the analyzer gives such a statement (the table scan lists all six columns).
+  **It is not the output of an analyzer run**: nothing in this file was read from one.
+* `convert_validOrders`: its conversion is the expected positional query, by computation.
+* `derived_validOrders`: its derived output schema.
+* `ordersDb_conforms`, `validOrders_preserved`, `validOrders_unread`: the hypotheses of
+  `convert_preserves` and of `unread_irrelevant` hold for a concrete database, so the
+  theorems are not vacuous; two databases that differ only in the TIMESTAMP columns give
+  the statement the same permitted outcomes.
+* Refusals: a statement that reads or outputs a TIMESTAMP column, a tree whose column
+  list disagrees with the declaration, an anonymous output column, a statement without
+  an output column.
+* `owner_example_*`: a statement that selects an INT64 column under a BOOL condition on a
+  table that also has TIMESTAMP, JSON, GEOGRAPHY, NUMERIC, STRING and DATE columns: the
+  request to the analyzer can be built, the statement is converted, and the unused columns
+  are not in the value model. The same table with one column of a type unknown to the
+  analyzer cannot be given to the analyzer at all (`unknown_type_refused`).
+
+Examples are explanations; they are neither a proof of the general theorems nor a test of
+an analyzer.
+-/
+
+namespace Flowtract.Resolved.Examples
+
+open Flowtract Flowtract.Sql Flowtract.Resolved
+
+/-- Equality of conversion results is decidable (used by the examples only). -/
+instance {ε α : Type} [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α)
+  | .ok a, .ok b => decidable_of_iff (a = b) (by simp)
+  | .error a, .error b => decidable_of_iff (a = b) (by simp)
+  | .ok _, .error _ => isFalse (by simp)
+  | .error _, .ok _ => isFalse (by simp)
+
+/-- The declared schema of the external input `raw.orders`. -/
+def orders : Schema.Table :=
+  { table := "flowtract-fixture.raw.orders",
+    columns := [
+      { name := "order_id", type := .int64 },
+      { name := "customer_id", type := .int64 },
+      { name := "amount_cents", type := .int64 },
+      { name := "is_cancelled", type := .bool },
+      { name := "ordered_at", type := .timestamp },
+      { name := "updated_at", type := .timestamp } ] }
+
+def inputs : List Schema.Table := [orders]
+
+theorem inputs_wellFormed : Schema.wellFormed inputs = true := by decide
+
+/-- The value model keeps the four columns with value semantics, in table order. -/
+theorem orders_kept : orders.kept = [0, 1, 2, 3] ∧
+    orders.modelSchema = [.int64, .int64, .int64, .bool] := by decide
+
+/-- The table scan of `raw.orders`: all six columns, ids 1 to 6. -/
+def ordersScan : Scan :=
+  .table "flowtract-fixture.raw.orders" [
+    ⟨1, 0, "order_id", .known .int64⟩,
+    ⟨2, 1, "customer_id", .known .int64⟩,
+    ⟨3, 2, "amount_cents", .known .int64⟩,
+    ⟨4, 3, "is_cancelled", .known .bool⟩,
+    ⟨5, 4, "ordered_at", .noValue "TIMESTAMP"⟩,
+    ⟨6, 5, "updated_at", .noValue "TIMESTAMP"⟩ ]
+
+/-- `NOT is_cancelled AND 0 < amount_cents` on the column ids. -/
+def validPred : Resolved.Expr :=
+  .call ⟨"$and", false⟩ connSig [
+    .call ⟨"$not", false⟩ notSig [.colRef 4 .bool],
+    .call ⟨"$less", false⟩ (intInt .bool) [.lit .int64 (Value.int 0), .colRef 3 .int64] ]
+
+/-- `mart.valid_orders` as a statement of the Resolved AST model. -/
+def validOrders : QueryStmt :=
+  { output := [("order_id", 1), ("customer_id", 2), ("amount_cents", 3)],
+    scan := .project (.filter ordersScan validPred) [1, 2, 3] [] }
+
+/-- The expected positional query over the value model (four columns). -/
+def validOrdersQuery : Sql.Query :=
+  { source := "flowtract-fixture.raw.orders",
+    select := [.col 0, .col 1, .col 2],
+    filter :=
+      .call ⟨"$and", false⟩ connSig [
+        .call ⟨"$not", false⟩ notSig [.col 3],
+        .call ⟨"$less", false⟩ (intInt .bool) [.lit .int64 (Value.int 0), .col 2] ] }
+
+theorem convert_validOrders : convert inputs validOrders = .ok validOrdersQuery := by decide
+
+/-- The converted query is in the fragment the value semantics covers exactly. -/
+theorem validOrdersQuery_exact :
+    validOrdersQuery.exactB Registry.core orders.modelSchema = true := by decide
+
+theorem derived_validOrders :
+    derivedColumns validOrders =
+      .ok [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩] := by
+  decide
+
+/-! ### A concrete database: the hypotheses of the theorems hold -/
+
+/-- Opaque contents are strings here; any type would do. -/
+def ordersRows (stamp : String) : List (FullRow String) := [
+  [.v (Value.int 1), .v (Value.int 10), .v (Value.int 500), .v (Value.bool false), .o stamp, .o stamp],
+  [.v (Value.int 2), .v (Value.int 10), .v (Value.int 0), .v (Value.bool false), .o stamp, .o stamp],
+  [.v (Value.int 3), .v (Value.int 11), .v (Value.int 700), .v (Value.bool true), .o stamp, .o stamp],
+  [.v (Value.int 4), .v (Value.int 12), .v none, .v none, .o stamp, .o stamp] ]
+
+def ordersDb (stamp : String) : FullDb String := fun name =>
+  if name = "flowtract-fixture.raw.orders" then some (ordersRows stamp) else none
+
+theorem ordersDb_conforms (stamp : String) : FullConforms inputs (ordersDb stamp) := by
+  intro t ht rows hrows r hr
+  simp only [inputs, List.mem_singleton] at ht
+  subst ht
+  simp only [ordersDb, orders, ↓reduceIte, Option.some.injEq] at hrows
+  subst hrows
+  refine ⟨?_, ?_⟩
+  · simp only [ordersRows, List.mem_cons, List.not_mem_nil, or_false] at hr
+    rcases hr with rfl | rfl | rfl | rfl <;> rfl
+  · intro i c s hc hs
+    simp only [ordersRows, List.mem_cons, List.not_mem_nil, or_false] at hr
+    rcases i with _ | _ | _ | _ | _ | _ | i
+    all_goals simp only [orders, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      List.getElem?_nil, Option.some.injEq, reduceCtorEq] at hc
+    all_goals subst hc
+    all_goals simp only [Schema.Column.sem?, Option.some.injEq, reduceCtorEq] at hs
+    all_goals subst hs
+    all_goals rcases hr with rfl | rfl | rfl | rfl
+    all_goals exact ⟨_, rfl, by decide⟩
+
+/-- The erased table: the same four rows, without the TIMESTAMP columns. -/
+theorem ordersDb_erased (stamp : String) :
+    erase (layoutOf inputs) (ordersDb stamp) "flowtract-fixture.raw.orders" =
+      some [
+        [Value.int 1, Value.int 10, Value.int 500, Value.bool false],
+        [Value.int 2, Value.int 10, Value.int 0, Value.bool false],
+        [Value.int 3, Value.int 11, Value.int 700, Value.bool true],
+        [Value.int 4, Value.int 12, none, none] ] := by
+  simp [erase, layoutOf, Layout.find, inputs, ordersDb, ordersRows, eraseRows, eraseRow,
+    show orders.kept = [0, 1, 2, 3] by decide, show orders.table = "flowtract-fixture.raw.orders" from rfl]
+
+/-- `convert_preserves` on the fixture: the statement of the tree and the positional
+query have the same permitted outcomes on this database. -/
+theorem validOrders_preserved (env : Env) (stamp : String) (o : Outcome Table) :
+    validOrders.sem env (ordersDb stamp) o ↔
+      Sql.srcSem env validOrdersQuery (erase (layoutOf inputs) (ordersDb stamp)) o :=
+  convert_preserves env (ordersDb stamp) convert_validOrders (ordersDb_conforms stamp) o
+
+theorem ordersDb_erase_eq (a b : String) :
+    erase (layoutOf inputs) (ordersDb a) = erase (layoutOf inputs) (ordersDb b) := by
+  funext name
+  by_cases h : name = "flowtract-fixture.raw.orders"
+  · subst h
+    rw [ordersDb_erased, ordersDb_erased]
+  · simp [erase, ordersDb, h]
+
+/-- `unread_irrelevant` on the fixture: whatever the TIMESTAMP columns hold, the permitted
+outcomes are the same. -/
+theorem validOrders_unread (env : Env) (a b : String) (o : Outcome Table) :
+    validOrders.sem env (ordersDb a) o ↔ validOrders.sem env (ordersDb b) o :=
+  unread_irrelevant env (ordersDb a) (ordersDb b) convert_validOrders (ordersDb_conforms a)
+    (ordersDb_conforms b) (ordersDb_erase_eq a b) o
+
+/-! ### Refusals -/
+
+/-- `SELECT order_id FROM raw.orders WHERE ordered_at IS NULL`-like: an expression reads a
+TIMESTAMP column. (The reference is written with type BOOL only to have a term; the
+refusal comes before any type is compared.) -/
+theorem read_timestamp_refused :
+    convert inputs
+      { output := [("order_id", 1)],
+        scan := .project (.filter ordersScan (.colRef 5 .bool)) [1] [] } =
+      .error (.noValueRead "flowtract-fixture.raw.orders" "ordered_at" "TIMESTAMP") := by decide
+
+/-- `SELECT order_id, ordered_at FROM raw.orders`: a TIMESTAMP column in the output. -/
+theorem output_timestamp_refused :
+    convert inputs
+      { output := [("order_id", 1), ("ordered_at", 5)],
+        scan := .project ordersScan [1, 5] [] } =
+      .error (.noValueOutput "flowtract-fixture.raw.orders" "ordered_at" "TIMESTAMP") := by
+  decide
+
+/-- A tree that calls the TIMESTAMP column INT64 disagrees with the declaration: a fault
+of the tree, not an unsupported feature. -/
+theorem disagreeing_tree_refused :
+    (convert inputs
+      { output := [("order_id", 1)],
+        scan := .project (.table "flowtract-fixture.raw.orders"
+          [⟨1, 0, "order_id", .known .int64⟩, ⟨5, 4, "ordered_at", .known .int64⟩]) [1] [] }).toOption
+        = none ∧
+    (Refusal.illScoped (.columnDisagrees "flowtract-fixture.raw.orders" 4)).kind = .toolFailure := by
+  decide
+
+/-- `SELECT amount_cents + 1 FROM raw.orders` has an anonymous output column: there is no
+derived schema for a table made from it. -/
+theorem anonymous_output_refused :
+    derivedColumns
+      { output := [("$col1", 7)],
+        scan := .project ordersScan [7]
+          [(7, .call ⟨"$add", false⟩ (intInt .int64) [.colRef 3 .int64, .lit .int64 (Value.int 1)])] } =
+      .error (.outputNameInternal "$col1") := by decide
+
+/-- A projection without a filter and with a computed column:
+`SELECT order_id, amount_cents + 1 AS next FROM raw.orders`. -/
+theorem computed_converted :
+    convert inputs
+      { output := [("order_id", 1), ("next", 7)],
+        scan := .project ordersScan [1, 7]
+          [(7, .call ⟨"$add", false⟩ (intInt .int64) [.colRef 3 .int64, .lit .int64 (Value.int 1)])] } =
+      .ok { source := "flowtract-fixture.raw.orders",
+            select := [.col 0,
+              .call ⟨"$add", false⟩ (intInt .int64) [.col 2, .lit .int64 (Value.int 1)]],
+            filter := .lit .bool (Value.bool true) } := by decide
+
+/-- A statement without any output column is a fault of the tree. -/
+theorem no_output_refused :
+    convert inputs { output := [], scan := .project ordersScan [] [] } = .error .noOutputColumn ∧
+    derivedColumns { output := [], scan := .project ordersScan [] [] } = .error .noOutputColumn ∧
+    Refusal.noOutputColumn.kind = .toolFailure := by decide
+
+/-! ### Unused columns of types without value semantics do not refuse a statement -/
+
+/-- A fictional table with an INT64 column, a BOOL column and six columns of types whose
+values have no formal semantics. -/
+def events : Schema.Table :=
+  { table := "flowtract-fixture.raw.events",
+    columns := [
+      { name := "n", type := .int64 },
+      { name := "happened_at", type := .timestamp },
+      { name := "payload", type := .json },
+      { name := "place", type := .geography },
+      { name := "flag", type := .bool },
+      { name := "price", type := .numeric, params := [10, 2] },
+      { name := "note", type := .string },
+      { name := "day", type := .date } ] }
+
+/-- `SELECT n FROM raw.events WHERE flag` as the analyzer gives it: the table scan lists
+all eight columns (written by hand; not the output of an analyzer run). -/
+def eventsStmt : QueryStmt :=
+  { output := [("n", 1)],
+    scan := .project (.filter (.table "flowtract-fixture.raw.events" [
+      ⟨1, 0, "n", .known .int64⟩,
+      ⟨2, 1, "happened_at", .noValue "TIMESTAMP"⟩,
+      ⟨3, 2, "payload", .noValue "JSON"⟩,
+      ⟨4, 3, "place", .noValue "GEOGRAPHY"⟩,
+      ⟨5, 4, "flag", .known .bool⟩,
+      ⟨6, 5, "price", .noValue "NUMERIC"⟩,
+      ⟨7, 6, "note", .noValue "STRING"⟩,
+      ⟨8, 7, "day", .noValue "DATE"⟩ ]) (.colRef 5 .bool)) [1] [] }
+
+/-- The declaration is well formed and the table, with every column, can be put into the
+catalog the analyzer is given (`Analyzer.tableProto`, the one place where a request is
+refused for a column): nothing is refused for the unused columns. (The splitting of the
+table name into three parts, the other step of `Analyzer.catalog`, is not part of this
+example.) -/
+theorem owner_example_request :
+    Schema.wellFormed [events] = true ∧
+      (Analyzer.tableProto events events.table).toOption.isSome = true := by
+  decide +kernel
+
+/-- The statement is converted; the value model of the table has the two columns with
+value semantics, and the query reads positions of that model only. -/
+theorem owner_example_convert :
+    convert [events] eventsStmt =
+        .ok { source := "flowtract-fixture.raw.events", select := [.col 0], filter := .col 1 } ∧
+      derivedColumns eventsStmt = .ok [⟨"n", .int64⟩] ∧
+      events.modelSchema = [.int64, .bool] := by decide
+
+/-- With one more column of a type the analyzer does not know, no request can be built for
+a statement that reads the table — also for this statement, which does not use the column.
+This is the stated limitation (`Flowtract.Analyzer.Request`). -/
+theorem unknown_type_refused :
+    (Analyzer.tableProto
+        { events with columns := events.columns ++ [{ name := "x", type := .other "FUTURETYPE" }] }
+        events.table).toOption = none := by
+  decide +kernel
+
+end Flowtract.Resolved.Examples

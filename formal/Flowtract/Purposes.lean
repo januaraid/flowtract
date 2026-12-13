@@ -20,7 +20,9 @@ is needed is the requirement's own `purpose` text, which is not repeated here.
 
 The structure of purposes, goals and means follows `docs/requirements.md` §7. The titles
 and `about` texts are the authors'. A requirement that two means need is referred to by
-both (REQ-16 under G4-3 and G5-1).
+both (REQ-16 under G4-3 and G5-1). REQ-48 (operating systems) is placed under goal G6 by
+the owner's decision (2026-12-13, eighth directive); the means G6-2 and the adjusted
+wording of G6 are the authors'.
 -/
 
 namespace Flowtract.Purposes
@@ -79,10 +81,13 @@ def goals : List Purpose := [
   { id := "G5-3", kind := "means", title := "CI から、技術的な検証結果を利用できるようにする", parent := "G5",
     about := "リリースしてよいかどうかの判断と承認は、外部の CI/CD と組織が受け持つ。Flowtract は、技術的な検証結果を、終了コードと機械可読な結果で返す。",
     requirements := [{ id := "REQ-17" }] },
-  { id := "G6", kind := "goal", title := "実際の業務環境で、安全に使える", parent := "P",
-    about := "実行時の安全性に限る。証明の検査の健全性は G3 が受け持つ。" },
+  { id := "G6", kind := "goal", title := "実際の業務環境で、利用者の環境のまま、安全に使える", parent := "P",
+    about := "実行時の安全性と、利用者の OS でそのまま使えることを扱う。証明の検査の健全性は G3 が受け持つ。" },
   { id := "G6-1", kind := "means", title := "実行時の安全性を保つ", parent := "G6",
     about := "利用者のファイルを意図せず変更しない。Flowtract 自身は、外部と通信せず、実データにアクセスせず、指定された場所だけを読み書きする。計算資源を制限し、上限を超えたら安全に終わる。利用者の Lean コードの副作用は制限せず、隔離された環境の用意は利用者の責任である。",
-    requirements := [{ id := "REQ-19" }, { id := "REQ-20" }, { id := "REQ-28" }, { id := "REQ-30" }] }]
+    requirements := [{ id := "REQ-19" }, { id := "REQ-20" }, { id := "REQ-28" }, { id := "REQ-30" }] },
+  { id := "G6-2", kind := "means", title := "利用者の OS のまま、追加の環境を求めずに動かす", parent := "G6",
+    about := "業務で使う環境は利用者ごとに違い、別の OS の層やビルド環境の用意を求めると、使える場面が狭まる。Windows・macOS・Linux のそれぞれで、同じ解釈と同じ結果で動かす。",
+    requirements := [{ id := "REQ-48" }] }]
 
 end Flowtract.Purposes

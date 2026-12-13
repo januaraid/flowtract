@@ -120,6 +120,12 @@ inductive Format where
   | human
   /-- Machine-readable (JSON). -/
   | json
+  /-- Lean source text. Only the operation `translate` has it (`Operation.formats`): the
+  translated model as declarations of a Lean module.
+
+  意味: Lean のソース。操作 `translate` だけが持つ形式で、変換した形式モデルを Lean のモジュールの
+  宣言として書き出す。 -/
+  | lean
   deriving DecidableEq, Repr
 
 /-- The kinds of work an external AI does with Flowtract (see `Flowtract.Assist`). -/
@@ -139,7 +145,8 @@ inductive Task where
   deriving DecidableEq, Repr
 
 /-- 意味: コマンドラインで選べる操作（サブコマンド）の種類。説明、作業指示、検査、要件検証、
-コンパイル済み成果物の読み取り、カタログ生成、カタログの組み立ての七つ。
+コンパイル済み成果物の読み取り、コンパイル済み SQL の形式モデルへの変換、カタログ生成、カタログの
+組み立ての八つ。
 
 例: `flowtract verify ...` と打ったときの操作は「要件検証」。 -/
 inductive Operation where
@@ -165,6 +172,17 @@ inductive Operation where
   あるもの、成果物が使えない理由を答える。SQL の解析、証明目標の生成、検証はしない。その答えは
   検証結果ではない。 -/
   | read
+  /-- Translate the compiled SQL of one target and of its dependency closure into the
+  formal model (`Flowtract.Translate`): the reading of `read`, the declared schemas of the
+  external input tables from the Lean project, the analysis of every query by the pinned
+  analyzer, and the conversion of the analyzer's answer into `Flowtract.Sql.Query`. It
+  generates no proof goal and verifies nothing; its answer is never a verification result.
+
+  意味: 対象とその依存閉包のコンパイル済み SQL を、形式モデルに変換する操作。`read` と同じ読み取り、
+  Lean のプロジェクトにある外部入力テーブルのスキーマ宣言、固定した解析器による各クエリの解析、
+  解析器の答えから形式モデルの問い合わせへの変換を行う。証明目標の生成も検証もしない。その答えは
+  検証結果ではない。 -/
+  | translate
   /-- Generate the catalog data of the requirements of one project (`Flowtract.Catalog`).
   Needs no proof and no AI. -/
   | docs
@@ -175,7 +193,7 @@ inductive Operation where
   deriving DecidableEq, Repr
 
 def Operation.all : List Operation :=
-  [.describe, .instruct, .check, .verify, .read, .docs, .docsSite]
+  [.describe, .instruct, .check, .verify, .read, .translate, .docs, .docsSite]
 
 theorem Operation.mem_all (o : Operation) : o ∈ Operation.all := by
   cases o <;> simp [Operation.all]
@@ -189,6 +207,7 @@ def Operation.name : Operation → String
   | .check => "check"
   | .verify => "verify"
   | .read => "read"
+  | .translate => "translate"
   | .docs => "docs"
   | .docsSite => "docs-site"
 
@@ -237,15 +256,17 @@ inductive Opt where
   the explicit full refresh are read. dbt renders a model once more under the full-refresh
   flag, so the query of an explicit full refresh can differ from the one of the first
   creation and from the incremental one. Needed for every incremental model whose full
-  refresh the project allows; without it such a model is a node outside the supported
-  range. That the directory was compiled with the flag is checked from what the artifacts
+  refresh the project allows; without it such a model is not read as an incremental node,
+  and a target whose closure contains it is unusable input (exit code 3: a required
+  compile result is missing). That the directory was compiled with the flag is checked from what the artifacts
   record (`run_results.json`, `args.full_refresh`). Not an option for Dataform, which
   rebuilds with the creation query of the one artifact.
 
   意味: dbt だけのオプション。`dbt compile --full-refresh` が書いたディレクトリを指定し、そこから
   明示的な全件更新のクエリを読む。dbt は全件更新の指定のもとでモデルをもう一度展開するので、
   明示的な全件更新のクエリは、初回の作成のクエリとも増分クエリとも違うことがある。全件更新が
-  許されている増分更新のモデルには、これが要る（無ければ、そのモデルは対応範囲外のノードになる）。
+  許されている増分更新のモデルには、これが要る（無ければ、そのモデルは増分更新のノードとして
+  読み取られず、それを依存閉包に含む対象は「入力が使えない」、終了コード 3 になる）。
   このディレクトリが全件更新の指定のもとでコンパイルされたことは、成果物が記録している範囲で
   確かめる（`run_results.json` の `args.full_refresh`）。Dataform では指定できない（全件更新は、
   一つの成果物の作成のクエリを使う）。
@@ -348,6 +369,7 @@ def Operation.required : Operation → List Opt
   | .check => [.artifact]
   | .verify => pipelineOpts
   | .read => axisOpts ++ [.compiled]
+  | .translate => axisOpts ++ [.project, .compiled, .target]
   | .docs => [.requirements, .out]
   | .docsSite => [.catalogs, .out]
 
@@ -359,6 +381,8 @@ def Operation.optional : Operation → List Opt
   | .check => axisOpts ++ [.project, .target, .requirements, .format] ++ limitOpts
   | .verify => [.requirements, .format, .out, .overwrite] ++ limitOpts
   | .read => [.compiledIncremental, .compiledFullRefresh, .target, .format] ++ limitOpts
+  | .translate =>
+    [.compiledIncremental, .compiledFullRefresh, .format, .out, .overwrite] ++ limitOpts
   | .docs => [.project, .framework, .baseline, .results, .overwrite] ++ limitOpts
   | .docsSite => [.overwrite]
 
@@ -432,7 +456,33 @@ def parseFramework (v : String) : Option Framework :=
   if v = "dataform" then some .dataform else if v = "dbt" then some .dbt else none
 
 def parseFormat (v : String) : Option Format :=
-  if v = "human" then some .human else if v = "json" then some .json else none
+  if v = "human" then some .human else if v = "json" then some .json
+  else if v = "lean" then some .lean else none
+
+/-- The output formats an operation has. `translate` answers a machine-readable document
+or Lean source and has no text for people; every other operation has the two forms
+`human` and `json`.
+
+意味: 操作ごとの、選べる出力の形式。`translate` は機械可読（JSON）か Lean のソース。それ以外の
+操作は、人が読む形式か機械可読（JSON）。
+
+例: `read --format lean` は受け付けない。`translate --format human` も受け付けない。 -/
+def Operation.formats : Operation → List Format
+  | .translate => [.json, .lean]
+  | _ => [.human, .json]
+
+/-- The format an operation uses when none is given: the first of its formats. -/
+def Operation.defaultFormat : Operation → Format
+  | .translate => .json
+  | _ => .human
+
+/-- The value of `--format` names a format the operation has. A value that names no
+format at all is not judged here (`valueOk` rejects it). -/
+def formatOk (op : Operation) (o : Opt) (v : String) : Bool :=
+  o != .format ||
+    match parseFormat v with
+    | some f => op.formats.contains f
+    | none => true
 
 def parseTask (v : String) : Option Task :=
   if v = "formalize" then some .formalize
@@ -538,6 +588,7 @@ def violations (op : Operation) (opts : List (Opt × String)) : List UsageError 
   (Opt.all.filter (fun o => decide (1 < gs.count o))).map .duplicateOption ++
   (op.required.filter (!gs.contains ·)).map .missingOption ++
   (opts.filter (fun x => !valueOk x.1 x.2)).map (fun x => .invalidValue x.1 x.2) ++
+  (opts.filter (fun x => !formatOk op x.1 x.2)).map (fun x => .invalidValue x.1 x.2) ++
   (if selectionOk op opts then [] else [.incompleteSelection])
 
 /-- A checked invocation.
@@ -587,6 +638,8 @@ structure WellFormed (inv : Invocation) : Prop where
   complete : ∀ o ∈ inv.operation.required, o ∈ inv.options.map (·.1)
   /-- Every value acceptable. -/
   values : ∀ x ∈ inv.options, valueOk x.1 x.2 = true
+  /-- A given format is one the operation has. -/
+  formats : ∀ x ∈ inv.options, formatOk inv.operation x.1 x.2 = true
   selection : selectionOk inv.operation inv.options = true
 
 theorem resolveOpts_ok : ∀ (raw : List (String × String)) (opts : List (Opt × String)),
@@ -615,8 +668,8 @@ theorem violations_nil_iff (op : Operation) (opts : List (Opt × String)) :
     Bool.not_eq_true', Bool.not_eq_false, decide_eq_true_eq, List.contains_iff_mem,
     ite_eq_left_iff, reduceCtorEq, imp_false, Bool.not_eq_true, Nat.not_lt]
   constructor
-  · rintro ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩
-    refine ⟨fun x hx => ?_, ?_, fun o ho => ?_, fun x hx => ?_, ?_⟩
+  · rintro ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h4'⟩, h5⟩
+    refine ⟨fun x hx => ?_, ?_, fun o ho => ?_, fun x hx => ?_, fun x hx => ?_, ?_⟩
     · have := h1 x.1 (List.mem_map_of_mem hx)
       simpa using this
     · exact (count_le_one_iff_nodup _).1 fun a => h2 a (Opt.mem_all a)
@@ -624,16 +677,20 @@ theorem violations_nil_iff (op : Operation) (opts : List (Opt × String)) :
       simpa using this
     · have := h4 x hx
       simpa using this
+    · have := h4' x hx
+      simpa using this
     · cases hs : selectionOk op opts
       · exact absurd hs (by simpa using h5)
       · rfl
   · intro hw
-    refine ⟨⟨⟨⟨fun o ho => ?_, fun a _ => ?_⟩, fun o ho => ?_⟩, fun x hx => ?_⟩, ?_⟩
+    refine ⟨⟨⟨⟨⟨fun o ho => ?_, fun a _ => ?_⟩, fun o ho => ?_⟩, fun x hx => ?_⟩,
+      fun x hx => ?_⟩, ?_⟩
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ho
       simpa using hw.applicable x hx
     · exact (count_le_one_iff_nodup _).2 hw.unique a
     · simpa using hw.complete o ho
     · simpa using hw.values x hx
+    · simpa using hw.formats x hx
     · simp [hw.selection]
 
 /-- **`parse` accepts exactly the well-formed inputs**: the operation word names an
@@ -767,9 +824,10 @@ theorem lookup_of_mem {l : List (Opt × String)} {o : Opt} (h : o ∈ l.map (·.
       obtain ⟨v, hv⟩ := ih hin
       exact ⟨v, by simp [List.lookup_cons, hne, hv]⟩
 
-/-- The output format; human-readable if none is given. -/
+/-- The output format; if none is given, the default of the operation (human-readable,
+for `translate` the machine-readable document). -/
 def Invocation.format (inv : Invocation) : Format :=
-  ((inv.get .format).bind parseFormat).getD .human
+  ((inv.get .format).bind parseFormat).getD inv.operation.defaultFormat
 
 /-- Where the specification is read from: the given directory, or the project itself.
 Both arrangements are valid; neither has to be a Git repository. -/
@@ -1475,7 +1533,7 @@ classes, the default resource limits, and the notes.
 意味: `describe` 操作が答える、コマンドライン自身の説明。操作とそのオプション、終了コードと
 その意味（終了の大分類）、資源の上限の既定値、注記からなる。
 
-例: 操作 7 個、終了コード 0〜5、既定の上限（時間とメモリ）、信頼境界についての注記。 -/
+例: 操作 8 個、終了コード 0〜5、既定の上限（時間とメモリ）、信頼境界についての注記。 -/
 structure Description where
   /-- 意味: 操作それぞれの説明（名前、必須のオプション、任意のオプション）。 -/
   operations : List OperationDoc

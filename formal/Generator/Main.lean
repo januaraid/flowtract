@@ -1,6 +1,7 @@
 import Generator.Read
 import Generator.Pretty
 import Generator.Views
+import Generator.Schemas
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -13,6 +14,21 @@ and writes it as JSON for the renderer. Decides nothing about how it is shown.
                     --lib <dir of .olean> --src <dir of .lean> --out <file>
                     [--targets <Constant>] [--goals <Constant>]
                     [--baseline-lib <dir> --baseline-src <dir>] [--limit <n>]
+
+A second mode reads the declared schemas of the external input tables of a project and
+prints them as one JSON document (`flowtract-schemas/1`, `Flowtract.Schema.toJson`) on the
+standard output:
+
+    flowtract-model --root <Module> [--root ...] --lib <dir of .olean> [--path <dir> ...]
+                    --schemas <Constant>
+
+The constant is read as a literal, without evaluating any code of the project
+(`Generator.Schemas`). The modules of the project import the formal package
+(`Flowtract.Schema`); its compiled modules are looked for in the directories given with
+`--path` and, after them, in the library directory next to this program
+(`<directory of the executable>/../lib/lean`, where the build of the formal package puts
+them), if that directory exists. Exit codes as below; a constant that is missing or is
+not a literal is 3.
 
 Exit codes:
 
@@ -453,6 +469,8 @@ structure Args where
   baselineLib : Option String := none
   baselineSrc : Option String := none
   limit : Nat := 1000000
+  schemas : Option Name := none
+  paths : List String := []
 
 def parseArgs : List String → Args → Except String Args
   | [], a => .ok a
@@ -468,14 +486,17 @@ def parseArgs : List String → Args → Except String Args
   | "--out" :: v :: r, a => parseArgs r { a with out := some v }
   | "--baseline-lib" :: v :: r, a => parseArgs r { a with baselineLib := some v }
   | "--baseline-src" :: v :: r, a => parseArgs r { a with baselineSrc := some v }
+  | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
+  | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
   | "--limit" :: v :: r, a =>
     match v.toNat? with
     | some n => parseArgs r { a with limit := n }
     | none => .error s!"--limit expects a number: {v}"
   | x :: _, _ => .error s!"unknown or incomplete option: {x}"
 
-def load (sysroot : System.FilePath) (lib : String) (roots : List Name) : IO Environment := do
-  initSearchPath sysroot [lib]
+def load (sysroot : System.FilePath) (lib : String) (roots : List Name)
+    (more : List System.FilePath := []) : IO Environment := do
+  initSearchPath sysroot ((lib : System.FilePath) :: more)
   -- Extension states are not loaded: that would run initializers of the project.
   importModules (roots.toArray.map fun r => { module := r }) {}
 
@@ -494,10 +515,41 @@ def written (x : Extraction) (names : Std.HashMap String Name) (only : String �
       names[c.entry.name]?.map (c.entry.name, ·)
     else none
 
+/-- The directories in which the compiled modules of the formal package are looked for in
+the mode `--schemas`: the ones given with `--path`, then the library directory next to
+this program, if it exists. -/
+def schemaPaths (a : Args) : IO (List System.FilePath) := do
+  let own ← try
+      let app ← IO.appPath
+      match app.parent.bind (·.parent) with
+      | some d =>
+        let lib := d / "lib" / "lean"
+        if ← lib.isDir then pure [lib] else pure []
+      | none => pure []
+    catch _ => pure []
+  return a.paths.map System.FilePath.mk ++ own
+
+/-- The mode `--schemas`: the declared schemas of a project, as one JSON document on the
+standard output. -/
+def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
+  let some lib := a.lib | IO.eprintln "--lib is required"; return 2
+  if a.roots.isEmpty then IO.eprintln "at least one --root is required"; return 2
+  let sysroot ← try findSysroot catch e => IO.eprintln s!"Lean toolchain: {e}"; return 5
+  let env ← try load sysroot lib a.roots (← schemaPaths a) catch e => IO.eprintln s!"{e}"; return 3
+  match Schemas.read env constant with
+  | .error e => IO.eprintln s!"schemas: {e}"; return 3
+  | .ok ts =>
+    let out ← IO.getStdout
+    out.putStr (Flowtract.Schema.toJson ts).render
+    out.putStr "\n"
+    out.flush
+    return 0
+
 unsafe def run (argv : List String) : IO UInt32 := do
   let a ← match parseArgs argv {} with
     | .ok a => pure a
     | .error e => IO.eprintln e; return 2
+  if let some c := a.schemas then return ← runSchemas a c
   let (some lib, some src, some out) := (a.lib, a.src, a.out)
     | IO.eprintln "--lib, --src and --out are required"; return 2
   if a.roots.isEmpty then IO.eprintln "at least one --root is required"; return 2

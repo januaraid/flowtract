@@ -27,3 +27,14 @@ globs = ["Reader.+"]
 [[lean_exe]]
 name = "flowtract-read"
 root = "Reader.Main"
+
+# The translator of compiled SQL: runs the translation step of the specification
+# (Flowtract.Translate.step) on the document the shell hands over. The analyzer module is
+# run by the shell; this program contains no SQL analysis.
+[[lean_lib]]
+name = "Translator"
+globs = ["Translator.+"]
+
+[[lean_exe]]
+name = "flowtract-translate"
+root = "Translator.Main"

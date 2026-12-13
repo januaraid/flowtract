@@ -25,12 +25,14 @@ rendering called (`pairProblems`, `withoutRendering`). A creation and an increme
 be told from the artifacts.
 
 **Without the second compile result** the incremental query of an incremental model is
-not known. Such a model is then carried as a node that is outside the supported range —
-kind `other` with the name `noIncrementalResult`, without a declaration of an update —
-never as an incremental node with an invented or reused query, and never as a table
-(`nodeKind`, `incremental_without_result_unsupported`). The extraction as a whole is still
-read: a target whose closure has no incremental model is read with exit code 0, a target
-whose closure contains one is outside the supported range (4), with that reason. An
+not known. Such a model is then carried as a node that is not read as an incremental
+node — kind `other` with the name `noIncrementalResult`, without a declaration of an
+update — never as an incremental node with an invented or reused query, and never as a
+table (`nodeKind`, `incremental_without_result_missing`). The extraction as a whole is
+still read: a target whose closure has no incremental model is read with exit code 0, a
+target whose closure contains one is unusable input (3), with that reason — a required
+compile result that was not given is missing input, not an unsupported feature (owner
+decision, eighth directive; `Flowtract.Adapter.missing_result_unusable`). An
 extraction that does carry a node of kind incremental without its query is rejected as
 before (`Flowtract.Adapter.incomplete_incremental_rejected`).
 
@@ -39,9 +41,10 @@ code of the third compile result, as written, also when it equals the creation c
 (`incrementalOf`; whether they are equal is reported, never assumed).
 
 * A model whose full refresh is **allowed** (no `full_refresh` setting) needs the third
-  result: without it the model is a node outside the supported range (kind `other`,
-  `noFullRefreshResult`; `incremental_without_refresh_unsupported`), never a node whose
-  full refresh is taken to be the creation query. With a third result that has no code
+  result: without it the model is not read as an incremental node (kind `other`,
+  `noFullRefreshResult`; `incremental_without_refresh_missing`), never a node whose
+  full refresh is taken to be the creation query; a target whose closure contains it is
+  unusable input (3). With a third result that has no code
   for it the input is unusable.
 * A model declared **never rebuilt** (`full_refresh: false`) needs none and has no
   full-refresh query. But dbt renders the body of such a model with the flag set when a
@@ -78,7 +81,9 @@ not analysed in E1. A target is not refused for that (owner decision 2026-12-13,
 directive): that nothing outside the closure interferes is an outside premise
 (`Flowtract.Adapter.outsidePremises`), and for a named target the report lists, as
 information, every node outside the target's closure that is not a supported node
-(`Flowtract.Adapter.outsideUnanalysed`). A real artifact with `on-run-start` /
+(`Flowtract.Adapter.outsideUnanalysed`). The `on-run-start` / `on-run-end` hooks of a
+project are treated as processing outside the closure, and that they do not interfere is
+an outside confirmation (owner decision 2026-12-13, eighth directive). A real artifact with `on-run-start` /
 `on-run-end` hooks was examined (dbt-core 1.12.8, Windows): the hooks are entries of
 `nodes` of resource type `operation`, with compiled files under
 `compiled/<project>/dbt_project.yml/hooks/`, and their `compiled_path` contains a `.`
@@ -1226,12 +1231,12 @@ def notes (m : Json) (inc fr : Option Json) : List String :=
   (if inc.isNone then
     [ "NO INCREMENTAL COMPILE RESULT: --compiled-incremental was not given. " ++
       toString ((entries m "nodes").filter fun kv => kindOf kv.2 == .incremental).length ++
-      " incremental model(s) are carried as unsupported nodes (their incremental query was not read); a target whose closure contains one is outside the supported range." ]
+      " incremental model(s) are not read as incremental nodes (their incremental query was not read); a target whose closure contains one is unusable input: a required compile result is missing." ]
    else if fr.isNone then
     [ "NO FULL-REFRESH COMPILE RESULT: --compiled-full-refresh was not given. " ++
       toString ((entries m "nodes").filter fun kv =>
         kindOf kv.2 == .incremental && !neverRebuilt kv.2).length ++
-      " incremental model(s) whose full refresh is allowed are carried as unsupported nodes (the query of their explicit full refresh was not read); a target whose closure contains one is outside the supported range." ]
+      " incremental model(s) whose full refresh is allowed are not read as incremental nodes (the query of their explicit full refresh was not read); a target whose closure contains one is unusable input: a required compile result is missing." ]
    else []) ++
   (sameBranches m inc).map (fun n =>
     "Incremental model " ++ n ++ ": the creation and the incremental compile result have the same compiled code. Either the model has no branch, or the second compile result was not compiled in the incremental state; the artifacts cannot tell.") ++
@@ -1284,18 +1289,21 @@ theorem nodeKind_supported (inc fr : Option Json) (e : Json)
 
 /-- **Without the compile result of the incremental state, an incremental model is never
 read as a supported node.** It is carried as kind `other`, without a declaration of an
-update, and is outside the supported range.
+update, and is not a supported node. A target whose closure contains it is unusable input
+(exit code 3: `Flowtract.Adapter.missing_result_unusable`), not unsupported.
 
 **増分の状態のコンパイル結果が与えられていないとき、増分更新のモデルは、対応しているノードとして
 読み取られることはない。** 種別は「その他」（増分の状態のコンパイル結果が与えられていない、という
-名前）で、更新の宣言を持たず、対応範囲の外にある理由が必ず付く。増分更新のノードにも、テーブルにも
-ならない。作成のクエリを増分クエリとして使うこともない。
+名前）で、更新の宣言を持たず、対応しているノードでない理由が必ず付く。増分更新のノードにも、テーブルにも
+ならない。作成のクエリを増分クエリとして使うこともない。こうしたノードを依存閉包に含む対象に
+ついての判定は「入力が使えない」（終了コード 3）である（`Flowtract.Adapter.missing_result_unusable`。
+必要なコンパイル結果の不足は入力の不備であり、対応していない機能ではない）。
 
 変数:
 * `map` — 識別名から名前への対応表。例: マニフェストから作った表
 * `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
 * `e` — `nodes` の要素で、増分更新のモデルであるもの。例: モデル `orders_current` -/
-theorem incremental_without_result_unsupported (map : List (String × String))
+theorem incremental_without_result_missing (map : List (String × String))
     (fr : Option Json) (e : Json) (h : kindOf e = .incremental) :
     (modelNode map none fr e).kind = .other noIncrementalResult ∧
       (modelNode map none fr e).incremental = none ∧
@@ -1311,13 +1319,15 @@ used in place of the query of the full refresh.
 **全件更新のコンパイル結果が与えられていないとき、作り直さないと宣言されていない増分更新の
 モデルは、対応しているノードとして読み取られることはない。** 増分の状態のコンパイル結果が与えられて
 いても、種別は「その他」（全件更新のコンパイル結果が与えられていない、という名前）で、更新の宣言を
-持たず、対応範囲の外にある理由が必ず付く。作成のクエリを全件更新のクエリとして使うことはない。
+持たず、対応しているノードでない理由が必ず付く。作成のクエリを全件更新のクエリとして使うことはない。
+こうしたノードを依存閉包に含む対象についての判定は「入力が使えない」（終了コード 3）である
+（`Flowtract.Adapter.missing_result_unusable`）。
 
 変数:
 * `map` — 識別名から名前への対応表。例: マニフェストから作った表
 * `inc` — 増分の状態のマニフェスト。例: 2 つ目の `manifest.json` の値
 * `e` — `nodes` の要素で、増分更新のモデルであるもの。例: モデル `orders_current` -/
-theorem incremental_without_refresh_unsupported (map : List (String × String)) (inc : Json)
+theorem incremental_without_refresh_missing (map : List (String × String)) (inc : Json)
     (e : Json) (h : kindOf e = .incremental) (hn : neverRebuilt e = false) :
     (modelNode map (some inc) none e).kind = .other noFullRefreshResult ∧
       (modelNode map (some inc) none e).incremental = none ∧

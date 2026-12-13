@@ -107,8 +107,10 @@ a target whose closure has such a model, the report lists it in `target.sameBran
 
 Unmodified CLI output, committed in `real/` (see `real/PROVENANCE.md`). The first three
 are artifacts a reader has to reject. The creation set of dbt alone is readable: each
-incremental model is then a node outside the supported range, which matters only for
-a target whose closure has one. The same holds without the full-refresh set for the
+incremental model is then not read as an incremental node, which matters only for a
+target whose closure has one — for such a target a required compile result is missing,
+and the outcome is unusable input (3), not unsupported (owner decision 2026-12-13,
+eighth directive). The same holds without the full-refresh set for the
 incremental models whose full refresh is allowed (`staging.order_events_log`); a model
 declared never to be rebuilt (`mart.events_protected`) needs no full-refresh set. With
 all three sets, a model whose code under the flag fits no query of the model
@@ -122,11 +124,11 @@ supported range.
 | `dbt/parse/` | `dbt parse` only: a manifest without compiled SQL and without run results. | `--compiled`, with `dbt/incremental/` as `--compiled-incremental` |  | unusable input (3) |  |
 | `dbt/creation/` | The real creation set: the incremental SQL of the incremental models is not given. | `--compiled`, no `--compiled-incremental` |  | delivered (0) | unusable input (3) |
 | `dbt/creation/` | The real creation set: the incremental SQL of the incremental models is not given. | `--compiled`, no `--compiled-incremental` | `flowtract-fixture.mart.valid_orders` | delivered (0) | unusable input (3) |
-| `dbt/creation/` | The real creation set: the incremental SQL of the incremental models is not given. | `--compiled`, no `--compiled-incremental` | `flowtract-fixture.staging.order_events_log` | unsupported (4) | unusable input (3) |
+| `dbt/creation/` | The real creation set: the incremental SQL of the incremental models is not given. | `--compiled`, no `--compiled-incremental` | `flowtract-fixture.staging.order_events_log` | unusable input (3) |  |
 | `dbt/creation/` | The real creation set given twice: one compile result cannot be both states. | `--compiled` and `--compiled-incremental` (the same directory) |  | unusable input (3) |  |
 | `dbt/creation/` | The real creation and incremental sets without the full-refresh set: the full-refresh SQL of the incremental models whose full refresh is allowed is not given. | `--compiled` and `--compiled-incremental`, no `--compiled-full-refresh` |  | delivered (0) |  |
 | `dbt/creation/` | The real creation and incremental sets without the full-refresh set: the full-refresh SQL of the incremental models whose full refresh is allowed is not given. | `--compiled` and `--compiled-incremental`, no `--compiled-full-refresh` | `flowtract-fixture.mart.valid_orders` | delivered (0) |  |
-| `dbt/creation/` | The real creation and incremental sets without the full-refresh set: the full-refresh SQL of the incremental models whose full refresh is allowed is not given. | `--compiled` and `--compiled-incremental`, no `--compiled-full-refresh` | `flowtract-fixture.staging.order_events_log` | unsupported (4) |  |
+| `dbt/creation/` | The real creation and incremental sets without the full-refresh set: the full-refresh SQL of the incremental models whose full refresh is allowed is not given. | `--compiled` and `--compiled-incremental`, no `--compiled-full-refresh` | `flowtract-fixture.staging.order_events_log` | unusable input (3) |  |
 | `dbt/creation/` | The real creation and incremental sets without the full-refresh set: the full-refresh SQL of the incremental models whose full refresh is allowed is not given. | `--compiled` and `--compiled-incremental`, no `--compiled-full-refresh` | `flowtract-fixture.mart.events_protected` | delivered (0) |  |
 | `dbt/creation/` | The real creation set, read with the real incremental and full-refresh sets. | `--compiled`, with `dbt/incremental/` and `dbt/full-refresh/` | `flowtract-fixture.mart.events_since_cutoff` | delivered (0) |  |
 | `dbt/creation/` | The real creation set, read with the real incremental and full-refresh sets. | `--compiled`, with `dbt/incremental/` and `dbt/full-refresh/` | `flowtract-fixture.mart.events_protected_flag_branch` | unsupported (4) |  |
@@ -134,3 +136,4 @@ supported range.
 | `dbt/full-refresh/` | Compiled with `--full-refresh`, given as the incremental state: the recorded flag does not fit the role. | `--compiled-incremental`, with `dbt/creation/` as `--compiled` |  | unusable input (3) |  |
 | `dbt/incremental/` | Compiled without `--full-refresh`, given as the full-refresh result (with another copy of itself it would also be the same invocation; here with the real creation set only). | `--compiled-full-refresh`, with `dbt/creation/` as `--compiled` |  | unusable input (3) |  |
 | `dataform/compile.json` | The real compile result: `mart.jit_event_summary` is compiled at run time (`jitCode`), the artifact has no query for it. | `--compiled` | `flowtract-fixture.mart.jit_event_summary` | unsupported (4) |  |
+| `dataform/compile.json` | The real compile result: the SQL of the view `mart.daily_revenue_ambiguous` (`definitions/invalid/`) is invalid in BigQuery (the column `amount_cents` is ambiguous). `read` analyses no SQL, so the reading is delivered. `flowtract translate` refuses this target as outside the supported range (4; TRANSLATE-CASES.md) - in the present version already because of a node the view depends on (`staging.stg_orders`, an expression of type DATE), so the analysis does not reach the ambiguous column itself. | `--compiled` | `flowtract-fixture.mart.daily_revenue_ambiguous` | delivered (0) |  |

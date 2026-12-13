@@ -1,0 +1,388 @@
+import Flowtract.Adapter.Read
+import Flowtract.Analyzer.Request
+import Flowtract.Resolved.Convert
+import Flowtract.Schema.Import
+import Flowtract.Pipeline
+
+/-!
+# Flowtract.Translate.Model — the result of a translation and how it is written
+
+A translation (`Flowtract.Translate.step`) ends, when it succeeds, with a `Translation`:
+the target, its dependency closure in dependency order, for every node of the closure the
+query of the formal model (`Flowtract.Sql.Query`) with its output columns and the tables
+it reads, the declared schemas of the external input tables, and the identification of
+everything that took part. This file defines that value and the two forms in which it is
+written:
+
+* `Translation.toJson` — the document `flowtract-translate-output/1`;
+* `Translation.render` — Lean source: the same model as declarations of a Lean module that
+  imports the formal package (`--format lean`).
+
+Both are computed from the `Translation` alone; the text is determined by it. Every
+document says in its first statement that **no verification was performed or
+established** (`verificationState`, `deliveredMessage`): a translation is a conversion of
+SQL into the formal model, not a result about a requirement.
+
+That the rendered Lean source elaborates to the model it was rendered from is not
+proved; it is checked by building the rendering of the fixture. The rendered module
+states the trust boundary of the translation (`trustStatements`) in its header comment and
+carries the identification of what took part as a definition (`Translated.identity`), so
+that a later step can read it from the compiled module and need not parse a comment.
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.Adapter (Json)
+open Flowtract.Sql (SqlType Value Query)
+
+/-- 意味: 変換の答えの形式の名前。 -/
+def outputFormat : String := "flowtract-translate-output/1"
+
+/-- 意味: 変換の答えが、検証について述べること。決まった語 `none`: 検証は行っておらず、成立も
+していない。 -/
+def verificationState : String := "none"
+
+/-- 意味: 解析器とのやりとり 1 回の識別。要求の識別名、入口、要求のバイト列の SHA-256、答えの
+バイト列の SHA-256。 -/
+structure Exchange where
+  id : String
+  entry : String
+  requestSha256 : String
+  responseSha256 : String
+  deriving DecidableEq, Repr
+
+/-- 意味: 変換したノード 1 つ。名前、コンパイル済みの定義の識別値、種別、変換したクエリ、出力の列
+（名前と型、出力の順）、クエリが読むテーブルの名前。 -/
+structure NodeOut where
+  name : String
+  definitionDigest : String
+  kind : String
+  query : Query
+  columns : List Resolved.DerivedColumn
+  reads : List String
+  deriving DecidableEq
+
+/-- 意味: 変換に使った解析器とランタイムの識別（シェルが報告し、固定した値と一致したもの）。 -/
+structure Bundle where
+  moduleSha256 : String
+  descriptorSha256 : String
+  identity : String
+  abiVersion : Nat
+  runtime : Analyzer.Runtime
+  deriving DecidableEq, Repr
+
+/-- 意味: 成功した変換の結果。対象、依存の順に並べた依存閉包、ノードごとの形式モデルのクエリ、
+閉包が読む外部入力テーブルの宣言されたスキーマ、解析器・設定・スキーマ・やりとりの識別、読み取りの
+警告と外部の前提。検証結果ではない。 -/
+structure Translation where
+  framework : String
+  target : String
+  /-- The closure in dependency order (dependencies first). -/
+  order : List String
+  nodes : List NodeOut
+  /-- The declared schemas of the external input tables the closure reads. -/
+  sources : List Schema.Table
+  bundle : Bundle
+  settings : Analyzer.Settings
+  schemasSha256 : String
+  /-- The artifact files that were read: option, file name, SHA-256. -/
+  artifacts : List (String × String × String)
+  exchanges : List Exchange
+  /-- The warnings of the reading (code, subject, what to confirm). -/
+  warnings : List Adapter.Warning
+  /-- The outside premises of the reading (`Adapter.outsidePremises`). -/
+  readingPremises : List String
+  /-- Nodes outside the closure that are not supported nodes and were not analysed. -/
+  notAnalysed : List (String × String × String)
+
+/-! ## Fixed texts -/
+
+/-- **The first statement of every answer of a successful translation.** It begins with
+the statement that the translation succeeded and that no verification was performed or
+established.
+
+意味: 成功した変換の答えの、最初の文。変換が成功したこと、検証は行っておらず成立もしていない
+ことから始まる。 -/
+def deliveredMessage (t : Translation) : String :=
+  "TRANSLATION SUCCEEDED; NO VERIFICATION WAS PERFORMED OR ESTABLISHED. The compiled SQL of " ++
+    t.target ++ " and of its dependency closure (" ++ toString t.nodes.length ++
+    " node(s), " ++ toString t.sources.length ++
+    " external input table(s)) was converted into the formal model. " ++
+    "No proof goal was generated and no proof was checked. The schemas of the external input tables are the ones declared in Lean; that the real tables have them is an outside premise (outsidePremises). " ++
+    "Exit code 0 of translate is not a verification result."
+
+/-- What a translation rests on and cannot establish; stated in every answer.
+
+意味: 変換が拠って立ち、変換自身では確かめられないこと（信頼境界）。どの答えにも書く。 -/
+def trustStatements : List String :=
+  [ "The analyzer is a WebAssembly module that the Flowtract project builds from the published GoogleSQL source (identity.analyzer); it is not a product or a guarantee of the authors of GoogleSQL. That it resolves a statement as BigQuery does is assumed, not proved.",
+    "The answer of the analyzer is decoded with the descriptor set of that build and read by an allow-list (Flowtract.Proto.decode, Flowtract.Resolved.read); both are exercised on answers of the pinned build and are not proved.",
+    "The conversion of the resolved statement into the query of the formal model keeps the meaning (theorem Flowtract.Resolved.convert_preserves) with respect to the meaning the specification gives to the resolved statement (Flowtract.Resolved.sem). That this meaning is the meaning of GoogleSQL and of BigQuery is assumed, not proved.",
+    "Only the query of each node was translated. That the framework creates the table by replacing it with the result of that query is the premise of the standard update statements (outsidePremises); the statements the framework sends are in no compiled artifact.",
+    "A view is modelled like a table: a node whose content is the result of its query on the tables as they are when the node is run, replaced as a whole (in the statement model of the specification: CREATE OR REPLACE TABLE … AS, also for a view). The model does not state that a view is evaluated again whenever it is read.",
+    "The schema of the table of a node of the closure is not declared: it is derived from the node's own translation (the names and types of its output columns, in output order, every column NULLABLE) and given to the analyzer for the statements of the later nodes. That the framework and BigQuery create the table with exactly these columns in this order is assumed, not proved.",
+    "The composition over several nodes: for a closure of tables and views, that running the resolved statements in dependency order means the same as the pipeline model of the converted queries is a theorem under stated premises (Flowtract.Translate.translate_dag_sound). That this translation satisfies those premises is not established by a theorem, and that the statements of a closure are run in this way is assumed." ]
+
+/-- The premise stated for one external input table.
+
+意味: 外部入力テーブル 1 つについての、外部で確認する前提の文。 -/
+def inputSchemaStatement (t : Schema.Table) : String :=
+  "The table " ++ t.table ++
+    " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes. Flowtract read no real table: the schema is the one declared in Lean."
+
+/-- Why a declared column is not part of the model table.
+
+意味: 宣言された列が、値のモデルのテーブルに入らない理由。 -/
+def droppedReason (c : Schema.Column) : String :=
+  if c.collation.isSome then "a column with a collation has no value semantics"
+  else if c.mode = .repeated then "a REPEATED column has no value semantics"
+  else "the type " ++ c.type.name ++ " has no value semantics"
+
+/-! ## JSON -/
+
+/-- 意味: 文字列を、JSON の文字列として書いたもの。引用符、逆斜線、制御文字（U+0000〜U+001F）を
+すべてエスケープする。 -/
+def quote (s : String) : String :=
+  let hex (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
+  "\"" ++ String.join (s.toList.map fun c =>
+    if c = '"' then "\\\"" else if c = '\\' then "\\\\" else if c = '\n' then "\\n"
+    else if c = '\r' then "\\r" else if c = '\t' then "\\t"
+    else if c.toNat < 32 then
+      "\\u00" ++ String.singleton (hex (c.toNat / 16)) ++ String.singleton (hex (c.toNat % 16))
+    else String.singleton c) ++ "\""
+
+mutual
+/-- 意味: JSON の値を、1 行の文字として書いたもの。オブジェクトの項目は与えられた順。 -/
+def renderJson : Json → String
+  | .null => "null"
+  | .bool b => if b then "true" else "false"
+  | .num t => t
+  | .str s => quote s
+  | .arr xs => "[" ++ renderItems xs ++ "]"
+  | .obj fs => "{" ++ renderFields fs ++ "}"
+def renderItems : List Json → String
+  | [] => ""
+  | [x] => renderJson x
+  | x :: y :: xs => renderJson x ++ "," ++ renderItems (y :: xs)
+def renderFields : List (String × Json) → String
+  | [] => ""
+  | [(k, v)] => quote k ++ ":" ++ renderJson v
+  | (k, v) :: y :: xs => quote k ++ ":" ++ renderJson v ++ "," ++ renderFields (y :: xs)
+end
+
+def strs (xs : List String) : Json := .arr (xs.map Json.str)
+
+def nat (n : Nat) : Json := .num (toString n)
+
+/-- The name of a value type. -/
+def typeName : SqlType → String
+  | .bool => "BOOL"
+  | .int64 => "INT64"
+
+/-- A value as JSON: `null`, a boolean, or an integer written as a number. -/
+def valueJson : Value → Json
+  | none => .null
+  | some (.bool b) => .bool b
+  | some (.int i) => .num (toString i)
+
+mutual
+/-- 意味: 形式モデルの式を、JSON の値として書いたもの。列の参照は位置、定数は型と値、関数の
+呼び出しは関数の名前・`SAFE.` かどうか・シグネチャ・引数。 -/
+def exprJson : Sql.Expr → Json
+  | .col i => .obj [("kind", .str "column"), ("position", nat i)]
+  | .lit t v => .obj [("kind", .str "literal"), ("type", .str (typeName t)), ("value", valueJson v)]
+  | .call f sig args =>
+    .obj [("kind", .str "call"), ("function", .str f.id), ("safe", .bool f.safe),
+      ("parameterTypes", strs (sig.params.map typeName)), ("resultType", .str (typeName sig.ret)),
+      ("arguments", .arr (exprsJson args))]
+def exprsJson : List Sql.Expr → List Json
+  | [] => []
+  | e :: es => exprJson e :: exprsJson es
+end
+
+/-- 意味: 形式モデルのクエリを、JSON の値として書いたもの。 -/
+def queryJson (q : Query) : Json :=
+  .obj [("source", .str q.source), ("select", .arr (exprsJson q.select)),
+    ("filter", exprJson q.filter), ("orderBy", .arr (exprsJson q.orderBy)),
+    ("limit", match q.limit with
+      | some n => nat n
+      | none => .null)]
+
+def nodeJson (n : NodeOut) : Json :=
+  .obj [("name", .str n.name), ("kind", .str n.kind),
+    ("definitionDigest", .str n.definitionDigest),
+    ("columns", .arr (n.columns.map fun c =>
+      .obj [("name", .str c.name), ("type", .str (typeName c.type))])),
+    ("reads", strs n.reads),
+    ("query", queryJson n.query)]
+
+/-- The columns of a declared table with their positions, as the model keeps or drops
+them. -/
+def sourceJson (t : Schema.Table) : Json :=
+  let indexed := t.columns.zipIdx
+  .obj [("table", .str t.table),
+    ("columns", .arr (t.columns.map Schema.Column.toJson)),
+    ("model", .arr (indexed.filterMap fun (c, i) =>
+      match t.modelPos i with
+      | some (p, s) =>
+        some (.obj [("position", nat p), ("declaredPosition", nat i), ("name", .str c.name),
+          ("type", .str (typeName s))])
+      | none => none)),
+    ("dropped", .arr (indexed.filterMap fun (c, i) =>
+      match t.modelPos i with
+      | some _ => none
+      | none =>
+        some (.obj [("declaredPosition", nat i), ("name", .str c.name),
+          ("type", .str c.type.name), ("reason", .str (droppedReason c))])))]
+
+def runtimeJson (r : Analyzer.Runtime) : Json :=
+  .obj [("name", .str r.name), ("version", .str r.version), ("maxWasmStack", nat r.maxWasmStack),
+    ("memoryLimit", nat r.memoryLimit), ("fuel", nat r.fuel),
+    ("freshInstancePerCall", .bool r.freshInstancePerCall), ("cache", .bool r.cache),
+    ("nanCanonicalization", .bool r.nanCanonicalization)]
+
+def settingsJson (s : Analyzer.Settings) : Json :=
+  .obj [("productMode", .str s.productMode), ("statementKinds", strs s.statementKinds),
+    ("defaultTimeZone", .str s.defaultTimeZone), ("errorMessageMode", .str s.errorMessageMode),
+    ("pruneUnusedColumns", .bool s.pruneUnusedColumns),
+    ("preserveColumnAliases", .bool s.preserveColumnAliases),
+    ("languageFeatures", strs s.features)]
+
+/-- 意味: 成功した変換の答え（`flowtract-translate-output/1`）。項目は決まった順に書く。 -/
+def Translation.toJson (t : Translation) : Json :=
+  .obj [("schema", .str outputFormat),
+    ("outcome", .str "delivered"),
+    ("exit", nat 0),
+    ("message", .str (deliveredMessage t)),
+    ("verification", .str verificationState),
+    ("framework", .str t.framework),
+    ("target", .str t.target),
+    ("order", strs t.order),
+    ("nodes", .arr (t.nodes.map nodeJson)),
+    ("sources", .arr (t.sources.map sourceJson)),
+    ("identity", .obj
+      [("analyzer", .obj
+        [("moduleSha256", .str t.bundle.moduleSha256),
+         ("descriptorSha256", .str t.bundle.descriptorSha256),
+         ("abiVersion", nat t.bundle.abiVersion),
+         ("identity", .str t.bundle.identity),
+         ("runtime", runtimeJson t.bundle.runtime),
+         ("settings", settingsJson t.settings)]),
+       ("schemasSha256", .str t.schemasSha256),
+       ("artifacts", .arr (t.artifacts.map fun a =>
+         .obj [("option", .str a.1), ("name", .str a.2.1), ("sha256", .str a.2.2)])),
+       ("requests", .arr (t.exchanges.map fun x =>
+         .obj [("id", .str x.id), ("entry", .str x.entry), ("requestSha256", .str x.requestSha256),
+           ("responseSha256", .str x.responseSha256)]))]),
+    ("outsidePremises", .arr
+      (t.readingPremises.map (fun p => .obj [("kind", .str "statement"), ("text", .str p)]) ++
+        t.sources.map fun s =>
+          .obj [("kind", .str "inputSchema"), ("table", .str s.table),
+            ("columns", .arr (s.columns.map Schema.Column.toJson)),
+            ("text", .str (inputSchemaStatement s))])),
+    ("trustBoundary", strs trustStatements),
+    ("warnings", .arr (t.warnings.map fun w =>
+      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
+    ("notAnalysed", .arr (t.notAnalysed.map fun f =>
+      .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))]
+
+/-! ## Lean source -/
+
+open Flowtract.Schema (leanStr)
+
+def typeLean : SqlType → String
+  | .bool => ".bool"
+  | .int64 => ".int64"
+
+def valueLean : Value → String
+  | none => "Value.null"
+  | some (.bool b) => "(Value.bool " ++ (if b then "true" else "false") ++ ")"
+  | some (.int i) => "(Value.int (" ++ toString i ++ "))"
+
+mutual
+/-- 意味: 形式モデルの式を、Lean の式として書いたもの。 -/
+def exprLean : Sql.Expr → String
+  | .col i => "(.col " ++ toString i ++ ")"
+  | .lit t v => "(.lit " ++ typeLean t ++ " " ++ valueLean v ++ ")"
+  | .call f sig args =>
+    "(.call ⟨" ++ leanStr f.id ++ ", " ++ (if f.safe then "true" else "false") ++ "⟩ ⟨[" ++
+      ", ".intercalate (sig.params.map typeLean) ++ "], " ++ typeLean sig.ret ++ "⟩ [" ++
+      exprsLean args ++ "])"
+def exprsLean : List Sql.Expr → String
+  | [] => ""
+  | [e] => exprLean e
+  | e :: f :: es => exprLean e ++ ", " ++ exprsLean (f :: es)
+end
+
+/-- 意味: 形式モデルのクエリを、Lean の構造体の式として書いたもの。 -/
+def queryLean (q : Query) : String :=
+  "{ source := " ++ leanStr q.source ++ "\n        select := [" ++ exprsLean q.select ++
+    "]\n        filter := " ++ exprLean q.filter ++
+    (if q.orderBy.isEmpty then "" else "\n        orderBy := [" ++ exprsLean q.orderBy ++ "]") ++
+    (match q.limit with
+      | some n => "\n        limit := some " ++ toString n
+      | none => "") ++ " }"
+
+/-- A text inside a Lean comment: the comment delimiters cannot occur in it. -/
+def commentSafe (s : String) : String :=
+  String.ofList (s.toList.map fun c => if c = '-' || c = '/' then ' ' else c)
+
+/-- 意味: 成功した変換の結果を、形式パッケージを読み込む Lean のモジュールのソースとして書いたもの。
+対象の名前、外部入力テーブルの宣言、依存の順に並べたノードとその形式モデルのクエリ、出力の列の
+名前、変換に関わったものの識別（定義 `identity`）を、名前空間 `Translated` の定義として書く。冒頭の
+注記は、検証を行っていないことと、変換が拠って立つ信頼境界（`trustStatements`）を述べる。 -/
+def Translation.render (t : Translation) : String :=
+  "import Flowtract.Pipeline\nimport Flowtract.Schema\n\n" ++
+  "/-!\nWritten by `flowtract translate`. NO VERIFICATION WAS PERFORMED OR ESTABLISHED.\n\n" ++
+  "The formal model of the compiled SQL of the target below and of its dependency closure:\n" ++
+  "one query (`Flowtract.Sql.Query`) per node, in dependency order, and the declared schemas\n" ++
+  "of the external input tables. A column of a query is a position in the model table of its\n" ++
+  "source (`Flowtract.Schema.Table.modelSchema`). This file states no requirement and proves\n" ++
+  "nothing. What took part in the translation is identified by the definitions at the end\n" ++
+  "(`identity`).\n\n" ++
+  "What this translation rests on and cannot establish:\n\n" ++
+  String.join (trustStatements.map fun x => "* " ++ commentSafe x ++ "\n") ++
+  "* " ++ commentSafe "The schemas of the external input tables are the ones declared in Lean (`inputs`); that the real tables have them is an outside premise." ++ "\n" ++
+  "-/\n\n" ++
+  "namespace Translated\n\nopen Flowtract Flowtract.Sql\n\n" ++
+  "/-- The target of the translation. -/\ndef target : String := " ++ leanStr t.target ++ "\n\n" ++
+  "/-- The declared schemas of the external input tables the closure reads. -/\n" ++
+  "def inputs : List Schema.Table := [" ++
+  (if t.sources.isEmpty then "" else "\n" ++ ",\n".intercalate (t.sources.map Schema.Table.lean)) ++
+  " ]\n\n" ++
+  "/-- The nodes of the closure in dependency order, each with its query. -/\n" ++
+  "def nodes : List (String × Pipeline.NodeProgram Query) := [" ++
+  (if t.nodes.isEmpty then "" else "\n" ++ ",\n".intercalate (t.nodes.map fun n =>
+    "  (" ++ leanStr n.name ++ ",\n    Pipeline.NodeProgram.table\n      " ++ queryLean n.query ++ ")")) ++
+  " ]\n\n" ++
+  "/-- The output column names of every node, in output order. -/\n" ++
+  "def columnNames : List (String × List String) := [" ++
+  (if t.nodes.isEmpty then "" else "\n" ++ ",\n".intercalate (t.nodes.map fun n =>
+    "  (" ++ leanStr n.name ++ ", [" ++ ", ".intercalate (n.columns.map (leanStr ·.name)) ++ "])")) ++
+  " ]\n\n" ++
+  "/-- What took part in the translation, by content (SHA-256 in lower-case hexadecimal):\n" ++
+  "the analyzer module, its descriptor set and its identity text, the declared schemas, the\n" ++
+  "artifact files that were read (option, name, digest), the compiled definition of every\n" ++
+  "node (name, digest) and every exchange with the analyzer (request, entry point, digest of\n" ++
+  "the request, digest of the answer). -/\n" ++
+  "structure Identity where\n" ++
+  "  analyzerModuleSha256 : String\n  descriptorSha256 : String\n  analyzerIdentity : String\n" ++
+  "  analyzerAbiVersion : Nat\n  schemasSha256 : String\n" ++
+  "  artifacts : List (String × String × String)\n  definitions : List (String × String)\n" ++
+  "  requests : List (String × String × String × String)\n\n" ++
+  "/-- The identification of this translation. -/\n" ++
+  "def identity : Identity :=\n" ++
+  "  { analyzerModuleSha256 := " ++ leanStr t.bundle.moduleSha256 ++ "\n" ++
+  "    descriptorSha256 := " ++ leanStr t.bundle.descriptorSha256 ++ "\n" ++
+  "    analyzerIdentity := " ++ leanStr t.bundle.identity ++ "\n" ++
+  "    analyzerAbiVersion := " ++ toString t.bundle.abiVersion ++ "\n" ++
+  "    schemasSha256 := " ++ leanStr t.schemasSha256 ++ "\n" ++
+  "    artifacts := [" ++ ", ".intercalate (t.artifacts.map fun a =>
+    "(" ++ leanStr a.1 ++ ", " ++ leanStr a.2.1 ++ ", " ++ leanStr a.2.2 ++ ")") ++ "]\n" ++
+  "    definitions := [" ++ ", ".intercalate (t.nodes.map fun n =>
+    "(" ++ leanStr n.name ++ ", " ++ leanStr n.definitionDigest ++ ")") ++ "]\n" ++
+  "    requests := [" ++ ", ".intercalate (t.exchanges.map fun x =>
+    "(" ++ leanStr x.id ++ ", " ++ leanStr x.entry ++ ", " ++ leanStr x.requestSha256 ++ ", " ++
+      leanStr x.responseSha256 ++ ")") ++ "] }\n\nend Translated\n"
+
+end Flowtract.Translate

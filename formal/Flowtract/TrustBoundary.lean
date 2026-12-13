@@ -101,11 +101,12 @@ External obligations (not established by Lean):
   `digest_sensitive` says no more than: different closures give different values provided
   the hash does not collide on them. Deliberately outside the roots: the generation of
   proof goals and the decisions of acceptance (goals are generated anew and compared at
-  every run). **Not reachable from today's roots: the conversion from SQL to the formal
-  model** (`Checkers.resolve` / `Elab.resolve`, a trusted refinement, not a Lean
-  definition): a change of the conversion would change the meaning of the goal for the
-  same SQL and would not change the digest. When the conversion becomes a Lean definition
-  (phase E2), the list of roots must be extended by it — a prerequisite of E2.
+  every run). The conversion from SQL to the formal model is among the roots as
+  far as it is a Lean definition (`Translate.step`, `Translate.Translation.render`). **Not
+  reachable from the roots:** the analyzer module itself (identified only by the digest
+  pinned in `Analyzer.pinned`) and the connection of a translation with the elaboration a
+  verification uses (`Checkers.resolve` / `Elab.resolve` is still an argument, a trusted
+  refinement; phase E3).
   The computation over a real environment is not implemented: it belongs to the
   verification engine (phase E3). No digest value of the real semantics exists today;
   the examples use an obviously fictional value.
@@ -131,6 +132,16 @@ External obligations (not established by Lean):
   that is a finite comparison, not a proof, and it did not cover multi-statement scripts
   or the atomicity of `CREATE OR REPLACE TABLE … AS`. Every other update method is UNSUPPORTED
   (`Pipeline.UpdateMethod.other`), and so are partial writes.
+* Evaluation order of AND / OR: BigQuery does not specify in which order the operands of
+  a connective are evaluated or when one is skipped. The rule of the model (`Sql.Conn.Out`)
+  permits a superset chosen from a finite number of observations: the error of an
+  operand, the deciding value alone, and — widened after real BigQuery was observed to
+  succeed on `WHERE keep AND ABS(x) = 1` with `keep` NULL on the failing rows — NULL when
+  one operand is NULL and the other fails. Only AND was observed; the same rule for OR is
+  the implementer's judgement. That BigQuery never yields a result outside this rule
+  (for example a non-deciding value next to an error in a deeper nesting, or a rewriting
+  of a filter across conjuncts that no evaluation of the expression explains) is not
+  established; a statement about successful runs is only as strong as this rule is wide.
 * Column order of an incremental query: the formal model matches the columns of the result
   of the incremental query to the columns of the table **by position** (`Pipeline.Updated`
   appends the rows as they are; the merge keys are positions), while the `INSERT` and
@@ -188,10 +199,12 @@ External obligations (not established by Lean):
   formal meaning — also inside the objects of a node — are reported and make the node
   unsupported (`classify_unknown`, `classify_feature`, `classifyAt_unknown`,
   `unsupported_node_rejected`), that a missing incremental query is never filled in
-  (`incomplete_incremental_rejected`, `Dbt.incremental_without_result_unsupported`), that
-  a table compiled at run time and a model whose full-refresh query was not given are
-  carried as unsupported nodes without invented SQL (`Dataform.jit_unsupported`,
-  `Dbt.incremental_without_refresh_unsupported`), that
+  (`incomplete_incremental_rejected`, `Dbt.incremental_without_result_missing`), that
+  a table compiled at run time is carried as an unsupported node and a model whose
+  full-refresh query was not given is not read as an incremental node, both without
+  invented SQL (`Dataform.jit_unsupported`, `Dbt.incremental_without_refresh_missing`),
+  that a target whose closure contains a node lacking a required compile result ends with
+  exit code 3 (`missing_result_unusable`), that
   an unusable reading ends with exit code 3 (`malformed_unusable`), and that an accepted
   extraction has no cycle among its declared dependencies (`normalize_acyclic`). **Not
   established by Lean:**
@@ -250,7 +263,10 @@ External obligations (not established by Lean):
     (statements before or after its query, its hooks) is a declared feature without
     formal meaning of that node and makes the target unsupported
     (`Dataform.table_unknown_or_feature_unsupported`,
-    `Dbt.model_unknown_or_feature_unsupported`, `declared_unsupported_rejected`). A real
+    `Dbt.model_unknown_or_feature_unsupported`, `declared_unsupported_rejected`). The
+    `on-run-start` / `on-run-end` hooks of dbt are processing outside the closure, and
+    that they do not interfere is an outside confirmation (owner decision 2026-12-13,
+    eighth directive). A real
     dbt artifact with `on-run-start` / `on-run-end` hooks was examined (dbt-core 1.12.8 on
     Windows): the hooks are nodes of resource type `operation`, and their `compiled_path`
     is written with a `.` segment, which the comparison with the compiled files
@@ -292,7 +308,7 @@ External obligations (not established by Lean):
     refresh (flag). The query of the explicit full refresh is read from a third compile
     result (`--compiled-full-refresh`), which is required for every incremental model
     whose full refresh is allowed (`Dbt.nodeKind`,
-    `Dbt.incremental_without_refresh_unsupported`) and is a component of its own of the
+    `Dbt.incremental_without_refresh_missing`) and is a component of its own of the
     node (`Pipeline.Incremental.refresh`, `Pipeline.nodeSem`). **Checked:** that the third
     result records the flag and the other two do not (`args.full_refresh`,
     `Dbt.wrong_role_unusable`), that the results are different invocations and agree in
@@ -506,6 +522,111 @@ External obligations (not established by Lean):
 * Compiler artifact faithfulness, GoogleSQL resolver faithfulness, digest collision
   resistance, Lean kernel and toolchain correctness, Rust→Lean
   (Aeneas) translation fidelity: recorded in docs/formal-review.md §信頼境界.
+## Translation of compiled SQL (`Flowtract.Translate`, phase E2)
+
+`flowtract translate` converts the compiled SQL of a target and of its closure into the
+formal model. What it rests on and does not establish:
+
+* **The analyzer.** SQL is resolved by a WebAssembly module that the Flowtract project
+  builds itself from the published GoogleSQL source, with patches of its own and a bridge
+  of its own. It is not a product of the authors of GoogleSQL, and nobody but this
+  project stands behind the build: never say that Google provides or guarantees it. That
+  the module resolves a statement as BigQuery does — names, types, implicit coercions,
+  signatures, the folding of literals — is assumed; a finite number of comparisons was
+  made, which is not a proof. The module is identified by the SHA-256 of its bytes
+  (`Analyzer.pinned`); a different module ends every run with a failure (5).
+* **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
+  version and limits pinned in `Analyzer.pinnedRuntime`; the shell reports what it
+  applied, `Translate.step` compares the report). That the runtime executes the module
+  correctly and deterministically, that it applies the limits it reports, that every
+  call starts from a fresh instance, and that the shell hands over exactly the bytes of
+  each request and of each answer, is not checked from inside the specification. The
+  digests of the requests and answers `step` built and received are in the answer.
+* **The descriptor set.** The answers are decoded with the descriptor set produced by the
+  same build (identified by its pinned SHA-256). That it describes the messages the
+  module writes is a property of the build.
+* **The decoder and the reader.** `Proto.decode` (the wire format, driven by the
+  descriptor set) and `Resolved.read` (the allow-list over node kinds and fields) are
+  definitions of the specification that are exercised on answers of the pinned build and
+  on altered inputs; they are **tested, not proved**. What is proved about them is local
+  (`Resolved.builtins_registered`: the table of built-in functions names only functions
+  of the registry, each once). A field of an answer that no rule names ends the
+  translation as outside the supported range; that every field which can change the
+  meaning of a statement is among the fields the descriptor set declares is a property
+  of GoogleSQL.
+* **The meaning of the resolved statement.** `Resolved.convert_preserves` relates
+  `Resolved.QueryStmt.sem` with the meaning of the converted query. That
+  `Resolved.QueryStmt.sem` is the meaning GoogleSQL and BigQuery give to the resolved
+  tree (bags, NULL, three-valued logic, errors of the functions of the registry) is the
+  judgement of the people who wrote and review the specification, aided by comparisons
+  with the real warehouse made by the developers; it is not proved.
+* **Time zones.** The module carries its own time-zone data (version and digests in the
+  identity text). No function of the registry depends on a time zone today; the default
+  time zone of a request is fixed (`Analyzer.settings`). Whether the embedded data is
+  what BigQuery uses is not examined.
+* **Declared schemas of the input tables.** The schemas of the external input tables are
+  declarations in Lean (`Schema.Table`), read as literals from the user's project by the
+  model generator. That the real tables have these columns, in this order, with these
+  types and modes is an outside premise (`OutsidePremise.inputSchema`; listed with the
+  concrete schema in every answer of a translation). No real table is read. A
+  declaration converted from table metadata (`Schema.ofBigQueryTableJson`) is as good as
+  the metadata it was given. The mode `REQUIRED` is carried and is not used as a
+  hypothesis.
+* **Names of tables.** The analyzer resolves names without regard to letter case;
+  BigQuery distinguishes the case of table names. `Translate.step` compares the names as
+  written with the names of the nodes and declared sources exactly, so a name that
+  differs only in case is unusable input; the comparison relies on the table-name
+  extraction of the same module. Two declared tables whose names differ only in the case
+  of ASCII letters are refused (`Schema.wellFormed`): the catalog of the analyzer could
+  not hold both. Two nodes of a project, or a node and a declared table, whose names
+  differ only in case are not compared by that rule.
+* **Output schema of a translated node.** The table of a translated node is given to the
+  analysis of later nodes with the derived column names and types, every column
+  `NULLABLE`. That a table BigQuery creates from the query has these columns (names as
+  written, in this order, nullable) is assumed and was not measured.
+* **Only the query.** A translation covers the SELECT statement of each node. The
+  statements that create and update the table are the premise of the standard update
+  statements; the semantics of DML statements and their equivalence with the update of
+  the model (`Sql.Dml`, `Sql.DmlEquiv`) say nothing about which statements a framework
+  sends, and no incremental node is translated in this version.
+* **The whole closure.** For a closure of tables and views,
+  `Translate.translate_dag_sound` states that running the resolved statements in
+  dependency order means the same as the pipeline model of the converted queries, under
+  premises (distinct table names, every node converted against the declared sources and
+  the derived tables of the nodes before it, the model typed as a whole, a consistent
+  registry). **That an answer of `Translate.step` satisfies these premises is not a
+  theorem**: `step` computes the same conversions and the same typing, and nothing proves
+  that what it delivers is what the theorem speaks of. That the frameworks and BigQuery
+  run the statements of a closure in this way, each result replacing the table of its
+  node as a whole, is assumed. Incremental nodes are not covered.
+* **Views.** A view is modelled as a table that is replaced by the result of its query
+  when the node is run (`CREATE OR REPLACE TABLE … AS` in the statement model). That a
+  view is evaluated again at every read, and the statement `CREATE OR REPLACE VIEW`, are
+  not in the model.
+* **The hand-over.** The text of the input document of `flowtract-translate` is scanned
+  for objects with a repeated key before it is parsed, and its objects are checked for
+  members the protocol does not name; this is transport code of the executable, not a
+  definition of the specification, and not proved. The part that carries the artifacts
+  is checked as `flowtract-read` checks it. An answer of the analyzer is matched with its
+  request by the identifier the shell returns with it: the content of an answer names
+  neither the SQL text nor the catalog of its request, so that the shell pairs requests
+  and answers correctly is assumed (`Flowtract.Translate`, "What is checked about the
+  exchange").
+* **Identity of the declared schemas.** `Translate.step` computes the digest of the
+  declared schemas from the declarations it read (the bytes of the document
+  `Schema.toJson` writes) and refuses a hand-over that claims another. That the document
+  handed over is what the model generator read from the project is not checked.
+* **Resource limits of `translate`.** `Translate.proceed?` states the limits of the run
+  and the end of a run a limit stops; stopping the started programs and the analyzer at
+  the limit is done by the shell and is not proved. The memory of the analyzer module is
+  the fixed limit of the pinned runtime, not the requested one; the memory of the shell
+  itself is not bounded by the option.
+* **Rounds of the translation.** Every `need` of `Translate.step` states an upper bound
+  of the further rounds (`roundsLeft`); that the bound falls from one `need` to the next
+  is described, not proved, and the shell treats a violation as a failure of the tool.
+* **The Lean rendering.** That the Lean source of `Translation.render` elaborates to the
+  model it was rendered from is checked by building the rendering of the fixture, not
+  proved.
 -/
 
 namespace Flowtract

@@ -10,10 +10,14 @@ any violation).
    from `native_decide`, `Lean.trustCompiler` and any project axiom) and must not be
    `unsafe`, `opaque` or an axiom.
 2. **Required theorems.** Every name cited by a requirement of
-   `Flowtract.Traceability.requirements` is a theorem, and every requirement with status
-   `C` has at least one.
-3. **Report.** Requirement status, Rust proof obligations (all open until a Rust
-   implementation is translated and proved) — the unproven part of the product.
+   `Flowtract.Traceability.requirements` — under a condition or as a supporting theorem —
+   is a theorem.
+3. **Report.** Per requirement the facts: the number of its conditions, the number of
+   conditions with formal propositions attached, and the number of theorems listed. These
+   are counts, not a rating: no status of a requirement is computed, and a condition
+   without a proposition is never counted as formalized or proved. Then the Rust proof
+   obligations (all open until a Rust implementation is translated and proved) — the
+   unproven part of the product.
 -/
 
 open Lean Elab Command
@@ -40,17 +44,19 @@ open Lean Elab Command
   let reqs := Flowtract.Traceability.requirements
   let mut required := 0
   for e in reqs do
-    if e.all.isEmpty && e.status == .complete then
-      bad := bad.push s!"{e.id}: status {e.status.code} without a theorem"
     for t in e.all do
       required := required + 1
       match env.find? t with
       | some (.thmInfo _) => pure ()
       | _ => bad := bad.push s!"{e.id}: {t} is not a theorem"
-  IO.println "== requirements (status: C complete, P partial, D definitions only, U not formalized)"
-  for e in reqs do IO.println s!"{e.id}\t{e.status.code}\t{e.all.length} theorems"
-  let count := fun (s : String) => (reqs.filter (·.status.code == s)).length
-  IO.println s!"requirements: {reqs.length} (C {count "C"}, P {count "P"}, D {count "D"}, U {count "U"})"
+  IO.println "== requirements (facts: conditions, conditions with formal propositions attached, theorems listed; no rating)"
+  let withProp := fun (e : Flowtract.Traceability.Entry) =>
+    (e.guarantees.filter (!·.statements.isEmpty)).length
+  for e in reqs do
+    IO.println s!"{e.id}\t{e.guarantees.length} conditions\t{withProp e} with propositions\t{e.all.length} theorems"
+  let conds := (reqs.map (·.guarantees.length)).foldl (· + ·) 0
+  let formal := (reqs.map withProp).foldl (· + ·) 0
+  IO.println s!"requirements: {reqs.length}, conditions: {conds}, with formal propositions: {formal}, without: {conds - formal}"
   IO.println "== Rust proof obligations (open: no Rust implementation has been proved yet)"
   for o in Flowtract.Obligations.catalog do IO.println s!"{o.id}\t{o.rustItem}\t{o.leanRef}\topen"
   IO.println s!"declarations checked: {checked}, theorems: {theorems}, required theorem references: {required}, violations: {bad.size}"

@@ -1,0 +1,1429 @@
+[
+ {
+  "id": "D_01",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     2,
+     200
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     2,
+     250
+    ],
+    [
+     3,
+     300
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_02",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     2,
+     200
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "UPDATE/MERGE must match at most one source row for each target row"
+   }
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     2,
+     200
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_03",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2,
+     200
+    ],
+    [
+     null,
+     100
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2,
+     250
+    ],
+    [
+     null,
+     100
+    ],
+    [
+     null,
+     500
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_04",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     3,
+     300
+    ],
+    [
+     3,
+     300
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_05",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2,
+     200
+    ],
+    [
+     2,
+     210
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2,
+     250
+    ],
+    [
+     2,
+     250
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_06",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     null,
+     1
+    ],
+    [
+     null,
+     1
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_07",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_08",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     1,
+     100
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     1,
+     100
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_09",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2,
+     200
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2,
+     200
+    ],
+    [
+     3,
+     300
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_10",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     2,
+     200
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     2,
+     200
+    ],
+    [
+     2,
+     200
+    ],
+    [
+     2,
+     200
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_11",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     2,
+     200
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "INSERT"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     2,
+     200
+    ],
+    [
+     2,
+     200
+    ],
+    [
+     2,
+     200
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_12",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "INSERT"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     1
+    ],
+    [
+     null,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_13",
+  "before": null,
+  "statement": {
+   "outcome": "error",
+   "error": {
+    "reason": "notFound",
+    "message": "Not found: Table flowtract-fixture:dml.d_13_tgt was not found"
+   }
+  },
+  "after": null
+ },
+ {
+  "id": "D_14",
+  "before": null,
+  "statement": {
+   "outcome": "error",
+   "error": {
+    "reason": "notFound",
+    "message": "Not found: Table flowtract-fixture:dml.d_14_tgt was not found"
+   }
+  },
+  "after": null
+ },
+ {
+  "id": "D_15",
+  "before": null,
+  "statement": {
+   "outcome": "error",
+   "error": {
+    "reason": "notFound",
+    "message": "Not found: Table flowtract-fixture:dml.d_15_tgt was not found"
+   }
+  },
+  "after": null
+ },
+ {
+  "id": "D_16",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "CREATE_TABLE_AS_SELECT"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     5,
+     5
+    ],
+    [
+     5,
+     5
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_17",
+  "before": null,
+  "statement": {
+   "outcome": "done",
+   "statement_type": "CREATE_TABLE_AS_SELECT"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     5,
+     5
+    ],
+    [
+     null,
+     5
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_18",
+  "before": {
+   "schema": [
+    {
+     "name": "k1",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "k2",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     2,
+     20
+    ],
+    [
+     1,
+     null,
+     10
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k1",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "k2",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     2,
+     21
+    ],
+    [
+     1,
+     null,
+     10
+    ],
+    [
+     1,
+     null,
+     11
+    ],
+    [
+     2,
+     2,
+     22
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_19",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     2
+    ],
+    [
+     null,
+     3
+    ],
+    [
+     true,
+     1
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     2
+    ],
+    [
+     null,
+     30
+    ],
+    [
+     null,
+     3
+    ],
+    [
+     true,
+     10
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_20",
+  "before": {
+   "schema": [
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     100,
+     1
+    ],
+    [
+     200,
+     2
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     100,
+     1
+    ],
+    [
+     250,
+     2
+    ],
+    [
+     300,
+     3
+    ]
+   ]
+  }
+ },
+ {
+  "id": "D_21",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     2,
+     200
+    ],
+    [
+     2,
+     201
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     150
+    ],
+    [
+     2,
+     250
+    ],
+    [
+     2,
+     250
+    ]
+   ]
+  }
+ },
+ {
+  "id": "P_01",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "INSERT"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     3,
+     300
+    ]
+   ]
+  }
+ },
+ {
+  "id": "P_02",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     2,
+     200
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "MERGE"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     2,
+     250
+    ],
+    [
+     3,
+     300
+    ]
+   ]
+  }
+ },
+ {
+  "id": "P_03",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "INSERT"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ],
+    [
+     3,
+     300
+    ]
+   ]
+  }
+ },
+ {
+  "id": "P_04",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Unrecognized name: v"
+   }
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ]
+   ]
+  }
+ },
+ {
+  "id": "P_05",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "REQUIRED"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Required field k cannot be null"
+   }
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "REQUIRED"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ]
+   ]
+  }
+ },
+ {
+  "id": "P_06",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "REQUIRED"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Required field k cannot be null"
+   }
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "REQUIRED"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100
+    ]
+   ]
+  }
+ },
+ {
+  "id": "P_07",
+  "before": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "extra",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100,
+     9
+    ]
+   ]
+  },
+  "statement": {
+   "outcome": "done",
+   "statement_type": "INSERT"
+  },
+  "after": {
+   "schema": [
+    {
+     "name": "k",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "v",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "extra",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     100,
+     9
+    ],
+    [
+     3,
+     300,
+     null
+    ]
+   ]
+  }
+ }
+]

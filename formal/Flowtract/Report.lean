@@ -1,4 +1,5 @@
 import Flowtract.ReviewModel
+import Flowtract.Schema
 
 /-!
 # Flowtract.Report — the report of a requirement verification
@@ -3028,6 +3029,12 @@ inductive OutsidePremise where
   /-- 意味: 増分更新のノードの既にあるテーブルが、期待するスキーマ（どのテーブルか、種別、列の
   並び）に合っていること。実際のテーブルのスキーマは、Flowtract は読まない。 -/
   | existingSchema (expected : ExpectedTable)
+  /-- 意味: 依存閉包が読む外部入力テーブルが、Lean で宣言されたスキーマ（どのテーブルか、列の名前・
+  型・モード、列の並び）のとおりであること。実際のテーブルのスキーマは、Flowtract は読まない。
+  変換（`Flowtract.Translate`）は、このスキーマを解析器に渡し、形式モデルの入力のテーブルの型を
+  ここから作る。検証の依頼（`Request`）は宣言されたスキーマをまだ持たないので、`mkReport` はこの
+  事項をまだ挙げない（変換の答えが、同じ内容を自分の `outsidePremises` に挙げる）。 -/
+  | inputSchema (expected : Schema.Table)
   deriving DecidableEq, Repr
 
 /-- The expected tables of the closure of an implementation version: one for every

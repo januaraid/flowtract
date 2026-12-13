@@ -29,6 +29,9 @@ pub struct Manifest {
     pub targets: Option<String>,
     /// A Lean constant whose value lists the purposes and goals, if there are any.
     pub goals: Option<String>,
+    /// A Lean constant whose value declares the schemas of the external input tables, if the project has
+    /// one (`flowtract translate` needs it; the catalog does not use it).
+    pub schemas: Option<String>,
     /// The identifier of the project in a site of several projects (`[a-z0-9-]+`); the
     /// first root module in lower case if absent.
     pub id: Option<String>,
@@ -101,7 +104,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
     }
     let mut section = Section::None;
     let (mut roots, mut lib, mut src) = (None, None, None);
-    let (mut title, mut about, mut targets, mut goals, mut id) = (None, None, None, None, None);
+    let (mut title, mut about, mut targets, mut goals, mut id, mut schemas) = (None, None, None, None, None, None);
     let mut indexes: Vec<(Option<String>, Option<String>, Option<String>)> = Vec::new();
     for (n, raw) in text.lines().enumerate() {
         let line = n + 1;
@@ -164,6 +167,11 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                         return dup(line);
                     }
                 }
+                (Section::Catalog, "schemas", Value::Str(s)) => {
+                    if schemas.replace(s).is_some() {
+                        return dup(line);
+                    }
+                }
                 (Section::Index, "constant", Value::Str(s)) => {
                     if indexes.last_mut().unwrap().0.replace(s).is_some() {
                         return dup(line);
@@ -208,6 +216,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         about,
         targets,
         goals,
+        schemas,
         id,
     })
 }
@@ -221,6 +230,10 @@ mod tests {
         let m = parse("[catalog]\nroots = [\"A\", \"B\"]\nlib = \"l\" # c\nsrc = \".\"\n[[catalog.index]]\nconstant = \"A.x\"\ngroup = \"g\"\n").unwrap();
         assert_eq!(m.roots, ["A", "B"]);
         assert_eq!(m.indexes[0].constant, "A.x");
+        assert_eq!(m.schemas, None);
+        let m = parse("[catalog]\nroots = [\"A\"]\nlib = \"l\"\nsrc = \".\"\nschemas = \"A.schemas\"\n").unwrap();
+        assert_eq!(m.schemas.as_deref(), Some("A.schemas"));
+        assert!(parse("[catalog]\nroots = [\"A\"]\nlib = \"l\"\nsrc = \".\"\nschemas = \"A.s\"\nschemas = \"A.t\"\n").is_err());
         assert!(parse("[catalog]\nroots = [\"A\"]\nlib = \"l\"\nsrc = \".\"\nextra = \"x\"\n").is_err());
         assert!(parse("[catalog]\nlib = \"l\"\nsrc = \".\"\n").is_err());
     }

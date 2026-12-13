@@ -293,7 +293,8 @@ def check_targets(r, real):
         well_formed_extras(fw, doc)
     # dbt without the incremental set: targets without and with an incremental model in the closure
     alone = ["--framework", "dbt", *AXES, "--compiled", real / "dbt" / "creation"]
-    for name, expected in [("mart.customer_revenue", 0), ("mart.orders_current", 4)]:
+    # a required compile result that was not given is missing input (3), not an unsupported feature (4)
+    for name, expected in [("mart.customer_revenue", 0), ("mart.orders_current", 3)]:
         code, _ = r.answer(*alone, "--target", P + name)
         check(code == expected, f"dbt, creation set alone: target {name} gives exit code {expected} (got {code})")
 

@@ -1,0 +1,148 @@
+# Cases of `flowtract translate`
+
+Written by `python testdata/shop/tools/make_translate_cases.py --list`. Do not edit by hand; change the
+script and run it again. `scripts/check_translate.py` runs every case and compares the exit code with
+this list.
+
+Classes that no case here reaches, because no input from outside produces them: a typing failure of the
+translated closure and an empty output list (both a failure of the tool, 5, by the specification).
+
+*Outcome* is the outcome and exit code of `flowtract translate --framework ... --dialect googlesql
+--engine bigquery --project ... --target ...` for the case. It is what the translator of the formal
+specification answered when the list was last updated, not a decision made here. Exit code 0 means
+that the compiled SQL was converted into the formal model; **it is never a verification result**.
+A failure of the tool (5) is never a statement about the SQL.
+
+## Real artifacts
+
+Every node of the real artifacts (`artifacts/real/dataform/compile.json`; `artifacts/real/dbt/creation`,
+`incremental` and `full-refresh`) as the target, and one name that no node has, with the fixture project
+of the framework (`dataform/flowtract`, `dbt/flowtract`) as `--project`.
+
+| Case | Target | Outcome |
+| --- | --- | --- |
+| `real/dataform` | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `real/dataform` | `flowtract-fixture.mart.orders_current` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.staging.order_events_log` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.staging.stg_customers` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.daily_revenue_mv` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.disabled_table` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.events_incremental_ops` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.events_insert_overwrite` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.events_merge_predicates` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.events_partitioned` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.events_protected` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.jit_event_summary` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.js_defined_table` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.orders_with_ops` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.op_customer_snapshot` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.staging.op_purge_old_events` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.assertions.mart_orders_with_ops_assertions_uniqueKey_0` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.assertions.mart_orders_with_ops_assertions_rowConditions` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.order_ids_seen` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.shipped_events` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.daily_revenue_ambiguous` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.customer_revenue` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.daily_revenue` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.mart.event_type_counts` | unsupported (4) |
+| `real/dataform` | `flowtract-fixture.assertions.assert_revenue_not_negative` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `real/dbt` | `flowtract-fixture.mart.events_since_cutoff` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.orders_current` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.staging.order_events_log` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.staging.stg_customers` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
+| `real/dbt` | `model.shop.eph_recent_orders` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.events_always_rebuilt` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.events_insert_overwrite` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.events_microbatch` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.events_partitioned` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.events_protected` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.events_protected_flag_branch` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.orders_expression_key` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.orders_flag_table` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.orders_merge_columns` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.orders_string_key` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.orders_via_ephemeral` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.orders_with_hooks` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.orders_snapshot` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.raw.country_names` | unsupported (4) |
+| `real/dbt` | `operation.shop.shop-on-run-start-0` | unsupported (4) |
+| `real/dbt` | `operation.shop.shop-on-run-end-0` | unsupported (4) |
+| `real/dbt` | `test.shop.unique_orders_merge_columns_order_id.2155999efe` | unsupported (4) |
+| `real/dbt` | `test.shop.not_null_orders_merge_columns_order_id.649fc20f3e` | unsupported (4) |
+| `real/dbt` | `unit_test.shop.order_events_log.order_events_log_incremental_branch` | unsupported (4) |
+| `real/dbt` | `unit_test.shop.order_events_log.order_events_log_creation_branch` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.py_order_counts` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.order_ids_seen` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.shipped_events` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.customer_revenue` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.daily_revenue` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.event_type_counts` | unsupported (4) |
+| `real/dbt` | `test.shop.assert_revenue_not_negative` | unsupported (4) |
+| `real/dbt` | `flowtract-fixture.mart.no_such_table` | unusable input (3) |
+| `real/dataform` | `flowtract-fixture.mart.no_such_table` | unusable input (3) |
+
+## Dataform compile results with replaced SQL
+
+Derived from `artifacts/real/dataform/compile.json` by replacing the compiled SQL (`query`) of the tables
+named; everything else, the declared dependencies included, is unchanged. **None of these files is the
+output of Dataform.** Read with the fixture project `dataform/flowtract`.
+
+| Case | What was changed | Target | Outcome |
+| --- | --- | --- | --- |
+| `dataform/columns-reordered.json` | mart.valid_orders outputs an expression and columns in another order. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/safe-call.json` | mart.valid_orders calls a function in its SAFE form. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/two-nodes.json` | staging.stg_orders and mart.daily_revenue are queries inside the fragment: a closure of two nodes. | `flowtract-fixture.mart.daily_revenue` | delivered (0) |
+| `dataform/syntax-error.json` | The SQL of mart.valid_orders ends after WHERE. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/unknown-column.json` | mart.valid_orders selects a column the declared schema does not have. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/timestamp-read.json` | mart.valid_orders reads the TIMESTAMP column ordered_at in its filter. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/select-star.json` | mart.valid_orders outputs every column, the TIMESTAMP columns included. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/three-way-and.json` | The filter of mart.valid_orders is a conjunction of three conditions. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/unnamed-column.json` | mart.valid_orders outputs an expression without a name. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/duplicate-column.json` | mart.valid_orders outputs two columns whose names differ in letter case only. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/order-and-limit.json` | mart.valid_orders has ORDER BY and LIMIT. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/typed-literals.json` | mart.valid_orders outputs literals, one of them a typed NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/undeclared-dependency.json` | mart.valid_orders reads raw.customers, which is not among its declared dependencies. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+| `dataform/unknown-table.json` | mart.valid_orders reads a table that is neither a node nor a declared source. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+| `dataform/table-name-case.json` | mart.valid_orders names raw.orders in another letter case. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+| `dataform/reads-itself.json` | mart.valid_orders reads its own table. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+| `dataform/deep-expression.json` | mart.valid_orders outputs a sum of 30000 terms: the analyzer module exhausts its stack (a trap), under the fixed limits of the run. | `flowtract-fixture.mart.valid_orders` | failure of the tool (5) |
+
+## Projects with other schema declarations
+
+The real Dataform artifact, read with a generated Lean project whose `flowtract.toml` names another
+schema constant. Fictional declarations written by the script.
+
+| Case | What the project declares | Target | Outcome |
+| --- | --- | --- | --- |
+| `project/declared-as-the-fixture/` | The declaration of raw.orders of the fixture, alone (the control of the cases below). | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `project/no-declaration-of-the-source/` | No schema is declared for raw.orders, which mart.valid_orders reads. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+| `project/unknown-type-in-the-source/` | raw.orders is declared with one more column, of a type the analyzer does not know (`.other "FUTURETYPE"`). | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `project/column-missing-in-the-declaration/` | raw.orders is declared without the column amount_cents, which mart.valid_orders reads. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `project/declaration-not-a-literal/` | The schema constant is computed by a function and is not a literal. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+| `project/no-such-constant/` | `flowtract.toml` names a schema constant the project does not define. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+| `project/table-names-equal-up-to-case/` | Two tables are declared whose names differ in letter case only (raw.orders, raw.Orders). | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+| `project/blank-table-name-part/` | A declared table has a name with a blank part (`flowtract-fixture. .customers`). | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+| `project/declaration-nested-too-deep/` | raw.orders is declared with one more column, a STRUCT nested 33 times. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `project/no-schemas-key/` | `flowtract.toml` has no `schemas` key: the project declares no schemas. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
+
+## Projects with other schema declarations and replaced SQL
+
+A generated Lean project as above, together with a Dataform compile result derived from the real one by
+replacing the compiled SQL of mart.valid_orders (`compile.json` in the directory of the case).
+
+| Case | What the project declares and what the SQL is | Target | Outcome |
+| --- | --- | --- | --- |
+| `combined/unused-columns-of-unsupported-types/` | raw.orders is declared with the columns order_id INT64, is_valid BOOL, created_at TIMESTAMP, payload JSON and location GEOGRAPHY; mart.valid_orders selects the INT64 column under a filter on the BOOL column (`SELECT order_id FROM ... WHERE is_valid = TRUE`). The three other columns are not used and are listed as left out of the model. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+
+## Other analyzer bundles
+
+The real Dataform artifact and the fixture project, with an analyzer bundle named at run time
+(`flowtract-dev translate --analyzer-bundle`; the product has no such option). **The module of such a
+case is not a build of the analyzer.**
+
+| Case | What differs | Target | Outcome |
+| --- | --- | --- | --- |
+| `bundle/other-module/` | The analyzer module has one more custom section (`ft`, empty) at its end: the same code, another SHA-256. | `flowtract-fixture.mart.valid_orders` | failure of the tool (5) |

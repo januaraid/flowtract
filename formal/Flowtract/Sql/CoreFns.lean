@@ -26,7 +26,24 @@ handling, argument errors, totality and determinism never have to be proved agai
 | `$and`, `$or` | BOOL, BOOL → BOOL | three-valued connective; **form** | never | yes |
 
 `$and` / `$or` are forms: the evaluation order of the operands is not fixed and
-evaluation can be skipped (`Conn.Out`). So `FALSE AND <error>` may give FALSE or the error.
+evaluation can be skipped (`Conn.Out`). So `FALSE AND <error>` may give FALSE or the error,
+and `NULL AND <error>` may give NULL or the error.
+
+**The freedom next to NULL was widened from a finite observation.** Before, only the
+deciding value (FALSE for AND, TRUE for OR) could keep the error of the other operand from
+surfacing, so `NULL AND <error>` had the error as its only permitted result. Real BigQuery
+was observed to succeed on `SELECT id FROM t WHERE keep AND ABS(x) = 1` (and on
+`keep AND x + y < 0`) where `keep` is NULL on the rows on which the other operand fails:
+the rows are dropped and the query succeeds. A model that permits only the failure there
+would say "cannot succeed" of a run that succeeds, and a statement about successful runs
+would hold of it vacuously. So `Conn.Out` now also permits NULL when one operand fails and
+the other is NULL. This is a superset of the earlier rule: nothing that was permitted is
+forbidden now. With the operands in the other order, in a select list and under NOT,
+BigQuery was observed to fail, which the rule permits as well (the error may surface). The
+same freedom for OR is the implementer's judgement — only AND was observed; an optimizer
+that does this for AND can plausibly do it for OR. BigQuery does not specify the
+evaluation order of the operands; the rule rests on a finite number of observations
+(`TrustBoundary`), is not a proof about BigQuery, and may still be too narrow elsewhere.
 Operators have no `SAFE.` variant. `core_consistent` proves the consistency of every entry.
 -/
 
@@ -276,11 +293,24 @@ def Conn.strict (c : Conn) (x y : Value) : Res := do
 
 /-- Permitted results of `a AND b` / `a OR b`, given a result of each operand: an error
 of an operand may surface; a deciding operand may decide alone (whatever the other operand
-does); or both values are combined. -/
+does); next to a NULL operand the error of the other operand may be left out, the result
+being NULL; or both values are combined.
+
+意味: `a AND b`／`a OR b` に許される結果。オペランドのエラーはそのまま表に出てよい。結果を単独で
+決める値（AND では FALSE、OR では TRUE）のオペランドがあれば、もう一方が何であっても、その値に
+なってよい。一方が NULL で他方がエラーのときは、エラーにならずに NULL になってもよい（実際の
+BigQuery で AND について観測した挙動に合わせて広げた自由。OR については実装者の判断）。どちらも
+値なら、3 値論理で組み合わせた値だけ。
+
+例: `keep AND ABS(x) = 1` で、`keep` が NULL、`ABS(x)` がエラーの行では、結果は NULL でもエラーでも
+よい（WHERE では、NULL ならその行を落として成功する）。`FALSE AND <エラー>` は FALSE でもエラーでも
+よい。`TRUE AND <エラー>` はエラーだけ。 -/
 def Conn.Out (c : Conn) (ra rb res : Res) : Prop :=
   (∃ e, (ra = .error e ∨ rb = .error e) ∧ res = .error e) ∨
   ((ra = .ok (Value.bool c.absorbing) ∨ rb = .ok (Value.bool c.absorbing)) ∧
     res = .ok (Value.bool c.absorbing)) ∨
+  ((∃ e, (ra = .error e ∧ rb = .ok none) ∨ (ra = .ok none ∧ rb = .error e)) ∧
+    res = .ok none) ∨
   (∃ x y, ra = .ok x ∧ rb = .ok y ∧ res = c.strict x y)
 
 theorem Conn.strict_typed {c : Conn} {x y v : Value} (h : c.strict x y = .ok v) :
@@ -335,10 +365,13 @@ theorem connSig'_consistent (c : Conn) : (connSig' c).ScalarConsistent where
     intro o cx rs v hc ha hr
     cases (beq_iff_eq.1 hc : o = connSig)
     obtain ⟨ra, rb, rfl, -, -⟩ := resTyped2 ha
-    rcases (show c.Out ra rb (.ok v) from hr) with ⟨e, _, he⟩ | ⟨_, hv⟩ | ⟨x, y, _, _, hv⟩
+    rcases (show c.Out ra rb (.ok v) from hr) with
+      ⟨e, _, he⟩ | ⟨_, hv⟩ | ⟨_, hv⟩ | ⟨x, y, _, _, hv⟩
     · cases he
     · cases hv
       intro d hd; cases hd; trivial
+    · cases hv
+      intro d hd; cases hd
     · exact Conn.strict_typed hv.symm
   total := by
     intro o cx rs hc ha
@@ -349,7 +382,7 @@ theorem connSig'_consistent (c : Conn) : (connSig' c).ScalarConsistent where
     | ok x =>
       cases rb with
       | error e => exact ⟨.error e, Or.inl ⟨e, Or.inr rfl, rfl⟩⟩
-      | ok y => exact ⟨c.strict x y, Or.inr (Or.inr ⟨x, y, rfl, rfl, rfl⟩)⟩
+      | ok y => exact ⟨c.strict x y, Or.inr (Or.inr (Or.inr ⟨x, y, rfl, rfl, rfl⟩))⟩
   strict := fun h => nomatch h
   errors_sound := by
     intro o cx vs e hc ha hr
@@ -357,9 +390,10 @@ theorem connSig'_consistent (c : Conn) : (connSig' c).ScalarConsistent where
     obtain ⟨x, y, rfl, hx, hy⟩ := argsTyped2 ha
     obtain ⟨p, q, _, _, hs⟩ := c.strict_ok hx hy
     rcases (show c.Out (.ok x) (.ok y) (.error e) from hr) with
-      ⟨e', he | he, _⟩ | ⟨_, hv⟩ | ⟨x', y', hx', hy', hv⟩
+      ⟨e', he | he, _⟩ | ⟨_, hv⟩ | ⟨_, hv⟩ | ⟨x', y', hx', hy', hv⟩
     · cases he
     · cases he
+    · cases hv
     · cases hv
     · cases hx'; cases hy'
       rw [hs] at hv
@@ -373,7 +407,8 @@ theorem connSig'_consistent (c : Conn) : (connSig' c).ScalarConsistent where
     obtain ⟨p, q, hp, hq, hs⟩ := c.strict_ok hx hy
     show c.Out (.ok x) (.ok y) res ↔ res = c.strict x y
     constructor
-    · rintro (⟨e, he | he, _⟩ | ⟨habs, hres⟩ | ⟨x', y', hx', hy', hres⟩)
+    · rintro (⟨e, he | he, _⟩ | ⟨habs, hres⟩ | ⟨⟨e, ⟨he, _⟩ | ⟨_, he⟩⟩, _⟩ |
+        ⟨x', y', hx', hy', hres⟩)
       · cases he
       · cases he
       · rw [hres]
@@ -381,10 +416,12 @@ theorem connSig'_consistent (c : Conn) : (connSig' c).ScalarConsistent where
         rcases habs with h | h
         · exact Or.inl (Except.ok.inj h)
         · exact Or.inr (Except.ok.inj h)
+      · cases he
+      · cases he
       · cases hx'; cases hy'
         exact hres
     · rintro rfl
-      exact Or.inr (Or.inr ⟨x, y, rfl, rfl, rfl⟩)
+      exact Or.inr (Or.inr (Or.inr ⟨x, y, rfl, rfl, rfl⟩))
 
 /-! ## Core entries -/
 

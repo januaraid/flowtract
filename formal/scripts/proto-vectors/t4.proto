@@ -1,0 +1,20 @@
+syntax = "proto2";
+package t4;
+
+enum C { R = 0; G = 1; B = -1; }
+
+message M {
+  repeated C cs = 1 [packed = true];
+  repeated fixed32 p32 = 2 [packed = true];
+  repeated double pd = 3 [packed = true];
+  message N {
+    required int32 id = 1;
+    optional N nx = 2;
+  }
+  optional N n = 4;
+  extensions 100 to 199;
+}
+
+extend M {
+  optional string note = 100;
+}

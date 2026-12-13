@@ -75,6 +75,39 @@
             "incrementalStrategy": "INCREMENTAL_STRATEGY_UNSPECIFIED"
         },
         {
+            "type": "view",
+            "target": {
+                "schema": "mart",
+                "name": "daily_revenue_ambiguous",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT\n  order_date,\n  SUM(amount_cents) AS revenue_cents\nFROM `flowtract-fixture.mart.valid_orders` AS o\nINNER JOIN `flowtract-fixture.staging.stg_orders` AS s USING (order_id)\nGROUP BY order_date\n",
+            "disabled": false,
+            "fileName": "definitions/invalid/daily_revenue_ambiguous.sqlx",
+            "actionDescriptor": {
+                "description": "Invalid SQL, kept as a negative case: the column amount_cents is in both joined tables, so the reference is ambiguous and BigQuery rejects the query. Dataform compiles it all the same."
+            },
+            "dependencyTargets": [
+                {
+                    "schema": "mart",
+                    "name": "valid_orders",
+                    "database": "flowtract-fixture"
+                },
+                {
+                    "schema": "staging",
+                    "name": "stg_orders",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "daily_revenue_ambiguous",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "VIEW"
+        },
+        {
             "type": "table",
             "target": {
                 "schema": "mart",
@@ -321,7 +354,7 @@
                 "name": "daily_revenue_mv",
                 "database": "flowtract-fixture"
             },
-            "query": "\n\nSELECT\n  order_date,\n  SUM(amount_cents) AS revenue_cents\nFROM `flowtract-fixture.mart.valid_orders` AS o\nINNER JOIN `flowtract-fixture.staging.stg_orders` AS s USING (order_id)\nGROUP BY order_date\n",
+            "query": "\n\nSELECT\n  order_date,\n  SUM(o.amount_cents) AS revenue_cents\nFROM `flowtract-fixture.mart.valid_orders` AS o\nINNER JOIN `flowtract-fixture.staging.stg_orders` AS s USING (order_id)\nGROUP BY order_date\n",
             "disabled": false,
             "fileName": "definitions/unsupported/daily_revenue_mv.sqlx",
             "actionDescriptor": {
@@ -864,6 +897,11 @@
         {
             "schema": "mart",
             "name": "shipped_events",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "daily_revenue_ambiguous",
             "database": "flowtract-fixture"
         },
         {

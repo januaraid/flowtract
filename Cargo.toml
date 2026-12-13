@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/flowtract-core", "crates/flowtract-cli"]
+members = ["crates/flowtract-core", "crates/flowtract-analyzer", "crates/flowtract-cli"]
 
 [workspace.package]
 version = "0.1.0"

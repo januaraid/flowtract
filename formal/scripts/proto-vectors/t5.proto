@@ -1,0 +1,13 @@
+syntax = "proto3";
+package t5;
+
+enum E { Z = 0; O = 1; }
+
+message P {
+  int32 x = 1;
+  repeated int32 xs = 2;
+  optional int32 ox = 3;
+  repeated string ns = 4;
+  E e = 5;
+  repeated E es = 6;
+}

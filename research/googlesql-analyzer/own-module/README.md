@@ -10,6 +10,23 @@ development environment only. The module was *run* on Windows x86_64 natively (N
 were measured with the module before the Abseil patch; the limit requests were run again with the final one
 (`results/limits.log`: same answers and the same stack threshold).
 
+**Later than this record.** The text below describes the state when the investigation was written. Since then
+(none of it reviewed or approved either; all of it finite evidence):
+
+* The workflow `/.github/workflows/analyzer.yml` ran on commit `9c904f4`: the module built on a GitHub-hosted
+  Linux runner was byte-identical to the local build, and the self-test passed under wasmtime 51.0.1 on runners
+  for Linux x86_64, Windows x86_64, macOS arm64 and macOS x86_64 with the same hashes of every answer. The
+  statements "not run anywhere else" above, "had never run" under "Reproducibility" and the first two items of
+  "Not done" describe the earlier state.
+* The lock file that run wrote is `/analyzer/MODULE.bazel.lock`; the section "Lock file" describes the state
+  before it.
+* BigQuery was consulted afterwards, also for the host-dependent zone names:
+  `/research/googlesql-analyzer/bigquery-e2/README.md`.
+* The limits adopted in the product differ from the proposal under "Run-time limits": memory 1 GiB and fuel
+  100 G units per call (`formal/Flowtract/Analyzer/Pinned.lean`, `crates/flowtract-analyzer`).
+* The module is embedded in the command line and used by `flowtract translate`. The licence notices are still
+  a draft.
+
 Object: GoogleSQL tag 2026.12.2 (commit 2222014a4f44d99f2e2029f7fc315329ba451efd), module SHA-256
 `f996b0c5124a0b0ea65a7e849761da5844db02d2deb2eb72b1c9cde0667f003e`, descriptor set SHA-256
 `80ced3f9ea0c45175f785d9e356fa305e4c65d8264d5229e3c6b5c312b53b724` (`/analyzer/bundle.sha256`).

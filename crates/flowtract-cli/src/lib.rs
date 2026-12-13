@@ -29,7 +29,10 @@ use std::process::Command;
 use flowtract_core::{catalog, manifest, site, value};
 
 pub mod read;
+mod bounded;
+pub mod translate;
 pub use read::{read, read_input, READ_BOUNDARY};
+pub use translate::{translate, Tools, TRANSLATE_BOUNDARY};
 
 /// Outcome of an operation; `exit_code` as in `Flowtract.Cli.exitCode`.
 ///
@@ -66,6 +69,9 @@ pub enum Outcome {
     Input(String),
     Failed(String),
     Answered { code: i32, text: String },
+    /// The outcome of `translate`: the Lean translator decided the exit code and both texts, which are
+    /// printed as they are (nothing added, no line end).
+    Final { code: i32, stdout: Option<String>, stderr: String },
 }
 
 pub fn exit_code(o: &Outcome) -> i32 {
@@ -74,7 +80,7 @@ pub fn exit_code(o: &Outcome) -> i32 {
         Outcome::Usage(_) => 2,
         Outcome::Input(_) => 3,
         Outcome::Failed(_) => 5,
-        Outcome::Answered { code, .. } => *code,
+        Outcome::Answered { code, .. } | Outcome::Final { code, .. } => *code,
     }
 }
 
@@ -162,14 +168,14 @@ fn failed<T>(r: std::io::Result<T>, what: &str, p: &Path) -> Result<T, Outcome> 
     r.map_err(|e| Outcome::Failed(format!("{} {}: {}", what, p.display(), e)))
 }
 
-struct Project {
-    dir: PathBuf,
-    manifest: manifest::Manifest,
-    lib: PathBuf,
-    src: PathBuf,
+pub(crate) struct Project {
+    pub(crate) dir: PathBuf,
+    pub(crate) manifest: manifest::Manifest,
+    pub(crate) lib: PathBuf,
+    pub(crate) src: PathBuf,
 }
 
-fn project(dir: &Path) -> Result<Project, Outcome> {
+pub(crate) fn project(dir: &Path) -> Result<Project, Outcome> {
     let dir = input(dir.canonicalize(), "requirements directory", dir)?;
     let file = dir.join("flowtract.toml");
     let text = input(fs::read_to_string(&file), "manifest", &file)?;
@@ -188,7 +194,7 @@ fn project(dir: &Path) -> Result<Project, Outcome> {
 }
 
 /// A path as the user writes it (without the long-path prefix of Windows).
-fn shown(p: &Path) -> String {
+pub(crate) fn shown(p: &Path) -> String {
     let s = p.display().to_string();
     s.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(s)
 }
@@ -559,6 +565,11 @@ pub fn finish(o: Outcome) -> i32 {
     match o {
         Outcome::Delivered(json) => println!("{}", json),
         Outcome::Answered { text, .. } => println!("{}", text),
+        Outcome::Final { stdout, stderr, .. } => {
+            // verbatim; a text that cannot be written (a closed pipe) is not reported a second time
+            let _ = std::io::stdout().write_all(stdout.unwrap_or_default().as_bytes());
+            let _ = std::io::stderr().write_all(stderr.as_bytes());
+        }
         Outcome::Usage(m) => eprintln!("{{\"outcome\":\"usage\",\"message\":{}}}", json_str(&m)),
         Outcome::Input(m) => eprintln!("{{\"outcome\":\"input\",\"message\":{}}}", json_str(&m)),
         Outcome::Failed(m) => eprintln!("{{\"outcome\":\"failed\",\"message\":{}}}", json_str(&m)),

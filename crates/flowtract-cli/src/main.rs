@@ -8,9 +8,13 @@
 //! only and runs nothing. `read` reads the artifact files named and starts the reader
 //! (`flowtract-read`, expected beside this executable), which runs the definitions of the
 //! formal specification: the options of `read`, the content of the artifacts, the outcome
-//! and the exit code are decided there, not here (`flowtract_cli::read`).
+//! and the exit code are decided there, not here (`flowtract_cli::read`). `translate` reads the same
+//! artifacts, asks the model generator for the schemas the project declares, runs the analyzer module built
+//! into this executable (WebAssembly without imports; a build without one says so and ends with 5) and starts
+//! the translator (`flowtract-translate`, expected beside this executable), which decides the outcome
+//! (`flowtract_cli::translate`).
 
-use flowtract_cli::{docs, docs_site, finish, parse_docs, parse_site, read, Labels, Outcome, READ_BOUNDARY, TRUST_BOUNDARY};
+use flowtract_cli::{docs, docs_site, finish, parse_docs, parse_site, read, translate, Labels, Outcome, Tools, READ_BOUNDARY, TRANSLATE_BOUNDARY, TRUST_BOUNDARY};
 
 /// An executable of Flowtract beside this one.
 fn beside(name: &str) -> std::path::PathBuf {
@@ -30,14 +34,18 @@ fn main() {
             Err(o) => o,
         },
         Some("read") => read(&args[1..], &beside("flowtract-read")),
+        Some("translate") => translate(
+            &args[1..],
+            &Tools { translator: beside("flowtract-translate"), generator: beside("flowtract-model"), analyzer_bundle: None, print_last_input: false },
+        ),
         Some("docs-site") => match parse_site(&args[1..]) {
             Ok(a) => docs_site(&a),
             Err(o) => o,
         },
-        Some(op) => Outcome::Usage(format!("operation {} is not available in this version; available: docs, docs-site, read", op)),
+        Some(op) => Outcome::Usage(format!("operation {} is not available in this version; available: docs, docs-site, read, translate", op)),
         None => Outcome::Usage(format!(
-            "usage: flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes] | flowtract docs-site --catalogs <dir> --out <dir> [--overwrite yes] | flowtract read --framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] [--target <name>] [--format <human|json>]. docs: {} docs-site reads generated catalog data only and runs no Lean code. {} Exit codes: 0 delivered, 2 wrong use, 3 input not usable (also an option this version does not have: the resource limits), 4 unsupported (read only: a feature, version or combination that is not supported), 5 a failure of the processing itself (the model generator or the reader could not be started, reported a failure of its own processing, ended abnormally or gave an answer that cannot be used; writing the output failed).",
-            TRUST_BOUNDARY, READ_BOUNDARY
+            "usage: flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes] | flowtract docs-site --catalogs <dir> --out <dir> [--overwrite yes] | flowtract read --framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] [--target <name>] [--format <human|json>] | flowtract translate --framework <dataform|dbt> --dialect googlesql --engine bigquery --project <dir> --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] --target <name> [--format <json|lean>] [--out <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>]. docs: {} docs-site reads generated catalog data only and runs no Lean code. {} {} Exit codes: 0 delivered, 2 wrong use, 3 input not usable (also an option this version does not have: the resource limits), 4 unsupported (read and translate: a feature, version or combination that is not supported), 5 a failure of the processing itself (the model generator, the reader or the translator could not be started, reported a failure of its own processing, ended abnormally or gave an answer that cannot be used; writing the output failed; for translate also: this build contains no analyzer bundle, or the analyzer module failed).",
+            TRUST_BOUNDARY, READ_BOUNDARY, TRANSLATE_BOUNDARY
         )),
     };
     std::process::exit(finish(outcome));

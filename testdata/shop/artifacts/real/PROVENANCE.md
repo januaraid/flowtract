@@ -12,6 +12,15 @@ again together after the last change of the fixture sources (dbt: the `on-run-st
 `flags.FULL_REFRESH`; Dataform: the table `jit_event_summary`, compiled at run time), with
 the procedure below. The set `dbt/full-refresh/` is new.
 
+The two Dataform artifacts were generated again on 2026-12-13 (UTC 12:30–12:35) with the
+same tools and procedure, after a change of the Dataform fixture sources only: the SQL of
+`definitions/unsupported/daily_revenue_mv.sqlx` was corrected (`SUM(o.amount_cents)`; the
+column was ambiguous and BigQuery rejects such a query), and the original, invalid SQL was
+kept as the view `definitions/invalid/daily_revenue_ambiguous.sqlx`, a negative case for
+the analysis of the SQL. The dbt sets were not generated again (the dbt project did not
+change). Compared with the previous `compile.json`, the new one differs in exactly these
+two actions.
+
 The artifacts were produced offline: no warehouse, no connection to Google Cloud. Separately,
 during the investigation of phase E1, the compiled SQL and the update behaviour were
 compared with compiles and runs on a private development project and agreed for all models
@@ -56,7 +65,7 @@ Any neutral path works.
 | `dataform/compile.json` | `dataform compile --json > compile.json` | 0 (stderr empty) |
 | `dataform/compile-with-errors.json` | the same command in a copy of the project (`definitions/` and `workflow_settings.yaml`) to which `tools/dataform_broken/broken_ref.sqlx` was added as `definitions/mart/broken_ref.sqlx`; `TEMP` and `TMP` set to a neutral directory, CLI started from the neutral drive | 1 (the JSON is still printed; the errors are in `graphErrors` and, as text, on stderr) |
 
-`compile.json` was byte-identical between the two runs made for this generation (the CLI
+`compile.json` was byte-identical between the two runs made for each generation (the CLI
 started from two different install paths). For the earlier state of the project it was
 also compared between working directories and with and without the `flowtract/` directory
 in the project (identical); that comparison was not repeated after the last change. `compile-with-errors.json` is a real

@@ -13,6 +13,19 @@
 #   selftest         runs the SAME built module under the pinned wasmtime on Linux, Windows and macOS
 #                    (arm64 and x86_64) and compares the SHA-256 of every answer with the committed tables.
 #                    Equal module bytes are not taken as proof of equal answers.
+#   translate        builds the command line with the SAME built module embedded, the Lean executables it runs
+#                    (flowtract-read, flowtract-model, flowtract-translate) and the two fixture projects on
+#                    Linux, Windows and macOS (arm64 and x86_64), and runs scripts/check_read.py and
+#                    scripts/check_translate.py there: the conversion of the compiled SQL of testdata/shop
+#                    into the formal model, end to end. It verifies nothing about the SQL and connects to
+#                    nothing; a passing job is not a verification result.
+#   translate-agreement  compares the answers for mart.valid_orders (from the Dataform artifact and from the
+#                    dbt compile results) that the four systems wrote, byte by byte, and FAILS on a
+#                    difference.
+#
+# A push that changes only the command line, the formal specification, the check scripts or the fixture does
+# not build the module again: the build job restores it from the cache (key: every input of the module build).
+# If the cache no longer has it, the module is built again (the long build).
 #
 # Network: the build downloads the pinned sources and toolchains (Bazel registry, GitHub, data.iana.org) and the
 # self-test the Rust crates Cargo.lock pins. DO_NOT_TRACK=1 keeps a Bazel module in the dependency graph of the
@@ -21,6 +34,9 @@
 #
 # Estimates, not measurements (this workflow had never run when it was written): build 35 to 70 minutes on a
 # 4-vCPU / 16 GB runner, a few minutes when the cache has the module; self-test 6 to 12 minutes per system.
+# The translate job had never run on a GitHub runner when it was written: its steps were run by hand on one
+# Windows development machine only, and its time limit is a guess (every run of the command line compiles
+# the module, about 30 CPU seconds, and the check makes about 120 runs).
 name: Analyzer module
 
 on:
@@ -30,6 +46,14 @@ on:
     paths:
       - "analyzer/**"
       - ".github/workflows/analyzer.yml"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "formal/**"
+      - "scripts/check_read.py"
+      - "scripts/check_translate*.py"
+      - "testdata/shop/**"
 
 permissions:
   contents: read
@@ -217,3 +241,125 @@ jobs:
           "$RUNNER" "$MODULE" hash requests-limits --fuel=50000000000 --case-log 2> limits.log | tr -d '\r' > limits.tsv
           cat limits.log
           $PY analyzer/selftest/check_limits.py limits.tsv analyzer/selftest/expected-limits.tsv
+
+  translate:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest     # Linux x86_64
+          - windows-latest    # Windows x86_64
+          - macos-latest      # macOS arm64
+          - macos-26-intel    # macOS x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
+      EXE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      # a host setting the answers must not depend on
+      TZ: Pacific/Kiritimati
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: analyzer-module
+          path: analyzer-out
+
+      - name: Install Lean (elan, toolchain of formal/lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
+          if command -v cygpath > /dev/null; then cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"; else echo "$HOME/.elan/bin" >> "$GITHUB_PATH"; fi
+
+      - name: Restore build outputs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            formal/.lake
+            testdata/shop/dataform/flowtract/.lake
+            testdata/shop/dbt/flowtract/.lake
+            target
+            ~/.cargo/registry
+          key: translate-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}
+          restore-keys: |
+            translate-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-
+
+      - name: Which system, which tools, which module
+        run: |
+          uname -a || true
+          lean --version; rustc --version; cargo --version; $PY --version
+          $PY - <<'PY'
+          import hashlib
+          for name in ("flowtract_analyzer.wasm", "flowtract_analyzer.desc"):
+              print(hashlib.sha256(open("analyzer-out/" + name, "rb").read()).hexdigest(), name)
+          print(open("analyzer/bundle.sha256").read())
+          PY
+
+      - name: Build the Lean executables (reader, model generator, translator)
+        working-directory: formal
+        run: lake build flowtract-read flowtract-model flowtract-translate
+
+      - name: Build the fixture projects
+        run: |
+          (cd testdata/shop/dataform/flowtract && lake build)
+          (cd testdata/shop/dbt/flowtract && lake build)
+
+      # The module of the build job is embedded in the command line (crates/flowtract-analyzer/build.rs).
+      - name: Build and test the command line (Rust) with the built module
+        run: |
+          export FLOWTRACT_ANALYZER_BUNDLE="$GITHUB_WORKSPACE/analyzer-out"
+          cargo build --release --locked
+          cargo test --release --locked
+
+      - name: Check the reading of compiled artifacts
+        run: |
+          $PY scripts/check_read.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-read$EXE" testdata/shop
+
+      # The check names the bundle directory itself; it finds the shared library of the Lean toolchain for
+      # the model generator on its own (lean --print-prefix).
+      - name: Check the conversion of the compiled SQL into the formal model
+        run: |
+          $PY scripts/check_translate.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers
+
+      - name: Upload the answers for mart.valid_orders
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: translate-answers-${{ matrix.os }}
+          path: answers/*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  translate-agreement:
+    needs: translate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: translate-answers-*
+          path: answers
+
+      - name: The answers of the four systems, byte by byte
+        run: |
+          set -u
+          (cd answers && sha256sum */*.json)
+          status=0
+          for os in ubuntu-latest windows-latest macos-latest macos-26-intel; do
+            for name in valid_orders-dataform.json valid_orders-dbt.json; do
+              if [ ! -s "answers/translate-answers-$os/$name" ]; then
+                echo "::error::no answer $name of $os"; status=1
+              elif ! cmp "answers/translate-answers-ubuntu-latest/$name" "answers/translate-answers-$os/$name"; then
+                echo "::error::$name of $os differs from the one of ubuntu-latest"; status=1
+              fi
+            done
+          done
+          if [ "$status" = 0 ]; then echo "The answers of the four systems are byte-identical."; fi
+          exit "$status"

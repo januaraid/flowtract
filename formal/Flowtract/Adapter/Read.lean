@@ -30,9 +30,13 @@ The order of the judgement, and the exit class of each step:
 6. the defects of the extraction (`problems`: missing SQL, duplicate names, dangling
    dependencies, incomplete declarations of updates, a dependency cycle): unusable (3);
 7. what the artifact as a whole declares without formal meaning: unsupported (4);
-8. if a target is named: a name that does not denote exactly one node is unusable (3);
-   anything outside the supported range in the closure of the target over the declared
-   dependencies: unsupported (4);
+8. if a target is named: a name that does not denote exactly one node is unusable (3); a
+   node in the closure of the target over the declared dependencies for which a required
+   compile result was not given (`closureMissing`: a dbt incremental model without the
+   compile result of the incremental state or, where its full refresh is allowed, without
+   the one of the explicit full refresh) is unusable (3) — a missing required compile
+   result is missing input, not an unsupported feature (owner decision, eighth directive);
+   anything else outside the supported range in the closure: unsupported (4);
 9. otherwise the answer is delivered (0).
 
 This order is **decided by the definition** (`readAnswer`, `judge`) and is the judgement of
@@ -60,6 +64,16 @@ carries the field `verification` with the fixed value `verificationState` (`none
 the outside premises of any later verification are listed (`outsidePremises`,
 `Reading.warnings`). A `read` without `--target` stays exit code 0 (owner decision,
 seventh directive).
+
+**What "required" means** (the implementer's reading of the eighth directive, not
+reviewed): a compile result is required for a node when the reading cannot know one of the
+queries of that node without it, and it is required *of a request* when that node is in
+the dependency closure of the named target — the closure is what a verification is about.
+Without `--target` no table is named, nothing is required of the request, and the reading
+is delivered (0) with every such model listed as not read as an incremental node, together
+with the compile result it lacks. A node outside the closure of the target that lacks a
+compile result does not make the request unusable either; it is listed with the other
+nodes that were not analysed.
 
 **Without a target, nodes outside the supported range do not prevent a delivered
 answer**: the report lists them per node. A project usually has such nodes somewhere, and
@@ -243,10 +257,37 @@ def outsidePremises (r : Reading) : List String :=
 成立もしていない。操作 `read` のどの答えでも、この値である。 -/
 def verificationState : String := "none"
 
+/-- 意味: ノードの種別が、「必要なコンパイル結果が与えられていない増分更新のモデル」を運ぶ種別
+（dbt。`Dbt.noIncrementalResult`、`Dbt.noFullRefreshResult` の名前の「その他」）かどうか。 -/
+def missingResultKind (k : NodeKind) : Bool :=
+  k == .other Dbt.noIncrementalResult || k == .other Dbt.noFullRefreshResult
+
+/-- The nodes of a closure for which a required compile result was not given, each with
+what is missing.
+
+意味: 依存閉包 `C` のノードのうち、必要なコンパイル結果が与えられていないもの（ノードの名前と、
+何が与えられていないか）の一覧。これは入力の不足であり、対応していない機能ではない。
+
+例: 増分の状態のコンパイル結果を渡さずに、増分更新のモデル `mart.orders_current` を対象にした
+ときは、（その名前、「増分の状態のコンパイル結果が与えられていない」）。 -/
+def closureMissing (e : Content) (C : List String) : List (String × String) :=
+  C.flatMap fun name =>
+    match e.nodes.find? (·.name == name) with
+    | some n => if missingResultKind n.kind then [(name, kindName n.kind)] else []
+    | none => []
+
+/-- 意味: 必要なコンパイル結果が与えられていないノードが対象の依存閉包にあるときの、「入力が
+使えない」の理由の文。 -/
+def missingResultMessage (target : String) (m : String × String) : String :=
+  "target " ++ target ++ ": a compile result required for node " ++ m.1 ++
+    " of its dependency closure was not given (" ++ m.2 ++ ")"
+
 /-- The judgement about a named target.
 
 意味: 対象が指定されたときの判定。名前がちょうど一つのノードを指さなければ「入力が使えない」。
-対象の依存閉包（宣言された依存の上）に、対応範囲の外にあるものがあれば「対応範囲外」（閉包の
+対象の依存閉包（宣言された依存の上）に、必要なコンパイル結果が与えられていないノードがあれば
+「入力が使えない」（入力の不足であり、対応範囲外ではない。第 8 次指示）。
+そのうえで、依存閉包に、対応範囲の外にあるものがあれば「対応範囲外」（閉包の
 ノード自身の処理の一部である、意味を定めていない書き込み — 前後に実行する文、フック — は、その
 ノードの「意味を定めていない宣言された機能」として、ここに入る）。無ければ「答えを届けた」。
 閉包の外に書き込みうるものがあることだけを理由に、対象を拒否することはしない。閉包の外にあって対応しているノードでないもの、閉包の中で 2 つのコンパイル済みコードが同じ増分更新のノード（`same` の
@@ -261,14 +302,17 @@ def judgeTarget (e : Content) (same : List String) (t : String) :
       (.input (.artifact ("target " ++ x ++ " is a declared source, not a node of the pipeline")),
         none)
     | some C =>
-      match closureUnsupported e C with
+      match closureMissing e C with
+      | m :: _ => (.input (.artifact (missingResultMessage x m)), none)
       | [] =>
-        (.delivered,
-          some ⟨x, C, closureSources e C, [], outsideUnanalysed e C, C.filter same.contains⟩)
-      | u :: us =>
-        (.unsupported (.artifact (u :: us)),
-          some ⟨x, C, closureSources e C, u :: us, outsideUnanalysed e C,
-            C.filter same.contains⟩)
+        match closureUnsupported e C with
+        | [] =>
+          (.delivered,
+            some ⟨x, C, closureSources e C, [], outsideUnanalysed e C, C.filter same.contains⟩)
+        | u :: us =>
+          (.unsupported (.artifact (u :: us)),
+            some ⟨x, C, closureSources e C, u :: us, outsideUnanalysed e C,
+              C.filter same.contains⟩)
 
 /-- The judgement about a reading (steps 4 to 9 of the order above).
 
@@ -376,11 +420,11 @@ def ReadReport.deliveredMessage (rep : ReadReport) : String :=
   (if rep.withoutIncrementalResult = 0 then "" else
     " No incremental compile result was given (--compiled-incremental): " ++
     toString rep.withoutIncrementalResult ++
-    " incremental model(s) were not read as incremental nodes and are outside the supported range.") ++
+    " incremental model(s) were not read as incremental nodes: required input is missing, and a target whose closure contains one is unusable input (exit code 3).") ++
   (if rep.withoutFullRefreshResult = 0 then "" else
     " No full-refresh compile result was given (--compiled-full-refresh): " ++
     toString rep.withoutFullRefreshResult ++
-    " incremental model(s) whose full refresh is allowed were not read as incremental nodes and are outside the supported range.") ++
+    " incremental model(s) whose full refresh is allowed were not read as incremental nodes: required input is missing, and a target whose closure contains one is unusable input (exit code 3).") ++
   (if rep.reading.warnings.isEmpty then "" else
     " " ++ toString rep.reading.warnings.length ++
     " warning(s) name what has to be confirmed outside Flowtract (warnings); they concern the whole artifact, not only the closure of a target.") ++
@@ -524,7 +568,9 @@ theorem judgeTarget_kind (e : Content) (same : List String) (t : String) :
   · rfl
   · split
     · rfl
-    · split <;> rfl
+    · split
+      · rfl
+      · split <;> rfl
 
 /-- 補助定理: 読み取ったものについての判定の結果は、操作 `read` の出しうる種類である。
 
@@ -594,8 +640,8 @@ its closure over the declared dependencies outside the supported range.
 成果物を使えなくする理由が無く、明示された枠組み・方言・エンジンが成果物と一致し、読み取った
 内容は整合しており（したがって共通の依存グラフが得られ、循環が無い）、成果物全体について
 対応範囲の外にあるものが無い。対象が指定されていれば、その名前はちょうど一つのノードを指し、
-その依存閉包（宣言された依存の上）のどのノードにも、読み取りの時点で分かる「対応範囲の外に
-ある理由」が無い。SQL が対応範囲にあることは、ここからは言えない（SQL は解析していない）。
+その依存閉包（宣言された依存の上）のどのノードにも、与えられていない必要なコンパイル結果が無く、
+読み取りの時点で分かる「対応範囲の外にある理由」も無い。SQL が対応範囲にあることは、ここからは言えない（SQL は解析していない）。
 閉包の外にあって対応しているノードでないもの（操作、フックなど）は、報告に挙がるだけで、この
 判定を変えない。それらが閉包の中のテーブルに書き込まないことも、ここからは言えない。閉包の中で
 2 つのコンパイル済みコードが同じ増分更新のノードも、報告に挙がるだけで、この判定を変えない
@@ -616,6 +662,7 @@ theorem judge_delivered (inv : Cli.Invocation) (r : Reading)
       ∀ t, inv.get .target = some t →
         ∃ x C, resolveTarget r.extraction.content t = .ok x ∧
           targetClosure r.extraction.content x = some C ∧
+          closureMissing r.extraction.content C = [] ∧
           closureUnsupported r.extraction.content C = [] ∧
           (judge inv r).2 = some ⟨x, C, closureSources r.extraction.content C, [],
             outsideUnanalysed r.extraction.content C, C.filter r.sameBranches.contains⟩ := by
@@ -649,13 +696,17 @@ theorem judge_delivered (inv : Cli.Invocation) (r : Reading)
             | none => simp [hcl] at h
             | some C =>
               simp only [hcl] at h ⊢
-              cases hcu : closureUnsupported r.extraction.content C with
-              | cons u us => simp [hcu] at h
+              cases hcm : closureMissing r.extraction.content C with
+              | cons m ms => simp [hcm] at h
               | nil =>
-                refine ⟨x, C, ?_, ?_, hcu, ?_⟩
-                · first | rfl | exact hr
-                · first | rfl | exact hcl
-                · first | rfl | simp [hcu]
+                simp only [hcm] at h ⊢
+                cases hcu : closureUnsupported r.extraction.content C with
+                | cons u us => simp [hcu] at h
+                | nil =>
+                  refine ⟨x, C, ?_, ?_, hcm, hcu, ?_⟩
+                  · first | rfl | exact hr
+                  · first | rfl | exact hcl
+                  · first | rfl | simp [hcu]
 
 /-- **A reading that is unusable ends with "unusable input" (exit code 3)**, whatever
 else the artifact says and whatever target is named.
@@ -675,6 +726,34 @@ theorem malformed_unusable (inv : Cli.Invocation) (r : Reading) (h : r.malformed
   cases hm : r.malformed with
   | nil => exact absurd hm h
   | cons m ms => exact ⟨⟨m, rfl⟩, rfl⟩
+
+/-- **A target whose closure contains a node that lacks a required compile result ends
+with "unusable input" (exit code 3)**, never with "unsupported" (4) and never delivered.
+
+**対象の依存閉包に、必要なコンパイル結果が与えられていないノードが一つでもあれば、対象に
+ついての判定は「入力が使えない」（終了コード 3）である。** 対応範囲外（4）にも「答えを届けた」（0）
+にもならない。必要なコンパイル結果の不足は入力の不備であり、対応していない機能ではない
+（第 8 次指示）。どのノードが当たるかは、dbt の読み取りの規則が決める
+（`Dbt.incremental_without_result_missing`、`Dbt.incremental_without_refresh_missing`）。対象を
+指定しない読み取りと、当たるノードが対象の依存閉包の外にあるだけの読み取りには、この命題は
+何も述べない（そのときは、ノードごとの一覧に理由が挙がる）。
+
+変数:
+* `e` — 読み取った内容。例: 増分の状態のコンパイル結果なしで読んだ dbt のプロジェクト
+* `same` — 2 つのコンパイル済みコードが同じ増分更新のノードの名前。例: 空
+* `t` — 指定された対象の名前。例: `mart.orders_current`
+* `x` — その名前が指すノード。例: `shop.mart.orders_current`
+* `C` — 対象の依存閉包。例: `stg_orders`、`orders_current` -/
+theorem missing_result_unusable (e : Content) (same : List String) (t x : String)
+    (C : List String) (hr : resolveTarget e t = .ok x) (hc : targetClosure e x = some C)
+    (hm : closureMissing e C ≠ []) :
+    (∃ m, (judgeTarget e same t).1 = .input (.artifact m)) ∧
+      Cli.exitCode (judgeTarget e same t).1 = 3 := by
+  unfold judgeTarget
+  simp only [hr, hc]
+  cases hcm : closureMissing e C with
+  | nil => exact absurd hcm hm
+  | cons m ms => exact ⟨⟨_, rfl⟩, rfl⟩
 
 /-- **If `read` ends with exit code 0, the command line was a well-formed `read`, the
 artifacts were recognised and read, and the reading was accepted in full**

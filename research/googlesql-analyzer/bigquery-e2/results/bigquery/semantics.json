@@ -1,0 +1,6974 @@
+[
+ {
+  "id": "B_l01",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false,
+     false
+    ],
+    [
+     false,
+     null,
+     false
+    ],
+    [
+     false,
+     true,
+     false
+    ],
+    [
+     null,
+     false,
+     false
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     true,
+     null
+    ],
+    [
+     true,
+     false,
+     false
+    ],
+    [
+     true,
+     null,
+     null
+    ],
+    [
+     true,
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l02",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false,
+     false
+    ],
+    [
+     false,
+     null,
+     null
+    ],
+    [
+     false,
+     true,
+     true
+    ],
+    [
+     null,
+     false,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     true,
+     true
+    ],
+    [
+     true,
+     false,
+     true
+    ],
+    [
+     true,
+     null,
+     true
+    ],
+    [
+     true,
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l03",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     true
+    ],
+    [
+     false,
+     true
+    ],
+    [
+     false,
+     true
+    ],
+    [
+     null,
+     null
+    ],
+    [
+     null,
+     null
+    ],
+    [
+     null,
+     null
+    ],
+    [
+     true,
+     false
+    ],
+    [
+     true,
+     false
+    ],
+    [
+     true,
+     false
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l04",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false,
+     true
+    ],
+    [
+     false,
+     null,
+     null
+    ],
+    [
+     false,
+     true,
+     false
+    ],
+    [
+     null,
+     false,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     true,
+     null
+    ],
+    [
+     true,
+     false,
+     false
+    ],
+    [
+     true,
+     null,
+     null
+    ],
+    [
+     true,
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l05",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false,
+     false
+    ],
+    [
+     false,
+     null,
+     null
+    ],
+    [
+     false,
+     true,
+     true
+    ],
+    [
+     null,
+     false,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     true,
+     null
+    ],
+    [
+     true,
+     false,
+     false
+    ],
+    [
+     true,
+     null,
+     null
+    ],
+    [
+     true,
+     true,
+     false
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l06",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false
+    ],
+    [
+     false,
+     false
+    ],
+    [
+     false,
+     false
+    ],
+    [
+     null,
+     true
+    ],
+    [
+     null,
+     true
+    ],
+    [
+     null,
+     true
+    ],
+    [
+     true,
+     false
+    ],
+    [
+     true,
+     false
+    ],
+    [
+     true,
+     false
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l07",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     true
+    ],
+    [
+     false,
+     true
+    ],
+    [
+     false,
+     true
+    ],
+    [
+     null,
+     false
+    ],
+    [
+     null,
+     false
+    ],
+    [
+     null,
+     false
+    ],
+    [
+     true,
+     true
+    ],
+    [
+     true,
+     true
+    ],
+    [
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l08",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     true,
+     false
+    ],
+    [
+     true,
+     null
+    ],
+    [
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l09",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l10",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     true
+    ],
+    [
+     null,
+     true
+    ],
+    [
+     true,
+     false
+    ],
+    [
+     true,
+     null
+    ],
+    [
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l11",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false
+    ],
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l12",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false
+    ],
+    [
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l13",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     false
+    ],
+    [
+     null,
+     null
+    ],
+    [
+     null,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l14",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     true,
+     false
+    ],
+    [
+     true,
+     null
+    ],
+    [
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l15",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false
+    ],
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     true
+    ],
+    [
+     null,
+     false
+    ],
+    [
+     true,
+     false
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l16",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false,
+     true
+    ],
+    [
+     false,
+     null,
+     true
+    ],
+    [
+     false,
+     true,
+     true
+    ],
+    [
+     null,
+     false,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     true,
+     true
+    ],
+    [
+     true,
+     false,
+     false
+    ],
+    [
+     true,
+     null,
+     null
+    ],
+    [
+     true,
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l17",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     true
+    ],
+    [
+     null,
+     false
+    ],
+    [
+     null,
+     null
+    ],
+    [
+     null,
+     true
+    ],
+    [
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l18",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false
+    ],
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     true
+    ],
+    [
+     null,
+     false
+    ],
+    [
+     null,
+     null
+    ],
+    [
+     null,
+     true
+    ],
+    [
+     true,
+     false
+    ],
+    [
+     true,
+     null
+    ],
+    [
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l19",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_l20",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_l21",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_l22",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "b",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     false,
+     false
+    ],
+    [
+     false,
+     null,
+     false
+    ],
+    [
+     false,
+     true,
+     false
+    ],
+    [
+     null,
+     false,
+     false
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     true,
+     null
+    ],
+    [
+     true,
+     false,
+     false
+    ],
+    [
+     true,
+     null,
+     null
+    ],
+    [
+     true,
+     true,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_l23",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ],
+    [
+     false,
+     null
+    ],
+    [
+     null,
+     null
+    ],
+    [
+     null,
+     null
+    ],
+    [
+     null,
+     null
+    ],
+    [
+     true,
+     null
+    ],
+    [
+     true,
+     null
+    ],
+    [
+     true,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i01",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     false
+    ],
+    [
+     10,
+     false
+    ],
+    [
+     11,
+     false
+    ],
+    [
+     12,
+     false
+    ],
+    [
+     13,
+     false
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     true
+    ],
+    [
+     5,
+     true
+    ],
+    [
+     6,
+     false
+    ],
+    [
+     7,
+     true
+    ],
+    [
+     8,
+     false
+    ],
+    [
+     9,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i02",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true
+    ],
+    [
+     10,
+     false
+    ],
+    [
+     11,
+     true
+    ],
+    [
+     12,
+     false
+    ],
+    [
+     13,
+     true
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     false
+    ],
+    [
+     5,
+     false
+    ],
+    [
+     6,
+     true
+    ],
+    [
+     7,
+     false
+    ],
+    [
+     8,
+     false
+    ],
+    [
+     9,
+     false
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i03",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     3
+    ],
+    [
+     10,
+     9223372036854775807
+    ],
+    [
+     11,
+     -9223372036854775808
+    ],
+    [
+     12,
+     9223372036854775807
+    ],
+    [
+     13,
+     -9223372036854775807
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     14
+    ],
+    [
+     5,
+     14
+    ],
+    [
+     6,
+     -3
+    ],
+    [
+     7,
+     0
+    ],
+    [
+     8,
+     3
+    ],
+    [
+     9,
+     -10
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i04",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     1
+    ],
+    [
+     10,
+     9223372036854775806
+    ],
+    [
+     11,
+     9223372036854775807
+    ],
+    [
+     12,
+     9223372036854775807
+    ],
+    [
+     13,
+     9223372036854775807
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     5
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     7
+    ],
+    [
+     5,
+     7
+    ],
+    [
+     6,
+     3
+    ],
+    [
+     7,
+     0
+    ],
+    [
+     8,
+     2
+    ],
+    [
+     9,
+     5
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i05",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     5
+    ],
+    [
+     5
+    ],
+    [
+     7
+    ],
+    [
+     9
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i06",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     11
+    ],
+    [
+     13
+    ],
+    [
+     1
+    ],
+    [
+     6
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i07",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2
+    ],
+    [
+     4
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i08",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "y",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "y",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     7,
+     7
+    ],
+    [
+     7,
+     7
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i09",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     -3
+    ],
+    [
+     -5
+    ],
+    [
+     -9223372036854775807
+    ],
+    [
+     -9223372036854775807
+    ],
+    [
+     0
+    ],
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     5
+    ],
+    [
+     7
+    ],
+    [
+     7
+    ],
+    [
+     9223372036854775806
+    ],
+    [
+     9223372036854775807
+    ],
+    [
+     null
+    ],
+    [
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i10",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "u",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_i11",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "q",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "q",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true,
+     false
+    ],
+    [
+     10,
+     false,
+     true
+    ],
+    [
+     11,
+     false,
+     false
+    ],
+    [
+     12,
+     false,
+     true
+    ],
+    [
+     13,
+     false,
+     false
+    ],
+    [
+     2,
+     null,
+     null
+    ],
+    [
+     3,
+     false,
+     true
+    ],
+    [
+     4,
+     null,
+     null
+    ],
+    [
+     5,
+     false,
+     true
+    ],
+    [
+     5,
+     false,
+     true
+    ],
+    [
+     6,
+     false,
+     false
+    ],
+    [
+     7,
+     false,
+     false
+    ],
+    [
+     8,
+     false,
+     true
+    ],
+    [
+     9,
+     false,
+     false
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i12",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     1
+    ],
+    [
+     10,
+     9223372036854775806
+    ],
+    [
+     11,
+     9223372036854775807
+    ],
+    [
+     12,
+     9223372036854775807
+    ],
+    [
+     13,
+     9223372036854775807
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     5
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     7
+    ],
+    [
+     5,
+     7
+    ],
+    [
+     6,
+     3
+    ],
+    [
+     7,
+     0
+    ],
+    [
+     8,
+     2
+    ],
+    [
+     9,
+     5
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i13",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true
+    ],
+    [
+     10,
+     false
+    ],
+    [
+     11,
+     true
+    ],
+    [
+     12,
+     false
+    ],
+    [
+     13,
+     true
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     true
+    ],
+    [
+     5,
+     true
+    ],
+    [
+     6,
+     true
+    ],
+    [
+     7,
+     true
+    ],
+    [
+     8,
+     false
+    ],
+    [
+     9,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i14",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     11
+    ],
+    [
+     1
+    ],
+    [
+     8
+    ],
+    [
+     9
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i15",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     12
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i16",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     9
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i17",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     10,
+     9223372036854775807
+    ],
+    [
+     11,
+     -9223372036854775808
+    ],
+    [
+     12,
+     9223372036854775807
+    ],
+    [
+     13,
+     -9223372036854775807
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i18",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     10,
+     9223372036854775806
+    ],
+    [
+     11,
+     9223372036854775807
+    ],
+    [
+     12,
+     9223372036854775807
+    ],
+    [
+     13,
+     9223372036854775807
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i19",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "x2",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "x2",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     1
+    ],
+    [
+     null,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i20",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "one",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "yes",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "nothing",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "one",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "yes",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "nothing",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     1,
+     true,
+     null
+    ],
+    [
+     2,
+     1,
+     true,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_i21",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     11
+    ],
+    [
+     13
+    ],
+    [
+     1
+    ],
+    [
+     6
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_e01",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_e02",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "flag",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "flag",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_e03",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_e04",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_e05",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_e06",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_r01",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r02",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r03",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r04",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     3,
+     2
+    ],
+    [
+     5,
+     9223372036854775807
+    ],
+    [
+     6,
+     null
+    ],
+    [
+     7,
+     0
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r05",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     3,
+     1
+    ],
+    [
+     5,
+     9223372036854775807
+    ],
+    [
+     6,
+     null
+    ],
+    [
+     7,
+     7
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r06",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     3,
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r07",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_r08",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     3
+    ],
+    [
+     7
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r09",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     3
+    ],
+    [
+     7
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r10",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r11",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r12",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     9223372036854775807
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     9223372036854775807
+    ],
+    [
+     6,
+     null
+    ],
+    [
+     7,
+     7
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r13",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     7,
+     9223372036854775800
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r14",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_r15",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     9223372036854775807
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     5,
+     9223372036854775807
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r16",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     3
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r17",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r18",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     3,
+     2
+    ],
+    [
+     7,
+     0
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r19",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     6,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r20",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r21",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "int64 overflow: --9223372036854775808; while executing the filter on column 'x'"
+   }
+  }
+ },
+ {
+  "id": "B_r22",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r23",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r24",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r25",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r26",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r27",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "B_r28",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r29",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r30",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r40",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     false
+    ],
+    [
+     2,
+     true
+    ],
+    [
+     3,
+     false
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r41",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     false
+    ],
+    [
+     2,
+     true
+    ],
+    [
+     3,
+     false
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r42",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "r",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true
+    ],
+    [
+     2,
+     true
+    ],
+    [
+     3,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "B_r43",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r44",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Integer Overflow"
+   }
+  }
+ },
+ {
+  "id": "B_r45",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2
+    ]
+   ]
+  }
+ },
+ {
+  "id": "N_01",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "flag",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "opt",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "flag",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "opt",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true,
+     null
+    ],
+    [
+     2,
+     false,
+     5
+    ],
+    [
+     2,
+     false,
+     5
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "created",
+   "table": {
+    "schema": [
+     {
+      "name": "id",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     },
+     {
+      "name": "flag",
+      "type": "BOOL",
+      "mode": "NULLABLE"
+     },
+     {
+      "name": "opt",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     }
+    ],
+    "rows": [
+     [
+      1,
+      true,
+      null
+     ],
+     [
+      2,
+      false,
+      5
+     ],
+     [
+      2,
+      false,
+      5
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "N_02",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "opt",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "opt",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     1
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "created",
+   "table": {
+    "schema": [
+     {
+      "name": "opt",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     },
+     {
+      "name": "id",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     }
+    ],
+    "rows": [
+     [
+      null,
+      1
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "N_03",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "f",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "q",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "id2",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "s",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "f",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "n",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "q",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "id2",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2,
+     true,
+     1,
+     false,
+     null,
+     1
+    ],
+    [
+     3,
+     false,
+     2,
+     false,
+     false,
+     2
+    ],
+    [
+     3,
+     false,
+     2,
+     false,
+     false,
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "created",
+   "table": {
+    "schema": [
+     {
+      "name": "s",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     },
+     {
+      "name": "f",
+      "type": "BOOL",
+      "mode": "NULLABLE"
+     },
+     {
+      "name": "a",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     },
+     {
+      "name": "n",
+      "type": "BOOL",
+      "mode": "NULLABLE"
+     },
+     {
+      "name": "q",
+      "type": "BOOL",
+      "mode": "NULLABLE"
+     },
+     {
+      "name": "id2",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     }
+    ],
+    "rows": [
+     [
+      2,
+      true,
+      1,
+      false,
+      null,
+      1
+     ],
+     [
+      3,
+      false,
+      2,
+      false,
+      false,
+      2
+     ],
+     [
+      3,
+      false,
+      2,
+      false,
+      false,
+      2
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "N_04",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "Id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "FLAG",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "Id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "FLAG",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true
+    ],
+    [
+     2,
+     false
+    ],
+    [
+     2,
+     false
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "created",
+   "table": {
+    "schema": [
+     {
+      "name": "Id",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     },
+     {
+      "name": "FLAG",
+      "type": "BOOL",
+      "mode": "NULLABLE"
+     }
+    ],
+    "rows": [
+     [
+      1,
+      true
+     ],
+     [
+      2,
+      false
+     ],
+     [
+      2,
+      false
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "N_05",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "f0_",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "f0_",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2
+    ],
+    [
+     3
+    ],
+    [
+     3
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "CREATE TABLE columns must be named, but column 1 has no name"
+   }
+  }
+ },
+ {
+  "id": "N_06",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "f0_",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "f1_",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "f0_",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "f1_",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2,
+     false
+    ],
+    [
+     3,
+     true
+    ],
+    [
+     3,
+     true
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "CREATE TABLE columns must be named, but column 1 has no name"
+   }
+  }
+ },
+ {
+  "id": "N_07",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "id_1",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "id_1",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     2,
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "CREATE TABLE has columns with duplicate name id"
+   }
+  }
+ },
+ {
+  "id": "N_08",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "A_1",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "a",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "A_1",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true
+    ],
+    [
+     2,
+     false
+    ],
+    [
+     2,
+     false
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "CREATE TABLE has columns with duplicate name A"
+   }
+  }
+ },
+ {
+  "id": "N_09",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "id_1",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "id_1",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     2,
+     3
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "CREATE TABLE has columns with duplicate name id"
+   }
+  }
+ },
+ {
+  "id": "N_10",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "_PARTITIONTIME",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "_PARTITIONTIME",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalid",
+    "message": "Invalid field name \"_PARTITIONTIME\". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_"
+   }
+  }
+ },
+ {
+  "id": "N_11",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "_PARTITIONDATE",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "_PARTITIONDATE",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalid",
+    "message": "Invalid field name \"_PARTITIONDATE\". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_"
+   }
+  }
+ },
+ {
+  "id": "N_12",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "_PARTITION_x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "_PARTITION_x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalid",
+    "message": "Invalid field name \"_PARTITION_x\". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_"
+   }
+  }
+ },
+ {
+  "id": "N_13",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "_TABLE_x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "_TABLE_x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalid",
+    "message": "Invalid field name \"_TABLE_x\". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_"
+   }
+  }
+ },
+ {
+  "id": "N_14",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "_FILE_x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "_FILE_x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalid",
+    "message": "Invalid field name \"_FILE_x\". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_"
+   }
+  }
+ },
+ {
+  "id": "N_15",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "_ROW_TIMESTAMP",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "_ROW_TIMESTAMP",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalid",
+    "message": "Invalid field name \"_ROW_TIMESTAMP\". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_"
+   }
+  }
+ },
+ {
+  "id": "N_16",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "__ROOT__x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "__ROOT__x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalid",
+    "message": "Invalid field name \"__ROOT__x\". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_"
+   }
+  }
+ },
+ {
+  "id": "N_17",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "_COLIDENTIFIER_x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "_COLIDENTIFIER_x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "error",
+   "error": {
+    "reason": "invalid",
+    "message": "Invalid field name \"_COLIDENTIFIER_x\". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_"
+   }
+  }
+ },
+ {
+  "id": "N_18",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "my col",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "my col",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "created",
+   "table": {
+    "schema": [
+     {
+      "name": "my col",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     }
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      2
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "N_19",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "1abc",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "1abc",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "created",
+   "table": {
+    "schema": [
+     {
+      "name": "1abc",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     }
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      2
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "N_20",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "注文",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "注文",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "created",
+   "table": {
+    "schema": [
+     {
+      "name": "注文",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     }
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      2
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "N_21",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "_x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "_x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "created",
+   "table": {
+    "schema": [
+     {
+      "name": "_x",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     }
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      2
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "N_22",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "f0_",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "f0_",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "created",
+   "table": {
+    "schema": [
+     {
+      "name": "f0_",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     }
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      2
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "N_23",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  "create_table_as": {
+   "outcome": "created",
+   "table": {
+    "schema": [
+     {
+      "name": "id",
+      "type": "INT64",
+      "mode": "NULLABLE"
+     }
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      2
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "C_a01",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     4
+    ],
+    [
+     4
+    ],
+    [
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_a02",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true
+    ],
+    [
+     2,
+     false
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     4,
+     true
+    ],
+    [
+     4,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_a03",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2
+    ],
+    [
+     5
+    ],
+    [
+     5
+    ],
+    [
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_a04",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     2
+    ],
+    [
+     null,
+     3
+    ],
+    [
+     true,
+     1
+    ],
+    [
+     true,
+     4
+    ],
+    [
+     true,
+     4
+    ],
+    [
+     true,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_a05",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "created_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "metadata",
+     "type": "JSON",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "location",
+     "type": "GEOGRAPHY",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "created_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "metadata",
+     "type": "JSON",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "location",
+     "type": "GEOGRAPHY",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true,
+     "2026-01-01 00:00:00.000000+00",
+     {
+      "k": 1
+     },
+     "POINT(139.7 35.7)"
+    ],
+    [
+     2,
+     false,
+     "2026-01-02 00:00:00.000000+00",
+     [
+      1,
+      2
+     ],
+     "POINT(0 0)"
+    ],
+    [
+     3,
+     null,
+     "2026-01-03 00:00:00.000000+00",
+     null,
+     "POINT(10 10)"
+    ],
+    [
+     4,
+     true,
+     "2026-01-04 00:00:00.000000+00",
+     "a",
+     "POINT(20 20)"
+    ],
+    [
+     4,
+     true,
+     "2026-01-04 00:00:00.000000+00",
+     "a",
+     "POINT(20 20)"
+    ],
+    [
+     null,
+     true,
+     "2026-01-06 00:00:00.000000+00",
+     1,
+     "POINT(30 30)"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_a06",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true
+    ],
+    [
+     2,
+     false
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     4,
+     true
+    ],
+    [
+     4,
+     true
+    ],
+    [
+     null,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_a07",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "created_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "metadata",
+     "type": "JSON",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "location",
+     "type": "GEOGRAPHY",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "C_a08",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": []
+  }
+ },
+ {
+  "id": "C_a09",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "created_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "C_a10",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "C_a11",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Column metadata of type JSON cannot be used in SELECT DISTINCT"
+   }
+  }
+ },
+ {
+  "id": "C_a12",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "o",
+     "type": "STRUCT<order_id INT64, is_valid BOOL, created_at TIMESTAMP, metadata JSON, location GEOGRAPHY>",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "C_a13",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "C_a14",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "C_b01",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     4
+    ],
+    [
+     4
+    ],
+    [
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_b02",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true
+    ],
+    [
+     2,
+     false
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     4,
+     true
+    ],
+    [
+     4,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_b03",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     2
+    ],
+    [
+     5
+    ],
+    [
+     5
+    ],
+    [
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_b04",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     false,
+     2
+    ],
+    [
+     null,
+     3
+    ],
+    [
+     true,
+     1
+    ],
+    [
+     true,
+     4
+    ],
+    [
+     true,
+     4
+    ],
+    [
+     true,
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_b05",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "created_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "metadata",
+     "type": "JSON",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "location",
+     "type": "GEOGRAPHY",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "created_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "metadata",
+     "type": "JSON",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "location",
+     "type": "GEOGRAPHY",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true,
+     null,
+     null,
+     null
+    ],
+    [
+     2,
+     false,
+     "1970-01-01 00:00:00.000000+00",
+     null,
+     "POINT(-70 -30)"
+    ],
+    [
+     3,
+     null,
+     null,
+     {
+      "z": [
+       true,
+       null
+      ]
+     },
+     null
+    ],
+    [
+     4,
+     true,
+     "0001-01-01 00:00:00.000000+00",
+     "b",
+     "POINT(2 2)"
+    ],
+    [
+     4,
+     true,
+     "9999-12-31 23:59:59.999999+00",
+     0,
+     "POINT(1 1)"
+    ],
+    [
+     null,
+     true,
+     null,
+     false,
+     "LINESTRING(0 0, 1 1)"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_b06",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1,
+     true
+    ],
+    [
+     2,
+     false
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     4,
+     true
+    ],
+    [
+     4,
+     true
+    ],
+    [
+     null,
+     true
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_b07",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "is_valid",
+     "type": "BOOL",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "created_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "metadata",
+     "type": "JSON",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "location",
+     "type": "GEOGRAPHY",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "C_b08",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  },
+  "execution": {
+   "outcome": "rows",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ],
+   "rows": [
+    [
+     1
+    ],
+    [
+     3
+    ],
+    [
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "id": "C_b09",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "created_at",
+     "type": "TIMESTAMP",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "C_b10",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "C_b11",
+  "dry_run": {
+   "verdict": "reject",
+   "error": {
+    "reason": "invalidQuery",
+    "message": "Column metadata of type JSON cannot be used in SELECT DISTINCT"
+   }
+  }
+ },
+ {
+  "id": "C_b12",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "o",
+     "type": "STRUCT<order_id INT64, is_valid BOOL, created_at TIMESTAMP, metadata JSON, location GEOGRAPHY>",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "C_b13",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "n",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "C_b14",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "order_id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_01",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_02",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_03",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_04",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_05",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "name",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_06",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_07",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "x",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_08",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_09",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_10",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "d",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_11",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "p",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_12",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_13",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_14",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_15",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_16",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_17",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_18",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_19",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "STRING",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_20",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_21",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_22",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_23",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_24",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_25",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "one",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_26",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "f",
+     "type": "FLOAT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_27",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_28",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_29",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_30",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_31",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "c",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_32",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ },
+ {
+  "id": "E_33",
+  "dry_run": {
+   "verdict": "accept",
+   "statement_type": "SELECT",
+   "schema": [
+    {
+     "name": "id",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    },
+    {
+     "name": "nothing",
+     "type": "INT64",
+     "mode": "NULLABLE"
+    }
+   ]
+  }
+ }
+]

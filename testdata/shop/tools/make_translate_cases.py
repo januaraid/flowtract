@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""Writes the cases of `flowtract translate` that are not real artifacts, and their list.
+
+    python testdata/shop/tools/make_translate_cases.py <out dir> [--formal <formal dir>] [--bundle <analyzer bundle dir>]
+    python testdata/shop/tools/make_translate_cases.py --list
+
+Reads  testdata/shop/artifacts/real/dataform/compile.json   (exact CLI output; never modified here)
+Writes <out dir>/dataform/<case>.json     Dataform compile results in which the compiled SQL of one or two
+                                          tables was replaced (given as --compiled)
+       <out dir>/lean/                    the source of one small Lean project with the schema declarations
+                                          of the project cases (needs --formal: the lakefile names that
+                                          directory); it is built by the caller (`lake build`)
+       <out dir>/project/<case>/          per project case a `flowtract.toml` that names one of those
+                                          declarations (given as --project, after the caller copied the
+                                          compiled modules of <out dir>/lean into its `lib`)
+       <out dir>/combined/<case>/         a project of that kind together with a Dataform compile result
+                                          with replaced SQL (`compile.json`, given as --compiled)
+       <out dir>/bundle/<case>/           with --bundle: an analyzer bundle whose module differs from the given
+                                          one by one appended custom section (given to
+                                          `flowtract-dev translate --analyzer-bundle`)
+With --list it writes testdata/shop/artifacts/TRANSLATE-CASES.md (the list of all cases; committed) and
+nothing else. The out dir must not exist or must be empty; nothing of it is committed.
+
+Standard library only, deterministic. **None of the written files is the output of Dataform, of dbt or of
+the analyzer build.** The exit codes of the list are what the translator of the formal specification answered
+when the list was last updated (scripts/check_translate.py compares every run with it); they are observations
+of that translator, not decisions made here.
+"""
+import json
+import shutil
+import sys
+from pathlib import Path
+
+SHOP = Path(__file__).resolve().parent.parent
+REAL = SHOP / "artifacts" / "real"
+LIST = SHOP / "artifacts" / "TRANSLATE-CASES.md"
+P = "flowtract-fixture."
+VALID_ORDERS = P + "mart.valid_orders"
+ORDERS = "`flowtract-fixture.raw.orders`"
+
+DELIVERED, USAGE, INPUT, UNSUPPORTED, FAILED = "delivered (0)", "wrong use (2)", "unusable input (3)", "unsupported (4)", "failure of the tool (5)"
+
+# Every node of the real artifacts as a target: (framework, target, outcome).
+REAL_TARGETS = [(fw, t, {"0": DELIVERED, "3": INPUT, "4": UNSUPPORTED}[code]) for fw, t, code in (line.split() for line in """
+dataform flowtract-fixture.mart.valid_orders 0
+dataform flowtract-fixture.mart.orders_current 4
+dataform flowtract-fixture.staging.order_events_log 4
+dataform flowtract-fixture.staging.stg_customers 4
+dataform flowtract-fixture.staging.stg_orders 4
+dataform flowtract-fixture.mart.daily_revenue_mv 4
+dataform flowtract-fixture.mart.disabled_table 4
+dataform flowtract-fixture.mart.events_incremental_ops 4
+dataform flowtract-fixture.mart.events_insert_overwrite 4
+dataform flowtract-fixture.mart.events_merge_predicates 4
+dataform flowtract-fixture.mart.events_partitioned 4
+dataform flowtract-fixture.mart.events_protected 4
+dataform flowtract-fixture.mart.jit_event_summary 4
+dataform flowtract-fixture.mart.js_defined_table 4
+dataform flowtract-fixture.mart.orders_with_ops 4
+dataform flowtract-fixture.mart.op_customer_snapshot 4
+dataform flowtract-fixture.staging.op_purge_old_events 4
+dataform flowtract-fixture.assertions.mart_orders_with_ops_assertions_uniqueKey_0 4
+dataform flowtract-fixture.assertions.mart_orders_with_ops_assertions_rowConditions 4
+dataform flowtract-fixture.mart.order_ids_seen 4
+dataform flowtract-fixture.mart.shipped_events 4
+dataform flowtract-fixture.mart.daily_revenue_ambiguous 4
+dataform flowtract-fixture.mart.customer_revenue 4
+dataform flowtract-fixture.mart.daily_revenue 4
+dataform flowtract-fixture.mart.event_type_counts 4
+dataform flowtract-fixture.assertions.assert_revenue_not_negative 4
+dbt flowtract-fixture.mart.valid_orders 0
+dbt flowtract-fixture.mart.events_since_cutoff 4
+dbt flowtract-fixture.mart.orders_current 4
+dbt flowtract-fixture.staging.order_events_log 4
+dbt flowtract-fixture.staging.stg_customers 4
+dbt flowtract-fixture.staging.stg_orders 4
+dbt model.shop.eph_recent_orders 4
+dbt flowtract-fixture.mart.events_always_rebuilt 4
+dbt flowtract-fixture.mart.events_insert_overwrite 4
+dbt flowtract-fixture.mart.events_microbatch 4
+dbt flowtract-fixture.mart.events_partitioned 4
+dbt flowtract-fixture.mart.events_protected 4
+dbt flowtract-fixture.mart.events_protected_flag_branch 4
+dbt flowtract-fixture.mart.orders_expression_key 4
+dbt flowtract-fixture.mart.orders_flag_table 4
+dbt flowtract-fixture.mart.orders_merge_columns 4
+dbt flowtract-fixture.mart.orders_string_key 4
+dbt flowtract-fixture.mart.orders_via_ephemeral 4
+dbt flowtract-fixture.mart.orders_with_hooks 4
+dbt flowtract-fixture.mart.orders_snapshot 4
+dbt flowtract-fixture.raw.country_names 4
+dbt operation.shop.shop-on-run-start-0 4
+dbt operation.shop.shop-on-run-end-0 4
+dbt test.shop.unique_orders_merge_columns_order_id.2155999efe 4
+dbt test.shop.not_null_orders_merge_columns_order_id.649fc20f3e 4
+dbt unit_test.shop.order_events_log.order_events_log_incremental_branch 4
+dbt unit_test.shop.order_events_log.order_events_log_creation_branch 4
+dbt flowtract-fixture.mart.py_order_counts 4
+dbt flowtract-fixture.mart.order_ids_seen 4
+dbt flowtract-fixture.mart.shipped_events 4
+dbt flowtract-fixture.mart.customer_revenue 4
+dbt flowtract-fixture.mart.daily_revenue 4
+dbt flowtract-fixture.mart.event_type_counts 4
+dbt test.shop.assert_revenue_not_negative 4
+dbt flowtract-fixture.mart.no_such_table 3
+dataform flowtract-fixture.mart.no_such_table 3
+""".strip().splitlines())]
+
+DEEP_TERMS = 30000
+
+# Dataform cases: (file name, {table name: compiled SQL}, target, what was changed, outcome).
+# The declared dependencies are left as they are.
+SQL_CASES = [
+    ("columns-reordered.json", {"valid_orders": f"SELECT amount_cents + order_id AS s, is_cancelled, order_id FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs an expression and columns in another order.", DELIVERED),
+    ("safe-call.json", {"valid_orders": f"SELECT SAFE.ABS(order_id) AS s, order_id FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders calls a function in its SAFE form.", DELIVERED),
+    ("two-nodes.json",
+     {"stg_orders": f"SELECT order_id, customer_id, amount_cents + 1 AS amount_plus, ABS(amount_cents) AS abs_amount, is_cancelled FROM {ORDERS} WHERE amount_cents IS NULL OR order_id = customer_id",
+      "daily_revenue": "SELECT order_id, amount_plus FROM `flowtract-fixture.staging.stg_orders` WHERE NOT is_cancelled AND abs_amount < 5"},
+     P + "mart.daily_revenue", "staging.stg_orders and mart.daily_revenue are queries inside the fragment: a closure of two nodes.", DELIVERED),
+    ("syntax-error.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE"},
+     VALID_ORDERS, "The SQL of mart.valid_orders ends after WHERE.", UNSUPPORTED),
+    ("unknown-column.json", {"valid_orders": f"SELECT nothing FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders selects a column the declared schema does not have.", UNSUPPORTED),
+    ("timestamp-read.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE ordered_at IS NULL"},
+     VALID_ORDERS, "mart.valid_orders reads the TIMESTAMP column ordered_at in its filter.", UNSUPPORTED),
+    ("select-star.json", {"valid_orders": f"SELECT * FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs every column, the TIMESTAMP columns included.", UNSUPPORTED),
+    ("three-way-and.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE NOT is_cancelled AND 0 < amount_cents AND order_id = 1"},
+     VALID_ORDERS, "The filter of mart.valid_orders is a conjunction of three conditions.", UNSUPPORTED),
+    ("unnamed-column.json", {"valid_orders": f"SELECT order_id + 1 FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs an expression without a name.", UNSUPPORTED),
+    ("duplicate-column.json", {"valid_orders": f"SELECT order_id, order_id AS Order_ID FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs two columns whose names differ in letter case only.", UNSUPPORTED),
+    ("order-and-limit.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} ORDER BY order_id LIMIT 3"},
+     VALID_ORDERS, "mart.valid_orders has ORDER BY and LIMIT.", UNSUPPORTED),
+    ("typed-literals.json", {"valid_orders": f"SELECT order_id + 9223372036854775807 AS x, -5 AS neg, TRUE AS t, CAST(NULL AS INT64) AS n FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs literals, one of them a typed NULL.", UNSUPPORTED),
+    ("undeclared-dependency.json", {"valid_orders": "SELECT customer_id FROM `flowtract-fixture.raw.customers`"},
+     VALID_ORDERS, "mart.valid_orders reads raw.customers, which is not among its declared dependencies.", INPUT),
+    ("unknown-table.json", {"valid_orders": "SELECT order_id FROM `flowtract-fixture.raw.nothing`"},
+     VALID_ORDERS, "mart.valid_orders reads a table that is neither a node nor a declared source.", INPUT),
+    ("table-name-case.json", {"valid_orders": "SELECT order_id FROM `flowtract-fixture.raw.ORDERS`"},
+     VALID_ORDERS, "mart.valid_orders names raw.orders in another letter case.", INPUT),
+    ("reads-itself.json", {"valid_orders": "SELECT order_id FROM `flowtract-fixture.mart.valid_orders`"},
+     VALID_ORDERS, "mart.valid_orders reads its own table.", INPUT),
+    ("deep-expression.json", {"valid_orders": "SELECT " + " + ".join(["order_id"] * DEEP_TERMS) + f" AS s FROM {ORDERS}"},
+     VALID_ORDERS, f"mart.valid_orders outputs a sum of {DEEP_TERMS} terms: the analyzer module exhausts its stack (a trap), under the fixed limits of the run.", FAILED),
+]
+
+ORDERS_COLUMNS = """[ { name := "order_id", type := .int64 },
+          { name := "customer_id", type := .int64 },
+          { name := "amount_cents", type := .int64 },
+          { name := "is_cancelled", type := .bool },
+          { name := "ordered_at", type := .timestamp },
+          { name := "updated_at", type := .timestamp }%s ]"""
+
+# Project cases: (directory name, Lean constant, its definition, what the project declares, outcome).
+# Read with the real Dataform artifact and the target mart.valid_orders.
+PROJECT_CASES = [
+    ("declared-as-the-fixture", "asFixture",
+     'def asFixture : List Table :=\n  [ { table := "flowtract-fixture.raw.orders"\n      columns :=\n        ' + ORDERS_COLUMNS % "" + " } ]",
+     "The declaration of raw.orders of the fixture, alone (the control of the cases below).", DELIVERED),
+    ("no-declaration-of-the-source", "withoutOrders",
+     'def withoutOrders : List Table :=\n  [ { table := "flowtract-fixture.raw.customers"\n      columns := [ { name := "customer_id", type := .int64 } ] } ]',
+     "No schema is declared for raw.orders, which mart.valid_orders reads.", INPUT),
+    ("unknown-type-in-the-source", "unknownType",
+     'def unknownType : List Table :=\n  [ { table := "flowtract-fixture.raw.orders"\n      columns :=\n        ' + ORDERS_COLUMNS % ',\n          { name := "note", type := .other "FUTURETYPE" }' + " } ]",
+     "raw.orders is declared with one more column, of a type the analyzer does not know (`.other \"FUTURETYPE\"`).", UNSUPPORTED),
+    ("column-missing-in-the-declaration", "withoutAmount",
+     'def withoutAmount : List Table :=\n  [ { table := "flowtract-fixture.raw.orders"\n      columns :=\n        [ { name := "order_id", type := .int64 },\n          { name := "customer_id", type := .int64 },\n          { name := "is_cancelled", type := .bool } ] } ]',
+     "raw.orders is declared without the column amount_cents, which mart.valid_orders reads.", UNSUPPORTED),
+    ("declaration-not-a-literal", "computed",
+     "def computed : List Table := asFixture.map fun t => { t with table := t.table }",
+     "The schema constant is computed by a function and is not a literal.", INPUT),
+    ("no-such-constant", "absent", None,
+     "`flowtract.toml` names a schema constant the project does not define.", INPUT),
+]
+
+DEEP_STRUCT = 33
+
+
+def nested(depth):
+    """A STRUCT type nested `depth` times around INT64, as Lean source."""
+    t = ".int64"
+    for _ in range(depth):
+        t = f'.struct [.mk "f" ({t}) .nullable]'
+    return t
+
+
+PROJECT_CASES += [
+    ("table-names-equal-up-to-case", "sameUpToCase",
+     'def sameUpToCase : List Table :=\n  [ { table := "flowtract-fixture.raw.orders"\n      columns :=\n        ' + ORDERS_COLUMNS % ""
+     + ' },\n    { table := "flowtract-fixture.raw.Orders"\n      columns := [ { name := "order_id", type := .int64 } ] } ]',
+     "Two tables are declared whose names differ in letter case only (raw.orders, raw.Orders).", INPUT),
+    ("blank-table-name-part", "blankPart",
+     'def blankPart : List Table :=\n  [ { table := "flowtract-fixture.raw.orders"\n      columns :=\n        ' + ORDERS_COLUMNS % ""
+     + ' },\n    { table := "flowtract-fixture. .customers"\n      columns := [ { name := "customer_id", type := .int64 } ] } ]',
+     "A declared table has a name with a blank part (`flowtract-fixture. .customers`).", INPUT),
+    ("declaration-nested-too-deep", "tooDeep",
+     'def tooDeep : List Table :=\n  [ { table := "flowtract-fixture.raw.orders"\n      columns :=\n        ' + ORDERS_COLUMNS % (',\n          { name := "deep", type := ' + nested(DEEP_STRUCT) + ' }') + " } ]",
+     f"raw.orders is declared with one more column, a STRUCT nested {DEEP_STRUCT} times.", UNSUPPORTED),
+    ("no-schemas-key", None, None,
+     "`flowtract.toml` has no `schemas` key: the project declares no schemas.", INPUT),
+]
+
+# Combined cases: (directory name, Lean constant, its definition, {table name: compiled SQL}, what, outcome).
+# A project with its own declaration and a Dataform compile result with replaced SQL; target mart.valid_orders.
+# UNUSED_COLUMNS: the columns of the first case whose types have no value semantics in the formal model.
+UNUSED_COLUMNS = ["created_at", "payload", "location"]
+COMBINED_CASES = [
+    ("unused-columns-of-unsupported-types", "mixedTypes",
+     'def mixedTypes : List Table :=\n  [ { table := "flowtract-fixture.raw.orders"\n      columns :=\n        [ { name := "order_id", type := .int64 },\n'
+     '          { name := "is_valid", type := .bool },\n          { name := "created_at", type := .timestamp },\n'
+     '          { name := "payload", type := .json },\n          { name := "location", type := .geography } ] } ]',
+     {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE is_valid = TRUE"},
+     "raw.orders is declared with the columns order_id INT64, is_valid BOOL, created_at TIMESTAMP, payload JSON and location GEOGRAPHY; "
+     "mart.valid_orders selects the INT64 column under a filter on the BOOL column (`SELECT order_id FROM ... WHERE is_valid = TRUE`). "
+     "The three other columns are not used and are listed as left out of the model.", DELIVERED),
+]
+
+# Bundle cases: (directory name, what, outcome). Real Dataform artifact, target mart.valid_orders.
+BUNDLE_CASES = [
+    ("other-module", "The analyzer module has one more custom section (`ft`, empty) at its end: the same code, another SHA-256.", FAILED),
+]
+
+
+def lean_source():
+    body = "\n\n".join([d for _, _, d, _, _ in PROJECT_CASES if d] + [d for _, _, d, _, _, _ in COMBINED_CASES])
+    return ("import Flowtract.Schema\n\n/-!\nSchema declarations of the project cases of `flowtract translate`"
+            " (testdata/shop/tools/make_translate_cases.py).\nFictional; written by that script.\n-/\n\n"
+            "namespace Cases\n\nopen Flowtract.Schema\n\n" + body + "\n\nend Cases\n")
+
+
+def write_artifact(path, graph_text, queries):
+    """The real compile result with the compiled SQL of the tables named replaced."""
+    graph = json.loads(graph_text)
+    left = dict(queries)
+    for t in graph["tables"]:
+        if t["target"]["name"] in left:
+            t["query"] = left.pop(t["target"]["name"])
+    assert not left, path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(graph, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+
+
+def write_cases(out, formal, bundle):
+    if out.exists() and any(out.iterdir()):
+        sys.exit(f"{out} exists and is not empty")
+    graph_text = (REAL / "dataform" / "compile.json").read_text(encoding="utf-8")
+    (out / "dataform").mkdir(parents=True)
+    for name, queries, _, _, _ in SQL_CASES:
+        write_artifact(out / "dataform" / name, graph_text, queries)
+    if formal is not None:
+        lean = out / "lean"
+        lean.mkdir()
+        (lean / "Cases.lean").write_text(lean_source(), encoding="utf-8", newline="\n")
+        (lean / "lakefile.toml").write_text(
+            'name = "translate-cases"\ndefaultTargets = ["Cases"]\n\n[[lean_lib]]\nname = "Cases"\n\n[[require]]\nname = "flowtract-formal"\npath = '
+            + json.dumps(formal.resolve().as_posix()) + "\n", encoding="utf-8", newline="\n")
+        toolchain = (formal / "lean-toolchain").read_text(encoding="utf-8")
+        (lean / "lean-toolchain").write_text(toolchain, encoding="utf-8", newline="\n")
+        projects = [(out / "project" / name, constant) for name, constant, _, _, _ in PROJECT_CASES]
+        for name, constant, _, queries, _, _ in COMBINED_CASES:
+            projects.append((out / "combined" / name, constant))
+            write_artifact(out / "combined" / name / "compile.json", graph_text, queries)
+        for d, constant in projects:
+            d.mkdir(parents=True, exist_ok=True)
+            schemas = f'schemas = "Cases.{constant}"\n' if constant else ""
+            (d / "flowtract.toml").write_text(f'[catalog]\nroots = ["Cases"]\nlib = "lib"\nsrc = "."\n{schemas}', encoding="utf-8", newline="\n")
+            (d / "lean-toolchain").write_text(toolchain, encoding="utf-8", newline="\n")
+            (d / "lib").mkdir()
+    if bundle is not None:
+        d = out / "bundle" / "other-module"
+        d.mkdir(parents=True)
+        module = (bundle / "flowtract_analyzer.wasm").read_bytes()
+        # a custom section: id 0, 3 bytes: a name of 2 bytes, no content
+        (d / "flowtract_analyzer.wasm").write_bytes(module + b"\x00\x03\x02ft")
+        shutil.copyfile(bundle / "flowtract_analyzer.desc", d / "flowtract_analyzer.desc")
+
+
+def write_list():
+    rows = ["# Cases of `flowtract translate`", "",
+            "Written by `python testdata/shop/tools/make_translate_cases.py --list`. Do not edit by hand; change the",
+            "script and run it again. `scripts/check_translate.py` runs every case and compares the exit code with",
+            "this list.", "",
+             "Classes that no case here reaches, because no input from outside produces them: a typing failure of the",
+             "translated closure and an empty output list (both a failure of the tool, 5, by the specification).", "",
+            "*Outcome* is the outcome and exit code of `flowtract translate --framework ... --dialect googlesql",
+            "--engine bigquery --project ... --target ...` for the case. It is what the translator of the formal",
+            "specification answered when the list was last updated, not a decision made here. Exit code 0 means",
+            "that the compiled SQL was converted into the formal model; **it is never a verification result**.",
+            "A failure of the tool (5) is never a statement about the SQL.", "",
+            "## Real artifacts", "",
+            "Every node of the real artifacts (`artifacts/real/dataform/compile.json`; `artifacts/real/dbt/creation`,",
+            "`incremental` and `full-refresh`) as the target, and one name that no node has, with the fixture project",
+            "of the framework (`dataform/flowtract`, `dbt/flowtract`) as `--project`.", "",
+            "| Case | Target | Outcome |", "| --- | --- | --- |"]
+    rows += [f"| `real/{fw}` | `{t}` | {o} |" for fw, t, o in REAL_TARGETS]
+    rows += ["", "## Dataform compile results with replaced SQL", "",
+             "Derived from `artifacts/real/dataform/compile.json` by replacing the compiled SQL (`query`) of the tables",
+             "named; everything else, the declared dependencies included, is unchanged. **None of these files is the",
+             "output of Dataform.** Read with the fixture project `dataform/flowtract`.", "",
+             "| Case | What was changed | Target | Outcome |", "| --- | --- | --- | --- |"]
+    rows += [f"| `dataform/{n}` | {w} | `{t}` | {o} |" for n, _, t, w, o in SQL_CASES]
+    rows += ["", "## Projects with other schema declarations", "",
+             "The real Dataform artifact, read with a generated Lean project whose `flowtract.toml` names another",
+             "schema constant. Fictional declarations written by the script.", "",
+             "| Case | What the project declares | Target | Outcome |", "| --- | --- | --- | --- |"]
+    rows += [f"| `project/{n}/` | {w} | `{VALID_ORDERS}` | {o} |" for n, _, _, w, o in PROJECT_CASES]
+    rows += ["", "## Projects with other schema declarations and replaced SQL", "",
+             "A generated Lean project as above, together with a Dataform compile result derived from the real one by",
+             "replacing the compiled SQL of mart.valid_orders (`compile.json` in the directory of the case).", "",
+             "| Case | What the project declares and what the SQL is | Target | Outcome |", "| --- | --- | --- | --- |"]
+    rows += [f"| `combined/{n}/` | {w} | `{VALID_ORDERS}` | {o} |" for n, _, _, _, w, o in COMBINED_CASES]
+    rows += ["", "## Other analyzer bundles", "",
+             "The real Dataform artifact and the fixture project, with an analyzer bundle named at run time",
+             "(`flowtract-dev translate --analyzer-bundle`; the product has no such option). **The module of such a",
+             "case is not a build of the analyzer.**", "",
+             "| Case | What differs | Target | Outcome |", "| --- | --- | --- | --- |"]
+    rows += [f"| `bundle/{n}/` | {w} | `{VALID_ORDERS}` | {o} |" for n, w, o in BUNDLE_CASES]
+    LIST.write_text("\n".join(rows) + "\n", encoding="utf-8", newline="\n")
+
+
+def unused_columns():
+    """For scripts/check_translate.py: the case of the unused columns and the columns it declares unused."""
+    return f"combined/{COMBINED_CASES[0][0]}/", list(UNUSED_COLUMNS)
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["--list"]:
+        write_list()
+        return 0
+    if not args or args[0].startswith("--"):
+        print(__doc__)
+        return 2
+    out, formal, bundle = Path(args[0]), None, None
+    rest = args[1:]
+    while rest:
+        if len(rest) < 2 or rest[0] not in ("--formal", "--bundle"):
+            print(__doc__)
+            return 2
+        if rest[0] == "--formal":
+            formal = Path(rest[1])
+        else:
+            bundle = Path(rest[1])
+        rest = rest[2:]
+    write_cases(out, formal, bundle)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -67,13 +67,13 @@ REAL_CASES = [
      "`--compiled`, with `dbt/incremental/` as `--compiled-incremental`", "", INPUT, ""),
     ("dbt/creation/", CREATION_ALONE, ALONE, "", DELIVERED, INPUT),
     ("dbt/creation/", CREATION_ALONE, ALONE, VALID_ORDERS, DELIVERED, INPUT),
-    ("dbt/creation/", CREATION_ALONE, ALONE, "flowtract-fixture.staging.order_events_log", UNSUPPORTED, INPUT),
+    ("dbt/creation/", CREATION_ALONE, ALONE, "flowtract-fixture.staging.order_events_log", INPUT, ""),
     ("dbt/creation/",
      "The real creation set given twice: one compile result cannot be both states.",
      "`--compiled` and `--compiled-incremental` (the same directory)", "", INPUT, ""),
     ("dbt/creation/", PAIR_ALONE, PAIR, "", DELIVERED, ""),
     ("dbt/creation/", PAIR_ALONE, PAIR, VALID_ORDERS, DELIVERED, ""),
-    ("dbt/creation/", PAIR_ALONE, PAIR, EVENTS_LOG, UNSUPPORTED, ""),
+    ("dbt/creation/", PAIR_ALONE, PAIR, EVENTS_LOG, INPUT, ""),
     ("dbt/creation/", PAIR_ALONE, PAIR, "flowtract-fixture.mart.events_protected", DELIVERED, ""),
     ("dbt/creation/", TRIPLE_WHAT, TRIPLE, "flowtract-fixture.mart.events_since_cutoff", DELIVERED, ""),
     ("dbt/creation/", TRIPLE_WHAT, TRIPLE, "flowtract-fixture.mart.events_protected_flag_branch", UNSUPPORTED, ""),
@@ -89,6 +89,14 @@ REAL_CASES = [
      "The real compile result: `mart.jit_event_summary` is compiled at run time (`jitCode`), the "
      "artifact has no query for it.",
      "`--compiled`", "flowtract-fixture.mart.jit_event_summary", UNSUPPORTED, ""),
+    ("dataform/compile.json",
+     "The real compile result: the SQL of the view `mart.daily_revenue_ambiguous` "
+     "(`definitions/invalid/`) is invalid in BigQuery (the column `amount_cents` is ambiguous). "
+     "`read` analyses no SQL, so the reading is delivered. `flowtract translate` refuses this "
+     "target as outside the supported range (4; TRANSLATE-CASES.md) - in the present version "
+     "already because of a node the view depends on (`staging.stg_orders`, an expression of type "
+     "DATE), so the analysis does not reach the ambiguous column itself.",
+     "`--compiled`", "flowtract-fixture.mart.daily_revenue_ambiguous", DELIVERED, ""),
 ]
 EXPECTED = {
     "dataform/dangling-dependency.json": (INPUT, "", ""),
@@ -817,8 +825,10 @@ def main():
         "",
         "Unmodified CLI output, committed in `real/` (see `real/PROVENANCE.md`). The first three",
         "are artifacts a reader has to reject. The creation set of dbt alone is readable: each",
-        "incremental model is then a node outside the supported range, which matters only for",
-        "a target whose closure has one. The same holds without the full-refresh set for the",
+        "incremental model is then not read as an incremental node, which matters only for a",
+        "target whose closure has one — for such a target a required compile result is missing,",
+        "and the outcome is unusable input (3), not unsupported (owner decision 2026-12-13,",
+        "eighth directive). The same holds without the full-refresh set for the",
         "incremental models whose full refresh is allowed (`staging.order_events_log`); a model",
         "declared never to be rebuilt (`mart.events_protected`) needs no full-refresh set. With",
         "all three sets, a model whose code under the flag fits no query of the model",

@@ -1,0 +1,20 @@
+syntax = "proto2";
+package t3;
+
+message I {
+  optional int32 a = 1;
+  optional string s = 2;
+}
+
+message M {
+  optional I i = 1;
+  repeated I is = 2;
+  repeated int32 n = 3;
+  repeated sint64 pn = 4 [packed = true];
+  oneof o {
+    int32 oi = 5;
+    string os = 6;
+    I om = 7;
+  }
+  map<string, int32> m = 8;
+}
