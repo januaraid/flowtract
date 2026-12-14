@@ -316,6 +316,13 @@ jobs:
           LABELS: ${{ needs.setup.outputs.labels }}
         run: |
           set -u
+          # With one artifact the download action puts its files into the directory itself,
+          # with several into one directory per artifact: bring the first form into the second.
+          if ls answers/*.json >/dev/null 2>&1; then
+            set -- $LABELS
+            if [ "$#" != 1 ]; then echo "::error::files without an artifact directory, but $# systems"; exit 1; fi
+            mkdir -p "answers/translate-answers-$1" && mv answers/*.json "answers/translate-answers-$1/"
+          fi
           (cd answers && sha256sum */*.json)
           status=0; first=""; count=0
           for os in $LABELS; do
