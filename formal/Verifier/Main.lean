@@ -820,6 +820,9 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         ((Verify.request i).evidence.flatMap fun ev =>
           (Assist.proofProblems (Verify.checkers i (Verify.libOf i.consts)) (Verify.request i) ev).map fun d =>
             match d with
+            | .notProved _ _ _ .refuted =>
+              "proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
+                "): a counterexample was confirmed in the formal model; the goal of this run does not hold"
             | .notProved _ _ _ verdict =>
               "proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
                 "): the evidence does not establish the goal of this run (" ++ reprStr verdict ++ ")"
@@ -832,7 +835,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         | .failed d => [d]
         | .input (.artifact d) => [d]
         | _ => []
-      return checkEnd p "proof" target o problems ((Verify.entries i).map Verify.entryJson)
+      return checkEnd p "proof" target o problems ((Verify.entries i).map (Verify.entryJson i))
     | _ =>
       if let some o := Verify.fault i then
         return endOf p.shape o (match o with

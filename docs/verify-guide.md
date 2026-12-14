@@ -18,7 +18,9 @@
   信頼できないプロジェクトや証明は、隔離した環境で扱う。
 - **3 つのコマンドは、プロジェクトを、利用者のビルドの出力（`.lake/build`）ではなく、プロジェクトの中の Flowtract 自身のビルド領域（`.flowtract`）にビルドする**（7 章）。
   `.lake/build` は、読まず、書かず、消さない。`.flowtract` は、Git の管理から外す（`.gitignore` に `.flowtract/` と書く）。
-- 配布物は無い。いまは、このリポジトリをソースからビルドして使う。反例の検査（E4）、報告のビューワーへの統合（E5）は、まだ無い。
+- **反例の検査（E4）**: SQL が要件を満たさないとき、または実行時エラーになりうるとき、その具体例（反例）を Lean で書けば、`verify` がそれを検査して報告する（5.1 節）。
+  反例を自動で探す機能は無い。反例は、形式モデルの上の反例であり、BigQuery での再現を確かめたものではない。
+>>>>>>> 1965671 (E4: checking of counterexamples — specification, verifier, report, fixture and product check)
 
 ## 1. 全体の流れ（8 つの手順）
 
@@ -212,7 +214,97 @@ theorem run_sat : Shop.Goals.normalExecution.sat := Flowtract.Verify.satGoal_nil
 - `witness`（前提が同時に成り立ちうることの定理）が無い証明は、前提が矛盾していて中身の無い証明かもしれないので、受け入れられない。
 - 命題に明示された前提より少ない前提で証明してよい。そのときは、証拠の `used` に、使う前提を目標の順に並べる。
   **要件体系が明示していない前提を `used` に書いた証拠は、その定理がその前提のもとの目標を本当に証明していても、受け入れられない（1）。**
-- 目標が偽である（SQL が要件を満たさない）と分かったら、証明をこじつけず、入力と出力の具体例を添えて報告する。反例の検査は、この版には無い。
+- 目標が偽である（SQL が要件を満たさない）と分かったら、証明をこじつけず、反例を書く（5.1 節）。
+
+### 5.1 目標が偽のとき: 反例を書く
+
+「証明が書けない」ことと「実装が要件に反している」ことは、別のことである。後者を示すのが**反例**で、Flowtract は、書かれた反例の候補を検査する。
+反例を探すのは、外部の AI か人である（Flowtract は探さない）。この節の書式（証拠の欄 `counterexample`、型 `Flowtract.Verify.Counterexample`）は実装者の設計で、承認されていない。
+
+反例は 2 つからなる。
+
+1. **データ**: 型 `Flowtract.Verify.Counterexample` の定数。宣言した外部入力テーブルごとの行（`inputs`）と、1 つの実行の結果（`outcome`。成功なら
+   `.success 行…` で対象テーブルの行、実行時エラーなら `.failure`）。`note` は作成者の説明で、Flowtract は確かめない。
+   行は、値のモデルの列（BOOL と INT64 の列を宣言の順に。ほかの型の列は入らない）の値の並びで、`Value.int 7`、`Value.int (-3)`、`Value.bool true`、NULL は `none` と書く。
+   **データは書かれたとおりに読まれる**（表・行・値を書き下したリテラル。計算やほかの定数の参照は読めず、その候補は確認されない）。
+2. **定理**: そのデータが、今回のモデルの反例であること。
+   - 事後条件（`post`）の命題に対して: `Flowtract.Verify.postRefutes <Goals>.model <文> [<その命題に明示された前提のすべて>] <データ>`。
+     入力が宣言スキーマに適合し、**明示された前提をすべて**満たし、モデルがその成功する実行を許し、その結果のテーブルが文を満たさない。
+   - 正常実行（と `success` の種類の命題）に対して: `Flowtract.Verify.runRefutes <Goals>.model [<明示された前提のすべて>] <データ>`。
+     入力については同じ。モデルがその実行を許し、その実行は成功でない。
+
+ノードがすべてテーブルのモデルでは、定理はたいてい、カーネルが行う計算で示せる。補題 `postRefutes_of_runs`・`runRefutes_of_runs` に、
+検査 `Counterexample.runs`（データが宣言した入力テーブルだけを挙げ、行が宣言の型を持ち、提示した結果が、評価器 `Model.run` の計算した結果そのものである。
+出力の行は入力の行の順）を `by decide` で渡す。残るのは、前提が入力で成り立つことと、結果が文に反することである。
+`by decide` が通らないのは、提示した結果が評価器の結果と違う（行と順序を見直す）か、評価器が何も計算しないモデル（論理ビュー、失敗する被演算子の隣の AND・OR、`SAFE.` の呼び出し）である。
+後者は `Counterexample.Presents` を補題で手で示す。
+
+```lean
+import Shop.Goals
+import Flowtract.Verify.Counterexample   -- 反例の定義と補題
+
+namespace Shop.Cx
+
+open Flowtract Flowtract.Sql Flowtract.Verify
+
+/-- 金額が 0 の注文 1 件。SQL からフィルタが消えていて、この注文が出力に入る。 -/
+def zeroOrder : Counterexample :=
+  { inputs := [("my-project.raw.orders", [[Value.int 7, Value.int 3, Value.int 0, Value.bool false]])]
+    outcome := .success [[Value.int 7, Value.int 3, Value.int 0]]
+    note := "金額 0 の注文が出力に入る。" }
+
+theorem zeroOrder_refutes : postRefutes Shop.Goals.model Shop.amountsPositive [] zeroOrder :=
+  postRefutes_of_runs (by decide)   -- スキーマへの適合と、モデルがこの実行を許すこと
+    (by simp)                       -- 明示された前提（ここでは無い）が入力で成り立つ
+    rfl                             -- 提示した結果は `.success t`
+    (by                             -- `t` は文を満たさない
+      intro h
+      obtain ⟨amount, ha, hlt⟩ := h _ (List.mem_singleton.2 rfl)
+      cases ha
+      omega)
+
+/-- `amount_cents + 1` が INT64 の上限で桁あふれする（実行時エラー）。 -/
+def largestAmount : Counterexample :=
+  { inputs := [("my-project.raw.orders", [[Value.int 1, Value.int 10, Value.int 9223372036854775807, Value.bool false]])]
+    outcome := .failure }
+
+theorem largestAmount_refutes : runRefutes Shop.Goals.model [] largestAmount :=
+  runRefutes_of_runs (by decide) (by simp) rfl
+
+end Shop.Cx
+```
+
+**証拠の一覧**では、反例は欄 `counterexample` を持つ項目である。`proof` に定理を書き、`used` と `witness` は書かない。
+
+```lean
+{ proposition := "R-01.amounts-positive", counterexample := some ``Shop.Cx.zeroOrder, proof := ``Shop.Cx.zeroOrder_refutes },
+{ proposition := "flowtract:normal-execution", kind := .success,
+  counterexample := some ``Shop.Cx.largestAmount, proof := ``Shop.Cx.largestAmount_refutes }
+```
+
+**「反例」と報告されるのは、次がすべて確かめられたときだけである**: 定理がプロジェクトに在る。カーネルが、その定理を、**今回のコンパイル成果物から作り直したモデル**・
+その命題の文・その命題に明示された前提のすべて・定数から読んだデータについての、反駁の証明として受け入れる。許される公理だけに依存する。
+確かめられなかった候補は「確認されなかった候補」として理由つきで報告され、反例とは呼ばれない（その命題の結果は、ほかに証明が無ければ「証明されていない」）。たとえば:
+
+- 入力が宣言スキーマに適合しない、または明示された前提を満たさない（そのデータについての定理は証明できない。前提を外した定理は、今回の反駁ではない）。
+- 変更前の実装についての反例（定理が別のモデルについてのもの。生成されたモジュールが古いままでも、モデルは実行のたびに作り直されるので、受け入れられない）。
+- 別の文・別のデータについての定理、`sorry` に依存する定理、リテラルでないデータ。
+
+**報告**: 確認された反例があると、`verify` は終了コード 1 で終わり、その命題の結果は `counterexample`（文章では `COUNTEREXAMPLE`）、`reason` のコードは `counterexample` である。
+JSON の `counterexamples` に、反例ごとに、反する要件・条件・形式命題（`requirement`、`condition`、`statement`、`refutedGoal`。正常実行なら `violates` が `normalExecution`）、
+最終テーブル（`target`）、上流（`upstream`）、成り立っている前提（`premisesThatHold`）、期待される性質（`expected`）、理由（`reason`）、
+具体的な入力の行と、形式モデルでの実行の結果または実行時エラー（`content`。失敗する実行には、どのノードのどの行でどのエラーになるかを `computedDetail` に添える。
+これは読む人のために評価器で計算した情報で、カーネルが確かめた内容には入らない）、機械的に確かめた事実（`confirmed`）と作成者の説明（`content.authorNote`。`checkedByFlowtract` は `false`）が、分けて並ぶ。
+INT64 の値は JSON の数として書かれる（2^53 を超える値を正確に読めない JSON の実装に注意）。
+
+**反例は、形式モデルの上の反例である。** BigQuery で SQL を実行して再現を確かめたものではない。形式モデルは、文書化された意味論が排除しない結果を広く許す
+（評価の順序を仮定しない）ので、モデルが許す実行が、実際の BigQuery で起こるとは限らない。報告は、この限界を `scope`・`scopeText` で述べる。
+定理は「ある実行文脈で、モデルがこの実行を許す」ことを言い、その実行文脈は報告されない。
+
+有効な証明と、確認された反例が、同じ命題について同時に受け入れられたら、検査の仕組みの異常であり、終了コード 5 で終わる（健全なカーネルでは起こらない）。
+前提が明示されている命題では、反例は**明示された前提のすべて**のもとで示す。証明のように、一部の前提だけを選ぶことはできない。
+
+### 5.2 確かめる
 
 **確かめる。** `flowtract check --artifact proof <verify と同じパイプラインのオプション>`。証拠の問題を並べる。0 は「問題が見つからなかった」で、検証ではない。
 証拠が 1 件も無い場合も「問題なし」になる。成立したかどうかを決めるのは `verify` だけである。
@@ -244,7 +336,7 @@ flowtract verify \
 - **`--format json` では、どの終わり方でも、標準出力は 1 つの JSON 文書である**（7 章）。報告に至らなかった終わり（2・3・4・5）も同じ。
 - **識別**: 対象、要件体系の定数とそれを定義するモジュール（証拠の定数も）、要件体系のダイジェスト、成果物のファイルの SHA-256、依存閉包のノードとその定義のダイジェスト、フレームワーク・方言・エンジン、
   解析器のモジュール、宣言スキーマ、意味論のダイジェスト（プロジェクトがビルドされた形式パッケージのものと、ツールのもの。**異なれば成立しない**）、ツールの版。
-- **命題ごと**: `proved`（証明済み）か `notProved`（証明されていない）と、その理由（証拠が無い、定理の型が今回の目標でない、カーネルが受け入れない、
+- **命題ごと**: `proved`（証明済み）、`notProved`（証明されていない）、`counterexample`（形式モデルの上の反例が確認された。5.1 節）と、その理由（証拠が無い、定理の型が今回の目標でない、カーネルが受け入れない、
   許されない公理、充足可能性の定理が無い、など）。「証明済み」は、並んでいる前提のもとで、という意味である。
   文章の報告は、定理ごとに、検査の事実（プロジェクトに在るか、カーネルが受け入れたか、型が今回の目標か、公理）と、受け入れられなかった理由を並べる。
   **事後条件（`post`）の命題の「証明済み」は、成功した実行についての言明である**: 許される入力でパイプラインが成功したとき、結果のテーブルが文を満たす。
@@ -267,7 +359,7 @@ flowtract verify \
 | コード | 意味 | 例 |
 |---|---|---|
 | 0 | `verify`: 検証成立。`check`: 問題なし（検証ではない）。`instruct`: 作業パッケージを出した（検証ではない） | |
-| 1 | `verify`: 証明されていない命題がある、または検証するものが無い。`check`: 問題がある | 証拠が無い。定理の型が今回の目標でない（SQL が変わった、生成されたモジュールが古い・書き換えられた、別の命題の定理）。`sorry` や余分な公理。命題が 1 つも無く、証拠も無い。**正常実行の命題（Flowtract が生成する。5 章）が証明されていない** |
+| 1 | `verify`: 証明されていない命題がある、反例が確認された（5.1 節）、または検証するものが無い。`check`: 問題がある | 証拠が無い。定理の型が今回の目標でない（SQL が変わった、生成されたモジュールが古い・書き換えられた、別の命題の定理）。`sorry` や余分な公理。命題が 1 つも無く、証拠も無い。**正常実行の命題（Flowtract が生成する。5 章）が証明されていない** |
 | 2 | コマンドラインの誤り | 必要なオプションが無い。`check` に `--out` |
 | 3 | 入力が使えない | `[verify]` が無い。**プロジェクトがビルドできない**（`lake build` の出力を添える）。`systems`・`evidence` の定数が無い、リテラルでない。対象の要件体系が無い、複数ある。命題が 1 つも無いのに証拠がある。成果物の不足・不整合（`read` と同じ）。宣言スキーマが無い。書き込みが許されない。**プロジェクトのモジュールの出どころが、決まりに合わない**（下の「断られるプロジェクトの構成」）。**仕様のコンパイル済みのファイルが、証明のビルドの間に変わった** |
 | 4 | 対応範囲外 | 対応していない SQL、増分更新のノード（`translate` と同じ）。`prove` 以外の `--task`。`--requirements`。**プロジェクトの構成が `lakefile.lean` で書かれている** |

@@ -251,6 +251,44 @@ theorem successGoal_run (sha : ByteArray → String) (si : StepInput) (format : 
   exact ⟨⟨t, (step_sound sha si format toFile T h ctx db hdb (.success t)).2 ht⟩,
     fun o ho => hall o ((step_sound sha si format toFile T h ctx db hdb o).1 ho)⟩
 
+/-- **A counterexample of the model of a run is a run of the resolved statements of that
+run.** Let `step` have delivered `T`, and let `cx` be a confirmed candidate for the model
+of `T` (`Counterexample.Presents`). Then there is an execution context in which, on every
+database with all declared columns that conforms to the declared schemas and whose view
+through the value model is the input of `cx`, running the resolved statements read from
+the analyzer's answers of this run for the target permits the presented outcome of `cx`.
+
+So the violating run of a counterexample is not an artefact of the conversion into the
+formal model: the resolved statements permit it too. Not shown here: that a database with
+all declared columns exists whose view is the input of `cx` (the columns outside the value
+model need some value of their types), and nothing about BigQuery — that the semantics of
+the resolved statements is what BigQuery does is a trust statement.
+
+**実行のモデルでの反例は、その実行の解決済みの文の実行である。** `step` が `T` を渡し、`cx` が `T` の
+モデルについて確かめられた候補（`Counterexample.Presents`）なら、ある実行時の文脈で、宣言された列を
+すべて持ち、宣言されたスキーマに合い、値のモデルを通した見え方が `cx` の入力であるどのデータベースの
+上でも、今回の実行の解析器の答えから読んだ解決済みの文を対象について実行すると、`cx` の提示した結果が
+許される。反例の実行は、形式モデルへの変換が作り出したものではない。ここで示していないこと: 見え方が
+`cx` の入力になる、宣言された列をすべて持つデータベースが存在すること。BigQuery については何も述べない。
+
+変数:
+* `sha` — SHA-256 の関数。例: 製品が使う実装
+* `si` — 変換の 1 段の入力。例: 今回の実行の引き渡し
+* `format`、`toFile` — 出力の形式と、ファイルに書くか。例: JSON、書かない
+* `T` — 渡された変換。例: WHERE の条件を外した `mart.valid_orders` の変換
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 金額が `0` の注文 1 件と、その注文を含む出力
+* `db` — 宣言された列をすべて持つデータベース。例: `raw.orders` に、TIMESTAMP の列も持つ 1 行 -/
+theorem counterexample_run (sha : ByteArray → String) (si : StepInput) (format : Cli.Format)
+    (toFile : Bool) (T : Translation) (h : step sha si = .done format toFile T)
+    (as : List AssumptionDef) (cx : Counterexample) (hp : cx.Presents (modelOf T) as) :
+    ∃ ctx : Ctx, ∀ db : FullDb U, FullConforms T.sources db → erase (layout T) db = cx.db →
+      closureStmtsSem (coreEnv ctx) (layout T) T.stmts T.target db cx.outcome := by
+  obtain ⟨-, -, ctx, hrun⟩ := hp
+  refine ⟨ctx, fun db hdb he => ?_⟩
+  rw [← he] at hrun
+  exact (step_sound sha si format toFile T h ctx db hdb cx.outcome).2 hrun
+
 /-! ## One verification, end to end -/
 
 /-- **What exit code 0 of a verification says about the SQL of the run.** Let the

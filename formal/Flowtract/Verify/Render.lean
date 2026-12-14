@@ -72,7 +72,7 @@ def reasonText : NotProvedReason → String
   | .invalidAssumptions => "the stated assumptions were shown to be contradictory"
   | .unknown => "no proof was accepted for the goal of this run together with a satisfiability witness of the stated assumptions"
   | .unsupported => "the closure or the execution environment is outside the supported range"
-  | .error => "the theorem named as the proof is missing, is not a proof of the goal generated in this run, was not accepted by the kernel, or depends on an axiom that is not allowed"
+  | .error => "the theorem named as the proof is missing, is not a proof of the goal generated in this run, was not accepted by the kernel, or depends on an axiom that is not allowed; or a counterexample candidate given for this proposition was not confirmed (such a candidate is not a counterexample)"
   | .unusableInput => "the input of this proposition cannot be used (the statement is not defined for the target with its columns, or the implementation identity does not check)"
 
 def conditionName : VerifyCondition → String
@@ -153,6 +153,24 @@ def onlyRunUnproved (r : Report) : Bool :=
       | some row => row.result != .proved
       | none => false)
 
+/-- 意味: 報告の中で、結果が「反例」である命題の識別子（正常実行の命題を含む）。 -/
+def refutedKeys (r : Report) : List String :=
+  (r.obligations.filter (·.result == .refuted)).map (·.key.1)
+
+/-- What a confirmed counterexample is and is not; written wherever one is reported.
+
+意味: 確認された反例が何であり、何でないかを述べた文。反例を報告するところに必ず添える。反例は、
+形式モデルの上で確かめたものであり、実際の BigQuery での再現を確かめたものではない。形式モデルは、
+BigQuery の仕様が排除しない結果を安全側に広く許すので、モデルが許す実行が実際の BigQuery で起こるとは
+限らない。 -/
+def counterexampleScope : String :=
+  "This is a counterexample in the formal model, confirmed by a Lean proof the kernel checked: the input below satisfies the declared schemas and every assumption stated for the proposition, and the formal model of the given compiled artifacts permits the run below on it. It is not a reproduction on BigQuery: Flowtract ran no SQL and read no data, and the formal model permits every result the documented semantics does not exclude (it assumes no evaluation order), so a run the model permits need not occur on a real system."
+
+/-- 意味: 反例が確認された報告の、最初の行に書く理由。 -/
+def counterexampleHeadline (r : Report) : String :=
+  "a counterexample in the formal model was confirmed for " ++ ", ".intercalate (refutedKeys r) ++
+    ": an input that satisfies the declared schemas and the stated assumptions, and a run the formal model permits on it, that violates the proposition (see the report; this is not a reproduction on BigQuery)"
+
 /-- What normal execution means, in one sentence; written wherever its result is reported.
 
 意味: 正常実行の保証が何であるかを 1 文で述べたもの。その結果を報告するところに必ず添える。 -/
@@ -186,7 +204,8 @@ def headline (target : String) (o : Cli.Outcome) : String :=
       "VERIFICATION NOT ESTABLISHED for " ++ target ++ ": " ++
         (match r.exitReason with
           | some .obligations =>
-            if onlyRunUnproved r then
+            if refutedKeys r != [] then counterexampleHeadline r
+            else if onlyRunUnproved r then
               "every formal proposition of the requirement system (" ++ toString (businessRows r).length ++
                 ") is proved, but " ++ runUnprovedText
             else conditionText .obligations
@@ -220,6 +239,7 @@ def trustStatements : List String :=
     "The compiled modules of the packages the project requires — the formal package of Flowtract and any other package, Mathlib for example — are taken as found: they are the files lake resolves for the project, lake builds them in their own directories when it finds them out of date, the run does not build them from nothing, and their bytes are compared with nothing (those of the formal package not with the modules this tool was built with). How a package was fetched and built is outside Flowtract. Checked of them: the declarations that the semantics digest covers are compared with the ones of this tool; every declaration a theorem or a goal refers to is checked again by the kernel (which shows that it is well typed, not that it is the compilation of its source), and every axiom a theorem reaches, in whatever package, is collected, so that a proof resting on an axiom other than the permitted three is not accepted; and those of their declarations that the specification and the proof goals refer to are part of the identification described above and of the identification of the requirement system, so that a change of a definition the specification depends on changes them, and a change during the run, after the first phase, ends the run. Not detected: a compiled module of a required package that was altered before the run, unless its declarations covered by these identifications differ. Such a module can change what the source files of the project mean when they are compiled — an added macro, notation, elaborator, instance or coercion can make the compiled requirement another one than its source text says — and it can give a declaration that the identifications do not cover another content than its source.",
     "The Lean distribution is the one the toolchain selection of the project names; the version and the source revision written in its compiled files must be those of the Lean this tool was built with, and its content is not compared with anything.",
     "What a proved goal says about the SQL of this run is a theorem (Flowtract.Verify.postGoal_run, Flowtract.Verify.successGoal_run, Flowtract.Verify.verified_run, Flowtract.Verify.verified_normal_run): on every database that conforms to the declared schemas, has the declared input tables and satisfies all the stated assumptions, running the resolved statements read from the analyzer's answers of this run has a successful outcome and no other outcome, and every successful outcome gives a target that satisfies the statement of every postcondition proposition. Its only premise about the translation is that the translation step delivered it; what the translation itself rests on is stated above. Normal execution is a statement about the formal SQL semantics: failures that semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job) are not excluded by it.",
+    "A proposition is reported as counterexample only when the Lean kernel accepted a theorem of the project as a proof that the data of a constant of the project are a counterexample for the model of this run (Flowtract.Verify.postRefutes, runRefutes): the data name declared input tables only, conform to the declared schemas and satisfy every assumption stated for the proposition, the formal model permits the presented run on them, and that run violates the statement or is not a success; allowed axioms only. The question is put over the tree of the model of this run and over the tree of the data the verifier read from the constant, which the kernel must find equal to the tree of the constant itself (Flowtract.Verify.certPostRefutes and certRunRefutes, equivalent to the refutation by certPostRefutes_iff and certRunRefutes_iff), so the data printed in a report are the data the theorem is about. A candidate for which any of this is not confirmed is reported as not confirmed and is not a counterexample. A counterexample is one in the formal model: nothing was run on BigQuery, the model permits every result the documented semantics does not exclude, and a run it permits need not occur on a real system; the execution context of the presented run is not reported. The place and kind of a run-time error printed with a failing run are computed by an evaluator of the specification for the reader and are not part of what the kernel confirmed. Trusted as for a proof: the kernel, the loading of the compiled modules, and the code of the verifier that reads the data, writes their tree as a literal, puts the question and records the answer.",
     "Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it.",
     "The stated assumptions and the declared schemas of the external input tables are premises of the proofs. That they hold in a real environment is confirmed outside Flowtract (they are listed in the report as outside premises and as assumptions needing outside confirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it.",
     "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, and that nothing outside the dependency closure writes the tables is not established.",
@@ -310,6 +330,9 @@ def GoalTerm.lean : GoalTerm → String
   | .success s as => "Flowtract.Verify.successGoal model " ++ s.toString ++ " " ++ namesLean as
   | .run as => "Flowtract.Verify.runGoal model " ++ namesLean as
   | .sat as => "Flowtract.Verify.satGoal model " ++ namesLean as
+  | .postRefutes s as c =>
+    "Flowtract.Verify.postRefutes model " ++ s.toString ++ " " ++ namesLean as ++ " " ++ c.toString
+  | .runRefutes as c => "Flowtract.Verify.runRefutes model " ++ namesLean as ++ " " ++ c.toString
 
 /-- 意味: 正常実行の命題に明示された前提の定数の名前。共通の前提、続いて、すべての命題の前提のうち
 共通の前提に無いもの（重複なし）。要件体系が名前で挙げた前提の全体である。 -/
@@ -324,8 +347,122 @@ def theoremFactJson (f : TheoremFact) : Json :=
     ("axioms", strs (f.axioms.map (·.toString))),
     ("axiomsAllowed", .bool f.clean)]
 
-def entryJson (en : Entry) : Json :=
-  .obj [("proposition", .str en.evidence.proposition), ("kind", .str (kindName en.evidence.kind)),
+/-- 意味: SQL の値 1 つを、報告に書く文字にしたもの。NULL は `NULL`、真偽値は `TRUE`・`FALSE`、整数は
+10 進の数字。 -/
+def valueText : Sql.Value → String
+  | none => "NULL"
+  | some (.bool true) => "TRUE"
+  | some (.bool false) => "FALSE"
+  | some (.int n) => toString n
+
+def valueJson : Sql.Value → Json
+  | none => .null
+  | some (.bool b) => .bool b
+  | some (.int n) => .num (toString n)
+
+def rowsJson (t : Sql.Table) : Json := .arr (t.map fun r => .arr (r.map valueJson))
+
+/-- 意味: 宣言されたテーブルの、値のモデルに残した列の名前（宣言の順）。反例のデータの行は、この列を
+この順に持つ。 -/
+def keptNames (t : Schema.Table) : List String :=
+  t.kept.map fun k => ((t.columns[k]?).map (·.name)).getD ("column " ++ toString k)
+
+/-- 意味: モデルの最終成果物の出力の列の名前（変換が導出したもの）。 -/
+def targetColumns (i : Input) : List String :=
+  match i.translation.nodes.find? (·.name == i.translation.target) with
+  | some n => n.columns.map (·.name)
+  | none => []
+
+def errorName : Sql.SqlError → String
+  | .overflow => "overflow (the result is outside the range of INT64)"
+  | .unknownColumn => "unknown column"
+  | .unknownTable => "unknown table"
+  | .typeMismatch => "type mismatch"
+  | .unformalized => "not formalized"
+
+/-- **Where the presented failure arises, computed for the report.** The nodes are run in
+order with the evaluator of `Flowtract.Sql.Run`; for the first node with a row on which
+the evaluator computes an error, the node, the row and the error are named. This is an
+explanation computed by Flowtract next to the confirmed fact (that the model permits a
+failure on the input, which the kernel checked); it takes no part in any judgement, and it
+is empty when the evaluator computes nothing (a closure with a view, for example).
+
+意味: 提示された失敗がどこで起こるかを、報告のために計算したもの。ノードを順に `Flowtract.Sql.Run` の
+評価器で実行し、評価器がエラーを計算した行を持つ最初のノードについて、ノード・行・エラーを挙げる。
+確認された事実（モデルがその入力で失敗を許すこと。カーネルが検査した）に添える説明であり、判定には
+関わらない。評価器が何も計算しないとき（論理ビューのある閉包など）は空。 -/
+def failureDetail (m : Model) (cx : Counterexample) : List (String × Sql.Row × String) :=
+  let rec go : List (String × Pipeline.ClosureNode Sql.Query) → Sql.Database →
+      List (String × Sql.Row × String)
+    | [], _ => []
+    | (n, .table ⟨q, none⟩) :: rest, db =>
+      match db q.source with
+      | none => []
+      | some rows =>
+        match q.output Sql.Registry.core cxCtx rows with
+        | some t => go rest (Pipeline.setTable db n t)
+        | none =>
+          rows.filterMap fun r =>
+            match q.runRow Sql.Registry.core cxCtx r with
+            | some (.error e) => some (n, r, errorName e)
+            | _ => none
+    | _ :: _, _ => []
+  go m.nodes cx.db
+
+/-- **The data of a counterexample as a document**: per declared input table the names of
+the columns of the value model and the rows; the presented outcome (the output table with
+the column names of the target, or the failure with where it arises); the note of the
+author, marked as not checked.
+
+意味: 反例のデータの文書。宣言された入力テーブルごとの、値のモデルの列の名前と行。提示された結果
+（対象の列の名前つきの出力のテーブル、または失敗と、それが起こる場所）。作成者の覚え書き（Flowtract が
+確かめていないことを明記する）。 -/
+def counterexampleDataJson (i : Input) (cx : Counterexample) : Json :=
+  .obj [("inputs", .arr (cx.inputs.map fun x =>
+      .obj [("table", .str x.1),
+        ("columns", strs (((i.model.inputs.find? (·.table == x.1)).map keptNames).getD [])),
+        ("rows", rowsJson x.2)])),
+    ("outcome", match cx.outcome with
+      | .success t => .obj [("kind", .str "success"), ("table", .str i.translation.target),
+          ("columns", strs (targetColumns i)), ("rows", rowsJson t)]
+      | .failure => .obj [("kind", .str "failure"),
+          ("text", .str "a run-time error of the formal SQL semantics: the run fails and writes no result"),
+          ("computedDetail", .arr ((failureDetail i.model cx).map fun d =>
+            .obj [("node", .str d.1), ("row", .arr (d.2.1.map valueJson)), ("error", .str d.2.2)]))]
+      | .divergence => .obj [("kind", .str "noResult"),
+          ("text", .str "a run without a result")]),
+    ("authorNote", .obj [("text", .str cx.note),
+      ("checkedByFlowtract", .bool false)])]
+
+/-- What the fact table says is wrong with a counterexample candidate, in words; empty when
+the counterexample is confirmed. A candidate with a problem is **not** a counterexample,
+and nothing follows from it about the requirement.
+
+意味: 反例の候補について、事実の表が述べている不都合を言葉にしたもの。反例が確認されていれば空。
+不都合のある候補は反例ではなく、要件については何も言えない。 -/
+def candidateProblems (en : Entry) : List String :=
+  match en.evidence.counterexample, en.fact with
+  | none, _ => []
+  | some _, none => ["nothing could be asked about the candidate: the requirement system has no such proposition"]
+  | some c, some f =>
+    let name := "`" ++ f.proof.name.toString ++ "`"
+    (if f.counterexample.isSome then [] else
+      ["the data constant `" ++ c.toString ++ "` is not in the compiled project, is not of type Flowtract.Verify.Counterexample, or is not written as a literal (tables, rows and values written out)"]) ++
+    (if !f.proof.present then ["the theorem " ++ name ++ " is not in the compiled project"] else
+      (match f.proof.replayed with
+        | .yes => []
+        | .no => ["the theorem " ++ name ++ " was not accepted by the Lean kernel in the second check"]
+        | .failed d => ["the theorem " ++ name ++ ": the check gave no answer (" ++ d ++ ")"]) ++
+      (match f.proof.replayed, f.proof.typeMatches, f.counterexample with
+        | .yes, .no, some _ => ["the theorem " ++ name ++ " does not prove the refutation of this run: " ++ GoalTerm.lean f.proof.goal ++ ", with `model` the model of the compiled artifacts given in this run. It may be about another model (for example the implementation before a change), another statement, other assumptions (the input must satisfy every assumption stated for the proposition) or other data"]
+        | .yes, .failed d, _ => ["the theorem " ++ name ++ ": the comparison of its type with the refutation of this run gave no answer (" ++ d ++ ")"]
+        | _, _, _ => []) ++
+      (if f.proof.clean then [] else
+        ["the theorem " ++ name ++ " depends on axioms that are not allowed: " ++
+          ", ".intercalate ((f.proof.axioms.filter fun a => !allowedAxioms.contains a).map (·.toString))]))
+
+def entryJson (i : Input) (en : Entry) : Json :=
+  .obj ([("proposition", .str en.evidence.proposition), ("kind", .str (kindName en.evidence.kind)),
     ("proof", .str en.evidence.proof.toString),
     ("used", strs (en.evidence.used.map (·.toString))),
     ("witness", .str en.evidence.witness.toString),
@@ -335,7 +472,72 @@ def entryJson (en : Entry) : Json :=
       | some f => .obj [("proof", theoremFactJson f.proof), ("witness", theoremFactJson f.witness),
           ("usedWitness", match f.usedWitness with
             | some w => theoremFactJson w
-            | none => .null)])]
+            | none => .null)])] ++
+    match en.evidence.counterexample with
+    | none => []
+    | some c =>
+      [("counterexample", .obj [("data", .str c.toString), ("theorem", .str en.evidence.proof.toString),
+        ("refutation", optStr (en.expected.map fun x => GoalTerm.lean x.proof)),
+        ("confirmed", .bool en.refutes),
+        ("problems", strs (if en.refutes then [] else candidateProblems en)),
+        ("meaning", .str (if en.refutes then counterexampleScope
+          else "This candidate was not confirmed. It is not a counterexample, and nothing follows from it about the requirement or the SQL.")),
+        ("content", match en.fact.bind (·.counterexample) with
+          | some cx => counterexampleDataJson i cx
+          | none => .null)])])
+
+/-- **A confirmed counterexample in the report**: what is violated (requirement, condition,
+formal proposition), the final table and the tables upstream, the concrete input, the
+premises that hold on it, the expected property, the actual result in the formal model,
+the reason, and that it is a counterexample in the formal model.
+
+意味: 報告の中の、確認された反例 1 件。何に反するか（要件、条件、形式命題）、最終成果物のテーブルと
+上流のテーブル、具体的な入力データ、その入力で成り立つ前提、期待される性質、形式モデルでの実際の結果
+（または実行時エラー）、要件を満たさない理由、形式モデルの上で確認した反例であること。機械的に確認した
+事実（`confirmed`）と、作成者の覚え書き（`authorNote`）を分けて書く。 -/
+def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
+  let t := findText i.system row.key
+  let run := isRunKey row.key
+  .obj [("proposition", .str row.key.1), ("kind", .str (kindName row.key.2)),
+    ("violates", .str (if run || row.key.2 == .success then "normalExecution" else "businessRequirement")),
+    ("requirement", if run then .null else optStr (t.map (·.requirement))),
+    ("requirementTitle", if run then .null else optStr (t.map (·.title))),
+    ("condition", if run then .str runScope else optStr (t.map (·.condition))),
+    ("statement", if run then .null else optStr (t.map (·.proposition.statement.toString))),
+    ("refutedGoal", optStr (en.expected.map fun x => match x.proof with
+      | .postRefutes s as _ => GoalTerm.lean (.post s as)
+      | .runRefutes as _ => GoalTerm.lean (.run as)
+      | g => GoalTerm.lean g)),
+    ("target", .str i.translation.target),
+    ("upstream", .obj [("inputTables", strs (i.model.inputs.map (·.table))),
+      ("closure", strs (i.translation.nodes.map (·.name)))]),
+    ("premisesThatHold", .obj
+      [("declaredSchemas", strs (i.model.inputs.map (·.table))),
+       ("statedAssumptions", strs (row.assumptions.filterMap fun a =>
+          if i.premises.contains a then none else some a.1))]),
+    ("expected", .str (if run || row.key.2 == .success
+      then "every run of the formal model on an admissible input succeeds"
+      else "the table of every successful run on an admissible input satisfies the statement" ++
+        ((t.map fun x => " " ++ x.proposition.statement.toString ++ " (condition: " ++ x.condition ++ ")").getD ""))),
+    ("reason", .str (if run || row.key.2 == .success
+      then "on the input below the formal model permits a run that is not a success"
+      else "on the input below the formal model permits a successful run whose table does not satisfy the statement")),
+    ("confirmed", .obj [("theorem", .str en.evidence.proof.toString),
+      ("proves", optStr (en.expected.map fun x => GoalTerm.lean x.proof)),
+      ("data", optStr (en.evidence.counterexample.map (·.toString))),
+      ("by", .str "the Lean kernel accepted the theorem as a proof of this proposition for the model of this run and the data printed here; allowed axioms only")]),
+    ("scope", .str "formalModel"),
+    ("scopeText", .str counterexampleScope),
+    ("content", match en.fact.bind (·.counterexample) with
+      | some cx => counterexampleDataJson i cx
+      | none => .null)]
+
+/-- 意味: 報告の中の、確認された反例の一覧。結果が「反例」である命題の行ごとに、その命題の確認された
+反例の証拠。 -/
+def confirmedCounterexamples (i : Input) (r : Report) : List (ObligationRow × Entry) :=
+  (r.obligations.filter (·.result == .refuted)).flatMap fun row =>
+    ((entries i).filter fun en =>
+      (en.evidence.proposition, en.evidence.kind) == row.key && en.refutes).map fun en => (row, en)
 
 def obligationJson (i : Input) (row : ObligationRow) : Json :=
   let t := findText i.system row.key
@@ -355,7 +557,7 @@ def obligationJson (i : Input) (row : ObligationRow) : Json :=
       .obj [("name", .str u.assumption.1), ("digest", .str u.assumption.2),
         ("about", optStr (u.about.map aboutName))])),
     ("evidence", .arr (((entries i).filter fun en =>
-      (en.evidence.proposition, en.evidence.kind) == row.key).map entryJson))]
+      (en.evidence.proposition, en.evidence.kind) == row.key).map (entryJson i)))]
 
 /-- **The result of normal execution in the report**, apart from the propositions of the
 author: what it is, its goal, the assumptions it is stated under (all the assumptions the
@@ -378,7 +580,7 @@ def normalExecutionJson (i : Input) (row : ObligationRow) : Json :=
       .obj [("name", .str u.assumption.1), ("digest", .str u.assumption.2),
         ("about", optStr (u.about.map aboutName))])),
     ("evidence", .arr (((entries i).filter fun en =>
-      (en.evidence.proposition, en.evidence.kind) == row.key).map entryJson))]
+      (en.evidence.proposition, en.evidence.kind) == row.key).map (entryJson i)))]
 
 def assumptionJson (row : AssumptionRow) : Json :=
   .obj [("name", .str row.assumption.1), ("digest", .str row.assumption.2),
@@ -454,7 +656,10 @@ def reasonJson (o : Cli.Outcome) : Json :=
     match r.exitReason with
     | none => .obj [("code", .str "established")]
     | some .obligations =>
-      if onlyRunUnproved r then
+      if refutedKeys r != [] then
+        .obj [("code", .str "counterexample"), ("text", .str (counterexampleHeadline r)),
+          ("propositions", strs (refutedKeys r))]
+      else if onlyRunUnproved r then
         .obj [("code", .str "normalExecutionNotProved"), ("text", .str runUnprovedText)]
       else .obj [("code", .str (conditionName .obligations)), ("text", .str (conditionText .obligations))]
     | some k => .obj [("code", .str (conditionName k)), ("text", .str (conditionText k))]
@@ -499,6 +704,7 @@ def reportJson (i : Input) (g : Origin) (o : Cli.Outcome) : Json :=
        ("normalExecution", match runRow r with
           | some row => normalExecutionJson i row
           | none => .null),
+       ("counterexamples", .arr ((confirmedCounterexamples i r).map fun x => confirmedJson i x.1 x.2)),
        ("unformalizedConditions", .arr ((i.system.requirements.flatMap fun q =>
           q.conditions.zipIdx.filterMap fun (c, k) =>
             if c.propositions.isEmpty then
@@ -564,11 +770,65 @@ def factProblems (role : String) (f : TheoremFact) : List String :=
       [role ++ " " ++ name ++ " depends on axioms that are not allowed: " ++
         ", ".intercalate ((f.axioms.filter fun a => !allowedAxioms.contains a).map (·.toString))])
 
+def tableLines (indent : String) (columns : List String) (t : Sql.Table) : List String :=
+  [indent ++ "columns: " ++ (if columns.isEmpty then "(by position)" else ", ".intercalate columns)] ++
+  (if t.isEmpty then [indent ++ "(no rows)"] else
+    t.map fun r => indent ++ "row: " ++ ", ".intercalate (r.map valueText))
+
+/-- The lines of the data of a counterexample in the text report.
+
+意味: 文の報告での、反例のデータの行。入力テーブルごとの列と行、提示された結果、作成者の覚え書き。 -/
+def dataLines (i : Input) (cx : Counterexample) : List String :=
+  cx.inputs.flatMap (fun x =>
+    ["        input table " ++ x.1 ++ " (the columns of the value model, in declared order):"] ++
+      tableLines "          " (((i.model.inputs.find? (·.table == x.1)).map keptNames).getD []) x.2) ++
+  (match cx.outcome with
+    | .success t =>
+      ["        result of the run in the formal model: success; the table " ++ i.translation.target ++ " is:"] ++
+        tableLines "          " (targetColumns i) t
+    | .failure =>
+      ["        result of the run in the formal model: FAILURE (a run-time error of the formal SQL semantics; no result is written)"] ++
+        (failureDetail i.model cx).map fun d =>
+          "          computed for this report: node " ++ d.1 ++ ", row (" ++
+            ", ".intercalate (d.2.1.map valueText) ++ "): " ++ d.2.2
+    | .divergence => ["        result of the run in the formal model: a run without a result"]) ++
+  (if cx.note.isEmpty then [] else
+    ["        note of the author (an explanation, NOT checked by Flowtract): " ++ cx.note])
+
+/-- The lines of a counterexample candidate in the text report: confirmed with its data,
+or not confirmed with what is wrong. A candidate that is not confirmed is never called a
+counterexample.
+
+意味: 文の報告での、反例の候補 1 件の行。確認されたものはデータとともに、確認されなかったものは
+不都合とともに書く。確認されなかった候補を「反例」と呼ぶことは無い。 -/
+def candidateLines (i : Input) (en : Entry) : List String :=
+  let data := (en.evidence.counterexample.map (·.toString)).getD ""
+  if en.refutes then
+    ["      counterexample CONFIRMED: data `" ++ data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`",
+     "        confirmed by the Lean kernel: the theorem proves " ++
+        ((en.expected.map fun x => GoalTerm.lean x.proof).getD "") ++
+        " (`model` is the model of this run); allowed axioms only",
+     "        premises that hold on the input: the declared schemas of " ++
+        ", ".intercalate (i.model.inputs.map (·.table)) ++ "; stated assumptions: " ++
+        (match en.expected.map (·.proof) with
+          | some (.postRefutes _ as _) | some (.runRefutes as _) =>
+            if as.isEmpty then "(none stated)" else ", ".intercalate (as.map (·.toString))
+          | _ => "")] ++
+    (match en.fact.bind (·.counterexample) with
+      | some cx => dataLines i cx
+      | none => []) ++
+    ["        " ++ counterexampleScope]
+  else
+    ["      counterexample candidate NOT CONFIRMED (it is not a counterexample; nothing follows from it about the requirement or the SQL): data `" ++
+        data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`"] ++
+    (candidateProblems en).map ("        problem: " ++ ·)
+
 /-- The lines of one item of evidence in the text report: the theorems it names and what
 was established about each.
 
 意味: 文の報告での、証拠 1 件の行。挙げた定理と、それぞれについて確かめた事実。 -/
-def entryLines (en : Entry) : List String :=
+def entryLines (i : Input) (en : Entry) : List String :=
+  if en.evidence.counterexample.isSome then candidateLines i en else
   let one (role : String) (f : TheoremFact) : List String :=
     ["      " ++ role ++ " `" ++ f.name.toString ++ "`: in the project " ++ (if f.present then "yes" else "no") ++
       "; accepted by the kernel " ++ checkWord f.replayed ++
@@ -594,14 +854,14 @@ def obligationLines (i : Input) (row : ObligationRow) : List String :=
       (match row.result with
         | .proved => "PROVED (under the assumptions listed for it)"
         | .notProved => "NOT PROVED"
-        | .refuted => "COUNTEREXAMPLE"),
+        | .refuted => "COUNTEREXAMPLE (in the formal model: the requirement is violated; see the confirmed counterexample below)"),
    "      condition: " ++ ((t.map (·.condition)).getD "(not found in the requirement system)"),
    "      statement: " ++ ((t.map (·.proposition.statement.toString)).getD row.statement)] ++
   (match row.result, row.key.2 with
     | .proved, .post => ["      scope: " ++ postScope]
     | _, _ => []) ++
   row.reasons.map (fun x => "      reason: " ++ reasonText x) ++
-  own.flatMap entryLines ++
+  own.flatMap (entryLines i) ++
   (if row.used.isEmpty then [] else
     ["      assumptions among the hypotheses of the accepted proof (listed because they are hypotheses of the proved goal, not because the proof needs them): " ++
       ", ".intercalate (row.used.map (·.assumption.1))])
@@ -616,14 +876,15 @@ def runLines (i : Input) (row : ObligationRow) : List String :=
       (match row.result with
         | .proved => "PROVED (under the assumptions listed for it)"
         | .notProved => "NOT PROVED"
-        | .refuted => "COUNTEREXAMPLE"),
+        | .refuted => "COUNTEREXAMPLE (in the formal model: a run that is not a success is permitted; see the confirmed counterexample below)"),
    "      what it says: " ++ runScope,
    "      goal: " ++ GoalTerm.lean (.run (runStated i.system))] ++
   (match row.result with
     | .proved => []
-    | _ => ["      to do: " ++ runUnprovedText ++ "."]) ++
+    | .refuted => []
+    | .notProved => ["      to do: " ++ runUnprovedText ++ "."]) ++
   row.reasons.map (fun x => "      reason: " ++ reasonText x) ++
-  own.flatMap entryLines ++
+  own.flatMap (entryLines i) ++
   (if row.used.isEmpty then [] else
     ["      assumptions among the hypotheses of the accepted proof (listed because they are hypotheses of the proved goal, not because the proof needs them): " ++
       ", ".intercalate (row.used.map (·.assumption.1))])

@@ -104,6 +104,11 @@ structure System where
 名前（`usedWitness`。任意）。定理の文（型）が今回の証明目標であるかどうかは、検証のたびに Lean の
 カーネルで確かめる。ここに書くのは名前だけである。
 
+反例の証拠は、`counterexample` に反例のデータの定数（`Flowtract.Verify.Counterexample` 型）の名前を
+書き、`proof` に、そのデータが今回の実行のモデルでの反例であることの定理（`Flowtract.Verify.postRefutes`
+または `Flowtract.Verify.runRefutes` を述べる定理）の名前を書く。このとき `used`・`witness`・`usedWitness`
+は読まれない（反例は、その命題に明示された前提のすべてを満たす入力でなければならない）。
+
 例: 命題 `R-01.positive`、証明 `Shop.Proofs.amountsPositive`、使う前提なし、
 充足可能性の定理 `Shop.Proofs.sat`。 -/
 structure Evidence where
@@ -111,8 +116,9 @@ structure Evidence where
   kind : ObligationKind := .post
   proof : Lean.Name
   used : List Lean.Name := []
-  witness : Lean.Name
+  witness : Lean.Name := .anonymous
   usedWitness : Option Lean.Name := none
+  counterexample : Option Lean.Name := none
   deriving DecidableEq, Repr
 
 /-! ## What the system contains -/

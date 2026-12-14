@@ -1,6 +1,7 @@
 import Flowtract.Spec
 import Flowtract.Verify.Bridge
 import Flowtract.Verify.Certificate
+import Flowtract.Verify.Counterexample
 import Flowtract.Verify.LibShape
 import Flowtract.Translate
 
@@ -113,12 +114,19 @@ term `M` the program built, is a proof of `certPost T s [as…]` (`certSuccess`,
 `certPost_intro`（など）に通した項が `certPost T s [as…]`（`certSuccess`、`certRun`、`certSat`）の証明で
 あるかどうか。
 
+`postRefutes s as c` と `runRefutes as c` は、反例の証拠の定理が持つべき型である:
+`Flowtract.Verify.postRefutes model s [as…] c`、`Flowtract.Verify.runRefutes model [as…] c`（`c` は反例の
+データの定数）。カーネルに問うのは、モデルの木 `T` と、プログラムが `c` から読み取ったデータの木 `C` で
+述べた形（`certPostRefutes T s [as…] C`、`certRunRefutes T [as…] C`。`GoalTerm.Refuted`）である。
+
 例: `post Shop.amountsPositive []`。 -/
 inductive GoalTerm where
   | post (statement : Lean.Name) (assumptions : List Lean.Name)
   | success (statement : Lean.Name) (assumptions : List Lean.Name)
   | run (assumptions : List Lean.Name)
   | sat (assumptions : List Lean.Name)
+  | postRefutes (statement : Lean.Name) (assumptions : List Lean.Name) (data : Lean.Name)
+  | runRefutes (assumptions : List Lean.Name) (data : Lean.Name)
   deriving DecidableEq, Repr
 
 /-- What the verifier established about one named theorem.
@@ -150,11 +158,15 @@ def TheoremFact.accepted (f : TheoremFact) (t : GoalTerm) : Bool :=
 def TheoremFact.clean (f : TheoremFact) : Bool := f.axioms.all allowedAxioms.contains
 
 /-- 意味: 証拠 1 件が挙げた定理についての事実。証明の定理、明示された前提の充足可能性の定理、
-（挙げていれば）使う前提の充足可能性の定理。 -/
+（挙げていれば）使う前提の充足可能性の定理。反例の証拠では、`proof` は反例の定理についての事実で、
+`counterexample` は、検査のプログラムが反例のデータの定数から読み取った値（リテラルとして読めなければ
+「なし」）である。反例の定理についての `typeMatches` が「はい」のとき、カーネルは、その定数の木が
+読み取った値の木と等しいことも確かめている（`certPostRefutes_intro`）。 -/
 structure EvidenceFact where
   proof : TheoremFact
   witness : TheoremFact
   usedWitness : Option TheoremFact := none
+  counterexample : Option Counterexample := none
   deriving DecidableEq, Repr
 
 /-- The goals the theorems of one item of evidence must have.
@@ -190,13 +202,26 @@ together. No proposition: no goal, and nothing is asked.
 `post Shop.amountsPositive []`、充足可能性は `sat []`。 -/
 def expected (s : Spec.System) (e : Spec.Evidence) : Option Expected :=
   (propositionOf s e).map fun p =>
-    { proof :=
-        if isRun p then .run e.used
-        else match p.kind with
-          | .post => .post p.statement e.used
-          | .success => .success p.statement e.used
-      witness := .sat (s.commonAssumptions ++ p.assumptions)
-      usedWitness := e.usedWitness.map fun _ => .sat e.used }
+    match e.counterexample with
+    | none =>
+      { proof :=
+          if isRun p then .run e.used
+          else match p.kind with
+            | .post => .post p.statement e.used
+            | .success => .success p.statement e.used
+        witness := .sat (s.commonAssumptions ++ p.assumptions)
+        usedWitness := e.usedWitness.map fun _ => .sat e.used }
+    | some c =>
+      /- A counterexample: the theorem must state the refutation under every assumption
+      stated for the proposition; for a success proposition (normal execution among them)
+      a run that is not a success, for a postcondition a successful run that violates the
+      statement. -/
+      { proof :=
+          match p.kind with
+          | .post => .postRefutes p.statement (s.commonAssumptions ++ p.assumptions) c
+          | .success => .runRefutes (s.commonAssumptions ++ p.assumptions) c
+        witness := .sat (s.commonAssumptions ++ p.assumptions)
+        usedWitness := none }
 
 /-! ## The input of a run -/
 
@@ -315,6 +340,12 @@ def usedRefs (i : Input) (e : Spec.Evidence) : AssumptionSet :=
 def propOf (i : Input) (e : Spec.Evidence) : Option PropSpec :=
   i.spec.propositions.find? fun p => p.key == (e.proposition, e.kind)
 
+/-- 意味: 証拠の目標が置く前提の、検証での並び。証明の証拠なら、証拠が「使う」と述べた前提
+（`usedRefs`）。反例の証拠なら、その命題に明示された前提のすべて（反例は、明示された前提をすべて満たす
+入力でなければならない）。 -/
+def goalRefs (i : Input) (e : Spec.Evidence) (p : PropSpec) : AssumptionSet :=
+  if e.counterexample.isSome then i.spec.statedFor p else i.usedRefs e
+
 end Input
 
 /-! ## One item of evidence with what was established about it -/
@@ -338,9 +369,26 @@ def proofDigest (en : Entry) : Digest := (en.fact.map (·.proof.digest)).getD ""
 
 /-- 意味: 事実の表が「証明の定理は、今回の目標の定理としてカーネルに受理された」と述べているか。 -/
 def proofAccepted (en : Entry) : Bool :=
-  match en.fact, en.expected with
-  | some f, some x => f.proof.accepted x.proof
-  | _, _ => false
+  en.evidence.counterexample.isNone &&
+    match en.fact, en.expected with
+    | some f, some x => f.proof.accepted x.proof
+    | _, _ => false
+
+/-- **Whether the fact table says that the counterexample of the item was confirmed**: the
+item is a counterexample, its data were read from the named constant, and the theorem it
+names exists, was accepted by the kernel as a proof of the refutation of this run — for
+the model of this run, the statement and every assumption stated for the proposition, and
+the data that were read — and depends on allowed axioms only.
+
+意味: 事実の表が「この証拠の反例は確認された」と述べているか。証拠が反例の証拠で、反例のデータを
+名前の定数から読み取れ、挙げた定理が在り、今回の実行の反例の命題（今回の実行のモデル、命題の文と
+その命題に明示された前提のすべて、読み取ったデータについての `postRefutes` または `runRefutes`）の証明
+としてカーネルに受理され、認められた公理だけに依存している。 -/
+def refutes (en : Entry) : Bool :=
+  en.evidence.counterexample.isSome &&
+    match en.fact, en.expected with
+    | some f, some x => f.proof.accepted x.proof && f.proof.clean && f.counterexample.isSome
+    | _, _ => false
 
 /-- 意味: 証明の定理が、認められた公理だけに依存しているか。 -/
 def proofClean (en : Entry) : Bool :=
@@ -352,15 +400,16 @@ def proofClean (en : Entry) : Bool :=
 カーネルに受理され、認められた公理だけに依存している」と述べているか。明示された前提についての定理と、
 使う前提についての定理のどちらでもよい。 -/
 def witnesses (en : Entry) (as : AssumptionSet) (d : Digest) : Bool :=
-  match en.fact, en.expected with
-  | some f, some x =>
-    (en.stated == some as && f.witness.digest == d && f.witness.accepted x.witness &&
-        f.witness.clean) ||
-      (en.used == as &&
-        match f.usedWitness, x.usedWitness with
-        | some w, some t => w.digest == d && w.accepted t && w.clean
-        | _, _ => false)
-  | _, _ => false
+  en.evidence.counterexample.isNone &&
+    match en.fact, en.expected with
+    | some f, some x =>
+      (en.stated == some as && f.witness.digest == d && f.witness.accepted x.witness &&
+          f.witness.clean) ||
+        (en.used == as &&
+          match f.usedWitness, x.usedWitness with
+          | some w, some t => w.digest == d && w.accepted t && w.clean
+          | _, _ => false)
+    | _, _ => false
 
 end Entry
 
@@ -370,23 +419,26 @@ def entries (i : Input) : List Entry :=
     { evidence := e
       fact := (i.facts[k]?).join
       expected := expected i.system e
-      goal := (i.propOf e).map fun p => genGoal i.spec i.impl.version p (i.usedRefs e)
+      goal := (i.propOf e).map fun p => genGoal i.spec i.impl.version p (i.goalRefs e p)
       stated := (i.propOf e).map i.spec.statedFor
       used := i.usedRefs e }
 
 /-- 意味: 証拠 1 件を、検証のモデルの証拠にしたもの。申告する証明目標は今回生成した目標、提出物は
-証明（定理の内容の識別値と、使う前提）、充足可能性の証拠は定理の内容の識別値。 -/
+証明（定理の内容の識別値と、使う前提）、充足可能性の証拠は定理の内容の識別値。反例の証拠の提出物は
+反例（反例の定理の内容の識別値）で、充足可能性の証拠は無い。 -/
 def Entry.toEvidence (i : Input) (en : Entry) : ProofEvidence :=
   { key := (en.evidence.proposition, en.evidence.kind)
     binding := genBinding i.spec i.impl
     goal := en.goal.getD ⟨en.evidence.kind, i.translation.target, i.impl.version, "", en.used⟩
-    artifact := .proof en.proofDigest en.used
-    statedSat := match en.fact with
-      | some f => .witness f.witness.digest
-      | none => .none
-    usedSat := match en.fact.bind (·.usedWitness) with
-      | some w => .witness w.digest
-      | none => .none }
+    artifact :=
+      if en.evidence.counterexample.isSome then .counterexample en.proofDigest
+      else .proof en.proofDigest en.used
+    statedSat := match en.evidence.counterexample, en.fact with
+      | none, some f => .witness f.witness.digest
+      | _, _ => .none
+    usedSat := match en.evidence.counterexample, en.fact.bind (·.usedWitness) with
+      | none, some w => .witness w.digest
+      | _, _ => .none }
 
 /-- **The request of the run.**
 
@@ -452,7 +504,10 @@ assumptions (`libOf i.consts` in the product).
 * `audit prf`: every theorem with the identity `prf` depends on allowed axioms only.
 * `satWitness as d`: the fact table says the kernel accepted a theorem with the identity
   `d` showing that `as` can hold together, with allowed axioms only.
-* No counterexample and no proof of contradiction is checked (never accepted).
+* `counterexample g w`: some item of evidence is a counterexample with the goal `g` (the
+  goal of its proposition under every assumption stated for it) and a theorem with the
+  identity `w`, and the fact table says the counterexample was confirmed (`Entry.refutes`).
+* No proof of contradiction is checked (never accepted).
 * The node definitions are those of the model; the library is `L` with the schema
   premises; the catalog is the one of the declared input tables; the graph and the
   configuration are those of the translation, read under their identifications only.
@@ -460,7 +515,9 @@ assumptions (`libOf i.consts` in the product).
 意味: 今回の実行の検査器の一式。`kernel` は「目標 `g` と識別値 `prf` を持つ証拠があり、事実の表が
 その証明の定理を今回の目標の定理として受理されたと述べている」、`audit` は「識別値 `prf` の定理は
 どれも認められた公理だけに依存する」、`satWitness` は「前提の並び `as` についての識別値 `d` の定理が
-受理され、認められた公理だけに依存する」。反例と前提の矛盾の証明は検査しない（受理しない）。ノードの
+受理され、認められた公理だけに依存する」。`counterexample` は「目標 `g`（命題に明示された前提のすべての
+もとでの目標）と識別値 `w` の定理を持つ反例の証拠があり、事実の表がその反例を確認されたと述べている
+（`Entry.refutes`）」。前提の矛盾の証明は検査しない（受理しない）。ノードの
 定義はモデルのもの、ライブラリは `L` にスキーマの前提を加えたもの、カタログは宣言された入力
 テーブルのもの、依存グラフと実行設定は変換の結果のもの。 -/
 def checkers (i : Input) (L : ReqLib) : Checkers :=
@@ -468,7 +525,8 @@ def checkers (i : Input) (L : ReqLib) : Checkers :=
       en.goal == some g && en.proofDigest == prf && en.proofAccepted
     audit := fun prf => (entries i).any (fun en => en.proofDigest == prf) &&
       (entries i).all fun en => en.proofDigest != prf || en.proofClean
-    counterexample := fun _ _ => false
+    counterexample := fun g w => (entries i).any fun en =>
+      en.goal == some g && en.proofDigest == w && en.refutes
     satWitness := fun as d => (entries i).any fun en => en.witnesses as d
     satRefutation := fun _ _ => false
     resolve := resolveOf i.closure i.model
@@ -883,12 +941,16 @@ theorem checkers_sound (i : Input) (L : ReqLib) (E : Elab)
     (hreg : E.env.reg = Registry.core)
     (hproof : ∀ en ∈ entries i, ∀ g, en.goal = some g → en.proofAccepted = true →
       en.proofClean = true → g.denote E)
+    (hrefute : ∀ en ∈ entries i, ∀ g, en.goal = some g → en.refutes = true → ¬ g.denote E)
     (hsat : ∀ en ∈ entries i, ∀ as d, en.witnesses as d = true → satDenote E as) :
     CheckersSound E (checkers i L) where
   kernel := fun g prf hk ha => by
     obtain ⟨en, hen, hg, hacc, hclean⟩ := kernel_accepted i L g prf hk ha
     exact hproof en hen g hg hacc hclean
-  counterexample := fun _ _ h => by simp [checkers] at h
+  counterexample := fun g w h => by
+    simp only [checkers, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨en, hen, ⟨hg, -⟩, hr⟩ := h
+    exact hrefute en hen g hg hr
   satWitness := fun as d h => by
     simp only [checkers, List.any_eq_true] at h
     obtain ⟨en, hen, hw⟩ := h
@@ -956,6 +1018,8 @@ def GoalTerm.Certified (consts : List Spec.ConstInfo) (L : ReqLib) (T : Tree) : 
       (as.map (Spec.refOf consts)).map L.assume = ds.map some ∧ certSuccess T rd ds
   | .run as => ∃ ds, (as.map (Spec.refOf consts)).map L.assume = ds.map some ∧ certRun T ds
   | .sat as => ∃ ds, (as.map (Spec.refOf consts)).map L.assume = ds.map some ∧ certSat T ds
+  | .postRefutes _ _ _ => False
+  | .runRefutes _ _ => False
 
 /-- **The proposition the proof theorem of an item of evidence proves, if the kernel's
 answer is right**: the goal term this run expects for the proof of the item
@@ -1003,6 +1067,9 @@ theorem established_goals_named (i : Input) (L : ReqLib)
   simp only [entries, List.mem_map] at hen
   obtain ⟨⟨e, k⟩, hek, rfl⟩ := hen
   have he : e ∈ i.evidence := List.fst_mem_of_mem_zipIdx hek
+  have hcx : e.counterexample = none := by
+    simp only [Entry.proofAccepted, Bool.and_eq_true, Option.isNone_iff_eq_none] at hacc
+    exact hacc.1
   have hnp : ∀ a ∈ e.used.map (Spec.refOf i.consts), a ∉ i.premises := by
     intro a ha
     obtain ⟨n, hn, rfl⟩ := List.mem_map.1 ha
@@ -1017,10 +1084,10 @@ theorem established_goals_named (i : Input) (L : ReqLib)
     simp only [premisesOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
       List.contains_eq_mem, decide_eq_false_iff_not] at hok
     exact hok.1.2 n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))
-  simp only [expected, Option.map_eq_some_iff] at hx
+  simp only [expected, hcx, Option.map_eq_some_iff] at hx
   obtain ⟨sp, hsp, rfl⟩ := hx
   simp only [propOf_propositionOf, hsp, Option.map_some, Option.some.injEq, genGoal,
-    Goal.mk.injEq] at hg
+    Goal.mk.injEq, Input.goalRefs, hcx, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hg
   obtain ⟨hkind, -, -, hstmt, hused⟩ := hg
   have hmem : ∀ a ∈ e.used.map (Spec.refOf i.consts), a ∈ i.spec.statedFor p := fun a ha =>
     hsub a (by rw [← hused]; exact List.mem_append_right _ ha)
@@ -1105,6 +1172,210 @@ theorem established_goals (i : Input) (L : ReqLib)
   intro p hp
   obtain ⟨user, rd, as, hsub, -, hreq, hasm, hgoal⟩ := established_goals_named i L hproof h p hp
   exact ⟨user, rd, as, hsub, hreq, hasm, hgoal⟩
+
+/-! ## A confirmed counterexample
+
+A counterexample is evidence like a proof: a theorem the author names, which the kernel
+checks against a proposition Flowtract builds from the model of this run. What the
+verification reports as "counterexample" is decided by the existing definitions
+(`evidenceVerdict`, `mkReport`) from the checker `counterexample` of the run; the
+statements below say what that checker rests on and what it means. -/
+
+/-- **A counterexample the checkers accept is one the fact table confirms.**
+
+**検査器が受理する反例は、事実の表が確認した反例である。** 実行の反例の検査が、目標 `g` について
+識別値 `w` を受理するなら、ちょうどその目標を持つ反例の証拠があり、事実の表はその証拠について
+「データを読み取れ、反例の定理は今回の実行の反例の命題の証明としてカーネルに受理され、認められた公理
+だけに依存する」と述べている。
+
+変数:
+* `i` — 検証の入力。例: WHERE の条件を外した `mart.valid_orders` の検証の入力
+* `L` — ライブラリ。例: `libOf i.consts`
+* `g` — 検証のモデルの証明目標。例: 命題 `R-01.positive` の、明示された前提すべてのもとでの目標
+* `w` — 反例の定理の内容の識別値。例: `sha256:5c…` -/
+theorem counterexample_accepted (i : Input) (L : ReqLib) (g : Goal) (w : Digest)
+    (h : (checkers i L).counterexample g w = true) :
+    ∃ en ∈ entries i, en.goal = some g ∧ en.refutes = true := by
+  simp only [checkers, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨en, hen, ⟨hg, -⟩, hr⟩ := h
+  exact ⟨en, hen, hg, hr⟩
+
+/-- **A candidate that was not confirmed is never a counterexample.** If the fact table
+does not confirm the counterexample of any item of evidence with the goal `g` — the data
+could not be read, the theorem does not exist, it does not state the refutation of this
+run (it is about another model, another statement, other assumptions or other data), the
+kernel did not accept it, or it depends on an axiom that is not allowed —, the checker
+accepts no counterexample for `g`.
+
+**確認されなかった候補が、反例になることは無い。** 目標 `g` を持つどの証拠についても、事実の表が反例を
+確認していないなら（データを読み取れない、定理が無い、定理が今回の実行の反例の命題を述べていない ―
+別のモデル、別の文、別の前提、別のデータについての定理 ―、カーネルが受理しなかった、認められていない
+公理に依存する、のどれでも）、検査器は `g` の反例を受理しない。
+
+変数:
+* `i` — 検証の入力。例: SQL を変更した後の `mart.valid_orders` の検証の入力
+* `L` — ライブラリ。例: `libOf i.consts`
+* `g` — 検証のモデルの証明目標。例: 命題 `R-01.positive` の目標
+* `w` — 定理の内容の識別値。例: 変更前のモデルについての反例の定理の識別値 -/
+theorem unconfirmed_not_counterexample (i : Input) (L : ReqLib) (g : Goal) (w : Digest)
+    (hno : ∀ en ∈ entries i, en.goal = some g → en.refutes = false) :
+    (checkers i L).counterexample g w = false := by
+  cases h : (checkers i L).counterexample g w with
+  | false => rfl
+  | true =>
+    obtain ⟨en, hen, hg, hr⟩ := counterexample_accepted i L g w h
+    rw [hno en hen hg] at hr
+    cases hr
+
+/-- **What the kernel is asked about the theorem of a counterexample**, read in a library
+`L` of the definitions of the project: `L` defines the statement the term names as `rd`
+and the assumptions it names as `ds`, and the certified refutation for the tree `T` of the
+model and the tree `C` of the data holds — `certPostRefutes T rd ds C` for `postRefutes`,
+`certRunRefutes T ds C` for `runRefutes`.
+
+意味: 反例の定理についてカーネルに問うこと。ライブラリ `L` が、項の挙げる文を `rd` に、前提を `ds` に
+定め、モデルの木 `T` とデータの木 `C` で述べた反例の命題が成り立つこと（`postRefutes` なら
+`certPostRefutes T rd ds C`、`runRefutes` なら `certRunRefutes T ds C`）。
+
+例: `postRefutes Shop.amountsPositive [] Shop.Counterexamples.zeroAmount` なら
+「`certPostRefutes T Shop.amountsPositive [] C` が成り立つ」。 -/
+def GoalTerm.Refuted (consts : List Spec.ConstInfo) (L : ReqLib) (T C : Tree) : GoalTerm → Prop
+  | .postRefutes s as _ => ∃ rd ds, L.req (Spec.refOf consts s).2 = some rd ∧
+      (as.map (Spec.refOf consts)).map L.assume = ds.map some ∧ certPostRefutes T rd ds C
+  | .runRefutes as _ => ∃ ds, (as.map (Spec.refOf consts)).map L.assume = ds.map some ∧
+      certRunRefutes T ds C
+  | _ => False
+
+/-- **The proposition the theorem of a counterexample proves, if the kernel's answer is
+right**: the refutation this run expects for the item (`expected`), in its certified form
+over the tree of the model of this run and the tree of the data the program read.
+
+意味: 反例の証拠の定理が（カーネルの答えが正しければ）証明している命題。今回の実行がその証拠に求める
+反例の命題（`expected`）を、今回の実行のモデルの木と、プログラムが読み取ったデータの木で述べた形。
+
+例: 命題 `R-01.positive` の反例の証拠なら「`certPostRefutes ‹モデルの木› Shop.amountsPositive []
+‹データの木›` が成り立つ」。 -/
+def Entry.RefutationHolds (i : Input) (L : ReqLib) (en : Entry) : Prop :=
+  ∃ x cx, en.expected = some x ∧ en.fact.bind (·.counterexample) = some cx ∧
+    x.proof.Refuted i.consts L i.model.toTree cx.toTree
+
+/-- **A confirmed counterexample is a counterexample of the model of this run, if the
+kernel's answer is right.** Let an item of evidence be a confirmed counterexample
+(`Entry.refutes`), and suppose the certified refutation the kernel was asked about holds
+(`Entry.RefutationHolds`). Then the item names a proposition `sp` of the requirement
+system, the program read data `cx`, the assumptions stated for `sp` are defined by `L` as
+`ds`, and:
+
+* the candidate is confirmed for the model of this run (`Counterexample.Presents`): the
+  data name declared input tables only, each once; the input conforms to the declared
+  schemas and satisfies every assumption stated for the proposition; and the presented
+  outcome is one the model permits on that input;
+* for a postcondition: the presented outcome is a success whose table does not satisfy
+  the statement `rd` of the proposition, and the goal `postGoal` of this run is false;
+* for a success proposition — the proposition of normal execution among them —: the
+  presented outcome is not a success, and the goal of normal execution `runGoal` (and
+  with it every success goal, `runRefutes_not_success`) is false.
+
+The data in the conclusion are the data the program read and the report prints: the step
+from the trees to the model and the data is `certPostRefutes_iff` (`certRunRefutes_iff`),
+by the injectivity of `Model.toTree` and `Counterexample.toTree`.
+
+**確認された反例は、カーネルの答えが正しければ、今回の実行のモデルでの反例である。** ある証拠が確認された
+反例（`Entry.refutes`）で、カーネルに問うた、木で述べた反例の命題が成り立つ（`Entry.RefutationHolds`）と
+する。このとき、その証拠は要件体系の命題 `sp` を指し、プログラムはデータ `cx` を読み取っており、`sp` に
+明示された前提の `L` での定義を `ds` として、(1) 候補は今回の実行のモデルについて確かめられている
+（`Counterexample.Presents`: データは宣言された入力テーブルだけを重複なく挙げ、入力は宣言された
+スキーマに合い、命題に明示された前提をすべて満たし、提示した結果はモデルがその入力に許す結果である）。
+(2) 事後条件の命題なら、提示した結果は成功で、そのテーブルは命題の文 `rd` の条件を満たさず、今回の実行の
+目標 `postGoal` は偽である。(3) 成功の保証の命題（正常実行の命題を含む）なら、提示した結果は成功でなく、
+正常実行の目標 `runGoal` は偽である。
+
+結論のデータは、プログラムが読み取り、報告に書くデータである。木からモデルとデータへの一歩は定理
+（`certPostRefutes_iff`、`certRunRefutes_iff`）であり、検査のプログラムへの信頼には依らない。
+
+変数:
+* `i` — 検証の入力。例: WHERE の条件を外した `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義のライブラリ。例: `Shop.amountsPositive` の定義を持つライブラリ
+* `en` — 証拠と事実の組。例: データ `Shop.Counterexamples.zeroAmount` と定理を挙げた反例の証拠
+* `sp` — 証拠が指す命題。例: `R-01.positive` の事後条件
+* `cx` — 読み取った反例のデータ。例: 金額が `0` の注文 1 件と、その注文を含む出力
+* `ds` — 命題に明示された前提の定義。例: なし
+* `rd` — 命題の文の定義。例: 「金額はすべて正」
+* `t` — 提示した出力のテーブル。例: 1 行 -/
+theorem confirmed_counterexample (i : Input) (L : ReqLib) (en : Entry) (hen : en ∈ entries i)
+    (hr : en.refutes = true) (hh : en.RefutationHolds i L) :
+    ∃ (sp : Spec.Proposition) (cx : Counterexample) (ds : List AssumptionDef),
+      propositionOf i.system en.evidence = some sp ∧
+      en.fact.bind (·.counterexample) = some cx ∧
+      ((i.system.commonAssumptions ++ sp.assumptions).map (Spec.refOf i.consts)).map L.assume =
+        ds.map some ∧
+      cx.Presents i.model ds ∧
+      match sp.kind with
+      | .post => ∃ rd, L.req (Spec.refOf i.consts sp.statement).2 = some rd ∧
+          (∃ t, cx.outcome = .success t ∧ ¬ rd.post cx.db t) ∧ ¬ postGoal i.model rd ds
+      | .success => (∀ t, cx.outcome ≠ .success t) ∧ ¬ runGoal i.model ds := by
+  obtain ⟨x, cx, hx, hfact, href⟩ := hh
+  simp only [entries, List.mem_map] at hen
+  obtain ⟨⟨e, k⟩, -, rfl⟩ := hen
+  simp only [Entry.refutes, Bool.and_eq_true, Option.isSome_iff_exists] at hr
+  obtain ⟨c, hc⟩ := hr.1
+  simp only [expected, hc, Option.map_eq_some_iff] at hx
+  obtain ⟨sp, hsp, rfl⟩ := hx
+  cases hk : sp.kind with
+  | post =>
+    simp only [hk, GoalTerm.Refuted] at href
+    obtain ⟨rd, ds, hreq, hasm, hcert⟩ := href
+    have h := (certPostRefutes_iff _ _ _ _).1 hcert
+    exact ⟨sp, cx, ds, hsp, hfact, hasm, h.1, by
+      rw [hk]
+      exact ⟨rd, hreq, h.2, postRefutes_not_goal h⟩⟩
+  | success =>
+    simp only [hk, GoalTerm.Refuted] at href
+    obtain ⟨ds, hasm, hcert⟩ := href
+    have h := (certRunRefutes_iff _ _ _).1 hcert
+    exact ⟨sp, cx, ds, hsp, hfact, hasm, h.1, by
+      rw [hk]
+      exact ⟨h.2, runRefutes_not_goal h⟩⟩
+
+/-- **A confirmed counterexample of a proposition prevents exit code 0.** If the fact
+table confirms a counterexample for the goal of a proposition of the requirement system
+under the assumptions stated for it, the verification does not end with exit code 0,
+whatever other evidence is given.
+
+**ある命題の反例が確認されていれば、終了コード 0 にはならない。** 事実の表が、要件体系のある命題の、
+明示された前提すべてのもとでの目標について、反例を確認しているなら、ほかにどんな証拠があっても、
+検証は終了コード 0 で終わらない。
+
+変数:
+* `i` — 検証の入力。例: WHERE の条件を外した `mart.valid_orders` の検証の入力
+* `L` — ライブラリ。例: `libOf i.consts`
+* `p` — 要件体系の命題（検証での識別）。例: `R-01.positive` の事後条件
+* `en` — 証拠と事実の組。例: 確認された反例の証拠 -/
+theorem counterexample_not_established (i : Input) (L : ReqLib) (p : PropSpec)
+    (hp : p ∈ i.spec.propositions) (en : Entry) (hen : en ∈ entries i)
+    (hk : (en.evidence.proposition, en.evidence.kind) = p.key)
+    (hg : en.goal = some (genGoal i.spec i.impl.version p (i.spec.statedFor p)))
+    (hr : en.refutes = true) : Cli.exitCode (outcomeWith i L) ≠ 0 := by
+  intro h
+  have hv := (verify_iff _ _).1 (outcome_zero i L h)
+  have hmem : Entry.toEvidence i en ∈ (request i).evidence := List.mem_map.2 ⟨en, hen, rfl⟩
+  have hcx : en.evidence.counterexample.isSome = true := by
+    simp only [Entry.refutes, Bool.and_eq_true] at hr
+    exact hr.1
+  have hc : (checkers i L).counterexample (genGoal i.spec i.impl.version p (i.spec.statedFor p))
+      en.proofDigest = true := by
+    simp only [checkers, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
+    exact ⟨en, hen, ⟨hg, rfl⟩, hr⟩
+  refine ((hv.obligations p hp).2 _ hmem (by simp [Entry.toEvidence, hk])).1 ?_
+  show classify (observeWith (checkers i L) (i.spec.statedFor p) (genGoal i.spec i.impl.version p)
+    (Entry.toEvidence i en).goal (Entry.toEvidence i en).artifact _ _) = .refuted
+  have hgoal : (Entry.toEvidence i en).goal =
+      genGoal i.spec i.impl.version p (i.spec.statedFor p) := by
+    simp [Entry.toEvidence, hg]
+  have hart : (Entry.toEvidence i en).artifact = .counterexample en.proofDigest := by
+    simp [Entry.toEvidence, hcx]
+  rw [hgoal, hart]
+  simp [observeWith, hc, classify]
 
 /-! ## Checking one product (`flowtract check`) -/
 

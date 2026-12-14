@@ -193,6 +193,16 @@ the generated modules included.
   project whose `flowtract.toml` names `Shop.PipelineTest.systems` and
   `Shop.PipelineTest.evidence`) to run the whole product path to an established
   verification and to derive the cases that must not be established.
+* `Shop/CounterexampleTest/` is **not a requirement of the shop** either: a statement that
+  the SQL of the fixture deliberately does not satisfy (every amount is at least 100), a
+  statement under a stated assumption about the input, the generated goals, and one
+  counterexample with its theorem (`Shop.CounterexampleTest.Proofs`: an order of 1 cent).
+  `scripts/check_counterexample.py` uses it (through a copy of the project whose
+  `flowtract.toml` names `Shop.CounterexampleTest.systems` and
+  `Shop.CounterexampleTest.evidence`) to run the checking of counterexamples through the
+  product path; the other scenes of that script are written into temporary copies with
+  compile results whose SQL is replaced, which are never the output of Dataform. A
+  counterexample is one in the formal model; nothing was run on BigQuery.
 * `flowtract.toml` names all of this under `[verify]`.
 
 The project builds with `lake build` (it depends on the formal package by the path

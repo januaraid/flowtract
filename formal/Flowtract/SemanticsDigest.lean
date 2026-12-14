@@ -3,6 +3,7 @@ import Flowtract.Sql.CoreFns
 import Flowtract.Translate
 import Flowtract.Verify
 import Flowtract.Verify.Certificate
+import Flowtract.Verify.Counterexample
 
 /-!
 # Flowtract.SemanticsDigest — which semantics a verification was made under
@@ -147,7 +148,9 @@ SQL から形式モデルへの変換は、Lean の定義である範囲で対�
 ものなので、これらや、これらが参照する定義が変われば、ダイジェストは変わる。カーネルに問うときの形も
 対象に入る: 木で述べた目標 `Verify.certPost`・`Verify.certSuccess`・`Verify.certRun`・`Verify.certSat`
 （これらから、モデルの木 `Verify.Model.toTree` に届く）と、要件体系と証拠の読み取りを確かめるための木
-`Spec.systemsTree`・`Spec.evidenceTree`。
+`Spec.systemsTree`・`Spec.evidenceTree`。反例が検査される命題も対象に入る: `Verify.postRefutes`・
+`Verify.runRefutes` と、木で述べた形 `Verify.certPostRefutes`・`Verify.certRunRefutes`（これらから、反例の
+データの木 `Verify.Counterexample.toTree` に届く）。
 
 例: `Goal.denote` からは、実装の版の意味 `versionSem`、依存閉包の実行 `dagSem`、ノードの更新
 `nodeSem`、SQL の評価、前提の成立 `AssumptionDef.holds` に届く。 -/
@@ -159,7 +162,9 @@ def roots : List Lean.Name :=
     ``Flowtract.Verify.postGoal, ``Flowtract.Verify.successGoal, ``Flowtract.Verify.satGoal,
     ``Flowtract.Verify.runGoal,
     ``Flowtract.Verify.certPost, ``Flowtract.Verify.certSuccess, ``Flowtract.Verify.certRun,
-    ``Flowtract.Verify.certSat, ``Flowtract.Spec.systemsTree, ``Flowtract.Spec.evidenceTree]
+    ``Flowtract.Verify.certSat, ``Flowtract.Spec.systemsTree, ``Flowtract.Spec.evidenceTree,
+    ``Flowtract.Verify.postRefutes, ``Flowtract.Verify.runRefutes,
+    ``Flowtract.Verify.certPostRefutes, ``Flowtract.Verify.certRunRefutes]
 
 /-- 意味: 出発点の宣言の名前を、抽出結果の宣言の名前と同じ書き方の文字列にしたもの。
 

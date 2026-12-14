@@ -58,7 +58,8 @@ def namedConstants (s : Spec.System) (es : List Spec.Evidence) : List Name :=
 
 /-- The theorems the evidence names. -/
 def theoremNames (es : List Spec.Evidence) : List Name :=
-  (es.flatMap fun e => [e.proof, e.witness] ++ e.usedWitness.toList).eraseDups
+  (es.flatMap fun e =>
+    if e.counterexample.isSome then [e.proof] else [e.proof, e.witness] ++ e.usedWitness.toList).eraseDups
 
 /-- What is read from the project for one run. -/
 structure Read where
@@ -118,7 +119,9 @@ def uncovered (l : Kernel.Loaded) (i : Identity) (model tree : Expr) : Option Na
   (model.getUsedConstantsAsSet.toList ++ tree.getUsedConstantsAsSet.toList ++
     [``Verify.postGoal, ``Verify.successGoal, ``Verify.runGoal, ``Verify.satGoal,
       ``Verify.certPost, ``Verify.certSuccess, ``Verify.certRun, ``Verify.certSat,
-      ``Verify.Model.toTree, ``Spec.systemsTree, ``Spec.evidenceTree, ``AssumptionDef]).find? fun n =>
+      ``Verify.Model.toTree, ``Spec.systemsTree, ``Spec.evidenceTree, ``AssumptionDef,
+      ``Verify.postRefutes, ``Verify.runRefutes, ``Verify.certPostRefutes, ``Verify.certRunRefutes,
+      ``Verify.Counterexample.toTree]).find? fun n =>
       l.own n && !i.covered.contains n.toString
 
 /-- The state of the re-check: the environment re-checked so far. -/
@@ -189,14 +192,17 @@ def certify (l : Kernel.Loaded) (t : Terms) (systemsConst : Name) (systems : Lis
 
 /-- The fact of one theorem for one goal (see the head of this file). -/
 def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Terms) (name : Name)
-    (g : Verify.GoalTerm) : StateT Checked IO Verify.TheoremFact := do
+    (g : Verify.GoalTerm) (data : Option Expr := none) : StateT Checked IO Verify.TheoremFact := do
   let absent : Verify.TheoremFact :=
     { name, present := false, digest := "", goal := g, typeMatches := .no, replayed := .no, axioms := [] }
   if !l.env.contains name then return absent
   let cur := (← get).env
-  let goal := Kernel.certGoalExpr t.tree g
-  let bridge := Kernel.bridgeExpr t.model t.tree Kernel.certificateName name g
-  let wanted := Kernel.closure l (name :: Kernel.goalConsts t.model t.tree g) {}
+  let data := data.getD t.tree
+  let goal := Kernel.certGoalExpr t.tree g data
+  let bridge := Kernel.bridgeExpr t.model t.tree Kernel.certificateName name g data
+  let wanted := Kernel.closure l (name ::
+    ((goal.getUsedConstantsAsSet.toList ++ bridge.getUsedConstantsAsSet.toList).filter
+      (· != Kernel.certificateName))) {}
   let todo := wanted.fold (init := ({} : Std.HashMap Name ConstantInfo)) fun acc n c =>
     if cur.contains n then acc else acc.insert n c
   let digest := Digest.closureDigest x [name]
@@ -236,6 +242,17 @@ def facts (l : Kernel.Loaded) (base : Environment) (x : Catalog.Extraction) (t :
       match Verify.expected s e with
       | none => pure none
       | some want => do
+        if let some c := e.counterexample then
+          /- A counterexample: the data are read from the constant as a literal, and the one
+          theorem is asked about with the tree literal of what was read. Data that cannot
+          be read: the question is put with the tree of the model in the place of the tree
+          of the data, which is the tree of no data, so the answer is no. -/
+          let cx := (Project.counterexample l.env c).toOption
+          let proof ← theoremFact l x t e.proof want.proof (cx.map fun d => quoteTree d.toTree)
+          let none' : Verify.TheoremFact :=
+            { name := e.witness, present := false, digest := "", goal := want.witness
+              typeMatches := .no, replayed := .no, axioms := [] }
+          return some { proof, witness := none', usedWitness := none, counterexample := cx }
         let proof ← theoremFact l x t e.proof want.proof
         let witness ← theoremFact l x t e.witness want.witness
         let usedWitness ← match e.usedWitness, want.usedWitness with

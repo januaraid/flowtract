@@ -734,6 +734,27 @@ formal model. What it rests on and does not establish:
   reads every node as a table): the meaning of the goal is stated by `Verify.postGoal`
   and `Verify.successGoal` directly, and `Verify.goal_post_iff` /
   `Verify.goal_success_iff` hold for closures without views.
+* **Counterexamples (E4).** A counterexample is reported when the kernel accepted a
+  theorem of the project, through `Verify.certPostRefutes_intro` or
+  `Verify.certRunRefutes_intro`, as a proof of the certified refutation over the tree of
+  the model of this run and the tree of the data the verifier read from the project's
+  constant (`Verify.Entry.refutes`); by `Verify.certPostRefutes_iff` that is the
+  refutation for exactly that model and exactly the data the report prints
+  (`Verify.confirmed_counterexample`). Trusted, as for proofs: the kernel, the verifier
+  code that reads the data constant as a literal and writes its tree as a term
+  (`Verifier.Project.counterexample`, `Verifier.quoteTree`), the fixed applications that
+  put the question together, and that the answer is carried into the fact table
+  unchanged. A wrong reading of the data cannot make the kernel accept the bridge: its
+  premise `CX.toTree = C` is checked by the kernel against the constant itself. **Not
+  established by any counterexample:** that BigQuery produces the presented run. The
+  formal model permits every outcome the documented semantics does not exclude (no
+  evaluation order is assumed; `Conn.Out`, the widened meaning of a reader of views), so a
+  run the model permits need not occur on a real system; the reports say so
+  (`Verify.counterexampleScope`). Not proved: that a database with all declared columns
+  exists whose view through the value model is the input of a counterexample
+  (`Verify.counterexample_run` speaks of every such database). The explanation "where the
+  failure arises" in a report (`Verify.failureDetail`) is computed by the evaluator of
+  `Sql.Run` for information and is not part of what the kernel confirmed.
 * **The build of the user's Lean project (E3).** The requirement system, the statements,
   the assumptions, the evidence and the proofs are read from compiled modules, and
   nothing of what follows is a definition or a theorem of this specification: it is

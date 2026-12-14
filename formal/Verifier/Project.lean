@@ -1,5 +1,6 @@
 import Lean
 import Flowtract.Spec
+import Flowtract.Verify.Counterexample
 import Generator.Schemas
 
 /-!
@@ -25,6 +26,13 @@ What the verifier reads from the compiled modules of the user's project, and how
   `target` and `columns` are literals, is a statement; a constant of type
   `Flowtract.AssumptionDef` whose `tables` and `absent` are literals is an assumption;
   everything else is `other`.
+* **The data of a counterexample** (`Flowtract.Verify.Counterexample`) are read the same
+  way (`counterexample`): the tables, rows and values written out — `Value.int n`,
+  `Value.bool b`, `none`, `some (.int n)`, `some (.bool b)`, integer numerals with or
+  without a minus sign —, the outcome and the note. What is read here is checked by the
+  kernel against the constant itself before it counts (`Verify.certPostRefutes_intro`:
+  the tree of the constant must be the tree of what was read), so a defect of this reader
+  makes a candidate not confirmed and never confirms one.
 
 The constructors are recognised by name and their arguments are taken by position, in the
 order of the declarations this program was compiled with. That the project was compiled
@@ -39,12 +47,13 @@ open Lean
 namespace Verifier.Project
 
 open Flowtract
-open Generator.Schemas (peel ctorApp text list signature)
+open Generator.Schemas (peel ctorApp text list signature number)
 
 /-- The types whose shape the reading relies on. -/
 def shapeTypes : List Name :=
   [``ObligationKind, ``Spec.Proposition, ``Spec.Condition, ``Spec.Requirement, ``Spec.System,
-    ``Spec.Evidence, ``ReqDef, ``AssumptionDef, ``Sql.SqlType]
+    ``Spec.Evidence, ``ReqDef, ``AssumptionDef, ``Sql.SqlType, ``Sql.Datum, ``Outcome,
+    ``Verify.Counterexample]
 
 /-- Per type its constructors in order, each with its signature (`Generator.Schemas.signature`). -/
 def shapeOf (env : Environment) : List (String × List (String × List (String × String))) :=
@@ -124,15 +133,17 @@ def system (what : String) (e : Expr) : Except String Spec.System :=
 
 def evidence (what : String) (e : Expr) : Except String Spec.Evidence :=
   match ctorApp e with
-  | some (``Spec.Evidence.mk, #[p, k, prf, used, w, uw]) => do
+  | some (``Spec.Evidence.mk, #[p, k, prf, used, w, uw, cx]) => do
     let proposition ← text (what ++ ": the proposition of an item of evidence") p
     let what := what ++ ": evidence for " ++ proposition
-    let usedWitness ← match ctorApp uw with
+    let optName (e : Expr) : Except String (Option Name) :=
+      match ctorApp e with
       | some (``Option.none, #[_]) => pure none
       | some (``Option.some, #[_, n]) => do pure (some (← name what n))
-      | _ => notLiteral (what ++ ": an optional name") uw
+      | _ => notLiteral (what ++ ": an optional name") e
     return { proposition, kind := ← kind what k, proof := ← name what prf
-             used := ← names what used, witness := ← name what w, usedWitness }
+             used := ← names what used, witness := ← name what w, usedWitness := ← optName uw
+             counterexample := ← optName cx }
   | _ => notLiteral (what ++ ": an item of evidence") e
 
 /-- The value of a constant whose type is `List T`, written as such, as the list of its elements. -/
@@ -156,6 +167,69 @@ def readSystems (env : Environment) (constant : Name) : Except String (List Spec
 /-- The evidence the constant states. -/
 def readEvidence (env : Environment) (constant : Name) : Except String (List Spec.Evidence) := do
   (← listConstant env constant ``Spec.Evidence).mapM (evidence constant.toString)
+
+/-- An integer written as a numeral, with or without a minus sign. -/
+partial def int (what : String) (e : Expr) : Except String Int :=
+  let e := peel e
+  match e.nat? with
+  | some n => .ok n
+  | none =>
+    match e.getAppFn, e.getAppArgs with
+    | .const ``OfNat.ofNat _, #[_, n, _] => do return Int.ofNat (← number what n)
+    | .const ``Int.ofNat _, #[n] => do return Int.ofNat (← number what n)
+    | .const ``Int.negSucc _, #[n] => do return Int.negSucc (← number what n)
+    | .const ``Neg.neg _, #[_, _, x] => do return - (← int what x)
+    | _, _ => notLiteral (what ++ ": an integer") e
+
+def bool (what : String) (e : Expr) : Except String Bool :=
+  match ctorApp e with
+  | some (``Bool.true, #[]) => .ok true
+  | some (``Bool.false, #[]) => .ok false
+  | _ => notLiteral (what ++ ": TRUE or FALSE") e
+
+def datum (what : String) (e : Expr) : Except String Sql.Datum :=
+  match ctorApp e with
+  | some (``Sql.Datum.int, #[n]) => do return .int (← int what n)
+  | some (``Sql.Datum.bool, #[b]) => do return .bool (← bool what b)
+  | _ => notLiteral (what ++ ": a value") e
+
+/-- A value of the value model: `Value.int n`, `Value.bool b`, `none`, `some d`. -/
+def value (what : String) (e : Expr) : Except String Sql.Value :=
+  match ctorApp e with
+  | some (``Sql.Value.int, #[n]) => do return some (.int (← int what n))
+  | some (``Sql.Value.bool, #[b]) => do return some (.bool (← bool what b))
+  | some (``Option.none, #[_]) => .ok none
+  | some (``Option.some, #[_, d]) => do return some (← datum what d)
+  | _ => notLiteral (what ++ ": a value (Value.int n, Value.bool b or none)") e
+
+def rows (what : String) (e : Expr) : Except String Sql.Table := do
+  (← list what e).mapM fun r => do (← list what r).mapM (value what)
+
+/-- **The data of a counterexample**, read from the value of the constant as a literal. -/
+def counterexample (env : Environment) (constant : Name) : Except String Verify.Counterexample := do
+  let c := constant.toString
+  if let some t := shapeFault? env then
+    throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads"
+  let some ci := env.find? constant | throw s!"{c}: no such constant in the compiled project"
+  let typeOk := match peel ci.type with
+    | .const t _ => t == ``Verify.Counterexample
+    | _ => false
+  if !typeOk then throw s!"{c}: the type of the constant is not Flowtract.Verify.Counterexample"
+  let some v := ci.value? | throw s!"{c}: the constant has no value"
+  match ctorApp v with
+  | some (``Verify.Counterexample.mk, #[ins, out, note]) =>
+    let inputs ← (← list c ins).mapM fun x =>
+      match ctorApp x with
+      | some (``Prod.mk, #[_, _, n, t]) => do
+        return ((← text (c ++ ": the name of an input table") n), (← rows c t))
+      | _ => notLiteral (c ++ ": a pair of a table name and its rows") x
+    let outcome ← match ctorApp out with
+      | some (``Outcome.success, #[_, t]) => do pure (Outcome.success (← rows c t))
+      | some (``Outcome.failure, #[_]) => pure Outcome.failure
+      | some (``Outcome.divergence, #[_]) => pure Outcome.divergence
+      | _ => notLiteral (c ++ ": an outcome (.success rows or .failure)") out
+    return { inputs, outcome, note := ← text (c ++ ": the note") note }
+  | _ => notLiteral (c ++ ": the data of a counterexample") v
 
 def sqlType (e : Expr) : Option Sql.SqlType :=
   match ctorApp e with

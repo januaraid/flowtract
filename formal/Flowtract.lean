@@ -7,6 +7,7 @@ import Flowtract.Sql.Lowering
 import Flowtract.Sql.Examples
 import Flowtract.Sql.Exact
 import Flowtract.Sql.Lemmas
+import Flowtract.Sql.Run
 import Flowtract.Schema
 import Flowtract.Resolved.Syntax
 import Flowtract.Resolved.Sem
@@ -67,6 +68,7 @@ import Flowtract.Verify
 import Flowtract.Verify.Bridge
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
+import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Run
 import Flowtract.Verify.Render
 import Flowtract.Verify.EndToEnd

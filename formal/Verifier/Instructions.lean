@@ -236,7 +236,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "* Allowed axioms: " ++ ", ".intercalate (allowedAxioms.map fun a => "`" ++ a.toString ++ "`") ++ ". A theorem that depends on any other axiom is not accepted. An omitted proof (`sorry`) is such a dependence.",
       "* Not allowed: a new `axiom`; a decision by compiled code instead of the kernel (`native_decide`, `Lean.ofReduceBool`); `unsafe` code, `implemented_by`, `extern` or anything else that bypasses the kernel; editing the generated module; changing a statement, an assumption, the declared schemas or the requirement systems; code that acts while your file is built (`#eval`, `run_cmd`, `initialize`, a macro or an elaborator that performs input or output) and writes or replaces files, starts programs or changes anything outside the proof. A run in which a compiled file of the specification changed while the proofs were built is not judged (exit code 3).",
       "* A proof may use fewer assumptions than are stated for its proposition; the evidence then lists the ones it uses, and the theorem's type is the goal for exactly those. Never use an assumption the requirement system does not state.",
-      "* If a goal is false (the SQL does not satisfy the statement), do not force a proof. Report it with a concrete input database and the resulting rows that violate the statement. Flowtract does not check counterexamples in this version; the report is for the people who own the requirement and the SQL.",
+      "* If a goal is false (the SQL does not satisfy the statement), do not force a proof. Write a counterexample instead (see \"If a goal is false: a counterexample\"): a concrete input and a run of the model that violates the statement, which Flowtract checks and reports to the people who own the requirement and the SQL.",
       "* If a goal cannot be proved because an assumption about the input data is missing, say which one. Adding an assumption is a change of the requirement system and its owner's decision."] ++
      (if p.directives.isEmpty then [] else
        ["", "Directives of the work package (machine-readable names): " ++
@@ -262,6 +262,59 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
             "used := [" ++ ", ".intercalate ((runStated i.system).map fun a => "``" ++ a.toString) ++ "], ") ++
           "witness := `<your theorem of " ++ runGoalName ++ ".sat> }") ++ " ]") ++
      ["", "Fields: `proposition` (identifier), `kind` (`.post` by default, or `.success`), `proof` (theorem of the goal for the assumptions in `used`), `used` (the assumptions the proof uses, in the order of the goal; empty by default), `witness` (theorem of the satisfiability goal of the stated assumptions), `usedWitness` (optional: theorem of `satGoal model used` when `used` differs from the stated assumptions)."])
+  let counterexamples := section_ "If a goal is false: a counterexample"
+    (["A proof that cannot be written and a requirement that is violated are different things. If the SQL does not satisfy a statement, or can fail on an admissible input, you can show it: write a **counterexample**, which Flowtract checks. Without a checked counterexample the result of the proposition is only \"not proved\".",
+      "",
+      "A counterexample is (1) data, a constant of type `Flowtract.Verify.Counterexample`: for every declared input table its rows, and the outcome of one run — `.success rows` with the rows of the target table, or `.failure` for a run-time error; (2) a theorem that these data are a counterexample of the model of this run:",
+      "",
+      "* for a proposition of the kind `post`: `Flowtract.Verify.postRefutes " ++ ns ++ ".model <statement> [<stated assumptions>] <data>` — the input conforms to the declared schemas and satisfies **every** assumption stated for the proposition, the model permits the presented successful run, and its table does not satisfy the statement;",
+      "* for normal execution and for a proposition of the kind `success`: `Flowtract.Verify.runRefutes " ++ ns ++ ".model [<stated assumptions>] <data>` — the same about the input, and the model permits the presented run, which is not a success.",
+      "",
+      "A row of an input table holds the columns of the value model, in declared order (columns of types without value semantics are left out). For this run:",
+      ""] ++
+     (i.model.inputs.map fun t =>
+       "* `" ++ t.table ++ "`: " ++ ", ".intercalate (t.keptTyped.map fun c =>
+         ((t.columns[c.1]?).map (·.name)).getD "?" ++ " " ++ (match c.2 with
+           | .bool => "BOOL" | .int64 => "INT64"))) ++
+     ["",
+      "Values are written `Value.int 7`, `Value.int (-3)`, `Value.bool true`, and `none` for NULL. The data are read as written: tables, rows and values written out, no computation and no reference to another constant.",
+      "",
+      "For a model whose nodes are all tables, the theorem is usually a computation the kernel does: `postRefutes_of_runs` and `runRefutes_of_runs` take `by decide` for the check `Counterexample.runs` (the data name the declared input tables, the rows have the declared types, and the presented outcome is the one the evaluator `Model.run` computes — rows in the order of the input rows). What is left to you is that the stated assumptions hold on your input and that the presented table violates the statement. If `by decide` fails, the presented outcome is not what the evaluator computes (check the rows and their order), or the evaluator computes nothing for this model (a logical view; `AND`/`OR` next to a failing operand; a `SAFE.` call): then prove `Counterexample.Presents` by hand with the lemmas above.",
+      ""] ++
+     fenced "lean"
+       ("import " ++ ns ++ "\nimport Flowtract.Verify.Counterexample   -- the definitions and lemmas of counterexamples\n\n" ++
+        "namespace " ++ proofsNs ++ "\n\n" ++
+        "open Flowtract Flowtract.Sql Flowtract.Verify\n\n" ++
+        "/-- The input rows and the run that violates the statement. -/\n" ++
+        "def myCounterexample : Counterexample :=\n" ++
+        "  { inputs := [" ++ ",\n               ".intercalate (i.model.inputs.map fun t =>
+            "(\"" ++ t.table ++ "\", [[" ++ ", ".intercalate (t.keptTyped.map fun c => match c.2 with
+              | .bool => "Value.bool false" | .int64 => "Value.int 0") ++ "]])") ++ "]\n" ++
+        "    outcome := .success [[ … ]]   -- the rows of " ++ i.translation.target ++ " in that run; or `.failure`\n" ++
+        "    note := \"what goes wrong, in your words (not checked by Flowtract)\" }\n\n" ++
+        "theorem myCounterexample_refutes :\n" ++
+        "    postRefutes " ++ ns ++ ".model <statement> [] myCounterexample :=\n" ++
+        "  postRefutes_of_runs (by decide)\n" ++
+        "    (by simp)        -- every stated assumption holds on the input (none stated here)\n" ++
+        "    rfl              -- the presented outcome is `.success t`\n" ++
+        "    (by sorry)       -- `t` does not satisfy the statement: ¬ <statement>.post myCounterexample.db t\n\n" ++
+        "-- a run-time error (outcome := .failure) against normal execution:\n" ++
+        "-- theorem myFailure_refutes : runRefutes " ++ ns ++ ".model [] myFailure :=\n" ++
+        "--   runRefutes_of_runs (by decide) (by simp) rfl\n\n" ++
+        "end " ++ proofsNs) ++
+     ["",
+      "In the evidence list a counterexample is an item with the field `counterexample`; `proof` names the theorem; `used` and `witness` are not written:",
+      ""] ++
+     fenced "lean"
+       ("{ proposition := \"<id>\", counterexample := some `" ++ proofsNs ++ ".myCounterexample,\n" ++
+        "  proof := `" ++ proofsNs ++ ".myCounterexample_refutes }\n" ++
+        "-- against normal execution:\n" ++
+        "{ proposition := \"" ++ Spec.normalExecutionId ++ "\", kind := .success,\n" ++
+        "  counterexample := some `" ++ proofsNs ++ ".myFailure, proof := `" ++ proofsNs ++ ".myFailure_refutes }") ++
+     ["",
+      "What Flowtract confirms before it reports \"counterexample\": the theorem exists, the kernel accepts it as a proof of the refutation for the model of **this** run (a theorem about another model — the SQL before a change, for example — is not accepted), for the statement and all stated assumptions of the proposition and for the data it read from your constant; allowed axioms only. A candidate that is not confirmed is reported as not confirmed, never as a counterexample. `verify` then ends with exit code 1 and prints the input rows, the result and what is violated.",
+      "",
+      "A confirmed counterexample is a counterexample **in the formal model**. It is not a reproduction on BigQuery: the model permits every result the documented semantics does not exclude, so a run it permits need not occur on a real system. Say so when you report it. Your `note` is printed as your explanation, marked as not checked."])
   let check := section_ "How to check your work"
     (["Two commands of the product check your work. Both build the Lean project with `lake` into the build area of Flowtract inside the project (the directory `.flowtract`; your own build directory `.lake/build` is neither read nor changed) — first the modules of the specification named in `flowtract.toml`, then, separately, the modules of the proofs — and translate the compiled SQL again. What an earlier run built there is used again by `lake` for sources that did not change; the kernel is asked about every theorem in every run. Their form, with the paths as placeholders:", ""] ++
      fenced "" (commandForm "check" [("artifact", "proof")] info ++ "\n" ++ commandForm "verify" [] info) ++
@@ -296,6 +349,6 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "* Compiled artifacts: " ++ ", ".intercalate (i.translation.artifacts.map fun a => "--" ++ a.1 ++ " " ++ a.2.2),
      "* Declared schemas: `" ++ i.translation.schemasSha256 ++ "`"]
   lines (head ++ goals ++ unformalized ++ files ++ model ++ statements ++ meaning ++ library ++
-    lemmas ++ hints ++ rules ++ evidence ++ check ++ notJudged ++ unavailable ++ identity)
+    lemmas ++ hints ++ rules ++ evidence ++ counterexamples ++ check ++ notJudged ++ unavailable ++ identity)
 
 end Verifier.Instructions

@@ -74,8 +74,11 @@ Run directly, without an obligation:
   that nothing is decided for a translation the step would not deliver), the
   identification of the requirement system (`Spec.System.identity`), the structural
   problems (`Spec.System.problems`, `Spec.evidenceProblems`, `Verify.draftProblems`), the
-  expected theorems of an evidence item (`Verify.expected`), the judgement of the facts
-  about a theorem (`Verify.TheoremFact.accepted`, `Verify.allowedAxioms`), the checkers and
+  expected theorems of an evidence item (`Verify.expected`, for a counterexample the
+  refutation it must prove), the judgement of the facts about a theorem
+  (`Verify.TheoremFact.accepted`, `Verify.allowedAxioms`) and about a counterexample
+  candidate (`Verify.Entry.refutes`), the tree of the data of a counterexample
+  (`Verify.Counterexample.toTree`), the checkers and
   the request (`Verify.checkers`, `Verify.request`), `Cli.verifyOutcome` and `mkReport`
   unchanged, the outcomes of the draft check and of the proof check
   (`Verify.draftOutcome`, `Verify.proofOutcome`), and the texts (`Verify.headline`,

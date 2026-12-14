@@ -1,0 +1,458 @@
+import Flowtract.Sql.Lemmas
+
+/-!
+# Flowtract.Sql.Run — one permitted run of a query on concrete rows, computed
+
+The meaning of a query (`srcSem`) is a relation: on one input it may permit several
+outcomes. To show that a **concrete** outcome is permitted on **concrete** rows — which is
+what a counterexample has to show (`Flowtract.Verify.Counterexample`) — this file gives
+functions that compute one outcome, and proves that what they compute is permitted:
+
+* `Expr.run` — a result of an expression on a row, computed by evaluating every argument
+  of every call (the arguments first, an error of an argument is the error of the call).
+  `none`: this file computes no result for the expression (a call without a usable entry, a
+  `SAFE.` call, a nondeterministic entry, an own evaluation rule — `AND`, `OR` — next to an
+  operand that fails or with operands that are not of its types). `none` never means that
+  the expression has no result: it means that the result has to be shown by hand, with the
+  lemmas of `Flowtract.Sql.Lemmas`.
+* `Query.runRow` — what the query makes of one row: kept and projected, dropped, or an
+  error.
+* `Query.output` — the output table when every row is kept or dropped;
+  `Query.failsOn` — some row gives an error.
+
+`Expr.run_sound`, `Query.runRow_ok`, `Query.runRow_error`, `srcSem_of_output`,
+`srcSem_of_failsOn`: the computed result is a permitted result. The converse is not
+claimed and is false in general: a query may permit other outcomes as well (another order
+of the rows; for `AND` and `OR` a result that leaves an operand out).
+
+The functions are structural recursions over closed data, so that the Lean kernel computes
+them (`by decide`) for literal rows.
+-/
+
+namespace Flowtract.Sql
+
+/-- The values of the results when every result is a value, otherwise the first error.
+
+意味: 結果の並びが、すべて値ならその値の並び、そうでなければ最初のエラー。
+
+例: `[ok 1, ok 2]` は値の並び `[1, 2]`。`[ok 1, error 桁あふれ]` は「桁あふれ」。 -/
+def splitRes : List Res → Except SqlError (List Value)
+  | [] => .ok []
+  | .error e :: _ => .error e
+  | .ok v :: rs =>
+    match splitRes rs with
+    | .ok vs => .ok (v :: vs)
+    | .error e => .error e
+
+theorem splitRes_ok : ∀ {rs : List Res} {vs : List Value}, splitRes rs = .ok vs → rs = okAll vs
+  | [], vs, h => by cases h; rfl
+  | .error e :: _, vs, h => by cases h
+  | .ok v :: rs, vs, h => by
+    simp only [splitRes] at h
+    cases hr : splitRes rs with
+    | ok ws =>
+      rw [hr] at h
+      cases h
+      rw [splitRes_ok hr]
+      rfl
+    | error e => rw [hr] at h; cases h
+
+theorem splitRes_error : ∀ {rs : List Res} {e : SqlError}, splitRes rs = .error e → .error e ∈ rs
+  | [], e, h => by cases h
+  | .error e' :: _, e, h => by cases h; exact List.mem_cons_self
+  | .ok v :: rs, e, h => by
+    simp only [splitRes] at h
+    cases hr : splitRes rs with
+    | ok ws => rw [hr] at h; cases h
+    | error e' =>
+      rw [hr] at h
+      cases h
+      exact List.mem_cons_of_mem _ (splitRes_error hr)
+
+/-- 意味: 値の並びが、型の並びに位置ごとに合っているかの判定（`ArgsTyped` を計算する形）。 -/
+def argsTypedB : List Value → List SqlType → Bool
+  | [], [] => true
+  | v :: vs, t :: ts => decide (Value.HasType v t) && argsTypedB vs ts
+  | _, _ => false
+
+theorem argsTypedB_sound : ∀ {vs : List Value} {ts : List SqlType},
+    argsTypedB vs ts = true → ArgsTyped vs ts
+  | [], [], _ => trivial
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+  | v :: vs, t :: ts, h => by
+    simp only [argsTypedB, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨h.1, argsTypedB_sound h.2⟩
+
+/-- **A result of a call, computed from a result of every argument.** For an entry that
+evaluates all its arguments: the first error of an argument, otherwise the function of the
+entry on the values. For an entry with an evaluation rule of its own (`AND`, `OR`): the
+function of the entry on the values, when every argument has a value of its type. `none`
+in every other case.
+
+意味: 引数それぞれの結果から計算した、関数の呼び出しの結果 1 つ。引数をすべて評価する定義なら、
+引数に最初のエラーがあればそのエラー、無ければ値に定義の関数を当てはめた結果。独自の評価規則を
+持つ定義（`AND`、`OR`）なら、どの引数もその型の値のときに限り、値に定義の関数を当てはめた結果。
+それ以外（`SAFE.` つきの呼び出し、非決定的な定義、集約）は「なし」（この関数では結果を計算しない）。
+
+例: `$add` に `[ok 1, ok 2]` なら `ok 3`。`[ok 9223372036854775807, ok 1]` ならエラー「桁あふれ」。 -/
+def SigSpec.runCall (s : SigSpec) (f : FnRef) (o : Signature) (c : Ctx) (rs : List Res) :
+    Option Res :=
+  if f.safe then none
+  else
+    match s.body with
+    | .eager sem =>
+      match splitRes rs with
+      | .error e => some (.error e)
+      | .ok vs =>
+        match sem o with
+        | .fn fn => some (fn vs)
+        | .ctxFn fn => some (fn c vs)
+        | .rel _ => none
+    | .form _ onValues =>
+      match splitRes rs with
+      | .ok vs => if argsTypedB vs o.params then some (onValues o vs) else none
+      | .error _ => none
+    | .aggregate _ => none
+
+theorem SigSpec.runCall_sound {s : SigSpec} (hs : s.ScalarConsistent) {f : FnRef} {o : Signature}
+    (hc : s.covers o = true) {c : Ctx} {rs : List Res} {res : Res}
+    (h : s.runCall f o c rs = some res) : s.RuleFor f o c rs res := by
+  unfold SigSpec.runCall at h
+  cases hsafe : f.safe with
+  | true => simp [hsafe] at h
+  | false =>
+    simp only [hsafe, Bool.false_eq_true, ↓reduceIte] at h
+    simp only [SigSpec.RuleFor, hsafe, Bool.false_eq_true, ↓reduceIte]
+    cases hb : s.body with
+    | eager sem =>
+      simp only [hb] at h
+      simp only [FnBody.Rule]
+      cases hsp : splitRes rs with
+      | error e =>
+        simp only [hsp, Option.some.injEq] at h
+        subst h
+        exact Or.inr ⟨e, splitRes_error hsp, rfl⟩
+      | ok vs =>
+        simp only [hsp] at h
+        refine Or.inl ⟨vs, splitRes_ok hsp, ?_⟩
+        cases hsem : sem o with
+        | fn fn =>
+          simp only [hsem, Option.some.injEq] at h
+          subst h
+          rfl
+        | ctxFn fn =>
+          simp only [hsem, Option.some.injEq] at h
+          subst h
+          rfl
+        | rel _ => simp [hsem] at h
+    | form rule onValues =>
+      simp only [hb] at h
+      simp only [FnBody.Rule]
+      cases hsp : splitRes rs with
+      | error e => simp [hsp] at h
+      | ok vs =>
+        simp only [hsp] at h
+        by_cases ht : argsTypedB vs o.params = true
+        · simp only [ht, ↓reduceIte, Option.some.injEq] at h
+          subst h
+          rw [splitRes_ok hsp]
+          exact (hs.form_values rule onValues hb o c vs _ hc (argsTypedB_sound ht)).2 rfl
+        · simp [ht] at h
+    | aggregate _ => simp [hb] at h
+
+mutual
+/-- **A result of an expression on a row, computed.** `none`: no result is computed here
+(see the head of this file); it never means that the expression has no result.
+
+意味: 行の上での式の結果を 1 つ計算したもの。列の参照は、その位置の値（行にその位置が無ければ
+エラー）。定数はその値。関数の呼び出しは、引数をすべて計算してから `SigSpec.runCall` で決める。
+「なし」は、この関数では結果を計算しないという意味で、結果が無いという意味ではない。
+
+例: 行 `[1, 10, 0, FALSE]` の上で `0 < 列 2` は `ok FALSE`。 -/
+def Expr.run (g : Registry) (c : Ctx) (r : Row) : Expr → Option Res
+  | .col i =>
+    some (match r[i]? with
+      | some v => .ok v
+      | none => .error .unknownColumn)
+  | .lit _ v => some (.ok v)
+  | .call f sig args =>
+    match g.entry f sig, Expr.runs g c r args with
+    | some s, some rs => s.runCall f sig c rs
+    | _, _ => none
+/-- 意味: 式の並びの結果を、位置ごとに計算したもの。1 つでも計算しなければ「なし」。 -/
+def Expr.runs (g : Registry) (c : Ctx) (r : Row) : List Expr → Option (List Res)
+  | [] => some []
+  | a :: as =>
+    match a.run g c r, Expr.runs g c r as with
+    | some x, some rest => some (x :: rest)
+    | _, _ => none
+end
+
+section
+variable {env : Env} {r : Row}
+
+mutual
+/-- **The computed result of an expression is a permitted result.**
+
+**式について計算した結果は、その式の許される結果である。**
+
+変数:
+* `env` — 実行環境（関数レジストリは整合している）。例: 中核のレジストリと、ある実行時の文脈
+* `r` — 行。例: `[1, 10, 0, FALSE]`
+* `e` — 式。例: `0 < 列 2`
+* `res` — 計算した結果。例: `ok FALSE` -/
+theorem Expr.run_sound (hg : env.reg.Consistent) :
+    ∀ (e : Expr) (res : Res), e.run env.reg env.ctx r = some res → e.Sem env r res
+  | .col i, res, h => by
+    simp only [Expr.run, Option.some.injEq] at h
+    simp only [Expr.Sem]
+    exact h.symm
+  | .lit _ v, res, h => by
+    simp only [Expr.run, Option.some.injEq] at h
+    simp only [Expr.Sem]
+    exact h.symm
+  | .call f sig args, res, h => by
+    simp only [Expr.run] at h
+    cases he : env.reg.entry f sig with
+    | none => simp [he] at h
+    | some s =>
+      cases hr : Expr.runs env.reg env.ctx r args with
+      | none => simp [he, hr] at h
+      | some rs =>
+        simp only [he, hr] at h
+        simp only [Expr.Sem]
+        obtain ⟨hs, hc⟩ := hg.of_entry he
+        exact ⟨rs, Expr.runs_sound hg args rs hr,
+          (Registry.apply_entry he _ _ _).2 (SigSpec.runCall_sound hs hc h)⟩
+theorem Expr.runs_sound (hg : env.reg.Consistent) :
+    ∀ (es : List Expr) (rs : List Res), Expr.runs env.reg env.ctx r es = some rs →
+      Expr.SemAll env r es rs
+  | [], rs, h => by
+    simp only [Expr.runs, Option.some.injEq] at h
+    simp only [Expr.SemAll]
+    exact h.symm
+  | a :: as, rs, h => by
+    simp only [Expr.runs] at h
+    cases ha : a.run env.reg env.ctx r with
+    | none => simp [ha] at h
+    | some x =>
+      cases hr : Expr.runs env.reg env.ctx r as with
+      | none => simp [ha, hr] at h
+      | some rest =>
+        simp only [ha, hr, Option.some.injEq] at h
+        simp only [Expr.SemAll]
+        exact ⟨x, rest, Expr.run_sound hg a x ha, Expr.runs_sound hg as rest hr, h.symm⟩
+end
+
+end
+
+/-- **What a query makes of one row, computed**: `ok (some out)` — the row is kept and
+projected to `out`; `ok none` — the filter drops it; `error e` — the filter or the SELECT
+list gives the error `e`. `none`: not computed here.
+
+意味: クエリが 1 行から作るものを計算したもの。`ok (some out)` は「行を残して `out` に射影する」、
+`ok none` は「WHERE の条件で落とす」、`error e` は「条件または SELECT の式がエラー `e` になる」。
+「なし」は、この関数では計算しないという意味である。
+
+例: `SELECT 列 0, 列 2 WHERE 0 < 列 2` は、行 `[1, 10, 500, FALSE]` から `ok (some [1, 500])`、行
+`[2, 10, 0, FALSE]` から `ok none`。 -/
+def Query.runRow (g : Registry) (c : Ctx) (q : Query) (r : Row) :
+    Option (Except SqlError (Option Row)) :=
+  match q.filter.run g c r with
+  | none => none
+  | some (.error e) => some (.error e)
+  | some (.ok v) =>
+    match v.asBool with
+    | .error e => some (.error e)
+    | .ok (some true) =>
+      match Expr.runs g c r q.select with
+      | none => none
+      | some rs =>
+        match splitRes rs with
+        | .ok out => some (.ok (some out))
+        | .error e => some (.error e)
+    | .ok _ => some (.ok none)
+
+/-- **A computed keep or drop of a row is permitted.**
+
+**クエリが 1 行から作るものとして計算した「残す」「落とす」は、そのクエリに許されるものである。**
+
+変数:
+* `env` — 実行環境（関数レジストリは整合している）。例: 中核のレジストリと、ある実行時の文脈
+* `q` — クエリ。例: `SELECT 列 0, 列 2 WHERE 0 < 列 2`
+* `r` — 入力の行。例: `[1, 10, 500, FALSE]`
+* `x` — 計算した結果。例: `some [1, 500]` -/
+theorem Query.runRow_ok {env : Env} (hg : env.reg.Consistent) {q : Query} {r : Row}
+    {x : Option Row} (h : q.runRow env.reg env.ctx r = some (.ok x)) : q.RowSem env r x := by
+  unfold Query.runRow at h
+  cases hf : q.filter.run env.reg env.ctx r with
+  | none => simp [hf] at h
+  | some fr =>
+    cases fr with
+    | error e => simp [hf] at h
+    | ok v =>
+      simp only [hf] at h
+      have hfs := Expr.run_sound hg q.filter _ hf
+      cases hb : v.asBool with
+      | error e => simp [hb] at h
+      | ok b =>
+        by_cases htrue : b = some true
+        · subst htrue
+          simp only [hb] at h
+          cases hs : Expr.runs env.reg env.ctx r q.select with
+          | none => simp [hs] at h
+          | some rs =>
+            simp only [hs] at h
+            cases hsp : splitRes rs with
+            | error e => simp [hsp] at h
+            | ok out =>
+              simp only [hsp, Option.some.injEq, Except.ok.injEq] at h
+              subst h
+              have hsel := Expr.runs_sound hg q.select rs hs
+              rw [splitRes_ok hsp] at hsel
+              exact ⟨v, hfs, Or.inl ⟨hb, out, hsel, rfl⟩⟩
+        · have hx : x = none := by
+            rcases b with _ | _ | _
+            · simpa [hb] using h.symm
+            · simpa [hb] using h.symm
+            · exact absurd rfl htrue
+          exact ⟨v, hfs, Or.inr ⟨b, hb, htrue, hx⟩⟩
+
+/-- **A computed error of a row is permitted.**
+
+**クエリが 1 行について計算したエラーは、その行でそのクエリに許される失敗である。**
+
+変数:
+* `env`、`q`、`r` — `Query.runRow_ok` と同じ
+* `e` — 計算したエラー。例: 「桁あふれ」 -/
+theorem Query.runRow_error {env : Env} (hg : env.reg.Consistent) {q : Query} {r : Row}
+    {e : SqlError} (h : q.runRow env.reg env.ctx r = some (.error e)) : q.RowErr env r e := by
+  unfold Query.runRow at h
+  cases hf : q.filter.run env.reg env.ctx r with
+  | none => simp [hf] at h
+  | some fr =>
+    have hfs := Expr.run_sound hg q.filter _ hf
+    cases fr with
+    | error e' =>
+      simp only [hf, Option.some.injEq, Except.error.injEq] at h
+      subst h
+      exact Or.inl hfs
+    | ok v =>
+      simp only [hf] at h
+      cases hb : v.asBool with
+      | error e' =>
+        simp only [hb, Option.some.injEq, Except.error.injEq] at h
+        subst h
+        exact Or.inr (Or.inl ⟨v, hfs, hb⟩)
+      | ok b =>
+        rcases b with _ | _ | _
+        · simp [hb] at h
+        · simp [hb] at h
+        · simp only [hb] at h
+          cases hs : Expr.runs env.reg env.ctx r q.select with
+          | none => simp [hs] at h
+          | some rs =>
+            simp only [hs] at h
+            cases hsp : splitRes rs with
+            | ok out => simp [hsp] at h
+            | error e' =>
+              simp only [hsp, Option.some.injEq, Except.error.injEq] at h
+              subst h
+              exact Or.inr (Or.inr ⟨rs, Expr.runs_sound hg q.select rs hs, splitRes_error hsp⟩)
+
+/-- 意味: クエリが各行から作るものを、行の順に計算したもの。エラーになる行、計算しない行が 1 つでも
+あれば「なし」。 -/
+def Query.runRows (g : Registry) (c : Ctx) (q : Query) : Table → Option (List (Option Row))
+  | [] => some []
+  | r :: rows =>
+    match q.runRow g c r, Query.runRows g c q rows with
+    | some (.ok x), some xs => some (x :: xs)
+    | _, _ => none
+
+/-- **The output table of a query on concrete rows, computed**: the kept rows, projected,
+in the order of the input rows. `none`: some row gives an error or is not computed.
+
+意味: 具体的な行の上での、クエリの出力のテーブルを計算したもの。残した行を射影して、入力の行の順に
+並べる。エラーになる行、計算しない行が 1 つでもあれば「なし」。
+
+例: `SELECT 列 0, 列 2 WHERE 0 < 列 2` は、行 `[1, 10, 500, FALSE]`、`[2, 10, 0, FALSE]` から
+`[[1, 500]]`。 -/
+def Query.output (g : Registry) (c : Ctx) (q : Query) (rows : Table) : Option Table :=
+  (q.runRows g c rows).map (·.filterMap id)
+
+/-- 意味: 具体的な行のうちに、クエリがエラーになる（と計算した）行があるか。
+
+例: `SELECT 列 2 + 1` は、列 2 が 9223372036854775807 の行があれば、真。 -/
+def Query.failsOn (g : Registry) (c : Ctx) (q : Query) (rows : Table) : Bool :=
+  rows.any fun r =>
+    match q.runRow g c r with
+    | some (.error _) => true
+    | _ => false
+
+theorem Query.runRows_pointwise {env : Env} (hg : env.reg.Consistent) {q : Query} :
+    ∀ {rows : Table} {xs : List (Option Row)}, q.runRows env.reg env.ctx rows = some xs →
+      Pointwise (q.RowSem env) rows xs
+  | [], xs, h => by
+    simp only [Query.runRows, Option.some.injEq] at h
+    subst h
+    exact .nil
+  | r :: rows, xs, h => by
+    simp only [Query.runRows] at h
+    cases hr : q.runRow env.reg env.ctx r with
+    | none => simp [hr] at h
+    | some y =>
+      cases y with
+      | error e => simp [hr] at h
+      | ok x =>
+        cases hrs : Query.runRows env.reg env.ctx q rows with
+        | none => simp [hr, hrs] at h
+        | some xs' =>
+          simp only [hr, hrs, Option.some.injEq] at h
+          subst h
+          exact .cons (Query.runRow_ok hg hr) (Query.runRows_pointwise hg hrs)
+
+/-- **The computed output of a query is a permitted successful outcome.** If the source
+table of the query has the rows `rows` and the output computed on them is `t`, the query
+may succeed with `t`.
+
+**クエリについて計算した出力は、そのクエリに許される成功の結果である。** クエリの参照元のテーブルの
+内容が `rows` で、その上で計算した出力が `t` なら、クエリは `t` を返して成功しうる。
+
+変数:
+* `env` — 実行環境（関数レジストリは整合している）。例: 中核のレジストリと、ある実行時の文脈
+* `q` — クエリ（ORDER BY も LIMIT も無い）。例: `SELECT 列 0, 列 2 WHERE 0 < 列 2`
+* `db` — 入力のデータベース。例: `raw.orders` に 2 行
+* `rows` — 参照元のテーブルの内容。例: その 2 行
+* `t` — 計算した出力。例: 1 行 -/
+theorem srcSem_of_output {env : Env} (hg : env.reg.Consistent) {q : Query} (hof : q.OrderFree)
+    {db : Database} {rows t : Table} (hdb : db q.source = some rows)
+    (h : q.output env.reg env.ctx rows = some t) : srcSem env q db (.success t) := by
+  simp only [Query.output, Option.map_eq_some_iff] at h
+  obtain ⟨xs, hxs, rfl⟩ := h
+  exact (srcSem_success hof db _).2 ⟨rows, xs, hdb, Query.runRows_pointwise hg hxs, List.Perm.refl _⟩
+
+/-- **A computed error of a row is a permitted failure of the query.** If the source table
+of the query has the rows `rows` and the query is computed to give an error on one of
+them, the query may fail.
+
+**ある行について計算したエラーは、そのクエリに許される失敗である。** クエリの参照元のテーブルの内容が
+`rows` で、そのうちのある行でクエリがエラーになると計算されるなら、クエリは失敗しうる。
+
+変数:
+* `env`、`q`、`db`、`rows` — `srcSem_of_output` と同じ。例: 金額が 9223372036854775807 の行を含む
+  `raw.orders` と、`SELECT 列 2 + 1` -/
+theorem srcSem_of_failsOn {env : Env} (hg : env.reg.Consistent) {q : Query} (hof : q.OrderFree)
+    {db : Database} {rows : Table} (hdb : db q.source = some rows)
+    (h : q.failsOn env.reg env.ctx rows = true) : srcSem env q db .failure := by
+  simp only [Query.failsOn, List.any_eq_true] at h
+  obtain ⟨r, hr, hrow⟩ := h
+  cases hrr : q.runRow env.reg env.ctx r with
+  | none => simp [hrr] at hrow
+  | some y =>
+    cases y with
+    | ok x => simp [hrr] at hrow
+    | error e =>
+      exact (srcSem_failure hof db).2 ⟨e, Or.inr ⟨rows, hdb, r, hr, Query.runRow_error hg hrr⟩⟩
+
+end Flowtract.Sql

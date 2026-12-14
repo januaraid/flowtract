@@ -336,9 +336,14 @@ def assumptionsExpr (as : List Name) : Expr :=
 
 /-- **The certified goal**: `Flowtract.Verify.certPost tree s [a₁, …]`, `certSuccess`,
 `certRun` or `certSat`, with the tree literal of the model of the run and the constants
-named. This is the proposition the kernel is asked about. -/
-def certGoalExpr (tree : Expr) (g : Verify.GoalTerm) : Expr :=
+named. This is the proposition the kernel is asked about. For the theorem of a
+counterexample: `certPostRefutes tree s [a₁, …] data` or `certRunRefutes tree [a₁, …] data`,
+with `data` the tree literal of what was read from the data constant. -/
+def certGoalExpr (tree : Expr) (g : Verify.GoalTerm) (data : Expr := tree) : Expr :=
   match g with
+  | .postRefutes s as _ =>
+    mkApp4 (.const ``Verify.certPostRefutes []) tree (.const s []) (assumptionsExpr as) data
+  | .runRefutes as _ => mkApp3 (.const ``Verify.certRunRefutes []) tree (assumptionsExpr as) data
   | .post s as => mkApp3 (.const ``Verify.certPost []) tree (.const s []) (assumptionsExpr as)
   | .success s as => mkApp3 (.const ``Verify.certSuccess []) tree (.const s []) (assumptionsExpr as)
   | .run as => mkApp2 (.const ``Verify.certRun []) tree (assumptionsExpr as)
@@ -347,9 +352,22 @@ def certGoalExpr (tree : Expr) (g : Verify.GoalTerm) : Expr :=
 /-- **The bridging term** for the theorem `thm`: `certPost_intro model tree s [a₁, …] cert thm`
 (and its siblings), where `cert` is the theorem `Model.toTree model = tree` the kernel
 accepted. It is well typed exactly if `thm` is a proof of the goal of `model`
-(`postGoal model s [a₁, …]`, …), and its type is then the certified goal. -/
-def bridgeExpr (model tree : Expr) (cert thm : Name) (g : Verify.GoalTerm) : Expr :=
+(`postGoal model s [a₁, …]`, …), and its type is then the certified goal. For the theorem
+of a counterexample: `certPostRefutes_intro model tree s [a₁, …] c data cert (Eq.refl data) thm`
+(and `certRunRefutes_intro`), with `c` the data constant of the project: it is well typed
+exactly if the tree of `c` reduces to the tree literal `data` and `thm` is a proof of
+`postRefutes model s [a₁, …] c`. -/
+def bridgeExpr (model tree : Expr) (cert thm : Name) (g : Verify.GoalTerm) (data : Expr := tree) :
+    Expr :=
+  let refl := mkApp2 (.const ``Eq.refl [.succ .zero]) (.const ``Verify.Tree []) data
   match g with
+  | .postRefutes s as c =>
+    mkAppN (.const ``Verify.certPostRefutes_intro [])
+      #[model, tree, .const s [], assumptionsExpr as, .const c [], data, .const cert [], refl,
+        .const thm []]
+  | .runRefutes as c =>
+    mkAppN (.const ``Verify.certRunRefutes_intro [])
+      #[model, tree, assumptionsExpr as, .const c [], data, .const cert [], refl, .const thm []]
   | .post s as =>
     mkAppN (.const ``Verify.certPost_intro [])
       #[model, tree, .const s [], assumptionsExpr as, .const cert [], .const thm []]
