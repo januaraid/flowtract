@@ -35,9 +35,16 @@ premise of a meaning-preservation theorem is left as a hypothesis.
    meaning is `Pipeline.closureSem` (`modelSem`). `postGoal_run`, `successGoal_run`: a
    goal that holds is a statement about every run of the resolved statements.
 5. **Verification to goals.** `Verify.established_goals`: exit code 0 means that every
-   goal holds, if the facts the kernel established are true. `verified_run` composes 3,
-   4 and 5: exit code 0 of a run whose translation `step` delivered, and true facts,
-   give for every proposition the statement about the resolved statements of this run.
+   goal holds, if the facts the kernel established are true. The kernel is asked about
+   the goal written over the tree of the model (`Verify.GoalTerm.Certified`); that this
+   is the goal of the model of the run is a theorem (`Verify.certPost_iff`).
+   `verified_run` composes 3, 4 and 5: exit code 0 of a run whose translation `step`
+   delivered, and true facts, give for every proposition the statement about the
+   resolved statements of this run. `verified_normal_run` is the statement for the run
+   as a whole: under all stated assumptions the resolved statements run to a successful
+   result, to nothing else, and every successful result satisfies every postcondition
+   statement — the proposition of normal execution, which every verification has to
+   prove, joined with the postcondition propositions.
 
 ## What the chain does not contain (trust boundaries, stated in `Flowtract.TrustBoundary`)
 
@@ -47,7 +54,8 @@ premise of a meaning-preservation theorem is left as a hypothesis.
 * That `Resolved.QueryStmt.sem` and the run of the statements (`closureStmtsSem`) are
   what GoogleSQL, the framework and BigQuery do; the reasons why the ignorable
   information of step 2 is ignorable are part of this.
-* That the fact table is true: the Lean kernel and the verifier's use of it.
+* That the fact table is true: the Lean kernel and the verifier's use of it (which
+  question it asks, about which tree literal, and that it records the answer).
 * That the shell handed `step` the bytes the module answered, the WebAssembly runtime,
   the operating system, and that the real environment satisfies the declared premises.
 -/
@@ -249,9 +257,10 @@ theorem successGoal_run (sha : ByteArray → String) (si : StepInput) (format : 
 translation of the input be the one `Translate.step` delivered for the hand-over `si` of
 this run, let the verification end with exit code 0, and let the accepted facts be true
 (`hproof`: whenever the fact table accepts a proof theorem with allowed axioms, the
-concrete goal it was compared with holds, `Entry.ProofHolds`; `L` is the library of what
-the named constants are, with the shapes the program read). Then for every proposition of
-the requirement system there are assumptions `user` among those stated for it, defined by
+certified goal the kernel was asked about holds, `Entry.ProofHolds`; `L` is the library of
+what the named constants are, with the shapes the program read). Then for every
+proposition the verification decides on (the propositions of the requirement system and
+the proposition of normal execution) there are assumptions `user` among those stated for it, defined by
 `L` as `as`, and the definition `rd` of its statement, such that in every execution
 context, on every database with all declared columns that conforms to the declared
 schemas, has every declared input table and whose value model satisfies `as`:
@@ -278,7 +287,8 @@ The resolved statements are the ones read from the answer bytes of this run
 ついての前提は、`step` がそれを渡したことだけである。
 
 述べていないこと（信頼境界）: 事実の表が正しいこと（Lean のカーネルと、検査のプログラムによる
-その使い方）。解析器の答えが BigQuery の解決と同じであること。解決済みの文の意味論と実行が、
+その使い方。カーネルに問うのは、今回の実行のモデルの木で述べた目標であり、`hproof` はその目標に
+ついての仮定である）。解析器の答えが BigQuery の解決と同じであること。解決済みの文の意味論と実行が、
 GoogleSQL・枠組み・BigQuery の実際であること。シェルが `step` に、モジュールの答えのバイト列を
 そのまま渡したこと。実際の環境が、宣言と前提を満たすこと。要件の文が正しい要件であること。
 
@@ -327,5 +337,126 @@ theorem verified_run (sha : ByteArray → String) (si : StepInput) (format : Cli
   | success =>
     rw [hk] at hgoal
     exact successGoal_run sha si format toFile i.translation hstep rd as hgoal ctx db hdb hex has
+
+/-! ## Normal execution and every postcondition, for the run as a whole -/
+
+/-- 意味: 要件体系が名前で挙げた前提すべて（共通の前提と、すべての命題の前提）の、検証での参照。 -/
+def Input.stated (i : Input) : AssumptionSet := i.system.assumptions.map (Spec.refOf i.consts)
+
+/-- An assumption stated for a proposition the verification decides on, other than a schema
+premise of the run, is one of the assumptions the requirement system names. -/
+theorem Input.statedFor_sub (i : Input) (p : PropSpec) (hp : p ∈ i.spec.propositions)
+    (a : String × Digest) (ha : a ∈ i.spec.statedFor p) (hn : a ∉ i.premises) : a ∈ i.stated := by
+  simp only [Input.spec, Spec.System.identity, List.mem_map] at hp
+  obtain ⟨sp, hsp, rfl⟩ := hp
+  simp only [SpecIdentity.statedFor, Input.spec, Spec.System.identity, List.mem_append,
+    List.mem_map] at ha
+  simp only [Input.stated, List.mem_map]
+  rcases ha with (ha | ⟨n, hn', rfl⟩) | ⟨n, hn', rfl⟩
+  · exact absurd ha hn
+  · exact ⟨n, List.mem_append_left _ hn', rfl⟩
+  · refine ⟨n, ?_, rfl⟩
+    rcases List.mem_append.1 hsp with h | h
+    · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨sp, h, hn'⟩)
+    · simp only [Spec.System.runProposition, Option.toList_map, List.mem_map] at h
+      obtain ⟨q, -, rfl⟩ := h
+      exact (Spec.System.mem_runAssumptions _ _).1 (List.mem_append_right _ hn')
+
+/-- The definitions of assumptions among the stated ones hold when every stated assumption
+holds. -/
+theorem holds_of_stated {L : ReqLib} {stated user : AssumptionSet} {as : List AssumptionDef}
+    {db : Database} (hsub : ∀ a ∈ user, a ∈ stated) (hasm : user.map L.assume = as.map some)
+    (has : ∀ a ∈ stated, ∀ d, L.assume a = some d → d.holds db) : ∀ d ∈ as, d.holds db := by
+  intro d hd
+  have : some d ∈ user.map L.assume := by
+    rw [hasm]
+    exact List.mem_map_of_mem hd
+  obtain ⟨a, ha, hda⟩ := List.mem_map.1 this
+  exact has a (hsub a ha) d hda
+
+/-- **What exit code 0 of a verification says about the run of the SQL as a whole.** Let
+the translation of the input be the one `Translate.step` delivered for the hand-over `si`
+of this run, let the verification end with exit code 0, and let the accepted facts be
+true (`hproof`, as in `verified_run`). Then, in every execution context, on every
+database with all declared columns that conforms to the declared schemas, has every
+declared input table and whose value model satisfies **every assumption the requirement
+system states** (as `L` defines them):
+
+* running the resolved statements of this run for the target has a successful outcome;
+* it has no other outcome — no run-time error of the formal SQL semantics and no run
+  without a result;
+* for every postcondition proposition of the requirement system, every successful
+  outcome gives a table that satisfies the statement of the proposition.
+
+The first two parts are the proposition of normal execution, which Flowtract adds to
+every requirement system and without whose proof no verification ends with exit code 0;
+so a postcondition is never established for an implementation that may fail under the
+stated assumptions.
+
+**検証の終了コード 0 が、その実行の SQL の実行の全体について述べること。** 入力の変換が、今回の実行の
+受け渡し `si` に対して `Translate.step` が渡したものであり、検証が終了コード 0 で終わり、受理された
+事実が正しい（`hproof`。`verified_run` と同じ）とする。このとき、どの実行時の文脈でも、宣言された
+すべての列を持ち、宣言に合っていて、宣言された入力テーブルがどれも存在し、値のモデルが **要件体系が
+明示した前提のすべて**（`L` での定義）を満たすデータベースについて、(1) 今回の実行の解決済みの文の
+実行は、対象について成功する結果を持つ。(2) ほかの結果を持たない（形式意味論の実行時エラーも、結果の
+得られない実行も無い）。(3) 要件体系のどの事後条件の命題についても、成功したときの対象のテーブルは、
+その命題の文の条件を満たす。
+
+(1) と (2) は、Flowtract がどの要件体系にも加える正常実行の命題であり、その証明が無ければ検証は終了
+コード 0 で終わらない。したがって、明示された前提のもとで失敗しうる実装について、事後条件だけが成立
+することは無い。
+
+述べていないこと（信頼境界）: `verified_run` と同じ。加えて、形式意味論が持たない失敗（資源の上限、
+権限、枠組みやジョブの異常など）が起こらないこと。前提が実際のデータで成り立つこと。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — `step_statements_faithful` と同じ
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義のライブラリ。例: `Shop.amountsPositive` の定義を持つライブラリ
+* `ctx` — 実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC)
+* `db` — 宣言されたすべての列を持つ入力データベース。例: `raw.orders` に 6 列の行が 3 つ
+* `a`、`d` — 要件体系が明示した前提の参照と、その定義。例: `Shop.ordersUnique`
+* `t` — 成功した結果のテーブル。例: 2 行
+* `o` — 対象についての任意の結果。例: 2 行のテーブルを返す成功
+* `p`、`rd` — 事後条件の命題（検証での識別）と、その文の定義。例: `R-01.positive`、「金額はすべて正」 -/
+theorem verified_normal_run (sha : ByteArray → String) (si : StepInput) (format : Cli.Format)
+    (toFile : Bool) (i : Input) (L : ReqLib)
+    (hstep : step sha si = .done format toFile i.translation)
+    (hshape : L.shape = (libOf i.consts).shape)
+    (hproof : ∀ en ∈ entries i, en.proofAccepted = true → en.proofClean = true →
+      en.ProofHolds i L)
+    (h : Cli.exitCode (outcome i) = 0) :
+    ∀ (ctx : Ctx) (db : FullDb U), FullConforms i.translation.sources db →
+      (∀ t ∈ i.translation.sources, (db t.table).isSome = true) →
+      (∀ a ∈ i.stated, ∀ d, L.assume a = some d → d.holds (erase (layout i.translation) db)) →
+      (∃ t, closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts
+        i.translation.target db (.success t)) ∧
+      (∀ o, closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts
+        i.translation.target db o → ∃ t, o = .success t) ∧
+      ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧
+        ∀ t, closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts
+          i.translation.target db (.success t) → rd.post (erase (layout i.translation) db) t := by
+  intro ctx db hdb hex has
+  have h' : Cli.exitCode (outcomeWith i L) = 0 := by
+    rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
+    exact h
+  have hne : i.system.propositions ≠ [] := fun hnil =>
+    no_proposition_not_established i L hnil h'
+  obtain ⟨pr, hpr, -, hprk, -⟩ := (Spec.System.mem_allPropositions i.system).2 hne
+  have hpr' : (⟨pr.id, pr.kind, (Spec.refOf i.consts pr.statement).2,
+      pr.assumptions.map (Spec.refOf i.consts)⟩ : PropSpec) ∈ i.spec.propositions := by
+    simp only [Input.spec, Spec.System.identity]
+    exact List.mem_map_of_mem hpr
+  obtain ⟨user, rd, as, hsub, hnp, -, hasm, hgoal⟩ := established_goals_named i L hproof h' _ hpr'
+  simp only [hprk] at hgoal
+  have hrun := successGoal_run sha si format toFile i.translation hstep rd as hgoal ctx db hdb hex
+    (holds_of_stated (fun a ha => Input.statedFor_sub i _ hpr' a (hsub a ha) (hnp a ha)) hasm has)
+  refine ⟨hrun.1, hrun.2, fun p hp hk => ?_⟩
+  obtain ⟨user, rd, as, hsub, hnp, hreq, hasm, hgoal⟩ := established_goals_named i L hproof h' p hp
+  rw [hk] at hgoal
+  exact ⟨rd, hreq, fun t ht => postGoal_run sha si format toFile i.translation hstep rd as hgoal
+    ctx db hdb hex
+    (holds_of_stated (fun a ha => Input.statedFor_sub i p hp a (hsub a ha) (hnp a ha)) hasm has)
+    t ht⟩
 
 end Flowtract.Verify

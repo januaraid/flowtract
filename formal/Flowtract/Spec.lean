@@ -146,6 +146,98 @@ def System.statements (s : System) : List Lean.Name := s.propositions.map (·.st
 def System.assumptions (s : System) : List Lean.Name :=
   s.commonAssumptions ++ s.propositions.flatMap (·.assumptions)
 
+/-! ## The proposition of normal execution, which Flowtract adds -/
+
+/-- **The identifier of the proposition of normal execution.** It is reserved: a
+requirement system must not use it for a proposition of its own
+(`Problem.reservedProposition`).
+
+意味: 正常実行の命題の識別子。Flowtract が要件体系ごとに自分で加える命題のためのもので、作成者は、
+自分の命題にこの識別子を使えない。
+
+例: `flowtract:normal-execution`。 -/
+def normalExecutionId : String := "flowtract:normal-execution"
+
+/-- The assumptions of the propositions that are not among the common ones, each once, in
+the order of their first occurrence.
+
+意味: 命題ごとの前提のうち、共通の前提に無いものを、最初に現れた順に 1 回ずつ並べたもの。正常実行の
+命題の、命題ごとの前提になる。
+
+例: 命題 `R-01` の前提が `a`、`R-02` の前提が `a`、`b`、共通の前提が `b` なら、`a` だけ。 -/
+def System.runAssumptions (s : System) : List Lean.Name :=
+  (s.propositions.flatMap (·.assumptions)).eraseDups.filter fun a => !s.commonAssumptions.contains a
+
+/-- **The proposition of normal execution of a requirement system**, which Flowtract adds
+and the author cannot remove: under all the assumptions the system states — the common
+ones, then those of all propositions, each once —, every run of the model succeeds
+(`Flowtract.Verify.runGoal`). It is a success proposition. A success goal does not read
+its statement (`Flowtract.Verify.successGoal_iff_runGoal`); the statement named here is
+the one of the first proposition of the system, so that the proposition has a target and
+columns like every other. A system without any proposition has none: there is nothing to
+verify.
+
+意味: 要件体系の「正常実行」の命題。Flowtract が自分で加え、作成者は外せない。要件体系が明示した
+前提のすべて（共通の前提、続いて、すべての命題の前提を重複なく）のもとで、モデルのどの実行も成功する
+こと（`Flowtract.Verify.runGoal`）を述べる。種類は成功の保証である。成功の保証の目標は要件の文の
+条件を読まないので、文には、要件体系の最初の命題の文を挙げておく（ほかの命題と同じく、対象と列を
+持つようにするため）。命題が 1 つも無い要件体系には、この命題も無い（検証するものが無い）。
+
+例: 命題 3 つ、前提なしの要件体系なら、識別子 `flowtract:normal-execution`、成功の保証、前提なし。 -/
+def System.runProposition (s : System) : Option Proposition :=
+  s.propositions.head?.map fun p =>
+    { id := normalExecutionId, kind := .success, statement := p.statement,
+      assumptions := s.runAssumptions }
+
+/-- 意味: 検証の対象になる命題のすべて。要件体系の命題に、正常実行の命題（あれば）を続けたもの。 -/
+def System.allPropositions (s : System) : List Proposition :=
+  s.propositions ++ s.runProposition.toList
+
+/-- **A system without a proposition of its own has no proposition to verify.**
+
+**作成者の命題が 1 つも無い要件体系には、検証の対象になる命題が 1 つも無い。** 正常実行の命題だけが
+検証されて「成立」になることは無い。
+
+変数:
+* `s` — 要件体系。例: 条件を言葉で書いただけの要件体系 -/
+theorem System.allPropositions_nil (s : System) (h : s.propositions = []) :
+    s.allPropositions = [] := by
+  simp [System.allPropositions, System.runProposition, h]
+
+/-- **Every proposition of the author is among the propositions to verify, and so is the
+proposition of normal execution whenever the author wrote at least one proposition.**
+
+**作成者の命題は、どれも検証の対象になる命題に入る。作成者の命題が 1 つでもあれば、正常実行の命題も
+入る。**
+
+変数:
+* `s` — 要件体系。例: `mart.valid_orders` の要件体系
+* `p` — 作成者の命題。例: `R-01.positive` -/
+theorem System.mem_allPropositions (s : System) :
+    (∀ p ∈ s.propositions, p ∈ s.allPropositions) ∧
+      (s.propositions ≠ [] → ∃ p ∈ s.allPropositions, p.id = normalExecutionId ∧
+        p.kind = .success ∧ p.assumptions = s.runAssumptions) := by
+  refine ⟨fun p hp => List.mem_append_left _ hp, fun hne => ?_⟩
+  cases hps : s.propositions with
+  | nil => exact absurd hps hne
+  | cons q qs =>
+    exact ⟨_, List.mem_append_right _ (by simp [System.runProposition, hps]; rfl), rfl, rfl, rfl⟩
+
+/-- **The assumptions stated for the proposition of normal execution are exactly the
+assumptions the system names.**
+
+**正常実行の命題に明示された前提（共通の前提と、その命題の前提）は、要件体系が名前で挙げた前提の全体と
+同じである。**
+
+変数:
+* `s` — 要件体系。例: `mart.valid_orders` の要件体系
+* `a` — 前提の定数の名前。例: `Shop.ordersUnique` -/
+theorem System.mem_runAssumptions (s : System) (a : Lean.Name) :
+    a ∈ s.commonAssumptions ++ s.runAssumptions ↔ a ∈ s.assumptions := by
+  simp only [System.runAssumptions, System.assumptions, List.mem_append, List.mem_filter,
+    List.mem_eraseDups, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
+  by_cases h : a ∈ s.commonAssumptions <;> simp [h]
+
 /-! ## The named constants, as the program read them -/
 
 /-- What a named constant is, as far as the verification computes on it. The propositional
@@ -196,7 +288,8 @@ def refOf (consts : List ConstInfo) (n : Lean.Name) : String × Digest :=
 schemas of the external input tables, `Flowtract.Verify.schemaRef`); they come first
 among the common assumptions.
 
-意味: 要件体系の識別を、検証が使う形（`SpecIdentity`）にしたもの。命題 1 つにつき 1 項目（識別子、
+意味: 要件体系の識別を、検証が使う形（`SpecIdentity`）にしたもの。検証の対象になる命題（作成者の
+命題と、Flowtract が加える正常実行の命題。`System.allPropositions`）1 つにつき 1 項目（識別子、
 種類、文の識別値、その命題の前提）、共通の前提（実行が全命題に置く前提 `premises` ― 外部入力
 テーブルのスキーマの宣言 ― を先頭に、続いて要件体系の共通の前提）、形式化されていない条件の名前。
 
@@ -205,18 +298,20 @@ def System.identity (consts : List ConstInfo) (specDigest : Digest) (premises : 
     (s : System) : SpecIdentity :=
   { target := s.target
     specDigest := specDigest
-    propositions := s.propositions.map fun p =>
+    propositions := s.allPropositions.map fun p =>
       ⟨p.id, p.kind, (refOf consts p.statement).2, p.assumptions.map (refOf consts)⟩
     commonAssumptions := premises ++ s.commonAssumptions.map (refOf consts)
     unformalized := s.unformalized }
 
 /-- **Every proposition of the system is in the identification, with its identifier and
-kind, in order; and a condition is listed as not formalized exactly when it has no
+kind, in order, followed by the proposition of normal execution (if the system has a
+proposition at all); and a condition is listed as not formalized exactly when it has no
 proposition.** Nothing is left out when the system is turned into the form the
 verification decides on.
 
-**要件体系の命題は、識別子と種類をそのままに、順序どおりすべて識別に入る。形式化されていない条件の
-一覧は、命題の無い条件の一覧である。** 検証が判定する形に直すときに、命題が抜けることは無い。
+**要件体系の命題は、識別子と種類をそのままに、順序どおりすべて識別に入り、（命題が 1 つでもあれば）
+正常実行の命題がそれに続く。形式化されていない条件の一覧は、命題の無い条件の一覧である。** 検証が
+判定する形に直すときに、命題が抜けることは無い。
 
 変数:
 * `consts` — 読み取った定数の一覧。例: `Shop.amountsPositive` の項目
@@ -226,16 +321,17 @@ verification decides on.
 theorem System.identity_keys (consts : List ConstInfo) (specDigest : Digest)
     (premises : AssumptionSet) (s : System) :
     (s.identity consts specDigest premises).propositions.map PropSpec.key =
-        s.propositions.map (fun p => (p.id, p.kind)) ∧
+        s.propositions.map (fun p => (p.id, p.kind)) ++
+          s.runProposition.toList.map (fun p => (p.id, p.kind)) ∧
       (s.identity consts specDigest premises).unformalized = s.unformalized := by
-  simp [System.identity, PropSpec.key, List.map_map, Function.comp_def]
+  simp [System.identity, System.allPropositions, PropSpec.key, List.map_map, Function.comp_def]
 
 /-! ## Structural problems of the concrete form -/
 
 /-- 意味: 要件体系や証拠の書き方の、構造上の問題。識別子が空、要件の識別子の重複、命題の識別子と
 種類の組の重複、名前で挙げた定数が環境に無い、要件の文として挙げた定数が `ReqDef` 型でない、前提と
 して挙げた定数が `AssumptionDef` 型でない、証拠が指す命題が要件体系に無い、証拠が挙げた定理が環境に
-無い、のいずれか。
+無い、作成者の命題が正常実行の命題のための識別子（`normalExecutionId`）を使っている、のいずれか。
 
 例: `Shop.amountPositive`（綴りの誤り）を文に挙げた命題は「定数が無い」。 -/
 inductive Problem where
@@ -246,6 +342,7 @@ inductive Problem where
   | notStatement (name : Lean.Name)
   | notAssumption (name : Lean.Name)
   | noSuchProposition (id : String) (kind : ObligationKind)
+  | reservedProposition
   deriving DecidableEq, Repr
 
 /-- The values that occur more than once in a list, each once.
@@ -277,7 +374,8 @@ draft check. A system without any proposition and without assumptions has none u
 identifier is empty or repeated.
 
 意味: 要件体系の、構造上の問題の一覧（抽象的な下書きの検査 `Assist.draftProblems` が調べるもの以外）。
-対象や識別子が空、要件の識別子の重複、命題の識別子と種類の組の重複、名前で挙げた定数の問題。命題が
+対象や識別子が空、正常実行の命題のための識別子の使用、要件の識別子の重複、命題の識別子と種類の組の
+重複、名前で挙げた定数の問題。命題が
 1 つも無い下書きは、識別子に問題が無ければ、問題なしである。
 
 例: 要件 `R-01` が 2 つあれば「要件の識別子の重複」。 -/
@@ -285,18 +383,19 @@ def System.problems (consts : List ConstInfo) (s : System) : List Problem :=
   (if s.target = "" then [.emptyId "target"] else []) ++
   (if s.requirements.any (·.id == "") then [.emptyId "requirement"] else []) ++
   (if s.propositions.any (·.id == "") then [.emptyId "proposition"] else []) ++
+  (if s.propositions.any (·.id == normalExecutionId) then [.reservedProposition] else []) ++
   (duplicates (s.requirements.map (·.id))).map .duplicateRequirement ++
   (duplicates (s.propositions.map fun p => (p.id, p.kind))).map (fun k => .duplicateProposition k.1 k.2) ++
   s.statements.eraseDups.filterMap (statementProblem consts) ++
   s.assumptions.eraseDups.filterMap (assumptionProblem consts)
 
-/-- 意味: 証拠の一覧の、構造上の問題。指している命題が要件体系に無い、使う前提として挙げた名前が
+/-- 意味: 証拠の一覧の、構造上の問題。指している命題が、要件体系にも、正常実行の命題としても無い、使う前提として挙げた名前が
 環境に無いか前提でない。挙げた定理が環境にあるか、その文が証明目標かは、ここでは調べない（検証の
 事実の表 `Flowtract.Verify.Facts` が運ぶ）。
 
 例: 要件体系に無い命題 `R-09.x` の証拠は「命題が無い」。 -/
 def evidenceProblems (consts : List ConstInfo) (s : System) (es : List Evidence) : List Problem :=
-  (es.filter fun e => !s.propositions.any fun p => p.id == e.proposition && p.kind == e.kind).map
+  (es.filter fun e => !s.allPropositions.any fun p => p.id == e.proposition && p.kind == e.kind).map
       (fun e => .noSuchProposition e.proposition e.kind) ++
     (es.flatMap (·.used)).eraseDups.filterMap (assumptionProblem consts)
 
@@ -313,5 +412,7 @@ def Problem.describe : Problem → String
   | .noSuchProposition id k =>
     "evidence names the proposition " ++ id ++ " (" ++ (match k with | .post => "post" | .success => "success") ++
       "), which the requirement system does not have"
+  | .reservedProposition =>
+    "the proposition identifier " ++ normalExecutionId ++ " is reserved for the proposition of normal execution that Flowtract generates"
 
 end Flowtract.Spec

@@ -66,6 +66,7 @@ import Flowtract.Spec
 import Flowtract.Verify
 import Flowtract.Verify.Bridge
 import Flowtract.Verify.LibShape
+import Flowtract.Verify.Certificate
 import Flowtract.Verify.Run
 import Flowtract.Verify.Render
 import Flowtract.Verify.EndToEnd

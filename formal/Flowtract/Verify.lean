@@ -176,6 +176,25 @@ admissible input: the model has a successful result, and no failing and no diver
 def successGoal (m : Model) (rd : ReqDef) (as : List AssumptionDef) : Prop :=
   ∀ ctx : Ctx, TotalSuccess (modelSem ctx m) ⟨Admissible m as, rd.post, true⟩
 
+/-- **The goal of normal execution.** For every execution context and every admissible
+input: the model has a successful result, and every outcome the model permits is a
+success — no run-time error of the formal SQL semantics and no run without a result. It is
+the success goal without a requirement statement (`successGoal_iff_runGoal`). Flowtract
+generates one such goal for every requirement system, under all the assumptions the system
+states; a verification is established only with a proof of it.
+
+意味: 正常実行の証明目標。どの実行時の文脈でも、対象にするどの入力（`Admissible`）についても、
+モデルの実行は成功する結果を持ち、モデルが許すどの結果も成功である（形式意味論の実行時エラーも、
+結果の得られない実行も無い）。要件の文を伴わない成功の保証である。Flowtract は、要件体系ごとに
+この目標を 1 つ、その要件体系が明示した前提すべてのもとで生成し、その証明が無ければ検証は成立
+しない。実行時エラーが起こりうるなら、SQL の側で処理するか、起こらないことを上流から証明するか、
+Lean に前提として明示する。
+
+例: 「`raw.orders` が宣言に合っているどの入力でも、`mart.valid_orders` の作成は必ず成功し、失敗する
+実行は無い」。 -/
+def runGoal (m : Model) (as : List AssumptionDef) : Prop :=
+  ∀ ctx : Ctx, TotalSuccess (modelSem ctx m) ⟨Admissible m as, fun _ _ => True, true⟩
+
 /-- **The goal of a satisfiability witness.** Some input database is admissible: the schema
 premise and the listed assumptions can hold together. Without a proof of this for the
 assumptions stated for a proposition, a proof of its goal is not counted: a goal under
@@ -258,6 +277,51 @@ theorem successGoal_mono {m : Model} {rd : ReqDef} {as bs : List AssumptionDef}
     (h : ∀ a ∈ as, a ∈ bs) (hg : successGoal m rd as) : successGoal m rd bs :=
   fun ctx db hadm => hg ctx db (hadm.mono h)
 
+/-- **The goal of normal execution, spelled out.** In every execution context, on every
+admissible input, the model has a successful outcome, and every outcome it permits is a
+success.
+
+**正常実行の証明目標を開いた形。** どの実行時の文脈でも、対象にするどの入力についても、モデルは
+成功する結果を持ち、モデルが許すどの結果も成功である。
+
+変数:
+* `m` — 形式モデル。例: `mart.valid_orders` のモデル
+* `as` — 前提の並び。例: 前提なし
+* `ctx` — 実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC)
+* `db` — 対象にする入力のデータベース。例: `raw.orders` に 3 行
+* `t` — 成功した結果のテーブル。例: 2 行
+* `o` — モデルが許す任意の結果。例: 2 行のテーブルを返す成功 -/
+theorem runGoal_iff (m : Model) (as : List AssumptionDef) :
+    runGoal m as ↔ ∀ (ctx : Ctx) (db : Database), Admissible m as db →
+      (∃ t, modelSem ctx m db (.success t)) ∧ ∀ o, modelSem ctx m db o → ∃ t, o = .success t :=
+  Iff.rfl
+
+/-- **The success goal of any statement is the goal of normal execution.** A success goal
+does not read its statement.
+
+**成功の保証の証明目標は、文が何であっても、正常実行の証明目標と同じである。** 成功の保証は、要件の
+文の条件を読まない。
+
+変数:
+* `m` — 形式モデル。例: `mart.valid_orders` のモデル
+* `rd` — 要件の文。例: 「金額はすべて正」
+* `as` — 前提の並び。例: 前提なし -/
+theorem successGoal_iff_runGoal (m : Model) (rd : ReqDef) (as : List AssumptionDef) :
+    successGoal m rd as ↔ runGoal m as :=
+  Iff.rfl
+
+/-- **A goal of normal execution proved under some assumptions holds under more.**
+
+**一部の前提のもとで証明した正常実行の目標は、前提を増やしても成り立つ。**
+
+変数:
+* `m` — 形式モデル。例: `mart.valid_orders` のモデル
+* `as` — 証明が使った前提。例: 前提なし
+* `bs` — それを含む前提の並び。例: 「金額は 64 ビットに収まる」 -/
+theorem runGoal_mono {m : Model} {as bs : List AssumptionDef}
+    (h : ∀ a ∈ as, a ∈ bs) (hg : runGoal m as) : runGoal m bs :=
+  fun ctx db hadm => hg ctx db (hadm.mono h)
+
 /-! ## Lemmas an author needs first -/
 
 /-- **Without stated assumptions, the premises of a goal can hold**: the database in which
@@ -325,5 +389,60 @@ theorem postGoal_single (m : Model) (q : Query)
     exact h ctx db t hadm ((modelSem_single ctx m _ hn db t).2 (by simpa [nodeSem_table] using hq))
   · intro h ctx db t hadm hrun
     exact h ctx db t hadm (by simpa [nodeSem_table] using (modelSem_single ctx m _ hn db t).1 hrun)
+
+/-- The run of a closure with one table node, for every outcome. -/
+theorem modelSem_single_outcome (ctx : Ctx) (m : Model) (P : NodeProgram Query)
+    (hn : m.nodes = [(m.target, .table P)]) (db : Database) (o : Outcome Table) :
+    modelSem ctx m db o ↔ nodeSem (srcSem (coreEnv ctx)) m.target P db o := by
+  rw [modelSem_asTables ctx m [(m.target, P)] (by rw [hn]; rfl)]
+  unfold dagSem
+  constructor
+  · rintro ⟨o', hrun, hout⟩
+    cases hrun with
+    | step hsem hrest =>
+      cases hrest
+      simp only [output, setTable, ite_true] at hout
+      subst hout
+      exact hsem
+    | fail h => cases hout; exact h
+    | diverge h => cases hout; exact h
+  · intro hsem
+    cases o with
+    | success t => exact ⟨.success (setTable db m.target t), .step hsem (.nil _), by simp [output, setTable]⟩
+    | failure => exact ⟨.failure, .fail hsem, rfl⟩
+    | divergence => exact ⟨.divergence, .diverge hsem, rfl⟩
+
+/-- **The goal of normal execution of a closure with one table node is a statement about
+its query**: in every execution context, for every admissible input, the query has a
+successful outcome and no other. `Flowtract.Sql.srcSem_total` and `Query.row_total` show
+this for a query whose filter and SELECT list cannot fail.
+
+**依存閉包がテーブル 1 つだけのとき、正常実行の証明目標は、そのクエリについての命題である。** 対象が
+閉包のただ 1 つのノードで、クエリ `q` による全件置換で作られるなら、証明目標は「どの実行時の文脈でも、
+対象にするどの入力についても、クエリ `q` に成功する結果があり、失敗する結果も終わらない結果も無い」と
+同じである。
+
+変数:
+* `m` — 形式モデル。例: ノードが `mart.valid_orders` 1 つのモデル
+* `q` — そのノードのクエリ。例: `raw.orders` の 3 列を、条件に合う行について選ぶクエリ
+* `as` — 前提の並び。例: 前提なし
+* `ctx` — 実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC)
+* `db` — 対象にする入力のデータベース。例: `raw.orders` に 3 行 -/
+theorem runGoal_single (m : Model) (q : Query)
+    (hn : m.nodes = [(m.target, .table (NodeProgram.table q))]) (as : List AssumptionDef) :
+    runGoal m as ↔
+      ∀ (ctx : Ctx) (db : Database), Admissible m as db →
+        (∃ t, srcSem (coreEnv ctx) q db (.success t)) ∧
+          ∀ o, srcSem (coreEnv ctx) q db o → ∃ t, o = .success t := by
+  have key : ∀ ctx db o, modelSem ctx m db o ↔ srcSem (coreEnv ctx) q db o := fun ctx db o => by
+    simpa [nodeSem_table] using modelSem_single_outcome ctx m _ hn db o
+  unfold runGoal TotalSuccess
+  constructor
+  · intro h ctx db hadm
+    obtain ⟨⟨t, ht⟩, hall⟩ := h ctx db hadm
+    exact ⟨⟨t, (key ctx db _).1 ht⟩, fun o ho => hall o ((key ctx db o).2 ho)⟩
+  · intro h ctx db hadm
+    obtain ⟨⟨t, ht⟩, hall⟩ := h ctx db hadm
+    exact ⟨⟨t, (key ctx db _).2 ht⟩, fun o ho => hall o ((key ctx db o).1 ho)⟩
 
 end Flowtract.Verify

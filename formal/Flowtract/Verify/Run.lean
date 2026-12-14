@@ -1,5 +1,6 @@
 import Flowtract.Spec
 import Flowtract.Verify.Bridge
+import Flowtract.Verify.Certificate
 import Flowtract.Verify.LibShape
 import Flowtract.Translate
 
@@ -34,12 +35,21 @@ Nothing else decides. In particular:
 * A requirement system without any proposition never ends with exit code 0
   (`no_proposition_not_established`).
 
+* Every requirement system with a proposition gets one more proposition, which the author
+  cannot remove: **normal execution** (`Spec.System.runProposition`, goal
+  `Flowtract.Verify.runGoal` under all the assumptions the system states). Exit code 0
+  needs its proof like that of every other proposition.
+
 What the fact table means is a trust boundary: that the program asked the kernel the
 question the fact records, about the goal term this file names (`Expected`), in the
-environment of the project. Under the hypothesis that the accepted facts are true, an
+environment of the project. The question is about the **certified goal**
+(`Flowtract.Verify.Certificate`): the goal for every model whose tree is the tree of the
+model of this run, written as a literal of numbers, texts and lists
+(`GoalTerm.Certified`). Under the hypothesis that the accepted facts are true, an
 established verification means that every concrete goal holds (`established_goals`:
 `postGoal` or `successGoal` of the model of this run, for every model, with or without
-logical views). In the terms of the verification model: the checkers are sound
+logical views) — the step from the certified goal to the goal of the model is a theorem
+(`certPost_iff`), not a matter of trust in the term the program built for the model. In the terms of the verification model: the checkers are sound
 (`checkers_sound`) and every goal holds as `Goal.denote` (`established_denotes`), which
 by `goal_post_iff` and `goal_success_iff` is the same statement **for a model without
 logical views** — `Goal.denote` reads every node as a table.
@@ -81,30 +91,43 @@ inductive Check where
   | failed (detail : String)
   deriving DecidableEq, Repr
 
-/-- **A concrete goal, as a term to build.** The verifier builds the Lean term from it and
-compares the type of a theorem with that term: `post s as` is
-`Flowtract.Verify.postGoal model s [as…]`, `success s as` is
-`Flowtract.Verify.successGoal model s [as…]`, `sat as` is
+/-- **A concrete goal, as a term to build.** `post s as` stands for
+`Flowtract.Verify.postGoal model s [as…]`, `success s as` for
+`Flowtract.Verify.successGoal model s [as…]`, `run as` for
+`Flowtract.Verify.runGoal model [as…]` and `sat as` for
 `Flowtract.Verify.satGoal model [as…]`, where `model` is the model of this run, `s` the
-statement constant and `as` the assumption constants, in this order.
+statement constant and `as` the assumption constants, in this order. A theorem the
+evidence names has to have this type. What the verifier asks the kernel is the
+**certified** form (`GoalTerm.Certified`): with the tree `T` of the model of this run
+written as a literal, whether the theorem, passed through `certPost_intro` (and its
+siblings) together with a kernel-accepted proof of `Model.toTree M = T` for the model
+term `M` the program built, is a proof of `certPost T s [as…]` (`certSuccess`, `certRun`,
+`certSat`).
 
-意味: 具体的な証明目標を、組み立てる項として表したもの。検査のプログラムはこれから Lean の項を作り、
-定理の型と比べる。`post s as` は `postGoal model s [as…]`、`success s as` は
-`successGoal model s [as…]`、`sat as` は `satGoal model [as…]`（`model` は今回の実行のモデル、`s` は
-要件の文の定数、`as` は前提の定数。この順）。
+意味: 具体的な証明目標を、組み立てる項として表したもの。`post s as` は `postGoal model s [as…]`、
+`success s as` は `successGoal model s [as…]`、`run as` は `runGoal model [as…]`、`sat as` は
+`satGoal model [as…]`（`model` は今回の実行のモデル、`s` は要件の文の定数、`as` は前提の定数。この順）。
+証拠が挙げる定理は、この型を持たなければならない。検査のプログラムがカーネルに問うのは、木で述べた形
+（`GoalTerm.Certified`）である: 今回の実行のモデルの木 `T` をリテラルとして書き、プログラムが組み立てた
+モデルの項 `M` について `Model.toTree M = T` の証明をカーネルが受理したうえで、定理を
+`certPost_intro`（など）に通した項が `certPost T s [as…]`（`certSuccess`、`certRun`、`certSat`）の証明で
+あるかどうか。
 
 例: `post Shop.amountsPositive []`。 -/
 inductive GoalTerm where
   | post (statement : Lean.Name) (assumptions : List Lean.Name)
   | success (statement : Lean.Name) (assumptions : List Lean.Name)
+  | run (assumptions : List Lean.Name)
   | sat (assumptions : List Lean.Name)
   deriving DecidableEq, Repr
 
 /-- What the verifier established about one named theorem.
 
 意味: 名前で挙げられた定理 1 つについて、検査のプログラムが確かめた事実。環境に在るか、内容の
-識別値、型を比べた相手の目標（`goal`）、型がその目標と一致したか（定義の展開を除いて同じか）、
-カーネルがその定理と依存する宣言をもう一度受理したか、依存する公理の一覧。
+識別値、問いの相手の目標（`goal`）、カーネルが「その定理は、今回の実行のモデルの木で述べた目標
+（`GoalTerm.Certified`）の証明になる」と答えたか（`typeMatches`。定理を `certPost_intro` などに通した
+項をカーネルが型検査し、その型が木で述べた目標と、定義の展開を除いて同じであること）、カーネルが
+その定理と依存する宣言をもう一度受理したか、依存する公理の一覧。
 
 例: `Shop.Proofs.amountsPositive` は在り、型は `post Shop.amountsPositive []` と一致し、カーネルが
 受理し、公理は `propext` だけ。 -/
@@ -144,37 +167,64 @@ structure Expected where
   usedWitness : Option GoalTerm
   deriving DecidableEq, Repr
 
-/-- 意味: 証拠が指す命題（識別子と種類が同じ、要件体系の最初の命題）。無ければ「なし」。 -/
+/-- 意味: 証拠が指す命題（識別子と種類が同じ、検証の対象になる最初の命題。作成者の命題と、
+Flowtract が加える正常実行の命題）。無ければ「なし」。 -/
 def propositionOf (s : Spec.System) (e : Spec.Evidence) : Option Spec.Proposition :=
-  s.propositions.find? fun p => p.id == e.proposition && p.kind == e.kind
+  s.allPropositions.find? fun p => p.id == e.proposition && p.kind == e.kind
+
+/-- 意味: 命題が、正常実行の命題の形（識別子が `Spec.normalExecutionId` で、種類が成功の保証）か。 -/
+def isRun (p : Spec.Proposition) : Bool :=
+  p.id == Spec.normalExecutionId && p.kind == .success
 
 /-- **The goals of this run for one item of evidence.** The proof must prove the goal of
-the proposition under the assumptions the evidence says it uses; the witness must show
+the proposition under the assumptions the evidence says it uses (for the proposition of
+normal execution: the goal of normal execution, `GoalTerm.run`); the witness must show
 that the assumptions stated for the proposition (the common ones, then its own) can hold
 together. No proposition: no goal, and nothing is asked.
 
 意味: 証拠 1 件について、今回の実行の証明目標。証明の定理は、命題の文を、証拠が「使う」と述べた
-前提のもとで述べた目標。充足可能性の定理は、その命題に明示された前提（共通の前提、続いて命題の
+前提のもとで述べた目標（正常実行の命題なら、正常実行の目標 `run`）。充足可能性の定理は、その命題に明示された前提（共通の前提、続いて命題の
 前提）についての目標。証拠が指す命題が要件体系に無ければ目標は無く、何も問わない。
 
 例: 命題 `R-01.positive`（事後条件、文 `Shop.amountsPositive`、前提なし）の証拠なら、証明は
 `post Shop.amountsPositive []`、充足可能性は `sat []`。 -/
 def expected (s : Spec.System) (e : Spec.Evidence) : Option Expected :=
   (propositionOf s e).map fun p =>
-    { proof := match p.kind with
-        | .post => .post p.statement e.used
-        | .success => .success p.statement e.used
+    { proof :=
+        if isRun p then .run e.used
+        else match p.kind with
+          | .post => .post p.statement e.used
+          | .success => .success p.statement e.used
       witness := .sat (s.commonAssumptions ++ p.assumptions)
       usedWitness := e.usedWitness.map fun _ => .sat e.used }
 
 /-! ## The input of a run -/
 
+/-- **What the kernel answered about the data of the run that the program wrote as
+terms.** `model`: the kernel accepted a theorem `Model.toTree M = T` for the model term
+`M` the program built and the tree literal `T` of the model of this run. `systems`,
+`evidence`: the kernel found the tree of the project's constant of the requirement
+systems (of the evidence) equal to the tree literal of the value the program read from
+it.
+
+意味: 実行のデータをプログラムが項として書いたものについて、カーネルが答えたこと。`model`:
+プログラムが組み立てたモデルの項 `M` と、今回の実行のモデルの木のリテラル `T` について、定理
+`Model.toTree M = T` をカーネルが受理したか。`systems`・`evidence`: プロジェクトの要件体系（証拠）の
+定数の木が、プログラムがそこから読み取った値の木のリテラルと等しいと、カーネルが認めたか。
+「はい」でないものが 1 つでもあれば、検証は処理の失敗で終わる（`fault`）。 -/
+structure Certificates where
+  model : Check
+  systems : Check
+  evidence : Check
+  deriving DecidableEq, Repr
+
 /-- **Everything a verification is decided from.**
 
 意味: 1 回の検証を判定するための入力のすべて。今回の変換の結果、呼び出しが指定した方言とエンジン、
 プロジェクトから読んだ要件体系と証拠、名前で挙げられた定数の識別値と形、要件体系の識別値、証拠と
-同じ順に並べた事実（問いが無かった証拠は「なし」）、プロジェクトの環境の意味論のダイジェスト、
-ツールの意味論のダイジェスト、ツールの版、ソースの版の識別子（任意）。 -/
+同じ順に並べた事実（問いが無かった証拠は「なし」）、実行のデータの項についてのカーネルの答え
+（`certificates`）、プロジェクトの環境の意味論のダイジェスト、ツールの意味論のダイジェスト、ツールの版、
+ソースの版の識別子（任意）。 -/
 structure Input where
   translation : Translation
   dialect : String
@@ -185,6 +235,7 @@ structure Input where
   specDigest : Digest
   /-- One entry per item of evidence, in the same order; `none` where `expected` is `none`. -/
   facts : List (Option EvidenceFact)
+  certificates : Certificates
   projectSemantics : Digest
   toolSemantics : Digest
   toolVersions : List (String × String)
@@ -478,19 +529,38 @@ def deliverable (i : Input) : Bool :=
   | .ok _ => true
   | .error _ => false
 
+/-- 意味: 実行のデータの項についてのカーネルの答えのうち、「はい」でないものの説明（最初のもの）。
+すべて「はい」なら「なし」。 -/
+def certificateFailure (c : Certificates) : Option String :=
+  let ofCheck : String → Check → Option String := fun what k =>
+    match k with
+    | .yes => none
+    | .no => some ("the kernel did not confirm " ++ what)
+    | .failed d => some ("the kernel could not be asked about " ++ what ++ ": " ++ d)
+  ((ofCheck "the term built for the model of this run" c.model).orElse fun _ =>
+    ofCheck "the requirement systems as they were read from the project" c.systems).orElse fun _ =>
+    ofCheck "the evidence as it was read from the project" c.evidence
+
 /-- 意味: 報告を作る前に実行を終わらせる事情。検査そのものが失敗した（処理の失敗、終了コード 5）、
-入力の変換が `Translate.step` の渡すものでない（処理の失敗、終了コード 5。`step` の成功した値を
-渡す限り起こらない）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
+実行のデータの項（モデル、読み取った要件体系と証拠）をカーネルが確かめなかった（処理の失敗、
+終了コード 5）、入力の変換が `Translate.step` の渡すものでない（処理の失敗、終了コード 5。`step` の
+成功した値を渡す限り起こらない）、作成者の命題が正常実行の命題のための識別子を使っている（入力が
+使えない、終了コード 3）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
 無ければ「なし」。 -/
 def fault (i : Input) : Option Cli.Outcome :=
   match checkFailure i with
   | some d => some (.failed ("the proof check did not complete: " ++ d))
   | none =>
-    if !deliverable i then
-      some (.failed "the translation handed to the verification is not one that the translation delivers")
-    else if premisesOk i then none
-    else some (.input (.artifact
-      "the declared input tables, the named assumptions or the node definitions of the closure cannot be told apart by their identifications"))
+    match certificateFailure i.certificates with
+    | some d => some (.failed ("the proof check did not complete: " ++ d))
+    | none =>
+      if !deliverable i then
+        some (.failed "the translation handed to the verification is not one that the translation delivers")
+      else if i.system.propositions.any (·.id == Spec.normalExecutionId) then
+        some (.input (.artifact (Spec.Problem.describe .reservedProposition)))
+      else if premisesOk i then none
+      else some (.input (.artifact
+        "the declared input tables, the named assumptions or the node definitions of the closure cannot be told apart by their identifications"))
 
 /-- **The outcome of a verification**, for a library `L`.
 
@@ -571,23 +641,62 @@ theorem fault_exit (i : Input) (o : Cli.Outcome) (h : fault i = some o) : Cli.ex
       simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
     · split at h
       · cases h
-      · cases h
         simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
+      · split at h
+        · cases h
+          simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
+        · split at h
+          · cases h
+          · cases h
+            simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
 
-/-- Without a fault, the translation of the input is one `Translate.deliver` accepts and
-the identifications can be told apart. -/
+/-- Without a fault, the translation of the input is one `Translate.deliver` accepts, the
+identifications can be told apart, and the kernel confirmed the terms built for the data
+of the run. -/
 theorem fault_none (i : Input) (h : fault i = none) :
-    deliverable i = true ∧ premisesOk i = true := by
+    deliverable i = true ∧ premisesOk i = true ∧ certificateFailure i.certificates = none := by
   unfold fault at h
   split at h
   · cases h
   · split at h
     · cases h
-    · rename_i hd
+    · rename_i hc
       split at h
-      · rename_i hp
-        exact ⟨by simpa using hd, hp⟩
       · cases h
+      · rename_i hd
+        split at h
+        · cases h
+        · split at h
+          · rename_i hp
+            exact ⟨by simpa using hd, hp, hc⟩
+          · cases h
+
+/-- **Exit code 0 is reached only when the kernel confirmed the terms the program built
+for the data of the run**: the model term (its tree is the tree literal of the model of
+this run) and the reading of the requirement systems and of the evidence (the trees of the
+project's constants are the tree literals of what was read).
+
+**終了コード 0 になるのは、実行のデータについてプログラムが組み立てた項を、カーネルが確かめたとき
+だけである。** モデルの項（その木が、今回の実行のモデルの木のリテラルと等しいこと）と、要件体系と
+証拠の読み取り（プロジェクトの定数の木が、読み取った値の木のリテラルと等しいこと）の 3 つとも、
+答えが「はい」である。
+
+変数:
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — ライブラリ。例: `libOf i.consts` -/
+theorem established_certified (i : Input) (L : ReqLib)
+    (h : Cli.exitCode (outcomeWith i L) = 0) :
+    i.certificates = ⟨.yes, .yes, .yes⟩ := by
+  unfold outcomeWith at h
+  cases hf : fault i with
+  | some o =>
+    rw [hf] at h
+    exact absurd h (fault_exit i o hf)
+  | none =>
+    have hc := (fault_none i hf).2.2
+    rcases hi : i.certificates with ⟨m, s, e⟩
+    rw [hi] at hc
+    cases m <;> cases s <;> cases e <;> simp [certificateFailure, Option.orElse] at hc ⊢
 
 theorem outcome_zero (i : Input) (L : ReqLib) (h : Cli.exitCode (outcomeWith i L) = 0) :
     verify (checkers i L) (request i) = true := by
@@ -736,7 +845,8 @@ theorem no_proposition_not_established (i : Input) (L : ReqLib)
     (h : i.system.propositions = []) : Cli.exitCode (outcomeWith i L) ≠ 0 := by
   intro h0
   have hv := (verify_iff _ _).1 (outcome_zero i L h0)
-  exact hv.nonempty (by simp [request, Input.spec, Spec.System.identity, h])
+  exact hv.nonempty (by
+    simp [request, Input.spec, Spec.System.identity, Spec.System.allPropositions_nil _ h])
 
 /-! ## What exit code 0 means, if the facts are true -/
 
@@ -822,28 +932,44 @@ logical views (`goal_post_iff`). The statements below do not use `Goal.denote`. 
 about the propositions the kernel is asked about — `postGoal` and `successGoal` of the
 model of this run — and hold for every delivered closure, with or without views. -/
 
+/-- **What the kernel is asked about a goal term**, read in a library `L` of the
+definitions of the project (by their identities): `L` defines the statement the term
+names as `rd` and the assumptions it names as `ds`, and the **certified goal** for the
+tree `T` holds — `certPost T rd ds` for `post`, `certSuccess T rd ds` for `success`,
+`certRun T ds` for `run`, `certSat T ds` for `sat`. With `T` the tree of the model of the
+run this is the proposition whose proof the kernel accepted when the fact table says
+`typeMatches = yes`: its only ingredients from the run are the tree literal and the names
+of constants of the project.
+
+意味: 目標の項についてカーネルに問うこと。ライブラリ `L`（プロジェクトの定義を、内容の識別値から
+引くもの）が、項の挙げる文を `rd` に、前提を `ds` に定め、木 `T` で述べた目標が成り立つこと。`post`
+なら `certPost T rd ds`、`success` なら `certSuccess T rd ds`、`run` なら `certRun T ds`、`sat` なら
+`certSat T ds`。`T` が今回の実行のモデルの木のとき、これは、事実の表が「型が一致した」と述べるときに
+カーネルが証明を受理した命題である。実行から来る材料は、木のリテラルと、プロジェクトの定数の名前
+だけである。
+
+例: `post Shop.amountsPositive []` なら「`certPost T Shop.amountsPositive []` が成り立つ」。 -/
+def GoalTerm.Certified (consts : List Spec.ConstInfo) (L : ReqLib) (T : Tree) : GoalTerm → Prop
+  | .post s as => ∃ rd ds, L.req (Spec.refOf consts s).2 = some rd ∧
+      (as.map (Spec.refOf consts)).map L.assume = ds.map some ∧ certPost T rd ds
+  | .success s as => ∃ rd ds, L.req (Spec.refOf consts s).2 = some rd ∧
+      (as.map (Spec.refOf consts)).map L.assume = ds.map some ∧ certSuccess T rd ds
+  | .run as => ∃ ds, (as.map (Spec.refOf consts)).map L.assume = ds.map some ∧ certRun T ds
+  | .sat as => ∃ ds, (as.map (Spec.refOf consts)).map L.assume = ds.map some ∧ certSat T ds
+
 /-- **The proposition the proof theorem of an item of evidence proves, if the kernel's
-answer is right.** The item names a proposition `sp` of the system; `L` (the definitions
-of the project, by their identities) defines its statement as `rd` and the assumptions
-the item says it uses as `as`; and the concrete goal of this run holds: `postGoal` of the
-model, `rd` and `as` for a postcondition, `successGoal` for a success proposition. This
-is the term `expected` names for the proof (`GoalTerm.post sp.statement e.used`), read in
-the library `L`.
+answer is right**: the goal term this run expects for the proof of the item
+(`expected`), in its certified form over the tree of the model of this run
+(`GoalTerm.Certified`). This is exactly what the kernel was asked; nothing in it depends
+on the term the program built for the model.
 
-意味: 証拠 1 件の証明の定理が（カーネルの答えが正しければ）証明している命題。証拠が指す命題 `sp` が
-要件体系にあり、ライブラリ `L`（プロジェクトの定義を、内容の識別値から引くもの）が、その文を `rd` に、
-証拠が「使う」と述べた前提を `as` に定め、今回の実行の具体的な目標 ― 事後条件なら
-`postGoal model rd as`、成功の保証なら `successGoal model rd as` ― が成り立つこと。`expected` が証明に
-ついて名指す項を、ライブラリ `L` のもとで読んだものである。
+意味: 証拠 1 件の証明の定理が（カーネルの答えが正しければ）証明している命題。今回の実行がその証拠の
+証明に求める目標の項（`expected`）を、今回の実行のモデルの木で述べた形（`GoalTerm.Certified`）。
+カーネルに問うたのは、ちょうどこの命題である。プログラムがモデルについて組み立てた項には依らない。
 
-例: 命題 `R-01.positive` の証拠なら「`postGoal model Shop.amountsPositive []` が成り立つ」。 -/
+例: 命題 `R-01.positive` の証拠なら「`certPost ‹モデルの木› Shop.amountsPositive []` が成り立つ」。 -/
 def Entry.ProofHolds (i : Input) (L : ReqLib) (en : Entry) : Prop :=
-  ∃ sp rd as, propositionOf i.system en.evidence = some sp ∧
-    L.req (Spec.refOf i.consts sp.statement).2 = some rd ∧
-    (en.evidence.used.map (Spec.refOf i.consts)).map L.assume = as.map some ∧
-    match sp.kind with
-    | .post => postGoal i.model rd as
-    | .success => successGoal i.model rd as
+  ∃ x, en.expected = some x ∧ x.proof.Certified i.consts L i.model.toTree
 
 /-- The proposition an item of evidence names, in the form the verification decides on. -/
 theorem propOf_propositionOf (i : Input) (e : Spec.Evidence) :
@@ -853,26 +979,107 @@ theorem propOf_propositionOf (i : Input) (e : Spec.Evidence) :
   simp only [Input.propOf, Input.spec, Spec.System.identity, propositionOf, List.find?_map]
   congr 2
 
+/-- `established_goals`, with one more fact about the assumptions of the proof: none of
+them is a schema premise of the run (they are assumptions the evidence names).
+
+意味: `established_goals` に、証明が使う前提についての事実を 1 つ加えたもの。`user` のどれも、実行が
+置くスキーマの前提ではない（証拠が名前で挙げた前提である）。 -/
+theorem established_goals_named (i : Input) (L : ReqLib)
+    (hproof : ∀ en ∈ entries i, en.proofAccepted = true → en.proofClean = true →
+      en.ProofHolds i L)
+    (h : Cli.exitCode (outcomeWith i L) = 0) :
+    ∀ p ∈ i.spec.propositions, ∃ (user : AssumptionSet) (rd : ReqDef) (as : List AssumptionDef),
+      (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧ (∀ a ∈ user, a ∉ i.premises) ∧
+      L.req p.statement = some rd ∧ user.map L.assume = as.map some ∧
+      match p.kind with
+      | .post => postGoal i.model rd as
+      | .success => successGoal i.model rd as := by
+  intro p hp
+  have hv := (verify_iff _ _).1 (outcome_zero i L h)
+  obtain ⟨rd0, hrd0, -, -⟩ := hv.types.1 p hp
+  have hrd0' : L.req p.statement = some rd0 := hrd0
+  obtain ⟨used, hsub, ⟨en, hen, hg, hacc, hclean⟩, -⟩ := established_accepted i L h p hp
+  obtain ⟨x, hx, hcert⟩ := hproof en hen hacc hclean
+  simp only [entries, List.mem_map] at hen
+  obtain ⟨⟨e, k⟩, hek, rfl⟩ := hen
+  have he : e ∈ i.evidence := List.fst_mem_of_mem_zipIdx hek
+  have hnp : ∀ a ∈ e.used.map (Spec.refOf i.consts), a ∉ i.premises := by
+    intro a ha
+    obtain ⟨n, hn, rfl⟩ := List.mem_map.1 ha
+    have hf : fault i = none := by
+      cases hf : fault i with
+      | none => rfl
+      | some o =>
+        unfold outcomeWith at h
+        rw [hf] at h
+        exact absurd h (fault_exit i o hf)
+    have hok := (fault_none i hf).2.1
+    simp only [premisesOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
+      List.contains_eq_mem, decide_eq_false_iff_not] at hok
+    exact hok.1.2 n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))
+  simp only [expected, Option.map_eq_some_iff] at hx
+  obtain ⟨sp, hsp, rfl⟩ := hx
+  simp only [propOf_propositionOf, hsp, Option.map_some, Option.some.injEq, genGoal,
+    Goal.mk.injEq] at hg
+  obtain ⟨hkind, -, -, hstmt, hused⟩ := hg
+  have hmem : ∀ a ∈ e.used.map (Spec.refOf i.consts), a ∈ i.spec.statedFor p := fun a ha =>
+    hsub a (by rw [← hused]; exact List.mem_append_right _ ha)
+  cases hr : isRun sp with
+  | true =>
+    simp only [hr, ↓reduceIte, GoalTerm.Certified] at hcert
+    obtain ⟨ds, hasm, hgoal⟩ := hcert
+    have hk : sp.kind = .success := by
+      simp only [isRun, Bool.and_eq_true, beq_iff_eq] at hr
+      exact hr.2
+    refine ⟨e.used.map (Spec.refOf i.consts), rd0, ds, hmem, hnp, hrd0', hasm, ?_⟩
+    rw [← hkind, hk]
+    exact (successGoal_iff_runGoal _ _ _).2 ((certRun_iff _ _).1 hgoal)
+  | false =>
+    simp only [hr, Bool.false_eq_true, ↓reduceIte] at hcert
+    cases hk : sp.kind with
+    | post =>
+      simp only [hk, GoalTerm.Certified] at hcert
+      obtain ⟨rd, ds, hreq, hasm, hgoal⟩ := hcert
+      refine ⟨e.used.map (Spec.refOf i.consts), rd, ds, hmem, hnp, hstmt ▸ hreq, hasm, ?_⟩
+      rw [← hkind, hk]
+      exact (certPost_iff _ _ _).1 hgoal
+    | success =>
+      simp only [hk, GoalTerm.Certified] at hcert
+      obtain ⟨rd, ds, hreq, hasm, hgoal⟩ := hcert
+      refine ⟨e.used.map (Spec.refOf i.consts), rd, ds, hmem, hnp, hstmt ▸ hreq, hasm, ?_⟩
+      rw [← hkind, hk]
+      exact (certSuccess_iff _ _ _).1 hgoal
+
 /-- **An established verification means that every concrete goal holds, if the accepted
 facts are true.** Suppose that whenever the fact table accepts the proof theorem of an
-item of evidence with allowed axioms, the concrete goal the item is about holds
+item of evidence with allowed axioms, the certified goal the kernel was asked about holds
 (`Entry.ProofHolds`: the kernel's answer is right, and `L` is what the named constants
-are). If the verification ends with exit code 0, then for every proposition of the
-requirement system there are assumptions `user` among those stated for it, which `L`
+are). If the verification ends with exit code 0, then for every proposition the
+verification decides on — the propositions of the requirement system and the proposition
+of normal execution — there are assumptions `user` among those stated for it, which `L`
 defines as `as`, such that the goal of this run for the statement `rd` of the proposition
 holds under `as`: `postGoal` of the model for a postcondition, `successGoal` for a
-success proposition. The schema premises of the declared input tables are part of both
-goals (`Admissible`).
+success proposition (for the proposition of normal execution this is `runGoal`,
+`successGoal_iff_runGoal`). The schema premises of the declared input tables are part of
+both goals (`Admissible`).
+
+The step from the certified goal to the goal of the model of the run is `certPost_iff`
+(`certSuccess_iff`, `certRun_iff`): it rests on the injectivity of `Model.toTree`, not on
+the model term of the verifier.
 
 Unlike `established_denotes` this holds for every model, also with logical views: the
 goals are stated through `modelSem`, which is `Pipeline.closureSem`.
 
 **受理された事実が正しければ、成立した検証は、具体的な証明目標がすべて成り立つことを意味する。**
-事実の表が、ある証拠の証明の定理を認められた公理だけで受理しているときは、その証拠の具体的な目標が
-成り立つ（`Entry.ProofHolds`）と仮定する。検証が終了コード 0 で終わるなら、要件体系のどの命題に
-ついても、その命題に明示された前提の中の前提 `user`（`L` での定義は `as`）があって、命題の文 `rd` に
-ついての今回の実行の目標 ― 事後条件なら `postGoal`、成功の保証なら `successGoal` ― が、`as` の
-もとで成り立つ。宣言された入力テーブルのスキーマの前提は、どちらの目標にも含まれている。
+事実の表が、ある証拠の証明の定理を認められた公理だけで受理しているときは、カーネルに問うた、木で
+述べた目標が成り立つ（`Entry.ProofHolds`）と仮定する。検証が終了コード 0 で終わるなら、検証が判定する
+どの命題（要件体系の命題と、正常実行の命題）についても、その命題に明示された前提の中の前提 `user`
+（`L` での定義は `as`）があって、命題の文 `rd` についての今回の実行の目標 ― 事後条件なら `postGoal`、
+成功の保証なら `successGoal`（正常実行の命題では、これは `runGoal` である）― が、`as` のもとで
+成り立つ。宣言された入力テーブルのスキーマの前提は、どちらの目標にも含まれている。
+
+木で述べた目標から、実行のモデルの目標への一歩は定理（`certPost_iff` など）であり、`Model.toTree` の
+単射性による。検査のプログラムが組み立てたモデルの項への信頼には依らない。
 
 `established_denotes` と違い、論理ビューのあるモデルでも成り立つ（目標は `modelSem`、つまり
 `Pipeline.closureSem` を通して述べられている）。
@@ -881,7 +1088,7 @@ goals are stated through `modelSem`, which is `Pipeline.closureSem`.
 * `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
 * `L` — プロジェクトの実際の定義のライブラリ。例: `Shop.amountsPositive` の定義を持つライブラリ
 * `en` — 証拠と事実の組。例: 証明 `Shop.Proofs.amountsPositive` を挙げた証拠
-* `p` — 要件体系の命題（検証での識別）。例: `R-01.positive` の事後条件
+* `p` — 検証が判定する命題（検証での識別）。例: `R-01.positive` の事後条件
 * `user` — 証明が使う、名前で挙げた前提の参照。例: なし
 * `rd` — 命題の文の定義。例: 「金額はすべて正」
 * `as` — `user` の定義。例: なし -/
@@ -896,18 +1103,8 @@ theorem established_goals (i : Input) (L : ReqLib)
       | .post => postGoal i.model rd as
       | .success => successGoal i.model rd as := by
   intro p hp
-  obtain ⟨used, hsub, ⟨en, hen, hg, hacc, hclean⟩, -⟩ := established_accepted i L h p hp
-  obtain ⟨sp, rd, as, hsp, hreq, hasm, hgoal⟩ := hproof en hen hacc hclean
-  simp only [entries, List.mem_map] at hen
-  obtain ⟨⟨e, k⟩, -, rfl⟩ := hen
-  simp only [propOf_propositionOf, hsp, Option.map_some, Option.some.injEq, genGoal,
-    Goal.mk.injEq] at hg
-  obtain ⟨hkind, -, -, hstmt, hused⟩ := hg
-  refine ⟨e.used.map (Spec.refOf i.consts), rd, as, fun a ha => hsub a ?_, hstmt ▸ hreq, hasm, ?_⟩
-  · rw [← hused]
-    exact List.mem_append_right _ ha
-  · rw [← hkind]
-    exact hgoal
+  obtain ⟨user, rd, as, hsub, -, hreq, hasm, hgoal⟩ := established_goals_named i L hproof h p hp
+  exact ⟨user, rd, as, hsub, hreq, hasm, hgoal⟩
 
 /-! ## Checking one product (`flowtract check`) -/
 
@@ -927,11 +1124,15 @@ def draftProblems (consts : List Spec.ConstInfo) (specDigest : Digest) (s : Spec
       lib := libOf consts, registry := Registry.core, catalog := fun _ _ => none,
       graph := fun _ => none, config := fun _ => none, semantics := "", spec := fun _ _ => none }
   (s.problems consts).map Spec.Problem.describe ++
-    (Assist.draftProblems c (target.getD s.target) ⟨s.identity consts specDigest []⟩).map fun
-      | .notWellFormed => "the requirement system is not well formed: a proposition key is repeated, or one assumption name has two contents"
-      | .wrongTarget => "the requirement system is about " ++ s.target ++ ", not about the named target"
-      | .assumptionUndefined a => "the assumption " ++ a.1 ++ " is not defined"
-      | .statementUndefined k => "the statement of proposition " ++ k.1 ++ " is not defined for the target"
+    (Assist.draftProblems c (target.getD s.target) ⟨s.identity consts specDigest []⟩).filterMap fun
+      | .notWellFormed => some "the requirement system is not well formed: a proposition key is repeated, or one assumption name has two contents"
+      | .wrongTarget => some ("the requirement system is about " ++ s.target ++ ", not about the named target")
+      | .assumptionUndefined a => some ("the assumption " ++ a.1 ++ " is not defined")
+      | .statementUndefined k =>
+        /- The proposition of normal execution names the statement of the first proposition:
+        the same problem is already reported for that one. -/
+        if k.1 = Spec.normalExecutionId then none
+        else some ("the statement of proposition " ++ k.1 ++ " is not defined for the target")
 
 /-- 意味: 要件の下書きの検査（`flowtract check --artifact requirement`）の結果。問題の件数を伴う
 「成果物を検査した」。 -/

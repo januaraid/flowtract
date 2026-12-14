@@ -54,15 +54,39 @@ theorem rowsFromOrders : Shop.PipelineTest.Goals.«T-01.from-orders».post := by
     · cases hnone
   · cases h
 
+/-- All the stated assumptions (none) can hold together. -/
+theorem runSat : Shop.PipelineTest.Goals.normalExecution.sat := satGoal_nil _
+
+/-- Normal execution: on every input that conforms to the declared schemas the query has a
+successful result and no other. The filter (`NOT is_cancelled AND 0 < amount_cents`) and
+the select list (three column references) cannot fail on a row of the declared schema. -/
+theorem normalExecution : Shop.PipelineTest.Goals.normalExecution := by
+  refine (runGoal_single _ _ rfl _).2 ?_
+  intro ctx db hadm
+  obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
+  refine srcSem_total ⟨rfl, rfl⟩ hdb fun r hr => ?_
+  have hs := hrows r hr
+  exact Query.row_total
+    (Expr.safe_and (Expr.safe_not (Expr.safe_col_of_schema hs rfl))
+      (Expr.safe_less_int (Expr.safe_lit (v := Value.int 0) (by decide))
+        (Expr.safe_col_of_schema hs rfl)))
+    (Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 0) rfl) <|
+      Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 1) rfl) <|
+      Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 2) rfl) <| Expr.safeAll_nil _ r)
+
 end Shop.PipelineTest.Proofs
 
 namespace Shop.PipelineTest
 
-/-- 意味: 小さな要件体系の証拠。命題 `T-01.from-orders` の証明の定理と、前提（無し）が同時に成り立ち
-うることの定理。 -/
+/-- 意味: 小さな要件体系の証拠。命題 `T-01.from-orders` の証明の定理と、Flowtract が生成する正常実行の
+命題の証明の定理。それぞれに、前提（無し）が同時に成り立ちうることの定理を添える。 -/
 def evidence : List Flowtract.Spec.Evidence :=
   [ { proposition := "T-01.from-orders"
       proof := ``Shop.PipelineTest.Proofs.rowsFromOrders
-      witness := ``Shop.PipelineTest.Proofs.sat } ]
+      witness := ``Shop.PipelineTest.Proofs.sat },
+    { proposition := "flowtract:normal-execution"
+      kind := .success
+      proof := ``Shop.PipelineTest.Proofs.normalExecution
+      witness := ``Shop.PipelineTest.Proofs.runSat } ]
 
 end Shop.PipelineTest

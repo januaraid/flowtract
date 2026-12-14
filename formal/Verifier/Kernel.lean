@@ -30,12 +30,19 @@ that was altered after the build, or produced by anything but Lean, cannot make 
 declaration pass that the kernel rejects. Declarations of the formal package are replayed
 like those of the project; nothing of them is trusted.
 
-**The type of a theorem** is compared with the goal term of the run in the replayed
-environment, by the kernel's definitional equality (`Lean.Kernel.isDefEq`), after the
-kernel has checked that the goal term is a well-typed proposition (`Lean.Kernel.check`).
-Definitional equality is what makes `theorem t : Shop.Goals.«R-01».post` a theorem of the
-goal exactly when the definitions it unfolds to are the model, the statement and the
-assumptions of this run.
+**Whether a theorem proves the goal of the run** is asked in the replayed environment, in
+the certified form of `Flowtract.Verify.Certificate`. Once per run the tree `T` of the
+model is written as a literal (`Verifier.quoteTree`) and a theorem
+`Model.toTree M = T := Eq.refl T` for the model term `M` is added through the kernel
+(`certificate`; a rejection ends the run as a failure of the tool). For a theorem `t` and
+a goal, the term `certPost_intro M T s [as…] ‹that theorem› t` (`bridgeExpr`; likewise for
+the other kinds) is type-checked by the kernel (`Lean.Kernel.check`), which checks in
+particular that the type of `t` is definitionally equal to `postGoal M s [as…]`; the type
+the kernel gives the term is compared with the certified goal `certPost T s [as…]`
+(`certGoalExpr`), after the kernel has checked that this goal is a well-typed proposition.
+Only then the answer is yes (`proves`). Definitional equality is what makes
+`theorem t : Shop.Goals.«R-01».post` a theorem of the goal exactly when the definitions it
+unfolds to are the model, the statement and the assumptions of this run.
 
 **Axioms** are collected from the replayed environment: every axiom reachable from the
 theorem through types and bodies (the same walk as `#print axioms`).
@@ -43,7 +50,7 @@ theorem through types and bodies (the same walk as `#print axioms`).
 **Answers.** `yes` and `no` are answers of the kernel. `failed` is used when no answer was
 obtained: the kernel stopped for a resource reason (timeout, memory, recursion depth,
 interruption) or the question could not be put. For the questions this file puts itself
-(`typeMatches`) the resource reasons are the constructors of `Lean.Kernel.Exception`. The
+(`proves`, `sameValue`) the resource reasons are the constructors of `Lean.Kernel.Exception`. The
 re-check (`Lean.Kernel.Environment.replay`) reports a rejection as text only; whether the
 text is one of the four resource reasons is decided by comparing it with the texts Lean
 itself gives for those four constructors at run time (`noAnswerTexts`), not with texts
@@ -331,19 +338,62 @@ partial def axiomsOf (env : Environment) (n : Name) : List Name :=
           go (refsOf ci ++ rest) (seen.insert n) acc
   ((go [n] {} #[]).qsort Name.lt).toList
 
-/-- The goal term: `Flowtract.Verify.postGoal model s [a₁, …]`, `successGoal` or `satGoal`,
-with the constants named. -/
-def goalExpr (model : Expr) (g : Verify.GoalTerm) : Expr :=
-  let assumptions (as : List Name) : Expr :=
-    listExpr (.const ``AssumptionDef []) (as.map fun a => .const a [])
-  match g with
-  | .post s as => mkApp3 (.const ``Verify.postGoal []) model (.const s []) (assumptions as)
-  | .success s as => mkApp3 (.const ``Verify.successGoal []) model (.const s []) (assumptions as)
-  | .sat as => mkApp2 (.const ``Verify.satGoal []) model (assumptions as)
+/-- The list of the assumption constants named, as a term. -/
+def assumptionsExpr (as : List Name) : Expr :=
+  listExpr (.const ``AssumptionDef []) (as.map fun a => .const a [])
 
-/-- The constants a goal term names. -/
-def goalConsts (model : Expr) (g : Verify.GoalTerm) : List Name :=
-  (goalExpr model g).getUsedConstantsAsSet.toList
+/-- **The certified goal**: `Flowtract.Verify.certPost tree s [a₁, …]`, `certSuccess`,
+`certRun` or `certSat`, with the tree literal of the model of the run and the constants
+named. This is the proposition the kernel is asked about. -/
+def certGoalExpr (tree : Expr) (g : Verify.GoalTerm) : Expr :=
+  match g with
+  | .post s as => mkApp3 (.const ``Verify.certPost []) tree (.const s []) (assumptionsExpr as)
+  | .success s as => mkApp3 (.const ``Verify.certSuccess []) tree (.const s []) (assumptionsExpr as)
+  | .run as => mkApp2 (.const ``Verify.certRun []) tree (assumptionsExpr as)
+  | .sat as => mkApp2 (.const ``Verify.certSat []) tree (assumptionsExpr as)
+
+/-- **The bridging term** for the theorem `thm`: `certPost_intro model tree s [a₁, …] cert thm`
+(and its siblings), where `cert` is the theorem `Model.toTree model = tree` the kernel
+accepted. It is well typed exactly if `thm` is a proof of the goal of `model`
+(`postGoal model s [a₁, …]`, …), and its type is then the certified goal. -/
+def bridgeExpr (model tree : Expr) (cert thm : Name) (g : Verify.GoalTerm) : Expr :=
+  match g with
+  | .post s as =>
+    mkAppN (.const ``Verify.certPost_intro [])
+      #[model, tree, .const s [], assumptionsExpr as, .const cert [], .const thm []]
+  | .success s as =>
+    mkAppN (.const ``Verify.certSuccess_intro [])
+      #[model, tree, .const s [], assumptionsExpr as, .const cert [], .const thm []]
+  | .run as =>
+    mkAppN (.const ``Verify.certRun_intro [])
+      #[model, tree, assumptionsExpr as, .const cert [], .const thm []]
+  | .sat as =>
+    mkAppN (.const ``Verify.certSat_intro [])
+      #[model, tree, assumptionsExpr as, .const cert [], .const thm []]
+
+/-- The constants the certified goal and the bridging term of a goal name, other than the
+theorem and the certificate. -/
+def goalConsts (model tree : Expr) (g : Verify.GoalTerm) : List Name :=
+  ((certGoalExpr tree g).getUsedConstantsAsSet.toList ++
+    (bridgeExpr model tree .anonymous .anonymous g).getUsedConstantsAsSet.toList).filter
+      (· != .anonymous)
+
+/-- The name of the theorem `Model.toTree model = tree` that is added to the re-checked
+environment. No module declares a name below `_flowtract_run`; the run ends as a failure if
+the project has it. -/
+def certificateName : Name := `_flowtract_run.modelCertificate
+
+/-- **The certificate of the model term**, as a declaration for the kernel:
+`theorem _flowtract_run.modelCertificate : Model.toTree model = tree := Eq.refl tree`.
+The kernel accepts it exactly if the tree of the model term reduces to the tree literal. -/
+def certificate (model tree : Expr) : ConstantInfo :=
+  let treeType : Expr := .const ``Verify.Tree []
+  .thmInfo
+    { name := certificateName, levelParams := []
+      type := mkApp3 (.const ``Eq [.succ .zero]) treeType
+        (.app (.const ``Verify.Model.toTree []) model) tree
+      value := mkApp2 (.const ``Eq.refl [.succ .zero]) treeType tree
+      all := [certificateName] }
 
 def checkOf (r : Except Kernel.Exception Bool) : Verify.Check :=
   match r with
@@ -355,15 +405,30 @@ def checkOf (r : Except Kernel.Exception Bool) : Verify.Check :=
   | .error .interrupted => .failed "the kernel was interrupted"
   | .error _ => .no
 
-/-- **Is the type of the theorem the goal?** In `env`: the goal term is a well-typed
-proposition, and the type is definitionally equal to it. A goal term that is not well typed
-(a named constant that does not exist or is of another type) is the answer no. -/
-def typeMatches (env : Environment) (type goal : Expr) : Verify.Check :=
+/-- **Does the theorem prove the certified goal?** In `env`: the certified goal `goal` is a
+well-typed proposition, the bridging term `bridge` is accepted by the kernel's type
+checker, and the type the kernel gives it is definitionally equal to `goal`. A goal that
+is not well typed (a named constant that does not exist or is of another type) and a
+bridging term that is not well typed (a theorem of another proposition) are the answer no. -/
+def proves (env : Environment) (bridge goal : Expr) : Verify.Check :=
   let wellTyped : Except Kernel.Exception Bool := do
     let t ← Lean.Kernel.check env {} goal
     Lean.Kernel.isDefEq env {} t (.sort .zero)
   match checkOf wellTyped with
-  | .yes => checkOf (Lean.Kernel.isDefEq env {} type goal)
+  | .yes =>
+    checkOf (do
+      let type ← Lean.Kernel.check env {} bridge
+      Lean.Kernel.isDefEq env {} type goal)
   | other => other
+
+/-- **Is the term `a`, which must be well typed, definitionally equal to `b`?** In `env`,
+by the kernel. Used for the certified reading: `Spec.systemsTree ‹constant›` against the
+tree literal of what was read. -/
+def sameValue (env : Environment) (a b : Expr) : Verify.Check :=
+  checkOf (do
+    let ta ← Lean.Kernel.check env {} a
+    let tb ← Lean.Kernel.check env {} b
+    if !(← Lean.Kernel.isDefEq env {} ta tb) then return false
+    Lean.Kernel.isDefEq env {} a b)
 
 end Verifier.Kernel

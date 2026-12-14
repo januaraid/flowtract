@@ -86,8 +86,9 @@ Run directly, without an obligation:
   decided; it selects no field of a requirement system, of evidence or of a report and
   decides nothing, so there is no obligation of agreement for it. What the verifier
   program does with Lean's own interfaces and hands to these definitions as facts — loading
-  the compiled modules, reading the literals, building the goal term from the model,
-  comparing it with the type of a theorem, replaying a theorem in the kernel, collecting
+  the compiled modules, reading the literals, writing the tree of the model as a term and
+  asking the kernel about the certificates and about every theorem (the model term itself is
+  not trusted: `Verify.Certificate`), replaying a theorem in the kernel, collecting
   axioms, computing digests — is no definition of this specification and is a trust
   boundary (`Verify.Run`, `TrustBoundary`);
 * the display model of the requirement catalog — `Catalog.ofTm`, `Catalog.statementView`,

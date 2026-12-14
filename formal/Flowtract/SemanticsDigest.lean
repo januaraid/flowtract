@@ -2,6 +2,7 @@ import Flowtract.Extract
 import Flowtract.Sql.CoreFns
 import Flowtract.Translate
 import Flowtract.Verify
+import Flowtract.Verify.Certificate
 
 /-!
 # Flowtract.SemanticsDigest — which semantics a verification was made under
@@ -57,10 +58,14 @@ for users; it is not what identifies the semantics.
   of the model of a run: `Pipeline.closureSem`, the closure of tables and logical views,
   with `Sql.srcSem` under the core registry — all reachable from it),
   `Verify.inputsConform` (the schema premise of the declared input
-  tables), `Verify.postGoal`, `Verify.successGoal` and `Verify.satGoal` (the propositions a
-  proof is checked against). The type of every theorem a verification accepts is one of
-  these applied to the model of the run, so a change of any of them, or of anything they
-  refer to, changes the digest. How a run is assembled from the facts of the proof check
+  tables), `Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal` and `Verify.satGoal`
+  (the propositions a proof is checked against). The type of every theorem a verification
+  accepts is one of these applied to the model of the run, so a change of any of them, or
+  of anything they refer to, changes the digest. The form in which the kernel is asked is
+  in the scope too: the certified goals `Verify.certPost`, `Verify.certSuccess`,
+  `Verify.certRun` and `Verify.certSat` (and through them `Verify.Model.toTree`, the tree
+  of a model), and the trees by which the reading of the requirement systems and of the
+  evidence is certified (`Spec.systemsTree`, `Spec.evidenceTree`). How a run is assembled from the facts of the proof check
   (`Flowtract.Verify.Run`) is an acceptance decision and stays outside, like `verify`.
 * **Other identifications by the same method.** `closureDigest` is the same computation
   for any list of root names; the content identity of a statement, of an assumption, of a
@@ -138,8 +143,11 @@ SQL から形式モデルへの変換は、Lean の定義である範囲で対�
 具体的な証明目標も対象に入る: モデルの意味 `Verify.modelSem`（テーブルと論理ビューの閉包の意味
 `Pipeline.closureSem` と、SQL の評価 `Sql.srcSem` に届く）、外部入力テーブルのスキーマの前提
 `Verify.inputsConform`、証明が検査される命題 `Verify.postGoal`・`Verify.successGoal`・
-`Verify.satGoal`。検証が受理する定理の型は、これらを今回のモデルに適用したものなので、これらや、
-これらが参照する定義が変われば、ダイジェストは変わる。
+`Verify.runGoal`（正常実行）・`Verify.satGoal`。検証が受理する定理の型は、これらを今回のモデルに適用した
+ものなので、これらや、これらが参照する定義が変われば、ダイジェストは変わる。カーネルに問うときの形も
+対象に入る: 木で述べた目標 `Verify.certPost`・`Verify.certSuccess`・`Verify.certRun`・`Verify.certSat`
+（これらから、モデルの木 `Verify.Model.toTree` に届く）と、要件体系と証拠の読み取りを確かめるための木
+`Spec.systemsTree`・`Spec.evidenceTree`。
 
 例: `Goal.denote` からは、実装の版の意味 `versionSem`、依存閉包の実行 `dagSem`、ノードの更新
 `nodeSem`、SQL の評価、前提の成立 `AssumptionDef.holds` に届く。 -/
@@ -148,7 +156,10 @@ def roots : List Lean.Name :=
     ``Flowtract.targetSchema, ``Flowtract.Sql.Registry.core,
     ``Flowtract.Translate.step, ``Flowtract.Translate.Translation.render,
     ``Flowtract.Verify.modelSem, ``Flowtract.Verify.inputsConform,
-    ``Flowtract.Verify.postGoal, ``Flowtract.Verify.successGoal, ``Flowtract.Verify.satGoal]
+    ``Flowtract.Verify.postGoal, ``Flowtract.Verify.successGoal, ``Flowtract.Verify.satGoal,
+    ``Flowtract.Verify.runGoal,
+    ``Flowtract.Verify.certPost, ``Flowtract.Verify.certSuccess, ``Flowtract.Verify.certRun,
+    ``Flowtract.Verify.certSat, ``Flowtract.Spec.systemsTree, ``Flowtract.Spec.evidenceTree]
 
 /-- 意味: 出発点の宣言の名前を、抽出結果の宣言の名前と同じ書き方の文字列にしたもの。
 

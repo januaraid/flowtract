@@ -18,6 +18,10 @@ and a Lean project to the printed report, delivers those decisions:
 * the whole flow ends with 0 and the headline VERIFICATION ESTABLISHED for the Dataform artifact and for the
   dbt compile results, with a small requirement system that has a proof (`Shop.PipelineTest`, selected in a
   copy of the fixture project whose `flowtract.toml` names it; not the requirements of the shop);
+* normal execution, the proposition Flowtract generates for every requirement system, is reported apart
+  from the propositions of the system and is proved in the established runs; evidence that has every
+  proposition of the system and no item for normal execution is not established (exit code 1, with the
+  reason `normalExecutionNotProved`, the proposition itself reported as proved);
 * every case of the list below does NOT end with 0, ends with the exit code the list states, and prints no
   report that says the verification is established. The cases are derived from the same project in a
   temporary directory: nothing of them is committed, and a compile result with replaced SQL is never the
@@ -133,15 +137,38 @@ def proofs_file(project):
 
 def set_proofs(project, theorems, evidence):
     """Replaces the proofs of the test system: the text of the theorems `sat` and `rowsFromOrders` (in the
-    namespace Shop.PipelineTest.Proofs) and the evidence list."""
+    namespace Shop.PipelineTest.Proofs) and the evidence list. The theorems of normal execution (RUN) are
+    always there, so that a case fails for what it changes and not for a missing proof of normal execution."""
     proofs_file(project).write_text(
         "import Shop.PipelineTest.Goals\n\nnamespace Shop.PipelineTest.Proofs\n\nopen Flowtract Flowtract.Sql Flowtract.Verify\n\n"
-        + theorems + "\n\nend Shop.PipelineTest.Proofs\n\nnamespace Shop.PipelineTest\n\n"
+        + theorems + "\n\n" + RUN + "\n\nend Shop.PipelineTest.Proofs\n\nnamespace Shop.PipelineTest\n\n"
         "def evidence : List Flowtract.Spec.Evidence :=\n  " + evidence + "\n\nend Shop.PipelineTest\n", encoding="utf-8", newline="\n")
 
 
 SAT = f"theorem sat : {GOAL}.sat := satGoal_nil _"
-ITEM = '[ { proposition := "T-01.from-orders", proof := ``Shop.PipelineTest.Proofs.rowsFromOrders, witness := ``Shop.PipelineTest.Proofs.sat%s } ]'
+RUN_ITEM = '{ proposition := "flowtract:normal-execution", kind := .success, proof := ``Shop.PipelineTest.Proofs.normalExecution, witness := ``Shop.PipelineTest.Proofs.runSat }'
+ITEM = '[ { proposition := "T-01.from-orders", proof := ``Shop.PipelineTest.Proofs.rowsFromOrders, witness := ``Shop.PipelineTest.Proofs.sat%s },\n    ' + RUN_ITEM + " ]"
+# The proof of normal execution of the test system, as in the fixture (Shop/PipelineTest/Proofs.lean).
+RUN = """theorem runSat : Shop.PipelineTest.Goals.normalExecution.sat := satGoal_nil _
+
+theorem normalExecution : Shop.PipelineTest.Goals.normalExecution := by
+  refine (runGoal_single _ _ rfl _).2 ?_
+  intro ctx db hadm
+  obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
+  refine srcSem_total ⟨rfl, rfl⟩ hdb fun r hr => ?_
+  have hs := hrows r hr
+  exact Query.row_total
+    (Expr.safe_and (Expr.safe_not (Expr.safe_col_of_schema hs rfl))
+      (Expr.safe_less_int (Expr.safe_lit (v := Value.int 0) (by decide))
+        (Expr.safe_col_of_schema hs rfl)))
+    (Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 0) rfl) <|
+      Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 1) rfl) <|
+      Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 2) rfl) <| Expr.safeAll_nil _ r)"""
+
+
+def no_normal_execution(project, made):
+    # every proposition of the system has its proof; the item of normal execution is left out of the evidence
+    replace_in(proofs_file(project), ",\n    { proposition := \"flowtract:normal-execution\"\n      kind := .success\n      proof := ``Shop.PipelineTest.Proofs.normalExecution\n      witness := ``Shop.PipelineTest.Proofs.runSat } ]", " ]")
 
 
 def no_proof(project, made):
@@ -232,6 +259,8 @@ CAUSES = {
 # name, change, exit code, more options, what the case is
 CASES = [
     ("no-proof", no_proof, 1, [], "The evidence list is empty: no proof is given for the proposition."),
+    ("no-normal-execution", no_normal_execution, 1, [],
+     "The proposition of the system is proved; the evidence has no item for normal execution, the proposition Flowtract generates."),
     ("wrong-proof", wrong_proof, 1, [], "The theorem named as the proof is accepted by Lean, but its type is another proposition than the goal."),
     ("omitted-proof", omitted_proof, 1, [], "The proof is `sorry`: Lean builds the file with a warning, and the theorem depends on the axiom `sorryAx`."),
     ("extra-axiom", extra_axiom, 1, [], "The proof uses an axiom the project declares."),
@@ -936,6 +965,9 @@ def check_established(r, made, answers, tmp):
         check(str(report.get("message", "")).startswith(ESTABLISHED) and text(err).startswith(ESTABLISHED), f"{fw}: the message of the JSON report and the standard error begin with {ESTABLISHED}")
         props = report.get("propositions", [])
         check(len(props) == 1 and all(p.get("result") == "proved" for p in props), f"{fw}: one proposition, reported as proved")
+        run = report.get("normalExecution") or {}
+        check(run.get("result") == "proved" and run.get("generatedByFlowtract") is True and all(p.get("id") != run.get("id") for p in props),
+              f"{fw}: normal execution is reported apart from the propositions, as proved")
         check(len(report.get("unformalizedConditions", [])) == 1, f"{fw}: the condition without a proposition is in the report")
         digest = report.get("identity", {}).get("semanticsDigest", {})
         check(digest.get("same") is True and str(digest.get("tool", "")).startswith("sha256:"), f"{fw}: the semantics digest of the project is the one of the tool")
@@ -1012,8 +1044,10 @@ def check_fixture(r):
         check(code in (0, 1) and report.get("exit") == code and report.get("established") is (code == 0), f"{fw}: verify ends with 0 or 1, and the report says established exactly for 0 (exit {code}: {text(err)[:300]})")
         check(text(err).startswith(ESTABLISHED if code == 0 else NOT_ESTABLISHED), f"{fw}: the headline agrees with the exit code")
         results = [p.get("result") for p in report.get("propositions", [])]
-        check((code == 0) == (len(results) > 0 and all(x == "proved" for x in results)), f"{fw}: exit 0 exactly when every proposition is reported as proved")
-        print(f"  {fw}: exit {code}; propositions: {', '.join(str(x) for x in results)}; conditions without a proposition: {len(report.get('unformalizedConditions', []))}")
+        run = (report.get("normalExecution") or {}).get("result")
+        check((code == 0) == (len(results) > 0 and all(x == "proved" for x in results) and run == "proved"),
+              f"{fw}: exit 0 exactly when every proposition and normal execution are reported as proved")
+        print(f"  {fw}: exit {code}; propositions: {', '.join(str(x) for x in results)}; normal execution: {run}; conditions without a proposition: {len(report.get('unformalizedConditions', []))}")
 
 
 def check_cases(r, made):
@@ -1035,6 +1069,14 @@ def check_cases(r, made):
                 check((text(out) if form == "human" else text(err)).startswith(NOT_ESTABLISHED), f"{name} ({form}): the headline is {NOT_ESTABLISHED}")
             if form == "json":
                 check_end_document(out, code, f"{name} (json)")
+                if name == "no-normal-execution":
+                    try:
+                        report = json.loads(out)
+                    except ValueError:
+                        report = {}
+                    check(report.get("reason", {}).get("code") == "normalExecutionNotProved", f"{name} (json): the reason is normalExecutionNotProved (it is {report.get('reason')!r})")
+                    check([p.get("result") for p in report.get("propositions", [])] == ["proved"] and (report.get("normalExecution") or {}).get("result") == "notProved",
+                          f"{name} (json): the proposition of the system is reported as proved, normal execution as not proved")
                 if name in CAUSES:
                     check(cause_of(out) == CAUSES[name], f"{name} (json): the end names the cause {CAUSES[name]} (it names {cause_of(out)!r})")
         print(f"  {name:<30} {expected:<6} {' '.join(str(c) for c in observed)}   {what}")

@@ -85,7 +85,7 @@ judgement:
   the specification: constants are read by name, a name is defined once in an
   environment, the values of the specification constants are in files of the record, and
   this program elaborates nothing (no instance, notation or macro is used). The generated
-  goals module is not read at all: the goal term is built here (`Verifier.Kernel.goalExpr`)
+  goals module is not read at all: the certified goal is built here (`Verifier.Kernel.certGoalExpr`)
   from the translation of the run and the named constants;
 * **what is judged is bound to the first phase by content, in this program.** The mode
   `--specification-files` also answers `identity`: the digest (`Verifier.Facts.identity`)
@@ -769,8 +769,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
       | .ok i => pure i
       | .error e => return e
     -- every constant of the goal terms of this run is inside that identification
-    let modelExpr := toExpr (Verify.modelOf t)
-    if let some c := Facts.uncovered l identity modelExpr then
+    let terms := Facts.termsOf (Verify.modelOf t)
+    if let some c := Facts.uncovered l identity terms.model terms.tree then
       return failed p.shape ("the constant " ++ c.toString ++ ", which the proof goals of this run refer to, is not inside the identification of the specification; nothing was verified")
     let r ← Facts.read l systemsConst s evidence
     let allNamed := (s.statements ++ s.assumptions).all l.env.contains
@@ -786,7 +786,15 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
       | .error e =>
         return failed p.shape ("the modules of the Lean distribution could not be loaded for the re-check: " ++
           ((e.splitOn "\n").headD ""))
-    let facts ← if p.proofs then Facts.facts l base r.extraction modelExpr s evidence else pure []
+    -- the certificates of the model term and of the reading, then the facts about the theorems
+    let checked ← try
+        pure (Except.ok (← Facts.facts l base r.extraction terms systemsConst systems s
+          (if p.proofs then some (cfg.evidence.toName, evidence) else none)))
+      catch e => pure (Except.error (toString e))
+    let (certificates, facts) ← match checked with
+      | .ok c => pure c
+      | .error e =>
+        return failed p.shape ("the questions to the Lean kernel could not be put: " ++ ((e.splitOn "\n").headD ""))
     let i : Verify.Input :=
       { translation := t
         dialect := (p.inv.get .dialect).getD ""
@@ -796,6 +804,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         consts := r.consts
         specDigest
         facts
+        certificates
         projectSemantics := r.projectSemantics.getD "unavailable"
         toolSemantics := Digest.toolSemantics
         toolVersions }

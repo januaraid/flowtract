@@ -12,7 +12,7 @@ when this file is compiled, from the environment and the source files it is comp
 with, and are part of the executable:
 
 * **Definitions** (`group = "definition"`): every declaration of the formal package that
-  the three goal definitions (`Flowtract.Verify.postGoal`, `successGoal`, `satGoal`) and
+  the goal definitions (`Flowtract.Verify.postGoal`, `successGoal`, `runGoal`, `satGoal`) and
   the statements of the listed lemmas reach — through types, through the bodies of
   definitions, through the constructors of inductive types — down to the declarations of
   the Lean distribution, which are not shown. So every name of the formal package that a
@@ -64,13 +64,14 @@ instance : ToExpr Item where
 
 open Flowtract Flowtract.Sql Flowtract.Verify in
 /-- The roots of the definitions: the goals. -/
-def goalRoots : List Name := [``postGoal, ``successGoal, ``satGoal]
+def goalRoots : List Name := [``postGoal, ``successGoal, ``runGoal, ``satGoal]
 
 open Flowtract Flowtract.Sql Flowtract.Verify in
 /-- The lemmas shown besides those of `Flowtract.Sql.Lemmas`, in the order they are shown. -/
 def goalLemmas : List Name :=
   [ ``postGoal_single, ``modelSem_single, ``satGoal_nil, ``inputsConform_iff, ``Admissible.mono,
     ``postGoal_mono, ``successGoal_mono,
+    ``runGoal_single, ``runGoal_mono, ``successGoal_iff_runGoal,
     ``Registry.apply_fn, ``Registry.apply_eager, ``Registry.apply_form, ``eagerLift_okAll ]
 
 /-- The module of the supporting lemmas. -/

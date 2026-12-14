@@ -1195,4 +1195,458 @@ theorem Conn.out_error_error (c : Conn) (e₁ e₂ : SqlError) (res : Res) :
     · exact Or.inl ⟨e₁, Or.inl rfl, rfl⟩
     · exact Or.inl ⟨e₂, Or.inr rfl, rfl⟩
 
+/-! ## Normal execution: expressions and queries that cannot fail
+
+The goal of normal execution (`Flowtract.Verify.runGoal`) asks that a run has a successful
+outcome and no other. For one query: the source table exists, and on every row neither the
+filter nor the SELECT list can fail (`srcSem_total`, `Query.row_total`). That an expression
+cannot fail is built along its shape (`Expr.Safe`): column references of rows that conform
+to a schema, literals, `NOT`, `AND`, `OR`, `=`, `<` and `IS NULL`. There is no such lemma
+for `+` and `ABS`: they fail on overflow, so a proof needs a premise about the values. -/
+
+/-- **The expression cannot fail on the row, and its value has type `t`**: it has a value,
+and every permitted result is a value of type `t` (never an error).
+
+意味: 行 `r` の上で、式 `e` がエラーになりえず、結果が型 `t` の値であること。値になる結果が少なくとも
+1 つあり、許される結果はどれも型 `t` の値（NULL を含む）で、エラーは許されない。正常実行の証明で、
+WHERE の条件と SELECT の式がエラーにならないことを、式の形に沿って組み立てるのに使う。`+` と `ABS` は
+桁あふれでエラーになりうるので、この性質を前提なしに与える補題は無い。
+
+例: 行の 4 列目が BOOL の値のとき、式 `NOT is_cancelled`（4 列目の参照の否定）は、BOOL についてこの
+性質を持つ。 -/
+def Expr.Safe (env : Env) (r : Row) (e : Expr) (t : SqlType) : Prop :=
+  (∃ v : Value, e.Sem env r (.ok v)) ∧
+    ∀ res, e.Sem env r res → ∃ v : Value, res = .ok v ∧ v.HasType t
+
+/-- A reference to a column that the row has, with a value of type `t`, cannot fail.
+
+**行に在る列の参照は、エラーになりえず、結果はその列の値である。**
+
+変数:
+- `env`: 実行環境
+- `r`: 行
+- `i`: 列の位置
+- `v`: 行のその位置の値
+- `t`: その値の型 -/
+theorem Expr.safe_col {env : Env} {r : Row} {i : Nat} {v : Value} {t : SqlType}
+    (h : r[i]? = some v) (hv : v.HasType t) : (Expr.col i).Safe env r t := by
+  refine ⟨⟨v, (Expr.sem_col env r i _).2 (colResult_of_get h).symm⟩, fun res hres => ?_⟩
+  exact ⟨v, ((Expr.sem_col env r i res).1 hres).trans (colResult_of_get h), hv⟩
+
+/-- A reference to a column of the schema the row conforms to cannot fail, and its value
+has the type of the column.
+
+**行がスキーマに合っているなら、スキーマに在る列の参照は、エラーになりえず、結果はその列の型の値で
+ある。** 入力テーブルの行については、証明目標の前提（`inputsConform`）がスキーマに合うことを与える。
+
+変数:
+- `env`: 実行環境
+- `r`: 行
+- `s`: 行が合っているスキーマ
+- `i`: 列の位置
+- `t`: スキーマのその位置の型 -/
+theorem Expr.safe_col_of_schema {env : Env} {r : Row} {s : Schema} {i : Nat} {t : SqlType}
+    (hs : Row.HasSchema r s) (hi : s[i]? = some t) : (Expr.col i).Safe env r t := by
+  obtain ⟨v, hv, ht⟩ := hs i t hi
+  exact Expr.safe_col hv ht
+
+/-- A literal cannot fail.
+
+**定数は、エラーになりえず、結果はその値である。**
+
+変数:
+- `env`: 実行環境
+- `r`: 行
+- `t`: 定数に書かれた型
+- `v`: 定数の値
+- `t'`: その値が持つ型 -/
+theorem Expr.safe_lit {env : Env} {r : Row} {t t' : SqlType} {v : Value} (hv : v.HasType t') :
+    (Expr.lit t v).Safe env r t' :=
+  ⟨⟨v, (Expr.sem_lit env r t v _).2 rfl⟩, fun res hres => ⟨v, (Expr.sem_lit env r t v res).1 hres, hv⟩⟩
+
+/-- A value of type INT64 is NULL or an integer. -/
+theorem Value.int64_cases {v : Value} (h : v.HasType .int64) : v = none ∨ ∃ i, v = Value.int i := by
+  rcases v with _ | ⟨b | i⟩
+  · exact Or.inl rfl
+  · exact (h _ rfl).elim
+  · exact Or.inr ⟨i, rfl⟩
+
+/-- A value of type BOOL is NULL, TRUE or FALSE. -/
+theorem Value.bool_cases {v : Value} (h : v.HasType .bool) : v = none ∨ ∃ b, v = Value.bool b := by
+  rcases v with _ | ⟨b | i⟩
+  · exact Or.inl rfl
+  · exact Or.inr ⟨b, rfl⟩
+  · exact (h _ rfl).elim
+
+/-- TRUE and FALSE are values of type BOOL. -/
+theorem Value.bool_hasType (b : Bool) : (Value.bool b).HasType .bool := Value.ofBool_hasType (some b)
+
+/-- A call of a function with one argument cannot fail when its argument cannot fail and
+the function has a value of type `t` on every value of the type of the argument.
+
+**引数 1 つの関数呼び出しは、引数がエラーになりえず、関数が引数の型のどの値に対しても型 `t` の値を
+返すなら、エラーになりえない。** 個々の関数（`NOT`、`IS NULL`）の補題はこれから得ている。
+
+変数:
+- `env`: 実行環境
+- `r`: 行
+- `f`、`sig`: 関数と解決済みのシグネチャ
+- `a`: 引数の式
+- `ta`、`t`: 引数の型と結果の型
+- `g`: 引数の値から呼び出しの結果を決める関数 -/
+theorem Expr.safe_call1 {env : Env} {r : Row} {f : FnRef} {sig : Signature} {a : Expr}
+    {ta t : SqlType} {g : Value → Res}
+    (happ : ∀ ra res, env.reg.Apply env.ctx f sig [ra] res ↔
+      (∃ v, ra = .ok v ∧ res = g v) ∨ (∃ e, ra = .error e ∧ res = .error e))
+    (hg : ∀ v : Value, v.HasType ta → ∃ w : Value, g v = .ok w ∧ w.HasType t)
+    (ha : a.Safe env r ta) : (Expr.call f sig [a]).Safe env r t := by
+  obtain ⟨⟨v, hv⟩, hall⟩ := ha
+  constructor
+  · obtain ⟨_, hw, hvt⟩ := hall _ hv
+    obtain ⟨w, hgw, _⟩ := hg v (by cases hw; exact hvt)
+    exact ⟨w, (Expr.sem_call1 env r f sig a _).2 ⟨_, hv, (happ _ _).2 (Or.inl ⟨v, rfl, hgw.symm⟩)⟩⟩
+  · intro res hres
+    obtain ⟨ra, hra, hap⟩ := (Expr.sem_call1 env r f sig a res).1 hres
+    obtain ⟨x, rfl, hx⟩ := hall ra hra
+    rcases (happ _ _).1 hap with ⟨y, hy, rfl⟩ | ⟨e, he, _⟩
+    · cases hy
+      obtain ⟨w, hgw, hw⟩ := hg x hx
+      exact ⟨w, hgw, hw⟩
+    · cases he
+
+/-- A call of a function with two arguments cannot fail when its arguments cannot fail and
+the function has a value of type `t` on all values of the types of the arguments.
+
+**引数 2 つの関数呼び出しは、どちらの引数もエラーになりえず、関数が引数の型のどの値の組に対しても
+型 `t` の値を返すなら、エラーになりえない。** 個々の関数（`<`、`=`）の補題はこれから得ている。
+
+変数:
+- `env`: 実行環境
+- `r`: 行
+- `f`、`sig`: 関数と解決済みのシグネチャ
+- `a`、`b`: 引数の式
+- `ta`、`tb`、`t`: 引数の型と結果の型
+- `g`: 引数の値から呼び出しの結果を決める関数 -/
+theorem Expr.safe_call2 {env : Env} {r : Row} {f : FnRef} {sig : Signature} {a b : Expr}
+    {ta tb t : SqlType} {g : Value → Value → Res}
+    (happ : ∀ ra rb res, env.reg.Apply env.ctx f sig [ra, rb] res ↔
+      (∃ x y, ra = .ok x ∧ rb = .ok y ∧ res = g x y) ∨
+      (∃ e, (ra = .error e ∨ rb = .error e) ∧ res = .error e))
+    (hg : ∀ x y : Value, x.HasType ta → y.HasType tb → ∃ w : Value, g x y = .ok w ∧ w.HasType t)
+    (ha : a.Safe env r ta) (hb : b.Safe env r tb) : (Expr.call f sig [a, b]).Safe env r t := by
+  obtain ⟨⟨va, hva⟩, halla⟩ := ha
+  obtain ⟨⟨vb, hvb⟩, hallb⟩ := hb
+  constructor
+  · obtain ⟨_, hwa, hta⟩ := halla _ hva
+    obtain ⟨_, hwb, htb⟩ := hallb _ hvb
+    cases hwa; cases hwb
+    obtain ⟨w, hgw, _⟩ := hg va vb hta htb
+    exact ⟨w, (Expr.sem_call2 env r f sig a b _).2
+      ⟨_, _, hva, hvb, (happ _ _ _).2 (Or.inl ⟨va, vb, rfl, rfl, hgw.symm⟩)⟩⟩
+  · intro res hres
+    obtain ⟨ra, rb, hra, hrb, hap⟩ := (Expr.sem_call2 env r f sig a b res).1 hres
+    obtain ⟨x, rfl, hx⟩ := halla ra hra
+    obtain ⟨y, rfl, hy⟩ := hallb rb hrb
+    rcases (happ _ _ _).1 hap with ⟨x', y', hx', hy', rfl⟩ | ⟨e, he | he, _⟩
+    · cases hx'; cases hy'
+      exact hg x y hx hy
+    · cases he
+    · cases he
+
+/-- `NOT a` cannot fail when `a` cannot fail.
+
+**`NOT` は、オペランドがエラーにならない BOOL の式なら、エラーになりえない。**
+
+変数:
+- `c`: 実行時の文脈
+- `r`: 行
+- `a`: オペランドの式 -/
+theorem Expr.safe_not {c : Ctx} {r : Row} {a : Expr} (ha : a.Safe ⟨Registry.core, c⟩ r .bool) :
+    (Expr.call ⟨"$not", false⟩ ⟨[.bool], .bool⟩ [a]).Safe ⟨Registry.core, c⟩ r .bool :=
+  Expr.safe_call1 (g := fun v => strict1 notD [v]) (core_not c) (fun v hv => by
+    rcases Value.bool_cases hv with rfl | ⟨b, rfl⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨_, rfl, Value.bool_hasType _⟩) ha
+
+/-- `a IS NULL` cannot fail when `a` cannot fail.
+
+**`IS NULL` は、オペランドがエラーにならない式なら、エラーになりえない。**
+
+変数:
+- `c`: 実行時の文脈
+- `r`: 行
+- `a`: オペランドの式
+- `t`: オペランドの型 -/
+theorem Expr.safe_is_null {c : Ctx} {r : Row} {a : Expr} {t : SqlType}
+    (ha : a.Safe ⟨Registry.core, c⟩ r t) :
+    (Expr.call ⟨"$is_null", false⟩ ⟨[t], .bool⟩ [a]).Safe ⟨Registry.core, c⟩ r .bool :=
+  Expr.safe_call1 (g := fun v => .ok (Value.bool v.isNone)) (core_is_null c t)
+    (fun _ _ => ⟨_, rfl, Value.bool_hasType _⟩) ha
+
+/-- `a < b` on INT64 cannot fail when `a` and `b` cannot fail.
+
+**INT64 どうしの `<` は、両方のオペランドがエラーにならない INT64 の式なら、エラーになりえない。**
+
+変数:
+- `c`: 実行時の文脈
+- `r`: 行
+- `a`、`b`: オペランドの式 -/
+theorem Expr.safe_less_int {c : Ctx} {r : Row} {a b : Expr}
+    (ha : a.Safe ⟨Registry.core, c⟩ r .int64) (hb : b.Safe ⟨Registry.core, c⟩ r .int64) :
+    (Expr.call ⟨"$less", false⟩ ⟨[.int64, .int64], .bool⟩ [a, b]).Safe ⟨Registry.core, c⟩ r .bool :=
+  Expr.safe_call2 (g := fun x y => strict2 lessD [x, y]) (core_less_int c) (fun x y hx hy => by
+    rcases Value.int64_cases hx with rfl | ⟨i, rfl⟩ <;> rcases Value.int64_cases hy with rfl | ⟨j, rfl⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨_, rfl, Value.bool_hasType _⟩) ha hb
+
+/-- `a < b` on BOOL cannot fail when `a` and `b` cannot fail. -/
+theorem Expr.safe_less_bool {c : Ctx} {r : Row} {a b : Expr}
+    (ha : a.Safe ⟨Registry.core, c⟩ r .bool) (hb : b.Safe ⟨Registry.core, c⟩ r .bool) :
+    (Expr.call ⟨"$less", false⟩ ⟨[.bool, .bool], .bool⟩ [a, b]).Safe ⟨Registry.core, c⟩ r .bool :=
+  Expr.safe_call2 (g := fun x y => strict2 lessD [x, y]) (core_less_bool c) (fun x y hx hy => by
+    rcases Value.bool_cases hx with rfl | ⟨i, rfl⟩ <;> rcases Value.bool_cases hy with rfl | ⟨j, rfl⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨_, rfl, Value.bool_hasType _⟩) ha hb
+
+/-- `a = b` on INT64 cannot fail when `a` and `b` cannot fail.
+
+**INT64 どうしの `=` は、両方のオペランドがエラーにならない INT64 の式なら、エラーになりえない。**
+
+変数:
+- `c`: 実行時の文脈
+- `r`: 行
+- `a`、`b`: オペランドの式 -/
+theorem Expr.safe_equal_int {c : Ctx} {r : Row} {a b : Expr}
+    (ha : a.Safe ⟨Registry.core, c⟩ r .int64) (hb : b.Safe ⟨Registry.core, c⟩ r .int64) :
+    (Expr.call ⟨"$equal", false⟩ ⟨[.int64, .int64], .bool⟩ [a, b]).Safe ⟨Registry.core, c⟩ r .bool :=
+  Expr.safe_call2 (g := fun x y => strict2 equalD [x, y]) (core_equal_int c) (fun x y hx hy => by
+    rcases Value.int64_cases hx with rfl | ⟨i, rfl⟩ <;> rcases Value.int64_cases hy with rfl | ⟨j, rfl⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨_, rfl, Value.bool_hasType _⟩) ha hb
+
+/-- `a = b` on BOOL cannot fail when `a` and `b` cannot fail. -/
+theorem Expr.safe_equal_bool {c : Ctx} {r : Row} {a b : Expr}
+    (ha : a.Safe ⟨Registry.core, c⟩ r .bool) (hb : b.Safe ⟨Registry.core, c⟩ r .bool) :
+    (Expr.call ⟨"$equal", false⟩ ⟨[.bool, .bool], .bool⟩ [a, b]).Safe ⟨Registry.core, c⟩ r .bool :=
+  Expr.safe_call2 (g := fun x y => strict2 equalD [x, y]) (core_equal_bool c) (fun x y hx hy => by
+    rcases Value.bool_cases hx with rfl | ⟨i, rfl⟩ <;> rcases Value.bool_cases hy with rfl | ⟨j, rfl⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · exact ⟨_, rfl, Value.bool_hasType _⟩) ha hb
+
+/-- AND and OR cannot fail when both operands cannot fail: with two BOOL values the only
+permitted result is the value of the truth table.
+
+**AND と OR は、両方のオペランドがエラーにならない BOOL の式なら、エラーになりえない。** 評価の順序は
+仮定していない。両方が値なら、許される結果は 3 値論理で組み合わせた値だけである。
+
+変数:
+- `env`: 実行環境
+- `r`: 行
+- `f`、`sig`: 関数と解決済みのシグネチャ
+- `k`: AND か OR か
+- `a`、`b`: オペランドの式 -/
+theorem Expr.safe_conn {env : Env} {r : Row} {f : FnRef} {sig : Signature} {k : Conn} {a b : Expr}
+    (happ : ∀ ra rb res, env.reg.Apply env.ctx f sig [ra, rb] res ↔ k.Out ra rb res)
+    (ha : a.Safe env r .bool) (hb : b.Safe env r .bool) :
+    (Expr.call f sig [a, b]).Safe env r .bool := by
+  obtain ⟨⟨va, hva⟩, halla⟩ := ha
+  obtain ⟨⟨vb, hvb⟩, hallb⟩ := hb
+  have key : ∀ x y : Value, x.HasType .bool → y.HasType .bool → ∀ res, k.Out (.ok x) (.ok y) res →
+      ∃ w : Value, res = .ok w ∧ w.HasType .bool := by
+    intro x y hx hy res h
+    obtain ⟨p, _, rfl⟩ := Value.asBool_of_hasType hx
+    obtain ⟨q, _, rfl⟩ := Value.asBool_of_hasType hy
+    exact ⟨_, (Conn.out_values k p q res).1 h, Value.ofBool_hasType _⟩
+  constructor
+  · obtain ⟨_, hwa, hta⟩ := halla _ hva
+    obtain ⟨_, hwb, htb⟩ := hallb _ hvb
+    cases hwa; cases hwb
+    obtain ⟨p, _, rfl⟩ := Value.asBool_of_hasType hta
+    obtain ⟨q, _, rfl⟩ := Value.asBool_of_hasType htb
+    exact ⟨_, (Expr.sem_call2 env r f sig a b _).2
+      ⟨_, _, hva, hvb, (happ _ _ _).2 ((Conn.out_values k p q _).2 rfl)⟩⟩
+  · intro res hres
+    obtain ⟨ra, rb, hra, hrb, hap⟩ := (Expr.sem_call2 env r f sig a b res).1 hres
+    obtain ⟨x, rfl, hx⟩ := halla ra hra
+    obtain ⟨y, rfl, hy⟩ := hallb rb hrb
+    exact key x y hx hy res ((happ _ _ _).1 hap)
+
+/-- `a AND b` cannot fail when `a` and `b` cannot fail.
+
+**`AND` は、両方のオペランドがエラーにならない BOOL の式なら、エラーになりえない。**
+
+変数:
+- `c`: 実行時の文脈
+- `r`: 行
+- `a`、`b`: オペランドの式 -/
+theorem Expr.safe_and {c : Ctx} {r : Row} {a b : Expr}
+    (ha : a.Safe ⟨Registry.core, c⟩ r .bool) (hb : b.Safe ⟨Registry.core, c⟩ r .bool) :
+    (Expr.call ⟨"$and", false⟩ ⟨[.bool, .bool], .bool⟩ [a, b]).Safe ⟨Registry.core, c⟩ r .bool :=
+  Expr.safe_conn (k := .and) (core_and c) ha hb
+
+/-- `a OR b` cannot fail when `a` and `b` cannot fail.
+
+**`OR` は、両方のオペランドがエラーにならない BOOL の式なら、エラーになりえない。**
+
+変数:
+- `c`: 実行時の文脈
+- `r`: 行
+- `a`、`b`: オペランドの式 -/
+theorem Expr.safe_or {c : Ctx} {r : Row} {a b : Expr}
+    (ha : a.Safe ⟨Registry.core, c⟩ r .bool) (hb : b.Safe ⟨Registry.core, c⟩ r .bool) :
+    (Expr.call ⟨"$or", false⟩ ⟨[.bool, .bool], .bool⟩ [a, b]).Safe ⟨Registry.core, c⟩ r .bool :=
+  Expr.safe_conn (k := .or) (core_or c) ha hb
+
+/-- **No expression of the list can fail on the row**: the list has values, and every
+permitted list of results consists of values only.
+
+意味: 行 `r` の上で、式の並び `es` のどの式もエラーになりえないこと。すべてが値になる結果が少なくとも
+1 つあり、許される結果の並びはどれも値だけからなる。SELECT の式の並びに使う。
+
+例: 3 列以上ある行の上で、先頭の 3 列の参照の並びは、この性質を持つ。 -/
+def Expr.SafeAll (env : Env) (r : Row) (es : List Expr) : Prop :=
+  (∃ out : Row, Expr.SemAll env r es (okAll out)) ∧
+    ∀ rs, Expr.SemAll env r es rs → ∃ out : Row, rs = okAll out
+
+/-- The empty list of expressions cannot fail. -/
+theorem Expr.safeAll_nil (env : Env) (r : Row) : Expr.SafeAll env r [] :=
+  ⟨⟨[], (Expr.semAll_nil env r _).2 rfl⟩, fun rs h => ⟨[], (Expr.semAll_nil env r rs).1 h⟩⟩
+
+/-- A list of expressions cannot fail when its first expression and the rest cannot fail.
+
+**式の並びは、先頭の式がエラーになりえず、残りの並びもエラーになりえないなら、エラーになりえない。**
+
+変数:
+- `env`: 実行環境
+- `r`: 行
+- `a`: 先頭の式
+- `as`: 残りの式の並び
+- `t`: 先頭の式の結果の型 -/
+theorem Expr.safeAll_cons {env : Env} {r : Row} {a : Expr} {as : List Expr} {t : SqlType}
+    (ha : a.Safe env r t) (has : Expr.SafeAll env r as) : Expr.SafeAll env r (a :: as) := by
+  obtain ⟨⟨v, hv⟩, hall⟩ := ha
+  obtain ⟨⟨out, hout⟩, halls⟩ := has
+  constructor
+  · exact ⟨v :: out, (Expr.semAll_cons env r a as _).2 ⟨_, _, hv, hout, rfl⟩⟩
+  · intro rs h
+    obtain ⟨x, rest, hx, hrest, rfl⟩ := (Expr.semAll_cons env r a as rs).1 h
+    obtain ⟨w, rfl, _⟩ := hall x hx
+    obtain ⟨o, rfl⟩ := halls rest hrest
+    exact ⟨w :: o, rfl⟩
+
+/-- A column reference in front of a list that cannot fail: the type of the column does not
+matter. -/
+theorem Expr.safeAll_cons_col {env : Env} {r : Row} {i : Nat} {as : List Expr} (hi : i < r.length)
+    (has : Expr.SafeAll env r as) : Expr.SafeAll env r (Expr.col i :: as) := by
+  have hget : r[i]? = some r[i] := List.getElem?_eq_getElem hi
+  obtain ⟨⟨out, hout⟩, halls⟩ := has
+  constructor
+  · exact ⟨r[i] :: out, (Expr.semAll_cons env r _ as _).2
+      ⟨_, _, (Expr.sem_col env r i _).2 (colResult_of_get hget).symm, hout, rfl⟩⟩
+  · intro rs h
+    obtain ⟨x, rest, hx, hrest, rfl⟩ := (Expr.semAll_cons env r _ as rs).1 h
+    obtain ⟨o, rfl⟩ := halls rest hrest
+    exact ⟨r[i] :: o, by rw [(Expr.sem_col env r i x).1 hx, colResult_of_get hget]; rfl⟩
+
+/-- A SELECT list of references to columns the row has cannot fail.
+
+**行に在る列の参照だけを並べた式の並びは、エラーになりえない（列の型は問わない）。**
+
+変数:
+- `env`: 実行環境
+- `r`: 行
+- `cols`: 参照する列の位置の並び -/
+theorem Expr.safeAll_cols {env : Env} {r : Row} {cols : List Nat} (h : ∀ i ∈ cols, i < r.length) :
+    Expr.SafeAll env r (cols.map Expr.col) := by
+  induction cols with
+  | nil => exact Expr.safeAll_nil env r
+  | cons i is ih =>
+    exact Expr.safeAll_cons_col (h i List.mem_cons_self) (ih fun j hj => h j (List.mem_cons_of_mem _ hj))
+
+/-- **A row on which the filter and the SELECT list cannot fail**: the query makes
+something of the row (keeps and projects it, or drops it), and the row cannot make the
+query fail.
+
+**行 `r` の上で、WHERE の条件がエラーにならない BOOL の式で、SELECT の式の並びもエラーになりえない
+なら、クエリはその行から何かを作り（残して射影するか、落とす）、その行がクエリを失敗させることは
+ない。**
+
+変数:
+- `env`: 実行環境
+- `q`: クエリ
+- `r`: 行 -/
+theorem Query.row_total {env : Env} {q : Query} {r : Row}
+    (hf : q.filter.Safe env r .bool) (hs : Expr.SafeAll env r q.select) :
+    (∃ x, q.RowSem env r x) ∧ ∀ e, ¬ q.RowErr env r e := by
+  obtain ⟨⟨v, hv⟩, hall⟩ := hf
+  obtain ⟨⟨out, hout⟩, halls⟩ := hs
+  constructor
+  · obtain ⟨_, hw, hvt⟩ := hall _ hv
+    cases hw
+    obtain ⟨b, hb, _⟩ := Value.asBool_of_hasType hvt
+    by_cases hbt : b = some true
+    · exact ⟨some out, v, hv, Or.inl ⟨hbt ▸ hb, out, hout, rfl⟩⟩
+    · exact ⟨none, v, hv, Or.inr ⟨b, hb, hbt, rfl⟩⟩
+  · rintro e (h | ⟨v', hv', hbad⟩ | ⟨rs, hrs, hmem⟩)
+    · obtain ⟨_, hw, _⟩ := hall _ h
+      cases hw
+    · obtain ⟨_, hw, hvt⟩ := hall _ hv'
+      cases hw
+      obtain ⟨b, hb, _⟩ := Value.asBool_of_hasType hvt
+      rw [hb] at hbad
+      cases hbad
+    · obtain ⟨o, rfl⟩ := halls rs hrs
+      simp [okAll] at hmem
+
+/-- If every element of a list is related to something, the list is related pointwise to
+some list. -/
+theorem Pointwise.exists_of_forall {α β : Type} {R : α → β → Prop} :
+    ∀ (as : List α), (∀ a ∈ as, ∃ b, R a b) → ∃ bs, Pointwise R as bs
+  | [], _ => ⟨[], .nil⟩
+  | a :: as, h =>
+    let ⟨b, hb⟩ := h a List.mem_cons_self
+    let ⟨bs, hbs⟩ := Pointwise.exists_of_forall as fun x hx => h x (List.mem_cons_of_mem _ hx)
+    ⟨b :: bs, .cons hb hbs⟩
+
+/-- **The normal-execution lemma for one query.** If the source table exists and, on each
+of its rows, the query makes something of the row and the row cannot make the query fail,
+then the query has a successful outcome and no other outcome.
+
+**参照元のテーブルが在り、そのどの行についても、クエリがその行から何かを作り、その行がクエリを失敗
+させることがないなら、クエリには成功する結果があり、失敗する結果も終わらない結果も無い。** 行ごとの
+前提は `Query.row_total` で示せる。
+
+変数:
+- `env`: 実行環境
+- `q`: クエリ（ORDER BY も LIMIT も無い）
+- `db`: 入力のデータベース
+- `rows`: 参照元のテーブルの行 -/
+theorem srcSem_total {env : Env} {q : Query} (hof : q.OrderFree) {db : Database} {rows : Table}
+    (hdb : db q.source = some rows)
+    (hrow : ∀ r ∈ rows, (∃ x, q.RowSem env r x) ∧ ∀ e, ¬ q.RowErr env r e) :
+    (∃ t, srcSem env q db (.success t)) ∧ ∀ o, srcSem env q db o → ∃ t, o = .success t := by
+  constructor
+  · obtain ⟨xs, hxs⟩ := Pointwise.exists_of_forall rows fun r hr => (hrow r hr).1
+    exact ⟨_, (srcSem_success hof db _).2 ⟨rows, xs, hdb, hxs, List.Perm.refl _⟩⟩
+  · intro o ho
+    cases o with
+    | success t => exact ⟨t, rfl⟩
+    | failure =>
+      obtain ⟨e, he⟩ := (srcSem_failure hof db).1 ho
+      rcases he with ⟨hnone, _⟩ | ⟨rows', hdb', r, hr, herr⟩
+      · rw [hdb] at hnone; cases hnone
+      · rw [hdb] at hdb'; cases hdb'
+        exact ((hrow r hr).2 e herr).elim
+    | divergence =>
+      simp only [srcSem, hof, ↓reduceIte, srcCore] at ho
+      rcases ho with ⟨_, _, _, _, _, h, _⟩ | ⟨h, _⟩ <;> cases h
+
 end Flowtract.Sql

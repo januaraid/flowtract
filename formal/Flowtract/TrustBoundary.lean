@@ -107,7 +107,9 @@ External obligations (not established by Lean):
   the hash does not collide on them. Deliberately outside the roots: the generation of
   proof goals and the decisions of acceptance (goals are generated anew and compared at
   every run); the concrete goals a run of `verify` checks proofs against
-  (`Verify.postGoal`, `Verify.successGoal`, `Verify.satGoal`) are roots. The conversion from SQL to the formal model is among the roots as
+  (`Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal`, `Verify.satGoal`), their
+  certified forms (`Verify.certPost`, `certSuccess`, `certRun`, `certSat`) and the trees
+  of the reading (`Spec.systemsTree`, `Spec.evidenceTree`) are roots. The conversion from SQL to the formal model is among the roots as
   far as it is a Lean definition (`Translate.step`, `Translate.Translation.render`). **Not
   reachable from the roots:** the analyzer module itself (identified only by the digest
   pinned in `Analyzer.pinned`). `Checkers.resolve` / `Elab.resolve` is still an argument
@@ -695,12 +697,31 @@ formal model. What it rests on and does not establish:
   statement about the resolved statements of the run, under two premises: the
   translation handed to the verification is the one `Translate.step` delivered, and the
   fact table is true (`Verify.Entry.ProofHolds`: for every proof recorded as accepted
-  and clean, the Lean kernel accepted a theorem whose type is the goal built from the
-  model of this run). **The fact table is trusted**: it is produced by the verifier
+  and clean, the certified goal holds — the goal of every model whose tree
+  `Verify.Model.toTree` is the tree of the model of this run, which by
+  `Verify.Model.toTree_injective` is the goal of that model, `Verify.certPost_iff` and
+  its siblings). `Verify.verified_normal_run` adds, under the same premises, that every
+  run of the resolved statements succeeds (the generated proposition of normal
+  execution). **The fact table is trusted**: it is produced by the verifier
   program through Lean's programming interface — loading the compiled modules of the
-  project, reading the requirement system and the evidence as literals, building the
-  goal term, comparing types up to definitional equality, replaying the theorem and
-  what it depends on, collecting axioms. Also trusted: that the shapes the verifier
+  project, asking the kernel, replaying the theorem and what it depends on, collecting
+  axioms. Since E3.5 the large model term the verifier builds (`toExpr`) is **not**
+  trusted: the kernel must accept `Model.toTree M = T` for it, and a theorem counts
+  only if the kernel type-checks it, through `Verify.certPost_intro` and its siblings,
+  as a proof of the certified goal over `T`. Likewise the reading of the requirement
+  systems and of the evidence as literals is checked by the kernel against the constants
+  (`Spec.systemsTree`, `Spec.evidenceTree`, with `systemsTree_injective` and
+  `evidenceTree_injective`); a certificate the kernel does not accept ends the run as a
+  failure (`Verify.certificateFailure`, `Verify.established_certified`). What stays
+  trusted of the quoting, exactly: (a) `Verifier.quoteTree`, which writes a tree of
+  numbers, texts and lists as a term (numerals, string literals, the list constructors,
+  the three constructors of `Verify.Tree`); (b) that the compiled code computes
+  `Model.toTree`, `Spec.systemsTree` and `Spec.evidenceTree` of the values of the run as
+  the definitions say; (c) that the constants of statements and assumptions are named by
+  `Expr.const n []`, and the few fixed applications that put the questions together
+  (`Verifier.Kernel.certGoalExpr`, `bridgeExpr`, `certificate`, `sameValue`); (d) that
+  the answers of the kernel are carried into the fact table and the certificates
+  unchanged. None of this is proved. Also trusted: that the shapes the verifier
   reads from the named statements and assumptions (`Verify.libOf`: target, columns,
   declared tables) are those of the constants; the hash function of the semantics
   digest and that the value built into the tool is the digest of the definitions
