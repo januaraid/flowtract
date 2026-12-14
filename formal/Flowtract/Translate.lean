@@ -188,12 +188,31 @@ written as a composition of named phases for that purpose (`static`, `prepare`,
 about one call: every resolved statement is `Resolved.read` of `Proto.decode` of the
 answer that call was handed for the request `analyze:<node>`.
 
+## What is proved and what is left to checks of the implementation
+
+About the answers of the analyzer, the function numbers and the hand-over of the shell.
+"Proved" means a machine-checked theorem about the definitions this module runs; "check"
+means a deterministic comparison the definition makes at run time (a violation ends the
+run); "trusted" means neither.
+
+| matter | proved | checked at run time | trusted |
+|---|---|---|---|
+| requests of the first round (table names) | they do not depend on any answer: `static_responses` | — | — |
+| requests of the second round (analysis) | — | the catalog of a request is built from the declarations and the translations so far | that the request of a node is the same in every call of a run; that `roundsLeft` falls |
+| answer ↔ request | every delivered statement is `Resolved.read` of `Proto.decode` of the answer handed over under the identifier of the node's request: `step_translated`, `Verify.step_statements_faithful` | scanned tables = tables the other entry point listed; scanned columns agree with the catalog of the request; identifiers unique | that the answer is the module's answer to that request (an answer repeats neither the SQL nor the catalog); that the shell hands the same answers to every call |
+| bytes → message | `Proto.decode_faithful` | descriptor set has the pinned SHA-256 | that `Proto.Encodes` is the protocol-buffer encoding; that the descriptor set describes the module's messages |
+| message → statement | `Resolved.read_written`, `Resolved.read_refuses_unwritten`, `Resolved.read_determines`, `Resolved.message_fields_allowed` | — | the reasons of the ignorable information (`Resolved.Ignorable`); the table of defaults |
+| function name and signature number → registered function | one registry function per pair and one pair per function: `Resolved.builtins_registered`, `Resolved.Examples.builtins_injective`; the name read back from an accepted call is the name of the table: `Resolved.builtinName_of_builtin` | argument and result types of the call agree with the registry entry | that the number means that function in the pinned build |
+| statement → query | `Resolved.convert_preserves`, `Resolved.unread_irrelevant` | — | that `Resolved.sem` is the meaning of GoogleSQL and BigQuery |
+| closure | `step_translated`, `step_sound` (tables and logical views: `Pipeline.closureSem`) | — | that the framework and BigQuery run the statements this way |
+| module, runtime, limits | — | SHA-256 of module and descriptor set, runtime name, version and limits as the shell reports them equal the pinned ones | that the shell reports what it applied; the runtime; the operating system |
+| hand-over of the shell (documents, bytes of requests and answers, the output file) | `final_file_only_on_success`, `interruptedFinal_exit` | digest of the declared schemas recomputed; the artifacts read as `read` reads them | the transport code (Rust and the executable): checked by scripts/check_translate.py, not proved |
+
 Still not theorems: that the answer of the analyzer is the resolution of the SQL of the
-node against the catalog of the request; that `Proto.decode` and `Resolved.read` lose
-nothing of the meaning of an answer; that the shell hands the same answers to every call
-of a run (the requests of round A do not depend on the answers: `static_responses`; that
-the request of round B for a node is the same in every round is not proved); that
-`roundsLeft` falls.
+node against the catalog of the request; that the shell hands the same answers to every
+call of a run (the requests of round A do not depend on the answers: `static_responses`;
+that the request of round B for a node is the same in every round is not proved); that
+`roundsLeft` falls; a round trip of `Proto.decode` with the encoder.
 -/
 
 namespace Flowtract.Translate

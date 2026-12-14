@@ -269,11 +269,23 @@ def nameOf (leaf : String) (e : Json) : String :=
 /-- 意味: 要素の設定（`config`）。無ければ空のオブジェクト。 -/
 def configOf (e : Json) : Json := (e.get? "config").getD (.obj [])
 
+/-- 意味: マテリアライズドビューの種別の名前。利用者に見せる拒否の理由に、そのまま出る。 -/
+def materializedViewKind : String := "materialized view"
+
 /-- The kind of an entry of `nodes`.
 
+A model materialized as `materialized_view` is carried as the kind `materialized view`
+and is therefore outside the supported range, with that name as the reason a user sees.
+It is neither a table nor a logical view but a third way of execution (refresh,
+recomputation and freshness affect what a requirement can say); its support is planned
+after phase E7 (owner decision of the ninth directive), and until then it is refused.
+
 意味: `nodes` の要素の種別。SQL で書かれたモデルで、`materialized` が `table`・`view`・
-`incremental` のものだけが、その種別になる。それ以外は「その他」とし、書かれたままの
-リソースの種類（モデルでは `model/materialized/言語`）を名前にする。 -/
+`incremental` のものだけが、その種別になる。`materialized` が `materialized_view` の SQL のモデルは
+「その他」（名前は `materialized view`）で、対応範囲の外であり、利用者にはその名前が理由として
+示される（通常のテーブルとも論理ビューとも違う実行方式で、対応は E7 より後に計画している。それまでは
+理由つきで断る）。それ以外は「その他」とし、書かれたままのリソースの種類（モデルでは
+`model/materialized/言語`）を名前にする。 -/
 def kindOf (e : Json) : NodeKind :=
   let rt := (e.getStr? "resource_type").getD "unknown"
   if rt = "model" then
@@ -283,6 +295,7 @@ def kindOf (e : Json) : NodeKind :=
       if mat = "table" then .table
       else if mat = "view" then .view
       else if mat = "incremental" then .incremental
+      else if mat = "materialized_view" then .other materializedViewKind
       else .other ("model/" ++ mat ++ "/" ++ lang)
     else .other ("model/" ++ mat ++ "/" ++ lang)
   else .other rt

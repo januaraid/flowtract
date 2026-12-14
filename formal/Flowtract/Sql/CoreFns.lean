@@ -29,21 +29,81 @@ handling, argument errors, totality and determinism never have to be proved agai
 evaluation can be skipped (`Conn.Out`). So `FALSE AND <error>` may give FALSE or the error,
 and `NULL AND <error>` may give NULL or the error.
 
-**The freedom next to NULL was widened from a finite observation.** Before, only the
-deciding value (FALSE for AND, TRUE for OR) could keep the error of the other operand from
-surfacing, so `NULL AND <error>` had the error as its only permitted result. Real BigQuery
-was observed to succeed on `SELECT id FROM t WHERE keep AND ABS(x) = 1` (and on
-`keep AND x + y < 0`) where `keep` is NULL on the rows on which the other operand fails:
-the rows are dropped and the query succeeds. A model that permits only the failure there
-would say "cannot succeed" of a run that succeeds, and a statement about successful runs
-would hold of it vacuously. So `Conn.Out` now also permits NULL when one operand fails and
-the other is NULL. This is a superset of the earlier rule: nothing that was permitted is
-forbidden now. With the operands in the other order, in a select list and under NOT,
-BigQuery was observed to fail, which the rule permits as well (the error may surface). The
-same freedom for OR is the implementer's judgement — only AND was observed; an optimizer
-that does this for AND can plausibly do it for OR. BigQuery does not specify the
-evaluation order of the operands; the rule rests on a finite number of observations
-(`TrustBoundary`), is not a proof about BigQuery, and may still be too narrow elsewhere.
+## AND, OR and run-time errors: the policy (owner decision of the ninth directive, 1.5)
+
+**No evaluation order is assumed.** The model contains every outcome the engine may
+produce under its specification, and a property that is verified has to hold for every
+permitted outcome. So where the documentation leaves it open whether an operand is
+evaluated, both results are permitted: the error of the operand, and the result without
+it.
+
+**What the documentation guarantees, and what it does not** (read on 2026-12-14; the
+survey with the sources is `research/googlesql-analyzer/bigquery-e3/README.md`). It
+guarantees the three-valued truth table of AND, OR and NOT. About evaluation it says only
+that the order of the operands of AND and OR may change and that an evaluation may be
+skipped when it is unnecessary. It does not say in which order operands are evaluated,
+when an evaluation is "unnecessary" (for the value of the expression, or for whether a
+row of a WHERE is kept), or that an error of an operand that need not be evaluated is
+suppressed. There is no guarantee of left-to-right short-circuit evaluation and none that
+an evaluation is skipped. The guarantee "behaves as if evaluated left to right up to the
+chosen result" exists for the conditional expressions (CASE, IF, COALESCE, …) only, not
+for AND and OR.
+
+**The rule** (`Conn.Out`), for results `ra`, `rb` of the operands:
+
+1. an error of an operand may be the result (it may always surface);
+2. a deciding operand (FALSE for AND, TRUE for OR) may decide alone, whatever the other
+   operand does;
+3. next to a NULL operand the error of the other operand may be left out, the result
+   being NULL;
+4. two values are combined by the truth table, and nothing else is permitted.
+
+So `TRUE AND <error>` and `FALSE OR <error>` have the error as their only result: the
+value of the expression depends on the failing operand.
+
+**Where a WHERE and a select list differ.** In a WHERE only "is the result TRUE" matters,
+so an evaluation whose value cannot make the result TRUE is unnecessary for the rows that
+are kept: `NULL AND e` is never TRUE whatever `e` is. In a select list the value itself is
+needed, and `NULL AND e` is NULL or FALSE depending on `e`. The rule is one rule for both
+places (it does not depend on the context): it permits NULL next to an error everywhere,
+which is more than a select list was observed to do, and never less.
+
+**AND and OR were examined separately; what was observed** (finite, one development
+environment, small tables; never a proof — the cases and results are in
+`research/googlesql-analyzer/bigquery-e3`, 232 statements run twice, none outside this
+rule):
+
+* AND, rule 3: `WHERE keep AND ABS(x) = 1` with `keep` NULL on the row where the other
+  operand fails succeeded with the row dropped (first seen in E2, seen again with other
+  tables, another failing expression, CREATE TABLE AS and literals). In a select list the
+  same expression always failed. The order as written and the content of the table both
+  changed the result: no order can be assumed.
+* OR, rule 3: `NULL OR <error>` written directly always failed (in a WHERE the row is
+  kept if the other operand is TRUE, so its evaluation is necessary — the two connectives
+  are **not** symmetric there). But `WHERE NOT (p OR ABS(x) = 1)` with `p` NULL on the
+  failing row **succeeded**, the row dropped: `NOT (NULL OR e)` is never TRUE whatever `e`
+  is. Negation is eager in this model (an error of its operand is its error), so this
+  successful run is permitted only because `NULL OR <error>` may be NULL. The freedom of
+  rule 3 for OR is therefore no longer a judgement by symmetry: without it the model
+  would exclude a run that was observed (one case, in both runs).
+* Rules 1, 2 and 4: `TRUE AND <error>`, `FALSE OR <error>` and two failing operands
+  always failed; a deciding operand next to an error was seen both to decide and to fail.
+
+A model that permits only the failure where a run can succeed would say "cannot succeed"
+of a run that succeeds, and a statement about successful runs would hold of it vacuously:
+this is why a rule that is too narrow is a matter of soundness, and why the rule is wider
+than what was observed directly (for example NULL for `NULL OR <error>` outside a NOT),
+never narrower.
+
+**What remains trusted** (`TrustBoundary`). That BigQuery produces no outcome outside
+this rule is not proved and cannot be read from the documentation: the documentation does
+not bound what "unnecessary" means, so it does not exclude an engine that skips an
+evaluation by reasoning about a whole expression (for example dropping a row for
+`e AND NOT e`, which is never TRUE, without the error of `e`). Such a run was not
+observed (those statements failed) and the rule does not permit it; if an engine does it,
+the rule is too narrow there. The enumeration the comparison was made with is a
+hand-written copy of this rule, not the Lean definition.
+
 Operators have no `SAFE.` variant. `core_consistent` proves the consistency of every entry.
 -/
 
@@ -299,8 +359,11 @@ being NULL; or both values are combined.
 意味: `a AND b`／`a OR b` に許される結果。オペランドのエラーはそのまま表に出てよい。結果を単独で
 決める値（AND では FALSE、OR では TRUE）のオペランドがあれば、もう一方が何であっても、その値に
 なってよい。一方が NULL で他方がエラーのときは、エラーにならずに NULL になってもよい（実際の
-BigQuery で AND について観測した挙動に合わせて広げた自由。OR については実装者の判断）。どちらも
-値なら、3 値論理で組み合わせた値だけ。
+BigQuery で、AND については WHERE の `NULL AND <エラー>` が行を落として成功すること、OR については
+WHERE の `NOT (NULL OR <エラー>)` が行を落として成功することを観測した。どちらも、この自由が無ければ
+モデルが禁じてしまう実行である。有限回の観測であり、証明ではない）。どちらも値なら、3 値論理で
+組み合わせた値だけ。評価の順序は仮定しない: 仕様が許しうる結果をすべて含め、検証する性質は、許される
+どの結果についても成り立たなければならない。
 
 例: `keep AND ABS(x) = 1` で、`keep` が NULL、`ABS(x)` がエラーの行では、結果は NULL でもエラーでも
 よい（WHERE では、NULL ならその行を落として成功する）。`FALSE AND <エラー>` は FALSE でもエラーでも

@@ -47,9 +47,16 @@ Run directly, without an obligation:
   `Adapter.readAnswer`, the pinned analyzer build and its settings (`Analyzer.pinned`,
   `Analyzer.pinnedRuntime`, `Analyzer.settings`), the requests (`Analyzer.analyzeRequest`,
   `Analyzer.extractRequest`, `Proto.encode`), the decoding and reading of the answers
-  (`Proto.decode`, `Resolved.read`), the conversion (`Resolved.convert`,
+  (`Proto.decode`, about which `Proto.decode_faithful` is proved, and `Resolved.read`,
+  the invertible rules of `Resolved.Rule`, about which `Resolved.read_written` and
+  `Resolved.read_determines` are proved), the conversion (`Resolved.convert`,
   `Resolved.derivedColumns`), the dependency check (`Adapter.toGraph`,
-  `Dependency.checkClosure`), the typing of the closure (`Pipeline.typeDag`), the codec of
+  `Dependency.checkClosure`), the phases of the step (`Translate.static`,
+  `Translate.prepare`, `Translate.roundBStep`, `Translate.finish`, `Translate.deliver`),
+  the model of the closure with tables and logical views (`Translate.Translation.model`,
+  `Pipeline.ClosureNode`), its typing and the decisions about what is supported
+  (`Pipeline.typeClosure`, `Pipeline.targetSupported`, `Pipeline.exactOut`,
+  `Pipeline.inexactView?`), the codec of
   the declared schemas (`Schema.ofJson`) and the two forms of the answer
   (`Translate.Translation.toJson`, `Translate.Translation.render`,
   `Translate.StepOutput.final?`); the reading of declared schemas as literals
@@ -62,7 +69,9 @@ Run directly, without an obligation:
   boundary (`TrustBoundary`);
 * the verification of a pipeline (the operations `verify`, `check` and `instruct`, executable
   of the verifier) — `Verify.outcome` with everything it uses: the model of the run
-  (`Verify.modelOf`, from the answer of `Translate.step` computed in the same run), the
+  (`Verify.modelOf`, from the answer of `Translate.step` computed in the same run; the
+  judgement repeats the checks of `Translate.deliver` on it, `Verify.deliverable`, so
+  that nothing is decided for a translation the step would not deliver), the
   identification of the requirement system (`Spec.System.identity`), the structural
   problems (`Spec.System.problems`, `Spec.evidenceProblems`, `Verify.draftProblems`), the
   expected theorems of an evidence item (`Verify.expected`), the judgement of the facts

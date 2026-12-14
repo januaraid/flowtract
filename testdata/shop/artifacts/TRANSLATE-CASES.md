@@ -94,7 +94,9 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | --- | --- | --- | --- |
 | `dataform/columns-reordered.json` | mart.valid_orders outputs an expression and columns in another order. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/safe-call.json` | mart.valid_orders calls a function in its SAFE form. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
-| `dataform/two-nodes.json` | staging.stg_orders and mart.daily_revenue are queries inside the fragment: a closure of two nodes. | `flowtract-fixture.mart.daily_revenue` | delivered (0) |
+| `dataform/two-nodes.json` | The table mart.daily_revenue reads the logical view staging.stg_orders, whose query cannot fail: a closure of two nodes. | `flowtract-fixture.mart.daily_revenue` | delivered (0) |
+| `dataform/view-target.json` | The target is the logical view staging.stg_orders, whose query cannot fail; its closure holds no table. | `flowtract-fixture.staging.stg_orders` | delivered (0) |
+| `dataform/view-may-fail.json` | The logical view staging.stg_orders computes amount_cents + 1 and ABS(amount_cents), which can fail: a view whose query may fail is refused. | `flowtract-fixture.mart.daily_revenue` | unsupported (4) |
 | `dataform/syntax-error.json` | The SQL of mart.valid_orders ends after WHERE. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/unknown-column.json` | mart.valid_orders selects a column the declared schema does not have. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/timestamp-read.json` | mart.valid_orders reads the TIMESTAMP column ordered_at in its filter. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |

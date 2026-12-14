@@ -280,15 +280,39 @@ def isJit (t : Json) : Bool :=
     ((t.get? "actionDescriptor").bind (·.getStr? "compilationMode")) ==
       some "ACTION_COMPILATION_MODE_JIT"
 
-/-- The kind of a table: a supported kind only if `type` and `enumType` both name it and
-the table is not compiled at run time; any other type is carried as written.
+/-- 意味: マテリアライズドビューの種別の名前。利用者に見せる拒否の理由に、そのまま出る。 -/
+def materializedViewKind : String := "materialized view"
+
+/-- Whether a table is declared as a materialized view (`materialized: true`).
+
+意味: テーブルが、マテリアライズドビューとして宣言されていること（`materialized` が true）。 -/
+def isMaterializedView (t : Json) : Bool :=
+  match t.get? "materialized" with
+  | some (.bool true) => true
+  | _ => false
+
+/-- The kind of a table: a supported kind only if `type` and `enumType` both name it, the
+table is not compiled at run time and it is not a materialized view; any other type is
+carried as written.
+
+A **materialized view** is carried as the kind `materialized view` and is therefore
+outside the supported range, with that name as the reason a user sees. It is neither a
+table nor a logical view: it is a third way of execution (its content is refreshed and
+recomputed by the engine, and how fresh it is affects what a requirement can say). Its
+support is planned after phase E7 (owner decision of the ninth directive); until then it
+is refused and never read as a view.
 
 意味: テーブルの種別。実行時にコンパイルされるテーブル（`isJit`）は、`type` が何であっても
-「その他」（名前は `jitKind`）。それ以外は、`type` と `enumType` の両方が同じ対応している種別を
-指すときだけ、その種別。それ以外は、当てはめずに「その他」（`type` に書かれた名前。無ければ
-`enumType`、どちらも無ければ `unknown`）。 -/
+「その他」（名前は `jitKind`）。マテリアライズドビュー（`materialized` が true）は「その他」（名前は
+`materialized view`）で、対応範囲の外であり、利用者にはその名前が理由として示される。通常の
+テーブルとも論理ビューとも違う実行方式（内容の更新・再計算とデータの鮮度が要件の成立に関わる）で
+あり、対応は E7 より後に計画している（所有者の決定）。それまでは理由つきで断り、ビューとして読む
+ことはしない。それ以外は、`type` と `enumType` の両方が同じ対応している種別を指すときだけ、その種別。
+それ以外は、当てはめずに「その他」（`type` に書かれた名前。無ければ `enumType`、どちらも無ければ
+`unknown`）。 -/
 def kindOf (t : Json) : NodeKind :=
   if isJit t then .other jitKind else
+  if isMaterializedView t then .other materializedViewKind else
   match t.getStr? "type", t.getStr? "enumType" with
   | some ty, some en =>
     match typePairs.find? (fun p => p.1 == ty && p.2.1 == en) with

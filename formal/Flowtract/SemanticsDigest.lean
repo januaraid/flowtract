@@ -28,19 +28,35 @@ for users; it is not what identifies the semantics.
   with the goal an evidence item declares, so a change of the generation or of an
   acceptance decision cannot make old evidence count as a proof of the present goal.
 * **The conversion from SQL to the formal model** is in the scope as far as it is a Lean
-  definition: the roots `Translate.step` (the whole translation step: what is asked of the
-  analyzer, the pinned analyzer build, its settings and the limits of its runtime — the
-  digests of the module and of the descriptor set are constants of `Analyzer.pinned` and
-  so part of the content —, the decoding and the allow-list reading of its answers, the
-  conversion `Resolved.convert`, the derivation of output schemas, the judgement) and
-  `Translate.Translation.render` (the Lean source handed on). A change of any of these
-  changes the digest. **Outside the scope, and a trust boundary:** the analyzer module
-  itself (identified by its pinned digest only), the shell that runs it, and the
-  connection of a translation to `Goal.denote`, which still takes the elaboration as an
-  argument (`Elab.resolve`). No digest value has been computed from the real environment;
-  none may be presented as computed.
+  definition: the roots `Translate.step` (the whole translation step, a composition of
+  the phases `static`, `prepare`, `roundBStep`, `finish` and `deliver`, all reachable from
+  it: what is asked of the analyzer, the pinned analyzer build, its settings and the
+  limits of its runtime — the digests of the module and of the descriptor set are
+  constants of `Analyzer.pinned` and so part of the content —, the decoding
+  (`Proto.decode`) and the reading by rules (`Resolved.read`) of its answers, the
+  conversion `Resolved.convert`, the derivation of output schemas, the distinction of
+  tables and logical views, the checks before a translation is delivered, the judgement)
+  and `Translate.Translation.render` (the Lean source `translate` hands on). A change of
+  any of these changes the digest. **Outside the scope, and a trust boundary:** the
+  analyzer module itself (identified by its pinned digest only) and the shell that runs
+  it.
+* **The connection of a translation to the goals** is a definition and theorems: the
+  model of a goal is `Verify.modelOf` of the translation `Translate.step` delivered in
+  the run (its nodes are `Translate.Translation.model`), and
+  `Translate.step_translated`, `Translate.step_sound` and `Verify.postGoal_run` say what
+  that means for the resolved statements. Theorems are not part of the scope (a proof
+  does not change what a goal means); the definitions they are about are.
+  `Goal.denote`, a root as well, still takes its elaboration as an argument
+  (`Elab.resolve`) and reads every node as a table; for a model with logical views the
+  meaning of a goal is the concrete one (next item).
+* **Computing the value.** This file defines the computation. Running it on the compiled
+  environment of a project and on the environment of the tool is the work of the
+  verifier program (reading the environment and SHA-256 are its trust boundary); no
+  digest value may be presented as computed where that program did not compute it.
 * **The concrete proof goals** are in the scope: the roots `Verify.modelSem` (the meaning
-  of the model of a run), `Verify.inputsConform` (the schema premise of the declared input
+  of the model of a run: `Pipeline.closureSem`, the closure of tables and logical views,
+  with `Sql.srcSem` under the core registry — all reachable from it),
+  `Verify.inputsConform` (the schema premise of the declared input
   tables), `Verify.postGoal`, `Verify.successGoal` and `Verify.satGoal` (the propositions a
   proof is checked against). The type of every theorem a verification accepts is one of
   these applied to the model of the run, so a change of any of them, or of anything they
@@ -108,13 +124,19 @@ file is compiled, so a renamed or deleted root breaks the build.
 照合するので、これらが変わっても、古い証拠が現在の目標の証明として数えられることは無い。
 
 SQL から形式モデルへの変換は、Lean の定義である範囲で対象に入る: 変換の 1 段 `Translate.step`
-（解析器への要求、固定した解析器のビルドとその設定・ランタイムの上限、答えの復号と許可リストによる
-読み取り、変換 `Resolved.convert`、出力の列の導出、判定）と、次に渡す Lean のソースの書き出し
-`Translate.Translation.render`。これらが変われば、ダイジェストは変わる。対象の外にあり、信頼境界で
-あるもの: 解析器のモジュールそのもの（固定したダイジェストで識別するだけ）、それを動かすシェル、
-変換の結果と `Goal.denote` のつながり（`Goal.denote` は変換の結果を引数として受け取る）。
+（解析器への要求、固定した解析器のビルドとその設定・ランタイムの上限、答えの復号と規則による
+読み取り、変換 `Resolved.convert`、出力の列の導出、テーブルと論理ビューの区別、変換を渡す前の検査、
+判定。`step` を構成する各段の関数は、すべて `step` から届く）と、`translate` が渡す Lean のソースの
+書き出し `Translate.Translation.render`。これらが変われば、ダイジェストは変わる。対象の外にあり、
+信頼境界であるもの: 解析器のモジュールそのもの（固定したダイジェストで識別するだけ）と、それを
+動かすシェル。変換の結果と証明目標のつながりは、定義（目標のモデルは、その実行で `step` が渡した
+変換の `Verify.modelOf`）と定理（`Translate.step_sound`、`Verify.postGoal_run`）である。定理は対象に
+入らない（証明は目標の意味を変えない）が、定理が述べている定義は入る。`Goal.denote` は、翻訳を引数と
+して受け取り、どのノードもテーブルとして読む。論理ビューのあるモデルでは、目標の意味は次の具体的な
+目標そのものである。
 
-具体的な証明目標も対象に入る: モデルの意味 `Verify.modelSem`、外部入力テーブルのスキーマの前提
+具体的な証明目標も対象に入る: モデルの意味 `Verify.modelSem`（テーブルと論理ビューの閉包の意味
+`Pipeline.closureSem` と、SQL の評価 `Sql.srcSem` に届く）、外部入力テーブルのスキーマの前提
 `Verify.inputsConform`、証明が検査される命題 `Verify.postGoal`・`Verify.successGoal`・
 `Verify.satGoal`。検証が受理する定理の型は、これらを今回のモデルに適用したものなので、これらや、
 これらが参照する定義が変われば、ダイジェストは変わる。

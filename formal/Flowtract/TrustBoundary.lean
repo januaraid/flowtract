@@ -132,16 +132,23 @@ External obligations (not established by Lean):
   that is a finite comparison, not a proof, and it did not cover multi-statement scripts
   or the atomicity of `CREATE OR REPLACE TABLE … AS`. Every other update method is UNSUPPORTED
   (`Pipeline.UpdateMethod.other`), and so are partial writes.
-* Evaluation order of AND / OR: BigQuery does not specify in which order the operands of
-  a connective are evaluated or when one is skipped. The rule of the model (`Sql.Conn.Out`)
-  permits a superset chosen from a finite number of observations: the error of an
-  operand, the deciding value alone, and — widened after real BigQuery was observed to
-  succeed on `WHERE keep AND ABS(x) = 1` with `keep` NULL on the failing rows — NULL when
-  one operand is NULL and the other fails. Only AND was observed; the same rule for OR is
-  the implementer's judgement. That BigQuery never yields a result outside this rule
-  (for example a non-deciding value next to an error in a deeper nesting, or a rewriting
-  of a filter across conjuncts that no evaluation of the expression explains) is not
-  established; a statement about successful runs is only as strong as this rule is wide.
+* Evaluation order of AND / OR: no evaluation order is assumed (owner decision of the
+  ninth directive). The documentation of BigQuery guarantees the three-valued truth
+  table and says only that the order of the operands may change and that an evaluation
+  may be skipped when it is unnecessary; it does not bound what "unnecessary" means. The
+  rule of the model (`Sql.Conn.Out`; its policy and the observations are in the module
+  text of `Flowtract.Sql.CoreFns`) permits the error of an operand, the deciding value
+  alone, and NULL when one operand is NULL and the other fails. The last was observed on
+  real BigQuery for AND (`WHERE keep AND ABS(x) = 1` with `keep` NULL on the failing
+  rows succeeded) and, under a negation, for OR (`WHERE NOT (p OR ABS(x) = 1)` with `p`
+  NULL succeeded): without it the model would exclude runs that happen. These are a
+  finite number of observations of one development environment, not a proof. That
+  BigQuery never yields a result outside this rule is not established and cannot be read
+  from the documentation: an engine that skips an evaluation by reasoning about a whole
+  expression (a row dropped for `e AND NOT e` without the error of `e`), a non-deciding
+  value next to an error, or a rewriting that no evaluation of the expression explains
+  would be outside it. A statement about successful runs is only as strong as this rule
+  is wide.
 * Column order of an incremental query: the formal model matches the columns of the result
   of the incremental query to the columns of the table **by position** (`Pipeline.Updated`
   appends the rows as they are; the merge keys are positions), while the `INSERT` and
@@ -545,23 +552,32 @@ formal model. What it rests on and does not establish:
 * **The descriptor set.** The answers are decoded with the descriptor set produced by the
   same build (identified by its pinned SHA-256). That it describes the messages the
   module writes is a property of the build.
-* **The decoder and the reader.** `Proto.decode` (the wire format, driven by the
-  descriptor set) and `Resolved.read` (the allow-list over node kinds and fields) are
-  definitions of the specification that are exercised on answers of the pinned build and
-  on altered inputs; they are **tested, not proved**. What is proved about them is local
-  (`Resolved.builtins_registered`: the table of built-in functions names only functions
-  of the registry, each once). **The signature numbers of the built-in functions are
-  trusted.** The table `Resolved.builtin?` (`Flowtract/Resolved/Builtins.lean`) maps the
-  pair of a function name and the signature number of the analyzer (`context_id`; for
-  example the numbers of `$less` and `$equal` for INT64 and for BOOL arguments) to a
-  function of the registry. That a number means that function with those argument types
-  in the pinned analyzer build is taken from the source of that build and is checked only
-  through the argument and result types the same answer states (which `read` compares
-  with the registry entry) and through the finite comparisons with real runs; it is not
-  proved, and with another build the numbers are reviewed again. A field of an answer that no rule names ends the
-  translation as outside the supported range; that every field which can change the
-  meaning of a statement is among the fields the descriptor set declares is a property
-  of GoogleSQL.
+* **The decoder and the reader.** Proved about the definitions the product runs:
+  `Proto.decode_faithful` (the bytes `Proto.decode` accepts are an encoding of the
+  decoded message, and two inputs decoded to the same message carry the same content up
+  to the order of fields); `Resolved.read_written`, `Resolved.read_refuses_unwritten`
+  and `Resolved.read_determines` (an accepted answer is exactly what the rules write
+  back from what they read; a message no content writes is refused; two answers read as
+  the same statement differ only in the ignorable information of `Resolved.Ignorable`).
+  **Trusted**: that the specification of the encoding (`Proto.Encodes`) is the
+  protocol-buffer encoding (examples only; there is no round-trip theorem
+  decode ∘ encode); that the descriptor set describes the messages the module writes;
+  that the table of defaults of the reader equals the defaults of the descriptors
+  (compared by hand); and the reason given for each of the eight kinds of ignorable
+  information (table in the module text of `Flowtract.Resolved.Read`) — that such
+  information does not change the meaning of a statement is part of the judgement that
+  `Resolved.sem` is the meaning of GoogleSQL. **The signature numbers of the built-in
+  functions are trusted.** The table `Resolved.builtin?` maps the pair of a function
+  name and the signature number of the analyzer (`context_id`) to a function of the
+  registry; proved is that the table names only functions of the registry, each pair
+  once and each function once (`Resolved.builtins_registered`,
+  `Resolved.Examples.builtins_injective`, `Resolved.builtinName_of_builtin`). That a
+  number means that function with those argument types in the pinned analyzer build is
+  taken from the source of that build and is checked only through the argument and
+  result types the same answer states (which the reader compares with the registry
+  entry) and through the finite comparisons with real runs; with another build the
+  numbers are reviewed again. That every field which can change the meaning of a
+  statement is among the fields the descriptor set declares is a property of GoogleSQL.
 * **The meaning of the resolved statement.** `Resolved.convert_preserves` relates
   `Resolved.QueryStmt.sem` with the meaning of the converted query. That
   `Resolved.QueryStmt.sem` is the meaning GoogleSQL and BigQuery give to the resolved
@@ -601,20 +617,60 @@ formal model. What it rests on and does not establish:
   statements; the semantics of DML statements and their equivalence with the update of
   the model (`Sql.Dml`, `Sql.DmlEquiv`) say nothing about which statements a framework
   sends, and no incremental node is translated in this version.
-* **The whole closure.** For a closure of tables and views,
-  `Translate.translate_dag_sound` states that running the resolved statements in
-  dependency order means the same as the pipeline model of the converted queries, under
-  premises (distinct table names, every node converted against the declared sources and
-  the derived tables of the nodes before it, the model typed as a whole, a consistent
-  registry). **That an answer of `Translate.step` satisfies these premises is not a
-  theorem**: `step` computes the same conversions and the same typing, and nothing proves
-  that what it delivers is what the theorem speaks of. That the frameworks and BigQuery
-  run the statements of a closure in this way, each result replacing the table of its
-  node as a whole, is assumed. Incremental nodes are not covered.
-* **Views.** A view is modelled as a table that is replaced by the result of its query
-  when the node is run (`CREATE OR REPLACE TABLE … AS` in the statement model). That a
-  view is evaluated again at every read, and the statement `CREATE OR REPLACE VIEW`, are
-  not in the model.
+* **The whole closure.** Proved: a translation that `Translate.step` delivers satisfies
+  the premises of the closure theorem, and each of its statements is the reading of the
+  decoded answer the call was handed for the node (`Translate.step_translated`); on
+  every database that conforms to the declared schemas, running the resolved statements
+  in dependency order permits exactly the outcomes of the delivered model
+  (`Translate.step_sound`). Both are statements about **one call** of `step`. Trusted:
+  that the shell hands the same answers to every call of one run and that an answer is
+  the analyzer's answer to its request (matched by identifier only); that the requests
+  of the second round are the same from call to call is described, not proved
+  (`Translate.static_responses` proves it for the first round). That the frameworks and
+  BigQuery run the statements of a closure in this way is assumed. Incremental nodes are
+  not covered.
+* **Tables and logical views.** The model keeps them apart (`Pipeline.closureSem`): the
+  node of a table stores the result of its query when it is run; the node of a logical
+  view stores its query, evaluates nothing when it is run, and a reader evaluates the
+  query of the view at the moment it reads. Translated are only views whose query cannot
+  fail (`Pipeline.exactOut`); a view whose query may fail is refused, because real
+  BigQuery was observed to let a reader succeed although the query of the view fails on
+  a row the reader does not need (research/googlesql-analyzer/bigquery-e3), and the
+  model has no semantics for that yet. A view target is translated only when its closure
+  holds no table. Assumed, observed in a finite number of cases and not proved: that
+  BigQuery evaluates a reader of a non-failing view like the query of the view followed
+  by the reader, at the state of the inputs at that moment; that the framework creates
+  the view with exactly the compiled query; that nothing reads a view between the nodes
+  in a way that changes a table. **Materialized views** are a third way of execution
+  and are refused by the reading (kind `materialized view`); their support is planned
+  after phase E7 (owner decision).
+* **Validity of the compiled SQL in the real environment.** The analyzer module accepts
+  statements BigQuery rejects and the reverse (its feature settings are broader, and a
+  real environment has tables, permissions and options the declarations do not show).
+  That the compiled SQL of the closure is valid where the pipeline runs is an outside
+  premise, stated in every answer of a translation and in every verification report
+  (`Translate.sqlValidityStatement`). Errors that depend on the data are not part of it:
+  they are in the model.
+* **The verification run (E3).** `Verify.verified_run` connects exit code 0 with a
+  statement about the resolved statements of the run, under two premises: the
+  translation handed to the verification is the one `Translate.step` delivered, and the
+  fact table is true (`Verify.Entry.ProofHolds`: for every proof recorded as accepted
+  and clean, the Lean kernel accepted a theorem whose type is the goal built from the
+  model of this run). **The fact table is trusted**: it is produced by the verifier
+  program through Lean's programming interface — loading the compiled modules of the
+  project, reading the requirement system and the evidence as literals, building the
+  goal term, comparing types up to definitional equality, replaying the theorem and
+  what it depends on, collecting axioms. Also trusted: that the shapes the verifier
+  reads from the named statements and assumptions (`Verify.libOf`: target, columns,
+  declared tables) are those of the constants; the hash function of the semantics
+  digest and that the value built into the tool is the digest of the definitions
+  compiled into it; that a file beginning with the marker of generated files is a
+  generated file (it is replaced without `--overwrite`); and the premise of the
+  standard update statements behind the model of a node. For a closure with a view
+  there is no theorem that connects the goal with the abstract `Goal.denote` (which
+  reads every node as a table): the meaning of the goal is stated by `Verify.postGoal`
+  and `Verify.successGoal` directly, and `Verify.goal_post_iff` /
+  `Verify.goal_success_iff` hold for closures without views.
 * **The hand-over.** The text of the input document of `flowtract-translate` is scanned
   for objects with a repeated key before it is parsed, and its objects are checked for
   members the protocol does not name; this is transport code of the executable, not a

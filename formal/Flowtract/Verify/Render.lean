@@ -175,12 +175,14 @@ the statements of the translation (`Translate.trustStatements`).
 意味: 検証が拠って立ち、検証自身では確かめられないこと（信頼境界）。変換の信頼境界の文に続けて、
 どの報告にも書く。 -/
 def trustStatements : List String :=
-  [ "A proposition is reported as proved when the Lean kernel accepted a theorem of the project whose type is the goal generated in this run from the model of the given compiled artifacts, and the theorem depends on no axiom other than propext, Classical.choice and Quot.sound. The kernel, the Lean toolchain and the loading of the compiled modules of the project are trusted.",
+  [ "A proposition is reported as proved when the Lean kernel accepted a theorem of the project whose type is the goal generated in this run from the model of the given compiled artifacts, and the theorem depends on no axiom other than propext, Classical.choice and Quot.sound. The goal is built by the verifier from the translation of this run, never read from a generated file: a proof made for another model, another statement or other assumptions has another type and is not accepted. Trusted: the Lean kernel and toolchain, the loading of the compiled modules of the project, and the verifier's use of them (reading the requirement system and the evidence as literals, building the goal term, the comparison of types, the second check of the theorem and of what it depends on, the collection of axioms).",
+    "What a proved goal says about the SQL of this run is a theorem (Flowtract.Verify.postGoal_run, Flowtract.Verify.successGoal_run, Flowtract.Verify.verified_run): on every database that conforms to the declared schemas, has the declared input tables and satisfies the assumptions, every successful run of the resolved statements read from the analyzer's answers of this run gives a target that satisfies the statement. Its only premise about the translation is that the translation step delivered it; what the translation itself rests on is stated above.",
     "Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it.",
     "The stated assumptions and the declared schemas of the external input tables are premises of the proofs. That they hold in a real environment is confirmed outside Flowtract (outsidePremises, assumptions.needingOutsideConfirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it.",
-    "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, and that nothing outside the dependency closure writes the tables is not established.",
-    "The semantics digest identifies the formal semantics the goals are stated in. That the value built into the tool is the digest of the definitions compiled into the tool, and the hash function, are trusted.",
-    "The identification of the specification, of statements, assumptions and proofs is computed from the compiled project by the verifier; it identifies what was checked and manages no versions." ]
+    "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, and that nothing outside the dependency closure writes the tables is not established.",
+    "The semantics digest identifies the formal semantics the goals are stated in. That the value built into the tool is the digest of the definitions compiled into the tool, the reading of the Lean environment it is computed from, and the hash function, are trusted.",
+    "The identification of the specification, of statements, assumptions and proofs is computed from the compiled project by the verifier; it identifies what was checked and manages no versions. The report is computed from the target, the columns and the declared tables of the named statements and assumptions; their propositional content is read by the Lean kernel only.",
+    "A file in the output directory is replaced without --overwrite only when its first line is the marker of generated files; a file of your own that begins with that line is treated as generated." ]
 
 /-! ## The report as a document -/
 
@@ -256,7 +258,7 @@ def premiseJson : OutsidePremise → Json
       ("text", .str "Nothing outside the dependency closure (other actions, hooks, other projects, manual changes) writes these tables between the statements of the run.")]
   | .standardUpdate =>
     .obj [("kind", .str "standardUpdate"),
-      ("text", .str "The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query.")]
+      ("text", .str "The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query, and a logical view is created with the query of its node.")]
   | .existingSchema e =>
     .obj [("kind", .str "existingSchema"), ("table", .str e.table),
       ("text", .str "The existing table has the expected schema.")]
@@ -273,6 +275,7 @@ premises of the reading.
 どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
 def outsidePremisesJson (i : Input) (r : Report) : Json :=
   .arr (r.outsidePremises.map premiseJson ++ i.model.inputs.map (premiseJson ∘ .inputSchema) ++
+    [.obj [("kind", .str "sqlValidity"), ("text", .str Translate.sqlValidityStatement)]] ++
     i.translation.readingPremises.map fun p => .obj [("kind", .str "statement"), ("text", .str p)])
 
 def identityJson (i : Input) : Json :=
@@ -436,7 +439,8 @@ def reportText (i : Input) (o : Cli.Outcome) : String :=
       ["", "Outside premises (not confirmed by Flowtract; no real environment was read):"] ++
       bullet (i.model.inputs.map Translate.inputSchemaStatement ++ t.readingPremises ++
         ["Nothing outside the dependency closure writes the tables of the closure during the run.",
-         "The framework replaces the table of each node as a whole by the result of its query."]) ++
+         "The framework replaces the table of each node as a whole by the result of its query, and creates a logical view with the query of its node.",
+         Translate.sqlValidityStatement]) ++
       [""]
     | _ => ["No proposition was judged.", ""]
   lines (head ++ body ++ ["What this verification rests on and cannot establish:"] ++
