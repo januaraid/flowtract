@@ -62,6 +62,7 @@ import Flowtract.Verify
 import Flowtract.Verify.Bridge
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Run
+import Flowtract.Verify.Render
 import Flowtract.Table
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
