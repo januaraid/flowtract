@@ -281,9 +281,13 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   directories inside the project; a link or junction is refused and nothing is
   removed) so that the project's own compiled modules are the compilation of its
   sources of that run. The build has two phases, the specification first and the
-  proofs second, with an empty artifact cache; the SHA-256 of every compiled file read
-  as the specification is recorded after the first phase and compared again later, so
-  that a proof file cannot leave the compiled requirement replaced. Sources,
+  proofs second, with an empty artifact cache. After the first phase the verifier
+  computes an identification (SHA-256) of the declarations it loaded as the
+  specification; the verifier that judges loads the compiled modules into memory of
+  its own, computes the identification again and ends the run with exit code 3 unless
+  the two are equal, so that a compiled specification changed after the first phase —
+  left changed or put back — is not what is judged (what this does not close is under
+  [Verifying](#verifying-a-final-table)). Sources,
   `flowtract.toml` and `.lake/packages` are not touched. The compiled modules of
   Flowtract's formal package and of the Lean distribution are taken as found; a
   project that uses any other Lean package is refused. `verify` and `instruct` write
@@ -417,7 +421,8 @@ Available now:
   left, unsupported SQL, no proposition, an unstated assumption, an edited generated
   file, a statement defined in a proof module, replaced compiled files, a build
   directory or a requirement module outside the project's own build, a prepared
-  artifact cache, a proof file that replaces compiled files while it is built) end
+  artifact cache, a proof file that replaces compiled files while it is built or
+  starts a program that keeps swapping one) end
   with a code other than 0 in `scripts/check_verify.py`. All of this was run on one
   Windows development machine only; it has not yet been run on GitHub runners. <!-- E3-CI -->
 
@@ -514,8 +519,19 @@ one `#eval` line in the proof file. The cache and the proof file were answered b
 changes (an empty cache per run; a build in two phases with a record of the compiled
 specification). The formal package is answered only in part: a compiled module of it
 that was altered before the run is not detected unless declarations covered by the
-semantics digest differ. This, and the fact that building a project runs its code
-without a sandbox, are stated trust boundaries and open items for the owner. A further
+semantics digest differ. A second confirmation review found the cache closed and a
+proof file that leaves compiled files replaced detected, and reported that a program
+started by a proof file, which keeps swapping a compiled module and putting it back,
+obtained a wrong exit code 0. The implementer found that the runs given as evidence
+had used a copy of the formal package still altered from the reviewer's previous
+experiment, and with clean inputs could not reproduce a wrong exit code 0; the
+argument was nevertheless valid in principle (a comparison of file bytes at certain
+moments cannot exclude it), and the judgement is now bound to the content the verifier
+itself loaded after the first phase. Not closed, stated trust boundaries and open
+items for the owner: a formal package altered before the run; a program already
+running when the run begins; code of the lakefile or of the specification modules;
+changes of Flowtract's executables, of the Lean toolchain or of the memory of a
+running program — building a project runs its code without a sandbox. A further
 confirmation review was running when this text was written; the record is
 `docs/formal-review.md`. Whether a review is passed is
 the owner's judgement, and no review is called passed. Of the 244
@@ -937,20 +953,33 @@ What the verification rests on and does not prove (also stated in every report):
 - `lake` and the Lean compiler; the Lean distribution (its version and revision are
   compared, its content is not); and the compiled modules of Flowtract's formal
   package, which are taken as found: what the semantics digest covers is compared with
-  the tool, what a proof refers to is checked again by the kernel, and a change during
-  the run is detected, but **a module of the formal package that was altered before
+  the tool, what a proof refers to is checked again by the kernel, and a change, during
+  the run, of the declarations the specification and the goals refer to ends the run,
+  but **a module of the formal package that was altered before
   the run is not detected unless a declaration covered by the digest differs — and
   such a module can change what the project's own sources mean when they are
   compiled**. Keep the directory of the formal package in a trusted state;
 - **building a Lean project runs its code with your rights, also the code of a proof
-  file, and there is no sandbox.** The build in two phases and the comparison of bytes
-  close one thing: that building the proofs replaces the compiled specification and
-  leaves it replaced. Not excluded: a program started during the build that changes a
-  file and puts the recorded bytes back between two comparisons; code of the lakefile
-  or of the specification modules, which runs before the record is made; code that
-  changes Flowtract's executables, the toolchain or a running process. The comparison
-  of bytes is program code, not a theorem. Verify proofs you do not trust in an
-  isolated environment (a CI runner or a container);
+  file, and there is no sandbox.** The build in two phases and the identification the
+  verifier computes bind the judgement to what the first phase gave: after the first
+  phase, before any proof file of the run is compiled, the verifier identifies the
+  declarations of the specification it loaded (SHA-256); the verifier that judges
+  loads the modules into memory of its own, not shared with the files, and ends the
+  run with exit code 3 unless it computes the same identification. This does not show
+  that the first phase gave the compilation of the sources. Not excluded, and each
+  able to make a run report a verification the sources do not support: a program that
+  is already running when the run begins (left by an earlier run — also by a proof
+  file of an earlier run —, by an earlier build or by anything else) and changes
+  compiled files while the first phase is built or identified; code of the lakefile
+  or of the specification modules, which runs in the first phase; code that changes
+  Flowtract's executables (the verifier is started again after the proofs are built),
+  the Lean toolchain with its compiled modules, `lake`, or the memory of a running
+  program. The identification, the loading into own memory and the comparison are
+  program code, not a theorem; they were run on one Windows machine only, and on
+  Linux and macOS a program started by the build may outlive it (on Windows the
+  programs the run started end with it). Verify proofs you do not trust in an
+  isolated environment (a CI runner or a container), and start each run from a state
+  in which no program of an earlier run is left;
 - everything `translate` rests on (the analyzer, the formal semantics, the framework's
   standard statements; see above).
 

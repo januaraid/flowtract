@@ -707,21 +707,44 @@ formal model. What it rests on and does not establish:
   `.lake/build` of the project and has `lake` build it again in two phases — the modules
   of the specification first, the modules of the proofs second —, with a new and empty
   directory as the artifact cache of every `lake` process of the run. After the first
-  phase the SHA-256 of every compiled file that is read as the specification is recorded
-  (the modules of the project built in that phase and the modules of the formal package
-  they and the semantics digest need); the bytes are compared again after the proofs are
-  built and after the verifier has answered, and the verifier refuses a requirement
-  system, a statement or an assumption that is not defined in a module of the first
-  phase, and a module of the project that is read from anywhere but that build
-  directory. This closes one thing: that the build of the proofs replaces compiled files
-  of the specification and leaves them replaced. Trusted, and not established:
+  phase, before any module of the proofs is compiled, the verifier loads the compiled
+  specification and computes an identification (SHA-256) of the declarations it has
+  loaded: the roots of the semantics digest, the constant of the requirement systems,
+  every statement and assumption the systems name, and every declaration of the project
+  and of the formal package these refer to (name, kind, type, body of a definition,
+  constructors; a declaration of the Lean distribution with its name, kind and type;
+  proofs of theorems and opaque values are not covered). After the proofs are built, the
+  verifier that judges loads the modules a second time, into memory of its own process,
+  computes the identification from that loading and ends the run unless it is the one of
+  the first phase; it also ends the run if a constant of the goal terms lies outside the
+  identification. The verifier refuses a requirement system, a statement or an
+  assumption that is not defined in a module of the first phase, and a module of the
+  project that is read from anywhere but that build directory. In addition the shell
+  records the SHA-256 of every compiled file read as the specification after the first
+  phase and compares the bytes after the proofs are built and after the verifier has
+  answered; this is an early look at a file left changed, and the binding does not rest
+  on it. The identification binds the judgement to what the first phase gave; it does
+  not show that the first phase gave the compilation of the sources. Trusted, and not
+  established:
   - **Building runs code of the project with the rights of the caller** — its lakefile,
     and macros, elaborators and commands such as `#eval` in its source files, also in a
-    proof file. There is no sandbox. Not excluded: a program started during the build
-    that changes a compiled file and puts the recorded bytes back between two
-    comparisons; code of the lakefile or of the specification modules, which runs before
-    the record is made; code that changes the executables of Flowtract, the Lean
-    toolchain, `lake` or a running process.
+    proof file. There is no sandbox. Not excluded, and each able to make a run report a
+    verification that the sources do not support: a program that is already running when
+    the run begins (left by an earlier run, a proof file of an earlier run included, by
+    an earlier build or by anything else) and changes compiled files while the first
+    phase is built or identified; code of the lakefile or of the specification modules,
+    which runs in the first phase; code that replaces the verifier executable (it is
+    started again after the second phase), `lake`, the Lean toolchain with its compiled
+    modules, or writes the memory of a running program of the run.
+  - The identification, the second loading and the comparison are program code of the
+    verifier and are proved nowhere: `Verifier.Kernel.loadOwn` relies on the Lean
+    runtime reading the second loading of a module into memory of the process and not
+    mapping it from the file (it asks the runtime whether a part is memory-mapped and
+    goes no further if one is); `Verifier.Facts.identity` computes the identification
+    and `Verifier.Facts.uncovered` looks for a constant of the goal terms outside it;
+    `Verifier.Main.identityRoots` says where the identification starts. They were run on
+    Windows only. On Linux and macOS a program that a build started may outlive it
+    (there is no job object there).
   - The comparison of bytes is made by the shell; it is a check of the implementation
     and is proved nowhere. That the artifact cache takes no part rests on how the pinned
     version of `lake` reads its settings.
@@ -732,8 +755,9 @@ formal model. What it rests on and does not establish:
     recognised by the root name of their modules alone, are not built again by the run,
     and their bytes are not compared with the modules the tool was built with. Checked
     of them: the declarations the semantics digest covers, against the tool; every
-    declaration a theorem or a goal refers to, again by the kernel; their bytes during
-    the run, from the first phase on. **Not detected: a compiled module of the formal
+    declaration a theorem or a goal refers to, again by the kernel; those of their
+    declarations that the specification and the proof goals refer to, by the
+    identification, from the first phase on. **Not detected: a compiled module of the formal
     package that was altered before the run, unless a declaration covered by the digest
     differs. Such a module can change what the source files of the project mean when
     they are compiled** (an added macro, notation, elaborator, instance or coercion),
