@@ -56,7 +56,7 @@ build and sends from the next one on. This happened in builds of the investigati
 The module honours `DO_NOT_TRACK`. It is set in every place that starts Bazel here: `.bazelrc`
 (`common --repo_env=DO_NOT_TRACK=1`), `build.sh` (refuses to run unless the environment has `DO_NOT_TRACK=1`
 and `.bazelrc` still has that line), `compare/build_native.sh` (passes `--repo_env=DO_NOT_TRACK=1`), and the
-workflow (`env`). Verified: in a build from an empty output base with the setting, the report file the rule
+workflow that runs the build (`env` of `/.github/workflows/analyzer-module.yml`). Verified: in a build from an empty output base with the setting, the report file the rule
 writes (`external/aspect_tools_telemetry++telemetry+aspect_tools_telemetry_report/report.json`) is `{}`
 instead of the report, and the notice of the rule is absent from the build log; that nothing is sent then was
 read from the rule's source (it sends only a non-empty report), not observed on the network.

@@ -17,11 +17,52 @@
 # What it does not do: the phase verification (independent kernel replays,
 # formal/scripts/verify.sh phase) and the commit checks (audit) are separate steps of the
 # development process and are not repeated here.
+#
+# When it runs: by hand (workflow_dispatch), and on a push to main that changes something
+# a step of this workflow reads. That is, step by step: the Lean specification and its
+# generator, reader and settings (formal/: lakefile, toolchain, manifest, flowtract.toml,
+# every source, which the catalog also shows as text); the two sample projects (samples/);
+# the command line and the page's script and style sheet (crates/, Cargo.toml, Cargo.lock,
+# rust-toolchain.toml); the three scripts the steps call (scripts/check_no_local_paths.py,
+# scripts/check_read.py, scripts/check_catalog.py); the fixture that check_read.py and
+# `cargo test` read (testdata/shop/); this file. Nothing else of the repository is read:
+# no step opens README.md, CLAUDE.md, docs/, research/, analyzer/ or the other workflows.
+# Markdown files are left out, because no step reads one, except the list of cases
+# testdata/shop/artifacts/ALTERED-CASES.md, which check_read.py reads as its expectations.
+# How GitHub reads the list `paths` (documentation of the workflow syntax,
+# "on.push.paths"): the patterns are applied in order to every changed file; a pattern
+# with `!` after a matching pattern excludes the file again, and a later matching pattern
+# without `!` includes it again; the workflow runs when at least one changed file is still
+# included at the end. So a push that changes only documents starts nothing here.
+#
+# What follows from that for the published page: it is generated from the last pushed
+# commit that changed one of these inputs, names that commit as its revision, and compares
+# with the commit before that push. After a push of documents only the page stays as it
+# is — its content would be the same, only the revision label and the comparison (then:
+# no difference) would be those of the later commit. A run started by hand regenerates it
+# from the commit it is started on. The path filter had not run on GitHub when it was
+# written; until it was added, every push to main started this workflow.
 name: Requirement catalog
 
 on:
   push:
     branches: [main]
+    paths:
+      - "formal/**"
+      - "samples/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "scripts/check_catalog.py"
+      - "scripts/check_read.py"
+      - "scripts/check_no_local_paths.py"
+      - "testdata/shop/**"
+      - ".github/workflows/catalog.yml"
+      # after the patterns above: no Markdown file starts this workflow ...
+      - "!**/*.md"
+      # ... except, after the exclusion, the list of cases check_read.py reads as its expectations
+      - "testdata/shop/artifacts/*.md"
   workflow_dispatch:
     inputs:
       baseline:

@@ -1,0 +1,165 @@
+# Provides the analyzer module to the workflows that use it: Flowtract's own WebAssembly build of the official
+# GoogleSQL analyzer source (analyzer/). It is called by analyzer.yml ("Analyzer module") and by product.yml
+# ("Product checks") and starts on no event of its own.
+#
+# This is a check of this repository, not a function of the product. It publishes and deploys nothing, uses no
+# secret, and its token can only read the repository.
+#
+#   provide          restores the module and its descriptor set from the cache of this repository, by a key made
+#                    of every input of the module build (the pins, the lock file, the Bazel settings, build.sh,
+#                    the bridge, the time zone data, the patches). Only when the cache has no entry for these
+#                    inputs — the analyzer, its dependencies, its patches or its build conditions changed, or
+#                    GitHub dropped the entry — the module is built on this runner with analyzer/build.sh, from
+#                    the pins of analyzer/MODULE.bazel (the long build). Without a committed
+#                    analyzer/MODULE.bazel.lock the build writes one and uploads it (to be reviewed and
+#                    committed); with one, the build fails if it would change. Restored or built, the SHA-256 of
+#                    the two files is computed here from their bytes, printed, given to the caller as outputs
+#                    and, when the caller asks for it (input require-committed-hashes), compared with
+#                    analyzer/bundle.sha256: the job FAILS on a difference. The two files are uploaded as the
+#                    artifact analyzer-module of the calling run.
+#
+# What a restored module is, and what is not taken on trust: an entry of the cache is whatever an earlier run of
+# this job stored under the same key; the key says which inputs were built, not what the bytes are. So the
+# bytes are identified again in every run: here (the hashes above), in the job reproducibility of analyzer.yml
+# (always judged against analyzer/bundle.sha256) and in every job of product.yml that embeds the module (judged
+# against analyzer/bundle.sha256 after the download, before anything is built with it). The command line built
+# with the module compares the SHA-256 of the module once more with the value pinned in the formal
+# specification (formal/Flowtract/Analyzer/Pinned.lean) at every run of `translate`.
+#
+# Not avoided: when one push starts both callers and the cache has no entry, both build the module (a push
+# that changes the inputs of the build together with analyzer/bundle.sha256). The key of the cache cannot be
+# used to make one wait for the other (the functions that hash files are not available where a job names its
+# concurrency group).
+#
+# Network: the build downloads the pinned sources and toolchains (Bazel registry, GitHub, data.iana.org).
+# DO_NOT_TRACK=1 keeps a Bazel module in the dependency graph of the official source from reporting usage to
+# its vendor (analyzer/README.md); it is set here, in the workflow that starts Bazel, because the environment
+# of a calling workflow does not reach a called one. It never connects to BigQuery.
+#
+# Measured (runs of the job `build` of analyzer.yml, from which this job was taken unchanged in its steps): a
+# build took about 26 minutes on a GitHub-hosted Linux runner (4 vCPU, 16 GB; run on commit 9c904f4), and two
+# builds on runners were byte-identical to analyzer/bundle.sha256. Not measured: this file as a called
+# workflow — it had not run on GitHub when it was written.
+name: Analyzer module (provide)
+
+on:
+  workflow_call:
+    inputs:
+      require-committed-hashes:
+        description: "Fail unless the SHA-256 of the module and of the descriptor set are the ones of analyzer/bundle.sha256."
+        type: boolean
+        required: false
+        default: false
+    outputs:
+      module-sha256:
+        description: "SHA-256 of flowtract_analyzer.wasm, computed from the bytes that were uploaded."
+        value: ${{ jobs.provide.outputs.module-sha256 }}
+      descriptor-sha256:
+        description: "SHA-256 of flowtract_analyzer.desc, computed from the bytes that were uploaded."
+        value: ${{ jobs.provide.outputs.descriptor-sha256 }}
+      restored:
+        description: "'true' when the files came from the cache, anything else when they were built in this run."
+        value: ${{ jobs.provide.outputs.restored }}
+
+permissions:
+  contents: read
+
+env:
+  DO_NOT_TRACK: "1"
+
+jobs:
+  provide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    outputs:
+      module-sha256: ${{ steps.identity.outputs.module-sha256 }}
+      descriptor-sha256: ${{ steps.identity.outputs.descriptor-sha256 }}
+      restored: ${{ steps.built.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The built files, keyed by everything the build reads. A hit means these inputs were already built by
+      # this job; the hashes below are computed from the restored bytes, and the callers judge them.
+      - name: Restore the built module
+        id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: analyzer-out
+          key: analyzer-built-${{ hashFiles('analyzer/MODULE.bazel', 'analyzer/MODULE.bazel.lock', 'analyzer/host_toolchain.MODULE.bazel', 'analyzer/.bazelversion', 'analyzer/.bazelrc', 'analyzer/BUILD.bazel', 'analyzer/descriptor.bzl', 'analyzer/build.sh', 'analyzer/bridge/**', 'analyzer/tz/**', 'analyzer/patches/**') }}
+
+      # Downloads only (sources, toolchains). Compiled outputs of Bazel are not cached: a build is a full build.
+      - name: Restore the Bazel repository cache
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/bazel-repository-cache
+          key: analyzer-repository-${{ hashFiles('analyzer/MODULE.bazel', 'analyzer/MODULE.bazel.lock', 'analyzer/.bazelversion') }}
+          restore-keys: |
+            analyzer-repository-
+
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        working-directory: analyzer
+        run: |
+          set -euo pipefail
+          nproc; free -g | head -n 2; df -h "$HOME" | tail -n 1
+          if [ -f MODULE.bazel.lock ]; then
+            export FT_LOCKFILE_MODE=error
+            echo "MODULE.bazel.lock is committed: the build fails if it would change."
+          else
+            export FT_LOCKFILE_MODE=update
+            echo "::notice::analyzer/MODULE.bazel.lock is not committed: this build writes one and uploads it as the artifact analyzer-lock."
+          fi
+          export BAZEL="bazelisk"
+          echo "common --repository_cache=$HOME/.cache/bazel-repository-cache" > "$HOME/.bazelrc"
+          # 3 jobs on 16 GB: single translation units of the official source need several GB each
+          ./build.sh "$GITHUB_WORKSPACE/analyzer-out" 3
+          if [ "$FT_LOCKFILE_MODE" = update ]; then cp MODULE.bazel.lock "$GITHUB_WORKSPACE/analyzer-out/MODULE.bazel.lock.written"; fi
+
+      - name: Upload the lock file this build wrote
+        if: hashFiles('analyzer-out/MODULE.bazel.lock.written') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analyzer-lock
+          path: analyzer-out/MODULE.bazel.lock.written
+          if-no-files-found: error
+          retention-days: 14
+
+      # Computed from the bytes of the two files, restored or built; SHA256SUMS (written by build.sh, restored
+      # with the files) is printed for comparison and is not what the outputs are taken from.
+      - name: What is provided (SHA-256 of the two files)
+        id: identity
+        env:
+          RESTORED: ${{ steps.built.outputs.cache-hit }}
+          REQUIRE_COMMITTED: ${{ inputs.require-committed-hashes }}
+        run: |
+          set -euo pipefail
+          ls -l analyzer-out
+          if [ "$RESTORED" = true ]; then echo "The files were restored from the cache (no build in this run)."; else echo "The files were built in this run."; fi
+          echo "== SHA256SUMS as build.sh wrote it"; cat analyzer-out/SHA256SUMS
+          (cd analyzer-out && sha256sum flowtract_analyzer.wasm flowtract_analyzer.desc) > provided.sha256
+          echo "== computed in this run from the bytes"; cat provided.sha256
+          echo "== committed (analyzer/bundle.sha256)"; cat analyzer/bundle.sha256
+          echo "module-sha256=$(sed -n 1p provided.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "descriptor-sha256=$(sed -n 2p provided.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          if diff provided.sha256 analyzer/bundle.sha256 > /dev/null; then
+            echo "The module and the descriptor set provided here are byte-identical to the committed hashes."
+          elif [ "$REQUIRE_COMMITTED" = true ]; then
+            echo "::error::The module provided here differs from analyzer/bundle.sha256 (see the lists above); the caller accepts no other module."
+            exit 1
+          else
+            echo "::warning::The module provided here differs from analyzer/bundle.sha256 (see the lists above); the caller judges it."
+          fi
+
+      - name: Upload the module and the descriptor set
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analyzer-module
+          path: |
+            analyzer-out/flowtract_analyzer.wasm
+            analyzer-out/flowtract_analyzer.desc
+            analyzer-out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

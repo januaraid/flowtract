@@ -1287,7 +1287,9 @@ dataform-project/
 | `docs/` | Requirements (`requirements.md`), the current plan (`completion-plan.md`), design notes, the feedback guide (`feedback-guide.md`) and approval records, mostly in Japanese. Earlier records are in the Git history. |
 | `.github/ISSUE_TEMPLATE/` | Issue templates: bug report, feature request, usability feedback. |
 | `.github/workflows/catalog.yml` | Builds, checks and delivers the catalog page; also builds the artifact reader and runs `scripts/check_read.py`. |
-| `.github/workflows/analyzer.yml` | Builds the analyzer module from its pins, compares its hash with the committed one, and runs its self-test on Linux, Windows and macOS; its job `translate` builds the command line with that module and runs the check scripts of `read`, `translate` and `verify` on the four systems. Publishes nothing. |
+| `.github/workflows/analyzer.yml` | Provides the analyzer module (restored from the cache, or built from its pins when an input of the build changed), compares its hash with the committed one, and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64. Runs by hand and on a change under `analyzer/` other than documents. Publishes nothing. |
+| `.github/workflows/analyzer-module.yml` | The part both workflows call: restores or builds the analyzer module and states the SHA-256 of what it provides. |
+| `.github/workflows/product.yml` | Builds the command line with the analyzer module, accepted only with the committed hash, and runs the check scripts of `read`, `translate` and `verify`: on a push that changes one of their inputs on Linux x86_64, and by hand on Linux x86_64, Windows x86_64 and macOS arm64, where the answers of the systems are compared byte by byte. Publishes nothing. |
 | `CLAUDE.md` | Development rules of this repository. |
 
 Most requirement texts and documents are currently written in Japanese; code and

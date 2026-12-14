@@ -1,48 +1,53 @@
 # Analyzer module: Flowtract's own WebAssembly build of the official GoogleSQL analyzer source (analyzer/).
 #
 # This is a check of this repository, not a function of the product. It publishes and deploys nothing, uses no
-# secret, and its token can only read the repository.
+# secret, and its token can only read the repository. It never connects to BigQuery and never runs the phase
+# verification.
 #
-#   build            builds the module and its descriptor set on a GitHub runner with analyzer/build.sh, from the
-#                    pins of analyzer/MODULE.bazel. Without a committed analyzer/MODULE.bazel.lock the build
-#                    writes one and uploads it (to be reviewed and committed); with one, the build fails if it
-#                    would change. An unchanged set of build inputs is not built again (cache).
-#   reproducibility  compares the SHA-256 of what was built with analyzer/bundle.sha256 and FAILS on a
-#                    difference: the committed hashes are those of the developer machine, so this is the
-#                    comparison of two builds on two machines.
-#   selftest         runs the SAME built module under the pinned wasmtime on Linux, Windows and macOS
-#                    (arm64 and x86_64) and compares the SHA-256 of every answer with the committed tables.
-#                    Equal module bytes are not taken as proof of equal answers.
-#   translate        builds the command line with the SAME built module embedded, the Lean executables it runs
-#                    (flowtract-read, flowtract-model, flowtract-translate) and the two fixture projects on
-#                    Linux, Windows and macOS (arm64 and x86_64), and runs scripts/check_read.py and
-#                    scripts/check_translate.py there: the conversion of the compiled SQL of testdata/shop
-#                    into the formal model, end to end. It also builds the verifier (flowtract-verify) and
-#                    runs scripts/check_verify.py: `flowtract verify`, `check` and `instruct` from the compiled
-#                    artifacts and the Lean project of the fixture to the printed report, with a small test
-#                    requirement system that has a proof, and the cases that must not be established. It
-#                    connects to nothing; a passing job says that the product path delivers what the verifier
-#                    decides, not that any requirement of a real pipeline holds.
-#   translate-agreement  compares the answers for mart.valid_orders (from the Dataform artifact and from the
-#                    dbt compile results) that the four systems wrote — the translations and the verification
-#                    reports (JSON) of the test requirement system — byte by byte, and FAILS on a difference.
+#   module           the called workflow analyzer-module.yml: restores the module and its descriptor set from the
+#                    cache (key: every input of the module build) or, when the cache has none for these inputs,
+#                    builds them on a GitHub runner with analyzer/build.sh from the pins of
+#                    analyzer/MODULE.bazel; uploads them as the artifact analyzer-module. Its head comment says
+#                    what the build does with the lock file and why a restored module is identified again.
+#   reproducibility  compares the SHA-256 of the provided files with analyzer/bundle.sha256 and FAILS on a
+#                    difference: the committed hashes are those of the developer machine, so for a module built
+#                    here this is the comparison of two builds on two machines, and for a restored one the
+#                    check that the cache gave the committed bytes.
+#   selftest         runs the SAME provided module under the pinned wasmtime on Linux x86_64, Windows x86_64
+#                    and macOS arm64 and compares the SHA-256 of every answer with the committed tables.
+#                    Equal module bytes are not taken as proof of equal answers. It runs also when
+#                    reproducibility fails (its own first step prints both hash lists and does not judge them):
+#                    whether a module that differs still answers alike is what one wants to know then; the run
+#                    as a whole has failed in that case.
 #
-# A push that changes only the command line, the formal specification, the check scripts or the fixture does
-# not build the module again: the build job restores it from the cache (key: every input of the module build).
-# If the cache no longer has it, the module is built again (the long build).
+# When it runs: by hand (workflow_dispatch), and on a push to main that changes a file under analyzer/ or one
+# of the two workflow files. Markdown files are left out: no step reads one. How GitHub reads the list `paths`
+# (documentation of the workflow syntax, "on.push.paths"): the patterns are applied in order to every changed
+# file; a pattern with `!` after a matching pattern excludes the file again; the workflow runs when at least
+# one changed file is still included at the end. So a push that changes only Markdown files does not start
+# this workflow, and a push that changes a Markdown file and another file under analyzer/ does. A push that
+# changes only analyzer/bundle.sha256 starts it too (the comparison is then with the new hashes).
 #
-# Network: the build downloads the pinned sources and toolchains (Bazel registry, GitHub, data.iana.org) and the
-# self-test the Rust crates Cargo.lock pins. DO_NOT_TRACK=1 keeps a Bazel module in the dependency graph of the
-# official source from reporting usage to its vendor (analyzer/README.md). The analyzer itself runs without any
-# import and so without network, clock or file access.
+# The checks of the product that embed the module (cargo, the Lean executables, check_read.py,
+# check_translate.py, check_verify.py, the comparison between systems) were the jobs translate and
+# translate-agreement of this file and are now product.yml ("Product checks"); nothing of them was dropped.
+# macOS x86_64 (Intel) is no longer among the systems this workflow runs on (the supported systems are Windows
+# x86_64, Linux x86_64 and macOS arm64); nothing here forbids running Flowtract on an Intel Mac.
 #
-# Estimates, not measurements (this workflow had never run when it was written): build 35 to 70 minutes on a
-# 4-vCPU / 16 GB runner, a few minutes when the cache has the module; self-test 6 to 12 minutes per system.
-# The translate job had never run on a GitHub runner when it was written: its steps were run by hand on one
-# Windows development machine only, and its time limit is a guess (every run of the command line compiles
-# the module, about 30 CPU seconds, and the check makes about 120 runs). The steps of the verifier
-# (flowtract-verify, scripts/check_verify.py: about 110 more runs) had never run on a GitHub runner when they
-# were added; whether the verification reports of the four systems are byte-identical was not known then.
+# A run started by hand has a concurrency group of its own and is not cancelled by a later push; a run started
+# by a push is cancelled by the next push to the same branch.
+#
+# Network: the build (if there is one) downloads the pinned sources and toolchains, and the self-test the Rust
+# crates its Cargo.lock pins. DO_NOT_TRACK=1 is set here and in analyzer-module.yml, the workflow that starts
+# Bazel (analyzer/README.md). The analyzer itself runs without any import and so without network, clock or
+# file access.
+#
+# Measured, with the structure before the split (the same steps): the build about 26 minutes on a 4-vCPU /
+# 16 GB Linux runner, a few minutes when the cache has the module; the self-test passed on Linux x86_64,
+# Windows x86_64, macOS arm64 and macOS x86_64 with the same hashes of every answer. Not measured: the time of
+# one self-test job was not recorded in the repository (its limit of 45 minutes is the one it had). This
+# structure — the called workflow, the triggers, the concurrency groups — had not run on GitHub when it was
+# written.
 name: Analyzer module
 
 on:
@@ -52,101 +57,29 @@ on:
     paths:
       - "analyzer/**"
       - ".github/workflows/analyzer.yml"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "formal/**"
-      - "scripts/check_read.py"
-      - "scripts/check_translate*.py"
-      - "scripts/check_verify.py"
-      - "scripts/check_no_local_paths.py"
-      - "testdata/shop/**"
+      - ".github/workflows/analyzer-module.yml"
+      # after the patterns above: no Markdown file starts this workflow (no step reads one)
+      - "!**/*.md"
 
 permissions:
   contents: read
 
+# push: one run per branch, the newer one wins. By hand: a group of its own, never cancelled by a push.
 concurrency:
-  group: analyzer-${{ github.ref }}
-  cancel-in-progress: true
+  group: analyzer-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
   DO_NOT_TRACK: "1"
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      # The built files, keyed by everything the build reads. A hit means these inputs were already built by
-      # this workflow; the comparison and the self-test below still run on the restored files.
-      - name: Restore the built module
-        id: built
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: analyzer-out
-          key: analyzer-built-${{ hashFiles('analyzer/MODULE.bazel', 'analyzer/MODULE.bazel.lock', 'analyzer/host_toolchain.MODULE.bazel', 'analyzer/.bazelversion', 'analyzer/.bazelrc', 'analyzer/BUILD.bazel', 'analyzer/descriptor.bzl', 'analyzer/build.sh', 'analyzer/bridge/**', 'analyzer/tz/**', 'analyzer/patches/**') }}
-
-      # Downloads only (sources, toolchains). Compiled outputs of Bazel are not cached: a build is a full build.
-      - name: Restore the Bazel repository cache
-        if: steps.built.outputs.cache-hit != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.cache/bazel-repository-cache
-          key: analyzer-repository-${{ hashFiles('analyzer/MODULE.bazel', 'analyzer/MODULE.bazel.lock', 'analyzer/.bazelversion') }}
-          restore-keys: |
-            analyzer-repository-
-
-      - name: Build
-        if: steps.built.outputs.cache-hit != 'true'
-        working-directory: analyzer
-        run: |
-          set -euo pipefail
-          nproc; free -g | head -n 2; df -h "$HOME" | tail -n 1
-          if [ -f MODULE.bazel.lock ]; then
-            export FT_LOCKFILE_MODE=error
-            echo "MODULE.bazel.lock is committed: the build fails if it would change."
-          else
-            export FT_LOCKFILE_MODE=update
-            echo "::notice::analyzer/MODULE.bazel.lock is not committed: this build writes one and uploads it as the artifact analyzer-lock."
-          fi
-          export BAZEL="bazelisk"
-          echo "common --repository_cache=$HOME/.cache/bazel-repository-cache" > "$HOME/.bazelrc"
-          # 3 jobs on 16 GB: single translation units of the official source need several GB each
-          ./build.sh "$GITHUB_WORKSPACE/analyzer-out" 3
-          if [ "$FT_LOCKFILE_MODE" = update ]; then cp MODULE.bazel.lock "$GITHUB_WORKSPACE/analyzer-out/MODULE.bazel.lock.written"; fi
-
-      - name: What was built
-        run: |
-          ls -l analyzer-out
-          cat analyzer-out/SHA256SUMS
-
-      - name: Upload the lock file this build wrote
-        if: hashFiles('analyzer-out/MODULE.bazel.lock.written') != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: analyzer-lock
-          path: analyzer-out/MODULE.bazel.lock.written
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload the module and the descriptor set
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: analyzer-module
-          path: |
-            analyzer-out/flowtract_analyzer.wasm
-            analyzer-out/flowtract_analyzer.desc
-            analyzer-out/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 14
+  module:
+    uses: ./.github/workflows/analyzer-module.yml
+    permissions:
+      contents: read
 
   reproducibility:
-    needs: build
+    needs: module
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -159,21 +92,21 @@ jobs:
           name: analyzer-module
           path: analyzer-out
 
-      - name: Built on this runner against analyzer/bundle.sha256
+      - name: The provided module against analyzer/bundle.sha256
         run: |
           set -u
           (cd analyzer-out && sha256sum flowtract_analyzer.wasm flowtract_analyzer.desc) > built.sha256
-          echo "== built by this workflow"; cat built.sha256
+          echo "== provided by this run (restored from the cache or built)"; cat built.sha256
           echo "== committed (analyzer/bundle.sha256)"; cat analyzer/bundle.sha256
           if diff built.sha256 analyzer/bundle.sha256 > /dev/null; then
-            echo "The module and the descriptor set built here are byte-identical to the committed hashes."
+            echo "The module and the descriptor set of this run are byte-identical to the committed hashes."
           else
-            echo "::error::The build of this runner differs from analyzer/bundle.sha256 (see both lists above)."
+            echo "::error::The module of this run differs from analyzer/bundle.sha256 (see both lists above)."
             exit 1
           fi
 
   selftest:
-    needs: build
+    needs: module
     strategy:
       fail-fast: false
       matrix:
@@ -181,7 +114,6 @@ jobs:
           - ubuntu-latest     # Linux x86_64
           - windows-latest    # Windows x86_64
           - macos-latest      # macOS arm64
-          - macos-26-intel    # macOS x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -249,139 +181,3 @@ jobs:
           "$RUNNER" "$MODULE" hash requests-limits --fuel=50000000000 --case-log 2> limits.log | tr -d '\r' > limits.tsv
           cat limits.log
           $PY analyzer/selftest/check_limits.py limits.tsv analyzer/selftest/expected-limits.tsv
-
-  translate:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest     # Linux x86_64
-          - windows-latest    # Windows x86_64
-          - macos-latest      # macOS arm64
-          - macos-26-intel    # macOS x86_64
-    runs-on: ${{ matrix.os }}
-    # macOS x86_64 needed about 90 minutes in the first run of this job, the others 40 to 45
-    timeout-minutes: ${{ matrix.os == 'macos-26-intel' && 180 || 120 }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
-      EXE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      # a host setting the answers must not depend on
-      TZ: Pacific/Kiritimati
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: analyzer-module
-          path: analyzer-out
-
-      # The installer script at a fixed commit of leanprover/elan (not a moving branch). The script itself
-      # downloads the current release of elan, and elan the toolchain formal/lean-toolchain names.
-      - name: Install Lean (elan, toolchain of formal/lean-toolchain)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
-            | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
-          if command -v cygpath > /dev/null; then cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"; else echo "$HOME/.elan/bin" >> "$GITHUB_PATH"; fi
-
-      - name: Restore build outputs
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            formal/.lake
-            testdata/shop/dataform/flowtract/.lake
-            testdata/shop/dbt/flowtract/.lake
-            target
-            ~/.cargo/registry
-          key: translate-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}
-          restore-keys: |
-            translate-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-
-
-      - name: Which system, which tools, which module
-        run: |
-          uname -a || true
-          lean --version; rustc --version; cargo --version; $PY --version
-          $PY - <<'PY'
-          import hashlib
-          for name in ("flowtract_analyzer.wasm", "flowtract_analyzer.desc"):
-              print(hashlib.sha256(open("analyzer-out/" + name, "rb").read()).hexdigest(), name)
-          print(open("analyzer/bundle.sha256").read())
-          PY
-
-      - name: Build the Lean executables (reader, model generator, translator, verifier)
-        working-directory: formal
-        run: lake build flowtract-read flowtract-model flowtract-translate flowtract-verify
-
-      - name: Build the fixture projects
-        run: |
-          (cd testdata/shop/dataform/flowtract && lake build)
-          (cd testdata/shop/dbt/flowtract && lake build)
-
-      # The module of the build job is embedded in the command line (crates/flowtract-analyzer/build.rs).
-      - name: Build and test the command line (Rust) with the built module
-        run: |
-          export FLOWTRACT_ANALYZER_BUNDLE="$GITHUB_WORKSPACE/analyzer-out"
-          # no path of the build machine in the executables: the workspace, the Cargo home and the rustup
-          # home are remapped to fixed names (scripts/check_no_local_paths.py says how), and the result is checked
-          export CARGO_ENCODED_RUSTFLAGS="$($PY scripts/check_no_local_paths.py --flags)"
-          cargo build --release --locked
-          cargo test --release --locked
-          $PY scripts/check_no_local_paths.py "target/release/flowtract$EXE" "target/release/flowtract-dev$EXE"
-
-      - name: Check the reading of compiled artifacts
-        run: |
-          $PY scripts/check_read.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-read$EXE" testdata/shop
-
-      # The check names the bundle directory itself; it finds the shared library of the Lean toolchain for
-      # the model generator on its own (lean --print-prefix).
-      - name: Check the conversion of the compiled SQL into the formal model
-        run: |
-          $PY scripts/check_translate.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --measure-runs 3
-
-      # The commands under check run `lake build` in the project they are given (copies of the fixture
-      # projects in a temporary directory, and the fixture projects themselves).
-      - name: Check the verification (verify, check, instruct)
-        run: |
-          $PY scripts/check_verify.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers
-
-      - name: Upload the answers for mart.valid_orders
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: translate-answers-${{ matrix.os }}
-          path: answers/*.json
-          if-no-files-found: error
-          retention-days: 14
-
-  translate-agreement:
-    needs: translate
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: translate-answers-*
-          path: answers
-
-      - name: The answers of the four systems, byte by byte
-        run: |
-          set -u
-          (cd answers && sha256sum */*.json)
-          status=0
-          for os in ubuntu-latest windows-latest macos-latest macos-26-intel; do
-            for name in valid_orders-dataform.json valid_orders-dbt.json verify-dataform.json verify-dbt.json; do
-              if [ ! -s "answers/translate-answers-$os/$name" ]; then
-                echo "::error::no answer $name of $os"; status=1
-              elif ! cmp "answers/translate-answers-ubuntu-latest/$name" "answers/translate-answers-$os/$name"; then
-                echo "::error::$name of $os differs from the one of ubuntu-latest"; status=1
-              fi
-            done
-          done
-          if [ "$status" = 0 ]; then echo "The answers of the four systems are byte-identical."; fi
-          exit "$status"

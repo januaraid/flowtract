@@ -1,0 +1,340 @@
+# Product checks: the command line with the analyzer module embedded, from the compiled artifacts of the
+# fixture to the printed answers and reports, on the supported systems.
+#
+# This is a check of this repository, not a function of the product. It publishes and deploys nothing, uses no
+# secret, and its token can only read the repository. It never connects to BigQuery and never runs the phase
+# verification (formal/scripts/verify.sh phase: the independent kernel replays are a step of the development
+# process on a developer machine).
+#
+#   setup            decides on which systems the checks run and writes the matrix for the job checks: on a
+#                    push Linux x86_64 only; by hand the systems chosen in the form (default: all three).
+#   module           the called workflow analyzer-module.yml: restores the analyzer module and its descriptor
+#                    set from the cache (key: every input of the module build) or builds them when the cache
+#                    has none for these inputs. Called with require-committed-hashes: it FAILS unless the
+#                    SHA-256 of both files are the ones of analyzer/bundle.sha256. This workflow does not start
+#                    on a change of the inputs of the module build (that is analyzer.yml), so here the module
+#                    is normally restored, not built.
+#   checks           per system: downloads the module of this run and FAILS unless its SHA-256 are the ones of
+#                    analyzer/bundle.sha256 (computed again on the system that uses the files, before anything
+#                    is built with them); builds the Lean executables (flowtract-read, flowtract-model,
+#                    flowtract-translate, flowtract-verify) and the two fixture projects; builds and tests the
+#                    command line (cargo build, cargo test) with the module embedded and checks the executables
+#                    for paths of the build machine (scripts/check_no_local_paths.py); runs
+#                    scripts/check_read.py, scripts/check_translate.py and scripts/check_verify.py: the reading
+#                    of the compiled artifacts of testdata/shop, their conversion into the formal model, and
+#                    `flowtract verify`, `check` and `instruct` from the compiled artifacts and the Lean
+#                    project of the fixture to the printed report, with a small test requirement system that
+#                    has a proof and the cases that must not be established. It connects to nothing; a passing
+#                    job says that the product path delivers what the verifier decides, not that any
+#                    requirement of a real pipeline holds. Uploads the answers for mart.valid_orders.
+#   agreement        requires, of every system that was chosen, the answers for mart.valid_orders (from the
+#                    Dataform artifact and from the dbt compile results) — the translations and the
+#                    verification reports (JSON) of the test requirement system — and compares them between the
+#                    systems byte by byte; FAILS on a missing answer or a difference. With one system there is
+#                    nothing to compare, and the job says so: a run on a push shows nothing about the
+#                    agreement of the systems.
+#
+# These are the steps of the jobs translate and translate-agreement that analyzer.yml had before the split;
+# none was removed. Changed: the check of the module's SHA-256 against analyzer/bundle.sha256 judges here (it
+# was printed in that job and judged by the job reproducibility of the same run); check_translate.py runs its
+# independent cases several at a time (--jobs; same checks, order and counts); macOS x86_64 (Intel) is no
+# longer among the systems (the supported systems are Windows x86_64, Linux x86_64 and macOS arm64; nothing
+# here forbids running Flowtract on an Intel Mac).
+#
+# When it runs.
+#   By hand (workflow_dispatch): the complete check, on the systems ticked in the form — all three by default.
+#       This is the check to start at the completion of a phase, on the commit that is its final state. A run
+#       started by hand has a concurrency group of its own and is not cancelled by a later push.
+#   On a push to main that changes an input of these checks: on Linux x86_64 only. A run started by a push
+#       is cancelled by the next push to the same branch. During ordinary implementation the checks are run on
+#       the developers' machines; the push run is one system as a net, not the confirmation of a phase.
+#   The inputs are the patterns of `paths` below. How GitHub reads that list (documentation of the workflow
+#   syntax, "on.push.paths"): the patterns are applied in order to every changed file; a pattern with `!`
+#   after a matching pattern excludes the file again, and a later matching pattern without `!` includes it
+#   again; the workflow runs when at least one changed file is still included at the end (and a list must have
+#   at least one pattern without `!`). So: a push that changes only Markdown files does not start this
+#   workflow — except the two lists of cases testdata/shop/artifacts/ALTERED-CASES.md and TRANSLATE-CASES.md,
+#   which check_read.py and check_translate.py read as their expectations and which are included again by the
+#   last pattern; a push that changes a Markdown file together with another input starts it. A change of
+#   testdata/shop/README.md, of a PROVENANCE.md, of README.md, CLAUDE.md, docs/ or research/ starts nothing
+#   here. scripts/check_translate_corpus.py and its list are not inputs: no step here runs that script.
+#
+# Network: the Lean toolchain (the installer of elan at a fixed commit, which downloads the current release of
+# elan, and elan the toolchain formal/lean-toolchain names), the Rust crates Cargo.lock pins, and what the
+# called workflow downloads if it has to build. The analyzer itself runs without any import and so without
+# network, clock or file access.
+#
+# Measured, as the job translate of analyzer.yml (the same steps, check_translate.py without --jobs; one run
+# per system and commit, on GitHub-hosted runners): about 50 to 100 minutes per job on Linux x86_64, Windows
+# x86_64 and macOS arm64 in the run on f6b97dd. Whether build outputs came from the cache in those runs is not
+# recorded. The time limit of 150 minutes per job is that figure with a margin (it was 120); a job that finds
+# no build outputs in the cache — the Windows and macOS jobs after a time with push runs only, which store
+# Linux outputs alone — builds the whole formal package first, and that was not measured on a runner.
+# Measured for --jobs, on one Windows development machine (16 logical processors, shared with other work at
+# the time, one run each): check_translate.py took 528 s as it was before the option, 423 s with --jobs 1 (the
+# same way of working; the difference between these two is the noise of that machine), 323 s with --jobs 4 and
+# 321 s with --jobs 8, with the same 267 checks, 99 listed cases, 140 runs and the same lines of output. The
+# gain is small because the compilation of the analyzer module, most of every run, already uses all
+# processors. Estimated, not measured: on a runner the gain is of that kind or less (4 vCPU); the job count is
+# 4 on the Linux and Windows runners (4 vCPU, 16 GB) and 3 on the macOS arm64 runner (3 vCPU, 7 GB), from
+# about 1 GiB at the peak per run of the command line. check_verify.py is the larger part of the job and is
+# unchanged. What makes a push cheaper is the structure, not --jobs: one system, and no run for documents.
+# This workflow had not run on GitHub when it was written: the matrix made by the job setup, the called
+# workflow, the triggers and the concurrency groups are untried there.
+name: Product checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      linux:
+        description: "Linux x86_64"
+        type: boolean
+        default: true
+      windows:
+        description: "Windows x86_64"
+        type: boolean
+        default: true
+      macos:
+        description: "macOS arm64"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "formal/**"
+      - "scripts/check_read.py"
+      - "scripts/check_translate.py"
+      - "scripts/check_verify.py"
+      - "scripts/check_no_local_paths.py"
+      - "testdata/shop/**"
+      - "analyzer/bundle.sha256"
+      - ".github/workflows/product.yml"
+      - ".github/workflows/analyzer-module.yml"
+      # after the patterns above: no Markdown file starts this workflow ...
+      - "!**/*.md"
+      # ... except, after the exclusion, the lists of cases the check scripts read as their expectations
+      - "testdata/shop/artifacts/*.md"
+
+permissions:
+  contents: read
+
+# push: one run per branch, the newer one wins. By hand: a group of its own, never cancelled by a push.
+concurrency:
+  group: product-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  DO_NOT_TRACK: "1"
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.systems.outputs.matrix }}
+      labels: ${{ steps.systems.outputs.labels }}
+    steps:
+      # `jobs`: how many runs of the command line check_translate.py lets go on at the same time (about 1 GiB
+      # each): 4 on a runner with 4 vCPU and 16 GB, 3 on the macOS arm64 runner with 3 vCPU and 7 GB.
+      # `minutes`: the time limit of the job (see the head of this file).
+      - name: Which systems
+        id: systems
+        env:
+          EVENT: ${{ github.event_name }}
+          LINUX: ${{ inputs.linux }}
+          WINDOWS: ${{ inputs.windows }}
+          MACOS: ${{ inputs.macos }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != workflow_dispatch ]; then
+            # a push: one system
+            LINUX=true; WINDOWS=false; MACOS=false
+          fi
+          entries=""; labels=""
+          add() { entries="${entries:+$entries,}$1"; labels="${labels:+$labels }$2"; }
+          if [ "$LINUX" = true ]; then add '{"os":"ubuntu-latest","system":"Linux x86_64","jobs":4,"minutes":150}' ubuntu-latest; fi
+          if [ "$WINDOWS" = true ]; then add '{"os":"windows-latest","system":"Windows x86_64","jobs":4,"minutes":150}' windows-latest; fi
+          if [ "$MACOS" = true ]; then add '{"os":"macos-latest","system":"macOS arm64","jobs":3,"minutes":150}' macos-latest; fi
+          if [ -z "$entries" ]; then
+            echo "::error::No system was chosen."
+            exit 1
+          fi
+          echo "event: $EVENT; systems: $labels"
+          echo "matrix=[$entries]" >> "$GITHUB_OUTPUT"
+          echo "labels=$labels" >> "$GITHUB_OUTPUT"
+
+  module:
+    uses: ./.github/workflows/analyzer-module.yml
+    permissions:
+      contents: read
+    with:
+      require-committed-hashes: true
+
+  checks:
+    needs: [setup, module]
+    name: checks (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.minutes }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
+      EXE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      # a host setting the answers must not depend on
+      TZ: Pacific/Kiritimati
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: analyzer-module
+          path: analyzer-out
+
+      # The module of this run came from the cache or from a build of this run. Whatever it is, only the bytes
+      # analyzer/bundle.sha256 names are embedded: computed here, on the system that uses the files.
+      - name: The module is the committed one (SHA-256 against analyzer/bundle.sha256)
+        run: |
+          $PY - <<'PY'
+          import hashlib, sys
+          names = ("flowtract_analyzer.wasm", "flowtract_analyzer.desc")
+          here = {name: hashlib.sha256(open("analyzer-out/" + name, "rb").read()).hexdigest() for name in names}
+          committed = {}
+          for line in open("analyzer/bundle.sha256", encoding="utf-8").read().splitlines():
+              if line.strip():
+                  digest, name = line.split()
+                  committed[name.lstrip("*")] = digest
+          for name in names:
+              print(here[name], name, "(downloaded)")
+              print(committed.get(name), name, "(analyzer/bundle.sha256)")
+          if set(committed) != set(names) or any(here[name] != committed[name] for name in names):
+              print("::error::The analyzer module of this run is not the one analyzer/bundle.sha256 names; nothing is built with it.")
+              sys.exit(1)
+          print("The module and the descriptor set are byte-identical to the committed hashes.")
+          PY
+
+      # The installer script at a fixed commit of leanprover/elan (not a moving branch). The script itself
+      # downloads the current release of elan, and elan the toolchain formal/lean-toolchain names.
+      - name: Install Lean (elan, toolchain of formal/lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
+            | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
+          if command -v cygpath > /dev/null; then cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"; else echo "$HOME/.elan/bin" >> "$GITHUB_PATH"; fi
+
+      # The key is the one the job translate of analyzer.yml used, so that its entries are found.
+      - name: Restore build outputs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            formal/.lake
+            testdata/shop/dataform/flowtract/.lake
+            testdata/shop/dbt/flowtract/.lake
+            target
+            ~/.cargo/registry
+          key: translate-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}
+          restore-keys: |
+            translate-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-
+
+      - name: Which system, which tools
+        run: |
+          uname -a || true
+          lean --version; rustc --version; cargo --version; $PY --version
+          $PY -c "import os; print('processors:', os.cpu_count())"
+
+      - name: Build the Lean executables (reader, model generator, translator, verifier)
+        working-directory: formal
+        run: lake build flowtract-read flowtract-model flowtract-translate flowtract-verify
+
+      - name: Build the fixture projects
+        run: |
+          (cd testdata/shop/dataform/flowtract && lake build)
+          (cd testdata/shop/dbt/flowtract && lake build)
+
+      # The module checked above is embedded in the command line (crates/flowtract-analyzer/build.rs).
+      - name: Build and test the command line (Rust) with the module
+        run: |
+          export FLOWTRACT_ANALYZER_BUNDLE="$GITHUB_WORKSPACE/analyzer-out"
+          # no path of the build machine in the executables: the workspace, the Cargo home and the rustup
+          # home are remapped to fixed names (scripts/check_no_local_paths.py says how), and the result is checked
+          export CARGO_ENCODED_RUSTFLAGS="$($PY scripts/check_no_local_paths.py --flags)"
+          cargo build --release --locked
+          cargo test --release --locked
+          $PY scripts/check_no_local_paths.py "target/release/flowtract$EXE" "target/release/flowtract-dev$EXE"
+
+      - name: Check the reading of compiled artifacts
+        run: |
+          $PY scripts/check_read.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-read$EXE" testdata/shop
+
+      # The check names the bundle directory itself; it finds the shared library of the Lean toolchain for
+      # the model generator on its own (lean --print-prefix). --jobs: independent cases several at a time,
+      # with the same checks, order and counts as one after the other; the run with the shortest time limit
+      # and the measured runs are made alone (head of the script).
+      - name: Check the conversion of the compiled SQL into the formal model
+        run: |
+          $PY scripts/check_translate.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --measure-runs 3 --jobs ${{ matrix.jobs }}
+
+      # The commands under check run `lake build` in the project they are given (copies of the fixture
+      # projects in a temporary directory, and the fixture projects themselves).
+      - name: Check the verification (verify, check, instruct)
+        run: |
+          $PY scripts/check_verify.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers
+
+      - name: Upload the answers for mart.valid_orders
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: translate-answers-${{ matrix.os }}
+          path: answers/*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  agreement:
+    needs: [setup, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: translate-answers-*
+          path: answers
+
+      # Every system that was chosen must have delivered its four answers (all three when all three were
+      # chosen); the first of them is what the others are compared with.
+      - name: The answers of the systems that ran, byte by byte
+        env:
+          LABELS: ${{ needs.setup.outputs.labels }}
+        run: |
+          set -u
+          (cd answers && sha256sum */*.json)
+          status=0; first=""; count=0
+          for os in $LABELS; do
+            count=$((count + 1))
+            [ -n "$first" ] || first="$os"
+            for name in valid_orders-dataform.json valid_orders-dbt.json verify-dataform.json verify-dbt.json; do
+              if [ ! -s "answers/translate-answers-$os/$name" ]; then
+                echo "::error::no answer $name of $os"; status=1
+              elif ! cmp "answers/translate-answers-$first/$name" "answers/translate-answers-$os/$name"; then
+                echo "::error::$name of $os differs from the one of $first"; status=1
+              fi
+            done
+          done
+          if [ "$count" = 0 ]; then echo "::error::no system is named"; status=1; fi
+          if [ "$status" = 0 ]; then
+            if [ "$count" = 1 ]; then
+              echo "::notice::One system ran ($LABELS): its four answers are present; nothing was compared between systems."
+            else
+              echo "The answers of the $count systems ($LABELS) are byte-identical."
+            fi
+          fi
+          exit "$status"
