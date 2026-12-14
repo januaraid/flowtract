@@ -21,6 +21,20 @@ Every dbt case is a complete triple `creation/` + `incremental/` + `full-refresh
 (manifest.json, run_results.json, compiled/), to be given as --compiled,
 --compiled-incremental and --compiled-full-refresh, so that a case is rejected for its
 own defect and not for a missing file or for results that do not fit together.
+
+What the cases are kept for (owner directive 2026-12-14, development principle on the
+tests of Flowtract itself): they carry one defect each through the real path - files,
+strict JSON parsing and hand-over of the shell, transport of the reader - to see that the
+judgement of the reader arrives as the exit code, and they are representative examples
+of how the reading rules meet artifacts of the real shape. They are not a test of the
+logic of the judgement, which is a definition of the formal specification with its
+theorems. A second case that differs from a kept one only in which instance of the same
+theorem of the specification it is, is therefore not generated: a dependency target
+that nothing has, added to a node (the kept `dangling-dependency` is the same defect,
+`Adapter.problems` / `Adapter.read_delivered`); `args.select` (the kept `args-defer` is
+the same rule, `Dbt.run_unusable`); a full-refresh result without the recorded flag (the
+real incremental result given as the full-refresh result, listed among the readings of
+real artifacts, is the same rule, `Dbt.wrong_role_unusable`).
 """
 import copy
 import json
@@ -100,7 +114,6 @@ REAL_CASES = [
 ]
 EXPECTED = {
     "dataform/dangling-dependency.json": (INPUT, "", ""),
-    "dataform/unknown-dependency.json": (INPUT, "", ""),
     "dataform/missing-query.json": (INPUT, "", ""),
     "dataform/duplicate-target.json": (INPUT, "", ""),
     "dataform/dependency-cycle.json": (INPUT, "", ""),
@@ -134,7 +147,6 @@ EXPECTED = {
     "dbt/is-incremental-override/": (DELIVERED, "", UNSUPPORTED),
     "dbt/package-macro-star/": (DELIVERED, "", ""),
     "dbt/args-defer/": (INPUT, "", ""),
-    "dbt/args-select/": (INPUT, "", ""),
     "dbt/duplicate-json-key/": (INPUT, "", ""),
     "dbt/truncated/": (INPUT, "", ""),
     "dbt/compiled-file-disagrees/": (INPUT, "", ""),
@@ -146,7 +158,6 @@ EXPECTED = {
     "dbt/pair-different-macro/": (INPUT, "", ""),
     "dbt/pair-different-project/": (INPUT, "", ""),
     "dbt/pair-different-dbt-version/": (INPUT, "", ""),
-    "dbt/refresh-without-flag/": (INPUT, "", ""),
     "dbt/creation-with-flag/": (INPUT, "", ""),
     "dbt/refresh-different-project-state/": (INPUT, "", ""),
     "dbt/refresh-code-missing/": (INPUT, "", ""),
@@ -269,11 +280,6 @@ def df_source_and_table(g):
     g["tables"].append(t)
 
 
-def df_unknown_dependency(g):
-    df_table(g, "mart", "daily_revenue")["dependencyTargets"].append(
-        {"schema": "staging", "name": "no_such_action", "database": "flowtract-fixture"})
-
-
 def df_unknown_strategy(g):
     df_table(g, "mart", "orders_current")["incrementalStrategy"] = "DELETE_INSERT"
 
@@ -300,9 +306,6 @@ def dataform_cases():
     df_case("dangling-dependency",
             "The view staging.stg_orders is removed although mart.daily_revenue and others depend on it.",
             df_remove_stg_orders)
-    df_case("unknown-dependency",
-            "mart.daily_revenue lists a dependency target that no action or declaration has.",
-            df_unknown_dependency)
     df_case("missing-query",
             "The table mart.valid_orders has no `query` (no compiled SQL).",
             df_no_query)
@@ -556,9 +559,6 @@ def dbt_cases():
 
     dbt_both("args-defer", "run_results.json says the compile was made with `args.defer: true`.",
              lambda m: None, run_args("defer", True))
-    dbt_both("args-select",
-             "run_results.json says the compile was made with `args.select: [valid_orders]`.",
-             lambda m: None, run_args("select", ["valid_orders"]))
 
     # A key that occurs twice in the JSON text of `nodes` (two different bodies).
     m = dbt_load("creation")
@@ -704,10 +704,6 @@ def dbt_cases():
         n = hooks[0]
         n["compiled_path"] = n["compiled_path"].replace("\\.\\", "\\hooks\\..\\", 1)
 
-    pair("refresh-without-flag",
-         "The run_results.json of the full-refresh artifact has no `args.full_refresh`: nothing "
-         "records that it was compiled with the flag.", lambda m: None,
-         set_run_arg("full-refresh", "full_refresh", None), changed="full-refresh")
     pair("creation-with-flag",
          "The run_results.json of the creation artifact says `args.full_refresh: true`.",
          lambda m: None, set_run_arg("creation", "full_refresh", True), changed="creation")

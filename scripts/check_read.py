@@ -24,7 +24,11 @@ them here would repeat them. The exit codes of the list of cases and of the few 
 readings below are the one exception: they are the expectations written in
 artifacts/ALTERED-CASES.md and testdata/shop/README.md, compared with what the
 executables return, to see that the executable boundary delivers the judgement of the
-reader. Standard library only. (The environment variable
+reader. A case is kept for that and as a representative example of a reading rule on an
+artifact of the real shape, not to test the logic of the judgement again: a case that
+would differ from a listed one only in which instance of the same theorem of the
+specification it is, is not listed (testdata/shop/tools/make_altered.py names the ones
+that were removed, with the theorems). Standard library only. (The environment variable
 CHECK_READ_CASES names another list of cases than artifacts/ALTERED-CASES.md: the means to
 see this script fail on a wrong expectation.) Nothing is written outside
 a temporary directory; the altered cases are generated into it.
@@ -291,12 +295,8 @@ def check_targets(r, real):
         code, doc = r.answer(*sets[fw])
         check(code == 0, f"{fw}: read without a target (got {code})")
         well_formed_extras(fw, doc)
-    # dbt without the incremental set: targets without and with an incremental model in the closure
-    alone = ["--framework", "dbt", *AXES, "--compiled", real / "dbt" / "creation"]
-    # a required compile result that was not given is missing input (3), not an unsupported feature (4)
-    for name, expected in [("mart.customer_revenue", 0), ("mart.orders_current", 3)]:
-        code, _ = r.answer(*alone, "--target", P + name)
-        check(code == expected, f"dbt, creation set alone: target {name} gives exit code {expected} (got {code})")
+    # (The creation set of dbt alone, with and without an incremental model in the closure of the
+    # target, is read by the list of cases: "Real artifacts, read in other ways than the real pair".)
 
 
 def cases(listing):

@@ -552,7 +552,19 @@ theorem checkClosure_unique_names (g : Graph) (root : String) (S : List String)
     (h : checkClosure g root S = true) : (g.nodes.map (·.name)).Nodup :=
   (checkClosure_facts g root S h).namesNodup
 
-/-! ### Examples -/
+/-! ### Examples
+
+Three accepted closures. They show that the check accepts something, so that the theorems
+above of the form "a closure that passes the check has the property" do not hold vacuously,
+and that the two things the check must not refuse are not refused: a node outside the
+closure, and the reference of an incremental query to the state of its own table before the
+run. What the check refuses is stated by the general theorems and has no examples here: a
+dependency that is missing or comes later (`checkClosure_closed`, `edge_from_S`), a node the
+target does not depend on (`checkClosure_reachable`), a reference to the node's own table
+outside an incremental query (`self_reference_nonincremental_rejected`,
+`creation_self_reference_rejected`), an incremental query without the kind or the kind
+without the query (`checkClosure_incremental_declared`), a cycle
+(`dependency_cycle_rejected`). -/
 
 def salesNode : Node :=
   { name := "mart.sales", kind := .table, aliases := [], declaredDeps := ["stg.orders"],
@@ -567,19 +579,10 @@ def exGraph : Graph := { nodes := [salesNode, ordersNode], sources := ["raw.orde
 /-- Positive: complete closure in topological order. -/
 example : checkClosure exGraph "mart.sales" ["stg.orders", "mart.sales"] = true := by decide
 
-/-- Negative: order violates dependencies (certificate is not topological). -/
-example : checkClosure exGraph "mart.sales" ["mart.sales", "stg.orders"] = false := by decide
-
-/-- Negative: missing transitive dependency. -/
-example : checkClosure exGraph "mart.sales" ["mart.sales"] = false := by decide
-
-/-- Negative: a node the target does not depend on is added to the closure. -/
+/-- A node the target does not depend on, in the graph and outside the closure. -/
 def unrelatedNode : Node :=
   { name := "tmp.other", kind := .table, aliases := [], declaredDeps := ["raw.orders"],
     sqlRefs := ["raw.orders"], sqlDigest := "h2" }
-
-example : checkClosure { exGraph with nodes := [salesNode, ordersNode, unrelatedNode] }
-    "mart.sales" ["tmp.other", "stg.orders", "mart.sales"] = false := by decide
 
 example : checkClosure { exGraph with nodes := [salesNode, ordersNode, unrelatedNode] }
     "mart.sales" ["stg.orders", "mart.sales"] = true := by decide
@@ -592,44 +595,5 @@ def incSales : Node :=
 
 example : checkClosure { exGraph with nodes := [incSales, ordersNode] } "mart.sales"
     ["stg.orders", "mart.sales"] = true := by decide
-
-/-- Negative: the same self-reference in a table that is not incremental — in its query,
-or as an incremental query it must not have. -/
-def selfTable : Node := { salesNode with sqlRefs := ["stg.orders", "mart.sales"] }
-
-example : checkClosure { exGraph with nodes := [selfTable, ordersNode] } "mart.sales"
-    ["stg.orders", "mart.sales"] = false := by decide
-
-example : checkClosure
-    { exGraph with nodes := [{ incSales with kind := .table }, ordersNode] } "mart.sales"
-    ["stg.orders", "mart.sales"] = false := by decide
-
-/-- Negative: an incremental model whose creation query reads its own table. There is no
-state before the run when the table is created. -/
-example : checkClosure
-    { exGraph with nodes := [{ incSales with sqlRefs := ["stg.orders", "mart.sales"] }, ordersNode] }
-    "mart.sales" ["stg.orders", "mart.sales"] = false := by decide
-
-/-- Negative: a node declared incremental without an incremental query. -/
-example : checkClosure
-    { exGraph with nodes := [{ salesNode with kind := .incremental }, ordersNode] } "mart.sales"
-    ["stg.orders", "mart.sales"] = false := by decide
-
-/-- Negative: two incremental models that read each other. Only a reference to the node's
-own table is a reference to a state before the run; this is a dependency cycle, in
-whatever order the closure is presented. -/
-def cycleA : Node :=
-  { name := "a", kind := .incremental, aliases := [], declaredDeps := ["b"], sqlRefs := ["b"],
-    sqlDigest := "ha", incrementalRefs := some ["b", "a"] }
-
-def cycleB : Node :=
-  { name := "b", kind := .incremental, aliases := [], declaredDeps := ["a"], sqlRefs := ["a"],
-    sqlDigest := "hb", incrementalRefs := some ["a", "b"] }
-
-example : checkClosure { nodes := [cycleA, cycleB], sources := [] } "a" ["b", "a"] = false := by
-  decide
-
-example : checkClosure { nodes := [cycleA, cycleB], sources := [] } "a" ["a", "b"] = false := by
-  decide
 
 end Flowtract.Dependency
