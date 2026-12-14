@@ -207,7 +207,9 @@ here.
 - **Not covered by these rules** (a stated limit, not approved by the owner): `verify`,
   `check` and `instruct` run `lake build` in the Lean project they are given and remove
   that project's build directory (`.lake/build`) before every run. The specification's
-  model of effects has no removal, and no theorem covers it.
+  model of effects has no removal, and no theorem covers it. After such a run the build
+  directory holds only what the run built: run `lake build` in the project again before
+  `translate`, `docs` or an editor reads its compiled modules.
 - Flowtract communicates with nothing outside, never connects to BigQuery and never runs
   SQL.
 - Flowtract starts only the programs fixed for each operation.
@@ -275,12 +277,19 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   which decides everything: it translates the SQL again, reads the requirement systems
   and the evidence from the compiled modules as literals (no code of the project is
   evaluated by it), asks the Lean kernel about every theorem, and builds the report.
-  The build directory is removed so that the project's own compiled modules are the
-  compilation of its sources of that run; sources, `flowtract.toml` and
-  `.lake/packages` are not touched, and compiled modules of dependency packages are
-  taken as found. `verify` and `instruct` write files only with `--out`, under the
-  rules of `translate`, with the exception for generated files stated above. See
-  [Verifying](#verifying-a-final-table) and `docs/verify-guide.md`.
+  The build directory is removed (only when `.lake` and `.lake/build` are real
+  directories inside the project; a link or junction is refused and nothing is
+  removed) so that the project's own compiled modules are the compilation of its
+  sources of that run. The build has two phases, the specification first and the
+  proofs second, with an empty artifact cache; the SHA-256 of every compiled file read
+  as the specification is recorded after the first phase and compared again later, so
+  that a proof file cannot leave the compiled requirement replaced. Sources,
+  `flowtract.toml` and `.lake/packages` are not touched. The compiled modules of
+  Flowtract's formal package and of the Lean distribution are taken as found; a
+  project that uses any other Lean package is refused. `verify` and `instruct` write
+  files only with `--out`, under the rules of `translate`, with the exception for
+  generated files stated above. See [Verifying](#verifying-a-final-table) and
+  `docs/verify-guide.md`.
 - The catalog commands write only into the named output directory, refuse an output directory
   that is inside or contains an input, replace an earlier catalog only with
   `--overwrite yes`, and open no network connection themselves (the Lean toolchain
@@ -399,12 +408,18 @@ Available now:
   Dataform artifact and from the real dbt compile results, with three propositions
   (every amount is positive; no row that does not come from a qualifying order; every
   qualifying order is output) whose Lean proofs were written by a separate AI session
-  from the generated work package alone. Cases that must not be established (no proof,
-  a wrong proof, `sorry`, an extra axiom, the filter removed from the SQL with the old
-  proof left, unsupported SQL, no proposition, an unstated assumption, an edited
-  generated file, replaced compiled files) end with a code other than 0 in
-  `scripts/check_verify.py`. All of this was run on one Windows development machine
-  only; it has not yet been run on GitHub runners. <!-- E3-CI -->
+  from the generated work package alone. A second such session, given the second
+  version of the work package and not the first proofs, wrote the proofs again (140
+  lines, one build; the committed proofs are those of the first session, 251 lines).
+  Both sessions were started by the implementing AI on the same machine: this is not
+  an independent user study. Cases that must not be established (no proof, a wrong
+  proof, `sorry`, an extra axiom, the filter removed from the SQL with the old proof
+  left, unsupported SQL, no proposition, an unstated assumption, an edited generated
+  file, a statement defined in a proof module, replaced compiled files, a build
+  directory or a requirement module outside the project's own build, a prepared
+  artifact cache, a proof file that replaces compiled files while it is built) end
+  with a code other than 0 in `scripts/check_verify.py`. All of this was run on one
+  Windows development machine only; it has not yet been run on GitHub runners. <!-- E3-CI -->
 
 Not implemented:
 
@@ -490,8 +505,19 @@ more cases than the model allowed; compiled files of the user's project were tru
 be the build of its sources). The third is not closed and is reported to the owner as
 a new significant trust boundary: that the goal a proof is compared with is the goal
 of the SQL of this run is established by program code of the verifier and by the Lean
-kernel, not by a theorem. The re-review of the fixes is not recorded in this text.
-<!-- E3-REREVIEW --> Whether a review is passed is
+kernel, not by a theorem. A re-review of the fixes judged the first finding resolved
+and the second only partly fixed: a build directory named in the project's lakefile
+still gave a wrong exit code 0. After that fix, a confirmation review found three
+further ways to a wrong exit code 0 with unchanged requirement sources and ran each:
+Lake's artifact cache, a replaced compiled module of Flowtract's formal package, and
+one `#eval` line in the proof file. The cache and the proof file were answered by
+changes (an empty cache per run; a build in two phases with a record of the compiled
+specification). The formal package is answered only in part: a compiled module of it
+that was altered before the run is not detected unless declarations covered by the
+semantics digest differ. This, and the fact that building a project runs its code
+without a sandbox, are stated trust boundaries and open items for the owner. A further
+confirmation review was running when this text was written; the record is
+`docs/formal-review.md`. Whether a review is passed is
 the owner's judgement, and no review is called passed. Of the 244
 conditions of the 32 requirements, 210 have formal propositions attached and 34 have none (not yet
 formalized, left to the inspection of the product, or left to human judgement). These
@@ -892,7 +918,9 @@ succeeds.
 
 Other ends: 1 a proposition is not proved, or there is nothing to verify; 2 wrong use;
 3 unusable input (no `[verify]` table, a project that does not build, a requirement
-system that cannot be read as written, and whatever `translate` refuses as input);
+system that cannot be read as written, a project layout that is refused — below —, a
+compiled file of the specification that changed during the run, and whatever
+`translate` refuses as input);
 4 outside the supported range (the SQL, an incremental table, a task other than
 `prove`, a project built against another formal semantics than the tool's); 5 a failure
 of the tool, a resource limit, a missing or different Lean toolchain. A failure is
@@ -906,12 +934,35 @@ What the verification rests on and does not prove (also stated in every report):
   proof is compared with corresponds to the SQL of the run is therefore established by
   that code and by tests, not by a theorem. The theorems of the specification say what
   exit code 0 means *if* those facts are true;
-- `lake` and the Lean compiler, that no file changes between the build and its loading,
-  and the compiled modules of the packages the project depends on (they are not built
-  again; what the semantics digest covers is compared with the tool, and what a proof
-  refers to is checked again by the kernel);
+- `lake` and the Lean compiler; the Lean distribution (its version and revision are
+  compared, its content is not); and the compiled modules of Flowtract's formal
+  package, which are taken as found: what the semantics digest covers is compared with
+  the tool, what a proof refers to is checked again by the kernel, and a change during
+  the run is detected, but **a module of the formal package that was altered before
+  the run is not detected unless a declaration covered by the digest differs — and
+  such a module can change what the project's own sources mean when they are
+  compiled**. Keep the directory of the formal package in a trusted state;
+- **building a Lean project runs its code with your rights, also the code of a proof
+  file, and there is no sandbox.** The build in two phases and the comparison of bytes
+  close one thing: that building the proofs replaces the compiled specification and
+  leaves it replaced. Not excluded: a program started during the build that changes a
+  file and puts the recorded bytes back between two comparisons; code of the lakefile
+  or of the specification modules, which runs before the record is made; code that
+  changes Flowtract's executables, the toolchain or a running process. The comparison
+  of bytes is program code, not a theorem. Verify proofs you do not trust in an
+  isolated environment (a CI runner or a container);
 - everything `translate` rests on (the analyzer, the formal semantics, the framework's
   standard statements; see above).
+
+Project layouts that are refused today (exit code 3; a narrowed range, the
+implementer's judgement, open for the owner's decision): a lakefile that puts the build
+directory elsewhere; a `.lake` or `.lake/build` that is a link or junction; **any Lean
+package other than Flowtract's formal package and the Lean distribution — so proofs
+cannot use Mathlib or Batteries, and shared definitions cannot live in a separate Lake
+package for now** (separate modules of one package work); a requirement system,
+statement or assumption defined outside the modules named as specification; a
+specification that imports the proofs or the generated goals module. Every run compiles
+the project from the beginning.
 
 ## Building and generating the catalog
 
@@ -965,9 +1016,10 @@ python scripts/check_translate.py target/release/flowtract-dev \
   formal/.lake/build/bin/flowtract-translate formal/.lake/build/bin/flowtract-model \
   <analyzer bundle dir> testdata/shop
 
-# 8. check verify, check and instruct on the fictional projects
+# 8. check verify, check and instruct on the fictional projects, after step 7
 #    (the commands run `lake build` in copies of the fixture projects and in the fixture
-#    projects themselves; a check of what no proof covers, not a proof)
+#    projects themselves, whose build directories they remove; the script builds the two
+#    fixture projects again at its end; a check of what no proof covers, not a proof)
 python scripts/check_verify.py target/release/flowtract-dev \
   formal/.lake/build/bin/flowtract-verify formal/.lake/build/bin/flowtract-model \
   <analyzer bundle dir> testdata/shop

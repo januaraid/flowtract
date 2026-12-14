@@ -699,6 +699,48 @@ formal model. What it rests on and does not establish:
   reads every node as a table): the meaning of the goal is stated by `Verify.postGoal`
   and `Verify.successGoal` directly, and `Verify.goal_post_iff` /
   `Verify.goal_success_iff` hold for closures without views.
+* **The build of the user's Lean project (E3).** The requirement system, the statements,
+  the assumptions, the evidence and the proofs are read from compiled modules, and
+  nothing of what follows is a definition or a theorem of this specification: it is
+  program code of the shell and of the verifier, described in the reports by
+  `Verify.trustStatements`. In every run the shell removes the build directory
+  `.lake/build` of the project and has `lake` build it again in two phases — the modules
+  of the specification first, the modules of the proofs second —, with a new and empty
+  directory as the artifact cache of every `lake` process of the run. After the first
+  phase the SHA-256 of every compiled file that is read as the specification is recorded
+  (the modules of the project built in that phase and the modules of the formal package
+  they and the semantics digest need); the bytes are compared again after the proofs are
+  built and after the verifier has answered, and the verifier refuses a requirement
+  system, a statement or an assumption that is not defined in a module of the first
+  phase, and a module of the project that is read from anywhere but that build
+  directory. This closes one thing: that the build of the proofs replaces compiled files
+  of the specification and leaves them replaced. Trusted, and not established:
+  - **Building runs code of the project with the rights of the caller** — its lakefile,
+    and macros, elaborators and commands such as `#eval` in its source files, also in a
+    proof file. There is no sandbox. Not excluded: a program started during the build
+    that changes a compiled file and puts the recorded bytes back between two
+    comparisons; code of the lakefile or of the specification modules, which runs before
+    the record is made; code that changes the executables of Flowtract, the Lean
+    toolchain, `lake` or a running process.
+  - The comparison of bytes is made by the shell; it is a check of the implementation
+    and is proved nowhere. That the artifact cache takes no part rests on how the pinned
+    version of `lake` reads its settings.
+  - `lake` and the Lean compiler: that the compiled files of the first phase are the
+    compilation of source files, and of the files a reader takes for the sources of the
+    project (the lakefile decides which files are compiled; it is not read).
+  - **The compiled modules of the formal package are taken as found.** They are
+    recognised by the root name of their modules alone, are not built again by the run,
+    and their bytes are not compared with the modules the tool was built with. Checked
+    of them: the declarations the semantics digest covers, against the tool; every
+    declaration a theorem or a goal refers to, again by the kernel; their bytes during
+    the run, from the first phase on. **Not detected: a compiled module of the formal
+    package that was altered before the run, unless a declaration covered by the digest
+    differs. Such a module can change what the source files of the project mean when
+    they are compiled** (an added macro, notation, elaborator, instance or coercion),
+    with every covered declaration unchanged.
+  - The Lean distribution: the version and the source revision written in its compiled
+    files are compared with those of the Lean the tool was built with; its content is
+    not hashed.
 * **The hand-over.** The text of the input document of `flowtract-translate` is scanned
   for objects with a repeated key before it is parsed, and its objects are checked for
   members the protocol does not name; this is transport code of the executable, not a

@@ -178,7 +178,9 @@ the generated modules included.
 * `Shop/Proofs.lean` holds the proofs and the evidence list `Shop.evidence`, which names a
   proof and a satisfiability witness for each of the three propositions. The proofs were
   written by an AI session separate from the implementer, from the work package of
-  `instruct` alone (its first version). With them `flowtract verify` ended with 0 for
+  `instruct` alone (its first version; a second session wrote proofs from the second
+  version, and those are not the committed ones; both sessions were started by the
+  implementing AI, which is not an independent user study). With them `flowtract verify` ended with 0 for
   `mart.valid_orders`, from the Dataform artifact and from the three dbt compile results,
   on one Windows development machine; it has not yet been run on GitHub runners.
   <!-- E3-CI --> That result is under the trust boundaries the report lists; it says
