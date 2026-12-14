@@ -103,7 +103,7 @@ it; `Translate.step` refuses such a target, so no generated model has that shape
 例: 上のモデルなら、`raw.orders` の内容から、取消でなく金額が正の行の 3 列を、任意の並び順で返して
 成功する。 -/
 def modelSem (ctx : Ctx) (m : Model) : Semantics Database Table :=
-  closureSem (srcSem (coreEnv ctx)) queryReads m.nodes m.target
+  closureSem (srcSem (coreEnv ctx)) queryReads queryUnfiltered m.nodes m.target
 
 /-- **A model without logical views means what the pipeline of its tables means**: the
 run of the nodes in dependency order, each replaced by the result of its definition

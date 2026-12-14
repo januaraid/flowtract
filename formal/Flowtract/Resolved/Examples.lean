@@ -372,7 +372,7 @@ theorem viewChain_sound (env : Env) (hreg : env.reg = Registry.core) (stamp : St
     Translate.closureStmtsSem env (layoutOf (Translate.schemasAfter inputs [stgView, martItem]))
         (Translate.closureStmts [stgView, martItem]) "flowtract-fixture.mart.open_orders"
         (ordersDb stamp) o ↔
-      Pipeline.closureSem (Sql.srcSem env) Pipeline.queryReads
+      Pipeline.closureSem (Sql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered
         (Translate.closureModel [stgView, martItem]) "flowtract-fixture.mart.open_orders"
         (erase (layoutOf (Translate.schemasAfter inputs [stgView, martItem])) (ordersDb stamp)) o :=
   Translate.translate_closure_sound (hreg ▸ core_consistent) inputs [stgView, martItem] _

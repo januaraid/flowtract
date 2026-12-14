@@ -2429,7 +2429,9 @@ does not make the run fail by itself; the failure is a failure of the node that 
 the view. A view may read views defined before it.
 
 * `ClosureNode` — a node of a closure: a table (`NodeProgram`) or a view (a query).
-* `withViews` — the meaning of a query read in the presence of view definitions.
+* `readViews`, `withViews` — the meaning of a query read in the presence of view
+  definitions: the views first and then the query (`readViews`), and in addition the
+  failures of the query on the rows the views have without their filters.
 * `RunClosure`, `closureSem` — the run of a closure and its meaning for a target.
 * `closureSem_asTables` — for a closure without views this is exactly
   `dagSem (nodeSem sem)`: every theorem about closures of tables stays usable.
@@ -2452,6 +2454,20 @@ the view. A view may read views defined before it.
   between the run and the reference; it is therefore not given.
 
 ## What `withViews` does and does not say
+
+The engine runs a reader of a view as **one statement** with the query of the view in
+the place of the view, and may evaluate the expressions of that statement in any order.
+`withViews` says of it: the successful results are those of "the view first, then the
+reader"; the reader fails when the view fails, and may also fail when one of its own
+expressions fails on a row the view has **without its filter** (and without the filters
+of the views below it) — a row the filter drops is still a row on which the engine may
+evaluate the reader's expressions. This is the freedom the model of one statement gives
+to one statement (`Query.RowErr`, `Conn.Out`); `Pipeline.inlined_permitted`
+(`Flowtract.Pipeline.Inline`) proves, for one reader over one view of the exact fragment,
+that every outcome of the inlined statement is permitted. Not covered by a theorem: a
+chain of views (the definition removes every filter of the chain), and a view whose own
+filter can fail on a row a view below it drops when it is read without filters (such a
+view is outside the exact fragment and is refused).
 
 Every direct reference of a query to a view is one evaluation of the view, and a view
 that reads another view evaluates it on its own: two readers of one view do not share an
@@ -2488,32 +2504,102 @@ def ClosureNode.program {α : Type} : ClosureNode α → NodeProgram α
 例: `SELECT … FROM stg.orders` は `stg.orders`。 -/
 def queryReads (q : Query) : List String := [q.source]
 
-/-- **The meaning of a query read in the presence of views.** `views` lists the view
-definitions that exist at that moment, latest first. A view the query reads is evaluated
-first (with the views defined before it), on the database of that moment; its result
-stands under the name of the view while the query is evaluated. If the evaluation of the
-view fails or does not end, so does the query. A view the query does not read is not
-evaluated.
+/-- 意味: クエリから WHERE の条件を外したもの（条件を、常に TRUE のリテラルに置き換える）。ビューの
+クエリについて、「ビューの絞り込みで落ちる行も含めた、ビューの行」を表すのに使う（`withViews`）。
 
-意味: ビューの定義があるときの、クエリの意味。`views` は、その時点で定義されているビュー（名前と
-クエリ）を、新しいものから順に並べたもの。クエリが読むビューは、その時点のデータベースで、先に
-評価する（そのビューより前に定義されたビューを使ってよい）。評価の結果を、ビューの名前のテーブル
-として置いた上で、クエリを評価する。ビューの評価が失敗すれば、クエリも失敗する。クエリが読まない
-ビューは評価しない。
+例: `SELECT order_id FROM raw.orders WHERE NOT is_cancelled` は `SELECT order_id FROM raw.orders`
+（条件は TRUE）になる。 -/
+def queryUnfiltered (q : Query) : Query := { q with filter := .lit .bool (Value.bool true) }
+
+/-- **A query evaluated after the views it reads, each view evaluated as written.**
+`views` lists the view definitions that exist at that moment, latest first. A view the
+query reads is evaluated first (with the views defined before it), on the database of
+that moment; its result stands under the name of the view while the query is evaluated.
+If the evaluation of the view fails or does not end, so does the query. A view the query
+does not read is not evaluated. This is one part of the meaning of a reader of views
+(`withViews`), not the whole of it: it never evaluates an expression of the reader on a
+row that the filter of a view dropped.
+
+意味: ビューの定義を、書かれたとおりに先に評価してから、クエリを評価したときの結果。`views` は、
+その時点で定義されているビュー（名前とクエリ）を、新しいものから順に並べたもの。クエリが読むビューは、
+その時点のデータベースで、先に評価する（そのビューより前に定義されたビューを使ってよい）。評価の
+結果を、ビューの名前のテーブルとして置いた上で、クエリを評価する。ビューの評価が失敗すれば、クエリも
+失敗する。クエリが読まないビューは評価しない。これは、ビューを読むクエリの意味（`withViews`）の
+一部であって、全部ではない: この評価では、ビューの絞り込みで落ちた行の上で、読む側の式が評価される
+ことがない。
 
 例: ビュー `stg.open`（`SELECT … FROM raw.orders WHERE …`）があるとき、
 `SELECT … FROM stg.open` は、その時点の `raw.orders` から `stg.open` の結果を求め、それを読む。 -/
-def withViews {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) :
+def readViews {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) :
     List (String × α) → α → Semantics Database Table
   | [], a => sem a
   | (v, av) :: earlier, a => fun db o =>
     if v ∈ reads a then
-      ∃ ov, withViews sem reads earlier av db ov ∧
+      ∃ ov, readViews sem reads earlier av db ov ∧
         match ov with
-        | .success t => withViews sem reads earlier a (setTable db v t) o
+        | .success t => readViews sem reads earlier a (setTable db v t) o
         | .failure => o = .failure
         | .divergence => o = .divergence
-    else withViews sem reads earlier a db o
+    else readViews sem reads earlier a db o
+
+/-- 意味: ビューの定義の一覧の、どのビューのクエリからも絞り込みを外したもの（`unf` が、クエリから
+絞り込みを外す操作。SQL のクエリでは `queryUnfiltered`）。
+
+例: `stg.open`（`… WHERE NOT is_cancelled`）の一覧は、`stg.open`（条件なし）の一覧になる。 -/
+def unfilteredViews {α : Type} (unf : α → α) (views : List (String × α)) : List (String × α) :=
+  views.map fun x => (x.1, unf x.2)
+
+/-- **The meaning of a query read in the presence of views.** `views` lists the view
+definitions that exist at that moment, latest first; `unf` removes the filter of a query
+(`queryUnfiltered`). For a query that reads the latest view, the permitted outcomes are
+
+* (A) the view is evaluated first (itself read through the views before it, with this
+  same meaning), on the database of that moment, and the query is evaluated with the
+  result under the name of the view; a failure of the view is a failure of the query;
+* (B) in addition **failure**, whenever the query fails on the rows the view has when
+  **no filter is applied** — the view's query without its filter, read through the views
+  before it without their filters (`readViews` on `unfilteredViews`).
+
+(B) is there because the engine does not evaluate a view first: it inlines the query of
+the view into its reader and may evaluate the expressions of the one statement in any
+order, so an expression of the reader may be evaluated, and fail, on a row that the
+filter of the view drops. The model of one statement says the same of one statement
+(`Query.RowErr`: an error of the select list on a row the filter drops; `Conn.Out`:
+`FALSE AND <error>` may be the error). (B) adds failures only: the successful results are
+those of (A). For one reader over one view of the exact fragment every outcome of the
+inlined statement is permitted (`inlined_permitted`). A view the query does not read is
+not evaluated.
+
+意味: ビューの定義があるときの、クエリの意味。`views` は、その時点で定義されているビュー（名前と
+クエリ）を、新しいものから順に並べたもの。`unf` は、クエリから絞り込みを外す操作
+（`queryUnfiltered`）。クエリがいちばん新しいビューを読むとき、許される結果は次の 2 つである。
+(A) そのビューを、その時点のデータベースで先に評価し（ビュー自身も、それより前のビューを、この同じ
+意味で読む）、結果をビューの名前のテーブルとして置いた上で、クエリを評価した結果。ビューの評価が
+失敗すれば、クエリも失敗する。(B) それに加えて、**絞り込みを適用しないときにビューが持つ行**（ビューの
+クエリから絞り込みを外し、それより前のビューも絞り込みを外して読んだ結果）の上でクエリが失敗するなら、
+**失敗**。(B) があるのは、実行エンジンがビューを先に評価するのではなく、ビューのクエリを読む側に
+展開して 1 つの文として実行し、その文の式をどの順で評価してもよいからである: 読む側の式が、ビューの
+絞り込みで落ちる行の上で評価されて失敗することがありうる（1 つの文のモデルも、1 つの文について同じ
+ことを言う）。(B) が加えるのは失敗だけで、成功した結果は (A) のものだけである。クエリが読まない
+ビューは評価しない。
+
+例: ビュー `stg.open`（`SELECT amount FROM raw.orders WHERE keep`）があるとき、
+`SELECT ABS(amount) FROM stg.open` は、`keep` が FALSE の行の `amount` で `ABS` があふれるなら、
+失敗してよい（その行は結果には現れないが、式が評価されうる）。 -/
+def withViews {α : Type} (sem : α → Semantics Database Table) (reads : α → List String)
+    (unf : α → α) : List (String × α) → α → Semantics Database Table
+  | [], a => sem a
+  | (v, av) :: earlier, a => fun db o =>
+    if v ∈ reads a then
+      (∃ ov, withViews sem reads unf earlier av db ov ∧
+        match ov with
+        | .success t => withViews sem reads unf earlier a (setTable db v t) o
+        | .failure => o = .failure
+        | .divergence => o = .divergence) ∨
+      (o = .failure ∧ ∃ tu,
+        readViews sem reads (unfilteredViews unf earlier) (unf av) db (.success tu) ∧
+          withViews sem reads unf earlier a (setTable db v tu) .failure)
+    else withViews sem reads unf earlier a db o
 
 /-- **The run of a closure of tables and views.** The nodes are run in the given order.
 A table node evaluates its definition on the database of that moment — reading the views
@@ -2528,26 +2614,27 @@ evaluates nothing: its query joins the view definitions (`views`, latest first).
 
 例: ビュー `stg.open`、テーブル `mart.sales` の順の閉包。`stg.open` のノードでは何も評価されず、
 `mart.sales` のノードが `stg.open` を読むときに、その時点の入力で `stg.open` のクエリが評価される。 -/
-inductive RunClosure {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) :
+inductive RunClosure {α : Type} (sem : α → Semantics Database Table) (reads : α → List String)
+    (unf : α → α) :
     List (String × α) → List (String × ClosureNode α) → Database → Outcome Database → Prop
-  | nil (views : List (String × α)) (db : Database) : RunClosure sem reads views [] db (.success db)
+  | nil (views : List (String × α)) (db : Database) : RunClosure sem reads unf views [] db (.success db)
   | table {views : List (String × α)} {n : String} {P : NodeProgram α}
       {rest : List (String × ClosureNode α)} {db : Database} {t : Table} {o : Outcome Database} :
-      nodeSem (withViews sem reads views) n P db (.success t) →
-      RunClosure sem reads views rest (setTable db n t) o →
-      RunClosure sem reads views ((n, .table P) :: rest) db o
+      nodeSem (withViews sem reads unf views) n P db (.success t) →
+      RunClosure sem reads unf views rest (setTable db n t) o →
+      RunClosure sem reads unf views ((n, .table P) :: rest) db o
   | tableFail {views : List (String × α)} {n : String} {P : NodeProgram α}
       {rest : List (String × ClosureNode α)} {db : Database} :
-      nodeSem (withViews sem reads views) n P db .failure →
-      RunClosure sem reads views ((n, .table P) :: rest) db .failure
+      nodeSem (withViews sem reads unf views) n P db .failure →
+      RunClosure sem reads unf views ((n, .table P) :: rest) db .failure
   | tableDiverge {views : List (String × α)} {n : String} {P : NodeProgram α}
       {rest : List (String × ClosureNode α)} {db : Database} :
-      nodeSem (withViews sem reads views) n P db .divergence →
-      RunClosure sem reads views ((n, .table P) :: rest) db .divergence
+      nodeSem (withViews sem reads unf views) n P db .divergence →
+      RunClosure sem reads unf views ((n, .table P) :: rest) db .divergence
   | view {views : List (String × α)} {n : String} {q : α}
       {rest : List (String × ClosureNode α)} {db : Database} {o : Outcome Database} :
-      RunClosure sem reads ((n, q) :: views) rest db o →
-      RunClosure sem reads views ((n, .view q) :: rest) db o
+      RunClosure sem reads unf ((n, q) :: views) rest db o →
+      RunClosure sem reads unf views ((n, .view q) :: rest) db o
 
 /-- 意味: 対象 `target` が閉包の中の論理ビューであるとき、そのクエリと、それより前に定義された
 ビューの一覧（新しいものから順）。対象がテーブルであるか、閉包に無ければ「なし」。`views` は、
@@ -2592,41 +2679,57 @@ def targetSupported {α : Type} (nodes : List (String × ClosureNode α)) (targe
 例: ビュー `stg.open`、テーブル `mart.sales` の順の閉包で、対象 `mart.sales` について、入力
 `raw.orders` から得られる `mart.sales` の内容。 -/
 def closureSem {α : Type} (sem : α → Semantics Database Table) (reads : α → List String)
-    (nodes : List (String × ClosureNode α)) (target : String) : Semantics Database Table :=
+    (unf : α → α) (nodes : List (String × ClosureNode α)) (target : String) : Semantics Database Table :=
   match viewTarget? [] nodes target with
-  | none => fun db o => ∃ o', RunClosure sem reads [] nodes db o' ∧ output target o' = o
+  | none => fun db o => ∃ o', RunClosure sem reads unf [] nodes db o' ∧ output target o' = o
   | some (views, q) =>
-    if nodes.all (·.2.isView) then withViews sem reads views q else fun _ _ => True
+    if nodes.all (·.2.isView) then withViews sem reads unf views q else fun _ _ => True
 
 /-- 意味: テーブルの定義だけの並びを、テーブルと論理ビューの閉包として見たもの（ビューは無い）。 -/
 def asTables {α : Type} (nodes : List (String × NodeProgram α)) : List (String × ClosureNode α) :=
   nodes.map fun x => (x.1, .table x.2)
 
-theorem withViews_nil {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) :
-    withViews sem reads [] = sem := by
+theorem readViews_cons {α : Type} (sem : α → Semantics Database Table) (reads : α → List String)
+    (v : String) (av : α) (earlier : List (String × α)) (a : α) (db : Database)
+    (o : Outcome Table) :
+    readViews sem reads ((v, av) :: earlier) a db o ↔
+      if v ∈ reads a then
+        ∃ ov, readViews sem reads earlier av db ov ∧
+          match ov with
+          | .success t => readViews sem reads earlier a (setTable db v t) o
+          | .failure => o = .failure
+          | .divergence => o = .divergence
+      else readViews sem reads earlier a db o := Iff.rfl
+
+theorem withViews_nil {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) (unf : α → α) :
+    withViews sem reads unf [] = sem := by
   funext a
   rfl
 
 theorem withViews_cons {α : Type} (sem : α → Semantics Database Table) (reads : α → List String)
+    (unf : α → α)
     (v : String) (av : α) (earlier : List (String × α)) (a : α) (db : Database)
     (o : Outcome Table) :
-    withViews sem reads ((v, av) :: earlier) a db o ↔
+    withViews sem reads unf ((v, av) :: earlier) a db o ↔
       if v ∈ reads a then
-        ∃ ov, withViews sem reads earlier av db ov ∧
+        (∃ ov, withViews sem reads unf earlier av db ov ∧
           match ov with
-          | .success t => withViews sem reads earlier a (setTable db v t) o
+          | .success t => withViews sem reads unf earlier a (setTable db v t) o
           | .failure => o = .failure
-          | .divergence => o = .divergence
-      else withViews sem reads earlier a db o := Iff.rfl
+          | .divergence => o = .divergence) ∨
+        (o = .failure ∧ ∃ tu,
+          readViews sem reads (unfilteredViews unf earlier) (unf av) db (.success tu) ∧
+            withViews sem reads unf earlier a (setTable db v tu) .failure)
+      else withViews sem reads unf earlier a db o := Iff.rfl
 
 theorem runClosure_table_iff {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) (views : List (String × α)) (n : String) (P : NodeProgram α)
+    (reads : α → List String) (unf : α → α) (views : List (String × α)) (n : String) (P : NodeProgram α)
     (rest : List (String × ClosureNode α)) (db : Database) (o : Outcome Database) :
-    RunClosure sem reads views ((n, .table P) :: rest) db o ↔
-      (∃ t, nodeSem (withViews sem reads views) n P db (.success t) ∧
-        RunClosure sem reads views rest (setTable db n t) o) ∨
-      (o = .failure ∧ nodeSem (withViews sem reads views) n P db .failure) ∨
-      (o = .divergence ∧ nodeSem (withViews sem reads views) n P db .divergence) := by
+    RunClosure sem reads unf views ((n, .table P) :: rest) db o ↔
+      (∃ t, nodeSem (withViews sem reads unf views) n P db (.success t) ∧
+        RunClosure sem reads unf views rest (setTable db n t) o) ∨
+      (o = .failure ∧ nodeSem (withViews sem reads unf views) n P db .failure) ∨
+      (o = .divergence ∧ nodeSem (withViews sem reads unf views) n P db .divergence) := by
   constructor
   · intro h
     cases h with
@@ -2639,10 +2742,10 @@ theorem runClosure_table_iff {α : Type} (sem : α → Semantics Database Table)
     · exact .tableDiverge hd
 
 theorem runClosure_view_iff {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) (views : List (String × α)) (n : String) (q : α)
+    (reads : α → List String) (unf : α → α) (views : List (String × α)) (n : String) (q : α)
     (rest : List (String × ClosureNode α)) (db : Database) (o : Outcome Database) :
-    RunClosure sem reads views ((n, .view q) :: rest) db o ↔
-      RunClosure sem reads ((n, q) :: views) rest db o := by
+    RunClosure sem reads unf views ((n, .view q) :: rest) db o ↔
+      RunClosure sem reads unf ((n, q) :: views) rest db o := by
   constructor
   · intro h
     cases h with
@@ -2650,9 +2753,9 @@ theorem runClosure_view_iff {α : Type} (sem : α → Semantics Database Table)
   · exact fun h => .view h
 
 theorem runClosure_asTables {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) : ∀ (nodes : List (String × NodeProgram α)) (db : Database)
+    (reads : α → List String) (unf : α → α) : ∀ (nodes : List (String × NodeProgram α)) (db : Database)
     (o : Outcome Database),
-    RunClosure sem reads [] (asTables nodes) db o ↔ RunDag (fun n P => nodeSem sem n P) nodes db o
+    RunClosure sem reads unf [] (asTables nodes) db o ↔ RunDag (fun n P => nodeSem sem n P) nodes db o
   | [], db, o => by
     constructor
     · intro h
@@ -2662,7 +2765,7 @@ theorem runClosure_asTables {α : Type} (sem : α → Semantics Database Table)
       cases h
       exact .nil [] db
   | (n, P) :: rest, db, o => by
-    have ih := fun db' => runClosure_asTables sem reads rest db' o
+    have ih := fun db' => runClosure_asTables sem reads unf rest db' o
     have hcons : asTables ((n, P) :: rest) = (n, .table P) :: asTables rest := rfl
     rw [hcons, runClosure_table_iff, withViews_nil]
     constructor
@@ -2697,16 +2800,16 @@ theorem viewTarget?_asTables {α : Type} (views : List (String × α)) (target :
 * `nodes` — テーブルの定義の並び（依存の順）。例: `stg.orders` と `mart.sales`
 * `target` — 対象のテーブルの名前。例: `mart.sales` -/
 theorem closureSem_asTables {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) (nodes : List (String × NodeProgram α)) (target : String) :
-    closureSem sem reads (asTables nodes) target = dagSem (fun n P => nodeSem sem n P) nodes target := by
+    (reads : α → List String) (unf : α → α) (nodes : List (String × NodeProgram α)) (target : String) :
+    closureSem sem reads unf (asTables nodes) target = dagSem (fun n P => nodeSem sem n P) nodes target := by
   funext db o
   simp only [closureSem, viewTarget?_asTables, dagSem]
   apply propext
   constructor
   · rintro ⟨o', h, ho⟩
-    exact ⟨o', (runClosure_asTables sem reads nodes db o').1 h, ho⟩
+    exact ⟨o', (runClosure_asTables sem reads unf nodes db o').1 h, ho⟩
   · rintro ⟨o', h, ho⟩
-    exact ⟨o', (runClosure_asTables sem reads nodes db o').2 h, ho⟩
+    exact ⟨o', (runClosure_asTables sem reads unf nodes db o').2 h, ho⟩
 
 /-- **クエリが読まないビューは、評価されない（その定義は、クエリの結果に関わらない）。** いちばん
 新しいビューをクエリが読まなければ、そのビューの定義があっても無くても、クエリの意味は同じである。
@@ -2719,9 +2822,9 @@ theorem closureSem_asTables {α : Type} (sem : α → Semantics Database Table)
 * `earlier` — それより前に定義されたビュー。例: `stg.open`
 * `a` — 評価するクエリ。例: `SELECT … FROM stg.open` -/
 theorem withViews_unread {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) (v : String) (av : α) (earlier : List (String × α)) (a : α)
+    (reads : α → List String) (unf : α → α) (v : String) (av : α) (earlier : List (String × α)) (a : α)
     (h : v ∉ reads a) :
-    withViews sem reads ((v, av) :: earlier) a = withViews sem reads earlier a := by
+    withViews sem reads unf ((v, av) :: earlier) a = withViews sem reads unf earlier a := by
   funext db o
   simp only [withViews, h, ite_false]
 
@@ -2736,11 +2839,11 @@ theorem withViews_unread {α : Type} (sem : α → Semantics Database Table)
 * `a` — ビューを読むクエリ。例: `SELECT … FROM stg.open`
 * `db` — その時点のデータベース -/
 theorem withViews_view_failure {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) (v : String) (av : α) (earlier : List (String × α)) (a : α)
-    (db : Database) (h : v ∈ reads a) (hf : withViews sem reads earlier av db .failure) :
-    withViews sem reads ((v, av) :: earlier) a db .failure := by
+    (reads : α → List String) (unf : α → α) (v : String) (av : α) (earlier : List (String × α)) (a : α)
+    (db : Database) (h : v ∈ reads a) (hf : withViews sem reads unf earlier av db .failure) :
+    withViews sem reads unf ((v, av) :: earlier) a db .failure := by
   simp only [withViews, h, ite_true]
-  exact ⟨.failure, hf, trivial⟩
+  exact Or.inl ⟨.failure, hf, trivial⟩
 
 /-- 意味: テーブルと論理ビューからなる閉包の全体を型付けする。論理ビューも、そのクエリを、その
 時点のカタログ（入力テーブルと、前のノードの出力の列）のもとで型付けし、出力の列をカタログに
@@ -2769,10 +2872,16 @@ successful runs hold vacuously. Therefore:
   their schemas, such a view has exactly one outcome up to row order, a success
   (`exactView_read`), so "the view at the moment it is read" is well defined.
 
-**Trust boundary.** That BigQuery evaluates a reader of a view whose query cannot fail
-like the view's query followed by the reader is assumed; it was observed in a finite
-number of cases and is not proved. A reader of a view of the exact fragment can still
-fail when a table the view reads is absent; the model then fails too. -/
+**Trust boundary.** That a successful run of a reader of a view whose query cannot fail
+returns the rows of the view's query followed by the reader is assumed; it was observed
+in a finite number of cases and is not proved. That the reader may fail exactly when the
+view's query fails or one of the reader's expressions fails on a row of the view without
+the filters of the views (`withViews`) is assumed as well: the first half is the freedom
+of evaluation order of one statement, the second half ("in no other case") was neither
+proved nor observed. A reader of a view of the exact fragment can still fail when a
+table the view reads is absent; the model then fails too. A reader that is itself in
+the exact fragment cannot fail on typed rows, with or without the filters
+(`exactView_read`). -/
 
 /-- 意味: クエリ `a` を、ビューの定義 `views`（新しいものから順）のもとで読むときに、`a` と、`a` が
 （直接・間接に）読むビューのクエリがすべて、失敗しない範囲（`Sql.Query.ExactIn`）にあれば、`a` の
@@ -2793,6 +2902,95 @@ def exactOut (g : Registry) : Catalog → List (String × Query) → Query → O
       | none => none
     else exactOut g cat earlier a
 
+theorem queryUnfiltered_exactIn {g : Registry} {q : Query} {k : Schema} (hq : q.ExactIn g k) :
+    (queryUnfiltered q).ExactIn g k := by
+  have ht : Value.HasType (Value.bool true) .bool := Value.ofBool_hasType (some true)
+  exact ⟨hq.1, by simp [queryUnfiltered, Expr.typeOf, ht], rfl, hq.2.2.2.1, hq.2.2.2.2⟩
+
+/-- Removing the filters keeps a query and the views it reads in the exact fragment, with
+the same output columns. -/
+theorem exactOut_unfiltered (g : Registry) :
+    ∀ (views : List (String × Query)) (a : Query) (cat : Catalog) (os : Schema),
+    exactOut g cat views a = some os →
+      exactOut g cat (unfilteredViews queryUnfiltered views) a = some os ∧
+      exactOut g cat (unfilteredViews queryUnfiltered views) (queryUnfiltered a) = some os
+  | [], a, cat, os, h => by
+    refine ⟨h, ?_⟩
+    simp only [exactOut] at h
+    simp only [unfilteredViews, List.map_nil, exactOut]
+    have hsrc : (queryUnfiltered a).source = a.source := rfl
+    rw [hsrc]
+    cases hk : cat a.source with
+    | none => simp [hk] at h
+    | some k =>
+      simp only [hk] at h ⊢
+      by_cases hx : a.exactB g k = true
+      · simp only [hx, ↓reduceIte] at h
+        have hu := (Query.exactB_iff _ _ _).2 (queryUnfiltered_exactIn ((Query.exactB_iff _ _ _).1 hx))
+        simp only [hu, ↓reduceIte]
+        exact h
+      · simp [hx] at h
+  | (v, qv) :: earlier, a, cat, os, h => by
+    simp only [exactOut] at h
+    have hcons : unfilteredViews queryUnfiltered ((v, qv) :: earlier) =
+        (v, queryUnfiltered qv) :: unfilteredViews queryUnfiltered earlier := rfl
+    have hreads : queryReads (queryUnfiltered a) = queryReads a := rfl
+    rw [hcons]
+    simp only [exactOut, hreads]
+    by_cases hread : v ∈ queryReads a
+    · simp only [hread, ↓reduceIte] at h ⊢
+      cases hv : exactOut g cat earlier qv with
+      | none => simp [hv] at h
+      | some osv =>
+        simp only [hv] at h
+        rw [(exactOut_unfiltered g earlier qv cat osv hv).2]
+        exact exactOut_unfiltered g earlier a (cat.set v osv) os h
+    · simp only [hread, ↓reduceIte] at h ⊢
+      exact exactOut_unfiltered g earlier a cat os h
+
+/-- A query of the exact fragment evaluated after the views it reads (`readViews`): every
+outcome is a success with rows of the output columns. -/
+theorem exactRead_success (env : Env) (hg : env.reg.Consistent) :
+    ∀ (views : List (String × Query)) (a : Query) (cat : Catalog) (os : Schema),
+    exactOut env.reg cat views a = some os → ∀ db, Conforms cat db →
+    ∀ o, readViews (srcSem env) queryReads views a db o →
+      ∃ t, o = .success t ∧ ∀ r ∈ t, Row.HasSchema r os
+  | [], a, cat, os, h, db, hc => by
+    simp only [exactOut] at h
+    cases hk : cat a.source with
+    | none => simp [hk] at h
+    | some k =>
+      simp only [hk] at h
+      by_cases hx : a.exactB env.reg k = true
+      · simp only [hx, ↓reduceIte] at h
+        have hq := (Query.exactB_iff _ _ _).1 hx
+        have hch := node_char env hg a k hq cat hk
+        intro o ho
+        obtain ⟨t, rfl, hp⟩ := (hch db hc o).1 ho
+        exact ⟨t, rfl, fun r hr =>
+          stepExact_schema env hg a k os hq cat hk h db hc r (hp.mem_iff.2 hr)⟩
+      · simp [hx] at h
+  | (v, qv) :: earlier, a, cat, os, h, db, hc => by
+    simp only [exactOut] at h
+    by_cases hread : v ∈ queryReads a
+    · simp only [hread, ↓reduceIte] at h
+      cases hv : exactOut env.reg cat earlier qv with
+      | none => simp [hv] at h
+      | some osv =>
+        simp only [hv] at h
+        intro o ho
+        rw [readViews_cons] at ho
+        simp only [hread, ↓reduceIte] at ho
+        obtain ⟨ov, h1, h2⟩ := ho
+        obtain ⟨t1, rfl, hsch⟩ := exactRead_success env hg earlier qv cat osv hv db hc ov h1
+        exact exactRead_success env hg earlier a (cat.set v osv) os h (setTable db v t1)
+          (conforms_set v hc hsch) o h2
+    · simp only [hread, ↓reduceIte] at h
+      intro o ho
+      rw [readViews_cons] at ho
+      simp only [hread, ↓reduceIte] at ho
+      exact exactRead_success env hg earlier a cat os h db hc o ho
+
 /-- **失敗しない範囲のビューは、読まれる時点で、行の並び順を除いてただ 1 つの結果（成功）を持つ。**
 クエリ `a` と、`a` が読むビューのクエリがすべて失敗しない範囲にあり（`exactOut`）、データベースが
 カタログのテーブルをその列の型で持つとき: `a` をビューを通して評価すると、成功する結果があり、
@@ -2809,11 +3007,11 @@ def exactOut (g : Registry) : Catalog → List (String × Query) → Query → O
 theorem exactView_read (env : Env) (hg : env.reg.Consistent) :
     ∀ (views : List (String × Query)) (a : Query) (cat : Catalog) (os : Schema),
     exactOut env.reg cat views a = some os → ∀ db, Conforms cat db →
-    (∃ t, withViews (srcSem env) queryReads views a db (.success t)) ∧
-    (∀ o, withViews (srcSem env) queryReads views a db o →
+    (∃ t, withViews (srcSem env) queryReads queryUnfiltered views a db (.success t)) ∧
+    (∀ o, withViews (srcSem env) queryReads queryUnfiltered views a db o →
       ∃ t, o = .success t ∧ ∀ r ∈ t, Row.HasSchema r os) ∧
-    (∀ db' t t', DbEq db db' → withViews (srcSem env) queryReads views a db (.success t) →
-      withViews (srcSem env) queryReads views a db' (.success t') → List.Perm t t')
+    (∀ db' t t', DbEq db db' → withViews (srcSem env) queryReads queryUnfiltered views a db (.success t) →
+      withViews (srcSem env) queryReads queryUnfiltered views a db' (.success t') → List.Perm t t')
   | [], a, cat, os, h, db, hc => by
     simp only [exactOut] at h
     cases hk : cat a.source with
@@ -2849,24 +3047,40 @@ theorem exactView_read (env : Env) (hg : env.reg.Consistent) :
             (ht : ∀ r ∈ t, Row.HasSchema r osv) =>
           exactView_read env hg earlier a (cat.set v osv) os h (setTable d v t)
             (conforms_set v hd ht)
+        have hunf : ∀ (d : Database), Conforms cat d → ∀ tu,
+            readViews (srcSem env) queryReads (unfilteredViews queryUnfiltered earlier)
+              (queryUnfiltered qv) d (.success tu) →
+            ¬ withViews (srcSem env) queryReads queryUnfiltered earlier a (setTable d v tu)
+              .failure := by
+          intro d hd tu htu hfail
+          obtain ⟨_, hteq, htsch⟩ := exactRead_success env hg _ _ cat osv
+            (exactOut_unfiltered env.reg earlier qv cat osv hv).2 d hd _ htu
+          cases hteq
+          obtain ⟨_, hne, -⟩ := (iha d tu hd htsch).2.1 _ hfail
+          cases hne
         refine ⟨?_, ?_, ?_⟩
         · obtain ⟨_, hteq, htsch⟩ := hvall _ htv
           cases hteq
           obtain ⟨⟨t, ht⟩, -, -⟩ := iha db tv hc htsch
-          refine ⟨t, (withViews_cons _ _ _ _ _ _ _ _).2 ?_⟩
+          refine ⟨t, (withViews_cons _ _ _ _ _ _ _ _ _).2 ?_⟩
           simp only [hread, ↓reduceIte]
-          exact ⟨.success tv, htv, ht⟩
+          exact Or.inl ⟨.success tv, htv, ht⟩
         · intro o ho
           rw [withViews_cons] at ho
           simp only [hread, ↓reduceIte] at ho
-          obtain ⟨ov, h1, h2⟩ := ho
-          obtain ⟨t1, rfl, hsch⟩ := hvall ov h1
-          exact (iha db t1 hc hsch).2.1 o h2
+          rcases ho with ⟨ov, h1, h2⟩ | ⟨-, tu, htu, hfail⟩
+          · obtain ⟨t1, rfl, hsch⟩ := hvall ov h1
+            exact (iha db t1 hc hsch).2.1 o h2
+          · exact absurd hfail (hunf db hc tu htu)
         · intro db' t t' he h1 h2
           rw [withViews_cons] at h1 h2
           simp only [hread, ↓reduceIte] at h1 h2
-          obtain ⟨ov, a1, b1⟩ := h1
-          obtain ⟨ov', a2, b2⟩ := h2
+          rcases h1 with ⟨ov, a1, b1⟩ | ⟨hne, -⟩
+          rotate_left
+          · cases hne
+          rcases h2 with ⟨ov', a2, b2⟩ | ⟨hne, -⟩
+          rotate_left
+          · cases hne
           have hc' := conforms_of_dbEq hc he
           obtain ⟨-, hvall', -⟩ := exactView_read env hg earlier qv cat osv hv db' hc'
           obtain ⟨t1, rfl, hs1⟩ := hvall ov a1
@@ -2874,7 +3088,7 @@ theorem exactView_read (env : Env) (hg : env.reg.Consistent) :
           have hp := hvperm db' t1 t2 he a1 a2
           exact (iha db t1 hc hs1).2.2 (setTable db' v t2) t t' (dbEq_set v he hp) b1 b2
     · simp only [hread, ↓reduceIte] at h
-      rw [withViews_unread _ _ v qv earlier a hread]
+      rw [withViews_unread _ _ _ v qv earlier a hread]
       exact exactView_read env hg earlier a cat os h db hc
 
 /-- 意味: 閉包の中で、クエリが失敗しうる（失敗しない範囲 `exactOut` に無い）最初の論理ビューの
@@ -2933,17 +3147,17 @@ theorem closureSem_views_exact (env : Env) (hg : env.reg.Consistent) (typed cat 
     (hall : nodes.all (·.2.isView) = true)
     (hv : (viewTarget? ([] : List (String × Query)) nodes target).isSome = true)
     (db : Database) (hc : Conforms cat db) :
-    (∃ t, closureSem (srcSem env) queryReads nodes target db (.success t)) ∧
-    (∀ o, closureSem (srcSem env) queryReads nodes target db o → ∃ t, o = .success t) ∧
-    (∀ t t', closureSem (srcSem env) queryReads nodes target db (.success t) →
-      closureSem (srcSem env) queryReads nodes target db (.success t') → List.Perm t t') := by
+    (∃ t, closureSem (srcSem env) queryReads queryUnfiltered nodes target db (.success t)) ∧
+    (∀ o, closureSem (srcSem env) queryReads queryUnfiltered nodes target db o → ∃ t, o = .success t) ∧
+    (∀ t t', closureSem (srcSem env) queryReads queryUnfiltered nodes target db (.success t) →
+      closureSem (srcSem env) queryReads queryUnfiltered nodes target db (.success t') → List.Perm t t') := by
   obtain ⟨p, hp⟩ := Option.isSome_iff_exists.1 hv
   obtain ⟨vs, q⟩ := p
   obtain ⟨os, hos⟩ := Option.isSome_iff_exists.1
     (exactOut_of_viewTarget env.reg typed target vs q nodes cat [] hx hall hp)
   obtain ⟨h1, h2, h3⟩ := exactView_read env hg vs q cat os hos db hc
-  have hsem : closureSem (srcSem env) queryReads nodes target =
-      withViews (srcSem env) queryReads vs q := by
+  have hsem : closureSem (srcSem env) queryReads queryUnfiltered nodes target =
+      withViews (srcSem env) queryReads queryUnfiltered vs q := by
     simp only [closureSem, hp, hall, ↓reduceIte]
   rw [hsem]
   exact ⟨h1, fun o ho => (h2 o ho).imp fun _ h => h.1, fun t t' => h3 db t t' (DbEq.refl db)⟩
