@@ -9,8 +9,8 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > Dataform and dbt (`flowtract read`), and a command that converts the compiled SQL of a
 > table and of its dependencies into the formal model for a small fragment of GoogleSQL
 > (`flowtract translate`). Neither is verifying: no proof goal is generated and nothing
-> is proved. The verification engine is not implemented, and the conversion is awaiting
-> the owner's review. See [Current status](#current-status).
+> is proved. The verification engine (generation of proof goals, proof checking) is the
+> current work and does not exist yet. See [Current status](#current-status).
 
 ## The problem
 
@@ -252,27 +252,28 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   that is inside or contains an input, replace an earlier catalog only with
   `--overwrite yes`, and open no network connection themselves (the Lean toolchain
   manager may try to download a toolchain that the project names and that is not installed).
-- **Resource limits.** `docs`, `docs-site` and `read` enforce none: they wait for the
-  programs they start without a time limit and set no memory limit, and refuse the limit
-  options of the command-line contract (`--time-limit`, `--memory-limit`) as not
-  available in this version (exit code 3). The analyzer module of `translate` always
-  runs under fixed limits (stack 8 MiB, memory 1 GiB, a fuel budget per statement); a
-  statement that exceeds one ends the run with exit code 5, which says nothing about the
-  SQL. `translate` accepts `--time-limit <seconds>` (default 3,600; one deadline for
-  the whole run, at which a started program is killed) and `--memory-limit <megabytes>`
-  (default 8,192; for each program it starts). The memory limit is applied on Windows
-  and Linux only, by sampling the memory of a started program every few milliseconds and
-  killing it at the limit (on Windows the system in addition refuses memory beyond the
-  limit plus one eighth; on Linux memory taken between two samples is not prevented);
-  **there is no memory limit on any other system (macOS among them)**. The memory limit
-  does not change the fixed limits of the analyzer module and does not bound the
-  `flowtract` process itself, which needs about 1 GiB while it compiles the module. If
-  `flowtract` itself is killed, a program it started ends with it on Windows; on Linux
-  and macOS it may be left running. A run stopped by a limit ends with exit code 5 and
-  writes no partial file. That a limit really stops a run is the work of this code and
-  of the operating system; it is not proved. The stop was tested with stand-in programs
-  on Windows; the same test runs on Linux and macOS in CI from the commit that contains
-  this text, and its result there was not known when this was written.
+- **Resource limits.** `read`, `translate` and `docs` accept `--time-limit <seconds>`
+  (default 3,600; one deadline for the whole run, at which a started program is killed
+  and the work of `flowtract` itself is abandoned) and `--memory-limit <megabytes>`
+  (default 8,192; for each program the command starts). `docs-site` has no limit. The
+  time limit is enforced on Windows, Linux and macOS. The memory limit is applied on
+  Windows and Linux only, by sampling the memory of a started program every few
+  milliseconds and killing it at the limit (on Windows the system in addition refuses
+  memory beyond the limit plus one eighth; on Linux memory taken between two samples is
+  not prevented); **there is no memory limit on macOS** (the owner accepted this on
+  2026-12-14, on the condition that the difference is stated and no limit is presented
+  as enforced where it is not). The analyzer module of `translate` always runs under
+  fixed limits (stack 8 MiB, memory 1 GiB, a fuel budget per statement), which the
+  options do not change; a statement that exceeds one ends the run with exit code 5,
+  which says nothing about the SQL. The memory limit does not bound the `flowtract`
+  process itself, which needs about 1 GiB while it compiles the analyzer module. Not
+  covered by the time limit: the printing of the end, and the first judgement of the
+  command line by `translate`. If `flowtract` itself is killed, a program it started
+  ends with it on Windows; on Linux and macOS it may be left running. A run stopped by
+  a limit ends with exit code 5, delivers no answer and writes no partial file (an
+  output file is written whole or not at all). That a limit really stops a run is the
+  work of this code and of the operating system; it is not proved. The stop was tested
+  with stand-in programs on a Windows development machine only. <!-- E3-STATE -->
 - Exit codes of the catalog commands: 0 the catalog was written; 2 wrong use; 3 the
   input is not usable (manifest, compiled modules, output directory, an option this
   version does not have, a project the generator refuses); 5 a failure of the processing
@@ -321,15 +322,17 @@ Available now:
   (see [Reading compiled artifacts](#reading-compiled-dataform-and-dbt-artifacts)). It is
   the first step of the verification engine and verifies nothing by itself: exit code 0
   of `read` means the reading succeeded, never that a verification was established.
-- **Conversion of compiled SQL into the formal model** (phase E2; implemented, awaiting
-  the owner's review, nothing of it approved): `flowtract translate` takes the same
+- **Conversion of compiled SQL into the formal model** (phase E2; implemented; the owner
+  approved its basic policy and work on 2026-12-14, which is not a confirmation by a
+  person that any definition, theorem or piece of code is correct): `flowtract translate` takes the same
   artifacts, the schemas of the external input tables declared in Lean, and one target;
   it analyses the SQL of every table and view in the dependency closure of the target
   with an embedded GoogleSQL analyzer and converts it into the query model of the formal
   specification, or refuses with a reason. The supported fragment is small: one table
   per statement, a select list of columns and expressions, an optional WHERE, values of
   type BOOL and INT64, eight functions. Joins, aggregation, every other type that is
-  read or output, and every incremental table are refused (see
+  read or output, every incremental table, a view over a table as the target and a view
+  whose query can fail at run time are refused (see
   [Translating compiled SQL](#translating-compiled-sql-into-the-formal-model) and
   `docs/translate-guide.md`). Of the fictional test projects exactly one table
   (`mart.valid_orders`) is translated, from Dataform and from dbt, to the same query.
@@ -383,8 +386,10 @@ Not implemented:
   same result.
 - Coverage of GoogleSQL beyond the small formalized fragment.
 - The command `verify` and the work interface for external AI (`describe`, `instruct`,
-  `check`): specified in `formal/Flowtract/Cli.lean`, not built.
-- Resource limits as the specification states them: see
+  `check`): specified in `formal/Flowtract/Cli.lean`, not built. `check`, the generation
+  of proof goals, a minimal work package for external AI and `verify` are the work of
+  the current phase E3. <!-- E3-STATE -->
+- A memory limit on macOS, and any resource limit of `docs-site`: see
   [What the implemented commands do today](#what-the-implemented-commands-do-today).
 - The checks that need a real product (see `docs/requirements.md`, chapter 13).
 
@@ -403,7 +408,18 @@ reading the report on that work and the investigation of GoogleSQL analyzers, th
 conditional adoption of an analyzer, schemas of external input tables defined in Lean,
 unused columns of unsupported types, that theorems are not classified mechanically and
 requirements are not rated, the exit codes of `read` for missing input, and the start
-of phase E2. Those decisions
+of phase E2. On 2026-12-14, after reading the completion report of E2, the owner
+approved the basic policy and the work of E2 (stating that this does not mean that a
+person confirmed the validity of the individual propositions, the fidelity of the
+formalization or the correctness of the implementation) and decided: that Flowtract
+itself guarantees formally the path from the SQL to the proof goal, with no theorem
+left unconnected to what the product really runs as a permanent trust boundary; that
+the validity of the compiled SQL in BigQuery is an outside premise; that tables and
+logical views are told apart in the formal semantics, with materialized views to be
+supported later; a time limit on every supported operating system and a best-effort
+memory limit; a semantics of AND and OR that assumes no evaluation order; a principle
+for Flowtract's own tests (no test that only repeats what a theorem gives, and no test
+dropped merely because a theorem exists); and the content of phase E3. Those decisions
 are approved; what was written to reflect them (definitions, theorems, product code,
 requirement texts including the new REQ-48, design proposals) was written by AI and is
 not approved. The fidelity of the individual propositions, the texts in the catalog and
@@ -412,20 +428,24 @@ the implementer are recorded in `docs/requirement-restructuring.md`, chapter 6; 
 review is neither a mathematical guarantee nor the owner's approval. The work of phase
 E2 was reviewed twice by AI reviewers independent of the implementer (the second
 review found no critical or major problem and 5 minor ones; the changes made in answer
-to it were not reviewed again; `docs/formal-review.md`). Whether a review is passed is
+to it were not reviewed again; `docs/formal-review.md`). The work of E3 has not been
+reviewed independently yet. <!-- E3-STATE --> Whether a review is passed is
 the owner's judgement, and no review is called passed. Of the 242
 conditions of the 32 requirements, 207 have formal propositions attached and 35 have none (not yet
-formalized, left to the inspection of the product, or left to human judgement). These
+formalized, left to the inspection of the product, or left to human judgement). (The counts are those of the end of E2; the work of E3 changes them.) These
 are counts, not a rating: Flowtract does not judge how complete a requirement is, and
 whether an attached proposition faithfully states its condition is for review by people
 and AI. When each remaining condition is formalized or inspected, and the development
 plan of the verification engine, are in `docs/completion-plan.md`.
-Of that plan three phases have been worked on: prerequisites in
+Of that plan four phases have been worked on: prerequisites in
 the formal specification (E0; its basic policy and work were approved by the owner on
 2026-12-13, which is not an approval of the semantic validity of every proposition),
 reading the compiled artifacts of Dataform and dbt (E1; its content is not approved by
-the owner), and SQL analysis with conversion into the formal model (E2; implemented for
-a small fragment, awaiting the owner's review, nothing of it approved). Later phases
+the owner), SQL analysis with conversion into the formal model (E2; implemented for
+a small fragment; basic policy and work approved on 2026-12-14, the validity of what
+was written not), and the generation of proof goals with proof checking (E3; ordered
+by the owner on 2026-12-14; in progress, nothing of it approved or reviewed, no
+product command of it exists). <!-- E3-STATE --> Later phases
 have not been started.
 
 ### Commands in the command-line contract
@@ -436,9 +456,9 @@ have not been started.
 | `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | specified |
 | `check` | Checks a requirement draft or proof evidence without deciding a verification. | specified |
 | `verify` | Requirement verification of one final table. | specified |
-| `read` | Reads the compiled artifacts of Dataform or dbt and reports what was read. Analyses no SQL and verifies nothing. | implemented without resource limits |
-| `translate` | Converts the compiled SQL of one target and of its dependency closure into the formal model, using the schemas declared in the Lean project. Generates no proof goal and verifies nothing. | implemented for closures of tables and views and a small fragment of GoogleSQL; awaiting the owner's review |
-| `docs` | Catalog data of one project. Starts the model generator, which loads the project's compiled Lean modules (see [Trust boundary](#trust-boundary-of-running-flowtract)). | implemented without `--results`, `--project`, `--framework` and without resource limits |
+| `read` | Reads the compiled artifacts of Dataform or dbt and reports what was read. Analyses no SQL and verifies nothing. | implemented (no memory limit on macOS) |
+| `translate` | Converts the compiled SQL of one target and of its dependency closure into the formal model, using the schemas declared in the Lean project. Generates no proof goal and verifies nothing. | implemented for closures of tables and logical views (views restricted, see below) and a small fragment of GoogleSQL (no memory limit on macOS) |
+| `docs` | Catalog data of one project. Starts the model generator, which loads the project's compiled Lean modules (see [Trust boundary](#trust-boundary-of-running-flowtract)). | implemented without `--results`, `--project`, `--framework` (no memory limit on macOS) |
 | `docs-site` | Assembles catalog data into one self-contained page. Runs no Lean code. | implemented |
 
 Exit codes of the contract:
@@ -532,8 +552,8 @@ the built-in macros the update mapping relies on or has a macro entry whose key 
 `macro.<package_name>.<name>`, a compiled path of a hook that matches no compiled file,
 a file with a repeated object key or a number whose exponent is written with five or
 more digits (a limit of the reader, not of JSON), a target whose dependency closure
-contains an incremental dbt model for which a required compile result was not given,
-a resource-limit option); 4 something outside the supported range in the artifact as a
+contains an incremental dbt model for which a required compile result was not given);
+4 something outside the supported range in the artifact as a
 whole or in the closure of the target (an unknown key, a node kind other than table,
 view or incremental, a Dataform table compiled at run time (JiT), a declared feature
 without a formal meaning such as hooks or partition settings, an update method other
@@ -651,8 +671,10 @@ wrote for them, and a list of altered artifacts for the negative cases
 `flowtract translate` is the second step of the verification engine: it converts the
 compiled SQL of one target table and of every table and view it depends on into the
 query model of the formal specification. It verifies nothing. The practical guide (in
-Japanese) is `docs/translate-guide.md`; everything about this command is the
-implementer's work and is awaiting the owner's review.
+Japanese) is `docs/translate-guide.md`. The owner approved the basic policy of this
+phase and the present command surface of `translate` (2026-12-14); the definitions,
+theorems and code behind it are the implementer's work and their validity is not
+approved.
 
 ```sh
 flowtract translate --framework dataform --dialect googlesql --engine bigquery \
@@ -692,7 +714,16 @@ change the result is a theorem of the specification. Everything else is refused 
 reason, never approximated: joins, `GROUP BY` and aggregates, `DISTINCT`, `ORDER BY` /
 `LIMIT`, subqueries, `SELECT *` over a table with such a column, three-way `AND`, `-`,
 `>`, a cast that remains in the analyzer's answer, unnamed or duplicate output
-columns, and any target whose closure contains an incremental table. What is judged is
+columns, and any target whose closure contains an incremental table. Tables and logical
+views are different things in the formal model: a table keeps the result of its query
+from the moment its node ran, a view keeps only the query, which is evaluated when
+something reads the view. A target is a table, or a view whose whole closure consists of
+views; a view over a table as the target is refused, and so is every view whose query
+can fail at run time (one that computes with `+` or `ABS`, for example) — real BigQuery
+was observed to let a reader of such a view succeed although the view's own query
+fails, so no meaning is claimed for it. This is narrower than the first version of
+`translate`, which converted such views. Materialized views are refused by the reading
+of the artifacts; support is planned for later. What is judged is
 the tree the analyzer answers, not the keyword: a cast the analyzer removes leaves
 nothing to refuse, and `SELECT * REPLACE` is accepted or refused by the general rules
 applied to its expanded form.
@@ -708,18 +739,25 @@ outside the fragment; a statement the analyzer rejects); 5 a failure of the tool
 analyzer module is not the pinned one or this build has none, an answer of the analyzer
 cannot be decoded or is inconsistent, a limit of the analyzer or of the run was
 exceeded). Which case
-belongs to which class is the implementer's judgement and not yet decided by the owner.
-In particular **a statement the analyzer rejects ends with 4, not 3**: invalid SQL
+belongs to which class is the implementer's judgement, with one exception the owner
+decided (2026-12-14): **a statement the analyzer rejects ends with 4 for the time being,
+not 3** — invalid SQL
 cannot be told apart from valid SQL that this build of the analyzer, or the declared
-schema, does not accept, and the message says both.
+schema, does not accept, and the message says both. That the compiled SQL is valid in
+the BigQuery environment it is meant for is a premise to confirm outside Flowtract.
 
 Trust boundary of the conversion. The judgement is a definition of the formal
 specification (`formal/Flowtract/Translate.lean`) run as it is; the Rust command line
-transports bytes and runs the analyzer module. Proved in the specification: the
-conversion of one resolved statement keeps its meaning, the left-out columns cannot
-influence the result, and — under stated premises — a whole closure of tables and views
-means the same as the pipeline model of the converted queries. Not proved, and stated in
-every answer:
+transports bytes and runs the analyzer module. Proved in the specification (theorems
+about its definitions; written by AI, not approved, the newer ones not yet reviewed
+independently <!-- E3-STATE -->): the
+conversion of one resolved statement keeps its meaning; the left-out columns cannot
+influence the result; under stated premises a whole closure of tables and logical views
+means the same as the pipeline model of the converted queries; a translation that the
+judgement itself delivers satisfies those premises (at the end of E2 no theorem said
+so); two answers of the analyzer that decode to the same message are equivalent as
+wire data, and two answers that are read as the same statement differ only in eight
+listed kinds of information. Not proved, and stated in every answer:
 
 - that the analyzer resolves SQL as BigQuery does. It is Flowtract's own WebAssembly
   build of the official GoogleSQL source, compared with a native build and with real
@@ -728,15 +766,17 @@ every answer:
   accepts a statement never means that Flowtract can verify it, nor that BigQuery
   accepts it;
 - that the meaning the specification gives to the analyzer's resolved tree is the
-  meaning BigQuery gives it;
-- the decoding and reading of the analyzer's answer (tested on the pinned build and on
-  altered answers, not proved), and that an answer delivered by the command satisfies
-  the premises of the closure theorem (the same computations are made; no theorem says
-  so);
+  meaning BigQuery gives it, including that the eight kinds of information the reading
+  ignores do not change that meaning, and that a pair of function name and signature
+  number of the analyzer means the registered function;
+- that an answer of the analyzer belongs to its request (matched by identifier only),
+  that the descriptor set used for decoding is the one of the module, and the hand-over
+  between the Rust command line and the Lean executables;
 - that the real input tables have the declared schemas, that the framework creates each
-  table by replacing it with the result of its query, that a created table has exactly
-  the derived columns, and that a view can be treated like a table that is replaced when
-  its node runs.
+  table by replacing it with the result of its query and each view without evaluating
+  anything, that a created table has exactly the derived columns, and that BigQuery
+  evaluates a query over a view whose query cannot fail like the reading query applied
+  to the result of the view's query.
 
 ## Building and generating the catalog
 
