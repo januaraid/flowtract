@@ -3,7 +3,8 @@
 Two small pipeline projects with the same business content, and compiled artifacts made
 from them. They are the test input for reading compiled artifacts (phase E1) and for the
 conversion of compiled SQL into the formal model (phase E2, `flowtract translate`), and
-are meant to be reused for the first end-to-end verification (E3, not started).
+are the input of the first end-to-end verification (phase E3: `flowtract instruct`, `check`,
+`verify`, for `mart.valid_orders`; the implementer's work, not approved).
 
 **Everything is fictional**: an invented online shop, the invented GCP project id
 `flowtract-fixture`, no real data, no company asset, no credentials. The stored artifacts were produced
@@ -159,7 +160,8 @@ records the exit code, not by which refusal). The dbt project has no counterpart
 
 Both projects contain `flowtract/` (`flowtract.toml`, `lakefile.toml`, `lean-toolchain`,
 `lake-manifest.json`, the Lean modules under `Shop/`), the recommended place for the
-specification and proofs. The Lean files of the two projects are the same.
+specification and proofs. The Lean files of the two projects are the same, byte for byte,
+the generated modules included.
 
 * `Shop/Inputs.lean` declares the schemas of the external input tables (`raw.orders`,
   `raw.customers`, `raw.order_events`) as one constant `Shop.inputs` of type
@@ -173,9 +175,14 @@ specification and proofs. The Lean files of the two projects are the same.
 * `Shop/Goals.lean` is **generated** (`flowtract instruct --task prove --out Shop`): the
   formal model of the compiled SQL and the proof goals. It is committed because the proofs
   import it; `scripts/check_verify.py` checks that `instruct` writes the same bytes again.
-* `Shop/Proofs.lean` holds the proofs and the evidence list `Shop.evidence`. While the list
-  does not name a proof for every proposition, `flowtract verify` ends with 1 (not
-  established) for this project.
+* `Shop/Proofs.lean` holds the proofs and the evidence list `Shop.evidence`, which names a
+  proof and a satisfiability witness for each of the three propositions. The proofs were
+  written by an AI session separate from the implementer, from the work package of
+  `instruct` alone (its first version). With them `flowtract verify` ended with 0 for
+  `mart.valid_orders`, from the Dataform artifact and from the three dbt compile results,
+  on one Windows development machine; it has not yet been run on GitHub runners.
+  <!-- E3-CI --> That result is under the trust boundaries the report lists; it says
+  nothing about whether these are the right requirements.
 * `Shop/PipelineTest/` is **not a requirement of the shop**: one weak statement with its
   proof and generated goals, which `scripts/check_verify.py` uses (through a copy of the
   project whose `flowtract.toml` names `Shop.PipelineTest.systems` and
