@@ -14,7 +14,8 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > (`mart.valid_orders`) was verified end to end from real Dataform and dbt artifacts.
 > The supported SQL is very small (one table, a filter, two value types), incremental
 > tables are refused, counterexamples are not checked, there is no distribution, and the
-> verification commands were run on one Windows development machine only. Nothing of
+> verification commands were run only on one Windows development machine and in a few
+> runs on GitHub runners (Linux, Windows, macOS). Nothing of
 > phase E3 is approved by the owner, and what a successful verification means and does
 > not mean is stated under [Verifying](#verifying-a-final-table). See
 > [Current status](#current-status).
@@ -321,8 +322,9 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   work of this code and of the operating system; it is not proved. For `verify`, `check`
   and `instruct` on Linux, the compilers that `lake` starts are not under the memory
   limit and may be left running when `lake` is stopped. The stop was tested with
-  stand-in programs on one Windows development machine only; not yet run on GitHub
-  runners. <!-- E3-CI -->
+  stand-in programs on one Windows development machine and, as part of `cargo test`, on
+  GitHub runners for Linux x86_64, Windows x86_64, macOS arm64 and macOS x86_64, where
+  the tests passed (on macOS they test the time limit; there is no memory limit there).
 - Exit codes of the catalog commands: 0 the catalog was written; 2 wrong use; 3 the
   input is not usable (manifest, compiled modules, output directory, an option this
   version does not have, a project the generator refuses); 5 a failure of the processing
@@ -424,7 +426,12 @@ Available now:
   artifact cache, a proof file that replaces compiled files while it is built or
   starts a program that keeps swapping one) end
   with a code other than 0 in `scripts/check_verify.py`. All of this was run on one
-  Windows development machine only; it has not yet been run on GitHub runners. <!-- E3-CI -->
+  Windows development machine and on GitHub runners for Linux x86_64, Windows x86_64,
+  macOS arm64 and macOS x86_64 (run A on `f6b97dd`, run B on `1a3a692`; finite runs).
+  In run A one case on Linux — a proof file that replaces compiled files after a delay —
+  ended with 5 where the script expected 3 or 1 (never 0); the script was changed in
+  `1a3a692`. Details: docs/completion-plan.md §3.9, 「E3 の状態を GitHub のランナーで
+  動かした結果」.
 
 Not implemented:
 
@@ -444,7 +451,8 @@ Not implemented:
   distribution form is decided, and no operating system is claimed as supported. What
   was actually run: the catalog commands on Windows (development) and on Linux (CI, for
   the committed state), never on macOS; `read` on Windows, on Linux and, by
-  `scripts/check_read.py` in the run for commit `770b215`, on macOS arm64 and x86_64;
+  `scripts/check_read.py` in the runs for commits `770b215`, `f6b97dd` and `1a3a692`, on
+  macOS arm64 and x86_64;
   the analyzer module by its
   self-test on GitHub runners for Linux x86_64, Windows x86_64, macOS arm64 and macOS
   x86_64; `flowtract translate` on one Windows development machine and, for commit
@@ -453,11 +461,18 @@ Not implemented:
   the resolved form of a path instead of the path as typed; every exit code and answer
   was the expected one there too). The answers for `mart.valid_orders` from the three
   passing systems are byte-identical (compared by hand); the workflow job that compares
-  all four systems did not run because of that failure. The message is fixed; no result
-  of a run with the fix is recorded in this text. `flowtract verify`, `check` and
-  `instruct`, and everything else changed in phase E3, were run on one Windows x86_64
-  development machine only: not yet run on GitHub runners, so there is no result for
-  Linux or macOS. <!-- E3-CI -->
+  all four systems did not run because of that failure. The message is fixed.
+  `flowtract verify`, `check` and `instruct`, and everything else changed in phase E3,
+  were run on one Windows x86_64 development machine and on GitHub runners for the four
+  systems (run A on `f6b97dd`, run B on `1a3a692`): the whole job passed on Windows
+  x86_64 and macOS arm64 in both runs, on macOS x86_64 in run A and, on a second attempt after a cancellation by the time
+  limit, in run B, and on Linux x86_64 in run B; in run A Linux failed one check of `scripts/check_verify.py` (exit code 5
+  instead of 3 or 1, never 0), and the script was changed in `1a3a692`. The answers of
+  `translate` and the reports of `verify` for `mart.valid_orders` were byte-identical on
+  the four systems when compared by hand (macOS x86_64 from run A, the others from
+  run B) and, after that second attempt, by the workflow job that compares the four
+  systems in run B. These are finite runs on shared runners; the account per system is in
+  docs/completion-plan.md §3.9 (「E3 の状態を GitHub のランナーで動かした結果」).
   That one module is used everywhere is not taken as proof that every system gives the
   same result.
 - Coverage of GoogleSQL beyond the small formalized fragment.
@@ -559,7 +574,7 @@ judgement). Later phases have not been started.
 | `describe` | Describes the command line itself (operations, options, exit codes, default limits). | specified |
 | `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented for the task `prove` only (the generated goals module, the work package, instructions); the other tasks end with 4 |
 | `check` | Checks a requirement draft or proof evidence without deciding a verification. | implemented (`--artifact requirement`, `--artifact proof`); exit code 0 means no problem was found, never a verification |
-| `verify` | Requirement verification of one final table. | implemented for the closures and the SQL fragment `translate` supports; proofs are checked, counterexamples are not; run on one Windows machine only |
+| `verify` | Requirement verification of one final table. | implemented for the closures and the SQL fragment `translate` supports; proofs are checked, counterexamples are not; run on one Windows machine and in a few runs on GitHub runners (Linux, Windows, macOS) only |
 | `read` | Reads the compiled artifacts of Dataform or dbt and reports what was read. Analyses no SQL and verifies nothing. | implemented (no memory limit on macOS) |
 | `translate` | Converts the compiled SQL of one target and of its dependency closure into the formal model, using the schemas declared in the Lean project. Generates no proof goal and verifies nothing. | implemented for closures of tables and logical views (views restricted, see below) and a small fragment of GoogleSQL (no memory limit on macOS) |
 | `docs` | Catalog data of one project. Starts the model generator, which loads the project's compiled Lean modules (see [Trust boundary](#trust-boundary-of-running-flowtract)). | implemented without `--results`, `--project`, `--framework` (no memory limit on macOS) |
@@ -975,7 +990,8 @@ What the verification rests on and does not prove (also stated in every report):
   Flowtract's executables (the verifier is started again after the proofs are built),
   the Lean toolchain with its compiled modules, `lake`, or the memory of a running
   program. The identification, the loading into own memory and the comparison are
-  program code, not a theorem; they were run on one Windows machine only, and on
+  program code, not a theorem; they were run on one Windows machine and in a few runs on GitHub
+  runners for Linux, Windows and macOS only, and on
   Linux and macOS a program started by the build may outlive it (on Windows the
   programs the run started end with it). Verify proofs you do not trust in an
   isolated environment (a CI runner or a container), and start each run from a state

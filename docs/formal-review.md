@@ -153,7 +153,7 @@
   人による要件の妥当性の判断、AI による意味的なレビュー、機械検証の合格は、3 つの別のことである。
 - 以前の段階で受けた独立技術レビューの合格（`docs/approvals.md` の各行）は、その時点の形式仕様についてのもので、
   どれも意味的な妥当性の最終承認ではなかった。現行の形式仕様に引き継がれる承認ではない。
-- 製品の検証エンジンは、E3 で最初の版を作った（`flowtract instruct --task prove`・`check`・`verify`。未承認。対応範囲は `translate` と同じで小さく、増分更新のノードを含む対象は断り、反例の検査は無い。動かしたのは開発機の Windows だけである <!-- E3-CI -->）。その前の段は、成果物の読み取り（E1。`flowtract read`）と、小さな対応範囲についての SQL の解析と形式モデルへの変換（E2。`flowtract translate`）である。検証が拠っていて証明していないことは `docs/completion-plan.md` 3.10 節。
+- 製品の検証エンジンは、E3 で最初の版を作った（`flowtract instruct --task prove`・`check`・`verify`。未承認。対応範囲は `translate` と同じで小さく、増分更新のノードを含む対象は断り、反例の検査は無い。動かしたのは、開発機の Windows と、GitHub のランナーの Linux x86_64、Windows x86_64、macOS arm64、macOS x86_64 での有限回の実行である——`docs/completion-plan.md` 3.9 節の「E3 の状態を GitHub のランナーで動かした結果」）。その前の段は、成果物の読み取り（E1。`flowtract read`）と、小さな対応範囲についての SQL の解析と形式モデルへの変換（E2。`flowtract translate`）である。検証が拠っていて証明していないことは `docs/completion-plan.md` 3.10 節。
   E4 以降には着手していない。
   読み取りと変換の規則と判定は、形式仕様の定義を Lean の実行ファイルがそのまま実行するもので、Rust に同じ判定は無い（Rust が自分で決める点は 3 章）。それ以外の製品の実装が
   形式仕様を満たすことの証明は無い。Rust に実装する関数の証明義務
@@ -440,7 +440,7 @@ Flowtract の外にあること: 要件が正しい要件か、形式化が忠�
 許されていれば全件更新の両方である。**作成のクエリ、増分クエリ、dbt の全件更新のクエリと、更新方式の宣言は、実際の Dataform・dbt の成果物から読み取れるが（`flowtract read`）、`flowtract translate` は
 増分更新のノードを変換せず、証明の検査も無い。製品として増分更新を検証できるわけではない。**
 `translate` が変換できる SQL は、1 つのテーブルを読む SELECT と WHERE、BOOL と INT64 の値、8 つの関数である（`docs/completion-plan.md` 3.7 節）。
-成果物の読み取りを確かめた版は、Dataform CLI・Core 3.2.1 と、dbt-core 1.12.8・dbt-bigquery 1.12.5 だけである（ローカルの CLI）。E1 の製品を実際に動かしたのは、開発機の Windows と、コミット済みの状態についての CI の Linux で、macOS では動かしていない。解析器のモジュールの自己検査は、GitHub のランナーの Linux x86_64、Windows x86_64、macOS arm64、macOS x86_64 で動かし、答えが一致した。E2 の製品のコマンド `translate` は、開発機の Windows と、コミット `770b215` の状態について GitHub のランナーで動かした。ランナーでの検査は、Linux x86_64、macOS arm64、macOS x86_64 で通り、Windows x86_64 では、エラーの文が出すパスの形の確認 1 件（253 件のうち）で失敗した（終了コードと答えは、Windows のランナーでも一覧のとおりだった）。通った 3 つの OS の `mart.valid_orders` の答えは、バイト単位で同じだった（手で比べた）。4 つの OS の答えを比べるジョブは、まだ実行されていない。失敗を直したあとの最初の実行は、この文を含むコミットに対するもので、その結果を、この文書は知らない（対応 OS は製品要件 REQ-48 で、条件はどれも形式命題を持たない）。
+成果物の読み取りを確かめた版は、Dataform CLI・Core 3.2.1 と、dbt-core 1.12.8・dbt-bigquery 1.12.5 だけである（ローカルの CLI）。E1 の製品を実際に動かしたのは、開発機の Windows と、コミット済みの状態についての CI の Linux で、macOS では動かしていない。解析器のモジュールの自己検査は、GitHub のランナーの Linux x86_64、Windows x86_64、macOS arm64、macOS x86_64 で動かし、答えが一致した。E2 の製品のコマンド `translate` は、開発機の Windows と、コミット `770b215` の状態について GitHub のランナーで動かした。ランナーでの検査は、Linux x86_64、macOS arm64、macOS x86_64 で通り、Windows x86_64 では、エラーの文が出すパスの形の確認 1 件（253 件のうち）で失敗した（終了コードと答えは、Windows のランナーでも一覧のとおりだった）。通った 3 つの OS の `mart.valid_orders` の答えは、バイト単位で同じだった（手で比べた）。直したあとの E3 の状態では、Windows のランナーでもジョブ全体が通り（`f6b97dd` に対する実行）、4 つの OS の答えは、手で比べてバイト単位で同じだった（macOS x86_64 は、ほかの 3 つとは別の実行でのもの。その後、実行 B の macOS x86_64 のジョブは 2 回目の試行で通り、比較のジョブ `translate-agreement` でも、4 つの OS の答えと報告は同じだった。`docs/completion-plan.md` 3.9 節の「E3 の状態を GitHub のランナーで動かした結果」。対応 OS は製品要件 REQ-48 で、条件はどれも形式命題を持たない）。
 前提を書いても、未対応の SQL の機能は検証できるようにならない。範囲は `formal/Flowtract/Sql` とカタログの対応表で確かめる。
 
 ## 4. 環境

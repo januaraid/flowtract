@@ -182,8 +182,9 @@ the generated modules included.
   version, and those are not the committed ones; both sessions were started by the
   implementing AI, which is not an independent user study). With them `flowtract verify` ended with 0 for
   `mart.valid_orders`, from the Dataform artifact and from the three dbt compile results,
-  on one Windows development machine; it has not yet been run on GitHub runners.
-  <!-- E3-CI --> That result is under the trust boundaries the report lists; it says
+  on one Windows development machine and on GitHub runners for Linux x86_64, Windows
+  x86_64, macOS arm64 and macOS x86_64 (the run on commit `f6b97dd`; finite runs).
+  That result is under the trust boundaries the report lists; it says
   nothing about whether these are the right requirements.
 * `Shop/PipelineTest/` is **not a requirement of the shop**: one weak statement with its
   proof and generated goals, which `scripts/check_verify.py` uses (through a copy of the
