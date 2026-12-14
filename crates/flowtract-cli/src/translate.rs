@@ -387,8 +387,19 @@ pub(crate) fn bundle(tools: &Tools) -> Result<Bundle, Outcome> {
 /// the project that are read.
 ///
 /// `roots`: the modules the generator loads; the root modules of the catalog (`[catalog] roots`) if `None`.
-pub(crate) fn schemas(dir: &Path, generator: &Path, run: &Run, roots: Option<&[String]>, environment: &[(String, String)]) -> Result<(Vec<u8>, Vec<PathBuf>), Outcome> {
-    let p = project(dir)?;
+/// `lib`: the directory of the compiled modules of the project; the one `flowtract.toml` names
+/// (`[catalog] lib`) if `None`. `verify`, `check` and `instruct` give the library directory of their build
+/// area, where they built the project: the directory `flowtract.toml` names is then neither read nor needed.
+pub(crate) fn schemas(dir: &Path, generator: &Path, run: &Run, roots: Option<&[String]>, environment: &[(String, String)], lib: Option<&Path>) -> Result<(Vec<u8>, Vec<PathBuf>), Outcome> {
+    let p = match lib {
+        None => project(dir)?,
+        Some(lib) => {
+            let resolved = dir.canonicalize().map_err(|e| Outcome::Input(format!("project directory {}: {}", shown(dir), e)))?;
+            let text = fs::read_to_string(resolved.join("flowtract.toml")).map_err(|e| Outcome::Input(format!("flowtract.toml of {}: {}", shown(dir), e)))?;
+            let manifest = flowtract_core::manifest::parse(&text).map_err(Outcome::Input)?;
+            crate::Project { typed: dir.to_path_buf(), src: resolved.clone(), dir: resolved, manifest, lib: lib.to_path_buf() }
+        }
+    };
     let Some(constant) = &p.manifest.schemas else {
         return Err(Outcome::Input(format!(
             "flowtract.toml of {} names no schemas constant ([catalog] schemas = \"<Lean constant>\"): the schemas of the external input tables are not declared",
@@ -450,10 +461,11 @@ pub(crate) fn pipeline_head(
     project_dir: &Path,
     roots: Option<&[String]>,
     environment: &[(String, String)],
+    lib: Option<&Path>,
 ) -> Result<(String, Bundle, Vec<PathBuf>), Outcome> {
     let bundle = bundle(tools)?;
     let read = input_document(options);
-    let (schema_bytes, project_reads) = schemas(project_dir, &tools.generator, run, roots, environment)?;
+    let (schema_bytes, project_reads) = schemas(project_dir, &tools.generator, run, roots, environment, lib)?;
     let schema_doc = std::str::from_utf8(&schema_bytes)
         .map_err(|_| "not UTF-8".to_string())
         .and_then(value::parse)
@@ -562,7 +574,7 @@ fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate:
     };
 
     // --- the inputs
-    let (head_text, bundle, project_reads) = pipeline_head(options, tools, run, &project_dir, None, &[])?;
+    let (head_text, bundle, project_reads) = pipeline_head(options, tools, run, &project_dir, None, &[], None)?;
     inputs.read.extend(project_reads);
 
     // --- the loop

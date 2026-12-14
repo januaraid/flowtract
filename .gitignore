@@ -26,3 +26,6 @@ samples/*/.lake/
 
 # worktrees of the development assistant (local only)
 .claude/worktrees/
+
+# The build area of Flowtract inside a Lean project (verify, check, instruct build into it)
+.flowtract/

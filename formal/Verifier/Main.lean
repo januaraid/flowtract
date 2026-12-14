@@ -48,28 +48,28 @@ judgement:
   constant exists: failure of the tool (5); a semantics digest of the project environment
   that cannot be computed is reported as the text `unavailable`, which differs from every
   digest;
-* **every module of the project was compiled by this run** (`Verifier.Kernel.builtModules`):
-  a loaded module that is neither of the Lean distribution nor, by its name, of the formal
-  package (`Flowtract.…`) must have been read from inside the build directory of the
-  project that the shell names — the directory it removed and had built again from the
-  sources before it started this program; the modules `flowtract.toml` names under
+* **the project's own modules are read from the build area** (`Verifier.Kernel.builtModules`):
+  the shell has `lake` build the project into the build area of Flowtract (the directory
+  `.flowtract/build` in the project, which the shell names; the build directory
+  `.lake/build` of the user is not read). The modules `flowtract.toml` names under
   `[verify]` and the modules that define the constant of the requirement systems, the
-  constant of the evidence, a named statement or a named assumption must be among those (a
-  named theorem need not: the kernel checks it again wherever it comes from). Otherwise: unusable input (3). So a project whose lakefile names another
-  build directory, and a requirement or proof module that lives in a package the project
-  depends on, are refused; the only compiled files taken as found are those of the formal
-  package and of the Lean distribution. The rule looks at where each compiled file is, not
-  at the lakefile: it does not depend on how the shell or `lake` read the configuration.
-  Not excluded by it: a build that itself puts files into that directory (code the
-  lakefile or the sources of the project run while they are built), and which source files
-  the lakefile makes `lake` compile;
+  constant of the evidence, a named statement or a named assumption must have been read
+  from inside that directory (a named theorem need not: the kernel checks it again wherever
+  it comes from). Otherwise: unusable input (3). So a requirement or proof module that
+  lives in a package the project requires is refused. Every other loaded module — of the
+  formal package, of any other package the project requires (Mathlib, a package of shared
+  definitions) — is read from where `lake` resolved it and is taken as found; the mere
+  presence of such a package refuses nothing. The rule looks at where each compiled file
+  is, not at the lakefile. Not excluded by it: a build that itself puts files into that
+  directory (code the lakefile or the sources of the project run while they are built),
+  and which source files the lakefile makes `lake` compile;
 * **the specification is read from the first phase of the build only.** The shell builds
   the modules `[verify] specification` first, without the proofs, and asks this program
   (`--specification-files`) for the compiled files that are read as the specification
   (`Verifier.Kernel.specificationFiles`: the modules that the specification modules and
   the modules of the semantics digest import, directly or through other modules, that are
-  not of the Lean distribution — modules of the project and modules of the formal
-  package). The shell records the SHA-256 of these files, builds the proofs, and compares
+  not of the Lean distribution — modules of the project and modules of the packages it
+  requires, the formal package among them). The shell records the SHA-256 of these files, builds the proofs, and compares
   the bytes with the record before it starts this program for the judgement and after
   this program has answered (a difference: unusable input, 3, decided by the shell; an
   integrity comparison of bytes, nothing about a proposition). This program, given the
@@ -101,22 +101,25 @@ judgement:
   identification does not cover ends the run as a failure (5; `Facts.uncovered`), so the
   goal terms of a run refer only to declarations inside the identification (the
   statements and assumptions of the system are its roots) and to the Lean distribution.
+  A declaration of a package the project requires is followed like one of the project —
+  with its type, the body of a definition, its constructors, and what those refer to —,
+  so a change of a definition the specification depends on, in whatever package, changes
+  the identification (and the identification of the requirement system in the report).
   The comparison of bytes by the shell is kept as an early look and is not what this
   rests on. Not excluded: a program already running when the run begins that changes
   compiled files during the first phase; code that runs in the first phase (the lakefile,
   the specification modules); changes of the executables, of the Lean distribution or of
   the memory of a running program;
 * the word `cause` of a JSON end without a result, for the rules of this program about
-  where modules come from: `noBuildDirectory`, `moduleNotBuilt` (`Kernel.builtModules`),
+  where modules come from: `moduleNotFound` (`Kernel.builtModules`),
   `moduleNotOfThisRun`, `constantNotOfThisRun`, `specificationImportsProofs`,
-  `specificationChanged` (the list of files; the shell uses the same word for the bytes),
-  `constantNotOfSpecification`, `firstPhaseBuiltMore` (after the first phase of the build
-  the build directory holds a compiled module — a file `.olean` — that is not one of the
-  files read as the specification: the mode `--specification-files` refuses it, so that
-  no module of the proofs was compiled, and none of its code run by the compiler, before
-  the record was made). The shell gives its own words through `--shell-end`
-  (`buildDirectoryNotOwn`, `projectDoesNotBuild`, `specificationChanged`). An end without
-  such a rule has no member `cause`;
+  `specificationChanged` (the list of files and the identification; the shell uses the
+  same word for the bytes), `constantNotOfSpecification`. The shell gives its own words
+  through `--shell-end` (`buildAreaNotOwn`, `lakefileNotToml`, `projectDoesNotBuild`,
+  `firstPhaseBuiltMore` — after the first phase of the build the build area holds a
+  compiled module, new or changed in this run, that is not one of the files read as the
+  specification —, `specificationChanged`). An end without such a rule has no member
+  `cause`;
 * the names of the files written with `--out` (`reportFile`, `goalsFile`, `packageFile`,
   `instructionsFile`) and that `verify --out` writes its report also when the verification
   is not established.
@@ -154,18 +157,19 @@ first phase of the build (the specification without the proofs), and answers the
 or the empty text) and `{"module", "paths"}` per module read as the specification, with the compiled
 files that loading it reads, as resolved paths (they are handed back by the shell and are
 never printed) — or the step `final`, if the project cannot be loaded or breaks a rule
-about where its modules come from.
+about where its modules come from. (That the first phase compiled nothing but these
+modules is looked at by the shell, which knows what the build area held before.)
 
     flowtract-verify --shell-end <operation>
 
-reads `{"options": pairs as typed, "kind": "usage" | "input" | "failed", "message": text,
+reads `{"options": pairs as typed, "kind": "usage" | "input" | "unsupported" | "failed", "message": text,
 "cause": the word of the shell for its rule, or the empty text}`
 and answers the step `final` for an end the shell decided (`shellEnd`): the same first
 line and, with `--format json`, the same document as for an end this program decides.
 
     flowtract-verify --write-effects
 
-reads `{"overwrite": bool, "files": [{"name", "existing": text or null}]}` and answers,
+reads `{"overwrite": bool, "files": [{"name", "existing": the whole text of the file that is there, or null}]}` and answers,
 per file, what `Flowtract.Effects.writeEffect` decides: `create`, `replace`,
 `replaceGenerated` or `none`. The shell writes nothing if one answer is `none`.
 
@@ -264,12 +268,15 @@ def unusable (sh : Shape) (detail : String) (cause : String := "") : End :=
 def failed (sh : Shape) (detail : String) : End := endOf sh (.failed detail) ""
 
 /-- **An end the shell decided**, worded here (`--shell-end`): `usage` (the argument list
-is not pairs), `input` (unusable input), `failed` (a failure of the processing). The exit
+is not pairs), `input` (unusable input), `unsupported` (outside the supported range),
+`failed` (a failure of the processing). The exit
 code is the one of the kind. `cause`: the word of the shell for its rule, if it gave one. -/
 def shellEnd (sh : Shape) (kind message : String) (cause : String := "") : Except String End :=
   match kind with
   | "usage" => pure (endOf sh (.usage .incompleteSelection) ("wrong use: " ++ message) cause)
   | "input" => pure (unusable sh message cause)
+  | "unsupported" =>
+    pure (endOf sh (.unsupported (.artifact [("", "invocation", message)])) ("not supported: " ++ message) cause)
   | "failed" => pure (endOf sh (.failed "see the next line") ("failure of the processing: " ++ message) cause)
   | other => throw ("input document: unknown kind " ++ other)
 
@@ -391,8 +398,9 @@ structure ProjectIn where
   goals : String
   /-- The source directory of the project (for the texts of a work package only). -/
   src : String
-  /-- The build directory of the project that the shell removed and had built again
-  (`.lake/build` in the project directory, resolved). -/
+  /-- The build directory of the build area of Flowtract in the project, into which the
+  shell had `lake` build the project's own modules (`.flowtract/build` in the project
+  directory, resolved). -/
   build : String
 
 structure StepDoc where
@@ -558,12 +566,12 @@ def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems :
 /-- The refusal of something the run would take as the project's own although it does not
 come from a module this run compiled. -/
 def notOfThisRun (what : String) : String :=
-  what ++ " is not in a module of the project that this run compiled from the sources (a module inside the build directory .lake/build of the project, which is removed and built again in every run): it comes from a package the project depends on or from the Lean distribution, whose compiled files are taken as found. The requirement systems, the statements, the assumptions and the evidence have to be in modules of the project itself; nothing was verified"
+  what ++ " is not in a module of the project itself, which this run had lake build into the build area of Flowtract (.flowtract/build in the project): it comes from a package the project requires or from the Lean distribution, whose compiled files are taken as lake finds them. The requirement systems, the statements, the assumptions and the evidence have to be in modules of the project itself; nothing was verified"
 
 /-- What a run knows of the compiled project after loading it. -/
 structure Project where
   loaded : Kernel.Loaded
-  /-- The modules read from inside the build directory of the project. -/
+  /-- The modules read from inside the build directory of the build area. -/
   built : List Name
   /-- The modules read as the specification (`Kernel.importClosure` of the specification
   modules and of the modules of the semantics digest). -/
@@ -595,8 +603,8 @@ def loadProject (p : Plan) (cfg : ProjectIn) (proofs : Bool) (own : Bool) : IO (
   if let some fault := dist then
     return .error (failed p.shape ("the Lean toolchain of the project is not the one this version of Flowtract works with: " ++ fault ++
       ". The project has to select that toolchain (the file lean-toolchain), and it has to be the one on the PATH of the caller; nothing was verified"))
-  -- every module of the project was compiled by this run (`Kernel.builtModules`)
-  let built ← try Kernel.builtModules l cfg.build catch e => pure (.error ("moduleNotBuilt", "where the compiled modules of the project were read from could not be determined (" ++ ((toString e).splitOn "\n").headD "" ++ "); nothing was verified"))
+  -- which modules were read from the build area (`Kernel.builtModules`)
+  let built ← try Kernel.builtModules l cfg.build catch e => pure (.error ("moduleNotFound", "where the compiled modules of the project were read from could not be determined (" ++ ((toString e).splitOn "\n").headD "" ++ "); nothing was verified"))
   let built ← match built with
     | .ok b => pure b
     | .error (cause, e) => return .error (unusable p.shape e cause)
@@ -648,25 +656,6 @@ def specificationFilesStep (j : Json) : IO (Except String Json) := do
   match ← loadProject p doc.project false false with
   | .error e => return .ok (finalJ e)
   | .ok project =>
-    -- the first phase compiled nothing but what is read as the specification
-    let recorded := project.specificationFiles.flatMap (·.2)
-    let more ← try
-        let build ← IO.FS.realPath doc.project.build
-        let found ← build.walkDir
-        let mut extra : Option String := none
-        for f in found do
-          if f.extension == some "olean" && !(← f.isDir) then
-            let real ← IO.FS.realPath f
-            if !recorded.contains real.toString then
-              extra := some (f.fileStem.getD "")
-        pure (Except.ok extra)
-      catch e => pure (Except.error (toString e))
-    match more with
-    | .error e =>
-      return .ok (finalJ (failed p.shape ("the build directory of the project could not be read after the first phase of the build: " ++ ((e.splitOn "\n").headD ""))))
-    | .ok (some name) =>
-      return .ok (finalJ (unusable p.shape ("the first phase of the build, in which only the modules of the specification are asked for, left a compiled module in the build directory .lake/build that the specification does not import (a file " ++ name ++ ".olean). The proofs and every other module must be built after the specification and separately; a lakefile that makes lake build more than was asked for (extra targets of the package) cannot be verified; nothing was verified") "firstPhaseBuiltMore"))
-    | .ok none => pure ()
     let systemsConst := doc.project.systems.toName
     let identity ← match Project.readSystems project.loaded.env systemsConst with
       | .error _ => pure ""
@@ -858,7 +847,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         | .str _ last => last ++ ".lean"
         | _ => "Goals.lean"
       let imports := cfg.specification.map String.toName
-      let moduleSource := Verify.goalsModule i ns imports
+      -- the marker line carries the hash of the module text (`Effects.generated`)
+      let moduleSource := Effects.generated (fun s => Generator.Sha256.hex s.toUTF8) (Verify.goalsModule i ns imports)
       let schemasText := "-- A RENDERING, written by Flowtract, of the declared schemas of the external input tables this run\n-- read. `declaredInputs` is not a constant of the project: the source is the constant that `schemas`\n-- in flowtract.toml names.\n" ++ Schema.render "declaredInputs" t.sources
       let texts ← projectTexts l r.extraction cfg (Facts.namedConstants s []) t.schemasSha256 schemasText
       let libraryText (d : Digest) : Option String :=
@@ -932,7 +922,7 @@ def writeEffects (j : Json) : Except String Json := do
       | _ => throw "input document: key existing is neither null nor a string"
     pure (name, existing)
   pure (Json.mkObj [("effects", .arr (files.map fun (name, existing) =>
-    Json.mkObj [("name", .str name), ("effect", .str (match Effects.writeEffect overwrite existing "" name with
+    Json.mkObj [("name", .str name), ("effect", .str (match Effects.writeEffect (fun s => Generator.Sha256.hex s.toUTF8) overwrite existing "" name with
       | some (.createFile ..) => "create"
       | some (.replaceFile ..) => "replace"
       | some (.replaceGenerated ..) => "replaceGenerated"

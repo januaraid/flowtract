@@ -1,0 +1,18 @@
+# The settings of the Mathlib example for Flowtract.
+# Nothing here is a verification result.
+[catalog]
+title = "Shop fixture, Mathlib example"
+about = "A fictional online shop. A requirement system whose statement and proofs use Mathlib; no real data or business."
+roots = ["ShopMath"]
+lib = ".lake/build/lib/lean"
+src = "."
+# The constant with the declared schemas of the external input tables (ShopMath/Inputs.lean).
+schemas = "ShopMath.inputs"
+
+# What `flowtract verify`, `check` and `instruct` read.
+[verify]
+systems = "ShopMath.systems"
+evidence = "ShopMath.evidence"
+specification = ["ShopMath.Requirements"]
+proofs = ["ShopMath.Proofs"]
+goals = "ShopMath.Goals"

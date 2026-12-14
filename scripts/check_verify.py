@@ -26,24 +26,40 @@ and a Lean project to the printed report, delivers those decisions:
   report that says the verification is established. The cases are derived from the same project in a
   temporary directory: nothing of them is committed, and a compile result with replaced SQL is never the
   output of Dataform;
-* a compiled file of the project that is not the compilation of its sources takes no part: the compiled
+* the build directory of the user (`<project>/.lake/build`) is neither read nor changed: the commands build
+  into the build area of Flowtract inside the project (`<project>/.flowtract`). A project built with `lake`
+  has, file for file and byte for byte, the same `.lake` directory after `verify`, `check` and `instruct`
+  as before; a project without one gets none; the `.lake` directories of the two fixture projects are the
+  same at the end of this script as at its beginning;
+* a compiled file that is not the compilation of the sources takes no part, wherever it is: the compiled
   modules of a project whose requirement cannot be proved are replaced by those of a project with a weaker
-  requirement and the same proof text, the sources stay as they are, and the verification is still not
-  established and identifies the same statement as before (the commands build the project's own modules
-  again in every run);
-* a module of the project that the run did not compile itself, into the build directory `.lake/build` it
-  removed, takes no part either (the list LAYOUTS): a lakefile that names another build directory (inside
-  `.lake/packages`, and outside the project) and a requirement module that lives in a package the project
-  requires by path. For each, the compiled files of a weaker requirement are put in the place the build
-  uses, the sources stay, and the run must not be established; it ends as unusable input, and the JSON end
-  names the rule of the tool that ended it (the member `cause`; the words are the tool's), so that a run
-  that ends with the same exit code for another reason does not pass. One layout keeps the default build
-  directory and imports a module of another package (the rule that looks at each module);
-* lake's artifact cache puts no compiled file into the build directory: with a lakefile that switches the
+  requirement and the same proof text — three modules in the build area (lake alone, asked to build that
+  area, is checked to call them up to date: the case is a real one), the whole build directory of the area,
+  the whole area with its record of what a run left, and the build directory of the user — the sources
+  stay as they are, and the verification is still not established and identifies the same statement as
+  before;
+* the same project is used for all the cases that must not be established, one after the other, with its
+  build area kept: what an earlier run built for other sources (another proof, another generated module,
+  another requirement) never makes a later run established;
+* other layouts (the list LAYOUTS): a lakefile that names another build directory (inside `.lake/packages`,
+  and outside the project) is verified from its sources, in the build area, whatever that directory holds;
+  a requirement module that lives in a package the project requires and is named under `[verify]` is
+  refused, and the JSON end names the rule of the tool that ended the run (the member `cause`; the words
+  are the tool's); a requirement module that imports a module of a package required by path is verified
+  with that package as `lake` resolves it — and when the compiled module of that package is replaced by
+  hand, with the traces of lake left in place, the run is never reported under the identification of the
+  statement of the sources (it is a stated trust boundary that such a module is taken as found; the case
+  shows that the report then identifies another statement);
+* packages: a project that requires another package and does not use it is established as before; a proof
+  that uses a theorem of that package is established; a proof that uses an axiom of that package is not;
+* lake's artifact cache puts no compiled file into the build area: with a lakefile that switches the
   cache on, and a cache directory of the caller in which one entry says that the inputs of the requirement
   module give the compiled files of a weaker requirement (lake alone, given that cache, is checked to put
-  the weaker module into the build directory), the run is not established and identifies the statement of
+  the weaker module into its build directory), the run is not established and identifies the statement of
   the sources;
+* two runs at the same time on one project both end as one run alone does (the second waits for the lock
+  of the area); after a run that was killed — at several moments — the next run ends as a run that was
+  never interrupted, for a project that is established and for one that is not;
 * a proof file cannot replace the compiled specification by code it runs while it is built: one `#eval`
   line in the module of the proofs starts a program that copies the compiled modules of a weaker
   requirement over those of the project after the proofs are compiled (at once, and 1.5 s later), and, in a
@@ -63,17 +79,20 @@ and a Lean project to the printed report, delivers those decisions:
   after the step of the first phase this script puts the compiled requirement module of a weaker
   requirement in the place of the built one (the list of the files is the same), and the judging step
   ends with 3 and the cause `specificationChanged`; with the bytes back it ends as at first;
-* nothing outside `<project>/.lake/build` is deleted: with `.lake/build` or `.lake` being a link to a
-  directory with files of the user (a directory junction on Windows, a symbolic link elsewhere; printed as
-  SKIPPED where the system does not let this script make one), the run is refused, and with a link inside
-  `.lake/build` the link is removed; the files of the user are there afterwards in every case;
+* nothing outside `<project>/.flowtract/build` is deleted: with `.flowtract` or `.flowtract/build` being a
+  link to a directory with files of the user (a directory junction on Windows, a symbolic link elsewhere;
+  printed as SKIPPED where the system does not let this script make one), the run is refused; with a link
+  inside `.flowtract/build` the link is removed; with `.lake` or `.lake/build` being such a link the run
+  goes on as without it; the files of the user are there afterwards in every case;
+* a project whose configuration is a `lakefile.lean` ends with 4, one without `lakefile.toml` with 3;
 * with `--format json` every end, also one before any report (wrong use, unusable input, outside the
   supported range, a failure, a resource limit), prints one JSON document on the standard output that has
   `schema`, `message`, `exit` (the exit code of the process) and `reason`, and never says established;
 * without the Lean toolchain on PATH the run ends with 5;
 * `instruct` writes again, byte for byte, the generated modules that are committed in the fixture
-  (`Shop/Goals.lean`, `Shop/PipelineTest/Goals.lean`), its outputs say that nothing was verified, a
-  generated module is replaced by the next run and another existing file only with `--overwrite yes`;
+  (`Shop/Goals.lean`, `Shop/PipelineTest/Goals.lean`), its outputs say that nothing was verified; a
+  generated module that nobody changed is replaced by the next run (also by another text), a generated
+  module in which a line was changed or added, and any other existing file, only with `--overwrite yes`;
 * the fixture project itself (`Shop.systems`, `Shop.evidence`) ends with 0 or 1, and with 0 exactly when the
   report says established (whether its proofs exist is not this script's matter);
 * the report written with `--out` has the bytes of the standard output; two runs give the same bytes; no
@@ -83,10 +102,8 @@ and a Lean project to the printed report, delivers those decisions:
   was changed by the runs.
 
 It does not assert the wording of a reason. Standard library only. Nothing is written outside a temporary
-directory (and the directory `--answers` names), except the build outputs of Lean in the `.lake` directory of
-the two fixture projects: the commands remove `.lake/build` of the project they are given and build only the
-modules of `[verify]`, so at its end this script builds the two fixture projects completely again (`lake
-build`), for the commands that read the whole compiled project (`translate`, `docs`).
+directory (and the directory `--answers` names), except the build area `.flowtract` of the two fixture
+projects (ignored by Git), into which the commands build when they are given those projects.
 """
 import json
 import os
@@ -106,6 +123,7 @@ ORDERS = "`flowtract-fixture.raw.orders`"
 ESTABLISHED = "VERIFICATION ESTABLISHED"
 NOT_ESTABLISHED = "VERIFICATION NOT ESTABLISHED"
 TEST = "Shop.PipelineTest"
+AREA = ".flowtract"
 GOAL = "Shop.PipelineTest.Goals.«T-01.from-orders».post"
 
 
@@ -300,12 +318,12 @@ class Made:
         project = self.tmp / name / "flowtract"
         if project.exists():
             for f in self.source(framework).rglob("*"):
-                if f.is_file() and ".lake" not in f.parts:
+                if f.is_file() and ".lake" not in f.parts and AREA not in f.parts:
                     target = project / f.relative_to(self.source(framework))
                     if not target.exists() or target.read_bytes() != f.read_bytes():
                         shutil.copyfile(f, target)
         else:
-            shutil.copytree(self.source(framework), project, ignore=shutil.ignore_patterns(".lake"))
+            shutil.copytree(self.source(framework), project, ignore=shutil.ignore_patterns(".lake", ".flowtract"))
         formal = json.dumps(self.formal.resolve().as_posix())
         replace_in(project / "lakefile.toml", '"../../../../formal"', formal)
         replace_in(project / "lake-manifest.json", '"../../../../formal"', formal)
@@ -385,47 +403,63 @@ def check_end_document(out, code, what):
 def check_compiled_replaced(r, made):
     """The compiled modules of a project are replaced by those of a weaker requirement; the sources stay."""
     print("compiled files that are not the compilation of the sources (Dataform artifact, the test system)")
-    post = None
-    proof = SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := by\n  first\n    | exact fun _ _ _ _ _ => True.intro\n    | sorry"
-    projects = {}
-    for name, statement in (("strong", "fun _ _ => False"), ("weak", "fun _ _ => True")):
-        project = made.project("dataform", f"replaced-{name}")
-        set_post(project, statement)
-        set_proofs(project, proof, ITEM % "")
-        projects[name] = project
-
-    def verified(project):
-        code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
-        try:
-            report = json.loads(out)
-        except ValueError:
-            report = {}
-        return code, [p.get("statementDigest") for p in report.get("propositions", [])], says_established(out, err)
-
-    honest = verified(projects["strong"])
+    strong, weak = strong_and_weak(made, "replaced")
+    honest = verified(r, strong)
     check(honest[0] == 1 and not honest[2], f"the project with the requirement that cannot be proved is not established (exit {honest[0]})")
-    weak = verified(projects["weak"])
-    check(weak[0] == 0, f"the project with the weaker requirement and the same proof text is established (exit {weak[0]}): the replacement below is of files that would be accepted")
-    sources = {f: f.read_bytes() for f in projects["strong"].rglob("*.lean") if ".lake" not in f.parts}
-    for variant in ("three modules", "the whole build directory"):
-        built = {name: projects[name] / ".lake" / "build" for name in projects}
-        if variant == "three modules":
-            for module in ("Requirements", "Goals", "Proofs"):
-                for suffix in (".olean", ".ilean"):
-                    rel = Path("lib") / "lean" / "Shop" / "PipelineTest" / (module + suffix)
-                    if (built["weak"] / rel).is_file() and (built["strong"] / rel).is_file():
-                        shutil.copyfile(built["weak"] / rel, built["strong"] / rel)
-            time.sleep(1)
-            for f in (built["strong"] / "lib" / "lean" / "Shop" / "PipelineTest").iterdir():
-                if f.suffix in (".hash", ".trace"):
-                    os.utime(f)
-        else:
-            shutil.rmtree(built["strong"])
-            shutil.copytree(built["weak"], built["strong"])
-        after = verified(projects["strong"])
+    weak_end = verified(r, weak)
+    check(weak_end[0] == 0, f"the project with the weaker requirement and the same proof text is established (exit {weak_end[0]}): the replacement below is of files that would be accepted")
+    check(weak_end[1] != honest[1], "the two requirements are identified differently")
+    sources = {f: f.read_bytes() for f in strong.rglob("*.lean") if ".lake" not in f.parts and AREA not in f.parts}
+    genuine = (modules_dir(strong) / "Requirements.olean").read_bytes()
+    weaker = (modules_dir(weak) / "Requirements.olean").read_bytes()
+    check(genuine != weaker, "the two compiled requirement modules differ")
+    built = lake_build(r, weak, f"{TEST}.Proofs")
+    check(built.returncode == 0, f"the weaker project builds with lake ({text(built.stdout + built.stderr)[-300:]})")
+
+    def three_modules():
+        for module in ("Requirements", "Goals", "Proofs"):
+            for suffix in (".olean", ".ilean"):
+                if (modules_dir(weak) / (module + suffix)).is_file() and (modules_dir(strong) / (module + suffix)).is_file():
+                    shutil.copyfile(modules_dir(weak) / (module + suffix), modules_dir(strong) / (module + suffix))
+        time.sleep(1)
+        for f in modules_dir(strong).iterdir():
+            if f.suffix in (".hash", ".trace"):
+                os.utime(f)
+
+    def lake_alone():
+        # lake itself, asked to build the area as the commands ask it: it calls the planted files up to date
+        three_modules()
+        again = subprocess.run(["lake", "-f", f"{AREA}/lakefile.toml", "build", f"+{TEST}.Proofs"], cwd=strong, capture_output=True, env=r.env)
+        check(again.returncode == 0 and (modules_dir(strong) / "Requirements.olean").read_bytes() == weaker,
+              "lake itself, asked to build the area with the three planted modules, ends with 0 and leaves the compiled requirement module of the weaker project in place (the case is a real one)")
+
+    def whole_build():
+        shutil.rmtree(strong / AREA / "build")
+        shutil.copytree(weak / AREA / "build", strong / AREA / "build")
+
+    def whole_area():
+        # with the record of the weaker project's own run: the area is one a run of Flowtract left, for other sources
+        shutil.rmtree(strong / AREA)
+        shutil.copytree(weak / AREA, strong / AREA, ignore=shutil.ignore_patterns("lock"))
+        check((strong / AREA / "seal").is_file(), "the copied area has the record of the run that left it")
+
+    def users_build():
+        if (strong / ".lake").exists():
+            shutil.rmtree(strong / ".lake")
+        shutil.copytree(weak / ".lake", strong / ".lake")
+        check((user_modules_dir(strong) / "Requirements.olean").read_bytes() == weaker, "the build directory of the user holds the compiled requirement module of the weaker project")
+
+    for variant, plant in (("three modules in the build area", three_modules), ("three modules in the build area, after lake alone was asked", lake_alone),
+                           ("the whole build directory of the area", whole_build), ("the whole build area, with its record of the run that left it", whole_area),
+                           ("the build directory of the user (.lake/build)", users_build)):
+        plant()
+        users = tree_state(strong / ".lake")
+        after = verified(r, strong)
         check(after[0] != 0 and not after[2], f"{variant} replaced: the verification is not established (exit {after[0]})")
         check(after[:2] == honest[:2], f"{variant} replaced: the exit code and the identification of the statement are those of the sources ({after[:2]} against {honest[:2]})")
-        print(f"  {variant} replaced by those of the weaker requirement: exit {after[0]} (before the replacement {honest[0]}; the weaker project alone {weak[0]})")
+        check((modules_dir(strong) / "Requirements.olean").read_bytes() == genuine, f"{variant} replaced: after the run the build area holds the compilation of the sources")
+        check(tree_state(strong / ".lake") == users, f"{variant} replaced: the .lake directory of the project is the same after the run as before it")
+        print(f"  {variant} replaced by those of the weaker requirement: exit {after[0]} (before the replacement {honest[0]}; the weaker project alone {weak_end[0]})")
     check(all(f.read_bytes() == b for f, b in sources.items()), "the sources of the project were not changed by the replacement or by the runs")
 
 
@@ -486,25 +520,28 @@ def helper_package(project):
 
 
 # name, the change of the project (it returns the directory of the compiled files to replace and the modules), the
-# exit code, the word of the tool for the rule that ends the run (`cause` of the JSON end), what the case is
+# exit code as built, the word of the tool for the rule that ends the run (`cause` of the JSON end; None: a
+# verdict, no rule), whether the replaced files are files of a required package that lake resolves (then the
+# run with them is not asserted to end as before: it must not be reported under the identification of the
+# sources), what the case is
 LAYOUTS = [
-    ("build-dir-in-packages", build_directory(".lake/packages/zz", ".lake/packages/zz/lib/lean"), 3, "noBuildDirectory",
-     "lakefile.toml names a build directory inside .lake/packages; the compiled modules there are replaced."),
-    ("build-dir-outside", build_directory("../ext-build", "Shop"), 3, "noBuildDirectory",
-     "lakefile.toml names a build directory outside the project; the compiled modules there are replaced."),
-    ("requirements-in-required-package", required_package, 3, "moduleNotBuilt",
-     "The requirement module is a module of a package required by path and is named under [verify]; its compiled file is replaced."),
-    ("helper-in-required-package", helper_package, 3, "moduleNotBuilt",
-     "The build directory is the default one; the requirement module imports a module of another package that defines the postcondition; the compiled file of that module is replaced."),
+    ("build-dir-in-packages", build_directory(".lake/packages/zz", ".lake/packages/zz/lib/lean"), 1, None, False,
+     "lakefile.toml names a build directory inside .lake/packages; the project is built into the build area all the same, and the compiled modules in the named directory, replaced, take no part."),
+    ("build-dir-outside", build_directory("../ext-build", "Shop"), 1, None, False,
+     "lakefile.toml names a build directory outside the project; as above."),
+    ("requirements-in-required-package", required_package, 3, "moduleNotOfThisRun", False,
+     "The requirement module is a module of a package required by path and is named under [verify]: refused, with its compiled file as built and replaced."),
+    ("helper-in-required-package", helper_package, 1, None, True,
+     "The requirement module imports a module of another package (required by path) that defines the postcondition: verified with that package as lake resolves it; with the compiled file of that module replaced by hand the report identifies another statement."),
 ]
 
 
 def check_layouts(r, made):
-    """Modules of the project that the run did not compile into the build directory it removed."""
-    print("compiled files outside the build directory the run removes (Dataform artifact, the test system)")
+    """Projects whose modules are not, or not all, in the default place."""
+    print("other layouts: a build directory named in the lakefile, modules in a required package (Dataform artifact, the test system)")
     print(f"  {'case':<34} listed as-built replaced")
     proof = SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := by\n  first\n    | exact fun _ _ _ _ _ => True.intro\n    | sorry"
-    for name, change, expected, cause, what in LAYOUTS:
+    for name, change, expected, cause, resolved, what in LAYOUTS:
         places = {}
         for variant, statement in (("strong", "fun _ _ => False"), ("weak", "fun _ _ => True")):
             parent = made.tmp / f"{name}-{variant}"
@@ -518,24 +555,33 @@ def check_layouts(r, made):
             check(built.returncode == 0 and all((compiled / (m + ".olean")).is_file() for m in modules), f"{name}: the project ({variant}) builds with lake, and the compiled modules are where the case expects them ({text(built.stdout + built.stderr)[-300:]})")
             places[variant] = (project, compiled, modules)
         project, compiled, modules = places["strong"]
-        args = [*r.pipeline("dataform", project), "--format", "json"]
-        code, out, err = r.run("verify", args)
-        check(code == expected and not says_established(out, err), f"{name}: as built, the run ends with {expected} and is not established (it ended with {code}: {text(err)[:300]})")
-        check(cause_of(out) == cause, f"{name}: as built, the end names the cause {cause} (it names {cause_of(out)!r})")
-        sources = {f: f.read_bytes() for f in project.parent.rglob("*.lean") if ".lake" not in f.parts}
+        first = verified(r, project)
+        code = first[0]
+        check(code == expected and not first[2], f"{name}: as built, the run ends with {expected} and is not established (it ended with {code}: {text(first[4])[:300]})")
+        check(first[3] == cause, f"{name}: as built, the end names the cause {cause} (it names {first[3]!r})")
+        sources = {f: f.read_bytes() for f in project.parent.rglob("*.lean") if ".lake" not in f.parts and AREA not in f.parts}
         for m in modules:
             shutil.copyfile(places["weak"][1] / (m + ".olean"), compiled / (m + ".olean"))
         time.sleep(1)
         for f in compiled.iterdir():
             if f.suffix in (".hash", ".trace"):
                 os.utime(f)
-        after, out, err = r.run("verify", args)
-        check(after != 0 and not says_established(out, err), f"{name}: with the compiled modules of the weaker requirement in place, the verification is not established (exit {after})")
-        check(after == expected, f"{name}: with the compiled modules replaced, the run ends with {expected} (it ended with {after}: {text(err)[:300]})")
-        check_end_document(out, after, f"{name} (json)")
-        check(cause_of(out) == cause, f"{name}: with the compiled modules replaced, the end names the cause {cause} (it names {cause_of(out)!r})")
+        planted = {m: (compiled / (m + ".olean")).read_bytes() for m in modules}
+        second = verified(r, project)
+        after = second[0]
+        check_end_document(second[4], after, f"{name} (json)")
+        if resolved:
+            # a compiled module of a required package, replaced by hand with the traces of lake in place, is taken
+            # as found (a stated trust boundary); what must hold: no report under the identification of the sources
+            check(after != 0 or (second[1] != first[1] and len(second[1]) > 0), f"{name}: with the compiled module of the required package replaced, the run is not established under the identification of the statement of the sources (exit {after}, {second[1]} against {first[1]})")
+            print(f"  {name:<34} {expected:<6} {code:<8} {after}   {what}" + (" [established for the replaced module, identified as another statement]" if after == 0 else ""))
+        else:
+            check(after != 0 and not second[2], f"{name}: with the compiled modules of the weaker requirement in place, the verification is not established (exit {after})")
+            check(after == expected and second[3] == cause, f"{name}: with the compiled modules replaced, the run ends with {expected} and the cause {cause} (it ended with {after}, {second[3]!r})")
+            check(second[1] == first[1], f"{name}: the identification of the statement is the one before the replacement")
+            check(all((compiled / (m + ".olean")).read_bytes() == b for m, b in planted.items()), f"{name}: the replaced files outside the build area were not touched by the run")
+            print(f"  {name:<34} {expected:<6} {code:<8} {after}   {what}")
         check(all(f.read_bytes() == b for f, b in sources.items()), f"{name}: the sources were not changed")
-        print(f"  {name:<34} {expected:<6} {code:<8} {after}   {what}")
 
 
 WEAK_PROOF = SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := by\n  first\n    | exact fun _ _ _ _ _ => True.intro\n    | sorry"
@@ -566,7 +612,25 @@ def verified(r, project, env=None):
 
 
 def modules_dir(project):
+    """Where the commands build the modules of the test system: the build area of Flowtract."""
+    return project / AREA / "build" / "lib" / "lean" / "Shop" / "PipelineTest"
+
+
+def user_modules_dir(project):
+    """Where `lake`, started by a user, builds them."""
     return project / ".lake" / "build" / "lib" / "lean" / "Shop" / "PipelineTest"
+
+
+def tree_state(root):
+    """Every file and directory below `root`, a file with its bytes. None: there is no such directory."""
+    if not root.is_dir():
+        return None
+    return {str(f.relative_to(root)): (f.read_bytes() if f.is_file() else None) for f in sorted(root.rglob("*"))}
+
+
+def lake_build(r, project, target, env=None):
+    """`lake build`, as a user starts it: into the build directory of the user."""
+    return subprocess.run(["lake", "build", target], cwd=project, capture_output=True, env=env or r.env)
 
 
 def remove_tree(directory):
@@ -593,7 +657,7 @@ def check_cache(r, made):
         return subprocess.run(["lake", "build", f"+{TEST}.Proofs"], cwd=project, capture_output=True, env=dict(r.env, LAKE_CACHE_DIR=str(cache), LAKE_ARTIFACT_CACHE="false"))
 
     def trace(project):
-        return json.loads((modules_dir(project) / "Requirements.trace").read_text(encoding="utf-8"))
+        return json.loads((user_modules_dir(project) / "Requirements.trace").read_text(encoding="utf-8"))
 
     built = {name: lake(project, caches[name]) for name, project in (("strong", strong), ("weak", weak))}
     if not check(all(b.returncode == 0 for b in built.values()), f"both projects build with lake and its cache ({text(built['strong'].stdout + built['strong'].stderr)[-300:]})"):
@@ -605,28 +669,31 @@ def check_cache(r, made):
         return
     shutil.copytree(caches["weak"], caches["false"])
     shutil.copyfile(entry, caches["false"] / "outputs" / scopes[0].name / (trace(strong)["depHash"] + ".json"))
-    weak_bytes = (modules_dir(weak) / "Requirements.olean").read_bytes()
-    strong_bytes = (modules_dir(strong) / "Requirements.olean").read_bytes()
+    weak_bytes = (user_modules_dir(weak) / "Requirements.olean").read_bytes()
+    strong_bytes = (user_modules_dir(strong) / "Requirements.olean").read_bytes()
     honest = verified(r, strong)
     check(honest[0] == 1 and not honest[2], f"the project with the requirement that cannot be proved is not established (exit {honest[0]})")
     # lake alone, with that cache: the compiled requirement module it puts into the build directory is the weaker one
     remove_tree(strong / ".lake" / "build")
     again = lake(strong, caches["false"])
-    restored = (modules_dir(strong) / "Requirements.olean").read_bytes() if (modules_dir(strong) / "Requirements.olean").is_file() else b""
+    restored = (user_modules_dir(strong) / "Requirements.olean").read_bytes() if (user_modules_dir(strong) / "Requirements.olean").is_file() else b""
     check(again.returncode == 0 and restored == weak_bytes and restored != strong_bytes, "lake itself, given the cache with the false entry, puts the compiled requirement module of the weaker project into the build directory of the stronger one (the case is a real one)")
-    sources = {f: f.read_bytes() for f in strong.rglob("*.lean") if ".lake" not in f.parts}
+    sources = {f: f.read_bytes() for f in strong.rglob("*.lean") if ".lake" not in f.parts and AREA not in f.parts}
     for name, more in (("the cache directory named by the caller", {}), ("and restoring switched on by the caller", {"LAKE_RESTORE_ARTIFACTS": "true", "LAKE_ARTIFACT_CACHE": "true"})):
         after = verified(r, strong, env=dict(r.env, LAKE_CACHE_DIR=str(caches["false"]), **more))
         check(after[0] != 0 and not after[2], f"{name}: the verification is not established (exit {after[0]})")
         check(after[:2] == honest[:2], f"{name}: the exit code and the identification of the statement are those of the sources ({after[:2]} against {honest[:2]})")
+        check((modules_dir(strong) / "Requirements.olean").read_bytes() == strong_bytes, f"{name}: the build area holds the compilation of the sources")
         print(f"  {name}: exit {after[0]} (without the cache {honest[0]})")
+        # the next run builds the area again from nothing
+        remove_tree(strong / AREA / "build")
     check(all(f.read_bytes() == b for f, b in sources.items()), "the sources of the project were not changed")
 
 
 HOOK = r"""import os, shutil, sys, time
 marker, wait_for, delay, pairs = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4:]
 started = time.time()
-while not os.path.exists(wait_for) and time.time() - started < 60:
+while not (os.path.exists(wait_for) and os.path.getmtime(wait_for) >= started - 0.5) and time.time() - started < 60:
     time.sleep(0.02)
 time.sleep(delay)
 done = 0
@@ -645,7 +712,7 @@ with open(marker, "w") as f:
 
 def hook_line(made, name, wait_for, delay, pairs):
     """A Lean command that, while the file it is in is built, starts a program that is not waited for: it waits
-    for the file `wait_for`, then `delay` seconds, and copies each first file of `pairs` over the second. With
+    for the file `wait_for` to be written (after the program started), then `delay` seconds, and copies each first file of `pairs` over the second. With
     the file it writes at its end."""
     script = made.tmp / "hook.py"
     script.write_text(HOOK, encoding="utf-8")
@@ -659,7 +726,7 @@ def hook_line(made, name, wait_for, delay, pairs):
 
 def hooked(r, name, project, marker, honest):
     """One run of a project whose proof file starts the copying program; the checks that it is not established."""
-    sources = {f: f.read_bytes() for f in project.rglob("Requirements.lean") if ".lake" not in f.parts}
+    sources = {f: f.read_bytes() for f in project.rglob("Requirements.lean") if ".lake" not in f.parts and AREA not in f.parts}
     after = verified(r, project)
     waited = time.perf_counter()
     while not marker.exists() and time.perf_counter() - waited < 120:
@@ -691,7 +758,7 @@ def check_build_time_code(r, made):
     stash = made.tmp / "hook-stash"
     stash.mkdir()
     for m in ("Requirements", "Goals", "Proofs"):
-        shutil.copyfile(modules_dir(weak) / (m + ".olean"), stash / (m + ".olean"))
+        shutil.copyfile(user_modules_dir(weak) / (m + ".olean"), stash / (m + ".olean"))
     honest = verified(r, strong)
     check(honest[0] == 1 and not honest[2], f"the project with the requirement that cannot be proved is not established (exit {honest[0]})")
     pairs = [(stash / (m + ".olean"), modules_dir(strong) / (m + ".olean")) for m in ("Requirements", "Goals", "Proofs")]
@@ -754,14 +821,14 @@ def check_race(r, made):
         built = subprocess.run(["lake", "build", f"+{TEST}.Requirements"], cwd=project, capture_output=True, env=r.env)
         if not check(built.returncode == 0, f"the requirement module of the {name} project builds ({text(built.stdout + built.stderr)[-300:]})"):
             return 0
-        shutil.copyfile(modules_dir(project) / "Requirements.olean", stash / (name + ".olean"))
+        shutil.copyfile(user_modules_dir(project) / "Requirements.olean", stash / (name + ".olean"))
     check((stash / "weak.olean").read_bytes() != (stash / "genuine.olean").read_bytes(), "the two compiled requirement modules differ")
     honest = verified(r, strong)
     check(honest[0] == 1 and not honest[2], f"the project with the requirement that cannot be proved is not established (exit {honest[0]})")
-    check(modules_dir(strong).joinpath("Requirements.olean").read_bytes() == (stash / "genuine.olean").read_bytes(), "a run compiles the requirement module to the same bytes again (the program can put back the bytes the run recorded)")
+    check(modules_dir(strong).joinpath("Requirements.olean").read_bytes() == (stash / "genuine.olean").read_bytes(), "a run compiles the requirement module, into the build area, to the bytes lake gives a user (the program can put back the bytes the run recorded)")
     script = made.tmp / "swapper.py"
     script.write_text(SWAPPER, encoding="utf-8")
-    sources = {f: f.read_bytes() for f in strong.rglob("Requirements.lean") if ".lake" not in f.parts}
+    sources = {f: f.read_bytes() for f in strong.rglob("Requirements.lean") if ".lake" not in f.parts and AREA not in f.parts}
     ends, ran = [], 0
     for n in range(RACE_RUNS):
         marker, stop = made.tmp / f"race-{n}.swapped", made.tmp / f"race-{n}.stop"
@@ -810,10 +877,11 @@ def check_identity(r, made):
     print("the verifier compares what it loaded with the identification of the first phase (flowtract-verify asked directly; check --artifact requirement, the test system)")
     strong, weak = strong_and_weak(made, "identity")
     for project in (strong, weak):
-        built = subprocess.run(["lake", "build", f"+{TEST}.Requirements"], cwd=project, capture_output=True, env=r.env)
-        if not check(built.returncode == 0, f"the requirement module builds ({text(built.stdout + built.stderr)[-300:]})"):
+        # the command itself builds the requirement module into the build area and leaves the lakefile of the area
+        code, _, err = r.run("check", ["--artifact", "requirement", "--project", project])
+        if not check(code == 0 and (modules_dir(project) / "Requirements.olean").is_file(), f"check --artifact requirement builds the requirement module into the build area (exit {code}: {text(err)[:300]})"):
             return
-    printed = subprocess.run(["lake", "env"], cwd=strong, capture_output=True, env=r.env)
+    printed = subprocess.run(["lake", "-f", f"{AREA}/lakefile.toml", "env"], cwd=strong, capture_output=True, env=r.env)
     env = dict(r.env)
     for line in text(printed.stdout).splitlines():
         name, eq, value = line.partition("=")
@@ -823,7 +891,7 @@ def check_identity(r, made):
                 "options": [["artifact", "requirement"], ["project", str(strong)], ["format", "json"]],
                 "tool": {"name": "flowtract", "version": "0"},
                 "project": {"systems": f"{TEST}.systems", "evidence": f"{TEST}.evidence", "specification": [f"{TEST}.Requirements"], "proofs": [f"{TEST}.Proofs"],
-                            "goals": f"{TEST}.Goals", "src": str(strong.resolve()), "build": str((strong / ".lake" / "build").resolve())}}
+                            "goals": f"{TEST}.Goals", "src": str(strong.resolve()), "build": str((strong / AREA / "build").resolve())}}
 
     def ask(args, doc):
         p = subprocess.run([str(r.verifier), *args], input=json.dumps(doc).encode("utf-8"), capture_output=True, env=env)
@@ -881,8 +949,8 @@ def unlink_directory(link):
 
 
 def check_removal(r, made):
-    """What the removal of the build directory may delete: nothing outside <project>/.lake/build."""
-    print("links at and inside the build directory (nothing of the user is deleted)")
+    """What a run may delete: nothing outside <project>/.flowtract/build."""
+    print("links at and inside the build area and the build directory of the user (nothing of the user is deleted)")
 
     def users(parent, inner=None):
         user = parent / "user-files"
@@ -901,10 +969,12 @@ def check_removal(r, made):
             shutil.rmtree(parent)
         return made.project("dataform", name)
 
-    # name, where the link is (relative to the project), what the link target has, the exit code (None: any, the
-    # link is inside the directory that is removed), whether the run is made once before the link exists
-    for name, at, inner, expected, first in (("link-at-build", Path(".lake") / "build", None, 3, False), ("link-at-lake", Path(".lake"), "build", 3, False),
-                                             ("link-inside-build", Path(".lake") / "build" / "link", None, 0, True)):
+    # name, where the link is (relative to the project), what the link target has, the exit code, the cause,
+    # whether the run is made once before the link exists
+    for name, at, inner, expected, cause, first in (
+            ("link-at-area", Path(AREA), "build", 3, "buildAreaNotOwn", False), ("link-at-area-build", Path(AREA) / "build", None, 3, "buildAreaNotOwn", False),
+            ("link-inside-area-build", Path(AREA) / "build" / "link", None, 0, None, True),
+            ("link-at-users-lake", Path(".lake"), "build", 0, None, False), ("link-at-users-build", Path(".lake") / "build", None, 0, None, False)):
         project = fresh(name)
         if first:
             code, _, _ = r.run("verify", r.pipeline("dataform", project))
@@ -913,19 +983,145 @@ def check_removal(r, made):
         link = project / at
         link.parent.mkdir(parents=True, exist_ok=True)
         if not link_directory(link, user):
-            print(f"  {name:<20} SKIPPED: this system did not let the script make the link")
+            print(f"  {name:<24} SKIPPED: this system did not let the script make the link")
             continue
+        before = tree_state(user)
         code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
         intact = all(f.is_file() and f.read_text(encoding="utf-8") == "a file of the user\n" for f in files)
         check(intact, f"{name}: the files of the user in the directory the link points to are there after the run")
         check(code == expected, f"{name}: the run ends with {expected} (it ended with {code}: {text(err)[:300]})")
+        check_end_document(out, code, f"{name} (json)")
+        check(tree_state(user) == before, f"{name}: the directory the link points to is, file for file, what it was")
         if expected != 0:
             check(not says_established(out, err), f"{name}: nothing printed says that the verification is established")
             check(os.path.lexists(link), f"{name}: the link itself was not removed")
-            check_end_document(out, code, f"{name} (json)")
-            check(cause_of(out) == "buildDirectoryNotOwn", f"{name}: the end names the cause buildDirectoryNotOwn (it names {cause_of(out)!r})")
-        print(f"  {name:<20} exit {code}; the files of the user are {'intact' if intact else 'NOT INTACT'}")
+            check(cause_of(out) == cause, f"{name}: the end names the cause {cause} (it names {cause_of(out)!r})")
+        print(f"  {name:<24} exit {code}; the files of the user are {'intact' if intact else 'NOT INTACT'}")
         unlink_directory(link)
+
+
+def check_users_build(r, made, tmp):
+    """The build directory of the user is neither changed nor made."""
+    print("the build directory of the user (.lake) before and after the commands")
+    project = made.project("dataform", "users-build")
+    built = subprocess.run(["lake", "build"], cwd=project, capture_output=True, env=r.env)
+    if not check(built.returncode == 0 and (user_modules_dir(project) / "Proofs.olean").is_file(), f"the project builds with lake ({text(built.stdout + built.stderr)[-300:]})"):
+        return
+    before = tree_state(project / ".lake")
+    ends = []
+    for operation, args in (("verify", r.pipeline("dataform", project)), ("check", ["--artifact", "requirement", "--project", project]), ("check", ["--artifact", "proof", *r.pipeline("dataform", project)]),
+                            ("instruct", ["--task", "prove", *r.pipeline("dataform", project), "--out", Path(tmp) / "package-users-build"]), ("verify", r.pipeline("dataform", project))):
+        code, _, err = r.run(operation, args)
+        ends.append(code)
+        check(code == 0, f"{operation} ends with 0 on the project the user built (exit {code}: {text(err)[:300]})")
+        check(tree_state(project / ".lake") == before, f"after {operation} the .lake directory of the project is, file for file and byte for byte, what it was ({len(before)} entries)")
+    again = subprocess.run(["lake", "build", "--no-build"], cwd=project, capture_output=True, env=r.env)
+    check(again.returncode == 0, f"lake, asked by the user afterwards, finds everything of its own build up to date ({text(again.stdout + again.stderr)[-300:]})")
+    none = made.project("dataform", "no-users-build")
+    code, _, _ = r.run("verify", r.pipeline("dataform", none))
+    check(code == 0 and not (none / ".lake").exists() and (none / AREA / "seal").is_file(), f"a project without a .lake directory is established and gets none; the build area has its record (exit {code})")
+    print(f"  {len(before)} files and directories of .lake unchanged after 5 commands (exits {' '.join(str(c) for c in ends)}); a project without .lake gets none")
+
+
+def check_lakefile(r, made):
+    """The configuration of the project that the build area can be made for: lakefile.toml."""
+    print("the lakefile of the project")
+    project = made.project("dataform", "lakefile-lean")
+    (project / "lakefile.lean").write_text("import Lake\nopen Lake DSL\npackage «shop-fixture»\nlean_lib Shop\n", encoding="utf-8", newline="\n")
+    code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
+    check(code == 4 and not says_established(out, err) and cause_of(out) == "lakefileNotToml", f"a project with a lakefile.lean ends with 4 and the cause lakefileNotToml (exit {code}, {cause_of(out)!r})")
+    check_end_document(out, code, "lakefile.lean (json)")
+    check(not (project / AREA).exists(), "nothing was made in that project")
+    (project / "lakefile.lean").unlink()
+    (project / "lakefile.toml").unlink()
+    code2, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
+    check(code2 == 3 and not says_established(out, err), f"a project without lakefile.toml ends with 3 (exit {code2})")
+    check_end_document(out, code2, "no lakefile (json)")
+    print(f"  lakefile.lean: exit {code}; no lakefile.toml: exit {code2}")
+
+
+def check_packages(r, made):
+    """Another package beside the formal package: present and unused, a theorem of it used, an axiom of it used."""
+    print("a project that requires another package (required by path; Dataform artifact, the test system)")
+
+    def with_package(name, statement, proof_term, imported):
+        parent = made.tmp / name
+        if parent.exists():
+            shutil.rmtree(parent)
+        project = made.project("dataform", name)
+        package = project.parent / "extra"
+        (package / "Extra").mkdir(parents=True)
+        (package / "Extra" / "Basic.lean").write_text("theorem Extra.holds : True := True.intro\n\naxiom Extra.assumed : True\n", encoding="utf-8", newline="\n")
+        (package / "lakefile.toml").write_text('name = "extra"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Extra"\n', encoding="utf-8", newline="\n")
+        shutil.copyfile(project / "lean-toolchain", package / "lean-toolchain")
+        lakefile = (project / "lakefile.toml").read_text(encoding="utf-8")
+        (project / "lakefile.toml").write_text(lakefile + '\n[[require]]\nname = "extra"\npath = "../extra"\n', encoding="utf-8", newline="\n")
+        (project / "lake-manifest.json").unlink()
+        if statement:
+            set_post(project, statement)
+            set_proofs(project, SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := fun _ _ _ _ _ => {proof_term}", ITEM % "")
+            if imported:
+                replace_in(proofs_file(project), "import Shop.PipelineTest.Goals\n", "import Shop.PipelineTest.Goals\nimport Extra.Basic\n")
+        return project
+
+    for name, statement, term, imported, expected, what in (
+            ("package-unused", None, None, False, 0, "the package is required and nothing of it is imported"),
+            ("package-theorem", "fun _ _ => True", "Extra.holds", True, 0, "the proof is a theorem of the package"),
+            ("package-axiom", "fun _ _ => True", "Extra.assumed", True, 1, "the proof is an axiom of the package")):
+        project = with_package(name, statement, term, imported)
+        end = verified(r, project)
+        check(end[0] == expected and (end[2] is (expected == 0)), f"{name}: {what}: the run ends with {expected} (it ended with {end[0]}: {text(end[4])[:300]})")
+        check_end_document(end[4], end[0], f"{name} (json)")
+        print(f"  {name:<18} exit {end[0]}   {what}")
+
+
+def check_concurrent(r, made):
+    """Two runs at the same time on one project."""
+    print("two runs at the same time on one project")
+    project = made.project("dataform", "concurrent")
+    args = r.command("verify", [*r.pipeline("dataform", project), "--format", "json"])
+    for state in ("no build area yet", "with the build area of the runs before"):
+        started = [subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=r.env) for _ in range(2)]
+        ends = [(p.communicate(), p.returncode) for p in started]
+        r.runs += 2
+        check(all(code == 0 for _, code in ends), f"{state}: both runs end with 0 ({[code for _, code in ends]}: {text(ends[0][0][1])[:300]})")
+        check(ends[0][0][0] == ends[1][0][0], f"{state}: both runs print the same report")
+        alone = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
+        check(alone[0] == 0 and alone[1] == ends[0][0][0], f"{state}: a run alone afterwards prints the same report")
+        print(f"  {state}: exits {ends[0][1]} and {ends[1][1]}, the same report as a run alone")
+
+
+def check_interrupted(r, made):
+    """A run that is killed; the next run."""
+    print("a run that is killed, and the run after it")
+    project = made.project("dataform", "interrupted")
+    args = [*r.pipeline("dataform", project), "--format", "json"]
+    seal = project / AREA / "seal"
+    reference = None
+    killed = 0
+    for state, change, expected in (("established", None, 0), ("a wrong proof", wrong_proof, 1)):
+        if change:
+            change(project, made)
+        for delay in (0.4, 1.5, 3.0, 5.0):
+            p = subprocess.Popen(r.command("verify", args), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=r.env)
+            time.sleep(delay)
+            ended = p.poll() is not None
+            p.kill()
+            p.wait()
+            r.runs += 1
+            # the programs the run started end with it on Windows; elsewhere they may go on for a moment
+            time.sleep(0.5 if os.name == "nt" else 4)
+            if not ended:
+                killed += 1
+                check(not seal.exists(), f"{state}, killed after {delay} s: the build area has no record of a run that ended in order")
+            end = verified(r, project)
+            check(end[0] == expected and (end[2] is (expected == 0)), f"{state}, killed after {delay} s: the next run ends with {expected} (it ended with {end[0]}: {text(end[4])[:300]})")
+            if reference is not None and expected == 0:
+                check(end[4] == reference, f"{state}, killed after {delay} s: the next run prints the report of a run that was never interrupted")
+            if expected == 0 and reference is None:
+                reference = end[4]
+            print(f"  {state}, killed after {delay} s{' (the run had ended already)' if ended else ''}: the next run ends with {end[0]}")
+    check(killed > 0, "at least one run was killed while it was running")
 
 
 def check_without_toolchain(r, made):
@@ -1018,17 +1214,32 @@ def check_instruct(r, made, tmp):
             # a second run: the work package is not a generated module, so nothing is replaced
             code, _, _ = r.run("instruct", args)
             check(code == 3 and {f.name: f.read_bytes() for f in out_dir.iterdir()} == before, f"{fw} {name}: a second run without --overwrite yes replaces nothing (exit {code})")
-            # a generated module alone is replaced; a file of the user's with that name is not
+            # a generated module that nobody changed is replaced, also by another text
             package.unlink()
             instructions.unlink()
-            module.write_bytes(module.read_bytes() + b"-- an older run\n")
             code, _, _ = r.run("instruct", args)
-            check(code == 0 and {f.name: f.read_bytes() for f in out_dir.iterdir()} == before, f"{fw} {name}: a generated module of an earlier run is replaced (exit {code})")
-            package.unlink()
-            instructions.unlink()
-            module.write_bytes(b"-- a file of the user\n")
-            code, _, _ = r.run("instruct", args)
-            check(code == 3 and module.read_bytes() == b"-- a file of the user\n" and not package.exists(), f"{fw} {name}: a file that is not a generated module is not replaced, and nothing else is written (exit {code})")
+            check(code == 0 and {f.name: f.read_bytes() for f in out_dir.iterdir()} == before, f"{fw} {name}: beside an unchanged generated module of an earlier run everything is written again (exit {code})")
+            if fw == "dataform":
+                other = sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}")(project, made)
+                package.unlink()
+                instructions.unlink()
+                code, _, _ = r.run("instruct", ["--task", "prove", *r.pipeline(fw, project, ["--compiled", other]), "--out", out_dir])
+                check(code == 0 and module.read_bytes() != before["Goals.lean"], f"{fw} {name}: for another compiled SQL the unchanged generated module is replaced by another text (exit {code})")
+                package.unlink()
+                instructions.unlink()
+                code, _, _ = r.run("instruct", args)
+                check(code == 0 and {f.name: f.read_bytes() for f in out_dir.iterdir()} == before, f"{fw} {name}: and that module, unchanged, is replaced again by the first text (exit {code})")
+            # a generated module in which somebody changed something is not replaced
+            for what, changed in (("a line added at the end", before["Goals.lean"] + b"-- a line of the user\n"),
+                                  ("a line changed in the middle", before["Goals.lean"].replace(b"NOTHING IS PROVED HERE", b"nothing is proved here", 1)),
+                                  ("the first line of a generated file over another text", before["Goals.lean"].split(b"\n", 1)[0] + b"\n-- a file of the user\n"),
+                                  ("a file of the user", b"-- a file of the user\n")):
+                package.unlink(missing_ok=True)
+                instructions.unlink(missing_ok=True)
+                check(changed != before["Goals.lean"], f"{fw} {name}: the changed text differs ({what})")
+                module.write_bytes(changed)
+                code, _, _ = r.run("instruct", args)
+                check(code == 3 and module.read_bytes() == changed and not package.exists(), f"{fw} {name}: {what}: the file is not replaced, and nothing else is written (exit {code})")
             code, _, _ = r.run("instruct", [*args, "--overwrite", "yes"])
             check(code == 0 and {f.name: f.read_bytes() for f in out_dir.iterdir()} == before, f"{fw} {name}: with --overwrite yes everything is written again, with the same bytes (exit {code})")
 
@@ -1135,13 +1346,28 @@ def check_no_local_path(r, places):
 
 
 def measure(r, made):
-    print("measurements (mart.valid_orders, the test system; one run of flowtract-dev verify each; every run removes the build directory of the project and builds it again)")
+    print("measurements (mart.valid_orders, the test system; one run of flowtract-dev verify each)")
     for fw in ("dataform", "dbt"):
-        runs = [r.measured("verify", r.pipeline(fw, made.project(fw, f"established-{fw}"))) for _ in range(3)]
-        check(all(code == 0 for _, _, code in runs), f"{fw}: the measured runs are established")
-        peaks = [p for _, p, _ in runs if p]
-        print(f"  {fw}: wall time {', '.join(f'{t:.2f}' for t, _, _ in runs)} s; peak resident memory of the flowtract-dev process "
+        parent = made.tmp / f"measured-{fw}"
+        if parent.exists():
+            shutil.rmtree(parent)
+        project = made.project(fw, f"measured-{fw}")
+        runs = [("first run, no build area", r.measured("verify", r.pipeline(fw, project)))]
+        runs.append(("again, nothing changed", r.measured("verify", r.pipeline(fw, project))))
+        runs.append(("again, nothing changed", r.measured("verify", r.pipeline(fw, project))))
+        with open(proofs_file(project), "a", encoding="utf-8", newline="\n") as f:
+            f.write("\n-- a line added to the proofs\n")
+        runs.append(("after a change of the proof file", r.measured("verify", r.pipeline(fw, project))))
+        requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
+        with open(requirements, "a", encoding="utf-8", newline="\n") as f:
+            f.write("\n-- a line added to the requirements\n")
+        runs.append(("after a change of the requirement file", r.measured("verify", r.pipeline(fw, project))))
+        check(all(code == 0 for _, (_, _, code) in runs), f"{fw}: the measured runs are established")
+        peaks = [p for _, (_, p, _) in runs if p]
+        print(f"  {fw}: wall time " + "; ".join(f"{what} {t:.2f} s" for what, (t, _, _) in runs) + "; peak resident memory of the flowtract-dev process "
               f"{f'{max(peaks) / 2**20:.0f} MiB' if peaks else 'not measured'} (the programs it starts are not included)")
+        size = sum(f.stat().st_size for f in (project / AREA).rglob("*") if f.is_file())
+        print(f"  {fw}: the build area holds {size / 2**20:.1f} MiB")
 
 
 def main():
@@ -1164,9 +1390,12 @@ def main():
     env = lean_environment(formal)
     r = Runner(args[0], args[1], args[2], args[3], shop, env)
     before = fixture_state(shop)
+    users = {fw: tree_state(shop / fw / "flowtract" / ".lake") for fw in ("dataform", "dbt")}
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="flowtract-check-verify-") as tmp:
         made = Made(Path(tmp) / "projects", shop, formal)
+        made.shop = shop
+        made.tmp.mkdir(parents=True, exist_ok=True)
         check_established(r, made, answers, tmp)
         check_instruct(r, made, tmp)
         check_fixture(r)
@@ -1178,15 +1407,19 @@ def main():
         raced = check_race(r, made)
         check_identity(r, made)
         check_removal(r, made)
+        check_users_build(r, made, tmp)
+        check_lakefile(r, made)
+        check_packages(r, made)
+        check_concurrent(r, made)
+        check_interrupted(r, made)
         check_usage(r, made)
         check_without_toolchain(r, made)
         measure(r, made)
         check_no_local_path(r, [shop, Path(tmp), Path(tmp).resolve(), Path.home(), r.dev.parent, r.verifier.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
     for fw in ("dataform", "dbt"):
-        built = subprocess.run(["lake", "build"], cwd=shop / fw / "flowtract", capture_output=True, env=env)
-        check(built.returncode == 0, f"{fw}: the fixture project is built completely again at the end ({text(built.stdout + built.stderr)[-300:]})")
-    print(f"{CHECKS} checks, {len(CASES)} cases that must not be established, {len(LAYOUTS)} project layouts that must not be established, 2 runs against a false cache entry, 3 runs with a proof file that replaces compiled files, {raced} runs with a proof file that keeps swapping a compiled module, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
+        check(tree_state(shop / fw / "flowtract" / ".lake") == users[fw], f"{fw}: the .lake directory of the fixture project is, file for file and byte for byte, what it was before the runs")
+    print(f"{CHECKS} checks, {len(CASES)} cases that must not be established, {len(LAYOUTS)} other project layouts, 2 runs against a false cache entry, 3 runs with a proof file that replaces compiled files, {raced} runs with a proof file that keeps swapping a compiled module, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
     if FAILURES:
         print(f"CHECK FAILED ({len(FAILURES)}):")
         for f in FAILURES:

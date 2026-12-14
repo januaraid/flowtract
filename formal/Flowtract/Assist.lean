@@ -37,9 +37,9 @@ comments.
 The first stage never replaces the second: a draft that passes its check is not
 verified. The converse holds: a requirement whose verification is established has no
 draft problem (`verified_draft_ok`).
-Checking creates and replaces no file (`Effects.answer_operations_write_nothing`; the
-build directory `.lake/build` of the Lean project, which the build tool owns, is removed
-and built again — see `Flowtract.Effects`), and no operation
+Checking creates and replaces no file of the user (`Effects.answer_operations_write_nothing`;
+the Lean project is built into the build area of Flowtract inside the project, and the
+build directory `.lake/build` of the user is left as it is — see `Flowtract.Effects`), and no operation
 writes into the directory of the specification (`Effects.inputs_not_written`): a draft
 becomes the current requirement only when the people who own it put it there.
 

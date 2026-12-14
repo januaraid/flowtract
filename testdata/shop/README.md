@@ -175,6 +175,8 @@ the generated modules included.
 * `Shop/Goals.lean` is **generated** (`flowtract instruct --task prove --out Shop`): the
   formal model of the compiled SQL and the proof goals. It is committed because the proofs
   import it; `scripts/check_verify.py` checks that `instruct` writes the same bytes again.
+  A stored goals module is material for reading and review: `verify` generates the goals
+  again from the compiled artifacts of the run and never reads it.
 * `Shop/Proofs.lean` holds the proofs and the evidence list `Shop.evidence`, which names a
   proof and a satisfiability witness for each of the three propositions. The proofs were
   written by an AI session separate from the implementer, from the work package of
@@ -198,6 +200,19 @@ The project builds with `lake build` (it depends on the formal package by the pa
 there so that its presence can be checked not to change the compiled result (it does not,
 with the local CLIs of the versions below; managed Dataform and dbt Cloud were not checked;
 the comparison was made with the earlier content of the directory).
+
+`flowtract verify`, `check` and `instruct` build a project into their own build area inside
+it, the directory `.flowtract` (ignored by Git), and leave `.lake` as it is. The first line
+of a generated goals module carries the SHA-256 of the rest of the file: `instruct` replaces
+such a file without `--overwrite yes` only while nobody has changed it.
+
+### The Mathlib example
+
+`mathlib-example/flowtract` is a third Lean project, **not part of the default fixture**: a
+requirement system for `mart.valid_orders` whose statement and proofs use Mathlib, verified
+against the real Dataform compile result. It needs Mathlib fetched (several GB) and is
+checked by `scripts/check_verify_mathlib.py` only when that script is run; see
+`mathlib-example/README.md`.
 
 ## Tool versions
 

@@ -725,8 +725,10 @@ formal model. What it rests on and does not establish:
   reads from the named statements and assumptions (`Verify.libOf`: target, columns,
   declared tables) are those of the constants; the hash function of the semantics
   digest and that the value built into the tool is the digest of the definitions
-  compiled into it; that a file beginning with the marker of generated files is a
-  generated file (it is replaced without `--overwrite`); and the premise of the
+  compiled into it; that a file whose first line is the marker line for all the rest of
+  it (`Effects.unchanged`, with SHA-256 computed by program code) was not changed by a
+  person since Flowtract wrote it (it is replaced without `--overwrite`; a person who
+  writes the hash of a changed text into the first line is not told apart); and the premise of the
   standard update statements behind the model of a node. For a closure with a view
   there is no theorem that connects the goal with the abstract `Goal.denote` (which
   reads every node as a table): the meaning of the goal is stated by `Verify.postGoal`
@@ -736,23 +738,35 @@ formal model. What it rests on and does not establish:
   the assumptions, the evidence and the proofs are read from compiled modules, and
   nothing of what follows is a definition or a theorem of this specification: it is
   program code of the shell and of the verifier, described in the reports by
-  `Verify.trustStatements`. In every run the shell removes the build directory
-  `.lake/build` of the project and has `lake` build it again in two phases — the modules
-  of the specification first, the modules of the proofs second —, with a new and empty
-  directory as the artifact cache of every `lake` process of the run. After the first
+  `Verify.trustStatements`. In every run the shell has `lake` build the project into the
+  build area of Flowtract inside the project (`.flowtract/build`, by a copy of the
+  `lakefile.toml` of the project in which the build directory is set; the build directory
+  `.lake/build` of the user is neither read nor changed), in two phases — the modules of
+  the specification first, the modules of the proofs second —, with a new and empty
+  directory as the artifact cache of every `lake` process of the run. The area is used
+  again only if it is, file for file and byte for byte, what a run of Flowtract left (a
+  seal with the SHA-256 of every file, removed before the build and written when a run
+  ends in order; an exclusive lock for the whole run); otherwise its build directory is
+  removed and everything is built from the sources. What `lake` then takes over from an
+  earlier run is what its own traces call up to date for the present sources: a build
+  cache. No proof result is taken over: the kernel is asked about every theorem in every
+  run, for the goals of that run. After the first
   phase, before any module of the proofs is compiled, the verifier loads the compiled
   specification and computes an identification (SHA-256) of the declarations it has
   loaded: the roots of the semantics digest, the constant of the requirement systems,
-  every statement and assumption the systems name, and every declaration of the project
-  and of the formal package these refer to (name, kind, type, body of a definition,
-  constructors; a declaration of the Lean distribution with its name, kind and type;
+  every statement and assumption the systems name, and every declaration of the project,
+  of the formal package and of any other package the project requires that these refer to
+  (name, kind, type, body of a definition, constructors — so a change of a definition the
+  specification depends on, in whatever package, changes the identification; a
+  declaration of the Lean distribution with its name, kind and type;
   proofs of theorems and opaque values are not covered). After the proofs are built, the
   verifier that judges loads the modules a second time, into memory of its own process,
   computes the identification from that loading and ends the run unless it is the one of
   the first phase; it also ends the run if a constant of the goal terms lies outside the
   identification. The verifier refuses a requirement system, a statement or an
-  assumption that is not defined in a module of the first phase, and a module of the
-  project that is read from anywhere but that build directory. In addition the shell
+  assumption that is not defined in a module of the first phase read from the build area
+  (a module of a package the project requires is read where `lake` resolved it, and the
+  mere presence of such a package refuses nothing). In addition the shell
   records the SHA-256 of every compiled file read as the specification after the first
   phase and compares the bytes after the proofs are built and after the verifier has
   answered; this is an early look at a file left changed, and the binding does not rest
@@ -761,8 +775,15 @@ formal model. What it rests on and does not establish:
   established:
   - **Building runs code of the project with the rights of the caller** — its lakefile,
     and macros, elaborators and commands such as `#eval` in its source files, also in a
-    proof file. There is no sandbox. Not excluded, and each able to make a run report a
-    verification that the sources do not support: a program that is already running when
+    proof file. There is no sandbox, and by the owner's decision of the tenth directive
+    Flowtract presupposes a normal development environment: deliberate tampering by an
+    outside process, a compromised environment, a tampered tool, formal package or
+    toolchain, and malicious code of the project or of a package it requires are a trust
+    boundary. Not excluded, and each able to make a run report a
+    verification that the sources do not support: code of an earlier run's build that put
+    or changed compiled files in the build area before that run sealed it (the seal shows
+    that the area is what a run left, not that a run's build was honest; until E3.5 the
+    build directory was removed in every run, which excluded this); a program that is already running when
     the run begins (left by an earlier run, a proof file of an earlier run included, by
     an earlier build or by anything else) and changes compiled files while the first
     phase is built or identified; code of the lakefile or of the specification modules,
@@ -783,18 +804,32 @@ formal model. What it rests on and does not establish:
     version of `lake` reads its settings.
   - `lake` and the Lean compiler: that the compiled files of the first phase are the
     compilation of source files, and of the files a reader takes for the sources of the
-    project (the lakefile decides which files are compiled; it is not read).
-  - **The compiled modules of the formal package are taken as found.** They are
-    recognised by the root name of their modules alone, are not built again by the run,
-    and their bytes are not compared with the modules the tool was built with. Checked
-    of them: the declarations the semantics digest covers, against the tool; every
-    declaration a theorem or a goal refers to, again by the kernel; those of their
-    declarations that the specification and the proof goals refer to, by the
-    identification, from the first phase on. **Not detected: a compiled module of the formal
-    package that was altered before the run, unless a declaration covered by the digest
-    differs. Such a module can change what the source files of the project mean when
-    they are compiled** (an added macro, notation, elaborator, instance or coercion),
-    with every covered declaration unchanged.
+    project (the lakefile decides which files are compiled; of it only the key of the
+    build directory is looked at), and — since the build area is used again — that `lake`
+    builds a module again whenever its source or something it depends on changed (its
+    trace files; observed on one machine: a changed source is seen by content also when
+    its modification time was put back, a compiled file put into the area is not seen,
+    which is what the seal is for). The seal and the lock are program code of the shell,
+    proved nowhere. The lock holds between runs of Flowtract only.
+  - **The compiled modules of the packages the project requires are taken as found** —
+    the formal package of Flowtract and any other package (Mathlib among them): they are
+    the files `lake` resolves for the project, are built by `lake` in their own
+    directories when it finds them out of date and otherwise not at all, and their bytes
+    are compared with nothing (for the formal package: not with the modules the tool was
+    built with). How a package was fetched and built is outside Flowtract. Checked of
+    them: the declarations the semantics digest covers, against the tool; every
+    declaration a theorem or a goal refers to, again by the kernel, with the audit of the
+    axioms over everything the theorem reaches (an axiom a package declares is not among
+    the permitted three and makes the proof not accepted); those of their declarations
+    that the specification and the proof goals refer to, by the identification, from the
+    first phase on. **Not detected: a compiled module of a required package that was
+    altered before the run, unless a declaration covered by the digest or by the
+    identification of the requirement system differs. Such a module can change what the
+    source files of the project mean when they are compiled** (an added macro, notation,
+    elaborator, instance or coercion), with every covered declaration unchanged. The same
+    holds for what a package does by design: the notations, instances and tactics of a
+    package the specification imports take part in what the source text of a requirement
+    means; what is identified and judged is the compiled declaration.
   - The Lean distribution: the version and the source revision written in its compiled
     files are compared with those of the Lean the tool was built with; its content is
     not hashed.

@@ -43,6 +43,7 @@ use std::time::Instant;
 use flowtract_core::{catalog, manifest, site, value};
 
 pub mod read;
+mod area;
 mod bounded;
 pub mod translate;
 pub use bounded::LIMITS_BOUNDARY;

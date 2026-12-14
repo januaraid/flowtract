@@ -496,11 +496,12 @@ def check_no_local_path(r, places):
 
 
 def fixture_state(shop):
-    """SHA-256 of every file of the fixture that a run may read (build outputs of Lean excluded)."""
+    """SHA-256 of every file of the fixture that a run may read (build outputs of Lean excluded: the `.lake`
+    directory of a project and the build area `.flowtract` of Flowtract inside it)."""
     state = {}
     for root in (shop / "artifacts" / "real", shop / "dataform" / "flowtract", shop / "dbt" / "flowtract"):
         for f in root.rglob("*"):
-            if f.is_file() and ".lake" not in f.parts:
+            if f.is_file() and ".lake" not in f.parts and ".flowtract" not in f.parts:
                 state[str(f)] = sha(f)
     return state
 

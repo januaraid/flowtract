@@ -1,0 +1,21 @@
+name = "shop-mathlib-example"
+version = "0.1.0"
+defaultTargets = ["ShopMath"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# An example of a requirement system whose statement and proofs use Mathlib. Not part of the
+# default fixture: Mathlib has to be fetched first (README.md).
+[[lean_lib]]
+name = "ShopMath"
+
+# The formal package of Flowtract. In this repository it is the sibling directory; a real
+# project names the released package instead.
+[[require]]
+name = "flowtract-formal"
+path = "../../../../formal"
+
+# Mathlib, at the release for the Lean toolchain of the formal package (lean-toolchain).
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.36.0"

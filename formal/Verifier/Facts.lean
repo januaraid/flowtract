@@ -90,8 +90,9 @@ declarations this process has loaded: `value` is the digest of the closure
 (`SemanticsDigest.closureDigest`) of the roots of the semantics digest, of the constant of
 the requirement systems and of the statements and assumptions `named`; `covered` are the
 names of the declarations that closure holds — every declaration the roots reach through
-types, bodies of definitions and constructors, those of the project and those of the
-formal package with their content, those of the Lean distribution by name, kind and type. -/
+types, bodies of definitions and constructors, those of the project and those of every
+package it requires (the formal package, any other package) with their content, those of
+the Lean distribution by name, kind and type. -/
 structure Identity where
   value : Digest
   covered : Std.HashSet String
