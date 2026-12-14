@@ -58,8 +58,11 @@ described here and not proved.
    a hand-over that claims another digest is a failure (5). The declarations must be well
    formed, every external input of the closure must have a declaration, and no node of
    the project may have one (3).
-5. **Incremental nodes**: a closure with an incremental node is outside the supported
-   range (4): the conversion of incremental updates is not established.
+5. **The kinds of the nodes**: a closure with an incremental node is outside the supported
+   range (4): the conversion of incremental updates is not established. A target that is
+   a logical view whose closure contains a table is outside the supported range (4): what
+   such a view shows depends on two input states (`Pipeline.closureSem`), and no meaning
+   is given to it.
 6. **Round A, the tables each query mentions**: for every node of the closure the analyzer
    lists the table names of its SQL (`ft_extract_table_names`). With these — looked up by
    the name of the node, not by the text of its SQL — the common dependency graph is built
@@ -79,10 +82,18 @@ described here and not proved.
    (`Resolved.read`) and converted (`Resolved.convert`); their refusals are 4 or 5 by
    their kind. The table the converted query reads must be the tables of round A
    (otherwise the two entry points of the analyzer disagree: 5).
-9. **The model**: the nodes with their queries are typed as a whole by the existing
-   `Pipeline.typeDag` under the model schemas of the inputs. A failure is a failure of the
-   tool (5), and so is a node whose typed output schema is not the list of its derived
-   column types: both are internal inconsistencies (see the judgements below).
+9. **The model** (`deliver`): every node is a table or a logical view
+   (`Pipeline.ClosureNode`, from the kind of the node in the reading). The names of the
+   inputs and of the nodes must be pairwise different, and the nodes with their queries
+   are typed as a whole (`Pipeline.typeClosure`, which is the existing `Pipeline.typeDag`)
+   under the model schemas of the inputs. A failure is a failure of the tool (5), and so
+   is a node whose typed output schema is not the list of its derived column types: these
+   are internal inconsistencies (see the judgements below). A logical view whose query —
+   read through the views before it — is not in the fragment that cannot fail
+   (`Pipeline.inexactView?`, `Sql.Query.ExactIn`: for example a view with `+` or `ABS`) is
+   outside the supported range (4): BigQuery was observed to run readers of such a view
+   successfully without evaluating the failing expression, and the model gives no meaning
+   to that.
 10. **The answer** (`Translation`).
 
 ## Judgements of the implementer in this file (not decided by the owner)
@@ -166,12 +177,23 @@ boundary of the transport.
 
 ## The closure as a whole
 
-For a closure of create-only nodes the composition is a theorem
-(`translate_dag_sound`): a run of the resolved statements in dependency order means the
-same as the pipeline model of the converted queries. Its premises are computed by `step`
-(conversion against the declared sources and the derived tables of the nodes before,
-typing of the whole model), but **that the answer of `step` satisfies them is not a
-theorem** (`Flowtract.Translate.Sound`).
+For a closure of tables and logical views the composition is a theorem
+(`translate_closure_sound`, `Flowtract.Translate.Sound`): a run of the resolved statements
+in dependency order — a statement that creates a view evaluates nothing, a reader
+evaluates the view — means the same as the pipeline model of the converted queries
+(`Pipeline.closureSem`). **That a translation `step` delivers satisfies the premises of
+that theorem is a theorem as well** (`step_translated`), about `step` itself, which is
+written as a composition of named phases for that purpose (`static`, `prepare`,
+`roundBStep`, `finish`, `deliver`); `step_sound` composes the two. They are statements
+about one call: every resolved statement is `Resolved.read` of `Proto.decode` of the
+answer that call was handed for the request `analyze:<node>`.
+
+Still not theorems: that the answer of the analyzer is the resolution of the SQL of the
+node against the catalog of the request; that `Proto.decode` and `Resolved.read` lose
+nothing of the meaning of an answer; that the shell hands the same answers to every call
+of a run (the requests of round A do not depend on the answers: `static_responses`; that
+the request of round B for a node is the same in every round is not proved); that
+`roundsLeft` falls.
 -/
 
 namespace Flowtract.Translate
@@ -299,7 +321,21 @@ theorem final_file_only_on_success (readMessage : Answer → String) (o : StepOu
 
 /-! ## Ends of a run -/
 
-abbrev M := Except StepOutput
+/-- An end of a step that is not a delivered translation: the requests still needed, the
+refusal of the reading, or the end without a result.
+
+意味: 変換を渡さない 1 段の終わり。解析器への要求、`read` の規則による拒否、結果の無い終了。 -/
+inductive Stop where
+  | need (requests : List Request) (roundsLeft : Nat)
+  | refused (answer : Answer)
+  | stopped (outcome : Cli.Outcome) (message : String)
+
+def Stop.output : Stop → StepOutput
+  | .need requests roundsLeft => .need requests roundsLeft
+  | .refused answer => .refused answer
+  | .stopped outcome message => .stopped outcome message
+
+abbrev M := Except Stop
 
 def stopInput {α : Type} (detail : String) : M α :=
   .error (.stopped (.input (.artifact detail)) ("unusable input: " ++ detail))
@@ -389,7 +425,7 @@ ask for it before it starts anything else; `step` makes the same judgement first
 def invocationFault? (options : List (String × String)) : Option StepOutput :=
   match invocation options with
   | .ok _ => none
-  | .error o => some o
+  | .error o => some o.output
 
 /-- **The judgement of the command line alone, with the limits of the run.** Either the end
 of the run (`invocationFault?`), or the limits the shell applies to everything it starts
@@ -399,7 +435,7 @@ and the two ends for a run a limit stops.
 課す上限と、上限で止めたときの 2 通りの実行の終わり。 -/
 def proceed? (options : List (String × String)) : Except StepOutput Proceed :=
   match invocation options with
-  | .error o => .error o
+  | .error o => .error o.output
   | .ok inv =>
     .ok ⟨inv.limits, interruptedFinal inv.limits .time, interruptedFinal inv.limits .memory⟩
 
@@ -488,14 +524,14 @@ def payloadText (b : ByteArray) : String :=
 def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) :
     M (Option (Msg × ByteArray)) :=
   match responses.find? (·.id == r.id) with
-  | none => pure none
+  | none => .ok none
   | some resp =>
     match resp.reply with
     | .trap text =>
       stopFailed ("request " ++ r.id ++ ": the analyzer module trapped or exceeded a limit: " ++ text)
     | .answer 0 payload =>
       match Proto.decode ds r.entry.responseType payload with
-      | .ok m => pure (some (m, payload))
+      | .ok m => .ok (some (m, payload))
       | .error e =>
         stopFailed ("request " ++ r.id ++ ": the answer of the analyzer cannot be decoded (" ++
           " / ".intercalate e.path ++ "): " ++ e.detail)
@@ -513,7 +549,7 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
 
 def encodeRequest (ds : Descriptors) (id : String) (entry : Analyzer.Entry) (m : Msg) : M Request :=
   match Proto.encode ds m with
-  | .ok b => pure ⟨id, entry, b⟩
+  | .ok b => .ok ⟨id, entry, b⟩
   | .error e => stopFailed ("request " ++ id ++ " cannot be encoded with the descriptor set: " ++ e)
 
 /-! ## Round A: the declared dependencies against what the SQL mentions -/
@@ -546,12 +582,6 @@ def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
 
 /-! ## Round B -/
 
-/-- The tables of a scan tree. -/
-def scanTables : Resolved.Scan → List String
-  | .table name _ => [name]
-  | .filter input _ => scanTables input
-  | .project input _ _ => scanTables input
-
 /-- What is known of a node of the closure while the rounds go on. -/
 structure Progress where
   /-- The translated nodes, in dependency order. -/
@@ -563,9 +593,11 @@ structure Progress where
 
 /-- 意味: ノード 1 つの解析の答えを、形式モデルのクエリにする。答えを読み（`Resolved.read`）、変換し
 （`Resolved.convert`）、出力の列を求め（`Resolved.derivedColumns`）、読むテーブルが、テーブル名の
-取り出しの結果（`mentioned`。解決済みの名前）と同じであることを確かめる。 -/
+取り出しの結果（`mentioned`。解決済みの名前）と同じであること、解析器に渡したテーブルをどれも走査
+していることを確かめる。 -/
 def translateNode (tables : List Schema.Table) (node : String) (mentioned : List String)
-    (response : Msg) : M (Query × List Resolved.DerivedColumn × List String) :=
+    (response : Msg) :
+    M (Resolved.QueryStmt × Query × List Resolved.DerivedColumn × List String) :=
   match Resolved.read response with
   | .error e => stopRefusal node e.kind e.describe
   | .ok r =>
@@ -574,11 +606,319 @@ def translateNode (tables : List Schema.Table) (node : String) (mentioned : List
     | _, .error e => stopRefusal node e.kind (refusalText e)
     | .ok q, .ok cols =>
       let reads := Analyzer.distinct (scanTables r.scan)
-      if reads.all mentioned.contains && mentioned.all reads.contains then pure (q, cols, reads)
+      if reads.all mentioned.contains && mentioned.all reads.contains then
+        if tables.all fun t => (scanTables r.scan).contains t.table then .ok (r, q, cols, reads)
+        else
+          stopFailed ("node " ++ node ++
+            ": a table given to the analyzer for this statement is not scanned by the resolved statement")
       else
         stopFailed ("node " ++ node ++ ": the tables of the resolved statement (" ++
           ", ".intercalate reads ++ ") are not the tables the analyzer listed for the same statement (" ++
           ", ".intercalate mentioned ++ ")")
+
+/-! ## The phases of a step -/
+
+/-- What a step knows before any answer of the analyzer is looked at: steps 1 to 5 of the
+judgement. It is computed from the hand-over without the answers (`static_responses`).
+
+意味: 解析器の答えを見る前に決まること（判定の 1〜5）。コマンドライン、読み取りの報告と対象、
+スキーマの識別値、閉包が読む外部入力テーブルの宣言、閉包のノードとそのコンパイル済み SQL。
+渡された答えには依らない。 -/
+structure Static where
+  inv : Cli.Invocation
+  report : Adapter.ReadReport
+  tr : Adapter.TargetReport
+  schemasDigest : String
+  sources : List Schema.Table
+  /-- The nodes of the closure, in dependency order, with their compiled SQL. -/
+  sqls : List (RawNode × String)
+
+def Static.content (st : Static) : Content := st.report.reading.extraction.content
+
+/-- Steps 1 to 5 of the judgement (the command line, the reading, the bundle, the declared
+schemas, the kinds of the nodes).
+
+意味: 判定の 1〜5。コマンドライン、`read` の読み取り、解析器の束、宣言されたスキーマ、閉包のノードの
+種別（増分更新のノードを含む閉包と、対象が論理ビューでテーブルを含む閉包は、対応範囲外）。 -/
+def static (sha : ByteArray → String) (i : StepInput) : M Static := do
+  -- 1. the command line
+  let inv ← invocation i.read.options
+  let typed (o : Cli.Opt) : String := (inv.get o).getD ""
+  if i.framework ≠ typed .framework ∨ i.dialect ≠ typed .dialect ∨ i.engine ≠ typed .engine ∨
+      i.target ≠ typed .target ∨ i.format ≠ typed .format then
+    stopFailed "the hand-over disagrees with the command line it carries (framework, dialect, engine, target or format)"
+  -- 2. the reading of `read`
+  let answer := Adapter.readAnswer
+    { operation := Cli.Operation.read.name, options := readOptions i.read.options
+      artifacts := i.read.artifacts }
+  let (report, tr) ← match answer.outcome, answer.report with
+    | .delivered, some rep =>
+      match rep.target with
+      | some tr => pure (rep, tr)
+      | none => stopFailed "the reading delivered no target"
+    | _, _ => .error (.refused answer)
+  let content := report.reading.extraction.content
+  -- 3. the analyzer bundle
+  if let some fault := bundleFault? i.bundle then stopFailed fault
+  if sha i.descriptor ≠ Analyzer.pinned.descriptorSha256 then
+    stopFailed "the descriptor set handed over does not have the pinned digest"
+  if let .error e := Descriptors.ofFileDescriptorSet i.descriptor then
+    stopFailed ("the descriptor set cannot be read: " ++ e)
+  -- 4. the declared schemas
+  let declared ← match Schema.ofJson i.schemas with
+    | .ok ts => pure ts
+    | .error e =>
+      if e = Schema.nestedTooDeeply then
+        stopUnsupported "" "declared schema"
+          ("a declared type is nested deeper than " ++ toString Schema.maxDepth ++ " levels")
+      else stopFailed ("the document of the declared schemas cannot be read: " ++ e)
+  let schemasDigest := sha ((Schema.toJson declared).render ++ "\n").toUTF8
+  if schemasDigest ≠ i.schemasSha256 then
+    stopFailed ("the declared schemas handed over have the digest " ++ schemasDigest ++
+      " (SHA-256 of the document flowtract-schemas/1 of the declarations that were read), the hand-over claims " ++
+      i.schemasSha256)
+  if !Schema.wellFormed declared then
+    stopInput ("the declared schemas are not well formed (" ++ Schema.wellFormedRule ++ ")")
+  if let some t := declared.find? fun t => content.names.contains t.table then
+    stopInput ("a schema is declared for " ++ t.table ++
+      ", which is a node of the project: the columns of a node are derived from its SQL, not declared")
+  let sources ← tr.sources.mapM fun s =>
+    match declared.find? (·.table == s) with
+    | some t => pure t
+    | none =>
+      stopInput ("the external input table " ++ s ++
+        " has no declared schema in the Lean project (the constant the project names with [catalog] schemas)")
+  -- 5. the kinds of the nodes
+  let nodes ← tr.closure.mapM fun n =>
+    match content.nodes.find? (·.name == n) with
+    | some node => pure node
+    | none => stopFailed ("node " ++ n ++ " of the closure is not in the reading")
+  if let some n := nodes.find? (·.incremental.isSome) then
+    stopUnsupported n.name "incremental update" "conversion of incremental updates not established"
+  if (nodes.find? (·.name == tr.name)).any (·.kind == .view) then
+    if let some n := nodes.find? (·.kind != .view) then
+      stopUnsupported tr.name "view over a table"
+        ("the target is a logical view and its closure contains the table " ++ n.name ++
+          ": what such a view shows depends on the inputs at the time the table was last run and on the inputs at the time the view is read; this meaning over two input states is not supported")
+  let sqls ← nodes.mapM fun n =>
+    match n.compiledSql with
+    | some sql => pure (n, sql)
+    | none => stopFailed ("node " ++ n.name ++ " has no compiled SQL")
+  pure ⟨inv, report, tr, schemasDigest, sources, sqls⟩
+
+/-- A node of the closure with the table names the analyzer listed for its SQL (round A). -/
+structure Mentioned where
+  node : RawNode
+  sql : String
+  request : Request
+  names : List String
+  payload : ByteArray
+
+/-- Answers must belong to requests of this run. -/
+def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit := do
+  let known := nodes.flatMap fun n => [namesId n.name, analyzeId n.name]
+  if let some r := responses.find? fun r => !known.contains r.id then
+    stopFailed ("an answer to the request " ++ r.id ++ ", which was not asked")
+  if !(responses.map (·.id)).Nodup then stopFailed "two answers to one request"
+
+/-- **The requests of round A**: for every node of the closure, the request for the table
+names its SQL mentions. A function of the descriptor set and of the nodes with their SQL;
+no answer takes part.
+
+意味: 第 A 段の要求。閉包のノードごとに、その SQL が挙げるテーブル名を求める要求。記述子集合と、
+ノードとその SQL だけから決まり、答えには依らない。 -/
+def namesRequests (ds : Descriptors) (sqls : List (RawNode × String)) : M (List Request) :=
+  sqls.mapM fun x =>
+    encodeRequest ds (namesId x.1.name) .extractTableNames
+      (Analyzer.extractRequest Analyzer.settings x.2)
+
+/-- Round A: the answers to the requests for table names; the requests still unanswered
+are asked for. -/
+def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode × String))
+    (asked : List Request) : M (List Mentioned) := do
+  let namesAnswers ← ((sqls.zip asked).mapM fun ((n, sql), r) => do
+    match ← answerOf ds responses n.name r with
+    | none => pure (n, sql, r, none)
+    | some (m, payload) =>
+      match Analyzer.tableNames? m with
+      | some names => pure (n, sql, r, some (names, payload))
+      | none => stopFailed ("request " ++ r.id ++ ": the answer is not a list of table names"))
+  let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
+  if !missing.isEmpty then .error (.need missing sqls.length)
+  pure (namesAnswers.filterMap fun (n, sql, r, a) =>
+    a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)
+
+/-- The dependency graph of the project with, for the nodes of the closure, the table
+names the analyzer listed (looked up by the name of the node; a node outside the closure
+was not asked for and has none: the check reads only the closure). -/
+def graphOf (sha : ByteArray → String) (content : Content) (mentioned : List Mentioned) :
+    Dependency.Graph :=
+  let refsOf (node : String) : String → List String := fun _ =>
+    ((mentioned.find? fun x => x.node.name == node).map (·.names)).getD []
+  { nodes := content.nodes.map fun n =>
+      Adapter.RawNode.toNode (refsOf n.name) (fun d => sha d.canonical.toUTF8) n
+    sources := content.sources }
+
+/-- Step 6: the answers belong to requests, round A, and the check of the declared
+dependencies against what the SQL mentions. -/
+def prepare (sha : ByteArray → String) (ds : Descriptors) (responses : List Response)
+    (st : Static) : M (List Mentioned × Dependency.Graph) := do
+  checkResponses (st.sqls.map (·.1)) responses
+  let asked ← namesRequests ds st.sqls
+  let mentioned ← roundA ds responses st.sqls asked
+  let g := graphOf sha st.content mentioned
+  if !Dependency.checkClosure g st.tr.name st.tr.closure then
+    stopInput (closureDiagnosis g st.tr.closure)
+  pure (mentioned, g)
+
+/-- **The tables a node is analysed against**: one per declared dependency — the declared
+schema of a source, or the table of a translated node with the columns derived from its
+own translation (`internalTable`).
+
+意味: ノードを解析するときに解析器に渡すテーブル。宣言された依存先ごとに 1 つ: 宣言された入力なら
+その宣言、変換済みのノードなら、その変換から導出した列を持つテーブル。 -/
+def nodeTables (sources : List Schema.Table) (done : List NodeOut) (node : String)
+    (deps : List String) : M (List Schema.Table) :=
+  deps.mapM fun d =>
+    match sources.find? (·.table == d), done.find? (·.name == d) with
+    | some t, _ => .ok t
+    | none, some dn => .ok (internalTable dn.name dn.columns)
+    | none, none => stopFailed ("dependency " ++ d ++ " of node " ++ node ++ " has no schema")
+
+/-- **The request of round B for one node**: a function of the descriptor set, the tables
+the node is analysed against, its name and its SQL; no answer takes part other than
+through the derived columns in `tables`.
+
+意味: 第 B 段の、ノード 1 つの解析の要求。記述子集合、解析に使うテーブル、ノードの名前と SQL だけから
+決まる。 -/
+def analyzeRequestOf (ds : Descriptors) (tables : List Schema.Table) (node sql : String) :
+    M Request :=
+  match Analyzer.analyzeRequest Analyzer.settings tables sql with
+  | .ok m => encodeRequest ds (analyzeId node) .analyze m
+  | .error (.unknownType t c ty) =>
+    stopUnsupported node "type unknown to the analyzer"
+      (Analyzer.RequestRefusal.describe (.unknownType t c ty))
+  | .error (.tableName t) => stopInput (Analyzer.RequestRefusal.describe (.tableName t))
+
+/-- Steps 7 and 8 for one node of the closure: skipped while a node it depends on is not
+translated; asked for when its answer is missing; otherwise translated. -/
+def roundBStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response)
+    (names : List String) (sources : List Schema.Table) (g : Dependency.Graph) (p : Progress)
+    (x : Mentioned) : M Progress :=
+  if !((x.node.declaredDeps.filter names.contains).all fun d => p.done.any (·.name == d)) then
+    .ok p
+  else
+    match nodeTables sources p.done x.node.name x.node.declaredDeps with
+    | .error e => .error e
+    | .ok tables =>
+      match analyzeRequestOf ds tables x.node.name x.sql with
+      | .error e => .error e
+      | .ok request =>
+        match answerOf ds responses x.node.name request with
+        | .error e => .error e
+        | .ok none => .ok { p with needed := p.needed ++ [request] }
+        | .ok (some (m, payload)) =>
+          match translateNode tables x.node.name (x.names.filterMap g.resolve) m with
+          | .error e => .error e
+          | .ok (r, q, cols, reads) =>
+            .ok { p with
+              done := p.done ++
+                [{ name := x.node.name
+                   definitionDigest := sha x.node.definition.canonical.toUTF8
+                   kind := Adapter.kindName x.node.kind
+                   view := x.node.kind == .view
+                   query := q, columns := cols, reads := reads, stmt := r, tables := tables }]
+              exchanges := p.exchanges ++
+                [⟨x.request.id, x.request.entry.name, sha x.request.payload, sha x.payload⟩,
+                 ⟨request.id, request.entry.name, sha request.payload, sha payload⟩] }
+
+/-- The translation of a finished run. -/
+def assemble (i : StepInput) (st : Static) (progress : Progress) : Translation :=
+  { framework := i.framework
+    target := st.tr.name
+    order := st.tr.closure
+    nodes := progress.done
+    sources := st.sources
+    bundle := i.bundle
+    settings := Analyzer.settings
+    schemasSha256 := st.schemasDigest
+    artifacts := i.read.artifacts.flatMap fun a =>
+      a.files.map (fun f => (a.option, f.name, f.sha256)) ++
+        a.texts.map (fun t => (a.option, t.path, t.sha256))
+    exchanges := progress.exchanges
+    warnings := st.report.reading.warnings
+    readingPremises := Adapter.outsidePremises st.report.reading
+    notAnalysed := st.tr.outside }
+
+/-- The translated node as an item of the closure theorems. -/
+def NodeOut.item (n : NodeOut) : Item :=
+  { name := n.name, stmt := n.stmt, tables := n.tables, query := n.query, columns := n.columns
+    view := n.view }
+
+/-- 意味: 変換の結果のノードを、閉包の定理（`translate_closure_sound`）の言葉で並べたもの。 -/
+def Translation.items (t : Translation) : List Item := t.nodes.map NodeOut.item
+
+/-- 意味: 変換の結果の、解決済みの文の並び（テーブルを作る文と、論理ビューを作る文）。 -/
+def Translation.stmts (t : Translation) : List (String × Stmt) := closureStmts t.items
+
+/-- **Step 9: what is checked of a translation before it is delivered.** The names of the
+sources and of the nodes are pairwise different; the target has a meaning in the model
+(`Pipeline.targetSupported`); the model is well typed as a whole (`Pipeline.typeClosure`)
+with the derived column types; the query of every logical view is in the fragment that
+cannot fail (`Pipeline.inexactView?`; otherwise outside the supported range).
+
+意味: 変換を渡す前に確かめること。入力のテーブルとノードの名前がどれも互いに異なる。対象について
+モデルの意味が定まっている。モデルの全体が型付けでき、導出した列の型と一致する。論理ビューの
+クエリがどれも、失敗しない範囲にある（そうでなければ対応範囲外として断る）。 -/
+def deliver (format : Cli.Format) (toFile : Bool) (t : Translation) :
+    M (Cli.Format × Bool × Translation) :=
+  if (t.sources.map (·.table) ++ t.nodes.map (·.name)).Nodup then
+    if Pipeline.targetSupported t.model t.target then
+      match Pipeline.typeClosure Registry.core (catalogOf t.sources) t.model with
+      | none =>
+        match Pipeline.typeCulprit Registry.core (catalogOf t.sources)
+            (t.model.map fun x => (x.1, x.2.program)) with
+        | some (n, _) =>
+          stopFailed ("node " ++ n ++ ": the translated query is not well typed in the formal model (an inconsistency between the reading of the analyzer's answer, the conversion and the typing)")
+        | none => stopFailed "the translated closure is not well typed in the formal model"
+      | some typed =>
+        match t.nodes.find? fun n => typed n.name ≠ some (n.columns.map (·.type)) with
+        | some n =>
+          stopFailed ("node " ++ n.name ++ ": the output column types derived from the analyzer's answer are not the ones the typing of the converted query gives")
+        | none =>
+          match Pipeline.inexactView? Registry.core typed (catalogOf t.sources) [] t.model with
+          | some n =>
+            stopUnsupported n "logical view whose query may fail"
+              "the query of this view (or of a view it reads) contains an expression that can fail on some input, or is not in the fragment with exactly one result; BigQuery may run a reader of such a view successfully without evaluating the failing expression, and no meaning is given to that here"
+          | none => .ok (format, toFile, t)
+    else
+      stopFailed "the target is a logical view and the closure contains a table (expected to be refused earlier)"
+  else stopFailed "two tables of the closure (external inputs and nodes) have the same name"
+
+/-- The end of the rounds: the requests still needed, or step 9 and the answer. -/
+def finish (i : StepInput) (st : Static) (progress : Progress) :
+    M (Cli.Format × Bool × Translation) :=
+  if !progress.needed.isEmpty then
+    .error (.need progress.needed (st.sqls.length - progress.done.length - 1))
+  else if progress.done.length ≠ st.sqls.length then
+    stopFailed "a node of the closure could be neither translated nor asked for"
+  else deliver st.inv.format (st.inv.get .out).isSome (assemble i st progress)
+
+/-- The judgement of one step: the delivered translation, or the end without one. -/
+def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × Translation) :=
+  match static sha i with
+  | .error e => .error e
+  | .ok st =>
+    match Descriptors.ofFileDescriptorSet i.descriptor with
+    | .error e => stopFailed ("the descriptor set cannot be read: " ++ e)
+    | .ok ds =>
+      match prepare sha ds i.responses st with
+      | .error e => .error e
+      | .ok mg =>
+        match mg.1.foldlM (roundBStep sha ds i.responses st.content.names st.sources mg.2)
+            (⟨[], [], []⟩ : Progress) with
+        | .error e => .error e
+        | .ok progress => finish i st progress
 
 /-! ## The step -/
 
@@ -589,159 +929,379 @@ definitions, and of the requests and answers; the executable passes the implemen
 意味: 操作 `translate` の 1 段。シェルが渡したものから、解析器への次の要求か、実行の終わりを決める。
 判定の順は、冒頭のとおり。状態を持たず、同じ入力には同じ答えを返す。 -/
 def step (sha : ByteArray → String) (i : StepInput) : StepOutput :=
-  let run : M StepOutput := do
-    -- 1. the command line
-    let inv ← invocation i.read.options
-    let typed (o : Cli.Opt) : String := (inv.get o).getD ""
-    if i.framework ≠ typed .framework ∨ i.dialect ≠ typed .dialect ∨ i.engine ≠ typed .engine ∨
-        i.target ≠ typed .target ∨ i.format ≠ typed .format then
-      stopFailed "the hand-over disagrees with the command line it carries (framework, dialect, engine, target or format)"
-    -- 2. the reading of `read`
-    let answer := Adapter.readAnswer
-      { operation := Cli.Operation.read.name, options := readOptions i.read.options
-        artifacts := i.read.artifacts }
-    let (report, tr) ← match answer.outcome, answer.report with
-      | .delivered, some rep =>
-        match rep.target with
-        | some tr => pure (rep, tr)
-        | none => stopFailed "the reading delivered no target"
-      | _, _ => .error (.refused answer)
-    let content := report.reading.extraction.content
-    -- 3. the analyzer bundle
-    if let some fault := bundleFault? i.bundle then stopFailed fault
-    if sha i.descriptor ≠ Analyzer.pinned.descriptorSha256 then
-      stopFailed "the descriptor set handed over does not have the pinned digest"
-    let ds ← match Descriptors.ofFileDescriptorSet i.descriptor with
-      | .ok ds => pure ds
-      | .error e => stopFailed ("the descriptor set cannot be read: " ++ e)
-    -- 4. the declared schemas
-    let declared ← match Schema.ofJson i.schemas with
-      | .ok ts => pure ts
-      | .error e =>
-        if e = Schema.nestedTooDeeply then
-          stopUnsupported "" "declared schema"
-            ("a declared type is nested deeper than " ++ toString Schema.maxDepth ++ " levels")
-        else stopFailed ("the document of the declared schemas cannot be read: " ++ e)
-    let schemasDigest := sha ((Schema.toJson declared).render ++ "\n").toUTF8
-    if schemasDigest ≠ i.schemasSha256 then
-      stopFailed ("the declared schemas handed over have the digest " ++ schemasDigest ++
-        " (SHA-256 of the document flowtract-schemas/1 of the declarations that were read), the hand-over claims " ++
-        i.schemasSha256)
-    if !Schema.wellFormed declared then
-      stopInput ("the declared schemas are not well formed (" ++ Schema.wellFormedRule ++ ")")
-    if let some t := declared.find? fun t => content.names.contains t.table then
-      stopInput ("a schema is declared for " ++ t.table ++
-        ", which is a node of the project: the columns of a node are derived from its SQL, not declared")
-    let sources ← tr.sources.mapM fun s =>
-      match declared.find? (·.table == s) with
-      | some t => pure t
-      | none =>
-        stopInput ("the external input table " ++ s ++
-          " has no declared schema in the Lean project (the constant the project names with [catalog] schemas)")
-    -- 5. incremental nodes
-    let nodes ← tr.closure.mapM fun n =>
-      match content.nodes.find? (·.name == n) with
-      | some node => pure node
-      | none => stopFailed ("node " ++ n ++ " of the closure is not in the reading")
-    if let some n := nodes.find? (·.incremental.isSome) then
-      stopUnsupported n.name "incremental update" "conversion of incremental updates not established"
-    let sqls ← nodes.mapM fun n =>
-      match n.compiledSql with
-      | some sql => pure (n, sql)
-      | none => stopFailed ("node " ++ n.name ++ " has no compiled SQL")
-    -- answers must belong to requests of this run
-    let known := nodes.flatMap fun n => [namesId n.name, analyzeId n.name]
-    if let some r := i.responses.find? fun r => !known.contains r.id then
-      stopFailed ("an answer to the request " ++ r.id ++ ", which was not asked")
-    if !(i.responses.map (·.id)).Nodup then stopFailed "two answers to one request"
-    -- 6. round A
-    let namesRequests ← sqls.mapM fun (n, sql) =>
-      encodeRequest ds (namesId n.name) .extractTableNames
-        (Analyzer.extractRequest Analyzer.settings sql)
-    let namesAnswers ← ((sqls.zip namesRequests).mapM fun ((n, sql), r) => do
-      match ← answerOf ds i.responses n.name r with
-      | none => pure (n, sql, r, none)
-      | some (m, payload) =>
-        match Analyzer.tableNames? m with
-        | some names => pure (n, sql, r, some (names, payload))
-        | none => stopFailed ("request " ++ r.id ++ ": the answer is not a list of table names"))
-    let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
-    if !missing.isEmpty then .error (.need missing nodes.length)
-    let mentioned : List (RawNode × String × Request × List String × ByteArray) :=
-      namesAnswers.filterMap fun (n, sql, r, a) => a.map fun (names, payload) => (n, sql, r, names, payload)
-    -- The names a node's SQL mentions, looked up by the name of the node (a node outside
-    -- the closure was not asked for and has none; the check below reads only the closure).
-    let refsOf (node : String) : String → List String := fun _ =>
-      ((mentioned.find? fun (n, _, _, _, _) => n.name == node).map fun (_, _, _, names, _) => names).getD []
-    let digest (d : Adapter.Definition) : String := sha d.canonical.toUTF8
-    let g : Dependency.Graph :=
-      { nodes := content.nodes.map fun n => Adapter.RawNode.toNode (refsOf n.name) digest n
-        sources := content.sources }
-    if !Dependency.checkClosure g tr.name tr.closure then stopInput (closureDiagnosis g tr.closure)
-    -- 7. and 8. round B
-    let progress ← mentioned.foldlM (init := (⟨[], [], []⟩ : Progress))
-      fun p (n, sql, namesRequest, names, namesPayload) => do
-        let depNodes := n.declaredDeps.filter content.names.contains
-        if !depNodes.all fun d => p.done.any (·.name == d) then pure p
-        else
-          let tables ← n.declaredDeps.mapM fun d =>
-            match p.done.find? (·.name == d), sources.find? (·.table == d) with
-            | some dn, _ => pure (internalTable dn.name dn.columns)
-            | none, some t => pure t
-            | none, none => stopFailed ("dependency " ++ d ++ " of node " ++ n.name ++ " has no schema")
-          let message ← match Analyzer.analyzeRequest Analyzer.settings tables sql with
-            | .ok m => pure m
-            | .error (.unknownType t c ty) =>
-              stopUnsupported n.name "type unknown to the analyzer"
-                (Analyzer.RequestRefusal.describe (.unknownType t c ty))
-            | .error (.tableName t) => stopInput (Analyzer.RequestRefusal.describe (.tableName t))
-          let request ← encodeRequest ds (analyzeId n.name) .analyze message
-          match ← answerOf ds i.responses n.name request with
-          | none => pure { p with needed := p.needed ++ [request] }
-          | some (m, payload) =>
-            let resolved := names.filterMap g.resolve
-            let (q, cols, reads) ← translateNode tables n.name resolved m
-            pure { p with
-              done := p.done ++ [⟨n.name, digest n.definition, Adapter.kindName n.kind, q, cols, reads⟩]
-              exchanges := p.exchanges ++
-                [⟨namesRequest.id, namesRequest.entry.name, sha namesRequest.payload, sha namesPayload⟩,
-                 ⟨request.id, request.entry.name, sha request.payload, sha payload⟩] }
-    if !progress.needed.isEmpty then
-      .error (.need progress.needed (nodes.length - progress.done.length - 1))
-    if progress.done.length ≠ nodes.length then
-      stopFailed "a node of the closure could be neither translated nor asked for"
-    -- 9. the model as a whole
-    let model := progress.done.map fun n => (n.name, Pipeline.NodeProgram.table n.query)
-    let catalog : Pipeline.Catalog := fun name =>
-      (sources.find? (·.table == name)).map (·.modelSchema)
-    let typed ← match Pipeline.typeDag Registry.core catalog model with
-      | some cat => pure cat
-      | none =>
-        match Pipeline.typeCulprit Registry.core catalog model with
-        | some (n, _) =>
-          stopFailed ("node " ++ n ++ ": the translated query is not well typed in the formal model (an inconsistency between the reading of the analyzer's answer, the conversion and the typing)")
-        | none => stopFailed "the translated closure is not well typed in the formal model"
-    if let some n := progress.done.find? fun n => typed n.name ≠ some (n.columns.map (·.type)) then
-      stopFailed ("node " ++ n.name ++ ": the output column types derived from the analyzer's answer are not the ones the typing of the converted query gives")
-    -- 10. the answer
-    pure (.done inv.format (inv.get .out).isSome
-      { framework := i.framework
-        target := tr.name
-        order := tr.closure
-        nodes := progress.done
-        sources := sources
-        bundle := i.bundle
-        settings := Analyzer.settings
-        schemasSha256 := schemasDigest
-        artifacts := i.read.artifacts.flatMap fun a =>
-          a.files.map (fun f => (a.option, f.name, f.sha256)) ++
-            a.texts.map (fun t => (a.option, t.path, t.sha256))
-        exchanges := progress.exchanges
-        warnings := report.reading.warnings
-        readingPremises := Adapter.outsidePremises report.reading
-        notAnalysed := tr.outside })
-  match run with
-  | .ok o => o
-  | .error o => o
+  match run sha i with
+  | .ok (format, toFile, t) => .done format toFile t
+  | .error e => e.output
+
+/-! ## What a delivered translation satisfies
+
+The theorems of this section are about `step` itself, the function the executable runs.
+For one call that ends with a delivered translation they establish the premises of
+`translate_closure_sound` and say where every resolved statement comes from: it is
+`Resolved.read` of `Proto.decode` of the answer the hand-over carries for the request
+`analyze:<node>`. They say nothing about a run of several calls (that the answers of a
+later call are those of an earlier one is the shell's), about the analyzer (that the
+answer is the resolution of the SQL of the node against the catalog of the request), or
+about the decoder and the reader beyond their being the functions applied. -/
+
+theorem foldlM_inv {α β ε : Type} (I : β → Prop) (f : β → α → Except ε β)
+    (hstep : ∀ p x p', I p → f p x = .ok p' → I p') :
+    ∀ (l : List α) (init r : β), I init → l.foldlM f init = .ok r → I r
+  | [], init, r, h0, h => by
+    have : init = r := by simpa [pure, Except.pure] using h
+    exact this ▸ h0
+  | x :: l, init, r, h0, h => by
+    rw [List.foldlM_cons] at h
+    cases hx : f init x with
+    | error e => simp [hx, bind, Except.bind] at h
+    | ok p =>
+      have h' : l.foldlM f p = .ok r := by simpa [hx, bind, Except.bind] using h
+      exact foldlM_inv I f hstep l p r (hstep _ _ _ h0 hx) h'
+
+theorem mapM_ok_mem {α β ε : Type} (f : α → Except ε β) :
+    ∀ (l : List α) (r : List β), l.mapM f = .ok r → ∀ b ∈ r, ∃ a ∈ l, f a = .ok b
+  | [], r, h, b, hb => by
+    have : r = [] := by simpa [pure, Except.pure] using h.symm
+    subst this
+    cases hb
+  | a :: l, r, h, b, hb => by
+    rw [List.mapM_cons] at h
+    cases ha : f a with
+    | error e => simp [ha, bind, Except.bind] at h
+    | ok b0 =>
+      cases hl : l.mapM f with
+      | error e => simp [ha, hl, bind, Except.bind] at h
+      | ok bs =>
+        have : b0 :: bs = r := by simpa [ha, hl, bind, Except.bind, pure, Except.pure] using h
+        subst this
+        rcases List.mem_cons.1 hb with rfl | hb'
+        · exact ⟨a, List.mem_cons_self, ha⟩
+        · obtain ⟨a', ha', hfa⟩ := mapM_ok_mem f l bs hl b hb'
+          exact ⟨a', List.mem_cons_of_mem _ ha', hfa⟩
+
+theorem translated_snoc : ∀ (items : List Item) (S : List Schema.Table) (it : Item),
+    Translated S items →
+    (∀ t ∈ it.tables, (S ++ items.map Item.table).find? (·.table == t.table) = some t) →
+    Resolved.convert it.tables it.stmt = .ok it.query →
+    Resolved.derivedColumns it.stmt = .ok it.columns →
+    Translated S (items ++ [it])
+  | [], S, it, _, h1, h2, h3 => ⟨by simpa using h1, h2, h3, trivial⟩
+  | x :: rest, S, it, h, h1, h2, h3 => by
+    obtain ⟨a, b, c, d⟩ := h
+    exact ⟨a, b, c, translated_snoc rest _ it d (by simpa [List.append_assoc] using h1) h2 h3⟩
+
+theorem find_itemTables (d : String) : ∀ (done : List NodeOut),
+    ((done.map NodeOut.item).map Item.table).find? (·.table == d) =
+      (done.find? (·.name == d)).map fun n => internalTable n.name n.columns
+  | [] => rfl
+  | n :: rest => by
+    simp only [List.map_cons, List.find?_cons]
+    rw [find_itemTables d rest]
+    have e : ((Item.table (NodeOut.item n)).table == d) = (n.name == d) := rfl
+    rw [e]
+    cases (n.name == d) <;> rfl
+
+theorem nodeTables_find {sources : List Schema.Table} {done : List NodeOut} {node : String}
+    {deps : List String} {tables : List Schema.Table}
+    (h : nodeTables sources done node deps = .ok tables) :
+    ∀ t ∈ tables,
+      (sources ++ (done.map NodeOut.item).map Item.table).find? (·.table == t.table) = some t := by
+  intro t ht
+  obtain ⟨d, -, hd⟩ := mapM_ok_mem _ deps tables h t ht
+  cases hs : sources.find? (·.table == d) with
+  | some t0 =>
+    simp only [hs] at hd
+    cases hd
+    have heq : t.table = d := by simpa using List.find?_some hs
+    rw [List.find?_append, heq, hs]
+    rfl
+  | none =>
+    cases hn : done.find? (·.name == d) with
+    | none => simp [hs, hn, stopFailed] at hd
+    | some dn =>
+      simp only [hs, hn] at hd
+      cases hd
+      have heq : dn.name = d := by simpa using List.find?_some hn
+      have ht' : (internalTable dn.name dn.columns).table = d := heq
+      rw [List.find?_append, ht', hs, find_itemTables d done, hn]
+      rfl
+
+theorem analyzeRequestOf_ok {ds : Descriptors} {tables : List Schema.Table} {node sql : String}
+    {r : Request} (h : analyzeRequestOf ds tables node sql = .ok r) :
+    r.id = analyzeId node ∧ r.entry = .analyze := by
+  unfold analyzeRequestOf at h
+  split at h
+  · unfold encodeRequest at h
+    split at h
+    · cases h
+      exact ⟨rfl, rfl⟩
+    · cases h
+  · cases h
+  · cases h
+
+theorem answerOf_some {ds : Descriptors} {responses : List Response} {node : String}
+    {r : Request} {m : Msg} {payload : ByteArray}
+    (h : answerOf ds responses node r = .ok (some (m, payload))) :
+    ∃ resp, responses.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
+      Proto.decode ds r.entry.responseType payload = .ok m := by
+  unfold answerOf at h
+  split at h
+  · cases h
+  · rename_i resp hf
+    split at h
+    · cases h
+    · rename_i p hr
+      split at h
+      · rename_i m' hd
+        cases h
+        exact ⟨resp, hf, hr, hd⟩
+      · cases h
+    · cases h
+    · cases h
+    · cases h
+    · cases h
+
+theorem translateNode_ok {tables : List Schema.Table} {node : String} {mentioned : List String}
+    {m : Msg} {r : Resolved.QueryStmt} {q : Query} {cols : List Resolved.DerivedColumn}
+    {reads : List String} (h : translateNode tables node mentioned m = .ok (r, q, cols, reads)) :
+    Resolved.read m = .ok r ∧ Resolved.convert tables r = .ok q ∧
+      Resolved.derivedColumns r = .ok cols ∧ ∀ t ∈ tables, t.table ∈ scanTables r.scan := by
+  unfold translateNode at h
+  split at h
+  · unfold stopRefusal at h
+    split at h <;> cases h
+  · rename_i r' hread
+    split at h
+    · unfold stopRefusal at h
+      split at h <;> cases h
+    · unfold stopRefusal at h
+      split at h <;> cases h
+    · rename_i q' cols' hc hd
+      simp only at h
+      split at h
+      · split at h
+        · rename_i hall
+          cases h
+          refine ⟨hread, hc, hd, ?_⟩
+          intro t ht
+          have := List.all_eq_true.1 hall t ht
+          simpa using this
+        · cases h
+      · cases h
+
+/-- 意味: 変換したノードの解決済みの文が、渡された答えから読んだものであること。要求
+`analyze:<ノード名>` への答えが渡された答えの中にあり、解析器がそれを受理した答え（状態 0）として
+返していて、その中身を記述子集合で復号し（`Proto.decode`）、許可リストで読んだもの
+（`Resolved.read`）が、そのノードの文である。加えて、その文は、解析のときに渡されたテーブルを
+どれも走査している。
+
+例: `mart.valid_orders` の文は、要求 `analyze:flowtract-fixture.mart.valid_orders` への答えの
+バイト列を復号して読んだ SELECT 文の木である。 -/
+def Analysed (ds : Descriptors) (responses : List Response) (n : NodeOut) : Prop :=
+  (∀ t ∈ n.tables, t.table ∈ scanTables n.stmt.scan) ∧
+    ∃ resp payload m, responses.find? (·.id == analyzeId n.name) = some resp ∧
+      resp.reply = .answer 0 payload ∧
+      Proto.decode ds Analyzer.Entry.analyze.responseType payload = .ok m ∧
+      Resolved.read m = .ok n.stmt
+
+theorem roundBStep_inv (sha : ByteArray → String) (ds : Descriptors) (responses : List Response)
+    (names : List String) (sources : List Schema.Table) (g : Dependency.Graph)
+    (p : Progress) (x : Mentioned) (p' : Progress)
+    (hI : Translated sources (p.done.map NodeOut.item) ∧ ∀ n ∈ p.done, Analysed ds responses n)
+    (h : roundBStep sha ds responses names sources g p x = .ok p') :
+    Translated sources (p'.done.map NodeOut.item) ∧ ∀ n ∈ p'.done, Analysed ds responses n := by
+  unfold roundBStep at h
+  split at h
+  · cases h
+    exact hI
+  · split at h
+    · cases h
+    · rename_i tables htab
+      split at h
+      · cases h
+      · rename_i request hreq
+        split at h
+        · cases h
+        · cases h
+          exact hI
+        · rename_i m payload hans
+          split at h
+          · cases h
+          · rename_i r q cols reads htr
+            cases h
+            obtain ⟨hread, hconv, hder, hscan⟩ := translateNode_ok htr
+            obtain ⟨hid, hentry⟩ := analyzeRequestOf_ok hreq
+            obtain ⟨resp, hf, hr, hd⟩ := answerOf_some hans
+            rw [hid] at hf
+            rw [hentry] at hd
+            refine ⟨?_, ?_⟩
+            · simp only [List.map_append, List.map_cons, List.map_nil]
+              exact translated_snoc _ _ _ hI.1 (nodeTables_find htab) hconv hder
+            · intro n hn
+              rcases List.mem_append.1 hn with hn | hn
+              · exact hI.2 n hn
+              · simp only [List.mem_singleton] at hn
+                subst hn
+                exact ⟨hscan, resp, payload, m, hf, hr, hd, hread⟩
+
+/-- **What holds of a translation that `step` delivers.** The premises of
+`translate_closure_sound`, the checks of step 9, and the origin of every statement.
+
+意味: `step` が渡した変換について成り立つこと。意味保存の定理（`translate_closure_sound`）の前提の
+すべてと、渡す前の検査と、各ノードの文の出どころ。
+
+* `nodup` — 入力のテーブルの名前とノードの名前が、どれも互いに異なる。
+* `translated` — ノードが、入力の宣言と、それより前のノードの導出した列のもとで、順に変換された
+  ものである。
+* `scanned` — どのノードの文も、変換のときに渡されたテーブルを、すべて走査している。
+* `typed` — モデルの全体が型付けできる。
+* `model` — 渡したモデルは、変換したノードの並びが定めるモデルである。
+* `supported` — 対象について、モデルの意味が定まっている（論理ビューが対象なら、閉包は論理ビュー
+  だけである）。
+* `exact` — 論理ビューのクエリは、どれも失敗しない範囲にある。
+* `analysed` — 各ノードの文は、渡された答えを復号して読んだものである（`Analysed`）。 -/
+structure Established (i : StepInput) (T : Translation) : Prop where
+  nodup : (T.sources.map (·.table) ++ T.items.map (·.name)).Nodup
+  translated : Translated T.sources T.items
+  scanned : ∀ it ∈ T.items, ∀ t ∈ it.tables, t.table ∈ scanTables it.stmt.scan
+  typed : (Pipeline.typeClosure Registry.core (catalogOf T.sources) (closureModel T.items)).isSome
+  model : closureModel T.items = T.model
+  supported : Pipeline.targetSupported T.model T.target = true
+  exact : ∃ typed, Pipeline.typeClosure Registry.core (catalogOf T.sources) T.model = some typed ∧
+    Pipeline.inexactView? Registry.core typed (catalogOf T.sources) [] T.model = none
+  analysed : ∃ ds, Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧
+    ∀ n ∈ T.nodes, Analysed ds i.responses n
+
+theorem closureModel_items (T : Translation) : closureModel T.items = T.model := by
+  simp only [closureModel, Translation.items, Translation.model, List.map_map]
+  rfl
+
+theorem deliver_ok {format format' : Cli.Format} {toFile toFile' : Bool} {t T : Translation}
+    (h : deliver format toFile t = .ok (format', toFile', T)) :
+    T = t ∧ (t.sources.map (·.table) ++ t.nodes.map (·.name)).Nodup ∧
+      Pipeline.targetSupported t.model t.target = true ∧
+      ∃ typed, Pipeline.typeClosure Registry.core (catalogOf t.sources) t.model = some typed ∧
+        Pipeline.inexactView? Registry.core typed (catalogOf t.sources) [] t.model = none := by
+  unfold deliver at h
+  split at h
+  · rename_i hnd
+    split at h
+    · rename_i hsup
+      split at h
+      · split at h <;> cases h
+      · rename_i typed hty
+        split at h
+        · cases h
+        · split at h
+          · cases h
+          · rename_i hx
+            cases h
+            exact ⟨rfl, hnd, hsup, typed, hty, hx⟩
+    · cases h
+  · cases h
+
+/-- **`step` が変換を渡したなら、その変換は意味保存の定理の前提をすべて満たし、各ノードの文は、
+渡された答えを復号して読んだものである。** 実行ファイルが動かす関数 `step` そのものについての定理で
+ある。1 回の呼び出しについて述べる: 入力 `i` に対して `step` が変換 `T` を渡して終わったなら、
+`Established i T` が成り立つ。
+
+述べていないこと: 解析器の答えが、そのノードの SQL を、要求のカタログのもとで解決したものであること
+（信頼境界）。複数回の呼び出しのあいだで、シェルが同じ答えを渡すこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体。例: `mart.valid_orders` を対象とする最後の段の入力
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか。例: JSON、書かない
+* `T` — 渡された変換。例: `mart.valid_orders` 1 ノードの変換 -/
+theorem step_translated (sha : ByteArray → String) (i : StepInput) (format : Cli.Format)
+    (toFile : Bool) (T : Translation) (h : step sha i = .done format toFile T) :
+    Established i T := by
+  unfold step at h
+  split at h
+  · rename_i f tf t hrun
+    cases h
+    unfold run at hrun
+    split at hrun
+    · cases hrun
+    · rename_i st hst
+      split at hrun
+      · cases hrun
+      · rename_i ds hds
+        split at hrun
+        · cases hrun
+        · rename_i mg hprep
+          split at hrun
+          · cases hrun
+          · rename_i progress hfold
+            have hinv := foldlM_inv
+              (fun p : Progress => Translated st.sources (p.done.map NodeOut.item) ∧
+                ∀ n ∈ p.done, Analysed ds i.responses n)
+              _ (fun p x p' hI hp => roundBStep_inv sha ds i.responses _ _ _ p x p' hI hp)
+              mg.1 ⟨[], [], []⟩ progress ⟨trivial, fun n hn => nomatch hn⟩ hfold
+            unfold finish at hrun
+            split at hrun
+            · cases hrun
+            · split at hrun
+              · cases hrun
+              · obtain ⟨rfl, hnd, hsup, typed, hty, hx⟩ := deliver_ok hrun
+                have hm := closureModel_items (assemble i st progress)
+                have hnames : (assemble i st progress).items.map (·.name) =
+                    (assemble i st progress).nodes.map (·.name) := by
+                  simp only [Translation.items, List.map_map]
+                  rfl
+                exact
+                  { nodup := by rw [hnames]; exact hnd
+                    translated := hinv.1
+                    scanned := by
+                      intro it hit
+                      obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hit
+                      exact (hinv.2 n hn).1
+                    typed := by rw [hm, hty]; rfl
+                    model := hm
+                    supported := hsup
+                    exact := ⟨typed, hty, hx⟩
+                    analysed := ⟨ds, hds, hinv.2⟩ }
+  · rename_i e _
+    cases e <;> cases h
+
+/-- **`step` が渡した変換について、解決済みの文を依存の順に実行することと、渡した形式モデルは、
+対象について同じ結果を許す。** 入力のデータベースが、宣言された入力テーブルのスキーマに合っている
+とき、渡された答えを復号して読んだ文（テーブルを作る文と、論理ビューを作る文）を実行して対象に
+ついて許される結果は、渡したモデル（`Translation.model`）が `Pipeline.closureSem` のもとで、値の
+モデルのデータベースについて許す結果と、ちょうど同じである。`step_translated` と
+`translate_closure_sound` を合わせたもので、前提は `step` が変換を渡したことと、データベースが宣言に
+合っていることだけである。
+
+述べていないこと: 文の実行の定義（`closureStmtsSem`）が、枠組みと BigQuery の実際の実行であること。
+解析器の答えが、その SQL の解決であること。読み取り（`Resolved.read`）と復号（`Proto.decode`）が、
+答えの意味を落としていないこと。
+
+変数:
+* `sha`、`i`、`format`、`toFile`、`T` — `step_translated` と同じ
+* `ctx` — 実行時の文脈。例: ある実行の時刻と設定
+* `db` — 宣言されたすべての列を持つ入力データベース。例: `raw.orders` に 6 列の行が 3 つ
+* `o` — 対象についての結果。例: 2 行のテーブルを返して成功した -/
+theorem step_sound {U : Type} (sha : ByteArray → String) (i : StepInput) (format : Cli.Format)
+    (toFile : Bool) (T : Translation) (h : step sha i = .done format toFile T) (ctx : Sql.Ctx)
+    (db : Resolved.FullDb U) (hdb : Resolved.FullConforms T.sources db) (o : Outcome Sql.Table) :
+    closureStmtsSem ⟨Registry.core, ctx⟩ (Resolved.layoutOf (schemasAfter T.sources T.items))
+        T.stmts T.target db o ↔
+      Pipeline.closureSem (Sql.srcSem ⟨Registry.core, ctx⟩) Pipeline.queryReads T.model T.target
+        (Resolved.erase (Resolved.layoutOf (schemasAfter T.sources T.items)) db) o := by
+  have e := step_translated sha i format toFile T h
+  rw [← e.model]
+  exact translate_closure_sound (env := ⟨Registry.core, ctx⟩) Sql.core_consistent T.sources
+    T.items T.target e.nodup e.translated e.scanned e.typed db hdb o
+
+/-- **判定の 1〜5 と、第 A 段の要求は、渡された答えに依らない。** 答えの一覧だけが違う 2 つの入力に
+対して、`static` は同じ結果を返す。したがって、段を重ねても、読み取り、対象、閉包、入力の宣言、
+各ノードの SQL と、それらだけから決まる第 A 段の要求（`namesRequests`）は変わらない。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数
+* `i` — シェルが渡したもの全体
+* `rs` — 別の答えの一覧。例: 次の段で渡される、答えが 1 つ増えた一覧 -/
+theorem static_responses (sha : ByteArray → String) (i : StepInput) (rs : List Response) :
+    static sha { i with responses := rs } = static sha i := rfl
 
 end Flowtract.Translate
