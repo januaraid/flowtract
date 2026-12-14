@@ -22,14 +22,24 @@ and a Lean project to the printed report, delivers those decisions:
   report that says the verification is established. The cases are derived from the same project in a
   temporary directory: nothing of them is committed, and a compile result with replaced SQL is never the
   output of Dataform;
+* a compiled file of the project that is not the compilation of its sources takes no part: the compiled
+  modules of a project whose requirement cannot be proved are replaced by those of a project with a weaker
+  requirement and the same proof text, the sources stay as they are, and the verification is still not
+  established and identifies the same statement as before (the commands build the project's own modules
+  again in every run);
+* with `--format json` every end, also one before any report (wrong use, unusable input, outside the
+  supported range, a failure, a resource limit), prints one JSON document on the standard output that has
+  `schema`, `message`, `exit` (the exit code of the process) and `reason`, and never says established;
+* without the Lean toolchain on PATH the run ends with 5;
 * `instruct` writes again, byte for byte, the generated modules that are committed in the fixture
   (`Shop/Goals.lean`, `Shop/PipelineTest/Goals.lean`), its outputs say that nothing was verified, a
   generated module is replaced by the next run and another existing file only with `--overwrite yes`;
 * the fixture project itself (`Shop.systems`, `Shop.evidence`) ends with 0 or 1, and with 0 exactly when the
   report says established (whether its proofs exist is not this script's matter);
 * the report written with `--out` has the bytes of the standard output; two runs give the same bytes; no
-  output contains a path of this machine (other than an argument repeated as it was typed; not examined:
-  the message of a project that does not build, which repeats what `lake` printed); no file of the fixture
+  output contains a path of this machine (other than an argument repeated as it was typed) — also not the
+  message of a project that does not build, which repeats what `lake` printed with the directories of the
+  project, of the packages, of the toolchain and of the home directory replaced; no file of the fixture
   was changed by the runs.
 
 It does not assert the wording of a reason. Standard library only. Nothing is written outside a temporary
@@ -248,6 +258,90 @@ def says_established(out, err):
     return ESTABLISHED in both or '"established":true' in both.replace(" ", "")
 
 
+def check_end_document(out, code, what):
+    """With --format json, the standard output is one JSON document with the exit code and a reason."""
+    try:
+        doc = json.loads(out)
+    except ValueError:
+        doc = None
+    ok = isinstance(doc, dict) and isinstance(doc.get("schema"), str) and isinstance(doc.get("message"), str) and doc.get("exit") == code and isinstance(doc.get("reason"), dict) and isinstance(doc["reason"].get("code"), str)
+    check(ok, f"{what}: the standard output is one JSON document with schema, message, exit {code} and reason ({text(out)[:200]!r})")
+    if ok and code != 0:
+        check(doc.get("established") is not True and doc.get("delivered") is not True, f"{what}: the document does not say established or delivered")
+
+
+def check_compiled_replaced(r, made):
+    """The compiled modules of a project are replaced by those of a weaker requirement; the sources stay."""
+    print("compiled files that are not the compilation of the sources (Dataform artifact, the test system)")
+    post = None
+    proof = SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := by\n  first\n    | exact fun _ _ _ _ _ => True.intro\n    | sorry"
+    projects = {}
+    for name, statement in (("strong", "fun _ _ => False"), ("weak", "fun _ _ => True")):
+        project = made.project("dataform", f"replaced-{name}")
+        requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
+        source = requirements.read_text(encoding="utf-8")
+        start = source.index("    post := ")
+        end = source.index(" }\n\n/-- ", start)
+        requirements.write_text(source[:start] + "    post := " + statement + source[end:], encoding="utf-8", newline="\n")
+        set_proofs(project, proof, ITEM % "")
+        projects[name] = project
+
+    def verified(project):
+        code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
+        try:
+            report = json.loads(out)
+        except ValueError:
+            report = {}
+        return code, [p.get("statementDigest") for p in report.get("propositions", [])], says_established(out, err)
+
+    honest = verified(projects["strong"])
+    check(honest[0] == 1 and not honest[2], f"the project with the requirement that cannot be proved is not established (exit {honest[0]})")
+    weak = verified(projects["weak"])
+    check(weak[0] == 0, f"the project with the weaker requirement and the same proof text is established (exit {weak[0]}): the replacement below is of files that would be accepted")
+    sources = {f: f.read_bytes() for f in projects["strong"].rglob("*.lean") if ".lake" not in f.parts}
+    for variant in ("three modules", "the whole build directory"):
+        built = {name: projects[name] / ".lake" / "build" for name in projects}
+        if variant == "three modules":
+            for module in ("Requirements", "Goals", "Proofs"):
+                for suffix in (".olean", ".ilean"):
+                    rel = Path("lib") / "lean" / "Shop" / "PipelineTest" / (module + suffix)
+                    if (built["weak"] / rel).is_file() and (built["strong"] / rel).is_file():
+                        shutil.copyfile(built["weak"] / rel, built["strong"] / rel)
+            time.sleep(1)
+            for f in (built["strong"] / "lib" / "lean" / "Shop" / "PipelineTest").iterdir():
+                if f.suffix in (".hash", ".trace"):
+                    os.utime(f)
+        else:
+            shutil.rmtree(built["strong"])
+            shutil.copytree(built["weak"], built["strong"])
+        after = verified(projects["strong"])
+        check(after[0] != 0 and not after[2], f"{variant} replaced: the verification is not established (exit {after[0]})")
+        check(after[:2] == honest[:2], f"{variant} replaced: the exit code and the identification of the statement are those of the sources ({after[:2]} against {honest[:2]})")
+        print(f"  {variant} replaced by those of the weaker requirement: exit {after[0]} (before the replacement {honest[0]}; the weaker project alone {weak[0]})")
+    check(all(f.read_bytes() == b for f, b in sources.items()), "the sources of the project were not changed by the replacement or by the runs")
+
+
+def check_without_toolchain(r, made):
+    """PATH without the Lean toolchain."""
+    print("no Lean toolchain on PATH")
+    def has_lean(d):
+        return any((Path(d) / (n + e)).is_file() for n in ("lake", "lean", "elan") for e in ("", ".exe"))
+    env = dict(r.env)
+    env["PATH"] = os.pathsep.join(d for d in env.get("PATH", "").split(os.pathsep) if d and not has_lean(d))
+    for name in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LEAN_SYSROOT", "LEAN_PATH"):
+        env.pop(name, None)
+    project = made.project("dataform", "established-dataform")
+    for form in ("human", "json"):
+        args = [*r.pipeline("dataform", project), "--format", form]
+        p = subprocess.run(r.command("verify", args), capture_output=True, env=env)
+        r.runs += 1
+        r.outputs.append(([str(a) for a in args], p.stdout + p.stderr))
+        check(p.returncode == 5 and not says_established(p.stdout, p.stderr), f"without the toolchain ({form}): ends with 5 (it ended with {p.returncode}: {text(p.stderr)[:300]})")
+        if form == "json":
+            check_end_document(p.stdout, p.returncode, "without the toolchain (json)")
+    print("  exit 5 in both forms")
+
+
 def check_established(r, made, answers, tmp):
     print("established verification (the test system Shop.PipelineTest)")
     for fw in ("dataform", "dbt"):
@@ -354,14 +448,15 @@ def check_cases(r, made):
         args = [*r.pipeline("dataform", project, ["--compiled", compiled] if compiled else None), *more]
         observed = []
         for form in ("human", "json"):
-            # what a failed build printed is repeated as lake printed it, with the paths lake names
-            code, out, err = r.run("verify", [*args, "--format", form], record=name != "does-not-build")
+            code, out, err = r.run("verify", [*args, "--format", form])
             observed.append(code)
             check(code != 0, f"{name} ({form}): does not end with 0")
             check(code == expected, f"{name} ({form}): ends with {expected} (it ended with {code}: {text(err)[:400]})")
             check(not says_established(out, err), f"{name} ({form}): nothing printed says that the verification is established")
             if code == 1:
                 check((text(out) if form == "human" else text(err)).startswith(NOT_ESTABLISHED), f"{name} ({form}): the headline is {NOT_ESTABLISHED}")
+            if form == "json":
+                check_end_document(out, code, f"{name} (json)")
         print(f"  {name:<30} {expected:<6} {' '.join(str(c) for c in observed)}   {what}")
     # the copy still verifies when everything is put back: the cases failed for what they changed
     code, out, _ = r.run("verify", r.pipeline("dataform", made.project("dataform", "case")))
@@ -372,6 +467,10 @@ def check_usage(r, made):
     print("command line")
     project = made.project("dataform", "established-dataform")
     for operation, args, expected in (
+        ("verify", [*r.pipeline("dataform", project)[:-2], "--format", "json"], 2),
+        ("verify", ["--format", "json", *r.pipeline("dataform", project), "stray"], 2),
+        ("check", ["--artifact", "requirement", "--project", project.parent / "nothing", "--format", "json"], 3),
+        ("instruct", ["--task", "formalize", *r.pipeline("dataform", project), "--format", "json"], 4),
         ("verify", r.pipeline("dataform", project)[:-2], 2),
         ("verify", [*r.pipeline("dataform", project), "--format", "lean"], 2),
         ("check", r.pipeline("dataform", project), 2),
@@ -382,6 +481,8 @@ def check_usage(r, made):
     ):
         code, out, err = r.run(operation, args)
         check(code == expected and not says_established(out, err), f"{operation} {' '.join(str(a) for a in args[-3:])}: ends with {expected} (it ended with {code}: {text(err)[:200]})")
+        if "json" in [str(a) for a in args]:
+            check_end_document(out, code, f"{operation} {' '.join(str(a) for a in args[-3:])}")
     toml = project / "flowtract.toml"
     kept = toml.read_text(encoding="utf-8")
     toml.write_text(kept[:kept.index("[verify]")], encoding="utf-8", newline="\n")
@@ -412,7 +513,7 @@ def check_no_local_path(r, places):
 
 
 def measure(r, made):
-    print("measurements (mart.valid_orders, the test system; one run of flowtract-dev verify each, the project already built)")
+    print("measurements (mart.valid_orders, the test system; one run of flowtract-dev verify each; every run removes the build directory of the project and builds it again)")
     for fw in ("dataform", "dbt"):
         runs = [r.measured("verify", r.pipeline(fw, made.project(fw, f"established-{fw}"))) for _ in range(3)]
         check(all(code == 0 for _, _, code in runs), f"{fw}: the measured runs are established")
@@ -448,7 +549,9 @@ def main():
         check_instruct(r, made, tmp)
         check_fixture(r)
         check_cases(r, made)
+        check_compiled_replaced(r, made)
         check_usage(r, made)
+        check_without_toolchain(r, made)
         measure(r, made)
         check_no_local_path(r, [shop, Path(tmp), Path(tmp).resolve(), Path.home(), r.dev.parent, r.verifier.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")

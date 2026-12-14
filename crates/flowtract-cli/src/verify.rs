@@ -12,14 +12,28 @@
 //!    table ends the run here, decided by this code: unusable input (3)**;
 //! 3. with `--out` and file names known from the plan: asks whether the files may be written (step 8) before
 //!    anything is run, so that a refused output does not come after a long run;
-//! 4. builds the Lean project: `lake build +<module> ...` in the project directory, for the modules of
-//!    `[verify] specification`, for `[verify] proofs` when the plan says so, and for the modules of the formal
-//!    package the plan names. **Decided by this code**: `lake` cannot be started — failure (5; a required
-//!    toolchain that is not installed is a problem of the execution environment); the build ends with a
-//!    status other than 0 — unusable input (3), with what the build printed;
-//! 5. runs `lake env` in the project directory and takes the variables it prints (the search path of the
+//! 4. runs `lake env` in the project directory and takes the variables it prints (the search path of the
 //!    compiled modules, the toolchain) as the environment of the verifier and of the model generator (which
-//!    so finds the compiled modules of the formal package the project depends on);
+//!    so finds the compiled modules of the formal package the project depends on). **Decided by this code**:
+//!    `lake` cannot be started, or `lake env` fails — failure (5; a required toolchain that is not installed
+//!    is a problem of the execution environment);
+//! 5. **removes the build directory of the project (`.lake/build` in the project directory) and builds the
+//!    Lean project again from its sources**: `lake build +<module> ...` in the project directory, for the
+//!    modules of `[verify] specification`, for `[verify] proofs` when the plan says so, and for the modules
+//!    of the formal package the plan names. No compiled file of the project's own modules that was there
+//!    before the run is used: a compiled file is not bound to its source by anything `lake` checks (it does
+//!    not look into an output file that its trace calls up to date), so a file left or put there would be
+//!    read as the requirement system or as a proof of the sources of the run. **Decided by this code**: an
+//!    entry of the search path that lies inside the project directory and neither inside `.lake/build` nor
+//!    inside `.lake/packages` (a project that builds into another directory, or a dependency kept in the
+//!    project outside `.lake/packages`) — unusable input (3): this code would not know which compiled files
+//!    to remove, and removes nothing outside `.lake/build`; the build directory cannot be removed (a file
+//!    in it is in use) — failure (5); the build ends with a status other than 0 — unusable input (3), with
+//!    what the build printed. `lake` is started with `LAKE_ARTIFACT_CACHE=false`. Not built again and taken
+//!    as found: the compiled modules of the packages the project depends on (`.lake/packages`, a package
+//!    named by a path outside the project such as the formal package) and of the Lean distribution — see
+//!    the trust statements of the report. Not excluded: a change of the compiled files between this build
+//!    and their loading by the verifier, a lakefile that restores compiled files from elsewhere;
 //! 6. for a pipeline: prepares the hand-over of `translate` exactly as `translate` does (the same code,
 //!    `translate::pipeline_head`, with the pipeline options the plan states and the modules of
 //!    `[verify] specification` as what the model generator loads for the declared schemas);
@@ -38,13 +52,27 @@
 //!    its place and then moved to its name, under the lock of the deadline (`bounded::write_once`). The
 //!    moves are one after the other: if a move fails, the files moved before it stay (the message says how
 //!    many);
-//! 9. prints the texts as they are and ends with the exit code the verifier decided.
+//! 9. prints the texts as they are and ends with the exit code the verifier decided;
+//! 10. an end this code decides itself (the bold places above, a protocol failure, a program that cannot be
+//!    started) is worded by the verifier too (`flowtract-verify --shell-end <operation>`, given the kind —
+//!    `usage`, `input`, `failed` — and the message): the first line and, with `--format json`, the one
+//!    document on the standard output with `schema`, `message`, `exit` and `reason`, as for the ends the
+//!    verifier decides. Only if the verifier cannot be run for that either, this code prints the message
+//!    itself — with `--format json` as the document `{"schema", "message", "exit", "reason": {"code",
+//!    "text"}}` on the standard output, with the schema name of the operation and the codes `usage`,
+//!    `unusableInput`, `processingFailed` (the same names the verifier uses; they are repeated here for
+//!    this one case).
 //!
 //! It decides nothing about the command line, the requirement systems, the evidence, a proof, a goal, a
 //! digest or the report: the verifier runs the definitions of the formal specification and asks the Lean
 //! kernel. Requests, payloads and reports are bytes and texts to this code. In the texts the verifier
 //! prints, the resolved path of the project is replaced by the path as typed (the verifier is given resolved
-//! paths).
+//! paths). In what a failed build printed (`lake` names files by absolute paths), the spellings of the project
+//! directory are replaced by the path as typed, and those of the Lean toolchain, of the package directories on
+//! the search path and of the home directory of the caller by `<lean toolchain>`, `<package>` and `<home>`
+//! (each as printed by the system, without the long-path prefix, with forward slashes and with doubled
+//! backslashes, in any letter case). Any other absolute path a build prints — a directory the lakefile names,
+//! a temporary directory, a path inside the text of a Lean message — is not replaced.
 //!
 //! Resource limits: as for `translate` (`bounded`): one deadline for the whole run, on every system; a
 //! started program (`lake`, the model generator, the verifier) is killed at the deadline; the memory limit is
@@ -164,13 +192,64 @@ fn ask(tools: &VerifyTools, args: &[&str], environment: &[(String, String)], doc
     exchange_with(cmd, VERIFIER, document, run.map(|r| &r.bounds), stopped)
 }
 
+/// The names of the documents of the three operations, for the one case in which this code prints an end
+/// without the verifier (step 10 of the head comment).
+fn schema_of(operation: &str) -> &'static str {
+    match operation {
+        "verify" => "flowtract-verify-output/1",
+        "check" => "flowtract-check-output/1",
+        _ => "flowtract-instruct-output/1",
+    }
+}
+
+/// An end this code decided, worded by the verifier (step 10); `options` as typed, as far as they are pairs.
+fn shell_end(operation: &str, options: &[(String, String)], tools: &VerifyTools, o: Outcome) -> Outcome {
+    let (kind, code, message) = match &o {
+        Outcome::Usage(m) => ("usage", "usage", m.clone()),
+        Outcome::Input(m) => ("input", "unusableInput", m.clone()),
+        Outcome::Failed(m) | Outcome::Interrupted(m) => ("failed", "processingFailed", m.clone()),
+        _ => return o,
+    };
+    let exit = crate::exit_code(&o);
+    let document = obj(vec![("options", pairs(options)), ("kind", Value::s(kind)), ("message", Value::s(&message))]);
+    let worded = ask(tools, &["--shell-end", operation], &[], document.text(), None).and_then(|a| step_of(&a)).and_then(|s| end_of(&s));
+    match worded {
+        Ok(end) if end.code == exit && end.files.is_empty() => Outcome::Final { code: exit, stdout: Some(end.stdout), stderr: end.stderr },
+        _ if values(options, "format").first() == Some(&"json") => {
+            let mut members = vec![("schema", Value::s(schema_of(operation))), ("message", Value::s(&message))];
+            if operation == "verify" {
+                members.push(("established", Value::Bool(false)));
+            }
+            members.push(("exit", Value::Num(exit.to_string())));
+            members.push(("reason", obj(vec![("code", Value::s(code)), ("text", Value::s(&message))])));
+            Outcome::Final { code: exit, stdout: Some(format!("{}\n", obj(members).text())), stderr: format!("{}\n", message) }
+        }
+        _ => o,
+    }
+}
+
 fn pairs(options: &[(String, String)]) -> Value {
     Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect())
 }
 
 /// Step 1.
 fn command_line(operation: &str, options: &[(String, String)], tools: &VerifyTools, started: Instant) -> Result<(Run, Plan), Outcome> {
-    let checked = step_of(&ask(tools, &["--check-options", operation], &[], pairs(options).text(), None)?)?;
+    let first = ask(tools, &["--check-options", operation], &[], pairs(options).text(), None).map_err(|o| match o {
+        // the first program started is the verifier, a Lean program that needs the libraries of the toolchain
+        Outcome::Failed(m) => {
+            let lake = match Command::new("lake").arg("--version").output() {
+                Ok(_) => "`lake` can be started from this PATH, so the toolchain on it may be another one than the verifier needs",
+                Err(_) => "`lake` cannot be started from this PATH either",
+            };
+            failed(format!(
+                "{}. The verifier is a Lean program: it needs the Lean toolchain installed and on the PATH of the caller (it loads the shared libraries of the toolchain; a missing library ends it before it prints anything). {}. Nothing was built and nothing was verified",
+                m.trim_end_matches([':', ' ']),
+                lake
+            ))
+        }
+        other => other,
+    })?;
+    let checked = step_of(&first)?;
     match text(&checked, "kind")? {
         "proceed" => {}
         "final" => {
@@ -214,23 +293,65 @@ pub fn verify(operation: &str, args: &[String], tools: &VerifyTools) -> Outcome 
     let started = Instant::now();
     let options = match options_of(operation, args) {
         Ok(o) => o,
-        Err(o) => return o,
+        Err(o) => {
+            // the options are not pairs: what can be read of them as pairs still says how the end is printed
+            let typed: Vec<(String, String)> = args.windows(2).filter_map(|w| w[0].strip_prefix("--").map(|k| (k.to_string(), w[1].clone()))).filter(|(k, _)| k == "format" || k == "target").collect();
+            return shell_end(operation, &typed, tools, o);
+        }
     };
     let (run, plan) = match command_line(operation, &options, tools, started) {
         Ok(r) => r,
-        Err(o) => return o,
+        Err(o) => return shell_end(operation, &options, tools, o),
     };
     let (on_time, deadline) = (run.stopped(Stopped::Time), run.bounds.deadline);
-    let (tools, operation) = (tools.clone(), operation.to_string());
-    bounded::within(deadline, "verification", on_time, move |gate| match inner(&operation, &options, &tools, &run, &plan, gate) {
+    let (tools_in, operation_in, options_in) = (tools.clone(), operation.to_string(), options.clone());
+    let ended = bounded::within(deadline, "verification", on_time, move |gate| match inner(&operation_in, &options_in, &tools_in, &run, &plan, gate) {
         Ok(o) | Err(o) => o,
-    })
+    });
+    shell_end(operation, &options, tools, ended)
+}
+
+/// `said` with every spelling of each place replaced by its name (ASCII letter case ignored): the path as
+/// the system prints it, without the long-path prefix, with forward slashes, and with doubled backslashes.
+/// Where several places match, the longest spelling is taken (the project inside the home directory is
+/// named as the project).
+fn without_places(said: &str, places: &[(PathBuf, String)]) -> String {
+    let mut spellings: Vec<(String, &str)> = Vec::new();
+    for (place, name) in places {
+        let printed = place.display().to_string();
+        let plain = printed.strip_prefix(r"\\?\").unwrap_or(&printed).trim_end_matches(['\\', '/']).to_string();
+        if plain.len() < 4 {
+            continue;
+        }
+        for spelling in [printed.clone(), plain.clone(), plain.replace('\\', "/"), plain.replace('\\', "\\\\")] {
+            spellings.push((spelling.to_ascii_lowercase(), name));
+        }
+    }
+    spellings.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    spellings.dedup();
+    let lower = said.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut at = 0;
+    while at < said.len() {
+        match spellings.iter().find(|(s, _)| lower[at..].starts_with(s.as_str())) {
+            Some((s, name)) => {
+                out.push_str(name);
+                at += s.len();
+            }
+            None => {
+                let c = said[at..].chars().next().unwrap_or(' ');
+                out.push(c);
+                at += c.len_utf8();
+            }
+        }
+    }
+    out
 }
 
 /// A started program of the Lean toolchain, to its end: status, standard output, standard error.
 fn lake(dir: &Path, args: &[String], run: &Run) -> Result<(Option<i32>, String, String), Outcome> {
     let mut cmd = Command::new("lake");
-    cmd.current_dir(dir).args(args);
+    cmd.current_dir(dir).args(args).env("LAKE_ARTIFACT_CACHE", "false");
     let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| {
         failed(format!(
             "the Lean build tool lake could not be started ({}): the Lean toolchain has to be installed and on the PATH of the caller; nothing was built and nothing was verified",
@@ -387,6 +508,39 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
         permitted(out, &plan.files, overwrite, &inputs, tools, run)?;
     }
 
+    // --- the environment of the project
+    let (status, printed, stderr) = lake(&dir, &["env".to_string()], run)?;
+    if status != Some(0) {
+        return Err(failed(format!("lake env failed in the project {}: {}", shown(&typed), as_typed(stderr.trim(), &[(&dir, &typed)]))));
+    }
+    let environment: Vec<(String, String)> = printed.lines().filter_map(|l| l.split_once('=')).filter(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let variable = |name: &str| environment.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
+    let search: Vec<PathBuf> = std::env::split_paths(&variable("LEAN_PATH")).filter(|p| !p.as_os_str().is_empty()).collect();
+
+    // --- no compiled file of the project from before the run
+    let (own_build, packages) = (dir.join(".lake").join("build"), dir.join(".lake").join("packages"));
+    for entry in &search {
+        let at = located(entry).unwrap_or_else(|| entry.clone());
+        if at.starts_with(&dir) && !at.starts_with(&own_build) && !at.starts_with(&packages) {
+            return Err(Outcome::Input(format!(
+                "the Lean project {} keeps compiled modules in {}, which is inside the project and neither inside .lake/build nor inside .lake/packages: flowtract builds the project's own modules again from their sources in every run by removing .lake/build, and cannot do so for this directory; nothing was removed, built or verified",
+                shown(&typed),
+                as_typed(&shown(&at), &[(&dir, &typed)])
+            )));
+        }
+    }
+    match fs::symlink_metadata(&own_build) {
+        Err(_) => {}
+        Ok(m) => {
+            let removed = if m.is_dir() { fs::remove_dir_all(&own_build) } else { fs::remove_file(&own_build) };
+            removed.map_err(|e| failed(format!(
+                "the build directory .lake/build of the Lean project {} could not be removed ({}): the project's own modules are built again from their sources in every run, and a compiled file that stays would be read without that; is another program (an editor with a Lean server, another run) using the files? Nothing was verified",
+                shown(&typed),
+                e
+            )))?;
+        }
+    }
+
     // --- the build
     let mut modules: Vec<&String> = config.specification.iter().collect();
     if plan.proofs {
@@ -397,7 +551,21 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
     build.extend(modules.iter().map(|m| format!("+{}", m)));
     let (status, stdout, stderr) = lake(&dir, &build, run)?;
     if status != Some(0) {
-        let said = as_typed(format!("{}\n{}", stdout.trim(), stderr.trim()).trim(), &[(&dir, &typed)]);
+        let mut places = vec![(dir.clone(), shown(&typed)), (PathBuf::from(variable("LEAN_SYSROOT")), "<lean toolchain>".to_string())];
+        for entry in &search {
+            // a package directory: the entry without the build directory lake puts the library in
+            let Some(package) = entry.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".lake")).and_then(Path::parent) else {
+                continue;
+            };
+            places.push((package.to_path_buf(), "<package>".to_string()));
+            if let Ok(resolved) = package.canonicalize() {
+                places.push((resolved, "<package>".to_string()));
+            }
+        }
+        for home in ["USERPROFILE", "HOME"].iter().filter_map(std::env::var_os) {
+            places.push((PathBuf::from(home), "<home>".to_string()));
+        }
+        let said = without_places(format!("{}\n{}", stdout.trim(), stderr.trim()).trim(), &places);
         return Err(Outcome::Input(format!(
             "the Lean project {} does not build (lake {}; exit {}): nothing was verified. If the generated goals module is older than the requirements or the compiled artifacts, write it again with flowtract instruct. What the build printed:\n{}",
             shown(&typed),
@@ -406,11 +574,6 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
             said
         )));
     }
-    let (status, printed, stderr) = lake(&dir, &["env".to_string()], run)?;
-    if status != Some(0) {
-        return Err(failed(format!("lake env failed in the project {}: {}", shown(&typed), as_typed(stderr.trim(), &[(&dir, &typed)]))));
-    }
-    let environment: Vec<(String, String)> = printed.lines().filter_map(|l| l.split_once('=')).filter(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
 
     // --- the documents
     let typed_src = typed.join(&manifest.src);

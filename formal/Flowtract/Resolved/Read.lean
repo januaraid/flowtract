@@ -547,7 +547,35 @@ def callT : String := "googlesql.ResolvedFunctionCallProto"
 def anyCallT : String := "googlesql.AnyResolvedFunctionCallBaseProto"
 def anyExprT : String := "googlesql.AnyResolvedExprProto"
 
-/-- 意味: 定数（`ResolvedLiteralProto`）の規則。 -/
+/-- The rule of a constant (`ResolvedLiteralProto`). `has_explicit_type` must be `false`
+(or left out): a literal with `has_explicit_type = true` has no rule and is refused.
+
+**That refusal is what keeps folded casts out of the supported range.** The analyzer folds
+an explicit cast of a constant (`CAST('true' AS BOOL)`, `SAFE_CAST('…' AS INT64)`, a chain
+of casts through TIMESTAMP or STRING) into one literal of the target type, and the literal
+it writes for such a cast carries `has_explicit_type = true`. Among those folded results is
+the known wrong one: `SAFE_CAST` of a text with a host-style time zone name (`localtime`
+and the like) is folded to NULL without a diagnostic, where BigQuery gives a value. A
+folded BOOL or INT64 literal that came from such a cast would be a value of a supported
+type whose content depends on time zone data, and nothing else in this reader would see
+where it came from. That every literal produced by folding an explicit cast carries
+`has_explicit_type = true`, and that no implicit coercion produces a BOOL or INT64 literal
+from a time-dependent literal, are properties of the analyzer that are trusted, not proved
+(observed for a finite list of statements only).
+
+**Any future rule that accepts `has_explicit_type = true` (for example to support a typed
+NULL such as `CAST(NULL AS INT64)`) must first exclude folded casts by another means.**
+
+意味: 定数（`ResolvedLiteralProto`）の規則。`has_explicit_type` は `false`（または省略）でなければ
+ならず、`true` の定数には規則が無く、断られる。この拒否が、解析器が畳み込んだ明示的なキャスト
+（ホスト依存のタイムゾーン名に対する `SAFE_CAST` が診断なしに NULL になる、既知の誤りを含む）を
+対応範囲に入れない仕組みである。畳み込まれたキャストの定数が必ず `has_explicit_type = true` を
+持つこと、暗黙の型変換が時刻に依存する定数から BOOL・INT64 の定数を作らないことは、解析器の性質
+として信頼しており、証明していない。`true` を受け入れる規則を将来足すときは、先に、畳み込まれた
+キャストを別の方法で排除しなければならない。
+
+例: `WHERE CAST('true' AS BOOL)` は、解析器が `has_explicit_type = true` の BOOL の定数に畳み込む
+ので、断られる。`WHERE TRUE` の定数は `false` で、読まれる。 -/
 def literalRule : Rule Msg ((SqlType × Bool) × Value × Bool × Bool × Bool) :=
   message literalT ["parent", "value", "has_explicit_type", "float_literal_id",
       "preserve_in_literal_remover"]

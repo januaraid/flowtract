@@ -106,6 +106,12 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/duplicate-column.json` | mart.valid_orders outputs two columns whose names differ in letter case only. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/order-and-limit.json` | mart.valid_orders has ORDER BY and LIMIT. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/typed-literals.json` | mart.valid_orders outputs literals, one of them a typed NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-safe-cast-host-zone.json` | The filter of mart.valid_orders asks whether a SAFE_CAST to TIMESTAMP of a text with a host-style time zone name is NULL (the analyzer folds the cast). | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-cast-chain-to-int64.json` | mart.valid_orders outputs an INT64 made by a chain of SAFE_CASTs through TIMESTAMP and STRING, with a host-style time zone name. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/folded-cast-to-bool.json` | The filter of mart.valid_orders is an explicit cast of a text to BOOL, which the analyzer folds to a literal. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/cast-format-time-zone.json` | mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/system-time-as-of.json` | mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/timestamp-literal-factory-zone.json` | The filter of mart.valid_orders asks whether a TIMESTAMP literal with the zone name Factory is NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/undeclared-dependency.json` | mart.valid_orders reads raw.customers, which is not among its declared dependencies. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
 | `dataform/unknown-table.json` | mart.valid_orders reads a table that is neither a node nor a declared source. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
 | `dataform/table-name-case.json` | mart.valid_orders names raw.orders in another letter case. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |

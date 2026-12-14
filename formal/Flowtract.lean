@@ -6,6 +6,7 @@ import Flowtract.Sql.Typing
 import Flowtract.Sql.Lowering
 import Flowtract.Sql.Examples
 import Flowtract.Sql.Exact
+import Flowtract.Sql.Lemmas
 import Flowtract.Schema
 import Flowtract.Resolved.Syntax
 import Flowtract.Resolved.Sem

@@ -176,13 +176,44 @@ the statements of the translation (`Translate.trustStatements`).
 どの報告にも書く。 -/
 def trustStatements : List String :=
   [ "A proposition is reported as proved when the Lean kernel accepted a theorem of the project whose type is the goal generated in this run from the model of the given compiled artifacts, and the theorem depends on no axiom other than propext, Classical.choice and Quot.sound. The goal is built by the verifier from the translation of this run, never read from a generated file: a proof made for another model, another statement or other assumptions has another type and is not accepted. Trusted: the Lean kernel and toolchain, the loading of the compiled modules of the project, and the verifier's use of them (reading the requirement system and the evidence as literals, building the goal term, the comparison of types, the second check of the theorem and of what it depends on, the collection of axioms).",
+    "The requirement system, the statements, the assumptions, the evidence and the proofs are read from the compiled modules of the Lean project. The compiled modules of the project itself are built again from its source files in every run: its build directory is removed before the build, so a compiled file that was there before the run takes no part. Trusted: the build tool lake and the Lean compiler, that is, that the compiled modules are the compilation of the source files of the run; that nothing changes the compiled files between the build and their loading; and the compiled modules of the packages the project depends on, which are not built again. Of those, the declarations of the formal package that the semantics digest covers are compared with the ones of this tool, and every declaration a theorem or a goal refers to is checked again by the kernel; that a declaration which only the statements or assumptions of the project refer to is the compilation of its source is not checked. The Lean distribution is the one the toolchain selection of the project names; the version and the source revision written in its compiled files must be those of the Lean this tool was built with, and its content is not compared with anything.",
     "What a proved goal says about the SQL of this run is a theorem (Flowtract.Verify.postGoal_run, Flowtract.Verify.successGoal_run, Flowtract.Verify.verified_run): on every database that conforms to the declared schemas, has the declared input tables and satisfies the assumptions, every successful run of the resolved statements read from the analyzer's answers of this run gives a target that satisfies the statement. Its only premise about the translation is that the translation step delivered it; what the translation itself rests on is stated above.",
     "Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it.",
-    "The stated assumptions and the declared schemas of the external input tables are premises of the proofs. That they hold in a real environment is confirmed outside Flowtract (outsidePremises, assumptions.needingOutsideConfirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it.",
+    "The stated assumptions and the declared schemas of the external input tables are premises of the proofs. That they hold in a real environment is confirmed outside Flowtract (they are listed in the report as outside premises and as assumptions needing outside confirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it.",
     "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, and that nothing outside the dependency closure writes the tables is not established.",
     "The semantics digest identifies the formal semantics the goals are stated in. That the value built into the tool is the digest of the definitions compiled into the tool, the reading of the Lean environment it is computed from, and the hash function, are trusted.",
     "The identification of the specification, of statements, assumptions and proofs is computed from the compiled project by the verifier; it identifies what was checked and manages no versions. The report is computed from the target, the columns and the declared tables of the named statements and assumptions; their propositional content is read by the Lean kernel only.",
-    "A file in the output directory is replaced without --overwrite only when its first line is the marker of generated files; a file of your own that begins with that line is treated as generated." ]
+    "A file in the output directory is replaced without --overwrite only when its first line is the marker of generated files (the generated goals module carries it and says DO NOT EDIT); a file of your own that begins with that line is treated as generated and is replaced." ]
+
+/-- What a proved postcondition does not say; written next to every proposition of the
+kind `post` that is reported as proved.
+
+意味: 証明済みの事後条件が述べていないこと。種類が `post` の命題を「証明済み」と報告するところに、
+必ず添える文。事後条件は「成功した実行の結果は文を満たす」であり、「実行が成功する」とは述べない。
+明示した前提のもとでどの実行も失敗するなら、事後条件は空虚に成り立つ（充足可能性の定理は、前提が
+同時に成り立ちうることだけを示し、実行が成功しうることは示さない）。 -/
+def postScope : String :=
+  "This is a statement about the runs that succeed: whenever the pipeline succeeds on admissible inputs, the resulting table satisfies the statement. It does not say that a run succeeds; if every run failed under the stated assumptions, it would hold without saying anything (the satisfiability theorem shows that the assumptions can hold together, not that a run can succeed). That runs succeed is what a proposition of the kind success states."
+
+/-- **Where the requirement system of a run was read from**: facts of the invocation and of
+the project that the report repeats so that a reader can find what was verified. They take
+no part in any judgement.
+
+意味: 今回の実行の要件体系をどこから読んだか。報告に、読者が検証の対象をたどれるように書く事実
+（要件体系の定数とそのモジュール、証拠の定数とそのモジュール、プロジェクトの設定が挙げた仕様と証明の
+モジュール）。判定には関わらない。モジュールが分からないときは空。 -/
+structure Origin where
+  systems : String
+  systemsModule : String
+  evidence : String
+  evidenceModule : String
+  specificationModules : List String
+  proofModules : List String
+
+def Origin.toJson (g : Origin) : Json :=
+  .obj [("systems", .str g.systems), ("systemsModule", .str g.systemsModule),
+    ("evidence", .str g.evidence), ("evidenceModule", .str g.evidenceModule),
+    ("specificationModules", strs g.specificationModules), ("proofModules", strs g.proofModules)]
 
 /-! ## The report as a document -/
 
@@ -239,6 +270,9 @@ def obligationJson (i : Input) (row : ObligationRow) : Json :=
     ("statementDigest", .str row.statement),
     ("statedAssumptions", .arr (row.assumptions.map refJson)),
     ("result", .str (resultName row.result)),
+    ("scope", match row.result, row.key.2 with
+      | .proved, .post => .str postScope
+      | _, _ => .null),
     ("reasons", .arr (row.reasons.map fun x =>
       .obj [("code", .str (reasonName x)), ("text", .str (reasonText x))])),
     ("usedAssumptions", .arr (row.used.map fun u =>
@@ -278,10 +312,11 @@ def outsidePremisesJson (i : Input) (r : Report) : Json :=
     [.obj [("kind", .str "sqlValidity"), ("text", .str Translate.sqlValidityStatement)]] ++
     i.translation.readingPremises.map fun p => .obj [("kind", .str "statement"), ("text", .str p)])
 
-def identityJson (i : Input) : Json :=
+def identityJson (i : Input) (g : Origin) : Json :=
   let t := i.translation
   .obj [("target", .str t.target),
-    ("specification", .obj [("digest", .str i.specDigest), ("target", .str i.system.target)]),
+    ("specification", .obj [("digest", .str i.specDigest), ("target", .str i.system.target),
+      ("origin", g.toJson)]),
     ("implementation", .obj
       [("revision", .str i.revision),
        ("compiledArtifacts", .arr (t.artifacts.map fun a =>
@@ -326,7 +361,7 @@ of any proposition.
 対応しない証拠、外部の前提（入力テーブルの具体的なスキーマを含む）、信頼境界、終了コードと機械可読の
 理由、来歴。報告を伴わない終わり方（ツールの処理の失敗、入力が使えない）では、識別と理由だけを持ち、
 命題の結果は 1 つも持たない。 -/
-def reportJson (i : Input) (o : Cli.Outcome) : Json :=
+def reportJson (i : Input) (g : Origin) (o : Cli.Outcome) : Json :=
   let head : List (String × Json) :=
     [("schema", .str outputFormat),
      ("message", .str (headline i.translation.target o)),
@@ -335,7 +370,7 @@ def reportJson (i : Input) (o : Cli.Outcome) : Json :=
         | _ => false)),
      ("exit", nat (Cli.exitCode o)),
      ("reason", reasonJson o),
-     ("identity", identityJson i)]
+     ("identity", identityJson i g)]
   let body : List (String × Json) :=
     match o with
     | .verified r =>
@@ -382,8 +417,57 @@ def lines (xs : List String) : String := String.join (xs.map (· ++ "\n"))
 def bullet (xs : List String) : List String :=
   if xs.isEmpty then ["  (none)"] else xs.map ("  - " ++ ·)
 
+def checkWord : Check → String
+  | .yes => "yes"
+  | .no => "no"
+  | .failed d => "no answer (" ++ d ++ ")"
+
+/-- What the fact table says is wrong with one named theorem, in words; empty when the
+theorem is accepted for its goal and depends on allowed axioms only.
+
+意味: 名前で挙げた定理 1 つについて、事実の表が述べている不都合を言葉にしたもの（`role` は、その定理の
+役割の呼び名）。目標の定理として受理され、認められた公理だけに依存していれば空。 -/
+def factProblems (role : String) (f : TheoremFact) : List String :=
+  let name := "`" ++ f.name.toString ++ "`"
+  if !f.present then [role ++ " " ++ name ++ " is not in the compiled project"] else
+    (match f.replayed with
+      | .yes => []
+      | .no => [role ++ " " ++ name ++ " was not accepted by the Lean kernel in the second check"]
+      | .failed d => [role ++ " " ++ name ++ ": the check gave no answer (" ++ d ++ ")"]) ++
+    (match f.replayed, f.typeMatches with
+      | .yes, .no => [role ++ " " ++ name ++ " is a theorem of another proposition than the goal generated in this run (its type is not that goal)"]
+      | .yes, .failed d => [role ++ " " ++ name ++ ": the comparison of its type with the goal gave no answer (" ++ d ++ ")"]
+      | _, _ => []) ++
+    (if f.clean then [] else
+      [role ++ " " ++ name ++ " depends on axioms that are not allowed: " ++
+        ", ".intercalate ((f.axioms.filter fun a => !allowedAxioms.contains a).map (·.toString))])
+
+/-- The lines of one item of evidence in the text report: the theorems it names and what
+was established about each.
+
+意味: 文の報告での、証拠 1 件の行。挙げた定理と、それぞれについて確かめた事実。 -/
+def entryLines (en : Entry) : List String :=
+  let one (role : String) (f : TheoremFact) : List String :=
+    ["      " ++ role ++ " `" ++ f.name.toString ++ "`: in the project " ++ (if f.present then "yes" else "no") ++
+      "; accepted by the kernel " ++ checkWord f.replayed ++
+      "; its type is the goal of this run " ++ checkWord f.typeMatches ++
+      "; axioms: " ++ (if f.axioms.isEmpty then "none" else ", ".intercalate (f.axioms.map (·.toString))) ++
+      (if f.clean then "" else " (NOT ALLOWED)")]
+  match en.fact with
+  | none => ["      evidence naming `" ++ en.evidence.proof.toString ++ "`: nothing was asked about it"]
+  | some f =>
+    one "proof" f.proof ++ one "satisfiability theorem" f.witness ++
+      (match f.usedWitness with
+        | some w => one "satisfiability theorem of the used assumptions" w
+        | none => []) ++
+    (factProblems "the proof" f.proof ++ factProblems "the satisfiability theorem" f.witness ++
+      (match f.usedWitness with
+        | some w => factProblems "the satisfiability theorem of the used assumptions" w
+        | none => [])).map ("      problem: " ++ ·)
+
 def obligationLines (i : Input) (row : ObligationRow) : List String :=
   let t := findText i.system row.key
+  let own := (entries i).filter fun en => (en.evidence.proposition, en.evidence.kind) == row.key
   ["  " ++ row.key.1 ++ " [" ++ kindName row.key.2 ++ "]: " ++
       (match row.result with
         | .proved => "PROVED (under the assumptions listed for it)"
@@ -391,25 +475,58 @@ def obligationLines (i : Input) (row : ObligationRow) : List String :=
         | .refuted => "COUNTEREXAMPLE"),
    "      condition: " ++ ((t.map (·.condition)).getD "(not found in the requirement system)"),
    "      statement: " ++ ((t.map (·.proposition.statement.toString)).getD row.statement)] ++
+  (match row.result, row.key.2 with
+    | .proved, .post => ["      scope: " ++ postScope]
+    | _, _ => []) ++
   row.reasons.map (fun x => "      reason: " ++ reasonText x) ++
+  own.flatMap entryLines ++
   (if row.used.isEmpty then [] else
-    ["      assumptions among the hypotheses of the accepted proof: " ++
+    ["      assumptions among the hypotheses of the accepted proof (listed because they are hypotheses of the proved goal, not because the proof needs them): " ++
       ", ".intercalate (row.used.map (·.assumption.1))])
+
+/-- The premise about one external input table with its columns written out, for the text
+report.
+
+意味: 外部入力テーブル 1 つについての前提を、列を書き出して述べた文（文の報告用）。どのテーブルの
+どの列が何であると期待しているかを、名前・型・モードで並べる。 -/
+def inputSchemaText (t : Schema.Table) : String :=
+  "The table " ++ t.table ++
+    " of the environment in which the pipeline runs has exactly these columns, in this order: " ++
+    ", ".intercalate (t.columns.map fun c => c.name ++ " " ++ c.type.name ++ " " ++ c.mode.name) ++
+    ". Flowtract read no real table: the schema is the one declared in Lean."
+
+/-- A statement shared with the documents of `read` and `translate`, with the references
+to members of those documents put in words (the text report has no such members).
+
+意味: `read` と `translate` の文書と共有している文を、文の報告用に、文書の項目名への参照を言葉に
+置き換えたもの（文の報告には、その項目名が無い）。文の内容は変えない。 -/
+def inWords (s : String) : String :=
+  ((((s.replace " (identity.analyzer)" " (identified under \"Analyzer module\" above)").replace
+    " (outsidePremises)" " (listed under the outside premises)").replace
+    "(target.notAnalysed)" "(listed under \"Nodes outside the dependency closure\")").replace
+    "in target.notAnalysed" "under \"Nodes outside the dependency closure\"").replace
+    "target.notAnalysed" "the list \"Nodes outside the dependency closure\""
 
 /-- **The verification report as text.** The first line is `headline`.
 
 意味: 検証の報告を、人が読む文にしたもの。最初の行は `headline`。内容は `reportJson` と同じ報告から
 作り、判定を変えない。 -/
-def reportText (i : Input) (o : Cli.Outcome) : String :=
+def reportText (i : Input) (g : Origin) (o : Cli.Outcome) : String :=
   let t := i.translation
+  let inModule (m : String) := if m.isEmpty then "" else " (module " ++ m ++ ")"
   let head :=
     [headline t.target o, "",
      "Exit code: " ++ toString (Cli.exitCode o), "",
      "Target: " ++ t.target,
-     "Specification: " ++ i.specDigest,
-     "Compiled artifacts: " ++ ", ".intercalate (t.artifacts.map fun a => a.1 ++ " " ++ a.2.2),
-     "Dependency closure: " ++ ", ".intercalate (i.closure.map fun n => n.1 ++ " (" ++ n.2 ++ ")"),
+     "Requirement systems: the constant " ++ g.systems ++ inModule g.systemsModule ++
+       "; evidence: the constant " ++ g.evidence ++ inModule g.evidenceModule,
+     "Specification (identification of the requirement system as compiled in this run): " ++ i.specDigest,
+     "Compiled artifacts (" ++ toString t.artifacts.length ++ " file(s); option, file, SHA-256):"] ++
+    t.artifacts.map (fun a => "  --" ++ a.1 ++ " " ++ (if a.2.1.isEmpty then "(the file named)" else a.2.1) ++ " " ++ a.2.2) ++
+    ["Dependency closure: " ++ ", ".intercalate (i.closure.map fun n => n.1 ++ " (" ++ n.2 ++ ")"),
      "Framework, dialect, engine: " ++ t.framework ++ ", " ++ i.dialect ++ ", " ++ i.engine,
+     "Declared schemas: " ++ t.schemasSha256,
+     "Analyzer module: " ++ t.bundle.moduleSha256 ++ " (descriptor set " ++ t.bundle.descriptorSha256 ++ ")",
      "Semantics digest: project " ++ i.projectSemantics ++ ", tool " ++ i.toolSemantics,
      "Tools: " ++ ", ".intercalate (i.toolVersions.map fun v => v.1 ++ " " ++ v.2), ""]
   let body :=
@@ -422,7 +539,7 @@ def reportText (i : Input) (o : Cli.Outcome) : String :=
       bullet (i.system.requirements.flatMap fun q =>
         q.conditions.zipIdx.filterMap fun (c, k) =>
           if c.propositions.isEmpty then some (Spec.conditionLabel q.id k ++ ": " ++ c.text) else none) ++
-      ["", "Assumptions that need confirmation outside Flowtract (a proof established in this run has them among its hypotheses):"] ++
+      ["", "Assumptions that need confirmation outside Flowtract (a proof established in this run has them among its hypotheses; this does not mean that the proof could not do without them):"] ++
       bullet ((r.assumptionRows.filter (·.use == .needsConfirmation)).map fun a =>
         a.assumption.1 ++ " (tables: " ++ ", ".intercalate a.declared ++ ")") ++
       ["", "Assumptions stated and not used by a proof established in this run (this does not mean that they hold):"] ++
@@ -432,19 +549,21 @@ def reportText (i : Input) (o : Cli.Outcome) : String :=
       ["", "Dependency closure: " ++ closureName r.closure] ++
       bullet ((r.nodes.filter fun n => n.support != .supported || !n.declaredUnsupported.isEmpty).map
         fun n => n.name ++ ": " ++ supportName n.support) ++
+      ["", "Nodes outside the dependency closure that were not analysed (information, not a rejection):"] ++
+      bullet (t.notAnalysed.map fun f => f.1 ++ ": " ++ f.2.1 ++ " " ++ f.2.2) ++
       ["", "Evidence that was not used:"] ++
       bullet (r.unused.map (fun u => u.key.1 ++ " [" ++ kindName u.key.2 ++ "]: " ++ unusedName u.reason) ++
         r.unmatched.map fun u => u.key.1 ++ " [" ++ kindName u.key.2 ++
           "]: the requirement system has no such proposition") ++
       ["", "Outside premises (not confirmed by Flowtract; no real environment was read):"] ++
-      bullet (i.model.inputs.map Translate.inputSchemaStatement ++ t.readingPremises ++
+      bullet (i.model.inputs.map inputSchemaText ++ t.readingPremises.map inWords ++
         ["Nothing outside the dependency closure writes the tables of the closure during the run.",
          "The framework replaces the table of each node as a whole by the result of its query, and creates a logical view with the query of its node.",
          Translate.sqlValidityStatement]) ++
       [""]
     | _ => ["No proposition was judged.", ""]
   lines (head ++ body ++ ["What this verification rests on and cannot establish:"] ++
-    bullet (Translate.trustStatements ++ trustStatements))
+    bullet ((Translate.trustStatements ++ trustStatements).map inWords))
 
 /-! ## The generated Lean module -/
 
@@ -490,6 +609,23 @@ def Model.lean (m : Model) : String :=
           "Flowtract.Pipeline.ClosureNode.table <| Flowtract.Pipeline.NodeProgram.table\n      " ++
             queryLean P.create) ++ ")")) ++ " ] }"
 
+/-- A text inside a Lean comment, as written wherever that is safe: only the two pairs of
+characters that open or close a comment (a slash next to a hyphen, in either order) are
+broken, by a space between them, and a line break becomes a space. A name such as
+`R-01.amounts-positive` or `flowtract-fixture.mart.valid_orders` stays as it is.
+
+意味: Lean のコメントの中に置く文字。コメントを開く・閉じる 2 文字の並び（斜線とハイフンが隣り合う
+もの。どちらの順でも）だけを、間に空白を入れて壊し、改行は空白にする。それ以外は書かれたとおりに置く。
+
+例: `R-01.amounts-positive` はそのまま。 -/
+def inComment (s : String) : String :=
+  let rec go : List Char → List Char
+    | '-' :: '/' :: rest => '-' :: ' ' :: go ('/' :: rest)
+    | '/' :: '-' :: rest => '/' :: ' ' :: go ('-' :: rest)
+    | c :: rest => (if c = '\n' || c = '\r' then ' ' else c) :: go rest
+    | [] => []
+  String.ofList (go s.toList)
+
 /-- **The generated Lean module**: the model of the run and, for every proposition of the
 requirement system, the goal under the assumptions stated for it and the goal of their
 satisfiability. `namespace` is where the definitions are put, `imports` the modules of the
@@ -511,21 +647,21 @@ theorem with it, so a module left over from another run makes the proof not acce
 def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Name) : String :=
   let stated := fun (p : Spec.Proposition) => i.system.commonAssumptions ++ p.assumptions
   Effects.generatedMarker ++ "\n" ++
-  "import Flowtract.Verify\n" ++ String.join (imports.map fun m => "import " ++ m.toString ++ "\n") ++
+  "import Flowtract.Verify\nimport Flowtract.Sql.Lemmas\n" ++ String.join (imports.map fun m => "import " ++ m.toString ++ "\n") ++
   "\n/-!\nGenerated by Flowtract from the compiled artifacts of one run. NOTHING IS PROVED HERE.\n\n" ++
-  "The formal model of the dependency closure of " ++ commentSafe i.translation.target ++ " and the proof\n" ++
+  "The formal model of the dependency closure of " ++ inComment i.translation.target ++ " and the proof\n" ++
   "goals of its requirement system. A proof of a goal is a theorem whose type is the goal.\n" ++
   "A proof counts only together with a theorem of the satisfiability goal (`….sat`).\n-/\n\n" ++
   "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.Sql\n\n" ++
   "/-- The formal model of this run. -/\ndef model : Flowtract.Verify.Model :=\n  " ++
   i.model.lean ++ "\n\n" ++
   String.join (i.system.propositions.map fun p =>
-    "/-- Goal of proposition " ++ commentSafe p.id ++ " (" ++ kindName p.kind ++ "). -/\n" ++
+    "/-- Goal of proposition " ++ inComment p.id ++ " (" ++ kindName p.kind ++ "). -/\n" ++
     "def " ++ goalName p.id p.kind ++ " : Prop :=\n  " ++
     (match p.kind with
       | .post => GoalTerm.lean (.post p.statement (stated p))
       | .success => GoalTerm.lean (.success p.statement (stated p))) ++ "\n\n" ++
-    "/-- The assumptions stated for proposition " ++ commentSafe p.id ++ " can hold together. -/\n" ++
+    "/-- The assumptions stated for proposition " ++ inComment p.id ++ " can hold together. -/\n" ++
     "def " ++ goalName p.id p.kind ++ ".sat : Prop :=\n  " ++
     GoalTerm.lean (.sat (stated p)) ++ "\n\n") ++
   "end " ++ namespaceName.toString ++ "\n"

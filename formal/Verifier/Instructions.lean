@@ -8,7 +8,7 @@ The text `flowtract instruct --task prove` writes beside the generated module an
 package document, for a reader (a person or an external AI) who knows Lean and nothing
 about Flowtract. Everything concrete in it comes from the input of the run
 (`Flowtract.Verify.Input`), from the work package of the specification
-(`Flowtract.Assist.Package`) and from the fixed selection of `Verifier.Library`; the fixed
+(`Flowtract.Assist.Package`) and from the selection of `Verifier.Library`; the fixed
 sentences are written here. The text takes no part in any judgement: it cannot change a
 goal, a proof check or a verdict.
 -/
@@ -28,6 +28,9 @@ structure Info where
   proofModules : List String
   systemsConst : String
   evidenceConst : String
+  /-- Declarations outside the project and outside the Lean distribution that the
+  statements and assumptions of the project refer to and that this text does not print. -/
+  notPrinted : List String
 
 def quoteArg (v : String) : String :=
   if v.any (fun c => c == ' ' || c == '"') || v.isEmpty then "\"" ++ v.replace "\"" "\\\"" ++ "\"" else v
@@ -54,7 +57,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "",
      "You are asked to write Lean 4 proofs. Flowtract generated the proof goals below from the compiled SQL of a data pipeline and from a requirement system written in Lean. Your proofs are checked by the Lean kernel; nothing you write here, and nothing in this text, can change a goal or a verdict.",
      "",
-     "This text is complete for the task: you need no knowledge of Flowtract beyond it. The same content is in `" ++ info.packageFile ++ "` in machine-readable form (format `" ++ packageFormat ++ "`)." ] ++
+     "This text is written to be enough for the task for a reader who knows Lean 4 and nothing about Flowtract. It prints the goals, the formal model of the pipeline, the statements of your project, every definition of the formal package that the goal definitions use — directly or through other definitions, down to the Lean standard library, which is not printed — and the statements of lemmas that usually help. What it does not print is listed under \"Not available or not printed\". The work package `" ++ info.packageFile ++ "` (format `" ++ packageFormat ++ "`) has the goals, the model and the statements in machine-readable form.",
+     "",
+     "The Lean project depends on the formal package of Flowtract and on the Lean distribution only, unless its lakefile says otherwise: there is no Mathlib. `simp`, `omega`, `decide`, `rcases`, `obtain`, `induction`, `cases`, `exact`, `refine` are available; tactics of Mathlib (`linarith`, `norm_num`, `aesop`, `ring`, …) are not." ] ++
     (if p.usable then [] else
       ["", "**This package is NOT complete.** Some content could not be given (listed under \"Not available\" below). Missing dependency information is not \"no dependencies\"."])
   let goals := section_ "What to prove"
@@ -97,7 +102,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
   let sources := (shown.map (·.text)).eraseDups
   let statements := section_ "The statements and assumptions, as written in the project"
     (if shown.isEmpty then ["None."] else
-      ["The source text of every project module that defines a named statement or assumption, or a definition of the project they refer to (the whole module: the position of one declaration is not read), and the declared input schemas. Each text is given once, with the content identities of the declarations it stands for.", ""] ++
+      ["The source text of every project module that defines a named statement or assumption, or a definition of the project they refer to (the whole module: the position of one declaration is not read), and a rendering of the declared input schemas this run read (the text beginning with `import Flowtract.Schema`: it is written by Flowtract from the values it read; `declaredInputs` is not a constant of your project — the source is the constant that `schemas` in `flowtract.toml` names). Each text is given once, with the content identities of the declarations it stands for.", ""] ++
       sources.flatMap fun t =>
         ["Content identities: " ++ ", ".intercalate ((shown.filter (·.text == t)).map fun m => "`" ++ m.digest ++ "`"), ""] ++
         (match t with
@@ -112,15 +117,49 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "* SQL semantics: bags of rows (a table is a list of rows up to permutation), NULL as `none`, three-valued logic, errors and permitted outcomes as relations. Do not assume more than the definitions say.",
      "",
      "The exact definitions follow in the next section; they are authoritative, this summary is not."]
-  let library := section_ "Definitions and lemmas of the formal package"
-    (["Import `Flowtract.Verify`. You may use every declaration of the formal package and of the Lean distribution; this is a selection of what the goals are stated with and of lemmas that usually help. Theorems are given without their proofs.", ""] ++
-      Library.items.flatMap fun it =>
-        ["### `" ++ it.name ++ "` (" ++ it.kind ++ ")", ""] ++ fenced "lean" it.text ++ [""])
+  let shownItems (group : String) : List String :=
+    (Library.items.filter (·.group == group)).flatMap fun it =>
+      ["### `" ++ it.name ++ "` (" ++ it.kind ++ ")", ""] ++ fenced "lean" it.text ++ [""]
+  let library := section_ "Definitions of the formal package"
+    (["The generated module imports `Flowtract.Verify` and `Flowtract.Sql.Lemmas`; a proof that imports the generated module has everything below.",
+      "",
+      "Printed here: every declaration of the formal package that the goal definitions `Flowtract.Verify.postGoal`, `successGoal` and `satGoal`, or the statement of a lemma of the next section, use — directly or through the type or the body of another printed definition — in the order of the source (" ++
+        toString (Library.items.filter (·.group == "definition")).length ++ " declarations). A name of the formal package that occurs in a printed definition is therefore itself printed; a name that is not printed here and not in your project belongs to the Lean distribution (`List`, `Option`, `Except`, `Int`, `List.Perm`, …). Constructors, projections and instances of `deriving` clauses are part of the text of their type. Definitions are printed as written, with their documentation comments (the Japanese part of a comment says the same as the English part or explains the meaning; it is not needed for the task).",
+      "",
+      "You do not need all of it. For a model with one node and one query, the definitions that matter are `Value`, `Row`, `Table`, `Database`, `Res`, `Expr`, `Query`, `Expr.Sem`, `Expr.SemAll`, `Query.RowSem`, `srcSem`, the entries of `Registry.core`, `Conn.Out`, `ReqDef`, `AssumptionDef`, `Admissible`, `inputsConform` and the three goals; the definitions about pipelines of several nodes, logical views and incremental updates (`Flowtract.Pipeline.…`) are needed only if you open `modelSem` yourself instead of using `postGoal_single`.",
+      ""] ++ shownItems "definition")
+  let lemmas := section_ "Lemmas that usually help"
+    (["All of these are proved in the formal package (`Flowtract.Sql.Lemmas`, `Flowtract.Verify`, `Flowtract.Sql.Registry`); you may use them, or any other declaration of the formal package and of the Lean distribution, or open the definitions yourself. Each is given by its documentation comment and its statement as Lean prints it under `open Flowtract Flowtract.Sql Flowtract.Verify` (not as written in the source, and without its proof).",
+      ""] ++ shownItems "lemma")
   let hints := section_ "One way to start (not a rule)"
-    (["When the model has exactly one node, a table created from one query, `postGoal_single` turns the goal into a statement about `srcSem` of that query:", ""] ++
+    (["When the model has exactly one node, a table created from one query, `postGoal_single` turns the goal into a statement about `srcSem` of that query. The queries of the supported range are order-free (`q.OrderFree` is proved by `⟨rfl, rfl⟩`), and `srcSem_filter_map` then reduces the goal to what the query makes of one row:", ""] ++
      fenced "lean"
-       ("theorem myProof : " ++ ns ++ ".«…».post := by\n  refine (Flowtract.Verify.postGoal_single _ _ rfl _ _).2 ?_\n  intro ctx db t hadm hsem\n  unfold Flowtract.Sql.srcSem at hsem\n  -- continue from the definition of srcSem / srcCore\n\ntheorem mySat : " ++ ns ++ ".«…».post.sat := Flowtract.Verify.satGoal_nil _   -- when no assumption is stated") ++
-     ["", "With stated assumptions the satisfiability goal needs a concrete input database for which they hold."])
+       ("open Flowtract Flowtract.Sql Flowtract.Verify\n\n" ++
+        "-- `q` is the query of the model, `keep : Row → Bool` and `out : Row → Row` are your own\n" ++
+        "-- description of what it does (which rows it keeps, what it makes of a kept row).\n" ++
+        "theorem rowSem_eq (ctx : Ctx) (r : Row) (x : Option Row) (h : q.RowSem (coreEnv ctx) r x) :\n" ++
+        "    x = if keep r then some (out r) else none := by\n" ++
+        "  refine Query.rowSem_eq (keep := keep) (out := out) ?_ ?_ ?_ h\n" ++
+        "  · intro v hf hv   -- the filter is TRUE on r: show `keep r`\n" ++
+        "    -- simp only [Expr.sem_call2, Expr.sem_call1, Expr.sem_col, Expr.sem_lit, coreEnv, core_and] at hf\n" ++
+        "    -- then Conn.and_true / Conn.or_true, core_not, core_less_int, colResult_ok, …\n" ++
+        "    sorry\n" ++
+        "  · intro hk v hf   -- `keep r`: every value the filter may have is TRUE\n" ++
+        "    sorry\n" ++
+        "  · intro hk o hsel -- `keep r`: the select list gives `out r`\n" ++
+        "    -- have := (Expr.semAll_cols_ok _ _ [0, 1, 2] o).1 hsel\n" ++
+        "    sorry\n\n" ++
+        "theorem myProof : " ++ ns ++ ".«…».post := by\n" ++
+        "  refine (postGoal_single _ _ rfl _ _).2 ?_\n" ++
+        "  intro ctx db t hadm hsem\n" ++
+        "  obtain ⟨rows, hdb, hperm⟩ :=\n" ++
+        "    srcSem_filter_map (q := q) ⟨rfl, rfl⟩ (fun _ _ r _ x hx => rowSem_eq ctx r x hx) hsem\n" ++
+        "  -- hperm : ((rows.filter keep).map out).Perm t ; now show the statement for t\n" ++
+        "  sorry\n\n" ++
+        "theorem mySat : " ++ ns ++ ".«…».post.sat := satGoal_nil _   -- when no assumption is stated") ++
+     ["",
+      "The `sorry`s mark what is left to you; a proof that still contains one is not accepted. Without the lemmas: `srcSem` is `if q.OrderFree then … else …` (`simp only [srcSem, (⟨rfl, rfl⟩ : q.OrderFree), ↓reduceIte]` opens it), and `simp only [Expr.Sem, Expr.SemAll]` opens expressions.",
+      "With stated assumptions the satisfiability goal needs a concrete input database for which they hold (and which conforms to the declared schemas)."])
   let rules := section_ "Rules"
     (["* The proof method is free. Only the final theorem is checked: by the Lean kernel, again, in a fresh environment.",
       "* Allowed axioms: " ++ ", ".intercalate (allowedAxioms.map fun a => "`" ++ a.toString ++ "`") ++ ". A theorem that depends on any other axiom is not accepted. An omitted proof (`sorry`) is such a dependence.",
@@ -146,7 +185,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
           "witness := `<your satisfiability theorem> }") ++ " ]") ++
      ["", "Fields: `proposition` (identifier), `kind` (`.post` by default, or `.success`), `proof` (theorem of the goal for the assumptions in `used`), `used` (the assumptions the proof uses, in the order of the goal; empty by default), `witness` (theorem of the satisfiability goal of the stated assumptions), `usedWitness` (optional: theorem of `satGoal model used` when `used` differs from the stated assumptions)."])
   let check := section_ "How to check your work"
-    (["Run from the directory the options below are relative to. Both commands build the Lean project first (`lake build` of the modules named in `flowtract.toml`) and translate the compiled SQL again.", ""] ++
+    (["The options below are printed as they were typed when this package was made. A relative path in them is relative to the directory in which `flowtract instruct` was run; Flowtract does not record that directory, so run the commands from there or adjust the paths. Both commands remove the build directory of the Lean project (`.lake/build`), build the project again from its sources (`lake build` of the modules named in `flowtract.toml`) and translate the compiled SQL again.", ""] ++
      fenced "" (commandLine "check" [("artifact", "proof")] info ++ "\n" ++ commandLine "verify" [] info) ++
      ["",
       "* `check --artifact proof` lists the problems of the evidence; exit code 0 means no problem was found. It is not a verification.",
@@ -157,9 +196,18 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     (["Whether the requirement is the right requirement, whether its Lean statement says what the words say, and whether the assumptions hold in the real environment are judged by people. A successful verification says nothing about them."] ++
      (if p.notJudged.isEmpty then [] else
        ["", "Machine-readable names: " ++ ", ".intercalate (p.notJudged.map fun d => "`" ++ tag d ++ "`") ++ "."]))
-  let unavailable := section_ "Not available"
-    (if p.unavailable.isEmpty then ["Nothing: every text and every dependency the package names is given."] else
-      p.unavailable.map fun u => "* " ++ renderJson (unavailableJson u))
+  let unavailable := section_ "Not available or not printed"
+    ((if p.unavailable.isEmpty then ["Every text and every dependency the work package names could be given."] else
+      ["Could not be given (missing dependency information is not \"no dependencies\"):"] ++
+        p.unavailable.map fun u => "* " ++ renderJson (unavailableJson u)) ++
+     ["",
+      (if info.notPrinted.isEmpty then
+        "Every declaration outside your project that its statements and assumptions refer to is printed above or belongs to the Lean distribution."
+       else
+        "Declarations your statements and assumptions refer to that are outside your project, not part of the Lean distribution and NOT printed above by themselves: " ++
+          ", ".intercalate (info.notPrinted.map fun n => "`" ++ n ++ "`") ++
+          ". A name of this list that begins with `inst` is an instance (those of a `deriving` clause are generated by Lean from the printed type: `instDecidableEq…`, `instRepr…`, `instBEq…`); any other one is a declaration to read in the source of the package that defines it."),
+      "Not printed in any case: the declarations of the Lean distribution; the lemmas of the formal package other than the ones listed; the source of the generated goals of other targets."])
   let identity := section_ "Identification"
     ["* Tools: " ++ ", ".intercalate (i.toolVersions.map fun v => v.1 ++ " " ++ v.2),
      "* Semantics digest of the tool: `" ++ i.toolSemantics ++ "`",
@@ -167,6 +215,6 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "* Compiled artifacts: " ++ ", ".intercalate (i.translation.artifacts.map fun a => "--" ++ a.1 ++ " " ++ a.2.2),
      "* Declared schemas: `" ++ i.translation.schemasSha256 ++ "`"]
   lines (head ++ goals ++ unformalized ++ files ++ model ++ statements ++ meaning ++ library ++
-    hints ++ rules ++ evidence ++ check ++ notJudged ++ unavailable ++ identity)
+    lemmas ++ hints ++ rules ++ evidence ++ check ++ notJudged ++ unavailable ++ identity)
 
 end Verifier.Instructions

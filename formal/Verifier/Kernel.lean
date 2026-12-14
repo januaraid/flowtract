@@ -42,7 +42,23 @@ theorem through types and bodies (the same walk as `#print axioms`).
 
 **Answers.** `yes` and `no` are answers of the kernel. `failed` is used when no answer was
 obtained: the kernel stopped for a resource reason (timeout, memory, recursion depth,
-interruption) or the question could not be put.
+interruption) or the question could not be put. For the questions this file puts itself
+(`typeMatches`) the resource reasons are the constructors of `Lean.Kernel.Exception`. The
+re-check (`Lean.Kernel.Environment.replay`) reports a rejection as text only; whether the
+text is one of the four resource reasons is decided by comparing it with the texts Lean
+itself gives for those four constructors at run time (`noAnswerTexts`), not with texts
+typed here, so a rewording in another Lean version cannot turn "no answer" into "no".
+Every other exception of the kernel is the answer no — also one that a defect of this
+program caused (an ill-formed goal term): such a defect ends as "not proved" (exit code
+1), never as proved.
+
+**The Lean distribution** that is trusted is found through the toolchain selection of the
+project (`lake env`). `distributionFault?` refuses a distribution other than the one this
+program was compiled with: the Lean library this program runs with must have the source
+revision this program was compiled with, and every compiled module of the distribution
+that was loaded must begin with the header (format, Lean version, source revision) of the
+distribution this program was compiled with. The header is what the file says of itself:
+the content of the distribution is not hashed or compared.
 -/
 
 open Lean
@@ -124,12 +140,67 @@ partial def closure (l : Loaded) (work : List Name) (acc : Std.HashMap Name Cons
       | none => closure l rest acc
       | some ci => closure l (refsOf ci ++ rest) (acc.insert n ci)
 
-/-- Whether the text of a failure says that the kernel stopped for a resource reason: no
-answer was obtained. -/
-def noAnswer (message : String) : Bool :=
-  ["(kernel) deterministic timeout", "(kernel) excessive memory consumption detected",
-    "(kernel) deep recursion detected", "(kernel) interrupted"].any fun s =>
-      (message.splitOn s).length > 1
+/-- The texts Lean gives for the four ways the kernel stops without an answer, rendered by
+the Lean this program runs with. -/
+def noAnswerTexts : IO (List String) :=
+  ([.deterministicTimeout, .excessiveMemory, .deepRecursion, .interrupted] :
+    List Lean.Kernel.Exception).mapM fun e => (e.toMessageData {}).toString
+
+/-- Whether the text of a failure of the re-check says that the kernel stopped for a
+resource reason: no answer was obtained. -/
+def noAnswer (message : String) : IO Bool := do
+  return (← noAnswerTexts).any fun s => !s.isEmpty && (message.splitOn s).length > 1
+
+/-- The length of the part of a compiled module's header that names what wrote it: the
+word `olean`, the format version, the flags, the Lean version (33 bytes) and the source
+revision (40 bytes). -/
+def headerLength : Nat := 80
+
+/-- The first `headerLength` bytes of a compiled module. -/
+def headerOf (file : System.FilePath) : IO ByteArray := do
+  let h ← IO.FS.Handle.mk file .read
+  h.read headerLength.toUSize
+
+/-- The Lean version and the source revision a header names (text up to the first zero
+byte of each field). -/
+def headerText (b : ByteArray) : String × String :=
+  let field (a z : Nat) : String :=
+    String.ofList (((b.extract a z).toList.takeWhile (· != 0)).map fun c => Char.ofNat c.toNat)
+  (field 7 40, field 40 80)
+
+open Lean Elab Term in
+/-- The header of the module `Init` of the distribution this file is compiled with, and
+the source revision of the Lean that compiles it. -/
+elab "compiled_distribution%" : term => do
+  let libDir ← getLibDir (← getBuildDir)
+  let b ← headerOf (libDir / "Init.olean")
+  if b.size != headerLength then throwError "the header of Init.olean cannot be read"
+  return toExpr (b.toList.map (·.toNat), Lean.githash)
+
+/-- The header bytes of the compiled modules of the Lean distribution this program was
+compiled with, and its source revision. -/
+def compiledDistribution : List Nat × String := compiled_distribution%
+
+/-- The Lean version and source revision this program was compiled with, as text. -/
+def compiledLean : String :=
+  let t := headerText (ByteArray.mk (compiledDistribution.1.map (·.toUInt8)).toArray)
+  t.1 ++ " (" ++ t.2 ++ ")"
+
+/-- **Is the Lean distribution of the project the one this program was compiled with?**
+`none`: yes, as far as the headers say. Otherwise what differs, without a path. -/
+def distributionFault? (l : Loaded) : IO (Option String) := do
+  if Lean.githash != compiledDistribution.2 then
+    return some ("the Lean library this program runs with has the source revision " ++ Lean.githash ++
+      ", and the program was built with Lean " ++ compiledLean)
+  let expected := ByteArray.mk (compiledDistribution.1.map (·.toUInt8)).toArray
+  for m in l.env.header.moduleNames do
+    if l.distModule m then
+      let b ← headerOf (modToFilePath l.libDir m "olean")
+      if b != expected then
+        let t := headerText b
+        return some ("the module " ++ m.toString ++ " of the Lean distribution the project selects was written by Lean " ++
+          t.1 ++ " (" ++ t.2 ++ "), and this program was built with Lean " ++ compiledLean)
+  return none
 
 /-- Adds the declarations to the base environment through the kernel. `error`: the text of
 the first rejection. -/

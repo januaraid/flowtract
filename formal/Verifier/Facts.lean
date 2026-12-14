@@ -96,9 +96,10 @@ def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (model : Expr) (nam
                else .yes
              axioms := Kernel.axiomsOf env name }
   | .error message =>
+    let unanswered ← Kernel.noAnswer message
     return { name, present := true, digest := digest.getD "", goal := g
              typeMatches := .no
-             replayed := if Kernel.noAnswer message then
+             replayed := if unanswered then
                  .failed ("the kernel gave no answer for " ++ name.toString ++ ": " ++
                    (message.splitOn "\n").getLast!)
                else .no
