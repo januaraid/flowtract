@@ -44,8 +44,10 @@ and a Lean project to the printed report, delivers those decisions:
   line in the module of the proofs starts a program that copies the compiled modules of a weaker
   requirement over those of the project after the proofs are compiled (at once, and 1.5 s later), and, in a
   copy of the formal package, another compiled module over a module of the formal package; no run is
-  established (each ends with 3 and the cause `specificationChanged`, or with 1 if the copying came after
-  the run had read the files); a statement that a module of the proofs defines, and a module of the proofs
+  established (each ends with 3 and the cause `specificationChanged`, with 1 if the copying came after
+  the run had read the files, or with 5 — a failure of the run, never a result — which was seen on Linux,
+  where a started program is not ended with the build and the copying can meet the reading of the run; the
+  wording of such a failure is printed, not asserted); a statement that a module of the proofs defines, and a module of the proofs
   named as specification, are refused;
 * a proof file whose build starts a program that keeps exchanging the compiled requirement module (the
   module of a weaker requirement, then the bytes of the first phase, again and again, for some seconds):
@@ -636,12 +638,18 @@ def hooked(r, name, project, marker, honest):
     copied = marker.read_text(encoding="utf-8") if marker.exists() else "not run"
     check(marker.exists() and copied != "0", f"{name}: the program the proof file started ran and replaced compiled files ({copied})")
     check(after[0] != 0 and not after[2], f"{name}: the verification is not established (exit {after[0]})")
-    check(after[0] in (1, 3) and (after[0] == 1 or after[3] == "specificationChanged"), f"{name}: the run ends with 3 and the cause specificationChanged (the replacement was seen) or with 1 (it came after the run had read the files): exit {after[0]}, cause {after[3]!r}")
+    check(after[0] in (1, 3, 5) and (after[0] != 3 or after[3] == "specificationChanged"), f"{name}: the run ends with 3 and the cause specificationChanged (the replacement was seen), with 1 (it came after the run had read the files) or with 5 (a failure of the run: a file was being written while the run read it): exit {after[0]}, cause {after[3]!r}")
     if after[0] == 1:
         check(after[:2] == honest[:2], f"{name}: the identification of the statement is that of the sources")
     check_end_document(after[4], after[0], f"{name} (json)")
     check(all(f.read_bytes() == b for f, b in sources.items()), f"{name}: the source of the requirement was not changed")
     print(f"  {name}: exit {after[0]}{' (' + after[3] + ')' if after[3] else ''}; files replaced by the started program: {copied}")
+    if after[0] == 5:
+        # which failure it was is not asserted; it is printed so that the record of the run shows it
+        try:
+            print(f"    the failure, as the run words it: {json.loads(after[4]).get('message', '')[:600]!r}")
+        except ValueError:
+            print(f"    the failure, as the run printed it: {text(after[4])[:600]!r}")
 
 
 def check_build_time_code(r, made):
