@@ -20,11 +20,14 @@ Proved about the permission:
 * **Non-destructive by default.** Without an explicitly named output directory nothing is
   written (`no_write_without_out`). An existing file is replaced only with the explicit
   option `overwrite` (`no_overwrite_unless_explicit`). Nothing is written into a
-  directory the operation reads (`inputs_not_written`): the specification, the project,
-  the baseline and given results are never changed, so a generated or checked
-  requirement never replaces the current one implicitly — taking it over is an act of
-  the people who own it. Operations that only answer write nothing at all
-  (`answer_operations_write_nothing`: `describe` and `check`).
+  directory the operation reads (`inputs_not_written`): no file of the specification, of
+  the project, of the baseline or of given results is created or replaced by Flowtract,
+  so a generated or checked requirement never replaces the current one implicitly —
+  taking it over is an act of the people who own it. Operations that only answer create
+  and replace no file at all (`answer_operations_write_nothing`: `describe` and `check`).
+  Not covered by these statements: the build directory `.lake/build` of the Lean project,
+  which `verify`, `check` and `instruct` remove and let the build tool write again (see
+  "The build directory of the Lean project" below).
 * **Generated files.** `verify` and `instruct` write a Lean module that Flowtract
   generates (the model and the goals of the run). Such a file begins with a fixed marker
   line (`generatedMarker`). A file that begins with the marker may be replaced by the next
@@ -79,6 +82,26 @@ limits: there is no model of the operating system, of running time or of memory 
 that a run is in fact stopped when a limit is exceeded, that the stop is safe, and that a
 file being written at that moment is not left half-written, are obligations of the
 implementation and stay outside the proofs.
+
+**The build directory of the Lean project (`verify`, `check`, `instruct`).** These
+operations build the Lean project the invocation names with the Lean build tool
+(`Program.leanElaborator`: `lake build`). The directory `.lake/build` inside that project
+holds the compiled files `lake` writes; it belongs to the build tool, not to what the user
+wrote. Before the build, the product removes that directory, so that every compiled module
+of the project itself is made again from its source in the run (a compiled file is not
+bound to its source by anything `lake` checks), and `lake` then writes it again. So a run
+of these operations — also of `check`, and also without an output directory — changes
+files inside the project directory: the content of `.lake/build` is deleted and rebuilt.
+Source files, `flowtract.toml`, the lakefile and the packages the project depends on
+(`.lake/packages`) are not removed. **This is outside the permission stated here, and no
+theorem of this module covers it**: the type `Effect` has no effect for removing a file
+or a directory, the files `lake` writes are effects of a started program, and the
+removal is carried out by the shell itself in the place of the build tool's own cleaning.
+What `inputs_not_written`, `no_write_without_out` and `answer_operations_write_nothing`
+say is about the creation and replacement of files by Flowtract as `Effect` models them;
+they do not say that the project directory is left byte for byte as it was. That the
+removal touches nothing but `.lake/build` of the named project is an obligation of the
+implementation and is not proved.
 -/
 
 namespace Flowtract.Effects
@@ -94,9 +117,14 @@ open Flowtract Flowtract.Cli
 inductive Program where
   /-- Elaborates Lean source into proof objects: the Lean build tool run on the Lean
   project of the user (`lake build` of the modules with the specification, the proofs and
-  the generated module). Executes code contained in the source.
+  the generated module). Executes code contained in the source. It writes the compiled
+  files into the build directory of the project (`.lake/build`), which the product removes
+  before the build; neither is an effect of the type `Effect` (module text, "The build
+  directory of the Lean project").
 
-  意味: Lean のソースを解釈して証明の対象にするプログラム。ソースに含まれるコードを実行する。 -/
+  意味: Lean のソースを解釈して証明の対象にするプログラム。ソースに含まれるコードを実行する。
+  コンパイルした結果は、プロジェクトのビルド用ディレクトリ（`.lake/build`）に書く。製品は、ビルドの
+  前にそのディレクトリを削除する。この削除と書き込みは、`Effect` が表す働きかけには含まれない。 -/
   | leanElaborator
   /-- Builds the display model of the catalog. It loads the compiled modules of the
   project (built beforehand) and reads the declarations in them; it elaborates no source
@@ -381,7 +409,10 @@ theorem no_overwrite_unless_explicit (g : Grant) (dir name : String)
 
 /-- **The inputs are never written**: no file is created or replaced in a directory the
 operation reads — the specification, the project, the baseline, given results or the
-product under check. -/
+product under check. This is a statement about the permission of the effects `Effect`
+models. It does not cover the build directory `.lake/build` of the Lean project, which
+`verify`, `check` and `instruct` remove before the build tool writes it again (module
+text, "The build directory of the Lean project"). -/
 theorem inputs_not_written (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     (h : allowed g e = true) (dir name : String)
     (hk : e = .createFile dir name ∨ e = .replaceFile dir name ∨ e = .replaceGenerated dir name) :
@@ -393,10 +424,13 @@ theorem inputs_not_written (g : Grant) (e : Effect) (he : e.cls = .localWrite)
   have := ((writable_iff g d n).1 hw).2.2.1
   simp [allowed, this]
 
-/-- **Operations that only answer write nothing**: describing and checking leave the
-file system as it is, whatever options are given. (`instruct` writes the generated Lean
-module and the work package into the named output directory, and nothing without one:
-`no_write_without_out`.) -/
+/-- **Operations that only answer write nothing**: describing and checking are permitted
+to create or replace no file, whatever options are given. (`instruct` writes the
+generated Lean module and the work package into the named output directory, and nothing
+without one: `no_write_without_out`.) This does not say that `check` leaves the file
+system as it is: `check` builds the Lean project, so the build directory `.lake/build`
+of the project is removed and written again by the build tool (module text, "The build
+directory of the Lean project"); that is not an effect `Effect` models. -/
 theorem answer_operations_write_nothing (g : Grant)
     (hop : g.invocation.operation = .describe ∨ g.invocation.operation = .check)
     (e : Effect) (he : e.cls = .localWrite) :

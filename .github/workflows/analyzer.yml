@@ -60,6 +60,7 @@ on:
       - "scripts/check_read.py"
       - "scripts/check_translate*.py"
       - "scripts/check_verify.py"
+      - "scripts/check_no_local_paths.py"
       - "testdata/shop/**"
 
 permissions:

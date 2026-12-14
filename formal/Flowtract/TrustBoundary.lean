@@ -587,7 +587,13 @@ formal model. What it rests on and does not establish:
 * **Time zones.** The module carries its own time-zone data (version and digests in the
   identity text). No function of the registry depends on a time zone today; the default
   time zone of a request is fixed (`Analyzer.settings`). Whether the embedded data is
-  what BigQuery uses is not examined.
+  what BigQuery uses is not examined. **Trusted property of the analyzer**: every literal
+  produced by folding an explicit cast carries `has_explicit_type = true`, and no implicit
+  coercion produces a BOOL or INT64 literal from a time-dependent literal; the reader
+  refuses `has_explicit_type = true` (`Resolved.literalRule`), which is what keeps folded
+  casts (including the known wrong NULL of SAFE_CAST for host-style time zone names) out
+  of the supported range. Observed for a finite list of statements (163, through the
+  product command, on one machine), not proved.
 * **Declared schemas of the input tables.** The schemas of the external input tables are
   declarations in Lean (`Schema.Table`), read as literals from the user's project by the
   model generator. That the real tables have these columns, in this order, with these
