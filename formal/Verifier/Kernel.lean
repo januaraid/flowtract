@@ -110,6 +110,46 @@ def load (sysroot : System.FilePath) (modules : List Name) : IO Loaded := do
   let env ← importModules (modules.toArray.map fun m => { module := m }) {}
   return { env, libDir, distRoots := ← distRootsOf env libDir }
 
+/-- Whether a module is one of the formal package of Flowtract, as far as its name says: the
+library of the formal package that a project imports is `Flowtract`. -/
+def formalModule (m : Name) : Bool := m.getRoot == `Flowtract
+
+/-- Whether `file` lies inside the directory `dir` (both resolved; compared by components). -/
+def inside (dir file : System.FilePath) : Bool :=
+  let d := dir.components
+  let f := file.components
+  d.length < f.length && f.take d.length == d
+
+/-- **Where the loaded modules were read from.** Every module of the project environment is
+one of three: a module of the Lean distribution (`distModule`); a module whose compiled
+file — the one the search path finds, which is the one that was loaded — lies, after
+resolving links, inside the directory `build` (the build directory of the project, which
+the shell removed and had built again before this program was started); or a module of the
+formal package by its name (`formalModule`) that is read from elsewhere. Anything else is a
+fault: a module that this run did not compile and that is not one of the two things taken
+as found. `ok`: the modules read from inside `build`. Must be called while the search path
+is the one `load` set. The faults name no path. -/
+def builtModules (l : Loaded) (build : System.FilePath) : IO (Except String (List Name)) := do
+  let notBuilt (m : Name) (why : String) : Except String (List Name) :=
+    .error ("the module " ++ m.toString ++ " that the Lean project loads was not compiled by this run (" ++ why ++
+      "). Flowtract removes the build directory .lake/build of the project and has lake build it again from the sources in every run, and reads the project only from there; compiled files are taken as found only for the formal package of Flowtract (modules Flowtract.…) and for the Lean distribution. A project whose lakefile names another build directory, or that takes modules from another package, cannot be verified; nothing was verified")
+  if !(← build.isDir) then
+    return .error "the Lean project has no build directory .lake/build after its build: its lakefile names another build directory. Flowtract removes .lake/build and has lake build it again from the sources in every run, and reads the project only from there; nothing was verified"
+  let buildReal ← IO.FS.realPath build
+  let mut built := []
+  for m in l.env.header.moduleNames do
+    if l.distModule m then continue
+    let file ← try
+        pure (some (← IO.FS.realPath (← findOLean m)))
+      catch _ => pure none
+    match file with
+    | none => return notBuilt m "its compiled file was not found again"
+    | some f =>
+      if inside buildReal f then built := m :: built
+      else if formalModule m then pure ()
+      else return notBuilt m "its compiled file is not inside the build directory .lake/build of the project"
+  return .ok built.reverse
+
 /-- The base environment: the modules of the distribution that the project environment
 contains, loaded from the library directory of the toolchain alone. -/
 def base (l : Loaded) : IO Environment := do

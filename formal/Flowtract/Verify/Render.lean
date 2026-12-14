@@ -176,7 +176,7 @@ the statements of the translation (`Translate.trustStatements`).
 どの報告にも書く。 -/
 def trustStatements : List String :=
   [ "A proposition is reported as proved when the Lean kernel accepted a theorem of the project whose type is the goal generated in this run from the model of the given compiled artifacts, and the theorem depends on no axiom other than propext, Classical.choice and Quot.sound. The goal is built by the verifier from the translation of this run, never read from a generated file: a proof made for another model, another statement or other assumptions has another type and is not accepted. Trusted: the Lean kernel and toolchain, the loading of the compiled modules of the project, and the verifier's use of them (reading the requirement system and the evidence as literals, building the goal term, the comparison of types, the second check of the theorem and of what it depends on, the collection of axioms).",
-    "The requirement system, the statements, the assumptions, the evidence and the proofs are read from the compiled modules of the Lean project. The compiled modules of the project itself are built again from its source files in every run: its build directory is removed before the build, so a compiled file that was there before the run takes no part. Trusted: the build tool lake and the Lean compiler, that is, that the compiled modules are the compilation of the source files of the run; that nothing changes the compiled files between the build and their loading; and the compiled modules of the packages the project depends on, which are not built again. Of those, the declarations of the formal package that the semantics digest covers are compared with the ones of this tool, and every declaration a theorem or a goal refers to is checked again by the kernel; that a declaration which only the statements or assumptions of the project refer to is the compilation of its source is not checked. The Lean distribution is the one the toolchain selection of the project names; the version and the source revision written in its compiled files must be those of the Lean this tool was built with, and its content is not compared with anything.",
+    "The requirement system, the statements, the assumptions, the evidence and the proofs are read from the compiled modules of the Lean project. Every module of the project that this run loaded was read from the build directory .lake/build of the project, which this run removed and had lake build again from source files before anything was loaded; a run in which a module that is neither of the formal package of Flowtract nor of the Lean distribution would be read from anywhere else, or in which the requirement system, a statement, an assumption or the evidence is not defined in a module read from that directory, ends as unusable input before anything is judged (a theorem is checked again by the kernel wherever it is defined). So a compiled file that was in a build directory before the run takes no part, unless the build of the project itself puts it back: the build runs code of the project (its lakefile; macros, elaborators and commands such as #eval in its source files), and a project whose build writes compiled files itself instead of leaving that to the compiler is not excluded. Trusted in addition: the build tool lake and the Lean compiler, that is, that the files in the build directory are the compilation of source files, and of the source files the reader takes for the sources of the project (which files lake compiles into that directory is what the lakefile of the project, and of a package it requires, says; Flowtract does not read lakefiles); that nothing changes the compiled files between the build and their loading; and the compiled modules of the formal package (the modules Flowtract.…, found where the project's dependency on the formal package points) and of the Lean distribution, which are the only compiled files taken as found. Of the formal package, the declarations that the semantics digest covers are compared with the ones of this tool, and every declaration a theorem or a goal refers to is checked again by the kernel; that any other of its declarations which only the statements or assumptions of the project refer to is the compilation of its source is not checked. The Lean distribution is the one the toolchain selection of the project names; the version and the source revision written in its compiled files must be those of the Lean this tool was built with, and its content is not compared with anything.",
     "What a proved goal says about the SQL of this run is a theorem (Flowtract.Verify.postGoal_run, Flowtract.Verify.successGoal_run, Flowtract.Verify.verified_run): on every database that conforms to the declared schemas, has the declared input tables and satisfies the assumptions, every successful run of the resolved statements read from the analyzer's answers of this run gives a target that satisfies the statement. Its only premise about the translation is that the translation step delivered it; what the translation itself rests on is stated above.",
     "Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it.",
     "The stated assumptions and the declared schemas of the external input tables are premises of the proofs. That they hold in a real environment is confirmed outside Flowtract (they are listed in the report as outside premises and as assumptions needing outside confirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it.",
@@ -194,6 +194,21 @@ kind `post` that is reported as proved.
 同時に成り立ちうることだけを示し、実行が成功しうることは示さない）。 -/
 def postScope : String :=
   "This is a statement about the runs that succeed: whenever the pipeline succeeds on admissible inputs, the resulting table satisfies the statement. It does not say that a run succeeds; if every run failed under the stated assumptions, it would hold without saying anything (the satisfiability theorem shows that the assumptions can hold together, not that a run can succeed). That runs succeed is what a proposition of the kind success states."
+
+/-- What a verification of a target that is a logical view does not say; written in every
+report whose target is a view (`viewTarget`).
+
+意味: 最終成果物が論理ビューである検証が述べていないこと。対象がビューである報告に必ず添える文。
+モデルが述べるのは、参照の時点でのビュー自身のクエリの結果であり、依存閉包の外でそのビューを読む
+クエリ（利用者のクエリ、他のプロジェクト）は、モデルに含まれない。 -/
+def viewScope : String :=
+  "The target is a logical view. What is verified is the view's own query: the rows it yields at a moment of reference, for every input database that satisfies the premises at that moment. A query outside the dependency closure that reads the view is not part of the model: nothing is said about what such a reader returns, and a proposition of the kind success says that the view's own query cannot fail, not that a reader of the view cannot fail (BigQuery may evaluate a reader's expressions also on rows that the filter of the view drops)."
+
+/-- Whether the target of a model is a logical view.
+
+意味: モデルの最終成果物が論理ビューであるか。 -/
+def viewTarget (m : Model) : Bool :=
+  m.nodes.any fun x => x.1 == m.target && x.2.isView
 
 /-- **Where the requirement system of a run was read from**: facts of the invocation and of
 the project that the report repeats so that a reader can find what was verified. They take
@@ -370,7 +385,8 @@ def reportJson (i : Input) (g : Origin) (o : Cli.Outcome) : Json :=
         | _ => false)),
      ("exit", nat (Cli.exitCode o)),
      ("reason", reasonJson o),
-     ("identity", identityJson i g)]
+     ("identity", identityJson i g)] ++
+    (if viewTarget i.model then [("targetScope", .str viewScope)] else [])
   let body : List (String × Json) :=
     match o with
     | .verified r =>
@@ -517,8 +533,9 @@ def reportText (i : Input) (g : Origin) (o : Cli.Outcome) : String :=
   let head :=
     [headline t.target o, "",
      "Exit code: " ++ toString (Cli.exitCode o), "",
-     "Target: " ++ t.target,
-     "Requirement systems: the constant " ++ g.systems ++ inModule g.systemsModule ++
+     "Target: " ++ t.target] ++
+    (if viewTarget i.model then ["Scope of a view target: " ++ viewScope] else []) ++
+    [     "Requirement systems: the constant " ++ g.systems ++ inModule g.systemsModule ++
        "; evidence: the constant " ++ g.evidence ++ inModule g.evidenceModule,
      "Specification (identification of the requirement system as compiled in this run): " ++ i.specDigest,
      "Compiled artifacts (" ++ toString t.artifacts.length ++ " file(s); option, file, SHA-256):"] ++

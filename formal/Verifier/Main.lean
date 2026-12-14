@@ -48,6 +48,22 @@ judgement:
   constant exists: failure of the tool (5); a semantics digest of the project environment
   that cannot be computed is reported as the text `unavailable`, which differs from every
   digest;
+* **every module of the project was compiled by this run** (`Verifier.Kernel.builtModules`):
+  a loaded module that is neither of the Lean distribution nor, by its name, of the formal
+  package (`Flowtract.…`) must have been read from inside the build directory of the
+  project that the shell names — the directory it removed and had built again from the
+  sources before it started this program; the modules `flowtract.toml` names under
+  `[verify]` and the modules that define the constant of the requirement systems, the
+  constant of the evidence, a named statement or a named assumption must be among those (a
+  named theorem need not: the kernel checks it again wherever it comes from). Otherwise: unusable input (3). So a project whose lakefile names another
+  build directory, and a requirement or proof module that lives in a package the project
+  depends on, are refused; the only compiled files taken as found are those of the formal
+  package and of the Lean distribution. The rule looks at where each compiled file is, not
+  at the lakefile: it does not depend on how the shell or `lake` read the configuration.
+  Not excluded by it: a build that itself puts files into that directory (code the
+  lakefile or the sources of the project run while they are built), a change of the files
+  between the build and their loading, and which source files the lakefile makes `lake`
+  compile;
 * the names of the files written with `--out` (`reportFile`, `goalsFile`, `packageFile`,
   `instructionsFile`) and that `verify --out` writes its report also when the verification
   is not established.
@@ -307,6 +323,9 @@ structure ProjectIn where
   goals : String
   /-- The source directory of the project (for the texts of a work package only). -/
   src : String
+  /-- The build directory of the project that the shell removed and had built again
+  (`.lake/build` in the project directory, resolved). -/
+  build : String
 
 structure StepDoc where
   operation : String
@@ -327,14 +346,15 @@ def stepDoc (j : Json) : Except String StepDoc := do
   let t ← Reader.field j "tool"
   Reader.onlyKeys "tool" ["name", "version"] t
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build"] p
   pure { operation := ← Reader.strField j "operation"
          options := ← (← Reader.arrField j "options").mapM Reader.optionIn
          tool := (← Reader.strField t "name", ← Reader.strField t "version")
          project :=
            { systems := ← Reader.strField p "systems", evidence := ← Reader.strField p "evidence"
              specification := ← strList p "specification", proofs := ← strList p "proofs"
-             goals := ← Reader.strField p "goals", src := ← Reader.strField p "src" }
+             goals := ← Reader.strField p "goals", src := ← Reader.strField p "src"
+             build := ← Reader.strField p "build" }
          translate := (j.getObjVal? "translate").toOption }
 
 /-! ## The run -/
@@ -451,6 +471,11 @@ def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems :
           ["Evidence (facts established about the named theorems):"] ++
             evidence.map fun e => "  " ++ renderJson e)) }
 
+/-- The refusal of something the run would take as the project's own although it does not
+come from a module this run compiled. -/
+def notOfThisRun (what : String) : String :=
+  what ++ " is not in a module of the project that this run compiled from the sources (a module inside the build directory .lake/build of the project, which is removed and built again in every run): it comes from a package the project depends on or from the Lean distribution, whose compiled files are taken as found. The requirement systems, the statements, the assumptions and the evidence have to be in modules of the project itself; nothing was verified"
+
 /-- The run after the translation (if any): everything read from the project. -/
 def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translation) : IO End := do
   let target := p.target
@@ -470,7 +495,20 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
   if let some fault := dist then
     return failed p.shape ("the Lean toolchain of the project is not the one this version of Flowtract works with: " ++ fault ++
       ". The project has to select that toolchain (the file lean-toolchain), and it has to be the one on the PATH of the caller; nothing was verified")
+  -- every module of the project was compiled by this run (`Kernel.builtModules`)
+  let built ← try Kernel.builtModules l cfg.build catch e => pure (.error ("where the compiled modules of the project were read from could not be determined (" ++ ((toString e).splitOn "\n").headD "" ++ "); nothing was verified"))
+  let built ← match built with
+    | .ok b => pure b
+    | .error e => return unusable p.shape e
+  if let some m := (modules.filter fun m => !semanticsModules.contains m).find? fun m => !built.contains m.toName then
+    return unusable p.shape (notOfThisRun ("the module " ++ m ++ ", which flowtract.toml names under [verify],"))
+  let ownConstant (c : Name) : Bool :=
+    match Kernel.moduleOf l.env c with
+    | some m => built.contains m
+    | none => !l.env.contains c
   let systemsConst := cfg.systems.toName
+  if !ownConstant systemsConst then
+    return unusable p.shape (notOfThisRun ("the constant " ++ cfg.systems ++ " of the requirement systems"))
   let systems ← match Project.readSystems l.env systemsConst with
     | .ok s => pure s
     | .error e => return unusable p.shape e
@@ -489,6 +527,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
       | .error e => return unusable p.shape e
     let mut problems : List String := []
     for s in chosen do
+      if let some c := (Facts.namedConstants s []).find? fun c => !ownConstant c then
+        return unusable p.shape (notOfThisRun ("the constant " ++ c.toString ++ ", which the requirement system names,"))
       let r ← Facts.read l systemsConst s []
       problems := problems ++
         ((Verify.draftProblems r.consts (r.specDigest.getD "") s (if target.isEmpty then none else some target)).map
@@ -505,6 +545,10 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         | .ok es => pure es
         | .error e => return unusable p.shape e
       else pure []
+    if p.proofs && !ownConstant cfg.evidence.toName then
+      return unusable p.shape (notOfThisRun ("the constant " ++ cfg.evidence ++ " of the evidence"))
+    if let some c := (Facts.namedConstants s evidence).find? fun c => !ownConstant c then
+      return unusable p.shape (notOfThisRun ("the constant " ++ c.toString ++ ", which the requirement system or the evidence names,"))
     let r ← Facts.read l systemsConst s evidence
     let allNamed := (s.statements ++ s.assumptions).all l.env.contains
     let specDigest ← match r.specDigest with

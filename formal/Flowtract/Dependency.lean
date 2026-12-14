@@ -564,7 +564,14 @@ target does not depend on (`checkClosure_reachable`), a reference to the node's 
 outside an incremental query (`self_reference_nonincremental_rejected`,
 `creation_self_reference_rejected`), an incremental query without the kind or the kind
 without the query (`checkClosure_incremental_declared`), a cycle
-(`dependency_cycle_rejected`). -/
+(`dependency_cycle_rejected`).
+
+Two refused closures are kept at the end as fidelity examples (a missing transitive
+dependency, a cycle of two nodes). They are instances of those theorems, and they are not
+kept to confirm the theorems again: they evaluate `checkClosure` directly, without going
+through the relations `Edge`, `Reach` and `Path` in which the theorems are stated. If one
+of those relations were defined too small, the theorems would say less than their words
+and would still be proved; these two evaluations would not change. -/
 
 def salesNode : Node :=
   { name := "mart.sales", kind := .table, aliases := [], declaredDeps := ["stg.orders"],
@@ -595,5 +602,27 @@ def incSales : Node :=
 
 example : checkClosure { exGraph with nodes := [incSales, ordersNode] } "mart.sales"
     ["stg.orders", "mart.sales"] = true := by decide
+
+/-- Fidelity example (see the head of this section): a closure that lacks a transitive
+dependency of the target is refused. Evaluated directly. -/
+example : checkClosure exGraph "mart.sales" ["mart.sales"] = false := by decide
+
+/-- Two incremental models that read each other. Only a reference to the node's own table
+is a reference to a state before the run; this is a dependency cycle. -/
+def cycleA : Node :=
+  { name := "a", kind := .incremental, aliases := [], declaredDeps := ["b"], sqlRefs := ["b"],
+    sqlDigest := "ha", incrementalRefs := some ["b", "a"] }
+
+def cycleB : Node :=
+  { name := "b", kind := .incremental, aliases := [], declaredDeps := ["a"], sqlRefs := ["a"],
+    sqlDigest := "hb", incrementalRefs := some ["a", "b"] }
+
+/-- Fidelity example: a cycle of two nodes is refused, in whatever order the closure is
+presented. Evaluated directly. -/
+example : checkClosure { nodes := [cycleA, cycleB], sources := [] } "a" ["b", "a"] = false := by
+  decide
+
+example : checkClosure { nodes := [cycleA, cycleB], sources := [] } "a" ["a", "b"] = false := by
+  decide
 
 end Flowtract.Dependency

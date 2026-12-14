@@ -24,7 +24,8 @@ Contents, in the order a proof usually needs them:
    project", `srcSem_filter_map`;
 2. one row: `Query.rowSem_some`, `Query.rowSem_none`, `Query.rowSem_eq`;
 3. expressions: `Expr.sem_col` (with `colResult`), `Expr.sem_lit`, `Expr.sem_call1`,
-   `Expr.sem_call2`, `Expr.semAll_nil`, `Expr.semAll_cons`, `Expr.semAll_cols`;
+   `Expr.sem_call2`, `Expr.semAll_nil`, `Expr.semAll_cons`, `Expr.semAll_cols`,
+   `Expr.semAll_cols_ok`, and for the first `n` columns in order `Expr.semAll_cols_range`;
 4. the eager calling convention for one and two arguments (`eagerLift_one`,
    `eagerLift_two`, `Registry.apply_fn1`, `Registry.apply_fn2`) and the values of strict
    functions (`strict1_some`, `strict2_some`, …);
@@ -32,7 +33,9 @@ Contents, in the order a proof usually needs them:
    `core_not`, `core_less_int`, `core_less_bool`, `core_equal_int`, `core_equal_bool`,
    `core_add`, `core_is_null`, `core_abs`, `core_safe_abs`, `core_and`, `core_or`, each with
    a form for arguments that are values (`…_ok`) and, where it reads better, for concrete
-   kinds of values;
+   kinds of values; and, in the other direction, what the argument was when the value of
+   the call is known (`strict1_notD_true`, `strict1_notD_false`, `strict2_lessD_int_true`,
+   `strict2_lessD_true_int`, `strict2_equalD_int_true`);
 6. AND and OR (`Conn.Out`): what the operands are when the result is TRUE
    (`Conn.and_true`, `Conn.or_true`), the result for two BOOL values (`Conn.out_values`),
    and the complete list of results next to a failing operand (`Conn.out_ok_error`,
@@ -439,6 +442,63 @@ theorem Expr.semAll_cols_ok (env : Env) (r : Row) :
         exact ⟨colResult_ok.1 h.symm, h'⟩
       · rintro ⟨h, h'⟩
         exact ⟨(colResult_ok.2 h).symm, h'⟩
+
+/-- A SELECT list that is the first `n` columns in order (`SELECT c0, c1, …`) has values
+exactly when the row has at least `n` positions, and the output row is then the first `n`
+values of the row.
+
+**先頭から `n` 個の列をその順に参照する式の並び（位置 `0, 1, …, n-1`）がすべて値を持ち、その並びが
+`out` であるのは、行が `n` 個以上の位置を持ち、`out` が行の先頭 `n` 個であるとき、そのときに限る。**
+
+変数:
+- `env`: 実行環境
+- `r`: 行
+- `n`: 参照する列の個数
+- `out`: 値の並び（出力の行）
+
+例: `Expr.SemAll env r [.col 0, .col 1, .col 2] (okAll o)` から、`(Expr.semAll_cols_range env r 3 o).1`
+で `3 ≤ r.length ∧ o = r.take 3` を得る。 -/
+theorem Expr.semAll_cols_range (env : Env) (r : Row) (n : Nat) (out : Row) :
+    Expr.SemAll env r ((List.range n).map Expr.col) (okAll out) ↔
+      n ≤ r.length ∧ out = r.take n := by
+  rw [Expr.semAll_cols_ok]
+  constructor
+  · intro h
+    have hi : ∀ i, i < n → (out[i]?).map some = some (r[i]?) := by
+      intro i hin
+      have := congrArg (·[i]?) h
+      simpa [List.getElem?_map, List.getElem?_range hin] using this.symm
+    have hn : n ≤ r.length := by
+      cases n with
+      | zero => exact Nat.zero_le _
+      | succ k =>
+        have := hi k (Nat.lt_succ_self k)
+        cases ho : out[k]? with
+        | none => rw [ho] at this; simp at this
+        | some v =>
+          rw [ho] at this
+          have hr : r[k]? = some v := by simpa using this.symm
+          have := (List.getElem?_eq_some_iff.1 hr).1
+          omega
+    refine ⟨hn, ?_⟩
+    have hlen : out.length = n := by simpa using (congrArg List.length h).symm
+    apply List.ext_getElem?
+    intro i
+    by_cases hin : i < n
+    · have := hi i hin
+      rw [List.getElem?_take_of_lt hin]
+      cases ho : out[i]? with
+      | none => rw [ho] at this; simp at this
+      | some v => rw [ho] at this; simpa using this
+    · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by simp; omega)]
+  · rintro ⟨hn, rfl⟩
+    apply List.ext_getElem?
+    intro i
+    by_cases hin : i < n
+    · simp [List.getElem?_map, List.getElem?_range hin, List.getElem?_take_of_lt hin]
+      have : i < r.length := by omega
+      simp [List.getElem?_eq_getElem this]
+    · rw [List.getElem?_eq_none (by simp; omega), List.getElem?_eq_none (by simp; omega)]
 
 /-! ## The eager calling convention and strict functions -/
 
@@ -855,6 +915,102 @@ theorem core_safe_abs_val (c : Ctx) (x : Int) (res : Res) :
     · cases hv; rw [h, hval]
     · cases he
   · exact fun h => Or.inl ⟨_, rfl, h.trans hval.symm⟩
+
+/-! ### From the value of a call back to its argument
+
+The lemmas above give the result of a call from its arguments. A proof that starts from
+"the filter is TRUE on this row" needs the other direction: what the argument was. -/
+
+/-- `NOT v` is TRUE only for `v` = FALSE.
+
+**`NOT` の値が TRUE であるなら、引数の値は FALSE である（NULL でも、BOOL 以外でもない）。**
+
+変数:
+- `v`: 引数の値 -/
+theorem strict1_notD_true {v : Value} (h : strict1 notD [v] = .ok (Value.bool true)) :
+    v = Value.bool false := by
+  cases v with
+  | none => simp [strict1_null, Value.bool] at h
+  | some d =>
+    cases d with
+    | bool b => cases b <;> simp_all [strict1_some, notD, Value.bool]
+    | int i => simp [strict1_some, notD] at h
+
+/-- `NOT v` is FALSE only for `v` = TRUE.
+
+**`NOT` の値が FALSE であるなら、引数の値は TRUE である。**
+
+変数:
+- `v`: 引数の値 -/
+theorem strict1_notD_false {v : Value} (h : strict1 notD [v] = .ok (Value.bool false)) :
+    v = Value.bool true := by
+  cases v with
+  | none => simp [strict1_null, Value.bool] at h
+  | some d =>
+    cases d with
+    | bool b => cases b <;> simp_all [strict1_some, notD, Value.bool]
+    | int i => simp [strict1_some, notD] at h
+
+/-- `x < y` with an INT64 value `x` on the left is TRUE only for an INT64 value `y` greater
+than `x`.
+
+**左の引数が整数 `x` である `<` の値が TRUE であるなら、右の引数は NULL でない整数で、`x` より大きい。**
+
+変数:
+- `x`: 左の引数（整数）
+- `y`: 右の引数の値
+
+例: フィルタ `0 < amount` が TRUE である行では、`amount` の値は正の整数である。 -/
+theorem strict2_lessD_int_true {x : Int} {y : Value}
+    (h : strict2 lessD [Value.int x, y] = .ok (Value.bool true)) :
+    ∃ a : Int, y = Value.int a ∧ x < a := by
+  cases y with
+  | none => simp [Value.int, strict2_null_right, Value.bool] at h
+  | some d =>
+    cases d with
+    | bool b => simp [Value.int, strict2_some, lessD] at h
+    | int i =>
+      refine ⟨i, rfl, ?_⟩
+      simpa [Value.int, strict2_some, lessD, Value.bool] using h
+
+/-- `x < y` with an INT64 value `y` on the right is TRUE only for an INT64 value `x` less
+than `y`.
+
+**右の引数が整数 `y` である `<` の値が TRUE であるなら、左の引数は NULL でない整数で、`y` より小さい。**
+
+変数:
+- `x`: 左の引数の値
+- `y`: 右の引数（整数） -/
+theorem strict2_lessD_true_int {x : Value} {y : Int}
+    (h : strict2 lessD [x, Value.int y] = .ok (Value.bool true)) :
+    ∃ a : Int, x = Value.int a ∧ a < y := by
+  cases x with
+  | none => simp [Value.int, strict2_null_left, Value.bool] at h
+  | some d =>
+    cases d with
+    | bool b => simp [Value.int, strict2_some, lessD] at h
+    | int i =>
+      refine ⟨i, rfl, ?_⟩
+      simpa [Value.int, strict2_some, lessD, Value.bool] using h
+
+/-- `x = y` with an INT64 value `x` on the left is TRUE only for `y` = `x`.
+
+**左の引数が整数 `x` である `=` の値が TRUE であるなら、右の引数は同じ整数 `x` である（NULL ではない）。**
+
+変数:
+- `x`: 左の引数（整数）
+- `y`: 右の引数の値 -/
+theorem strict2_equalD_int_true {x : Int} {y : Value}
+    (h : strict2 equalD [Value.int x, y] = .ok (Value.bool true)) :
+    y = Value.int x := by
+  cases y with
+  | none => simp [Value.int, strict2_null_right, Value.bool] at h
+  | some d =>
+    cases d with
+    | bool b => simp [Value.int, strict2_some, equalD] at h
+    | int i =>
+      have : x = i := by simpa [Value.int, strict2_some, equalD, Value.bool] using h
+      rw [this]; rfl
 
 /-! ## AND and OR -/
 

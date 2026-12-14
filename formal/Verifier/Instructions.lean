@@ -39,6 +39,17 @@ def commandLine (operation : String) (extra : List (String × String)) (info : I
   "flowtract " ++ operation ++
     String.join ((extra ++ info.pipelineOptions).map fun o => " --" ++ o.1 ++ " " ++ quoteArg o.2)
 
+/-- The options whose value is a path of the machine of the run. -/
+def pathOptions : List String := ["project", "compiled", "compiled-incremental", "compiled-full-refresh"]
+
+/-- The command with every path replaced by a placeholder that says what it is. -/
+def commandForm (operation : String) (extra : List (String × String)) (info : Info) : String :=
+  commandLine operation extra { info with
+    pipelineOptions := info.pipelineOptions.map fun o =>
+      if pathOptions.contains o.1 then
+        (o.1, if o.1 == "project" then "<the Lean project directory>" else "<the compile result given as --" ++ o.1 ++ ">")
+      else o }
+
 def fenced (lang text : String) : List String :=
   ["```" ++ lang] ++ (text.trimAsciiEnd.copy.splitOn "\n") ++ ["```"]
 
@@ -131,32 +142,67 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
   let lemmas := section_ "Lemmas that usually help"
     (["All of these are proved in the formal package (`Flowtract.Sql.Lemmas`, `Flowtract.Verify`, `Flowtract.Sql.Registry`); you may use them, or any other declaration of the formal package and of the Lean distribution, or open the definitions yourself. Each is given by its documentation comment and its statement as Lean prints it under `open Flowtract Flowtract.Sql Flowtract.Verify` (not as written in the source, and without its proof).",
       ""] ++ shownItems "lemma")
+  let singleQuery :=
+    match i.model.nodes with
+    | [(n, .table P)] => if n == i.model.target && P.incremental.isNone then some P.create else none
+    | _ => none
+  let evidenceName := info.evidenceConst.toName
+  let evidenceNs := evidenceName.getPrefix
+  let proofsNs := firstProofModule
   let hints := section_ "One way to start (not a rule)"
-    (["When the model has exactly one node, a table created from one query, `postGoal_single` turns the goal into a statement about `srcSem` of that query. The queries of the supported range are order-free (`q.OrderFree` is proved by `⟨rfl, rfl⟩`), and `srcSem_filter_map` then reduces the goal to what the query makes of one row:", ""] ++
+    (["When the model has exactly one node, a table created from one query, `postGoal_single` turns the goal into a statement about `srcSem` of that query. The queries of the supported range are order-free (`q.OrderFree` is proved by `⟨rfl, rfl⟩`), and `srcSem_filter_map` then reduces the goal to what the query makes of one row.",
+      "",
+      "`postGoal_single m q hn s as` needs the query `q` of the model as a term of its own and the proof `hn` that the model is exactly one table made by `q`. The generated module defines the model as a whole (`" ++ ns ++ ".model`) and no constant for the query, so **restate the query in your proofs module**: copy the `Flowtract.Sql.Query` literal from `" ++ ns ++ ".model` (the term after `Flowtract.Pipeline.NodeProgram.table`). `hn` is then `rfl` — Lean compares your `q` with the model, so a `q` that is not the query of the model is not accepted there, and nothing has to be trusted about the copy." ++
+        (match singleQuery with
+          | some _ => " For this run the copy is written out below."
+          | none => " (The model of this run is not of that shape: `postGoal_single` does not apply, and the skeleton below is only an illustration of the lemmas.)"),
+      "",
+      "Where things go: the skeleton puts your theorems into the namespace `" ++ proofsNs ++ "` (any namespace of your own will do; the evidence names them by their full names). The evidence constant must have exactly the name `" ++ info.evidenceConst ++ "`" ++
+        (if evidenceNs.isAnonymous then ": define it outside every `namespace`."
+         else ": define it as `def evidence` inside `namespace " ++ evidenceNs.toString ++ "`, or as `def " ++ info.evidenceConst ++ "` outside every `namespace` — not inside the namespace of your theorems, where its name would become `" ++ proofsNs ++ "." ++ info.evidenceConst ++ "`."),
+      ""] ++
      fenced "lean"
-       ("open Flowtract Flowtract.Sql Flowtract.Verify\n\n" ++
-        "-- `q` is the query of the model, `keep : Row → Bool` and `out : Row → Row` are your own\n" ++
-        "-- description of what it does (which rows it keeps, what it makes of a kept row).\n" ++
+       ("import " ++ ns ++ "\n\n" ++
+        "namespace " ++ proofsNs ++ "\n\n" ++
+        "open Flowtract Flowtract.Sql Flowtract.Verify\n\n" ++
+        (match singleQuery with
+          | some q =>
+            "/-- The query of the model, restated (the same term as in `" ++ ns ++ ".model`). -/\n" ++
+            "def q : Query :=\n  " ++ queryLean q ++ "\n\n"
+          | none =>
+            "-- def q : Query := …   -- the query, copied from `" ++ ns ++ ".model`\n\n") ++
+        "-- `keep : Row → Bool` and `out : Row → Row` are your own description of what `q` does\n" ++
+        "-- (which rows it keeps, what it makes of a kept row); define them, or use definitions\n" ++
+        "-- of the project's statements if they have them.\n" ++
         "theorem rowSem_eq (ctx : Ctx) (r : Row) (x : Option Row) (h : q.RowSem (coreEnv ctx) r x) :\n" ++
         "    x = if keep r then some (out r) else none := by\n" ++
         "  refine Query.rowSem_eq (keep := keep) (out := out) ?_ ?_ ?_ h\n" ++
         "  · intro v hf hv   -- the filter is TRUE on r: show `keep r`\n" ++
         "    -- simp only [Expr.sem_call2, Expr.sem_call1, Expr.sem_col, Expr.sem_lit, coreEnv, core_and] at hf\n" ++
-        "    -- then Conn.and_true / Conn.or_true, core_not, core_less_int, colResult_ok, …\n" ++
+        "    -- then Conn.and_true / Conn.or_true, core_not, core_less_int, colResult_ok, and back from\n" ++
+        "    -- a value to the argument: strict1_notD_true, strict2_lessD_int_true, strict2_equalD_int_true\n" ++
         "    sorry\n" ++
         "  · intro hk v hf   -- `keep r`: every value the filter may have is TRUE\n" ++
         "    sorry\n" ++
         "  · intro hk o hsel -- `keep r`: the select list gives `out r`\n" ++
         "    -- have := (Expr.semAll_cols_ok _ _ [0, 1, 2] o).1 hsel\n" ++
+        "    -- or, for the first n columns in order: (Expr.semAll_cols_range _ _ 3 o).1 hsel : 3 ≤ r.length ∧ o = r.take 3\n" ++
         "    sorry\n\n" ++
         "theorem myProof : " ++ ns ++ ".«…».post := by\n" ++
-        "  refine (postGoal_single _ _ rfl _ _).2 ?_\n" ++
+        "  refine (postGoal_single _ q rfl _ _).2 ?_   -- `rfl`: the model is one table made by `q`\n" ++
         "  intro ctx db t hadm hsem\n" ++
         "  obtain ⟨rows, hdb, hperm⟩ :=\n" ++
         "    srcSem_filter_map (q := q) ⟨rfl, rfl⟩ (fun _ _ r _ x hx => rowSem_eq ctx r x hx) hsem\n" ++
         "  -- hperm : ((rows.filter keep).map out).Perm t ; now show the statement for t\n" ++
         "  sorry\n\n" ++
-        "theorem mySat : " ++ ns ++ ".«…».post.sat := satGoal_nil _   -- when no assumption is stated") ++
+        "theorem mySat : " ++ ns ++ ".«…».post.sat := satGoal_nil _   -- when no assumption is stated\n\n" ++
+        "end " ++ proofsNs ++ "\n\n" ++
+        (if evidenceNs.isAnonymous then
+          "def " ++ info.evidenceConst ++ " : List Flowtract.Spec.Evidence := [ … ]   -- see \"The evidence list\""
+         else
+          "namespace " ++ evidenceNs.toString ++ "\n\n" ++
+          "def evidence : List Flowtract.Spec.Evidence := [ … ]   -- see \"The evidence list\"; names `" ++ proofsNs ++ ".myProof`, `" ++ proofsNs ++ ".mySat`\n\n" ++
+          "end " ++ evidenceNs.toString)) ++
      ["",
       "The `sorry`s mark what is left to you; a proof that still contains one is not accepted. Without the lemmas: `srcSem` is `if q.OrderFree then … else …` (`simp only [srcSem, (⟨rfl, rfl⟩ : q.OrderFree), ↓reduceIte]` opens it), and `simp only [Expr.Sem, Expr.SemAll]` opens expressions.",
       "With stated assumptions the satisfiability goal needs a concrete input database for which they hold (and which conforms to the declared schemas)."])
@@ -171,7 +217,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
        ["", "Directives of the work package (machine-readable names): " ++
          ", ".intercalate (p.directives.map fun d => "`" ++ tag d ++ "`") ++ "."]))
   let evidence := section_ "The evidence list"
-    (["`" ++ info.evidenceConst ++ "` is a list literal of `Flowtract.Spec.Evidence`, one item per proposition you proved. It is read as written (names and text literals only, no computation). Write theorem names with a single backtick.", ""] ++
+    (["`" ++ info.evidenceConst ++ "` is a list literal of `Flowtract.Spec.Evidence`, one item per proposition you proved. It is read as written (names and text literals only, no computation). Write theorem names with a single backtick, by their full names (namespace included). The definition below is written for the top level of the module, outside every `namespace`" ++
+        (if evidenceNs.isAnonymous then "." else "; inside `namespace " ++ evidenceNs.toString ++ "` write `def evidence` instead.") ++
+        " It has to be in a module of proofs of this project (" ++ ", ".intercalate (info.proofModules.map fun m => "`" ++ m ++ "`") ++ ").", ""] ++
      fenced "lean"
        ("def " ++ info.evidenceConst ++ " : List Flowtract.Spec.Evidence :=\n  [ " ++
         ",\n    ".intercalate (props.map fun t =>
@@ -185,12 +233,15 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
           "witness := `<your satisfiability theorem> }") ++ " ]") ++
      ["", "Fields: `proposition` (identifier), `kind` (`.post` by default, or `.success`), `proof` (theorem of the goal for the assumptions in `used`), `used` (the assumptions the proof uses, in the order of the goal; empty by default), `witness` (theorem of the satisfiability goal of the stated assumptions), `usedWitness` (optional: theorem of `satGoal model used` when `used` differs from the stated assumptions)."])
   let check := section_ "How to check your work"
-    (["The options below are printed as they were typed when this package was made. A relative path in them is relative to the directory in which `flowtract instruct` was run; Flowtract does not record that directory, so run the commands from there or adjust the paths. Both commands remove the build directory of the Lean project (`.lake/build`), build the project again from its sources (`lake build` of the modules named in `flowtract.toml`) and translate the compiled SQL again.", ""] ++
+    (["Two commands of the product check your work. Both remove the build directory of the Lean project (`.lake/build`), build the project again from its sources (`lake build` of the modules named in `flowtract.toml`) and translate the compiled SQL again. Their form, with the paths as placeholders:", ""] ++
+     fenced "" (commandForm "check" [("artifact", "proof")] info ++ "\n" ++ commandForm "verify" [] info) ++
+     ["",
+      "The same two commands **with the paths exactly as they were typed in the run that made this package**. These paths are those of that run: of its machine and, for a relative path, of the directory in which `flowtract instruct` was run (Flowtract does not record that directory). They are not paths of your machine unless you made the package yourself in the same place; otherwise use the form above with your own paths.", ""] ++
      fenced "" (commandLine "check" [("artifact", "proof")] info ++ "\n" ++ commandLine "verify" [] info) ++
      ["",
       "* `check --artifact proof` lists the problems of the evidence; exit code 0 means no problem was found. It is not a verification.",
       "* `verify` decides. Its first line is `VERIFICATION ESTABLISHED …` or `VERIFICATION NOT ESTABLISHED …`.",
-      "* Exit codes: 0 established (every proposition proved, with accepted satisfiability theorems); 1 a proposition is not proved (no evidence, a theorem whose type is not the goal of this run, a theorem the kernel rejects, a forbidden axiom, a missing satisfiability theorem); 2 wrong command line; 3 unusable input (the project does not build, an evidence item names an assumption that is not stated, files missing); 4 outside the supported range; 5 failure of the tool or a resource limit.",
+      "* Exit codes: 0 established (every proposition proved, with accepted satisfiability theorems); 1 a proposition is not proved (no evidence, a theorem whose type is not the goal of this run, a theorem the kernel rejects, a forbidden axiom, a missing satisfiability theorem); 2 wrong command line; 3 unusable input (the project does not build, an evidence item names an assumption that is not stated, files missing, a module of the project that was not compiled by the run from the sources of the project — the requirement systems, statements, assumptions and evidence have to be in modules of the project itself, built into its `.lake/build`); 4 outside the supported range; 5 failure of the tool or a resource limit.",
       "* \"Proved\" means: proved for the formal model of the given compiled artifacts under the listed assumptions and outside premises. Nothing is confirmed on real data."])
   let notJudged := section_ "What Flowtract does not judge"
     (["Whether the requirement is the right requirement, whether its Lean statement says what the words say, and whether the assumptions hold in the real environment are judged by people. A successful verification says nothing about them."] ++

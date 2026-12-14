@@ -10,39 +10,48 @@
 //!    not bounded; the time it takes counts towards the time limit;
 //! 2. reads `flowtract.toml` of the directory `--project` names. **A project without a usable `[verify]`
 //!    table ends the run here, decided by this code: unusable input (3)**;
-//! 3. with `--out` and file names known from the plan: asks whether the files may be written (step 8) before
+//! 3. with `--out` and file names known from the plan: asks whether the files may be written (step 9) before
 //!    anything is run, so that a refused output does not come after a long run;
-//! 4. runs `lake env` in the project directory and takes the variables it prints (the search path of the
+//! 4. looks at the build directory of the project, `.lake/build` in the project directory, without changing
+//!    anything: **decided by this code** — `.lake` or `.lake/build` exists and is not a real directory at
+//!    that place (a symbolic link, a junction, a file, or a path that resolves to another place than
+//!    `<project>/.lake/build`): unusable input (3), and nothing is removed, built or verified. This code
+//!    deletes nothing that is not really inside the project;
+//! 5. runs `lake env` in the project directory and takes the variables it prints (the search path of the
 //!    compiled modules, the toolchain) as the environment of the verifier and of the model generator (which
 //!    so finds the compiled modules of the formal package the project depends on). **Decided by this code**:
 //!    `lake` cannot be started, or `lake env` fails — failure (5; a required toolchain that is not installed
 //!    is a problem of the execution environment);
-//! 5. **removes the build directory of the project (`.lake/build` in the project directory) and builds the
-//!    Lean project again from its sources**: `lake build +<module> ...` in the project directory, for the
-//!    modules of `[verify] specification`, for `[verify] proofs` when the plan says so, and for the modules
-//!    of the formal package the plan names. No compiled file of the project's own modules that was there
-//!    before the run is used: a compiled file is not bound to its source by anything `lake` checks (it does
-//!    not look into an output file that its trace calls up to date), so a file left or put there would be
-//!    read as the requirement system or as a proof of the sources of the run. **Decided by this code**: an
-//!    entry of the search path that lies inside the project directory and neither inside `.lake/build` nor
-//!    inside `.lake/packages` (a project that builds into another directory, or a dependency kept in the
-//!    project outside `.lake/packages`) — unusable input (3): this code would not know which compiled files
-//!    to remove, and removes nothing outside `.lake/build`; the build directory cannot be removed (a file
-//!    in it is in use) — failure (5); the build ends with a status other than 0 — unusable input (3), with
-//!    what the build printed. `lake` is started with `LAKE_ARTIFACT_CACHE=false`. Not built again and taken
-//!    as found: the compiled modules of the packages the project depends on (`.lake/packages`, a package
-//!    named by a path outside the project such as the formal package) and of the Lean distribution — see
-//!    the trust statements of the report. Not excluded: a change of the compiled files between this build
-//!    and their loading by the verifier, a lakefile that restores compiled files from elsewhere;
-//! 6. for a pipeline: prepares the hand-over of `translate` exactly as `translate` does (the same code,
+//! 6. **removes the build directory of the project (`.lake/build` in the project directory, and nothing
+//!    else) and builds the Lean project again from its sources**: `lake build +<module> ...` in the project
+//!    directory, for the modules of `[verify] specification`, for `[verify] proofs` when the plan says so,
+//!    and for the modules of the formal package the plan names. The removal comes after every refusal that
+//!    does not need the build (the command line, `flowtract.toml`, the write check of `--out`, step 4,
+//!    `lake env`). No compiled file of the project's own modules that was there before the run is used: a
+//!    compiled file is not bound to its source by anything `lake` checks (it does not look into an output
+//!    file that its trace calls up to date), so a file left or put there would be read as the requirement
+//!    system or as a proof of the sources of the run. **That every module of the project is then read from
+//!    that directory is not decided here but by the verifier** (`Verifier.Kernel.builtModules`: it is given
+//!    the resolved build directory and refuses, with 3, a loaded module whose compiled file is anywhere
+//!    else, unless it is a module of the formal package or of the Lean distribution) — so a lakefile that
+//!    names another build directory and a requirement or proof module in a required package are refused
+//!    whatever this code reads from `lake env`. **Decided by this code**: the build directory cannot be
+//!    removed (a file in it is in use) — failure (5); the build ends with a status other than 0 — unusable
+//!    input (3), with what the build printed. `lake` is started with `LAKE_ARTIFACT_CACHE=false`. Not built
+//!    again and taken as found: the compiled modules of the formal package and of the Lean distribution —
+//!    see the trust statements of the report. Not excluded: a change of the compiled files between this
+//!    build and their loading by the verifier; a build that itself puts files into the build directory
+//!    (the lakefile and the sources of the project run code while they are built);
+//! 7. for a pipeline: prepares the hand-over of `translate` exactly as `translate` does (the same code,
 //!    `translate::pipeline_head`, with the pipeline options the plan states and the modules of
 //!    `[verify] specification` as what the model generator loads for the declared schemas);
-//! 7. repeats: starts the verifier `flowtract-verify` with one document (`flowtract-verify-input/1`: operation,
+//! 8. repeats: starts the verifier `flowtract-verify` with one document (`flowtract-verify-input/1`: operation,
 //!    options as typed, name and version of this program, the `[verify]` table, the source directory, the
+//!    resolved build directory of step 6, the
 //!    translate document with the answers of the analyzer so far) and reads one step. `need`: the requests are
 //!    run in the analyzer module (the same code as `translate`, `translate::Answers`). `final`: the exit code
 //!    (0 to 5), the texts to print and the files to write;
-//! 8. writes the files into the directory `--out` names: for every file the verifier is asked
+//! 9. writes the files into the directory `--out` names: for every file the verifier is asked
 //!    (`flowtract-verify --write-effects`, `Flowtract.Effects.writeEffect`) with whether `--overwrite yes` was
 //!    typed and the beginning of the file that is there, if any; one answer `none` (a file that exists, is not
 //!    a generated file and may not be replaced) and nothing is written at all: unusable input (3). The path
@@ -52,8 +61,8 @@
 //!    its place and then moved to its name, under the lock of the deadline (`bounded::write_once`). The
 //!    moves are one after the other: if a move fails, the files moved before it stay (the message says how
 //!    many);
-//! 9. prints the texts as they are and ends with the exit code the verifier decided;
-//! 10. an end this code decides itself (the bold places above, a protocol failure, a program that cannot be
+//! 10. prints the texts as they are and ends with the exit code the verifier decided;
+//! 11. an end this code decides itself (the bold places above, a protocol failure, a program that cannot be
 //!    started) is worded by the verifier too (`flowtract-verify --shell-end <operation>`, given the kind —
 //!    `usage`, `input`, `failed` — and the message): the first line and, with `--format json`, the one
 //!    document on the standard output with `schema`, `message`, `exit` and `reason`, as for the ends the
@@ -193,7 +202,7 @@ fn ask(tools: &VerifyTools, args: &[&str], environment: &[(String, String)], doc
 }
 
 /// The names of the documents of the three operations, for the one case in which this code prints an end
-/// without the verifier (step 10 of the head comment).
+/// without the verifier (step 11 of the head comment).
 fn schema_of(operation: &str) -> &'static str {
     match operation {
         "verify" => "flowtract-verify-output/1",
@@ -202,7 +211,7 @@ fn schema_of(operation: &str) -> &'static str {
     }
 }
 
-/// An end this code decided, worded by the verifier (step 10); `options` as typed, as far as they are pairs.
+/// An end this code decided, worded by the verifier (step 11); `options` as typed, as far as they are pairs.
 fn shell_end(operation: &str, options: &[(String, String)], tools: &VerifyTools, o: Outcome) -> Outcome {
     let (kind, code, message) = match &o {
         Outcome::Usage(m) => ("usage", "usage", m.clone()),
@@ -508,6 +517,23 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
         permitted(out, &plan.files, overwrite, &inputs, tools, run)?;
     }
 
+    // --- the build directory is really inside the project (nothing is changed here)
+    let (lake_dir, own_build) = (dir.join(".lake"), dir.join(".lake").join("build"));
+    for (place, name) in [(&lake_dir, ".lake"), (&own_build, ".lake/build")] {
+        let real = match fs::symlink_metadata(place) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(_) => false,
+            Ok(m) => m.is_dir() && !m.file_type().is_symlink() && place.canonicalize().ok().as_ref() == Some(place),
+        };
+        if !real {
+            return Err(Outcome::Input(format!(
+                "{} in the Lean project {} is not a directory of its own inside the project (it is a link, a junction or a file, or it resolves to another place): flowtract removes the build directory .lake/build of the project in every run and removes nothing that is not really inside the project; nothing was removed, built or verified",
+                name,
+                shown(&typed)
+            )));
+        }
+    }
+
     // --- the environment of the project
     let (status, printed, stderr) = lake(&dir, &["env".to_string()], run)?;
     if status != Some(0) {
@@ -517,28 +543,19 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
     let variable = |name: &str| environment.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
     let search: Vec<PathBuf> = std::env::split_paths(&variable("LEAN_PATH")).filter(|p| !p.as_os_str().is_empty()).collect();
 
-    // --- no compiled file of the project from before the run
-    let (own_build, packages) = (dir.join(".lake").join("build"), dir.join(".lake").join("packages"));
-    for entry in &search {
-        let at = located(entry).unwrap_or_else(|| entry.clone());
-        if at.starts_with(&dir) && !at.starts_with(&own_build) && !at.starts_with(&packages) {
-            return Err(Outcome::Input(format!(
-                "the Lean project {} keeps compiled modules in {}, which is inside the project and neither inside .lake/build nor inside .lake/packages: flowtract builds the project's own modules again from their sources in every run by removing .lake/build, and cannot do so for this directory; nothing was removed, built or verified",
-                shown(&typed),
-                as_typed(&shown(&at), &[(&dir, &typed)])
-            )));
-        }
-    }
+    // --- no compiled file of the project from before the run: `.lake/build` is removed (looked at again
+    // just before: it must still be a directory of its own), and the verifier refuses a module of the
+    // project that it does not read from there
     match fs::symlink_metadata(&own_build) {
         Err(_) => {}
-        Ok(m) => {
-            let removed = if m.is_dir() { fs::remove_dir_all(&own_build) } else { fs::remove_file(&own_build) };
-            removed.map_err(|e| failed(format!(
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() && own_build.canonicalize().ok().as_ref() == Some(&own_build) => {
+            fs::remove_dir_all(&own_build).map_err(|e| failed(format!(
                 "the build directory .lake/build of the Lean project {} could not be removed ({}): the project's own modules are built again from their sources in every run, and a compiled file that stays would be read without that; is another program (an editor with a Lean server, another run) using the files? Nothing was verified",
                 shown(&typed),
                 e
             )))?;
         }
+        Ok(_) => return Err(Outcome::Input(format!(".lake/build in the Lean project {} is not a directory of its own inside the project: nothing was removed, built or verified", shown(&typed)))),
     }
 
     // --- the build
@@ -594,6 +611,7 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
                 ("proofs", list(&config.proofs)),
                 ("goals", Value::s(&config.goals)),
                 ("src", Value::s(&shown(&src))),
+                ("build", Value::s(&shown(&own_build))),
             ]),
         ),
     ])
