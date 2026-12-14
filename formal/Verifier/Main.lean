@@ -86,9 +86,26 @@ judgement:
   environment, the values of the specification constants are in files of the record, and
   this program elaborates nothing (no instance, notation or macro is used). The generated
   goals module is not read at all: the goal term is built here (`Verifier.Kernel.goalExpr`)
-  from the translation of the run and the named constants. Not excluded: a program that
-  changes a compiled file and puts the recorded bytes back between two comparisons of the
-  shell; code that runs in the first phase (the lakefile, the specification modules);
+  from the translation of the run and the named constants;
+* **what is judged is bound to the first phase by content, in this program.** The mode
+  `--specification-files` also answers `identity`: the digest (`Verifier.Facts.identity`)
+  of the closure of the roots of the semantics digest, of the constant of the requirement
+  systems and of every statement and assumption the systems name (`identityRoots`), computed
+  from the modules that mode has loaded — before any module of the proofs is compiled. The
+  step that judges loads the modules into memory of its own (`Verifier.Kernel.loadOwn`:
+  not mapped from the files, which is checked), computes the same digest from what it
+  loaded and ends the run unless it equals the one handed back (unusable input, 3, cause
+  `specificationChanged`; an identification that cannot be computed: failure, 5). The
+  systems, the shapes, the goal terms, the re-check by the kernel and the axioms are read
+  from that one loading. A constant of the model term or of the goal definitions that the
+  identification does not cover ends the run as a failure (5; `Facts.uncovered`), so the
+  goal terms of a run refer only to declarations inside the identification (the
+  statements and assumptions of the system are its roots) and to the Lean distribution.
+  The comparison of bytes by the shell is kept as an early look and is not what this
+  rests on. Not excluded: a program already running when the run begins that changes
+  compiled files during the first phase; code that runs in the first phase (the lakefile,
+  the specification modules); changes of the executables, of the Lean distribution or of
+  the memory of a running program;
 * the word `cause` of a JSON end without a result, for the rules of this program about
   where modules come from: `noBuildDirectory`, `moduleNotBuilt` (`Kernel.builtModules`),
   `moduleNotOfThisRun`, `constantNotOfThisRun`, `specificationImportsProofs`,
@@ -124,8 +141,8 @@ package the semantics digest needs, the files `--out` will receive when they are
 
 reads one document `flowtract-verify-input/1` — operation, options, tool name and
 version, the configuration of the project (`[verify]` of `flowtract.toml`), the source
-directory, the build directory, the list `specificationFiles` as the mode below answered
-it, and for a pipeline the translate document — and answers one step
+directory, the build directory, the list `specificationFiles` and the text
+`specificationIdentity` as the mode below answered them, and for a pipeline the translate document — and answers one step
 (`flowtract-verify-step/1`): `need` (requests for the analyzer) or `final` (exit code,
 standard output, standard error, files to write).
 
@@ -133,7 +150,8 @@ standard output, standard error, files to write).
 
 reads the same document without `specificationFiles` and without `translate`, after the
 first phase of the build (the specification without the proofs), and answers the step
-`files` — `{"module", "paths"}` per module read as the specification, with the compiled
+`files` — the member `identity` (the identification of what is read as the specification,
+or the empty text) and `{"module", "paths"}` per module read as the specification, with the compiled
 files that loading it reads, as resolved paths (they are handed back by the shell and are
 never printed) — or the step `final`, if the project cannot be loaded or breaks a rule
 about where its modules come from.
@@ -385,6 +403,10 @@ structure StepDoc where
   /-- The compiled files read as the specification, as the mode `--specification-files`
   answered them after the first phase of the build (module, files). -/
   specificationFiles : Option (List (String × List String))
+  /-- The identification of what is read as the specification, as the mode
+  `--specification-files` computed it after the first phase of the build (the empty text:
+  it could not be computed then). -/
+  specificationIdentity : Option String
   translate : Option Json
 
 def strList (j : Json) (k : String) : Except String (List String) := do
@@ -393,7 +415,7 @@ def strList (j : Json) (k : String) : Except String (List String) := do
     | _ => throw ("input document: key " ++ k ++ " is not an array of strings")
 
 def stepDoc (j : Json) : Except String StepDoc := do
-  Reader.onlyKeys "the document" ["schema", "operation", "options", "tool", "project", "specificationFiles", "translate"] j
+  Reader.onlyKeys "the document" ["schema", "operation", "options", "tool", "project", "specificationFiles", "specificationIdentity", "translate"] j
   let schema ← Reader.strField j "schema"
   if schema != "flowtract-verify-input/1" then throw ("input document: unknown schema " ++ schema)
   let t ← Reader.field j "tool"
@@ -414,6 +436,9 @@ def stepDoc (j : Json) : Except String StepDoc := do
              pure (some (← (← Reader.arrField j "specificationFiles").mapM fun f => do
                Reader.onlyKeys "a specification file" ["module", "paths"] f
                pure (← Reader.strField f "module", ← strList f "paths")))
+         specificationIdentity := ← match (j.getObjVal? "specificationIdentity").toOption with
+           | none => pure none
+           | some _ => do pure (some (← Reader.strField j "specificationIdentity"))
          translate := (j.getObjVal? "translate").toOption }
 
 /-! ## The run -/
@@ -548,13 +573,17 @@ structure Project where
 
 /-- **Loads the compiled project and applies the rules about where its modules come
 from** (the head of this file). `proofs`: whether the modules of the proofs are loaded too
-(the second phase of the build was run). -/
-def loadProject (p : Plan) (cfg : ProjectIn) (proofs : Bool) : IO (Except End Project) := do
+(the second phase of the build was run). `own`: whether the modules are loaded into memory
+of this process alone (`Kernel.loadOwn`; the step that judges), or as the runtime maps
+them (`Kernel.load`; the step after the first phase of the build, before any code of a
+proof file has run in this run). -/
+def loadProject (p : Plan) (cfg : ProjectIn) (proofs : Bool) (own : Bool) : IO (Except End Project) := do
   let specRoots := (cfg.specification ++ semanticsModules).eraseDups
   let modules := (specRoots ++ (if proofs then cfg.proofs else [])).eraseDups
   let loaded ← try
       let sysroot ← findSysroot
-      pure (Except.ok (← Kernel.load sysroot (modules.map String.toName)))
+      if own then Kernel.loadOwn sysroot (modules.map String.toName)
+      else pure (Except.ok (← Kernel.load sysroot (modules.map String.toName)))
     catch e => pure (Except.error (toString e))
   let l ← match loaded with
     | .ok l => pure l
@@ -583,9 +612,32 @@ def loadProject (p : Plan) (cfg : ProjectIn) (proofs : Bool) : IO (Except End Pr
   | .error e =>
     return .error (failed p.shape ("the compiled files of the specification could not be listed: " ++ ((e.splitOn "\n").headD "")))
 
+/-- **The statements and assumptions that are roots of the identification of the
+specification**: those that the requirement systems name (all systems of the constant, not
+only the one of the target), that the loaded environment has, and that are defined in a
+module read as the specification. The same rule in both steps: after the first phase every
+loaded module is one read as the specification; in the step that judges, a constant that a
+module of the proofs defines is not a root (for the system of the target it is refused by
+its own rule, `constantNotOfSpecification`). -/
+def identityRoots (project : Project) (systems : List Spec.System) : List Name :=
+  ((systems.flatMap fun s => s.statements ++ s.assumptions).eraseDups).filter fun c =>
+    match Kernel.moduleOf project.loaded.env c with
+    | some m => project.spec.contains m
+    | none => false
+
+/-- The identification of what is read as the specification, in the loaded project
+(`Facts.identity` with `identityRoots`). -/
+def identityOf (project : Project) (systemsConst : Name) (systems : List Spec.System) :
+    IO (Option Facts.Identity) := do
+  try Facts.identity project.loaded systemsConst (identityRoots project systems)
+  catch _ => pure none
+
 /-- The mode `--specification-files`: after the first phase of the build (the
-specification without the proofs), the compiled files that are read as the specification.
-The step `files`, or the end of the run. -/
+specification without the proofs), the compiled files that are read as the specification
+and the identification of what is read as the specification (`identity`; the empty text if
+the requirement systems cannot be read or the identification cannot be computed — the step
+that judges then ends the run, since it accepts only an identification equal to the one it
+computes itself). The step `files`, or the end of the run. -/
 def specificationFilesStep (j : Json) : IO (Except String Json) := do
   let doc ← match stepDoc j with
     | .ok d => pure d
@@ -593,7 +645,7 @@ def specificationFilesStep (j : Json) : IO (Except String Json) := do
   let p ← match plan doc.operation doc.options with
     | .ok p => pure p
     | .error e => return .ok (finalJ e)
-  match ← loadProject p doc.project false with
+  match ← loadProject p doc.project false false with
   | .error e => return .ok (finalJ e)
   | .ok project =>
     -- the first phase compiled nothing but what is read as the specification
@@ -615,8 +667,12 @@ def specificationFilesStep (j : Json) : IO (Except String Json) := do
     | .ok (some name) =>
       return .ok (finalJ (unusable p.shape ("the first phase of the build, in which only the modules of the specification are asked for, left a compiled module in the build directory .lake/build that the specification does not import (a file " ++ name ++ ".olean). The proofs and every other module must be built after the specification and separately; a lakefile that makes lake build more than was asked for (extra targets of the package) cannot be verified; nothing was verified") "firstPhaseBuiltMore"))
     | .ok none => pure ()
+    let systemsConst := doc.project.systems.toName
+    let identity ← match Project.readSystems project.loaded.env systemsConst with
+      | .error _ => pure ""
+      | .ok systems => do pure (((← identityOf project systemsConst systems).map (·.value)).getD "")
     return .ok (Json.mkObj
-      [ ("schema", .str stepSchema), ("kind", "files"),
+      [ ("schema", .str stepSchema), ("kind", "files"), ("identity", .str identity),
         ("files", .arr (project.specificationFiles.map fun f =>
           Json.mkObj [("module", .str f.1), ("paths", Reader.strs f.2)]).toArray) ])
 
@@ -629,7 +685,7 @@ def notOfSpecification (what : String) : String :=
 def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translation) : IO End := do
   let target := p.target
   let cfg := doc.project
-  let project ← match ← loadProject p cfg p.proofs with
+  let project ← match ← loadProject p cfg p.proofs true with
     | .ok x => pure x
     | .error e => return e
   let l := project.loaded
@@ -656,6 +712,16 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
   let systems ← match Project.readSystems l.env systemsConst with
     | .ok s => pure s
     | .error e => return unusable p.shape e
+  -- what this process has loaded as the specification is what the first phase of the build gave
+  let identified : IO (Except End Facts.Identity) := do
+    let some recorded := doc.specificationIdentity
+      | return .error (failed p.shape "the run was started without the identification of the specification")
+    match ← identityOf project systemsConst systems with
+    | none =>
+      return .error (failed p.shape "the identification of what is read as the specification could not be computed from the loaded project (a declaration that the requirement systems, a statement, an assumption or the semantics reach could not be read); nothing was verified")
+    | some i =>
+      if i.value == recorded then return .ok i
+      else return .error (unusable p.shape "the specification that this run loaded for its judgement — the requirement systems, the statements, the assumptions and every declaration of the project and of the formal package that they and the definitions of the proof goals refer to, as this program has them in memory — is not the one that the first phase of the build gave (the specification alone, identified before any module of the proofs was built). A compiled file of the specification was changed in between: by the build of the proofs (code that a proof file runs while it is built, or a program it started) or by another program. Nothing was verified" "specificationChanged")
   -- the Lean named is the one that was loaded: the check above ended the run otherwise
   let toolVersions := [doc.tool, ("lean", Kernel.compiledLean)]
   let moduleOf (c : String) : String := ((Kernel.moduleOf l.env c.toName).map (·.toString)).getD ""
@@ -679,6 +745,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
       problems := problems ++
         ((Verify.draftProblems r.consts (r.specDigest.getD "") s (if target.isEmpty then none else some target)).map
           fun d => s.target ++ ": " ++ d)
+    if let .error e ← identified then return e
     let o : Cli.Outcome := .checked problems.length
     return checkEnd p "requirement" target o problems []
   | _, none => return failed p.shape "an operation about a pipeline was run without a translation"
@@ -698,6 +765,13 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
     -- the statements and the assumptions of the requirement system (not what only the evidence names)
     if let some c := (Facts.namedConstants s []).find? fun c => !specConstant c then
       return unusable p.shape (notOfSpecification ("the constant " ++ c.toString ++ ", which the requirement system names,")) "constantNotOfSpecification"
+    let identity ← match ← identified with
+      | .ok i => pure i
+      | .error e => return e
+    -- every constant of the goal terms of this run is inside that identification
+    let modelExpr := toExpr (Verify.modelOf t)
+    if let some c := Facts.uncovered l identity modelExpr then
+      return failed p.shape ("the constant " ++ c.toString ++ ", which the proof goals of this run refer to, is not inside the identification of the specification; nothing was verified")
     let r ← Facts.read l systemsConst s evidence
     let allNamed := (s.statements ++ s.assumptions).all l.env.contains
     let specDigest ← match r.specDigest with
@@ -712,7 +786,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
       | .error e =>
         return failed p.shape ("the modules of the Lean distribution could not be loaded for the re-check: " ++
           ((e.splitOn "\n").headD ""))
-    let facts ← if p.proofs then Facts.facts l base r.extraction (Verify.modelOf t) s evidence else pure []
+    let facts ← if p.proofs then Facts.facts l base r.extraction modelExpr s evidence else pure []
     let i : Verify.Input :=
       { translation := t
         dialect := (p.inv.get .dialect).getD ""

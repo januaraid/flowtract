@@ -68,11 +68,15 @@
 //!    its own compiled specification, or files another program rewrites — cannot be used, as for a module
 //!    that was not compiled by the run. The verifier, given the list again, checks that what it reads as
 //!    the specification are those files and that the requirement systems, the statements and the
-//!    assumptions come from them. Not excluded: a program that changes a file and puts the recorded bytes
-//!    back between two of the three looks;
+//!    assumptions come from them. A program that changes a file and puts the recorded bytes back between
+//!    two of the three looks is not seen by this comparison: that is closed by the verifier, not here —
+//!    its answer to `--specification-files` carries an identification of the declarations it loaded
+//!    (`identity`), which this code hands back unread with every document of step 8, and the verifier that
+//!    judges compares it with the identification of what it has itself loaded into its own memory
+//!    (`Verifier.Facts.identity`, `Verifier.Kernel.loadOwn`). The comparison of bytes here is an early look;
 //! 8. repeats: starts the verifier `flowtract-verify` with one document (`flowtract-verify-input/1`: operation,
 //!    options as typed, name and version of this program, the `[verify]` table, the source directory, the
-//!    resolved build directory of step 6, the list of the files of the specification of step 7, the
+//!    resolved build directory of step 6, the list of the files of the specification and its identification of step 7, the
 //!    translate document with the answers of the analyzer so far) and reads one step. `need`: the requests are
 //!    run in the analyzer module (the same code as `translate`, `translate::Answers`). `final`: the exit code
 //!    (0 to 5), the texts to print and the files to write;
@@ -139,7 +143,7 @@ use crate::translate::{failed, located, obj, pipeline_head, plain_name, protocol
 use crate::{as_typed, shown, Outcome};
 
 /// What `verify`, `check` and `instruct` do and what they do not restrict, as stated in the usage text.
-pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake (the build directory .lake/build of the project is removed and built again in every run: lake build of the modules flowtract.toml names under [verify], first the specification, then the proofs; afterwards the directory holds only those modules, and a compiled file of the specification that changes while the proofs are built ends the run with 3; this runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated (first line), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
+pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake (the build directory .lake/build of the project is removed and built again in every run: lake build of the modules flowtract.toml names under [verify], first the specification, then the proofs; afterwards the directory holds only those modules, and a compiled specification that is not, when it is judged, the one the first phase gave ends the run with 3; this runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated (first line), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
 
 const INPUT_SCHEMA: &str = "flowtract-verify-input/1";
 const STEP_SCHEMA: &str = "flowtract-verify-step/1";
@@ -762,6 +766,9 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
         ))
     };
     let specification = specification.text();
+    // the identification of what is read as the specification, computed by the verifier from the modules it
+    // loaded just now: a text this code hands back as it is
+    let identity = Value::s(text(&listed, "identity")?).text();
 
     // --- for a pipeline: the hand-over of translate (the model generator reads the declared schemas from
     // the compiled specification, before the proofs are built)
@@ -784,8 +791,8 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
     let mut answers = Answers::default();
     loop {
         let document = match &pipeline {
-            Some((head, _)) => format!("{},\"specificationFiles\":{},\"translate\":{},\"responses\":[{}]}}}}", prefix, specification, head, answers.responses.join(",")),
-            None => format!("{},\"specificationFiles\":{}}}", prefix, specification),
+            Some((head, _)) => format!("{},\"specificationFiles\":{},\"specificationIdentity\":{},\"translate\":{},\"responses\":[{}]}}}}", prefix, specification, identity, head, answers.responses.join(",")),
+            None => format!("{},\"specificationFiles\":{},\"specificationIdentity\":{}}}", prefix, specification, identity),
         };
         let step = step_of(&ask(tools, &[], &environment, document, Some(run))?)?;
         match (text(&step, "kind")?, &pipeline) {

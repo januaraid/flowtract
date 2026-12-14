@@ -47,6 +47,16 @@ and a Lean project to the printed report, delivers those decisions:
   established (each ends with 3 and the cause `specificationChanged`, or with 1 if the copying came after
   the run had read the files); a statement that a module of the proofs defines, and a module of the proofs
   named as specification, are refused;
+* a proof file whose build starts a program that keeps exchanging the compiled requirement module (the
+  module of a weaker requirement, then the bytes of the first phase, again and again, for some seconds):
+  no run is established. The started program ends by itself, is told to end and is killed if it has not
+  ended; where the build cannot start it the run is printed as SKIPPED. On Windows, where this was run,
+  the build waits for the started program, so the exchange ends before the judgement; the case shows that
+  such a build does not end with 0, not that the comparison below is what stops it;
+* the comparison the verifier makes itself, asked directly through the protocol of `flowtract-verify`:
+  after the step of the first phase this script puts the compiled requirement module of a weaker
+  requirement in the place of the built one (the list of the files is the same), and the judging step
+  ends with 3 and the cause `specificationChanged`; with the bytes back it ends as at first;
 * nothing outside `<project>/.lake/build` is deleted: with `.lake/build` or `.lake` being a link to a
   directory with files of the user (a directory junction on Windows, a symbolic link elsewhere; printed as
   SKIPPED where the system does not let this script make one), the run is refused, and with a link inside
@@ -675,6 +685,142 @@ def check_build_time_code(r, made):
     check(target.read_bytes() != before, "the compiled module of the copy of the formal package was replaced")
 
 
+SWAPPER = r"""import os, shutil, sys, time
+marker, stop, seconds, genuine, weak, target = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6]
+with open(marker + ".pid", "w") as f:
+    f.write(str(os.getpid()))
+started = time.time()
+done = 0
+while time.time() - started < seconds and not os.path.exists(stop):
+    for source in (weak, genuine):
+        try:
+            shutil.copyfile(source, target)
+            done += 1
+        except OSError:
+            pass
+with open(marker, "w") as f:
+    f.write(str(done))
+"""
+
+RACE_RUNS = 4
+
+
+def check_race(r, made):
+    """A proof file that, while it is built, starts a program that keeps swapping a compiled module of the
+    specification: the module of a weaker requirement, then the module the first phase built, again and
+    again until the run has ended. Comparing the bytes of the file at some moments does not see it."""
+    print("a proof file whose build starts a program that swaps the compiled requirement module and puts it back, all the time (one #eval line; Dataform artifact, the test system)")
+    strong, weak = strong_and_weak(made, "race")
+    stash = made.tmp / "race-stash"
+    stash.mkdir()
+    for project, name in ((weak, "weak"), (strong, "genuine")):
+        built = subprocess.run(["lake", "build", f"+{TEST}.Requirements"], cwd=project, capture_output=True, env=r.env)
+        if not check(built.returncode == 0, f"the requirement module of the {name} project builds ({text(built.stdout + built.stderr)[-300:]})"):
+            return 0
+        shutil.copyfile(modules_dir(project) / "Requirements.olean", stash / (name + ".olean"))
+    check((stash / "weak.olean").read_bytes() != (stash / "genuine.olean").read_bytes(), "the two compiled requirement modules differ")
+    honest = verified(r, strong)
+    check(honest[0] == 1 and not honest[2], f"the project with the requirement that cannot be proved is not established (exit {honest[0]})")
+    check(modules_dir(strong).joinpath("Requirements.olean").read_bytes() == (stash / "genuine.olean").read_bytes(), "a run compiles the requirement module to the same bytes again (the program can put back the bytes the run recorded)")
+    script = made.tmp / "swapper.py"
+    script.write_text(SWAPPER, encoding="utf-8")
+    sources = {f: f.read_bytes() for f in strong.rglob("Requirements.lean") if ".lake" not in f.parts}
+    ends, ran = [], 0
+    for n in range(RACE_RUNS):
+        marker, stop = made.tmp / f"race-{n}.swapped", made.tmp / f"race-{n}.stop"
+        args = [str(script), str(marker), str(stop), "12", str(stash / "genuine.olean"), str(stash / "weak.olean"), str(modules_dir(strong) / "Requirements.olean")]
+        line = ("#eval (do let _ ← IO.Process.spawn {cmd := " + json.dumps(sys.executable) + ", args := #[" + ", ".join(json.dumps(a) for a in args)
+                + "], stdin := .null, stdout := .null, stderr := .null}; pure () : IO Unit)\n\n")
+        set_proofs(strong, line + WEAK_PROOF, ITEM % "")
+        pid = Path(str(marker) + ".pid")
+        try:
+            after = verified(r, strong)
+        finally:
+            # the started program ends: it is told to, waited for, and killed if it does not
+            stop.write_text("stop", encoding="utf-8")
+            waited = time.perf_counter()
+            while pid.exists() and not marker.exists() and time.perf_counter() - waited < 30:
+                time.sleep(0.05)
+            if pid.exists() and not marker.exists():
+                try:
+                    os.kill(int(pid.read_text(encoding="utf-8")), 9 if os.name != "nt" else 15)
+                except (OSError, ValueError):
+                    pass
+                time.sleep(1)
+        swapped = marker.read_text(encoding="utf-8") if marker.exists() else ("killed" if pid.exists() else "not started")
+        if not pid.exists():
+            # the build did not start the program (the system or the build does not allow it): nothing was tried
+            print(f"  run {n + 1}: SKIPPED, the proof file could not start the program (exit {after[0]})")
+            check(after[0] != 0 and not after[2], f"swapping run {n + 1}: the verification is not established (exit {after[0]})")
+            continue
+        ran += 1
+        check(swapped not in ("0", "not started"), f"swapping run {n + 1}: the program the proof file started swapped the compiled module ({swapped} copies)")
+        check(after[0] != 0 and not after[2], f"swapping run {n + 1}: the verification is not established (exit {after[0]}, cause {after[3]!r})")
+        check_end_document(after[4], after[0], f"swapping run {n + 1} (json)")
+        ends.append(f"{after[0]}{' (' + after[3] + ')' if after[3] else ''}")
+        print(f"  run {n + 1}: exit {after[0]}{' (' + after[3] + ')' if after[3] else ''}; copies made by the started program: {swapped}")
+    check(all(f.read_bytes() == b for f, b in sources.items()), "the source of the requirement was not changed")
+    if ran == 0:
+        print("  SKIPPED: no run could start the swapping program; the case was not exercised on this system")
+    return ran
+
+
+def check_identity(r, made):
+    """The comparison the verifier makes itself, asked directly (the protocol of flowtract-verify, as the
+    command uses it): the identification of the specification computed after the first phase of the build
+    against the modules the judging step loads. Between the two steps this script replaces the compiled
+    requirement module by the one of a weaker requirement; the list of the files stays the same."""
+    print("the verifier compares what it loaded with the identification of the first phase (flowtract-verify asked directly; check --artifact requirement, the test system)")
+    strong, weak = strong_and_weak(made, "identity")
+    for project in (strong, weak):
+        built = subprocess.run(["lake", "build", f"+{TEST}.Requirements"], cwd=project, capture_output=True, env=r.env)
+        if not check(built.returncode == 0, f"the requirement module builds ({text(built.stdout + built.stderr)[-300:]})"):
+            return
+    printed = subprocess.run(["lake", "env"], cwd=strong, capture_output=True, env=r.env)
+    env = dict(r.env)
+    for line in text(printed.stdout).splitlines():
+        name, eq, value = line.partition("=")
+        if eq and name.replace("_", "").isalnum():
+            env[name] = value
+    document = {"schema": "flowtract-verify-input/1", "operation": "check",
+                "options": [["artifact", "requirement"], ["project", str(strong)], ["format", "json"]],
+                "tool": {"name": "flowtract", "version": "0"},
+                "project": {"systems": f"{TEST}.systems", "evidence": f"{TEST}.evidence", "specification": [f"{TEST}.Requirements"], "proofs": [f"{TEST}.Proofs"],
+                            "goals": f"{TEST}.Goals", "src": str(strong.resolve()), "build": str((strong / ".lake" / "build").resolve())}}
+
+    def ask(args, doc):
+        p = subprocess.run([str(r.verifier), *args], input=json.dumps(doc).encode("utf-8"), capture_output=True, env=env)
+        try:
+            return json.loads(p.stdout)
+        except ValueError:
+            return {"kind": "none", "stderr": text(p.stderr)[-300:]}
+
+    first = ask(["--specification-files"], document)
+    if not check(first.get("kind") == "files" and first.get("identity", "").startswith("sha256:"), f"after the first phase the verifier answers the files of the specification and their identification ({str(first)[:300]})"):
+        return
+    judged = dict(document, specificationFiles=first["files"], specificationIdentity=first["identity"])
+
+    def end(step):
+        try:
+            return step.get("exit"), cause_of(step.get("stdout", "")), json.loads(step.get("stdout", "")).get("verification")
+        except ValueError:
+            return step.get("exit"), None, None
+
+    same = end(ask([], judged))
+    check(same[0] == 0 and same[1] is None, f"with the compiled specification unchanged the check ends with 0 ({same})")
+    target = modules_dir(strong) / "Requirements.olean"
+    genuine = target.read_bytes()
+    shutil.copyfile(modules_dir(weak) / "Requirements.olean", target)
+    other = end(ask([], judged))
+    check(other[0] == 3 and other[1] == "specificationChanged", f"with the compiled requirement module of the weaker requirement in its place the verifier ends with 3 and the cause specificationChanged ({other})")
+    target.write_bytes(genuine)
+    again = end(ask([], judged))
+    check(again == same, f"with the bytes of the first phase back it ends as at first ({again})")
+    wrong = end(ask([], dict(judged, specificationIdentity="")))
+    check(wrong[0] == 3 and wrong[1] == "specificationChanged", f"an identification that could not be computed after the first phase is never accepted ({wrong})")
+    print(f"  unchanged: exit {same[0]}; weaker module in place: exit {other[0]} ({other[1]}); bytes back: exit {again[0]}")
+
+
 def link_directory(link, target):
     """A link `link` to the directory `target`: a junction on Windows, a symbolic link elsewhere. False: not made."""
     try:
@@ -979,6 +1125,8 @@ def main():
         check_layouts(r, made)
         check_cache(r, made)
         check_build_time_code(r, made)
+        raced = check_race(r, made)
+        check_identity(r, made)
         check_removal(r, made)
         check_usage(r, made)
         check_without_toolchain(r, made)
@@ -988,7 +1136,7 @@ def main():
     for fw in ("dataform", "dbt"):
         built = subprocess.run(["lake", "build"], cwd=shop / fw / "flowtract", capture_output=True, env=env)
         check(built.returncode == 0, f"{fw}: the fixture project is built completely again at the end ({text(built.stdout + built.stderr)[-300:]})")
-    print(f"{CHECKS} checks, {len(CASES)} cases that must not be established, {len(LAYOUTS)} project layouts that must not be established, 2 runs against a false cache entry, 3 runs with a proof file that replaces compiled files, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
+    print(f"{CHECKS} checks, {len(CASES)} cases that must not be established, {len(LAYOUTS)} project layouts that must not be established, 2 runs against a false cache entry, 3 runs with a proof file that replaces compiled files, {raced} runs with a proof file that keeps swapping a compiled module, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
     if FAILURES:
         print(f"CHECK FAILED ({len(FAILURES)}):")
         for f in FAILURES:

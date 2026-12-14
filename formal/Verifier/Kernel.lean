@@ -78,6 +78,8 @@ structure Loaded where
   libDir : System.FilePath
   /-- The roots of the module names that the search path finds in `libDir`. -/
   distRoots : List Name
+  /-- The first loading of the same modules, which `loadOwn` keeps (`none` after `load`). -/
+  held : Option Environment := none
 
 /-- Whether a module belongs to the Lean distribution. -/
 def Loaded.distModule (l : Loaded) (m : Name) : Bool := l.distRoots.contains m.getRoot
@@ -109,6 +111,28 @@ def load (sysroot : System.FilePath) (modules : List Name) : IO Loaded := do
   initSearchPath sysroot []
   let env ← importModules (modules.toArray.map fun m => { module := m }) {}
   return { env, libDir, distRoots := ← distRootsOf env libDir }
+
+/-- **Loads the modules into memory of this process alone.** The Lean runtime maps a compiled
+file into memory where it can (`load`): the declarations are then read from pages that stay
+shared with the file, and on Linux and macOS a program that rewrites the bytes of the file
+in place changes what this process reads afterwards. The runtime maps a file at the address
+the file names and, when that address is taken, reads the file into memory of the process
+instead. So the modules are loaded twice: the first loading takes the addresses and is kept
+(`held`), the second one is answered — and only if the runtime says of every part of it
+that it is **not** mapped from a file (`CompactedRegion.isMemoryMapped`; this is checked,
+not assumed). `error`: a part of the second loading is mapped from a file.
+
+What the second loading holds is what the files said at the one moment each was read; no
+later change of a file changes it. Every identification this program computes and every
+question it puts to the kernel about the project reads this one loading. -/
+def loadOwn (sysroot : System.FilePath) (modules : List Name) : IO (Except String Loaded) := do
+  let first ← load sysroot modules
+  let env ← importModules (modules.toArray.map fun m => { module := m }) {}
+  if env.header.regions.isEmpty then
+    return .error "the loaded modules name no part"
+  if env.header.regions.any (·.isMemoryMapped) then
+    return .error "a compiled module was mapped from its file again instead of being read into memory of the process"
+  return .ok { env, libDir := first.libDir, distRoots := ← distRootsOf env first.libDir, held := some first.env }
 
 /-- Whether a module is one of the formal package of Flowtract, as far as its name says: the
 library of the formal package that a project imports is `Flowtract`. -/

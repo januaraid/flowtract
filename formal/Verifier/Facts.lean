@@ -68,6 +68,37 @@ def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List 
            projectSemantics := SemanticsDigest.digest Digest.hash Digest.limit x
            extraction := x }
 
+/-- **The identification of what is read as the specification**, computed from the
+declarations this process has loaded: `value` is the digest of the closure
+(`SemanticsDigest.closureDigest`) of the roots of the semantics digest, of the constant of
+the requirement systems and of the statements and assumptions `named`; `covered` are the
+names of the declarations that closure holds — every declaration the roots reach through
+types, bodies of definitions and constructors, those of the project and those of the
+formal package with their content, those of the Lean distribution by name, kind and type. -/
+structure Identity where
+  value : Digest
+  covered : Std.HashSet String
+
+/-- Computes the identification (`Identity`). `none`: a root is not in the environment or a
+declaration the roots reach could not be read. -/
+def identity (l : Kernel.Loaded) (systemsConst : Name) (named : List Name) : IO (Option Identity) := do
+  let roots := SemanticsDigest.roots ++ systemsConst :: named
+  let x ← Digest.extraction l.env l.own {} roots
+  return (Digest.closureDigest x roots).map fun value =>
+    { value, covered := Std.HashSet.ofList (x.decls.map (·.entry.name)) }
+
+/-- **Is every constant of the goal terms inside the identification?** The goal terms of a
+run are built from the model, the three goal definitions, the type of an assumption, and
+the statements and assumptions named (`Kernel.goalExpr`). The first constant outside the
+Lean distribution, among those of the model term and those four, that `i` does not cover;
+`none`: all are covered. (The statements and assumptions of the requirement system are
+roots of the identification. What the covered declarations reach is covered again: the
+closure is closed under references.) -/
+def uncovered (l : Kernel.Loaded) (i : Identity) (model : Expr) : Option Name :=
+  (model.getUsedConstantsAsSet.toList ++
+    [``Verify.postGoal, ``Verify.successGoal, ``Verify.satGoal, ``AssumptionDef]).find? fun n =>
+      l.own n && !i.covered.contains n.toString
+
 /-- The state of the re-check: the environment re-checked so far. -/
 structure Checked where
   env : Environment
@@ -107,9 +138,8 @@ def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (model : Expr) (nam
 
 /-- **The table of facts**: one entry per item of evidence, in the same order; `none`
 where the evidence names no proposition of the system (`Verify.expected`). -/
-def facts (l : Kernel.Loaded) (base : Environment) (x : Catalog.Extraction) (model : Verify.Model)
+def facts (l : Kernel.Loaded) (base : Environment) (x : Catalog.Extraction) (modelExpr : Expr)
     (s : Spec.System) (es : List Spec.Evidence) : IO (List (Option Verify.EvidenceFact)) := do
-  let modelExpr := toExpr model
   let act : StateT Checked IO (List (Option Verify.EvidenceFact)) :=
     es.mapM fun e =>
       match Verify.expected s e with
