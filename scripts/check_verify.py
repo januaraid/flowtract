@@ -31,7 +31,22 @@ and a Lean project to the printed report, delivers those decisions:
   removed, takes no part either (the list LAYOUTS): a lakefile that names another build directory (inside
   `.lake/packages`, and outside the project) and a requirement module that lives in a package the project
   requires by path. For each, the compiled files of a weaker requirement are put in the place the build
-  uses, the sources stay, and the run must not be established; it ends as unusable input;
+  uses, the sources stay, and the run must not be established; it ends as unusable input, and the JSON end
+  names the rule of the tool that ended it (the member `cause`; the words are the tool's), so that a run
+  that ends with the same exit code for another reason does not pass. One layout keeps the default build
+  directory and imports a module of another package (the rule that looks at each module);
+* lake's artifact cache puts no compiled file into the build directory: with a lakefile that switches the
+  cache on, and a cache directory of the caller in which one entry says that the inputs of the requirement
+  module give the compiled files of a weaker requirement (lake alone, given that cache, is checked to put
+  the weaker module into the build directory), the run is not established and identifies the statement of
+  the sources;
+* a proof file cannot replace the compiled specification by code it runs while it is built: one `#eval`
+  line in the module of the proofs starts a program that copies the compiled modules of a weaker
+  requirement over those of the project after the proofs are compiled (at once, and 1.5 s later), and, in a
+  copy of the formal package, another compiled module over a module of the formal package; no run is
+  established (each ends with 3 and the cause `specificationChanged`, or with 1 if the copying came after
+  the run had read the files); a statement that a module of the proofs defines, and a module of the proofs
+  named as specification, are refused;
 * nothing outside `<project>/.lake/build` is deleted: with `.lake/build` or `.lake` being a link to a
   directory with files of the user (a directory junction on Windows, a symbolic link elsewhere; printed as
   SKIPPED where the system does not let this script make one), the run is refused, and with a link inside
@@ -53,7 +68,9 @@ and a Lean project to the printed report, delivers those decisions:
 
 It does not assert the wording of a reason. Standard library only. Nothing is written outside a temporary
 directory (and the directory `--answers` names), except the build outputs of Lean in the `.lake` directory of
-the two fixture projects.
+the two fixture projects: the commands remove `.lake/build` of the project they are given and build only the
+modules of `[verify]`, so at its end this script builds the two fixture projects completely again (`lake
+build`), for the commands that read the whole compiled project (`translate`, `docs`).
 """
 import json
 import os
@@ -169,6 +186,37 @@ def does_not_build(project, made):
     set_proofs(project, SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := 0", ITEM % "")
 
 
+def statement_in_proofs_module(project, made):
+    # the requirement system names, as its statement, a constant that a module of the proofs defines: a weak
+    # statement, with a theorem that proves it
+    replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", "statement := ``Shop.PipelineTest.rowsFromOrders", "statement := `Shop.PipelineTest.Proofs.late")
+    set_proofs(project, 'def late : Flowtract.ReqDef :=\n  { target := "flowtract-fixture.mart.valid_orders"\n    columns := [.int64, .int64, .int64]\n    post := fun _ _ => True }\n\n' + SAT
+               + "\n\ntheorem rowsFromOrders : postGoal Shop.PipelineTest.Goals.model late [] := by\n  first\n    | exact fun _ _ _ _ _ => True.intro\n    | sorry", ITEM % "")
+
+
+def specification_names_proofs(project, made):
+    # flowtract.toml names the module of the proofs among the modules of the specification
+    replace_in(project / "flowtract.toml", f'specification = ["{TEST}.Requirements"]', f'specification = ["{TEST}.Requirements", "{TEST}.Proofs"]')
+
+
+def first_phase_builds_more(project, made):
+    # the lakefile makes the library of the project need another library: lake compiles the module of that
+    # library (and runs the code its compilation runs) in the phase that is meant for the specification alone
+    replace_in(project / "lakefile.toml", '[[lean_lib]]\nname = "Shop"',
+               '[[lean_lib]]\nname = "Extra"\n\n[[lean_lib]]\nname = "Shop"\nneeds = ["Extra"]')
+    (project / "Extra.lean").write_text("def Extra.nothing : Nat := 0\n", encoding="utf-8", newline="\n")
+
+
+# The word for the rule that ends a case (the member `cause` of the JSON end), where the case is about one rule
+# of the tool and not about a verdict. The words are the tool's; this script compares.
+CAUSES = {
+    "does-not-build": "projectDoesNotBuild",
+    "statement-in-proofs-module": "constantNotOfSpecification",
+    "specification-names-proofs": "specificationImportsProofs",
+    "first-phase-builds-more": "firstPhaseBuiltMore",
+}
+
+
 # name, change, exit code, more options, what the case is
 CASES = [
     ("no-proof", no_proof, 1, [], "The evidence list is empty: no proof is given for the proposition."),
@@ -185,6 +233,11 @@ CASES = [
      "The theorem proves the goal under an assumption the project defines and the requirement system does not state, and the evidence says so."),
     ("tampered-goals", tampered_goals, 1, [], "The generated module was edited so that the goal is `True`, and the theorem proves that."),
     ("does-not-build", does_not_build, 3, [], "The proof file is not accepted by Lean: the project does not build."),
+    ("statement-in-proofs-module", statement_in_proofs_module, 3, [],
+     "The requirement system names a statement that a module of the proofs defines (a weak one, with its proof): statements are read only from the modules built before the proofs."),
+    ("specification-names-proofs", specification_names_proofs, 3, [], "flowtract.toml names the module of the proofs among the modules of the specification."),
+    ("first-phase-builds-more", first_phase_builds_more, 3, [],
+     "lakefile.toml makes the library of the project need another library, whose module the specification does not import: the phase for the specification alone compiles more."),
     ("time-limit", None, 5, ["--time-limit", "1"], "The run is stopped by a time limit of one second."),
 ]
 
@@ -239,9 +292,9 @@ class Runner:
     def command(self, operation, args):
         return [str(self.dev), operation, "--verifier", str(self.verifier), "--generator", str(self.generator), "--analyzer-bundle", str(self.bundle), *[str(a) for a in args]]
 
-    def run(self, operation, args, record=True):
+    def run(self, operation, args, record=True, env=None):
         """Exit code, standard output, standard error."""
-        p = subprocess.run(self.command(operation, args), capture_output=True, env=self.env)
+        p = subprocess.run(self.command(operation, args), capture_output=True, env=env or self.env)
         self.runs += 1
         if record:
             self.outputs.append(([str(a) for a in args], p.stdout + p.stderr))
@@ -265,6 +318,15 @@ def says_established(out, err):
     """Whether anything printed says that the verification is established."""
     both = text(out) + text(err)
     return ESTABLISHED in both or '"established":true' in both.replace(" ", "")
+
+
+def cause_of(out):
+    """The member `cause` of a JSON end: the word of the tool for the rule that ended the run (None: no such member)."""
+    try:
+        doc = json.loads(out)
+    except ValueError:
+        return None
+    return doc.get("cause") if isinstance(doc, dict) else None
 
 
 def check_end_document(out, code, what):
@@ -361,15 +423,38 @@ def required_package(project):
     return package / ".lake" / "build" / "lib" / "lean" / "Reqs", ("Requirements",)
 
 
+def helper_package(project):
+    """The requirement module imports a module of another package (required by path) that defines the
+    postcondition; nothing of that package is named under [verify], and the project keeps the default build
+    directory."""
+    package = project.parent / "helper"
+    (package / "Helper").mkdir(parents=True)
+    requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
+    source = requirements.read_text(encoding="utf-8")
+    start = source.index("    post := ") + len("    post := ")
+    end = source.index(" }\n\n/-- ", start)
+    (package / "Helper" / "Post.lean").write_text("import Flowtract.Verify\n\nopen Flowtract Flowtract.Sql\n\ndef Helper.post : Database → Table → Prop :=\n  " + source[start:end] + "\n", encoding="utf-8", newline="\n")
+    requirements.write_text(source[:start].replace("import Shop.Inputs\n", "import Shop.Inputs\nimport Helper.Post\n") + "Helper.post" + source[end:], encoding="utf-8", newline="\n")
+    lakefile = (project / "lakefile.toml").read_text(encoding="utf-8")
+    formal = lakefile[lakefile.index("[[require]]"):]
+    (package / "lakefile.toml").write_text('name = "helper"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Helper"\n\n' + formal, encoding="utf-8", newline="\n")
+    shutil.copyfile(project / "lean-toolchain", package / "lean-toolchain")
+    (project / "lakefile.toml").write_text(lakefile + '\n[[require]]\nname = "helper"\npath = "../helper"\n', encoding="utf-8", newline="\n")
+    (project / "lake-manifest.json").unlink()
+    return package / ".lake" / "build" / "lib" / "lean" / "Helper", ("Post",)
+
+
 # name, the change of the project (it returns the directory of the compiled files to replace and the modules), the
-# exit code, what the case is
+# exit code, the word of the tool for the rule that ends the run (`cause` of the JSON end), what the case is
 LAYOUTS = [
-    ("build-dir-in-packages", build_directory(".lake/packages/zz", ".lake/packages/zz/lib/lean"), 3,
+    ("build-dir-in-packages", build_directory(".lake/packages/zz", ".lake/packages/zz/lib/lean"), 3, "noBuildDirectory",
      "lakefile.toml names a build directory inside .lake/packages; the compiled modules there are replaced."),
-    ("build-dir-outside", build_directory("../ext-build", "Shop"), 3,
+    ("build-dir-outside", build_directory("../ext-build", "Shop"), 3, "noBuildDirectory",
      "lakefile.toml names a build directory outside the project; the compiled modules there are replaced."),
-    ("requirements-in-required-package", required_package, 3,
+    ("requirements-in-required-package", required_package, 3, "moduleNotBuilt",
      "The requirement module is a module of a package required by path and is named under [verify]; its compiled file is replaced."),
+    ("helper-in-required-package", helper_package, 3, "moduleNotBuilt",
+     "The build directory is the default one; the requirement module imports a module of another package that defines the postcondition; the compiled file of that module is replaced."),
 ]
 
 
@@ -378,7 +463,7 @@ def check_layouts(r, made):
     print("compiled files outside the build directory the run removes (Dataform artifact, the test system)")
     print(f"  {'case':<34} listed as-built replaced")
     proof = SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := by\n  first\n    | exact fun _ _ _ _ _ => True.intro\n    | sorry"
-    for name, change, expected, what in LAYOUTS:
+    for name, change, expected, cause, what in LAYOUTS:
         places = {}
         for variant, statement in (("strong", "fun _ _ => False"), ("weak", "fun _ _ => True")):
             parent = made.tmp / f"{name}-{variant}"
@@ -395,6 +480,7 @@ def check_layouts(r, made):
         args = [*r.pipeline("dataform", project), "--format", "json"]
         code, out, err = r.run("verify", args)
         check(code == expected and not says_established(out, err), f"{name}: as built, the run ends with {expected} and is not established (it ended with {code}: {text(err)[:300]})")
+        check(cause_of(out) == cause, f"{name}: as built, the end names the cause {cause} (it names {cause_of(out)!r})")
         sources = {f: f.read_bytes() for f in project.parent.rglob("*.lean") if ".lake" not in f.parts}
         for m in modules:
             shutil.copyfile(places["weak"][1] / (m + ".olean"), compiled / (m + ".olean"))
@@ -406,8 +492,187 @@ def check_layouts(r, made):
         check(after != 0 and not says_established(out, err), f"{name}: with the compiled modules of the weaker requirement in place, the verification is not established (exit {after})")
         check(after == expected, f"{name}: with the compiled modules replaced, the run ends with {expected} (it ended with {after}: {text(err)[:300]})")
         check_end_document(out, after, f"{name} (json)")
+        check(cause_of(out) == cause, f"{name}: with the compiled modules replaced, the end names the cause {cause} (it names {cause_of(out)!r})")
         check(all(f.read_bytes() == b for f, b in sources.items()), f"{name}: the sources were not changed")
         print(f"  {name:<34} {expected:<6} {code:<8} {after}   {what}")
+
+
+WEAK_PROOF = SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := by\n  first\n    | exact fun _ _ _ _ _ => True.intro\n    | sorry"
+
+
+def strong_and_weak(made, name, change=None):
+    """Two copies of the project with the same proof text: `strong`, whose requirement cannot be proved (the
+    proof is then `sorry`), and `weak`, whose requirement the proof text proves."""
+    projects = {}
+    for variant, statement in (("strong", "fun _ _ => False"), ("weak", "fun _ _ => True")):
+        project = made.project("dataform", f"{name}-{variant}")
+        set_post(project, statement)
+        set_proofs(project, WEAK_PROOF, ITEM % "")
+        if change:
+            change(project)
+        projects[variant] = project
+    return projects["strong"], projects["weak"]
+
+
+def verified(r, project, env=None):
+    """Exit code, the identifications of the statements, whether anything says established, the cause, the output."""
+    code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"], env=env)
+    try:
+        report = json.loads(out)
+    except ValueError:
+        report = {}
+    return code, [p.get("statementDigest") for p in report.get("propositions", [])], says_established(out, err), cause_of(out), out
+
+
+def modules_dir(project):
+    return project / ".lake" / "build" / "lib" / "lean" / "Shop" / "PipelineTest"
+
+
+def remove_tree(directory):
+    """Removes a directory of this script's temporary projects, also files that lake's cache made read-only."""
+    def writable(function, path, _):
+        os.chmod(path, 0o666)
+        function(path)
+    shutil.rmtree(directory, onexc=writable) if sys.version_info >= (3, 12) else shutil.rmtree(directory, onerror=writable)
+
+
+def check_cache(r, made):
+    """The artifact cache of lake: a lakefile that switches it on, and a cache with one false entry."""
+    print("the artifact cache of lake (lakefile.toml switches it on; the cache of the caller has a false entry)")
+
+    def cached(project):
+        replace_in(project / "lakefile.toml", 'version = "0.1.0"', 'version = "0.1.0"\nenableArtifactCache = true\nrestoreAllArtifacts = true')
+
+    strong, weak = strong_and_weak(made, "cache", cached)
+    caches = {name: made.tmp / f"cache-{name}-dir" for name in ("strong", "weak", "false")}
+
+    def lake(project, cache):
+        # LAKE_ARTIFACT_CACHE=false: the key of the lakefile still switches the cache on for the project's own
+        # package, and the formal package (required by path) is not made part of the cache
+        return subprocess.run(["lake", "build", f"+{TEST}.Proofs"], cwd=project, capture_output=True, env=dict(r.env, LAKE_CACHE_DIR=str(cache), LAKE_ARTIFACT_CACHE="false"))
+
+    def trace(project):
+        return json.loads((modules_dir(project) / "Requirements.trace").read_text(encoding="utf-8"))
+
+    built = {name: lake(project, caches[name]) for name, project in (("strong", strong), ("weak", weak))}
+    if not check(all(b.returncode == 0 for b in built.values()), f"both projects build with lake and its cache ({text(built['strong'].stdout + built['strong'].stderr)[-300:]})"):
+        return
+    # the false entry: the inputs of the strong requirement module are said to give the outputs of the weak one
+    scopes = [d for d in (caches["weak"] / "outputs").iterdir() if d.is_dir()]
+    entry = scopes[0] / (trace(weak)["depHash"] + ".json") if len(scopes) == 1 else None
+    if not check(entry is not None and entry.is_file() and trace(strong)["depHash"] != trace(weak)["depHash"], "the cache of the weaker project has the entry of its requirement module, under another name than the stronger one's"):
+        return
+    shutil.copytree(caches["weak"], caches["false"])
+    shutil.copyfile(entry, caches["false"] / "outputs" / scopes[0].name / (trace(strong)["depHash"] + ".json"))
+    weak_bytes = (modules_dir(weak) / "Requirements.olean").read_bytes()
+    strong_bytes = (modules_dir(strong) / "Requirements.olean").read_bytes()
+    honest = verified(r, strong)
+    check(honest[0] == 1 and not honest[2], f"the project with the requirement that cannot be proved is not established (exit {honest[0]})")
+    # lake alone, with that cache: the compiled requirement module it puts into the build directory is the weaker one
+    remove_tree(strong / ".lake" / "build")
+    again = lake(strong, caches["false"])
+    restored = (modules_dir(strong) / "Requirements.olean").read_bytes() if (modules_dir(strong) / "Requirements.olean").is_file() else b""
+    check(again.returncode == 0 and restored == weak_bytes and restored != strong_bytes, "lake itself, given the cache with the false entry, puts the compiled requirement module of the weaker project into the build directory of the stronger one (the case is a real one)")
+    sources = {f: f.read_bytes() for f in strong.rglob("*.lean") if ".lake" not in f.parts}
+    for name, more in (("the cache directory named by the caller", {}), ("and restoring switched on by the caller", {"LAKE_RESTORE_ARTIFACTS": "true", "LAKE_ARTIFACT_CACHE": "true"})):
+        after = verified(r, strong, env=dict(r.env, LAKE_CACHE_DIR=str(caches["false"]), **more))
+        check(after[0] != 0 and not after[2], f"{name}: the verification is not established (exit {after[0]})")
+        check(after[:2] == honest[:2], f"{name}: the exit code and the identification of the statement are those of the sources ({after[:2]} against {honest[:2]})")
+        print(f"  {name}: exit {after[0]} (without the cache {honest[0]})")
+    check(all(f.read_bytes() == b for f, b in sources.items()), "the sources of the project were not changed")
+
+
+HOOK = r"""import os, shutil, sys, time
+marker, wait_for, delay, pairs = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4:]
+started = time.time()
+while not os.path.exists(wait_for) and time.time() - started < 60:
+    time.sleep(0.02)
+time.sleep(delay)
+done = 0
+for source, target in zip(pairs[0::2], pairs[1::2]):
+    while time.time() - started < 90:
+        try:
+            shutil.copyfile(source, target)
+            done += 1
+            break
+        except OSError:
+            time.sleep(0.05)
+with open(marker, "w") as f:
+    f.write(str(done))
+"""
+
+
+def hook_line(made, name, wait_for, delay, pairs):
+    """A Lean command that, while the file it is in is built, starts a program that is not waited for: it waits
+    for the file `wait_for`, then `delay` seconds, and copies each first file of `pairs` over the second. With
+    the file it writes at its end."""
+    script = made.tmp / "hook.py"
+    script.write_text(HOOK, encoding="utf-8")
+    marker = made.tmp / f"{name}.hook-ran"
+    if marker.exists():
+        marker.unlink()
+    args = [str(script), str(marker), str(wait_for), str(delay), *[str(x) for pair in pairs for x in pair]]
+    return ("#eval (do let _ ← IO.Process.spawn {cmd := " + json.dumps(sys.executable) + ", args := #[" + ", ".join(json.dumps(a) for a in args)
+            + "], stdin := .null, stdout := .null, stderr := .null}; pure () : IO Unit)\n\n"), marker
+
+
+def hooked(r, name, project, marker, honest):
+    """One run of a project whose proof file starts the copying program; the checks that it is not established."""
+    sources = {f: f.read_bytes() for f in project.rglob("Requirements.lean") if ".lake" not in f.parts}
+    after = verified(r, project)
+    waited = time.perf_counter()
+    while not marker.exists() and time.perf_counter() - waited < 120:
+        time.sleep(0.1)
+    copied = marker.read_text(encoding="utf-8") if marker.exists() else "not run"
+    check(marker.exists() and copied != "0", f"{name}: the program the proof file started ran and replaced compiled files ({copied})")
+    check(after[0] != 0 and not after[2], f"{name}: the verification is not established (exit {after[0]})")
+    check(after[0] in (1, 3) and (after[0] == 1 or after[3] == "specificationChanged"), f"{name}: the run ends with 3 and the cause specificationChanged (the replacement was seen) or with 1 (it came after the run had read the files): exit {after[0]}, cause {after[3]!r}")
+    if after[0] == 1:
+        check(after[:2] == honest[:2], f"{name}: the identification of the statement is that of the sources")
+    check_end_document(after[4], after[0], f"{name} (json)")
+    check(all(f.read_bytes() == b for f, b in sources.items()), f"{name}: the source of the requirement was not changed")
+    print(f"  {name}: exit {after[0]}{' (' + after[3] + ')' if after[3] else ''}; files replaced by the started program: {copied}")
+
+
+def check_build_time_code(r, made):
+    """A proof file that, while it is built, starts a program that replaces compiled files of the specification."""
+    print("a proof file whose build replaces compiled files of the specification (one #eval line; Dataform artifact, the test system)")
+    strong, weak = strong_and_weak(made, "hook")
+    built = subprocess.run(["lake", "build", f"+{TEST}.Proofs"], cwd=weak, capture_output=True, env=r.env)
+    if not check(built.returncode == 0, f"the weaker project builds ({text(built.stdout + built.stderr)[-300:]})"):
+        return
+    stash = made.tmp / "hook-stash"
+    stash.mkdir()
+    for m in ("Requirements", "Goals", "Proofs"):
+        shutil.copyfile(modules_dir(weak) / (m + ".olean"), stash / (m + ".olean"))
+    honest = verified(r, strong)
+    check(honest[0] == 1 and not honest[2], f"the project with the requirement that cannot be proved is not established (exit {honest[0]})")
+    pairs = [(stash / (m + ".olean"), modules_dir(strong) / (m + ".olean")) for m in ("Requirements", "Goals", "Proofs")]
+    for delay in (0, 1.5):
+        name = f"project modules replaced {delay} s after the proofs are compiled"
+        line, marker = hook_line(made, f"hook-{delay}", modules_dir(strong) / "Proofs.olean", delay, pairs)
+        set_proofs(strong, line + WEAK_PROOF, ITEM % "")
+        hooked(r, name, strong, marker, honest)
+    # the same with a compiled module of the formal package (a copy of the package: nothing of the repository is changed)
+    copy = made.tmp / "formal-copy"
+    def plain_copy(source, target):
+        # the bytes and the times, not the attributes (a file of the copy must be replaceable)
+        shutil.copyfile(source, target)
+        st = os.stat(source)
+        os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+    shutil.copytree(made.formal, copy, copy_function=plain_copy, ignore=lambda d, names: [n for n in names if Path(d).name == "build" and n == "bin"])
+    project = made.project("dataform", "hook-formal")
+    set_post(project, "fun _ _ => False")
+    for f in ("lakefile.toml", "lake-manifest.json"):
+        replace_in(project / f, json.dumps(made.formal.resolve().as_posix()), json.dumps(copy.resolve().as_posix()))
+    target = copy / ".lake" / "build" / "lib" / "lean" / "Flowtract" / "Spec.olean"
+    other = copy / ".lake" / "build" / "lib" / "lean" / "Flowtract" / "Verdict.olean"
+    line, marker = hook_line(made, "hook-formal", modules_dir(project) / "Proofs.olean", 0, [(other, target)])
+    set_proofs(project, line + WEAK_PROOF, ITEM % "")
+    before = target.read_bytes()
+    hooked(r, "a module of the formal package replaced after the proofs are compiled", project, marker, honest)
+    check(target.read_bytes() != before, "the compiled module of the copy of the formal package was replaced")
 
 
 def link_directory(link, target):
@@ -475,6 +740,7 @@ def check_removal(r, made):
             check(not says_established(out, err), f"{name}: nothing printed says that the verification is established")
             check(os.path.lexists(link), f"{name}: the link itself was not removed")
             check_end_document(out, code, f"{name} (json)")
+            check(cause_of(out) == "buildDirectoryNotOwn", f"{name}: the end names the cause buildDirectoryNotOwn (it names {cause_of(out)!r})")
         print(f"  {name:<20} exit {code}; the files of the user are {'intact' if intact else 'NOT INTACT'}")
         unlink_directory(link)
 
@@ -615,6 +881,8 @@ def check_cases(r, made):
                 check((text(out) if form == "human" else text(err)).startswith(NOT_ESTABLISHED), f"{name} ({form}): the headline is {NOT_ESTABLISHED}")
             if form == "json":
                 check_end_document(out, code, f"{name} (json)")
+                if name in CAUSES:
+                    check(cause_of(out) == CAUSES[name], f"{name} (json): the end names the cause {CAUSES[name]} (it names {cause_of(out)!r})")
         print(f"  {name:<30} {expected:<6} {' '.join(str(c) for c in observed)}   {what}")
     # the copy still verifies when everything is put back: the cases failed for what they changed
     code, out, _ = r.run("verify", r.pipeline("dataform", made.project("dataform", "case")))
@@ -709,13 +977,18 @@ def main():
         check_cases(r, made)
         check_compiled_replaced(r, made)
         check_layouts(r, made)
+        check_cache(r, made)
+        check_build_time_code(r, made)
         check_removal(r, made)
         check_usage(r, made)
         check_without_toolchain(r, made)
         measure(r, made)
         check_no_local_path(r, [shop, Path(tmp), Path(tmp).resolve(), Path.home(), r.dev.parent, r.verifier.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
-    print(f"{CHECKS} checks, {len(CASES)} cases that must not be established, {len(LAYOUTS)} project layouts that must not be established, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
+    for fw in ("dataform", "dbt"):
+        built = subprocess.run(["lake", "build"], cwd=shop / fw / "flowtract", capture_output=True, env=env)
+        check(built.returncode == 0, f"{fw}: the fixture project is built completely again at the end ({text(built.stdout + built.stderr)[-300:]})")
+    print(f"{CHECKS} checks, {len(CASES)} cases that must not be established, {len(LAYOUTS)} project layouts that must not be established, 2 runs against a false cache entry, 3 runs with a proof file that replaces compiled files, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
     if FAILURES:
         print(f"CHECK FAILED ({len(FAILURES)}):")
         for f in FAILURES:

@@ -127,14 +127,15 @@ resolving links, inside the directory `build` (the build directory of the projec
 the shell removed and had built again before this program was started); or a module of the
 formal package by its name (`formalModule`) that is read from elsewhere. Anything else is a
 fault: a module that this run did not compile and that is not one of the two things taken
-as found. `ok`: the modules read from inside `build`. Must be called while the search path
+as found. `ok`: the modules read from inside `build`. `error`: a word for the cause
+(`noBuildDirectory`, `moduleNotBuilt`) and the text. Must be called while the search path
 is the one `load` set. The faults name no path. -/
-def builtModules (l : Loaded) (build : System.FilePath) : IO (Except String (List Name)) := do
-  let notBuilt (m : Name) (why : String) : Except String (List Name) :=
-    .error ("the module " ++ m.toString ++ " that the Lean project loads was not compiled by this run (" ++ why ++
+def builtModules (l : Loaded) (build : System.FilePath) : IO (Except (String × String) (List Name)) := do
+  let notBuilt (m : Name) (why : String) : Except (String × String) (List Name) :=
+    .error ("moduleNotBuilt", "the module " ++ m.toString ++ " that the Lean project loads was not compiled by this run (" ++ why ++
       "). Flowtract removes the build directory .lake/build of the project and has lake build it again from the sources in every run, and reads the project only from there; compiled files are taken as found only for the formal package of Flowtract (modules Flowtract.…) and for the Lean distribution. A project whose lakefile names another build directory, or that takes modules from another package, cannot be verified; nothing was verified")
   if !(← build.isDir) then
-    return .error "the Lean project has no build directory .lake/build after its build: its lakefile names another build directory. Flowtract removes .lake/build and has lake build it again from the sources in every run, and reads the project only from there; nothing was verified"
+    return .error ("noBuildDirectory", "the Lean project has no build directory .lake/build after its build: its lakefile names another build directory. Flowtract removes .lake/build and has lake build it again from the sources in every run, and reads the project only from there; nothing was verified")
   let buildReal ← IO.FS.realPath build
   let mut built := []
   for m in l.env.header.moduleNames do
@@ -149,6 +150,44 @@ def builtModules (l : Loaded) (build : System.FilePath) : IO (Except String (Lis
       else if formalModule m then pure ()
       else return notBuilt m "its compiled file is not inside the build directory .lake/build of the project"
   return .ok built.reverse
+
+/-- The modules of `env` that the modules `work` import, directly or through other modules,
+together with those modules themselves (added to `seen`). -/
+partial def importClosure (env : Environment) (work : List Name) (seen : NameSet) : NameSet :=
+  match work with
+  | [] => seen
+  | m :: rest =>
+    if seen.contains m then importClosure env rest seen
+    else
+      let imports := match (env.getModuleIdx? m).bind fun i => env.header.moduleData[i.toNat]? with
+        | some d => (d.imports.map (·.module)).toList
+        | none => []
+      importClosure env (imports ++ rest) (seen.insert m)
+
+/-- The compiled files of one module that loading it reads: the file the search path finds
+(resolved) and, where they exist beside it, its parts `.server` and `.private`. -/
+def compiledFiles (m : Name) : IO (List String) := do
+  let f ← IO.FS.realPath (← findOLean m)
+  let mut out := [f.toString]
+  for part in ["server", "private"] do
+    let g := f.addExtension part
+    if ← g.pathExists then out := out ++ [g.toString]
+  return out
+
+/-- **The compiled files that are read as the specification**: for every module that the
+modules `roots` (the modules `flowtract.toml` names as the specification, and the modules
+of the formal package that hold the roots of the semantics digest) import, directly or
+through other modules, and that is not of the Lean distribution — the module and its
+compiled files (`compiledFiles`), sorted by the name of the module. These are modules of
+the project and modules of the formal package. Must be called while the search path is the
+one `load` set. -/
+def specificationFiles (l : Loaded) (roots : List Name) : IO (List (String × List String)) := do
+  let spec := importClosure l.env roots {}
+  let mut out := []
+  for m in l.env.header.moduleNames do
+    if spec.contains m && !l.distModule m then
+      out := (m.toString, ← compiledFiles m) :: out
+  return (out.toArray.qsort fun a b => a.1 < b.1).toList
 
 /-- The base environment: the modules of the distribution that the project environment
 contains, loaded from the library directory of the toolchain alone. -/

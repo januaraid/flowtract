@@ -17,15 +17,18 @@
 //!    that place (a symbolic link, a junction, a file, or a path that resolves to another place than
 //!    `<project>/.lake/build`): unusable input (3), and nothing is removed, built or verified. This code
 //!    deletes nothing that is not really inside the project;
-//! 5. runs `lake env` in the project directory and takes the variables it prints (the search path of the
+//! 5. creates a new, empty directory in the temporary directory of the system, which is the artifact cache
+//!    of every `lake` process of the run (`Cache`, `lake`; removed when the run ends), runs `lake env` in
+//!    the project directory and takes the variables it prints (the search path of the
 //!    compiled modules, the toolchain) as the environment of the verifier and of the model generator (which
 //!    so finds the compiled modules of the formal package the project depends on). **Decided by this code**:
 //!    `lake` cannot be started, or `lake env` fails — failure (5; a required toolchain that is not installed
 //!    is a problem of the execution environment);
 //! 6. **removes the build directory of the project (`.lake/build` in the project directory, and nothing
-//!    else) and builds the Lean project again from its sources**: `lake build +<module> ...` in the project
-//!    directory, for the modules of `[verify] specification`, for `[verify] proofs` when the plan says so,
-//!    and for the modules of the formal package the plan names. The removal comes after every refusal that
+//!    else) and builds the Lean project again from its sources, in two phases**: first `lake build
+//!    +<module> ...` in the project directory for the modules of `[verify] specification` and for the modules
+//!    of the formal package the plan names — the specification, without the proofs; then (step 7b), when the
+//!    plan says so, `lake build +<module> ...` for `[verify] proofs`. The removal comes after every refusal that
 //!    does not need the build (the command line, `flowtract.toml`, the write check of `--out`, step 4,
 //!    `lake env`). No compiled file of the project's own modules that was there before the run is used: a
 //!    compiled file is not bound to its source by anything `lake` checks (it does not look into an output
@@ -37,17 +40,39 @@
 //!    names another build directory and a requirement or proof module in a required package are refused
 //!    whatever this code reads from `lake env`. **Decided by this code**: the build directory cannot be
 //!    removed (a file in it is in use) — failure (5); the build ends with a status other than 0 — unusable
-//!    input (3), with what the build printed. `lake` is started with `LAKE_ARTIFACT_CACHE=false`. Not built
-//!    again and taken as found: the compiled modules of the formal package and of the Lean distribution —
-//!    see the trust statements of the report. Not excluded: a change of the compiled files between this
-//!    build and their loading by the verifier; a build that itself puts files into the build directory
-//!    (the lakefile and the sources of the project run code while they are built);
-//! 7. for a pipeline: prepares the hand-over of `translate` exactly as `translate` does (the same code,
-//!    `translate::pipeline_head`, with the pipeline options the plan states and the modules of
-//!    `[verify] specification` as what the model generator loads for the declared schemas);
+//!    input (3), with what the build printed. **That a module is compiled in this run and not restored from
+//!    a cache**: `lake` is started with `LAKE_ARTIFACT_CACHE=false`, `LAKE_RESTORE_ARTIFACTS=false` and
+//!    `LAKE_CACHE_DIR` naming the empty directory of step 5 (see `lake` for the variables of the caller
+//!    that are not handed on and for those that are). A lakefile can switch the cache on for its own
+//!    package against the first two; it cannot name the cache directory, so the cache it switches on is
+//!    the one that was empty when the run began. This rests on how Lake 4.36 reads its settings; the
+//!    verifier refuses another Lean than the one it was built with. Not built again and taken as found:
+//!    the compiled modules of the formal package and of the Lean distribution — see the trust statements
+//!    of the report. Not excluded: a build that itself puts files into the build directory (the lakefile
+//!    and the sources of the project run code while they are built);
+//! 7. **records what is read as the specification**: asks the verifier (`flowtract-verify
+//!    --specification-files`, with the document of step 8 so far) which compiled files are read as the
+//!    specification — the modules of the project built in the first phase and the modules of the formal
+//!    package they import — and computes the SHA-256 of each (`digests`). The verifier can end the run here
+//!    (a project that cannot be loaded, a module from another place). For a pipeline: prepares the
+//!    hand-over of `translate` exactly as `translate` does (the same code, `translate::pipeline_head`, with
+//!    the pipeline options the plan states and the modules of `[verify] specification` as what the model
+//!    generator loads for the declared schemas) — before any module of the proofs is built.
+//!    7b. builds the proofs (the second phase of step 6). **Decided by this code**: one of the recorded
+//!    files cannot be read or has other bytes — after the build of the proofs, before the verifier is
+//!    started for the judgement, or after the verifier has given its final answer, before anything is
+//!    printed or written — unusable input (3): the build of the proofs (code a proof file runs while it is
+//!    built) or another program changed the compiled specification, and nothing is judged. This is a
+//!    comparison of bytes computed at different moments; this code reads nothing of the files. 3 and not 5
+//!    (implementer's judgement): the tool worked, and what it was given — a project whose build changes
+//!    its own compiled specification, or files another program rewrites — cannot be used, as for a module
+//!    that was not compiled by the run. The verifier, given the list again, checks that what it reads as
+//!    the specification are those files and that the requirement systems, the statements and the
+//!    assumptions come from them. Not excluded: a program that changes a file and puts the recorded bytes
+//!    back between two of the three looks;
 //! 8. repeats: starts the verifier `flowtract-verify` with one document (`flowtract-verify-input/1`: operation,
 //!    options as typed, name and version of this program, the `[verify]` table, the source directory, the
-//!    resolved build directory of step 6, the
+//!    resolved build directory of step 6, the list of the files of the specification of step 7, the
 //!    translate document with the answers of the analyzer so far) and reads one step. `need`: the requests are
 //!    run in the analyzer module (the same code as `translate`, `translate::Answers`). `final`: the exit code
 //!    (0 to 5), the texts to print and the files to write;
@@ -64,7 +89,9 @@
 //! 10. prints the texts as they are and ends with the exit code the verifier decided;
 //! 11. an end this code decides itself (the bold places above, a protocol failure, a program that cannot be
 //!    started) is worded by the verifier too (`flowtract-verify --shell-end <operation>`, given the kind —
-//!    `usage`, `input`, `failed` — and the message): the first line and, with `--format json`, the one
+//!    `usage`, `input`, `failed` —, the message and, for some rules, a word for the rule, which becomes the
+//!    member `cause` of the JSON end: `buildDirectoryNotOwn` (step 4), `projectDoesNotBuild` (steps 6 and
+//!    7b), `specificationChanged` (step 7b)): the first line and, with `--format json`, the one
 //!    document on the standard output with `schema`, `message`, `exit` and `reason`, as for the ends the
 //!    verifier decides. Only if the verifier cannot be run for that either, this code prints the message
 //!    itself — with `--format json` as the document `{"schema", "message", "exit", "reason": {"code",
@@ -103,6 +130,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use flowtract_core::manifest;
+use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
 use crate::bounded::{self, Bounds, Ended, Gate, Stopped};
@@ -111,7 +139,7 @@ use crate::translate::{failed, located, obj, pipeline_head, plain_name, protocol
 use crate::{as_typed, shown, Outcome};
 
 /// What `verify`, `check` and `instruct` do and what they do not restrict, as stated in the usage text.
-pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake (lake build of the modules flowtract.toml names under [verify]; this runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated (first line), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
+pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake (the build directory .lake/build of the project is removed and built again in every run: lake build of the modules flowtract.toml names under [verify], first the specification, then the proofs; afterwards the directory holds only those modules, and a compiled file of the specification that changes while the proofs are built ends the run with 3; this runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated (first line), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
 
 const INPUT_SCHEMA: &str = "flowtract-verify-input/1";
 const STEP_SCHEMA: &str = "flowtract-verify-step/1";
@@ -213,6 +241,13 @@ fn schema_of(operation: &str) -> &'static str {
 
 /// An end this code decided, worded by the verifier (step 11); `options` as typed, as far as they are pairs.
 fn shell_end(operation: &str, options: &[(String, String)], tools: &VerifyTools, o: Outcome) -> Outcome {
+    shell_end_because(operation, options, tools, o, "")
+}
+
+/// As `shell_end`, with the word for the rule of this code that ended the run (`cause` of the JSON end; the
+/// words are listed in the head comment, step 11). The answer is a final end, which `shell_end` leaves as
+/// it is.
+fn shell_end_because(operation: &str, options: &[(String, String)], tools: &VerifyTools, o: Outcome, cause: &str) -> Outcome {
     let (kind, code, message) = match &o {
         Outcome::Usage(m) => ("usage", "usage", m.clone()),
         Outcome::Input(m) => ("input", "unusableInput", m.clone()),
@@ -220,7 +255,7 @@ fn shell_end(operation: &str, options: &[(String, String)], tools: &VerifyTools,
         _ => return o,
     };
     let exit = crate::exit_code(&o);
-    let document = obj(vec![("options", pairs(options)), ("kind", Value::s(kind)), ("message", Value::s(&message))]);
+    let document = obj(vec![("options", pairs(options)), ("kind", Value::s(kind)), ("message", Value::s(&message)), ("cause", Value::s(cause))]);
     let worded = ask(tools, &["--shell-end", operation], &[], document.text(), None).and_then(|a| step_of(&a)).and_then(|s| end_of(&s));
     match worded {
         Ok(end) if end.code == exit && end.files.is_empty() => Outcome::Final { code: exit, stdout: Some(end.stdout), stderr: end.stderr },
@@ -231,9 +266,16 @@ fn shell_end(operation: &str, options: &[(String, String)], tools: &VerifyTools,
             }
             members.push(("exit", Value::Num(exit.to_string())));
             members.push(("reason", obj(vec![("code", Value::s(code)), ("text", Value::s(&message))])));
+            if !cause.is_empty() {
+                members.push(("cause", Value::s(cause)));
+            }
             Outcome::Final { code: exit, stdout: Some(format!("{}\n", obj(members).text())), stderr: format!("{}\n", message) }
         }
-        _ => o,
+        _ => match o {
+            // without the verifier and without --format json: the message, with the exit code of its kind
+            Outcome::Usage(m) | Outcome::Input(m) | Outcome::Failed(m) | Outcome::Interrupted(m) if !cause.is_empty() => Outcome::Final { code: exit, stdout: None, stderr: format!("{}\n", m) },
+            o => o,
+        },
     }
 }
 
@@ -357,10 +399,51 @@ fn without_places(said: &str, places: &[(PathBuf, String)]) -> String {
     out
 }
 
+/// Variables of the caller that are not handed on to `lake`: search paths for compiled modules and sources
+/// that are not the project's (lake computes its own from the lakefile), the override of the source
+/// revision lake writes into its traces, and the settings of a remote artifact cache.
+const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", "LAKE_CACHE_KEY", "LAKE_CACHE_ARTIFACT_ENDPOINT", "LAKE_CACHE_REVISION_ENDPOINT", "LAKE_CACHE_SERVICE"];
+
+/// The artifact cache of the `lake` processes of one run: a directory this run creates, empty, and removes
+/// when the run ends (not when a resource limit stops the run: the process ends at once).
+struct Cache(PathBuf);
+
+impl Cache {
+    fn new() -> Result<Cache, Outcome> {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("flowtract-lake-cache-{}-{}", std::process::id(), stamp));
+        // `create_dir` fails if something is there: the directory is new and empty
+        fs::create_dir(&dir).map_err(|e| failed(format!("a new, empty directory for the artifact cache of lake could not be created in the temporary directory of the system ({}): nothing was built and nothing was verified", e)))?;
+        Ok(Cache(dir))
+    }
+}
+
+impl Drop for Cache {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A started program of the Lean toolchain, to its end: status, standard output, standard error.
-fn lake(dir: &Path, args: &[String], run: &Run) -> Result<(Option<i32>, String, String), Outcome> {
+///
+/// The environment is the caller's, except: the variables `NOT_HANDED_ON` are removed;
+/// `LAKE_ARTIFACT_CACHE=false` and `LAKE_RESTORE_ARTIFACTS=false`; `LAKE_CACHE_DIR` is the directory of
+/// `cache`. A lakefile can switch the artifact cache of its own package on against the first two
+/// (`enableArtifactCache`, `restoreAllArtifacts`: Lake 4.36 asks the package before the environment); it
+/// cannot name the directory of the cache, which Lake takes from `LAKE_CACHE_DIR` alone when that is set
+/// and not empty (`Lake.Env.compute`, `computeLakeCache`). So whatever the lakefile says, the only cache a
+/// module of the project can be restored from is a directory that was empty when the run began. Kept as
+/// the caller set them: `PATH` and what selects the toolchain (`ELAN_*`, `LEAN_SYSROOT`, `LEAN`, `LAKE`,
+/// `LAKE_HOME`, `LEAN_CC`, `LEAN_AR`; the verifier compares the Lean distribution that results with its
+/// own), `LAKE_PKG_URL_MAP`, `LAKE_NO_CACHE`, `LAKE_CONFIG` and `RESERVOIR_*` (where and how lake fetches
+/// the packages the project requires, which are taken as found), and everything lake does not read.
+fn lake(dir: &Path, args: &[String], run: &Run, cache: &Cache) -> Result<(Option<i32>, String, String), Outcome> {
     let mut cmd = Command::new("lake");
-    cmd.current_dir(dir).args(args).env("LAKE_ARTIFACT_CACHE", "false");
+    cmd.current_dir(dir).args(args);
+    for name in NOT_HANDED_ON {
+        cmd.env_remove(name);
+    }
+    cmd.env("LAKE_ARTIFACT_CACHE", "false").env("LAKE_RESTORE_ARTIFACTS", "false").env("LAKE_CACHE_DIR", &cache.0);
     let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| {
         failed(format!(
             "the Lean build tool lake could not be started ({}): the Lean toolchain has to be installed and on the PATH of the caller; nothing was built and nothing was verified",
@@ -371,6 +454,17 @@ fn lake(dir: &Path, args: &[String], run: &Run) -> Result<(Option<i32>, String, 
         Ended::Exited { status, stdout, stderr, .. } => Ok((status.code(), String::from_utf8_lossy(&stdout).into_owned(), String::from_utf8_lossy(&stderr).into_owned())),
         Ended::Stopped(by) => Err(run.stopped(by)),
     }
+}
+
+/// The SHA-256 of each file, in the order given; `None` for a file that cannot be read. Bytes only: this
+/// code compares what it computed at two moments and reads nothing of a file.
+fn digests(files: &[PathBuf]) -> Vec<Option<String>> {
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 8);
+    let size = files.len().div_ceil(workers).max(1);
+    std::thread::scope(|scope| {
+        let started: Vec<_> = files.chunks(size).map(|part| scope.spawn(move || part.iter().map(|f| fs::read(f).ok().map(|b| sha256_hex(&b))).collect::<Vec<_>>())).collect();
+        started.into_iter().flat_map(|t| t.join().unwrap_or_default()).collect()
+    })
 }
 
 /// The beginning of a file that is there, for the judgement of the write: enough to hold the first line.
@@ -526,16 +620,24 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
             Ok(m) => m.is_dir() && !m.file_type().is_symlink() && place.canonicalize().ok().as_ref() == Some(place),
         };
         if !real {
-            return Err(Outcome::Input(format!(
-                "{} in the Lean project {} is not a directory of its own inside the project (it is a link, a junction or a file, or it resolves to another place): flowtract removes the build directory .lake/build of the project in every run and removes nothing that is not really inside the project; nothing was removed, built or verified",
-                name,
-                shown(&typed)
-            )));
+            return Err(shell_end_because(
+                operation,
+                options,
+                tools,
+                Outcome::Input(format!(
+                    "{} in the Lean project {} is not a directory of its own inside the project (it is a link, a junction or a file, or it resolves to another place): flowtract removes the build directory .lake/build of the project in every run and removes nothing that is not really inside the project; nothing was removed, built or verified",
+                    name,
+                    shown(&typed)
+                )),
+                "buildDirectoryNotOwn",
+            ));
         }
     }
 
     // --- the environment of the project
-    let (status, printed, stderr) = lake(&dir, &["env".to_string()], run)?;
+    let because = |cause: &str, o: Outcome| shell_end_because(operation, options, tools, o, cause);
+    let cache = Cache::new()?;
+    let (status, printed, stderr) = lake(&dir, &["env".to_string()], run, &cache)?;
     if status != Some(0) {
         return Err(failed(format!("lake env failed in the project {}: {}", shown(&typed), as_typed(stderr.trim(), &[(&dir, &typed)]))));
     }
@@ -555,20 +657,18 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
                 e
             )))?;
         }
-        Ok(_) => return Err(Outcome::Input(format!(".lake/build in the Lean project {} is not a directory of its own inside the project: nothing was removed, built or verified", shown(&typed)))),
+        Ok(_) => return Err(because("buildDirectoryNotOwn", Outcome::Input(format!(".lake/build in the Lean project {} is not a directory of its own inside the project: nothing was removed, built or verified", shown(&typed))))),
     }
 
-    // --- the build
-    let mut modules: Vec<&String> = config.specification.iter().collect();
-    if plan.proofs {
-        modules.extend(&config.proofs);
-    }
-    modules.extend(&plan.semantics_modules);
-    let mut build = vec!["build".to_string()];
-    build.extend(modules.iter().map(|m| format!("+{}", m)));
-    let (status, stdout, stderr) = lake(&dir, &build, run)?;
-    if status != Some(0) {
-        let mut places = vec![(dir.clone(), shown(&typed)), (PathBuf::from(variable("LEAN_SYSROOT")), "<lean toolchain>".to_string())];
+    // --- the build, one phase
+    let build = |modules: &[&String], phase: &str| -> Result<(), Outcome> {
+        let mut build = vec!["build".to_string()];
+        build.extend(modules.iter().map(|m| format!("+{}", m)));
+        let (status, stdout, stderr) = lake(&dir, &build, run, &cache)?;
+        if status == Some(0) {
+            return Ok(());
+        }
+        let mut places = vec![(dir.clone(), shown(&typed)), (PathBuf::from(variable("LEAN_SYSROOT")), "<lean toolchain>".to_string()), (cache.0.clone(), "<cache of this run>".to_string())];
         for entry in &search {
             // a package directory: the entry without the build directory lake puts the library in
             let Some(package) = entry.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".lake")).and_then(Path::parent) else {
@@ -583,14 +683,23 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
             places.push((PathBuf::from(home), "<home>".to_string()));
         }
         let said = without_places(format!("{}\n{}", stdout.trim(), stderr.trim()).trim(), &places);
-        return Err(Outcome::Input(format!(
-            "the Lean project {} does not build (lake {}; exit {}): nothing was verified. If the generated goals module is older than the requirements or the compiled artifacts, write it again with flowtract instruct. What the build printed:\n{}",
-            shown(&typed),
-            build.join(" "),
-            status.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
-            said
-        )));
-    }
+        Err(because(
+            "projectDoesNotBuild",
+            Outcome::Input(format!(
+                "the Lean project {} does not build ({}: lake {}; exit {}): nothing was verified. If the generated goals module is older than the requirements or the compiled artifacts, write it again with flowtract instruct. What the build printed:\n{}",
+                shown(&typed),
+                phase,
+                build.join(" "),
+                status.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
+                said
+            )),
+        ))
+    };
+
+    // --- the first phase: the specification, without the proofs
+    let mut first: Vec<&String> = config.specification.iter().collect();
+    first.extend(&plan.semantics_modules);
+    build(&first, "the first phase, the modules of the specification")?;
 
     // --- the documents
     let typed_src = typed.join(&manifest.src);
@@ -617,6 +726,45 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
     ])
     .write(&mut prefix);
     prefix.pop();
+    // the verifier was given resolved paths; what it says names the project as the caller typed it
+    let said = |t: String| as_typed(&t, &[(&src, &typed_src), (&dir, &typed)]);
+    let ended = |end: End| Outcome::Final { code: end.code, stdout: Some(said(end.stdout)), stderr: said(end.stderr) };
+
+    // --- the compiled files that are read as the specification, and their bytes now (before any module
+    // of the proofs is built): the verifier lists them, this code hashes them
+    let listed = step_of(&ask(tools, &["--specification-files"], &environment, format!("{}}}", prefix), Some(run))?)?;
+    let specification = match text(&listed, "kind")? {
+        "files" => listed.get("files").ok_or_else(|| protocol("no list of the files of the specification"))?,
+        "final" => return Ok(ended(end_of(&listed)?)),
+        other => return Err(protocol(format!("kind {} for the files of the specification", other))),
+    };
+    let mut files: Vec<PathBuf> = Vec::new();
+    match specification {
+        Value::Arr(modules) => {
+            for m in modules {
+                files.extend(texts(m, "paths")?.into_iter().map(PathBuf::from));
+            }
+        }
+        _ => return Err(protocol("the files of the specification are not a list")),
+    }
+    let recorded = digests(&files);
+    let unchanged = |when: &str| -> Result<(), Outcome> {
+        if recorded.iter().all(Option::is_some) && digests(&files) == recorded {
+            return Ok(());
+        }
+        Err(because(
+            "specificationChanged",
+            Outcome::Input(format!(
+                "a compiled file that is read as the specification of the Lean project {} (a module of [verify] specification, a module of the project it imports, or a module of the formal package of Flowtract) cannot be read or does not have the bytes it had after the first phase of the build, in which the specification alone was built ({}). Something changed the compiled specification during the run — the build of the proofs (code that a proof file runs while it is built), or another program; nothing was verified",
+                shown(&typed),
+                when
+            )),
+        ))
+    };
+    let specification = specification.text();
+
+    // --- for a pipeline: the hand-over of translate (the model generator reads the declared schemas from
+    // the compiled specification, before the proofs are built)
     let pipeline = if plan.pipeline {
         let (head, bundle, project_reads) = pipeline_head(&plan.translate_options, &tools.pipeline, run, &typed, Some(&config.specification), &environment)?;
         inputs.read.extend(project_reads);
@@ -625,27 +773,34 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
         None
     };
 
+    // --- the second phase: the proofs (with the generated goals module they import)
+    if plan.proofs {
+        let second: Vec<&String> = config.proofs.iter().collect();
+        build(&second, "the second phase, the modules of the proofs")?;
+    }
+    unchanged("looked at after the build of the proofs, before the verifier was started")?;
+
     // --- the loop
     let mut answers = Answers::default();
     loop {
         let document = match &pipeline {
-            Some((head, _)) => format!("{},\"translate\":{},\"responses\":[{}]}}}}", prefix, head, answers.responses.join(",")),
-            None => format!("{}}}", prefix),
+            Some((head, _)) => format!("{},\"specificationFiles\":{},\"translate\":{},\"responses\":[{}]}}}}", prefix, specification, head, answers.responses.join(",")),
+            None => format!("{},\"specificationFiles\":{}}}", prefix, specification),
         };
         let step = step_of(&ask(tools, &[], &environment, document, Some(run))?)?;
         match (text(&step, "kind")?, &pipeline) {
             ("need", Some((_, bundle))) => answers.answer(VERIFIER, &step, bundle, run)?,
             ("final", _) => {
                 let end = end_of(&step)?;
-                // the verifier was given resolved paths; what it says names the project as the caller typed it
-                let said = |t: String| as_typed(&t, &[(&src, &typed_src), (&dir, &typed)]);
+                // what the verifier read as the specification still has the bytes of the first phase
+                unchanged("looked at after the verifier had read the project")?;
                 if !end.files.is_empty() {
                     let Some(out) = out.as_deref() else {
                         return Err(protocol("files to write without --out"));
                     };
                     write_files(out, &end.files, overwrite, &inputs, tools, run, gate)?;
                 }
-                return Ok(Outcome::Final { code: end.code, stdout: Some(said(end.stdout)), stderr: said(end.stderr) });
+                return Ok(ended(end));
             }
             (other, _) => return Err(protocol(format!("kind {}", other))),
         }
