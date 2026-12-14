@@ -60,6 +60,27 @@ Run directly, without an obligation:
   shell does around the definitions — running the module under the reported limits,
   starting the generator, writing the one output file (`Effects.allowed`) — is a trust
   boundary (`TrustBoundary`);
+* the verification of a pipeline (the operations `verify`, `check` and `instruct`, executable
+  of the verifier) — `Verify.outcome` with everything it uses: the model of the run
+  (`Verify.modelOf`, from the answer of `Translate.step` computed in the same run), the
+  identification of the requirement system (`Spec.System.identity`), the structural
+  problems (`Spec.System.problems`, `Spec.evidenceProblems`, `Verify.draftProblems`), the
+  expected theorems of an evidence item (`Verify.expected`), the judgement of the facts
+  about a theorem (`Verify.TheoremFact.accepted`, `Verify.allowedAxioms`), the checkers and
+  the request (`Verify.checkers`, `Verify.request`), `Cli.verifyOutcome` and `mkReport`
+  unchanged, the outcomes of the draft check and of the proof check
+  (`Verify.draftOutcome`, `Verify.proofOutcome`), and the texts (`Verify.headline`,
+  `Verify.reportJson`, `Verify.reportText`, `Verify.goalsModule`, `Verify.workPackageJson`);
+  the decision how a generated file is written (`Effects.writeEffect`,
+  `Effects.carriesMarker`). The shell starts the programs, hands over the content of the
+  files and the answers of the analyzer as bytes, and prints or writes what the verifier
+  decided; it selects no field of a requirement system, of evidence or of a report and
+  decides nothing, so there is no obligation of agreement for it. What the verifier
+  program does with Lean's own interfaces and hands to these definitions as facts — loading
+  the compiled modules, reading the literals, building the goal term from the model,
+  comparing it with the type of a theorem, replaying a theorem in the kernel, collecting
+  axioms, computing digests — is no definition of this specification and is a trust
+  boundary (`Verify.Run`, `TrustBoundary`);
 * the display model of the requirement catalog — `Catalog.ofTm`, `Catalog.statementView`,
   `Catalog.catalog`, `Catalog.diff`, `Reach.reach`, `Review.canonicalOf`,
   `Catalog.display`, `Table.agrees`;

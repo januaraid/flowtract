@@ -9,9 +9,9 @@ The permission (`allowed`) is stated **per operation**:
 | operation | reads | writes | runs |
 |---|---|---|---|
 | `describe` | nothing | nothing | nothing |
-| `instruct` | project, specification, the product to repair | nothing | nothing |
-| `check` | project, specification, the product | nothing | elaborator and proof checker |
-| `verify` | project, specification | the report, if an output directory is named | elaborator and proof checker |
+| `instruct` | Lean project, specification, compiled artifacts | the generated Lean module and the work package, if an output directory is named | model generator, translator, analyzer, Lean build, proof checker |
+| `check` | Lean project, specification, compiled artifacts | nothing | model generator, translator, analyzer, Lean build, proof checker |
+| `verify` | Lean project, specification, compiled artifacts | the report and the generated Lean module, if an output directory is named | model generator, translator, analyzer, Lean build, proof checker |
 | `docs` | project, specification, baseline, given results | the catalog | model generator (reads the compiled modules of the project) |
 | `docs-site` | generated catalog data | the assembled catalog | nothing |
 
@@ -24,7 +24,14 @@ Proved about the permission:
   the baseline and given results are never changed, so a generated or checked
   requirement never replaces the current one implicitly — taking it over is an act of
   the people who own it. Operations that only answer write nothing at all
-  (`answer_operations_write_nothing`).
+  (`answer_operations_write_nothing`: `describe` and `check`).
+* **Generated files.** `verify` and `instruct` write a Lean module that Flowtract
+  generates (the model and the goals of the run). Such a file begins with a fixed marker
+  line (`generatedMarker`). A file that begins with the marker may be replaced by the next
+  run without the option `overwrite` (`Effect.replaceGenerated`); any other existing file
+  is replaced only with it (`writeEffect`, `writeEffect_allowed`). That a file on disk
+  begins with the marker is read by the shell; the marker is not a protection against a
+  person who writes it into a file of their own.
 * **No external communication and no access to data** (`no_network`): there is no effect
   that reaches a database or any other system. Flowtract calls no AI, connects to no
   execution engine, runs no query, and sends SQL, schemas, data and credentials nowhere.
@@ -85,7 +92,9 @@ open Flowtract Flowtract.Cli
 
 例: `check` 操作が、提出された証明を確かめるために起動する証明検査プログラム。 -/
 inductive Program where
-  /-- Elaborates Lean source into proof objects. Executes code contained in the source.
+  /-- Elaborates Lean source into proof objects: the Lean build tool run on the Lean
+  project of the user (`lake build` of the modules with the specification, the proofs and
+  the generated module). Executes code contained in the source.
 
   意味: Lean のソースを解釈して証明の対象にするプログラム。ソースに含まれるコードを実行する。 -/
   | leanElaborator
@@ -96,7 +105,10 @@ inductive Program where
   意味: カタログの表示モデルを作るプログラム。プロジェクトのコンパイル済みのモジュール（事前に
   ビルドされたもの）を読み込み、そこにある宣言から表示モデルを作る。ソースの解釈はしない。 -/
   | modelGenerator
-  /-- Replays proof objects in a kernel and audits their axioms. -/
+  /-- Replays proof objects in a kernel and audits their axioms: the verifier of this
+  specification, which loads the compiled modules of the project, reads the requirement
+  systems and the evidence as literals, compares the type of every named theorem with the
+  goal of the run and reports the facts `Flowtract.Verify.Run` decides from. -/
   | proofChecker
   /-- Runs the reading rules of this specification (`Flowtract.Adapter.Read`) on the
   content of the compiled artifacts that it is handed. It opens no file, elaborates no
@@ -148,6 +160,12 @@ inductive Effect where
 
   例: 出力ディレクトリ `out` に既にある `report.json` を新しい内容で置き換える。 -/
   | replaceFile (dir name : String)
+  /-- Replace an existing file `name` in directory `dir` that begins with the marker of
+  generated files (`generatedMarker`): a file an earlier run of Flowtract wrote.
+
+  意味: ディレクトリ `dir` に既にあるファイル `name` のうち、生成したファイルの印
+  （`generatedMarker`）で始まるもの（以前の実行が書いたファイル）を置き換えること。 -/
+  | replaceGenerated (dir name : String)
   /-- Communicate with anything outside the machine: a database, an execution engine, an
   AI service, any network address.
 
@@ -182,6 +200,7 @@ def Effect.cls : Effect → EffectClass
   | .readFile .. => .localRead
   | .createFile .. => .localWrite
   | .replaceFile .. => .localWrite
+  | .replaceGenerated .. => .localWrite
   | .network _ => .externalCommunication
   | .spawn .. => .execution
 
@@ -216,9 +235,10 @@ theorem safeName_no_separator (n : String) (h : safeName n = true) :
 `describe` 操作は何も読まない。 -/
 def reads : Operation → List Opt
   | .describe => []
-  | .instruct => [.project, .requirements, .artifact]
-  | .check => [.project, .requirements, .artifact]
-  | .verify => [.project, .requirements]
+  | .instruct =>
+    [.project, .requirements, .compiled, .compiledIncremental, .compiledFullRefresh]
+  | .check => [.project, .requirements, .compiled, .compiledIncremental, .compiledFullRefresh]
+  | .verify => [.project, .requirements, .compiled, .compiledIncremental, .compiledFullRefresh]
   | .read => [.compiled, .compiledIncremental, .compiledFullRefresh]
   | .translate => [.project, .compiled, .compiledIncremental, .compiledFullRefresh]
   | .docs => [.project, .requirements, .baseline, .results]
@@ -226,16 +246,27 @@ def reads : Operation → List Opt
 
 /-- The operations that write files (into the output directory). -/
 def writes : Operation → Bool
-  | .verify | .translate | .docs | .docsSite => true
-  | .describe | .instruct | .check | .read => false
+  | .verify | .instruct | .translate | .docs | .docsSite => true
+  | .describe | .check | .read => false
+
+/-- The operations that write a file Flowtract generates anew at every run (the Lean
+module with the model and the goals), and may therefore replace a file that begins with
+the marker of generated files.
+
+意味: 実行のたびに生成し直すファイル（モデルと証明目標の Lean モジュール）を書く操作。これらの
+操作は、生成したファイルの印で始まる既存のファイルを置き換えてよい。 -/
+def regenerates : Operation → Bool
+  | .verify | .instruct => true
+  | _ => false
 
 /-- The programs an operation may run. -/
 def programs : Operation → List Program
-  | .check | .verify => [.leanElaborator, .proofChecker]
+  | .check | .verify | .instruct =>
+    [.modelGenerator, .translator, .analyzer, .leanElaborator, .proofChecker]
   | .docs => [.modelGenerator]
   | .read => [.artifactReader]
   | .translate => [.modelGenerator, .translator, .analyzer]
-  | .describe | .instruct | .docsSite => []
+  | .describe | .docsSite => []
 
 /-- The directories an invocation reads. -/
 def readRoots (inv : Invocation) : List String :=
@@ -270,6 +301,7 @@ def allowed (g : Grant) : Effect → Bool
   | .readFile dir _ => (readRoots g.invocation).contains dir
   | .createFile dir name => writable g dir name
   | .replaceFile dir name => writable g dir name && g.invocation.get .overwrite == some "yes"
+  | .replaceGenerated dir name => writable g dir name && regenerates g.invocation.operation
   | .network _ => false
   | .spawn p => (programs g.invocation.operation).contains p
 
@@ -297,15 +329,18 @@ theorem writable_iff (g : Grant) (dir name : String) :
       dir ∉ readRoots g.invocation ∧ safeName name = true := by
   simp [writable, and_assoc]
 
-/-- A local write is one of the two write effects on a writable place. -/
+/-- A local write is one of the three write effects on a writable place. -/
 theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     (h : allowed g e = true) : ∃ dir name, writable g dir name = true ∧
-      (e = .createFile dir name ∨ e = .replaceFile dir name) := by
+      (e = .createFile dir name ∨ e = .replaceFile dir name ∨ e = .replaceGenerated dir name) := by
   cases e with
   | createFile d n => exact ⟨d, n, h, Or.inl rfl⟩
   | replaceFile d n =>
     simp only [allowed, Bool.and_eq_true] at h
-    exact ⟨d, n, h.1, Or.inr rfl⟩
+    exact ⟨d, n, h.1, Or.inr (Or.inl rfl)⟩
+  | replaceGenerated d n =>
+    simp only [allowed, Bool.and_eq_true] at h
+    exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
   | readFile _ _ | network _ | spawn _ => cases he
 
 /-- **Writes are confined**: only into the output directory the invocation names, under a
@@ -318,7 +353,8 @@ plain file name.
 * `name` — 書き込むファイルの名前（素直な名前）。例: `report.json` -/
 theorem write_confined (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     (h : allowed g e = true) : ∃ dir name, g.invocation.get .out = some dir ∧
-      safeName name = true ∧ (e = .createFile dir name ∨ e = .replaceFile dir name) := by
+      safeName name = true ∧
+        (e = .createFile dir name ∨ e = .replaceFile dir name ∨ e = .replaceGenerated dir name) := by
   obtain ⟨dir, name, hw, hk⟩ := write_writable g e he h
   have := (writable_iff g dir name).1 hw
   exact ⟨dir, name, this.2.1, this.2.2.2, hk⟩
@@ -348,26 +384,28 @@ operation reads — the specification, the project, the baseline, given results 
 product under check. -/
 theorem inputs_not_written (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     (h : allowed g e = true) (dir name : String)
-    (hk : e = .createFile dir name ∨ e = .replaceFile dir name) :
+    (hk : e = .createFile dir name ∨ e = .replaceFile dir name ∨ e = .replaceGenerated dir name) :
     allowed g (.readFile dir name) = false := by
   obtain ⟨d, n, hw, hk'⟩ := write_writable g e he h
   have hd : d = dir := by
-    rcases hk with rfl | rfl <;> rcases hk' with h' | h' <;> cases h' <;> rfl
+    rcases hk with rfl | rfl | rfl <;> rcases hk' with h' | h' | h' <;> cases h' <;> rfl
   subst hd
   have := ((writable_iff g d n).1 hw).2.2.1
   simp [allowed, this]
 
-/-- **Operations that only answer write nothing**: describing, instructing and checking
-leave the file system as it is, whatever options are given. -/
+/-- **Operations that only answer write nothing**: describing and checking leave the
+file system as it is, whatever options are given. (`instruct` writes the generated Lean
+module and the work package into the named output directory, and nothing without one:
+`no_write_without_out`.) -/
 theorem answer_operations_write_nothing (g : Grant)
-    (hop : g.invocation.operation = .describe ∨ g.invocation.operation = .instruct ∨
-      g.invocation.operation = .check) (e : Effect) (he : e.cls = .localWrite) :
+    (hop : g.invocation.operation = .describe ∨ g.invocation.operation = .check)
+    (e : Effect) (he : e.cls = .localWrite) :
     allowed g e = false := by
   cases h : allowed g e
   · rfl
   · obtain ⟨dir, name, hw, _⟩ := write_writable g e he h
     have := ((writable_iff g dir name).1 hw).1
-    rcases hop with ho | ho | ho <;> simp [writes, ho] at this
+    rcases hop with ho | ho <;> simp [writes, ho] at this
 
 /-- **起動できるプログラムは、その操作が使うものだけである。** 起動できるプログラムは決まった
 一覧（Lean の解釈プログラムと証明検査プログラム）に限られ、そのうち、その操作が使うものだけが
@@ -405,7 +443,86 @@ theorem permitted_safe (g : Grant) (trace : List Effect) (h : Permitted g trace)
   have := h e he
   cases e with
   | network d => cases this
-  | readFile _ _ | createFile _ _ | replaceFile _ _ | spawn _ => simp [Effect.cls]
+  | readFile _ _ | createFile _ _ | replaceFile _ _ | replaceGenerated _ _ | spawn _ =>
+    simp [Effect.cls]
+
+/-! ## Generated files -/
+
+/-- **The marker of a generated file**: the first line of every Lean module Flowtract
+generates.
+
+意味: 生成したファイルの印。Flowtract が生成する Lean モジュールの最初の行。この行で始まるファイルは、
+次の実行が置き換えてよい。 -/
+def generatedMarker : String :=
+  "-- GENERATED BY FLOWTRACT. DO NOT EDIT: this file is replaced by the next run."
+
+/-- 意味: ファイルの内容が、生成したファイルの印の行で始まっているか。 -/
+def carriesMarker (content : String) : Bool :=
+  content.startsWith (generatedMarker ++ "\n")
+
+/-- **How a generated file is written.** No file there: it is created. A file there and
+the explicit option `overwrite`: it is replaced. A file there that begins with the
+marker: it is replaced as a generated file. Any other file is left as it is and nothing
+is written (`none`).
+
+意味: 生成したファイルの書き方の決定。その場所にファイルが無ければ作る。ファイルがあって、明示の
+オプション `overwrite` があれば置き換える。ファイルがあって、生成したファイルの印で始まっていれば、
+生成したファイルとして置き換える。それ以外の既存のファイルには触れず、何も書かない（「なし」）。
+
+例: 人が書いた `Goals.lean` が既にあり、`--overwrite yes` が無ければ、書かない。 -/
+def writeEffect (overwrite : Bool) (existing : Option String) (dir name : String) :
+    Option Effect :=
+  match existing with
+  | none => some (.createFile dir name)
+  | some content =>
+    if overwrite then some (.replaceFile dir name)
+    else if carriesMarker content then some (.replaceGenerated dir name)
+    else none
+
+/-- **The decided write is a permitted one.** For an operation that writes generated
+files, into a place that is writable, with `overwrite` read from the invocation: whatever
+`writeEffect` decides is allowed.
+
+**決定した書き込みは、許可されたものである。** 生成したファイルを書く操作が、書いてよい場所に、
+呼び出しの `overwrite` に従って書くとき、`writeEffect` が決めた働きかけは、どれも許可の範囲内である。
+
+変数:
+* `g` — 許可。例: `flowtract verify … --out out` の呼び出しの許可
+* `existing` — その場所に既にあるファイルの内容（無ければ「なし」）。例: 前回の実行が書いた `Goals.lean`
+* `dir` — 出力ディレクトリ。例: `out`
+* `name` — ファイル名。例: `Goals.lean`
+* `e` — 決まった働きかけ。例: 生成したファイルとしての置き換え -/
+theorem writeEffect_allowed (g : Grant) (existing : Option String) (dir name : String)
+    (hw : writable g dir name = true) (hr : regenerates g.invocation.operation = true)
+    (e : Effect)
+    (h : writeEffect (g.invocation.get .overwrite == some "yes") existing dir name = some e) :
+    allowed g e = true := by
+  cases existing with
+  | none =>
+    cases h
+    exact hw
+  | some content =>
+    have h' : (if (g.invocation.get .overwrite == some "yes") = true
+        then some (Effect.replaceFile dir name)
+        else if carriesMarker content = true then some (Effect.replaceGenerated dir name)
+        else none) = some e := h
+    cases ho : (g.invocation.get .overwrite == some "yes") with
+    | true =>
+      rw [ho] at h'
+      simp only [ite_true, Option.some.injEq] at h'
+      subst h'
+      simp [allowed, hw, ho]
+    | false =>
+      rw [ho] at h'
+      cases hm : carriesMarker content with
+      | true =>
+        rw [hm] at h'
+        simp only [Bool.false_eq_true, ite_false, ite_true, Option.some.injEq] at h'
+        subst h'
+        simp [allowed, hw, hr]
+      | false =>
+        rw [hm] at h'
+        simp at h'
 
 /-! ## Resource limits and interruption -/
 

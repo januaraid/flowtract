@@ -1,6 +1,7 @@
 import Flowtract.Extract
 import Flowtract.Sql.CoreFns
 import Flowtract.Translate
+import Flowtract.Verify
 
 /-!
 # Flowtract.SemanticsDigest — which semantics a verification was made under
@@ -36,9 +37,23 @@ for users; it is not what identifies the semantics.
   changes the digest. **Outside the scope, and a trust boundary:** the analyzer module
   itself (identified by its pinned digest only), the shell that runs it, and the
   connection of a translation to `Goal.denote`, which still takes the elaboration as an
-  argument (`Elab.resolve`): no definition yet states that the elaboration of a
-  verification is the result of `Translate.step` (phase E3). No digest value has been
-  computed from the real environment; none may be presented as computed.
+  argument (`Elab.resolve`). No digest value has been computed from the real environment;
+  none may be presented as computed.
+* **The concrete proof goals** are in the scope: the roots `Verify.modelSem` (the meaning
+  of the model of a run), `Verify.inputsConform` (the schema premise of the declared input
+  tables), `Verify.postGoal`, `Verify.successGoal` and `Verify.satGoal` (the propositions a
+  proof is checked against). The type of every theorem a verification accepts is one of
+  these applied to the model of the run, so a change of any of them, or of anything they
+  refer to, changes the digest. How a run is assembled from the facts of the proof check
+  (`Flowtract.Verify.Run`) is an acceptance decision and stays outside, like `verify`.
+* **Other identifications by the same method.** `closureDigest` is the same computation
+  for any list of root names; the content identity of a statement, of an assumption, of a
+  proof theorem and of a requirement system is the digest of the closure of that constant
+  (for a requirement system: of the system constant and of every statement and assumption
+  constant it names, `specRoots`).
+* **The bytes that are hashed** are defined here (`Closure.serialize`): a length-prefixed
+  encoding that is injective (`serialize_injective`). So the hypothesis of
+  `digest_sensitive_sha` is about the hash of two byte strings only.
 * **Method.** The declarations are read from the compiled Lean environment of the running
   tool as an `Catalog.Extraction` (the reading the requirement catalog already uses). Each
   declaration has a content identity (`Catalog.Decl.digest`: name, kind, type, body,
@@ -97,15 +112,21 @@ SQL から形式モデルへの変換は、Lean の定義である範囲で対�
 読み取り、変換 `Resolved.convert`、出力の列の導出、判定）と、次に渡す Lean のソースの書き出し
 `Translate.Translation.render`。これらが変われば、ダイジェストは変わる。対象の外にあり、信頼境界で
 あるもの: 解析器のモジュールそのもの（固定したダイジェストで識別するだけ）、それを動かすシェル、
-変換の結果と `Goal.denote` のつながり（`Goal.denote` は今も変換の結果を引数として受け取るだけで、
-検証で使う解決が `Translate.step` の結果であることを述べる定義はまだ無い。E3）。
+変換の結果と `Goal.denote` のつながり（`Goal.denote` は変換の結果を引数として受け取る）。
+
+具体的な証明目標も対象に入る: モデルの意味 `Verify.modelSem`、外部入力テーブルのスキーマの前提
+`Verify.inputsConform`、証明が検査される命題 `Verify.postGoal`・`Verify.successGoal`・
+`Verify.satGoal`。検証が受理する定理の型は、これらを今回のモデルに適用したものなので、これらや、
+これらが参照する定義が変われば、ダイジェストは変わる。
 
 例: `Goal.denote` からは、実装の版の意味 `versionSem`、依存閉包の実行 `dagSem`、ノードの更新
 `nodeSem`、SQL の評価、前提の成立 `AssumptionDef.holds` に届く。 -/
 def roots : List Lean.Name :=
   [``Flowtract.Goal.denote, ``Flowtract.satDenote, ``Flowtract.closureStatus,
     ``Flowtract.targetSchema, ``Flowtract.Sql.Registry.core,
-    ``Flowtract.Translate.step, ``Flowtract.Translate.Translation.render]
+    ``Flowtract.Translate.step, ``Flowtract.Translate.Translation.render,
+    ``Flowtract.Verify.modelSem, ``Flowtract.Verify.inputsConform,
+    ``Flowtract.Verify.postGoal, ``Flowtract.Verify.successGoal, ``Flowtract.Verify.satGoal]
 
 /-- 意味: 出発点の宣言の名前を、抽出結果の宣言の名前と同じ書き方の文字列にしたもの。
 
@@ -376,5 +397,187 @@ theorem missing_root_no_digest (h : Closure → Digest) (limit : Nat) (x : Extra
         | some v => simp [ih hm]
   unfold digest closure rootIds
   simp [key rootNames hn]
+
+/-! ## Other roots, and the bytes that are hashed -/
+
+/-- **The digest of the closure of any roots**: the computation of `digest` for a given
+list of root names. Used for the content identity of a statement, an assumption, a proof
+theorem (`[name]`) and of a requirement system (`specRoots`).
+
+意味: 任意の出発点についての、範囲のダイジェスト。`digest` と同じ計算を、与えた名前の一覧から行う。
+要件の文・前提・証明の定理の内容の識別値（その定数 1 つを出発点にする）と、要件体系の識別値
+（`specRoots`）に使う。範囲が決まらなければ「なし」。
+
+例: `Shop.amountsPositive` を出発点にした値は、その定義と、それが参照する定義の内容で決まる。 -/
+def closureDigest (h : Closure → Digest) (limit : Nat) (x : Extraction) (names : List String) :
+    Option Digest :=
+  (closure limit x names).map h
+
+/-- **The semantics digest is the closure digest of `roots`.** -/
+theorem digest_eq_closureDigest (h : Closure → Digest) (limit : Nat) (x : Extraction) :
+    digest h limit x = closureDigest h limit x rootNames := rfl
+
+/-- The roots of the identification of a requirement system: the constant of the system,
+then the statement constants and the assumption constants it names, in the order given.
+
+意味: 要件体系の識別値の出発点。要件体系の定数、続いて、それが名前で挙げる要件の文の定数と前提の
+定数（与えた順）。要件体系の値だけでなく、文と前提の定義の内容が変わっても、識別値が変わる。
+
+例: `Shop.spec`、`Shop.amountsPositive`、`Shop.ordersUnique`。 -/
+def specRoots (system : Lean.Name) (statements assumptions : List Lean.Name) : List String :=
+  (system :: statements ++ assumptions).map (·.toString)
+
+/-- A natural number as bytes: the byte `n` if `n < 255`, otherwise the byte 255 followed
+by the encoding of `n - 255`.
+
+意味: 自然数をバイト列にしたもの。255 未満ならその値の 1 バイト、そうでなければ 255 の 1 バイトに
+続けて `n - 255` の符号。
+
+例: 3 は `[3]`、300 は `[255, 45]`。 -/
+def encNat (n : Nat) : List UInt8 :=
+  if n < 255 then [UInt8.ofNat n] else 255 :: encNat (n - 255)
+termination_by n
+decreasing_by omega
+
+/-- 意味: 符号 `enc` が、続きがあっても一意に読めること。2 つの値の符号にそれぞれ続きを付けた列が
+等しければ、値も続きも等しい。 -/
+def PrefixFree {α : Type} (enc : α → List UInt8) : Prop :=
+  ∀ x y r r', enc x ++ r = enc y ++ r' → x = y ∧ r = r'
+
+theorem ofNat_ne_255 {n : Nat} (h : n < 255) : UInt8.ofNat n ≠ 255 := by
+  intro he
+  have := congrArg UInt8.toNat he
+  simp at this
+  omega
+
+theorem ofNat_inj {n m : Nat} (hn : n < 255) (hm : m < 255) (h : UInt8.ofNat n = UInt8.ofNat m) :
+    n = m := by
+  have := congrArg UInt8.toNat h
+  simp at this
+  omega
+
+theorem encNat_prefixFree : PrefixFree encNat := by
+  intro x
+  induction x using Nat.strongRecOn with
+  | _ x ih =>
+    intro y r r' h
+    rw [encNat.eq_1 x, encNat.eq_1 y] at h
+    by_cases hx : x < 255 <;> by_cases hy : y < 255
+    · simp only [hx, hy, ite_true, List.cons_append, List.nil_append, List.cons.injEq] at h
+      exact ⟨ofNat_inj hx hy h.1, h.2⟩
+    · simp only [hx, hy, ite_true, ite_false, List.cons_append, List.nil_append, List.cons.injEq] at h
+      exact absurd h.1 (ofNat_ne_255 hx)
+    · simp only [hx, hy, ite_true, ite_false, List.cons_append, List.nil_append, List.cons.injEq] at h
+      exact absurd h.1.symm (ofNat_ne_255 hy)
+    · simp only [hx, hy, ite_false, List.cons_append, List.cons.injEq, true_and] at h
+      obtain ⟨h1, h2⟩ := ih (x - 255) (by omega) (y - 255) r r' h
+      exact ⟨by omega, h2⟩
+
+/-- 意味: バイトの並びを、長さを先頭に付けて符号にしたもの。 -/
+def encBytes (l : List UInt8) : List UInt8 := encNat l.length ++ l
+
+theorem encBytes_prefixFree : PrefixFree encBytes := by
+  intro x y r r' h
+  simp only [encBytes, List.append_assoc] at h
+  obtain ⟨hl, h2⟩ := encNat_prefixFree _ _ _ _ h
+  obtain ⟨h3, h4⟩ := List.append_inj h2 hl
+  exact ⟨h3, h4⟩
+
+/-- 意味: 文字列を、UTF-8 のバイト列の長さとそのバイト列で符号にしたもの。 -/
+def encString (s : String) : List UInt8 := encBytes s.toByteArray.data.toList
+
+theorem encString_prefixFree : PrefixFree encString := by
+  intro x y r r' h
+  obtain ⟨h1, h2⟩ := encBytes_prefixFree _ _ _ _ h
+  refine ⟨String.toByteArray_inj.1 ?_, h2⟩
+  exact ByteArray.ext (Array.toList_inj.1 h1)
+
+/-- 意味: 並びを、要素の数と、各要素の符号を順に並べたもので符号にしたもの。 -/
+def encList {α : Type} (enc : α → List UInt8) (xs : List α) : List UInt8 :=
+  encNat xs.length ++ xs.flatMap enc
+
+theorem flatMap_prefixFree {α : Type} {enc : α → List UInt8} (he : PrefixFree enc) :
+    ∀ (xs ys : List α) (r r' : List UInt8), xs.length = ys.length →
+      xs.flatMap enc ++ r = ys.flatMap enc ++ r' → xs = ys ∧ r = r'
+  | [], [], _, _, _, h => ⟨rfl, by simpa using h⟩
+  | [], _ :: _, _, _, hl, _ => by simp at hl
+  | _ :: _, [], _, _, hl, _ => by simp at hl
+  | x :: xs, y :: ys, r, r', hl, h => by
+    simp only [List.flatMap_cons, List.append_assoc] at h
+    obtain ⟨h1, h2⟩ := he _ _ _ _ h
+    obtain ⟨h3, h4⟩ := flatMap_prefixFree he xs ys r r' (by simpa using hl) h2
+    exact ⟨by rw [h1, h3], h4⟩
+
+theorem encList_prefixFree {α : Type} {enc : α → List UInt8} (he : PrefixFree enc) :
+    PrefixFree (encList enc) := by
+  intro x y r r' h
+  simp only [encList, List.append_assoc] at h
+  obtain ⟨hl, h2⟩ := encNat_prefixFree _ _ _ _ h
+  exact flatMap_prefixFree he x y r r' hl h2
+
+/-- 意味: 範囲の項目 1 つ（宣言の内容識別子と、参照先の内容識別子の並び）の符号。 -/
+def encEntry (e : Digest × List Digest) : List UInt8 := encString e.1 ++ encList encString e.2
+
+theorem encEntry_prefixFree : PrefixFree encEntry := by
+  intro x y r r' h
+  simp only [encEntry, List.append_assoc] at h
+  obtain ⟨h1, h2⟩ := encString_prefixFree _ _ _ _ h
+  obtain ⟨h3, h4⟩ := encList_prefixFree encString_prefixFree _ _ _ _ h2
+  exact ⟨Prod.ext h1 h3, h4⟩
+
+/-- **The bytes of a closure**: the roots, then the entries, every list with its length
+and every string with the length of its UTF-8 bytes in front.
+
+意味: ダイジェストを計算する対象（範囲）を、バイト列にしたもの。出発点の内容識別子の並び、続いて
+項目の並び。どの並びも要素の数を、どの文字列も UTF-8 のバイト数を先頭に付ける。製品は、このバイト列の
+SHA-256 を計算する。
+
+例: 出発点が 1 つ、項目が 1 つの範囲は、`[1]`、出発点の文字列、`[1]`、項目、の順。 -/
+def Closure.serialize (c : Closure) : ByteArray :=
+  ⟨(encList encString c.roots ++ encList encEntry c.entries).toArray⟩
+
+/-- **The serialization is injective**: two closures with the same bytes are the same
+closure. So a difference of closures is a difference of the hashed bytes, and the only
+way two different closures get the same digest is a collision of the hash on their bytes.
+
+**直列化は単射である。** バイト列が同じ 2 つの範囲は、同じ範囲である。したがって、範囲の違いは
+要約されるバイト列の違いであり、違う範囲が同じダイジェストになるのは、要約関数がそのバイト列で
+衝突するときだけである。
+
+変数:
+* `c` — 一方の範囲。例: 変更前の、意味論を定める宣言の内容識別子の一覧
+* `c'` — もう一方の範囲。例: 変更後の一覧 -/
+theorem serialize_injective (c c' : Closure) (h : c.serialize = c'.serialize) : c = c' := by
+  have h1 : encList encString c.roots ++ (encList encEntry c.entries ++ []) =
+      encList encString c'.roots ++ (encList encEntry c'.entries ++ []) := by
+    simpa [Closure.serialize] using congrArg (fun b => b.data.toList) h
+  obtain ⟨hr, h2⟩ := encList_prefixFree encString_prefixFree _ _ _ _ h1
+  obtain ⟨he, -⟩ := encList_prefixFree encEntry_prefixFree _ _ _ _ h2
+  cases c; cases c'; simp_all
+
+/-- **A different closure gives a different digest unless the hash collides on the two
+byte strings.** `digest_sensitive` with the hash of the canonical bytes: the hypothesis
+is now about the hash function `sha` on two byte strings, and about nothing else.
+
+**範囲が違えば、要約関数がその 2 つのバイト列で衝突しない限り、ダイジェストは違う。**
+`digest_sensitive` を、正準なバイト列の要約について述べたもの。仮定は、要約関数 `sha` が 2 つの
+バイト列で衝突しないことだけである（衝突しないことは証明していない）。
+
+変数:
+* `sha` — バイト列を要約値にする関数。例: SHA-256
+* `limit` — 参照をたどる歩数の上限。例: 100000
+* `x` — 一方の環境の抽出結果。例: 変更前の Flowtract の仕様
+* `y` — もう一方の環境の抽出結果。例: `nodeSem` の定義を変えたあとの仕様
+* `cx` — `x` での範囲。例: 変更前の一覧
+* `cy` — `y` での範囲。例: 変更後の一覧
+* `e` — `x` での範囲の項目で、その内容識別子が `y` での範囲に無いもの。例: 変更前の `nodeSem`
+* `e'` — `y` での範囲の任意の項目。例: 変更後の `nodeSem` -/
+theorem digest_sensitive_sha (sha : ByteArray → Digest) (limit : Nat) (x y : Extraction)
+    (cx cy : Closure) (hx : closure limit x rootNames = some cx)
+    (hy : closure limit y rootNames = some cy)
+    (e : Digest × List Digest) (he : e ∈ cx.entries) (hne : ∀ e' ∈ cy.entries, e'.1 ≠ e.1)
+    (hcoll : sha cx.serialize = sha cy.serialize → cx.serialize = cy.serialize) :
+    digest (fun c => sha c.serialize) limit x ≠ digest (fun c => sha c.serialize) limit y :=
+  digest_sensitive _ limit x y cx cy hx hy e he hne fun h => serialize_injective _ _ (hcoll h)
 
 end Flowtract.SemanticsDigest

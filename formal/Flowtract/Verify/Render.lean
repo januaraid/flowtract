@@ -1,0 +1,631 @@
+import Flowtract.Verify.Run
+import Flowtract.Effects
+
+/-!
+# Flowtract.Verify.Render — what `verify` and `instruct` print and write
+
+The texts of the product are definitions of the specification, so that the product prints
+what the specification says and nothing is worded a second time elsewhere:
+
+* `headline` — the first line of every answer of `verify`. It says plainly ESTABLISHED or
+  NOT ESTABLISHED, and that "proved" means under the listed assumptions.
+* `reportJson` — the verification report as the document `flowtract-verify-output/1`.
+* `reportText` — the same report as text for people.
+* `goalsModule` — the Lean source of the generated module: the model of the run and one
+  definition per goal. Its first line is the marker of generated files
+  (`Effects.generatedMarker`).
+* `workPackageJson` — the work package for an external AI, as the document
+  `flowtract-work-package/1`: the package of `Assist.package` together with the concrete
+  goals of the run.
+
+Everything here is a function of the input of the run (`Input`), of its outcome and, for
+the work package, of the package. A rendering decides nothing: the outcome and the exit
+code are those of `Flowtract.Verify.Run`, and a rendering never turns "not proved" into
+anything else. These definitions are **not** roots of the semantics digest: a change of a
+wording does not change what a goal means.
+
+What is not proved: that the JSON text is well-formed JSON for every input (it is built
+with the renderer the translation uses, `Translate.renderJson`), and that the generated
+Lean source elaborates to the model it was rendered from (checked by the product on every
+run: the verifier compares the type of a theorem with the goal built from the model of
+the run, not with the text of this module).
+-/
+
+namespace Flowtract.Verify
+
+open Flowtract.Adapter (Json)
+open Flowtract.Translate (renderJson strs nat queryLean commentSafe)
+open Flowtract.Schema (leanStr)
+
+/-- 意味: 検証の報告の文書の形式の名前。 -/
+def outputFormat : String := "flowtract-verify-output/1"
+
+/-- 意味: 作業パッケージの文書の形式の名前。 -/
+def packageFormat : String := "flowtract-work-package/1"
+
+/-! ## Names of the values of a report -/
+
+def kindName : ObligationKind → String
+  | .post => "post"
+  | .success => "success"
+
+def resultName : Result → String
+  | .proved => "proved"
+  | .notProved => "notProved"
+  | .refuted => "counterexample"
+
+def reasonName : NotProvedReason → String
+  | .noEvidence => "noEvidence"
+  | .conflictingEvidence => "conflictingEvidence"
+  | .unstatedAssumption => "unstatedAssumption"
+  | .invalidAssumptions => "contradictoryAssumptions"
+  | .unknown => "proofNotAccepted"
+  | .unsupported => "unsupported"
+  | .error => "error"
+  | .unusableInput => "unusableInput"
+
+/-- What a reason means, in one sentence. -/
+def reasonText : NotProvedReason → String
+  | .noEvidence => "no evidence was given for this proposition"
+  | .conflictingEvidence => "the evidence for this proposition contradicts itself"
+  | .unstatedAssumption => "the proof uses an assumption the requirement system does not state for this proposition"
+  | .invalidAssumptions => "the stated assumptions were shown to be contradictory"
+  | .unknown => "no proof was accepted for the goal of this run together with a satisfiability witness of the stated assumptions"
+  | .unsupported => "the closure or the execution environment is outside the supported range"
+  | .error => "the theorem named as the proof is missing, is not a proof of the goal generated in this run, was not accepted by the kernel, or depends on an axiom that is not allowed"
+  | .unusableInput => "the input of this proposition cannot be used (the statement is not defined for the target with its columns, or the implementation identity does not check)"
+
+def conditionName : VerifyCondition → String
+  | .evidenceConsistent => "evidenceConsistent"
+  | .wellFormed => "wellFormed"
+  | .target => "target"
+  | .specification => "specification"
+  | .bindings => "bindings"
+  | .evidenceMatched => "evidenceMatched"
+  | .implementation => "implementation"
+  | .environment => "environment"
+  | .support => "support"
+  | .types => "types"
+  | .nonempty => "nonempty"
+  | .obligations => "obligations"
+
+/-- What a failing condition means, in one sentence. -/
+def conditionText : VerifyCondition → String
+  | .evidenceConsistent => "the evidence contradicts itself: an anomaly of the verification mechanism"
+  | .wellFormed => "the requirement system is not well formed (a proposition key is repeated, or one assumption name has two contents)"
+  | .target => "the requirement system is about another target than the one named"
+  | .specification => "the requirement system is not the one read from the project"
+  | .bindings => "evidence does not belong to this run"
+  | .evidenceMatched => "evidence names a proposition the requirement system does not have"
+  | .implementation => "the dependency closure does not check against the compiled artifacts"
+  | .environment => "the execution environment is outside the supported range (the semantics digest of the project is not the one of this tool, or the dialect, the engine or a node kind is not supported)"
+  | .support => "the dependency closure is outside the supported range"
+  | .types => "a statement does not fit the target and its columns, an assumption is not defined, or an assumption is about a table that is not a legitimate input"
+  | .nonempty => "the requirement system has no proposition: there is nothing to verify"
+  | .obligations => "a proposition is not proved"
+
+def useName : AssumptionUse → String
+  | .needsConfirmation => "needsOutsideConfirmation"
+  | .unused => "unusedInThisRun"
+  | .undetermined => "undetermined"
+
+def aboutName : AssumptionAbout → String
+  | .initialState => "initialState"
+  | .preState => "stateBeforeUpdate"
+  | .otherInputs => "otherInputs"
+
+def closureName : ClosureStatus → String
+  | .supported => "supported"
+  | .unresolved => "unresolved"
+  | .notLowerable => "notLowerable"
+  | .illTyped => "illTyped"
+  | .unsupportedUpdate => "unsupportedUpdate"
+
+def unusedName : UnusedReason → String
+  | .otherSemantics => "otherSemantics"
+  | .otherImplementation => "otherImplementation"
+  | .otherGoal => "otherGoal"
+
+def supportName : NodeSupport → String
+  | .supported => "supported"
+  | .unresolved => "unresolved"
+  | .orderDependent => "orderDependent"
+  | .unsupportedCalls _ => "unsupportedCalls"
+  | .unsupportedUpdate _ => "unsupportedUpdate"
+
+/-! ## The first line -/
+
+/-- **The first line of every answer of `verify`.** ESTABLISHED only for a report in which
+every condition holds; everything else is NOT ESTABLISHED, with what kind of end it is.
+
+意味: `verify` のどの答えでも最初に置く行。報告のすべての条件が成り立つときだけ「成立」
+（ESTABLISHED）、それ以外はすべて「不成立」（NOT ESTABLISHED）で、どういう終わり方かを添える。
+「証明済み」が、並べた前提のもとでの証明であり、実データで確かめたものではないことも述べる。
+
+例: 命題 3 件がすべて証明済みなら `VERIFICATION ESTABLISHED: …`。 -/
+def headline (target : String) (o : Cli.Outcome) : String :=
+  let scope := " \"Proved\" means: proved by a Lean proof, for the formal model of the given compiled artifacts, under the listed assumptions and outside premises; nothing was confirmed on real data, and no release decision is made."
+  match o with
+  | .verified r =>
+    if r.established then
+      "VERIFICATION ESTABLISHED: every formal proposition of the requirement system of " ++ target ++
+        " (" ++ toString r.obligations.length ++ ") is proved." ++ scope
+    else
+      "VERIFICATION NOT ESTABLISHED for " ++ target ++ ": " ++
+        (match r.exitReason with
+          | some k => conditionText k
+          | none => "a condition of the verification does not hold") ++ "." ++ scope
+  | .failed d =>
+    "VERIFICATION NOT ESTABLISHED for " ++ target ++
+      ": the processing of the tool failed and nothing is concluded (" ++ d ++ "). This is not a statement about the requirements or the SQL."
+  | .interrupted _ =>
+    "VERIFICATION NOT ESTABLISHED for " ++ target ++
+      ": the run was stopped by a resource limit and nothing is concluded."
+  | .input _ =>
+    "VERIFICATION NOT ESTABLISHED for " ++ target ++ ": the input cannot be used; nothing was verified."
+  | .unsupported _ =>
+    "VERIFICATION NOT ESTABLISHED for " ++ target ++
+      ": the processing is outside the supported range; nothing was verified."
+  | .usage _ => "VERIFICATION NOT ESTABLISHED: the invocation is wrong; nothing was run."
+  | .checked _ | .delivered => "VERIFICATION NOT ESTABLISHED: no verification was requested."
+
+/-- **What a verification rests on and cannot establish**; stated in every report, after
+the statements of the translation (`Translate.trustStatements`).
+
+意味: 検証が拠って立ち、検証自身では確かめられないこと（信頼境界）。変換の信頼境界の文に続けて、
+どの報告にも書く。 -/
+def trustStatements : List String :=
+  [ "A proposition is reported as proved when the Lean kernel accepted a theorem of the project whose type is the goal generated in this run from the model of the given compiled artifacts, and the theorem depends on no axiom other than propext, Classical.choice and Quot.sound. The kernel, the Lean toolchain and the loading of the compiled modules of the project are trusted.",
+    "Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it.",
+    "The stated assumptions and the declared schemas of the external input tables are premises of the proofs. That they hold in a real environment is confirmed outside Flowtract (outsidePremises, assumptions.needingOutsideConfirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it.",
+    "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, and that nothing outside the dependency closure writes the tables is not established.",
+    "The semantics digest identifies the formal semantics the goals are stated in. That the value built into the tool is the digest of the definitions compiled into the tool, and the hash function, are trusted.",
+    "The identification of the specification, of statements, assumptions and proofs is computed from the compiled project by the verifier; it identifies what was checked and manages no versions." ]
+
+/-! ## The report as a document -/
+
+def refJson (a : String × Digest) : Json := .obj [("name", .str a.1), ("digest", .str a.2)]
+
+def optStr : Option String → Json
+  | some s => .str s
+  | none => .null
+
+/-- The names a system gives a proposition: its requirement, the text of its condition,
+the statement constant and the assumption constants. -/
+structure PropositionText where
+  requirement : String
+  title : String
+  condition : String
+  proposition : Spec.Proposition
+
+/-- 意味: 要件体系の命題それぞれに、属する要件と条件の文を添えた一覧。 -/
+def propositionTexts (s : Spec.System) : List PropositionText :=
+  s.requirements.flatMap fun r => r.conditions.flatMap fun c =>
+    c.propositions.map fun p => ⟨r.id, r.title, c.text, p⟩
+
+def findText (s : Spec.System) (key : String × ObligationKind) : Option PropositionText :=
+  (propositionTexts s).find? fun t => t.proposition.id == key.1 && t.proposition.kind == key.2
+
+def theoremFactJson (f : TheoremFact) : Json :=
+  .obj [("theorem", .str f.name.toString), ("present", .bool f.present), ("digest", .str f.digest),
+    ("typeIsGoalOfThisRun", .str (match f.typeMatches with
+      | .yes => "yes" | .no => "no" | .failed _ => "checkFailed")),
+    ("kernelAccepted", .str (match f.replayed with
+      | .yes => "yes" | .no => "no" | .failed _ => "checkFailed")),
+    ("axioms", strs (f.axioms.map (·.toString))),
+    ("axiomsAllowed", .bool f.clean)]
+
+def entryJson (en : Entry) : Json :=
+  .obj [("proposition", .str en.evidence.proposition), ("kind", .str (kindName en.evidence.kind)),
+    ("proof", .str en.evidence.proof.toString),
+    ("used", strs (en.evidence.used.map (·.toString))),
+    ("witness", .str en.evidence.witness.toString),
+    ("accepted", .bool (en.proofAccepted && en.proofClean)),
+    ("facts", match en.fact with
+      | none => .null
+      | some f => .obj [("proof", theoremFactJson f.proof), ("witness", theoremFactJson f.witness),
+          ("usedWitness", match f.usedWitness with
+            | some w => theoremFactJson w
+            | none => .null)])]
+
+def obligationJson (i : Input) (row : ObligationRow) : Json :=
+  let t := findText i.system row.key
+  .obj [("id", .str row.key.1), ("kind", .str (kindName row.key.2)),
+    ("requirement", optStr (t.map (·.requirement))),
+    ("condition", optStr (t.map (·.condition))),
+    ("statement", optStr (t.map (·.proposition.statement.toString))),
+    ("statementDigest", .str row.statement),
+    ("statedAssumptions", .arr (row.assumptions.map refJson)),
+    ("result", .str (resultName row.result)),
+    ("reasons", .arr (row.reasons.map fun x =>
+      .obj [("code", .str (reasonName x)), ("text", .str (reasonText x))])),
+    ("usedAssumptions", .arr (row.used.map fun u =>
+      .obj [("name", .str u.assumption.1), ("digest", .str u.assumption.2),
+        ("about", optStr (u.about.map aboutName))])),
+    ("evidence", .arr (((entries i).filter fun en =>
+      (en.evidence.proposition, en.evidence.kind) == row.key).map entryJson))]
+
+def assumptionJson (row : AssumptionRow) : Json :=
+  .obj [("name", .str row.assumption.1), ("digest", .str row.assumption.2),
+    ("tables", strs row.declared), ("about", optStr (row.about.map aboutName)),
+    ("use", .str (useName row.use))]
+
+def premiseJson : OutsidePremise → Json
+  | .noInterference tables =>
+    .obj [("kind", .str "noInterference"), ("tables", strs tables),
+      ("text", .str "Nothing outside the dependency closure (other actions, hooks, other projects, manual changes) writes these tables between the statements of the run.")]
+  | .standardUpdate =>
+    .obj [("kind", .str "standardUpdate"),
+      ("text", .str "The framework creates and updates each table with its standard statements: the table of a node is replaced as a whole by the result of its query.")]
+  | .existingSchema e =>
+    .obj [("kind", .str "existingSchema"), ("table", .str e.table),
+      ("text", .str "The existing table has the expected schema.")]
+  | .inputSchema t =>
+    .obj [("kind", .str "inputSchema"), ("table", .str t.table),
+      ("columns", .arr (t.columns.map Schema.Column.toJson)),
+      ("text", .str (Translate.inputSchemaStatement t))]
+
+/-- The outside premises of a run: those of the report, the concrete schema of every
+declared input table (which column of which table is expected to be what), and the
+premises of the reading.
+
+意味: 実行の外部の前提。報告の前提、宣言された外部入力テーブルごとの具体的なスキーマ（どのテーブルの
+どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
+def outsidePremisesJson (i : Input) (r : Report) : Json :=
+  .arr (r.outsidePremises.map premiseJson ++ i.model.inputs.map (premiseJson ∘ .inputSchema) ++
+    i.translation.readingPremises.map fun p => .obj [("kind", .str "statement"), ("text", .str p)])
+
+def identityJson (i : Input) : Json :=
+  let t := i.translation
+  .obj [("target", .str t.target),
+    ("specification", .obj [("digest", .str i.specDigest), ("target", .str i.system.target)]),
+    ("implementation", .obj
+      [("revision", .str i.revision),
+       ("compiledArtifacts", .arr (t.artifacts.map fun a =>
+          .obj [("option", .str a.1), ("name", .str a.2.1), ("sha256", .str a.2.2)])),
+       ("closure", .arr (i.closure.map fun n => .obj [("node", .str n.1), ("definitionDigest", .str n.2)])),
+       ("configuration", .obj [("framework", .str t.framework), ("dialect", .str i.dialect),
+          ("engine", .str i.engine)]),
+       ("schemasSha256", .str t.schemasSha256),
+       ("analyzer", .obj [("moduleSha256", .str t.bundle.moduleSha256),
+          ("descriptorSha256", .str t.bundle.descriptorSha256), ("identity", .str t.bundle.identity)]),
+       ("requests", .arr (t.exchanges.map fun x =>
+          .obj [("id", .str x.id), ("entry", .str x.entry), ("requestSha256", .str x.requestSha256),
+            ("responseSha256", .str x.responseSha256)]))]),
+    ("semanticsDigest", .obj [("project", .str i.projectSemantics), ("tool", .str i.toolSemantics),
+      ("same", .bool (i.projectSemantics == i.toolSemantics))]),
+    ("toolVersions", .arr (i.toolVersions.map fun v => .obj [("name", .str v.1), ("version", .str v.2)]))]
+
+def reasonJson (o : Cli.Outcome) : Json :=
+  match o with
+  | .verified r =>
+    match r.exitReason with
+    | none => .obj [("code", .str "established")]
+    | some k => .obj [("code", .str (conditionName k)), ("text", .str (conditionText k))]
+  | .failed d => .obj [("code", .str "processingFailed"), ("text", .str d)]
+  | .interrupted .time => .obj [("code", .str "timeLimit")]
+  | .interrupted .memory => .obj [("code", .str "memoryLimit")]
+  | .input (.artifact d) => .obj [("code", .str "unusableInput"), ("text", .str d)]
+  | .input _ => .obj [("code", .str "unusableInput")]
+  | .unsupported _ => .obj [("code", .str "unsupported")]
+  | .usage _ => .obj [("code", .str "usage")]
+  | .checked n => .obj [("code", .str "checked"), ("problems", nat n)]
+  | .delivered => .obj [("code", .str "delivered")]
+
+/-- **The verification report as a document** (`flowtract-verify-output/1`). The first
+member is the format, the second the first line (`headline`). A run without a report (a
+failure of the tool, unusable input) has the identification and the reason, and no result
+of any proposition.
+
+意味: 検証の報告の文書（`flowtract-verify-output/1`）。対象、仕様と実装の識別、命題ごとの結果と
+理由と証拠についての事実、形式化されていない条件、前提（外部で確認が要るもの、今回の証明で
+使われなかったもの、判定できないもの）、対応範囲外のノード、使わなかった証拠と理由、どの命題にも
+対応しない証拠、外部の前提（入力テーブルの具体的なスキーマを含む）、信頼境界、終了コードと機械可読の
+理由、来歴。報告を伴わない終わり方（ツールの処理の失敗、入力が使えない）では、識別と理由だけを持ち、
+命題の結果は 1 つも持たない。 -/
+def reportJson (i : Input) (o : Cli.Outcome) : Json :=
+  let head : List (String × Json) :=
+    [("schema", .str outputFormat),
+     ("message", .str (headline i.translation.target o)),
+     ("established", .bool (match o with
+        | .verified r => r.established
+        | _ => false)),
+     ("exit", nat (Cli.exitCode o)),
+     ("reason", reasonJson o),
+     ("identity", identityJson i)]
+  let body : List (String × Json) :=
+    match o with
+    | .verified r =>
+      [("conditions", .arr (r.conditions.map fun c =>
+          .obj [("condition", .str (conditionName c.1)), ("holds", .bool c.2)])),
+       ("propositions", .arr (r.obligations.map (obligationJson i))),
+       ("unformalizedConditions", .arr ((i.system.requirements.flatMap fun q =>
+          q.conditions.zipIdx.filterMap fun (c, k) =>
+            if c.propositions.isEmpty then
+              some (.obj [("condition", .str (Spec.conditionLabel q.id k)),
+                ("requirement", .str q.id), ("text", .str c.text)])
+            else none))),
+       ("assumptions", .obj
+          [("needingOutsideConfirmation", .arr ((r.assumptionRows.filter
+              (·.use == .needsConfirmation)).map assumptionJson)),
+           ("unusedInThisRun", .arr ((r.assumptionRows.filter (·.use == .unused)).map assumptionJson)),
+           ("undetermined", .arr ((r.assumptionRows.filter
+              (·.use == .undetermined)).map assumptionJson))]),
+       ("closure", .obj [("status", .str (closureName r.closure)),
+          ("nodes", .arr (r.nodes.map fun n =>
+            .obj [("node", .str n.name), ("definitionDigest", .str n.sql),
+              ("support", .str (supportName n.support)),
+              ("declaredUnsupported", .arr (n.declaredUnsupported.map fun d =>
+                .obj [("feature", .str d.1), ("declared", .str d.2)]))]))]),
+       ("unusedEvidence", .arr (r.unused.map fun u =>
+          .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
+            ("reason", .str (unusedName u.reason))])),
+       ("unmatchedEvidence", .arr (r.unmatched.map fun u =>
+          .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
+            ("reason", .str "the requirement system has no such proposition")])),
+       ("outsidePremises", outsidePremisesJson i r)]
+    | _ => []
+  .obj (head ++ body ++
+    [("trustBoundary", strs (Translate.trustStatements ++ trustStatements)),
+     ("warnings", .arr (i.translation.warnings.map fun w =>
+        .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
+     ("notAnalysed", .arr (i.translation.notAnalysed.map fun f =>
+        .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))])
+
+/-! ## The report as text for people -/
+
+def lines (xs : List String) : String := String.join (xs.map (· ++ "\n"))
+
+def bullet (xs : List String) : List String :=
+  if xs.isEmpty then ["  (none)"] else xs.map ("  - " ++ ·)
+
+def obligationLines (i : Input) (row : ObligationRow) : List String :=
+  let t := findText i.system row.key
+  ["  " ++ row.key.1 ++ " [" ++ kindName row.key.2 ++ "]: " ++
+      (match row.result with
+        | .proved => "PROVED (under the assumptions listed for it)"
+        | .notProved => "NOT PROVED"
+        | .refuted => "COUNTEREXAMPLE"),
+   "      condition: " ++ ((t.map (·.condition)).getD "(not found in the requirement system)"),
+   "      statement: " ++ ((t.map (·.proposition.statement.toString)).getD row.statement)] ++
+  row.reasons.map (fun x => "      reason: " ++ reasonText x) ++
+  (if row.used.isEmpty then [] else
+    ["      assumptions among the hypotheses of the accepted proof: " ++
+      ", ".intercalate (row.used.map (·.assumption.1))])
+
+/-- **The verification report as text.** The first line is `headline`.
+
+意味: 検証の報告を、人が読む文にしたもの。最初の行は `headline`。内容は `reportJson` と同じ報告から
+作り、判定を変えない。 -/
+def reportText (i : Input) (o : Cli.Outcome) : String :=
+  let t := i.translation
+  let head :=
+    [headline t.target o, "",
+     "Exit code: " ++ toString (Cli.exitCode o), "",
+     "Target: " ++ t.target,
+     "Specification: " ++ i.specDigest,
+     "Compiled artifacts: " ++ ", ".intercalate (t.artifacts.map fun a => a.1 ++ " " ++ a.2.2),
+     "Dependency closure: " ++ ", ".intercalate (i.closure.map fun n => n.1 ++ " (" ++ n.2 ++ ")"),
+     "Framework, dialect, engine: " ++ t.framework ++ ", " ++ i.dialect ++ ", " ++ i.engine,
+     "Semantics digest: project " ++ i.projectSemantics ++ ", tool " ++ i.toolSemantics,
+     "Tools: " ++ ", ".intercalate (i.toolVersions.map fun v => v.1 ++ " " ++ v.2), ""]
+  let body :=
+    match o with
+    | .verified r =>
+      ["Propositions:"] ++
+      (if r.obligations.isEmpty then ["  (none: there is nothing to verify)"]
+        else r.obligations.flatMap (obligationLines i)) ++
+      ["", "Conditions written in words without a formal proposition (nothing is claimed for them):"] ++
+      bullet (i.system.requirements.flatMap fun q =>
+        q.conditions.zipIdx.filterMap fun (c, k) =>
+          if c.propositions.isEmpty then some (Spec.conditionLabel q.id k ++ ": " ++ c.text) else none) ++
+      ["", "Assumptions that need confirmation outside Flowtract (a proof established in this run has them among its hypotheses):"] ++
+      bullet ((r.assumptionRows.filter (·.use == .needsConfirmation)).map fun a =>
+        a.assumption.1 ++ " (tables: " ++ ", ".intercalate a.declared ++ ")") ++
+      ["", "Assumptions stated and not used by a proof established in this run (this does not mean that they hold):"] ++
+      bullet ((r.assumptionRows.filter (·.use == .unused)).map (·.assumption.1)) ++
+      ["", "Assumptions whose use could not be determined:"] ++
+      bullet ((r.assumptionRows.filter (·.use == .undetermined)).map (·.assumption.1)) ++
+      ["", "Dependency closure: " ++ closureName r.closure] ++
+      bullet ((r.nodes.filter fun n => n.support != .supported || !n.declaredUnsupported.isEmpty).map
+        fun n => n.name ++ ": " ++ supportName n.support) ++
+      ["", "Evidence that was not used:"] ++
+      bullet (r.unused.map (fun u => u.key.1 ++ " [" ++ kindName u.key.2 ++ "]: " ++ unusedName u.reason) ++
+        r.unmatched.map fun u => u.key.1 ++ " [" ++ kindName u.key.2 ++
+          "]: the requirement system has no such proposition") ++
+      ["", "Outside premises (not confirmed by Flowtract; no real environment was read):"] ++
+      bullet (i.model.inputs.map Translate.inputSchemaStatement ++ t.readingPremises ++
+        ["Nothing outside the dependency closure writes the tables of the closure during the run.",
+         "The framework replaces the table of each node as a whole by the result of its query."]) ++
+      [""]
+    | _ => ["No proposition was judged.", ""]
+  lines (head ++ body ++ ["What this verification rests on and cannot establish:"] ++
+    bullet (Translate.trustStatements ++ trustStatements))
+
+/-! ## The generated Lean module -/
+
+/-- The name of the definition of a goal inside the generated module: the identifier of
+the proposition in guillemets, then the kind.
+
+意味: 生成するモジュールの中での、証明目標の定義の名前。命題の識別子を «» で囲み、種類を続ける。
+
+例: 命題 `R-01.positive` の事後条件は `«R-01.positive».post`。 -/
+def goalName (id : String) (kind : ObligationKind) : String :=
+  "«" ++ String.ofList (id.toList.map fun c => if c = '»' || c = '\n' || c = '\r' then '_' else c) ++
+    "»." ++ kindName kind
+
+def namesLean (ns : List Lean.Name) : String :=
+  "[" ++ ", ".intercalate (ns.map (·.toString)) ++ "]"
+
+/-- The Lean term of a concrete goal, with `model` for the model of the run.
+
+意味: 具体的な証明目標の、Lean の項としての文字（モデルは `model` と書く）。検査のプログラムが
+定理の型と比べる項は、これと同じ形で、`model` が今回の実行のモデルである。
+
+例: `Flowtract.Verify.postGoal model Shop.amountsPositive []`。 -/
+def GoalTerm.lean : GoalTerm → String
+  | .post s as => "Flowtract.Verify.postGoal model " ++ s.toString ++ " " ++ namesLean as
+  | .success s as => "Flowtract.Verify.successGoal model " ++ s.toString ++ " " ++ namesLean as
+  | .sat as => "Flowtract.Verify.satGoal model " ++ namesLean as
+
+/-- The model of a run as Lean source. -/
+def Model.lean (m : Model) : String :=
+  "{ target := " ++ leanStr m.target ++ "\n    inputs := [" ++
+  (if m.inputs.isEmpty then "" else "\n" ++ ",\n".intercalate (m.inputs.map Schema.Table.lean)) ++
+  " ]\n    nodes := [" ++
+  (if m.nodes.isEmpty then "" else "\n" ++ ",\n".intercalate (m.nodes.map fun n =>
+    "  (" ++ leanStr n.1 ++ ",\n    Flowtract.Pipeline.NodeProgram.table\n      " ++
+      queryLean n.2.create ++ ")")) ++ " ] }"
+
+/-- **The generated Lean module**: the model of the run and, for every proposition of the
+requirement system, the goal under the assumptions stated for it and the goal of their
+satisfiability. `namespace` is where the definitions are put, `imports` the modules of the
+project that define the statements and the assumptions. The first line is the marker of
+generated files.
+
+A proof may state its theorem with these definitions (`theorem t : «R-01.positive».post`).
+The file is a convenience for the author and never an input of the judgement: the
+verifier builds the goal from the translation of the run and compares the type of the
+theorem with it, so a module left over from another run makes the proof not accepted.
+
+意味: 生成する Lean モジュールのソース。今回の実行のモデルと、要件体系の命題ごとに、明示された前提の
+もとでの証明目標と、その前提の充足可能性の目標の定義。最初の行は、生成したファイルの印。証明の
+作者は、これらの定義を使って定理を書ける。このファイルは作者のための便宜であり、判定の入力では
+ない（検査は、今回の変換から目標を作って定理の型と比べるので、別の実行の残りのモジュールを使った
+証明は受理されない）。
+
+例: `def «R-01.positive».post : Prop := Flowtract.Verify.postGoal model Shop.amountsPositive []`。 -/
+def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Name) : String :=
+  let stated := fun (p : Spec.Proposition) => i.system.commonAssumptions ++ p.assumptions
+  Effects.generatedMarker ++ "\n" ++
+  "import Flowtract.Verify\n" ++ String.join (imports.map fun m => "import " ++ m.toString ++ "\n") ++
+  "\n/-!\nGenerated by Flowtract from the compiled artifacts of one run. NOTHING IS PROVED HERE.\n\n" ++
+  "The formal model of the dependency closure of " ++ commentSafe i.translation.target ++ " and the proof\n" ++
+  "goals of its requirement system. A proof of a goal is a theorem whose type is the goal.\n" ++
+  "A proof counts only together with a theorem of the satisfiability goal (`….sat`).\n-/\n\n" ++
+  "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.Sql\n\n" ++
+  "/-- The formal model of this run. -/\ndef model : Flowtract.Verify.Model :=\n  " ++
+  i.model.lean ++ "\n\n" ++
+  String.join (i.system.propositions.map fun p =>
+    "/-- Goal of proposition " ++ commentSafe p.id ++ " (" ++ kindName p.kind ++ "). -/\n" ++
+    "def " ++ goalName p.id p.kind ++ " : Prop :=\n  " ++
+    (match p.kind with
+      | .post => GoalTerm.lean (.post p.statement (stated p))
+      | .success => GoalTerm.lean (.success p.statement (stated p))) ++ "\n\n" ++
+    "/-- The assumptions stated for proposition " ++ commentSafe p.id ++ " can hold together. -/\n" ++
+    "def " ++ goalName p.id p.kind ++ ".sat : Prop :=\n  " ++
+    GoalTerm.lean (.sat (stated p)) ++ "\n\n") ++
+  "end " ++ namespaceName.toString ++ "\n"
+
+/-! ## The work package -/
+
+/-- The last component of the printed name of a value (`Flowtract.Assist.Directive.writeLean`
+gives `writeLean`). -/
+def tag {α : Type} [Repr α] (x : α) : String :=
+  ((reprStr x).splitOn ".").getLast!
+
+def unavailableJson : Assist.Unavailable → Json
+  | .text d => .obj [("kind", .str "leanText"), ("digest", .str d)]
+  | .goal k => .obj [("kind", .str "goal"), ("id", .str k.1), ("goalKind", .str (kindName k.2))]
+  | .node n => .obj [("kind", .str "node"), ("node", .str n)]
+  | .dependencies d => .obj [("kind", .str "dependencies"), ("digest", .str d)]
+
+def materialJson (m : Assist.Material) : Json :=
+  .obj [("digest", .str m.digest), ("lean", optStr m.text)]
+
+/-- **The context of a work package of a run**: what `Assist.package` needs from the
+running tool. The Lean text of a goal is the concrete goal of this run (`GoalTerm.lean`);
+the Lean texts of definitions and their dependencies are given by the verifier program,
+which reads them from the project (`text`, `deps`).
+
+意味: 実行の作業パッケージの文脈。`Assist.package` が、実行中のツールから必要とするもの。証明目標の
+Lean の文は、今回の実行の具体的な目標。定義の Lean の文と依存は、検査のプログラムがプロジェクトから
+読んで与える。与えられなかったものは「取得できない」として診断に載り、依存なしとは扱わない。 -/
+def contextOf (i : Input) (imports : List String) (library : List Digest)
+    (text : Digest → Option String) (deps : Digest → Option (List Digest)) (limit : Nat) :
+    Assist.Context :=
+  { toolVersions := i.toolVersions
+    semanticsDigest := i.toolSemantics
+    registry := Sql.Registry.core
+    imports := imports
+    library := library
+    text := text
+    deps := deps
+    limit := limit
+    lowered := fun d => (i.translation.nodes.find? (·.definitionDigest == d)).map fun n =>
+      queryLean n.query
+    goalText := fun g => (i.spec.propositions.zip i.system.propositions).findSome? fun (ps, p) =>
+      if genGoal i.spec i.impl.version ps (i.spec.statedFor ps) = g then
+        some (match p.kind with
+          | .post => GoalTerm.lean (.post p.statement (i.system.commonAssumptions ++ p.assumptions))
+          | .success => GoalTerm.lean (.success p.statement (i.system.commonAssumptions ++ p.assumptions)))
+      else none
+    messages := fun _ => [] }
+
+/-- **The work package as a document** (`flowtract-work-package/1`): the package of
+`Assist.package` (task, rules, definitions with their Lean text, goals, nodes, products,
+how to check, what Flowtract does not judge, what is unavailable) together with what is
+concrete in this run: the generated module, every proposition with its requirement, its
+condition, the names of its goal definitions and the constants it names, the declared
+input tables, and the allowed axioms. A package that is not usable says so (`usable`);
+unavailable information is listed and never read as "no dependencies".
+
+意味: 作業パッケージの文書（`flowtract-work-package/1`）。`Assist.package` のパッケージ（作業の種類、
+規則、Lean の文つきの定義、証明目標、ノード、成果物の出し方、検査の方法、Flowtract が判定しない
+こと、取得できないもの）に、今回の実行で具体的に決まるもの（生成したモジュール、命題ごとの要件・
+条件・目標の定義の名前・名前で挙げた定数、宣言された入力テーブル、認められた公理）を添える。
+使えないパッケージは、そう明示する。 -/
+def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
+    (moduleFile : String) (moduleSource : String) : Json :=
+  .obj [("schema", .str packageFormat),
+    ("message", .str "WORK PACKAGE; NO VERIFICATION WAS PERFORMED OR ESTABLISHED. Products are checked with `flowtract check` and decided by `flowtract verify`."),
+    ("task", .str (tag p.task)),
+    ("usable", .bool p.usable),
+    ("unavailable", .arr (p.unavailable.map unavailableJson)),
+    ("target", optStr p.target),
+    ("toolVersions", .arr (p.toolVersions.map fun v => .obj [("name", .str v.1), ("version", .str v.2)])),
+    ("semanticsDigest", .str p.semanticsDigest),
+    ("directives", strs (p.directives.map tag)),
+    ("notJudged", strs (p.notJudged.map tag)),
+    ("workflow", strs (p.workflow.map tag)),
+    ("products", .arr (p.products.map fun x =>
+      .obj [("kind", .str (tag x.kind)), ("destination", .str x.destination),
+        ("schema", strs (x.schema.map (·.toString)))])),
+    ("check", .str p.check.name),
+    ("imports", strs p.imports),
+    ("allowedAxioms", strs (allowedAxioms.map (·.toString))),
+    ("forbidden", strs ["a proof with an omitted part", "an axiom other than the allowed ones",
+      "a decision by compiled code instead of the kernel", "a definition that bypasses the kernel",
+      "changing the generated module", "changing a statement or an assumption in order to make a proof pass"]),
+    ("definitions", .arr (p.definitions.map materialJson)),
+    ("statements", .arr (p.statements.map materialJson)),
+    ("undeterminedDependencies", strs p.undetermined),
+    ("generatedModule", .obj [("file", .str moduleFile), ("namespace", .str namespaceName.toString),
+      ("lean", .str moduleSource)]),
+    ("model", .obj [("target", .str i.model.target),
+      ("inputs", .arr (i.model.inputs.map Translate.sourceJson)),
+      ("nodes", .arr (i.translation.nodes.map Translate.nodeJson))]),
+    ("propositions", .arr ((propositionTexts i.system).map fun t =>
+      let stated := i.system.commonAssumptions ++ t.proposition.assumptions
+      .obj [("id", .str t.proposition.id), ("kind", .str (kindName t.proposition.kind)),
+        ("requirement", .str t.requirement), ("title", .str t.title), ("condition", .str t.condition),
+        ("statement", .str t.proposition.statement.toString),
+        ("statedAssumptions", strs (stated.map (·.toString))),
+        ("goal", .str (namespaceName.toString ++ "." ++ goalName t.proposition.id t.proposition.kind)),
+        ("goalLean", .str (match t.proposition.kind with
+          | .post => GoalTerm.lean (.post t.proposition.statement stated)
+          | .success => GoalTerm.lean (.success t.proposition.statement stated))),
+        ("satisfiabilityGoal", .str (namespaceName.toString ++ "." ++
+          goalName t.proposition.id t.proposition.kind ++ ".sat")),
+        ("satisfiabilityGoalLean", .str (GoalTerm.lean (.sat stated)))])),
+    ("unformalizedConditions", strs i.system.unformalized),
+    ("goals", .arr (p.goals.map fun g =>
+      .obj [("id", .str g.key.1), ("kind", .str (kindName g.key.2)), ("lean", optStr g.lean)])),
+    ("diagnostics", strs (p.diagnostics.map fun d => reprStr d)),
+    ("messages", strs p.messages),
+    ("evidenceForm", .str "One item of Flowtract.Spec.Evidence per proposition: the proposition id and kind, the theorem that proves the goal, the assumptions it uses (the stated ones when the generated goal definition is proved as it is), and the theorem of the satisfiability goal.")]
+
+/-- 意味: 文書を、出力する文字にしたもの（末尾に改行 1 つ）。 -/
+def renderDocument (j : Json) : String := renderJson j ++ "\n"
+
+end Flowtract.Verify
