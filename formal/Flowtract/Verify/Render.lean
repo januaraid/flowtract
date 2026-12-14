@@ -468,14 +468,23 @@ def GoalTerm.lean : GoalTerm → String
   | .success s as => "Flowtract.Verify.successGoal model " ++ s.toString ++ " " ++ namesLean as
   | .sat as => "Flowtract.Verify.satGoal model " ++ namesLean as
 
-/-- The model of a run as Lean source. -/
+/-- The model of a run as Lean source. A table node is written as the replacement by the
+result of its query, a logical view as its query; the models of a run (`modelOf`) have no
+other kind of node.
+
+意味: 実行のモデルを Lean のソースにしたもの。テーブルのノードは「クエリの結果による全件置換」、
+論理ビューのノードは「クエリ」として書く（実行のモデル `modelOf` に、ほかの種類のノードは無い）。 -/
 def Model.lean (m : Model) : String :=
   "{ target := " ++ leanStr m.target ++ "\n    inputs := [" ++
   (if m.inputs.isEmpty then "" else "\n" ++ ",\n".intercalate (m.inputs.map Schema.Table.lean)) ++
   " ]\n    nodes := [" ++
   (if m.nodes.isEmpty then "" else "\n" ++ ",\n".intercalate (m.nodes.map fun n =>
-    "  (" ++ leanStr n.1 ++ ",\n    Flowtract.Pipeline.NodeProgram.table\n      " ++
-      queryLean n.2.create ++ ")")) ++ " ] }"
+    "  (" ++ leanStr n.1 ++ ",\n    " ++
+      (match n.2 with
+        | .view q => "Flowtract.Pipeline.ClosureNode.view\n      " ++ queryLean q
+        | .table P =>
+          "Flowtract.Pipeline.ClosureNode.table <| Flowtract.Pipeline.NodeProgram.table\n      " ++
+            queryLean P.create) ++ ")")) ++ " ] }"
 
 /-- **The generated Lean module**: the model of the run and, for every proposition of the
 requirement system, the goal under the assumptions stated for it and the goal of their

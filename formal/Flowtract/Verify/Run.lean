@@ -36,10 +36,22 @@ Nothing else decides. In particular:
 
 What the fact table means is a trust boundary: that the program asked the kernel the
 question the fact records, about the goal term this file names (`Expected`), in the
-environment of the project. Under the hypothesis that the accepted facts are true, the
-checkers are sound in the sense of the verification model (`checkers_sound`), and an
-established verification means that every goal holds (`established_denotes`); by
-`goal_post_iff` and `goal_success_iff` that is `postGoal` and `successGoal`.
+environment of the project. Under the hypothesis that the accepted facts are true, an
+established verification means that every concrete goal holds (`established_goals`:
+`postGoal` or `successGoal` of the model of this run, for every model, with or without
+logical views). In the terms of the verification model: the checkers are sound
+(`checkers_sound`) and every goal holds as `Goal.denote` (`established_denotes`), which
+by `goal_post_iff` and `goal_success_iff` is the same statement **for a model without
+logical views** — `Goal.denote` reads every node as a table.
+
+**The translation of the input is the success value of `Translate.step`** (the program
+runs `step` itself on the hand-over of this run and never reads a rendered translation).
+What `step` refuses therefore never reaches this file. So that this does not rest on the
+caller alone, `fault` repeats the last checks of `step` (`Translate.deliver`) on the
+translation it is given and ends with a failure of the tool when they do not pass
+(`established_deliverable`); the types of `Translation` leave no room for an incremental
+node. What exit code 0 then says about the resolved statements of the run is
+`Flowtract.Verify.verified_run` (`Flowtract.Verify.EndToEnd`).
 
 The checkers contain a requirement library. The product builds it from the **shapes** of
 the named constants (`libOf`: target, columns, declared tables; the propositional content
@@ -178,15 +190,17 @@ structure Input where
   toolVersions : List (String × String)
   revision : Digest := ""
 
-/-- **The model of a translation**: the target, the declared input tables, and every node
-of the closure as a node that is replaced by the result of its query.
+/-- **The model of a translation**: the target, the declared input tables, and the closure
+the translation delivers (`Translation.model`): every node as a table (replaced by the
+result of its query) or as a logical view (its query, evaluated when it is read).
 
-意味: 変換の結果から作る形式モデル。対象、宣言された外部入力テーブル、依存閉包の各ノード（その
-クエリの結果で全件置換されるノード。ビューもテーブルと同じに扱う: 変換の信頼境界）。 -/
+意味: 変換の結果から作る形式モデル。対象、宣言された外部入力テーブル、変換が渡す依存閉包
+（`Translation.model` そのもの。各ノードは、クエリの結果で全件置換されるテーブルか、参照された
+ときに評価される論理ビュー）。 -/
 def modelOf (t : Translation) : Model :=
   { target := t.target
     inputs := t.sources
-    nodes := t.nodes.map fun n => (n.name, NodeProgram.table n.query) }
+    nodes := t.model }
 
 /-- The reference of the schema premise of a declared input table: the name `schema:`
 followed by the table name, and the SHA-256 of the declared schemas of this run.
@@ -445,15 +459,36 @@ def premisesOk (i : Input) : Bool :=
   decide i.premises.Nodup &&
     ((i.system.assumptions ++ i.evidence.flatMap (·.used)).all fun n =>
       !i.premises.contains (Spec.refOf i.consts n)) &&
-    pipelineNodes (resolveOf i.closure i.model) i.closure == some i.model.nodes
+    pipelineNodes (resolveOf i.closure i.model) i.closure == some i.model.programs
+
+/-- Whether the translation of the input passes the checks `Translate.step` makes before
+it delivers a translation (`Translate.deliver`: different names, a target whose meaning
+is defined, a well-typed closure with the derived column types, no logical view whose
+query may fail). The input of a run is the success value of `Translate.step`, for which
+this holds (`deliverable_of_step`); the check is repeated here so that no decision of
+this file is made for a translation `step` would have refused.
+
+意味: 入力の変換が、`Translate.step` が変換を渡す前にする検査（`Translate.deliver`: 名前が互いに
+異なる、対象の意味が定まっている、閉包の全体が導出した列の型で型付けできる、クエリが失敗しうる
+論理ビューが無い）を通るかどうか。実行の入力は `Translate.step` が成功して渡した値であり、それに
+ついてはこれが成り立つ（`deliverable_of_step`）。`step` が断ったはずの変換については何も判定しない
+ように、ここでもう一度確かめる。 -/
+def deliverable (i : Input) : Bool :=
+  match deliver .json false i.translation with
+  | .ok _ => true
+  | .error _ => false
 
 /-- 意味: 報告を作る前に実行を終わらせる事情。検査そのものが失敗した（処理の失敗、終了コード 5）、
-または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。無ければ「なし」。 -/
+入力の変換が `Translate.step` の渡すものでない（処理の失敗、終了コード 5。`step` の成功した値を
+渡す限り起こらない）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
+無ければ「なし」。 -/
 def fault (i : Input) : Option Cli.Outcome :=
   match checkFailure i with
   | some d => some (.failed ("the proof check did not complete: " ++ d))
   | none =>
-    if premisesOk i then none
+    if !deliverable i then
+      some (.failed "the translation handed to the verification is not one that the translation delivers")
+    else if premisesOk i then none
     else some (.input (.artifact
       "the declared input tables, the named assumptions or the node definitions of the closure cannot be told apart by their identifications"))
 
@@ -525,6 +560,35 @@ theorem outcome_lib_irrelevant (i : Input) (L L' : ReqLib) (h : L.shape = L'.sha
 
 /-! ## What exit code 0 rests on -/
 
+/-- A run that ends before a report never ends with exit code 0. -/
+theorem fault_exit (i : Input) (o : Cli.Outcome) (h : fault i = some o) : Cli.exitCode o ≠ 0 := by
+  unfold fault at h
+  split at h
+  · cases h
+    simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
+  · split at h
+    · cases h
+      simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
+    · split at h
+      · cases h
+      · cases h
+        simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
+
+/-- Without a fault, the translation of the input is one `Translate.deliver` accepts and
+the identifications can be told apart. -/
+theorem fault_none (i : Input) (h : fault i = none) :
+    deliverable i = true ∧ premisesOk i = true := by
+  unfold fault at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · rename_i hd
+      split at h
+      · rename_i hp
+        exact ⟨by simpa using hd, hp⟩
+      · cases h
+
 theorem outcome_zero (i : Input) (L : ReqLib) (h : Cli.exitCode (outcomeWith i L) = 0) :
     verify (checkers i L) (request i) = true := by
   unfold outcomeWith at h
@@ -534,19 +598,43 @@ theorem outcome_zero (i : Input) (L : ReqLib) (h : Cli.exitCode (outcomeWith i L
     exact (Cli.exit_verify _ _).1 h
   | some o =>
     rw [hf] at h
-    unfold fault at hf
-    cases hc : checkFailure i with
-    | some d =>
-      rw [hc] at hf
-      cases hf
-      simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code] at h
-    | none =>
-      rw [hc] at hf
-      by_cases hp : premisesOk i = true
-      · simp [hp] at hf
-      · simp only [hp] at hf
-        cases hf
-        simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code] at h
+    exact absurd h (fault_exit i o hf)
+
+/-- **Exit code 0 is reached only for a translation that passes the checks of
+`Translate.deliver`**, whatever the input of the run is: different names, a target whose
+meaning is defined (`Pipeline.targetSupported`), a well-typed closure, and no logical
+view whose query may fail. So no verification is established for a translation that
+`Translate.step` would have refused at its last step.
+
+**終了コード 0 になるのは、変換が `Translate.deliver` の検査を通るときだけである。** 入力が何であっても、
+名前が互いに異なり、対象の意味が定まっていて（`Pipeline.targetSupported`）、閉包の全体が型付けでき、
+クエリが失敗しうる論理ビューが無い。`Translate.step` が最後の段で断ったはずの変換について、検証が
+成立することは無い。
+
+変数:
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — ライブラリ。例: `libOf i.consts` -/
+theorem established_deliverable (i : Input) (L : ReqLib)
+    (h : Cli.exitCode (outcomeWith i L) = 0) :
+    (i.translation.sources.map (·.table) ++ i.translation.nodes.map (·.name)).Nodup ∧
+      Pipeline.targetSupported i.translation.model i.translation.target = true ∧
+      ∃ typed, Pipeline.typeClosure Registry.core (catalogOf i.translation.sources)
+          i.translation.model = some typed ∧
+        Pipeline.inexactView? Registry.core typed (catalogOf i.translation.sources) []
+          i.translation.model = none := by
+  unfold outcomeWith at h
+  cases hf : fault i with
+  | some o =>
+    rw [hf] at h
+    exact absurd h (fault_exit i o hf)
+  | none =>
+    have hd := (fault_none i hf).1
+    unfold deliverable at hd
+    split at hd
+    · rename_i x hx
+      obtain ⟨f, tf, T⟩ := x
+      exact (deliver_ok hx).2
+    · cases hd
 
 /-- **A proof the checkers accept is a theorem the fact table accepts.** If the kernel
 checker and the audit of a run accept the identity `prf` for the goal `g`, then some item
@@ -725,6 +813,101 @@ theorem established_denotes (i : Input) (L : ReqLib) (E : Elab)
         satDenote E (i.spec.statedFor p) :=
   verify_semantic_sound E (checkers i L) hc (verify (checkers i L)) (verify_isSound _)
     (request i) (outcome_zero i L h)
+
+/-! ## What exit code 0 means for the concrete goals, if the facts are true
+
+`checkers_sound` and `established_denotes` speak through `Goal.denote`, which reads every
+node as a table: they say what the proof check establishes only for a closure without
+logical views (`goal_post_iff`). The statements below do not use `Goal.denote`. They are
+about the propositions the kernel is asked about — `postGoal` and `successGoal` of the
+model of this run — and hold for every delivered closure, with or without views. -/
+
+/-- **The proposition the proof theorem of an item of evidence proves, if the kernel's
+answer is right.** The item names a proposition `sp` of the system; `L` (the definitions
+of the project, by their identities) defines its statement as `rd` and the assumptions
+the item says it uses as `as`; and the concrete goal of this run holds: `postGoal` of the
+model, `rd` and `as` for a postcondition, `successGoal` for a success proposition. This
+is the term `expected` names for the proof (`GoalTerm.post sp.statement e.used`), read in
+the library `L`.
+
+意味: 証拠 1 件の証明の定理が（カーネルの答えが正しければ）証明している命題。証拠が指す命題 `sp` が
+要件体系にあり、ライブラリ `L`（プロジェクトの定義を、内容の識別値から引くもの）が、その文を `rd` に、
+証拠が「使う」と述べた前提を `as` に定め、今回の実行の具体的な目標 ― 事後条件なら
+`postGoal model rd as`、成功の保証なら `successGoal model rd as` ― が成り立つこと。`expected` が証明に
+ついて名指す項を、ライブラリ `L` のもとで読んだものである。
+
+例: 命題 `R-01.positive` の証拠なら「`postGoal model Shop.amountsPositive []` が成り立つ」。 -/
+def Entry.ProofHolds (i : Input) (L : ReqLib) (en : Entry) : Prop :=
+  ∃ sp rd as, propositionOf i.system en.evidence = some sp ∧
+    L.req (Spec.refOf i.consts sp.statement).2 = some rd ∧
+    (en.evidence.used.map (Spec.refOf i.consts)).map L.assume = as.map some ∧
+    match sp.kind with
+    | .post => postGoal i.model rd as
+    | .success => successGoal i.model rd as
+
+/-- The proposition an item of evidence names, in the form the verification decides on. -/
+theorem propOf_propositionOf (i : Input) (e : Spec.Evidence) :
+    i.propOf e = (propositionOf i.system e).map fun sp =>
+      ⟨sp.id, sp.kind, (Spec.refOf i.consts sp.statement).2,
+        sp.assumptions.map (Spec.refOf i.consts)⟩ := by
+  simp only [Input.propOf, Input.spec, Spec.System.identity, propositionOf, List.find?_map]
+  congr 2
+
+/-- **An established verification means that every concrete goal holds, if the accepted
+facts are true.** Suppose that whenever the fact table accepts the proof theorem of an
+item of evidence with allowed axioms, the concrete goal the item is about holds
+(`Entry.ProofHolds`: the kernel's answer is right, and `L` is what the named constants
+are). If the verification ends with exit code 0, then for every proposition of the
+requirement system there are assumptions `user` among those stated for it, which `L`
+defines as `as`, such that the goal of this run for the statement `rd` of the proposition
+holds under `as`: `postGoal` of the model for a postcondition, `successGoal` for a
+success proposition. The schema premises of the declared input tables are part of both
+goals (`Admissible`).
+
+Unlike `established_denotes` this holds for every model, also with logical views: the
+goals are stated through `modelSem`, which is `Pipeline.closureSem`.
+
+**受理された事実が正しければ、成立した検証は、具体的な証明目標がすべて成り立つことを意味する。**
+事実の表が、ある証拠の証明の定理を認められた公理だけで受理しているときは、その証拠の具体的な目標が
+成り立つ（`Entry.ProofHolds`）と仮定する。検証が終了コード 0 で終わるなら、要件体系のどの命題に
+ついても、その命題に明示された前提の中の前提 `user`（`L` での定義は `as`）があって、命題の文 `rd` に
+ついての今回の実行の目標 ― 事後条件なら `postGoal`、成功の保証なら `successGoal` ― が、`as` の
+もとで成り立つ。宣言された入力テーブルのスキーマの前提は、どちらの目標にも含まれている。
+
+`established_denotes` と違い、論理ビューのあるモデルでも成り立つ（目標は `modelSem`、つまり
+`Pipeline.closureSem` を通して述べられている）。
+
+変数:
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義のライブラリ。例: `Shop.amountsPositive` の定義を持つライブラリ
+* `en` — 証拠と事実の組。例: 証明 `Shop.Proofs.amountsPositive` を挙げた証拠
+* `p` — 要件体系の命題（検証での識別）。例: `R-01.positive` の事後条件
+* `user` — 証明が使う、名前で挙げた前提の参照。例: なし
+* `rd` — 命題の文の定義。例: 「金額はすべて正」
+* `as` — `user` の定義。例: なし -/
+theorem established_goals (i : Input) (L : ReqLib)
+    (hproof : ∀ en ∈ entries i, en.proofAccepted = true → en.proofClean = true →
+      en.ProofHolds i L)
+    (h : Cli.exitCode (outcomeWith i L) = 0) :
+    ∀ p ∈ i.spec.propositions, ∃ (user : AssumptionSet) (rd : ReqDef) (as : List AssumptionDef),
+      (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧
+      L.req p.statement = some rd ∧ user.map L.assume = as.map some ∧
+      match p.kind with
+      | .post => postGoal i.model rd as
+      | .success => successGoal i.model rd as := by
+  intro p hp
+  obtain ⟨used, hsub, ⟨en, hen, hg, hacc, hclean⟩, -⟩ := established_accepted i L h p hp
+  obtain ⟨sp, rd, as, hsp, hreq, hasm, hgoal⟩ := hproof en hen hacc hclean
+  simp only [entries, List.mem_map] at hen
+  obtain ⟨⟨e, k⟩, -, rfl⟩ := hen
+  simp only [propOf_propositionOf, hsp, Option.map_some, Option.some.injEq, genGoal,
+    Goal.mk.injEq] at hg
+  obtain ⟨hkind, -, -, hstmt, hused⟩ := hg
+  refine ⟨e.used.map (Spec.refOf i.consts), rd, as, fun a ha => hsub a ?_, hstmt ▸ hreq, hasm, ?_⟩
+  · rw [← hused]
+    exact List.mem_append_right _ ha
+  · rw [← hkind]
+    exact hgoal
 
 /-! ## Checking one product (`flowtract check`) -/
 

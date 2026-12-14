@@ -12,12 +12,17 @@ checks the proof; nobody but Flowtract writes the goal.
 
 * `Model` — what the translation of this run gives: the target, the declared schemas of
   the external input tables, and the nodes of the dependency closure in dependency order,
-  each with its query in the formal model.
-* `modelSem` — the meaning of a model: the permitted outcomes for the target table when
-  the nodes are run in order, with the core function registry, in an execution context
-  `ctx` (time, time zone, user, parameters). **Everything else in this file is stated
-  through `modelSem`**, so that a change of the closure semantics is a change of this one
-  definition.
+  each a table or a logical view with its query in the formal model
+  (`Pipeline.ClosureNode`; it is the closure `Translate.Translation.model` delivers).
+* `modelSem` — the meaning of a model: `Pipeline.closureSem` with `Sql.srcSem` under the
+  core function registry, in an execution context `ctx` (time, time zone, user,
+  parameters). For a target table: the permitted outcomes for the stored table after the
+  nodes are run in order (a logical view upstream is evaluated when a table reads it).
+  For a target view whose closure has only views: the evaluation of the view on the input
+  database, so that a goal — which quantifies over every admissible input — speaks about
+  every time of reference at which the premises hold. **Everything else in this file is
+  stated through `modelSem`**, so that a change of the closure semantics is a change of
+  this one definition.
 * `schemaAssumption`, `inputsConform` — the premise about the external input tables: the
   database has every declared input table, and every row has the columns of the value
   model with values of their types. One `AssumptionDef` per declared table, about that
@@ -53,16 +58,22 @@ open Flowtract.Sql Flowtract.Pipeline
 
 /-- The formal model of one run: the result of the translation, as the goals read it.
 
-意味: 1 回の実行の形式モデル。対象のテーブルの名前、外部入力テーブルの宣言されたスキーマ、依存の順に
-並べた依存閉包のノード（名前と、形式モデルでの定義）。コンパイル済み SQL から変換で得られ、人は
-書かない。
+意味: 1 回の実行の形式モデル。対象のテーブルまたは論理ビューの名前、外部入力テーブルの宣言された
+スキーマ、依存の順に並べた依存閉包のノード（名前と、形式モデルでの定義。テーブルか論理ビューかを
+区別する: `Pipeline.ClosureNode`）。コンパイル済み SQL から変換で得られ（`Translate.Translation.model`
+そのもの）、人は書かない。
 
-例: 対象 `mart.valid_orders`、入力 `raw.orders`（6 列の宣言）、ノードは `mart.valid_orders` 1 つ
-（`raw.orders` の位置 0・1・2 の列を、取消でなく金額が正の行について選ぶクエリ）。 -/
+例: 対象 `mart.valid_orders`、入力 `raw.orders`（6 列の宣言）、ノードはテーブル `mart.valid_orders`
+1 つ（`raw.orders` の位置 0・1・2 の列を、取消でなく金額が正の行について選ぶクエリ）。 -/
 structure Model where
   target : String
   inputs : List Schema.Table
-  nodes : List (String × NodeProgram Query)
+  nodes : List (String × ClosureNode Query)
+
+/-- 意味: モデルのノードを、型付けと依存の検査のために、テーブルの定義として並べたもの（論理ビューは、
+そのクエリによる全件置換の定義として見る: `Pipeline.ClosureNode.program`）。意味論には使わない。 -/
+def Model.programs (m : Model) : List (String × NodeProgram Query) :=
+  m.nodes.map fun x => (x.1, x.2.program)
 
 /-- The execution environment of the goals: the core function registry and an execution
 context.
@@ -71,20 +82,45 @@ context.
 ユーザー、パラメータ）。 -/
 def coreEnv (ctx : Ctx) : Env := ⟨Registry.core, ctx⟩
 
-/-- **The meaning of a model**: the outcomes permitted for the target table when the nodes
-of the closure are run in dependency order on an input database, each node with the
-meaning of its definition (`Pipeline.nodeSem` over `Sql.srcSem`), in the execution
-context `ctx`.
+/-- **The meaning of a model**: the outcomes permitted for the target by the closure of
+tables and logical views (`Pipeline.closureSem`), with the meaning of a query given by
+`Sql.srcSem` under the core registry in the execution context `ctx`. A table holds the
+result of the evaluation made when its node is run; a logical view is evaluated by the
+node that reads it, on the database of that moment. For a target view whose closure has
+only views this is the evaluation of the view on the input database. (For a target view
+whose closure contains a table every outcome is permitted, so nothing can be proved of
+it; `Translate.step` refuses such a target, so no generated model has that shape.)
 
-意味: 形式モデルの意味。入力のデータベースに対して、依存閉包のノードを依存の順に実行し、対象の
-テーブルを取り出したときに許される結果（成功して得られるテーブル、失敗、終わらない）。各ノードは
-その定義の意味（`Pipeline.nodeSem`）で実行し、クエリの意味は `Sql.srcSem`、関数は中核のレジストリ、
-実行時の文脈は `ctx` である。証明目標は、すべてこの定義を通して述べる。
+意味: 形式モデルの意味。テーブルと論理ビューからなる依存閉包の、対象についての意味
+（`Pipeline.closureSem`）。対象がテーブルなら、入力のデータベースに対してノードを依存の順に実行した
+後の、対象のテーブルについて許される結果（成功して得られるテーブル、失敗、終わらない）。テーブルは
+実行したときの評価結果を保持し、論理ビューは、それを読むノードが、その時点のデータベースで評価する。
+対象が論理ビューで閉包がビューだけなら、入力のデータベースでそのビューを評価した結果。クエリの意味は
+`Sql.srcSem`、関数は中核のレジストリ、実行時の文脈は `ctx` である。証明目標は、すべてこの定義を
+通して述べる。（対象が論理ビューで閉包にテーブルがある形は、どの結果も許すので何も証明できない。
+変換がその形を断るので、生成されるモデルにその形は無い。）
 
 例: 上のモデルなら、`raw.orders` の内容から、取消でなく金額が正の行の 3 列を、任意の並び順で返して
 成功する。 -/
 def modelSem (ctx : Ctx) (m : Model) : Semantics Database Table :=
-  dagSem (nodeSem (srcSem (coreEnv ctx))) m.nodes m.target
+  closureSem (srcSem (coreEnv ctx)) queryReads m.nodes m.target
+
+/-- **A model without logical views means what the pipeline of its tables means**: the
+run of the nodes in dependency order, each replaced by the result of its definition
+(`Pipeline.dagSem` over `Pipeline.nodeSem`).
+
+**論理ビューの無いモデルの意味は、テーブルだけのパイプラインの意味（`dagSem` と `nodeSem`）と同じで
+ある。**
+
+変数:
+* `ctx` — 実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC)
+* `m` — 形式モデル。例: ノードがテーブル `mart.valid_orders` 1 つのモデル
+* `ns` — そのノードの、テーブルの定義としての並び。例: `mart.valid_orders` とそのクエリ -/
+theorem modelSem_asTables (ctx : Ctx) (m : Model) (ns : List (String × NodeProgram Query))
+    (h : m.nodes = asTables ns) :
+    modelSem ctx m = dagSem (nodeSem (srcSem (coreEnv ctx))) ns m.target := by
+  unfold modelSem
+  rw [h, closureSem_asTables]
 
 /-- **The schema premise of one declared external input table**, as an assumption about
 that table only: the table exists, and every row has the columns of the value model
@@ -240,12 +276,12 @@ theorem satGoal_nil (m : Model) : satGoal m [] := by
   have : m.inputs.any (·.table == t.table) = true := List.any_eq_true.2 ⟨t, ht, by simp⟩
   simp [this]
 
-/-- The run of a closure with one node. -/
+/-- The run of a closure with one table node. -/
 theorem modelSem_single (ctx : Ctx) (m : Model) (P : NodeProgram Query)
-    (hn : m.nodes = [(m.target, P)]) (db : Database) (t : Table) :
+    (hn : m.nodes = [(m.target, .table P)]) (db : Database) (t : Table) :
     modelSem ctx m db (.success t) ↔ nodeSem (srcSem (coreEnv ctx)) m.target P db (.success t) := by
-  unfold modelSem dagSem
-  rw [hn]
+  rw [modelSem_asTables ctx m [(m.target, P)] (by rw [hn]; rfl)]
+  unfold dagSem
   constructor
   · rintro ⟨o', hrun, hout⟩
     cases hrun with
@@ -277,7 +313,8 @@ every table the query may return satisfies the statement.
 * `ctx` — 実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC)
 * `db` — 対象にする入力のデータベース。例: `raw.orders` に 3 行
 * `t` — クエリが成功して返したテーブル。例: 2 行 -/
-theorem postGoal_single (m : Model) (q : Query) (hn : m.nodes = [(m.target, NodeProgram.table q)])
+theorem postGoal_single (m : Model) (q : Query)
+    (hn : m.nodes = [(m.target, .table (NodeProgram.table q))])
     (rd : ReqDef) (as : List AssumptionDef) :
     postGoal m rd as ↔
       ∀ (ctx : Ctx) (db : Database) (t : Table), Admissible m as db →

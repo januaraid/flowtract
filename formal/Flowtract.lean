@@ -40,6 +40,8 @@ import Flowtract.Effects
 import Flowtract.Proto.Wire
 import Flowtract.Proto.Descriptor
 import Flowtract.Proto.Decode
+import Flowtract.Proto.WireSound
+import Flowtract.Proto.Faithful
 import Flowtract.Proto.ExampleVectors
 import Flowtract.Proto.Examples
 import Flowtract.Schema.Json
@@ -47,6 +49,7 @@ import Flowtract.Schema.Import
 import Flowtract.Analyzer.Pinned
 import Flowtract.Analyzer.Request
 import Flowtract.Resolved.Builtins
+import Flowtract.Resolved.Rule
 import Flowtract.Resolved.Read
 import Flowtract.Translate.Model
 import Flowtract.Translate
@@ -63,6 +66,7 @@ import Flowtract.Verify.Bridge
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Run
 import Flowtract.Verify.Render
+import Flowtract.Verify.EndToEnd
 import Flowtract.Table
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
