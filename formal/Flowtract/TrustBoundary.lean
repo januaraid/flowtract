@@ -30,11 +30,12 @@ The update method declared in the artifact is extracted and mapped to the update
 common formal model. The SQL a framework actually sends (the `INSERT`, `MERGE`,
 `CREATE OR REPLACE` it generates) is used only during the development of Flowtract, for
 comparison; obtaining or submitting it is never a condition of using the product, and
-there is no verification mode that takes it as an input. The plan is to give `INSERT`,
-`MERGE` and the like a formal semantics of their own and to prove them equivalent to the
-corresponding update of the model; that semantics does not exist yet (no definition of
-this specification describes a DML statement). **Such an equivalence proof, once it
-exists, will not show that the framework in fact generates that DML**: that it does
+there is no verification mode that takes it as an input. `CREATE OR REPLACE TABLE … AS`,
+`INSERT … SELECT` and `MERGE` by key have a formal semantics of their own since E2
+(`Sql.Dml`), with theorems of equivalence with the corresponding update of the model
+under stated hypotheses (`Sql.DmlEquiv`); no product path uses them, because the product
+refuses every closure with an incremental node. **Such an equivalence proof does not
+show that the framework in fact generates that DML**: that it does
 stays a trust boundary, supported only by finite comparisons with real runs.
 
 **User-defined functions of BigQuery** (same directive) are a different thing from the
@@ -49,7 +50,11 @@ assumption and reported as needing outside confirmation. Without the needed mean
 verification is established.
 
 **SQL parser** (same directive, and the owner's additional directive of the same day).
-No parser is adopted and none is part of this specification. Pipeline framework, SQL
+For GoogleSQL the official analyzer is adopted conditionally (owner decision 2026-12-13,
+eighth directive): Flowtract's own WebAssembly build of the official source, pinned in
+`Analyzer.pinned` and run by the shell since E2. The analyzer itself is not part of this
+specification; the reading of its answers and the conversion are (`Translate.step`).
+Pipeline framework, SQL
 dialect, execution engine and SQL parser are independent axes; the first three are named
 by the caller (`Cli.Combination`), the parser is not an option today and gets no
 plug-in mechanism before one is needed. Per dialect the order of preference is: the
@@ -101,15 +106,19 @@ External obligations (not established by Lean):
   `digest_sensitive` says no more than: different closures give different values provided
   the hash does not collide on them. Deliberately outside the roots: the generation of
   proof goals and the decisions of acceptance (goals are generated anew and compared at
-  every run). The conversion from SQL to the formal model is among the roots as
+  every run); the concrete goals a run of `verify` checks proofs against
+  (`Verify.postGoal`, `Verify.successGoal`, `Verify.satGoal`) are roots. The conversion from SQL to the formal model is among the roots as
   far as it is a Lean definition (`Translate.step`, `Translate.Translation.render`). **Not
   reachable from the roots:** the analyzer module itself (identified only by the digest
-  pinned in `Analyzer.pinned`) and the connection of a translation with the elaboration a
-  verification uses (`Checkers.resolve` / `Elab.resolve` is still an argument, a trusted
-  refinement; phase E3).
-  The computation over a real environment is not implemented: it belongs to the
-  verification engine (phase E3). No digest value of the real semantics exists today;
-  the examples use an obviously fictional value.
+  pinned in `Analyzer.pinned`). `Checkers.resolve` / `Elab.resolve` is still an argument
+  of `Goal.denote`; in a run of `verify` it is built from the translation
+  `Translate.step` delivered in that run (`Verify.modelOf`, `Verify.checkers`).
+  The computation over a real environment is program code of the verifier since E3
+  (formal/Verifier/Digest.lean; the implementer's work, not approved): the value of the
+  tool is computed when the verifier is compiled, the value of the project at every run,
+  and `verify` compares the two. Trusted and not proved: that code, the hash function,
+  and that the value built into the tool is the digest of the definitions compiled into
+  it. The examples of this specification use an obviously fictional value.
 * Reading the Lean specification faithfully: `Checkers.spec` reads, from the
   specification text given as input and identified by its digest, what that text states
   for the target: the propositions to verify, the stated assumptions, the conditions
@@ -161,8 +170,9 @@ External obligations (not established by Lean):
   and types, and anything else is unsupported. The comparison of names is **not built**:
   the names of the output columns of a query are known only after the SQL is parsed
   (phase E2), the reading of the artifacts (E1) does not look at columns, and the
-  extraction carries no field for it. It has to be built with the translation of SQL,
-  before incremental nodes are accepted by the product.
+  extraction carries no field for it. E2 and E3 did not build it: the product refuses
+  every closure with an incremental node. It has to be built with the translation of
+  incremental nodes, before they are accepted by the product.
 * State before the run: that the table the real run starts from is the state the proof
   goal quantifies over (present or absent) is not established by Lean. A proof under an
   assumption about that state says nothing about whether the state in fact satisfies it
@@ -192,8 +202,10 @@ External obligations (not established by Lean):
   theorem, and anything outside the exact fragment. If the
   closure is not well typed the expected tables are "not available", never a partial
   list (`Pipeline.expectedTables_available_iff`). Column names are part of the expected
-  table but are "not provided" until the SQL analysis delivers them; the product output
-  of the list comes with E3 and E5.
+  table but are "not provided" until the SQL analysis delivers them. There is no product
+  output of the list: `verify` (E3) refuses every closure with an incremental node, and
+  the column names E2 derives for a translated node (`Resolved.derivedColumns`) are not
+  connected to the expected tables.
 * Catalog conformance: that the real input tables have the schemas of the catalog the
   type check of the closure uses (`Checkers.catalog`) is not established by Lean.
 * Reading of compiled artifacts (`Flowtract.Adapter`, phase E1). The reading rules

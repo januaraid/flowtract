@@ -6,9 +6,10 @@ import Flowtract.Report
 
 Small checked examples of the formal model of incremental updates
 (`Flowtract.Pipeline.nodeSem`, `Flowtract.Dependency.checkClosure`,
-`Flowtract.Verification`). Reading the update method, the keys and the two queries from
-real Dataform / dbt artifacts is part of the verification engine and does not exist yet;
-nothing here was checked against a real artifact or a real BigQuery run.
+`Flowtract.Verification`). Reading the update method, the keys and the queries from
+real Dataform / dbt artifacts is done by the operation `read` (`Flowtract.Adapter`); the
+product translates and verifies no incremental node (a closure that contains one is
+refused), and nothing here was checked against a real artifact or a real BigQuery run.
 
 1. **The update of one table** — the queries are fixed tables, so that only the update is
    computed: a full-refresh node; the first run of an incremental node (the table does not
