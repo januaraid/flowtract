@@ -20,7 +20,11 @@ the meaning of the converted query. This file lifts it to a dependency closure o
   model. In `RunStmts` every node is a table. Tables and logical views are told apart by
   the second half of this file (`Stmt`, `RunClosureStmts`, `closureStmtsSem`): a statement
   that creates a view evaluates nothing, and a statement that scans a view evaluates the
-  statement of the view at that moment (`stmtWithViews`).
+  statement of the view at that moment (`stmtWithViews`). **`stmtWithViews`,
+  `RunClosureStmts` and `closureStmtsSem` are the definitions of `Pipeline.withViews`,
+  `Pipeline.RunClosure` and `Pipeline.closureSem` written again on resolved statements,
+  by construction** (the same case split, the same treatment of a reader of a view,
+  every outcome permitted on both sides for a view target over a table).
 * **The pipeline model** (`Pipeline.dagSem` with `Pipeline.nodeSem`) of the converted
   queries, each as a node created by replacement (`NodeProgram.table`), over the value
   model of the database (`Resolved.erase`).
@@ -40,7 +44,16 @@ the meaning of the converted query. This file lifts it to a dependency closure o
   `Pipeline.closureSem` of the converted queries. Additional premise: every statement
   scans every table it was converted against. For a view target whose closure contains a
   table both sides permit every outcome (no meaning is claimed; `Translate.step` refuses
-  that shape).
+  that shape). **What this theorem checks and what it does not**: it checks the
+  conversion of every statement (also of the statement of a view without its filter,
+  `convert_unfiltered`), the layouts, the derived columns and the typed intermediate
+  tables. It does **not** check the orchestration of views independently: the two sides
+  orchestrate views by the same definition, so a mistake in how a reader of a view is
+  treated would sit on both sides and the theorem could not see it (the independent
+  review of E3 found one: failures of the reader's expressions on rows a view's filter
+  drops were forbidden on both sides; `Pipeline.withViews` now permits them). That the
+  engine treats a reader of a view this way is a trust boundary
+  (`Flowtract.TrustBoundary`).
 
 ## Premises of the lifting (hypotheses of the theorems)
 
@@ -68,6 +81,10 @@ the meaning of the converted query. This file lifts it to a dependency closure o
   not evaluate a failing expression the reader does not need). The theorem holds for them
   as a statement about the two definitions; the product refuses them
   (`Pipeline.inexactView?`), so nothing is claimed about BigQuery for such a view.
+* That the treatment of a reader of a view (`stmtWithViews`: the view first, then the
+  reader; in addition a failure when the reader fails on the rows of the view without
+  the filters of the views) is what BigQuery does: the same definition stands on both
+  sides of `translate_closure_sound`, which therefore does not test it.
 -/
 
 namespace Flowtract.Translate
@@ -658,7 +675,9 @@ pipeline model.
 * A statement that creates a **logical view** (`Stmt.createView`, `CREATE OR REPLACE
   VIEW … AS`) evaluates nothing when its node is run. A statement that scans the view
   evaluates the statement of the view at that moment, on the database of that moment
-  (`stmtWithViews`); a failure of the view's statement is a failure of the reader.
+  (`stmtWithViews`); a failure of the view's statement is a failure of the reader, and
+  the reader may also fail when one of its expressions fails on a row the view has
+  without its filter (the engine inlines the view and may evaluate in any order).
 
 The result of a view stands, while its reader is evaluated, as a table with exactly the
 output columns of the view's statement, every cell a value (`setFull`) — the table the
@@ -684,31 +703,99 @@ def Stmt.isView : Stmt → Bool
   | .createView _ => true
   | .createTable _ => false
 
-/-- **The meaning of a resolved statement read in the presence of views.** `views` lists
-the statements of the views that exist at that moment, latest first. A view the statement
-scans is evaluated first (with the views defined before it), on the database of that
-moment; its result stands under the name of the view while the statement is evaluated.
-If the evaluation of the view fails, so does the statement. A view the statement does
-not scan is not evaluated.
+/-- 意味: 走査の木から、絞り込みの走査をすべて取り除いたもの。
 
-意味: ビューがあるときの、解決済みの文の意味。`views` は、その時点で定義されているビュー（名前と
-文）を、新しいものから順に並べたもの。文が走査するビューは、その時点のデータベースで先に評価し
-（そのビューより前に定義されたビューを使ってよい）、その結果を、ビューの名前のテーブル（出力の列
-だけを持ち、どのマスも値）として置いた上で、文を評価する。ビューの評価が失敗すれば、文も失敗する。
-文が走査しないビューは評価しない。
+例: 「列の選択 ← 絞り込み ← テーブルの走査」は「列の選択 ← テーブルの走査」になる。 -/
+def unfilteredScan : Resolved.Scan → Resolved.Scan
+  | .table name cols => .table name cols
+  | .filter input _ => unfilteredScan input
+  | .project input out computed => .project (unfilteredScan input) out computed
+
+/-- 意味: 解決済みの文から、WHERE の絞り込みを外したもの（出力の列は同じ）。ビューの文について、
+「ビューの絞り込みで落ちる行も含めた、ビューの行」を表すのに使う（`stmtWithViews`）。モデルの側の
+`Pipeline.queryUnfiltered` に当たる（`convert_unfiltered`）。
+
+例: `SELECT order_id FROM raw.orders WHERE NOT is_cancelled` の文は、`SELECT order_id FROM
+raw.orders` の文になる。 -/
+def unfilteredStmt (r : QueryStmt) : QueryStmt := { r with scan := unfilteredScan r.scan }
+
+/-- 意味: ビューの文の一覧の、どの文からも絞り込みを外したもの。 -/
+def unfilteredStmtViews (views : List (String × QueryStmt)) : List (String × QueryStmt) :=
+  views.map fun x => (x.1, unfilteredStmt x.2)
+
+/-- **A resolved statement evaluated after the views it scans, each view evaluated as
+written.** The statement side of `Pipeline.readViews`: one part of the meaning of a
+reader of views (`stmtWithViews`), not the whole of it.
+
+意味: ビューの文を、書かれたとおりに先に評価してから、解決済みの文を評価したときの結果。`views` は、
+その時点で定義されているビュー（名前と文）を、新しいものから順に並べたもの。文が走査するビューは、
+その時点のデータベースで先に評価し（そのビューより前に定義されたビューを使ってよい）、その結果を、
+ビューの名前のテーブル（出力の列だけを持ち、どのマスも値）として置いた上で、文を評価する。ビューの
+評価が失敗すれば、文も失敗する。文が走査しないビューは評価しない。ビューを読む文の意味
+（`stmtWithViews`）の一部であって、全部ではない。
 
 例: ビュー `stg.open` があるとき、`SELECT … FROM stg.open` の文は、その時点の `raw.orders` から
 `stg.open` の文の結果を求め、それを読む。 -/
+def stmtReadViews (env : Env) :
+    List (String × QueryStmt) → QueryStmt → Semantics (FullDb U) Table
+  | [], r => r.sem env
+  | (v, rv) :: earlier, r => fun db o =>
+    if v ∈ scanTables r.scan then
+      ∃ ov, stmtReadViews env earlier rv db ov ∧
+        match ov with
+        | .success t => stmtReadViews env earlier r (setFull db v t) o
+        | .failure => o = .failure
+        | .divergence => o = .divergence
+    else stmtReadViews env earlier r db o
+
+/-- **The meaning of a resolved statement read in the presence of views.** `views` lists
+the statements of the views that exist at that moment, latest first. For a statement that
+scans the latest view, the permitted outcomes are (A) the view is evaluated first (with
+the views defined before it, with this same meaning), on the database of that moment, and
+the statement is evaluated with the result under the name of the view — a failure of the
+view is a failure of the statement —, and (B) in addition **failure**, whenever the
+statement fails on the rows the view has when no filter is applied (the statement of the
+view without its filter, read through the views before it without their filters). A view
+the statement does not scan is not evaluated.
+
+**This definition is the definition of `Pipeline.withViews`, written again on resolved
+statements, by construction**: the theorems that compare the two sides
+(`translate_closure_sound`, `Translate.step_sound`) therefore check the conversion of
+each statement and the bookkeeping of tables and columns, and do **not** check
+independently that this is how the engine treats a reader of a view. That is a stated
+trust boundary (`Flowtract.TrustBoundary`, "Tables and logical views").
+
+意味: ビューがあるときの、解決済みの文の意味。`views` は、その時点で定義されているビュー（名前と
+文）を、新しいものから順に並べたもの。文がいちばん新しいビューを走査するとき、許される結果は、
+(A) そのビューを、その時点のデータベースで先に評価し（ビュー自身も、それより前のビューを、この同じ
+意味で読む）、その結果を、ビューの名前のテーブル（出力の列だけを持ち、どのマスも値）として置いた上で、
+文を評価した結果（ビューの評価が失敗すれば、文も失敗する）と、(B) それに加えて、絞り込みを適用
+しないときにビューが持つ行（ビューの文から絞り込みを外し、それより前のビューも絞り込みを外して読んだ
+結果）の上で文が失敗するなら、**失敗**。実行エンジンは、ビューの文を読む側に展開して 1 つの文として
+実行し、式をどの順で評価してもよいので、読む側の式が、ビューの絞り込みで落ちる行の上で評価されて
+失敗することがありうる。文が走査しないビューは評価しない。
+
+この定義は、モデルの側の `Pipeline.withViews` と同じ定義を、解決済みの文の上に書き直したものである
+（作り方からして同じ）。したがって、2 つの側を比べる定理（`translate_closure_sound`、
+`Translate.step_sound`）が確かめるのは、文 1 つずつの変換と、テーブル・列の受け渡しであり、
+「実行エンジンが、ビューを読む文をこのように扱う」ことを独立に確かめてはいない（信頼境界）。
+
+例: ビュー `stg.open`（`… WHERE keep`）があるとき、`SELECT ABS(amount) FROM stg.open` の文は、
+その時点の `raw.orders` から `stg.open` の文の結果を求め、それを読む。`keep` が FALSE の行の
+`amount` で `ABS` があふれるなら、失敗してもよい。 -/
 def stmtWithViews (env : Env) :
     List (String × QueryStmt) → QueryStmt → Semantics (FullDb U) Table
   | [], r => r.sem env
   | (v, rv) :: earlier, r => fun db o =>
     if v ∈ scanTables r.scan then
-      ∃ ov, stmtWithViews env earlier rv db ov ∧
+      (∃ ov, stmtWithViews env earlier rv db ov ∧
         match ov with
         | .success t => stmtWithViews env earlier r (setFull db v t) o
         | .failure => o = .failure
-        | .divergence => o = .divergence
+        | .divergence => o = .divergence) ∨
+      (o = .failure ∧ ∃ tu,
+        stmtReadViews env (unfilteredStmtViews earlier) (unfilteredStmt rv) db (.success tu) ∧
+          stmtWithViews env earlier r (setFull db v tu) .failure)
     else stmtWithViews env earlier r db o
 
 /-- 意味: テーブルを作る文と論理ビューを作る文からなる閉包を、与えられた順に、宣言されたすべての
@@ -770,15 +857,29 @@ def closureStmtsSem (env : Env) (L : Layout) (stmts : List (String × Stmt)) (ta
   | some (views, r) =>
     if stmts.all (·.2.isView) then stmtWithViews env views r else fun _ _ => True
 
+theorem stmtReadViews_cons (env : Env) (v : String) (rv : QueryStmt)
+    (earlier : List (String × QueryStmt)) (r : QueryStmt) (db : FullDb U) (o : Outcome Table) :
+    stmtReadViews env ((v, rv) :: earlier) r db o ↔
+      if v ∈ scanTables r.scan then
+        ∃ ov, stmtReadViews env earlier rv db ov ∧
+          match ov with
+          | .success t => stmtReadViews env earlier r (setFull db v t) o
+          | .failure => o = .failure
+          | .divergence => o = .divergence
+      else stmtReadViews env earlier r db o := Iff.rfl
+
 theorem stmtWithViews_cons (env : Env) (v : String) (rv : QueryStmt)
     (earlier : List (String × QueryStmt)) (r : QueryStmt) (db : FullDb U) (o : Outcome Table) :
     stmtWithViews env ((v, rv) :: earlier) r db o ↔
       if v ∈ scanTables r.scan then
-        ∃ ov, stmtWithViews env earlier rv db ov ∧
+        (∃ ov, stmtWithViews env earlier rv db ov ∧
           match ov with
           | .success t => stmtWithViews env earlier r (setFull db v t) o
           | .failure => o = .failure
-          | .divergence => o = .divergence
+          | .divergence => o = .divergence) ∨
+        (o = .failure ∧ ∃ tu,
+          stmtReadViews env (unfilteredStmtViews earlier) (unfilteredStmt rv) db (.success tu) ∧
+            stmtWithViews env earlier r (setFull db v tu) .failure)
       else stmtWithViews env earlier r db o := Iff.rfl
 
 /-- A resolved statement read through views never has the outcome "does not end". -/
@@ -788,11 +889,12 @@ theorem stmtWithViews_not_divergence (env : Env) : ∀ (views : List (String × 
   | (v, rv) :: earlier, r, db => by
     rw [stmtWithViews_cons]
     split
-    · rintro ⟨ov, h1, h2⟩
-      cases ov with
-      | success t => exact stmtWithViews_not_divergence env earlier r _ h2
-      | failure => cases h2
-      | divergence => exact stmtWithViews_not_divergence env earlier rv db h1
+    · rintro (⟨ov, h1, h2⟩ | ⟨hne, -⟩)
+      · cases ov with
+        | success t => exact stmtWithViews_not_divergence env earlier r _ h2
+        | failure => cases h2
+        | divergence => exact stmtWithViews_not_divergence env earlier rv db h1
+      · cases hne
     · exact stmtWithViews_not_divergence env earlier r db
 
 theorem runClosureStmts_table_iff (env : Env) (views : List (String × QueryStmt)) (n : String)
@@ -869,6 +971,111 @@ theorem find_of_mem {G : List Schema.Table} (hG : (G.map (·.table)).Nodup) {t :
     · have hne : x.table ≠ t.table := fun h => hG.1 (h ▸ List.mem_map_of_mem hmem)
       simp [hne, ih hG.2 hmem]
 
+/-! ### Statements and queries without their filter -/
+
+theorem scanTables_unfiltered : ∀ s : Resolved.Scan, scanTables (unfilteredScan s) = scanTables s
+  | .table _ _ => rfl
+  | .filter input _ => scanTables_unfiltered input
+  | .project input _ _ => scanTables_unfiltered input
+
+theorem convertCore_unfiltered {schemas : List Schema.Table}
+    {output : List (String × Resolved.ColId)} {name : String} {cols : List Resolved.ScanCol}
+    {pred : Resolved.Expr} {out : List Resolved.ColId}
+    {comp : List (Resolved.ColId × Resolved.Expr)} {q : Query}
+    (h : Resolved.convertCore schemas output name cols pred out comp = .ok q) :
+    Resolved.convertCore schemas output name cols Resolved.litTrue out comp =
+      .ok (Pipeline.queryUnfiltered q) := by
+  simp only [Resolved.convertCore] at h ⊢
+  split at h
+  · cases h
+  · rename_i t ht
+    split at h
+    · cases h
+    · rename_i sc hsc
+      split at h
+      · cases h
+      · rename_i hfault
+        split at h
+        · rename_i f sel hf hsel
+          cases h
+          simp only [Resolved.litTrue, Resolved.Expr.toSql]
+          rw [hsel]
+          rfl
+        · cases h
+        · cases h
+
+/-- **絞り込みを外した文を変換すると、変換後のクエリから絞り込みを外したものになる。**
+
+変数:
+* `schemas` — 変換のときに渡すテーブルの宣言
+* `r` — 解決済みの文。例: `SELECT order_id FROM raw.orders WHERE NOT is_cancelled`
+* `q` — `r` を変換したクエリ -/
+theorem convert_unfiltered {schemas : List Schema.Table} {r : QueryStmt} {q : Query}
+    (h : Resolved.convert schemas r = .ok q) :
+    Resolved.convert schemas (unfilteredStmt r) = .ok (Pipeline.queryUnfiltered q) := by
+  obtain ⟨output, scan⟩ := r
+  simp only [Resolved.convert] at h
+  split at h
+  · cases h
+  · rename_i hne
+    split at h
+    · have h' := convertCore_unfiltered h
+      simpa [Resolved.convert, unfilteredStmt, unfilteredScan, hne] using h'
+    · have h' := convertCore_unfiltered h
+      simpa [Resolved.convert, unfilteredStmt, unfilteredScan, hne] using h'
+    · cases h
+
+theorem derivedColumns_unfiltered {r : QueryStmt} {cols : List DerivedColumn}
+    (h : Resolved.derivedColumns r = .ok cols) :
+    Resolved.derivedColumns (unfilteredStmt r) = .ok cols := by
+  obtain ⟨output, scan⟩ := r
+  simp only [Resolved.derivedColumns] at h
+  split at h
+  · cases h
+  · rename_i hne
+    split at h
+    · simpa [Resolved.derivedColumns, unfilteredStmt, unfilteredScan, hne] using h
+    · simpa [Resolved.derivedColumns, unfilteredStmt, unfilteredScan, hne] using h
+    · cases h
+
+theorem typeQ_unfiltered {g : Sql.Registry} {cat : Pipeline.Catalog} {q : Query}
+    (h : (Pipeline.typeQ g cat q).isSome) :
+    (Pipeline.typeQ g cat (Pipeline.queryUnfiltered q)).isSome := by
+  have ht : Value.HasType (Value.bool true) .bool := Value.ofBool_hasType (some true)
+  have hsrc : (Pipeline.queryUnfiltered q).source = q.source := rfl
+  unfold Pipeline.typeQ at h ⊢
+  rw [hsrc]
+  cases hk : cat q.source with
+  | none => simp [hk] at h
+  | some k =>
+    simp only [hk] at h ⊢
+    by_cases hf : q.filter.typeOf g k = some .bool
+    · simp only [hf, ↓reduceIte] at h
+      simpa [Pipeline.queryUnfiltered, Sql.Expr.typeOf, ht, Sql.Query.outSchema] using h
+    · simp [hf] at h
+
+/-- 意味: 変換したノードの、文とクエリの両方から絞り込みを外したもの（名前、渡したテーブル、導出した
+列は同じ）。 -/
+def Item.unfiltered (it : Item) : Item :=
+  { it with stmt := unfilteredStmt it.stmt, query := Pipeline.queryUnfiltered it.query }
+
+theorem viewStmts_unfiltered (vs : List Item) :
+    viewStmts (vs.map Item.unfiltered) = unfilteredStmtViews (viewStmts vs) := by
+  simp [viewStmts, unfilteredStmtViews, Item.unfiltered]
+
+theorem viewQueries_unfiltered (vs : List Item) :
+    viewQueries (vs.map Item.unfiltered) =
+      Pipeline.unfilteredViews Pipeline.queryUnfiltered (viewQueries vs) := by
+  simp [viewQueries, Pipeline.unfilteredViews, Item.unfiltered]
+
+theorem names_unfiltered (vs : List Item) :
+    (vs.map Item.unfiltered).map (·.name) = vs.map (·.name) := by
+  simp [Item.unfiltered]
+
+theorem tables_unfiltered (vs : List Item) :
+    (vs.map Item.unfiltered).map Item.table = vs.map Item.table := by
+  simp [Item.unfiltered, Item.table]
+
 section Closure
 
 variable {env : Env}
@@ -882,6 +1089,11 @@ structure ItemOK (reg : Sql.Registry) (G : List Schema.Table) (it : Item) : Prop
   der : Resolved.derivedColumns it.stmt = .ok it.columns
   typed : (Pipeline.typeQ reg (catalogOf G) it.query).isSome
   own : it.table ∈ G
+
+theorem ItemOK.unfiltered {reg : Sql.Registry} {G : List Schema.Table} {it : Item}
+    (h : ItemOK reg G it) : ItemOK reg G it.unfiltered :=
+  ⟨h.tables, convert_unfiltered h.conv, derivedColumns_unfiltered h.der,
+    typeQ_unfiltered h.typed, h.own⟩
 
 /-- One node on a database in which every table it was converted against conforms: the
 statement and the converted query allow the same outcomes, and a successful result has
@@ -969,9 +1181,129 @@ theorem ViewsOK.mono {reg : Sql.Registry} {G K K' : List Schema.Table} (h : ∀ 
   | _ :: _, ⟨h1, h2, h3⟩ =>
     ⟨h1, fun t ht => (h2 t ht).imp_left (h t), ViewsOK.mono h h3⟩
 
+theorem ReadsOK.unfiltered {K : List Schema.Table} {vs : List Item} {it : Item}
+    (h : ReadsOK K vs it) : ReadsOK K (vs.map Item.unfiltered) it.unfiltered := by
+  intro t ht
+  rw [tables_unfiltered]
+  refine (h t ht).imp_right fun h' => ⟨h'.1, ?_⟩
+  show t.table ∈ scanTables (unfilteredScan it.stmt.scan)
+  rw [scanTables_unfiltered]
+  exact h'.2
+
+theorem ViewsOK.unfiltered {reg : Sql.Registry} {G K : List Schema.Table} :
+    ∀ {vs : List Item}, ViewsOK reg G K vs → ViewsOK reg G K (vs.map Item.unfiltered)
+  | [], _ => trivial
+  | _ :: _, ⟨h1, h2, h3⟩ => ⟨h1.unfiltered, h2.unfiltered, ViewsOK.unfiltered h3⟩
+
+/-- **ビューを書かれたとおりに先に評価してから読む文と、同じように読むクエリは、同じ結果を許す**（`stmtWithViews` の (A) の部分だけの形）。** 変換したノード `a` を、それまでに
+定義されたビュー `vs` のもとで評価するとき、解決済みの文の側（`stmtReadViews`）と、形式モデルの側
+（`Pipeline.readViews`）が許す結果は同じであり、成功した結果の行は、導出した列の型の値からなる。
+
+変数:
+* `vs` — それまでに定義されたビュー（新しいものから順）。例: `stg.open`
+* `a` — 評価するノード。例: `mart.open_orders`
+* `K` — その時点でデータを持つテーブルの宣言。例: `raw.orders` の宣言
+* `db` — 宣言されたすべての列を持つ、その時点のデータベース -/
+theorem read_fact (hg : env.reg.Consistent) {G : List Schema.Table}
+    (hG : (G.map (·.table)).Nodup) : ∀ (vs : List Item) (a : Item) (K : List Schema.Table)
+    (db : FullDb U), ItemOK env.reg G a → ReadsOK K vs a → ViewsOK env.reg G K vs →
+    FullConforms K db → (∀ v ∈ vs, v.name ∉ K.map (·.table)) → (vs.map (·.name)).Nodup →
+    (∀ o, stmtReadViews env (viewStmts vs) a.stmt db o ↔
+      Pipeline.readViews (Sql.srcSem env) Pipeline.queryReads (viewQueries vs) a.query
+        (erase (layoutOf G) db) o) ∧
+    ∀ t, stmtReadViews env (viewStmts vs) a.stmt db (.success t) →
+      ∀ r ∈ t, Sql.ArgsTyped r (a.columns.map (·.type))
+  | [], a, K, db, ha, hr, _, hdb, _, _ => by
+    have hconf : FullConforms a.tables db := fun t ht rows hrows r hr' =>
+      hdb t ((hr t ht).resolve_right (by simp)) rows hrows r hr'
+    exact item_fact hg hG ha db hconf
+  | v :: earlier, a, K, db, ha, hr, hvs, hdb, hK, hnd => by
+    obtain ⟨hv, hrv, hearlier⟩ := hvs
+    have hnd' := List.nodup_cons.1 hnd
+    have hK' : ∀ u ∈ earlier, u.name ∉ K.map (·.table) :=
+      fun u hu => hK u (List.mem_cons_of_mem _ hu)
+    have ihv := read_fact hg hG earlier v K db hv hrv hearlier hdb hK' hnd'.2
+    have hscan : scanTables a.stmt.scan = [a.query.source] := convert_scanTables ha.conv
+    by_cases hread : v.name ∈ scanTables a.stmt.scan
+    · have hread' : v.name ∈ Pipeline.queryReads a.query := by
+        simpa [Pipeline.queryReads, hscan] using hread
+      have hvK : v.name ∉ K.map (·.table) := hK v List.mem_cons_self
+      have hra : ReadsOK (K ++ [v.table]) earlier a := by
+        intro t ht
+        rcases hr t ht with hk | ⟨hmem, hsc⟩
+        · exact Or.inl (List.mem_append_left _ hk)
+        · rcases List.mem_cons.1 hmem with rfl | hmem'
+          · exact Or.inl (by simp)
+          · exact Or.inr ⟨hmem', hsc⟩
+      have hnames : ∀ u ∈ earlier, u.name ∉ (K ++ [v.table]).map (·.table) := by
+        intro u hu hmem
+        simp only [List.map_append, List.map_cons, List.map_nil, List.mem_append,
+          List.mem_singleton] at hmem
+        rcases hmem with hmem | hmem
+        · exact hK' u hu hmem
+        · exact hnd'.1 (List.mem_map.2 ⟨u, hu, hmem⟩)
+      have iha := fun t (ht : stmtReadViews env (viewStmts earlier) v.stmt db (.success t)) =>
+        read_fact hg hG earlier a (K ++ [v.table]) (setFull db v.name t) ha hra
+          (hearlier.mono fun t ht => List.mem_append_left _ ht)
+          ((set_fact hG hv.own db t (ihv.2 t ht)).2 K hdb hvK) hnames hnd'.2
+      refine ⟨fun o => ?_, fun t ht => ?_⟩
+      · rw [viewStmts_cons, viewQueries_cons, stmtReadViews_cons, Pipeline.readViews_cons]
+        simp only [hread, hread', ↓reduceIte]
+        constructor
+        · rintro ⟨ov, h1, h2⟩
+          cases ov with
+          | success t =>
+            have hs := set_fact hG hv.own db t (ihv.2 t h1)
+            refine ⟨.success t, (ihv.1 _).1 h1, ?_⟩
+            show Pipeline.readViews _ _ _ a.query
+              (Pipeline.setTable (erase (layoutOf G) db) v.name t) o
+            rw [← hs.1]
+            exact ((iha t h1).1 o).1 h2
+          | failure => exact ⟨.failure, (ihv.1 _).1 h1, h2⟩
+          | divergence => exact ⟨.divergence, (ihv.1 _).1 h1, h2⟩
+        · rintro ⟨ov, h1, h2⟩
+          cases ov with
+          | success t =>
+            have h1' := (ihv.1 _).2 h1
+            have hs := set_fact hG hv.own db t (ihv.2 t h1')
+            refine ⟨.success t, h1', ?_⟩
+            have h2' : Pipeline.readViews (Sql.srcSem env) Pipeline.queryReads
+                (viewQueries earlier) a.query
+                (Pipeline.setTable (erase (layoutOf G) db) v.name t) o := h2
+            rw [← hs.1] at h2'
+            exact ((iha t h1').1 o).2 h2'
+          | failure => exact ⟨.failure, (ihv.1 _).2 h1, h2⟩
+          | divergence => exact ⟨.divergence, (ihv.1 _).2 h1, h2⟩
+      · rw [viewStmts_cons, stmtReadViews_cons] at ht
+        simp only [hread, ↓reduceIte] at ht
+        obtain ⟨ov, h1, h2⟩ := ht
+        cases ov with
+        | success t' => exact (iha t' h1).2 t h2
+        | failure => cases h2
+        | divergence => cases h2
+    · have hread' : v.name ∉ Pipeline.queryReads a.query := by
+        simpa [Pipeline.queryReads, hscan] using hread
+      have hra : ReadsOK K earlier a := by
+        intro t ht
+        rcases hr t ht with hk | ⟨hmem, hsc⟩
+        · exact Or.inl hk
+        · rcases List.mem_cons.1 hmem with rfl | hmem'
+          · exact absurd hsc hread
+          · exact Or.inr ⟨hmem', hsc⟩
+      have iha := read_fact hg hG earlier a K db ha hra hearlier hdb hK' hnd'.2
+      refine ⟨fun o => ?_, fun t ht => ?_⟩
+      · rw [viewStmts_cons, viewQueries_cons, stmtReadViews_cons, Pipeline.readViews_cons]
+        simp only [hread, hread', ↓reduceIte]
+        exact iha.1 o
+      · rw [viewStmts_cons, stmtReadViews_cons] at ht
+        simp only [hread, ↓reduceIte] at ht
+        exact iha.2 t ht
+
 /-- **ビューを読む文と、ビューを読むクエリは、同じ結果を許す。** 変換したノード `a` を、それまでに
 定義されたビュー `vs` のもとで評価するとき、解決済みの文の側（`stmtWithViews`）と、形式モデルの側
 （`Pipeline.withViews`）が許す結果は同じであり、成功した結果の行は、導出した列の型の値からなる。
+2 つの側は同じ形の定義なので（`stmtWithViews` の説明）、ここで確かめているのは、文 1 つずつの変換
+（絞り込みを外した文の変換 `convert_unfiltered` を含む）と、テーブル・列の受け渡しである。
 
 変数:
 * `vs` — それまでに定義されたビュー（新しいものから順）。例: `stg.open`
@@ -983,8 +1315,8 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
     (db : FullDb U), ItemOK env.reg G a → ReadsOK K vs a → ViewsOK env.reg G K vs →
     FullConforms K db → (∀ v ∈ vs, v.name ∉ K.map (·.table)) → (vs.map (·.name)).Nodup →
     (∀ o, stmtWithViews env (viewStmts vs) a.stmt db o ↔
-      Pipeline.withViews (Sql.srcSem env) Pipeline.queryReads (viewQueries vs) a.query
-        (erase (layoutOf G) db) o) ∧
+      Pipeline.withViews (Sql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered
+        (viewQueries vs) a.query (erase (layoutOf G) db) o) ∧
     ∀ t, stmtWithViews env (viewStmts vs) a.stmt db (.success t) →
       ∀ r ∈ t, Sql.ArgsTyped r (a.columns.map (·.type))
   | [], a, K, db, ha, hr, _, hdb, _, _ => by
@@ -1016,45 +1348,75 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
         rcases hmem with hmem | hmem
         · exact hK' u hu hmem
         · exact hnd'.1 (List.mem_map.2 ⟨u, hu, hmem⟩)
-      have iha := fun t (ht : stmtWithViews env (viewStmts earlier) v.stmt db (.success t)) =>
+      have iha := fun t (ht : ∀ r ∈ t, Sql.ArgsTyped r (v.columns.map (·.type))) =>
         views_fact hg hG earlier a (K ++ [v.table]) (setFull db v.name t) ha hra
           (hearlier.mono fun t ht => List.mem_append_left _ ht)
-          ((set_fact hG hv.own db t (ihv.2 t ht)).2 K hdb hvK) hnames hnd'.2
+          ((set_fact hG hv.own db t ht).2 K hdb hvK) hnames hnd'.2
+      -- the view without its filter, read through the earlier views without their filters
+      have hKu : ∀ u ∈ earlier.map Item.unfiltered, u.name ∉ K.map (·.table) := by
+        intro u hu
+        obtain ⟨u₀, hu₀, rfl⟩ := List.mem_map.1 hu
+        exact hK' u₀ hu₀
+      have hu := read_fact hg hG (earlier.map Item.unfiltered) v.unfiltered K db hv.unfiltered
+        hrv.unfiltered hearlier.unfiltered hdb hKu (by rw [names_unfiltered]; exact hnd'.2)
+      rw [viewStmts_unfiltered, viewQueries_unfiltered] at hu
+      have hu1 : ∀ o, stmtReadViews env (unfilteredStmtViews (viewStmts earlier))
+          (unfilteredStmt v.stmt) db o ↔
+          Pipeline.readViews (Sql.srcSem env) Pipeline.queryReads
+            (Pipeline.unfilteredViews Pipeline.queryUnfiltered (viewQueries earlier))
+            (Pipeline.queryUnfiltered v.query) (erase (layoutOf G) db) o := hu.1
+      have hu2 : ∀ t, stmtReadViews env (unfilteredStmtViews (viewStmts earlier))
+          (unfilteredStmt v.stmt) db (.success t) →
+          ∀ r ∈ t, Sql.ArgsTyped r (v.columns.map (·.type)) := hu.2
       refine ⟨fun o => ?_, fun t ht => ?_⟩
       · rw [viewStmts_cons, viewQueries_cons, stmtWithViews_cons, Pipeline.withViews_cons]
         simp only [hread, hread', ↓reduceIte]
         constructor
-        · rintro ⟨ov, h1, h2⟩
-          cases ov with
-          | success t =>
-            have hs := set_fact hG hv.own db t (ihv.2 t h1)
-            refine ⟨.success t, (ihv.1 _).1 h1, ?_⟩
-            show Pipeline.withViews _ _ _ a.query
-              (Pipeline.setTable (erase (layoutOf G) db) v.name t) o
+        · rintro (⟨ov, h1, h2⟩ | ⟨rfl, tu, h1, h2⟩)
+          · left
+            cases ov with
+            | success t =>
+              have hs := set_fact hG hv.own db t (ihv.2 t h1)
+              refine ⟨.success t, (ihv.1 _).1 h1, ?_⟩
+              show Pipeline.withViews _ _ _ _ a.query
+                (Pipeline.setTable (erase (layoutOf G) db) v.name t) o
+              rw [← hs.1]
+              exact ((iha t (ihv.2 t h1)).1 o).1 h2
+            | failure => exact ⟨.failure, (ihv.1 _).1 h1, h2⟩
+            | divergence => exact ⟨.divergence, (ihv.1 _).1 h1, h2⟩
+          · right
+            have hs := set_fact hG hv.own db tu (hu2 tu h1)
+            refine ⟨rfl, tu, (hu1 _).1 h1, ?_⟩
             rw [← hs.1]
-            exact ((iha t h1).1 o).1 h2
-          | failure => exact ⟨.failure, (ihv.1 _).1 h1, h2⟩
-          | divergence => exact ⟨.divergence, (ihv.1 _).1 h1, h2⟩
-        · rintro ⟨ov, h1, h2⟩
-          cases ov with
-          | success t =>
-            have h1' := (ihv.1 _).2 h1
-            have hs := set_fact hG hv.own db t (ihv.2 t h1')
-            refine ⟨.success t, h1', ?_⟩
-            have h2' : Pipeline.withViews (Sql.srcSem env) Pipeline.queryReads
-                (viewQueries earlier) a.query
-                (Pipeline.setTable (erase (layoutOf G) db) v.name t) o := h2
-            rw [← hs.1] at h2'
-            exact ((iha t h1').1 o).2 h2'
-          | failure => exact ⟨.failure, (ihv.1 _).2 h1, h2⟩
-          | divergence => exact ⟨.divergence, (ihv.1 _).2 h1, h2⟩
+            exact ((iha tu (hu2 tu h1)).1 _).1 h2
+        · rintro (⟨ov, h1, h2⟩ | ⟨rfl, tu, h1, h2⟩)
+          · left
+            cases ov with
+            | success t =>
+              have h1' := (ihv.1 _).2 h1
+              have hs := set_fact hG hv.own db t (ihv.2 t h1')
+              refine ⟨.success t, h1', ?_⟩
+              have h2' : Pipeline.withViews (Sql.srcSem env) Pipeline.queryReads
+                  Pipeline.queryUnfiltered (viewQueries earlier) a.query
+                  (Pipeline.setTable (erase (layoutOf G) db) v.name t) o := h2
+              rw [← hs.1] at h2'
+              exact ((iha t (ihv.2 t h1')).1 o).2 h2'
+            | failure => exact ⟨.failure, (ihv.1 _).2 h1, h2⟩
+            | divergence => exact ⟨.divergence, (ihv.1 _).2 h1, h2⟩
+          · right
+            have h1' := (hu1 _).2 h1
+            have hs := set_fact hG hv.own db tu (hu2 tu h1')
+            refine ⟨rfl, tu, h1', ?_⟩
+            rw [← hs.1] at h2
+            exact ((iha tu (hu2 tu h1')).1 _).2 h2
       · rw [viewStmts_cons, stmtWithViews_cons] at ht
         simp only [hread, ↓reduceIte] at ht
-        obtain ⟨ov, h1, h2⟩ := ht
-        cases ov with
-        | success t' => exact (iha t' h1).2 t h2
-        | failure => cases h2
-        | divergence => cases h2
+        rcases ht with ⟨ov, h1, h2⟩ | ⟨hne, -⟩
+        · cases ov with
+          | success t' => exact (iha t' (ihv.2 t' h1)).2 t h2
+          | failure => cases h2
+          | divergence => cases h2
+        · cases hne
     · have hread' : v.name ∉ Pipeline.queryReads a.query := by
         simpa [Pipeline.queryReads, hscan] using hread
       have hra : ReadsOK K earlier a := by
@@ -1117,9 +1479,9 @@ theorem run_closure (hg : env.reg.Consistent) {G : List Schema.Table}
     (∀ v ∈ vs, v.name ∉ K.map (·.table)) → (∀ x ∈ rest, x.name ∉ K.map (·.table)) →
     (vs.map (·.name) ++ rest.map (·.name)).Nodup →
     (∀ o', RunClosureStmts env (viewStmts vs) (closureStmts rest) db o' →
-      Pipeline.RunClosure (Sql.srcSem env) Pipeline.queryReads (viewQueries vs)
+      Pipeline.RunClosure (Sql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (viewQueries vs)
         (closureModel rest) (erase (layoutOf G) db) (eraseOutcome (layoutOf G) o')) ∧
-    (∀ O, Pipeline.RunClosure (Sql.srcSem env) Pipeline.queryReads (viewQueries vs)
+    (∀ O, Pipeline.RunClosure (Sql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (viewQueries vs)
         (closureModel rest) (erase (layoutOf G) db) O →
       ∃ o', RunClosureStmts env (viewStmts vs) (closureStmts rest) db o' ∧
         eraseOutcome (layoutOf G) o' = O)
@@ -1413,7 +1775,10 @@ theorem closureModel_program (items : List Item) :
 * `hdb` — 入力のデータベースが、入力のテーブルの宣言に合っている（外部の前提の、モデルの中での形）。
 
 述べていないこと: 増分更新のノード。文の実行（`RunClosureStmts`、`stmtWithViews`）が、枠組みと
-BigQuery の実際の実行であること（信頼境界）。
+BigQuery の実際の実行であること（信頼境界）。文の側でのビューの扱い（`stmtWithViews`）は、モデルの
+側（`Pipeline.withViews`）と同じ定義を文の上に書き直したものなので、この定理は、ビューを読む文の
+扱いそのものを独立には確かめていない（確かめているのは、文 1 つずつの変換と、テーブル・列の
+受け渡しである）。
 
 変数:
 * `env` — 実行環境。例: 中核の関数のレジストリと、ある実行時の文脈
@@ -1430,7 +1795,7 @@ theorem translate_closure_sound (hg : env.reg.Consistent) (sources : List Schema
     (hty : (Pipeline.typeClosure env.reg (catalogOf sources) (closureModel items)).isSome)
     (db : FullDb U) (hdb : FullConforms sources db) (o : Outcome Table) :
     closureStmtsSem env (layoutOf (schemasAfter sources items)) (closureStmts items) target db o ↔
-      Pipeline.closureSem (Sql.srcSem env) Pipeline.queryReads (closureModel items) target
+      Pipeline.closureSem (Sql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (closureModel items) target
         (erase (layoutOf (schemasAfter sources items)) db) o := by
   have hG : ((schemasAfter sources items).map (·.table)).Nodup := by
     have : (items.map Item.table).map (·.table) = items.map (·.name) := by

@@ -20,6 +20,7 @@ import Flowtract.Verification
 import Flowtract.RequirementDiff
 import Flowtract.TrustBoundary
 import Flowtract.Pipeline
+import Flowtract.Pipeline.Inline
 import Flowtract.Sql.Dml
 import Flowtract.Sql.DmlEquiv
 import Flowtract.Obligation

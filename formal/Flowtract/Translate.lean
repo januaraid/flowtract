@@ -204,7 +204,7 @@ run); "trusted" means neither.
 | message → statement | `Resolved.read_written`, `Resolved.read_refuses_unwritten`, `Resolved.read_determines`, `Resolved.message_fields_allowed` | — | the reasons of the ignorable information (`Resolved.Ignorable`); the table of defaults |
 | function name and signature number → registered function | one registry function per pair and one pair per function: `Resolved.builtins_registered`, `Resolved.Examples.builtins_injective`; the name read back from an accepted call is the name of the table: `Resolved.builtinName_of_builtin` | argument and result types of the call agree with the registry entry | that the number means that function in the pinned build |
 | statement → query | `Resolved.convert_preserves`, `Resolved.unread_irrelevant` | — | that `Resolved.sem` is the meaning of GoogleSQL and BigQuery |
-| closure | `step_translated`, `step_sound` (tables and logical views: `Pipeline.closureSem`) | — | that the framework and BigQuery run the statements this way |
+| closure | `step_translated`, `step_sound` (tables and logical views: `Pipeline.closureSem`; the statement side treats views by the same definition as the model, so the treatment of a reader of a view is not checked by them) | — | that the framework and BigQuery run the statements this way; how BigQuery evaluates a reader of a view (`Flowtract.TrustBoundary`) |
 | module, runtime, limits | — | SHA-256 of module and descriptor set, runtime name, version and limits as the shell reports them equal the pinned ones | that the shell reports what it applied; the runtime; the operating system |
 | hand-over of the shell (documents, bytes of requests and answers, the output file) | `final_file_only_on_success`, `interruptedFinal_exit` | digest of the declared schemas recomputed; the artifacts read as `read` reads them | the transport code (Rust and the executable): checked by scripts/check_translate.py, not proved |
 
@@ -1292,6 +1292,10 @@ theorem step_translated (sha : ByteArray → String) (i : StepInput) (format : C
 合っていることだけである。
 
 述べていないこと: 文の実行の定義（`closureStmtsSem`）が、枠組みと BigQuery の実際の実行であること。
+とくに、文の側でのビューの扱い（`stmtWithViews`）は、モデルの側（`Pipeline.withViews`）と同じ定義を
+解決済みの文の上に書き直したものなので、この定理は、ビューを読む文の扱い（ビューを先に評価してから
+読む。加えて、ビューの絞り込みを外した行の上で読む側が失敗するなら、失敗を許す）を独立には確かめて
+いない（信頼境界）。
 解析器の答えが、その SQL の解決であること。読み取り（`Resolved.read`）と復号（`Proto.decode`）が、
 答えの意味を落としていないこと。
 
@@ -1305,7 +1309,8 @@ theorem step_sound {U : Type} (sha : ByteArray → String) (i : StepInput) (form
     (db : Resolved.FullDb U) (hdb : Resolved.FullConforms T.sources db) (o : Outcome Sql.Table) :
     closureStmtsSem ⟨Registry.core, ctx⟩ (Resolved.layoutOf (schemasAfter T.sources T.items))
         T.stmts T.target db o ↔
-      Pipeline.closureSem (Sql.srcSem ⟨Registry.core, ctx⟩) Pipeline.queryReads T.model T.target
+      Pipeline.closureSem (Sql.srcSem ⟨Registry.core, ctx⟩) Pipeline.queryReads
+        Pipeline.queryUnfiltered T.model T.target
         (Resolved.erase (Resolved.layoutOf (schemasAfter T.sources T.items)) db) o := by
   have e := step_translated sha i format toFile T h
   rw [← e.model]

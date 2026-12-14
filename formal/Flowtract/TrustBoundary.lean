@@ -637,11 +637,33 @@ formal model. What it rests on and does not establish:
   BigQuery was observed to let a reader succeed although the query of the view fails on
   a row the reader does not need (research/googlesql-analyzer/bigquery-e3), and the
   model has no semantics for that yet. A view target is translated only when its closure
-  holds no table. Assumed, observed in a finite number of cases and not proved: that
-  BigQuery evaluates a reader of a non-failing view like the query of the view followed
-  by the reader, at the state of the inputs at that moment; that the framework creates
-  the view with exactly the compiled query; that nothing reads a view between the nodes
-  in a way that changes a table. **Materialized views** are a third way of execution
+  holds no table. **What is assumed about how BigQuery evaluates a reader of a view**
+  (`Pipeline.withViews`), exactly: (1) the reader is run as one statement in which the
+  query of the view (and of the views below it) stands in the place of the view, on the
+  state of the inputs at that moment; (2) a **successful** run of that statement returns
+  the rows of "the query of the view first, then the reader on its result" — for a view
+  whose query cannot fail; (3) the statement may **fail** when the view's query, read
+  this way, fails, and also when an expression of the reader (select list or filter)
+  fails on a row the view has when **no filter of a view is applied** — the engine may
+  evaluate the expressions of the one statement in any order, so also on rows a view's
+  filter drops; and (4) it fails in **no other** case. (3) is deliberately wide: it is
+  what the model of one statement already says of one statement (`Sql.Query.RowErr`,
+  `Sql.Conn.Out`), and for one reader over one non-failing view every outcome the model
+  permits for the inlined statement is permitted (`Pipeline.inlined_permitted`, proved;
+  the form of the inlined statement, `Pipeline.inlineQuery`, is itself part of the
+  assumption). Not proved and not observed: (4), and (3) for a chain of several views
+  beyond what the definition says (the reader on the rows of the chain with every
+  filter removed). Earlier the model took "the view first, then the reader" for the
+  failures too; that forbade a failure the engine may produce (a success proposition
+  could be proved although the run may fail) and was corrected after the independent
+  review of E3. The comparison with real BigQuery (research/googlesql-analyzer/
+  bigquery-e3) has no case of a reader's expression failing on a row a view's filter
+  drops; (1)–(2) were observed in a finite number of cases. The statement side of the
+  closure theorem (`Translate.stmtWithViews`, `RunClosureStmts`, `closureStmtsSem`) is
+  the same definition written on resolved statements, by construction:
+  `Translate.step_sound` does not check this treatment of views independently. Also
+  assumed: that the framework creates the view with exactly the compiled query; that
+  nothing reads a view between the nodes in a way that changes a table. **Materialized views** are a third way of execution
   and are refused by the reading (kind `materialized view`); their support is planned
   after phase E7 (owner decision).
 * **Validity of the compiled SQL in the real environment.** The analyzer module accepts
