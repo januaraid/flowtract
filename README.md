@@ -15,10 +15,14 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > The supported SQL is very small (one table, a filter, two value types), incremental
 > tables are refused, counterexamples are not checked, there is no distribution, and the
 > verification commands were run only on one Windows development machine and in a few
-> runs on GitHub runners (Linux, Windows, macOS). Nothing of
-> phase E3 is approved by the owner, and what a successful verification means and does
-> not mean is stated under [Verifying](#verifying-a-final-table). See
-> [Current status](#current-status).
+> runs on GitHub runners (Linux, Windows, macOS). On 2026-12-15 the owner approved the
+> basic design and the direction of the implementation of phase E3 — not the validity
+> of the individual propositions, of the formalization or of the implementation — and
+> decided changes that are not implemented yet (phase E3.5, then counterexample
+> checking in E4; see
+> [Decided on 2026-12-15, not implemented yet](#decided-on-2026-12-15-not-implemented-yet)).
+> What a successful verification means and does not mean today is stated under
+> [Verifying](#verifying-a-final-table). See [Current status](#current-status).
 
 ## The problem
 
@@ -204,13 +208,18 @@ here.
   added in phase E3: a file whose first line is the marker of generated files (the
   generated goals module) is replaced by the next run of `instruct` or `verify` without
   `--overwrite yes`. The check looks at the first line only: a file of your own that
-  begins with that line is treated as generated.
+  begins with that line is treated as generated. (Decided on 2026-12-15, not
+  implemented yet: a generated file is updated automatically only when it can be
+  confirmed that no change of the user is lost, never in reliance on a marker comment
+  alone.)
 - **Not covered by these rules** (a stated limit, not approved by the owner): `verify`,
   `check` and `instruct` run `lake build` in the Lean project they are given and remove
   that project's build directory (`.lake/build`) before every run. The specification's
   model of effects has no removal, and no theorem covers it. After such a run the build
   directory holds only what the run built: run `lake build` in the project again before
-  `translate`, `docs` or an editor reads its compiled modules.
+  `translate`, `docs` or an editor reads its compiled modules. (Decided on 2026-12-15,
+  not implemented yet: this removal is abolished; Flowtract will build in an area of
+  its own and leave the user's build environment alone.)
 - Flowtract communicates with nothing outside, never connects to BigQuery and never runs
   SQL.
 - Flowtract starts only the programs fixed for each operation.
@@ -435,7 +444,8 @@ Available now:
 
 Not implemented:
 
-- Checking of counterexamples (phase E4): `verify` reports a proposition as proved or
+- Checking of counterexamples (phase E4; ordered by the owner on 2026-12-15, to follow
+  phase E3.5; nothing of it is built): `verify` reports a proposition as proved or
   not proved, never as refuted. The report in the viewer (E5). The work interface for
   external AI beyond the minimum (`describe`, the tasks of `instruct` other than
   `prove`; E6).
@@ -448,7 +458,12 @@ Not implemented:
 - BigQuery user-defined functions: a call of a function outside the registry is
   unsupported; nothing else is implemented.
 - Distribution for Windows, macOS and Linux (a product requirement, REQ-48): no
-  distribution form is decided, and no operating system is claimed as supported. What
+  distribution form is decided, and no operating system is claimed as supported. The
+  officially supported systems are, by the owner's decision of 2026-12-15, Windows
+  x86_64, Linux x86_64 and macOS arm64. macOS x86_64 (Intel Mac) is no longer
+  officially supported and leaves the required checks of CI: nothing is added that
+  forbids running there, and nothing specific to it is supported or guaranteed. The
+  results on macOS x86_64 below are facts of earlier runs. What
   was actually run: the catalog commands on Windows (development) and on Linux (CI, for
   the committed state), never on macOS; `read` on Windows, on Linux and, by
   `scripts/check_read.py` in the runs for commits `770b215`, `f6b97dd` and `1a3a692`, on
@@ -563,9 +578,95 @@ reading the compiled artifacts of Dataform and dbt (E1; its content is not appro
 the owner), SQL analysis with conversion into the formal model (E2; implemented for
 a small fragment; basic policy and work approved on 2026-12-14, the validity of what
 was written not), and the generation of proof goals with proof checking (E3; ordered
-by the owner on 2026-12-14; the implementer's work on it is done and waits for the
-owner's review; nothing of it is approved, and whether it is complete is the owner's
-judgement). Later phases have not been started.
+by the owner on 2026-12-14; its basic design and the direction of its implementation
+were approved on 2026-12-15, which is not a confirmation by a person of the validity
+of the individual formal propositions, of the fidelity of the formalization or of the
+correctness of the implementation). The current work is phase E3.5 and then E4; no
+result of either is described in this file yet. Later phases have not been started.
+
+### Decided on 2026-12-15, not implemented yet
+
+The owner reviewed the state of phase E3 (commit `2216d8f`) and decided the following.
+These are decisions; the product described in the rest of this file is still the one of
+that commit, and the places that will change say so. Nothing written for these phases
+is approved by the owner. The full record is in `CLAUDE.md` and
+`docs/completion-plan.md` §5.1, §5.3 and §5.4 (Japanese).
+
+- **Phases.** E3.5 (the review results of 2026-12-15, completion of the formal
+  guarantees, development environments and CI), E4 (checking of counterexamples), E5
+  (verification results in the viewer), E6 (interface for external AI, Agent Skills,
+  experience of use), E6.5 (widening the supported range of GoogleSQL and of the
+  execution methods), E7 (trial introduction in a real working environment), and after
+  E7 improvement from feedback and continued widening. E6.5 exists because the trial of
+  E7 cannot evaluate anything while most pipelines are outside the supported SQL; its
+  first step is a feasibility study of supporting GoogleSQL in full, after which the
+  owner decides between full support and support in stages. That study has not been
+  started. The work now in progress is E3.5 and E4 only.
+- **Goals and implementation.** That the proof goal a proof is compared with is the
+  goal of the formal model and specification of this run, that a checked proof is a
+  proof of the proposition under verification, that no required proposition is left
+  out and that the results of the checks decide the verdict correctly is to be
+  guaranteed formally before E4, connected to the path the product really takes and
+  without moving the property into new hypotheses. Today it rests on the verifier's
+  program code. The Lean kernel, the compiler, the execution environment and the
+  external analyzer stay trust boundaries.
+- **Run-time errors.** An established verification will guarantee, for every input
+  that satisfies the stated premises and for every permitted run, both that no
+  run-time error of the formal semantics occurs (division by zero, integer overflow,
+  an invalid conversion, an argument outside the domain of a function, the
+  several-rows error of MERGE, and whatever else the semantics of the supported range
+  defines) and that the result satisfies every formalized business requirement.
+  Flowtract will generate the goals for it mechanically, report it apart from the
+  business postconditions, and not let a user leave it out. A possible error is removed
+  by handling it in the SQL, by a proof about the upstream processing, or by an outside
+  premise stated in the Lean specification; Flowtract adds no premise implicitly, and
+  "the SQL is valid in BigQuery" never includes the absence of data-dependent run-time
+  errors. Today postcondition propositions alone can establish a verification.
+- **What Flowtract prevents, and its trust boundary.** Flowtract presupposes a normal
+  development environment; it is not a security product or a sandbox. It must prevent
+  accepting an old proof, a proof for another implementation, specification or goal, a
+  goal file trusted as it is, an inconsistent cache, a mix-up in its own processing,
+  and an unnoticed change of what is verified in ordinary development operations.
+  Trust boundaries: deliberate tampering by an outside process (also one that was
+  already running), a compromised environment, Flowtract, the formal package or the
+  Lean toolchain altered beforehand, malicious code in the project or its
+  dependencies, a tampered operating system or compiler. Existing integrity checks are
+  not removed lightly, and none of this permits an invalid proof, a forbidden axiom,
+  an unstated premise or a mismatch of what is proved. A third party must be able to
+  check the same claim again in a trustworthy environment from the specification, the
+  implementation and its compiled artifacts, the goals, the proofs, the identification
+  of environment and semantics, and the dependency information.
+- **Lean packages and builds.** External Lean packages, Mathlib included, will be
+  usable (the audit of the axioms a proof depends on transitively and the three
+  permitted axioms stay; a package's axioms are never trusted unconditionally; a
+  change of a definition that affects what is proved is reflected in the identity
+  check; an unrelated package does not refuse a verification). Removing the user's
+  `.lake/build` at every verification is abolished: Flowtract will build in an area of
+  its own, use a cache only as far as identity and consistency are guaranteed, and
+  never accept an old proof because of a stale cache. A build cache is not a reuse of
+  proof results; no proof reuse, baseline management or difference mode is added.
+- **Smaller decisions.** The keys of the `[verify]` table stay as they are. A project
+  that cannot be built ends with 3 when the input is the cause and with 5 when
+  Flowtract's own processing failed; a specification that changes during a
+  verification so that no consistent verification is possible ends with 3; an
+  identification the verifier cannot compute ends with 5. A generated `Goals.lean` may
+  be kept in Git, for review and reference; the goals are always generated again from
+  the input of the run and compared. A view in which a run-time error can occur stays
+  unsupported until its semantics and guarantees exist.
+- **Counterexamples (E4).** For a counterexample candidate written by an external AI or
+  a person, Flowtract will check that it belongs to the implementation, specification
+  and proposition of this run, that the input conforms to the declared schemas and
+  satisfies the stated premises, that the presented run holds in the formal model, and
+  that its result violates the requirement or the guarantee of normal execution. Only
+  then is a counterexample reported; an input outside the premises or a proof that
+  merely fails is none, and finding no counterexample never means that a requirement
+  holds. A counterexample is one of the formal model, and the report says that it need
+  not reproduce on real BigQuery. No generator of counterexamples is required.
+- **Pipe syntax.** Whether GoogleSQL pipe syntax (`|>`) is already covered by the
+  analyzer settings and the existing conversion is to be checked; no separate parser
+  is written for it.
+
+
 
 ### Commands in the command-line contract
 
@@ -584,7 +685,7 @@ Exit codes of the contract:
 
 | Code | Meaning |
 |---|---|
-| 0 | Formal verification established: at least one proposition, every proposition properly proved, input and evidence consistent. Unformalized conditions or assumptions left to confirm outside do not deny it. |
+| 0 | Formal verification established: at least one proposition, every proposition properly proved, input and evidence consistent. Unformalized conditions or assumptions left to confirm outside do not deny it. Decided on 2026-12-15, not implemented yet: it will also require the guarantee that no run-time error of the formal semantics occurs. |
 | 1 | An unproved proposition or a counterexample exists, on usable input inside the supported range and with consistent evidence. A specification with no proposition at all and no evidence also ends here: it is never 0. Stated assumptions shown to be contradictory end here too, with two exceptions that are 5: a confirmed counterexample together with a proof of the same proposition that passed the proof check and the audit using only stated assumptions; and a valid satisfiability witness of a set of assumptions together with a valid proof of contradiction of that set or of a subset of it, each attached to such a checked proof, anywhere in the evidence. Otherwise it is 1: in particular, evidence that depends on an assumption the specification does not state is not counted and never blocks or spoils a correct proof, so a contradiction attached to a proof that uses an unstated assumption ends here even when a valid witness exists, and next to a confirmed counterexample the proposition is refuted (1). A contradiction of a set next to a witness of a strict subset of it is no anomaly and ends here as well. Evidence in which its author reports a tool failure, a timeout or an unsupported construct of their own search leaves the proposition not proved. |
 | 2 | Wrong use of the command line. Nothing was run. |
 | 3 | Input invalid or unusable: artifacts missing, unreadable or inconsistent; evidence made for another specification or tool version; evidence that corresponds to no proposition of the specification (this includes a specification with no proposition that comes with evidence); an inconsistent or incomplete declaration of an incremental node; a statement that does not fit the target; a stated assumption that declares a table which is not a legitimate input of the verification target (a source read in its dependency closure, or the previous state of an incremental node of the closure). |
@@ -903,7 +1004,11 @@ listed kinds of information. Not proved, and stated in every answer:
 ## Verifying a final table
 
 The practical guide (in Japanese) is `docs/verify-guide.md`. Everything in this section
-is the implementer's work of phase E3 and is not approved by the owner.
+is the implementer's work of phase E3; the owner approved its basic design and
+direction and the keys of the `[verify]` table on 2026-12-15, not the validity of what
+was written. The section describes the product of commit `2216d8f`; what the owner
+decided to change is listed under
+[Decided on 2026-12-15, not implemented yet](#decided-on-2026-12-15-not-implemented-yet).
 
 What you write, in a Lean project of your own that depends on Flowtract's formal
 package: the requirement statements (propositions about the input database and the
@@ -945,7 +1050,8 @@ was meant; that an assumption or a declared schema holds in a real environment; 
 anything was confirmed on real data; that the formal semantics is what BigQuery does;
 that the artifacts are what production runs; or that a release may go ahead. A proved
 postcondition is a statement about runs that succeed; it does not say that a run
-succeeds.
+succeeds. (Decided on 2026-12-15, not implemented yet: postconditions alone will no
+longer establish a verification; the absence of run-time errors becomes part of it.)
 
 Other ends: 1 a proposition is not proved, or there is nothing to verify; 2 wrong use;
 3 unusable input (no `[verify]` table, a project that does not build, a requirement
@@ -964,7 +1070,8 @@ What the verification rests on and does not prove (also stated in every report):
   translation of the run, calls the kernel and collects the axioms. That the goal a
   proof is compared with corresponds to the SQL of the run is therefore established by
   that code and by tests, not by a theorem. The theorems of the specification say what
-  exit code 0 means *if* those facts are true;
+  exit code 0 means *if* those facts are true (decided on 2026-12-15, not implemented
+  yet: this correspondence is to be guaranteed formally before phase E4);
 - `lake` and the Lean compiler; the Lean distribution (its version and revision are
   compared, its content is not); and the compiled modules of Flowtract's formal
   package, which are taken as found: what the semantics digest covers is compared with
@@ -1000,7 +1107,9 @@ What the verification rests on and does not prove (also stated in every report):
   standard statements; see above).
 
 Project layouts that are refused today (exit code 3; a narrowed range, the
-implementer's judgement, open for the owner's decision): a lakefile that puts the build
+implementer's judgement; the owner decided on 2026-12-15 that external Lean packages,
+Mathlib included, are to be usable and that the user's build directory is no longer
+removed — not implemented yet): a lakefile that puts the build
 directory elsewhere; a `.lake` or `.lake/build` that is a link or junction; **any Lean
 package other than Flowtract's formal package and the Lean distribution — so proofs
 cannot use Mathlib or Batteries, and shared definitions cannot live in a separate Lake
