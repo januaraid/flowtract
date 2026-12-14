@@ -49,6 +49,8 @@ pub use bounded::LIMITS_BOUNDARY;
 use bounded::{Ended, Gate, Limits, Stopped, Written, DEFAULT_LIMITS};
 pub use read::{read, read_input, READ_BOUNDARY};
 pub use translate::{translate, Tools, TRANSLATE_BOUNDARY};
+pub mod verify;
+pub use verify::{verify, VerifyTools, VERIFY_BOUNDARY};
 
 /// Outcome of an operation; `exit_code` as in `Flowtract.Cli.exitCode`.
 ///

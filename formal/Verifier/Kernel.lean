@@ -1,0 +1,195 @@
+import Lean
+import Lean.Replay
+import Flowtract.Verify.Run
+import Verifier.Quote
+
+/-!
+# Verifier.Kernel — the questions asked of the Lean kernel
+
+For every theorem an item of evidence names, the verifier establishes the facts of
+`Flowtract.Verify.TheoremFact`. This file is where the kernel is asked. It is program code
+and a trust boundary: that the questions below are the ones the facts record is not proved.
+
+**Two environments.**
+
+* The *project environment*: the compiled modules of the project and everything they
+  import, loaded as data (`Verifier.Project`). Its content is what the files say; nothing
+  in it is believed.
+* The *base environment*: only the modules of the Lean distribution (`Init`, `Std`,
+  `Lean`, … — a module is one of them exactly if the search path finds the root of its name
+  in the library directory of the toolchain), loaded again from that directory alone. This
+  is the part that is trusted without a re-check, together with the kernel itself.
+
+**Replay.** For the theorems to check, the declarations they refer to — through types and
+bodies, proofs included, transitively — that are not in the base environment are collected
+from the project environment, together with the declarations the goal terms refer to.
+`Lean.Kernel.Environment.replay` adds them to the base environment one by one through the
+kernel (`addDeclCore`): every definition and every proof is type-checked again, inductive
+types are generated again and their constructors and recursors compared. A compiled file
+that was altered after the build, or produced by anything but Lean, cannot make a
+declaration pass that the kernel rejects. Declarations of the formal package are replayed
+like those of the project; nothing of them is trusted.
+
+**The type of a theorem** is compared with the goal term of the run in the replayed
+environment, by the kernel's definitional equality (`Lean.Kernel.isDefEq`), after the
+kernel has checked that the goal term is a well-typed proposition (`Lean.Kernel.check`).
+Definitional equality is what makes `theorem t : Shop.Goals.«R-01».post` a theorem of the
+goal exactly when the definitions it unfolds to are the model, the statement and the
+assumptions of this run.
+
+**Axioms** are collected from the replayed environment: every axiom reachable from the
+theorem through types and bodies (the same walk as `#print axioms`).
+
+**Answers.** `yes` and `no` are answers of the kernel. `failed` is used when no answer was
+obtained: the kernel stopped for a resource reason (timeout, memory, recursion depth,
+interruption) or the question could not be put.
+-/
+
+open Lean
+
+namespace Verifier.Kernel
+
+open Flowtract
+
+/-- The module a constant comes from. -/
+def moduleOf (env : Environment) (n : Name) : Option Name :=
+  (env.getModuleIdxFor? n).map fun i => env.header.moduleNames[i.toNat]!
+
+/-- The project environment and what is known about where its modules come from. -/
+structure Loaded where
+  env : Environment
+  /-- The library directory of the toolchain. -/
+  libDir : System.FilePath
+  /-- The roots of the module names that the search path finds in `libDir`. -/
+  distRoots : List Name
+
+/-- Whether a module belongs to the Lean distribution. -/
+def Loaded.distModule (l : Loaded) (m : Name) : Bool := l.distRoots.contains m.getRoot
+
+/-- Whether a constant is outside the Lean distribution (a constant without a module is
+treated as outside: it is re-checked). -/
+def Loaded.own (l : Loaded) (n : Name) : Bool :=
+  match moduleOf l.env n with
+  | some m => !l.distModule m
+  | none => true
+
+/-- The roots of the module names of `env` that the current search path finds in the
+library directory `libDir` of the toolchain. -/
+def distRootsOf (env : Environment) (libDir : System.FilePath) : IO (List Name) := do
+  let sp ← searchPathRef.get
+  let lib ← IO.FS.realPath libDir
+  let roots := (env.header.moduleNames.map (·.getRoot)).toList.eraseDups
+  let mut dist := []
+  for r in roots do
+    if let some d ← sp.findRootWithExt "olean" r then
+      if (← IO.FS.realPath d) == lib then dist := r :: dist
+  return dist
+
+/-- Loads the modules named, with the search path of the caller (`LEAN_PATH`, which the
+shell takes from the build tool of the project) followed by the library directory of the
+toolchain `sysroot`. No extension state is built and no initializer is run. -/
+def load (sysroot : System.FilePath) (modules : List Name) : IO Loaded := do
+  let libDir ← getLibDir sysroot
+  initSearchPath sysroot []
+  let env ← importModules (modules.toArray.map fun m => { module := m }) {}
+  return { env, libDir, distRoots := ← distRootsOf env libDir }
+
+/-- The base environment: the modules of the distribution that the project environment
+contains, loaded from the library directory of the toolchain alone. -/
+def base (l : Loaded) : IO Environment := do
+  searchPathRef.set [l.libDir]
+  let mods := l.env.header.moduleNames.filter l.distModule
+  importModules (mods.map fun m => { module := m }) {}
+
+/-- What a declaration refers to: the constants of its type and body, and what belongs to
+it (an inductive type with the types defined with it and its constructors, a constructor
+with its type, a recursor with its types). -/
+def refsOf (ci : ConstantInfo) : List Name :=
+  ci.getUsedConstantsAsSet.toList ++
+    match ci with
+    | .inductInfo v => v.all ++ v.ctors
+    | .ctorInfo v => [v.induct]
+    | .recInfo v => v.all
+    | _ => []
+
+/-- The declarations outside the distribution that the constants `work` reach. -/
+partial def closure (l : Loaded) (work : List Name) (acc : Std.HashMap Name ConstantInfo) :
+    Std.HashMap Name ConstantInfo :=
+  match work with
+  | [] => acc
+  | n :: rest =>
+    if acc.contains n || !l.own n then closure l rest acc
+    else
+      match l.env.find? n with
+      | none => closure l rest acc
+      | some ci => closure l (refsOf ci ++ rest) (acc.insert n ci)
+
+/-- Whether the text of a failure says that the kernel stopped for a resource reason: no
+answer was obtained. -/
+def noAnswer (message : String) : Bool :=
+  ["(kernel) deterministic timeout", "(kernel) excessive memory consumption detected",
+    "(kernel) deep recursion detected", "(kernel) interrupted"].any fun s =>
+      (message.splitOn s).length > 1
+
+/-- Adds the declarations to the base environment through the kernel. `error`: the text of
+the first rejection. -/
+def replay (baseEnv : Environment) (consts : Std.HashMap Name ConstantInfo) :
+    IO (Except String Environment) := do
+  try
+    let k ← baseEnv.toKernelEnv.replay consts
+    return .ok (.ofKernelEnv k)
+  catch e => return .error (toString e)
+
+/-- The axioms the constant reaches in `env`, sorted. -/
+partial def axiomsOf (env : Environment) (n : Name) : List Name :=
+  let rec go (work : List Name) (seen : NameSet) (acc : Array Name) : Array Name :=
+    match work with
+    | [] => acc
+    | n :: rest =>
+      if seen.contains n then go rest seen acc
+      else
+        match env.find? n with
+        | none => go rest (seen.insert n) acc
+        | some ci =>
+          let acc := match ci with
+            | .axiomInfo _ => acc.push n
+            | _ => acc
+          go (refsOf ci ++ rest) (seen.insert n) acc
+  ((go [n] {} #[]).qsort Name.lt).toList
+
+/-- The goal term: `Flowtract.Verify.postGoal model s [a₁, …]`, `successGoal` or `satGoal`,
+with the constants named. -/
+def goalExpr (model : Expr) (g : Verify.GoalTerm) : Expr :=
+  let assumptions (as : List Name) : Expr :=
+    listExpr (.const ``AssumptionDef []) (as.map fun a => .const a [])
+  match g with
+  | .post s as => mkApp3 (.const ``Verify.postGoal []) model (.const s []) (assumptions as)
+  | .success s as => mkApp3 (.const ``Verify.successGoal []) model (.const s []) (assumptions as)
+  | .sat as => mkApp2 (.const ``Verify.satGoal []) model (assumptions as)
+
+/-- The constants a goal term names. -/
+def goalConsts (model : Expr) (g : Verify.GoalTerm) : List Name :=
+  (goalExpr model g).getUsedConstantsAsSet.toList
+
+def checkOf (r : Except Kernel.Exception Bool) : Verify.Check :=
+  match r with
+  | .ok true => .yes
+  | .ok false => .no
+  | .error .deterministicTimeout => .failed "the kernel stopped at its time limit"
+  | .error .excessiveMemory => .failed "the kernel stopped at its memory limit"
+  | .error .deepRecursion => .failed "the kernel stopped at its recursion limit"
+  | .error .interrupted => .failed "the kernel was interrupted"
+  | .error _ => .no
+
+/-- **Is the type of the theorem the goal?** In `env`: the goal term is a well-typed
+proposition, and the type is definitionally equal to it. A goal term that is not well typed
+(a named constant that does not exist or is of another type) is the answer no. -/
+def typeMatches (env : Environment) (type goal : Expr) : Verify.Check :=
+  let wellTyped : Except Kernel.Exception Bool := do
+    let t ← Lean.Kernel.check env {} goal
+    Lean.Kernel.isDefEq env {} t (.sort .zero)
+  match checkOf wellTyped with
+  | .yes => checkOf (Lean.Kernel.isDefEq env {} type goal)
+  | other => other
+
+end Verifier.Kernel

@@ -27,10 +27,14 @@
 //! runs the same loop and prints, instead of the end of the run, the document of the last round (the complete
 //! hand-over to the translator, with every answer of the analyzer module): the means to run the translator by
 //! hand (`flowtract-translate < document`). It writes no file.
+//!
+//! `verify`, `check` and `instruct` with `--verifier <flowtract-verify> --generator <flowtract-model>
+//! [--analyzer-bundle <dir>]` first are the product operations of the same names with the paths of the Lean
+//! executables given.
 
 use std::path::PathBuf;
 
-use flowtract_cli::{docs, finish, parse_docs, read, read_input, translate, Labels, Outcome, Tools, LIMITS_BOUNDARY, TRUST_BOUNDARY};
+use flowtract_cli::{docs, finish, parse_docs, read, read_input, translate, verify, Labels, Outcome, Tools, VerifyTools, LIMITS_BOUNDARY, TRUST_BOUNDARY};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -75,8 +79,30 @@ fn main() {
                 _ => Outcome::Usage("flowtract-dev translate needs --translator <flowtract-translate> and --generator <flowtract-model> as its first options ([--analyzer-bundle <dir>] with them)".into()),
             }
         }
+        Some(op @ ("verify" | "check" | "instruct")) => {
+            let (mut verifier, mut generator, mut bundle) = (None, None, None);
+            let mut at = 1;
+            while let (Some(key), Some(value)) = (args.get(at), args.get(at + 1)) {
+                let slot = match key.as_str() {
+                    "--verifier" => &mut verifier,
+                    "--generator" => &mut generator,
+                    "--analyzer-bundle" => &mut bundle,
+                    _ => break,
+                };
+                if slot.replace(PathBuf::from(value)).is_some() {
+                    break;
+                }
+                at += 2;
+            }
+            match (verifier, generator) {
+                (Some(verifier), Some(generator)) => {
+                    verify(op, &args[at..], &VerifyTools { verifier, pipeline: Tools { translator: PathBuf::new(), generator, analyzer_bundle: bundle, print_last_input: false } })
+                }
+                _ => Outcome::Usage(format!("flowtract-dev {} needs --verifier <flowtract-verify> and --generator <flowtract-model> as its first options ([--analyzer-bundle <dir>] with them)", op)),
+            }
+        }
         _ => Outcome::Usage(format!(
-            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--baseline <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read> | flowtract-dev translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of flowtract translate> | flowtract-dev translate-input <the same> (prints the last hand-over to the translator). {} {}",
+            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--baseline <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read> | flowtract-dev translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of flowtract translate> | flowtract-dev translate-input <the same> (prints the last hand-over to the translator) | flowtract-dev verify|check|instruct --verifier <flowtract-verify> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of the operation>. {} {}",
             TRUST_BOUNDARY, LIMITS_BOUNDARY
         )),
     };

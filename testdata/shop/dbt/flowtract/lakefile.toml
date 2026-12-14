@@ -3,7 +3,7 @@ version = "0.1.0"
 defaultTargets = ["Shop"]
 leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
 
-# Placeholder for E3: specification and proofs of the fictional shop fixture.
+# The requirement system of the fictional shop fixture, its generated goals and its proofs.
 [[lean_lib]]
 name = "Shop"
 

@@ -17,11 +17,15 @@
 #                    (flowtract-read, flowtract-model, flowtract-translate) and the two fixture projects on
 #                    Linux, Windows and macOS (arm64 and x86_64), and runs scripts/check_read.py and
 #                    scripts/check_translate.py there: the conversion of the compiled SQL of testdata/shop
-#                    into the formal model, end to end. It verifies nothing about the SQL and connects to
-#                    nothing; a passing job is not a verification result.
+#                    into the formal model, end to end. It also builds the verifier (flowtract-verify) and
+#                    runs scripts/check_verify.py: `flowtract verify`, `check` and `instruct` from the compiled
+#                    artifacts and the Lean project of the fixture to the printed report, with a small test
+#                    requirement system that has a proof, and the cases that must not be established. It
+#                    connects to nothing; a passing job says that the product path delivers what the verifier
+#                    decides, not that any requirement of a real pipeline holds.
 #   translate-agreement  compares the answers for mart.valid_orders (from the Dataform artifact and from the
-#                    dbt compile results) that the four systems wrote, byte by byte, and FAILS on a
-#                    difference.
+#                    dbt compile results) that the four systems wrote — the translations and the verification
+#                    reports (JSON) of the test requirement system — byte by byte, and FAILS on a difference.
 #
 # A push that changes only the command line, the formal specification, the check scripts or the fixture does
 # not build the module again: the build job restores it from the cache (key: every input of the module build).
@@ -36,7 +40,9 @@
 # 4-vCPU / 16 GB runner, a few minutes when the cache has the module; self-test 6 to 12 minutes per system.
 # The translate job had never run on a GitHub runner when it was written: its steps were run by hand on one
 # Windows development machine only, and its time limit is a guess (every run of the command line compiles
-# the module, about 30 CPU seconds, and the check makes about 120 runs).
+# the module, about 30 CPU seconds, and the check makes about 120 runs). The steps of the verifier
+# (flowtract-verify, scripts/check_verify.py: about 110 more runs) had never run on a GitHub runner when they
+# were added; whether the verification reports of the four systems are byte-identical was not known then.
 name: Analyzer module
 
 on:
@@ -53,6 +59,7 @@ on:
       - "formal/**"
       - "scripts/check_read.py"
       - "scripts/check_translate*.py"
+      - "scripts/check_verify.py"
       - "testdata/shop/**"
 
 permissions:
@@ -305,9 +312,9 @@ jobs:
           print(open("analyzer/bundle.sha256").read())
           PY
 
-      - name: Build the Lean executables (reader, model generator, translator)
+      - name: Build the Lean executables (reader, model generator, translator, verifier)
         working-directory: formal
-        run: lake build flowtract-read flowtract-model flowtract-translate
+        run: lake build flowtract-read flowtract-model flowtract-translate flowtract-verify
 
       - name: Build the fixture projects
         run: |
@@ -336,6 +343,13 @@ jobs:
           $PY scripts/check_translate.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
             "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --measure-runs 3
 
+      # The commands under check run `lake build` in the project they are given (copies of the fixture
+      # projects in a temporary directory, and the fixture projects themselves).
+      - name: Check the verification (verify, check, instruct)
+        run: |
+          $PY scripts/check_verify.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers
+
       - name: Upload the answers for mart.valid_orders
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -360,7 +374,7 @@ jobs:
           (cd answers && sha256sum */*.json)
           status=0
           for os in ubuntu-latest windows-latest macos-latest macos-26-intel; do
-            for name in valid_orders-dataform.json valid_orders-dbt.json; do
+            for name in valid_orders-dataform.json valid_orders-dbt.json verify-dataform.json verify-dbt.json; do
               if [ ! -s "answers/translate-answers-$os/$name" ]; then
                 echo "::error::no answer $name of $os"; status=1
               elif ! cmp "answers/translate-answers-ubuntu-latest/$name" "answers/translate-answers-$os/$name"; then

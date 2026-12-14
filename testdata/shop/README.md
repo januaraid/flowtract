@@ -19,7 +19,8 @@ offline, without any warehouse (see "Offline artifacts and the later comparison"
     tools/               make_altered.py, make_translate_cases.py and the helpers used to
                          compile dbt offline
     */flowtract/         the Lean project of each fixture: declared schemas of the input
-                         tables (read by `flowtract translate`) and a placeholder for E3
+                         tables, the requirement system of mart.valid_orders, generated
+                         goals and proofs (read by `flowtract translate` and `verify`)
 
 ## Real and altered artifacts
 
@@ -157,24 +158,36 @@ records the exit code, not by which refusal). The dbt project has no counterpart
 ## The `flowtract/` directory
 
 Both projects contain `flowtract/` (`flowtract.toml`, `lakefile.toml`, `lean-toolchain`,
-`lake-manifest.json`, `Shop/Inputs.lean`, `Shop/Spec.lean`, `Shop/Proofs.lean`), the
-recommended place for the specification and proofs.
+`lake-manifest.json`, the Lean modules under `Shop/`), the recommended place for the
+specification and proofs. The Lean files of the two projects are the same.
 
 * `Shop/Inputs.lean` declares the schemas of the external input tables (`raw.orders`,
   `raw.customers`, `raw.order_events`) as one constant `Shop.inputs` of type
   `List Flowtract.Schema.Table`; `flowtract.toml` names it (`schemas = "Shop.inputs"` in
-  `[catalog]`). `flowtract translate --project <this directory>` reads it from the built
-  project. The two projects declare the same schemas. There is no real environment behind
-  them: that real tables have these schemas would be an outside premise.
-* `Shop/Spec.lean` and `Shop/Proofs.lean` are a **placeholder for E3**: a hand-written
-  model of `mart.valid_orders` with two small propositions. They are not generated from the
-  compiled SQL and are not connected to the answer of `translate`.
+  `[catalog]`). There is no real environment behind them: that real tables have these
+  schemas would be an outside premise.
+* `Shop/Requirements.lean` is the requirement system of `mart.valid_orders`
+  (`Shop.systems`): three requirements with one formal proposition each, and one condition
+  written in words without a proposition. Fictional, written for the fixture; nobody
+  reviewed whether these are the right requirements.
+* `Shop/Goals.lean` is **generated** (`flowtract instruct --task prove --out Shop`): the
+  formal model of the compiled SQL and the proof goals. It is committed because the proofs
+  import it; `scripts/check_verify.py` checks that `instruct` writes the same bytes again.
+* `Shop/Proofs.lean` holds the proofs and the evidence list `Shop.evidence`. While the list
+  does not name a proof for every proposition, `flowtract verify` ends with 1 (not
+  established) for this project.
+* `Shop/PipelineTest/` is **not a requirement of the shop**: one weak statement with its
+  proof and generated goals, which `scripts/check_verify.py` uses (through a copy of the
+  project whose `flowtract.toml` names `Shop.PipelineTest.systems` and
+  `Shop.PipelineTest.evidence`) to run the whole product path to an established
+  verification and to derive the cases that must not be established.
+* `flowtract.toml` names all of this under `[verify]`.
 
 The project builds with `lake build` (it depends on the formal package by the path
-`../../../../formal`, so it builds only inside this repository), but it is
-not a verification of the compiled SQL. The directory is there so that its presence can be
-checked not to change the compiled result (it does not, with the local CLIs of the
-versions below; managed Dataform and dbt Cloud were not checked).
+`../../../../formal`, so it builds only inside this repository). The directory is also
+there so that its presence can be checked not to change the compiled result (it does not,
+with the local CLIs of the versions below; managed Dataform and dbt Cloud were not checked;
+the comparison was made with the earlier content of the directory).
 
 ## Tool versions
 

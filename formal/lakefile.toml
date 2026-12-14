@@ -38,3 +38,15 @@ globs = ["Translator.+"]
 [[lean_exe]]
 name = "flowtract-translate"
 root = "Translator.Main"
+
+# The verifier: runs the translation step and the verification of the specification
+# (Flowtract.Translate.step, Flowtract.Verify) and asks the Lean kernel about the theorems
+# of a compiled Lean project.
+[[lean_lib]]
+name = "Verifier"
+globs = ["Verifier.+"]
+
+[[lean_exe]]
+name = "flowtract-verify"
+root = "Verifier.Main"
+supportInterpreter = true

@@ -1,0 +1,472 @@
+//! `flowtract verify`, `flowtract check`, `flowtract instruct`: the I/O around the Lean verifier.
+//!
+//! What this code does, in this order (where an end of the run is decided is said per step):
+//! 1. takes the options as typed (pairs `--name value`) and asks the verifier
+//!    (`flowtract-verify --check-options <operation>`) for the judgement of the command line. It answers the
+//!    end of the run, which is printed as it is, or `proceed` with the resource limits of the run, the end to
+//!    print when one of them stops it, and the plan: whether the proofs are built and loaded, whether a
+//!    pipeline is translated and with which options, which modules of the formal package the semantics digest
+//!    needs, and the files `--out` will receive as far as the command line names them. This first call is
+//!    not bounded; the time it takes counts towards the time limit;
+//! 2. reads `flowtract.toml` of the directory `--project` names. **A project without a usable `[verify]`
+//!    table ends the run here, decided by this code: unusable input (3)**;
+//! 3. with `--out` and file names known from the plan: asks whether the files may be written (step 8) before
+//!    anything is run, so that a refused output does not come after a long run;
+//! 4. builds the Lean project: `lake build +<module> ...` in the project directory, for the modules of
+//!    `[verify] specification`, for `[verify] proofs` when the plan says so, and for the modules of the formal
+//!    package the plan names. **Decided by this code**: `lake` cannot be started — failure (5; a required
+//!    toolchain that is not installed is a problem of the execution environment); the build ends with a
+//!    status other than 0 — unusable input (3), with what the build printed;
+//! 5. runs `lake env` in the project directory and takes the variables it prints (the search path of the
+//!    compiled modules, the toolchain) as the environment of the verifier and of the model generator (which
+//!    so finds the compiled modules of the formal package the project depends on);
+//! 6. for a pipeline: prepares the hand-over of `translate` exactly as `translate` does (the same code,
+//!    `translate::pipeline_head`, with the pipeline options the plan states and the modules of
+//!    `[verify] specification` as what the model generator loads for the declared schemas);
+//! 7. repeats: starts the verifier `flowtract-verify` with one document (`flowtract-verify-input/1`: operation,
+//!    options as typed, name and version of this program, the `[verify]` table, the source directory, the
+//!    translate document with the answers of the analyzer so far) and reads one step. `need`: the requests are
+//!    run in the analyzer module (the same code as `translate`, `translate::Answers`). `final`: the exit code
+//!    (0 to 5), the texts to print and the files to write;
+//! 8. writes the files into the directory `--out` names: for every file the verifier is asked
+//!    (`flowtract-verify --write-effects`, `Flowtract.Effects.writeEffect`) with whether `--overwrite yes` was
+//!    typed and the beginning of the file that is there, if any; one answer `none` (a file that exists, is not
+//!    a generated file and may not be replaced) and nothing is written at all: unusable input (3). The path
+//!    rules are those of `translate` (not the project directory itself, not a place the invocation reads; a
+//!    directory inside the project is allowed — the generated goals module is meant to be written into the
+//!    source directory of the project). Every file is first written completely under another name beside
+//!    its place and then moved to its name, under the lock of the deadline (`bounded::write_once`). The
+//!    moves are one after the other: if a move fails, the files moved before it stay (the message says how
+//!    many);
+//! 9. prints the texts as they are and ends with the exit code the verifier decided.
+//!
+//! It decides nothing about the command line, the requirement systems, the evidence, a proof, a goal, a
+//! digest or the report: the verifier runs the definitions of the formal specification and asks the Lean
+//! kernel. Requests, payloads and reports are bytes and texts to this code. In the texts the verifier
+//! prints, the resolved path of the project is replaced by the path as typed (the verifier is given resolved
+//! paths).
+//!
+//! Resource limits: as for `translate` (`bounded`): one deadline for the whole run, on every system; a
+//! started program (`lake`, the model generator, the verifier) is killed at the deadline; the memory limit is
+//! applied per started program on Windows and Linux only. Not bounded by the memory limit: the programs
+//! `lake` itself starts (on Windows they are in the same job object and each of them has the limit plus one
+//! eighth; on Linux only `lake` itself is sampled, and a compiler `lake` started may be left running when
+//! `lake` is killed), and this program.
+//!
+//! Run-time behaviour: `lake build` runs the build of the user's Lean project — its lakefile, and the
+//! elaboration of its Lean files, which can run arbitrary code with the rights of the caller. Nothing here
+//! restricts it (no sandbox). `lake` may fetch a toolchain or dependencies the project names if they are
+//! missing; this program itself connects to nothing. The verifier loads the compiled modules as data and
+//! evaluates no code of the project.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use flowtract_core::manifest;
+use flowtract_core::value::{self, Value};
+
+use crate::bounded::{self, Bounds, Ended, Gate, Stopped};
+use crate::read::{exchange_with, options_of};
+use crate::translate::{failed, located, obj, pipeline_head, plain_name, protocol_of, values, Answers, Inputs, Run, Tools};
+use crate::{as_typed, shown, Outcome};
+
+/// What `verify`, `check` and `instruct` do and what they do not restrict, as stated in the usage text.
+pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake (lake build of the modules flowtract.toml names under [verify]; this runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated (first line), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
+
+const INPUT_SCHEMA: &str = "flowtract-verify-input/1";
+const STEP_SCHEMA: &str = "flowtract-verify-step/1";
+const VERIFIER: &str = "verifier flowtract-verify";
+
+/// Where the parts of Flowtract that these operations start are.
+#[derive(Debug, Clone)]
+pub struct VerifyTools {
+    /// The Lean verifier `flowtract-verify`.
+    pub verifier: PathBuf,
+    /// The model generator and the analyzer bundle, as for `translate` (the translator is not started).
+    pub pipeline: Tools,
+}
+
+fn protocol(what: impl AsRef<str>) -> Outcome {
+    protocol_of(VERIFIER, what)
+}
+
+fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, Outcome> {
+    v.get(key).and_then(Value::str).ok_or_else(|| protocol(format!("no text {}", key)))
+}
+
+fn flag(v: &Value, key: &str) -> Result<bool, Outcome> {
+    match v.get(key) {
+        Some(Value::Bool(b)) => Ok(*b),
+        _ => Err(protocol(format!("no flag {}", key))),
+    }
+}
+
+fn texts(v: &Value, key: &str) -> Result<Vec<String>, Outcome> {
+    match v.get(key) {
+        Some(Value::Arr(xs)) => xs.iter().map(|x| x.str().map(str::to_string).ok_or_else(|| protocol(format!("{} is not a list of texts", key)))).collect(),
+        _ => Err(protocol(format!("no list {}", key))),
+    }
+}
+
+/// An end of a run as the verifier states it: exit code, texts, files.
+struct End {
+    code: i32,
+    stdout: String,
+    stderr: String,
+    files: Vec<(String, String)>,
+}
+
+fn end_of(step: &Value) -> Result<End, Outcome> {
+    let code = match step.get("exit") {
+        Some(Value::Num(n)) => match n.as_str() {
+            "0" => 0,
+            "1" => 1,
+            "2" => 2,
+            "3" => 3,
+            "4" => 4,
+            "5" => 5,
+            other => return Err(protocol(format!("exit code {}", other))),
+        },
+        _ => return Err(protocol("no exit code")),
+    };
+    let files = match step.get("files") {
+        Some(Value::Arr(fs)) => fs.iter().map(|f| Ok((text(f, "name")?.to_string(), text(f, "content")?.to_string()))).collect::<Result<Vec<_>, Outcome>>()?,
+        _ => return Err(protocol("no list of files")),
+    };
+    Ok(End { code, stdout: text(step, "stdout")?.to_string(), stderr: text(step, "stderr")?.to_string(), files })
+}
+
+fn step_of(answer: &str) -> Result<Value, Outcome> {
+    let step = value::parse(answer).map_err(|e| protocol(&e))?;
+    if step.get("schema").and_then(Value::str) != Some(STEP_SCHEMA) {
+        return Err(protocol(format!("its schema is not {}", STEP_SCHEMA)));
+    }
+    Ok(step)
+}
+
+/// What the command line decides besides the limits.
+struct Plan {
+    pipeline: bool,
+    proofs: bool,
+    translate_options: Vec<(String, String)>,
+    semantics_modules: Vec<String>,
+    files: Vec<String>,
+}
+
+/// One call of the verifier.
+fn ask(tools: &VerifyTools, args: &[&str], environment: &[(String, String)], document: String, run: Option<&Run>) -> Result<String, Outcome> {
+    let stopped = |by| run.map(|r| r.stopped(by)).unwrap_or_else(|| failed("a program was stopped without a limit"));
+    let mut cmd = bounded::command(&tools.verifier, args);
+    cmd.envs(environment.iter().map(|(k, v)| (k, v)));
+    exchange_with(cmd, VERIFIER, document, run.map(|r| &r.bounds), stopped)
+}
+
+fn pairs(options: &[(String, String)]) -> Value {
+    Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect())
+}
+
+/// Step 1.
+fn command_line(operation: &str, options: &[(String, String)], tools: &VerifyTools, started: Instant) -> Result<(Run, Plan), Outcome> {
+    let checked = step_of(&ask(tools, &["--check-options", operation], &[], pairs(options).text(), None)?)?;
+    match text(&checked, "kind")? {
+        "proceed" => {}
+        "final" => {
+            let end = end_of(&checked)?;
+            return Err(Outcome::Final { code: end.code, stdout: Some(end.stdout), stderr: end.stderr });
+        }
+        other => return Err(protocol(format!("kind {} for the command line", other))),
+    }
+    let limit = |name: &str| match checked.get("limits").and_then(|l| l.get(name)) {
+        Some(Value::Num(n)) => n.parse::<u64>().map_err(|_| protocol(format!("limit {} is not a natural number", name))),
+        _ => Err(protocol(format!("no limit {}", name))),
+    };
+    let (seconds, megabytes) = (limit("timeSeconds")?, limit("memoryMegabytes")?);
+    let stopped_end = |name: &str| -> Result<(i32, String, String), Outcome> {
+        let stated = checked.get("interrupted").and_then(|i| i.get(name)).ok_or_else(|| protocol(format!("no end for the {} limit", name)))?;
+        let end = end_of(stated)?;
+        if !end.files.is_empty() || end.code != 5 {
+            return Err(protocol("an interrupted run with a file to write or an exit code other than 5"));
+        }
+        Ok((end.code, end.stdout, end.stderr))
+    };
+    let plan = checked.get("plan").ok_or_else(|| protocol("no plan"))?;
+    let option_text = |v: &Value| v.str().map(str::to_string).ok_or_else(|| protocol("an option that is not text"));
+    let translate_options = match plan.get("translateOptions") {
+        Some(Value::Arr(xs)) => xs
+            .iter()
+            .map(|x| match x {
+                Value::Arr(p) if p.len() == 2 => Ok((option_text(&p[0])?, option_text(&p[1])?)),
+                _ => Err(protocol("an option that is not a pair")),
+            })
+            .collect::<Result<Vec<_>, Outcome>>()?,
+        _ => return Err(protocol("no pipeline options")),
+    };
+    let plan = Plan { pipeline: flag(plan, "pipeline")?, proofs: flag(plan, "proofs")?, translate_options, semantics_modules: texts(plan, "semanticsModules")?, files: texts(plan, "files")? };
+    let deadline = started.checked_add(Duration::from_secs(seconds)).ok_or_else(|| protocol("a time limit that cannot be applied"))?;
+    Ok((Run { bounds: Bounds { deadline, memory: megabytes.saturating_mul(1 << 20) }, on_time: stopped_end("time")?, on_memory: stopped_end("memory")? }, plan))
+}
+
+/// `flowtract verify`, `flowtract check`, `flowtract instruct` (`operation` is that word).
+pub fn verify(operation: &str, args: &[String], tools: &VerifyTools) -> Outcome {
+    let started = Instant::now();
+    let options = match options_of(operation, args) {
+        Ok(o) => o,
+        Err(o) => return o,
+    };
+    let (run, plan) = match command_line(operation, &options, tools, started) {
+        Ok(r) => r,
+        Err(o) => return o,
+    };
+    let (on_time, deadline) = (run.stopped(Stopped::Time), run.bounds.deadline);
+    let (tools, operation) = (tools.clone(), operation.to_string());
+    bounded::within(deadline, "verification", on_time, move |gate| match inner(&operation, &options, &tools, &run, &plan, gate) {
+        Ok(o) | Err(o) => o,
+    })
+}
+
+/// A started program of the Lean toolchain, to its end: status, standard output, standard error.
+fn lake(dir: &Path, args: &[String], run: &Run) -> Result<(Option<i32>, String, String), Outcome> {
+    let mut cmd = Command::new("lake");
+    cmd.current_dir(dir).args(args);
+    let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| {
+        failed(format!(
+            "the Lean build tool lake could not be started ({}): the Lean toolchain has to be installed and on the PATH of the caller; nothing was built and nothing was verified",
+            e
+        ))
+    })?;
+    match ended {
+        Ended::Exited { status, stdout, stderr, .. } => Ok((status.code(), String::from_utf8_lossy(&stdout).into_owned(), String::from_utf8_lossy(&stderr).into_owned())),
+        Ended::Stopped(by) => Err(run.stopped(by)),
+    }
+}
+
+/// The beginning of a file that is there, for the judgement of the write: enough to hold the first line.
+fn beginning(file: &Path) -> std::io::Result<String> {
+    let mut buffer = vec![0u8; 4096];
+    let mut f = fs::File::open(file)?;
+    let mut filled = 0;
+    while filled < buffer.len() {
+        match f.read(&mut buffer[filled..])? {
+            0 => break,
+            n => filled += n,
+        }
+    }
+    buffer.truncate(filled);
+    Ok(String::from_utf8_lossy(&buffer).into_owned())
+}
+
+/// Where the files go and whether each name is free (`true`) or holds a file that is replaced (`false`).
+/// Nothing is written here.
+fn permitted(out: &Path, names: &[String], overwrite: bool, inputs: &Inputs, tools: &VerifyTools, run: &Run) -> Result<(PathBuf, Vec<bool>), Outcome> {
+    let refused = |what: String| Outcome::Input(format!("{}: nothing was written and nothing was delivered", what));
+    let Some(dir) = located(out) else {
+        return Err(refused(format!("output directory {} cannot be located", out.display())));
+    };
+    if inputs.project.as_ref() == Some(&dir) {
+        return Err(refused(format!("output directory {} is the project directory, which this invocation reads; inputs are never written (a directory inside it can be named)", out.display())));
+    }
+    let mut existing = Vec::new();
+    for name in names {
+        if !plain_name(name) {
+            return Err(protocol("a file to write whose name is not plain"));
+        }
+        let file = dir.join(name);
+        let target = located(&file).unwrap_or_else(|| file.clone());
+        if inputs.read.iter().any(|r| dir.starts_with(r) || target.starts_with(r)) {
+            return Err(refused(format!(
+                "output directory {} is, or is inside, a place this invocation reads (a path --compiled... names, flowtract.toml, the library directory or the .lake directory of the project), or the file {} in it is; inputs are never written",
+                out.display(),
+                name
+            )));
+        }
+        existing.push(match fs::symlink_metadata(&file) {
+            Err(_) => Value::Null,
+            Ok(m) if m.is_file() => Value::s(&beginning(&file).map_err(|e| refused(format!("the file {} in the output directory {} cannot be read: {}", name, out.display(), e)))?),
+            Ok(_) => return Err(refused(format!("{} in the output directory {} exists and is not a regular file", name, out.display()))),
+        });
+    }
+    let document = obj(vec![
+        ("overwrite", Value::Bool(overwrite)),
+        ("files", Value::Arr(names.iter().zip(existing).map(|(n, e)| obj(vec![("name", Value::s(n)), ("existing", e)])).collect())),
+    ]);
+    let answer = value::parse(&ask(tools, &["--write-effects"], &[], document.text(), Some(run))?).map_err(|e| protocol(&e))?;
+    let effects = match answer.get("effects") {
+        Some(Value::Arr(es)) if es.len() == names.len() => es,
+        _ => return Err(protocol("no effect per file")),
+    };
+    let mut free = Vec::new();
+    for (name, e) in names.iter().zip(effects) {
+        if text(e, "name")? != name {
+            return Err(protocol("an effect for another file"));
+        }
+        match text(e, "effect")? {
+            "create" => free.push(true),
+            "replace" | "replaceGenerated" => free.push(false),
+            "none" => {
+                return Err(refused(format!(
+                    "the file {} exists in the output directory {} and is not a file Flowtract generated; replace it with --overwrite yes",
+                    name,
+                    out.display()
+                )))
+            }
+            other => return Err(protocol(format!("effect {}", other))),
+        }
+    }
+    Ok((dir, free))
+}
+
+/// Writes the files: each completely under another name, then all moved to their names.
+fn write_files(out: &Path, files: &[(String, String)], overwrite: bool, inputs: &Inputs, tools: &VerifyTools, run: &Run, gate: &Gate) -> Result<(), Outcome> {
+    let names: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
+    let (dir, free) = permitted(out, &names, overwrite, inputs, tools, run)?;
+    bounded::write_once(gate, || {
+        match fs::symlink_metadata(&dir) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return Err(Outcome::Input(format!("output {} exists and is not a directory: nothing was written and nothing was delivered", out.display()))),
+            Err(_) => fs::create_dir_all(&dir).map_err(|e| failed(format!("output directory {}: {}", out.display(), e)))?,
+        }
+        let beside = |name: &str| dir.join(format!(".{}.{}.new", name, std::process::id()));
+        let clean = || {
+            for (name, _) in files {
+                let _ = fs::remove_file(beside(name));
+            }
+        };
+        for (name, content) in files {
+            let written = fs::OpenOptions::new().write(true).create_new(true).open(beside(name)).and_then(|mut f| f.write_all(content.as_bytes()).and_then(|_| f.sync_all()));
+            if let Err(e) = written {
+                clean();
+                return Err(failed(format!("output file {} in {}: {}; no file of this run was put in place", name, out.display(), e)));
+            }
+        }
+        // a name that was free must still be free
+        for ((name, _), free) in files.iter().zip(&free) {
+            if *free && fs::symlink_metadata(dir.join(name)).is_ok() {
+                clean();
+                return Err(Outcome::Input(format!("the file {} appeared in the output directory {} during the run: nothing was written and nothing was delivered", name, out.display())));
+            }
+        }
+        for (at, (name, _)) in files.iter().enumerate() {
+            if let Err(e) = fs::rename(beside(name), dir.join(name)) {
+                clean();
+                return Err(failed(format!("output file {} in {}: {}; {} of {} files of this run were put in place before", name, out.display(), e, at, files.len())));
+            }
+        }
+        Ok(())
+    })
+}
+
+fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run: &Run, plan: &Plan, gate: &Gate) -> Result<Outcome, Outcome> {
+    let Some(typed) = values(options, "project").first().map(PathBuf::from) else {
+        return Err(protocol("the command line was accepted without --project"));
+    };
+    let out = values(options, "out").first().map(PathBuf::from);
+    let overwrite = values(options, "overwrite").first() == Some(&"yes");
+
+    // --- the project
+    let cannot = |what: &str, e: std::io::Error| Outcome::Input(format!("{} {}: {}", what, shown(&typed), e));
+    let dir = typed.canonicalize().map_err(|e| cannot("project directory", e))?;
+    let manifest_text = fs::read_to_string(dir.join("flowtract.toml")).map_err(|e| cannot("flowtract.toml of", e))?;
+    let manifest = manifest::parse(&manifest_text).map_err(Outcome::Input)?;
+    let Some(config) = manifest.verify.clone() else {
+        return Err(Outcome::Input(format!(
+            "flowtract.toml of {} has no [verify] table (systems, evidence, specification, proofs, goals): the requirement systems and the evidence of the project are not named",
+            shown(&typed)
+        )));
+    };
+    let mut inputs = Inputs {
+        project: Some(dir.clone()),
+        read: options.iter().filter(|(k, _)| matches!(k.as_str(), "compiled" | "compiled-incremental" | "compiled-full-refresh")).filter_map(|(_, v)| located(Path::new(v))).collect(),
+    };
+    inputs.read.extend([dir.join("flowtract.toml"), dir.join(&manifest.lib), dir.join(".lake")].iter().filter_map(|x| located(x)));
+
+    // --- the output, before anything is run
+    if let (Some(out), false) = (&out, plan.files.is_empty()) {
+        permitted(out, &plan.files, overwrite, &inputs, tools, run)?;
+    }
+
+    // --- the build
+    let mut modules: Vec<&String> = config.specification.iter().collect();
+    if plan.proofs {
+        modules.extend(&config.proofs);
+    }
+    modules.extend(&plan.semantics_modules);
+    let mut build = vec!["build".to_string()];
+    build.extend(modules.iter().map(|m| format!("+{}", m)));
+    let (status, stdout, stderr) = lake(&dir, &build, run)?;
+    if status != Some(0) {
+        let said = as_typed(format!("{}\n{}", stdout.trim(), stderr.trim()).trim(), &[(&dir, &typed)]);
+        return Err(Outcome::Input(format!(
+            "the Lean project {} does not build (lake {}; exit {}): nothing was verified. If the generated goals module is older than the requirements or the compiled artifacts, write it again with flowtract instruct. What the build printed:\n{}",
+            shown(&typed),
+            build.join(" "),
+            status.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
+            said
+        )));
+    }
+    let (status, printed, stderr) = lake(&dir, &["env".to_string()], run)?;
+    if status != Some(0) {
+        return Err(failed(format!("lake env failed in the project {}: {}", shown(&typed), as_typed(stderr.trim(), &[(&dir, &typed)]))));
+    }
+    let environment: Vec<(String, String)> = printed.lines().filter_map(|l| l.split_once('=')).filter(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+
+    // --- the documents
+    let typed_src = typed.join(&manifest.src);
+    let src = dir.join(&manifest.src).canonicalize().map_err(|e| Outcome::Input(format!("sources {}: {}", shown(&typed_src), e)))?;
+    let list = |xs: &[String]| Value::Arr(xs.iter().map(|x| Value::s(x)).collect());
+    let mut prefix = String::new();
+    obj(vec![
+        ("schema", Value::s(INPUT_SCHEMA)),
+        ("operation", Value::s(operation)),
+        ("options", pairs(options)),
+        ("tool", obj(vec![("name", Value::s("flowtract")), ("version", Value::s(env!("CARGO_PKG_VERSION")))])),
+        (
+            "project",
+            obj(vec![
+                ("systems", Value::s(&config.systems)),
+                ("evidence", Value::s(&config.evidence)),
+                ("specification", list(&config.specification)),
+                ("proofs", list(&config.proofs)),
+                ("goals", Value::s(&config.goals)),
+                ("src", Value::s(&shown(&src))),
+            ]),
+        ),
+    ])
+    .write(&mut prefix);
+    prefix.pop();
+    let pipeline = if plan.pipeline {
+        let (head, bundle, project_reads) = pipeline_head(&plan.translate_options, &tools.pipeline, run, &typed, Some(&config.specification), &environment)?;
+        inputs.read.extend(project_reads);
+        Some((head, bundle))
+    } else {
+        None
+    };
+
+    // --- the loop
+    let mut answers = Answers::default();
+    loop {
+        let document = match &pipeline {
+            Some((head, _)) => format!("{},\"translate\":{},\"responses\":[{}]}}}}", prefix, head, answers.responses.join(",")),
+            None => format!("{}}}", prefix),
+        };
+        let step = step_of(&ask(tools, &[], &environment, document, Some(run))?)?;
+        match (text(&step, "kind")?, &pipeline) {
+            ("need", Some((_, bundle))) => answers.answer(VERIFIER, &step, bundle, run)?,
+            ("final", _) => {
+                let end = end_of(&step)?;
+                // the verifier was given resolved paths; what it says names the project as the caller typed it
+                let said = |t: String| as_typed(&t, &[(&src, &typed_src), (&dir, &typed)]);
+                if !end.files.is_empty() {
+                    let Some(out) = out.as_deref() else {
+                        return Err(protocol("files to write without --out"));
+                    };
+                    write_files(out, &end.files, overwrite, &inputs, tools, run, gate)?;
+                }
+                return Ok(Outcome::Final { code: end.code, stdout: Some(said(end.stdout)), stderr: said(end.stderr) });
+            }
+            (other, _) => return Err(protocol(format!("kind {}", other))),
+        }
+    }
+}

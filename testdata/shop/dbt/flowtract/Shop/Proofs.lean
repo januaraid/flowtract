@@ -1,24 +1,20 @@
-import Shop.Spec
+import Shop.Goals
 
 /-!
-# Proofs for `mart.valid_orders` (placeholder for E3)
+# Shop.Proofs — proofs of the requirement system of `mart.valid_orders`, and its evidence
 
-Proofs against the hand-written placeholder model of `Shop.Spec`. They are not proofs about
-the compiled SQL: the engine that derives the model from the SQL does not exist yet.
+The goals are the definitions of the generated module `Shop.Goals`
+(`flowtract instruct --task prove`). A proof is a theorem whose type is a goal; the list
+`Shop.evidence` names, per proposition, the theorem that proves it and the theorem that
+shows that its stated assumptions can hold together.
+
+No proof has been written yet: the list is empty, and `flowtract verify` reports every
+proposition as not proved.
 -/
 
 namespace Shop
 
-theorem amountsPositive_holds : amountsPositive := by
-  intro orders r hr
-  simp only [validOrders, List.mem_map, List.mem_filter] at hr
-  obtain ⟨o, ⟨_, ho⟩, rfl⟩ := hr
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at ho
-  exact ho.2
-
-theorem noRowAdded_holds : noRowAdded := by
-  intro orders
-  simp only [validOrders, List.length_map]
-  exact List.length_filter_le _ _
+/-- 意味: 要件体系 `Shop.systems` の証拠の一覧。まだ証明は書かれていない。 -/
+def evidence : List Flowtract.Spec.Evidence := []
 
 end Shop

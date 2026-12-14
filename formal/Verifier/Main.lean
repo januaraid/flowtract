@@ -1,0 +1,602 @@
+import Translator.Transport
+import Flowtract.Verify.Render
+import Flowtract.Effects
+import Verifier.Facts
+import Verifier.Instructions
+
+/-!
+# flowtract-verify — the verification of the specification, run as it is
+
+The shell (`flowtract verify`, `flowtract check`, `flowtract instruct`) starts this program
+with the search path of the user's Lean project (the environment `lake env` prints) after
+it has built the project. This program
+
+1. judges the command line (`Flowtract.Cli.parse` for the operation; for an operation
+   about a pipeline also `Flowtract.Translate.proceed?` on the options of the pipeline);
+2. for an operation about a pipeline, runs `Flowtract.Translate.step` **itself** on the
+   hand-over document of `translate` (`flowtract-translate-input/1`, converted by the code
+   of `flowtract-translate`, `Translator.Transport`). While `step` needs answers of the
+   analyzer it answers `need`, exactly as `flowtract-translate` does, and the shell runs
+   the analyzer. The model of the verification is the success value of `step` in this
+   process (`Flowtract.Verify.modelOf`); no rendered file is read back;
+3. loads the compiled modules of the project as data (`Verifier.Kernel.load`; no code of
+   the project is evaluated) and reads the requirement systems and the evidence as
+   literals (`Verifier.Project`);
+4. computes the identities (`Verifier.Digest`, `Verifier.Facts.read`) and asks the kernel
+   about every theorem the evidence names (`Verifier.Facts.facts`);
+5. applies the definitions of the specification unchanged: `Flowtract.Verify.outcome`,
+   `proofOutcome`, `draftProblems`, `reportJson`, `reportText`, `goalsModule`,
+   `Flowtract.Assist.package`, `workPackageJson`. The exit code is `Flowtract.Cli.exitCode`
+   of the outcome.
+
+**This program judges nothing of its own about a proposition.** What it decides itself,
+because no definition of the specification does, is listed here and is the implementer's
+judgement:
+
+* the operations it serves: `verify`; `check --artifact requirement` (structure only: no
+  compiled artifact is read and no proof is looked at); `check --artifact proof`;
+  `instruct --task prove` for a pipeline. Another task of `instruct`, `instruct` without a
+  project or a pipeline, and the option `--requirements` (a specification outside the
+  project) end as outside the supported range (4);
+* a project whose compiled modules cannot be loaded: failure of the tool (5); a constant
+  of the requirement systems or of the evidence that is missing or not a literal: unusable
+  input (3); no requirement system, or more than one, for the target: unusable input (3);
+  `instruct` for a requirement system with structural problems: unusable input (3);
+* the identification of the requirement system is computed over the named constants that
+  exist (a missing one is a structural problem of the system and prevents every
+  established verification by itself); if it cannot be computed although every named
+  constant exists: failure of the tool (5); a semantics digest of the project environment
+  that cannot be computed is reported as the text `unavailable`, which differs from every
+  digest;
+* the names of the files written with `--out` (`reportFile`, `goalsFile`, `packageFile`,
+  `instructionsFile`) and that `verify --out` writes its report also when the verification
+  is not established.
+
+**Trust boundary** (in addition to `Verifier.Kernel`, `Verifier.Project`,
+`Verifier.Digest`, `Verifier.Quote`): parsing the documents, the conversion of the
+translate document (shared with `flowtract-translate`), SHA-256, rendering, and that the
+facts handed to the specification are the answers obtained. Nothing proves that this
+program asks the kernel the questions the fact table records.
+
+## Protocol
+
+    flowtract-verify --check-options <operation>
+
+reads the options as typed (a JSON array of pairs) and answers the step `final` the
+command line alone decides, or the step `proceed`: the limits of the run, the end to
+print when a limit stops it, and the plan (whether the project is built with its proofs,
+whether a pipeline is translated and with which options, the modules of the formal
+package the semantics digest needs, the files `--out` will receive when they are known).
+
+    flowtract-verify
+
+reads one document `flowtract-verify-input/1` — operation, options, tool name and
+version, the configuration of the project (`[verify]` of `flowtract.toml`), the source
+directory, and for a pipeline the translate document — and answers one step
+(`flowtract-verify-step/1`): `need` (requests for the analyzer) or `final` (exit code,
+standard output, standard error, files to write).
+
+    flowtract-verify --write-effects
+
+reads `{"overwrite": bool, "files": [{"name", "existing": text or null}]}` and answers,
+per file, what `Flowtract.Effects.writeEffect` decides: `create`, `replace`,
+`replaceGenerated` or `none`. The shell writes nothing if one answer is `none`.
+
+Exit status: 0 if a step document was written, whatever it says; 1 if this program itself
+failed (a document is not what the protocol says).
+-/
+
+open Lean
+open Flowtract Flowtract.Translate
+
+namespace Verifier
+
+/-- The schema of the step documents. -/
+def stepSchema : String := "flowtract-verify-step/1"
+
+def reportFile (f : Cli.Format) : String :=
+  match f with
+  | .json => "flowtract-verify-report.json"
+  | _ => "flowtract-verify-report.txt"
+
+def packageFile : String := "flowtract-work-package.json"
+
+def instructionsFile : String := "FLOWTRACT-INSTRUCTIONS.md"
+
+/-- What an invocation asks of this program. -/
+inductive Mode where
+  | verify
+  | checkRequirement
+  | checkProof
+  | prove
+  deriving DecidableEq, Repr
+
+/-- The end of a run, as the shell prints it. -/
+structure End where
+  exit : Nat
+  stdout : String := ""
+  stderr : String := ""
+  files : List (String × String) := []
+
+/-- An end without a report: the first line and one line of detail. -/
+def endOf (target : String) (o : Cli.Outcome) (detail : String) : End :=
+  { exit := Cli.exitCode o
+    stderr := Verify.headline target o ++ "\n" ++ (if detail.isEmpty then "" else detail ++ "\n") }
+
+def unsupported (target what : String) : End :=
+  endOf target (.unsupported (.artifact [("", "invocation", what)])) ("not supported: " ++ what)
+
+def unusable (target detail : String) : End :=
+  endOf target (.input (.artifact detail)) ("unusable input: " ++ detail)
+
+def failed (target detail : String) : End := endOf target (.failed detail) ""
+
+open Lean Elab Term in
+/-- The modules of the formal package that hold the roots of the semantics digest. -/
+elab "semantics_modules%" : term => do
+  let env ← getEnv
+  let ms := (SemanticsDigest.roots.filterMap (Kernel.moduleOf env)).eraseDups
+  return toExpr (ms.map (·.toString))
+
+def semanticsModules : List String := semantics_modules%
+
+/-- What the command line decides. -/
+structure Plan where
+  mode : Mode
+  inv : Cli.Invocation
+  target : String
+  /-- The options of the pipeline, as `translate` takes them. -/
+  translateOptions : List (String × String)
+  limits : Cli.Limits
+
+def Plan.pipeline (p : Plan) : Bool := p.mode != .checkRequirement
+
+def Plan.proofs (p : Plan) : Bool := p.mode == .verify || p.mode == .checkProof
+
+def Plan.format (p : Plan) : Cli.Format :=
+  ((p.inv.get .format).bind Cli.parseFormat).getD .human
+
+def Plan.out (p : Plan) : Bool := (p.inv.get .out).isSome
+
+/-- The files `--out` receives, as far as the command line alone names them. -/
+def Plan.knownFiles (p : Plan) : List String :=
+  if p.out && p.mode == .verify then [reportFile p.format] else []
+
+def pipelineNames : List String :=
+  ((Cli.Operation.translate.allowed.filter fun o =>
+    o != .format && o != .out && o != .overwrite).map Cli.Opt.name)
+
+/-- **The judgement of the command line.** -/
+def plan (operation : String) (options : List (String × String)) : Except End Plan := do
+  let target := (options.lookup Cli.Opt.target.name).getD ""
+  if !["verify", "check", "instruct"].contains operation then
+    throw (endOf target (.usage (.unknownOperation operation)) (usageMessage (.unknownOperation operation)))
+  let inv ← match Cli.parse ⟨operation, options⟩ with
+    | .ok inv => pure inv
+    | .error e => throw (endOf target (.usage e) (usageMessage e))
+  if (inv.get .requirements).isSome then
+    throw (unsupported target "the option --requirements (a specification outside the project) is not implemented; the requirement systems are read from the project")
+  let mode ← match inv.operation with
+    | .verify => pure Mode.verify
+    | .check =>
+      if Cli.artifactOf inv.options == some .proof then pure Mode.checkProof else pure Mode.checkRequirement
+    | _ =>
+      if Cli.taskOf inv.options != some .prove then
+        throw (unsupported target "this version gives the work package of the task prove only")
+      else if (inv.get .project).isNone || (inv.get .compiled).isNone then
+        throw (unsupported target "this version gives the work package of proving for a pipeline of a project only (--project, --compiled, --target and the three axes)")
+      else pure Mode.prove
+  let translateOptions := options.filter fun o => pipelineNames.contains o.1
+  if mode != .checkRequirement then
+    match proceed? translateOptions with
+    | .error o =>
+      match o.outcome?, o.final? Reader.message with
+      | some oc, some f => throw (endOf target oc f.stderr.trimAsciiEnd.copy)
+      | _, _ => throw (failed target "the command line of the pipeline has no judgement")
+    | .ok _ => pure ()
+  pure { mode, inv, target, translateOptions, limits := inv.limits }
+
+def interruptedEnd (p : Plan) (k : Cli.LimitKind) : End :=
+  endOf p.target (.interrupted k)
+    ((match k with
+      | .time => "interrupted: the time limit of " ++ toString p.limits.timeSeconds ++
+          " seconds (--time-limit) was exceeded"
+      | .memory => "interrupted: the memory limit of " ++ toString p.limits.memoryMegabytes ++
+          " megabytes (--memory-limit) was exceeded") ++
+      "; the run was stopped, nothing was verified, checked or delivered and no file was written. This is a technical interruption, not a result about the requirements or the SQL.")
+
+/-! ## Documents -/
+
+def endMembers (e : End) : List (String × Json) :=
+  [("exit", .num e.exit), ("stdout", .str e.stdout), ("stderr", .str e.stderr),
+   ("files", .arr (e.files.map fun f => Json.mkObj [("name", .str f.1), ("content", .str f.2)]).toArray)]
+
+def finalJ (e : End) : Json :=
+  Json.mkObj (([("schema", .str stepSchema), ("kind", "final")] : List (String × Json)) ++ endMembers e)
+
+def pairsJ (xs : List (String × String)) : Json :=
+  .arr (xs.map fun x => Json.arr #[.str x.1, .str x.2]).toArray
+
+def proceedJ (p : Plan) : Json :=
+  Json.mkObj
+    [ ("schema", .str stepSchema), ("kind", "proceed"),
+      ("limits", Json.mkObj
+        [("timeSeconds", .num p.limits.timeSeconds), ("memoryMegabytes", .num p.limits.memoryMegabytes)]),
+      ("interrupted", Json.mkObj
+        [("time", Json.mkObj (endMembers (interruptedEnd p .time))),
+         ("memory", Json.mkObj (endMembers (interruptedEnd p .memory)))]),
+      ("plan", Json.mkObj
+        [("pipeline", .bool p.pipeline), ("proofs", .bool p.proofs),
+         ("translateOptions", pairsJ p.translateOptions),
+         ("semanticsModules", Reader.strs semanticsModules),
+         ("out", .bool p.out),
+         ("files", Reader.strs p.knownFiles)]) ]
+
+def needJ (requests : List Translate.Request) (roundsLeft : Nat) : Json :=
+  Json.mkObj
+    [ ("schema", .str stepSchema), ("kind", "need"), ("roundsLeft", .num roundsLeft),
+      ("requests", .arr (requests.map fun r => Json.mkObj
+        [("id", .str r.id), ("entry", .str r.entry.name), ("payload", .str (Translator.hex r.payload))]).toArray) ]
+
+/-- The configuration of the project, as the shell read it from `flowtract.toml`. -/
+structure ProjectIn where
+  systems : String
+  evidence : String
+  specification : List String
+  proofs : List String
+  goals : String
+  /-- The source directory of the project (for the texts of a work package only). -/
+  src : String
+
+structure StepDoc where
+  operation : String
+  options : List (String × String)
+  tool : String × String
+  project : ProjectIn
+  translate : Option Json
+
+def strList (j : Json) (k : String) : Except String (List String) := do
+  (← Reader.arrField j k).mapM fun
+    | .str s => pure s
+    | _ => throw ("input document: key " ++ k ++ " is not an array of strings")
+
+def stepDoc (j : Json) : Except String StepDoc := do
+  Reader.onlyKeys "the document" ["schema", "operation", "options", "tool", "project", "translate"] j
+  let schema ← Reader.strField j "schema"
+  if schema != "flowtract-verify-input/1" then throw ("input document: unknown schema " ++ schema)
+  let t ← Reader.field j "tool"
+  Reader.onlyKeys "tool" ["name", "version"] t
+  let p ← Reader.field j "project"
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src"] p
+  pure { operation := ← Reader.strField j "operation"
+         options := ← (← Reader.arrField j "options").mapM Reader.optionIn
+         tool := (← Reader.strField t "name", ← Reader.strField t "version")
+         project :=
+           { systems := ← Reader.strField p "systems", evidence := ← Reader.strField p "evidence"
+             specification := ← strList p "specification", proofs := ← strList p "proofs"
+             goals := ← Reader.strField p "goals", src := ← Reader.strField p "src" }
+         translate := (j.getObjVal? "translate").toOption }
+
+/-! ## The run -/
+
+/-- The modules whose root is one of the roots of the project's configured modules. -/
+def projectRoots (p : ProjectIn) : List Name :=
+  ((p.specification ++ p.proofs ++ [p.goals]).map fun m => m.toName.getRoot).eraseDups
+
+/-- The texts and dependencies a work package gives for the constants of the project. -/
+structure Texts where
+  text : Digest → Option String
+  deps : Digest → Option (List Digest)
+
+/-- Reads, for the named constants and the constants of the project they reach, the
+content identity, the source text of the defining module and the direct dependencies
+inside the project. -/
+def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (named : List Name)
+    (schemas : Digest) (schemasText : String) : IO Texts := do
+  let roots := projectRoots p
+  let ownProject (n : Name) : Bool :=
+    match Kernel.moduleOf l.env n with
+    | some m => roots.contains m.getRoot
+    | none => false
+  let refs (n : Name) : List Name :=
+    match l.env.find? n with
+    | some ci => (Kernel.refsOf ci).eraseDups.filter fun r => r != n && ownProject r
+    | none => []
+  -- the constants of the project the named ones reach
+  let mut seen : List Name := []
+  let mut work := named.filter ownProject
+  let mut fuel := 100000
+  while !work.isEmpty && fuel > 0 do
+    fuel := fuel - 1
+    match work with
+    | [] => pure ()
+    | n :: rest =>
+      work := rest
+      if !seen.contains n then
+        seen := n :: seen
+        work := refs n ++ work
+  let digestOf (n : Name) : Option Digest := Digest.closureDigest x [n]
+  let mut sources : Std.HashMap Name (Option String) := {}
+  let mut texts : List (Digest × Option String) := [(schemas, some schemasText)]
+  let mut deps : List (Digest × Option (List Digest)) := [(schemas, some [])]
+  for n in seen.reverse do
+    let some d := digestOf n | continue
+    let some m := Kernel.moduleOf l.env n | continue
+    let source ← match sources[m]? with
+      | some s => pure s
+      | none =>
+        let file := modToFilePath p.src m "lean"
+        let s ← try
+            let t ← IO.FS.readFile file
+            pure (some (t.replace "\r\n" "\n"))
+          catch _ => pure none
+        sources := sources.insert m s
+        pure s
+    texts := (d, source.map fun s =>
+      "-- Source of the project module " ++ m.toString ++ ".\n" ++ s) :: texts
+    deps := (d, (refs n).mapM digestOf) :: deps
+  return { text := fun d => (texts.lookup d).join, deps := fun d => (deps.lookup d).join }
+
+/-- The system of the target among the systems read. -/
+def systemFor (target : String) (systems : List Spec.System) (constant : String) :
+    Except String Spec.System :=
+  match systems.filter (·.target == target) with
+  | [s] => pure s
+  | [] => throw ("the constant " ++ constant ++ " states no requirement system for the target " ++ target)
+  | _ => throw ("the constant " ++ constant ++ " states more than one requirement system for the target " ++ target)
+
+def checkFormat : String := "flowtract-check-output/1"
+
+/-- The answer of `check`: the first line, then the problems. -/
+def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems : List String)
+    (evidence : List Adapter.Json) : End :=
+  let message :=
+    match o with
+    | .checked 0 =>
+      "CHECKED (" ++ artifact ++ "): no problem found. NO VERIFICATION WAS PERFORMED OR ESTABLISHED BY THIS CHECK; `flowtract verify` decides."
+    | .checked n =>
+      "CHECKED (" ++ artifact ++ "): " ++ toString n ++ " problem(s). NO VERIFICATION WAS PERFORMED OR ESTABLISHED."
+    | _ => Verify.headline target o
+  let doc : Adapter.Json :=
+    .obj [("schema", .str checkFormat), ("message", .str message), ("verification", .str "none"),
+      ("artifact", .str artifact), ("target", .str target), ("exit", nat (Cli.exitCode o)),
+      ("reason", Verify.reasonJson o), ("problems", strs problems), ("evidence", .arr evidence)]
+  match p.format with
+  | .json => { exit := Cli.exitCode o, stdout := Verify.renderDocument doc, stderr := message ++ "\n" }
+  | _ =>
+    { exit := Cli.exitCode o
+      stdout := Verify.lines ([message, ""] ++ (if problems.isEmpty then [] else
+        ["Problems:"] ++ problems.map ("  - " ++ ·) ++ [""]) ++
+        (if evidence.isEmpty then [] else
+          ["Evidence (facts established about the named theorems):"] ++
+            evidence.map fun e => "  " ++ renderJson e)) }
+
+/-- The run after the translation (if any): everything read from the project. -/
+def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translation) : IO End := do
+  let target := p.target
+  let cfg := doc.project
+  let modules := (cfg.specification ++ (if p.proofs then cfg.proofs else []) ++ semanticsModules).eraseDups
+  let loaded ← try
+      let sysroot ← findSysroot
+      pure (Except.ok (← Kernel.load sysroot (modules.map String.toName)))
+    catch e => pure (Except.error (toString e))
+  let l ← match loaded with
+    | .ok l => pure l
+    | .error e =>
+      return failed target ("the compiled modules of the project could not be loaded: " ++
+        ((e.splitOn "\n").headD ""))
+  let systemsConst := cfg.systems.toName
+  let systems ← match Project.readSystems l.env systemsConst with
+    | .ok s => pure s
+    | .error e => return unusable target e
+  let toolVersions := [doc.tool, ("lean", Lean.versionString)]
+  match p.mode, translation with
+  | .checkRequirement, _ =>
+    let chosen ← if target.isEmpty then pure systems else
+      match systemFor target systems cfg.systems with
+      | .ok s => pure [s]
+      | .error e => return unusable target e
+    let mut problems : List String := []
+    for s in chosen do
+      let r ← Facts.read l systemsConst s []
+      problems := problems ++
+        ((Verify.draftProblems r.consts (r.specDigest.getD "") s (if target.isEmpty then none else some target)).map
+          fun d => s.target ++ ": " ++ d)
+    let o : Cli.Outcome := .checked problems.length
+    return checkEnd p "requirement" target o problems []
+  | _, none => return failed target "an operation about a pipeline was run without a translation"
+  | mode, some t =>
+    let s ← match systemFor target systems cfg.systems with
+      | .ok s => pure s
+      | .error e => return unusable target e
+    let evidence ← if p.proofs then
+        match Project.readEvidence l.env cfg.evidence.toName with
+        | .ok es => pure es
+        | .error e => return unusable target e
+      else pure []
+    let r ← Facts.read l systemsConst s evidence
+    let allNamed := (s.statements ++ s.assumptions).all l.env.contains
+    let specDigest ← match r.specDigest with
+      | some d => pure d
+      | none =>
+        if allNamed then
+          return failed target "the identification of the requirement system could not be computed"
+        else pure "unavailable"
+    let base ← try pure (Except.ok (← Kernel.base l)) catch e => pure (Except.error (toString e))
+    let base ← match base with
+      | .ok b => pure b
+      | .error e =>
+        return failed target ("the modules of the Lean distribution could not be loaded for the re-check: " ++
+          ((e.splitOn "\n").headD ""))
+    let facts ← if p.proofs then Facts.facts l base r.extraction (Verify.modelOf t) s evidence else pure []
+    let i : Verify.Input :=
+      { translation := t
+        dialect := (p.inv.get .dialect).getD ""
+        engine := (p.inv.get .engine).getD ""
+        system := s
+        evidence
+        consts := r.consts
+        specDigest
+        facts
+        projectSemantics := r.projectSemantics.getD "unavailable"
+        toolSemantics := Digest.toolSemantics
+        toolVersions }
+    match mode with
+    | .verify =>
+      let o := Verify.outcome i
+      let content := match p.format with
+        | .json => Verify.renderDocument (Verify.reportJson i o)
+        | _ => Verify.reportText i o
+      let headline := Verify.headline target o ++ "\n"
+      if p.out then
+        return { exit := Cli.exitCode o, stderr := headline, files := [(reportFile p.format, content)] }
+      else
+        return { exit := Cli.exitCode o, stdout := content
+                 stderr := if p.format == .json then headline else "" }
+    | .checkProof =>
+      let o := Verify.proofOutcome i
+      let problems :=
+        (Spec.evidenceProblems i.consts i.system i.evidence).map Spec.Problem.describe ++
+        ((Verify.request i).evidence.flatMap fun ev =>
+          (Assist.proofProblems (Verify.checkers i (Verify.libOf i.consts)) (Verify.request i) ev).map fun d =>
+            match d with
+            | .notProved _ _ _ verdict =>
+              "proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
+                "): the evidence does not establish the goal of this run (" ++ reprStr verdict ++ ")"
+            | .noSuchProposition k => "evidence names the proposition " ++ k.1 ++ " (" ++
+                Verify.kindName k.2 ++ "), which the requirement system does not have"
+            | .foreignProvenance => "evidence for " ++ ev.key.1 ++ " does not belong to this run"
+            | other => reprStr other)
+      let problems := match o with
+        | .checked _ => problems
+        | .failed d => [d]
+        | .input (.artifact d) => [d]
+        | _ => []
+      return checkEnd p "proof" target o problems ((Verify.entries i).map Verify.entryJson)
+    | _ =>
+      if let some o := Verify.fault i then
+        return endOf target o (match o with
+          | .input (.artifact d) => d
+          | _ => "")
+      let draft := Verify.draftProblems i.consts i.specDigest s (some target)
+      if !draft.isEmpty then
+        return unusable target ("the requirement system has structural problems (see `flowtract check --artifact requirement`): " ++
+          "; ".intercalate draft)
+      let ns := cfg.goals.toName
+      let goalsFile := match ns with
+        | .str _ last => last ++ ".lean"
+        | _ => "Goals.lean"
+      let imports := cfg.specification.map String.toName
+      let moduleSource := Verify.goalsModule i ns imports
+      let schemasText := Schema.render "declaredInputs" t.sources
+      let texts ← projectTexts l r.extraction cfg (Facts.namedConstants s []) t.schemasSha256 schemasText
+      let libraryText (d : Digest) : Option String :=
+        (Library.items.find? (·.digest == d)).map (·.text)
+      let ctx := Verify.contextOf i ("Flowtract.Verify" :: cfg.specification)
+        (Library.items.map (·.digest))
+        (fun d => (libraryText d).orElse fun _ => texts.text d)
+        (fun d => if (libraryText d).isSome then some [] else texts.deps d) 100000
+      let package := Assist.package (Verify.checkers i (Verify.libOf i.consts)) ctx (.prove (Verify.request i))
+      let packageText := Verify.renderDocument (Verify.workPackageJson i package ns goalsFile moduleSource)
+      let info : Instructions.Info :=
+        { pipelineOptions := p.translateOptions.filter fun o =>
+            o.1 != Cli.Opt.timeLimit.name && o.1 != Cli.Opt.memoryLimit.name
+          goalsNamespace := ns, goalsFile, packageFile
+          specModules := cfg.specification, proofModules := cfg.proofs
+          systemsConst := cfg.systems, evidenceConst := cfg.evidence }
+      let instructions := Instructions.text i package info moduleSource
+      let message := "WORK PACKAGE DELIVERED for " ++ target ++
+        "; NO VERIFICATION WAS PERFORMED OR ESTABLISHED." ++
+        (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: some content could not be given (see `unavailable`).") ++ "\n"
+      if p.out then
+        return { exit := Cli.exitCode .delivered, stderr := message
+                 files := [(goalsFile, moduleSource), (packageFile, packageText),
+                   (instructionsFile, instructions)] }
+      else
+        return { exit := Cli.exitCode .delivered, stderr := message
+                 stdout := if p.format == .json then packageText else instructions }
+
+/-- One step. `error`: the document is not what the protocol says. -/
+def runStep (j : Json) : IO (Except String Json) := do
+  let doc ← match stepDoc j with
+    | .ok d => pure d
+    | .error e => return .error e
+  let p ← match plan doc.operation doc.options with
+    | .ok p => pure p
+    | .error e => return .ok (finalJ e)
+  if !p.pipeline then
+    return .ok (finalJ (← afterTranslation p doc none))
+  let some tj := doc.translate
+    | return .error "input document: an operation about a pipeline needs the member translate"
+  let i ← match Translator.stepInput tj with
+    | .ok i => pure i
+    | .error e => return .error e
+  if i.read.options != p.translateOptions then
+    return .error "input document: the options of the translate document are not the pipeline options of the command line"
+  let out := step Generator.Sha256.hex i
+  match out with
+  | .need requests roundsLeft => return .ok (needJ requests roundsLeft)
+  | .done _ _ t => return .ok (finalJ (← afterTranslation p doc (some t)))
+  | _ =>
+    match out.outcome?, out.final? Reader.message with
+    | some o, some f => return .ok (finalJ (endOf p.target o f.stderr.trimAsciiEnd.copy))
+    | _, _ => return .ok (finalJ (failed p.target "a step without an answer"))
+
+/-- The mode `--write-effects`. -/
+def writeEffects (j : Json) : Except String Json := do
+  Reader.onlyKeys "the document" ["overwrite", "files"] j
+  let overwrite ← Translator.boolField j "overwrite"
+  let files ← (← Reader.arrField j "files").mapM fun f => do
+    Reader.onlyKeys "a file" ["name", "existing"] f
+    let name ← Reader.strField f "name"
+    let existing ← match ← Reader.field f "existing" with
+      | .null => pure none
+      | .str s => pure (some s)
+      | _ => throw "input document: key existing is neither null nor a string"
+    pure (name, existing)
+  pure (Json.mkObj [("effects", .arr (files.map fun (name, existing) =>
+    Json.mkObj [("name", .str name), ("effect", .str (match Effects.writeEffect overwrite existing "" name with
+      | some (.createFile ..) => "create"
+      | some (.replaceFile ..) => "replace"
+      | some (.replaceGenerated ..) => "replaceGenerated"
+      | _ => "none"))]).toArray)])
+
+end Verifier
+
+def main (args : List String) : IO UInt32 := do
+  let err ← IO.getStderr
+  let out ← IO.getStdout
+  let input ← Reader.readAll (← IO.getStdin) ByteArray.empty
+  let put (j : Json) : IO UInt32 := do
+    out.putStr j.compress
+    out.putStr "\n"
+    out.flush
+    pure 0
+  let fail (msg : String) : IO UInt32 := do
+    err.putStrLn ("flowtract-verify: " ++ msg)
+    pure 1
+  match args with
+  | ["--check-options", operation] =>
+    let parsed : Except String (List (String × String)) := do
+      let j ← Translator.parseStrict "the input" input
+      (← j.getArr?).toList.mapM Reader.optionIn
+    match parsed with
+    | .error e => fail e
+    | .ok options =>
+      match Verifier.plan operation options with
+      | .error e => put (Verifier.finalJ e)
+      | .ok p => put (Verifier.proceedJ p)
+  | ["--write-effects"] =>
+    match (Translator.parseStrict "the input" input).bind Verifier.writeEffects with
+    | .error e => fail e
+    | .ok j => put j
+  | [] =>
+    match Translator.parseStrict "the input document" input with
+    | .error e => fail e
+    | .ok j =>
+      match ← Verifier.runStep j with
+      | .error e => fail e
+      | .ok j => put j
+  | _ =>
+    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/1 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --write-effects"
+    pure 2

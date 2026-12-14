@@ -267,8 +267,13 @@ pub fn read(args: &[String], reader: &Path) -> Outcome {
 /// write UTF-8. What it wrote to its standard error is passed on. With `bounds` the executable runs under the
 /// limits of the run, and `stopped` says how a run ends that one of them stops.
 pub(crate) fn exchange(exe: &Path, args: &[&str], who: &str, document: String, bounds: Option<&Bounds>, stopped: impl FnOnce(Stopped) -> Outcome) -> Result<String, Outcome> {
+    exchange_with(bounded::command(exe, args), who, document, bounds, stopped)
+}
+
+/// `exchange` for a command the caller prepared (its directory and environment).
+pub(crate) fn exchange_with(cmd: std::process::Command, who: &str, document: String, bounds: Option<&Bounds>, stopped: impl FnOnce(Stopped) -> Outcome) -> Result<String, Outcome> {
     let failed = |what: &str, detail: &str| Outcome::Failed(format!("the {} {}: {}", who, what, detail));
-    let ended = bounded::run(bounded::command(exe, args), document.into_bytes(), bounds).map_err(|e| failed("could not be started (it is expected beside this executable)", &e.to_string()))?;
+    let ended = bounded::run(cmd, document.into_bytes(), bounds).map_err(|e| failed("could not be started (it is expected beside this executable)", &e.to_string()))?;
     let (status, stdout, stderr, took_input) = match ended {
         Ended::Exited { status, stdout, stderr, took_input } => (status, stdout, stderr, took_input),
         Ended::Stopped(by) => return Err(stopped(by)),

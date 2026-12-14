@@ -13,9 +13,12 @@
 //! artifacts, asks the model generator for the schemas the project declares, runs the analyzer module built
 //! into this executable (WebAssembly without imports; a build without one says so and ends with 5) and starts
 //! the translator (`flowtract-translate`, expected beside this executable), which decides the outcome
-//! (`flowtract_cli::translate`).
+//! (`flowtract_cli::translate`). `verify`, `check` and `instruct` build the Lean project with `lake`, prepare the
+//! hand-over of `translate` and start the verifier (`flowtract-verify`, expected beside this executable), which
+//! runs the translation step and the verification of the formal specification and asks the Lean kernel about
+//! the theorems of the project (`flowtract_cli::verify`).
 
-use flowtract_cli::{docs, docs_site, finish, parse_docs, parse_site, read, translate, Labels, Outcome, Tools, LIMITS_BOUNDARY, READ_BOUNDARY, TRANSLATE_BOUNDARY, TRUST_BOUNDARY};
+use flowtract_cli::{docs, docs_site, finish, parse_docs, parse_site, read, translate, verify, Labels, Outcome, Tools, VerifyTools, LIMITS_BOUNDARY, READ_BOUNDARY, TRANSLATE_BOUNDARY, TRUST_BOUNDARY, VERIFY_BOUNDARY};
 
 /// An executable of Flowtract beside this one.
 fn beside(name: &str) -> std::path::PathBuf {
@@ -39,14 +42,22 @@ fn main() {
             &args[1..],
             &Tools { translator: beside("flowtract-translate"), generator: beside("flowtract-model"), analyzer_bundle: None, print_last_input: false },
         ),
+        Some(op @ ("verify" | "check" | "instruct")) => verify(
+            op,
+            &args[1..],
+            &VerifyTools {
+                verifier: beside("flowtract-verify"),
+                pipeline: Tools { translator: beside("flowtract-translate"), generator: beside("flowtract-model"), analyzer_bundle: None, print_last_input: false },
+            },
+        ),
         Some("docs-site") => match parse_site(&args[1..]) {
             Ok(a) => docs_site(&a),
             Err(o) => o,
         },
-        Some(op) => Outcome::Usage(format!("operation {} is not available in this version; available: docs, docs-site, read, translate", op)),
+        Some(op) => Outcome::Usage(format!("operation {} is not available in this version; available: docs, docs-site, read, translate, verify, check, instruct", op)),
         None => Outcome::Usage(format!(
-            "usage: flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract docs-site --catalogs <dir> --out <dir> [--overwrite yes] | flowtract read --framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] [--target <name>] [--format <human|json>] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract translate --framework <dataform|dbt> --dialect googlesql --engine bigquery --project <dir> --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] --target <name> [--format <json|lean>] [--out <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>]. docs: {} docs-site reads generated catalog data only and runs no Lean code. {} {} {} Exit codes: 0 delivered, 2 wrong use, 3 input not usable (for docs also an option this version does not have), 4 unsupported (read and translate: a feature, version or combination that is not supported), 5 a failure of the processing itself (the model generator, the reader or the translator could not be started, reported a failure of its own processing, ended abnormally or gave an answer that cannot be used; writing the output failed; for translate also: this build contains no analyzer bundle, or the analyzer module failed) or a run that a resource limit stopped.",
-            TRUST_BOUNDARY, READ_BOUNDARY, TRANSLATE_BOUNDARY, LIMITS_BOUNDARY
+            "usage: flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract docs-site --catalogs <dir> --out <dir> [--overwrite yes] | flowtract read --framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] [--target <name>] [--format <human|json>] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract translate --framework <dataform|dbt> --dialect googlesql --engine bigquery --project <dir> --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] --target <name> [--format <json|lean>] [--out <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract verify --framework <dataform|dbt> --dialect googlesql --engine bigquery --project <dir> --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] --target <name> [--format <human|json>] [--out <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract check --artifact requirement --project <dir> [--target <name>] [--format <human|json>] | flowtract check --artifact proof <the pipeline options of verify> [--format <human|json>] | flowtract instruct --task prove <the pipeline options of verify> [--format <human|json>] [--out <dir>] [--overwrite yes]. docs: {} docs-site reads generated catalog data only and runs no Lean code. {} {} {} {} Exit codes: 0 delivered (verify: the verification is established; check: no problem found), 1 (verify and check only) a proposition is not proved or a product has a problem, 2 wrong use, 3 input not usable (for docs also an option this version does not have), 4 unsupported (read and translate: a feature, version or combination that is not supported), 5 a failure of the processing itself (the model generator, the reader or the translator could not be started, reported a failure of its own processing, ended abnormally or gave an answer that cannot be used; writing the output failed; for translate also: this build contains no analyzer bundle, or the analyzer module failed) or a run that a resource limit stopped.",
+            TRUST_BOUNDARY, READ_BOUNDARY, TRANSLATE_BOUNDARY, VERIFY_BOUNDARY, LIMITS_BOUNDARY
         )),
     };
     std::process::exit(finish(outcome));

@@ -139,14 +139,14 @@ pub struct Tools {
 }
 
 /// The limits of a run and what is printed when one of them stops it, as the translator stated them.
-struct Run {
-    bounds: Bounds,
-    on_time: (i32, String, String),
-    on_memory: (i32, String, String),
+pub(crate) struct Run {
+    pub(crate) bounds: Bounds,
+    pub(crate) on_time: (i32, String, String),
+    pub(crate) on_memory: (i32, String, String),
 }
 
 impl Run {
-    fn stopped(&self, by: Stopped) -> Outcome {
+    pub(crate) fn stopped(&self, by: Stopped) -> Outcome {
         let (code, stdout, stderr) = match by {
             Stopped::Time => self.on_time.clone(),
             Stopped::Memory => self.on_memory.clone(),
@@ -208,7 +208,7 @@ fn command_line(options: &[(String, String)], tools: &Tools, started: Instant) -
     Ok(Run { bounds: Bounds { deadline, memory: megabytes.saturating_mul(1 << 20) }, on_time: end("time")?, on_memory: end("memory")? })
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
     for b in bytes {
@@ -219,7 +219,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// Lower-case hex only.
-fn unhex(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
     let digit = |c: u8| match c {
         b'0'..=b'9' => Some(c - b'0'),
         b'a'..=b'f' => Some(c - b'a' + 10),
@@ -232,33 +232,33 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
     t.chunks(2).map(|p| Some(digit(p[0])? << 4 | digit(p[1])?)).collect()
 }
 
-fn obj(members: Vec<(&str, Value)>) -> Value {
+pub(crate) fn obj(members: Vec<(&str, Value)>) -> Value {
     Value::Obj(members.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
 }
 
-fn num(n: impl ToString) -> Value {
+pub(crate) fn num(n: impl ToString) -> Value {
     Value::Num(n.to_string())
 }
 
 /// The values of an option, in the order typed.
-fn values<'a>(options: &'a [(String, String)], name: &str) -> Vec<&'a str> {
+pub(crate) fn values<'a>(options: &'a [(String, String)], name: &str) -> Vec<&'a str> {
     options.iter().filter(|(k, _)| k == name).map(|(_, v)| v.as_str()).collect()
 }
 
 /// The value of an option typed exactly once; empty otherwise (the translator has the options as typed).
-fn once(options: &[(String, String)], name: &str) -> Value {
+pub(crate) fn once(options: &[(String, String)], name: &str) -> Value {
     match values(options, name)[..] {
         [v] => Value::s(v),
         _ => Value::s(""),
     }
 }
 
-fn failed(what: impl Into<String>) -> Outcome {
+pub(crate) fn failed(what: impl Into<String>) -> Outcome {
     Outcome::Failed(what.into())
 }
 
 /// Where `path` is once symbolic links are resolved, also when its last parts do not exist yet.
-fn located(path: &Path) -> Option<PathBuf> {
+pub(crate) fn located(path: &Path) -> Option<PathBuf> {
     let mut base = path.to_path_buf();
     let mut rest: Vec<std::ffi::OsString> = Vec::new();
     while fs::symlink_metadata(&base).is_err() {
@@ -278,17 +278,17 @@ fn located(path: &Path) -> Option<PathBuf> {
 }
 
 /// A plain file name (`Flowtract.Effects.safeName` is the definition; this is the check at the boundary).
-fn plain_name(name: &str) -> bool {
+pub(crate) fn plain_name(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
 /// What the invocation reads, where it really is (symbolic links resolved).
-struct Inputs {
+pub(crate) struct Inputs {
     /// The project directory: the output directory must not be this directory itself.
-    project: Option<PathBuf>,
+    pub(crate) project: Option<PathBuf>,
     /// Files and directories that are read: neither the output directory nor the file may be one of them
     /// or lie inside one.
-    read: Vec<PathBuf>,
+    pub(crate) read: Vec<PathBuf>,
 }
 
 /// Writes `content` as the file `name` into the directory `out`, if the invocation permits it.
@@ -365,7 +365,7 @@ fn step_of(answer: &str) -> Result<Value, Outcome> {
 }
 
 /// The bundle and the directory it came from, if it is not the one built in.
-fn bundle(tools: &Tools) -> Result<Bundle, Outcome> {
+pub(crate) fn bundle(tools: &Tools) -> Result<Bundle, Outcome> {
     let loaded = match &tools.analyzer_bundle {
         Some(dir) => {
             let file = |name: &str| fs::read(dir.join(name)).map_err(|e| failed(format!("analyzer bundle {}: {}: {}", dir.display(), name, e)));
@@ -385,7 +385,9 @@ fn bundle(tools: &Tools) -> Result<Bundle, Outcome> {
 
 /// What the generator prints for the schema constant of the project (the exact bytes), and the places of
 /// the project that are read.
-fn schemas(dir: &Path, generator: &Path, run: &Run) -> Result<(Vec<u8>, Vec<PathBuf>), Outcome> {
+///
+/// `roots`: the modules the generator loads; the root modules of the catalog (`[catalog] roots`) if `None`.
+pub(crate) fn schemas(dir: &Path, generator: &Path, run: &Run, roots: Option<&[String]>, environment: &[(String, String)]) -> Result<(Vec<u8>, Vec<PathBuf>), Outcome> {
     let p = project(dir)?;
     let Some(constant) = &p.manifest.schemas else {
         return Err(Outcome::Input(format!(
@@ -397,9 +399,10 @@ fn schemas(dir: &Path, generator: &Path, run: &Run) -> Result<(Vec<u8>, Vec<Path
     // by its full path: the generator is started in another directory
     let generator = generator.canonicalize().map_err(|e| failed(format!("the model generator flowtract-model could not be started (it is expected beside this executable): {}", e)))?;
     let mut cmd = Command::new(&generator);
+    cmd.envs(environment.iter().map(|(k, v)| (k, v)));
     // in the project directory, so that the toolchain the project names is the one used
     cmd.current_dir(&p.dir);
-    for r in &p.manifest.roots {
+    for r in roots.unwrap_or(&p.manifest.roots) {
         cmd.arg("--root").arg(r);
     }
     cmd.arg("--lib").arg(&p.lib).arg("--schemas").arg(constant);
@@ -425,30 +428,32 @@ fn schemas(dir: &Path, generator: &Path, run: &Run) -> Result<(Vec<u8>, Vec<Path
 }
 
 fn protocol(what: impl AsRef<str>) -> Outcome {
-    failed(format!("the translator flowtract-translate gave a step that cannot be used: {}", what.as_ref()))
+    protocol_of(TRANSLATOR, what)
+}
+
+/// A step of the Lean executable `who` that breaks the protocol: a failure of the tool.
+pub(crate) fn protocol_of(who: &str, what: impl AsRef<str>) -> Outcome {
+    failed(format!("the {} gave a step that cannot be used: {}", who, what.as_ref()))
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, Outcome> {
     v.get(key).and_then(Value::str).ok_or_else(|| protocol(format!("no text {}", key)))
 }
 
-fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate: &Gate) -> Result<Outcome, Outcome> {
-    // accepted by the translator: what this code needs of the command line
-    let Some(project_dir) = values(options, "project").first().map(PathBuf::from) else {
-        return Err(protocol("the command line was accepted without --project"));
-    };
-    let out = values(options, "out").first().map(PathBuf::from);
-    let overwrite = values(options, "overwrite").first() == Some(&"yes");
-    let mut inputs = Inputs {
-        project: located(&project_dir),
-        read: options.iter().filter(|(k, _)| matches!(k.as_str(), "compiled" | "compiled-incremental" | "compiled-full-refresh")).filter_map(|(_, v)| located(Path::new(v))).collect(),
-    };
-
-    // --- the inputs
+/// The part of the hand-over document `flowtract-translate-input/1` that is the same in every round (without
+/// its closing brace and without `responses`), the analyzer bundle, and the places of the project that are
+/// read. `options` are the options of the pipeline as typed; `roots` as for `schemas`.
+pub(crate) fn pipeline_head(
+    options: &[(String, String)],
+    tools: &Tools,
+    run: &Run,
+    project_dir: &Path,
+    roots: Option<&[String]>,
+    environment: &[(String, String)],
+) -> Result<(String, Bundle, Vec<PathBuf>), Outcome> {
     let bundle = bundle(tools)?;
     let read = input_document(options);
-    let (schema_bytes, project_reads) = schemas(&project_dir, &tools.generator, run)?;
-    inputs.read.extend(project_reads);
+    let (schema_bytes, project_reads) = schemas(project_dir, &tools.generator, run, roots, environment)?;
     let schema_doc = std::str::from_utf8(&schema_bytes)
         .map_err(|_| "not UTF-8".to_string())
         .and_then(value::parse)
@@ -494,46 +499,79 @@ fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate:
     Value::Obj(head).write(&mut head_text);
     debug_assert!(head_text.ends_with('}'));
     head_text.pop();
+    Ok((head_text, bundle, project_reads))
+}
+
+/// The answers of the analyzer module to the requests of the rounds so far.
+#[derive(Default)]
+pub(crate) struct Answers {
+    /// One JSON object per answered request, in the order asked.
+    pub(crate) responses: Vec<String>,
+    asked: HashSet<String>,
+    /// `roundsLeft` of the step `need` before.
+    rounds_left: Option<u64>,
+}
+
+impl Answers {
+    /// Runs the requests of a step `need` of the Lean executable `who` and appends the answers.
+    pub(crate) fn answer(&mut self, who: &str, step: &Value, bundle: &Bundle, run: &Run) -> Result<(), Outcome> {
+        let protocol = |what: String| protocol_of(who, what);
+        let text = |v: &Value, key: &str| v.get(key).and_then(Value::str).map(str::to_string).ok_or_else(|| protocol(format!("no text {}", key)));
+        let stated = match step.get("roundsLeft") {
+            Some(Value::Num(n)) => n.parse::<u64>().map_err(|_| protocol("a step need whose roundsLeft is not a natural number".into()))?,
+            _ => return Err(protocol("a step need without roundsLeft".into())),
+        };
+        // the rule of the specification: the value falls from one need to the next
+        if let Some(before) = self.rounds_left.filter(|before| stated >= *before) {
+            return Err(protocol(format!("a step need with roundsLeft {} after one with {}", stated, before)));
+        }
+        self.rounds_left = Some(stated);
+        let requests = match step.get("requests") {
+            Some(Value::Arr(r)) if !r.is_empty() => r,
+            _ => return Err(protocol("a step need without a request".into())),
+        };
+        for r in requests {
+            let (id, entry) = (text(r, "id")?, text(r, "entry")?);
+            let payload = unhex(&text(r, "payload")?).ok_or_else(|| protocol(format!("the payload of request {} is not lower-case hex", id)))?;
+            if !self.asked.insert(id.clone()) {
+                return Err(protocol(format!("request {} is asked twice", id)));
+            }
+            if Instant::now() >= run.bounds.deadline {
+                return Err(run.stopped(Stopped::Time));
+            }
+            let response = match bundle.call(&entry, &payload, &ENGINE).map_err(|e| failed(format!("request {}: {}", id, e)))? {
+                Reply::Answer { status, payload } => obj(vec![("id", Value::s(&id)), ("status", num(status)), ("payload", Value::s(&hex(&payload)))]),
+                Reply::Trap(t) => obj(vec![("id", Value::s(&id)), ("trap", Value::s(&t))]),
+            };
+            self.responses.push(response.text());
+        }
+        Ok(())
+    }
+}
+
+fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate: &Gate) -> Result<Outcome, Outcome> {
+    // accepted by the translator: what this code needs of the command line
+    let Some(project_dir) = values(options, "project").first().map(PathBuf::from) else {
+        return Err(protocol("the command line was accepted without --project"));
+    };
+    let out = values(options, "out").first().map(PathBuf::from);
+    let overwrite = values(options, "overwrite").first() == Some(&"yes");
+    let mut inputs = Inputs {
+        project: located(&project_dir),
+        read: options.iter().filter(|(k, _)| matches!(k.as_str(), "compiled" | "compiled-incremental" | "compiled-full-refresh")).filter_map(|(_, v)| located(Path::new(v))).collect(),
+    };
+
+    // --- the inputs
+    let (head_text, bundle, project_reads) = pipeline_head(options, tools, run, &project_dir, None, &[])?;
+    inputs.read.extend(project_reads);
 
     // --- the loop
-    let mut responses: Vec<String> = Vec::new();
-    let mut asked: HashSet<String> = HashSet::new();
-    // `roundsLeft` of the step `need` before
-    let mut rounds_left: Option<u64> = None;
+    let mut answers = Answers::default();
     loop {
-        let document = format!("{},\"responses\":[{}]}}", head_text, responses.join(","));
+        let document = format!("{},\"responses\":[{}]}}", head_text, answers.responses.join(","));
         let step = ask(tools, &[], document.clone(), Some(run))?;
         match text(&step, "kind")? {
-            "need" => {
-                let stated = match step.get("roundsLeft") {
-                    Some(Value::Num(n)) => n.parse::<u64>().map_err(|_| protocol("a step need whose roundsLeft is not a natural number"))?,
-                    _ => return Err(protocol("a step need without roundsLeft")),
-                };
-                // the rule of the specification: the value falls from one need to the next
-                if let Some(before) = rounds_left.filter(|before| stated >= *before) {
-                    return Err(protocol(format!("a step need with roundsLeft {} after one with {}", stated, before)));
-                }
-                rounds_left = Some(stated);
-                let requests = match step.get("requests") {
-                    Some(Value::Arr(r)) if !r.is_empty() => r,
-                    _ => return Err(protocol("a step need without a request")),
-                };
-                for r in requests {
-                    let (id, entry) = (text(r, "id")?, text(r, "entry")?);
-                    let payload = unhex(text(r, "payload")?).ok_or_else(|| protocol(format!("the payload of request {} is not lower-case hex", id)))?;
-                    if !asked.insert(id.to_string()) {
-                        return Err(protocol(format!("request {} is asked twice", id)));
-                    }
-                    if Instant::now() >= run.bounds.deadline {
-                        return Err(run.stopped(Stopped::Time));
-                    }
-                    let response = match bundle.call(entry, &payload, &ENGINE).map_err(|e| failed(format!("request {}: {}", id, e)))? {
-                        Reply::Answer { status, payload } => obj(vec![("id", Value::s(id)), ("status", num(status)), ("payload", Value::s(&hex(&payload)))]),
-                        Reply::Trap(t) => obj(vec![("id", Value::s(id)), ("trap", Value::s(&t))]),
-                    };
-                    responses.push(response.text());
-                }
-            }
+            "need" => answers.answer(TRANSLATOR, &step, &bundle, run)?,
             "final" if tools.print_last_input => return Ok(Outcome::Delivered(document)),
             "final" => {
                 let (code, stdout, stderr) = final_step(&step)?;

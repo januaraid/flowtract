@@ -1,16 +1,22 @@
-# Placeholder for E3: the requirement catalog settings of the fixture project (flowtract docs).
-# Shape copied from samples/sales. Nothing here has been verified.
+# The settings of the fixture project for Flowtract.
+# Nothing here is a verification result.
 [catalog]
 title = "Shop fixture"
-about = "A fictional online shop. Placeholder specification for one final table; no real data or business."
+about = "A fictional online shop. Requirement system of one final table; no real data or business."
 roots = ["Shop"]
 lib = ".lake/build/lib/lean"
 src = "."
-targets = "Shop.targets"
 # The constant with the declared schemas of the external input tables (Shop/Inputs.lean).
 schemas = "Shop.inputs"
 
-[[catalog.index]]
-constant = "Shop.requirements"
-group = "requirements"
-title = "Requirements"
+# What `flowtract verify`, `check` and `instruct` read.
+[verify]
+# The requirement systems (List Flowtract.Spec.System) and the evidence (List Flowtract.Spec.Evidence).
+systems = "Shop.systems"
+evidence = "Shop.evidence"
+# The modules of the requirement systems, their statements and the declared schemas.
+specification = ["Shop.Requirements"]
+# The modules of the proofs and of the evidence.
+proofs = ["Shop.Proofs"]
+# The module of the generated goals (written by `flowtract instruct --task prove --out Shop`).
+goals = "Shop.Goals"
