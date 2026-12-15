@@ -750,11 +750,26 @@ formal model. What it rests on and does not establish:
   formal model permits every outcome the documented semantics does not exclude (no
   evaluation order is assumed; `Conn.Out`, the widened meaning of a reader of views), so a
   run the model permits need not occur on a real system; the reports say so
-  (`Verify.counterexampleScope`). Not proved: that a database with all declared columns
-  exists whose view through the value model is the input of a counterexample
-  (`Verify.counterexample_run` speaks of every such database). The explanation "where the
-  failure arises" in a report (`Verify.failureDetail`) is computed by the evaluator of
-  `Sql.Run` for information and is not part of what the kernel confirmed. **A limit of
+  (`Verify.counterexampleScope`). Proved (`Verify.counterexample_realizable`): for the
+  input of a confirmed counterexample a complete input database of the formal model
+  exists — every declared table with every declared column — that conforms to the
+  declared schemas, whose view through the value model is that input, that satisfies the
+  listed assumptions, and on which the resolved statements permit the presented outcome.
+  This is a statement about the formal model and not about a real environment: the cells
+  of the columns outside the value model are values of an abstract type (no value of a
+  TIMESTAMP or STRING is constructed), the declared mode REQUIRED is not a premise of the
+  model (a NULL in a REQUIRED column is admissible; the report names such columns of a
+  counterexample, `Verify.requiredNulls`), and no other constraint of a real table is a
+  premise unless it is a stated assumption. The assumptions a candidate must satisfy are
+  exactly those its goal is stated under: the common assumptions and the individual
+  assumptions of the proposition, for normal execution all stated assumptions. Where the
+  data of a failing run state a cause (`Verify.Cause`), the cause is part of the
+  proposition the kernel confirmed (`Verify.Counterexample.Caused`,
+  `Verify.runRefutes_cause`): one cause that exists in the model, never shown to be the
+  only one. What a report prints beyond that about "where the failure arises"
+  (`Verify.failureDetail`, `Verify.computedNote`) is computed by the evaluator of
+  `Sql.Run` for information, is marked as auxiliary and is not part of what the kernel
+  confirmed. **A limit of
   the model that a counterexample to normal execution may show** (independent review R7,
   M-1; the semantics was not changed, the question is the owner's): `Sql.Query.RowErr`
   permits the failure of an expression of the select list also on a row the WHERE filter

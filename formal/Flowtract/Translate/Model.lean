@@ -14,7 +14,7 @@ it reads, the declared schemas of the external input tables, and the identificat
 everything that took part. This file defines that value and the two forms in which it is
 written:
 
-* `Translation.toJson` — the document `flowtract-translate-output/1`;
+* `Translation.toJson` — the document `flowtract-translate-output/2`;
 * `Translation.render` — Lean source: the same model as declarations of a Lean module that
   imports the formal package (`--format lean`).
 
@@ -36,7 +36,7 @@ open Flowtract.Adapter (Json)
 open Flowtract.Sql (SqlType Value Query)
 
 /-- 意味: 変換の答えの形式の名前。 -/
-def outputFormat : String := "flowtract-translate-output/1"
+def outputFormat : String := "flowtract-translate-output/2"
 
 /-- 意味: 変換の答えが、検証について述べること。決まった語 `none`: 検証は行っておらず、成立も
 していない。 -/
@@ -214,11 +214,20 @@ def typeName : SqlType → String
   | .bool => "BOOL"
   | .int64 => "INT64"
 
-/-- A value as JSON: `null`, a boolean, or an integer written as a number. -/
+/-- A value as JSON: `null`, a boolean, or an INT64 value written as a text of decimal
+digits (with a minus sign where needed). An INT64 value is never written as a JSON number:
+a reader that takes JSON numbers for floating point loses digits beyond 2^53. The type of
+the value is written beside it (the member `type` of a literal).
+
+意味: 値を JSON で書いたもの。NULL は `null`、BOOL は真偽値、INT64 は 10 進の数字の文字列（負なら先頭に
+`-`）。INT64 の値を JSON の数としては書かない（JSON の数を浮動小数点として読む利用者が、2^53 を超える桁を
+失うため）。値の型は、その隣（定数の `type`）に書く。
+
+例: `.lit .int64 (some (.int 0))` の値は `"0"`。 -/
 def valueJson : Value → Json
   | none => .null
   | some (.bool b) => .bool b
-  | some (.int i) => .num (toString i)
+  | some (.int i) => .str (toString i)
 
 mutual
 /-- 意味: 形式モデルの式を、JSON の値として書いたもの。列の参照は位置、定数は型と値、関数の
@@ -283,7 +292,7 @@ def settingsJson (s : Analyzer.Settings) : Json :=
     ("preserveColumnAliases", .bool s.preserveColumnAliases),
     ("languageFeatures", strs s.features)]
 
-/-- 意味: 成功した変換の答え（`flowtract-translate-output/1`）。項目は決まった順に書く。 -/
+/-- 意味: 成功した変換の答え（`flowtract-translate-output/2`）。項目は決まった順に書く。 -/
 def Translation.toJson (t : Translation) : Json :=
   .obj [("schema", .str outputFormat),
     ("outcome", .str "delivered"),

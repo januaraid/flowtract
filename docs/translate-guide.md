@@ -142,14 +142,14 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - macOS でメモリの上限を強制できないことは、オーナーが許容した制限である（9 回目の指示）。実際に止まることは Rust のコードと OS によるもので、証明していない。試験は、開発機の Windows と、GitHub のランナーの Linux x86_64、Windows x86_64、macOS arm64、macOS x86_64 で通った（E3 の状態。macOS で試験するのは時間の上限だけである）。
   E3.5 と E4 のあとの状態について、どこで動かしたかは `docs/formal-review.md` 4 章（公式にサポートする OS は、Windows x86_64、Linux x86_64、macOS arm64 の 3 つである——10 回目の指示）。
 
-答え（JSON。形式名 `flowtract-translate-output/1`）の主な項目:
+答え（JSON。形式名 `flowtract-translate-output/2`）の主な項目:
 
 | 項目 | 内容 |
 |---|---|
 | `message` | 「TRANSLATION SUCCEEDED; NO VERIFICATION WAS PERFORMED OR ESTABLISHED」で始まる文 |
 | `verification` | 常に `"none"` |
 | `order` | 対象の依存閉包のノードを、依存の順に |
-| `nodes` | ノードごとに、形式モデルのクエリ（`query`: 読むテーブル、選択リスト、フィルタ。列は位置で指す）、導出した出力の列（`columns`: 名前と型）、読むテーブル（`reads`） |
+| `nodes` | ノードごとに、形式モデルのクエリ（`query`: 読むテーブル、選択リスト、フィルタ。列は位置で指す。定数は `type` と `value` を持ち、**INT64 の定数の `value` は、JSON の数ではなく 10 進の数字の文字列**である——JSON の数を浮動小数点として読む実装が 2^53 を超える桁を失わないように。形式名が `/2` になったのは、この変更による）、導出した出力の列（`columns`: 名前と型）、読むテーブル（`reads`） |
 | `sources` | 外部入力テーブルごとに、宣言された列（`columns`）、値のモデルに残した列とその位置（`model`）、**値のモデルから落とした列と理由**（`dropped`） |
 | `outsidePremises` | 外部で確認する前提。`kind: "statement"` は文（成果物が公式の CLI の出力そのままであること、依存閉包の外からの干渉が無いこと、ほか）。`kind: "inputSchema"` は、**実環境で確認すべき具体的なスキーマ**（どのテーブルのどの列が何であることを期待しているか） |
 | `trustBoundary` | この変換が依っていて、確立していないこと（7 つの文）と、定理になっていること |

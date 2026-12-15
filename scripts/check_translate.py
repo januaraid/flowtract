@@ -21,7 +21,8 @@ does not repeat them. It checks what no proof covers:
 * that the same table translated from the Dataform artifact and from the dbt compile results gives the same
   query, the same layout of the source and the same derived columns (two frameworks, one model);
 * that the fields of the answer arrive in the printed output (`verification` is `none`, the message starts
-  with the statement that nothing was verified), that the Lean form of the answer is accepted by Lean in the
+  with the statement that nothing was verified; an INT64 constant of a query is a text of decimal digits and
+  not a JSON number), that the Lean form of the answer is accepted by Lean in the
   fixture project, that the file written with `--out` has the bytes of the standard output, that an existing
   file is not replaced without `--overwrite yes` and that nothing is written into a place the run reads;
 * that the exit code is the one the list of cases states (testdata/shop/artifacts/TRANSLATE-CASES.md: the
@@ -256,6 +257,23 @@ def check_valid_orders_of(r, tmp, answers, fw):
         say("   ", err.decode("utf-8", "replace")[:400])
         return None
     check(doc.get("verification") == "none", f"{fw}: the answer states verification: none")
+    # an INT64 constant of a query is a text of decimal digits, never a JSON number (a reader of floating point
+    # loses digits beyond 2^53); the type is beside it
+    literals = []
+    def walk(x):
+        if isinstance(x, dict):
+            if x.get("kind") == "literal":
+                literals.append(x)
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(doc.get("nodes"))
+    int64 = [x for x in literals if x.get("type") == "INT64" and x.get("value") is not None]
+    check(doc.get("schema") == "flowtract-translate-output/2" and len(int64) > 0
+          and all(isinstance(x["value"], str) and x["value"].lstrip("-").isdigit() for x in int64),
+          f"{fw}: the answer is the format flowtract-translate-output/2, and every INT64 constant of a query is a text of decimal digits ({[x.get('value') for x in int64][:3]!r})")
     first = str(doc.get("message", "")).split(".")[0].upper()
     check("NO VERIFICATION" in first, f"{fw}: the message begins with the statement that nothing was verified")
     check(doc.get("target") == VALID_ORDERS and isinstance(doc.get("outsidePremises"), list) and len(doc["outsidePremises"]) > 0

@@ -77,6 +77,7 @@ def goalLemmas : List Name :=
     ``runGoal_single, ``runGoal_mono, ``successGoal_iff_runGoal,
     ``Registry.apply_fn, ``Registry.apply_eager, ``Registry.apply_form, ``eagerLift_okAll,
     ``postRefutes_of_runs, ``runRefutes_of_runs, ``Counterexample.runs_of_parts, ``runRefutes_of_select_error,
+    ``runRefutes_of_cause, ``runRefutes_cause, ``Counterexample.fails_sound, ``Counterexample.caused_fails,
     ``Counterexample.db_single, ``Counterexample.db_eq_of_mem, ``Model.run_sound,
     ``srcSem_of_output, ``srcSem_of_failsOn, ``postRefutes_not_goal, ``runRefutes_not_goal ]
 
