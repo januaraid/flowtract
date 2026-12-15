@@ -55,14 +55,10 @@ ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY = "https://github.com/januaraid/flowtract"
 LEAN_PACKAGE = "flowtract-formal"
 EXECUTABLES = ["flowtract", "flowtract-model", "flowtract-read", "flowtract-translate", "flowtract-verify"]
-# A released executable contains no compiler: the analyzer module is compiled to machine code when the
-# command line is built, and only the build script uses the compiler (Cranelift). `cargo test` in the same
-# target directory rebuilds target/release/flowtract WITH the compiler in it (the analyzer package depends
-# on itself with the feature `compile` for its tests, and Cargo unifies the features), so an archive must be
-# packaged from a plain `cargo build --release` and never after a `cargo test` there. These names occur in
-# an executable that contains the compiler. (A small check of this script; scripts/release_check.py has the
-# same list for the archive.)
-COMPILER_MARKS = [b"cranelift-codegen", b"regalloc2"]
+# A released executable contains no WebAssembly compiler: the one list of the names that show one is
+# scripts/check_no_compiler.py (MARKERS), which says why and what the search does not show.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_no_compiler import MARKERS as COMPILER_MARKS  # noqa: E402
 LICENCE_FILE = re.compile(r"^(licen[sc]e|copying|copyright|notice|unlicense|authors)", re.I)
 
 
@@ -146,7 +142,10 @@ def rust_licences(stage, triple):
     """licenses/rust-crates: the list, and the licence files each linked package ships."""
     out = stage / "licenses" / "rust-crates"
     out.mkdir(parents=True)
-    metadata = json.loads(run(["cargo", "metadata", "--format-version", "1", "--locked", "--offline"], cwd=ROOT))
+    # --filter-platform: only the packages of this target are resolved to a source directory. Without it
+    # cargo wants the source of every package of Cargo.lock, also of those that only another system uses
+    # and that were never fetched here, and --offline then fails.
+    metadata = json.loads(run(["cargo", "metadata", "--format-version", "1", "--locked", "--offline", "--filter-platform", triple], cwd=ROOT))
     where = {(p["name"], p["version"]): Path(p["manifest_path"]).parent for p in metadata["packages"]}
     packages = linked_rust_packages(triple)
     rows, without = [], []
@@ -301,6 +300,15 @@ def version_file(stage, tag, version, commit, name, triple, prefix, analyzer_ide
     for file in EXECUTABLES:
         lines.append((f"sha256 bin/{file}{suffix}", sha256(stage / "bin" / (file + suffix))))
     text = "".join(f"{k}: {v}\n" for k, v in lines)
+    # the record of the build of the analyzer's machine code, as the executable itself states it
+    record = json.loads(run([str(stage / "bin" / ("flowtract" + suffix)), "build-record"], env=env))
+    code = record.get("analyzer", {}).get("machineCode", {})
+    if record.get("target") != triple or code.get("target") != triple:
+        fail(f"bin/flowtract build-record names the target {record.get('target')} / {code.get('target')}, and this archive is for {triple}")
+    if code.get("made") != "precompiled-embedded" or record.get("analyzer", {}).get("moduleSha256") != module.group(1):
+        fail("bin/flowtract build-record does not state embedded machine code compiled from the committed analyzer module")
+    text += f"analyzer-machine-code-sha256: {code.get('sha256')}\n"
+    text += "build-record: " + json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n"
     # everything the executable says about itself, as it printed it (indented: these are not keys of this file);
     # what later builds add to that output (the machine code of the analyzer, its target) arrives here unchanged
     text += "flowtract --version printed:\n" + "".join(f"    {line}\n" for line in said.splitlines())
@@ -379,9 +387,9 @@ def main():
         data = source.read_bytes()
         for mark in COMPILER_MARKS:
             if mark in data:
-                fail(f"{source.relative_to(ROOT)} contains a compiler (the text {mark.decode()} occurs in it): it was rebuilt by "
-                     "`cargo test` or with the feature `compile`. Build it again with a plain `cargo build --release` "
-                     "and package before any `cargo test` in that target directory.")
+                fail(f"{source.relative_to(ROOT)} contains a compiler (the text {mark.decode()} occurs in it): it was built "
+                     "with the feature `compile` of the analyzer package unified in (scripts/check_no_compiler.py). "
+                     "Build it again with a plain `cargo build --release`.")
         copy(source, stage / "bin" / (file + suffix))
         os.chmod(stage / "bin" / (file + suffix), 0o755)
 
