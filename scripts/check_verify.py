@@ -787,6 +787,10 @@ if hasattr(os, "setsid"):
         os.setsid()
     except OSError:
         pass
+# The proof file waits for this file before its build goes on (hook_line), so that the group cannot be ended
+# before this program has left it.
+with open(marker + ".ready", "w") as f:
+    f.write("ready")
 started = time.time()
 while not (os.path.exists(place(wait_for)) and os.path.getmtime(place(wait_for)) >= started - 0.5) and time.time() - started < 60:
     time.sleep(0.02)
@@ -819,11 +823,17 @@ def hook_line(made, name, wait_for, delay, pairs):
     script = made.tmp / "hook.py"
     script.write_text(HOOK, encoding="utf-8")
     marker = made.tmp / f"{name}.hook-ran"
-    if marker.exists():
-        marker.unlink()
+    ready = Path(str(marker) + ".ready")
+    for f in (marker, ready):
+        if f.exists():
+            f.unlink()
     args = [str(script), str(marker), str(wait_for), str(delay), *[str(x) for pair in pairs for x in pair]]
+    # The build of the file waits (at most 20 s) until the started program says that it runs and has left the
+    # process group: without the wait the build can end, and the command line can end the group, before the
+    # program has got that far (seen once on a macOS runner: the program had not run).
     return ("#eval (do let _ ← IO.Process.spawn {cmd := " + json.dumps(sys.executable) + ", args := #[" + ", ".join(json.dumps(a) for a in args)
-            + "], stdin := .null, stdout := .null, stderr := .null}; pure () : IO Unit)\n\n"), marker
+            + "], stdin := .null, stdout := .null, stderr := .null}; let mut n := 0; while n < 400 && !(← System.FilePath.pathExists "
+            + json.dumps(str(ready)) + ") do IO.sleep 50; n := n + 1 : IO Unit)\n\n"), marker
 
 
 def hooked(r, name, project, marker, honest):
