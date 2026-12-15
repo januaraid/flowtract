@@ -795,20 +795,39 @@ formal model. What it rests on and does not establish:
   (`Verify.counterexampleScope`). Proved (`Verify.counterexample_realizable`): for the
   input of a confirmed counterexample a complete input database of the formal model
   exists — every declared table with every declared column — that conforms to the
-  declared schemas, whose view through the value model is that input, that satisfies the
-  listed assumptions, and on which the resolved statements permit the presented outcome.
+  declared schemas, holds no NULL in a column declared REQUIRED that the value model keeps
+  (`Verify.FullRequired`), whose view through the value model is that input, that satisfies
+  the listed assumptions, and on which the resolved statements permit the presented outcome
+  (as one statement about the run: `Verify.confirmed_counterexample_realizable`).
   This is a statement about the formal model and not about a real environment: the cells
   of the columns outside the value model are values of an abstract type (no value of a
-  TIMESTAMP or STRING is constructed), the declared mode REQUIRED is not a premise of the
-  model (a NULL in a REQUIRED column is admissible; the report names such columns of a
-  counterexample, `Verify.requiredNulls`), and no other constraint of a real table is a
-  premise unless it is a stated assumption. The assumptions a candidate must satisfy are
+  TIMESTAMP or STRING is constructed; for a REQUIRED column outside the value model nothing
+  more is said than that its cells hold such an abstract content, for which the model has
+  no notion of NULL), and no constraint of a real table other than the declared columns,
+  their types and the mode REQUIRED of the columns of the value model is a premise unless
+  it is a stated assumption. **REQUIRED is treated differently for proofs and for
+  counterexamples, each on its safe side:** the declared mode is not a premise of the proof
+  goals (`Verify.inputsConform`; a goal is proved also for inputs with NULL in a REQUIRED
+  column), and a candidate whose input has NULL in a REQUIRED column is never confirmed
+  (`Verify.Counterexample.Required`, part of `Presents`; the report names the columns,
+  `Verify.requiredNulls`). The stated consequence: a proposition that fails only on inputs
+  with NULL in a REQUIRED column can today neither be proved nor be refuted by a confirmed
+  counterexample, unless the absence of NULL is stated as an assumption in Lean. Whether
+  REQUIRED becomes a premise of the goals is an open owner item. The assumptions a candidate must satisfy are
   exactly those its goal is stated under: the common assumptions and the individual
   assumptions of the proposition, for normal execution all stated assumptions. Where the
   data of a failing run state a cause (`Verify.Cause`), the cause is part of the
   proposition the kernel confirmed (`Verify.Counterexample.Caused`,
   `Verify.runRefutes_cause`): one cause that exists in the model, never shown to be the
-  only one. What a report prints beyond that about "where the failure arises"
+  only one. Where the cause states a function call, confirmed is that a call of that
+  function inside the expression of the stated part gives the stated error on the stated
+  argument values, and that this error is a permitted result of the whole expression
+  (`Verify.Counterexample.caused_call`). The latter rests on a stated property of the
+  function registry, proved for the core registry (`Sql.Registry.Propagates`,
+  `Sql.Registry.core_propagates`: every call hands an error of an argument on as one of
+  its permitted results); a registry with a form that may skip an argument without
+  permitting its error does not have it, and the proof fails for it. Not confirmed: that
+  the error is the only permitted result, and which of several equal calls is meant. What a report prints beyond that about "where the failure arises"
   (`Verify.failureDetail`, `Verify.computedNote`) is computed by the evaluator of
   `Sql.Run` for information, is marked as auxiliary and is not part of what the kernel
   confirmed. **A limit of

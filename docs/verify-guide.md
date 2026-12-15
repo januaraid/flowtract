@@ -268,10 +268,14 @@ theorem run_sat : Shop.Goals.normalExecution.sat := Flowtract.Verify.satGoal_nil
    `.success 行…` で対象テーブルの行、実行時エラーなら `.failure`）。実行時エラーには、その**原因**（`cause`。下）を書ける。`note` は作成者の説明で、Flowtract は確かめない。
    行は、値のモデルの列（BOOL と INT64 の列を宣言の順に。ほかの型の列は入らない）の値を、**過不足なく**並べたもので（値が足りない行も、多い行も、確認されない）、
    `Value.int 7`、`Value.int (-3)`、`Value.bool true`、NULL は `none` と書く。
+   **宣言のモードが REQUIRED の列には、NULL を書けない**（そのような入力は、宣言されたスキーマを持つテーブルの内容ではありえないので、候補は確認されない。報告が列を挙げる）。
+   逆の側に注意する: REQUIRED は、**証明目標の前提には入っていない**（目標は、REQUIRED の列に NULL を持つ入力についても証明する）。どちらも、それぞれの安全側である。
+   このため、REQUIRED の列に NULL を持つ入力の上でだけ成り立たない命題は、今は、証明することも、確認された反例で反証することもできない。
+   その列に NULL が無いことを要件体系の前提として Lean に明示すれば、証明できる。REQUIRED を証明目標の前提にするかどうかは、決まっていない。
    **データは書かれたとおりに読まれる**（表・行・値を書き下したリテラル。計算やほかの定数の参照、`{ x with … }` は読めず、その候補は確認されない）。
 2. **定理**: そのデータが、今回のモデルの反例であること。
    - 事後条件（`post`）の命題に対して: `Flowtract.Verify.postRefutes <Goals>.model <文> [<その命題の目標が置く前提のすべて>] <データ>`。
-     入力が宣言スキーマに適合し、**その命題の目標が置く前提（共通の前提と、その命題の個別の前提）をすべて**満たし、モデルがその成功する実行を許し、その結果のテーブルが文を満たさない。
+     入力が宣言スキーマに適合し（どの行も値のモデルの列をちょうど、宣言の型の値で持ち、REQUIRED の列に NULL が無い）、**その命題の目標が置く前提（共通の前提と、その命題の個別の前提）をすべて**満たし、モデルがその成功する実行を許し、その結果のテーブルが文を満たさない。
      ほかの命題の個別の前提は、満たさなくてよい。
    - 正常実行（と `success` の種類の命題）に対して: `Flowtract.Verify.runRefutes <Goals>.model [<目標が置く前提のすべて>] <データ>`。
      入力については同じ（**正常実行では、要件体系に明示されたすべての前提**: 共通の前提と、すべての命題の個別の前提）。モデルがその実行を許し、その実行は成功でない。
@@ -283,6 +287,9 @@ theorem run_sat : Shop.Goals.normalExecution.sat := Flowtract.Verify.satGoal_nil
 `<箇所>` は、`.select k`（SELECT の式の `k` 番目。0 から数える）、`.filter`（WHERE の式がエラーになる）、`.filterNotBool`（WHERE の値が BOOL として読めない。エラーは `.typeMismatch`）。
 `<エラーの種類>` は `.overflow` など。`call` は、その式の中の関数の呼び出しで、その引数の値でそのエラーになるもの:
 `some (⟨"$add", false⟩, [Value.int 9223372036854775807, Value.int 1])`（関数の名前はモデルの書き方。`+` は `$add`。`SAFE.` の呼び出しはエラーにならないので書けない）。
+`call` を書いたときに確認されるのは、その箇所の式の中に、その関数の呼び出しがあって、その引数の値でそのエラーになること、および、そのエラーが**その箇所の式全体に許される結果である**ことである
+（定理 `Counterexample.caused_call`。中核のレジストリのどの関数も、引数のエラーを呼び出しの結果として許すことに依る: `Registry.core_propagates`）。
+そのエラーが式全体に許される唯一の結果であること（AND・OR は、オペランドのエラーのほかに値も許すことがある）と、同じ関数・同じ引数の値の呼び出しが式に複数あるときにそのどれであるかは、確認されない。
 **書いた原因は、証明する命題の一部になる**: `runRefutes … <データ>` の定理は、そのノードのクエリのその箇所が、その行の上でそのエラーを許すことも示す
 （`Counterexample.Caused`。定理 `runRefutes_cause`）。報告は、その原因を**カーネルが確認した事実**として示す。ただし、それは**形式モデルの上に在る原因の 1 つ**であり、
 唯一の原因とは述べない（ほかの行、ほかの箇所、ほかのノードも失敗させうる）。原因を書かなければ、確認されるのは「成功でない実行をモデルが許す」ことだけで、
@@ -377,19 +384,25 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 
 - **実行時エラーの原因は、確認された事実と、補助の情報に分かれる。** `content.outcome.cause` は、データが述べた原因で、反例が確認されたとき `confirmedByKernel` が `true` である:
   ノード（`node`）、そのノードが読むテーブル（`sourceTable`）、箇所（`part`: `kind` が `select`・`filter`・`filterNotBool`。`select` なら `column` と `columnName`）、
-  行（`row`）、エラーの種類（`error.code` と `error.text`）、関数の呼び出しと引数の値（`call`。述べていなければ `null`）。`text` は、それが原因の 1 つであって唯一の原因ではないことを述べる。
+  行（`row`。その列の名前と型が `rowColumns`・`rowColumnTypes` に並ぶので、行の中の NULL の型も分かる）、エラーの種類（`error.code` と `error.text`）、
+  関数の呼び出しと引数の値（`call`。述べていなければ `null`。`call.argumentTypes` は引数の型で、式の中のその関数の呼び出しから一意に決まらないときは `null`。
+  これは報告のための計算で、カーネルが確かめた内容ではない。`call.text` は、呼び出しについて確認されたことと、されていないことを述べる）。`text` は、それが原因の 1 つであって唯一の原因ではないことを述べる。
   データが原因を述べていなければ `cause` は `null` で、`causeText` が、箇所も種類も確認されていないと述べる。
-  `content.outcome.auxiliary` は、読む人のために評価器で計算した情報（`computedDetail`、`computedNote`）で、`confirmedByKernel` は `false` であり、カーネルが確かめた内容には入らず、どの判定にも使われない。
+  `content.outcome.auxiliary` は、読む人のために評価器で計算した情報（`computedDetail`、`computedNote`。`computedDetail` の各行にも `rowColumns`・`rowColumnTypes` が付く）で、`confirmedByKernel` は `false` であり、カーネルが確かめた内容には入らず、どの判定にも使われない。
   確認されなかった候補の `cause` は、`confirmedByKernel` が `false` である（作成者が述べただけ）。文章の報告でも、「cause CONFIRMED by the kernel」の行と「auxiliary（NOT confirmed by the kernel）」の行に分かれる。
 - **値は、型つきで書かれる。** NULL は `null`、BOOL は `{"type":"BOOL","value":true}`、INT64 は `{"type":"INT64","value":"9223372036854775807"}`。
   **INT64 の値は、JSON の数ではなく、10 進の数字の文字列である**（JSON の数を浮動小数点として読む実装が、2^53 を超える桁を失わないように）。
   テーブルごとに、列の名前（`columns`）と型（`columnTypes`）が並ぶので、NULL の型も分かる。作業パッケージと `translate` の答えの中のモデルの式でも、INT64 の定数の値は文字列である。
-  この変更で、形式の名前は `flowtract-verify-output/2`・`flowtract-work-package/2`（`translate` は `flowtract-translate-output/2`）になった。
+  この変更で、形式の名前は `flowtract-verify-output/2`・`flowtract-work-package/2`・`flowtract-check-output/2`（`translate` は `flowtract-translate-output/2`）になった
+  （`check --artifact proof` の答えの `evidence` は、`verify` の報告と同じ形で反例の候補の内容を持つので、同じ理由で版が上がった）。
+  `instruct --out` の終わりの文書（`flowtract-instruct-output/1`）は、値を含まず、形は変わっていない。
 - **入力が実現できること**（`realizability`）。確認された反例の入力について、宣言されたすべてのテーブルとすべての列（値のモデルに入らない型の列も）を持ち、宣言スキーマに適合し、
-  明示された前提を満たし、解決済みの文がその結果を許す、完全な入力データベースが**形式モデルの上に**在ることは、形式仕様の定理である（`Flowtract.Verify.counterexample_realizable`。
+  REQUIRED で値のモデルに残る列に NULL を持たず、明示された前提を満たし、解決済みの文がその結果を許す、完全な入力データベースが**形式モデルの上に**在ることは、形式仕様の定理である（`Flowtract.Verify.counterexample_realizable`。
   `inFormalModel` は `theorem`）。**実際の環境にそのようなデータが在りうるかどうかは、確認されていない**（`inRealEnvironment` は `notConfirmed`）: 値のモデルに入らない列の中身は、
-  モデルの上では抽象的で（その型の値を作っていない）、宣言のモード REQUIRED や、実際のテーブルのほかの制約は、Lean で前提として述べないかぎり、モデルの前提ではない。
-  反例の入力が REQUIRED の列に NULL を持つとき、報告はその列を挙げる（`nullInRequiredColumns`。文章では `note:` の行）。その列に NULL が無いテーブルだけを要件の対象にするなら、それを前提として述べる。
+  モデルの上では抽象的で（その型の値を作っていない。値のモデルに入らない REQUIRED の列については、マスの中身がその抽象的な値であることしか述べない）、
+  実際のテーブルのほかの制約は、Lean で前提として述べないかぎり、モデルの前提ではない。
+  **入力が REQUIRED の列に NULL を持つ候補は、確認されない。** そのときは、候補の `problems`（文章では `problem:` の行）がその列を挙げ、`nullInRequiredColumns` にも並ぶ
+  （確認された反例の `realizability.nullInRequiredColumns` は、常に空である）。確認された反例をまとめて述べた定理は `Flowtract.Verify.confirmed_counterexample_realizable` である。
   `reproducedOnBigQuery` は、常に `false` である（Flowtract は BigQuery に接続しない）。
 文章の報告は、確認された反例ごとに、反するもの（要件の識別子と題、条件、文）、期待される性質、理由、最終テーブル・上流の入力テーブル・依存閉包、カーネルが確かめた内容、
 成り立っている前提、入力の行、実行の結果、作成者の説明を並べる。**作成者が書いた文字列（説明、題、条件の文など）の改行は、文章の報告では `\n` と書かれる**
@@ -478,7 +491,7 @@ flowtract verify \
   ツールチェーンのディレクトリ（`<lean toolchain>`）、依存パッケージのディレクトリ（`<package>`）、ホームディレクトリ（`<home>`）は、置き換える。
   置き換えは文字列の一致で行う。**これらの外の場所のパスや、別の綴り（8.3 形式の短い名前、シンボリックリンクを解決した形など）で出力されたパスは、
   そのまま残りうる。** 検証の報告、作業パッケージ、生成されるモジュールには、この機械のパスは入らない（コマンドラインに書かれた引数は、書かれたとおりに現れることがある）。
-- **`--format json` の終わり方。** 標準出力は、必ず 1 つの JSON 文書で、`schema`（`flowtract-verify-output/2`、`flowtract-check-output/1`、
+- **`--format json` の終わり方。** 標準出力は、必ず 1 つの JSON 文書で、`schema`（`flowtract-verify-output/2`、`flowtract-check-output/2`、
   `flowtract-instruct-output/1`）、`message`、`exit`（プロセスの終了コードと同じ）、`reason`（`code` と `text`）を持つ。`verify` では `established`、
   `check`・`instruct` では `verification: "none"` も持つ。報告に至らなかった終わりの文書は、これらと `target`、`detail` を持ち、
   モジュールの出どころの決まりやビルドで終わったときは、どの決まりで終わったかを表す語 `cause` も持つ（下の表。`reason.code` より細かい。終了コードには関わらない）。

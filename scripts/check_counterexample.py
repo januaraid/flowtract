@@ -65,6 +65,12 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
   individual assumption of the proposition: both runs are established with the same proofs (normal execution
   is stated under all stated assumptions), the report says which kind the assumption is, and a failing run
   whose input violates the assumption is not confirmed as a counterexample of normal execution;
+* scene 10 — the declared mode REQUIRED: an input row with NULL in the column `amount_cents` is confirmed as
+  a counterexample while the column is NULLABLE (the fixture as it is) and is never confirmed when the column
+  is declared REQUIRED: the computed check does not go through (the project does not build, 3), and with
+  another theorem the candidate is reported as not confirmed, with the column named;
+* the answer of `check --artifact proof --format json` is the format `flowtract-check-output/2` and writes the
+  values of a candidate with their types, an INT64 value as a text of decimal digits;
 * every report that does not confirm a counterexample has an empty list `counterexamples`, no proposition
   with the result `counterexample` and another reason code; two runs give the same bytes; no output
   contains a path of this machine; no file of the fixture is changed.
@@ -306,7 +312,14 @@ class Scenes:
         check(c.get("confirmedByKernel") is True and c.get("node") == cv.VALID_ORDERS and c.get("sourceTable") == ORDERS and c.get("part") == part
               and c.get("row") == [tv(v) for v in row] and (c.get("error") or {}).get("code") == "overflow",
               f"{what}: the JSON report carries the stated cause as confirmed by the kernel: node, part, row and kind of error ({c!r})")
-        check((c.get("call") or {}) == {"function": call[0], "safe": False, "arguments": [tv(v) for v in call[1]]}, f"{what}: the confirmed cause names the function call and its argument values ({c.get('call')!r})")
+        stated = c.get("call") or {}
+        check({k: stated.get(k) for k in ("function", "safe", "arguments")} == {"function": call[0], "safe": False, "arguments": [tv(v) for v in call[1]]},
+              f"{what}: the confirmed cause names the function call and its argument values ({stated!r})")
+        # the types beside the values, so that a NULL among them has a type (a compatible addition)
+        check(stated.get("argumentTypes") == ["INT64"] * len(call[1]) and c.get("rowColumnTypes") == ["INT64", "INT64", "INT64", "BOOL"]
+              and c.get("rowColumns") == ["order_id", "customer_id", "amount_cents", "is_cancelled"]
+              and all(d.get("rowColumnTypes") == ["INT64", "INT64", "INT64", "BOOL"] for d in aux.get("computedDetail") or []),
+              f"{what}: the row of the cause, the arguments of the call and the rows of the auxiliary output carry their column and argument types ({stated.get('argumentTypes')!r}, {c.get('rowColumnTypes')!r})")
         check("ONE cause" in str(c.get("text")) and "not the only" in str(c.get("text")), f"{what}: it says that the cause is one cause, not the only one")
         check(aux.get("confirmedByKernel") is False and isinstance(aux.get("computedDetail"), list) and isinstance(aux.get("computedNote"), str) and "computedDetail" not in outcome,
               f"{what}: what the evaluator computed is apart, marked as not confirmed by the kernel ({aux!r})")
@@ -354,6 +367,16 @@ class Scenes:
             c, o, e = self.r.run("check", ["--artifact", "proof", *self.r.pipeline(fw, project)])
             check(c != 0 or "counterexample" in text(o) + text(e), f"{fw} committed: check --artifact proof does not pass silently (exit {c})")
             check(not says_established(o, e), f"{fw} committed: check --artifact proof says nothing of an established verification")
+            cj, oj, ej = self.r.run("check", ["--artifact", "proof", *self.r.pipeline(fw, project), "--format", "json"])
+            try:
+                answer = json.loads(oj)
+            except ValueError:
+                answer = {}
+            contents_of = [(e.get("counterexample") or {}).get("content") for e in answer.get("evidence", []) if e.get("counterexample")]
+            check(cj == c and answer.get("schema") == "flowtract-check-output/2" and large_numbers(text(oj)) == [],
+                  f"{fw} committed: the JSON answer of check --artifact proof is the format flowtract-check-output/2 and holds no JSON number at or beyond 2^53 (exit {cj}, schema {answer.get('schema')!r})")
+            check(len(contents_of) > 0 and all(x and x["inputs"][0].get("rows") == typed([[7, 3, 1, False]]) and x["inputs"][0].get("columnTypes") == ["INT64", "INT64", "INT64", "BOOL"] for x in contents_of),
+                  f"{fw} committed: the JSON answer of check --artifact proof writes the values of the candidate with their types ({len(contents_of)} candidates)")
             print(f"  {fw}: exit {code}; check --artifact proof: exit {c}")
         check(contents[0] == contents[1], "the confirmed counterexample is the same from the Dataform artifact and from the dbt compile results")
 
@@ -773,6 +796,60 @@ theorem run : runGoal MODEL [ASSUMED] := by
 """
 
 
+NULL_VIOLATED = """(by
+    intro h
+    obtain ⟨amount, ha, hlt⟩ := h _ (List.mem_singleton.2 rfl)
+    cases ha)"""
+
+
+def scene10(self):
+    print("scene 10: an input with NULL in a column declared REQUIRED is never confirmed")
+    compiled = self.artifact("no-filter")
+    null_data = data("requiredNull", [[i(7), i(3), "none", F]], [[i(7), i(3), "none"]], "An order whose amount is NULL is put into the output.")
+    computed = ("theorem requiredNull_refutes : postRefutes Shop.Goals.model Shop.amountsPositive [] requiredNull :=\n"
+                f"  postRefutes_of_runs (by decide) (by simp) rfl {NULL_VIOLATED}\n")
+    # the control: while the column is NULLABLE (the fixture as it is) the candidate is a confirmed counterexample
+    project = self.project("dataform", "scene10-nullable", "Shop")
+    self.instruct("scene 10 (NULLABLE)", project, "Shop", compiled)
+    write(module_path(project, "Shop.Proofs"), proofs_module("Shop", null_data + "\n" + computed, [item("Shop", "R-01.amounts-positive", "requiredNull")]))
+    code, out, report, jout = self.verify("scene 10 (NULLABLE)", project, compiled)
+    self.expect_confirmed("scene 10 (NULLABLE)", code, out, report, "R-01.amounts-positive", "businessRequirement", [[7, 3, None, False]], [[7, 3, None]], jout=jout)
+    # the column declared REQUIRED
+    project = self.project("dataform", "scene10-required", "Shop")
+    inputs = module_path(project, "Shop.Inputs")
+    declared = '{ name := "amount_cents", type := .int64 }'
+    source = inputs.read_text(encoding="utf-8")
+    if not check(source.count(declared) == 1, "scene 10: the fixture declares the column amount_cents once, without a mode"):
+        return
+    write(inputs, source.replace(declared, '{ name := "amount_cents", type := .int64, mode := .required }'))
+    self.instruct("scene 10 (REQUIRED)", project, "Shop", compiled)
+    # (a) with a theorem about other data and with a theorem by `sorry`: not confirmed, the column is named;
+    #     the computed check of data without NULL still goes through (zeroOrder)
+    body = (ZERO_ORDER + "\n" + zero_theorem("Shop.Goals.model") + "\n" + null_data
+            + "\ntheorem requiredNull_refutes : postRefutes Shop.Goals.model Shop.amountsPositive [] requiredNull := by\n  sorry\n")
+    write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [
+        item("Shop", "R-01.amounts-positive", "requiredNull", "zeroOrder_refutes"),
+        item("Shop", "R-01.amounts-positive", "requiredNull")]))
+    code, out, report, _ = self.verify("scene 10 (REQUIRED, other theorem and sorry)", project, compiled)
+    self.expect_none("scene 10 (REQUIRED, other theorem and sorry)", code, out, report, 1, "R-01.amounts-positive", 2)
+    entries = [e.get("counterexample") or {} for e in self.rows(report, "R-01.amounts-positive").get("evidence", [])]
+    named = {"table": ORDERS, "column": "amount_cents"}
+    check(len(entries) == 2 and all(e.get("nullInRequiredColumns") == [named] and any("REQUIRED" in p for p in e.get("problems", [])) for e in entries),
+          f"scene 10: the candidates that are not confirmed name the REQUIRED column that holds NULL ({[e.get('nullInRequiredColumns') for e in entries]})")
+    check("REQUIRED" in out and "amount_cents" in out, "scene 10: the text report names the REQUIRED column that holds NULL")
+    # (b) the computed check that confirmed the candidate while the column was NULLABLE does not go through
+    write(module_path(project, "Shop.Proofs"), proofs_module("Shop", null_data + "\n" + computed, [item("Shop", "R-01.amounts-positive", "requiredNull")]))
+    args = self.r.pipeline("dataform", project, ["--compiled", compiled])
+    code, out, err = self.r.run("verify", args)
+    check(code == 3 and "counterexample CONFIRMED" not in text(out) and not says_established(out, err),
+          f"scene 10: with the column REQUIRED the computed check of the input with NULL does not go through; the project does not build and nothing is confirmed (exit {code})")
+    self.refused += 1
+    print(f"  NULLABLE: confirmed; REQUIRED: 2 candidates not confirmed (exit 1), the computed check refused by Lean (exit {code})")
+
+
+Scenes.scene10 = scene10
+
+
 def main():
     if sys.version_info < (3, 10):
         print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
@@ -800,7 +877,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="flowtract-check-counterexample-") as tmp:
         s = Scenes(r, Made(Path(tmp) / "projects", shop, formal), samples)
         # every scene prints the time it took and the runs it made (a measurement, no check depends on it)
-        for scene in (s.committed, s.scene1, s.scene2, s.scene3, s.scene4, s.scene5, s.scene6, s.scene7, s.scene8, s.scene9):
+        for scene in (s.committed, s.scene1, s.scene2, s.scene3, s.scene4, s.scene5, s.scene6, s.scene7, s.scene8, s.scene9, s.scene10):
             scene_started, runs_before = time.perf_counter(), r.runs
             scene()
             print(f"  [section {scene.__name__}: {time.perf_counter() - scene_started:.0f} s, {r.runs - runs_before} runs of flowtract-dev]")
