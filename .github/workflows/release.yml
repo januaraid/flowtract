@@ -1,0 +1,368 @@
+# Development builds of Flowtract, published as PRE-RELEASES on GitHub Releases.
+#
+# An operation of this repository, not a function of the product: the command line gets no network, upload
+# or publishing function. A release made here is a development build and is never presented as a stable
+# version: the tag has the form v<version>-dev.<number>, the release is created as a pre-release, and the
+# archive, `flowtract --version`, VERSION and the release page all say so.
+#
+# Started
+#   * by pushing a tag v*-dev.* : builds, packages and tests on the three supported systems and then creates
+#     the pre-release with the three archives, their checksum files and SHA256SUMS. Only a tag whose commit is
+#     in the history of main is published.
+#   * by hand (workflow_dispatch) with a tag name: a TRIAL RUN on the chosen ref. The same jobs build, package
+#     and test; the archives are uploaded as artifacts of the run (kept 14 days); no tag is read or written
+#     and NO release is created (the job `publish` does not run).
+#
+# Jobs
+#   setup     decides tag, commit and whether this run publishes; refuses a tag that is not a development
+#             build of the version of Cargo.toml.
+#   module    the analyzer module, from analyzer-module.yml, accepted only with the committed SHA-256
+#             (analyzer/bundle.sha256). It is the same WebAssembly module for every system.
+#   build     per system (Linux x86_64 on the oldest hosted image, so that the command line asks for no newer C
+#             library than that image has; Windows x86_64; macOS arm64), on a fresh runner and WITHOUT any build
+#             cache of an earlier run (a release is built from the checkout, the pinned toolchains, Cargo.lock
+#             and the module above; the only thing taken from a cache is that module, whose bytes are compared
+#             with the committed hash again in this job): the Lean executables and the compiled formal
+#             package (lake), the command line (cargo build --release --locked, with the path remapping of
+#             scripts/check_no_local_paths.py, the tag and the commit, and on Windows the C runtime linked
+#             statically so that no Visual C++ redistributable is needed), the tests of the Rust code, then
+#               scripts/release_package.py   the archive flowtract-<version>-<target>.zip|.tar.gz and its
+#                                            .sha256 file (layout: distribution/README.txt);
+#               scripts/release_check.py     the checks before a publication, on the archive itself: required
+#                                            content and nothing else, licence files, VERSION, no path of the
+#                                            build machine, nothing that looks like a credential;
+#               scripts/release_smoke.py     the first run of a user from the PACKAGED archive, unpacked in a
+#                                            clean directory outside the checkout: `flowtract --version`, the
+#                                            sample of the archive with `lake update` and `lake build`, `read`,
+#                                            `translate` and `verify` for Dataform and dbt, exit code 0 and
+#                                            VERIFICATION ESTABLISHED.
+#             The archive is uploaded as an artifact of the run.
+#   publish   only for a pushed tag, after all three builds passed: downloads the three archives, runs
+#             scripts/release_check.py on all of them once more (it also fails if they disagree on commit,
+#             semantics digest, analyzer module or Lean toolchain), writes SHA256SUMS and the text of the
+#             release page, and creates the release with `gh release create --prerelease`. A failure in any
+#             job publishes nothing.
+#
+# The sample in a trial run: the sample of the archive requires the Flowtract Lean package from the public
+# repository at the TAG. In a run started by a pushed tag the tag exists, and the sample is used as a user
+# gets it. In a trial run the tag does not exist, so the smoke test rewrites the two lakefiles of its copy of
+# the sample to the commit of the run (scripts/release_smoke.py says so in its output); that the lakefile a
+# user gets works is then not tested.
+#
+# Permissions and secrets: the token of the run can only read the repository, except in the job `publish`,
+# which may write contents (it creates the release). No other secret is used. Actions are pinned by commit.
+# No setting of the repository is changed. Nothing is published besides the release: no package registry, no
+# container, no page.
+#
+# Network: checkout; the installer of elan from a fixed commit, and the Lean toolchain it downloads; the Rust
+# toolchain of rust-toolchain.toml and the crates of Cargo.lock (--locked); for the module, what
+# analyzer-module.yml says; in the smoke test, `lake update` fetches this repository from GitHub (the Lean
+# package the sample requires); the job `publish` talks to the API of GitHub. It never connects to BigQuery.
+#
+# Unintended network use of the PRODUCT, and how it is known (source properties; no run can show them):
+#   * the analyzer module declares no import, so it reaches no clock, file, environment or network
+#     (analyzer/README.md; the runtime refuses a module that declares an import);
+#   * the Rust dependency tree of the command line has no HTTP, TLS, DNS or socket package on any of the
+#     three targets (`cargo tree -p flowtract-cli --target <triple> -e normal,build`, looked at by name), and
+#     the Rust sources of this repository use no network type of the standard library;
+#   * the Lean programs use no socket or HTTP interface and start no program (looked at in the sources of
+#     formal/Generator, Reader, Translator, Verifier and of the specification); the Lean runtime linked into
+#     them contains libuv, which they do not call for the network;
+#   * the command line starts the four Lean programs and `lake`. `lake`, run in the user's Lean project,
+#     fetches packages that project requires and are not there, and elan fetches a toolchain a project
+#     names: that is the stated behaviour of those tools, and README.txt of the archive says it.
+#
+# Not exercised when this file was written: the workflow itself (it had not run on GitHub); the packaging,
+# the check and the smoke test had been run on one Windows machine only.
+name: Release (development build)
+
+on:
+  push:
+    tags:
+      - "v*-dev.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Trial run, no release is created. Tag the archives are named after: v<version>-dev.<n>"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # see analyzer-module.yml; it starts no Bazel here, and the setting does no harm
+  DO_NOT_TRACK: "1"
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.what.outputs.tag }}
+      commit: ${{ steps.what.outputs.commit }}
+      publish: ${{ steps.what.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Tag, commit, and whether this run publishes
+        id: what
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = push ] && [ "$REF_TYPE" = tag ]; then
+            tag="$REF_NAME"; publish=true
+          else
+            tag="$INPUT_TAG"; publish=false
+          fi
+          version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          if ! printf '%s' "$tag" | grep -Eq "^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$"; then
+            echo "::error::The tag '$tag' is not of the form v<major>.<minor>.<patch>-dev.<number>: only development builds are released."
+            exit 1
+          fi
+          case "$tag" in
+            "v$version-dev."*) ;;
+            *) echo "::error::The tag '$tag' is not a development build of the version of Cargo.toml ($version)."; exit 1 ;;
+          esac
+          if [ "$publish" = true ]; then
+            # a release is made from the history of main only
+            if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
+              echo "::error::The commit of the tag $tag is not in the history of main: nothing is built and nothing is published."
+              exit 1
+            fi
+            echo "This run builds the tag $tag (commit $COMMIT) and publishes it as a pre-release."
+          else
+            echo "::notice::Trial run for the name $tag on commit $COMMIT: archives are uploaded as artifacts of the run, no release is created."
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  module:
+    needs: setup
+    uses: ./.github/workflows/analyzer-module.yml
+    permissions:
+      contents: read
+    with:
+      require-committed-hashes: true
+
+  build:
+    needs: [setup, module]
+    name: build, package, test (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the oldest hosted Linux image, not ubuntu-latest: `flowtract` (Rust) is linked against the GNU C
+          # Library of the system it is built on, and runs on systems with that version or a later one
+          - os: ubuntu-22.04
+            system: Linux x86_64
+            target: linux-x86_64
+            archive: tar.gz
+          - os: windows-latest
+            system: Windows x86_64
+            target: windows-x86_64
+            archive: zip
+          - os: macos-latest
+            system: macOS arm64
+            target: macos-arm64
+            archive: tar.gz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
+      EXE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      TAG: ${{ needs.setup.outputs.tag }}
+      COMMIT: ${{ needs.setup.outputs.commit }}
+      PUBLISH: ${{ needs.setup.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: analyzer-module
+          path: analyzer-out
+
+      # Before anything is built with it. The bytes are those of the artifact, whatever the job `module` printed.
+      - name: The module is the committed one (SHA-256 against analyzer/bundle.sha256)
+        run: |
+          $PY - <<'PY'
+          import hashlib, sys
+          names = ("flowtract_analyzer.wasm", "flowtract_analyzer.desc")
+          here = {name: hashlib.sha256(open("analyzer-out/" + name, "rb").read()).hexdigest() for name in names}
+          committed = {}
+          for line in open("analyzer/bundle.sha256", encoding="utf-8").read().splitlines():
+              if line.strip():
+                  digest, name = line.split()
+                  committed[name.lstrip("*")] = digest
+          for name in names:
+              print(here[name], name, "(downloaded)")
+              print(committed.get(name), name, "(analyzer/bundle.sha256)")
+          if set(committed) != set(names) or any(here[name] != committed[name] for name in names):
+              print("::error::The analyzer module of this run is not the one analyzer/bundle.sha256 names; nothing is built with it.")
+              sys.exit(1)
+          print("The module and the descriptor set are byte-identical to the committed hashes.")
+          PY
+
+      # The installer script from a fixed commit of leanprover/elan, not from a moving branch.
+      - name: Install Lean (elan, toolchain of formal/lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
+            | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
+          if command -v cygpath > /dev/null; then cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"; else echo "$HOME/.elan/bin" >> "$GITHUB_PATH"; fi
+
+      - name: Which system, which tools
+        run: |
+          uname -a || true
+          lean --version; lake --version; rustc --version; cargo --version; git --version; $PY --version
+          $PY -c "import os; print('processors:', os.cpu_count())"
+
+      # No cache of an earlier run: every module of the specification is compiled here.
+      - name: Build the formal package and the Lean executables
+        working-directory: formal
+        run: |
+          lake build Flowtract flowtract-read flowtract-model flowtract-translate flowtract-verify
+          # what the toolchain links into a Lean executable on this system (for the third-party notices)
+          echo "== leanc --print-ldflags"; leanc --print-ldflags | sed "s#$(lean --print-prefix)#<lean toolchain>#g" || true
+
+      - name: Build and test the command line (Rust) with the module, the tag and the commit
+        run: |
+          export FLOWTRACT_ANALYZER_BUNDLE="$GITHUB_WORKSPACE/analyzer-out"
+          export FLOWTRACT_RELEASE_TAG="$TAG"
+          export FLOWTRACT_RELEASE_COMMIT="$COMMIT"
+          flags="$($PY scripts/check_no_local_paths.py --flags)"
+          if [ -n "$EXE" ]; then
+            # Windows: the C runtime is linked statically, so that the executable needs no redistributable
+            flags="$flags$(printf '\037')-Ctarget-feature=+crt-static"
+          fi
+          export CARGO_ENCODED_RUSTFLAGS="$flags"
+          cargo build --release --locked
+          cargo test --release --locked
+          $PY scripts/check_no_local_paths.py "target/release/flowtract$EXE" \
+            "formal/.lake/build/bin/flowtract-model$EXE" "formal/.lake/build/bin/flowtract-read$EXE" \
+            "formal/.lake/build/bin/flowtract-translate$EXE" "formal/.lake/build/bin/flowtract-verify$EXE"
+          "target/release/flowtract$EXE" --version
+
+      - name: The newest version of the GNU C Library the executables ask for (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          for f in target/release/flowtract formal/.lake/build/bin/flowtract-model formal/.lake/build/bin/flowtract-read \
+                   formal/.lake/build/bin/flowtract-translate formal/.lake/build/bin/flowtract-verify; do
+            echo "$f: $(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)"
+          done
+          ldd --version | head -n 1
+
+      # One answer of translate, made with the executables that are packaged: the identity text the analyzer
+      # module returns about itself goes into VERSION. The fixture project of the checkout is built for it
+      # (its Lean package is the formal/ of the checkout).
+      - name: The identity of the analyzer module (one translation of the fixture)
+        run: |
+          (cd testdata/shop/dataform/flowtract && lake build)
+          if [ -n "$EXE" ]; then export PATH="$(cygpath -u "$(cd formal && lean --print-prefix)")/bin:$PATH"; fi
+          "target/release/flowtract-dev$EXE" translate \
+            --translator "formal/.lake/build/bin/flowtract-translate$EXE" --generator "formal/.lake/build/bin/flowtract-model$EXE" \
+            --framework dataform --dialect googlesql --engine bigquery \
+            --project testdata/shop/dataform/flowtract --compiled testdata/shop/artifacts/real/dataform/compile.json \
+            --target flowtract-fixture.mart.valid_orders --format json > analyzer-identity.json
+
+      - name: Package
+        run: |
+          $PY scripts/release_package.py --tag "$TAG" --commit "$COMMIT" --out dist --analyzer-identity analyzer-identity.json
+          ls -l dist
+
+      - name: Checks before a publication (content, licences, VERSION, no local path, no credential)
+        run: |
+          $PY scripts/release_check.py "dist/flowtract-${TAG#v}-${{ matrix.target }}.${{ matrix.archive }}" --list
+
+      # In a clean directory outside the checkout, with the programs of the archive.
+      - name: Smoke test of the packaged archive (first run of a user, up to VERIFICATION ESTABLISHED)
+        env:
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          work="$RUNNER_TEMP/flowtract-smoke"
+          rm -rf "$work"
+          if [ "$PUBLISH" = true ]; then
+            $PY scripts/release_smoke.py "dist/flowtract-${TAG#v}-${{ matrix.target }}.${{ matrix.archive }}" --work "$work"
+          else
+            $PY scripts/release_smoke.py "dist/flowtract-${TAG#v}-${{ matrix.target }}.${{ matrix.archive }}" --work "$work" \
+              --override-git "$REPOSITORY_URL" --override-rev "$COMMIT"
+          fi
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            dist/flowtract-*.${{ matrix.archive }}
+            dist/flowtract-*.${{ matrix.archive }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+          # the archives are compressed already
+          compression-level: 0
+
+  publish:
+    needs: [setup, build]
+    if: needs.setup.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.setup.outputs.tag }}
+      COMMIT: ${{ needs.setup.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      # The three archives together: each passes the checks again (on this system), they agree on what they
+      # were built from, and SHA256SUMS and the text of the release page are written from them.
+      - name: Checks before the publication, SHA256SUMS and the text of the release page
+        run: |
+          set -euo pipefail
+          ls -l dist
+          v="${TAG#v}"
+          python3 scripts/release_check.py \
+            "dist/flowtract-$v-linux-x86_64.tar.gz" "dist/flowtract-$v-windows-x86_64.zip" "dist/flowtract-$v-macos-arm64.tar.gz" \
+            --write-sums dist/SHA256SUMS --write-notes notes.md
+          grep -q "Built from commit \`$COMMIT\` (tag \`$TAG\`)" notes.md
+          (cd dist && sha256sum -c SHA256SUMS)
+          cat notes.md
+
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v="${TAG#v}"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "Flowtract $v (development build)" --notes-file notes.md \
+            "dist/flowtract-$v-linux-x86_64.tar.gz" "dist/flowtract-$v-linux-x86_64.tar.gz.sha256" \
+            "dist/flowtract-$v-windows-x86_64.zip" "dist/flowtract-$v-windows-x86_64.zip.sha256" \
+            "dist/flowtract-$v-macos-arm64.tar.gz" "dist/flowtract-$v-macos-arm64.tar.gz.sha256" \
+            dist/SHA256SUMS
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease,isDraft,tagName,assets \
+            --jq '{tagName, isPrerelease, isDraft, assets: [.assets[].name]}'
