@@ -106,3 +106,13 @@ function render() {
 }
 window.addEventListener('hashchange', render);
 render();
+/* layout only: keep an opened provenance note inside the window (toggle does not bubble, so it is captured) */
+document.addEventListener('toggle', function (ev) {
+  var d = ev.target, b, r, w = document.documentElement.clientWidth;
+  if (!d || !d.classList || !d.classList.contains('prov')) return;
+  d.classList.remove('prov-flip'); d.classList.remove('prov-flow');
+  if (!d.open) return;
+  b = d.querySelector('.prov-body'); if (!b) return;
+  r = b.getBoundingClientRect();
+  if (r.right > w) { d.classList.add('prov-flip'); r = b.getBoundingClientRect(); if (r.left < 0 || r.right > w) { d.classList.remove('prov-flip'); d.classList.add('prov-flow'); } }
+}, true);

@@ -181,13 +181,20 @@ def adapt_examples(raw):
 # Nothing here writes or changes a word of a reading: records are selected, whole members are left out, and
 # nodes of the table form that are identical to nodes of the reading are stored once.
 
-READING_EXTRA = ["Flowtract.report_ignores_unformalized"]           # shown on the screen of strong and weak cases
+READING_EXTRA = ["Flowtract.report_ignores_unformalized",            # shown on the screen of strong and weak cases
+                 "Flowtract.Catalog.nameTable_get", "Flowtract.Catalog.tableOf_get"]   # the corrected map lookups
+# constructed test propositions of the read-back prototype (corpus `cases`): pairs that must read differently.
+# They are shown on #/readings only, labelled as test cases of the prototype, never as project data.
+READING_CASES = [["ReadbackCases.atList", "ReadbackCases.atMap"], ["ReadbackCases.subNat", "ReadbackCases.subInt"],
+                 ["ReadbackCases.existsImp", "ReadbackCases.existsAnd"],
+                 ["ReadbackCases.namedProof"]]          # one case alone: the node kind `premise-named`
 READING_PROJECT = ["Shop.amountsPositive", "Shop.onlyQualifyingOrders", "Shop.allQualifyingOrders",
                    "Shop.Goals.normalExecution", "Shop.Goals.«R-01.amounts-positive».post",
                    "Shop.Goals.«R-02.only-qualifying».post", "Shop.Goals.«R-03.all-qualifying».post",
                    "Shop.CounterexampleTest.noZeroAmountOrders"]
 READING_KEEP = ["id", "corpus", "kind", "context", "author", "lean", "checks", "frame", "formula", "parameters", "reading",
                 "table", "aliases", "text", "textUnfolded", "tableText", "linearText", "constantsWithoutAuthorMeaning",
+                "distributionConstantsWithoutPhrase",
                 "stats", "none"]
 
 
@@ -217,7 +224,7 @@ def _shrink(record):
 def select_readings(full, flowtract):
     """From the full output of the research run, the records the screens show (written to data/real)."""
     wanted = [s for r in flowtract["requirements"] if r.get("full") for p in r["parts"] for s in p["statements"]]
-    wanted = list(dict.fromkeys(wanted + READING_EXTRA + READING_PROJECT))
+    wanted = list(dict.fromkeys(wanted + READING_EXTRA + READING_PROJECT + [x for pair in READING_CASES for x in pair]))
     by_id = {r["id"]: r for r in full["records"]}
     classes = {}
     for r in full["records"]:
@@ -226,6 +233,7 @@ def select_readings(full, flowtract):
     return {"schema": full.get("schema"), "note": full.get("note"), "settings": full.get("settings"),
             "phrases": [p for p in full.get("phrases") or [] if p["id"] in ("nested", "unfold")],
             "corpus": {"records": len(full["records"]), "classes": classes},
+            "phraseCount": len(full.get("phrases") or []), "casePairs": READING_CASES,
             "missing": [i for i in wanted if i not in by_id],
             "records": [_shrink({k: by_id[i][k] for k in READING_KEEP if k in by_id[i]}) for i in wanted if i in by_id]}
 
@@ -244,7 +252,7 @@ def adapt_readings(raw):
         records[r["id"]] = r
     phrases = {p["id"]: p["phrase"] for p in raw.get("phrases") or []}
     return {"schema": raw.get("schema"), "note": raw.get("note"), "settings": raw.get("settings"), "phrases": phrases,
-            "corpus": raw.get("corpus"), "missing": raw.get("missing") or [], "records": records}
+            "corpus": raw.get("corpus"), "phraseCount": raw.get("phraseCount"), "casePairs": raw.get("casePairs") or [], "missing": raw.get("missing") or [], "records": records}
 
 
 # ---------------------------------------------------------------------------------------------------------

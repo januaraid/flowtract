@@ -305,3 +305,6 @@ ol.trust li { margin: .5em 0; }
   pre.lean, pre.rd-plain { max-width: 100%; }
   .st { white-space: normal; }
 }
+/* a provenance note that would leave the window opens towards the left, or in the flow of the text */
+.prov-flip > .prov-body { left: auto; right: 0; }
+.prov-flow { position: static; } .prov-flow > .prov-body { position: static; width: auto; max-width: 100%; margin: .2em 0; }

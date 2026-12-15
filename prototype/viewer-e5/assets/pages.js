@@ -630,16 +630,45 @@ var RB_CASES = [
   ['Flowtract.report_ignores_unformalized', '弱い例', '構造体の更新が展開され、1 行が非常に長い。'],
   ['Shop.Goals.normalExecution', '弱い例', '展開しない形は定義の名前を呼ぶ 1 行で、何も伝えない。すべて展開すると長い。']
 ];
+var RB_CORPUS = M({ flowtract: 'Flowtract 自身の形式仕様（条件に対応する命題）', 'flowtract-supporting': 'Flowtract 自身の形式仕様（補助の定理）', project: 'サンプルのパイプラインのプロジェクト', cases: '調査の試作が、自分の検査のために作った命題（プロジェクトのデータではない）' });
 function pageReadings() {
-  var C = D.readings.corpus || { classes: Object.create(null) }, by = Object.create(null), body, total = 0;
-  Object.keys(C.classes).forEach(function (k) { var c = k.split('|')[1]; by[c] = (by[c] || 0) + C.classes[k]; total += C.classes[k]; });
+  var C = D.readings.corpus || { classes: Object.create(null), records: 0 }, by = Object.create(null), corp = Object.create(null), body, total = 0, real = 0;
+  Object.keys(C.classes).forEach(function (k) {
+    var parts = k.split('|'), c = parts[1], n = C.classes[k];
+    (corp[parts[0]] = corp[parts[0]] || Object.create(null))[c] = n; total += n;
+    if (parts[0] !== 'cases') { by[c] = (by[c] || 0) + n; real += n; }
+  });
+  function showCase(id) {
+    var rec = D.readings.records[id];
+    if (!rec) return rbMissing(id);
+    return h('div', { class: 'rb-case' }, h('div', null, h('code', null, id)), h('pre', { class: 'lean', lang: 'en' }, rec.lean || ''), rec.reading ? rbPanel(rec, RULES) : rbMissing(id, rec.none ? '調査の出力に理由がある: ' + rec.none : null));
+  }
   body = h('div', null,
     h('p', { class: 'lead' }, '機械的に導出した読み下しが、どの命題で役に立ち、どの命題で役に立たないかを、選ばずに並べる。'),
-    h('p', { class: 'note' }, prov('readback'), ' 読み下しは調査用の試作（research/readback）の出力で、製品の機能ではない。この試作ページは、句を与えられた順にそのまま描画するだけで、語を足しも変えもしない。調査の出力は全部で ' + C.records + ' 件あり、このページに埋め込んでいるのは画面が表示する ' + Object.keys(D.readings.records).length + ' 件である。'),
-    sec('classes', '調査の出力の全体（' + C.records + ' 件）の区分', 1, function () {
+    h('p', { class: 'note' }, prov('readback'), ' 読み下しは調査用の試作（research/readback）の出力で、製品の機能ではない。この試作ページは、句を与えられた順にそのまま描画するだけで、語を足しも変えもしない。調査の出力は全部で ' + C.records + ' 件あり（うち ' + (total - real) + ' 件は調査の試作が自分の検査のために作った命題）、このページに埋め込んでいるのは画面が表示する ' + Object.keys(D.readings.records).length + ' 件である。' + (D.readings.phraseCount != null ? '言い回しの表は ' + D.readings.phraseCount + ' 項目。' : '')),
+    sec('classes', '調査の出力の区分（プロジェクトの命題 ' + real + ' 件）', 1, function () {
       var ul = h('ul');
       ['A', 'B1', 'B2', 'C', 'D'].forEach(function (c) { ul.appendChild(h('li', null, RB_CLASS[c] + ' — ' + (by[c] || 0) + ' 件')); });
-      return [ul, h('p', { class: 'dim' }, prov('calc'), ' 区分ごとの件数は、調査の出力が持つ「集まり × 区分」ごとの件数を、このページのスクリプトが区分ごとに足したものである（合計 ' + total + ' 件。調査の出力の件数 ' + C.records + ' 件' + (total === C.records ? 'と一致' : 'と一致しない') + '）。読み下しの良し悪しの評価ではない。')];
+      var t = h('table', { class: 'plain' }, h('thead', null, h('tr', null, h('th', null, '集まり'), ['A', 'B1', 'B2', 'C', 'D'].map(function (c) { return h('th', null, c); }), h('th', null, '計')))), tb = h('tbody');
+      Object.keys(corp).sort().forEach(function (k) {
+        var sum = 0; ['A', 'B1', 'B2', 'C', 'D'].forEach(function (c) { sum += corp[k][c] || 0; });
+        tb.appendChild(h('tr', null, h('td', null, has(RB_CORPUS, k) ? RB_CORPUS[k] : '不明な集まり: ' + k), ['A', 'B1', 'B2', 'C', 'D'].map(function (c) { return h('td', null, String(corp[k][c] || 0)); }), h('td', null, String(sum))));
+      });
+      t.appendChild(tb);
+      return [ul, h('div', { class: 'scroll-x' }, t), h('p', { class: 'dim' }, prov('calc'), ' 件数は、調査の出力が持つ「集まり × 区分」ごとの件数（上の表。調査の出力を build.py が数えたもの）を、このページのスクリプトが足したものである。上の一覧は、調査の試作が自分の検査のために作った命題を除いた合計（' + real + ' 件）。すべての合計は ' + total + ' 件で、調査の出力の件数 ' + C.records + ' 件' + (total === C.records ? 'と一致する' : 'と一致しない') + '。読み下しの良し悪しの評価ではない。')];
+    }, prov('readback')),
+    sec('fixed', '独立レビューが見つけ、修正された誤りの例（対応表の参照）', 1, function () {
+      return [h('p', { class: 'note-strong' }, '読み下しの調査の試作に対する独立レビューは、対応表（キーから値を引く表）の参照が、リストの位置の参照として読まれている誤りを見つけた。レビューが引用した、修正前の誤った読み下し: 「nameTable(x) の n 番目の値（先頭を 0 番目と数える…）」。n は位置ではなくキー（文字列）である。下は、修正後の調査の出力である。'),
+        h('p', { class: 'dim' }, prov('uiText'), ' 機械的に導出した読み下しにも誤りはありうる。読み戻しの照合は構造を確かめるもので、言い回しの表の文面は照合の対象ではない。この誤りは、照合を通っていた。修正は再レビューされたものではない（この試作の作業者は、その結果を知らない）。'),
+        showCase('Flowtract.Catalog.nameTable_get'), showCase('Flowtract.Catalog.tableOf_get')];
+    }),
+    sec('cases', '調査の試作自身の検査用の命題（違って読めなければならない組）', 2, function () {
+      var out = [h('p', { class: 'note-strong' }, 'ここに出すのは、調査の試作が自分の検査のために作った命題（ReadbackCases）で、プロジェクトの要件でも Flowtract の形式仕様でもない。1 か所だけが違う命題の組が、違う読み下しになることを確かめるためのものである。')];
+      (D.readings.casePairs || []).forEach(function (pair) {
+        out.push(h('h3', null, pair.length > 1 ? '組: ' + pair.join(' と ') : '単独の例: ' + pair[0]));
+        pair.forEach(function (id) { out.push(showCase(id)); });
+      });
+      return out;
     }, prov('readback')));
   RB_CASES.forEach(function (c, i) {
     var rec = D.readings.records[c[0]];
@@ -751,12 +780,13 @@ function pageHostile() {
     box.appendChild(h('ul', { class: 'as-list' }, assumptionItem({ name: '分類と区別の欄が不明な値の前提', class: bad, scope: bad, tables: ['t'], propositions: [] }, null)));
     box.appendChild(dataTable({ columns: ['値'], columnTypes: [bad], rows: [[{ t: bad, v: 'セルの種類が不明な値', ty: bad }], [{ t: 'int', v: '9007199254740993', ty: 'INT64' }]] }, null, null));
     var line = h('p', { class: 'rd' }); rbSegs(line, [{ t: 'sub', cls: bad, path: '', segs: [{ t: 'fixed', s: '読み下しの句の種類が不明な値' }] }], { noPath: true, labels: Object.create(null) }); box.appendChild(line);
+    var unk = h('div', { id: 'rb-unknown', class: 'rd' }); add(unk, rbBlock({ kind: 'kind-of-a-later-format', path: '', head: [{ t: 'fixed', s: '描画の規則の無い種類の節と句: ' }, { t: 'seg-of-a-later-format', s: '中身' }], items: [] }, { noPath: true, labels: Object.create(null), phrases: Object.create(null) })); box.appendChild(unk);
     box.appendChild(h('p', { id: 'zw', title: 'title\u200Bの中\u202Eも' }, 'ゼロ幅の文字: 金額は\u200B0\u200Cより\u200D大きい\uFEFF。（U+200B、U+200C、U+200D、U+FEFF が印として見えること）'));
     box.appendChild(kv([['真偽値 false が消えないこと', false], ['真偽値 true', true]]));
     var forbidden = ['purpose', 'gt-purpose', 'st-ok', 'mock', 'prov-real'], leaked = [];
     Array.prototype.forEach.call(box.querySelectorAll('*'), function (e) { forbidden.forEach(function (c) { if (e.classList.contains(c)) leaked.push(c); }); });
     var zw = box.querySelector('#zw'), ztext = zw.textContent, ztitle = zw.getAttribute('title');
-    var ok = leaked.length === 0 && !/[\u200B-\u200F\u202A-\u202E\uFEFF]/.test(ztext + ztitle) && ztext.indexOf('U+200B') >= 0 && box.textContent.indexOf('false') >= 0;
+    var ok = leaked.length === 0 && !/[\u200B-\u200F\u202A-\u202E\uFEFF]/.test(ztext + ztitle) && ztext.indexOf('U+200B') >= 0 && box.textContent.indexOf('false') >= 0 && (unk.textContent.match(/不明な種類/g) || []).length === 2 && unk.textContent.indexOf('中身') >= 0;
     return [mockBlock('mockHostile', box), h('p', { id: 'inject-check' }, 'ページのスクリプトによる確認: ', h('strong', null, ok ? 'データの値はクラス名になっていない。ゼロ幅の文字は本文と title 属性の両方で印になっている。false は表示されている' : '失敗: ' + leaked.join(' ')))];
   }));
   body.appendChild(sec('int64', 'INT64 の値が変わらずに表示されること（実際の報告による確認）', 1, function () {
