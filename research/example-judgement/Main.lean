@@ -90,7 +90,7 @@ def optBool : Option Bool → Json
   | none => Json.null
   | some x => Json.bool x
 
-def judgementJson (s : Sys) (ex : Example) : Json :=
+def judgementJson (si : Nat) (s : Sys) (ei : Nat) (ex : Example) : Json :=
   let db := ex.db
   let prem := premB s.kit.decl s.kit.asms db
   let allowed := allowedB s.kit.stmts db
@@ -104,9 +104,12 @@ def judgementJson (s : Sys) (ex : Example) : Json :=
     match ex.implementation with
     | some (.success t) => some t
     | _ => none
-  let claims := ex.claims.map fun nc =>
+  let claims := ex.claims.zipIdx.map fun (nc, ci) =>
     let (v, m) := judge s.kit db ex.offered nc.claim
-    let proved := carried.find? fun k => k.sys.id == s.id && k.ex.id == ex.id && k.claimId == nc.id
+    -- A proof is attached by position: `si`, `ei` and `ci` are the positions of `s`, `ex`
+    -- and `nc` in the lists the proof's proposition names (`Carried`). The comparison of
+    -- the claim terms is a second look at run time, by decidable equality.
+    let proved := (carriedAt si ei ci).filter fun k => decide (k.claim = nc.claim)
     -- A verdict with a proof is shown where the computation claims nothing. Where both
     -- exist they are equal (`Verdict.holds_unique`); a difference is printed, never hidden.
     let (final, ground, thm) : ExampleJudgement.Verdict × String × Json :=
@@ -168,6 +171,6 @@ def document : Json :=
       ("verdicts", Json.arr #["required", "forbidden", "optional", "unsatisfiable", "outOfPremises", "undetermined"]),
       ("systems", Json.arr (systems.map sysJson).toArray),
       ("examples", Json.arr (examples.map exampleJson).toArray),
-      ("judgements", Json.arr (systems.flatMap fun s => examples.map fun ex => judgementJson s ex).toArray) ]
+      ("judgements", Json.arr (systems.zipIdx.flatMap fun (s, si) => examples.zipIdx.map fun (ex, ei) => judgementJson si s ei ex).toArray) ]
 
 def main : IO Unit := IO.println document.pretty

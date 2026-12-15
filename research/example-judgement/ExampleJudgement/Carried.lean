@@ -9,7 +9,10 @@ Research prototype of E5-A.
   one candidate result and one verdict. An author (an external AI) proves it; the Lean
   kernel checks the proof. This works where nothing can be computed: here, for systems
   without a bag bound, where the computed verdict is `undetermined`.
-* `carried` — the proved verdicts of this study. An entry cannot exist without its proof.
+* `carried` — the proved verdicts of this study. An entry cannot exist without its proof,
+  and it is attached to its system, example and candidate result by their positions in the
+  lists the output is computed from: the type of the proof names the terms at these
+  positions.
 * At the end: computed verdicts stated as equations and proved by `decide`, that is, by
   evaluation inside the kernel. This shows that a computed verdict need not rest on
   compiled code.
@@ -73,23 +76,77 @@ theorem emptyInput_empty_optional :
     ⟨[], (allowedB_iff _ _ _).1 (by decide), rfl⟩,
     ⟨[[i 1, i 10, i 500]], (allowedB_iff _ _ _).1 (by decide), by decide⟩⟩
 
-/-- A verdict with its proof. -/
+/-- **A verdict with its proof, attached by position.** The entry names a system, an
+example and a candidate result by their positions in `systems`, in `examples` and in the
+claims of that example, and the type of `proof` is the generated proposition for exactly
+the terms at these positions. A proof of the proposition of another system, example or
+candidate result does not have this type, so it cannot be put here; no identifier text
+takes part in the attachment. -/
 structure Carried where
-  sys : Sys
-  ex : Example
-  claimId : String
-  claim : Claim
+  si : Nat
+  ei : Nat
+  ci : Nat
+  hs : si < systems.length := by decide
+  he : ei < examples.length := by decide
+  hc : ci < examples[ei].claims.length := by decide
   verdict : Verdict
   theoremName : String
-  proof : exampleGoal sys ex claim verdict
+  proof : exampleGoal systems[si] examples[ei] examples[ei].claims[ci].claim verdict
+
+/-- The candidate result the entry is about. -/
+def Carried.claim (k : Carried) : Claim :=
+  have := k.he
+  have := k.hc
+  examples[k.ei].claims[k.ci].claim
 
 def carried : List Carried :=
-  [ ⟨sysR01Only, exZero, "in-output", _, _, "ExampleJudgement.Shop.zeroAmount_forbidden",
-      zeroAmount_forbidden⟩,
-    ⟨sysLowerOnly, exPositive, "in-output", _, _, "ExampleJudgement.Shop.positiveAmount_required",
-      positiveAmount_required⟩,
-    ⟨sysLowerOnly, exEmpty, "empty", _, _, "ExampleJudgement.Shop.emptyInput_empty_optional",
-      emptyInput_empty_optional⟩ ]
+  [ { si := 3, ei := 1, ci := 0, verdict := .forbidden
+      theoremName := "ExampleJudgement.Shop.zeroAmount_forbidden"
+      proof := zeroAmount_forbidden },
+    { si := 4, ei := 0, ci := 0, verdict := .required
+      theoremName := "ExampleJudgement.Shop.positiveAmount_required"
+      proof := positiveAmount_required },
+    { si := 4, ei := 8, ci := 0, verdict := .optional
+      theoremName := "ExampleJudgement.Shop.emptyInput_empty_optional"
+      proof := emptyInput_empty_optional } ]
+
+/-- The proved verdict for the system, the example and the candidate result at these
+positions, if there is one. -/
+def carriedAt (si ei ci : Nat) : Option Carried :=
+  carried.find? fun k => k.si == si && k.ei == ei && k.ci == ci
+
+/-! ## A row with more values than the value model is outside the premises -/
+
+/-- An input whose only row of orders has a fifth value. -/
+def longRowDb : Database :=
+  Example.db { id := "long-row", title := "", inputs := orders [[i 1, i 10, i 500, b false, i 7]],
+               claims := [] }
+
+/-- The input is outside the premises of every system of this study without assumptions
+(`Premises` asks for exactly the width of the value model). -/
+theorem longRow_outOfPremises : ¬ Premises decl [] longRowDb :=
+  fun h => absurd ((premB_iff decl [] longRowDb).2 h) (by decide)
+
+/-- The same input satisfies the schema premise of the proof goals, which does not exclude
+further values: the two notions differ exactly on such rows (`premises_iff_admissible`). -/
+theorem longRow_admissible : Admissible Shop.Goals.model [] longRowDb := by
+  refine ⟨(inputsConform_iff _ _).2 ?_, fun a ha => by cases ha⟩
+  rw [← decl_eq_model_inputs]
+  have hd : decl = [Shop.inputs[0]] := by decide
+  rw [hd]
+  intro t ht
+  cases List.mem_singleton.1 ht
+  refine ⟨[[i 1, i 10, i 500, b false, i 7]], by decide, fun r hr => ?_⟩
+  cases List.mem_singleton.1 hr
+  have h4 : Row.HasSchema [i 1, i 10, i 500, b false] (Shop.inputs[0]).modelSchema :=
+    rowHasSchemaB_sound (by decide)
+  intro j ty hj
+  obtain ⟨v, hv, hty⟩ := h4 j ty hj
+  refine ⟨v, ?_, hty⟩
+  have hlt : j < [i 1, i 10, i 500, b false].length := (List.getElem?_eq_some_iff.1 hv).1
+  have : ([i 1, i 10, i 500, b false] ++ [i 7])[j]? = [i 1, i 10, i 500, b false][j]? :=
+    List.getElem?_append_left hlt
+  exact this ▸ hv
 
 /-! ## Computed verdicts, confirmed by evaluation in the kernel -/
 
