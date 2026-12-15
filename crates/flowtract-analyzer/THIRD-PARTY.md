@@ -120,8 +120,9 @@ checksum): 38 are linked into the program on at least one platform, 54 are used 
 Checked by the script: whether each expression can be satisfied with licences of this list alone — Apache-2.0, BSD-2-Clause, BSD-3-Clause, CC0-1.0, ISC, MIT, Unicode-3.0, Unicode-DFS-2016, Zlib (with the exception LLVM-exception allowed).
 Every package satisfies it.
 
-The licence texts and notices that a distributed binary has to carry are not collected here:
-the form of distribution is not decided.
+The licence texts are not collected here. A release archive carries them: scripts/release_package.py
+copies the licence files of every package linked for the system of the archive from the package
+sources into `licenses/rust-crates/` of the archive, with the list of those packages.
 
 ## Runtime features
 

@@ -11,7 +11,7 @@
   検証（証明目標の生成と証明の検査）は、別のコマンド `flowtract instruct`・`check`・`verify` が行う（`docs/verify-guide.md`。E3 で作り、E3.5 と E4 で、正常実行の証明、Flowtract のビルド領域、反例の検査を加えた。未承認）。それらは、実行のたびに、同じ変換を自分で行う。`translate` の出力を入力にはしない。
 - 対応している SQL は小さい（5 章）。増分更新のテーブルを含む対象、JOIN、集約は、理由つきで断られる。
 - Flowtract は、BigQuery に接続せず、SQL を実行せず、Dataform も dbt も実行しない。コンパイルと、スキーマの情報の取得は、利用者（または外部の AI）が行う。
-- 配布物は無い。いまは、このリポジトリをソースからビルドして使う（`README.md`）。実行ファイルの置き方は、1 章の 3。
+- 配布物は、開発版（プレリリース）の圧縮ファイルである（GitHub Releases。入手と最初の実行の手順は、`README.md` の「Installation and a first run」。英語）。安定版ではない。配布物では、実行ファイルとコンパイル済みの形式パッケージが、1 章の 3 の「製品の形」に置いてある。ソースからビルドして使うこともできる（`README.md`）。
 
 ## 1. 用意するもの
 
@@ -39,7 +39,7 @@
    - 製品の形。5 つの実行ファイル（`flowtract`、`flowtract-model`、`flowtract-read`、`flowtract-translate`、`flowtract-verify`）を 1 つのディレクトリに置く（`translate` が起動するのは、`flowtract-translate` と `flowtract-model` である）。
      `flowtract-model` は、**コンパイル済みの Flowtract の形式パッケージ**を、自分の隣のライブラリのディレクトリ（実行ファイルのディレクトリから見て `../lib/lean`）に探す
      （`formal/` を `lake build` した出力の `lib/lean` を、そこに置く。開発用の形では、`formal/.lake/build/bin` の隣が、その場所である）。見つからなければ、`translate` は終了コード 5 で終わる（6 章）。
-     この置き方を組み立てる手順は、まだ、利用者向けに整えていない（E3 の状態で、公開の情報だけによるインストールを Mac で試したときに、文書に無かった点の 1 つである）。
+     配布物の圧縮ファイルは、この置き方になっている（`bin/` と `lib/lean/`。組み立てるのは、このリポジトリの `scripts/release_package.py`）。ソースからビルドしたときは、自分でこの置き方にする。
 
 ## 2. 外部入力テーブルのスキーマを Lean で宣言する
 
@@ -85,7 +85,7 @@ schemas = "Shop.inputs"
 ```
 
 プロジェクトは、Flowtract の形式仕様の Lean パッケージに依存する必要がある（`import Flowtract.Schema` のため）。試験用のプロジェクトは、このリポジトリの
-`formal/` へのパスで依存している（`lakefile.toml` の `[[require]]`）。リポジトリの外のプロジェクトからの依存のしかたは、配布の形とともに、まだ決まっていない（決め方は、オーナーの 9 回目の指示で、実装者に委ねられた）。
+`formal/` へのパスで依存している（`lakefile.toml` の `[[require]]`）。リポジトリの外のプロジェクトは、Git で依存する: `lakefile.toml` の `[[require]]` に `name = "flowtract-formal"`、`git = "https://github.com/januaraid/flowtract"`、`rev = "<リリースのタグ>"`、`subDir = "formal"` と書く（`flowtract --version` が表示する。実装者の設計）。
 
 **実環境のテーブルが宣言のとおりであることは、Flowtract は確かめない。** 外部で確認する前提であり、`translate` の答えが、確認すべき具体的なスキーマを挙げる（4 章）。
 

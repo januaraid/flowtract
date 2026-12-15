@@ -1,0 +1,196 @@
+Flowtract @VERSION@ for @TARGET@
+====================================================================
+
+This is a DEVELOPMENT BUILD (a pre-release) of Flowtract, built from the commit
+@COMMIT@ of @GIT@ (tag @TAG@).
+It is not a stable version. Flowtract is under development: the verification covers a
+very small fragment of SQL, and nothing here is a statement that the product is correct.
+What is and is not supported is in the README of the repository at that tag.
+
+The executables are not code-signed (see "Unsigned executables" below).
+
+
+What is in this directory
+-------------------------
+
+  bin/                     flowtract and the four programs it starts and expects beside it:
+                           flowtract-model, flowtract-read, flowtract-translate, flowtract-verify
+  lib/lean/                the compiled formal specification of Flowtract (read by flowtract-model
+                           when `flowtract translate` runs); keep it beside bin/
+  examples/shop/           a fictional sample: the Lean projects with the requirements and proofs of
+                           one table, for Dataform and for dbt, and the compiled artifacts of both
+  VERSION                  where this build comes from, and its identification
+  LICENSE                  the licence of Flowtract (Apache License 2.0)
+  THIRD-PARTY-NOTICES.md   the third-party software in the executables
+  licenses/                the licence texts of that software
+
+Keep the directory together: `flowtract` finds the other programs in its own directory and
+`flowtract-model` finds lib/lean beside bin/. Nothing is installed anywhere else, no
+administrator rights are needed, and removing the directory removes Flowtract.
+
+
+What you need besides this directory
+------------------------------------
+
+  * Git (the Lean build tool fetches the Flowtract Lean package with it).
+  * Lean, through its toolchain manager elan: https://github.com/leanprover/elan
+    The toolchain this build works with is @TOOLCHAIN@ ; a Lean project selects it in
+    its file `lean-toolchain`, and elan downloads it the first time it is used (about 3 GB
+    on disk). `flowtract verify` refuses a project that selects another toolchain.
+  * To compile a pipeline of your own: Dataform or dbt. The sample comes with compiled artifacts.
+
+Not needed: Rust, a C or C++ compiler, Bazel, a WebAssembly toolchain, Docker, WSL, Python.
+Flowtract connects to nothing when it runs. The Lean build tool `lake`, which Flowtract starts
+in your Lean project, fetches the packages that project requires and are not there yet.
+
+
+Put it on the search path
+-------------------------
+
+Windows (PowerShell), for the current session:
+
+    $env:Path = "<where you unpacked>\@TOP@\bin;$env:Path"
+    flowtract --version
+
+Linux and macOS (bash, zsh), for the current session:
+
+    export PATH="<where you unpacked>/@TOP@/bin:$PATH"
+    flowtract --version
+
+To keep it, add the same directory to the search path of your user account (Windows: "Edit
+environment variables for your account"; Linux and macOS: the start-up file of your shell).
+
+Windows only, and required: two of the programs are linked against the shared libraries of the
+Lean toolchain, so the toolchain's own `bin` directory must be on the search path too (the
+directory of elan's launchers is not enough). In the directory of the Lean project you verify:
+
+    $env:Path = "$(lean --print-prefix)\bin;$env:Path"
+
+Without it `flowtract` ends with exit code 5 and a message that says this. On Linux the
+programs contain the Lean libraries and need no library path. On macOS none was needed in the
+trials made; if a program does not find a Lean library there, put the directory
+"$(lean --print-prefix)/lib/lean" on DYLD_LIBRARY_PATH for that command.
+
+
+First run: verify the sample
+----------------------------
+
+The sample is examples/shop: a fictional online shop. Each of the two Lean projects requires
+the Flowtract Lean package of this release in its lakefile.toml:
+
+    [[require]]
+    name = "flowtract-formal"
+    git = "@GIT@"
+    rev = "@TAG@"
+    subDir = "formal"
+
+Copy examples/shop to a place of your own first if the unpacked directory should stay as it came.
+
+Windows (PowerShell):
+
+    cd "<where you unpacked>\@TOP@\examples\shop"
+    cd dataform\flowtract
+    lake update        # fetches the Flowtract Lean package at @TAG@, writes lake-manifest.json
+    lake build         # compiles what the sample uses of it (under a minute; elan may first
+                       # download the Lean toolchain, which takes longer)
+    $env:Path = "$(lean --print-prefix)\bin;$env:Path"
+    cd ..\..
+    flowtract verify --framework dataform --dialect googlesql --engine bigquery `
+      --project dataform\flowtract --compiled artifacts\dataform\compile.json `
+      --target flowtract-fixture.mart.valid_orders
+    echo $LASTEXITCODE
+
+Linux and macOS:
+
+    cd "<where you unpacked>/@TOP@/examples/shop"
+    (cd dataform/flowtract && lake update && lake build)
+    flowtract verify --framework dataform --dialect googlesql --engine bigquery \
+      --project dataform/flowtract --compiled artifacts/dataform/compile.json \
+      --target flowtract-fixture.mart.valid_orders
+    echo $?
+
+Expected: exit code 0 and a report whose first line begins
+
+    VERIFICATION ESTABLISHED: every formal proposition of the requirement system of
+    flowtract-fixture.mart.valid_orders (3) is proved, and so is the normal execution ...
+
+Three business propositions and, in its own section, normal execution are reported as proved.
+What that means, and what it does not mean, is in the report itself and in the README of the
+repository. A run takes some tens of seconds: it compiles the Lean project again every time.
+
+The same table from the three dbt compile results (after `lake update` and `lake build` in
+dbt/flowtract):
+
+    flowtract verify --framework dbt --dialect googlesql --engine bigquery
+      --project dbt/flowtract --compiled artifacts/dbt/creation
+      --compiled-incremental artifacts/dbt/incremental
+      --compiled-full-refresh artifacts/dbt/full-refresh
+      --target flowtract-fixture.mart.valid_orders
+
+(one line; join the lines with ` on PowerShell and with \ elsewhere). The translation alone,
+which is not a verification:
+
+    flowtract translate --framework dataform --dialect googlesql --engine bigquery
+      --project dataform/flowtract --compiled artifacts/dataform/compile.json
+      --target flowtract-fixture.mart.valid_orders
+
+`flowtract verify` builds the Lean project into a directory `.flowtract` inside that project
+and leaves the project's own build directory `.lake/build` as it is. `lake update` wrote
+`lake-manifest.json`, which records the exact commit of the Flowtract Lean package: keep that
+file with a project of your own (commit it), so that everyone builds against the same package.
+
+
+A project of your own
+---------------------
+
+A Lean project that Flowtract verifies has a `lean-toolchain` file with the line
+
+    @TOOLCHAIN@
+
+and the `[[require]]` entry shown above in its `lakefile.toml`. The revision it names must be
+the release this `flowtract` comes from (`flowtract --version` prints the entry): `flowtract
+verify` compares the semantics digest of the package the project is built against with its
+own, and a difference never establishes a verification (exit code 4). When you install another
+release of Flowtract, change `rev` to its tag and run `lake update`.
+
+The user guides (how to declare input schemas, write requirements and proofs, read the report)
+are docs/verify-guide.md and docs/translate-guide.md of the repository; they are written in
+Japanese only. The README of the repository is the English account.
+
+
+Unsigned executables
+--------------------
+
+The executables are not code-signed, and on macOS they are not notarized.
+
+  * macOS: a file downloaded with a web browser gets a quarantine mark, and macOS then refuses
+    to start an unsigned program from it ("cannot be opened because the developer cannot be
+    verified" or similar). A download with `curl` in a terminal does not get the mark:
+
+        curl -sSfLO @GIT@/releases/download/@TAG@/@TOP@.tar.gz
+        tar -xzf @TOP@.tar.gz
+
+    If you downloaded with a browser, you can take the mark off this one directory, after you
+    have compared the checksum:  xattr -dr com.apple.quarantine "@TOP@"
+    Do not switch Gatekeeper off for the whole system.
+  * Windows: SmartScreen may warn about a program it does not know when a downloaded file is
+    started from Explorer; programs started from a terminal are normally not stopped. A zip
+    file downloaded with a browser carries a mark that `Expand-Archive` passes on to the files;
+    `Unblock-File` on the zip file before unpacking takes it off.
+
+Compare the checksum before you run anything: the release page has, next to each archive, a
+file `<archive>.sha256` and the list SHA256SUMS.
+
+    Windows:  (Get-FileHash <archive> -Algorithm SHA256).Hash.ToLower()
+    Linux:    sha256sum -c <archive>.sha256
+    macOS:    shasum -a 256 -c <archive>.sha256
+
+A checksum from the same page shows that the download is complete and is the file that was
+published; it does not show who built it.
+
+
+Problems and feedback
+---------------------
+
+Issues: @GIT@/issues  (the tracker is public: no real business data, SQL or internal names;
+see docs/feedback-guide.md of the repository). Flowtract has no telemetry and reports nothing.
