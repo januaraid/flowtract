@@ -142,6 +142,20 @@ SQL_CASES = [
      VALID_ORDERS, "mart.valid_orders outputs two columns whose names differ in letter case only.", UNSUPPORTED),
     ("order-and-limit.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} ORDER BY order_id LIMIT 3"},
      VALID_ORDERS, "mart.valid_orders has ORDER BY and LIMIT.", UNSUPPORTED),
+    # Pipe syntax (`|>`): the analyzer resolves it to the same kinds of nodes as the standard notation, and the
+    # same rules judge the resolved tree. `pipe-where-select.json` is the SQL of the fixture in pipe notation.
+    ("pipe-where-select.json", {"valid_orders": f"FROM {ORDERS} |> WHERE NOT is_cancelled AND 0 < amount_cents |> SELECT order_id, customer_id, amount_cents"},
+     VALID_ORDERS, "mart.valid_orders is the SQL of the fixture written in pipe syntax: FROM, then WHERE, then SELECT.", DELIVERED),
+    ("pipe-select-only.json", {"valid_orders": f"FROM {ORDERS} |> SELECT order_id, customer_id, amount_cents"},
+     VALID_ORDERS, "mart.valid_orders in pipe syntax without the filter: FROM, then SELECT.", DELIVERED),
+    ("pipe-select-then-where.json", {"valid_orders": f"FROM {ORDERS} |> SELECT order_id, customer_id, amount_cents |> WHERE 0 < amount_cents"},
+     VALID_ORDERS, "mart.valid_orders in pipe syntax with the filter after the SELECT (a filter over a projection).", UNSUPPORTED),
+    ("pipe-two-where.json", {"valid_orders": f"FROM {ORDERS} |> WHERE NOT is_cancelled |> WHERE 0 < amount_cents |> SELECT order_id, customer_id, amount_cents"},
+     VALID_ORDERS, "mart.valid_orders in pipe syntax with two WHERE operators (a filter over a filter).", UNSUPPORTED),
+    ("pipe-aggregate.json", {"valid_orders": f"FROM {ORDERS} |> AGGREGATE COUNT(*) AS n GROUP BY customer_id"},
+     VALID_ORDERS, "mart.valid_orders in pipe syntax with the AGGREGATE operator.", UNSUPPORTED),
+    ("pipe-limit.json", {"valid_orders": f"FROM {ORDERS} |> SELECT order_id |> LIMIT 3"},
+     VALID_ORDERS, "mart.valid_orders in pipe syntax with the LIMIT operator.", UNSUPPORTED),
     ("typed-literals.json", {"valid_orders": f"SELECT order_id + 9223372036854775807 AS x, -5 AS neg, TRUE AS t, CAST(NULL AS INT64) AS n FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders outputs literals, one of them a typed NULL.", UNSUPPORTED),
     # Constants the analyzer folds, and time-dependent expressions: none may reach a translated query.
@@ -349,6 +363,10 @@ def unused_columns():
 
 
 def main():
+    if sys.version_info < (3, 10):
+        print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
+        return 2
+    sys.stdout.reconfigure(errors="replace")
     args = sys.argv[1:]
     if args == ["--list"]:
         write_list()

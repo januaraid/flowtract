@@ -395,6 +395,13 @@ def check_case(r, made, case, target, expected, unused_case, unused):
         doc = answer(out) or {}
         dropped = [[c.get("name") for c in s_.get("dropped", [])] for s_ in doc.get("sources", [])]
         check(dropped == [unused], f"{label}: the answer lists the unused columns of the source as left out of the model ({dropped})")
+    if case == "dataform/pipe-where-select.json" and code == 0:
+        # the SQL of the fixture in pipe syntax: the same formal model as the standard notation gives
+        standard = answer(r.target("dataform", target)[1]) or {}
+        doc = answer(out) or {}
+        same = lambda d: ([(n.get("name"), n.get("query"), n.get("columns")) for n in d.get("nodes", [])], d.get("sources"))
+        check(len(doc.get("nodes", [])) > 0 and same(doc) == same(standard),
+              f"{label}: the translation is the one of the same SQL in the standard notation (the query and the derived columns of every node, the sources)")
     if case == "project/unknown-type-in-the-source/":
         text = err.decode("utf-8", "replace")
         check(all(part in text for part in ("flowtract-fixture.raw.orders", "note", "FUTURETYPE")), f"{label}: the message names the table, the column and the type")
@@ -519,6 +526,10 @@ def measure(r, count):
 
 
 def main():
+    if sys.version_info < (3, 10):
+        print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
+        return 2
+    sys.stdout.reconfigure(errors="replace")
     args = sys.argv[1:]
     answers = None
     measured_runs = 5

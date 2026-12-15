@@ -105,6 +105,12 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/unnamed-column.json` | mart.valid_orders outputs an expression without a name. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/duplicate-column.json` | mart.valid_orders outputs two columns whose names differ in letter case only. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/order-and-limit.json` | mart.valid_orders has ORDER BY and LIMIT. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/pipe-where-select.json` | mart.valid_orders is the SQL of the fixture written in pipe syntax: FROM, then WHERE, then SELECT. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/pipe-select-only.json` | mart.valid_orders in pipe syntax without the filter: FROM, then SELECT. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/pipe-select-then-where.json` | mart.valid_orders in pipe syntax with the filter after the SELECT (a filter over a projection). | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/pipe-two-where.json` | mart.valid_orders in pipe syntax with two WHERE operators (a filter over a filter). | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/pipe-aggregate.json` | mart.valid_orders in pipe syntax with the AGGREGATE operator. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `dataform/pipe-limit.json` | mart.valid_orders in pipe syntax with the LIMIT operator. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/typed-literals.json` | mart.valid_orders outputs literals, one of them a typed NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-safe-cast-host-zone.json` | The filter of mart.valid_orders asks whether a SAFE_CAST to TIMESTAMP of a text with a host-style time zone name is NULL (the analyzer folds the cast). | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-cast-chain-to-int64.json` | mart.valid_orders outputs an INT64 made by a chain of SAFE_CASTs through TIMESTAMP and STRING, with a host-style time zone name. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |

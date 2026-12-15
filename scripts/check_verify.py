@@ -95,6 +95,8 @@ and a Lean project to the printed report, delivers those decisions:
   module in which a line was changed or added, and any other existing file, only with `--overwrite yes`;
 * the fixture project itself (`Shop.systems`, `Shop.evidence`) ends with 0 or 1, and with 0 exactly when the
   report says established (whether its proofs exist is not this script's matter);
+* the SQL of the fixture written in pipe syntax (`FROM … |> WHERE … |> SELECT …`, a compile result with replaced
+  SQL) is verified with the fixture's requirement system and its committed proofs as they are (exit code 0);
 * the report written with `--out` has the bytes of the standard output; two runs give the same bytes; no
   output contains a path of this machine (other than an argument repeated as it was typed) — also not the
   message of a project that does not build, which repeats what `lake` printed with the directories of the
@@ -608,7 +610,24 @@ def verified(r, project, env=None):
         report = json.loads(out)
     except ValueError:
         report = {}
-    return code, [p.get("statementDigest") for p in report.get("propositions", [])], says_established(out, err), cause_of(out), out
+    return code, [p.get("statementDigest") for p in report.get("propositions", [])], says_established(out, err), cause_of(out), out, err
+
+
+def print_failure(after):
+    """For a run that ended with a failure of the tool (5) where another end was possible: everything the run said
+    about it — the whole message, the members `reason` and `cause` of the JSON end, the standard error —, so that
+    the record of the run shows which failure it was (the cause of the 5 seen on a Linux runner in E3 was not
+    captured). Nothing of it is asserted."""
+    try:
+        end = json.loads(after[4])
+    except ValueError:
+        end = None
+    if isinstance(end, dict):
+        print(f"    the failure (5), message in full: {end.get('message', '')!r}")
+        print(f"    reason: {json.dumps(end.get('reason'), ensure_ascii=False)}; cause: {end.get('cause')!r}; detail: {end.get('detail')!r}")
+    else:
+        print(f"    the failure (5), standard output in full: {text(after[4])!r}")
+    print(f"    standard error in full: {text(after[5])!r}")
 
 
 def modules_dir(project):
@@ -741,11 +760,8 @@ def hooked(r, name, project, marker, honest):
     check(all(f.read_bytes() == b for f, b in sources.items()), f"{name}: the source of the requirement was not changed")
     print(f"  {name}: exit {after[0]}{' (' + after[3] + ')' if after[3] else ''}; files replaced by the started program: {copied}")
     if after[0] == 5:
-        # which failure it was is not asserted; it is printed so that the record of the run shows it
-        try:
-            print(f"    the failure, as the run words it: {json.loads(after[4]).get('message', '')[:600]!r}")
-        except ValueError:
-            print(f"    the failure, as the run printed it: {text(after[4])[:600]!r}")
+        # which failure it was is not asserted; it is printed in full so that the record of the run shows it
+        print_failure(after)
 
 
 def check_build_time_code(r, made):
@@ -863,6 +879,8 @@ def check_race(r, made):
         check_end_document(after[4], after[0], f"swapping run {n + 1} (json)")
         ends.append(f"{after[0]}{' (' + after[3] + ')' if after[3] else ''}")
         print(f"  run {n + 1}: exit {after[0]}{' (' + after[3] + ')' if after[3] else ''}; copies made by the started program: {swapped}")
+        if after[0] == 5:
+            print_failure(after)
     check(all(f.read_bytes() == b for f, b in sources.items()), "the source of the requirement was not changed")
     if ran == 0:
         print("  SKIPPED: no run could start the swapping program; the case was not exercised on this system")
@@ -1261,6 +1279,24 @@ def check_fixture(r):
         print(f"  {fw}: exit {code}; propositions: {', '.join(str(x) for x in results)}; normal execution: {run}; conditions without a proposition: {len(report.get('unformalizedConditions', []))}")
 
 
+def check_pipe_syntax(r, made):
+    """The SQL of the fixture written in pipe syntax (`FROM … |> WHERE … |> SELECT …`; a Dataform compile result with
+    replaced SQL, never the output of Dataform) with the fixture project as it is: the requirement system of the shop
+    and its committed proofs, unchanged, are verified against it."""
+    print("the SQL of the fixture in pipe syntax, with the fixture's requirements and proofs as they are (Shop.systems)")
+    orders = "`flowtract-fixture.raw.orders`"
+    compiled = sql(f"FROM {orders} |> WHERE NOT is_cancelled AND 0 < amount_cents |> SELECT order_id, customer_id, amount_cents")(None, made)
+    code, out, err = r.run("verify", [*r.pipeline("dataform", r.shop / "dataform" / "flowtract", ["--compiled", compiled]), "--format", "json"])
+    try:
+        report = json.loads(out)
+    except ValueError:
+        report = {}
+    results = [p.get("result") for p in report.get("propositions", [])] + [(report.get("normalExecution") or {}).get("result")]
+    check(code == 0 and report.get("established") is True and len(results) > 1 and all(x == "proved" for x in results),
+          f"pipe syntax: the verification of the fixture's requirements is established with the unchanged proofs (exit {code}: {text(err)[:300]}; {results})")
+    print(f"  exit {code}; results: {', '.join(str(x) for x in results)}")
+
+
 def check_cases(r, made):
     print("cases that must not be established (Dataform artifact, the test system)")
     print(f"  {'case':<30} listed observed")
@@ -1371,6 +1407,9 @@ def measure(r, made):
 
 
 def main():
+    if sys.version_info < (3, 10):
+        print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
+        return 2
     sys.stdout.reconfigure(errors="replace")
     args = sys.argv[1:]
     answers = None
@@ -1399,6 +1438,7 @@ def main():
         check_established(r, made, answers, tmp)
         check_instruct(r, made, tmp)
         check_fixture(r)
+        check_pipe_syntax(r, made)
         check_cases(r, made)
         check_compiled_replaced(r, made)
         check_layouts(r, made)
