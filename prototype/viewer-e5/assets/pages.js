@@ -1,13 +1,13 @@
 /* Viewer prototype of E5-B — the pages. Each returns { title, crumbs, body }. */
 'use strict';
 var F = D.flowtract, RULES = symbolRules(F.symbols);
-var LEVEL = { 1: '業務', 2: '開発', 3: '形式' };
+var LEVEL = M({ 1: '業務', 2: '開発', 3: '形式' });
 
 /* A section of a page. `lvl` is the reader level from which it is open by default (1 business, 2 developer,
  * 3 formal specification); every section can be opened by hand at any level. Built when first opened. */
 function sec(id, title, lvl, build, tag) {
   var open = lvl <= state.level, built = false;
-  var d = h('details', { class: 'sec sec-l' + lvl, id: id });
+  var d = h('details', { class: lvl === 1 ? 'sec sec-l1' : lvl === 2 ? 'sec sec-l2' : 'sec sec-l3', id: safeId(id) });
   var s = h('summary', null, h('span', { class: 'sec-t' }, title), lvl > 1 ? h('span', { class: 'sec-lv' }, lvl === 2 ? '開発者向け' : '形式仕様の詳細') : null, tag || null);
   var body = h('div', { class: 'sec-b' });
   function fill() { if (!built) { built = true; add(body, build()); } }
@@ -71,45 +71,59 @@ function pageHome() {
 }
 
 /* ---------------------------------------------------- Flowtract's own specification ---- */
-function goalCounts(g, kids) {
-  var c = { req: 0, cond: 0, formal: 0 };
+/* The aggregate of a node of the purpose tree: the DISTINCT requirements linked in its subtree (a requirement
+ * linked under two nodes is counted once), and the conditions of those requirements. Counted here, by the
+ * page: the catalog data hold the links and the numbers per requirement, not these sums. */
+function goalCounts(g, kids, reqs) {
+  var seen = Object.create(null), c = { req: 0, cond: 0, formal: 0 }, path = Object.create(null);
   function walk(x) {
+    if (path[x.id]) return;   /* a cycle in the data is not followed */
+    path[x.id] = 1;
     (x.requirements || []).forEach(function (r) {
-      var q = F.requirements.filter(function (y) { return y.id === r[1]; })[0];
-      if (q) { c.req++; c.cond += q.conditions; c.formal += q.formalized; }
+      var id = String(r[1]), q = reqs.filter(function (y) { return y.id === id; })[0];
+      if (q && !seen[id]) { seen[id] = 1; c.req++; c.cond += q.conditions; c.formal += q.formalized; }
     });
     (kids[x.id] || []).forEach(walk);
+    path[x.id] = 0;
   }
   walk(g);
   return c;
 }
-function pageSpec() {
-  var kids = {}, roots = [];
-  F.goals.forEach(function (g) { if (g.parent) (kids[g.parent] = kids[g.parent] || []).push(g); else roots.push(g); });
-  var KIND = { purpose: '目的', goal: '目標', means: '手段' };
-  function node(g) {
-    var c = goalCounts(g, kids);
-    var li = h('li', { class: 'gt gt-' + g.kind },
-      h('div', { class: 'gt-h' }, h('span', { class: 'gt-k' }, KIND[g.kind] || g.kind), h('span', { class: 'gt-id' }, g.id), h('span', { class: 'gt-t' }, g.title)),
-      h('div', { class: 'gt-agg' }, '配下の要件 ' + c.req + ' 件、条件 ' + c.cond + ' 件（形式命題あり ' + c.formal + '、形式命題なし ' + (c.cond - c.formal) + '）。実装についての検証結果: 未提供'));
+var GT_KIND = M({ purpose: ['目的', 'gt gt-purpose'], goal: ['目標', 'gt gt-goal'], means: ['手段', 'gt gt-means'] });
+function goalTree(goals, reqs, base) {
+  var kids = Object.create(null), roots = [], ids = Object.create(null);
+  goals.forEach(function (g) { ids[g.id] = 1; });
+  goals.forEach(function (g) { if (g.parent && ids[g.parent]) (kids[g.parent] = kids[g.parent] || []).push(g); else roots.push(g); });
+  function node(g, depth) {
+    var c = goalCounts(g, kids, reqs), known = has(GT_KIND, g.kind);
+    var li = h('li', { class: known ? GT_KIND[g.kind][1] : 'gt' },
+      h('div', { class: 'gt-h' }, h('span', { class: 'gt-k' }, known ? GT_KIND[g.kind][0] : ['不明な種類: ', h('code', null, String(g.kind))]), h('span', { class: 'gt-id' }, g.id), h('span', { class: 'gt-t' }, g.title)),
+      h('div', { class: 'gt-agg' }, '配下の要件 ' + c.req + ' 件（重複を除く）、その条件 ' + c.cond + ' 件（形式命題あり ' + c.formal + '、形式命題なし ' + (c.cond - c.formal) + '）。', prov('calc'), ' 実装についての検証結果: 未提供'));
     var ul = h('ul', { class: 'gt-list' });
-    (kids[g.id] || []).forEach(function (k) { ul.appendChild(node(k)); });
+    if (depth < 40) (kids[g.id] || []).forEach(function (k) { ul.appendChild(node(k, depth + 1)); });
     (g.requirements || []).forEach(function (r) {
-      var q = F.requirements.filter(function (y) { return y.id === r[1]; })[0];
+      var q = reqs.filter(function (y) { return y.id === r[1]; })[0];
       if (!q) return;
       ul.appendChild(h('li', { class: 'gt gt-req' }, h('div', { class: 'gt-h' }, h('span', { class: 'gt-k' }, '要件'),
-        q.full ? link(route('p', 'flowtract', 'req', q.id), q.id) : h('span', { class: 'gt-id' }, q.id), h('span', { class: 'gt-t' }, q.title)),
+        q.full && base ? link(route('p', base, 'req', q.id), q.id) : h('span', { class: 'gt-id' }, q.id), h('span', { class: 'gt-t' }, q.title)),
         h('div', { class: 'gt-agg' }, '条件 ' + q.conditions + ' 件（形式命題あり ' + q.formalized + '、なし ' + (q.conditions - q.formalized) + '）' + (q.full ? '' : '。この試作では詳細ページを作っていない'))));
     });
     if (ul.childNodes.length) li.appendChild(ul);
     return li;
   }
   var tree = h('ul', { class: 'gt-list gt-root' });
-  roots.forEach(function (g) { tree.appendChild(node(g)); });
+  roots.forEach(function (g) { tree.appendChild(node(g, 0)); });
+  return tree;
+}
+function pageSpec() {
+  var tree = goalTree(F.goals, F.requirements, 'flowtract');
+  var tc = 0, tf = 0; F.requirements.forEach(function (q) { tc += q.conditions; tf += q.formalized; });
   var body = h('div', null,
     h('p', { class: 'lead' }, F.project.about),
     sec('tree', '目的と目標のツリー', 1, function () {
-      return [h('p', { class: 'note' }, '目的・目標・手段の行に出しているのは、配下の要件と条件の', h('strong', null, '数の集計'), 'である。目的や目標そのものが証明された、という意味ではない。数は達成の度合いでも評価でもない。'), tree];
+      return [h('p', { class: 'note' }, '目的・目標・手段の行に出しているのは、配下の要件と条件の', h('strong', null, '数の集計'), 'である。目的や目標そのものが証明された、という意味ではない。数は達成の度合いでも評価でもない。'),
+        h('p', { class: 'dim', id: 'tree-total' }, prov('calc'), ' 集計は、このページのスクリプトがカタログデータ（要件ごとの条件の数と、ツリーの結び付き）から数えたもので、カタログデータそのものではない。1 つの要件が 2 つの節に結び付いていても、配下の数では 1 回だけ数える（重複を除く）。カタログ全体: 要件 ' + F.requirements.length + ' 件、条件 ' + tc + ' 件（形式命題あり ' + tf + '、なし ' + (tc - tf) + '）。'),
+        tree];
     }, prov('catalog')),
     sec('about-results', '検証結果について', 1, function () {
       return h('p', null, 'このプロジェクトは形式仕様そのものであり、', h('strong', null, '実装についての検証結果は与えられていない（検証結果未提供）'), '。各命題が「形式仕様の中の定理として Lean に検査されていること」は、実装（製品）がその命題を満たすことの証明とは別である。');
@@ -118,7 +132,7 @@ function pageSpec() {
 }
 
 function usedNotation(math) {
-  var have = {};
+  var have = Object.create(null);
   (math.rules || []).forEach(function (r) { have[r] = 1; });
   (math.consts || []).forEach(function (c) { have[c] = 1; });
   if (math.hidden) have.hidden = 1;
@@ -131,6 +145,8 @@ function compare(authored, rec, name, opts) {
   var any = false;
   authored.forEach(function (a) { if (a[1]) { any = true; left.appendChild(h('div', { class: 'cmp-item' }, h('div', { class: 'part-k' }, a[0]), typeof a[1] === 'string' ? h('p', null, inline(h('span'), a[1])) : a[1])); } });
   if (!any) left.appendChild(h('p', { class: 'dim' }, '書かれていない。'));
+  var zero = rec && rec.reading && JSON.stringify(rec.reading).indexOf('0 番目と数える') >= 0;
+  if (zero) left.appendChild(h('p', { class: 'count-note' }, prov('uiText'), ' 数え方の注意: 機械的な読み下しは、位置を 0 から数える（Lean の表記のとおり。「2 番目（先頭を 0 番目と数える）」は、先頭から 3 つ目）。著者の文が「3 列目」のように 1 から数えていれば、数字は 1 つずれて見える。同じ位置を指しているかどうかは、読む人が確かめる。'));
   return h('div', { class: 'cmp' }, left, h('div', { class: 'cmp-machine' }, rec && rec.reading ? rbPanel(rec, RULES, opts) : rbMissing(name, rec && rec.none ? '調査の出力に理由がある: ' + rec.none : null)));
 }
 function authorVars(vars) {
@@ -140,7 +156,7 @@ function authorVars(vars) {
   return ul;
 }
 function statementBlock(name, cond) {
-  var d = F.decls[name], box = h('div', { class: 'stmt', id: 's-' + name });
+  var d = F.decls[name], box = h('div', { class: 'stmt', id: safeId('s-' + name) });
   if (!d) { box.appendChild(h('p', null, h('code', null, name), ' — この試作のデータに無い。')); return box; }
   var m = d.math, rec = D.readings.records[name], au = (rec && rec.author) || {};
   box.appendChild(h('div', { class: 'stmt-h' }, h('code', { class: 'stmt-n' }, name), h('span', { class: 'dim' }, ' 形式仕様の中の定理（Lean が検査）。実装についての検証結果: 未提供')));
@@ -149,7 +165,7 @@ function statementBlock(name, cond) {
     ['意味', au.mean], ['例', au.ex], ['変数', authorVars(au.vars)]], rec, name));
   if (!(rec && rec.formula) && m && m.m) box.appendChild(h('div', { class: 'part' }, h('div', { class: 'part-k' }, '数式 ', prov('catalog')), formulaView(m, RULES)));
   if (m && m.vars && m.vars.length) box.appendChild(sec('v-' + name, '変数（' + m.vars.length + '）', 3, function () {
-    var about = {}; ((d.about || {}).vars || []).forEach(function (v) { about[v[0]] = v; });
+    var about = Object.create(null); ((d.about || {}).vars || []).forEach(function (v) { about[v[0]] = v; });
     var t = h('table', { class: 'plain' }, h('thead', null, h('tr', null, h('th', null, '名前'), h('th', null, '意味（著者）'), h('th', null, '具体例（著者）'), h('th', null, '型'))));
     var tb = h('tbody');
     m.vars.forEach(function (v) {
@@ -180,7 +196,7 @@ function statementBlock(name, cond) {
 }
 function pageSpecReq(rid, q) {
   var r = F.requirements.filter(function (x) { return x.id === rid; })[0];
-  if (!r || !r.full) return { title: rid, crumbs: [], body: h('p', null, 'この試作では、この要件の詳細ページを作っていない。') };
+  if (!r || !r.full) return { title: '要件 ' + String(rid == null ? '' : rid), crumbs: [[route(''), '入口']], body: h('p', null, 'この試作では、この要件の詳細ページを作っていない。') };
   var focus = q.c ? Number(q.c) : 0;
   var body = h('div', null,
     h('p', { class: 'lead' }, r.purpose),
@@ -205,9 +221,9 @@ function pageSpecReq(rid, q) {
     if (open) { d.open = true; fill(); }
     body.appendChild(d);
   });
-  var NOTE = { 'Flowtract.Traceability.Entry.scope': '適用範囲と制約', 'Flowtract.Traceability.Entry.limits': 'この要件が保証しないこと', 'Flowtract.Traceability.Entry.trust': '信頼しているもの（信頼境界）' };
+  var NOTE = M({ 'Flowtract.Traceability.Entry.scope': '適用範囲と制約', 'Flowtract.Traceability.Entry.limits': 'この要件が保証しないこと', 'Flowtract.Traceability.Entry.trust': '信頼しているもの（信頼境界）' });
   (r.notes || []).forEach(function (nt, i) {
-    body.appendChild(sec('note' + i, NOTE[nt[0]] || nt[0], nt[0].indexOf('limits') >= 0 ? 1 : 2, function () {
+    body.appendChild(sec('note' + i, has(NOTE, nt[0]) ? NOTE[nt[0]] : String(nt[0]), String(nt[0]).indexOf('limits') >= 0 ? 1 : 2, function () {
       var ul = h('ul'); nt[1].forEach(function (t) { ul.appendChild(h('li', null, t)); }); return ul;
     }, prov('catalog')));
   });
@@ -225,10 +241,10 @@ function pagePipe(pid) {
     h('p', { class: 'lead' }, SYSTEM.purpose, ' ', h('span', { class: 'by' }, '（要件体系の目的。著者の文）')),
     freshBar(),
     variantSwitch('headline', { a: '案 1: 結論と「述べていないこと」を並べる', b: '案 2: 台帳（軸ごとの表）' }),
-    h('div', { class: 'with-prov' }, prov(p.prov), headline(pid, r)),
+    h('div', { class: 'with-prov' }, shown() ? prov(p.prov) : null, headline(pid, r)),
     sec('scene', '利用シーン', 1, function () { return sceneView(D.scenes.shop.system); }),
     sec('reqs', '要件と条件の状態', 1, function () {
-      var t = h('table', { class: 'plain conds' }, h('thead', null, h('tr', null, h('th', null, '要件'), h('th', null, '条件（著者の文）'), h('th', null, '形式化'), h('th', null, '判定' + asOf()))));
+      var t = h('table', { class: 'plain conds' }, h('thead', null, h('tr', null, h('th', null, '要件'), h('th', null, '条件（著者の文）'), h('th', null, '形式化'), h('th', null, '判定'))));
       var tb = h('tbody');
       SYSTEM.requirements.forEach(function (q) {
         q.conditions.forEach(function (c, i) {
@@ -237,21 +253,21 @@ function pagePipe(pid) {
           if (!i) tr.appendChild(h('td', { rowspan: String(q.conditions.length) }, link(route('p', pid, 'reqs') + '?r=' + encodeURIComponent(q.id), q.id), h('div', null, q.title)));
           tr.appendChild(h('td', null, c.text));
           tr.appendChild(h('td', null, formalMark(c.propositions.length > 0)));
-          tr.appendChild(h('td', null, c.propositions.length ? props.map(function (x) { var v = verdictOf(r, x); return mark(v, asOf() && v !== 'notProvided' ? VERDICT[v][1] + asOf() : null); }) : mark(shown() ? 'none' : 'notProvided', shown() ? '判定なし（命題が無い）' : null)));
+          tr.appendChild(h('td', null, c.propositions.length ? props.map(function (x) { return [x ? rmark(x.result) : (shown() ? '報告にこの命題が無い' : mark('notProvided')), partialNote(x)]; }) : mark('none', '判定なし（命題が無い）')));
           tb.appendChild(tr);
         });
       });
       t.appendChild(tb);
-      return [h('div', { class: 'scroll-x' }, t), h('p', { class: 'dim' }, '要件・条件の文は Lean に書かれたもの。', prov('shopSource'), ' 判定は報告による。', prov(p.prov))];
+      return [shown() ? repNote() : null, h('div', { class: 'scroll-x' }, t), h('p', { class: 'dim' }, '要件・条件の文は Lean に書かれたもの。', prov('shopSource'), shown() ? [' 判定は報告による。', prov(p.prov)] : null)];
     }),
     sec('normal', '正常実行（業務要件とは別の命題）', 1, function () {
       return [h('p', null, '前提を満たすどの入力でも、形式モデル上の実行が成功する（実行時エラーが起きない）こと。Flowtract が要件体系ごとに生成する。'),
-        h('p', null, r.normal ? mark(verdictOf(r, r.normal)) : '—', ' ', link(route('p', pid, 'normal'), '詳細'))];
-    }, prov(p.prov)),
-    r.counterexamples.length ? sec('cxs', '確認された反例（' + r.counterexamples.length + '）', 1, function () {
+        h('p', null, !shown() ? mark('notProvided') : r.normal ? rmark(r.normal.result) : '報告に無い', ' ', link(route('p', pid, 'normal'), '詳細'))];
+    }, shown() ? prov(p.prov) : null),
+    shown() && r.counterexamples.length ? sec('cxs', (isCurrent() ? '確認された反例' : '保存された報告が挙げている反例') + '（' + r.counterexamples.length + '）', 1, function () {
       var ul = h('ul');
-      r.counterexamples.forEach(function (c, i) { ul.appendChild(h('li', null, link(route('p', pid, 'cx', String(i)), c.violates === 'normalExecution' ? '正常実行の反例' : c.proposition + ' の反例'), ' — 形式モデル上の反例')); });
-      return ul;
+      r.counterexamples.forEach(function (c, i) { ul.appendChild(h('li', null, link(route('p', pid, 'cx', String(i)), c.violates === 'normalExecution' ? '正常実行の反例' : c.proposition + ' の反例'), ' — ', said('形式モデル上の反例'))); });
+      return [repNote(), ul];
     }, prov(p.prov)) : null,
     sec('sql', '検証した SQL', 2, function () { return [h('p', { class: 'dim' }, p.sqlNote), h('pre', { class: 'lean', lang: 'en' }, String(p.sql).trim())]; }, prov(pid === 'shop' ? 'shopSource' : 'reportScene')),
     sec('more', 'この対象のほかの画面', 1, function () {
@@ -263,30 +279,32 @@ function pagePipe(pid) {
   return { title: shortTable(SYSTEM.target) + ' — ' + SYSTEM.title, crumbs: crumbs([route(''), '入口']), body: body };
 }
 
+var EV_ROLE = M({ proof: '証明', counterexampleCandidate: '反例の候補' });
 function evidenceFacts(p) {
-  if (!p || !p.evidence.length) return h('p', { class: 'dim' }, '証拠は与えられていない。');
+  if (!shown()) return noReport('証拠についての事実');
+  if (!p || !p.evidence.length) return h('p', { class: 'dim' }, said('証拠は与えられていない。'));
   var ul = h('ul', { class: 'defs' });
   p.evidence.forEach(function (e) {
-    var f = e.facts.proof || {};
-    ul.appendChild(h('li', null, h('code', null, e.proof), ' — ', e.role === 'proof' ? '証明' : e.role === 'counterexampleCandidate' ? '反例の候補' : e.role,
-      kv([['型が今回の証明目標か', f.typeIsGoalOfThisRun], ['カーネルが受け付けたか', f.kernelAccepted], ['依存する公理', (f.axioms || []).join('、') + (f.axiomsAllowed ? '（許された公理だけ）' : '')],
+    var f = (e.facts || {}).proof || {};
+    ul.appendChild(h('li', null, h('code', null, e.proof), ' — ', has(EV_ROLE, e.role) ? EV_ROLE[e.role] : ['不明な役割: ', h('code', null, String(e.role))],
+      kv([['型が今回の証明目標か', f.typeIsGoalOfThisRun], ['カーネルが受け付けたか', f.kernelAccepted], ['依存する公理', (f.axioms || []).join('、')],
+        ['公理は許されたものだけか（報告の axiomsAllowed）', f.axiomsAllowed],
         ['充足可能性の証人', e.witness && e.witness !== '[anonymous]' ? h('code', null, e.witness) : null]])));
   });
-  return ul;
+  return [repNote(), isCurrent() ? null : h('p', { class: 'dim' }, '「今回」とは、報告を保存した実行のことである。'), ul];
 }
 function pipeStatement(pid, prop, r, cond) {
   var d = D.shop.decls[prop.statement], res = propOf(r, prop.id), rec = D.readings.records[prop.statement], au = (rec && rec.author) || (d && d.about) || {};
   var box = h('div', { class: 'stmt' });
   box.appendChild(h('div', { class: 'stmt-h' }, h('code', { class: 'stmt-n' }, prop.id), h('span', { class: 'dim' }, ' 文: '), h('code', null, prop.statement)));
-  box.appendChild(compare([['条件の文', cond ? cond.text : null], ['意味', au.mean], ['例', au.ex]], rec, prop.statement, { openFormula: true }));
+  box.appendChild(compare([['条件の文', cond ? cond.text : null], ['意味', au.mean], ['例', au.ex]], rec, prop.statement, { openFormula: state.level >= 2 }));
   var goal = D.readings.records['Shop.Goals.«' + prop.id + '».post'];
   if (pid === 'shop') box.appendChild(sec('goal-' + prop.id, '生成された証明目標の読み下し', 3, function () {
     return [h('p', { class: 'dim' }, 'Flowtract がこの命題と実装のモデルから作った証明目標。証明は、この命題そのものではなく、この目標を示す。'), goal ? rbPanel(goal, RULES) : rbMissing('Shop.Goals.«' + prop.id + '».post')];
   }));
   box.appendChild(sec('ev-' + prop.id, '判定の根拠（証拠についての事実）', 2, function () {
-    return [res && res.scope ? h('p', null, 'この命題は「成功した実行」についての命題である: 実行が成功したとき、結果のテーブルが文を満たす。実行が成功すること自体は、正常実行の命題が述べる。') : null,
-      evidenceFacts(res), kv([['命題に明示された前提', res ? res.stated.join('、') : null], ['証明が使った前提', res ? res.used.join('、') : null]])];
-  }, prov(pipe(pid).prov)));
+    return [evidenceFacts(res), shown() ? kv([['命題に明示された前提', res ? res.stated.join('、') : null], ['証明が使った前提', res ? res.used.join('、') : null]]) : null];
+  }, shown() ? prov(pipe(pid).prov) : null));
   if (d) {
     var refs = (d.references || []).filter(function (n) { return D.shop.decls[n] && n !== prop.statement; });
     if (refs.length) box.appendChild(sec('df-' + prop.id, '参照する定義（' + refs.length + '）', 2, function () {
@@ -302,20 +320,22 @@ function pagePipeReqs(pid, q) {
   var p = pipe(pid), r = p.r, variant = state.variant.reqs || 'a';
   var body = h('div', null, freshBar(), variantSwitch('reqs', { a: '案 1: 文書型（条件の右に状態）', b: '案 2: 台帳型（表から開く）' }));
   SYSTEM.requirements.forEach(function (rq) {
-    var block = h('section', { class: 'req', id: 'r-' + rq.id });
+    var block = h('section', { class: 'req', id: safeId('r-' + rq.id) });
     block.appendChild(h('h2', { class: 'sec-like' }, h('span', { class: 'req-id' }, rq.id), rq.title, prov('shopSource')));
     block.appendChild(h('p', null, h('span', { class: 'by' }, 'なぜ必要か（著者）: '), rq.purpose));
     if (D.scenes.shop[rq.id]) block.appendChild(h('details', { class: 'info' }, h('summary', null, '利用シーン'), sceneView(D.scenes.shop[rq.id])));
     var list = h('div', { class: variant === 'b' ? 'cond-table' : 'cond-doc' });
     rq.conditions.forEach(function (c, i) {
       var formal = c.propositions.length > 0, res = formal ? propOf(r, c.propositions[0].id) : null;
-      var v = formal ? verdictOf(r, res) : (shown() ? 'none' : 'notProvided');
+      var v = formal ? verdictOf(r, res) : 'none';
       var cxi = -1; r.counterexamples.forEach(function (x, k) { if (formal && x.proposition === c.propositions[0].id) cxi = k; });
-      var d = h('details', { class: 'cond' + (formal ? '' : ' cond-un'), id: rq.id + '-c' + (i + 1) });
+      var d = h('details', { class: 'cond' + (formal ? '' : ' cond-un'), id: safeId(rq.id + '-c' + (i + 1)) });
       d.appendChild(h('summary', null, h('span', { class: 'cond-n' }, '条件 ' + (i + 1)), h('span', { class: 'cond-t' }, c.text),
-        h('span', { class: 'cond-ax' }, formalMark(formal), mark(v, v === 'none' ? '判定なし' : VERDICT[v] && asOf() && v !== 'notProvided' ? VERDICT[v][1] + asOf() : null))));
+        h('span', { class: 'cond-ax' }, formalMark(formal), v === 'none' ? mark('none', '判定なし') : res ? rmark(v) : (shown() ? '報告にこの命題が無い' : mark('notProvided')))));
       var inner = h('div', { class: 'cond-b' });
-      inner.appendChild(axes(formal, v, res ? res.reasons : null, cxi >= 0 ? link(route('p', pid, 'cx', String(cxi)), '反例を見る') : null));
+      /* the two marks are in the heading of the condition; here only what they do not say */
+      inner.appendChild(axes(formal, v, res ? res.reasons : null, cxi >= 0 ? link(route('p', pid, 'cx', String(cxi)), '反例を見る') : null, true));
+      add(inner, partialNote(res));
       if (!formal) inner.appendChild(h('p', { class: 'note-strong' }, 'この条件には形式命題が無い。「検証成立」は、この条件について何も述べていない。必要なら、テストやアサーションなど別の方法で確かめる。'));
       c.propositions.forEach(function (x) { inner.appendChild(pipeStatement(pid, x, r, c)); });
       d.appendChild(inner);
@@ -327,19 +347,19 @@ function pagePipeReqs(pid, q) {
     body.appendChild(block);
   });
   body.appendChild(h('p', null, link(route('p', pid, 'examples'), '具体例の判定を見る'), ' ／ ', link(route('p', pid, 'normal'), '正常実行の保証を見る')));
-  return { title: '要件・条件・形式命題', crumbs: pipeCrumbs(pid), body: body, focus: q.r ? 'r-' + q.r : null };
+  return { title: '要件・条件・形式命題', crumbs: pipeCrumbs(pid), body: body, focus: q.r ? safeId('r-' + q.r) : null };
 }
 function pagePipeNormal(pid) {
   var p = pipe(pid), r = p.r, n = r.normal, cxi = -1;
   r.counterexamples.forEach(function (x, k) { if (x.violates === 'normalExecution') cxi = k; });
   var body = h('div', null, freshBar(),
     h('p', { class: 'lead' }, '正常実行は、業務要件とは別の命題である。業務要件の命題（成功した実行の結果についての命題）がすべて証明されていても、実行が失敗しうるなら、検証は成立しない。'),
-    h('div', { class: 'with-prov' }, prov(p.prov), axes(true, verdictOf(r, n), n ? n.reasons : null, cxi >= 0 ? link(route('p', pid, 'cx', String(cxi)), '反例を見る') : null)),
+    h('div', { class: 'with-prov' }, shown() ? prov(p.prov) : null, shown() && !n ? h('p', null, '報告に、正常実行の項目が無い。') : axes(true, n ? n.result : 'none', n ? n.reasons : null, cxi >= 0 ? link(route('p', pid, 'cx', String(cxi)), '反例を見る') : null)),
     sec('what', '何を述べる命題か', 1, function () {
       return [h('ul', null,
         h('li', null, '宣言されたスキーマに適合し、要件体系に明示された前提をすべて満たす、どの入力についても、'),
         h('li', null, '形式モデル上の実行は、どれも成功する（SQL の形式意味論の実行時エラーが起きない。結果の無い実行も無い）。')),
-        h('p', { class: 'dim' }, prov('uiText'), ' 利用者はこの命題を省けない。Flowtract が生成し、証明が無ければ検証は成立しない。'), english(n.text)];
+        h('p', { class: 'dim' }, prov('uiText'), ' 利用者はこの命題を省けない。Flowtract が生成し、証明が無ければ検証は成立しない。'), shown() && n ? english(n.text) : null];
     }),
     sec('read', 'この命題の機械的な読み下し', 1, function () {
       var rec = D.readings.records['Shop.Goals.normalExecution'];
@@ -349,12 +369,13 @@ function pagePipeNormal(pid) {
     sec('not', 'この命題に含まれないこと', 1, function () {
       return h('ul', null, h('li', null, 'BigQuery の割り当て、リソースの上限、権限、ジョブやフレームワークの障害。'), h('li', null, '形式意味論に無い失敗。'), h('li', null, '実データでの確認（SQL は実行していない）。'));
     }, prov('uiText')),
-    sec('ev', '判定の根拠', 2, function () { return [kv([['証明目標', h('code', null, n.goal)], ['明示された前提', n.stated.join('、')], ['証明が使った前提', n.used.join('、')]]), evidenceFacts(n)]; }, prov(p.prov)));
+    sec('ev', '判定の根拠', 2, function () { return !shown() || !n ? evidenceFacts(n) : [kv([['証明目標', h('code', null, n.goal)], ['明示された前提', n.stated.join('、')], ['証明が使った前提', n.used.join('、')]]), evidenceFacts(n)]; }, shown() ? prov(p.prov) : null));
   return { title: '正常実行の保証', crumbs: pipeCrumbs(pid), body: body };
 }
 function pagePipePremises(pid) {
   var p = pipe(pid), r = p.r;
-  var body = h('div', null,
+  if (!shown()) return { title: '外部前提', crumbs: pipeCrumbs(pid), body: h('div', null, freshBar(), noReport('前提の一覧'), h('p', null, '前提の定義そのもの（Lean に書かれたもの）は、要件のページで読める。')) };
+  var body = h('div', null, freshBar(), repNote(),
     h('p', { class: 'lead' }, '証明は、ここに挙げた前提のもとで成り立つ。前提が実際に成り立つかどうかを、Flowtract は確かめていない。どれをテストやアサーションで確かめるかは、利用者が判断する（Flowtract は、テストを省いてよいかどうかを決めない）。'),
     sec('stated', '明示された前提（要件体系の著者が Lean に書いたもの）', 1, function () {
       var ul = h('ul', { class: 'as-list' });
@@ -371,11 +392,11 @@ function pagePipePremises(pid) {
         if (!q) { out.push(h('p', null, x[1] + ': 報告が、この試作のデータに無い。')); return; }
         q.assumptions.filter(function (a) { return a.scope !== 'declaredSchema'; }).forEach(function (a) { ul.appendChild(assumptionItem(a, q)); });
         q.props.concat(q.normal ? [q.normal] : []).forEach(function (pr) {
-          tb.appendChild(h('tr', null, h('td', null, pr === q.normal ? '正常実行（Flowtract が生成）' : h('code', null, pr.id)), h('td', null, mark(pr.result)),
+          tb.appendChild(h('tr', null, h('td', null, pr === q.normal ? '正常実行（Flowtract が生成）' : h('code', null, pr.id)), h('td', null, rmark(pr.result)),
             h('td', null, (pr.common || []).join('、') || '（無し）'), h('td', null, (pr.individual || []).join('、') || '（無し）')));
         });
         out.push(h('h3', null, x[1], ' ', prov('reportScene9')),
-          h('p', null, '検証の結果: ', h('strong', null, q.established ? '検証成立（終了コード ' + q.exit + '）' : '検証不成立（終了コード ' + q.exit + '）'), '。要件体系の前提の一覧: 共通前提 ' + q.stated.common.length + ' 件、個別前提 ' + q.stated.individual.length + ' 件',
+          h('p', null, 'この報告の結論: ', h('strong', null, said((q.established === true ? '検証成立' : q.established === false ? '検証不成立' : '不明な値') + '（終了コード ' + String(q.exit) + '）')), '。要件体系の前提の一覧: 共通前提 ' + q.stated.common.length + ' 件、個別前提 ' + q.stated.individual.length + ' 件',
             q.stated.individual.length ? '（' + q.stated.individual.map(function (i) { return i.name + ' → ' + i.propositions.join('、'); }).join('; ') + '）' : '', '。'),
           ul,
           h('div', { class: 'scroll-x' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, h('th', null, '命題'), h('th', null, '判定'), h('th', null, 'この命題の共通前提'), h('th', null, 'この命題の個別前提'))), tb)));
@@ -404,7 +425,7 @@ function pagePipePremises(pid) {
     sec('env', '実行環境の前提', 1, function () {
       var ul = h('ul', { class: 'as-list' });
       r.premises.filter(function (x) { return x.kind !== 'inputSchema'; }).forEach(function (x) {
-        var g = PREMISE[x.kind] || ['前提', ''];
+        var g = has(PREMISE, x.kind) ? PREMISE[x.kind] : ['前提（報告の種別: ' + String(x.kind) + '）', ''];
         ul.appendChild(h('li', { class: 'as' }, h('div', { class: 'as-h' }, h('strong', null, g[0])), g[1] ? h('p', null, g[1]) : null,
           x.tables ? kv([['関係するテーブル', x.tables.join('、')]]) : null, g[1] ? english(x.text) : h('p', { lang: 'en' }, x.text)));
       });
@@ -413,17 +434,18 @@ function pagePipePremises(pid) {
   return { title: '外部前提', crumbs: pipeCrumbs(pid), body: body };
 }
 function pagePipePipeline(pid) {
-  var t = D.translate, r = pipe(pid).r, groups = {};
-  r.notAnalysed.forEach(function (x) { (groups[x.node] = groups[x.node] || []).push(x.feature + ': ' + x.declared); });
-  var nodes = t.nodes.concat(t.sources.map(function (s) { return { name: s.table, kind: 'source', reads: [] }; }));
-  var m = D.overlays.pipeline;
-  var body = h('div', null,
-    h('p', { class: 'lead' }, '検証がすでに持っている依存閉包を、そのまま表示する。列ごとの系譜、変更の影響、SQL の行と要件の対応は扱わない。'),
-    sec('closure', '今回の検証の範囲（依存閉包）', 1, function () {
-      return [closureTree(nodes, t.target, t.sources),
+  var r = pipe(pid).r, groups = Object.create(null), m = D.overlays.pipeline, body;
+  if (shown()) r.notAnalysed.forEach(function (x) { (groups[x.node] = groups[x.node] || []).push(x.feature + ': ' + x.declared); });
+  body = h('div', null, freshBar(),
+    h('p', { class: 'lead' }, '検証がすでに持っている依存閉包を、そのまま表示する。列ごとの系譜、変更の影響、SQL の行と要件の対応は扱わない。'));
+  if (pid === 'shop') {
+    /* the answer of `translate` was made for the real compile result of this pipeline only */
+    var t = D.translate, nodes = t.nodes.concat(t.sources.map(function (s) { return { name: s.table, kind: 'source', reads: [] }; }));
+    body.appendChild(sec('closure', '依存閉包（translate の答え）', 1, function () {
+      return [h('p', { class: 'dim' }, 'これは translate の答えで、検証の報告ではない。保存された報告の状態の切り替えは、この節には掛からない。'), closureTree(nodes, t.target, t.sources),
         h('p', { class: 'dim' }, '◆ 内部の処理（SQL が形式モデルに入り、検証の対象になる）／ ◇ 外部入力（内容は前提。スキーマは Lean の宣言）')];
-    }, prov('translate')),
-    sec('dropped', '外部入力の列のうち、値のモデルに無い列', 2, function () {
+    }, prov('translate')));
+    body.appendChild(sec('dropped', '外部入力の列のうち、値のモデルに無い列', 2, function () {
       var out = [];
       t.sources.forEach(function (s) {
         out.push(h('h3', null, h('code', null, s.table)));
@@ -431,26 +453,47 @@ function pagePipePipeline(pid) {
         out.push(s.dropped.length ? ul : h('p', { class: 'dim' }, '無い。'));
       });
       return out;
-    }, prov('translate')),
-    sec('outside', '閉包の外（今回の検証の対象ではないノード）', 2, function () {
+    }, prov('translate')));
+  } else {
+    body.appendChild(sec('closure', '依存閉包', 1, function () {
+      var out = [h('p', { class: 'note-strong' }, 'この場面（SQL を差し替えたコンパイル結果）の translate の答えは、この試作のデータに無い。mart.valid_orders の実コンパイル結果の依存閉包を、この場面のものとして出すことはしない。')];
+      if (!shown()) { out.push(noReport('報告が挙げる閉包のノード')); return out; }
       var ul = h('ul', { class: 'defs' });
-      Object.keys(groups).sort().forEach(function (n) { ul.appendChild(h('li', null, h('code', null, n), h('div', { class: 'dim' }, longText(groups[n].join(' ／ '), 160)))); });
-      return [h('p', null, '同じプロジェクトにあるが、検証対象の閉包に入っていないノードのうち、対応範囲外の宣言を持つもの（' + Object.keys(groups).length + '）。これらが閉包のテーブルを書き換えないことは、外部前提である。'), ul];
-    }, prov(pipe(pid).prov)),
-    sec('mock', '上流が複数ある場合の見え方', 1, function () {
-      return mockBlock('mockOverlay', closureTree(m.nodes, m.target, null));
-    }));
+      ((r.closure || {}).nodes || []).forEach(function (n) { ul.appendChild(h('li', null, h('code', null, n.node), kv([['対応の状態（報告の値）', h('code', null, String(n.support))], ['定義のダイジェスト', h('code', null, n.definitionDigest)]]))); });
+      out.push(repNote(), h('p', null, '検証の報告が挙げている、閉包のノード（読む・読まれるの関係は、報告に無い）:'), ul);
+      return out;
+    }, shown() ? prov(pipe(pid).prov) : null));
+  }
+  body.appendChild(sec('outside', '閉包の外（今回の検証の対象ではないノード）', 2, function () {
+    if (!shown()) return noReport('閉包の外のノードの一覧');
+    var ul = h('ul', { class: 'defs' });
+    Object.keys(groups).sort().forEach(function (n) { ul.appendChild(h('li', null, h('code', null, n), h('div', { class: 'dim' }, longText(groups[n].join(' ／ '), 160)))); });
+    return [repNote(), h('p', null, '同じプロジェクトにあるが、検証対象の閉包に入っていないノードのうち、対応範囲外の宣言を持つもの（' + Object.keys(groups).length + '）。これらが閉包のテーブルを書き換えないことは、外部前提である。'), ul];
+  }, shown() ? prov(pipe(pid).prov) : null));
+  body.appendChild(sec('mock', '上流が複数ある場合の見え方', 1, function () {
+    return mockBlock('mockOverlay', closureTree(m.nodes, m.target, null));
+  }));
   return { title: 'パイプラインの依存関係', crumbs: pipeCrumbs(pid), body: body };
 }
-var EX = { required: ['必須', '◎', 'この仕様が許すどの出力でも、そうなる。'], forbidden: ['禁止', '✕', 'この仕様が許すどの出力でも、そうならない。'], optional: ['任意', '△', 'そうなる出力も、そうならない出力も、この仕様は許す（両方の証人がある）。'],
-  unsatisfiable: ['充足不能', '∅', '前提は満たすが、この仕様が許す出力が 1 つも無い。'], undetermined: ['判定不能', '？', '使える方法では判定できない。「任意」ではない。'], outOfPremises: ['前提外', '—', '入力が、宣言された前提を満たさない。'] };
-var GROUND = { enumeration: '許される出力をすべて列挙', witnessSearch: '証人の探索（必須・禁止は決められない方法）', proof: '人が書いた証明を検査', computedAndProof: '計算と証明' };
-function exMark(v) { var e = EX[v] || [v, '?', '']; return h('span', { class: 'ex ex-' + v, title: e[2] }, h('span', { class: 'st-m', 'aria-hidden': 'true' }, e[1]), e[0]); }
+var EX = M({ required: ['必須', '◎', 'この仕様が許すどの出力でも、そうなる。'], forbidden: ['禁止', '✕', 'この仕様が許すどの出力でも、そうならない。'], optional: ['任意', '△', 'そうなる出力も、そうならない出力も、この仕様は許す（両方の証人がある）。'],
+  unsatisfiable: ['充足不能', '∅', '前提は満たすが、この仕様が許す出力が 1 つも無い。'], undetermined: ['判定不能', '？', '使える方法では判定できない。「任意」ではない。'], outOfPremises: ['前提外', '—', '入力が、宣言された前提を満たさない。'] });
+var EX_CLASS = M({ required: 'ex ex-required', forbidden: 'ex ex-forbidden', optional: 'ex ex-optional', unsatisfiable: 'ex ex-unsatisfiable', undetermined: 'ex ex-undetermined', outOfPremises: 'ex ex-outOfPremises' });
+var GROUND = M({ enumeration: '許される出力をすべて列挙', witnessSearch: '証人の探索（必須・禁止は決められない方法）', proof: '人が書いた証明を検査', computedAndProof: '計算と証明' });
+function ground(g) { return has(GROUND, g) ? GROUND[g] : '不明な値: ' + String(g); }
+function exMark(v) {
+  if (!has(EX, v)) return h('span', { class: 'st st-unknown' }, '不明な値: ', h('code', null, typeof v === 'string' ? v : JSON.stringify(v)));
+  var e = EX[v]; return h('span', { class: EX_CLASS[v], title: e[2] }, h('span', { class: 'st-m', 'aria-hidden': 'true' }, e[1]), e[0]);
+}
 function rowText(row) { return '[' + row.map(function (c) { return c.t === 'null' ? 'NULL' : c.v; }).join(', ') + ']'; }
 function bagText(rows) { return rows.length ? rows.map(rowText).join('、') : '（0 行）'; }
 function pagePipeExamples(pid) {
   var E = D.examples, sel = state.variant.exSystems || ['full', 'necessary-only'];
-  var body = h('div', null,
+  if (pid !== 'shop') return { title: '具体例の判定', crumbs: pipeCrumbs(pid), body: h('div', null, freshBar(),
+    h('p', { class: 'note-strong' }, 'この場面（SQL を差し替えたコンパイル結果）についての具体例の判定は、この試作のデータに無い。調査の出力は、フィクスチャの要件体系と、フィクスチャの実際の SQL の形式モデルについてのものなので、この場面のものとしては出さない。'),
+    h('p', null, link(route('p', 'shop', 'examples'), 'mart.valid_orders（検証が成立した例）の具体例の判定を見る'))) };
+  var study = function (s) { return s.fixture ? h('span', { class: 'st st-plain' }, 'フィクスチャの体系') : h('span', { class: 'st st-hollow' }, '調査用に作った体系'); };
+  var body = h('div', null, freshBar(),
+    h('p', { class: 'dim' }, 'この画面の判定は、検証の報告によるものではない（調査用の試作が形式仕様から計算したもの）。上の「保存された報告の状態」は、この画面の内容を変えない。'),
     h('p', { class: 'lead' }, '具体的な入力に対して、形式仕様から何が導かれるかを示す。示すのは「仕様が求めること」であり、いまの SQL が出力する結果ではない（それは右端の列に分けて示す）。'),
     h('p', { class: 'note' }, prov('realExample'), ' 判定は、調査用の試作（research/example-judgement）が計算したもので、製品の機能ではない。フィクスチャの要件体系そのものは「', E.systems[0].title, '」だけで、ほかの要件体系は、比較のために調査で作られたものである。具体例の有無や判定は、検証の成立の条件ではない。'));
   var pick = h('div', { class: 'variant' }, h('span', null, '並べる要件体系: '));
@@ -459,7 +502,7 @@ function pagePipeExamples(pid) {
     pick.appendChild(h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': String(on), title: s.about, onclick: function () {
       var next = sel.filter(function (x) { return x !== s.id; }); if (!on) next.push(s.id);
       state.variant.exSystems = E.systems.map(function (x) { return x.id; }).filter(function (x) { return next.indexOf(x) >= 0; }); render();
-    } }, s.title));
+    } }, s.title + (s.fixture ? '' : '〔調査用〕')));
   });
   body.appendChild(pick);
   var systems = E.systems.filter(function (s) { return sel.indexOf(s.id) >= 0; });
@@ -468,7 +511,7 @@ function pagePipeExamples(pid) {
   }, prov('uiText')));
   body.appendChild(sec('systems', '並べている要件体系', 1, function () {
     var ul = h('ul', { class: 'defs' });
-    systems.forEach(function (s) { ul.appendChild(h('li', null, h('strong', null, s.title), h('div', null, s.about), h('div', { class: 'dim' }, '命題: ' + s.statements.join('、') + (s.assumptions.length ? '／前提: ' + s.assumptions.join('、') : '') + '／判定の方法: ' + (GROUND[s.method] || s.method)))); });
+    systems.forEach(function (s) { ul.appendChild(h('li', null, h('strong', null, s.title), ' ', study(s), h('div', null, s.about), h('div', { class: 'dim' }, '命題: ' + s.statements.join('、') + (s.assumptions.length ? '／前提: ' + s.assumptions.join('、') : '') + '／判定の方法: ' + ground(s.method)))); });
     return ul;
   }, prov('realExample')));
   E.examples.forEach(function (e) {
@@ -481,7 +524,7 @@ function pagePipeExamples(pid) {
       });
       if (e.note) out.push(h('p', { class: 'dim' }, e.note));
       var t = h('table', { class: 'plain examples' }, h('thead', null, h('tr', null, h('th', null, '問い（出力についての主張）'),
-        systems.map(function (s) { return h('th', null, s.title); }), h('th', { class: 'impl' }, 'いまの実装の結果', h('div', { class: 'th-note' }, '仕様の要求ではない')))));
+        systems.map(function (s) { return h('th', null, s.title, h('div', { class: 'th-note' }, study(s))); }), h('th', { class: 'impl' }, 'いまの実装の結果', h('div', { class: 'th-note' }, '仕様の要求ではない')))));
       var tb = h('tbody');
       e.claims.forEach(function (c) {
         var tr = h('tr', null, h('td', null, c.title)), impl = null;
@@ -489,7 +532,7 @@ function pagePipeExamples(pid) {
           var j = E.judgements[s.id + '|' + e.id], v = j && j.claims[c.id];
           if (!v) { tr.appendChild(h('td', { class: 'dim' }, '—')); return; }
           if (v.implHas != null) impl = v.implHas;
-          var why = [h('div', null, '根拠: ' + (GROUND[v.ground] || v.ground) + (v.theorem ? '（定理 ' + v.theorem + '）' : ''))];
+          var why = [h('div', null, '根拠: ' + ground(v.ground) + (v.theorem ? '（定理 ' + v.theorem + '）' : ''))];
           if (v.verdict === 'optional') why.push(h('div', null, 'そうなる出力の例: ' + (v.with ? bagText(v.with) : '—')), h('div', null, 'そうならない出力の例: ' + (v.without ? bagText(v.without) : '—')));
           if (v.verdict === 'outOfPremises') why.push(h('div', null, '満たさない前提: ' + j.failedPremises.join('、')));
           if (j.permitted) why.push(h('div', null, 'この仕様が許す出力（' + j.permitted.length + ' 通り）: ' + (j.permitted.length ? j.permitted.map(bagText).join(' ｜ ') : '無い')));
@@ -509,27 +552,34 @@ function pagePipeExamples(pid) {
 }
 function pagePipeCx(pid, i) {
   var p = pipe(pid), r = p.r, cx = r.counterexamples[Number(i)];
-  if (!cx) return { title: '反例', crumbs: pipeCrumbs(pid), body: h('p', null, 'この報告には、確認された反例が無い。') };
+  if (!shown()) return { title: '反例', crumbs: pipeCrumbs(pid), body: h('div', null, freshBar(), noReport('反例の内容')) };
+  if (!cx) return { title: '反例', crumbs: pipeCrumbs(pid), body: h('div', null, freshBar(), h('p', null, said('この報告には、この番号の反例が無い。'))) };
   var body = h('div', null, freshBar(), variantSwitch('cx', { a: '案 1: テスト失敗の報告型（縦に読む）', b: '案 2: 入力と出力を左右に並べる' }),
     h('div', { class: 'with-prov' }, prov(p.prov), counterexampleView(pid, r, cx)),
     sec('sql', '検証した SQL', 2, function () { return [h('p', { class: 'dim' }, p.sqlNote), h('pre', { class: 'lean', lang: 'en' }, String(p.sql).trim())]; }, prov('reportScene')));
-  return { title: cx.violates === 'normalExecution' ? '反例: 正常実行の失敗' : '反例: 業務要件 ' + cx.requirement + ' の違反', crumbs: pipeCrumbs(pid), body: body };
+  return { title: (isCurrent() ? '反例: ' : '保存された報告の反例: ') + (cx.violates === 'normalExecution' ? '正常実行の失敗' : '業務要件 ' + cx.requirement + ' の違反'), crumbs: pipeCrumbs(pid), body: body };
 }
 function pagePipeScope(pid) {
   var p = pipe(pid), r = p.r, id = r.identity, impl = id.implementation || {};
-  var body = h('div', null,
+  var body = h('div', null, freshBar(),
     h('p', { class: 'lead' }, '「証明済み」とは: 与えられたコンパイル済み成果物の形式モデルについて、挙げられた前提と外部前提のもとで、Lean の証明によって示された、ということである。実データでは何も確認しておらず、リリースの判断もしていない。'),
     sec('not', '保証の対象外', 1, function () {
       return h('ul', null, h('li', null, '要件が正しい要件であること、Lean の文が意図どおりであること（人が判断する）。'), h('li', null, '検証した成果物が、本番で実行されるものと対応すること。コンパイル条件の網羅。'),
-        h('li', null, '開発・本番環境の設定、Dataform / dbt と BigQuery そのものの正しさ。'), h('li', null, '閉包の外の処理による干渉、運用手順と承認。'), h('li', null, '形式命題の無い条件（' + r.unformalized.length + ' 件）。'));
-    }, prov('uiText')),
-    sec('trust', '信頼境界（' + r.trust.length + ' 項目。報告の原文）', 2, function () { var ol = h('ol', { class: 'trust', lang: 'en' }); r.trust.forEach(function (t) { ol.appendChild(h('li', null, longText(t, 260))); }); return ol; }, prov(p.prov)),
-    sec('id', '識別情報（何について検証したか）', 2, function () {
-      return kv([['検証対象', h('code', null, id.target)], ['形式仕様', h('code', null, (id.specification || {}).digest)], ['コンパイル済み成果物', (impl.compiledArtifacts || []).map(function (a) { return h('div', null, h('code', null, 'sha256:' + a.sha256)); })],
-        ['外部スキーマ', h('code', null, impl.schemasSha256)], ['意味論のダイジェスト', h('code', null, (id.semanticsDigest || {}).tool)], ['解析器のモジュール', h('code', null, (impl.analyzer || {}).moduleSha256)],
-        ['ツール', (id.toolVersions || []).map(function (t) { return t.name + ' ' + t.version; }).join('、')]]);
-    }, prov(p.prov)),
-    sec('conds', '成立の条件ごとの結果', 3, function () { var ul = h('ul'); r.conditions.forEach(function (c) { ul.appendChild(h('li', null, h('code', null, c.condition), ': ', c.holds ? '成り立つ' : '成り立たない')); }); return ul; }, prov(p.prov)));
+        h('li', null, '開発・本番環境の設定、Dataform / dbt と BigQuery そのものの正しさ。'), h('li', null, '閉包の外の処理による干渉、運用手順と承認。'), h('li', null, '形式命題の無い条件。'),
+        h('li', null, '保存された報告（JSON）が本物であること。保存された JSON があることは、証明の正しさも、結果が本物であることも保証しない。'));
+    }, prov('uiText')));
+  if (!shown()) { body.appendChild(noReport('信頼境界、識別情報、成立の条件ごとの結果')); return { title: '保証の範囲と信頼境界', crumbs: pipeCrumbs(pid), body: body }; }
+  body.appendChild(sec('trust', '信頼境界（' + r.trust.length + ' 項目。報告の原文、英語。全文）', 2, function () {
+    var ol = h('ol', { class: 'trust', lang: 'en' }); r.trust.forEach(function (t) { ol.appendChild(h('li', { class: 'wrap' }, t)); });
+    return [repNote(), h('p', { class: 'dim' }, '報告が挙げる信頼境界の文を、省略せずに出している。原文は英語で、日本語の固定文はまだ無い（製品で用意する。設計文書 §15）。'), ol];
+  }, prov(p.prov)));
+  body.appendChild(sec('id', '識別情報（保存された報告が、何について検証したと述べているか）', 2, function () {
+    return [repNote(), kv([['検証対象', h('code', null, id.target)], ['形式仕様', h('code', null, (id.specification || {}).digest)], ['コンパイル済み成果物', (impl.compiledArtifacts || []).map(function (a) { return h('div', null, h('code', null, 'sha256:' + a.sha256)); })],
+      ['外部スキーマ', h('code', null, impl.schemasSha256)], ['意味論のダイジェスト', h('code', null, (id.semanticsDigest || {}).tool)], ['解析器のモジュール', h('code', null, (impl.analyzer || {}).moduleSha256)],
+      ['ツール', (id.toolVersions || []).map(function (t) { return t.name + ' ' + t.version; }).join('、')]]),
+      h('p', { class: 'dim' }, 'この試作は、これらを現在の対象と比べていない。どの識別情報で「現在の対象と一致」を決めるかの案は、', link(route('p', pid, 'saved'), '保存された検証結果'), 'の画面と設計文書 §12 にある。')];
+  }, prov(p.prov)));
+  body.appendChild(sec('conds', '成立の条件ごとの結果', 3, function () { var ul = h('ul'); r.conditions.forEach(function (c) { ul.appendChild(h('li', null, h('code', null, c.condition), ': ', c.holds === true ? '成り立つ' : c.holds === false ? '成り立たない' : ['不明な値: ', h('code', null, JSON.stringify(c.holds))])); }); return [repNote(), ul]; }, prov(p.prov)));
   return { title: '保証の範囲と信頼境界', crumbs: pipeCrumbs(pid), body: body };
 }
 function pagePipeSaved(pid) {
@@ -545,7 +595,28 @@ function pagePipeSaved(pid) {
     sec('rules', 'カタログへの取り込みで守ること', 1, function () {
       return h('ul', null, h('li', null, '検証結果が無くても、要件のレビューはできる。'), h('li', null, '保存された結果は、現在の形式仕様・実装・前提・証明と照合する。一致したときだけ「現在の対象と一致」と表示する。'),
         h('li', null, '一致しなければ「再検証が必要」、照合の情報が足りなければ「現在の対象との一致を確認できない」。どちらも、現在の検証成立としては表示しない。'),
-        h('li', null, '保存された JSON があることは、証明の正しさも、結果が本物であることも保証しない。'), h('li', null, '保存された報告を表示していることと、今回あらためて検証したことは別である。保存された結果を、新しい verify の成立の根拠にはしない。'));
+        h('li', null, '保存された JSON があることは、証明の正しさも、結果が本物であることも保証しない。識別情報の欄を、現在の対象と一致するように手で書き換えた JSON は、「現在の対象と一致」として表示される。照合は、取り違えと古い結果を見つけるためのもので、改ざんを見つけるものではない。'), h('li', null, '保存された報告を表示していることと、今回あらためて検証したことは別である。保存された結果を、新しい verify の成立の根拠にはしない。'));
+    }, prov('uiText')),
+    sec('match', '「現在の対象と一致」を決める識別情報（案）', 1, function () {
+      var rows = [
+        ['形式仕様', '要件体系の識別（specification.digest）と、命題ごとの文のダイジェスト（statementDigest）', 'カタログを作る Lean の環境から計算する値'],
+        ['生成された証明目標', '命題ごとの証明目標と、正常実行の証明目標', '現在の仕様と、報告が挙げる実装の識別から決まる。カタログは実装を読まないので、報告の値どうしの整合だけを見る'],
+        ['証拠の定理', '証明・充足可能性の証人・反証の定理の名前とダイジェスト', '現在の環境の同じ名前の定理のダイジェスト'],
+        ['前提', '共通前提・個別前提のダイジェストと、掛かる命題', '現在の仕様の前提'],
+        ['実装', 'コンパイル済み成果物の SHA-256、閉包のノードの定義のダイジェスト', '利用者が docs に成果物を渡したときだけ比べられる。渡されなければ「確認できない」'],
+        ['外部スキーマ', '宣言されたスキーマの SHA-256', '現在の宣言'],
+        ['意味論', '意味論のダイジェスト（ツールと、プロジェクト）', 'カタログを作るツールの値'],
+        ['解析器', 'モジュールとディスクリプタの SHA-256、解析器の識別文', 'カタログを作るツールに固定された値'],
+        ['ツール', 'Flowtract のバージョン、Lean のツールチェーン', '来歴として表示する。違いだけでは「再検証が必要」にしない案（意味論のダイジェストが同じなら）']
+      ];
+      var t = h('table', { class: 'plain' }, h('thead', null, h('tr', null, h('th', null, '種類'), h('th', null, '報告の側の識別情報'), h('th', null, '比べる相手'))));
+      var tb = h('tbody'); rows.forEach(function (x) { tb.appendChild(h('tr', null, h('td', null, x[0]), h('td', null, x[1]), h('td', null, x[2]))); }); t.appendChild(tb);
+      return [h('div', { class: 'scroll-x' }, t),
+        h('ul', null,
+          h('li', null, 'すべてが一致したときだけ「現在の対象と一致」。'),
+          h('li', null, '比べられたもののうち 1 つでも違えば「再検証が必要」。どれが違ったかを表示する。'),
+          h('li', null, '報告に欄が無い、値が空、比べる相手が与えられていない（たとえば成果物を渡していない）ものが 1 つでもあれば、ほかがすべて一致していても「現在の対象との一致を確認できない」。「一致」にはしない。'),
+          h('li', null, h('strong', null, 'この試作には、照合の処理が無い。'), '上の状態は、表示の切り替えだけである。'))];
     }, prov('uiText')));
   return { title: '保存された検証結果', crumbs: pipeCrumbs(pid), body: body };
 }
@@ -560,15 +631,15 @@ var RB_CASES = [
   ['Shop.Goals.normalExecution', '弱い例', '展開しない形は定義の名前を呼ぶ 1 行で、何も伝えない。すべて展開すると長い。']
 ];
 function pageReadings() {
-  var C = D.readings.corpus || { classes: {} }, by = {}, body;
-  Object.keys(C.classes).forEach(function (k) { var c = k.split('|')[1]; by[c] = (by[c] || 0) + C.classes[k]; });
+  var C = D.readings.corpus || { classes: Object.create(null) }, by = Object.create(null), body, total = 0;
+  Object.keys(C.classes).forEach(function (k) { var c = k.split('|')[1]; by[c] = (by[c] || 0) + C.classes[k]; total += C.classes[k]; });
   body = h('div', null,
     h('p', { class: 'lead' }, '機械的に導出した読み下しが、どの命題で役に立ち、どの命題で役に立たないかを、選ばずに並べる。'),
     h('p', { class: 'note' }, prov('readback'), ' 読み下しは調査用の試作（research/readback）の出力で、製品の機能ではない。この試作ページは、句を与えられた順にそのまま描画するだけで、語を足しも変えもしない。調査の出力は全部で ' + C.records + ' 件あり、このページに埋め込んでいるのは画面が表示する ' + Object.keys(D.readings.records).length + ' 件である。'),
     sec('classes', '調査の出力の全体（' + C.records + ' 件）の区分', 1, function () {
       var ul = h('ul');
       ['A', 'B1', 'B2', 'C', 'D'].forEach(function (c) { ul.appendChild(h('li', null, RB_CLASS[c] + ' — ' + (by[c] || 0) + ' 件')); });
-      return [ul, h('p', { class: 'dim' }, '件数は調査の出力を数えたもので、読み下しの良し悪しの評価ではない。')];
+      return [ul, h('p', { class: 'dim' }, prov('calc'), ' 区分ごとの件数は、調査の出力が持つ「集まり × 区分」ごとの件数を、このページのスクリプトが区分ごとに足したものである（合計 ' + total + ' 件。調査の出力の件数 ' + C.records + ' 件' + (total === C.records ? 'と一致' : 'と一致しない') + '）。読み下しの良し悪しの評価ではない。')];
     }, prov('readback')));
   RB_CASES.forEach(function (c, i) {
     var rec = D.readings.records[c[0]];
@@ -583,14 +654,15 @@ function pageReadings() {
 }
 
 /* ------------------------------------------------------------------ difference ---- */
-var DKIND = { assumptionAdded: '前提の追加', conditionRemoved: '条件の削除', unformalized: '形式化済み → 未形式化', provedToNotProved: '証明済み → 未証明', leftVerification: '検証の対象が変わった', rangeNarrowed: '対応範囲の縮小' };
-var DMARK = { '+': ['＋', '追加'], '-': ['－', '削除'], '~': ['≠', '変更'], '=': ['＝', '変更なし'] };
+var DKIND = M({ assumptionAdded: '前提の追加', conditionRemoved: '条件の削除', unformalized: '形式化済み → 未形式化', provedToNotProved: '証明済み → 未証明', leftVerification: '検証の対象が変わった', rangeNarrowed: '対応範囲の縮小' });
+var DMARK = M({ '+': ['＋', '追加'], '-': ['－', '削除'], '~': ['≠', '変更'], '=': ['＝', '変更なし'] });
+var DROW = M({ '+': 'd-add', '-': 'd-del', '~': 'd-chg', '=': 'd-same' });
 function pageDiff() {
   var X = D.diff, onlyChanged = state.variant.diff === 'changed';
   var body = h('div', null, h('p', { class: 'lead' }, X.title, '。対象: ', h('code', null, X.target)));
   var att = h('ol', { class: 'att' });
   X.attention.forEach(function (a) {
-    att.appendChild(h('li', null, h('div', { class: 'att-h' }, h('span', { class: 'st st-warn' }, h('span', { class: 'st-m' }, '!'), DKIND[a.kind] || a.kind), h('span', { class: 'dim' }, ' ' + a.where + '（' + a.ref + '）')), h('p', null, a.text), h('p', { class: 'att-c' }, a.caution)));
+    att.appendChild(h('li', null, h('div', { class: 'att-h' }, h('span', { class: 'st st-warn' }, h('span', { class: 'st-m' }, '!'), has(DKIND, a.kind) ? DKIND[a.kind] : '不明な種類: ' + String(a.kind)), h('span', { class: 'dim' }, ' ' + a.where + '（' + a.ref + '）')), h('p', null, a.text), h('p', { class: 'att-c' }, a.caution)));
   });
   var sections = h('div', null, h('div', { class: 'variant' }, h('button', { type: 'button', class: 'chip' + (onlyChanged ? ' on' : ''), 'aria-pressed': String(onlyChanged), onclick: function () { state.variant.diff = onlyChanged ? null : 'changed'; render(); } }, '違いのある行だけ表示')));
   X.sections.forEach(function (s, i) {
@@ -599,8 +671,8 @@ function pageDiff() {
     var t = h('table', { class: 'plain diff' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, '項目'), h('th', null, X.before.label), h('th', null, X.after.label))));
     var tb = h('tbody');
     rows.forEach(function (r) {
-      var m = DMARK[r.mark];
-      tb.appendChild(h('tr', { class: 'd-' + (r.mark === '+' ? 'add' : r.mark === '-' ? 'del' : r.mark === '~' ? 'chg' : 'same') + (r.attention ? ' d-att' : '') },
+      var m = has(DMARK, r.mark) ? DMARK[r.mark] : ['?', '不明な印: ' + String(r.mark)];
+      tb.appendChild(h('tr', { class: pick(DROW, r.mark, 'd-same') + (r.attention ? ' d-att' : '') },
         h('td', { class: 'd-m' }, h('span', { 'aria-hidden': 'true' }, m[0]), h('span', { class: 'd-w' }, m[1]), r.attention ? h('span', { class: 'd-flag' }, '要確認') : null),
         h('td', null, r.what), h('td', null, r.before), h('td', null, r.after, r.note ? h('div', { class: 'd-note' }, r.note) : null)));
     });
@@ -618,7 +690,7 @@ function pageDiff() {
 
 /* ------------------------------------------------------------------ references ---- */
 function pageNotation() {
-  var groups = {}, body = h('div', null, h('p', { class: 'lead' }, '式を読むのに必要な記法の説明。各命題の下には、その式で使われているものだけを出す。'));
+  var groups = Object.create(null), body = h('div', null, h('p', { class: 'lead' }, '式を読むのに必要な記法の説明。各命題の下には、その式で使われているものだけを出す。'));
   F.symbols.forEach(function (s) { (groups[s.group] = groups[s.group] || []).push(s); });
   Object.keys(groups).forEach(function (g, i) {
     body.appendChild(sec('g' + i, '記号: ' + g, 1, function () {
@@ -671,6 +743,22 @@ function pageHostile() {
       var ok = typeof window.__pwned === 'undefined';
       return h('strong', null, ok ? 'データ由来のスクリプトは実行されていない（window.__pwned は未定義）' : '失敗: データ由来のスクリプトが実行された');
     })())));
+  body.appendChild(sec('inject', 'データの値がクラス名や属性にならないこと（実際の描画の関数による確認）', 1, function () {
+    var bad = 'purpose st st-ok mock prov-real', box = h('div', { id: 'inject-box' });
+    box.appendChild(goalTree([{ id: 'X', kind: bad, parent: '', title: '種類の欄に、クラス名を並べた値を入れた目的', requirements: [['', 'XR']] }, { id: 'Y', kind: '__proto__', parent: 'X', title: '種類が __proto__', requirements: [['', 'XR']] }],
+      [{ id: 'XR', title: '2 つの節に結び付いた要件', conditions: 2, formalized: 1, full: false }], null));
+    box.appendChild(h('p', null, '判定の値: ', mark(bad), ' ', mark('constructor'), ' ', mark('__proto__'), ' ', mark('toString'), ' 具体例の判定: ', exMark(bad), ' ', exMark('constructor')));
+    box.appendChild(h('ul', { class: 'as-list' }, assumptionItem({ name: '分類と区別の欄が不明な値の前提', class: bad, scope: bad, tables: ['t'], propositions: [] }, null)));
+    box.appendChild(dataTable({ columns: ['値'], columnTypes: [bad], rows: [[{ t: bad, v: 'セルの種類が不明な値', ty: bad }], [{ t: 'int', v: '9007199254740993', ty: 'INT64' }]] }, null, null));
+    var line = h('p', { class: 'rd' }); rbSegs(line, [{ t: 'sub', cls: bad, path: '', segs: [{ t: 'fixed', s: '読み下しの句の種類が不明な値' }] }], { noPath: true, labels: Object.create(null) }); box.appendChild(line);
+    box.appendChild(h('p', { id: 'zw', title: 'title\u200Bの中\u202Eも' }, 'ゼロ幅の文字: 金額は\u200B0\u200Cより\u200D大きい\uFEFF。（U+200B、U+200C、U+200D、U+FEFF が印として見えること）'));
+    box.appendChild(kv([['真偽値 false が消えないこと', false], ['真偽値 true', true]]));
+    var forbidden = ['purpose', 'gt-purpose', 'st-ok', 'mock', 'prov-real'], leaked = [];
+    Array.prototype.forEach.call(box.querySelectorAll('*'), function (e) { forbidden.forEach(function (c) { if (e.classList.contains(c)) leaked.push(c); }); });
+    var zw = box.querySelector('#zw'), ztext = zw.textContent, ztitle = zw.getAttribute('title');
+    var ok = leaked.length === 0 && !/[\u200B-\u200F\u202A-\u202E\uFEFF]/.test(ztext + ztitle) && ztext.indexOf('U+200B') >= 0 && box.textContent.indexOf('false') >= 0;
+    return [mockBlock('mockHostile', box), h('p', { id: 'inject-check' }, 'ページのスクリプトによる確認: ', h('strong', null, ok ? 'データの値はクラス名になっていない。ゼロ幅の文字は本文と title 属性の両方で印になっている。false は表示されている' : '失敗: ' + leaked.join(' ')))];
+  }));
   body.appendChild(sec('int64', 'INT64 の値が変わらずに表示されること（実際の報告による確認）', 1, function () {
     var want = ['9223372036854775807', '-9223372036854775808', '9007199254740993'], box = h('div'), tables = h('div');
     ['scene3-run-time-error', 'scene3-abs', 'scene1-cancelled-order'].forEach(function (k) {
