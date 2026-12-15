@@ -98,7 +98,7 @@ def conditionText : VerifyCondition → String
   | .bindings => "evidence does not belong to this run"
   | .evidenceMatched => "evidence names a proposition the requirement system does not have"
   | .implementation => "the dependency closure does not check against the compiled artifacts"
-  | .environment => "the execution environment is outside the supported range (the semantics digest of the project is not the one of this tool, or the dialect, the engine or a node kind is not supported)"
+  | .environment => "the execution environment is outside the supported range (the semantics digest of the project is not the one of this tool, or the dialect, the engine or a node kind is not supported). When the two semantics digests of the identification differ, the Flowtract Lean package the project is built against is not the one of this tool: make the revision the project requires (the entry flowtract-formal of its lakefile.toml, then `lake update`) the release this tool comes from, which `flowtract --version` names"
   | .support => "the dependency closure is outside the supported range"
   | .types => "a statement does not fit the target and its columns, an assumption is not defined, or an assumption is about a table that is not a legitimate input"
   | .nonempty => "the requirement system has no proposition: there is nothing to verify"
