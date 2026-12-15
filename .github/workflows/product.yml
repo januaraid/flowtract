@@ -18,8 +18,19 @@
 #                    analyzer/bundle.sha256 (computed again on the system that uses the files, before anything
 #                    is built with them); builds the Lean executables (flowtract-read, flowtract-model,
 #                    flowtract-translate, flowtract-verify) and the two fixture projects; builds and tests the
-#                    command line (cargo build, cargo test) with the module embedded and checks the executables
-#                    for paths of the build machine (scripts/check_no_local_paths.py); runs
+#                    command line (cargo build, cargo test) with the module embedded — the test of the
+#                    crate flowtract-analyzer lets the embedded machine code answer every request of the
+#                    analyzer self-test, which this job writes (analyzer/selftest/make_requests.py), and
+#                    compares the answers with the committed tables; it FAILS here if the requests are missing
+#                    (the variable CI) —; runs the tests that need a WebAssembly compiler at run time (the
+#                    package crates/flowtract-analyzer-compile-tests, outside the workspace, in a target
+#                    directory of its own: no invocation of the workspace builds it, so none puts the compiler
+#                    into the executables); then, after the last cargo invocation, checks the executables the
+#                    parts use for paths of the build machine (scripts/check_no_local_paths.py) and for the
+#                    WebAssembly compiler (scripts/check_no_compiler.py: a search for the names of the
+#                    compiler, with the test program that contains it as the positive control), and prints
+#                    the record of the build (`flowtract build-record`: the SHA-256 of the machine code
+#                    embedded for this system); runs
 #                    scripts/check_read.py (the reading of the compiled artifacts of testdata/shop); stores
 #                    what it built under a key of this run and attempt for the job checks.
 #   checks           per system four parts at the same time, each on a runner of its own, with the build
@@ -118,8 +129,13 @@ on:
       - "scripts/check_counterexample.py"
       - "scripts/check_verify_mathlib.py"
       - "scripts/check_no_local_paths.py"
+      - "scripts/check_no_compiler.py"
       - "testdata/shop/**"
       - "analyzer/bundle.sha256"
+      # the requests and the expected answers of the analyzer self-test, which a test of the crate
+      # flowtract-analyzer lets the embedded machine code answer
+      - "analyzer/selftest/**"
+      - "analyzer/compare/pbwire.py"
       - ".github/workflows/product.yml"
       - ".github/workflows/analyzer-module.yml"
       # after the patterns above: no Markdown file starts this workflow ...
@@ -289,8 +305,25 @@ jobs:
           # home are remapped to fixed names (scripts/check_no_local_paths.py says how), and the result is checked
           export CARGO_ENCODED_RUSTFLAGS="$($PY scripts/check_no_local_paths.py --flags)"
           cargo build --release --locked
+          # The requests of the analyzer self-test (fictional schema; written without any library). The test
+          # the_embedded_code_gives_the_answers_of_the_self_test lets the machine code embedded in this build
+          # (compiled for the base instruction set) answer all of them and compares with the committed tables
+          # analyzer/selftest/expected-*.tsv. With CI set, the test fails if this variable names nothing.
+          $PY analyzer/selftest/make_requests.py analyzer/selftest/selftest.json selftest-requests/analyze selftest-requests/table-names
+          export FLOWTRACT_SELFTEST_REQUESTS="$GITHUB_WORKSPACE/selftest-requests"
           cargo test --release --locked
+          # The tests that need a WebAssembly compiler at run time: a package outside the workspace, built
+          # into a directory of its own (not stored with the build outputs). It never builds the command line.
+          cargo test --release --locked --manifest-path crates/flowtract-analyzer-compile-tests/Cargo.toml --target-dir "$RUNNER_TEMP/compile-tests"
+          # After the last cargo invocation: the executables the parts will use.
           $PY scripts/check_no_local_paths.py "target/release/flowtract$EXE" "target/release/flowtract-dev$EXE"
+          # No WebAssembly compiler in them (a search for the names of the compiler; first the positive
+          # control: the test program built a moment ago contains the compiler, and the search must see it).
+          $PY scripts/check_no_compiler.py --present "$RUNNER_TEMP/compile-tests/release/deps/compile-*"
+          $PY scripts/check_no_compiler.py "target/release/flowtract$EXE" "target/release/flowtract-dev$EXE"
+          # The record of the build: the SHA-256 of the machine code embedded for this system, in the log.
+          "target/release/flowtract$EXE" build-record
+          "target/release/flowtract-dev$EXE" build-record
 
       - name: Check the reading of compiled artifacts
         run: |

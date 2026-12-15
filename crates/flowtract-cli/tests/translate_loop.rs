@@ -466,6 +466,26 @@ fn checks() {
     }
     let product = Command::new(env!("CARGO_BIN_EXE_flowtract")).arg("translate").args(case.args(&[])).env("FT_MOCK", "ok").output().unwrap();
     assert_eq!(product.status.code(), Some(5), "no Lean executable beside the product executable of the build directory");
+    // build-record: both executables of one build print the same record; it names the machine code this build
+    // embedded (the SHA-256 is computed by the executable from its own bytes), or `null` without a bundle
+    let record = |exe: &str, args: &[&str]| {
+        let run = Command::new(exe).arg("build-record").args(args).output().unwrap();
+        (run.status.code(), String::from_utf8(run.stdout).unwrap())
+    };
+    let (code, printed) = record(env!("CARGO_BIN_EXE_flowtract"), &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(record(env!("CARGO_BIN_EXE_flowtract-dev"), &[]), (code, printed.clone()));
+    assert!(printed.starts_with(&format!("{{\"schema\":\"{}\"", flowtract_cli::BUILD_RECORD_SCHEMA)), "{}", printed);
+    match flowtract_analyzer::precompiled() {
+        Some(built) => {
+            assert!(printed.contains(&format!("\"sha256\":\"{}\",\"bytes\":{},\"target\":\"{}\"", built.code_sha256, built.code_bytes, built.target)), "{}", printed);
+            assert!(printed.contains(&format!("\"moduleSha256\":\"{}\"", built.module_sha256)), "{}", printed);
+            assert!(printed.contains("\"nanCanonicalization\":true,\"cpuFeatures\":[]"), "{}", printed);
+        }
+        None => assert!(printed.contains("\"analyzer\":null"), "{}", printed),
+    }
+    assert_eq!(record(env!("CARGO_BIN_EXE_flowtract"), &["--format", "json"]).0, Some(2), "build-record takes no option");
+    println!("ok: build-record");
     println!("ok: the executables");
     let _ = std::fs::remove_dir_all(&work);
 }

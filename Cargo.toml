@@ -1,6 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/flowtract-core", "crates/flowtract-analyzer", "crates/flowtract-cli"]
+# The tests of flowtract-analyzer that need a WebAssembly compiler at run time are a package outside this
+# workspace (its Cargo.toml says why): no invocation here builds them, so none can put the compiler into the
+# executables of the product through the unification of features.
+exclude = ["crates/flowtract-analyzer-compile-tests"]
 
 [workspace.package]
 version = "0.1.0"

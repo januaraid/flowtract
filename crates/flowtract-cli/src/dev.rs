@@ -30,13 +30,16 @@
 //! hand-over to the translator, with every answer of the analyzer module): the means to run the translator by
 //! hand (`flowtract-translate < document`). It writes no file.
 //!
+//! `build-record` is the product operation of the same name (the record of the build of this executable;
+//! the two executables of one build embed the same machine code).
+//!
 //! `verify`, `check` and `instruct` with `--verifier <flowtract-verify> --generator <flowtract-model>
 //! [--analyzer-bundle <dir>]` first are the product operations of the same names with the paths of the Lean
 //! executables given.
 
 use std::path::PathBuf;
 
-use flowtract_cli::{docs, finish, parse_docs, read, read_input, translate, verify, Labels, Outcome, Tools, VerifyTools, LIMITS_BOUNDARY, TRUST_BOUNDARY};
+use flowtract_cli::{build_record, docs, finish, parse_docs, read, read_input, translate, verify, Labels, Outcome, Tools, VerifyTools, LIMITS_BOUNDARY, TRUST_BOUNDARY};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -54,6 +57,7 @@ fn main() {
             }
             Err(o) => o,
         },
+        Some("build-record") => build_record(&args[1..]),
         Some("read-input") => read_input(&args[1..]),
         Some("read") => match (args.get(1).map(String::as_str), args.get(2)) {
             (Some("--reader"), Some(reader)) => read(&args[3..], &PathBuf::from(reader)),

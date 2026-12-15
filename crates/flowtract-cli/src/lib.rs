@@ -49,7 +49,7 @@ pub mod translate;
 pub use bounded::LIMITS_BOUNDARY;
 use bounded::{Ended, Gate, Limits, Stopped, Written, DEFAULT_LIMITS};
 pub use read::{read, read_input, READ_BOUNDARY};
-pub use translate::{translate, Tools, TRANSLATE_BOUNDARY};
+pub use translate::{build_record, translate, Tools, BUILD_RECORD_SCHEMA, TRANSLATE_BOUNDARY};
 pub mod verify;
 pub use verify::{verify, VerifyTools, VERIFY_BOUNDARY};
 

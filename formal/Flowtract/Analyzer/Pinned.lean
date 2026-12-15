@@ -115,7 +115,8 @@ structure Machine where
   /-- The architecture the machine code was compiled for (`x86_64`, `aarch64`). -/
   architecture : String
   /-- The CPU features beyond the base instruction set of the architecture that the
-  machine code may use. -/
+  machine code may use: the settings of the architecture that the compiler recorded as
+  on in the code, as the shell read them there. -/
   cpuFeatures : List String
   deriving DecidableEq, Repr
 

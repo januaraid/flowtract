@@ -8,9 +8,13 @@ description = "Runs the analyzer bundle (a WebAssembly module without imports) o
 build = "build.rs"
 
 [features]
-# Compiling a module at run time (`Bundle::load`). For the tests of this crate only: the product is built
-# without it, so that its executables contain no WebAssembly compiler and run only the machine code that the
-# build script compiled and embedded.
+# Compiling a module at run time (`Bundle::load`). **No package of this workspace switches it on**: the product
+# is built without it, so that its executables contain no WebAssembly compiler and run only the machine code
+# that the build script compiled and embedded. The only user is the package
+# crates/flowtract-analyzer-compile-tests, which is not a member of the workspace (its own lock file, its own
+# build): Cargo unifies the features of a package over everything one invocation builds, so a member of the
+# workspace that needed this feature would put the compiler into the executables whenever both are built
+# together (`cargo test` did exactly that while the tests of this crate used the feature).
 compile = ["wasmtime/cranelift", "wasmtime/parallel-compilation"]
 
 [dependencies]
@@ -18,17 +22,11 @@ flowtract-core = { path = "../flowtract-core" }
 # Exact version: the runtime is part of what a translation is identified by (the shell reports it to the Lean
 # side, which compares it with the pinned one). Features: see THIRD-PARTY.md for why each one is on or off.
 # The same exact version is the build dependency below: the compiler that makes the machine code and the
-# runtime that loads it are one release (build.rs refuses a difference, and the runtime refuses to load code
-# of another version).
+# runtime that loads it are one release: the requirements are exact, so Cargo resolves one release for both
+# (Cargo.lock records it) and build.rs refuses two lines that differ. The runtime itself compares only the
+# major version when it loads code.
 wasmtime = { version = "=51.0.1", default-features = false, features = ["runtime", "std"] }
 
 [build-dependencies]
 flowtract-core = { path = "../flowtract-core" }
 wasmtime = { version = "=51.0.1", default-features = false, features = ["cranelift", "parallel-compilation", "std"] }
-
-[dev-dependencies]
-# the tests compile a small module of their own, and the analyzer module once more for a comparison
-flowtract-analyzer = { path = ".", features = ["compile"] }
-# one test asks the runtime itself what it refuses to load (the same version and features as the crate has in
-# the tests)
-wasmtime = { version = "=51.0.1", default-features = false, features = ["cranelift", "parallel-compilation", "runtime", "std"] }
