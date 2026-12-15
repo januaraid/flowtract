@@ -17,22 +17,62 @@
 //! (`flowtract_cli::translate`). `verify`, `check` and `instruct` build the Lean project with `lake`, prepare the
 //! hand-over of `translate` and start the verifier (`flowtract-verify`, expected beside this executable), which
 //! runs the translation step and the verification of the formal specification and asks the Lean kernel about
-//! the theorems of the project (`flowtract_cli::verify`).
+//! the theorems of the project (`flowtract_cli::verify`). `build-record` prints what this executable was built
+//! from and for (the analyzer module, the machine code compiled from it, the target); it reads no file, starts
+//! no program and judges nothing (`flowtract_cli::build_record`).
 
-use flowtract_cli::{docs, docs_site, finish, parse_docs, parse_site, read, translate, verify, Labels, Outcome, Tools, VerifyTools, LIMITS_BOUNDARY, READ_BOUNDARY, TRANSLATE_BOUNDARY, TRUST_BOUNDARY, VERIFY_BOUNDARY};
+use flowtract_cli::{build_record, docs, docs_site, finish, parse_docs, parse_site, read, translate, verify, Labels, Outcome, Tools, VerifyTools, LIMITS_BOUNDARY, READ_BOUNDARY, TRANSLATE_BOUNDARY, TRUST_BOUNDARY, VERIFY_BOUNDARY};
 
-/// An executable of Flowtract beside this one.
+/// An executable of Flowtract beside this one. Where this executable was started through a symbolic link (the
+/// way a package manager puts a program on the search path), "beside" means beside the file the link names.
 fn beside(name: &str) -> std::path::PathBuf {
     std::env::current_exe()
         .ok()
+        .map(|p| p.canonicalize().unwrap_or(p))
         .and_then(|p| p.parent().map(|d| d.join(format!("{}{}", name, std::env::consts::EXE_SUFFIX))))
         .unwrap_or_default()
+}
+
+/// What `flowtract --version` prints: where this executable comes from.
+///
+/// The version is provenance, not identification: what a result is bound to is identified by content (the
+/// digests in the answers of `translate` and in the report of `verify`). A release build is given its tag and
+/// its commit by whoever builds it, in the environment variables `FLOWTRACT_RELEASE_TAG` and
+/// `FLOWTRACT_RELEASE_COMMIT` (the release workflow of this repository does; this program reads no version
+/// control system). A release is a development build; there is no stable version.
+fn version_text() -> String {
+    let package = env!("CARGO_PKG_VERSION");
+    let mut lines = Vec::new();
+    match (option_env!("FLOWTRACT_RELEASE_TAG"), option_env!("FLOWTRACT_RELEASE_COMMIT")) {
+        (Some(tag), commit) if !tag.is_empty() => {
+            lines.push(format!("flowtract {} (development build, not a stable version)", tag.strip_prefix('v').unwrap_or(tag)));
+            lines.push(format!("release tag: {}", tag));
+            lines.push(format!("commit: {}", commit.filter(|c| !c.is_empty()).unwrap_or("not recorded")));
+            lines.push(format!(
+                "Lean package of this release, as a Lean project requires it in its lakefile.toml: [[require]] name = \"flowtract-formal\", git = \"https://github.com/januaraid/flowtract\", rev = \"{}\", subDir = \"formal\"",
+                tag
+            ));
+        }
+        _ => {
+            lines.push(format!("flowtract {} (development build from source, not a stable version; not a release: no tag and no commit were recorded when it was built)", package));
+        }
+    }
+    match flowtract_analyzer::Bundle::embedded() {
+        Some(bundle) => lines.push(format!("analyzer module: sha256 {} (descriptor set: sha256 {})", bundle.module_sha256(), bundle.descriptor_sha256())),
+        None => lines.push("analyzer module: none (this build contains no analyzer bundle)".to_string()),
+    }
+    lines.push("The version is provenance. What a result is bound to is identified by content: see the identification in the answers of translate and in the report of verify.".to_string());
+    lines.join("\n")
 }
 
 fn main() {
     let Ok(args) = std::env::args_os().skip(1).map(|a| a.into_string()).collect::<Result<Vec<String>, _>>() else {
         std::process::exit(finish(Outcome::Usage("an argument is not Unicode text".into())));
     };
+    if args.len() == 1 && args[0] == "--version" {
+        println!("{}", version_text());
+        std::process::exit(0);
+    }
     let outcome = match args.first().map(String::as_str) {
         Some("docs") => match parse_docs(&args[1..], &[]) {
             Ok((a, _)) => docs(&a, &Labels::default(), &beside("flowtract-model")),
@@ -51,13 +91,15 @@ fn main() {
                 pipeline: Tools { translator: beside("flowtract-translate"), generator: beside("flowtract-model"), analyzer_bundle: None, print_last_input: false },
             },
         ),
+        // decided here, by no definition of the specification: the record of the build of this executable
+        Some("build-record") => build_record(&args[1..]),
         Some("docs-site") => match parse_site(&args[1..]) {
             Ok(a) => docs_site(&a),
             Err(o) => o,
         },
-        Some(op) => Outcome::Usage(format!("operation {} is not available in this version; available: docs, docs-site, read, translate, verify, check, instruct", op)),
+        Some(op) => Outcome::Usage(format!("operation {} is not available in this version; available: docs, docs-site, read, translate, verify, check, instruct, build-record", op)),
         None => Outcome::Usage(format!(
-            "usage: flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract docs-site --catalogs <dir> --out <dir> [--overwrite yes] | flowtract read --framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] [--target <name>] [--format <human|json>] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract translate --framework <dataform|dbt> --dialect googlesql --engine bigquery --project <dir> --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] --target <name> [--format <json|lean>] [--out <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract verify --framework <dataform|dbt> --dialect googlesql --engine bigquery --project <dir> --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] --target <name> [--format <human|json>] [--out <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract check --artifact requirement --project <dir> [--target <name>] [--format <human|json>] | flowtract check --artifact proof <the pipeline options of verify> [--format <human|json>] | flowtract instruct --task prove <the pipeline options of verify> [--format <human|json>] [--out <dir>] [--overwrite yes]. docs: {} docs-site reads generated catalog data only and runs no Lean code. {} {} {} {} Exit codes: 0 delivered (verify: the verification is established; check: no problem found), 1 (verify and check only) a proposition is not proved or a product has a problem, 2 wrong use, 3 input not usable (for docs also an option this version does not have), 4 unsupported (read and translate: a feature, version or combination that is not supported), 5 a failure of the processing itself (the model generator, the reader or the translator could not be started, reported a failure of its own processing, ended abnormally or gave an answer that cannot be used; writing the output failed; for translate also: this build contains no analyzer bundle, or the analyzer module failed) or a run that a resource limit stopped.",
+            "usage: flowtract --version | flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract docs-site --catalogs <dir> --out <dir> [--overwrite yes] | flowtract read --framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] [--target <name>] [--format <human|json>] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract translate --framework <dataform|dbt> --dialect googlesql --engine bigquery --project <dir> --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] --target <name> [--format <json|lean>] [--out <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract verify --framework <dataform|dbt> --dialect googlesql --engine bigquery --project <dir> --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>] --target <name> [--format <human|json>] [--out <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] | flowtract check --artifact requirement --project <dir> [--target <name>] [--format <human|json>] | flowtract check --artifact proof <the pipeline options of verify> [--format <human|json>] | flowtract instruct --task prove <the pipeline options of verify> [--format <human|json>] [--out <dir>] [--overwrite yes] | flowtract build-record. docs: {} docs-site reads generated catalog data only and runs no Lean code. {} {} {} {} Exit codes: 0 delivered (verify: the verification is established; check: no problem found), 1 (verify and check only) a proposition is not proved or a product has a problem, 2 wrong use, 3 input not usable (for docs also an option this version does not have), 4 unsupported (read and translate: a feature, version or combination that is not supported), 5 a failure of the processing itself (the model generator, the reader or the translator could not be started, reported a failure of its own processing, ended abnormally or gave an answer that cannot be used; writing the output failed; for translate also: this build contains no analyzer bundle, or the analyzer module failed) or a run that a resource limit stopped.",
             TRUST_BOUNDARY, READ_BOUNDARY, TRANSLATE_BOUNDARY, VERIFY_BOUNDARY, LIMITS_BOUNDARY
         )),
     };

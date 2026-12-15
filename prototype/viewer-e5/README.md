@@ -58,19 +58,23 @@ To produce the real data again (the Lean executables built, a command line built
     python prototype/viewer-e5/collect_real.py <flowtract-dev> <flowtract-verify> <flowtract-model> <analyzer bundle dir> testdata/shop out/e5/reports
     python prototype/viewer-e5/extract.py out/e5 <commit>
 
-Readings (`data/real/readings.json`): REAL output of the read-back research prototype (research/readback, main
-commit a1dfd3c, format `flowtract-readback-prototype/1`); a research prototype, not a product function. The full
-output has 774 records (37.5 MB) and is not committed here; `build.py --readings <full readings.json>` selects the
-46 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
-`Flowtract.report_ignores_unformalized`, and of the fixture three statements, four generated goals and one
-assumption) and writes them to `data/real/readings.json` (table nodes that repeat a node of the reading are
+Readings (`data/real/readings.json`): REAL output of the read-back research prototype (research/readback, commit
+53b3168 of its own branch, the output after that prototype's independent review, not on main when it was
+selected; format `flowtract-readback-prototype/1`); a research prototype, not a product function. The full
+output has 874 records (40.8 MB; 783 propositions of the projects and 91 constructed test propositions of the
+prototype, corpus `cases`) and is not committed here; `build.py --readings <full readings.json>` selects the
+55 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
+`Flowtract.report_ignores_unformalized`, the two corrected map-lookup theorems, of the fixture three statements,
+four generated goals and one assumption, and seven test propositions shown on `#/readings` only and labelled as
+test cases of the prototype) and writes them to `data/real/readings.json` (table nodes that repeat a node of the reading are
 stored as a reference to it; nothing else is changed). The page renders the segments of a reading in the given
 order and writes no word of a reading itself; display aliases and the table form are those of the research
-output. There is no hand-written reading and no prototype-derived alias or table any more. The readings were computed at a1dfd3c and are shown
+output. There is no hand-written reading and no prototype-derived alias or table any more. A node or segment kind the page has no rule for is shown raw with the words
+"不明な種類" and is never dropped. The readings were computed at 53b3168 and are shown
 beside catalog data of a later revision (see `PROVENANCE.json`); nothing compares the two, and the provenance
 mark of a reading names its own commit. A proposition
 without a record is shown as "読み下し無し" with the reason. `#/readings` shows three good and three weak
-records side by side and the class counts of all 774 records.
+records side by side and the class counts of all records, taken from the data.
 
 Mock data (`data/mock/`): use scenes (`scenes.json`), the Lean-notation notes (`leanref.json`), the difference example
 (`diff.json`), items no real report has (`overlays.json`: a user-written assumption in the classes "unused" and
@@ -104,7 +108,13 @@ What the page does:
 * The application (`assets/*.js`, plain ES) builds the DOM with `createElement` and text nodes only. It assigns
   no markup, evaluates nothing, sets no event-handler attribute, and writes an `href` only when the value begins
   with `#` (in-page routes). All data is treated as untrusted text.
-* Bidirectional control characters in data are shown as visible `U+XXXX` marks instead of being applied.
+* Bidirectional control characters and zero-width characters (U+200B to U+200F, U+202A to U+202E, U+2060 to
+  U+2069, U+061C, U+FEFF, U+00AD) in data are shown as visible `U+XXXX` marks instead of being applied, in text,
+  in attribute values such as `title`, and in the document title.
+* No value of the data becomes a class name or an attribute name: every such value goes through a fixed
+  allow-list held in an object without a prototype; a value that is not listed gets a fixed neutral class and
+  is shown as text ("不明な値: ..."). The embedded data is parsed into objects without a prototype, and routes
+  are looked up with own-property checks; an unknown route shows a plain "no such page" and never a stack trace.
 * Long texts are folded behind a control and wrap anywhere.
 
 How it was tested (a finite check in one browser, not a proof): `data/mock/hostile.json` holds script elements,
@@ -115,6 +125,24 @@ strings, shown on the screen `#/hostile` and in a data table. With that screen o
 / `form` / `link` / `base` elements (0); the browser console had no message and the only network request was
 the page itself. The sources contain none of `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`,
 `eval`, `new Function`.
+
+Added after the independent review (fourth pass; the fixes have not been re-reviewed, and the review is not
+called passed): `#/hostile` runs class-list values, `__proto__`, `constructor`, zero-width characters and a
+boolean `false` through the real rendering functions and states the result; the routes `#/p/__proto__`,
+`#/p/constructor` and `#/p/toString/reqs` show "no such page" and leave `Object.prototype` without added keys;
+all 54 routes at three reader levels in the five states of a saved report rendered without a failure (900
+renders); at 375 px no route overflowed horizontally (108 renders, all folds open).
+
+## States of a saved report
+
+The page has no code that compares a report with the present specification or implementation. The bar "保存さ
+れた報告の状態" is a display switch only. Colours and the marks of a verdict are used only in the state
+"current"; in the states "needs re-verification" and "cannot confirm" every piece of report content is worded
+as what the saved report states, with the qualification; in the state "not provided" no report content is
+shown anywhere; the default state says that the prototype did not check the correspondence. Numbers the page
+itself counts (aggregates of the purpose tree, counts of verdicts and premises, sums of reading classes) carry
+the mark "試作の集計" and not the mark of real data. The rules proposed for the product are in
+docs/viewer-e5-design.md, section 12.
 
 Not claimed: that the page is safe against every input; that the CSP is a substitute for the hosting's access
 control; anything about the product's viewer.

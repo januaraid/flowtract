@@ -352,7 +352,6 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 name = "flowtract-analyzer"
 version = "0.1.0"
 dependencies = [
- "flowtract-analyzer",
  "flowtract-core",
  "wasmtime",
 ]

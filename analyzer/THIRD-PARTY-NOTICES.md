@@ -1,6 +1,13 @@
-# Third-party software in the analyzer module — DRAFT
+# Third-party software in the analyzer module
 
-Draft for review; not a legal statement and not complete enough to ship with a distribution yet.
+This list ships with every distribution of Flowtract (the directory `licenses/analyzer-module/` of a release
+archive holds this file and the licence files it names). It is the implementer's record of what is compiled
+into the module and under which licence; it is not a legal opinion, and the owner has not reviewed it.
+
+The licence files are in `LICENSES/` of this directory, each under the name given in the table. They were
+taken from the public source of each component at the version named, and the SHA-256 of each is the one
+recorded here when the list was made from the build (the files of the build and the files in `LICENSES/` are
+byte-identical where a SHA-256 is given in the table).
 
 How this list was made: `bazel cquery 'deps(//:flowtract_analyzer)' --notool_deps` at the pinned state of this
 directory (the dependency closure of the linked binary in the target configuration, without build tools), then
@@ -9,8 +16,10 @@ The licence names below are what those files say at their head; the SHA-256 is o
 Versions are the ones `MODULE.bazel.lock` resolved (`bazel mod graph`) or the official source's own
 `bazel/http_archive_deps.bzl` pins.
 
-Being in this closure means "given to the linker"; the linker drops what nothing refers to. Which entries are
-certainly in the module was checked in two ways, and the list says which applies:
+Being in this closure means "given to the linker"; the linker drops what nothing refers to. The licence file
+of every entry ships, also of the entries for which no evidence was found that anything of them is in the
+module: a notice too many does no harm, a missing one would. Which entries are certainly in the module was
+checked in two ways, and the list says which applies:
 
 * **by construction**: the module cannot exist without it (the analyzer itself, what its headers and generated
   code use everywhere, the embedded data, the C/C++ runtime);
@@ -37,7 +46,13 @@ certainly in the module was checked in two ways, and the list says which applies
 | googleapis (protos) | 0.0.0-20260929-28769825 | Apache License 2.0 | `LICENSE` c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 | strings found (`google/type/` descriptor file names) |
 | IANA time zone database (tzdata; compiled by tzcode's `zic`) | 2026f | public domain ("Unless specified below, all files in the tz code and data ... are in the public domain") | `LICENSE` 0613408568889f5739e5ae252b722a2659c02002839ad970a63dc5e9174b27cf | by construction; strings found (`TZif`, zone names) |
 | Emscripten system libraries (linked by the toolchain) | Emscripten 7.0.5 | "available under 2 licenses, the MIT license and the University of Illinois/NCSA Open Source License" | `LICENSE` 620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86 | by construction (C and C++ runtime) |
-| — musl libc, libc++, libc++abi, compiler-rt, libunwind, llvm-libc, the allocator (inside Emscripten's `system/lib`) | with Emscripten | each has its own file (`libc/musl/COPYRIGHT`, `libcxx/LICENSE.TXT`, `libcxxabi/LICENSE.TXT`, `compiler-rt/LICENSE.TXT`, ...) | **not read yet**; which of them are linked was not determined | by construction for libc and libc++; the others not determined |
+| — musl libc (inside Emscripten's `system/lib/libc/musl`) | with Emscripten | MIT, with the notices of the parts it took from elsewhere | `COPYRIGHT` b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b (`emscripten-musl-COPYRIGHT.txt`) | by construction (C runtime) |
+| — libc++, libc++abi, compiler-rt, libunwind (inside `system/lib`) | with Emscripten | Apache License 2.0 with LLVM exceptions; the files also carry the legacy LLVM licence (University of Illinois/NCSA, MIT) | `LICENSE.TXT` of each: 539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b, e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c, 1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d, b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d (`emscripten-libcxx-LICENSE.txt`, `-libcxxabi-`, `-compiler-rt-`, `-libunwind-`) | by construction for libc++ and libc++abi (C++ runtime); compiler-rt and libunwind not determined |
+| — llvm-libc (inside `system/lib/llvm-libc`) | with Emscripten | Apache License 2.0 with LLVM exceptions | `LICENSE.TXT` ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47 (`emscripten-llvm-libc-LICENSE.txt`) | not determined |
+| — the allocator: dlmalloc (`system/lib/dlmalloc.c`), Emscripten's default, since the build names no other (`-sMALLOC` is not set in `BUILD.bazel`) | with Emscripten | public domain (its head: released to the public domain, as explained at creativecommons.org/publicdomain/zero/1.0) | no licence file of its own | by construction (the module exports `malloc` and `free`) |
+
+The files of the Emscripten system libraries were read at the tag 7.0.5 of emscripten-core/emscripten after
+the list above was made; their SHA-256 are of the files as published there, not of files of the build.
 
 ## Derived files in this directory
 
@@ -58,11 +73,19 @@ reports build usage to its vendor unless `DO_NOT_TRACK` is set; `.bazelrc` sets 
 ## The self-test runner (not part of the module)
 
 `selftest/runner` links wasmtime 51.0.1 and its Rust dependencies (`Cargo.lock`). Their licences belong to the
-notice of whatever product embeds wasmtime and are not listed here.
+notice of whatever product embeds wasmtime and are not listed here (for the product:
+`crates/flowtract-analyzer/THIRD-PARTY.md` and, in a release archive, `licenses/rust-crates/`).
 
 ## Open
 
-* The notices inside the long licence files (ICU, BoringSSL, Emscripten's bundled libraries) must be read and
-  reproduced where they require it.
-* What the linker actually kept, for the entries marked "no evidence" (a link map would settle it).
-* The form in which notices ship with a Flowtract distribution (the form of distribution is not decided).
+* Whether shipping the licence files as they are satisfies every notice inside the long ones (ICU, BoringSSL,
+  musl) was judged by the implementer: the files are reproduced whole, nothing is taken out of them. No one
+  with legal training has read them.
+* What the linker actually kept, for the entries marked "no evidence" or "not determined" (a link map would
+  settle it). Their licence files ship all the same.
+* GoogleSQL ships no `NOTICE` file at the pinned tag (looked for at the root of the source); if a later version
+  has one, it has to ship as well (Apache License 2.0, section 4 d).
+* The Abseil patch of Flowtract changes two files of Abseil: the module is a modified build of Abseil, and of
+  GoogleSQL through the two patches of redivis/googlesql-wasm. `README.md` of this directory states the
+  changes; a distribution says that the module is Flowtract's own build of the official source and that
+  Google neither provides nor guarantees it.

@@ -5,7 +5,9 @@ specification-style text by a deterministic transformation and writes one JSON r
 proposition. It changes no product command and no output of the catalog; it only imports
 the formal package (`Generator.Math`, `Generator.Pretty`) as a library.
 
-The study report is `docs/readback-study.md` (Japanese). Nothing here is approved.
+The study report is `docs/readback-study.md` (Japanese). Nothing here is approved. An
+independent review of the first version found defects of the phrase table and of the table
+form; what was changed for them, and what was not, is chapter 10 of the report.
 
 ## What it reads
 
@@ -14,7 +16,11 @@ The study report is `docs/readback-study.md` (Japanese). Nothing here is approve
 - corpus `flowtract-supporting`: the other theorems listed there;
 - corpus `project`: a requirement project (the fixture `testdata/shop/dataform/flowtract`):
   the `post` of every `ReqDef`, the `pred` of every `AssumptionDef`, and every generated
-  goal (a definition of type `Prop`) of the modules named on the command line.
+  goal (a definition of type `Prop`) of the modules named on the command line;
+- corpus `cases`: the constructed propositions of `ReadbackCases.lean` (every definition
+  of type `Prop` of the module). They are test input of the prototype, not a
+  specification; most of them are false, and none is proved. They are kept out of the
+  statistics of the report.
 
 ## Running
 
@@ -23,9 +29,17 @@ and in `testdata/shop/dataform/flowtract`). Then:
 
     bash research/readback/run.sh
 
-It builds the prototype (`lake build readback` in this directory) and writes
-`out/readback/readings.json`, `stats.json` and `summary.txt` (the directory `out/` of the
-repository is git-ignored). Two runs give the same bytes.
+It builds the prototype and the test cases (`lake build readback ReadbackCases` in this
+directory) and writes `out/readback/readings.json`, `stats.json` and `summary.txt` (the
+directory `out/` of the repository is git-ignored). Two runs give the same bytes.
+
+`cases/must-differ.txt` lists pairs of constructed propositions that differ in one point a
+reader must be able to see (Nat against Int subtraction, a position against a key, the
+scope of a negation, …). With `--must-differ <file>` the program compares, for every pair,
+the structured text with every unfolding, the table form and the one-line form; it prints
+`must-differ: <n> pairs, <k> failures` and ends with exit code 1 if a pair has the same
+text in any of the three. This checks the listed pairs only, and only that the texts
+differ, not that either text is right.
 
 ## How a reading is made
 
@@ -46,6 +60,18 @@ repository is git-ignored). Two runs give the same bytes.
    that contain a `match`, a recursor or a `let`, results above a size bound, and anything
    deeper than `unfoldDepth` (4).
 4. A part no rule reads stays in Lean's notation (segment `lean` with a reason code).
+
+Rule for the phrase table (stated in the head of Vocab.lean): a phrase may say only what
+holds for every term it is chosen for. Where the head constant is a method of a type class,
+or an argument that is not shown decides the meaning (`GetElem?.getElem?`, `List.count`
+and `==` with their `BEq` instance, `Nat.cast`), the phrase has a guard on the instance,
+and a term no guard accepts gets no phrase and is left in Lean's notation (reason
+`instance-without-phrase`). Subtraction, division and remainder carry a note per type,
+worded after the symbol reference of `Generator.Math`; a relation between two bare numbers
+says whether they are natural numbers or integers; a type argument that is not shown and
+not fixed by the type of a shown argument is printed after the name. A binder whose type
+is a proposition (`∀ (h : p), …`) is read as a premise whose proof has a name, in all
+three forms. Nothing checks mechanically that a new phrase follows this rule.
 
 What is checked mechanically and what is not is section 4 of the study report. In short:
 the structure of the reading is tied to the term by the two comparisons; the wording of
@@ -68,8 +94,8 @@ proposition.
 | member | content |
 |---|---|
 | `id` | full name of the constant |
-| `corpus` | `flowtract`, `flowtract-supporting` or `project` |
-| `kind` | `theorem`, `statement` (ReqDef.post), `assumption` (AssumptionDef.pred), `goal` |
+| `corpus` | `flowtract`, `flowtract-supporting`, `project` or `cases` |
+| `kind` | `theorem`, `statement` (ReqDef.post), `assumption` (AssumptionDef.pred), `goal`, `case` |
 | `context` | for the Flowtract corpora: the conditions that list the theorem (`requirement`, `title`, `condition`, `about`; `provenance: "author"`) |
 | `author` | the documentation comment of the constant split by the convention `意味:` / `例:` / `変数:` (`provenance: "author"`), or null |
 | `lean` | the statement as Lean prints it |
@@ -86,6 +112,7 @@ proposition.
 | `linearText` | form (a): the word-for-word reading on one line |
 | `constants` | every constant the reading names (full names) |
 | `constantsWithoutAuthorMeaning` | those of them without a `意味:` text |
+| `distributionConstantsWithoutPhrase` | the constants of the Lean distribution that the reading shows by name because no phrase covers them; they count as names without an explanation |
 | `stats` | `size` (nodes of the display model), `class`, `nodes` (reading nodes per class), `reasons` (reason codes of parts left in Lean's notation), `unfolded`, `depth`, `mutants`, `mutantsReadDifferently` |
 
 A record without a reading has `reading: null` and `none: "<reason>"` (no such record
@@ -94,14 +121,16 @@ exists for the present corpora).
 `Node`:
 
     { "kind": "forall" | "tele" | "forall-step" | "premises" | "conclusion" | "exists" | "and"
-              | "or" | "not" | "iff" | "atom" | "term",
+              | "or" | "not" | "iff" | "atom" | "term" | "premise-named",
       "rule": "<phrase id>",
       "path": "<path of the sub-term>",
       "head": [ Seg ],            // the line of this node; empty for a block of steps
       "items": [ Node ],          // nested lines
       "expand": null | { "definition", "lean", "formula", "reading": Node } }   // unfolded definition
 
-`tele` is a block of steps (`forall-step`, `premises`, `conclusion`) and has an empty
+`premise-named` is a premise whose proof has a name (rule `prem-named`; its one item is
+the reading of the premise, or the premise in Lean's notation with the reason
+`binder-type` when it could not be read). `tele` is a block of steps (`forall-step`, `premises`, `conclusion`) and has an empty
 `head`; `forall` is the one-line form used when there is no premise; `term` occurs in the
 glossary only.
 
@@ -128,9 +157,11 @@ starts the term of an unfolded definition, whose own `formula` is in `expand`. E
 in `reading`, `table` and `formula` name the same sub-term, which is what mutual
 highlighting needs.
 
-Classes of a proposition (`stats.class`): `A` read by fixed phrases only; `B1` also names
-definitions of a specification, each with a `意味:` text of its author; `B2` at least one
-named definition has none; `C` some part is left in Lean's notation; `D` no reading.
+Classes of a proposition (`stats.class`): `A` read by fixed phrases only; `B1` also shows
+constants by name, each with a `意味:` text of its author; `B2` at least one constant shown
+by name has none — a constant of the Lean distribution without a phrase is such a name;
+`C` some part other than a type is left in Lean's notation (a proof term that is not a
+variable included); `D` no reading.
 
 `GlossaryEntry` (every constant a reading names, with those their definitions name):
 `name`, `kind` (`definition`, `field`, `constructor`, `type`, …), `type`, `author`, and for
@@ -142,13 +173,18 @@ a definition that can be read its `formula`, `reading`, `text`, `proposition`; o
 `match` (a `match` or recursor application), `type`, `proof`, `let` (a `let` whose parts
 do not read back), `projection-primitive`, `literal`, `open-term`, `recursor`,
 `internal-constant`, `exists-without-binder`, `operator-shape`, `applied-function-literal`,
-`no-rule`, `rule-without-phrase`.
+`no-rule`, `rule-without-phrase`, `instance-without-phrase` (the instance of a guarded
+phrase is not one a phrase was written for), `binder-type` (a premise with a named proof
+that could not be read), `proposition` (a proposition given as an argument that could not
+be read).
 
 ## Files
 
 - `Readback/Model.lean` — the reading model, `read` / `unread`, the unfolding of defined
   predicates;
-- `Readback/Vocab.lean` — the fixed phrases;
+- `Readback/Vocab.lean` — the fixed phrases, their guards and the notes per type;
 - `Readback/Render.lean` — segments, nodes, text and JSON;
 - `Readback/Main.lean` — the corpora, aliases, the table form, the exchanged-variant
-  check, statistics, the output.
+  check, the must-differ check, statistics, the output;
+- `ReadbackCases.lean`, `cases/must-differ.txt` — the constructed propositions and the
+  pairs that must read differently.

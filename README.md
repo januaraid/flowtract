@@ -52,11 +52,187 @@ be formalized; anything outside the formalized fragment is rejected, not approxi
 
 ## Installation and a first run
 
-**There is no distribution yet** (no installer, no release, no package): Flowtract is
-built from source, and some of what follows is a stated gap, not a finished procedure.
-The officially supported systems are Windows x86_64, Linux x86_64 and macOS arm64;
-which of them the present state was actually run on is listed under
-[Current status](#current-status).
+Flowtract is distributed as **development builds**: pre-releases on the
+[Releases page](https://github.com/januaraid/flowtract/releases) of this repository,
+with tags of the form `v0.1.0-dev.N`. They are not stable versions, they are not
+code-signed, and a later build may change commands, formats and the formal
+specification. There is no installer and no package of a package manager yet (planned;
+see [Current status](#current-status)). The officially supported systems are Windows
+x86_64, Linux x86_64 and macOS arm64.
+
+State of this procedure, exactly: the archives are built, checked and tried by the
+workflow `.github/workflows/release.yml` (it unpacks each archive in a clean directory
+and runs the steps below up to the established verification of the sample, on the three
+systems). When this section was written that workflow had not yet run on GitHub; the
+packaging and the steps below had been run on one Windows machine, from a locally built
+archive. What a release was actually tried on is on its release page.
+
+### What you need
+
+- **The archive of your system** from the release page:
+  `flowtract-<version>-windows-x86_64.zip`, `flowtract-<version>-linux-x86_64.tar.gz` or
+  `flowtract-<version>-macos-arm64.tar.gz`. The Windows archive of a local build was
+  141 MB and 476 MB unpacked; the Linux one is larger (about 1 GB unpacked, estimated
+  from a local build: there all four Lean programs contain the Lean library); the macOS
+  one was not built yet. The release page states the sizes.
+- **Git**, and **Lean** through its toolchain manager
+  [elan](https://github.com/leanprover/elan). A Lean project names its toolchain in the
+  file `lean-toolchain`, and elan downloads it when it is first used (about 3 GB).
+- Dataform or dbt only to compile a pipeline of your own; the sample comes with compiled
+  artifacts.
+
+Not needed: Rust, a C or C++ compiler, Bazel, a WebAssembly toolchain, Docker, WSL,
+Python, administrator rights. Flowtract itself connects to nothing. `lake`, the build
+tool of Lean, which Flowtract starts in your Lean project, fetches the Lean packages
+that project requires — among them the Flowtract Lean package, from this repository.
+
+### Install
+
+Nothing is installed outside the directory you unpack; removing it removes Flowtract.
+Replace `v0.1.0-dev.N` and `0.1.0-dev.N` by the release you chose.
+
+Windows (PowerShell):
+
+```powershell
+$tag = "v0.1.0-dev.N"; $name = "flowtract-$($tag.Substring(1))-windows-x86_64"
+curl.exe -sSfLO "https://github.com/januaraid/flowtract/releases/download/$tag/$name.zip"
+curl.exe -sSfLO "https://github.com/januaraid/flowtract/releases/download/$tag/$name.zip.sha256"
+(Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower(); Get-Content "$name.zip.sha256"   # the same value twice
+Expand-Archive "$name.zip" -DestinationPath .
+$env:Path = "$PWD\$name\bin;$env:Path"
+flowtract --version
+```
+
+Linux (bash) and macOS (zsh, bash):
+
+```sh
+tag=v0.1.0-dev.N; name=flowtract-${tag#v}-linux-x86_64      # on a Mac: ...-macos-arm64
+curl -sSfLO "https://github.com/januaraid/flowtract/releases/download/$tag/$name.tar.gz"
+curl -sSfLO "https://github.com/januaraid/flowtract/releases/download/$tag/$name.tar.gz.sha256"
+sha256sum -c "$name.tar.gz.sha256"                           # on a Mac: shasum -a 256 -c ...
+tar -xzf "$name.tar.gz"
+export PATH="$PWD/$name/bin:$PATH"
+flowtract --version
+```
+
+`flowtract --version` prints the release tag, the commit, that it is a development
+build, and the `[[require]]` entry a Lean project uses for the Lean package of that
+release. The setting of the search path above holds for the current terminal session;
+to keep it, add the `bin` directory to the search path of your account. Keep the
+unpacked directory together: `flowtract` starts four other programs from its own
+directory. The file `README.txt` in the archive repeats these steps; `VERSION` has the
+identification of the build; `THIRD-PARTY-NOTICES.md` and `licenses/` have the notices
+of the third-party software in the executables.
+
+**The executables are not code-signed** (signing is an open item). A checksum shows
+that the download is the published file, not who built it. On macOS a file downloaded
+with a web browser is marked as quarantined and an unsigned program from it is not
+started; a download with `curl`, as above, is not marked. If you used a browser, the
+mark can be taken off the one unpacked directory with
+`xattr -dr com.apple.quarantine <directory>` after comparing the checksum; do not
+switch Gatekeeper off for the whole system. On Windows, SmartScreen may warn when a
+downloaded program is started from Explorer.
+
+### A first run: verify the sample
+
+The archive contains `examples/shop`: the fictional shop of this repository — a Lean
+project with the requirements and proofs of the table `mart.valid_orders` for Dataform
+and one for dbt, and the compiled artifacts of both.
+
+Windows (PowerShell):
+
+```powershell
+cd "$name\examples\shop\dataform\flowtract"
+lake update      # fetches the Flowtract Lean package of the release; writes lake-manifest.json
+lake build       # compiles what the sample uses of it
+$env:Path = "$(lean --print-prefix)\bin;$env:Path"    # Windows only, required (see below)
+cd ..\..
+flowtract verify --framework dataform --dialect googlesql --engine bigquery `
+  --project dataform\flowtract --compiled artifacts\dataform\compile.json `
+  --target flowtract-fixture.mart.valid_orders
+$LASTEXITCODE
+```
+
+Linux and macOS:
+
+```sh
+cd "$name/examples/shop"
+(cd dataform/flowtract && lake update && lake build)
+flowtract verify --framework dataform --dialect googlesql --engine bigquery \
+  --project dataform/flowtract --compiled artifacts/dataform/compile.json \
+  --target flowtract-fixture.mart.valid_orders
+echo $?
+```
+
+Expected: exit code 0 and a report that begins `VERIFICATION ESTABLISHED: every formal
+proposition of the requirement system of flowtract-fixture.mart.valid_orders (3) is
+proved, and so is the normal execution of the pipeline under the stated assumptions.`
+What exit code 0 means, and what it does not, is under
+[Verifying a final table](#verifying-a-final-table). On the one Windows machine this
+was tried on, `lake update` took about 5 seconds, `lake build` 11 to 13 seconds (it
+compiles the about twenty modules of the Flowtract package the sample imports, not the
+whole package) and one `verify` 10 to 33 seconds; the first use of a toolchain adds its
+download.
+
+The same table from the three dbt compile results, and the translation alone (which is
+not a verification):
+
+```sh
+(cd dbt/flowtract && lake update && lake build)
+flowtract verify --framework dbt --dialect googlesql --engine bigquery \
+  --project dbt/flowtract --compiled artifacts/dbt/creation \
+  --compiled-incremental artifacts/dbt/incremental --compiled-full-refresh artifacts/dbt/full-refresh \
+  --target flowtract-fixture.mart.valid_orders
+flowtract translate --framework dataform --dialect googlesql --engine bigquery \
+  --project dataform/flowtract --compiled artifacts/dataform/compile.json \
+  --target flowtract-fixture.mart.valid_orders
+```
+
+(On PowerShell the line continuation is a backtick.)
+
+Things to know:
+
+- **Windows: the `bin` directory of the Lean toolchain must be on the search path** —
+  the output of `lean --print-prefix`, run in the Lean project, followed by `\bin`. Two
+  of the programs use the Lean DLLs of the toolchain, and the directory of elan's
+  launchers is not enough; without it `flowtract` ends with exit code 5 and a message
+  that says what to do. On Linux the programs contain the Lean libraries.
+- `verify` builds the Lean project into a directory `.flowtract` inside it (keep it out
+  of Git) and leaves the project's own `.lake/build` alone. `translate` reads the
+  declared schemas from the project's ordinary build output, so it needs the
+  `lake build`.
+- `lake update` writes `lake-manifest.json`, which pins the exact commit of every
+  package: commit that file with a project of your own.
+
+### A project of your own
+
+A Lean project that Flowtract verifies selects the Lean toolchain of the release in its
+`lean-toolchain` file (the line is in `VERSION` and in the sample) and requires the
+Flowtract Lean package of the release in its `lakefile.toml`:
+
+```toml
+[[require]]
+name = "flowtract-formal"
+git = "https://github.com/januaraid/flowtract"
+rev = "v0.1.0-dev.N"
+subDir = "formal"
+```
+
+The revision must be the release your `flowtract` comes from: `verify` compares the
+semantics digest of the package the project is built against with its own, and a
+difference never establishes a verification (the report then says to make the revision
+the release that `flowtract --version` names and to run `lake update`). The version and
+the tag are provenance only; what a result is bound to is identified by content.
+The layout of such a project is under
+[Recommended layout of a user's repository](#recommended-layout-of-a-users-repository).
+
+The practical guides, `docs/verify-guide.md` and `docs/translate-guide.md`, are written
+**in Japanese only** (a gap for readers of English); this file is the English account.
+
+### Building from source
+
+Needed only to work on Flowtract itself. The checks of this repository and the catalog
+are under [Building and generating the catalog](#building-and-generating-the-catalog).
 
 What you need:
 
@@ -75,11 +251,10 @@ What you need:
   Mac of the trial below was older).
 - **The analyzer bundle** (`flowtract_analyzer.wasm`, `flowtract_analyzer.desc`): the
   GoogleSQL analyzer as a WebAssembly module, embedded into the command line when it is
-  built. It is not committed. Today it can be obtained in two ways only: build it from
+  built. It is not committed. For a build from source it can be obtained in two ways: build it from
   the recipe in `analyzer/` (Linux x86_64, tens of minutes), or download the artifact
   `analyzer-module` of a run of the workflow "Analyzer module" — which GitHub gives to
-  logged-in users only and keeps for a limited time. **How the bundle is distributed is
-  not decided** (an open item for the owner). `analyzer/bundle.sha256` states the
+  logged-in users only and keeps for a limited time. (A release archive needs neither: the module is inside its `flowtract`.) `analyzer/bundle.sha256` states the
   SHA-256 the two files must have. Without the bundle the build succeeds, and
   `translate`, `instruct`, `check --artifact proof` and `verify` end with exit code 5;
   `read` and the catalog commands work.
@@ -93,8 +268,8 @@ including optional tools (Dataform, dbt, Node, a Python), about 5.3 GB for Flowt
 alone, of which the Lean toolchain is 3.0 GB; the product peaked at about 1.5 GB of
 memory. That trial reached an established verification of the fixture, but not from
 public information alone: the gaps it found (the bundle, how the executables are put
-together, the Python version, no installation section, no command block) are what this
-section now states. The present state (commit `a933fc5`) was later built and run on
+together, the Python version, no installation section, no command block) are what the
+release archives and this section answer. The present state (commit `a933fc5`) was later built and run on
 the same Mac, in the same trial directory, by the developers and not as a second
 first-installation trial; with Mathlib fetched for the Mathlib example that directory
 is about 15 GB.
@@ -126,7 +301,8 @@ executables in `formal/.lake/build/bin/`. There are two ways to run them:
   `<somewhere>/bin`. For `translate`, `flowtract-model` also needs the compiled formal
   package beside it, at `<somewhere>/lib/lean` (a copy of, or a link to,
   `formal/.lake/build/lib/lean`); without it `translate` ends with exit code 5 and says
-  that the compiled formal package was not found. No script does this assembly.
+  that the compiled formal package was not found. `scripts/release_package.py` does this
+  assembly for a release archive.
 
 A first run, on the fictional shop of this repository (from the repository root; the
 same table from the Dataform artifact and from the three dbt compile results):
@@ -157,8 +333,8 @@ target/release/flowtract-dev verify --verifier $B/flowtract-verify --generator $
   --target $T
 ```
 
-Expected: the first line `VERIFICATION ESTABLISHED for flowtract-fixture.mart.valid_orders`,
-exit code 0, the three business propositions reported as proved and, in its own
+Expected: a report that begins with `VERIFICATION ESTABLISHED` for
+`flowtract-fixture.mart.valid_orders`, exit code 0, the three business propositions reported as proved and, in its own
 section, normal execution reported as proved. A run took about 10 seconds on the
 Windows development machine (Dataform 9.9 to 10.1 s, dbt 10.2 to 10.3 s; three runs
 each). The run builds the Lean project of the fixture into a directory `.flowtract`
@@ -166,11 +342,6 @@ inside that project, which is ignored by Git; the fixture projects need no `lake
 of their own for `verify` (they do for `translate`, which reads the project's ordinary
 build output). What exit code 0 means, and what it does not, is under
 [Verifying a final table](#verifying-a-final-table).
-
-The practical guides, `docs/verify-guide.md` and `docs/translate-guide.md`, are written
-**in Japanese only**; this file is the English account. The checks of this repository
-and the catalog are under
-[Building and generating the catalog](#building-and-generating-the-catalog).
 
 ## How it is meant to work
 
@@ -1635,11 +1806,13 @@ Third-party software. A `flowtract` executable built with the analyzer bundle co
 the analyzer module — a compilation of the GoogleSQL source of Google (Apache License
 2.0) together with the libraries that source depends on (Abseil, Protocol Buffers, ICU,
 RE2 and others) and the IANA time zone database — and the WebAssembly runtime Wasmtime
-with its dependencies. The lists are `analyzer/THIRD-PARTY-NOTICES.draft.md` (a draft:
-not complete enough to accompany a distribution) and
-`crates/flowtract-analyzer/THIRD-PARTY.md` (generated from the Rust dependency graph);
-two of the patches applied to the GoogleSQL build are copied from
-redivis/googlesql-wasm (MIT, `analyzer/LICENSES/`). The notices a distribution has to
-carry and the conditions of redistribution are not settled; no binary is distributed.
+with its dependencies. The lists are `analyzer/THIRD-PARTY-NOTICES.md` (with the licence
+texts in `analyzer/LICENSES/`) and `crates/flowtract-analyzer/THIRD-PARTY.md` (generated
+from the Rust dependency graph); two of the patches applied to the GoogleSQL build are
+copied from redivis/googlesql-wasm (MIT). The Lean programs of a release contain what
+the Lean toolchain links into an executable (the Lean runtime and library, GMP, libuv
+and others). A release archive carries `THIRD-PARTY-NOTICES.md`
+(`distribution/THIRD-PARTY-NOTICES.md`), which says which executable contains what and
+lists what is not settled, and the licence texts in `licenses/`.
 The module is Flowtract's own build: Google neither provides it nor guarantees its
 behaviour.

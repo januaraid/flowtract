@@ -193,6 +193,13 @@ per file, what `Flowtract.Effects.writeEffect` decides for the operation (`Effec
 goals module, the work package as `markedObject`, the instruction text), so a second
 `instruct --out` replaces all of them while nobody has changed them.
 
+    flowtract-verify --identity
+
+reads nothing and prints what this program was compiled with, as one JSON object: `semanticsDigest`
+(the semantics digest of the tool, `Verifier.Digest.toolSemantics`) and `lean` (version and source
+revision of the Lean distribution, `Verifier.Kernel.compiledLean`). It is for whoever packages or
+installs the program (the identity file of a release); no judgement reads it.
+
 Exit status: 0 if a step document was written, whatever it says; 1 if this program itself
 failed (a document is not what the protocol says).
 -/
@@ -1053,6 +1060,9 @@ def main (args : List String) : IO UInt32 := do
       match ← Verifier.specificationFilesStep j with
       | .error e => fail e
       | .ok j => put j
+  | ["--identity"] =>
+    put (Json.mkObj [("semanticsDigest", .str Verifier.Digest.toolSemantics),
+      ("lean", .str Verifier.Kernel.compiledLean)])
   | ["--write-effects", operation] =>
     match (Translator.parseStrict "the input" input).bind (Verifier.writeEffects operation) with
     | .error e => fail e
@@ -1065,5 +1075,5 @@ def main (args : List String) : IO UInt32 := do
       | .error e => fail e
       | .ok j => put j
   | _ =>
-    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/1 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects <operation>"
+    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/1 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects <operation> | flowtract-verify --identity"
     pure 2

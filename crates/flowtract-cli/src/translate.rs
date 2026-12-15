@@ -105,10 +105,12 @@
 //!
 //! Run-time behaviour: this code uses no network (`lake` may fetch a toolchain or a package the project
 //! requires and does not have), and no SQL is run anywhere but inside the analyzer module, which has no
-//! access to anything. The analyzer module was compiled to machine code when this program was built: the
-//! program contains no WebAssembly compiler, and no compiled code of the analyzer is read from a file. The
-//! build runs `lake` and the Lean compiler on code of the project, with the rights of the caller, as for
-//! `verify`. Written are the build area of the project and the one file in the directory `--out` names. The generator
+//! access to anything. No WebAssembly compiler: the analyzer module was compiled to machine code when this
+//! program was built; the program is built without a WebAssembly compiler — no package of the workspace switches
+//! the compiler on, and `scripts/check_no_compiler.py` looks at the executables —; no compiled code of the
+//! analyzer is read from a file. The build runs `lake` and the Lean compiler on code of the project, with the
+//! rights of the caller, as for `verify`. Written are the build area of the project and the one file in the
+//! directory `--out` names. The generator
 //! loads the Lean modules compiled in this run, as data; like every Lean
 //! program that loads compiled modules it needs the shared library of the Lean toolchain, which this program
 //! does not locate (as for `docs`: the caller's environment has to provide it — on Windows the `bin`
@@ -389,6 +391,69 @@ fn step_of(answer: &str) -> Result<Value, Outcome> {
     Ok(step)
 }
 
+/// The format of the answer of `build-record`.
+pub const BUILD_RECORD_SCHEMA: &str = "flowtract-build-record/1";
+
+/// `flowtract build-record` (and `flowtract-dev build-record`): what this executable was built from and for,
+/// as one JSON document. No definition of the formal specification decides this operation and it judges
+/// nothing: it reads no file, starts no program, runs no analyzer and takes no option (an argument is wrong
+/// use, 2). It exists so that the machine code built into an executable can be identified — the answers of
+/// `translate` and the reports of `verify` name the analyzer module and are the same on every system, so they
+/// do not name the machine code, which differs by target.
+///
+/// `analyzer` is `null` in a build without a bundle. Otherwise: the SHA-256 and size of the WebAssembly module
+/// the machine code was compiled from (as the build recorded them; the module is not in the executable), the
+/// SHA-256 of the descriptor set (computed now), and of the machine code its SHA-256 **computed now from the
+/// bytes in this executable**, its size, the target and architecture it was compiled for, and what the
+/// compiler recorded in it (the version text — the major version of the runtime —, NaN canonicalization, the
+/// settings of the architecture that are on). If the SHA-256 computed now is not the one the build script
+/// computed when it wrote the code, or the record cannot be read, the run is a failure (5).
+pub fn build_record(args: &[String]) -> Outcome {
+    if !args.is_empty() {
+        return Outcome::Usage("build-record takes no option: it prints what this executable was built from and for".into());
+    }
+    let analyzer = match (Bundle::embedded(), flowtract_analyzer::precompiled(), flowtract_analyzer::embedded_code_sha256(), flowtract_analyzer::embedded_record()) {
+        (Some(bundle), Some(built), Some(code_sha256), Some(record)) => {
+            if code_sha256 != built.code_sha256 {
+                return failed(format!("the machine code of the analyzer module in this executable has the sha256 {}, and the build recorded {}", code_sha256, built.code_sha256));
+            }
+            let (Some(record), Ok(compiled_as)) = (record, bundle.compiled_as()) else {
+                return failed("the record of the compiler in the machine code built into this program cannot be read");
+            };
+            obj(vec![
+                ("moduleSha256", Value::s(built.module_sha256)),
+                ("moduleBytes", Value::Num(built.module_bytes.to_string())),
+                ("descriptorSha256", Value::s(bundle.descriptor_sha256())),
+                (
+                    "machineCode",
+                    obj(vec![
+                        ("made", Value::s(flowtract_analyzer::MACHINE_CODE)),
+                        ("sha256", Value::s(&code_sha256)),
+                        ("bytes", num(built.code_bytes)),
+                        ("target", Value::s(built.target)),
+                        ("architecture", Value::s(built.architecture)),
+                        ("recordedRuntimeVersion", Value::s(&record.runtime_version)),
+                        ("recordedTarget", Value::s(&record.target)),
+                        ("nanCanonicalization", Value::Bool(compiled_as.nan_canonicalization)),
+                        ("cpuFeatures", Value::Arr(compiled_as.cpu_features.iter().map(|f| Value::s(f)).collect())),
+                    ]),
+                ),
+            ])
+        }
+        _ => Value::Null,
+    };
+    let document = obj(vec![
+        ("schema", Value::s(BUILD_RECORD_SCHEMA)),
+        ("tool", obj(vec![("name", Value::s("flowtract")), ("version", Value::s(env!("CARGO_PKG_VERSION")))])),
+        ("target", Value::s(flowtract_analyzer::TARGET)),
+        ("runtime", obj(vec![("name", Value::s(flowtract_analyzer::RUNTIME_NAME)), ("version", Value::s(flowtract_analyzer::RUNTIME_VERSION))])),
+        ("analyzer", analyzer),
+    ]);
+    let mut text = String::new();
+    document.write(&mut text);
+    Outcome::Delivered(text)
+}
+
 /// The analyzer bundle of this program: the machine code and the descriptor set its build embedded.
 ///
 /// The product has no other. `flowtract-dev --analyzer-bundle <dir>` names the directory of the bundle the
@@ -514,6 +579,9 @@ pub(crate) fn pipeline_head(options: &[(String, String)], tools: &Tools, run: &R
         .and_then(value::parse)
         .map_err(|e| failed(format!("the model generator flowtract-model printed schemas that cannot be used: {}", e)))?;
     let identity = bundle.identity(&ENGINE).map_err(|e| failed(e.to_string()))?;
+    // read from the record of the compiler in the embedded machine code, not from a constant of this program
+    let compiled_as = bundle.compiled_as().map_err(|e| failed(e.to_string()))?;
+
     let head: Vec<(String, Value)> = vec![
         ("schema".into(), Value::s(INPUT_SCHEMA)),
         ("framework".into(), once(options, "framework")),
@@ -541,14 +609,14 @@ pub(crate) fn pipeline_head(options: &[(String, String)], tools: &Tools, run: &R
                         ("fuel", num(ENGINE.fuel)),
                         ("freshInstancePerCall", Value::Bool(flowtract_analyzer::FRESH_INSTANCE_PER_CALL)),
                         ("machineCode", Value::s(flowtract_analyzer::MACHINE_CODE)),
-                        ("nanCanonicalization", Value::Bool(flowtract_analyzer::NAN_CANONICALIZATION)),
+                        ("nanCanonicalization", Value::Bool(compiled_as.nan_canonicalization)),
                     ]),
                 ),
                 (
                     "machine",
                     obj(vec![
                         ("architecture", Value::s(flowtract_analyzer::ARCHITECTURE)),
-                        ("cpuFeatures", Value::Arr(flowtract_analyzer::CPU_FEATURES.iter().map(|f| Value::s(f)).collect())),
+                        ("cpuFeatures", Value::Arr(compiled_as.cpu_features.iter().map(|f| Value::s(f)).collect())),
                     ]),
                 ),
             ]),

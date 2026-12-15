@@ -216,5 +216,5 @@ and, by the rule's source, nothing is sent.
 
 * No run on Linux natively, macOS or arm64; the workflow has never run (it is not pushed).
 * No committed lock file (above); no build on a second machine.
-* The licence notices are a draft (`/analyzer/THIRD-PARTY-NOTICES.draft.md`).
+* The licence notices are a draft (`/analyzer/THIRD-PARTY-NOTICES.md`, which was a draft when this was written).
 * BigQuery was not consulted for any of this.

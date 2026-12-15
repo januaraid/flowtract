@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""The checks of a release archive before it is published.
+
+    python scripts/release_check.py <archive> ... [--write-sums <file>] [--write-notes <file>] [--list]
+
+For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <archive>.sha256 beside it):
+
+  1. the SHA-256 of the archive is the one its .sha256 file states;
+  2. the archive unpacks to exactly one top directory named like the archive, has no link, no absolute
+     path and no path that leaves that directory;
+  3. what a release has to contain is there: the five executables, the compiled formal package, LICENSE,
+     THIRD-PARTY-NOTICES.md, the licence directories of the analyzer module, of the Lean runtime and of the
+     Rust packages (with every licence file analyzer/THIRD-PARTY-NOTICES.md names), VERSION, README.txt, the
+     sample; and nothing is there that this list does not know (a file in an unexpected place fails);
+  4. VERSION says development build, names a tag of the form v*-dev.*, a full commit, and the SHA-256 it
+     states for each executable is the one of the file; the analyzer module it names is the one of
+     analyzer/bundle.sha256 of this checkout;
+  5. no executable contains the compiler of the WebAssembly runtime (it would, if it was rebuilt by
+     `cargo test`), and no file contains a path of this machine (scripts/check_no_local_paths.py: the home directory, the
+     Cargo home, the rustup home, the workspace directory) or the home directory of a GitHub-hosted runner;
+  6. no text file contains something that looks like a credential (a private key, a token of GitHub, of a
+     cloud provider or of a chat service, a line that assigns a password or secret), and outside licenses/
+     no text file contains an e-mail address (addresses in the domains reserved for examples are not counted);
+  7. the sample projects require the Flowtract Lean package by the tag of the release, from the public
+     repository unless --allow-git names another address, and bring no lake-manifest.json and no build output.
+
+--write-sums <file>: after all archives passed, writes the list of their SHA-256 in the form of sha256sum.
+--write-notes <file>: after all archives passed, writes the text of the release page (Markdown) from what the
+archives state about themselves; it fails if the archives do not agree on tag, commit, semantics digest,
+analyzer module and Lean toolchain.
+--list: prints every file of every archive with its size.
+
+Exit code 0: every check passed. 1: a check failed (each failure is printed). 2: wrong use.
+
+What this does NOT show: that the licence notices are legally sufficient; that the executables are free of
+every trace of the build machine (only the directories named above are looked for); that the product makes
+no network connection (that is a property of the source: see the comment at the head of
+.github/workflows/release.yml for how it is known); anything about what the executables do. It is a check of
+this repository, not a function of the product; it starts nothing and connects to nothing.
+"""
+
+import hashlib
+import re
+import sys
+import tarfile
+import tempfile
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_no_local_paths  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+EXECUTABLES = ["flowtract", "flowtract-model", "flowtract-read", "flowtract-translate", "flowtract-verify"]
+TOP_FILES = {"LICENSE", "THIRD-PARTY-NOTICES.md", "VERSION", "README.txt"}
+TOP_DIRECTORIES = {"bin", "lib", "licenses", "examples"}
+LEAN_LICENCES = {"LICENSE", "LICENSES", "GPL-3.0.txt", "LGPL-3.0.txt", "libuv-LICENSE.txt", "libuv-LICENSE-extra.txt"}
+# home directories of GitHub-hosted runners: looked for wherever this check runs
+# an executable that contains the compiler of the WebAssembly runtime was not built as a release is
+# (see scripts/release_package.py, which has the same list)
+COMPILER_MARKS = [b"cranelift-codegen", b"regalloc2"]
+RUNNER_HOMES = [b"/home/runner/", b"/users/runner/", b"c:\\users\\runneradmin", b"c:/users/runneradmin", b"d:\\a\\flowtract", b"d:/a/flowtract"]
+CREDENTIALS = [
+    ("a private key", re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("a GitHub token", re.compile(rb"\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{40,}")),
+    ("a cloud access key", re.compile(rb"\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{35}\b|\bya29\.[0-9A-Za-z_-]{20,}")),
+    ("a service account key", re.compile(rb'"private_key(_id)?"\s*:')),
+    ("a chat service token", re.compile(rb"\bxox[abprs]-[0-9A-Za-z-]{10,}")),
+    ("an assigned password or secret", re.compile(rb"(?i)\b(password|passwd|secret|api[_-]?key|access[_-]?token)\b\s*[:=]\s*[\"'][^\"'\s]{6,}[\"']")),
+]
+EMAIL = re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+# addresses in the domains reserved for examples (RFC 2606) name nobody: the fictional fixture has some
+RESERVED = re.compile(rb"@(([A-Za-z0-9-]+\.)*example\.(com|org|net)|[A-Za-z0-9.-]+\.(example|invalid|test))$", re.I)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def is_text(data):
+    if b"\0" in data[:8192]:
+        return False
+    try:
+        data.decode("utf-8")
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
+def unpack(archive, into, problems):
+    """The names of the members, after unpacking them into `into`."""
+    names = []
+    if archive.name.endswith(".zip"):
+        with zipfile.ZipFile(archive) as z:
+            for info in z.infolist():
+                kind = (info.external_attr >> 16) & 0o170000
+                if kind not in (0, 0o100000, 0o040000):
+                    problems.append(f"{info.filename}: not a regular file or directory")
+                names.append(info.filename)
+            if not bad_names(names, problems):
+                z.extractall(into)
+    else:
+        with tarfile.open(archive, "r:gz") as t:
+            members = t.getmembers()
+            for m in members:
+                if not (m.isfile() or m.isdir()):
+                    problems.append(f"{m.name}: not a regular file or directory (a link or a special file)")
+                names.append(m.name)
+            if not bad_names(names, problems) and not problems:
+                for m in members:
+                    t.extract(m, into, set_attrs=False)
+    return names
+
+
+def bad_names(names, problems):
+    bad = [n for n in names if n.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", n) or ".." in re.split(r"[\\/]", n)]
+    for n in bad:
+        problems.append(f"{n}: an absolute path or a path with ..")
+    return bool(bad)
+
+
+def named_licence_files():
+    """The files of analyzer/LICENSES that have to ship: all of them."""
+    return {f.name for f in (ROOT / "analyzer" / "LICENSES").iterdir() if f.is_file()}
+
+
+def check(archive, allow_git, listing, facts):
+    problems = []
+    name = archive.name
+    shape = re.fullmatch(r"(flowtract-(\d+\.\d+\.\d+-dev\.\d+)-(windows-x86_64|linux-x86_64|macos-arm64))\.(zip|tar\.gz)", name)
+    if not shape:
+        return [f"the name is not flowtract-<version>-dev.<n>-<target>.zip or .tar.gz"]
+    top, version, target, kind = shape.groups()
+    if (target == "windows-x86_64") != (kind == "zip"):
+        problems.append(f"the form {kind} is not the one of {target}")
+    suffix = ".exe" if target == "windows-x86_64" else ""
+
+    # 1. the checksum
+    side = Path(str(archive) + ".sha256")
+    digest = sha256(archive)
+    if not side.is_file():
+        problems.append(f"{side.name} is missing")
+    elif side.read_text(encoding="utf-8") != f"{digest}  {name}\n":
+        problems.append(f"{side.name} does not state the SHA-256 of the archive ({digest})")
+
+    with tempfile.TemporaryDirectory(prefix="flowtract-release-check-") as work:
+        work = Path(work)
+        # 2. the shape
+        names = unpack(archive, work, problems)
+        if problems:
+            return problems
+        tops = {re.split(r"[\\/]", n)[0] for n in names}
+        if tops != {top}:
+            return problems + [f"the archive does not have the single top directory {top}: {sorted(tops)}"]
+        tree = work / top
+        files = sorted(p for p in tree.rglob("*") if p.is_file())
+        relative = {p.relative_to(tree).as_posix(): p for p in files}
+        if listing:
+            for r, p in relative.items():
+                print(f"  {p.stat().st_size:>12}  {r}")
+
+        # 3. what has to be there, and nothing unknown
+        required = {f"bin/{e}{suffix}" for e in EXECUTABLES} | TOP_FILES | {"lib/lean/Flowtract.olean"}
+        required |= {f"licenses/lean/{f}" for f in LEAN_LICENCES}
+        required |= {"licenses/analyzer-module/THIRD-PARTY-NOTICES.md", "licenses/rust-crates/PACKAGES.md",
+                     "licenses/rust-crates/rust-std/COPYRIGHT-library.html"}
+        required |= {f"licenses/analyzer-module/LICENSES/{f}" for f in named_licence_files()}
+        for framework in ("dataform", "dbt"):
+            required |= {f"examples/shop/{framework}/flowtract/{f}" for f in ("lakefile.toml", "lean-toolchain", "flowtract.toml", "Shop.lean")}
+        required |= {"examples/shop/artifacts/dataform/compile.json", "examples/shop/artifacts/dbt/creation/manifest.json"}
+        for r in sorted(required - set(relative)):
+            problems.append(f"{r} is missing")
+        for r in relative:
+            parts = r.split("/")
+            known = (
+                (len(parts) == 1 and r in TOP_FILES)
+                or (parts[0] == "bin" and r in {f"bin/{e}{suffix}" for e in EXECUTABLES})
+                or (parts[:2] == ["lib", "lean"] and r.endswith(".olean") and (parts[2] == "Flowtract.olean" or parts[2] == "Flowtract"))
+                or (parts[0] == "licenses" and len(parts) > 2 and parts[1] in ("analyzer-module", "lean", "rust-crates"))
+                or (parts[:2] == ["examples", "shop"] and len(parts) > 3 and parts[2] in ("dataform", "dbt", "artifacts"))
+                or (parts[:3] == ["examples", "shop", "artifacts"] and len(parts) == 4)
+            )
+            if not known:
+                problems.append(f"{r}: a file this check does not expect in a release")
+        if len([r for r in relative if r.startswith("lib/lean/Flowtract/")]) < 50:
+            problems.append("lib/lean/Flowtract has fewer than 50 compiled modules: the formal package is not complete")
+        # the licence files the analyzer notices name are the ones shipped, byte for byte the ones of this checkout
+        for f in named_licence_files():
+            shipped = relative.get(f"licenses/analyzer-module/LICENSES/{f}")
+            if shipped and shipped.read_bytes() != (ROOT / "analyzer" / "LICENSES" / f).read_bytes():
+                problems.append(f"licenses/analyzer-module/LICENSES/{f} is not the file of analyzer/LICENSES")
+        packages = relative.get("licenses/rust-crates/PACKAGES.md")
+        if packages:
+            for row in packages.read_text(encoding="utf-8").splitlines():
+                cells = [c.strip() for c in row.split("|")]
+                if len(cells) > 5 and re.fullmatch(r"[0-9][0-9A-Za-z.+-]*", cells[2]) and not cells[4].startswith("("):
+                    for f in cells[4].split(", "):
+                        if f"licenses/rust-crates/{cells[1]}-{cells[2]}/{f}" not in relative:
+                            problems.append(f"licenses/rust-crates/{cells[1]}-{cells[2]}/{f} is named in PACKAGES.md and missing")
+
+        # 4. VERSION
+        stated = {}
+        if "VERSION" in relative:
+            for line in relative["VERSION"].read_text(encoding="utf-8").splitlines():
+                if ": " in line and not line.startswith(" "):
+                    key, value = line.split(": ", 1)
+                    stated.setdefault(key, value)
+            if stated.get("version") != version or stated.get("release-tag") != "v" + version or stated.get("target") != target:
+                problems.append("VERSION does not state the version, the tag and the target of the archive name")
+            if "development build" not in stated.get("status", "") or "not a stable version" not in stated.get("status", ""):
+                problems.append("VERSION does not say that this is a development build and not a stable version")
+            if not re.fullmatch(r"[0-9a-f]{40}", stated.get("commit", "")):
+                problems.append("VERSION names no full commit")
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", stated.get("semantics-digest", "")):
+                problems.append("VERSION names no semantics digest")
+            for e in EXECUTABLES:
+                p = relative.get(f"bin/{e}{suffix}")
+                if p and stated.get(f"sha256 bin/{e}{suffix}") != sha256(p):
+                    problems.append(f"VERSION does not state the SHA-256 of bin/{e}{suffix}")
+            committed = {}
+            for line in (ROOT / "analyzer" / "bundle.sha256").read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    d, f = line.split()
+                    committed[f.lstrip("*")] = d
+            if stated.get("analyzer-module-sha256") != committed.get("flowtract_analyzer.wasm") or stated.get("analyzer-descriptor-sha256") != committed.get("flowtract_analyzer.desc"):
+                problems.append("the analyzer module VERSION names is not the one of analyzer/bundle.sha256 of this checkout")
+            if stated.get("lean-toolchain") != (ROOT / "formal" / "lean-toolchain").read_text(encoding="utf-8").strip():
+                problems.append("the Lean toolchain VERSION names is not the one of formal/lean-toolchain of this checkout")
+        if "README.txt" in relative:
+            readme = relative["README.txt"].read_text(encoding="utf-8")
+            if "DEVELOPMENT BUILD" not in readme or "not a stable version" not in readme or "not code-signed" not in readme:
+                problems.append("README.txt does not say development build, not a stable version, not code-signed")
+            if re.search(r"@[A-Z]+@", readme):
+                problems.append("README.txt has a placeholder that was not filled in")
+
+        # 5. paths of a build machine, 6. credentials and addresses
+        wanted = check_no_local_paths.needles()
+        if not wanted:
+            problems.append("no directory of this machine is long enough to be looked for: the path check did not run")
+        for r, p in relative.items():
+            data = p.read_bytes()
+            folded = check_no_local_paths.lower_ascii(data)
+            for what, needle in wanted:
+                if check_no_local_paths.lower_ascii(needle) in folded:
+                    problems.append(f"{r}: contains {what}")
+                    break
+            if r.startswith("bin/"):
+                for mark in COMPILER_MARKS:
+                    if mark in data:
+                        problems.append(f"{r}: contains a compiler (the text {mark.decode()}): not a plain release build")
+            for home in RUNNER_HOMES:
+                if home in folded or home.decode().encode("utf-16-le") in folded:
+                    problems.append(f"{r}: contains the home directory of a hosted runner ({home.decode()})")
+                    break
+            if is_text(data):
+                for what, pattern in CREDENTIALS:
+                    found = pattern.search(data)
+                    if found:
+                        line = data.count(b"\n", 0, found.start()) + 1
+                        problems.append(f"{r}: line {line} looks like {what}")
+                if not r.startswith("licenses/"):
+                    found = next((m for m in EMAIL.finditer(data) if not RESERVED.search(m.group(0))), None)
+                    if found:
+                        line = data.count(b"\n", 0, found.start()) + 1
+                        problems.append(f"{r}: line {line} has an e-mail address")
+
+        # 7. the sample
+        for framework in ("dataform", "dbt"):
+            base = f"examples/shop/{framework}/flowtract/"
+            lakefile = relative.get(base + "lakefile.toml")
+            if lakefile:
+                text = lakefile.read_text(encoding="utf-8")
+                entry = f'[[require]]\nname = "flowtract-formal"\ngit = "{allow_git}"\nrev = "v{version}"\nsubDir = "formal"\n'
+                if not text.endswith(entry) or text.count("[[require]]") != 1 or "path =" in text:
+                    problems.append(f"{base}lakefile.toml does not require the Flowtract Lean package from {allow_git} at v{version}")
+            for r in relative:
+                if r.startswith(base) and (r.endswith("lake-manifest.json") or "/.lake/" in r or "/.flowtract/" in r):
+                    problems.append(f"{r}: a manifest or a build output in the sample")
+        size = sum(p.stat().st_size for p in files)
+        print(f"{name}: sha256 {digest}; {archive.stat().st_size} bytes, {len(files)} files, {size} bytes unpacked; "
+              f"tag {stated.get('release-tag')}, commit {stated.get('commit')}, semantics digest {stated.get('semantics-digest')}")
+        facts[name] = dict(stated, **{"archive-sha256": digest, "archive-bytes": str(archive.stat().st_size), "unpacked-bytes": str(size)})
+    return problems
+
+
+NOTES = """**Development build — a pre-release, not a stable version.** Flowtract is under development. This build
+exists so that the present state can be installed and tried without building it; nothing here says that the
+product is correct, complete or approved, and a successful verification never means that a requirement is the
+right one. Later development builds may change commands, formats and the formal specification without notice.
+
+Built from commit `{commit}` (tag `{tag}`).
+
+## Archives
+
+| system | archive | size | SHA-256 |
+| --- | --- | --- | --- |
+{rows}
+
+`SHA256SUMS` lists the same values; each archive also has a file `<archive>.sha256`. The executables are **not
+code-signed** and, on macOS, not notarized: `README.txt` in the archive says what that means in practice.
+
+## Installing
+
+Unpack the archive anywhere (no installer, no administrator rights), put its `bin` directory on the search
+path, and install Lean through [elan](https://github.com/leanprover/elan) (also needed: Git). `README.txt` in
+the archive and the section "Installation and a first run" of the
+[README at this tag]({repository}/blob/{tag}/README.md#installation-and-a-first-run) lead from there to the
+verification of the sample in `examples/shop`. Not needed: Rust, a C or C++ compiler, Bazel, a WebAssembly
+toolchain, Docker, WSL.
+
+A Lean project verified with this build requires the Flowtract Lean package of the same tag:
+
+```toml
+[[require]]
+name = "flowtract-formal"
+git = "{repository}"
+rev = "{tag}"
+subDir = "formal"
+```
+
+and selects the Lean toolchain `{toolchain}` in its `lean-toolchain` file.
+
+## What is and is not supported
+
+Supported systems: Windows x86_64, Linux x86_64, macOS arm64. Frameworks: compiled artifacts of Dataform and
+dbt; dialect GoogleSQL; engine BigQuery. The verification covers a very small fragment of SQL: per table or
+logical view one `SELECT` over one table with an optional `WHERE`, values of type BOOL and INT64 and a few
+functions. Refused with a reason and never approximated, among others: incremental tables, JOIN, aggregation,
+window functions, subqueries, every other type, materialized views. Flowtract connects to no database and
+runs no SQL. The [README at this tag]({repository}/blob/{tag}/README.md#current-status) is the full account,
+with what was actually run on which system.
+
+## Identification
+
+| | |
+| --- | --- |
+| semantics digest of the tool | `{digest}` |
+| analyzer module (Flowtract's own WebAssembly build of the official GoogleSQL source; Google neither provides nor guarantees it) | SHA-256 `{module}` |
+| analyzer module, what it says about itself | `{module_identity}` |
+| Lean | `{lean}` (toolchain `{toolchain}`) |
+
+The version and the tag are provenance. What a result of Flowtract is bound to is identified by content: the
+digests in the answers of `translate` and in the report of `verify`.
+
+## Third-party software
+
+`THIRD-PARTY-NOTICES.md` and the directory `licenses/` of each archive: the GoogleSQL analyzer module and what
+is compiled into it, the WebAssembly runtime Wasmtime and the other Rust packages, and what the Lean toolchain
+links into the Lean programs (the Lean runtime, GMP, libuv and others).
+"""
+
+SYSTEMS = {"windows-x86_64": "Windows x86_64", "linux-x86_64": "Linux x86_64", "macos-arm64": "macOS arm64"}
+
+
+def notes(facts):
+    """The text of the release page, or the reason why the archives do not make one release."""
+    common = {}
+    for key in ("release-tag", "commit", "semantics-digest", "analyzer-module-sha256", "lean", "lean-toolchain", "repository", "analyzer-module-identity"):
+        values = {f.get(key) for f in facts.values()}
+        if len(values) != 1 or None in values:
+            return None, f"the archives do not agree on {key}: {sorted(str(v) for v in values)}"
+        common[key] = values.pop()
+    rows = "\n".join(
+        f"| {SYSTEMS[f['target']]} | `{name}` | {int(f['archive-bytes']) / 1e6:.0f} MB ({int(f['unpacked-bytes']) / 1e6:.0f} MB unpacked) | `{f['archive-sha256']}` |"
+        for name, f in sorted(facts.items(), key=lambda kv: list(SYSTEMS).index(kv[1]["target"])))
+    return NOTES.format(commit=common["commit"], tag=common["release-tag"], rows=rows, repository=common["repository"],
+                        toolchain=common["lean-toolchain"], digest=common["semantics-digest"], module=common["analyzer-module-sha256"],
+                        module_identity=common["analyzer-module-identity"], lean=common["lean"]), None
+
+
+def main(argv):
+    archives, sums, notes_file, listing, allow_git = [], None, None, False, "https://github.com/januaraid/flowtract"
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--write-sums" and i + 1 < len(argv):
+            sums = Path(argv[i + 1]); i += 2
+        elif argv[i] == "--write-notes" and i + 1 < len(argv):
+            notes_file = Path(argv[i + 1]); i += 2
+        elif argv[i] == "--allow-git" and i + 1 < len(argv):
+            allow_git = argv[i + 1]; i += 2
+        elif argv[i] == "--list":
+            listing = True; i += 1
+        elif argv[i].startswith("--"):
+            archives = []; break
+        else:
+            archives.append(Path(argv[i])); i += 1
+    if not archives:
+        sys.stderr.write("usage: release_check.py <archive> ... [--write-sums <file>] [--write-notes <file>] [--allow-git <url>] [--list]\n")
+        return 2
+    failed, facts = False, {}
+    for archive in archives:
+        if not archive.is_file():
+            print(f"FAIL {archive.name}: no such file")
+            failed = True
+            continue
+        problems = check(archive, allow_git, listing, facts)
+        for p in problems:
+            print(f"FAIL {archive.name}: {p}")
+        if problems:
+            failed = True
+        else:
+            print(f"ok   {archive.name}")
+    if failed:
+        return 1
+    if sums is not None:
+        lines = "".join(f"{sha256(a)}  {a.name}\n" for a in sorted(archives, key=lambda a: a.name))
+        sums.write_text(lines, encoding="utf-8", newline="\n")
+        print(f"wrote {sums.name}:\n{lines}", end="")
+    if notes_file is not None:
+        text, reason = notes(facts)
+        if text is None:
+            print(f"FAIL {reason}")
+            return 1
+        notes_file.write_text(text, encoding="utf-8", newline="\n")
+        print(f"wrote {notes_file.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -3,14 +3,14 @@
  * reading is written, changed or reordered here. Paths are those of the research output: '' is the root,
  * '/0', '/1' the children, '/f' the function of an application. */
 'use strict';
-function symbolRules(symbols) { var m = {}; symbols.forEach(function (s) { m[s.id] = s; }); return m; }
+function symbolRules(symbols) { var m = Object.create(null); symbols.forEach(function (s) { m[s.id] = s; }); return m; }
 function segText(s) { return (s || []).map(function (x) { return typeof x === 'string' ? x : x[1]; }).join(''); }
-var BINDER = { all: 1, ex: 1, lam: 1 };
+var BINDER = M({ all: 1, ex: 1, lam: 1 });
 
 /* formulaView(math, rules, {aliases: {path: label}}) -> element; every sub-term carries data-path. */
 function formulaView(math, R, opts) {
   opts = opts || {};
-  var vars = math.vars || [], alias, total = {}, nth = [];
+  var vars = math.vars || [], alias, total = Object.create(null), nth = [];
   alias = opts.aliases || {};
   vars.forEach(function (x) { total[x.n] = (total[x.n] || 0) + 1; nth.push(total[x.n]); });
   function rule(id) { return R[id] || { prec: 9, sym: id, form: 'call' }; }
@@ -106,17 +106,21 @@ function formulaView(math, R, opts) {
 
 
 /* ---- readings of the read-back research prototype -------------------------------------------------- */
-var RB_CLASS = {
+var RB_CLASS = M({
   A: 'A: 固定の言い回しだけで読めた',
   B1: 'B1: 仕様の定義を名前で呼んでいる。呼んだ定義はどれも、著者の「意味」の記述を持つ',
   B2: 'B2: 仕様の定義を名前で呼んでいる。「意味」の記述の無い定義が含まれる',
   C: 'C: 一部が Lean の表記のまま残っている',
   D: 'D: 読み下し無し'
-};
+});
+var RD_C = M({ named: 'rd-sub rd-c-named', 'var': 'rd-sub rd-c-var', fixed: 'rd-sub rd-c-fixed', lit: 'rd-sub rd-c-lit', lean: 'rd-sub rd-c-lean', benign: 'rd-sub rd-c-benign' });
+var RD_K = M({ forall: 'rd-line rd-k-forall', atom: 'rd-line rd-k-atom', or: 'rd-line rd-k-or', exists: 'rd-line rd-k-exists', iff: 'rd-line rd-k-iff', and: 'rd-line rd-k-and', tele: 'rd-line rd-k-tele',
+  'forall-step': 'rd-line rd-k-forall-step', premises: 'rd-line rd-k-premises', conclusion: 'rd-line rd-k-conclusion', not: 'rd-line rd-k-not', 'premise-named': 'rd-line rd-k-premise-named', term: 'rd-line rd-k-term' });
+function rbUnknown(what, v) { return h('span', { class: 'rd-why' }, '〔不明な種類（' + what + '）: ', h('code', null, typeof v === 'string' ? v : JSON.stringify(v)), '。この試作は描画の規則を持たないので、そのまま出す〕'); }
 /* the path of the main formula a reading path belongs to (inside an unfolded definition: the unfolded term) */
 function rbFormulaPath(p) { var i = p.indexOf('!'); return i < 0 ? p : p.slice(0, i).replace(/\/$/, ''); }
 function rbAliasPaths(rec) {
-  var out = {}, labels = {};
+  var out = Object.create(null), labels = Object.create(null);
   (rec.aliases || []).forEach(function (a) { labels[a.id] = a.label; });
   function segs(ss) { (ss || []).forEach(function (s) {
     if (s.t === 'sub') segs(s.segs);
@@ -141,7 +145,7 @@ function rbSegs(parent, segs, ctx) {
         parent.appendChild(h('span', { class: 'rd-why' }, '〔この部分は Lean の表記のまま。理由のコード: ', h('code', null, s.why), '〕'));
         break;
       case 'sub':
-        e = h('span', { class: 'rd-sub rd-c-' + s.cls });
+        e = h('span', { class: pick(RD_C, s.cls, 'rd-sub') });
         if (!ctx.noPath) e.setAttribute('data-rp', s.path);
         rbSegs(e, s.segs, ctx); parent.appendChild(e); break;
       case 'alias':
@@ -149,18 +153,20 @@ function rbSegs(parent, segs, ctx) {
         e = h('span', { class: 'fa' }, ctx.labels[s.id] || ('【式' + s.id + '】'));
         if (!ctx.noPath && s.inner && s.inner.path != null) e.setAttribute('data-rp', s.inner.path);
         parent.appendChild(e); break;
-      default: parent.appendChild(h('span', { class: 'rd-raw' }, JSON.stringify(s)));
+      default: parent.appendChild(rbUnknown('句', s && s.t)); parent.appendChild(h('span', { class: 'rd-raw' }, JSON.stringify(s)));
     }
   });
 }
 /* a node as a block: its line, its nested lines, and (folded by default) the unfolded definition */
 function rbBlock(n, ctx) {
   var out = [], line, ul, d;
+  if (!n || typeof n !== 'object') return [h('div', { class: 'rd-line' }, rbUnknown('節', n))];
+  if (!has(RD_K, n.kind)) out.push(h('div', { class: 'rd-line' }, rbUnknown('節', n.kind)));
   if (n.kind === 'tele' || !(n.head && n.head.length)) {
     (n.items || []).forEach(function (c) { out = out.concat(rbBlock(c, ctx)); });
     return out;
   }
-  line = h('div', { class: 'rd-line rd-k-' + n.kind });
+  line = h('div', { class: pick(RD_K, n.kind, 'rd-line') });
   if (!ctx.noPath) line.setAttribute('data-rp', n.path);
   rbSegs(line, n.head, ctx);
   out.push(line);
@@ -189,7 +195,7 @@ function rbIndex(rec) {   /* pre-order numbering of the reading, the same walk a
   if (rec.reading) walk(rec.reading);
   return arr;
 }
-var RB_Q = { parameter: '引数', all: 'すべての', 'all-in': '…に現れるすべての' };
+var RB_Q = M({ parameter: '引数', all: 'すべての', 'all-in': '…に現れるすべての' });
 function rbTable(rec, ctx) {
   var t = rec.table, idx = rbIndex(rec), box = h('div', { class: 'rb-table' });
   function nodes(list) {
@@ -201,7 +207,7 @@ function rbTable(rec, ctx) {
     var tb = h('tbody');
     t.things.forEach(function (x) {
       var range = h('span'); if (x.range) rbSegs(range, [x.range], ctx);
-      tb.appendChild(h('tr', null, h('td', null, RB_Q[x.quantifier] || x.quantifier), h('td', null, h('span', { class: 'rd-var' }, x.name)), h('td', null, h('span', { class: 'rd-type' }, x.type)),
+      tb.appendChild(h('tr', null, h('td', null, has(RB_Q, x.quantifier) ? RB_Q[x.quantifier] : String(x.quantifier)), h('td', null, h('span', { class: 'rd-var' }, x.name)), h('td', null, h('span', { class: 'rd-type' }, x.type)),
         h('td', null, x.range ? range : h('span', { class: 'dim' }, '—')),
         h('td', { class: 'by-author' }, x.author && x.author.role ? inline(h('span'), x.author.role) : h('span', { class: 'dim' }, '書かれていない'), x.author && x.author.ex ? h('div', { class: 'dim' }, '例: ', inline(h('span'), x.author.ex)) : null),
         h('td', { class: 'by-author' }, x.typeAuthor && x.typeAuthor.mean ? longText(x.typeAuthor.mean, 90) : h('span', { class: 'dim' }, '書かれていない'))));
@@ -229,7 +235,7 @@ function rbTable(rec, ctx) {
  * forms, and the formula of the same display model with mutual highlighting. */
 function rbPanel(rec, R, opts) {
   opts = opts || {};
-  var st = { openAll: false, unalias: false }, labels = {}, box = h('div', { class: 'rb' }), body = h('div');
+  var st = { openAll: false, unalias: false }, labels = Object.create(null), box = h('div', { class: 'rb' }), body = h('div');
   (rec.aliases || []).forEach(function (a) { labels[a.id] = a.label; });
   var hasExpand = (rec.stats || {}).unfolded > 0, hasAlias = (rec.aliases || []).length > 0;
   function ctx(extra) { var c = { labels: labels, phrases: D.readings.phrases, openAll: st.openAll, unalias: st.unalias }; if (extra) c.noPath = true; return c; }
@@ -260,15 +266,17 @@ function rbPanel(rec, R, opts) {
       h('div', { class: 'part-k' }, 'テキスト（定義をすべて展開）'), h('pre', { class: 'rd-plain' }, rec.textUnfolded || ''),
       h('div', { class: 'part-k' }, 'Lean が表示する文'), h('pre', { class: 'lean', lang: 'en' }, rec.lean || '')));
   }
-  var cls = (rec.stats || {}).class || 'D', reasons = Object.keys((rec.stats || {}).reasons || {}), without = rec.constantsWithoutAuthorMeaning || [];
+  var cls = (rec.stats || {}).class || 'D', reasons = Object.keys((rec.stats || {}).reasons || {}), without = rec.constantsWithoutAuthorMeaning || [], dist = rec.distributionConstantsWithoutPhrase || [];
   var ck = rec.checks || {};
-  function flag(ok, label) { return h('span', { class: 'st ' + (ok ? 'st-ok' : 'st-bad') }, h('span', { class: 'st-m', 'aria-hidden': 'true' }, ok ? '✓' : '✕'), label + (ok ? '' : ': 不一致')); }
+  /* a fact about the reading, not a verdict of a verification: never in the colours of a verdict */
+  function flag(ok, label) { return h('span', { class: ok ? 'st st-plain' : 'st st-warn' }, label + (ok ? ': 一致' : ': 不一致')); }
   box.appendChild(h('div', { class: 'rb-head' }, h('strong', null, '機械的に導出した読み下し'), h('span', { class: 'dim' }, '（調査用の試作の出力。製品機能ではない）'), prov('readback')));
   box.appendChild(h('div', { class: 'rb-checks' },
     flag(ck.displayModelReadBack === true, '読み戻しの照合: 表示モデル'), flag(ck.readingModelReadBack === true, '読み戻しの照合: 読み下しモデル'),
-    h('span', { class: 'st st-plain' }, RB_CLASS[cls] || cls),
+    h('span', { class: 'st st-plain' }, has(RB_CLASS, cls) ? RB_CLASS[cls] : '不明な区分: ' + String(cls)),
     reasons.length ? h('span', { class: 'st st-warn' }, h('span', { class: 'st-m' }, '!'), 'Lean の表記のまま残った部分の理由: ' + reasons.map(function (k) { return k + ' ×' + rec.stats.reasons[k]; }).join('、')) : null,
     h('details', { class: 'orig' }, h('summary', null, '照合が示すこと・示さないこと'), h('p', null, '照合は、読み下しの構造が元の項に戻ることを確かめる。言い回しの表の文面、著者の記述と命題の一致、読み下しが意図どおりに読めることは、照合の対象ではない。'),
+      dist.length ? h('p', null, '言い回しが無く、名前のまま出している Lean 標準の定義（' + dist.length + '。調査の出力による）: ', h('span', { lang: 'en' }, longText(dist.join('、'), 300))) : null,
       without.length ? h('p', null, '「意味」の記述の無い定義（' + without.length + '）: ', h('span', { lang: 'en' }, longText(without.join('、'), 300))) : null,
       rec.measure ? h('p', null, '大きさ: 展開しない形で ' + rec.measure.lines + ' 行（最も長い行は ' + rec.measure.longest + ' 文字）、すべて展開すると ' + rec.measure.linesUnfolded + ' 行。') : null)));
   var bar = h('div', { class: 'variant' });

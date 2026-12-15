@@ -279,3 +279,32 @@ tr.d-same td { color: var(--soft); } tr.d-att td:first-child { box-shadow: inset
 @media print { .nav, .grip, .toc, .top, .variant, .fresh-sw { display: none; } .banner { position: static; } }
 .rb-table table.plain td:nth-child(-n+3), .rb-table table.plain th { white-space: nowrap; }
 .rb-table table.plain td.by-author { min-width: 11em; }
+
+/* ---- a saved report that is not known to be about the present object: neutral, never the colour of a verdict ---- */
+.st-saved { color: var(--ink); border: 1px dotted var(--soft); font-weight: 400; white-space: normal; background: var(--panel); }
+.st-unknown { color: var(--ink); border: 1px dashed var(--soft); font-weight: 400; white-space: normal; }
+.st-saved .st-m { color: var(--soft); }
+.head-saved .head-w { color: var(--ink); font-size: 1.2rem; font-weight: 700; } .head-saved { background: var(--panel); }
+.head-q { display: block; font-size: 1rem; font-weight: 400; }
+.rep-note { border-left: 4px dotted var(--soft); padding: .2em .8em; margin: .5em 0; background: var(--panel); font-size: .93rem; }
+.fresh-unchecked { border-style: dotted; border-left-style: solid; } .fresh-none { border-left-color: var(--soft); }
+.cx-saved { border-left-color: var(--soft); border-left-style: dotted; }
+.partial { font-size: .84rem; color: var(--soft); font-weight: 400; margin: .15em 0 .3em; white-space: normal; max-width: 44em; }
+.partial details { display: inline; }
+.prov-calc > summary { border-style: double; border-width: 3px; border-color: var(--soft); color: var(--ink); }
+.count-note { font-size: .86rem; border-top: 1px dotted var(--soft); padding-top: .4em; margin-top: .6em; }
+blockquote.quote { margin: .3em 0 0; padding: .5em .9em; border: 1px solid var(--soft); border-left: 5px solid var(--soft); background: #fff; white-space: pre-wrap; overflow-wrap: anywhere; }
+.quote-end { font-size: .8rem; color: var(--soft); border-top: 1px solid var(--soft); margin: 0 0 .6em; padding: .1em .9em; text-align: right; }
+ol.trust li { margin: .5em 0; }
+/* narrow screens: nothing widens the page */
+@media (max-width: 820px) {
+  .prov { position: static; } .prov-body { position: static; width: auto; max-width: 100%; margin: .2em 0; }
+  .doc { min-width: 0; overflow-wrap: anywhere; } .doc table.data, .doc table.plain { max-width: none; }
+  .data-wrap, .rb-table, .rb, .mock, .sec-b, .cmp > div { max-width: 100%; overflow-x: auto; }
+  .rb-table table.plain td:nth-child(-n+3), .rb-table table.plain th { white-space: normal; }
+  pre.lean, pre.rd-plain { max-width: 100%; }
+  .st { white-space: normal; }
+}
+/* a provenance note that would leave the window opens towards the left, or in the flow of the text */
+.prov-flip > .prov-body { left: auto; right: 0; }
+.prov-flow { position: static; } .prov-flow > .prov-body { position: static; width: auto; max-width: 100%; margin: .2em 0; }

@@ -6,7 +6,18 @@ import Lean
 Every phrase of a reading comes from one of the tables of this module. A table entry is
 chosen by the rule of the display model (`Generator.Math`), by a head constant and its
 number of shown arguments, or by a constructor of the reading model — never by a name a
-person chose in a specification and never by printed text. The phrases are written by
+person chose in a specification and never by printed text.
+
+**Rule for a phrase keyed on a head constant.** A phrase may say only what holds for every
+term it is chosen for. Where the head constant is a method of a type class, or its meaning
+depends on an instance argument that is not shown (`getElem?`, `List.count` through its
+`BEq`), the entry has a `guard` on the instance (and on the types) for which the phrase was
+written; a term of that head whose arguments satisfy no guard gets **no** phrase and stays
+in Lean's notation with the reason `instance-without-phrase` (`guardedOnly`). The rules of
+the display model for `∈`, `⊆`, `++`, the order relations and the arithmetic operations are
+chosen by the instance already (`-list`/`-inst`, `-nat`/`-int`/`-inst`); the reading says
+which one it is wherever the result can depend on it (`arithNotes`, the phrases of the
+`-inst` rules). The phrases are written by
 people once and are the part of a reading that no check covers: that the Japanese phrase
 means what the Lean construct means is a matter of human review of these tables.
 
@@ -31,9 +42,16 @@ def logic : List (String × String) := [
   ("and", "次のすべてが成り立つ。"),
   ("or", "次の少なくとも 1 つが成り立つ（2 つ以上が成り立ってもよい）。"),
   ("not", "次は成り立たない。"),
+  ("not-and", "次の「すべてが成り立つ」は成り立たない（どれも成り立たない、という意味ではない）。"),
   ("iff", "次の 2 つは同値である（一方が成り立つのは、他方が成り立つとき、かつそのときに限る）。"),
   ("all", "すべての"),
   ("all-in", " に現れるすべての "),
+  ("all-in-note", "（1 つも現れなければ何も求めない）"),
+  ("prem-named", "次の前提（後の式では、この前提の証明を {0} と呼ぶ）："),
+  ("in-imp-named", "（{0}（この前提の証明を {1} と呼ぶ）ならば {2}）"),
+  ("type-arg", "［型引数 {0}］"),
+  ("as-nat", "（自然数として）"),
+  ("as-int", "（整数として）"),
   ("all-end", "について、"),
   ("all-then", "次が成り立つ。"),
   ("all-then-and", "次のすべてが成り立つ。"),
@@ -48,8 +66,8 @@ def logic : List (String × String) := [
   ("nested", "次の条件が成り立つ："),
   ("ex-in", "。"),
   ("ex-in-end", " に現れるもの）"),
-  ("all-proof", "次の命題の証明 "),
-  ("eq-some", "{0} は在り、その値は {1} である"),
+  ("eq-some", "{0} は「有り」であり、その中身は {1} である"),
+  ("eq-some-datum", "{0} は NULL でなく、その値は {1} である"),
   ("let", "〔{0} を {1} と置いて、{2}〕"),
   ("numeral", "{0}（{1} 型の数）"),
   ("holds", " が成り立つ"),
@@ -59,7 +77,7 @@ def logic : List (String × String) := [
   -- the same connectives inside one line
   ("in-imp", "（{0} ならば {1}）"),
   ("in-and", "（{0} かつ {1}）"),
-  ("in-or", "（{0} または {1}）"),
+  ("in-or", "（{0} または {1}。両方でもよい）"),
   ("in-not", "（{0} ではない）"),
   ("in-iff", "（{0} と {1} は同値）"),
   ("in-all", "（すべての {0} について {1}）"),
@@ -121,24 +139,91 @@ structure Phrase where
 
 def isDatum (e : Expr) : Bool := e.isConstOf `Flowtract.Sql.Datum
 
+/-- What the reading says after an arithmetic operation whose result depends on the type:
+the wording of the symbol reference of the catalog (`Generator.Math.rules`, field `mean`),
+shortened only by leaving out the reference to the page. -/
+def arithNotes : List (String × String) := [
+  ("sub-nat", "（自然数の減算。引く数の方が大きいときは 0 になる）"),
+  ("sub-int", "（整数の減算）"),
+  ("div-nat", "（自然数の除算。余りは切り捨てる。0 で割った結果は 0 と定義されている）"),
+  ("div-int", "（整数の除算。結果は整数で、丸め方と 0 で割ったときの値は Lean の整数の定義による）"),
+  ("mod-nat", "（自然数の割り算の余り。0 で割った余りは、割られる数そのものと定義されている）"),
+  ("mod-int", "（整数の割り算の余り。符号の扱いは Lean の整数の定義による）"),
+  ("add-inst", "（自然数でも整数でもない型の加算。意味はその型の定義で決まる）"),
+  ("sub-inst", "（自然数でも整数でもない型の減算。意味はその型の定義で決まる）"),
+  ("mul-inst", "（自然数でも整数でもない型の乗算。意味はその型の定義で決まる）"),
+  ("div-inst", "（自然数でも整数でもない型の除算。意味はその型の定義で決まる）"),
+  ("mod-inst", "（自然数でも整数でもない型の余り。意味はその型の定義で決まる）"),
+  ("append-string", "（文字列の連結）"),
+  ("append-inst", "（リスト以外の型の連結。意味はその型の定義で決まる）"),
+  ("beq", "（その型に定義された == による判定）"),
+  ("bne", "（その型に定義された == による判定の否定）")]
+
+def arithNote (rule : String) : Option String := (arithNotes.find? (·.1 == rule)).map (·.2)
+
+/-- The instance argument is the application of this instance constant. -/
+def instIs (e : Option Expr) (inst : Name) : Bool := (e.map (·.getAppFn.isConstOf inst)).getD false
+
+/-- `getElem?` of a list or an array at a position (`Nat`). -/
+def indexGuard (as : Array Expr) : Bool :=
+  (as[1]?.map (·.isConstOf ``Nat)).getD false &&
+  (instIs as[4]? `List.instGetElem?NatLtLength || instIs as[4]? `Array.instGetElem?NatLtSize)
+
+/-- `getElem?` of a hash map at a key. -/
+def lookupGuard (as : Array Expr) : Bool := instIs as[4]? `Std.HashMap.instGetElem?Mem
+
+/-- A `BEq` instance whose `==` agrees with `=`, recognised by its form: the instance that
+decidable equality gives, and the instances of lists, of `Option` and of pairs built from
+such instances. That these library instances compare component by component (and so agree
+with `=` when their components do) is a fact about the Lean distribution that the program
+does not check. Any other instance — also one that happens to be lawful — is not
+recognised, and the reading then says that the type's own `==` decides. -/
+partial def eqLike (inst : Expr) : Bool :=
+  let args := inst.getAppArgs
+  match inst.getAppFn with
+  | .const c _ =>
+    if c == ``instBEqOfDecidableEq then true
+    else if c == `List.instBEq || c == `instBEqOption then (args[1]?.map eqLike).getD false
+    else if c == `instBEqProd then (args[2]?.map eqLike).getD false && (args[3]?.map eqLike).getD false
+    else false
+  | _ => false
+
+/-- `List.count` with an equality test that agrees with `=`. -/
+def countEqGuard (as : Array Expr) : Bool := (as[1]?.map eqLike).getD false
+
 def terms : List Phrase := [
   -- the Lean distribution
-  { id := "count", const := ``List.count, arity := 2, phrase := "{1} の中で {0} が現れる回数" },
-  { id := "getElem?", const := `GetElem?.getElem?, arity := 2,
+  { id := "count", const := ``List.count, arity := 2, phrase := "{1} の中で {0} が現れる回数", guard := countEqGuard },
+  { id := "count-beq", const := ``List.count, arity := 2,
+    phrase := "{1} の中で {0} が現れる回数（等しいかどうかは、その型に定義された == で判定する）" },
+  { id := "getElem?", const := `GetElem?.getElem?, arity := 2, guard := indexGuard,
     phrase := "{0} の {1} 番目の値（先頭を 0 番目と数える。その位置に値が無ければ「無し」）" },
+  { id := "getElem?-map", const := `GetElem?.getElem?, arity := 2, guard := lookupGuard,
+    phrase := "対応表 {0} でキー {1} に対応する値（そのキーが無ければ「無し」）" },
   { id := "null", const := ``Option.none, arity := 0, phrase := "NULL", guard := fun as => (as[0]?.map isDatum).getD false },
   { id := "none", const := ``Option.none, arity := 0, phrase := "「無し」" },
+  { id := "some-datum", const := ``Option.some, arity := 1, phrase := "NULL でない値（{0}）",
+    guard := fun as => (as[0]?.map isDatum).getD false },
   { id := "some", const := ``Option.some, arity := 1, phrase := "「有り: {0}」" },
+  { id := "isSome", const := ``Option.isSome, arity := 1, phrase := "〔{0} が「有り」かどうかの判定〕" },
+  { id := "isNone", const := ``Option.isNone, arity := 1, phrase := "〔{0} が「無し」かどうかの判定〕" },
+  { id := "nodup", const := ``List.Nodup, arity := 1, phrase := "{0} には同じ値が 2 回以上は現れない" },
+  { id := "any", const := ``List.any, arity := 2,
+    phrase := "〔{0} の要素の少なくとも 1 つで {1} が true になるかどうかの判定（要素が無ければ false）〕" },
+  { id := "all-b", const := ``List.all, arity := 2,
+    phrase := "〔{0} のすべての要素で {1} が true になるかどうかの判定（要素が無ければ true）〕" },
   { id := "filter", const := ``List.filter, arity := 2,
     phrase := "{1} のうち {0} が true になる要素だけを、順序と重複を保って残したリスト" },
   { id := "map", const := ``List.map, arity := 2,
     phrase := "{1} の各要素を {0} で写したリスト（順序と重複を保つ）" },
-  { id := "take", const := ``List.take, arity := 2, phrase := "{1} の先頭 {0} 個" },
+  { id := "take", const := ``List.take, arity := 2, phrase := "{1} の先頭から最大 {0} 個の要素を、順序を保って取り出したリスト" },
   { id := "true-b", const := ``Bool.true, arity := 0, phrase := "true" },
   { id := "false-b", const := ``Bool.false, arity := 0, phrase := "false" },
   { id := "decide", const := ``Decidable.decide, arity := 1, phrase := "〔{0} かどうかの判定〕" },
   { id := "perm", const := ``List.Perm, arity := 2,
     phrase := "{0} は {1} の並べ替え（同じ要素が同じ回数ずつ現れる）" },
+  { id := "nat-cast-int", const := ``Nat.cast, arity := 1, phrase := "自然数 {0} を整数として見た値",
+    guard := fun as => (as[1]?.map (·.isConstOf `instNatCastInt)).getD false },
   { id := "unit", const := ``Unit.unit, arity := 0, phrase := "()" },
   -- value forms of the formal package
   { id := "value-int", const := `Flowtract.Sql.Value.int, arity := 1, phrase := "NULL でない整数値 {0}" },
@@ -153,6 +238,16 @@ def terms : List Phrase := [
 def findTerm (c : Name) (shown : Nat) (args : Array Expr) : Option Phrase :=
   terms.find? fun p => p.const == c && p.arity == shown && p.guard args
 
+/-- A head constant all of whose phrases have a guard for this number of shown arguments:
+when no guard holds, the term gets no phrase (it is not shown as a named call either). -/
+def guardedOnly (c : Name) (shown : Nat) (args : Array Expr) : Bool :=
+  let ps := terms.filter fun p => p.const == c && p.arity == shown
+  !ps.isEmpty && !ps.any (·.guard args)
+
+/-- The phrase of a field of the Lean distribution. -/
+def projPhrases : List (String × String × String) := [
+  ("fst", "Prod.fst", "{0} の第 1 成分"), ("snd", "Prod.snd", "{0} の第 2 成分")]
+
 /-- A constant with a fixed phrase is not unfolded. -/
 def hasPhrase (c : Name) : Bool := terms.any (·.const == c)
 
@@ -162,5 +257,7 @@ def allPhrases : List (String × String) :=
   logic ++ relations.flatMap (fun r =>
     [(r.rule, r.phrase)] ++ (if r.flipped == "" then [] else [(r.rule ++ "~", r.flipped)]))
   ++ terms.map (fun p => (p.id, p.phrase)) ++ symbols.map (fun (r, s) => ("sym-" ++ r, s))
+  ++ arithNotes.map (fun (r, s) => ("note-" ++ r, s))
+  ++ projPhrases.map (fun (id, _, s) => ("proj-" ++ id, s))
 
 end Readback

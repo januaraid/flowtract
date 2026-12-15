@@ -20,14 +20,38 @@ starts**: the build script of `crates/flowtract-analyzer` compiles it to machine
 built, with the compiler of the pinned wasmtime, for the architecture and operating system of the executable
 being built, and the executable embeds that machine code and the descriptor set. The module file itself is not
 in the executable; the build records its SHA-256, computed from the bytes it compiled, and the product reports
-that value. At run time the product loads only the embedded machine code: it contains no WebAssembly compiler,
-keeps no cache of compiled code, and reads compiled code from no file.
+that value. At run time the product loads only the embedded machine code: it is built without a WebAssembly
+compiler, keeps no cache of compiled code, and reads compiled code from no file.
 
 * Each system builds for itself (the workflows build on a runner of each system); nothing is cross-compiled,
   and the build needs nothing new besides the Rust toolchain it already needed.
 * The machine code is compiled for the base instruction set of the architecture and uses no optional CPU
   feature, whatever the processor of the build machine: x86-64 as every x86-64 processor has it (with SSE2),
   AArch64 as every ARMv8-A processor has it. That is also the processor the product needs.
+* The compiler writes its settings into the code it makes. The build script reads that record back and fails
+  the build unless it says: the major version of the pinned runtime, NaN canonicalization on, every setting of
+  the architecture off (no optional CPU feature; on AArch64 also none of `sign_return_address`,
+  `sign_return_address_all`, `sign_return_address_with_bkey`, `use_bti`, which the runtime would accept
+  without asking the processor). The product reads the same record of its embedded code again before it hands
+  the code to the runtime, and reports what it read. The runtime itself compares the major version of the
+  runtime only (`51`); that compiler and loader are the same exact release rests on the exact requirements of
+  `crates/flowtract-analyzer/Cargo.toml`, on `Cargo.lock` and on the build script.
+* No compiler in the product: no package of the Cargo workspace switches on the feature `compile` of
+  `flowtract-analyzer`. The tests that need a compiler at run time are the package
+  `crates/flowtract-analyzer-compile-tests`, outside the workspace, with a lock file and a target directory of
+  its own — Cargo unifies features over everything one invocation builds, and while those tests were part of
+  the crate, `cargo test` rebuilt the executables with the compiler. `python scripts/check_no_compiler.py
+  <executable> ...` searches executables for the names of the compiler (a search for text, not a proof); the
+  workflows run it on the executables the check scripts use, after the last Cargo invocation of the workspace.
+* `flowtract build-record` prints what an executable was built from and for: the SHA-256 of the module, and
+  of the machine code its SHA-256 (computed from the bytes in the executable), its size and its target. The
+  answers of `translate` and the reports of `verify` do not name the machine code, because they are compared
+  between systems and the code differs by target. No expected SHA-256 of the code per target is pinned in the
+  repository: whether every build machine of a target produces the same bytes is not established (on one
+  Windows x86_64 machine four builds gave the same bytes).
+* When the build script runs again is decided by Cargo from the modification times of the bundle files, not
+  from their content. A stale build stays consistent: the code and the SHA-256 the executable reports both
+  belong to the module that was compiled.
 * What this trusts, and what is checked when the code is loaded, is stated in the head of
   `crates/flowtract-analyzer/src/lib.rs`, in `formal/Flowtract/TrustBoundary.lean` and in every answer of
   `translate` (`trustBoundary`). In short: the output of the compiler at build time is native code the
@@ -39,9 +63,12 @@ keeps no cache of compiled code, and reads compiled code from no file.
   three seconds and about 0.9 GiB on compiling.
 
 The self-test below (`selftest/runner`) is a separate program that compiles the module itself when it runs; it
-tests the module, not the product. The product path is compared with the same expected tables by a test of the
-crate (`the_embedded_code_gives_the_answers_of_the_self_test`, with `FLOWTRACT_SELFTEST_REQUESTS` naming the
-requests `selftest/make_requests.py` wrote).
+tests the module, not the product, and its code is compiled for the processor of the machine it runs on. The
+product path — the embedded code, compiled for the base instruction set — is compared with the same expected
+tables by a test of the crate (`the_embedded_code_gives_the_answers_of_the_self_test`, with
+`FLOWTRACT_SELFTEST_REQUESTS` naming the requests `selftest/make_requests.py` wrote). The workflow of the
+product checks writes the requests and runs that test on every system it builds on; where the variable `CI` is
+set, the test fails instead of being skipped when the requests are missing.
 
 ## What is pinned, and where
 

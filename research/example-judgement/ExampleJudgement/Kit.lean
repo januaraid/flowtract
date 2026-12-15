@@ -9,9 +9,11 @@ Research prototype of E5-A. Not part of the formal specification of Flowtract.
 * `Allowed` — the output tables a list of requirement statements permits for an input:
   every statement holds, and every row has exactly the columns the statement declares,
   with values of their types. The SQL does not occur in it.
-* `Premises` — the input conforms to the declared schemas and satisfies the stated
-  assumptions. It is `Flowtract.Verify.Admissible` without the SQL
-  (`premises_iff_admissible`).
+* `Premises` — every declared input table exists with rows of exactly the width and the
+  types of the value model, and the stated assumptions hold. It is
+  `Flowtract.Verify.Admissible` without the SQL, together with the exact width of the rows
+  (`premises_iff_admissible`); a row with more values than the value model is outside the
+  premises, as it is for the data of a counterexample in the product.
 * `Judgeable`, `Bounded` — what an author (or a combinator, proved once) supplies for a
   statement so that verdicts can be computed: a Boolean check proved equivalent to the
   statement, that the statement does not observe the order of rows, and optionally a bag
@@ -46,31 +48,87 @@ theorem Shaped.perm {cols : Schema} {t u : Table} (h : t.Perm u) (ht : Shaped co
 def Allowed (stmts : List ReqDef) (db : Database) (t : Table) : Prop :=
   ∀ rd ∈ stmts, Shaped rd.columns t ∧ rd.post db t
 
-/-- **The premises of a system on an input**: the declared schemas and the stated
-assumptions. -/
-def Premises (decl : List Schema.Table) (as : List AssumptionDef) (db : Database) : Prop :=
-  (∀ t ∈ decl, (schemaAssumption t).holds db) ∧ ∀ a ∈ as, a.holds db
+/-- **An input table of a concrete example conforms to its declaration**: the table exists,
+and every row has exactly the columns of the value model, each with a value of its type.
 
-/-- The premises are the admissible inputs of the proof goals, for a model with these
-declared inputs; the nodes (the SQL) of the model do not occur. -/
+The schema premise of the proof goals (`schemaAssumption`, `inputsConform`) asks for a
+value of the declared type at every position of the value model and does not exclude a row
+with further values. Such a row is the view of no table with the declared columns, so it is
+not accepted as an input example; this is the width the product requires of the data of a
+counterexample (`Flowtract.Verify.Counterexample.Exact`). -/
+def ExactSchema (t : Schema.Table) (db : Database) : Prop :=
+  ∃ rows, db t.table = some rows ∧
+    ∀ r ∈ rows, r.length = t.modelSchema.length ∧ Row.HasSchema r t.modelSchema
+
+/-- **The premises of a system on an input example**: every declared input table exists
+with rows of exactly the declared width and types (`ExactSchema`), and the stated
+assumptions hold. -/
+def Premises (decl : List Schema.Table) (as : List AssumptionDef) (db : Database) : Prop :=
+  (∀ t ∈ decl, ExactSchema t db) ∧ ∀ a ∈ as, a.holds db
+
+theorem schemaAssumption_holds_iff (t : Schema.Table) (db : Database) :
+    (schemaAssumption t).holds db ↔
+      ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, Row.HasSchema r t.modelSchema := by
+  simp [AssumptionDef.holds, schemaAssumption, restrictTo]
+
+/-- The width of every row of every declared input table is that of the value model. -/
+def ExactWidth (decl : List Schema.Table) (db : Database) : Prop :=
+  ∀ t ∈ decl, ∀ rows, db t.table = some rows → ∀ r ∈ rows, r.length = t.modelSchema.length
+
+/-- **The premises are the admissible inputs of the proof goals whose rows have exactly the
+width of the value model**, for a model with these declared inputs; the nodes (the SQL) of
+the model do not occur. -/
 theorem premises_iff_admissible (m : Model) (as : List AssumptionDef) (db : Database) :
-    Premises m.inputs as db ↔ Admissible m as db := Iff.rfl
+    Premises m.inputs as db ↔ Admissible m as db ∧ ExactWidth m.inputs db := by
+  constructor
+  · rintro ⟨hs, ha⟩
+    refine ⟨⟨fun t ht => ?_, ha⟩, fun t ht rows hdb r hr => ?_⟩
+    · obtain ⟨rows, hdb, h⟩ := hs t ht
+      exact (schemaAssumption_holds_iff t db).2 ⟨rows, hdb, fun r hr => (h r hr).2⟩
+    · obtain ⟨rows', hdb', h⟩ := hs t ht
+      rw [hdb] at hdb'
+      cases hdb'
+      exact (h r hr).1
+  · rintro ⟨⟨hs, ha⟩, hw⟩
+    refine ⟨fun t ht => ?_, ha⟩
+    obtain ⟨rows, hdb, h⟩ := (schemaAssumption_holds_iff t db).1 (hs t ht)
+    exact ⟨rows, hdb, fun r hr => ⟨hw t ht rows hdb r hr, h r hr⟩⟩
+
+/-- Every input within the premises is an input the proof goals speak of. -/
+theorem Premises.admissible {m : Model} {as : List AssumptionDef} {db : Database}
+    (h : Premises m.inputs as db) : Admissible m as db :=
+  ((premises_iff_admissible m as db).1 h).1
 
 /-! ## Deciding the schema premise -/
 
-theorem rowHasSchemaB_complete : ∀ {r : Row} {s : Schema}, Row.HasSchema r s → rowHasSchemaB r s = true
-  | _, [], _ => by simp [rowHasSchemaB]
-  | [], t :: s, h => by
-    obtain ⟨v, hv, _⟩ := h 0 t rfl
-    simp at hv
-  | v :: r, t :: s, h => by
-    simp only [rowHasSchemaB, Bool.and_eq_true, decide_eq_true_eq]
-    refine ⟨?_, rowHasSchemaB_complete fun i t' hi => ?_⟩
-    · obtain ⟨v', hv', ht⟩ := h 0 t rfl
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at hv'
-      exact hv' ▸ ht
-    · have := h (i + 1) t' (by simpa using hi)
-      simpa using this
+/-- The Boolean check of the product is exactly: the width of the schema, and a value of
+its type at every position. -/
+theorem rowHasSchemaB_iff : ∀ {r : Row} {s : Schema},
+    rowHasSchemaB r s = true ↔ r.length = s.length ∧ Row.HasSchema r s
+  | [], [] => by simp [rowHasSchemaB, Row.HasSchema]
+  | _ :: _, [] => by simp [rowHasSchemaB]
+  | [], _ :: _ => by simp [rowHasSchemaB]
+  | v :: r, t :: s => by
+    simp only [rowHasSchemaB, Bool.and_eq_true, decide_eq_true_eq, rowHasSchemaB_iff (r := r),
+      List.length_cons, Nat.add_right_cancel_iff]
+    constructor
+    · rintro ⟨hv, hl, h⟩
+      refine ⟨hl, fun i t' hi => ?_⟩
+      cases i with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
+        subst hi
+        exact ⟨v, rfl, hv⟩
+      | succ j =>
+        simp only [List.getElem?_cons_succ] at hi ⊢
+        exact h j t' hi
+    · rintro ⟨hl, h⟩
+      refine ⟨?_, hl, fun i t' hi => ?_⟩
+      · obtain ⟨v', hv', ht⟩ := h 0 t rfl
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hv'
+        exact hv' ▸ ht
+      · have := h (i + 1) t' (by simpa using hi)
+        simpa using this
 
 def schemaB (t : Schema.Table) (db : Database) : Bool :=
   match db t.table with
@@ -78,14 +136,12 @@ def schemaB (t : Schema.Table) (db : Database) : Bool :=
   | none => false
 
 theorem schemaB_iff (t : Schema.Table) (db : Database) :
-    schemaB t db = true ↔ (schemaAssumption t).holds db := by
-  simp only [schemaB, AssumptionDef.holds, schemaAssumption, restrictTo, List.mem_singleton,
-    ↓reduceIte, List.not_mem_nil, false_imp_iff, implies_true, true_and]
+    schemaB t db = true ↔ ExactSchema t db := by
+  simp only [schemaB, ExactSchema]
   cases hdb : db t.table with
   | none => simp
   | some rows =>
-    simp only [List.all_eq_true, Option.some.injEq, exists_eq_left']
-    exact ⟨fun h r hr => rowHasSchemaB_sound (h r hr), fun h r hr => rowHasSchemaB_complete (h r hr)⟩
+    simp only [List.all_eq_true, Option.some.injEq, exists_eq_left', rowHasSchemaB_iff]
 
 /-! ## What is supplied per statement and per assumption -/
 

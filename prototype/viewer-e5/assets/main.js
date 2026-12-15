@@ -12,7 +12,7 @@ var NAV = [
   ['参照', [[route('ref', 'states'), '状態の見方'], [route('ref', 'notation'), '記号と Lean 固有記法'], [route('hostile'), '安全性の確認']]]
 ];
 function parse() {
-  var hash = window.location.hash || '#/', qi = hash.indexOf('?'), path = qi < 0 ? hash : hash.slice(0, qi), q = {};
+  var hash = window.location.hash || '#/', qi = hash.indexOf('?'), path = qi < 0 ? hash : hash.slice(0, qi), q = Object.create(null);
   if (qi >= 0) hash.slice(qi + 1).split('&').forEach(function (kvp) { var i = kvp.indexOf('='); if (i > 0) { try { q[decodeURIComponent(kvp.slice(0, i))] = decodeURIComponent(kvp.slice(i + 1)); } catch (e) { /* ignore a broken part */ } } });
   var parts = path.replace(/^#\/?/, '').split('/').filter(function (x) { return x !== ''; }).map(function (x) { try { return decodeURIComponent(x); } catch (e) { return x; } });
   return { path: path, parts: parts, q: q };
@@ -32,7 +32,7 @@ function resolve(r) {
       case 'premises': return pagePipePremises(p[1]);
       case 'pipeline': return pagePipePipeline(p[1]);
       case 'examples': return pagePipeExamples(p[1]);
-      case 'cx': return pagePipeCx(p[1], p[3] || '0');
+      case 'cx': return pagePipeCx(p[1], /^[0-9]{1,4}$/.test(p[3] || '0') ? (p[3] || '0') : '-1');
       case 'scope': return pagePipeScope(p[1]);
       case 'saved': return pagePipeSaved(p[1]);
       default: return pagePipe(p[1]);
@@ -46,9 +46,9 @@ var spy = null;
 function render() {
   var r = parse(), page, keepScroll = r.path === state.route ? window.scrollY : null;
   state.route = r.path;
-  try { page = resolve(r); } catch (e) { page = { title: '表示できない', crumbs: [], body: h('pre', null, String(e && e.stack || e)) }; }
+  try { page = resolve(r); } catch (e) { page = { title: '表示できない', crumbs: [[route(''), '入口']], body: h('p', null, 'この画面を表示できない（この試作のデータに無い項目を指しているか、データの形が想定と違う）。') }; }
   root.textContent = '';
-  document.title = '【試作】' + page.title + ' — Flowtract ビューワー E5-B';
+  document.title = visible('【試作】' + page.title + ' — Flowtract ビューワー E5-B');
   /* the banner is part of every screen and cannot be dismissed */
   root.appendChild(h('div', { class: 'banner', role: 'note' }, h('strong', null, '試作（プロトタイプ）'), ' — 本番の要件カタログではありません。画面と情報設計のレビュー用。',
     h('span', { class: 'banner-s' }, '実データと仮データは、項目ごとの印で区別しています。')));
@@ -106,3 +106,13 @@ function render() {
 }
 window.addEventListener('hashchange', render);
 render();
+/* layout only: keep an opened provenance note inside the window (toggle does not bubble, so it is captured) */
+document.addEventListener('toggle', function (ev) {
+  var d = ev.target, b, r, w = document.documentElement.clientWidth;
+  if (!d || !d.classList || !d.classList.contains('prov')) return;
+  d.classList.remove('prov-flip'); d.classList.remove('prov-flow');
+  if (!d.open) return;
+  b = d.querySelector('.prov-body'); if (!b) return;
+  r = b.getBoundingClientRect();
+  if (r.right > w) { d.classList.add('prov-flip'); r = b.getBoundingClientRect(); if (r.left < 0 || r.right > w) { d.classList.remove('prov-flip'); d.classList.add('prov-flow'); } }
+}, true);

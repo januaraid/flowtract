@@ -583,24 +583,51 @@ formal model. What it rests on and does not establish:
     compiler ran at every start, on the machine of the user: the compiler was trusted
     then too; what is new is that it runs once, in the build, and that the
     correspondence of code and module rests on the build and not on the run.
-  - *Checked when the code is loaded, by the runtime*: that it was compiled by the same
-    version of the runtime, for the architecture and the operating system of the
-    program, under the fuel accounting, the WebAssembly features and the memory layout
-    of the engine that runs it, and that it was compiled to use no optional CPU feature
-    (the loading engine is told that the processor has none). Code that fails one of
-    these is not loaded, and the run ends as a failure of the tool (5).
-  - *Not checked by the runtime*: the bytes of the machine code themselves (the
-    runtime does not verify compiled code when it loads it: it trusts what it is given,
-    which is why only the constant of the executable is ever given to it), and that NaN
-    canonicalization was switched on when the code was compiled (the runtime does not
-    compare that setting; it is applied by the build script, and the shell reports the
-    constant of the build script).
+  - *Checked when the code is loaded, by the runtime*: that the code records the same
+    **major** version of the runtime (the pinned runtime writes `51` for 51.0.1 into
+    the code and compares that text only), the architecture and the operating system of
+    the program, the fuel accounting, the WebAssembly features and the memory layout of
+    the engine that runs it, and no optional CPU feature that the runtime asks the
+    processor about (the loading engine is told that the processor has none). Code that
+    fails one of these is not loaded, and the run ends as a failure of the tool (5).
+    That the compiler and the runtime that loads the code are the same *exact* release
+    is not checked at run time: it rests on the build (the two exact version
+    requirements of the crate, the lock file, and the build script, which refuses
+    requirements that differ).
+  - *Left open by the runtime, and checked by the shell and by the build from the record
+    of the compiler*: the compiler writes its settings into the code it makes. The
+    runtime does not compare the setting of NaN canonicalization, and it accepts the
+    AArch64 settings `sign_return_address`, `sign_return_address_all`,
+    `sign_return_address_with_bkey` and `use_bti` without asking the processor. The
+    build script reads the record of the code it has just compiled and fails the build
+    unless NaN canonicalization is recorded as on and every setting of the architecture,
+    those four included, as off; the shell reads the record of the embedded code again
+    before it hands the code to the runtime and refuses it otherwise (5), and what it
+    reports as `nanCanonicalization` and as CPU features is what it read there, not a
+    constant of its source. The record is what the compiler says about the code; that
+    it is true of the instructions is part of the trust in the compiler.
+  - *Not checked at run time*: the bytes of the machine code themselves (the runtime
+    does not verify compiled code when it loads it: it trusts what it is given, which
+    is why only the constant of the executable is ever given to it). Their SHA-256 is
+    in no answer of a translation and in no report of a verification, because it
+    differs by target and those are compared between systems; the operation
+    `build-record` of the executable prints it, computed from the bytes in the
+    executable, with the target. No expected value per target is pinned in the
+    repository: whether the compilation gives the same bytes on every build machine of
+    a target is not established.
+  - *No compiler in the product*: the product is built without the WebAssembly
+    compiler, so an executable cannot compile a module at run time. This is a property
+    of the build (no package of the workspace switches the compiler on; the tests that
+    need one are a package outside the workspace), looked at on the executables that
+    are checked by a search for the names of the compiler in the file — a search for
+    text, not a proof — and not checked at run time.
   - *Judged by the specification*: the report of the shell that the machine code is
     made in this way, and for which architecture with which CPU features
     (`Analyzer.pinnedRuntime`, `Analyzer.pinnedMachines`: the base instruction set of
     x86-64 or of AArch64, no optional feature, so that the code does not depend on the
-    processor of the build machine). These are statements of the shell about how it was
-    built; `Translate.step` refuses a report that differs (5) and cannot see the code.
+    processor of the build machine). These are statements of the shell — how it was
+    built, and what it read in the record of the compiler —; `Translate.step` refuses a
+    report that differs (5) and cannot see the code.
   - *Not proved*: that the answers of the analyzer do not depend on the architecture,
     on the operating system or on the settings of the compiler. Fuel and the limits are
     counted on the WebAssembly code and do not depend on the machine code; what depends
