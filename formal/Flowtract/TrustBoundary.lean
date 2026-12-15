@@ -772,17 +772,19 @@ formal model. What it rests on and does not establish:
   program code of the shell and of the verifier, described in the reports by
   `Verify.trustStatements`. In every run the shell has `lake` build the project into the
   build area of Flowtract inside the project (`.flowtract/build`, by a copy of the
-  `lakefile.toml` of the project in which the build directory is set; the build directory
-  `.lake/build` of the user is neither read nor changed), in two phases — the modules of
-  the specification first, the modules of the proofs second —, with a new and empty
-  directory as the artifact cache of every `lake` process of the run. The area is used
-  again only if it is, file for file and byte for byte, what a run of Flowtract left (a
-  seal with the SHA-256 of every file, removed before the build and written when a run
-  ends in order; an exclusive lock for the whole run); otherwise its build directory is
-  removed and everything is built from the sources. What `lake` then takes over from an
-  earlier run is what its own traces call up to date for the present sources: a build
-  cache. No proof result is taken over: the kernel is asked about every theorem in every
-  run, for the goals of that run. After the first
+  `lakefile.toml` of the project in which the output directories are set; the build
+  directory `.lake/build` of the user is neither read nor changed), in two phases — the
+  modules of the specification first, the modules of the proofs second —, with a new and
+  empty directory as the artifact cache of every `lake` process of the run. Nothing an
+  earlier run compiled of the project's own modules is used again: at the start of every
+  run, under an exclusive lock held for the whole run, the build directory of the area is
+  removed, and the project's own modules are compiled from their sources into a directory
+  of the run that is new, empty and named as no directory of an earlier run was. (From
+  E3.5 until the review R8 an area that was, byte for byte, what a run had left was used
+  again, by a record of hashes; a specification that reads a file while it is elaborated
+  was then judged by its stale compilation, since `lake` does not see such a file, and
+  the reuse was given up.) No proof result is taken over either: the kernel is asked
+  about every theorem in every run, for the goals of that run. After the first
   phase, before any module of the proofs is compiled, the verifier loads the compiled
   specification and computes an identification (SHA-256) of the declarations it has
   loaded: the roots of the semantics digest, the constant of the requirement systems,
@@ -812,10 +814,7 @@ formal model. What it rests on and does not establish:
     outside process, a compromised environment, a tampered tool, formal package or
     toolchain, and malicious code of the project or of a package it requires are a trust
     boundary. Not excluded, and each able to make a run report a
-    verification that the sources do not support: code of an earlier run's build that put
-    or changed compiled files in the build area before that run sealed it (the seal shows
-    that the area is what a run left, not that a run's build was honest; until E3.5 the
-    build directory was removed in every run, which excluded this); a program that is already running when
+    verification that the sources do not support: a program that is already running when
     the run begins (left by an earlier run, a proof file of an earlier run included, by
     an earlier build or by anything else) and changes compiled files while the first
     phase is built or identified; code of the lakefile or of the specification modules,
@@ -829,20 +828,25 @@ formal model. What it rests on and does not establish:
     goes no further if one is); `Verifier.Facts.identity` computes the identification
     and `Verifier.Facts.uncovered` looks for a constant of the goal terms outside it;
     `Verifier.Main.identityRoots` says where the identification starts. They were run on
-    Windows only. On Linux and macOS a program that a build started may outlive it
-    (there is no job object there).
+    Windows only. On Linux and macOS there is no job object: the shell starts every
+    program in a process group of its own and kills the group at a resource limit, at the
+    end of the program and at a signal of the terminal, which a program that left the
+    group survives, and nothing is killed when the shell itself is killed outright. A
+    compiler that outlives its run writes into the directory of that run, which no later
+    run reads. The code for these two systems was written without being compiled or run
+    (review R8).
   - The comparison of bytes is made by the shell; it is a check of the implementation
     and is proved nowhere. That the artifact cache takes no part rests on how the pinned
     version of `lake` reads its settings.
   - `lake` and the Lean compiler: that the compiled files of the first phase are the
     compilation of source files, and of the files a reader takes for the sources of the
-    project (the lakefile decides which files are compiled; of it only the key of the
-    build directory is looked at), and — since the build area is used again — that `lake`
-    builds a module again whenever its source or something it depends on changed (its
-    trace files; observed on one machine: a changed source is seen by content also when
-    its modification time was put back, a compiled file put into the area is not seen,
-    which is what the seal is for). The seal and the lock are program code of the shell,
-    proved nowhere. The lock holds between runs of Flowtract only.
+    project (the lakefile decides which files are compiled; of it only the keys of the
+    output directories are set), and — for the packages the project requires, whose
+    compiled modules are used again — that `lake` builds a module again whenever its
+    source or what it imports changed (its trace files; `lake` does not see a file that a
+    source reads while it is elaborated). The clearing of the area, the naming of the
+    directory of a run and the lock are program code of the shell, proved nowhere. The
+    lock holds between runs of Flowtract only.
   - **The compiled modules of the packages the project requires are taken as found** —
     the formal package of Flowtract and any other package (Mathlib among them): they are
     the files `lake` resolves for the project, are built by `lake` in their own

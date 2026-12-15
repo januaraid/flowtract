@@ -30,22 +30,26 @@ Proved about the permission:
   Flowtract (see "The build area" below), which has effects of its own.
 * **The build area.** The operations that build the Lean project write the files of
   Flowtract's own in the build area of the project the invocation names
-  (`Effect.writeArea`), and may remove the build directory of that area
-  (`Effect.clearArea`), and nothing else: no other operation has these effects, they reach
-  no other project, the files are a fixed list, and no effect removes anything but that
-  one directory (`area_confined`, `area_only_when_building`, `removal_confined`).
-* **Generated files.** `instruct` writes a Lean module that Flowtract generates (the model
-  and the goals of the run). Such a file begins with a marker line that carries a hash of
-  all the rest of the file (`generated`). A file that is, as it stands, a generated file
-  for its own body (`unchanged`: the first line is the marker line for the rest) may be
-  replaced by the next run without the option `overwrite` (`Effect.replaceGenerated`); any
-  other existing file — one that never was a generated file, and a generated file a person
-  changed afterwards — is replaced only with it (`writeEffect`, `writeEffect_allowed`). So
-  what is replaced without the option is exactly a text that generation writes
-  (`unchanged_generated`, `writeEffect_keeps_changes`), and what generation writes is
-  accepted (`generated_unchanged`): no change a person made to a generated file is lost,
-  unless that person also wrote the hash of the changed text into the first line. The
-  content of the file on disk is read by the shell.
+  (`Effect.writeArea`), and clear the build directory of that area at the start of every
+  run (`Effect.clearArea`), and nothing else: no other operation has these effects, they
+  reach no other project and the files are a fixed list (`area_confined`,
+  `area_only_when_building`); the clearing is permitted only for the named project
+  (`removal_confined`), and no other constructor of `Effect` removes anything.
+* **Generated files.** `instruct` writes three files that Flowtract generates: a Lean
+  module (the model and the goals of the run), the work package and the instruction text.
+  Each begins with a marker line that carries a hash of all the rest of the file
+  (`generatedAs`, in the form of its kind of file: `markings`). A file that is, as it
+  stands, a generated file for its own body (`unchanged`: the first line is a marker line
+  for the rest) may be replaced by the next run without the option `overwrite`
+  (`Effect.replaceGenerated`); any other existing file — one that never was a generated
+  file, and a generated file a person changed afterwards — is replaced only with it
+  (`writeEffect`, `writeEffect_allowed`). So what is replaced without the option is
+  exactly a text that generation writes (`unchanged_generated`,
+  `writeEffect_keeps_changes`), and what generation writes is accepted
+  (`generated_unchanged`): no change a person made to a generated file is lost, unless
+  that person also wrote the hash of the changed text into the first line. A marker
+  without the hash of the present rest of the file is never enough. The content of the
+  file on disk is read by the shell.
 * **No external communication and no access to data** (`no_network`): there is no effect
   that reaches a database or any other system. Flowtract calls no AI, connects to no
   execution engine, runs no query, and sends SQL, schemas, data and credentials nowhere.
@@ -100,21 +104,32 @@ build`). They do not build into the build directory of the user (`.lake/build` i
 project), which they neither read, change nor remove, but into a directory of Flowtract's
 own inside the project, the build area `.flowtract` (`areaName`): the build tool is given
 a copy of the `lakefile.toml` of the project in which the build directory of the package
-is `.flowtract/build`. What Flowtract itself does there is modelled: it writes its own
-files of the area (`Effect.writeArea`: the generated lakefile, the lock file, the seal
-that records what a run left; `areaFiles`), and it removes the build directory of the
-area when the area is not, byte for byte, what a run left (`Effect.clearArea`), so that a
-compiled file that was put there or changed there is never used. This happens also for
-`check` and without an output directory. Proved: these effects are permitted only to the
-operations that build, only for the project the invocation names, only for the listed
-files, and the removal of that one directory is the only removal an operation is permitted
-at all (`area_confined`, `area_only_when_building`, `removal_confined`). **Not covered,
+is a directory inside `.flowtract/build`. What Flowtract itself does there is modelled:
+it writes its own files of the area (`Effect.writeArea`: the generated lakefile and the
+lock file; `areaFiles`), and **at the start of every run** it clears the build directory
+of the area (`Effect.clearArea`): it removes `.flowtract/build` with everything in it and
+makes it again with two new, empty directories of the run in it — the one the build tool
+builds the project's own modules into, under a name no earlier run had, and the one the
+build tool is given as its artifact cache. So nothing an earlier run compiled of the
+project's own modules is used again: every run compiles them from the sources as they
+are, whatever a source reads while it is elaborated; a run that was interrupted leaves a
+directory the next run removes; and a compiler that an interrupted run left running
+writes into a directory no later run reads. The lock is held from before the clearing
+until the run ends. This happens also for `check` and without an output directory.
+Proved: these effects are permitted only to the operations that build, only for the
+project the invocation names and only for the listed files (`area_confined`,
+`area_only_when_building`); the clearing is permitted only for the named project
+(`removal_confined`). That it is the only removal follows from the type `Effect`, which
+has no other constructor that removes something; no theorem states it. **Not covered,
 and no theorem of this module says anything about it**: what the build tool writes — the
 compiled files in `.flowtract/build`, and whatever it builds or fetches for the packages
 the project requires, in their own directories — is the effect of a started program, not
 an effect of the type `Effect`; that the directory the shell removes is really the
 directory `.flowtract/build` inside the named project (links, junctions) depends on the
-operating system and is an obligation of the implementation; and what
+operating system and is an obligation of the implementation; how a file is put in place
+(`createFile`, `replaceFile` and `replaceGenerated` stand for writing the whole content
+under a temporary name in the same output directory and moving it to its name; the
+temporary name is not an effect of its own); and what
 `inputs_not_written`, `no_write_without_out` and `answer_operations_write_nothing` say is
 about the creation and replacement of files of the user as `createFile`, `replaceFile` and
 `replaceGenerated` model them — the project directory gains the directory `.flowtract`.
@@ -218,18 +233,22 @@ inductive Effect where
   project in directory `project` (`areaName`, `areaFiles`).
 
   意味: ディレクトリ `project` の Lean プロジェクトのビルド領域（`.flowtract`）に、Flowtract 自身の
-  ファイル `name`（生成した lakefile、ロックのファイル、封印）を作る、または置き換えること。
+  ファイル `name`（生成した lakefile、ロックのファイル）を作る、または置き換えること。
 
-  例: プロジェクト `flowtract` のビルド領域に `seal` を書く。 -/
+  例: プロジェクト `flowtract` のビルド領域に `lakefile.toml` を書く。 -/
   | writeArea (project name : String)
-  /-- Remove the build directory of the build area of the Lean project in directory
-  `project` (`.flowtract/build` inside it), with everything in it.
+  /-- Clear the build directory of the build area of the Lean project in directory
+  `project` (`.flowtract/build` inside it): remove it with everything in it and make it
+  again with the new, empty directories of the run in it (the directory the build tool
+  builds into, and the directory it is given as its artifact cache). Done at the start of
+  every run.
 
   意味: ディレクトリ `project` の Lean プロジェクトのビルド領域にあるビルド用ディレクトリ
-  （`.flowtract/build`）を、中身ごと削除すること。利用者のビルド用ディレクトリ（`.lake/build`）では
-  ない。
+  （`.flowtract/build`）を、中身ごと削除し、その中に、この実行のための新しい空のディレクトリ
+  （ビルドツールのビルド先と、ビルドツールに渡すキャッシュ用のディレクトリ）を作り直すこと。
+  実行のたびに、初めに行う。利用者のビルド用ディレクトリ（`.lake/build`）ではない。
 
-  例: 封印と一致しないビルド領域のビルド用ディレクトリを削除する。 -/
+  例: 前回の実行が残したビルド用ディレクトリを削除し、今回の実行の空のディレクトリを作る。 -/
   | clearArea (project : String)
   /-- Communicate with anything outside the machine: a database, an execution engine, an
   AI service, any network address.
@@ -318,11 +337,11 @@ def writes : Operation → Bool
   | .verify | .instruct | .translate | .docs | .docsSite => true
   | .describe | .check | .read => false
 
-/-- The operations that write a file Flowtract generates anew at every run (the Lean
-module with the model and the goals), and may therefore replace a generated file that
-nobody changed (`unchanged`).
+/-- The operations that write files Flowtract generates anew at every run (the Lean
+module with the model and the goals, the work package, the instruction text), and may
+therefore replace a generated file that nobody changed (`unchanged`).
 
-意味: 実行のたびに生成し直すファイル（モデルと証明目標の Lean モジュール）を書く操作。これらの
+意味: 実行のたびに生成し直すファイル（モデルと証明目標の Lean モジュール、作業パッケージ、作業の指示）を書く操作。これらの
 操作は、生成されたまま変更されていない既存のファイルを置き換えてよい。 -/
 def regenerates : Operation → Bool
   | .verify | .instruct => true
@@ -349,12 +368,13 @@ def builds (op : Operation) : Bool := (programs op).contains .leanElaborator
 意味: Lean プロジェクトの中の、Flowtract のビルド領域のディレクトリ名。 -/
 def areaName : String := ".flowtract"
 
-/-- The files of Flowtract's own in the build area: the generated lakefile, the lock
-file and the seal. (The directory `build` beside them is written by the build tool.)
+/-- The files of Flowtract's own in the build area: the generated lakefile and the lock
+file. (The directory `build` beside them is cleared by `Effect.clearArea` and written by
+the build tool.)
 
-意味: ビルド領域にある Flowtract 自身のファイル。生成した lakefile、ロックのファイル、封印の三つ。
-（並びにある `build` ディレクトリは、ビルドツールが書く。） -/
-def areaFiles : List String := ["lakefile.toml", "lock", "seal"]
+意味: ビルド領域にある Flowtract 自身のファイル。生成した lakefile と、ロックのファイルの二つ。
+（並びにある `build` ディレクトリは、実行の初めに作り直し、ビルドツールが書く。） -/
+def areaFiles : List String := ["lakefile.toml", "lock"]
 
 /-- The directories an invocation reads. -/
 def readRoots (inv : Invocation) : List String :=
@@ -382,7 +402,7 @@ def writable (g : Grant) (dir name : String) : Bool :=
 場所だけ、書き込みは指定された出力ディレクトリへ素直な名前でだけ、置き換えは明示の
 オプションがあるときだけ、プログラムの起動はその操作が使うプログラムだけ許され、外部との
 通信は常に許されない。ビルド領域への働きかけ（自身のファイルを書くこと、ビルド用ディレクトリを
-削除すること）は、プロジェクトをビルドする操作が、呼び出しが指定したプロジェクトに対して行うときだけ
+作り直すこと）は、プロジェクトをビルドする操作が、呼び出しが指定したプロジェクトに対して行うときだけ
 許される。これは Flowtract 自身が行う働きかけについての許可であり、起動した
 プログラム（利用者が与えた Lean のコードを解釈するもの）が行うことまでは定めない。
 
@@ -550,18 +570,18 @@ theorem permitted_safe (g : Grant) (trace : List Effect) (h : Permitted g trace)
 
 /-- **The effects on the build area are confined**: they are permitted only to an
 operation that builds the Lean project, only for the project the invocation names, and
-they are the removal of the build directory of the area or the writing of one of the
+they are the clearing of the build directory of the area or the writing of one of the
 listed files of Flowtract's own.
 
 **ビルド領域への働きかけは、限られている。** 許されるのは、Lean プロジェクトをビルドする操作が、
 呼び出しが指定したプロジェクトに対して行うときだけで、その中身は、ビルド領域のビルド用ディレクトリの
-削除か、決められた Flowtract 自身のファイルを書くことのどちらかである。
+作り直し（削除して空で作ること）か、決められた Flowtract 自身のファイルを書くことのどちらかである。
 
 変数:
 * `g` — 許可の根拠。例: `flowtract verify --project flowtract …` の呼び出しから作った許可の根拠
-* `e` — 許可された、ビルド領域への働きかけ。例: プロジェクト `flowtract` のビルド領域に `seal` を書くこと
+* `e` — 許可された、ビルド領域への働きかけ。例: プロジェクト `flowtract` のビルド領域に `lakefile.toml` を書くこと
 * `project` — 呼び出しが指定したプロジェクトのディレクトリ。例: `flowtract`
-* `name` — 書くファイルの名前。例: `seal` -/
+* `name` — 書くファイルの名前。例: `lakefile.toml` -/
 theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     (h : allowed g e = true) :
     builds g.invocation.operation = true ∧
@@ -585,7 +605,7 @@ Reading, translating and the catalog operations are permitted no effect on it.
 
 変数:
 * `g` — 許可の根拠。例: `flowtract translate …` の呼び出しから作った許可の根拠
-* `e` — ビルド領域への働きかけ。例: ビルド領域のビルド用ディレクトリの削除 -/
+* `e` — ビルド領域への働きかけ。例: ビルド領域のビルド用ディレクトリの作り直し -/
 theorem area_only_when_building (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     (h : allowed g e = true) :
     g.invocation.operation = .verify ∨ g.invocation.operation = .check ∨
@@ -593,14 +613,18 @@ theorem area_only_when_building (g : Grant) (e : Effect) (he : e.cls = .buildAre
   have hb := (area_confined g e he h).1
   cases ho : g.invocation.operation <;> simp [builds, programs, ho] at hb ⊢
 
-/-- **Nothing is removed but the build directory of the build area.** The only effect
-that removes something is `clearArea`, and it is permitted only for the project the
-invocation names: no file or directory of the user, no output and no other project is
-removed by any operation.
+/-- **The build directory of the build area is cleared only in the project the invocation
+names, and only by an operation that builds.** This is what the theorem states. That
+`clearArea` is the only effect that removes something is not a statement of this theorem:
+it is read from the type `Effect`, which has no other constructor for a removal. Together:
+no file or directory of the user, no output and no other project is removed by an effect
+an operation is permitted.
 
-**削除されるのは、ビルド領域のビルド用ディレクトリだけである。** 何かを削除する働きかけは
-`clearArea` だけであり、それが許されるのは、呼び出しが指定したプロジェクトについてだけである。
-利用者のファイルやディレクトリ、出力、ほかのプロジェクトを削除することは、どの操作にも許されない。
+**ビルド領域のビルド用ディレクトリの削除（作り直し）が許されるのは、呼び出しが指定したプロジェクトに
+ついて、プロジェクトをビルドする操作が行うときだけである。** この定理が述べるのは、ここまでである。
+何かを削除する働きかけが `clearArea` だけであることは、この定理の内容ではなく、`Effect` の型に、削除を
+表す構成子がほかに無いことから読み取る。両方を合わせると、利用者のファイルやディレクトリ、出力、ほかの
+プロジェクトを削除することは、どの操作にも許されない。
 
 変数:
 * `g` — 許可の根拠。例: `flowtract check --project flowtract …` の呼び出しから作った許可の根拠
@@ -613,14 +637,59 @@ theorem removal_confined (g : Grant) (project : String)
 
 /-! ## Generated files -/
 
-/-- **The marker of a generated file**: the beginning of the first line of every Lean
-module Flowtract generates. The line goes on with the hash of all the rest of the file
-(`generated`).
+/-- **The marker of a generated Lean module**: the beginning of the first line of every
+Lean module Flowtract generates. The line goes on with the hash of all the rest of the
+file (`generated`).
 
-意味: 生成したファイルの印。Flowtract が生成する Lean モジュールの最初の行の始まり。この行は、ファイルの
-残り全体のハッシュ値で終わる。 -/
+意味: 生成した Lean モジュールの印。Flowtract が生成する Lean モジュールの最初の行の始まり。この行は、
+ファイルの残り全体のハッシュ値で終わる。 -/
 def generatedMarker : String :=
   "-- GENERATED BY FLOWTRACT. Replaced by the next run while nobody has changed it (a changed file is replaced only with --overwrite yes). Content: "
+
+/-- **How the marker line of one kind of generated file is written**: the text before the
+hash of the rest of the file and the text after it. The kinds differ because the first
+line has to be a line of the format of the file (a comment of Lean, the first member of a
+JSON object, a comment of Markdown).
+
+意味: 生成したファイルの種類ごとの、印の行の書き方。ハッシュ値の前に置く文字列と、後に置く文字列。
+種類ごとに違うのは、1 行目が、そのファイルの形式の 1 行でなければならないからである（Lean のコメント、
+JSON のオブジェクトの最初のメンバー、Markdown のコメント）。 -/
+structure Marking where
+  /-- 意味: ハッシュ値の前に置く文字列。 -/
+  before : String
+  /-- 意味: ハッシュ値の後に置く文字列。 -/
+  after : String
+
+/-- The marker line of the kind `m` for the hash `h`.
+
+意味: 種類 `m` の印の行。前の文字列、ハッシュ値、後の文字列を、この順につないだもの。 -/
+def Marking.line (m : Marking) (h : String) : String := m.before ++ h ++ m.after
+
+/-- The marker line of a generated Lean module: a comment.
+
+意味: 生成した Lean モジュールの印の行の書き方（Lean のコメント）。 -/
+def leanMarking : Marking := { before := generatedMarker, after := "" }
+
+/-- The marker line of a generated JSON document: the opening brace of the object and its
+first member, `generated`. The rest of the file is the rest of the object.
+
+意味: 生成した JSON 文書の印の行の書き方。オブジェクトの開き括弧と、最初のメンバー `generated`。
+ファイルの残りは、オブジェクトの残りである。 -/
+def jsonMarking : Marking :=
+  { before := "{\"generated\": \"GENERATED BY FLOWTRACT. Replaced by the next run while nobody has changed it (a changed file is replaced only with --overwrite yes). Content: "
+    after := "\"," }
+
+/-- The marker line of a generated Markdown text: a comment.
+
+意味: 生成した Markdown の文書の印の行の書き方（コメント）。 -/
+def markdownMarking : Marking :=
+  { before := "<!-- GENERATED BY FLOWTRACT. Replaced by the next run while nobody has changed it (a changed file is replaced only with the option overwrite). Content: "
+    after := " -->" }
+
+/-- The kinds of generated files. A closed list.
+
+意味: 生成したファイルの種類の一覧（Lean モジュール、JSON 文書、Markdown の文書）。これ以外は無い。 -/
+def markings : List Marking := [leanMarking, jsonMarking, markdownMarking]
 
 /-- The first line of a text and what follows its line end; `none` if the text has no
 line end.
@@ -659,28 +728,36 @@ theorem firstLine_append {line rest : List Char} (h : '\n' ∉ line) :
     have hcs : '\n' ∉ cs := fun e => h (by simp [e])
     simp [firstLine, hc, ih hcs]
 
-/-- **The text of a generated file** with the body `body`: the marker line, which ends
-with the hash of the body, and the body. `hash`: the hash function (the product uses
-SHA-256, written as hexadecimal digits).
+/-- **The text of a generated file** of the kind `m` with the body `body`: the marker
+line, which carries the hash of the body, and the body. `hash`: the hash function (the
+product uses SHA-256, written as hexadecimal digits).
 
-意味: 生成したファイルの内容。印の行（本体のハッシュ値で終わる）に、本体を続けたもの。`hash` は
+意味: 種類 `m` の生成したファイルの内容。印の行（本体のハッシュ値を持つ）に、本体を続けたもの。`hash` は
 ハッシュ関数（製品では SHA-256 の 16 進表記）。
 
 例: 本体が生成した証明目標のモジュールなら、1 行目は印とそのモジュールのハッシュ値、2 行目からが本体。 -/
+def generatedAs (m : Marking) (hash : String → String) (body : String) : String :=
+  m.line (hash body) ++ "\n" ++ body
+
+/-- **The text of a generated Lean module** with the body `body` (`generatedAs` for
+`leanMarking`).
+
+意味: 生成した Lean モジュールの内容。印の行（本体のハッシュ値で終わる）に、本体を続けたもの。 -/
 def generated (hash : String → String) (body : String) : String :=
-  generatedMarker ++ hash body ++ "\n" ++ body
+  generatedAs leanMarking hash body
 
 /-- **Is the text a generated file that nobody changed?** Its first line is the marker
-line for all the rest of it.
+line, of one of the kinds, for all the rest of it.
 
 意味: ファイルの内容が、生成されたまま変更されていないかの判定。1 行目が、残り全体に対する印の行
-（印に、残りのハッシュ値を続けたもの）と一致するとき真。人が本体を書き換えたファイルは、1 行目の
-ハッシュ値が合わなくなるので偽になる。
+（どれかの種類の書き方で、残りのハッシュ値を持つもの）と一致するとき真。人が本体を書き換えたファイルは、
+1 行目のハッシュ値が合わなくなるので偽になる。印があるだけで、ハッシュ値が合わないファイルは偽である。
 
 例: 生成した `Goals.lean` に人が 1 行足すと、偽になる。 -/
 def unchanged (hash : String → String) (content : String) : Bool :=
   match firstLine content.toList with
-  | some (line, rest) => line == (generatedMarker ++ hash (String.ofList rest)).toList
+  | some (line, rest) =>
+    markings.any fun m => line == (m.line (hash (String.ofList rest))).toList
   | none => false
 
 /-- **What is accepted as an unchanged generated file is a text that generation writes.**
@@ -694,56 +771,63 @@ the changed body into it.
 変数:
 * `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
 * `content` — その場所に既にあるファイルの内容。例: 前回の実行が書いた `Goals.lean`
+* `m` — 生成したファイルの種類。例: Lean モジュール
 * `body` — その内容の 2 行目以降。例: 生成した証明目標のモジュール -/
 theorem unchanged_generated (hash : String → String) (content : String)
-    (h : unchanged hash content = true) : ∃ body, content = generated hash body := by
+    (h : unchanged hash content = true) :
+    ∃ m ∈ markings, ∃ body, content = generatedAs m hash body := by
   unfold unchanged at h
   split at h
   · rename_i line rest hf
-    refine ⟨String.ofList rest, ?_⟩
+    obtain ⟨m, hm, he⟩ := List.any_eq_true.1 h
+    refine ⟨m, hm, String.ofList rest, ?_⟩
     have := firstLine_eq hf
-    simp only [beq_iff_eq] at h
+    simp only [beq_iff_eq] at he
     apply String.toList_inj.1
-    simp [generated, this, h]
+    simp [generatedAs, this, he]
   · cases h
 
-/-- **What generation writes is accepted as an unchanged generated file**, when the hash
-is written without a line end (hexadecimal digits are).
+/-- **What generation writes is accepted as an unchanged generated file**, when the marker
+line is written without a line end (the fixed texts of the kinds have none, and
+hexadecimal digits have none).
 
-**生成が書いた内容は、変更されていない生成ファイルと判定される。** ハッシュ値の表記に改行が
-含まれないことが前提である（16 進表記は含まない）。
+**生成が書いた内容は、変更されていない生成ファイルと判定される。** 印の行に改行が含まれないことが
+前提である（種類ごとの決まった文字列にも、ハッシュ値の 16 進表記にも、改行は無い）。
 
 変数:
 * `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
+* `m` — 生成したファイルの種類。例: JSON 文書
 * `body` — 生成する本体。例: 生成した証明目標のモジュール -/
-theorem generated_unchanged (hash : String → String) (body : String)
-    (h : '\n' ∉ (generatedMarker ++ hash body).toList) :
-    unchanged hash (generated hash body) = true := by
-  have : (generated hash body).toList =
-      (generatedMarker ++ hash body).toList ++ '\n' :: body.toList := by
-    simp [generated]
+theorem generated_unchanged (hash : String → String) (m : Marking) (hm : m ∈ markings)
+    (body : String) (h : '\n' ∉ (m.line (hash body)).toList) :
+    unchanged hash (generatedAs m hash body) = true := by
+  have : (generatedAs m hash body).toList =
+      (m.line (hash body)).toList ++ '\n' :: body.toList := by
+    simp [generatedAs]
   unfold unchanged
   rw [this, firstLine_append h]
-  simp
+  exact List.any_eq_true.2 ⟨m, hm, by simp⟩
 
 /-- **How a generated file is written.** No file there: it is created. A file there and
 the explicit option `overwrite`: it is replaced. A file there that is a generated file
-nobody changed (`unchanged`): it is replaced as a generated file. Any other file is left
-as it is and nothing is written (`none`).
+nobody changed (`unchanged`), written by an operation that generates its files anew at
+every run (`regen`: `regenerates` of the operation): it is replaced as a generated file.
+Any other file is left as it is and nothing is written (`none`).
 
 意味: 生成したファイルの書き方の決定。その場所にファイルが無ければ作る。ファイルがあって、明示の
-オプション `overwrite` があれば置き換える。ファイルがあって、生成されたまま変更されていなければ、
-生成したファイルとして置き換える。それ以外の既存のファイル（人が書いたファイル、生成したあとで人が
-変更したファイル）には触れず、何も書かない（「なし」）。
+オプション `overwrite` があれば置き換える。ファイルがあって、生成されたまま変更されておらず、操作が
+実行のたびに生成し直すもの（`regen`。操作の `regenerates`）であれば、生成したファイルとして置き換える。
+それ以外の既存のファイル（人が書いたファイル、生成したあとで人が変更したファイル）には触れず、何も
+書かない（「なし」）。
 
 例: 生成した `Goals.lean` に人が手を入れていて、`--overwrite yes` が無ければ、書かない。 -/
-def writeEffect (hash : String → String) (overwrite : Bool) (existing : Option String)
+def writeEffect (hash : String → String) (regen overwrite : Bool) (existing : Option String)
     (dir name : String) : Option Effect :=
   match existing with
   | none => some (.createFile dir name)
   | some content =>
     if overwrite then some (.replaceFile dir name)
-    else if unchanged hash content then some (.replaceGenerated dir name)
+    else if regen && unchanged hash content then some (.replaceGenerated dir name)
     else none
 
 /-- **Without the explicit option, an existing file is replaced only if it is a text that
@@ -754,22 +838,25 @@ generation writes.**
 
 変数:
 * `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
+* `regen` — 操作が、実行のたびに生成し直すファイルを書くものかどうか。例: `instruct` なら真
 * `content` — その場所に既にあるファイルの内容。例: 前回の実行が書いた `Goals.lean`
 * `dir`、`name` — 出力ディレクトリとファイル名。例: `Shop` と `Goals.lean`
-* `e` — 決まった働きかけ。例: 生成したファイルとしての置き換え -/
-theorem writeEffect_keeps_changes (hash : String → String) (content dir name : String)
-    (e : Effect) (h : writeEffect hash false (some content) dir name = some e) :
-    ∃ body, content = generated hash body := by
+* `e` — 決まった働きかけ。例: 生成したファイルとしての置き換え
+* `m`、`body` — 生成したファイルの種類と、その本体。例: Lean モジュールと、生成した証明目標のモジュール -/
+theorem writeEffect_keeps_changes (hash : String → String) (regen : Bool)
+    (content dir name : String)
+    (e : Effect) (h : writeEffect hash regen false (some content) dir name = some e) :
+    ∃ m ∈ markings, ∃ body, content = generatedAs m hash body := by
   cases hu : unchanged hash content with
   | true => exact unchanged_generated hash content hu
   | false => simp [writeEffect, hu] at h
 
-/-- **The decided write is a permitted one.** For an operation that writes generated
-files, into a place that is writable, with `overwrite` read from the invocation: whatever
-`writeEffect` decides is allowed.
+/-- **The decided write is a permitted one.** Into a place that is writable, with
+`regen` and `overwrite` read from the invocation: whatever `writeEffect` decides is
+allowed.
 
-**決定した書き込みは、許可されたものである。** 生成したファイルを書く操作が、書いてよい場所に、
-呼び出しの `overwrite` に従って書くとき、`writeEffect` が決めた働きかけは、どれも許可の範囲内である。
+**決定した書き込みは、許可されたものである。** 書いてよい場所に、呼び出しの操作と `overwrite` に
+従って書くとき、`writeEffect` が決めた働きかけは、どれも許可の範囲内である。
 
 変数:
 * `g` — 許可。例: `flowtract instruct … --out Shop` の呼び出しの許可
@@ -780,36 +867,27 @@ files, into a place that is writable, with `overwrite` read from the invocation:
 * `e` — 決まった働きかけ。例: 生成したファイルとしての置き換え -/
 theorem writeEffect_allowed (g : Grant) (hash : String → String) (existing : Option String)
     (dir name : String)
-    (hw : writable g dir name = true) (hr : regenerates g.invocation.operation = true)
+    (hw : writable g dir name = true)
     (e : Effect)
-    (h : writeEffect hash (g.invocation.get .overwrite == some "yes") existing dir name = some e) :
+    (h : writeEffect hash (regenerates g.invocation.operation)
+      (g.invocation.get .overwrite == some "yes") existing dir name = some e) :
     allowed g e = true := by
   cases existing with
   | none =>
     cases h
     exact hw
   | some content =>
-    have h' : (if (g.invocation.get .overwrite == some "yes") = true
-        then some (Effect.replaceFile dir name)
-        else if unchanged hash content = true then some (Effect.replaceGenerated dir name)
-        else none) = some e := h
-    cases ho : (g.invocation.get .overwrite == some "yes") with
-    | true =>
-      rw [ho] at h'
-      simp only [ite_true, Option.some.injEq] at h'
-      subst h'
+    simp only [writeEffect] at h
+    split at h
+    · rename_i ho
+      cases h
       simp [allowed, hw, ho]
-    | false =>
-      rw [ho] at h'
-      cases hm : unchanged hash content with
-      | true =>
-        rw [hm] at h'
-        simp only [Bool.false_eq_true, ite_false, ite_true, Option.some.injEq] at h'
-        subst h'
-        simp [allowed, hw, hr]
-      | false =>
-        rw [hm] at h'
-        simp at h'
+    · split at h
+      · rename_i hr
+        cases h
+        simp only [Bool.and_eq_true] at hr
+        simp [allowed, hw, hr.1]
+      · cases h
 
 /-! ## Resource limits and interruption -/
 

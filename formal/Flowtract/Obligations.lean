@@ -84,7 +84,7 @@ Run directly, without an obligation:
   (`Verify.draftOutcome`, `Verify.proofOutcome`), and the texts (`Verify.headline`,
   `Verify.reportJson`, `Verify.reportText`, `Verify.goalsModule`, `Verify.workPackageJson`);
   the decision how a generated file is written (`Effects.writeEffect`,
-  `Effects.unchanged`, `Effects.generated`). The shell starts the programs, hands over the content of the
+  `Effects.unchanged`, `Effects.generatedAs`). The shell starts the programs, hands over the content of the
   files and the answers of the analyzer as bytes, and prints or writes what the verifier
   decided; it selects no field of a requirement system, of evidence or of a report and
   decides nothing, so there is no obligation of agreement for it. What the verifier

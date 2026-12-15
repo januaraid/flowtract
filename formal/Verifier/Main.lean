@@ -49,9 +49,9 @@ judgement:
   that cannot be computed is reported as the text `unavailable`, which differs from every
   digest;
 * **the project's own modules are read from the build area** (`Verifier.Kernel.builtModules`):
-  the shell has `lake` build the project into the build area of Flowtract (the directory
-  `.flowtract/build` in the project, which the shell names; the build directory
-  `.lake/build` of the user is not read). The modules `flowtract.toml` names under
+  the shell has `lake` build the project into the build area of Flowtract (a directory of
+  the run inside `.flowtract/build` in the project, new and empty at the start of the run,
+  which the shell names; the build directory `.lake/build` of the user is not read). The modules `flowtract.toml` names under
   `[verify]` and the modules that define the constant of the requirement systems, the
   constant of the evidence, a named statement or a named assumption must have been read
   from inside that directory (a named theorem need not: the kernel checks it again wherever
@@ -115,9 +115,10 @@ judgement:
   `moduleNotOfThisRun`, `constantNotOfThisRun`, `specificationImportsProofs`,
   `specificationChanged` (the list of files and the identification; the shell uses the
   same word for the bytes), `constantNotOfSpecification`. The shell gives its own words
-  through `--shell-end` (`buildAreaNotOwn`, `lakefileNotToml`, `projectDoesNotBuild`,
+  through `--shell-end` (`buildAreaNotOwn`, `lakefileNotToml`, `manifestMissing`,
+  `projectDoesNotBuild`,
   `firstPhaseBuiltMore` — after the first phase of the build the build area holds a
-  compiled module, new or changed in this run, that is not one of the files read as the
+  compiled module that is not one of the files read as the
   specification —, `specificationChanged`). An end without such a rule has no member
   `cause`;
 * the names of the files written with `--out` (`reportFile`, `goalsFile`, `packageFile`,
@@ -158,7 +159,8 @@ or the empty text) and `{"module", "paths"}` per module read as the specificatio
 files that loading it reads, as resolved paths (they are handed back by the shell and are
 never printed) — or the step `final`, if the project cannot be loaded or breaks a rule
 about where its modules come from. (That the first phase compiled nothing but these
-modules is looked at by the shell, which knows what the build area held before.)
+modules is looked at by the shell, which lists the compiled modules of the directory of
+the run, empty when the run began.)
 
     flowtract-verify --shell-end <operation>
 
@@ -167,11 +169,14 @@ reads `{"options": pairs as typed, "kind": "usage" | "input" | "unsupported" | "
 and answers the step `final` for an end the shell decided (`shellEnd`): the same first
 line and, with `--format json`, the same document as for an end this program decides.
 
-    flowtract-verify --write-effects
+    flowtract-verify --write-effects <operation>
 
 reads `{"overwrite": bool, "files": [{"name", "existing": the whole text of the file that is there, or null}]}` and answers,
-per file, what `Flowtract.Effects.writeEffect` decides: `create`, `replace`,
-`replaceGenerated` or `none`. The shell writes nothing if one answer is `none`.
+per file, what `Flowtract.Effects.writeEffect` decides for the operation (`Effects.regenerates`):
+`create`, `replace`, `replaceGenerated` or `none`. The shell writes nothing if one answer is
+`none`. The three files `instruct --out` writes are generated files (`Effects.markings`: the
+goals module, the work package as `markedObject`, the instruction text), so a second
+`instruct --out` replaces all of them while nobody has changed them.
 
 Exit status: 0 if a step document was written, whatever it says; 1 if this program itself
 failed (a document is not what the protocol says).
@@ -193,6 +198,16 @@ def reportFile (f : Cli.Format) : String :=
 def packageFile : String := "flowtract-work-package.json"
 
 def instructionsFile : String := "FLOWTRACT-INSTRUCTIONS.md"
+
+/-- **A JSON document as a generated file**: the text of an object, `{` and the rest, with
+the marker line of generated JSON documents in place of the brace (`Effects.jsonMarking`:
+the brace and the member `generated`, whose text carries the hash of the rest of the file).
+The file is the same object with one member more, put first. A text that does not begin
+with `{` is left as it is (the documents this program renders are objects with members). -/
+def markedObject (hash : String → String) (document : String) : String :=
+  match document.toList with
+  | '{' :: rest => Effects.generatedAs Effects.jsonMarking hash (String.ofList rest)
+  | _ => document
 
 /-- What an invocation asks of this program. -/
 inductive Mode where
@@ -866,7 +881,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         | _ => "Goals.lean"
       let imports := cfg.specification.map String.toName
       -- the marker line carries the hash of the module text (`Effects.generated`)
-      let moduleSource := Effects.generated (fun s => Generator.Sha256.hex s.toUTF8) (Verify.goalsModule i ns imports)
+      let sha : String → String := fun s => Generator.Sha256.hex s.toUTF8
+      let moduleSource := Effects.generated sha (Verify.goalsModule i ns imports)
       let schemasText := "-- A RENDERING, written by Flowtract, of the declared schemas of the external input tables this run\n-- read. `declaredInputs` is not a constant of the project: the source is the constant that `schemas`\n-- in flowtract.toml names.\n" ++ Schema.render "declaredInputs" t.sources
       let texts ← projectTexts l r.extraction cfg (Facts.namedConstants s []) t.schemasSha256 schemasText
       let libraryText (d : Digest) : Option String :=
@@ -889,9 +905,12 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         "; NO VERIFICATION WAS PERFORMED OR ESTABLISHED." ++
         (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: some content could not be given (see `unavailable`).") ++ "\n"
       if p.out then
+        -- as files, the work package and the instruction text carry the marker line of generated
+        -- files too (`Effects.generatedAs`), so that the next run replaces all three while nobody has
+        -- changed them; what is printed without `--out` has no marker line
         return { exit := Cli.exitCode .delivered, stderr := message
-                 files := [(goalsFile, moduleSource), (packageFile, packageText),
-                   (instructionsFile, instructions)]
+                 files := [(goalsFile, moduleSource), (packageFile, markedObject sha packageText),
+                   (instructionsFile, Effects.generatedAs Effects.markdownMarking sha instructions)]
                  stdout := if p.format == .json then
                      endDocument p.shape .delivered "the work package was written into the output directory"
                        message.trimAsciiEnd.copy
@@ -927,8 +946,11 @@ def runStep (j : Json) : IO (Except String Json) := do
     | some o, some f => return .ok (finalJ (endOf p.shape o f.stderr.trimAsciiEnd.copy))
     | _, _ => return .ok (finalJ (failed p.shape "a step without an answer"))
 
-/-- The mode `--write-effects`. -/
-def writeEffects (j : Json) : Except String Json := do
+/-- The mode `--write-effects <operation>`. -/
+def writeEffects (operation : String) (j : Json) : Except String Json := do
+  -- whether the operation writes files it generates anew at every run (`Effects.regenerates`)
+  let regen := (([Cli.Operation.verify, .check, .instruct].find? (·.name == operation)).map
+    Effects.regenerates).getD false
   Reader.onlyKeys "the document" ["overwrite", "files"] j
   let overwrite ← Translator.boolField j "overwrite"
   let files ← (← Reader.arrField j "files").mapM fun f => do
@@ -940,7 +962,7 @@ def writeEffects (j : Json) : Except String Json := do
       | _ => throw "input document: key existing is neither null nor a string"
     pure (name, existing)
   pure (Json.mkObj [("effects", .arr (files.map fun (name, existing) =>
-    Json.mkObj [("name", .str name), ("effect", .str (match Effects.writeEffect (fun s => Generator.Sha256.hex s.toUTF8) overwrite existing "" name with
+    Json.mkObj [("name", .str name), ("effect", .str (match Effects.writeEffect (fun s => Generator.Sha256.hex s.toUTF8) regen overwrite existing "" name with
       | some (.createFile ..) => "create"
       | some (.replaceFile ..) => "replace"
       | some (.replaceGenerated ..) => "replaceGenerated"
@@ -988,8 +1010,8 @@ def main (args : List String) : IO UInt32 := do
       match ← Verifier.specificationFilesStep j with
       | .error e => fail e
       | .ok j => put j
-  | ["--write-effects"] =>
-    match (Translator.parseStrict "the input" input).bind Verifier.writeEffects with
+  | ["--write-effects", operation] =>
+    match (Translator.parseStrict "the input" input).bind (Verifier.writeEffects operation) with
     | .error e => fail e
     | .ok j => put j
   | [] =>
@@ -1000,5 +1022,5 @@ def main (args : List String) : IO UInt32 := do
       | .error e => fail e
       | .ok j => put j
   | _ =>
-    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/1 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects"
+    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/1 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects <operation>"
     pure 2
