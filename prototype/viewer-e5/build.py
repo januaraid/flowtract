@@ -192,14 +192,20 @@ READING_EXTRA = ["Flowtract.report_ignores_unformalized",            # shown on 
 READING_CASES = [["ReadbackCases.atList", "ReadbackCases.atMap"], ["ReadbackCases.subNat", "ReadbackCases.subInt"],
                  ["ReadbackCases.existsImp", "ReadbackCases.existsAnd"],
                  ["ReadbackCases.namedProof"],
-                 ["ReadbackCases.hiddenOne", "ReadbackCases.hiddenSame"]]   # the hidden value argument (second review)          # one case alone: the node kind `premise-named`
+                 ["ReadbackCases.hiddenOne", "ReadbackCases.hiddenSame"],   # the hidden value argument (second review)
+                 # pairs of the third review, and one record that has no reading (`reading: null`)
+                 ["ReadbackCases.Third.carrierOne", "ReadbackCases.Third.carrierTwo"],
+                 ["ReadbackCases.Third.weighNat", "ReadbackCases.Third.weighInt"],
+                 ["ReadbackCases.Third.nilNat", "ReadbackCases.Third.nilBool"],
+                 ["ReadbackCases.Third.matchOne", "ReadbackCases.Third.matchTwo"],
+                 ["ReadbackCases.Priv.usesA", "ReadbackCases.Priv.usesB"]]
 READING_PROJECT = ["Shop.amountsPositive", "Shop.onlyQualifyingOrders", "Shop.allQualifyingOrders",
                    "Shop.Goals.normalExecution", "Shop.Goals.«R-01.amounts-positive».post",
                    "Shop.Goals.«R-02.only-qualifying».post", "Shop.Goals.«R-03.all-qualifying».post",
                    "Shop.CounterexampleTest.noZeroAmountOrders"]
 READING_KEEP = ["id", "corpus", "kind", "context", "author", "lean", "checks", "frame", "formula", "parameters", "reading",
                 "table", "aliases", "text", "textUnfolded", "tableText", "linearText", "constantsWithoutAuthorMeaning",
-                "distributionConstantsWithoutPhrase", "names",
+                "distributionConstantsWithoutPhrase", "names", "leanNames", "said", "notationSteps", "part",
                 "stats", "none"]
 
 
@@ -236,7 +242,7 @@ def select_readings(full, flowtract):
         key = r["corpus"] + "|" + ((r.get("stats") or {}).get("class") or "D")
         classes[key] = classes.get(key, 0) + 1
     return {"schema": full.get("schema"), "note": full.get("note"), "settings": full.get("settings"),
-            "phrases": [p for p in full.get("phrases") or [] if p["id"] in ("nested", "unfold", "names")],
+            "phrases": [p for p in full.get("phrases") or [] if p["id"] in ("nested", "unfold", "names", "lean-names")],
             "corpus": {"records": len(full["records"]), "classes": classes},
             "phraseCount": len(full.get("phrases") or []), "casePairs": READING_CASES,
             "missing": [i for i in wanted if i not in by_id],
@@ -246,17 +252,19 @@ def select_readings(full, flowtract):
 def adapt_readings(raw):
     """The shape the page uses: records by name, with two things computed from the plain text."""
     records = {}
-    names_phrase = next((p["phrase"] for p in raw.get("phrases") or [] if p["id"] == "names"), None)
+    names_phrases = tuple(p["phrase"] for p in raw.get("phrases") or [] if p["id"] in ("names", "lean-names"))
     for r in raw["records"]:
         r = dict(r)
         lines = (r.get("text") or "").split("\n")
         frame = 1 if r.get("frame") and lines and lines[0] == r["frame"] else 0
         # the line that names the leading parameters exists in the plain text only; it is taken from there as it is
         r["parameterLine"] = lines[frame] if r.get("parameters") and len(lines) > frame else None
-        # the last line of every text form lists the names (phrase `names`); it is not counted as a line of the reading
+        # the last one or two lines of every text form list names (phrases `names`, `lean-names`); they are not counted as a line of the reading
         def body(text):
             ls = (text or "").split("\n")
-            return ls[:-1] if names_phrase and ls and ls[-1].startswith(names_phrase) else ls
+            while names_phrases and ls and ls[-1].startswith(names_phrases):
+                ls = ls[:-1]
+            return ls
         r["measure"] = {"lines": len(body(r.get("text"))), "longest": max((len(x) for x in body(r.get("text"))), default=0),
                         "linesUnfolded": len(body(r.get("textUnfolded")))}
         records[r["id"]] = r
