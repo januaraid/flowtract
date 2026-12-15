@@ -31,17 +31,18 @@ function pageHome() {
       h('h2', null, 'この試作での、データの出どころの印'),
       h('ul', { class: 'legend-list' },
         h('li', null, prov('catalog'), ' 製品が実際に出力したもの（カタログデータ、verify の報告、translate の答え）。印を押すと、コマンドとコミットが出る。'),
-        h('li', null, prov('derived'), ' 実データから、試作のスクリプトが機械的に導いた表示（別名、仕様書形式の表）。Lean による照合はしていない。'),
-        h('li', null, prov('mockReading'), ' 試作用に人が書いたデータ。破線で囲んで示す。読み下しは、すべてこれである（機械は生成していない）。'),
+        h('li', null, prov('readback'), ' 同じ「実データ」でも、読み下しと具体例の判定は、調査用の試作の出力である（製品の機能ではない）。'),
+        h('li', null, prov('mockScene'), ' 試作用に人が書いたデータ。破線で囲んで示す。'),
         h('li', null, prov('uiText'), ' ビューワーが持つ固定の日本語の文面（試作の文案）。'))),
     h('h2', null, 'レビュー対象の画面'),
     h('h3', null, 'A. Flowtract 自身の形式仕様'),
     h('ul', { class: 'index' },
       item(route('p', 'flowtract'), '概要と目的のツリー', '目的 → 目標 → 手段 → 要件。配下の条件の数の集計（目的や目標は「証明済み」とは表示しない）。'),
-      item(route('p', 'flowtract', 'req', 'REQ-01') + '?c=1', 'REQ-01 条件 1', '利用シーン、読み下し、仕様書形式の表、別名、数式、Lean の表記。'),
-      item(route('p', 'flowtract', 'req', 'REQ-01') + '?c=3', 'REQ-01 条件 3（量化と前提が複数ある命題）', '∀ が 6 つ、∃、前提、または。読み下しに、規則の無い部分が元の表記のまま残る例。'),
+      item(route('p', 'flowtract', 'req', 'REQ-01') + '?c=1', 'REQ-01 条件 1', '著者の記述と機械的な読み下しの対比、表形式、別名、数式、Lean の表記。'),
+      item(route('p', 'flowtract', 'req', 'REQ-01') + '?c=3', 'REQ-01 条件 3（量化と前提が複数ある命題）', '∀ が複数、∃、前提、または。'),
       item(route('p', 'flowtract', 'req', 'REQ-08') + '?c=5', 'REQ-08 条件 5（変数と定義が多い命題）', 'Verify.verified_run: 変数 24、参照する定義 60。'),
-      item(route('p', 'flowtract', 'req', 'REQ-08') + '?c=6', 'REQ-08 条件 6（正常実行）と条件 1〜4（証明検査）', 'Verify.verified_normal_run ほか。')),
+      item(route('p', 'flowtract', 'req', 'REQ-08') + '?c=6', 'REQ-08 条件 6（正常実行）と条件 1〜4（証明検査）', 'Verify.verified_normal_run ほか。'),
+      item(route('readings'), '読み下しの強い例と弱い例', '読みやすい 3 件と、弱い 3 件（match が残る、1 行が非常に長い、展開しないと何も伝えない）。')),
     h('h3', null, 'B. 検証が成立したデータパイプライン'),
     h('ul', { class: 'index' },
       item(route('p', 'shop'), 'mart.valid_orders の検証結果', '「検証成立」と、その隣に「述べていないこと」。設計案 2 つ。'),
@@ -122,36 +123,30 @@ function usedNotation(math) {
   if (math.hidden) have.hidden = 1;
   return D.leanref.filter(function (e) { return e.uses.some(function (u) { return have[u]; }); });
 }
-function statementBlock(name) {
+/* The author's words and the machine reading side by side, so that a difference between them is easy to notice.
+ * `authored` = [[label, text]] of what the author wrote (condition text, docstring parts). */
+function compare(authored, rec, name, opts) {
+  var left = h('div', { class: 'cmp-author' }, h('div', { class: 'rb-head' }, h('strong', null, '著者の記述'), h('span', { class: 'dim' }, '（人が Lean に書いた文。命題と一致することは機械的に確かめていない）')));
+  var any = false;
+  authored.forEach(function (a) { if (a[1]) { any = true; left.appendChild(h('div', { class: 'cmp-item' }, h('div', { class: 'part-k' }, a[0]), typeof a[1] === 'string' ? h('p', null, inline(h('span'), a[1])) : a[1])); } });
+  if (!any) left.appendChild(h('p', { class: 'dim' }, '書かれていない。'));
+  return h('div', { class: 'cmp' }, left, h('div', { class: 'cmp-machine' }, rec && rec.reading ? rbPanel(rec, RULES, opts) : rbMissing(name, rec && rec.none ? '調査の出力に理由がある: ' + rec.none : null)));
+}
+function authorVars(vars) {
+  if (!vars || !vars.length) return null;
+  var ul = h('ul', { class: 'defs' });
+  vars.forEach(function (v) { ul.appendChild(h('li', null, h('span', { class: 'rd-var' }, v[0]), ' — ', inline(h('span'), v[1] || ''), v[2] ? h('span', { class: 'dim' }, '（例: ', inline(h('span'), v[2]), '）') : null)); });
+  return ul;
+}
+function statementBlock(name, cond) {
   var d = F.decls[name], box = h('div', { class: 'stmt', id: 's-' + name });
   if (!d) { box.appendChild(h('p', null, h('code', null, name), ' — この試作のデータに無い。')); return box; }
-  var m = d.math, reading = D.readings.readings ? D.readings.readings[name] : null, useAlias = d.aliases.length > 0;
+  var m = d.math, rec = D.readings.records[name], au = (rec && rec.author) || {};
   box.appendChild(h('div', { class: 'stmt-h' }, h('code', { class: 'stmt-n' }, name), h('span', { class: 'dim' }, ' 形式仕様の中の定理（Lean が検査）。実装についての検証結果: 未提供')));
   var first = String(d.doc || '').split(/\n\s*\n/)[0];
-  if (first) box.appendChild(h('div', { class: 'stmt-doc' }, h('span', { class: 'by' }, '著者の説明: '), inline(h('span'), first.replace(/\n/g, ' '))));
-  var pair = h('div', { class: 'pair' });
-  if (reading) pair.appendChild(mockBlock('mockReading', h('div', { class: 'part-k' }, '読み下し'), readingView(reading.tree),
-    h('p', { class: 'dim' }, '語の出どころ: ', h('span', { class: 'rd-mechanical' }, '規則による語'), '／', h('span', { class: 'rd-author' }, '著者の説明から取った語'), '／', h('span', { class: 'rd-raw' }, '規則の無い部分（元の表記）'), '。句に触れると、数式の対応する部分が強調される。')));
-  else pair.appendChild(h('p', { class: 'dim' }, '読み下し: この命題の分は、試作のデータに無い。'));
-  if (m && m.m) {
-    var table = specTable(m, RULES, d.aliases);
-    if (table) pair.appendChild(h('div', { class: 'part' }, h('div', { class: 'part-k' }, '仕様書形式の表 ', prov('derived')), table));
-    var holder = h('div');
-    var draw = function () {
-      holder.textContent = '';
-      holder.appendChild(formulaView(m, RULES, { aliases: useAlias ? d.aliases : [] }));
-      if (useAlias) d.aliases.forEach(function (a) {
-        holder.appendChild(h('div', { class: 'alias-def' }, h('span', { class: 'fa' }, a.name), ' は ', formulaView({ m: termAt(m.m, a.paths[0]), vars: m.vars }, RULES), ' を指す表示上の別名（' + a.paths.length + ' か所）'));
-      });
-    };
-    draw();
-    var head = h('div', { class: 'part-k' }, '数式 ', prov('catalog'));
-    if (d.aliases.length) head.appendChild(h('button', { type: 'button', class: 'chip', onclick: function (ev) { useAlias = !useAlias; ev.target.textContent = useAlias ? '別名を展開して表示' : '繰り返す部分を別名で表示'; draw(); } }, '別名を展開して表示'));
-    if (d.aliases.length) head.appendChild(prov('derived'));
-    pair.appendChild(h('div', { class: 'part' }, head, holder));
-    linkHighlight(pair);
-  } else pair.appendChild(h('p', { class: 'dim' }, '数式: この宣言には数式の表示モデルが無い。Lean の表記で確認する。'));
-  box.appendChild(pair);
+  box.appendChild(compare([['条件の文', cond ? cond.title : null], ['条件の説明', cond ? cond.about : null], ['この定理の説明（docstring の冒頭）', first ? first.replace(/\n/g, ' ') : null],
+    ['意味', au.mean], ['例', au.ex], ['変数', authorVars(au.vars)]], rec, name));
+  if (!(rec && rec.formula) && m && m.m) box.appendChild(h('div', { class: 'part' }, h('div', { class: 'part-k' }, '数式 ', prov('catalog')), formulaView(m, RULES)));
   if (m && m.vars && m.vars.length) box.appendChild(sec('v-' + name, '変数（' + m.vars.length + '）', 3, function () {
     var about = {}; ((d.about || {}).vars || []).forEach(function (v) { about[v[0]] = v; });
     var t = h('table', { class: 'plain' }, h('thead', null, h('tr', null, h('th', null, '名前'), h('th', null, '意味（著者）'), h('th', null, '具体例（著者）'), h('th', null, '型'))));
@@ -202,7 +197,7 @@ function pageSpecReq(rid, q) {
       if (built) return; built = true;
       inner.appendChild(h('p', null, p.about));
       if (!formal) inner.appendChild(h('p', { class: 'note-strong' }, 'この条件には形式命題が無い。言葉で書かれているだけで、何も検証されない。'));
-      p.statements.forEach(function (s) { inner.appendChild(statementBlock(s)); });
+      p.statements.forEach(function (s) { inner.appendChild(statementBlock(s, p)); });
     }
     d.appendChild(inner);
     d.addEventListener('toggle', function () { if (d.open) fill(); });
@@ -278,20 +273,15 @@ function evidenceFacts(p) {
   });
   return ul;
 }
-function pipeStatement(pid, prop, r) {
-  var d = D.shop.decls[prop.statement], res = propOf(r, prop.id), reading = D.readings.readings ? D.readings.readings[prop.statement] : null;
+function pipeStatement(pid, prop, r, cond) {
+  var d = D.shop.decls[prop.statement], res = propOf(r, prop.id), rec = D.readings.records[prop.statement], au = (rec && rec.author) || (d && d.about) || {};
   var box = h('div', { class: 'stmt' });
   box.appendChild(h('div', { class: 'stmt-h' }, h('code', { class: 'stmt-n' }, prop.id), h('span', { class: 'dim' }, ' 文: '), h('code', null, prop.statement)));
-  var pair = h('div', { class: 'pair' });
-  if (reading) {
-    pair.appendChild(mockBlock('mockReading', h('div', { class: 'part-k' }, '読み下し'), readingView(reading.tree), h('div', { class: 'part-k' }, '対応する式（Lean の文の本体）'), tokenLine(reading.tokens),
-      h('p', { class: 'dim' }, '句に触れると、式の対応する部分が強調される。')));
-    linkHighlight(pair);
-  } else pair.appendChild(h('p', { class: 'dim' }, '読み下し: この命題の分は、試作のデータに無い。'));
-  box.appendChild(pair);
-  if (d && d.about) box.appendChild(h('div', { class: 'part' }, h('div', { class: 'part-k' }, '著者が Lean に書いた説明 ', prov('shopCatalog')),
-    kv([['意味', d.about.mean ? inline(h('span'), d.about.mean) : null], ['例', d.about.ex ? inline(h('span'), d.about.ex) : null]]),
-    h('p', { class: 'dim' }, '説明と例は著者の文で、命題と一致していることは機械的に保証されていない。')));
+  box.appendChild(compare([['条件の文', cond ? cond.text : null], ['意味', au.mean], ['例', au.ex]], rec, prop.statement, { openFormula: true }));
+  var goal = D.readings.records['Shop.Goals.«' + prop.id + '».post'];
+  if (pid === 'shop') box.appendChild(sec('goal-' + prop.id, '生成された証明目標の読み下し', 3, function () {
+    return [h('p', { class: 'dim' }, 'Flowtract がこの命題と実装のモデルから作った証明目標。証明は、この命題そのものではなく、この目標を示す。'), goal ? rbPanel(goal, RULES) : rbMissing('Shop.Goals.«' + prop.id + '».post')];
+  }));
   box.appendChild(sec('ev-' + prop.id, '判定の根拠（証拠についての事実）', 2, function () {
     return [res && res.scope ? h('p', null, 'この命題は「成功した実行」についての命題である: 実行が成功したとき、結果のテーブルが文を満たす。実行が成功すること自体は、正常実行の命題が述べる。') : null,
       evidenceFacts(res), kv([['命題に明示された前提', res ? res.stated.join('、') : null], ['証明が使った前提', res ? res.used.join('、') : null]])];
@@ -326,7 +316,7 @@ function pagePipeReqs(pid, q) {
       var inner = h('div', { class: 'cond-b' });
       inner.appendChild(axes(formal, v, res ? res.reasons : null, cxi >= 0 ? link(route('p', pid, 'cx', String(cxi)), '反例を見る') : null));
       if (!formal) inner.appendChild(h('p', { class: 'note-strong' }, 'この条件には形式命題が無い。「検証成立」は、この条件について何も述べていない。必要なら、テストやアサーションなど別の方法で確かめる。'));
-      c.propositions.forEach(function (x) { inner.appendChild(pipeStatement(pid, x, r)); });
+      c.propositions.forEach(function (x) { inner.appendChild(pipeStatement(pid, x, r, c)); });
       d.appendChild(inner);
       if (variant === 'a' || q.r === rq.id) d.open = state.level >= 1 && (variant === 'a');
       if (variant === 'a') d.open = true;
@@ -350,6 +340,11 @@ function pagePipeNormal(pid) {
         h('li', null, '形式モデル上の実行は、どれも成功する（SQL の形式意味論の実行時エラーが起きない。結果の無い実行も無い）。')),
         h('p', { class: 'dim' }, prov('uiText'), ' 利用者はこの命題を省けない。Flowtract が生成し、証明が無ければ検証は成立しない。'), english(n.text)];
     }),
+    sec('read', 'この命題の機械的な読み下し', 1, function () {
+      var rec = D.readings.records['Shop.Goals.normalExecution'];
+      if (pid !== 'shop') return rbMissing(null, 'この場面（SQL を差し替えたコンパイル結果）の証明目標は、調査の出力に無い。');
+      return [h('p', { class: 'dim' }, '展開しない形では、定義の名前を呼ぶ 1 行だけである。内容は「定義の展開をすべて開く」で読める（' + (rec ? rec.measure.linesUnfolded : '?') + ' 行）。'), rec ? rbPanel(rec, RULES) : rbMissing('Shop.Goals.normalExecution')];
+    }),
     sec('not', 'この命題に含まれないこと', 1, function () {
       return h('ul', null, h('li', null, 'BigQuery の割り当て、リソースの上限、権限、ジョブやフレームワークの障害。'), h('li', null, '形式意味論に無い失敗。'), h('li', null, '実データでの確認（SQL は実行していない）。'));
     }, prov('uiText')),
@@ -368,6 +363,11 @@ function pagePipePremises(pid) {
       return [h('p', { class: 'dim' }, 'このフィクスチャの要件体系が明示している前提は、外部入力のスキーマの宣言だけである。', prov(p.prov)), ul,
         mockBlock('mockOverlay', h('p', null, '共通前提・個別前提と、3 つの分類の見え方を確かめるための仮の前提:'), mock,
           h('p', { class: 'dim' }, '正常実行の命題は、共通前提と、すべての個別前提を合わせたもののもとで証明される。'))];
+    }),
+    sec('aread', '前提の読み下しの例', 2, function () {
+      var rec = D.readings.records['Shop.CounterexampleTest.noZeroAmountOrders'];
+      return [h('p', { class: 'dim' }, 'この対象の要件体系には、利用者が書いた前提（AssumptionDef）が無い。前提の読み下しの見え方を示すために、フィクスチャの別の要件体系（Shop.CounterexampleTest）の前提を出している。この対象の前提ではない。'),
+        rec ? compare([['意味', (rec.author || {}).mean], ['例', (rec.author || {}).ex]], rec, rec.id) : rbMissing('Shop.CounterexampleTest.noZeroAmountOrders')];
     }),
     sec('schema', '外部スキーマの前提', 1, function () {
       var out = [];
@@ -526,6 +526,38 @@ function pagePipeSaved(pid) {
         h('li', null, '保存された JSON があることは、証明の正しさも、結果が本物であることも保証しない。'), h('li', null, '保存された報告を表示していることと、今回あらためて検証したことは別である。保存された結果を、新しい verify の成立の根拠にはしない。'));
     }, prov('uiText')));
   return { title: '保存された検証結果', crumbs: pipeCrumbs(pid), body: body };
+}
+
+/* ------------------------------------------------- readings: strong and weak cases ---- */
+var RB_CASES = [
+  ['Shop.amountsPositive', '読みやすい例', '固定の言い回しだけで読める。'],
+  ['Shop.onlyQualifyingOrders', '読みやすい例', '定義（expectedRows）を名前で呼ぶ。定義の中身は、著者の「意味」の記述か、定義そのものを見る。'],
+  ['Flowtract.Assist.formalize_package', '読みやすい例（表形式）', '結論が等式の並びなので、項目と期待値の表になる。別名が 1 つ。'],
+  ['Flowtract.Verify.verified_run', '弱い例', '結論が match で、その部分は Lean の表記のまま残る。'],
+  ['Flowtract.report_ignores_unformalized', '弱い例', '構造体の更新が展開され、1 行が非常に長い。'],
+  ['Shop.Goals.normalExecution', '弱い例', '展開しない形は定義の名前を呼ぶ 1 行で、何も伝えない。すべて展開すると長い。']
+];
+function pageReadings() {
+  var C = D.readings.corpus || { classes: {} }, by = {}, body;
+  Object.keys(C.classes).forEach(function (k) { var c = k.split('|')[1]; by[c] = (by[c] || 0) + C.classes[k]; });
+  body = h('div', null,
+    h('p', { class: 'lead' }, '機械的に導出した読み下しが、どの命題で役に立ち、どの命題で役に立たないかを、選ばずに並べる。'),
+    h('p', { class: 'note' }, prov('readback'), ' 読み下しは調査用の試作（research/readback）の出力で、製品の機能ではない。この試作ページは、句を与えられた順にそのまま描画するだけで、語を足しも変えもしない。調査の出力は全部で ' + C.records + ' 件あり、このページに埋め込んでいるのは画面が表示する ' + Object.keys(D.readings.records).length + ' 件である。'),
+    sec('classes', '調査の出力の全体（' + C.records + ' 件）の区分', 1, function () {
+      var ul = h('ul');
+      ['A', 'B1', 'B2', 'C', 'D'].forEach(function (c) { ul.appendChild(h('li', null, RB_CLASS[c] + ' — ' + (by[c] || 0) + ' 件')); });
+      return [ul, h('p', { class: 'dim' }, '件数は調査の出力を数えたもので、読み下しの良し悪しの評価ではない。')];
+    }, prov('readback')));
+  RB_CASES.forEach(function (c, i) {
+    var rec = D.readings.records[c[0]];
+    body.appendChild(sec('case' + i, c[1] + ': ' + c[0], 1, function () {
+      if (!rec) return rbMissing(c[0]);
+      var au = rec.author || {}, ctx = (rec.context || [])[0] || {};
+      return [h('p', null, c[2], rec.measure ? ' 展開しない形で ' + rec.measure.lines + ' 行（最も長い行は ' + rec.measure.longest + ' 文字）、すべて展開すると ' + rec.measure.linesUnfolded + ' 行。' : ''),
+        compare([['条件の文', ctx.condition], ['条件の説明', ctx.about], ['意味', au.mean], ['例', au.ex], ['変数', authorVars(au.vars)]], rec, c[0])];
+    }));
+  });
+  return { title: '読み下しの強い例と弱い例', crumbs: crumbs([route(''), '入口']), body: body };
 }
 
 /* ------------------------------------------------------------------ difference ---- */

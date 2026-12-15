@@ -108,9 +108,8 @@ var PROV = {
   reportValid: ['real', '実際の verify の報告（Dataform の実コンパイル結果、Shop.systems）', 'flowtract-dev verify … --framework dataform --dialect googlesql --engine bigquery --project <fixture> --compiled testdata/shop/artifacts/real/dataform/compile.json --target flowtract-fixture.mart.valid_orders --format json（コミット ' + REV + '、prototype/viewer-e5/collect_real.py）'],
   reportScene: ['real', '実際の verify の報告。SQL を差し替えたコンパイル結果（Dataform の出力ではない）と、反例を書いた Lean ファイルに対する実行', 'scripts/check_counterexample.py の場面の生成処理をそのまま使用（prototype/viewer-e5/collect_real.py、コミット ' + REV + '）'],
   translate: ['real', '実際の translate の答え（依存閉包、外部入力のスキーマ）', 'flowtract-dev translate … --target flowtract-fixture.mart.valid_orders --format json（コミット ' + REV + '）'],
-  derived: ['derived', '実データ（カタログの数式モデル）から、試作のスクリプトが機械的に導いた表示', 'prototype/viewer-e5/build.py（別名）と assets/formula.js（表）。Lean による照合は行っていない'],
   mockScene: ['mock', '利用シーン（試作用に人が書いた文。Lean に書く規約はまだ無い）', 'prototype/viewer-e5/data/mock/scenes.json'],
-  mockReading: ['mock', '読み下し（試作用に人が書いた文。機械が生成したものではない）', 'prototype/viewer-e5/data/mock/readings.json'],
+  readback: ['real', '機械的に導出した読み下し（調査用の試作の出力。製品機能ではない）', 'research/readback の出力 readings.json（main のコミット a1dfd3c、形式 flowtract-readback-prototype/1）。全 ' + D.readings.corpus.records + ' 件のうち、この試作の画面が表示する ' + Object.keys(D.readings.records).length + ' 件を埋め込んでいる。句は与えられた順にそのまま描画する'],
   realExample: ['real', '具体例の判定。調査用の試作（製品の機能ではない）が形式仕様から計算した出力', 'research/example-judgement の実行ファイル example-judgement の出力 verdicts.json（main のコミット b40c0c8。形式 flowtract-example-judgement-prototype/1）'],
   mockDiff: ['mock', '変更前後の比較（変更も結果も架空）', 'prototype/viewer-e5/data/mock/diff.json'],
   mockOverlay: ['mock', '実データに無い項目を、表示の確認のために足したもの', 'prototype/viewer-e5/data/mock/overlays.json'],
@@ -118,7 +117,7 @@ var PROV = {
   mockHostile: ['mock', '安全性の確認用の文字列', 'prototype/viewer-e5/data/mock/hostile.json'],
   uiText: ['ui', 'ビューワーの固定の文面（試作の文案）', '報告の種別（コード）ごとに、ビューワーが持つ日本語の文。報告の原文は英語で、開けば確認できる']
 };
-var PROV_LABEL = { real: '実データ', derived: '試作導出', mock: '仮データ', ui: '固定文' };
+var PROV_LABEL = { real: '実データ', mock: '仮データ', ui: '固定文' };
 function prov(key) {
   var p = PROV[key], d = h('details', { class: 'prov prov-' + p[0] });
   d.appendChild(h('summary', { title: '出どころを表示' }, PROV_LABEL[p[0]]));

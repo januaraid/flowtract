@@ -21,7 +21,6 @@ runs no product command and no Lean. Open the file in a browser (as a local file
 | Mark on screen | Meaning | Where it comes from |
 |---|---|---|
 | 実データ | Output of the product, unchanged in content | `data/real/` (below) |
-| 試作導出 | Derived mechanically from real catalog data by `build.py` (display aliases, the specification-style table); **not checked by Lean** | `build.py` (`aliases`), `assets/formula.js` (`specRows`) |
 | 仮データ | Written by hand for this prototype; fenced with a dashed border | `data/mock/` |
 | 固定文 | Fixed Japanese wording the viewer would own (draft) | `assets/*.js` |
 
@@ -51,8 +50,19 @@ To produce the real data again (the Lean executables built, a command line built
     python prototype/viewer-e5/collect_real.py <flowtract-dev> <flowtract-verify> <flowtract-model> <analyzer bundle dir> testdata/shop out/e5/reports
     python prototype/viewer-e5/extract.py out/e5 <commit>
 
-Mock data (`data/mock/`): use scenes (`scenes.json`), **readings** (`readings.json` — written by hand; the page
-never presents them as machine-generated), the Lean-notation notes (`leanref.json`), the difference example
+Readings (`data/real/readings.json`): REAL output of the read-back research prototype (research/readback, main
+commit a1dfd3c, format `flowtract-readback-prototype/1`); a research prototype, not a product function. The full
+output has 774 records (37.5 MB) and is not committed here; `build.py --readings <full readings.json>` selects the
+46 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
+`Flowtract.report_ignores_unformalized`, and of the fixture three statements, four generated goals and one
+assumption) and writes them to `data/real/readings.json` (table nodes that repeat a node of the reading are
+stored as a reference to it; nothing else is changed). The page renders the segments of a reading in the given
+order and writes no word of a reading itself; display aliases and the table form are those of the research
+output. There is no hand-written reading and no prototype-derived alias or table any more. A proposition
+without a record is shown as "読み下し無し" with the reason. `#/readings` shows three good and three weak
+records side by side and the class counts of all 774 records.
+
+Mock data (`data/mock/`): use scenes (`scenes.json`), the Lean-notation notes (`leanref.json`), the difference example
 (`diff.json`), items the real fixture does not have (`overlays.json`: common and individual assumptions in the
 three classes, a larger pipeline, the split of a saved result, the emphasis of cells in a counterexample) and
 the hostile strings (`hostile.json`).

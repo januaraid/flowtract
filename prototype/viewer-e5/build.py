@@ -12,9 +12,10 @@ untrusted text: it is embedded as JSON in a script element that is not executed,
 it with text nodes only. A Content-Security-Policy allows exactly the one script and the one style sheet
 of the page, by their SHA-256, and nothing else.
 
-What this script computes is display only and is labelled on the screen as derived by the prototype:
-the normalised form of a report (`adapt_report`, the one place that knows the report format), and the
-display aliases of repeated sub-terms of a formula model (`aliases`). It decides nothing about a
+What this script computes is display only:
+the normalised form of a report (`adapt_report`, the one place that knows the report format). Readings
+are records of the read-back research prototype, selected with --readings and embedded unchanged in their
+words (`select_readings`, `adapt_readings`). It decides nothing about a
 requirement, a proof or a verdict. Standard library only. The same inputs give the same bytes.
 """
 import base64
@@ -155,47 +156,74 @@ def adapt_examples(raw):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Display aliases of repeated sub-terms (issue #3), derived from the formula model of the catalog.
+# Readings of the read-back research prototype (`flowtract-readback-prototype/1`, research/readback).
+# Nothing here writes or changes a word of a reading: records are selected, whole members are left out, and
+# nodes of the table form that are identical to nodes of the reading are stored once.
 
-def walk(n, path="r"):
-    yield path, n
-    for i, c in enumerate(n.get("c") or []):
-        yield from walk(c, f"{path}.{i}")
-    if isinstance(n.get("f"), dict):
-        yield from walk(n["f"], path + ".f")
+READING_EXTRA = ["Flowtract.report_ignores_unformalized"]           # shown on the screen of strong and weak cases
+READING_PROJECT = ["Shop.amountsPositive", "Shop.onlyQualifyingOrders", "Shop.allQualifyingOrders",
+                   "Shop.Goals.normalExecution", "Shop.Goals.«R-01.amounts-positive».post",
+                   "Shop.Goals.«R-02.only-qualifying».post", "Shop.Goals.«R-03.all-qualifying».post",
+                   "Shop.CounterexampleTest.noZeroAmountOrders"]
+READING_KEEP = ["id", "corpus", "kind", "context", "author", "lean", "checks", "frame", "formula", "parameters", "reading",
+                "table", "aliases", "text", "textUnfolded", "tableText", "linearText", "constantsWithoutAuthorMeaning",
+                "stats", "none"]
 
 
-def aliases(math):
-    """Sub-terms that occur more than once, are applications, contain no binder and mention only variables
-    of the leading universal quantifiers: each may be shown under one name without touching a binding."""
-    if not math or not math.get("m"):
-        return []
-    prefix, node, body = set(), math["m"], "r"
-    while node.get("k") == "all":
-        prefix.add(node["v"])
-        node, body = node["c"][0], body + ".0"
-    found = {}
-    for path, n in walk(node, body):
-        if n.get("k") != "app" or not n.get("c"):
-            continue
-        inner = list(walk(n))
-        if any(x.get("k") in ("all", "ex", "lam") for _, x in inner):
-            continue
-        if not {x["v"] for _, x in inner if x.get("k") == "var" and x.get("v") is not None} <= prefix:
-            continue
-        if len(inner) < 4:
-            continue
-        found.setdefault(json.dumps(n, sort_keys=True), []).append((path, len(inner)))
-    chosen, taken = [], []
-    used = {v.get("n") for v in math.get("vars") or []}
-    free = [x for x in "pqsuwz" if x not in used]
-    for key, occ in sorted(found.items(), key=lambda kv: (-kv[1][0][1], kv[1][0][0])):
-        occ = [(p, s) for p, s in occ if not any(p.startswith(t + ".") for t in taken)]
-        if len(occ) < 2 or not free:
-            continue
-        chosen.append({"name": free.pop(0), "paths": [p for p, _ in occ]})
-        taken.extend(p for p, _ in occ)
-    return chosen
+def _number(node, seen):
+    seen.setdefault(json.dumps(node, sort_keys=True, ensure_ascii=False), len(seen["#"]))
+    seen["#"].append(None)
+    for c in node.get("items") or []:
+        _number(c, seen)
+    if node.get("expand"):
+        _number(node["expand"]["reading"], seen)
+
+
+def _shrink(record):
+    """A node of the table form that equals a node of the reading becomes a reference to it (`{"ref": n}`,
+    n = position in a pre-order walk of the reading that also enters unfolded definitions)."""
+    if not (record.get("reading") and record.get("table")):
+        return record
+    seen = {"#": []}
+    _number(record["reading"], seen)
+    table = dict(record["table"])
+    for part in ("premises", "conclusions"):
+        table[part] = [({"ref": seen[k]} if (k := json.dumps(n, sort_keys=True, ensure_ascii=False)) in seen else n)
+                       for n in table.get(part) or []]
+    return {**record, "table": table}
+
+
+def select_readings(full, flowtract):
+    """From the full output of the research run, the records the screens show (written to data/real)."""
+    wanted = [s for r in flowtract["requirements"] if r.get("full") for p in r["parts"] for s in p["statements"]]
+    wanted = list(dict.fromkeys(wanted + READING_EXTRA + READING_PROJECT))
+    by_id = {r["id"]: r for r in full["records"]}
+    classes = {}
+    for r in full["records"]:
+        key = r["corpus"] + "|" + ((r.get("stats") or {}).get("class") or "D")
+        classes[key] = classes.get(key, 0) + 1
+    return {"schema": full.get("schema"), "note": full.get("note"), "settings": full.get("settings"),
+            "phrases": [p for p in full.get("phrases") or [] if p["id"] in ("nested", "unfold")],
+            "corpus": {"records": len(full["records"]), "classes": classes},
+            "missing": [i for i in wanted if i not in by_id],
+            "records": [_shrink({k: by_id[i][k] for k in READING_KEEP if k in by_id[i]}) for i in wanted if i in by_id]}
+
+
+def adapt_readings(raw):
+    """The shape the page uses: records by name, with two things computed from the plain text."""
+    records = {}
+    for r in raw["records"]:
+        r = dict(r)
+        lines = (r.get("text") or "").split("\n")
+        frame = 1 if r.get("frame") and lines and lines[0] == r["frame"] else 0
+        # the line that names the leading parameters exists in the plain text only; it is taken from there as it is
+        r["parameterLine"] = lines[frame] if r.get("parameters") and len(lines) > frame else None
+        r["measure"] = {"lines": len(lines), "longest": max((len(x) for x in lines), default=0),
+                        "linesUnfolded": len((r.get("textUnfolded") or "").split("\n"))}
+        records[r["id"]] = r
+    phrases = {p["id"]: p["phrase"] for p in raw.get("phrases") or []}
+    return {"schema": raw.get("schema"), "note": raw.get("note"), "settings": raw.get("settings"), "phrases": phrases,
+            "corpus": raw.get("corpus"), "missing": raw.get("missing") or [], "records": records}
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -212,13 +240,12 @@ def hostile(raw):
 def data(readings_path, verdicts_path):
     prov = load(REAL / "PROVENANCE.json")
     flowtract, shop = load(REAL / "flowtract.json"), load(REAL / "shop.json")
-    for d in flowtract["decls"].values():
-        d["aliases"] = aliases(d.get("math"))
     overlays = load(MOCK / "overlays.json")
     reports = {f[:-5]: adapt_report(load(REAL / f)) for f in prov["files"] if f.startswith(("valid-", "scene"))}
-    readings = {"real": False, **load(MOCK / "readings.json")}
-    if readings_path:
-        readings = {"real": True, "source": load(readings_path)}
+    if readings_path:   # the full output of the research run: select again what the screens show
+        (REAL / "readings.json").write_text(json.dumps(select_readings(load(readings_path), flowtract), ensure_ascii=False,
+                                                       separators=(",", ":"), sort_keys=True), encoding="utf-8", newline="\n")
+    readings = adapt_readings(load(REAL / "readings.json"))
     examples = adapt_examples(load(verdicts_path or REAL / "example-verdicts.json"))
     return {"revision": prov["revision"], "flowtract": flowtract, "shop": shop, "reports": reports,
             "translate": adapt_translate(load(REAL / "translate-valid-orders.json")),

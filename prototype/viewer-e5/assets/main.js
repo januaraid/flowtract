@@ -3,7 +3,7 @@
 'use strict';
 var NAV = [
   ['試作', [[route(''), '入口（レビュー対象の画面）']]],
-  ['A. Flowtract 自身の形式仕様', [[route('p', 'flowtract'), '概要と目的のツリー'], [route('p', 'flowtract', 'req', 'REQ-01'), 'REQ-01 要件の作成の材料'], [route('p', 'flowtract', 'req', 'REQ-08'), 'REQ-08 証明の検査と正常実行']]],
+  ['A. Flowtract 自身の形式仕様', [[route('p', 'flowtract'), '概要と目的のツリー'], [route('p', 'flowtract', 'req', 'REQ-01'), 'REQ-01 要件の作成の材料'], [route('p', 'flowtract', 'req', 'REQ-08'), 'REQ-08 証明の検査と正常実行'], [route('readings'), '読み下しの強い例と弱い例']]],
   ['B. 検証が成立したパイプライン', [[route('p', 'shop'), '検証結果の概要'], [route('p', 'shop', 'reqs'), '要件・条件・形式命題'], [route('p', 'shop', 'normal'), '正常実行'], [route('p', 'shop', 'premises'), '外部前提'],
     [route('p', 'shop', 'pipeline'), '依存関係'], [route('p', 'shop', 'examples'), '具体例の判定'], [route('p', 'shop', 'scope'), '保証の範囲と信頼境界'], [route('p', 'shop', 'saved'), '保存された検証結果']]],
   ['C. 反例のあるパイプライン', [[route('p', 'cx-filter'), '例 1 の概要（業務要件の違反）'], [route('p', 'cx-filter', 'cx', '0'), '例 1 の反例'], [route('p', 'cx-overflow'), '例 2 の概要（正常実行の失敗）'], [route('p', 'cx-overflow', 'cx', '0'), '例 2 の反例'],
@@ -22,6 +22,7 @@ function resolve(r) {
   if (!p.length) return pageHome();
   if (p[0] === 'diff') return pageDiff();
   if (p[0] === 'hostile') return pageHostile();
+  if (p[0] === 'readings') return pageReadings();
   if (p[0] === 'ref') return p[1] === 'notation' ? pageNotation() : pageStates();
   if (p[0] === 'p' && p[1] === 'flowtract') return p[2] === 'req' ? pageSpecReq(p[3], r.q) : pageSpec();
   if (p[0] === 'p' && pipe(p[1])) {
