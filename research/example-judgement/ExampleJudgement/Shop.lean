@@ -114,6 +114,11 @@ def uniqueInput : JAsm :=
 /-- The declared input table of orders (`Shop.inputs`). -/
 def decl : List Schema.Table := Shop.inputs.filter fun t => t.table == Shop.ordersTable
 
+/-- The declarations the premises of this study are relative to are exactly the external
+input tables of the model the product generated for `mart.valid_orders`
+(`Shop.Goals.model`, written by `flowtract instruct`). Checked by the kernel. -/
+theorem decl_eq_model_inputs : decl = Shop.Goals.model.inputs := by decide
+
 /-- A system of the study: identifier, a title, and the kit. -/
 structure Sys where
   id : String
