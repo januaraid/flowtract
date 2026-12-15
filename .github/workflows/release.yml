@@ -253,8 +253,14 @@ jobs:
             flags="$flags$(printf '\037')-Ctarget-feature=+crt-static"
           fi
           export CARGO_ENCODED_RUSTFLAGS="$flags"
+          # The tests are built in a target directory of their own, and FIRST. In one target directory
+          # `cargo test` rebuilds target/release/flowtract with the compiler of the WebAssembly runtime in it
+          # (the analyzer package depends on itself with the feature `compile` for its tests, and Cargo
+          # unifies features); what is packaged comes from the plain build below, and scripts/release_package.py
+          # and scripts/release_check.py both fail on an executable that contains the compiler.
+          CARGO_TARGET_DIR=target-tests cargo test --release --locked
+          rm -rf target-tests
           cargo build --release --locked
-          cargo test --release --locked
           $PY scripts/check_no_local_paths.py "target/release/flowtract$EXE" \
             "formal/.lake/build/bin/flowtract-model$EXE" "formal/.lake/build/bin/flowtract-read$EXE" \
             "formal/.lake/build/bin/flowtract-translate$EXE" "formal/.lake/build/bin/flowtract-verify$EXE"

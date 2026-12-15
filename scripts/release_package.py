@@ -55,6 +55,14 @@ ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY = "https://github.com/januaraid/flowtract"
 LEAN_PACKAGE = "flowtract-formal"
 EXECUTABLES = ["flowtract", "flowtract-model", "flowtract-read", "flowtract-translate", "flowtract-verify"]
+# A released executable contains no compiler: the analyzer module is compiled to machine code when the
+# command line is built, and only the build script uses the compiler (Cranelift). `cargo test` in the same
+# target directory rebuilds target/release/flowtract WITH the compiler in it (the analyzer package depends
+# on itself with the feature `compile` for its tests, and Cargo unifies the features), so an archive must be
+# packaged from a plain `cargo build --release` and never after a `cargo test` there. These names occur in
+# an executable that contains the compiler. (A small check of this script; scripts/release_check.py has the
+# same list for the archive.)
+COMPILER_MARKS = [b"cranelift-codegen", b"regalloc2"]
 LICENCE_FILE = re.compile(r"^(licen[sc]e|copying|copyright|notice|unlicense|authors)", re.I)
 
 
@@ -293,6 +301,9 @@ def version_file(stage, tag, version, commit, name, triple, prefix, analyzer_ide
     for file in EXECUTABLES:
         lines.append((f"sha256 bin/{file}{suffix}", sha256(stage / "bin" / (file + suffix))))
     text = "".join(f"{k}: {v}\n" for k, v in lines)
+    # everything the executable says about itself, as it printed it (indented: these are not keys of this file);
+    # what later builds add to that output (the machine code of the analyzer, its target) arrives here unchanged
+    text += "flowtract --version printed:\n" + "".join(f"    {line}\n" for line in said.splitlines())
     text += ("\nThe version, the tag and the commit say where this build comes from. They identify nothing that is\n"
              "verified: a result of Flowtract is bound to content (the digests in the answers of translate and in the\n"
              "report of verify). The semantics digest above is the one `flowtract verify` compares with the digest of\n"
@@ -365,6 +376,12 @@ def main():
         source = sources.get(file, ROOT / "formal" / ".lake" / "build" / "bin") / (file + suffix)
         if not source.is_file():
             fail(f"{source.relative_to(ROOT)} is not there: build it first")
+        data = source.read_bytes()
+        for mark in COMPILER_MARKS:
+            if mark in data:
+                fail(f"{source.relative_to(ROOT)} contains a compiler (the text {mark.decode()} occurs in it): it was rebuilt by "
+                     "`cargo test` or with the feature `compile`. Build it again with a plain `cargo build --release` "
+                     "and package before any `cargo test` in that target directory.")
         copy(source, stage / "bin" / (file + suffix))
         os.chmod(stage / "bin" / (file + suffix), 0o755)
 

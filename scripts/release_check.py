@@ -15,7 +15,8 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
   4. VERSION says development build, names a tag of the form v*-dev.*, a full commit, and the SHA-256 it
      states for each executable is the one of the file; the analyzer module it names is the one of
      analyzer/bundle.sha256 of this checkout;
-  5. no file contains a path of this machine (scripts/check_no_local_paths.py: the home directory, the
+  5. no executable contains the compiler of the WebAssembly runtime (it would, if it was rebuilt by
+     `cargo test`), and no file contains a path of this machine (scripts/check_no_local_paths.py: the home directory, the
      Cargo home, the rustup home, the workspace directory) or the home directory of a GitHub-hosted runner;
   6. no text file contains something that looks like a credential (a private key, a token of GitHub, of a
      cloud provider or of a chat service, a line that assigns a password or secret), and outside licenses/
@@ -55,6 +56,9 @@ TOP_FILES = {"LICENSE", "THIRD-PARTY-NOTICES.md", "VERSION", "README.txt"}
 TOP_DIRECTORIES = {"bin", "lib", "licenses", "examples"}
 LEAN_LICENCES = {"LICENSE", "LICENSES", "GPL-3.0.txt", "LGPL-3.0.txt", "libuv-LICENSE.txt", "libuv-LICENSE-extra.txt"}
 # home directories of GitHub-hosted runners: looked for wherever this check runs
+# an executable that contains the compiler of the WebAssembly runtime was not built as a release is
+# (see scripts/release_package.py, which has the same list)
+COMPILER_MARKS = [b"cranelift-codegen", b"regalloc2"]
 RUNNER_HOMES = [b"/home/runner/", b"/users/runner/", b"c:\\users\\runneradmin", b"c:/users/runneradmin", b"d:\\a\\flowtract", b"d:/a/flowtract"]
 CREDENTIALS = [
     ("a private key", re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
@@ -244,6 +248,10 @@ def check(archive, allow_git, listing, facts):
                 if check_no_local_paths.lower_ascii(needle) in folded:
                     problems.append(f"{r}: contains {what}")
                     break
+            if r.startswith("bin/"):
+                for mark in COMPILER_MARKS:
+                    if mark in data:
+                        problems.append(f"{r}: contains a compiler (the text {mark.decode()}): not a plain release build")
             for home in RUNNER_HOMES:
                 if home in folded or home.decode().encode("utf-16-le") in folded:
                     problems.append(f"{r}: contains the home directory of a hosted runner ({home.decode()})")
