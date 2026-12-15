@@ -265,6 +265,10 @@ jobs:
           # executable as the build made it. That is checked, not assumed: the same bytes after the tests,
           # and no name of the compiler in the executable (scripts/check_no_compiler.py; the packaging
           # script and scripts/release_check.py look for the same names again in what is packaged).
+          # The requests of the analyzer self-test: with CI set, the test of the embedded machine code fails
+          # if they are absent (as in product.yml), so a release is tested with the self-test, not without it.
+          $PY analyzer/selftest/make_requests.py analyzer/selftest/selftest.json selftest-requests/analyze selftest-requests/table-names
+          export FLOWTRACT_SELFTEST_REQUESTS="$GITHUB_WORKSPACE/selftest-requests"
           cargo test --release --locked
           after="$($PY -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "target/release/flowtract$EXE")"
           echo "flowtract before the tests: $before"; echo "flowtract after the tests:  $after"
