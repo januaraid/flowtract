@@ -8,6 +8,7 @@ Research prototype of the study E5-A (docs/readback-study.md). Not a product com
 
     readback --formal-lib <dir of .olean of the formal package>
              [--project-lib <dir of .olean of a requirement project> --project-module <Module> ...]
+             [--cases-lib <dir> --cases-module <Module> ... --must-differ <file>]
              --out <dir>
 
 Corpora:
@@ -18,6 +19,11 @@ Corpora:
 * `project` — of the modules given: every constant of type `Flowtract.ReqDef` (its field
   `post` is read), every constant of type `Flowtract.AssumptionDef` (its field `pred`) and
   every definition of type `Prop` (a generated goal; its body is read).
+
+* `cases` — of the modules given with `--cases-module`: every definition of type `Prop`
+  (constructed propositions that test the reading; `ReadbackCases`). `--must-differ` names
+  a file of pairs of such definitions, one pair of names per line; the run ends with exit
+  code 1 if the two propositions of a pair have the same reading in any of the three forms.
 
 It writes `readings.json`, `stats.json` and `summary.txt` into the output directory, reads
 compiled modules only, runs no code of a project and changes nothing else.
@@ -232,6 +238,9 @@ structure Stat where
   glossed : Nat := 0
   bare : Nat := 0
   text : String := ""
+  /-- The three forms as delivered (with aliases; unfolded). -/
+  forms : List String := []
+  distBare : Nat := 0
   expr : Option Expr := none
   mutants : Nat := 0
   detected : Nat := 0
@@ -270,8 +279,6 @@ partial def mutants (n : N) : Array N :=
     own ++ (mutants body).map fun m => N.bind kind wrap name bi ty tySegs fv dep prop m
   | _ => #[]
 
-def settings : Settings := { vocab := hasPhrase }
-
 def aliasMinSize : Nat := 4
 
 /-- The table form: quantified things, premises, conclusions. -/
@@ -298,6 +305,7 @@ def tableOf (about : About) (ps : Array B) (rd : Rd) : RM (String × String) := 
         | none => "null")]
     let t := "　・" ++ (match range with | some s => s.text ++ " に現れる" | none => "") ++
       (if quant == "all" then "すべての " else "引数 ") ++ name ++ "（" ++ ty ++ "）" ++
+      (if range.isSome then logicPhrase "all-in-note" else "") ++
       (match role with | some (_, r, _) => " 〔著者の記述: " ++ r ++ "〕" | none => "")
     return (j, t)
   let mut vars0 : Array (String × String) := #[]
@@ -322,8 +330,16 @@ def tableOf (about : About) (ps : Array B) (rd : Rd) : RM (String × String) := 
         | _ => allEq := false
       return (vars, prems, isAnd, kids, if allEq && eqs.size ≥ 2 then some eqs else none)
     | .var b :: rest => do
-      let r ← row "all" b none
-      withBR b (go rest (vars.push r) prems)
+      if b.prop then
+        -- a binder whose type is a proposition is a premise (its type could not be read)
+        let n ← namedPremise b none
+        withBR b (go rest vars (prems.push n))
+      else
+        let r ← row "all" b none
+        withBR b (go rest (vars.push r) prems)
+    | .named b p :: rest => do
+      let n ← namedPremise b (some p)
+      withBR b (go rest vars (prems.push n))
     | .varIn b mem :: rest => do
       let coll ← match mem with
         | .op _ _ cs => term cs[0]! (b.path ++ "/0/0/0")
@@ -424,9 +440,14 @@ def process (ent : Entry) : MetaM (String × Stat) := do
   let env ← getEnv
   let mut glossed := 0
   let mut bare : Array String := #[]
+  let mut distBare : Array String := #[]
   for c in st.consts do
-    if isDistribution env c then continue
-    if (aboutOf (← docOf c)).mean.isSome then glossed := glossed + 1
+    -- a constant of the Lean distribution that is shown by its name has no phrase and no
+    -- text of an author: a name without explanation, like any other
+    if isDistribution env c then
+      distBare := distBare.push (c.toString (escape := true))
+      bare := bare.push (c.toString (escape := true))
+    else if (aboutOf (← docOf c)).mean.isSome then glossed := glossed + 1
     else bare := bare.push (c.toString (escape := true))
   let c (k : String) := st.cls.getD k 0
   let cls := if c "lean" > 0 then "C" else if c "named" == 0 then "A"
@@ -444,7 +465,8 @@ def process (ent : Entry) : MetaM (String × Stat) := do
     size := size n, cls, counts := st.cls, rules := st.rules, heads := st.heads, reasons := st.reasons,
     consts := st.allConsts, unfolded := st.unfolded, aliases := aliases.size, depth := node.depth,
     lines := (text.splitOn "\n").length, linesUnfolded := (textUnfolded.splitOn "\n").length,
-    text := plain, expr := some e, mutants := muts.size, detected,
+    text := plain, forms := [textUnfolded, join (pre ++ [tt] ++ legendT), linear],
+    distBare := distBare.size, expr := some e, mutants := muts.size, detected,
     glossed, bare := bare.size }
   let j := jobj (base ++ [
     ("lean", jq lean),
@@ -461,6 +483,7 @@ def process (ent : Entry) : MetaM (String × Stat) := do
     ("linearText", jq linear),
     ("constants", jarr (st.allConsts.toList.map fun c => jq (c.toString (escape := true)))),
     ("constantsWithoutAuthorMeaning", jarr (bare.toList.map jq)),
+    ("distributionConstantsWithoutPhrase", jarr (distBare.toList.map jq)),
     ("stats", jobj [("size", toString (size n)), ("class", jq cls), ("nodes", hmJ st.cls),
       ("reasons", hmJ st.reasons), ("unfolded", toString st.unfolded), ("depth", toString node.depth),
       ("constantsWithAuthorMeaning", toString glossed), ("constantsWithout", toString bare.size),
@@ -529,6 +552,9 @@ structure Args where
   formalLib : Option String := none
   projectLib : Option String := none
   modules : List Name := []
+  casesLib : Option String := none
+  cases : List Name := []
+  mustDiffer : Option String := none
   out : Option String := none
 
 def parseArgs : List String → Args → Except String Args
@@ -536,6 +562,9 @@ def parseArgs : List String → Args → Except String Args
   | "--formal-lib" :: v :: r, a => parseArgs r { a with formalLib := some v }
   | "--project-lib" :: v :: r, a => parseArgs r { a with projectLib := some v }
   | "--project-module" :: v :: r, a => parseArgs r { a with modules := a.modules ++ [v.toName] }
+  | "--cases-lib" :: v :: r, a => parseArgs r { a with casesLib := some v }
+  | "--cases-module" :: v :: r, a => parseArgs r { a with cases := a.cases ++ [v.toName] }
+  | "--must-differ" :: v :: r, a => parseArgs r { a with mustDiffer := some v }
   | "--out" :: v :: r, a => parseArgs r { a with out := some v }
   | x :: _, _ => .error s!"unknown or incomplete option: {x}"
 
@@ -556,6 +585,17 @@ def flowtractEntries : List Entry := Id.run do
       | some i => support := support.modify i fun e => { e with context := e.context ++ [(r.id, r.title, "", "")] }
       | none => support := support.push { id := s, corpus := "flowtract-supporting", kind := "theorem", context := [(r.id, r.title, "", "")] }
   return direct.toList ++ support.toList
+
+def casesEntries (env : Environment) (modules : List Name) : List Entry := Id.run do
+  let mut out : Array Entry := #[]
+  for m in modules do
+    let some idx := env.getModuleIdx? m | continue
+    for c in (env.header.moduleData[idx.toNat]!).constNames do
+      if c.isInternal then continue
+      match env.find? c with
+      | some (.defnInfo v) => if v.type.isProp then out := out.push { id := c, corpus := "cases", kind := "case" }
+      | _ => pure ()
+  return (out.qsort fun a b => a.id.toString < b.id.toString).toList
 
 def projectEntries (env : Environment) (modules : List Name) : List Entry := Id.run do
   let mut out : Array Entry := #[]
@@ -592,13 +632,14 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let sysroot ← try findSysroot catch e => IO.eprintln s!"Lean toolchain: {e}"; return 5
   let paths : List System.FilePath :=
     [(formalLib : System.FilePath)] ++ (match a.projectLib with | some p => [(p : System.FilePath)] | none => [])
+      ++ (match a.casesLib with | some p => [(p : System.FilePath)] | none => [])
   initSearchPath sysroot paths
-  let roots := [`Flowtract.Traceability] ++ a.modules
+  let roots := [`Flowtract.Traceability] ++ a.modules ++ a.cases
   let env0 ← try importModules (roots.toArray.map fun r => { module := r }) {}
     catch e => IO.eprintln s!"{e}"; return 3
   let core ← try Generator.coreEnvironment catch e => IO.eprintln s!"Lean distribution: {e}"; return 5
   let env := Generator.graft core env0
-  let entries := flowtractEntries ++ projectEntries env a.modules
+  let entries := flowtractEntries ++ projectEntries env a.modules ++ casesEntries env a.cases
   let conditions := Flowtract.Traceability.requirements.foldl (fun acc r => acc + r.guarantees.length) 0
   let withProp := Flowtract.Traceability.requirements.foldl
     (fun acc r => acc + (r.guarantees.filter (!·.statements.isEmpty)).length) 0
@@ -661,7 +702,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   -- the summary
   let mut lines : Array String := #[]
   lines := lines.push s!"conditions of Flowtract.Traceability: {conditions}, with propositions: {withProp}"
-  let corpora := ["flowtract", "flowtract-supporting", "project"]
+  let corpora := ["flowtract", "flowtract-supporting", "project", "cases"]
   for cp in corpora do
     let ss := stats.filter (·.corpus == cp)
     let total := ss.size
@@ -703,7 +744,8 @@ unsafe def run (argv : List String) : IO UInt32 := do
     let tu := ss.foldl (fun acc s => acc + s.linesUnfolded) 0
     let gl := ss.foldl (fun acc s => acc + s.glossed) 0
     let ba := ss.foldl (fun acc s => acc + s.bare) 0
-    lines := lines.push s!"lines of all readings: {tl} without unfolding, {tu} with; named constants (per proposition, summed): {gl} with the author's 意味, {ba} without"
+    let db := ss.foldl (fun acc s => acc + s.distBare) 0
+    lines := lines.push s!"lines of all readings: {tl} without unfolding, {tu} with; named constants (per proposition, summed): {gl} with the author's 意味, {ba} without (of these {db} constants of the Lean distribution without a phrase)"
   -- different propositions, same text
   let mut byText : Std.HashMap String (Array (String × Expr)) := {}
   for s in stats do
@@ -730,6 +772,31 @@ unsafe def run (argv : List String) : IO UInt32 := do
       ("mutants", toString s.mutants), ("mutantsReadDifferently", toString s.detected),
       ("none", jq s.why)]) ++ "\n")
   IO.println ("\n".intercalate lines.toList)
+  -- the pairs of constructed propositions that must read differently, in every form
+  let mut failed := 0
+  if let some file := a.mustDiffer then
+    let text ← try IO.FS.readFile file catch e => IO.eprintln s!"{e}"; return 3
+    let mut pairs := 0
+    for line in text.splitOn "\n" do
+      let ws := (line.trimAscii.toString.splitOn " ").filter (· ≠ "")
+      match ws with
+      | [x, y] =>
+        if x.startsWith "#" then continue
+        pairs := pairs + 1
+        match stats.find? (·.id == x), stats.find? (·.id == y) with
+        | some sx, some sy =>
+          if sx.cls == "D" || sy.cls == "D" then
+            failed := failed + 1; IO.eprintln s!"must-differ: no reading for {x} or {y}"
+          else
+            for (fx, fy, form) in List.zip sx.forms sy.forms |>.zip ["sentences", "table", "one line"] |>.map (fun ((p, q), f) => (p, q, f)) do
+              if fx == fy then
+                failed := failed + 1; IO.eprintln s!"must-differ: {x} and {y} read the same ({form})"
+        | _, _ => failed := failed + 1; IO.eprintln s!"must-differ: {x} or {y} is not a proposition of the cases"
+      | [] => pure ()
+      | _ => if !(line.trimAscii.toString.startsWith "#") then
+          failed := failed + 1; IO.eprintln s!"must-differ: not a pair: {line}"
+    IO.println s!"\nmust-differ: {pairs} pairs, {failed} failures"
+  if failed > 0 then return 1
   return 0
 
 end Readback
