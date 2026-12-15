@@ -10,11 +10,15 @@ Flowtract 自身の仕様と題材プロジェクトの命題すべてに実際�
 - 数と貼り込んだ読み下しは、この文書を生成するスクリプトが、試作の 1 回の実行の出力（`readings.json`、`stats.json`、
   `summary.txt`）から計算して埋めたものである。手で書き写した数は無い（実行時間だけは、計った値をスクリプトに渡している）。
   1 台の Windows 開発機での実行（3 回実行して出力がバイト単位で一致）の結果であり、有限回の実行であって、証明ではない。
-- 実装者から独立した AI のレビューを 3 回受けた。**3 回とも、意味の違う 2 つの命題が同じ文になる例が、新しく見つかった**
-  （1 回目は句の選び方、2 回目は書かれていない値と短い名前、3 回目は「言わなくてよい」と判断する規則の穴）。
-  どれも、試作が自分で持っていた検査（逆変換の照合、入れ替えの検査、読み分ける組の検査）では見つかっていなかった。
-  この版は、3 回目の指摘を受けて、「何を言わなくてよいか」の判断を 1 つの規則に置き換えたあとの状態を書いている（3.6 節、10 章）。
-  この版の対応は、まだ独立に再確認されていない。レビューは数学的な保証でも承認でもなく、通ったとも言わない。
+- 実装者から独立した AI のレビューを 4 回受けた。**4 回とも、意味の違う 2 つの命題（偽の命題と真の命題を含む）が同じ文になる例が、
+  レビュー担当がわざと組み立てた命題の中に、新しく見つかった**（1 回目は句の選び方、2 回目は書かれていない値と短い名前、
+  3 回目は「言わなくてよい」と判断する規則の穴、4 回目はその規則を通らない実装の経路と、名前・エスケープの穴）。
+  **実物のコーパス（Flowtract 自身の仕様と題材プロジェクト）の命題では、2 回目に見つかった 1 組（短い名前だけで出していた
+  2 つの証明目標。名前の行で解消した）のほかに、そういう組は見つかっていない。**
+  どの例も、試作が自分で持っていた検査（逆変換の照合、入れ替えの検査、読み分ける組の検査、同じ文の検査）では見つかっていなかった。
+  この版は、4 回目の指摘への対応（3.6 節の「構造の検査」、10.6 節）を入れたあとの状態を書いている。これが最後の修正の回であり、
+  **この版の対応は独立に再確認されていない**。次のレビューが何かを見つけても、それは直さず、この調査の結果として報告する。
+  レビューは数学的な保証でも承認でもなく、通ったとも言わない。
 - 人による読みやすさの評価（利用者テスト）は行っていない。5 章の講評は実装者のものである。
 
 ## 1. 結論の要約
@@ -33,10 +37,12 @@ Flowtract 自身の仕様と題材プロジェクトの命題すべてに実際�
    （149 個）を人が一度レビューする必要がある。独立レビューは、最初の版の句の表に、意味を変える読み
    （対応表のキーでの取り出しを「n 番目の値」と読む）と、型による意味の違いを言わない読み（自然数の引き算）を見つけた。
    句の表の誤りは、構造の照合では見つからない（4.2 節、10 章）。
-5. **違う命題が同じ文にならないことは、まだ保証できていない**。独立レビューは 3 回続けて、偽の命題と真の命題が同じ文になる例を
-   見つけた。試作の検査は、どれも見つけていなかった。この版は、読み下しが言わないことを「言ったことから機械的に復元できるものだけ」に
-   限る規則（3.6 節）に置き換え、レビュー担当の例はすべて読み分けるようになったが、この規則にも証明していない前提がある（4.3 節）。
-   製品に入れるかどうかを決めるときの、いちばん大きな危険はここにある（8.1 節）。
+5. **違う命題が同じ文にならないことは、保証できていない**。独立レビューは 4 回続けて、偽の命題と真の命題が同じ文になる例を、
+   組み立てた命題で見つけた。試作の検査は、どれも見つけていなかった。実物のコーパスの命題では、2 回目の 1 組のほかには見つかっていない。
+   この版は、読み下しが言わないことを「言ったことから機械的に復元できるものだけ」に限る規則（3.6 節）に加えて、
+   **その規則が印字された文の上で守られていることを、形ごとに数えて確かめ、合わなければ読み下しを出さない**検査を入れた。
+   4 回のレビューの例はすべて読み分けるが、この規則にも検査にも証明していない前提がある（4.3 節）。
+   製品に入れるかどうかを決めるときの、いちばん大きな危険はここにある（8.1 節。判断はオーナーのものである。RB-12）。
 6. **実装者の提案**（8 章。E5-C は決まっていない。オーナーの判断の材料である）: 入れるなら、構造化した文（入れ子の箇条書き）を主、
    表の形を従とし、定義は名前のまま出してその場で展開できるようにする。数式と Lean の表記は今のまま残す。読み下しは
    「機械が命題から作った文」と表示し、著者の説明とは常に区別する。そして、読み下しごとの検査（言ったことから元の項を
@@ -51,7 +57,7 @@ Flowtract 自身の仕様と題材プロジェクトの命題すべてに実際�
 | `flowtract` | `Flowtract.Traceability.requirements` の条件に挙がっている定理の文（条件 256、うち形式命題のある条件 223） | 476 | 22,889 |
 | `flowtract-supporting` | 同じ索引の、条件の下ではなく要件の定理一覧だけに挙がっている定理の文 | 287 | 11,262 |
 | `project` | 題材プロジェクト（testdata/shop の Dataform 側）の要件の文 5、前提の条件 1、生成された証明目標 18 | 24 | 254 |
-| `cases` | 読み下しを試すために実装者が組み立てた命題（`research/readback/ReadbackCases.lean` と `ReadbackCases/` の下のモジュール。仕様ではない。4.4 節）。この表より下の統計には入れていない | 204 | 1,551 |
+| `cases` | 読み下しを試すために実装者が組み立てた命題（`research/readback/ReadbackCases.lean` と `ReadbackCases/` の下のモジュール。仕様ではない。4.4 節）。この表より下の統計には入れていない | 283 | 2,040 |
 
 - 題材の内訳: `Shop`（`amountsPositive`、`onlyQualifyingOrders`、`allQualifyingOrders` と、その事後条件・正常実行・
   充足可能性の目標）、`Shop.PipelineTest`、`Shop.CounterexampleTest`。
@@ -337,7 +343,7 @@ postGoal(model, amountsPositive, []) が成り立つ。
 　・すべての target（String） 〔著者の記述: 新しく要件を書く対象の名前〕
 【結論】（すべての行が成り立つ）
 　項目 ＝ 期待値
-　・【式1】 の target ＝ 「有り: target」
+　・【式1】 の Package.target ＝ 「有り: target」
 　・【式1】 の current ＝ 「無し」
 　・【式1】 の definitions ＝ materials(ctx, ctx の library)
 　・【式1】 の goals ＝ []
@@ -440,7 +446,8 @@ Lean 記法の部分に出る名前（完全な名前）： instOrdNat、GetElem
 ### 3.6 何を言わなくてよいか: 1 つの規則
 
 Lean の式では、暗黙の引数、インスタンスの引数、宇宙レベル、数のリテラルの型は書かれない。読み下しも、それらを全部は言わない
-（全部言えば読めなくなる）。問題は、**どれを言わなくてよいか**である。3 回のレビューは、3 回とも、この判断の穴を突いた。
+（全部言えば読めなくなる）。問題は、**どれを言わなくてよいか**である。最初の 3 回のレビューは、3 回とも、この判断の穴を突いた。
+4 回目のレビューは、下の規則そのものではなく、**実装が規則を通らない経路**を突いた（この節の「規則を通らなかった経路と、構造の検査」）。
 
 - 最初の版: 型もインスタンスも言わなかった。自然数と整数の引き算が同じ文になった（M2）。
 - 2 つ目の版: 型引数だけを、「表示する引数の型から決まらないとき」に言った。値である暗黙の引数が落ちた（R-F1）。
@@ -458,7 +465,7 @@ Lean の式では、暗黙の引数、インスタンスの引数、宇宙レベ
 手続きは次のとおりで、命題ごとに、読み下しを作るたびに実際に走らせる。
 
 1. 読み下しを項に戻す。ただし、読み下しが言っていない場所 — 書かれていない引数（型、値、インスタンス。頭が定数でも
-   束縛変数でも、固定の句で読む演算でも）、定数の宇宙レベル、数のリテラルの型とそのインスタンス — は、すべて穴
+   束縛変数でも、固定の句で読む演算でも）、定数の宇宙レベル、数のリテラルの型とそのインスタンス、`let` の型 — は、すべて穴
    （メタ変数）にする。
 2. その穴のある項に、Lean の型検査（単一化）を掛ける。
 3. 型がクラスである穴には、その時点で分かっている型で、Lean のインスタンス解決を掛ける。使うインスタンスの表は、
@@ -479,19 +486,160 @@ Lean の式では、暗黙の引数、インスタンスの引数、宇宙レベ
 この議論の前提（**証明していない**）:
 
 - 文から「穴のある項」が決まること。括弧、名前の行、エスケープがそのためにあるが、定理ではない（4.3 節）。
-  過去 3 回の指摘は「言わないことの判断」の穴だったが、文から木が決まらない種類の穴が残っている可能性は、この規則では塞がらない。
+  最初の 3 回の指摘は「言わないことの判断」の穴だったが、文から木が決まらない種類の穴が残っている可能性は、この規則では塞がらない。
+  4 回目の指摘のうち、変数と定数が同じ名前で出る例、エスケープの記号そのものの例は、この種類だった。
 - 手続き（単一化、インスタンス解決、項の比較）は Lean のエラボレータのコードで、決定的に動くと信頼している。
 - 証明である引数は復元を求めない（同じ命題の 2 つの証明は等しい）。
 - 言う・言わないは、項ごとに決める（同じ項が 2 か所にあれば、両方で同じに言う）。そのため、片方だけ言えば足りるときにも
   両方で言うことがある（下の `2（整数） + 2（整数）`）。
 - 入れ替えの検査（4.1 節）が作る変種には、この手続きを掛けていない。
 
+**規則を通らなかった経路と、構造の検査（4 回目のレビュー）**。前の版では、上の手続きが「言う」と決めた場所を、文にする側の
+コードが、項の種類ごとに自分で拾って印字していた。拾わない経路があれば、決めたことが黙って落ちる。4 回目のレビューは、
+実際に落ちる経路を示した。前の版で規則を通っていなかった経路は、次のとおりである。
+
+| 経路 | 何が落ちたか | レビュー担当の例（要旨） |
+|---|---|---|
+| `x = some v` を「{0} は「有り」であり、その中身は {1} である」と読む句 | 等式の節と `some` の節について言うと決めたこと（型引数など）。句がその 2 つを項として見せないので、付ける場所が無かった | 空のリストに掛けた関数が `some default` に等しい、という自然数の命題と Bool の命題が同じ文 |
+| 表の形の「項目 ＝ 期待値」の行 | 等式の節について言うと決めたこと | 同じ例の、左右を入れ替えた形 |
+| 範囲つきの量化（`∀ x ∈ l`、`∃ x ∈ l`）の「現れる」の節 | その節について言うと決めたこと（`∈` のインスタンスなど） | — |
+| 右辺を見せない関係の句（「true である」「「無し」である」など） | 右辺の節について言うと決めたこと | — |
+| `let` の型 | 型が穴になっておらず、元の項の型をそのまま使っていた（印字もしない）。したがって、型が違うだけの 2 つの `let` が同じ文で、検査も同じ結果になった | `let x : Nat := 2` と `let x : Int := 2` |
+
+最初の 4 つは「決めたのに印字しなかった」、最後の 1 つは「読み下しが頼っているのに、穴にも印字にもしていなかった」である。
+右辺を見せない関係の句は、レビュー担当の指摘ではなく、同じ型の経路として実装者が見つけたものである。
+
+この版は、経路を 1 つずつ直したうえで、**直し忘れた経路があっても文が出ないようにする検査**を入れた。
+
+1. 穴の検査は、「言う」と決めた場所を、項に現れる**回数ごと**に記録する。束縛の型は印字されるものとして使うので、
+   使った束縛の数も記録する。`let` の型は穴にした（値から復元できるときは言わない。全部開いた形の文に `let` の型が出ている命題は、`flowtract` 0、
+   `flowtract-supporting` 0、`project` 0、組み立てた命題 1）。
+2. 文にする側は、言い足しの句と束縛の型を、どの場所のものかの印を付けて出す（印は内部のもので、JSON には出ない）。
+3. 構造化した文、表の形、1 行の形のそれぞれと、展開した定義の 1 つ 1 つについて、文に載っている印の多重集合が、
+   記録と**ちょうど一致する**ことを確かめる。別名（【式1】…）は、その中身が載せている印で数え、凡例の定義が同じ印を
+   載せていることも確かめる。一致しなければ、その命題には読み下しを出さない（区分 D、理由 `reading-not-checked`）。
+4. 項を見せない句（上の表の 1、2、4 行目）は、その項について言うことが何も無いときだけ使う。あるときは、一般の句
+   （「… は … に等しい」）に落とす。
+5. どの適用を Lean の表記のまま出すかは、穴の検査と文にする側とが、同じ 1 つの関数で決める。
+6. 穴の検査が「もう言い足すものは無い」と判断したあと、穴を埋めた項の型検査がもう一度通ることを確かめる
+   （前の版は、ここで失敗しても黙って進んでいた。レビューの注記）。
+
+この検査が見るのは**数と場所の一致**である。言い足しの句の中身（どの型、どの値と書いたか）が正しいことは、
+句を作るコードによる。また、畳んだ形の文は、全部開いた形と同じ木から、展開を出さずに作るので、別には数えていない。
+
+今回の実行で、この検査によって読み下しが出なくなった命題は、実物にも組み立てた命題にも無い（区分 D は 0 と 2 で、
+後者は前の版からある 2 つ）。開発の途中で、この検査は題材の 6 命題を表の形で不一致と判定した。原因は検査の側の数え方の誤り
+（表の形は引数を行として持つのに、引数の分を二重に数えていた）で、読み下しの誤りではなかった。検査自身も誤りうる、という例である。
+
+**名前が 1 つのものだけを指すこと（4 回目のレビュー）**。前の版の短い名前は、読み下しの先頭の束縛変数の名前だけを避けていた。
+引数として渡された命題の中、`let`、関数の式、展開した定義の中の束縛変数は見ていなかったので、変数 `f` と定数 `X.f` が
+どちらも `f` と出て、偽の命題と真の命題が同じ文になった。また、`true`、`false`、`NULL` という名前の変数は、固定の句の語と
+同じ文字列になった。この版では:
+
+- 定数の短い名前は、読み下しのどこか（深さを問わず、展開の中も）で変数に付いた名前と、固定の句の語を避ける。
+  フィールドも定数として同じ扱いにする（同じ名前のフィールドが 2 つの構造体にあれば、`Report.target` のように構造体の名前を付ける）。
+- 固定の句の語と同じ名前の変数は、「true#変数」のように印を付けて出す。
+- 文を作ったあとで、同じ名前が 2 つのものに使われていないことを確かめ、使われていれば読み下しを出さない
+  （理由 `names-not-unique`。今回の実行で、この理由で読み下しが出なかった命題は無い）。
+
+```text
+Holds(（ある f（Nat → Nat） が存在して （f(1) は Lib.f(2) に等しい かつ f(2) は 0 に等しい））) が成り立つ。 ▸
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Holds ＝ ReadbackCases.Fourth.Holds、Lib.f ＝ ReadbackCases.Fourth.Lib.f
+```
+
+```text
+Holds(（ある f（Nat → Nat） が存在して （Lib.f(1) は f(2) に等しい かつ f(2) は 0 に等しい））) が成り立つ。 ▸
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Holds ＝ ReadbackCases.Fourth.Holds、Lib.f ＝ ReadbackCases.Fourth.Lib.f
+```
+
+```text
+すべての true#変数（Bool）について、次が成り立つ。
+　・true#変数 は true である。
+```
+
+```text
+すべての true#変数（Bool）について、次が成り立つ。
+　・true は true である。
+```
+
+`x = some v` の句が使えないときの出力（1 つ目）と、`let` の数の型（2 つ目、3 つ目）:
+
+```text
+（firstOf([]) は 「有り: default」 に等しい）［型引数 α := Option Bool］。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： firstOf ＝ ReadbackCases.Fourth.firstOf、default ＝ Inhabited.default
+```
+
+```text
+〔x を 2 と置いて、wide(x) は true である〕。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： wide ＝ ReadbackCases.Fourth.wide
+```
+
+```text
+〔x を 2（整数） と置いて、wide(x) は true である〕。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： wide ＝ ReadbackCases.Fourth.wide
+```
+
+`let` の型が値から復元できないとき（`Amount` は、展開されない定義で `Nat` に等しい型）:
+
+```text
+〔x（Amount） を 2（自然数） と置いて、x は x に等しい〕。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Amount ＝ ReadbackCases.Fourth.Amount
+```
+
+```text
+〔x を 2 と置いて、x は x に等しい〕。
+```
+
+範囲つきの量化で、`∈` のインスタンスが既定のものでないとき:
+
+```text
+すべての l（List Nat）、x（Nat）について、
+次の前提が成り立つならば、
+　・（x は l に属する（その型に定義された意味で））［既定でないインスタンス self := ‹everything›］。
+次が成り立つ。
+　・x は 0 に等しい。
+Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.Fourth.everything
+```
+
+**1 行の形**は、前の版では別名（【式1】）を使うのに凡例を持たず、引数の行も無かった。別名の中身だけが違う 2 つの命題が、
+1 行の形では同じ文になった。この版では、1 行の形も、引数の行と凡例を持つ:
+
+```text
+（すべての a（Nat） について （すべての b（Nat） について 【式1】 は 【式1】 に等しい））
+ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。
+【式1】 ＝ shift［書かれていない引数 n := 1］(a, b)
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： shift ＝ ReadbackCases.Fourth.shift
+```
+
+**意味が同じで、書き方だけが違う命題**。`0 < x` と `x > 0` は、Lean の項としては別だが、`>` は `<` の向きを替えただけの略記
+（どこでも展開される定義）で、読み下しは同じ文になる。`abbrev` で名前を付けた数とその中身も同じである。上の規則の
+「同じ項」（6）がこの等しさなので、**これは読み分けない**。同じ文の検査（4.1 節）は、この等しさで同じ命題どうしを、
+別の一覧に出して除く（今回 3 組。どれも、そのために足した組み立てた命題）。書かれた向きを言う設計もありうるが、
+採っていない。
+
+```text
+すべての x（Nat）について、次が成り立つ。
+　・x は 0 より大きい。
+```
+
+```text
+すべての x（Nat）について、次が成り立つ。
+　・x は 0 より大きい。
+```
+
 **Lean の表記のまま出す部分と、型**（変数の型は常に Lean の表記で出す）も、同じ考え方にした。出す文字列を、その場の
 変数の並びの中で Lean に読ませ（構文解析とエラボレーション）、元の項と同じ項になることを確かめる。ならなければ、
-印字の設定を 2 段階で詳しくして（完全な名前と束縛の型と数の型 → すべての引数・宇宙レベル・証明を明示）、読み戻せる
-最初の文字列を出す。どの設定でも読み戻せなければ、その命題には読み下しを出さない（区分 D、理由
+印字の設定を段階的に詳しくして（`match` を補助定数の適用として印字 → 完全な名前と束縛の型と数の型 → その両方 →
+すべての引数・宇宙レベル・証明を明示）、読み戻せる最初の文字列を出す。どの設定でも読み戻せなければ、その命題には読み下しを出さない（区分 D、理由
 `notation-does-not-read-back`）。Lean の表記の部分に現れる定数のうち、文字列の中に完全な名前で出ていないものは、
 2 つ目の名前の行（「Lean 記法の部分に出る名前（完全な名前）： 」）に完全な名前で載せる。
+印字と読み戻しに使う記法（構文の表、印字の規則）は、インスタンスの表と同じく、**Lean の配布物と、読み下しに出ている定数を
+宣言したモジュールのもの**だけにした。前の版では、関係の無いモジュールが `notation` を 1 つ宣言するだけで、ほかの命題の
+Lean の表記の部分が変わった（4 回目のレビューは、中心の定理 `Flowtract.Verify.verified_run` を含む 11 個のレコードが変わることを示した）。
+この版で、記法を宣言するモジュール `ReadbackCases.Notation` を読み込む実行と読み込まない実行とを比べ、ほかのすべてのレコード
+（1,068 個）のうち違ったものは 0、用語集で違った項目は 0 だった（手で実行した 1 回の比較）。
+代償は実行時間である（9 章）。限っていないもの: あるモジュールが、ほかのモジュールの定数に付ける属性
+（`@[coe]`、`@[reducible]`、`default_instance`、単一化のヒント）。
 
 言うときの形:
 
@@ -613,61 +761,73 @@ Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.Inst.l
 Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.revMax
 ```
 
-この組について、`ReadbackCases.Inst` を読み込まない実行と読み込む実行とで、ほかのすべてのレコード（989 個）と用語集が
+この組について、`ReadbackCases.Inst` を読み込まない実行と読み込む実行とで、ほかのすべてのレコード（1,068 個）と用語集が
 一致することを、1 回確かめた（手で実行した比較。`run.sh` の検査には入っていない）。
 
-**この規則の代償（読みやすさ）**。前の版（2 回目のレビューへの対応の版）の出力と、機械的に比べた。
+**代償（読みやすさ）**。2 つの版の出力を、保存してある出力どうしで機械的に比べた。
 
-| コーパス | 前の版にもある命題 | 本文が変わった | うち長くなった | うち短くなった | この版で何かを言い足している命題 | 2 つ目の名前の行が付いた命題 | 読み下しが出なくなった命題 |
+3.6 節の規則を入れた版（3 回目のレビューへの対応）と、その前の版との比較:
+
+| コーパス | 両方にある命題 | 本文が変わった | うち長くなった | うち短くなった | 読み下しが出なくなった命題 |
+|---|---|---|---|---|---|
+| `flowtract` | 476 | 38 | 0 | 38 | 0 |
+| `flowtract-supporting` | 287 | 29 | 0 | 29 | 0 |
+| `project` | 24 | 0 | 0 | 0 | 0 |
+| `cases` | 118 | 12 | 7 | 5 | 0 |
+
+（「本文」は名前の行を除いた文。）そのとき、実物の本文は短くなった（前の版が「決まらない」と見て出していた型引数が、型検査で
+復元できると分かったため）。用語集では、読み下しのあった定義のうち 9 個が、Lean の表記の部分を読み戻せず、
+読み下しが出なくなった。
+
+この版（4 回目のレビューへの対応）と、その前の版との比較:
+
+| コーパス | 両方にある命題 | 本文が変わった | うち長くなった | うち短くなった | うち、フィールドに構造体の名前が付いただけのもの | 何かを言い足している命題 | 読み下しが出なくなった命題 |
 |---|---|---|---|---|---|---|---|
-| `flowtract` | 476 | 38 | 0 | 38 | 0（前の版 51） | 62 | 0 |
-| `flowtract-supporting` | 287 | 29 | 0 | 29 | 1（前の版 39） | 34 | 0 |
-| `project` | 24 | 0 | 0 | 0 | 0（前の版 0） | 0 | 0 |
-| `cases` | 118 | 12 | 7 | 5 | 44（前の版 8） | 23 | 0 |
+| `flowtract` | 476 | 114 | 111 | 3 | 102 | 0 | 0 |
+| `flowtract-supporting` | 287 | 23 | 23 | 0 | 23 | 1 | 0 |
+| `project` | 24 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `cases` | 202 | 7 | 0 | 7 | 0 | 72 | 0 |
 
-（「本文」は名前の行を除いた文。「言い足している」は、全部開いた形の本文に、上の表の形のどれかが出ている命題の数。）
+（「フィールドに構造体の名前が付いただけ」は、この版の本文から「の 構造体名.フィールド名」の構造体名を機械的に除くと前の版の本文に
+なる命題の数。「言い足している」は、全部開いた形の本文に、言い足しの句のどれかが出ている命題の数。）
 
-- 実物の命題では、本文は**短くなった**。前の版が「決まらない」と見て出していた型引数（`Except.ok` のエラーの側の型など）が、
-  型検査で復元できると分かり、出なくなったためである。実物の例（前の版と、この版の、最初に違う行）:
+- 実物で長くなったのは、ほとんどが**フィールドの名前**である。1 つの読み下しの中に、同じ名前のフィールドが 2 つの構造体にある
+  （`Report.target` と `SpecIdentity.target` など）か、フィールドと同じ名前の変数があるとき、構造体の名前を付ける。
+  前の版は、フィールドをいつも最後の部分だけで出していた。実物の例（前の版と、この版の、最初に違う行）:
 
 ```text
-前の版: ・parse(raw) は ok［型引数 UsageError］(inv) に等しい。
-この版: ・parse(raw) は ok(inv) に等しい。
+前の版: ・g の lean は「有り」であり、その中身は t#2 である。
+この版: ・g の GoalInput.lean は「有り」であり、その中身は t#2 である。
 ```
 
 ```text
-前の版: ・user の各要素を L の assume で写したリスト（順序と重複を保つ） は as の各要素を some［型引数 AssumptionDef］ で写したリスト（順序と重複を保つ） に等しい。
-この版: ・user の各要素を L の assume で写したリスト（順序と重複を保つ） は as の各要素を some で写したリスト（順序と重複を保つ） に等しい。
+前の版: ・r の target は a の spec の target に等しい。
+この版: ・r の Report.target は a の spec の SpecIdentity.target に等しい。
 ```
 
-- 組み立てた命題では、長くなったものがある。引数の名前が付いたこと、数の型を数ごとに言うようになったこと、による:
+  Flowtract 自身の仕様は、同じ名前のフィールド（`target`、`spec`、`key`）を多くの構造体が持つので、この代償は小さくない。
+  読む人にとっては、どの構造体のフィールドかが分かる利点もあるが、文は長くなる。
+- 短くなった 3 個は、`match` 式が、補助定数の適用の形ではなく、`match … with` の形で読み戻せるようになったものである
+  （記法の表を限ったあとに起きた変化で、意図して入れた改善ではない。原因は確かめ切っていない。出した文字列が読み戻せることは確かめてある）:
 
 ```text
-前の版: ・max［既定でないインスタンス ‹revMax›］(a, b) は a に等しい。
-この版: ・max［既定でないインスタンス self := ‹revMax›］(a, b) は a に等しい。
+前の版: ・exitClass(x) は ‹exitClass_reason.match_1 (fun x => ExitClass) x.exitReason (fun _ => ExitClass.success) fun k => k.exitClass› に等しい。
+この版: ・exitClass(x) は ‹match x.exitReason with | none => ExitClass.success | some k => k.exitClass› に等しい。
 ```
 
-```text
-前の版: 2 + 2 は 4 に等しい（整数として）。
-この版: 2（整数） + 2（整数） は 4 に等しい。
-```
-
-```text
-前の版: 5 − 8（整数の減算） は 0 に等しい。
-この版: 5（整数） − 8（整数の減算） は 0 に等しい。
-```
-
-- 実物で増えたのは、2 つ目の名前の行である。変数の型は Lean の表記で、その中の定数は短い名前で印字されるので、
-  完全な名前を別の行に載せる。画面では、1 つ目の名前の行と同じく、折りたためる凡例にするのがよい。
-- Lean の表記の部分が、詳しい印字でないと読み戻せなかった命題は、実物には無い（`flowtract` 0、
-  `flowtract-supporting` 0、`project` 0）。組み立てた命題では 9 個で、
-  上の `matchOne` のように、人には読めない文字列になる。
-- 読み下しが出ない命題は、この版で足した組み立てた命題の 2 つ（`ReadbackCases.Priv.usesA`（`notation-does-not-read-back`）、`ReadbackCases.Priv.usesB`（`notation-does-not-read-back`））である。別のモジュールの、外から書けない名前
+- 実物の命題で、読み下しが出なくなったものは無い。固定の句の語と同じ名前の変数を持つ実物の命題は無い
+  （`flowtract` 0、`flowtract-supporting` 0、`project` 0）。
+- 1 行の形は、別名を使う命題で凡例の行が増えた（`flowtract` 99 命題、`flowtract-supporting` 45 命題）。
+  題材の 6 命題では引数の行が増えた。
+- Lean の表記の部分が、普通の印字では読み戻せず、途中の段階の印字で読み戻せた命題は、`flowtract-supporting` に 2 個ある。
+  すべてを明示した印字でないと読み戻せなかった命題は、実物には無い（`flowtract` 0、`flowtract-supporting` 0、
+  `project` 0）。組み立てた命題では 9 個で、上の `matchOne` のように、人には読めない文字列になる。
+- 2 つ目の名前の行が付いた命題は、`flowtract` 62、`flowtract-supporting` 34、`project` 0 である。
+- 読み下しが出ない命題は、組み立てた命題の 2 つ（`ReadbackCases.Priv.usesA`（`notation-does-not-read-back`）、`ReadbackCases.Priv.usesB`（`notation-does-not-read-back`））である。別のモジュールの、外から書けない名前
   （private）の定数を使う命題で、Lean の印字は `ReadbackCases.Priv.hidden✝ n` となり、これは Lean に読み戻せない。
-  前の版は、2 つのモジュールの別の定数を同じ文字列で出していた（N-6）。
-- 用語集（定義の本体の読み下し）では、前の版で読み下しのあった定義のうち 9 個が、Lean の表記の部分を
-  読み戻せず、読み下しが出なくなった（`Flowtract.Sql.Datum.HasType`、`Flowtract.Sql.Query.PartErr`、`Flowtract.Assist.diagnose`、`Flowtract.Assist.Acceptable`、`Flowtract.Sql.FnSem.Rel`、`Flowtract.Pipeline.Updated`、`Flowtract.Catalog.mkApp`、`Flowtract.Proto.Shape.elements`、`Flowtract.Sql.FnBody.Rule`）。実装者が印字を見たものは、名前の付いていない引数を
-  2 つ以上持つ定義の `match` で、印字すると 2 つの引数が同じ名前になっていた。9 個すべての原因を確かめてはいない。
+- 用語集（定義の本体の読み下し）では、この版で読み下しが出なくなった定義は 0 個、文が変わった定義は 111 個である
+  （変わった理由を 1 つずつは確かめていない）。Lean の表記の部分を読み戻せず読み下しの無い定義は 9 個で、
+  実装者が印字を見たものは、名前の付いていない引数を 2 つ以上持つ定義の `match` で、印字すると 2 つの引数が同じ名前になっていた。
 - 実物のコーパスは、書かれていない引数が問題になる命題をほとんど含まない。この表は「今の仕様では代償が小さい」ことを
   示すだけで、多相的な定義や型クラスを多く使う要件体系での代償は、測れていない。
 
@@ -699,8 +859,11 @@ Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.revMax
 - 名前の行は、展開した中に出る定数も含む（畳んだ形の文には見えていない名前も載る）。
 
 **文字列と文字、名前**。文字列のリテラルは、Lean の書き方で、`"`、`\`、改行をエスケープして出す。変数・定数・フィールドの
-名前、型、Lean の表記の部分、リテラルは、どこに出すときも 1 つの関数を通し、改行にあたる文字（U+2028、U+2029 を含む）と、
-読み下しの枠に使う記号（＝ 、 ： 【 】 〔 〕 ‹ › ［ ］ （ ） 「 」 ▸ ↳ 。、全角の空白）を `\u{…}` と書く。著者の記述を行の中に出すときも、
+名前、型、Lean の表記の部分、リテラルは、どこに出すときも 1 つの関数を通し、改行にあたる文字（U+2028、U+2029 を含む）、
+見えない文字・文字の向きを変える文字・普通の空白でない空白（幅の無い空白、U+202E、改行しない空白など）、
+読み下しの枠に使う記号（＝ 、 ： 【 】 〔 〕 ‹ › ［ ］ （ ） 「 」 ▸ ↳ 。、全角の空白）、そして名前の中の `\` そのものを `\u{…}` と書く。
+前の版は `\` をそのまま出していたので、名前に `。` を含む定数と、名前に `\u{3002}` という 8 文字を含む定数が同じ文字列になり、
+見えない文字もそのまま出ていた（4 回目のレビュー）。著者の記述を行の中に出すときも、
 改行と枠の括弧を同じ形で書く。前の版は、型の中の名前、表の【対象】の行の変数の名前、著者の `変数:` の文、
 先頭の「引数 …」の行で、これが抜けていた（N-8）。文字のリテラルは `'a'`、負の整数のリテラルは「−7」と出す。
 
@@ -725,6 +888,22 @@ Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.revMax
 　1. x は 0 以上である。
 ```
 
+```text
+«q\u{3002}» が成り立つ。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： «q\u{3002}» ＝ ReadbackCases.Fourth.«q\u{3002}»
+```
+
+```text
+«q\u{5c}u{3002}» が成り立つ。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： «q\u{5c}u{3002}» ＝ ReadbackCases.Fourth.«q\u{5c}u{3002}»
+```
+
+```text
+すべての n（Nat）について、次が成り立つ。
+　・«a\u{200b}\u{200b}b»(n) が成り立つ。 ▸
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： «a\u{200b}\u{200b}b» ＝ ReadbackCases.Fourth.«a\u{200b}\u{200b}b»
+```
+
 **関係の辺が関係であるとき**は、辺を括弧で囲む（R-F5）。`==` の辺、同値の辺が関係であるときも同じである（3 回目のレビューの注記）。
 
 ```text
@@ -746,8 +925,10 @@ Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.revMax
 - インスタンスの表は、定数を宣言したモジュールの単位で決める。プロジェクトのモジュールが、配布物のインスタンスの優先度を
   付け替えている場合、命題のところだけで有効にしたインスタンス（`open … in`、scoped）の場合は、確かめていない
   （後者は、解決で見つからないので、言う側に倒れるはずである）。
-- Lean の表記の部分をどの詳しさで印字するかは、読み戻しの成否で決まり、同時に読み込んだほかのモジュールの記法の定義に
-  影響されうる（どの文字列を出しても、読み戻して元の項になることは確かめてある）。
+- Lean の表記の部分の印字は、配布物と、読み下しに出ている定数のモジュールの記法に限ったが、ほかのモジュールが
+  定数に付ける属性（`@[coe]` など）には影響されうる（どの文字列を出しても、読み戻して元の項になることは確かめてある）。
+- 構造の検査は、印の数と場所を見る。言い足しの句の中身、句の言い回し、文から木が決まることは見ない。
+- どこでも展開される略記で等しい 2 つの命題（`0 < x` と `x > 0`）は、同じ文になる（上に書いた）。
 - `getElem!` と `getElem`（失敗しうる取り出し、証明つきの取り出し）は、名前のまま `getElem!(l, 1)` と出る。
   位置なのかキーなのかは言わない（変数の型からしか分からない）。
 - 外から書けない名前（private）の定数を Lean の表記の部分に含む命題は、読み下しが出ない。
@@ -760,14 +941,16 @@ Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.revMax
 |---|---|---|
 | 表示モデルが元の項を表していること | 表示モデルから項を組み直し、元の項と一致するかを比べる（カタログの数式と同じ照合） | 表示しない引数（型、インスタンス、暗黙の引数）は元の項から持ち越す。この照合は、それだけが違う 2 つの項を区別しない（下の 2 行の検査が別に要る） |
 | 読みのモデル（対象・前提・結論・存在・かつ・または・否定・同値のまとめ方）が表示モデルと同じ構造であること | 読みのモデルを表示モデルに戻し、そこから組み直した項が元の項と一致するかを比べる | まとめ方の照合であり、句の照合ではない（下の「この 2 つの照合が保証しないこと」） |
-| 読み下しが言わないこと（書かれていない引数、宇宙レベル、数の型）が、言ったことから復元できること | 言わない場所を穴にした項に、型検査とインスタンス解決を掛け、元の項で埋まるかを見る。埋まらなければ言い足す（3.6 節） | 文から穴のある項が決まることは前提で、確かめていない。手続きは信頼するエラボレータのコード。証明である引数は比べない |
+| 読み下しが言わないこと（書かれていない引数、宇宙レベル、数の型、`let` の型）が、言ったことから復元できること | 言わない場所を穴にした項に、型検査とインスタンス解決を掛け、元の項で埋まるかを見る。埋まらなければ言い足す（3.6 節） | 文から穴のある項が決まることは前提で、確かめていない。手続きは信頼するエラボレータのコード。証明である引数は比べない |
+| 上の検査が「言う」と決めた場所と、使った束縛の型が、どの形の文にも、決めた回数だけ載っていること | 言い足しの句と束縛の型に付けた印を、構造化した文、表の形、1 行の形、展開した定義ごとに数え、検査の記録と比べる。別名は中身で数え、凡例と比べる。合わなければ読み下しを出さない（3.6 節） | 数と場所の一致だけ。句の中身は見ない。畳んだ形は別には数えない |
+| 同じ名前が 2 つのものに使われていないこと | 定数の短い名前、変数に付いた名前、固定の句の語を比べる。重なれば読み下しを出さない（3.6 節） | 同じ変数の名前が入れ子で重なるときは番号で分ける。その番号付けは検査の対象ではない |
 | Lean の表記のまま出す部分と型が、その文字列から元の項に読み戻せること | 文字列を Lean に読ませて、元の項と比べる。読み戻せなければ詳しい印字にし、それでもだめなら読み下しを出さない（3.6 節） | 同上（構文解析とエラボレーションを信頼する） |
 | 展開した命題が元の適用と同じ命題であること | `isDefEq`（Lean の定義上の等しさの判定） | カーネルの検査ではない。信頼するエラボレータのコードである（3.3 節） |
 | 読めない部分を黙って落とさないこと | 文にする関数は、規則に当たらない節をすべて「Lean の表記のまま」の節にする作りである | 作りからそうなるという主張で、定理ではない |
 | 同じ入力から同じ出力が出ること | 時刻、乱数、環境に依存する処理が無い。3 回の実行で出力がバイト単位で一致した | 3 回の実行の観察である |
 | 5 種類の取り違えで文が変わること | 各命題の表示モデルで、<と≤、>と≥、=と≠、∧と∨、∀と∃ を 1 か所ずつ入れ替えた変種を作り、読み下しの文が変わるかを見る | 下の結果と「入れ替えの検査が保証しないこと」。この 5 種類だけの検査で、句の意味の正しさの検査ではない |
-| 違う命題が同じ文にならないこと | 全命題の文を比べる | 下の結果。有限個の比較 |
-| 読み分けるべき命題の組が、3 つの形のどれでも違う文になること | 組み立てた命題（`ReadbackCases`）の、列挙した 102 組を比べる。同じ文の組があれば `run.sh` は終了コード 1 で終わる | 4.4 節。列挙した組だけの検査 |
+| 違う命題が同じ文にならないこと | 全命題の、4 つの文の形（畳んだ形、全部開いた形、表の形、1 行の形）を比べる | 下の結果。有限個の比較。どこでも展開される略記で等しい命題は除く |
+| 読み分けるべき命題の組が、4 つの文の形のどれでも違う文になること | 組み立てた命題（`ReadbackCases`）の、列挙した 136 組を比べる。同じ文の組があれば `run.sh` は終了コード 1 で終わる | 4.4 節。列挙した組だけの検査 |
 | 読み下しの各節のパスが、数式の表示モデルの節を指していること | 出力の JSON を別のスクリプトでたどる | 下の結果 |
 
 結果（今回の実行）:
@@ -781,12 +964,13 @@ Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.revMax
   命題の間で比べる）。1 組でもあれば、試作は終了コード 1 で終わる。最初の 2 つの版では、これは数えるだけで、
   題材の 2 つの証明目標（別々の要件体系の `model` という定数を使うもの）が同じ文になっていた。この版では、
   どの形の文も、最後に名前の行（短い名前と完全な名前の対応。3.6 節）を持つので、違う文になる。
-  **この検査は、たまたまコーパスにある命題どうしを比べるだけである。3 回のレビューが見つけた同じ文の組は、どれも、
-  レビュー担当が新しく組み立てた命題で、この検査の対象に無かった。**
+  **この検査は、たまたまコーパスにある命題どうしを比べるだけである。4 回のレビューが見つけた同じ文の組は、
+  2 回目の実物の 1 組を除いて、レビュー担当が新しく組み立てた命題で、この検査の対象に無かった。**
   同じ項である命題（束縛変数の名前を除いて）の組は、この検査から除いて一覧に出す。今回は 6 組で、
   題材の、前提の充足可能性の証明目標（前提が同じ要件どうしでは、同じ命題になる）と、組み立てた命題のうち、
-  同じ命題を 2 つのモジュールに書いたものである。
-- パス: 読み下しの節 79,189 個のうち、78,014 個のパスが数式の表示モデルの節に解決できた。1,175 個は、
+  同じ命題を 2 つのモジュールに書いたものである。どこでも展開される略記で等しい命題の組（3.6 節）も除いて、別の一覧に出す
+  （今回 3 組）。
+- パス: 読み下しの節 80,000 個のうち、78,687 個のパスが数式の表示モデルの節に解決できた。1,313 個は、
   数式の木に対応する節が無い特別な位置（`let` の 2 つの部分、引数として渡された命題の中、証明に名前の付いた前提の中）である。
   解決できなかったパスは 0 個である。
 
@@ -842,7 +1026,7 @@ Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.revMax
   このほか、自然数と整数で同じ句を使う規則（`lt-nat` と `lt-int` など、`+`、`×`）は、この数え方では同じ族として数えていない。
 - 書かれていない引数、宇宙レベル、数の型だけが違う項は、この版では、言わないことを復元できるかどうかの検査（3.6 節）で
   読み分ける。その検査の議論は、「文から穴のある項が決まる」こと、つまりこの節の未証明の主張を前提にしている。
-- 3 回のレビューは、3 回とも、この節の主張の反例（違う命題が同じ文になる例）を新しく見つけた。そのたびに塞いだが、
+- 4 回のレビューは、4 回とも、この節の主張の反例（違う命題が同じ文になる例）を、組み立てた命題で新しく見つけた。そのたびに塞いだが、
   「もう無い」と言える根拠は、この版にも無い。
 
 製品に入れるなら、機械で保証できる範囲を広げる候補は次の 3 つである（(3) の半分だけを、この版で作った）。
@@ -858,19 +1042,20 @@ Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.revMax
 
 独立レビューは、コーパスの統計では見つからない誤りを、わざと組み立てた命題で見つけた。同じやり方を試作に入れた。
 
-- `research/readback/ReadbackCases.lean` と `ReadbackCases/` の下の 4 つのモジュール（3 回目のレビューの例にならった `Third`、
-  同じ名前の private な定数を持つ `PrivA` と `PrivB`、優先度の高いインスタンスを宣言する `Inst`）は、
+- `research/readback/ReadbackCases.lean` と `ReadbackCases/` の下の 6 つのモジュール（3 回目のレビューの例にならった `Third`、
+  4 回目のレビューの例にならった `Fourth`、同じ名前の private な定数を持つ `PrivA` と `PrivB`、優先度の高いインスタンスを宣言する `Inst`、
+  記法を宣言する `Notation`）は、
   読み分けるべき 1 点だけが違う命題の組を並べた Lean のモジュールである
-  （204 命題。自然数と整数の引き算・割り算・余り、数だけの比較、演算のまとまり方、位置とキー、証明に名前の付いた前提、
+  （283 命題。自然数と整数の引き算・割り算・余り、数だけの比較、演算のまとまり方、位置とキー、証明に名前の付いた前提、
   否定の作用域、∃ の中の「ならば」と「かつ」、∀ と ∃ の順序、範囲つきの量化、Option、Bool、個数、組の成分など）。
   レビュー担当の命題を参考に、実装者が書いた。仕様ではなく、証明もしていない（多くは偽の命題である）。
-- `research/readback/cases/must-differ.txt` は、違う文にならなければならない組を 102 組挙げる。
-  `run.sh` は、構造化した文（全部開いた形）、表の形、1 行の形のそれぞれで、組の 2 つの文を比べ、同じものがあれば
+- `research/readback/cases/must-differ.txt` は、違う文にならなければならない組を 136 組挙げる。
+  `run.sh` は、構造化した文（畳んだ形と全部開いた形）、表の形、1 行の形のそれぞれで、組の 2 つの文を比べ、同じものがあれば
   終了コード 1 で終わる。今回の実行では、同じ文になった組は 0 である。2 つとも読み下しが出ない組（取り違える文が無い）は 1 組で、
   同じ文の組には数えない。
 - これは列挙した組だけの検査である。挙げていない取り違えについては何も言わない。また、文が**違う**ことだけを見るので、
   それぞれの文が正しいことは、人が読んで確かめるしかない（実装者は全部の出力を読んだ。独立には確認されていない）。
-- 組み立てた命題 204 個の区分: A 129、B2 53（名前のまま出る関数を使うもの）、C 20
+- 組み立てた命題 283 個の区分: A 158、B2 99（名前のまま出る関数を使うもの）、C 24
   （`match`、句の無いインスタンス `Std.TreeMap` の取り出し、インスタンスを Lean の表記で言うもの）、D 2（3.6 節）。
 - **この検査は、レビューのたびに、見つかった例を足してきたものである。足す前には、その例を見つけていなかった。**
   つまり、この検査は、既に知っている取り違えが戻ってこないことを見る検査で、知らない取り違えを見つける検査ではない。
@@ -970,7 +1155,7 @@ Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.revMax
 | 構文 | 出現 | 今の扱い | 理由 |
 |---|---|---|---|
 | `match` 式（定理の文の中） | 9 か所 | 式全体を Lean の表記のまま出す | Lean は `match` を補助定数（`….match_1`）の適用にコンパイルする。場合分けの枝と型を、補助定数の型から組み立て直して照合する規則が要るが、作っていない |
-| `match` や再帰を使う定義の本体 | 用語集の定義 948 のうち、再帰で読まなかったもの 64、大きすぎたもの 1、Lean の表記の部分を読み戻せなかったもの 9（3.6 節）。`match` を含んで展開しなかった数は数えていない | 名前のまま出し、展開しない | 同上。再帰は、展開が止まらない |
+| `match` や再帰を使う定義の本体 | 用語集の定義 966 のうち、再帰で読まなかったもの 64、大きすぎたもの 1、Lean の表記の部分を読み戻せなかったもの 9（3.6 節）。`match` を含んで展開しなかった数は数えていない | 名前のまま出し、展開しない | 同上。再帰は、展開が止まらない |
 | 証明項（構造体のフィールドに証明が入っているもの） | 1 か所 | Lean の表記のまま（証明の名前）を出す | 証明の中身は命題の意味に関わらないので、読み下さない |
 | 句の無いインスタンスの演算（`getElem?`、`Nat.cast`） | 仕様のコーパスに 0 か所（組み立てた命題に 1 か所） | Lean の表記のまま出す | 3.5 節の規則。意味の分からない句を当てない |
 | `let` | 31 か所 | 「〔{0} を {1} と置いて、{2}〕」の句で読む | 読めるが、構造体の更新（`{ s with f := v }`）は Lean が全フィールドを書き出した形にするので、長い 1 行になる（例 8） |
@@ -1090,20 +1275,20 @@ fun db output =>
 　・次の 2 つは同値である（一方が成り立つのは、他方が成り立つとき、かつそのときに限る）。
 　　・exitCode(verifyOutcome(c, r)) は 1 に等しい。
 　　・次のすべてが成り立つ。
-　　　・r の spec の propositions に現れるすべての p（PropSpec）（1 つも現れなければ何も求めない）について、次が成り立つ。
+　　　・r の Request.spec の propositions に現れるすべての p（PropSpec）（1 つも現れなければ何も求めない）について、次が成り立つ。
 　　　　・次は成り立たない。
 　　　　　・HasAnomaly(c, r, p) が成り立つ。 ▸
-　　　・WellFormed(r の spec) が成り立つ。 ▸
-　　　・r の spec の target は r の target に等しい。
-　　　・（c の spec）(r の spec の specDigest, r の target) は「有り」であり、その中身は r の spec である。
+　　　・WellFormed(r の Request.spec) が成り立つ。 ▸
+　　　・r の Request.spec の SpecIdentity.target は r の Request.target に等しい。
+　　　・（c の Checkers.spec）(r の Request.spec の specDigest, r の Request.target) は「有り」であり、その中身は r の Request.spec である。
 　　　・BindingsValid(r) が成り立つ。 ▸
 　　　・EvidenceMatched(r) が成り立つ。 ▸
-　　　・VersionValid(c, r の spec の target, 【式1】, r の closureOrder) が成り立つ。 ▸
+　　　・VersionValid(c, r の Request.spec の SpecIdentity.target, 【式1】, r の closureOrder) が成り立つ。 ▸
 　　　・closureStatus(c, 【式1】) は supported に等しい。
 　　　・TypesValid(c, r) が成り立つ。 ▸
 　　　・次の少なくとも 1 つが成り立つ（2 つ以上が成り立ってもよい）。
-　　　　・r の spec の propositions は [] に等しい。
-　　　　・次を満たす p#2（PropSpec。r の spec の propositions に現れるもの） が少なくとも 1 つ存在する。
+　　　　・r の Request.spec の propositions は [] に等しい。
+　　　　・次を満たす p#2（PropSpec。r の Request.spec の propositions に現れるもの） が少なくとも 1 つ存在する。
 　　　　　・rowResult(c, r, p#2) は proved に等しくない。
 ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。
 【式1】 ＝ version(r の impl)
@@ -1173,7 +1358,7 @@ Lean 記法の部分に出る名前（完全な名前）： Flowtract.Digest
 　　　・次の 2 つは同値である（一方が成り立つのは、他方が成り立つとき、かつそのときに限る）。
 　　　　・w は d の witnesses に現れる。
 　　　　・次のすべてを満たす p（PropSpec。r の spec の propositions に現れるもの）、e（ProofEvidence。r の evidence に現れるもの） の組が少なくとも 1 つ存在する。
-　　　　　・e の key は PropSpec.key(p) に等しい。
+　　　　　・e の ProofEvidence.key は PropSpec.key(p) に等しい。
 　　　　　・CarriesSat(c, r, p, e, d の assumptions, witnessed) が成り立つ。 ▸
 　　　　　・propositionPrecheck(c, r, p) は「無し」である。
 　　　　　・w は SatEvidence〔key: PropSpec.key(p)、attempt: attemptRow(c, r, p, e)〕 に等しい。
@@ -1181,7 +1366,7 @@ Lean 記法の部分に出る名前（完全な名前）： Flowtract.Digest
 　　　・次の 2 つは同値である（一方が成り立つのは、他方が成り立つとき、かつそのときに限る）。
 　　　　・w#2 は d の contradictions に現れる。
 　　　　・次のすべてを満たす p#2（PropSpec。r の spec の propositions に現れるもの）、e#2（ProofEvidence。r の evidence に現れるもの） の組が少なくとも 1 つ存在する。
-　　　　　・e#2 の key は PropSpec.key(p#2) に等しい。
+　　　　　・e#2 の ProofEvidence.key は PropSpec.key(p#2) に等しい。
 　　　　　・CarriesSat(c, r, p#2, e#2, d の contradicted, contradictory) が成り立つ。 ▸
 　　　　　・propositionPrecheck(c, r, p#2) は「無し」である。
 　　　　　・w#2 は SatEvidence〔key: PropSpec.key(p#2)、attempt: attemptRow(c, r, p#2, e#2)〕 に等しい。
@@ -1203,9 +1388,9 @@ Lean 記法の部分に出る名前（完全な名前）： Flowtract.Digest
 　　　・次を満たす d#3（AssumptionConflict。【式1】 に現れるもの） が少なくとも 1 つ存在する。
 　　　　・次の少なくとも 1 つが成り立つ（2 つ以上が成り立ってもよい）。
 　　　　　・次を満たす w#3（SatEvidence。d#3 の witnesses に現れるもの） が少なくとも 1 つ存在する。
-　　　　　　・w#3 の key は PropSpec.key(p#3) に等しい。
+　　　　　　・w#3 の SatEvidence.key は PropSpec.key(p#3) に等しい。
 　　　　　・次を満たす w#4（SatEvidence。d#3 の contradictions に現れるもの） が少なくとも 1 つ存在する。
-　　　　　　・w#4 の key は PropSpec.key(p#3) に等しい。
+　　　　　　・w#4 の SatEvidence.key は PropSpec.key(p#3) に等しい。
 ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。
 【式1】 ＝ assumptionConflicts(mkReport(c, r))
 この読み下しに出る名前（短い名前 ＝ 完全な名前）： Checkers ＝ Flowtract.Checkers、Request ＝ Flowtract.Request、assumptionConflicts ＝ Flowtract.Report.assumptionConflicts、mkReport ＝ Flowtract.mkReport、AssumptionConflict ＝ Flowtract.AssumptionConflict、subAssumptions ＝ Flowtract.subAssumptions、contradicted ＝ Flowtract.AssumptionConflict.contradicted、assumptions ＝ Flowtract.AssumptionConflict.assumptions、witnesses ＝ Flowtract.AssumptionConflict.witnesses、contradictions ＝ Flowtract.AssumptionConflict.contradictions、SatEvidence ＝ Flowtract.SatEvidence、propositions ＝ Flowtract.SpecIdentity.propositions、spec ＝ Flowtract.Request.spec、PropSpec ＝ Flowtract.PropSpec、evidence ＝ Flowtract.Request.evidence、ProofEvidence ＝ Flowtract.ProofEvidence、ProofEvidence.key ＝ Flowtract.ProofEvidence.key、PropSpec.key ＝ Flowtract.PropSpec.key、CarriesSat ＝ Flowtract.CarriesSat、witnessed ＝ Flowtract.SatResult.witnessed、sameAssumptions ＝ Flowtract.sameAssumptions、statedFor ＝ Flowtract.SpecIdentity.statedFor、statedSatOf ＝ Flowtract.statedSatOf、version ＝ Flowtract.ImplIdentity.version、impl ＝ Flowtract.Request.impl、used ＝ Flowtract.Artifact.used、artifact ＝ Flowtract.ProofEvidence.artifact、usedSatOf ＝ Flowtract.usedSatOf、propositionPrecheck ＝ Flowtract.propositionPrecheck、mk ＝ Flowtract.SatEvidence.mk、attemptRow ＝ Flowtract.attemptRow、contradictory ＝ Flowtract.SatResult.contradictory、AssumptionSet ＝ Flowtract.AssumptionSet、HasSatClaim ＝ Flowtract.HasSatClaim、HasSatConflict ＝ Flowtract.HasSatConflict、HasSubContradiction ＝ Flowtract.HasSubContradiction、HasSuperWitness ＝ Flowtract.HasSuperWitness、SatEvidence.key ＝ Flowtract.SatEvidence.key
@@ -1427,7 +1612,7 @@ spec(i) の propositions に現れるすべての p（PropSpec）（1 つも現�
 　　　　・as に現れるすべての a#2（AssumptionDef）（1 つも現れなければ何も求めない）について、次が成り立つ。
 　　　　　・holds(a#2, erase(【式1】, db)) が成り立つ。 ▸
 　　　次が成り立つ。
-　　　　・‹confirmed_counterexample_realizable.match_1 (fun x => Prop) p.kind (fun _ => ∀ (t : Sql.Table), Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db (Outcome.success t) → rd.post (Resolved.erase (layout i.translation) db) t) fun _ => (∃ t, Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db (Outcome.success t)) ∧ ∀ (o : Outcome Sql.Table), Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db o → ∃ t, o = Outcome.success t› が成り立つ。
+　　　　・‹match p.kind with | ObligationKind.post => ∀ (t : Sql.Table), Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db (Outcome.success t) → rd.post (Resolved.erase (layout i.translation) db) t | ObligationKind.success => (∃ t, Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db (Outcome.success t)) ∧ ∀ (o : Outcome Sql.Table), Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db o → ∃ t, o = Outcome.success t› が成り立つ。
 ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。
 【式1】 ＝ layout(i の translation)
 【式2】 ＝ stmts(i の translation)
@@ -1482,19 +1667,19 @@ Lean 記法の部分に出る名前（完全な名前）： Flowtract.Digest、F
 すべての c（Checkers）、r（Request）、u（List String）、read（Digest → String → Option SpecIdentity）について、
 次の前提が成り立つならば、
 　・次の 2 つは同値である（一方が成り立つのは、他方が成り立つとき、かつそのときに限る）。
-　　・read(r の spec の specDigest, r の target) は「有り」であり、その中身は 〔__src を r の spec と置いて、SpecIdentity〔target: __src の target、specDigest: __src の specDigest、propositions: __src の propositions、commonAssumptions: __src の commonAssumptions、unformalized: u〕〕 である。
-　　・（c の spec）(r の spec の specDigest, r の target) は「有り」であり、その中身は r の spec である。
+　　・read(r の Request.spec の SpecIdentity.specDigest, r の Request.target) は「有り」であり、その中身は 〔__src を r の Request.spec と置いて、SpecIdentity〔target: __src の SpecIdentity.target、specDigest: __src の SpecIdentity.specDigest、propositions: __src の propositions、commonAssumptions: __src の commonAssumptions、unformalized: u〕〕 である。
+　　・（c の Checkers.spec）(r の Request.spec の SpecIdentity.specDigest, r の Request.target) は「有り」であり、その中身は r の Request.spec である。
 次が成り立つ。
-　・mkReport(Checkers〔kernel: c の kernel、audit: c の audit、counterexample: c の counterexample、satWitness: c の satWitness、satRefutation: c の satRefutation、resolve: c の resolve、lib: c の lib、registry: c の registry、catalog: c の catalog、graph: c の graph、config: c の config、semantics: c の semantics、spec: read〕, Request〔target: r の target、spec: 〔__src を r の spec と置いて、SpecIdentity〔target: __src の target、specDigest: __src の specDigest、propositions: __src の propositions、commonAssumptions: __src の commonAssumptions、unformalized: u〕〕、impl: r の impl、closureOrder: r の closureOrder、evidence: r の evidence〕) は 〔__src を mkReport(c, r) と置いて、Report〔target: __src の target、specDigest: __src の specDigest、impl: __src の impl、conditions: __src の conditions、obligations: __src の obligations、unmatched: __src の unmatched、unused: __src の unused、refutations: __src の refutations、closure: __src の closure、nodes: __src の nodes、functions: __src の functions、signatures: __src の signatures、assumptions: __src の assumptions、assumptionRows: __src の assumptionRows、unformalized: u、notGuaranteed: __src の notGuaranteed、expectedTables: __src の expectedTables、outsidePremises: __src の outsidePremises、outsideWriters: __src の outsideWriters〕〕 に等しい。
+　・mkReport(Checkers〔kernel: c の kernel、audit: c の audit、counterexample: c の counterexample、satWitness: c の satWitness、satRefutation: c の satRefutation、resolve: c の resolve、lib: c の lib、registry: c の registry、catalog: c の catalog、graph: c の graph、config: c の config、semantics: c の semantics、spec: read〕, Request〔target: r の Request.target、spec: 〔__src を r の Request.spec と置いて、SpecIdentity〔target: __src の SpecIdentity.target、specDigest: __src の SpecIdentity.specDigest、propositions: __src の propositions、commonAssumptions: __src の commonAssumptions、unformalized: u〕〕、impl: r の Request.impl、closureOrder: r の closureOrder、evidence: r の evidence〕) は 〔__src を mkReport(c, r) と置いて、Report〔target: __src の Report.target、specDigest: __src の Report.specDigest、impl: __src の Report.impl、conditions: __src の conditions、obligations: __src の obligations、unmatched: __src の unmatched、unused: __src の unused、refutations: __src の refutations、closure: __src の closure、nodes: __src の nodes、functions: __src の functions、signatures: __src の signatures、assumptions: __src の assumptions、assumptionRows: __src の assumptionRows、unformalized: u、notGuaranteed: __src の notGuaranteed、expectedTables: __src の expectedTables、outsidePremises: __src の outsidePremises、outsideWriters: __src の outsideWriters〕〕 に等しい。
 この読み下しに出る名前（短い名前 ＝ 完全な名前）： Checkers ＝ Flowtract.Checkers、Request ＝ Flowtract.Request、Digest ＝ Flowtract.Digest、SpecIdentity ＝ Flowtract.SpecIdentity、SpecIdentity.specDigest ＝ Flowtract.SpecIdentity.specDigest、Request.spec ＝ Flowtract.Request.spec、Request.target ＝ Flowtract.Request.target、SpecIdentity.mk ＝ Flowtract.SpecIdentity.mk、SpecIdentity.target ＝ Flowtract.SpecIdentity.target、propositions ＝ Flowtract.SpecIdentity.propositions、commonAssumptions ＝ Flowtract.SpecIdentity.commonAssumptions、Checkers.spec ＝ Flowtract.Checkers.spec、mkReport ＝ Flowtract.mkReport、Checkers.mk ＝ Flowtract.Checkers.mk、kernel ＝ Flowtract.Checkers.kernel、audit ＝ Flowtract.Checkers.audit、counterexample ＝ Flowtract.Checkers.counterexample、satWitness ＝ Flowtract.Checkers.satWitness、satRefutation ＝ Flowtract.Checkers.satRefutation、resolve ＝ Flowtract.Checkers.resolve、lib ＝ Flowtract.Checkers.lib、registry ＝ Flowtract.Checkers.registry、catalog ＝ Flowtract.Checkers.catalog、graph ＝ Flowtract.Checkers.graph、config ＝ Flowtract.Checkers.config、semantics ＝ Flowtract.Checkers.semantics、Request.mk ＝ Flowtract.Request.mk、Request.impl ＝ Flowtract.Request.impl、closureOrder ＝ Flowtract.Request.closureOrder、evidence ＝ Flowtract.Request.evidence、Report.mk ＝ Flowtract.Report.mk、Report.target ＝ Flowtract.Report.target、Report.specDigest ＝ Flowtract.Report.specDigest、Report.impl ＝ Flowtract.Report.impl、conditions ＝ Flowtract.Report.conditions、obligations ＝ Flowtract.Report.obligations、unmatched ＝ Flowtract.Report.unmatched、unused ＝ Flowtract.Report.unused、refutations ＝ Flowtract.Report.refutations、closure ＝ Flowtract.Report.closure、nodes ＝ Flowtract.Report.nodes、functions ＝ Flowtract.Report.functions、signatures ＝ Flowtract.Report.signatures、assumptions ＝ Flowtract.Report.assumptions、assumptionRows ＝ Flowtract.Report.assumptionRows、notGuaranteed ＝ Flowtract.Report.notGuaranteed、expectedTables ＝ Flowtract.Report.expectedTables、outsidePremises ＝ Flowtract.Report.outsidePremises、outsideWriters ＝ Flowtract.Report.outsideWriters、Report ＝ Flowtract.Report
 ```
 
 - 業務・開発とも: 読めない。Lean のソースでは `{ r.spec with unformalized := u }` と短く書かれている所が、Lean の内部では
-  全フィールドを書き出した構造体になっていて、読み下しはそれを忠実に 1 行で出す。最長の行は 1,212 文字になった。
+  全フィールドを書き出した構造体になっていて、読み下しはそれを忠実に 1 行で出す。最長の行は 1,283 文字になった。
 - 「形式命題の無い条件の一覧だけを取り替えても、報告のほかの部分は変わらない」という単純な内容が、文からは読み取れない。
   「s のうち f だけを v に替えたもの」と読む規則（ほかのフィールドがすべて元の値の写しであることを確かめた上で）が
   あれば大きく改善するはずだが、作っていない。
-- `flowtract` コーパスで、200 文字を超える行を持つ命題は 17 ある（最長の行は 1,212 文字）。
+- `flowtract` コーパスで、200 文字を超える行を持つ命題は 19 ある（最長の行は 1,283 文字）。
 
 #### 例 9（展開すると長くなる例）: 正常実行の証明目標 — `Shop.Goals.normalExecution`
 
@@ -1612,15 +1797,15 @@ runGoal(model, []) が成り立つ。
 
 ### 7.1 規模
 
-- 試作: Lean で 3,036 行（モデルと展開 358、句の表 270、文と JSON 907、コーパス・別名・表・検査・統計 898、
-  言わないことの検査と Lean の表記の読み戻し 603）。ほかに、組み立てた命題のモジュールが 5 個で 361 行。
+- 試作: Lean で 3,317 行（モデルと展開 358、句の表 270、文と JSON 975、コーパス・別名・表・検査・統計 980、
+  言わないことの検査と Lean の表記の読み戻し 734）。ほかに、組み立てた命題のモジュールが 7 個で 522 行。
   表示モデルと逆変換、印字は、既存の `Generator.Math` と `Generator.Pretty` をそのまま使った。
 - 句: 149 個（数式の規則表は 58 規則）。表示モデルの規則 1 つに、句が 1 つ対応するのが基本で、数式の規則を増やすときに
   句も 1 つ増やす、という保守になる。型クラスのメソッドに句を付けるときは、インスタンスごとの条件と、どの条件にも合わないときの
   扱いを決める必要があり（3.5 節）、句 1 つあたりの手間は、最初の版で見積もったより大きい。組み立てた命題の組も、句と一緒に増やす。
-- 実行時間: 組み立てた命題を含む 787 + 204 命題と用語集 2,166 項目で約 18 秒（1 台の開発機で 1 回計った値。ビルド済みの状態から。
+- 実行時間: 組み立てた命題を含む 787 + 283 命題と用語集 2,191 項目で約 55 秒（1 台の開発機で 1 回計った値。ビルド済みの状態から。
   入れ替えた変種 6,651 個の読み下しを含む）。
-- 出力: `readings.json` は約 45 MB（数式の表示モデル、3 つの形の文、用語集をすべて含む調査用の形）。製品では、
+- 出力: `readings.json` は約 46 MB（数式の表示モデル、3 つの形の文、用語集をすべて含む調査用の形）。製品では、
   数式と同じ表示モデルから読み下しをブラウザ側で組み立てれば、追加のデータは句の表だけで済む可能性がある。
   ただし、それは「ブラウザに意味の判断を持たせない」という今の方針との関係を整理する必要がある（8 章）。
 
@@ -1653,7 +1838,7 @@ runGoal(model, []) が成り立つ。
 ### 7.4 相互の強調（読み下しと数式の対応する部分を光らせる）
 
 - 読み下しの木の節と、その中の句の穴に入った部分は、すべて部分項のパスを持つ。数式の JSON も同じ木である。
-  今回の出力で、読み下しの節 79,189 個のうち 78,014 個のパスが、数式の木の節に解決できることを、スクリプトで確かめた
+  今回の出力で、読み下しの節 80,000 個のうち 78,687 個のパスが、数式の木の節に解決できることを、スクリプトで確かめた
   （残りは `let`、引数として渡された命題の中、証明に名前の付いた前提の中で、数式の木に対応する節が無い）。
 - したがって、読み下しの 1 句にポインタを置くと数式の対応する部分を強調する、その逆も、データの上では可能である。
   画面での実装と確認は、ビューワーの試作の担当に渡した（`readings.json`）。この調査では画面は作っていない。
@@ -1664,24 +1849,48 @@ runGoal(model, []) が成り立つ。
 
 ### 8.1 実現可能性の評価と、E5-C についての提案（実装者のもの。承認されていない。E5-C は決まっていない）
 
-**はっきり書いておくべきこと**。この調査の間に、実装者から独立したレビューが 3 回行われ、3 回とも、
-**意味の違う命題（偽の命題と真の命題を含む）が、どの形でも同じ文になる例**を新しく見つけた。
+**はっきり書いておくべきこと**。この調査の間に、実装者から独立したレビューが 4 回行われ、4 回とも、
+**意味の違う命題（偽の命題と真の命題を含む）が同じ文になる例**を、わざと組み立てた命題で、新しく見つけた。
+**実物の 2 つのコーパス（787 命題）では、4 回のレビューのどれも、読み下しが命題と違うことを言っている例、
+違う命題が同じ文になる例を、2 回目の 1 組（短い名前だけで出していた 2 つの証明目標。名前の行で解消）のほかには見つけていない。**
 
 | 回 | 見つかった種類 | そのとき試作が持っていた検査 | その検査で見つかっていたか |
 |---|---|---|---|
 | 1 | 句の選び方（対応表のキーでの取り出しを「n 番目」と読む。自然数と整数の引き算が同じ文） | 2 段の逆変換の照合、入れ替えの検査、全命題の文の比較（数えるだけ） | いいえ |
 | 2 | 書かれていない値（`@g 1 5 = @g 2 5`）、短い名前の衝突（実物の 2 つの証明目標が同じ文） | 上に加えて、読み分ける組の検査 | いいえ（実物の同じ文の組は数えていたが、失敗にしていなかった） |
 | 3 | 「言わなくてよい」の判断の穴（型に現れるだけの引数、数のリテラル、束縛変数の関数、Lean の表記の中、private な名前、ほかのモジュールのインスタンス） | 上に加えて、同じ文の組があれば失敗にする検査 | いいえ |
+| 4 | 3.6 節の規則を通らない実装の経路（`x = some v` の句、表の等式の行、範囲つきの量化、`let` の型）、変数と定数の同じ名前、固定の句の語と同じ名前の変数、エスケープの記号そのもの、凡例の無い 1 行の形、ほかのモジュールの記法 | 上に加えて、命題ごとの「言わないことを復元できるか」の検査 | いいえ（4 回目のレビューは、3 回目の例がすべて読み分けられること、実物のレコードに影響が無いことは確認した） |
 
 ここから言えること:
 
-- 試作の検査は、**知っている種類の誤り**が戻ってこないことは見るが、知らない種類の誤りは見つけない。3 回とも、
+- 試作の検査は、**知っている種類の誤り**が戻ってこないことは見るが、知らない種類の誤りは見つけない。4 回とも、
   見つけたのは、わざと反例を組み立てる独立のレビューだった。
-- 誤りの型は 3 回とも同じだった。「これは言わなくても分かるはず」という、見た目による判断である。この版は、その判断を
-  機械的な復元の検査に置き換えたので、同じ型の誤りは、検査が正しく動く限り、言い足す側に倒れる。しかし、
-  別の型の誤り（文から木が決まらない、句の言い回しが意味と合わない）を防ぐ仕組みは、この版にも無い。
-- したがって、**この版の読み下しについて、「違う命題は違う文になる」とは言えない**。言えるのは、「3 回のレビューが
-  見つけた例と、実装者が思い付いた例は、読み分ける」までである。4 回目のレビューが新しい例を見つけない、という根拠は無い。
+- 最初の 3 回の誤りの型は同じだった。「これは言わなくても分かるはず」という、見た目による判断である。3 回目のあと、その判断を
+  機械的な復元の検査に置き換えた。4 回目は、**正しい規則があっても、実装がそれを通らない経路を持てば同じ結果になる**ことを示した。
+  この版は、規則が守られていることを印字された文の上で数え、合わなければ文を出さない作りにしたので、同じ型（決めたことを
+  印字しない経路）は、文が出ない側に倒れるはずである。しかし、これも 1 つの検査であり、その検査自身の穴（印の数は合うが
+  中身が違う、文から木が決まらない、句の言い回しが意味と合わない）を防ぐ仕組みは、この版にも無い。
+- 回を追うごとに、見つかる例は作りにくいものになっている（1 回目は実物の定理の誤読、2 回目は実物の 1 組と簡単な定義、
+  3 回目と 4 回目は、型を見せない定義、変数に `true` と名付ける、名前に見えない文字を入れる、といった、わざと作らなければ
+  現れにくい形）。これは実装者の観察で、測ったものではない。**収束したとは言えない**: 4 回目も重大な指摘が 3 つあった。
+- したがって、**この版の読み下しについて、「違う命題は違う文になる」とは言えない**。言えるのは、「4 回のレビューが
+  見つけた例と、実装者が思い付いた例は、読み分ける」と、「実物の 2 つのコーパスでは、同じ文になる別の命題の組が、今は無い」
+  までである。5 回目のレビューが新しい例を見つけない、という根拠は無い。この版は最後の修正の回で、独立に再確認されていない。
+
+**製品の機能として見たときに、これが何を意味するか**（実装者の整理。判断はオーナーのものである）。
+
+- 起きていること: 4 回の独立レビュー × 毎回新しい反例。ただし反例はすべて、レビュー担当が反例を作る目的で書いた命題である。
+  実物の命題（Flowtract 自身の仕様 763、題材 24）で、読み下しが違う命題と区別できなくなった例は、名前の行を入れて以降、無い。
+- 意味すること (1): 「読み下しが同じなら命題も同じ」という**保証**を前提にする使い方（読み下しだけを根拠に、Lean を読めない人が
+  命題を承認する）は、この試作の水準では支えられない。要件を書くのは外部の AI であり、わざとではなくても、型を見せない定義や
+  紛らわしい名前を書くことはありうる。反例が「わざと作った形」であることは、実務で現れないことの保証ではない。
+- 意味すること (2): 「読み下しは、数式・Lean の表記・著者の説明と並べて読む補助である」という使い方なら、実物での結果
+  （全命題に読み下しが出て、同じ文の別の命題が無い）は、試す価値があることを示している。その場合でも、読み下しが命題の忠実な
+  言い換えであることは保証されていない、と画面に書く必要がある。
+- 意味すること (3): 保証に近づける道は、検査を増やすことではなく、**命題ごとに文字列から元の項へ戻す往復の検査**（下の 1）を
+  生成の条件にすることだと、実装者は考える。4 回の修正は、どれも「規則や検査を足したが、その規則や検査を通らない所が残った」
+  という同じ形をしている。往復の検査は、通らない所があれば文が出ない、という形にこの問題を変える。作れるかどうかは確かめていない。
+- どれを選ぶか（入れない、補助として入れる、往復の検査を条件に入れる）は、オーナーの判断である（8.3 節の RB-12）。
 
 **製品に入れた場合の危険**。読み下しは、Lean を読めない人が形式命題をレビューするためのものである。その人は、読み下しが
 命題と違うことを言っていても、気付く手段を持たない。読み下しの誤りは、検証の結果（終了コード）には影響しないが、
@@ -1723,7 +1932,8 @@ runGoal(model, []) が成り立つ。
 - 定義の名前の意味は伝わらない。読み下しは、論理の骨組みを日本語にするだけである。
 - `match`、再帰を使う定義は読み下せない（今回の範囲では）。SQL の意味そのものは対象の外である。
 - 大きな定理は、正しく読み下しても、単独でレビューできる文にはならない。著者の説明と見比べる使い方になる。
-- 違う命題が違う文になることは、保証していない（8.1 節）。3 回のレビューが 3 回とも反例を見つけた。
+- 違う命題が違う文になることは、保証していない（8.1 節）。4 回のレビューが 4 回とも、組み立てた命題で反例を見つけた。
+- どこでも展開される略記で等しい命題（`0 < x` と `x > 0`）は読み分けない（3.6 節）。
 - 句の言い回しの正しさ、日本語としての読みやすさは、人のレビューによる。機械の保証は構造までである。
   最初の版の句の表には誤りがあった（3.5 節）。この版の表にも、見つかっていない誤りがありうる。
 - 業務要件での有用性は、題材が小さいため、ほとんど評価できていない。
@@ -1742,28 +1952,33 @@ runGoal(model, []) が成り立つ。
 | RB-7 | 句の表の言語（日本語だけか、英語も持つか） | Flowtract 自身の仕様は日本語なので、まず日本語。英語は利用者の要望が出てから |
 | RB-8 | `match` の読み下しと、構造体の更新（`{ s with … }`）の読み下しを E5-C の範囲に入れるか | 構造体の更新は入れる（効果が大きく、照合もできる）。`match` は、定理の文の 9 か所と中心の定理（例 7）に効くので入れたいが、作業の量を見積もってから |
 | RB-10 | 型ごとの注記（自然数の減算など）の文言。この版はカタログの記号の説明から取ったが、その記号の説明の文言自体は承認されていない。整数の除算と余りについて「Lean の整数の定義による」より踏み込んで書くか | 記号の説明と読み下しで同じ文言を使う（出どころを 1 つにする）。整数の除算と余りは、定義を確かめた上で具体的に書く |
-| RB-11 | 何を言わなくてよいかの規則（3.6 節）。「言ったことから機械的に復元できるものだけを言わない」。実物では前の版より短くなったが、多相的な定義や型クラスを多く使う要件体系では、言い足しが増えうる | この規則にする。読みやすさのために規則を緩めない。言い足しが多い命題は、そのまま出す |
-| RB-12 | 読み下しの位置づけと、製品に入れる条件。3 回の独立レビューが 3 回とも、違う命題が同じ文になる例を見つけた（8.1 節）。(a) 入れない、(b) 数式と著者の説明を読むための補助として入れ、単独のレビューの根拠にしないと表示する、(c) 文字列からの往復の検査を作り、それを通った読み下しだけを出す、のどれにするか | (c) を作れるかを E5-C の最初に確かめ、作れるまでは (b) の表示にする。どの場合も、句の表の人によるレビュー（RB-2）と、規則を変えるたびの独立レビューを条件にする |
+| RB-11 | 何を言わなくてよいかの規則（3.6 節）。「言ったことから機械的に復元できるものだけを言わない」。4 回目のあと、同じ名前のフィールドに構造体の名前を付けるようにしたので、Flowtract 自身の仕様では長くなった命題が多い（3.6 節の表）。多相的な定義や型クラスを多く使う要件体系では、言い足しが増えうる | この規則にする。読みやすさのために規則を緩めない。言い足しが多い命題は、そのまま出す |
+| RB-12 | 読み下しの位置づけと、製品に入れる条件。4 回の独立レビューが 4 回とも、組み立てた命題で、違う命題が同じ文になる例を見つけた。実物のコーパスでは見つかっていない（8.1 節）。(a) 入れない、(b) 数式と著者の説明を読むための補助として入れ、単独のレビューの根拠にしないと表示する、(c) 文字列からの往復の検査を作り、それを通った読み下しだけを出す、のどれにするか | (c) を作れるかを E5-C の最初に確かめ、作れるまでは (b) の表示にする。どの場合も、句の表の人によるレビュー（RB-2）と、規則を変えるたびの独立レビューを条件にする |
 | RB-9 | 読み下しの生成を、製品の信頼境界と義務（Obligations.lean）にどう載せるか | 読み下しは検証の判定に関わらないレビューの補助なので、数式と同じく、照合とその限界を書く。新しい義務は、読みのモデルの逆変換を Lean の定義にした時点で検討する |
 
 ## 9. 実行したこと、していないこと
 
-- 実行した（この版。main を取り込んだあとの状態で、`formal/` と題材プロジェクトをビルドし直してから。1 台の Windows 開発機）:
+- 実行した（この版。main を取り込んだあとの状態で。取り込みで `formal/` と題材プロジェクトは変わっていないので、それらは
+  ビルドし直していない。1 台の Windows 開発機）:
   `research/readback/` での `lake build`（成功）、`bash research/readback/run.sh`（終了コード 0。3 回実行し、
-  `readings.json` がバイト単位で一致。読み分けるべき 102 組の検査を含み、同じ文の組は 0、
-  違う命題が同じ文の組は 0）、出力の JSON のパスの解決の検査と、前の版の出力との比較（この文書を生成する
-  スクリプトの中で）、`ReadbackCases.Inst` を読み込まない実行との比較（1 回。ほかのレコード 989 個のうち違ったもの
-  0、用語集で違った項目 0）。
+  `readings.json` がバイト単位で一致。読み分けるべき 136 組の検査を含み、同じ文の組は 0、
+  違う命題が同じ文の組は 0）、出力の JSON のパスの解決の検査と、前の 2 つの版の出力との比較（この文書を生成する
+  スクリプトの中で）、`ReadbackCases.Inst` を読み込まない実行との比較（1 回。ほかのレコード 1,068 個のうち違ったもの
+  0、用語集で違った項目 0）、`ReadbackCases.Notation` を読み込まない実行との比較
+  （1 回。同じく 1,068 個のうち 0、用語集 0）。
+- 実行時間: `run.sh` の 1 回は約 55 秒だった（前の版は 20 秒弱）。増えたのは、命題ごとに、記法の表を、配布物と
+  読み下しに出ている定数のモジュールのものに作り直すためである。速くする工夫はしていない。
 - 変更していない: `formal/` 以下、製品のコード、カタログの出力。したがって `formal/scripts/verify.sh` は実行していない
   （対象に変更が無い）。
-- していない: この版（3 回目のレビューへの対応）の独立した再レビュー、文字列から木に戻す往復の検査、利用者テスト、ブラウザでの表示、dbt 側の題材と
+- していない: この版（4 回目のレビューへの対応）の独立した再レビュー、文字列から木に戻す往復の検査、利用者テスト、ブラウザでの表示、dbt 側の題材と
   testdata/shop/mathlib-example の読み下し、macOS と Linux での実行、読みのモデルの性質の証明。
 
 ## 10. 独立レビューの指摘と対応
 
-実装者から独立した AI のレビューが 3 回行われた。レビュー担当は、試作を自分の作業場所で動かし、わざと組み立てた命題を
+実装者から独立した AI のレビューが 4 回行われた。レビュー担当は、試作を自分の作業場所で動かし、わざと組み立てた命題を
 読ませて、指摘をした。ここには、回ごとに、指摘と、そのあとの版でしたことを書く。10.1 節と 10.2 節は最初の版への指摘である。
-**この版（3 回目への対応）が十分かどうかは、まだ独立に確認されていない**（重大な指摘は、対応のあとに再確認を受ける決まりである）。
+3 回目までの対応は、次の回のレビューが確認した（そのたびに新しい指摘が出た）。**この版（4 回目への対応）が十分かどうかは、独立に確認されていない**
+（重大な指摘は、対応のあとに再確認を受ける決まりである。この回は最後の修正の回とされ、次のレビューの結果は、直さずに調査の結果として報告する）。
 レビューは数学的な保証でもオーナーの承認でもなく、この文書はレビューが通ったとは言わない。
 
 ### 10.1 重大な指摘
@@ -1814,7 +2029,7 @@ m5 の各項目:
 | 注記 | — | 文字のリテラルが `ofNat(97)`、負のリテラルが `neg(7)` と出る | `'a'`、「−7」と出す | 整数以外の型の符号の反転は、句が無く、Lean の表記のまま出る |
 | 注記 | — | `getElem!`、`getElem` が位置かキーかを言わない | 変えていない。3.6 節の限界に書いた | 残る |
 
-レビュー担当の命題にならって、`ReadbackCases.lean` に命題を足し、`cases/must-differ.txt` の組を 102 組にした。
+レビュー担当の命題にならって、`ReadbackCases.lean` に命題を足し、`cases/must-differ.txt` の組を 136 組にした。
 
 読み下しの出力の形で変わったこと（画面の試作が追うべきこと）は、`research/readback/README.md` に書いた:
 レコードの `names`、どの文の形にも付く最後の名前の行、理由 `hidden-instance` と `hidden-argument`、
@@ -1829,7 +2044,8 @@ m5 の各項目:
 
 2 回目の対応を確かめる独立のレビューは、R-F1 と R-F3 を**一部だけ解消された**と判断し、偽の命題と真の命題が同じ文になる例を、
 また新しく再現した。指摘の共通の原因は、「何を言わなくてよいか」を見た目で判断する規則だった。この版は、その規則を
-3.6 節の 1 つの規則に置き換えた。**この対応は、まだ独立に確認されていない**。レビューが通ったとは言わない。
+3.6 節の 1 つの規則に置き換えた。4 回目のレビューは、この回の例がどれも読み分けられることを確認し、そのうえで 10.6 節の指摘を出した。
+下の表の「この版でしたこと」は、3 回目のあとの版のことである。
 
 | 番号 | 重さ | 指摘 | この版でしたこと | 残ること |
 |---|---|---|---|---|
@@ -1844,15 +2060,43 @@ m5 の各項目:
 | 注記 | — | 文字列の中の U+2028。`==` の辺に括弧が無い。自分で定義した `Add Nat` が「自然数でも整数でもない型の加算」と読まれる。「［型引数 T］」が引数の名前を言わない | U+2028 と U+2029 をエスケープする。`==` と同値の辺が関係のとき括弧で囲む。注記の文言を「（自然数・整数の標準の加算ではない。意味はその型に与えられた定義で決まる）」に直し、インスタンスを言う。言い足すときは引数の名前を付ける | — |
 
 レビュー担当の命題にならって、`ReadbackCases/Third.lean`、`PrivA.lean`、`PrivB.lean`、`Inst.lean` を足し、
-`cases/must-differ.txt` の組を 102 組にした（この版で足した組み立てた命題は 86 個）。
+`cases/must-differ.txt` に組を足した。
 
 読み下しの出力の形で変わったこと（画面の試作が追うべきこと）は、`research/readback/README.md` に書いた:
 言い足しの句に引数の名前が入ったこと、数の型の句、宇宙レベルの句、2 つ目の名前の行とレコードの `leanNames`、
 レコードの `said` と `notationSteps`、読み下しの無いレコードの理由 `notation-does-not-read-back`・`reading-not-checked` と `part`、
 名前と Lean の表記の中の `\u{…}` のエスケープ、「（自然数として）」「（整数として）」の句が無くなったこと。
 
-### 10.6 3 回のレビューから言えること
+### 10.6 4 回目のレビュー（3 回目の対応の確認）の指摘と対応
 
-8.1 節に書いた。要点だけ繰り返す: 3 回とも、新しい種類の「違う命題が同じ文になる」例が見つかり、3 回とも、試作の検査は
-それを見つけていなかった。この版の規則は、その 3 回に共通する型の誤りを塞ぐように作ったが、ほかの型の誤りが無いことは
+3 回目の対応を確かめる独立のレビューは、3 回目の例がすべて読み分けられること、実物のコーパスのレコードに影響する指摘が無いことを
+確認し、そのうえで、組み立てた命題で、真の命題と偽の命題が同じ文になる新しい種類を 5 つ示した。そのうち 3 つは、実装が 3.6 節の規則を
+通らない経路を持っていたことによる。**下の対応は、独立に確認されていない**。レビューが通ったとは言わない。
+
+| 番号 | 重さ | 指摘 | この版でしたこと | 残ること |
+|---|---|---|---|---|
+| C-1 | 重大（critical） | `x = some v` の句の経路が、穴の検査が「言う」と決めたことを落とす（レコードには「言う場所 1」とあるのに、文には何も出ない）。空のリストに掛けた関数が `some default` に等しい、という自然数の命題と Bool の命題が同じ文。表の形の等式の行は、左右を入れ替えた形で同じことを落とす。範囲つきの量化の「現れる」の節には、言い足しが付かない | 句が項として見せない節に言うことがあるときは、その句を使わない。範囲つきの量化の節に言い足しを付ける。右辺を見せない関係の句も同じ扱いにした。そのうえで、決めた場所が、どの形の文にも決めた回数だけ載っていることを数える検査を入れ、合わなければ読み下しを出さない（3.6 節） | 検査は数と場所の一致を見る。言い足しの句の中身は見ない |
+| C-2 | 重大（critical） | `let` の型が、印字もされず、穴でもない。`let x : Nat := 2; …` と `let x : Int := 2; …` が同じ文で、言う場所は 0 | `let` の型を穴にした。値から復元できなければ、変数のあとに型を出す。数の型は、ほかの数と同じく値の側で言う | — |
+| C-3 | 重大（critical） | 束縛変数と定数が同じ名前で出る。短い名前が避けていたのは先頭の束縛変数の名前だけで、引数として渡された命題、`let`、展開した定義の中の変数を見ていなかった。`∃ f, f 1 = X.f 2 ∧ …` と `∃ f, X.f 1 = f 2 ∧ …` が同じ文 | 定数の短い名前は、読み下しのどこかで変数に付いた名前をすべて避ける。フィールドも同じ扱いにした。文を作ったあとで、同じ名前が 2 つのものに使われていないことを確かめ、使われていれば読み下しを出さない | 実物で、フィールドに構造体の名前が付いて長くなった命題が多い（3.6 節の表） |
+| M-1 | 大（major） | 固定の句の語と同じ名前の変数。`∀ (true : Bool), true = Bool.true` と `Bool.true = Bool.true`。`false`、`NULL` も同じ | そういう変数は「true#変数」と印を付けて出す。定数の短い名前も、固定の句の語を避ける | 対象は、穴の無い項の句の語（`true`、`false`、`NULL` など）である。文の骨組みの句（「かつ」など）と同じ名前の変数は、括弧と位置で区別されるとして、印を付けていない |
+| M-2 | 大（major） | エスケープの記号 `\` そのものがエスケープされない。名前に `。` を含む定数と、名前に `\u{3002}` と書いた定数が同じ文字列 | 名前の中の `\` を `\u{5c}` と書く | — |
+| M-3 | 大（major） | 1 行の形が、別名（【式1】）を凡例なしで使う | 1 行の形にも、引数の行と凡例を付けた。どの形でも、使っている別名に凡例があること、凡例が同じ印を載せていることを確かめる | — |
+| m-1 | 軽微 | `0 < x` と `x > 0` が同じ文（項は違うが意味は同じ。同じ文の検査は、この組で終了コード 1 になる） | 読み分けない。3.6 節の規則の「同じ項」が、どこでも展開される略記を除いた等しさなので、それに合わせて、同じ文の検査から、この等しさで同じ命題の組を除き、別の一覧に出す。文書に書いた（3.6 節、8.2 節） | 書かれた向きは文に出ない |
+| m-2 | 軽微 | Lean の表記の部分が、関係の無いモジュールの記法に依存する（N-7 の残り）。`notation` を 1 つ宣言するモジュールが 11 個のレコードを変えた | 印字と読み戻しに使う記法の表を、配布物と、読み下しに出ている定数のモジュールのものに限った。読み込む・読み込まないの比較で、ほかのレコードは変わらなかった（3.6 節） | ほかのモジュールが定数に付ける属性（`@[coe]` など）は限っていない。実行時間が約 3 倍になった |
+| m-3 | 軽微 | 幅の無い空白、U+202E、改行しない空白が、そのまま出る | 見えない文字、向きを変える文字、普通の空白でない空白を `\u{…}` と書く | 見た目が似ているだけの文字（別の文字体系の似た字）は、そのまま出る |
+| 注記 | — | どこでも展開される略記で等しい項（略記の名前、その中身、別の略記）が同じ文になり、名前の行には 1 つしか出ない | m-1 と同じ扱い（読み分けない、と明記） | 残る |
+| 注記 | — | 穴の検査が、最後の型検査の失敗を黙って通していた | 言い足すものが無くなったあとの型検査が失敗したら、読み下しを出さない | — |
+
+レビュー担当の命題にならって、`ReadbackCases/Fourth.lean` と `ReadbackCases/Notation.lean` を足し、`cases/must-differ.txt` の組を
+136 組にした（この版で足した組み立てた命題は 79 個）。
+
+読み下しの出力の形で変わったこと（画面の試作が追うべきこと）は、`research/readback/README.md` に書いた:
+1 行の形（`linearText`）に引数の行と凡例が付いたこと、同じ名前のフィールドに構造体の名前が付くこと、「名前#変数」という変数の名前、
+名前の中の `\u{5c}` と見えない文字のエスケープ、読み下しの無いレコードの理由 `names-not-unique` と、`reading-not-checked` に付く `part`、
+`notationSteps` の 1 つ目の数の意味（途中の段階の印字）、`summary.txt` の新しい一覧。JSON の節と行の部品の種類は変わっていない。
+
+### 10.7 4 回のレビューから言えること
+
+8.1 節に書いた。要点だけ繰り返す: 4 回とも、組み立てた命題で、新しい種類の「違う命題が同じ文になる」例が見つかり、4 回とも、試作の検査は
+それを見つけていなかった。実物のコーパスでは、名前の行を入れて以降、そういう組は見つかっていない。この版の規則と構造の検査は、その 4 回に見つかった型の誤りを塞ぐように作ったが、ほかの型の誤りが無いことは
 示していない。
