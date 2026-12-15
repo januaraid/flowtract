@@ -30,7 +30,10 @@
 #                                            .sha256 file (layout: distribution/README.txt);
 #               scripts/release_check.py     the checks before a publication, on the archive itself: required
 #                                            content and nothing else, licence files, VERSION, no path of the
-#                                            build machine, nothing that looks like a credential;
+#                                            build machine (the Lean programs carry source paths of the
+#                                            machines the Lean project built its distribution on; those are
+#                                            counted and printed, and nothing else is let through), no
+#                                            compiler in an executable, nothing that looks like a credential;
 #               scripts/release_smoke.py     the first run of a user from the PACKAGED archive, unpacked in a
 #                                            clean directory outside the checkout: `flowtract --version`, the
 #                                            sample of the archive with `lake update` and `lake build`, `read`,
@@ -72,8 +75,10 @@
 #     fetches packages that project requires and are not there, and elan fetches a toolchain a project
 #     names: that is the stated behaviour of those tools, and README.txt of the archive says it.
 #
-# Not exercised when this file was written: the workflow itself (it had not run on GitHub); the packaging,
-# the check and the smoke test had been run on one Windows machine only.
+# State when this file was last changed: one trial run had failed on all three systems before packaging
+# was finished (the path check on the Lean programs on Linux and macOS, cargo metadata on Windows); both
+# were changed since, and the changed workflow had not run. The packaging, the check and the smoke test
+# had been run on one Windows machine only.
 name: Release (development build)
 
 on:
@@ -253,18 +258,35 @@ jobs:
             flags="$flags$(printf '\037')-Ctarget-feature=+crt-static"
           fi
           export CARGO_ENCODED_RUSTFLAGS="$flags"
-          # The tests are built in a target directory of their own, and FIRST. In one target directory
-          # `cargo test` rebuilds target/release/flowtract with the compiler of the WebAssembly runtime in it
-          # (the analyzer package depends on itself with the feature `compile` for its tests, and Cargo
-          # unifies features); what is packaged comes from the plain build below, and scripts/release_package.py
-          # and scripts/release_check.py both fail on an executable that contains the compiler.
-          CARGO_TARGET_DIR=target-tests cargo test --release --locked
-          rm -rf target-tests
           cargo build --release --locked
-          $PY scripts/check_no_local_paths.py "target/release/flowtract$EXE" \
+          before="$($PY -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "target/release/flowtract$EXE")"
+          # The tests of the workspace no longer switch the compiler of the WebAssembly runtime on (the tests
+          # that need it are a package of their own, outside the workspace), so `cargo test` leaves the
+          # executable as the build made it. That is checked, not assumed: the same bytes after the tests,
+          # and no name of the compiler in the executable (scripts/check_no_compiler.py; the packaging
+          # script and scripts/release_check.py look for the same names again in what is packaged).
+          # The requests of the analyzer self-test: with CI set, the test of the embedded machine code fails
+          # if they are absent (as in product.yml), so a release is tested with the self-test, not without it.
+          $PY analyzer/selftest/make_requests.py analyzer/selftest/selftest.json selftest-requests/analyze selftest-requests/table-names
+          export FLOWTRACT_SELFTEST_REQUESTS="$GITHUB_WORKSPACE/selftest-requests"
+          cargo test --release --locked
+          after="$($PY -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "target/release/flowtract$EXE")"
+          echo "flowtract before the tests: $before"; echo "flowtract after the tests:  $after"
+          if [ "$before" != "$after" ]; then
+            echo "::error::cargo test rebuilt target/release/flowtract: what would be packaged is not the plain release build."
+            exit 1
+          fi
+          $PY scripts/check_no_compiler.py "target/release/flowtract$EXE"
+          # No path of this build in the executables. The four programs Lean links contain source paths of
+          # the machines the Lean project built its distribution on (hosted runners with the same home
+          # directory as this one): those two continuations are counted and printed, everything else under
+          # the home directory, and the workspace, the Cargo home and the rustup home, stay failures.
+          $PY scripts/check_no_local_paths.py "target/release/flowtract$EXE"
+          $PY scripts/check_no_local_paths.py --allow-after-home work/lean4/ --allow-after-home work/lean-llvm/ \
             "formal/.lake/build/bin/flowtract-model$EXE" "formal/.lake/build/bin/flowtract-read$EXE" \
             "formal/.lake/build/bin/flowtract-translate$EXE" "formal/.lake/build/bin/flowtract-verify$EXE"
           "target/release/flowtract$EXE" --version
+          "target/release/flowtract$EXE" build-record
 
       - name: The newest version of the GNU C Library the executables ask for (Linux)
         if: runner.os == 'Linux'

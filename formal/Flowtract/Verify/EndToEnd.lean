@@ -411,6 +411,46 @@ theorem eraseRows_fillRow (u : U) (t : Schema.Table) : ∀ (rows : Table),
     simp only [List.map_cons, eraseRows, (fillRow_spec u t r hr.1 hr.2).2,
       eraseRows_fillRow u t rows fun x hx => h x (List.mem_cons_of_mem _ hx)]
 
+theorem eraseRow_get : ∀ {is : List Nat} {full : FullRow U} {r : Row}, eraseRow is full = some r →
+    ∀ {p i : Nat}, is[p]? = some i → ∃ x : Value, full[i]? = some (Cell.v x) ∧ r[p]? = some x
+  | [], _, _, _, p, i, hp => by simp at hp
+  | j :: is, full, r, h, p, i, hp => by
+    simp only [eraseRow] at h
+    split at h
+    · rename_i x rest hx hrest
+      cases h
+      cases p with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hp
+        subst hp
+        exact ⟨x, hx, rfl⟩
+      | succ q =>
+        simp only [List.getElem?_cons_succ] at hp ⊢
+        exact eraseRow_get hrest hp
+    · cases h
+
+/-- **The cells of the columns declared REQUIRED that the value model keeps hold a value
+that is not NULL.** For every declared table of the list that the database has, every row
+and every declared column with the mode REQUIRED whose position is one the value model keeps
+(`Schema.Table.kept`): the cell of the row at that position holds a value of the value model
+that is not NULL.
+
+Nothing is said about a REQUIRED column outside the value model: its cell holds a content of
+the abstract type `U`, and the model has no notion of NULL for such a content.
+
+意味: 宣言のモードが REQUIRED で、値のモデルに残る列のマスに、NULL でない値が入っていること。一覧の、
+データベースが持つどのテーブルのどの行についても、モードが REQUIRED で、位置が値のモデルに残る位置
+（`Schema.Table.kept`）である宣言の列のマスは、NULL でない値を持つ。値のモデルに残らない REQUIRED の列に
+ついては何も述べない: そのマスの中身は抽象的な型 `U` の値で、モデルは、その中身について NULL という概念を
+持たない。
+
+例: `amount_cents` が INT64 REQUIRED なら、どの行もそのマスに NULL でない整数を持つ。TIMESTAMP REQUIRED の
+列のマスの中身については、何も述べない。 -/
+def FullRequired (schemas : List Schema.Table) (db : FullDb U) : Prop :=
+  ∀ t ∈ schemas, ∀ rows, db t.table = some rows → ∀ r ∈ rows,
+    ∀ (i : Nat) (c : Schema.Column), i ∈ t.kept → t.columns[i]? = some c → c.mode = .required →
+      ∃ d, r[i]? = some (Cell.v (some d))
+
 /-- 意味: 反例のデータの入力から作る、宣言されたすべての列を持つデータベース。宣言された入力テーブルで、
 データが内容を挙げているものは、その各行を `fillRow` で埋めた行を持つ。ほかのテーブルは存在しない。 -/
 def fullDbOf (u : U) (sources : List Schema.Table) (cx : Counterexample) : FullDb U := fun n =>
@@ -425,6 +465,8 @@ the columns outside the value model have an element `u`. Then there are an execu
 and a database `db` with **all declared columns** of every declared input table such that
 
 * `db` conforms to the declared schemas (`FullConforms`) and has every declared input table;
+* every cell of a column declared REQUIRED that the value model keeps holds a value that is
+  not NULL (`FullRequired`);
 * its view through the value model is exactly the input of `cx`;
 * that view satisfies every assumption of `as`;
 * running the resolved statements of this run for the target on `db` permits the presented
@@ -433,23 +475,30 @@ and a database `db` with **all declared columns** of every declared input table 
 So the input of a counterexample is not an artefact of leaving columns out: a complete input
 database of the model exists for it. The cells of the columns outside the value model all
 hold `u`: the model says nothing about the values of those types, so that such a value
-exists in BigQuery for every declared type and mode is not expressed here. The declared
-mode REQUIRED is not a premise of the model either (`FullConforms` permits NULL in a
-REQUIRED column of the value model), so a counterexample may hold NULL in a REQUIRED column;
-the report names such columns. Nothing is said about a real environment.
+exists in BigQuery for every declared type and mode is not expressed here. In particular,
+for a column declared REQUIRED that is outside the value model the theorem says only that
+its cells hold `u`, a content of the abstract type that is not the NULL of the value model;
+the model has no notion of NULL for such a content, so that the content stands for a
+non-NULL value of the declared type is not expressed. For the REQUIRED columns of the value
+model the completed database has no NULL, because the data of a confirmed candidate have
+none (`Counterexample.Required`). Nothing is said about a real environment.
 
 **確認された反例の入力は、宣言されたすべての列を持つテーブルのモデルの上で実現できる。** `step` が `T` を
 渡し、`cx` が `T` のモデルについて前提 `as` のもとで確かめられた候補（`Counterexample.Presents`）で、値の
 モデルに残らない列の中身の型 `U` に要素 `u` があるとする。このとき、ある実行時の文脈と、宣言されたどの入力
 テーブルについても**宣言されたすべての列**を持つデータベース `db` があって、(1) `db` は宣言されたスキーマに
-合い、宣言された入力テーブルをすべて持つ。(2) 値のモデルを通した `db` の見え方は、`cx` の入力そのもので
-ある。(3) その見え方は、`as` のどの前提も満たす。(4) 今回の実行の解決済みの文を、対象について `db` の上で
-実行すると、`cx` の提示した結果が許される。
+合い、宣言された入力テーブルをすべて持つ。(2) 宣言のモードが REQUIRED で値のモデルに残る列のマスは、どれも
+NULL でない値を持つ（`FullRequired`）。(3) 値のモデルを通した `db` の見え方は、`cx` の入力そのものである。
+(4) その見え方は、`as` のどの前提も満たす。(5) 今回の実行の解決済みの文を、対象について `db` の上で実行
+すると、`cx` の提示した結果が許される。
 
 述べていないこと: 値のモデルに残らない列のマスの中身は、すべて `u` である。モデルはそれらの型の値に
-ついて何も述べないので、宣言されたどの型・モードにも BigQuery の値が在ることは、ここには現れない。宣言の
-モード REQUIRED は、モデルの前提ではない（値のモデルの REQUIRED の列に NULL があってもよい）。実際の環境に
-そのようなデータが在ること、在りうることは述べない。
+ついて何も述べないので、宣言されたどの型・モードにも BigQuery の値が在ることは、ここには現れない。とくに、
+値のモデルに残らない REQUIRED の列については、そのマスの中身が `u`（抽象的な型の値であり、値のモデルの
+NULL ではない）であることしか述べない: モデルはその中身について NULL という概念を持たないので、その中身が
+宣言された型の NULL でない値を表すことは、ここには現れない。値のモデルに残る REQUIRED の列については、
+確かめられた候補のデータが NULL を持たないので（`Counterexample.Required`）、できあがるデータベースにも
+NULL は無い。実際の環境にそのようなデータが在ること、在りうることは述べない。
 
 変数:
 * `sha`、`si`、`format`、`toFile`、`T`、`as`、`cx` — `counterexample_run` と同じ
@@ -459,10 +508,11 @@ theorem counterexample_realizable (sha : ByteArray → String) (si : StepInput) 
     (as : List AssumptionDef) (cx : Counterexample) (hp : cx.Presents (modelOf T) as) (u : U) :
     ∃ (ctx : Ctx) (db : FullDb U),
       FullConforms T.sources db ∧ (∀ t ∈ T.sources, (db t.table).isSome = true) ∧
+      FullRequired T.sources db ∧
       erase (layout T) db = cx.db ∧ (∀ a ∈ as, a.holds (erase (layout T) db)) ∧
       closureStmtsSem (coreEnv ctx) (layout T) T.stmts T.target db cx.outcome := by
   obtain ⟨ctx, hrun⟩ := counterexample_run (U := U) sha si format toFile T h as cx hp
-  obtain ⟨⟨-, hdecl, hexact⟩, ⟨hconf, has⟩, -, -⟩ := hp
+  obtain ⟨⟨-, hdecl, hexact, hreq⟩, ⟨hconf, has⟩, -, -⟩ := hp
   have e := step_translated sha si format toFile T h
   have hG : ((schemasAfter T.sources T.items).map (·.table)).Nodup := by
     have : (T.items.map Item.table).map (·.table) = T.items.map (·.name) := by
@@ -516,7 +566,7 @@ theorem counterexample_realizable (sha : ByteArray → String) (si : StepInput) 
         cases hrows'
         simp only [Option.map_some, Option.bind_some]
         exact eraseRows_fillRow u t rows fun r hr => ⟨hty r hr, hexact t ht rows hc r hr⟩
-  refine ⟨ctx, db, ?_, ?_, hview, by rw [hview]; exact has, hrun db ?_ hview⟩
+  refine ⟨ctx, db, ?_, ?_, ?_, hview, by rw [hview]; exact has, hrun db ?_ hview⟩
   · intro t ht rowsF hdb rF hrF
     rw [hsrc t ht] at hdb
     obtain ⟨rows, hc, rfl⟩ := Option.map_eq_some_iff.1 hdb
@@ -529,6 +579,19 @@ theorem counterexample_realizable (sha : ByteArray → String) (si : StepInput) 
     obtain ⟨rows, hc, -⟩ := hrows t ht
     rw [hsrc t ht, hc]
     rfl
+  · intro t ht rowsF hdb rF hrF i c hi hcol hmode
+    rw [hsrc t ht] at hdb
+    obtain ⟨rows, hc, rfl⟩ := Option.map_eq_some_iff.1 hdb
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hrF
+    obtain ⟨rows', hrows', hty⟩ := hrows t ht
+    rw [hc] at hrows'
+    cases hrows'
+    obtain ⟨p, hp⟩ := List.getElem?_of_mem hi
+    obtain ⟨x, hx, hrp⟩ :=
+      eraseRow_get (fillRow_spec u t r (hty r hr) (hexact t ht rows hc r hr)).2 hp
+    cases x with
+    | none => exact absurd hrp (hreq t ht rows hc r hr p i c hp hcol hmode)
+    | some d => exact ⟨d, hx⟩
   · intro t ht rowsF hdb rF hrF
     rw [hsrc t ht] at hdb
     obtain ⟨rows, hc, rfl⟩ := Option.map_eq_some_iff.1 hdb
@@ -537,6 +600,84 @@ theorem counterexample_realizable (sha : ByteArray → String) (si : StepInput) 
     rw [hc] at hrows'
     cases hrows'
     exact (fillRow_spec u t r (hty r hr) (hexact t ht rows hc r hr)).1
+
+/-- **A confirmed counterexample, as one statement about the run.** Let the translation of
+the input be the one `Translate.step` delivered for the hand-over of this run, let an evidence
+item be a confirmed counterexample (`Entry.refutes`), let the kernel's answer about it be
+true (`Entry.RefutationHolds`), and let the type `U` have an element `u`. Then the item
+points to a proposition `sp` of the requirement system, the program read the data `cx`, the
+assumptions stated for `sp` (the common ones and its own) are defined by `L` as `ds`, and
+there are an execution context and a database `db` with all declared columns of every
+declared input table such that
+
+* `db` conforms to the declared schemas, has every declared input table, and holds no NULL
+  in a column declared REQUIRED that the value model keeps;
+* the view of `db` through the value model is the input of `cx`, and it satisfies every
+  assumption of `ds`;
+* running the resolved statements of this run for the target on `db` permits the presented
+  outcome of `cx`;
+* for a postcondition proposition that outcome is a success with a table that does not
+  satisfy the statement of `sp` on that view; for a success proposition (normal execution
+  among them) that outcome is not a success.
+
+This is the composition of `confirmed_counterexample` and `counterexample_realizable`; it
+adds no content to them. The hypothesis `hh` — the truth of the kernel's answer — and what
+`counterexample_realizable` does not say (the contents of the columns outside the value
+model, a real environment, BigQuery) are unchanged.
+
+**確認された反例について、実行の全体を 1 つの文で述べたもの。** 入力の変換が、今回の実行の引き渡しに対して
+`Translate.step` が渡したもので、ある証拠が確認された反例であり、カーネルの答えが正しく、型 `U` に要素 `u` が
+あるとする。このとき、その証拠は要件体系の命題 `sp` を指し、プログラムはデータ `cx` を読み取っており、`sp` に
+明示された前提（共通の前提と個別の前提）の `L` での定義を `ds` として、ある実行時の文脈と、宣言されたどの
+入力テーブルについても宣言されたすべての列を持つデータベース `db` があって、(1) `db` は宣言されたスキーマに
+合い、宣言された入力テーブルをすべて持ち、宣言のモードが REQUIRED で値のモデルに残る列に NULL を持たない。
+(2) 値のモデルを通した `db` の見え方は `cx` の入力で、`ds` のどの前提も満たす。(3) 今回の実行の解決済みの
+文を、対象について `db` の上で実行すると、`cx` の提示した結果が許される。(4) 事後条件の命題なら、その結果は
+成功で、そのテーブルは、その見え方の上で `sp` の文の条件を満たさない。成功の保証の命題（正常実行を含む）
+なら、その結果は成功でない。
+
+これは `confirmed_counterexample` と `counterexample_realizable` の合成であり、新しい内容は加えない。
+カーネルの答えが正しいという仮定と、`counterexample_realizable` が述べないこと（値のモデルに残らない列の
+中身、実際の環境、BigQuery）は、そのままである。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — `counterexample_run` と同じ
+* `i`、`L`、`en` — `confirmed_counterexample` と同じ
+* `u` — 値のモデルに残らない列のマスに入れる中身 -/
+theorem confirmed_counterexample_realizable (sha : ByteArray → String) (si : StepInput)
+    (format : Cli.Format) (toFile : Bool) (i : Input) (L : ReqLib)
+    (hstep : step sha si = .done format toFile i.translation)
+    (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true) (hh : en.RefutationHolds i L)
+    (u : U) :
+    ∃ (sp : Spec.Proposition) (cx : Counterexample) (ds : List AssumptionDef),
+      propositionOf i.system en.evidence = some sp ∧
+      en.fact.bind (·.counterexample) = some cx ∧
+      ((i.system.commonAssumptions ++ sp.assumptions).map (Spec.refOf i.consts)).map L.assume =
+        ds.map some ∧
+      ∃ (ctx : Ctx) (db : FullDb U),
+        FullConforms i.translation.sources db ∧
+        (∀ t ∈ i.translation.sources, (db t.table).isSome = true) ∧
+        FullRequired i.translation.sources db ∧
+        erase (layout i.translation) db = cx.db ∧
+        (∀ a ∈ ds, a.holds (erase (layout i.translation) db)) ∧
+        closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts
+          i.translation.target db cx.outcome ∧
+        match sp.kind with
+        | .post => ∃ rd, L.req (Spec.refOf i.consts sp.statement).2 = some rd ∧
+            ∃ t, cx.outcome = .success t ∧ ¬ rd.post (erase (layout i.translation) db) t
+        | .success => ∀ t, cx.outcome ≠ .success t := by
+  obtain ⟨sp, cx, ds, hsp, hfact, hds, hp, hk⟩ := confirmed_counterexample i L en hen hr hh
+  obtain ⟨ctx, db, h1, h2, h3, h4, h5, h6⟩ :=
+    counterexample_realizable (U := U) sha si format toFile i.translation hstep ds cx hp u
+  refine ⟨sp, cx, ds, hsp, hfact, hds, ctx, db, h1, h2, h3, h4, h5, h6, ?_⟩
+  cases hkind : sp.kind with
+  | post =>
+    rw [hkind] at hk
+    obtain ⟨rd, hrd, ⟨t, ht, hnp⟩, -⟩ := hk
+    exact ⟨rd, hrd, t, ht, by rw [h4]; exact hnp⟩
+  | success =>
+    rw [hkind] at hk
+    exact hk.1
 
 /-! ## One verification, end to end -/
 

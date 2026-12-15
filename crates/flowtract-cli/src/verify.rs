@@ -243,7 +243,7 @@ fn ask(tools: &VerifyTools, args: &[&str], environment: &[(String, String)], doc
 fn schema_of(operation: &str) -> &'static str {
     match operation {
         "verify" => "flowtract-verify-output/2",
-        "check" => "flowtract-check-output/1",
+        "check" => "flowtract-check-output/2",
         _ => "flowtract-instruct-output/1",
     }
 }

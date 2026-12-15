@@ -14,7 +14,9 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > project (`mart.valid_orders`) was verified end to end from real Dataform and dbt
 > artifacts, including the proof that no run of its formal model fails. The supported SQL is very
 > small (one table, a filter, two value types), incremental tables are refused, and
-> there is no distribution: Flowtract is built from source (see
+> the distribution is being prepared: development builds (pre-releases, not stable
+> versions) are to be published on GitHub Releases, and until the first one is on the
+> release page Flowtract is built from source (see
 > [Installation and a first run](#installation-and-a-first-run)). On 2026-12-15 the
 > owner approved the basic design and the direction of the implementation of phase E3 —
 > not the validity of the individual propositions, of the formalization or of the
@@ -63,7 +65,9 @@ x86_64, Linux x86_64 and macOS arm64.
 State of this procedure, exactly: the archives are built, checked and tried by the
 workflow `.github/workflows/release.yml` (it unpacks each archive in a clean directory
 and runs the steps below up to the established verification of the sample, on the three
-systems). When this section was written that workflow had not yet run on GitHub; the
+systems). When this section was last changed that workflow had not yet completed on
+GitHub (one trial run failed in the release tooling before any archive was finished,
+and the tooling was changed since), and **no release had been published**; the
 packaging and the steps below had been run on one Windows machine, from a locally built
 archive. What a release was actually tried on is on its release page.
 
