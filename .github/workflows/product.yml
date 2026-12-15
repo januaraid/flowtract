@@ -380,6 +380,11 @@ jobs:
             target
             ~/.cargo/registry
           key: product-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # A part that is run again alone ("re-run failed jobs", for example after a runner was not
+          # acquired) takes the build outputs of an earlier attempt of the SAME run and commit: the build
+          # job is not run again then. Never the outputs of another run.
+          restore-keys: |
+            product-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}-${{ github.run_id }}-
           fail-on-cache-miss: true
 
       - name: Which system, which tools
