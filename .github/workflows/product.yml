@@ -71,7 +71,11 @@
 # Measured, as the job translate of analyzer.yml (the same steps, check_translate.py without --jobs; one run
 # per system and commit, on GitHub-hosted runners): about 50 to 100 minutes per job on Linux x86_64, Windows
 # x86_64 and macOS arm64 in the run on f6b97dd. Whether build outputs came from the cache in those runs is not
-# recorded. The time limit of 150 minutes per job is that figure with a margin (it was 120); a job that finds
+# recorded. Since then check_verify.py has grown and check_counterexample.py was added: on local machines
+# (one run each) check_verify.py took about 23 to 30 minutes and check_counterexample.py about 7 minutes
+# on Windows x86_64, Linux x86_64 under WSL2 and macOS arm64, where it had been about 14 minutes on Windows
+# in the state the figures above belong to. The time limit of 210 minutes per job is an estimate from these
+# figures with a margin (it was 150), not a measurement on a runner; a job that finds
 # no build outputs in the cache — the Windows and macOS jobs after a time with push runs only, which store
 # Linux outputs alone — builds the whole formal package first, and that was not measured on a runner.
 # Measured for --jobs, on one Windows development machine (16 logical processors, shared with other work at
@@ -162,9 +166,9 @@ jobs:
           fi
           entries=""; labels=""
           add() { entries="${entries:+$entries,}$1"; labels="${labels:+$labels }$2"; }
-          if [ "$LINUX" = true ]; then add '{"os":"ubuntu-latest","system":"Linux x86_64","jobs":4,"minutes":150}' ubuntu-latest; fi
-          if [ "$WINDOWS" = true ]; then add '{"os":"windows-latest","system":"Windows x86_64","jobs":4,"minutes":150}' windows-latest; fi
-          if [ "$MACOS" = true ]; then add '{"os":"macos-latest","system":"macOS arm64","jobs":3,"minutes":150}' macos-latest; fi
+          if [ "$LINUX" = true ]; then add '{"os":"ubuntu-latest","system":"Linux x86_64","jobs":4,"minutes":210}' ubuntu-latest; fi
+          if [ "$WINDOWS" = true ]; then add '{"os":"windows-latest","system":"Windows x86_64","jobs":4,"minutes":210}' windows-latest; fi
+          if [ "$MACOS" = true ]; then add '{"os":"macos-latest","system":"macOS arm64","jobs":3,"minutes":210}' macos-latest; fi
           if [ -z "$entries" ]; then
             echo "::error::No system was chosen."
             exit 1

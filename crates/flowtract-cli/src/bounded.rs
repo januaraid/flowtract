@@ -72,11 +72,11 @@
 //!   (`after_start`), or ends this program if the start failed (`not_started`). The handler and that code
 //!   each look at what the other wrote after writing their own, so one of them acts.
 //!
-//!   State of this code: written on a Windows machine. The version before the review R9 was compiled and
-//!   run under Linux (WSL2: `cargo build`, `cargo test` and the check scripts). What R9 added — `waitid`
-//!   before the group is killed, SIGQUIT, the recorded signal during a start — was type-checked only, on
-//!   Windows with a stand-in for `CommandExt`, and was **not compiled or run on a Unix system** when it was
-//!   written. It is plain calls of `kill`, `signal`, `waitid` and `_exit` of the C library.
+//!   State of this code: written on a Windows machine, then compiled and run under Linux (WSL2) and on
+//!   macOS arm64 (`cargo build`, `cargo test` and the check scripts; a finite number of runs). No case of
+//!   those checks sends a signal to this program, so the handler, the recorded signal during a start and
+//!   the fallback order were exercised by none. It is plain calls of `kill`, `signal`, `waitid` and `_exit`
+//!   of the C library.
 
 use std::io::{Read, Write};
 use std::path::Path;
