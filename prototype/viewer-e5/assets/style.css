@@ -197,6 +197,8 @@ table.spec th { background: var(--panel); font-size: .86rem; }
 .rd-var { font-family: var(--math); font-style: italic; font-size: 1.08em; } .rd-const { font-family: var(--mono); font-size: .9em; border-bottom: 1px dotted var(--soft); }
 .rd-type, .rd-lit { font-family: var(--mono); font-size: .88em; }
 .rd-raw { font-family: var(--mono); font-size: .84em; background: #fff4dc; border: 1px dashed var(--warn); padding: 0 .3em; overflow-wrap: anywhere; }
+.rb-names { margin: .5em 0; border: 1px solid var(--rule); background: var(--panel); padding: .2em .7em .4em; font-size: .86rem; } .rb-names > summary { cursor: pointer; font-weight: 700; }
+.rb-namelist { list-style: none; padding: 0; margin: .3em 0; display: flex; flex-wrap: wrap; gap: .1em 1.2em; } .rb-namelist li { overflow-wrap: anywhere; }
 .rd-why { font-size: .8rem; color: var(--warn); margin-left: .3em; }
 .rd-expand { margin: .1em 0 .3em 1.2em; } .rd-expand > summary { cursor: pointer; font-size: .9rem; color: var(--accent); }
 .rd-legend { margin-top: .5em; padding-top: .3em; border-top: 1px solid var(--rule2); font-size: .95rem; }
@@ -308,3 +310,5 @@ ol.trust li { margin: .5em 0; }
 /* a provenance note that would leave the window opens towards the left, or in the flow of the text */
 .prov-flip > .prov-body { left: auto; right: 0; }
 .prov-flow { position: static; } .prov-flow > .prov-body { position: static; width: auto; max-width: 100%; margin: .2em 0; }
+/* V-1: no emphasis of cause cells while the saved report is not known to be about the present object */
+.cx-saved .cx-em, .cx-saved .cx-arg { background: none; outline: none; padding: 0; font-weight: inherit; }

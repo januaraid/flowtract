@@ -50,27 +50,41 @@ Real data (`data/real/`, source revision and file list in `PROVENANCE.json`):
 * `example-verdicts.json` — the verdict tables printed by the research prototype `research/example-judgement`
   (format `flowtract-example-judgement-prototype/1`). Real output of that study, **not a product function**.
 
-To produce the real data again (the Lean executables built, a command line built with the analyzer bundle):
+To produce the real data again with the product as it is built now — one command (the Lean executables built
+in formal/, the fixture project built, a command line built with the analyzer bundle, the Lean toolchain on
+PATH):
 
-    flowtract-dev catalog --requirements formal --out out/e5/catalog/flowtract --generator <flowtract-model> --revision <commit>
-    flowtract-dev catalog --requirements testdata/shop/dataform/flowtract --out out/e5/catalog/shop --generator <flowtract-model> --revision <commit>
-    flowtract-dev translate … --target flowtract-fixture.mart.valid_orders --format json > out/e5/translate-valid-orders.json
-    python prototype/viewer-e5/collect_real.py <flowtract-dev> <flowtract-verify> <flowtract-model> <analyzer bundle dir> testdata/shop out/e5/reports
-    python prototype/viewer-e5/extract.py out/e5 <commit>
+    python prototype/viewer-e5/regenerate.py <flowtract-dev> <dir of the Lean executables> <analyzer bundle dir> <revision label> [<work dir>]
+
+It runs `flowtract-dev catalog` twice, `flowtract-dev translate`, `collect_real.py`, `extract.py` and `build.py`,
+and writes the commands and the revision label into `data/real/PROVENANCE.json`. The embedded reports are those
+of that revision; the page says so on the screens of scope and of saved results and in every provenance mark of
+a report, and compares them with no later product. When the product changes again, run the command again.
 
 Readings (`data/real/readings.json`): REAL output of the read-back research prototype (research/readback, commit
-53b3168 of its own branch, the output after that prototype's independent review, not on main when it was
-selected; format `flowtract-readback-prototype/1`); a research prototype, not a product function. The full
-output has 874 records (40.8 MB; 783 propositions of the projects and 91 constructed test propositions of the
-prototype, corpus `cases`) and is not committed here; `build.py --readings <full readings.json>` selects the
-55 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
+a340922, the output after the answers to two independent reviews of that prototype; the second set of fixes had
+not been re-reviewed when it was selected; format `flowtract-readback-prototype/1`); a research prototype, not a
+product function. The full output has 905 records (45 MB; 787 propositions of the projects and 118 constructed
+test propositions of the prototype, corpus `cases`) and is not committed here; `build.py --readings <full
+readings.json>` selects the 58 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
 `Flowtract.report_ignores_unformalized`, the two corrected map-lookup theorems, of the fixture three statements,
-four generated goals and one assumption, and seven test propositions shown on `#/readings` only and labelled as
-test cases of the prototype) and writes them to `data/real/readings.json` (table nodes that repeat a node of the reading are
+four generated goals and one assumption, one more generated goal of normal execution, and nine test propositions
+shown on `#/readings` only and labelled as test cases of the prototype) and writes them to
+`data/real/readings.json` (table nodes that repeat a node of the reading are
 stored as a reference to it; nothing else is changed). The page renders the segments of a reading in the given
-order and writes no word of a reading itself; display aliases and the table form are those of the research
-output. There is no hand-written reading and no prototype-derived alias or table any more. A node or segment kind the page has no rule for is shown raw with the words
-"不明な種類" and is never dropped. The readings were computed at 53b3168 and are shown
+order and changes no word of a segment. Display aliases and the table form are those of the research output.
+Words the page itself puts around a reading (fixed, page-owned, never presented as part of the reading's
+sentence): in the table form the headings 対象 / 前提 / 結論（すべてが成り立つ）/ 結論（すべての行が成り立つ）/ 項目 /
+期待値 and the column heads 種類 / 名前 / 型 / 範囲 / 役割（著者の記述）/ 型の意味（著者の記述）, the quantifier labels
+引数 / すべての / …に現れるすべての, 「—」 and 「書かれていない」 for an empty cell; the legend sentence of the display
+aliases (「ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。」) and the 「＝」 between a label and
+its reading; the note after a part left in Lean's notation (「〔この部分は Lean の表記のまま。理由のコード: …〕」);
+the note for an unknown kind; the heading and the 「＝」 of the block of names (the names themselves are the
+`names` member of the record, unchanged; the fold below it lists full names the page picked from the segments
+and says so); the labels of the read-back checks, of the class and of the size. The frame sentence, the
+parameter line, the `nested` and `unfold` phrases and every plain-text form are taken from the research output.
+A node or segment kind the page has no rule for is shown raw with the words
+"不明な種類" and is never dropped. The readings were computed at a340922 and are shown
 beside catalog data of a later revision (see `PROVENANCE.json`); nothing compares the two, and the provenance
 mark of a reading names its own commit. A proposition
 without a record is shown as "読み下し無し" with the reason. `#/readings` shows three good and three weak

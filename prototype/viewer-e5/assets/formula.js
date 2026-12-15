@@ -251,6 +251,7 @@ function rbPanel(rec, R, opts) {
       read.appendChild(lg);
     }
     body.appendChild(read);
+    body.appendChild(rbNames(rec));
     var eq = rec.table && rec.table.equations && rec.table.equations.length;
     var td = h('details', { class: 'rb-more' }, h('summary', null, '表形式（対象・前提・結論）'), rbTable(rec, ctx()));
     if (eq) td.open = true;
@@ -287,6 +288,36 @@ function rbPanel(rec, R, opts) {
   draw();
   rbHighlight(box);
   return box;
+}
+/* The names of a reading: the list of the research output (`names`: the name shown and the full name), always
+ * visible, because two readings can differ in nothing but the full name of a constant. Below it, what the page
+ * itself picked from the segments: constants and constants inside types whose full name is not in that list. */
+function rbNames(rec) {
+  var names = rec.names || [], listed = Object.create(null), extra = Object.create(null), keys;
+  names.forEach(function (n) { listed[n.full] = 1; });
+  (function walk(o) {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) { o.forEach(walk); return; }
+    if (o.t === 'const' && typeof o.n === 'string' && !listed[o.n] && o.n !== o.s) extra[o.n] = String(o.s);
+    if (o.t === 'type') (o.parts || []).forEach(function (p) { if (Array.isArray(p) && typeof p[0] === 'string' && !listed[p[0]] && p[0] !== p[1]) extra[p[0]] = String(p[1]); });
+    Object.keys(o).forEach(function (k) { walk(o[k]); });
+  })([rec.reading, rec.aliases]);
+  keys = Object.keys(extra).sort();
+  var d = h('details', { class: 'rb-names' }, h('summary', null, String(D.readings.phrases.names || 'この読み下しに出る名前： ').replace(/[：:]\s*$/, '') + ' — ' + names.length + ' 件'));
+  d.open = true;
+  if (!names.length) d.appendChild(h('p', { class: 'dim' }, '調査の出力の名前の一覧は空である（短い名前で出している定数が無い）。'));
+  else {
+    var ul = h('ul', { class: 'rb-namelist', lang: 'en' });
+    names.forEach(function (n) { ul.appendChild(h('li', null, h('span', { class: 'rd-const' }, String(n.short)), ' ＝ ', h('code', null, String(n.full)))); });
+    d.appendChild(ul);
+    d.appendChild(h('p', { class: 'dim' }, '調査の出力の一覧（そのまま）。読み下しの文が同じに見える 2 つの命題は、ここで見分ける。読み下しの中の短い名前が同じでも、完全な名前が違えば別の定義である。'));
+  }
+  if (keys.length) {
+    var ul2 = h('ul', { class: 'rb-namelist', lang: 'en' });
+    keys.forEach(function (k) { ul2.appendChild(h('li', null, h('span', { class: 'rd-type' }, extra[k]), ' ＝ ', h('code', null, k))); });
+    d.appendChild(h('details', { class: 'orig' }, h('summary', null, '上の一覧に無い完全な名前（' + keys.length + '。この試作のページが、句のデータから拾ったもの。型の表記の中の定数など）'), ul2));
+  }
+  return d;
 }
 function rbMissing(name, why) {
   return h('div', { class: 'rb rb-none' }, h('strong', null, '読み下し無し'), ' — ', why || 'この命題の記録は、この試作に埋め込んだ調査の出力に無い。', name ? h('code', null, name) : null);

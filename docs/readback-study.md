@@ -9,17 +9,17 @@ Flowtract 自身の仕様と題材プロジェクトの命題すべてに実際�
   人や AI が書いた読み下しは 1 つも無い。著者（仕様を書いた人）の文は「著者の記述」と明示して区別してある。
 - 数と貼り込んだ読み下しは、この文書を生成するスクリプトが、試作の 1 回の実行の出力（`readings.json`、`stats.json`、
   `summary.txt`）から計算して埋めたものである。手で書き写した数は無い（実行時間だけは、計った値をスクリプトに渡している）。
-  1 台の Windows 開発機での実行（2 回実行して出力がバイト単位で一致）の結果であり、有限回の実行であって、証明ではない。
+  1 台の Windows 開発機での実行（3 回実行して出力がバイト単位で一致）の結果であり、有限回の実行であって、証明ではない。
 - 最初の版に対して、実装者から独立した AI のレビューを 1 回受けた。重大な指摘が 3 つ、軽微な指摘が 5 つあり、
-  この版はそれに対応したあとの状態を書いている（10 章）。対応の結果は、まだ独立に再確認されていない。
+  その対応を確かめる 2 回目のレビューが、新しい重大な指摘 2 つと軽微な指摘を出した。この版は、その両方に対応したあとの状態を書いている（10 章）。2 回目の指摘への対応は、まだ独立に再確認されていない。
   レビューは数学的な保証でも承認でもなく、通ったとも言わない。
 - 人による読みやすさの評価（利用者テスト）は行っていない。5 章の講評は実装者のものである。
 
 ## 1. 結論の要約
 
-1. **機械的な読み下しは成立する**。両方のコーパスの 783 命題すべてに読み下しが出た（読み下せなかった命題は 0）。
-   Lean の表記のまま残った部分があるのは 9 命題（`match` 式 8 か所と証明項 1 か所）である。
-2. **ただし「読める」と「理解できる」は別である**。読み下しの節の 32.5%（`flowtract`）は、仕様が定義した名前
+1. **機械的な読み下しは成立する**。両方のコーパスの 787 命題すべてに読み下しが出た（読み下せなかった命題は 0）。
+   Lean の表記のまま残った部分があるのは 10 命題（`match` 式 9 か所と証明項 1 か所）である。
+2. **ただし「読める」と「理解できる」は別である**。読み下しの節の 32.6%（`flowtract`）は、仕様が定義した名前
    （`mkReport`、`HasAnomaly`、`expectedRows` …）をそのまま出したものである。論理の骨組み（誰について、何が前提で、
    何が結論か、「かつ」か「または」か）は日本語になるが、名前の意味は、著者の説明か、定義の展開をたどらないと分からない。
    固定の句だけで読めた命題（区分 A）は、Flowtract 自身の仕様の条件の定理（`flowtract`）に 0 個、題材プロジェクトに 3 個である。
@@ -28,7 +28,7 @@ Flowtract 自身の仕様と題材プロジェクトの命題すべてに実際�
    長さと名前の多さで、業務担当者が単独でレビューできる文にはならない。
 4. **対応の保証は「構造」までである**。読み下しの木が元の項と同じ構造であることは、実行のたびに 2 段の逆変換で照合する。
    句の言い回しが意味に合っていること、日本語として誤読されないことは、機械では保証できず、固定の句の表
-   （143 個）を人が一度レビューする必要がある。独立レビューは、最初の版の句の表に、意味を変える読み
+   （147 個）を人が一度レビューする必要がある。独立レビューは、最初の版の句の表に、意味を変える読み
    （対応表のキーでの取り出しを「n 番目の値」と読む）と、型による意味の違いを言わない読み（自然数の引き算）を見つけた。
    句の表の誤りは、構造の照合では見つからない（4.2 節、10 章）。
 5. **推奨**（8 章）: 構造化した文（入れ子の箇条書き）を主、表の形を従として E5-C で製品に入れる。定義は名前のまま出して、
@@ -41,10 +41,10 @@ Flowtract 自身の仕様と題材プロジェクトの命題すべてに実際�
 
 | コーパス | 中身 | 命題の数 | 表示モデルの節の数 |
 |---|---|---|---|
-| `flowtract` | `Flowtract.Traceability.requirements` の条件に挙がっている定理の文（条件 256、うち形式命題のある条件 223） | 472 | 22,547 |
+| `flowtract` | `Flowtract.Traceability.requirements` の条件に挙がっている定理の文（条件 256、うち形式命題のある条件 223） | 476 | 22,889 |
 | `flowtract-supporting` | 同じ索引の、条件の下ではなく要件の定理一覧だけに挙がっている定理の文 | 287 | 11,262 |
 | `project` | 題材プロジェクト（testdata/shop の Dataform 側）の要件の文 5、前提の条件 1、生成された証明目標 18 | 24 | 254 |
-| `cases` | 読み下しを試すために実装者が組み立てた命題（`research/readback/ReadbackCases.lean`。仕様ではない。4.4 節）。この表より下の統計には入れていない | 91 | 702 |
+| `cases` | 読み下しを試すために実装者が組み立てた命題（`research/readback/ReadbackCases.lean`。仕様ではない。4.4 節）。この表より下の統計には入れていない | 118 | 883 |
 
 - 題材の内訳: `Shop`（`amountsPositive`、`onlyQualifyingOrders`、`allQualifyingOrders` と、その事後条件・正常実行・
   充足可能性の目標）、`Shop.PipelineTest`、`Shop.CounterexampleTest`。
@@ -69,37 +69,37 @@ Flowtract 自身の仕様と題材プロジェクトの命題すべてに実際�
 
 ### 2.3 構文要素の出現数（機械的に数えたもの）
 
-読み下しの規則が当たった回数と、その規則が 1 回以上当たった命題の数である（`flowtract` は 472 命題、
+読み下しの規則が当たった回数と、その規則が 1 回以上当たった命題の数である（`flowtract` は 476 命題、
 `flowtract-supporting` は 287 命題、`project` は 24 命題）。複数の規則をまとめた行の「命題」は、そのどれかが当たった命題の数である。
 
 | 構文要素 | 規則 | flowtract（回; 命題） | supporting（回; 命題） | project（回; 命題） |
 |---|---|---|---|---|
-| 全称 ∀ | `all` | 1,721; 464 | 898; 220 | 2; 2 |
-| 範囲つきの全称 ∀ x ∈ l | `all-in` | 275; 177 | 80; 55 | 4; 4 |
-| 存在 ∃（範囲つきを含む） | `ex` | 280; 154 | 97; 58 | 10; 6 |
-| 含意 →（前提。名前つきの証明を持つ前提を含む） | `imp` | 791; 331 | 372; 149 | 0 |
+| 全称 ∀ | `all` | 1,740; 467 | 898; 220 | 2; 2 |
+| 範囲つきの全称 ∀ x ∈ l | `all-in` | 278; 178 | 80; 55 | 4; 4 |
+| 存在 ∃（範囲つきを含む） | `ex` | 289; 157 | 97; 58 | 10; 6 |
+| 含意 →（前提。名前つきの証明を持つ前提を含む） | `imp` | 800; 334 | 372; 149 | 0 |
 | 同値 ↔ | `iff` | 134; 118 | 72; 69 | 0 |
-| かつ ∧ | `and` | 338; 215 | 174; 116 | 7; 6 |
+| かつ ∧ | `and` | 341; 217 | 174; 116 | 7; 6 |
 | または ∨ | `or` | 65; 56 | 10; 9 | 0 |
 | 否定 ¬ | `not` | 89; 65 | 19; 16 | 0 |
-| 等しい = | `eq` | 770; 324 | 321; 168 | 1; 1 |
+| 等しい = | `eq` | 773; 325 | 321; 168 | 1; 1 |
 | 等しくない ≠ | `ne` | 120; 89 | 32; 23 | 1; 1 |
-| `x = some v` | `eq-some`、`eq-some-datum` | 283; 171 | 85; 64 | 9; 6 |
+| `x = some v` | `eq-some`、`eq-some-datum` | 287; 173 | 85; 64 | 9; 6 |
 | `x = none` | `eq-none` | 66; 53 | 41; 34 | 0 |
-| Bool の値との比較 `= true` / `= false` / `≠ true` / `≠ false` | `eq-true` ほか | 227; 174 | 156; 104 | 0 |
+| Bool の値との比較 `= true` / `= false` / `≠ true` / `≠ false` | `eq-true` ほか | 230; 176 | 156; 104 | 0 |
 | 大小 <、≤、>、≥（Nat、Int、その他） | `lt-*`、`le-*`、`gt-*`、`ge-*` | 10; 6 | 2; 1 | 4; 4 |
 | 四則と余り（Nat、Int、その他） | `add-*`、`sub-*`、`mul-*`、`div-*`、`mod-*` | 1; 1 | 0 | 0 |
-| リストの要素である ∈ | `mem-list` | 216; 110 | 53; 35 | 0 |
-| 関数適用（定義の名前） | `call` | 1,878; 464 | 1,281; 279 | 20; 20 |
-| 関数適用（変数やフィールドを関数として） | `app` | 231; 125 | 109; 59 | 4; 4 |
-| フィールドの参照 `x.f` | `proj` | 1,978; 320 | 601; 152 | 0 |
+| リストの要素である ∈ | `mem-list` | 217; 111 | 53; 35 | 0 |
+| 関数適用（定義の名前） | `call` | 1,907; 468 | 1,281; 279 | 20; 20 |
+| 関数適用（変数やフィールドを関数として） | `app` | 232; 126 | 109; 59 | 4; 4 |
+| フィールドの参照 `x.f` | `proj` | 2,009; 323 | 601; 152 | 0 |
 | 組の成分 `p.1`、`p.2` | `proj-fst`、`proj-snd` | 70; 31 | 49; 27 | 0 |
-| 構造体をその場で書いたもの `{ f := v, … }` | `struct` | 42; 28 | 100; 43 | 0 |
-| 定数（定義、構成子） | `const` | 2,247; 466 | 1,763; 285 | 51; 21 |
-| 束縛変数の参照 | `var` | 5,708; 462 | 2,604; 247 | 38; 6 |
-| `some v`、`none`（項として） | `some`、`some-datum`、`none` | 102; 70 | 102; 53 | 1; 1 |
-| Bool の定数、`&&`、`\|\|`、`!`、`==`、`!=` | `true-b` ほか | 278; 195 | 196; 125 | 0 |
-| 関数の式 `fun x => …` | `lam` | 61; 32 | 78; 46 | 0 |
+| 構造体をその場で書いたもの `{ f := v, … }` | `struct` | 43; 29 | 100; 43 | 0 |
+| 定数（定義、構成子） | `const` | 2,277; 470 | 1,763; 285 | 51; 21 |
+| 束縛変数の参照 | `var` | 5,786; 465 | 2,604; 247 | 38; 6 |
+| `some v`、`none`（項として） | `some`、`some-datum`、`none` | 103; 71 | 102; 53 | 1; 1 |
+| Bool の定数、`&&`、`\|\|`、`!`、`==`、`!=` | `true-b` ほか | 281; 197 | 196; 125 | 0 |
+| 関数の式 `fun x => …` | `lam` | 62; 33 | 78; 46 | 0 |
 | if 式 | `ite` | 1; 1 | 2; 2 | 0 |
 | `decide`（命題を Bool にする） | `decide` | 1; 1 | 1; 1 | 0 |
 | `let`（構造体の更新 `{ s with … }` を含む） | `let` | 5; 2 | 26; 13 | 0 |
@@ -107,15 +107,15 @@ Flowtract 自身の仕様と題材プロジェクトの命題すべてに実際�
 | リストの個数 `List.count`（型に定義された `==` による） | `count-beq` | 0 | 0 | 0 |
 | 位置での取り出し `l[i]?`（リスト、配列） | `getElem?` | 1; 1 | 1; 1 | 6; 4 |
 | キーでの取り出し `m[k]?`（HashMap） | `getElem?-map` | 0 | 2; 2 | 0 |
-| リストのリテラル、組 | `list`、`pair` | 177; 104 | 441; 96 | 19; 19 |
-| `map`、`filter`、`length`、`take`、`++`、`::`、並べ替え、`Nodup`、`any`、`all` | 各規則 | 107; 58 | 124; 65 | 0 |
-| `isSome`、`isNone` | `isSome`、`isNone` | 18; 14 | 11; 11 | 0 |
+| リストのリテラル、組 | `list`、`pair` | 179; 105 | 441; 96 | 19; 19 |
+| `map`、`filter`、`length`、`take`、`++`、`::`、並べ替え、`Nodup`、`any`、`all` | 各規則 | 111; 59 | 124; 65 | 0 |
+| `isSome`、`isNone` | `isSome`、`isNone` | 19; 15 | 11; 11 | 0 |
 | NULL（`Value.null`、`Datum` 上の `none`） | `null` ほか | 0 | 9; 3 | 0 |
 | NULL でない値（`Value.int` / `Value.bool`） | `value-*` | 0 | 17; 4 | 3; 3 |
 | 実行の結果（成功・失敗・停止しない） | `success` ほか | 41; 32 | 33; 20 | 0 |
 | Nat、Int 以外の型の数値 | `numeral` | 0 | 19; 5 | 0 |
-| 表示上の別名（3.4 節） | `alias` | 315; 97 | 170; 45 | 0 |
-| `match` 式 | （規則なし） | 6; 6 | 2; 2 | 0 |
+| 表示上の別名（3.4 節） | `alias` | 318; 98 | 170; 45 | 0 |
+| `match` 式 | （規則なし） | 7; 7 | 2; 2 | 0 |
 
 読み取れること:
 
@@ -124,7 +124,7 @@ Flowtract 自身の仕様と題材プロジェクトの命題すべてに実際�
 - 大小の比較、個数、位置での取り出し、NULL といった、業務要件らしい要素は、Flowtract 自身の仕様の定理の文には
   ほとんど現れず、題材の要件の文と、それが使う定義の中に現れる。題材は小さい（要件の文 5 つ）ので、業務要件での
   出現の傾向は、この調査では分からない。
-- `match` は定理の文には 8 か所しか無いが、定義の本体には多い（7.2 節の限界）。
+- `match` は定理の文には 9 か所しか無いが、定義の本体には多い（7.2 節の限界）。
 - 四則と余りは、両方の仕様のコーパスを合わせて、加算が 1 回、減算・乗算・除算・余りが 0 回である。
   独立レビューが指摘した「自然数の引き算の読み」の誤りは、このコーパスには 1 度も現れない式についてのもので、
   コーパスでの統計からは見つからなかった。組み立てた命題（4.4 節）で初めて検査できる。
@@ -147,6 +147,7 @@ Lean の文:
 
 ```text
 （すべての s（SpecIdentity） について （すべての s'（SpecIdentity） について （すべての v（VersionIdentity） について （すべての v'（VersionIdentity） について （すべての p（PropSpec） について （すべての p'（PropSpec） について （すべての u（AssumptionSet） について （すべての u'（AssumptionSet） について （genGoal(s, v, p, u) は genGoal(s', v', p', u') に等しい ならば （p の kind は p' の kind に等しい かつ （s の target は s' の target に等しい かつ （v は v' に等しい かつ （p の statement は p' の statement に等しい かつ u は u' に等しい）））））））））））））
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： SpecIdentity ＝ Flowtract.SpecIdentity、VersionIdentity ＝ Flowtract.VersionIdentity、PropSpec ＝ Flowtract.PropSpec、AssumptionSet ＝ Flowtract.AssumptionSet、genGoal ＝ Flowtract.genGoal、kind ＝ Flowtract.PropSpec.kind、target ＝ Flowtract.SpecIdentity.target、statement ＝ Flowtract.PropSpec.statement
 ```
 
 (b) 構造化した文（入れ子の箇条書き。試作の出力）:
@@ -161,6 +162,7 @@ Lean の文:
 　・v は v' に等しい。
 　・p の statement は p' の statement に等しい。
 　・u は u' に等しい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： SpecIdentity ＝ Flowtract.SpecIdentity、VersionIdentity ＝ Flowtract.VersionIdentity、PropSpec ＝ Flowtract.PropSpec、AssumptionSet ＝ Flowtract.AssumptionSet、genGoal ＝ Flowtract.genGoal、kind ＝ Flowtract.PropSpec.kind、target ＝ Flowtract.SpecIdentity.target、statement ＝ Flowtract.PropSpec.statement
 ```
 
 (c) 表の形（対象・前提・結論。試作の出力。〔著者の記述: …〕は docstring の `変数:` から写したもの）:
@@ -184,6 +186,7 @@ Lean の文:
 　・v ＝ v'
 　・p の statement ＝ p' の statement
 　・u ＝ u'
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： SpecIdentity ＝ Flowtract.SpecIdentity、VersionIdentity ＝ Flowtract.VersionIdentity、PropSpec ＝ Flowtract.PropSpec、AssumptionSet ＝ Flowtract.AssumptionSet、genGoal ＝ Flowtract.genGoal、kind ＝ Flowtract.PropSpec.kind、target ＝ Flowtract.SpecIdentity.target、statement ＝ Flowtract.PropSpec.statement
 ```
 
 | 観点 | (a) 逐語 | (b) 構造化した文 | (c) 表の形 |
@@ -224,7 +227,7 @@ Lean の文:
 
 ### 3.2 固定の句
 
-句は 143 個で、3 種類ある（全部が `readings.json` の `phrases` に出る。下の「…」の中は、その表から機械的に写したものである）。
+句は 147 個で、3 種類ある（全部が `readings.json` の `phrases` に出る。下の「…」の中は、その表から機械的に写したものである）。
 
 - 論理の枠: 「すべての … について、」「次の前提がすべて成り立つならば、」「次のすべてが成り立つ。」「次の少なくとも 1 つが成り立つ（2 つ以上が成り立ってもよい）。」「次は成り立たない。」
   「次の「すべてが成り立つ」は成り立たない（どれも成り立たない、という意味ではない）。」「次の 2 つは同値である（一方が成り立つのは、他方が成り立つとき、かつそのときに限る）。」「次のすべてを満たす … が少なくとも 1 つ存在する。」
@@ -265,8 +268,8 @@ Lean の文:
   カーネルに「この 2 つの命題は等しい」という証明項を検査させてはいない（製品に入れるなら、その検査を加える余地がある）。
 - 展開しないもの: Lean の配布物の定数、固定の句がある定数、再帰的な定義、展開した結果に `match`・再帰子・`let` が
   含まれるもの（名前のままのほうが読める）、大きさの上限を超えるもの、深さ 4 を超えるもの。
-- 既定の表示は畳んだ形にする。全部を開くと長くなりすぎる（`flowtract` コーパスの全命題の行数は、畳んで 4,914 行、
-  全部開いて 10,479 行。全部開いた形が最長の命題は、27 行が 183 行になる）。
+- 既定の表示は畳んだ形にする。全部を開くと長くなりすぎる（`flowtract` コーパスの全命題の行数は、畳んで 4,964 行、
+  全部開いて 10,906 行。全部開いた形が最長の命題は、27 行が 183 行になる）。
 - 展開は「定義を見る」操作であり、命題を言い換えてはいない。展開の中の文も、同じ 2 段の照合を通ったものだけを出す。
 
 展開の例（題材の、金額が正であることの証明目標。試作の出力、全部開いた形）:
@@ -304,6 +307,7 @@ postGoal(model, amountsPositive, []) が成り立つ。
 　　　　　　　　　・次のすべてを満たす amount（Int） が少なくとも 1 つ存在する。
 　　　　　　　　　　・row の 2 番目の値（先頭を 0 番目と数える。その位置に値が無ければ「無し」） は「有り」であり、その中身は NULL でない整数値 amount である。
 　　　　　　　　　　・amount は 0 より大きい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： postGoal ＝ Flowtract.Verify.postGoal、model ＝ Shop.Goals.model、amountsPositive ＝ Shop.amountsPositive、Ctx ＝ Flowtract.Sql.Ctx、PartialCorrect ＝ Flowtract.PartialCorrect、modelSem ＝ Flowtract.Verify.modelSem、mk ＝ Flowtract.Contract.mk、Admissible ＝ Flowtract.Verify.Admissible、post ＝ Flowtract.ReqDef.post、Contract ＝ Flowtract.Contract、Database ＝ Flowtract.Sql.Database、Sql.Table ＝ Flowtract.Sql.Table、inputsConform ＝ Flowtract.Verify.inputsConform、inputs ＝ Flowtract.Verify.Model.inputs、Schema.Table ＝ Flowtract.Schema.Table、holds ＝ Flowtract.AssumptionDef.holds、schemaAssumption ＝ Flowtract.Verify.schemaAssumption、AssumptionDef ＝ Flowtract.AssumptionDef、absent ＝ Flowtract.AssumptionDef.absent、pred ＝ Flowtract.AssumptionDef.pred、restrictTo ＝ Flowtract.restrictTo、tables ＝ Flowtract.AssumptionDef.tables、closureSem ＝ Flowtract.Pipeline.closureSem、srcSem ＝ Flowtract.Sql.srcSem、coreEnv ＝ Flowtract.Verify.coreEnv、queryReads ＝ Flowtract.Pipeline.queryReads、queryUnfiltered ＝ Flowtract.Pipeline.queryUnfiltered、nodes ＝ Flowtract.Verify.Model.nodes、target ＝ Flowtract.Verify.Model.target、Row ＝ Flowtract.Sql.Row
 ```
 
 ### 3.4 表示上の別名
@@ -332,9 +336,10 @@ postGoal(model, amountsPositive, []) が成り立つ。
 　・【式1】 の undetermined ＝ []
 ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。
 【式1】 ＝ package(c, ctx, formalize(target))
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Checkers ＝ Flowtract.Checkers、Context ＝ Flowtract.Assist.Context、Package.target ＝ Flowtract.Assist.Package.target、package ＝ Flowtract.Assist.package、formalize ＝ Flowtract.Assist.Work.formalize、current ＝ Flowtract.Assist.Package.current、definitions ＝ Flowtract.Assist.Package.definitions、materials ＝ Flowtract.Assist.materials、library ＝ Flowtract.Assist.Context.library、goals ＝ Flowtract.Assist.Package.goals、undetermined ＝ Flowtract.Assist.Package.undetermined
 ```
 
-`flowtract` コーパスでは 98 命題に別名が付いた。等式だけの結論が表になった命題は 22 である。
+`flowtract` コーパスでは 99 命題に別名が付いた。等式だけの結論が表になった命題は 22 である。
 
 ### 3.5 句を選ぶ規則: 頭の定数だけで選ばない
 
@@ -376,8 +381,8 @@ postGoal(model, amountsPositive, []) が成り立つ。
 もう 1 つ加えた規則: **表示しない引数のうち、型であって、表示する引数の型からは決まらないものは、名前のあとに出す**
 （「［型引数 {0}］」の形）。`f 1 = f 2` の `f` の結果の型が書かれない引数で決まるとき、自然数の場合と整数の場合が
 同じ文になる、という指摘への対応である。定数の型（シグネチャ）を見て機械的に決める。`flowtract` コーパスでは
-47 命題、`flowtract-supporting` では 39 命題の読み下しに、この表示が出た
-（多い順に `ok` 78、`error` 45、`v` 15、`Except.error` 8、`OutRow` 4、`some` 4。`Except.ok` の、エラーの側の型が多い）。
+51 命題、`flowtract-supporting` では 39 命題の読み下しに、この表示が出た
+（多い順に `ok` 78、`error` 51、`v` 18、`Except.error` 11、`some` 5、`OutRow` 4。`Except.ok` の、エラーの側の型が多い）。
 
 組み立てた命題での出力（試作の出力）。自然数と整数の引き算:
 
@@ -399,11 +404,13 @@ postGoal(model, amountsPositive, []) が成り立つ。
 ```text
 すべての m（HashMap Nat Int）について、次が成り立つ。
 　・対応表 m でキー 1 に対応する値（そのキーが無ければ「無し」） は「有り」であり、その中身は 7 である。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： HashMap ＝ Std.HashMap
 ```
 
 ```text
 すべての m（TreeMap Nat Int compare）について、次が成り立つ。
 　・‹m[1]?› は「有り」であり、その中身は 7 である。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： TreeMap ＝ Std.TreeMap、compare ＝ Ord.compare
 ```
 
 コーパスの中で誤って読まれていた命題の、この版での出力:
@@ -411,6 +418,7 @@ postGoal(model, amountsPositive, []) が成り立つ。
 ```text
 すべての x（Extraction）、n（String）について、次が成り立つ。
 　・対応表 nameTable(x) でキー n に対応する値（そのキーが無ければ「無し」） は find(x, n) に等しい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Extraction ＝ Flowtract.Catalog.Extraction、nameTable ＝ Flowtract.Catalog.nameTable、find ＝ Flowtract.Catalog.Extraction.find
 ```
 
 残る限界（機械では塞いでいないもの）:
@@ -421,6 +429,117 @@ postGoal(model, amountsPositive, []) が成り立つ。
 - インスタンス引数だけが違う 2 つの項（同じ型に 2 つのインスタンスがある場合）は、上の表にある演算以外では、同じ文になる。
 - 「形から `=` と一致すると分かる」インスタンスの判定は、Lean の配布物のインスタンスの名前による。それらが成分ごとの比較で
   あることは、試作は確かめていない（配布物についての事実として信頼している）。
+
+### 3.6 書かれていない引数と、名前の行
+
+2 回目のレビューは、3.5 節の規則でも塞がっていなかった 2 つの穴を示した（10.3 節の R-F1、R-F3）。
+
+**書かれていない引数**。Lean の式では、暗黙の引数とインスタンスの引数は書かれない。前の版は、そのうち型だけを出していた。
+値である暗黙の引数（`def g {n : Nat} (x : Nat) := n + x` の `n`）は出さなかったので、偽である `@g 1 5 = @g 2 5` と
+真である `@g 1 5 = @g 1 5` が、どの形でも同じ文になっていた。この版の規則:
+
+> 名前のまま出す適用（定義の適用と、構造体をその場で書いたもの）の、書かれていない引数は、書かれている引数の型から
+> 決まるもの以外、すべて名前のあとに出す。型は「［型引数 {0}］」、値は「［書かれていない引数 {0} := {1}］」
+> （引数の名前は定数の型に書かれた名前、値はほかの項と同じ規則で読む）、インスタンスは「［既定でないインスタンス {0}］」
+> （Lean の表記のまま。その命題は区分 C になる）。
+
+出さないのは、次のものだけである。
+
+- 証明である引数（同じ命題の 2 つの証明は等しい）。
+- `Decidable` のインスタンス（どの判定手続きでも、判定の結果は同じ）。
+- **既定のインスタンス**、つまり、その型について Lean のインスタンス解決が見つけるインスタンスと同じもの。
+  これを確かめるために、試作は同じモジュールを、インスタンスの表を読み込んだ形でもう一度読み込み、そこで
+  インスタンス解決を走らせて、項にあるインスタンスと比べる。インスタンス解決と比較は、信頼するエラボレータのコードである。
+- 既定のインスタンスのクラスの出力引数（`outParam`）にあたる引数（そのインスタンスから決まる）。
+- 束縛変数であるインスタンス（`∀ [inst : BEq α], …` の `inst`）は、値と同じ形で、変数の名前で出す。
+
+組み立てた命題での出力（試作の出力）。書かれていない値:
+
+```text
+hiddenValue［書かれていない引数 n := 1］(5) は hiddenValue［書かれていない引数 n := 2］(5) に等しい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： hiddenValue ＝ ReadbackCases.hiddenValue
+```
+
+```text
+hiddenValue［書かれていない引数 n := 1］(5) は hiddenValue［書かれていない引数 n := 1］(5) に等しい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： hiddenValue ＝ ReadbackCases.hiddenValue
+```
+
+既定のインスタンスと、既定でないインスタンス:
+
+```text
+すべての a（Nat）、b（Nat）について、次が成り立つ。
+　・max(a, b) は a に等しい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： max ＝ Max.max
+```
+
+```text
+すべての a（Nat）、b（Nat）について、次が成り立つ。
+　・max［既定でないインスタンス ‹revMax›］(a, b) は a に等しい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： max ＝ Max.max
+```
+
+3 つの実物のコーパスでは、書かれていない値が出た命題は 0、0、0
+（`flowtract`、`flowtract-supporting`、`project` の順）、既定でないインスタンスが出た命題は 0、
+0、0 である（組み立てた命題では 3 と 3）。実物で出るのは、前の版からある型引数の表示である（3.5 節）。
+
+固定の句で読む項には、この規則は掛からない。句のほうに、インスタンスについての条件が付いている（3.5 節）。
+
+**名前の行**。読み下しは定数を短い名前（名前の最後の部分。1 つの読み下しの中で衝突するときだけ長くする）で出す。
+前の版では、別の定数 `A.ok` と `B.ok` を使う 2 つの命題、型 `A.R` と `B.R` についての 2 つの命題が、同じ文になった。
+実物でも、題材の 2 つの要件体系の証明目標が同じ文だった。完全な名前は JSON にはあったが、文には無かった。この版では、
+**どの形の文も、最後の行に、短い名前と完全な名前の対応を持つ**（完全な名前のまま出ている定数は載せない）。
+
+```text
+すべての r（R）について、次が成り立つ。
+　・r の amount は 0 より大きい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： R ＝ ReadbackCases.A.R、amount ＝ ReadbackCases.A.R.amount
+```
+
+```text
+すべての r（R）について、次が成り立つ。
+　・r の amount は 0 より大きい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： R ＝ ReadbackCases.B.R、amount ＝ ReadbackCases.B.R.amount
+```
+
+- 設計の理由: 「エクスポート全体で衝突する名前だけを長くする」やり方は、ある命題の読み下しが、ほかにどんな命題があるかに
+  依存してしまう（定理を 1 つ足すと、別の定理の読み下しが変わる）。名前の行は、その命題だけから決まる。
+- 代償: どの読み下しにも 1 行増える。実物の命題では、載る名前の数の中央値は 10、最大は 102 で、
+  長い行になる。画面では、折りたためる凡例として出すのがよい（JSON のレコードに `names` として別に持たせてある）。
+  5 章の行数と行の長さは、この行を除いて数えている。
+- 名前の行は、展開した中に出る定数も含む（畳んだ形の文には見えていない名前も載る）。
+
+**文字列と文字**。文字列のリテラルは、Lean の書き方で、`"`、`\`、改行をエスケープして出す。前の版はそのまま出していたので、
+中身に `" は "` を含む文字列が 2 つの文字列に見え、改行を含む文字列が箇条書きの行を偽造できた（R-F4）。変数と定数の名前に
+含まれる改行も `\n` と書く。文字のリテラルは `'a'` と出す（前の版は `ofNat(97)`）。負の整数のリテラルは「−7」と出す
+（前の版は `neg(7)`。整数のインスタンスのときだけ）。
+
+```text
+すべての s（String）について、次が成り立つ。
+　・s は "x\n　・y は 0 に等しい。" に等しい。
+```
+
+**関係の辺が関係であるとき**は、辺を括弧で囲む（R-F5）。
+
+```text
+すべての a（Nat）、b（Nat）、c（Prop）について、次が成り立つ。
+　・（a は b に等しい） は c に等しい。
+```
+
+```text
+すべての a（Prop）、b（Nat）、c（Nat）について、次が成り立つ。
+　・a は （b は c に等しい） に等しい。
+```
+
+残る限界:
+
+- 固定の句で読む定数（`none`、`[]`）の書かれていない型引数、宇宙レベルだけが違う項は、同じ文になる。
+- 「既定のインスタンス」は、試作が読み込んだ環境でのインスタンス解決の結果である。同じ型に優先度の違うインスタンスが
+  あるとき、解決が選ぶほうが「既定」で、読む人が思うインスタンスと同じとは限らない。
+- `getElem!` と `getElem`（失敗しうる取り出し、証明つきの取り出し）は、名前のまま `getElem!(l, 1)` と出る。
+  位置なのかキーなのかは言わない（変数の型からしか分からない）。
+- 証明である引数の違い、`Decidable` のインスタンスの違いは出さない。前者は項として等しく、後者は判定の結果が等しいが、
+  項としては別でありうる。
 
 ## 4. 命題との対応: 何が機械的に保証され、何が保証されないか
 
@@ -435,22 +554,23 @@ postGoal(model, amountsPositive, []) が成り立つ。
 | 同じ入力から同じ出力が出ること | 時刻、乱数、環境に依存する処理が無い。2 回の実行で出力がバイト単位で一致した | 2 回の実行の観察である |
 | 5 種類の取り違えで文が変わること | 各命題の表示モデルで、<と≤、>と≥、=と≠、∧と∨、∀と∃ を 1 か所ずつ入れ替えた変種を作り、読み下しの文が変わるかを見る | 下の結果と「入れ替えの検査が保証しないこと」。この 5 種類だけの検査で、句の意味の正しさの検査ではない |
 | 違う命題が同じ文にならないこと | 全命題の文を比べる | 下の結果。有限個の比較 |
-| 読み分けるべき命題の組が、3 つの形のどれでも違う文になること | 組み立てた命題（`ReadbackCases`）の、列挙した 47 組を比べる。同じ文の組があれば `run.sh` は終了コード 1 で終わる | 4.4 節。列挙した組だけの検査 |
+| 読み分けるべき命題の組が、3 つの形のどれでも違う文になること | 組み立てた命題（`ReadbackCases`）の、列挙した 59 組を比べる。同じ文の組があれば `run.sh` は終了コード 1 で終わる | 4.4 節。列挙した組だけの検査 |
 | 読み下しの各節のパスが、数式の表示モデルの節を指していること | 出力の JSON を別のスクリプトでたどる | 下の結果 |
 
 結果（今回の実行）:
 
-- 2 段の照合に落ちて読み下しが出なかった命題: 783 のうち 0。
-- 入れ替えた変種: `flowtract` 4,616 個のうち 4,607 個で文が変わった。変わらなかった 9 個は、
+- 2 段の照合に落ちて読み下しが出なかった命題: 787 のうち 0。
+- 入れ替えた変種: `flowtract` 4,678 個のうち 4,664 個で文が変わった。変わらなかった 14 個は、
   `match` 式を含む命題（区分 C）のものである。`match` 式の中は Lean の表記のまま出し、変種の文もそこは元の項の
   表記のままなので、その中の入れ替えは文に現れない（個々の変種がそうであることまでは確かめていない）。`flowtract-supporting` は 1,932 個のうち 1,932 個、
   `project` は 41 個のうち 41 個で変わった。
-- 別の命題なのに同じ文になった組: 2 組。どちらも題材の生成された証明目標で、別々の要件体系の `model` という定数
-  （`Shop.Goals.model` と `Shop.PipelineTest.Goals.model` など）が、短い名前では同じ `model` と出るためである。
-  JSON の節は完全な名前を持っているので区別はできるが、文だけを見ると区別できない。製品では、
-  ページの中で短い名前が衝突するときに長い名前を出す、といった規則が要る（8 章）。Flowtract 自身の仕様の 759 命題には、
-  同じ文になった組は無い。
-- パス: 読み下しの節 76,083 個のうち、74,951 個のパスが数式の表示モデルの節に解決できた。1,132 個は、
+- 別の命題なのに同じ文になった組: 0 組（3 つの形と、畳んだ形の、どの文についても。組み立てた命題を含む全部の
+  命題の間で比べる）。1 組でもあれば、試作は終了コード 1 で終わる。最初の 2 つの版では、これは数えるだけで、
+  題材の 2 つの証明目標（別々の要件体系の `model` という定数を使うもの）が同じ文になっていた。この版では、
+  どの形の文も、最後に名前の行（短い名前と完全な名前の対応。3.6 節）を持つので、違う文になる。
+  同じ項である命題（束縛変数の名前を除いて）の組は、この検査から除いて一覧に出す。今回は 3 組で、
+  どれも題材の、前提の充足可能性の証明目標である（前提が同じ要件どうしでは、同じ命題になる）。
+- パス: 読み下しの節 78,415 個のうち、77,274 個のパスが数式の表示モデルの節に解決できた。1,141 個は、
   数式の木に対応する節が無い特別な位置（`let` の 2 つの部分、引数として渡された命題の中、証明に名前の付いた前提の中）である。
   解決できなかったパスは 0 個である。
 
@@ -479,7 +599,7 @@ postGoal(model, amountsPositive, []) が成り立つ。
 
 - **句の言い回しが、その規則の意味に合っていること**。「{0} は {1} 以下である」が ≤ の意味であること、
   「次の少なくとも 1 つが成り立つ」が ∨ の意味であることは、人が句の表を読んで確かめるしかない。
-  表は固定で 143 個なので、一度レビューすれば、命題ごとのレビューは要らない。これが、この方式の中心の考え方である。
+  表は固定で 147 個なので、一度レビューすれば、命題ごとのレビューは要らない。これが、この方式の中心の考え方である。
   ただし、その 1 回のレビューは本当に必要である。最初の版の句の表には、実装者が気付かなかった誤りが 2 種類あり
   （3.5 節）、独立レビューが見つけた。句が「その句が選ばれるすべての項」について正しいかは、句の文だけでなく、
   句を選ぶ条件と合わせて読まないと判断できない。
@@ -504,8 +624,8 @@ postGoal(model, amountsPositive, []) が成り立つ。
   出ることで、`Value.null` は `none` と定義されているので値としては同じだが、項としては別である。
   `sym-append-inst = sym-append-list` は 2 種類の `++` の記号が同じことで、リスト以外には注記が付く（3.5 節）。
   このほか、自然数と整数で同じ句を使う規則（`lt-nat` と `lt-int` など、`+`、`×`）は、この数え方では同じ族として数えていない。
-- 表示しない引数だけが違う命題、短い名前が同じ別の定数を使う命題は、文が同じになりうる（上の 2 組）。
-  表示しない型引数の一部は、この版で出すようにした（3.5 節）。
+- 書かれていない引数だけが違う項と、短い名前が同じ別の定数は、この版で読み分けるようにした（3.6 節）。
+  残るのは、固定の句で読む定数の、書かれていない型引数（`none`、`[]`）と、宇宙レベルだけが違う項である。
 
 製品に入れるなら、(1) 読みのモデルと逆変換を Lean の定義にして、「戻すと元の表示モデルになる」を定理にする、
 (2) 句の表に「どの 2 つの規則の句も、もう一方の句にならない」という検査を付ける、の 2 つが、機械で保証できる範囲を
@@ -516,16 +636,16 @@ postGoal(model, amountsPositive, []) が成り立つ。
 独立レビューは、コーパスの統計では見つからない誤りを、わざと組み立てた命題で見つけた。同じやり方を試作に入れた。
 
 - `research/readback/ReadbackCases.lean` は、読み分けるべき 1 点だけが違う命題の組を並べた Lean のモジュールである
-  （91 命題。自然数と整数の引き算・割り算・余り、数だけの比較、演算のまとまり方、位置とキー、証明に名前の付いた前提、
+  （118 命題。自然数と整数の引き算・割り算・余り、数だけの比較、演算のまとまり方、位置とキー、証明に名前の付いた前提、
   否定の作用域、∃ の中の「ならば」と「かつ」、∀ と ∃ の順序、範囲つきの量化、Option、Bool、個数、組の成分など）。
   レビュー担当の命題を参考に、実装者が書いた。仕様ではなく、証明もしていない（多くは偽の命題である）。
-- `research/readback/cases/must-differ.txt` は、違う文にならなければならない組を 47 組挙げる。
+- `research/readback/cases/must-differ.txt` は、違う文にならなければならない組を 59 組挙げる。
   `run.sh` は、構造化した文（全部開いた形）、表の形、1 行の形のそれぞれで、組の 2 つの文を比べ、同じものがあれば
   終了コード 1 で終わる。今回の実行では、同じ文になった組は 0 である。
 - これは列挙した組だけの検査である。挙げていない取り違えについては何も言わない。また、文が**違う**ことだけを見るので、
   それぞれの文が正しいことは、人が読んで確かめるしかない（実装者は全部の出力を読んだ。独立には確認されていない）。
-- 組み立てた命題 91 個の区分: A 87、B2 2（表示しない型引数を持つ自作の関数の 2 つ）、C 2
-  （`match` と、句の無いインスタンス `Std.TreeMap` の取り出し）。
+- 組み立てた命題 118 個の区分: A 99、B2 14（名前のまま出る関数を使うもの）、C 5
+  （`match`、句の無いインスタンス `Std.TreeMap` の取り出し、既定でないインスタンスを Lean の表記で出すもの）。
 
 出力の例（試作の出力）。「かつ」の否定と、一方だけの否定:
 
@@ -590,20 +710,20 @@ postGoal(model, amountsPositive, []) が成り立つ。
 「名前のまま出した定数」には、仕様が定義したものだけでなく、**句の無い Lean の配布物の定数**（`Except.ok`、`Option.map`、
 `List.find?` など）も数える。配布物の定数には著者の `意味:` が無いので、1 つでも含めば B2 になる。最初の版は、
 配布物の定数を数えずに B1 としていて、B1 を多く見せていた（独立レビューの指摘。10 章の m1）。`flowtract` コーパスで、
-句の無い配布物の定数を含む命題は 60 である。両方の仕様のコーパスに現れたそのような定数は 22 種類で、
-多い順に `Except.ok` 53、`Except.error` 28、`Option.map` 11、`Option.bind` 8、`Array.toList` 5、`ByteArray.data` 5、`Except.toOption` 5、`Option.getD` 4、`List.filterMap` 4、`List.find?` 4、`Option.some` 4、`List.Pairwise` 4（数は命題の数）。この版で、組の成分、`isSome`、`isNone`、`Nodup`、`any`、`all` には句を付けた。
+句の無い配布物の定数を含む命題は 64 である。両方の仕様のコーパスに現れたそのような定数は 21 種類で、
+多い順に `Except.ok` 53、`Except.error` 31、`Option.map` 11、`Option.bind` 9、`Array.toList` 5、`ByteArray.data` 5、`Option.some` 5、`Except.toOption` 5、`Option.getD` 4、`List.filterMap` 4、`List.find?` 4、`List.Pairwise` 4（数は命題の数）。この版で、組の成分、`isSome`、`isNone`、`Nodup`、`any`、`all` には句を付けた。
 
 | コーパス | A | B1 | B2 | C | D |
 |---|---|---|---|---|---|
-| `flowtract`（472 命題） | 0 | 241（51.0%） | 225（47.6%） | 6（1.2%） | 0 |
-| 同、大きさで重み付け（22,547 節） | 0 | 40.4% | 56.4% | 3.1% | 0 |
+| `flowtract`（476 命題） | 0 | 241（50.6%） | 228（47.8%） | 7（1.4%） | 0 |
+| 同、大きさで重み付け（22,889 節） | 0 | 39.8% | 56.0% | 4.0% | 0 |
 | `flowtract-supporting`（287 命題） | 0 | 78（27.1%） | 206（71.7%） | 3（1.0%） | 0 |
 | 同、大きさで重み付け（11,262 節） | 0 | 21.6% | 77.5% | 0.7% | 0 |
 | `project`（24 命題） | 3（12.5%） | 3（12.5%） | 18（75.0%） | 0 | 0 |
 | 同、大きさで重み付け（254 節） | 39.7% | 27.9% | 32.2% | 0 | 0 |
 
-読み下しの節を由来で分けた数（`flowtract`）: 固定の句 6,842（36.5%）、変数 5,708（30.4%）、リテラル 82（0.4%）、
-名前のまま出した定数 6,103（32.5%）、Lean の表記のまま 6。
+読み下しの節を由来で分けた数（`flowtract`）: 固定の句 6,913（36.4%）、変数 5,786（30.4%）、リテラル 82（0.4%）、
+名前のまま出した定数 6,193（32.6%）、Lean の表記のまま 7。
 
 この表の読み方についての注意:
 
@@ -611,7 +731,7 @@ postGoal(model, amountsPositive, []) が成り立つ。
   名前の意味が分からなければ、文は読めても内容は分からない。B1 は、名前ごとに著者の説明を出せるというだけである。
 - `project` の B2 が多いのは、生成された証明目標 18 個が `postGoal(model, amountsPositive, [])` のような 1 行で、
   題材が作った定数 `model`（実装のモデル）に `意味:` が無いためである。
-- C の 9 命題の Lean の表記の部分は、`match` 式 8 か所と証明項 1 か所である。
+- C の 10 命題の Lean の表記の部分は、`match` 式 9 か所と証明項 1 か所である。
   証明項を含む命題は、最初の版では C に数えていなかった（証明の中身は命題の意味に関わらない、という理由で）。
   読めていない部分があることに変わりはないので、この版では C に数える。変数である証明（名前の付いた前提の証明）は、
   変数として読む。
@@ -621,8 +741,8 @@ postGoal(model, amountsPositive, []) が成り立つ。
 
 | 構文 | 出現 | 今の扱い | 理由 |
 |---|---|---|---|
-| `match` 式（定理の文の中） | 8 か所 | 式全体を Lean の表記のまま出す | Lean は `match` を補助定数（`….match_1`）の適用にコンパイルする。場合分けの枝と型を、補助定数の型から組み立て直して照合する規則が要るが、作っていない |
-| `match` や再帰を使う定義の本体 | 用語集の定義 926 のうち、再帰で読まなかったもの 63、大きすぎたもの 1。`match` を含んで展開しなかった数は数えていない | 名前のまま出し、展開しない | 同上。再帰は、展開が止まらない |
+| `match` 式（定理の文の中） | 9 か所 | 式全体を Lean の表記のまま出す | Lean は `match` を補助定数（`….match_1`）の適用にコンパイルする。場合分けの枝と型を、補助定数の型から組み立て直して照合する規則が要るが、作っていない |
+| `match` や再帰を使う定義の本体 | 用語集の定義 934 のうち、再帰で読まなかったもの 64、大きすぎたもの 1。`match` を含んで展開しなかった数は数えていない | 名前のまま出し、展開しない | 同上。再帰は、展開が止まらない |
 | 証明項（構造体のフィールドに証明が入っているもの） | 1 か所 | Lean の表記のまま（証明の名前）を出す | 証明の中身は命題の意味に関わらないので、読み下さない |
 | 句の無いインスタンスの演算（`getElem?`、`Nat.cast`） | 仕様のコーパスに 0 か所（組み立てた命題に 1 か所） | Lean の表記のまま出す | 3.5 節の規則。意味の分からない句を当てない |
 | `let` | 31 か所 | 「〔{0} を {1} と置いて、{2}〕」の句で読む | 読めるが、構造体の更新（`{ s with f := v }`）は Lean が全フィールドを書き出した形にするので、長い 1 行になる（例 8） |
@@ -654,6 +774,7 @@ output に現れるすべての row（Row）（1 つも現れなければ何も�
 　・次のすべてを満たす amount（Int） が少なくとも 1 つ存在する。
 　　・row の 2 番目の値（先頭を 0 番目と数える。その位置に値が無ければ「無し」） は「有り」であり、その中身は NULL でない整数値 amount である。
 　　・amount は 0 より大きい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Row ＝ Flowtract.Sql.Row、Database ＝ Flowtract.Sql.Database、Table ＝ Flowtract.Sql.Table
 ```
 
 - 業務: 出力のどの行についても、ある整数 amount があって、それが 0 より大きい、という骨組みは読める。位置の句は
@@ -682,6 +803,7 @@ fun db output =>
 　・db(ordersTable) は「有り」であり、その中身は orders である。
 　・すべての row（Row）について、次が成り立つ。
 　　・output の中で row が現れる回数 は expectedRows(orders) の中で row が現れる回数 以下である。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Table ＝ Flowtract.Sql.Table、ordersTable ＝ Shop.ordersTable、Row ＝ Flowtract.Sql.Row、expectedRows ＝ Shop.expectedRows、Database ＝ Flowtract.Sql.Database
 ```
 
 この命題が使う定義 `expectedRows` の、用語集での出力（1 行目は著者の記述ではなく引数の表示。その下が読み下し）:
@@ -757,6 +879,7 @@ fun db output =>
 　　　　　・rowResult(c, r, p#2) は proved に等しくない。
 ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。
 【式1】 ＝ version(r の impl)
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Checkers ＝ Flowtract.Checkers、Request ＝ Flowtract.Request、exitCode ＝ Flowtract.Cli.exitCode、verifyOutcome ＝ Flowtract.Cli.verifyOutcome、propositions ＝ Flowtract.SpecIdentity.propositions、Request.spec ＝ Flowtract.Request.spec、PropSpec ＝ Flowtract.PropSpec、HasAnomaly ＝ Flowtract.HasAnomaly、HasConflict ＝ Flowtract.HasConflict、propositionPrecheck ＝ Flowtract.propositionPrecheck、HasCheckedProof ＝ Flowtract.HasCheckedProof、evidence ＝ Flowtract.Request.evidence、ProofEvidence ＝ Flowtract.ProofEvidence、ProofEvidence.key ＝ Flowtract.ProofEvidence.key、PropSpec.key ＝ Flowtract.PropSpec.key、checkedProof ＝ Flowtract.checkedProof、version ＝ Flowtract.ImplIdentity.version、impl ＝ Flowtract.Request.impl、HasVerdict ＝ Flowtract.HasVerdict、refuted ＝ Flowtract.Verdict.refuted、evidenceVerdict ＝ Flowtract.evidenceVerdict、HasSatConflict ＝ Flowtract.HasSatConflict、statedFor ＝ Flowtract.SpecIdentity.statedFor、used ＝ Flowtract.Artifact.used、artifact ＝ Flowtract.ProofEvidence.artifact、AssumptionSet ＝ Flowtract.AssumptionSet、CarriesSat ＝ Flowtract.CarriesSat、witnessed ＝ Flowtract.SatResult.witnessed、sameAssumptions ＝ Flowtract.sameAssumptions、statedSatOf ＝ Flowtract.statedSatOf、usedSatOf ＝ Flowtract.usedSatOf、HasSubContradiction ＝ Flowtract.HasSubContradiction、subAssumptions ＝ Flowtract.subAssumptions、contradictory ＝ Flowtract.SatResult.contradictory、HasSuperWitness ＝ Flowtract.HasSuperWitness、WellFormed ＝ Flowtract.SpecIdentity.WellFormed、allAssumptions ＝ Flowtract.SpecIdentity.allAssumptions、SpecIdentity.target ＝ Flowtract.SpecIdentity.target、Request.target ＝ Flowtract.Request.target、Checkers.spec ＝ Flowtract.Checkers.spec、specDigest ＝ Flowtract.SpecIdentity.specDigest、BindingsValid ＝ Flowtract.BindingsValid、binding ＝ Flowtract.ProofEvidence.binding、genBinding ＝ Flowtract.genBinding、EvidenceMatched ＝ Flowtract.EvidenceMatched、VersionValid ＝ Flowtract.VersionValid、closureOrder ＝ Flowtract.Request.closureOrder、Graph ＝ Flowtract.Dependency.Graph、ExecConfig ＝ Flowtract.ExecConfig、graph ＝ Flowtract.Checkers.graph、compiledArtifact ＝ Flowtract.VersionIdentity.compiledArtifact、config ＝ Flowtract.Checkers.config、configuration ＝ Flowtract.VersionIdentity.configuration、checkClosure ＝ Flowtract.Dependency.checkClosure、closureIdentity ＝ Flowtract.Dependency.closureIdentity、closure ＝ Flowtract.VersionIdentity.closure、semanticsDigest ＝ Flowtract.VersionIdentity.semanticsDigest、semantics ＝ Flowtract.Checkers.semantics、atomicWrites ＝ Flowtract.ExecConfig.atomicWrites、dialect ＝ Flowtract.ExecConfig.dialect、supportedDialect ＝ Flowtract.supportedDialect、engine ＝ Flowtract.ExecConfig.engine、supportedEngine ＝ Flowtract.supportedEngine、supportedKind ＝ Flowtract.supportedKind、readsDeclared ＝ Flowtract.readsDeclared、resolve ＝ Flowtract.Checkers.resolve、closureStatus ＝ Flowtract.closureStatus、supported ＝ Flowtract.ClosureStatus.supported、TypesValid ＝ Flowtract.TypesValid、ReqTypeValid ＝ Flowtract.ReqTypeValid、ReqDef ＝ Flowtract.ReqDef、req ＝ Flowtract.ReqLib.req、lib ＝ Flowtract.Checkers.lib、statement ＝ Flowtract.PropSpec.statement、ReqDef.target ＝ Flowtract.ReqDef.target、targetSchema ＝ Flowtract.targetSchema、columns ＝ Flowtract.ReqDef.columns、AssumptionDef ＝ Flowtract.AssumptionDef、assume ＝ Flowtract.ReqLib.assume、AssumptionsScoped ＝ Flowtract.AssumptionsScoped、declared ＝ Flowtract.AssumptionDef.declared、LegitimateInput ＝ Flowtract.LegitimateInput、sources ＝ Flowtract.Dependency.Graph.sources、Edge ＝ Flowtract.Dependency.Edge、Node ＝ Flowtract.Dependency.Node、find? ＝ Flowtract.Dependency.Graph.find?、declaredDeps ＝ Flowtract.Dependency.Node.declaredDeps、kind ＝ Flowtract.Dependency.Node.kind、incremental ＝ Flowtract.Dependency.NodeKind.incremental、rowResult ＝ Flowtract.rowResult、proved ＝ Flowtract.Result.proved
 ```
 
 - 業務: 「同値」の両側と、右側が 10 個の条件の「すべて」であること、最後が「少なくとも 1 つ」であることは追える。
@@ -856,6 +979,7 @@ fun db output =>
 　　　　　　・w#4 の key は PropSpec.key(p#3) に等しい。
 ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。
 【式1】 ＝ assumptionConflicts(mkReport(c, r))
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Checkers ＝ Flowtract.Checkers、Request ＝ Flowtract.Request、assumptionConflicts ＝ Flowtract.Report.assumptionConflicts、mkReport ＝ Flowtract.mkReport、AssumptionConflict ＝ Flowtract.AssumptionConflict、subAssumptions ＝ Flowtract.subAssumptions、contradicted ＝ Flowtract.AssumptionConflict.contradicted、assumptions ＝ Flowtract.AssumptionConflict.assumptions、witnesses ＝ Flowtract.AssumptionConflict.witnesses、contradictions ＝ Flowtract.AssumptionConflict.contradictions、SatEvidence ＝ Flowtract.SatEvidence、propositions ＝ Flowtract.SpecIdentity.propositions、spec ＝ Flowtract.Request.spec、PropSpec ＝ Flowtract.PropSpec、evidence ＝ Flowtract.Request.evidence、ProofEvidence ＝ Flowtract.ProofEvidence、ProofEvidence.key ＝ Flowtract.ProofEvidence.key、PropSpec.key ＝ Flowtract.PropSpec.key、CarriesSat ＝ Flowtract.CarriesSat、witnessed ＝ Flowtract.SatResult.witnessed、sameAssumptions ＝ Flowtract.sameAssumptions、statedFor ＝ Flowtract.SpecIdentity.statedFor、statedSatOf ＝ Flowtract.statedSatOf、version ＝ Flowtract.ImplIdentity.version、impl ＝ Flowtract.Request.impl、used ＝ Flowtract.Artifact.used、artifact ＝ Flowtract.ProofEvidence.artifact、usedSatOf ＝ Flowtract.usedSatOf、propositionPrecheck ＝ Flowtract.propositionPrecheck、mk ＝ Flowtract.SatEvidence.mk、attemptRow ＝ Flowtract.attemptRow、contradictory ＝ Flowtract.SatResult.contradictory、AssumptionSet ＝ Flowtract.AssumptionSet、HasSatClaim ＝ Flowtract.HasSatClaim、HasSatConflict ＝ Flowtract.HasSatConflict、HasSubContradiction ＝ Flowtract.HasSubContradiction、HasSuperWitness ＝ Flowtract.HasSuperWitness、SatEvidence.key ＝ Flowtract.SatEvidence.key
 ```
 
 - 業務: 読めない。正しく読み下されているが、同値の中の存在、その中の条件の並び、という入れ子と、`w#2`、`p#3`、`d#3` といった
@@ -939,6 +1063,7 @@ t#4 に現れるすべての r#5（Row）（1 つも現れなければ何も求�
 　・HasSchema(r#5, s) が成り立つ。 ▸
 ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。
 【式1】 ＝ dropTable(db, n)
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Semantics ＝ Flowtract.Semantics、Database ＝ Flowtract.Sql.Database、Table ＝ Flowtract.Sql.Table、NodeProgram ＝ Flowtract.Pipeline.NodeProgram、Schema ＝ Flowtract.Sql.Schema、create ＝ Flowtract.Pipeline.NodeProgram.create、incremental ＝ Flowtract.Pipeline.NodeProgram.incremental、dropTable ＝ Flowtract.Pipeline.dropTable、Row ＝ Flowtract.Sql.Row、HasSchema ＝ Flowtract.Sql.Row.HasSchema、SqlType ＝ Flowtract.Sql.SqlType、Value ＝ Flowtract.Sql.Value、Value.HasType ＝ Flowtract.Sql.Value.HasType、Datum ＝ Flowtract.Sql.Datum、Datum.HasType ＝ Flowtract.Sql.Datum.HasType、Incremental ＝ Flowtract.Pipeline.Incremental、refreshQuery ＝ Flowtract.Pipeline.NodeProgram.refreshQuery、query ＝ Flowtract.Pipeline.Incremental.query、methodSupported ＝ Flowtract.Pipeline.NodeProgram.methodSupported、nodeSem ＝ Flowtract.Pipeline.nodeSem
 ```
 
 - 業務: 読めない。前提のそれぞれが「すべての … について、前提が成り立つならば、… について、次が成り立つ」という
@@ -998,6 +1123,7 @@ t#4 に現れるすべての r#5（Row）（1 つも現れなければ何も求�
 　1. HasSchema(r#5, s) が成り立つ。 ▸
 ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。
 【式1】 ＝ dropTable(db, n)
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Semantics ＝ Flowtract.Semantics、Database ＝ Flowtract.Sql.Database、Table ＝ Flowtract.Sql.Table、NodeProgram ＝ Flowtract.Pipeline.NodeProgram、Schema ＝ Flowtract.Sql.Schema、create ＝ Flowtract.Pipeline.NodeProgram.create、incremental ＝ Flowtract.Pipeline.NodeProgram.incremental、dropTable ＝ Flowtract.Pipeline.dropTable、Row ＝ Flowtract.Sql.Row、HasSchema ＝ Flowtract.Sql.Row.HasSchema、SqlType ＝ Flowtract.Sql.SqlType、Value ＝ Flowtract.Sql.Value、Value.HasType ＝ Flowtract.Sql.Value.HasType、Datum ＝ Flowtract.Sql.Datum、Datum.HasType ＝ Flowtract.Sql.Datum.HasType、Incremental ＝ Flowtract.Pipeline.Incremental、refreshQuery ＝ Flowtract.Pipeline.NodeProgram.refreshQuery、query ＝ Flowtract.Pipeline.Incremental.query、methodSupported ＝ Flowtract.Pipeline.NodeProgram.methodSupported、nodeSem ＝ Flowtract.Pipeline.nodeSem
 ```
 
 #### 例 7（読めなかった部分がある例）: 検証の成立が意味すること — `Flowtract.Verify.verified_run`
@@ -1023,7 +1149,7 @@ t#4 に現れるすべての r#5（Row）（1 つも現れなければ何も求�
                               t ∈ i.translation.sources → (db t.table).isSome = true) →
                             (∀ (a : AssumptionDef),
                                 a ∈ as → a.holds (Resolved.erase (layout i.translation) db)) →
-                              verified_run.match_1 (fun x => Prop) p.kind
+                              confirmed_counterexample_realizable.match_1 (fun x => Prop) p.kind
                                 (fun _ =>
                                   ∀ (t : Sql.Table),
                                     Translate.closureStmtsSem (coreEnv ctx) (layout i.translation)
@@ -1072,10 +1198,11 @@ spec(i) の propositions に現れるすべての p（PropSpec）（1 つも現�
 　　　　・as に現れるすべての a#2（AssumptionDef）（1 つも現れなければ何も求めない）について、次が成り立つ。
 　　　　　・holds(a#2, erase(【式1】, db)) が成り立つ。 ▸
 　　　次が成り立つ。
-　　　　・‹verified_run.match_1 (fun x => Prop) p.kind (fun _ => ∀ (t : Sql.Table), Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db (Outcome.success t) → rd.post (Resolved.erase (layout i.translation) db) t) fun _ => (∃ t, Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db (Outcome.success t)) ∧ ∀ (o : Outcome Sql.Table), Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db o → ∃ t, o = Outcome.success t› が成り立つ。
+　　　　・‹confirmed_counterexample_realizable.match_1 (fun x => Prop) p.kind (fun _ => ∀ (t : Sql.Table), Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db (Outcome.success t) → rd.post (Resolved.erase (layout i.translation) db) t) fun _ => (∃ t, Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db (Outcome.success t)) ∧ ∀ (o : Outcome Sql.Table), Translate.closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts i.translation.target db o → ∃ t, o = Outcome.success t› が成り立つ。
 ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。
 【式1】 ＝ layout(i の translation)
 【式2】 ＝ stmts(i の translation)
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： StepInput ＝ Flowtract.Translate.StepInput、Format ＝ Flowtract.Cli.Format、Input ＝ Flowtract.Verify.Input、ReqLib ＝ Flowtract.ReqLib、step ＝ Flowtract.Translate.step、done ＝ Flowtract.Translate.StepOutput.done、translation ＝ Flowtract.Verify.Input.translation、shape ＝ Flowtract.ReqLib.shape、libOf ＝ Flowtract.Verify.libOf、consts ＝ Flowtract.Verify.Input.consts、entries ＝ Flowtract.Verify.entries、Entry ＝ Flowtract.Verify.Entry、proofAccepted ＝ Flowtract.Verify.Entry.proofAccepted、proofClean ＝ Flowtract.Verify.Entry.proofClean、ProofHolds ＝ Flowtract.Verify.Entry.ProofHolds、Expected ＝ Flowtract.Verify.Expected、expected ＝ Flowtract.Verify.Entry.expected、Certified ＝ Flowtract.Verify.GoalTerm.Certified、toTree ＝ Flowtract.Verify.Model.toTree、model ＝ Flowtract.Verify.Input.model、proof ＝ Flowtract.Verify.Expected.proof、exitCode ＝ Flowtract.Cli.exitCode、outcome ＝ Flowtract.Verify.outcome、propositions ＝ Flowtract.SpecIdentity.propositions、spec ＝ Flowtract.Verify.Input.spec、PropSpec ＝ Flowtract.PropSpec、AssumptionSet ＝ Flowtract.AssumptionSet、ReqDef ＝ Flowtract.ReqDef、AssumptionDef ＝ Flowtract.AssumptionDef、statedFor ＝ Flowtract.SpecIdentity.statedFor、req ＝ Flowtract.ReqLib.req、statement ＝ Flowtract.PropSpec.statement、assume ＝ Flowtract.ReqLib.assume、some ＝ Option.some、Ctx ＝ Flowtract.Sql.Ctx、FullDb ＝ Flowtract.Resolved.FullDb、FullConforms ＝ Flowtract.Resolved.FullConforms、sources ＝ Flowtract.Translate.Translation.sources、Table ＝ Flowtract.Schema.Table、FullRow ＝ Flowtract.Resolved.FullRow、table ＝ Flowtract.Schema.Table.table、RowConforms ＝ Flowtract.Resolved.RowConforms、columns ＝ Flowtract.Schema.Table.columns、Column ＝ Flowtract.Schema.Column、SqlType ＝ Flowtract.Sql.SqlType、sem? ＝ Flowtract.Schema.Column.sem?、Value ＝ Flowtract.Sql.Value、v ＝ Flowtract.Resolved.Cell.v、Value.HasType ＝ Flowtract.Sql.Value.HasType、Datum ＝ Flowtract.Sql.Datum、Datum.HasType ＝ Flowtract.Sql.Datum.HasType、holds ＝ Flowtract.AssumptionDef.holds、erase ＝ Flowtract.Resolved.erase、layout ＝ Flowtract.Verify.layout、absent ＝ Flowtract.AssumptionDef.absent、pred ＝ Flowtract.AssumptionDef.pred、restrictTo ＝ Flowtract.restrictTo、tables ＝ Flowtract.AssumptionDef.tables、stmts ＝ Flowtract.Translate.Translation.stmts
 ```
 
 - この定理は Flowtract の中心の主張（終了コード 0 が何を意味するか）だが、結論の最も大事な部分が `match` 式で、
@@ -1129,6 +1256,7 @@ spec(i) の propositions に現れるすべての p（PropSpec）（1 つも現�
 　　・（c の spec）(r の spec の specDigest, r の target) は「有り」であり、その中身は r の spec である。
 次が成り立つ。
 　・mkReport(Checkers〔kernel: c の kernel、audit: c の audit、counterexample: c の counterexample、satWitness: c の satWitness、satRefutation: c の satRefutation、resolve: c の resolve、lib: c の lib、registry: c の registry、catalog: c の catalog、graph: c の graph、config: c の config、semantics: c の semantics、spec: read〕, Request〔target: r の target、spec: 〔__src を r の spec と置いて、SpecIdentity〔target: __src の target、specDigest: __src の specDigest、propositions: __src の propositions、commonAssumptions: __src の commonAssumptions、unformalized: u〕〕、impl: r の impl、closureOrder: r の closureOrder、evidence: r の evidence〕) は 〔__src を mkReport(c, r) と置いて、Report〔target: __src の target、specDigest: __src の specDigest、impl: __src の impl、conditions: __src の conditions、obligations: __src の obligations、unmatched: __src の unmatched、unused: __src の unused、refutations: __src の refutations、closure: __src の closure、nodes: __src の nodes、functions: __src の functions、signatures: __src の signatures、assumptions: __src の assumptions、assumptionRows: __src の assumptionRows、unformalized: u、notGuaranteed: __src の notGuaranteed、expectedTables: __src の expectedTables、outsidePremises: __src の outsidePremises、outsideWriters: __src の outsideWriters〕〕 に等しい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： Checkers ＝ Flowtract.Checkers、Request ＝ Flowtract.Request、Digest ＝ Flowtract.Digest、SpecIdentity ＝ Flowtract.SpecIdentity、SpecIdentity.specDigest ＝ Flowtract.SpecIdentity.specDigest、Request.spec ＝ Flowtract.Request.spec、Request.target ＝ Flowtract.Request.target、SpecIdentity.mk ＝ Flowtract.SpecIdentity.mk、SpecIdentity.target ＝ Flowtract.SpecIdentity.target、propositions ＝ Flowtract.SpecIdentity.propositions、commonAssumptions ＝ Flowtract.SpecIdentity.commonAssumptions、Checkers.spec ＝ Flowtract.Checkers.spec、mkReport ＝ Flowtract.mkReport、Checkers.mk ＝ Flowtract.Checkers.mk、kernel ＝ Flowtract.Checkers.kernel、audit ＝ Flowtract.Checkers.audit、counterexample ＝ Flowtract.Checkers.counterexample、satWitness ＝ Flowtract.Checkers.satWitness、satRefutation ＝ Flowtract.Checkers.satRefutation、resolve ＝ Flowtract.Checkers.resolve、lib ＝ Flowtract.Checkers.lib、registry ＝ Flowtract.Checkers.registry、catalog ＝ Flowtract.Checkers.catalog、graph ＝ Flowtract.Checkers.graph、config ＝ Flowtract.Checkers.config、semantics ＝ Flowtract.Checkers.semantics、Request.mk ＝ Flowtract.Request.mk、Request.impl ＝ Flowtract.Request.impl、closureOrder ＝ Flowtract.Request.closureOrder、evidence ＝ Flowtract.Request.evidence、Report.mk ＝ Flowtract.Report.mk、Report.target ＝ Flowtract.Report.target、Report.specDigest ＝ Flowtract.Report.specDigest、Report.impl ＝ Flowtract.Report.impl、conditions ＝ Flowtract.Report.conditions、obligations ＝ Flowtract.Report.obligations、unmatched ＝ Flowtract.Report.unmatched、unused ＝ Flowtract.Report.unused、refutations ＝ Flowtract.Report.refutations、closure ＝ Flowtract.Report.closure、nodes ＝ Flowtract.Report.nodes、functions ＝ Flowtract.Report.functions、signatures ＝ Flowtract.Report.signatures、assumptions ＝ Flowtract.Report.assumptions、assumptionRows ＝ Flowtract.Report.assumptionRows、notGuaranteed ＝ Flowtract.Report.notGuaranteed、expectedTables ＝ Flowtract.Report.expectedTables、outsidePremises ＝ Flowtract.Report.outsidePremises、outsideWriters ＝ Flowtract.Report.outsideWriters、Report ＝ Flowtract.Report
 ```
 
 - 業務・開発とも: 読めない。Lean のソースでは `{ r.spec with unformalized := u }` と短く書かれている所が、Lean の内部では
@@ -1136,7 +1264,7 @@ spec(i) の propositions に現れるすべての p（PropSpec）（1 つも現�
 - 「形式命題の無い条件の一覧だけを取り替えても、報告のほかの部分は変わらない」という単純な内容が、文からは読み取れない。
   「s のうち f だけを v に替えたもの」と読む規則（ほかのフィールドがすべて元の値の写しであることを確かめた上で）が
   あれば大きく改善するはずだが、作っていない。
-- `flowtract` コーパスで、200 文字を超える行を持つ命題は 16 ある（最長の行は 1,212 文字）。
+- `flowtract` コーパスで、200 文字を超える行を持つ命題は 17 ある（最長の行は 1,212 文字）。
 
 #### 例 9（展開すると長くなる例）: 正常実行の証明目標 — `Shop.Goals.normalExecution`
 
@@ -1183,6 +1311,7 @@ runGoal(model, []) が成り立つ。
 　　　　　　　次が成り立つ。
 　　　　　　　　・次を満たす s（Sql.Table） が少なくとも 1 つ存在する。
 　　　　　　　　　・o は 成功（結果 s） に等しい。
+この読み下しに出る名前（短い名前 ＝ 完全な名前）： runGoal ＝ Flowtract.Verify.runGoal、model ＝ Shop.Goals.model、Ctx ＝ Flowtract.Sql.Ctx、TotalSuccess ＝ Flowtract.TotalSuccess、modelSem ＝ Flowtract.Verify.modelSem、mk ＝ Flowtract.Contract.mk、Admissible ＝ Flowtract.Verify.Admissible、Database ＝ Flowtract.Sql.Database、Sql.Table ＝ Flowtract.Sql.Table、Contract ＝ Flowtract.Contract、inputsConform ＝ Flowtract.Verify.inputsConform、inputs ＝ Flowtract.Verify.Model.inputs、Schema.Table ＝ Flowtract.Schema.Table、holds ＝ Flowtract.AssumptionDef.holds、schemaAssumption ＝ Flowtract.Verify.schemaAssumption、AssumptionDef ＝ Flowtract.AssumptionDef、absent ＝ Flowtract.AssumptionDef.absent、pred ＝ Flowtract.AssumptionDef.pred、restrictTo ＝ Flowtract.restrictTo、tables ＝ Flowtract.AssumptionDef.tables、closureSem ＝ Flowtract.Pipeline.closureSem、srcSem ＝ Flowtract.Sql.srcSem、coreEnv ＝ Flowtract.Verify.coreEnv、queryReads ＝ Flowtract.Pipeline.queryReads、queryUnfiltered ＝ Flowtract.Pipeline.queryUnfiltered、nodes ＝ Flowtract.Verify.Model.nodes、target ＝ Flowtract.Verify.Model.target、Outcome ＝ Flowtract.Outcome
 ```
 
 - 畳んだ形は、`runGoal` の適用の 1 行（先頭の固定の文を入れて 2 行）で、何も伝えない。開くと 36 行になる。
@@ -1198,7 +1327,7 @@ runGoal(model, []) が成り立つ。
 
 ### 5.4 評価のまとめ
 
-- 規則と句の表で**変換できる割合**は高い（読み下しが出ない命題は無く、Lean の表記が残るのは 9 命題）。
+- 規則と句の表で**変換できる割合**は高い（読み下しが出ない命題は無く、Lean の表記が残るのは 10 命題）。
   しかし、この数は有用性を表していない。
 - **読んで内容が分かる**と実装者が判断するのは、(1) 題材の要件の文のように、標準の演算（個数、位置、比較、NULL）で
   書かれた小さな命題、(2) 等式を並べた定理、(3) 「∀ … 前提 → 結論」で結論が短い定理、である。
@@ -1253,15 +1382,15 @@ runGoal(model, []) が成り立つ。
 
 ### 7.1 規模
 
-- 試作: Lean で 2,286 行（モデルと展開 344、句の表 263、文と JSON 874、コーパス・別名・表・検査・統計 805）。
-  ほかに、組み立てた命題のモジュールが 134 行。
+- 試作: Lean で 2,421 行（モデルと展開 344、句の表 268、文と JSON 967、コーパス・別名・表・検査・統計 842）。
+  ほかに、組み立てた命題のモジュールが 186 行。
   表示モデルと逆変換、印字は、既存の `Generator.Math` と `Generator.Pretty` をそのまま使った。
-- 句: 143 個（数式の規則表は 58 規則）。表示モデルの規則 1 つに、句が 1 つ対応するのが基本で、数式の規則を増やすときに
+- 句: 147 個（数式の規則表は 58 規則）。表示モデルの規則 1 つに、句が 1 つ対応するのが基本で、数式の規則を増やすときに
   句も 1 つ増やす、という保守になる。型クラスのメソッドに句を付けるときは、インスタンスごとの条件と、どの条件にも合わないときの
   扱いを決める必要があり（3.5 節）、句 1 つあたりの手間は、最初の版で見積もったより大きい。組み立てた命題の組も、句と一緒に増やす。
-- 実行時間: 組み立てた命題を含む 783 + 91 命題と用語集 2,132 項目で約 10 秒（1 台の開発機で 1 回計った値。ビルド済みの状態から。
-  入れ替えた変種 6,589 個の読み下しを含む）。
-- 出力: `readings.json` は約 41 MB（数式の表示モデル、3 つの形の文、用語集をすべて含む調査用の形）。製品では、
+- 実行時間: 組み立てた命題を含む 787 + 118 命題と用語集 2,145 項目で約 11 秒（1 台の開発機で 1 回計った値。ビルド済みの状態から。
+  入れ替えた変種 6,651 個の読み下しを含む）。
+- 出力: `readings.json` は約 45 MB（数式の表示モデル、3 つの形の文、用語集をすべて含む調査用の形）。製品では、
   数式と同じ表示モデルから読み下しをブラウザ側で組み立てれば、追加のデータは句の表だけで済む可能性がある。
   ただし、それは「ブラウザに意味の判断を持たせない」という今の方針との関係を整理する必要がある（8 章）。
 
@@ -1294,7 +1423,7 @@ runGoal(model, []) が成り立つ。
 ### 7.4 相互の強調（読み下しと数式の対応する部分を光らせる）
 
 - 読み下しの木の節と、その中の句の穴に入った部分は、すべて部分項のパスを持つ。数式の JSON も同じ木である。
-  今回の出力で、読み下しの節 76,083 個のうち 74,951 個のパスが、数式の木の節に解決できることを、スクリプトで確かめた
+  今回の出力で、読み下しの節 78,415 個のうち 77,274 個のパスが、数式の木の節に解決できることを、スクリプトで確かめた
   （残りは `let`、引数として渡された命題の中、証明に名前の付いた前提の中で、数式の木に対応する節が無い）。
 - したがって、読み下しの 1 句にポインタを置くと数式の対応する部分を強調する、その逆も、データの上では可能である。
   画面での実装と確認は、ビューワーの試作の担当に渡した（`readings.json`）。この調査では画面は作っていない。
@@ -1331,13 +1460,13 @@ runGoal(model, []) が成り立つ。
 | 番号 | 事項 | 実装者の案 |
 |---|---|---|
 | RB-1 | 読み下しを製品（カタログ）に入れるか。入れるなら、主の形と従の形 | 入れる。主は構造化した文、従は表の形（8.1） |
-| RB-2 | 固定の句の表（143 個）を誰がレビューし、承認するか。変更の手続き | 表は人が書いた固定の文として、記号の説明（数式の symbol reference）と同じ扱いにする。独立した AI のレビューのあと、オーナーが読む。句ごとに、選ばれる条件と、読み分けるべき命題の組（4.4 節）を付ける |
+| RB-2 | 固定の句の表（147 個）を誰がレビューし、承認するか。変更の手続き | 表は人が書いた固定の文として、記号の説明（数式の symbol reference）と同じ扱いにする。独立した AI のレビューのあと、オーナーが読む。句ごとに、選ばれる条件と、読み分けるべき命題の組（4.4 節）を付ける |
 | RB-3 | 利用者が定義に「読み方」の文を付けられるようにするか（著者の記述が機械の読み下しの中に入る） | 当面は入れない。名前と `意味:` と展開で足りるかを、実務の要件で見てから決める |
 | RB-4 | 読み下しの位置づけの文言。「機械が命題から作った文であり、句の言い回しは人がレビューしたもので、忠実さの数学的な保証ではない」と画面と文書に書くこと | 書く。カタログの信頼境界（数式の照合の限界と同じ節）に加える |
 | RB-5 | 表の形での並べ替え（結論側の ∀ を対象に集める）、`x = some v` を「{0} は「有り」であり、その中身は {1} である」と読むこと、`∀ x ∈ l` を「l に現れるすべての x」と読むこと、のように、式の形を少し変えて見せる読み方を認めるか | 認める。どれも意味を変えないが、命題ごとに機械で照合しているのは後の 2 つだけである（読みのモデルの逆変換）。表の並べ替えは照合の対象に加える |
 | RB-6 | 読み下しを組み立てる場所。Lean で全部作る（データが大きくなる）か、ブラウザで表示モデルと句の表から組み立てる（ブラウザに規則の適用を持たせる）か | Lean で作る。ブラウザは描画だけ、という今の方針を保つ。データの大きさは測ってから対処する |
 | RB-7 | 句の表の言語（日本語だけか、英語も持つか） | Flowtract 自身の仕様は日本語なので、まず日本語。英語は利用者の要望が出てから |
-| RB-8 | `match` の読み下しと、構造体の更新（`{ s with … }`）の読み下しを E5-C の範囲に入れるか | 構造体の更新は入れる（効果が大きく、照合もできる）。`match` は、定理の文の 8 か所と中心の定理（例 7）に効くので入れたいが、作業の量を見積もってから |
+| RB-8 | `match` の読み下しと、構造体の更新（`{ s with … }`）の読み下しを E5-C の範囲に入れるか | 構造体の更新は入れる（効果が大きく、照合もできる）。`match` は、定理の文の 9 か所と中心の定理（例 7）に効くので入れたいが、作業の量を見積もってから |
 | RB-10 | 型ごとの注記（自然数の減算など）の文言。この版はカタログの記号の説明から取ったが、その記号の説明の文言自体は承認されていない。整数の除算と余りについて「Lean の整数の定義による」より踏み込んで書くか | 記号の説明と読み下しで同じ文言を使う（出どころを 1 つにする）。整数の除算と余りは、定義を確かめた上で具体的に書く |
 | RB-11 | 表示しない型引数を出す規則（3.5 節）で、`Except.ok` のエラーの側の型などが多くの読み下しに出るようになった。正確さと読みやすさのどちらを取るか | 出す。省くなら、どの定数で省いてよいかを句の表と同じ扱いで決める |
 | RB-9 | 読み下しの生成を、製品の信頼境界と義務（Obligations.lean）にどう載せるか | 読み下しは検証の判定に関わらないレビューの補助なので、数式と同じく、照合とその限界を書く。新しい義務は、読みのモデルの逆変換を Lean の定義にした時点で検討する |
@@ -1345,8 +1474,8 @@ runGoal(model, []) が成り立つ。
 ## 9. 実行したこと、していないこと
 
 - 実行した（この版。main を取り込んだあとの状態で、`formal/` と題材プロジェクトをビルドし直してから）:
-  `research/readback/` での `lake build`（成功）、`bash research/readback/run.sh`（終了コード 0。2 回実行し、
-  `readings.json` がバイト単位で一致。読み分けるべき 47 組の検査を含み、同じ文の組は 0）、
+  `research/readback/` での `lake build`（成功）、`bash research/readback/run.sh`（終了コード 0。3 回実行し、
+  `readings.json` がバイト単位で一致。読み分けるべき 59 組の検査を含み、同じ文の組は 0）、
   出力の JSON のパスの解決の検査（この文書を生成するスクリプトの中で）。
 - 変更していない: `formal/` 以下、製品のコード、カタログの出力。したがって `formal/scripts/verify.sh` は実行していない
   （対象に変更が無い）。
@@ -1392,7 +1521,28 @@ m5 の各項目:
 | フィールドの参照と関数適用の表示が不ぞろい | 変えていない。6.1 節に残る危険として書いた |
 | 証明を引数に取る `f(n, ‹h›)` が区分 A のままだった | 変数である証明は変数として読む。変数でない証明項は Lean の表記のまま出し、区分 C に数える |
 
-### 10.3 この対応で変わった数
+### 10.3 2 回目のレビュー（1 回目の対応の確認）の指摘と対応
+
+1 回目の対応を確かめる独立のレビューは、M1 から M3 と m1 を解消されたと判断し、そのうえで新しい指摘を出した。
+下は、その指摘と、この版でしたことである。**この対応は、まだ独立に確認されていない**。レビューが通ったとは言わない。
+
+| 番号 | 重さ | 指摘 | この版でしたこと | 残ること |
+|---|---|---|---|---|
+| R-F1 | 重大 | 値である暗黙の引数が落ちる。`def g {n : Nat} (x : Nat) := n + x` で、偽の `@g 1 5 = @g 2 5` と真の `@g 1 5 = @g 1 5` が、どの形でも同じ文になる（型である引数だけを出していた） | 書かれている引数の型から決まらない、書かれていない引数を、型・値・インスタンスの別なく出す（3.6 節の規則）。出さないのは、証明、`Decidable`、既定のインスタンス、その出力引数だけ | 固定の句で読む定数の型引数（`none`、`[]`）と宇宙レベル。既定のインスタンスの判定は信頼するエラボレータのコード |
+| R-F3 | 重大 | 短い名前が 1 つの読み下しの中でしか一意でない。`A.ok n` と `B.ok n`、`A.R` と `B.R` についての命題が同じ文になり、実物でも題材の 2 つの証明目標（別の `model`）が、畳んだ形でも開いた形でも同じ文だった | どの形の文にも、最後に名前の行（短い名前 ＝ 完全な名前）を付けた。エクスポート全体で、違う命題が同じ文になる組が 1 つでもあれば、試作は終了コード 1 で終わる（同じ項である命題の組は除いて一覧に出す）。今回の実行で、違う命題が同じ文の組は 0、同じ命題の組は 3 | 名前の行は長い。畳んだ形にも、展開の中の名前が載る |
+| R-F2 | 軽微 | 名前のまま出る適用の、書かれていないインスタンス（`@max Nat revMax a b`、法則を満たさない `BEq` での `contains`、`erase`） | R-F1 の規則に含めた。既定でないインスタンスは Lean の表記で出し、その命題は区分 C | 同上 |
+| R-F4 | 軽微 | 文字列のリテラルがエスケープされない（中の `"` で 2 つの文字列に見える。改行で箇条書きの行を偽造できる） | Lean の書き方でエスケープして出す。名前の中の改行も `\n` と書く | — |
+| R-F5 | 軽微 | 辺が関係である関係に括弧が無い | 辺を括弧で囲む | — |
+| 注記 | — | 文字のリテラルが `ofNat(97)`、負のリテラルが `neg(7)` と出る | `'a'`、「−7」と出す | 整数以外の型の符号の反転は、句が無く、Lean の表記のまま出る |
+| 注記 | — | `getElem!`、`getElem` が位置かキーかを言わない | 変えていない。3.6 節の限界に書いた | 残る |
+
+レビュー担当の命題にならって、`ReadbackCases.lean` に命題を足し、`cases/must-differ.txt` の組を 59 組にした。
+
+読み下しの出力の形で変わったこと（画面の試作が追うべきこと）は、`research/readback/README.md` に書いた:
+レコードの `names`、どの文の形にも付く最後の名前の行、理由 `hidden-instance` と `hidden-argument`、
+書かれていない引数の中の部分項のパス（`/~k`）、文字列のリテラルのエスケープ。新しい節の種類は無い。
+
+### 10.4 この対応で変わった数
 
 区分の数え方（m1、証明項）と句の条件（M1）を変え、main の取り込みでコーパス自体も変わった（`flowtract` の命題の数が変わった）。
 したがって、最初の版の数と、この版の数は、そのままは比べられない。この版の数は、すべてこの版の実行から計算したものである。

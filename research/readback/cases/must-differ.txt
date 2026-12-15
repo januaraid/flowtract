@@ -47,3 +47,16 @@ ReadbackCases.anyBig ReadbackCases.allBig
 ReadbackCases.firstLess ReadbackCases.secondLess
 ReadbackCases.joinText ReadbackCases.joinList
 ReadbackCases.namedProof ReadbackCases.plainPremise
+# second review: arguments that are not written, equal short names, literals, relations of relations
+ReadbackCases.hiddenOne ReadbackCases.hiddenSame
+ReadbackCases.maxDefault ReadbackCases.maxOther
+ReadbackCases.containsDefault ReadbackCases.containsOther
+ReadbackCases.eraseDefault ReadbackCases.eraseOther
+ReadbackCases.okA ReadbackCases.okB
+ReadbackCases.amountA ReadbackCases.amountB
+ReadbackCases.quoteOne ReadbackCases.quoteTwo
+ReadbackCases.lineBreak ReadbackCases.noLineBreak
+ReadbackCases.relLeft ReadbackCases.relRight
+ReadbackCases.letterA ReadbackCases.letterB
+ReadbackCases.minusSeven ReadbackCases.plusSeven
+ReadbackCases.atOrFail ReadbackCases.keyOrFail
