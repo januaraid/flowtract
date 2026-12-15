@@ -7,22 +7,24 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > product, written and machine-checked in Lean; a requirement catalog viewer; a command
 > that reads the compiled artifacts of Dataform and dbt (`flowtract read`); a command
 > that converts the compiled SQL of a table and of its dependencies into the formal model
-> for a small fragment of GoogleSQL (`flowtract translate`); and, since phase E3, the
-> first version of the verification itself: `flowtract instruct` generates the proof
-> goals and a work package, `flowtract check` checks drafts, and `flowtract verify`
-> checks Lean proofs with the Lean kernel. One table of the fictional test project
-> (`mart.valid_orders`) was verified end to end from real Dataform and dbt artifacts.
-> The supported SQL is very small (one table, a filter, two value types), incremental
-> tables are refused, counterexamples are not checked, there is no distribution, and the
-> verification commands were run only on one Windows development machine and in a few
-> runs on GitHub runners (Linux, Windows, macOS). On 2026-12-15 the owner approved the
-> basic design and the direction of the implementation of phase E3 — not the validity
-> of the individual propositions, of the formalization or of the implementation — and
-> decided changes that are not implemented yet (phase E3.5, then counterexample
-> checking in E4; see
-> [Decided on 2026-12-15, not implemented yet](#decided-on-2026-12-15-not-implemented-yet)).
-> What a successful verification means and does not mean today is stated under
-> [Verifying](#verifying-a-final-table). See [Current status](#current-status).
+> for a small fragment of GoogleSQL (`flowtract translate`); and the verification
+> itself: `flowtract instruct` generates the proof goals and a work package,
+> `flowtract check` checks drafts, and `flowtract verify` checks Lean proofs — and
+> counterexample candidates — with the Lean kernel. One table of the fictional test
+> project (`mart.valid_orders`) was verified end to end from real Dataform and dbt
+> artifacts, including the proof that no run of its formal model fails. The supported SQL is very
+> small (one table, a filter, two value types), incremental tables are refused, and
+> there is no distribution: Flowtract is built from source (see
+> [Installation and a first run](#installation-and-a-first-run)). On 2026-12-15 the
+> owner approved the basic design and the direction of the implementation of phase E3 —
+> not the validity of the individual propositions, of the formalization or of the
+> implementation — and ordered the phases E3.5 (completion of the formal guarantees,
+> build area, external Lean packages) and E4 (checking of counterexamples). The
+> implementer's work on both is described in this file; **nothing of it is approved by
+> the owner**, and its final state was run on one Windows development machine only
+> (what ran on which system is listed under [Current status](#current-status)).
+> What a successful verification means and does not mean is stated under
+> [Verifying](#verifying-a-final-table).
 
 ## The problem
 
@@ -48,6 +50,125 @@ from the compiled artifacts of the frameworks' official command lines, and never
 guess at semantics that are not there. BigQuery (GoogleSQL) is the first SQL dialect to
 be formalized; anything outside the formalized fragment is rejected, not approximated.
 
+## Installation and a first run
+
+**There is no distribution yet** (no installer, no release, no package): Flowtract is
+built from source, and some of what follows is a stated gap, not a finished procedure.
+The officially supported systems are Windows x86_64, Linux x86_64 and macOS arm64;
+which of them the present state was actually run on is listed under
+[Current status](#current-status).
+
+What you need:
+
+- **Lean**, through [elan](https://github.com/leanprover/elan); the toolchain is pinned
+  in `formal/lean-toolchain` and fetched by elan at the first build. `lean` and `lake`
+  must be on `PATH` when the verification commands run. On Windows the toolchain's own
+  `bin` directory — the output of `lean --print-prefix` followed by `\bin` — must be on
+  `PATH` as well (elan's launcher directory alone is not enough: the verifier does not
+  find the Lean DLLs, and `flowtract` ends with exit code 5 and a message that says
+  what to do). On Linux, if an executable does
+  not find the Lean shared library, put `$(lean --print-prefix)/lib/lean` on
+  `LD_LIBRARY_PATH`; on macOS no library path was needed in the one trial made.
+- **Rust**, through rustup (pinned in `rust-toolchain.toml`).
+- **Python 3.10 or later**, only for the check scripts of this repository (the scripts
+  that need it stop with a message on an older Python; the Python that came with the
+  Mac of the trial below was older).
+- **The analyzer bundle** (`flowtract_analyzer.wasm`, `flowtract_analyzer.desc`): the
+  GoogleSQL analyzer as a WebAssembly module, embedded into the command line when it is
+  built. It is not committed. Today it can be obtained in two ways only: build it from
+  the recipe in `analyzer/` (Linux x86_64, tens of minutes), or download the artifact
+  `analyzer-module` of a run of the workflow "Analyzer module" — which GitHub gives to
+  logged-in users only and keeps for a limited time. **How the bundle is distributed is
+  not decided** (an open item for the owner). `analyzer/bundle.sha256` states the
+  SHA-256 the two files must have. Without the bundle the build succeeds, and
+  `translate`, `instruct`, `check --artifact proof` and `verify` end with exit code 5;
+  `read` and the catalog commands work.
+- Dataform or dbt are needed only to compile a project of your own; the fixture of this
+  repository comes with compiled artifacts.
+
+Rough sizes, from **one** first-installation trial on an Apple Silicon Mac with 16 GB
+of memory, made at the state of phase E3 (an earlier state than the one this file
+describes; not measured again): about 7.3 GB of disk for the whole trial directory
+including optional tools (Dataform, dbt, Node, a Python), about 5.3 GB for Flowtract
+alone, of which the Lean toolchain is 3.0 GB; the product peaked at about 1.5 GB of
+memory. That trial reached an established verification of the fixture, but not from
+public information alone: the gaps it found (the bundle, how the executables are put
+together, the Python version, no installation section, no command block) are what this
+section now states. <!-- E35-PENDING: first installation and run on the Mac at the final state (the trial was made at 2216d8f) -->
+
+```sh
+# 1. the specification and the four Lean executables
+cd formal
+lake build
+lake build flowtract-model flowtract-read flowtract-translate flowtract-verify
+cd ..
+
+# 2. the command line, with the analyzer bundle embedded
+export FLOWTRACT_ANALYZER_BUNDLE=/absolute/path/to/the/bundle/directory
+cargo build --release
+```
+
+This leaves `flowtract` and `flowtract-dev` in `target/release/` and the Lean
+executables in `formal/.lake/build/bin/`. There are two ways to run them:
+
+- **Development form (nothing to assemble).** `flowtract-dev <operation>` takes the
+  places of the Lean executables as its first options: `--verifier <flowtract-verify>
+  --generator <flowtract-model>` for `verify`, `check` and `instruct`, `--translator
+  <flowtract-translate> --generator <flowtract-model>` for `translate`, `--reader
+  <flowtract-read>` for `read`, and optionally `--analyzer-bundle <dir>` instead of the
+  embedded bundle. All other options are those of the product.
+- **Product form.** `flowtract` expects the four Lean executables **in its own
+  directory**: copy the five executables (`flowtract`, `flowtract-model`,
+  `flowtract-read`, `flowtract-translate`, `flowtract-verify`) into one directory, say
+  `<somewhere>/bin`. For `translate`, `flowtract-model` also needs the compiled formal
+  package beside it, at `<somewhere>/lib/lean` (a copy of, or a link to,
+  `formal/.lake/build/lib/lean`); without it `translate` ends with exit code 5 and says
+  that the compiled formal package was not found. No script does this assembly.
+
+A first run, on the fictional shop of this repository (from the repository root; the
+same table from the Dataform artifact and from the three dbt compile results):
+
+```sh
+A=testdata/shop/artifacts/real
+T=flowtract-fixture.mart.valid_orders
+
+# product form
+flowtract verify --framework dataform --dialect googlesql --engine bigquery \
+  --project testdata/shop/dataform/flowtract --compiled $A/dataform/compile.json \
+  --target $T
+flowtract verify --framework dbt --dialect googlesql --engine bigquery \
+  --project testdata/shop/dbt/flowtract --compiled $A/dbt/creation \
+  --compiled-incremental $A/dbt/incremental --compiled-full-refresh $A/dbt/full-refresh \
+  --target $T
+
+# development form (the same runs, straight from the source tree)
+B=formal/.lake/build/bin
+target/release/flowtract-dev verify --verifier $B/flowtract-verify --generator $B/flowtract-model \
+  --framework dataform --dialect googlesql --engine bigquery \
+  --project testdata/shop/dataform/flowtract --compiled $A/dataform/compile.json \
+  --target $T
+target/release/flowtract-dev verify --verifier $B/flowtract-verify --generator $B/flowtract-model \
+  --framework dbt --dialect googlesql --engine bigquery \
+  --project testdata/shop/dbt/flowtract --compiled $A/dbt/creation \
+  --compiled-incremental $A/dbt/incremental --compiled-full-refresh $A/dbt/full-refresh \
+  --target $T
+```
+
+Expected: the first line `VERIFICATION ESTABLISHED for flowtract-fixture.mart.valid_orders`,
+exit code 0, the three business propositions reported as proved and, in its own
+section, normal execution reported as proved. A run took about 10 seconds on the
+Windows development machine (Dataform 9.9 to 10.1 s, dbt 10.2 to 10.3 s; three runs
+each). The run builds the Lean project of the fixture into a directory `.flowtract`
+inside that project, which is ignored by Git; the fixture projects need no `lake build`
+of their own for `verify` (they do for `translate`, which reads the project's ordinary
+build output). What exit code 0 means, and what it does not, is under
+[Verifying a final table](#verifying-a-final-table).
+
+The practical guides, `docs/verify-guide.md` and `docs/translate-guide.md`, are written
+**in Japanese only**; this file is the English account. The checks of this repository
+and the catalog are under
+[Building and generating the catalog](#building-and-generating-the-catalog).
+
 ## How it is meant to work
 
 1. **Requirements are Lean propositions.** A requirement on a final table is written in
@@ -60,6 +181,8 @@ be formalized; anything outside the formalized fragment is rejected, not approxi
    counterexamples are written outside Flowtract, by an external AI or by people. A
    proof is accepted only if the Lean kernel checks it against the generated goal, it
    passes an axiom audit, and its assumptions are the stated ones and are satisfiable.
+   One goal is added by Flowtract itself and cannot be left out: that under the stated
+   assumptions every run of the pipeline's formal model succeeds (no run-time error).
 4. **Every formalized condition is verified on every run**, against the whole
    dependency closure of the final table, from the current Lean specification and the
    current compiled artifacts. Nothing is carried over from an earlier run.
@@ -150,7 +273,7 @@ update today, and cannot translate one either.
 | | Responsible for |
 |---|---|
 | **People** | Whether a purpose, a requirement and its conditions are the *right* ones; whether something is missing; whether an assumption is acceptable; final approval. |
-| **External AI** (any model; optional and replaceable) | Drafting Lean propositions from a conversation with people, amending them, writing proofs. Its output is untrusted input and it never approves anything. |
+| **External AI** (any model; optional and replaceable) | Drafting Lean propositions from a conversation with people, amending them, writing proofs and counterexample candidates. Its output is untrusted input and it never approves anything. |
 | **Flowtract** | Deterministic work only: translating SQL, generating proof goals, checking proofs and structure, reporting results, and showing the specification mechanically. It calls no AI, interprets no natural language, and manages no approvals or history. |
 
 **What a formal proof does not establish.** A proof shows that an implementation
@@ -204,22 +327,21 @@ that a product implementation follows them is checked on the implementation, not
 here.
 
 - Flowtract does not modify its input files, writes only into the output directory that
-  is named, and does not replace an existing file unless told to — with one exception
-  added in phase E3: a file whose first line is the marker of generated files (the
-  generated goals module) is replaced by the next run of `instruct` or `verify` without
-  `--overwrite yes`. The check looks at the first line only: a file of your own that
-  begins with that line is treated as generated. (Decided on 2026-12-15, not
-  implemented yet: a generated file is updated automatically only when it can be
-  confirmed that no change of the user is lost, never in reliance on a marker comment
-  alone.)
-- **Not covered by these rules** (a stated limit, not approved by the owner): `verify`,
-  `check` and `instruct` run `lake build` in the Lean project they are given and remove
-  that project's build directory (`.lake/build`) before every run. The specification's
-  model of effects has no removal, and no theorem covers it. After such a run the build
-  directory holds only what the run built: run `lake build` in the project again before
-  `translate`, `docs` or an editor reads its compiled modules. (Decided on 2026-12-15,
-  not implemented yet: this removal is abolished; Flowtract will build in an area of
-  its own and leave the user's build environment alone.)
+  is named, and does not replace an existing file unless told to — with one exception:
+  a file that Flowtract generated and nobody has changed since. The three files
+  `instruct --out` writes (the goals module, the work package, the instruction text)
+  carry on their first line a marker with the SHA-256 of the rest of the file; a file
+  is replaced without `--overwrite yes` only while that line is the marker for its
+  present content. If one of them was changed, or another file is in the way, nothing
+  is written (exit code 3). A marker comment alone is never relied on (only someone who
+  writes the hash of the changed text into the first line themselves defeats this).
+- **The build area.** `verify`, `check` and `instruct` have `lake` build the Lean
+  project they are given, into a directory of Flowtract's own inside that project,
+  `<project>/.flowtract`. The specification's model of effects names this area: writing
+  is confined to it, and the only removal is that of `.flowtract/build`, at the start
+  of every run. The user's build output (`.lake/build`) is neither read, changed nor
+  removed. That the shell and `lake` keep to this is program code and is checked by
+  runs, not proved.
 - Flowtract communicates with nothing outside, never connects to BigQuery and never runs
   SQL.
 - Flowtract starts only the programs fixed for each operation.
@@ -279,31 +401,37 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   `--overwrite yes`). See
   [Translating compiled SQL](#translating-compiled-sql-into-the-formal-model).
 - `flowtract verify`, `flowtract check` and `flowtract instruct` read the artifact files
-  and the project's `flowtract.toml`, **remove the build directory of the Lean project
-  (`<project>/.lake/build`) and run `lake build` there** — which executes the project's
-  lakefile and Lean code with your rights, without a sandbox, and may make the Lean
-  toolchain manager fetch a toolchain or a dependency the project names —, run the
-  analyzer module as `translate` does, and start the verifier (`flowtract-verify`),
+  and the project's `flowtract.toml`, **have `lake` build the Lean project into
+  Flowtract's build area `<project>/.flowtract`** — which executes the project's
+  lakefile and Lean code, also the code of a proof file, with your rights, without a
+  sandbox, and may make `lake` fetch a toolchain or a package the project names —, run
+  the analyzer module as `translate` does, and start the verifier (`flowtract-verify`),
   which decides everything: it translates the SQL again, reads the requirement systems
   and the evidence from the compiled modules as literals (no code of the project is
   evaluated by it), asks the Lean kernel about every theorem, and builds the report.
-  The build directory is removed (only when `.lake` and `.lake/build` are real
-  directories inside the project; a link or junction is refused and nothing is
-  removed) so that the project's own compiled modules are the compilation of its
-  sources of that run. The build has two phases, the specification first and the
-  proofs second, with an empty artifact cache. After the first phase the verifier
+  The build area: every run takes a lock, removes `.flowtract/build` and compiles the
+  project's own modules again from their sources, in a new directory of that run and
+  with an empty artifact cache; **nothing an earlier run compiled of the project is
+  used again, so an unchanged project is not verified faster.** The user's build
+  output (`.lake/build`), the sources, `flowtract.toml` and `lake-manifest.json` are
+  not written; `translate`, `docs` and an editor keep using `.lake/build`, and no
+  `lake build` is needed after a verification. The build has two phases, the
+  specification first and the proofs second. After the first phase the verifier
   computes an identification (SHA-256) of the declarations it loaded as the
   specification; the verifier that judges loads the compiled modules into memory of
   its own, computes the identification again and ends the run with exit code 3 unless
   the two are equal, so that a compiled specification changed after the first phase —
   left changed or put back — is not what is judged (what this does not close is under
-  [Verifying](#verifying-a-final-table)). Sources,
-  `flowtract.toml` and `.lake/packages` are not touched. The compiled modules of
-  Flowtract's formal package and of the Lean distribution are taken as found; a
-  project that uses any other Lean package is refused. `verify` and `instruct` write
-  files only with `--out`, under the rules of `translate`, with the exception for
-  generated files stated above. See [Verifying](#verifying-a-final-table) and
-  `docs/verify-guide.md`.
+  [Verifying](#verifying-a-final-table)). **External Lean packages, Mathlib included,
+  can be used**: the packages the project requires are used as `lake` resolves them,
+  and their compiled modules — also those of Flowtract's formal package — and the
+  Lean distribution are taken as found in their own directories, neither rebuilt from
+  nothing nor hashed; Flowtract itself fetches nothing. Refused: a project configured
+  with `lakefile.lean` (4), a project without `lake-manifest.json` (3; run
+  `lake update` once), a `.flowtract` that is a link or otherwise not the project's own
+  (3; nothing is removed). `verify` and `instruct` write files only with `--out`,
+  under the rules of `translate`, with the exception for unchanged generated files
+  stated above. See [Verifying](#verifying-a-final-table) and `docs/verify-guide.md`.
 - The catalog commands write only into the named output directory, refuse an output directory
   that is inside or contains an input, replace an earlier catalog only with
   `--overwrite yes`, and open no network connection themselves (the Lean toolchain
@@ -329,11 +457,20 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   a limit ends with exit code 5, delivers no answer and writes no partial file (an
   output file is written whole or not at all). That a limit really stops a run is the
   work of this code and of the operating system; it is not proved. For `verify`, `check`
-  and `instruct` on Linux, the compilers that `lake` starts are not under the memory
-  limit and may be left running when `lake` is stopped. The stop was tested with
-  stand-in programs on one Windows development machine and, as part of `cargo test`, on
-  GitHub runners for Linux x86_64, Windows x86_64, macOS arm64 and macOS x86_64, where
-  the tests passed (on macOS they test the time limit; there is no memory limit there).
+  and `instruct`: on Linux the compilers that `lake` starts are not under the memory
+  limit. On Windows, when a compiler started by `lake` reached the memory limit and the
+  build failed, the run ends as stopped by the memory limit (5) and not as "the project
+  does not build" (3); other systems cannot tell the two apart. The programs `lake`
+  starts end with it: on Windows through a job object; on Linux and macOS `lake` is
+  started in a process group of its own, which is killed at a limit, when `lake` has
+  ended and on a signal from the terminal — **this Unix code had been neither compiled
+  nor run when this was written.** <!-- E35-PENDING: Linux (WSL2) rerun at 3bcf63c; run on the Mac; three-system CI run after the push -->
+  If `flowtract` itself is killed outright, compilers may stay behind there; what they
+  write goes into the directory of their own run, which no later run reads. An earlier
+  form of the stop was tested with stand-in programs on one Windows development machine
+  and, as part of `cargo test`, on GitHub runners for Linux x86_64, Windows x86_64,
+  macOS arm64 and macOS x86_64 in phase E3, where the tests passed (on macOS they test
+  the time limit; there is no memory limit there).
 - Exit codes of the catalog commands: 0 the catalog was written; 2 wrong use; 3 the
   input is not usable (manifest, compiled modules, output directory, an option this
   version does not have, a project the generator refuses); 5 a failure of the processing
@@ -365,7 +502,7 @@ Available now:
   model of requirement verification, verdicts, the
   identification of evidence, reports and exit codes, the command-line contract, the
   permitted effects, the work interface for external AI, the catalog, a first
-  fragment of SQL semantics, and a model of incremental updates (see [Modules of the specification](#modules-of-the-specification)).
+  fragment of SQL semantics, and a model of incremental updates (see [Layout of this repository](#layout-of-this-repository)).
   Theorems in it are checked by the Lean kernel, with no `sorry` and an axiom audit;
   at the completion of a phase they are replayed with independent kernel checkers.
   These are theorems *about the specification's model*, not about a product
@@ -416,39 +553,87 @@ Available now:
   model, under stated premises (`formal/Flowtract/Sql/Dml.lean`, `Sql/DmlEquiv.lean`).
   No product command uses them. That a framework actually sends these statements is not
   proved by them and stays a trust boundary.
-- **The first version of the verification** (phase E3; implemented by AI, nothing of it
-  approved by the owner): `flowtract instruct --task prove`, `flowtract check` and
-  `flowtract verify` (see [Verifying](#verifying-a-final-table)). For the fictional test
-  project, `verify` ended with exit code 0 for `mart.valid_orders` from the real
-  Dataform artifact and from the real dbt compile results, with three propositions
-  (every amount is positive; no row that does not come from a qualifying order; every
-  qualifying order is output) whose Lean proofs were written by a separate AI session
-  from the generated work package alone. A second such session, given the second
-  version of the work package and not the first proofs, wrote the proofs again (140
-  lines, one build; the committed proofs are those of the first session, 251 lines).
-  Both sessions were started by the implementing AI on the same machine: this is not
-  an independent user study. Cases that must not be established (no proof, a wrong
-  proof, `sorry`, an extra axiom, the filter removed from the SQL with the old proof
-  left, unsupported SQL, no proposition, an unstated assumption, an edited generated
-  file, a statement defined in a proof module, replaced compiled files, a build
-  directory or a requirement module outside the project's own build, a prepared
-  artifact cache, a proof file that replaces compiled files while it is built or
-  starts a program that keeps swapping one) end
-  with a code other than 0 in `scripts/check_verify.py`. All of this was run on one
-  Windows development machine and on GitHub runners for Linux x86_64, Windows x86_64,
-  macOS arm64 and macOS x86_64 (run A on `f6b97dd`, run B on `1a3a692`; finite runs).
-  In run A one case on Linux — a proof file that replaces compiled files after a delay —
-  ended with 5 where the script expected 3 or 1 (never 0); the script was changed in
-  `1a3a692`. Details: docs/completion-plan.md §3.9, 「E3 の状態を GitHub のランナーで
-  動かした結果」.
+- **The verification** (phase E3: `flowtract instruct --task prove`, `flowtract check`
+  and `flowtract verify`; the owner approved its basic design and direction on
+  2026-12-15, not the validity of what was written; see
+  [Verifying](#verifying-a-final-table)). For the fictional test project, `verify` ends
+  with exit code 0 for `mart.valid_orders` from the real Dataform artifact and from the
+  real dbt compile results, with three business propositions (every amount is positive;
+  no row that does not come from a qualifying order; every qualifying order is output)
+  and normal execution. The Lean proofs of the three propositions were written by a
+  separate AI session from the generated work package alone (251 lines; a second such
+  session wrote them again in 140 lines and one build), and so was the proof of normal
+  execution (26 lines, one build). The sessions were started by the implementing AI on
+  the same machine: this is not an independent user study. Cases that must not be
+  established (no proof, a wrong proof, `sorry`, an extra axiom, the filter removed
+  from the SQL with the old proof left, unsupported SQL, no proposition, an unstated
+  assumption, an edited generated file, no proof of normal execution, a statement
+  defined in a proof module, compiled files of an earlier or weaker requirement left
+  in place, a requirement that reads a file while it is compiled, a proof file that
+  replaces compiled files while it is built or starts a program that keeps swapping
+  one) end with a code other than 0 in `scripts/check_verify.py`.
+- **Phases E3.5 and E4** (ordered by the owner on 2026-12-15; implemented by AI;
+  **nothing of it is approved by the owner**; two independent AI reviews, R7 and R8,
+  found no critical and four major problems, which were answered, one of them by text
+  only — below; a review is neither a mathematical guarantee nor an approval, and none
+  is called passed). <!-- E35-PENDING: result of the confirmation review R9 -->
+  - *Normal execution.* An established verification now also requires the proof of a
+    proposition Flowtract generates itself and no author can leave out: on every input
+    that satisfies the declared schemas and all stated assumptions, every run of the
+    formal model succeeds. It is reported in its own section. A limit of the model
+    makes it stricter than BigQuery probably is: see
+    [Verifying](#verifying-a-final-table).
+  - *Goal and model.* That a theorem proves the goal of the model of this run is now
+    asked of the Lean kernel over a certificate of that model, with theorems of the
+    specification behind it; a small part stays trusted program code. The trust
+    boundary reported in phase E3 is narrowed, not closed by a theorem alone.
+  - *Counterexamples (E4).* A counterexample candidate written in Lean by an external
+    AI or a person is checked by the Lean kernel against the model of this run; only a
+    confirmed one is reported as a counterexample (exit code 1). It is a
+    counterexample in the formal model, not a reproduction on BigQuery, and Flowtract
+    searches for none. `scripts/check_counterexample.py` runs the scenes: the filter
+    removed (an order with amount 0 and a cancelled order reach the output), a valid
+    order missing, a run-time error at the bounds of INT64, candidates that do not
+    satisfy the declared premises (refused), a counterexample for the SQL before a
+    change (not accepted after it).
+  - *Build area and Lean packages.* The verification commands build into
+    `<project>/.flowtract` and leave the user's build output alone; external Lean
+    packages, Mathlib included, can be used (example: `testdata/shop/mathlib-example`,
+    checked by `scripts/check_verify_mathlib.py`).
+  - *Generated files* are replaced only while unchanged (a content hash in the first
+    line).
+  - *Pipe syntax.* `FROM t |> WHERE c |> SELECT cols` and `FROM t |> SELECT cols` are
+    translated into the same model as the standard notation; every other pipe shape is
+    refused (see [Translating](#translating-compiled-sql-into-the-formal-model)).
+- **What was run where** (finite runs; an operating system is not called confirmed
+  when it was not). The state described in this file (commit `3bcf63c`): everything
+  on **one Windows x86_64 development machine** — `check_read.py` 695 checks over 70
+  listed cases; `check_translate.py` 280 checks, 105 listed cases, 147 runs;
+  `check_verify.py` 546 checks, 16 cases that must not be established, 191 runs;
+  `check_counterexample.py` 250 checks, 10 confirmed counterexamples, 8 refused
+  candidates, 46 runs; `check_verify_mathlib.py` 16 checks, 7 runs; the commit and
+  phase checks of the specification (independent kernel replays included). **Linux
+  x86_64**: under WSL2 on the development machine, at the earlier commit `8099196`
+  (before the answers to review R8): the builds, `cargo test`, `check_read.py`,
+  `check_translate.py`, `check_verify.py` and `check_counterexample.py` ended with 0;
+  one case — a proof file that replaces compiled files after a delay — ended with 5
+  where 3 or 1 is the usual end (never 0), as on a GitHub runner in phase E3. A run
+  under WSL2 does not replace the check on GitHub. <!-- E35-PENDING: Linux (WSL2) rerun at 3bcf63c, and the cause of the exit code 5 -->
+  **macOS arm64**: only the state of phase E3 (commit `2216d8f`) was run, in the
+  first-installation trial. <!-- E35-PENDING: run on the Mac at the final state -->
+  **GitHub Actions**: the last run is on commit `e822479`, which has none of the
+  product changes of E3.5 and E4: the workflow "Analyzer module" succeeded with the
+  self-test on Linux x86_64, Windows x86_64 and macOS arm64; "Product checks"
+  succeeded on Linux x86_64, and its job that compares the systems failed by a defect
+  of the workflow itself, which is fixed and has not run again. <!-- E35-PENDING: three-system CI run ("Product checks", started by hand) after the push -->
+  The runs of phase E3 on four systems, macOS x86_64 included, are in
+  docs/completion-plan.md §3.9.
 
 Not implemented:
 
-- Checking of counterexamples (phase E4; ordered by the owner on 2026-12-15, to follow
-  phase E3.5; nothing of it is built): `verify` reports a proposition as proved or
-  not proved, never as refuted. The report in the viewer (E5). The work interface for
-  external AI beyond the minimum (`describe`, the tasks of `instruct` other than
-  `prove`; E6).
+- Verification results in the viewer (phase E5). The work interface for external AI
+  beyond the minimum (`describe`, the tasks of `instruct` other than `prove`; E6). A
+  search for counterexamples (not planned: candidates are written outside Flowtract).
 - Verification, and translation, of incremental tables and of SQL outside the small
   fragment.
 - Product output of the expected schema of existing tables and of the outside premises
@@ -458,39 +643,28 @@ Not implemented:
 - BigQuery user-defined functions: a call of a function outside the registry is
   unsupported; nothing else is implemented.
 - Distribution for Windows, macOS and Linux (a product requirement, REQ-48): no
-  distribution form is decided, and no operating system is claimed as supported. The
-  officially supported systems are, by the owner's decision of 2026-12-15, Windows
-  x86_64, Linux x86_64 and macOS arm64. macOS x86_64 (Intel Mac) is no longer
-  officially supported and leaves the required checks of CI: nothing is added that
-  forbids running there, and nothing specific to it is supported or guaranteed. The
-  results on macOS x86_64 below are facts of earlier runs. What
-  was actually run: the catalog commands on Windows (development) and on Linux (CI, for
-  the committed state), never on macOS; `read` on Windows, on Linux and, by
-  `scripts/check_read.py` in the runs for commits `770b215`, `f6b97dd` and `1a3a692`, on
-  macOS arm64 and x86_64;
-  the analyzer module by its
-  self-test on GitHub runners for Linux x86_64, Windows x86_64, macOS arm64 and macOS
-  x86_64; `flowtract translate` on one Windows development machine and, for commit
-  `770b215`, on GitHub runners: its checks passed on Linux x86_64, macOS arm64 and macOS
-  x86_64 and failed on Windows x86_64 in one check out of 253 (an error message printed
-  the resolved form of a path instead of the path as typed; every exit code and answer
-  was the expected one there too). The answers for `mart.valid_orders` from the three
-  passing systems are byte-identical (compared by hand); the workflow job that compares
-  all four systems did not run because of that failure. The message is fixed.
-  `flowtract verify`, `check` and `instruct`, and everything else changed in phase E3,
-  were run on one Windows x86_64 development machine and on GitHub runners for the four
-  systems (run A on `f6b97dd`, run B on `1a3a692`): the whole job passed on Windows
-  x86_64 and macOS arm64 in both runs, on macOS x86_64 in run A and, on a second attempt after a cancellation by the time
-  limit, in run B, and on Linux x86_64 in run B; in run A Linux failed one check of `scripts/check_verify.py` (exit code 5
-  instead of 3 or 1, never 0), and the script was changed in `1a3a692`. The answers of
-  `translate` and the reports of `verify` for `mart.valid_orders` were byte-identical on
-  the four systems when compared by hand (macOS x86_64 from run A, the others from
-  run B) and, after that second attempt, by the workflow job that compares the four
-  systems in run B. These are finite runs on shared runners; the account per system is in
-  docs/completion-plan.md §3.9 (「E3 の状態を GitHub のランナーで動かした結果」).
-  That one module is used everywhere is not taken as proof that every system gives the
-  same result.
-- Coverage of GoogleSQL beyond the small formalized fragment.
+  distribution form is decided — neither for the executables nor for the analyzer
+  bundle (an open item for the owner) —, and no operating system is claimed as
+  confirmed. The officially supported systems are, by the owner's decision of
+  2026-12-15, Windows x86_64, Linux x86_64 and macOS arm64. macOS x86_64 (Intel Mac) is
+  no longer officially supported and has left the checks of CI: nothing forbids
+  running there, and nothing specific to it is supported or guaranteed. What ran on
+  which system at the present state is listed above ("What was run where"). Earlier
+  states: the catalog commands ran on Windows (development) and on Linux (CI), and on
+  macOS arm64 only in the first-installation trial of the E3 state; `read`,
+  `translate`, `verify`, `check` and `instruct` of the E3 state ran on GitHub runners
+  for Linux x86_64, Windows x86_64, macOS arm64 and macOS x86_64 (runs on `f6b97dd`
+  and `1a3a692`), where the answers of `translate` and the reports of `verify` for
+  `mart.valid_orders` were byte-identical on the four systems; the analyzer module ran
+  by its self-test on the same four systems then and on the three supported ones in
+  the run on `e822479`. The account per system is in docs/completion-plan.md §3.9
+  (「E3 の状態を GitHub のランナーで動かした結果」). That one module is used everywhere
+  is not taken as proof that every system gives the same result.
+- Coverage of GoogleSQL beyond the small formalized fragment. The owner's plan
+  (2026-12-15) has a phase of its own for it, E6.5, before the trial introduction in a
+  real working environment (E7): its first step is a feasibility study of supporting
+  GoogleSQL in full, after which the owner decides between full support and support in
+  stages. That study has not been started. Materialized views stay for later.
 - The command `describe`, and the tasks of `instruct` other than `prove` (formalize,
   amend, repair): specified in `formal/Flowtract/Cli.lean`, not built.
 - A memory limit on macOS, and any resource limit of `docs-site`: see
@@ -562,16 +736,50 @@ items for the owner: a formal package altered before the run; a program already
 running when the run begins; code of the lakefile or of the specification modules;
 changes of Flowtract's executables, of the Lean toolchain or of the memory of a
 running program — building a project runs its code without a sandbox. A further
-confirmation review was running when this text was written; the record is
-`docs/formal-review.md`. Whether a review is passed is
-the owner's judgement, and no review is called passed. Of the 244
-conditions of the 32 requirements, 210 have formal propositions attached and 34 have none (not yet
+confirmation review reproduced none of this from a proof file alone and showed the
+stated residue with a program that was already running before the run. On 2026-12-15,
+after reading the completion report of E3, the owner approved the basic design and the
+direction of the implementation of E3 (stating again that this is not a confirmation
+by a person of the individual propositions, of the fidelity of the formalization or of
+the implementation), ordered E3.5 and E4, and decided: that the correspondence of
+proof goal and implementation is to be guaranteed formally; that an established
+verification includes the absence of run-time errors of the formal semantics; that
+Flowtract presupposes a normal development environment — it must not accept an old
+proof, a proof for another implementation, specification or goal, a stale cache or a
+mix-up of its own processing, while deliberate tampering by another process (also one
+that was already running), a compromised environment, altered tools or packages and
+malicious code of the project are trust boundaries —; that external Lean packages,
+Mathlib included, are usable and the user's build directory is no longer removed; the
+three officially supported systems; and the phases after E4 (E5 results in the viewer,
+E6 interface for external AI, E6.5 widening of GoogleSQL, E7 trial in a real working
+environment). The work on E3.5 and E4 was reviewed by two AI reviewers independent of
+the implementer. R7 (certificate, normal execution, counterexamples): no critical
+finding, one major, three minor. The major one is not closed and is an item for the
+owner: the formal semantics permits a failure of the select list on a row the WHERE
+filter drops, so a WHERE guard does not discharge normal execution, and a failing run
+can be confirmed as a counterexample although the evaluator computes a success; it
+was answered by texts and notes in the report, the semantics is unchanged. R8 (build
+area): no critical finding, three major, six minor. One major finding was a wrong exit
+code 0, reproduced by the reviewer with a requirement that reads a file while it is
+compiled: the first version of the build area used an earlier build again when `lake`
+called it up to date. The answer dropped the reuse altogether (every run compiles the
+project again); the other two concerned the same mechanism and compilers left running
+on Linux and macOS. <!-- E35-PENDING: result of the confirmation review R9 -->
+The record is `docs/formal-review.md`. Whether a review is passed is
+the owner's judgement, and no review is called passed. Other items the implementer
+reports to the owner from E3.5 and E4, none of them decided: normal execution is
+stated under the union of all stated assumptions of a requirement system; the build
+area uses no cache for the project's own modules although the owner allowed one where
+identity is guaranteed; a project needs a `lake-manifest.json` and a `lakefile.toml`;
+the default memory limit against proofs that import all of Mathlib; the distribution
+of the analyzer bundle and of the executables. Of the 254
+conditions of the 32 requirements, 221 have formal propositions attached and 33 have none (not yet
 formalized, left to the inspection of the product, or left to human judgement). These
 are counts, not a rating: Flowtract does not judge how complete a requirement is, and
 whether an attached proposition faithfully states its condition is for review by people
 and AI. When each remaining condition is formalized or inspected, and the development
 plan of the verification engine, are in `docs/completion-plan.md`.
-Of that plan four phases have been worked on: prerequisites in
+Of that plan these phases have been worked on: prerequisites in
 the formal specification (E0; its basic policy and work were approved by the owner on
 2026-12-13, which is not an approval of the semantic validity of every proposition),
 reading the compiled artifacts of Dataform and dbt (E1; its content is not approved by
@@ -581,101 +789,19 @@ was written not), and the generation of proof goals with proof checking (E3; ord
 by the owner on 2026-12-14; its basic design and the direction of its implementation
 were approved on 2026-12-15, which is not a confirmation by a person of the validity
 of the individual formal propositions, of the fidelity of the formalization or of the
-correctness of the implementation). The current work is phase E3.5 and then E4; no
-result of either is described in this file yet. Later phases have not been started.
-
-### Decided on 2026-12-15, not implemented yet
-
-The owner reviewed the state of phase E3 (commit `2216d8f`) and decided the following.
-These are decisions; the product described in the rest of this file is still the one of
-that commit, and the places that will change say so. Nothing written for these phases
-is approved by the owner. The full record is in `CLAUDE.md` and
-`docs/completion-plan.md` §5.1, §5.3 and §5.4 (Japanese).
-
-- **Phases.** E3.5 (the review results of 2026-12-15, completion of the formal
-  guarantees, development environments and CI), E4 (checking of counterexamples), E5
-  (verification results in the viewer), E6 (interface for external AI, Agent Skills,
-  experience of use), E6.5 (widening the supported range of GoogleSQL and of the
-  execution methods), E7 (trial introduction in a real working environment), and after
-  E7 improvement from feedback and continued widening. E6.5 exists because the trial of
-  E7 cannot evaluate anything while most pipelines are outside the supported SQL; its
-  first step is a feasibility study of supporting GoogleSQL in full, after which the
-  owner decides between full support and support in stages. That study has not been
-  started. The work now in progress is E3.5 and E4 only.
-- **Goals and implementation.** That the proof goal a proof is compared with is the
-  goal of the formal model and specification of this run, that a checked proof is a
-  proof of the proposition under verification, that no required proposition is left
-  out and that the results of the checks decide the verdict correctly is to be
-  guaranteed formally before E4, connected to the path the product really takes and
-  without moving the property into new hypotheses. Today it rests on the verifier's
-  program code. The Lean kernel, the compiler, the execution environment and the
-  external analyzer stay trust boundaries.
-- **Run-time errors.** An established verification will guarantee, for every input
-  that satisfies the stated premises and for every permitted run, both that no
-  run-time error of the formal semantics occurs (division by zero, integer overflow,
-  an invalid conversion, an argument outside the domain of a function, the
-  several-rows error of MERGE, and whatever else the semantics of the supported range
-  defines) and that the result satisfies every formalized business requirement.
-  Flowtract will generate the goals for it mechanically, report it apart from the
-  business postconditions, and not let a user leave it out. A possible error is removed
-  by handling it in the SQL, by a proof about the upstream processing, or by an outside
-  premise stated in the Lean specification; Flowtract adds no premise implicitly, and
-  "the SQL is valid in BigQuery" never includes the absence of data-dependent run-time
-  errors. Today postcondition propositions alone can establish a verification.
-- **What Flowtract prevents, and its trust boundary.** Flowtract presupposes a normal
-  development environment; it is not a security product or a sandbox. It must prevent
-  accepting an old proof, a proof for another implementation, specification or goal, a
-  goal file trusted as it is, an inconsistent cache, a mix-up in its own processing,
-  and an unnoticed change of what is verified in ordinary development operations.
-  Trust boundaries: deliberate tampering by an outside process (also one that was
-  already running), a compromised environment, Flowtract, the formal package or the
-  Lean toolchain altered beforehand, malicious code in the project or its
-  dependencies, a tampered operating system or compiler. Existing integrity checks are
-  not removed lightly, and none of this permits an invalid proof, a forbidden axiom,
-  an unstated premise or a mismatch of what is proved. A third party must be able to
-  check the same claim again in a trustworthy environment from the specification, the
-  implementation and its compiled artifacts, the goals, the proofs, the identification
-  of environment and semantics, and the dependency information.
-- **Lean packages and builds.** External Lean packages, Mathlib included, will be
-  usable (the audit of the axioms a proof depends on transitively and the three
-  permitted axioms stay; a package's axioms are never trusted unconditionally; a
-  change of a definition that affects what is proved is reflected in the identity
-  check; an unrelated package does not refuse a verification). Removing the user's
-  `.lake/build` at every verification is abolished: Flowtract will build in an area of
-  its own, use a cache only as far as identity and consistency are guaranteed, and
-  never accept an old proof because of a stale cache. A build cache is not a reuse of
-  proof results; no proof reuse, baseline management or difference mode is added.
-- **Smaller decisions.** The keys of the `[verify]` table stay as they are. A project
-  that cannot be built ends with 3 when the input is the cause and with 5 when
-  Flowtract's own processing failed; a specification that changes during a
-  verification so that no consistent verification is possible ends with 3; an
-  identification the verifier cannot compute ends with 5. A generated `Goals.lean` may
-  be kept in Git, for review and reference; the goals are always generated again from
-  the input of the run and compared. A view in which a run-time error can occur stays
-  unsupported until its semantics and guarantees exist.
-- **Counterexamples (E4).** For a counterexample candidate written by an external AI or
-  a person, Flowtract will check that it belongs to the implementation, specification
-  and proposition of this run, that the input conforms to the declared schemas and
-  satisfies the stated premises, that the presented run holds in the formal model, and
-  that its result violates the requirement or the guarantee of normal execution. Only
-  then is a counterexample reported; an input outside the premises or a proof that
-  merely fails is none, and finding no counterexample never means that a requirement
-  holds. A counterexample is one of the formal model, and the report says that it need
-  not reproduce on real BigQuery. No generator of counterexamples is required.
-- **Pipe syntax.** Whether GoogleSQL pipe syntax (`|>`) is already covered by the
-  analyzer settings and the existing conversion is to be checked; no separate parser
-  is written for it.
-
-
+correctness of the implementation). The implementer's work on phase E3.5 and on E4
+(checking of counterexamples) is described in this file as it stands; nothing of it is
+approved, whether it is complete is the owner's judgement, and no effort or reduction
+of effort was measured. Later phases (E5 and after) have not been started.
 
 ### Commands in the command-line contract
 
 | Command | What it is for | State |
 |---|---|---|
 | `describe` | Describes the command line itself (operations, options, exit codes, default limits). | specified |
-| `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented for the task `prove` only (the generated goals module, the work package, instructions); the other tasks end with 4 |
-| `check` | Checks a requirement draft or proof evidence without deciding a verification. | implemented (`--artifact requirement`, `--artifact proof`); exit code 0 means no problem was found, never a verification |
-| `verify` | Requirement verification of one final table. | implemented for the closures and the SQL fragment `translate` supports; proofs are checked, counterexamples are not; run on one Windows machine and in a few runs on GitHub runners (Linux, Windows, macOS) only |
+| `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented for the task `prove` only (the generated goals module, the work package, instructions, with the goal of normal execution and the form of a counterexample); the other tasks end with 4 |
+| `check` | Checks a requirement draft or proof evidence without deciding a verification. | implemented (`--artifact requirement`, `--artifact proof`); exit code 0 means no problem was found, never a verification; a confirmed counterexample is listed apart from defects of the evidence |
+| `verify` | Requirement verification of one final table. | implemented for the closures and the SQL fragment `translate` supports; proofs and counterexample candidates are checked by the Lean kernel; the present state was run on one Windows machine only (see [Current status](#current-status)) |
 | `read` | Reads the compiled artifacts of Dataform or dbt and reports what was read. Analyses no SQL and verifies nothing. | implemented (no memory limit on macOS) |
 | `translate` | Converts the compiled SQL of one target and of its dependency closure into the formal model, using the schemas declared in the Lean project. Generates no proof goal and verifies nothing. | implemented for closures of tables and logical views (views restricted, see below) and a small fragment of GoogleSQL (no memory limit on macOS) |
 | `docs` | Catalog data of one project. Starts the model generator, which loads the project's compiled Lean modules (see [Trust boundary](#trust-boundary-of-running-flowtract)). | implemented without `--results`, `--project`, `--framework` (no memory limit on macOS) |
@@ -685,12 +811,12 @@ Exit codes of the contract:
 
 | Code | Meaning |
 |---|---|
-| 0 | Formal verification established: at least one proposition, every proposition properly proved, input and evidence consistent. Unformalized conditions or assumptions left to confirm outside do not deny it. Decided on 2026-12-15, not implemented yet: it will also require the guarantee that no run-time error of the formal semantics occurs. |
-| 1 | An unproved proposition or a counterexample exists, on usable input inside the supported range and with consistent evidence. A specification with no proposition at all and no evidence also ends here: it is never 0. Stated assumptions shown to be contradictory end here too, with two exceptions that are 5: a confirmed counterexample together with a proof of the same proposition that passed the proof check and the audit using only stated assumptions; and a valid satisfiability witness of a set of assumptions together with a valid proof of contradiction of that set or of a subset of it, each attached to such a checked proof, anywhere in the evidence. Otherwise it is 1: in particular, evidence that depends on an assumption the specification does not state is not counted and never blocks or spoils a correct proof, so a contradiction attached to a proof that uses an unstated assumption ends here even when a valid witness exists, and next to a confirmed counterexample the proposition is refuted (1). A contradiction of a set next to a witness of a strict subset of it is no anomaly and ends here as well. Evidence in which its author reports a tool failure, a timeout or an unsupported construct of their own search leaves the proposition not proved. |
+| 0 | Formal verification established: at least one proposition, every proposition properly proved, **and the proposition of normal execution that Flowtract generates itself proved too** (under the stated assumptions every run of the formal model succeeds; an author cannot leave it out), input and evidence consistent. Unformalized conditions or assumptions left to confirm outside do not deny it. |
+| 1 | An unproved proposition or a confirmed counterexample exists, on usable input inside the supported range and with consistent evidence; this includes the case that every business proposition is proved and normal execution is not (reason code `normalExecutionNotProved`). A counterexample candidate that was not confirmed is never a counterexample: its proposition stays not proved. A specification with no proposition at all and no evidence also ends here: it is never 0. Stated assumptions shown to be contradictory end here too, with two exceptions that are 5: a confirmed counterexample together with a proof of the same proposition that passed the proof check and the audit using only stated assumptions; and a valid satisfiability witness of a set of assumptions together with a valid proof of contradiction of that set or of a subset of it, each attached to such a checked proof, anywhere in the evidence. Otherwise it is 1: in particular, evidence that depends on an assumption the specification does not state is not counted and never blocks or spoils a correct proof, so a contradiction attached to a proof that uses an unstated assumption ends here even when a valid witness exists, and next to a confirmed counterexample the proposition is refuted (1). A contradiction of a set next to a witness of a strict subset of it is no anomaly and ends here as well. Evidence in which its author reports a tool failure, a timeout or an unsupported construct of their own search leaves the proposition not proved. |
 | 2 | Wrong use of the command line. Nothing was run. |
-| 3 | Input invalid or unusable: artifacts missing, unreadable or inconsistent; evidence made for another specification or tool version; evidence that corresponds to no proposition of the specification (this includes a specification with no proposition that comes with evidence); an inconsistent or incomplete declaration of an incremental node; a statement that does not fit the target; a stated assumption that declares a table which is not a legitimate input of the verification target (a source read in its dependency closure, or the previous state of an incremental node of the closure). |
-| 4 | An unsupported feature is involved (execution environment, dependency closure, node kind, function, update method of an incremental node, a declared feature without a formal meaning, an implementation identity whose semantics digest is not that of the running tool). A proof and a counterexample given under unsupported settings stay here. |
-| 5 | Processing error of Flowtract itself, interruption, a resource limit exceeded, or conflicting evidence: a proof that passed the proof check and the audit using only stated assumptions, and a confirmed counterexample, for the same model, proposition and assumptions. Whether a witness for the satisfiability of the assumptions exists does not change this. The same holds when a satisfiability witness of an assumption set and a proof of contradiction of that set or of a subset of it are both judged valid among the evidence of the request: with evidence of the same proposition or of different propositions, about the stated set or about the set a proof used; a subset means that every assumption identity of the contradicted set is in the witnessed set, whatever the order and repetition. Only witnesses and contradiction proofs attached to a proof that passed the checks for the goal generated in this run (the same implementation, semantics digest and statement) and uses only stated assumptions are counted, so only assumption sets within the stated assumptions take part; what is attached to a proof that uses an assumption the specification does not state is not counted and stays in the diagnostics. A run that ends with 5 is a technical failure as a whole: no row of its report, "proved" included, is a result to rely on. Neither is preferred; the propositions, the assumption set and the conflicting evidence are given as diagnostics. A required toolchain that is not installed is a problem of the execution environment and also ends here. |
+| 3 | Input invalid or unusable: artifacts missing, unreadable or inconsistent; evidence made for another specification or tool version; evidence that corresponds to no proposition of the specification (this includes a specification with no proposition that comes with evidence); an inconsistent or incomplete declaration of an incremental node; a statement that does not fit the target; a stated assumption that declares a table which is not a legitimate input of the verification target (a source read in its dependency closure, or the previous state of an incremental node of the closure); for the verification commands also a Lean project that does not build, has no `lake-manifest.json` or whose `.flowtract` is not its own, a compiled specification that changed during the run, and a requirement system that uses the identifier reserved for normal execution. |
+| 4 | An unsupported feature is involved (execution environment, dependency closure, node kind, function, update method of an incremental node, a declared feature without a formal meaning, an implementation identity whose semantics digest is not that of the running tool; a Lean project configured with `lakefile.lean`). A proof and a counterexample given under unsupported settings stay here. |
+| 5 | Processing error of Flowtract itself, interruption, a resource limit exceeded, or conflicting evidence: a proof that passed the proof check and the audit using only stated assumptions, and a confirmed counterexample, for the same model, proposition and assumptions. Whether a witness for the satisfiability of the assumptions exists does not change this. The same holds when a satisfiability witness of an assumption set and a proof of contradiction of that set or of a subset of it are both judged valid among the evidence of the request: with evidence of the same proposition or of different propositions, about the stated set or about the set a proof used; a subset means that every assumption identity of the contradicted set is in the witnessed set, whatever the order and repetition. Only witnesses and contradiction proofs attached to a proof that passed the checks for the goal generated in this run (the same implementation, semantics digest and statement) and uses only stated assumptions are counted, so only assumption sets within the stated assumptions take part; what is attached to a proof that uses an assumption the specification does not state is not counted and stays in the diagnostics. A run that ends with 5 is a technical failure as a whole: no row of its report, "proved" included, is a result to rely on. Neither is preferred; the propositions, the assumption set and the conflicting evidence are given as diagnostics. A required toolchain that is not installed is a problem of the execution environment and also ends here, and so does a run in which the Lean kernel did not confirm the certificate of the model or of what was read of the requirement system and the evidence. |
 
 When several apply to a verification that reaches a report, the order is fixed
 (`formal/Flowtract/Report.lean`): conflicting evidence (5) comes first, whatever else is
@@ -949,7 +1075,14 @@ failure (it did not at first; an independent review found it). Materialized view
 of the artifacts; support is planned for later. What is judged is
 the tree the analyzer answers, not the keyword: a cast the analyzer removes leaves
 nothing to refuse, and `SELECT * REPLACE` is accepted or refused by the general rules
-applied to its expanded form.
+applied to its expanded form. For the same reason two shapes of GoogleSQL **pipe
+syntax** are inside the fragment without any rule of their own: for
+`FROM t |> WHERE c |> SELECT cols` and `FROM t |> SELECT cols` the analyzer's answer
+was byte-identical to that of the standard notation, so the model is the same and the
+proofs of the fixture verify unchanged. Every other pipe shape tried (two `WHERE`,
+`SELECT` before `WHERE`, `EXTEND`, `AGGREGATE`, `LIMIT`, …) is refused with 4: of 59
+pipe forms tried, 13 were delivered and 46 refused. Widening this belongs to phase
+E6.5. Not checked: the behaviour of pipe syntax on real BigQuery, the dbt path, views.
 
 Exit codes of `translate`: 0 the conversion was delivered (never a verification
 result); 2 wrong use; 3 unusable input (whatever `read` refuses as such; an input table
@@ -959,7 +1092,8 @@ output directory that is the project directory or lies inside something the run 
 a memory limit below the 1,024 MB the analyzer needs); 4 outside the supported range (whatever `read`
 refuses as such; an incremental table in the closure; a statement, type or function
 outside the fragment; a statement the analyzer rejects); 5 a failure of the tool (the
-analyzer module is not the pinned one or this build has none, an answer of the analyzer
+analyzer module is not the pinned one or this build has none, the compiled formal
+package is not found beside `flowtract-model`, an answer of the analyzer
 cannot be decoded or is inconsistent, a limit of the analyzer or of the run was
 exceeded). Which case
 belongs to which class is the implementer's judgement, with one exception the owner
@@ -1003,19 +1137,21 @@ listed kinds of information. Not proved, and stated in every answer:
 
 ## Verifying a final table
 
-The practical guide (in Japanese) is `docs/verify-guide.md`. Everything in this section
-is the implementer's work of phase E3; the owner approved its basic design and
-direction and the keys of the `[verify]` table on 2026-12-15, not the validity of what
-was written. The section describes the product of commit `2216d8f`; what the owner
-decided to change is listed under
-[Decided on 2026-12-15, not implemented yet](#decided-on-2026-12-15-not-implemented-yet).
+The practical guide (in Japanese only) is `docs/verify-guide.md`. Everything in this
+section is the implementer's work of the phases E3, E3.5 and E4. The owner approved the
+basic design and direction of E3 and the keys of the `[verify]` table on 2026-12-15 and
+decided what E3.5 and E4 were to deliver; the validity of what was written is not
+approved, and the formats and exit classes introduced in E3.5 and E4 are the
+implementer's design.
 
 What you write, in a Lean project of your own that depends on Flowtract's formal
 package: the requirement statements (propositions about the input database and the
 content of the final table), one requirement system per final table (requirements,
 conditions in words, and for each condition zero or more formal propositions), and
 later the list of evidence (which theorem proves which proposition). The project's
-`flowtract.toml` names them in a table `[verify]`.
+`flowtract.toml` names them in a table `[verify]`. The project is configured with a
+`lakefile.toml` and has a `lake-manifest.json` (run `lake update` once); it may require
+other Lean packages.
 
 ```sh
 # 1. check the structure of the requirement draft (reads no pipeline; not a verification)
@@ -1026,7 +1162,7 @@ flowtract instruct --task prove --framework dataform --dialect googlesql --engin
   --project flowtract --compiled compiled.json \
   --target my-project.mart.valid_orders --out flowtract/Shop
 
-# 3. (an external AI or a person writes the proofs in Lean)
+# 3. (an external AI or a person writes the proofs — or counterexamples — in Lean)
 
 # 4. verify
 flowtract verify --framework dataform --dialect googlesql --engine bigquery \
@@ -1034,96 +1170,197 @@ flowtract verify --framework dataform --dialect googlesql --engine bigquery \
   --target my-project.mart.valid_orders
 ```
 
+(The same commands on the fixture of this repository, with real paths, are under
+[Installation and a first run](#installation-and-a-first-run).)
+
 `verify` reads and translates the compiled artifacts again in every run, builds the goal
-of every proposition from that translation, and asks the Lean kernel whether the type
-of the theorem you named is that goal, whether the theorem and everything it depends on
-check, and which axioms it uses (only `propext`, `Classical.choice` and `Quot.sound`
-are allowed). The generated goals file is a convenience for writing proofs and is never
-an input of the judgement: a proof written for an older or edited file has another type
-and is reported as not proved. Nothing is carried over from an earlier run.
+of every proposition from that translation, and asks the Lean kernel whether the theorem
+you named proves that goal, whether the theorem and everything it depends on check, and
+which axioms it uses (only `propext`, `Classical.choice` and `Quot.sound` are allowed,
+also through an external package). The generated goals file is a convenience for
+writing proofs and is never an input of the judgement: a proof written for an older or
+edited file is reported as not proved. You may keep the generated file in Git for
+review. Nothing is carried over from an earlier run.
+
+**Normal execution.** To every requirement system that has at least one proposition
+Flowtract adds one of its own, with the reserved identifier
+`flowtract:normal-execution`: on every input that conforms to the declared schemas and
+satisfies all stated assumptions of the system, every run of the formal model succeeds
+— there is a result, and no run ends with a run-time error. Its goal is
+`Flowtract.Verify.runGoal model [all stated assumptions]`; you write its proof and name
+it in the evidence like any other, but you cannot leave it out: without it the run ends
+with 1 (reason code `normalExecutionNotProved`) even when every business proposition is
+proved. The report shows it in a section of its own (`normalExecution` in JSON). Where
+an error is possible, handle it in the SQL, prove from the upstream SQL that it cannot
+arise, or state the property of the input that excludes it as an assumption in Lean
+(it is then reported as needing confirmation outside); Flowtract adds no assumption.
+Two limits to know (both reported to the owner, neither decided):
+
+- **A `WHERE` guard does not discharge normal execution.** The formal semantics
+  assumes no evaluation order and permits a failure of an expression of the select list
+  also on a row the filter drops. `SELECT x + 1 FROM t WHERE x < 100` can therefore
+  fail in the model on a row with the largest INT64, although the filter drops that
+  row. For `+` and `ABS` the ways out today are a stated assumption about the input or
+  the `SAFE.` form of the function. A counterexample confirmed for such a case most
+  likely does not reproduce on real BigQuery, and the report says so.
+- Normal execution is stated under **all** stated assumptions of the system together,
+  so a system whose propositions carry assumptions that exclude each other is never
+  established.
+
+**Counterexamples.** That a proof cannot be written and that the SQL violates the
+requirement are different things. To show the second, an external AI or a person
+writes a counterexample candidate in Lean: the data (a constant of type
+`Flowtract.Verify.Counterexample`: rows of the declared input tables and one presented
+outcome, a result table or a failure) and a theorem that these data refute the goal for
+the model of this run (`Flowtract.Verify.postRefutes` for a business proposition,
+`runRefutes` for normal execution). The evidence names both. `verify` reports
+`counterexample` (exit code 1) only when the Lean kernel accepted that theorem for the
+model rebuilt from the compiled artifacts of this run, the statement, every assumption
+stated for the proposition and the data as read: the input conforms to the declared
+schemas and satisfies the assumptions, the model permits the presented run, and the
+run violates the statement or is not a success. The report then gives the requirement,
+condition and proposition violated, the input rows, the outcome, the assumptions that
+hold, and keeps what the kernel confirmed apart from the author's note. A candidate
+that is not confirmed — data outside the schemas or the assumptions, a theorem about
+the SQL before a change, `sorry` — is listed as not confirmed and is never called a
+counterexample. Flowtract does not search for counterexamples, and finding none never
+means that a requirement holds. **A counterexample is one in the formal model**:
+nothing was run on BigQuery, and since the model permits results widely, a run the
+model permits need not occur there. A valid proof and a confirmed counterexample for
+the same proposition would be an anomaly of the checking and end with 5.
 
 **Exit code 0 ("VERIFICATION ESTABLISHED") means**: for the formal model of the given
-compiled artifacts, every formal proposition of the requirement system was proved by a
-Lean proof, under the assumptions and outside premises the report lists. **It does not
-mean**: that the requirements are the right ones or that their Lean statements say what
-was meant; that an assumption or a declared schema holds in a real environment; that
-anything was confirmed on real data; that the formal semantics is what BigQuery does;
-that the artifacts are what production runs; or that a release may go ahead. A proved
-postcondition is a statement about runs that succeed; it does not say that a run
-succeeds. (Decided on 2026-12-15, not implemented yet: postconditions alone will no
-longer establish a verification; the absence of run-time errors becomes part of it.)
+compiled artifacts, every formal proposition of the requirement system and the
+proposition of normal execution were proved by Lean proofs, under the assumptions and
+outside premises the report lists. **It does not mean**: that the requirements are the
+right ones or that their Lean statements say what was meant; that an assumption or a
+declared schema holds in a real environment; that anything was confirmed on real data;
+that the formal semantics is what BigQuery does; that the artifacts are what production
+runs; or that a release may go ahead. "No run-time error" is a statement about the
+formal semantics of the SQL: quotas, permissions, resource limits and failures of the
+framework or of a job are outside it, and that the compiled SQL is valid in BigQuery
+stays a premise to confirm outside (which does not include the absence of
+data-dependent run-time errors — that is what normal execution proves).
 
-Other ends: 1 a proposition is not proved, or there is nothing to verify; 2 wrong use;
-3 unusable input (no `[verify]` table, a project that does not build, a requirement
-system that cannot be read as written, a project layout that is refused — below —, a
-compiled file of the specification that changed during the run, and whatever
-`translate` refuses as input);
-4 outside the supported range (the SQL, an incremental table, a task other than
-`prove`, a project built against another formal semantics than the tool's); 5 a failure
-of the tool, a resource limit, a missing or different Lean toolchain. A failure is
-never a statement about the SQL or the proofs.
+Other ends: 1 a proposition or normal execution is not proved, a counterexample was
+confirmed, or there is nothing to verify; 2 wrong use; 3 unusable input (no `[verify]`
+table, a project that does not build — a package that cannot be fetched included —, no
+`lake-manifest.json`, a `.flowtract` that is not the project's own, a requirement
+system that cannot be read as written or uses the reserved identifier, a module or
+constant in a place the rules below refuse, a compiled file of the specification that
+changed during the run, and whatever `translate` refuses as input); 4 outside the
+supported range (the SQL, an incremental table, a task other than `prove`, a project
+configured with `lakefile.lean`, a project built against another formal semantics than
+the tool's); 5 a failure of the tool, a resource limit, a missing or different Lean
+toolchain, a certificate the kernel did not confirm. A failure is never a statement
+about the SQL or the proofs. Which case belongs to which class is the implementer's
+judgement within the owner's rule (a project that cannot be built ends with 3 when the
+input is the cause and with 5 when Flowtract's own processing failed; a specification
+changed during the run ends with 3).
 
-What the verification rests on and does not prove (also stated in every report):
+**The build area.** The three commands have `lake` build your Lean project into
+`<project>/.flowtract`, not into your own build output: `.lake/build` is neither read,
+changed nor removed, and no `lake build` is needed afterwards for `translate`, `docs`
+or an editor. **Add `.flowtract/` to the `.gitignore` of your project.** Every run
+takes a lock (a second run on the same project waits), removes `.flowtract/build` and
+compiles the project's own modules again from their sources into a new directory of
+that run, with an empty artifact cache. No earlier build is used again: `lake` does not
+notice a compiled file that was put in place, nor a change of a file that a source
+reads while it is compiled, and an independent review obtained a wrong exit code 0
+from the first version, which did reuse builds. The price is that an unchanged project
+is not verified faster; for the small fixture a run takes about 10 seconds either way,
+and a project with many modules of its own pays their compilation in every run (the
+owner allowed a build cache where identity can be guaranteed; none is used for the
+project's own modules — an item for the owner). The packages the project requires are
+not compiled again: they are taken as `lake` leaves them in their own build
+directories.
 
-- the Lean kernel and toolchain, the loading of compiled modules, and **the verifier's
-  own program code** that reads the requirement system, builds the goal from the
-  translation of the run, calls the kernel and collects the axioms. That the goal a
-  proof is compared with corresponds to the SQL of the run is therefore established by
-  that code and by tests, not by a theorem. The theorems of the specification say what
-  exit code 0 means *if* those facts are true (decided on 2026-12-15, not implemented
-  yet: this correspondence is to be guaranteed formally before phase E4);
+**External Lean packages**, Mathlib included, can be used by requirements and proofs.
+The modules `[verify]` names, and the constants of the requirement systems,
+statements, assumptions and evidence themselves, must be modules and constants of the
+project. The axiom audit goes through the packages (a proof that depends on an axiom a
+package declares is not accepted), and the identification of the specification
+includes the content of the package definitions a requirement refers to. Fetching and
+building packages is outside Flowtract. The example `testdata/shop/mathlib-example`
+(a requirement written with a Mathlib definition, a proof that uses a Mathlib theorem)
+is established on the product path; `scripts/check_verify_mathlib.py` checks it and
+that the mere presence of Mathlib changes nothing for the fixture. The verifier loads
+every module the project imports into its own memory: a proof file that imports
+Mathlib as a whole (`import Mathlib`) is stopped by the default memory limit of
+8,192 MB (5) and needed about `--memory-limit 28000` in one measurement on the
+development machine at an earlier state; import the modules you need instead.
+
+What the verification rests on and does not prove (15 statements in every report,
+after those of the translation):
+
+- the Lean kernel and toolchain and the loading of compiled modules. **That the goal a
+  proof is compared with is the goal of the SQL of this run** rested on the verifier's
+  program code in phase E3. Now the verifier writes the model of the run a second time
+  as a plain tree of numbers and strings (`Verify.Model.toTree`; equal trees mean
+  equal models, `Model.toTree_injective`) and has the kernel check that the model term
+  has that tree and that the theorem proves the goal for every model with that tree
+  (`certPost_iff` and its siblings say that this is the goal itself); what was read of
+  the requirement system and of the evidence is certified in the same way, and a
+  certificate the kernel does not confirm ends the run with 5. Still trusted, not
+  proved: the few lines of code that write a tree as a term, the compiled code of the
+  definitions that compute the tree, the naming of statements, assumptions and theorems
+  by constant, and the code that puts the questions to the kernel and records its
+  answers. The boundary is narrowed, not closed by a theorem alone (an item for the
+  owner). The theorems of the specification say what exit code 0 means *if* the
+  recorded facts are true;
 - `lake` and the Lean compiler; the Lean distribution (its version and revision are
-  compared, its content is not); and the compiled modules of Flowtract's formal
-  package, which are taken as found: what the semantics digest covers is compared with
-  the tool, what a proof refers to is checked again by the kernel, and a change, during
-  the run, of the declarations the specification and the goals refer to ends the run,
-  but **a module of the formal package that was altered before
-  the run is not detected unless a declaration covered by the digest differs — and
-  such a module can change what the project's own sources mean when they are
-  compiled**. Keep the directory of the formal package in a trusted state;
+  compared, its content is not); and **the compiled modules of the packages the project
+  requires, Flowtract's formal package included, which are taken as found**: what the
+  semantics digest covers is compared with the tool, what a proof refers to is checked
+  again by the kernel, and a change, during the run, of the declarations the
+  specification and the goals refer to ends the run, but a compiled module of a package
+  that was altered before the run is not detected unless a declaration covered by
+  these identifications differs — and such a module can change what the project's own
+  sources mean when they are compiled. Keep the package directories in a trusted state;
 - **building a Lean project runs its code with your rights, also the code of a proof
-  file, and there is no sandbox.** The build in two phases and the identification the
-  verifier computes bind the judgement to what the first phase gave: after the first
-  phase, before any proof file of the run is compiled, the verifier identifies the
-  declarations of the specification it loaded (SHA-256); the verifier that judges
-  loads the modules into memory of its own, not shared with the files, and ends the
-  run with exit code 3 unless it computes the same identification. This does not show
-  that the first phase gave the compilation of the sources. Not excluded, and each
-  able to make a run report a verification the sources do not support: a program that
-  is already running when the run begins (left by an earlier run — also by a proof
-  file of an earlier run —, by an earlier build or by anything else) and changes
-  compiled files while the first phase is built or identified; code of the lakefile
-  or of the specification modules, which runs in the first phase; code that changes
-  Flowtract's executables (the verifier is started again after the proofs are built),
-  the Lean toolchain with its compiled modules, `lake`, or the memory of a running
-  program. The identification, the loading into own memory and the comparison are
-  program code, not a theorem; they were run on one Windows machine and in a few runs on GitHub
-  runners for Linux, Windows and macOS only, and on
-  Linux and macOS a program started by the build may outlive it (on Windows the
-  programs the run started end with it). Verify proofs you do not trust in an
-  isolated environment (a CI runner or a container), and start each run from a state
-  in which no program of an earlier run is left;
+  file, and there is no sandbox.** Flowtract presupposes a normal development
+  environment (the owner's decision): deliberate tampering by another program, a
+  compromised environment, altered tools, packages or toolchain, and malicious code of
+  the project or of its packages are trust boundaries. The build in two phases and the
+  identification the verifier computes bind the judgement to what the first phase gave:
+  after the first phase, before any proof file of the run is compiled, the verifier
+  identifies the declarations of the specification it loaded (SHA-256); the verifier
+  that judges loads the modules into memory of its own, not shared with the files, and
+  ends the run with exit code 3 unless it computes the same identification. This does
+  not show that the first phase gave the compilation of the sources. Not excluded, and
+  each able to make a run report a verification the sources do not support: a program
+  that is already running when the run begins and changes compiled files while the
+  first phase is built or identified (the lock holds off other runs of Flowtract, not
+  other programs); code of the lakefile or of the specification modules, which runs in
+  the first phase; code that changes Flowtract's executables, the Lean toolchain with
+  its compiled modules, `lake`, or the memory of a running program. The
+  identification, the loading into own memory and the comparison are program code, not
+  a theorem. Verify proofs you do not trust in an isolated environment (a CI runner or
+  a container), and start each run from a state in which no program of an earlier run
+  is left;
+- for a counterexample: the same certificate route as for a proof; the detail of where
+  a failing run fails is computed by an evaluator for the reader and is not part of
+  what the kernel confirmed;
 - everything `translate` rests on (the analyzer, the formal semantics, the framework's
   standard statements; see above).
 
-Project layouts that are refused today (exit code 3; a narrowed range, the
-implementer's judgement; the owner decided on 2026-12-15 that external Lean packages,
-Mathlib included, are to be usable and that the user's build directory is no longer
-removed — not implemented yet): a lakefile that puts the build
-directory elsewhere; a `.lake` or `.lake/build` that is a link or junction; **any Lean
-package other than Flowtract's formal package and the Lean distribution — so proofs
-cannot use Mathlib or Batteries, and shared definitions cannot live in a separate Lake
-package for now** (separate modules of one package work); a requirement system,
-statement or assumption defined outside the modules named as specification; a
-specification that imports the proofs or the generated goals module. Every run compiles
-the project from the beginning.
+Project layouts that are refused (the implementer's judgement): a project configured
+with `lakefile.lean` (4); a project without `lake-manifest.json` (3); a `.flowtract`,
+`.flowtract/build`, `.flowtract/lock` or `.flowtract/lakefile.toml` that is a link, a
+junction or otherwise not the project's own (3; nothing is removed); a module named in
+`[verify]`, or a requirement system, statement, assumption or evidence constant, that
+lies in another package (3); a requirement system, statement or assumption defined
+outside the modules named as specification (3); a specification that imports the
+proofs or the generated goals module (3); a lakefile that makes the first build phase
+compile more than the specification (3). The output directories a lakefile names
+(`buildDir` and the like) play no part: the three commands build into the area.
 
 ## Building and generating the catalog
 
-Requirements: [elan](https://github.com/leanprover/elan) (the Lean toolchain is pinned
-in `formal/lean-toolchain`), Rust via rustup (pinned in `rust-toolchain.toml`),
-Python 3 for the check scripts. Linux, macOS, or Windows with Git Bash. These are the
-requirements of building from source; no distribution exists yet.
+Requirements: those of [Installation and a first run](#installation-and-a-first-run)
+(elan, Rust, Python 3.10 or later, the analyzer bundle for steps 7 to 10). Linux,
+macOS, or Windows with Git Bash. Where a command says `python`, use the name your
+system gives to Python 3 (`python3` on macOS and most Linux systems).
 
 ```sh
 # 1. the specification (Lean checks every proof), the catalog model generator,
@@ -1170,11 +1407,24 @@ python scripts/check_translate.py target/release/flowtract-dev \
   formal/.lake/build/bin/flowtract-translate formal/.lake/build/bin/flowtract-model \
   <analyzer bundle dir> testdata/shop
 
-# 8. check verify, check and instruct on the fictional projects, after step 7
-#    (the commands run `lake build` in copies of the fixture projects and in the fixture
-#    projects themselves, whose build directories they remove; the script builds the two
-#    fixture projects again at its end; a check of what no proof covers, not a proof)
+# 8. check verify, check and instruct on the fictional projects
+#    (the commands build copies of the fixture projects, and the fixture projects
+#    themselves, into their build areas `.flowtract`; the build directories `.lake/build`
+#    of the fixture are left as they are, so the order of steps 7 to 10 does not matter;
+#    about 25 minutes on the development machine; a check of what no proof covers)
 python scripts/check_verify.py target/release/flowtract-dev \
+  formal/.lake/build/bin/flowtract-verify formal/.lake/build/bin/flowtract-model \
+  <analyzer bundle dir> testdata/shop
+
+# 9. check the checking of counterexamples on the fictional projects (same arguments)
+python scripts/check_counterexample.py target/release/flowtract-dev \
+  formal/.lake/build/bin/flowtract-verify formal/.lake/build/bin/flowtract-model \
+  <analyzer bundle dir> testdata/shop
+
+# 10. optional: check verify on the example project that uses Mathlib
+#     (Mathlib has to be fetched first, several GB, from the network; Flowtract fetches nothing)
+(cd testdata/shop/mathlib-example/flowtract && lake exe cache get)
+python scripts/check_verify_mathlib.py target/release/flowtract-dev \
   formal/.lake/build/bin/flowtract-verify formal/.lake/build/bin/flowtract-model \
   <analyzer bundle dir> testdata/shop
 ```
@@ -1183,11 +1433,30 @@ The analyzer bundle (the WebAssembly module `flowtract_analyzer.wasm` and its de
 set `flowtract_analyzer.desc`) is not committed. It is built from the recipe in
 `analyzer/` (`analyzer/README.md`): the official GoogleSQL source at a pinned tag,
 compiled with Emscripten, on Linux x86_64 only, taking tens of minutes; the workflow
-`.github/workflows/analyzer.yml` builds it on a GitHub runner and keeps it as a workflow
-artifact. `analyzer/bundle.sha256` states the SHA-256 the two files must have, and
-`flowtract translate` refuses any other module (exit code 5). This is a matter of
-building Flowtract from source: a user of a distributed Flowtract would build nothing
-(no distribution exists yet).
+"Analyzer module" (`.github/workflows/analyzer.yml`) restores it from a cache or builds
+it on a GitHub runner and keeps it as the workflow artifact `analyzer-module`, which
+only a logged-in GitHub user can download. `analyzer/bundle.sha256` states the SHA-256
+the two files must have, and `flowtract translate` refuses any other module (exit code
+5). This is a matter of building Flowtract from source: a user of a distributed
+Flowtract would build nothing (no distribution exists yet, and how the bundle will be
+distributed is not decided).
+
+The workflows of this repository are checks of the repository, not product functions;
+none connects to BigQuery or publishes a binary. "Analyzer module" (`analyzer.yml`,
+with the called `analyzer-module.yml`) provides the module, compares its hash with the
+committed one and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64;
+it starts by hand and on a change under `analyzer/`. "Product checks" (`product.yml`)
+builds the command line with the module and runs `check_read.py`,
+`check_translate.py`, `check_verify.py` and `check_counterexample.py`: on a push that
+changes one of their inputs on Linux x86_64 only, and by hand on the three supported
+systems, where the answers of the systems are compared byte by byte and, on Linux
+x86_64, `check_verify_mathlib.py` runs as well. `catalog.yml` builds and checks the
+catalog page. **A push that changes only documents starts none of the three** (the lists of cases under
+`testdata/shop/artifacts/`, which the check scripts read as expectations, count as
+inputs). Before
+this split a push started runs of two to three hours on four systems; on commit
+`e822479` "Analyzer module" took about 10 minutes, the catalog about 4 and "Product
+checks" on Linux x86_64 about 53 (one run each). <!-- E35-PENDING: three-system CI run ("Product checks", started by hand) after the push, with its times -->
 
 Open `out/page/flowtract-catalog.html` in a browser. To compare with an earlier
 revision, check that revision out into another directory, build its `formal/` the same
@@ -1219,8 +1488,9 @@ Checks used during development are described in `CLAUDE.md` (section Verificatio
 
 ### Reading the catalog online
 
-A workflow (`.github/workflows/catalog.yml`) builds the catalog on every push to
-`main`, checks it and hands it to GitHub Pages. The latest catalog is at
+A workflow (`.github/workflows/catalog.yml`) builds the catalog on a push to `main`
+that changes something the catalog is made from, checks it and hands it to GitHub
+Pages. The latest catalog is at
 <https://januaraid.github.io/flowtract/>; a link to a requirement (the part of the
 address after `#`) opens that requirement. The catalog shows a specification under
 development: being published means neither that a requirement is approved nor that the
@@ -1245,7 +1515,9 @@ dataform-project/
     proofs/
     flowtract.toml
     lakefile.toml
+    lake-manifest.json
     lean-toolchain
+    .flowtract/        (Flowtract's build area; generated, ignored by Git)
   .gitignore
 ```
 
@@ -1255,9 +1527,16 @@ dataform-project/
 - SQL, specification and proofs can be managed in the same commit.
 - History and approvals are left to Git and the systems around it.
 - Compiled results, generated Lean code, build caches and HTML are generated files and
-  are normally not committed. (The generated goals module has to lie among the sources
-  of the Lean project so that the proofs can import it; whether you commit it is your
-  choice. `verify` never reads it as an input of its judgement.)
+  are normally not committed. **Put `.flowtract/` (Flowtract's build area inside the
+  Lean project) into `.gitignore`**, next to `.lake/`. The generated goals module has
+  to lie among the sources of the Lean project so that the proofs can import it; it
+  may be committed, as material for review and reference (the owner's decision of
+  2026-12-15): `verify` never reads it as an input of its judgement and always
+  generates the goals again. If Git converts line endings, leave the generated files
+  out of that conversion: a converted file counts as changed and is then not replaced
+  without `--overwrite yes`.
+- `lake-manifest.json` of the Lean project is committed: the verification commands
+  refuse a project without one.
 - Delivering the catalog is left to the CI and hosting you already have.
 - The aim is that Flowtract can be adopted without changing existing Dataform or dbt
   settings. Adding the `flowtract/` directory was compared before and after with the
@@ -1273,23 +1552,25 @@ dataform-project/
 | `formal/Generator` | Builds the catalog's display model by running the specification's own definitions. |
 | `formal/Reader` | The artifact reader `flowtract-read`: runs the reading rules of the specification on the document the command line hands over. |
 | `formal/Translator` | The translator `flowtract-translate`: runs the judgement of `translate` (`Flowtract.Translate.step`) on the document the command line hands over; also the importer of table metadata into a Lean schema declaration. |
-| `formal/Verifier` | The verifier `flowtract-verify`: runs the judgement of `verify`, `check` and `instruct` of the specification, loads the compiled modules of the user's Lean project, asks the Lean kernel about every theorem, computes the semantics digest, and writes the work package. Program code, not part of the proved specification. |
+| `formal/Verifier` | The verifier `flowtract-verify`: runs the judgement of `verify`, `check` and `instruct` of the specification, loads the compiled modules of the user's Lean project, asks the Lean kernel about every theorem and every counterexample candidate, over a certificate of the model, computes the semantics digest, and writes the work package. Program code, not part of the proved specification. |
 | `analyzer/` | Build recipe of the GoogleSQL analyzer module: Flowtract's own WebAssembly build of the official GoogleSQL source, with pins, patches, embedded time zone data, self-test and expected hashes. The binaries are not committed. |
 | `crates/` | Rust: command line, I/O, catalog data, page assembly, viewer assets; `crates/flowtract-analyzer` runs the analyzer module in an embedded WebAssembly runtime. |
 | `research/` | Investigations and their evidence (statements sent to BigQuery, GoogleSQL analyzers, comparison with BigQuery). Not product code. |
 | `samples/sales` | A fictional sample project for the viewer. No real data. |
-| `testdata/shop` | Fictional Dataform and dbt projects for the verification engine, with the artifacts the official command lines wrote, a list of altered artifacts, and in each project a Lean project with the requirement system, the generated goals and the proofs of `mart.valid_orders`. No real data. |
+| `testdata/shop` | Fictional Dataform and dbt projects for the verification engine, with the artifacts the official command lines wrote, a list of altered artifacts, and in each project a Lean project with the requirement system, the generated goals and the proofs of `mart.valid_orders` and small test systems for the checks (one with a committed counterexample); `mathlib-example` is a Lean project that uses Mathlib. No real data. |
 | `scripts/check_catalog.py` | Checks a generated page against its data. |
 | `scripts/check_read.py` | Checks `flowtract read` on `testdata/shop` (what no proof covers). |
 | `scripts/check_translate.py` | Checks `flowtract translate` on `testdata/shop` (what no proof covers). |
 | `scripts/check_verify.py` | Checks `flowtract verify`, `check` and `instruct` on `testdata/shop`, with the cases that must not be established (what no proof covers). |
+| `scripts/check_counterexample.py` | Checks the checking of counterexamples by `flowtract verify` on `testdata/shop`: confirmed counterexamples and candidates that must not be confirmed (what no proof covers). |
+| `scripts/check_verify_mathlib.py` | Checks `flowtract verify` on the example project that uses Mathlib (`testdata/shop/mathlib-example`); needs Mathlib fetched beforehand. |
 | `docs/verify-guide.md`, `docs/translate-guide.md` | User guides of the verification commands and of `translate` (Japanese). |
 | `docs/` | Requirements (`requirements.md`), the current plan (`completion-plan.md`), design notes, the feedback guide (`feedback-guide.md`) and approval records, mostly in Japanese. Earlier records are in the Git history. |
 | `.github/ISSUE_TEMPLATE/` | Issue templates: bug report, feature request, usability feedback. |
 | `.github/workflows/catalog.yml` | Builds, checks and delivers the catalog page; also builds the artifact reader and runs `scripts/check_read.py`. |
 | `.github/workflows/analyzer.yml` | Provides the analyzer module (restored from the cache, or built from its pins when an input of the build changed), compares its hash with the committed one, and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64. Runs by hand and on a change under `analyzer/` other than documents. Publishes nothing. |
 | `.github/workflows/analyzer-module.yml` | The part both workflows call: restores or builds the analyzer module and states the SHA-256 of what it provides. |
-| `.github/workflows/product.yml` | Builds the command line with the analyzer module, accepted only with the committed hash, and runs the check scripts of `read`, `translate` and `verify`: on a push that changes one of their inputs on Linux x86_64, and by hand on Linux x86_64, Windows x86_64 and macOS arm64, where the answers of the systems are compared byte by byte. Publishes nothing. |
+| `.github/workflows/product.yml` | Builds the command line with the analyzer module, accepted only with the committed hash, and runs the check scripts of `read`, `translate`, `verify` and of the checking of counterexamples: on a push that changes one of their inputs on Linux x86_64, and by hand on Linux x86_64, Windows x86_64 and macOS arm64, where the answers of the systems are compared byte by byte. Publishes nothing. |
 | `CLAUDE.md` | Development rules of this repository. |
 
 Most requirement texts and documents are currently written in Japanese; code and
@@ -1311,7 +1592,7 @@ Flowtract is licensed under the [Apache License, Version 2.0](LICENSE).
 
 The license covers the contents of this repository. It says nothing about the state of
 the product: Flowtract is under development, the verification covers a very small
-fragment of SQL and was run on one development machine only,
+fragment of SQL, its present state was run on one development machine only,
 and the effort reduction is a hypothesis that has not been measured (see
 [Current status](#current-status)). The software is provided as is, without warranties,
 as the license states.

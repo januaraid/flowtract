@@ -4,7 +4,9 @@ Two small pipeline projects with the same business content, and compiled artifac
 from them. They are the test input for reading compiled artifacts (phase E1) and for the
 conversion of compiled SQL into the formal model (phase E2, `flowtract translate`), and
 are the input of the first end-to-end verification (phase E3: `flowtract instruct`, `check`,
-`verify`, for `mart.valid_orders`; the implementer's work, not approved).
+`verify`, for `mart.valid_orders`), of the proof of normal execution that a verification
+needs since phase E3.5, and of the checking of counterexamples (phase E4). All of this is
+the implementer's work, not approved.
 
 **Everything is fictional**: an invented online shop, the invented GCP project id
 `flowtract-fixture`, no real data, no company asset, no credentials. The stored artifacts were produced
@@ -54,9 +56,16 @@ declarations, and another analyzer bundle. The script writes the list from what 
 translator answers; it is an expectation to compare with, not a definition of the supported
 range. `python scripts/check_translate.py <flowtract-dev executable> <flowtract-translate
 executable> <flowtract-model executable> <analyzer bundle dir> testdata/shop` runs every
-case. Of the real artifacts exactly one target is translated, `mart.valid_orders`, from
-Dataform and from dbt, to the same query; every other target is refused with a reason
-(incremental tables, joins, aggregation, values of types other than BOOL and INT64).
+case (the list has 105 cases). Of the real artifacts exactly one target is translated,
+`mart.valid_orders`, from Dataform and from dbt, to the same query; every other target is
+refused with a reason (incremental tables, joins, aggregation, values of types other than
+BOOL and INT64). Six of the cases with replaced SQL write `mart.valid_orders` in pipe
+syntax: `FROM … |> WHERE … |> SELECT …` and `FROM … |> SELECT …` are delivered (the first
+with the query of the standard notation), and the four other shapes (a filter after the
+SELECT, two WHERE operators, AGGREGATE, LIMIT) are refused with 4. They are Dataform
+compile results with replaced SQL; pipe syntax was not tried through dbt, in a view or on
+real BigQuery. `tools/make_translate_cases.py` and the check scripts need Python 3.10 or
+later and say so when started with an older one.
 Exit code 0 of `translate` is never a verification result.
 
 ### Offline artifacts and the later comparison
@@ -173,23 +182,36 @@ the generated modules included.
   written in words without a proposition. Fictional, written for the fixture; nobody
   reviewed whether these are the right requirements.
 * `Shop/Goals.lean` is **generated** (`flowtract instruct --task prove --out Shop`): the
-  formal model of the compiled SQL and the proof goals. It is committed because the proofs
+  formal model of the compiled SQL and the proof goals — the goals of the three
+  propositions and, since E3.5, the goal of normal execution that Flowtract generates for
+  every requirement system (`normalExecution`, with its satisfiability goal; evidence item
+  `flowtract:normal-execution`). Its first line is the marker of a generated file, with
+  the SHA-256 of the rest of the file. It is committed because the proofs
   import it; `scripts/check_verify.py` checks that `instruct` writes the same bytes again.
   A stored goals module is material for reading and review: `verify` generates the goals
   again from the compiled artifacts of the run and never reads it.
 * `Shop/Proofs.lean` holds the proofs and the evidence list `Shop.evidence`, which names a
-  proof and a satisfiability witness for each of the three propositions. The proofs were
+  proof and a satisfiability witness for each of the three propositions and for normal
+  execution. The proofs of the three propositions were
   written by an AI session separate from the implementer, from the work package of
   `instruct` alone (its first version; a second session wrote proofs from the second
-  version, and those are not the committed ones; both sessions were started by the
-  implementing AI, which is not an independent user study). With them `flowtract verify` ended with 0 for
-  `mart.valid_orders`, from the Dataform artifact and from the three dbt compile results,
-  on one Windows development machine and on GitHub runners for Linux x86_64, Windows
-  x86_64, macOS arm64 and macOS x86_64 (the run on commit `f6b97dd`; finite runs).
+  version, and those are not the committed ones). The proof of normal execution
+  (`normalExecution_run`, `normalExecution_sat`) was added in E3.5 by another separate
+  session, again from the work package alone (26 lines, one build). All these sessions
+  were started by the implementing AI on the same machine, which is not an independent
+  user study. In the state of E3, before normal execution was required, `flowtract verify`
+  ended with 0 for `mart.valid_orders`, from the Dataform artifact and from the three dbt
+  compile results, on one Windows development machine and on GitHub runners for Linux
+  x86_64, Windows x86_64, macOS arm64 and macOS x86_64 (the run on commit `f6b97dd`;
+  finite runs). In the state after E3.5 and E4 (commit `3bcf63c`) it ended with 0, with
+  the three propositions and normal execution proved, from the Dataform artifact and from
+  the dbt compile results on one Windows development machine; where else that state was
+  run is recorded in `docs/formal-review.md`, chapter 4.
+  <!-- E35-PENDING: runs of the final state of E3.5 and E4 on Linux x86_64, macOS arm64 and the GitHub runners -->
   That result is under the trust boundaries the report lists; it says
   nothing about whether these are the right requirements.
 * `Shop/PipelineTest/` is **not a requirement of the shop**: one weak statement with its
-  proof and generated goals, which `scripts/check_verify.py` uses (through a copy of the
+  proof, the proof of normal execution and generated goals, which `scripts/check_verify.py` uses (through a copy of the
   project whose `flowtract.toml` names `Shop.PipelineTest.systems` and
   `Shop.PipelineTest.evidence`) to run the whole product path to an established
   verification and to derive the cases that must not be established.
@@ -201,7 +223,9 @@ the generated modules included.
   `flowtract.toml` names `Shop.CounterexampleTest.systems` and
   `Shop.CounterexampleTest.evidence`) to run the checking of counterexamples through the
   product path; the other scenes of that script are written into temporary copies with
-  compile results whose SQL is replaced, which are never the output of Dataform. A
+  compile results whose SQL is replaced, which are never the output of Dataform. With
+  this system `verify` ends with 1 and reports the confirmed counterexample, which is what
+  the directory is for. A
   counterexample is one in the formal model; nothing was run on BigQuery.
 * `flowtract.toml` names all of this under `[verify]`.
 
@@ -217,7 +241,8 @@ compiles the modules of the project again from their sources, and a project need
 `lake-manifest.json` (the commands do not write one). The first line of a generated goals
 module carries the SHA-256 of the rest of the file (so do the work package and the
 instructions `instruct --out` writes): `instruct` replaces such a file without
-`--overwrite yes` only while nobody has changed it.
+`--overwrite yes` only while nobody has changed it. Because `.lake` is left alone, the
+check scripts no longer build the fixture projects again at their end.
 
 ### The Mathlib example
 
