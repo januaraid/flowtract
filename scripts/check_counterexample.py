@@ -352,7 +352,7 @@ class Scenes:
         code, out, report, _ = self.verify("scene 4a (schema, literal, disguised numeral)", project, compiled)
         self.expect_none("scene 4a (schema, literal, disguised numeral)", code, out, report, 1, "R-01.amounts-positive", 4)
         codes = [x.get("code") for x in self.rows(report, "R-01.amounts-positive").get("reasons", [])]
-        check(codes == ["counterexampleNotConfirmed"], f"scene 4a: the reason of a proposition whose only evidence are candidates that were not confirmed says so ({codes})")
+        check(len(codes) > 0 and set(codes) == {"counterexampleNotConfirmed"}, f"scene 4a: the reasons of a proposition whose only evidence are candidates that were not confirmed say so ({codes})")
         # 4b: a stated assumption
         project = self.project("dataform", "scene4b", CXT)
         self.instruct("scene 4b", project, CXT, compiled)
