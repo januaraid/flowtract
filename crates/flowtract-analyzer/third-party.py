@@ -118,8 +118,9 @@ def main():
         out += ["", "**Not satisfied by that list:**", ""] + ["- %s %s: %s" % r[:3] for r in other]
     else:
         out += ["Every package satisfies it."]
-    out += ["", "The licence texts and notices that a distributed binary has to carry are not collected here:",
-            "the form of distribution is not decided."]
+    out += ["", "The licence texts are not collected here. A release archive carries them: scripts/release_package.py",
+            "copies the licence files of every package linked for the system of the archive from the package",
+            "sources into `licenses/rust-crates/` of the archive, with the list of those packages."]
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     print("\n".join(out) + "\n" + FIXED, end="")
 
