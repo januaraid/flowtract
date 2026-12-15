@@ -9,9 +9,39 @@ It is **Flowtract's own build of the official source**. Google publishes no WebA
 guarantees nothing about this one. That the module behaves like a native build of the same source is not proved;
 it was compared on a finite number of requests (see "Comparison with a native build").
 
-The binaries are not committed (`.gitignore`). The Rust crate `crates/flowtract-analyzer` embeds the module
-into the CLI at build time (`FLOWTRACT_ANALYZER_BUNDLE`), and `flowtract translate` uses it. Everything
+The binaries are not committed (`.gitignore`). The Rust crate `crates/flowtract-analyzer` takes the module
+when the CLI is built (`FLOWTRACT_ANALYZER_BUNDLE`), and `flowtract translate` uses it. Everything
 in this directory is the implementer's work, not reviewed and not approved.
+
+## How the module gets into the product
+
+The WebAssembly module is the same file on every operating system. It is **not compiled when the product
+starts**: the build script of `crates/flowtract-analyzer` compiles it to machine code when the command line is
+built, with the compiler of the pinned wasmtime, for the architecture and operating system of the executable
+being built, and the executable embeds that machine code and the descriptor set. The module file itself is not
+in the executable; the build records its SHA-256, computed from the bytes it compiled, and the product reports
+that value. At run time the product loads only the embedded machine code: it contains no WebAssembly compiler,
+keeps no cache of compiled code, and reads compiled code from no file.
+
+* Each system builds for itself (the workflows build on a runner of each system); nothing is cross-compiled,
+  and the build needs nothing new besides the Rust toolchain it already needed.
+* The machine code is compiled for the base instruction set of the architecture and uses no optional CPU
+  feature, whatever the processor of the build machine: x86-64 as every x86-64 processor has it (with SSE2),
+  AArch64 as every ARMv8-A processor has it. That is also the processor the product needs.
+* What this trusts, and what is checked when the code is loaded, is stated in the head of
+  `crates/flowtract-analyzer/src/lib.rs`, in `formal/Flowtract/TrustBoundary.lean` and in every answer of
+  `translate` (`trustBoundary`). In short: the output of the compiler at build time is native code the
+  executable trusts like its own code, and that it corresponds to the module rests on the build, not on a check
+  at run time.
+* Seen on one Windows x86_64 machine: the machine code is about 82 MB (the module is about 26 MB), so an
+  executable is about 84 MB where it was about 39 MB; two builds from empty target directories gave the same
+  machine code, byte for byte (see the measurements the crate's tests print); a start no longer spends about
+  three seconds and about 0.9 GiB on compiling.
+
+The self-test below (`selftest/runner`) is a separate program that compiles the module itself when it runs; it
+tests the module, not the product. The product path is compared with the same expected tables by a test of the
+crate (`the_embedded_code_gives_the_answers_of_the_self_test`, with `FLOWTRACT_SELFTEST_REQUESTS` naming the
+requests `selftest/make_requests.py` wrote).
 
 ## What is pinned, and where
 

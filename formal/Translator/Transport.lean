@@ -112,22 +112,33 @@ def boolField (j : Lean.Json) (k : String) : Except String Bool := do
 
 def runtimeIn (j : Lean.Json) : Except String Analyzer.Runtime := do
   Reader.onlyKeys "bundle.runtime" ["name", "version", "maxWasmStack", "memoryLimit", "fuel",
-    "freshInstancePerCall", "cache", "nanCanonicalization"] j
+    "freshInstancePerCall", "machineCode", "nanCanonicalization"] j
   pure { name := ← Reader.strField j "name", version := ← Reader.strField j "version"
          maxWasmStack := ← Reader.natField j "maxWasmStack"
          memoryLimit := ← Reader.natField j "memoryLimit"
          fuel := ← Reader.natField j "fuel"
          freshInstancePerCall := ← boolField j "freshInstancePerCall"
-         cache := ← boolField j "cache"
+         machineCode := ← Reader.strField j "machineCode"
          nanCanonicalization := ← boolField j "nanCanonicalization" }
 
+def machineIn (j : Lean.Json) : Except String Analyzer.Machine := do
+  Reader.onlyKeys "bundle.machine" ["architecture", "cpuFeatures"] j
+  let features ← match (← Reader.field j "cpuFeatures") with
+    | .arr a => a.toList.mapM fun
+        | .str f => pure f
+        | _ => throw "input document: bundle.machine.cpuFeatures has an entry that is not a string"
+    | _ => throw "input document: key cpuFeatures is not an array"
+  pure { architecture := ← Reader.strField j "architecture", cpuFeatures := features }
+
 def bundleIn (j : Lean.Json) : Except String Bundle := do
-  Reader.onlyKeys "bundle" ["moduleSha256", "descriptorSha256", "identity", "abiVersion", "runtime"] j
+  Reader.onlyKeys "bundle" ["moduleSha256", "descriptorSha256", "identity", "abiVersion", "runtime",
+    "machine"] j
   pure { moduleSha256 := ← Reader.strField j "moduleSha256"
          descriptorSha256 := ← Reader.strField j "descriptorSha256"
          identity := ← Reader.strField j "identity"
          abiVersion := ← Reader.natField j "abiVersion"
-         runtime := ← runtimeIn (← Reader.field j "runtime") }
+         runtime := ← runtimeIn (← Reader.field j "runtime")
+         machine := ← machineIn (← Reader.field j "machine") }
 
 def responseIn (j : Lean.Json) : Except String Response := do
   let id ← Reader.strField j "id"
