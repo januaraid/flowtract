@@ -266,13 +266,22 @@ def endDocument (sh : Shape) (o : Cli.Outcome) (detail : String) (message : Stri
     [("target", .str sh.target), ("exit", nat (Cli.exitCode o)), ("reason", Verify.reasonJson o),
      ("detail", .str detail)] ++ (if cause.isEmpty then [] else [("cause", .str cause)]) ++ more))
 
+/-- **The first line as it is printed outside a JSON document** (on the standard error,
+and as the first line of the text form of `check`): one physical line. The first line names
+the target and, for a confirmed counterexample, the identifiers of propositions, which are
+texts of the command line and of authors and may contain characters that break a line; as
+in the text report (`Verify.oneLine`), each such character is written as the two characters
+`\n`, so that no such text begins a line that reads like a line of the tool (review R9, N-6).
+Inside a JSON document the message is a string and is left as it is. -/
+def firstLine (message : String) : String := Verify.oneLine message
+
 /-- An end without a report: the first line and one line of detail on the standard error;
 with `--format json` also the document `endDocument` on the standard output. -/
 def endOf (sh : Shape) (o : Cli.Outcome) (detail : String) (cause : String := "") : End :=
   let headline := Verify.headline sh.target o
   { exit := Cli.exitCode o
     stdout := if sh.json then endDocument sh o detail headline [] cause else ""
-    stderr := headline ++ "\n" ++ (if detail.isEmpty then "" else detail ++ "\n") }
+    stderr := firstLine headline ++ "\n" ++ (if detail.isEmpty then "" else detail ++ "\n") }
 
 def unsupported (sh : Shape) (what : String) : End :=
   endOf sh (.unsupported (.artifact [("", "invocation", what)])) ("not supported: " ++ what)
@@ -554,7 +563,9 @@ def systemFor (target : String) (systems : List Spec.System) (constant : String)
   | [] => throw ("the constant " ++ constant ++ " states no requirement system for the target " ++ target)
   | _ => throw ("the constant " ++ constant ++ " states more than one requirement system for the target " ++ target)
 
-/-- The answer of `check`: the first line, then the problems. -/
+/-- The answer of `check`: the first line, then the problems. In the text form every
+problem and every confirmed counterexample is one physical line (`firstLine`): they name
+identifiers of propositions, which authors wrote. -/
 def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems : List String)
     (evidence : List Adapter.Json) (confirmed : List String := []) : End :=
   let message :=
@@ -573,14 +584,14 @@ def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems :
       ("reason", Verify.reasonJson o), ("problems", strs problems),
       ("confirmedCounterexamples", strs confirmed), ("evidence", .arr evidence)]
   match p.format with
-  | .json => { exit := Cli.exitCode o, stdout := Verify.renderDocument doc, stderr := message ++ "\n" }
+  | .json => { exit := Cli.exitCode o, stdout := Verify.renderDocument doc, stderr := firstLine message ++ "\n" }
   | _ =>
     { exit := Cli.exitCode o
-      stdout := Verify.lines ([message, ""] ++ (if problems.isEmpty then [] else
-        ["Problems:"] ++ problems.map ("  - " ++ ·) ++ [""]) ++
+      stdout := Verify.lines ([firstLine message, ""] ++ (if problems.isEmpty then [] else
+        ["Problems:"] ++ problems.map (fun d => firstLine ("  - " ++ d)) ++ [""]) ++
         (if confirmed.isEmpty then [] else
           ["Confirmed counterexamples (not a defect of the evidence: a finding about the SQL or the requirement, in the formal model; `flowtract verify` prints the data):"] ++
-            confirmed.map ("  - " ++ ·) ++ [""]) ++
+            confirmed.map (fun d => firstLine ("  - " ++ d)) ++ [""]) ++
         (if evidence.isEmpty then [] else
           ["Evidence (facts established about the named theorems):"] ++
             evidence.map fun e => "  " ++ renderJson e)) }
@@ -825,7 +836,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
       let content := match p.format with
         | .json => Verify.renderDocument (Verify.reportJson i origin o)
         | _ => Verify.reportText i origin o
-      let headline := Verify.headline target o ++ "\n"
+      let headline := firstLine (Verify.headline target o) ++ "\n"
       if p.out then
         return { exit := Cli.exitCode o, stderr := headline, files := [(reportFile p.format, content)]
                  stdout := if p.format == .json then
@@ -901,9 +912,9 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
           systemsConst := cfg.systems, evidenceConst := cfg.evidence
           notPrinted := (texts.outside.map (·.toString)).filter fun n => !Library.shown.contains n }
       let instructions := Instructions.text i package info moduleSource
-      let message := "WORK PACKAGE DELIVERED for " ++ target ++
+      let message := firstLine ("WORK PACKAGE DELIVERED for " ++ target ++
         "; NO VERIFICATION WAS PERFORMED OR ESTABLISHED." ++
-        (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: some content could not be given (see `unavailable`).") ++ "\n"
+        (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: some content could not be given (see `unavailable`).")) ++ "\n"
       if p.out then
         -- as files, the work package and the instruction text carry the marker line of generated
         -- files too (`Effects.generatedAs`), so that the next run replaces all three while nobody has

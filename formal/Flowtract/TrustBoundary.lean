@@ -830,11 +830,15 @@ formal model. What it rests on and does not establish:
     `Verifier.Main.identityRoots` says where the identification starts. They were run on
     Windows only. On Linux and macOS there is no job object: the shell starts every
     program in a process group of its own and kills the group at a resource limit, at the
-    end of the program and at a signal of the terminal, which a program that left the
-    group survives, and nothing is killed when the shell itself is killed outright. A
-    compiler that outlives its run writes into the directory of that run, which no later
-    run reads. The code for these two systems was written without being compiled or run
-    (review R8).
+    end of the program and at a signal of the terminal or of the session (SIGINT,
+    SIGQUIT, SIGTERM, SIGHUP), which a program that left the group survives, and nothing
+    is killed when the shell itself is killed outright. A compiler that outlives its run
+    writes into the directory of that run, which no later run reads. The code for these
+    two systems was written on Windows; its first version (review R8) was afterwards
+    compiled and run under Linux (WSL2) only, and what the review R9 added to it (the
+    group is killed before the ended program is waited for, SIGQUIT, a signal that
+    arrives while a program is being started) was not compiled or run on a Unix system
+    when it was written.
   - The comparison of bytes is made by the shell; it is a check of the implementation
     and is proved nowhere. That the artifact cache takes no part rests on how the pinned
     version of `lake` reads its settings.

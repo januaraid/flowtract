@@ -150,9 +150,10 @@
 //! eighth, and a build that fails after one of them reached the limit ends as stopped by the memory limit;
 //! on Linux only `lake` itself is sampled), and this program. What `lake` started ends with it: on Windows
 //! by the job object; on Linux and macOS `lake` is started in a process group of its own, which is killed
-//! at a limit, at the end of `lake` and at a signal of the terminal (`bounded`: code that was not compiled
-//! or run when it was written) — not when this program itself is killed outright, and then a compiler may
-//! go on and write into the directory of its run, which no later run reads.
+//! at a limit, at the end of `lake` and at a signal of the terminal or of the session (SIGINT, SIGQUIT,
+//! SIGTERM, SIGHUP; `bounded`, whose head comment says which part of that code was compiled and run on a
+//! Unix system and which was not) — not when this program itself is killed outright, and then a compiler
+//! may go on and write into the directory of its run, which no later run reads.
 //!
 //! Run-time behaviour: `lake build` runs the build of the user's Lean project — its lakefile, and the
 //! elaboration of its Lean files, which can run arbitrary code with the rights of the caller. Nothing here

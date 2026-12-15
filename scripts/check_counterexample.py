@@ -46,6 +46,11 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
   under a stated assumption that cannot hold, given without a satisfiability theorem, are not counted (1);
 * a note of the author with a line break begins no line of the text report (scene 3); data whose numeral was
   given another value by a local instance are not confirmed (scene 4);
+* scene 8 — an identifier of a proposition with a line break (review R9, N-6): with a confirmed counterexample
+  for it, the first line that `verify` prints on the standard error (with `--format json` and with `--out`) is
+  one physical line, and no line of the text report, of that standard error or of the text answer of
+  `check --artifact proof` begins with the text after the line break; the JSON report carries the identifier
+  as written;
 * every report that does not confirm a counterexample has an empty list `counterexamples`, no proposition
   with the result `counterexample` and another reason code; two runs give the same bytes; no output
   contains a path of this machine; no file of the fixture is changed.
@@ -488,6 +493,41 @@ class Scenes:
               f"scene 7: the proposition proved without the assumption is proved; the vacuous proofs of the other proposition and of normal execution are not counted ({results})")
         print(f"  vacuous proofs under an assumption that cannot hold: exit {code}")
 
+    def scene8(self):
+        print("scene 8: an identifier of a proposition with a line break, printed outside the text report")
+        forged = "REPORT LINE WRITTEN BY THE AUTHOR OF THE IDENTIFIER"
+        project = self.project("dataform", "scene8", CXT)
+        for m in ("Requirements", "Proofs"):
+            # the escape of a Lean string literal: the identifier itself contains the line break
+            replace_in(module_path(project, f"{CXT}.{m}"), '"X-01.at-least-100"', '"X-01.at-least-100\\n' + forged + '"')
+        identifier = "X-01.at-least-100\n" + forged
+        self.instruct("scene 8", project, CXT, None)
+        breaks = ("\n", "\r", "\x0b", "\x0c", "\u0085", "\u2028", "\u2029")
+
+        def one_line(printed):
+            return printed.endswith("\n") and not any(b in printed[:-1] for b in breaks)
+
+        def begins_no_line(printed):
+            return forged in printed and not any(line.lstrip(" -").startswith(forged) for line in printed.splitlines())
+
+        args = self.r.pipeline("dataform", project)
+        code, out, err = self.r.run("verify", args)
+        check(code == 1 and begins_no_line(text(out)), f"scene 8: the text report names the identifier, and its text after the line break begins no line (exit {code})")
+        code, out, err = self.r.run("verify", [*args, "--format", "json"])
+        try:
+            report = json.loads(out)
+        except ValueError:
+            report = {}
+        check(code == 1 and (report.get("reason") or {}).get("code") == "counterexample" and identifier in (report.get("reason") or {}).get("propositions", []),
+              f"scene 8: the counterexample is confirmed, and the JSON report carries the identifier as written, line break included (exit {code}, {report.get('reason')!r})")
+        check(one_line(text(err)) and forged in text(err), f"scene 8: the first line on the standard error (--format json) names the identifier and is one physical line ({text(err)[:300]!r})")
+        code, out, err = self.r.run("verify", [*args, "--out", self.made.tmp / "scene8-out"])
+        check(code == 1 and one_line(text(err)) and forged in text(err), f"scene 8: the first line on the standard error (--out) names the identifier and is one physical line (exit {code}: {text(err)[:300]!r})")
+        code, out, err = self.r.run("check", ["--artifact", "proof", *args])
+        check(code == 1 and begins_no_line(text(out)), f"scene 8: the text answer of check --artifact proof names the identifier, and its text after the line break begins no line (exit {code})")
+        self.confirmed += 1
+        print(f"  the identifier with a line break: verify exit 1 with one line on the standard error; check --artifact proof: exit {code}")
+
 
 def main():
     if sys.version_info < (3, 10):
@@ -523,6 +563,7 @@ def main():
         s.scene5()
         s.scene6()
         s.scene7()
+        s.scene8()
         cv.check_no_local_path(r, [shop, Path(tmp), Path(tmp).resolve(), Path.home(), r.dev.parent, r.verifier.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
     print(f"{cv.CHECKS} checks, {s.confirmed} runs with a confirmed counterexample, {s.refused} candidates that must not be confirmed, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")

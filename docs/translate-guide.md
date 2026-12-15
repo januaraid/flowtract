@@ -18,7 +18,7 @@
 1. **コンパイル成果物。** `flowtract read` と同じものである。Dataform は `dataform compile --json` の出力そのまま。dbt は `dbt compile` の `target`
    ディレクトリで、増分更新のモデルがあれば 3 つ（初回作成、増分更新、`--full-refresh`）。先に `flowtract read` で読めることを確かめるとよい。
 2. **Lean のプロジェクト。** 外部入力テーブルのスキーマを宣言する（2 章）。`lake build` でビルドしておく。`translate` は、プロジェクトをビルドしない。宣言は、利用者がビルドした、コンパイル済みのプロジェクト
-   （`flowtract.toml` の `[catalog]` の `lib`。ふつうは `.lake/build/lib/lean`）から読む。宣言を変えたら、`lake build` をやり直す。
+   （`flowtract.toml` の `[catalog]` の `lib`。ふつうは `.lake/build/lib/lean`）から読む。宣言を変えたら、`lake build` をやり直す。やり直さなければ、`translate` は、ソースが新しくなったことに気づかず、ビルド済みの古い宣言のまま変換して 0 で終わりうる（答えの `identity` にあるスキーマの SHA-256 は、実際に読んだ宣言のものである。`verify`・`check`・`instruct` は、毎回ソースからビルドするので、こうならない）。
    `verify`・`check`・`instruct` は、Flowtract のビルド領域（プロジェクトの中の `.flowtract`）にビルドし、利用者の `.lake/build` を読まず、変えない（E3.5 から。それまでは、実行のたびに `.lake/build` を消して作り直していたので、
    そのあとに `translate` を使うには、`lake build` のやり直しが要った。いまは、要らない）。`.flowtract` は、Git の管理から外す。
 3. **解析器を組み込んだ `flowtract`** と、その隣の `flowtract-translate`・`flowtract-model`。Lean のツールチェーンの共有ライブラリが、

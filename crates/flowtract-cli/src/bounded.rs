@@ -47,12 +47,36 @@
 //!   and this code closes the job object, or when this program ends, however it ends.
 //! * Linux, macOS and other Unix systems — the started program is the leader of a new process group
 //!   (`group`). The whole group is killed when the program has ended, when a limit stops it, and when this
-//!   program receives a signal of the terminal or of its session (SIGINT, SIGTERM, SIGHUP: with a group of
-//!   its own the started program would not receive the terminal's signal itself; a handler kills the group
-//!   and ends this program). Not reached: a program that left the group (a new session or group of its own),
-//!   and everything when this program is killed outright (SIGKILL) — then the started programs may be left
-//!   running. **This Unix code was written without being compiled or run** (the development machine is
-//!   Windows; review R8): it is plain calls of `kill`, `signal` and `_exit` of the C library.
+//!   program receives a signal of the terminal or of its session (SIGINT, SIGQUIT, SIGTERM, SIGHUP: with a
+//!   group of its own the started program would not receive the terminal's signal itself; a handler kills
+//!   the group and ends this program). Not reached: a program that left the group (a new session or group of
+//!   its own), and everything when this program is killed outright (SIGKILL) or stopped — then the started
+//!   programs may be left running.
+//!
+//!   Which group is killed. The id of the group is the process id of the started program, and that id
+//!   cannot be given to another process while the program has not been waited for. So the group is always
+//!   killed **before** the program is waited for: when a limit stops the program (`run`: `kill` of the group,
+//!   then of the program, then `wait`), and when the program ended on its own — on Linux and macOS its end is
+//!   first looked at without waiting for it (`Group::leader_ended`: `waitid` with `WNOWAIT`, which leaves the
+//!   ended program as it is), the group is killed, and only then `try_wait` takes its status. Residue,
+//!   stated exactly: on a Unix system other than Linux and macOS, and if `waitid` reports an error, the end
+//!   is seen by `try_wait` alone, which waits for the program, and the group is killed immediately
+//!   afterwards; if by then no program of the group is left, the id is free, and a process that became the
+//!   leader of a new group with exactly that id in between (the process ids of the system would have to
+//!   come round to it in those microseconds) would be killed. While a program of the group is left the id is
+//!   not given out again.
+//!
+//!   A signal while a program is being started. Between the start and the moment the id of the group is
+//!   known to the handler, the handler does not end this program: it records the signal (`PENDING`), and the
+//!   code that started the program kills the group and ends this program as soon as the id is stored
+//!   (`after_start`), or ends this program if the start failed (`not_started`). The handler and that code
+//!   each look at what the other wrote after writing their own, so one of them acts.
+//!
+//!   State of this code: written on a Windows machine. The version before the review R9 was compiled and
+//!   run under Linux (WSL2: `cargo build`, `cargo test` and the check scripts). What R9 added — `waitid`
+//!   before the group is killed, SIGQUIT, the recorded signal during a start — was type-checked only, on
+//!   Windows with a stand-in for `CommandExt`, and was **not compiled or run on a Unix system** when it was
+//!   written. It is plain calls of `kill`, `signal`, `waitid` and `_exit` of the C library.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -212,7 +236,13 @@ const SAMPLE: Duration = Duration::from_millis(5);
 pub(crate) fn run(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> std::io::Result<Ended> {
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     group::before_start(&mut cmd);
-    let mut child = cmd.spawn()?;
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            group::not_started();
+            return Err(e);
+        }
+    };
     let started = group::after_start(&child);
     let guard = match bounds {
         Some(b) => os::after_start(&child, b.memory),
@@ -231,10 +261,16 @@ pub(crate) fn run(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> 
     let out = reader(Box::new(child.stdout.take().expect("standard output of the child is piped")));
     let err = reader(Box::new(child.stderr.take().expect("standard error of the child is piped")));
     let stopped = loop {
+        // Unix: if the program has ended, what it started and left behind is killed before the program is
+        // waited for, while the id of its group cannot belong to anything else (head comment)
+        if started.leader_ended() {
+            started.kill();
+        }
         if let Some(status) = child.try_wait()? {
             let took_input = writer.join().unwrap_or(false);
             let over_memory = bounds.is_some_and(|b| guard.peak().is_some_and(|peak| peak >= b.memory));
-            // what the program started and left behind ends with it (Windows: the job object is closed below)
+            // what the program started and left behind ends with it (Windows: the job object is closed below;
+            // Unix: already done above, unless the end could not be seen without waiting)
             started.kill();
             drop(guard);
             return Ok(Ended::Exited { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default(), took_input, over_memory });
@@ -249,6 +285,7 @@ pub(crate) fn run(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> 
         }
         std::thread::sleep(SAMPLE);
     };
+    // the group first, the program not yet waited for: its id is still its own
     started.kill();
     let _ = child.kill();
     let _ = child.wait();
@@ -414,39 +451,76 @@ pub(crate) fn without_code(status: &ExitStatus) -> String {
 }
 
 /// The process group of a started program on Unix systems (see the head comment, "What a started program
-/// starts"). Not compiled or run when it was written.
+/// starts", also for what of this was compiled and run).
 #[cfg(unix)]
 mod group {
     use super::{Child, Command};
+    use std::cell::Cell;
     use std::os::unix::process::CommandExt;
     use std::sync::atomic::{AtomicI32, Ordering};
     use std::sync::Once;
 
-    // The C library, which every Rust program on these systems is linked with. `pid_t` and `int` are 32 bits
-    // on Linux and macOS; a signal handler is passed as an address (`sighandler_t`).
+    // The C library, which every Rust program on these systems is linked with. `pid_t`, `id_t`, `idtype_t`
+    // and `int` are 32 bits on Linux and macOS; a signal handler is passed as an address (`sighandler_t`).
     extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
         fn signal(signum: i32, handler: usize) -> usize;
         fn _exit(status: i32) -> !;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        fn waitid(idtype: u32, id: u32, info: *mut u64, options: i32) -> i32;
     }
 
     // The same numbers on Linux and macOS.
     const SIGHUP: i32 = 1;
     const SIGINT: i32 = 2;
+    const SIGQUIT: i32 = 3;
     const SIGKILL: i32 = 9;
     const SIGTERM: i32 = 15;
     const SIG_IGN: usize = 1;
 
-    /// The group of the program that is running now (0: none). One program is started at a time.
+    // `waitid`: the same on Linux and macOS, except `WNOWAIT`.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    const P_PID: u32 = 1;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    const WNOHANG: i32 = 1;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    const WEXITED: i32 = 4;
+    #[cfg(target_os = "linux")]
+    const WNOWAIT: i32 = 0x0100_0000;
+    #[cfg(target_os = "macos")]
+    const WNOWAIT: i32 = 0x20;
+
+    /// `CURRENT` while a program is being started and the id of its group is not known yet.
+    const STARTING: i32 = -1;
+
+    /// The group of the program that is running now (0: none; `STARTING`). One program is started at a time.
     static CURRENT: AtomicI32 = AtomicI32::new(0);
+    /// The signal that arrived while a program was being started (0: none).
+    static PENDING: AtomicI32 = AtomicI32::new(0);
     static HANDLERS: Once = Once::new();
 
-    /// The handler of SIGINT, SIGTERM and SIGHUP: kills the group of the started program and ends this
-    /// program with the status a shell gives a program ended by that signal. Only calls that are allowed in a
-    /// signal handler (`kill`, `_exit`, reading an atomic).
+    /// The handler of SIGINT, SIGQUIT, SIGTERM and SIGHUP: kills the group of the started program and ends
+    /// this program with the status a shell gives a program ended by that signal. While a program is being
+    /// started it records the signal instead and looks again: either the id of the group has been stored in
+    /// the meantime, and the handler goes on as usual, or the code that starts the program will see the
+    /// record after it has stored the id (`after_start`, `not_started`) and do the same. Only calls that are
+    /// allowed in a signal handler (`kill`, `_exit`, reading and writing an atomic).
     extern "C" fn on_signal(signum: i32) {
-        let group = CURRENT.load(Ordering::SeqCst);
-        // SAFETY: `kill` and `_exit` are async-signal-safe; the group id is that of a child of this process.
+        let mut group = CURRENT.load(Ordering::SeqCst);
+        if group == STARTING {
+            PENDING.store(signum, Ordering::SeqCst);
+            group = CURRENT.load(Ordering::SeqCst);
+            if group == STARTING {
+                return;
+            }
+        }
+        end(group, signum)
+    }
+
+    /// Kills the group and ends this program as a signal ends it.
+    fn end(group: i32, signum: i32) -> ! {
+        // SAFETY: `kill` and `_exit` are async-signal-safe; the group id is that of a child of this process
+        // that has not been waited for, or whose group was not killed yet.
         unsafe {
             if group > 1 {
                 kill(-group, SIGKILL);
@@ -461,7 +535,7 @@ mod group {
         cmd.process_group(0);
         HANDLERS.call_once(|| {
             let handler = on_signal as extern "C" fn(i32) as usize;
-            for signum in [SIGHUP, SIGINT, SIGTERM] {
+            for signum in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
                 // SAFETY: installs a handler that only makes async-signal-safe calls.
                 unsafe {
                     if signal(signum, handler) == SIG_IGN {
@@ -470,28 +544,77 @@ mod group {
                 }
             }
         });
+        CURRENT.store(STARTING, Ordering::SeqCst);
     }
 
-    /// The group of a started program.
-    pub(super) struct Group(i32);
+    /// The program could not be started: there is no group. A signal recorded in the meantime ends this
+    /// program now.
+    pub(super) fn not_started() {
+        CURRENT.store(0, Ordering::SeqCst);
+        let signum = PENDING.load(Ordering::SeqCst);
+        if signum != 0 {
+            end(0, signum)
+        }
+    }
 
+    /// The group of a started program, and whether this code has killed it.
+    pub(super) struct Group {
+        id: i32,
+        killed: Cell<bool>,
+    }
+
+    /// After the program is started: its group is made known to the handler. A signal recorded while it was
+    /// being started kills the group and ends this program now.
     pub(super) fn after_start(child: &Child) -> Group {
         let id = i32::try_from(child.id()).unwrap_or(0);
         CURRENT.store(id, Ordering::SeqCst);
-        Group(id)
+        let signum = PENDING.load(Ordering::SeqCst);
+        if signum != 0 {
+            end(id, signum)
+        }
+        Group { id, killed: Cell::new(false) }
     }
 
     impl Group {
-        /// Kills every program that is still in the group. After the leader has ended and was waited for,
-        /// its id stays the id of the group while a member is left; with no member left the call does nothing.
+        /// Whether the leader has ended, asked without waiting for it (`WNOWAIT`): it stays as it is, and
+        /// its id stays its own until `try_wait` takes its status. `false` also when that cannot be asked
+        /// (another Unix system, an error of the call): then `try_wait` alone sees the end.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        pub(super) fn leader_ended(&self) -> bool {
+            if self.id <= 1 || self.killed.get() {
+                return false;
+            }
+            // More room than `siginfo_t` takes on either system (128 bytes on Linux, 104 on macOS), aligned
+            // for it, and zero before the call: with `WNOHANG` and no ended child the call leaves the first
+            // member (`si_signo`, an `int` on both systems) zero or does not write at all, and for an ended
+            // child it is SIGCHLD.
+            let mut info = [0u64; 32];
+            // SAFETY: a plain call with a buffer larger than the structure the call writes; the id is that of
+            // a child of this process that has not been waited for.
+            let answered = unsafe { waitid(P_PID, self.id as u32, info.as_mut_ptr(), WEXITED | WNOHANG | WNOWAIT) };
+            // SAFETY: the buffer holds at least four initialised bytes.
+            answered == 0 && unsafe { info.as_ptr().cast::<i32>().read() } != 0
+        }
+
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        pub(super) fn leader_ended(&self) -> bool {
+            false
+        }
+
+        /// Kills every program that is still in the group, once. Called before the leader is waited for
+        /// wherever its end can be seen without waiting (head comment); after the leader was waited for its
+        /// id stays the id of the group while a member is left.
         pub(super) fn kill(&self) {
-            if self.0 > 1 {
+            if self.killed.replace(true) {
+                return;
+            }
+            if self.id > 1 {
                 // SAFETY: a plain call; a negative id names the process group.
                 unsafe {
-                    kill(-self.0, SIGKILL);
+                    kill(-self.id, SIGKILL);
                 }
             }
-            let _ = CURRENT.compare_exchange(self.0, 0, Ordering::SeqCst, Ordering::SeqCst);
+            let _ = CURRENT.compare_exchange(self.id, 0, Ordering::SeqCst, Ordering::SeqCst);
         }
     }
 }
@@ -503,6 +626,8 @@ mod group {
 
     pub(super) fn before_start(_cmd: &mut Command) {}
 
+    pub(super) fn not_started() {}
+
     pub(super) struct Group;
 
     pub(super) fn after_start(_child: &Child) -> Group {
@@ -510,6 +635,10 @@ mod group {
     }
 
     impl Group {
+        pub(super) fn leader_ended(&self) -> bool {
+            false
+        }
+
         pub(super) fn kill(&self) {}
     }
 }

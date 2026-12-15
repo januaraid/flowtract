@@ -118,6 +118,11 @@ and a Lean project to the printed report, delivers those decisions:
   project, of the packages, of the toolchain and of the home directory replaced; no file of the fixture
   was changed by the runs.
 
+A check that fails prints, once per run, everything the last run of the command line before it said at its
+end (exit code, message, reason, cause, detail, standard error), so that a run with another exit code or cause
+than the listed one can be told afterwards; scripts/check_counterexample.py and scripts/check_verify_mathlib.py
+use the same functions.
+
 It does not assert the wording of a reason. Standard library only. Nothing is written outside a temporary
 directory (and the directory `--answers` names), except the build area `.flowtract` of the two fixture
 projects (ignored by Git), into which the commands build when they are given those projects.
@@ -144,12 +149,44 @@ AREA = ".flowtract"
 GOAL = "Shop.PipelineTest.Goals.«T-01.from-orders».post"
 
 
+# The last run of the command line (`Runner.run`): arguments, exit code, standard output, standard error, and
+# whether its end was already printed in full.
+LAST = None
+
+
+def print_end(code, out, err, what="the run"):
+    """Everything a run said at its end — the exit code, the whole message, the members `reason`, `cause` and
+    `detail` of a JSON end (or the standard output as it is), the standard error —, so that the record of the
+    script shows which end it was. Nothing of it is asserted. (The cause of an exit code 5 on a Linux runner in
+    E3, and of a `projectDoesNotBuild` in the review R9, could not be told afterwards because only the first
+    characters of an end had been printed.)"""
+    try:
+        end = json.loads(out)
+    except ValueError:
+        end = None
+    print(f"    the end of {what} in full: exit {code}")
+    if isinstance(end, dict) and "reason" in end:
+        print(f"    message: {end.get('message', '')!r}")
+        print(f"    reason: {json.dumps(end.get('reason'), ensure_ascii=False)}; cause: {end.get('cause')!r}")
+        print(f"    detail: {end.get('detail')!r}")
+    else:
+        print(f"    standard output: {text(out)!r}")
+    print(f"    standard error: {text(err)!r}")
+
+
 def check(ok, what):
+    """Counts a check. A check that fails prints, once per run, the whole end of the last run of the command
+    line before it (`print_end`): a run that ended with another exit code or cause than the listed one is then
+    on record with everything it said, whatever the exit code."""
     global CHECKS
     CHECKS += 1
     if not ok:
         FAILURES.append(what)
         print("  FAILED:", what)
+        if LAST is not None and not LAST[4]:
+            LAST[4] = True
+            print("    the last run before this check: " + " ".join(LAST[0]))
+            print_end(LAST[1], LAST[2], LAST[3], "that run")
     return ok
 
 
@@ -370,8 +407,10 @@ class Runner:
 
     def run(self, operation, args, record=True, env=None):
         """Exit code, standard output, standard error."""
+        global LAST
         p = subprocess.run(self.command(operation, args), capture_output=True, env=env or self.env)
         self.runs += 1
+        LAST = [[operation, *[str(a) for a in args]], p.returncode, p.stdout, p.stderr, False]
         if record:
             self.outputs.append(([str(a) for a in args], p.stdout + p.stderr))
         return p.returncode, p.stdout, p.stderr
@@ -630,19 +669,8 @@ def verified(r, project, env=None):
 
 def print_failure(after):
     """For a run that ended with a failure of the tool (5) where another end was possible: everything the run said
-    about it — the whole message, the members `reason` and `cause` of the JSON end, the standard error —, so that
-    the record of the run shows which failure it was (the cause of the 5 seen on a Linux runner in E3 was not
-    captured). Nothing of it is asserted."""
-    try:
-        end = json.loads(after[4])
-    except ValueError:
-        end = None
-    if isinstance(end, dict):
-        print(f"    the failure (5), message in full: {end.get('message', '')!r}")
-        print(f"    reason: {json.dumps(end.get('reason'), ensure_ascii=False)}; cause: {end.get('cause')!r}; detail: {end.get('detail')!r}")
-    else:
-        print(f"    the failure (5), standard output in full: {text(after[4])!r}")
-    print(f"    standard error in full: {text(after[5])!r}")
+    about it (`print_end`). Nothing of it is asserted."""
+    print_end(after[0], after[4], after[5], "the run that failed (5)")
 
 
 def run_dir(project):
@@ -744,6 +772,14 @@ def place(pattern):
 HOOK = r"""import os, shutil, sys, time
 """ + PLACE + r"""
 marker, wait_for, delay, pairs = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4:]
+# On Linux and macOS the command line ends the process group of lake when lake has ended, and this program with
+# it. The case is about a replacement that does happen after the proofs are compiled, so the program leaves the
+# group (a program that leaves the group is outside what the command line ends; stated in the guide).
+if hasattr(os, "setsid"):
+    try:
+        os.setsid()
+    except OSError:
+        pass
 started = time.time()
 while not (os.path.exists(place(wait_for)) and os.path.getmtime(place(wait_for)) >= started - 0.5) and time.time() - started < 60:
     time.sleep(0.02)

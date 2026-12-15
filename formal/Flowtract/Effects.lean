@@ -45,8 +45,8 @@ Proved about the permission:
   file, and a generated file a person changed afterwards — is replaced only with it
   (`writeEffect`, `writeEffect_allowed`). So what is replaced without the option is
   exactly a text that generation writes (`unchanged_generated`,
-  `writeEffect_keeps_changes`), and what generation writes is accepted
-  (`generated_unchanged`): no change a person made to a generated file is lost, unless
+  `writeEffect_keeps_changes`), and what generation writes is accepted when the hash is
+  written without a line end (`generated_unchanged`, `generated_unchanged_of_hash`): no change a person made to a generated file is lost, unless
   that person also wrote the hash of the changed text into the first line. A marker
   without the hash of the present rest of the file is never enough. The content of the
   file on disk is read by the shell.
@@ -129,7 +129,16 @@ directory `.flowtract/build` inside the named project (links, junctions) depends
 operating system and is an obligation of the implementation; how a file is put in place
 (`createFile`, `replaceFile` and `replaceGenerated` stand for writing the whole content
 under a temporary name in the same output directory and moving it to its name; the
-temporary name is not an effect of its own); and what
+temporary name is not an effect of its own); the making of the output directory (when
+the directory the invocation names as its output does not exist, the shell makes it, with
+the directories above it that do not exist: `translate`, `verify` and `instruct`
+immediately before the first file is put in place and after the write was judged
+permitted, so that a run of these that writes no file makes none; `docs` and `docs-site`
+when the output is prepared, before the catalog is generated, so that a run of these that
+fails afterwards can leave an empty output directory, and they make the directories inside
+the output directory that their files lie in. `Effect` has no constructor for the making
+of a directory and no theorem of this module says anything about it: it is made only on
+the path to the output directory the invocation names and inside that directory); and what
 `inputs_not_written`, `no_write_without_out` and `answer_operations_write_nothing` say is
 about the creation and replacement of files of the user as `createFile`, `replaceFile` and
 `replaceGenerated` model them — the project directory gains the directory `.flowtract`.
@@ -807,6 +816,45 @@ theorem generated_unchanged (hash : String → String) (m : Marking) (hm : m ∈
   unfold unchanged
   rw [this, firstLine_append h]
   exact List.any_eq_true.2 ⟨m, hm, by simp⟩
+
+/-- **The marker line of each of the three kinds contains no line end when the hash text
+contains none.** The fixed texts before and after the hash have no line end.
+
+**3 種類の印の行はどれも、ハッシュ値の表記に改行が無ければ、改行を含まない。** 種類ごとに決まっている、
+ハッシュ値の前後の文字列には、改行が無い。
+
+変数:
+* `m` — 生成したファイルの種類。例: Markdown の文書
+* `h` — ハッシュ値の表記。例: SHA-256 の 16 進表記（64 文字） -/
+theorem marking_line_no_break (m : Marking) (hm : m ∈ markings) (h : String)
+    (hh : '\n' ∉ h.toList) : '\n' ∉ (m.line h).toList := by
+  have key : '\n' ∉ m.before.toList ∧ '\n' ∉ m.after.toList := by
+    simp only [markings, List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl | rfl <;> (set_option maxRecDepth 100000 in decide)
+  simp only [Marking.line, String.toList_append, List.mem_append, not_or]
+  exact ⟨⟨key.1, hh⟩, key.2⟩
+
+/-- **What generation writes is accepted as an unchanged generated file, when the hash
+function writes no line end** (`generated_unchanged` with its hypothesis about the marker
+line reduced to the hash text: `marking_line_no_break`). That the hash function of the
+product (SHA-256 written as hexadecimal digits, program code of the verifier) writes no
+line end is not proved here; if it did, a generated file would not be recognised and would
+not be replaced without the explicit option.
+
+**ハッシュ値の表記に改行が無ければ、生成が書いた内容は、変更されていない生成ファイルと判定される。**
+`generated_unchanged` の「印の行が改行を含まない」という前提を、ハッシュ値の表記だけについての前提に
+したもの。製品のハッシュ関数（SHA-256 の 16 進表記。検証器のプログラム）の出力に改行が無いことは、ここでは
+証明していない。仮に改行があれば、生成したファイルは生成したものと判定されず、明示のオプションなしには
+置き換えられない（安全な側）。
+
+変数:
+* `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
+* `m` — 生成したファイルの種類。例: JSON 文書
+* `body` — 生成する本体。例: 生成した証明目標のモジュール -/
+theorem generated_unchanged_of_hash (hash : String → String) (m : Marking) (hm : m ∈ markings)
+    (body : String) (h : '\n' ∉ (hash body).toList) :
+    unchanged hash (generatedAs m hash body) = true :=
+  generated_unchanged hash m hm body (marking_line_no_break m hm (hash body) h)
 
 /-- **How a generated file is written.** No file there: it is created. A file there and
 the explicit option `overwrite`: it is replaced. A file there that is a generated file
