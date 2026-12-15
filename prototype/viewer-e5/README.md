@@ -104,7 +104,13 @@ What the page does:
 * The application (`assets/*.js`, plain ES) builds the DOM with `createElement` and text nodes only. It assigns
   no markup, evaluates nothing, sets no event-handler attribute, and writes an `href` only when the value begins
   with `#` (in-page routes). All data is treated as untrusted text.
-* Bidirectional control characters in data are shown as visible `U+XXXX` marks instead of being applied.
+* Bidirectional control characters and zero-width characters (U+200B to U+200F, U+202A to U+202E, U+2060 to
+  U+2069, U+061C, U+FEFF, U+00AD) in data are shown as visible `U+XXXX` marks instead of being applied, in text,
+  in attribute values such as `title`, and in the document title.
+* No value of the data becomes a class name or an attribute name: every such value goes through a fixed
+  allow-list held in an object without a prototype; a value that is not listed gets a fixed neutral class and
+  is shown as text ("不明な値: ..."). The embedded data is parsed into objects without a prototype, and routes
+  are looked up with own-property checks; an unknown route shows a plain "no such page" and never a stack trace.
 * Long texts are folded behind a control and wrap anywhere.
 
 How it was tested (a finite check in one browser, not a proof): `data/mock/hostile.json` holds script elements,
@@ -115,6 +121,24 @@ strings, shown on the screen `#/hostile` and in a data table. With that screen o
 / `form` / `link` / `base` elements (0); the browser console had no message and the only network request was
 the page itself. The sources contain none of `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`,
 `eval`, `new Function`.
+
+Added after the independent review (fourth pass; the fixes have not been re-reviewed, and the review is not
+called passed): `#/hostile` runs class-list values, `__proto__`, `constructor`, zero-width characters and a
+boolean `false` through the real rendering functions and states the result; the routes `#/p/__proto__`,
+`#/p/constructor` and `#/p/toString/reqs` show "no such page" and leave `Object.prototype` without added keys;
+all 54 routes at three reader levels in the five states of a saved report rendered without a failure (900
+renders); at 375 px no route overflowed horizontally (108 renders, all folds open).
+
+## States of a saved report
+
+The page has no code that compares a report with the present specification or implementation. The bar "保存さ
+れた報告の状態" is a display switch only. Colours and the marks of a verdict are used only in the state
+"current"; in the states "needs re-verification" and "cannot confirm" every piece of report content is worded
+as what the saved report states, with the qualification; in the state "not provided" no report content is
+shown anywhere; the default state says that the prototype did not check the correspondence. Numbers the page
+itself counts (aggregates of the purpose tree, counts of verdicts and premises, sums of reading classes) carry
+the mark "試作の集計" and not the mark of real data. The rules proposed for the product are in
+docs/viewer-e5-design.md, section 12.
 
 Not claimed: that the page is safe against every input; that the CSP is a substitute for the hosting's access
 control; anything about the product's viewer.

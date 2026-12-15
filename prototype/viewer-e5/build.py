@@ -164,7 +164,9 @@ def adapt_examples(raw):
                        for c in j.get("claims") or []}}
     return {"schema": raw.get("schema"), "notice": raw.get("notice"), "target": raw.get("target"), "outputColumns": raw.get("outputColumns") or [],
             "inputTables": raw.get("inputTables") or [],
-            "systems": [{"id": s["id"], "title": s.get("title"), "about": s.get("about"), "method": s.get("method"),
+            # `fixture`: the study names the requirement system of the fixture itself `full`; every other system was
+            # made by the study for comparison (the output has no member that says so)
+            "systems": [{"id": s["id"], "fixture": s["id"] == "full", "title": s.get("title"), "about": s.get("about"), "method": s.get("method"),
                          "statements": [x.get("id") for x in s.get("statements") or []], "assumptions": s.get("assumptions") or []} for s in raw.get("systems") or []],
             "examples": [{"id": e["id"], "title": e.get("title"), "note": e.get("note"),
                           "inputs": [{"table": t.get("table"), "rows": rows(t.get("rows") or [])} for t in e.get("inputs") or []],
