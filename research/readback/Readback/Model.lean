@@ -53,6 +53,9 @@ inductive Item where
   | varIn (b : B) (mem : N)
   /-- `P → …` -/
   | prem (p : Rd)
+  /-- `∀ h : P, …` with `P` a proposition: a premise whose proof has a name that what
+  follows may use. `p` is the reading model of `P` (checked on its own against `b.ty`). -/
+  | named (b : B) (p : Rd)
 
 /-- One variable of an existential block. -/
 inductive ExItem where
@@ -93,6 +96,7 @@ partial def unread : Rd → N
       match it with
       | .var b => bindOf "all" b acc
       | .varIn b mem => bindOf "all" b (.op "imp" default #[mem, acc])
+      | .named b _ => bindOf "all" b acc
       | .prem p => .op "imp" default #[unread p, acc]) (unread concl)
   | .ex _ items body =>
     items.foldr (fun it acc =>
@@ -247,6 +251,16 @@ partial def read (cfg : Settings) (depth : Nat) (n : N) (p : String) : MetaM Rd 
   match n with
   | .bind "all" .. =>
     let some (_, b, body) := bOf p n | unreachable!
+    -- a binder whose type is a proposition is a premise with a named proof
+    let named : Option Rd ← if b.prop then (try
+          let tn ← conv b.ty
+          if rebuild tn == b.ty then
+            let r ← read cfg depth tn (p ++ "/~")
+            if rebuild (unread r) == b.ty then pure (some r) else pure none
+          else pure none
+        catch _ => pure none) else pure none
+    if let some r := named then
+      return ← withB b do return pre p (.named b r) (← read cfg depth body (p ++ "/0"))
     withB b do
       match body with
       | .op "imp" _ cs =>

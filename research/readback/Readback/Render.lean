@@ -243,6 +243,7 @@ def whyLeaf (e : Expr) : MetaM String := do
   | .mvar _ | .bvar _ => return "open-term"
   | _ => pure ()
   if (← try isProof e catch _ => pure false) then return "proof"
+  if (← try isProp e catch _ => pure false) then return "proposition"
   if (← try isType e catch _ => pure false) then return "type"
   match e.getAppFn with
   | .const c _ =>
@@ -309,6 +310,29 @@ def precOf (rule : String) : Nat :=
 def ruleOfSeg : Seg → String
   | .sub _ r _ _ => r
   | _ => ""
+
+def settings : Settings := { vocab := hasPhrase }
+
+/-- What is said after an operation whose result depends on the type or on an instance
+that is not shown (`arithNotes`); `head` holds the arguments that are not shown. -/
+def noteOf (rule : String) (head : Expr) : Option String :=
+  if rule == "beq" || rule == "bne" then
+    if head.isApp && eqLike head.appArg! then none else arithNote rule
+  else if rule == "append-inst" then
+    if (head.getAppArgs[0]?.map (·.isConstOf ``String)).getD false then arithNote "append-string" else arithNote rule
+  else arithNote rule
+
+def isNoteText (t : String) : Bool := arithNotes.any (·.2 == t)
+
+def endsWithNote : Seg → Bool
+  | .sub _ _ _ segs => match segs.back? with | some (.fixed t) => isNoteText t | _ => false
+  | _ => false
+
+/-- Written numbers only, put together with `+` and `×`: nothing in it shows its type. -/
+partial def bareNumber : N → Bool
+  | .lit _ kind _ => kind == "num"
+  | .op rule _ cs => (rule.startsWith "add-" || rule.startsWith "mul-") && !rule.endsWith "-inst" && cs.all bareNumber
+  | _ => false
 
 /-- The pieces of a type, constants shown by their short names. -/
 def typeSeg (tySegs : String) : RM Seg := do
@@ -398,8 +422,15 @@ partial def termCore (n : N) (p : String) : RM Seg := do
       tick "named" "const"; useConst c
       return .sub p "const" "named" #[← constSeg c shown]
   | .leaf e segs =>
+    -- a variable given where a proof or a type stands (`f n h`): the variable
+    if e.isFVar then
+      tick "var" "var"
+      let name ← match (← get).names[e.fvarId!]? with
+        | some n => pure n
+        | none => try pure (nameOf (← e.fvarId!.getUserName)) catch _ => pure "_"
+      return .sub p "var" "var" #[.var name]
     -- a proposition given as an argument: read like any proposition
-    if !e.isSort && !e.isForall && (← try isProp e catch _ => pure false) then
+    if !e.isSort && (← try isProp e catch _ => pure false) then
       let n' ← try (conv e : MetaM N) catch _ => pure n
       match n' with
       | .leaf .. => pure ()
@@ -429,13 +460,15 @@ partial def termCore (n : N) (p : String) : RM Seg := do
         let tySegs ← (Generator.segsOrText (e.getArg! 0) : MetaM String)
         return .sub p "numeral" "named" (fill (logicPhrase "numeral") #[.lit (toString k), ← typeSeg tySegs])
     let why ← (whyLeaf e : MetaM String)
-    let benign := why == "type" || why == "proof"
+    -- a type is shown in Lean's notation by design; a proof term that is not a variable is
+    -- a part no rule reads
+    let benign := why == "type"
     tick (if benign then "benign" else "lean") "leaf"
     modify fun s => if s.counting then { s with reasons := bump s.reasons why } else s
     return .sub p "leaf" (if benign then "benign" else "lean") #[.lean (oneLine (segsPlain segs)) why]
-  | .op rule _ cs =>
+  | .op rule head cs =>
     if let some (r, flipped) := relRuleOf n then
-      return ← relation r flipped cs p
+      return ← relation r flipped head cs p
     if rule == "imp" || rule == "and" || rule == "or" || rule == "iff" then
       tick "fixed" rule
       let a ← term cs[0]! (p ++ "/0")
@@ -463,12 +496,25 @@ partial def termCore (n : N) (p : String) : RM Seg := do
     match symOf rule with
     | some sym =>
       tick "fixed" rule
+      let note := noteOf rule head
+      -- in a chain of the same operation the note is said once, at the end
+      let unnote (s : Seg) : Seg :=
+        match s with
+        | .sub q r c segs =>
+          if r == rule then
+            match segs.back? with
+            | some (.fixed t) => if some t == note then .sub q r c segs.pop else s
+            | _ => s
+          else s
+        | x => x
       let wrap (s : Seg) : Seg :=
         let r := ruleOfSeg s
-        if atomic s || (precOf r > precOf rule && precOf r < 9) then s else bracket s
+        let s := unnote s
+        if atomic s || (precOf r > precOf rule && precOf r < 9 && !endsWithNote s) then s else bracket s
       let a ← term cs[0]! (p ++ "/0")
       let b ← term cs[1]! (p ++ "/1")
-      return .sub p rule "fixed" #[wrap a, .fixed (" " ++ sym ++ " "), wrap b]
+      return .sub p rule "fixed" (#[wrap a, .fixed (" " ++ sym ++ " "), wrap b] ++
+        (match note with | some t => #[Seg.fixed t] | none => #[]))
     | none =>
       tick "lean" "leaf"
       modify fun s => if s.counting then { s with reasons := bump s.reasons "rule-without-phrase" } else s
@@ -490,9 +536,39 @@ partial def termCore (n : N) (p : String) : RM Seg := do
         let s ← term shown[i] (p ++ "/" ++ toString i)
         segs := segs.push (if wrap then bracket s else s)
       return segs
+    -- hidden arguments that are types and that the type of no shown argument fixes
+    -- (`f 1` for `f {α} (n : Nat) : α`): shown, because two terms that differ in them only
+    -- would read alike
+    let typeArgs : RM (Array Seg) := do
+      let .const fe _ := fn | return #[]
+      let some ci := env.find? fe.constName! | return #[]
+      let ks ← (try forallBoundedTelescope ci.type args.size fun xs _ => do
+          let mut out : Array Nat := #[]
+          for k in [0:xs.size] do
+            let some (Sum.inl a) := (args[k]? : Option (Expr ⊕ N)) | continue
+            unless (← try isType a catch _ => pure false) do continue
+            if (← try isProp a catch _ => pure true) then continue
+            let mut fixed := false
+            for j in [0:xs.size] do
+              if let some (Sum.inr _) := (args[j]? : Option (Expr ⊕ N)) then
+                if (← inferType xs[j]!).containsFVar xs[k]!.fvarId! then fixed := true
+            if !fixed then out := out.push k
+          return out
+        catch _ => pure #[] : MetaM (Array Nat))
+      let mut segs : Array Seg := #[]
+      for k in ks do
+        let some (Sum.inl a) := (args[k]? : Option (Expr ⊕ N)) | continue
+        let tySegs ← (Generator.segsOrText a : MetaM String)
+        segs := segs ++ fill (logicPhrase "type-arg") #[← typeSeg tySegs]
+      return segs
     let call (cls : String) : RM Seg := do
       let f ← term fn (p ++ "/f")
       let as ← argSegs false
+      let tas ← typeArgs
+      let f := if tas.isEmpty then f else
+        match f with
+        | .sub q r c segs => Seg.sub q r c (segs ++ tas)
+        | x => x
       if as.isEmpty then return f
       -- a field that is applied is bracketed: `（a の pred）(x)`, never `a の pred(x)`
       let head := match f with
@@ -522,6 +598,12 @@ partial def termCore (n : N) (p : String) : RM Seg := do
         tick "fixed" ph.id
         return .sub p ph.id "fixed" (fill ph.phrase (← argSegs true))
       | none =>
+        -- a head with phrases for other instances only: no phrase, and not a named call
+        if guardedOnly c shown.size all then
+          tick "lean" "leaf"
+          modify fun s => if s.counting then { s with reasons := bump s.reasons "instance-without-phrase" } else s
+          let segs ← (Generator.segsOrText (rebuild n) : MetaM String)
+          return .sub p "leaf" "lean" #[.lean (oneLine (segsPlain segs)) "instance-without-phrase"]
         match ctorFields env c with
         | some fields =>
           if fields.size == shown.size then
@@ -539,6 +621,9 @@ partial def termCore (n : N) (p : String) : RM Seg := do
         | none => tick "named" "call"; call "named"
     | _ => tick "fixed" "app"; call "fixed"
   | .proj _ x field name =>
+    if let some (id, _, phrase) := projPhrases.find? (·.2.1 == name) then
+      tick "fixed" ("proj-" ++ id)
+      return .sub p ("proj-" ++ id) "fixed" (fill phrase #[bracket (← term x (p ++ "/0"))])
     tick "named" "proj"
     useConst name.toName
     let xs ← term x (p ++ "/0")
@@ -546,6 +631,17 @@ partial def termCore (n : N) (p : String) : RM Seg := do
   | .bind kind .. =>
     let some (_, b, body) := bOf p n | unreachable!
     tick "fixed" kind
+    -- `∀ h : P, …` with `P` a proposition: an implication whose premise has a named proof
+    if kind == "all" && b.prop then
+      let tn ← (try some <$> (conv b.ty : MetaM N) catch _ => pure none : MetaM (Option N))
+      if let some tn := tn then
+        if rebuild tn == b.ty then
+          let ts ← term tn (p ++ "/~")
+          let name ← varName b
+          return ← withBR b do
+            let inner ← term body (p ++ "/0")
+            return .sub p "in" "fixed"
+              (fill (logicPhrase "in-imp-named") #[ts, .sub p "binder" "var" #[.var name], inner])
     let v : Seg := .sub p "binder" "var" (← binderText b)
     withBR b do
       let inner ← term body (p ++ "/0")
@@ -553,13 +649,23 @@ partial def termCore (n : N) (p : String) : RM Seg := do
       else if kind == "ex" then return .sub p "in" "fixed" (fill (logicPhrase "in-ex") #[v, inner])
       else return .sub p "in" "fixed" (fill (logicPhrase "in-all") #[v, inner])
 
-partial def relation (r : String) (flipped : Bool) (cs : Array N) (p : String) : RM Seg := do
+partial def relation (r : String) (flipped : Bool) (head : Expr) (cs : Array N) (p : String) : RM Seg := do
   tick "fixed" r
   let a ← term cs[0]! (p ++ "/0")
   let b ← term cs[1]! (p ++ "/1")
   let some rel := relations.find? (·.rule == r) | return .sub p r "fixed" #[a, .fixed " ? ", b]
   let phrase := if flipped then rel.flipped else rel.phrase
-  return .sub p (if flipped then r ++ "~" else r) "fixed" (fill phrase #[a, b])
+  -- two sides that are written numbers only: nothing else shows whether they are natural
+  -- numbers or integers
+  let asType : Array Seg :=
+    if cs.all bareNumber then
+      let ty := if r.endsWith "-nat" then "nat" else if r.endsWith "-int" then "int"
+        else if (r == "eq" || r == "ne") && head.isApp then
+          (if head.appArg!.isConstOf ``Nat then "nat" else if head.appArg!.isConstOf ``Int then "int" else "")
+        else ""
+      if ty == "" then #[] else #[.fixed (logicPhrase ("as-" ++ ty))]
+    else #[]
+  return .sub p (if flipped then r ++ "~" else r) "fixed" (fill phrase #[a, b] ++ asType)
 end
 
 /-- A proposition that is not a connective, as one line. -/
@@ -569,10 +675,12 @@ def atomSegs (n : N) (p : String) : RM (Array Seg × String) := do
     if let some (.app _ (.const e _) args) := (cs[1]? : Option N) then
       if e.isConstOf ``Option.some then
         if let some (.inr v) := (args.back? : Option (Expr ⊕ N)) then
-          tick "fixed" "eq-some"
+          let datum := match (args[0]? : Option (Expr ⊕ N)) with | some (.inl t) => isDatum t | _ => false
+          let id := if datum then "eq-some-datum" else "eq-some"
+          tick "fixed" id
           let a ← term cs[0]! (p ++ "/0")
           let b ← term v (p ++ "/1/0")
-          return (#[.sub p "eq-some" "fixed" (fill (logicPhrase "eq-some") #[a, b])], "eq-some")
+          return (#[.sub p id "fixed" (fill (logicPhrase id) #[a, b])], id)
   match n with
   | .op .. | .leaf .. | .bind .. => let s ← term n p; return (#[s], ruleOfSeg s)
   | .const e _ =>
@@ -582,7 +690,7 @@ def atomSegs (n : N) (p : String) : RM (Array Seg × String) := do
   | _ =>
     let s ← term n p
     -- a relation of the phrase table reads as a sentence already
-    if ["perm"].contains (ruleOfSeg s) then return (#[s], ruleOfSeg s)
+    if ["perm", "nodup"].contains (ruleOfSeg s) then return (#[s], ruleOfSeg s)
     return (#[s, .fixed (logicPhrase "holds")], "holds")
 
 /-! ## Blocks -/
@@ -596,8 +704,14 @@ def leanText (e : Expr) : MetaM String := do
   try return (← ppExpr e).pretty 100 catch _ => return "…"
 
 def itemB : Item → Option B
-  | .var b | .varIn b _ => some b
+  | .var b | .varIn b _ | .named b _ => some b
   | .prem _ => none
+
+/-- A step that is a premise: `P → …`, or a binder whose type is a proposition. -/
+def isPrem : Item → Bool
+  | .prem _ | .named .. => true
+  | .var b => b.prop
+  | .varIn .. => false
 
 mutual
 partial def block (rd : Rd) : RM Node := do
@@ -621,13 +735,15 @@ partial def block (rd : Rd) : RM Node := do
     return .mk "or" "or" p #[.fixed (logicPhrase "or")] (← items.mapM block) none
   | .neg p _ x =>
     tick "fixed" "not"
-    return .mk "not" "not" p #[.fixed (logicPhrase "not")] #[← block x] none
+    -- over a conjunction the phrase says that the whole is denied, not every member
+    let ph := match x with | .conj .. => "not-and" | _ => "not"
+    return .mk "not" ph p #[.fixed (logicPhrase ph)] #[← block x] none
   | .iff p _ a b =>
     tick "fixed" "iff"
     return .mk "iff" "iff" p #[.fixed (logicPhrase "iff")] #[← block a, ← block b] none
   | .ex p items body => exBlock p items.toList #[] 0 body
   | .tele p items concl =>
-    if items.all (fun it => (itemB it).isSome) then
+    if items.all (fun it => !isPrem it) then
       -- only quantified things: one sentence
       teleVars p items.toList #[] false concl
     else
@@ -646,15 +762,15 @@ partial def varSegs (it : Item) (again : Bool) : RM (Array Seg) := do
   | .var b =>
     tick "fixed" "all"
     let v : Seg := .sub b.path "binder" "var" (← binderText b)
-    if b.prop then return #[.fixed (logicPhrase "all-proof"), v]
     return if again then #[v] else #[.fixed (logicPhrase "all"), .fixed " ", v]
   | .varIn b mem =>
     tick "fixed" "all-in"
     let coll ← match mem with
       | .op _ _ cs => term cs[0]! (b.path ++ "/0/0/0")
       | _ => pure (.fixed "?")
-    return #[bracket coll, .fixed (logicPhrase "all-in"), .sub b.path "binder" "var" (← binderText b)]
-  | .prem _ => return #[]
+    return #[bracket coll, .fixed (logicPhrase "all-in"), .sub b.path "binder" "var" (← binderText b),
+      .fixed (logicPhrase "all-in-note")]
+  | .prem _ | .named .. => return #[]
 
 partial def plainVar : Item → Bool
   | .var b => !b.prop
@@ -679,22 +795,46 @@ partial def teleSteps (p : String) (items : List Item) (concl : Rd) : RM (Array 
   | [] =>
     let (isAnd, kids) ← members concl
     return #[.mk "conclusion" "concl" concl.path #[.fixed (logicPhrase (if isAnd then "concl-and" else "concl"))] kids none]
-  | .prem _ :: _ =>
-    let ps := items.takeWhile (fun it => (itemB it).isNone)
-    let rest := items.dropWhile (fun it => (itemB it).isNone)
-    let mut nodes : Array Node := #[]
-    for it in ps do
-      if let .prem r := it then
-        tick "fixed" "imp"
-        nodes := nodes.push (← block r)
+  | it :: _ =>
+    if isPrem it then premStep p items #[] concl
+    else
+      -- a run of quantified things
+      let vs := items.takeWhile (fun it => !isPrem it)
+      let rest := items.dropWhile (fun it => !isPrem it)
+      varsStep p vs #[] false rest concl
+
+/-- A premise whose proof has a name: `r` its reading model, or none (the type of the
+binder is then shown in Lean's notation). -/
+partial def namedPremise (b : B) (r : Option Rd) : RM Node := do
+  tick "fixed" "imp"
+  let inner ← match r with
+    | some r => block r
+    | none =>
+      tick "lean" "leaf"
+      modify fun s => if s.counting then { s with reasons := bump s.reasons "binder-type" } else s
+      pure (Node.mk "atom" "leaf" (b.path ++ "/~") #[.lean (oneLine (segsPlain b.tySegs)) "binder-type", .fixed "。"] #[] none)
+  let name ← varName b
+  return .mk "premise-named" "prem-named" b.path
+    (fill (logicPhrase "prem-named") #[.sub b.path "binder" "var" #[.var name]]) #[inner] none
+
+/-- A run of premises; the proof names of the named ones stay in scope for what follows. -/
+partial def premStep (p : String) (items : List Item) (acc : Array Node) (concl : Rd) : RM (Array Node) := do
+  let named (b : B) (r : Option Rd) (rest : List Item) : RM (Array Node) := do
+    let node ← namedPremise b r
+    withBR b (premStep p rest (acc.push node) concl)
+  let finish : RM (Array Node) := do
     let step : Node := .mk "premises" "imp" p
-      #[.fixed (logicPhrase (if nodes.size == 1 then "prem-1" else "prem-n"))] nodes none
-    return #[step] ++ (← teleSteps p rest concl)
-  | _ =>
-    -- a run of quantified things
-    let vs := items.takeWhile (fun it => (itemB it).isSome)
-    let rest := items.dropWhile (fun it => (itemB it).isSome)
-    varsStep p vs #[] false rest concl
+      #[.fixed (logicPhrase (if acc.size == 1 then "prem-1" else "prem-n"))] acc none
+    return #[step] ++ (← teleSteps p items concl)
+  match items with
+  | .prem r :: rest =>
+    tick "fixed" "imp"
+    premStep p rest (acc.push (← block r)) concl
+  | .named b r :: rest => named b (some r) rest
+  | .var b :: rest =>
+    if b.prop then named b none rest
+    else finish
+  | _ => finish
 
 partial def varsStep (p : String) (vs : List Item) (acc : Array Seg) (again : Bool) (rest : List Item) (concl : Rd) :
     RM (Array Node) := do
