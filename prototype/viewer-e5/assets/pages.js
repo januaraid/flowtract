@@ -667,7 +667,7 @@ function pageReadings() {
     sec('fixed2', '2 回目の独立レビューが見つけ、修正された誤りの例（書かれていない引数、同じ文になる 2 つの命題）', 1, function () {
       var a = D.readings.records['Shop.Goals.normalExecution'], b = D.readings.records['Shop.PipelineTest.Goals.normalExecution'];
       function model(rec) { var m = ((rec || {}).names || []).filter(function (n) { return n.short === 'model'; })[0]; return m ? m.full : '（一覧に無い）'; }
-      return [h('p', { class: 'note-strong' }, '読み下しの調査の試作に対する 2 回目の独立レビューは、違う命題が同じ文に読まれる誤りを 2 つ見つけた。下は、修正後の調査の出力である。', h('strong', null, 'この修正は、まだ再レビューされていない。')),
+      return [h('p', { class: 'note-strong' }, '読み下しの調査の試作に対する 2 回目の独立レビューは、違う命題が同じ文に読まれる誤りを 2 つ見つけた。下は、修正後の調査の出力である。', h('strong', null, 'この修正の 3 回目の独立レビューは、2 つの誤りが一部しか解消していないと判定し、違う命題（真の命題と偽の命題を含む）が同じ文に読まれる別の例を新たに見つけた（書かれた引数の型に現れるだけで決まらない引数、型を言わないリテラル、Lean の表記のまま残した部分の中、束縛変数である関数の引数）。下の読み下しは、その指摘より前の出力であり、その指摘への対応は入っていない。')),
         h('h3', null, '1. Lean の表記に書かれていない値の引数'),
         h('p', null, 'レビューによれば、', h('code', null, '@g 1 5 = @g 2 5'), ' と ', h('code', null, '@g 1 5 = @g 1 5'), ' の形の 2 つの命題（書かれていない引数だけが違う）が、どちらも「g(5) は g(5) に等しい」と読まれていた。下の 2 つは、調査の試作が検査のために作った命題（プロジェクトのデータではない）の、修正後の読み下しである。Lean が表示する文は 2 つとも同じである。'),
         showCase('ReadbackCases.hiddenOne'), showCase('ReadbackCases.hiddenSame'),
