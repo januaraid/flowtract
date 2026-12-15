@@ -69,7 +69,7 @@ def main():
     if sys.version_info < (3, 10):
         print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
         return 2
-    sys.stdout.reconfigure(errors="replace")
+    sys.stdout.reconfigure(errors="replace", line_buffering=True)  # every line is printed when it is written: a long run shows where it is
     args = sys.argv[1:]
     packages = None
     if len(args) == 7 and args[5] == "--packages":

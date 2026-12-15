@@ -3,7 +3,13 @@
 
     python scripts/check_verify.py <flowtract-dev executable> <flowtract-verify executable>
                                    <flowtract-model executable> <analyzer bundle dir> <testdata/shop dir>
-                                   [--answers <dir>]
+                                   [--answers <dir>] [--part <i>/<n> | --only <section>,...]
+
+`--part i/n` runs part i of n of the sections of this script (n is 2 today; the parts together are the whole
+script, each section in exactly one), `--only` the sections named (the names are those of SECTIONS below).
+Both are for running the parts at the same time on different machines and for looking at one section while
+developing; the whole check is the script without them, or all its parts. Every section prints the time it
+took and the number of runs it made.
 
 Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built (the Lean executables and the
 modules they import; the commands themselves run `lake build` in the project they are given). `--answers
@@ -129,6 +135,7 @@ projects (ignored by Git), into which the commands build when they are given tho
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1615,17 +1622,71 @@ def measure(r, made):
         print(f"  {fw}: the build area holds {size / 2**20:.1f} MiB")
 
 
+# The sections of this script, in the order in which they run. Each is independent of the others (its own
+# copies of the fixture project in the temporary directory), so a part of them can be run alone: `--only`
+# names sections, `--part i/n` takes the sections PARTS gives to part i of n. Every section belongs to
+# exactly one part (checked when a part is asked for), so the parts together are the whole script.
+SECTIONS = {
+    "established": None, "instruct": None, "fixture": None,
+    "pipe-syntax": lambda r, made: check_pipe_syntax(r, made),
+    "cases": lambda r, made: check_cases(r, made),
+    "compiled-replaced": lambda r, made: check_compiled_replaced(r, made),
+    "read-file": lambda r, made: check_read_file(r, made),
+    "layouts": lambda r, made: check_layouts(r, made),
+    "cache": lambda r, made: check_cache(r, made),
+    "build-time-code": lambda r, made: check_build_time_code(r, made),
+    "race": None,
+    "identity": lambda r, made: check_identity(r, made),
+    "removal": lambda r, made: check_removal(r, made),
+    "users-build": None,
+    "lakefile": lambda r, made: check_lakefile(r, made),
+    "packages": lambda r, made: check_packages(r, made),
+    "concurrent": lambda r, made: check_concurrent(r, made),
+    "interrupted": lambda r, made: check_interrupted(r, made),
+    "left-over": lambda r, made: check_left_over(r, made),
+    "memory": lambda r, made: check_memory(r, made),
+    "usage": lambda r, made: check_usage(r, made),
+    "without-toolchain": lambda r, made: check_without_toolchain(r, made),
+    "measure": lambda r, made: measure(r, made),
+}
+PARTS = {
+    2: [["established", "instruct", "fixture", "pipe-syntax", "cases", "compiled-replaced", "read-file"],
+        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages",
+         "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "measure"]],
+}
+
+
+def sections_chosen(option, value):
+    """The set of sections `--only a,b` or `--part i/n` names; None when the value names nothing usable."""
+    if option == "--only":
+        names = [n for n in value.split(",") if n]
+        return set(names) if names and all(n in SECTIONS for n in names) else None
+    m = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", value)
+    if not m or int(m.group(2)) not in PARTS or int(m.group(1)) > int(m.group(2)):
+        return None
+    parts = PARTS[int(m.group(2))]
+    assert sorted(n for part in parts for n in part) == sorted(SECTIONS), "every section is in exactly one part"
+    return set(parts[int(m.group(1)) - 1])
+
+
 def main():
     if sys.version_info < (3, 10):
         print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
         return 2
-    sys.stdout.reconfigure(errors="replace")
+    sys.stdout.reconfigure(errors="replace", line_buffering=True)  # every line is printed when it is written: a long run shows where it is
     args = sys.argv[1:]
     answers = None
-    if len(args) == 7 and args[5] == "--answers":
-        answers = Path(args[6])
-        answers.mkdir(parents=True, exist_ok=True)
-        args = args[:5]
+    chosen = None
+    while len(args) >= 7 and args[-2] in ("--answers", "--part", "--only"):
+        if args[-2] == "--answers":
+            answers = Path(args[-1])
+            answers.mkdir(parents=True, exist_ok=True)
+        else:
+            chosen = sections_chosen(args[-2], args[-1])
+            if chosen is None:
+                print(__doc__)
+                return 2
+        args = args[:-2]
     if len(args) != 5:
         print(__doc__)
         return 2
@@ -1644,34 +1705,31 @@ def main():
         made = Made(Path(tmp) / "projects", shop, formal)
         made.shop = shop
         made.tmp.mkdir(parents=True, exist_ok=True)
-        check_established(r, made, answers, tmp)
-        check_instruct(r, made, tmp)
-        check_fixture(r)
-        check_pipe_syntax(r, made)
-        check_cases(r, made)
-        check_compiled_replaced(r, made)
-        check_read_file(r, made)
-        check_layouts(r, made)
-        check_cache(r, made)
-        check_build_time_code(r, made)
-        raced = check_race(r, made)
-        check_identity(r, made)
-        check_removal(r, made)
-        check_users_build(r, made, tmp)
-        check_lakefile(r, made)
-        check_packages(r, made)
-        check_concurrent(r, made)
-        check_interrupted(r, made)
-        check_left_over(r, made)
-        check_memory(r, made)
-        check_usage(r, made)
-        check_without_toolchain(r, made)
-        measure(r, made)
+        raced = None
+        for name in SECTIONS:
+            if chosen is not None and name not in chosen:
+                continue
+            section_started, runs_before = time.perf_counter(), r.runs
+            if name == "established":
+                check_established(r, made, answers, tmp)
+            elif name == "instruct":
+                check_instruct(r, made, tmp)
+            elif name == "fixture":
+                check_fixture(r)
+            elif name == "users-build":
+                check_users_build(r, made, tmp)
+            elif name == "race":
+                raced = check_race(r, made)
+            else:
+                SECTIONS[name](r, made)
+            print(f"  [section {name}: {time.perf_counter() - section_started:.0f} s, {r.runs - runs_before} runs of flowtract-dev]")
         check_no_local_path(r, [shop, Path(tmp), Path(tmp).resolve(), Path.home(), r.dev.parent, r.verifier.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
     for fw in ("dataform", "dbt"):
         check(tree_state(shop / fw / "flowtract" / ".lake") == users[fw], f"{fw}: the .lake directory of the fixture project is, file for file and byte for byte, what it was before the runs")
-    print(f"{CHECKS} checks, {len(CASES)} cases that must not be established, {len(LAYOUTS)} other project layouts, 2 runs against a false cache entry, 3 runs with a proof file that replaces compiled files, {raced} runs with a proof file that keeps swapping a compiled module, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
+    if chosen is not None:
+        print(f"only the sections {', '.join(n for n in SECTIONS if n in chosen)} of {len(SECTIONS)} were run: the counts below are theirs, and the whole check is all the sections")
+    print(f"{CHECKS} checks, {len(CASES)} cases that must not be established, {len(LAYOUTS)} other project layouts, 2 runs against a false cache entry, 3 runs with a proof file that replaces compiled files, {'no' if raced is None else raced} runs with a proof file that keeps swapping a compiled module, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
     if FAILURES:
         print(f"CHECK FAILED ({len(FAILURES)}):")
         for f in FAILURES:

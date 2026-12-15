@@ -611,8 +611,9 @@ Available now:
     translated into the same model as the standard notation; every other pipe shape is
     refused (see [Translating](#translating-compiled-sql-into-the-formal-model)).
 - **What was run where** (finite runs; an operating system is not called confirmed
-  when it was not). The state described in this file (commit `a933fc5`; only texts
-  were changed after it). **One Windows x86_64 development machine**: `check_read.py`
+  when it was not). The state described in this file (commit `a933fc5`; the pushed
+  head is `de7ecbd`, and after `a933fc5` only texts, the time limit of the job of
+  `product.yml` and state texts in `formal/` and `crates/` were changed). **One Windows x86_64 development machine**: `check_read.py`
   695 checks over 70 listed cases; `check_translate.py` 280 checks, 105 listed cases,
   147 runs; `check_verify.py` 546 checks, 16 cases that must not be established, 191
   runs; `check_counterexample.py` 256 checks, 11 confirmed counterexamples, 8 refused
@@ -632,12 +633,20 @@ Available now:
   (`check_verify.py` 545 checks — one check depends on the system) and so did
   `check_verify_mathlib.py` (16 checks); not run there: the phase check, the corpus
   check, the catalog.
-  **GitHub Actions**: the last run is on commit `e822479`, which has none of the
-  product changes of E3.5 and E4: the workflow "Analyzer module" succeeded with the
-  self-test on Linux x86_64, Windows x86_64 and macOS arm64; "Product checks"
-  succeeded on Linux x86_64, and its job that compares the systems failed by a defect
-  of the workflow itself, which is fixed and has not run again. Nothing later is
-  pushed yet. <!-- E35-PENDING: push and CI -->
+  **GitHub Actions**: on the pushed head `de7ecbd` one run of "Product checks",
+  started by hand on Windows x86_64, Linux x86_64 and macOS arm64, succeeded in every
+  job (the whole job took about 98, 117 and 131 minutes): `cargo test` (16 tests),
+  `check_read.py`, `check_translate.py` (280 checks), `check_verify.py` (546 checks on
+  Windows and Linux, 545 on macOS) and `check_counterexample.py` (256 checks) passed on
+  the three systems, `check_verify_mathlib.py` (16 checks) on Linux x86_64, the only
+  system on which the workflow runs it, and the job that compares the systems found the
+  answers of `translate` and the JSON reports of `verify` for `mart.valid_orders`
+  (Dataform, dbt) byte-identical. The proof file that replaces compiled files after a
+  delay ended with 5 on the Linux runner too (never 0). On the same commit the workflow
+  "Analyzer module" succeeded with the self-test on the three systems, and the catalog
+  workflow succeeded and delivered the published catalog. Not part of these workflows
+  and so not run on GitHub: the phase check, the corpus check, the Mathlib example on
+  Windows and macOS.
   The runs of phase E3 on four systems, macOS x86_64 included, are in
   docs/completion-plan.md §3.9.
 
@@ -1478,8 +1487,10 @@ catalog page. **A push that changes only documents starts none of the three** (t
 inputs). Before
 this split a push started runs of two to three hours on four systems; on commit
 `e822479` "Analyzer module" took about 10 minutes, the catalog about 4 and "Product
-checks" on Linux x86_64 about 53 (one run each). The times on the present state are
-not measured. <!-- E35-PENDING: push and CI -->
+checks" on Linux x86_64 about 53 (one run each). On commit `de7ecbd` the run of
+"Product checks" started by hand on the three systems took about 98 minutes for the
+whole job on Windows x86_64, about 117 on Linux x86_64 and about 131 on macOS arm64,
+"Analyzer module" about 7 minutes and the catalog about 6 (one run each).
 
 Open `out/page/flowtract-catalog.html` in a browser. To compare with an earlier
 revision, check that revision out into another directory, build its `formal/` the same

@@ -464,7 +464,7 @@ def check_no_local_path(r, places):
 
 
 def main():
-    sys.stdout.reconfigure(errors="replace")
+    sys.stdout.reconfigure(errors="replace", line_buffering=True)  # every line is printed when it is written: a long run shows where it is
     if len(sys.argv) != 4:
         print(__doc__)
         return 2

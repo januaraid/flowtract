@@ -533,7 +533,7 @@ def main():
     if sys.version_info < (3, 10):
         print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
         return 2
-    sys.stdout.reconfigure(errors="replace")
+    sys.stdout.reconfigure(errors="replace", line_buffering=True)  # every line is printed when it is written: a long run shows where it is
     args = sys.argv[1:]
     samples = None
     if len(args) == 7 and args[5] == "--samples":
@@ -555,15 +555,11 @@ def main():
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="flowtract-check-counterexample-") as tmp:
         s = Scenes(r, Made(Path(tmp) / "projects", shop, formal), samples)
-        s.committed()
-        s.scene1()
-        s.scene2()
-        s.scene3()
-        s.scene4()
-        s.scene5()
-        s.scene6()
-        s.scene7()
-        s.scene8()
+        # every scene prints the time it took and the runs it made (a measurement, no check depends on it)
+        for scene in (s.committed, s.scene1, s.scene2, s.scene3, s.scene4, s.scene5, s.scene6, s.scene7, s.scene8):
+            scene_started, runs_before = time.perf_counter(), r.runs
+            scene()
+            print(f"  [section {scene.__name__}: {time.perf_counter() - scene_started:.0f} s, {r.runs - runs_before} runs of flowtract-dev]")
         cv.check_no_local_path(r, [shop, Path(tmp), Path(tmp).resolve(), Path.home(), r.dev.parent, r.verifier.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
     print(f"{cv.CHECKS} checks, {s.confirmed} runs with a confirmed counterexample, {s.refused} candidates that must not be confirmed, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")

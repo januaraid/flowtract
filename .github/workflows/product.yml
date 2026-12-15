@@ -14,23 +14,28 @@
 #                    SHA-256 of both files are the ones of analyzer/bundle.sha256. This workflow does not start
 #                    on a change of the inputs of the module build (that is analyzer.yml), so here the module
 #                    is normally restored, not built.
-#   checks           per system: downloads the module of this run and FAILS unless its SHA-256 are the ones of
+#   build            per system: downloads the module of this run and FAILS unless its SHA-256 are the ones of
 #                    analyzer/bundle.sha256 (computed again on the system that uses the files, before anything
 #                    is built with them); builds the Lean executables (flowtract-read, flowtract-model,
 #                    flowtract-translate, flowtract-verify) and the two fixture projects; builds and tests the
 #                    command line (cargo build, cargo test) with the module embedded and checks the executables
 #                    for paths of the build machine (scripts/check_no_local_paths.py); runs
-#                    scripts/check_read.py, scripts/check_translate.py and scripts/check_verify.py: the reading
-#                    of the compiled artifacts of testdata/shop, their conversion into the formal model, and
-#                    `flowtract verify`, `check` and `instruct` from the compiled artifacts and the Lean
-#                    project of the fixture to the printed report, with a small test requirement system that
-#                    has a proof and the cases that must not be established; runs
-#                    scripts/check_counterexample.py (the checking of counterexamples) and, in a run started by
-#                    hand and on Linux x86_64 only, scripts/check_verify_mathlib.py after lake has fetched
-#                    Mathlib for the example project (the only step that fetches a Lean package from the
-#                    network). Apart from that step it connects to nothing; a passing
-#                    job says that the product path delivers what the verifier decides, not that any
-#                    requirement of a real pipeline holds. Uploads the answers for mart.valid_orders.
+#                    scripts/check_read.py (the reading of the compiled artifacts of testdata/shop); stores
+#                    what it built under a key of this run and attempt for the job checks.
+#   checks           per system four parts at the same time, each on a runner of its own, with the build
+#                    outputs of the job build of this run (nothing is built again; a part that does not find
+#                    them fails): `translate` — scripts/check_translate.py, the conversion into the formal
+#                    model; `verify-1` and `verify-2` — the two parts of scripts/check_verify.py (`flowtract
+#                    verify`, `check` and `instruct` from the compiled artifacts and the Lean project of the
+#                    fixture to the printed report, with a small test requirement system that has a proof and
+#                    the cases that must not be established; the two parts are the whole script, every section
+#                    in exactly one, which the script checks); `counterexample` —
+#                    scripts/check_counterexample.py and, in a run started by hand and on Linux x86_64 only,
+#                    scripts/check_verify_mathlib.py after lake has fetched Mathlib for the example project
+#                    (the only step that fetches a Lean package from the network). Apart from that step it
+#                    connects to nothing; a passing job says that the product path delivers what the verifier
+#                    decides, not that any requirement of a real pipeline holds. The parts `translate` and
+#                    `verify-1` upload the answers for mart.valid_orders.
 #   agreement        requires, of every system that was chosen, the answers for mart.valid_orders (from the
 #                    Dataform artifact and from the dbt compile results) — the translations and the
 #                    verification reports (JSON) of the test requirement system — and compares them between the
@@ -44,6 +49,10 @@
 # independent cases several at a time (--jobs; same checks, order and counts); macOS x86_64 (Intel) is no
 # longer among the systems (the supported systems are Windows x86_64, Linux x86_64 and macOS arm64; nothing
 # here forbids running Flowtract on an Intel Mac).
+# Changed after the first three-system run of this workflow (on de7ecbd): the one job per system became the
+# job build and four parts that run at the same time. No check was removed and none was narrowed: the same
+# scripts run with the same cases on every system chosen; what changed is that they no longer wait for one
+# another. Measurements of both forms are at the end of this head.
 #
 # When it runs.
 #   By hand (workflow_dispatch): the complete check, on the systems ticked in the form — all three by default.
@@ -68,27 +77,15 @@
 # called workflow downloads if it has to build. The analyzer itself runs without any import and so without
 # network, clock or file access.
 #
-# Measured, as the job translate of analyzer.yml (the same steps, check_translate.py without --jobs; one run
-# per system and commit, on GitHub-hosted runners): about 50 to 100 minutes per job on Linux x86_64, Windows
-# x86_64 and macOS arm64 in the run on f6b97dd. Whether build outputs came from the cache in those runs is not
-# recorded. Since then check_verify.py has grown and check_counterexample.py was added: on local machines
-# (one run each) check_verify.py took about 23 to 30 minutes and check_counterexample.py about 7 minutes
-# on Windows x86_64, Linux x86_64 under WSL2 and macOS arm64, where it had been about 14 minutes on Windows
-# in the state the figures above belong to. The time limit of 210 minutes per job is an estimate from these
-# figures with a margin (it was 150), not a measurement on a runner; a job that finds
-# no build outputs in the cache — the Windows and macOS jobs after a time with push runs only, which store
-# Linux outputs alone — builds the whole formal package first, and that was not measured on a runner.
-# Measured for --jobs, on one Windows development machine (16 logical processors, shared with other work at
-# the time, one run each): check_translate.py took 528 s as it was before the option, 423 s with --jobs 1 (the
-# same way of working; the difference between these two is the noise of that machine), 323 s with --jobs 4 and
-# 321 s with --jobs 8, with the same 267 checks, 99 listed cases, 140 runs and the same lines of output. The
-# gain is small because the compilation of the analyzer module, most of every run, already uses all
-# processors. Estimated, not measured: on a runner the gain is of that kind or less (4 vCPU); the job count is
-# 4 on the Linux and Windows runners (4 vCPU, 16 GB) and 3 on the macOS arm64 runner (3 vCPU, 7 GB), from
-# about 1 GiB at the peak per run of the command line. check_verify.py is the larger part of the job and is
-# unchanged. What makes a push cheaper is the structure, not --jobs: one system, and no run for documents.
-# This workflow had not run on GitHub when it was written: the matrix made by the job setup, the called
-# workflow, the triggers and the concurrency groups are untried there.
+# Measured (GitHub-hosted runners, one run each; the figures, the analysis of where the time goes and what was
+# changed are in docs/completion-plan.md, 3.15): in the form of one job per system, on de7ecbd, the job took
+# about 98 minutes on Windows x86_64, 117 on Linux x86_64 and 131 on macOS arm64 — the build and cargo test
+# about 11 to 14 minutes, check_translate.py 22 to 31, check_verify.py 48 to 65, check_counterexample.py 15 to
+# 21, the Mathlib example about 6 (Linux) — one after the other. Most of every run of the command line is the
+# compilation of the analyzer module, which the product does at every start (one `translate` took 10 to 13
+# seconds on a runner), so --jobs gains little (it uses all processors already) and the parts are run on
+# runners of their own instead. The time limits (90 minutes for the job build, 120 for a part) are estimates
+# from these figures with a margin.
 name: Product checks
 
 on:
@@ -146,11 +143,13 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.systems.outputs.matrix }}
+      parts: ${{ steps.systems.outputs.parts }}
       labels: ${{ steps.systems.outputs.labels }}
     steps:
-      # `jobs`: how many runs of the command line check_translate.py lets go on at the same time (about 1 GiB
-      # each): 4 on a runner with 4 vCPU and 16 GB, 3 on the macOS arm64 runner with 3 vCPU and 7 GB.
-      # `minutes`: the time limit of the job (see the head of this file).
+      # `matrix`: one entry per system, for the job build. `parts`: one entry per system and part of the
+      # checks, for the job checks. `jobs`: how many runs of the command line check_translate.py lets go on
+      # at the same time (about 1 GiB each): 4 on a runner with 4 vCPU and 16 GB, 3 on the macOS arm64 runner
+      # with 3 vCPU and 7 GB.
       - name: Which systems
         id: systems
         env:
@@ -164,17 +163,24 @@ jobs:
             # a push: one system
             LINUX=true; WINDOWS=false; MACOS=false
           fi
-          entries=""; labels=""
-          add() { entries="${entries:+$entries,}$1"; labels="${labels:+$labels }$2"; }
-          if [ "$LINUX" = true ]; then add '{"os":"ubuntu-latest","system":"Linux x86_64","jobs":4,"minutes":210}' ubuntu-latest; fi
-          if [ "$WINDOWS" = true ]; then add '{"os":"windows-latest","system":"Windows x86_64","jobs":4,"minutes":210}' windows-latest; fi
-          if [ "$MACOS" = true ]; then add '{"os":"macos-latest","system":"macOS arm64","jobs":3,"minutes":210}' macos-latest; fi
+          entries=""; parts=""; labels=""
+          add() {
+            entries="${entries:+$entries,}{\"os\":\"$1\",\"system\":\"$2\"}"
+            for part in translate verify-1 verify-2 counterexample; do
+              parts="${parts:+$parts,}{\"os\":\"$1\",\"system\":\"$2\",\"jobs\":$3,\"part\":\"$part\"}"
+            done
+            labels="${labels:+$labels }$1"
+          }
+          if [ "$LINUX" = true ]; then add ubuntu-latest "Linux x86_64" 4; fi
+          if [ "$WINDOWS" = true ]; then add windows-latest "Windows x86_64" 4; fi
+          if [ "$MACOS" = true ]; then add macos-latest "macOS arm64" 3; fi
           if [ -z "$entries" ]; then
             echo "::error::No system was chosen."
             exit 1
           fi
           echo "event: $EVENT; systems: $labels"
           echo "matrix=[$entries]" >> "$GITHUB_OUTPUT"
+          echo "parts=[$parts]" >> "$GITHUB_OUTPUT"
           echo "labels=$labels" >> "$GITHUB_OUTPUT"
 
   module:
@@ -184,15 +190,15 @@ jobs:
     with:
       require-committed-hashes: true
 
-  checks:
+  build:
     needs: [setup, module]
-    name: checks (${{ matrix.system }})
+    name: build (${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.setup.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.minutes }}
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -241,8 +247,11 @@ jobs:
             | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
           if command -v cygpath > /dev/null; then cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"; else echo "$HOME/.elan/bin" >> "$GITHUB_PATH"; fi
 
-      # The key is the one the job translate of analyzer.yml used, so that its entries are found.
-      - name: Restore build outputs
+      # Build outputs of an earlier run are a starting point for lake and cargo, which decide themselves what
+      # is up to date. What this job has built is stored under a key of this run and this attempt alone
+      # (commit, run, attempt), and the job checks takes exactly that entry: the parts check the executables
+      # and compiled modules this job built and tested, not those of another run.
+      - name: Restore build outputs of an earlier run; store those of this run at the end
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -251,8 +260,9 @@ jobs:
             testdata/shop/dbt/flowtract/.lake
             target
             ~/.cargo/registry
-          key: translate-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}
+          key: product-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            product-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-
             translate-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-
 
       - name: Which system, which tools
@@ -285,25 +295,95 @@ jobs:
         run: |
           $PY scripts/check_read.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-read$EXE" testdata/shop
 
+
+  # The parts of the checks, at the same time, each on a runner of its own: translate (check_translate.py),
+  # verify-1 and verify-2 (the two parts of check_verify.py, which together are the whole script: its PARTS),
+  # counterexample (check_counterexample.py and, by hand on Linux x86_64, the Mathlib example). Nothing is
+  # built here: the executables, the compiled formal package and the fixture projects are the ones the job
+  # build of this run and attempt built, tested and stored (the cache entry of exactly that key; without it
+  # the part fails).
+  checks:
+    needs: [setup, module, build]
+    name: ${{ matrix.part }} (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.parts) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
+      EXE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      # a host setting the answers must not depend on
+      TZ: Pacific/Kiritimati
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # the module the job build embedded (its SHA-256 were compared there); the checks name this directory
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: analyzer-module
+          path: analyzer-out
+
+      - name: Install Lean (elan, toolchain of formal/lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
+            | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
+          if command -v cygpath > /dev/null; then cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"; else echo "$HOME/.elan/bin" >> "$GITHUB_PATH"; fi
+
+      - name: The build outputs of this run (job build)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            formal/.lake
+            testdata/shop/dataform/flowtract/.lake
+            testdata/shop/dbt/flowtract/.lake
+            target
+            ~/.cargo/registry
+          key: product-${{ matrix.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock', 'analyzer/bundle.sha256') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+
+      - name: Which system, which tools
+        run: |
+          uname -a || true
+          lean --version; $PY --version
+          $PY -c "import os; print('processors:', os.cpu_count())"
+          ls -l "target/release/flowtract-dev$EXE" formal/.lake/build/bin/
+
       # The check names the bundle directory itself; it finds the shared library of the Lean toolchain for
       # the model generator on its own (lean --print-prefix). --jobs: independent cases several at a time,
       # with the same checks, order and counts as one after the other; the run with the shortest time limit
       # and the measured runs are made alone (head of the script).
       - name: Check the conversion of the compiled SQL into the formal model
+        if: matrix.part == 'translate'
         run: |
           $PY scripts/check_translate.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
             "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --measure-runs 3 --jobs ${{ matrix.jobs }}
 
       # The commands under check run `lake build` in the project they are given (copies of the fixture
-      # projects in a temporary directory, and the fixture projects themselves).
-      - name: Check the verification (verify, check, instruct)
+      # projects in a temporary directory, and the fixture projects themselves). The two parts are the whole
+      # script (its PARTS: every section in exactly one part).
+      - name: Check the verification (verify, check, instruct), part 1 of 2
+        if: matrix.part == 'verify-1'
         run: |
           $PY scripts/check_verify.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --part 1/2
+
+      - name: Check the verification (verify, check, instruct), part 2 of 2
+        if: matrix.part == 'verify-2'
+        run: |
+          $PY scripts/check_verify.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --part 2/2
 
       # The checking of counterexamples through the real product path (copies of the fixture projects in a
       # temporary directory).
       - name: Check the checking of counterexamples
+        if: matrix.part == 'counterexample'
         run: |
           $PY scripts/check_counterexample.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
             "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop
@@ -313,20 +393,22 @@ jobs:
       # is not something Flowtract does, and the verifier needs more memory than the macOS runner has. On the
       # other systems this check is made on local machines, not here.
       - name: Fetch Mathlib for the example project (lake exe cache get)
-        if: github.event_name == 'workflow_dispatch' && matrix.os == 'ubuntu-latest'
+        if: matrix.part == 'counterexample' && github.event_name == 'workflow_dispatch' && matrix.os == 'ubuntu-latest'
         working-directory: testdata/shop/mathlib-example/flowtract
         run: lake exe cache get
 
       - name: Check the verification of a project that uses Mathlib
-        if: github.event_name == 'workflow_dispatch' && matrix.os == 'ubuntu-latest'
+        if: matrix.part == 'counterexample' && github.event_name == 'workflow_dispatch' && matrix.os == 'ubuntu-latest'
         run: |
           $PY scripts/check_verify_mathlib.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
             "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop
 
+      # translate: the two answers of translate; verify-1: the two reports of verify
       - name: Upload the answers for mart.valid_orders
+        if: matrix.part == 'translate' || matrix.part == 'verify-1'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: translate-answers-${{ matrix.os }}
+          name: translate-answers-${{ matrix.os }}-${{ matrix.part }}
           path: answers/*.json
           if-no-files-found: error
           retention-days: 14
@@ -348,13 +430,14 @@ jobs:
           LABELS: ${{ needs.setup.outputs.labels }}
         run: |
           set -u
-          # With one artifact the download action puts its files into the directory itself,
-          # with several into one directory per artifact: bring the first form into the second.
-          if ls answers/*.json >/dev/null 2>&1; then
-            set -- $LABELS
-            if [ "$#" != 1 ]; then echo "::error::files without an artifact directory, but $# systems"; exit 1; fi
-            mkdir -p "answers/translate-answers-$1" && mv answers/*.json "answers/translate-answers-$1/"
-          fi
+          # two artifacts per system (the answers of translate, the reports of verify), one directory each:
+          # brought together into one directory per system
+          for os in $LABELS; do
+            mkdir -p "answers/translate-answers-$os"
+            for part in translate verify-1; do
+              if [ -d "answers/translate-answers-$os-$part" ]; then mv "answers/translate-answers-$os-$part"/*.json "answers/translate-answers-$os/" && rmdir "answers/translate-answers-$os-$part"; fi
+            done
+          done
           (cd answers && sha256sum */*.json)
           status=0; first=""; count=0
           for os in $LABELS; do

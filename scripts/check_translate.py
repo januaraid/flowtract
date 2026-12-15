@@ -529,7 +529,7 @@ def main():
     if sys.version_info < (3, 10):
         print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
         return 2
-    sys.stdout.reconfigure(errors="replace")
+    sys.stdout.reconfigure(errors="replace", line_buffering=True)  # every line is printed when it is written: a long run shows where it is
     args = sys.argv[1:]
     answers = None
     measured_runs = 5
@@ -570,12 +570,22 @@ def main():
             return 1
         if not build_projects(made, env):
             return 1
-        check_valid_orders(r, tmp, answers, jobs)
-        check_usage(r, jobs)
-        n = check_cases(r, made, Path(os.environ.get("CHECK_TRANSLATE_CASES") or shop / "artifacts" / "TRANSLATE-CASES.md"), jobs)
-        measure(r, measured_runs)
+        # the time and the runs of every section are printed at the end (a measurement, no check depends on it)
+        sections = []
+
+        def timed(name, section):
+            section_started, runs_before = time.perf_counter(), r.runs
+            result = section()
+            sections.append(f"{name} {time.perf_counter() - section_started:.0f} s ({r.runs - runs_before} runs)")
+            return result
+
+        timed("valid-orders", lambda: check_valid_orders(r, tmp, answers, jobs))
+        timed("usage", lambda: check_usage(r, jobs))
+        n = timed("cases", lambda: check_cases(r, made, Path(os.environ.get("CHECK_TRANSLATE_CASES") or shop / "artifacts" / "TRANSLATE-CASES.md"), jobs))
+        timed("measure", lambda: measure(r, measured_runs))
         check_no_local_path(r, [shop, Path(tmp), Path.home(), r.dev.parent, r.translator.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
+    print("sections: " + "; ".join(sections))
     print(f"{CHECKS} checks, {n} listed cases, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
     if jobs > 1:
         print(f"up to {jobs} runs at the same time (--jobs {jobs}); the run with --time-limit 1 and the measured runs were made alone")
