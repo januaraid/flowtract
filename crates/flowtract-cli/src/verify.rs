@@ -242,7 +242,7 @@ fn ask(tools: &VerifyTools, args: &[&str], environment: &[(String, String)], doc
 /// without the verifier (step 11 of the head comment).
 fn schema_of(operation: &str) -> &'static str {
     match operation {
-        "verify" => "flowtract-verify-output/1",
+        "verify" => "flowtract-verify-output/2",
         "check" => "flowtract-check-output/1",
         _ => "flowtract-instruct-output/1",
     }
@@ -598,6 +598,7 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
                 ("build", Value::s(&shown(&own_build))),
                 ("run", Value::s(&shown(&workspace.run_dir))),
                 ("asFound", places(&workspace.sources.as_found)),
+                ("formal", places(&workspace.sources.formal)),
             ]),
         ),
     ])

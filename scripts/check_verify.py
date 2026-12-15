@@ -1022,7 +1022,7 @@ def check_identity(r, made):
                 "tool": {"name": "flowtract", "version": "0"},
                 "project": {"systems": f"{TEST}.systems", "evidence": f"{TEST}.evidence", "specification": [f"{TEST}.Requirements"], "proofs": [f"{TEST}.Proofs"],
                             "goals": f"{TEST}.Goals", "src": str(copy_dir(strong).resolve()), "build": str((copy_dir(strong) / ".lake" / "build").resolve()),
-                            "run": str(run_dir(strong).resolve()), "asFound": [str(made.formal.resolve())]}}
+                            "run": str(run_dir(strong).resolve()), "asFound": [str(made.formal.resolve())], "formal": [str(made.formal.resolve())]}}
 
     def ask(args, doc):
         p = subprocess.run([str(r.verifier), *args], input=json.dumps(doc).encode("utf-8"), capture_output=True, env=env)
@@ -1381,6 +1381,68 @@ def nested_packages(project):
     (project / "lakefile.toml").write_text(lakefile + '\n[[require]]\nname = "helper"\npath = "../helper"\n', encoding="utf-8", newline="\n")
     (project / "lake-manifest.json").unlink()
     return flags
+
+
+def check_formal_package(r, made):
+    """The formal package is not built again in a run; a package is used in that way only when its compiled
+    modules are the ones the tool was built with. The name of the package identifies nothing: a copy of the
+    formal package that has one more module, and a copy whose source was changed and compiled again, are
+    refused, by `verify` and by `translate`. (A copy of the package: nothing of the repository is changed.)"""
+    print("a package required under the name of the formal package (Dataform artifact, the test system)")
+    parent = made.tmp / "formal-package"
+    if parent.exists():
+        shutil.rmtree(parent)
+    copy = made.tmp / "formal-package-copy"
+    if copy.exists():
+        shutil.rmtree(copy)
+
+    def plain_copy(source, target):
+        shutil.copyfile(source, target)
+        st = os.stat(source)
+        os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+    shutil.copytree(made.formal, copy, copy_function=plain_copy, ignore=lambda d, names: [n for n in names if Path(d).name == "build" and n == "bin"])
+    project = made.project("dataform", "formal-package")
+    for f in ("lakefile.toml", "lake-manifest.json"):
+        replace_in(project / f, json.dumps(made.formal.resolve().as_posix()), json.dumps(copy.resolve().as_posix()))
+    set_post(project, "fun _ _ => True")
+    set_proofs(project, WEAK_PROOF, ITEM % "")
+    suffix = r.verifier.suffix
+    translate = [str(r.dev), "translate", "--translator", str(r.verifier.with_name("flowtract-translate" + suffix)), "--generator", str(r.generator),
+                 "--analyzer-bundle", str(r.bundle), *[str(a) for a in r.pipeline("dataform", project)], "--format", "json"]
+
+    def translated():
+        p = subprocess.run(translate, capture_output=True, env=r.env)
+        r.runs += 1
+        return p.returncode, text(p.stdout) + text(p.stderr)
+
+    first = verified(r, project)
+    check(first[0] == 0 and first[2], f"a copy of the formal package, file for file the compiled modules of the tool, is used as found: the verification is established (exit {first[0]}: {text(first[4])[:300]})")
+    code, said = translated()
+    check(code == 0, f"and translate delivers (exit {code}: {said[-300:]})")
+    # one more module in the package, which a proof file imports
+    (copy / "Flowtract" / "CheckAdded.lean").write_text("def Flowtract.checkAdded : Nat := 0\n", encoding="utf-8", newline="\n")
+    proofs = proofs_file(project)
+    honest = proofs.read_bytes()
+    proofs.write_bytes(b"import Flowtract.CheckAdded\n" + honest)
+    second = verified(r, project)
+    check(second[0] == 3 and second[3] == "formalPackageNotOfThisTool" and not second[2],
+          f"a module that the tool does not have, in the package named like the formal package: unusable input, nothing established (exit {second[0]}, cause {second[3]!r})")
+    check_end_document(second[4], second[0], "a module the tool does not have (json)")
+    proofs.write_bytes(honest)
+    (copy / "Flowtract" / "CheckAdded.lean").unlink()
+    again = verified(r, project)
+    check(again[:3] == first[:3], f"without that module the run ends as at first (exit {again[0]})")
+    # a source of the package changed (a definition added, nothing the semantics digest covers): lake compiles
+    # the module and what imports it again, in the package's own directory
+    schema = copy / "Flowtract" / "Schema.lean"
+    schema.write_bytes(schema.read_bytes() + b"\ndef Flowtract.checkAddedToSchema : Nat := 0\n")
+    third = verified(r, project)
+    check(third[0] == 3 and third[3] == "formalPackageNotOfThisTool" and not third[2],
+          f"a formal package whose source was changed and compiled again is not used as found: unusable input, nothing established (exit {third[0]}, cause {third[3]!r})")
+    code, said = translated()
+    check(code == 3 and "formalPackageNotOfThisTool" in said and "TRANSLATION SUCCEEDED" not in said, f"and translate refuses it as unusable input and delivers nothing (exit {code})")
+    print(f"  the unchanged copy: exit {first[0]}; one more module: exit {second[0]} ({second[3]}); a changed source: verify exit {third[0]} ({third[3]}), translate exit {code}")
 
 
 def check_package_read_file(r, made):
@@ -1775,7 +1837,7 @@ def check_instruct(r, made, tmp):
                 doc = json.loads(package.read_bytes())
             except ValueError:
                 doc = {}
-            check(doc.get("schema") == "flowtract-work-package/1" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
+            check(doc.get("schema") == "flowtract-work-package/2" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
             check("NO VERIFICATION WAS PERFORMED OR ESTABLISHED" in instructions.read_text(encoding="utf-8")[:400], f"{fw} {name}: the instructions begin with the statement that nothing was verified")
             r.outputs.append(([str(a) for a in args], module.read_bytes() + package.read_bytes() + instructions.read_bytes()))
             before = {f.name: f.read_bytes() for f in out_dir.iterdir()}
@@ -1986,6 +2048,7 @@ SECTIONS = {
     "users-build": None,
     "lakefile": lambda r, made: check_lakefile(r, made),
     "packages": lambda r, made: check_packages(r, made),
+    "formal-package": lambda r, made: check_formal_package(r, made),
     "concurrent": lambda r, made: check_concurrent(r, made),
     "interrupted": lambda r, made: check_interrupted(r, made),
     "left-over": lambda r, made: check_left_over(r, made),
@@ -1996,7 +2059,7 @@ SECTIONS = {
 }
 PARTS = {
     2: [["established", "instruct", "fixture", "pipe-syntax", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
-        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages",
+        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages", "formal-package",
          "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "measure"]],
 }
 

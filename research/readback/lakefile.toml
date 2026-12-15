@@ -1,0 +1,18 @@
+name = "flowtract-readback"
+version = "0.1.0"
+defaultTargets = ["readback"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# Research prototype (E5-A): a deterministic reading of Lean propositions in Japanese.
+# Not product code. It reads compiled Lean environments and changes nothing in formal/.
+[[require]]
+name = "flowtract-formal"
+path = "../../formal"
+
+[[lean_lib]]
+name = "Readback"
+
+[[lean_exe]]
+name = "readback"
+root = "Readback.Main"
+supportInterpreter = true

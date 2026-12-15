@@ -48,8 +48,13 @@ described here and not proved.
    (`Adapter.readAnswer`, with the options `read` has). Whatever `read` refuses is
    refused here with the same outcome (`refused`).
 3. **The analyzer bundle and the runtime** the shell reports must be exactly the pinned
-   ones (`Analyzer.pinned`, `Analyzer.pinnedRuntime`), and the descriptor set handed over
-   must have the pinned digest and must be readable: otherwise failure (5).
+   ones (`Analyzer.pinned`, `Analyzer.pinnedRuntime` — among them that the machine code
+   of the analyzer is the one compiled when the executable was built and embedded in it),
+   the machine that code was compiled for must be a pinned one (`Analyzer.pinnedMachines`:
+   the base instruction set of the architecture, no optional CPU feature), and the
+   descriptor set handed over must have the pinned digest and must be readable: otherwise
+   failure (5). The digest of the module is the one the build of the executable recorded
+   for the module it compiled; the module itself is not in the executable.
 4. **The declared schemas**: the document must be readable; a declaration with types
    nested deeper than `Schema.maxDepth` is outside the supported range (4), any other
    unreadable document is a failure (5: it is written by our own program). The identity of
@@ -487,8 +492,39 @@ def bundleFault? (b : Bundle) : Option String :=
   else if b.identity ≠ p.identity then
     some "the identity text of the analyzer module is not the pinned one"
   else if b.runtime ≠ Analyzer.pinnedRuntime then
-    some "the WebAssembly runtime or its limits are not the pinned ones"
+    some "the WebAssembly runtime, its limits or the way the machine code of the analyzer is made are not the pinned ones"
+  else if b.machine ∉ Analyzer.pinnedMachines then
+    some ("the machine code of the analyzer was compiled for the architecture " ++ b.machine.architecture ++
+      " with the CPU features [" ++ ", ".intercalate b.machine.cpuFeatures ++
+      "], which is not a pinned machine (the base instruction set of x86_64 or of aarch64, no optional CPU feature)")
   else none
+
+/-- The report of an executable that is the pinned one except for the runtime settings and
+the machine given (for the examples below). -/
+private def reportWith (r : Analyzer.Runtime) (m : Analyzer.Machine) : Bundle :=
+  { moduleSha256 := Analyzer.pinned.moduleSha256
+    descriptorSha256 := Analyzer.pinned.descriptorSha256
+    identity := Analyzer.pinned.identity
+    abiVersion := Analyzer.pinned.abiVersion
+    runtime := r
+    machine := m }
+
+set_option maxRecDepth 100000 in
+/-- Machine code compiled at build time for the base instruction set of x86-64, and of
+AArch64, is accepted. -/
+example :
+    bundleFault? (reportWith Analyzer.pinnedRuntime ⟨"x86_64", []⟩) = none ∧
+      bundleFault? (reportWith Analyzer.pinnedRuntime ⟨"aarch64", []⟩) = none := by decide
+
+set_option maxRecDepth 100000 in
+/-- A program that reports any other way of making the machine code (compiling at start,
+a cache), machine code that uses an optional CPU feature, and machine code for another
+architecture are not the pinned ones. -/
+example :
+    (bundleFault? (reportWith { Analyzer.pinnedRuntime with machineCode := "compiled-at-start" }
+        ⟨"x86_64", []⟩)).isSome ∧
+      (bundleFault? (reportWith Analyzer.pinnedRuntime ⟨"x86_64", ["has_avx2"]⟩)).isSome ∧
+      (bundleFault? (reportWith Analyzer.pinnedRuntime ⟨"riscv64", []⟩)).isSome := by decide
 
 /-! ## Messages of refusals -/
 

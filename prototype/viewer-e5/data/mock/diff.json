@@ -1,0 +1,64 @@
+{
+ "_about": "MOCK. A review of the difference between a requirement system before and after a change (directive 9.8). The 'before' side is shaped like the real fixture; the 'after' side, every change and every result on it were invented for the prototype: no such change was made and no such verification was run.",
+ "title": "有効な注文の一覧（変更前後の比較・仮の例）",
+ "target": "flowtract-fixture.mart.valid_orders",
+ "before": {"label": "変更前（仮: revision A）", "headline": "established"},
+ "after": {"label": "変更後（仮: revision B）", "headline": "notEstablished"},
+ "attention": [
+  {"kind": "assumptionAdded", "where": "共通前提", "ref": "A-02",
+   "text": "前提が 1 つ追加された: 「注文の金額は 1,000,000,000 未満である」。",
+   "caution": "前提を置くと、保証が及ぶ入力の範囲が狭くなる可能性がある。変更前後の保証の包含関係は証明していないため、「保証が弱くなった」とは断定しない。"},
+  {"kind": "conditionRemoved", "where": "R-02", "ref": "R-02#2",
+   "text": "条件が 1 つ削除された: 「同じ注文が水増しされない」。",
+   "caution": "削除された条件は、変更後の検証の対象ではない。削除が妥当かどうかは、この画面の外で人が判断する。"},
+  {"kind": "unformalized", "where": "R-03", "ref": "R-03#1",
+   "text": "形式化済みの条件が、形式命題の無い条件になった: 「取消でなく金額が正の注文の行は、その件数だけ最終テーブルに現れる」。",
+   "caution": "言葉の条件は残っているが、形式命題 R-03.all-qualifying が外れた。この条件については何も検証されない。"},
+  {"kind": "provedToNotProved", "where": "R-01", "ref": "R-01.amounts-positive",
+   "text": "証明済みだった命題が、未証明になった: R-01.amounts-positive。",
+   "caution": "理由（変更後の報告）: 証拠が与えられていない。反例が確認されたわけではない。"},
+  {"kind": "leftVerification", "where": "正常実行", "ref": "flowtract:normal-execution",
+   "text": "正常実行の命題は、追加された前提のもとでの命題に変わった。",
+   "caution": "変更前の証明は、変更後の命題の証明としては数えない（証明目標が違う）。"},
+  {"kind": "rangeNarrowed", "where": "対応範囲", "ref": "closure",
+   "text": "依存閉包に、対応範囲外のノードが 1 つ加わった: stg.orders_dedup（ウィンドウ関数）。",
+   "caution": "対応範囲外の SQL を含む閉包では、検証は行われない（終了コード 4）。"}
+ ],
+ "sections": [
+  {"title": "目的・目標・手段", "rows": [
+   {"mark": "~", "what": "目的の文", "before": "売上の集計が、取消された注文や金額の無い注文を含まず、有効な注文を漏らさないようにする。", "after": "売上の集計が、取消された注文や金額の無い注文を含まないようにする。", "note": "「有効な注文を漏らさない」が無くなった。文の変更であり、命題の変更は下の各行を見る。"}
+  ]},
+  {"title": "要件", "rows": [
+   {"mark": "=", "what": "R-01 最終テーブルの金額は、すべて正の数である。", "before": "変更なし", "after": "変更なし"},
+   {"mark": "~", "what": "R-02 の題名", "before": "最終テーブルは、有効な注文に由来する行だけを持つ。", "after": "最終テーブルは、取消されていない注文の行だけを持つ。"},
+   {"mark": "=", "what": "R-03 有効な注文は、すべて最終テーブルに在る。", "before": "変更なし", "after": "変更なし"}
+  ]},
+  {"title": "条件", "rows": [
+   {"mark": "-", "what": "R-02 条件 2", "before": "同じ注文が水増しされない。", "after": "（削除）", "attention": true},
+   {"mark": "=", "what": "R-03 条件 2（形式命題なし）", "before": "同じ注文番号の行は 2 つ以上現れない。", "after": "変更なし"}
+  ]},
+  {"title": "形式命題", "rows": [
+   {"mark": "~", "what": "R-02.only-qualifying の文", "before": "∃ orders, db ordersTable = some orders ∧ ∀ row, output.count row ≤ (expectedRows orders).count row", "after": "∃ orders, db ordersTable = some orders ∧ ∀ row ∈ output, row ∈ expectedRows orders", "note": "構造の違いであり、意味の包含関係は判定していない。"},
+   {"mark": "-", "what": "R-03.all-qualifying", "before": "Shop.allQualifyingOrders", "after": "（要件体系から外れた）", "attention": true}
+  ]},
+  {"title": "共通前提・個別前提", "rows": [
+   {"mark": "+", "what": "共通前提 A-02", "before": "（無し）", "after": "注文の金額は 1,000,000,000 未満である（対象: raw.orders）", "attention": true},
+   {"mark": "=", "what": "外部スキーマの前提 raw.orders", "before": "変更なし", "after": "変更なし"}
+  ]},
+  {"title": "形式化の状態", "rows": [
+   {"mark": "~", "what": "R-03 条件 1", "before": "形式化済み（命題 1）", "after": "未形式化（命題 0）", "attention": true}
+  ]},
+  {"title": "検証結果（保存された報告どうしの比較）", "rows": [
+   {"mark": "~", "what": "全体", "before": "検証成立", "after": "検証不成立（未証明の命題がある）", "attention": true},
+   {"mark": "~", "what": "R-01.amounts-positive", "before": "証明済み", "after": "未証明（証拠なし）", "attention": true},
+   {"mark": "~", "what": "R-02.only-qualifying", "before": "証明済み", "after": "証明済み（変更後の命題について）", "note": "命題の文が変わっている。同じ「証明済み」でも、証明された内容は別である。"},
+   {"mark": "-", "what": "R-03.all-qualifying", "before": "証明済み", "after": "（検証の対象外）", "attention": true},
+   {"mark": "~", "what": "正常実行", "before": "証明済み（前提なし）", "after": "証明済み（共通前提 A-02 のもとで）", "attention": true}
+  ]},
+  {"title": "具体例の判定", "rows": [
+   {"mark": "~", "what": "金額が正の注文 → 出力に現れる", "before": "必須", "after": "任意", "attention": true, "note": "R-03.all-qualifying が外れたため、出力することを求める命題が無くなった。"},
+   {"mark": "=", "what": "金額が 0 の注文 → 出力に現れる", "before": "禁止", "after": "禁止"},
+   {"mark": "~", "what": "金額が 2,000,000,000 の注文 → 出力に現れる", "before": "必須", "after": "前提外", "attention": true, "note": "追加された共通前提 A-02 を満たさない入力になった。"}
+  ]}
+ ]
+}

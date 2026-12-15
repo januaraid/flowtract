@@ -2,6 +2,7 @@ import Generator.Read
 import Generator.Pretty
 import Generator.Views
 import Generator.Schemas
+import Generator.Formal
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -20,14 +21,18 @@ prints them as one JSON document (`flowtract-schemas/1`, `Flowtract.Schema.toJso
 standard output:
 
     flowtract-model --root <Module> [--root ...] --lib <dir of .olean> [--path <dir> ...]
-                    --schemas <Constant>
+                    [--formal <dir> ...] --schemas <Constant>
 
 The constant is read as a literal, without evaluating any code of the project
 (`Generator.Schemas`). The modules of the project import the formal package
 (`Flowtract.Schema`); its compiled modules are looked for in the directories given with
 `--path` and, after them, in the library directory next to this program
 (`<directory of the executable>/../lib/lean`, where the build of the formal package puts
-them), if that directory exists. Exit codes as below; a constant that is missing or is
+them), if that directory exists. A module that is read from inside a directory given with
+`--formal` — a package the project requires by a local path under the name of the formal
+package, whose compiled modules are used as found — must be a compiled module this program
+was built with (`Generator.Formal.check`); otherwise the mode ends with 3 and the word
+`formalPackageNotOfThisTool`. Exit codes as below; a constant that is missing or is
 not a literal is 3; a project that imports the formal package when no directory has its
 compiled modules is 5 (a defect of the installation, said so in the message).
 
@@ -472,6 +477,8 @@ structure Args where
   limit : Nat := 1000000
   schemas : Option Name := none
   paths : List String := []
+  /-- The directories of a package the project names as the formal package (`--formal`). -/
+  formal : List String := []
 
 def parseArgs : List String → Args → Except String Args
   | [], a => .ok a
@@ -489,6 +496,7 @@ def parseArgs : List String → Args → Except String Args
   | "--baseline-src" :: v :: r, a => parseArgs r { a with baselineSrc := some v }
   | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
   | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
+  | "--formal" :: v :: r, a => parseArgs r { a with formal := a.formal ++ [v] }
   | "--limit" :: v :: r, a =>
     match v.toNat? with
     | some n => parseArgs r { a with limit := n }
@@ -552,6 +560,9 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
       IO.eprintln s!"the compiled formal package of Flowtract (the modules Flowtract.…, which the project imports) was not found: it is looked for in the directories given with --path and in the library directory beside this program ({beside.getD "<directory of flowtract-model>/../lib/lean"}), and none of them has it. This is a problem of the installation of Flowtract, not of the project: put the compiled formal package (the directory lib/lean of its build) beside the directory of the executables. What Lean said: {said}"
       return 5
     IO.eprintln said; return 3
+  -- a package used as found under the name of the formal package is the one of this tool
+  let fault ← try Formal.check env (a.formal.map System.FilePath.mk) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined: " ++ toString e))
+  if let some f := fault then IO.eprintln s!"formalPackageNotOfThisTool: {f}"; return 3
   match Schemas.read env constant with
   | .error e => IO.eprintln s!"schemas: {e}"; return 3
   | .ok ts =>

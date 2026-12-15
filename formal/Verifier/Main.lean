@@ -3,6 +3,7 @@ import Flowtract.Verify.Render
 import Flowtract.Effects
 import Verifier.Facts
 import Verifier.Instructions
+import Generator.Formal
 
 /-!
 # flowtract-verify — the verification of the specification, run as it is
@@ -66,6 +67,10 @@ judgement:
   packages directory of the project (the packages at a fixed revision, Mathlib for
   example) and the directory of the formal package of Flowtract, whose compiled modules
   are taken as `lake` finds them; the mere presence of such a package refuses nothing.
+  A module read from the directory the shell names as the formal package must be a
+  compiled module this program was built with, by size and hash of its file
+  (`Generator.Formal.check`; otherwise unusable input, 3, `formalPackageNotOfThisTool`):
+  the name of a package is no identification.
   The rule looks at where each compiled file is, not at the lakefile. Not excluded by it:
   a build that itself puts files into the directory of the run (code the lakefile or the
   sources of the project run while they are built), and which source files the lakefile
@@ -119,7 +124,7 @@ judgement:
   the memory of a running program;
 * the word `cause` of a JSON end without a result, for the rules of this program about
   where modules come from: `moduleNotFound` (`Kernel.builtModules`),
-  `moduleNotOfThisRun`, `constantNotOfThisRun`, `specificationImportsProofs`,
+  `moduleNotOfThisRun`, `formalPackageNotOfThisTool`, `constantNotOfThisRun`, `specificationImportsProofs`,
   `specificationChanged` (the list of files and the identification; the shell uses the
   same word for the bytes), `constantNotOfSpecification`. The shell gives its own words
   through `--shell-end` (`buildAreaNotOwn`, `lakefileNotToml`, `manifestMissing`,
@@ -442,6 +447,11 @@ structure ProjectIn where
   /-- The directories of the packages whose compiled modules are used as `lake` finds them
   (resolved): the packages directory of the project and the formal package of Flowtract. -/
   asFound : List String
+  /-- Those of the directories `asFound` that are a package the project names by a local
+  path under the name of the formal package of Flowtract (resolved). A module read from
+  one of them must be a compiled module this program was built with
+  (`Generator.Formal.check`). -/
+  formal : List String
 
 structure StepDoc where
   operation : String
@@ -469,7 +479,7 @@ def stepDoc (j : Json) : Except String StepDoc := do
   let t ← Reader.field j "tool"
   Reader.onlyKeys "tool" ["name", "version"] t
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build", "run", "asFound"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build", "run", "asFound", "formal"] p
   pure { operation := ← Reader.strField j "operation"
          options := ← (← Reader.arrField j "options").mapM Reader.optionIn
          tool := (← Reader.strField t "name", ← Reader.strField t "version")
@@ -478,7 +488,8 @@ def stepDoc (j : Json) : Except String StepDoc := do
              specification := ← strList p "specification", proofs := ← strList p "proofs"
              goals := ← Reader.strField p "goals", src := ← Reader.strField p "src"
              build := ← Reader.strField p "build", run := ← Reader.strField p "run"
-             asFound := ← strList p "asFound" }
+             asFound := ← strList p "asFound"
+             formal := ← strList p "formal" }
          specificationFiles := ← match (j.getObjVal? "specificationFiles").toOption with
            | none => pure none
            | some _ => do
@@ -658,6 +669,10 @@ def loadProject (p : Plan) (cfg : ProjectIn) (proofs : Bool) (own : Bool) : IO (
   let built ← match built with
     | .ok b => pure b
     | .error (cause, e) => return .error (unusable p.shape e cause)
+  -- a package used as found under the name of the formal package is the one of this tool
+  let formal ← try Generator.Formal.check l.env (cfg.formal.map System.FilePath.mk) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined (" ++ ((toString e).splitOn "\n").headD "" ++ "); nothing was verified"))
+  if let some fault := formal then
+    return .error (unusable p.shape fault "formalPackageNotOfThisTool")
   if let some m := (modules.filter fun m => !semanticsModules.contains m).find? fun m => !built.contains m.toName then
     return .error (unusable p.shape (notOfThisRun ("the module " ++ m ++ ", which flowtract.toml names under [verify],")) "moduleNotOfThisRun")
   -- what is read as the specification does not contain a module of the proofs or of the goals

@@ -58,6 +58,7 @@ on:
       - "scripts/check_read.py"
       - "scripts/check_no_local_paths.py"
       - "testdata/shop/**"
+      - "prototype/viewer-e5/**"
       - ".github/workflows/catalog.yml"
       # after the patterns above: no Markdown file starts this workflow ...
       - "!**/*.md"
@@ -195,7 +196,14 @@ jobs:
           python3 scripts/check_catalog.py out/page1/flowtract-catalog.html out/data1 out/page2/flowtract-catalog.html
           mkdir site
           cp out/page1/flowtract-catalog.html site/index.html
-          ls -l site
+          # The screen prototype of the viewer (E5-B), for the owner's review of the screens: a page of its own
+          # under a separate path, built from the data committed in prototype/viewer-e5 (public data only; no
+          # product command and no Lean runs), built twice and compared. It is a prototype and says so on every
+          # screen; the catalog above (site/index.html) is unchanged by it.
+          python3 prototype/viewer-e5/build.py --out site/prototype-e5/index.html
+          python3 prototype/viewer-e5/build.py --out out/prototype-second/index.html
+          cmp site/prototype-e5/index.html out/prototype-second/index.html
+          ls -lR site
 
       - name: Hand the page to GitHub Pages
         if: vars.PUBLISH_CATALOG == 'true' && github.ref == 'refs/heads/main'

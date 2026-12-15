@@ -36,12 +36,17 @@
 //!   of such a checkout). `lake` checks that the checkout is at the revision of the manifest (and checks it
 //!   out if not) and only warns when the checkout has local changes; their compiled files are used as `lake`
 //!   finds them. A stated trust boundary of the reports;
-//! * the formal package of Flowtract (the package named `FORMAL_PACKAGE`), wherever the manifest places
-//!   it: it is a part of the tool (the verifier compares the semantics it defines with its own, by the
-//!   semantics digest, and the toolchain), not a part of the project under verification. Compiling it anew
-//!   in every run was measured: about 35 seconds and 158 MB on the development machine (16 logical
-//!   processors), against about 11 seconds for the whole verification of the fixture. `lake` still builds
-//!   a module of it again, in its own directory, when its trace says so.
+//! * the formal package of Flowtract, wherever the manifest places it: it is a part of the tool, not a part
+//!   of the project under verification. Compiling it anew in every run was measured: about 35 seconds and
+//!   158 MB on the development machine (16 logical processors), against about 11 seconds for the whole
+//!   verification of the fixture. A name is no identification: a package named by a local path under the
+//!   name `FORMAL_PACKAGE` is only *offered* as the formal package (`Sources::formal`), and the programs
+//!   that load the compiled project (`flowtract-verify`, `flowtract-model --schemas`) end the run as
+//!   unusable input (`formalPackageNotOfThisTool`) unless every module read from that directory is, by size
+//!   and hash of its compiled file, a module they were built with (`Generator.Formal` of the formal
+//!   package). So a package that only carries the name, and a formal package that was changed, are never
+//!   used as found. `lake` still builds a module of the package again, in its own directory, when its
+//!   trace says so; what it writes is compared like any other file there.
 //!
 //! **One consistent content.** The copy is made, and then every copied file is read a second time and
 //! compared (`Area::fill`). All first readings come before all second readings, so if no file was changed
@@ -135,6 +140,10 @@ pub(crate) struct Sources {
     /// directory of the project, and the directory of a package named by a local path that is not copied
     /// (the formal package, a part of a fetched package).
     pub(crate) as_found: Vec<PathBuf>,
+    /// Those of `as_found` that are a package named by a local path under the name of the formal package
+    /// (resolved): the loading programs compare every module read from there with the ones they were
+    /// built with.
+    pub(crate) formal: Vec<PathBuf>,
 }
 
 /// Why a pass over a tree of sources ended.
@@ -439,6 +448,7 @@ impl Area {
             let mut placed: Vec<Option<String>> = Vec::new();
             let mut copied: Vec<Package> = Vec::new();
             let mut as_found: Vec<PathBuf> = packages_dir.iter().cloned().collect();
+            let mut formal: Vec<PathBuf> = Vec::new();
             let listed: Vec<Value> = match manifest.get("packages") {
                 Some(Value::Arr(ps)) => ps.clone(),
                 None => Vec::new(),
@@ -455,6 +465,9 @@ impl Area {
                         let original = project.join(dir).canonicalize().map_err(|e| not_copied(format!("the directory {} of the package {}, which lake-manifest.json names by a local path, cannot be found: {}", dir, name, e)))?;
                         if name == FORMAL_PACKAGE || packages_dir.as_ref().is_some_and(|p| original.starts_with(p)) {
                             // the formal package, or a part of a fetched package: used where it is
+                            if name == FORMAL_PACKAGE {
+                                formal.push(original.clone());
+                            }
                             as_found.push(original);
                             placed.push(Some(from_copy(dir)));
                         } else if let Ok(inside) = original.strip_prefix(project) {
@@ -532,7 +545,7 @@ impl Area {
                     fs::write(&lakefile, own).map_err(|e| cannot("the lakefile of a package", e))?;
                 }
             }
-            return Ok(Sources { project: at_project, packages: copied, as_found });
+            return Ok(Sources { project: at_project, packages: copied, as_found, formal });
         }
         Err(Fault::Input(
             "sourcesChanging",

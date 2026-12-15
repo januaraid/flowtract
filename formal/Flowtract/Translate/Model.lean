@@ -14,7 +14,7 @@ it reads, the declared schemas of the external input tables, and the identificat
 everything that took part. This file defines that value and the two forms in which it is
 written:
 
-* `Translation.toJson` — the document `flowtract-translate-output/1`;
+* `Translation.toJson` — the document `flowtract-translate-output/2`;
 * `Translation.render` — Lean source: the same model as declarations of a Lean module that
   imports the formal package (`--format lean`).
 
@@ -36,7 +36,7 @@ open Flowtract.Adapter (Json)
 open Flowtract.Sql (SqlType Value Query)
 
 /-- 意味: 変換の答えの形式の名前。 -/
-def outputFormat : String := "flowtract-translate-output/1"
+def outputFormat : String := "flowtract-translate-output/2"
 
 /-- 意味: 変換の答えが、検証について述べること。決まった語 `none`: 検証は行っておらず、成立も
 していない。 -/
@@ -75,13 +75,23 @@ structure NodeOut where
   tables : List Schema.Table
   deriving DecidableEq
 
-/-- 意味: 変換に使った解析器とランタイムの識別（シェルが報告し、固定した値と一致したもの）。 -/
+/-- 意味: 変換に使った解析器とランタイムの識別（シェルが報告し、固定した値と一致したもの）。
+`moduleSha256` は、実行ファイルに埋め込まれた機械語のもとになった WebAssembly のモジュールの
+SHA-256 で、実行ファイルのビルドが、コンパイルしたそのバイト列から計算して記録した値である
+（モジュールそのものは実行ファイルに入っていないので、実行時に計算し直す値ではない）。`machine` は、
+その機械語がどの計算機のために作られたか。 -/
 structure Bundle where
+  /-- SHA-256 of the WebAssembly module the embedded machine code was compiled from, as the
+  build of the executable recorded it. -/
   moduleSha256 : String
   descriptorSha256 : String
   identity : String
   abiVersion : Nat
   runtime : Analyzer.Runtime
+  /-- For which architecture, and with which CPU features, the embedded machine code was
+  compiled. Judged by `Translate.step`; not written into the answer, which is the same on
+  every machine. -/
+  machine : Analyzer.Machine
   deriving DecidableEq, Repr
 
 /-- 意味: 成功した変換の結果。対象、依存の順に並べた依存閉包、ノードごとの形式モデルのクエリ、
@@ -146,7 +156,9 @@ def trustStatements : List String :=
     "Only the query of each node was translated. That the framework creates the table of a node by replacing it with the result of that query, and a logical view with the query of its node, is the premise of the standard update statements (outsidePremises); the statements the framework sends are in no compiled artifact.",
     "Tables and logical views are different in the model (Flowtract.Pipeline.closureSem): a table holds the result of its query from the moment its node is run; a logical view holds its query, nothing is evaluated when its node is run, and a node that reads the view evaluates the query of the view at that moment. A view target is translated only when every node of its closure is a view; what is said of it is said of its evaluation on the inputs of any moment of reference. Only a view whose query cannot fail (the exact fragment, Flowtract.Pipeline.exactOut) is translated. Assumed, not proved, about how BigQuery evaluates a reader of such a view: it runs one statement with the query of the view in the place of the view; a successful run returns the rows of the query of the view followed by the reader (observed in a finite number of cases); and the run may fail when an expression of the reader fails on a row of the view with no filter of a view applied, also on a row the filter of the view drops, because the expressions of the one statement may be evaluated in any order (the model permits that failure: Flowtract.Pipeline.withViews, Flowtract.Pipeline.inlined_permitted), and in no other case. The resolved-statement side of Flowtract.Translate.step_sound treats views by the same definition, so that theorem does not check this assumption. A view whose query may fail, a view target whose closure contains a table, and a materialized view are refused.",
     "The schema of the table of a node of the closure is not declared: it is derived from the node's own translation (the names and types of its output columns, in output order, every column NULLABLE) and given to the analyzer for the statements of the later nodes. That the framework and BigQuery create the table with exactly these columns in this order is assumed, not proved.",
-    "The composition over several nodes is proved for what this command delivers: every delivered translation satisfies the premises of the closure theorem, and each of its statements is the reading of the decoded answer this call was handed for the node (Flowtract.Translate.step_translated); so, on every database that conforms to the declared schemas, running the resolved statements in dependency order (a statement that creates a view evaluates nothing; a reader evaluates the view) permits exactly the outcomes of the delivered model (Flowtract.Translate.step_sound). These are statements about one call of the translation step; that the shell hands the same answers to every call of one run is trusted. That the framework and BigQuery run the statements of a closure in this way is assumed, not proved." ]
+    "The composition over several nodes is proved for what this command delivers: every delivered translation satisfies the premises of the closure theorem, and each of its statements is the reading of the decoded answer this call was handed for the node (Flowtract.Translate.step_translated); so, on every database that conforms to the declared schemas, running the resolved statements in dependency order (a statement that creates a view evaluates nothing; a reader evaluates the view) permits exactly the outcomes of the delivered model (Flowtract.Translate.step_sound). These are statements about one call of the translation step; that the shell hands the same answers to every call of one run is trusted. That the framework and BigQuery run the statements of a closure in this way is assumed, not proved.",
+    "The analyzer module is not compiled when this program starts. Its machine code was compiled from the module when the executable of Flowtract was built, by the compiler of the WebAssembly runtime, for the base instruction set of the architecture of the executable without any optional CPU feature, and is embedded in the executable (identity.analyzer.runtime.machineCode); the program loads only that embedded code, keeps no cache of compiled code and takes compiled code from no file, option, environment variable or network. Trusted, not proved and not checked at run time: that the embedded machine code is the correct compilation of the module (the compiler ran at build time, and its output is native code the program trusts as it trusts its own); that the SHA-256 reported for the module (identity.analyzer.moduleSha256) is the one of the bytes that were compiled (the build computes it from the bytes it compiles; the module itself is not in the executable and is not hashed at run time); and the build that produced the executable. Checked by the runtime when the code is loaded: that it was compiled by the same version of the runtime, for the architecture and operating system of this program, under the fuel accounting, the WebAssembly features and the memory layout of the engine that runs it, and that it uses no optional CPU feature; code that fails one of these is not run. Not checked by the runtime: the bytes of the machine code themselves, and that NaN canonicalization was switched on when it was compiled (a setting of the build). That the answers of the analyzer do not depend on the architecture, on the operating system or on the settings of the compiler is not proved.",
+    "The declared schemas of the external input tables (identity.schemasSha256) are read, as literals and without evaluating code of the project, from Lean modules that Flowtract had lake compile in this run: from a copy of the sources of the project and of the packages it names by a local path, taken when the run began and read a second time for comparison, in a build area of its own inside the project (.flowtract); nothing that the user or an earlier run compiled of them is used. The packages the project requires at a fixed revision are used as lake finds them, and so is the formal package of Flowtract, which, when the project names it by a local path, must consist of the compiled modules the tool was built with. Compiling runs lake, the Lean compiler and code of the project (its lakefile, and macros, elaborators and commands of its source files) with the rights of the caller, without a sandbox. Trusted, not proved: lake and the Lean compiler, that is, that the compiled modules are the compilation of the copied sources; the copying and its comparison; the packages at a fixed revision as they are found; the loading of the compiled modules and the reading of the declaration from them. The translation step itself is handed the declared schemas as a document and recomputes their digest; it does not see how they were obtained." ]
 
 /-- **The outside premise that the compiled SQL can be run**: that the compiled SQL of the
 closure is valid in the BigQuery environment in which the pipeline runs (syntax and
@@ -214,11 +226,20 @@ def typeName : SqlType → String
   | .bool => "BOOL"
   | .int64 => "INT64"
 
-/-- A value as JSON: `null`, a boolean, or an integer written as a number. -/
+/-- A value as JSON: `null`, a boolean, or an INT64 value written as a text of decimal
+digits (with a minus sign where needed). An INT64 value is never written as a JSON number:
+a reader that takes JSON numbers for floating point loses digits beyond 2^53. The type of
+the value is written beside it (the member `type` of a literal).
+
+意味: 値を JSON で書いたもの。NULL は `null`、BOOL は真偽値、INT64 は 10 進の数字の文字列（負なら先頭に
+`-`）。INT64 の値を JSON の数としては書かない（JSON の数を浮動小数点として読む利用者が、2^53 を超える桁を
+失うため）。値の型は、その隣（定数の `type`）に書く。
+
+例: `.lit .int64 (some (.int 0))` の値は `"0"`。 -/
 def valueJson : Value → Json
   | none => .null
   | some (.bool b) => .bool b
-  | some (.int i) => .num (toString i)
+  | some (.int i) => .str (toString i)
 
 mutual
 /-- 意味: 形式モデルの式を、JSON の値として書いたもの。列の参照は位置、定数は型と値、関数の
@@ -273,7 +294,7 @@ def sourceJson (t : Schema.Table) : Json :=
 def runtimeJson (r : Analyzer.Runtime) : Json :=
   .obj [("name", .str r.name), ("version", .str r.version), ("maxWasmStack", nat r.maxWasmStack),
     ("memoryLimit", nat r.memoryLimit), ("fuel", nat r.fuel),
-    ("freshInstancePerCall", .bool r.freshInstancePerCall), ("cache", .bool r.cache),
+    ("freshInstancePerCall", .bool r.freshInstancePerCall), ("machineCode", .str r.machineCode),
     ("nanCanonicalization", .bool r.nanCanonicalization)]
 
 def settingsJson (s : Analyzer.Settings) : Json :=
@@ -283,7 +304,7 @@ def settingsJson (s : Analyzer.Settings) : Json :=
     ("preserveColumnAliases", .bool s.preserveColumnAliases),
     ("languageFeatures", strs s.features)]
 
-/-- 意味: 成功した変換の答え（`flowtract-translate-output/1`）。項目は決まった順に書く。 -/
+/-- 意味: 成功した変換の答え（`flowtract-translate-output/2`）。項目は決まった順に書く。 -/
 def Translation.toJson (t : Translation) : Json :=
   .obj [("schema", .str outputFormat),
     ("outcome", .str "delivered"),

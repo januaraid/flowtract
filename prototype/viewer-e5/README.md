@@ -1,0 +1,128 @@
+# Viewer prototype of E5-B
+
+**A prototype for the owner's review of the information design of the viewer. Not product code, not the
+requirement catalog, and not part of the formal specification.** The design it illustrates is
+`docs/viewer-e5-design.md` (Japanese). Nothing here changes a product command, the product's `app.js` /
+`style.css` or the published catalog.
+
+The output is one self-contained HTML file, `out/prototype/index.html` (git-ignored, never committed). Every
+screen carries a permanent banner saying that it is a prototype (試作), and every item on a screen is marked
+with where its content comes from.
+
+## Build
+
+    python prototype/viewer-e5/build.py [--out out/prototype/index.html] [--verdicts <verdicts.json>] [--readings <readings.json>]
+
+Python 3.10 or later, standard library only. The script reads `data/` and `assets/` and writes the page; it
+runs no product command and no Lean. Open the file in a browser (as a local file or from any static host).
+
+## What is real and what is mock
+
+| Mark on screen | Meaning | Where it comes from |
+|---|---|---|
+| 実データ | Output of the product, unchanged in content | `data/real/` (below) |
+| 仮データ | Written by hand for this prototype; fenced with a dashed border | `data/mock/` |
+| 固定文 | Fixed Japanese wording the viewer would own (draft) | `assets/*.js` |
+
+Real data (`data/real/`, source revision and file list in `PROVENANCE.json`):
+
+* `flowtract.json` — from the catalog data of this repository's own specification
+  (`flowtract-dev catalog --requirements formal …`): the purpose tree, all 32 requirements in summary, and
+  REQ-01 and REQ-08 in full with the display model of their formulas, variables, referred definitions, author
+  texts and Lean source; the symbol reference.
+* `shop.json` — from the catalog data of the fixture project `testdata/shop/dataform/flowtract`, the
+  requirement system as written in `Shop/Requirements.lean`, the compiled SQL of `mart.valid_orders`, and the
+  replaced SQL of the scenes.
+* `valid-orders.json` — the report of `verify --format json` for the fixture's `Shop.systems` on the real
+  Dataform artifact (established).
+* `scene1-filter-removed.json`, `scene1-cancelled-order.json`, `scene3-run-time-error.json`, `scene3-abs.json`,
+  `scene6-row-the-filter-drops.json`, `scene6-cause-stated.json` — reports of `verify --format json`
+  (`flowtract-verify-output/2`) produced by the scene generators of `scripts/check_counterexample.py` (compile
+  results with replaced SQL, which are not the output of Dataform; confirmed counterexamples). The confirmed
+  cause of a run-time error (`outcome.cause`), the evaluator's auxiliary output (`outcome.auxiliary`), the
+  realizability statement and the typed values come from these reports. Scene 6 is there twice: its data
+  without a stated cause and with one.
+* `scene9-common.json`, `scene9-individual.json` — reports of `verify` (both established) for the projects
+  scene 9 builds: the small test system `Shop.PipelineTest` with one assumption written once as a common and
+  once as an individual assumption, on replaced SQL. They are the real source of the display of common and
+  individual assumptions; they are not reports about `mart.valid_orders`, and the screen says so.
+* `translate-valid-orders.json` — the answer of `translate --format json` (dependency closure, input schema).
+* `example-verdicts.json` — the verdict tables printed by the research prototype `research/example-judgement`
+  (format `flowtract-example-judgement-prototype/1`). Real output of that study, **not a product function**.
+
+To produce the real data again (the Lean executables built, a command line built with the analyzer bundle):
+
+    flowtract-dev catalog --requirements formal --out out/e5/catalog/flowtract --generator <flowtract-model> --revision <commit>
+    flowtract-dev catalog --requirements testdata/shop/dataform/flowtract --out out/e5/catalog/shop --generator <flowtract-model> --revision <commit>
+    flowtract-dev translate … --target flowtract-fixture.mart.valid_orders --format json > out/e5/translate-valid-orders.json
+    python prototype/viewer-e5/collect_real.py <flowtract-dev> <flowtract-verify> <flowtract-model> <analyzer bundle dir> testdata/shop out/e5/reports
+    python prototype/viewer-e5/extract.py out/e5 <commit>
+
+Readings (`data/real/readings.json`): REAL output of the read-back research prototype (research/readback, main
+commit a1dfd3c, format `flowtract-readback-prototype/1`); a research prototype, not a product function. The full
+output has 774 records (37.5 MB) and is not committed here; `build.py --readings <full readings.json>` selects the
+46 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
+`Flowtract.report_ignores_unformalized`, and of the fixture three statements, four generated goals and one
+assumption) and writes them to `data/real/readings.json` (table nodes that repeat a node of the reading are
+stored as a reference to it; nothing else is changed). The page renders the segments of a reading in the given
+order and writes no word of a reading itself; display aliases and the table form are those of the research
+output. There is no hand-written reading and no prototype-derived alias or table any more. The readings were computed at a1dfd3c and are shown
+beside catalog data of a later revision (see `PROVENANCE.json`); nothing compares the two, and the provenance
+mark of a reading names its own commit. A proposition
+without a record is shown as "読み下し無し" with the reason. `#/readings` shows three good and three weak
+records side by side and the class counts of all 774 records.
+
+Mock data (`data/mock/`): use scenes (`scenes.json`), the Lean-notation notes (`leanref.json`), the difference example
+(`diff.json`), items no real report has (`overlays.json`: a user-written assumption in the classes "unused" and
+"undetermined", a larger pipeline, the split of a saved result) and the hostile strings (`hostile.json`).
+
+No longer mock: common and individual assumptions (the two reports of scene 9) and the emphasis in a
+counterexample of normal execution (exactly the row of the confirmed cause in the input table, and the
+select-list column and the argument values of the failing call in the cause box). The mock emphasis of a cell
+in a business-rule counterexample was dropped: the report states no cause for one, and no cell is emphasised.
+
+Not real in any screen: the state of a saved result (the page does not compare a report with a specification;
+a switch simulates the four states), and every difference.
+
+## Where the report format is known
+
+`build.py` is the only place that knows the formats of the product (`adapt_report`, `adapt_translate`) and of
+the example study (`adapt_examples`). The page works on the adapted shape. A value of a report is
+`{"type": …, "value": …}` with an INT64 as a decimal string; the string is handed on and displayed as it is and
+is never read as a number, in Python or in the page. `#/hostile` has a check, on real reports, that
+9223372036854775807, -9223372036854775808 and 9007199254740993 are in the displayed cells unchanged.
+
+## Page safety
+
+What the page does:
+
+* One file; no external address of any kind (no script, style, font, image, frame or request). A
+  `Content-Security-Policy` meta element allows only the one inline script and the one inline style, by hash
+  (`default-src 'none'`), and forbids `base` and form targets.
+* The data is embedded as JSON in a `script` element of type `application/json`, with `<`, `>`, `&`, U+2028 and
+  U+2029 written as `\u` escapes, so that no content can end the element. It is read with `JSON.parse`.
+* The application (`assets/*.js`, plain ES) builds the DOM with `createElement` and text nodes only. It assigns
+  no markup, evaluates nothing, sets no event-handler attribute, and writes an `href` only when the value begins
+  with `#` (in-page routes). All data is treated as untrusted text.
+* Bidirectional control characters in data are shown as visible `U+XXXX` marks instead of being applied.
+* Long texts are folded behind a control and wrap anywhere.
+
+How it was tested (a finite check in one browser, not a proof): `data/mock/hostile.json` holds script elements,
+event-handler attributes, `javascript:` addresses, escaped entities, bidirectional controls and very long
+strings, shown on the screen `#/hostile` and in a data table. With that screen open, the page was asked for:
+`window.__pwned` (undefined), the number of `script` elements (the two of the page itself), elements with an
+`on…` attribute (0), links whose `href` does not begin with `#` (0), and `img` / `iframe` / `object` / `embed`
+/ `form` / `link` / `base` elements (0); the browser console had no message and the only network request was
+the page itself. The sources contain none of `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`,
+`eval`, `new Function`.
+
+Not claimed: that the page is safe against every input; that the CSP is a substitute for the hosting's access
+control; anything about the product's viewer.
+
+## Screens (URL fragments)
+
+`#/` entry · `#/p/flowtract` · `#/p/flowtract/req/REQ-01?c=1` (`?c=n` opens condition n) ·
+`#/p/flowtract/req/REQ-08?c=5` · `#/p/shop` · `#/p/shop/reqs` · `#/p/shop/normal` · `#/p/shop/premises` ·
+`#/p/shop/pipeline` · `#/p/shop/examples` · `#/p/shop/scope` · `#/p/shop/saved` · `#/p/cx-filter` ·
+`#/p/cx-filter/cx/0` · `#/p/cx-overflow` · `#/p/cx-overflow/cx/0` · `#/p/cx-guarded/cx/0` · `#/diff` ·
+`#/ref/states` · `#/ref/notation` · `#/hostile`

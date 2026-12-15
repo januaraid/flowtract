@@ -6,8 +6,11 @@
 //!    line. It answers the end of the run, which is printed as it is, or `proceed` with the resource limits of
 //!    the run and the end to print when one of them stops it. This first call is made before any limit is
 //!    known and is itself not bounded; the time it takes counts towards the time limit;
-//! 2. loads the analyzer bundle (built into this program; `flowtract-dev` can name a directory instead) and
-//!    computes the SHA-256 of its two files (a build without a bundle ends here: 5);
+//! 2. takes the analyzer bundle built into this program: the machine code the build compiled from the
+//!    analyzer module, with the SHA-256 of that module as the build recorded it, and the descriptor set, whose
+//!    SHA-256 is computed here (a build without a bundle ends here: 5; `flowtract-dev` can name the directory
+//!    of the bundle the program is expected to have been built from, whose files are then hashed and compared
+//!    and never run: a difference ends here, 5);
 //! 3. reads the files `--compiled`, `--compiled-incremental` and `--compiled-full-refresh` name and describes
 //!    them exactly as `read` does (`read::stable_input_document`: the code of `read`, run again until two
 //!    readings agree, so that what is handed on is one consistent content, that of the start of the run;
@@ -73,7 +76,7 @@
 //! translator's, `proceed`). What this code enforces, and what it does not:
 //! * time — one deadline for the whole run, counted from the start of this code. A started program
 //!   (`lake`, `flowtract-model`, `flowtract-translate`) is killed at the deadline (`bounded::run`). Everything else
-//!   (reading the files, compiling and calling the analyzer module, building the documents) runs on a worker
+//!   (reading the files, loading and calling the analyzer module, building the documents) runs on a worker
 //!   thread (`bounded::within`, the mechanism every bounded operation uses); at the deadline the run ends
 //!   with the stated end and the process exits, which ends the worker, whatever it is doing. A call of the
 //!   analyzer is in addition bounded by its fuel. The output file is written under a lock
@@ -85,8 +88,9 @@
 //!   milliseconds and it is killed at the limit; on Windows the system in addition refuses memory beyond
 //!   the limit plus one eighth. **There is no memory limit on any other system (macOS among them).** The
 //!   analyzer module has the fixed memory limit of `ENGINE`, which the option does not change. The memory
-//!   of this process itself — the documents, and the compilation of the analyzer module (about 1 GiB) — is
-//!   not bounded by the option;
+//!   of this process itself — the documents, and the machine code of the analyzer module, which is part of
+//!   the program (the module is not compiled at run time: `flowtract_analyzer`) — is not bounded by the
+//!   option;
 //! * a started program that outlives this one — if this program itself is killed, a program it started
 //!   ends with it on Windows (the job object is closed); on Linux and macOS it may be left running.
 //!
@@ -101,8 +105,10 @@
 //!
 //! Run-time behaviour: this code uses no network (`lake` may fetch a toolchain or a package the project
 //! requires and does not have), and no SQL is run anywhere but inside the analyzer module, which has no
-//! access to anything. The build runs code of the project with the rights of the caller, as for `verify`.
-//! Written are the build area of the project and the one file in the directory `--out` names. The generator
+//! access to anything. The analyzer module was compiled to machine code when this program was built: the
+//! program contains no WebAssembly compiler, and no compiled code of the analyzer is read from a file. The
+//! build runs `lake` and the Lean compiler on code of the project, with the rights of the caller, as for
+//! `verify`. Written are the build area of the project and the one file in the directory `--out` names. The generator
 //! loads the Lean modules compiled in this run, as data; like every Lean
 //! program that loads compiled modules it needs the shared library of the Lean toolchain, which this program
 //! does not locate (as for `docs`: the caller's environment has to provide it — on Windows the `bin`
@@ -125,7 +131,7 @@ use crate::workspace::{self, Refusal, Workspace};
 use crate::{shown, Outcome};
 
 /// What `translate` does and what it does not restrict, as stated in the usage text.
-pub const TRANSLATE_BOUNDARY: &str = "translate: reads the compiled artifacts named as read does (once, at the start, read twice and compared), builds the Lean modules that declare the schemas as verify builds a specification (in the build area .flowtract of the project: a copy of the sources of the project and of the packages named by a local path, taken at the start of the run and compiled by lake from scratch — the modules of [verify] specification of flowtract.toml if it has a [verify] table, else of [catalog] roots; the build directory .lake/build of the project is neither read nor changed; the project needs a lakefile.toml and a lake-manifest.json, a lakefile.lean ends with 4; building runs code of the project with the rights of the caller, and lake may fetch what the project requires), asks the model generator flowtract-model for the schemas the project declares (it loads the modules compiled in this run as data), runs the analyzer module built into this program (WebAssembly without imports: it reaches no file, clock or network) on the requests the translator flowtract-translate states, and prints what the translator decides; both executables are expected beside this one. It connects to nothing itself, sends no SQL anywhere and writes, outside the build area, only one file into the directory --out names (an existing file only with --overwrite yes, never into the project directory itself or a place the invocation reads). The generator needs the shared library of the Lean toolchain on the library path of the caller. The resource limits are enforced as stated for every operation; the analyzer module has its own fixed limits, which the options do not change, and a memory limit below the fixed memory of the analyzer is refused. Exit code 0 of translate means that the translation was delivered; it is never a verification result.";
+pub const TRANSLATE_BOUNDARY: &str = "translate: reads the compiled artifacts named as read does (once, at the start, read twice and compared), builds the Lean modules that declare the schemas as verify builds a specification (in the build area .flowtract of the project: a copy of the sources of the project and of the packages named by a local path, taken at the start of the run and compiled by lake from scratch — the modules of [verify] specification of flowtract.toml if it has a [verify] table, else of [catalog] roots; the build directory .lake/build of the project is neither read nor changed; the project needs a lakefile.toml and a lake-manifest.json, a lakefile.lean ends with 4; building runs code of the project with the rights of the caller, and lake may fetch what the project requires), asks the model generator flowtract-model for the schemas the project declares (it loads the modules compiled in this run as data), runs the analyzer module built into this program (a WebAssembly module without imports, compiled to machine code when this program was built: it reaches no file, clock or network, and no compiled code of it is read from a file) on the requests the translator flowtract-translate states, and prints what the translator decides; both executables are expected beside this one. It connects to nothing itself, sends no SQL anywhere and writes, outside the build area, only one file into the directory --out names (an existing file only with --overwrite yes, never into the project directory itself or a place the invocation reads). The generator needs the shared library of the Lean toolchain on the library path of the caller. The resource limits are enforced as stated for every operation; the analyzer module has its own fixed limits, which the options do not change, and a memory limit below the fixed memory of the analyzer is refused. Exit code 0 of translate means that the translation was delivered; it is never a verification result.";
 
 /// The limits applied to every call of the analyzer module. They are reported to the translator, which
 /// compares them with the pinned ones; changing them here without the Lean side ends every run with 5.
@@ -146,8 +152,10 @@ pub struct Tools {
     pub translator: PathBuf,
     /// The Lean model generator `flowtract-model`.
     pub generator: PathBuf,
-    /// A directory with `flowtract_analyzer.wasm` and `flowtract_analyzer.desc` to use instead of the bundle
-    /// built into this program. For developers (`flowtract-dev`); the product never sets it.
+    /// A directory with the `flowtract_analyzer.wasm` and `flowtract_analyzer.desc` this program is expected
+    /// to have been built from: the files are hashed and compared with what the build recorded, and a
+    /// difference ends the run as a failure. Nothing of the directory is run. For developers
+    /// (`flowtract-dev`); the product never sets it.
     pub analyzer_bundle: Option<PathBuf>,
     /// Instead of the end of the run, print the document of the round that the translator answered with its
     /// step `final` (the complete hand-over, with every answer of the analyzer). Nothing is written. For
@@ -381,23 +389,33 @@ fn step_of(answer: &str) -> Result<Value, Outcome> {
     Ok(step)
 }
 
-/// The bundle and the directory it came from, if it is not the one built in.
+/// The analyzer bundle of this program: the machine code and the descriptor set its build embedded.
+///
+/// The product has no other. `flowtract-dev --analyzer-bundle <dir>` names the directory of the bundle the
+/// program is expected to have been built from: its two files are hashed and compared with what the build
+/// recorded, and a difference is a failure. Nothing of that directory is run or handed on: the analyzer
+/// module is compiled to machine code when the program is built, and no code is taken from a file at run time.
 pub(crate) fn bundle(tools: &Tools) -> Result<Bundle, Outcome> {
-    let loaded = match &tools.analyzer_bundle {
-        Some(dir) => {
-            let file = |name: &str| fs::read(dir.join(name)).map_err(|e| failed(format!("analyzer bundle {}: {}: {}", dir.display(), name, e)));
-            Bundle::load(file("flowtract_analyzer.wasm")?, file("flowtract_analyzer.desc")?)
-        }
-        None => match Bundle::embedded() {
-            Some(b) => b,
-            None => {
-                return Err(failed(
-                    "this build contains no analyzer bundle: translate cannot run. The program has to be built with FLOWTRACT_ANALYZER_BUNDLE naming the directory of flowtract_analyzer.wasm and flowtract_analyzer.desc",
-                ))
-            }
-        },
+    let Some(built_in) = Bundle::embedded() else {
+        return Err(failed(
+            "this build contains no analyzer bundle: translate cannot run. The program has to be built with FLOWTRACT_ANALYZER_BUNDLE naming the directory of flowtract_analyzer.wasm and flowtract_analyzer.desc",
+        ));
     };
-    loaded.map_err(|e| failed(format!("the analyzer bundle cannot be used: {}", e)))
+    if let Some(dir) = &tools.analyzer_bundle {
+        for (name, built_with) in [("flowtract_analyzer.wasm", built_in.module_sha256()), ("flowtract_analyzer.desc", built_in.descriptor_sha256())] {
+            let bytes = fs::read(dir.join(name)).map_err(|e| failed(format!("analyzer bundle {}: {}: {}", dir.display(), name, e)))?;
+            let named = sha256_hex(&bytes);
+            if named != built_with {
+                return Err(failed(format!(
+                    "the analyzer bundle cannot be used: {} of the directory --analyzer-bundle names (sha256 {}) is not the file this program was built from (sha256 {}). The analyzer module is compiled to machine code when the program is built; a bundle named at run time is compared, never run",
+                    name,
+                    named,
+                    built_with
+                )));
+            }
+        }
+    }
+    Ok(built_in)
 }
 
 /// What the generator prints for the schema constant of the project (the exact bytes).
@@ -422,6 +440,10 @@ pub(crate) fn schemas(workspace: &Workspace, generator: &Path, run: &Run, roots:
     cmd.current_dir(&workspace.sources.project);
     for r in roots {
         cmd.arg("--root").arg(r);
+    }
+    // a package offered as the formal package: the generator compares its modules with its own
+    for dir in &workspace.sources.formal {
+        cmd.arg("--formal").arg(shown(dir));
     }
     cmd.arg("--lib").arg(&workspace.own_lib).arg("--schemas").arg(constant);
     let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| failed(format!("the model generator flowtract-model could not be started: {}", e)))?;
@@ -518,8 +540,15 @@ pub(crate) fn pipeline_head(options: &[(String, String)], tools: &Tools, run: &R
                         ("memoryLimit", num(ENGINE.memory_limit)),
                         ("fuel", num(ENGINE.fuel)),
                         ("freshInstancePerCall", Value::Bool(flowtract_analyzer::FRESH_INSTANCE_PER_CALL)),
-                        ("cache", Value::Bool(flowtract_analyzer::CACHE)),
+                        ("machineCode", Value::s(flowtract_analyzer::MACHINE_CODE)),
                         ("nanCanonicalization", Value::Bool(flowtract_analyzer::NAN_CANONICALIZATION)),
+                    ]),
+                ),
+                (
+                    "machine",
+                    obj(vec![
+                        ("architecture", Value::s(flowtract_analyzer::ARCHITECTURE)),
+                        ("cpuFeatures", Value::Arr(flowtract_analyzer::CPU_FEATURES.iter().map(|f| Value::s(f)).collect())),
                     ]),
                 ),
             ]),
