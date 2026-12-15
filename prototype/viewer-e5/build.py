@@ -107,7 +107,9 @@ def counterexample(c):
         cause = {"confirmed": cause.get("confirmedByKernel") is True, "node": cause.get("node"), "sourceTable": cause.get("sourceTable"),
                  "part": cause.get("part") or {}, "partText": cause.get("partText"), "row": [cell(v) for v in cause.get("row") or []],
                  "error": cause.get("error") or {}, "text": cause.get("text"),
-                 "call": None if not call else {"function": call.get("function"), "safe": call.get("safe"), "arguments": [cell(v) for v in call.get("arguments") or []]}}
+                 "rowColumns": cause.get("rowColumns") or [], "rowColumnTypes": cause.get("rowColumnTypes") or [],
+                 "call": None if not call else {"function": call.get("function"), "safe": call.get("safe"), "arguments": [cell(v) for v in call.get("arguments") or []],
+                                                 "argumentTypes": call.get("argumentTypes") or [], "text": call.get("text")}}
     details = [{"node": d.get("node"), "row": [cell(v) for v in d.get("row") or []], "error": d.get("error") if isinstance(d.get("error"), str) else json.dumps(d.get("error"), ensure_ascii=False),
                 "raw": json.dumps({k: v for k, v in d.items() if k not in ("node", "row", "error")}, ensure_ascii=False)} for d in aux.get("computedDetail") or []]
     return {"proposition": c.get("proposition"), "violates": c.get("violates"), "requirement": c.get("requirement"),
@@ -182,19 +184,22 @@ def adapt_examples(raw):
 # nodes of the table form that are identical to nodes of the reading are stored once.
 
 READING_EXTRA = ["Flowtract.report_ignores_unformalized",            # shown on the screen of strong and weak cases
-                 "Flowtract.Catalog.nameTable_get", "Flowtract.Catalog.tableOf_get"]   # the corrected map lookups
+                 "Flowtract.Catalog.nameTable_get", "Flowtract.Catalog.tableOf_get",   # the corrected map lookups
+                 # two generated goals whose readings differ in the full name of one constant only
+                 "Shop.PipelineTest.Goals.normalExecution"]
 # constructed test propositions of the read-back prototype (corpus `cases`): pairs that must read differently.
 # They are shown on #/readings only, labelled as test cases of the prototype, never as project data.
 READING_CASES = [["ReadbackCases.atList", "ReadbackCases.atMap"], ["ReadbackCases.subNat", "ReadbackCases.subInt"],
                  ["ReadbackCases.existsImp", "ReadbackCases.existsAnd"],
-                 ["ReadbackCases.namedProof"]]          # one case alone: the node kind `premise-named`
+                 ["ReadbackCases.namedProof"],
+                 ["ReadbackCases.hiddenOne", "ReadbackCases.hiddenSame"]]   # the hidden value argument (second review)          # one case alone: the node kind `premise-named`
 READING_PROJECT = ["Shop.amountsPositive", "Shop.onlyQualifyingOrders", "Shop.allQualifyingOrders",
                    "Shop.Goals.normalExecution", "Shop.Goals.«R-01.amounts-positive».post",
                    "Shop.Goals.«R-02.only-qualifying».post", "Shop.Goals.«R-03.all-qualifying».post",
                    "Shop.CounterexampleTest.noZeroAmountOrders"]
 READING_KEEP = ["id", "corpus", "kind", "context", "author", "lean", "checks", "frame", "formula", "parameters", "reading",
                 "table", "aliases", "text", "textUnfolded", "tableText", "linearText", "constantsWithoutAuthorMeaning",
-                "distributionConstantsWithoutPhrase",
+                "distributionConstantsWithoutPhrase", "names",
                 "stats", "none"]
 
 
@@ -231,7 +236,7 @@ def select_readings(full, flowtract):
         key = r["corpus"] + "|" + ((r.get("stats") or {}).get("class") or "D")
         classes[key] = classes.get(key, 0) + 1
     return {"schema": full.get("schema"), "note": full.get("note"), "settings": full.get("settings"),
-            "phrases": [p for p in full.get("phrases") or [] if p["id"] in ("nested", "unfold")],
+            "phrases": [p for p in full.get("phrases") or [] if p["id"] in ("nested", "unfold", "names")],
             "corpus": {"records": len(full["records"]), "classes": classes},
             "phraseCount": len(full.get("phrases") or []), "casePairs": READING_CASES,
             "missing": [i for i in wanted if i not in by_id],
@@ -241,14 +246,19 @@ def select_readings(full, flowtract):
 def adapt_readings(raw):
     """The shape the page uses: records by name, with two things computed from the plain text."""
     records = {}
+    names_phrase = next((p["phrase"] for p in raw.get("phrases") or [] if p["id"] == "names"), None)
     for r in raw["records"]:
         r = dict(r)
         lines = (r.get("text") or "").split("\n")
         frame = 1 if r.get("frame") and lines and lines[0] == r["frame"] else 0
         # the line that names the leading parameters exists in the plain text only; it is taken from there as it is
         r["parameterLine"] = lines[frame] if r.get("parameters") and len(lines) > frame else None
-        r["measure"] = {"lines": len(lines), "longest": max((len(x) for x in lines), default=0),
-                        "linesUnfolded": len((r.get("textUnfolded") or "").split("\n"))}
+        # the last line of every text form lists the names (phrase `names`); it is not counted as a line of the reading
+        def body(text):
+            ls = (text or "").split("\n")
+            return ls[:-1] if names_phrase and ls and ls[-1].startswith(names_phrase) else ls
+        r["measure"] = {"lines": len(body(r.get("text"))), "longest": max((len(x) for x in body(r.get("text"))), default=0),
+                        "linesUnfolded": len(body(r.get("textUnfolded")))}
         records[r["id"]] = r
     phrases = {p["id"]: p["phrase"] for p in raw.get("phrases") or []}
     return {"schema": raw.get("schema"), "note": raw.get("note"), "settings": raw.get("settings"), "phrases": phrases,

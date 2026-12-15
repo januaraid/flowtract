@@ -263,9 +263,9 @@ function counterexampleView(pid, r, cx) {
   var inputs = h('section', { class: 'cx-part' }, h('h3', null, '入力（反例のデータ）'));
   cx.inputs.forEach(function (t) {
     inputs.appendChild(h('div', { class: 'cx-tname' }, h('code', null, t.table)));
-    inputs.appendChild(dataTable(t, omitted(t), null, cause && cause.sourceTable === t.table ? function (row) { return sameRow(cause.row, row); } : null));
+    inputs.appendChild(dataTable(t, omitted(t), null, isCurrent() && cause && cause.sourceTable === t.table ? function (row) { return sameRow(cause.row, row); } : null));
   });
-  if (cause) inputs.appendChild(h('p', { class: 'dim' }, '強調した行は、確認済みの原因が述べる行である（報告の cause.row と cause.sourceTable による）。'));
+  if (cause) inputs.appendChild(h('p', { class: 'dim' }, isCurrent() ? '強調した行は、確認済みの原因が述べる行である（報告の cause.row と cause.sourceTable による）。' : '行の強調はしていない。保存された報告が現在の対象についてのものと確かめられていないので、報告が原因として述べる行を、確認済みの事実のようには見せない（報告が述べる行は、下の原因の欄に出す）。'));
   else if (!isRun) inputs.appendChild(h('p', { class: 'dim' }, '業務要件の反例には、どの行・列・値が違反に関係するかを述べる項目が報告に無い。このため、セルの強調はしていない。'));
 
   var output = h('section', { class: 'cx-part' }, h('h3', null, isRun || cx.outcome.kind !== 'success' ? '実行の結果: 実行時エラー' : '出力（形式モデルが許す実行の結果）'));
@@ -289,8 +289,11 @@ function counterexampleView(pid, r, cx) {
           ['失敗する式', cause.part.kind === 'select'
             ? h('span', null, 'SELECT の並びの ', h('strong', { class: 'cx-em' }, String(cause.part.column) + ' 番目（0 から数える）'), '。出力列 ', h('strong', { class: 'cx-em' }, h('code', null, cause.part.columnName)))
             : h('span', null, cause.part.kind === 'filter' ? 'WHERE の条件式' : String(cause.part.kind))],
-          ['原因となる入力の行', h('code', { class: 'cx-em' }, '[' + cause.row.map(cellText).join(', ') + ']')],
+          ['原因となる入力の行', h('code', { class: isCurrent() ? 'cx-em' : null }, '[' + cause.row.map(function (c, i) { return (cause.rowColumns && cause.rowColumns[i] != null ? cause.rowColumns[i] + ': ' : '') + cellText(c); }).join(', ') + ']')],
+          ['その行の列の型（報告による）', cause.rowColumnTypes && cause.rowColumnTypes.length ? h('code', null, cause.rowColumnTypes.join(', ')) : null],
           ['失敗する関数の呼び出しと、その引数の値', expr],
+          ['引数の型（報告による）', call && call.argumentTypes && call.argumentTypes.length ? h('code', null, call.argumentTypes.join(', ')) : null],
+          ['呼び出しについて確認されたこと・されていないこと（報告の原文、英語）', call && call.text ? h('span', { lang: 'en' }, longText(call.text, 160)) : null],
           ['エラーの種類', h('span', null, h('strong', null, has(ERR, cause.error.code) ? ERR[cause.error.code] : '不明な種類'), h('span', { class: 'dim' }, '（コード ', h('code', null, cause.error.code), '）'))]
         ]),
         h('p', { class: 'dim' }, 'ここまでは、Lean のカーネルが確認した主張に含まれる。形式モデルが、この行のこの式でこの種類のエラーを許す、という主張である。ほかの行やほかの式でも失敗しうるかどうかは、述べていない。'),

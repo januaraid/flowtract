@@ -577,6 +577,7 @@ function pagePipeScope(pid) {
     return [repNote(), kv([['検証対象', h('code', null, id.target)], ['形式仕様', h('code', null, (id.specification || {}).digest)], ['コンパイル済み成果物', (impl.compiledArtifacts || []).map(function (a) { return h('div', null, h('code', null, 'sha256:' + a.sha256)); })],
       ['外部スキーマ', h('code', null, impl.schemasSha256)], ['意味論のダイジェスト', h('code', null, (id.semanticsDigest || {}).tool)], ['解析器のモジュール', h('code', null, (impl.analyzer || {}).moduleSha256)],
       ['ツール', (id.toolVersions || []).map(function (t) { return t.name + ' ' + t.version; }).join('、')]]),
+      h('p', { class: 'note', id: 'report-age' }, prov('uiText'), ' ', REPORT_AGE),
       h('p', { class: 'dim' }, 'この試作は、これらを現在の対象と比べていない。どの識別情報で「現在の対象と一致」を決めるかの案は、', link(route('p', pid, 'saved'), '保存された検証結果'), 'の画面と設計文書 §12 にある。')];
   }, prov(p.prov)));
   body.appendChild(sec('conds', '成立の条件ごとの結果', 3, function () { var ul = h('ul'); r.conditions.forEach(function (c) { ul.appendChild(h('li', null, h('code', null, c.condition), ': ', c.holds === true ? '成り立つ' : c.holds === false ? '成り立たない' : ['不明な値: ', h('code', null, JSON.stringify(c.holds))])); }); return [repNote(), ul]; }, prov(p.prov)));
@@ -597,6 +598,7 @@ function pagePipeSaved(pid) {
         h('li', null, '一致しなければ「再検証が必要」、照合の情報が足りなければ「現在の対象との一致を確認できない」。どちらも、現在の検証成立としては表示しない。'),
         h('li', null, '保存された JSON があることは、証明の正しさも、結果が本物であることも保証しない。識別情報の欄を、現在の対象と一致するように手で書き換えた JSON は、「現在の対象と一致」として表示される。照合は、取り違えと古い結果を見つけるためのもので、改ざんを見つけるものではない。'), h('li', null, '保存された報告を表示していることと、今回あらためて検証したことは別である。保存された結果を、新しい verify の成立の根拠にはしない。'));
     }, prov('uiText')),
+    h('p', { class: 'note' }, prov('uiText'), ' ', REPORT_AGE),
     sec('match', '「現在の対象と一致」を決める識別情報（案）', 1, function () {
       var rows = [
         ['形式仕様', '要件体系の識別（specification.digest）と、命題ごとの文のダイジェスト（statementDigest）', 'カタログを作る Lean の環境から計算する値'],
@@ -658,9 +660,22 @@ function pageReadings() {
       return [ul, h('div', { class: 'scroll-x' }, t), h('p', { class: 'dim' }, prov('calc'), ' 件数は、調査の出力が持つ「集まり × 区分」ごとの件数（上の表。調査の出力を build.py が数えたもの）を、このページのスクリプトが足したものである。上の一覧は、調査の試作が自分の検査のために作った命題を除いた合計（' + real + ' 件）。すべての合計は ' + total + ' 件で、調査の出力の件数 ' + C.records + ' 件' + (total === C.records ? 'と一致する' : 'と一致しない') + '。読み下しの良し悪しの評価ではない。')];
     }, prov('readback')),
     sec('fixed', '独立レビューが見つけ、修正された誤りの例（対応表の参照）', 1, function () {
-      return [h('p', { class: 'note-strong' }, '読み下しの調査の試作に対する独立レビューは、対応表（キーから値を引く表）の参照が、リストの位置の参照として読まれている誤りを見つけた。レビューが引用した、修正前の誤った読み下し: 「nameTable(x) の n 番目の値（先頭を 0 番目と数える…）」。n は位置ではなくキー（文字列）である。下は、修正後の調査の出力である。'),
-        h('p', { class: 'dim' }, prov('uiText'), ' 機械的に導出した読み下しにも誤りはありうる。読み戻しの照合は構造を確かめるもので、言い回しの表の文面は照合の対象ではない。この誤りは、照合を通っていた。修正は再レビューされたものではない（この試作の作業者は、その結果を知らない）。'),
+      return [h('p', { class: 'note-strong' }, '読み下しの調査の試作に対する独立レビューは、対応表（キーから値を引く表）の参照が、リストの位置の参照として読まれている誤りを見つけた。そのレビュー（1 回目）が引用した、修正前の誤った読み下し: 「nameTable(x) の n 番目の値（先頭を 0 番目と数える…）」。n は位置ではなくキー（文字列）である。下は、修正後の調査の出力である。'),
+        h('p', { class: 'dim' }, prov('uiText'), ' 機械的に導出した読み下しにも誤りはありうる。読み戻しの照合は構造を確かめるもので、言い回しの表の文面は照合の対象ではない。この誤りは、照合を通っていた。'),
         showCase('Flowtract.Catalog.nameTable_get'), showCase('Flowtract.Catalog.tableOf_get')];
+    }),
+    sec('fixed2', '2 回目の独立レビューが見つけ、修正された誤りの例（書かれていない引数、同じ文になる 2 つの命題）', 1, function () {
+      var a = D.readings.records['Shop.Goals.normalExecution'], b = D.readings.records['Shop.PipelineTest.Goals.normalExecution'];
+      function model(rec) { var m = ((rec || {}).names || []).filter(function (n) { return n.short === 'model'; })[0]; return m ? m.full : '（一覧に無い）'; }
+      return [h('p', { class: 'note-strong' }, '読み下しの調査の試作に対する 2 回目の独立レビューは、違う命題が同じ文に読まれる誤りを 2 つ見つけた。下は、修正後の調査の出力である。', h('strong', null, 'この修正は、まだ再レビューされていない。')),
+        h('h3', null, '1. Lean の表記に書かれていない値の引数'),
+        h('p', null, 'レビューによれば、', h('code', null, '@g 1 5 = @g 2 5'), ' と ', h('code', null, '@g 1 5 = @g 1 5'), ' の形の 2 つの命題（書かれていない引数だけが違う）が、どちらも「g(5) は g(5) に等しい」と読まれていた。下の 2 つは、調査の試作が検査のために作った命題（プロジェクトのデータではない）の、修正後の読み下しである。Lean が表示する文は 2 つとも同じである。'),
+        showCase('ReadbackCases.hiddenOne'), showCase('ReadbackCases.hiddenSame'),
+        h('h3', null, '2. 同じ文になっていた 2 つの証明目標'),
+        h('p', null, '別々の要件体系の正常実行の証明目標 ', h('code', null, 'Shop.Goals.normalExecution'), ' と ', h('code', null, 'Shop.PipelineTest.Goals.normalExecution'), ' は、短い名前 model が指す定義だけが違い、読み下しの文が同じだった。修正後は、どの形のテキストも最後に名前の一覧の行を持ち、この試作の画面では読み下しの下に「この読み下しに出る名前」として常に開いて出す。'),
+        kv([['Shop.Goals.normalExecution の model', h('code', null, model(a))], ['Shop.PipelineTest.Goals.normalExecution の model', h('code', null, model(b))]]),
+        h('p', { class: 'dim' }, prov('readback'), ' 上の 2 行は、調査の出力の名前の一覧（names）から、短い名前が model の項目を取り出したものである。'),
+        showCase('Shop.Goals.normalExecution'), showCase('Shop.PipelineTest.Goals.normalExecution')];
     }),
     sec('cases', '調査の試作自身の検査用の命題（違って読めなければならない組）', 2, function () {
       var out = [h('p', { class: 'note-strong' }, 'ここに出すのは、調査の試作が自分の検査のために作った命題（ReadbackCases）で、プロジェクトの要件でも Flowtract の形式仕様でもない。1 か所だけが違う命題の組が、違う読み下しになることを確かめるためのものである。')];
