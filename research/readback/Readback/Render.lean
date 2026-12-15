@@ -1,4 +1,4 @@
-import Readback.Model
+import Readback.Said
 import Readback.Vocab
 
 /-!
@@ -28,11 +28,6 @@ namespace Readback
 open Generator (jq jarr jobj)
 open Generator.Math (N conv rebuild strip)
 
-/-- The environment with the instance tables loaded, used for one question only: which
-instance does instance resolution find for a type. (The readings are made in an environment
-loaded without extension states, as the catalog generator does.) -/
-initialize instanceEnv : IO.Ref (Option Environment) ← IO.mkRef none
-
 inductive Seg where
   | fixed (s : String)
   | var (s : String)
@@ -59,16 +54,13 @@ def Node.kind : Node → String | .mk kind .. => kind
 
 /-! ## Text -/
 
-/-- A name or a literal never breaks a line of a reading: a line break inside it is written
-as `\\n` (a name with a line break could otherwise forge a line). -/
-def noBreak (s : String) : String := (s.replace "\n" "\\n").replace "\r" "\\r"
-
 partial def Seg.text : Seg → String
   | .fixed s => s
-  | .var s | .lit s => noBreak s
-  | .ty parts => String.join (parts.toList.map (·.2))
-  | .const s _ => noBreak s
-  | .lean s _ => "‹" ++ s ++ "›"
+  | .var s => safeName s
+  | .lit s => safeLine s
+  | .ty parts => safeLine (String.join (parts.toList.map (·.2)))
+  | .const s _ => safeName s
+  | .lean s _ => "‹" ++ safeLine s ++ "›"
   | .sub _ _ _ segs => String.join (segs.toList.map Seg.text)
   | .alias id _ => "【式" ++ toString id ++ "】"
 
@@ -100,13 +92,13 @@ def Node.text (n : Node) (unfold : Bool := true) : String := "\n".intercalate (n
 
 partial def Seg.json : Seg → String
   | .fixed s => jobj [("t", jq "fixed"), ("s", jq s)]
-  | .var s => jobj [("t", jq "var"), ("s", jq (noBreak s))]
-  | .const s full => jobj [("t", jq "const"), ("s", jq (noBreak s)), ("n", jq full)]
-  | .lit s => jobj [("t", jq "lit"), ("s", jq (noBreak s))]
-  | .ty parts => jobj [("t", jq "type"), ("s", jq (String.join (parts.toList.map (·.2)))),
+  | .var s => jobj [("t", jq "var"), ("s", jq (safeName s))]
+  | .const s full => jobj [("t", jq "const"), ("s", jq (safeName s)), ("n", jq full)]
+  | .lit s => jobj [("t", jq "lit"), ("s", jq (safeLine s))]
+  | .ty parts => jobj [("t", jq "type"), ("s", jq (safeLine (String.join (parts.toList.map (·.2))))),
       ("parts", jarr (parts.toList.map fun (full, shown) =>
-        if full == "" then jq shown else jarr [jq full, jq shown]))]
-  | .lean s why => jobj [("t", jq "lean"), ("s", jq s), ("why", jq why)]
+        if full == "" then jq (safeLine shown) else jarr [jq full, jq (safeLine shown)]))]
+  | .lean s why => jobj [("t", jq "lean"), ("s", jq (safeLine s)), ("why", jq why)]
   | .sub path rule cls segs =>
     jobj [("t", jq "sub"), ("path", jq path), ("rule", jq rule), ("cls", jq cls),
       ("segs", jarr (segs.toList.map Seg.json))]
@@ -176,7 +168,7 @@ def useConst (c : Name) : RM Unit := do
 by the name Lean prints before. -/
 def constSeg (c : Name) (printed : String) : RM Seg := do
   noteConst c
-  return .const (((← get).short[c]?).getD printed) (c.toString (escape := true))
+  return .const (((← get).short[c]?).getD printed) (fullName c)
 
 /-- The name a variable is shown by. The first variable of a name is shown by that name;
 a later one of the same name gets `#2`, `#3`, … (the convention of the documentation
@@ -214,16 +206,6 @@ def withBR {α : Type} (b : B) (k : RM α) : RM α := do
 
 /-! ## Helpers -/
 
-/-- The text of printed segments (`Generator.segsJ`). -/
-def segsPlain (j : String) : String :=
-  match Json.parse j with
-  | .ok (.arr xs) => String.join (xs.toList.map fun x =>
-      match x with
-      | .str s => s
-      | .arr ys => match (ys[1]? : Option Json) with | some (Json.str s) => s | _ => ""
-      | _ => "")
-  | _ => "…"
-
 /-- The pieces of a printed type (`Generator.segsJ`): text, or a constant with its name. -/
 def typeParts (j : String) : Array (String × String) :=
   match Json.parse j with
@@ -235,12 +217,6 @@ def typeParts (j : String) : Array (String × String) :=
         | _, _ => ("", "")
       | _ => ("", "")
   | _ => #[("", "…")]
-
-def oneLine (s : String) : String :=
-  " ".intercalate ((s.splitOn "\n").map (fun l => l.trimAscii.toString) |>.filter (· ≠ ""))
-
-def isMatcherName (env : Environment) (c : Name) : Bool :=
-  isMatcherCore env c || (match c with | .str _ s => s.startsWith "match_" | _ => false)
 
 /-- Why a part is left in Lean's notation. -/
 def whyLeaf (e : Expr) : MetaM String := do
@@ -338,14 +314,9 @@ def endsWithNote : Seg → Bool
   | .sub _ _ _ segs => match segs.back? with | some (.fixed t) => isNoteText t | _ => false
   | _ => false
 
-/-- Written numbers only, put together with `+` and `×`: nothing in it shows its type. -/
-partial def bareNumber : N → Bool
-  | .lit _ kind _ => kind == "num"
-  | .op rule _ cs => (rule.startsWith "add-" || rule.startsWith "mul-") && !rule.endsWith "-inst" && cs.all bareNumber
-  | _ => false
-
 /-- The pieces of a type, constants shown by their short names. -/
-def typeSeg (tySegs : String) : RM Seg := do
+def typeSeg (ty : Expr) : RM Seg := do
+  let tySegs ← (leanSegs ty : MetaM String)
   let mut parts : Array (String × String) := #[]
   for (full, shown) in typeParts tySegs do
     if full == "" then parts := parts.push ("", shown.replace "\n" " ")
@@ -359,8 +330,22 @@ def typeSeg (tySegs : String) : RM Seg := do
       parts := parts.push (full, if isName then short else shown)
   return .ty parts
 
+/-- A part in Lean's notation, printed so that it reads back (`leanSegs`). -/
+def leanSeg (e : Expr) (why : String) : RM Seg := do
+  return .lean (oneLine (segsPlain (← (leanSegs e : MetaM String)))) why
+
+/-- What is said after a term; a term that is not one piece is bracketed first. -/
+def annotate (s : Seg) (ann : Array Seg) : Seg :=
+  if ann.isEmpty then s else
+  match s with
+  | .sub q r c segs =>
+    let known := ["var", "lit", "const", "call", "list", "pair", "struct", "leaf", "lam", "ite", "let", "numeral"].contains r
+    if known then .sub q r c (segs ++ ann)
+    else .sub q r c (#[.fixed "（"] ++ segs ++ #[.fixed "）"] ++ ann)
+  | x => x
+
 def binderText (b : B) : RM (Array Seg) := do
-  return #[.var (← varName b), .fixed "（", ← typeSeg b.tySegs, .fixed "）"]
+  return #[.var (← varName b), .fixed "（", ← typeSeg b.ty, .fixed "）"]
 
 /-- The field names of a structure, from the binders of its constructor. -/
 def ctorFields (env : Environment) (c : Name) : Option (Array Name) :=
@@ -410,7 +395,66 @@ partial def term (n : N) (p : String) : RM Seg := do
     return .alias id inner
   termCore n p
 
+/-- What the reading says about a term although nobody wrote it (`saidRef`): universe
+levels of its head, arguments that are not written. -/
+partial def saidAnn (n : N) (p : String) (levels : Bool := true) : RM (Array Seg) := do
+  let said ← (saidRef.get : IO _)
+  if said.isEmpty then return #[]
+  let env ← getEnv
+  let idx (xs : Array Expr) : Array (Nat × Expr) := xs.mapIdx fun i a => (i, a)
+  let parts : Option (Expr × Expr × Array Expr × Array (Nat × Expr)) := match n with
+    | .op "imp" _ _ => none
+    | .op _ head cs => some (rebuild n, head.getAppFn, head.getAppArgs ++ cs.map rebuild, idx head.getAppArgs)
+    | .app _ fn args =>
+      some (rebuild n, rebuild fn, args.map (fun | .inl e => e | .inr x => rebuild x),
+        (args.mapIdx fun i a => match a with | .inl e => some (i, e) | .inr _ => none).filterMap id)
+    | .proj head x _ _ => some (rebuild n, head.getAppFn, head.getAppArgs.push (rebuild x), idx head.getAppArgs)
+    | .const e _ => some (e, e, #[], #[])
+    | .lit e _ _ =>
+      if e.isAppOfArity ``OfNat.ofNat 3 then some (e, e.getAppFn, e.getAppArgs, #[(2, e.getArg! 2)]) else none
+    | .leaf e _ =>
+      if e.isAppOfArity ``OfNat.ofNat 3 then some (e, e.getAppFn, e.getAppArgs, #[(2, e.getArg! 2)]) else none
+    | _ => none
+  let some (whole, f, all, hidden) := parts | return #[]
+  let mut segs : Array Seg := #[]
+  if levels then
+    if let .const c ls := f then
+      let names := (env.find? c).map (·.levelParams) |>.getD []
+      let mut i := 0
+      for l in ls do
+        if said.contains (f, 1000 + i) then
+          segs := segs ++ fill (logicPhrase "level-arg")
+            #[.fixed (safeName ((names[i]?.map toString).getD (toString i))), .fixed (toString l)]
+        i := i + 1
+  let hidden := hidden.filter fun (k, _) => said.contains (whole, k)
+  if hidden.isEmpty then return segs
+  let infos ← (paramsOf f all : MetaM _)
+  for (k, a) in hidden do
+    let (name, bi) := infos[k]?.getD (`_, .default)
+    let name : Seg := .fixed (safeName (nameOf name))
+    match ← (saidKind a bi : MetaM _) with
+    | .type => segs := segs ++ fill (logicPhrase "type-arg") #[name, ← typeSeg a]
+    | .inst =>
+      tick "lean" "leaf"
+      modify fun s => if s.counting then { s with reasons := bump s.reasons "hidden-instance" } else s
+      segs := segs ++ fill (logicPhrase "inst-arg") #[name, ← leanSeg a "hidden-instance"]
+    | .read tn => segs := segs ++ fill (logicPhrase "hidden-arg") #[name, ← term tn (p ++ "/~" ++ toString k)]
+    | .lean =>
+      tick "lean" "leaf"
+      modify fun s => if s.counting then { s with reasons := bump s.reasons "hidden-argument" } else s
+      segs := segs ++ fill (logicPhrase "hidden-arg") #[name, ← leanSeg a "hidden-argument"]
+  return segs
+
 partial def termCore (n : N) (p : String) : RM Seg := do
+  let s ← termRaw n p
+  match n with
+  | .op .. | .proj .. | .const .. | .lit .. => return annotate s (← saidAnn n p)
+  | .leaf e _ =>
+    if e.isAppOfArity ``OfNat.ofNat 3 && ruleOfSeg s == "numeral" then return annotate s (← saidAnn n p)
+    else return s
+  | _ => return s
+
+partial def termRaw (n : N) (p : String) : RM Seg := do
   let env ← getEnv
   match n with
   | .var fv =>
@@ -419,11 +463,16 @@ partial def termCore (n : N) (p : String) : RM Seg := do
       | some n => pure n
       | none => try pure (nameOf (← fv.fvarId!.getUserName)) catch _ => pure "_"
     return .sub p "var" "var" #[.var name]
-  | .lit _ kind text =>
+  | .lit e kind text =>
     tick "lit" "lit"
     -- a string is written as Lean writes it, with `"`, `\\` and line breaks escaped, so that
     -- its content cannot be taken for text of the reading
-    return .sub p "lit" "lit" #[.lit (if kind == "str" then text.quote else text)]
+    let l : Seg := .lit (if kind == "str" then text.quote else text)
+    -- the type of a written number, where nothing else in the reading fixes it
+    if e.isAppOfArity ``OfNat.ofNat 3 && (← (saidRef.get : IO _)).contains (e, 0) then
+      let id := if (e.getArg! 0).isConstOf ``Int then "num-int" else "num-nat"
+      return .sub p "lit" "lit" (fill (logicPhrase id) #[l])
+    return .sub p "lit" "lit" #[l]
   | .const e shown =>
     let c := e.constName!
     if e.isConstOf ``True then tick "fixed" "true"; return .sub p "true" "fixed" #[.fixed (logicPhrase "true")]
@@ -433,58 +482,51 @@ partial def termCore (n : N) (p : String) : RM Seg := do
     | none =>
       tick "named" "const"; useConst c
       return .sub p "const" "named" #[← constSeg c shown]
-  | .leaf e segs =>
-    -- a variable given where a proof or a type stands (`f n h`): the variable
-    if e.isFVar then
+  | .leaf e _ =>
+    match ← (leafKind e : MetaM _) with
+    | .var =>
+      -- a variable given where a proof or a type stands (`f n h`): the variable
       tick "var" "var"
       let name ← match (← get).names[e.fvarId!]? with
         | some n => pure n
         | none => try pure (nameOf (← e.fvarId!.getUserName)) catch _ => pure "_"
       return .sub p "var" "var" #[.var name]
-    -- a proposition given as an argument: read like any proposition
-    if !e.isSort && (← try isProp e catch _ => pure false) then
-      let n' ← try (conv e : MetaM N) catch _ => pure n
-      match n' with
-      | .leaf .. => pure ()
-      | _ => if rebuild n' == e then return ← term n' (p ++ "/~")
-    -- `let x := v; body`: both parts read, the term put together again and compared
-    if let .letE x t v b nd := e then
-      let r ← (try
-          let vn ← conv v
-          withLocalDecl x .default t fun fv => do
-            let bn ← conv (b.instantiate1 fv)
-            let back := Expr.letE x t (rebuild vn) ((rebuild bn).abstract #[fv]) nd
-            if back == e then
-              pure (some (vn, bn, fv, ← Generator.segsOrText t))
-            else pure none
-        catch _ => pure none : MetaM (Option (N × N × Expr × String)))
-      if let some (vn, bn, fv, tySegs) := r then
-        tick "fixed" "let"
-        let b : B := { name := x, bi := .default, ty := t, tySegs, fv, dep := true, prop := false, path := p }
-        let vs ← term vn (p ++ "/let")
-        let name ← varName b
-        let bs ← withBR b (term bn (p ++ "/in"))
-        return .sub p "let" "fixed" (fill (logicPhrase "let") #[.sub p "binder" "var" #[.var name], vs, bs])
-    -- a written number of a type that is neither Nat nor Int
-    if e.isAppOfArity ``OfNat.ofNat 3 then
-      if let .lit (.natVal k) := e.getArg! 1 then
-        tick "named" "numeral"
-        let tySegs ← (Generator.segsOrText (e.getArg! 0) : MetaM String)
-        return .sub p "numeral" "named" (fill (logicPhrase "numeral") #[.lit (toString k), ← typeSeg tySegs])
-    let why ← (whyLeaf e : MetaM String)
-    -- a type is shown in Lean's notation by design; a proof term that is not a variable is
-    -- a part no rule reads
-    let benign := why == "type"
-    tick (if benign then "benign" else "lean") "leaf"
-    modify fun s => if s.counting then { s with reasons := bump s.reasons why } else s
-    return .sub p "leaf" (if benign then "benign" else "lean") #[.lean (oneLine (segsPlain segs)) why]
+    | .read n' => return ← term n' (p ++ "/~")
+    | .letIn x t vn bn fv _ =>
+      -- `let x := v; body`: both parts read (the term put together again was compared)
+      tick "fixed" "let"
+      let b : B := { name := x, bi := .default, ty := t, tySegs := "", fv, dep := true, prop := false, path := p }
+      let vs ← term vn (p ++ "/let")
+      let name ← varName b
+      let bs ← withBR b (term bn (p ++ "/in"))
+      return .sub p "let" "fixed" (fill (logicPhrase "let") #[.sub p "binder" "var" #[.var name], vs, bs])
+    | .numeral k =>
+      -- a written number of a type that is neither Nat nor Int
+      tick "named" "numeral"
+      return .sub p "numeral" "named" (fill (logicPhrase "numeral") #[.lit (toString k), ← typeSeg (e.getArg! 0)])
+    | .lean =>
+      let why ← (whyLeaf e : MetaM String)
+      -- a type is shown in Lean's notation by design; a proof term that is not a variable is
+      -- a part no rule reads
+      let benign := why == "type"
+      tick (if benign then "benign" else "lean") "leaf"
+      modify fun s => if s.counting then { s with reasons := bump s.reasons why } else s
+      return .sub p "leaf" (if benign then "benign" else "lean") #[← leanSeg e why]
   | .op rule head cs =>
     if let some (r, flipped) := relRuleOf n then
       return ← relation r flipped head cs p
     if rule == "imp" || rule == "and" || rule == "or" || rule == "iff" then
       tick "fixed" rule
-      let a ← term cs[0]! (p ++ "/0")
-      let b ← term cs[1]! (p ++ "/1")
+      -- a side of "同値" that is a relation is bracketed: "a と （b は c に等しい） は同値"
+      let side (s : Seg) : Seg :=
+        let q := (ruleOfSeg s).replace "~" ""
+        if rule == "iff" && (relations.any (·.rule == q) || q.startsWith "eq-" || q.startsWith "ne-") then
+          match s with
+          | .sub p r c segs => .sub p r c (#[.fixed "（"] ++ segs ++ #[.fixed "）"])
+          | x => x
+        else s
+      let a := side (← term cs[0]! (p ++ "/0"))
+      let b := side (← term cs[1]! (p ++ "/1"))
       return .sub p "in" "fixed" (fill (logicPhrase ("in-" ++ rule)) #[a, b])
     if rule == "not" then
       tick "fixed" rule
@@ -530,15 +572,14 @@ partial def termCore (n : N) (p : String) : RM Seg := do
     | none =>
       tick "lean" "leaf"
       modify fun s => if s.counting then { s with reasons := bump s.reasons "rule-without-phrase" } else s
-      let t ← try pure (← ppExpr (rebuild n)).pretty catch _ => pure "…"
-      return .sub p "leaf" "lean" #[.lean (oneLine t) "rule-without-phrase"]
+      return .sub p "leaf" "lean" #[← leanSeg (rebuild n) "rule-without-phrase"]
   | .app "ite" _ args =>
     tick "fixed" "ite"
     let shown := args.filterMap fun | .inr n => some n | .inl _ => none
     let mut segs : Array Seg := #[]
     for h : i in [0:shown.size] do
       segs := segs.push (← term shown[i] (p ++ "/" ++ toString i))
-    return .sub p "ite" "fixed" (fill (logicPhrase "ite") segs)
+    return annotate (.sub p "ite" "fixed" (fill (logicPhrase "ite") segs)) (← saidAnn n p)
   | .app _ fn args =>
     let shown := args.filterMap fun | .inr n => some n | .inl _ => none
     let all := args.map fun | .inl e => e | .inr n => rebuild n
@@ -548,100 +589,10 @@ partial def termCore (n : N) (p : String) : RM Seg := do
         let s ← term shown[i] (p ++ "/" ++ toString i)
         segs := segs.push (if wrap then bracket s else s)
       return segs
-    -- Arguments that are not shown and that the type of no shown argument fixes
-    -- (`f 1` for `f {α} (n : Nat) : α`, `g 5` for `g {n : Nat} (x : Nat)`): they are said
-    -- after the name, because two terms that differ in them only would read alike. Left out:
-    -- a proof (any two proofs of a proposition are equal), an instance of `Decidable` (any
-    -- two give the same decision), and an instance that is the one instance resolution
-    -- finds for its type here — "the default"; that comparison is trusted elaborator code.
-    let hiddenArgs : RM (Array Seg) := do
-      let .const fe _ := fn | return #[]
-      let some ci := env.find? fe.constName! | return #[]
-      let ks ← (try forallBoundedTelescope ci.type args.size fun xs _ => do
-          let ie ← (instanceEnv.get : IO _)
-          -- which hidden instance arguments are the instance that resolution finds
-          let mut dflt : Array Bool := Array.replicate xs.size false
-          let mut skip : Array Bool := Array.replicate xs.size false
-          for k in [0:xs.size] do
-            let some (Sum.inl a) := (args[k]? : Option (Expr ⊕ N)) | continue
-            unless (← xs[k]!.fvarId!.getBinderInfo).isInstImplicit do continue
-            let aty ← try instantiateMVars (← inferType a) catch _ => pure (mkConst ``True)
-            let decidable ← (try withTransparency .default (forallTelescopeReducing aty fun _ b => do
-                let b ← whnf b
-                pure (b.getAppFn.isConstOf ``Decidable))
-              catch _ => pure false)
-            let declared := (← inferType xs[k]!).getAppFn
-            let decidable := decidable || [``Decidable, ``DecidableEq, ``DecidablePred, ``DecidableRel].any declared.isConstOf
-            if decidable then skip := skip.set! k true; continue
-            let found ← match ie with
-              | some ie => (try withEnv ie (synthInstance? aty) catch _ => pure none)
-              | none => pure none
-            let same ← match found with
-              | some d => do
-                let d ← instantiateMVars d
-                if d == a then pure true
-                else match ie with
-                  | some ie => (try withEnv ie (withTransparency .instances (isDefEq d a)) catch _ => pure false)
-                  | none => pure false
-              | none => pure false
-            dflt := dflt.set! k same
-          let mut out : Array (Nat × String × String) := #[]
-          for k in [0:xs.size] do
-            let some (Sum.inl a) := (args[k]? : Option (Expr ⊕ N)) | continue
-            if skip[k]! || dflt[k]! then continue
-            if (← try isProof a catch _ => pure false) then continue
-            let mut fixed := false
-            for j in [0:xs.size] do
-              if let some (Sum.inr _) := (args[j]? : Option (Expr ⊕ N)) then
-                if (← inferType xs[j]!).containsFVar xs[k]!.fvarId! then fixed := true
-              -- an output parameter of the class of an instance that resolution finds
-              if dflt[j]! then
-                let cty ← inferType xs[j]!
-                if let (.const cls _, some ie) := (cty.getAppFn, ie) then
-                  if let some pos := getOutParamPositions? ie cls then
-                    let cargs := cty.getAppArgs
-                    if pos.any fun q => (cargs[q]?.map (· == xs[k]!)).getD false then fixed := true
-            if fixed then continue
-            let name := nameOf (← xs[k]!.fvarId!.getUserName)
-            let isTy ← try isType a catch _ => pure false
-            let isPr ← try isProp a catch _ => pure false
-            if isTy && !isPr then out := out.push (k, "type", name)
-            else if (← xs[k]!.fvarId!.getBinderInfo).isInstImplicit && !a.isFVar then out := out.push (k, "inst", name)
-            else out := out.push (k, "value", name)
-          return out
-        catch _ => pure #[] : MetaM (Array (Nat × String × String)))
-      let mut segs : Array Seg := #[]
-      for (k, kind, name) in ks do
-        let some (Sum.inl a) := (args[k]? : Option (Expr ⊕ N)) | continue
-        if kind == "type" then
-          let tySegs ← (Generator.segsOrText a : MetaM String)
-          segs := segs ++ fill (logicPhrase "type-arg") #[← typeSeg tySegs]
-        else if kind == "inst" then
-          tick "lean" "leaf"
-          modify fun s => if s.counting then { s with reasons := bump s.reasons "hidden-instance" } else s
-          let t ← (Generator.segsOrText a : MetaM String)
-          segs := segs ++ fill (logicPhrase "inst-arg") #[.lean (oneLine (segsPlain t)) "hidden-instance"]
-        else
-          let q := p ++ "/~" ++ toString k
-          let tn ← (try some <$> (conv a : MetaM N) catch _ => pure none : MetaM (Option N))
-          let seg ← match tn with
-            | some tn =>
-              if rebuild tn == a then term tn q
-              else pure (Seg.sub q "leaf" "lean" #[])
-            | none => pure (Seg.sub q "leaf" "lean" #[])
-          let seg ← match seg with
-            | .sub _ "leaf" "lean" #[] => do
-              tick "lean" "leaf"
-              modify fun s => if s.counting then { s with reasons := bump s.reasons "hidden-argument" } else s
-              let t ← (Generator.segsOrText a : MetaM String)
-              pure (Seg.sub q "leaf" "lean" #[.lean (oneLine (segsPlain t)) "hidden-argument"])
-            | x => pure x
-          segs := segs ++ fill (logicPhrase "hidden-arg") #[.fixed name, seg]
-      return segs
     let call (cls : String) : RM Seg := do
       let f ← term fn (p ++ "/f")
       let as ← argSegs false
-      let tas ← hiddenArgs
+      let tas ← saidAnn n p (levels := false)
       let f := if tas.isEmpty then f else
         match f with
         | .sub q r c segs => Seg.sub q r c (segs ++ tas)
@@ -671,22 +622,20 @@ partial def termCore (n : N) (p : String) : RM Seg := do
       if internal then
         tick "lean" "leaf"
         modify fun s => if s.counting then { s with reasons := bump s.reasons "match" } else s
-        let segs ← (Generator.segsOrText (rebuild n) : MetaM String)
-        return .sub p "leaf" "lean" #[.lean (oneLine (segsPlain segs)) "match"]
+        return .sub p "leaf" "lean" #[← leanSeg (rebuild n) "match"]
     match fn with
     | .const e _ =>
       let c := e.constName!
       match findTerm c shown.size all with
       | some ph =>
         tick "fixed" ph.id
-        return .sub p ph.id "fixed" (fill ph.phrase (← argSegs true))
+        return annotate (.sub p ph.id "fixed" (fill ph.phrase (← argSegs true))) (← saidAnn n p)
       | none =>
         -- a head with phrases for other instances only: no phrase, and not a named call
         if guardedOnly c shown.size all then
           tick "lean" "leaf"
           modify fun s => if s.counting then { s with reasons := bump s.reasons "instance-without-phrase" } else s
-          let segs ← (Generator.segsOrText (rebuild n) : MetaM String)
-          return .sub p "leaf" "lean" #[.lean (oneLine (segsPlain segs)) "instance-without-phrase"]
+          return .sub p "leaf" "lean" #[← leanSeg (rebuild n) "instance-without-phrase"]
         match ctorFields env c with
         | some fields =>
           if fields.size == shown.size then
@@ -695,10 +644,10 @@ partial def termCore (n : N) (p : String) : RM Seg := do
             let mut inner : Array Seg := #[]
             for h : i in [0:as.size] do
               if i > 0 then inner := inner.push (.fixed "、")
-              inner := inner ++ #[.const (nameOf fields[i]!) ((c.getPrefix ++ fields[i]!).toString (escape := true)),
+              inner := inner ++ #[.const (nameOf fields[i]!) (fullName (c.getPrefix ++ fields[i]!)),
                 .fixed ": ", as[i]]
             let tyName := c.getPrefix
-            let tas ← hiddenArgs
+            let tas ← saidAnn n p
             return .sub p "struct" "named"
               (#[← constSeg tyName tyName.toString] ++ tas ++ #[.fixed "〔", .sub p "struct-fields" "named" inner, .fixed "〕"])
           else tick "named" "call"; call "named"
@@ -733,13 +682,13 @@ partial def termCore (n : N) (p : String) : RM Seg := do
       else if kind == "ex" then return .sub p "in" "fixed" (fill (logicPhrase "in-ex") #[v, inner])
       else return .sub p "in" "fixed" (fill (logicPhrase "in-all") #[v, inner])
 
-partial def relation (r : String) (flipped : Bool) (head : Expr) (cs : Array N) (p : String) : RM Seg := do
+partial def relation (r : String) (flipped : Bool) (_head : Expr) (cs : Array N) (p : String) : RM Seg := do
   tick "fixed" r
   -- a side that is itself a relation is bracketed: `(a = b) = c` is not `a = (b = c)`
   let side (s : Seg) : Seg :=
     let q := ruleOfSeg s
     let q := q.replace "~" ""
-    if relations.any (·.rule == q) || q.startsWith "eq-" || q.startsWith "ne-" then
+    if relations.any (·.rule == q) || q.startsWith "eq-" || q.startsWith "ne-" || q == "beq" || q == "bne" then
       match s with
       | .sub p r c segs => .sub p r c (#[.fixed "（"] ++ segs ++ #[.fixed "）"])
       | x => x
@@ -748,17 +697,7 @@ partial def relation (r : String) (flipped : Bool) (head : Expr) (cs : Array N) 
   let b := side (← term cs[1]! (p ++ "/1"))
   let some rel := relations.find? (·.rule == r) | return .sub p r "fixed" #[a, .fixed " ? ", b]
   let phrase := if flipped then rel.flipped else rel.phrase
-  -- two sides that are written numbers only: nothing else shows whether they are natural
-  -- numbers or integers
-  let asType : Array Seg :=
-    if cs.all bareNumber then
-      let ty := if r.endsWith "-nat" then "nat" else if r.endsWith "-int" then "int"
-        else if (r == "eq" || r == "ne") && head.isApp then
-          (if head.appArg!.isConstOf ``Nat then "nat" else if head.appArg!.isConstOf ``Int then "int" else "")
-        else ""
-      if ty == "" then #[] else #[.fixed (logicPhrase ("as-" ++ ty))]
-    else #[]
-  return .sub p (if flipped then r ++ "~" else r) "fixed" (fill phrase #[a, b] ++ asType)
+  return .sub p (if flipped then r ++ "~" else r) "fixed" (fill phrase #[a, b])
 end
 
 /-- A proposition that is not a connective, as one line. -/
@@ -816,6 +755,7 @@ partial def block (rd : Rd) : RM Node := do
       | some (c, e', n', rd') =>
         modify fun s => if s.counting then { s with unfolded := s.unfolded + 1 } else s
         useConst c
+        (ensureAnalyzed n' : MetaM Unit)
         let node ← quiet (block rd')
         let shown := (← constSeg c c.toString).text
         pure (some (shown, ← (leanText e' : MetaM String), formulaJ n', node))
@@ -905,7 +845,7 @@ partial def namedPremise (b : B) (r : Option Rd) : RM Node := do
     | none =>
       tick "lean" "leaf"
       modify fun s => if s.counting then { s with reasons := bump s.reasons "binder-type" } else s
-      pure (Node.mk "atom" "leaf" (b.path ++ "/~") #[.lean (oneLine (segsPlain b.tySegs)) "binder-type", .fixed "。"] #[] none)
+      pure (Node.mk "atom" "leaf" (b.path ++ "/~") #[← leanSeg b.ty "binder-type", .fixed "。"] #[] none)
   let name ← varName b
   return .mk "premise-named" "prem-named" b.path
     (fill (logicPhrase "prem-named") #[.sub b.path "binder" "var" #[.var name]]) #[inner] none
