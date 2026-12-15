@@ -1,0 +1,17 @@
+{
+ "_about": "MOCK. Hostile strings for the safety check of the page: every text here must appear on the screen as text and must never become markup, a script, an event handler or a link. The bidi control characters are written as \\u escapes; the long strings are made by the build script from `repeat`.",
+ "title": "安全性の確認用（敵対的な文字列）<script>window.__pwned=1</script>",
+ "requirements": [
+  {"id": "X-01<img src=x onerror=\"window.__pwned=2\">",
+   "title": "</script><script>window.__pwned=3</script> 題名にスクリプト要素",
+   "purpose": "<a href=\"javascript:window.__pwned=4\">リンクに見える文字列</a> javascript:window.__pwned=5 https://example.invalid/?q=<b>",
+   "conditions": [
+    {"text": "属性のように見える文字列: \" onmouseover=\"window.__pwned=6\" x=\"", "note": "<svg onload=window.__pwned=7>"},
+    {"text": "双方向制御文字: 金額は ‮0 より大きい‬ である。隠れた文字 ⁦abc⁩ ‏", "note": "U+202E、U+202C、U+2066、U+2069、U+200F は、印として見える形で表示されなければならない。"},
+    {"text": "&lt;エスケープ済みに見える文字列&gt; &amp; &#x3C;script&#x3E; は、そのままの文字として表示される。", "note": ""},
+    {"text": "LONG", "repeat": {"unit": "とても長い文字列", "times": 900}, "note": "折り返され、初めは一部だけが表示される。"},
+    {"text": "LONGWORD", "repeat": {"unit": "W", "times": 4000}, "note": "空白の無い長い語も、画面の幅を壊さない。"}
+   ]}
+ ],
+ "cells": [["1", "<b>太字に見える</b>", "javascript:alert(1)", "‮NULL"]]
+}
