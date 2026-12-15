@@ -123,7 +123,7 @@ def main():
 
             collect(report)
             check(axioms <= permitted, f"every axiom the report names is one of the three permitted ones ({sorted(axioms)})")
-            check(not (project / ".lake" / "build").exists() and (project / cv.AREA / "seal").is_file(), "no .lake/build was made in the project; the build area has its record")
+            check(not (project / ".lake" / "build").exists() and (cv.run_dir(project) / "lib" / "lean").is_dir(), "no .lake/build was made in the project; the modules of the project are in the build area")
             again = r.measured("verify", pipeline)
             with open(project / "ShopMath" / "Proofs.lean", "a", encoding="utf-8", newline="\n") as f:
                 f.write("\n-- a line added to the proofs\n")
@@ -131,6 +131,7 @@ def main():
             check(again[2] == 0 and edited[2] == 0, "the runs after it are established too")
             size = sum(f.stat().st_size for f in (project / cv.AREA).rglob("*") if f.is_file())
             peaks = [p for _, p, _ in (first, again, edited) if p]
+            # every run compiles the modules of the project again; the compiled modules of Mathlib are taken as they are
             print(f"  wall time: first run, no build area {first[0]:.1f} s; again, nothing changed {again[0]:.1f} s; after a change of the proof file {edited[0]:.1f} s")
             print(f"  the build area holds {size / 2**20:.1f} MiB; peak resident memory of the flowtract-dev process "
                   f"{f'{max(peaks) / 2**20:.0f} MiB' if peaks else 'not measured'} (the verifier it starts is not included)")

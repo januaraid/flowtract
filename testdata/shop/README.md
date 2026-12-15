@@ -212,9 +212,12 @@ with the local CLIs of the versions below; managed Dataform and dbt Cloud were n
 the comparison was made with the earlier content of the directory).
 
 `flowtract verify`, `check` and `instruct` build a project into their own build area inside
-it, the directory `.flowtract` (ignored by Git), and leave `.lake` as it is. The first line
-of a generated goals module carries the SHA-256 of the rest of the file: `instruct` replaces
-such a file without `--overwrite yes` only while nobody has changed it.
+it, the directory `.flowtract` (ignored by Git), and leave `.lake` as it is; every run
+compiles the modules of the project again from their sources, and a project needs its
+`lake-manifest.json` (the commands do not write one). The first line of a generated goals
+module carries the SHA-256 of the rest of the file (so do the work package and the
+instructions `instruct --out` writes): `instruct` replaces such a file without
+`--overwrite yes` only while nobody has changed it.
 
 ### The Mathlib example
 

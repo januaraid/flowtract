@@ -61,15 +61,19 @@ script takes the packages from another `.lake/packages` directory that already h
 
 | | |
 |---|---|
-| `verify`, first run (no build area) | about 28 s |
-| `verify` again, nothing changed | about 20 s |
-| `verify` after a change of the proof file | about 25 s |
-| peak memory of the verifier (`flowtract-verify`) | about 4.1 GiB working set, about 5.5 GiB committed |
+| `verify`, first run of the measurement (the compiled files of Mathlib not yet read by the system) | about 56 s |
+| `verify` again, nothing changed | about 24 s |
+| `verify` after a change of the proof file | about 24 s |
+| peak memory of the verifier (`flowtract-verify`; an earlier measurement, not repeated) | about 4.1 GiB working set, about 5.5 GiB committed |
 | build area (`.flowtract`) | about 2.4 MiB |
 | `.lake/packages` with Mathlib and its compiled files | about 6.8 GiB |
-| the fixture of the shop with Mathlib required and nothing of it imported | about 18 s, the statements identified as without Mathlib |
+| the fixture of the shop with Mathlib required and nothing of it imported | about 16 s, the statements identified as without Mathlib |
+
+Every run compiles the modules of the project itself again from their sources (nothing an earlier run compiled of them is
+used); the compiled modules of Mathlib are not compiled again. So a run with nothing changed takes as long as a run after a
+change.
 
 The memory grows with what is imported, because the verifier loads every imported module into memory of its own. With
 `import Mathlib` (the whole library) in the proof file instead of the one module, the run was stopped by the default memory
 limit (8,192 MB; exit code 5); with `--memory-limit 28000` it ended with 0 after about 65 s, and the verifier committed about
-17.5 GiB. Import the modules that are needed, or raise `--memory-limit`.
+17.5 GiB (an earlier measurement, not repeated). Import the modules that are needed, or raise `--memory-limit`.
