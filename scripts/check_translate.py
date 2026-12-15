@@ -522,7 +522,7 @@ def measure(r, count):
         peaks = [p for _, p, _ in runs if p]
         peak = f"{max(peaks) / 2**20:.0f} MiB" if peaks else "not measured"
         print(f"  {fw}: wall time median {statistics.median(times):.2f} s, min {min(times):.2f} s, max {max(times):.2f} s ({count} runs); "
-              f"peak resident memory of the flowtract-dev process {peak} (the analyzer module is compiled at every start)")
+              f"peak resident memory of the flowtract-dev process {peak} (the machine code of the analyzer module is part of the program; nothing is compiled at start)")
 
 
 def main():

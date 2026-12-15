@@ -6,8 +6,15 @@
 //! of the self-test, not of the product). The expected SHA-256 values are those of
 //! `analyzer/selftest/expected-*.tsv`.
 //!
-//! Tests that run the module need a build with a bundle (`FLOWTRACT_ANALYZER_BUNDLE` at build time); without
-//! one they print that they were skipped.
+//! Tests that run the analyzer module need a build with a bundle (`FLOWTRACT_ANALYZER_BUNDLE` at build time);
+//! without one they print that they were skipped. They run the machine code the build script compiled and the
+//! crate embeds, which is what the product runs.
+//!
+//! The tests are built with the feature `compile` of the crate (a development dependency of the crate on
+//! itself switches it on), which the product is built without: `Bundle::load` compiles a module given as
+//! bytes at run time. It is used for the module written by hand below, and once for the analyzer module, to
+//! compare the embedded machine code (compiled at build time for the base instruction set) with a compilation
+//! at run time for the processor of this machine: same answers, byte for byte.
 
 use std::path::Path;
 
@@ -18,7 +25,7 @@ const LIMITS: Limits = Limits { max_wasm_stack: 8 << 20, memory_limit: 1 << 30, 
 
 fn bundle(test: &str) -> Option<Bundle> {
     match Bundle::embedded() {
-        Some(b) => Some(b.expect("the embedded bundle loads")),
+        Some(b) => Some(b),
         None => {
             // written past the capture of the test framework, so that a run without a bundle shows it
             let _ = std::io::Write::write_all(
@@ -92,6 +99,139 @@ fn answers_arrive_unchanged() {
     // only the entries of the interface can be called
     assert!(b.call("malloc", b"", &LIMITS).is_err());
     assert!(b.call("ft_identity", b"", &LIMITS).is_err());
+}
+
+/// What the build recorded about the embedded machine code is what the bundle reports, and the module it
+/// names is the pinned one.
+#[test]
+fn the_build_record_of_the_embedded_code() {
+    let Some(b) = bundle("the_build_record_of_the_embedded_code") else { return };
+    let record = flowtract_analyzer::precompiled().unwrap();
+    assert_eq!(record.module_sha256, b.module_sha256());
+    assert_eq!(record.architecture, flowtract_analyzer::ARCHITECTURE);
+    assert!(record.target.starts_with(record.architecture), "{}", record.target);
+    assert_eq!(record.code_sha256.len(), 64);
+    assert!(flowtract_analyzer::CPU_FEATURES.is_empty());
+    assert_eq!(flowtract_analyzer::MACHINE_CODE, "precompiled-embedded");
+    // printed past the capture of the test framework: the record of this build
+    let _ = std::io::Write::write_all(
+        &mut std::io::stderr(),
+        format!(
+            "embedded machine code: {} bytes, sha256 {}, compiled for {} from the module sha256 {} ({} bytes)\n",
+            record.code_bytes, record.code_sha256, record.target, record.module_sha256, record.module_bytes
+        )
+        .as_bytes(),
+    );
+}
+
+/// The embedded machine code (compiled when this test program was built, for the base instruction set of the
+/// architecture) and a compilation of the same module at run time (for the processor of this machine, as the
+/// product did before the code was compiled at build time) give the same identity and the same answers.
+#[cfg(flowtract_bundle)]
+#[test]
+fn the_embedded_code_answers_as_a_compilation_at_run_time() {
+    let embedded = Bundle::embedded().unwrap();
+    let module = std::fs::read(env!("FLOWTRACT_ANALYZER_MODULE_FILE")).unwrap();
+    let descriptor = std::fs::read(env!("FLOWTRACT_ANALYZER_DESCRIPTOR_FILE")).unwrap();
+    let at_run_time = Bundle::load(module, descriptor).unwrap();
+    // the SHA-256 the build recorded is the one of the module file
+    assert_eq!(embedded.module_sha256(), at_run_time.module_sha256());
+    assert_eq!(embedded.descriptor_sha256(), at_run_time.descriptor_sha256());
+    assert_eq!(embedded.identity(&LIMITS).unwrap(), at_run_time.identity(&LIMITS).unwrap());
+    let requests: [(&str, &[u8]); 5] = [
+        ("ft_analyze", include_bytes!("data/a01_select_columns.request.pb")),
+        ("ft_analyze", include_bytes!("data/r01_unknown_column.request.pb")),
+        ("ft_analyze", include_bytes!("data/i04_garbage.request.pb")),
+        ("ft_analyze", include_bytes!("data/n01_sum_300_terms.request.pb")),
+        ("ft_extract_table_names", include_bytes!("data/t01_join.request.pb")),
+    ];
+    for (entry, request) in requests {
+        assert_eq!(answer(&embedded, entry, request), answer(&at_run_time, entry, request), "{}", entry);
+    }
+    // a limit becomes the same trap text on both
+    let small = Limits { max_wasm_stack: 256 << 10, ..LIMITS };
+    let request = include_bytes!("data/n01_sum_300_terms.request.pb");
+    assert_eq!(embedded.call("ft_analyze", request, &small).unwrap(), at_run_time.call("ft_analyze", request, &small).unwrap());
+}
+
+/// Every request of the analyzer self-test, answered by the embedded machine code, with the SHA-256 of the
+/// committed tables (`analyzer/selftest/expected-answers.tsv`, `expected-table-names.tsv`): the tables the
+/// self-test of the module itself is compared with on every system.
+///
+/// The requests are not committed. The test runs when `FLOWTRACT_SELFTEST_REQUESTS` names a directory with
+/// the two directories `analyze` and `table-names` that `analyzer/selftest/make_requests.py` wrote
+/// (`python analyzer/selftest/make_requests.py analyzer/selftest/selftest.json <dir>/analyze <dir>/table-names`).
+#[test]
+fn the_embedded_code_gives_the_answers_of_the_self_test() {
+    let name = "the_embedded_code_gives_the_answers_of_the_self_test";
+    let Some(b) = bundle(name) else { return };
+    let Some(dir) = std::env::var_os("FLOWTRACT_SELFTEST_REQUESTS") else {
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("SKIPPED {}: FLOWTRACT_SELFTEST_REQUESTS names no directory of requests\n", name).as_bytes());
+        return;
+    };
+    const KINDS: [&str; 4] = ["response.pb", "rejected.txt", "invalid.txt", "failure.txt"];
+    let mut compared = 0;
+    for (sub, entry, table) in [("analyze", "ft_analyze", "analyzer/selftest/expected-answers.tsv"), ("table-names", "ft_extract_table_names", "analyzer/selftest/expected-table-names.tsv")] {
+        let text = repo(table);
+        let rows: Vec<Vec<&str>> = text.lines().filter(|l| !l.trim().is_empty()).map(|l| l.split('\t').collect()).collect();
+        for row in &rows {
+            let request = std::fs::read(Path::new(&dir).join(sub).join(format!("{}.request.pb", row[0]))).unwrap_or_else(|e| panic!("{} {}: {}", sub, row[0], e));
+            let (status, payload) = answer(&b, entry, &request);
+            assert_eq!((KINDS[status as usize], sha256_hex(&payload).as_str()), (row[1], row[2]), "{} {}", entry, row[0]);
+            compared += 1;
+        }
+        let requests = std::fs::read_dir(Path::new(&dir).join(sub)).unwrap().filter(|f| f.as_ref().unwrap().file_name().to_string_lossy().ends_with(".request.pb")).count();
+        assert_eq!(requests, rows.len(), "{}: as many requests as rows of {}", sub, table);
+    }
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("{}: {} answers compared with the committed tables\n", name, compared).as_bytes());
+}
+
+/// What the runtime does when compiled code is loaded by an engine set up as the crate sets up the engine of
+/// the embedded code (the shared settings, and "the processor has no optional feature"). Asked of the runtime
+/// itself, with code this test compiles from the small module; the crate has no function that takes code.
+///
+/// * code compiled for an explicit target, as `build.rs` compiles, is loaded;
+/// * on x86-64, code compiled for the processor of this machine (the default of the runtime, which looks at
+///   the processor) is refused: it was compiled to use optional features. (On AArch64 the runtime detects
+///   nothing that changes the code on the supported systems, so there is nothing to refuse.)
+/// * code compiled without fuel accounting is refused.
+#[test]
+fn the_loading_engine_refuses_code_that_is_not_compiled_as_the_build_compiles() {
+    #[allow(dead_code)]
+    #[path = "../src/engine.rs"]
+    mod engine;
+    use wasmtime::{Config, Engine, Module};
+    let loading = {
+        let mut config = Config::new();
+        engine::shared(&mut config);
+        config.enable_compiler(false);
+        // SAFETY: answers "no" for every feature, which only makes the runtime refuse more
+        unsafe { config.detect_host_feature(engine::no_optional_cpu_feature) };
+        Engine::new(&config).unwrap()
+    };
+    let compile = |change: &dyn Fn(&mut Config)| {
+        let mut config = Config::new();
+        engine::shared(&mut config);
+        config.cranelift_nan_canonicalization(engine::NAN_CANONICALIZATION);
+        change(&mut config);
+        Engine::new(&config).unwrap().precompile_module(&small_module()).unwrap()
+    };
+    // SAFETY (all three): the bytes are the output of `precompile_module` of this same runtime, a moment ago
+    let load = |code: &[u8]| unsafe { Module::deserialize(&loading, code) }.map(|_| ()).map_err(|e| format!("{:#}", e));
+    // the target the build script compiled for (known to a build with a bundle only)
+    let Some(record) = flowtract_analyzer::precompiled() else {
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"SKIPPED the_loading_engine_refuses_code_that_is_not_compiled_as_the_build_compiles: this build contains no analyzer bundle\n");
+        return;
+    };
+    let target = record.target;
+    assert_eq!(load(&compile(&|c| { c.target(target).unwrap(); })), Ok(()), "compiled for the explicit target {}", target);
+    #[cfg(target_arch = "x86_64")]
+    {
+        let refused = load(&compile(&|_| {})).expect_err("code compiled for the processor of this machine");
+        assert!(refused.contains("has_"), "{}", refused);
+    }
+    let refused = load(&compile(&|c| { c.target(target).unwrap(); c.consume_fuel(false); })).expect_err("code compiled without fuel");
+    assert!(refused.contains("fuel"), "{}", refused);
 }
 
 #[test]

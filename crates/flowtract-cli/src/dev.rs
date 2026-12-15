@@ -21,9 +21,11 @@
 //!
 //! `translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>]
 //! <the options of flowtract translate>` is `flowtract translate` with the paths of the two Lean executables
-//! given (first, in any order). `--analyzer-bundle` names a directory with `flowtract_analyzer.wasm` and
-//! `flowtract_analyzer.desc` to load at run time instead of the bundle built into the executable; the product
-//! command has no such option and needs no file for the analyzer. `translate-input` takes the same arguments,
+//! given (first, in any order). `--analyzer-bundle` names the directory with the `flowtract_analyzer.wasm`
+//! and `flowtract_analyzer.desc` the executable is expected to have been built from: the two files are hashed
+//! and compared with what the build recorded, a difference ends the run with 5, and nothing of the directory
+//! is run (the analyzer module is compiled to machine code when the executable is built; no code is loaded at
+//! run time from a file). The product command has no such option and needs no file for the analyzer. `translate-input` takes the same arguments,
 //! runs the same loop and prints, instead of the end of the run, the document of the last round (the complete
 //! hand-over to the translator, with every answer of the analyzer module): the means to run the translator by
 //! hand (`flowtract-translate < document`). It writes no file.

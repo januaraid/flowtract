@@ -17,7 +17,8 @@ Writes <out dir>/dataform/<case>.json     Dataform compile results in which the 
                                           with replaced SQL (`compile.json`, given as --compiled)
        <out dir>/bundle/<case>/           with --bundle: an analyzer bundle whose module differs from the given
                                           one by one appended custom section (given to
-                                          `flowtract-dev translate --analyzer-bundle`)
+                                          `flowtract-dev translate --analyzer-bundle`, which compares the
+                                          files with the ones the program was built from and runs none)
 With --list it writes testdata/shop/artifacts/TRANSLATE-CASES.md (the list of all cases; committed) and
 nothing else. The out dir must not exist or must be empty; nothing of it is committed.
 
@@ -351,7 +352,12 @@ def write_list():
     rows += ["", "## Other analyzer bundles", "",
              "The real Dataform artifact and the fixture project, with an analyzer bundle named at run time",
              "(`flowtract-dev translate --analyzer-bundle`; the product has no such option). **The module of such a",
-             "case is not a build of the analyzer.**", "",
+             "case is not a build of the analyzer.** The files of a bundle named at run time are compared with the",
+             "ones the program was built from and are never run (the analyzer module is compiled to machine code",
+             "when the program is built): the failure of such a case is the answer of the shell to a bundle that is",
+             "not the one of its build, before the translator is asked. That the translator itself refuses a",
+             "program built from another module is a definition of the specification (`Translate.bundleFault?`)",
+             "and is reached by no case here, because it would need a program built from another module.", "",
              "| Case | What differs | Target | Outcome |", "| --- | --- | --- | --- |"]
     rows += [f"| `bundle/{n}/` | {w} | `{VALID_ORDERS}` | {o} |" for n, w, o in BUNDLE_CASES]
     LIST.write_text("\n".join(rows) + "\n", encoding="utf-8", newline="\n")
