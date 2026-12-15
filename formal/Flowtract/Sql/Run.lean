@@ -627,4 +627,205 @@ theorem Expr.callErrB_sound {env : Env} (hg : env.reg.Consistent) {r : Row} {x :
         rw [splitRes_ok hsp] at hsem
         exact ⟨y, s, hmem, hf, hsem, he, SigSpec.runCall_sound hs hc (isError_eq hcall)⟩
 
+/-! ## An error of an argument is an error of the call
+
+`Expr.CallErr` says that a call inside an expression gives an error on its argument values.
+That the whole expression then permits that error needs one more fact about the function
+registry: that every call on the way up hands an error of one of its arguments on. This is a
+stated property of a registry (`Registry.Propagates`), proved for the core registry
+(`Registry.core_propagates`). A registry with a form that may skip an argument without
+permitting its error (a conditional expression, for example) does not have the property, and
+the proof for that registry fails instead of the claim becoming silently weaker. -/
+
+/-- **The signature entry hands an error of an argument on.** For a signature the entry
+covers and as many argument results as the signature has parameters: an error among the
+argument results is a permitted result of the call.
+
+意味: シグネチャの定義が、引数のエラーを呼び出しの結果として許すこと。その定義が受け持つシグネチャで、
+引数の結果の数がシグネチャの引数の数と同じなら、引数の結果の中のどのエラーも、呼び出しの結果として
+許される（ほかの結果も許されてよい）。引数を評価せずに済ませ、そのエラーを結果として許さない形の関数
+（IF、CASE、COALESCE など）の定義は、これを満たさない。
+
+例: `$add` は満たす（引数のエラーは呼び出しのエラー）。`$and` も満たす（`FALSE AND <エラー>` は FALSE でも
+エラーでもよい: エラーは許される結果の 1 つ）。 -/
+def SigSpec.Propagates (s : SigSpec) (f : FnRef) : Prop :=
+  ∀ (o : Signature) (c : Ctx) (rs : List Res) (e : SqlError), s.covers o = true →
+    rs.length = o.params.length → (.error e : Res) ∈ rs → s.RuleFor f o c rs (.error e)
+
+/-- **Every usable entry of the registry hands an error of an argument on.**
+
+意味: レジストリの、呼び出しに使えるどの定義も、引数のエラーを呼び出しの結果として許すこと
+（`SigSpec.Propagates`）。
+
+例: 中核のレジストリは満たす（`Registry.core_propagates`）。 -/
+def Registry.Propagates (g : Registry) : Prop :=
+  ∀ (f : FnRef) (o : Signature) (s : SigSpec), g.entry f o = some s → s.Propagates f
+
+/-- An entry with the eager calling convention hands an error of an argument on. -/
+theorem SigSpec.propagates_of_eager {s : SigSpec} (f : FnRef) (h : s.body.isEager = true) :
+    s.Propagates f := by
+  intro o c rs e _ _ he
+  unfold SigSpec.RuleFor
+  cases hb : s.body with
+  | eager sem =>
+    by_cases hs : f.safe = true
+    · simp only [hs, ↓reduceIte]
+      cases s.safe with
+      | none => trivial
+      | some sp => exact Or.inr ⟨e, he, rfl⟩
+    · simp only [hs, Bool.false_eq_true, ↓reduceIte, FnBody.Rule]
+      exact Or.inr ⟨e, he, rfl⟩
+  | form _ _ => simp [hb, FnBody.isEager] at h
+  | aggregate _ => simp [hb, FnBody.isEager] at h
+
+/-- AND and OR hand an error of an operand on: the error is one of the results `Conn.Out`
+permits (others may be permitted too). -/
+theorem connSig'_propagates (k : Conn) (f : FnRef) : (connSig' k).Propagates f := by
+  intro o c rs e hc hlen he
+  cases (beq_iff_eq.1 hc : o = connSig)
+  unfold SigSpec.RuleFor
+  by_cases hs : f.safe = true
+  · simp [hs, connSig']
+  · simp only [hs, Bool.false_eq_true, ↓reduceIte, connSig', FnBody.Rule, connRule]
+    match rs, hlen, he with
+    | [ra, rb], _, he =>
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+      exact Or.inl ⟨e, by rcases he with h | h <;> simp [h], rfl⟩
+
+/-- **The core registry hands errors of arguments on**: every function of it is eager or is
+AND / OR.
+
+**中核のレジストリのどの定義も、引数のエラーを呼び出しの結果として許す。** 中核の関数は、引数をすべて
+評価する関数か、AND・OR である。引数を評価せずに済ませ、そのエラーを許さない形の関数をレジストリに加えると、
+この証明は通らなくなる。 -/
+theorem Registry.core_propagates : Registry.core.Propagates := by
+  intro f o s h
+  obtain ⟨sp, hfind, hmem, -, -⟩ := Registry.entry_spec h
+  have hsp := (Registry.find_mem hfind).1
+  simp only [Registry.core, List.mem_cons, List.not_mem_nil, or_false] at hsp
+  rcases hsp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    simp only [addSpec, equalSpec, lessSpec, notSpec, isNullSpec, absSpec, andSpec, orSpec,
+      List.mem_cons, List.not_mem_nil, or_false] at hmem
+  · subst hmem; exact SigSpec.propagates_of_eager f rfl
+  · rcases hmem with rfl | rfl <;> exact SigSpec.propagates_of_eager f rfl
+  · rcases hmem with rfl | rfl <;> exact SigSpec.propagates_of_eager f rfl
+  · subst hmem; exact SigSpec.propagates_of_eager f rfl
+  · subst hmem; exact SigSpec.propagates_of_eager f rfl
+  · subst hmem; exact SigSpec.propagates_of_eager f rfl
+  · subst hmem; exact connSig'_propagates _ f
+  · subst hmem; exact connSig'_propagates _ f
+
+mutual
+/-- 意味: 式の中のどの呼び出しも、引数の式の数が、シグネチャの引数の数と同じであること。 -/
+def Expr.arityOk : Expr → Bool
+  | .col _ => true
+  | .lit _ _ => true
+  | .call _ sig args => decide (args.length = sig.params.length) && Expr.arityOkAll args
+def Expr.arityOkAll : List Expr → Bool
+  | [] => true
+  | a :: as => a.arityOk && Expr.arityOkAll as
+end
+
+theorem Expr.semAll_length {env : Env} {r : Row} : ∀ {as : List Expr} {rs : List Res},
+    Expr.SemAll env r as rs → rs.length = as.length
+  | [], rs, h => by
+    simp only [Expr.SemAll] at h
+    simp [h]
+  | a :: as, rs, h => by
+    simp only [Expr.SemAll] at h
+    obtain ⟨x, rest, -, hrest, rfl⟩ := h
+    simp [Expr.semAll_length hrest]
+
+theorem Expr.semAll_get {env : Env} {r : Row} : ∀ {as : List Expr} {rs : List Res},
+    Expr.SemAll env r as rs → ∀ {i : Nat} {x : Expr}, as[i]? = some x → ∃ res, x.Sem env r res
+  | [], _, _, i, x, hi => by simp at hi
+  | a :: as, rs, h, i, x, hi => by
+    simp only [Expr.SemAll] at h
+    obtain ⟨y, rest, hy, hrest, -⟩ := h
+    cases i with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
+      exact ⟨y, hi ▸ hy⟩
+    | succ j =>
+      simp only [List.getElem?_cons_succ] at hi
+      exact Expr.semAll_get hrest hi
+
+mutual
+theorem Expr.sem_error_of_callSite {env : Env} (hp : env.reg.Propagates) {r : Row} {y : CallSite}
+    {s : SigSpec} {vs : List Value} {e : SqlError}
+    (hargs : Expr.SemAll env r y.args (okAll vs)) (hent : env.reg.entry y.fn y.sig = some s)
+    (hrule : s.RuleFor y.fn y.sig env.ctx (okAll vs) (.error e)) :
+    ∀ x : Expr, x.arityOk = true → (∃ res, x.Sem env r res) → y ∈ x.callSites →
+      x.Sem env r (.error e)
+  | .col _, _, _, hm => by simp [Expr.callSites] at hm
+  | .lit _ _, _, _, hm => by simp [Expr.callSites] at hm
+  | .call g sig args, ha, ⟨res, hres⟩, hm => by
+    simp only [Expr.callSites, List.mem_cons] at hm
+    simp only [Expr.arityOk, Bool.and_eq_true, decide_eq_true_eq] at ha
+    simp only [Expr.Sem] at hres ⊢
+    obtain ⟨rs, hrs, -⟩ := hres
+    rcases hm with rfl | hm
+    · exact ⟨okAll vs, hargs, (Registry.apply_entry hent _ _ _).2 hrule⟩
+    · obtain ⟨rs', hrs', hmem⟩ :=
+        Expr.semAll_error_of_callSite hp hargs hent hrule args ha.2 rs hrs hm
+      refine ⟨rs', hrs', ?_⟩
+      cases hg : env.reg.entry g sig with
+      | none => simp [Registry.Apply, hg]
+      | some sg =>
+        obtain ⟨-, -, -, hcov, -⟩ := Registry.entry_spec hg
+        exact (Registry.apply_entry hg _ _ _).2
+          (hp g sig sg hg sig env.ctx rs' e hcov (by rw [Expr.semAll_length hrs', ha.1]) hmem)
+theorem Expr.semAll_error_of_callSite {env : Env} (hp : env.reg.Propagates) {r : Row}
+    {y : CallSite} {s : SigSpec} {vs : List Value} {e : SqlError}
+    (hargs : Expr.SemAll env r y.args (okAll vs)) (hent : env.reg.entry y.fn y.sig = some s)
+    (hrule : s.RuleFor y.fn y.sig env.ctx (okAll vs) (.error e)) :
+    ∀ as : List Expr, Expr.arityOkAll as = true → ∀ rs, Expr.SemAll env r as rs →
+      y ∈ Expr.callSitesAll as → ∃ rs', Expr.SemAll env r as rs' ∧ (.error e : Res) ∈ rs'
+  | [], _, _, _, hm => by simp [Expr.callSitesAll] at hm
+  | a :: as, ha, rs, hrs, hm => by
+    simp only [Expr.callSitesAll, List.mem_append] at hm
+    simp only [Expr.arityOkAll, Bool.and_eq_true] at ha
+    simp only [Expr.SemAll] at hrs
+    obtain ⟨x, rest, hx, hrest, rfl⟩ := hrs
+    rcases hm with hm | hm
+    · refine ⟨.error e :: rest, ?_, List.mem_cons_self⟩
+      simp only [Expr.SemAll]
+      exact ⟨_, rest, Expr.sem_error_of_callSite hp hargs hent hrule a ha.1 ⟨x, hx⟩ hm, hrest, rfl⟩
+    · obtain ⟨rest', h1, h2⟩ :=
+        Expr.semAll_error_of_callSite hp hargs hent hrule as ha.2 rest hrest hm
+      refine ⟨x :: rest', ?_, List.mem_cons_of_mem _ h2⟩
+      simp only [Expr.SemAll]
+      exact ⟨x, rest', hx, h1, rfl⟩
+end
+
+/-- **The error of a call inside an expression is a permitted result of the expression.**
+Let the registry hand errors of arguments on (`Registry.Propagates`), let every call of the
+expression `x` have as many arguments as its signature has parameters, and let `x` have some
+permitted result on the row `r`. If a call of `f` inside `x` gives the error `e` on the
+argument values `vs` (`Expr.CallErr`), then `e` is a permitted result of `x` on `r`: the
+error of that call is handed on by every call around it.
+
+What is not said: that `e` is the only permitted result of `x` (AND and OR may also permit a
+value next to an error of an operand), and that no other call of `x` gives an error.
+
+**式の中の呼び出しのエラーは、式全体に許される結果である。** レジストリが引数のエラーを呼び出しの結果として
+許し（`Registry.Propagates`）、式 `x` の中のどの呼び出しも引数の数がシグネチャに合い、`x` が行 `r` の上で
+何らかの結果を持つとする。`x` の中の関数 `f` の呼び出しが、引数の値 `vs` に対してエラー `e` になるなら
+（`Expr.CallErr`）、`e` は、行 `r` の上で `x` に許される結果である: その呼び出しのエラーは、外側のどの
+呼び出しでも、結果として許される。述べていないこと: `e` が `x` に許される唯一の結果であること（AND・OR は、
+オペランドのエラーのほかに値も許すことがある）、`x` のほかの呼び出しがエラーにならないこと。
+
+変数:
+* `env` — 実行環境。例: 中核のレジストリと、ある実行時の文脈
+* `r` — 行。例: `x` が 9223372036854775807 の行
+* `x` — 式。例: `NOT (x + 1 < 0)`
+* `f` — 関数。例: `$add`
+* `vs` — 引数の値。例: `(9223372036854775807, 1)`
+* `e` — エラー。例: 「桁あふれ」 -/
+theorem Expr.sem_error_of_callErr {env : Env} (hp : env.reg.Propagates) {r : Row} {x : Expr}
+    {f : FnRef} {vs : List Value} {e : SqlError} (ha : x.arityOk = true)
+    (hx : ∃ res, x.Sem env r res) (h : x.CallErr env r f vs e) : x.Sem env r (.error e) := by
+  obtain ⟨y, s, hmem, rfl, hargs, hent, hrule⟩ := h
+  exact Expr.sem_error_of_callSite hp hargs hent hrule x ha hx hmem
+
 end Flowtract.Sql
