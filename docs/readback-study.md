@@ -666,8 +666,8 @@ Lean 記法の部分に出る名前（完全な名前）： ReadbackCases.revMax
   （private）の定数を使う命題で、Lean の印字は `ReadbackCases.Priv.hidden✝ n` となり、これは Lean に読み戻せない。
   前の版は、2 つのモジュールの別の定数を同じ文字列で出していた（N-6）。
 - 用語集（定義の本体の読み下し）では、前の版で読み下しのあった定義のうち 9 個が、Lean の表記の部分を
-  読み戻せず、読み下しが出なくなった（`Flowtract.Sql.Datum.HasType`、`Flowtract.Sql.Query.PartErr`、`Flowtract.Assist.diagnose`、`Flowtract.Assist.Acceptable`、`Flowtract.Sql.FnSem.Rel`、`Flowtract.Pipeline.Updated`、`Flowtract.Catalog.mkApp`、`Flowtract.Proto.Shape.elements`、`Flowtract.Sql.FnBody.Rule`）。実装者が印字を見た 6 個は、名前の付いていない引数を
-  2 つ以上持つ定義の `match` で、印字すると 2 つの引数が同じ名前になっていた。残りの 3 個の原因は見ていない。
+  読み戻せず、読み下しが出なくなった（`Flowtract.Sql.Datum.HasType`、`Flowtract.Sql.Query.PartErr`、`Flowtract.Assist.diagnose`、`Flowtract.Assist.Acceptable`、`Flowtract.Sql.FnSem.Rel`、`Flowtract.Pipeline.Updated`、`Flowtract.Catalog.mkApp`、`Flowtract.Proto.Shape.elements`、`Flowtract.Sql.FnBody.Rule`）。実装者が印字を見たものは、名前の付いていない引数を
+  2 つ以上持つ定義の `match` で、印字すると 2 つの引数が同じ名前になっていた。9 個すべての原因を確かめてはいない。
 - 実物のコーパスは、書かれていない引数が問題になる命題をほとんど含まない。この表は「今の仕様では代償が小さい」ことを
   示すだけで、多相的な定義や型クラスを多く使う要件体系での代償は、測れていない。
 
