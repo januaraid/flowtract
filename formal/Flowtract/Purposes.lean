@@ -87,7 +87,7 @@ def goals : List Purpose := [
     about := "利用者のファイルを意図せず変更しない。Flowtract 自身は、外部と通信せず、実データにアクセスせず、指定された場所だけを読み書きする。計算資源を制限し、上限を超えたら安全に終わる。利用者の Lean コードの副作用は制限せず、隔離された環境の用意は利用者の責任である。",
     requirements := [{ id := "REQ-19" }, { id := "REQ-20" }, { id := "REQ-28" }, { id := "REQ-30" }] },
   { id := "G6-2", kind := "means", title := "利用者の OS のまま、追加の環境を求めずに動かす", parent := "G6",
-    about := "業務で使う環境は利用者ごとに違い、別の OS の層やビルド環境の用意を求めると、使える場面が狭まる。Windows・macOS・Linux のそれぞれで、同じ解釈と同じ結果で動かす。",
+    about := "業務で使う環境は利用者ごとに違い、別の OS の層やビルド環境の用意を求めると、使える場面が狭まる。Windows・macOS・Linux のそれぞれで、同じ解釈と同じ結果で動かす（公式に対応するのは、Windows x86_64、Linux x86_64、macOS arm64 である）。",
     requirements := [{ id := "REQ-48" }] }]
 
 end Flowtract.Purposes

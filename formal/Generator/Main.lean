@@ -28,7 +28,8 @@ The constant is read as a literal, without evaluating any code of the project
 `--path` and, after them, in the library directory next to this program
 (`<directory of the executable>/../lib/lean`, where the build of the formal package puts
 them), if that directory exists. Exit codes as below; a constant that is missing or is
-not a literal is 3.
+not a literal is 3; a project that imports the formal package when no directory has its
+compiled modules is 5 (a defect of the installation, said so in the message).
 
 Exit codes:
 
@@ -535,7 +536,22 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
   let some lib := a.lib | IO.eprintln "--lib is required"; return 2
   if a.roots.isEmpty then IO.eprintln "at least one --root is required"; return 2
   let sysroot ← try findSysroot catch e => IO.eprintln s!"Lean toolchain: {e}"; return 5
-  let env ← try load sysroot lib a.roots (← schemaPaths a) catch e => IO.eprintln s!"{e}"; return 3
+  let paths ← schemaPaths a
+  let env ← try load sysroot lib a.roots paths catch e =>
+    -- A project that imports the formal package cannot be loaded when the compiled formal
+    -- package is in none of the directories: that is a defect of the installation of
+    -- Flowtract (a failure of the tool, 5), not of the project (3).
+    let said := toString e
+    let names (x : String) : Bool := (said.splitOn x).length > 1
+    let formalFound ← (System.FilePath.mk lib :: paths).anyM fun d => (d / "Flowtract").isDir
+    if !formalFound && (names "'Flowtract'" || names "module Flowtract.") then
+      let beside ← try
+          let app ← IO.appPath
+          pure ((app.parent.bind (·.parent)).map fun d => (d / "lib" / "lean").toString)
+        catch _ => pure none
+      IO.eprintln s!"the compiled formal package of Flowtract (the modules Flowtract.…, which the project imports) was not found: it is looked for in the directories given with --path and in the library directory beside this program ({beside.getD "<directory of flowtract-model>/../lib/lean"}), and none of them has it. This is a problem of the installation of Flowtract, not of the project: put the compiled formal package (the directory lib/lean of its build) beside the directory of the executables. What Lean said: {said}"
+      return 5
+    IO.eprintln said; return 3
   match Schemas.read env constant with
   | .error e => IO.eprintln s!"schemas: {e}"; return 3
   | .ok ts =>

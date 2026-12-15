@@ -431,7 +431,7 @@ pub(crate) fn schemas(dir: &Path, generator: &Path, run: &Run, roots: Option<&[S
         Some(c @ (2 | 3)) => Err(Outcome::Input(format!("model generator refused the project (exit {}): {}", c, stderr))),
         Some(5) => Err(failed(format!("model generator failed (exit 5): {}", stderr))),
         Some(c) => Err(failed(format!(
-            "model generator ended abnormally (exit {}): {} (a generator that could not load the shared library of the Lean toolchain ends this way: the toolchain's bin directory, on Windows, or lib/lean directory has to be on the library path)",
+            "model generator ended abnormally (exit {}): {} (a generator that could not load the shared library of the Lean toolchain ends this way, on Windows with the exit code -1073741515: on Windows the directory `bin` of the toolchain itself, which is the output of `lean --print-prefix` followed by `\\bin`, has to be on PATH, and the directory of the launchers of elan is not enough; elsewhere the directory lib/lean of the toolchain has to be on the library path)",
             c, stderr
         ))),
         None => Err(failed(format!("model generator ended without an exit code: {}", stderr))),

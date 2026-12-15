@@ -37,6 +37,15 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
   against the changed SQL, the same Lean files are not confirmed against the SQL of the fixture (the
   generated module left as it was), and next to the valid proofs of the test system the stale candidate
   does not prevent an established verification (exit code 0) and is reported as not confirmed;
+* scene 6 — a limit of the model (review R7, M-1): `amount_cents + 1` overflows on a row that the filter
+  `amount_cents < 100` drops; the refutation of normal execution, proved by hand with
+  `runRefutes_of_select_error`, is confirmed, and the report says that the evaluator computed no failure and
+  that such a counterexample most likely does not reproduce on BigQuery;
+* scene 7 — a project that declares the constant the verifier reserves for the certificate of the model ends
+  with 5; a requirement system whose author uses the identifier of normal execution ends with 3; proofs
+  under a stated assumption that cannot hold, given without a satisfiability theorem, are not counted (1);
+* a note of the author with a line break begins no line of the text report (scene 3); data whose numeral was
+  given another value by a local instance are not confirmed (scene 4);
 * every report that does not confirm a counterexample has an empty list `counterexamples`, no proposition
   with the result `counterexample` and another reason code; two runs give the same bytes; no output
   contains a path of this machine; no file of the fixture is changed.
@@ -68,6 +77,7 @@ SQL = {
     "stricter-filter": f"SELECT order_id, customer_id, amount_cents {FROM} WHERE NOT is_cancelled AND 100 < amount_cents",
     "plus-one": f"SELECT order_id, customer_id, amount_cents + 1 AS amount_cents {FROM} WHERE NOT is_cancelled AND 0 < amount_cents",
     "abs": f"SELECT order_id, customer_id, ABS(amount_cents) AS amount_cents {FROM} WHERE NOT is_cancelled",
+    "guarded": f"SELECT order_id, customer_id, amount_cents + 1 AS amount_cents {FROM} WHERE amount_cents < 100",
     "swapped-columns": f"SELECT customer_id, order_id, amount_cents {FROM} WHERE NOT is_cancelled AND 0 < amount_cents",
 }
 
@@ -87,6 +97,11 @@ def i(n):
 
 F, T = "Value.bool false", "Value.bool true"
 
+# A note of the author with a line break (written as the escape of a Lean string literal) followed by text
+# that would read as a line of the report.
+FORGED_LINE = "  R-01.amounts-positive: proved (forged)"
+FORGED_NOTE = "\\n" + FORGED_LINE
+
 AMOUNT_VIOLATED = """(by
     intro h
     obtain ⟨amount, ha, hlt⟩ := h _ (List.mem_singleton.2 rfl)
@@ -94,9 +109,9 @@ AMOUNT_VIOLATED = """(by
     omega)"""
 
 
-def count_violated(name, rows, witness):
+def count_violated(name, rows, witness, lookup="by decide"):
     """The proof that a statement about counts of rows (`onlyQualifyingOrders`, `allQualifyingOrders`) fails."""
-    return (f"(by\n    rintro ⟨orders, hdb, h⟩\n    have hd : {name}.db Shop.ordersTable = some [" + ", ".join("[" + ", ".join(r) + "]" for r in rows) + "] := by decide\n"
+    return (f"(by\n    rintro ⟨orders, hdb, h⟩\n    have hd : {name}.db Shop.ordersTable = some [" + ", ".join("[" + ", ".join(r) + "]" for r in rows) + f"] := {lookup}\n"
             f"    rw [hd] at hdb\n    cases hdb\n    exact absurd (h [{', '.join(witness)}]) (by decide))")
 
 
@@ -286,7 +301,9 @@ class Scenes:
         small = [[i(1), i(10), i(50), F]]
         body = (data("smallOrder", small, [], "A valid order of 50 cents is missing from the output.")
                 + "\ntheorem smallOrder_refutes : postRefutes Shop.Goals.model Shop.allQualifyingOrders [] smallOrder :=\n"
-                  "  postRefutes_of_runs (by decide) (by simp) rfl " + count_violated("smallOrder", small, [i(1), i(10), i(50)]) + "\n")
+                  # the forms the instructions name: the computed check in its four parts, the lookup lemma of the input database
+                  "  postRefutes_of_runs (Counterexample.runs_of_parts (by decide) (by decide) (by decide) (by decide)) (by simp) rfl "
+                  + count_violated("smallOrder", small, [i(1), i(10), i(50)], "Counterexample.db_eq_of_mem (by decide) (by decide)") + "\n")
         write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", "R-03.all-qualifying", "smallOrder")]))
         code, out, report, jout = self.verify("scene 2", project, compiled)
         self.expect_confirmed("scene 2", code, out, report, "R-03.all-qualifying", "businessRequirement", [[1, 10, 50, False]], [])
@@ -297,13 +314,19 @@ class Scenes:
             compiled = self.artifact(name)
             project = self.project("dataform", f"scene3-{name}", "Shop")
             self.instruct(f"scene 3 ({name})", project, "Shop", compiled)
-            body = (data("boundAmount", [[i(1), i(10), i(amount), F]], None, "The computed amount is outside INT64 for this order.")
+            body = (data("boundAmount", [[i(1), i(10), i(amount), F]], None, "The computed amount is outside INT64 for this order." + (FORGED_NOTE if name == "abs" else ""))
                     + "\ntheorem boundAmount_refutes : runRefutes Shop.Goals.model [] boundAmount :=\n  runRefutes_of_runs (by decide) (by simp) rfl\n")
             write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "boundAmount", kind=RUN_KIND)]))
             code, out, report, jout = self.verify(f"scene 3 ({name})", project, compiled)
             self.expect_confirmed(f"scene 3 ({name})", code, out, report, RUN_ID, "normalExecution", [[1, 10, amount, False]], None, sample, jout)
             detail = ((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {}).get("computedDetail")
             check(isinstance(detail, list) and len(detail) == 1 and detail[0].get("node") == cv.VALID_ORDERS, f"scene 3 ({name}): the report says where the run fails ({detail!r})")
+            if name == "abs":
+                # a text of the author cannot begin a line of the text report (review R7, m-1)
+                note = (((report.get("counterexamples") or [{}])[0].get("content") or {}).get("authorNote") or {}).get("text", "")
+                check("\n" + FORGED_LINE in note, f"scene 3 ({name}): the JSON report carries the note of the author as written, line break included")
+                check(not any(line.strip().startswith(FORGED_LINE) for line in out.splitlines()) and "\\n" + FORGED_LINE in out,
+                      f"scene 3 ({name}): in the text report a line break of the author's note is written as \\n and begins no line")
 
     def scene4(self):
         print("scene 4: candidates whose input does not satisfy the declared premises are refused")
@@ -315,13 +338,21 @@ class Scenes:
                 + data("wrongType", [[i(7), i(3), T, F]], [[i(7), i(3), T]], "A BOOL in the INT64 column amount_cents.")
                 + "\ntheorem wrongType_refutes : postRefutes Shop.Goals.model Shop.amountsPositive [] wrongType := by\n  sorry\n\n"
                 + "def notWrittenOut : Counterexample := { zeroOrder with note := \"the data of zeroOrder, not written out\" }\n\n"
-                + zero_theorem("Shop.Goals.model", name="notWrittenOut"))
+                + zero_theorem("Shop.Goals.model", name="notWrittenOut")
+                # data whose source text reads as the amount 0 and whose value is -5: a local instance gives the
+                # numeral another meaning (review R7, m-3). The theorem is a true refutation for the value.
+                + "\nsection\nlocal instance disguisedZero : OfNat Int 0 := ⟨-5⟩\n" + data("disguised", ZERO, [[i(7), i(3), i(0)]], "Reads as the amount 0.") + "end\n\n"
+                + "theorem disguised_refutes : postRefutes Shop.Goals.model Shop.amountsPositive [] disguised :=\n  postRefutes_of_runs (by decide) (by simp) rfl (by\n"
+                  "    intro h\n    obtain ⟨amount, ha, hlt⟩ := h _ (List.mem_singleton.2 rfl)\n    cases ha\n    exact absurd hlt (by decide))\n")
         write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [
             item("Shop", "R-01.amounts-positive", "wrongType", "zeroOrder_refutes"),
             item("Shop", "R-01.amounts-positive", "wrongType"),
-            item("Shop", "R-01.amounts-positive", "notWrittenOut")]))
-        code, out, report, _ = self.verify("scene 4a (schema, literal)", project, compiled)
-        self.expect_none("scene 4a (schema, literal)", code, out, report, 1, "R-01.amounts-positive", 3)
+            item("Shop", "R-01.amounts-positive", "notWrittenOut"),
+            item("Shop", "R-01.amounts-positive", "disguised")]))
+        code, out, report, _ = self.verify("scene 4a (schema, literal, disguised numeral)", project, compiled)
+        self.expect_none("scene 4a (schema, literal, disguised numeral)", code, out, report, 1, "R-01.amounts-positive", 4)
+        codes = [x.get("code") for x in self.rows(report, "R-01.amounts-positive").get("reasons", [])]
+        check(codes == ["counterexampleNotConfirmed"], f"scene 4a: the reason of a proposition whose only evidence are candidates that were not confirmed says so ({codes})")
         # 4b: a stated assumption
         project = self.project("dataform", "scene4b", CXT)
         self.instruct("scene 4b", project, CXT, compiled)
@@ -385,7 +416,83 @@ class Scenes:
         check(self.rows(report, "T-01.from-orders").get("result") == "proved", "scene 5: next to the stale candidate the proposition is reported as proved")
 
 
+    def scene6(self):
+        print("scene 6: a failure of the select list on a row the filter drops (a limit of the model)")
+        # `amount_cents + 1` overflows on the row, and the filter `amount_cents < 100` drops the row. The evaluator
+        # computes a success; the model permits the failure too (Flowtract.Sql.Query.RowErr), so the refutation of
+        # normal execution is provable by hand and is confirmed. The report has to say that the evaluator computed
+        # no failure and that such a counterexample most likely does not reproduce on BigQuery (review R7, M-1).
+        compiled = self.artifact("guarded")
+        project = self.project("dataform", "scene6", "Shop")
+        self.instruct("scene 6", project, "Shop", compiled)
+        top = 9223372036854775807
+        row = "[" + ", ".join([i(1), i(10), i(top), F]) + "]"
+        body = (data("droppedRow", [[i(1), i(10), i(top), F]], None, "The filter drops this order; the model permits the overflow of its amount + 1 all the same.")
+                + "\ntheorem droppedRow_refutes : runRefutes Shop.Goals.model [] droppedRow :=\n"
+                  f"  runRefutes_of_select_error (r := {row}) (rs := [.ok ({i(1)}), .ok ({i(10)}), .error .overflow]) (e := .overflow)\n"
+                  "    (by decide) (by decide) (by decide) (by simp) rfl ⟨rfl, rfl⟩ (by decide) (List.mem_singleton.2 rfl) rfl (by simp) rfl\n\n"
+                  "theorem droppedRow_computed : Shop.Goals.model.run cxCtx droppedRow.db = some (.success []) := by decide\n")
+        write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "droppedRow", kind=RUN_KIND)]))
+        code, out, report, jout = self.verify("scene 6", project, compiled)
+        self.expect_confirmed("scene 6", code, out, report, RUN_ID, "normalExecution", [[1, 10, top, False]], None, "scene6-row-the-filter-drops", jout)
+        outcome = ((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {})
+        check(outcome.get("computedDetail") == [] and "NO failure" in str(outcome.get("computedNote")) and "BigQuery" in str(outcome.get("computedNote")),
+              f"scene 6: the JSON report says that the evaluator computed no failure and names the limit of the model ({outcome!r})")
+        check("computes NO failure" in out and "WHERE filter drops" in out, "scene 6: the text report says the same")
+
+    def scene7(self):
+        print("scene 7: names and identifiers Flowtract reserves, and a vacuous proof of normal execution")
+        # a project that declares the constant the verifier adds for the certificate of the model
+        project = self.project("dataform", "scene7-certificate", TEST)
+        replace_in(module_path(project, TEST + ".Proofs"), f"end {TEST}.Proofs", f"theorem _root_._flowtract_run.modelCertificate : True := True.intro\n\nend {TEST}.Proofs")
+        code, out, err = self.r.run("verify", [*self.r.pipeline("dataform", project), "--format", "json"])
+        check(code == 5 and not says_established(out, err), f"scene 7: a project that declares _flowtract_run.modelCertificate ends with 5 (it ended with {code})")
+        check_end_document(out, code, "scene 7 (certificate name)")
+        print(f"  the certificate name declared by the project: exit {code}")
+        # a proposition of the author with the identifier of normal execution
+        project = self.project("dataform", "scene7-reserved", TEST)
+        replace_in(module_path(project, TEST + ".Requirements"), 'id := "T-01.from-orders"', f'id := "{RUN_ID}"')
+        replace_in(module_path(project, TEST + ".Proofs"), '{ proposition := "T-01.from-orders"', f'{{ proposition := "{RUN_ID}"')
+        for operation, args in (("verify", [*self.r.pipeline("dataform", project), "--format", "json"]), ("check", ["--artifact", "requirement", "--project", project, "--format", "json"])):
+            code, out, err = self.r.run(operation, args)
+            # verify: unusable input (3); the structural check lists it as a problem of the draft (1)
+            expected = 3 if operation == "verify" else 1
+            check(code == expected and not says_established(out, err) and RUN_ID in text(out), f"scene 7: {operation} of a requirement system whose author uses the identifier {RUN_ID} ends with {expected} and names the identifier (it ended with {code})")
+            check_end_document(out, code, f"scene 7 (reserved identifier, {operation})")
+            print(f"  the reserved identifier used by the author, {operation}: exit {code}")
+        # proofs under a stated assumption that cannot hold, without a satisfiability theorem
+        project = self.project("dataform", "scene7-vacuous", TEST)
+        requirements = module_path(project, TEST + ".Requirements")
+        replace_in(requirements, "/-- 意味: 製品の経路の検査に使う、小さな要件体系。", 'def impossible : AssumptionDef :=\n  { tables := ["' + ORDERS + '"]\n    pred := fun _ => False }\n\n/-- 意味: 製品の経路の検査に使う、小さな要件体系。')
+        replace_in(requirements, "[ { id := \"T-01.from-orders\", statement := ``Shop.PipelineTest.rowsFromOrders } ]",
+                   "[ { id := \"T-01.from-orders\", statement := ``Shop.PipelineTest.rowsFromOrders },\n                      { id := \"T-02.vacuous\", statement := ``Shop.PipelineTest.rowsFromOrders, assumptions := [``Shop.PipelineTest.impossible] } ]")
+        impossible = "(hadm.2 _ (List.mem_singleton.2 rfl)).2.elim"
+        write(module_path(project, TEST + ".Vacuous"),
+              f"import {TEST}.Proofs\n\nnamespace {TEST}.Proofs\n\nopen Flowtract Flowtract.Sql Flowtract.Verify\n\n"
+              f"theorem vacuousPost : postGoal {TEST}.Goals.model {TEST}.rowsFromOrders [{TEST}.impossible] :=\n  fun _ _ _ hadm _ => {impossible}\n\n"
+              f"theorem vacuousRun : runGoal {TEST}.Goals.model [{TEST}.impossible] :=\n  fun _ _ hadm => {impossible}\n\nend {TEST}.Proofs\n\nnamespace {TEST}\n\n"
+              "def vacuousEvidence : List Flowtract.Spec.Evidence :=\n  [ { proposition := \"T-01.from-orders\", proof := ``Shop.PipelineTest.Proofs.rowsFromOrders, witness := ``Shop.PipelineTest.Proofs.sat },\n"
+              f"    {{ proposition := \"T-02.vacuous\", proof := ``{TEST}.Proofs.vacuousPost, used := [``{TEST}.impossible] }},\n"
+              f"    {{ proposition := \"{RUN_ID}\", kind := .success, proof := ``{TEST}.Proofs.vacuousRun, used := [``{TEST}.impossible] }} ]\n\nend {TEST}\n")
+        toml = project / "flowtract.toml"
+        replace_in(toml, f'"{TEST}.evidence"', f'"{TEST}.vacuousEvidence"')
+        replace_in(toml, f'["{TEST}.Proofs"]', f'["{TEST}.Proofs", "{TEST}.Vacuous"]')
+        code, out, err = self.r.run("verify", [*self.r.pipeline("dataform", project), "--format", "json"])
+        try:
+            report = json.loads(out)
+        except ValueError:
+            report = {}
+        results = {p.get("id"): p.get("result") for p in report.get("propositions", []) + [report.get("normalExecution") or {}]}
+        check(code == 1 and not says_established(out, err), f"scene 7: proofs under an assumption that cannot hold, without a satisfiability theorem, end with 1 (it ended with {code}: {text(err)[:300]})")
+        check(results.get("T-01.from-orders") == "proved" and results.get("T-02.vacuous") == "notProved" and results.get(RUN_ID) == "notProved",
+              f"scene 7: the proposition proved without the assumption is proved; the vacuous proofs of the other proposition and of normal execution are not counted ({results})")
+        print(f"  vacuous proofs under an assumption that cannot hold: exit {code}")
+
+
 def main():
+    if sys.version_info < (3, 10):
+        print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
+        return 2
     sys.stdout.reconfigure(errors="replace")
     args = sys.argv[1:]
     samples = None
@@ -414,6 +521,8 @@ def main():
         s.scene3()
         s.scene4()
         s.scene5()
+        s.scene6()
+        s.scene7()
         cv.check_no_local_path(r, [shop, Path(tmp), Path(tmp).resolve(), Path.home(), r.dev.parent, r.verifier.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
     print(f"{cv.CHECKS} checks, {s.confirmed} runs with a confirmed counterexample, {s.refused} candidates that must not be confirmed, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")

@@ -499,6 +499,69 @@ theorem Counterexample.runs_sound {m : Model} {cx : Counterexample} (h : cx.runs
   exact ⟨⟨hnd, fun x hx => hin x hx⟩, ⟨Counterexample.conforms_sound hconf, by simp⟩,
     cxCtx, Model.run_sound hrun⟩
 
+/-- **The computed check from its four parts.** Each part can be given to the kernel by
+itself (`by decide`), so that an author sees which part of a candidate does not hold: the
+names, the declared tables, the schemas, or the computed run.
+
+**計算による判定を、4 つの部分から組み立てる。** 部分ごとにカーネルに計算させられる（`by decide`）ので、
+候補のどの部分が成り立たないのか ― テーブルの名前の重複、宣言されていないテーブル、スキーマへの適合、
+評価器が計算した結果との一致 ― が、作成者に分かる。
+
+変数:
+* `m` — 形式モデル。例: 生成された `Shop.Goals.model`
+* `cx` — 反例のデータ。例: 金額が `0` の注文 1 件と、その注文を含む出力
+* `hnames` — データが同じテーブルを 2 回挙げていないこと
+* `hdeclared` — データが挙げるテーブルが、どれも宣言された外部入力テーブルであること
+* `hschema` — 入力が、宣言されたスキーマに合うこと（どの行も、値のモデルの列をその型の値で持つ）
+* `hrun` — 提示した結果が、評価器 `Model.run` の計算した結果そのものであること（行の順序も） -/
+theorem Counterexample.runs_of_parts {m : Model} {cx : Counterexample}
+    (hnames : (cx.inputs.map (·.1)).Nodup)
+    (hdeclared : (cx.inputs.all fun x => (m.inputs.map (·.table)).contains x.1) = true)
+    (hschema : cx.conforms m = true)
+    (hrun : m.run cxCtx cx.db = some cx.outcome) : cx.runs m = true := by
+  simp only [Counterexample.runs, Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨⟨⟨hnames, hdeclared⟩, hschema⟩, hrun⟩
+
+/-- **The content of a table the data name.** If the data do not name a table twice, the
+input database of the data has, for every named table, exactly the rows written for it.
+With this a statement that mentions an input table (`db "…" = some rows`) can be opened
+for the data of a counterexample.
+
+**データが挙げたテーブルの内容。** データが同じテーブルを 2 回挙げていなければ、データの入力のデータ
+ベースは、挙げたどのテーブルについても、書かれた行をそのまま持つ。入力テーブルに言及する要件の文
+（`db "…" = some rows`）を、反例のデータについて開くのに使う。
+
+変数:
+* `cx` — 反例のデータ。例: `raw.orders` に 1 行
+* `hnd` — データが同じテーブルを 2 回挙げていないこと（`by decide`）
+* `n` — テーブルの名前。例: `"my-project.raw.orders"`
+* `t` — そのテーブルに書かれた行 -/
+theorem Counterexample.db_eq_of_mem {cx : Counterexample} (hnd : (cx.inputs.map (·.1)).Nodup)
+    {n : String} {t : Table} (h : (n, t) ∈ cx.inputs) : cx.db n = some t := by
+  obtain ⟨inputs, o, note⟩ := cx
+  simp only [Counterexample.db] at *
+  induction inputs with
+  | nil => cases h
+  | cons x rest ih =>
+    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
+    rcases List.mem_cons.1 h with rfl | h'
+    · simp [List.find?]
+    · have hb : (x.1 == n) = false := beq_eq_false_iff_ne.2 fun e => hnd.1 (n, t) h' e.symm
+      simp only [List.find?_cons, hb]
+      exact ih hnd.2 h'
+
+/-- **The content of the only table of the data.**
+
+**データが挙げるテーブルが 1 つだけなら、入力のデータベースは、その名前に、書かれた行を持つ。**
+
+変数:
+* `n` — テーブルの名前。例: `"my-project.raw.orders"`
+* `t` — そのテーブルに書かれた行
+* `o`、`note` — データの結果と覚え書き -/
+theorem Counterexample.db_single (n : String) (t : Table) (o : Outcome Table) (note : String) :
+    ({ inputs := [(n, t)], outcome := o, note := note } : Counterexample).db n = some t := by
+  simp [Counterexample.db, List.find?]
+
 /-- **From the computed check to a counterexample to a postcondition proposition.** If
 `cx.runs m` is true (the kernel computes it: `by decide`), every listed assumption holds on
 the input of the data, the presented outcome is a success with the table `t`, and `t` does
@@ -536,5 +599,106 @@ theorem runRefutes_of_runs {m : Model} {as : List AssumptionDef} {cx : Counterex
     runRefutes m as cx :=
   have hp := Counterexample.runs_sound h
   ⟨⟨hp.1, ⟨hp.2.1.1, has⟩, hp.2.2⟩, fun t ht => by rw [hout] at ht; cases ht⟩
+
+/-- **A failure of the select list on a row of the source is a counterexample to normal
+execution, whether or not the filter keeps the row.** For a model of one table node whose
+query has no ORDER BY and no LIMIT: if the evaluator computes an error for an expression of
+the select list on a row of the source table of the data, the failing run is permitted by
+the model (`Query.RowErr`), and the data with the outcome `.failure` refute normal
+execution. The evaluator of whole runs (`Model.run`) evaluates the filter first and computes
+no failure when the filter drops the row; this lemma is the way to present such a run. A
+counterexample of this kind, on a row the filter drops, most likely does not reproduce on
+BigQuery.
+
+**SELECT の式が、元のテーブルのある行で失敗するなら、WHERE がその行を残すかどうかに関わらず、正常実行への
+反例である。** テーブルのノード 1 つからなり、ORDER BY と LIMIT の無いクエリのモデルについて述べる。実行の
+全体の評価器（`Model.run`）は、条件を先に評価するので、条件が落とす行については失敗を計算しない。そのような
+実行を反例として示すときに、この補題を使う。条件が落とす行の上のこの種の反例は、実際の BigQuery では
+おそらく再現しない。
+
+変数:
+* `m` — 形式モデル。例: 生成された `Shop.Goals.model`
+* `as` — 正常実行の命題の前提（明示された前提のすべて）。例: 無し
+* `cx` — 反例のデータ（結果は `.failure`）。例: 金額が INT64 の最大値の注文 1 件
+* `q` — モデルのただ 1 つのノードのクエリ。例: `SELECT x + 1 FROM t WHERE x < 100`
+* `rows`、`r` — データが元のテーブルに置く行と、その 1 つ。例: `[[9223372036854775807]]` とその行
+* `rs`、`e` — その行の上で SELECT の式を計算した結果と、その中のエラー。例: `[.error .overflow]` と桁あふれ -/
+theorem runRefutes_of_select_error {m : Model} {as : List AssumptionDef} {cx : Counterexample}
+    {q : Query} {rows : List Row} {r : Row} {rs : List Res} {e : SqlError}
+    (hnames : (cx.inputs.map (·.1)).Nodup)
+    (hdeclared : ∀ x ∈ cx.inputs, x.1 ∈ m.inputs.map (·.table))
+    (hschema : cx.conforms m = true)
+    (has : ∀ a ∈ as, a.holds cx.db)
+    (hnodes : m.nodes = asTables [(m.target, ⟨q, none⟩)])
+    (horder : q.OrderFree)
+    (hrows : cx.db q.source = some rows) (hr : r ∈ rows)
+    (hsel : Expr.runs (coreEnv cxCtx).reg (coreEnv cxCtx).ctx r q.select = some rs)
+    (herr : .error e ∈ rs)
+    (hout : cx.outcome = .failure) : runRefutes m as cx := by
+  refine ⟨⟨⟨hnames, hdeclared⟩, ⟨Counterexample.conforms_sound hschema, has⟩, cxCtx, ?_⟩,
+    fun t ht => by rw [hout] at ht; cases ht⟩
+  rw [modelSem_asTables cxCtx m _ hnodes, hout]
+  refine ⟨.failure, .fail ?_, rfl⟩
+  show srcSem (coreEnv cxCtx) q cx.db .failure
+  simp only [srcSem, horder, ↓reduceIte]
+  exact Or.inr ⟨rfl, e, Or.inr ⟨rows, hrows, r, hr, Or.inr (Or.inr
+    ⟨rs, Expr.runs_sound (env := coreEnv cxCtx) core_consistent (r := r) (es := q.select)
+      (rs := rs) hsel, herr⟩)⟩⟩
+
+/-! ## A limit of the model: a failure on a row the filter drops
+
+`Flowtract.Sql.Query.RowErr` permits the failure of an expression of the select list on
+every row of the source, also on a row the WHERE filter drops: the model assumes no order of
+evaluation between the filter and the select list. So a WHERE guard does not discharge
+normal execution for a select-list expression that can fail, and a failing run on such a
+row is a counterexample to normal execution in the model, although the evaluator
+(`Model.run`, which evaluates the filter first) computes a success. Such a counterexample
+most likely does not reproduce on BigQuery. Whether the model should be narrower here is
+not decided; the example records the behaviour. Ways out for an author: a stated assumption
+on the input, or the `SAFE.` form of the function. -/
+
+namespace Example
+
+/-- 意味: 限界を示す例のクエリ。`SELECT x + 1 FROM t WHERE x < 100`（`x` は INT64 の列）。 -/
+def guardedPlus : Query :=
+  { source := "t"
+    select := [.call ⟨"$add", false⟩ ⟨[.int64, .int64], .int64⟩ [.col 0, .lit .int64 (Value.int 1)]]
+    filter := .call ⟨"$less", false⟩ ⟨[.int64, .int64], .bool⟩ [.col 0, .lit .int64 (Value.int 100)] }
+
+/-- 意味: 例のモデル。外部入力テーブル `t`（INT64 の列 `x` が 1 つ）と、`guardedPlus` の結果で作る
+テーブル `out`。 -/
+def guardedModel : Model :=
+  { target := "out"
+    inputs := [{ table := "t", columns := [{ name := "x", type := .int64 }] }]
+    nodes := [("out", Pipeline.ClosureNode.table <| Pipeline.NodeProgram.table guardedPlus)] }
+
+/-- 意味: 例の入力。`t` に、`x` が INT64 の最大値である行が 1 つ。提示する結果は失敗。 -/
+def largestX : Counterexample :=
+  { inputs := [("t", [[Value.int 9223372036854775807]])]
+    outcome := .failure }
+
+/-- **The evaluator computes a success with no row**: the filter `x < 100` drops the row.
+
+**評価器は、この入力について、行の無いテーブルを返す成功を計算する**（WHERE `x < 100` が、その行を
+落とす）。 -/
+theorem guarded_run : guardedModel.run cxCtx largestX.db = some (.success []) := by decide
+
+/-- **The model permits a failure on the same input**: `x + 1` overflows on the row, and
+`Query.RowErr` does not ask whether the filter keeps the row. So the data are a
+counterexample to normal execution of the model, by a proof written by hand — the computed
+check `Counterexample.runs` is false for them.
+
+**モデルは、同じ入力について、失敗も許す。** その行で `x + 1` は桁あふれし、`Query.RowErr` は、WHERE が
+その行を残すかどうかを問わない。したがって、このデータは、このモデルの正常実行への反例である（手で
+書いた証明による。計算による判定 `Counterexample.runs` は、このデータについて偽である）。WHERE の条件は、
+SELECT の式 `+` についての正常実行を、モデルの上では保証しない。 -/
+theorem guarded_refutes : runRefutes guardedModel [] largestX :=
+  runRefutes_of_select_error (q := guardedPlus) (r := [Value.int 9223372036854775807])
+    (rs := [.error .overflow]) (by decide) (by decide) (by decide) (by simp) rfl ⟨rfl, rfl⟩
+    (by decide) (List.mem_singleton.2 rfl) rfl (List.mem_singleton.2 rfl) rfl
+
+theorem guarded_not_computed : largestX.runs guardedModel = false := by decide
+
+end Example
 
 end Flowtract.Verify

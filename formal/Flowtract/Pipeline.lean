@@ -53,8 +53,11 @@ node the **state of that node's table before the run** (`none`: the table does n
 the dependency graph (`Dependency.checkClosure`). The state after the run is the result of
 the run and a different value, although it carries the same table name.
 
-This is the formal model. Reading the update method, the keys and the two queries from
-real Dataform / dbt artifacts is part of the verification engine and does not exist yet. -/
+This is the formal model. The update method, the keys and the queries are read from real
+Dataform / dbt artifacts by the rules of `Flowtract.Adapter` (the operation `read`, since
+E1). The product does not translate or verify a closure with an incremental node: `translate`
+and `verify` refuse it (`Flowtract.Translate`), so no run of the product reaches the model of
+an incremental update. -/
 
 /-- 意味: パイプラインのノードのテーブルの、実行前（更新前）の状態。「なし」はテーブルがまだ
 存在しないこと、「あり」はテーブルが存在することで、中身が 0 行でも「あり」である。この 2 つは
@@ -1913,8 +1916,10 @@ schema** (`expectedTables`).
 
 * **Derived, never declared a second time.** The expected schema of an incremental node is
   computed from the output of its creation query: the column types in order from the
-  typing of the closure, the column names from the SQL analysis (phase E2; until the query
-  model carries output column names they are "not provided", never invented), the kind of
+  typing of the closure, the column names from the SQL analysis (the translation derives
+  the output column names of a translated node, `Resolved.derivedColumns`, and does not
+  connect them to the expected tables, because it translates no incremental node; they are
+  "not provided" here, never invented), the kind of
   relation (always a table: only incremental nodes have an expected table, and an
   incremental node is a table), and whether a column
   may hold NULL (every column may: the value model lets NULL have every type). Other
@@ -1949,13 +1954,14 @@ schema** (`expectedTables`).
 * **Not available is said, not shown as empty.** If the closure is not well typed, no
   expected table is computed: `expectedTables` answers "not available", never a partial
   list (`expectedTables_available_iff`).
-* **Matching of columns (open, phase E2).** The statements the frameworks generate match
+* **Matching of columns (open; not built in E2, E3 or E4).** The statements the frameworks generate match
   the columns of the incremental query to those of the table by name; the model appends
   and merges rows by position. The conservative rule for now: the output columns of the
   incremental query — and of a full-refresh query of its own — must equal the expected
   columns in names, order and types; anything else is unsupported. Types and order are
-  checked by `incrementalTyped` / `refreshTyped`; the comparison of names can only be made
-  when the SQL is analysed and is to be built there (`Flowtract.TrustBoundary`). -/
+  checked by `incrementalTyped` / `refreshTyped`; the comparison of names needs the
+  analysed SQL of the incremental query and is not defined: the translation refuses every
+  closure with an incremental node before any query is analysed (`Flowtract.TrustBoundary`). -/
 
 /-- 意味: 既にあるリレーションの種別。期待するスキーマを持つのは増分更新のノードだけで、その
 更新前の状態は必ずテーブルなので、値は「テーブル」だけである（報告書が種別を明示するために置く）。

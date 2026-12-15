@@ -754,7 +754,18 @@ formal model. What it rests on and does not establish:
   exists whose view through the value model is the input of a counterexample
   (`Verify.counterexample_run` speaks of every such database). The explanation "where the
   failure arises" in a report (`Verify.failureDetail`) is computed by the evaluator of
-  `Sql.Run` for information and is not part of what the kernel confirmed.
+  `Sql.Run` for information and is not part of what the kernel confirmed. **A limit of
+  the model that a counterexample to normal execution may show** (independent review R7,
+  M-1; the semantics was not changed, the question is the owner's): `Sql.Query.RowErr`
+  permits the failure of an expression of the select list also on a row the WHERE filter
+  drops — no order of evaluation between the filter and the select list is assumed. So
+  for `SELECT x + 1 FROM t WHERE x < 100` and a row with the largest INT64 the refutation
+  of normal execution is provable by hand (`Verify.Example.guarded_refutes`), although
+  the evaluator computes a success with no row (`Verify.Example.guarded_run`); a WHERE
+  guard does not discharge normal execution for a select-list `+` or `ABS`, and the ways
+  out are a stated assumption on the input or the `SAFE.` form. Such a counterexample
+  most likely does not reproduce on BigQuery; the report of one says that the evaluator
+  computed no failure (`Verify.computedNote`, `Verify.droppedRowLimit`).
 * **The build of the user's Lean project (E3).** The requirement system, the statements,
   the assumptions, the evidence and the proofs are read from compiled modules, and
   nothing of what follows is a definition or a theorem of this specification: it is

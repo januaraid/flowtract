@@ -99,8 +99,12 @@ What the report keeps apart:
   Their presence does not reject the target. An unsupported write that is part of the
   processing of a node of the closure itself is different: it makes that node, and with
   it the verification, unsupported (`Adapter.declared_unsupported_rejected`,
-  `Adapter.unsupported_node_rejected`). The product output of these lists comes with E3
-  (report) and E5 (viewer).
+  `Adapter.unsupported_node_rejected`). What the product prints of this: the report of `verify`
+  (`Flowtract.Verify.Render`) gives the declared schema of every external input table, the
+  premise that nothing outside the closure writes its tables, and the nodes outside the
+  closure that were not analysed. The lists `expectedTables` and `outsideWriters` of this
+  model are printed by no operation (an expected table exists only for an incremental node,
+  and the product refuses a closure with one); the viewer is E5.
 
 **The exit class.** A report that is not established says which kind of failure it is,
 by the first condition that fails in a fixed order (`Report.exitClass`,

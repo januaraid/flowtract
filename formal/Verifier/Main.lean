@@ -541,24 +541,31 @@ def systemFor (target : String) (systems : List Spec.System) (constant : String)
 
 /-- The answer of `check`: the first line, then the problems. -/
 def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems : List String)
-    (evidence : List Adapter.Json) : End :=
+    (evidence : List Adapter.Json) (confirmed : List String := []) : End :=
   let message :=
     match o with
     | .checked 0 =>
       "CHECKED (" ++ artifact ++ "): no problem found. NO VERIFICATION WAS PERFORMED OR ESTABLISHED BY THIS CHECK; `flowtract verify` decides."
     | .checked n =>
-      "CHECKED (" ++ artifact ++ "): " ++ toString n ++ " problem(s). NO VERIFICATION WAS PERFORMED OR ESTABLISHED."
+      "CHECKED (" ++ artifact ++ "): " ++ toString n ++ " problem(s)" ++
+        (if confirmed.isEmpty then "" else ", of which " ++ toString confirmed.length ++
+          " confirmed counterexample(s): that evidence is in order and shows that a goal does not hold") ++
+        ". NO VERIFICATION WAS PERFORMED OR ESTABLISHED."
     | _ => Verify.headline target o
   let doc : Adapter.Json :=
     .obj [("schema", .str checkFormat), ("message", .str message), ("verification", .str "none"),
       ("artifact", .str artifact), ("target", .str target), ("exit", nat (Cli.exitCode o)),
-      ("reason", Verify.reasonJson o), ("problems", strs problems), ("evidence", .arr evidence)]
+      ("reason", Verify.reasonJson o), ("problems", strs problems),
+      ("confirmedCounterexamples", strs confirmed), ("evidence", .arr evidence)]
   match p.format with
   | .json => { exit := Cli.exitCode o, stdout := Verify.renderDocument doc, stderr := message ++ "\n" }
   | _ =>
     { exit := Cli.exitCode o
       stdout := Verify.lines ([message, ""] ++ (if problems.isEmpty then [] else
         ["Problems:"] ++ problems.map ("  - " ++ ·) ++ [""]) ++
+        (if confirmed.isEmpty then [] else
+          ["Confirmed counterexamples (not a defect of the evidence: a finding about the SQL or the requirement, in the formal model; `flowtract verify` prints the data):"] ++
+            confirmed.map ("  - " ++ ·) ++ [""]) ++
         (if evidence.isEmpty then [] else
           ["Evidence (facts established about the named theorems):"] ++
             evidence.map fun e => "  " ++ renderJson e)) }
@@ -815,27 +822,35 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
                  stderr := if p.format == .json then headline else "" }
     | .checkProof =>
       let o := Verify.proofOutcome i
+      let found := (Verify.request i).evidence.flatMap fun ev =>
+        (Assist.proofProblems (Verify.checkers i (Verify.libOf i.consts)) (Verify.request i) ev).map fun d => (ev, d)
+      let confirmed := found.filterMap fun (ev, d) =>
+        match d with
+        | .notProved _ _ _ .refuted =>
+          some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
+            "): CONFIRMED COUNTEREXAMPLE in the formal model; the goal of this run does not hold")
+        | _ => none
       let problems :=
         (Spec.evidenceProblems i.consts i.system i.evidence).map Spec.Problem.describe ++
-        ((Verify.request i).evidence.flatMap fun ev =>
-          (Assist.proofProblems (Verify.checkers i (Verify.libOf i.consts)) (Verify.request i) ev).map fun d =>
+        (found.filterMap fun (ev, d) =>
             match d with
-            | .notProved _ _ _ .refuted =>
-              "proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
-                "): a counterexample was confirmed in the formal model; the goal of this run does not hold"
+            | .notProved _ _ _ .refuted => none
             | .notProved _ _ _ verdict =>
-              "proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
-                "): the evidence does not establish the goal of this run (" ++ reprStr verdict ++ ")"
-            | .noSuchProposition k => "evidence names the proposition " ++ k.1 ++ " (" ++
-                Verify.kindName k.2 ++ "), which the requirement system does not have"
-            | .foreignProvenance => "evidence for " ++ ev.key.1 ++ " does not belong to this run"
-            | other => reprStr other)
+              some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
+                "): the evidence does not establish the goal of this run (" ++ reprStr verdict ++ ")")
+            | .noSuchProposition k => some ("evidence names the proposition " ++ k.1 ++ " (" ++
+                Verify.kindName k.2 ++ "), which the requirement system does not have")
+            | .foreignProvenance => some ("evidence for " ++ ev.key.1 ++ " does not belong to this run")
+            | other => some (reprStr other))
       let problems := match o with
         | .checked _ => problems
         | .failed d => [d]
         | .input (.artifact d) => [d]
         | _ => []
-      return checkEnd p "proof" target o problems ((Verify.entries i).map (Verify.entryJson i))
+      let confirmed := match o with
+        | .checked _ => confirmed
+        | _ => []
+      return checkEnd p "proof" target o problems ((Verify.entries i).map (Verify.entryJson i)) confirmed
     | _ =>
       if let some o := Verify.fault i then
         return endOf p.shape o (match o with

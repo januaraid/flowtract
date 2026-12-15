@@ -56,6 +56,17 @@ def fenced (lang text : String) : List String :=
 def section_ (title : String) (body : List String) : List String :=
   ["", "## " ++ title, ""] ++ body
 
+/-- The rows of one declared input table in the value model: position among the kept
+columns, name and type of every kept column, and the declared columns that are left out. -/
+def modelRowLine (t : Schema.Table) : String :=
+  let kept := t.keptTyped.zipIdx.map fun (c, k) =>
+    toString k ++ " `" ++ ((t.columns[c.1]?).map (·.name)).getD "?" ++ "` " ++ (match c.2 with
+      | .bool => "BOOL" | .int64 => "INT64")
+  let dropped := (t.columns.zipIdx.filter fun (_, k) => !t.kept.contains k).map fun (c, _) => "`" ++ c.name ++ "`"
+  "* `" ++ t.table ++ "` — a row is the list of these values, by position: " ++
+    (if kept.isEmpty then "(no column with value semantics)" else ", ".intercalate kept) ++
+    (if dropped.isEmpty then "" else "; not in the model (no value semantics): " ++ ", ".intercalate dropped)
+
 /-- **The instruction text.** -/
 def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) : String :=
   let ns := info.goalsNamespace.toString
@@ -71,6 +82,8 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "This text is written to be enough for the task for a reader who knows Lean 4 and nothing about Flowtract. It prints the goals, the formal model of the pipeline, the statements of your project, every definition of the formal package that the goal definitions use — directly or through other definitions, down to the Lean standard library, which is not printed — and the statements of lemmas that usually help. What it does not print is listed under \"Not available or not printed\". The work package `" ++ info.packageFile ++ "` (format `" ++ packageFormat ++ "`) has the goals, the model and the statements in machine-readable form.",
      "",
      "The Lean project depends on the formal package of Flowtract, on the Lean distribution and on whatever other package its `lakefile.toml` requires. A project may require Mathlib or another package, and a proof may use its theorems and tactics: `flowtract verify` checks every theorem again with the kernel and collects its axioms through every package (only `propext`, `Classical.choice` and `Quot.sound` are permitted). If the lakefile of this project requires no such package, there is no Mathlib: `simp`, `omega`, `decide`, `rcases`, `obtain`, `induction`, `cases`, `exact`, `refine` are available; tactics of Mathlib (`linarith`, `norm_num`, `aesop`, `ring`, …) are not. Do not add a package to the project yourself unless you were asked to." ] ++
+    ["",
+     "**If you only have to prove normal execution** (the pipeline cannot fail on an admissible input), you need only: \"What to prove\" (its last item, with the rows of the input tables), \"The generated module\" (the model), the theorem `myRun` in \"One way to start\", \"The evidence list\" and \"How to check your work\". The long section \"Definitions of the formal package\" is reference material."] ++
     (if p.usable then [] else
       ["", "**This package is NOT complete.** Some content could not be given (listed under \"Not available\" below). Missing dependency information is not \"no dependencies\"."])
   let goals := section_ "What to prove"
@@ -103,7 +116,10 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "* Goal: `" ++ ns ++ "." ++ runGoalName ++ "`, which is `" ++ GoalTerm.lean (.run (runStated i.system)) ++ "`",
         "* Satisfiability goal: `" ++ ns ++ "." ++ runGoalName ++ ".sat`, which is `" ++
             GoalTerm.lean (.sat (runStated i.system)) ++ "`",
-        "* If the pipeline can fail on an admissible input, this goal is false: do not force a proof (see \"Rules\"). An assumption about the input data that excludes the failure is a change of the requirement system.", ""]))
+        "* If the pipeline can fail on an admissible input, this goal is false: do not force a proof (see \"Rules\"). An assumption about the input data that excludes the failure is a change of the requirement system.",
+        "* **A WHERE filter does not make a failing select-list expression safe.** " ++ droppedRowLimit ++ " So for a query like `SELECT x + 1 … WHERE x < 100` normal execution is not provable without an assumption that bounds `x` on every row of the input (not only on the rows the filter keeps).",
+        "* Rows of the input tables in the model (the columns a proof addresses by position; `Row.HasSchema r <the types in this order>` is what `inputsConform_iff` gives for a row):"] ++
+        i.model.inputs.map (fun t => "  " ++ modelRowLine t) ++ [""]))
   let unformalized := section_ "Conditions without a formal proposition (not part of this task)"
     (if i.system.unformalized.isEmpty then ["None."] else
       ["These conditions of the requirement system have no formal proposition. Nothing is to be proved for them, and nothing may be claimed for them.", ""] ++
@@ -219,6 +235,10 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "  -- Expr.safe_and, Expr.safe_or, Expr.safe_not, Expr.safe_less_int, Expr.safe_equal_int, Expr.safe_is_null,\n" ++
         "  -- Expr.safe_lit (v := Value.int 0) (by decide), Expr.safe_col_of_schema hs rfl,\n" ++
         "  -- Expr.safeAll_cons, Expr.safeAll_nil. There is no such lemma for `+` and `ABS` (they can overflow).\n" ++
+        "  -- Shortcut for a select list of plain columns: Expr.safeAll_cols (cols := [0, 1, 2]) (fun i hi => …),\n" ++
+        "  -- which needs only `i < r.length` for every listed column (from `hs`), not their types.\n" ++
+        "  -- Several input tables: `(inputsConform_iff _ db).1 hadm.1 t ht` gives the rows of every declared table `t`;\n" ++
+        "  -- prove `ht : t ∈ " ++ ns ++ ".model.inputs` with `by simp [" ++ ns ++ ".model]` (or List.mem_cons_self, List.mem_cons_of_mem).\n" ++
         "  sorry\n\n" ++
         "theorem myRunSat : " ++ ns ++ "." ++ runGoalName ++ ".sat := satGoal_nil _   -- when no assumption is stated\n\n" ++
         "end " ++ proofsNs ++ "\n\n" ++
@@ -280,6 +300,10 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "Values are written `Value.int 7`, `Value.int (-3)`, `Value.bool true`, and `none` for NULL. The data are read as written: tables, rows and values written out, no computation and no reference to another constant.",
       "",
       "For a model whose nodes are all tables, the theorem is usually a computation the kernel does: `postRefutes_of_runs` and `runRefutes_of_runs` take `by decide` for the check `Counterexample.runs` (the data name the declared input tables, the rows have the declared types, and the presented outcome is the one the evaluator `Model.run` computes — rows in the order of the input rows). What is left to you is that the stated assumptions hold on your input and that the presented table violates the statement. If `by decide` fails, the presented outcome is not what the evaluator computes (check the rows and their order), or the evaluator computes nothing for this model (a logical view; `AND`/`OR` next to a failing operand; a `SAFE.` call): then prove `Counterexample.Presents` by hand with the lemmas above.",
+      "",
+      "**Which part of the check fails?** A failing `by decide` does not say. Give the four parts separately: `postRefutes_of_runs (Counterexample.runs_of_parts (by decide) (by decide) (by decide) (by decide)) …`. The `by decide` that Lean rejects is the part that does not hold, in this order: (1) no table is named twice; (2) only declared input tables are named; (3) every row has exactly the kept columns with values of the declared types or `none` (a BOOL in an INT64 column, or a row that is too short, fails here — and such data are no counterexample: the input must conform to the declared schemas); (4) the presented outcome is exactly what the evaluator computes (rows in the order of the input rows; `.failure` only if the evaluator computes a failure).",
+      "",
+      "**A failure the evaluator does not compute.** " ++ droppedRowLimit ++ " The evaluator filters first, so for such a row part (4) fails for `.failure`; for a model of one table node the lemma `runRefutes_of_select_error` presents such a run: `runRefutes_of_select_error (q := <the query of the node>) (r := <the row>) (rs := <what the select list computes on the row, e.g. [.ok (Value.int 1), .error .overflow]>) (e := .overflow) (by decide) (by decide) (by decide) (by simp) rfl ⟨rfl, rfl⟩ (by decide) (by simp) rfl (by simp) rfl` (`Flowtract.Verify.Example.guarded_refutes` in the formal package is an instance). The report of such a counterexample says that the evaluator computed no failure.",
       ""] ++
      fenced "lean"
        ("import " ++ ns ++ "\nimport Flowtract.Verify.Counterexample   -- the definitions and lemmas of counterexamples\n\n" ++
@@ -298,6 +322,15 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "    (by simp)        -- every stated assumption holds on the input (none stated here)\n" ++
         "    rfl              -- the presented outcome is `.success t`\n" ++
         "    (by sorry)       -- `t` does not satisfy the statement: ¬ <statement>.post myCounterexample.db t\n\n" ++
+        "-- When the statement mentions an input table (`∃ rows, db \"<table>\" = some rows ∧ …`), the last argument\n" ++
+        "-- opens the database of the data with `Counterexample.db_eq_of_mem` (or `Counterexample.db_single`):\n" ++
+        "--   (by\n" ++
+        "--     rintro ⟨rows, hdb, h⟩      -- the statement, as far as it is an `∃ rows, db … = some rows ∧ …`\n" ++
+        "--     have hd : myCounterexample.db \"<table>\" = some [[<the rows written in the data>]] :=\n" ++
+        "--       Counterexample.db_eq_of_mem (by decide) (by decide)\n" ++
+        "--     rw [hd] at hdb\n" ++
+        "--     cases hdb                  -- `rows` is now the table written in the data\n" ++
+        "--     exact absurd (h …) (by decide))\n\n" ++
         "-- a run-time error (outcome := .failure) against normal execution:\n" ++
         "-- theorem myFailure_refutes : runRefutes " ++ ns ++ ".model [] myFailure :=\n" ++
         "--   runRefutes_of_runs (by decide) (by simp) rfl\n\n" ++
@@ -324,7 +357,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      ["",
       "* `check --artifact proof` lists the problems of the evidence; exit code 0 means no problem was found. It is not a verification.",
       "* `verify` decides. Its first line is `VERIFICATION ESTABLISHED …` or `VERIFICATION NOT ESTABLISHED …`.",
-      "* Exit codes: 0 established (every proposition and normal execution proved, with accepted satisfiability theorems); 1 a proposition or normal execution is not proved (no evidence, a theorem whose type is not the goal of this run, a theorem the kernel rejects, a forbidden axiom, a missing satisfiability theorem); 2 wrong command line; 3 unusable input (the project does not build, an evidence item names an assumption that is not stated, files missing, a module of the project that was not compiled by the run from the sources of the project — the requirement systems, statements, assumptions and evidence have to be in modules of the project itself, built into its `.lake/build`, and the requirement systems, statements and assumptions in modules of the specification, which are built before the proofs and must not import them; a compiled file of the specification that changed during the run); 4 outside the supported range; 5 failure of the tool or a resource limit.",
+      "* Exit codes: 0 established (every proposition and normal execution proved, with accepted satisfiability theorems); 1 a proposition or normal execution is not proved (no evidence, a theorem whose type is not the goal of this run, a theorem the kernel rejects, a forbidden axiom, a missing satisfiability theorem); 2 wrong command line; 3 unusable input (the project does not build, an evidence item names an assumption that is not stated, files missing, a module of the project that was not compiled by the run from the sources of the project — the requirement systems, statements, assumptions and evidence have to be in modules of the project itself, which the run builds into the build area `.flowtract`, and the requirement systems, statements and assumptions in modules of the specification, which are built before the proofs and must not import them; a compiled file of the specification that changed during the run); 4 outside the supported range; 5 failure of the tool or a resource limit.",
       "* \"Proved\" means: proved for the formal model of the given compiled artifacts under the listed assumptions and outside premises. Nothing is confirmed on real data."])
   let notJudged := section_ "What Flowtract does not judge"
     (["Whether the requirement is the right requirement, whether its Lean statement says what the words say, and whether the assumptions hold in the real environment are judged by people. A successful verification says nothing about them."] ++

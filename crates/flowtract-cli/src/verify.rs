@@ -325,7 +325,7 @@ fn command_line(operation: &str, options: &[(String, String)], tools: &VerifyToo
                 Err(_) => "`lake` cannot be started from this PATH either",
             };
             failed(format!(
-                "{}. The verifier is a Lean program: it needs the Lean toolchain installed and on the PATH of the caller (it loads the shared libraries of the toolchain; a missing library ends it before it prints anything). {}. Nothing was built and nothing was verified",
+                "{}. The verifier is a Lean program: it loads the shared libraries of the Lean toolchain, and a missing library ends it before it prints anything (on Windows with the exit code -1073741515, which is 0xC0000135, a DLL that was not found). On Windows the directory `bin` of the toolchain itself has to be on the PATH of the caller: the output of `lean --print-prefix` followed by `\\bin` (the directory of the launchers of elan, `.elan\\bin`, is not enough). On Linux and macOS the directory `lib/lean` under `lean --print-prefix` has to be on the library path (LD_LIBRARY_PATH, DYLD_LIBRARY_PATH) unless the executables find it by themselves. {}. Nothing was built and nothing was verified",
                 m.trim_end_matches([':', ' ']),
                 lake
             ))

@@ -18,9 +18,9 @@
   信頼できないプロジェクトや証明は、隔離した環境で扱う。
 - **3 つのコマンドは、プロジェクトを、利用者のビルドの出力（`.lake/build`）ではなく、プロジェクトの中の Flowtract 自身のビルド領域（`.flowtract`）にビルドする**（7 章）。
   `.lake/build` は、読まず、書かず、消さない。`.flowtract` は、Git の管理から外す（`.gitignore` に `.flowtract/` と書く）。
+- 配布物は無い。いまは、このリポジトリをソースからビルドして使う。報告のビューワーへの統合（E5）は、まだ無い。
 - **反例の検査（E4）**: SQL が要件を満たさないとき、または実行時エラーになりうるとき、その具体例（反例）を Lean で書けば、`verify` がそれを検査して報告する（5.1 節）。
   反例を自動で探す機能は無い。反例は、形式モデルの上の反例であり、BigQuery での再現を確かめたものではない。
->>>>>>> 1965671 (E4: checking of counterexamples — specification, verifier, report, fixture and product check)
 
 ## 1. 全体の流れ（8 つの手順）
 
@@ -45,8 +45,23 @@
    Flowtract の形式パッケージ（`formal/`）に依存させる（いまは、このリポジトリへのパスで指す。配布の形は決まっていない）。
 3. **Lean のツールチェーン**（`lake`、`lean`）が `PATH` にあること。3 つのコマンドは、プロジェクトで `lake build` を実行する。無ければ終了コード 5。
    **プロジェクトのツールチェーンは、検証器がビルドされたものと同じでなければならない**（いまは Lean 4.36.0。7 章）。違えば終了コード 5。
-   Lean の共有ライブラリが、呼び出し側の環境から見えること（Windows ではツールチェーンの `bin` を `PATH` に、ほかでは `lib/lean` をライブラリのパスに置く）。
+   Lean の共有ライブラリが、呼び出し側の環境から見えること。**Windows では、ツールチェーンそのものの `bin`（`lean --print-prefix` の出力に `\bin` を付けたディレクトリ）を
+   `PATH` に置く。** elan の起動用のディレクトリ（`.elan\bin`）だけでは足りない: `lake` は動くが、検証器は Lean の DLL を見つけられず、何も出力せずに
+   終了コード -1073741515（0xC0000135。DLL が見つからない）で終わり、`flowtract` は「`flowtract-verify` failed (exit -1073741515)」と、この対処を書いたメッセージで終わる（5）。
+   Linux と macOS では、実行ファイルが自分で見つけられないときに、`lean --print-prefix` の下の `lib/lean` をライブラリのパス（`LD_LIBRARY_PATH`、`DYLD_LIBRARY_PATH`）に置く。
 4. **解析器を組み込んだ `flowtract`** と、その隣の `flowtract-verify`・`flowtract-model`。
+   **配布物はまだ無いので、いまは、このリポジトリでビルドした開発用の実行ファイル `flowtract-dev` を使う。** この文書のコマンドの `flowtract <操作>` は、開発用の形では、
+   操作の名前のすぐ後ろに、Lean の実行ファイルと解析器の場所を書く（ほかのオプションは同じ）:
+
+   ```
+   flowtract-dev verify \
+     --verifier <formal/.lake/build/bin/flowtract-verify> --generator <formal/.lake/build/bin/flowtract-model> \
+     --analyzer-bundle <analyzer/out のディレクトリ> \
+     --framework dataform --dialect googlesql --engine bigquery --project flowtract --compiled compiled.json --target <対象>
+   ```
+
+   `check` と `instruct` も同じ（`flowtract-dev check --verifier … --generator … [--analyzer-bundle …] --artifact proof …`）。`--analyzer-bundle` を書かなければ、
+   ビルドのときに組み込んだ解析器（環境変数 `FLOWTRACT_ANALYZER_BUNDLE`）を使う。作業パッケージの説明の文章に出るコマンドは、製品の形（`flowtract …`）である。
 
 ### `flowtract.toml`
 
@@ -204,9 +219,24 @@ theorem run_sat : Shop.Goals.normalExecution.sat := Flowtract.Verify.satGoal_nil
 
 目標は `Flowtract.Verify.runGoal model [前提…]` で、生成されるモジュールの `normalExecution`（充足可能性は `normalExecution.sat`）である。
 ノードが 1 つのクエリなら `runGoal_single` でクエリについての命題になり、`srcSem_total` と `Query.row_total`、式の形に沿った補題
-（`Expr.safe_col_of_schema`、`safe_lit`、`safe_and`、`safe_or`、`safe_not`、`safe_equal_int`、`safe_less_int`、`safe_is_null`、`Expr.safeAll_cons`）で示せる。
+（`Expr.safe_col_of_schema`、`safe_lit`、`safe_and`、`safe_or`、`safe_not`、`safe_equal_int`、`safe_less_int`、`safe_is_null`、`Expr.safeAll_cons`、`Expr.safeAll_nil`）で示せる。
+入力の行が宣言スキーマの型を持つことは、前提 `inputsConform` を `inputsConform_iff` で開いて取り出す（入力テーブルが複数なら、テーブルごとに
+`(inputsConform_iff _ db).1 hadm.1 t ht` を使う）。SELECT が列の参照だけなら、`Expr.safeAll_cols` で、列ごとに書かずに済む。
+作業パッケージの説明の文章は、正常実行の節に、入力テーブルごとの値のモデルの行（残る列の位置と型）を並べる。
 **`+` と `ABS` には、前提なしの補題は無い**（桁あふれで失敗しうる）。実行時エラーがありうるなら、SQL の側で処理するか、起こらないことを上流の SQL から証明するか、
 それを除く入力の性質を、前提として Lean に明示する（前提は、外部で確かめるものとして報告される）。偽の目標を、こじつけて証明しない。
+
+**WHERE の条件は、SELECT の式の実行時エラーを、モデルの上では除かない（モデルの限界。独立したレビュー R7 の指摘 M-1）。** 形式意味論は、条件と SELECT の式の
+評価の順序を仮定せず、**WHERE が落とす行の上でも、SELECT の式の失敗を許す**（`Flowtract.Sql.Query.RowErr`）。たとえば `SELECT x + 1 FROM t WHERE x < 100` は、
+`x` が INT64 の最大値の行を条件が落とすのに、モデルの上では桁あふれで失敗しうる。したがって、SELECT に `+` や `ABS` がある SQL の正常実行は、WHERE でその行を除いていても、
+そのままでは証明できない。方法は 2 つ: 入力についての前提（すべての行について値の範囲を限るもの）を Lean に明示するか、関数の `SAFE.` の形を使う。
+この場合に確認されうる反例（5.1 節）は、実際の BigQuery ではおそらく再現しない。意味論をこの点で狭めるかどうかは、決まっていない（オーナーの判断を待つ事項）。
+形式仕様の例: `Flowtract.Verify.Example.guarded_run`（評価器は成功を計算する）と `guarded_refutes`（モデルは失敗も許す）。
+
+**正常実行の命題は、明示された前提のすべてを合わせたもののもとで述べる（対応範囲を狭めた点。R7 の指摘 m-2）。** その証明には、それらの前提が同時に成り立ちうることの
+定理（`normalExecution.sat`）が要る。したがって、**互いに両立しない前提を、別々の命題に付けた要件体系は、検証が成立しない**（正常実行が証明済みにならない。1）。
+理由: 正常実行は要件体系の全体についての 1 つの命題で、命題ごとに別の前提のもとで述べると、どの入力について実行が成功するのかが定まらない。両立しない前提のもとでの
+証明は、中身の無い証明でありうる。そのような要件体系は、前提を両立するものに改めるか、要件体系を分ける。
 
 - 証明の方法は自由である。検査されるのは、最後の定理だけである。
 - 許される公理は `propext`、`Classical.choice`、`Quot.sound` だけ。`sorry`（公理 `sorryAx`）、プロジェクトが宣言した `axiom`、
@@ -238,6 +268,16 @@ theorem run_sat : Shop.Goals.normalExecution.sat := Flowtract.Verify.satGoal_nil
 出力の行は入力の行の順）を `by decide` で渡す。残るのは、前提が入力で成り立つことと、結果が文に反することである。
 `by decide` が通らないのは、提示した結果が評価器の結果と違う（行と順序を見直す）か、評価器が何も計算しないモデル（論理ビュー、失敗する被演算子の隣の AND・OR、`SAFE.` の呼び出し）である。
 後者は `Counterexample.Presents` を補題で手で示す。
+
+- **どの部分が通らないのかを知る。** 通らない `by decide` は、理由を言わない（プロジェクトがビルドできず、`verify` は 3 で終わる）。検査を 4 つの部分に分けて渡すと、
+  Lean が断る `by decide` が、成り立たない部分である: `postRefutes_of_runs (Counterexample.runs_of_parts (by decide) (by decide) (by decide) (by decide)) …`。
+  順に、(1) 同じテーブルを 2 回挙げていない、(2) 宣言された入力テーブルだけを挙げている、(3) どの行も、値のモデルの列を、宣言の型の値か `none` で持つ
+  （INT64 の列に BOOL、短い行は、ここで落ちる。そのようなデータは反例ではない）、(4) 提示した結果が、評価器の計算した結果そのものである。
+- **文が入力テーブルに触れるとき**（`db "…" = some rows` の形）は、データの入力データベースの中身を補題で取り出す:
+  `Counterexample.db_eq_of_mem (cx := <データ>) (by decide) (List.mem_singleton.2 rfl)`（テーブルが 1 つなら `Counterexample.db_single`）。
+- **評価器が計算しない失敗**（上の「モデルの限界」）。評価器は条件を先に評価するので、条件が落とす行の上の SELECT の式の失敗は、(4) が通らない。テーブルのノードが 1 つのモデルなら、
+  補題 `runRefutes_of_select_error` で示せる（行と、その行の上で SELECT の式が計算する結果を与える。書き方は、作業パッケージの説明の文章にある）。
+  **確認された場合、報告は、評価器が失敗を計算しなかったことと、その反例が BigQuery ではおそらく再現しないことを述べる**（JSON では `content.outcome.computedNote`。`computedDetail` は空）。
 
 ```lean
 import Shop.Goals
@@ -284,11 +324,13 @@ end Shop.Cx
 
 **「反例」と報告されるのは、次がすべて確かめられたときだけである**: 定理がプロジェクトに在る。カーネルが、その定理を、**今回のコンパイル成果物から作り直したモデル**・
 その命題の文・その命題に明示された前提のすべて・定数から読んだデータについての、反駁の証明として受け入れる。許される公理だけに依存する。
-確かめられなかった候補は「確認されなかった候補」として理由つきで報告され、反例とは呼ばれない（その命題の結果は、ほかに証明が無ければ「証明されていない」）。たとえば:
+確かめられなかった候補は「確認されなかった候補」として理由つきで報告され、反例とは呼ばれない（その命題の結果は、ほかに証明が無ければ「証明されていない」。
+証拠が、確認されなかった候補だけである命題の理由のコードは `counterexampleNotConfirmed` である）。JSON の証拠の項目は、欄 `role` で、証明（`proof`）と反例の候補
+（`counterexampleCandidate`）を分ける（候補の `accepted` は `null`。証明として検査していないからである）。たとえば:
 
 - 入力が宣言スキーマに適合しない、または明示された前提を満たさない（そのデータについての定理は証明できない。前提を外した定理は、今回の反駁ではない）。
 - 変更前の実装についての反例（定理が別のモデルについてのもの。生成されたモジュールが古いままでも、モデルは実行のたびに作り直されるので、受け入れられない）。
-- 別の文・別のデータについての定理、`sorry` に依存する定理、リテラルでないデータ。
+- 別の文・別のデータについての定理、`sorry` に依存する定理、リテラルでないデータ（数の書き方に別の意味を与えるインスタンスを使ったデータも、読まれない）。
 
 **報告**: 確認された反例があると、`verify` は終了コード 1 で終わり、その命題の結果は `counterexample`（文章では `COUNTEREXAMPLE`）、`reason` のコードは `counterexample` である。
 JSON の `counterexamples` に、反例ごとに、反する要件・条件・形式命題（`requirement`、`condition`、`statement`、`refutedGoal`。正常実行なら `violates` が `normalExecution`）、
@@ -296,6 +338,9 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 具体的な入力の行と、形式モデルでの実行の結果または実行時エラー（`content`。失敗する実行には、どのノードのどの行でどのエラーになるかを `computedDetail` に添える。
 これは読む人のために評価器で計算した情報で、カーネルが確かめた内容には入らない）、機械的に確かめた事実（`confirmed`）と作成者の説明（`content.authorNote`。`checkedByFlowtract` は `false`）が、分けて並ぶ。
 INT64 の値は JSON の数として書かれる（2^53 を超える値を正確に読めない JSON の実装に注意）。
+文章の報告は、確認された反例ごとに、反するもの（要件の識別子と題、条件、文）、期待される性質、理由、最終テーブル・上流の入力テーブル・依存閉包、カーネルが確かめた内容、
+成り立っている前提、入力の行、実行の結果、作成者の説明を並べる。**作成者が書いた文字列（説明、題、条件の文など）の改行は、文章の報告では `\n` と書かれる**
+（作成者の文字列が、報告の行のように見える行を作れないようにするため。JSON では、文字列はそのまま入る）。
 
 **反例は、形式モデルの上の反例である。** BigQuery で SQL を実行して再現を確かめたものではない。形式モデルは、文書化された意味論が排除しない結果を広く許す
 （評価の順序を仮定しない）ので、モデルが許す実行が、実際の BigQuery で起こるとは限らない。報告は、この限界を `scope`・`scopeText` で述べる。
@@ -308,6 +353,10 @@ INT64 の値は JSON の数として書かれる（2^53 を超える値を正確
 
 **確かめる。** `flowtract check --artifact proof <verify と同じパイプラインのオプション>`。証拠の問題を並べる。0 は「問題が見つからなかった」で、検証ではない。
 証拠が 1 件も無い場合も「問題なし」になる。成立したかどうかを決めるのは `verify` だけである。
+**確認された反例は、証拠の欠陥ではない。** `check` は、それを問題の数に数える（終了コードは 0 にならない）が、別の節（文章では「Confirmed counterexamples」、JSON では
+`confirmedCounterexamples`）に「形式モデルの上で確認された反例。今回の目標は成り立たない」と書き、直すべき証拠の問題とは分けて示す。
+証明として出した定理の型が今回の目標でないときは、メッセージが、モデルが生成されたモジュールのものと違っているかもしれないこと（`flowtract instruct` をやり直す）と、
+目標が偽なら反例を書くことを、案内する。
 
 ## 6. 検証する（手順 7・8）と、報告の読み方
 
@@ -330,6 +379,9 @@ flowtract verify \
 
 **報告**（既定は人が読む文章。`--format json` は形式 `flowtract-verify-output/1`。`--out` があれば `flowtract-verify-report.txt` / `.json` にも書く。
 成立しなかった報告も書く）。
+**`--format json` と `--out` を併せると、報告の全体はファイル（`flowtract-verify-report.json`）にだけ書かれ、標準出力は、終わりを述べる短い 1 つの JSON 文書になる**
+（`schema`、`message`、`established`、`target`、`exit`、`reason`、`detail`、書いたファイルの名前の `files`）。`--out` が無ければ、標準出力が報告の全体である。
+ファイルの内容は、`--out` の無い実行の標準出力と、バイト単位で同じである。
 
 - **1 行目**: `VERIFICATION ESTABLISHED for <対象>` か `VERIFICATION NOT ESTABLISHED for <対象>: <理由>`。JSON では `established`、`exit`、`reason`。
   `--format json` のとき、この 1 行は標準エラーにも出る。
