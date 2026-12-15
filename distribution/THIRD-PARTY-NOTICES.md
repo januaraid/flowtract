@@ -71,6 +71,14 @@ Fictional sample projects of Flowtract's own repository (Apache-2.0, `LICENSE`);
 `examples/shop/artifacts/` were written by the command lines of Dataform and dbt from those fictional
 projects (`PROVENANCE.md` there) and contain no real data.
 
+## Paths of other build machines in the Lean programs
+
+The four programs Lean links contain, from the static libraries of the Lean distribution, source paths of the
+machines the Lean project built that distribution on (for example `.../work/lean4/lean4/src/runtime/io.cpp`
+and `.../work/lean-llvm/lean-llvm/llvm-project/libcxxabi/...` under the home directory of a hosted build
+runner). They are not paths of the machine that built Flowtract; the release checks count them and let
+nothing else of that kind through.
+
 ## Not settled
 
 These are stated as open, not decided by the implementer:

@@ -15,9 +15,12 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
   4. VERSION says development build, names a tag of the form v*-dev.*, a full commit, and the SHA-256 it
      states for each executable is the one of the file; the analyzer module it names is the one of
      analyzer/bundle.sha256 of this checkout;
-  5. no executable contains the compiler of the WebAssembly runtime (it would, if it was rebuilt by
-     `cargo test`), and no file contains a path of this machine (scripts/check_no_local_paths.py: the home directory, the
-     Cargo home, the rustup home, the workspace directory) or the home directory of a GitHub-hosted runner;
+  5. no executable contains the compiler of the WebAssembly runtime (scripts/check_no_compiler.py), and no
+     file contains a path of this machine (scripts/check_no_local_paths.py: the home directory, the
+     Cargo home, the rustup home, the workspace directory) or the home directory of a GitHub-hosted runner.
+     One exception, counted and printed: the four executables Lean links contain source paths of the
+     machines the LEAN PROJECT built its distribution on (a runner home followed by work/lean4/ or
+     work/lean-llvm/); anything else under a home directory there, and everything in every other file, fails;
   6. no text file contains something that looks like a credential (a private key, a token of GitHub, of a
      cloud provider or of a chat service, a line that assigns a password or secret), and outside licenses/
      no text file contains an e-mail address (addresses in the domains reserved for examples are not counted);
@@ -56,10 +59,15 @@ TOP_FILES = {"LICENSE", "THIRD-PARTY-NOTICES.md", "VERSION", "README.txt"}
 TOP_DIRECTORIES = {"bin", "lib", "licenses", "examples"}
 LEAN_LICENCES = {"LICENSE", "LICENSES", "GPL-3.0.txt", "LGPL-3.0.txt", "libuv-LICENSE.txt", "libuv-LICENSE-extra.txt"}
 # home directories of GitHub-hosted runners: looked for wherever this check runs
-# an executable that contains the compiler of the WebAssembly runtime was not built as a release is
-# (see scripts/release_package.py, which has the same list)
-COMPILER_MARKS = [b"cranelift-codegen", b"regalloc2"]
-RUNNER_HOMES = [b"/home/runner/", b"/users/runner/", b"c:\\users\\runneradmin", b"c:/users/runneradmin", b"d:\\a\\flowtract", b"d:/a/flowtract"]
+# an executable that contains the compiler of the WebAssembly runtime was not built as a release is:
+# the one list of the names that show one is scripts/check_no_compiler.py
+from check_no_compiler import MARKERS as COMPILER_MARKS  # noqa: E402
+# The executables Lean links carry source paths of the machines the Lean project built its distribution
+# on, which are hosted runners too (scripts/check_no_local_paths.py, --allow-after-home): in these files,
+# and in no other, a runner home followed by one of check_no_local_paths.LEAN_DISTRIBUTION_PATHS is
+# counted and not a failure.
+LEAN_EXECUTABLES = ("flowtract-model", "flowtract-read", "flowtract-translate", "flowtract-verify")
+RUNNER_HOMES = [b"/home/runner", b"/users/runner", b"c:\\users\\runneradmin", b"c:/users/runneradmin", b"d:\\a\\flowtract", b"d:/a/flowtract"]
 CREDENTIALS = [
     ("a private key", re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("a GitHub token", re.compile(rb"\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{40,}")),
@@ -241,20 +249,33 @@ def check(archive, allow_git, listing, facts):
         wanted = check_no_local_paths.needles()
         if not wanted:
             problems.append("no directory of this machine is long enough to be looked for: the path check did not run")
+        lean_paths = {}
         for r, p in relative.items():
             data = p.read_bytes()
             folded = check_no_local_paths.lower_ascii(data)
+            lean = r.startswith("bin/") and r[4:].removesuffix(".exe") in LEAN_EXECUTABLES
+            allowed = check_no_local_paths.LEAN_DISTRIBUTION_PATHS if lean else ()
             for what, needle in wanted:
-                if check_no_local_paths.lower_ascii(needle) in folded:
-                    problems.append(f"{r}: contains {what}")
+                home = what.startswith(check_no_local_paths.HOME + " (utf-8")
+                places, counted = check_no_local_paths.occurrences(folded, check_no_local_paths.lower_ascii(needle), allowed if home else ())
+                for continuation, number in counted.items():
+                    lean_paths[(r, continuation)] = lean_paths.get((r, continuation), 0) + number
+                if places:
+                    problems.append(f"{r}: contains {what} ({len(places)} place(s), the first at byte {places[0]})")
                     break
             if r.startswith("bin/"):
                 for mark in COMPILER_MARKS:
                     if mark in data:
                         problems.append(f"{r}: contains a compiler (the text {mark.decode()}): not a plain release build")
             for home in RUNNER_HOMES:
-                if home in folded or home.decode().encode("utf-16-le") in folded:
-                    problems.append(f"{r}: contains the home directory of a hosted runner ({home.decode()})")
+                places, counted = check_no_local_paths.occurrences(folded, home, allowed)
+                # the same place is not counted twice when the runner home is the home of this machine
+                if not any(check_no_local_paths.lower_ascii(n) == home for w, n in wanted if w.startswith(check_no_local_paths.HOME)):
+                    for continuation, number in counted.items():
+                        lean_paths[(r, continuation)] = lean_paths.get((r, continuation), 0) + number
+                if places or home.decode().encode("utf-16-le") in folded:
+                    problems.append(f"{r}: contains the home directory of a hosted runner ({home.decode()}; "
+                                    f"{len(places)} place(s) as UTF-8{', the first at byte %d' % places[0] if places else ''})")
                     break
             if is_text(data):
                 for what, pattern in CREDENTIALS:
@@ -267,6 +288,10 @@ def check(archive, allow_git, listing, facts):
                     if found:
                         line = data.count(b"\n", 0, found.start()) + 1
                         problems.append(f"{r}: line {line} has an e-mail address")
+
+        for (r, continuation), number in sorted(lean_paths.items()):
+            print(f"  {r}: {number} place(s) where a home directory is followed by {continuation} "
+                  "(a path of the build machines of the Lean distribution: allowed)")
 
         # 7. the sample
         for framework in ("dataform", "dbt"):
