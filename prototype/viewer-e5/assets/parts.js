@@ -6,7 +6,8 @@ var PIPE = {
   shop: { title: '有効な注文の一覧（検証が成立した例）', report: 'valid-orders', prov: 'reportValid', sql: D.shop.sql[SYSTEM.target], sqlNote: 'Dataform の実コンパイル結果の SQL' },
   'cx-filter': { title: '反例の例 1: フィルタを外した SQL（業務要件の違反）', report: 'scene1-filter-removed', prov: 'reportScene', sql: D.shop.sceneSql['scene1-filter-removed'], sqlNote: '差し替えた SQL（Dataform の出力ではない）' },
   'cx-overflow': { title: '反例の例 2: amount_cents + 1（正常実行の失敗）', report: 'scene3-run-time-error', prov: 'reportScene', sql: D.shop.sceneSql['scene3-run-time-error'], sqlNote: '差し替えた SQL（Dataform の出力ではない）' },
-  'cx-guarded': { title: '反例の例 3: フィルタが落とす行での失敗（モデルの限界）', report: 'scene6-row-the-filter-drops', prov: 'reportScene', sql: D.shop.sceneSql['scene6-row-the-filter-drops'], sqlNote: '差し替えた SQL（Dataform の出力ではない）' }
+  'cx-guarded': { title: '反例の例 3: フィルタが落とす行での失敗（モデルの限界。原因を述べていない反例）', report: 'scene6-row-the-filter-drops', prov: 'reportScene', sql: D.shop.sceneSql['scene6-row-the-filter-drops'], sqlNote: '差し替えた SQL（Dataform の出力ではない）' },
+  'cx-guarded-cause': { title: '反例の例 3b: 同じ反例に原因を述べたもの（原因はカーネルが確認）', report: 'scene6-cause-stated', prov: 'reportScene', sql: D.shop.sceneSql['scene6-cause-stated'], sqlNote: '差し替えた SQL（Dataform の出力ではない）' }
 };
 function pipe(pid) { var p = PIPE[pid]; if (p && !p.r) p.r = D.reports[p.report]; return p; }
 function propOf(r, id) { return r.props.filter(function (p) { return p.id === id; })[0] || null; }
@@ -110,7 +111,7 @@ var PREMISE = {
   statement: ['読み取りの前提', '']
 };
 var A_CLASS = { outside: ['外部での確認が必要', '今回成立した証明が、この前提に依存している。'], unused: ['今回の証明では未使用', '明示されているが、今回成立した証明は使っていない。前提そのものが成り立つと示されたわけではない。'], undetermined: ['使用状況が確定していない', '使われたかどうかを機械的に決められない。未使用とは言えない。'] };
-var A_SCOPE = { common: '共通前提（要件体系の全体に掛かる）', individual: '個別前提（特定の命題に掛かる）' };
+var A_SCOPE = { common: '共通前提（要件体系の全体に掛かる。どの命題にも、正常実行にも前提となる）', individual: '個別前提（特定の命題に掛かる。その命題と、正常実行の前提となる）', declaredSchema: 'スキーマの宣言（値についての前提とは別の役割）' };
 function assumptionItem(a, r) {
   var c = A_CLASS[a.class], isSchema = /^schema:/.test(a.name || '');
   return h('li', { class: 'as as-' + a.class },
@@ -118,9 +119,10 @@ function assumptionItem(a, r) {
       h('span', { class: 'st st-plain' }, c[0])),
     a.text ? h('p', null, a.text) : null,
     kv([
-      ['区別', a.scope ? A_SCOPE[a.scope] : (isSchema ? 'スキーマの宣言（値についての前提とは別の役割）' : '報告に区別の情報が無い（現在の報告形式）')],
+      ['区別', a.scope ? (A_SCOPE[a.scope] || a.scope) : '報告に区別の情報が無い'],
+      a.scope === 'individual' ? ['この前提が書かれた命題', (a.propositions || []).join('、')] : null,
       ['関係する入力テーブル', a.tables.join('、')],
-      ['関係する命題', (a.propositions && a.propositions.length ? a.propositions : r ? r.props.filter(function (p) { return p.stated.indexOf(a.name) >= 0; }).map(function (p) { return p.id; }).concat(r.normal && r.normal.stated.indexOf(a.name) >= 0 ? ['正常実行'] : []) : []).join('、')],
+      ['この前提のもとで述べられる命題', (!r && a.propositions && a.propositions.length ? a.propositions : r ? r.props.filter(function (p) { return p.stated.indexOf(a.name) >= 0; }).map(function (p) { return p.id; }).concat(r.normal && r.normal.stated.indexOf(a.name) >= 0 ? ['正常実行'] : []) : []).join('、')],
       ['分類の意味', c[1]]
     ]));
 }
@@ -149,14 +151,11 @@ function closureTree(nodes, target, sources) {
 }
 
 /* ---- a counterexample, read like a failed data test ---- */
-function cellEl(c, em) {
-  var td = h('td', { class: 'c-' + c.t + (em ? ' em' : '') }, c.t === 'null' ? 'NULL' : c.v);
-  if (em) td.appendChild(h('span', { class: 'em-m' }, '◀ 注目'));
-  return td;
-}
+function cellText(c) { return c.t === 'null' ? 'NULL' : c.v; }   /* the string of the report, as given */
+function cellEl(c, em) { return h('td', { class: 'c-' + c.t + (em ? ' em' : ''), title: c.ty || null }, cellText(c)); }
 function dataTable(t, omitted, emph, rowEmph) {
   var table = h('table', { class: 'data' }), tr = h('tr');
-  t.columns.forEach(function (c) { tr.appendChild(h('th', null, c)); });
+  t.columns.forEach(function (c, j) { tr.appendChild(h('th', null, c, t.columnTypes && t.columnTypes[j] ? h('span', { class: 'th-ty' }, t.columnTypes[j]) : null)); });
   if (omitted && omitted.length) tr.appendChild(h('th', { class: 'omit', title: omitted.join('、') }, '＋ 省略 ' + omitted.length + ' 列'));
   table.appendChild(h('thead', null, tr));
   var body = h('tbody');
@@ -172,15 +171,14 @@ function dataTable(t, omitted, emph, rowEmph) {
   if (omitted && omitted.length) wrap.appendChild(h('p', { class: 'omit-note' }, '省略している列がある: ', h('code', null, omitted.join(', ')), '（値のモデルに無い列。ここに示すデータには含まれない）'));
   return wrap;
 }
+var ERR = { overflow: 'オーバーフロー（結果が INT64 の範囲の外）', divisionByZero: '0 による除算' };
 function sameRow(a, b) { return a.length === b.length && a.every(function (c, i) { return c.t === b[i].t && c.v === b[i].v; }); }
 function counterexampleView(pid, r, cx) {
   var p = pipe(pid), variant = state.variant.cx || 'a', isRun = cx.violates === 'normalExecution';
-  var em = D.overlays.emphasis[p.report] || null;
   var schema = {};
   r.premises.forEach(function (x) { if (x.kind === 'inputSchema') schema[x.table] = x.columns.map(function (c) { return c.name; }); });
   function omitted(t) { return (schema[t.table] || []).filter(function (c) { return t.columns.indexOf(c) < 0; }); }
-  var details = cx.outcome.details;
-  function rowHit(row) { return details.some(function (d) { return sameRow(d.row, row); }); }
+  var cause = cx.outcome.cause && cx.outcome.cause.confirmed ? cx.outcome.cause : null, aux0 = cx.outcome.auxiliary || { details: [] };
 
   var expected = h('section', { class: 'cx-part' }, h('h3', null, '期待されていた性質'),
     isRun ? h('p', { class: 'cx-big' }, '前提を満たすどの入力でも、パイプラインの実行が成功する（正常実行。Flowtract が生成する命題）。')
@@ -188,27 +186,46 @@ function counterexampleView(pid, r, cx) {
     english(cx.expected));
 
   var inputs = h('section', { class: 'cx-part' }, h('h3', null, '入力（反例のデータ）'));
-  cx.inputs.forEach(function (t, i) {
+  cx.inputs.forEach(function (t) {
     inputs.appendChild(h('div', { class: 'cx-tname' }, h('code', null, t.table)));
-    inputs.appendChild(dataTable(t, omitted(t), em ? em.input.filter(function (e) { return e.table === i; }) : null, rowHit));
+    inputs.appendChild(dataTable(t, omitted(t), null, cause && cause.sourceTable === t.table ? function (row) { return sameRow(cause.row, row); } : null));
   });
+  if (cause) inputs.appendChild(h('p', { class: 'dim' }, '強調した行は、確認済みの原因が述べる行である（報告の cause.row と cause.sourceTable による）。'));
+  else if (!isRun) inputs.appendChild(h('p', { class: 'dim' }, '業務要件の反例には、どの行・列・値が違反に関係するかを述べる項目が報告に無い。このため、セルの強調はしていない。'));
 
   var output = h('section', { class: 'cx-part' }, h('h3', null, isRun || cx.outcome.kind !== 'success' ? '実行の結果: 実行時エラー' : '出力（形式モデルが許す実行の結果）'));
   if (cx.outcome.kind === 'success') {
     output.appendChild(h('div', { class: 'cx-tname' }, h('code', null, cx.outcome.table)));
-    output.appendChild(dataTable(cx.outcome, null, em ? em.output : null));
+    output.appendChild(dataTable(cx.outcome, null, null));
   } else {
     output.appendChild(h('p', { class: 'cx-big' }, '実行は失敗し、結果のテーブルは書かれない。'));
-    if (details.length) details.forEach(function (d) {
-      output.appendChild(kv([
-        ['処理箇所（ノード）', h('code', null, d.node)],
-        ['原因となった入力の行', h('code', null, '[' + d.row.map(function (c) { return c.t === 'null' ? 'NULL' : c.v; }).join(', ') + ']')],
-        ['エラーの種類', d.kind || d.error],
-        ['式', d.place],
-        ['この箇所の確からしさ', d.confirmed ? 'カーネルが確認した内容に含まれる' : '仕様の評価器が計算した説明。カーネルが確認した内容には含まれない']
-      ]));
-    });
-    else output.appendChild(h('p', { class: 'note-strong' }, '評価器は、この入力で失敗を計算していない。確認されたのは、形式モデルが許す別の実行である（下の「補助的な説明」）。'));
+    if (cause) {
+      var call = cause.call, expr = null;
+      if (call) {
+        expr = h('code', { class: 'cx-call' }, (call.safe ? 'SAFE.' : '') + call.function + '(');
+        call.arguments.forEach(function (c, i) { if (i) expr.appendChild(document.createTextNode(', ')); expr.appendChild(h('span', { class: 'cx-arg' }, cellText(c))); });
+        expr.appendChild(document.createTextNode(')'));
+      }
+      output.appendChild(h('div', { class: 'cx-cause' },
+        h('h4', null, h('span', { class: 'st st-ok' }, h('span', { class: 'st-m' }, '✓'), '確認済みの原因'), '（唯一の原因とは限らない）'),
+        kv([
+          ['処理箇所（ノード）', h('code', null, cause.node)],
+          ['読んでいるテーブル', h('code', null, cause.sourceTable)],
+          ['失敗する式', cause.part.kind === 'select'
+            ? h('span', null, 'SELECT の並びの ', h('strong', { class: 'cx-em' }, String(cause.part.column) + ' 番目（0 から数える）'), '。出力列 ', h('strong', { class: 'cx-em' }, h('code', null, cause.part.columnName)))
+            : h('span', null, cause.part.kind === 'filter' ? 'WHERE の条件式' : String(cause.part.kind))],
+          ['原因となる入力の行', h('code', { class: 'cx-em' }, '[' + cause.row.map(cellText).join(', ') + ']')],
+          ['失敗する関数の呼び出しと、その引数の値', expr],
+          ['エラーの種類', h('span', null, h('strong', null, ERR[cause.error.code] || cause.error.code), h('span', { class: 'dim' }, '（コード ', h('code', null, cause.error.code), '）'))]
+        ]),
+        h('p', { class: 'dim' }, 'ここまでは、Lean のカーネルが確認した主張に含まれる。形式モデルが、この行のこの式でこの種類のエラーを許す、という主張である。ほかの行やほかの式でも失敗しうるかどうかは、述べていない。'),
+        english(cause.text || cause.partText)));
+    } else {
+      output.appendChild(h('div', { class: 'cx-cause cx-nocause' },
+        h('h4', null, h('span', { class: 'st st-warn' }, h('span', { class: 'st-m' }, '!'), '原因は確認されていない')),
+        h('p', null, 'この反例のデータは、原因を述べていない。確認されたのは、形式モデルがこの入力で成功しない実行を許すことだけである。どのノードの、どの式が、どの行で、どの種類のエラーになるかは、カーネルが確認した内容に含まれない。'),
+        english(cx.outcome.causeText)));
+    }
   }
 
   var violation = h('section', { class: 'cx-part' }, h('h3', null, '違反の内容'),
@@ -222,20 +239,36 @@ function counterexampleView(pid, r, cx) {
       h('li', null, '定理 ', h('code', null, cx.confirmed.theorem), ' を、Lean のカーネルが、今回のモデルとここに表示したデータについての反証 ', h('code', null, cx.confirmed.proves), ' の証明として受け付けた（許された公理だけ）。')),
     english(cx.confirmed.by));
 
-  var aux = h('section', { class: 'cx-part cx-aux' }, h('h3', null, '補助的な説明（確認の対象外）'));
+  var aux = h('section', { class: 'cx-part cx-aux' }, h('h3', null, '補助情報（カーネルは未確認）'));
   if (cx.authorNote) aux.appendChild(h('p', null, h('span', { class: 'by' }, '反例の著者のメモ（Flowtract は検査していない）: '), h('span', { lang: 'en' }, cx.authorNote)));
-  if (cx.outcome.computedNote) aux.appendChild(h('p', null, h('span', { class: 'by' }, '評価器の計算についての注記: '), h('span', { lang: 'en' }, longText(cx.outcome.computedNote, 400))));
-  if (em) aux.appendChild(mockBlock('mockOverlay', h('p', null, '表の「注目」の印: ', em.note, '（どのセルが関係するかを機械的に得る方法は未定。設計文書の未決事項）')));
-  else if (details.length) aux.appendChild(h('p', null, '入力の表で強調した行は、報告の「原因となった入力の行」と一致する行である。'));
+  if (isRun) {
+    aux.appendChild(h('p', null, h('span', { class: 'by' }, '仕様の評価器の計算（読む人のための情報。どの判定にも使われない）: '),
+      aux0.details.length ? '評価器は、次の行で失敗を計算した。' : '評価器は、この入力で失敗を計算していない（フィルタを先に評価すると成功する）。確認された失敗は、形式モデルが許す別の実行である。'));
+    aux0.details.forEach(function (d) {
+      aux.appendChild(kv([['ノード', h('code', null, d.node)], ['行', h('code', null, '[' + d.row.map(cellText).join(', ') + ']')], ['エラー', h('code', null, d.error)]]));
+    });
+    if (aux0.note) aux.appendChild(h('details', { class: 'orig' }, h('summary', null, '評価器の注記（報告の原文、英語）'), h('p', { lang: 'en' }, longText(aux0.note, 1200))));
+    if (aux0.text) aux.appendChild(english(aux0.text));
+  }
+  if (!cx.authorNote && !isRun) aux.appendChild(h('p', { class: 'dim' }, '補助情報は無い。'));
+
+  var rz = cx.realizability || {};
+  var real = h('section', { class: 'cx-part' }, h('h3', null, '入力の実現可能性'),
+    h('ul', null,
+      h('li', null, h('strong', null, '形式モデルの中: '), rz.inFormalModel === 'theorem' ? '実現できる（形式仕様の定理による。今回の実行での検査ではない）。ここに示した入力に、省略した列の値を補った、完全な入力データベースが形式モデルの中に存在し、宣言されたスキーマと明示された前提を満たす。' : String(rz.inFormalModel)),
+      h('li', null, h('strong', null, '実際の環境: '), rz.inRealEnvironment === 'notConfirmed' ? '確認していない。このようなデータが実際に在るか、在りうるかは、保証の対象ではない。' : String(rz.inRealEnvironment)),
+      rz.nullInRequired && rz.nullInRequired.length ? h('li', null, h('strong', null, 'REQUIRED の列に NULL がある: '), rz.nullInRequired.map(function (x) { return typeof x === 'string' ? x : JSON.stringify(x); }).join('、')) : null),
+    rz.nullInRequiredText ? h('p', { lang: 'en' }, rz.nullInRequiredText) : null,
+    english(rz.text));
 
   var scope = h('section', { class: 'cx-part' }, h('h3', null, 'この反例が示す範囲'),
-    h('p', null, 'これは', h('strong', null, '形式モデル上の反例'), 'である。Flowtract は SQL を実行しておらず、データも読んでいない。形式モデルは、文書化された意味論が排除しない結果をすべて許す（評価の順序を仮定しない）ので、モデルが許す実行が、実際の BigQuery で起きるとは限らない。'),
+    h('p', null, 'これは', h('strong', null, '形式モデル上の反例'), 'である（', h('strong', null, cx.reproducedOnBigQuery === false ? 'BigQuery での再現は未確認' : 'BigQuery での再現: ' + String(cx.reproducedOnBigQuery)), '）。Flowtract は SQL を実行しておらず、データも読んでいない。形式モデルは、文書化された意味論が排除しない結果をすべて許す（評価の順序を仮定しない）ので、モデルが許す実行が、実際の BigQuery で起きるとは限らない。'),
     english(cx.scopeText));
 
   var body = variant === 'b'
-    ? [expected, h('div', { class: 'cx-side' }, inputs, h('div', { class: 'cx-arrow', 'aria-hidden': 'true' }, '→'), output), violation, h('div', { class: 'cx-two' }, facts, aux), scope]
-    : [expected, inputs, output, violation, facts, aux, scope];
+    ? [expected, h('div', { class: 'cx-side' }, inputs, h('div', { class: 'cx-arrow', 'aria-hidden': 'true' }, '→'), output), violation, h('div', { class: 'cx-two' }, facts, aux), real, scope]
+    : [expected, inputs, output, violation, facts, aux, real, scope];
   return h('div', { class: 'cx' },
-    h('p', { class: 'cx-kind' }, h('span', { class: 'st st-bad' }, h('span', { class: 'st-m' }, '✕'), '反例あり'), ' 形式モデル上の反例（実データから見つかった不具合ではない）— ', isRun ? '正常実行の命題' : '業務要件 ' + cx.proposition),
+    h('p', { class: 'cx-kind' }, h('span', { class: 'st st-bad' }, h('span', { class: 'st-m' }, '✕'), '反例あり'), ' 形式モデル上の反例（BigQuery での再現は未確認。実データから見つかった不具合ではない）— ', isRun ? '正常実行の命題' : '業務要件 ' + cx.proposition),
     body);
 }

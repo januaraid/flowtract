@@ -7,7 +7,7 @@ var NAV = [
   ['B. 検証が成立したパイプライン', [[route('p', 'shop'), '検証結果の概要'], [route('p', 'shop', 'reqs'), '要件・条件・形式命題'], [route('p', 'shop', 'normal'), '正常実行'], [route('p', 'shop', 'premises'), '外部前提'],
     [route('p', 'shop', 'pipeline'), '依存関係'], [route('p', 'shop', 'examples'), '具体例の判定'], [route('p', 'shop', 'scope'), '保証の範囲と信頼境界'], [route('p', 'shop', 'saved'), '保存された検証結果']]],
   ['C. 反例のあるパイプライン', [[route('p', 'cx-filter'), '例 1 の概要（業務要件の違反）'], [route('p', 'cx-filter', 'cx', '0'), '例 1 の反例'], [route('p', 'cx-overflow'), '例 2 の概要（正常実行の失敗）'], [route('p', 'cx-overflow', 'cx', '0'), '例 2 の反例'],
-    [route('p', 'cx-guarded', 'cx', '0'), '例 3 の反例（モデルの限界）']]],
+    [route('p', 'cx-guarded', 'cx', '0'), '例 3 の反例（モデルの限界）'], [route('p', 'cx-guarded-cause', 'cx', '0'), '例 3b の反例（原因を述べたもの）']]],
   ['D. 変更差分', [[route('diff'), '変更前後の比較（仮の例）']]],
   ['参照', [[route('ref', 'states'), '状態の見方'], [route('ref', 'notation'), '記号と Lean 固有記法'], [route('hostile'), '安全性の確認']]]
 ];

@@ -36,15 +36,22 @@ def load(path):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# The report adapter: the only code that knows the members of `flowtract-verify-output/1`. A change of the
-# report format (INT64 values as decimal strings, common and individual assumptions, a confirmed kind and
-# place of an error) is absorbed here; the page reads the normalised form only.
+# The report adapter: the only code that knows the members of `flowtract-verify-output/2` (typed values with
+# INT64 as decimal strings, common and individual assumptions, the confirmed cause of a run-time error apart
+# from the evaluator's auxiliary output, realizability). The page reads the normalised form only.
 
 def cell(v):
-    """A value of a table cell as {t, v}: INT64 as a decimal string whether the report wrote a JSON number
-    (the present format) or a string (the format under way), so that no value passes through a float."""
+    """A value of a table cell as {t, v}. The reports (`flowtract-verify-output/2`) write a value with its
+    type, an INT64 as a decimal string: that string is handed on as it is and is never read as a number.
+    The other forms are those of the example-judgement research output."""
     if v is None:
         return {"t": "null"}
+    if isinstance(v, dict) and set(v) == {"type", "value"}:
+        if v["value"] is None:
+            return {"t": "null", "ty": v["type"]}
+        if v["type"] == "BOOL":
+            return {"t": "bool", "ty": "BOOL", "v": "TRUE" if v["value"] is True else "FALSE" if v["value"] is False else str(v["value"])}
+        return {"t": "int" if v["type"] == "INT64" else "text", "ty": v["type"], "v": v["value"] if isinstance(v["value"], str) else json.dumps(v["value"])}
     if isinstance(v, bool):
         return {"t": "bool", "v": "TRUE" if v else "FALSE"}
     if isinstance(v, int):
@@ -57,7 +64,7 @@ def cell(v):
 
 
 def table(t):
-    return {"table": t.get("table"), "columns": t.get("columns") or [], "rows": [[cell(v) for v in r] for r in t.get("rows") or []]}
+    return {"table": t.get("table"), "columns": t.get("columns") or [], "columnTypes": t.get("columnTypes") or [], "rows": [[cell(v) for v in r] for r in t.get("rows") or []]}
 
 
 def names(items):
@@ -69,40 +76,52 @@ def proposition(p):
             "statement": p.get("statement"), "statementDigest": p.get("statementDigest"), "result": p.get("result"),
             "reasons": p.get("reasons") or [], "scope": p.get("scope"), "text": p.get("text"), "goal": p.get("goal"),
             "stated": names(p.get("statedAssumptions")), "used": names(p.get("usedAssumptions")),
+            "common": p.get("commonAssumptions"), "individual": p.get("individualAssumptions"), "assumptionsText": p.get("assumptionsText"),
             "evidence": [{"role": e.get("role"), "proof": e.get("proof"), "witness": e.get("witness"), "accepted": e.get("accepted"),
                           "facts": e.get("facts") or {}} for e in p.get("evidence") or []]}
 
 
 def assumptions(a):
-    """The stated assumptions in their classes. `scope` (common / individual) is read where the report gives
-    it under one of the names tried here; the present format gives none, and the page then says so."""
+    """The stated assumptions in their classes, each with its `scope` (`declaredSchema`, `common` or
+    `individual`) and the propositions an individual one is stated for, as the report gives them."""
     out = []
     for cls, key in (("outside", "needingOutsideConfirmation"), ("unused", "unusedInThisRun"), ("undetermined", "undetermined")):
         for x in (a or {}).get(key) or []:
-            scope = x.get("scope") or x.get("level") or ("common" if x.get("common") is True else None)
             out.append({"name": x.get("name"), "digest": x.get("digest"), "tables": x.get("tables") or [], "about": x.get("about"),
-                        "class": cls, "scope": scope if scope in ("common", "individual") else None,
-                        "propositions": x.get("propositions") or [], "text": x.get("text")})
+                        "class": cls, "scope": x.get("scope"), "propositions": x.get("statedForPropositions") or [], "text": x.get("text")})
     return out
+
+
+def stated(a):
+    s = (a or {}).get("stated") or {}
+    return {"common": s.get("common") or [], "individual": [{"name": x.get("name"), "propositions": x.get("propositions") or []} for x in s.get("individual") or []],
+            "text": s.get("text")}
 
 
 def counterexample(c):
     content = c.get("content") or {}
     outcome = content.get("outcome") or {}
-    details = []
-    # a detail the kernel confirmed (format under way) is kept apart from one the evaluator computed
-    for key, confirmed in (("confirmedDetail", True), ("computedDetail", False)):
-        for d in outcome.get(key) or []:
-            details.append({"node": d.get("node"), "row": [cell(v) for v in d.get("row") or []], "error": d.get("error"),
-                            "kind": d.get("kind"), "place": d.get("place") or d.get("expression"), "confirmed": confirmed})
+    cause, aux, real = outcome.get("cause"), outcome.get("auxiliary") or {}, c.get("realizability") or {}
+    if cause:   # what the kernel confirmed (or, for a candidate, did not): kept apart from the evaluator's output
+        call = cause.get("call")
+        cause = {"confirmed": cause.get("confirmedByKernel") is True, "node": cause.get("node"), "sourceTable": cause.get("sourceTable"),
+                 "part": cause.get("part") or {}, "partText": cause.get("partText"), "row": [cell(v) for v in cause.get("row") or []],
+                 "error": cause.get("error") or {}, "text": cause.get("text"),
+                 "call": None if not call else {"function": call.get("function"), "safe": call.get("safe"), "arguments": [cell(v) for v in call.get("arguments") or []]}}
+    details = [{"node": d.get("node"), "row": [cell(v) for v in d.get("row") or []], "error": d.get("error") if isinstance(d.get("error"), str) else json.dumps(d.get("error"), ensure_ascii=False),
+                "raw": json.dumps({k: v for k, v in d.items() if k not in ("node", "row", "error")}, ensure_ascii=False)} for d in aux.get("computedDetail") or []]
     return {"proposition": c.get("proposition"), "violates": c.get("violates"), "requirement": c.get("requirement"),
             "requirementTitle": c.get("requirementTitle"), "condition": c.get("condition"), "statement": c.get("statement"),
             "refutedGoal": c.get("refutedGoal"), "target": c.get("target"), "upstream": c.get("upstream") or {},
             "premises": c.get("premisesThatHold") or {}, "expected": c.get("expected"), "reason": c.get("reason"),
             "confirmed": c.get("confirmed") or {}, "scope": c.get("scope"), "scopeText": c.get("scopeText"),
+            "reproducedOnBigQuery": c.get("reproducedOnBigQuery"),
+            "realizability": {"inFormalModel": real.get("inFormalModel"), "inRealEnvironment": real.get("inRealEnvironment"), "text": real.get("text"),
+                              "nullInRequired": real.get("nullInRequiredColumns") or [], "nullInRequiredText": real.get("nullInRequiredColumnsText")},
             "inputs": [table(t) for t in content.get("inputs") or []],
-            "outcome": {"kind": outcome.get("kind"), "text": outcome.get("text"), "computedNote": outcome.get("computedNote"),
-                        "details": details, **(table(outcome) if outcome.get("kind") == "success" else {})},
+            "outcome": {"kind": outcome.get("kind"), "text": outcome.get("text"), "cause": cause, "causeText": outcome.get("causeText"),
+                        "auxiliary": {"confirmed": aux.get("confirmedByKernel"), "text": aux.get("text"), "note": aux.get("computedNote"), "details": details},
+                        **(table(outcome) if outcome.get("kind") == "success" else {})},
             "authorNote": (content.get("authorNote") or {}).get("text")}
 
 
@@ -112,7 +131,7 @@ def adapt_report(raw):
             "target": (raw.get("identity") or {}).get("target"), "identity": raw.get("identity") or {},
             "props": [proposition(p) for p in raw.get("propositions") or []],
             "normal": proposition(raw["normalExecution"]) if raw.get("normalExecution") else None,
-            "unformalized": raw.get("unformalizedConditions") or [], "assumptions": assumptions(raw.get("assumptions")),
+            "unformalized": raw.get("unformalizedConditions") or [], "assumptions": assumptions(raw.get("assumptions")), "stated": stated(raw.get("assumptions")),
             "premises": raw.get("outsidePremises") or [], "trust": raw.get("trustBoundary") or [],
             "counterexamples": [counterexample(c) for c in raw.get("counterexamples") or []],
             "closure": raw.get("closure") or {}, "notAnalysed": raw.get("notAnalysed") or [],

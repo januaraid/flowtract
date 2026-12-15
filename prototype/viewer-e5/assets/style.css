@@ -228,7 +228,11 @@ table.data .c-null { color: var(--soft); font-style: italic; } table.data .c-boo
 table.data .omit { border-style: dashed; color: var(--soft); background: repeating-linear-gradient(-45deg, #fff, #fff 5px, var(--rule2) 5px, var(--rule2) 6px); text-align: center; font-weight: 400; }
 table.data td.em { outline: 3px solid var(--bad); outline-offset: -3px; font-weight: 700; background: #fff3f0; }
 table.data tr.em-row td { background: #fff3f0; font-weight: 700; } table.data tr.em-row td:first-child { box-shadow: inset 5px 0 0 var(--bad); }
-.em-m { display: block; font-family: var(--sans); font-size: .72rem; color: var(--bad); }
+.th-ty { display: block; font-family: var(--mono); font-size: .68rem; font-weight: 400; color: var(--soft); }
+.cx-cause { border: 1px solid var(--rule); border-left: 5px solid var(--ok); padding: .4em .9em .5em; margin: .6em 0; background: #fff; }
+.cx-cause h4 { margin: .2em 0 .4em; font-size: 1rem; } .cx-nocause { border-left-color: var(--warn); }
+.cx-em, .cx-arg { background: #fff3f0; outline: 2px solid var(--bad); outline-offset: 1px; padding: 0 .25em; font-weight: 700; }
+.cx-call { font-size: 1rem; }
 table.data .empty { text-align: center; color: var(--soft); font-family: var(--sans); }
 .data-wrap { overflow-x: auto; } .omit-note { font-size: .84rem; color: var(--soft); margin: .2em 0; }
 .cx-facts { border: 1.5px solid var(--ok); background: #fff; padding: .5em .9em; } .cx-aux { border: 1.5px dotted var(--soft); padding: .5em .9em; }

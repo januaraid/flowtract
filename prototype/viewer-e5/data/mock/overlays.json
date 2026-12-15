@@ -1,28 +1,94 @@
 {
- "_about": "MOCK. Things the real fixture does not have, added so that their display can be reviewed: stated assumptions in the classes of the report with the common/individual distinction, a larger dependency closure, the states of a saved result, and the emphasis of the relevant cells of a counterexample. None of it comes from a run of the product.",
+ "_about": "MOCK. Things no real report of the prototype has, added so that their display can be reviewed: assumptions written by a user in the classes `unused` and `undetermined`, a larger dependency closure, the states of a saved result. None of it comes from a run of the product.",
  "assumptions": [
-  {"name": "A-01 注文番号は一意である", "scope": "common", "tables": ["flowtract-fixture.raw.orders"], "class": "unused",
-   "text": "raw.orders の order_id は、行ごとに異なる。", "propositions": [], "requirements": []},
-  {"name": "A-02 金額は上限未満である", "scope": "individual", "tables": ["flowtract-fixture.raw.orders"], "class": "outside",
-   "text": "raw.orders の amount_cents は 9223372036854775807 より小さい。", "propositions": ["flowtract:normal-execution"], "requirements": []},
-  {"name": "A-03 顧客は存在する", "scope": "individual", "tables": ["flowtract-fixture.raw.customers"], "class": "undetermined",
-   "text": "raw.orders の customer_id は、raw.customers に在る。", "propositions": ["R-02.only-qualifying"], "requirements": ["R-02"]}
+  {
+   "name": "A-01 注文番号は一意である",
+   "scope": "common",
+   "tables": [
+    "flowtract-fixture.raw.orders"
+   ],
+   "class": "unused",
+   "text": "raw.orders の order_id は、行ごとに異なる。",
+   "propositions": [],
+   "requirements": []
+  },
+  {
+   "name": "A-03 顧客は存在する",
+   "scope": "individual",
+   "tables": [
+    "flowtract-fixture.raw.customers"
+   ],
+   "class": "undetermined",
+   "text": "raw.orders の customer_id は、raw.customers に在る。",
+   "propositions": [
+    "R-02.only-qualifying"
+   ],
+   "requirements": [
+    "R-02"
+   ]
+  }
  ],
  "environment": [
-  {"text": "BigQuery の割り当て、リソースの上限、権限、ジョブやフレームワークの障害は、形式意味論に無く、正常実行の命題の対象ではない。", "source": "report"}
+  {
+   "text": "BigQuery の割り当て、リソースの上限、権限、ジョブやフレームワークの障害は、形式意味論に無く、正常実行の命題の対象ではない。",
+   "source": "report"
+  }
  ],
  "pipeline": {
   "target": "shop.mart.customer_revenue",
   "nodes": [
-   {"name": "shop.mart.customer_revenue", "kind": "table", "role": "target", "support": "supported", "reads": ["shop.staging.stg_orders", "shop.staging.stg_customers"]},
-   {"name": "shop.staging.stg_orders", "kind": "view", "role": "internal", "support": "supported", "reads": ["shop.raw.orders"]},
-   {"name": "shop.staging.stg_customers", "kind": "view", "role": "internal", "support": "supported", "reads": ["shop.raw.customers"]},
-   {"name": "shop.raw.orders", "kind": "source", "role": "external", "support": "declared", "reads": []},
-   {"name": "shop.raw.customers", "kind": "source", "role": "external", "support": "declared", "reads": []}
+   {
+    "name": "shop.mart.customer_revenue",
+    "kind": "table",
+    "role": "target",
+    "support": "supported",
+    "reads": [
+     "shop.staging.stg_orders",
+     "shop.staging.stg_customers"
+    ]
+   },
+   {
+    "name": "shop.staging.stg_orders",
+    "kind": "view",
+    "role": "internal",
+    "support": "supported",
+    "reads": [
+     "shop.raw.orders"
+    ]
+   },
+   {
+    "name": "shop.staging.stg_customers",
+    "kind": "view",
+    "role": "internal",
+    "support": "supported",
+    "reads": [
+     "shop.raw.customers"
+    ]
+   },
+   {
+    "name": "shop.raw.orders",
+    "kind": "source",
+    "role": "external",
+    "support": "declared",
+    "reads": []
+   },
+   {
+    "name": "shop.raw.customers",
+    "kind": "source",
+    "role": "external",
+    "support": "declared",
+    "reads": []
+   }
   ],
   "outside": [
-   {"name": "shop.mart.daily_revenue_mv", "why": "閉包の外（今回の検証の対象ではない）。種類: materialized view"},
-   {"name": "shop.mart.events_partitioned", "why": "閉包の外（今回の検証の対象ではない）"}
+   {
+    "name": "shop.mart.daily_revenue_mv",
+    "why": "閉包の外（今回の検証の対象ではない）。種類: materialized view"
+   },
+   {
+    "name": "shop.mart.events_partitioned",
+    "why": "閉包の外（今回の検証の対象ではない）"
+   }
   ]
  },
  "saved": {
@@ -30,7 +96,14 @@
    "schema": "flowtract-review-result/1（仮の名前）",
    "target": "flowtract-fixture.mart.valid_orders",
    "established": true,
-   "identity": {"specification": "sha256:…", "implementation": "sha256:…", "schemas": "sha256:…", "proofs": "sha256:…", "semanticsDigest": "sha256:…", "analyzer": "sha256:…"},
+   "identity": {
+    "specification": "sha256:…",
+    "implementation": "sha256:…",
+    "schemas": "sha256:…",
+    "proofs": "sha256:…",
+    "semanticsDigest": "sha256:…",
+    "analyzer": "sha256:…"
+   },
    "propositions": "（命題ごとの結果、理由、使われた前提）",
    "normalExecution": "（結果、理由）",
    "unformalizedConditions": "（一覧）",
@@ -39,12 +112,12 @@
    "counterexamples": "（確認された反例の内容）"
   },
   "runInfo": {
-   "startedAt": "2026-12-15T10:21:07Z", "durationSeconds": 9.9, "peakMemoryMiB": 941,
-   "project": "（ローカルの絶対パス）", "buildArea": "（一時ディレクトリの名前）", "host": "（実行環境の識別子）"
+   "startedAt": "2026-12-15T10:21:07Z",
+   "durationSeconds": 9.9,
+   "peakMemoryMiB": 941,
+   "project": "（ローカルの絶対パス）",
+   "buildArea": "（一時ディレクトリの名前）",
+   "host": "（実行環境の識別子）"
   }
- },
- "emphasis": {
-  "scene1-filter-removed": {"input": [{"table": 0, "row": 0, "column": "amount_cents"}], "output": [{"row": 0, "column": "amount_cents"}],
-   "note": "金額が 0 の値。要件 R-01 は、出力の金額が 0 より大きいことを求める。"}
  }
 }

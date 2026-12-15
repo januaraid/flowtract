@@ -28,7 +28,8 @@ OUT = HERE / "data" / "real"
 # The requirements of Flowtract's own specification that are shown in full (directive: REQ-01 condition 1,
 # a complex proposition, one with many variables, normal execution and proof checking — REQ-08).
 FULL = ["REQ-01", "REQ-08"]
-REPORTS = ["valid-orders", "scene1-filter-removed", "scene3-run-time-error", "scene6-row-the-filter-drops"]
+REPORTS = ["valid-orders", "scene1-filter-removed", "scene1-cancelled-order", "scene3-run-time-error", "scene3-abs",
+           "scene6-row-the-filter-drops", "scene6-cause-stated", "scene9-common", "scene9-individual"]
 
 
 def load(path):
@@ -130,7 +131,9 @@ def shop(catalog_dir, real):
     sys.path.insert(0, str(REPO / "scripts"))
     import check_counterexample as cc  # the SQL the scene generators put into the compile result
     scene_sql = {"scene1-filter-removed": cc.SQL["no-filter"], "scene3-run-time-error": cc.SQL["plus-one"],
-                 "scene6-row-the-filter-drops": cc.SQL["guarded"]}
+                 "scene6-row-the-filter-drops": cc.SQL["guarded"], "scene6-cause-stated": cc.SQL["guarded"],
+                 "scene1-cancelled-order": cc.SQL["no-filter"], "scene3-abs": cc.SQL["abs"],
+                 "scene9-common": cc.SQL["plus-one"], "scene9-individual": cc.SQL["plus-one"]}
     return {"systems": systems((project / "Shop" / "Requirements.lean").read_text(encoding="utf-8")), "decls": keep, "sql": sql,
             "sceneSql": scene_sql,
             "symbols": load(catalog_dir / "catalog.json")["symbols"]}

@@ -56,8 +56,9 @@ function pageHome() {
     h('h3', null, 'C. 反例のあるデータパイプライン'),
     h('ul', { class: 'index' },
       item(route('p', 'cx-filter', 'cx', '0'), '業務要件の違反（金額 0 の注文が出力される）', 'フィルタを外した SQL。設計案 2 つ。'),
-      item(route('p', 'cx-overflow', 'cx', '0'), '正常実行の失敗（amount_cents + 1 が INT64 の範囲を超える）', '原因となる入力の行、エラーの種類、処理箇所。'),
-      item(route('p', 'cx-guarded', 'cx', '0'), 'モデルの限界の例（フィルタが落とす行での失敗）', '評価器は失敗を計算していない反例。'),
+      item(route('p', 'cx-overflow', 'cx', '0'), '正常実行の失敗（amount_cents + 1 が INT64 の範囲を超える）', '確認済みの原因（行、SELECT の式、関数の引数の値、エラーの種類）と、入力の実現可能性。'),
+      item(route('p', 'cx-guarded', 'cx', '0'), 'モデルの限界の例（フィルタが落とす行での失敗）', '評価器は失敗を計算していない反例。原因を述べていないので、原因は確認されていない。'),
+      item(route('p', 'cx-guarded-cause', 'cx', '0'), '同じ反例に原因を述べたもの', '確認済みの原因（唯一とは限らない）と、補助情報（カーネルは未確認）の区別。'),
       item(route('p', 'cx-filter'), '反例がある場合の検証結果の概要', '「検証不成立」の見え方。')),
     h('h3', null, 'D. 変更差分のレビュー'),
     h('ul', { class: 'index' }, item(route('diff'), '要件体系の変更前後の比較（仮の例）', '前提の追加、条件の削除、形式化済み → 未形式化、証明済み → 未証明、対応範囲の縮小。')),
@@ -358,11 +359,32 @@ function pagePipePremises(pid) {
     sec('stated', '明示された前提（要件体系の著者が Lean に書いたもの）', 1, function () {
       var ul = h('ul', { class: 'as-list' });
       r.assumptions.forEach(function (a) { ul.appendChild(assumptionItem(a, r)); });
+      var users = r.stated.common.length + r.stated.individual.length;
+      return [h('p', { class: 'dim' }, users ? null : 'この対象の要件体系が明示している前提は、外部入力のスキーマの宣言だけである（共通前提 0 件、個別前提 0 件）。', prov(p.prov)), ul,
+        h('p', null, '前提は 2 種類だけである。', h('strong', null, '共通前提'), 'は、どの命題にも、正常実行にも前提となる。', h('strong', null, '個別前提'), 'は、それが書かれた命題と、正常実行の前提となる。正常実行は、共通前提と、すべての個別前提を合わせたもののもとで証明される。正常実行にだけ要る前提は、共通前提として書く。'),
+        english(r.stated.text)];
+    }),
+    sec('kinds', '共通前提と個別前提の見え方（実際の報告 2 件）', 1, function () {
+      var out = [h('p', null, 'この対象には利用者の書いた前提が無いので、共通前提と個別前提の見え方は、別の実行の報告で示す。フィクスチャの小さな要件体系（Shop.PipelineTest）に「どの注文の金額も INT64 の最大値ではない」という前提を足し、SQL を ', h('code', null, 'amount_cents + 1'), ' に差し替えたもの（scripts/check_counterexample.py の場面 9 が作るプロジェクト）に対する、実際の verify の報告である。この対象（mart.valid_orders の要件体系）の前提ではない。')];
+      [['scene9-common', '共通前提として書いた場合'], ['scene9-individual', '個別前提として書いた場合']].forEach(function (x) {
+        var q = D.reports[x[0]], ul = h('ul', { class: 'as-list' }), tb = h('tbody');
+        if (!q) { out.push(h('p', null, x[1] + ': 報告が、この試作のデータに無い。')); return; }
+        q.assumptions.filter(function (a) { return a.scope !== 'declaredSchema'; }).forEach(function (a) { ul.appendChild(assumptionItem(a, q)); });
+        q.props.concat(q.normal ? [q.normal] : []).forEach(function (pr) {
+          tb.appendChild(h('tr', null, h('td', null, pr === q.normal ? '正常実行（Flowtract が生成）' : h('code', null, pr.id)), h('td', null, mark(pr.result)),
+            h('td', null, (pr.common || []).join('、') || '（無し）'), h('td', null, (pr.individual || []).join('、') || '（無し）')));
+        });
+        out.push(h('h3', null, x[1], ' ', prov('reportScene9')),
+          h('p', null, '検証の結果: ', h('strong', null, q.established ? '検証成立（終了コード ' + q.exit + '）' : '検証不成立（終了コード ' + q.exit + '）'), '。要件体系の前提の一覧: 共通前提 ' + q.stated.common.length + ' 件、個別前提 ' + q.stated.individual.length + ' 件',
+            q.stated.individual.length ? '（' + q.stated.individual.map(function (i) { return i.name + ' → ' + i.propositions.join('、'); }).join('; ') + '）' : '', '。'),
+          ul,
+          h('div', { class: 'scroll-x' }, h('table', { class: 'plain' }, h('thead', null, h('tr', null, h('th', null, '命題'), h('th', null, '判定'), h('th', null, 'この命題の共通前提'), h('th', null, 'この命題の個別前提'))), tb)));
+      });
+      out.push(h('p', { class: 'dim' }, '前提の内容（Lean の docstring や述語）は、報告には入っていない。製品では、カタログの側の前提の定義と読み下しを、ここに並べる。'));
       var mock = h('ul', { class: 'as-list' });
       D.overlays.assumptions.forEach(function (a) { mock.appendChild(assumptionItem(a, null)); });
-      return [h('p', { class: 'dim' }, 'このフィクスチャの要件体系が明示している前提は、外部入力のスキーマの宣言だけである。', prov(p.prov)), ul,
-        mockBlock('mockOverlay', h('p', null, '共通前提・個別前提と、3 つの分類の見え方を確かめるための仮の前提:'), mock,
-          h('p', { class: 'dim' }, '正常実行の命題は、共通前提と、すべての個別前提を合わせたもののもとで証明される。'))];
+      out.push(mockBlock('mockOverlay', h('p', null, '利用者の書いた前提が「今回の証明では未使用」「使用が判定できない」に分類された場合の見え方。この 2 つの分類を持つ実際の報告は無いので、仮の前提で示す:'), mock));
+      return out;
     }),
     sec('aread', '前提の読み下しの例', 2, function () {
       var rec = D.readings.records['Shop.CounterexampleTest.noZeroAmountOrders'];
@@ -649,5 +671,21 @@ function pageHostile() {
       var ok = typeof window.__pwned === 'undefined';
       return h('strong', null, ok ? 'データ由来のスクリプトは実行されていない（window.__pwned は未定義）' : '失敗: データ由来のスクリプトが実行された');
     })())));
+  body.appendChild(sec('int64', 'INT64 の値が変わらずに表示されること（実際の報告による確認）', 1, function () {
+    var want = ['9223372036854775807', '-9223372036854775808', '9007199254740993'], box = h('div'), tables = h('div');
+    ['scene3-run-time-error', 'scene3-abs', 'scene1-cancelled-order'].forEach(function (k) {
+      var q = D.reports[k];
+      if (!q) return;
+      q.counterexamples.forEach(function (cx) { cx.inputs.forEach(function (t) { tables.appendChild(h('div', { class: 'cx-tname' }, h('code', null, k), ' の反例の入力 ', h('code', null, t.table))); tables.appendChild(dataTable(t, null, null)); }); });
+    });
+    var shown = Array.prototype.map.call(tables.querySelectorAll('td'), function (td) { return td.textContent; }), ul = h('ul', { id: 'int64-check' });
+    want.forEach(function (w) {
+      var ok = shown.indexOf(w) >= 0;
+      ul.appendChild(h('li', null, h('span', { class: 'st ' + (ok ? 'st-ok' : 'st-bad') }, h('span', { class: 'st-m' }, ok ? '✓' : '✕'), ok ? '表示されている' : '表示されていない'), ' ', h('code', null, w)));
+    });
+    box.appendChild(h('p', null, '報告は INT64 の値を 10 進の文字列で書く（', h('code', null, '{"type":"INT64","value":"…"}'), '）。この試作は、その文字列を数値に変換せず、そのまま表示する。JavaScript の数値にすると、2', h('sup', null, '53'), ' を超える値は変わってしまう（9007199254740993 は 9007199254740992 になる）。下の表のセルに、次の 3 つの文字列が 1 文字も変わらずに在ることを、ページのスクリプトが確かめる:'));
+    box.appendChild(ul); box.appendChild(tables);
+    return box;
+  }, prov('reportScene')));
   return { title: '安全性の確認', crumbs: crumbs([route(''), '入口']), body: body };
 }

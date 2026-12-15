@@ -32,12 +32,20 @@ Real data (`data/real/`, source revision and file list in `PROVENANCE.json`):
   texts and Lean source; the symbol reference.
 * `shop.json` — from the catalog data of the fixture project `testdata/shop/dataform/flowtract`, the
   requirement system as written in `Shop/Requirements.lean`, the compiled SQL of `mart.valid_orders`, and the
-  replaced SQL of the three counterexample scenes.
+  replaced SQL of the scenes.
 * `valid-orders.json` — the report of `verify --format json` for the fixture's `Shop.systems` on the real
   Dataform artifact (established).
-* `scene1-filter-removed.json`, `scene3-run-time-error.json`, `scene6-row-the-filter-drops.json` — reports of
-  `verify --format json` produced by the scene generators of `scripts/check_counterexample.py` (compile results
-  with replaced SQL, which are not the output of Dataform; confirmed counterexamples).
+* `scene1-filter-removed.json`, `scene1-cancelled-order.json`, `scene3-run-time-error.json`, `scene3-abs.json`,
+  `scene6-row-the-filter-drops.json`, `scene6-cause-stated.json` — reports of `verify --format json`
+  (`flowtract-verify-output/2`) produced by the scene generators of `scripts/check_counterexample.py` (compile
+  results with replaced SQL, which are not the output of Dataform; confirmed counterexamples). The confirmed
+  cause of a run-time error (`outcome.cause`), the evaluator's auxiliary output (`outcome.auxiliary`), the
+  realizability statement and the typed values come from these reports. Scene 6 is there twice: its data
+  without a stated cause and with one.
+* `scene9-common.json`, `scene9-individual.json` — reports of `verify` (both established) for the projects
+  scene 9 builds: the small test system `Shop.PipelineTest` with one assumption written once as a common and
+  once as an individual assumption, on replaced SQL. They are the real source of the display of common and
+  individual assumptions; they are not reports about `mart.valid_orders`, and the screen says so.
 * `translate-valid-orders.json` — the answer of `translate --format json` (dependency closure, input schema).
 * `example-verdicts.json` — the verdict tables printed by the research prototype `research/example-judgement`
   (format `flowtract-example-judgement-prototype/1`). Real output of that study, **not a product function**.
@@ -58,14 +66,20 @@ output has 774 records (37.5 MB) and is not committed here; `build.py --readings
 assumption) and writes them to `data/real/readings.json` (table nodes that repeat a node of the reading are
 stored as a reference to it; nothing else is changed). The page renders the segments of a reading in the given
 order and writes no word of a reading itself; display aliases and the table form are those of the research
-output. There is no hand-written reading and no prototype-derived alias or table any more. A proposition
+output. There is no hand-written reading and no prototype-derived alias or table any more. The readings were computed at a1dfd3c and are shown
+beside catalog data of a later revision (see `PROVENANCE.json`); nothing compares the two, and the provenance
+mark of a reading names its own commit. A proposition
 without a record is shown as "読み下し無し" with the reason. `#/readings` shows three good and three weak
 records side by side and the class counts of all 774 records.
 
 Mock data (`data/mock/`): use scenes (`scenes.json`), the Lean-notation notes (`leanref.json`), the difference example
-(`diff.json`), items the real fixture does not have (`overlays.json`: common and individual assumptions in the
-three classes, a larger pipeline, the split of a saved result, the emphasis of cells in a counterexample) and
-the hostile strings (`hostile.json`).
+(`diff.json`), items no real report has (`overlays.json`: a user-written assumption in the classes "unused" and
+"undetermined", a larger pipeline, the split of a saved result) and the hostile strings (`hostile.json`).
+
+No longer mock: common and individual assumptions (the two reports of scene 9) and the emphasis in a
+counterexample of normal execution (exactly the row of the confirmed cause in the input table, and the
+select-list column and the argument values of the failing call in the cause box). The mock emphasis of a cell
+in a business-rule counterexample was dropped: the report states no cause for one, and no cell is emphasised.
 
 Not real in any screen: the state of a saved result (the page does not compare a report with a specification;
 a switch simulates the four states), and every difference.
@@ -73,10 +87,10 @@ a switch simulates the four states), and every difference.
 ## Where the report format is known
 
 `build.py` is the only place that knows the formats of the product (`adapt_report`, `adapt_translate`) and of
-the example study (`adapt_examples`). The page works on the adapted shape. INT64 values are carried as decimal
-strings (a JSON number would lose precision in a browser); a value arriving as a number or as a string is
-accepted. Assumptions accept an optional scope (common / individual); the detail of a run-time error accepts a
-confirmed and a computed form.
+the example study (`adapt_examples`). The page works on the adapted shape. A value of a report is
+`{"type": …, "value": …}` with an INT64 as a decimal string; the string is handed on and displayed as it is and
+is never read as a number, in Python or in the page. `#/hostile` has a check, on real reports, that
+9223372036854775807, -9223372036854775808 and 9007199254740993 are in the displayed cells unchanged.
 
 ## Page safety
 
