@@ -15,6 +15,7 @@ name = "Readback"
 # Constructed propositions that test the reading (cases/must-differ.txt).
 [[lean_lib]]
 name = "ReadbackCases"
+globs = ["ReadbackCases", "ReadbackCases.+"]
 
 [[lean_exe]]
 name = "readback"

@@ -293,7 +293,7 @@ def tableOf (about : About) (ps : Array B) (rd : Rd) : RM (String × String) := 
     let name ← varName b
     let role := about.vars.find? (·.1 == name)
     let ta ← typeAbout b
-    let ty := (← typeSeg b.tySegs).text
+    let ty := (← typeSeg b.ty).text
     let j := jobj [("name", jq name), ("type", jq ty), ("quantifier", jq quant), ("path", jq b.path),
       ("premise", if b.prop then "true" else "false"),
       ("range", match range with | some s => s.json | none => "null"),
@@ -304,9 +304,9 @@ def tableOf (about : About) (ps : Array B) (rd : Rd) : RM (String × String) := 
         | some m => jobj [("provenance", jq "author"), ("mean", jq m)]
         | none => "null")]
     let t := "　・" ++ (match range with | some s => s.text ++ " に現れる" | none => "") ++
-      (if quant == "all" then "すべての " else "引数 ") ++ name ++ "（" ++ ty ++ "）" ++
+      (if quant == "all" then "すべての " else "引数 ") ++ safeName name ++ "（" ++ ty ++ "）" ++
       (if range.isSome then logicPhrase "all-in-note" else "") ++
-      (match role with | some (_, r, _) => " 〔著者の記述: " ++ r ++ "〕" | none => "")
+      (match role with | some (_, r, _) => " 〔著者の記述: " ++ safeAuthor r ++ "〕" | none => "")
     return (j, t)
   let mut vars0 : Array (String × String) := #[]
   for b in ps do vars0 := vars0.push (← row "parameter" b none)
@@ -384,6 +384,7 @@ def process (ent : Entry) : MetaM (String × Stat) := do
   let some e0 ← ent.term | fail "no-term" ""
   let e := strip e0
   let lean ← leanText e
+  resetRecord
   let n ← try conv e catch _ => return ← fail "model-error" lean
   if !(rebuild n == e) then return ← fail "roundtrip" lean
   let (ps, body, bp) := params n ""
@@ -400,7 +401,7 @@ def process (ent : Entry) : MetaM (String × Stat) := do
   let header : RM String := do
     if ps.isEmpty then return ""
     let mut parts : Array String := #[]
-    for b in ps do parts := parts.push ((← varName b) ++ "（" ++ (← typeSeg b.tySegs).text ++ "）")
+    for b in ps do parts := parts.push (safeName (← varName b) ++ "（" ++ (← typeSeg b.ty).text ++ "）")
     return "引数 " ++ "、".intercalate parts.toList ++ " について："
   let run : RM (Node × String × String × String × Array (String × String) × String) := do
     let node ← block rd
@@ -418,8 +419,22 @@ def process (ent : Entry) : MetaM (String × Stat) := do
         ("reading", seg.json), ("lean", jq (oneLine (← (leanText ae : MetaM _))))],
         "【式" ++ toString id ++ "】 ＝ " ++ seg.text)
     return (node, tj, tt, linear.text, legend, ← header)
+  -- what the reading has to say although nobody wrote it (`Readback.Said`): the analysis of
+  -- the proposition, and of every unfolded definition on the way; the passes are repeated
+  -- until nothing more has to be said
+  ensureAnalyzed n
+  let mut (_, st1) ← (withBs ps.toList (run.run (init {} true true)) : MetaM _)
+  let mut saidSize := (← (stamp : IO _))
+  let mut again := true
+  while again do
+    ensureAnalyzed n
+    let (_, st1') ← (withBs ps.toList (run.run (init {} true true)) : MetaM _)
+    st1 := st1'
+    let size := (← (stamp : IO _))
+    again := size != saidSize
+    saidSize := size
+  let saidCount := (← (saidRef.get : IO _)).size
   -- first pass: which constants and variables the reading names; second pass: short names
-  let (_, st1) ← (withBs ps.toList (run.run (init {} true true)) : MetaM _)
   let short := shortNames st1.allConsts st1.usedNames
   let ((node, tj, tt, linear, legend, header), st) ← (withBs ps.toList (run.run (init short true true)) : MetaM _)
   -- the same reading without aliases and without unfolding, for the comparison of texts
@@ -432,6 +447,12 @@ def process (ent : Entry) : MetaM (String × Stat) := do
     catch _ => pure ""
   let plain ← plainOf body
   -- exchanged relations, connectives and quantifiers must read differently
+  -- what the readings of the proposition itself needed, before the exchanged variants
+  -- (which are not terms of the specification) are rendered
+  let unreadable ← (unreadableRef.get : IO _)
+  let unreadableText ← (unreadableTextRef.get : IO _)
+  let leanNames0 ← (leanNamesRef.get : IO _)
+  let (ladder1, ladder2) ← (ladderRef.get : IO _)
   let muts := mutants body
   let mut detected := 0
   for m in muts do
@@ -454,6 +475,10 @@ def process (ent : Entry) : MetaM (String × Stat) := do
     else if bare.isEmpty then "B1" else "B2"
   let paramsJ := jarr (ps.toList.map fun b =>
     jobj [("name", jq (names.getD b.fv.fvarId! (nameOf b.name))), ("path", jq b.path)])
+  -- a part in Lean's notation that does not read back: no reading
+  if let some why := unreadable then
+    return (jobj (base ++ [("lean", jq lean), ("reading", "null"), ("none", jq why),
+      ("part", jq unreadableText)]), { stat with why })
   let frame := frameOf ent.kind
   let legendT := if legend.isEmpty then [] else
     ["ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。"] ++ legend.toList.map (·.2)
@@ -463,11 +488,14 @@ def process (ent : Entry) : MetaM (String × Stat) := do
   -- one, as the last line of every text form, so that two readings that name different
   -- constants by the same short name are different texts
   let namePairs := st.allConsts.toList.filterMap fun c =>
-    let full := c.toString (escape := true)
-    let shown := noBreak ((short[c]?).getD full)
-    if shown == noBreak full then none else some (shown, noBreak full)
-  let namesT := if namePairs.isEmpty then [] else
-    [logicPhrase "names" ++ "、".intercalate (namePairs.map fun (a, b) => a ++ " ＝ " ++ b)]
+    let full := fullName c
+    let shown := safeName ((short[c]?).getD (c.toString (escape := true)))
+    if shown == full then none else some (shown, full)
+  -- the constants inside parts in Lean's notation whose full name the text does not show
+  let leanNames := (leanNames0.toList.filter fun c => !st.allConsts.contains c).map fullName
+  let namesT := (if namePairs.isEmpty then [] else
+    [logicPhrase "names" ++ "、".intercalate (namePairs.map fun (a, b) => a ++ " ＝ " ++ b)]) ++
+    (if leanNames.isEmpty then [] else [logicPhrase "lean-names" ++ "、".intercalate leanNames])
   let textBody := join (pre ++ [node.text false] ++ legendT)
   let textUnfoldedBody := join (pre ++ [node.text true] ++ legendT)
   let text := join ([textBody] ++ namesT)
@@ -495,6 +523,9 @@ def process (ent : Entry) : MetaM (String × Stat) := do
     ("tableText", jq tableText),
     ("linearText", jq linear),
     ("names", jarr (namePairs.map fun (a, b) => jobj [("short", jq a), ("full", jq b)])),
+    ("leanNames", jarr (leanNames.map jq)),
+    ("said", toString saidCount),
+    ("notationSteps", jarr [toString ladder1, toString ladder2]),
     ("constants", jarr (st.allConsts.toList.map fun c => jq (c.toString (escape := true)))),
     ("constantsWithoutAuthorMeaning", jarr (bare.toList.map jq)),
     ("distributionConstantsWithoutPhrase", jarr (distBare.toList.map jq)),
@@ -534,6 +565,7 @@ def glossaryEntry (c : Name) : MetaM (String × Array Name) := do
     if recursiveBody env c v.value then return none' "recursive"
     if Generator.sizeUpTo 1500 v.value > 1500 then return none' "too-large"
     let e := strip v.value
+    resetRecord
     let n ← try conv e catch _ => return none' "model-error"
     if !(rebuild n == e) then return none' "roundtrip"
     let (ps, body, bp) := params n ""
@@ -546,7 +578,7 @@ def glossaryEntry (c : Name) : MetaM (String × Array Name) := do
         let header : RM String := do
           if ps.isEmpty then return ""
           let mut parts : Array String := #[]
-          for b in ps do parts := parts.push ((← varName b) ++ "（" ++ (← typeSeg b.tySegs).text ++ "）")
+          for b in ps do parts := parts.push (safeName (← varName b) ++ "（" ++ (← typeSeg b.ty).text ++ "）")
           return "引数 " ++ "、".intercalate parts.toList ++ " について：\n"
         if isP then
           let rd ← read cfg 0 body bp
@@ -554,8 +586,19 @@ def glossaryEntry (c : Name) : MetaM (String × Array Name) := do
           (do let x ← block rd; return (x, ← header) : RM _).run init
         else
           (do let s ← term body bp; return (Node.mk "term" (ruleOfSeg s) bp #[s] #[] none, ← header) : RM _).run init)
-    let (_, st1) ← pass {}
+    ensureAnalyzed n
+    let mut (_, st1) ← pass {}
+    let mut saidSize := (← (stamp : IO _))
+    let mut again := true
+    while again do
+      ensureAnalyzed n
+      let (_, st1') ← pass {}
+      st1 := st1'
+      let size := (← (stamp : IO _))
+      again := size != saidSize
+      saidSize := size
     let ((node, header), st) ← pass (shortNames st1.allConsts st1.usedNames)
+    if let some why ← (unreadableRef.get : IO _) then return none' why
     return (jobj (base ++ [("formula", formulaJ n), ("reading", node.json), ("text", jq (header ++ node.text)),
       ("proposition", if isP then "true" else "false")]), st.allConsts)
   | _ => return none' kind
@@ -653,22 +696,30 @@ unsafe def run (argv : List String) : IO UInt32 := do
     catch e => IO.eprintln s!"{e}"; return 3
   let core ← try Generator.coreEnvironment catch e => IO.eprintln s!"Lean distribution: {e}"; return 5
   let env := Generator.graft core env0
-  -- the same modules once more, with the instance tables, for the question "is this the
-  -- instance that instance resolution finds" (hidden instance arguments)
+  -- the same modules once more, with the extension states (instances, notations,
+  -- elaborators): instance resolution and the check of Lean's notation run in it
   enableInitializersExecution
   let envI ← try importModules (roots.toArray.map fun r => { module := r }) {} (loadExts := true)
     catch e => IO.eprintln s!"{e}"; return 3
   instanceEnv.set (some envI)
+  baseEnvRef.set (some envI)
   let entries := flowtractEntries ++ projectEntries env a.modules ++ casesEntries env a.cases
   let conditions := Flowtract.Traceability.requirements.foldl (fun acc r => acc + r.guarantees.length) 0
   let withProp := Flowtract.Traceability.requirements.foldl
     (fun acc r => acc + (r.guarantees.filter (!·.statements.isEmpty)).length) 0
   let mut records : Array String := #[]
   let mut stats : Array Stat := #[]
+  let trace := (← IO.getEnv "READBACK_TRACE").isSome
+  let entries := match (← IO.getEnv "READBACK_LIMIT").bind (·.toNat?) with
+    | some k => entries.take k
+    | none => entries
   for ent in entries do
     let ctx : Core.Context :=
       { fileName := "<readback>", fileMap := default, maxHeartbeats := 0
         currNamespace := ent.id.getPrefix, openDecls := [] }
+    let t0 ← IO.monoMsNow
+    let t1 ← IO.monoMsNow
+    if trace then IO.eprintln s!"{ent.id} env {t1 - t0} ms"
     let r ← try
         let (x, _) ← ((process ent).run' {}).toIO ctx { env }
         pure x
@@ -676,6 +727,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
         pure (jobj [("id", jq ent.id.toString), ("corpus", jq ent.corpus), ("kind", jq ent.kind),
           ("reading", "null"), ("none", jq ("exception: " ++ toString ex))],
           { id := ent.id.toString, corpus := ent.corpus, kind := ent.kind, why := "exception" })
+    if trace then IO.eprintln s!"{ent.id} done {(← IO.monoMsNow) - t1} ms"
     records := records.push r.1
     stats := stats.push r.2
   -- the glossary: constants the readings name, and the constants their bodies name (one level)
@@ -811,6 +863,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   if let some file := a.mustDiffer then
     let text ← try IO.FS.readFile file catch e => IO.eprintln s!"{e}"; return 3
     let mut pairs := 0
+    let mut unread := 0
     for line in text.splitOn "\n" do
       let ws := (line.trimAscii.toString.splitOn " ").filter (· ≠ "")
       match ws with
@@ -819,7 +872,10 @@ unsafe def run (argv : List String) : IO UInt32 := do
         pairs := pairs + 1
         match stats.find? (·.id == x), stats.find? (·.id == y) with
         | some sx, some sy =>
-          if sx.cls == "D" || sy.cls == "D" then
+          if sx.cls == "D" && sy.cls == "D" then
+            -- neither has a reading: nothing that could be taken for the other
+            unread := unread + 1
+          else if sx.cls == "D" || sy.cls == "D" then
             failed := failed + 1; IO.eprintln s!"must-differ: no reading for {x} or {y}"
           else
             for (fx, fy, form) in List.zip sx.forms sy.forms |>.zip ["sentences with unfolding", "table", "one line", "sentences"] |>.map (fun ((p, q), f) => (p, q, f)) do
@@ -829,7 +885,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
       | [] => pure ()
       | _ => if !(line.trimAscii.toString.startsWith "#") then
           failed := failed + 1; IO.eprintln s!"must-differ: not a pair: {line}"
-    IO.println s!"\nmust-differ: {pairs} pairs, {failed} failures"
+    IO.println s!"\nmust-differ: {pairs} pairs, {failed} failures, {unread} pairs without any reading"
   if sameText.size > 0 then
     IO.eprintln s!"same text for different propositions: {sameText.size} groups (listed in summary.txt)"
     return 1

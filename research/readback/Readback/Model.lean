@@ -31,6 +31,21 @@ namespace Readback
 open Generator (jq jarr jobj)
 open Generator.Math (N conv rebuild strip)
 
+/-- The display model of a term, made once for a record: a second conversion of the same
+term gives the same model with the same bound variables (the analysis of what may be left
+unsaid and the rendering must speak of the same terms). `none`: no model that rebuilds to
+the term. -/
+initialize convRef : IO.Ref (Std.HashMap Expr (Option N)) ← IO.mkRef {}
+
+def convC (e : Expr) : MetaM (Option N) := do
+  if let some r := (← convRef.get)[e]? then return r
+  let r ← (try some <$> conv e catch _ => pure none : MetaM (Option N))
+  let r := match r with
+    | some n => if rebuild n == e then some n else none
+    | none => none
+  convRef.modify (·.insert e r)
+  return r
+
 /-- A bound variable of the reading model. -/
 structure B where
   name : Name
@@ -253,11 +268,11 @@ partial def read (cfg : Settings) (depth : Nat) (n : N) (p : String) : MetaM Rd 
     let some (_, b, body) := bOf p n | unreachable!
     -- a binder whose type is a proposition is a premise with a named proof
     let named : Option Rd ← if b.prop then (try
-          let tn ← conv b.ty
-          if rebuild tn == b.ty then
+          match ← convC b.ty with
+          | some tn =>
             let r ← read cfg depth tn (p ++ "/~")
             if rebuild (unread r) == b.ty then pure (some r) else pure none
-          else pure none
+          | none => pure none
         catch _ => pure none) else pure none
     if let some r := named then
       return ← withB b do return pre p (.named b r) (← read cfg depth body (p ++ "/0"))
@@ -294,8 +309,7 @@ partial def read (cfg : Settings) (depth : Nat) (n : N) (p : String) : MetaM Rd 
       match ← unfoldProp? cfg e with
       | none => return .atom p n none
       | some (c, e') =>
-        let n' ← conv (strip e')
-        if !(rebuild n' == strip e') then return .atom p n none
+        let some n' ← convC (strip e') | return .atom p n none
         let rd' ← read cfg (depth + 1) n' (p ++ "!")
         if !(rebuild (unread rd') == strip e') then return .atom p n none
         return .atom p n (some (c, e', n', rd'))

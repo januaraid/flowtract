@@ -16,6 +16,7 @@ lake exe readback \
   --project-module Shop.Requirements --project-module Shop.Goals \
   --project-module Shop.PipelineTest.Requirements --project-module Shop.PipelineTest.Goals \
   --project-module Shop.CounterexampleTest.Requirements --project-module Shop.CounterexampleTest.Goals \
-  --cases-lib "$here/.lake/build/lib/lean" --cases-module ReadbackCases \
+  --cases-lib "$here/.lake/build/lib/lean" --cases-module ReadbackCases --cases-module ReadbackCases.Third \
+  --cases-module ReadbackCases.PrivA --cases-module ReadbackCases.PrivB --cases-module ReadbackCases.Inst \
   --must-differ "$here/cases/must-differ.txt" \
   --out "$root/out/readback" "$@"
