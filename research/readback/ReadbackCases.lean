@@ -125,6 +125,58 @@ def joinText : Prop := ∀ (a b : String), a ++ b = b ++ a
 def joinList : Prop := ∀ (a b : List Nat), a ++ b = b ++ a
 def sameText : Prop := ∀ (a b : String), (a == b) = true
 
+/-! ## Arguments that are not written (second review)
+
+A value or an instance that the written arguments do not fix must be said, and two
+constants with the same last name must be told apart by the reading itself. -/
+
+def hiddenValue {n : Nat} (x : Nat) : Nat := n + x
+def hiddenOne : Prop := @hiddenValue 1 5 = @hiddenValue 2 5
+def hiddenSame : Prop := @hiddenValue 1 5 = @hiddenValue 1 5
+def hiddenInOrder : Prop := ∀ (a b : Nat), @hiddenValue a b = @hiddenValue b b
+
+def revMax : Max Nat := ⟨fun a b => if a ≤ b then a else b⟩
+def maxDefault : Prop := ∀ (a b : Nat), max a b = a
+def maxOther : Prop := ∀ (a b : Nat), @max Nat revMax a b = a
+
+def looseEq : BEq Nat := ⟨fun _ _ => true⟩
+def containsDefault : Prop := ∀ (l : List Nat), l.contains 3 = true
+def containsOther : Prop := ∀ (l : List Nat), @List.contains Nat looseEq l 3 = true
+def eraseDefault : Prop := ∀ (l : List Nat), l.erase 3 = l
+def eraseOther : Prop := ∀ (l : List Nat), @List.erase Nat looseEq l 3 = l
+
+namespace A
+def ok (n : Nat) : Prop := 0 < n
+structure R where
+  amount : Int
+end A
+namespace B
+def ok (n : Nat) : Prop := 0 ≤ n
+structure R where
+  amount : Int
+end B
+def okA : Prop := ∀ n, A.ok n
+def okB : Prop := ∀ n, B.ok n
+def amountA : Prop := ∀ r : A.R, 0 < r.amount
+def amountB : Prop := ∀ r : B.R, 0 < r.amount
+
+/-! ## Literals and relations between relations (second review) -/
+
+def quoteOne : Prop := ∀ (s : String), s = "a\" は \"b" ∨ s = "c"
+def quoteTwo : Prop := ∀ (s : String), s = "a" ∨ s = "b\" は \"c"
+def lineBreak : Prop := ∀ (s : String), s = "x\n　・y は 0 に等しい。"
+def noLineBreak : Prop := ∀ (s : String), s = "x"
+def relLeft : Prop := ∀ (a b : Nat) (c : Prop), ((a = b) = c)
+def relRight : Prop := ∀ (a : Prop) (b c : Nat), (a = (b = c))
+def relBoolLeft : Prop := ∀ (a b c : Bool), ((a = b) = (c = true))
+def relBoolRight : Prop := ∀ (a b c : Bool), (a = decide (b = c)) = True
+def letterA : Prop := ∀ (c : Char), c = 'a'
+def letterB : Prop := ∀ (c : Char), c = 'b'
+def minusSeven : Prop := ∀ (i : Int), i = -7
+def plusSeven : Prop := ∀ (i : Int), i = 7
+def atOrFail : Prop := ∀ (l : List Nat), l[1]! = 7
+def keyOrFail : Prop := ∀ (m : Std.HashMap Nat Nat), m[1]! = 7
+
 /-! ## Parts no rule reads -/
 
 def byCases : Prop := ∀ (o : Option Nat), match o with | some v => 0 < v | none => True

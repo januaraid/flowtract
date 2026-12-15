@@ -50,6 +50,9 @@ def logic : List (String × String) := [
   ("prem-named", "次の前提（後の式では、この前提の証明を {0} と呼ぶ）："),
   ("in-imp-named", "（{0}（この前提の証明を {1} と呼ぶ）ならば {2}）"),
   ("type-arg", "［型引数 {0}］"),
+  ("hidden-arg", "［書かれていない引数 {0} := {1}］"),
+  ("inst-arg", "［既定でないインスタンス {0}］"),
+  ("names", "この読み下しに出る名前（短い名前 ＝ 完全な名前）： "),
   ("as-nat", "（自然数として）"),
   ("as-int", "（整数として）"),
   ("all-end", "について、"),
@@ -224,6 +227,8 @@ def terms : List Phrase := [
     phrase := "{0} は {1} の並べ替え（同じ要素が同じ回数ずつ現れる）" },
   { id := "nat-cast-int", const := ``Nat.cast, arity := 1, phrase := "自然数 {0} を整数として見た値",
     guard := fun as => (as[1]?.map (·.isConstOf `instNatCastInt)).getD false },
+  { id := "neg-int", const := ``Neg.neg, arity := 1, phrase := "−{0}",
+    guard := fun as => (as[1]?.map (·.isConstOf `Int.instNegInt)).getD false },
   { id := "unit", const := ``Unit.unit, arity := 0, phrase := "()" },
   -- value forms of the formal package
   { id := "value-int", const := `Flowtract.Sql.Value.int, arity := 1, phrase := "NULL でない整数値 {0}" },

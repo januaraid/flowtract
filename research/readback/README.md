@@ -41,6 +41,11 @@ the structured text with every unfolding, the table form and the one-line form; 
 text in any of the three. This checks the listed pairs only, and only that the texts
 differ, not that either text is right.
 
+The program also ends with exit code 1 when two records of the whole export with different
+propositions have the same text in any form (`text`, `textUnfolded`, `tableText`,
+`linearText`); records whose propositions are the same term are excepted and listed in
+`summary.txt`.
+
 ## How a reading is made
 
 1. `Generator.Math.conv` turns the term into the display model `N` of the catalog; the
@@ -68,8 +73,14 @@ and `==` with their `BEq` instance, `Nat.cast`), the phrase has a guard on the i
 and a term no guard accepts gets no phrase and is left in Lean's notation (reason
 `instance-without-phrase`). Subtraction, division and remainder carry a note per type,
 worded after the symbol reference of `Generator.Math`; a relation between two bare numbers
-says whether they are natural numbers or integers; a type argument that is not shown and
-not fixed by the type of a shown argument is printed after the name. A binder whose type
+says whether they are natural numbers or integers. An argument of a named application
+that is not written and not fixed by the type of a written argument is printed after the
+name: a type as `［型引数 T］`, a value as `［書かれていない引数 n := v］` (read by the
+ordinary rules, path `/~k` for argument k), an instance as `［既定でないインスタンス …］` in
+Lean's notation (reason `hidden-instance`, class C). Left out are proofs, instances of
+`Decidable`, an instance equal to the one instance resolution finds for its type (asked in
+a second import of the same modules with extension states; trusted elaborator code) and
+the output parameters of the class of such an instance. A binder whose type
 is a proposition (`∀ (h : p), …`) is read as a premise whose proof has a name, in all
 three forms. Nothing checks mechanically that a new phrase follows this rule.
 
@@ -110,6 +121,7 @@ proposition.
 | `textUnfolded` | the same with every unfolding shown |
 | `tableText` | form (c) as plain text |
 | `linearText` | form (a): the word-for-word reading on one line |
+| `names` | the constants the reading shows by a shorter name than their full one: `short`, `full`. Every text form ends with one line that lists them (the phrase `names`), so that the text itself tells apart constants with the same short name; `stats` and the line counts do not include that line |
 | `constants` | every constant the reading names (full names) |
 | `constantsWithoutAuthorMeaning` | those of them without a `意味:` text |
 | `distributionConstantsWithoutPhrase` | the constants of the Lean distribution that the reading shows by name because no phrase covers them; they count as names without an explanation |
@@ -144,7 +156,7 @@ A node with an empty `head` that is a member of a list is shown under the frame 
 | `fixed` | `s` | text of a fixed phrase |
 | `var` | `s` | a bound variable (a later variable of the same name is `name#2`, …; a variable of an unfolded definition whose name is in scope gets a prime) |
 | `const` | `s`, `n` | a constant by its short name, with its full name |
-| `lit` | `s` | a literal |
+| `lit` | `s` | a literal; a string as Lean writes it, with `"`, `\` and line breaks escaped; a character as `'a'` |
 | `type` | `s`, `parts` | a type in Lean's notation; a part that names a constant is `[full, shown]` |
 | `lean` | `s`, `why` | a part left in Lean's notation, with the reason code |
 | `sub` | `path`, `rule`, `cls`, `segs` | the reading of the sub-term at `path` by `rule`; `cls` is `fixed`, `named`, `var`, `lit`, `lean` or `benign` |
@@ -176,7 +188,8 @@ do not read back), `projection-primitive`, `literal`, `open-term`, `recursor`,
 `no-rule`, `rule-without-phrase`, `instance-without-phrase` (the instance of a guarded
 phrase is not one a phrase was written for), `binder-type` (a premise with a named proof
 that could not be read), `proposition` (a proposition given as an argument that could not
-be read).
+be read), `hidden-instance` (an instance argument that is not the one instance resolution
+finds), `hidden-argument` (a value argument that is not written and could not be read).
 
 ## Files
 
