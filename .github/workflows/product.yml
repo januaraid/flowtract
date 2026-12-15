@@ -24,7 +24,11 @@
 #                    of the compiled artifacts of testdata/shop, their conversion into the formal model, and
 #                    `flowtract verify`, `check` and `instruct` from the compiled artifacts and the Lean
 #                    project of the fixture to the printed report, with a small test requirement system that
-#                    has a proof and the cases that must not be established. It connects to nothing; a passing
+#                    has a proof and the cases that must not be established; runs
+#                    scripts/check_counterexample.py (the checking of counterexamples) and, in a run started by
+#                    hand and on Linux x86_64 only, scripts/check_verify_mathlib.py after lake has fetched
+#                    Mathlib for the example project (the only step that fetches a Lean package from the
+#                    network). Apart from that step it connects to nothing; a passing
 #                    job says that the product path delivers what the verifier decides, not that any
 #                    requirement of a real pipeline holds. Uploads the answers for mart.valid_orders.
 #   agreement        requires, of every system that was chosen, the answers for mart.valid_orders (from the
@@ -109,6 +113,8 @@ on:
       - "scripts/check_read.py"
       - "scripts/check_translate.py"
       - "scripts/check_verify.py"
+      - "scripts/check_counterexample.py"
+      - "scripts/check_verify_mathlib.py"
       - "scripts/check_no_local_paths.py"
       - "testdata/shop/**"
       - "analyzer/bundle.sha256"
@@ -290,6 +296,28 @@ jobs:
         run: |
           $PY scripts/check_verify.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
             "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers
+
+      # The checking of counterexamples through the real product path (copies of the fixture projects in a
+      # temporary directory).
+      - name: Check the checking of counterexamples
+        run: |
+          $PY scripts/check_counterexample.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop
+
+      # A project that uses an external Lean package (Mathlib). Only in a run started by hand and only on
+      # Linux x86_64: Mathlib and its compiled files are fetched from the network by lake (several GB), which
+      # is not something Flowtract does, and the verifier needs more memory than the macOS runner has. On the
+      # other systems this check is made on local machines, not here.
+      - name: Fetch Mathlib for the example project (lake exe cache get)
+        if: github.event_name == 'workflow_dispatch' && matrix.os == 'ubuntu-latest'
+        working-directory: testdata/shop/mathlib-example/flowtract
+        run: lake exe cache get
+
+      - name: Check the verification of a project that uses Mathlib
+        if: github.event_name == 'workflow_dispatch' && matrix.os == 'ubuntu-latest'
+        run: |
+          $PY scripts/check_verify_mathlib.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop
 
       - name: Upload the answers for mart.valid_orders
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
