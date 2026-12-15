@@ -464,6 +464,7 @@ def check_no_local_path(r, places):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")
     if len(sys.argv) != 4:
         print(__doc__)
         return 2

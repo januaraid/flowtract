@@ -29,3 +29,6 @@ samples/*/.lake/
 
 # The build area of Flowtract inside a Lean project (verify, check, instruct build into it)
 .flowtract/
+
+# Python byte code of the check scripts
+__pycache__/

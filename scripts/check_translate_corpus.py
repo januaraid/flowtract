@@ -487,6 +487,10 @@ def check_mutation(dev, translator, tools, shop, env, jobs, reviewed):
 
 
 def main():
+    if sys.version_info < (3, 10):
+        print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
+        return 2
+    sys.stdout.reconfigure(errors="replace")
     args = sys.argv[1:]
     only, jobs, write_list = None, 4, False
     while len(args) > 5:

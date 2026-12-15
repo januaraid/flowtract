@@ -742,6 +742,7 @@ def dbt_cases():
 # ---------------------------------------------------------------- main
 
 def main():
+    sys.stdout.reconfigure(errors="replace")
     global OUT
     if len(sys.argv) > 2:
         print("usage: make_altered.py [<output directory>]", file=sys.stderr)
