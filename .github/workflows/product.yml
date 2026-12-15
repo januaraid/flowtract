@@ -82,7 +82,8 @@
 # about 98 minutes on Windows x86_64, 117 on Linux x86_64 and 131 on macOS arm64 — the build and cargo test
 # about 11 to 14 minutes, check_translate.py 22 to 31, check_verify.py 48 to 65, check_counterexample.py 15 to
 # 21, the Mathlib example about 6 (Linux) — one after the other. Most of every run of the command line is the
-# compilation of the analyzer module, which the product does at every start (one `translate` took 10 to 13
+# compilation of the analyzer module, which the product did at every start at that time (since E4.5 the
+# machine code is made when the executable is built and embedded; one `translate` took 10 to 13
 # seconds on a runner), so --jobs gains little (it uses all processors already) and the parts are run on
 # runners of their own instead. The time limits (90 minutes for the job build, 120 for a part) are estimates
 # from these figures with a margin.
