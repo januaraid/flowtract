@@ -275,14 +275,14 @@ pub(crate) fn exchange_with(cmd: std::process::Command, who: &str, document: Str
     let failed = |what: &str, detail: &str| Outcome::Failed(format!("the {} {}: {}", who, what, detail));
     let ended = bounded::run(cmd, document.into_bytes(), bounds).map_err(|e| failed("could not be started (it is expected beside this executable)", &e.to_string()))?;
     let (status, stdout, stderr, took_input) = match ended {
-        Ended::Exited { status, stdout, stderr, took_input } => (status, stdout, stderr, took_input),
+        Ended::Exited { status, stdout, stderr, took_input, .. } => (status, stdout, stderr, took_input),
         Ended::Stopped(by) => return Err(stopped(by)),
     };
     let stderr = String::from_utf8_lossy(&stderr).trim().to_string();
     match status.code() {
         Some(0) => {}
         Some(c) => return Err(failed(&format!("failed (exit {})", c), &stderr)),
-        None => return Err(failed("ended without an exit code", &stderr)),
+        None => return Err(failed(&bounded::without_code(&status), &stderr)),
     }
     if !took_input {
         return Err(failed("ended before it had taken the whole input", &stderr));

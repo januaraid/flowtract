@@ -476,7 +476,7 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path, limits: &Limit
             // Any other code is not one the generator defines (a crash); no code means it
             // was ended from outside.
             Some(c) => Outcome::Failed(format!("model generator ended abnormally (exit {}): {}", c, stderr)),
-            None => Outcome::Failed(format!("model generator ended without an exit code: {}", stderr)),
+            None => Outcome::Failed(format!("model generator {}: {}", bounded::without_code(&status), stderr)),
         });
     }
     let text = fs::read_to_string(&model_file);

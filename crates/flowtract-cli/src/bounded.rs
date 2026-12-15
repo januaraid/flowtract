@@ -9,7 +9,8 @@
 //! the operating system (trust boundary, `Flowtract.Effects`).
 //!
 //! Time, on every system:
-//! * a started program is watched until it ends; at the deadline it is killed (`run`);
+//! * a started program is watched until it ends; at the deadline it is killed (`run`), with the programs it
+//!   started itself as far as the system gives a way (see "What a started program starts" below);
 //! * everything else an operation does runs on a worker thread (`within`); at the deadline the run ends with
 //!   the stated end and the process exits, which ends the worker, whatever it is doing;
 //! * an output is written under a lock (`write_once`), and that it was written is recorded under the same
@@ -34,7 +35,24 @@
 //! A program killed by the sampling is reported as stopped by the memory limit. A program that ends on its
 //! own because the system refused an allocation (Windows, beyond the limit plus one eighth) is seen as a
 //! program that failed (the caller reports a failure of the tool, also exit code 5). The memory of this
-//! program itself is not bounded.
+//! program itself is not bounded. On Windows the job object also says afterwards how much memory the
+//! largest program in it had committed at its peak; a caller that started a program which starts others
+//! (`lake`, which starts the compilers) reads from it whether one of them reached the limit
+//! (`Ended::Exited::over_memory`), so that a build that failed because a compiler was refused memory is
+//! reported as stopped by the limit and not as a build that failed. On other systems nothing says so.
+//!
+//! What a started program starts (`lake` starts compilers; a Lean file can start any program while it is
+//! elaborated):
+//! * Windows — everything is in the job object and ends when the started program has ended or was killed
+//!   and this code closes the job object, or when this program ends, however it ends.
+//! * Linux, macOS and other Unix systems — the started program is the leader of a new process group
+//!   (`group`). The whole group is killed when the program has ended, when a limit stops it, and when this
+//!   program receives a signal of the terminal or of its session (SIGINT, SIGTERM, SIGHUP: with a group of
+//!   its own the started program would not receive the terminal's signal itself; a handler kills the group
+//!   and ends this program). Not reached: a program that left the group (a new session or group of its own),
+//!   and everything when this program is killed outright (SIGKILL) — then the started programs may be left
+//!   running. **This Unix code was written without being compiled or run** (the development machine is
+//!   Windows; review R8): it is plain calls of `kill`, `signal` and `_exit` of the C library.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -66,8 +84,9 @@ pub(crate) enum Stopped {
 
 /// How a started program ended.
 pub(crate) enum Ended {
-    /// On its own: status, standard output, standard error, and whether it took its whole input.
-    Exited { status: ExitStatus, stdout: Vec<u8>, stderr: Vec<u8>, took_input: bool },
+    /// On its own: status, standard output, standard error, whether it took its whole input, and whether a
+    /// program in its job object had reached the memory limit (Windows only; `false` elsewhere).
+    Exited { status: ExitStatus, stdout: Vec<u8>, stderr: Vec<u8>, took_input: bool, over_memory: bool },
     /// Killed by this code because of a limit.
     Stopped(Stopped),
 }
@@ -192,7 +211,9 @@ const SAMPLE: Duration = Duration::from_millis(5);
 /// Starts `cmd` with `input` on its standard input and waits for its end, or for a limit.
 pub(crate) fn run(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> std::io::Result<Ended> {
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    group::before_start(&mut cmd);
     let mut child = cmd.spawn()?;
+    let started = group::after_start(&child);
     let guard = match bounds {
         Some(b) => os::after_start(&child, b.memory),
         None => os::Guard::none(),
@@ -212,7 +233,11 @@ pub(crate) fn run(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> 
     let stopped = loop {
         if let Some(status) = child.try_wait()? {
             let took_input = writer.join().unwrap_or(false);
-            return Ok(Ended::Exited { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default(), took_input });
+            let over_memory = bounds.is_some_and(|b| guard.peak().is_some_and(|peak| peak >= b.memory));
+            // what the program started and left behind ends with it (Windows: the job object is closed below)
+            started.kill();
+            drop(guard);
+            return Ok(Ended::Exited { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default(), took_input, over_memory });
         }
         if let Some(b) = bounds {
             if Instant::now() >= b.deadline {
@@ -224,6 +249,7 @@ pub(crate) fn run(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> 
         }
         std::thread::sleep(SAMPLE);
     };
+    started.kill();
     let _ = child.kill();
     let _ = child.wait();
     drop(guard);
@@ -245,7 +271,7 @@ mod os {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
     };
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
@@ -256,6 +282,19 @@ mod os {
     impl Guard {
         pub(super) fn none() -> Guard {
             Guard(std::ptr::null_mut())
+        }
+
+        /// The most memory one program of the job object had committed, in bytes.
+        pub(super) fn peak(&self) -> Option<u64> {
+            if self.0.is_null() {
+                return None;
+            }
+            // SAFETY: a zeroed structure of the documented size and a job handle this process owns.
+            unsafe {
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                let size = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+                (QueryInformationJobObject(self.0, JobObjectExtendedLimitInformation, std::ptr::addr_of_mut!(info).cast(), size, std::ptr::null_mut()) != 0).then_some(info.PeakProcessMemoryUsed as u64)
+            }
         }
     }
 
@@ -314,6 +353,11 @@ mod os {
         pub(super) fn none() -> Guard {
             Guard
         }
+
+        /// Nothing on this system says how much memory a program of the started program had.
+        pub(super) fn peak(&self) -> Option<u64> {
+            None
+        }
     }
 
     pub(super) fn after_start(_child: &Child, _memory: u64) -> Guard {
@@ -339,6 +383,10 @@ mod os {
         pub(super) fn none() -> Guard {
             Guard
         }
+
+        pub(super) fn peak(&self) -> Option<u64> {
+            None
+        }
     }
 
     pub(super) fn after_start(_child: &Child, _memory: u64) -> Guard {
@@ -347,5 +395,121 @@ mod os {
 
     pub(super) fn memory_in_use(_child: &Child) -> Option<u64> {
         None
+    }
+}
+
+/// How a started program ended that has no exit code, for a message: on Unix systems the number of the
+/// signal that ended it (a program that reads a memory-mapped file which is overwritten in place ends by
+/// SIGBUS, 7 on Linux and 10 on macOS, for example); elsewhere nothing more is known.
+pub(crate) fn without_code(status: &ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return format!("ended without an exit code (ended by the signal {})", signal);
+        }
+    }
+    let _ = status;
+    "ended without an exit code".to_string()
+}
+
+/// The process group of a started program on Unix systems (see the head comment, "What a started program
+/// starts"). Not compiled or run when it was written.
+#[cfg(unix)]
+mod group {
+    use super::{Child, Command};
+    use std::os::unix::process::CommandExt;
+    use std::sync::atomic::{AtomicI32, Ordering};
+    use std::sync::Once;
+
+    // The C library, which every Rust program on these systems is linked with. `pid_t` and `int` are 32 bits
+    // on Linux and macOS; a signal handler is passed as an address (`sighandler_t`).
+    extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+        fn signal(signum: i32, handler: usize) -> usize;
+        fn _exit(status: i32) -> !;
+    }
+
+    // The same numbers on Linux and macOS.
+    const SIGHUP: i32 = 1;
+    const SIGINT: i32 = 2;
+    const SIGKILL: i32 = 9;
+    const SIGTERM: i32 = 15;
+    const SIG_IGN: usize = 1;
+
+    /// The group of the program that is running now (0: none). One program is started at a time.
+    static CURRENT: AtomicI32 = AtomicI32::new(0);
+    static HANDLERS: Once = Once::new();
+
+    /// The handler of SIGINT, SIGTERM and SIGHUP: kills the group of the started program and ends this
+    /// program with the status a shell gives a program ended by that signal. Only calls that are allowed in a
+    /// signal handler (`kill`, `_exit`, reading an atomic).
+    extern "C" fn on_signal(signum: i32) {
+        let group = CURRENT.load(Ordering::SeqCst);
+        // SAFETY: `kill` and `_exit` are async-signal-safe; the group id is that of a child of this process.
+        unsafe {
+            if group > 1 {
+                kill(-group, SIGKILL);
+            }
+            _exit(128 + signum)
+        }
+    }
+
+    /// Before the program is started: it becomes the leader of a new process group, and the handlers are
+    /// installed (once; a signal the caller had this program ignore stays ignored).
+    pub(super) fn before_start(cmd: &mut Command) {
+        cmd.process_group(0);
+        HANDLERS.call_once(|| {
+            let handler = on_signal as extern "C" fn(i32) as usize;
+            for signum in [SIGHUP, SIGINT, SIGTERM] {
+                // SAFETY: installs a handler that only makes async-signal-safe calls.
+                unsafe {
+                    if signal(signum, handler) == SIG_IGN {
+                        signal(signum, SIG_IGN);
+                    }
+                }
+            }
+        });
+    }
+
+    /// The group of a started program.
+    pub(super) struct Group(i32);
+
+    pub(super) fn after_start(child: &Child) -> Group {
+        let id = i32::try_from(child.id()).unwrap_or(0);
+        CURRENT.store(id, Ordering::SeqCst);
+        Group(id)
+    }
+
+    impl Group {
+        /// Kills every program that is still in the group. After the leader has ended and was waited for,
+        /// its id stays the id of the group while a member is left; with no member left the call does nothing.
+        pub(super) fn kill(&self) {
+            if self.0 > 1 {
+                // SAFETY: a plain call; a negative id names the process group.
+                unsafe {
+                    kill(-self.0, SIGKILL);
+                }
+            }
+            let _ = CURRENT.compare_exchange(self.0, 0, Ordering::SeqCst, Ordering::SeqCst);
+        }
+    }
+}
+
+/// No process group on this system: the job object of `os` holds what a started program starts (Windows).
+#[cfg(not(unix))]
+mod group {
+    use super::{Child, Command};
+
+    pub(super) fn before_start(_cmd: &mut Command) {}
+
+    pub(super) struct Group;
+
+    pub(super) fn after_start(_child: &Child) -> Group {
+        Group
+    }
+
+    impl Group {
+        pub(super) fn kill(&self) {}
     }
 }

@@ -5,51 +5,58 @@
 //! but into a directory of Flowtract's own:
 //!
 //! * `.flowtract/lakefile.toml` — a copy of the `lakefile.toml` of the project in which the build directory
-//!   of the package is set to `.flowtract/build` (`generated_lakefile`). `lake` is started with
-//!   `-f .flowtract/lakefile.toml` in the project directory; the package directory, the sources, the manifest
-//!   and the packages the project requires stay those of the project;
-//! * `.flowtract/build` — what `lake` builds of the project's own modules. The packages the project requires
-//!   are built, or taken as they are, in their own directories, as `lake` does for every build of the project;
+//!   of the package is the directory of the run and the other output directories of the package are lake's
+//!   defaults inside it (`generated_lakefile`). `lake` is started with `-f .flowtract/lakefile.toml` in the
+//!   project directory; the package directory, the sources, the manifest and the packages the project
+//!   requires stay those of the project;
+//! * `.flowtract/build` — removed with everything in it and made again at the start of every run
+//!   (`Area::begin`), with two new, empty directories in it: the directory of the run, into which `lake`
+//!   builds the project's own modules (`Area::run`), and the directory `lake` is given as its artifact cache
+//!   (`Area::cache`). The packages the project requires are built, or taken as they are, in their own
+//!   directories, as `lake` does for every build of the project;
 //! * `.flowtract/lock` — an empty file on which a run holds an exclusive lock of the operating system from
 //!   before it looks at the area until it ends (`Area::open`). `lake` itself has no lock: two builds into one
 //!   directory at the same time both end with 0. A second run waits. The lock ends with the process that
-//!   holds it, also when that process is killed;
-//! * `.flowtract/seal` — written at the end of a run: the SHA-256 of the generated lakefile and of every file
-//!   of `.flowtract/build`, with its path (`Area::seal`).
+//!   holds it, also when that process is killed.
 //!
-//! **Why the seal.** `lake` decides from its trace files whether a compiled file is up to date, and it does
-//! not look into a compiled file its trace calls up to date. A changed source is seen by it (by content, also
-//! when the modification time was put back); a compiled file that was put into the directory, or changed
-//! there, is not. So the area is used again only if it is, byte for byte and file for file, what a run of
-//! Flowtract left: at the start of a run (`Area::begin`) the seal must be there, must be the seal of this
-//! version for the lakefile generated now, and must name exactly the files that are there with the bytes they
-//! have. Otherwise `.flowtract/build` is removed and everything is built from the sources. The seal is removed
-//! before anything is built and written again only when the run ends in order, so a run that was killed, or
-//! stopped by a resource limit, leaves an area without a seal, which the next run removes.
+//! **Nothing an earlier run compiled of the project's own modules is used again.** `lake` decides from its
+//! trace files whether a compiled file is up to date. It does not look into a compiled file its trace calls
+//! up to date, so a compiled file that was put into its build directory, or changed there, is used; and its
+//! traces follow the text of a source and what the source imports, not a file the source reads while it is
+//! elaborated (`include_str`, a macro or an elaborator that reads a file), so a specification that reads
+//! such a file is not compiled again when that file changes. Until the review R8 an area that was, byte for
+//! byte, what a run had left was used again (a record of hashes, the "seal"): that closed the first and not
+//! the second, and a changed file of that kind was judged by the stale compilation. So every run compiles
+//! the project's own modules from the sources as they are. The compiled modules of the packages the project
+//! requires are still used as `lake` finds them (a stated trust boundary of the reports).
 //!
-//! What this does and does not give. A file changed or added in the area between two runs is not used. What
-//! `lake` built in an earlier run is used again when `lake` calls it up to date for the sources as they are
-//! now: that is the build cache, and it rests on `lake`. It is no reuse of a proof result: every run asks the
-//! kernel about every theorem again, whatever was compiled when. Not covered: a program that writes into the
-//! area while a run holds the lock (the lock is one between runs of Flowtract, not against other programs),
-//! and whoever writes a seal of their own.
+//! **Why the directory of a run has a name of its own.** A run that is killed can leave a compiler running
+//! (on Linux and macOS, when this program itself is killed: `bounded`), and the lock ends with the killed
+//! process. Such a compiler writes its output later, into the directory its `lake` was given. The next run
+//! removes `.flowtract/build` and builds into a directory with another name (the process id and the time, a
+//! name that must not exist when it is made), so whatever a left-over compiler writes, or makes again, is in
+//! a directory no later run reads, and the run after that removes it.
+//!
+//! What this does not cover: a program that writes into the directory of the run while the run holds the
+//! lock (the lock is one between runs of Flowtract, not against other programs).
 //!
 //! Only `.flowtract/build` is ever removed, and only when `.flowtract` and `.flowtract/build` are real
 //! directories inside the project (not links, junctions or files): otherwise the run ends and nothing is
 //! removed.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use flowtract_core::read::sha256_hex;
-
 /// The name of the area inside the project directory.
 pub(crate) const AREA: &str = ".flowtract";
-/// The build directory of the package as the generated lakefile names it (relative to the project).
+/// The build directory of the area (relative to the project), in which the directory of a run is made.
 pub(crate) const BUILD_DIR: &str = ".flowtract/build";
-const SEAL_HEAD: &str = concat!("flowtract-build-area/1 ", env!("CARGO_PKG_VERSION"));
+/// The keys of the root table of a `lakefile.toml` that name where the package is built (Lake 4.36,
+/// `Lake.PackageConfig`: the build directory, and inside it the directories of the compiled modules, of the
+/// native libraries, of the executables and of the intermediate C files). The generated lakefile sets the
+/// first and leaves the others at lake's defaults, whatever the lakefile of the project says.
+pub(crate) const OUTPUT_KEYS: [&str; 5] = ["buildDir", "leanLibDir", "nativeLibDir", "binDir", "irDir"];
 
 /// Why the area cannot be used.
 pub(crate) enum Fault {
@@ -59,10 +66,6 @@ pub(crate) enum Fault {
     Failed(String),
 }
 
-/// The files of a directory tree: path relative to the root (with `/`) and SHA-256. `None`: the tree has
-/// something that is neither a regular file nor a real directory, or cannot be read.
-pub(crate) type Snapshot = BTreeMap<String, String>;
-
 fn real_directory(place: &Path) -> Option<bool> {
     match fs::symlink_metadata(place) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -71,7 +74,7 @@ fn real_directory(place: &Path) -> Option<bool> {
     }
 }
 
-fn walk(at: &Path, rel: &str, files: &mut Vec<(String, PathBuf)>) -> Option<()> {
+fn walk(at: &Path, rel: &str, files: &mut Vec<String>) -> Option<()> {
     for entry in fs::read_dir(at).ok()? {
         let entry = entry.ok()?;
         let name = entry.file_name().into_string().ok()?;
@@ -87,7 +90,7 @@ fn walk(at: &Path, rel: &str, files: &mut Vec<(String, PathBuf)>) -> Option<()> 
             }
             walk(&path, &rel, files)?;
         } else if kind.is_file() {
-            files.push((rel, path));
+            files.push(rel);
         } else {
             return None;
         }
@@ -95,20 +98,48 @@ fn walk(at: &Path, rel: &str, files: &mut Vec<(String, PathBuf)>) -> Option<()> 
     Some(())
 }
 
-/// The snapshot of the tree at `root` (resolved); the empty snapshot if there is no such directory.
-pub(crate) fn snapshot(root: &Path) -> Option<Snapshot> {
-    if fs::symlink_metadata(root).is_err() {
-        return Some(Snapshot::new());
-    }
+/// The files of the tree at `root` (resolved), as paths relative to it with `/`. `None`: the tree has
+/// something that is neither a regular file nor a real directory, or cannot be read.
+pub(crate) fn files_of(root: &Path) -> Option<Vec<String>> {
     let mut files = Vec::new();
     walk(root, "", &mut files)?;
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 8);
-    let size = files.len().div_ceil(workers).max(1);
-    let hashed: Vec<Option<(String, String)>> = std::thread::scope(|scope| {
-        let started: Vec<_> = files.chunks(size).map(|part| scope.spawn(move || part.iter().map(|(rel, f)| fs::read(f).ok().map(|b| (rel.clone(), sha256_hex(&b)))).collect::<Vec<_>>())).collect();
-        started.into_iter().flat_map(|t| t.join().unwrap_or_else(|_| vec![None])).collect()
-    });
-    hashed.into_iter().collect::<Option<Vec<_>>>().map(|v| v.into_iter().collect())
+    files.sort();
+    Some(files)
+}
+
+/// Removes a directory tree, also files that are read-only (lake's artifact cache, switched on by a
+/// lakefile, leaves such files), trying again a few times: a compiler an interrupted run left behind may
+/// write into the tree while it is removed.
+fn remove_tree(root: &Path) -> std::io::Result<()> {
+    fn writable(at: &Path) {
+        let Ok(entries) = fs::read_dir(at) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = fs::symlink_metadata(&path) else { continue };
+            // never through a link or a junction: only what is really inside the tree
+            if kind.is_dir() && !kind.file_type().is_symlink() && path.canonicalize().ok().as_ref() == Some(&path) {
+                writable(&path);
+            } else if kind.is_file() && kind.permissions().readonly() {
+                let mut permissions = kind.permissions();
+                #[allow(clippy::permissions_set_readonly_false)]
+                permissions.set_readonly(false);
+                let _ = fs::set_permissions(&path, permissions);
+            }
+        }
+    }
+    let mut last = Ok(());
+    for attempt in 0..5 {
+        match fs::remove_dir_all(root) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => last = Err(e),
+        }
+        if attempt == 0 {
+            writable(root);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    last
 }
 
 /// The area of one project, locked by this run.
@@ -116,7 +147,11 @@ pub(crate) struct Area {
     /// `<project>/.flowtract`, resolved.
     pub(crate) dir: PathBuf,
     /// `<project>/.flowtract/build`.
-    pub(crate) build: PathBuf,
+    build: PathBuf,
+    /// The directory of this run inside `build`, into which `lake` builds (set by `begin`).
+    pub(crate) run: PathBuf,
+    /// The directory inside `build` that `lake` is given as its artifact cache (set by `begin`).
+    pub(crate) cache: PathBuf,
     /// The lock; released when this value is dropped or the process ends.
     _lock: fs::File,
 }
@@ -130,7 +165,7 @@ impl Area {
         let build = dir.join("build");
         let not_own = |name: &str| {
             Fault::Input(format!(
-                "{} in the Lean project {} is not a directory of its own inside the project (it is a link, a junction or a file, or it resolves to another place): Flowtract builds the project into its own build area {}, of which it removes the directory {} when the area cannot be used again, and it removes nothing that is not really inside the project; nothing was removed, built or verified",
+                "{} in the Lean project {} is not a directory or file of its own inside the project (it is a link, a junction or of another kind, or it resolves to another place): Flowtract builds the project into its own build area {}, of which it removes the directory {} at the start of every run, and it removes and writes nothing that is not really inside the project; nothing was removed, built or verified",
                 name, shown, AREA, BUILD_DIR
             ))
         };
@@ -152,21 +187,31 @@ impl Area {
         if real_directory(&build) == Some(false) {
             return Err(not_own(BUILD_DIR));
         }
-        let lock_file = dir.join("lock");
-        if fs::symlink_metadata(&lock_file).is_ok_and(|m| !m.is_file()) {
-            return Err(not_own(".flowtract/lock"));
+        // the two files of Flowtract's own: regular files of the area, or not there yet
+        for name in ["lock", "lakefile.toml"] {
+            if fs::symlink_metadata(dir.join(name)).is_ok_and(|m| !m.is_file()) {
+                return Err(not_own(&format!("{}/{}", AREA, name)));
+            }
         }
+        let lock_file = dir.join("lock");
         let lock = fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock_file).map_err(|e| Fault::Failed(format!("the lock file of the build area {} of the Lean project {} could not be opened ({}): nothing was built and nothing was verified", AREA, shown, e)))?;
+        let mut waiting = false;
         loop {
             match lock.try_lock() {
                 Ok(()) => break,
-                Err(fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(100)),
+                Err(fs::TryLockError::WouldBlock) => {
+                    if !waiting {
+                        waiting = true;
+                        eprintln!("waiting: another run of Flowtract holds the lock of the build area {} of the Lean project {}; this run goes on when that run has ended (the time limit of this run goes on counting)", AREA, shown);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
                 Err(fs::TryLockError::Error(e)) => {
                     return Err(Fault::Failed(format!("the build area {} of the Lean project {} could not be locked ({}): nothing was built and nothing was verified", AREA, shown, e)));
                 }
             }
         }
-        Ok(Area { dir, build, _lock: lock })
+        Ok(Area { run: build.clone(), cache: build.clone(), dir, build, _lock: lock })
     }
 
     /// The generated lakefile of the area.
@@ -174,66 +219,36 @@ impl Area {
         self.dir.join("lakefile.toml")
     }
 
-    fn seal_file(&self) -> PathBuf {
-        self.dir.join("seal")
+    /// The directory of the run as the generated lakefile names it: relative to the project, with `/`.
+    pub(crate) fn run_name(&self) -> String {
+        format!("{}/{}", BUILD_DIR, self.run.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
     }
 
-    fn sealed(&self, lakefile: &str) -> Option<Snapshot> {
-        let text = fs::read_to_string(self.seal_file()).ok()?;
-        let mut lines = text.lines();
-        if lines.next()? != SEAL_HEAD || lines.next()? != format!("lakefile {}", sha256_hex(lakefile.as_bytes())) {
-            return None;
-        }
-        if fs::read(self.lakefile()).ok()? != lakefile.as_bytes() {
-            return None;
-        }
-        let mut stated = Snapshot::new();
-        for line in lines {
-            let (hash, path) = line.split_once("  ")?;
-            stated.insert(path.to_string(), hash.to_string());
-        }
-        (snapshot(&self.build)? == stated).then_some(stated)
-    }
-
-    /// The start of a run. If the area is what a run of Flowtract left for the lakefile `lakefile` (the
-    /// text generated now), it is kept, and the answer is the snapshot of `.flowtract/build`; otherwise
-    /// `.flowtract/build` is removed and the answer is the empty snapshot. In both cases the seal is removed
-    /// and the generated lakefile is written.
-    pub(crate) fn begin(&self, lakefile: &str, shown: &str) -> Result<Snapshot, Fault> {
+    /// The start of a run, under the lock: `.flowtract/build` is removed with everything in it and made
+    /// again with the directory of this run and the directory of lake's artifact cache in it, both new and
+    /// empty, and the lakefile `lakefile(<directory of the run>)` is written.
+    pub(crate) fn begin(&mut self, lakefile: impl FnOnce(&str) -> String, shown: &str) -> Result<(), Fault> {
         let failed = |what: &str, e: std::io::Error| Fault::Failed(format!("{} of the build area {} of the Lean project {} ({}): is another program using the files? Nothing was verified", what, AREA, shown, e));
-        let kept = self.sealed(lakefile);
-        match fs::remove_file(self.seal_file()) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed("the seal could not be removed", e)),
-            _ => {}
+        match real_directory(&self.build) {
+            None => {}
+            Some(true) => remove_tree(&self.build).map_err(|e| failed("the build directory could not be removed", e))?,
+            Some(false) => return Err(Fault::Input(format!("{} in the Lean project {} is not a directory of its own inside the project: nothing was removed, built or verified", BUILD_DIR, shown))),
         }
-        if kept.is_none() {
-            match real_directory(&self.build) {
-                None => {}
-                Some(true) => fs::remove_dir_all(&self.build).map_err(|e| failed("the build directory could not be removed", e))?,
-                Some(false) => return Err(Fault::Input(format!("{} in the Lean project {} is not a directory of its own inside the project: nothing was removed, built or verified", BUILD_DIR, shown))),
-            }
+        fs::create_dir(&self.build).map_err(|e| failed("the build directory could not be made", e))?;
+        // names no directory of an earlier run had: the process id and the time. `create_dir` fails if
+        // something is there, so both directories are new and empty.
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let name = format!("{:x}-{:x}", stamp, std::process::id());
+        self.run = self.build.join(format!("r{}", name));
+        self.cache = self.build.join(format!("c{}", name));
+        for made in [&self.run, &self.cache] {
+            fs::create_dir(made).map_err(|e| failed("a directory of the run could not be made in the build directory", e))?;
         }
-        fs::write(self.lakefile(), lakefile).map_err(|e| failed("the generated lakefile could not be written", e))?;
-        Ok(kept.unwrap_or_default())
-    }
-
-    /// The end of a run in order: the seal of the area as it is now, for the lakefile `lakefile`. If
-    /// `before` is given (the snapshot after the first phase of the build), the seal is written only if
-    /// every file of it is still there with the same bytes. Nothing is reported: an area without a seal is
-    /// built again by the next run.
-    pub(crate) fn seal(&self, lakefile: &str, before: Option<&Snapshot>) {
-        let Some(now) = snapshot(&self.build) else { return };
-        if before.is_some_and(|b| b.iter().any(|(path, hash)| now.get(path) != Some(hash))) {
-            return;
+        if fs::symlink_metadata(self.lakefile()).is_ok_and(|m| !m.is_file()) {
+            return Err(Fault::Input(format!("{}/lakefile.toml in the Lean project {} is not a file of its own inside the project: nothing was built or verified", AREA, shown)));
         }
-        let mut text = format!("{}\nlakefile {}\n", SEAL_HEAD, sha256_hex(lakefile.as_bytes()));
-        for (path, hash) in &now {
-            text.push_str(&format!("{}  {}\n", hash, path));
-        }
-        let beside = self.dir.join(format!("seal.{}.new", std::process::id()));
-        if fs::write(&beside, text).and_then(|_| fs::rename(&beside, self.seal_file())).is_err() {
-            let _ = fs::remove_file(&beside);
-        }
+        fs::write(self.lakefile(), lakefile(&self.run_name())).map_err(|e| failed("the generated lakefile could not be written", e))?;
+        Ok(())
     }
 }
 
@@ -290,14 +305,52 @@ fn skip_string(s: &[char], at: usize) -> Option<usize> {
     None
 }
 
+/// The text of a key written as a basic string (`raw`: what is between the quotes), with its escapes
+/// resolved, so that a key written with an escape is the key it spells. `None`: an escape TOML does not have.
+fn unescaped(raw: &[char]) -> Option<String> {
+    let mut out = String::new();
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] != '\\' {
+            out.push(raw[i]);
+            i += 1;
+            continue;
+        }
+        let code = |digits: usize| -> Option<char> {
+            let hex: String = raw.get(i + 2..i + 2 + digits)?.iter().collect();
+            char::from_u32(u32::from_str_radix(&hex, 16).ok()?)
+        };
+        let (c, used) = match raw.get(i + 1)? {
+            'b' => ('\u{8}', 2),
+            't' => ('\t', 2),
+            'n' => ('\n', 2),
+            'f' => ('\u{c}', 2),
+            'r' => ('\r', 2),
+            'e' => ('\u{1b}', 2),
+            '"' => ('"', 2),
+            '\\' => ('\\', 2),
+            'x' => (code(2)?, 4),
+            'u' => (code(4)?, 6),
+            'U' => (code(8)?, 10),
+            _ => return None,
+        };
+        out.push(c);
+        i += used;
+    }
+    Some(out)
+}
+
 /// **The lakefile of the area**: the text `user` of the `lakefile.toml` of the project with the key
-/// `buildDir` of the package set to `BUILD_DIR`. The key is a key of the root table, which ends at the first
-/// table header: a line `buildDir = …` of the root table is taken out (a key may be given once), and the new
-/// line is put first. Everything else is kept as it is. `None`: the text cannot be read far enough to
-/// find the keys of the root table (a string or a bracket that does not end).
-pub(crate) fn generated_lakefile(user: &str) -> Option<String> {
+/// `buildDir` of the package set to `build` and the other keys of `OUTPUT_KEYS` taken out (lake's defaults
+/// inside the build directory apply), so that nothing the package builds is written outside `build`,
+/// whatever the lakefile of the project names. The keys are keys of the root table, which ends at the first
+/// table header: a line with one of them is taken out (a key may be given once, and a key written as a
+/// string with escapes is the key it spells), and the new line is put first. Everything else is kept as it
+/// is. `None`: the text cannot be read far enough to find the keys of the root table (a string or a bracket
+/// that does not end, an escape TOML does not have).
+pub(crate) fn generated_lakefile(user: &str, build: &str) -> Option<String> {
     let s: Vec<char> = user.chars().collect();
-    let mut out = format!("buildDir = \"{}\"\n", BUILD_DIR);
+    let mut out = format!("buildDir = \"{}\"\n", build);
     let mut at = 0;
     let mut kept_from = 0;
     let push = |out: &mut String, a: usize, b: usize| out.extend(&s[a..b]);
@@ -327,7 +380,8 @@ pub(crate) fn generated_lakefile(user: &str) -> Option<String> {
             }
             if s[at] == '"' || s[at] == '\'' {
                 let end = skip_string(&s, at)?;
-                key = s[at + 1..end - 1].iter().collect();
+                let raw = s.get(at + 1..end - 1)?;
+                key = if s[at] == '"' { unescaped(raw)? } else { raw.iter().collect() };
                 at = end;
             } else {
                 let from = at;
@@ -353,7 +407,7 @@ pub(crate) fn generated_lakefile(user: &str) -> Option<String> {
             }
         }
         at = skip_value(&s, at)?;
-        if parts == 1 && key == "buildDir" {
+        if parts == 1 && OUTPUT_KEYS.contains(&key.as_str()) {
             push(&mut out, kept_from, start);
             // the line end stays, so that the line numbers of the rest differ by the one added line only
             kept_from = at;
@@ -370,17 +424,22 @@ mod tests {
     // What no proof covers: the edit of the lakefile is program code of the shell.
     #[test]
     fn lakefile_gets_the_build_directory_once() {
-        let head = format!("buildDir = \"{}\"\n", BUILD_DIR);
+        let build = ".flowtract/build/r1";
+        let head = format!("buildDir = \"{}\"\n", build);
         // no key of its own
-        assert_eq!(generated_lakefile("name = \"p\"\n[[lean_lib]]\nname = \"P\"\n").unwrap(), format!("{}name = \"p\"\n[[lean_lib]]\nname = \"P\"\n", head));
+        assert_eq!(generated_lakefile("name = \"p\"\n[[lean_lib]]\nname = \"P\"\n", build).unwrap(), format!("{}name = \"p\"\n[[lean_lib]]\nname = \"P\"\n", head));
         // a key of its own, in several spellings, is taken out; the same word elsewhere is kept
-        for own in ["buildDir = \"out\"", "\"buildDir\"=\"out\" # x", "'buildDir' = '''a\nb'''", "buildDir = \"\"\"a\n[x]\n\"\"\""] {
+        for own in ["buildDir = \"out\"", "\"buildDir\"=\"out\" # x", "'buildDir' = '''a\nb'''", "buildDir = \"\"\"a\n[x]\n\"\"\"", "\"build\\u0044ir\" = \"out\"", "irDir = \"../../.lake/build/ir\"", "\"lean\\x4cibDir\" = 'mylib'"] {
             let user = format!("name = \"p\"\n{}\ntargets = [\n  [\"buildDir = 1\"], # [\n]\n[[lean_lib]]\nbuildDir = \"kept\"\n", own);
-            let made = generated_lakefile(&user).unwrap();
+            let made = generated_lakefile(&user, build).unwrap();
             assert_eq!(made, format!("{}name = \"p\"\n\ntargets = [\n  [\"buildDir = 1\"], # [\n]\n[[lean_lib]]\nbuildDir = \"kept\"\n", head), "{}", own);
         }
-        // a text that does not end its string or bracket
-        assert!(generated_lakefile("name = \"p\nx = 1\n").is_none());
-        assert!(generated_lakefile("x = [1,\n").is_none());
+        // every output directory of the package at once
+        let all = "binDir = \"b\"\nnativeLibDir = \"n\"\nname = \"p\"\nleanLibDir = \"l\"\nirDir = \"i\"\nbuildDir = \"o\"\n";
+        assert_eq!(generated_lakefile(all, build).unwrap(), format!("{}\n\nname = \"p\"\n\n\n\n", head));
+        // a text that does not end its string or bracket, or has an escape TOML does not have in a key
+        assert!(generated_lakefile("name = \"p\nx = 1\n", build).is_none());
+        assert!(generated_lakefile("x = [1,\n", build).is_none());
+        assert!(generated_lakefile("\"a\\qb\" = 1\n", build).is_none());
     }
 }
