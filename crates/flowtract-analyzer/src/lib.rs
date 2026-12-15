@@ -20,19 +20,33 @@
 //!   crate is given that constant and nothing else;
 //! * the product is built without the feature `compile` of this crate: its executables contain no WebAssembly
 //!   compiler, so they cannot compile a module at run time at all. `Bundle::load`, which compiles a module
-//!   given as bytes, exists only with that feature and is for the tests of this crate;
+//!   given as bytes, exists only with that feature. No package of the workspace switches the feature on (the
+//!   tests that need it are a package outside the workspace, `crates/flowtract-analyzer-compile-tests`), so
+//!   that no build of the workspace, `cargo test` included, puts the compiler into the executables; that the
+//!   executables which are checked contain no compiler is looked at by `scripts/check_no_compiler.py` (a
+//!   search for names of the compiler in the file, not a proof);
 //! * the module the code was compiled from is identified by its SHA-256, computed by the build script from
 //!   the very bytes it compiled and carried as a constant (`Bundle::module_sha256`); it is not recomputed at
 //!   run time, because the module is not there. The descriptor set is embedded as it is, and its SHA-256 is
 //!   computed at run time;
-//! * the compiled code uses no CPU feature beyond the base instruction set of the architecture
-//!   (`engine::CPU_FEATURES`): it was compiled for an explicit target, without looking at the processor of the
-//!   build machine, and the engine that loads it is told that the processor has no optional feature, so code
-//!   compiled to use one is refused when it is loaded;
-//! * the runtime refuses to load the code (`Error`) if it was compiled by another version of the runtime, for
-//!   another architecture or operating system, or under other settings of fuel, of the WebAssembly proposals
-//!   or of the memory layout than the engine that loads it (the settings both sides share are one file,
-//!   `engine.rs`);
+//! * the compiled code uses no CPU feature beyond the base instruction set of the architecture: it was
+//!   compiled for an explicit target, without looking at the processor of the build machine. This is not only
+//!   declared: the compiler records its settings in the code it makes, the build script fails unless every
+//!   setting of the architecture is recorded as off, and this crate reads the record of the embedded code
+//!   again before it hands the code to the runtime (`inspect::fault`) and reports what it read
+//!   (`Bundle::compiled_as`). In addition the engine that loads the code is told that the processor has no
+//!   optional feature, so the runtime itself refuses code recorded as using one. (Left to itself the runtime
+//!   would accept, without asking the processor, the AArch64 settings `sign_return_address`,
+//!   `sign_return_address_all`, `sign_return_address_with_bkey` and `use_bti`; the build script does not
+//!   switch them on, and the check of this crate refuses them like any other setting that is on.) The record
+//!   is what the compiler wrote about the code, not a property read from the instructions;
+//! * the runtime refuses to load the code (`Error`) if it was compiled by a runtime of another **major**
+//!   version (the code records `51` for 51.0.1, and that is all the runtime compares), for another
+//!   architecture or operating system, or under other settings of fuel, of the WebAssembly proposals or of
+//!   the memory layout than the engine that loads it (the settings both sides share are one file,
+//!   `engine.rs`). That compiler and loader are the same exact release 51.0.1 is not checked at run time: it
+//!   rests on the two exact requirements of `Cargo.toml`, on `Cargo.lock` and on the build script, which
+//!   refuses requirements that differ;
 //! * a module that declares an import is refused, and the module is instantiated with an empty import list,
 //!   so it has no clock, no environment, no file and no network; this crate links no WASI;
 //! * every call runs in a fresh instance, which is dropped afterwards: no state of an earlier call, and no
@@ -40,8 +54,10 @@
 //! * the limits handed over by the caller are applied to every call: the WebAssembly stack
 //!   (`Config::max_wasm_stack`), the linear memory (a `ResourceLimiter` on the store) and the amount of
 //!   computation (fuel; machine-independent, unlike a time limit);
-//! * the bit pattern of a NaN is canonical (a setting of the compiler, applied by `build.rs`), relaxed SIMD
-//!   and threads are off: the answer does not depend on the CPU or on scheduling;
+//! * the bit pattern of a NaN is canonical (a setting of the compiler, applied by `build.rs`; the runtime does
+//!   not compare it when code is loaded, so the build script and this crate read it from the record of the
+//!   compiler in the code and refuse code recorded otherwise), relaxed SIMD and threads are off: the answer
+//!   does not depend on the CPU or on scheduling;
 //! * a trap, exhausted fuel, a refused memory growth and a malformed answer block are values (`Reply::Trap`),
 //!   setup failures are `Err`; nothing here panics on what a module does.
 //!
@@ -49,7 +65,8 @@
 //! native code the executable trusts as it trusts its own; the build that ran it (that the embedded code is
 //! the compilation of the module whose SHA-256 is carried rests on the build script, not on a check at run
 //! time: the runtime does not verify that compiled code belongs to a module, and the bytes of the code are
-//! not hashed at run time); and the module itself. That the module is the reviewed one is not established
+//! not hashed at run time — `precompiled` gives the SHA-256 the build computed, which `flowtract build-record`
+//! prints, and no expected value per target is pinned in the repository); and the module itself. That the module is the reviewed one is not established
 //! here: the SHA-256 the build computed is reported.
 
 // A build without a bundle contains no machine code: what only loads and runs it is then unused.
@@ -62,6 +79,9 @@ use flowtract_core::read::sha256_hex;
 use wasmtime::{Config, Engine, Instance, Memory, Module, ResourceLimiter, Store, Trap};
 
 mod engine;
+mod inspect;
+
+pub use inspect::{Record, Setting};
 
 /// The runtime, as the shell reports it.
 pub const RUNTIME_NAME: &str = "wasmtime";
@@ -69,13 +89,16 @@ pub const RUNTIME_NAME: &str = "wasmtime";
 pub const RUNTIME_VERSION: &str = env!("FLOWTRACT_WASMTIME_VERSION");
 /// Facts of this crate that the shell reports next to the limits.
 pub const FRESH_INSTANCE_PER_CALL: bool = true;
-pub use engine::{CPU_FEATURES, NAN_CANONICALIZATION};
+pub use engine::NAN_CANONICALIZATION;
 /// How the machine code that runs was made, as the shell reports it: compiled when the executable was built
 /// and embedded in it. This crate has no other way to run the bundle of the product.
 pub const MACHINE_CODE: &str = "precompiled-embedded";
 /// The architecture this crate is compiled for, which is the one the embedded code was compiled for (the
 /// build script compiles for the target of the crate, and the runtime refuses code of another architecture).
 pub const ARCHITECTURE: &str = std::env::consts::ARCH;
+
+/// The target this crate is built for (the Rust target triple of the build).
+pub const TARGET: &str = env!("FLOWTRACT_ANALYZER_TARGET");
 
 /// The entries of the module that take request bytes (`analyzer/README.md`, ABI version 1).
 pub const ENTRIES: [&str; 2] = ["ft_analyze", "ft_extract_table_names"];
@@ -120,6 +143,56 @@ pub fn precompiled() -> Option<Precompiled> {
     {
         None
     }
+}
+
+/// Lower-case hex SHA-256 of the embedded machine code, **computed now** from the bytes in this executable
+/// (`Precompiled::code_sha256` is the value the build script computed when it wrote them); `None` in a build
+/// without a bundle. Not computed by any operation that runs the analyzer: for the record of the build only.
+pub fn embedded_code_sha256() -> Option<String> {
+    #[cfg(flowtract_bundle)]
+    {
+        Some(sha256_hex(EMBEDDED_CODE))
+    }
+    #[cfg(not(flowtract_bundle))]
+    {
+        None
+    }
+}
+
+/// What the compiler recorded in the embedded machine code (`inspect`), read from the code now; `None` in a
+/// build without a bundle, `Some(None)` if the record cannot be read.
+pub fn embedded_record() -> Option<Option<Record>> {
+    #[cfg(flowtract_bundle)]
+    {
+        Some(inspect::record(EMBEDDED_CODE))
+    }
+    #[cfg(not(flowtract_bundle))]
+    {
+        None
+    }
+}
+
+/// What the compiler recorded in compiled code, or `None` if the bytes are not compiled code in the layout of
+/// the pinned runtime. Reads the bytes; loads and runs nothing.
+pub fn record_of(code: &[u8]) -> Option<Record> {
+    inspect::record(code)
+}
+
+/// Why this crate would not load compiled code with this record, if it would not (`inspect::fault` with the
+/// pinned version of the runtime and `NAN_CANONICALIZATION`): the check it makes on the embedded code, in
+/// addition to those of the runtime.
+pub fn record_fault(record: &Record) -> Option<String> {
+    inspect::fault(record, RUNTIME_VERSION, NAN_CANONICALIZATION)
+}
+
+/// How the machine code of a bundle was compiled, as far as the shell reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledAs {
+    /// Whether the bit pattern of every NaN is made canonical.
+    pub nan_canonicalization: bool,
+    /// The settings of the architecture that are on: the CPU features beyond the base instruction set that
+    /// the code may use.
+    pub cpu_features: Vec<String>,
 }
 
 /// Limits of one call, handed over by the caller. Nothing here has a default.
@@ -199,45 +272,6 @@ pub struct Bundle {
     descriptor_sha256: String,
     /// The module ready to run under one stack limit; made at the first use, in memory only.
     compiled: Mutex<Option<Compiled>>,
-}
-
-/// Unsigned LEB128 of at most 32 bits.
-#[cfg(feature = "compile")]
-fn leb32(bytes: &[u8], at: &mut usize) -> Option<u32> {
-    let mut value = 0u32;
-    for shift in (0..35).step_by(7) {
-        let b = *bytes.get(*at)?;
-        *at += 1;
-        if shift == 28 && b > 0x0f {
-            return None;
-        }
-        value |= u32::from(b & 0x7f) << shift;
-        if b & 0x80 == 0 {
-            return Some(value);
-        }
-    }
-    None
-}
-
-/// The number of imports the binary declares, read from its section headers (no compilation).
-#[cfg(feature = "compile")]
-fn declared_imports(bytes: &[u8]) -> Option<u32> {
-    if bytes.get(..8)? != b"\0asm\x01\0\0\0" {
-        return None;
-    }
-    let (mut at, mut imports) = (8usize, 0u32);
-    while at < bytes.len() {
-        let id = bytes[at];
-        at += 1;
-        let size = leb32(bytes, &mut at)? as usize;
-        let end = at.checked_add(size).filter(|e| *e <= bytes.len())?;
-        if id == 2 {
-            let mut inner = at;
-            imports = imports.checked_add(leb32(&bytes[..end], &mut inner)?)?;
-        }
-        at = end;
-    }
-    Some(imports)
 }
 
 struct Limiter {
@@ -396,13 +430,13 @@ impl Session {
 
 impl Bundle {
     /// A bundle from a module given as bytes, compiled to machine code at the first use, for this processor.
-    /// **Not part of the product** (the feature `compile` is for the tests of this crate): the product runs
+    /// **Not part of the product** (the feature `compile` is for the tests outside the workspace): the product runs
     /// only the embedded code (`Bundle::embedded`). Computes the SHA-256 of both and refuses a module that is
     /// not a WebAssembly binary or declares an import. Does not compile and does not run anything.
     #[cfg(feature = "compile")]
     pub fn load(module: impl Into<Cow<'static, [u8]>>, descriptor: impl Into<Cow<'static, [u8]>>) -> Result<Bundle, Error> {
         let (module, descriptor) = (module.into(), descriptor.into());
-        match declared_imports(&module) {
+        match inspect::declared_imports(&module) {
             None => return Err(Error("the analyzer module is not a WebAssembly binary this version can read".into())),
             Some(0) => {}
             Some(n) => return Err(Error(format!("the analyzer module declares {} import(s); a module that asks its host for anything is refused", n))),
@@ -451,6 +485,23 @@ impl Bundle {
         &self.descriptor
     }
 
+    /// How the machine code of this bundle was compiled. For the embedded bundle the answer is **read from the
+    /// record the compiler wrote into the embedded code**, not taken from a constant of this crate; a record
+    /// that cannot be read, or that names no setting for NaN canonicalization, is an error. (For a module
+    /// given as bytes, which only the tests outside the product have: what `compiled_now` sets.)
+    pub fn compiled_as(&self) -> Result<CompiledAs, Error> {
+        match self.code {
+            #[cfg(flowtract_bundle)]
+            Code::Embedded => {
+                let unreadable = || Error("the record of the compiler in the machine code built into this program cannot be read".into());
+                let record = inspect::record(EMBEDDED_CODE).ok_or_else(unreadable)?;
+                Ok(CompiledAs { nan_canonicalization: record.nan_canonicalization().ok_or_else(unreadable)?, cpu_features: record.cpu_features() })
+            }
+            #[cfg(feature = "compile")]
+            Code::Module(_) => Ok(CompiledAs { nan_canonicalization: NAN_CANONICALIZATION, cpu_features: Vec::new() }),
+        }
+    }
+
     /// The settings of an engine that runs code under `limits`.
     fn config(limits: &Limits) -> Result<Config, Error> {
         let mut config = Config::new();
@@ -467,8 +518,17 @@ impl Bundle {
     /// The engine and the module of the embedded machine code.
     #[cfg(flowtract_bundle)]
     fn embedded_code(limits: &Limits) -> Result<(Engine, Module), Error> {
+        // Before the runtime is given the code: what the compiler recorded in it must be what the product runs
+        // (the major version of the pinned runtime, NaN canonicalization on, every setting of the architecture
+        // off). The build script made the same check on the same bytes; the runtime compares neither the NaN
+        // setting nor, on AArch64, every setting of the architecture.
+        let cannot = |why: &str| Error(format!("the machine code of the analyzer module built into this program cannot be loaded: {}", why));
+        let record = inspect::record(EMBEDDED_CODE).ok_or_else(|| cannot("the record of the compiler in it cannot be read"))?;
+        if let Some(fault) = inspect::fault(&record, RUNTIME_VERSION, NAN_CANONICALIZATION) {
+            return Err(cannot(&fault));
+        }
         let mut config = Self::config(limits)?;
-        // also in a build of the tests (feature `compile`), the engine of the embedded code has no compiler
+        // also in a build with the feature `compile`, the engine of the embedded code has no compiler
         #[cfg(feature = "compile")]
         config.enable_compiler(false);
         // SAFETY: the function answers that the processor has no optional feature. That is never a claim that

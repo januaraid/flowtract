@@ -23,8 +23,8 @@
 # generator, reader and settings (formal/: lakefile, toolchain, manifest, flowtract.toml,
 # every source, which the catalog also shows as text); the two sample projects (samples/);
 # the command line and the page's script and style sheet (crates/, Cargo.toml, Cargo.lock,
-# rust-toolchain.toml); the three scripts the steps call (scripts/check_no_local_paths.py,
-# scripts/check_read.py, scripts/check_catalog.py); the fixture that check_read.py and
+# rust-toolchain.toml); the four scripts the steps call (scripts/check_no_local_paths.py,
+# scripts/check_no_compiler.py, scripts/check_read.py, scripts/check_catalog.py); the fixture that check_read.py and
 # `cargo test` read (testdata/shop/); this file. Nothing else of the repository is read:
 # no step opens README.md, CLAUDE.md, docs/, research/, analyzer/ or the other workflows.
 # Markdown files are left out, because no step reads one, except the list of cases
@@ -57,6 +57,7 @@ on:
       - "scripts/check_catalog.py"
       - "scripts/check_read.py"
       - "scripts/check_no_local_paths.py"
+      - "scripts/check_no_compiler.py"
       - "testdata/shop/**"
       - "prototype/viewer-e5/**"
       - ".github/workflows/catalog.yml"
@@ -129,6 +130,8 @@ jobs:
           cargo build --release
           cargo test --release
           python3 scripts/check_no_local_paths.py target/release/flowtract target/release/flowtract-dev
+          # no WebAssembly compiler in the executables (a search for the names of the compiler, not a proof)
+          python3 scripts/check_no_compiler.py target/release/flowtract target/release/flowtract-dev
 
       - name: Check the reading of compiled artifacts (fictional Dataform and dbt projects)
         run: |

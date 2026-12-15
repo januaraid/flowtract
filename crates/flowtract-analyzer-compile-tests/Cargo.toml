@@ -1,0 +1,41 @@
+# The tests of flowtract-analyzer that need a WebAssembly compiler at run time.
+#
+# NOT a member of the workspace of the repository, on purpose (the root Cargo.toml excludes this directory, and
+# the empty [workspace] table below makes this package the root of a workspace of its own, with its own
+# Cargo.lock). Cargo unifies the features of a package over everything one invocation builds. These tests need
+# flowtract-analyzer with its feature `compile` (the WebAssembly compiler linked into the crate). If they were
+# built in one invocation with the command line (`cargo test` at the root of the repository builds every
+# member), the executables target/release/flowtract and flowtract-dev would be built again WITH the compiler
+# and written over the ones `cargo build` made: the checks would then run executables the product is not.
+# No invocation at the root of the repository sees this package, so no such invocation can switch the feature on.
+#
+# Run them with a target directory of their own:
+#   cargo test --release --locked --manifest-path crates/flowtract-analyzer-compile-tests/Cargo.toml --target-dir target/compile-tests
+# (with FLOWTRACT_ANALYZER_BUNDLE as for the product, for the tests that compare with the embedded code).
+[package]
+name = "flowtract-analyzer-compile-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Tests of flowtract-analyzer that compile a WebAssembly module at run time. Not part of the product, not a member of the workspace."
+
+[workspace]
+
+[dev-dependencies]
+flowtract-analyzer = { path = "../flowtract-analyzer", features = ["compile"] }
+flowtract-core = { path = "../flowtract-core" }
+# The runtime itself, with its compiler, for the tests that ask it what it refuses to load. The same exact
+# version as flowtract-analyzer requires: Cargo resolves one release of a major version for the whole build, so
+# a different exact requirement here would not resolve at all.
+wasmtime = { version = "=51.0.1", default-features = false, features = ["cranelift", "parallel-compilation", "runtime", "std"] }
+
+# as the workspace of the repository builds (its root Cargo.toml says why the build scripts are optimized)
+[profile.release]
+opt-level = 2
+
+[profile.release.build-override]
+opt-level = 2
+
+[profile.dev.build-override]
+opt-level = 2
