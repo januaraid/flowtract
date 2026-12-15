@@ -1,0 +1,23 @@
+name = "example-judgement"
+version = "0.1.0"
+defaultTargets = ["ExampleJudgement", "example-judgement"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# Research prototype (E5-A): machine judgement of concrete examples against the formal
+# specification. Not product code and not part of the formal specification.
+[[lean_lib]]
+name = "ExampleJudgement"
+
+# Prints the verdict tables as one JSON document on the standard output.
+[[lean_exe]]
+name = "example-judgement"
+root = "Main"
+
+# The formal package and the shop fixture (its real requirement system), both by path.
+[[require]]
+name = "flowtract-formal"
+path = "../../formal"
+
+[[require]]
+name = "shop-fixture"
+path = "../../testdata/shop/dataform/flowtract"
