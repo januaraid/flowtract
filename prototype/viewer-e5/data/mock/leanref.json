@@ -1,0 +1,17 @@
+{
+ "_about": "MOCK. Entries of the reference to Lean-specific notation (issue #2). In the product each entry is a fixed text written by a person and chosen from the structure of the term; these texts are drafts written for the prototype. `uses` names the rule of the formula model, or the constant, whose presence in a formula selects the entry.",
+ "entries": [
+  {"id": "option", "form": "Option T", "read": "T の値が「ある」か「無い」か", "mean": "値が無いかもしれないことを表す型。値は `some x`（x がある）か `none`（無い）のどちらかである。", "uses": ["Option", "Option.some", "Option.none"]},
+  {"id": "some", "form": "some x", "read": "x がある", "mean": "「値があり、それは x である」。`x` そのものとは型が違う。SQL の値では、NULL でない値を表すのに使われる。", "uses": ["Option.some"]},
+  {"id": "none", "form": "none", "read": "無い", "mean": "「値が無い」。SQL の値では NULL を表すのに使われる。空文字列や 0 とは別である。", "uses": ["Option.none"]},
+  {"id": "list", "form": "List T", "read": "T の並び", "mean": "T の値を順に並べたもの。同じ値が何回現れてもよい。集合ではない。", "uses": ["List"]},
+  {"id": "nil", "form": "[]", "read": "空の並び", "mean": "要素が 1 つも無いリスト。`none`（値が無い）とは別である。", "uses": ["list", "List.nil"]},
+  {"id": "proj", "form": "x.f", "read": "x の f", "mean": "構造を持つ値 x の、f という名前の項目。関数の呼び出しではない。", "uses": ["proj"]},
+  {"id": "app", "form": "f(x, y)", "read": "f に x と y を与えた結果", "mean": "Lean では `f x y` と書く。この画面では括弧を付けて示す。Lean が自動で補う引数は表示していない。", "uses": ["app"]},
+  {"id": "lam", "form": "x ↦ e", "read": "x を受け取って e を返す関数", "mean": "Lean では `fun x => e` と書く。名前の無い関数。", "uses": ["lam"]},
+  {"id": "def-eq", "form": ":= と =", "read": "定義と等式", "mean": "`:=` は「左の名前を、右の内容として定義する」。`=` は「両辺が同じ値である」という命題で、成り立つかどうかが問題になる。", "uses": ["eq"]},
+  {"id": "implicit", "form": "{x : T}、[inst]", "read": "表示していない引数", "mean": "Lean が文脈から自動で補う引数。数式では省き、個数だけを示す。省略の無い形は Lean の表記で確認できる。", "uses": ["hidden"]},
+  {"id": "binder", "form": "∀ x : T, …", "read": "型 T のすべての x について", "mean": "x は、その後ろ（式の終わり、または閉じ括弧まで）でだけ使える名前である。同じ名前でも、別の ∀ や ∃ が導入したものは別の変数である。", "uses": ["all", "ex"]},
+  {"id": "bool-prop", "form": "Bool と Prop", "read": "計算される真偽値と、命題", "mean": "`true` / `false` は計算で得られる値（Bool）。`True` / `False` や `=`、`∧` で書かれた文は、成り立つかどうかを証明で示す命題（Prop）。`b = true` は、真偽値 b が true である、という命題である。", "uses": ["Bool", "true", "false"]}
+ ]
+}
