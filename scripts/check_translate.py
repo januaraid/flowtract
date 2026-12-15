@@ -7,7 +7,9 @@
 
 Needs the Lean toolchain (`lake`, `lean`) on PATH, the formal package built (the two Lean executables and the
 modules they import) and the two fixture projects built (`lake build` in testdata/shop/dataform/flowtract and
-testdata/shop/dbt/flowtract). `--answers <dir>` copies the two answers for mart.valid_orders (JSON) into the
+testdata/shop/dbt/flowtract: `translate` itself does not read that build — it compiles a copy of the sources
+of the project in its build area `.flowtract` in every run —, but this script computes the schemas from it for
+a comparison and has Lean read the Lean form of an answer in the project). `--answers <dir>` copies the two answers for mart.valid_orders (JSON) into the
 directory named, for a comparison between machines. `--jobs <n>` (default 1) lets up to n runs of the
 command line go on at the same time; see "Several runs at the same time" below.
 
@@ -47,7 +49,9 @@ keeps its own runs in their order: they write into the same directory and compar
 the invocations of the command line check, the listed cases (one run each) and the pairs of runs of a
 failure of the tool (the two runs of a pair one after the other). What a piece prints and checks is kept and
 is printed and counted when every piece before it has ended, so the lines, the checks, their order and the
-counts are those of `--jobs 1`; only the times differ. Alone, with nothing else of this script running: the
+counts are those of `--jobs 1`; only the times differ. Two runs on one Lean project wait for each other (a
+run holds the lock of the build area of the project), so with n > 1 every worker gives the listed cases that
+use a fixture project a copy of that project of its own (the sources, without build outputs). Alone, with nothing else of this script running: the
 run with `--time-limit 1` (with the two runs it is compared with) and the measured runs, because other runs
 on the same machine would change what they show. With `--jobs 1` nothing is kept back: every line is
 printed when it happens, as before the option existed. The number must suit the machine: n runs have to fit
@@ -186,6 +190,7 @@ class Runner:
         self.real = shop / "artifacts" / "real"
         self.outputs = []
         self.runs = 0
+        self.copies = None  # where `own_project` makes its copies (a temporary directory)
 
     def tools(self, bundle=None):
         return ["--translator", str(self.translator), "--generator", str(self.generator), "--analyzer-bundle", str(bundle or self.bundle)]
@@ -198,6 +203,22 @@ class Runner:
 
     def project(self, framework):
         return self.shop / framework / "flowtract"
+
+    def own_project(self, framework):
+        """The fixture project for a piece that runs beside others: a copy of the sources per worker (runs on one
+        project wait for the lock of its build area), the fixture project itself in the main thread. In the copy
+        the formal package is named by its place, as the fixture names it relative to the repository."""
+        if getattr(KEPT, "actions", None) is None or self.copies is None:
+            return self.project(framework)
+        copy = self.copies / f"worker-{threading.get_ident()}" / framework / "flowtract"
+        if not copy.exists():
+            shutil.copytree(self.project(framework), copy, ignore=shutil.ignore_patterns(".lake", ".flowtract"))
+            formal = json.dumps((REPO / "formal").resolve().as_posix())
+            for name in ("lakefile.toml", "lake-manifest.json"):
+                text = (copy / name).read_text(encoding="utf-8")
+                assert '"../../../../formal"' in text, name
+                (copy / name).write_text(text.replace('"../../../../formal"', formal), encoding="utf-8", newline="\n")
+        return copy
 
     def run(self, args, operation="translate", bundle=None):
         """Exit code, standard output, standard error."""
@@ -357,29 +378,31 @@ def cases(listing):
 
 
 def build_projects(made, env):
-    """Builds the Lean project of the project cases and gives every case the compiled modules."""
+    """Builds the Lean project of the project cases once (its source is accepted by Lean, and lake writes its
+    manifest) and gives every case, which is a Lean project with the same source and lakefile, that manifest:
+    `translate` compiles a project itself and writes no manifest."""
     built = subprocess.run(["lake", "build"], cwd=made / "lean", capture_output=True, encoding="utf-8", errors="replace", env=env)
-    if built.returncode != 0:
+    manifest = made / "lean" / "lake-manifest.json"
+    if built.returncode != 0 or not manifest.is_file():
         print("lake build of the project cases failed:", built.stdout[-2000:], built.stderr[-2000:])
         return False
-    lib = made / "lean" / ".lake" / "build" / "lib" / "lean"
     for case in list((made / "project").iterdir()) + list((made / "combined").iterdir()):
-        shutil.copytree(lib, case / "lib", dirs_exist_ok=True)
+        shutil.copyfile(manifest, case / "lake-manifest.json")
     return True
 
 
 def check_case(r, made, case, target, expected, unused_case, unused):
     """One listed case: one run, its line and its checks; the exit code observed."""
     if case.startswith("real/"):
-        code, out, err = r.target(case.split("/")[1], target)
+        code, out, err = r.target(case.split("/")[1], target, project=r.own_project(case.split("/")[1]))
     elif case.startswith("dataform/"):
-        code, out, err = r.target("dataform", target, compiled=["--compiled", made / case])
+        code, out, err = r.target("dataform", target, compiled=["--compiled", made / case], project=r.own_project("dataform"))
     elif case.startswith("project/"):
         code, out, err = r.target("dataform", target, project=made / case)
     elif case.startswith("combined/"):
         code, out, err = r.target("dataform", target, project=made / case, compiled=["--compiled", made / case / "compile.json"])
     else:
-        code, out, err = r.target("dataform", target, bundle=made / case)
+        code, out, err = r.target("dataform", target, bundle=made / case, project=r.own_project("dataform"))
     say(f"  {case:<44} {target[:62]:<62} {expected}      {code}")
     label = f"{case} with target {target}"
     check(expected is not None and code == expected, f"{label}: exit code {expected} as listed (got {code})")
@@ -397,7 +420,7 @@ def check_case(r, made, case, target, expected, unused_case, unused):
         check(dropped == [unused], f"{label}: the answer lists the unused columns of the source as left out of the model ({dropped})")
     if case == "dataform/pipe-where-select.json" and code == 0:
         # the SQL of the fixture in pipe syntax: the same formal model as the standard notation gives
-        standard = answer(r.target("dataform", target)[1]) or {}
+        standard = answer(r.target("dataform", target, project=r.own_project("dataform"))[1]) or {}
         doc = answer(out) or {}
         same = lambda d: ([(n.get("name"), n.get("query"), n.get("columns")) for n in d.get("nodes", [])], d.get("sources"))
         check(len(doc.get("nodes", [])) > 0 and same(doc) == same(standard),
@@ -409,8 +432,8 @@ def check_case(r, made, case, target, expected, unused_case, unused):
 
 
 def check_same_failure(r, made, case, target):
-    a = r.target("dataform", target, compiled=["--compiled", made / case])
-    b = r.target("dataform", target, compiled=["--compiled", made / case])
+    a = r.target("dataform", target, compiled=["--compiled", made / case], project=r.own_project("dataform"))
+    b = r.target("dataform", target, compiled=["--compiled", made / case], project=r.own_project("dataform"))
     check(a == b and a[0] == 5, f"{case}: the failure is the same on a second run (got {a[0]}, {b[0]})")
 
 
@@ -563,6 +586,7 @@ def main():
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="flowtract-check-translate-") as tmp:
         made = Path(tmp) / "cases"
+        r.copies = Path(tmp) / "copies"
         generated = subprocess.run([sys.executable, str(shop / "tools" / "make_translate_cases.py"), str(made), "--formal", str(formal), "--bundle", str(r.bundle)],
                                    capture_output=True, encoding="utf-8", errors="replace")
         if generated.returncode != 0:

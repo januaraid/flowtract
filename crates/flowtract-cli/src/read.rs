@@ -212,6 +212,29 @@ pub fn input_document(options: &[(String, String)]) -> Value {
     core::input(options, artifacts)
 }
 
+/// The input document, read as one consistent content: the artifacts are read, read again and compared (the
+/// documents carry the bytes of every file as parsed and their SHA-256). All first readings come before all
+/// second readings, so if no file was changed and changed back in between, every file had the content read
+/// at the moment between the two. A compile that is writing the artifacts while they are read — a mixture of
+/// an old and a new compile result — is so not taken for a compile result: the reading is repeated a few
+/// times and then given up (`Err`: the message; unusable input). Used by the operations whose answer rests
+/// on the artifacts as a whole (`translate`, `verify`, `check`, `instruct`); `read` itself describes one
+/// reading.
+pub(crate) fn stable_input_document(options: &[(String, String)]) -> Result<Value, String> {
+    let mut read = input_document(options);
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        let again = input_document(options);
+        if again == read {
+            return Ok(again);
+        }
+        read = again;
+    }
+    Err("the compiled artifacts kept changing while they were read (the files a --compiled... option names had other bytes, or were other files, at each of four readings): Flowtract reads one consistent content of the artifacts, the one they have at the start of the run. Run the command again when the compile has ended; nothing was read further".to_string())
+}
+
 /// Reading can meet deeply nested JSON: it runs on a thread with a large stack.
 pub(crate) fn on_large_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Outcome> {
     match std::thread::Builder::new().stack_size(1 << 28).spawn(f).map(|h| h.join()) {

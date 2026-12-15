@@ -147,20 +147,30 @@ def inside (dir file : System.FilePath) : Bool :=
   let f := file.components
   d.length < f.length && f.take d.length == d
 
-/-- **Which loaded modules were read from the build area.** A module of the project
-environment that is not of the Lean distribution (`distModule`) is one of two: a module
-whose compiled file — the one the search path finds, which is the one that was loaded —
-lies, after resolving links, inside the directory `build` (the build directory of the
-build area of Flowtract in the project, into which the shell had `lake` build the project's
-own modules); or a module of a package the project requires (the formal package of
-Flowtract, any other package), read from where `lake` resolved it — the search path is the
-one `lake env` printed for the project. `ok`: the modules read from inside `build` (none
-if there is no such directory). `error`: a word for the cause (`moduleNotFound`) and the
-text — a loaded module whose compiled file the search path does not find again. Must be
-called while the search path is the one `load` set. The fault names no path. -/
-def builtModules (l : Loaded) (build : System.FilePath) : IO (Except (String × String) (List Name)) := do
+/-- **Where the loaded modules were read from.** A module of the project environment that
+is not of the Lean distribution (`distModule`) must be one of three, by the place of its
+compiled file — the one the search path finds, which is the one that was loaded —, after
+resolving links: a module of the project itself, inside the directory `build` (the build
+directory of the copy of the project in the directory of the run, into which the shell had
+`lake` compile the copy of the sources); a module of a package the project names by a local
+path, inside the directory `run` (the directory of the run in the build area of Flowtract:
+the shell copied the sources of such a package there, and `lake` compiled the copy); or a
+module of a package that is used as found — the packages at a fixed revision and the formal
+package of Flowtract —, inside one of the directories `asFound`. `ok`: the modules read
+from inside `build` (none if there is no such directory). `error`: a word for the cause
+and the text — `moduleNotFound`: a loaded module whose compiled file the search path does
+not find again; `moduleNotOfThisRun`: a loaded module that was read from none of the three
+places (a package named by a local path whose lakefile makes `lake` build it outside its
+copy, where a compiled file of an earlier run could be used again). Must be called while
+the search path is the one `load` set. The fault names no path. -/
+def builtModules (l : Loaded) (build run : System.FilePath) (asFound : List System.FilePath) :
+    IO (Except (String × String) (List Name)) := do
   if !(← build.isDir) then return .ok []
   let buildReal ← IO.FS.realPath build
+  let runReal ← IO.FS.realPath run
+  let mut found := []
+  for d in asFound do
+    if ← d.isDir then found := (← IO.FS.realPath d) :: found
   let mut built := []
   for m in l.env.header.moduleNames do
     if l.distModule m then continue
@@ -170,7 +180,10 @@ def builtModules (l : Loaded) (build : System.FilePath) : IO (Except (String × 
     match file with
     | none =>
       return .error ("moduleNotFound", "the compiled file of the module " ++ m.toString ++ ", which the Lean project loads, was not found again after it was loaded: a compiled file was removed or moved while the run read the project; nothing was verified")
-    | some f => if inside buildReal f then built := m :: built
+    | some f =>
+      if inside buildReal f then built := m :: built
+      else if !(inside runReal f || found.any (inside · f)) then
+        return .error ("moduleNotOfThisRun", "the compiled file of the module " ++ m.toString ++ ", which the Lean project loads, was read from a place that is neither the copy of the sources this run compiled in the build area of Flowtract (the project itself and the packages it names by a local path) nor a package that is used as lake finds it (a package at a fixed revision in the packages directory of the project, the formal package of Flowtract): a package named by a local path must be built inside its copy, so that no compiled file of an earlier run is used again (a lakefile of such a package that names an output directory elsewhere cannot be verified); nothing was verified")
   return .ok built.reverse
 
 /-- The modules of `env` that the modules `work` import, directly or through other modules,

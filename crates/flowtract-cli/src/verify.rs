@@ -12,85 +12,54 @@
 //!    table ends the run here, decided by this code: unusable input (3)**;
 //! 3. with `--out` and file names known from the plan: asks whether the files may be written (step 9) before
 //!    anything is run, so that a refused output does not come after a long run;
-//! 4. takes the build area of Flowtract in the project (`area`: `<project>/.flowtract`, with the lock of
-//!    the area held until the run ends), **removes `.flowtract/build` with everything in it** and makes it
-//!    again with the new, empty directory of this run and the new, empty directory that is the artifact
-//!    cache of every `lake` process of the run (`area::Area::begin`), and writes the lakefile of the area,
-//!    the `lakefile.toml` of the project with the build directory of the package set to the directory of
-//!    the run and the other output directories of the package (`area::OUTPUT_KEYS`) taken out, so that
-//!    lake's defaults inside the build directory apply whatever the project names. Nothing an earlier run
-//!    compiled of the project's own modules is used again (`area` says why). The build directory of the
-//!    user, `<project>/.lake/build`, is neither read, changed nor removed by this code or by the `lake` it
-//!    starts. **Decided by this code**: the project has a `lakefile.lean` — outside the supported range (4:
-//!    a well-formed project in a form this version does not serve; `lake -f` with a Lean lakefile writes
-//!    into `<project>/.lake`); it has no `lakefile.toml`, or one whose root table cannot be read —
-//!    unusable input (3); it has no `lake-manifest.json` — unusable input (3, cause `manifestMissing`:
-//!    `lake` would write one into the project, and this code lets nothing be written into the project
-//!    outside the area; the user runs `lake update` once); `.flowtract`, `.flowtract/build`,
-//!    `.flowtract/lock` or `.flowtract/lakefile.toml` exists and is not a real directory or file at that
-//!    place (a symbolic link, a junction, something of another kind, or a path that resolves elsewhere) —
-//!    unusable input (3, cause `buildAreaNotOwn`), and nothing is removed, built or verified; the area
-//!    cannot be created or locked, or its build directory cannot be removed or made: failure (5);
-//! 5. runs `lake -f .flowtract/lakefile.toml env` in the project directory and takes the variables it
-//!    prints (the search path of the compiled modules, the toolchain) as the environment of the verifier
-//!    and of the model generator. **Decided by this code**: `lake` cannot be started — failure (5; a
-//!    required toolchain that is not installed is a problem of the execution environment); `lake env`
-//!    fails — if `lake --version` fails in the project directory too, failure (5: the toolchain the project
-//!    selects cannot be run); otherwise unusable input (3, cause `projectDoesNotBuild`: `lake` runs and
-//!    cannot load the configuration of the project — its lakefile, its manifest, or a package it requires
-//!    that is not there and cannot be fetched. A fetch that fails for a reason outside the project, such as
-//!    the network, cannot be told apart from a project that names a package that does not exist, and ends
-//!    with 3 too: what the project requires is not there for this run); the search path `lake` prints does
-//!    not have the library directory of the run — failure (5: the generated lakefile did not do what it is
-//!    for);
-//! 6. **builds the Lean project into the directory of the run, in two phases**: first `lake -f
-//!    .flowtract/lakefile.toml build +<module> ...` in the project directory for the modules of `[verify]
-//!    specification` and for the modules of the formal package the plan names — the specification, without
-//!    the proofs; then (step 7b), when the plan says so, the same for `[verify] proofs`. Every module of
-//!    the project itself is compiled by this run from its source; no proof result is taken over either —
-//!    the verifier asks the kernel about every theorem in every run. **Where every module was read from is
-//!    not decided here but by the verifier** (`Verifier.Kernel.builtModules`: it is given the resolved
-//!    directory of the run; the modules `[verify]` names and the modules that define the requirement systems, the
-//!    statements, the assumptions and the evidence must be read from there; modules of the packages the
-//!    project requires — the formal package, any other package — are read where `lake` found them).
-//!    **Decided by this code**: the build ends with the status 1 to 255 — unusable input (3, cause
-//!    `projectDoesNotBuild`), with what the build printed, unless a program of the build had reached the
-//!    memory limit (Windows only, where the job object says so: `bounded`) — then the run ends as stopped
-//!    by the memory limit (5): a compiler that was refused memory makes `lake` end with the status of a
-//!    build that failed, and a resource limit is not a statement about the project; `lake` ends without a
-//!    status or with another one (it was killed or crashed) — failure (5); after the first phase the
-//!    directory of the run, empty when the run began, holds a compiled module (a file `.olean`) that is
-//!    not one of the
-//!    files the verifier reads as the specification — unusable input (3, cause `firstPhaseBuiltMore`: the
-//!    first phase compiled more than the specification, so code of another module could have run before the
-//!    record of step 7 was made). **That a module is compiled by `lake` in the area and not restored from
-//!    lake's artifact cache**: `lake` is started with `LAKE_ARTIFACT_CACHE=false`,
-//!    `LAKE_RESTORE_ARTIFACTS=false` and `LAKE_CACHE_DIR` naming the empty directory of step 4 (see `lake`
-//!    for the variables of the caller that are not handed on and for those that are). A lakefile can
-//!    switch the cache on for its own package against the first two; it cannot name the cache directory.
-//!    This rests on how Lake 4.36 reads its settings; the verifier refuses another Lean than the one it was
-//!    built with. Not built by the run unless `lake` finds them out of date, and taken as `lake` leaves
-//!    them, in their own build directories: the compiled modules of the packages the project requires (the
-//!    formal package of Flowtract, Mathlib, …) and of the Lean distribution — see the trust statements of
-//!    the report. Not excluded: a build that itself puts files into the directory of the run (the lakefile
-//!    and the sources of the project run code while they are built);
+//! 4. for a pipeline: **reads the compiled artifacts** (`read::stable_input_document`: read, read again and
+//!    compared, so that what is handed on is one consistent content, the one of the start of the run; they are
+//!    not read again later). **Decided by this code**: artifacts that keep changing while they are read —
+//!    unusable input (3, cause `sourcesChanging`);
+//! 5. **takes the build area, copies the sources and asks `lake` for the environment** (`workspace`, the code
+//!    `translate` uses too: `Workspace::open`; the ends it decides — `lakefileNotToml` (4), no lakefile,
+//!    `manifestMissing`, `buildAreaNotOwn`, `sourcesNotCopied`, `sourcesChanging`, `projectDoesNotBuild` for
+//!    a failing `lake env` (3), failures of the area and of `lake` (5) — are listed in its head). From here
+//!    on this code reads only the copy: `flowtract.toml` is read again from it, and a copy without a
+//!    `[verify]` table ends the run as in step 2. The build directory of the user, `<project>/.lake/build`,
+//!    is neither read, changed nor removed by this code or by the `lake` it starts; nothing an earlier run
+//!    compiled of the project's own modules or of a package named by a local path is used again (`area`
+//!    says why);
+//! 6. **builds the copy in two phases** (`Workspace::build`): first `lake build +<module> ...` in the copy of
+//!    the project for the modules of `[verify] specification` and for the modules of the formal package the
+//!    plan names — the specification, without the proofs; then (step 7b), when the plan says so, the same
+//!    for `[verify] proofs`. No proof result is taken over either — the verifier asks the kernel about every
+//!    theorem in every run. **Where every module was read from is not decided here but by the verifier**
+//!    (`Verifier.Kernel.builtModules`: it is given the build directory of the copy of the project, the
+//!    directory of the run and the directories that are used as found; the modules `[verify]` names and the
+//!    modules that define the requirement systems, the statements, the assumptions and the evidence must be
+//!    read from the first, every other module that is not of the Lean distribution from the second or from
+//!    one of the third). **Decided by this code**, beside the ends of a build (`workspace`): after the first
+//!    phase the build directory of the copy of the project or of a copied package, which did not exist when
+//!    the run began, holds a compiled module (a file `.olean`) that is not one of the files the verifier
+//!    reads as the specification — unusable input (3, cause `firstPhaseBuiltMore`: the first phase compiled
+//!    more than the specification, so code of another module could have run before the record of step 7 was
+//!    made). That a module is compiled by `lake` and not restored from lake's artifact cache: see
+//!    `workspace::lake`. Not excluded: a build that itself puts files into the directory of the run (the
+//!    lakefile and the sources of the project run code while they are built);
 //! 7. **records what is read as the specification**: asks the verifier (`flowtract-verify
 //!    --specification-files`, with the document of step 8 so far) which compiled files are read as the
 //!    specification — the modules built in the first phase and the modules of the required packages they
 //!    import — and computes the SHA-256 of each (`digests`). The verifier can end the run here
 //!    (a project that cannot be loaded, a module from another place). For a pipeline: prepares the
 //!    hand-over of `translate` as `translate` does (the same code, `translate::pipeline_head`, with
-//!    the pipeline options the plan states, the modules of `[verify] specification` as what the model
-//!    generator loads for the declared schemas, and the library directory of the run as the place of the
-//!    compiled project: the declared schemas are read from the compiled specification this run built, not
-//!    from the build directory of the user) — before any module of the proofs is built.
+//!    the pipeline options the plan states, the artifacts read in step 4, and the modules of `[verify]
+//!    specification` as what the model generator loads for the declared schemas, from the build of the copy:
+//!    the declared schemas are read from the compiled specification this run built, not from the build
+//!    directory of the user) — before any module of the proofs is built.
 //!    7b. builds the proofs (the second phase of step 6). **Decided by this code**: one of the recorded
 //!    files cannot be read or has other bytes — after the build of the proofs, before the verifier is
 //!    started for the judgement, or after the verifier has given its final answer, before anything is
 //!    printed or written — unusable input (3, cause `specificationChanged`): the build of the proofs (code
-//!    a proof file runs while it is built), another program, or a source of the specification that was
-//!    edited while the run was going on (the second phase then compiles it again) changed the compiled
-//!    specification, no consistent verification is possible and nothing is judged (the class is the owner's decision of the
+//!    a proof file runs while it is built), another program, or a source of a package that is not copied
+//!    (the formal package) that was edited while the run was going on changed the compiled specification
+//!    (an edit of a source of the project is not seen by the run at all: it builds its copy), no consistent
+//!    verification is possible and nothing is judged (the class is the owner's decision of the
 //!    tenth directive). This is a comparison of bytes computed at different moments; this code reads
 //!    nothing of the files. The verifier, given the list again, checks that what it reads as
 //!    the specification are those files and that the requirement systems, the statements and the
@@ -101,8 +70,8 @@
 //!    judges compares it with the identification of what it has itself loaded into its own memory
 //!    (`Verifier.Facts.identity`, `Verifier.Kernel.loadOwn`). The comparison of bytes here is an early look;
 //! 8. repeats: starts the verifier `flowtract-verify` with one document (`flowtract-verify-input/1`: operation,
-//!    options as typed, name and version of this program, the `[verify]` table, the source directory, the
-//!    resolved directory of the run in the build area, the list of the files of the specification and its identification of step 7, the
+//!    options as typed, name and version of this program, the `[verify]` table, the source directory and the
+//!    build directory of the copy of the project, the directory of the run, the directories used as found, the list of the files of the specification and its identification of step 7, the
 //!    translate document with the answers of the analyzer so far) and reads one step. `need`: the requests are
 //!    run in the analyzer module (the same code as `translate`, `translate::Answers`). `final`: the exit code
 //!    (0 to 5), the texts to print and the files to write;
@@ -123,7 +92,8 @@
 //! 11. an end this code decides itself (the bold places above, a protocol failure, a program that cannot be
 //!    started) is worded by the verifier too (`flowtract-verify --shell-end <operation>`, given the kind —
 //!    `usage`, `input`, `unsupported`, `failed` —, the message and, for some rules, a word for the rule, which
-//!    becomes the member `cause` of the JSON end: `lakefileNotToml`, `manifestMissing` and `buildAreaNotOwn` (step 4), `projectDoesNotBuild` (steps 5,
+//!    becomes the member `cause` of the JSON end: `sourcesChanging` (steps 4 and 5), `lakefileNotToml`, `manifestMissing`, `buildAreaNotOwn` and
+//!    `sourcesNotCopied` (step 5), `projectDoesNotBuild` (steps 5,
 //!    6 and 7b), `firstPhaseBuiltMore` (step 6), `specificationChanged` (step 7b)): the first line and, with `--format json`, the one
 //!    document on the standard output with `schema`, `message`, `exit` and `reason`, as for the ends the
 //!    verifier decides. Only if the verifier cannot be run for that either, this code prints the message
@@ -167,18 +137,18 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use flowtract_core::manifest;
 use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
-use crate::area::{self, Area, Fault};
-use crate::bounded::{self, Bounds, Ended, Gate, Stopped};
-use crate::read::{exchange_with, options_of};
-use crate::translate::{failed, located, obj, pipeline_head, plain_name, protocol_of, values, Answers, Inputs, Run, Tools};
-use crate::{as_typed, shown, Outcome};
+use crate::area;
+use crate::bounded::{self, Bounds, Gate, Stopped};
+use crate::read::{exchange_with, options_of, stable_input_document};
+use crate::translate::{bundle, failed, located, obj, pipeline_head, plain_name, project_places, protocol_of, values, Answers, Inputs, Run, Tools};
+use crate::workspace::{self, Refusal, Workspace};
+use crate::{shown, Outcome};
 
 /// What `verify`, `check` and `instruct` do and what they do not restrict, as stated in the usage text.
-pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake, into the build area of Flowtract inside the project (the directory .flowtract: lake -f .flowtract/lakefile.toml build of the modules flowtract.toml names under [verify], first the specification, then the proofs; .flowtract/lakefile.toml is the lakefile.toml of the project with its output directories set to a directory of the run inside .flowtract/build; the build directory .lake/build of the project is neither read nor changed; every run removes .flowtract/build and compiles the modules of the project from their sources, nothing an earlier run compiled of them is used again; a project with a lakefile.lean ends with 4, one without lake-manifest.json with 3 (run lake update once); a compiled specification that is not, when it is judged, the one the first phase gave ends the run with 3; building runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch and build what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated and nobody changed since (the first line of each of the three files of instruct carries the SHA-256 of the rest), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
+pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake, in the build area of Flowtract inside the project (the directory .flowtract: every run removes .flowtract/build, copies into it the sources of the project and of every package lake-manifest.json names by a local path as they are at the start of the run — directories named .lake, .flowtract and .git are left out — and runs lake build in the copy for the modules flowtract.toml names under [verify], first the specification, then the proofs; what is verified is the content of that copy, also when a source is edited while the run is going on; nothing an earlier run compiled of the project or of those packages is used again; packages pinned to a git revision are used as lake finds them in the packages directory of the project, and so is the formal package of Flowtract; the build directory .lake/build of the project is neither read nor changed; the compiled Dataform or dbt artifacts are read once, at the start; a project with a lakefile.lean ends with 4, one without lake-manifest.json with 3 (run lake update once), sources or artifacts that keep changing while they are read at the start with 3; a compiled specification that is not, when it is judged, the one the first phase gave ends the run with 3; building runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch and build what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated and nobody changed since (the first line of each of the three files of instruct carries the SHA-256 of the rest), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
 
 const INPUT_SCHEMA: &str = "flowtract-verify-input/1";
 const STEP_SCHEMA: &str = "flowtract-verify-step/1";
@@ -411,87 +381,6 @@ pub fn verify(operation: &str, args: &[String], tools: &VerifyTools) -> Outcome 
     shell_end(operation, &options, tools, ended)
 }
 
-/// `said` with every spelling of each place replaced by its name (ASCII letter case ignored): the path as
-/// the system prints it, without the long-path prefix, with forward slashes, and with doubled backslashes.
-/// Where several places match, the longest spelling is taken (the project inside the home directory is
-/// named as the project).
-fn without_places(said: &str, places: &[(PathBuf, String)]) -> String {
-    let mut spellings: Vec<(String, &str)> = Vec::new();
-    for (place, name) in places {
-        let printed = place.display().to_string();
-        let plain = printed.strip_prefix(r"\\?\").unwrap_or(&printed).trim_end_matches(['\\', '/']).to_string();
-        if plain.len() < 4 {
-            continue;
-        }
-        for spelling in [printed.clone(), plain.clone(), plain.replace('\\', "/"), plain.replace('\\', "\\\\")] {
-            spellings.push((spelling.to_ascii_lowercase(), name));
-        }
-    }
-    spellings.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
-    spellings.dedup();
-    let lower = said.to_ascii_lowercase();
-    let mut out = String::new();
-    let mut at = 0;
-    while at < said.len() {
-        match spellings.iter().find(|(s, _)| lower[at..].starts_with(s.as_str())) {
-            Some((s, name)) => {
-                out.push_str(name);
-                at += s.len();
-            }
-            None => {
-                let c = said[at..].chars().next().unwrap_or(' ');
-                out.push(c);
-                at += c.len_utf8();
-            }
-        }
-    }
-    out
-}
-
-/// Variables of the caller that are not handed on to `lake`: search paths for compiled modules and sources
-/// that are not the project's (lake computes its own from the lakefile), the override of the source
-/// revision lake writes into its traces, and the settings of a remote artifact cache.
-const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", "LAKE_CACHE_KEY", "LAKE_CACHE_ARTIFACT_ENDPOINT", "LAKE_CACHE_REVISION_ENDPOINT", "LAKE_CACHE_SERVICE"];
-
-/// A started program of the Lean toolchain, to its end: status, standard output, standard error, and
-/// whether a program it started had reached the memory limit (`bounded::Ended::Exited`).
-///
-/// The environment is the caller's, except: the variables `NOT_HANDED_ON` are removed;
-/// `LAKE_ARTIFACT_CACHE=false` and `LAKE_RESTORE_ARTIFACTS=false`; `LAKE_CACHE_DIR` is the directory
-/// `cache`, which the run made new and empty inside the build directory of the area (`area::Area::begin`). A lakefile can switch the artifact cache of its own package on against the first two
-/// (`enableArtifactCache`, `restoreAllArtifacts`: Lake 4.36 asks the package before the environment); it
-/// cannot name the directory of the cache, which Lake takes from `LAKE_CACHE_DIR` alone when that is set
-/// and not empty (`Lake.Env.compute`, `computeLakeCache`). So whatever the lakefile says, the only cache a
-/// module of the project can be restored from is a directory that was empty when the run began. Kept as
-/// the caller set them: `PATH` and what selects the toolchain (`ELAN_*`, `LEAN_SYSROOT`, `LEAN`, `LAKE`,
-/// `LAKE_HOME`, `LEAN_CC`, `LEAN_AR`; the verifier compares the Lean distribution that results with its
-/// own), `LAKE_PKG_URL_MAP`, `LAKE_NO_CACHE`, `LAKE_CONFIG` and `RESERVOIR_*` (where and how lake fetches
-/// the packages the project requires, which are taken as found), and everything lake does not read.
-fn lake(dir: &Path, args: &[String], run: &Run, cache: &Path) -> Result<(Option<i32>, String, String, bool), Outcome> {
-    let (status, stdout, stderr, over_memory) = lake_status(dir, args, run, cache)?;
-    Ok((status.code(), stdout, stderr, over_memory))
-}
-
-/// `lake` with the status as the system gave it (for the message of a `lake` that ended without an exit code).
-fn lake_status(dir: &Path, args: &[String], run: &Run, cache: &Path) -> Result<(std::process::ExitStatus, String, String, bool), Outcome> {
-    let mut cmd = Command::new("lake");
-    cmd.current_dir(dir).args(args);
-    for name in NOT_HANDED_ON {
-        cmd.env_remove(name);
-    }
-    cmd.env("LAKE_ARTIFACT_CACHE", "false").env("LAKE_RESTORE_ARTIFACTS", "false").env("LAKE_CACHE_DIR", cache);
-    let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| {
-        failed(format!(
-            "the Lean build tool lake could not be started ({}): the Lean toolchain has to be installed and on the PATH of the caller; nothing was built and nothing was verified",
-            e
-        ))
-    })?;
-    match ended {
-        Ended::Exited { status, stdout, stderr, over_memory, .. } => Ok((status, String::from_utf8_lossy(&stdout).into_owned(), String::from_utf8_lossy(&stderr).into_owned(), over_memory)),
-        Ended::Stopped(by) => Err(run.stopped(by)),
-    }
-}
-
 /// The SHA-256 of each file, in the order given; `None` for a file that cannot be read. Bytes only: this
 /// code compares what it computed at two moments and reads nothing of a file.
 fn digests(files: &[PathBuf]) -> Vec<Option<String>> {
@@ -619,180 +508,77 @@ fn write_files(operation: &str, out: &Path, files: &[(String, String)], overwrit
 }
 
 fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run: &Run, plan: &Plan, gate: &Gate) -> Result<Outcome, Outcome> {
+    const NOTHING: &str = "nothing was verified";
+    const HINT: &str = " If the generated goals module is older than the requirements or the compiled artifacts, write it again with flowtract instruct.";
     let Some(typed) = values(options, "project").first().map(PathBuf::from) else {
         return Err(protocol("the command line was accepted without --project"));
     };
     let out = values(options, "out").first().map(PathBuf::from);
     let overwrite = values(options, "overwrite").first() == Some(&"yes");
-
-    // --- the project
-    let cannot = |what: &str, e: std::io::Error| Outcome::Input(format!("{} {}: {}", what, shown(&typed), e));
-    let dir = typed.canonicalize().map_err(|e| cannot("project directory", e))?;
-    let manifest_text = fs::read_to_string(dir.join("flowtract.toml")).map_err(|e| cannot("flowtract.toml of", e))?;
-    let manifest = manifest::parse(&manifest_text).map_err(Outcome::Input)?;
-    let Some(config) = manifest.verify.clone() else {
-        return Err(Outcome::Input(format!(
+    let because = |cause: &str, o: Outcome| shell_end_because(operation, options, tools, o, cause);
+    let refused = |r: Refusal| match r {
+        Refusal::Input(cause, m) => because(cause, Outcome::Input(m)),
+        Refusal::Unsupported(cause, m) => unsupported_end(operation, options, tools, m, cause),
+        Refusal::Other(o) => o,
+    };
+    let no_table = || {
+        Outcome::Input(format!(
             "flowtract.toml of {} has no [verify] table (systems, evidence, specification, proofs, goals): the requirement systems and the evidence of the project are not named",
             shown(&typed)
-        )));
+        ))
     };
+
+    // --- the project, as it lies there
+    let looked = workspace::look(&typed).map_err(refused)?;
+    if looked.settings.verify.is_none() {
+        return Err(no_table());
+    }
     let mut inputs = Inputs {
-        project: Some(dir.clone()),
+        project: Some(looked.dir.clone()),
         read: options.iter().filter(|(k, _)| matches!(k.as_str(), "compiled" | "compiled-incremental" | "compiled-full-refresh")).filter_map(|(_, v)| located(Path::new(v))).collect(),
     };
-    inputs.read.extend([dir.join("flowtract.toml"), dir.join(&manifest.lib), dir.join(".lake"), dir.join(area::AREA)].iter().filter_map(|x| located(x)));
+    inputs.read.extend(project_places(&looked.dir, &looked.settings));
 
     // --- the output, before anything is run
     if let (Some(out), false) = (&out, plan.files.is_empty()) {
         permitted(operation, out, &plan.files, overwrite, &inputs, tools, run)?;
     }
 
-    // --- the lakefile of the project, and the one of the area
-    let because = |cause: &str, o: Outcome| shell_end_because(operation, options, tools, o, cause);
-    if fs::symlink_metadata(dir.join("lakefile.lean")).is_ok() {
-        return Err(unsupported_end(
-            operation,
-            options,
-            tools,
-            format!(
-                "the Lean project {} is configured by a lakefile.lean: this version builds a project into its own build area by a copy of lakefile.toml in which the build directory is set, and has no such way for a lakefile written in Lean (lake would also write its compiled form into the .lake directory of the project). A project that is verified needs a lakefile.toml (the packages it requires may have a lakefile.lean); nothing was built and nothing was verified",
-                shown(&typed)
-            ),
-            "lakefileNotToml",
-        ));
-    }
-    let user_lakefile = fs::read_to_string(dir.join("lakefile.toml")).map_err(|e| Outcome::Input(format!("lakefile.toml of the Lean project {}: {}; nothing was built and nothing was verified", shown(&typed), e)))?;
-    // read once with a name that stands for the directory of the run: whether the root table can be read
-    if area::generated_lakefile(&user_lakefile, area::BUILD_DIR).is_none() {
-        return Err(Outcome::Input(format!("lakefile.toml of the Lean project {} cannot be read as TOML far enough to set the build directory (a string or a bracket of its root table does not end, or a key has an escape TOML does not have); nothing was built and nothing was verified", shown(&typed))));
-    }
-    // lake writes a manifest that is not there into the project: nothing is started without one
-    if !dir.join("lake-manifest.json").is_file() {
-        return Err(because(
-            "manifestMissing",
-            Outcome::Input(format!(
-                "the Lean project {} has no lake-manifest.json: lake would resolve the packages the project requires anew and write that file into the project, and Flowtract writes nothing into a project outside its build area {} and does not choose the versions of the packages. Run `lake update` in the project once (it writes lake-manifest.json; keep the file with the project) and run this command again; nothing was built and nothing was verified",
-                shown(&typed),
-                area::AREA
-            )),
-        ));
-    }
-
-    // --- the build area: locked; its build directory removed and made again, with the directory of this run
-    let of_area = |f: Fault| match f {
-        Fault::Input(m) => because("buildAreaNotOwn", Outcome::Input(m)),
-        Fault::Failed(m) => failed(m),
-    };
-    let mut build_area = Area::open(&dir, &shown(&typed)).map_err(of_area)?;
-    build_area.begin(|run_directory| area::generated_lakefile(&user_lakefile, run_directory).unwrap_or_default(), &shown(&typed)).map_err(of_area)?;
-    let build_area = build_area;
-    let own_build = build_area.run.clone();
-    let with_lakefile = |args: &[String]| -> Vec<String> {
-        let mut all = vec!["-f".to_string(), format!("{}/lakefile.toml", area::AREA)];
-        all.extend(args.iter().cloned());
-        all
+    // --- for a pipeline: the compiled artifacts, as one consistent content, at the start of the run
+    let read = match plan.pipeline {
+        true => Some(stable_input_document(&plan.translate_options).map_err(|m| because("sourcesChanging", Outcome::Input(format!("{} and nothing was verified", m))))?),
+        false => None,
     };
 
-    // --- the environment of the project
-    let cache = build_area.cache.as_path();
-    let (status, printed, stderr, over_memory) = lake(&dir, &with_lakefile(&["env".to_string()]), run, cache)?;
-    if status != Some(0) {
-        if over_memory {
-            return Err(run.stopped(Stopped::Memory));
-        }
-        let said = as_typed(stderr.trim(), &[(&dir, &typed)]);
-        // does the toolchain the project selects run at all?
-        return Err(match lake(&dir, &["--version".to_string()], run, cache)? {
-            (Some(0), _, _, _) => because(
-                "projectDoesNotBuild",
-                Outcome::Input(format!("lake cannot load the configuration of the Lean project {} (lake env failed; its lakefile.toml, its manifest or a package it requires cannot be used, or a package that is not there could not be fetched): nothing was built and nothing was verified. What lake printed:\n{}", shown(&typed), said)),
-            ),
-            _ => failed(format!("lake env failed in the project {}, and lake --version fails there too (the Lean toolchain the project selects cannot be run): {}", shown(&typed), said)),
-        });
-    }
-    let environment: Vec<(String, String)> = printed.lines().filter_map(|l| l.split_once('=')).filter(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    let variable = |name: &str| environment.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
-    let search: Vec<PathBuf> = std::env::split_paths(&variable("LEAN_PATH")).filter(|p| !p.as_os_str().is_empty()).collect();
-    // the library directory of the run, where the project's own modules are built and read
-    let own_lib = own_build.join("lib").join("lean");
-    if !search.iter().any(|entry| located(entry).as_ref() == Some(&own_lib)) {
-        return Err(failed(format!(
-            "lake does not build the Lean project {} into the build area of Flowtract (the search path of lake env does not have the directory lib/lean of the directory of this run in {}): the lakefile generated for the area did not set the output directories; nothing was built and nothing was verified",
-            shown(&typed),
-            area::BUILD_DIR
-        )));
-    }
-
-    // --- the build, one phase
-    let build = |modules: &[&String], phase: &str| -> Result<(), Outcome> {
-        let mut build = vec!["build".to_string()];
-        build.extend(modules.iter().map(|m| format!("+{}", m)));
-        let (ended, stdout, stderr, over_memory) = lake_status(&dir, &with_lakefile(&build), run, cache)?;
-        let status = ended.code();
-        if status == Some(0) {
-            return Ok(());
-        }
-        if over_memory {
-            // a compiler that was refused memory makes lake end like a build that failed: a limit, not the input
-            return Err(run.stopped(Stopped::Memory));
-        }
-        // the directories of the run have names of their own in every run: named by what they are
-        let in_area = |what: &str| format!("{}/{}/<{} of this run>", shown(&typed).trim_end_matches(['/', '\\']), area::BUILD_DIR, what);
-        let mut places = vec![(dir.clone(), shown(&typed)), (PathBuf::from(variable("LEAN_SYSROOT")), "<lean toolchain>".to_string()), (cache.to_path_buf(), in_area("cache")), (own_build.clone(), in_area("directory"))];
-        for entry in &search {
-            // a package directory: the entry without the build directory lake puts the library in
-            let Some(package) = entry.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".lake" || n == area::AREA)).and_then(Path::parent) else {
-                continue;
-            };
-            places.push((package.to_path_buf(), "<package>".to_string()));
-            if let Ok(resolved) = package.canonicalize() {
-                places.push((resolved, "<package>".to_string()));
-            }
-        }
-        for home in ["USERPROFILE", "HOME"].iter().filter_map(std::env::var_os) {
-            places.push((PathBuf::from(home), "<home>".to_string()));
-        }
-        let said = without_places(format!("{}\n{}", stdout.trim(), stderr.trim()).trim(), &places);
-        let command = format!("lake -f {}/lakefile.toml {}", area::AREA, build.join(" "));
-        match status {
-            // lake says that the build failed: what it was given does not build
-            Some(1..=255) => {
-                Err(because(
-                    "projectDoesNotBuild",
-                    Outcome::Input(format!(
-                        "the Lean project {} does not build ({}: {}; exit {}): nothing was verified. If the generated goals module is older than the requirements or the compiled artifacts, write it again with flowtract instruct. What the build printed:\n{}",
-                        shown(&typed),
-                        phase,
-                        command,
-                        status.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
-                        said
-                    )),
-                ))
-            }
-            // lake did not end by itself with a status of its own (killed, crashed)
-            _ => Err(failed(format!(
-                "the Lean build tool lake ended abnormally while it built the Lean project {} ({}: {}; status {}): nothing was verified. What it printed:\n{}",
-                shown(&typed),
-                phase,
-                command,
-                status.map(|c| c.to_string()).unwrap_or_else(|| format!("none: it {}", bounded::without_code(&ended))),
-                said
-            ))),
-        }
+    // --- the build area: locked, cleared, the sources copied; from here on the copy is what is read
+    let workspace = Workspace::open(&looked, run, NOTHING).map_err(refused)?;
+    let (manifest, environment) = (&workspace.settings, &workspace.environment);
+    let Some(config) = manifest.verify.clone() else {
+        return Err(no_table());
     };
+    let own_build = workspace.own_build.clone();
 
     // --- the first phase: the specification, without the proofs
     let mut first: Vec<&String> = config.specification.iter().collect();
     first.extend(&plan.semantics_modules);
-    build(&first, "the first phase, the modules of the specification")?;
-    // the files of the directory of the run after the first phase, before any module of the proofs is built
-    let Some(after_first) = area::files_of(&own_build) else {
-        return Err(failed(format!("the build area {} of the Lean project {} could not be read after the first phase of the build; nothing was verified", area::AREA, shown(&typed))));
-    };
+    workspace.build(&first, "the first phase, the modules of the specification", HINT, run).map_err(refused)?;
+    // the compiled modules this run has built after the first phase, before any module of the proofs is
+    // built: in the build directory of the copy of the project and of every copied package
+    let mut after_first: Vec<(PathBuf, String)> = Vec::new();
+    for build in std::iter::once(own_build.clone()).chain(workspace.sources.packages.iter().map(|p| p.copy.join(".lake").join("build"))) {
+        if fs::symlink_metadata(&build).is_err() {
+            continue;
+        }
+        let Some(files) = area::files_of(&build) else {
+            return Err(failed(format!("the build area {} of the Lean project {} could not be read after the first phase of the build; nothing was verified", area::AREA, shown(&typed))));
+        };
+        after_first.extend(files.into_iter().map(|f| (build.clone(), f)));
+    }
 
     // --- the documents
     let typed_src = typed.join(&manifest.src);
-    let src = dir.join(&manifest.src).canonicalize().map_err(|e| Outcome::Input(format!("sources {}: {}", shown(&typed_src), e)))?;
+    let src = workspace.sources.project.join(&manifest.src).canonicalize().map_err(|e| Outcome::Input(format!("sources {}: {}", shown(&typed_src), e)))?;
+    let places = |xs: &[PathBuf]| Value::Arr(xs.iter().map(|x| Value::s(&shown(x))).collect());
     let list = |xs: &[String]| Value::Arr(xs.iter().map(|x| Value::s(x)).collect());
     let mut prefix = String::new();
     obj(vec![
@@ -810,18 +596,20 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
                 ("goals", Value::s(&config.goals)),
                 ("src", Value::s(&shown(&src))),
                 ("build", Value::s(&shown(&own_build))),
+                ("run", Value::s(&shown(&workspace.run_dir))),
+                ("asFound", places(&workspace.sources.as_found)),
             ]),
         ),
     ])
     .write(&mut prefix);
     prefix.pop();
-    // the verifier was given resolved paths; what it says names the project as the caller typed it
-    let said = |t: String| as_typed(&t, &[(&src, &typed_src), (&dir, &typed)]);
+    // the verifier was given places of the copy; what it says names the project as the caller typed it
+    let said = |t: String| workspace.typed_places(&t);
     let ended = |end: End| Outcome::Final { code: end.code, stdout: Some(said(end.stdout)), stderr: said(end.stderr) };
 
     // --- the compiled files that are read as the specification, and their bytes now (before any module
     // of the proofs is built): the verifier lists them, this code hashes them
-    let listed = step_of(&ask(tools, &["--specification-files"], &environment, format!("{}}}", prefix), Some(run))?)?;
+    let listed = step_of(&ask(tools, &["--specification-files"], environment, format!("{}}}", prefix), Some(run))?)?;
     let specification = match text(&listed, "kind")? {
         "files" => listed.get("files").ok_or_else(|| protocol("no list of the files of the specification"))?,
         "final" => {
@@ -842,8 +630,8 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
     // the first phase compiled nothing but what is read as the specification: a compiled module in the
     // directory of the run, which was empty when the run began, is one of the listed files
     let listed_files: Vec<PathBuf> = files.iter().filter_map(|f| f.canonicalize().ok()).collect();
-    let more = after_first.iter().find(|path| path.rsplit('/').next().is_some_and(|n| [".olean", ".olean.server", ".olean.private"].iter().any(|e| n.ends_with(e))) && !listed_files.contains(&own_build.join(path.replace('/', std::path::MAIN_SEPARATOR_STR))));
-    if let Some(path) = more {
+    let more = after_first.iter().find(|(build, path)| path.rsplit('/').next().is_some_and(|n| [".olean", ".olean.server", ".olean.private"].iter().any(|e| n.ends_with(e))) && !listed_files.contains(&build.join(path.replace('/', std::path::MAIN_SEPARATOR_STR))));
+    if let Some((_, path)) = more {
         return Err(because(
             "firstPhaseBuiltMore",
             Outcome::Input(format!(
@@ -861,7 +649,7 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
         Err(because(
             "specificationChanged",
             Outcome::Input(format!(
-                "a compiled file that is read as the specification of the Lean project {} (a module of [verify] specification, a module of the project it imports, or a module of a package the project requires, the formal package of Flowtract among them) cannot be read or does not have the bytes it had after the first phase of the build, in which the specification alone was built ({}). Something changed the compiled specification during the run: a source file of the specification that was changed while the run was going on (the build of the proofs then compiles it again; run the command again), the build of the proofs itself (code that a proof file runs while it is built), or another program; nothing was verified",
+                "a compiled file that is read as the specification of the Lean project {} (a module of [verify] specification, a module of the project it imports, or a module of a package the project requires, the formal package of Flowtract among them) cannot be read or does not have the bytes it had after the first phase of the build, in which the specification alone was built ({}). Something changed the compiled specification during the run: the build of the proofs itself (code that a proof file runs while it is built), a source of a package that is not copied (the formal package of Flowtract) that was changed while the run was going on, or another program. A source of the project that is edited during the run is not the cause: the run builds the copy of the sources it took when it began; nothing was verified",
                 shown(&typed),
                 when
             )),
@@ -874,18 +662,19 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
 
     // --- for a pipeline: the hand-over of translate (the model generator reads the declared schemas from
     // the compiled specification, before the proofs are built)
-    let pipeline = if plan.pipeline {
-        let (head, bundle, project_reads) = pipeline_head(&plan.translate_options, &tools.pipeline, run, &typed, Some(&config.specification), &environment, Some(&own_lib))?;
-        inputs.read.extend(project_reads);
-        Some((head, bundle))
-    } else {
-        None
+    let pipeline = match read {
+        Some(read) => {
+            let bundle = bundle(&tools.pipeline)?;
+            let head = pipeline_head(&plan.translate_options, &tools.pipeline, run, &bundle, read, &workspace, &config.specification)?;
+            Some((head, bundle))
+        }
+        None => None,
     };
 
     // --- the second phase: the proofs (with the generated goals module they import)
     if plan.proofs {
         let second: Vec<&String> = config.proofs.iter().collect();
-        build(&second, "the second phase, the modules of the proofs")?;
+        workspace.build(&second, "the second phase, the modules of the proofs", HINT, run).map_err(refused)?;
     }
     unchanged("looked at after the build of the proofs, before the verifier was started")?;
 
@@ -896,7 +685,7 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
             Some((head, _)) => format!("{},\"specificationFiles\":{},\"specificationIdentity\":{},\"translate\":{},\"responses\":[{}]}}}}", prefix, specification, identity, head, answers.responses.join(",")),
             None => format!("{},\"specificationFiles\":{},\"specificationIdentity\":{}}}", prefix, specification, identity),
         };
-        let step = step_of(&ask(tools, &[], &environment, document, Some(run))?)?;
+        let step = step_of(&ask(tools, &[], environment, document, Some(run))?)?;
         match (text(&step, "kind")?, &pipeline) {
             ("need", Some((_, bundle))) => answers.answer(VERIFIER, &step, bundle, run)?,
             ("final", _) => {
