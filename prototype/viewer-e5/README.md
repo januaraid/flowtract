@@ -58,19 +58,23 @@ To produce the real data again (the Lean executables built, a command line built
     python prototype/viewer-e5/collect_real.py <flowtract-dev> <flowtract-verify> <flowtract-model> <analyzer bundle dir> testdata/shop out/e5/reports
     python prototype/viewer-e5/extract.py out/e5 <commit>
 
-Readings (`data/real/readings.json`): REAL output of the read-back research prototype (research/readback, main
-commit a1dfd3c, format `flowtract-readback-prototype/1`); a research prototype, not a product function. The full
-output has 774 records (37.5 MB) and is not committed here; `build.py --readings <full readings.json>` selects the
-46 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
-`Flowtract.report_ignores_unformalized`, and of the fixture three statements, four generated goals and one
-assumption) and writes them to `data/real/readings.json` (table nodes that repeat a node of the reading are
+Readings (`data/real/readings.json`): REAL output of the read-back research prototype (research/readback, commit
+53b3168 of its own branch, the output after that prototype's independent review, not on main when it was
+selected; format `flowtract-readback-prototype/1`); a research prototype, not a product function. The full
+output has 874 records (40.8 MB; 783 propositions of the projects and 91 constructed test propositions of the
+prototype, corpus `cases`) and is not committed here; `build.py --readings <full readings.json>` selects the
+55 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
+`Flowtract.report_ignores_unformalized`, the two corrected map-lookup theorems, of the fixture three statements,
+four generated goals and one assumption, and seven test propositions shown on `#/readings` only and labelled as
+test cases of the prototype) and writes them to `data/real/readings.json` (table nodes that repeat a node of the reading are
 stored as a reference to it; nothing else is changed). The page renders the segments of a reading in the given
 order and writes no word of a reading itself; display aliases and the table form are those of the research
-output. There is no hand-written reading and no prototype-derived alias or table any more. The readings were computed at a1dfd3c and are shown
+output. There is no hand-written reading and no prototype-derived alias or table any more. A node or segment kind the page has no rule for is shown raw with the words
+"不明な種類" and is never dropped. The readings were computed at 53b3168 and are shown
 beside catalog data of a later revision (see `PROVENANCE.json`); nothing compares the two, and the provenance
 mark of a reading names its own commit. A proposition
 without a record is shown as "読み下し無し" with the reason. `#/readings` shows three good and three weak
-records side by side and the class counts of all 774 records.
+records side by side and the class counts of all records, taken from the data.
 
 Mock data (`data/mock/`): use scenes (`scenes.json`), the Lean-notation notes (`leanref.json`), the difference example
 (`diff.json`), items no real report has (`overlays.json`: a user-written assumption in the classes "unused" and
