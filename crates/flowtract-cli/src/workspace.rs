@@ -20,7 +20,9 @@
 //!    lakefile, the manifest and the sources are those of the copy). **Decided by this code**: the area is
 //!    not Flowtract's own — unusable input (3, `buildAreaNotOwn`); the sources cannot be copied — unusable
 //!    input (3, `sourcesNotCopied`); they keep changing while they are copied — unusable input (3,
-//!    `sourcesChanging`); the area cannot be created, locked or cleared — failure (5). Then `lake env` is
+//!    `sourcesChanging`); a package named by a local path is configured by a `lakefile.lean` — outside the
+//!    supported range (4, `lakefileNotToml`); a package named like the formal package is not configured as
+//!    the formal package is — unusable input (3, `formalPackageNotOfThisTool`); the area cannot be created, locked or cleared — failure (5). Then `lake env` is
 //!    run in the copy of the project and the variables it prints are taken as the environment of the Lean
 //!    programs of the run. `lake` cannot be started — failure (5); `lake env` fails — if `lake --version`
 //!    fails there too, failure (5: the toolchain the project selects cannot be run), otherwise unusable
@@ -87,7 +89,7 @@ fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
         return Err(Refusal::Unsupported(
             "lakefileNotToml",
             format!(
-                "the Lean project {} is configured by a lakefile.lean: this version builds a copy of the project in its own build area with a lakefile.toml in which the output directories are taken out and the packages directory is set, and has no such way for a lakefile written in Lean. A project that Flowtract builds needs a lakefile.toml (the packages it requires may have a lakefile.lean); nothing was built and {}",
+                "the Lean project {} is configured by a lakefile.lean: this version builds a copy of the project in its own build area with a lakefile.toml in which the output directories are taken out and the packages directory is set, and has no such way for a lakefile written in Lean. A project that Flowtract builds needs a lakefile.toml (a package it requires at a fixed revision of a repository may have a lakefile.lean; a package it requires by a local path needs a lakefile.toml too); nothing was built and {}",
                 shown(typed),
                 nothing
             ),
@@ -230,6 +232,7 @@ impl Workspace {
         let (typed, dir) = (&looked.typed, &looked.dir);
         let of_area = |f: Fault| match f {
             Fault::Input(cause, m) => Refusal::Input(cause, format!("{} and {}", m, nothing)),
+            Fault::Unsupported(cause, m) => Refusal::Unsupported(cause, format!("{} and {}", m, nothing)),
             Fault::Failed(m) => Refusal::Other(failed(format!("{} and {}", m, nothing))),
         };
         lake_files(dir, typed, nothing)?;
@@ -315,9 +318,10 @@ impl Workspace {
             (self.cache.clone(), in_area("cache")),
             (self.run_dir.clone(), run_dir.clone()),
         ];
-        for (at, package) in self.sources.packages.iter().enumerate() {
+        for package in &self.sources.packages {
             places.push((package.copy.clone(), self.package_name(&package.written)));
-            places.push((package.copy.join(".lake"), format!("{}/packages/p{}/.lake", run_dir, at)));
+            let below = package.copy.strip_prefix(&self.run_dir).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+            places.push((package.copy.join(".lake"), format!("{}/{}/.lake", run_dir, below)));
         }
         for entry in &self.search {
             if located(entry).is_some_and(|e| e.starts_with(&self.run_dir)) {

@@ -52,9 +52,14 @@
 //!   hand over;
 //! * a project whose `flowtract.toml` cannot be used or names no `schemas` constant is unusable input (3), and
 //!   so is a project the generator refuses (its exit codes 2 and 3; the reading of the generator's exit codes
-//!   is the one of `docs`); any other end of the generator is a failure (5);
-//! * the ends of the build, the same as for `verify` (`workspace`): a project configured by a
-//!   `lakefile.lean` is outside the supported range (4); a project without a `lakefile.toml`, without a
+//!   is the one of `docs`) — among them a loaded module that was read from neither the directory of the run
+//!   nor a package used as found nor the tool itself (`moduleNotOfThisRun`, the rule of origin `verify`
+//!   has in the verifier), and a module of the formal package that is not the tool's
+//!   (`formalPackageNotOfThisTool`); any other end of the generator is a failure (5);
+//! * the ends of the build, the same as for `verify` (`workspace`), with the word for the rule at the head
+//!   of the message (the end of `translate` has no member `cause`): a project configured by a
+//!   `lakefile.lean`, or one that names by a local path a package configured by one, is outside the
+//!   supported range (4); a project without a `lakefile.toml`, without a
 //!   `lake-manifest.json`, with a build area that is not its own, whose sources cannot be copied or keep
 //!   changing, or that does not build is unusable input (3); `lake` that cannot be started and a failure of
 //!   the area are failures (5);
@@ -510,6 +515,11 @@ pub(crate) fn schemas(workspace: &Workspace, generator: &Path, run: &Run, roots:
     for dir in &workspace.sources.formal {
         cmd.arg("--formal").arg(shown(dir));
     }
+    // where the modules it loads may come from: the directory of the run and what is used as found
+    cmd.arg("--run").arg(shown(&workspace.run_dir));
+    for dir in &workspace.sources.as_found {
+        cmd.arg("--as-found").arg(shown(dir));
+    }
     cmd.arg("--lib").arg(&workspace.own_lib).arg("--schemas").arg(constant);
     let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| failed(format!("the model generator flowtract-model could not be started: {}", e)))?;
     let (status, stdout, stderr) = match ended {
@@ -550,7 +560,10 @@ pub(crate) fn schema_modules(settings: &flowtract_core::manifest::Manifest) -> V
 /// An end the build of the project decided, as the outcome of `translate`.
 fn refused(r: Refusal) -> Outcome {
     match r {
+        // the word for the rule heads the message (the end of translate has no member of its own for it)
+        Refusal::Input(cause, m) if !cause.is_empty() => Outcome::Input(format!("{}: {}", cause, m)),
         Refusal::Input(_, m) => Outcome::Input(m),
+        Refusal::Unsupported(cause, m) if !cause.is_empty() => Outcome::Final { code: 4, stdout: None, stderr: format!("{}: {}\n", cause, m) },
         Refusal::Unsupported(_, m) => Outcome::Final { code: 4, stdout: None, stderr: format!("{}\n", m) },
         Refusal::Other(o) => o,
     }

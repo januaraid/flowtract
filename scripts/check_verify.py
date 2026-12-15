@@ -1443,6 +1443,20 @@ def check_formal_package(r, made):
     code, said = translated()
     check(code == 3 and "formalPackageNotOfThisTool" in said and "TRANSLATION SUCCEEDED" not in said, f"and translate refuses it as unusable input and delivers nothing (exit {code})")
     print(f"  the unchanged copy: exit {first[0]}; one more module: exit {second[0]} ({second[3]}); a changed source: verify exit {third[0]} ({third[3]}), translate exit {code}")
+    # the same changed package, built into a directory inside the packages directory of the project (the
+    # independent review: its modules were then read from a place that is used as found, and not compared)
+    elsewhere = project / ".lake" / "packages" / "zz"
+    elsewhere.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(copy / ".lake" / "build"), str(elsewhere))
+    lakefile = copy / "lakefile.toml"
+    plain = lakefile.read_text(encoding="utf-8")
+    lakefile.write_text(f"buildDir = {json.dumps(elsewhere.as_posix())}\n" + plain, encoding="utf-8", newline="\n")
+    fourth = verified(r, project)
+    check(fourth[0] == 3 and fourth[3] == "formalPackageNotOfThisTool" and not fourth[2],
+          f"a package named like the formal package that names a build directory of its own is not used as found (exit {fourth[0]}, cause {fourth[3]!r})")
+    code, said = translated()
+    check(code == 3 and "formalPackageNotOfThisTool" in said and "TRANSLATION SUCCEEDED" not in said, f"and translate refuses it as unusable input (exit {code})")
+    print(f"  the changed package with a build directory inside the packages directory of the project: verify exit {fourth[0]} ({fourth[3]}), translate exit {code}")
 
 
 def check_package_read_file(r, made):
@@ -1483,6 +1497,121 @@ def check_package_read_file(r, made):
           "the build directories of the two packages are, file for file, what lake left, and no build area was made in them")
 
 
+def check_package_places(r, made):
+    """A package required by a local path is copied and compiled anew wherever its directory lies — inside
+    the packages directory of the project too (the independent review of the first version: such a package
+    was used as found, and the run after a change of a file it reads ended with 0) —, by every command that
+    builds the project; and what the copy cannot take is refused by all of them alike."""
+    print("where a package required by a local path lies, and how it is configured (Dataform artifact, the test system)")
+    parent = made.tmp / "package-places"
+    if parent.exists():
+        remove_tree(parent)
+    suffix = r.verifier.suffix
+
+    def with_helper(name, place, require, packages_dir=None):
+        """A project `name` that requires a package `helper` at `place(project)` whose module reads a file
+        while it is elaborated; the statement of the requirement says that the file says yes."""
+        project = made.project("dataform", name)
+        if packages_dir:
+            replace_in(project / "lakefile.toml", 'version = "0.1.0"', f'version = "0.1.0"\npackagesDir = "{packages_dir}"')
+        directory = place(project)
+        (directory / "Helper").mkdir(parents=True)
+        lakefile = (project / "lakefile.toml").read_text(encoding="utf-8")
+        (directory / "Helper" / "Post.lean").write_text(
+            'import Flowtract.Verify\n\nopen Flowtract Flowtract.Sql\n\ndef Helper.flag : String := include_str "flag.txt"\n\n'
+            'def Helper.post : Database → Table → Prop :=\n  fun _ _ => Helper.flag = "yes"\n', encoding="utf-8", newline="\n")
+        (directory / "lakefile.toml").write_text('name = "helper"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Helper"\n\n' + lakefile[lakefile.index("[[require]]"):], encoding="utf-8", newline="\n")
+        shutil.copyfile(project / "lean-toolchain", directory / "lean-toolchain")
+        flag = directory / "Helper" / "flag.txt"
+        flag.write_text("yes", encoding="utf-8", newline="\n")
+        replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", "import Shop.Inputs\n", "import Shop.Inputs\nimport Helper.Post\n")
+        set_post(project, "Helper.post")
+        (project / "lakefile.toml").write_text(lakefile + f'\n[[require]]\nname = "helper"\n{require}\n', encoding="utf-8", newline="\n")
+        (project / "lake-manifest.json").unlink()
+        set_proofs(project, SAT + f'\n\ntheorem rowsFromOrders : {GOAL} := by\n  first\n    | exact fun _ _ _ _ _ => (rfl : Helper.flag = "yes")\n    | sorry', ITEM % "")
+        return project, directory, flag
+
+    def every_command(project):
+        """The ends (exit, cause) of verify, check (both artifacts) and instruct, and the end of translate
+        (exit, what it printed)."""
+        ends = []
+        for operation, extra in (("verify", []), ("check", ["--artifact", "proof"]), ("check", ["--artifact", "requirement"]), ("instruct", ["--task", "prove"])):
+            code, out, err = r.run(operation, [*r.pipeline("dataform", project), "--format", "json", *extra])
+            ends.append((code, cause_of(out), says_established(out, err)))
+        p = subprocess.run([str(r.dev), "translate", "--translator", str(r.verifier.with_name("flowtract-translate" + suffix)), "--generator", str(r.generator),
+                            "--analyzer-bundle", str(r.bundle), *[str(a) for a in r.pipeline("dataform", project)], "--format", "json"], capture_output=True, env=r.env)
+        r.runs += 1
+        return ends, (p.returncode, text(p.stdout) + text(p.stderr))
+
+    # --- inside the packages directory of the project: lake's default one, and one the lakefile names
+    for name, place, require, packages_dir in (
+            ("in-packages", lambda project: project / ".lake" / "packages" / "helper", 'path = ".lake/packages/helper"', None),
+            ("in-named-packages", lambda project: project / "deps" / "helper", 'path = "deps/helper"', "deps")):
+        project, directory, flag = with_helper(name, place, require, packages_dir)
+        built = lake_build(r, project, f"{TEST}.Proofs")
+        if not check(built.returncode == 0 and (project / "lake-manifest.json").is_file(), f"{name}: the project builds with lake, which writes its manifest ({text(built.stdout + built.stderr)[-300:]})"):
+            continue
+        manifest = json.loads((project / "lake-manifest.json").read_text(encoding="utf-8"))
+        check(any(p.get("name") == "helper" and p.get("type") == "path" for p in manifest.get("packages", [])), f"{name}: the manifest names the package by a local path")
+        first = verified(r, project)
+        check(first[0] == 0 and first[2], f"{name}: with the file saying yes the verification is established (exit {first[0]}: {text(first[4])[:300]})")
+        user = tree_state(directory / ".lake")
+        flag.write_text("no", encoding="utf-8", newline="\n")
+        again = lake_build(r, project, f"{TEST}.Proofs")
+        check(again.returncode == 0 and tree_state(directory / ".lake") == user, f"{name}: lake itself, asked again after the change of the file, keeps the compiled modules it has (the case is a real one)")
+        ends, translated = every_command(project)
+        check(ends[0][0] == 1 and not ends[0][2], f"{name}: with the file changed and every Lean source as it was, verify is not established (exit {ends[0][0]}, cause {ends[0][1]!r})")
+        check(ends[1][0] == 1, f"{name}: and check of the proofs finds the proof that no longer holds (exit {ends[1][0]})")
+        second = verified(r, project)
+        check(second[1] != first[1] and len(second[1]) > 0, f"{name}: and the statement is identified differently")
+        check(tree_state(directory / ".lake") == user, f"{name}: the build directory of the package is, file for file, what lake left")
+        print(f"  {name}: file says yes: exit {first[0]}; changed: verify exit {ends[0][0]}, check of the proofs exit {ends[1][0]}")
+
+    # --- a package configured by a lakefile written in Lean: outside the supported range, for every command
+    project, directory, flag = with_helper("lean-lakefile", lambda project: project.parent / "helper", 'path = "../helper"')
+    (directory / "lakefile.toml").unlink()
+    (directory / "lakefile.lean").write_text(f'import Lake\nopen Lake DSL\npackage helper where\n  buildDir := "{(parent / "lean-lakefile" / "elsewhere").as_posix()}"\nrequire «flowtract-formal» from "{made.formal.resolve().as_posix()}"\n@[default_target] lean_lib Helper\n', encoding="utf-8", newline="\n")
+    built = lake_build(r, project, f"{TEST}.Proofs")
+    if check(built.returncode == 0, f"lakefile.lean: the project builds with lake ({text(built.stdout + built.stderr)[-300:]})"):
+        ends, translated = every_command(project)
+        check(all(code == 4 and cause == "lakefileNotToml" and not established for code, cause, established in ends),
+              f"a package required by a local path that is configured by a lakefile.lean: verify, check and instruct end with 4 and the cause lakefileNotToml ({[(c, k) for c, k, _ in ends]})")
+        check(translated[0] == 4 and "lakefileNotToml" in translated[1] and "TRANSLATION SUCCEEDED" not in translated[1], f"and translate ends with 4 and names the same rule (exit {translated[0]})")
+        print(f"  a package with a lakefile.lean: exits {[c for c, _, _ in ends]}, translate exit {translated[0]}")
+
+    # --- one directory named as two packages
+    project, directory, flag = with_helper("two-names", lambda project: project.parent / "helper", 'path = "../helper"')
+    lakefile = (project / "lakefile.toml").read_text(encoding="utf-8")
+    (project / "lakefile.toml").write_text(lakefile + '\n[[require]]\nname = "helper2"\npath = "../helper/"\n', encoding="utf-8", newline="\n")
+    built = lake_build(r, project, f"{TEST}.Proofs")
+    if built.returncode == 0:
+        end = verified(r, project)
+        check(end[0] == 3 and end[3] == "sourcesNotCopied" and not end[2], f"one directory named as two packages: unusable input with the cause sourcesNotCopied (exit {end[0]}, cause {end[3]!r})")
+        print(f"  one directory named as two packages: exit {end[0]} ({end[3]})")
+    else:
+        print("  one directory named as two packages: lake itself does not build it; not checked")
+
+    # --- a name that differs from a directory that is not copied in letter case only; a link that leads nowhere
+    project = made.project("dataform", "names")
+    set_post(project, "fun _ _ => True")
+    set_proofs(project, WEAK_PROOF, ITEM % "")
+    (project / "Shop" / ".Lake").mkdir()
+    end = verified(r, project)
+    check(end[0] == 3 and end[3] == "sourcesNotCopied" and not end[2], f"a directory named .Lake: unusable input with the cause sourcesNotCopied (exit {end[0]}, cause {end[3]!r})")
+    (project / "Shop" / ".Lake").rmdir()
+    gone = project.parent / "gone-directory"
+    gone.mkdir()
+    if link_directory(project / "Shop" / "nowhere", gone):
+        gone.rmdir()
+        linked = verified(r, project)
+        check(linked[0] == 0 and linked[2], f"a link that leads nowhere is left out, and the run goes on (exit {linked[0]}, cause {linked[3]!r})")
+        unlink_directory(project / "Shop" / "nowhere")
+        print(f"  a directory named .Lake: exit {end[0]} ({end[3]}); a link that leads nowhere: exit {linked[0]}")
+    else:
+        gone.rmdir()
+        print(f"  a directory named .Lake: exit {end[0]} ({end[3]}); a link could not be made here: not checked")
+
+
 REWRITER = r"""import os, sys, time
 target, stop, first, second = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 texts = [open(first, "rb").read(), open(second, "rb").read()]
@@ -1505,7 +1634,10 @@ while not os.path.exists(stop) and time.time() - started < 120:
 
 def check_edited(r, made):
     """Inputs that are edited while a run is going on: the run verifies the content of the start of the run, or
-    it is not established; it never reports a mixture."""
+    it is not established. What the cases show is finite: in the runs made here no run was established on a
+    content that the sources never had at one moment. (That a mixture is never taken rests on the copy of
+    the sources, which compares bytes and what the file system says about every file at two readings; a
+    program that also sets the times of a file back is not seen: a stated trust boundary.)"""
     print("inputs that are edited while a run is going on (Dataform artifact, the test system)")
     parent = made.tmp / "edited"
     if parent.exists():
@@ -1599,6 +1731,101 @@ def check_edited(r, made):
         shutil.copyfile(compiled["with the filter"], moving)
     end = verified_with(r, project, moving)
     check(end == by_sql["with the filter"], "a run afterwards, with nothing rewritten, ends as at first")
+    check_two_states(r, made)
+
+
+TWO_STATES = r"""import os, sys, time
+directory, stop, stash = sys.argv[1], sys.argv[2], sys.argv[3]
+R, P = os.path.join(directory, "Requirements.lean"), os.path.join(directory, "Proofs.lean")
+def content(name):
+    with open(os.path.join(stash, name), "rb") as f:
+        return f.read()
+weak, strong, without, with_evidence = content("Rw"), content("Rs"), content("Pa"), content("Pb")
+def put(path, data):
+    while True:
+        try:
+            with open(path + ".new", "wb") as f:
+                f.write(data)
+            os.replace(path + ".new", path)
+            return
+        except OSError:
+            time.sleep(0.0005)
+started = time.time()
+# State A: the weak requirement and no evidence. State B: the requirement that cannot be proved and the
+# evidence. Both ways the state in between is (requirement that cannot be proved, no evidence): the pair
+# (weak requirement, evidence), the only one that would be established, never exists at one moment.
+while not os.path.exists(stop) and time.time() - started < 900:
+    put(R, strong); put(P, with_evidence); time.sleep(0.004)
+    put(P, without); put(R, weak); time.sleep(0.004)
+"""
+
+
+def check_two_states(r, made):
+    """Two sources that a program keeps replacing between two states, neither of which is established, such
+    that reading one file early and the other late could give a pair that would be established (found by the
+    independent review of the first version of the copy of the sources: 2 of 30 runs ended with 0 on a copy
+    that mixed the two states, because a file that was replaced and replaced back between the two readings
+    of the copy has the same bytes at both). A large file that sorts between the two widens the time between
+    their readings. No run may end with 0, and a copy that a run built must be one of the two states."""
+    parent = made.tmp / "two-states"
+    if parent.exists():
+        remove_tree(parent)
+    project = made.project("dataform", "two-states")
+    directory = project / "Shop" / "PipelineTest"
+    stash = made.tmp / "two-states-stash"
+    stash.mkdir(exist_ok=True)
+    set_post(project, "fun _ _ => True")
+    set_proofs(project, WEAK_PROOF, "[]")
+    (stash / "Rw").write_bytes((directory / "Requirements.lean").read_bytes())
+    (stash / "Pa").write_bytes((directory / "Proofs.lean").read_bytes())
+    state_a = verified(r, project)
+    set_post(project, "fun _ _ => False")
+    set_proofs(project, WEAK_PROOF, ITEM % "")
+    (stash / "Rs").write_bytes((directory / "Requirements.lean").read_bytes())
+    (stash / "Pb").write_bytes((directory / "Proofs.lean").read_bytes())
+    state_b = verified(r, project)
+    check(state_a[0] == 1 and state_b[0] == 1 and not state_a[2] and not state_b[2], f"neither of the two states is established (exits {state_a[0]}, {state_b[0]})")
+    # the pair that never exists would be: the premise of the case
+    (directory / "Requirements.lean").write_bytes((stash / "Rw").read_bytes())
+    mixed = verified(r, project)
+    check(mixed[0] == 0 and mixed[2], f"the weak requirement with the evidence, a pair the writer never leaves, would be established (exit {mixed[0]})")
+    (directory / "Q.bin").write_bytes(os.urandom(32 << 20))
+    script = made.tmp / "two-states.py"
+    script.write_text(TWO_STATES, encoding="utf-8", newline="\n")
+    stop = made.tmp / "two-states.stop"
+    if stop.exists():
+        stop.unlink()
+    states = {(name_r, name_p): ((stash / name_r).read_bytes(), (stash / name_p).read_bytes()) for name_r, name_p in (("Rw", "Pa"), ("Rs", "Pb"))}
+    writer = subprocess.Popen([sys.executable, str(script), str(directory), str(stop), str(stash)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.5)
+    ends = {}
+    try:
+        for _ in range(20):
+            code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
+            cause = cause_of(out)
+            check(code != 0 and not says_established(out, err), f"two sources replaced between two states all the time: the run is not established (exit {code}, cause {cause!r})")
+            if not (code == 3 and cause in ("sourcesChanging", "sourcesNotCopied")):
+                # the run built a copy: it is one of the two states
+                copy = copy_dir(project) / "Shop" / "PipelineTest"
+                try:
+                    pair = ((copy / "Requirements.lean").read_bytes(), (copy / "Proofs.lean").read_bytes())
+                except OSError:
+                    pair = None
+                check(pair in states.values(), f"two sources replaced between two states all the time: the copy the run built is one of the two states (exit {code}, cause {cause!r})")
+            key = f"{code}{' (' + cause + ')' if cause else ''}"
+            ends[key] = ends.get(key, 0) + 1
+    finally:
+        stop.write_text("stop", encoding="utf-8")
+        writer.wait()
+    check(writer.returncode == 0, "the program that replaced the two sources ran to its end")
+    print(f"  two sources replaced between two states all the time, 20 runs: {', '.join(f'{n} x exit {k}' for k, n in sorted(ends.items()))}")
+    (directory / "Q.bin").unlink()
+    for leftover in directory.glob("*.new"):
+        leftover.unlink()
+    (directory / "Requirements.lean").write_bytes((stash / "Rs").read_bytes())
+    (directory / "Proofs.lean").write_bytes((stash / "Pb").read_bytes())
+    after = verified(r, project)
+    check(after[:3] == state_b[:3], f"a run afterwards, with nothing replaced, ends as the state the sources are in (exit {after[0]})")
 
 
 def verified_with(r, project, compiled):
@@ -2049,6 +2276,7 @@ SECTIONS = {
     "lakefile": lambda r, made: check_lakefile(r, made),
     "packages": lambda r, made: check_packages(r, made),
     "formal-package": lambda r, made: check_formal_package(r, made),
+    "package-places": lambda r, made: check_package_places(r, made),
     "concurrent": lambda r, made: check_concurrent(r, made),
     "interrupted": lambda r, made: check_interrupted(r, made),
     "left-over": lambda r, made: check_left_over(r, made),
@@ -2059,7 +2287,7 @@ SECTIONS = {
 }
 PARTS = {
     2: [["established", "instruct", "fixture", "pipe-syntax", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
-        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages", "formal-package",
+        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages", "formal-package", "package-places",
          "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "measure"]],
 }
 

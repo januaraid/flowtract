@@ -215,7 +215,9 @@ pub fn input_document(options: &[(String, String)]) -> Value {
 /// The input document, read as one consistent content: the artifacts are read, read again and compared (the
 /// documents carry the bytes of every file as parsed and their SHA-256). All first readings come before all
 /// second readings, so if no file was changed and changed back in between, every file had the content read
-/// at the moment between the two. A compile that is writing the artifacts while they are read — a mixture of
+/// at the moment between the two. (Only the bytes are compared: unlike the copy of the Lean sources,
+/// `area::Area::fill`, this reading does not look at which file a file is or when it was changed, so a
+/// compile result whose files are replaced and replaced back between the readings is not seen.) A compile that is writing the artifacts while they are read — a mixture of
 /// an old and a new compile result — is so not taken for a compile result: the reading is repeated a few
 /// times and then given up (`Err`: the message; unusable input). Used by the operations whose answer rests
 /// on the artifacts as a whole (`translate`, `verify`, `check`, `instruct`); `read` itself describes one

@@ -1,0 +1,147 @@
+//! What the file system says about a file or a directory apart from its content: which file it is, how
+//! large it is and when it was last written.
+//!
+//! The copy of the sources of a run (`area::Area::fill`) reads every file twice and compares the bytes. Equal
+//! bytes at two readings do not show that the file had those bytes in between: a file that was changed and
+//! changed back between the readings reads the same twice. So with every reading the stamp of the file is
+//! taken — before the first reading, after the second — and the two stamps must be equal as well. A writer
+//! of the ordinary kinds changes the stamp:
+//!
+//! * a file that is replaced (written beside and renamed over, the way editors and tools save) is another
+//!   file: its identity differs (`identity`: device and inode number on Unix, volume serial number and file
+//!   index on Windows), and so do its times;
+//! * a file that is rewritten in place gets a new modification time and a new change time (`times`: on Unix
+//!   `mtime` and `ctime`, on Windows `LastWriteTime` and `ChangeTime`; the change time is set by the system
+//!   at every change of the file, of its name or of its attributes, and the ordinary interfaces that set a
+//!   modification time do not set it);
+//! * a file created in, removed from or renamed inside a directory changes the times of the directory.
+//!
+//! A time is only as fine as the clock of the file system: two writes within one step of that clock leave
+//! the same time. So a stamp is not relied on while one of its times is too close to the present
+//! (`Stamp::fresh`, `Stamp::since`): within 50 milliseconds, or within 2.5 seconds when the time is a whole
+//! second (a file system that keeps whole seconds, or two-second steps).
+//!
+//! **What equal stamps do not show.** A program that writes a file in place and then sets its times back
+//! (on Unix the change time cannot be set back without setting the clock of the machine or writing to the
+//! device; on Windows a program can set it with the interface for it) — deliberate tampering, a stated trust
+//! boundary; a file system that does not keep these facts (the same times or the same identity for
+//! different files), keeps times more coarsely than the bounds above, or whose clock differs from the clock
+//! of this machine by more than them (a file server).
+
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// The stamp of a file or a directory (links followed).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    /// Which file it is on its volume.
+    identity: (u64, u128),
+    /// The size in bytes (0 for a directory).
+    size: u64,
+    /// When it was last written and when it was last changed, in nanoseconds since 1970.
+    times: [i128; 2],
+}
+
+/// The present, in nanoseconds since 1970.
+pub(crate) fn now() -> i128 {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_nanos() as i128,
+        Err(e) => -(e.duration().as_nanos() as i128),
+    }
+}
+
+/// How close to a moment a time of a stamp may be before two writes cannot be told apart by it.
+fn margin(time: i128) -> i128 {
+    if time % 1_000_000_000 == 0 {
+        2_500_000_000
+    } else {
+        50_000_000
+    }
+}
+
+impl Stamp {
+    /// How long to wait until no time of the stamp is too close to the present `now` — `None`: none is
+    /// (a time that lies further in the future than the margin is not waited for; `since` finds it).
+    pub(crate) fn fresh(&self, now: i128) -> Option<Duration> {
+        self.times.iter().filter(|&&t| t >= now - margin(t) && t <= now + margin(t)).map(|&t| Duration::from_nanos((t + margin(t) - now).max(1) as u64 + 1_000_000)).max()
+    }
+
+    /// Whether a time of the stamp lies after the moment `start` and not further in the future of the
+    /// present `now` than the margin. For a stamp taken after the second reading of a file whose first
+    /// stamp was taken after `start` and was not `fresh` then: every time of it that a write between the two
+    /// stamps could have set again lies in that range (it was not within the margin of the moment of the
+    /// first stamp, so it is either older than that moment, and a later write sets a later time, or later
+    /// than it and at most the margin ahead of the present).
+    pub(crate) fn since(&self, start: i128, now: i128) -> bool {
+        self.times.iter().any(|&t| t > start && t <= now + margin(t))
+    }
+}
+
+/// A file opened for reading, or a directory opened for its stamp.
+pub(crate) fn open(path: &Path, directory: bool) -> std::io::Result<fs::File> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        if directory {
+            // a directory is opened with this flag only; no right beyond reading its attributes is used
+            options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+        }
+        options.open(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = directory;
+        fs::File::open(path)
+    }
+}
+
+/// The stamp of the open file or directory.
+#[cfg(unix)]
+pub(crate) fn of(file: &fs::File) -> std::io::Result<Stamp> {
+    use std::os::unix::fs::MetadataExt;
+    let m = file.metadata()?;
+    let ns = |s: i64, n: i64| s as i128 * 1_000_000_000 + n as i128;
+    Ok(Stamp { identity: (m.dev(), m.ino() as u128), size: if m.is_dir() { 0 } else { m.size() }, times: [ns(m.mtime(), m.mtime_nsec()), ns(m.ctime(), m.ctime_nsec())] })
+}
+
+/// The stamp of the open file or directory.
+#[cfg(windows)]
+pub(crate) fn of(file: &fs::File) -> std::io::Result<Stamp> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{FileBasicInfo, GetFileInformationByHandle, GetFileInformationByHandleEx, BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO};
+    const DIRECTORY: u32 = 0x10;
+    let handle = file.as_raw_handle();
+    // SAFETY: both structures are plain data that the calls fill; the handle is open for the whole call.
+    let (by_handle, basic) = unsafe {
+        let mut by_handle: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+        if GetFileInformationByHandle(handle as _, &mut by_handle) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut basic: FILE_BASIC_INFO = std::mem::zeroed();
+        if GetFileInformationByHandleEx(handle as _, FileBasicInfo, &mut basic as *mut FILE_BASIC_INFO as *mut _, std::mem::size_of::<FILE_BASIC_INFO>() as u32) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        (by_handle, basic)
+    };
+    // 100-nanosecond steps since 1601
+    let ns = |t: i64| (t as i128 - 116_444_736_000_000_000) * 100;
+    let size = if by_handle.dwFileAttributes & DIRECTORY != 0 { 0 } else { (by_handle.nFileSizeHigh as u64) << 32 | by_handle.nFileSizeLow as u64 };
+    Ok(Stamp {
+        identity: (by_handle.dwVolumeSerialNumber as u64, (by_handle.nFileIndexHigh as u128) << 32 | by_handle.nFileIndexLow as u128),
+        size,
+        times: [ns(basic.LastWriteTime), ns(basic.ChangeTime)],
+    })
+}
+
+/// The stamp of the open file or directory: on a system that is neither Unix nor Windows, size and
+/// modification time alone.
+#[cfg(not(any(unix, windows)))]
+pub(crate) fn of(file: &fs::File) -> std::io::Result<Stamp> {
+    let m = file.metadata()?;
+    let t = m.modified()?.duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as i128).unwrap_or(0);
+    Ok(Stamp { identity: (0, 0), size: if m.is_dir() { 0 } else { m.len() }, times: [t, t] })
+}

@@ -877,9 +877,12 @@ formal model. What it rests on and does not establish:
   directory and the directory of every package the manifest of the project names by a
   local path, directly or through another package, without their directories `.lake`,
   `.flowtract` and `.git` — into the build area of Flowtract inside the project
-  (`.flowtract/build`), reads them a second time and compares (the copy is the content of
-  one moment unless a file was changed and changed back in between; sources that keep
-  changing end the run as unusable input), and has `lake` build the copy (with the
+  (`.flowtract/build`), reads them a second time and compares the bytes and what the
+  file system says about every file and directory at both readings — which file it is,
+  its size, the times of its last change — (so the copy is the content of one moment,
+  unless a file was changed and changed back in between by a program that also set its
+  times back, or the file system does not keep these facts or has another clock than the
+  machine; sources that keep changing end the run as unusable input), and has `lake` build the copy (with the
   `lakefile.toml` of the project and of each copied package without the keys of the
   output directories, and a manifest that names the copies; the build directory
   `.lake/build` of the user is neither read nor changed), in two phases — the

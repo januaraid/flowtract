@@ -15,10 +15,20 @@ built with**:
   size of its compiled file and a 64-bit hash of the bytes of that file. The table is
   computed when this file is compiled (`formal_modules%`) and is a constant of the
   executables; the file is compiled again whenever a module of `Flowtract` changes.
-* `check` looks at the compiled files, inside the directories that were handed over as "the
-  formal package of the project", of every module of a loaded environment: the module must
-  be in the table, and the file must have the size and the hash of the table. Anything
-  else — a module the tool does not have, a module with other bytes — is a fault.
+* `check` looks at the compiled files of every module of a loaded environment. A module
+  whose name is in the table must be the module of the table **wherever it was loaded
+  from**: the file the search path finds for it, and the file of that name below every
+  entry of the search path and of `LEAN_PATH`, must have the size and the hash of the
+  table (so a formal package whose compiled files lie elsewhere than in its own
+  directory — a build directory its lakefile names — is compared all the same). A module
+  whose name is not in the table must not have a compiled file inside the directories
+  that were handed over as "the formal package of the project". Anything else — a module
+  of the tool with other bytes, a module the tool does not have in that package — is a
+  fault.
+* `strayModule` is the rule of origin of the mode `--schemas` of the generator: every
+  module of a loaded environment was read from inside one of the directories given (the
+  directory of the run, the packages used as found, the Lean distribution, the library
+  directory of the tool).
 
 So a package that only carries the name, and a formal package that was edited and compiled
 again, are not used as found: the run that finds one ends before anything is judged.
@@ -64,22 +74,22 @@ def inside (dir file : System.FilePath) : Bool :=
   let f := file.components
   d.length < f.length && f.take d.length == d
 
-/-- **Whether the modules the project was compiled against, in the directories `dirs`, are
-the ones of this tool.** Looked at is every compiled file of a module of `env` that lies
-inside one of the directories (links resolved): the file the search path finds for the
-module, and the file of that module's name below every entry of the search path and of
-`LEAN_PATH` that lies inside one of the directories — the build tool names the library
-directory of the package there, and the compiler of the project read the module from it,
-also when this program finds the module of that name in a directory of its own first.
-`none`: every such file is the file of a module of `toolModules` with the same size and
-hash, and has no part `.server` or `.private` beside it. `some text`: the first module for
-which this is not so. Must be called while the search path is the one the environment was
-loaded with. The text names no path. -/
+/-- **Whether the modules of the formal package that the project was compiled against are
+the ones of this tool.** Looked at is, for every module of `env`, the compiled file the
+search path finds for it and the file of that module's name below every entry of the
+search path and of `LEAN_PATH` (links resolved) — the build tool names the library
+directories of the packages there, and the compiler of the project read the module from
+one of them, also when this program finds the module of that name in a directory of its
+own first. `none`: every such file of a module whose name is in `toolModules` has the size
+and the hash of the table and no part `.server` or `.private` beside it, wherever it lies;
+and no such file of a module whose name is not in the table lies inside one of the
+directories `dirs` (the packages the project offers as the formal package). `some text`:
+the first module for which this is not so. Must be called while the search path is the one
+the environment was loaded with. The text names no path. -/
 def check (env : Environment) (dirs : List System.FilePath) : IO (Option String) := do
   let mut real := []
   for d in dirs do
     if ← d.isDir then real := (← IO.FS.realPath d) :: real
-  if real.isEmpty then return none
   let fromEnv := match ← IO.getEnv "LEAN_PATH" with
     | some v => System.SearchPath.parse v
     | none => []
@@ -87,28 +97,44 @@ def check (env : Environment) (dirs : List System.FilePath) : IO (Option String)
   for e in (← searchPathRef.get) ++ fromEnv do
     if ← e.isDir then
       let r ← IO.FS.realPath e
-      if real.any (fun d => d == r || inside d r) && !entries.contains r then entries := r :: entries
+      if !entries.contains r then entries := r :: entries
+  let advice := ". The formal package is used without being built again in the run only when its compiled modules are exactly the ones this version of Flowtract was built with: require the formal package that belongs to this version of Flowtract, unchanged and compiled; a package of your own must not be named like the formal package and must not have modules named like its modules; nothing was verified"
   for m in env.header.moduleNames do
     let found ← try pure (some (← IO.FS.realPath (← findOLean m))) catch _ => pure none
-    let mut files := match found with
-      | some f => if real.any (inside · f) then [f] else []
-      | none => []
+    let mut files := found.toList
     for e in entries do
       let f := modToFilePath e m "olean"
-      if (← f.pathExists) && !files.contains f then files := f :: files
-    for f in files do
-      let tail := ", which the Lean project loads from the package it names as the formal package of Flowtract (a package required by a local path under the name of the formal package), "
-      let advice := ". A package is used without being built again in the run only when its compiled modules are exactly the ones this version of Flowtract was built with: require the formal package that belongs to this version of Flowtract, unchanged and compiled, or give the package another name, so that it is copied and built in the run like every package named by a local path; nothing was verified"
-      match toolModules.lookup m.toString with
-      | none =>
-        return some ("the module " ++ m.toString ++ tail ++ "is not a module of the formal package this program was built with" ++ advice)
-      | some expected =>
+      if ← f.pathExists then
+        let r ← IO.FS.realPath f
+        if !files.contains r then files := r :: files
+    match toolModules.lookup m.toString with
+    | none =>
+      if files.any fun f => real.any (inside · f) then
+        return some ("the module " ++ m.toString ++ ", which the Lean project loads from the package it names as the formal package of Flowtract (a package required by a local path under the name of the formal package), is not a module of the formal package this program was built with" ++ advice)
+    | some expected =>
+      for f in files do
         for part in ["server", "private"] do
           if ← (f.addExtension part).pathExists then
-            return some ("the compiled module " ++ m.toString ++ tail ++ "has a part ." ++ part ++ " beside it, which the formal package this program was built with does not have" ++ advice)
+            return some ("the compiled module " ++ m.toString ++ " of the formal package of Flowtract, which the Lean project loads, has a part ." ++ part ++ " beside it, which the formal package this program was built with does not have" ++ advice)
         let bytes ← IO.FS.readBinFile f
         if content bytes != expected then
-          return some ("the compiled file of the module " ++ m.toString ++ tail ++ "is not the file this program was built with (its size or its content differs: the package was changed, compiled by another build, or belongs to another version of Flowtract)" ++ advice)
+          return some ("a compiled file of the module " ++ m.toString ++ " of the formal package of Flowtract, which the Lean project loads or can load, is not the file this program was built with (its size or its content differs: the package was changed, compiled by another build, or belongs to another version of Flowtract)" ++ advice)
+  return none
+
+/-- **A module that was read from none of the places given**: the first module of `env`
+whose compiled file — the one the search path finds, links resolved — does not lie inside
+one of the directories `places` (those that exist, resolved); `none`: there is none. A
+module whose file is not found again counts as such a module. Must be called while the
+search path is the one the environment was loaded with. -/
+def strayModule (env : Environment) (places : List System.FilePath) : IO (Option Name) := do
+  let mut real := []
+  for d in places do
+    if ← d.isDir then real := (← IO.FS.realPath d) :: real
+  for m in env.header.moduleNames do
+    let found ← try pure (some (← IO.FS.realPath (← findOLean m))) catch _ => pure none
+    match found with
+    | some f => if !real.any (inside · f) then return some m
+    | none => return some m
   return none
 
 end Generator.Formal

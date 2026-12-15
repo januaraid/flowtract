@@ -45,6 +45,7 @@ use flowtract_core::{catalog, manifest, site, value};
 pub mod read;
 mod area;
 mod bounded;
+mod stamp;
 pub mod translate;
 pub use bounded::LIMITS_BOUNDARY;
 use bounded::{Ended, Gate, Limits, Stopped, Written, DEFAULT_LIMITS};

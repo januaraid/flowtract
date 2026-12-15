@@ -278,17 +278,22 @@ inductive Effect where
   /-- Fill the directory of the run in the build area of the Lean project in directory
   `project` with the copy of the sources that the run builds: the files of the project
   directory and of the directories of the packages its manifest names by a local path
-  (without their directories `.lake`, `.flowtract` and `.git`; links are followed), the
+  (without their directories `.lake`, `.flowtract` and `.git`; a link is followed, so
+  the content it leads to is copied, also from a place outside the project), the
   lakefiles with the output directories taken out, and the manifest that
   names the copies. Done once per run, after `clearArea`, into the new directory of the
-  run. It creates files inside `.flowtract/build` only and removes nothing.
+  run. It creates files inside `.flowtract/build` only; when the sources change while
+  they are copied, it removes the unfinished copy it made itself, inside that directory
+  of the run, and makes it again; it removes nothing else.
 
   意味: ディレクトリ `project` の Lean プロジェクトのビルド領域にある、この実行のディレクトリに、
   この実行がビルドするソースの写しを置くこと。写すのは、プロジェクトのディレクトリのファイルと、
   プロジェクトのマニフェストがローカルパスで挙げるパッケージのディレクトリのファイル（それぞれの
-  `.lake`、`.flowtract`、`.git` と、リンクであるものを除く）、出力先の指定を取り除いた lakefile、
+  `.lake`、`.flowtract`、`.git` を除く。リンクはたどり、指す先の内容を写す。指す先が
+  プロジェクトの外でも写す）、出力先の指定を取り除いた lakefile、
   写しの場所を指すマニフェストである。実行ごとに 1 回、`clearArea` の後に行う。書くのは
-  `.flowtract/build` の中だけで、何も削除しない。
+  `.flowtract/build` の中だけである。写している間にソースが変わったときは、自分が作った
+  途中の写し（この実行のディレクトリの中）を削除して作り直す。ほかには何も削除しない。
 
   例: 検証の初めに、要件と証明のソースを、この実行のディレクトリに写す。 -/
   | fillArea (project : String)

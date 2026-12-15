@@ -23,7 +23,12 @@
    ビルドするのは、`flowtract.toml` に `[verify]` の表が在れば `[verify] specification` のモジュール、無ければ `[catalog] roots` のモジュールである。
    **先に `lake build` しておく必要は無く、利用者のビルドの出力（`.lake/build`）は、読まず、書かず、消さない**（`[catalog] lib` は、`translate` では使われない）。
    以前の版は、利用者がビルドした `.lake/build` を読んでいたので、宣言を変えて `lake build` をやり直さないと、古い宣言のまま変換して 0 で終わりえた。いまは、起こらない。
-   そのために要ること: プロジェクトに **`lakefile.toml`**（`lakefile.lean` のプロジェクトは 4）と **`lake-manifest.json`**（無ければ 3。`lake update` を 1 回実行して作る）が在ること、
+   モデル生成器は、読み込んだモジュールが、この実行のディレクトリ（写しのビルド）、在るままを使うパッケージ（リビジョンを固定したもの、形式パッケージ）、
+   Lean の配布物、ツール自身のライブラリのどれかから読まれたことを確かめ、そうでなければ 3 で終わる（`moduleNotOfThisRun`。`verify` と同じ規則。以前の `translate` には、
+   この規則が無かった）。形式パッケージのモジュールは、ツールがビルドされたときのものと比べる（`formalPackageNotOfThisTool`）。
+   このコードが決める終わり方では、規則の語（`sourcesChanging`・`sourcesNotCopied`・`lakefileNotToml`・`manifestMissing`・`buildAreaNotOwn`・`projectDoesNotBuild` など）を、
+   メッセージの先頭に「語: 」の形で書く（`translate` の JSON の終わりには、`cause` のメンバーは無い）。
+   そのために要ること: プロジェクトに **`lakefile.toml`**（`lakefile.lean` のプロジェクトは 4。ローカルのパスで要求したパッケージに `lakefile.lean` が在る場合も 4）と **`lake-manifest.json`**（無ければ 3。`lake update` を 1 回実行して作る）が在ること、
    Lean のツールチェーン（`lake`）が `PATH` に在ること。ビルドは、プロジェクトの Lean のコードを、呼び出した人の権限で実行しうる（`verify` と同じ。隔離はしない）。
    同じプロジェクトへの実行は、`verify`・`check`・`instruct`・`translate` のどれも、領域のロックで 1 つずつになる（2 つめは待つ）。`.flowtract` は、Git の管理から外す。
    時間の目安（開発機の Windows、この fixture、`scripts/check_translate.py` の測定、5 回の実行）: `mart.valid_orders` の 1 回の `translate` は、宣言のモジュールのビルドを含めて、

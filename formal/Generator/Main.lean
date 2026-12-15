@@ -21,18 +21,24 @@ prints them as one JSON document (`flowtract-schemas/1`, `Flowtract.Schema.toJso
 standard output:
 
     flowtract-model --root <Module> [--root ...] --lib <dir of .olean> [--path <dir> ...]
-                    [--formal <dir> ...] --schemas <Constant>
+                    [--formal <dir> ...] [--run <dir> [--as-found <dir> ...]]
+                    --schemas <Constant>
 
 The constant is read as a literal, without evaluating any code of the project
 (`Generator.Schemas`). The modules of the project import the formal package
 (`Flowtract.Schema`); its compiled modules are looked for in the directories given with
 `--path` and, after them, in the library directory next to this program
 (`<directory of the executable>/../lib/lean`, where the build of the formal package puts
-them), if that directory exists. A module that is read from inside a directory given with
-`--formal` — a package the project requires by a local path under the name of the formal
-package, whose compiled modules are used as found — must be a compiled module this program
-was built with (`Generator.Formal.check`); otherwise the mode ends with 3 and the word
-`formalPackageNotOfThisTool`. Exit codes as below; a constant that is missing or is
+them), if that directory exists. A loaded module that has the name of a module of the
+formal package this program was built with must be that compiled module, wherever it was
+read from, and a directory given with `--formal` — a package the project requires by a
+local path under the name of the formal package, whose compiled modules are used as
+found — must hold no other module (`Generator.Formal.check`); otherwise the mode ends
+with 3 and the word `formalPackageNotOfThisTool`. With `--run` (the directory of the run
+in the build area of Flowtract) every loaded module must have been read from inside that
+directory, a directory given with `--as-found` (a package used as found), the Lean
+distribution or a library directory of this tool (`Generator.Formal.strayModule`);
+otherwise the mode ends with 3 and the word `moduleNotOfThisRun`. Exit codes as below; a constant that is missing or is
 not a literal is 3; a project that imports the formal package when no directory has its
 compiled modules is 5 (a defect of the installation, said so in the message).
 
@@ -479,6 +485,11 @@ structure Args where
   paths : List String := []
   /-- The directories of a package the project names as the formal package (`--formal`). -/
   formal : List String := []
+  /-- The directory of the run in the build area (`--run`): with it, the mode `--schemas`
+  refuses a module that was read from elsewhere (`Formal.strayModule`). -/
+  run : Option String := none
+  /-- The directories of the packages that are used as found (`--as-found`). -/
+  asFound : List String := []
 
 def parseArgs : List String → Args → Except String Args
   | [], a => .ok a
@@ -497,6 +508,8 @@ def parseArgs : List String → Args → Except String Args
   | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
   | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
   | "--formal" :: v :: r, a => parseArgs r { a with formal := a.formal ++ [v] }
+  | "--run" :: v :: r, a => parseArgs r { a with run := some v }
+  | "--as-found" :: v :: r, a => parseArgs r { a with asFound := a.asFound ++ [v] }
   | "--limit" :: v :: r, a =>
     match v.toNat? with
     | some n => parseArgs r { a with limit := n }
@@ -563,6 +576,14 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
   -- a package used as found under the name of the formal package is the one of this tool
   let fault ← try Formal.check env (a.formal.map System.FilePath.mk) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined: " ++ toString e))
   if let some f := fault then IO.eprintln s!"formalPackageNotOfThisTool: {f}"; return 3
+  -- where the modules were read from: the copy this run compiled, a package used as found,
+  -- the Lean distribution or the library directory of this tool
+  if let some runDir := a.run then
+    let places := System.FilePath.mk runDir :: (a.asFound.map System.FilePath.mk) ++ paths ++ [← getLibDir sysroot]
+    let stray ← try Formal.strayModule env places catch e => IO.eprintln s!"where the compiled modules of the project were read from could not be determined: {e}"; return 3
+    if let some m := stray then
+      IO.eprintln s!"moduleNotOfThisRun: the compiled file of the module {m}, which the Lean project loads, was read from a place that is neither the copy of the sources this run compiled in the build area of Flowtract (the project itself and the packages it names by a local path) nor a package that is used as lake finds it (a package at a fixed revision in the packages directory of the project, the formal package of Flowtract): a package named by a local path must be built inside its copy, so that no compiled file of an earlier run is used again; nothing was read"
+      return 3
   match Schemas.read env constant with
   | .error e => IO.eprintln s!"schemas: {e}"; return 3
   | .ok ts =>
