@@ -11,7 +11,8 @@
 //! formal specification: the options of `read`, the content of the artifacts, the outcome
 //! and the exit code are decided there, not here (`flowtract_cli::read`). `translate` reads the same
 //! artifacts, asks the model generator for the schemas the project declares, runs the analyzer module built
-//! into this executable (WebAssembly without imports; a build without one says so and ends with 5) and starts
+//! into this executable (a WebAssembly module without imports, compiled to machine code when the executable
+//! was built; a build without one says so and ends with 5) and starts
 //! the translator (`flowtract-translate`, expected beside this executable), which decides the outcome
 //! (`flowtract_cli::translate`). `verify`, `check` and `instruct` build the Lean project with `lake`, prepare the
 //! hand-over of `translate` and start the verifier (`flowtract-verify`, expected beside this executable), which

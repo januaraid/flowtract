@@ -1443,7 +1443,7 @@ def check_instruct(r, made, tmp):
                 doc = json.loads(package.read_bytes())
             except ValueError:
                 doc = {}
-            check(doc.get("schema") == "flowtract-work-package/1" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
+            check(doc.get("schema") == "flowtract-work-package/2" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
             check("NO VERIFICATION WAS PERFORMED OR ESTABLISHED" in instructions.read_text(encoding="utf-8")[:400], f"{fw} {name}: the instructions begin with the statement that nothing was verified")
             r.outputs.append(([str(a) for a in args], module.read_bytes() + package.read_bytes() + instructions.read_bytes()))
             before = {f.name: f.read_bytes() for f in out_dir.iterdir()}

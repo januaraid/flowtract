@@ -22,14 +22,30 @@ EXCEPTIONS = {"LLVM-exception"}
 FIXED = """
 ## Runtime features
 
-`wasmtime` is used with `default-features = false` and exactly these features:
+`wasmtime` is used twice, each time with `default-features = false`, in the same exact version.
+
+As a dependency of the crate (linked into the executables of the product), with exactly these features:
 
 | feature | why |
 | --- | --- |
-| `runtime` | running a module at all |
-| `cranelift` | the compiler: the module is compiled to machine code in memory at every start |
-| `parallel-compilation` | compiles the functions of the module on several threads (the crates `rayon`, `rayon-core`, `crossbeam-*`, `either`). Measured on the development machine (16 logical processors): about 3 s to compile the analyzer module with it, about 22 s without. The code produced does not depend on it |
-| `std` | required by the three above |
+| `runtime` | running a module at all: loading the machine code the build script compiled, and running it |
+| `std` | required by it |
+
+No compiler is linked into the product: the packages `cranelift-*`, `regalloc2` and `rayon*` are in the table
+below as `build`.
+
+As a build dependency (used by the build script `build.rs` only, which compiles the analyzer module to machine
+code when the crate is built), with exactly these features:
+
+| feature | why |
+| --- | --- |
+| `cranelift` | the compiler |
+| `parallel-compilation` | compiles the functions of the module on several threads (the crates `rayon`, `rayon-core`, `crossbeam-*`, `either`). Measured on the development machine (16 logical processors) when the module was still compiled at every start: about 3 s to compile the analyzer module with it, about 22 s without. The code produced does not depend on it |
+| `std` | required by the two above |
+
+The feature `compile` of this crate adds `cranelift` and `parallel-compilation` to the dependency of the crate
+itself. It is switched on for the tests of the crate only (a development dependency of the crate on itself)
+and is off in every build of the product.
 
 Off, although on by default in the runtime: `cache` (compiled code on disk), `wat` (text format), `profiling`,
 `addr2line`, `coredump`, `debug`, `debug-builtins`, `demangle`, `backtrace`, `component-model`,

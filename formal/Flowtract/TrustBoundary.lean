@@ -563,6 +563,48 @@ formal model. What it rests on and does not establish:
   call starts from a fresh instance, and that the shell hands over exactly the bytes of
   each request and of each answer, is not checked from inside the specification. The
   digests of the requests and answers `step` built and received are in the answer.
+* **The machine code of the analyzer (compiled when the executable is built).** The
+  program does not compile the module when it starts. The build of the executable
+  compiles the module to machine code with the compiler of the pinned runtime, for the
+  architecture and operating system of the executable, and embeds the result; at run
+  time only that embedded code is loaded (`Analyzer.precompiledEmbedded`). The same
+  WebAssembly module is compiled on every operating system. There is no cache of
+  compiled code in the environment of the user, and the product has no function that
+  takes compiled code from a file, an option, an environment variable or the network.
+  - *Trusted, not proved, and not checked at run time*: that the embedded machine code
+    is the correct compilation of the module — the compiler ran at build time, and its
+    output is native code that the executable trusts exactly as it trusts its own code;
+    that the SHA-256 reported for the module (`Translate.Bundle.moduleSha256`) is the
+    one of the bytes that were compiled — the build computes it from the very bytes it
+    compiles and carries it as a constant, the module itself is not in the executable,
+    so the value is not recomputed at run time and the runtime has no means to check
+    that compiled code belongs to a module; and the build process as a whole (the
+    machine, the toolchain and the build script that ran). Before this scheme the
+    compiler ran at every start, on the machine of the user: the compiler was trusted
+    then too; what is new is that it runs once, in the build, and that the
+    correspondence of code and module rests on the build and not on the run.
+  - *Checked when the code is loaded, by the runtime*: that it was compiled by the same
+    version of the runtime, for the architecture and the operating system of the
+    program, under the fuel accounting, the WebAssembly features and the memory layout
+    of the engine that runs it, and that it was compiled to use no optional CPU feature
+    (the loading engine is told that the processor has none). Code that fails one of
+    these is not loaded, and the run ends as a failure of the tool (5).
+  - *Not checked by the runtime*: the bytes of the machine code themselves (the
+    runtime does not verify compiled code when it loads it: it trusts what it is given,
+    which is why only the constant of the executable is ever given to it), and that NaN
+    canonicalization was switched on when the code was compiled (the runtime does not
+    compare that setting; it is applied by the build script, and the shell reports the
+    constant of the build script).
+  - *Judged by the specification*: the report of the shell that the machine code is
+    made in this way, and for which architecture with which CPU features
+    (`Analyzer.pinnedRuntime`, `Analyzer.pinnedMachines`: the base instruction set of
+    x86-64 or of AArch64, no optional feature, so that the code does not depend on the
+    processor of the build machine). These are statements of the shell about how it was
+    built; `Translate.step` refuses a report that differs (5) and cannot see the code.
+  - *Not proved*: that the answers of the analyzer do not depend on the architecture,
+    on the operating system or on the settings of the compiler. Fuel and the limits are
+    counted on the WebAssembly code and do not depend on the machine code; what depends
+    on the architecture is the depth of nesting a stack limit allows.
 * **The descriptor set.** The answers are decoded with the descriptor set produced by the
   same build (identified by its pinned SHA-256). That it describes the messages the
   module writes is a property of the build.
@@ -750,11 +792,26 @@ formal model. What it rests on and does not establish:
   formal model permits every outcome the documented semantics does not exclude (no
   evaluation order is assumed; `Conn.Out`, the widened meaning of a reader of views), so a
   run the model permits need not occur on a real system; the reports say so
-  (`Verify.counterexampleScope`). Not proved: that a database with all declared columns
-  exists whose view through the value model is the input of a counterexample
-  (`Verify.counterexample_run` speaks of every such database). The explanation "where the
-  failure arises" in a report (`Verify.failureDetail`) is computed by the evaluator of
-  `Sql.Run` for information and is not part of what the kernel confirmed. **A limit of
+  (`Verify.counterexampleScope`). Proved (`Verify.counterexample_realizable`): for the
+  input of a confirmed counterexample a complete input database of the formal model
+  exists — every declared table with every declared column — that conforms to the
+  declared schemas, whose view through the value model is that input, that satisfies the
+  listed assumptions, and on which the resolved statements permit the presented outcome.
+  This is a statement about the formal model and not about a real environment: the cells
+  of the columns outside the value model are values of an abstract type (no value of a
+  TIMESTAMP or STRING is constructed), the declared mode REQUIRED is not a premise of the
+  model (a NULL in a REQUIRED column is admissible; the report names such columns of a
+  counterexample, `Verify.requiredNulls`), and no other constraint of a real table is a
+  premise unless it is a stated assumption. The assumptions a candidate must satisfy are
+  exactly those its goal is stated under: the common assumptions and the individual
+  assumptions of the proposition, for normal execution all stated assumptions. Where the
+  data of a failing run state a cause (`Verify.Cause`), the cause is part of the
+  proposition the kernel confirmed (`Verify.Counterexample.Caused`,
+  `Verify.runRefutes_cause`): one cause that exists in the model, never shown to be the
+  only one. What a report prints beyond that about "where the failure arises"
+  (`Verify.failureDetail`, `Verify.computedNote`) is computed by the evaluator of
+  `Sql.Run` for information, is marked as auxiliary and is not part of what the kernel
+  confirmed. **A limit of
   the model that a counterexample to normal execution may show** (independent review R7,
   M-1; the semantics was not changed, the question is the owner's): `Sql.Query.RowErr`
   permits the failure of an expression of the select list also on a row the WHERE filter

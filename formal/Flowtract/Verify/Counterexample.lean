@@ -13,13 +13,22 @@ proof; the Lean kernel checks the proof; nobody but Flowtract writes the proposi
 
 * `Counterexample` — the data: for every declared external input table its rows in the
   value model, the outcome of the presented run (a successful run with the table of the
-  target, or a failure), and an optional note of the author.
+  target, or a failure), an optional note of the author and, for a failing run, an
+  optional stated cause (`Cause`: the node, the part of its query, the row, the kind of
+  the error, optionally the function call with its argument values).
 * `Counterexample.db` — the input database of the data.
 * `Counterexample.Presents m as cx` — what Flowtract confirms about every candidate: the
-  data name exactly the declared input tables, each once; the input conforms to the
-  declared schemas and satisfies every listed assumption (`Admissible`); and the presented
-  outcome is one the model of this run permits on that input, in some execution context
-  (`modelSem`).
+  data name exactly the declared input tables, each once, and every row has exactly the
+  columns of the value model (`Exact`); the input conforms to the declared schemas and
+  satisfies every listed assumption (`Admissible`); the presented outcome is one the model
+  of this run permits on that input, in some execution context (`modelSem`); and a stated
+  cause holds in the model (`CauseHolds`, `Caused`): the outcome is a failure, the node is
+  a table node of a closure of tables, it reads the row, and the stated part of its query
+  permits the stated error on that row. A stated cause is **one** cause: nothing says that
+  no other row, part or node makes the run fail. The list `as` is the list the goal of
+  the proposition is stated under — the common assumptions of the requirement system
+  followed by the individual assumptions of the proposition, for normal execution all
+  stated assumptions (`Flowtract.Verify.expected`).
 * `postRefutes m rd as cx` — a counterexample to a postcondition proposition: `Presents`,
   the presented outcome is a success with a table, and that table does not satisfy the
   statement.
@@ -49,11 +58,21 @@ trees of a model and of data is the refutation for exactly that model and that d
 (`certPostRefutes_iff`). So the data a report prints are the data of the theorem the
 kernel accepted.
 
+`runRefutes_cause`: a refutation for data that state a cause proves that cause — so the
+cause a report prints with a confirmed counterexample is part of what the kernel
+confirmed. `postRefutes_no_cause`: data of a counterexample to a postcondition state none.
+
 `Counterexample.runs` computes, for a closure of tables whose queries have no ORDER BY or
-LIMIT, whether the presented outcome is the one `Flowtract.Sql.Query.output` computes;
-`postRefutes_of_runs` and `runRefutes_of_runs` turn that computation (checked by the
-kernel, `by decide`) into the refutation. They are a convenience for authors, not part of
-what a refutation means.
+LIMIT, whether the presented outcome is the one `Flowtract.Sql.Query.output` computes and
+whether a stated cause holds; `postRefutes_of_runs` and `runRefutes_of_runs` turn that
+computation (checked by the kernel, `by decide`) into the refutation.
+`Counterexample.fails` computes whether the data are well formed and a stated cause holds,
+without comparing with the evaluator; `runRefutes_of_cause` turns it into the refutation
+of normal execution (a failure of the select list on a row the filter drops included).
+They are a convenience for authors, not part of what a refutation means.
+
+That the input of a confirmed candidate is the view of a complete input database of the
+formal model is `Flowtract.Verify.counterexample_realizable` (Verify/EndToEnd.lean).
 
 The refutation propositions are roots of the semantics digest.
 -/
@@ -61,6 +80,25 @@ The refutation propositions are roots of the semantics digest.
 namespace Flowtract.Verify
 
 open Flowtract.Sql Flowtract.Pipeline
+
+/-- **One stated cause of a failing run**: the node whose query fails, the part of the query,
+the row of the node's source table, the kind of the error and, optionally, the function call
+inside that part with the argument values on which it gives the error.
+
+意味: 失敗する実行の原因として述べる 1 つ。どのノードのクエリの（`node`）、どの箇所が（`part`: WHERE の
+条件、または SELECT の式の並びの何番目か）、そのノードの参照元のテーブルのどの行で（`row`。値のモデルでの
+行）、どの種類のエラーになるか（`error`）。任意で、その箇所の式の中のどの関数の呼び出しが、どの引数の値で
+そのエラーになるか（`call`）。これは「原因の 1 つ」であり、ほかの行やほかの箇所が失敗しないことは述べない。
+
+例: ノード `mart.valid_orders` の SELECT の 2 番目の式が、行（`7`、`3`、`9223372036854775807`、FALSE）で
+「桁あふれ」。呼び出しは `$add` に（`9223372036854775807`、`1`）。 -/
+structure Cause where
+  node : String
+  part : ErrorPart
+  row : Row
+  error : SqlError
+  call : Option (FnRef × List Value) := none
+  deriving DecidableEq, Repr
 
 /-- **The data of a counterexample.**
 
@@ -74,6 +112,9 @@ structure Counterexample where
   inputs : List (String × Table)
   outcome : Outcome Table
   note : String := ""
+  /-- 意味: 失敗の原因として述べる 1 つ（任意）。書いた場合、その内容は反例の命題の一部になり、カーネルが
+  確かめる（`Counterexample.Caused`）。書かなければ、原因については何も主張しない。 -/
+  cause : Option Cause := none
   deriving DecidableEq, Repr
 
 /-- 意味: 反例のデータが表す入力のデータベース。名前で挙げたテーブルはその内容を持ち、挙げていない
@@ -83,21 +124,66 @@ structure Counterexample where
 def Counterexample.db (cx : Counterexample) : Database :=
   fun n => (cx.inputs.find? (·.1 == n)).map (·.2)
 
+/-- **The stated cause holds in the model.** The closure consists of tables; the nodes before
+`c.node` can run successfully on the input of the data, in some execution context; in the
+database they leave, the source table of the query of `c.node` (a query without ORDER BY and
+LIMIT) has the row `c.row`; the part `c.part` of that query permits the error `c.error` on
+that row (`Flowtract.Sql.Query.PartErr`); and, if a call is stated, the expression of that
+part contains a call of that function which gives that error on the stated argument values
+(`Flowtract.Sql.Expr.CallErr`).
+
+意味: 述べた原因が、モデルの上で成り立つこと。閉包がテーブルだけからなり、ある実行時の文脈で、`c.node` より
+前のノードがデータの入力の上で成功して実行でき、その後のデータベースで、`c.node` のクエリ（ORDER BY も
+LIMIT も無い）の参照元のテーブルが行 `c.row` を持ち、そのクエリの箇所 `c.part` がその行でエラー `c.error` を
+許すこと。呼び出しを述べた場合は、さらに、その箇所の式の中にその関数の呼び出しがあり、述べた引数の値で
+そのエラーになること。モデルが失敗を許す原因はほかにもありうる: これは、原因が 1 つ在ることを述べる。
+
+例: `mart.valid_orders` の `金額 + 1` が、`raw.orders` の、金額が 9223372036854775807 の行で桁あふれする。 -/
+def Counterexample.Caused (m : Model) (cx : Counterexample) (c : Cause) : Prop :=
+  ∃ ctx : Ctx, ∃ (pre post : List (String × NodeProgram Query)) (q : Query) (db : Database)
+      (rows : Table),
+    m.nodes = asTables (pre ++ (c.node, (⟨q, none⟩ : NodeProgram Query)) :: post) ∧ q.OrderFree ∧
+    RunDag (nodeSem (srcSem (coreEnv ctx))) pre cx.db (.success db) ∧
+    db q.source = some rows ∧ c.row ∈ rows ∧ q.PartErr (coreEnv ctx) c.row c.part c.error ∧
+    ∀ f vs, c.call = some (f, vs) →
+      ∃ x, q.partExpr c.part = some x ∧ x.CallErr (coreEnv ctx) c.row f vs c.error
+
+/-- **Every row of the data has exactly the columns of the value model.** The schema premise
+of the goals (`inputsConform`) asks that a row has a value of the declared type at every
+position of the value model; it does not exclude a row with further values. Such a row is
+the view of no table with the declared columns, so a counterexample must not have one.
+
+意味: データのどの行も、値のモデルの列をちょうど持つこと（列の数が、値のモデルの列の数と同じ）。証明目標の
+スキーマの前提は、値のモデルの各位置にその型の値があることだけを求め、余分な値を持つ行を除かない。余分な
+値を持つ行は、宣言された列を持つどのテーブルの見え方でもないので、反例のデータには認めない。
+
+例: `raw.orders` の値のモデルが 4 列なら、データのどの行も値を 4 つ持つ。 -/
+def Counterexample.Exact (m : Model) (cx : Counterexample) : Prop :=
+  ∀ t ∈ m.inputs, ∀ rows, cx.db t.table = some rows → ∀ r ∈ rows, r.length = t.modelSchema.length
+
+/-- 意味: データが原因を述べているなら、提示した結果が失敗で、その原因がモデルの上で成り立つこと。原因を
+述べていないデータについては、何も求めない。 -/
+def Counterexample.CauseHolds (m : Model) (cx : Counterexample) : Prop :=
+  ∀ c, cx.cause = some c → cx.outcome = .failure ∧ cx.Caused m c
+
 /-- **What is confirmed about every counterexample candidate**: the data name exactly the
-declared external input tables, each once; that input is admissible (it conforms to the
+declared external input tables, each once, and every row has exactly the columns of the value
+model; that input is admissible (it conforms to the
 declared schemas and satisfies every listed assumption); and the presented outcome is one
-the model permits on it in some execution context.
+the model permits on it in some execution context; and a cause the data state holds in the
+model (`Counterexample.CauseHolds`).
 
 意味: どの反例の候補についても確かめること。(1) データが挙げるテーブルは、宣言された外部入力テーブルの
-どれかで、同じ名前を 2 回挙げていない。(2) その入力は、証明目標が対象にする入力である（宣言された
+どれかで、同じ名前を 2 回挙げておらず、どの行も値のモデルの列をちょうど持つ（`Counterexample.Exact`）。(2) その入力は、証明目標が対象にする入力である（宣言された
 スキーマに合い、並べた前提をすべて満たす。`Admissible`）。(3) 提示した結果は、ある実行時の文脈で、
 今回の実行のモデルがその入力に対して許す結果である（`modelSem`）。前提を満たさない入力は、これを
-満たさない。
+満たさない。(4) データが失敗の原因を述べているなら、提示した結果が失敗で、その原因がモデルの上で成り立つ
+（`Counterexample.CauseHolds`）。
 
 例: `raw.orders` に、4 つの値をその型で持つ行が 1 つあり、モデルがその行から提示のテーブルを作る。 -/
 def Counterexample.Presents (m : Model) (as : List AssumptionDef) (cx : Counterexample) : Prop :=
-  ((cx.inputs.map (·.1)).Nodup ∧ ∀ x ∈ cx.inputs, x.1 ∈ m.inputs.map (·.table)) ∧
-    Admissible m as cx.db ∧ ∃ ctx : Ctx, modelSem ctx m cx.db cx.outcome
+  ((cx.inputs.map (·.1)).Nodup ∧ (∀ x ∈ cx.inputs, x.1 ∈ m.inputs.map (·.table)) ∧ cx.Exact m) ∧
+    Admissible m as cx.db ∧ (∃ ctx : Ctx, modelSem ctx m cx.db cx.outcome) ∧ cx.CauseHolds m
 
 /-- **A counterexample to a postcondition proposition.** The candidate is confirmed
 (`Presents`), the presented outcome is a successful run with a table `t`, and `t` does not
@@ -141,7 +227,7 @@ satisfy the statement.
 * `cx` — 反例のデータ。例: 金額が `0` の注文 1 件と、その注文を含む出力 -/
 theorem postRefutes_not_goal {m : Model} {rd : ReqDef} {as : List AssumptionDef}
     {cx : Counterexample} (h : postRefutes m rd as cx) : ¬ postGoal m rd as := by
-  obtain ⟨⟨-, hadm, ctx, hrun⟩, t, ht, hviol⟩ := h
+  obtain ⟨⟨-, hadm, ⟨ctx, hrun⟩, -⟩, t, ht, hviol⟩ := h
   intro hg
   rw [ht] at hrun
   exact hviol (hg ctx cx.db t hadm hrun)
@@ -158,7 +244,7 @@ theorem postRefutes_not_goal {m : Model} {rd : ReqDef} {as : List AssumptionDef}
 * `cx` — 反例のデータ。例: 金額が 9223372036854775807 の注文 1 件と、失敗 -/
 theorem runRefutes_not_goal {m : Model} {as : List AssumptionDef} {cx : Counterexample}
     (h : runRefutes m as cx) : ¬ runGoal m as := by
-  obtain ⟨⟨-, hadm, ctx, hrun⟩, hne⟩ := h
+  obtain ⟨⟨-, hadm, ⟨ctx, hrun⟩, -⟩, hne⟩ := h
   intro hg
   obtain ⟨t, ht⟩ := (hg ctx cx.db hadm).2 _ hrun
   exact hne t ht
@@ -229,8 +315,44 @@ theorem namedRowsTree_inj (a b : String × Table) : namedRowsTree a = namedRowsT
   cases a; cases b
   simp [namedRowsTree, rowsTree_inj]
 
+/-- 意味: クエリの箇所の木。条件は `[0]`、条件の値が BOOL でないは `[1]`、SELECT の `i` 番目は `[2, i]`。 -/
+def errorPartTree : ErrorPart → Tree
+  | .filter => .node [.nat 0]
+  | .filterNotBool => .node [.nat 1]
+  | .select i => .node [.nat 2, .nat i]
+
+theorem errorPartTree_inj (a b : ErrorPart) : errorPartTree a = errorPartTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [errorPartTree]
+
+/-- 意味: エラーの種類の木（種類ごとの番号）。 -/
+def sqlErrorTree : SqlError → Tree
+  | .overflow => .nat 0
+  | .unknownColumn => .nat 1
+  | .unknownTable => .nat 2
+  | .typeMismatch => .nat 3
+  | .unformalized => .nat 4
+
+theorem sqlErrorTree_inj (a b : SqlError) : sqlErrorTree a = sqlErrorTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [sqlErrorTree]
+
+/-- 意味: 関数の呼び出しと引数の値の木。 -/
+def callTree (x : FnRef × List Value) : Tree := .node [fnRefTree x.1, rowTree x.2]
+
+theorem callTree_inj (a b : FnRef × List Value) : callTree a = callTree b ↔ a = b := by
+  cases a; cases b
+  simp [callTree, fnRefTree_inj, rowTree_inj]
+
+/-- 意味: 述べた原因の木。ノードの名前、箇所、行、エラーの種類、（あれば）呼び出し。 -/
+def causeTree (c : Cause) : Tree :=
+  .node [.str c.node, errorPartTree c.part, rowTree c.row, sqlErrorTree c.error,
+    Tree.ofOption callTree c.call]
+
+theorem causeTree_inj (a b : Cause) : causeTree a = causeTree b ↔ a = b := by
+  cases a; cases b
+  simp [causeTree, errorPartTree_inj, rowTree_inj, sqlErrorTree_inj, Tree.ofOption_inj callTree_inj]
+
 /-- **The tree of the data of a counterexample**: every table name, every value of every
-row, the outcome and the note, written with numbers, texts and lists.
+row, the outcome, the note and the stated cause, written with numbers, texts and lists.
 
 意味: 反例のデータの木。テーブルの名前、すべての行のすべての値、結果、覚え書きを、数・文字列・並び
 だけで書いたもの。検査のプログラムは、プロジェクトの定数から読み取ったデータの木をリテラルとして
@@ -239,7 +361,8 @@ row, the outcome and the note, written with numbers, texts and lists.
 例: `raw.orders` に 1 行、結果が 1 行の成功なら、`node [node [‹raw.orders の木›], node [nat 0, ‹出力›],
 str ""]`。 -/
 def Counterexample.toTree (cx : Counterexample) : Tree :=
-  .node [Tree.ofList namedRowsTree cx.inputs, outcomeTree cx.outcome, .str cx.note]
+  .node [Tree.ofList namedRowsTree cx.inputs, outcomeTree cx.outcome, .str cx.note,
+    Tree.ofOption causeTree cx.cause]
 
 /-- **The tree determines the data.**
 
@@ -251,7 +374,8 @@ def Counterexample.toTree (cx : Counterexample) : Tree :=
 * `b` — 木が同じ、もう 1 つのデータ。例: 検査のプログラムが読み取った値 -/
 theorem Counterexample.toTree_injective {a b : Counterexample} (h : a.toTree = b.toTree) : a = b := by
   cases a; cases b
-  simpa [Counterexample.toTree, Tree.ofList_inj namedRowsTree_inj, outcomeTree_inj] using h
+  simpa [Counterexample.toTree, Tree.ofList_inj namedRowsTree_inj, outcomeTree_inj,
+    Tree.ofOption_inj causeTree_inj] using h
 
 /-! ## The certified refutations -/
 
@@ -332,9 +456,11 @@ registry reads the context.
 なし）。中核のレジストリの関数は、どれも文脈を読まない。 -/
 def cxCtx : Ctx := ⟨0, "UTC", "", fun _ => none⟩
 
-/-- 意味: 行が、スキーマの各列の位置に、その型の値を持つかの判定（`Row.HasSchema` を計算する形）。 -/
+/-- 意味: 行が、スキーマの列をちょうど持ち、各列の位置にその型の値を持つかの判定（`Row.HasSchema` と、
+列の数の一致を計算する形）。 -/
 def rowHasSchemaB : Row → Schema → Bool
-  | _, [] => true
+  | [], [] => true
+  | _ :: _, [] => false
   | [], _ :: _ => false
   | v :: r, t :: s => decide (Value.HasType v t) && rowHasSchemaB r s
 
@@ -352,6 +478,14 @@ theorem rowHasSchemaB_sound : ∀ {r : Row} {s : Schema}, rowHasSchemaB r s = tr
     | succ j =>
       simp only [List.getElem?_cons_succ] at hi ⊢
       exact rowHasSchemaB_sound h.2 j t' hi
+
+theorem rowHasSchemaB_length : ∀ {r : Row} {s : Schema}, rowHasSchemaB r s = true → r.length = s.length
+  | [], [], _ => rfl
+  | _ :: _, [], h => by cases h
+  | [], _ :: _, h => by cases h
+  | v :: r, t :: s, h => by
+    simp only [rowHasSchemaB, Bool.and_eq_true] at h
+    simp [rowHasSchemaB_length h.2]
 
 /-- 意味: データの入力が、モデルの外部入力テーブルの宣言すべてに合っているかの判定（`inputsConform` を
 計算する形）。宣言されたどのテーブルも在り、どの行も、値のモデルの列をその型の値で持つ。 -/
@@ -371,6 +505,14 @@ theorem Counterexample.conforms_sound {m : Model} {cx : Counterexample}
   | some rows =>
     simp only [hdb, List.all_eq_true] at this
     exact ⟨rows, rfl, fun r hr => rowHasSchemaB_sound (this r hr)⟩
+
+theorem Counterexample.conforms_exact {m : Model} {cx : Counterexample}
+    (h : cx.conforms m = true) : cx.Exact m := by
+  intro t ht rows hdb r hr
+  simp only [Counterexample.conforms, List.all_eq_true] at h
+  have := h t ht
+  simp only [hdb, List.all_eq_true] at this
+  exact rowHasSchemaB_length (this r hr)
 
 /-- 意味: 閉包のノードがすべてテーブルなら、その定義の並び。論理ビューが 1 つでもあれば「なし」。 -/
 def tablesOf : List (String × ClosureNode Query) → Option (List (String × NodeProgram Query))
@@ -474,6 +616,140 @@ theorem Model.run_sound {c : Ctx} {m : Model} {db : Database} {o : Outcome Table
   rw [modelSem_asTables c m ns (tablesOf_sound hns)]
   exact ⟨o', runPrograms_sound c ns db o' hrun, rfl⟩
 
+/-! ### The stated cause, computed -/
+
+/-- **Runs of a list of nodes compose.**
+
+**ノードの並びの前半が成功して終わり、その後のデータベースで後半がある結果になるなら、全体はその結果に
+なる。**
+
+変数:
+* `sem` — ノードの意味。例: 全件置換
+* `pre`、`rest` — ノードの並びの前半と後半。例: `stg.orders` と、`mart.sales`
+* `db`、`db'` — 入力のデータベースと、前半の実行後のデータベース
+* `o` — 後半の結果。例: 失敗 -/
+theorem runDag_append {α : Type} {sem : String → α → Semantics Database Table} :
+    ∀ {pre rest : List (String × α)} {db db' : Database} {o : Outcome Database},
+      RunDag sem pre db (.success db') → RunDag sem rest db' o → RunDag sem (pre ++ rest) db o
+  | [], _, _, _, _, h₁, h₂ => by cases h₁; exact h₂
+  | (_, _) :: _, _, _, _, _, h₁, h₂ => by
+    cases h₁ with
+    | step hs hr => exact .step hs (runDag_append hr h₂)
+
+/-- **A stated cause that holds is a reason why the model permits a failure.** Whether the
+filter of the query keeps the row or not (`Flowtract.Sql.Query.RowErr`).
+
+**述べた原因がモデルの上で成り立つなら、モデルは、その入力に対して失敗を許す。** WHERE の条件がその行を
+残すかどうかには依らない。
+
+変数:
+* `m` — 形式モデル。例: `金額 + 1` を出力する `mart.valid_orders` のモデル
+* `cx` — 反例のデータ。例: 金額が 9223372036854775807 の注文 1 件
+* `c` — 述べた原因。例: SELECT の 2 番目の式が、その行で桁あふれ -/
+theorem Counterexample.caused_fails {m : Model} {cx : Counterexample} {c : Cause}
+    (h : cx.Caused m c) : ∃ ctx : Ctx, modelSem ctx m cx.db .failure := by
+  obtain ⟨ctx, pre, post, q, db, rows, hnodes, hof, hpre, hrows, hr, herr, -⟩ := h
+  refine ⟨ctx, ?_⟩
+  rw [modelSem_asTables ctx m _ hnodes]
+  refine ⟨.failure, runDag_append hpre (.fail ?_), rfl⟩
+  show srcSem (coreEnv ctx) q db .failure
+  exact (srcSem_failure hof db).2
+    ⟨c.error, Or.inr ⟨rows, hrows, c.row, hr, Query.rowErr_of_partErr herr⟩⟩
+
+/-- 意味: 述べた原因が成り立つかを、テーブルだけのノードの並びについて計算する。原因のノードより前の
+ノードは、評価器が計算した出力で置き換える。原因のノードでは、参照元のテーブルが述べた行を持ち、述べた
+箇所がその行で述べたエラーになると評価器が計算し、呼び出しが述べられていれば、その呼び出しが述べた引数の
+値でそのエラーになると計算されることを確かめる。真なら原因は成り立つ（`causeAt_sound`）。偽は何も意味
+しない。 -/
+def causeAt (c : Ctx) (cause : Cause) : List (String × NodeProgram Query) → Database → Bool
+  | [], _ => false
+  | (n, ⟨q, none⟩) :: rest, db =>
+    decide q.OrderFree &&
+      match db q.source with
+      | none => false
+      | some rows =>
+        if n = cause.node then
+          rows.contains cause.row && q.partErrB Registry.core c cause.row cause.part cause.error &&
+            (match cause.call with
+              | none => true
+              | some x =>
+                match q.partExpr cause.part with
+                | some e => e.callErrB Registry.core c cause.row x.1 x.2 cause.error
+                | none => false)
+        else
+          match q.output Registry.core c rows with
+          | some t => causeAt c cause rest (setTable db n t)
+          | none => false
+  | (_, ⟨_, some _⟩) :: _, _ => false
+
+theorem causeAt_sound (c : Ctx) (cause : Cause) :
+    ∀ (ns : List (String × NodeProgram Query)) (db : Database), causeAt c cause ns db = true →
+      ∃ (pre post : List (String × NodeProgram Query)) (q : Query) (db' : Database) (rows : Table),
+        ns = pre ++ (cause.node, (⟨q, none⟩ : NodeProgram Query)) :: post ∧ q.OrderFree ∧
+        RunDag (nodeSem (srcSem (coreEnv c))) pre db (.success db') ∧
+        db' q.source = some rows ∧ cause.row ∈ rows ∧
+        q.PartErr (coreEnv c) cause.row cause.part cause.error ∧
+        ∀ f vs, cause.call = some (f, vs) →
+          ∃ x, q.partExpr cause.part = some x ∧ x.CallErr (coreEnv c) cause.row f vs cause.error
+  | [], db, h => by simp [causeAt] at h
+  | (n, ⟨q, none⟩) :: rest, db, h => by
+    simp only [causeAt, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨hof, h⟩ := h
+    cases hdb : db q.source with
+    | none => simp [hdb] at h
+    | some rows =>
+      simp only [hdb] at h
+      by_cases hn : n = cause.node
+      · simp only [hn, ↓reduceIte, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at h
+        obtain ⟨⟨hrow, hpart⟩, hcall⟩ := h
+        refine ⟨[], rest, q, db, rows, by rw [hn]; rfl, hof, .nil db, hdb, hrow,
+          Query.partErrB_sound (env := coreEnv c) core_consistent hpart, ?_⟩
+        intro f vs hfv
+        simp only [hfv] at hcall
+        cases hx : q.partExpr cause.part with
+        | none => simp [hx] at hcall
+        | some x =>
+          simp only [hx] at hcall
+          exact ⟨x, rfl, Expr.callErrB_sound (env := coreEnv c) core_consistent hcall⟩
+      · simp only [hn, ↓reduceIte] at h
+        cases hout : q.output Registry.core c rows with
+        | none => simp [hout] at h
+        | some t =>
+          simp only [hout] at h
+          obtain ⟨pre, post, q', db', rows', hns, hof', hpre, hrest⟩ := causeAt_sound c cause rest _ h
+          refine ⟨(n, ⟨q, none⟩) :: pre, post, q', db', rows', by rw [hns]; rfl, hof', ?_, hrest⟩
+          refine .step ?_ hpre
+          show srcSem (coreEnv c) q db (.success t)
+          exact srcSem_of_output (env := coreEnv c) core_consistent hof hdb hout
+  | (n, ⟨q, some _⟩) :: rest, db, h => by simp [causeAt] at h
+
+/-- **The stated cause of the data, computed**: no cause is stated, or the presented outcome
+is `.failure` and the stated cause is computed to hold for the model (`causeAt`, a closure
+of tables). `true` implies `Counterexample.CauseHolds`; `false` says nothing.
+
+意味: データが述べた原因についての、計算による判定。原因を述べていないか、提示した結果が失敗で、述べた
+原因が成り立つと計算されること。真なら `Counterexample.CauseHolds` が成り立つ。偽は何も意味しない。 -/
+def Counterexample.causeChecks (m : Model) (cx : Counterexample) : Bool :=
+  match cx.cause with
+  | none => true
+  | some c =>
+    decide (cx.outcome = .failure) &&
+      match tablesOf m.nodes with
+      | some ns => causeAt cxCtx c ns cx.db
+      | none => false
+
+theorem Counterexample.causeChecks_sound {m : Model} {cx : Counterexample}
+    (h : cx.causeChecks m = true) : cx.CauseHolds m := by
+  intro c hc
+  simp only [Counterexample.causeChecks, hc, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨hout, h⟩ := h
+  cases hns : tablesOf m.nodes with
+  | none => simp [hns] at h
+  | some ns =>
+    simp only [hns] at h
+    obtain ⟨pre, post, q, db', rows, hsplit, hrest⟩ := causeAt_sound cxCtx c ns cx.db h
+    exact ⟨hout, cxCtx, pre, post, q, db', rows, by rw [tablesOf_sound hns, hsplit], hrest⟩
+
 /-- **The mechanical part of a counterexample candidate, computed**: the data name exactly
 the declared input tables, each once; the input conforms to the declared schemas; and the
 presented outcome is the outcome `Model.run` computes. `true` implies the corresponding
@@ -489,17 +765,46 @@ does not compute).
 def Counterexample.runs (m : Model) (cx : Counterexample) : Bool :=
   decide (cx.inputs.map (·.1)).Nodup &&
     (cx.inputs.all fun x => (m.inputs.map (·.table)).contains x.1) &&
-    cx.conforms m && decide (m.run cxCtx cx.db = some cx.outcome)
+    cx.conforms m && decide (m.run cxCtx cx.db = some cx.outcome) && cx.causeChecks m
 
 theorem Counterexample.runs_sound {m : Model} {cx : Counterexample} (h : cx.runs m = true) :
     cx.Presents m [] := by
   simp only [Counterexample.runs, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
     List.contains_eq_mem] at h
-  obtain ⟨⟨⟨hnd, hin⟩, hconf⟩, hrun⟩ := h
-  exact ⟨⟨hnd, fun x hx => hin x hx⟩, ⟨Counterexample.conforms_sound hconf, by simp⟩,
-    cxCtx, Model.run_sound hrun⟩
+  obtain ⟨⟨⟨⟨hnd, hin⟩, hconf⟩, hrun⟩, hcause⟩ := h
+  exact ⟨⟨hnd, fun x hx => hin x hx, Counterexample.conforms_exact hconf⟩,
+    ⟨Counterexample.conforms_sound hconf, by simp⟩,
+    ⟨cxCtx, Model.run_sound hrun⟩, Counterexample.causeChecks_sound hcause⟩
 
-/-- **The computed check from its four parts.** Each part can be given to the kernel by
+/-- **The mechanical part of a candidate that presents a failure through its stated cause,
+computed**: the names, the declared tables and the schemas as in `Counterexample.runs`; the
+presented outcome is `.failure`; a cause is stated; and the stated cause is computed to hold
+(`Counterexample.causeChecks`). Unlike `Counterexample.runs` it does not ask that the
+evaluator of whole runs computes the failure: the stated cause is itself the reason why the
+model permits the failure (`Counterexample.caused_fails`), also on a row the filter of the
+query drops.
+
+意味: 述べた原因によって失敗を示す候補について、機械的に計算できる部分の判定。テーブルの名前、宣言、
+スキーマは `Counterexample.runs` と同じ。提示した結果が失敗で、原因が述べられていて、その原因が成り立つと
+計算されること。実行の全体の評価器が失敗を計算することは求めない（述べた原因そのものが、モデルが失敗を
+許す理由になる。WHERE の条件が落とす行の上でも）。 -/
+def Counterexample.fails (m : Model) (cx : Counterexample) : Bool :=
+  decide (cx.inputs.map (·.1)).Nodup &&
+    (cx.inputs.all fun x => (m.inputs.map (·.table)).contains x.1) &&
+    cx.conforms m && decide (cx.outcome = .failure) && cx.cause.isSome && cx.causeChecks m
+
+theorem Counterexample.fails_sound {m : Model} {cx : Counterexample} (h : cx.fails m = true) :
+    cx.Presents m [] ∧ cx.outcome = .failure := by
+  simp only [Counterexample.fails, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+    List.contains_eq_mem] at h
+  obtain ⟨⟨⟨⟨⟨hnd, hin⟩, hconf⟩, hout⟩, hsome⟩, hcause⟩ := h
+  have hholds := Counterexample.causeChecks_sound hcause
+  obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hsome
+  obtain ⟨ctx, hfail⟩ := Counterexample.caused_fails (hholds c hc).2
+  exact ⟨⟨⟨hnd, fun x hx => hin x hx, Counterexample.conforms_exact hconf⟩,
+    ⟨Counterexample.conforms_sound hconf, by simp⟩, ⟨ctx, hout ▸ hfail⟩, hholds⟩, hout⟩
+
+/-- **The computed check from its parts.** Each part can be given to the kernel by
 itself (`by decide`), so that an author sees which part of a candidate does not hold: the
 names, the declared tables, the schemas, or the computed run.
 
@@ -513,14 +818,17 @@ names, the declared tables, the schemas, or the computed run.
 * `hnames` — データが同じテーブルを 2 回挙げていないこと
 * `hdeclared` — データが挙げるテーブルが、どれも宣言された外部入力テーブルであること
 * `hschema` — 入力が、宣言されたスキーマに合うこと（どの行も、値のモデルの列をその型の値で持つ）
-* `hrun` — 提示した結果が、評価器 `Model.run` の計算した結果そのものであること（行の順序も） -/
+* `hrun` — 提示した結果が、評価器 `Model.run` の計算した結果そのものであること（行の順序も）
+* `hcause` — データが述べた原因が成り立つと計算されること（書かなければ `by decide`。原因を述べていない
+  データでは常に真） -/
 theorem Counterexample.runs_of_parts {m : Model} {cx : Counterexample}
     (hnames : (cx.inputs.map (·.1)).Nodup)
     (hdeclared : (cx.inputs.all fun x => (m.inputs.map (·.table)).contains x.1) = true)
     (hschema : cx.conforms m = true)
-    (hrun : m.run cxCtx cx.db = some cx.outcome) : cx.runs m = true := by
+    (hrun : m.run cxCtx cx.db = some cx.outcome)
+    (hcause : cx.causeChecks m = true := by decide) : cx.runs m = true := by
   simp only [Counterexample.runs, Bool.and_eq_true, decide_eq_true_eq]
-  exact ⟨⟨⟨hnames, hdeclared⟩, hschema⟩, hrun⟩
+  exact ⟨⟨⟨⟨hnames, hdeclared⟩, hschema⟩, hrun⟩, hcause⟩
 
 /-- **The content of a table the data name.** If the data do not name a table twice, the
 input database of the data has, for every named table, exactly the rows written for it.
@@ -600,6 +908,57 @@ theorem runRefutes_of_runs {m : Model} {as : List AssumptionDef} {cx : Counterex
   have hp := Counterexample.runs_sound h
   ⟨⟨hp.1, ⟨hp.2.1.1, has⟩, hp.2.2⟩, fun t ht => by rw [hout] at ht; cases ht⟩
 
+/-- **From the computed stated cause to a counterexample to normal execution.** If
+`cx.fails m` is true (the kernel computes it: `by decide`) and every listed assumption holds
+on the input of the data, then `cx` is a counterexample to normal execution — and the cause
+its data state is part of what was shown (`runRefutes_cause`). This covers a failure on a
+row the filter drops, for a closure of tables of any length.
+
+**述べた原因の計算による判定から、正常実行への反例へ。** `cx.fails m` が真（カーネルが計算する。
+`by decide`）で、並べた前提がどれもデータの入力で成り立つなら、`cx` は正常実行への反例である。データが
+述べた原因は、示された内容の一部である（`runRefutes_cause`）。WHERE の条件が落とす行の上の失敗も、複数の
+テーブルからなる閉包も、これで扱える。
+
+変数:
+* `m` — 形式モデル。例: `金額 + 1` を出力するモデル
+* `as` — 正常実行の命題の前提（明示された前提のすべて）。例: 無し
+* `cx` — 反例のデータ（結果は `.failure`、原因を述べている）。例: 金額が INT64 の最大値の注文 1 件と、
+  「SELECT の 2 番目の式が、その行で桁あふれ」 -/
+theorem runRefutes_of_cause {m : Model} {as : List AssumptionDef} {cx : Counterexample}
+    (h : cx.fails m = true) (has : ∀ a ∈ as, a.holds cx.db) : runRefutes m as cx :=
+  have hp := Counterexample.fails_sound h
+  ⟨⟨hp.1.1, ⟨hp.1.2.1.1, has⟩, hp.1.2.2⟩, fun t ht => by rw [hp.2] at ht; cases ht⟩
+
+/-- **A confirmed counterexample confirms the cause its data state.** If the refutation holds
+for data that state a cause, the presented outcome is a failure and the stated cause holds
+in the model: the node, the part of its query, the row, the kind of the error and, if
+stated, the function call and its argument values. Nothing is said about other causes.
+
+**反例が確認されたなら、そのデータが述べた原因も確認されている。** 原因を述べたデータについて反例の命題が
+成り立つなら、提示した結果は失敗で、述べた原因（ノード、クエリの箇所、行、エラーの種類、述べていれば
+関数の呼び出しと引数の値）がモデルの上で成り立つ。ほかの原因が無いことは述べない。
+
+変数:
+* `m`、`as`、`cx` — `runRefutes_of_cause` と同じ
+* `c` — データが述べた原因 -/
+theorem runRefutes_cause {m : Model} {as : List AssumptionDef} {cx : Counterexample} {c : Cause}
+    (h : runRefutes m as cx) (hc : cx.cause = some c) : cx.outcome = .failure ∧ cx.Caused m c :=
+  h.1.2.2.2 c hc
+
+/-- **A counterexample to a postcondition proposition states no cause of a failure**: its
+presented outcome is a success.
+
+**事後条件の命題への反例のデータは、失敗の原因を述べていない**（提示した結果が成功だから）。 -/
+theorem postRefutes_no_cause {m : Model} {rd : ReqDef} {as : List AssumptionDef}
+    {cx : Counterexample} (h : postRefutes m rd as cx) : cx.cause = none := by
+  obtain ⟨⟨-, -, -, hcause⟩, t, ht, -⟩ := h
+  cases hc : cx.cause with
+  | none => rfl
+  | some c =>
+    have := (hcause c hc).1
+    rw [ht] at this
+    cases this
+
 /-- **A failure of the select list on a row of the source is a counterexample to normal
 execution, whether or not the filter keeps the row.** For a model of one table node whose
 query has no ORDER BY and no LIMIT: if the evaluator computes an error for an expression of
@@ -622,7 +981,9 @@ BigQuery.
 * `cx` — 反例のデータ（結果は `.failure`）。例: 金額が INT64 の最大値の注文 1 件
 * `q` — モデルのただ 1 つのノードのクエリ。例: `SELECT x + 1 FROM t WHERE x < 100`
 * `rows`、`r` — データが元のテーブルに置く行と、その 1 つ。例: `[[9223372036854775807]]` とその行
-* `rs`、`e` — その行の上で SELECT の式を計算した結果と、その中のエラー。例: `[.error .overflow]` と桁あふれ -/
+* `rs`、`e` — その行の上で SELECT の式を計算した結果と、その中のエラー。例: `[.error .overflow]` と桁あふれ
+* `hcause` — データが原因を述べていないこと（書かなければ `rfl`）。原因を述べるデータには
+  `runRefutes_of_cause` を使う -/
 theorem runRefutes_of_select_error {m : Model} {as : List AssumptionDef} {cx : Counterexample}
     {q : Query} {rows : List Row} {r : Row} {rs : List Res} {e : SqlError}
     (hnames : (cx.inputs.map (·.1)).Nodup)
@@ -634,8 +995,10 @@ theorem runRefutes_of_select_error {m : Model} {as : List AssumptionDef} {cx : C
     (hrows : cx.db q.source = some rows) (hr : r ∈ rows)
     (hsel : Expr.runs (coreEnv cxCtx).reg (coreEnv cxCtx).ctx r q.select = some rs)
     (herr : .error e ∈ rs)
-    (hout : cx.outcome = .failure) : runRefutes m as cx := by
-  refine ⟨⟨⟨hnames, hdeclared⟩, ⟨Counterexample.conforms_sound hschema, has⟩, cxCtx, ?_⟩,
+    (hout : cx.outcome = .failure) (hcause : cx.cause = none := by rfl) : runRefutes m as cx := by
+  refine ⟨⟨⟨hnames, hdeclared, Counterexample.conforms_exact hschema⟩,
+    ⟨Counterexample.conforms_sound hschema, has⟩, ⟨cxCtx, ?_⟩,
+    fun c hc => by rw [hcause] at hc; cases hc⟩,
     fun t ht => by rw [hout] at ht; cases ht⟩
   rw [modelSem_asTables cxCtx m _ hnodes, hout]
   refine ⟨.failure, .fail ?_, rfl⟩
@@ -698,6 +1061,29 @@ theorem guarded_refutes : runRefutes guardedModel [] largestX :=
     (by decide) (List.mem_singleton.2 rfl) rfl (List.mem_singleton.2 rfl) rfl
 
 theorem guarded_not_computed : largestX.runs guardedModel = false := by decide
+
+/-- 意味: 同じ入力に、失敗の原因を述べたデータ。ノード `out` の SELECT の 0 番目の式が、その行で桁あふれ
+する。呼び出しは `$add` に（9223372036854775807、1）。 -/
+def largestXCause : Counterexample :=
+  { largestX with
+    cause := some
+      { node := "out", part := .select 0, row := [Value.int 9223372036854775807], error := .overflow
+        call := some (⟨"$add", false⟩, [Value.int 9223372036854775807, Value.int 1]) } }
+
+/-- **The same counterexample with its cause, by computation**: the stated cause is computed
+to hold, although the filter drops the row.
+
+**原因を述べた同じ反例は、計算で示せる**（WHERE がその行を落とすにもかかわらず、述べた原因は成り立つと
+計算される）。 -/
+theorem guarded_refutes_cause : runRefutes guardedModel [] largestXCause :=
+  runRefutes_of_cause (by decide) (by simp)
+
+/-- A cause that does not hold is not computed to hold: another kind of error. -/
+theorem guarded_wrong_cause :
+    ({ largestXCause with
+        cause := some { node := "out", part := .select 0, row := [Value.int 9223372036854775807],
+                        error := .typeMismatch } } : Counterexample).fails guardedModel = false := by
+  decide
 
 end Example
 

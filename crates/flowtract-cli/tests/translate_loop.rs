@@ -101,15 +101,17 @@ fn seen(doc: &Value) -> String {
     out.push_str(&format!("identity={}\n", sha256_hex(s(bundle, "identity").as_bytes())));
     out.push_str(&format!("abi={}\n", number(bundle, "abiVersion")));
     out.push_str(&format!(
-        "runtime={} {} stack={} memory={} fuel={} fresh={:?} cache={:?} nan={:?}\n",
+        "runtime={} {} stack={} memory={} fuel={} fresh={:?} code={} nan={:?} machine={} {:?}\n",
         s(runtime, "name"),
         s(runtime, "version"),
         number(runtime, "maxWasmStack"),
         number(runtime, "memoryLimit"),
         number(runtime, "fuel"),
         runtime.get("freshInstancePerCall").unwrap(),
-        runtime.get("cache").unwrap(),
-        runtime.get("nanCanonicalization").unwrap()
+        s(runtime, "machineCode"),
+        runtime.get("nanCanonicalization").unwrap(),
+        s(bundle.get("machine").unwrap(), "architecture"),
+        bundle.get("machine").unwrap().get("cpuFeatures").unwrap()
     ));
     for r in doc.get("responses").unwrap().arr() {
         out.push_str(&format!("response {} status={} payload={}\n", s(r, "id"), number(r, "status"), sha256_hex(&unhex(s(r, "payload")))));
@@ -282,7 +284,7 @@ fn checks() {
     println!("ok: one run of the loop (3 rounds, 3 requests) took {} ms in this process", started.elapsed().as_millis());
     assert_eq!(stderr, "a note of the translator\n");
     assert!(text.ends_with("no line end after this"));
-    let bundle = flowtract_analyzer::Bundle::embedded().unwrap().unwrap();
+    let bundle = flowtract_analyzer::Bundle::embedded().unwrap();
     let line = |start: &str| text.lines().find(|l| l.starts_with(start)).unwrap_or_else(|| panic!("no line {}", start)).to_string();
     assert_eq!(line("schema="), "schema=flowtract-translate-input/1");
     assert_eq!((line("framework="), line("dialect="), line("engine=")), ("framework=dataform".into(), "dialect=googlesql".into(), "engine=bigquery".into()));
@@ -298,7 +300,14 @@ fn checks() {
     let e = flowtract_cli::translate::ENGINE;
     assert_eq!(
         line("runtime="),
-        format!("runtime=wasmtime {} stack={} memory={} fuel={} fresh=Bool(true) cache=Bool(false) nan=Bool(true)", flowtract_analyzer::RUNTIME_VERSION, e.max_wasm_stack, e.memory_limit, e.fuel)
+        format!(
+            "runtime=wasmtime {} stack={} memory={} fuel={} fresh=Bool(true) code=precompiled-embedded nan=Bool(true) machine={} Arr([])",
+            flowtract_analyzer::RUNTIME_VERSION,
+            e.max_wasm_stack,
+            e.memory_limit,
+            e.fuel,
+            std::env::consts::ARCH
+        )
     );
     // the answers of the module, in the order asked, with the bytes of the self-test
     let responses: Vec<&str> = text.lines().filter(|l| l.starts_with("response ")).collect();

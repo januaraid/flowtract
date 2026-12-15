@@ -18,7 +18,12 @@ What is here:
   else**; everything below it is independent of the build as long as the enum names of
   the settings exist in the new descriptor set (a name that does not exist makes every
   request unencodable: failure, exit code 5).
-* `pinnedRuntime` — the WebAssembly runtime and the limits under which the module runs.
+* `pinnedRuntime` — the WebAssembly runtime and the limits under which the module runs,
+  and how the machine code that runs is made: compiled from the module when the
+  executable is built and embedded in it (`precompiledEmbedded`), never compiled when the
+  program starts and never read from a file.
+* `pinnedMachines` — for which architectures that machine code may be compiled, and which
+  CPU features beyond the base instruction set of the architecture it may use (none).
 * `settings` — the settings of every request: product mode, the language features as an
   explicit list of names, the statement kinds, and the analyzer options that are set
   explicitly because their defaults differ between the C++ and the protocol-buffer side.
@@ -73,7 +78,7 @@ def pinned : Pinned :=
 
 /-- 意味: モジュールを実行する WebAssembly ランタイムと、その設定。ランタイムの名前と版、スタックの
 上限（バイト）、メモリの上限（バイト）、1 回の呼び出しの燃料の上限、呼び出しごとに新しい
-インスタンスを作ること、コンパイル結果のキャッシュを使わないこと、NaN を正規化すること。 -/
+インスタンスを作ること、実行する機械語の作り方（`machineCode`）、NaN を正規化すること。 -/
 structure Runtime where
   name : String
   version : String
@@ -81,9 +86,57 @@ structure Runtime where
   memoryLimit : Nat
   fuel : Nat
   freshInstancePerCall : Bool
-  cache : Bool
+  /-- How the machine code that runs was made, as the shell reports it (a fixed word). -/
+  machineCode : String
   nanCanonicalization : Bool
   deriving DecidableEq, Repr
+
+/-- **The one way the machine code of the analyzer is made**: the WebAssembly module is
+compiled to machine code *when the executable of Flowtract is built*, by the compiler of
+the pinned runtime, for the architecture and operating system of that executable, and the
+result is embedded in the executable. At run time only that embedded code is loaded.
+The program does not compile the module when it starts, keeps no cache of compiled code
+in the environment of the user, and takes compiled code from no file, option, environment
+variable or network.
+
+This is the word the shell reports for that scheme; it is what the shell is built to do,
+not something measured at run time (the trust statement is in `Flowtract.TrustBoundary`).
+
+意味: 解析器の機械語の、ただ 1 つの作り方を表す語。WebAssembly のモジュールは、Flowtract の
+実行ファイルをビルドするときに、固定したランタイムのコンパイラで機械語にコンパイルされ、その結果が
+実行ファイルに埋め込まれる。実行時には、その埋め込まれた機械語だけを読み込む。起動のたびに
+コンパイルすることはなく、利用者の環境にコンパイル結果のキャッシュを置くこともなく、ファイル、
+オプション、環境変数、ネットワークからコンパイル済みのコードを受け取ることもない。 -/
+def precompiledEmbedded : String := "precompiled-embedded"
+
+/-- 意味: 埋め込まれた機械語が、どの計算機のために作られたか。アーキテクチャの名前と、その
+アーキテクチャの基本の命令セットのほかに機械語が使ってよい CPU の機能の一覧。 -/
+structure Machine where
+  /-- The architecture the machine code was compiled for (`x86_64`, `aarch64`). -/
+  architecture : String
+  /-- The CPU features beyond the base instruction set of the architecture that the
+  machine code may use. -/
+  cpuFeatures : List String
+  deriving DecidableEq, Repr
+
+/-- **The pinned machines.** The machine code of the analyzer is compiled for the base
+instruction set of its architecture only: x86-64 as every x86-64 processor has it (with
+SSE2, which the architecture includes), AArch64 as every ARMv8-A processor has it. No
+optional CPU feature is used on either (no SSE3 to SSE4.2, AVX, FMA, BMI, POPCNT or LZCNT;
+no LSE, pointer authentication or other extension), so that the code does not depend on
+the processor of the machine that built the executable, and runs on every processor the
+operating systems Flowtract supports run on. An executable whose machine code was
+compiled for another architecture, or to use any optional feature, is not the pinned one.
+
+The list names architectures, not operating systems: the same baseline holds on every
+operating system of an architecture.
+
+意味: 固定した計算機の種類。解析器の機械語は、アーキテクチャの基本の命令セットだけを使うように
+コンパイルする（x86-64 は SSE2 まで、AArch64 は ARMv8-A の基本）。CPU の追加の機能は、どちらでも
+1 つも使わない。したがって、機械語は、実行ファイルをビルドした計算機の CPU に依らない。 -/
+def pinnedMachines : List Machine :=
+  [ { architecture := "x86_64", cpuFeatures := [] },
+    { architecture := "aarch64", cpuFeatures := [] } ]
 
 /-- **The pinned runtime settings.**
 
@@ -97,13 +150,17 @@ structure Runtime where
 * Fuel 100,000,000,000 units per call: an ordinary call used 20 to 160 million units, a
   statement with 10,000 select columns 22.8 thousand million. Fuel, not time, limits a
   call, so that the limit does not depend on the speed of the machine.
-* A fresh instance per call, no compilation cache, NaN canonicalization: no state is
-  carried from one statement to the next, no cached native code is loaded, and no
-  machine-dependent NaN bit pattern can reach an answer.
+* A fresh instance per call and NaN canonicalization: no state is carried from one
+  statement to the next, and no machine-dependent NaN bit pattern can reach an answer.
+* Machine code compiled when the executable is built and embedded in it
+  (`precompiledEmbedded`): the only native code of the module that is ever loaded is the
+  code the build of the executable itself produced. Until E4.5 the module was compiled at
+  every start of the program (about three seconds and about 0.9 GiB of memory on one
+  machine); the limits and every other setting are unchanged by that.
 
 意味: 固定したランタイムの設定。スタック 8 MiB、メモリ 1 GiB、1 回の呼び出しの燃料 1000 億単位、
-呼び出しごとに新しいインスタンス、キャッシュなし、NaN の正規化あり。値の根拠は上のとおり
-（1 台の計算機での測定であり、保証ではない）。 -/
+呼び出しごとに新しいインスタンス、機械語は実行ファイルのビルドのときにコンパイルして埋め込んだもの、
+NaN の正規化あり。値の根拠は上のとおり（1 台の計算機での測定であり、保証ではない）。 -/
 def pinnedRuntime : Runtime :=
   { name := "wasmtime"
     version := "51.0.1"
@@ -111,7 +168,7 @@ def pinnedRuntime : Runtime :=
     memoryLimit := 1073741824
     fuel := 100000000000
     freshInstancePerCall := true
-    cache := false
+    machineCode := precompiledEmbedded
     nanCanonicalization := true }
 
 /-- 意味: 解析器への要求の設定。製品モード、有効にする言語機能（名前の一覧）、受け付ける文の種類、

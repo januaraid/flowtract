@@ -60,8 +60,8 @@
      --framework dataform --dialect googlesql --engine bigquery --project flowtract --compiled compiled.json --target <対象>
    ```
 
-   `check` と `instruct` も同じ（`flowtract-dev check --verifier … --generator … [--analyzer-bundle …] --artifact proof …`）。`--analyzer-bundle` を書かなければ、
-   ビルドのときに組み込んだ解析器（環境変数 `FLOWTRACT_ANALYZER_BUNDLE`）を使う。作業パッケージの説明の文章に出るコマンドは、製品の形（`flowtract …`）である。
+   `check` と `instruct` も同じ（`flowtract-dev check --verifier … --generator … [--analyzer-bundle …] --artifact proof …`）。使われるのは、どちらの場合も、
+   ビルドのときに組み込んだ解析器（環境変数 `FLOWTRACT_ANALYZER_BUNDLE`）である。`--analyzer-bundle` を書くと、そのディレクトリのファイルが、実行ファイルをビルドしたときのものと同じかを比べるだけで、違えば 5 で終わる。作業パッケージの説明の文章に出るコマンドは、製品の形（`flowtract …`）である。
 
 ### `flowtract.toml`
 
@@ -108,6 +108,13 @@ def amountsPositive : Flowtract.ReqDef :=
 - 入力のデータについての仮定（一意性など）が要るなら、**前提**（`Flowtract.AssumptionDef`）として書き、命題の `assumptions` か、要件体系の
   `commonAssumptions` に名前を並べる。前提は、それが語るテーブルを宣言する。対象の依存閉包が読む外部入力でないテーブルを語る前提は、使えない（3）。
   前提は、報告に「外部での確認が必要」として残る。**前提を足すことは、要件の変更であり、要件の持ち主が決める。**
+- **前提の種類は 2 つだけである。** **共通の前提**（要件体系の `commonAssumptions`）は、要件体系の全体に置く前提で、どの命題の目標にも、正常実行の目標にも入る。
+  **個別の前提**（命題の `assumptions`）は、特定の命題に置く前提で、その命題の目標と、正常実行の目標に入る。
+  命題の目標は「共通の前提、続いてその命題の個別の前提」のもとで、正常実行の目標は「共通の前提と、すべての命題の個別の前提を合わせたもの」のもとで述べられる。
+  これ以外の種類は無い。**正常実行にだけ必要な前提（桁あふれを除く値の範囲など）は、共通の前提として書く。**
+  充足可能性の定理（5 章）は、それぞれの目標が置く前提の集合そのものについて要る。正常実行では合わせた集合の全体についてなので、
+  互いに矛盾する前提を置いた要件体系は、空虚には成立しない（成立しない）。
+  報告は、前提ごとに、共通か個別か（個別なら、どの命題のものか）を示す（JSON の `scope`・`statedForPropositions`、`assumptions.stated`、命題と正常実行の `commonAssumptions`・`individualAssumptions`）。
 
 **要件体系（`Flowtract.Spec.System`）。** 最終テーブル 1 つにつき 1 つ。要件、条件（言葉）、条件ごとの形式命題（識別子と、文の定数の名前）を並べる。
 
@@ -148,7 +155,7 @@ flowtract instruct --task prove \
 | ファイル | 内容 |
 |---|---|
 | `<goals の最後の部分>.lean`（例: `Goals.lean`） | **生成された Lean のモジュール。** 今回の SQL の形式モデル（`model`）と、命題ごとの証明目標の定義（`«R-01.amounts-positive».post`）、その前提が同時に成り立ちうることの目標（`….post.sat`）。1 行目は、生成物の印である。**編集しない。** プロジェクトのソースの中の、`goals` の名前のモジュールになる場所に置く |
-| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/1`）。目標、要件の文と前提の本文、使える定義と補題、規則、識別情報 |
+| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/2`）。目標、要件の文と前提の本文、使える定義と補題、規則、識別情報 |
 | `FLOWTRACT-INSTRUCTIONS.md` | Lean 4 は知っていて Flowtract は知らない外部の AI が読む文章。目標、形式モデル、プロジェクトの文、形式パッケージの定義、補題、規則、確かめ方 |
 
 **説明の文章に入っているもの、入っていないもの。**
@@ -258,14 +265,29 @@ theorem run_sat : Shop.Goals.normalExecution.sat := Flowtract.Verify.satGoal_nil
 反例は 2 つからなる。
 
 1. **データ**: 型 `Flowtract.Verify.Counterexample` の定数。宣言した外部入力テーブルごとの行（`inputs`）と、1 つの実行の結果（`outcome`。成功なら
-   `.success 行…` で対象テーブルの行、実行時エラーなら `.failure`）。`note` は作成者の説明で、Flowtract は確かめない。
-   行は、値のモデルの列（BOOL と INT64 の列を宣言の順に。ほかの型の列は入らない）の値の並びで、`Value.int 7`、`Value.int (-3)`、`Value.bool true`、NULL は `none` と書く。
-   **データは書かれたとおりに読まれる**（表・行・値を書き下したリテラル。計算やほかの定数の参照は読めず、その候補は確認されない）。
+   `.success 行…` で対象テーブルの行、実行時エラーなら `.failure`）。実行時エラーには、その**原因**（`cause`。下）を書ける。`note` は作成者の説明で、Flowtract は確かめない。
+   行は、値のモデルの列（BOOL と INT64 の列を宣言の順に。ほかの型の列は入らない）の値を、**過不足なく**並べたもので（値が足りない行も、多い行も、確認されない）、
+   `Value.int 7`、`Value.int (-3)`、`Value.bool true`、NULL は `none` と書く。
+   **データは書かれたとおりに読まれる**（表・行・値を書き下したリテラル。計算やほかの定数の参照、`{ x with … }` は読めず、その候補は確認されない）。
 2. **定理**: そのデータが、今回のモデルの反例であること。
-   - 事後条件（`post`）の命題に対して: `Flowtract.Verify.postRefutes <Goals>.model <文> [<その命題に明示された前提のすべて>] <データ>`。
-     入力が宣言スキーマに適合し、**明示された前提をすべて**満たし、モデルがその成功する実行を許し、その結果のテーブルが文を満たさない。
-   - 正常実行（と `success` の種類の命題）に対して: `Flowtract.Verify.runRefutes <Goals>.model [<明示された前提のすべて>] <データ>`。
-     入力については同じ。モデルがその実行を許し、その実行は成功でない。
+   - 事後条件（`post`）の命題に対して: `Flowtract.Verify.postRefutes <Goals>.model <文> [<その命題の目標が置く前提のすべて>] <データ>`。
+     入力が宣言スキーマに適合し、**その命題の目標が置く前提（共通の前提と、その命題の個別の前提）をすべて**満たし、モデルがその成功する実行を許し、その結果のテーブルが文を満たさない。
+     ほかの命題の個別の前提は、満たさなくてよい。
+   - 正常実行（と `success` の種類の命題）に対して: `Flowtract.Verify.runRefutes <Goals>.model [<目標が置く前提のすべて>] <データ>`。
+     入力については同じ（**正常実行では、要件体系に明示されたすべての前提**: 共通の前提と、すべての命題の個別の前提）。モデルがその実行を許し、その実行は成功でない。
+
+   前提の並びは、その命題の目標（生成されたモジュール）と同じに書く。前提を 1 つでも満たさない入力は、反例ではない。
+
+**実行時エラーの原因（`cause`）。** 結果が `.failure` のデータには、なぜ失敗するのかを書ける:
+`cause := some { node := "<ノード>", part := <箇所>, row := [<そのノードが読むテーブルの行>], error := <エラーの種類>, call := <関数の呼び出し。省略可> }`。
+`<箇所>` は、`.select k`（SELECT の式の `k` 番目。0 から数える）、`.filter`（WHERE の式がエラーになる）、`.filterNotBool`（WHERE の値が BOOL として読めない。エラーは `.typeMismatch`）。
+`<エラーの種類>` は `.overflow` など。`call` は、その式の中の関数の呼び出しで、その引数の値でそのエラーになるもの:
+`some (⟨"$add", false⟩, [Value.int 9223372036854775807, Value.int 1])`（関数の名前はモデルの書き方。`+` は `$add`。`SAFE.` の呼び出しはエラーにならないので書けない）。
+**書いた原因は、証明する命題の一部になる**: `runRefutes … <データ>` の定理は、そのノードのクエリのその箇所が、その行の上でそのエラーを許すことも示す
+（`Counterexample.Caused`。定理 `runRefutes_cause`）。報告は、その原因を**カーネルが確認した事実**として示す。ただし、それは**形式モデルの上に在る原因の 1 つ**であり、
+唯一の原因とは述べない（ほかの行、ほかの箇所、ほかのノードも失敗させうる）。原因を書かなければ、確認されるのは「成功でない実行をモデルが許す」ことだけで、
+報告は、エラーの箇所も種類も確認されていないと述べる。**書けるときは、原因を書く。**
+原因を書けるのは、ノードがすべてテーブルで、どのクエリにも ORDER BY と LIMIT が無いモデルである。事後条件の命題の反例のデータには、原因を書かない。
 
 ノードがすべてテーブルのモデルでは、定理はたいてい、カーネルが行う計算で示せる。補題 `postRefutes_of_runs`・`runRefutes_of_runs` に、
 検査 `Counterexample.runs`（データが宣言した入力テーブルだけを挙げ、行が宣言の型を持ち、提示した結果が、評価器 `Model.run` の計算した結果そのものである。
@@ -273,15 +295,20 @@ theorem run_sat : Shop.Goals.normalExecution.sat := Flowtract.Verify.satGoal_nil
 `by decide` が通らないのは、提示した結果が評価器の結果と違う（行と順序を見直す）か、評価器が何も計算しないモデル（論理ビュー、失敗する被演算子の隣の AND・OR、`SAFE.` の呼び出し）である。
 後者は `Counterexample.Presents` を補題で手で示す。
 
-- **どの部分が通らないのかを知る。** 通らない `by decide` は、理由を言わない（プロジェクトがビルドできず、`verify` は 3 で終わる）。検査を 4 つの部分に分けて渡すと、
-  Lean が断る `by decide` が、成り立たない部分である: `postRefutes_of_runs (Counterexample.runs_of_parts (by decide) (by decide) (by decide) (by decide)) …`。
+- **どの部分が通らないのかを知る。** 通らない `by decide` は、理由を言わない（プロジェクトがビルドできず、`verify` は 3 で終わる）。検査を部分に分けて渡すと、
+  Lean が断る `by decide` が、成り立たない部分である: `postRefutes_of_runs (Counterexample.runs_of_parts (by decide) (by decide) (by decide) (by decide)) …`
+  （データが原因を述べているなら、5 つめの `(by decide)` を足せる）。
   順に、(1) 同じテーブルを 2 回挙げていない、(2) 宣言された入力テーブルだけを挙げている、(3) どの行も、値のモデルの列を、宣言の型の値か `none` で持つ
-  （INT64 の列に BOOL、短い行は、ここで落ちる。そのようなデータは反例ではない）、(4) 提示した結果が、評価器の計算した結果そのものである。
+  （INT64 の列に BOOL、短い行、長い行は、ここで落ちる。そのようなデータは反例ではない）、(4) 提示した結果が、評価器の計算した結果そのものである、
+  (5) 述べた原因が成り立つ（ノードが在り、その行を読み、その箇所がその行の上でそのエラーになる）。
 - **文が入力テーブルに触れるとき**（`db "…" = some rows` の形）は、データの入力データベースの中身を補題で取り出す:
   `Counterexample.db_eq_of_mem (cx := <データ>) (by decide) (List.mem_singleton.2 rfl)`（テーブルが 1 つなら `Counterexample.db_single`）。
 - **評価器が計算しない失敗**（上の「モデルの限界」）。評価器は条件を先に評価するので、条件が落とす行の上の SELECT の式の失敗は、(4) が通らない。テーブルのノードが 1 つのモデルなら、
   補題 `runRefutes_of_select_error` で示せる（行と、その行の上で SELECT の式が計算する結果を与える。書き方は、作業パッケージの説明の文章にある）。
-  **確認された場合、報告は、評価器が失敗を計算しなかったことと、その反例が BigQuery ではおそらく再現しないことを述べる**（JSON では `content.outcome.computedNote`。`computedDetail` は空）。
+  この補題のデータは、原因を述べない。テーブルのノードだけのモデルなら、もっと簡単に、原因を確認させて示せる: データに原因を書き、
+  `runRefutes_of_cause (by decide) <前提が入力で成り立つこと>` とする（検査 `Counterexample.fails` は、データの形と、述べた原因が成り立つことだけを見て、評価器の結果との一致を求めない）。
+  **確認された場合、報告は、補助の情報として、評価器が失敗を計算しなかったことと、その反例が BigQuery ではおそらく再現しないことを述べる**
+  （JSON では `content.outcome.auxiliary.computedNote`。`auxiliary.computedDetail` は空）。
 
 ```lean
 import Shop.Goals
@@ -307,10 +334,16 @@ theorem zeroOrder_refutes : postRefutes Shop.Goals.model Shop.amountsPositive []
       cases ha
       omega)
 
-/-- `amount_cents + 1` が INT64 の上限で桁あふれする（実行時エラー）。 -/
+/-- `amount_cents + 1` が INT64 の上限で桁あふれする（実行時エラー）。原因も述べる。 -/
 def largestAmount : Counterexample :=
   { inputs := [("my-project.raw.orders", [[Value.int 1, Value.int 10, Value.int 9223372036854775807, Value.bool false]])]
-    outcome := .failure }
+    outcome := .failure
+    cause := some
+      { node := "my-project.mart.valid_orders"     -- 失敗するノード
+        part := .select 2                           -- SELECT の 3 番目の式（0 から数える）
+        row := [Value.int 1, Value.int 10, Value.int 9223372036854775807, Value.bool false]
+        error := .overflow
+        call := some (⟨"$add", false⟩, [Value.int 9223372036854775807, Value.int 1]) } }
 
 theorem largestAmount_refutes : runRefutes Shop.Goals.model [] largestAmount :=
   runRefutes_of_runs (by decide) (by simp) rfl
@@ -327,21 +360,37 @@ end Shop.Cx
 ```
 
 **「反例」と報告されるのは、次がすべて確かめられたときだけである**: 定理がプロジェクトに在る。カーネルが、その定理を、**今回のコンパイル成果物から作り直したモデル**・
-その命題の文・その命題に明示された前提のすべて・定数から読んだデータについての、反駁の証明として受け入れる。許される公理だけに依存する。
+その命題の文・その命題の目標が置く前提のすべて（共通の前提と、その命題の個別の前提。正常実行では、明示されたすべての前提）・定数から読んだデータ（述べた原因を含む）についての、
+反駁の証明として受け入れる。許される公理だけに依存する。BigQuery での再現は、確認の条件ではない。
 確かめられなかった候補は「確認されなかった候補」として理由つきで報告され、反例とは呼ばれない（その命題の結果は、ほかに証明が無ければ「証明されていない」。
 証拠が、確認されなかった候補だけである命題の理由のコードは `counterexampleNotConfirmed` である）。JSON の証拠の項目は、欄 `role` で、証明（`proof`）と反例の候補
 （`counterexampleCandidate`）を分ける（候補の `accepted` は `null`。証明として検査していないからである）。たとえば:
 
 - 入力が宣言スキーマに適合しない、または明示された前提を満たさない（そのデータについての定理は証明できない。前提を外した定理は、今回の反駁ではない）。
 - 変更前の実装についての反例（定理が別のモデルについてのもの。生成されたモジュールが古いままでも、モデルは実行のたびに作り直されるので、受け入れられない）。
-- 別の文・別のデータについての定理、`sorry` に依存する定理、リテラルでないデータ（数の書き方に別の意味を与えるインスタンスを使ったデータも、読まれない）。
+- 別の文・別のデータについての定理（原因だけが違うデータも、別のデータである）、`sorry` に依存する定理、リテラルでないデータ（数の書き方に別の意味を与えるインスタンスを使ったデータも、読まれない）。
 
 **報告**: 確認された反例があると、`verify` は終了コード 1 で終わり、その命題の結果は `counterexample`（文章では `COUNTEREXAMPLE`）、`reason` のコードは `counterexample` である。
 JSON の `counterexamples` に、反例ごとに、反する要件・条件・形式命題（`requirement`、`condition`、`statement`、`refutedGoal`。正常実行なら `violates` が `normalExecution`）、
 最終テーブル（`target`）、上流（`upstream`）、成り立っている前提（`premisesThatHold`）、期待される性質（`expected`）、理由（`reason`）、
-具体的な入力の行と、形式モデルでの実行の結果または実行時エラー（`content`。失敗する実行には、どのノードのどの行でどのエラーになるかを `computedDetail` に添える。
-これは読む人のために評価器で計算した情報で、カーネルが確かめた内容には入らない）、機械的に確かめた事実（`confirmed`）と作成者の説明（`content.authorNote`。`checkedByFlowtract` は `false`）が、分けて並ぶ。
-INT64 の値は JSON の数として書かれる（2^53 を超える値を正確に読めない JSON の実装に注意）。
+具体的な入力の行と、形式モデルでの実行の結果または実行時エラー（`content`）、機械的に確かめた事実（`confirmed`）と作成者の説明（`content.authorNote`。`checkedByFlowtract` は `false`）が、分けて並ぶ。
+
+- **実行時エラーの原因は、確認された事実と、補助の情報に分かれる。** `content.outcome.cause` は、データが述べた原因で、反例が確認されたとき `confirmedByKernel` が `true` である:
+  ノード（`node`）、そのノードが読むテーブル（`sourceTable`）、箇所（`part`: `kind` が `select`・`filter`・`filterNotBool`。`select` なら `column` と `columnName`）、
+  行（`row`）、エラーの種類（`error.code` と `error.text`）、関数の呼び出しと引数の値（`call`。述べていなければ `null`）。`text` は、それが原因の 1 つであって唯一の原因ではないことを述べる。
+  データが原因を述べていなければ `cause` は `null` で、`causeText` が、箇所も種類も確認されていないと述べる。
+  `content.outcome.auxiliary` は、読む人のために評価器で計算した情報（`computedDetail`、`computedNote`）で、`confirmedByKernel` は `false` であり、カーネルが確かめた内容には入らず、どの判定にも使われない。
+  確認されなかった候補の `cause` は、`confirmedByKernel` が `false` である（作成者が述べただけ）。文章の報告でも、「cause CONFIRMED by the kernel」の行と「auxiliary（NOT confirmed by the kernel）」の行に分かれる。
+- **値は、型つきで書かれる。** NULL は `null`、BOOL は `{"type":"BOOL","value":true}`、INT64 は `{"type":"INT64","value":"9223372036854775807"}`。
+  **INT64 の値は、JSON の数ではなく、10 進の数字の文字列である**（JSON の数を浮動小数点として読む実装が、2^53 を超える桁を失わないように）。
+  テーブルごとに、列の名前（`columns`）と型（`columnTypes`）が並ぶので、NULL の型も分かる。作業パッケージと `translate` の答えの中のモデルの式でも、INT64 の定数の値は文字列である。
+  この変更で、形式の名前は `flowtract-verify-output/2`・`flowtract-work-package/2`（`translate` は `flowtract-translate-output/2`）になった。
+- **入力が実現できること**（`realizability`）。確認された反例の入力について、宣言されたすべてのテーブルとすべての列（値のモデルに入らない型の列も）を持ち、宣言スキーマに適合し、
+  明示された前提を満たし、解決済みの文がその結果を許す、完全な入力データベースが**形式モデルの上に**在ることは、形式仕様の定理である（`Flowtract.Verify.counterexample_realizable`。
+  `inFormalModel` は `theorem`）。**実際の環境にそのようなデータが在りうるかどうかは、確認されていない**（`inRealEnvironment` は `notConfirmed`）: 値のモデルに入らない列の中身は、
+  モデルの上では抽象的で（その型の値を作っていない）、宣言のモード REQUIRED や、実際のテーブルのほかの制約は、Lean で前提として述べないかぎり、モデルの前提ではない。
+  反例の入力が REQUIRED の列に NULL を持つとき、報告はその列を挙げる（`nullInRequiredColumns`。文章では `note:` の行）。その列に NULL が無いテーブルだけを要件の対象にするなら、それを前提として述べる。
+  `reproducedOnBigQuery` は、常に `false` である（Flowtract は BigQuery に接続しない）。
 文章の報告は、確認された反例ごとに、反するもの（要件の識別子と題、条件、文）、期待される性質、理由、最終テーブル・上流の入力テーブル・依存閉包、カーネルが確かめた内容、
 成り立っている前提、入力の行、実行の結果、作成者の説明を並べる。**作成者が書いた文字列（説明、題、条件の文など）の改行は、文章の報告では `\n` と書かれる**
 （作成者の文字列が、報告の行のように見える行を作れないようにするため。JSON では、文字列はそのまま入る）。
@@ -352,7 +401,8 @@ INT64 の値は JSON の数として書かれる（2^53 を超える値を正確
 定理は「ある実行文脈で、モデルがこの実行を許す」ことを言い、その実行文脈は報告されない。
 
 有効な証明と、確認された反例が、同じ命題について同時に受け入れられたら、検査の仕組みの異常であり、終了コード 5 で終わる（健全なカーネルでは起こらない）。
-前提が明示されている命題では、反例は**明示された前提のすべて**のもとで示す。証明のように、一部の前提だけを選ぶことはできない。
+前提が明示されている命題では、反例は**その命題の目標が置く前提のすべて**（共通の前提と、その命題の個別の前提。正常実行では、明示されたすべての前提）のもとで示す。
+証明のように、一部の前提だけを選ぶことはできない。
 
 ### 5.2 確かめる
 
@@ -382,7 +432,7 @@ flowtract verify \
 証拠 1 件ごとに、今回の目標を組み立て、定理がその目標の証明であるかをカーネルで確かめ（下の「モデルの証明書」）、定理とそれが依存するものをカーネルで検査し直し、
 公理を集める → 形式仕様の定義（`Verify.outcome`）で結果を決める → 記録したファイルのバイト列を、もう一度確かめる → 報告。
 
-**報告**（既定は人が読む文章。`--format json` は形式 `flowtract-verify-output/1`。`--out` があれば `flowtract-verify-report.txt` / `.json` にも書く。
+**報告**（既定は人が読む文章。`--format json` は形式 `flowtract-verify-output/2`。`--out` があれば `flowtract-verify-report.txt` / `.json` にも書く。
 成立しなかった報告も書く）。
 **`--format json` と `--out` を併せると、報告の全体はファイル（`flowtract-verify-report.json`）にだけ書かれ、標準出力は、終わりを述べる短い 1 つの JSON 文書になる**
 （`schema`、`message`、`established`、`target`、`exit`、`reason`、`detail`、書いたファイルの名前の `files`）。`--out` が無ければ、標準出力が報告の全体である。
@@ -428,12 +478,12 @@ flowtract verify \
   ツールチェーンのディレクトリ（`<lean toolchain>`）、依存パッケージのディレクトリ（`<package>`）、ホームディレクトリ（`<home>`）は、置き換える。
   置き換えは文字列の一致で行う。**これらの外の場所のパスや、別の綴り（8.3 形式の短い名前、シンボリックリンクを解決した形など）で出力されたパスは、
   そのまま残りうる。** 検証の報告、作業パッケージ、生成されるモジュールには、この機械のパスは入らない（コマンドラインに書かれた引数は、書かれたとおりに現れることがある）。
-- **`--format json` の終わり方。** 標準出力は、必ず 1 つの JSON 文書で、`schema`（`flowtract-verify-output/1`、`flowtract-check-output/1`、
+- **`--format json` の終わり方。** 標準出力は、必ず 1 つの JSON 文書で、`schema`（`flowtract-verify-output/2`、`flowtract-check-output/1`、
   `flowtract-instruct-output/1`）、`message`、`exit`（プロセスの終了コードと同じ）、`reason`（`code` と `text`）を持つ。`verify` では `established`、
   `check`・`instruct` では `verification: "none"` も持つ。報告に至らなかった終わりの文書は、これらと `target`、`detail` を持ち、
   モジュールの出どころの決まりやビルドで終わったときは、どの決まりで終わったかを表す語 `cause` も持つ（下の表。`reason.code` より細かい。終了コードには関わらない）。
   文書の言葉は、検証器（Lean）が決める。検証器を起動できないときだけ、シェル（Rust）が同じ形の文書を作る（`reason.code` は `usage`・`input`・`failed`）。
-  例外: `instruct --format json` で `--out` が無いときは、標準出力は作業パッケージそのもの（形式 `flowtract-work-package/1`）である。
+  例外: `instruct --format json` で `--out` が無いときは、標準出力は作業パッケージそのもの（形式 `flowtract-work-package/2`）である。
 - **検証器を起動できないとき**（Lean の共有ライブラリが見つからない、など）は、何が起動できなかったかと、ツールチェーンを `PATH` に置くことを書いたメッセージで終わる（5）。
 - **ツールチェーンの照合。** 検証器は、読み込んだ Lean の配布物のモジュール（`Init` など）のヘッダ（Lean の版とリビジョン）が、検証器がビルドされたときのものと
   同じであることを確かめる。違えば 5 で、SQL や証明についての言明ではない。報告の「Tools」に、検証器がビルドされた Lean の版とリビジョンが出る。
@@ -546,6 +596,9 @@ Windows では、`lake` が起動したコンパイラがメモリの上限に�
   **毎回コンパイルし直すので、何を変えたかによる差は無い。** この fixture では、解析器と検証器の時間が大半である。以前の、領域を使い直す方式では、
   何も変えない再実行を 約 7.8〜8.0 秒と記録していた（別の時点の測定で、同じ条件の比較ではない）。**プロジェクト自身のモジュールが多い、または
   コンパイルに時間が掛かるプロジェクトでは、その時間が、実行のたびに掛かる。** 依存パッケージは、コンパイルし直さない。
+  上の時間は、解析器のモジュールを起動のたびにコンパイルしていたときのものである。E4.5 から、解析器の機械語は実行ファイルに埋め込んであり、起動のときのコンパイル（約 3 秒、メモリ 約 0.9 GiB）は無い。
+  同じ開発機で、前後の実行ファイルを 1 回ずつ交互に 6 回動かした測定（ほかの作業が同時に動いていた計算機での、有限回の測定）では、この fixture の `verify` の中央値は、
+  Dataform の成果物で 約 10.1 秒から 約 7.6 秒、dbt の成果物で 約 16.4 秒から 約 12.9 秒になり、`flowtract` のプロセスのメモリの最大は 約 0.9 GiB から 約 0.2 GiB になった。
 - **Lake の成果物のキャッシュは、使われない。** `lake` には、この実行が領域の中に作った空のディレクトリを、キャッシュの場所（`LAKE_CACHE_DIR`）として渡し、
   `LAKE_ARTIFACT_CACHE=false`・`LAKE_RESTORE_ARTIFACTS=false` を渡す。lakefile の `enableArtifactCache`・`restoreAllArtifacts` は、自分のパッケージについて
   これらに優先するが、キャッシュの場所は変えられないので、コンパイル済みのモジュールが、実行の前から在ったキャッシュから復元されることは無い
@@ -643,6 +696,8 @@ Windows では、`lake` が起動したコンパイラがメモリの上限に�
 - 意味論のダイジェスト: ツールの値は、検証器をビルドしたときに、コンパイルされた形式仕様から計算して埋め込んだものである。プロジェクトの値は、
   実行のたびに、プロジェクトがビルドした形式パッケージから、同じ計算で求める。2 つが異なれば、成立しない。計算のコードとハッシュ関数は、信頼する。
 - Rust のシェル: ファイルの読み取り、`lake` と検証器の起動、文書の受け渡し、ファイルの書き込み、上限の適用。判定は行わない。
-- 解析器と、その答えの受け渡し（`translate` と同じ）。
+- 解析器と、その答えの受け渡し（`translate` と同じ）。解析器のモジュールは、起動のたびにコンパイルせず、実行ファイルをビルドするときに機械語にコンパイルして埋め込んである（E4.5 から）。
+  その機械語がモジュールの正しいコンパイル結果であること、報告されるモジュールの SHA-256 が、コンパイルしたモジュールのものであることは、ビルドに拠り、実行時には確かめない
+  （報告の信頼境界の文と、`docs/translate-guide.md`）。
 
 OS ごとの確認の状況、計測、未解決の事項は、`docs/completion-plan.md` と `CLAUDE.md` にある。確認していない OS を、確認済みとは言わない。

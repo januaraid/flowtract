@@ -155,7 +155,12 @@ replacing the compiled SQL of mart.valid_orders (`compile.json` in the directory
 
 The real Dataform artifact and the fixture project, with an analyzer bundle named at run time
 (`flowtract-dev translate --analyzer-bundle`; the product has no such option). **The module of such a
-case is not a build of the analyzer.**
+case is not a build of the analyzer.** The files of a bundle named at run time are compared with the
+ones the program was built from and are never run (the analyzer module is compiled to machine code
+when the program is built): the failure of such a case is the answer of the shell to a bundle that is
+not the one of its build, before the translator is asked. That the translator itself refuses a
+program built from another module is a definition of the specification (`Translate.bundleFault?`)
+and is reached by no case here, because it would need a program built from another module.
 
 | Case | What differs | Target | Outcome |
 | --- | --- | --- | --- |

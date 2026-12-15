@@ -29,7 +29,9 @@ What the verifier reads from the compiled modules of the user's project, and how
 * **The data of a counterexample** (`Flowtract.Verify.Counterexample`) are read the same
   way (`counterexample`): the tables, rows and values written out — `Value.int n`,
   `Value.bool b`, `none`, `some (.int n)`, `some (.bool b)`, integer numerals with or
-  without a minus sign —, the outcome and the note. What is read here is checked by the
+  without a minus sign —, the outcome, the note and the stated cause of a failure (node,
+  part of the query, row, kind of error, optionally a function and its argument values).
+  What is read here is checked by the
   kernel against the constant itself before it counts (`Verify.certPostRefutes_intro`:
   the tree of the constant must be the tree of what was read), so a defect of this reader
   makes a candidate not confirmed and never confirms one.
@@ -53,7 +55,7 @@ open Generator.Schemas (peel ctorApp text list signature number)
 def shapeTypes : List Name :=
   [``ObligationKind, ``Spec.Proposition, ``Spec.Condition, ``Spec.Requirement, ``Spec.System,
     ``Spec.Evidence, ``ReqDef, ``AssumptionDef, ``Sql.SqlType, ``Sql.Datum, ``Outcome,
-    ``Verify.Counterexample]
+    ``Verify.Counterexample, ``Verify.Cause, ``Sql.ErrorPart, ``Sql.SqlError, ``Sql.FnRef]
 
 /-- Per type its constructors in order, each with its signature (`Generator.Schemas.signature`). -/
 def shapeOf (env : Environment) : List (String × List (String × List (String × String))) :=
@@ -205,6 +207,42 @@ def value (what : String) (e : Expr) : Except String Sql.Value :=
 def rows (what : String) (e : Expr) : Except String Sql.Table := do
   (← list what e).mapM fun r => do (← list what r).mapM (value what)
 
+def errorPart (what : String) (e : Expr) : Except String Sql.ErrorPart :=
+  match ctorApp e with
+  | some (``Sql.ErrorPart.filter, #[]) => .ok .filter
+  | some (``Sql.ErrorPart.filterNotBool, #[]) => .ok .filterNotBool
+  | some (``Sql.ErrorPart.select, #[i]) => do return .select (← number what i)
+  | _ => notLiteral (what ++ ": a part of a query (.filter, .filterNotBool or .select i)") e
+
+def sqlError (what : String) (e : Expr) : Except String Sql.SqlError :=
+  match ctorApp e with
+  | some (``Sql.SqlError.overflow, #[]) => .ok .overflow
+  | some (``Sql.SqlError.unknownColumn, #[]) => .ok .unknownColumn
+  | some (``Sql.SqlError.unknownTable, #[]) => .ok .unknownTable
+  | some (``Sql.SqlError.typeMismatch, #[]) => .ok .typeMismatch
+  | some (``Sql.SqlError.unformalized, #[]) => .ok .unformalized
+  | _ => notLiteral (what ++ ": a kind of error") e
+
+/-- The stated cause of a failure, written as a structure instance of literals. -/
+def cause (what : String) (e : Expr) : Except String Verify.Cause :=
+  match ctorApp e with
+  | some (``Verify.Cause.mk, #[n, p, r, er, call]) => do
+    let call ← match ctorApp call with
+      | some (``Option.none, #[_]) => pure none
+      | some (``Option.some, #[_, x]) =>
+        match ctorApp x with
+        | some (``Prod.mk, #[_, _, f, vs]) =>
+          match ctorApp f with
+          | some (``Sql.FnRef.mk, #[i, sf]) => do
+            pure (some (({ id := ← text (what ++ ": the name of a function") i, safe := ← bool what sf } : Sql.FnRef),
+              ← (← list what vs).mapM (value what)))
+          | _ => notLiteral (what ++ ": a function (⟨\"name\", false⟩)") f
+        | _ => notLiteral (what ++ ": a pair of a function and its argument values") x
+      | _ => notLiteral (what ++ ": an optional call") call
+    return { node := ← text (what ++ ": the name of a node") n, part := ← errorPart what p,
+             row := ← (← list what r).mapM (value what), error := ← sqlError what er, call }
+  | _ => notLiteral (what ++ ": a stated cause") e
+
 /-- **The data of a counterexample**, read from the value of the constant as a literal. -/
 def counterexample (env : Environment) (constant : Name) : Except String Verify.Counterexample := do
   let c := constant.toString
@@ -217,7 +255,7 @@ def counterexample (env : Environment) (constant : Name) : Except String Verify.
   if !typeOk then throw s!"{c}: the type of the constant is not Flowtract.Verify.Counterexample"
   let some v := ci.value? | throw s!"{c}: the constant has no value"
   match ctorApp v with
-  | some (``Verify.Counterexample.mk, #[ins, out, note]) =>
+  | some (``Verify.Counterexample.mk, #[ins, out, note, cs]) =>
     let inputs ← (← list c ins).mapM fun x =>
       match ctorApp x with
       | some (``Prod.mk, #[_, _, n, t]) => do
@@ -228,7 +266,11 @@ def counterexample (env : Environment) (constant : Name) : Except String Verify.
       | some (``Outcome.failure, #[_]) => pure Outcome.failure
       | some (``Outcome.divergence, #[_]) => pure Outcome.divergence
       | _ => notLiteral (c ++ ": an outcome (.success rows or .failure)") out
-    return { inputs, outcome, note := ← text (c ++ ": the note") note }
+    let cause ← match ctorApp cs with
+      | some (``Option.none, #[_]) => pure none
+      | some (``Option.some, #[_, x]) => do pure (some (← cause c x))
+      | _ => notLiteral (c ++ ": an optional stated cause") cs
+    return { inputs, outcome, note := ← text (c ++ ": the note") note, cause }
   | _ => notLiteral (c ++ ": the data of a counterexample") v
 
 def sqlType (e : Expr) : Option Sql.SqlType :=

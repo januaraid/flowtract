@@ -1,30 +1,59 @@
-//! Runs the analyzer bundle of Flowtract: one WebAssembly module without imports
-//! (`analyzer/README.md` is the authority on its interface) and the descriptor set that goes with it.
+//! Runs the analyzer bundle of Flowtract: the analyzer module, a WebAssembly module without imports
+//! (`analyzer/README.md` is the authority on its interface), and the descriptor set that goes with it.
 //!
-//! This crate is transport. It hashes the two files, starts the module under the pinned WebAssembly runtime,
-//! hands request bytes to one of its entries and gives back the status byte and the payload of the answer
-//! block. It never looks inside a request or a payload and judges nothing: what a status means, whether the
-//! bundle is the pinned one, whether the limits are the pinned ones and what a trap means for the run are
-//! decided by the definitions of the formal specification, which get all of it reported.
+//! **The module is compiled to machine code when the executable is built, not when it starts.** The build
+//! script of this crate (`build.rs`) compiles the module with the pinned runtime for the target of the build
+//! and the crate embeds the compiled code; at run time that embedded code is loaded
+//! (`wasmtime::Module::deserialize`) and run. The WebAssembly bytes themselves are not in the executable.
+//!
+//! This crate is transport. It starts the compiled module under the pinned WebAssembly runtime, hands request
+//! bytes to one of its entries and gives back the status byte and the payload of the answer block. It never
+//! looks inside a request or a payload and judges nothing: what a status means, whether the bundle is the
+//! pinned one, whether the limits are the pinned ones and what a trap means for the run are decided by the
+//! definitions of the formal specification, which get all of it reported.
 //!
 //! What it guarantees by construction:
-//! * a module that declares an import is refused (`Bundle::load`), and the module is instantiated with an empty
-//!   import list, so it has no clock, no environment, no file and no network; this crate links no WASI;
+//! * **the only compiled code that is ever loaded is the code this crate's own build embedded**
+//!   (`EMBEDDED_CODE`, a constant of the executable). No function of this crate takes compiled code from a
+//!   caller, a file, the environment or the network; nothing is written to disk and there is no cache. Loading
+//!   compiled code is `unsafe` in the runtime because the runtime trusts it: the one `unsafe` call of this
+//!   crate is given that constant and nothing else;
+//! * the product is built without the feature `compile` of this crate: its executables contain no WebAssembly
+//!   compiler, so they cannot compile a module at run time at all. `Bundle::load`, which compiles a module
+//!   given as bytes, exists only with that feature and is for the tests of this crate;
+//! * the module the code was compiled from is identified by its SHA-256, computed by the build script from
+//!   the very bytes it compiled and carried as a constant (`Bundle::module_sha256`); it is not recomputed at
+//!   run time, because the module is not there. The descriptor set is embedded as it is, and its SHA-256 is
+//!   computed at run time;
+//! * the compiled code uses no CPU feature beyond the base instruction set of the architecture
+//!   (`engine::CPU_FEATURES`): it was compiled for an explicit target, without looking at the processor of the
+//!   build machine, and the engine that loads it is told that the processor has no optional feature, so code
+//!   compiled to use one is refused when it is loaded;
+//! * the runtime refuses to load the code (`Error`) if it was compiled by another version of the runtime, for
+//!   another architecture or operating system, or under other settings of fuel, of the WebAssembly proposals
+//!   or of the memory layout than the engine that loads it (the settings both sides share are one file,
+//!   `engine.rs`);
+//! * a module that declares an import is refused, and the module is instantiated with an empty import list,
+//!   so it has no clock, no environment, no file and no network; this crate links no WASI;
 //! * every call runs in a fresh instance, which is dropped afterwards: no state of an earlier call, and no
 //!   state of a trapped instance, reaches a later answer;
 //! * the limits handed over by the caller are applied to every call: the WebAssembly stack
 //!   (`Config::max_wasm_stack`), the linear memory (a `ResourceLimiter` on the store) and the amount of
 //!   computation (fuel; machine-independent, unlike a time limit);
-//! * the bit pattern of a NaN is canonical (`Config::cranelift_nan_canonicalization`), relaxed SIMD and
-//!   threads are off: the answer does not depend on the CPU or on scheduling;
-//! * no compilation cache: the runtime is built without the feature, nothing is written to disk and no
-//!   compiled code is ever loaded from disk;
+//! * the bit pattern of a NaN is canonical (a setting of the compiler, applied by `build.rs`), relaxed SIMD
+//!   and threads are off: the answer does not depend on the CPU or on scheduling;
 //! * a trap, exhausted fuel, a refused memory growth and a malformed answer block are values (`Reply::Trap`),
 //!   setup failures are `Err`; nothing here panics on what a module does.
 //!
-//! Trust boundary: the WebAssembly runtime and its compiler (the module is compiled to machine code of this
-//! CPU at every start: about three seconds and about 0.9 GiB of memory on the development machine), and the module itself. That the module is the reviewed one is not
-//! established here: the SHA-256 of its bytes is computed and reported.
+//! Trust boundary: the WebAssembly runtime; its compiler, which ran **at build time** and whose output is
+//! native code the executable trusts as it trusts its own; the build that ran it (that the embedded code is
+//! the compilation of the module whose SHA-256 is carried rests on the build script, not on a check at run
+//! time: the runtime does not verify that compiled code belongs to a module, and the bytes of the code are
+//! not hashed at run time); and the module itself. That the module is the reviewed one is not established
+//! here: the SHA-256 the build computed is reported.
+
+// A build without a bundle contains no machine code: what only loads and runs it is then unused.
+#![cfg_attr(not(flowtract_bundle), allow(unused, unreachable_code))]
 
 use std::borrow::Cow;
 use std::sync::Mutex;
@@ -32,22 +61,66 @@ use std::sync::Mutex;
 use flowtract_core::read::sha256_hex;
 use wasmtime::{Config, Engine, Instance, Memory, Module, ResourceLimiter, Store, Trap};
 
+mod engine;
+
 /// The runtime, as the shell reports it.
 pub const RUNTIME_NAME: &str = "wasmtime";
 /// The exact version of the runtime crate (read from the dependency line of `Cargo.toml` by `build.rs`).
 pub const RUNTIME_VERSION: &str = env!("FLOWTRACT_WASMTIME_VERSION");
 /// Facts of this crate that the shell reports next to the limits.
 pub const FRESH_INSTANCE_PER_CALL: bool = true;
-pub const CACHE: bool = false;
-pub const NAN_CANONICALIZATION: bool = true;
+pub use engine::{CPU_FEATURES, NAN_CANONICALIZATION};
+/// How the machine code that runs was made, as the shell reports it: compiled when the executable was built
+/// and embedded in it. This crate has no other way to run the bundle of the product.
+pub const MACHINE_CODE: &str = "precompiled-embedded";
+/// The architecture this crate is compiled for, which is the one the embedded code was compiled for (the
+/// build script compiles for the target of the crate, and the runtime refuses code of another architecture).
+pub const ARCHITECTURE: &str = std::env::consts::ARCH;
 
 /// The entries of the module that take request bytes (`analyzer/README.md`, ABI version 1).
 pub const ENTRIES: [&str; 2] = ["ft_analyze", "ft_extract_table_names"];
 
+/// The machine code `build.rs` compiled from the analyzer module. The only compiled code this crate loads.
 #[cfg(flowtract_bundle)]
-static EMBEDDED_MODULE: &[u8] = include_bytes!(env!("FLOWTRACT_ANALYZER_MODULE_FILE"));
+static EMBEDDED_CODE: &[u8] = include_bytes!(env!("FLOWTRACT_ANALYZER_CODE_FILE"));
 #[cfg(flowtract_bundle)]
 static EMBEDDED_DESCRIPTOR: &[u8] = include_bytes!(env!("FLOWTRACT_ANALYZER_DESCRIPTOR_FILE"));
+
+/// What the build recorded about the embedded machine code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Precompiled {
+    /// Lower-case hex SHA-256 of the WebAssembly module the code was compiled from.
+    pub module_sha256: &'static str,
+    /// The size of that module in bytes.
+    pub module_bytes: &'static str,
+    /// Lower-case hex SHA-256 of the compiled code, as the build script wrote it (not recomputed at run time).
+    pub code_sha256: &'static str,
+    /// The size of the compiled code in bytes.
+    pub code_bytes: usize,
+    /// The target the code was compiled for (the Rust target triple of the build).
+    pub target: &'static str,
+    /// The architecture of that target.
+    pub architecture: &'static str,
+}
+
+/// The record of the build about the embedded machine code, if the build was given a bundle.
+pub fn precompiled() -> Option<Precompiled> {
+    #[cfg(flowtract_bundle)]
+    {
+        Some(Precompiled {
+            module_sha256: env!("FLOWTRACT_ANALYZER_MODULE_SHA256"),
+            module_bytes: env!("FLOWTRACT_ANALYZER_MODULE_BYTES"),
+            code_sha256: env!("FLOWTRACT_ANALYZER_CODE_SHA256"),
+            code_bytes: EMBEDDED_CODE.len(),
+            target: env!("FLOWTRACT_ANALYZER_CODE_TARGET"),
+            architecture: env!("FLOWTRACT_ANALYZER_CODE_ARCHITECTURE"),
+        })
+    }
+    #[cfg(not(flowtract_bundle))]
+    {
+        None
+    }
+}
 
 /// Limits of one call, handed over by the caller. Nothing here has a default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,17 +181,28 @@ struct Compiled {
     module: Module,
 }
 
-/// The module and its descriptor set, with their SHA-256.
+/// Where the machine code of a bundle comes from.
+enum Code {
+    /// The code `build.rs` compiled and this crate embeds.
+    #[cfg(flowtract_bundle)]
+    Embedded,
+    /// A module given as bytes, compiled at the first use (tests only).
+    #[cfg(feature = "compile")]
+    Module(Cow<'static, [u8]>),
+}
+
+/// The analyzer module (as machine code) and its descriptor set, with their SHA-256.
 pub struct Bundle {
-    module: Cow<'static, [u8]>,
+    code: Code,
     descriptor: Cow<'static, [u8]>,
     module_sha256: String,
     descriptor_sha256: String,
-    /// The module compiled for one stack limit; compiled at the first use, in memory only.
+    /// The module ready to run under one stack limit; made at the first use, in memory only.
     compiled: Mutex<Option<Compiled>>,
 }
 
 /// Unsigned LEB128 of at most 32 bits.
+#[cfg(feature = "compile")]
 fn leb32(bytes: &[u8], at: &mut usize) -> Option<u32> {
     let mut value = 0u32;
     for shift in (0..35).step_by(7) {
@@ -136,6 +220,7 @@ fn leb32(bytes: &[u8], at: &mut usize) -> Option<u32> {
 }
 
 /// The number of imports the binary declares, read from its section headers (no compilation).
+#[cfg(feature = "compile")]
 fn declared_imports(bytes: &[u8]) -> Option<u32> {
     if bytes.get(..8)? != b"\0asm\x01\0\0\0" {
         return None;
@@ -310,8 +395,11 @@ impl Session {
 }
 
 impl Bundle {
-    /// The bundle from its two files. Computes the SHA-256 of both and refuses a module that is not a
-    /// WebAssembly binary or declares an import. Does not compile and does not run anything.
+    /// A bundle from a module given as bytes, compiled to machine code at the first use, for this processor.
+    /// **Not part of the product** (the feature `compile` is for the tests of this crate): the product runs
+    /// only the embedded code (`Bundle::embedded`). Computes the SHA-256 of both and refuses a module that is
+    /// not a WebAssembly binary or declares an import. Does not compile and does not run anything.
+    #[cfg(feature = "compile")]
     pub fn load(module: impl Into<Cow<'static, [u8]>>, descriptor: impl Into<Cow<'static, [u8]>>) -> Result<Bundle, Error> {
         let (module, descriptor) = (module.into(), descriptor.into());
         match declared_imports(&module) {
@@ -322,17 +410,24 @@ impl Bundle {
         Ok(Bundle {
             module_sha256: sha256_hex(&module),
             descriptor_sha256: sha256_hex(&descriptor),
-            module,
+            code: Code::Module(module),
             descriptor,
             compiled: Mutex::new(None),
         })
     }
 
-    /// The bundle built into this crate, if the build was given one (`build.rs`).
-    pub fn embedded() -> Option<Result<Bundle, Error>> {
+    /// The bundle built into this crate, if the build was given one (`build.rs`): the machine code the build
+    /// compiled from the analyzer module, and the descriptor set. Loads and runs nothing yet.
+    pub fn embedded() -> Option<Bundle> {
         #[cfg(flowtract_bundle)]
         {
-            Some(Bundle::load(EMBEDDED_MODULE, EMBEDDED_DESCRIPTOR))
+            Some(Bundle {
+                module_sha256: env!("FLOWTRACT_ANALYZER_MODULE_SHA256").to_string(),
+                descriptor_sha256: sha256_hex(EMBEDDED_DESCRIPTOR),
+                code: Code::Embedded,
+                descriptor: Cow::Borrowed(EMBEDDED_DESCRIPTOR),
+                compiled: Mutex::new(None),
+            })
         }
         #[cfg(not(flowtract_bundle))]
         {
@@ -340,7 +435,8 @@ impl Bundle {
         }
     }
 
-    /// Lower-case hex SHA-256 of the module bytes.
+    /// Lower-case hex SHA-256 of the bytes of the analyzer module. For the embedded bundle: the value the
+    /// build script computed from the bytes it compiled (the module itself is not in the executable).
     pub fn module_sha256(&self) -> &str {
         &self.module_sha256
     }
@@ -355,29 +451,48 @@ impl Bundle {
         &self.descriptor
     }
 
-    /// The engine settings; everything that can make an answer depend on the machine is off.
+    /// The settings of an engine that runs code under `limits`.
     fn config(limits: &Limits) -> Result<Config, Error> {
         let mut config = Config::new();
+        engine::shared(&mut config);
         // the runtime refuses a WebAssembly stack above this size, also when no asynchronous call is made
         let Some(fiber) = limits.max_wasm_stack.checked_add(1 << 20) else {
             return Err(Error("the stack limit is too large".into()));
         };
         config.async_stack_size(fiber);
         config.max_wasm_stack(limits.max_wasm_stack);
-        config.consume_fuel(true);
-        config.cranelift_nan_canonicalization(NAN_CANONICALIZATION);
-        config.relaxed_simd_deterministic(true);
-        config.wasm_relaxed_simd(false);
-        // threads: the runtime is built without the feature, the proposal cannot be enabled
-        config.wasm_tail_call(false);
-        config.wasm_multi_memory(false);
-        config.wasm_memory64(false);
-        config.wasm_wide_arithmetic(false);
-        config.wasm_custom_page_sizes(false);
-        // a trap is reported by its code; no backtrace is collected, no debug information is made
-        config.wasm_backtrace_max_frames(None);
-        config.debug_info(false);
         Ok(config)
+    }
+
+    /// The engine and the module of the embedded machine code.
+    #[cfg(flowtract_bundle)]
+    fn embedded_code(limits: &Limits) -> Result<(Engine, Module), Error> {
+        let mut config = Self::config(limits)?;
+        // also in a build of the tests (feature `compile`), the engine of the embedded code has no compiler
+        #[cfg(feature = "compile")]
+        config.enable_compiler(false);
+        // SAFETY: the function answers that the processor has no optional feature. That is never a claim that
+        // an instruction is available; it makes the runtime refuse code that was compiled to use one.
+        unsafe { config.detect_host_feature(engine::no_optional_cpu_feature) };
+        let engine = Engine::new(&config).map_err(|e| Error(format!("the WebAssembly runtime refused its settings: {}", short(&e.to_string()))))?;
+        // SAFETY: `Module::deserialize` trusts its input to be the unmodified output of the compiler of this
+        // version of the runtime. `EMBEDDED_CODE` is exactly that: the bytes `Engine::precompile_module`
+        // returned in the build script of this crate (build.rs), embedded by `include_bytes!`. It is a
+        // constant of the executable; no caller, file, environment variable or network supplies it.
+        let module = unsafe { Module::deserialize(&engine, EMBEDDED_CODE) }
+            .map_err(|e| Error(format!("the machine code of the analyzer module built into this program cannot be loaded: {}", short(&format!("{:#}", e)))))?;
+        Ok((engine, module))
+    }
+
+    /// A module given as bytes, compiled now, for this processor (tests only).
+    #[cfg(feature = "compile")]
+    fn compiled_now(module: &[u8], limits: &Limits) -> Result<(Engine, Module), Error> {
+        let mut config = Self::config(limits)?;
+        config.cranelift_nan_canonicalization(NAN_CANONICALIZATION);
+        config.debug_info(false);
+        let engine = Engine::new(&config).map_err(|e| Error(format!("the WebAssembly runtime refused its settings: {}", short(&e.to_string()))))?;
+        let module = Module::from_binary(&engine, module).map_err(|e| Error(format!("the analyzer module could not be compiled: {}", short(&e.to_string()))))?;
+        Ok((engine, module))
     }
 
     fn compiled(&self, limits: &Limits) -> Result<(Engine, Module), Error> {
@@ -385,8 +500,13 @@ impl Bundle {
         if let Some(c) = slot.as_ref().filter(|c| c.max_wasm_stack == limits.max_wasm_stack) {
             return Ok((c.engine.clone(), c.module.clone()));
         }
-        let engine = Engine::new(&Self::config(limits)?).map_err(|e| Error(format!("the WebAssembly runtime refused its settings: {}", short(&e.to_string()))))?;
-        let module = Module::from_binary(&engine, &self.module).map_err(|e| Error(format!("the analyzer module could not be compiled: {}", short(&e.to_string()))))?;
+        // (in a build with neither a bundle nor the feature `compile` there is no bundle and no arm)
+        let (engine, module): (Engine, Module) = match self.code {
+            #[cfg(flowtract_bundle)]
+            Code::Embedded => Self::embedded_code(limits)?,
+            #[cfg(feature = "compile")]
+            Code::Module(ref bytes) => Self::compiled_now(bytes, limits)?,
+        };
         if module.imports().len() != 0 {
             return Err(Error("the analyzer module has imports".into()));
         }

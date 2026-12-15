@@ -259,17 +259,18 @@ through the value model is the input of `cx`, running the resolved statements re
 the analyzer's answers of this run for the target permits the presented outcome of `cx`.
 
 So the violating run of a counterexample is not an artefact of the conversion into the
-formal model: the resolved statements permit it too. Not shown here: that a database with
-all declared columns exists whose view is the input of `cx` (the columns outside the value
-model need some value of their types), and nothing about BigQuery — that the semantics of
-the resolved statements is what BigQuery does is a trust statement.
+formal model: the resolved statements permit it too. That a database with all declared
+columns exists whose view is the input of `cx` is `counterexample_realizable` below.
+Nothing is said about BigQuery — that the semantics of the resolved statements is what
+BigQuery does is a trust statement.
 
 **実行のモデルでの反例は、その実行の解決済みの文の実行である。** `step` が `T` を渡し、`cx` が `T` の
 モデルについて確かめられた候補（`Counterexample.Presents`）なら、ある実行時の文脈で、宣言された列を
 すべて持ち、宣言されたスキーマに合い、値のモデルを通した見え方が `cx` の入力であるどのデータベースの
 上でも、今回の実行の解析器の答えから読んだ解決済みの文を対象について実行すると、`cx` の提示した結果が
-許される。反例の実行は、形式モデルへの変換が作り出したものではない。ここで示していないこと: 見え方が
-`cx` の入力になる、宣言された列をすべて持つデータベースが存在すること。BigQuery については何も述べない。
+許される。反例の実行は、形式モデルへの変換が作り出したものではない。見え方が `cx` の入力になる、宣言
+された列をすべて持つデータベースが存在することは、下の `counterexample_realizable` が示す。BigQuery に
+ついては何も述べない。
 
 変数:
 * `sha` — SHA-256 の関数。例: 製品が使う実装
@@ -284,10 +285,258 @@ theorem counterexample_run (sha : ByteArray → String) (si : StepInput) (format
     (as : List AssumptionDef) (cx : Counterexample) (hp : cx.Presents (modelOf T) as) :
     ∃ ctx : Ctx, ∀ db : FullDb U, FullConforms T.sources db → erase (layout T) db = cx.db →
       closureStmtsSem (coreEnv ctx) (layout T) T.stmts T.target db cx.outcome := by
-  obtain ⟨-, -, ctx, hrun⟩ := hp
+  obtain ⟨-, -, ⟨ctx, hrun⟩, -⟩ := hp
   refine ⟨ctx, fun db hdb he => ?_⟩
   rw [← he] at hrun
   exact (step_sound sha si format toFile T h ctx db hdb cx.outcome).2 hrun
+
+/-! ## The input of a counterexample is the view of a database with all declared columns -/
+
+/-- 意味: 値のモデルの行から、宣言されたすべての列を持つ行を作る。値の意味論が扱える列のマスには、値の
+モデルの行の値を順に入れ、扱わない型の列のマスには、中身 `u` を入れる。
+
+例: 列が（INT64、TIMESTAMP、BOOL）で、値のモデルの行が（`7`、FALSE）なら、（値 `7`、`u`、値 FALSE）。 -/
+def fillRow (u : U) : List Schema.Column → Row → FullRow U
+  | [], _ => []
+  | c :: cs, r =>
+    match c.sem?, r with
+    | some _, x :: xs => .v x :: fillRow u cs xs
+    | some _, [] => .v none :: fillRow u cs []
+    | none, _ => .o u :: fillRow u cs r
+
+theorem fillRow_length (u : U) : ∀ (cs : List Schema.Column) (r : Row),
+    (fillRow u cs r).length = cs.length
+  | [], _ => rfl
+  | c :: cs, r => by
+    unfold fillRow
+    split <;> simp [fillRow_length u cs]
+
+theorem hasSchema_cons {v : Value} {xs : Row} {s : SqlType} {S : Sql.Schema}
+    (h : Row.HasSchema (v :: xs) (s :: S)) : Value.HasType v s ∧ Row.HasSchema xs S := by
+  refine ⟨?_, fun i t hi => ?_⟩
+  · obtain ⟨x, hx, hty⟩ := h 0 s rfl
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hx
+    exact hx ▸ hty
+  · simpa using h (i + 1) t (by simpa using hi)
+
+theorem hasSchema_head {r : Row} {s : SqlType} {S : Sql.Schema} (h : Row.HasSchema r (s :: S)) :
+    ∃ v xs, r = v :: xs := by
+  obtain ⟨x, hx, -⟩ := h 0 s rfl
+  cases r with
+  | nil => simp at hx
+  | cons v xs => exact ⟨v, xs, rfl⟩
+
+/-- The filled row has, at every position whose column the value semantics covers, a value
+of the declared type. -/
+theorem fillRow_typed (u : U) : ∀ (cs : List Schema.Column) (n : Nat) (r : Row),
+    Row.HasSchema r ((Schema.keptFrom n cs).map (·.2)) →
+    ∀ (i : Nat) (c : Schema.Column) (s : SqlType), cs[i]? = some c → c.sem? = some s →
+      ∃ x : Value, (fillRow u cs r)[i]? = some (Cell.v x) ∧ Value.HasType x s
+  | [], _, _, _, i, c, s, hc, _ => by simp at hc
+  | c₀ :: cs, n, r, h, i, c, s, hc, hs => by
+    cases h₀ : c₀.sem? with
+    | none =>
+      simp only [Schema.keptFrom, h₀] at h
+      cases i with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hc
+        subst hc
+        rw [h₀] at hs
+        cases hs
+      | succ j =>
+        simp only [List.getElem?_cons_succ] at hc
+        obtain ⟨x, hx, hty⟩ := fillRow_typed u cs (n + 1) r h j c s hc hs
+        exact ⟨x, by simp [fillRow, h₀, hx], hty⟩
+    | some s₀ =>
+      simp only [Schema.keptFrom, h₀, List.map_cons] at h
+      obtain ⟨v, xs, rfl⟩ := hasSchema_head h
+      obtain ⟨hv, hxs⟩ := hasSchema_cons h
+      cases i with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hc
+        subst hc
+        rw [h₀] at hs
+        cases hs
+        exact ⟨v, by simp [fillRow, h₀], hv⟩
+      | succ j =>
+        simp only [List.getElem?_cons_succ] at hc
+        obtain ⟨x, hx, hty⟩ := fillRow_typed u cs (n + 1) xs hxs j c s hc hs
+        exact ⟨x, by simp [fillRow, h₀, hx], hty⟩
+
+/-- Erasing the filled row gives the row of the value model back. -/
+theorem eraseRow_fillRow (u : U) : ∀ (cs : List Schema.Column) (n : Nat) (pre : FullRow U) (r : Row),
+    pre.length = n → Row.HasSchema r ((Schema.keptFrom n cs).map (·.2)) →
+    r.length = (Schema.keptFrom n cs).length →
+    eraseRow ((Schema.keptFrom n cs).map (·.1)) (pre ++ fillRow u cs r) = some r
+  | [], n, pre, r, _, _, hlen => by
+    simp only [Schema.keptFrom, List.length_nil, List.length_eq_zero_iff] at hlen
+    subst hlen
+    rfl
+  | c₀ :: cs, n, pre, r, hpre, h, hlen => by
+    cases h₀ : c₀.sem? with
+    | none =>
+      simp only [Schema.keptFrom, h₀] at h hlen ⊢
+      have := eraseRow_fillRow u cs (n + 1) (pre ++ [Cell.o u]) r (by simp [hpre]) h hlen
+      simpa [fillRow, h₀] using this
+    | some s₀ =>
+      simp only [Schema.keptFrom, h₀, List.map_cons, List.length_cons] at h hlen ⊢
+      obtain ⟨v, xs, rfl⟩ := hasSchema_head h
+      obtain ⟨-, hxs⟩ := hasSchema_cons h
+      have ih := eraseRow_fillRow u cs (n + 1) (pre ++ [Cell.v v]) xs (by simp [hpre]) hxs
+        (by simpa using hlen)
+      have hrow : pre ++ fillRow u (c₀ :: cs) (v :: xs) = (pre ++ [Cell.v v]) ++ fillRow u cs xs := by
+        simp [fillRow, h₀]
+      have hget : ((pre ++ [Cell.v v]) ++ fillRow u cs xs)[n]? = some (Cell.v v) := by
+        subst hpre
+        simp
+      rw [hrow]
+      simp only [eraseRow, hget, ih]
+
+/-- **A row of the value model with exactly the kept columns is the view of a row with all
+declared columns that conforms to the declaration.** -/
+theorem fillRow_spec (u : U) (t : Schema.Table) (r : Row) (h : Row.HasSchema r t.modelSchema)
+    (hlen : r.length = t.modelSchema.length) :
+    RowConforms t (fillRow u t.columns r) ∧ eraseRow t.kept (fillRow u t.columns r) = some r := by
+  refine ⟨⟨fillRow_length u _ _, fillRow_typed u t.columns 0 r h⟩, ?_⟩
+  have := eraseRow_fillRow u t.columns 0 [] r rfl h
+    (by simpa [Schema.Table.modelSchema, Schema.Table.keptTyped] using hlen)
+  simpa [Schema.Table.kept, Schema.Table.keptTyped] using this
+
+theorem eraseRows_fillRow (u : U) (t : Schema.Table) : ∀ (rows : Table),
+    (∀ r ∈ rows, Row.HasSchema r t.modelSchema ∧ r.length = t.modelSchema.length) →
+    eraseRows t.kept (rows.map (fillRow u t.columns)) = some rows
+  | [], _ => rfl
+  | r :: rows, h => by
+    have hr := h r List.mem_cons_self
+    simp only [List.map_cons, eraseRows, (fillRow_spec u t r hr.1 hr.2).2,
+      eraseRows_fillRow u t rows fun x hx => h x (List.mem_cons_of_mem _ hx)]
+
+/-- 意味: 反例のデータの入力から作る、宣言されたすべての列を持つデータベース。宣言された入力テーブルで、
+データが内容を挙げているものは、その各行を `fillRow` で埋めた行を持つ。ほかのテーブルは存在しない。 -/
+def fullDbOf (u : U) (sources : List Schema.Table) (cx : Counterexample) : FullDb U := fun n =>
+  match sources.find? (·.table == n) with
+  | some t => (cx.db n).map (·.map (fillRow u t.columns))
+  | none => none
+
+/-- **The input of a confirmed counterexample is realizable in the model of full tables.**
+Let `step` have delivered `T`, let `cx` be a confirmed candidate for the model of `T` under
+the assumptions `as` (`Counterexample.Presents`), and let the type `U` of the contents of
+the columns outside the value model have an element `u`. Then there are an execution context
+and a database `db` with **all declared columns** of every declared input table such that
+
+* `db` conforms to the declared schemas (`FullConforms`) and has every declared input table;
+* its view through the value model is exactly the input of `cx`;
+* that view satisfies every assumption of `as`;
+* running the resolved statements of this run for the target on `db` permits the presented
+  outcome of `cx`.
+
+So the input of a counterexample is not an artefact of leaving columns out: a complete input
+database of the model exists for it. The cells of the columns outside the value model all
+hold `u`: the model says nothing about the values of those types, so that such a value
+exists in BigQuery for every declared type and mode is not expressed here. The declared
+mode REQUIRED is not a premise of the model either (`FullConforms` permits NULL in a
+REQUIRED column of the value model), so a counterexample may hold NULL in a REQUIRED column;
+the report names such columns. Nothing is said about a real environment.
+
+**確認された反例の入力は、宣言されたすべての列を持つテーブルのモデルの上で実現できる。** `step` が `T` を
+渡し、`cx` が `T` のモデルについて前提 `as` のもとで確かめられた候補（`Counterexample.Presents`）で、値の
+モデルに残らない列の中身の型 `U` に要素 `u` があるとする。このとき、ある実行時の文脈と、宣言されたどの入力
+テーブルについても**宣言されたすべての列**を持つデータベース `db` があって、(1) `db` は宣言されたスキーマに
+合い、宣言された入力テーブルをすべて持つ。(2) 値のモデルを通した `db` の見え方は、`cx` の入力そのもので
+ある。(3) その見え方は、`as` のどの前提も満たす。(4) 今回の実行の解決済みの文を、対象について `db` の上で
+実行すると、`cx` の提示した結果が許される。
+
+述べていないこと: 値のモデルに残らない列のマスの中身は、すべて `u` である。モデルはそれらの型の値に
+ついて何も述べないので、宣言されたどの型・モードにも BigQuery の値が在ることは、ここには現れない。宣言の
+モード REQUIRED は、モデルの前提ではない（値のモデルの REQUIRED の列に NULL があってもよい）。実際の環境に
+そのようなデータが在ること、在りうることは述べない。
+
+変数:
+* `sha`、`si`、`format`、`toFile`、`T`、`as`、`cx` — `counterexample_run` と同じ
+* `u` — 値のモデルに残らない列のマスに入れる中身。例: TIMESTAMP の中身を表す何らかの値 -/
+theorem counterexample_realizable (sha : ByteArray → String) (si : StepInput) (format : Cli.Format)
+    (toFile : Bool) (T : Translation) (h : step sha si = .done format toFile T)
+    (as : List AssumptionDef) (cx : Counterexample) (hp : cx.Presents (modelOf T) as) (u : U) :
+    ∃ (ctx : Ctx) (db : FullDb U),
+      FullConforms T.sources db ∧ (∀ t ∈ T.sources, (db t.table).isSome = true) ∧
+      erase (layout T) db = cx.db ∧ (∀ a ∈ as, a.holds (erase (layout T) db)) ∧
+      closureStmtsSem (coreEnv ctx) (layout T) T.stmts T.target db cx.outcome := by
+  obtain ⟨ctx, hrun⟩ := counterexample_run (U := U) sha si format toFile T h as cx hp
+  obtain ⟨⟨-, hdecl, hexact⟩, ⟨hconf, has⟩, -, -⟩ := hp
+  have e := step_translated sha si format toFile T h
+  have hG : ((schemasAfter T.sources T.items).map (·.table)).Nodup := by
+    have : (T.items.map Item.table).map (·.table) = T.items.map (·.name) := by
+      simp [Item.table, internalTable]
+    simpa [schemasAfter, this] using e.nodup
+  have hS : (T.sources.map (·.table)).Nodup := by
+    have : (schemasAfter T.sources T.items).map (·.table) =
+        T.sources.map (·.table) ++ (T.items.map Item.table).map (·.table) := by
+      simp [schemasAfter]
+    rw [this] at hG
+    exact (List.nodup_append.1 hG).1
+  have hrows := (inputsConform_iff (modelOf T) cx.db).1 hconf
+  let db : FullDb U := fullDbOf u T.sources cx
+  have hsrc : ∀ t ∈ T.sources, db t.table = (cx.db t.table).map (·.map (fillRow u t.columns)) :=
+    fun t ht => by simp only [db, fullDbOf, find_of_mem hS ht]
+  have hview : erase (layout T) db = cx.db := by
+    funext n
+    cases hf : T.sources.find? (·.table == n) with
+    | none =>
+      have hdbn : db n = none := by simp only [db, fullDbOf, hf]
+      have hcx : cx.db n = none := by
+        simp only [Counterexample.db, Option.map_eq_none_iff]
+        cases hx : cx.inputs.find? (·.1 == n) with
+        | none => rfl
+        | some x =>
+          exfalso
+          have hxn : x.1 = n := by simpa using List.find?_some hx
+          obtain ⟨t, ht, htn⟩ := List.mem_map.1 (hdecl x (List.mem_of_find?_eq_some hx))
+          have := find_of_mem hS ht
+          rw [htn, hxn, hf] at this
+          cases this
+      rw [hcx]
+      simp only [erase, hdbn]
+      split
+      · rename_i heq
+        cases heq
+      · rfl
+    | some t =>
+      have ht : t ∈ T.sources := List.mem_of_find?_eq_some hf
+      have htn : t.table = n := by simpa using List.find?_some hf
+      subst htn
+      have hfind : (schemasAfter T.sources T.items).find? (·.table == t.table) = some t :=
+        find_of_mem hG (List.mem_append_left _ ht)
+      unfold layout
+      rw [erase_eq hfind, hsrc t ht]
+      cases hc : cx.db t.table with
+      | none => rfl
+      | some rows =>
+        obtain ⟨rows', hrows', hty⟩ := hrows t ht
+        rw [hc] at hrows'
+        cases hrows'
+        simp only [Option.map_some, Option.bind_some]
+        exact eraseRows_fillRow u t rows fun r hr => ⟨hty r hr, hexact t ht rows hc r hr⟩
+  refine ⟨ctx, db, ?_, ?_, hview, by rw [hview]; exact has, hrun db ?_ hview⟩
+  · intro t ht rowsF hdb rF hrF
+    rw [hsrc t ht] at hdb
+    obtain ⟨rows, hc, rfl⟩ := Option.map_eq_some_iff.1 hdb
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hrF
+    obtain ⟨rows', hrows', hty⟩ := hrows t ht
+    rw [hc] at hrows'
+    cases hrows'
+    exact (fillRow_spec u t r (hty r hr) (hexact t ht rows hc r hr)).1
+  · intro t ht
+    obtain ⟨rows, hc, -⟩ := hrows t ht
+    rw [hsrc t ht, hc]
+    rfl
+  · intro t ht rowsF hdb rF hrF
+    rw [hsrc t ht] at hdb
+    obtain ⟨rows, hc, rfl⟩ := Option.map_eq_some_iff.1 hdb
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hrF
+    obtain ⟨rows', hrows', hty⟩ := hrows t ht
+    rw [hc] at hrows'
+    cases hrows'
+    exact (fillRow_spec u t r (hty r hr) (hexact t ht rows hc r hr)).1
 
 /-! ## One verification, end to end -/
 

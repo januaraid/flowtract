@@ -10,3 +10,12 @@ license = "Apache-2.0"
 
 [profile.release]
 opt-level = 2
+
+# The build script of flowtract-analyzer compiles the analyzer module (26 MB of WebAssembly) to machine code with
+# the WebAssembly compiler it is linked with; build scripts are not optimized by default, and an unoptimized
+# compiler takes minutes for it. This setting changes how fast the build runs, not what it produces.
+[profile.release.build-override]
+opt-level = 2
+
+[profile.dev.build-override]
+opt-level = 2
