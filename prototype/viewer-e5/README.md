@@ -62,13 +62,14 @@ of that revision; the page says so on the screens of scope and of saved results 
 a report, and compares them with no later product. When the product changes again, run the command again.
 
 Readings (`data/real/readings.json`): REAL output of the read-back research prototype (research/readback, commit
-a340922, the output after the answers to two independent reviews of that prototype; the second set of fixes had
-not been re-reviewed when it was selected; format `flowtract-readback-prototype/1`); a research prototype, not a
-product function. The full output has 905 records (45 MB; 787 propositions of the projects and 118 constructed
+085fb24 with 7dc7ba1, the fourth version, written after three independent reviews that each found different
+propositions with the same reading; this version had not been independently re-reviewed when it was selected; format `flowtract-readback-prototype/1`); a research prototype, not a
+product function. The full output has 991 records (787 propositions of the projects and 204 constructed
 test propositions of the prototype, corpus `cases`) and is not committed here; `build.py --readings <full
-readings.json>` selects the 58 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
+readings.json>` selects the 68 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
 `Flowtract.report_ignores_unformalized`, the two corrected map-lookup theorems, of the fixture three statements,
-four generated goals and one assumption, one more generated goal of normal execution, and nine test propositions
+four generated goals and one assumption, one more generated goal of normal execution, and nineteen test propositions
+(two of them records without a reading, `reading: null`, shown as "読み下し無し" with the reason code and the part)
 shown on `#/readings` only and labelled as test cases of the prototype) and writes them to
 `data/real/readings.json` (table nodes that repeat a node of the reading are
 stored as a reference to it; nothing else is changed). The page renders the segments of a reading in the given
@@ -84,7 +85,7 @@ the note for an unknown kind; the heading and the 「＝」 of the block of name
 and says so); the labels of the read-back checks, of the class and of the size. The frame sentence, the
 parameter line, the `nested` and `unfold` phrases and every plain-text form are taken from the research output.
 A node or segment kind the page has no rule for is shown raw with the words
-"不明な種類" and is never dropped. The readings were computed at a340922 and are shown
+"不明な種類" and is never dropped. The readings were computed at 7dc7ba1 and are shown
 beside catalog data of a later revision (see `PROVENANCE.json`); nothing compares the two, and the provenance
 mark of a reading names its own commit. A proposition
 without a record is shown as "読み下し無し" with the reason. `#/readings` shows three good and three weak
