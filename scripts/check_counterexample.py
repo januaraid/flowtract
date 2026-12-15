@@ -27,7 +27,14 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
 * scene 2 — a stricter filter: a valid order that is missing from the output is a confirmed counterexample of
   the completeness requirement;
 * scene 3 — an input value causes a run-time error (`amount_cents + 1`, `ABS(amount_cents)` at the bounds of
-  INT64): a confirmed counterexample of normal execution;
+  INT64): a confirmed counterexample of normal execution; the data state the cause (node, select column, row,
+  kind of error, the function call with its argument values), and the report carries it as confirmed by the
+  kernel, apart from the auxiliary output of the evaluator; the same data with another cause, given with the
+  theorem of the first, are not confirmed (the cause is part of what the kernel is asked about);
+* transport of INT64 values: in every JSON report a value is an object with its type, an INT64 value is a
+  text of decimal digits and never a JSON number — checked with the smallest and the largest INT64 value
+  (scene 3) and with values around 2^53 (scene 1), digit by digit, and no report holds a JSON number at or
+  beyond 2^53;
 * scene 4 — candidates that are not confirmed and are never reported as a counterexample: data that do not
   conform to the declared schema (with a theorem about other data, and with a theorem by `sorry`), data that
   are not written out as a literal, and an input that does not satisfy a stated assumption (the theorem
@@ -40,7 +47,9 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
 * scene 6 — a limit of the model (review R7, M-1): `amount_cents + 1` overflows on a row that the filter
   `amount_cents < 100` drops; the refutation of normal execution, proved by hand with
   `runRefutes_of_select_error`, is confirmed, and the report says that the evaluator computed no failure and
-  that such a counterexample most likely does not reproduce on BigQuery;
+  that such a counterexample most likely does not reproduce on BigQuery; without a stated cause the report
+  says that no cause was confirmed; with the cause stated and the theorem by `runRefutes_of_cause`, the cause
+  is confirmed;
 * scene 7 — a project that declares the constant the verifier reserves for the certificate of the model ends
   with 5; a requirement system whose author uses the identifier of normal execution ends with 3; proofs
   under a stated assumption that cannot hold, given without a satisfiability theorem, are not counted (1);
@@ -51,6 +60,11 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
   one physical line, and no line of the text report, of that standard error or of the text answer of
   `check --artifact proof` begins with the text after the line break; the JSON report carries the identifier
   as written;
+* scene 9 — the two kinds of stated assumptions: `amount_cents + 1` with an assumption that excludes the
+  largest amount, stated as a common assumption of the requirement system and, in a second run, as an
+  individual assumption of the proposition: both runs are established with the same proofs (normal execution
+  is stated under all stated assumptions), the report says which kind the assumption is, and a failing run
+  whose input violates the assumption is not confirmed as a counterexample of normal execution;
 * every report that does not confirm a counterexample has an empty list `counterexamples`, no proposition
   with the result `counterexample` and another reason code; two runs give the same bytes; no output
   contains a path of this machine; no file of the fixture is changed.
@@ -87,13 +101,49 @@ SQL = {
 }
 
 
-def data(name, rows, outcome, note):
-    """The Lean text of the data of a counterexample: one input table of orders and the presented outcome."""
+def data(name, rows, outcome, note, cause=None):
+    """The Lean text of the data of a counterexample: one input table of orders, the presented outcome and,
+    for a failing run, optionally the stated cause (the Lean text of a `Cause`)."""
     def row(r):
         return "[" + ", ".join(r) + "]"
     out = ".failure" if outcome is None else ".success [" + ", ".join(row(r) for r in outcome) + "]"
     return (f"def {name} : Counterexample :=\n  {{ inputs := [(\"{ORDERS}\", [" + ", ".join(row(r) for r in rows) + f"])]\n"
-            f"    outcome := {out}\n    note := \"{note}\" }}\n")
+            f"    outcome := {out}\n    note := \"{note}\"" + (f"\n    cause := some {cause}" if cause else "") + " }\n")
+
+
+def cause(part, row, call=None, error=".overflow"):
+    """The Lean text of a stated cause at the node of the final table."""
+    return (f'{{ node := "{cv.VALID_ORDERS}", part := {part}, row := [' + ", ".join(row) + f"], error := {error}"
+            + (f', call := some (⟨"{call[0]}", false⟩, [' + ", ".join(call[1]) + "])" if call else "") + " }")
+
+
+def tv(v):
+    """A value as the JSON reports write it: NULL is null, any other value an object with its type; an INT64
+    value is a text of decimal digits."""
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return {"type": "BOOL", "value": v}
+    return {"type": "INT64", "value": str(v)}
+
+
+def typed(rows):
+    return [[tv(v) for v in r] for r in rows]
+
+
+def large_numbers(document):
+    """The JSON numbers of a document that a reader of floating point could not keep exactly (at or beyond 2^53)."""
+    found = []
+    def note(token):
+        n = int(token)
+        if abs(n) >= 2 ** 53:
+            found.append(token)
+        return n
+    try:
+        json.loads(document, parse_int=note)
+    except ValueError:
+        return ["not JSON"]
+    return found
 
 
 def i(n):
@@ -217,13 +267,26 @@ class Scenes:
         inputs = content.get("inputs", [])
         check(c.get("violates") == violates and c.get("target") == cv.VALID_ORDERS and (c.get("upstream") or {}).get("inputTables") == [ORDERS],
               f"{what}: it says what is violated ({c.get('violates')}), the final table and the input tables")
-        check(len(inputs) == 1 and inputs[0].get("table") == ORDERS and inputs[0].get("rows") == rows and inputs[0].get("columns") == ["order_id", "customer_id", "amount_cents", "is_cancelled"],
-              f"{what}: it carries the input rows of the candidate with the column names ({inputs!r})")
+        check(len(inputs) == 1 and inputs[0].get("table") == ORDERS and inputs[0].get("rows") == typed(rows) and inputs[0].get("columns") == ["order_id", "customer_id", "amount_cents", "is_cancelled"]
+              and inputs[0].get("columnTypes") == ["INT64", "INT64", "INT64", "BOOL"],
+              f"{what}: it carries the input rows of the candidate, every value with its type and INT64 values as decimal text, with the column names and types ({inputs!r})")
+        check(report.get("schema") == "flowtract-verify-output/2" and large_numbers(jout or json.dumps(report)) == [],
+              f"{what}: the report is the format flowtract-verify-output/2 and holds no JSON number at or beyond 2^53 ({large_numbers(jout or json.dumps(report))[:3]})")
+        for r in rows:
+            for v in r:
+                if isinstance(v, int) and not isinstance(v, bool) and abs(v) >= 2 ** 53 - 1 and jout:
+                    check(f'{{"type":"INT64","value":"{v}"}}' in text(jout).replace(" ", ""), f"{what}: the INT64 value {v} arrives digit by digit as text in the bytes of the JSON report")
+                    check(str(v) in out, f"{what}: the INT64 value {v} arrives digit by digit in the text report")
+        real = c.get("realizability") or {}
+        check(c.get("reproducedOnBigQuery") is False and real.get("inFormalModel") == "theorem" and real.get("inRealEnvironment") == "notConfirmed"
+              and "counterexample_realizable" in str(real.get("text")) and isinstance(real.get("nullInRequiredColumns"), list),
+              f"{what}: it keeps apart that the input is realizable in the formal model (a theorem) and that nothing is confirmed about a real environment ({real!r})")
         result = content.get("outcome") or {}
         if outcome is None:
             check(result.get("kind") == "failure", f"{what}: the presented result is a run-time error ({result!r})")
         else:
-            check(result.get("kind") == "success" and result.get("rows") == outcome, f"{what}: the presented result is the output table of the candidate ({result!r})")
+            check(result.get("kind") == "success" and result.get("rows") == typed(outcome) and result.get("columnTypes") == ["INT64", "INT64", "INT64"],
+                  f"{what}: the presented result is the output table of the candidate, with typed values ({result!r})")
         check(c.get("scope") == "formalModel" and "BigQuery" in str(c.get("scopeText")), f"{what}: it says that the counterexample is one in the formal model, not a reproduction on BigQuery")
         check((content.get("authorNote") or {}).get("checkedByFlowtract") is False and isinstance((c.get("confirmed") or {}).get("theorem"), str),
               f"{what}: the confirmed facts and the note of the author are apart")
@@ -234,6 +297,20 @@ class Scenes:
         if sample and self.samples:
             (self.samples / f"{sample}.txt").write_text(out, encoding="utf-8", newline="\n")
             (self.samples / f"{sample}.json").write_bytes(jout)
+
+    def expect_cause(self, what, out, report, part, row, call):
+        """The confirmed counterexample of a failing run carries the stated cause as confirmed by the kernel,
+        apart from the auxiliary output of the evaluator."""
+        outcome = ((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {})
+        c, aux = outcome.get("cause") or {}, outcome.get("auxiliary") or {}
+        check(c.get("confirmedByKernel") is True and c.get("node") == cv.VALID_ORDERS and c.get("sourceTable") == ORDERS and c.get("part") == part
+              and c.get("row") == [tv(v) for v in row] and (c.get("error") or {}).get("code") == "overflow",
+              f"{what}: the JSON report carries the stated cause as confirmed by the kernel: node, part, row and kind of error ({c!r})")
+        check((c.get("call") or {}) == {"function": call[0], "safe": False, "arguments": [tv(v) for v in call[1]]}, f"{what}: the confirmed cause names the function call and its argument values ({c.get('call')!r})")
+        check("ONE cause" in str(c.get("text")) and "not the only" in str(c.get("text")), f"{what}: it says that the cause is one cause, not the only one")
+        check(aux.get("confirmedByKernel") is False and isinstance(aux.get("computedDetail"), list) and isinstance(aux.get("computedNote"), str) and "computedDetail" not in outcome,
+              f"{what}: what the evaluator computed is apart, marked as not confirmed by the kernel ({aux!r})")
+        check("cause CONFIRMED by the kernel" in out and "auxiliary (computed for the reader, NOT confirmed by the kernel)" in out, f"{what}: the text report keeps the confirmed cause and the auxiliary output apart")
 
     def expect_none(self, what, code, out, report, expected, proposition, candidates):
         """The run confirms no counterexample; the `candidates` given for `proposition` are reported as not confirmed."""
@@ -270,7 +347,7 @@ class Scenes:
                 check("Flowtract.Verify.Counterexample" in words and "postRefutes" in words and "runRefutes" in words, f"{fw}: the instructions say how a counterexample is written")
                 self.r.outputs.append(([str(a) for a in package_args], module.read_bytes() + instructions.read_bytes() + (out_dir / "flowtract-work-package.json").read_bytes()))
             code, out, report, jout = self.verify(f"{fw} committed", project, None, fw)
-            self.expect_confirmed(f"{fw} committed", code, out, report, "X-01.at-least-100", "businessRequirement", [[7, 3, 1, False]], [[7, 3, 1]])
+            self.expect_confirmed(f"{fw} committed", code, out, report, "X-01.at-least-100", "businessRequirement", [[7, 3, 1, False]], [[7, 3, 1]], jout=jout)
             contents.append(report.get("counterexamples"))
             again = self.r.run("verify", [*self.r.pipeline(fw, project), "--format", "json"])
             check(again[1] == jout, f"{fw} committed: two runs give the same bytes")
@@ -285,17 +362,19 @@ class Scenes:
         compiled = self.artifact("no-filter")
         project = self.project("dataform", "scene1", "Shop")
         self.instruct("scene 1", project, "Shop", compiled)
-        cancelled = [[i(2), i(10), i(500), T]]
+        # identifiers around 2^53: 2^53 + 1 is the first integer a reader of floating point cannot keep
+        above, below, at = 2 ** 53 + 1, -(2 ** 53) - 1, 2 ** 53
+        cancelled = [[i(above), i(below), i(at), T]]
         body = (ZERO_ORDER + "\n" + zero_theorem("Shop.Goals.model") + "\n"
-                + data("cancelledOrder", cancelled, [[i(2), i(10), i(500)]], "A cancelled order is put into the output.")
+                + data("cancelledOrder", cancelled, [[i(above), i(below), i(at)]], "A cancelled order is put into the output.")
                 + "\ntheorem cancelledOrder_refutes : postRefutes Shop.Goals.model Shop.onlyQualifyingOrders [] cancelledOrder :=\n"
-                  "  postRefutes_of_runs (by decide) (by simp) rfl " + count_violated("cancelledOrder", cancelled, [i(2), i(10), i(500)]) + "\n")
+                  "  postRefutes_of_runs (by decide) (by simp) rfl " + count_violated("cancelledOrder", cancelled, [i(above), i(below), i(at)]) + "\n")
         write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", "R-01.amounts-positive", "zeroOrder")]))
         code, out, report, jout = self.verify("scene 1 (amount 0)", project, compiled)
         self.expect_confirmed("scene 1 (amount 0)", code, out, report, "R-01.amounts-positive", "businessRequirement", [[7, 3, 0, False]], [[7, 3, 0]], "scene1-filter-removed", jout)
         write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", "R-02.only-qualifying", "cancelledOrder")]))
         code, out, report, jout = self.verify("scene 1 (cancelled order)", project, compiled)
-        self.expect_confirmed("scene 1 (cancelled order)", code, out, report, "R-02.only-qualifying", "businessRequirement", [[2, 10, 500, True]], [[2, 10, 500]])
+        self.expect_confirmed("scene 1 (cancelled order)", code, out, report, "R-02.only-qualifying", "businessRequirement", [[above, below, at, True]], [[above, below, at]], jout=jout)
         return project, body
 
     def scene2(self):
@@ -319,13 +398,25 @@ class Scenes:
             compiled = self.artifact(name)
             project = self.project("dataform", f"scene3-{name}", "Shop")
             self.instruct(f"scene 3 ({name})", project, "Shop", compiled)
-            body = (data("boundAmount", [[i(1), i(10), i(amount), F]], None, "The computed amount is outside INT64 for this order." + (FORGED_NOTE if name == "abs" else ""))
-                    + "\ntheorem boundAmount_refutes : runRefutes Shop.Goals.model [] boundAmount :=\n  runRefutes_of_runs (by decide) (by simp) rfl\n")
-            write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "boundAmount", kind=RUN_KIND)]))
+            row = [i(1), i(10), i(amount), F]
+            call = ("$add", [amount, 1]) if name == "plus-one" else ("ABS", [amount])
+            stated = cause(".select 2", row, (call[0], [i(v) for v in call[1]]))
+            # the same data with another cause (a column reference, which cannot fail), given with the theorem of the first
+            other = cause(".select 0", row)
+            body = (data("boundAmount", [row], None, "The computed amount is outside INT64 for this order." + (FORGED_NOTE if name == "abs" else ""), stated)
+                    + "\ntheorem boundAmount_refutes : runRefutes Shop.Goals.model [] boundAmount :=\n  runRefutes_of_runs (by decide) (by simp) rfl\n\n"
+                    + data("otherCause", [row], None, "The same input with another cause.", other))
+            write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "otherCause", "boundAmount_refutes", kind=RUN_KIND), item("Shop", RUN_ID, "boundAmount", kind=RUN_KIND)]))
             code, out, report, jout = self.verify(f"scene 3 ({name})", project, compiled)
             self.expect_confirmed(f"scene 3 ({name})", code, out, report, RUN_ID, "normalExecution", [[1, 10, amount, False]], None, sample, jout)
-            detail = ((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {}).get("computedDetail")
-            check(isinstance(detail, list) and len(detail) == 1 and detail[0].get("node") == cv.VALID_ORDERS, f"scene 3 ({name}): the report says where the run fails ({detail!r})")
+            self.expect_cause(f"scene 3 ({name})", out, report, {"kind": "select", "column": 2, "columnName": "amount_cents"}, [1, 10, amount, False], call)
+            entries = [e.get("counterexample") or {} for e in self.rows(report, RUN_ID).get("evidence", [])]
+            check([e.get("confirmed") for e in entries] == [False, True], f"scene 3 ({name}): the same data with another cause, given with the theorem of the first, are not confirmed ({[e.get('confirmed') for e in entries]})")
+            unconfirmed = (((entries[0].get("content") or {}).get("outcome") or {}).get("cause") or {}) if entries else {}
+            check(unconfirmed.get("confirmedByKernel") is False, f"scene 3 ({name}): the cause of the candidate that is not confirmed is not shown as confirmed ({unconfirmed.get('confirmedByKernel')!r})")
+            self.refused += 1
+            detail = (((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {}).get("auxiliary") or {}).get("computedDetail")
+            check(isinstance(detail, list) and len(detail) == 1 and detail[0].get("node") == cv.VALID_ORDERS, f"scene 3 ({name}): the auxiliary output of the evaluator says where the run fails ({detail!r})")
             if name == "abs":
                 # a text of the author cannot begin a line of the text report (review R7, m-1)
                 note = (((report.get("counterexamples") or [{}])[0].get("content") or {}).get("authorNote") or {}).get("text", "")
@@ -441,9 +532,22 @@ class Scenes:
         code, out, report, jout = self.verify("scene 6", project, compiled)
         self.expect_confirmed("scene 6", code, out, report, RUN_ID, "normalExecution", [[1, 10, top, False]], None, "scene6-row-the-filter-drops", jout)
         outcome = ((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {})
-        check(outcome.get("computedDetail") == [] and "NO failure" in str(outcome.get("computedNote")) and "BigQuery" in str(outcome.get("computedNote")),
+        aux = outcome.get("auxiliary") or {}
+        check(aux.get("computedDetail") == [] and "NO failure" in str(aux.get("computedNote")) and "BigQuery" in str(aux.get("computedNote")),
               f"scene 6: the JSON report says that the evaluator computed no failure and names the limit of the model ({outcome!r})")
         check("computes NO failure" in out and "WHERE filter drops" in out, "scene 6: the text report says the same")
+        check(outcome.get("cause") is None and "NOT part of what the kernel confirmed" in str(outcome.get("causeText")) and "cause CONFIRMED" not in out,
+              f"scene 6: without a stated cause the report says that no cause was confirmed ({outcome.get('causeText')!r})")
+        # the same run with its cause stated: the check `Counterexample.fails` needs no agreement with the evaluator
+        stated = cause(".select 2", [i(1), i(10), i(top), F], ("$add", [i(top), i(1)]))
+        body = (data("droppedRow", [[i(1), i(10), i(top), F]], None, "The filter drops this order; the model permits the overflow of its amount + 1 all the same.", stated)
+                + "\ntheorem droppedRow_refutes : runRefutes Shop.Goals.model [] droppedRow :=\n  runRefutes_of_cause (by decide) (by simp)\n")
+        write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "droppedRow", kind=RUN_KIND)]))
+        code, out, report, jout = self.verify("scene 6 (cause stated)", project, compiled)
+        self.expect_confirmed("scene 6 (cause stated)", code, out, report, RUN_ID, "normalExecution", [[1, 10, top, False]], None, "scene6-cause-stated", jout)
+        self.expect_cause("scene 6 (cause stated)", out, report, {"kind": "select", "column": 2, "columnName": "amount_cents"}, [1, 10, top, False], ("$add", [top, 1]))
+        aux = (((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {}).get("auxiliary") or {})
+        check(aux.get("computedDetail") == [] and "NO failure" in str(aux.get("computedNote")), "scene 6 (cause stated): the auxiliary output still says that the evaluator computed no failure")
 
     def scene7(self):
         print("scene 7: names and identifiers Flowtract reserves, and a vacuous proof of normal execution")
@@ -528,6 +632,146 @@ class Scenes:
         self.confirmed += 1
         print(f"  the identifier with a line break: verify exit 1 with one line on the standard error; check --artifact proof: exit {code}")
 
+    def scene9(self):
+        print("scene 9: a common assumption, and the same assumption as an individual one, used for normal execution")
+        compiled = self.artifact("plus-one")
+        name = f"{TEST}.amountBelowLargest"
+        top = 9223372036854775807
+        definitions = (
+            "/-- Every row of the final table has three values. -/\ndef threeValues : ReqDef :=\n"
+            f'  {{ target := "{cv.VALID_ORDERS}"\n    columns := [.int64, .int64, .int64]\n    post := fun _ t => ∀ r ∈ t, r.length = 3 }}\n\n'
+            "/-- No order has the largest INT64 value as its amount. -/\ndef amountBelowLargest : AssumptionDef :=\n"
+            f'  {{ tables := ["{ORDERS}"]\n    pred := fun db => ∃ orders, db "{ORDERS}" = some orders ∧\n'
+            f"      ∀ order ∈ orders, order[2]? ≠ some (Value.int {top}) }}\n\n")
+        model = f"{TEST}.Goals.model"
+        row = [i(1), i(10), i(top), F]
+        body = SCENE9_PROOFS.replace("MODEL", model).replace("ASSUMED", name).replace("STATEMENT", f"{TEST}.threeValues").replace("ORDERS", ORDERS) + "\n" + (
+            data("largest", [row], None, "The largest amount overflows; this input violates the stated assumption.", cause(".select 2", row, ("$add", [i(top), i(1)])))
+            + f"\ntheorem largest_refutes : runRefutes {model} [] largest :=\n  runRefutes_of_cause (by decide) (by simp)\n")
+        items = [f'{{ proposition := "T-01.from-orders", proof := ``{TEST}.Cx.threeValues_post, used := [``{name}], witness := ``{TEST}.Cx.sat }}',
+                 f'{{ proposition := "{RUN_ID}", kind := .success, proof := ``{TEST}.Cx.run, used := [``{name}], witness := ``{TEST}.Cx.sat }}',
+                 item(TEST, RUN_ID, "largest", kind=RUN_KIND)]
+        marker = "/-- 意味: 製品の経路の検査に使う、小さな要件体系。"
+        proposition = '{ id := "T-01.from-orders", statement := ``Shop.PipelineTest.rowsFromOrders }'
+        title = 'title := "Valid orders (pipeline test)"'
+        for kind in ("common", "individual"):
+            project = self.project("dataform", f"scene9-{kind}", TEST)
+            requirements = module_path(project, TEST + ".Requirements")
+            replace_in(requirements, marker, definitions + marker)
+            if kind == "common":
+                replace_in(requirements, title, title + f"\n      commonAssumptions := [``{name}]")
+                replace_in(requirements, proposition, f'{{ id := "T-01.from-orders", statement := ``{TEST}.threeValues }}')
+            else:
+                replace_in(requirements, proposition, f'{{ id := "T-01.from-orders", statement := ``{TEST}.threeValues, assumptions := [``{name}] }}')
+            self.instruct(f"scene 9 ({kind})", project, TEST, compiled)
+            write(module_path(project, TEST + ".Proofs"), proofs_module(TEST, body, items))
+            what = f"scene 9 ({kind})"
+            code, out, report, _ = self.verify(what, project, compiled)
+            # established although a failing run exists without the assumption: its candidate is not confirmed
+            self.expect_none(what, code, out, report, 0, RUN_ID, 1)
+            run, prop = report.get("normalExecution") or {}, self.rows(report, "T-01.from-orders")
+            common, individual = ([name], []) if kind == "common" else ([], [name])
+            check(run.get("result") == "proved" and prop.get("result") == "proved", f"{what}: the proposition and normal execution are proved under the stated assumption")
+            check(run.get("commonAssumptions") == common and run.get("individualAssumptions") == individual and prop.get("commonAssumptions") == common and prop.get("individualAssumptions") == individual,
+                  f"{what}: the report says for the proposition and for normal execution which assumptions are common and which individual ({run.get('commonAssumptions')}, {run.get('individualAssumptions')})")
+            rows = [a for a in (report.get("assumptions") or {}).get("needingOutsideConfirmation", []) if a.get("name") == name]
+            check(len(rows) == 1 and rows[0].get("scope") == kind and rows[0].get("statedForPropositions") == ([] if kind == "common" else ["T-01.from-orders"]),
+                  f"{what}: the assumption is reported as needing outside confirmation, as a {kind} assumption ({rows!r})")
+            stated = (report.get("assumptions") or {}).get("stated") or {}
+            check(stated.get("common") == common and [x.get("name") for x in stated.get("individual", [])] == individual, f"{what}: the list of the stated assumptions keeps the two kinds apart ({stated.get('common')}, {stated.get('individual')})")
+            check(f"common (the whole requirement system): {name if kind == 'common' else '(none)'}" in out, f"{what}: the text report lists the common assumptions")
+            print(f"  {kind}: exit {code}")
+
+
+SCENE9_PROOFS = """theorem sat : satGoal MODEL [ASSUMED] := by
+  refine ⟨fun n => if n = "ORDERS" then some [] else none, ?_, ?_⟩
+  · refine (inputsConform_iff _ _).2 fun t ht => ?_
+    cases List.mem_singleton.1 ht
+    exact ⟨[], by simp, by simp⟩
+  · intro a ha
+    cases List.mem_singleton.1 ha
+    refine ⟨by simp [ASSUMED], [], by simp [restrictTo, ASSUMED], by simp⟩
+
+theorem threeValues_post : postGoal MODEL STATEMENT [ASSUMED] := by
+  refine (postGoal_single _ _ rfl _ _).2 ?_
+  intro ctx db t _ hsem
+  unfold srcSem at hsem
+  simp only [Query.OrderFree, and_self, ite_true] at hsem
+  rcases hsem with ⟨rows, xs, t', hdb, hpw, ht, hperm⟩ | ⟨h, _⟩
+  · cases ht
+    intro r hr
+    have hmem : some r ∈ xs := by
+      have := (hperm.mem_iff).2 hr
+      simpa using this
+    obtain ⟨s, hs, v, _, hrow⟩ := hpw.right _ hmem
+    rcases hrow with ⟨_, out, hall, hout⟩ | ⟨_, _, _, hnone⟩
+    · cases hout
+      simp only [Expr.semAll_cons, Expr.semAll_nil] at hall
+      obtain ⟨x0, rest0, _, ⟨x1, rest1, _, ⟨x2, rest2, _, h3, e2⟩, e1⟩, e0⟩ := hall
+      subst h3 e2 e1
+      have := congrArg List.length e0
+      simpa [okAll] using this
+    · cases hnone
+  · cases h
+
+/-- Normal execution under the assumption: `amount_cents + 1` cannot overflow on a row whose amount is not
+the largest INT64 value. -/
+theorem run : runGoal MODEL [ASSUMED] := by
+  refine (runGoal_single _ _ rfl _).2 ?_
+  intro ctx db hadm
+  obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
+  obtain ⟨_, orders, hdb', hbound⟩ := hadm.2 _ (List.mem_singleton.2 rfl)
+  have hsame : orders = rows := by
+    have h1 : db "ORDERS" = some rows := hdb
+    simp only [restrictTo, ASSUMED] at hdb'
+    simp at hdb'
+    rw [h1] at hdb'
+    exact (Option.some.inj hdb').symm
+  subst hsame
+  refine srcSem_total ⟨rfl, rfl⟩ hdb fun r hr => ?_
+  have hs := hrows r hr
+  have hb := hbound r hr
+  have hadd : (Expr.call ⟨"$add", false⟩ ⟨[.int64, .int64], .int64⟩
+      [.col 2, .lit .int64 (Value.int 1)]).Safe (coreEnv ctx) r .int64 := by
+    obtain ⟨v, hv, hvt⟩ := hs 2 .int64 rfl
+    have hval : ∃ w : Value, strict2 addD [v, Value.int 1] = .ok w ∧ w.HasType .int64 := by
+      rcases Value.int64_cases hvt with rfl | ⟨a, rfl⟩
+      · exact ⟨none, rfl, Value.null_hasType _⟩
+      · have ha : InInt64 a := hvt _ rfl
+        have hne : a ≠ 9223372036854775807 := fun h => hb (by rw [hv, h])
+        have hin : InInt64 (a + 1) := by
+          unfold InInt64 int64Min int64Max at *
+          omega
+        refine ⟨Value.int (a + 1), ?_, ?_⟩
+        · simp [strict2_some, Value.int, addD_int, hin]
+        · intro d hd
+          cases hd
+          exact hin
+    obtain ⟨w, hw, hwt⟩ := hval
+    constructor
+    · exact ⟨w, (Expr.sem_call2 _ r _ _ _ _ _).2 ⟨.ok v, .ok (Value.int 1),
+        (Expr.sem_col _ r 2 _).2 (colResult_of_get hv).symm, (Expr.sem_lit _ r _ _ _).2 rfl,
+        (core_add ctx _ _ _).2 (Or.inl ⟨v, _, rfl, rfl, hw.symm⟩)⟩⟩
+    · intro res hres
+      obtain ⟨ra, rb, hra, hrb, hap⟩ := (Expr.sem_call2 _ r _ _ _ _ res).1 hres
+      have hra' : ra = .ok v := by
+        have := (Expr.sem_col _ r 2 ra).1 hra
+        rw [this]; exact colResult_of_get hv
+      have hrb' : rb = .ok (Value.int 1) := (Expr.sem_lit _ r _ _ rb).1 hrb
+      subst hra' hrb'
+      rcases (core_add ctx _ _ _).1 hap with ⟨x, y, hx, hy, rfl⟩ | ⟨e, he | he, _⟩
+      · cases hx; cases hy; exact ⟨w, hw, hwt⟩
+      · cases he
+      · cases he
+  exact Query.row_total
+    (Expr.safe_and (Expr.safe_not (Expr.safe_col_of_schema hs rfl))
+      (Expr.safe_less_int (Expr.safe_lit (v := Value.int 0) (by decide))
+        (Expr.safe_col_of_schema hs rfl)))
+    (Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 0) rfl) <|
+      Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 1) rfl) <|
+      Expr.safeAll_cons hadd <| Expr.safeAll_nil _ r)
+"""
+
 
 def main():
     if sys.version_info < (3, 10):
@@ -556,7 +800,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="flowtract-check-counterexample-") as tmp:
         s = Scenes(r, Made(Path(tmp) / "projects", shop, formal), samples)
         # every scene prints the time it took and the runs it made (a measurement, no check depends on it)
-        for scene in (s.committed, s.scene1, s.scene2, s.scene3, s.scene4, s.scene5, s.scene6, s.scene7, s.scene8):
+        for scene in (s.committed, s.scene1, s.scene2, s.scene3, s.scene4, s.scene5, s.scene6, s.scene7, s.scene8, s.scene9):
             scene_started, runs_before = time.perf_counter(), r.runs
             scene()
             print(f"  [section {scene.__name__}: {time.perf_counter() - scene_started:.0f} s, {r.runs - runs_before} runs of flowtract-dev]")

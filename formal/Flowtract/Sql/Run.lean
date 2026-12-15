@@ -455,4 +455,176 @@ theorem srcSem_of_failsOn {env : Env} (hg : env.reg.Consistent) {q : Query} (hof
     | error e =>
       exact (srcSem_failure hof db).2 ⟨e, Or.inr ⟨rows, hdb, r, hr, Query.runRow_error hg hrr⟩⟩
 
+/-! ## Where a row makes a query fail
+
+A failure of a query is the failure of one of its parts on one row (`Query.RowErr`). The
+definitions below name the part, so that a claim "this row makes this part fail with this
+error" is a proposition of its own, and compute it. -/
+
+/-- 意味: クエリの中で、ある行についてエラーになる箇所。WHERE の条件の式がエラーになる（`filter`）、
+WHERE の条件の値が BOOL として読めない（`filterNotBool`）、SELECT の式の並びの `column` 番目（0 始まり）が
+エラーになる（`select`）、のどれか。
+
+例: `SELECT x, x + 1 FROM t` の `x + 1` は `select 1`。 -/
+inductive ErrorPart where
+  | filter
+  | filterNotBool
+  | select (column : Nat)
+  deriving DecidableEq, Repr
+
+/-- **The part `p` of the query permits the error `e` on the row `r`.**
+
+意味: クエリの箇所 `p` が、行 `r` の上で、エラー `e` を結果として許すこと。`filter` は、条件の式の結果として
+エラー `e` が許されること。`filterNotBool` は、条件の式がある値を結果として許し、その値を BOOL として読むと
+エラー `e` になること。`select i` は、SELECT の式の並びが位置ごとの結果を持ち、その `i` 番目がエラー `e` で
+あること。WHERE の条件がその行を残すかどうかは問わない（`Query.RowErr` と同じ）。
+
+例: `x` が 9223372036854775807 の行の上で、`SELECT x + 1` の `select 0` は「桁あふれ」を許す。 -/
+def Query.PartErr (env : Env) (q : Query) (r : Row) : ErrorPart → SqlError → Prop
+  | .filter, e => q.filter.Sem env r (.error e)
+  | .filterNotBool, e => ∃ v, q.filter.Sem env r (.ok v) ∧ v.asBool = .error e
+  | .select i, e => ∃ rs, Expr.SemAll env r q.select rs ∧ rs[i]? = some (.error e)
+
+/-- **An error of a part is an error of the row.**
+
+**クエリの箇所がある行で許すエラーは、その行でクエリに許される失敗である。**
+
+変数:
+* `env` — 実行環境。例: 中核のレジストリと、ある実行時の文脈
+* `q` — クエリ。例: `SELECT x + 1 FROM t`
+* `r` — 行。例: `x` が 9223372036854775807 の行
+* `p` — 箇所。例: `select 0`
+* `e` — エラー。例: 「桁あふれ」 -/
+theorem Query.rowErr_of_partErr {env : Env} {q : Query} {r : Row} {p : ErrorPart} {e : SqlError}
+    (h : q.PartErr env r p e) : q.RowErr env r e := by
+  cases p with
+  | filter => exact Or.inl h
+  | filterNotBool => exact Or.inr (Or.inl h)
+  | select i =>
+    obtain ⟨rs, hs, hi⟩ := h
+    exact Or.inr (Or.inr ⟨rs, hs, List.mem_of_getElem? hi⟩)
+
+/-- 意味: 結果が、エラー `e` そのものであるかの判定。 -/
+def isError (e : SqlError) : Option Res → Bool
+  | some (.error e') => decide (e' = e)
+  | _ => false
+
+theorem isError_eq {e : SqlError} {x : Option Res} (h : isError e x = true) : x = some (.error e) := by
+  unfold isError at h
+  split at h
+  · rw [of_decide_eq_true h]
+  · cases h
+
+/-- 意味: `Query.PartErr` を、評価器（`Expr.run`）で計算する形。真なら `Query.PartErr` が成り立つ
+（`Query.partErrB_sound`）。偽は何も意味しない。 -/
+def Query.partErrB (g : Registry) (c : Ctx) (q : Query) (r : Row) : ErrorPart → SqlError → Bool
+  | .filter, e => isError e (q.filter.run g c r)
+  | .filterNotBool, e =>
+    match q.filter.run g c r with
+    | some (.ok v) =>
+      (match v.asBool with
+        | .error e' => decide (e' = e)
+        | .ok _ => false)
+    | _ => false
+  | .select i, e =>
+    match Expr.runs g c r q.select with
+    | some rs => isError e rs[i]?
+    | none => false
+
+theorem Query.partErrB_sound {env : Env} (hg : env.reg.Consistent) {q : Query} {r : Row}
+    {p : ErrorPart} {e : SqlError} (h : q.partErrB env.reg env.ctx r p e = true) :
+    q.PartErr env r p e := by
+  cases p with
+  | filter => exact Expr.run_sound hg q.filter _ (isError_eq h)
+  | filterNotBool =>
+    simp only [Query.partErrB] at h
+    split at h
+    · rename_i v hv
+      refine ⟨v, Expr.run_sound hg q.filter _ hv, ?_⟩
+      split at h
+      · rename_i e' he'
+        rw [he', of_decide_eq_true h]
+      · cases h
+    · cases h
+  | select i =>
+    simp only [Query.partErrB] at h
+    split at h
+    · rename_i rs hrs
+      exact ⟨rs, Expr.runs_sound hg q.select rs hrs, isError_eq h⟩
+    · cases h
+
+/-- 意味: 箇所が指す式。WHERE の条件、または SELECT の式の並びの 1 つ。`filterNotBool` は式の中の呼び出しを
+指さないので「なし」。 -/
+def Query.partExpr (q : Query) : ErrorPart → Option Expr
+  | .filter => some q.filter
+  | .filterNotBool => none
+  | .select i => q.select[i]?
+
+/-- 意味: 式の中に現れる関数の呼び出し 1 つ。関数、シグネチャ、引数の式。 -/
+structure CallSite where
+  fn : FnRef
+  sig : Signature
+  args : List Expr
+
+mutual
+/-- 意味: 式の中に現れる関数の呼び出しのすべて。式そのものが呼び出しなら、それも含む。 -/
+def Expr.callSites : Expr → List CallSite
+  | .col _ => []
+  | .lit _ _ => []
+  | .call f sig args => ⟨f, sig, args⟩ :: Expr.callSitesAll args
+def Expr.callSitesAll : List Expr → List CallSite
+  | [] => []
+  | a :: as => a.callSites ++ Expr.callSitesAll as
+end
+
+/-- **A call of `f` inside the expression gives the error `e` on the argument values `vs`.**
+
+意味: 式 `x` の中に関数 `f` の呼び出しがあり、行 `r` の上で、その引数の式が値 `vs` を結果として許し、
+レジストリの定義が、その値に対する呼び出しの結果としてエラー `e` を許すこと。レジストリに使える定義の無い
+呼び出しについては成り立たない（意味の無い呼び出しを、エラーの発生箇所として述べることはできない）。
+
+例: `x + 1` の中の `$add` は、`x` が 9223372036854775807 の行の上で、引数の値 `(9223372036854775807, 1)` に
+対して「桁あふれ」になる。 -/
+def Expr.CallErr (env : Env) (r : Row) (x : Expr) (f : FnRef) (vs : List Value) (e : SqlError) : Prop :=
+  ∃ y s, y ∈ x.callSites ∧ y.fn = f ∧ Expr.SemAll env r y.args (okAll vs) ∧
+    env.reg.entry f y.sig = some s ∧ s.RuleFor f y.sig env.ctx (okAll vs) (.error e)
+
+/-- 意味: `Expr.CallErr` を、評価器で計算する形。真なら `Expr.CallErr` が成り立つ。偽は何も意味しない。 -/
+def Expr.callErrB (g : Registry) (c : Ctx) (r : Row) (x : Expr) (f : FnRef) (vs : List Value)
+    (e : SqlError) : Bool :=
+  x.callSites.any fun y =>
+    decide (y.fn = f) &&
+      (match Expr.runs g c r y.args with
+        | some rs =>
+          (match splitRes rs with
+            | .ok ws => decide (ws = vs)
+            | .error _ => false)
+        | none => false) &&
+      (match g.entry f y.sig with
+        | some s => isError e (s.runCall f y.sig c (okAll vs))
+        | none => false)
+
+theorem Expr.callErrB_sound {env : Env} (hg : env.reg.Consistent) {r : Row} {x : Expr} {f : FnRef}
+    {vs : List Value} {e : SqlError} (h : x.callErrB env.reg env.ctx r f vs e = true) :
+    x.CallErr env r f vs e := by
+  simp only [Expr.callErrB, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨y, hmem, ⟨hf, hargs⟩, hcall⟩ := h
+  cases he : env.reg.entry f y.sig with
+  | none => simp [he] at hcall
+  | some s =>
+    simp only [he] at hcall
+    obtain ⟨hs, hc⟩ := hg.of_entry he
+    cases hr : Expr.runs env.reg env.ctx r y.args with
+    | none => simp [hr] at hargs
+    | some rs =>
+      simp only [hr] at hargs
+      cases hsp : splitRes rs with
+      | error e' => simp [hsp] at hargs
+      | ok ws =>
+        simp only [hsp, decide_eq_true_eq] at hargs
+        subst hargs
+        have hsem := Expr.runs_sound hg y.args rs hr
+        rw [splitRes_ok hsp] at hsem
+        exact ⟨y, s, hmem, hf, hsem, he, SigSpec.runCall_sound hs hc (isError_eq hcall)⟩
+
 end Flowtract.Sql
