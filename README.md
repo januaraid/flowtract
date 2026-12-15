@@ -94,7 +94,10 @@ alone, of which the Lean toolchain is 3.0 GB; the product peaked at about 1.5 GB
 memory. That trial reached an established verification of the fixture, but not from
 public information alone: the gaps it found (the bundle, how the executables are put
 together, the Python version, no installation section, no command block) are what this
-section now states. <!-- E35-PENDING: first installation and run on the Mac at the final state (the trial was made at 2216d8f) -->
+section now states. The present state (commit `a933fc5`) was later built and run on
+the same Mac, in the same trial directory, by the developers and not as a second
+first-installation trial; with Mathlib fetched for the Mathlib example that directory
+is about 15 GB.
 
 ```sh
 # 1. the specification and the four Lean executables
@@ -463,8 +466,9 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   does not build" (3); other systems cannot tell the two apart. The programs `lake`
   starts end with it: on Windows through a job object; on Linux and macOS `lake` is
   started in a process group of its own, which is killed at a limit, when `lake` has
-  ended and on a signal from the terminal — **this Unix code had been neither compiled
-  nor run when this was written.** <!-- E35-PENDING: Linux (WSL2) rerun at 3bcf63c; run on the Mac; three-system CI run after the push -->
+  ended and on a signal from the terminal (SIGINT, SIGTERM, SIGHUP, SIGQUIT). This Unix
+  code was compiled and run on Linux x86_64 under WSL2 and on macOS arm64 by the check
+  scripts only (finite runs); no case exercised the signal paths.
   If `flowtract` itself is killed outright, compilers may stay behind there; what they
   write goes into the directory of their own run, which no later run reads. An earlier
   form of the stop was tested with stand-in programs on one Windows development machine
@@ -575,8 +579,9 @@ Available now:
 - **Phases E3.5 and E4** (ordered by the owner on 2026-12-15; implemented by AI;
   **nothing of it is approved by the owner**; two independent AI reviews, R7 and R8,
   found no critical and four major problems, which were answered, one of them by text
-  only — below; a review is neither a mathematical guarantee nor an approval, and none
-  is called passed). <!-- E35-PENDING: result of the confirmation review R9 -->
+  only, and a confirmation review, R9, found no critical and no major problem and three
+  minor ones — below; a review is neither a mathematical guarantee nor an approval, and
+  none is called passed).
   - *Normal execution.* An established verification now also requires the proof of a
     proposition Flowtract generates itself and no author can leave out: on every input
     that satisfies the declared schemas and all stated assumptions, every run of the
@@ -606,26 +611,33 @@ Available now:
     translated into the same model as the standard notation; every other pipe shape is
     refused (see [Translating](#translating-compiled-sql-into-the-formal-model)).
 - **What was run where** (finite runs; an operating system is not called confirmed
-  when it was not). The state described in this file (commit `3bcf63c`): everything
-  on **one Windows x86_64 development machine** — `check_read.py` 695 checks over 70
-  listed cases; `check_translate.py` 280 checks, 105 listed cases, 147 runs;
-  `check_verify.py` 546 checks, 16 cases that must not be established, 191 runs;
-  `check_counterexample.py` 250 checks, 10 confirmed counterexamples, 8 refused
-  candidates, 46 runs; `check_verify_mathlib.py` 16 checks, 7 runs; the commit and
-  phase checks of the specification (independent kernel replays included). **Linux
-  x86_64**: under WSL2 on the development machine, at the earlier commit `8099196`
-  (before the answers to review R8): the builds, `cargo test`, `check_read.py`,
-  `check_translate.py`, `check_verify.py` and `check_counterexample.py` ended with 0;
-  one case — a proof file that replaces compiled files after a delay — ended with 5
-  where 3 or 1 is the usual end (never 0), as on a GitHub runner in phase E3. A run
-  under WSL2 does not replace the check on GitHub. <!-- E35-PENDING: Linux (WSL2) rerun at 3bcf63c, and the cause of the exit code 5 -->
-  **macOS arm64**: only the state of phase E3 (commit `2216d8f`) was run, in the
-  first-installation trial. <!-- E35-PENDING: run on the Mac at the final state -->
+  when it was not). The state described in this file (commit `a933fc5`; only texts
+  were changed after it). **One Windows x86_64 development machine**: `check_read.py`
+  695 checks over 70 listed cases; `check_translate.py` 280 checks, 105 listed cases,
+  147 runs; `check_verify.py` 546 checks, 16 cases that must not be established, 191
+  runs; `check_counterexample.py` 256 checks, 11 confirmed counterexamples, 8 refused
+  candidates, 51 runs; `check_verify_mathlib.py` 16 checks, 7 runs; the commit and
+  phase checks of the specification (independent kernel replays included); the catalog
+  generated, checked and looked at in a browser. **Linux x86_64**: under WSL2 on the
+  development machine, the builds, `cargo test`, `check_read.py` (695),
+  `check_translate.py` (280), `check_verify.py` (546), `check_counterexample.py` (256)
+  and the commit check ended with 0; not run there: the phase check, the corpus check,
+  the Mathlib check, the catalog. One case — a proof file that replaces compiled files
+  after a delay — ends with 5 there where 3 or 1 is the end on the other systems
+  (never 0), as on a GitHub runner in phase E3: the verifier is ended by signal 11,
+  which the implementer reads as the verifier reading a compiled module that was
+  overwritten in place while it was mapped (an interpretation, not proved). A run under
+  WSL2 does not replace the check on GitHub.
+  **macOS arm64**: on one Apple Silicon Mac the same checks ended with 0
+  (`check_verify.py` 545 checks — one check depends on the system) and so did
+  `check_verify_mathlib.py` (16 checks); not run there: the phase check, the corpus
+  check, the catalog.
   **GitHub Actions**: the last run is on commit `e822479`, which has none of the
   product changes of E3.5 and E4: the workflow "Analyzer module" succeeded with the
   self-test on Linux x86_64, Windows x86_64 and macOS arm64; "Product checks"
   succeeded on Linux x86_64, and its job that compares the systems failed by a defect
-  of the workflow itself, which is fixed and has not run again. <!-- E35-PENDING: three-system CI run ("Product checks", started by hand) after the push -->
+  of the workflow itself, which is fixed and has not run again. Nothing later is
+  pushed yet. <!-- E35-PENDING: push and CI -->
   The runs of phase E3 on four systems, macOS x86_64 included, are in
   docs/completion-plan.md §3.9.
 
@@ -764,7 +776,17 @@ code 0, reproduced by the reviewer with a requirement that reads a file while it
 compiled: the first version of the build area used an earlier build again when `lake`
 called it up to date. The answer dropped the reuse altogether (every run compiles the
 project again); the other two concerned the same mechanism and compilers left running
-on Linux and macOS. <!-- E35-PENDING: result of the confirmation review R9 -->
+on Linux and macOS. R9 (confirmation of the answers to R7 and R8, on commit
+`3bcf63c`): no critical and no major finding, three minor, four notes; in about 150
+product runs on one Windows machine the reviewer obtained no wrong exit code 0 for the
+project's own modules, no stale proof accepted and no wrongly confirmed counterexample.
+What it left for the owner: a module of a *required package* that reads a file while
+it is compiled is still judged by its stale compilation (exit code 0 reproduced; a
+stated limit); a requirement source saved after the proofs began to compile is not
+noticed in that run, which ends for the content it compiled and identifies it; one
+check case ended once with another cause word than listed (never 0), which nobody
+could reproduce or explain. The small findings were answered in `a933fc5`; that
+commit was not reviewed again by an independent reviewer.
 The record is `docs/formal-review.md`. Whether a review is passed is
 the owner's judgement, and no review is called passed. Other items the implementer
 reports to the owner from E3.5 and E4, none of them decided: normal execution is
@@ -1456,7 +1478,8 @@ catalog page. **A push that changes only documents starts none of the three** (t
 inputs). Before
 this split a push started runs of two to three hours on four systems; on commit
 `e822479` "Analyzer module" took about 10 minutes, the catalog about 4 and "Product
-checks" on Linux x86_64 about 53 (one run each). <!-- E35-PENDING: three-system CI run ("Product checks", started by hand) after the push, with its times -->
+checks" on Linux x86_64 about 53 (one run each). The times on the present state are
+not measured. <!-- E35-PENDING: push and CI -->
 
 Open `out/page/flowtract-catalog.html` in a browser. To compare with an earlier
 revision, check that revision out into another directory, build its `formal/` the same

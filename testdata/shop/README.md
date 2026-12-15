@@ -203,11 +203,11 @@ the generated modules included.
   ended with 0 for `mart.valid_orders`, from the Dataform artifact and from the three dbt
   compile results, on one Windows development machine and on GitHub runners for Linux
   x86_64, Windows x86_64, macOS arm64 and macOS x86_64 (the run on commit `f6b97dd`;
-  finite runs). In the state after E3.5 and E4 (commit `3bcf63c`) it ended with 0, with
+  finite runs). In the state after E3.5 and E4 (commit `a933fc5`) it ended with 0, with
   the three propositions and normal execution proved, from the Dataform artifact and from
-  the dbt compile results on one Windows development machine; where else that state was
-  run is recorded in `docs/formal-review.md`, chapter 4.
-  <!-- E35-PENDING: runs of the final state of E3.5 and E4 on Linux x86_64, macOS arm64 and the GitHub runners -->
+  the dbt compile results on one Windows development machine, on Linux x86_64 under WSL2
+  and on one Apple Silicon Mac (finite runs; no GitHub runner has run that state:
+  <!-- E35-PENDING: push and CI -->); the record is `docs/formal-review.md`, chapter 4.
   That result is under the trust boundaries the report lists; it says
   nothing about whether these are the right requirements.
 * `Shop/PipelineTest/` is **not a requirement of the shop**: one weak statement with its
