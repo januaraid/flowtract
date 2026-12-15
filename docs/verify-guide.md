@@ -18,7 +18,7 @@
   信頼できないプロジェクトや証明は、隔離した環境で扱う。
 - **3 つのコマンドは、プロジェクトを、利用者のビルドの出力（`.lake/build`）ではなく、プロジェクトの中の Flowtract 自身のビルド領域（`.flowtract`）にビルドする**（7 章）。
   `.lake/build` は、読まず、書かず、消さない。`.flowtract` は、Git の管理から外す（`.gitignore` に `.flowtract/` と書く）。
-- 配布物は無い。いまは、このリポジトリをソースからビルドして使う。報告のビューワーへの統合（E5）は、まだ無い。
+- 配布物は、開発版（プレリリース）の圧縮ファイルである（GitHub Releases。入手と最初の実行の手順は、`README.md` の「Installation and a first run」と、圧縮ファイルの中の `README.txt`。英語）。安定版ではない。ソースからビルドして使うこともできる。報告のビューワーへの統合（E5）は、まだ無い。
 - **反例の検査（E4）**: SQL が要件を満たさないとき、または実行時エラーになりうるとき、その具体例（反例）を Lean で書けば、`verify` がそれを検査して報告する（5.1 節）。
   反例を自動で探す機能は無い。反例は、形式モデルの上の反例であり、BigQuery での再現を確かめたものではない。
 
@@ -42,7 +42,7 @@
 
 1. **コンパイル成果物。** `flowtract read`・`translate` と同じもの（`docs/translate-guide.md` 1 章）。
 2. **Lean のプロジェクト**（Lake のプロジェクト）。`flowtract.toml` を置く。推奨の場所は、Dataform・dbt のリポジトリの中の `flowtract/` である。
-   Flowtract の形式パッケージ（`formal/`）に依存させる（いまは、このリポジトリへのパスで指す。配布の形は決まっていない）。
+   Flowtract の形式パッケージ（`formal/`）に依存させる。配布物を使うときは、プロジェクトの `lakefile.toml` の `[[require]]` に `name = "flowtract-formal"`、`git = "https://github.com/januaraid/flowtract"`、`rev = "<リリースのタグ>"`、`subDir = "formal"` と書く（`flowtract --version` が、その実行ファイルのリリースの書き方を表示する）。`lake update` が書く `lake-manifest.json` が、コミットを固定する。タグは、使っている `flowtract` のリリースのものにする（違うと、意味論ダイジェストが一致せず、検証は成立しない）。このリポジトリの中のフィクスチャは、`formal/` へのパスで指している。
 3. **Lean のツールチェーン**（`lake`、`lean`）が `PATH` にあること。3 つのコマンドは、プロジェクトで `lake build` を実行する。無ければ終了コード 5。
    **プロジェクトのツールチェーンは、検証器がビルドされたものと同じでなければならない**（いまは Lean 4.36.0。7 章）。違えば終了コード 5。
    Lean の共有ライブラリが、呼び出し側の環境から見えること。**Windows では、ツールチェーンそのものの `bin`（`lean --print-prefix` の出力に `\bin` を付けたディレクトリ）を
