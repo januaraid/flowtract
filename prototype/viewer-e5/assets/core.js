@@ -129,7 +129,7 @@ var PROV = M({
   reportScene9: ['real', '実際の verify の報告。フィクスチャの小さな要件体系に前提を 1 つ足し、SQL を差し替えたプロジェクト（Dataform の出力ではない）に対する実行', 'scripts/check_counterexample.py の場面 9 が作るプロジェクトに対する flowtract-dev verify … --format json（コミット ' + REV + '）。prototype/viewer-e5/collect_real.py が報告をそのまま保存する' + ' ' + REPORT_AGE],
   translate: ['real', '実際の translate の答え（依存閉包、外部入力のスキーマ）', 'flowtract-dev translate … --target flowtract-fixture.mart.valid_orders --format json（コミット ' + REV + '）' + ' ' + REPORT_AGE],
   mockScene: ['mock', '利用シーン（試作用に人が書いた文。Lean に書く規約はまだ無い）', 'prototype/viewer-e5/data/mock/scenes.json'],
-  readback: ['real', '機械的に導出した読み下し（調査用の試作の出力。製品機能ではない）', 'research/readback の出力 readings.json（コミット 085fb24 と 7dc7ba1。3 回の独立レビューの指摘への対応後の、4 つ目の版の出力。この版は独立に再レビューされていない。形式 flowtract-readback-prototype/1）。全 ' + D.readings.corpus.records + ' 件（調査の試作が自分の検査のために作った命題を含む）のうち、この試作の画面が表示する ' + Object.keys(D.readings.records).length + ' 件を埋め込んでいる。句は与えられた順にそのまま描画する'],
+  readback: ['real', '機械的に導出した読み下し（調査用の試作の出力。製品機能ではない）', 'research/readback の出力 readings.json（コミット 085fb24 と 7dc7ba1。3 回の独立レビューの指摘への対応後の、4 つ目の版の出力。この版の 4 回目の独立レビューは、作った検査用の命題で、違う命題が同じ文に読まれる新しい種類の例を見つけた（対応はこの出力に入っていない）。形式 flowtract-readback-prototype/1）。全 ' + D.readings.corpus.records + ' 件（調査の試作が自分の検査のために作った命題を含む）のうち、この試作の画面が表示する ' + Object.keys(D.readings.records).length + ' 件を埋め込んでいる。句は与えられた順にそのまま描画する'],
   realExample: ['real', '具体例の判定。調査用の試作（製品の機能ではない）が形式仕様から計算した出力', 'research/example-judgement の実行ファイル example-judgement の出力 verdicts.json（main のコミット b40c0c8。形式 flowtract-example-judgement-prototype/1）'],
   mockDiff: ['mock', '変更前後の比較（変更も結果も架空）', 'prototype/viewer-e5/data/mock/diff.json'],
   mockOverlay: ['mock', '実データに無い項目を、表示の確認のために足したもの', 'prototype/viewer-e5/data/mock/overlays.json'],
