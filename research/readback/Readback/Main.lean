@@ -459,13 +459,26 @@ def process (ent : Entry) : MetaM (String × Stat) := do
     ["ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。"] ++ legend.toList.map (·.2)
   let pre := (match frame with | some f => [f] | none => []) ++ (if header == "" then [] else [header])
   let join (xs : List String) := "\n".intercalate xs
-  let text := join (pre ++ [node.text false] ++ legendT)
-  let textUnfolded := join (pre ++ [node.text true] ++ legendT)
+  -- the names of the reading: every constant that is shown by a shorter name than its full
+  -- one, as the last line of every text form, so that two readings that name different
+  -- constants by the same short name are different texts
+  let namePairs := st.allConsts.toList.filterMap fun c =>
+    let full := c.toString (escape := true)
+    let shown := noBreak ((short[c]?).getD full)
+    if shown == noBreak full then none else some (shown, noBreak full)
+  let namesT := if namePairs.isEmpty then [] else
+    [logicPhrase "names" ++ "、".intercalate (namePairs.map fun (a, b) => a ++ " ＝ " ++ b)]
+  let textBody := join (pre ++ [node.text false] ++ legendT)
+  let textUnfoldedBody := join (pre ++ [node.text true] ++ legendT)
+  let text := join ([textBody] ++ namesT)
+  let textUnfolded := join ([textUnfoldedBody] ++ namesT)
+  let tableText := join (pre ++ [tt] ++ legendT ++ namesT)
+  let linear := join ([linear] ++ namesT)
   let stat := { stat with
     size := size n, cls, counts := st.cls, rules := st.rules, heads := st.heads, reasons := st.reasons,
     consts := st.allConsts, unfolded := st.unfolded, aliases := aliases.size, depth := node.depth,
-    lines := (text.splitOn "\n").length, linesUnfolded := (textUnfolded.splitOn "\n").length,
-    text := plain, forms := [textUnfolded, join (pre ++ [tt] ++ legendT), linear],
+    lines := (textBody.splitOn "\n").length, linesUnfolded := (textUnfoldedBody.splitOn "\n").length,
+    text := plain, forms := [textUnfolded, tableText, linear, text],
     distBare := distBare.size, expr := some e, mutants := muts.size, detected,
     glossed, bare := bare.size }
   let j := jobj (base ++ [
@@ -479,8 +492,9 @@ def process (ent : Entry) : MetaM (String × Stat) := do
     ("aliases", jarr (legend.toList.map (·.1))),
     ("text", jq text),
     ("textUnfolded", jq textUnfolded),
-    ("tableText", jq (join (pre ++ [tt] ++ legendT))),
+    ("tableText", jq tableText),
     ("linearText", jq linear),
+    ("names", jarr (namePairs.map fun (a, b) => jobj [("short", jq a), ("full", jq b)])),
     ("constants", jarr (st.allConsts.toList.map fun c => jq (c.toString (escape := true)))),
     ("constantsWithoutAuthorMeaning", jarr (bare.toList.map jq)),
     ("distributionConstantsWithoutPhrase", jarr (distBare.toList.map jq)),
@@ -639,6 +653,12 @@ unsafe def run (argv : List String) : IO UInt32 := do
     catch e => IO.eprintln s!"{e}"; return 3
   let core ← try Generator.coreEnvironment catch e => IO.eprintln s!"Lean distribution: {e}"; return 5
   let env := Generator.graft core env0
+  -- the same modules once more, with the instance tables, for the question "is this the
+  -- instance that instance resolution finds" (hidden instance arguments)
+  enableInitializersExecution
+  let envI ← try importModules (roots.toArray.map fun r => { module := r }) {} (loadExts := true)
+    catch e => IO.eprintln s!"{e}"; return 3
+  instanceEnv.set (some envI)
   let entries := flowtractEntries ++ projectEntries env a.modules ++ casesEntries env a.cases
   let conditions := Flowtract.Traceability.requirements.foldl (fun acc r => acc + r.guarantees.length) 0
   let withProp := Flowtract.Traceability.requirements.foldl
@@ -746,15 +766,29 @@ unsafe def run (argv : List String) : IO UInt32 := do
     let ba := ss.foldl (fun acc s => acc + s.bare) 0
     let db := ss.foldl (fun acc s => acc + s.distBare) 0
     lines := lines.push s!"lines of all readings: {tl} without unfolding, {tu} with; named constants (per proposition, summed): {gl} with the author's 意味, {ba} without (of these {db} constants of the Lean distribution without a phrase)"
-  -- different propositions, same text
-  let mut byText : Std.HashMap String (Array (String × Expr)) := {}
-  for s in stats do
-    if let some e := s.expr then
-      byText := byText.insert s.text ((byText.getD s.text #[]).push (s.id, e))
-  let clashes := byText.toList.filter fun (_, xs) => xs.any fun x => xs.any fun y => !(x.2 == y.2)
-  lines := lines.push s!"\ndifferent propositions with the same reading text: {clashes.length}"
-  for (_, xs) in clashes do
-    lines := lines.push ("  " ++ ", ".intercalate (xs.toList.map (·.1)))
+  -- Different propositions must never have the same text, in any form. Records whose
+  -- propositions are the same term (up to the names of bound variables) are excepted and listed.
+  let formNames := ["sentences with unfolding", "table", "one line", "sentences"]
+  let mut sameText : Array String := #[]
+  let mut sameProp : Array String := #[]
+  for fi in [0:formNames.length] do
+    let mut byText : Std.HashMap String (Array (String × Expr)) := {}
+    for s in stats do
+      if let some e := s.expr then
+        if let some t := s.forms[fi]? then
+          byText := byText.insert t ((byText.getD t #[]).push (s.id, e))
+    for (_, xs) in byText.toList do
+      if xs.size < 2 then continue
+      let ids := ", ".intercalate ((xs.map (·.1)).qsort (· < ·)).toList
+      if xs.any fun x => xs.any fun y => !(x.2 == y.2) then
+        sameText := sameText.push s!"{formNames[fi]!}: {ids}"
+      else if !sameProp.contains ids then sameProp := sameProp.push ids
+  sameText := sameText.qsort (· < ·)
+  sameProp := sameProp.qsort (· < ·)
+  lines := lines.push s!"\ndifferent propositions with the same reading text: {sameText.size}"
+  for x in sameText do lines := lines.push ("  " ++ x)
+  lines := lines.push s!"records with the same proposition (excepted): {sameProp.size}"
+  for x in sameProp do lines := lines.push ("  " ++ x)
   -- phrases shared by rules of different families
   let mut shared : Array String := #[]
   for (i, p) in phrases do
@@ -788,7 +822,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
           if sx.cls == "D" || sy.cls == "D" then
             failed := failed + 1; IO.eprintln s!"must-differ: no reading for {x} or {y}"
           else
-            for (fx, fy, form) in List.zip sx.forms sy.forms |>.zip ["sentences", "table", "one line"] |>.map (fun ((p, q), f) => (p, q, f)) do
+            for (fx, fy, form) in List.zip sx.forms sy.forms |>.zip ["sentences with unfolding", "table", "one line", "sentences"] |>.map (fun ((p, q), f) => (p, q, f)) do
               if fx == fy then
                 failed := failed + 1; IO.eprintln s!"must-differ: {x} and {y} read the same ({form})"
         | _, _ => failed := failed + 1; IO.eprintln s!"must-differ: {x} or {y} is not a proposition of the cases"
@@ -796,6 +830,9 @@ unsafe def run (argv : List String) : IO UInt32 := do
       | _ => if !(line.trimAscii.toString.startsWith "#") then
           failed := failed + 1; IO.eprintln s!"must-differ: not a pair: {line}"
     IO.println s!"\nmust-differ: {pairs} pairs, {failed} failures"
+  if sameText.size > 0 then
+    IO.eprintln s!"same text for different propositions: {sameText.size} groups (listed in summary.txt)"
+    return 1
   if failed > 0 then return 1
   return 0
 
