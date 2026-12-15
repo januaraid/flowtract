@@ -1,4 +1,5 @@
 import Readback.Model
+import Readback.Vocab
 
 /-!
 # What a reading may leave unsaid
@@ -64,8 +65,13 @@ initialize saidRef : IO.Ref (Std.HashSet (Expr × Nat)) ← IO.mkRef {}
 /-- The terms analysed, with the `stamp` they were last checked against. -/
 initialize analyzedRef : IO.Ref (Std.HashMap Expr Nat) ← IO.mkRef {}
 initialize letRef : IO.Ref (Std.HashMap Expr (Option (N × N × Expr))) ← IO.mkRef {}
-/-- Lean's notation of a term, as printed segments, once it was checked. -/
-initialize rtRef : IO.Ref (Std.HashMap Expr String) ← IO.mkRef {}
+/-- Per term analysed (a proposition, an unfolded definition): the places its term with holes
+took from what the reading says, one entry per occurrence. The rendering of every text form
+has to show exactly these (`Readback.Seg.said`); a form that does not is no reading. -/
+initialize reliedRef : IO.Ref (Std.HashMap Expr (Array (Expr × Nat))) ← IO.mkRef {}
+/-- Lean's notation of a term, as printed segments, once it was checked, with the number of
+modules the record saw when it was printed. -/
+initialize rtRef : IO.Ref (Std.HashMap Expr (String × Nat)) ← IO.mkRef {}
 /-- Set when a part in Lean's notation could not be printed so that it reads back. -/
 initialize unreadableRef : IO.Ref (Option String) ← IO.mkRef none
 /-- The first part that did not read back, as Lean usually prints it. -/
@@ -83,6 +89,16 @@ initialize visibleRef : IO.Ref (Std.HashSet Nat) ← IO.mkRef {}
 def distributionModule (m : Name) : Bool :=
   m.getRoot == `Init || m.getRoot == `Std || m.getRoot == `Lean
 
+/-- The state of a scoped extension (the parser tables, the printer's tables) built again from
+the entries of the modules `keep` names only, as the import of those modules alone builds it. -/
+def restrictScoped {α β σ : Type} [Inhabited σ] (ext : ScopedEnvExtension α β σ) (base env : Environment)
+    (keep : Nat → Bool) : IO Environment := do
+  let mut as : Array (Array (ScopedEnvExtension.Entry α)) := #[]
+  for i in [0:base.header.moduleNames.size] do
+    if keep i then as := as.push (ext.ext.getModuleEntries base (i : Nat))
+  let st ← (ScopedEnvExtension.addImportedFn ext.descr as).run { env := base, opts := {} }
+  return ext.ext.setState env st
+
 /-- The table of instances for the modules in `visibleRef`: every instance of another module
 outside the Lean distribution is taken out, as `attribute [-instance]` does. -/
 def setInstanceTable : IO Unit := do
@@ -95,6 +111,11 @@ def setInstanceTable : IO Unit := do
       | some i =>
         if distributionModule names[i.toNat]! || visible.contains i.toNat then acc else acc.eraseCore n
       | none => acc) st
+  -- the notations: what the parser accepts and what Lean's printer writes for an application
+  let keep (i : Nat) : Bool := distributionModule names[i]! || visible.contains i
+  let e ← restrictScoped Parser.parserExtension base e keep
+  let e ← restrictScoped PrettyPrinter.Delaborator.appUnexpanderAttribute.ext base e keep
+  let e ← restrictScoped PrettyPrinter.Delaborator.delabAttribute.ext base e keep
   instanceEnv.set (some e)
 
 /-- The reading shows these constants: the instances of their modules count from now on. -/
@@ -122,6 +143,7 @@ def stamp : IO Nat := do
   return (← saidRef.get).size + 100000 * (← visibleRef.get).size
 
 def resetRecord : IO Unit := do
+  reliedRef.set {}
   visibleRef.set {}
   setInstanceTable
   convRef.set {}
@@ -141,8 +163,14 @@ def inModuleEnv {α : Type} (k : MetaM α) : MetaM α := do
 
 /-! ## Text that cannot forge the frame of a reading -/
 
+/-- A character that breaks a line, cannot be seen, changes the direction of the text or is a
+space other than the ordinary one. -/
 def lineBreaking (c : Char) : Bool :=
-  c.val < 0x20 || c.val == 0x7f || c.val == 0x85 || c.val == 0x2028 || c.val == 0x2029
+  let v := c.val
+  v < 0x20 || (0x7f ≤ v && v ≤ 0xa0) || v == 0xad || v == 0x61c || v == 0x1680 || v == 0x180e ||
+  (0x2000 ≤ v && v ≤ 0x200f) || (0x2028 ≤ v && v ≤ 0x202f) || (0x205f ≤ v && v ≤ 0x206f) ||
+  v == 0x3164 || v == 0xfeff || (0xfe00 ≤ v && v ≤ 0xfe0f) || (0xfff9 ≤ v && v ≤ 0xfffb) ||
+  (0xe0000 ≤ v && v ≤ 0xe0fff)
 
 def escChar (c : Char) : String :=
   if c == '\n' then "\\n" else if c == '\r' then "\\r" else if c == '\t' then "\\t"
@@ -152,19 +180,26 @@ def escChar (c : Char) : String :=
 def frameChars : List Char :=
   ['＝', '、', '：', '【', '】', '〔', '〕', '‹', '›', '［', '］', '（', '）', '「', '」', '▸', '↳', '。', '　']
 
-/-- A name (of a constant, of a variable, of a field) as it is emitted, everywhere: a line
-break, a control character or a sign of the frame inside it is written as an escape. -/
+/-- A name (of a constant, of a variable, of a field), a type or a part in Lean's notation as
+it is emitted, everywhere: a line break, a character that cannot be seen, a sign of the frame
+and the escape sign `\\` itself are written as an escape, so that the emitted text gives back
+the name. -/
 def safeName (s : String) : String :=
-  s.foldl (fun acc c => if lineBreaking c || frameChars.contains c then acc ++ escChar c else acc.push c) ""
+  s.foldl (fun acc c =>
+    if lineBreaking c || frameChars.contains c || c == '\\' then acc ++ escChar c else acc.push c) ""
 
-/-- A literal, a type or a part in Lean's notation: no line break and no sign of the frame
-(Lean's notation has these signs inside quoted names and string literals only). -/
 def safeLine (s : String) : String := safeName s
+
+/-- A written text or character, already in Lean's quoted form (in which `\\` is written
+`\\\\`): the escape sign stays as the quoting wrote it. -/
+def safeQuoted (s : String) : String :=
+  s.foldl (fun acc c => if lineBreaking c || frameChars.contains c then acc ++ escChar c else acc.push c) ""
 
 /-- A text of an author shown inside a line. -/
 def safeAuthor (s : String) : String :=
   s.foldl (fun acc c =>
-    if lineBreaking c || c == '〔' || c == '〕' || c == '【' || c == '】' || c == '▸' || c == '↳' || c == '　'
+    if lineBreaking c || c == '〔' || c == '〕' || c == '【' || c == '】' || c == '▸' || c == '↳' || c == '　' ||
+        c == '\\'
     then acc ++ escChar c else acc.push c) ""
 
 /-- The full name of a constant, as emitted (a private name keeps its module). -/
@@ -253,6 +288,61 @@ def paramsOf (f : Expr) (args : Array Expr) : MetaM (Array (Name × BinderInfo))
     | _ => out := out.push (`_, .default)
   return out
 
+/-! ## Which rule reads a term
+
+The term with holes and the rendering must take the same decisions: what the rendering
+shows in Lean's notation is given whole, what it reads is checked for what it leaves unsaid. -/
+
+def symOf (rule : String) : Option String :=
+  let fam := if rule.endsWith "-nat" then (rule.dropEnd 4).toString
+    else if rule.endsWith "-int" then (rule.dropEnd 4).toString
+    else if rule.endsWith "-inst" then (rule.dropEnd 5).toString else rule
+  (symbols.find? (·.1 == fam)).map (·.2) <|> (symbols.find? (·.1 == rule)).map (·.2)
+
+/-- The rule of a relation, refined by what stands on the right; whether it is flipped. -/
+def relRuleOf (n : N) : Option (String × Bool) :=
+  match n with
+  | .op rule _ cs =>
+    if cs.size != 2 then none
+    else if rule == "eq" || rule == "ne" then
+      let r := rebuild cs[1]!
+      if r.isConstOf ``Bool.true then some (rule ++ "-true", false)
+      else if r.isConstOf ``Bool.false then some (rule ++ "-false", false)
+      else if r.isAppOfArity ``Option.none 1 then
+        some (if isDatum r.appArg! then rule ++ "-null" else rule ++ "-none", false)
+      else some (rule, false)
+    else match relations.find? (·.rule == rule) with
+      | some rel =>
+        let litLeft := match cs[0]! with | .lit .. => true | _ => false
+        let litRight := match cs[1]! with | .lit .. => true | _ => false
+        some (rule, rel.flipped != "" && litLeft && !litRight)
+      | none => none
+  | _ => none
+
+def internalHead (env : Environment) (c : Name) : Bool :=
+  isMatcherCore env c || isRecCore env c || isCasesOnRecursor env c || isAuxRecursor env c ||
+    (match c with | .str _ t => t.startsWith "match_" || t.startsWith "_sparseCasesOn" | _ => false)
+
+/-- Why a term the display model gives a rule to is shown in Lean's notation all the same;
+`none`: it is read. -/
+def asLean (env : Environment) (n : N) : Option String :=
+  match n with
+  | .op rule _ _ =>
+    if (relRuleOf n).isSome || ["imp", "and", "or", "iff", "not", "list", "length", "bnot", "pair"].contains rule ||
+        (symOf rule).isSome then none
+    else some "rule-without-phrase"
+  | .app rule (.const e _) args =>
+    if rule == "ite" then none else
+    let c := e.constName!
+    let whole := rebuild n
+    if whole.isAppOfArity ``Char.ofNat 1 && (whole.appArg!.nat? <|> whole.appArg!.rawNatLit?).isSome then none
+    else if internalHead env c then some "match"
+    else
+      let shown := (args.filter fun | .inr _ => true | .inl _ => false).size
+      let all := args.map fun | .inl e => e | .inr m => rebuild m
+      if (findTerm c shown all).isNone && guardedOnly c shown all then some "instance-without-phrase" else none
+  | _ => none
+
 /-! ## The term with holes -/
 
 structure Hole where
@@ -273,6 +363,8 @@ structure SkSt where
   lctx : LocalContext
   holes : Array Hole := #[]
   lholes : Array LHole := #[]
+  /-- The places taken from what the reading says, one entry per occurrence. -/
+  relied : Array (Expr × Nat) := #[]
 
 abbrev SkM := StateT SkSt MetaM
 
@@ -292,7 +384,9 @@ def constSk (e : Expr) : SkM Expr := do
   let mut out : Array Level := #[]
   let mut i := 0
   for l in ls do
-    if said.contains (e, 1000 + i) then out := out.push l
+    if said.contains (e, 1000 + i) then
+      out := out.push l
+      modify fun s => { s with relied := s.relied.push (e, 1000 + i) }
     else
       let m ← mkFreshLevelMVar
       modify fun s => { s with lholes := s.lholes.push { key := (e, 1000 + i), mvar := m, orig := l } }
@@ -323,6 +417,7 @@ partial def applyArgs (whole f : Expr) (items : Array (Expr ⊕ N))
         | some j => pure vals[j]!
         | none =>
           if said.contains (whole, k) then
+            modify fun s => { s with relied := s.relied.push (whole, k) }
             match ← inCtx (saidKind a bi) with
             | .read n => sk n
             | _ => pure a
@@ -330,6 +425,7 @@ partial def applyArgs (whole f : Expr) (items : Array (Expr ⊕ N))
             | none =>
               -- no place for a hole: the reading says the argument
               saidRef.modify (·.insert (whole, k))
+              modify fun s => { s with relied := s.relied.push (whole, k) }
               pure a
             | some d =>
               let m ← inCtx (mkFreshExprMVar (some d))
@@ -363,15 +459,24 @@ partial def sk (n : N) : SkM Expr := do
       applyArgs e (← constSk e.getAppFn)
         #[.inr (.leaf (e.getArg! 0) ""), .inr (.leaf (e.getArg! 1) ""), .inl (e.getArg! 2)]
     | .letIn x t vn bn fv nd =>
+      -- the type of a `let` is not written in the reading: a hole, unless the reading says it
       let vs ← sk vn
       let outer := (← get).lctx
-      addDecl fv x t .default
+      let ty ← if (← (saidRef.get : IO _)).contains (e, 2000) then
+          modify fun s => { s with relied := s.relied.push (e, 2000) }
+          pure t
+        else
+          let m ← inCtx mkFreshTypeMVar
+          modify fun s => { s with holes := s.holes.push { key := (e, 2000), mvar := m, orig := t, kind := 1, lctx := s.lctx } }
+          pure m
+      addDecl fv x ty .default
       let bs ← sk bn
       let lam ← inCtx (mkLambdaFVars #[fv] bs)
       modify fun s => { s with lctx := outer }
-      return .letE x t vs lam.bindingBody! nd
+      return .letE x ty vs lam.bindingBody! nd
   | .op rule head cs =>
     let whole := rebuild n
+    if (asLean (← getEnv) n).isSome then return whole
     if rule == "imp" then return .forallE `a (← sk cs[0]!) (← sk cs[1]!) .default
     let f ← constSk head.getAppFn
     let hargs := head.getAppArgs
@@ -386,6 +491,7 @@ partial def sk (n : N) : SkM Expr := do
       (same := fun k => if arith && (k == 1 || k == 2) then some 0 else none)
   | .app _ fn args =>
     let whole := rebuild n
+    if (asLean (← getEnv) n).isSome then return whole
     let f ← match fn with
       | .const e _ => constSk e
       | _ => sk fn
@@ -400,6 +506,10 @@ partial def sk (n : N) : SkM Expr := do
           | some tn => sk tn
           | none => pure ty)
       else pure ty
+    -- the type of any other binder is printed with the binder (`binderText`, the rows of the
+    -- table, the header of the parameters): it is given
+    unless kind == "all" && prop do
+      modify fun s => { s with relied := s.relied.push (mkNatLit 0, 3000) }
     -- a hole is made in the scope of the binders around it, and of no other
     let outer := (← get).lctx
     addDecl fv name ty bi
@@ -437,7 +547,7 @@ def localInstancesOf (lctx : LocalContext) : MetaM LocalInstances := do
 /-- One run of the procedure. `none`: every hole is filled with its original. Otherwise the
 place the reading has to say next: the type of a written number first, then an argument,
 then a universe level, then an instance; among equals the first in the order of reading. -/
-def analyzeOnce (n : N) : MetaM (Option (Expr × Nat)) := do
+def analyzeOnce (n : N) : MetaM (Option (Expr × Nat) × Array (Expr × Nat)) := do
   let saved ← saveState
   try
     let (skel, st) ← (sk n).run { lctx := ← getLCtx }
@@ -483,7 +593,11 @@ def analyzeOnce (n : N) : MetaM (Option (Expr × Nat)) := do
         let v ← instantiateLevelMVars l.mvar
         if !(v == l.orig || v.isEquiv l.orig) then
           if (best.map (fun b => decide (b.1 > 2))).getD true then best := some (2, l.key)
-      return best.map (·.2)
+      -- nothing more to say: then the term with every hole filled has to be a term Lean
+      -- accepts; a check that fails here is not passed over
+      if best.isNone then
+        check (← instantiateMVars skel)
+      return (best.map (·.2), st.relied)
   finally saved.restore
 
 /-- Run the procedure for a term the record reads, saying more until nothing is left that
@@ -500,10 +614,12 @@ def ensureAnalyzed (n : N) : MetaM Unit := do
   let mut done := false
   while fuel > 0 && !done do
     fuel := fuel - 1
-    match ← (try (some <$> analyzeOnce n) catch _ => pure none) with
+    match ← (tryCatchRuntimeEx (some <$> analyzeOnce n) (fun _ => pure none)) with
     | none => giveUp "reading-not-checked"; done := true
-    | some none => done := true
-    | some (some key) =>
+    | some (none, relied) =>
+      reliedRef.modify (·.insert e relied)
+      done := true
+    | some (some key, _) =>
       if (← (saidRef.get : IO _)).contains key then giveUp "reading-not-checked"; done := true
       else saidRef.modify (·.insert key)
   unless done do giveUp "reading-not-checked"
@@ -534,7 +650,9 @@ def readsBack (e : Expr) (text : String) : MetaM Bool := do
     inModuleEnv do
       let env ← getEnv
       match Parser.runParserCategory env `term text with
-      | .error _ => return false
+      | .error m =>
+        if (← IO.getEnv "READBACK_TRACE").isSome then IO.eprintln s!"  parse: {m}"
+        return false
       | .ok stx =>
         let lctx ← getLCtx
         let insts ← localInstancesOf lctx
@@ -543,20 +661,26 @@ def readsBack (e : Expr) (text : String) : MetaM Bool := do
             let v ← Term.elabTerm stx none
             Term.synthesizeSyntheticMVarsNoPostponing
             instantiateMVars v))
+        if (← IO.getEnv "READBACK_TRACE").isSome && v != e then IO.eprintln s!"  read: {v}"
         if v.hasMVar || v.hasSyntheticSorry || v.hasSorry then return false
         if v == e then return true
         return (← unfoldMatchers v) == (← unfoldMatchers e)
-  catch _ => return false
+  catch ex =>
+    if (← IO.getEnv "READBACK_TRACE").isSome then IO.eprintln s!"  elab: {← ex.toMessageData.toString}"
+    return false
   finally saved.restore
 
+/-- The printings tried after Lean's usual one, each more explicit than the one before; the
+last makes every argument, universe and proof explicit. -/
 def ladder : List (Options → Options) :=
+  let m (o : Options) : Options := o.setBool `pp.match false
   let o1 (o : Options) : Options :=
     ((o.setBool `pp.fullNames true).setBool `pp.funBinderTypes true).setBool `pp.numericTypes true
   let o2 (o : Options) : Options :=
     ((((((((o1 o).setBool `pp.explicit true).setBool `pp.universes true).setBool `pp.natLit true).setBool
       `pp.proofs true).setBool `pp.match false).setBool `pp.structureInstances false).setBool
       `pp.fieldNotation false).setBool `pp.coercions false
-  [o1, o2]
+  [m, o1, m ∘ o1, o2]
 
 /-- The pieces of an identifier-like token of a printed text. -/
 def tokensOf (s : String) : List String :=
@@ -564,7 +688,14 @@ def tokensOf (s : String) : List String :=
 
 /-- Lean's notation of a term, as printed segments, checked to read back. -/
 def leanSegs (e : Expr) : MetaM String := do
-  if let some s := (← (rtRef.get : IO _))[e]? then return s
+  -- every constant of a part in Lean's notation is shown, in the text or in the names line:
+  -- the notations of their modules are the ones the part is printed and read with
+  let mut shown := e.getUsedConstants
+  for d in ← getLCtx do shown := shown ++ d.type.getUsedConstants
+  see shown
+  let seen := (← (visibleRef.get : IO _)).size
+  if let some (s, k) := (← (rtRef.get : IO _))[e]? then
+    if k == seen then return s
   -- a variable whose name cannot be written (`x✝`) is printed and read by its plain name,
   -- as the rest of the reading shows it; if that name then means another variable, the
   -- text does not read back
@@ -572,7 +703,7 @@ def leanSegs (e : Expr) : MetaM String := do
   let lctx := lctx.foldl (fun l d =>
     if d.userName.hasMacroScopes then l.setUserName d.fvarId d.userName.eraseMacroScopes else l) lctx
   withLCtx lctx (← getLocalInstances) do
-    let s0 ← Generator.segsOrText e
+    let s0 ← inModuleEnv (Generator.segsOrText e)
     let mut out := s0
     let mut ok ← readsBack e (oneLine (segsPlain s0))
     let mut step := 0
@@ -587,7 +718,7 @@ def leanSegs (e : Expr) : MetaM String := do
           out := jarr [jq t]
           ok := true
           let s := step
-          ladderRef.modify fun (a, b) => if s == 1 then (a + 1, b) else (a, b + 1)
+          ladderRef.modify fun (a, b) => if s < ladder.length then (a + 1, b) else (a, b + 1)
     unless ok do
       if (← (unreadableRef.get : IO _)).isNone then
         unreadableRef.set (some "notation-does-not-read-back")
@@ -597,7 +728,7 @@ def leanSegs (e : Expr) : MetaM String := do
       let full := c.toString (escape := true)
       unless toks.contains full do
         leanNamesRef.modify fun a => if a.contains c then a else a.push c
-    rtRef.modify (·.insert e out)
+    rtRef.modify (·.insert e (out, seen))
     return out
 
 end Readback

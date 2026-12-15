@@ -39,15 +39,18 @@ reader must be able to see (Nat against Int subtraction, a position against a ke
 scope of a negation, …). With `--must-differ <file>` the program compares, for every pair,
 the structured text with every unfolding, the table form and the one-line form; it prints
 `must-differ: <n> pairs, <k> failures, <u> pairs without any reading` and ends with exit
-code 1 if a pair has the same text in any of the three, or if exactly one of the two has
+code 1 if a pair has the same text in any of these forms, or if exactly one of the two has
 no reading (a pair of two propositions without a reading cannot be mistaken and is counted
 apart). This checks the listed pairs only, and only that the texts
 differ, not that either text is right.
 
 The program also ends with exit code 1 when two records of the whole export with different
 propositions have the same text in any form (`text`, `textUnfolded`, `tableText`,
-`linearText`); records whose propositions are the same term are excepted and listed in
-`summary.txt`.
+`linearText`). Two classes are excepted and listed in `summary.txt`: records whose
+propositions are the same term, and records whose propositions are the same up to the
+unfolding of reducible definitions (`x > 0` and `0 < x`, an abbreviation and its body) —
+the reading does not tell these apart, by the same notion of "the same term" as the rule
+below.
 
 For looking at one record while developing: the environment variable `READBACK_TRACE`
 prints, per record, the term with holes, the failures of its type check and the texts
@@ -87,7 +90,7 @@ can be recovered mechanically from what it does say. Per record the reading is t
 into a term with a hole at every place it does not say — every argument that is not
 written (a type, a value, an instance; of a constant, of a bound variable used as a
 function, of an operation read by a fixed phrase), the universe levels of constants, the
-type of a written number. Type checking with unification, instance resolution at the type
+type of a written number, the type of a `let`. Type checking with unification, instance resolution at the type
 each instance hole has then, and Lean's default that a number nothing fixes is a natural
 number fill the holes. A hole filled with the original term (up to the unfolding of
 reducible definitions and to proofs) stays unsaid; otherwise one place is added to what
@@ -99,20 +102,47 @@ reading (`reading-not-checked`). What is said is printed after the name, or afte
 bracketed expression: `［型引数 α := T］`, `［書かれていない引数 n := v］` (read by the
 ordinary rules, path `/~k` for argument k), `［既定でないインスタンス inst := ‹…›］` (Lean's
 notation, reason `hidden-instance`, class C), `［宇宙レベル u := 1］`; a number as
-`2（自然数）` / `2（整数）`. The argument that the text determines the term with holes is
-not proved, and the procedure is trusted elaborator code.
+`2（自然数）` / `2（整数）`; the type of a `let` after its variable, `x（T）`. The argument
+that the text determines the term with holes is not proved, and the procedure is trusted
+elaborator code.
+
+The rule is enforced on the printed text, not only followed by the printing code: the
+check records every place it took as said, per occurrence, and the type of every binder
+it took as printed; every piece of a line that says such a place carries its key
+(`Seg.said`, not part of the JSON). For each of the three forms, and for every unfolded
+definition, the keys carried must be exactly the recorded ones; an alias counts with what
+it stands for, and its definition in the legend must carry the same keys. If not, the
+record gets no reading (`reading-not-checked`, with the form in `part`). A fixed phrase
+that does not show a term as a term (`x は「有り」であり、その中身は v である`, `x は true
+である`, the rows of the table of equations) is used only where nothing has to be said
+about that term. The printing code and the check decide by one function (`asLean`) which
+applications stay in Lean's notation.
+
+Names: a constant is shown by the shortest ending of its name that no other constant of
+the reading shares and that is neither a name a variable of the reading is shown by (any
+binder, at any depth, unfolded definitions included) nor a word of a fixed phrase (`true`,
+`false`, `NULL`, …); a field is a constant in this sense (`x の Report.target` where two
+fields `target` occur). A variable named like a word of a fixed phrase is shown as
+`true#変数`. After printing it is checked that no name is shown for two things; otherwise
+the record gets no reading (`names-not-unique`).
 
 A part left in Lean's notation, and every type, is printed so that it reads back: the
 text is parsed and elaborated in the context of the part and compared with the term. If
 Lean's usual printing does not read back, the part is printed with full names, binder
 types and numeric types, then with every argument, universe and proof explicit; if none
 reads back the record gets no reading (`notation-does-not-read-back`, with the part in
-`part`). A constant of such a part whose full name is not in the text is listed in a
+`part`). Printing and reading back use the notations (parser tables, unexpanders,
+delaborators) and the instances of the Lean distribution and of the modules that declare a
+constant the reading shows, so that a notation declared in an unrelated module changes no
+reading. Not restricted in this way: other attributes a module can set on constants of
+another module (`@[coe]`, `@[reducible]`, `default_instance`, unification hints). A constant of such a part whose full name is not in the text is listed in a
 second names line.
 
 Every name (of a variable, a constant, a field), type, literal and part in Lean's notation
-is emitted through one function (`safeName`): a character that breaks a line (U+2028 and
-U+2029 included) and a sign of the frame of a reading (`＝ 、 ： 【 】 〔 〕 ‹ › ［ ］ （ ） 「 」 ▸ ↳ 。`
+is emitted through one function (`safeName`; `safeQuoted` for a literal, which Lean has
+already quoted): a character that breaks a line, cannot be seen, changes the direction of
+the text or is a space other than the ordinary one (U+2028, U+2029, zero-width characters,
+U+202E, the no-break space, …), the backslash itself in a name, and a sign of the frame of a reading (`＝ 、 ： 【 】 〔 〕 ‹ › ［ ］ （ ） 「 」 ▸ ↳ 。`
 and the full-width space) is written `\u{…}`. A text of an author shown inside a line gets
 the same for line breaks and the brackets of the frame. The JSON members `author` and
 `context` hold the texts of the author as written; a viewer has to treat them as text.
@@ -157,18 +187,20 @@ proposition.
 | `text` | form (b) as plain text, defined predicates folded (a line that can be unfolded ends with `▸`) |
 | `textUnfolded` | the same with every unfolding shown |
 | `tableText` | form (c) as plain text |
-| `linearText` | form (a): the word-for-word reading on one line |
+| `linearText` | form (a): the line of the parameters (if any), the word-for-word reading on one line, the definitions of the aliases it uses |
 | `names` | the constants the reading shows by a shorter name than their full one: `short`, `full`. Every text form ends with one line that lists them (the phrase `names`), so that the text itself tells apart constants with the same short name; `stats` and the line counts do not include that line. A private name is given with its module (`_private.<Module>.0.<Name>`) |
 | `leanNames` | the constants of parts in Lean's notation and of types whose full name is not in the printed text (full names). When there are any, every text form ends with a second line that lists them (the phrase `lean-names`) |
-| `said` | the number of places the reading says although nobody wrote them (arguments, universe levels, types of numbers) |
-| `notationSteps` | `[a, b]`: the number of parts in Lean's notation that read back only with full names and binder types (a), or only with everything explicit (b) |
+| `said` | the number of places the reading says although nobody wrote them (arguments, universe levels, types of numbers, types of `let`) |
+| `notationSteps` | `[a, b]`: the number of parts in Lean's notation that did not read back in Lean's usual printing and read back in one of the intermediate printings — `match` shown as an application, full names with binder types and numeric types, both — (a), or only with everything explicit (b) |
 | `constants` | every constant the reading names (full names) |
 | `constantsWithoutAuthorMeaning` | those of them without a `意味:` text |
 | `distributionConstantsWithoutPhrase` | the constants of the Lean distribution that the reading shows by name because no phrase covers them; they count as names without an explanation |
 | `stats` | `size` (nodes of the display model), `class`, `nodes` (reading nodes per class), `reasons` (reason codes of parts left in Lean's notation), `unfolded`, `depth`, `mutants`, `mutantsReadDifferently` |
 
 A record without a reading has `reading: null` and `none: "<reason>"`
-(`notation-does-not-read-back` with the member `part`, `reading-not-checked`, a failed
+(`notation-does-not-read-back` with the member `part`, `reading-not-checked` — the check of
+what is left unsaid did not run to its end, or, with the member `part`, a text form does
+not carry what the check took as said —, `names-not-unique` with `part`, a failed
 read-back comparison, `exception: …`). In the present run two constructed cases have none
 (a private constant of another module inside a `match`); no record of the three real
 corpora.
@@ -197,7 +229,7 @@ A node with an empty `head` that is a member of a list is shown under the frame 
 | `t` | members | meaning |
 |---|---|---|
 | `fixed` | `s` | text of a fixed phrase |
-| `var` | `s` | a bound variable (a later variable of the same name is `name#2`, …; a variable of an unfolded definition whose name is in scope gets a prime); escaped as described above |
+| `var` | `s` | a bound variable (a later variable of the same name is `name#2`, …; a variable of an unfolded definition whose name is in scope gets a prime; a variable named like a word of a fixed phrase is `name#変数`); escaped as described above |
 | `const` | `s`, `n` | a constant by its short name, with its full name |
 | `lit` | `s` | a literal; a string as Lean writes it, with `"`, `\` and line breaks escaped; a character as `'a'` |
 | `type` | `s`, `parts` | a type in Lean's notation, in the printing that reads back; a part that names a constant is `[full, shown]` |
@@ -248,5 +280,6 @@ be read), `hidden-instance` (an instance argument the reading has to say), `hidd
 - `ReadbackCases.lean`, `ReadbackCases/Third.lean` (after the cases of the third review),
   `ReadbackCases/PrivA.lean`, `PrivB.lean` (private constants of the same name in two
   modules), `ReadbackCases/Inst.lean` (an instance of high priority declared in one
-  module), `cases/must-differ.txt` — the constructed propositions and the pairs that must
+  module), `ReadbackCases/Fourth.lean` (after the cases of the fourth review),
+  `ReadbackCases/Notation.lean` (notations declared in one module), `cases/must-differ.txt` — the constructed propositions and the pairs that must
   read differently.
