@@ -202,7 +202,7 @@ table.spec th { background: var(--panel); font-size: .86rem; }
 .rd-why { font-size: .8rem; color: var(--warn); margin-left: .3em; }
 .rd-expand { margin: .1em 0 .3em 1.2em; } .rd-expand > summary { cursor: pointer; font-size: .9rem; color: var(--accent); }
 .rd-legend { margin-top: .5em; padding-top: .3em; border-top: 1px solid var(--rule2); font-size: .95rem; }
-.rd-linear { font-size: .93rem; } pre.rd-plain { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--sans); font-size: .9rem; background: var(--paper); border: 1px solid var(--rule); padding: .5em .8em; margin: .2em 0; line-height: 1.7; }
+.rd-linear { font-size: .93rem; white-space: pre-wrap; overflow-wrap: anywhere; } pre.rd-plain { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--sans); font-size: .9rem; background: var(--paper); border: 1px solid var(--rule); padding: .5em .8em; margin: .2em 0; line-height: 1.7; }
 th.by-author, td.by-author { background: var(--panel); font-size: .9em; }
 [data-rp] { cursor: default; }
 
