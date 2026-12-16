@@ -12,11 +12,14 @@
 //!    table ends the run here, decided by this code: unusable input (3)**;
 //! 3. with `--out` and file names known from the plan: asks whether the files may be written (step 9) before
 //!    anything is run, so that a refused output does not come after a long run;
-//! 4. for a pipeline: **reads the compiled artifacts** (`read::stable_input_document`: read, read again and
-//!    compared, so that what is handed on is one consistent content, the one of the start of the run; they are
-//!    not read again later). **Decided by this code**: artifacts that keep changing while they are read —
-//!    unusable input (3, cause `sourcesChanging`);
-//! 5. **takes the build area, copies the sources and asks `lake` for the environment** (`workspace`, the code
+//! 4. (nothing the run judges is read before step 5 has the lock of the build area: until the confirmation
+//!    review of this design the compiled artifacts were read here, before the lock was waited for, and a
+//!    run that had waited judged new proofs against an old artifact);
+//! 5. **takes the build area — waiting for its lock while another run of the project is going on —, copies
+//!    the sources and, for a pipeline, reads the compiled artifacts in the same two passes** (`area::Area::fill`:
+//!    sources and artifacts are one consistent content, that of one moment; they are not read again later;
+//!    sources or artifacts that keep changing while they are read — unusable input, 3, cause
+//!    `sourcesChanging`) **and asks `lake` for the environment** (`workspace`, the code
 //!    `translate` uses too: `Workspace::open`; the ends it decides — `lakefileNotToml` (4), no lakefile,
 //!    `manifestMissing`, `buildAreaNotOwn`, `sourcesNotCopied`, `sourcesChanging`, `projectDoesNotBuild` for
 //!    a failing `lake env` (3), failures of the area and of `lake` (5) — are listed in its head). From here
@@ -142,13 +145,13 @@ use flowtract_core::value::{self, Value};
 
 use crate::area;
 use crate::bounded::{self, Bounds, Gate, Stopped};
-use crate::read::{exchange_with, options_of, stable_input_document};
+use crate::read::{exchange_with, options_of};
 use crate::translate::{bundle, failed, located, obj, pipeline_head, plain_name, project_places, protocol_of, values, Answers, Inputs, Run, Tools};
 use crate::workspace::{self, Refusal, Workspace};
 use crate::{shown, Outcome};
 
 /// What `verify`, `check` and `instruct` do and what they do not restrict, as stated in the usage text.
-pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake, in the build area of Flowtract inside the project (the directory .flowtract: every run removes .flowtract/build, copies into it the sources of the project and of every package lake-manifest.json names by a local path as they are at the start of the run — directories named .lake, .flowtract and .git are left out — and runs lake build in the copy for the modules flowtract.toml names under [verify], first the specification, then the proofs; what is verified is the content of that copy, also when a source is edited while the run is going on; nothing an earlier run compiled of the project or of those packages is used again; packages pinned to a git revision are used as lake finds them in the packages directory of the project, and so is the formal package of Flowtract; the build directory .lake/build of the project is neither read nor changed; the compiled Dataform or dbt artifacts are read once, at the start; a project with a lakefile.lean ends with 4, one without lake-manifest.json with 3 (run lake update once), sources or artifacts that keep changing while they are read at the start with 3; a compiled specification that is not, when it is judged, the one the first phase gave ends the run with 3; building runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch and build what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated and nobody changed since (the first line of each of the three files of instruct carries the SHA-256 of the rest), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
+pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake, in the build area of Flowtract inside the project (the directory .flowtract: every run takes the lock of the area, waiting while another run of the project is going on, removes .flowtract/build, copies into it the sources of the project and of every package lake-manifest.json names by a local path as they are then — directories named .lake, .flowtract and .git are left out, and no link is followed: a symbolic link or junction there that leads to a file or a directory ends the run with 3 — and runs lake build in the copy for the modules flowtract.toml names under [verify], first the specification, then the proofs; what is verified is the content of that copy, also when a source is edited while the run is going on; nothing an earlier run compiled of the project or of those packages is used again; packages pinned to a git revision are used as lake finds them, each in its directory of the packages directory of the project, and so is the formal package of Flowtract; the build directory .lake/build of the project is neither read nor changed; the compiled Dataform or dbt artifacts are read under the same lock, in the same two readings as the sources, so that sources and artifacts are those of one moment (every file is read twice and must be the same file with the same bytes, size and times at both readings; not seen: a write through a memory mapping that is undone between the readings, times that are set back); a project with a lakefile.lean ends with 4, and so does a project that names by a local path a package that has a lakefile.lean or for which the manifest names another configuration file than lakefile.toml; a project without lake-manifest.json ends with 3 (run lake update once), sources or artifacts that keep changing while they are read with 3 (a file inside the project that a program keeps writing has this effect); a compiled specification that is not, when it is judged, the one the first phase gave ends the run with 3; building runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch and build what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated and nobody changed since (the first line of each of the three files of instruct carries the SHA-256 of the rest), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
 
 const INPUT_SCHEMA: &str = "flowtract-verify-input/1";
 const STEP_SCHEMA: &str = "flowtract-verify-step/1";
@@ -544,14 +547,13 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
         permitted(operation, out, &plan.files, overwrite, &inputs, tools, run)?;
     }
 
-    // --- for a pipeline: the compiled artifacts, as one consistent content, at the start of the run
-    let read = match plan.pipeline {
-        true => Some(stable_input_document(&plan.translate_options).map_err(|m| because("sourcesChanging", Outcome::Input(format!("{} and nothing was verified", m))))?),
-        false => None,
-    };
-
-    // --- the build area: locked, cleared, the sources copied; from here on the copy is what is read
-    let workspace = Workspace::open(&looked, run, NOTHING).map_err(refused)?;
+    // --- the build area: locked (after waiting for another run), cleared; then the sources are copied
+    // and, for a pipeline, the compiled artifacts read, in the same two passes: one moment for everything
+    // the run judges. From here on the copy is what is read
+    let mut workspace = Workspace::open(&looked, run, NOTHING, plan.pipeline.then_some(plan.translate_options.as_slice())).map_err(refused)?;
+    let read = workspace.sources.read.take();
+    // the places of the project as its flowtract.toml of the copy names them
+    inputs.read.extend(project_places(&looked.dir, &workspace.settings));
     let (manifest, environment) = (&workspace.settings, &workspace.environment);
     let Some(config) = manifest.verify.clone() else {
         return Err(no_table());

@@ -107,7 +107,7 @@ the Lean project the invocation names with the Lean build tool (`Program.leanEla
 specification and, where proofs are checked, the proofs. They do not build into the build
 directory of the user (`.lake/build` inside the project), which they neither read, change
 nor remove, and they do not build the sources where they lie: they build **a copy of the
-sources taken at the start of the run**, in a directory of Flowtract's own inside the
+sources taken when the run has the lock of the build area**, in a directory of Flowtract's own inside the
 project, the build area `.flowtract` (`areaName`). What Flowtract itself does there is
 modelled: it writes its own file of the area (`Effect.writeArea`: the lock file;
 `areaFiles`); **at the start of every run** it clears the build directory of the area
@@ -118,14 +118,18 @@ and it fills the directory of the run (`Effect.fillArea`) with the copy the buil
 builds: the files of the project directory, the files of the directory of every package
 that the manifest of the project (`lake-manifest.json`) names by a local path — directly
 or through another such package; the formal package of Flowtract excepted, see below —,
-each without its directories `.lake`, `.flowtract` and `.git` (a link is followed: the
-file or directory it leads to is copied, as the build would read it); the `lakefile.toml` of the project and of each of these packages with the
+each without its directories `.lake`, `.flowtract` and `.git` (no link is followed: a
+link that leads to a file or a directory ends the run as unusable input, a link that
+leads nowhere is left out); the `lakefile.toml` of the project and of each of these packages with the
 output directories of the package taken out (lake's defaults inside the copy apply), and
 the manifest in which the copied packages are named at their copies. The copy is made
 while nothing of it changes: the sources are read again after they were copied, and the
 copy is made anew if a file differs (the shell gives up after a few attempts: unusable
-input). So what a run builds and judges is one consistent content of the sources, the
-content they had when the run began; a source that is edited afterwards changes nothing
+input). The compiled artifacts the invocation names are read in the same passes (they
+are inputs the invocation names: `readFile`). So what a run builds and judges is one
+consistent content of the sources and of the artifacts, the content they had at one
+moment after the run took the lock, as far as the shell can see a change (what it cannot
+see is stated in `TrustBoundary` and in the reports); a source that is edited afterwards changes nothing
 of that run. Nothing an earlier run compiled of the project's own modules or of the
 modules of a package named by a local path is used again: every run compiles them from
 the copy, whatever a source reads while it is elaborated (a file inside the directory of
@@ -278,8 +282,9 @@ inductive Effect where
   /-- Fill the directory of the run in the build area of the Lean project in directory
   `project` with the copy of the sources that the run builds: the files of the project
   directory and of the directories of the packages its manifest names by a local path
-  (without their directories `.lake`, `.flowtract` and `.git`; a link is followed, so
-  the content it leads to is copied, also from a place outside the project), the
+  (without their directories `.lake`, `.flowtract` and `.git`; no link is followed: a
+  link that leads to a file or a directory ends the run before anything is built, so
+  nothing from a place a link leads to is copied), the
   lakefiles with the output directories taken out, and the manifest that
   names the copies. Done once per run, after `clearArea`, into the new directory of the
   run. It creates files inside `.flowtract/build` only; when the sources change while
@@ -289,8 +294,8 @@ inductive Effect where
   意味: ディレクトリ `project` の Lean プロジェクトのビルド領域にある、この実行のディレクトリに、
   この実行がビルドするソースの写しを置くこと。写すのは、プロジェクトのディレクトリのファイルと、
   プロジェクトのマニフェストがローカルパスで挙げるパッケージのディレクトリのファイル（それぞれの
-  `.lake`、`.flowtract`、`.git` を除く。リンクはたどり、指す先の内容を写す。指す先が
-  プロジェクトの外でも写す）、出力先の指定を取り除いた lakefile、
+  `.lake`、`.flowtract`、`.git` を除く。リンクはたどらない。ファイルやディレクトリを指すリンクが
+  あれば、何もビルドせずに実行を終えるので、リンクの指す先の内容を写すことはない）、出力先の指定を取り除いた lakefile、
   写しの場所を指すマニフェストである。実行ごとに 1 回、`clearArea` の後に行う。書くのは
   `.flowtract/build` の中だけである。写している間にソースが変わったときは、自分が作った
   途中の写し（この実行のディレクトリの中）を削除して作り直す。ほかには何も削除しない。

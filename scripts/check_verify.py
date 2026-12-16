@@ -69,7 +69,12 @@ and a Lean project to the printed report, delivers those decisions:
   run builds its copy of the sources, and the run ends as a run on the content of its start, with that
   identification, while the next run ends as a run on the new content; with a program that rewrites the
   source of the requirement, or the compiled artifact, with two contents in turn during whole runs, every
-  run ends as unusable input or as a run on one of the two contents;
+  run ends as unusable input or as a run on one of the two contents; a run that waits for the lock of
+  the build area while another run of the project is going on, and during whose wait the compiled
+  artifact and the proofs are both replaced once, ends as a run on the new artifact and the new proofs
+  (the artifact is read under the lock, with the sources); a link inside the project that leads to a
+  directory or to a file ends the run with 3 (`sourcesNotCopied`), one that leads nowhere is left out; a
+  package named by a local path for which the manifest names another configuration file ends with 4;
 * Linux and macOS only (printed as SKIPPED on Windows): a run whose proof file starts a program that stays
   in the process group and then waits is ended by SIGINT, SIGTERM, SIGQUIT, SIGHUP and by the time limit;
   it ends with 128 plus the number of the signal (5 for the limit), and lake, the compiler and the started
@@ -146,6 +151,7 @@ It does not assert the wording of a reason. Standard library only. Nothing is wr
 directory (and the directory `--answers` names), except the build area `.flowtract` of the two fixture
 projects (ignored by Git), into which the commands build when they are given those projects.
 """
+import hashlib
 import json
 import os
 import re
@@ -1602,14 +1608,50 @@ def check_package_places(r, made):
     gone = project.parent / "gone-directory"
     gone.mkdir()
     if link_directory(project / "Shop" / "nowhere", gone):
+        # no link is followed (the confirmation review: a junction that a program kept pointing at two
+        # unchanged directories in turn gave, in 5 of 40 runs, a copy that mixed the two): a link to a
+        # directory inside the copied set is refused by every command
+        (gone / "Extra.lean").write_text("def Extra.x := 1\n", encoding="utf-8", newline="\n")
+        ends, translated = every_command(project)
+        check(all(code == 3 and cause == "sourcesNotCopied" and not established for code, cause, established in ends),
+              f"a link to a directory inside the project: verify, check and instruct end with 3 and the cause sourcesNotCopied ({[(c, k) for c, k, _ in ends]})")
+        check(translated[0] == 3 and "sourcesNotCopied" in translated[1] and "TRANSLATION SUCCEEDED" not in translated[1], f"and translate ends with 3 and names the same rule (exit {translated[0]})")
+        (gone / "Extra.lean").unlink()
         gone.rmdir()
         linked = verified(r, project)
         check(linked[0] == 0 and linked[2], f"a link that leads nowhere is left out, and the run goes on (exit {linked[0]}, cause {linked[3]!r})")
         unlink_directory(project / "Shop" / "nowhere")
-        print(f"  a directory named .Lake: exit {end[0]} ({end[3]}); a link that leads nowhere: exit {linked[0]}")
+        print(f"  a directory named .Lake: exit {end[0]} ({end[3]}); a link to a directory: exits {[c for c, _, _ in ends]}, translate exit {translated[0]}; a link that leads nowhere: exit {linked[0]}")
     else:
         gone.rmdir()
         print(f"  a directory named .Lake: exit {end[0]} ({end[3]}); a link could not be made here: not checked")
+    try:
+        os.symlink(project / "Shop" / "Inputs.lean", project / "Shop" / "Linked.lean")
+        linked = verified(r, project)
+        check(linked[0] == 3 and linked[3] == "sourcesNotCopied" and not linked[2], f"a link to a file inside the project: unusable input with the cause sourcesNotCopied (exit {linked[0]}, cause {linked[3]!r})")
+        os.unlink(project / "Shop" / "Linked.lean")
+        print(f"  a link to a file: exit {linked[0]} ({linked[3]})")
+    except OSError:
+        print("  a symbolic link to a file could not be made here (on Windows it needs a right of its own): not checked")
+
+    # --- the manifest names another configuration file for a package required by a local path (edited by
+    # hand; found by the confirmation review: the file named the build directory, and the package was
+    # judged by its stale compilation): outside the supported range, for every command
+    project, directory, flag = with_helper("config-file", lambda project: project.parent / "helper", 'path = "../helper"')
+    built = lake_build(r, project, f"{TEST}.Proofs")
+    if check(built.returncode == 0, f"configFile: the project builds with lake ({text(built.stdout + built.stderr)[-300:]})"):
+        elsewhere = (project / ".lake" / "packages" / "zz").as_posix()
+        (directory / "alt.toml").write_text(f'buildDir = "{elsewhere}"\n' + (directory / "lakefile.toml").read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+        manifest = json.loads((project / "lake-manifest.json").read_text(encoding="utf-8"))
+        for package in manifest["packages"]:
+            if package["name"] == "helper":
+                package["configFile"] = "alt.toml"
+        (project / "lake-manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8", newline="\n")
+        ends, translated = every_command(project)
+        check(all(code == 4 and cause == "lakefileNotToml" and not established for code, cause, established in ends),
+              f"a package required by a local path for which the manifest names another configuration file: verify, check and instruct end with 4 and the cause lakefileNotToml ({[(c, k) for c, k, _ in ends]})")
+        check(translated[0] == 4 and "lakefileNotToml" in translated[1] and "TRANSLATION SUCCEEDED" not in translated[1], f"and translate ends with 4 and names the same rule (exit {translated[0]})")
+        print(f"  the manifest names another configuration file for a package: exits {[c for c, _, _ in ends]}, translate exit {translated[0]}")
 
 
 REWRITER = r"""import os, sys, time
@@ -1732,6 +1774,7 @@ def check_edited(r, made):
     end = verified_with(r, project, moving)
     check(end == by_sql["with the filter"], "a run afterwards, with nothing rewritten, ends as at first")
     check_two_states(r, made)
+    check_lock_wait(r, made)
 
 
 TWO_STATES = r"""import os, sys, time
@@ -1826,6 +1869,72 @@ def check_two_states(r, made):
     (directory / "Proofs.lean").write_bytes((stash / "Pb").read_bytes())
     after = verified(r, project)
     check(after[:3] == state_b[:3], f"a run afterwards, with nothing replaced, ends as the state the sources are in (exit {after[0]})")
+
+
+def check_lock_wait(r, made):
+    """A run that waits for the lock of the build area while another run of the project is going on, and
+    during whose wait the compiled artifact and the proofs are both replaced, once: the waiting run judges
+    the new artifact with the new proofs. (Found by the confirmation review: the artifact was read before the
+    lock was waited for and the sources after it, so the waiting run was established with the new proofs
+    against the old artifact, a pair that never existed.) Needs no race: only the wait."""
+    parent = made.tmp / "lock-wait"
+    if parent.exists():
+        remove_tree(parent)
+    project = made.project("dataform", "lock-wait")
+    set_post(project, "fun _ _ => True")
+    proofs = proofs_file(project)
+    set_proofs(project, WEAK_PROOF, "[]")
+    without_evidence = proofs.read_bytes()
+    set_proofs(project, WEAK_PROOF, ITEM % "")
+    with_evidence = proofs.read_bytes()
+    with_filter = (r.real / "dataform" / "compile.json").read_bytes()
+    without_filter = sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}")(project, made).read_bytes()
+    moving = made.tmp / "lock-wait-compile.json"
+
+    def put(path, data):
+        new = Path(str(path) + ".new")
+        new.write_bytes(data)
+        os.replace(new, path)
+
+    alone = {}
+    for name, (artifact, evidence) in {"old": (with_filter, without_evidence), "new": (without_filter, with_evidence), "mixture": (with_filter, with_evidence)}.items():
+        put(moving, artifact)
+        put(proofs, evidence)
+        alone[name] = verified_with(r, project, moving)
+    check(alone["old"][0] == 1 and alone["new"][0] == 1 and alone["mixture"][0] == 0,
+          f"neither the old state (artifact with the filter, no evidence) nor the new one (artifact without the filter, evidence) is established, and the old artifact with the new proofs would be (exits {alone['old'][0]}, {alone['new'][0]}, {alone['mixture'][0]})")
+    put(moving, with_filter)
+    put(proofs, without_evidence)
+    time.sleep(0.2)
+    command = r.command("verify", [*r.pipeline("dataform", project, ["--compiled", moving]), "--format", "json"])
+    before = run_dir(project)
+    first = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=r.env)
+    waited = time.perf_counter()
+    # the first run has the lock and builds its copy
+    while first.poll() is None and time.perf_counter() - waited < 120 and not (run_dir(project) != before and (copy_dir(project) / ".lake").exists()):
+        time.sleep(0.01)
+    second = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=r.env)
+    # the second run says that it waits (its first line), and only then are both inputs replaced
+    said = text(second.stderr.readline())
+    first_running = first.poll() is None
+    put(moving, without_filter)
+    put(proofs, with_evidence)
+    out_first, err_first = first.communicate()
+    out, err = second.communicate()
+    r.runs += 2
+    try:
+        report = json.loads(out)
+    except ValueError:
+        report = {}
+    end = (second.returncode, [x.get("statementDigest") for x in report.get("propositions", [])], says_established(out, err))
+    check("waiting" in said and first_running, f"the second run waited for the lock while the first was going on ({said.strip()[:80]!r})")
+    check(first.returncode == alone["old"][0] and not says_established(out_first, err_first), f"the first run ends as a run on the old state (exit {first.returncode})")
+    check(second.returncode != 0 and not end[2], f"the run that waited is not established on the old artifact with the new proofs (exit {second.returncode}, cause {cause_of(out)!r})")
+    check(end == alone["new"], f"it ends as a run on the new state, with that identification (exit {second.returncode} against {alone['new'][0]})")
+    named = json.dumps(report)
+    check(hashlib.sha256(without_filter).hexdigest() in named and hashlib.sha256(with_filter).hexdigest() not in named, "its report names the new artifact and not the old one")
+    check((copy_dir(project) / "Shop" / "PipelineTest" / "Proofs.lean").read_bytes() == with_evidence, "and the copy it built has the new proofs")
+    print(f"  both inputs replaced while a run waited for the lock: the first run exit {first.returncode}, the run that waited exit {second.returncode} (the new state alone: {alone['new'][0]}; the old artifact with the new proofs alone: {alone['mixture'][0]})")
 
 
 def verified_with(r, project, compiled):

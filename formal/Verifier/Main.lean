@@ -50,7 +50,7 @@ judgement:
   that cannot be computed is reported as the text `unavailable`, which differs from every
   digest;
 * **the project's own modules are read from the build area** (`Verifier.Kernel.builtModules`):
-  the shell copies the sources of the project, as they are at the start of the run, into a
+  the shell copies the sources of the project, as they are when the run has the lock of the build area, into a
   directory of the run inside `.flowtract/build` in the project (new and empty at the
   start of the run) and has `lake` compile the copy; the build directory `.lake/build` of
   the user is not read. The modules `flowtract.toml` names under
@@ -130,7 +130,7 @@ judgement:
   through `--shell-end` (`buildAreaNotOwn`, `lakefileNotToml`, `manifestMissing`,
   `sourcesNotCopied` — the sources of the project or of a package named by a local path
   cannot be copied into the build area —, `sourcesChanging` — the sources or the compiled
-  artifacts kept changing while they were read at the start of the run —,
+  artifacts kept changing while they were read —,
   `projectDoesNotBuild`,
   `firstPhaseBuiltMore` — after the first phase of the build the build area holds a
   compiled module that is not one of the files read as the

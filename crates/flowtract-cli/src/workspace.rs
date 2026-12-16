@@ -2,12 +2,16 @@
 //!
 //! All four read compiled Lean modules of the project the caller names — the requirement systems, the
 //! proofs, the declared schemas. None of them reads a build the user made: each takes the build area of
-//! Flowtract in the project (`area`), copies the sources as they are at the start of the run, and has `lake`
-//! compile the copy. So what a run reads is the compilation of one consistent content of the sources, made
-//! by that run.
+//! Flowtract in the project (`area`), waits for its lock, copies the sources as they are then, and has
+//! `lake` compile the copy. So what a run reads is the compilation of one consistent content of the
+//! sources, made by that run. The compiled Dataform or dbt artifacts of the run are read in the same two
+//! passes as the sources (`area::Area::fill`), so that sources and artifacts are those of one moment: until
+//! the confirmation review of that design the artifacts were read before the lock was waited for, and a
+//! run that had waited for another run judged new sources against old artifacts.
 //!
 //! In this order (`look`, then `open`, then `build` once or twice):
-//! 1. `look` — the project as it lies there, before anything is created: its `flowtract.toml` is read;
+//! 1. `look` — the project as it lies there, before anything is created: its `flowtract.toml` is read (for
+//!    the refusals of the callers that need no build; what the run judges is read again from the copy);
 //!    **decided by this code**: the project has a `lakefile.lean` — outside the supported range (4, cause
 //!    `lakefileNotToml`: the copy is built with a `lakefile.toml` in which the output directories are taken
 //!    out and the packages directory is set, and there is no such edit for a lakefile written in Lean); it
@@ -15,7 +19,8 @@
 //!    `lake-manifest.json` — unusable input (3, cause `manifestMissing`: `lake` would resolve the packages
 //!    anew, and Flowtract does not choose the versions of the packages; the user runs `lake update` once);
 //! 2. `open` — takes the build area (`area::Area::open`, with the lock held until the run ends), removes
-//!    `.flowtract/build` and makes the directories of the run (`begin`), copies the sources (`fill`) and
+//!    `.flowtract/build` and makes the directories of the run (`begin`), copies the sources and reads the
+//!    compiled artifacts (`fill`) and
 //!    looks at the copy as in step 1: **from here on only the copy is read** (`flowtract.toml`, the
 //!    lakefile, the manifest and the sources are those of the copy). **Decided by this code**: the area is
 //!    not Flowtract's own — unusable input (3, `buildAreaNotOwn`); the sources cannot be copied — unusable
@@ -227,8 +232,10 @@ fn lake(dir: &Path, args: &[String], run: &Run, cache: &Path) -> Result<(std::pr
 }
 
 impl Workspace {
-    /// Step 2. `nothing`: what the run did not do, for the messages ("nothing was verified").
-    pub(crate) fn open(looked: &Looked, run: &Run, nothing: &str) -> Result<Workspace, Refusal> {
+    /// Step 2. `nothing`: what the run did not do, for the messages ("nothing was verified"). `artifacts`:
+    /// the options that name the compiled artifacts of the run, if it reads any — they are read under the
+    /// lock, in the same two passes as the sources (`Sources::read`).
+    pub(crate) fn open(looked: &Looked, run: &Run, nothing: &str, artifacts: Option<&[(String, String)]>) -> Result<Workspace, Refusal> {
         let (typed, dir) = (&looked.typed, &looked.dir);
         let of_area = |f: Fault| match f {
             Fault::Input(cause, m) => Refusal::Input(cause, format!("{} and {}", m, nothing)),
@@ -239,7 +246,7 @@ impl Workspace {
         // --- the build area: locked; its build directory removed and made again; the sources copied
         let mut build_area = Area::open(dir, &shown(typed)).map_err(of_area)?;
         build_area.begin(&shown(typed)).map_err(of_area)?;
-        let sources = build_area.fill(dir, &shown(typed)).map_err(of_area)?;
+        let sources = build_area.fill(dir, &shown(typed), artifacts).map_err(of_area)?;
         // --- from here on the copy is what is read
         let settings = settings(&sources.project, typed)?;
         lake_files(&sources.project, typed, nothing)?;

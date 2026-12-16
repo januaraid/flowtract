@@ -877,12 +877,26 @@ formal model. What it rests on and does not establish:
   directory and the directory of every package the manifest of the project names by a
   local path, directly or through another package, without their directories `.lake`,
   `.flowtract` and `.git` — into the build area of Flowtract inside the project
-  (`.flowtract/build`), reads them a second time and compares the bytes and what the
+  (`.flowtract/build`), under the lock of that area (a run waits while another run of
+  the project is going on, and reads nothing it judges before it has the lock), reads
+  them a second time and compares the bytes and what the
   file system says about every file and directory at both readings — which file it is,
-  its size, the times of its last change — (so the copy is the content of one moment,
-  unless a file was changed and changed back in between by a program that also set its
-  times back, or the file system does not keep these facts or has another clock than the
-  machine; sources that keep changing end the run as unusable input), and has `lake` build the copy (with the
+  its size, the times of its last change. No link is followed: a link inside these
+  directories that leads to a file or a directory ends the run as unusable input (what a
+  link leads to can be exchanged without a trace in the copied directory; the
+  confirmation review obtained a mixed copy through a junction that a program kept
+  pointing at two unchanged directories). What the comparison shows: every file had the
+  same bytes, identity, size and times at two readings, and all first readings came
+  before all second readings. What it does not show: that no program wrote in between —
+  a write through a memory mapping changes neither time of a file on Windows while the
+  mapping is open, and on Linux only when the pages are written back, so that a program
+  that changes a file through a mapping and changes it back between the readings is not
+  seen (the confirmation review obtained a mixed copy in 6 of 30 runs against such a
+  program; a stated limit, reported to the owner as an open item); a program that sets
+  the times of a file back; a directory above the copied directories that is exchanged
+  while they are read; a file system that does not keep these facts or has another clock
+  than the machine. Sources that keep changing end the run as unusable input. Then the
+  shell has `lake` build the copy (with the
   `lakefile.toml` of the project and of each copied package without the keys of the
   output directories, and a manifest that names the copies; the build directory
   `.lake/build` of the user is neither read nor changed), in two phases — the
@@ -890,8 +904,12 @@ formal model. What it rests on and does not establish:
   empty directory as the artifact cache of every `lake` process of the run. So an edit of
   a source during a run changes nothing of that run, and what the run verifies is
   identified in its report by the identification the verifier computes from the compiled
-  copy. The compiled Dataform or dbt artifacts are read at the start of the run, twice,
-  and compared. `translate` builds the modules that declare the schemas in the same way,
+  copy. The compiled Dataform or dbt artifacts are read in the same two passes as the
+  sources, with the same stamps, after the lock was taken, so that sources and artifacts
+  are those of one moment (until the confirmation review the artifacts were read before
+  the lock was waited for, and a run that had waited was established with new proofs
+  against an old artifact); `read`, which builds nothing, reads them twice with the same
+  stamps. `translate` builds the modules that declare the schemas in the same way,
   so that it never reads a build the user made. Nothing an
   earlier run compiled of the project's own modules or of the modules of a package named
   by a local path is used again (until the eleventh directive a package named by a local

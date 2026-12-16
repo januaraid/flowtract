@@ -4,16 +4,16 @@
 //! The copy of the sources of a run (`area::Area::fill`) reads every file twice and compares the bytes. Equal
 //! bytes at two readings do not show that the file had those bytes in between: a file that was changed and
 //! changed back between the readings reads the same twice. So with every reading the stamp of the file is
-//! taken — before the first reading, after the second — and the two stamps must be equal as well. A writer
-//! of the ordinary kinds changes the stamp:
+//! taken — before the first reading, after the second — and the two stamps must be equal as well. Writers
+//! of these kinds change the stamp:
 //!
 //! * a file that is replaced (written beside and renamed over, the way editors and tools save) is another
 //!   file: its identity differs (`identity`: device and inode number on Unix, volume serial number and file
 //!   index on Windows), and so do its times;
-//! * a file that is rewritten in place gets a new modification time and a new change time (`times`: on Unix
-//!   `mtime` and `ctime`, on Windows `LastWriteTime` and `ChangeTime`; the change time is set by the system
-//!   at every change of the file, of its name or of its attributes, and the ordinary interfaces that set a
-//!   modification time do not set it);
+//! * a file that is written again through the ordinary write calls gets a new modification time and a new
+//!   change time (`times`: on Unix `mtime` and `ctime`, on Windows `LastWriteTime` and `ChangeTime`; the
+//!   change time is set by the system at a change of the file, of its name or of its attributes, and the
+//!   ordinary interfaces that set a modification time do not set it);
 //! * a file created in, removed from or renamed inside a directory changes the times of the directory.
 //!
 //! A time is only as fine as the clock of the file system: two writes within one step of that clock leave
@@ -21,12 +21,24 @@
 //! (`Stamp::fresh`, `Stamp::since`): within 50 milliseconds, or within 2.5 seconds when the time is a whole
 //! second (a file system that keeps whole seconds, or two-second steps).
 //!
-//! **What equal stamps do not show.** A program that writes a file in place and then sets its times back
-//! (on Unix the change time cannot be set back without setting the clock of the machine or writing to the
-//! device; on Windows a program can set it with the interface for it) — deliberate tampering, a stated trust
-//! boundary; a file system that does not keep these facts (the same times or the same identity for
-//! different files), keeps times more coarsely than the bounds above, or whose clock differs from the clock
-//! of this machine by more than them (a file server).
+//! **What is shown, and what is not.** Shown, when both readings and both stamps of everything agree: every
+//! file had the same bytes at two readings, was the same file with the same size and the same times at
+//! both, and all first readings came before all second readings. Not shown: that no writer was active in
+//! between. Not seen by a stamp:
+//!
+//! * **a write through a memory mapping**. On Windows (NTFS) a write to a mapped view changes neither time
+//!   of the file while the mapping is open; on Linux the times are set when the changed pages are written
+//!   back, which can be after both readings. A program that changes a file through a mapping and changes it
+//!   back between the two readings is not seen (the independent review obtained, in 6 of 30 runs against a
+//!   program that kept toggling two files through a mapping, a copy that mixed two states). Stated limit,
+//!   not closed: nothing portable sees such a write, and holding every file open against writers would
+//!   make the saves of editors fail;
+//! * a program that writes a file and then sets its times back (on Unix the change time cannot be set back
+//!   without setting the clock of the machine or writing to the device; on Windows a program can set it
+//!   with the interface for it) — deliberate tampering, a stated trust boundary;
+//! * a file system that does not keep these facts (the same times or the same identity for different
+//!   files), keeps times more coarsely than the bounds above, or whose clock differs from the clock of this
+//!   machine by more than them (a file server).
 
 use std::fs;
 use std::path::Path;
@@ -75,6 +87,51 @@ impl Stamp {
     /// than it and at most the margin ahead of the present).
     pub(crate) fn since(&self, start: i128, now: i128) -> bool {
         self.times.iter().any(|&t| t > start && t <= now + margin(t))
+    }
+}
+
+/// Why no stamp could be taken that is far enough in the past.
+pub(crate) enum Unsettled {
+    /// The file or directory cannot be opened or looked at.
+    Io(std::io::Error),
+    /// Its times stayed too close to the present: it is written again and again.
+    Busy,
+}
+
+/// The file or directory at `path`, opened, with its stamp, for a first reading: waited for until no time
+/// of the stamp is too close to the present (`Stamp::fresh`).
+pub(crate) fn settled(path: &Path, directory: bool) -> Result<(fs::File, Stamp), Unsettled> {
+    for _ in 0..4 {
+        let file = open(path, directory).map_err(Unsettled::Io)?;
+        let stamp = of(&file).map_err(Unsettled::Io)?;
+        match stamp.fresh(now()) {
+            None => return Ok((file, stamp)),
+            Some(wait) => std::thread::sleep(wait.min(Duration::from_secs(3))),
+        }
+    }
+    Err(Unsettled::Busy)
+}
+
+/// The stamp of the link at `path` itself (a symbolic link, a junction), not of what it leads to.
+pub(crate) fn of_link(path: &Path) -> std::io::Result<Stamp> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT: the link itself, also when it is a directory
+        of(&fs::OpenOptions::new().read(true).custom_flags(0x0200_0000 | 0x0020_0000).open(path)?)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = fs::symlink_metadata(path)?;
+        let ns = |s: i64, n: i64| s as i128 * 1_000_000_000 + n as i128;
+        Ok(Stamp { identity: (m.dev(), m.ino() as u128), size: m.size(), times: [ns(m.mtime(), m.mtime_nsec()), ns(m.ctime(), m.ctime_nsec())] })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let m = fs::symlink_metadata(path)?;
+        let t = m.modified()?.duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as i128).unwrap_or(0);
+        Ok(Stamp { identity: (0, 0), size: m.len(), times: [t, t] })
     }
 }
 

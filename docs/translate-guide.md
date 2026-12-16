@@ -18,8 +18,8 @@
 1. **コンパイル成果物。** `flowtract read` と同じものである。Dataform は `dataform compile --json` の出力そのまま。dbt は `dbt compile` の `target`
    ディレクトリで、増分更新のモデルがあれば 3 つ（初回作成、増分更新、`--full-refresh`）。先に `flowtract read` で読めることを確かめるとよい。
 2. **Lean のプロジェクト。** 外部入力テーブルのスキーマを宣言する（2 章）。**`translate` は、宣言のモジュールを、実行のたびに自分でビルドする**
-   （`verify`・`check`・`instruct` と同じ方法。`docs/verify-guide.md` 7 章）: プロジェクトの中の Flowtract のビルド領域（`.flowtract`）に、実行の開始時点のソースの写し
-   （プロジェクトと、ローカルのパスで要求されたパッケージ）を取り、その写しで `lake build` を行って、そこでコンパイルされた宣言を読む。
+   （`verify`・`check`・`instruct` と同じ方法。`docs/verify-guide.md` 7 章）: プロジェクトの中の Flowtract のビルド領域（`.flowtract`）のロックを取ってから（別の実行が在れば待つ）、その時点のソースの写し
+   （プロジェクトと、ローカルのパスで要求されたパッケージ）を取り、その写しで `lake build` を行って、そこでコンパイルされた宣言を読む。**コンパイル済みの成果物も、ソースの写しと同じ 2 回の読み取りの中で読む**ので、スキーマの宣言と成果物は、同じ一時点のものである（リンクをたどらないこと、変わり続けるファイルが在ると 3 `sourcesChanging` で終わること、ローカルのパスのパッケージの設定ファイルが `lakefile.toml` でなければ 4 で断ること、見つけられない書き込みの限界は、`docs/verify-guide.md` 7 章と同じ）。
    ビルドするのは、`flowtract.toml` に `[verify]` の表が在れば `[verify] specification` のモジュール、無ければ `[catalog] roots` のモジュールである。
    **先に `lake build` しておく必要は無く、利用者のビルドの出力（`.lake/build`）は、読まず、書かず、消さない**（`[catalog] lib` は、`translate` では使われない）。
    以前の版は、利用者がビルドした `.lake/build` を読んでいたので、宣言を変えて `lake build` をやり直さないと、古い宣言のまま変換して 0 で終わりえた。いまは、起こらない。
