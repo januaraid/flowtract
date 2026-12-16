@@ -893,9 +893,22 @@ formal model. What it rests on and does not establish:
   that changes a file through a mapping and changes it back between the readings is not
   seen (the confirmation review obtained a mixed copy in 6 of 30 runs against such a
   program; a stated limit, reported to the owner as an open item); a program that sets
-  the times of a file back; a directory above the copied directories that is exchanged
-  while they are read; a file system that does not keep these facts or has another clock
-  than the machine. Sources that keep changing end the run as unusable input. Then the
+  the times of a file back; a file system that does not keep these facts or has another clock
+  than the machine. Links at or above the paths the caller names (the project directory,
+  the paths of the compiled artifacts) and above the directory of a package named by a
+  local path are followed, and the way through them is part of what must be the same:
+  under the lock all these paths are resolved in one step before anything is read, the
+  entries on the way to each are taken (of a link: which entry it is, its times, its
+  target; of any other entry: which entry it is) and taken again after the second
+  readings, and a project path that leads elsewhere than when the run began ends the run
+  (the second confirmation review: the project directory was resolved before the lock
+  was waited for and the artifact path after it, and the artifact options one by one;
+  with a link pointed elsewhere in between, runs were established on the proofs of one
+  directory and the artifact of another). Not seen: a directory on the way that is no
+  link and is exchanged by renames for another one and back in step with the readings
+  (only which entry it is is compared: the times of the directories above a project
+  change all the time). What is looked at before the lock is held only ends a run early.
+  Sources that keep changing end the run as unusable input. Then the
   shell has `lake` build the copy (with the
   `lakefile.toml` of the project and of each copied package without the keys of the
   output directories, and a manifest that names the copies; the build directory

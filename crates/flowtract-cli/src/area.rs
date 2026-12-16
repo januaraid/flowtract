@@ -40,9 +40,23 @@
 //! reads a file) is in the copy when it lies in the directory of its package, and the compilation reads
 //! the copy. Files that Git ignores are copied like the others. The copy has no bound on its size, every
 //! file is read into memory as a whole, and the copy stays on the disk until the next run of the project
-//! removes it. The directory of the project, and of a package, is resolved once, before it is read (a
-//! link at that name, or above it, is followed then); a directory above it that is exchanged while the
-//! copy is made is not seen.
+//! removes it.
+//!
+//! **Links at or above the named paths are followed, and the way through them is pinned.** The paths the
+//! caller names — the project directory, every artifact option — and the directory of every package the
+//! manifest names by a local path may be links or lie below links (a `current` link to a release, a home
+//! directory on a link, `/tmp` on macOS). Nothing is resolved for the judgement before the lock is held
+//! (`workspace::look` resolves the project directory to find the build area and to refuse early; the
+//! second confirmation review obtained a wrong establishment from that: the project directory was
+//! resolved before the lock was waited for and the artifact path after it, and a link above both was
+//! pointed elsewhere in between; and each artifact option was resolved on its own, so that with a link
+//! pointed at two directories in turn three options were read from two directories). Under the lock, in
+//! every attempt, `stamp::pin` resolves the project path and all artifact paths in one step and takes the
+//! chain of the entries on the way to each; the project path must lead to the directory whose area is
+//! locked (otherwise the run ends, `sourcesChanging`); everything is read below the pinned places; the
+//! directory of a package is pinned when the manifest of the copy is read; and after the second readings
+//! all are pinned again and must be equal. Not seen: a directory on the way that is no link and is
+//! exchanged by renames for another one and back in step with the readings (the head of `stamp::pin`).
 //!
 //! **Not copied, and used where they are** (`Sources::as_found`):
 //! * the packages the manifest names at a revision of a repository (`"type": "git"`), each in its own
@@ -557,7 +571,7 @@ impl Area {
     /// content (the head of this file says what is copied and why the content is
     /// that of one moment), and the lakefiles and the manifest of the copy are written. `shown`: the project
     /// as the caller typed it.
-    pub(crate) fn fill(&self, project: &Path, shown: &str, artifacts: Option<&[(String, String)]>) -> Result<Sources, Fault> {
+    pub(crate) fn fill(&self, project: &Path, typed: &Path, shown: &str, artifacts: Option<&[(String, String)]>) -> Result<Sources, Fault> {
         let not_copied = |what: String| Fault::Input("sourcesNotCopied", format!("the sources of the Lean project {} cannot be copied into the build area {} ({}): Flowtract builds a copy of the sources, taken when the run has the lock of its build area; nothing was built", shown, AREA, what));
         let (at_project, at_packages) = (self.run.join("project"), self.run.join("packages"));
         let mut difference = String::new();
@@ -571,6 +585,32 @@ impl Area {
             // --- the first pass: the project is read and copied. `first`: per root that is read, where it
             // is, what it is called and what the pass found
             let start = stamp::now();
+            // --- the paths the caller names — the project, the artifacts — are pinned in one step before
+            // anything is read: the place each leads to, and the chain of the entries on the way
+            // (`stamp::pin`). `chains`: what each is called, and the path as typed, made absolute
+            let mut chains: Vec<(String, PathBuf)> = vec![("the project directory".to_string(), stamp::absolute(typed))];
+            chains.extend(artifacts.map(read::named).unwrap_or_default());
+            let chain_moves = |chains: &[(String, PathBuf)], i: usize| format!("{}: a link or a directory at or above it was exchanged or pointed elsewhere while the sources and the artifacts were read", chains.get(i).map(|c| c.0.as_str()).unwrap_or("a named path"));
+            let mut pins = match stamp::pin(&chains.iter().map(|c| c.1.clone()).collect::<Vec<_>>(), true) {
+                Ok(pins) => pins,
+                Err(i) => {
+                    difference = chain_moves(&chains, i);
+                    continue;
+                }
+            };
+            let named_artifacts = pins.len();
+            // the project is the directory whose build area this run has locked: a path that leads
+            // elsewhere now (a link at or above it was pointed elsewhere while the run waited for the
+            // lock) is not followed there, and the run does not go on with the earlier place either
+            if pins[0].place.as_deref().ok() != Some(project) {
+                return Err(Fault::Input(
+                    "sourcesChanging",
+                    format!(
+                        "the path of the Lean project {} leads to another directory now than when the run began (a link at or above it was exchanged or pointed elsewhere, while the run waited for the lock of the build area {} or just before): the run has locked the build area of the earlier directory and reads nothing of either. Run the command again; nothing was built",
+                        shown, AREA
+                    ),
+                ));
+            }
             let mut entries = Vec::new();
             let copied_project = pass(project, "", Reading::First(Some(&at_project)), &mut entries);
             let mut first: Vec<(PathBuf, String, Vec<Entry>)> = vec![(project.to_path_buf(), "the project".to_string(), entries)];
@@ -629,7 +669,19 @@ impl Area {
                                 ),
                             ));
                         }
-                        let original = project.join(dir).canonicalize().map_err(|e| not_copied(format!("the directory {} of the package {}, which lake-manifest.json names by a local path, cannot be found: {}", dir, name, e)))?;
+                        // the directory the manifest names, from the pinned project: pinned like a path the
+                        // caller names (a link at or above it is followed, and is among what must not change)
+                        let written = stamp::absolute(&project.join(dir));
+                        let pin = match stamp::pin(std::slice::from_ref(&written), true) {
+                            Ok(mut pins) => pins.remove(0),
+                            Err(_) => {
+                                difference = format!("the directory of the package {}: a link or a directory at or above it was exchanged or pointed elsewhere while the sources were read", name);
+                                continue 'attempts;
+                            }
+                        };
+                        let original = pin.place.clone().map_err(|(_, e)| not_copied(format!("the directory {} of the package {}, which lake-manifest.json names by a local path, cannot be found: {}", dir, name, e)))?;
+                        chains.push((format!("the directory of the package {}", name), written));
+                        pins.push(pin);
                         // in a message of this code: as the manifest writes it, but no absolute path
                         let dir_named = if Path::new(dir).is_absolute() { "an absolute path" } else { dir };
                         if let Some((_, other)) = named.iter().find(|(d, _)| *d == original) {
@@ -701,7 +753,7 @@ impl Area {
             }
             // --- the compiled artifacts, in the same passes: their first reading after the first reading
             // of the sources and before any second reading
-            let artifacts_first = artifacts.map(|options| read::reading(options, read::Reading::First));
+            let artifacts_first = artifacts.map(|options| read::reading(options, read::Reading::First, &pins[1..named_artifacts]));
             // --- the second pass: everything that was copied is read again and compared, bytes and stamps
             for (root, what, was) in &first {
                 let mut now = Vec::new();
@@ -720,7 +772,7 @@ impl Area {
             }
             let read = match (artifacts, artifacts_first) {
                 (Some(options), Some(first)) => {
-                    let second = read::reading(options, read::Reading::Second(start));
+                    let second = read::reading(options, read::Reading::Second(start), &pins[1..named_artifacts]);
                     if let Err(what) = read::agree(&first, &second) {
                         difference = format!("in the compiled artifacts: {}", what);
                         continue 'attempts;
@@ -729,6 +781,19 @@ impl Area {
                 }
                 _ => None,
             };
+            // --- every named path, and the directory of every copied package, leads the same way as
+            // before the first readings: pinned again in one step, and compared
+            match stamp::pin(&chains.iter().map(|c| c.1.clone()).collect::<Vec<_>>(), false) {
+                Ok(again) if again == pins => {}
+                Ok(again) => {
+                    difference = chain_moves(&chains, (0..pins.len()).find(|&i| again.get(i) != pins.get(i)).unwrap_or(0));
+                    continue 'attempts;
+                }
+                Err(i) => {
+                    difference = chain_moves(&chains, i);
+                    continue 'attempts;
+                }
+            }
             // --- the copy is the content of one moment: its lakefiles and its manifest
             let cannot = |what: &str, e: std::io::Error| Fault::Failed(format!("{} of the copy of the sources of the Lean project {} could not be written into the build area {} ({}); nothing was built", what, shown, AREA, e));
             let packages_from_copy = from_copy(&written_packages);
@@ -1048,7 +1113,7 @@ mod tests {
         let project = project.canonicalize().unwrap();
         let mut area = Area::open(&project, "proj").ok().unwrap();
         area.begin("proj").ok().unwrap();
-        let sources = area.fill(&project, "proj", None).ok().unwrap();
+        let sources = area.fill(&project, &project, "proj", None).ok().unwrap();
         assert_eq!((sources.packages.len(), sources.as_found.len(), sources.formal.len()), (2, 2, 1));
         assert_eq!(fs::read_to_string(sources.packages[1].copy.join("flag.txt")).unwrap(), "inner");
         assert_eq!(fs::read_to_string(sources.project.join("P/A.lean")).unwrap(), "def a := 1\n");
@@ -1070,7 +1135,7 @@ mod tests {
             change();
             let mut area = Area::open(&project, "proj").ok().unwrap();
             area.begin("proj").ok().unwrap();
-            match area.fill(&project, "proj", None) {
+            match area.fill(&project, &project, "proj", None) {
                 Err(Fault::Input(cause, _)) | Err(Fault::Unsupported(cause, _)) => cause,
                 _ => "",
             }

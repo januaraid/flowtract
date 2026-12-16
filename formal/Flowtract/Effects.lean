@@ -118,9 +118,11 @@ and it fills the directory of the run (`Effect.fillArea`) with the copy the buil
 builds: the files of the project directory, the files of the directory of every package
 that the manifest of the project (`lake-manifest.json`) names by a local path — directly
 or through another such package; the formal package of Flowtract excepted, see below —,
-each without its directories `.lake`, `.flowtract` and `.git` (no link is followed: a
+each without its directories `.lake`, `.flowtract` and `.git` (inside these directories no link is followed: a
 link that leads to a file or a directory ends the run as unusable input, a link that
-leads nowhere is left out); the `lakefile.toml` of the project and of each of these packages with the
+leads nowhere is left out; a link at or above the directory of the project or of such a
+package is followed, and the way through it must be the same before and after the
+readings); the `lakefile.toml` of the project and of each of these packages with the
 output directories of the package taken out (lake's defaults inside the copy apply), and
 the manifest in which the copied packages are named at their copies. The copy is made
 while nothing of it changes: the sources are read again after they were copied, and the

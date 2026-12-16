@@ -31,8 +31,9 @@
 //! What is read from disk, and nothing else: for a path that is a file, that file; for a
 //! path that is a directory, every regular file directly in it whose name ends in `.json`,
 //! and every regular file below its subdirectory `compiled`. The named path itself is
-//! followed if it is a symbolic link (the caller named it; it is resolved once per reading,
-//! and everything is read below the resolved place); inside a directory no symbolic
+//! followed if it is a link or lies below one (the caller named it): all named paths are resolved
+//! in one step before anything is read (`stamp::pin`), everything is read below the resolved places, and
+//! the entries on the way to each path must be the same after the second readings; inside a directory no symbolic
 //! link or junction is followed: it is listed with the error `symbolic link`. Nothing is written, no
 //! compiler and no SQL is run, no network is used.
 //!
@@ -45,14 +46,14 @@
 //! resolved to an absolute one.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use flowtract_core::read as core;
 use flowtract_core::value::Value;
 
 use crate::bounded::{self, Bounds, Ended, Limits, Stopped, DEFAULT_LIMITS};
-use crate::stamp::{self, Stamp, Unsettled};
+use crate::stamp::{self, Pin, Stamp, Unsettled};
 use crate::Outcome;
 
 /// Which reading of the artifacts.
@@ -78,6 +79,14 @@ pub(crate) struct Seen {
     moving: Option<String>,
 }
 
+/// A value that differs for different bytes (within one run of this program; compared, never printed).
+fn digest(bytes: &[u8]) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
 impl Seen {
     fn new(reading: Reading) -> Seen {
         Seen { reading, stamps: Vec::new(), moving: None }
@@ -92,7 +101,7 @@ impl Seen {
             Reading::First => match stamp::settled(path, false) {
                 Ok((mut file, stamp)) => {
                     file.read_to_end(&mut bytes)?;
-                    self.stamps.push((label.to_string(), String::new(), Some(stamp)));
+                    self.stamps.push((label.to_string(), digest(&bytes), Some(stamp)));
                 }
                 Err(Unsettled::Io(e)) => return Err(e),
                 Err(Unsettled::Busy) => {
@@ -107,7 +116,7 @@ impl Seen {
                 if stamp.since(start, stamp::now()) {
                     self.moving.get_or_insert(label.to_string());
                 }
-                self.stamps.push((label.to_string(), String::new(), Some(stamp)));
+                self.stamps.push((label.to_string(), digest(&bytes), Some(stamp)));
             }
         }
         Ok(bytes)
@@ -142,7 +151,7 @@ impl Seen {
 }
 
 /// What `read` does and what it does not restrict, as stated in the usage text.
-pub const READ_BOUNDARY: &str = "read: reads the compiled artifacts named (a file, or a directory: its *.json files and the files below its subdirectory compiled) and hands them to the reader flowtract-read, expected beside this executable, which runs the definitions of the formal specification and decides everything, including the options. Every file is read twice and must be the same file with the same bytes, size and times at both readings; artifacts that keep changing while they are read end with 3. It runs no compiler and no SQL, connects to nothing and writes no file. Which dbt directory holds which state (creation, incremental, full refresh) is the caller's statement. Exit code 0 of read means that reading succeeded; it is never a verification result.";
+pub const READ_BOUNDARY: &str = "read: reads the compiled artifacts named (a file, or a directory: its *.json files and the files below its subdirectory compiled) and hands them to the reader flowtract-read, expected beside this executable, which runs the definitions of the formal specification and decides everything, including the options. Every file is read twice and must be the same file with the same bytes, size and times at both readings (not seen: a write through a memory mapping that is undone between the readings, times that are set back); links at or above the named paths are followed: all named paths are resolved in one step before anything is read, and the entries on the way to each (of a link: which entry it is, its times and its target; of any other entry: which entry it is) must be the same after the second readings (not seen: a directory on the way that is no link and is exchanged by renames and exchanged back in between); links inside a named directory are not followed; artifacts or paths that keep changing while they are read end with 3. It runs no compiler and no SQL, connects to nothing and writes no file. Which dbt directory holds which state (creation, incremental, full refresh) is the caller's statement. Exit code 0 of read means that reading succeeded; it is never a verification result.";
 
 /// The options as typed: pairs `--name value`, names without the dashes, in order,
 /// repetitions kept. Whether a name exists and a value is allowed is not decided here.
@@ -225,22 +234,18 @@ fn sorted(mut xs: Vec<(String, Value)>) -> Vec<Value> {
     xs.into_iter().map(|(_, v)| v).collect()
 }
 
-/// What `path` is on disk, described for the option `option`; `label`: what the path is called in a
-/// message. The path is resolved once, and everything is read below the resolved place: a named path that
-/// is a link is so one place for the whole reading (which place is compared between two readings).
-fn artifact(option: &str, path: &Path, seen: &mut Seen, label: &str) -> Value {
+/// What the named path pinned as `pin` is on disk, described for the option `option`; `label`: what the
+/// path is called in a message. Everything is read below the place the path was resolved to when it was
+/// pinned (`stamp::pin`: all named paths in one step, before anything is read).
+fn artifact(option: &str, pin: &Pin, seen: &mut Seen, label: &str) -> Value {
     let unusable = |e: &std::io::Error| {
         let kind = if e.kind() == std::io::ErrorKind::NotFound { "missing" } else { "unreadable" };
         core::artifact(option, kind, &e.to_string(), Vec::new(), Vec::new())
     };
-    let resolved = match fs::canonicalize(path) {
-        Ok(r) => r,
-        Err(e) => return unusable(&e),
+    let path = match &pin.place {
+        Ok(place) => place.as_path(),
+        Err((missing, said)) => return core::artifact(option, if *missing { "missing" } else { "unreadable" }, said, Vec::new(), Vec::new()),
     };
-    if !matches!(seen.reading, Reading::Once) {
-        seen.stamps.push((label.to_string(), resolved.to_string_lossy().into_owned(), None));
-    }
-    let path = resolved.as_path();
     let meta = match fs::metadata(path) {
         Ok(m) => m,
         Err(e) => return unusable(&e),
@@ -304,18 +309,29 @@ fn artifact(option: &str, path: &Path, seen: &mut Seen, label: &str) -> Value {
 /// The input document for the options given: every occurrence of `compiled`,
 /// `compiled-incremental` and `compiled-full-refresh` is read from disk, in the order typed.
 pub fn input_document(options: &[(String, String)]) -> Value {
-    reading(options, Reading::Once).0
+    let paths: Vec<PathBuf> = named(options).into_iter().map(|(_, path)| path).collect();
+    // one reading, nothing compared: a path whose chain keeps changing is resolved as it is found
+    let pins = stamp::pin(&paths, false).unwrap_or_else(|_| paths.iter().map(|p| Pin::unpinned(p)).collect());
+    reading(options, Reading::Once, &pins).0
 }
 
-/// One reading of the artifacts the options name: the input document, and what the reading saw.
-pub(crate) fn reading(options: &[(String, String)], reading: Reading) -> (Value, Seen) {
+/// The options that name compiled artifacts, in the order typed.
+fn artifact_options(options: &[(String, String)]) -> impl Iterator<Item = &(String, String)> {
+    options.iter().filter(|(k, _)| k == "compiled" || k == "compiled-incremental" || k == "compiled-full-refresh")
+}
+
+/// The paths the artifact options name, in the order typed: what each is called in a message, and the
+/// path made absolute as typed (`stamp::absolute`; to be pinned with `stamp::pin`).
+pub(crate) fn named(options: &[(String, String)]) -> Vec<(String, PathBuf)> {
+    artifact_options(options).enumerate().map(|(i, (k, v))| (format!("the path of --{} (the {}. artifact option)", k, i + 1), stamp::absolute(Path::new(v)))).collect()
+}
+
+/// One reading of the artifacts the options name, below the places their paths were pinned to (`pins`:
+/// one per path of `named`, in that order): the input document, and what the reading saw.
+pub(crate) fn reading(options: &[(String, String)], reading: Reading, pins: &[Pin]) -> (Value, Seen) {
     let mut seen = Seen::new(reading);
-    let artifacts = options
-        .iter()
-        .filter(|(k, _)| k == "compiled" || k == "compiled-incremental" || k == "compiled-full-refresh")
-        .enumerate()
-        .map(|(i, (k, v))| artifact(k, Path::new(v), &mut seen, &format!("the path of --{} (the {}. artifact option)", k, i + 1)))
-        .collect();
+    let labels = named(options);
+    let artifacts = artifact_options(options).zip(pins).zip(&labels).map(|(((k, _), pin), (label, _))| artifact(k, pin, &mut seen, label)).collect();
     (core::input(options, artifacts), seen)
 }
 
@@ -337,7 +353,8 @@ pub(crate) fn agree(first: &(Value, Seen), second: &(Value, Seen)) -> Result<(),
         return Err(format!("{} was changed, replaced, added or removed between the two readings (which file or directory it is, its size or the times of its last change)", differs));
     }
     if first.0 != second.0 {
-        return Err("a file had other bytes at the second reading".to_string());
+        // (every file read is among the stamps with a value of its bytes: this is not expected)
+        return Err("what was read differs at the second reading".to_string());
     }
     Ok(())
 }
@@ -359,11 +376,26 @@ pub(crate) fn stable_input_document(options: &[(String, String)]) -> Result<Valu
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
         let start = stamp::now();
-        let first = reading(options, Reading::First);
-        let second = reading(options, Reading::Second(start));
-        match agree(&first, &second) {
-            Ok(()) => return Ok(second.0),
-            Err(what) => difference = what,
+        let (labels, paths): (Vec<String>, Vec<PathBuf>) = named(options).into_iter().unzip();
+        let chain_moves = |i: usize| format!("{}: a link or a directory at or above it was exchanged or pointed elsewhere while the artifacts were read", labels.get(i).map(String::as_str).unwrap_or("a named path"));
+        // every named path is pinned in one step before anything is read, and again after everything was read twice
+        let pins = match stamp::pin(&paths, true) {
+            Ok(pins) => pins,
+            Err(i) => {
+                difference = chain_moves(i);
+                continue;
+            }
+        };
+        let first = reading(options, Reading::First, &pins);
+        let second = reading(options, Reading::Second(start), &pins);
+        if let Err(what) = agree(&first, &second) {
+            difference = what;
+            continue;
+        }
+        match stamp::pin(&paths, false) {
+            Ok(again) if again == pins => return Ok(second.0),
+            Ok(again) => difference = chain_moves((0..pins.len()).find(|&i| again.get(i) != pins.get(i)).unwrap_or(0)),
+            Err(i) => difference = chain_moves(i),
         }
     }
     Err(format!("the compiled artifacts kept changing while they were read (3 attempts of two readings each; the last difference: {}): Flowtract reads one consistent content of the artifacts. Run the command again when the compile has ended and nothing is writing the files; nothing was read further", difference))

@@ -75,6 +75,10 @@ and a Lean project to the printed report, delivers those decisions:
   (the artifact is read under the lock, with the sources); a link inside the project that leads to a
   directory or to a file ends the run with 3 (`sourcesNotCopied`), one that leads nowhere is left out; a
   package named by a local path for which the manifest names another configuration file ends with 4;
+  with --project and --compiled named through a link to a directory: a run that waits for the lock while
+  the link is pointed at another directory, once, ends with 3 (`sourcesChanging`), and no run of a bounded
+  number is established while a program keeps pointing the link at two unchanged directories in turn, of
+  which neither is established and the proofs of the one with the artifact of the other would be;
 * Linux and macOS only (printed as SKIPPED on Windows): a run whose proof file starts a program that stays
   in the process group and then waits is ended by SIGINT, SIGTERM, SIGQUIT, SIGHUP and by the time limit;
   it ends with 128 plus the number of the signal (5 for the limit), and lake, the compiler and the started
@@ -1775,6 +1779,7 @@ def check_edited(r, made):
     check(end == by_sql["with the filter"], "a run afterwards, with nothing rewritten, ends as at first")
     check_two_states(r, made)
     check_lock_wait(r, made)
+    check_named_links(r, made)
 
 
 TWO_STATES = r"""import os, sys, time
@@ -1935,6 +1940,167 @@ def check_lock_wait(r, made):
     check(hashlib.sha256(without_filter).hexdigest() in named and hashlib.sha256(with_filter).hexdigest() not in named, "its report names the new artifact and not the old one")
     check((copy_dir(project) / "Shop" / "PipelineTest" / "Proofs.lean").read_bytes() == with_evidence, "and the copy it built has the new proofs")
     print(f"  both inputs replaced while a run waited for the lock: the first run exit {first.returncode}, the run that waited exit {second.returncode} (the new state alone: {alone['new'][0]}; the old artifact with the new proofs alone: {alone['mixture'][0]})")
+
+
+FLIPPER = r"""import os, sys, time
+link, a, b, stop = sys.argv[1:5]
+flips = 0
+if os.name == "nt":
+    # the junction is pointed elsewhere in place (the reparse data of the open link is set again)
+    import ctypes, ctypes.wintypes as w, _winapi
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype = w.HANDLE
+    k.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, ctypes.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
+    k.DeviceIoControl.argtypes = [w.HANDLE, w.DWORD, ctypes.c_void_p, w.DWORD, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD), ctypes.c_void_p]
+    k.CloseHandle.argtypes = [w.HANDLE]
+    def opened(path, access):
+        h = k.CreateFileW(path, access, 7, None, 3, 0x02000000 | 0x00200000, None)
+        if h is None or h == w.HANDLE(-1).value:
+            raise OSError(ctypes.get_last_error(), path)
+        return h
+    def data_of(target):
+        probe = link + ".probe"
+        _winapi.CreateJunction(target, probe)
+        h = opened(probe, 0x80000000)
+        buffer = ctypes.create_string_buffer(16384)
+        n = w.DWORD()
+        ok = k.DeviceIoControl(h, 0x900A8, None, 0, buffer, 16384, ctypes.byref(n), None)
+        k.CloseHandle(h)
+        os.rmdir(probe)
+        if not ok:
+            raise OSError(ctypes.get_last_error())
+        return buffer.raw[:n.value]
+    data = [data_of(b), data_of(a)]
+    h = opened(link, 0x40000000 | 0x80000000)
+    n = w.DWORD()
+    start = time.time()
+    while not os.path.exists(stop) and time.time() - start < 600:
+        for d in data:
+            if not k.DeviceIoControl(h, 0x900A4, d, len(d), None, 0, ctypes.byref(n), None):
+                raise OSError(ctypes.get_last_error())
+            time.sleep(0.003)
+        flips += 1
+    k.CloseHandle(h)
+else:
+    # the symbolic link is exchanged for another one by a rename
+    start = time.time()
+    while not os.path.exists(stop) and time.time() - start < 600:
+        for target in (b, a):
+            os.symlink(target, link + ".next", target_is_directory=True)
+            os.replace(link + ".next", link)
+            time.sleep(0.003)
+        flips += 1
+with open(stop + ".flips", "w") as f:
+    f.write(str(flips))
+"""
+
+
+def check_named_links(r, made):
+    """Links at or above the paths the caller names (`--project`, `--compiled`): they are followed, and the
+    way through them must be the same for every named path and for the whole reading. (Found by the second
+    confirmation review: the project directory was resolved before the lock was waited for and the artifact
+    path after it, and every artifact option was resolved on its own; with a link that was pointed
+    elsewhere, runs were established on the proofs of one directory and the artifact of another.)
+    Two directories, A and B, neither of which is established; the proofs of A with the artifact of B
+    would be. First, without a race: a run that waits for the lock while the link is pointed from A to B,
+    once. Then a bounded number of runs against a program that keeps pointing the link at A and B in turn
+    (a junction pointed elsewhere in place on Windows, a symbolic link exchanged by a rename elsewhere):
+    what the runs made here show is finite."""
+    for name in ("link-a", "link-b", "link-cur"):
+        if os.path.lexists(made.tmp / name):
+            if name == "link-cur":
+                unlink_directory(made.tmp / name)
+            else:
+                remove_tree(made.tmp / name)
+    a, b = made.project("dataform", "link-a"), made.project("dataform", "link-b")
+    with_filter = (r.real / "dataform" / "compile.json").read_bytes()
+    without_filter = sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}")(a, made).read_bytes()
+    for project, evidence, artifact in ((a, ITEM % "", without_filter), (b, "[]", with_filter)):
+        set_post(project, "fun _ _ => True")
+        set_proofs(project, WEAK_PROOF, evidence)
+        (project / "art").mkdir(exist_ok=True)
+        (project / "art" / "compile.json").write_bytes(artifact)
+    link = made.tmp / "link-cur"
+
+    def point(target):
+        if os.path.lexists(link):
+            unlink_directory(link)
+        return link_directory(link, target)
+
+    def args(project, artifact_of):
+        return [*r.pipeline("dataform", project, ["--compiled", artifact_of / "art" / "compile.json"]), "--format", "json"]
+
+    def end_of(code, out, err):
+        try:
+            report = json.loads(out)
+        except ValueError:
+            report = {}
+        return (code, [x.get("statementDigest") for x in report.get("propositions", [])], says_established(out, err))
+
+    if not point(a):
+        print("  links at the named paths: SKIPPED: this system did not let the script make the link")
+        return
+    alone = {}
+    for name, target in (("A", a), ("B", b)):
+        point(target)
+        alone[name] = end_of(*r.run("verify", args(link, link)))
+    mixture = end_of(*r.run("verify", args(a, b)))
+    check(alone["A"][0] == 1 and alone["B"][0] == 1 and mixture[0] == 0, f"through the link neither directory is established, and the proofs of A with the artifact of B, named directly, would be (exits {alone['A'][0]}, {alone['B'][0]}, {mixture[0]})")
+    # --- the link pointed elsewhere once, while a run waits for the lock
+    point(a)
+    time.sleep(0.2)
+    command = r.command("verify", args(link, link))
+    before = run_dir(a)
+    first = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=r.env)
+    waited = time.perf_counter()
+    while first.poll() is None and time.perf_counter() - waited < 120 and not (run_dir(a) != before and (copy_dir(a) / ".lake").exists()):
+        time.sleep(0.01)
+    second = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=r.env)
+    said = text(second.stderr.readline())
+    first_running = first.poll() is None
+    point(b)
+    out_first, err_first = first.communicate()
+    out, err = second.communicate()
+    r.runs += 2
+    check("waiting" in said and first_running, f"link switched once: the second run waited for the lock while the first was going on ({said.strip()[:80]!r})")
+    check(first.returncode != 0 and not says_established(out_first, err_first), f"link switched once: the first run, which had begun on A, is not established (exit {first.returncode})")
+    check(second.returncode == 3 and cause_of(out) == "sourcesChanging" and not says_established(out, err),
+          f"link switched once: the run that waited ends as unusable input with the cause sourcesChanging — its project path leads elsewhere now (exit {second.returncode}, cause {cause_of(out)!r})")
+    check_end_document(out, second.returncode, "link switched while a run waited (json)")
+    after = end_of(*r.run("verify", args(link, link)))
+    check(after == alone["B"], f"link switched once: a run afterwards ends as a run on B (exit {after[0]})")
+    print(f"  the link of --project and --compiled pointed from A to B while a run waited for the lock: the first run exit {first.returncode}, the run that waited exit {second.returncode} ({cause_of(out)}); a run afterwards: {after[0]}")
+    # --- the link pointed at A and B in turn, all the time
+    point(a)
+    script = made.tmp / "flipper.py"
+    script.write_text(FLIPPER, encoding="utf-8", newline="\n")
+    stop = made.tmp / "flipper.stop"
+    for old in (stop, Path(str(stop) + ".flips")):
+        if old.exists():
+            old.unlink()
+    flipper = subprocess.Popen([sys.executable, str(script), str(link), str(a), str(b), str(stop)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    time.sleep(1.0)
+    ends = {}
+    alive = flipper.poll() is None
+    try:
+        for _ in range(10):
+            code, out, err = r.run("verify", args(link, link))
+            end = end_of(code, out, err)
+            ends[(code, cause_of(out))] = ends.get((code, cause_of(out)), 0) + 1
+            check(code != 0 and not end[2], f"link pointed at A and B in turn: no run is established (exit {code}, cause {cause_of(out)!r})")
+            check((code == 3 and not end[2]) or end in (alone["A"], alone["B"]), f"link pointed at A and B in turn: the run ends as unusable input or as a run on one of the two directories (exit {code}, cause {cause_of(out)!r})")
+    finally:
+        alive = alive and flipper.poll() is None
+        stop.write_text("stop", encoding="utf-8")
+        said = text(flipper.communicate()[1])
+    flips = Path(str(stop) + ".flips")
+    count = int(flips.read_text()) if flips.exists() else 0
+    check(alive and count > 0, f"the program that points the link elsewhere ran during the runs ({count} double switches; {said.strip()[-200:]!r})")
+    point(b)
+    after = end_of(*r.run("verify", args(link, link)))
+    check(after == alone["B"], f"link pointed at A and B in turn: a run afterwards, with the link at rest, ends as a run on B (exit {after[0]})")
+    unlink_directory(link)
+    print(f"  the link pointed at A and B in turn all the time ({count} double switches), 10 runs: {', '.join(f'{n} x exit {c}' + (f' ({k})' if k else '') for (c, k), n in sorted(ends.items(), key=str))}")
 
 
 def verified_with(r, project, compiled):

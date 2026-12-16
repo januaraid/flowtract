@@ -127,7 +127,9 @@ fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
 }
 
 /// Step 1, its first half: the project `typed` as it lies there, and its `flowtract.toml`. Nothing is
-/// created. (The second half, the files of lake, is looked at by `Workspace::open` before it creates
+/// created. This is a look before the lock of the build area is held: the directory it resolves says
+/// where the build area is, and what it reads only ends a run early; under the lock `Area::fill` resolves
+/// the path again, ends the run if it leads elsewhere, and everything that is judged is read from the copy. (The second half, the files of lake, is looked at by `Workspace::open` before it creates
 /// anything: the callers have refusals of their own between the two.)
 pub(crate) fn look(typed: &Path) -> Result<Looked, Refusal> {
     let dir = typed.canonicalize().map_err(|e| Refusal::Input("", format!("project directory {}: {}", shown(typed), e)))?;
@@ -246,7 +248,7 @@ impl Workspace {
         // --- the build area: locked; its build directory removed and made again; the sources copied
         let mut build_area = Area::open(dir, &shown(typed)).map_err(of_area)?;
         build_area.begin(&shown(typed)).map_err(of_area)?;
-        let sources = build_area.fill(dir, &shown(typed), artifacts).map_err(of_area)?;
+        let sources = build_area.fill(dir, typed, &shown(typed), artifacts).map_err(of_area)?;
         // --- from here on the copy is what is read
         let settings = settings(&sources.project, typed)?;
         lake_files(&sources.project, typed, nothing)?;
