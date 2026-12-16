@@ -81,7 +81,9 @@ earlier trial on the same machine, and other checks were running on the machine 
 time. On one Windows machine the first run failed at `lake update` with Git's
 "Filename too long" and then succeeded, with exit code 0, once Git was allowed long
 paths (see "Things to know" below); the `README.txt` inside the archives of
-`v0.1.0-dev.1` does not say this. Not tried by hand: the published Linux archive. What
+`v0.1.0-dev.1` does not say this; the second development build, `v0.1.0-dev.2`
+(published the same day from `680db0f`; the same code, changed documents), has the
+note in its `README.txt`, and nothing else of it was tried by hand. Not tried by hand: the published Linux archive. What
 a release was actually tried on is on its release page.
 
 ### What you need
