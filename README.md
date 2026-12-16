@@ -1614,7 +1614,7 @@ Mathlib as a whole (`import Mathlib`) is stopped by the default memory limit of
 8,192 MB (5) and needed about `--memory-limit 28000` in one measurement on the
 development machine at an earlier state; import the modules you need instead.
 
-What the verification rests on and does not prove (16 statements in every report,
+What the verification rests on and does not prove (15 statements in every report,
 after those of the translation):
 
 - the Lean kernel and toolchain and the loading of compiled modules. **That the goal a
