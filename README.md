@@ -65,11 +65,15 @@ x86_64, Linux x86_64 and macOS arm64.
 State of this procedure, exactly: the archives are built, checked and tried by the
 workflow `.github/workflows/release.yml` (it unpacks each archive in a clean directory
 and runs the steps below up to the established verification of the sample, on the three
-systems). When this section was last changed that workflow had not yet completed on
-GitHub (one trial run failed in the release tooling before any archive was finished,
-and the tooling was changed since), and **no release had been published**; the
-packaging and the steps below had been run on one Windows machine, from a locally built
-archive. What a release was actually tried on is on its release page.
+systems). A trial run of that workflow, which publishes nothing, succeeded on the three
+systems on an earlier commit (`5817a09`), after a first trial had failed in the release
+tooling, which was changed since; a finite run, not a proof, and in a trial run the
+sample is pointed at the commit of the run, so that the lakefile a user gets is not
+what was tried. **When this section was last changed no release had been published,
+and the first installation had not been tried on a real Mac.** [RELEASE-RESULT] (the
+published development release, where to download it, and the result of the
+first-installation check on the Mac belong here; until this sentence is replaced,
+neither is confirmed.) What a release was actually tried on is on its release page.
 
 ### What you need
 
@@ -202,9 +206,9 @@ Things to know:
   launchers is not enough; without it `flowtract` ends with exit code 5 and a message
   that says what to do. On Linux the programs contain the Lean libraries.
 - `verify` builds the Lean project into a directory `.flowtract` inside it (keep it out
-  of Git) and leaves the project's own `.lake/build` alone. `translate` reads the
-  declared schemas from the project's ordinary build output, so it needs the
-  `lake build`.
+  of Git) and leaves the project's own `.lake/build` alone. `translate` builds the
+  modules that declare the schemas in the same way, in the same directory; neither
+  reads the project's ordinary build output.
 - `lake update` writes `lake-manifest.json`, which pins the exact commit of every
   package: commit that file with a project of your own.
 
@@ -343,8 +347,8 @@ section, normal execution reported as proved. A run took about 10 seconds on the
 Windows development machine (Dataform 9.9 to 10.1 s, dbt 10.2 to 10.3 s; three runs
 each). The run builds the Lean project of the fixture into a directory `.flowtract`
 inside that project, which is ignored by Git; the fixture projects need no `lake build`
-of their own for `verify` (they do for `translate`, which reads the project's ordinary
-build output). What exit code 0 means, and what it does not, is under
+of their own for `verify` or for `translate`, which both build a copy of the sources
+there. What exit code 0 means, and what it does not, is under
 [Verifying a final table](#verifying-a-final-table).
 
 ## How it is meant to work
@@ -513,11 +517,12 @@ here.
   present content. If one of them was changed, or another file is in the way, nothing
   is written (exit code 3). A marker comment alone is never relied on (only someone who
   writes the hash of the changed text into the first line themselves defeats this).
-- **The build area.** `verify`, `check` and `instruct` have `lake` build the Lean
-  project they are given, into a directory of Flowtract's own inside that project,
-  `<project>/.flowtract`. The specification's model of effects names this area: writing
-  is confined to it, and the only removal is that of `.flowtract/build`, at the start
-  of every run. The user's build output (`.lake/build`) is neither read, changed nor
+- **The build area.** `verify`, `check`, `instruct` and `translate` have `lake` build a
+  copy of the sources of the Lean project they are given — and of every package the
+  project names by a local path —, in a directory of Flowtract's own inside that
+  project, `<project>/.flowtract`. The specification's model of effects names this
+  area: writing is confined to it, and the only removal is that of `.flowtract/build`,
+  at the start of every run. The user's build output (`.lake/build`) is neither read, changed nor
   removed. That the shell and `lake` keep to this is program code and is checked by
   runs, not proved.
 - Flowtract communicates with nothing outside, never connects to BigQuery and never runs
@@ -601,13 +606,18 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   the two are equal, so that a compiled specification changed after the first phase —
   left changed or put back — is not what is judged (what this does not close is under
   [Verifying](#verifying-a-final-table)). **External Lean packages, Mathlib included,
-  can be used**: the packages the project requires are used as `lake` resolves them,
-  and their compiled modules — also those of Flowtract's formal package — and the
-  Lean distribution are taken as found in their own directories, neither rebuilt from
-  nothing nor hashed; Flowtract itself fetches nothing. Refused: a project configured
-  with `lakefile.lean` (4), a project without `lake-manifest.json` (3; run
-  `lake update` once), a `.flowtract` that is a link or otherwise not the project's own
-  (3; nothing is removed). `verify` and `instruct` write files only with `--out`,
+  can be used.** A package pinned to a revision of a repository is used as `lake`
+  resolves it, its compiled modules as found (a stated trust boundary). A package
+  named by a local path is copied with the project and compiled again in every run.
+  The compiled modules of Flowtract's formal package are used as found only when they
+  are those the tool was built with (3 otherwise); the Lean distribution is compared
+  by version and revision. Flowtract itself fetches nothing. Refused: a project
+  configured with `lakefile.lean`, or naming by a local path a package with a
+  `lakefile.lean` or another configuration file (4), a project without
+  `lake-manifest.json` (3; run `lake update` once), a `.flowtract` that is a link or
+  otherwise not the project's own (3; nothing is removed), a link inside the project
+  or inside a path package that leads to a file or a directory (3). The details are
+  under [Verifying](#verifying-a-final-table). `verify` and `instruct` write files only with `--out`,
   under the rules of `translate`, with the exception for unchanged generated files
   stated above. See [Verifying](#verifying-a-final-table) and `docs/verify-guide.md`.
 - The catalog commands write only into the named output directory, refuse an output directory
@@ -628,7 +638,8 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   fixed limits (stack 8 MiB, memory 1 GiB, a fuel budget per statement), which the
   options do not change; a statement that exceeds one ends the run with exit code 5,
   which says nothing about the SQL. The memory limit does not bound the `flowtract`
-  process itself, which needs about 1 GiB while it compiles the analyzer module. Not
+  process itself (it no longer compiles the analyzer module when it starts; about
+  0.2 GiB at the peak in one measurement of `verify` on the fixture). Not
   covered by the time limit: the printing of the end, and the first judgement of the
   command line by `translate`. If `flowtract` itself is killed, a program it started
   ends with it on Windows; on Linux and macOS it may be left running. A run stopped by
@@ -725,8 +736,16 @@ Available now:
   its answers were compared with a native build of the official source and with real
   BigQuery on a finite number of statements (which is not a proof). Still open: paths
   of the Unicode library (ICU) that depend on its data were not reached by the
-  comparisons, the licence notices are a draft, there is no distribution, and the
-  module is compiled at every run.
+  comparisons. Since phase E4.5 (implementer's work, not approved) the module is no
+  longer compiled at every start: the build of the executable compiles it to machine
+  code for the base instruction set of the target and embeds that code; the product
+  contains no WebAssembly compiler, keeps no cache and reads compiled code from no
+  file. Trusted, and stated in every answer of `translate`: the output of the compiler
+  at build time and that it corresponds to the module, which rests on the build and
+  not on a check at run time. The executable grew from about 39 MB to about 84 MB on
+  one Windows machine. The licence notices are `distribution/THIRD-PARTY-NOTICES.md`
+  and `analyzer/THIRD-PARTY-NOTICES.md`; open points of redistribution are listed in
+  docs/completion-plan.md (chapter 6, E45-8). No release is published yet.
 - A **formal semantics of the statements that write a table** (`CREATE OR REPLACE TABLE
   … AS`, `INSERT … SELECT`, `MERGE` by key) and theorems that they agree with the update
   model, under stated premises (`formal/Flowtract/Sql/Dml.lean`, `Sql/DmlEquiv.lean`).
@@ -751,6 +770,57 @@ Available now:
   in place, a requirement that reads a file while it is compiled, a proof file that
   replaces compiled files while it is built or starts a program that keeps swapping
   one) end with a code other than 0 in `scripts/check_verify.py`.
+- **Phases E4.5, E5-A and E5-B** (ordered by the owner on 2026-12-15, after the owner
+  approved the basic design and the work of E3.5 and E4 — not the validity of what was
+  written; implemented by AI; **nothing of it is approved by the owner, and whether it
+  is complete or a review passed is the owner's judgement**). The state described is
+  commit `996a993`; the account is docs/completion-plan.md §3.16 to §3.18, the record
+  of the independent reviews docs/formal-review.md (R10 to R23; a review is neither a
+  mathematical guarantee nor an approval), the items waiting for the owner
+  docs/completion-plan.md chapter 6 (E45-1 to E45-13).
+  - *E4.5.* Local-path packages are copied and compiled again in every run, sources
+    and compiled artifacts are read together under the lock, `translate` builds like
+    `verify` ([Verifying](#verifying-a-final-table)). The analyzer module is compiled
+    when the executable is built (above). A confirmed counterexample of a failing run
+    can state its cause (node, part of the query, row, kind of error, function call),
+    which is then part of what the kernel confirms; a complete input database of the
+    formal model is proved to exist for a confirmed candidate; data with NULL in a kept
+    column declared REQUIRED is not confirmed; INT64 values are written as decimal
+    strings with their types. Reports show common and individual assumptions apart.
+    Four output formats are now `/2` (`flowtract-verify-output`,
+    `flowtract-work-package`, `flowtract-translate-output`, `flowtract-check-output`).
+    The semantics of rows a WHERE filter drops is unchanged: no guarantee was found in
+    the official documents that would allow narrowing it. Release tooling and the
+    workflow `release.yml` exist; nothing is published yet.
+  - *E5-A, two feasibility studies, not product functions.* The deterministic reading
+    of formal propositions in words (`research/readback`, docs/readback-study.md): a
+    reading exists for all 787 propositions of Flowtract's own specification; five
+    independent reviews; the findings of the fifth (one major, three minor) are **not
+    answered**; nothing claims that a reading preserves the meaning of its proposition.
+    The machine judgement of concrete examples (`research/example-judgement`,
+    docs/example-judgement-study.md): 203 verdicts in six classes; the state after the
+    fixes of its review was not re-reviewed.
+  - *E5-B.* An information design (docs/viewer-e5-design.md) and an operable prototype
+    (`prototype/viewer-e5`), published under the separate path
+    <https://januaraid.github.io/flowtract/prototype-e5/>. It is a prototype, **not the
+    production catalog and not an output of `flowtract docs`**; its last three passes
+    of work were not independently reviewed, and the owner's review of the screens is
+    pending.
+  - *Run where (finite runs, not proofs).* One Windows x86_64 machine, at `dff530f`
+    (the code of `996a993`): `lake build` (374 jobs), `verify.sh commit`, `cargo test`
+    (20 tests), `check_read.py` (695 checks, 70 listed cases), `check_translate.py`
+    (282 checks, 105 listed cases, 147 runs), `check_verify.py` in two parts (417 and
+    284 checks), `check_counterexample.py` (401 checks; 13 runs with a confirmed
+    counterexample, 15 candidates not confirmed, 68 runs) and `check_no_compiler.py`
+    on `flowtract.exe` and `flowtract-dev.exe` all passed. Not recorded for this
+    state: the phase check, `check_translate_corpus.py`, `check_verify_mathlib.py`,
+    and any run on Linux or macOS other than one run of the signal cases of
+    `check_verify.py` under WSL2 (39 checks). GitHub Actions on the final state was
+    not confirmed at the time of writing. [CI-RESULT] (the result of the three-system
+    run of "Product checks" and of the other workflows on the final state belongs
+    here; until this sentence is replaced, no operating system is confirmed for this
+    state.)
+  The bullets that follow describe the state the owner reviewed before (`a933fc5`).
 - **Phases E3.5 and E4** (ordered by the owner on 2026-12-15; implemented by AI;
   **nothing of it is approved by the owner**; two independent AI reviews, R7 and R8,
   found no critical and four major problems, which were answered, one of them by text
@@ -827,7 +897,9 @@ Available now:
 
 Not implemented:
 
-- Verification results in the viewer (phase E5). The work interface for external AI
+- Verification results in the viewer: only a design and a prototype exist (phase E5-B,
+  above); `flowtract docs` shows no verification result (phase E5-C, not started). The
+  work interface for external AI
   beyond the minimum (`describe`, the tasks of `instruct` other than `prove`; E6). A
   search for counterexamples (not planned: candidates are written outside Flowtract).
 - Verification, and translation, of incremental tables and of SQL outside the small
@@ -838,10 +910,12 @@ Not implemented:
   only definitions in the formal specification exist.
 - BigQuery user-defined functions: a call of a function outside the registry is
   unsupported; nothing else is implemented.
-- Distribution for Windows, macOS and Linux (a product requirement, REQ-48): no
-  distribution form is decided — neither for the executables nor for the analyzer
-  bundle (an open item for the owner) —, and no operating system is claimed as
-  confirmed. The officially supported systems are, by the owner's decision of
+- Distribution for Windows, macOS and Linux (a product requirement, REQ-48): the owner
+  decided the form on 2026-12-15 (development builds on GitHub Releases; package
+  managers later), and the tooling for it exists, but no release is published and the
+  archives are not code-signed
+  ([Installation and a first run](#installation-and-a-first-run)); no operating system
+  is claimed as confirmed. The officially supported systems are, by the owner's decision of
   2026-12-15, Windows x86_64, Linux x86_64 and macOS arm64. macOS x86_64 (Intel Mac) is
   no longer officially supported and has left the checks of CI: nothing forbids
   running there, and nothing specific to it is supported or guaranteed. What ran on
@@ -998,7 +1072,10 @@ of the individual formal propositions, of the fidelity of the formalization or o
 correctness of the implementation). The implementer's work on phase E3.5 and on E4
 (checking of counterexamples) is described in this file as it stands; nothing of it is
 approved, whether it is complete is the owner's judgement, and no effort or reduction
-of effort was measured. Later phases (E5 and after) have not been started.
+of effort was measured. The implementer's work on E4.5, E5-A and E5-B (state
+`996a993`) is described under [Current status](#current-status); nothing of it is
+approved either, and the work stops there for the owner's review of the prototype
+screens. E5-C and the later phases have not been started.
 
 ### Commands in the command-line contract
 
@@ -1243,7 +1320,7 @@ table. A declaration can be generated from the output of `bq show --format=json`
 `flowtract-translate --import-bq-schema <Constant>` (a deterministic conversion that
 connects to nothing; you or your AI run `bq`). With dbt the three compile results are
 given as for `read`. `--format` is `json` (default; format name
-`flowtract-translate-output/1`) or `lean` (the model as the source of a Lean module);
+`flowtract-translate-output/2`) or `lean` (the model as the source of a Lean module);
 `--out <dir>` writes the answer as one file instead of printing it.
 
 What the answer contains: the dependency closure in order; per table the query of the
@@ -1344,11 +1421,12 @@ listed kinds of information. Not proved, and stated in every answer:
 ## Verifying a final table
 
 The practical guide (in Japanese only) is `docs/verify-guide.md`. Everything in this
-section is the implementer's work of the phases E3, E3.5 and E4. The owner approved the
-basic design and direction of E3 and the keys of the `[verify]` table on 2026-12-15 and
-decided what E3.5 and E4 were to deliver; the validity of what was written is not
-approved, and the formats and exit classes introduced in E3.5 and E4 are the
-implementer's design.
+section is the implementer's work of the phases E3, E3.5, E4 and E4.5. The owner approved
+the basic design and direction of E3, the keys of the `[verify]` table and the basic
+design and the work of E3.5 and E4 on 2026-12-15 and decided what E4.5 was to deliver
+(among it: the project and local-path packages are rebuilt in every run, packages at a
+fixed revision may be used as compiled); the validity of what was written is not
+approved, and the formats, causes and exit classes are the implementer's design.
 
 What you write, in a Lean project of your own that depends on Flowtract's formal
 package: the requirement statements (propositions about the input database and the
@@ -1464,22 +1542,62 @@ judgement within the owner's rule (a project that cannot be built ends with 3 wh
 input is the cause and with 5 when Flowtract's own processing failed; a specification
 changed during the run ends with 3).
 
-**The build area.** The three commands have `lake` build your Lean project into
-`<project>/.flowtract`, not into your own build output: `.lake/build` is neither read,
-changed nor removed, and no `lake build` is needed afterwards for `translate`, `docs`
-or an editor. **Add `.flowtract/` to the `.gitignore` of your project.** Every run
-takes a lock (a second run on the same project waits), removes `.flowtract/build` and
-compiles the project's own modules again from their sources into a new directory of
-that run, with an empty artifact cache. No earlier build is used again: `lake` does not
+**The build area.** `verify`, `check`, `instruct` and `translate` build in
+`<project>/.flowtract`, not in your own build output: `.lake/build` is neither read,
+changed nor removed, and no `lake build` is needed afterwards for `docs` or an editor.
+**Add `.flowtract/` to the `.gitignore` of your project.** Every run first takes a lock
+(a second run on the same project waits) and removes `.flowtract/build`. Then it reads
+the sources and the compiled Dataform or dbt artifacts together: it copies the sources
+of the project and of every package `lake-manifest.json` names by a local path
+(transitively, wherever the package lies; directories named `.lake`, `.flowtract` and
+`.git` are left out) into a new directory of that run, reading every file twice — it
+must be the same file with the same bytes, size and times at both readings —, and
+`lake` compiles the copy from scratch, with an empty artifact cache. What is verified
+is the content of that copy, also when you edit a source while the run is going on;
+sources or artifacts that keep changing while they are read end the run with 3
+(`sourcesChanging`; `read` alone can end so too). No earlier build is used again: `lake` does not
 notice a compiled file that was put in place, nor a change of a file that a source
 reads while it is compiled, and an independent review obtained a wrong exit code 0
 from the first version, which did reuse builds. The price is that an unchanged project
 is not verified faster; for the small fixture a run takes about 10 seconds either way,
 and a project with many modules of its own pays their compilation in every run (the
 owner allowed a build cache where identity can be guaranteed; none is used for the
-project's own modules — an item for the owner). The packages the project requires are
-not compiled again: they are taken as `lake` leaves them in their own build
-directories.
+project's own modules; the owner then decided, on 2026-12-15, that the project is
+rebuilt in every run).
+
+**Packages.** What happens to a package depends on how `lake-manifest.json` names it
+(the implementer's design, not approved):
+
+- *A package at a fixed revision of a repository* (Mathlib, for example) is used as
+  `lake` resolves it, and its compiled modules are used as found: a stated trust
+  boundary. The axioms a proof depends on are still audited through it.
+- *A package named by a local path* is copied with the project and compiled again in
+  every run, so that a changed file of it — also one a source reads while it is
+  elaborated — is what the next run judges. One configured by a `lakefile.lean`, or
+  for which the manifest names another configuration file than `lakefile.toml`, ends
+  the run with 4 (`lakefileNotToml`).
+- *Flowtract's formal package* is not compiled again; every compiled module of it that
+  the project loads must be the one the tool was built with (compared by size and a
+  64-bit hash, which is not a cryptographic hash), otherwise the run ends with 3
+  (`formalPackageNotOfThisTool`).
+
+**Links.** Links at or above the paths you name (`--project`, every `--compiled…`
+option) and above the directory of a path package are followed: after the run has the
+lock these paths are resolved in one step and the entries on the way are recorded and
+compared again after everything was read twice (3, `sourcesChanging`, when they
+differ; 3, `namedPathNotFollowed`, when the way leads through a link the program
+cannot follow itself). Links *inside* the project and inside a path package are not
+followed: a symbolic link or junction there that leads to a file or a directory ends
+the run with 3 (`sourcesNotCopied`).
+
+Stated limits of reading "one moment": not noticed are a write through a memory
+mapping that is undone between the two readings, file times that are set back, a link
+on the way that is pointed elsewhere and back in quick succession, and a directory on
+the way that is no link and is exchanged by renames and exchanged back — each needs a
+program that keeps rewriting files during the verification; in the runs of the
+independent reviewers no single save or single switch of a link produced a wrong exit
+code 0 (finite runs, not a proof), and the last fixes of this part were not
+re-reviewed.
 
 **External Lean packages**, Mathlib included, can be used by requirements and proofs.
 The modules `[verify]` names, and the constants of the requirement systems,
@@ -1496,7 +1614,7 @@ Mathlib as a whole (`import Mathlib`) is stopped by the default memory limit of
 8,192 MB (5) and needed about `--memory-limit 28000` in one measurement on the
 development machine at an earlier state; import the modules you need instead.
 
-What the verification rests on and does not prove (15 statements in every report,
+What the verification rests on and does not prove (16 statements in every report,
 after those of the translation):
 
 - the Lean kernel and toolchain and the loading of compiled modules. **That the goal a
@@ -1515,14 +1633,18 @@ after those of the translation):
   owner). The theorems of the specification say what exit code 0 means *if* the
   recorded facts are true;
 - `lake` and the Lean compiler; the Lean distribution (its version and revision are
-  compared, its content is not); and **the compiled modules of the packages the project
-  requires, Flowtract's formal package included, which are taken as found**: what the
-  semantics digest covers is compared with the tool, what a proof refers to is checked
-  again by the kernel, and a change, during the run, of the declarations the
-  specification and the goals refer to ends the run, but a compiled module of a package
-  that was altered before the run is not detected unless a declaration covered by
-  these identifications differs — and such a module can change what the project's own
-  sources mean when they are compiled. Keep the package directories in a trusted state;
+  compared, its content is not); and **the compiled modules of the packages pinned to a
+  revision of a repository, which are used as found**: what a proof refers to is
+  checked again by the kernel, and a change, during the run, of the declarations the
+  specification and the goals refer to ends the run, but a compiled module of such a
+  package that was altered before the run is not detected unless a declaration covered
+  by the identifications differs — and such a module can change what the project's own
+  sources mean when they are compiled. Keep the package directories in a trusted
+  state. (Packages named by a local path are compiled again in every run; the modules
+  of the formal package are compared with the tool's, by size and a 64-bit hash;)
+- that the copy is the content of one moment: the two readings, the recorded entries
+  of the named paths and the lock are program code, proved nowhere, with the limits
+  stated above;
 - **building a Lean project runs its code with your rights, also the code of a proof
   file, and there is no sandbox.** Flowtract presupposes a normal development
   environment (the owner's decision): deliberate tampering by another program, a
@@ -1551,15 +1673,19 @@ after those of the translation):
   standard statements; see above).
 
 Project layouts that are refused (the implementer's judgement): a project configured
-with `lakefile.lean` (4); a project without `lake-manifest.json` (3); a `.flowtract`,
-`.flowtract/build`, `.flowtract/lock` or `.flowtract/lakefile.toml` that is a link, a
-junction or otherwise not the project's own (3; nothing is removed); a module named in
+with `lakefile.lean`, or naming by a local path a package with a `lakefile.lean` or
+another configuration file than `lakefile.toml` (4); a project without
+`lake-manifest.json` (3); a `.flowtract`, `.flowtract/build` or `.flowtract/lock` that
+is a link, a junction or otherwise not the project's own (3; nothing is removed); a
+link inside the project or inside a path package that leads to a file or a directory
+(3); a named path that leads through a link the program cannot follow (3); a formal
+package whose loaded modules are not the tool's (3); a module named in
 `[verify]`, or a requirement system, statement, assumption or evidence constant, that
 lies in another package (3); a requirement system, statement or assumption defined
 outside the modules named as specification (3); a specification that imports the
 proofs or the generated goals module (3); a lakefile that makes the first build phase
 compile more than the specification (3). The output directories a lakefile names
-(`buildDir` and the like) play no part: the three commands build into the area.
+(`buildDir` and the like) play no part: the commands build into the area.
 
 ## Building and generating the catalog
 
@@ -1644,8 +1770,9 @@ it on a GitHub runner and keeps it as the workflow artifact `analyzer-module`, w
 only a logged-in GitHub user can download. `analyzer/bundle.sha256` states the SHA-256
 the two files must have, and `flowtract translate` refuses any other module (exit code
 5). This is a matter of building Flowtract from source: a user of a distributed
-Flowtract would build nothing (no distribution exists yet, and how the bundle will be
-distributed is not decided).
+Flowtract builds nothing: a release archive carries the machine code of the module
+inside its `flowtract` (no release is published yet; see
+[Installation and a first run](#installation-and-a-first-run)).
 
 The workflows of this repository are checks of the repository, not product functions;
 none connects to BigQuery or publishes a binary. "Analyzer module" (`analyzer.yml`,
