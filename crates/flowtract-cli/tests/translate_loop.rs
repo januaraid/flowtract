@@ -252,6 +252,13 @@ fn checks() {
     let _ = std::fs::remove_dir_all(&work);
     let project = work.join("project");
     std::fs::create_dir_all(project.join("lib")).unwrap();
+    // `translate` builds the modules that declare the schemas with `lake`, in a copy of the project: the
+    // project is a real Lean project without any package (this test needs the Lean toolchain on PATH).
+    let toolchain = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../formal/lean-toolchain")).unwrap();
+    std::fs::write(project.join("lean-toolchain"), toolchain).unwrap();
+    std::fs::write(project.join("lakefile.toml"), "name = \"shop\"\ndefaultTargets = [\"Shop\"]\n\n[[lean_lib]]\nname = \"Shop\"\n").unwrap();
+    std::fs::write(project.join("lake-manifest.json"), "{\"version\": \"1.3.0\", \"packagesDir\": \".lake/packages\", \"packages\": [], \"name\": \"shop\", \"lakeDir\": \".lake\"}\n").unwrap();
+    std::fs::write(project.join("Shop.lean"), "def Shop.nothing : Nat := 0\n").unwrap();
     let manifest = "[catalog]\nroots = [\"Shop\"]\nlib = \"lib\"\nsrc = \".\"\n";
     std::fs::write(project.join("flowtract.toml"), format!("{}schemas = \"Shop.schemas\"\n", manifest)).unwrap();
     let compiled = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/shop/artifacts/real/dataform/compile.json");

@@ -123,7 +123,7 @@ def main():
 
             collect(report)
             check(axioms <= permitted, f"every axiom the report names is one of the three permitted ones ({sorted(axioms)})")
-            check(not (project / ".lake" / "build").exists() and (cv.run_dir(project) / "lib" / "lean").is_dir(), "no .lake/build was made in the project; the modules of the project are in the build area")
+            check(not (project / ".lake" / "build").exists() and (cv.copy_dir(project) / ".lake" / "build" / "lib" / "lean").is_dir(), "no .lake/build was made in the project; the modules of the project are in the build area, compiled from the copy of the sources")
             again = r.measured("verify", pipeline)
             with open(project / "ShopMath" / "Proofs.lean", "a", encoding="utf-8", newline="\n") as f:
                 f.write("\n-- a line added to the proofs\n")

@@ -9,10 +9,13 @@ Writes <out dir>/dataform/<case>.json     Dataform compile results in which the 
                                           tables was replaced (given as --compiled)
        <out dir>/lean/                    the source of one small Lean project with the schema declarations
                                           of the project cases (needs --formal: the lakefile names that
-                                          directory); it is built by the caller (`lake build`)
-       <out dir>/project/<case>/          per project case a `flowtract.toml` that names one of those
-                                          declarations (given as --project, after the caller copied the
-                                          compiled modules of <out dir>/lean into its `lib`)
+                                          directory); it is built by the caller (`lake build`), which also
+                                          makes its `lake-manifest.json`
+       <out dir>/project/<case>/          per project case a Lean project with the same source and lakefile
+                                          and a `flowtract.toml` that names one of those declarations (given
+                                          as --project, after the caller copied the `lake-manifest.json` of
+                                          <out dir>/lean into it: `translate` builds the project itself, in
+                                          its build area, and needs the manifest)
        <out dir>/combined/<case>/         a project of that kind together with a Dataform compile result
                                           with replaced SQL (`compile.json`, given as --compiled)
        <out dir>/bundle/<case>/           with --bundle: an analyzer bundle whose module differs from the given
@@ -290,12 +293,16 @@ def write_cases(out, formal, bundle):
     if formal is not None:
         lean = out / "lean"
         lean.mkdir()
-        (lean / "Cases.lean").write_text(lean_source(), encoding="utf-8", newline="\n")
-        (lean / "lakefile.toml").write_text(
-            'name = "translate-cases"\ndefaultTargets = ["Cases"]\n\n[[lean_lib]]\nname = "Cases"\n\n[[require]]\nname = "flowtract-formal"\npath = '
-            + json.dumps(formal.resolve().as_posix()) + "\n", encoding="utf-8", newline="\n")
+        lakefile = ('name = "translate-cases"\ndefaultTargets = ["Cases"]\n\n[[lean_lib]]\nname = "Cases"\n\n[[require]]\nname = "flowtract-formal"\npath = '
+                    + json.dumps(formal.resolve().as_posix()) + "\n")
         toolchain = (formal / "lean-toolchain").read_text(encoding="utf-8")
-        (lean / "lean-toolchain").write_text(toolchain, encoding="utf-8", newline="\n")
+
+        def lean_project(d):
+            (d / "Cases.lean").write_text(lean_source(), encoding="utf-8", newline="\n")
+            (d / "lakefile.toml").write_text(lakefile, encoding="utf-8", newline="\n")
+            (d / "lean-toolchain").write_text(toolchain, encoding="utf-8", newline="\n")
+
+        lean_project(lean)
         projects = [(out / "project" / name, constant) for name, constant, _, _, _ in PROJECT_CASES]
         for name, constant, _, queries, _, _ in COMBINED_CASES:
             projects.append((out / "combined" / name, constant))
@@ -303,9 +310,8 @@ def write_cases(out, formal, bundle):
         for d, constant in projects:
             d.mkdir(parents=True, exist_ok=True)
             schemas = f'schemas = "Cases.{constant}"\n' if constant else ""
-            (d / "flowtract.toml").write_text(f'[catalog]\nroots = ["Cases"]\nlib = "lib"\nsrc = "."\n{schemas}', encoding="utf-8", newline="\n")
-            (d / "lean-toolchain").write_text(toolchain, encoding="utf-8", newline="\n")
-            (d / "lib").mkdir()
+            (d / "flowtract.toml").write_text(f'[catalog]\nroots = ["Cases"]\nlib = ".lake/build/lib/lean"\nsrc = "."\n{schemas}', encoding="utf-8", newline="\n")
+            lean_project(d)
     if bundle is not None:
         d = out / "bundle" / "other-module"
         d.mkdir(parents=True)

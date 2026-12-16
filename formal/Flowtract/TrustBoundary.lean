@@ -873,16 +873,80 @@ formal model. What it rests on and does not establish:
   the assumptions, the evidence and the proofs are read from compiled modules, and
   nothing of what follows is a definition or a theorem of this specification: it is
   program code of the shell and of the verifier, described in the reports by
-  `Verify.trustStatements`. In every run the shell has `lake` build the project into the
-  build area of Flowtract inside the project (`.flowtract/build`, by a copy of the
-  `lakefile.toml` of the project in which the output directories are set; the build
-  directory `.lake/build` of the user is neither read nor changed), in two phases — the
+  `Verify.trustStatements`. In every run the shell copies the sources — the project
+  directory and the directory of every package the manifest of the project names by a
+  local path, directly or through another package, without their directories `.lake`,
+  `.flowtract` and `.git` — into the build area of Flowtract inside the project
+  (`.flowtract/build`), under the lock of that area (a run waits while another run of
+  the project is going on, and reads nothing it judges before it has the lock), reads
+  them a second time and compares the bytes and what the
+  file system says about every file and directory at both readings — which file it is,
+  its size, the times of its last change. No link is followed: a link inside these
+  directories that leads to a file or a directory ends the run as unusable input (what a
+  link leads to can be exchanged without a trace in the copied directory; the
+  confirmation review obtained a mixed copy through a junction that a program kept
+  pointing at two unchanged directories). What the comparison shows: every file had the
+  same bytes, identity, size and times at two readings, and all first readings came
+  before all second readings. What it does not show: that no program wrote in between —
+  a write through a memory mapping changes neither time of a file on Windows while the
+  mapping is open, and on Linux only when the pages are written back, so that a program
+  that changes a file through a mapping and changes it back between the readings is not
+  seen (the confirmation review obtained a mixed copy in 6 of 30 runs against such a
+  program; a stated limit, reported to the owner as an open item); a program that sets
+  the times of a file back; a file system that does not keep these facts or has another clock
+  than the machine. Links at or above the paths the caller names (the project directory,
+  the paths of the compiled artifacts) and above the directory of a package named by a
+  local path are followed, and the way through them is part of what must be the same:
+  under the lock all these paths are resolved in one step before anything is read, the
+  entries on the way to each are taken (of a link: which entry it is, its times, its
+  target; of any other entry: which entry it is) and taken again after the second
+  readings, and a project path that leads elsewhere than when the run began ends the run
+  (the second confirmation review: the project directory was resolved before the lock
+  was waited for and the artifact path after it, and the artifact options one by one;
+  with a link pointed elsewhere in between, runs were established on the proofs of one
+  directory and the artifact of another). A way through a link that the shell cannot
+  take itself ends the run (until the third confirmation review such a way compared
+  equal to itself and nothing was watched). Not seen: a link on the way that is pointed
+  elsewhere and pointed back in quick succession between the two looks (measured on
+  NTFS by that review: the change time of a junction pointed elsewhere in place follows
+  with a lag of up to some hundred milliseconds); a directory on the way that is no
+  link and is exchanged by renames for another one and back in step with the readings
+  (only which entry it is is compared: the times of the directories above a project
+  change all the time). What is looked at before the lock is held only ends a run early.
+  Sources that keep changing end the run as unusable input. Then the
+  shell has `lake` build the copy (with the
+  `lakefile.toml` of the project and of each copied package without the keys of the
+  output directories, and a manifest that names the copies; the build directory
+  `.lake/build` of the user is neither read nor changed), in two phases — the
   modules of the specification first, the modules of the proofs second —, with a new and
-  empty directory as the artifact cache of every `lake` process of the run. Nothing an
-  earlier run compiled of the project's own modules is used again: at the start of every
+  empty directory as the artifact cache of every `lake` process of the run. So an edit of
+  a source during a run changes nothing of that run, and what the run verifies is
+  identified in its report by the identification the verifier computes from the compiled
+  copy. The compiled Dataform or dbt artifacts are read in the same two passes as the
+  sources, with the same stamps, after the lock was taken, so that sources and artifacts
+  are those of one moment (until the confirmation review the artifacts were read before
+  the lock was waited for, and a run that had waited was established with new proofs
+  against an old artifact); `read`, which builds nothing, reads them twice with the same
+  stamps. `translate` builds the modules that declare the schemas in the same way,
+  so that it never reads a build the user made. Nothing an
+  earlier run compiled of the project's own modules or of the modules of a package named
+  by a local path is used again (until the eleventh directive a package named by a local
+  path was used as found, and one that reads a file while it is elaborated was judged by
+  its stale compilation — review R9, N-1): at the start of every
   run, under an exclusive lock held for the whole run, the build directory of the area is
-  removed, and the project's own modules are compiled from their sources into a directory
-  of the run that is new, empty and named as no directory of an earlier run was. (From
+  removed, and these modules are compiled from the copy of their sources in a directory
+  of the run that is new, empty and named as no directory of an earlier run was. Used as
+  `lake` finds them, and not copied: the packages the manifest names at a fixed revision
+  of a repository, and the formal package of Flowtract (a part of the tool, which a
+  project names by a local path; its cold build was measured at 35 s and 158 MB on one
+  machine against about 11 s for a whole run, which is why it is not copied; that
+  exemption is the implementer's judgement). The name of a package identifies nothing:
+  a package named by a local path under the name of the formal package is used as found
+  only when every compiled module the project loads from it has the size and the 64-bit
+  hash of the compiled module the loading program was built with
+  (`Generator.Formal.check`, in the verifier and in the model generator; otherwise
+  unusable input, `formalPackageNotOfThisTool`). The verifier refuses a loaded module that
+  was read neither from the directory of the run nor from one of these places. (From
   E3.5 until the review R8 an area that was, byte for byte, what a run had left was used
   again, by a record of hashes; a specification that reads a file while it is elaborated
   was then judged by its stale compilation, since `lake` does not see such a file, and
@@ -902,8 +966,7 @@ formal model. What it rests on and does not establish:
   the first phase; it also ends the run if a constant of the goal terms lies outside the
   identification. The verifier refuses a requirement system, a statement or an
   assumption that is not defined in a module of the first phase read from the build area
-  (a module of a package the project requires is read where `lake` resolved it, and the
-  mere presence of such a package refuses nothing). In addition the shell
+  (the mere presence of a package the project requires refuses nothing). In addition the shell
   records the SHA-256 of every compiled file read as the specification after the first
   phase and compares the bytes after the proofs are built and after the verifier has
   answered; this is an early look at a file left changed, and the binding does not rest
@@ -940,32 +1003,48 @@ formal model. What it rests on and does not establish:
     two systems was written on Windows and afterwards compiled and run, with what the
     review R9 added to it (the group is killed before the ended program is waited for,
     SIGQUIT, a signal that arrives while a program is being started), under Linux (WSL2)
-    and on macOS arm64 by the check scripts: a finite number of runs, in which no case
-    sends a signal to the shell, so that the handling of signals was exercised by none.
+    and on macOS arm64 by the check scripts: a finite number of runs. The section
+    `signals` of scripts/check_verify.py sends SIGINT, SIGTERM, SIGQUIT and SIGHUP to a
+    run that is building, lets another run reach its time limit, and finds none of the
+    programs the run started afterwards; the fallback order and a signal that arrives
+    exactly while a program is being started are exercised by no case.
   - The comparison of bytes is made by the shell; it is a check of the implementation
     and is proved nowhere. That the artifact cache takes no part rests on how the pinned
     version of `lake` reads its settings.
   - `lake` and the Lean compiler: that the compiled files of the first phase are the
     compilation of source files, and of the files a reader takes for the sources of the
     project (the lakefile decides which files are compiled; of it only the keys of the
-    output directories are set), and — for the packages the project requires, whose
+    output directories are taken out and, for the project, the directory of the fetched
+    packages is set), and — for the packages that are used as found, whose
     compiled modules are used again — that `lake` builds a module again whenever its
     source or what it imports changed (its trace files; `lake` does not see a file that a
-    source reads while it is elaborated). The clearing of the area, the naming of the
+    source reads while it is elaborated). The copying of the sources and its comparison,
+    the manifest of the copy, the clearing of the area, the naming of the
     directory of a run and the lock are program code of the shell, proved nowhere. The
-    lock holds between runs of Flowtract only.
-  - **The compiled modules of the packages the project requires are taken as found** —
-    the formal package of Flowtract and any other package (Mathlib among them): they are
+    lock holds between runs of Flowtract only. Not covered by the copy: a file outside
+    the project directory and outside the copied packages that a lakefile names as a
+    source or that a source reads by a path that leaves its package; the file
+    `.lake/package-overrides.json` of the project, which the copy does not have, so that
+    the packages are those of the manifest.
+  - **The compiled modules of the packages at a fixed revision and of the formal
+    package are taken as found** — the packages the manifest names with a revision of a
+    repository (Mathlib among them; `lake` compares the revision of the checkout with the
+    manifest and only warns of local changes in it) and the formal package of Flowtract: they are
     the files `lake` resolves for the project, are built by `lake` in their own
-    directories when it finds them out of date and otherwise not at all, and their bytes
-    are compared with nothing (for the formal package: not with the modules the tool was
-    built with). How a package was fetched and built is outside Flowtract. Checked of
+    directories when it finds them out of date and otherwise not at all. The bytes of the
+    modules of a package at a fixed revision are compared with nothing. The modules of the
+    formal package, when the project names it by a local path, are compared with the ones
+    the tool was built with, by the size and a 64-bit hash of each compiled file the
+    project loads (the hash of the Lean runtime, not a cryptographic one; program code,
+    proved nowhere; the file is read again after it was loaded; a file constructed to
+    have the same size and hash is not found; not made for a formal package obtained at
+    a fixed revision). How a package was fetched and built is outside Flowtract. Checked of
     them: the declarations the semantics digest covers, against the tool; every
     declaration a theorem or a goal refers to, again by the kernel, with the audit of the
     axioms over everything the theorem reaches (an axiom a package declares is not among
     the permitted three and makes the proof not accepted); those of their declarations
     that the specification and the proof goals refer to, by the identification, from the
-    first phase on. **Not detected: a compiled module of a required package that was
+    first phase on. **Not detected: a compiled module of a package at a fixed revision that was
     altered before the run, unless a declaration covered by the digest or by the
     identification of the requirement system differs. Such a module can change what the
     source files of the project mean when they are compiled** (an added macro, notation,

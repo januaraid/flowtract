@@ -3,6 +3,7 @@ import Flowtract.Verify.Render
 import Flowtract.Effects
 import Verifier.Facts
 import Verifier.Instructions
+import Generator.Formal
 
 /-!
 # flowtract-verify — the verification of the specification, run as it is
@@ -49,20 +50,31 @@ judgement:
   that cannot be computed is reported as the text `unavailable`, which differs from every
   digest;
 * **the project's own modules are read from the build area** (`Verifier.Kernel.builtModules`):
-  the shell has `lake` build the project into the build area of Flowtract (a directory of
-  the run inside `.flowtract/build` in the project, new and empty at the start of the run,
-  which the shell names; the build directory `.lake/build` of the user is not read). The modules `flowtract.toml` names under
+  the shell copies the sources of the project, as they are when the run has the lock of the build area, into a
+  directory of the run inside `.flowtract/build` in the project (new and empty at the
+  start of the run) and has `lake` compile the copy; the build directory `.lake/build` of
+  the user is not read. The modules `flowtract.toml` names under
   `[verify]` and the modules that define the constant of the requirement systems, the
   constant of the evidence, a named statement or a named assumption must have been read
-  from inside that directory (a named theorem need not: the kernel checks it again wherever
+  from inside the build directory of that copy (a named theorem need not: the kernel checks it again wherever
   it comes from). Otherwise: unusable input (3). So a requirement or proof module that
-  lives in a package the project requires is refused. Every other loaded module — of the
-  formal package, of any other package the project requires (Mathlib, a package of shared
-  definitions) — is read from where `lake` resolved it and is taken as found; the mere
-  presence of such a package refuses nothing. The rule looks at where each compiled file
-  is, not at the lakefile. Not excluded by it: a build that itself puts files into that
-  directory (code the lakefile or the sources of the project run while they are built),
-  and which source files the lakefile makes `lake` compile;
+  lives in a package the project requires is refused. **Every other loaded module that is
+  not of the Lean distribution must have been read from one of two kinds of places**
+  (otherwise: unusable input, 3, `moduleNotOfThisRun`): the directory of the run — the
+  shell copies the sources of every package the manifest of the project names by a local
+  path there too, and `lake` compiles the copies, so that such a package is compiled anew
+  in every run like the project —; or a directory the shell names as used as found: the
+  packages directory of the project (the packages at a fixed revision, Mathlib for
+  example) and the directory of the formal package of Flowtract, whose compiled modules
+  are taken as `lake` finds them; the mere presence of such a package refuses nothing.
+  A module read from the directory the shell names as the formal package must be a
+  compiled module this program was built with, by size and hash of its file
+  (`Generator.Formal.check`; otherwise unusable input, 3, `formalPackageNotOfThisTool`):
+  the name of a package is no identification.
+  The rule looks at where each compiled file is, not at the lakefile. Not excluded by it:
+  a build that itself puts files into the directory of the run (code the lakefile or the
+  sources of the project run while they are built), and which source files the lakefile
+  makes `lake` compile;
 * **the specification is read from the first phase of the build only.** The shell builds
   the modules `[verify] specification` first, without the proofs, and asks this program
   (`--specification-files`) for the compiled files that are read as the specification
@@ -112,10 +124,14 @@ judgement:
   the memory of a running program;
 * the word `cause` of a JSON end without a result, for the rules of this program about
   where modules come from: `moduleNotFound` (`Kernel.builtModules`),
-  `moduleNotOfThisRun`, `constantNotOfThisRun`, `specificationImportsProofs`,
+  `moduleNotOfThisRun`, `formalPackageNotOfThisTool`, `constantNotOfThisRun`, `specificationImportsProofs`,
   `specificationChanged` (the list of files and the identification; the shell uses the
   same word for the bytes), `constantNotOfSpecification`. The shell gives its own words
   through `--shell-end` (`buildAreaNotOwn`, `lakefileNotToml`, `manifestMissing`,
+  `sourcesNotCopied` — the sources of the project or of a package named by a local path
+  cannot be copied into the build area —, `namedPathNotFollowed` — a path the caller names passes through a link
+  whose way the shell cannot take itself —, `sourcesChanging` — the sources or the compiled
+  artifacts kept changing while they were read —,
   `projectDoesNotBuild`,
   `firstPhaseBuiltMore` — after the first phase of the build the build area holds a
   compiled module that is not one of the files read as the
@@ -429,10 +445,21 @@ structure ProjectIn where
   goals : String
   /-- The source directory of the project (for the texts of a work package only). -/
   src : String
-  /-- The build directory of the build area of Flowtract in the project, into which the
-  shell had `lake` build the project's own modules (`.flowtract/build` in the project
-  directory, resolved). -/
+  /-- The build directory of the copy of the project in the directory of the run, into
+  which the shell had `lake` compile the project's own modules (resolved). -/
   build : String
+  /-- The directory of the run in the build area of Flowtract in the project
+  (`.flowtract/build/<run>`, resolved): the copy of the sources of the project and of the
+  packages it names by a local path, and what `lake` compiled of them. -/
+  run : String
+  /-- The directories of the packages whose compiled modules are used as `lake` finds them
+  (resolved): the packages directory of the project and the formal package of Flowtract. -/
+  asFound : List String
+  /-- Those of the directories `asFound` that are a package the project names by a local
+  path under the name of the formal package of Flowtract (resolved). A module read from
+  one of them must be a compiled module this program was built with
+  (`Generator.Formal.check`). -/
+  formal : List String
 
 structure StepDoc where
   operation : String
@@ -460,7 +487,7 @@ def stepDoc (j : Json) : Except String StepDoc := do
   let t ← Reader.field j "tool"
   Reader.onlyKeys "tool" ["name", "version"] t
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build", "run", "asFound", "formal"] p
   pure { operation := ← Reader.strField j "operation"
          options := ← (← Reader.arrField j "options").mapM Reader.optionIn
          tool := (← Reader.strField t "name", ← Reader.strField t "version")
@@ -468,7 +495,9 @@ def stepDoc (j : Json) : Except String StepDoc := do
            { systems := ← Reader.strField p "systems", evidence := ← Reader.strField p "evidence"
              specification := ← strList p "specification", proofs := ← strList p "proofs"
              goals := ← Reader.strField p "goals", src := ← Reader.strField p "src"
-             build := ← Reader.strField p "build" }
+             build := ← Reader.strField p "build", run := ← Reader.strField p "run"
+             asFound := ← strList p "asFound"
+             formal := ← strList p "formal" }
          specificationFiles := ← match (j.getObjVal? "specificationFiles").toOption with
            | none => pure none
            | some _ => do
@@ -606,7 +635,7 @@ def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems :
 /-- The refusal of something the run would take as the project's own although it does not
 come from a module this run compiled. -/
 def notOfThisRun (what : String) : String :=
-  what ++ " is not in a module of the project itself, which this run had lake build into the build area of Flowtract (.flowtract/build in the project): it comes from a package the project requires or from the Lean distribution, whose compiled files are taken as lake finds them. The requirement systems, the statements, the assumptions and the evidence have to be in modules of the project itself; nothing was verified"
+  what ++ " is not in a module of the project itself, which this run had lake compile from the copy of the sources in the build area of Flowtract (.flowtract/build in the project): it comes from a package the project requires or from the Lean distribution. The requirement systems, the statements, the assumptions and the evidence have to be in modules of the project itself; nothing was verified"
 
 /-- What a run knows of the compiled project after loading it. -/
 structure Project where
@@ -644,10 +673,14 @@ def loadProject (p : Plan) (cfg : ProjectIn) (proofs : Bool) (own : Bool) : IO (
     return .error (failed p.shape ("the Lean toolchain of the project is not the one this version of Flowtract works with: " ++ fault ++
       ". The project has to select that toolchain (the file lean-toolchain), and it has to be the one on the PATH of the caller; nothing was verified"))
   -- which modules were read from the build area (`Kernel.builtModules`)
-  let built ← try Kernel.builtModules l cfg.build catch e => pure (.error ("moduleNotFound", "where the compiled modules of the project were read from could not be determined (" ++ ((toString e).splitOn "\n").headD "" ++ "); nothing was verified"))
+  let built ← try Kernel.builtModules l cfg.build cfg.run (cfg.asFound.map System.FilePath.mk) catch e => pure (.error ("moduleNotFound", "where the compiled modules of the project were read from could not be determined (" ++ ((toString e).splitOn "\n").headD "" ++ "); nothing was verified"))
   let built ← match built with
     | .ok b => pure b
     | .error (cause, e) => return .error (unusable p.shape e cause)
+  -- a package used as found under the name of the formal package is the one of this tool
+  let formal ← try Generator.Formal.check l.env (cfg.formal.map System.FilePath.mk) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined (" ++ ((toString e).splitOn "\n").headD "" ++ "); nothing was verified"))
+  if let some fault := formal then
+    return .error (unusable p.shape fault "formalPackageNotOfThisTool")
   if let some m := (modules.filter fun m => !semanticsModules.contains m).find? fun m => !built.contains m.toName then
     return .error (unusable p.shape (notOfThisRun ("the module " ++ m ++ ", which flowtract.toml names under [verify],")) "moduleNotOfThisRun")
   -- what is read as the specification does not contain a module of the proofs or of the goals

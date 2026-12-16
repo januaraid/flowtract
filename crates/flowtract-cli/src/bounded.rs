@@ -73,10 +73,13 @@
 //!   each look at what the other wrote after writing their own, so one of them acts.
 //!
 //!   State of this code: written on a Windows machine, then compiled and run under Linux (WSL2) and on
-//!   macOS arm64 (`cargo build`, `cargo test` and the check scripts; a finite number of runs). No case of
-//!   those checks sends a signal to this program, so the handler, the recorded signal during a start and
-//!   the fallback order were exercised by none. It is plain calls of `kill`, `signal`, `waitid` and `_exit`
-//!   of the C library.
+//!   macOS arm64 (`cargo build`, `cargo test` and the check scripts; a finite number of runs). The section
+//!   `signals` of scripts/check_verify.py sends SIGINT, SIGTERM, SIGQUIT and SIGHUP to a run of `verify`
+//!   while it builds, lets another run reach its time limit, and looks at the programs the run started
+//!   (`lake`, the compilers, a program a proof file starts that stays in the group) afterwards; where it was
+//!   run is said in docs/verify-guide.md. Exercised by no case: the fallback order (a system other than
+//!   Linux and macOS, or a failing `waitid`) and, except by chance, a signal that arrives exactly while a
+//!   program is being started. It is plain calls of `kill`, `signal`, `waitid` and `_exit` of the C library.
 
 use std::io::{Read, Write};
 use std::path::Path;

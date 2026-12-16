@@ -12,6 +12,7 @@ The permission (`allowed`) is stated **per operation**:
 | `instruct` | Lean project, specification, compiled artifacts | the generated Lean module and the work package, if an output directory is named; the build area | model generator, translator, analyzer, Lean build, proof checker |
 | `check` | Lean project, specification, compiled artifacts | nothing but the build area | model generator, translator, analyzer, Lean build, proof checker |
 | `verify` | Lean project, specification, compiled artifacts | the report, if an output directory is named; the build area | model generator, translator, analyzer, Lean build, proof checker |
+| `translate` | Lean project, compiled artifacts | the translation, if an output directory is named; the build area | model generator, translator, analyzer, Lean build |
 | `docs` | project, specification, baseline, given results | the catalog | model generator (reads the compiled modules of the project) |
 | `docs-site` | generated catalog data | the assembled catalog | nothing |
 
@@ -26,15 +27,17 @@ Proved about the permission:
   taking it over is an act of the people who own it. Operations that only answer create
   and replace no file at all (`answer_operations_write_nothing`: `describe` and `check`).
   These statements are about the files of the user. The one place inside the project that
-  `verify`, `check` and `instruct` write without an output directory is the build area of
-  Flowtract (see "The build area" below), which has effects of its own.
-* **The build area.** The operations that build the Lean project write the files of
+  `verify`, `check`, `instruct` and `translate` write without an output directory is the
+  build area of Flowtract (see "The build area" below), which has effects of its own.
+* **The build area.** The operations that build the Lean project write the file of
   Flowtract's own in the build area of the project the invocation names
-  (`Effect.writeArea`), and clear the build directory of that area at the start of every
-  run (`Effect.clearArea`), and nothing else: no other operation has these effects, they
-  reach no other project and the files are a fixed list (`area_confined`,
-  `area_only_when_building`); the clearing is permitted only for the named project
-  (`removal_confined`), and no other constructor of `Effect` removes anything.
+  (`Effect.writeArea`), clear the build directory of that area at the start of every
+  run (`Effect.clearArea`) and put the copy of the sources that the run builds from into
+  the new directory of the run (`Effect.fillArea`), and nothing else: no other operation
+  has these effects, they reach no other project and the files are a fixed list
+  (`area_confined`, `area_only_when_building`); the clearing is permitted only for the
+  named project (`removal_confined`), and no other constructor of `Effect` removes
+  anything.
 * **Generated files.** `instruct` writes three files that Flowtract generates: a Lean
   module (the model and the goals of the run), the work package and the instruction text.
   Each begins with a marker line that carries a hash of all the rest of the file
@@ -98,33 +101,64 @@ that a run is in fact stopped when a limit is exceeded, that the stop is safe, a
 file being written at that moment is not left half-written, are obligations of the
 implementation and stay outside the proofs.
 
-**The build area (`verify`, `check`, `instruct`).** These operations build the Lean
-project the invocation names with the Lean build tool (`Program.leanElaborator`: `lake
-build`). They do not build into the build directory of the user (`.lake/build` inside the
-project), which they neither read, change nor remove, but into a directory of Flowtract's
-own inside the project, the build area `.flowtract` (`areaName`): the build tool is given
-a copy of the `lakefile.toml` of the project in which the build directory of the package
-is a directory inside `.flowtract/build`. What Flowtract itself does there is modelled:
-it writes its own files of the area (`Effect.writeArea`: the generated lakefile and the
-lock file; `areaFiles`), and **at the start of every run** it clears the build directory
-of the area (`Effect.clearArea`): it removes `.flowtract/build` with everything in it and
-makes it again with two new, empty directories of the run in it — the one the build tool
-builds the project's own modules into, under a name no earlier run had, and the one the
-build tool is given as its artifact cache. So nothing an earlier run compiled of the
-project's own modules is used again: every run compiles them from the sources as they
-are, whatever a source reads while it is elaborated; a run that was interrupted leaves a
-directory the next run removes; and a compiler that an interrupted run left running
-writes into a directory no later run reads. The lock is held from before the clearing
-until the run ends. This happens also for `check` and without an output directory.
+**The build area (`verify`, `check`, `instruct`, `translate`).** These operations build
+the Lean project the invocation names with the Lean build tool (`Program.leanElaborator`:
+`lake build`) — `translate` the modules that declare the schemas, the others the
+specification and, where proofs are checked, the proofs. They do not build into the build
+directory of the user (`.lake/build` inside the project), which they neither read, change
+nor remove, and they do not build the sources where they lie: they build **a copy of the
+sources taken when the run has the lock of the build area**, in a directory of Flowtract's own inside the
+project, the build area `.flowtract` (`areaName`). What Flowtract itself does there is
+modelled: it writes its own file of the area (`Effect.writeArea`: the lock file;
+`areaFiles`); **at the start of every run** it clears the build directory of the area
+(`Effect.clearArea`): it removes `.flowtract/build` with everything in it and makes it
+again with two new, empty directories of the run in it — the directory of the run, under
+a name no earlier run had, and the one the build tool is given as its artifact cache;
+and it fills the directory of the run (`Effect.fillArea`) with the copy the build tool
+builds: the files of the project directory, the files of the directory of every package
+that the manifest of the project (`lake-manifest.json`) names by a local path — directly
+or through another such package; the formal package of Flowtract excepted, see below —,
+each without its directories `.lake`, `.flowtract` and `.git` (inside these directories no link is followed: a
+link that leads to a file or a directory ends the run as unusable input, a link that
+leads nowhere is left out; a link at or above the directory of the project or of such a
+package is followed, and the way through it must be the same before and after the
+readings); the `lakefile.toml` of the project and of each of these packages with the
+output directories of the package taken out (lake's defaults inside the copy apply), and
+the manifest in which the copied packages are named at their copies. The copy is made
+while nothing of it changes: the sources are read again after they were copied, and the
+copy is made anew if a file differs (the shell gives up after a few attempts: unusable
+input). The compiled artifacts the invocation names are read in the same passes (they
+are inputs the invocation names: `readFile`). So what a run builds and judges is one
+consistent content of the sources and of the artifacts, the content they had at one
+moment after the run took the lock, as far as the shell can see a change (what it cannot
+see is stated in `TrustBoundary` and in the reports); a source that is edited afterwards changes nothing
+of that run. Nothing an earlier run compiled of the project's own modules or of the
+modules of a package named by a local path is used again: every run compiles them from
+the copy, whatever a source reads while it is elaborated (a file inside the directory of
+its package: it is in the copy); a run that was interrupted leaves a directory the next
+run removes; and a compiler that an interrupted run left running writes into a directory
+no later run reads. Not copied and not built again, but used where the build tool finds
+them: the packages the manifest names at a fixed revision of a repository (their
+directory under the packages directory of the project) and the formal package of
+Flowtract itself (the package named `flowtract-formal`; a part of the tool, whose
+semantics the verifier compares with its own) — a stated trust boundary of the reports
+(`Verify.trustStatements`). The lock is held from before the clearing until the run
+ends. This happens also for `check` and `translate` and without an output directory.
+`Effect.fillArea` reads directories the invocation does not name: those of the packages
+the manifest of the project names by a local path (the build tool reads the same
+directories when it builds the project); `read_confined` is about `readFile` and says
+nothing about them, and no theorem bounds which directories the manifest can name.
 Proved: these effects are permitted only to the operations that build, only for the
-project the invocation names and only for the listed files (`area_confined`,
+project the invocation names and only for the listed file (`area_confined`,
 `area_only_when_building`); the clearing is permitted only for the named project
 (`removal_confined`). That it is the only removal follows from the type `Effect`, which
 has no other constructor that removes something; no theorem states it. **Not covered,
 and no theorem of this module says anything about it**: what the build tool writes — the
 compiled files in `.flowtract/build`, and whatever it builds or fetches for the packages
-the project requires, in their own directories — is the effect of a started program, not
-an effect of the type `Effect`; that the directory the shell removes is really the
+at a fixed revision and for the formal package, in their own directories — is the effect
+of a started program, not an effect of the type `Effect`; that the copy of the sources is
+complete and is the content of one moment (the reading of the directories, the second
+reading and their comparison are program code of the shell); that the directory the shell removes is really the
 directory `.flowtract/build` inside the named project (links, junctions) depends on the
 operating system and is an obligation of the implementation; how a file is put in place
 (`createFile`, `replaceFile` and `replaceGenerated` stand for writing the whole content
@@ -158,9 +192,10 @@ inductive Program where
   /-- Elaborates Lean source into proof objects: the Lean build tool run on the Lean
   project of the user (`lake build` of the modules with the specification, the proofs and
   the generated module). Executes code contained in the source. It writes the compiled
-  files of the project into the build directory of the build area of Flowtract
-  (`.flowtract/build` inside the project; the build directory `.lake/build` of the user is
-  not used), and builds or fetches the packages the project requires in their own
+  files of the project, and of the packages it requires by a local path, into the build
+  directory of the build area of Flowtract (`.flowtract/build` inside the project, from
+  the copy of the sources there; the build directory `.lake/build` of the user is not
+  used), and builds or fetches the packages at a fixed revision in their own
   directories. What it writes is not an effect of the type `Effect` (module text, "The
   build area").
 
@@ -242,10 +277,33 @@ inductive Effect where
   project in directory `project` (`areaName`, `areaFiles`).
 
   意味: ディレクトリ `project` の Lean プロジェクトのビルド領域（`.flowtract`）に、Flowtract 自身の
-  ファイル `name`（生成した lakefile、ロックのファイル）を作る、または置き換えること。
+  ファイル `name`（ロックのファイル）を作る、または置き換えること。
 
-  例: プロジェクト `flowtract` のビルド領域に `lakefile.toml` を書く。 -/
+  例: プロジェクト `flowtract` のビルド領域に `lock` を書く。 -/
   | writeArea (project name : String)
+  /-- Fill the directory of the run in the build area of the Lean project in directory
+  `project` with the copy of the sources that the run builds: the files of the project
+  directory and of the directories of the packages its manifest names by a local path
+  (without their directories `.lake`, `.flowtract` and `.git`; no link is followed: a
+  link that leads to a file or a directory ends the run before anything is built, so
+  nothing from a place a link leads to is copied), the
+  lakefiles with the output directories taken out, and the manifest that
+  names the copies. Done once per run, after `clearArea`, into the new directory of the
+  run. It creates files inside `.flowtract/build` only; when the sources change while
+  they are copied, it removes the unfinished copy it made itself, inside that directory
+  of the run, and makes it again; it removes nothing else.
+
+  意味: ディレクトリ `project` の Lean プロジェクトのビルド領域にある、この実行のディレクトリに、
+  この実行がビルドするソースの写しを置くこと。写すのは、プロジェクトのディレクトリのファイルと、
+  プロジェクトのマニフェストがローカルパスで挙げるパッケージのディレクトリのファイル（それぞれの
+  `.lake`、`.flowtract`、`.git` を除く。リンクはたどらない。ファイルやディレクトリを指すリンクが
+  あれば、何もビルドせずに実行を終えるので、リンクの指す先の内容を写すことはない）、出力先の指定を取り除いた lakefile、
+  写しの場所を指すマニフェストである。実行ごとに 1 回、`clearArea` の後に行う。書くのは
+  `.flowtract/build` の中だけである。写している間にソースが変わったときは、自分が作った
+  途中の写し（この実行のディレクトリの中）を削除して作り直す。ほかには何も削除しない。
+
+  例: 検証の初めに、要件と証明のソースを、この実行のディレクトリに写す。 -/
+  | fillArea (project : String)
   /-- Clear the build directory of the build area of the Lean project in directory
   `project` (`.flowtract/build` inside it): remove it with everything in it and make it
   again with the new, empty directories of the run in it (the directory the build tool
@@ -298,6 +356,7 @@ def Effect.cls : Effect → EffectClass
   | .replaceGenerated .. => .localWrite
   | .writeArea .. => .buildArea
   | .clearArea _ => .buildArea
+  | .fillArea _ => .buildArea
   | .network _ => .externalCommunication
   | .spawn .. => .execution
 
@@ -362,7 +421,7 @@ def programs : Operation → List Program
     [.modelGenerator, .translator, .analyzer, .leanElaborator, .proofChecker]
   | .docs => [.modelGenerator]
   | .read => [.artifactReader]
-  | .translate => [.modelGenerator, .translator, .analyzer]
+  | .translate => [.modelGenerator, .translator, .analyzer, .leanElaborator]
   | .describe | .docsSite => []
 
 /-- The operations that build the Lean project of the user, and therefore use the build
@@ -377,13 +436,13 @@ def builds (op : Operation) : Bool := (programs op).contains .leanElaborator
 意味: Lean プロジェクトの中の、Flowtract のビルド領域のディレクトリ名。 -/
 def areaName : String := ".flowtract"
 
-/-- The files of Flowtract's own in the build area: the generated lakefile and the lock
-file. (The directory `build` beside them is cleared by `Effect.clearArea` and written by
+/-- The files of Flowtract's own in the build area: the lock file. (The directory `build`
+beside it is cleared by `Effect.clearArea`, filled by `Effect.fillArea` and written by
 the build tool.)
 
-意味: ビルド領域にある Flowtract 自身のファイル。生成した lakefile と、ロックのファイルの二つ。
-（並びにある `build` ディレクトリは、実行の初めに作り直し、ビルドツールが書く。） -/
-def areaFiles : List String := ["lakefile.toml", "lock"]
+意味: ビルド領域にある Flowtract 自身のファイル。ロックのファイルだけである。
+（並びにある `build` ディレクトリは、実行の初めに作り直し、ソースの写しを置き、ビルドツールが書く。） -/
+def areaFiles : List String := ["lock"]
 
 /-- The directories an invocation reads. -/
 def readRoots (inv : Invocation) : List String :=
@@ -411,7 +470,7 @@ def writable (g : Grant) (dir name : String) : Bool :=
 場所だけ、書き込みは指定された出力ディレクトリへ素直な名前でだけ、置き換えは明示の
 オプションがあるときだけ、プログラムの起動はその操作が使うプログラムだけ許され、外部との
 通信は常に許されない。ビルド領域への働きかけ（自身のファイルを書くこと、ビルド用ディレクトリを
-作り直すこと）は、プロジェクトをビルドする操作が、呼び出しが指定したプロジェクトに対して行うときだけ
+作り直すこと、この実行のディレクトリにソースの写しを置くこと）は、プロジェクトをビルドする操作が、呼び出しが指定したプロジェクトに対して行うときだけ
 許される。これは Flowtract 自身が行う働きかけについての許可であり、起動した
 プログラム（利用者が与えた Lean のコードを解釈するもの）が行うことまでは定めない。
 
@@ -425,6 +484,8 @@ def allowed (g : Grant) : Effect → Bool
     builds g.invocation.operation && g.invocation.get .project == some project &&
       areaFiles.contains name
   | .clearArea project =>
+    builds g.invocation.operation && g.invocation.get .project == some project
+  | .fillArea project =>
     builds g.invocation.operation && g.invocation.get .project == some project
   | .network _ => false
   | .spawn p => (programs g.invocation.operation).contains p
@@ -465,7 +526,7 @@ theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
   | replaceGenerated d n =>
     simp only [allowed, Bool.and_eq_true] at h
     exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
-  | readFile _ _ | network _ | spawn _ | writeArea _ _ | clearArea _ => cases he
+  | readFile _ _ | network _ | spawn _ | writeArea _ _ | clearArea _ | fillArea _ => cases he
 
 /-- **Writes are confined**: only into the output directory the invocation names, under a
 plain file name.
@@ -572,53 +633,63 @@ theorem permitted_safe (g : Grant) (trace : List Effect) (h : Permitted g trace)
   cases e with
   | network d => cases this
   | readFile _ _ | createFile _ _ | replaceFile _ _ | replaceGenerated _ _ | spawn _
-  | writeArea _ _ | clearArea _ =>
+  | writeArea _ _ | clearArea _ | fillArea _ =>
     simp [Effect.cls]
 
 /-! ## The build area -/
 
 /-- **The effects on the build area are confined**: they are permitted only to an
 operation that builds the Lean project, only for the project the invocation names, and
-they are the clearing of the build directory of the area or the writing of one of the
-listed files of Flowtract's own.
+they are the clearing of the build directory of the area, the filling of the directory
+of the run with the copy of the sources, or the writing of one of the listed files of
+Flowtract's own.
 
 **ビルド領域への働きかけは、限られている。** 許されるのは、Lean プロジェクトをビルドする操作が、
 呼び出しが指定したプロジェクトに対して行うときだけで、その中身は、ビルド領域のビルド用ディレクトリの
-作り直し（削除して空で作ること）か、決められた Flowtract 自身のファイルを書くことのどちらかである。
+作り直し（削除して空で作ること）、この実行のディレクトリにソースの写しを置くこと、決められた
+Flowtract 自身のファイルを書くことのどれかである。
 
 変数:
 * `g` — 許可の根拠。例: `flowtract verify --project flowtract …` の呼び出しから作った許可の根拠
-* `e` — 許可された、ビルド領域への働きかけ。例: プロジェクト `flowtract` のビルド領域に `lakefile.toml` を書くこと
+* `e` — 許可された、ビルド領域への働きかけ。例: プロジェクト `flowtract` のビルド領域に `lock` を書くこと
 * `project` — 呼び出しが指定したプロジェクトのディレクトリ。例: `flowtract`
-* `name` — 書くファイルの名前。例: `lakefile.toml` -/
+* `name` — 書くファイルの名前。例: `lock` -/
 theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     (h : allowed g e = true) :
     builds g.invocation.operation = true ∧
       ∃ project, g.invocation.get .project = some project ∧
-        (e = .clearArea project ∨ ∃ name ∈ areaFiles, e = .writeArea project name) := by
+        (e = .clearArea project ∨ e = .fillArea project ∨
+          ∃ name ∈ areaFiles, e = .writeArea project name) := by
   cases e with
   | writeArea p n =>
     simp only [allowed, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
-    exact ⟨h.1.1, p, h.1.2, Or.inr ⟨n, h.2, rfl⟩⟩
+    exact ⟨h.1.1, p, h.1.2, Or.inr (Or.inr ⟨n, h.2, rfl⟩)⟩
   | clearArea p =>
     simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
     exact ⟨h.1, p, h.2, Or.inl rfl⟩
+  | fillArea p =>
+    simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
+    exact ⟨h.1, p, h.2, Or.inr (Or.inl rfl)⟩
   | readFile _ _ | createFile _ _ | replaceFile _ _ | replaceGenerated _ _ | network _
   | spawn _ => cases he
 
-/-- **Only the operations that build use a build area**: `verify`, `check` and `instruct`.
-Reading, translating and the catalog operations are permitted no effect on it.
+/-- **Only the operations that build use a build area**: `verify`, `check`, `instruct`
+and `translate` (which builds the modules that declare the schemas, so that it reads them
+from a compilation of the present sources, as the other three do). Reading the artifacts
+and the catalog operations are permitted no effect on it.
 
-**ビルド領域を使うのは、プロジェクトをビルドする操作（`verify`、`check`、`instruct`）だけである。**
-成果物の読み取り、変換、カタログの操作には、ビルド領域への働きかけは一つも許されない。
+**ビルド領域を使うのは、プロジェクトをビルドする操作（`verify`、`check`、`instruct`、`translate`）だけ
+である。** `translate` は、スキーマを宣言するモジュールをビルドする（ほかの三つと同じく、今のソースを
+コンパイルした結果からスキーマを読むため）。成果物の読み取りとカタログの操作には、ビルド領域への
+働きかけは一つも許されない。
 
 変数:
-* `g` — 許可の根拠。例: `flowtract translate …` の呼び出しから作った許可の根拠
+* `g` — 許可の根拠。例: `flowtract read …` の呼び出しから作った許可の根拠
 * `e` — ビルド領域への働きかけ。例: ビルド領域のビルド用ディレクトリの作り直し -/
 theorem area_only_when_building (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     (h : allowed g e = true) :
     g.invocation.operation = .verify ∨ g.invocation.operation = .check ∨
-      g.invocation.operation = .instruct := by
+      g.invocation.operation = .instruct ∨ g.invocation.operation = .translate := by
   have hb := (area_confined g e he h).1
   cases ho : g.invocation.operation <;> simp [builds, programs, ho] at hb ⊢
 

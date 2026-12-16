@@ -1,0 +1,407 @@
+//! The build of the Lean project of a run: what `verify`, `check`, `instruct` and `translate` share.
+//!
+//! All four read compiled Lean modules of the project the caller names — the requirement systems, the
+//! proofs, the declared schemas. None of them reads a build the user made: each takes the build area of
+//! Flowtract in the project (`area`), waits for its lock, copies the sources as they are then, and has
+//! `lake` compile the copy. So what a run reads is the compilation of one consistent content of the
+//! sources, made by that run. The compiled Dataform or dbt artifacts of the run are read in the same two
+//! passes as the sources (`area::Area::fill`), so that sources and artifacts are those of one moment: until
+//! the confirmation review of that design the artifacts were read before the lock was waited for, and a
+//! run that had waited for another run judged new sources against old artifacts.
+//!
+//! In this order (`look`, then `open`, then `build` once or twice):
+//! 1. `look` — the project as it lies there, before anything is created: its `flowtract.toml` is read (for
+//!    the refusals of the callers that need no build; what the run judges is read again from the copy);
+//!    **decided by this code**: the project has a `lakefile.lean` — outside the supported range (4, cause
+//!    `lakefileNotToml`: the copy is built with a `lakefile.toml` in which the output directories are taken
+//!    out and the packages directory is set, and there is no such edit for a lakefile written in Lean); it
+//!    has no `lakefile.toml`, or one whose root table cannot be read — unusable input (3); it has no
+//!    `lake-manifest.json` — unusable input (3, cause `manifestMissing`: `lake` would resolve the packages
+//!    anew, and Flowtract does not choose the versions of the packages; the user runs `lake update` once);
+//! 2. `open` — takes the build area (`area::Area::open`, with the lock held until the run ends), removes
+//!    `.flowtract/build` and makes the directories of the run (`begin`), copies the sources and reads the
+//!    compiled artifacts (`fill`) and
+//!    looks at the copy as in step 1: **from here on only the copy is read** (`flowtract.toml`, the
+//!    lakefile, the manifest and the sources are those of the copy). **Decided by this code**: the area is
+//!    not Flowtract's own — unusable input (3, `buildAreaNotOwn`); the sources cannot be copied — unusable
+//!    input (3, `sourcesNotCopied`); they keep changing while they are copied — unusable input (3,
+//!    `sourcesChanging`); a package named by a local path is configured by a `lakefile.lean` — outside the
+//!    supported range (4, `lakefileNotToml`); a package named like the formal package is not configured as
+//!    the formal package is — unusable input (3, `formalPackageNotOfThisTool`); the area cannot be created, locked or cleared — failure (5). Then `lake env` is
+//!    run in the copy of the project and the variables it prints are taken as the environment of the Lean
+//!    programs of the run. `lake` cannot be started — failure (5); `lake env` fails — if `lake --version`
+//!    fails there too, failure (5: the toolchain the project selects cannot be run), otherwise unusable
+//!    input (3, `projectDoesNotBuild`: `lake` cannot load the configuration of the project, or a package
+//!    that is not there could not be fetched); the search path does not have the library directory of the
+//!    copy — failure (5);
+//! 3. `build` — `lake build +<module> ...` in the copy of the project. The build ends with the status 1 to
+//!    255 — unusable input (3, `projectDoesNotBuild`), with what the build printed, unless a program of the
+//!    build had reached the memory limit (Windows only) — then the run ends as stopped by the memory limit
+//!    (5); `lake` ends without a status or with another one — failure (5).
+//!
+//! In what `lake` prints, the copy of the project is named as the project the caller typed and the copy of
+//! a package as the directory the manifest names (the line numbers are those of the sources, except in the
+//! lakefile of the project, which has one more line at its head); the Lean toolchain, other package
+//! directories and the home directory of the caller are named `<lean toolchain>`, `<package>` and `<home>`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use flowtract_core::manifest;
+
+use crate::area::{self, Area, Fault, Sources};
+use crate::bounded::{self, Ended, Stopped};
+use crate::translate::{failed, located, Run};
+use crate::{as_typed, shown, Outcome};
+
+/// An end of the run this code decides.
+pub(crate) enum Refusal {
+    /// Unusable input (3), with the word for the rule (empty: none).
+    Input(&'static str, String),
+    /// Outside the supported range (4), with the word for the rule.
+    Unsupported(&'static str, String),
+    /// Any other end: a failure, a run a limit stopped.
+    Other(Outcome),
+}
+
+impl From<Outcome> for Refusal {
+    fn from(o: Outcome) -> Refusal {
+        Refusal::Other(o)
+    }
+}
+
+/// A project as it lies there (step 1).
+pub(crate) struct Looked {
+    /// The directory as the caller typed it.
+    pub(crate) typed: PathBuf,
+    /// Where it is.
+    pub(crate) dir: PathBuf,
+    /// Its `flowtract.toml`.
+    pub(crate) settings: manifest::Manifest,
+}
+
+/// What `flowtract.toml` in `dir` says; `typed` is the project as the caller typed it.
+fn settings(dir: &Path, typed: &Path) -> Result<manifest::Manifest, Refusal> {
+    let text = fs::read_to_string(dir.join("flowtract.toml")).map_err(|e| Refusal::Input("", format!("flowtract.toml of {}: {}", shown(typed), e)))?;
+    manifest::parse(&text).map_err(|e| Refusal::Input("", e))
+}
+
+/// The refusals of step 1 about the files of lake of the project in `dir`; `nothing`: what the run did not
+/// do ("nothing was verified").
+fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
+    if fs::symlink_metadata(dir.join("lakefile.lean")).is_ok() {
+        return Err(Refusal::Unsupported(
+            "lakefileNotToml",
+            format!(
+                "the Lean project {} is configured by a lakefile.lean: this version builds a copy of the project in its own build area with a lakefile.toml in which the output directories are taken out and the packages directory is set, and has no such way for a lakefile written in Lean. A project that Flowtract builds needs a lakefile.toml (a package it requires at a fixed revision of a repository may have a lakefile.lean; a package it requires by a local path needs a lakefile.toml too); nothing was built and {}",
+                shown(typed),
+                nothing
+            ),
+        ));
+    }
+    let lakefile = fs::read_to_string(dir.join("lakefile.toml")).map_err(|e| Refusal::Input("", format!("lakefile.toml of the Lean project {}: {}; nothing was built and {}", shown(typed), e, nothing)))?;
+    if area::generated_lakefile(&lakefile, Some("")).is_none() {
+        return Err(Refusal::Input(
+            "",
+            format!(
+                "lakefile.toml of the Lean project {} cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have); nothing was built and {}",
+                shown(typed),
+                nothing
+            ),
+        ));
+    }
+    // lake writes a manifest that is not there: nothing is started without one
+    if !dir.join("lake-manifest.json").is_file() {
+        return Err(Refusal::Input(
+            "manifestMissing",
+            format!(
+                "the Lean project {} has no lake-manifest.json: lake would resolve the packages the project requires anew, and Flowtract writes nothing into a project outside its build area {} and does not choose the versions of the packages. Run `lake update` in the project once (it writes lake-manifest.json; keep the file with the project) and run this command again; nothing was built and {}",
+                shown(typed),
+                area::AREA,
+                nothing
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Step 1, its first half: the project `typed` as it lies there, and its `flowtract.toml`. Nothing is
+/// created. This is a look before the lock of the build area is held: the directory it resolves says
+/// where the build area is, and what it reads only ends a run early; under the lock `Area::fill` resolves
+/// the path again, ends the run if it leads elsewhere, and everything that is judged is read from the copy. (The second half, the files of lake, is looked at by `Workspace::open` before it creates
+/// anything: the callers have refusals of their own between the two.)
+pub(crate) fn look(typed: &Path) -> Result<Looked, Refusal> {
+    let dir = typed.canonicalize().map_err(|e| Refusal::Input("", format!("project directory {}: {}", shown(typed), e)))?;
+    let settings = settings(&dir, typed)?;
+    Ok(Looked { typed: typed.to_path_buf(), dir, settings })
+}
+
+/// The copy of the sources of this run and the environment `lake` gives for it (step 2). The lock of the
+/// build area is held while this value lives.
+pub(crate) struct Workspace {
+    _area: Area,
+    /// The project as the caller typed it.
+    pub(crate) typed: PathBuf,
+    /// The copy.
+    pub(crate) sources: Sources,
+    /// `flowtract.toml` of the copy.
+    pub(crate) settings: manifest::Manifest,
+    /// The variables `lake env` printed in the copy of the project.
+    pub(crate) environment: Vec<(String, String)>,
+    /// The search path of the compiled modules among them.
+    search: Vec<PathBuf>,
+    /// The directory of the run in the build area, and the directory `lake` has as its artifact cache.
+    pub(crate) run_dir: PathBuf,
+    cache: PathBuf,
+    /// The directory of the run as it is named to the caller.
+    run_name: String,
+    /// The build directory of the copy of the project, and the directory of its compiled modules.
+    pub(crate) own_build: PathBuf,
+    pub(crate) own_lib: PathBuf,
+    nothing: String,
+}
+
+/// `said` with every spelling of each place replaced by its name (ASCII letter case ignored): the path as
+/// the system prints it, without the long-path prefix, with forward slashes, and with doubled backslashes.
+/// Where several places match, the longest spelling is taken (the project inside the home directory is
+/// named as the project).
+fn without_places(said: &str, places: &[(PathBuf, String)]) -> String {
+    let mut spellings: Vec<(String, &str)> = Vec::new();
+    for (place, name) in places {
+        let printed = place.display().to_string();
+        let plain = printed.strip_prefix(r"\\?\").unwrap_or(&printed).trim_end_matches(['\\', '/']).to_string();
+        if plain.len() < 4 {
+            continue;
+        }
+        for spelling in [printed.clone(), plain.clone(), plain.replace('\\', "/"), plain.replace('\\', "\\\\")] {
+            spellings.push((spelling.to_ascii_lowercase(), name));
+        }
+    }
+    spellings.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    spellings.dedup();
+    let lower = said.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut at = 0;
+    while at < said.len() {
+        match spellings.iter().find(|(s, _)| lower[at..].starts_with(s.as_str())) {
+            Some((s, name)) => {
+                out.push_str(name);
+                at += s.len();
+            }
+            None => {
+                let c = said[at..].chars().next().unwrap_or(' ');
+                out.push(c);
+                at += c.len_utf8();
+            }
+        }
+    }
+    out
+}
+
+/// Variables of the caller that are not handed on to `lake`: search paths for compiled modules and sources
+/// that are not the project's (lake computes its own from the lakefile), the override of the source
+/// revision lake writes into its traces, and the settings of a remote artifact cache.
+const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", "LAKE_CACHE_KEY", "LAKE_CACHE_ARTIFACT_ENDPOINT", "LAKE_CACHE_REVISION_ENDPOINT", "LAKE_CACHE_SERVICE"];
+
+/// A started program of the Lean toolchain, to its end: status, standard output, standard error, and
+/// whether a program it started had reached the memory limit (`bounded::Ended::Exited`).
+///
+/// The environment is the caller's, except: the variables `NOT_HANDED_ON` are removed;
+/// `LAKE_ARTIFACT_CACHE=false` and `LAKE_RESTORE_ARTIFACTS=false`; `LAKE_CACHE_DIR` is the directory
+/// `cache`, which the run made new and empty inside the build directory of the area (`area::Area::begin`).
+/// A lakefile can switch the artifact cache of its own package on against the first two
+/// (`enableArtifactCache`, `restoreAllArtifacts`: Lake 4.36 asks the package before the environment); it
+/// cannot name the directory of the cache, which Lake takes from `LAKE_CACHE_DIR` alone when that is set
+/// and not empty (`Lake.Env.compute`, `computeLakeCache`). So whatever the lakefile says, the only cache a
+/// module of the project can be restored from is a directory that was empty when the run began. Kept as
+/// the caller set them: `PATH` and what selects the toolchain (`ELAN_*`, `LEAN_SYSROOT`, `LEAN`, `LAKE`,
+/// `LAKE_HOME`, `LEAN_CC`, `LEAN_AR`; the verifier compares the Lean distribution that results with its
+/// own), `LAKE_PKG_URL_MAP`, `LAKE_NO_CACHE`, `LAKE_CONFIG` and `RESERVOIR_*` (where and how lake fetches
+/// the packages at a fixed revision, which are taken as found), and everything lake does not read.
+fn lake(dir: &Path, args: &[String], run: &Run, cache: &Path) -> Result<(std::process::ExitStatus, String, String, bool), Outcome> {
+    let mut cmd = Command::new("lake");
+    cmd.current_dir(dir).args(args);
+    for name in NOT_HANDED_ON {
+        cmd.env_remove(name);
+    }
+    cmd.env("LAKE_ARTIFACT_CACHE", "false").env("LAKE_RESTORE_ARTIFACTS", "false").env("LAKE_CACHE_DIR", cache);
+    let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| failed(format!("the Lean build tool lake could not be started ({}): the Lean toolchain has to be installed and on the PATH of the caller; nothing was built", e)))?;
+    match ended {
+        Ended::Exited { status, stdout, stderr, over_memory, .. } => Ok((status, String::from_utf8_lossy(&stdout).into_owned(), String::from_utf8_lossy(&stderr).into_owned(), over_memory)),
+        Ended::Stopped(by) => Err(run.stopped(by)),
+    }
+}
+
+impl Workspace {
+    /// Step 2. `nothing`: what the run did not do, for the messages ("nothing was verified"). `artifacts`:
+    /// the options that name the compiled artifacts of the run, if it reads any — they are read under the
+    /// lock, in the same two passes as the sources (`Sources::read`).
+    pub(crate) fn open(looked: &Looked, run: &Run, nothing: &str, artifacts: Option<&[(String, String)]>) -> Result<Workspace, Refusal> {
+        let (typed, dir) = (&looked.typed, &looked.dir);
+        let of_area = |f: Fault| match f {
+            Fault::Input(cause, m) => Refusal::Input(cause, format!("{} and {}", m, nothing)),
+            Fault::Unsupported(cause, m) => Refusal::Unsupported(cause, format!("{} and {}", m, nothing)),
+            Fault::Failed(m) => Refusal::Other(failed(format!("{} and {}", m, nothing))),
+        };
+        lake_files(dir, typed, nothing)?;
+        // --- the build area: locked; its build directory removed and made again; the sources copied
+        let mut build_area = Area::open(dir, &shown(typed)).map_err(of_area)?;
+        build_area.begin(&shown(typed)).map_err(of_area)?;
+        let sources = build_area.fill(dir, typed, &shown(typed), artifacts).map_err(of_area)?;
+        // --- from here on the copy is what is read
+        let settings = settings(&sources.project, typed)?;
+        lake_files(&sources.project, typed, nothing)?;
+        let own_build = sources.project.join(".lake").join("build");
+        let own_lib = own_build.join("lib").join("lean");
+        let mut workspace = Workspace {
+            typed: typed.clone(),
+            settings,
+            environment: Vec::new(),
+            search: Vec::new(),
+            run_dir: build_area.run.clone(),
+            cache: build_area.cache.clone(),
+            run_name: build_area.run_name(),
+            own_build,
+            own_lib,
+            nothing: nothing.to_string(),
+            sources,
+            _area: build_area,
+        };
+
+        // --- the environment of the project
+        let (status, printed, stderr, over_memory) = lake(&workspace.sources.project, &["env".to_string()], run, &workspace.cache)?;
+        if status.code() != Some(0) {
+            if over_memory {
+                return Err(run.stopped(Stopped::Memory).into());
+            }
+            let said = workspace.named(stderr.trim());
+            // does the toolchain the project selects run at all?
+            return Err(match lake(&workspace.sources.project, &["--version".to_string()], run, &workspace.cache)? {
+                (version, _, _, _) if version.code() == Some(0) => Refusal::Input(
+                    "projectDoesNotBuild",
+                    format!("lake cannot load the configuration of the Lean project {} (lake env failed; its lakefile.toml, its manifest or a package it requires cannot be used, or a package that is not there could not be fetched): nothing was built and {}. What lake printed:\n{}", shown(typed), nothing, said),
+                ),
+                _ => failed(format!("lake env failed in the project {}, and lake --version fails there too (the Lean toolchain the project selects cannot be run): {}", shown(typed), said)).into(),
+            });
+        }
+        workspace.environment = printed.lines().filter_map(|l| l.split_once('=')).filter(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        workspace.search = std::env::split_paths(&workspace.variable("LEAN_PATH")).filter(|p| !p.as_os_str().is_empty()).collect();
+        // the library directory of the copy, where the project's own modules are built and read
+        if !workspace.search.iter().any(|entry| located(entry).as_ref() == Some(&workspace.own_lib)) {
+            return Err(failed(format!(
+                "lake does not build the Lean project {} into the build area of Flowtract (the search path of lake env does not have the directory .lake/build/lib/lean of the copy of the project in {}): the lakefile written for the copy did not set the output directories; nothing was built and {}",
+                shown(typed),
+                area::BUILD_DIR,
+                nothing
+            ))
+            .into());
+        }
+        Ok(workspace)
+    }
+
+    fn variable(&self, name: &str) -> String {
+        self.environment.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default()
+    }
+
+    /// The directory of a copied package as the caller knows it: the directory the manifest names, below
+    /// the project as typed when it is relative.
+    fn package_name(&self, written: &str) -> String {
+        if Path::new(written).is_absolute() {
+            written.to_string()
+        } else {
+            format!("{}/{}", shown(&self.typed).trim_end_matches(['/', '\\']), written)
+        }
+    }
+
+    /// What a program that worked in the copy printed, with the places named as the head of this file says.
+    pub(crate) fn named(&self, said: &str) -> String {
+        // the directories of the run have names of their own in every run: named by what they are
+        let project = shown(&self.typed).trim_end_matches(['/', '\\']).to_string();
+        let in_area = |what: &str| format!("{}/{}/<{} of this run>", project, area::BUILD_DIR, what);
+        let run_dir = in_area("directory");
+        let mut places = vec![
+            (self.sources.project.clone(), shown(&self.typed)),
+            (self.sources.project.join(".lake"), format!("{}/project/.lake", run_dir)),
+            (PathBuf::from(self.variable("LEAN_SYSROOT")), "<lean toolchain>".to_string()),
+            (self.cache.clone(), in_area("cache")),
+            (self.run_dir.clone(), run_dir.clone()),
+        ];
+        for package in &self.sources.packages {
+            places.push((package.copy.clone(), self.package_name(&package.written)));
+            let below = package.copy.strip_prefix(&self.run_dir).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+            places.push((package.copy.join(".lake"), format!("{}/{}/.lake", run_dir, below)));
+        }
+        for entry in &self.search {
+            if located(entry).is_some_and(|e| e.starts_with(&self.run_dir)) {
+                continue;
+            }
+            // a package directory: the entry without the build directory lake puts the library in
+            let Some(package) = entry.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".lake" || n == area::AREA)).and_then(Path::parent) else {
+                continue;
+            };
+            places.push((package.to_path_buf(), "<package>".to_string()));
+            if let Ok(resolved) = package.canonicalize() {
+                places.push((resolved, "<package>".to_string()));
+            }
+        }
+        for home in ["USERPROFILE", "HOME"].iter().filter_map(std::env::var_os) {
+            places.push((PathBuf::from(home), "<home>".to_string()));
+        }
+        without_places(said, &places)
+    }
+
+    /// What a Lean program of Flowtract that was given places of the copy said, with the copy of the
+    /// project (and its source directory) named as the caller typed the project.
+    pub(crate) fn typed_places(&self, said: &str) -> String {
+        let mut said = as_typed(said, &[(&self.sources.project, &self.typed)]);
+        for package in &self.sources.packages {
+            said = as_typed(&said, &[(&package.copy, Path::new(&self.package_name(&package.written)))]);
+        }
+        said
+    }
+
+    /// Step 3: one build of modules of the copy. `phase`: what is built, for the messages.
+    pub(crate) fn build(&self, modules: &[&String], phase: &str, hint: &str, run: &Run) -> Result<(), Refusal> {
+        let mut build = vec!["build".to_string()];
+        build.extend(modules.iter().map(|m| format!("+{}", m)));
+        let (ended, stdout, stderr, over_memory) = lake(&self.sources.project, &build, run, &self.cache)?;
+        let status = ended.code();
+        if status == Some(0) {
+            return Ok(());
+        }
+        if over_memory {
+            // a compiler that was refused memory makes lake end like a build that failed: a limit, not the input
+            return Err(run.stopped(Stopped::Memory).into());
+        }
+        let said = self.named(format!("{}\n{}", stdout.trim(), stderr.trim()).trim());
+        let command = format!("lake {}, in the copy of the sources in {}", build.join(" "), self.run_name);
+        match status {
+            // lake says that the build failed: what it was given does not build
+            Some(1..=255) => Err(Refusal::Input(
+                "projectDoesNotBuild",
+                format!(
+                    "the Lean project {} does not build ({}: {}; exit {}): {}.{} What the build printed:\n{}",
+                    shown(&self.typed),
+                    phase,
+                    command,
+                    status.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
+                    self.nothing,
+                    hint,
+                    said
+                ),
+            )),
+            // lake did not end by itself with a status of its own (killed, crashed)
+            _ => Err(failed(format!(
+                "the Lean build tool lake ended abnormally while it built the Lean project {} ({}: {}; status {}): {}. What it printed:\n{}",
+                shown(&self.typed),
+                phase,
+                command,
+                status.map(|c| c.to_string()).unwrap_or_else(|| format!("none: it {}", bounded::without_code(&ended))),
+                self.nothing,
+                said
+            ))
+            .into()),
+        }
+    }
+}
