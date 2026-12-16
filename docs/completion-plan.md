@@ -648,7 +648,7 @@ E3 の時点で、証明していないこと、行っていないこと、信�
 
 **動かした環境と検査の結果**（有限回の実行で、証明ではない）
 
-- 開発機の Windows x86_64 の 1 台、`dff530f` の状態: `lake build` 374 ジョブ。`bash formal/scripts/verify.sh commit` が通った。`cargo test` 20 件が通った。`check_read.py` 695 件の確認、一覧の 70 件。`check_translate.py` が通った（同じ木についての作成者の実行で、282 件の確認、一覧の 105 件、147 回の実行）。`check_verify.py` は、2 つの部分に分けて、417 件と 284 件の確認が、どちらも通った。`check_counterexample.py` 401 件の確認（確認された反例 13、確認されない候補 15、68 回の実行）。`check_no_compiler.py` は、`flowtract.exe` と `flowtract-dev.exe` について通った。
+- 開発機の Windows x86_64 の 1 台、`dff530f` の状態: `lake build` 374 ジョブ。`bash formal/scripts/verify.sh commit` が通った。`cargo test` 20 件が通った。`check_read.py` 695 件の確認、一覧の 70 件。`check_translate.py` が通った（同じ木についての作成者の実行で、282 件の確認、一覧の 105 件、147 回の実行）。`check_verify.py` は、2 つの部分に分けて、417 件と 284 件の確認が、どちらも通った。`check_counterexample.py` 401 件の確認（確認された反例 13、確認されない候補 15、68 回の実行）。`check_no_compiler.py` は、`flowtract.exe` と `flowtract-dev` について通った。
 - この状態で動かした記録が無いもの: 段階の検査（`verify.sh phase`）。`check_translate_corpus.py`。`check_verify_mathlib.py`。監査の件数（要件、条件、宣言、定理）は、この文書に写していない。
 - Linux x86_64（WSL2）: 節 `signals` の 1 回の実行（上の 9）のほかは、最終の状態で動かした記録が無い。macOS arm64 の実機: 最終の状態で動かした記録が無い。**動かしていない OS を、確認済みとは言わない。**
 - GitHub Actions: 作業の途中の状態についての「Product checks」の実行には、失敗したものと、macOS のランナーが割り当てられずに終わったものがあった（失敗の 1 つは、Mathlib の例の、生成された証明目標のモジュールを作り直していなかったことによるもので、`85dc5e3` で直した。同じ実行で、macOS の 2 つの部分が取り消された原因は、調べていない）。**最終の状態についての、3 つの OS での結果は、これを書いた時点では確認されていない。** [CI-RESULT]（`dff530f` 以降の状態についての、「Product checks」ほかの GitHub Actions の結果を、ここに書く。書かれるまでは、確認されていない。）

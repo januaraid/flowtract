@@ -812,7 +812,7 @@ Available now:
     (282 checks, 105 listed cases, 147 runs), `check_verify.py` in two parts (417 and
     284 checks), `check_counterexample.py` (401 checks; 13 runs with a confirmed
     counterexample, 15 candidates not confirmed, 68 runs) and `check_no_compiler.py`
-    on `flowtract.exe` and `flowtract-dev.exe` all passed. Not recorded for this
+    on `flowtract.exe` and `flowtract-dev` all passed. Not recorded for this
     state: the phase check, `check_translate_corpus.py`, `check_verify_mathlib.py`,
     and any run on Linux or macOS other than one run of the signal cases of
     `check_verify.py` under WSL2 (39 checks). GitHub Actions on the final state was
