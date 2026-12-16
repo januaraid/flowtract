@@ -62,17 +62,23 @@ of that revision; the page says so on the screens of scope and of saved results 
 a report, and compares them with no later product. When the product changes again, run the command again.
 
 Readings (`data/real/readings.json`): REAL output of the read-back research prototype (research/readback, commit
-085fb24 with 7dc7ba1, the fourth version, written after three independent reviews that each found different
-propositions with the same reading; this version had not been independently re-reviewed when it was selected; format `flowtract-readback-prototype/1`); a research prototype, not a
-product function. The full output has 991 records (787 propositions of the projects and 204 constructed
+827c2ad, the fifth version, written after four independent reviews that each found different propositions with
+the same reading in constructed check propositions; format `flowtract-readback-prototype/1`); a research
+prototype, not a product function. A fifth independent review, of this version, found no pair of propositions
+with different truth values that read alike and left findings that were not fixed (F-1 to F-4; they are stated
+in words on `#/readings` and in docs/viewer-e5-design.md §17); a review is not a proof, no review is called
+passed, and the study (docs/readback-study.md §8.1) says that "different propositions give different texts"
+cannot be claimed. The full output has 1070 records (787 propositions of the projects and 283 constructed
 test propositions of the prototype, corpus `cases`) and is not committed here; `build.py --readings <full
-readings.json>` selects the 68 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
+readings.json>` selects the 78 records the screens show (the theorems of the conditions of REQ-01 and REQ-08,
 `Flowtract.report_ignores_unformalized`, the two corrected map-lookup theorems, of the fixture three statements,
-four generated goals and one assumption, one more generated goal of normal execution, and nineteen test propositions
-(two of them records without a reading, `reading: null`, shown as "読み下し無し" with the reason code and the part)
+four generated goals and one assumption, one more generated goal of normal execution, and 29 test propositions
+(two of them records without a reading, `reading: null`, shown as "読み下し無し" with the reason code and the part;
+ten of them pairs of the fourth review)
 shown on `#/readings` only and labelled as test cases of the prototype) and writes them to
 `data/real/readings.json` (table nodes that repeat a node of the reading are
-stored as a reference to it; nothing else is changed). The page renders the segments of a reading in the given
+stored as a reference to it; nothing else is changed; `build.py` also counts, from the full output, the
+records of the projects, those of them with `said` = 0 and the records without a reading per reason). The page renders the segments of a reading in the given
 order and changes no word of a segment. Display aliases and the table form are those of the research output.
 Words the page itself puts around a reading (fixed, page-owned, never presented as part of the reading's
 sentence): in the table form the headings 対象 / 前提 / 結論（すべてが成り立つ）/ 結論（すべての行が成り立つ）/ 項目 /
@@ -85,8 +91,8 @@ the note for an unknown kind; the heading and the 「＝」 of the block of name
 and says so); the labels of the read-back checks, of the class and of the size. The frame sentence, the
 parameter line, the `nested` and `unfold` phrases and every plain-text form are taken from the research output.
 A node or segment kind the page has no rule for is shown raw with the words
-"不明な種類" and is never dropped. The readings were computed at 7dc7ba1 and are shown
-beside catalog data of a later revision (see `PROVENANCE.json`); nothing compares the two, and the provenance
+"不明な種類" and is never dropped. The readings were computed at 827c2ad and are shown
+beside catalog data of another, earlier revision (see `PROVENANCE.json`); nothing compares the two, and the provenance
 mark of a reading names its own commit. A proposition
 without a record is shown as "読み下し無し" with the reason. `#/readings` shows three good and three weak
 records side by side and the class counts of all records, taken from the data.

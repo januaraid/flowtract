@@ -261,8 +261,8 @@ function rbPanel(rec, R, opts) {
       if (state.level >= 2 || opts.openFormula) fd.open = true;
       body.appendChild(fd);
     }
-    body.appendChild(h('details', { class: 'rb-more' }, h('summary', null, 'ほかの形（逐語の一行、テキスト）'),
-      h('div', { class: 'part-k' }, '逐語の一行'), h('p', { class: 'rd-linear' }, longText(rec.linearText || '', 600)),
+    body.appendChild(h('details', { class: 'rb-more' }, h('summary', null, 'ほかの形（逐語の形、テキスト）'),
+      h('div', { class: 'part-k' }, '逐語の形（調査の出力 linearText そのまま。引数の行があればその行、逐語の読み下しの 1 行、使っている別名の定義の行、名前の一覧の行）'), h('p', { class: 'rd-linear' }, longText(rec.linearText || '', 600)),
       h('div', { class: 'part-k' }, 'テキスト（定義を展開しない）'), h('pre', { class: 'rd-plain' }, rec.text || ''),
       h('div', { class: 'part-k' }, 'テキスト（定義をすべて展開）'), h('pre', { class: 'rd-plain' }, rec.textUnfolded || ''),
       h('div', { class: 'part-k' }, 'Lean が表示する文'), h('pre', { class: 'lean', lang: 'en' }, rec.lean || '')));
@@ -320,7 +320,7 @@ function rbNames(rec) {
     d.appendChild(ul3);
     d.appendChild(h('p', { class: 'dim' }, '調査の出力の一覧（leanNames。そのまま）。Lean の表記のまま出した部分や型の中の定数で、完全な名前が文に出ていないもの。'));
   }
-  if (typeof rec.said === 'number' || Array.isArray(rec.notationSteps)) d.appendChild(h('p', { class: 'dim' }, '調査の出力による数: 書かれていないのに読み下しが言っている箇所（said） ' + (typeof rec.said === 'number' ? rec.said : '記載なし') + '。Lean の表記の部分のうち、完全な名前と束縛変数の型を付けて読み戻せたもの・すべてを明示して読み戻せたもの（notationSteps） ' + (Array.isArray(rec.notationSteps) ? rec.notationSteps.map(String).join('・') : '記載なし') + '。'));
+  if (typeof rec.said === 'number' || Array.isArray(rec.notationSteps)) d.appendChild(h('p', { class: 'dim' }, '調査の出力による数: 書かれていないのに読み下しが言っている箇所（said） ' + (typeof rec.said === 'number' ? rec.said : '記載なし') + '。Lean の表記の部分のうち、Lean の普通の印字では読み戻せず、途中の段階の印字で読み戻せたもの・すべてを明示した印字でだけ読み戻せたもの（notationSteps） ' + (Array.isArray(rec.notationSteps) ? rec.notationSteps.map(String).join('・') : '記載なし') + '。'));
   if (keys.length) {
     var ul2 = h('ul', { class: 'rb-namelist', lang: 'en' });
     keys.forEach(function (k) { ul2.appendChild(h('li', null, h('span', { class: 'rd-type' }, extra[k]), ' ＝ ', h('code', null, k))); });
@@ -330,7 +330,7 @@ function rbNames(rec) {
 }
 /* A record of the research output that has no reading (`reading: null` with the reason `none`): shown with the reason
    and the part the research output names, never as an empty panel. The reason words are fixed, by allow-list. */
-var RB_NONE = M({ 'notation-does-not-read-back': 'Lean の表記のまま出すはずの部分が、どの明示の段階でも元の項に読み戻せなかった', 'reading-not-checked': '読み下しが言わないで済ませる箇所の復元の検査ができなかった' });
+var RB_NONE = M({ 'notation-does-not-read-back': 'Lean の表記のまま出すはずの部分が、どの明示の段階でも元の項に読み戻せなかった', 'reading-not-checked': '読み下しが言わないで済ませる箇所の復元の検査が最後まで走らなかった。または（part がある場合）、その形の文が、検査が「言う」と決めた箇所をそのとおりに載せていなかった', 'names-not-unique': '印字した文の中で、1 つの名前が 2 つのものに使われていた' });
 function rbNoReading(rec) {
   var code = String(rec.none == null ? '' : rec.none);
   return h('div', { class: 'rb rb-none' }, h('strong', null, '読み下し無し'), ' — 調査の出力は、この命題に読み下しを与えていない。理由（調査の出力のコード）: ', h('code', null, visible(code) || '記載なし'),

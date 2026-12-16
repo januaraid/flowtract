@@ -198,7 +198,13 @@ READING_CASES = [["ReadbackCases.atList", "ReadbackCases.atMap"], ["ReadbackCase
                  ["ReadbackCases.Third.weighNat", "ReadbackCases.Third.weighInt"],
                  ["ReadbackCases.Third.nilNat", "ReadbackCases.Third.nilBool"],
                  ["ReadbackCases.Third.matchOne", "ReadbackCases.Third.matchTwo"],
-                 ["ReadbackCases.Priv.usesA", "ReadbackCases.Priv.usesB"]]
+                 ["ReadbackCases.Priv.usesA", "ReadbackCases.Priv.usesB"],
+                 # pairs of the fourth review (docs/readback-study.md 10.6: C-1, C-2, C-3, M-1, M-2)
+                 ["ReadbackCases.Fourth.someNat", "ReadbackCases.Fourth.someBool"],
+                 ["ReadbackCases.Fourth.letNat", "ReadbackCases.Fourth.letInt"],
+                 ["ReadbackCases.Fourth.exVarLeft", "ReadbackCases.Fourth.exVarRight"],
+                 ["ReadbackCases.Fourth.wordTrueVar", "ReadbackCases.Fourth.wordTrueConst"],
+                 ["ReadbackCases.Fourth.fieldSign", "ReadbackCases.Fourth.fieldEscape"]]
 READING_PROJECT = ["Shop.amountsPositive", "Shop.onlyQualifyingOrders", "Shop.allQualifyingOrders",
                    "Shop.Goals.normalExecution", "Shop.Goals.«R-01.amounts-positive».post",
                    "Shop.Goals.«R-02.only-qualifying».post", "Shop.Goals.«R-03.all-qualifying».post",
@@ -241,9 +247,19 @@ def select_readings(full, flowtract):
     for r in full["records"]:
         key = r["corpus"] + "|" + ((r.get("stats") or {}).get("class") or "D")
         classes[key] = classes.get(key, 0) + 1
+    # counted here from the full output, never typed: the records of the projects (every corpus but `cases`), those of
+    # them whose reading says nothing that nobody wrote (`said` = 0), and the records without a reading per reason
+    real = [r for r in full["records"] if r["corpus"] != "cases"]
+    none = {}
+    for r in full["records"]:
+        if r.get("reading") is None:
+            key = r["corpus"] + "|" + str(r.get("none"))
+            none[key] = none.get(key, 0) + 1
     return {"schema": full.get("schema"), "note": full.get("note"), "settings": full.get("settings"),
             "phrases": [p for p in full.get("phrases") or [] if p["id"] in ("nested", "unfold", "names", "lean-names")],
-            "corpus": {"records": len(full["records"]), "classes": classes},
+            "corpus": {"records": len(full["records"]), "classes": classes, "real": len(real),
+                       "realSaidZero": sum(1 for r in real if r.get("said") == 0),
+                       "realWithoutReading": sum(1 for r in real if r.get("reading") is None), "withoutReading": none},
             "phraseCount": len(full.get("phrases") or []), "casePairs": READING_CASES,
             "missing": [i for i in wanted if i not in by_id],
             "records": [_shrink({k: by_id[i][k] for k in READING_KEEP if k in by_id[i]}) for i in wanted if i in by_id]}
