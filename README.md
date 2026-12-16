@@ -69,20 +69,29 @@ systems). A trial run of that workflow, which publishes nothing, succeeded on th
 systems on an earlier commit (`5817a09`), after a first trial had failed in the release
 tooling, which was changed since; a finite run, not a proof, and in a trial run the
 sample is pointed at the commit of the run, so that the lakefile a user gets is not
-what was tried. **When this section was last changed no release had been published,
-and the first installation had not been tried on a real Mac.** [RELEASE-RESULT] (the
-published development release, where to download it, and the result of the
-first-installation check on the Mac belong here; until this sentence is replaced,
-neither is confirmed.) What a release was actually tried on is on its release page.
+what was tried; a further trial succeeded on the three systems on `33c192c`. The first
+development build, `v0.1.0-dev.1` (a pre-release, built from `33c192c`), was published
+by that workflow on 2026-12-16, after its archives had been built, checked and tried on
+the three systems in the same run. What was then tried by hand with the published
+archives, following this section (finite runs, not proofs): on one Apple Silicon Mac
+(macOS arm64) the archive was downloaded, its checksum compared, and the steps below
+reached VERIFICATION ESTABLISHED with exit code 0 for the Dataform and for the dbt
+sample — elan was not installed anew for that trial but taken from a directory of an
+earlier trial on the same machine, and other checks were running on the machine at the
+time. On one Windows machine the first run failed at `lake update` with Git's
+"Filename too long" and then succeeded, with exit code 0, once Git was allowed long
+paths (see "Things to know" below); the `README.txt` inside the archives of
+`v0.1.0-dev.1` does not say this. Not tried by hand: the published Linux archive. What
+a release was actually tried on is on its release page.
 
 ### What you need
 
 - **The archive of your system** from the release page:
   `flowtract-<version>-windows-x86_64.zip`, `flowtract-<version>-linux-x86_64.tar.gz` or
-  `flowtract-<version>-macos-arm64.tar.gz`. The Windows archive of a local build was
-  141 MB and 476 MB unpacked; the Linux one is larger (about 1 GB unpacked, estimated
-  from a local build: there all four Lean programs contain the Lean library); the macOS
-  one was not built yet. The release page states the sizes.
+  `flowtract-<version>-macos-arm64.tar.gz`. The archives of `v0.1.0-dev.1` are 140 MB
+  (Windows; 476 MB unpacked), 256 MB (Linux; 987 MB unpacked: there all four Lean
+  programs contain the Lean library) and 225 MB (macOS; 828 MB unpacked). The release
+  page states the sizes.
 - **Git**, and **Lean** through its toolchain manager
   [elan](https://github.com/leanprover/elan). A Lean project names its toolchain in the
   file `lean-toolchain`, and elan downloads it when it is first used (about 3 GB).
@@ -150,6 +159,7 @@ and one for dbt, and the compiled artifacts of both.
 Windows (PowerShell):
 
 ```powershell
+git config --global core.longpaths true   # Windows only, once; see "Things to know" for why and for a way without it
 cd "$name\examples\shop\dataform\flowtract"
 lake update      # fetches the Flowtract Lean package of the release; writes lake-manifest.json
 lake build       # compiles what the sample uses of it
@@ -200,6 +210,21 @@ flowtract translate --framework dataform --dialect googlesql --engine bigquery \
 
 Things to know:
 
+- **Windows: Git must be allowed long paths, or the sample must lie close to the root
+  of a drive.** `lake update` makes Git check out this whole repository into
+  `.lake\packages\flowtract-formal` of the Lean project, and the longest file path of
+  the repository has 142 characters. With the default setting of Git for Windows a
+  path of 260 characters or more fails with `Filename too long`, `lake update` ends
+  with an error and `flowtract verify` then ends with exit code 3 because there is no
+  `lake-manifest.json`. For the sample this happens as soon as the directory the
+  archive was unpacked in has a path of more than about 15 characters, so in practice
+  almost always. `git config --global core.longpaths true` changes the setting of Git
+  for your account; to change nothing permanently, set it for the current PowerShell
+  session instead: `$env:GIT_CONFIG_COUNT = "1"; $env:GIT_CONFIG_KEY_0 =
+  "core.longpaths"; $env:GIT_CONFIG_VALUE_0 = "true"`. This was found when the
+  published archive of `v0.1.0-dev.1` was first tried on a Windows machine; the
+  `README.txt` inside that archive and the README at that tag do not say it. With the
+  setting, the steps above ended with exit code 0 on that machine (one run).
 - **Windows: the `bin` directory of the Lean toolchain must be on the search path** —
   the output of `lean --print-prefix`, run in the Lean project, followed by `\bin`. Two
   of the programs use the Lean DLLs of the toolchain, and the directory of elan's
@@ -745,7 +770,8 @@ Available now:
   not on a check at run time. The executable grew from about 39 MB to about 84 MB on
   one Windows machine. The licence notices are `distribution/THIRD-PARTY-NOTICES.md`
   and `analyzer/THIRD-PARTY-NOTICES.md`; open points of redistribution are listed in
-  docs/completion-plan.md (chapter 6, E45-8). No release is published yet.
+  docs/completion-plan.md (chapter 6, E45-8). The first development build, `v0.1.0-dev.1`,
+  is a pre-release.
 - A **formal semantics of the statements that write a table** (`CREATE OR REPLACE TABLE
   … AS`, `INSERT … SELECT`, `MERGE` by key) and theorems that they agree with the update
   model, under stated premises (`formal/Flowtract/Sql/Dml.lean`, `Sql/DmlEquiv.lean`).
@@ -815,11 +841,7 @@ Available now:
     on `flowtract.exe` and `flowtract-dev` all passed. Not recorded for this
     state: the phase check, `check_translate_corpus.py`, `check_verify_mathlib.py`,
     and any run on Linux or macOS other than one run of the signal cases of
-    `check_verify.py` under WSL2 (39 checks). GitHub Actions on the final state was
-    not confirmed at the time of writing. [CI-RESULT] (the result of the three-system
-    run of "Product checks" and of the other workflows on the final state belongs
-    here; until this sentence is replaced, no operating system is confirmed for this
-    state.)
+    `check_verify.py` under WSL2 (39 checks). GitHub Actions: On the final code state dff530f one run of "Product checks", started by hand on Windows x86_64, Linux x86_64 and macOS arm64, ended with every job successful (finite runs, not proofs; 48 minutes from start to end): cargo test and check_read.py (695 checks) on the three systems; check_translate.py 282 checks, 105 listed cases, 147 runs on each; check_verify.py in its two parts 417 and 285 checks on Windows, 444 and 285 on Linux, 444 and 284 on macOS (the section `signals` ran on the Linux and the macOS runner, which is not the real Mac); check_counterexample.py 401 checks, 13 runs with a confirmed counterexample, 15 candidates not confirmed, 68 runs on each; check_verify_mathlib.py on Linux x86_64 only, 16 checks, 7 runs; the job `agreement` found the answers of `translate` and the JSON reports of `verify` for `mart.valid_orders` (Dataform, dbt) of the three systems byte-identical. The commits after dff530f change the data of the prototype page, documents and the README text of the release archive, and no three-system run of "Product checks" was made on them; the release workflow built, checked and tried the archives on the three systems on 33c192c.
   The bullets that follow describe the state the owner reviewed before (`a933fc5`).
 - **Phases E3.5 and E4** (ordered by the owner on 2026-12-15; implemented by AI;
   **nothing of it is approved by the owner**; two independent AI reviews, R7 and R8,
@@ -912,8 +934,8 @@ Not implemented:
   unsupported; nothing else is implemented.
 - Distribution for Windows, macOS and Linux (a product requirement, REQ-48): the owner
   decided the form on 2026-12-15 (development builds on GitHub Releases; package
-  managers later), and the tooling for it exists, but no release is published and the
-  archives are not code-signed
+  managers later); the first development build, the pre-release `v0.1.0-dev.1`, was
+  published on 2026-12-16, and the archives are not code-signed
   ([Installation and a first run](#installation-and-a-first-run)); no operating system
   is claimed as confirmed. The officially supported systems are, by the owner's decision of
   2026-12-15, Windows x86_64, Linux x86_64 and macOS arm64. macOS x86_64 (Intel Mac) is
@@ -1771,7 +1793,7 @@ only a logged-in GitHub user can download. `analyzer/bundle.sha256` states the S
 the two files must have, and `flowtract translate` refuses any other module (exit code
 5). This is a matter of building Flowtract from source: a user of a distributed
 Flowtract builds nothing: a release archive carries the machine code of the module
-inside its `flowtract` (no release is published yet; see
+inside its `flowtract` (see
 [Installation and a first run](#installation-and-a-first-run)).
 
 The workflows of this repository are checks of the repository, not product functions;

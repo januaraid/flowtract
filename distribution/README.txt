@@ -86,6 +86,18 @@ the Flowtract Lean package of this release in its lakefile.toml:
 
 Copy examples/shop to a place of your own first if the unpacked directory should stay as it came.
 
+Windows only, and required unless the directory lies very close to the root of a drive: Git
+must be allowed long paths. `lake update` makes Git check out the whole Flowtract repository
+into .lake\packages\flowtract-formal of the Lean project; its longest file path has 142
+characters, and with the default setting of Git for Windows a path of 260 characters or more
+fails with "Filename too long". Either change the setting of Git for your account, once:
+
+    git config --global core.longpaths true
+
+or set it for the current PowerShell session only:
+
+    $env:GIT_CONFIG_COUNT = "1"; $env:GIT_CONFIG_KEY_0 = "core.longpaths"; $env:GIT_CONFIG_VALUE_0 = "true"
+
 Windows (PowerShell):
 
     cd "<where you unpacked>\@TOP@\examples\shop"
