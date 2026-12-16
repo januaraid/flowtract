@@ -147,7 +147,7 @@ function compare(authored, rec, name, opts) {
   if (!any) left.appendChild(h('p', { class: 'dim' }, '書かれていない。'));
   var zero = rec && rec.reading && JSON.stringify(rec.reading).indexOf('0 番目と数える') >= 0;
   if (zero) left.appendChild(h('p', { class: 'count-note' }, prov('uiText'), ' 数え方の注意: 機械的な読み下しは、位置を 0 から数える（Lean の表記のとおり。「2 番目（先頭を 0 番目と数える）」は、先頭から 3 つ目）。著者の文が「3 列目」のように 1 から数えていれば、数字は 1 つずれて見える。同じ位置を指しているかどうかは、読む人が確かめる。'));
-  return h('div', { class: 'cmp' }, left, h('div', { class: 'cmp-machine' }, rec && rec.reading ? rbPanel(rec, RULES, opts) : rbMissing(name, rec && rec.none ? '調査の出力に理由がある: ' + rec.none : null)));
+  return h('div', { class: 'cmp' }, left, h('div', { class: 'cmp-machine' }, rec && rec.reading ? rbPanel(rec, RULES, opts) : (rec ? rbNoReading(rec) : rbMissing(name))));
 }
 function authorVars(vars) {
   if (!vars || !vars.length) return null;
@@ -643,7 +643,7 @@ function pageReadings() {
   function showCase(id) {
     var rec = D.readings.records[id];
     if (!rec) return rbMissing(id);
-    return h('div', { class: 'rb-case' }, h('div', null, h('code', null, id)), h('pre', { class: 'lean', lang: 'en' }, rec.lean || ''), rec.reading ? rbPanel(rec, RULES) : rbMissing(id, rec.none ? '調査の出力に理由がある: ' + rec.none : null));
+    return h('div', { class: 'rb-case' }, h('div', null, h('code', null, id)), h('pre', { class: 'lean', lang: 'en' }, rec.lean || ''), rec.reading ? rbPanel(rec, RULES) : rbNoReading(rec));
   }
   body = h('div', null,
     h('p', { class: 'lead' }, '機械的に導出した読み下しが、どの命題で役に立ち、どの命題で役に立たないかを、選ばずに並べる。'),
@@ -664,10 +664,13 @@ function pageReadings() {
         h('p', { class: 'dim' }, prov('uiText'), ' 機械的に導出した読み下しにも誤りはありうる。読み戻しの照合は構造を確かめるもので、言い回しの表の文面は照合の対象ではない。この誤りは、照合を通っていた。'),
         showCase('Flowtract.Catalog.nameTable_get'), showCase('Flowtract.Catalog.tableOf_get')];
     }),
-    sec('fixed2', '2 回目の独立レビューが見つけ、修正された誤りの例（書かれていない引数、同じ文になる 2 つの命題）', 1, function () {
+    sec('fixed2', '3 回の独立レビューが見つけた誤り（違う命題が同じ文になる）と、現在の版', 1, function () {
       var a = D.readings.records['Shop.Goals.normalExecution'], b = D.readings.records['Shop.PipelineTest.Goals.normalExecution'];
       function model(rec) { var m = ((rec || {}).names || []).filter(function (n) { return n.short === 'model'; })[0]; return m ? m.full : '（一覧に無い）'; }
-      return [h('p', { class: 'note-strong' }, '読み下しの調査の試作に対する 2 回目の独立レビューは、違う命題が同じ文に読まれる誤りを 2 つ見つけた。下は、修正後の調査の出力である。', h('strong', null, 'この修正は、まだ再レビューされていない。')),
+      return [h('p', { class: 'note-strong' }, '読み下しの調査の試作は、これまでに 3 回、独立レビューを受けた。3 回とも、レビューは、違う命題（真の命題と偽の命題の組を含む）が同じ文に読まれる例を見つけた。どの例も、調査の試作が自分で行っている検査（読み戻しの照合など）は通っていた。3 回目のあと、調査の試作は、何を言わずに済ませるかを見た目で判断する規則をやめ、1 つの規則に置き換えた: 読み下しが言わずにおけるのは、読み下しが言っていることから機械的に復元できるものだけで、復元できないものはすべて言う（docs/readback-study.md 3.6 節）。下の読み下しは、その 4 つ目の版の出力である。', h('strong', null, 'この 4 つ目の版に対する 4 回目の独立レビューは、3 回目の指摘の元の例が区別されるようになったことを確かめたうえで、違う命題（真の命題と偽の命題を含む）が同じ文に読まれる新しい種類の例を、作った検査用の命題で 5 種類見つけた（実際のコーパスの記録では見つかっていない）。下の読み下しは、その指摘への対応より前の出力である。レビューが通ったとは言えない。')),
+        h('blockquote', { class: 'quote' }, '「したがって、この版の読み下しについて、「違う命題は違う文になる」とは言えない。言えるのは、「3 回のレビューが見つけた例と、実装者が思い付いた例は、読み分ける」までである。4 回目のレビューが新しい例を見つけない、という根拠は無い。」'),
+        h('p', { class: 'dim' }, prov('uiText'), ' 上は、調査の報告（docs/readback-study.md 8.1 節）の結論の引用。このページでの読み方: 読み下しは Lean の文の代わりにはならない。読み下しが同じに見える 2 つの命題が同じ命題であるとは限らず、読み下しの下の名前の一覧と Lean の文で確かめる必要がある。'),
+        h('h3', null, '2 回目のレビューの例'),
         h('h3', null, '1. Lean の表記に書かれていない値の引数'),
         h('p', null, 'レビューによれば、', h('code', null, '@g 1 5 = @g 2 5'), ' と ', h('code', null, '@g 1 5 = @g 1 5'), ' の形の 2 つの命題（書かれていない引数だけが違う）が、どちらも「g(5) は g(5) に等しい」と読まれていた。下の 2 つは、調査の試作が検査のために作った命題（プロジェクトのデータではない）の、修正後の読み下しである。Lean が表示する文は 2 つとも同じである。'),
         showCase('ReadbackCases.hiddenOne'), showCase('ReadbackCases.hiddenSame'),
@@ -675,7 +678,21 @@ function pageReadings() {
         h('p', null, '別々の要件体系の正常実行の証明目標 ', h('code', null, 'Shop.Goals.normalExecution'), ' と ', h('code', null, 'Shop.PipelineTest.Goals.normalExecution'), ' は、短い名前 model が指す定義だけが違い、読み下しの文が同じだった。修正後は、どの形のテキストも最後に名前の一覧の行を持ち、この試作の画面では読み下しの下に「この読み下しに出る名前」として常に開いて出す。'),
         kv([['Shop.Goals.normalExecution の model', h('code', null, model(a))], ['Shop.PipelineTest.Goals.normalExecution の model', h('code', null, model(b))]]),
         h('p', { class: 'dim' }, prov('readback'), ' 上の 2 行は、調査の出力の名前の一覧（names）から、短い名前が model の項目を取り出したものである。'),
-        showCase('Shop.Goals.normalExecution'), showCase('Shop.PipelineTest.Goals.normalExecution')];
+        showCase('Shop.Goals.normalExecution'), showCase('Shop.PipelineTest.Goals.normalExecution'),
+        h('h3', null, '3 回目のレビューの例（調査の試作が検査のために作った命題。プロジェクトのデータではない）'),
+        h('p', null, 'どの組も、Lean の既定の表記（各例の上の枠）は 2 つの命題で同じか、ほぼ同じに見える。3 回目のレビューは、3 つ目の版がこれらの形を同じ文に読むことを示した。下は、4 つ目の版（現在の調査の出力）の読み下しである。'),
+        h('h4', null, 'a. 書かれた引数の型に現れるが、それだけでは決まらない引数'),
+        showCase('ReadbackCases.Third.carrierOne'), showCase('ReadbackCases.Third.carrierTwo'),
+        h('h4', null, 'b. 型を言わない数のリテラル（自然数の 2 と整数の 2）'),
+        showCase('ReadbackCases.Third.weighNat'), showCase('ReadbackCases.Third.weighInt'),
+        h('h4', null, 'c. 自分の型を見せない引数（空のリストの要素の型）'),
+        showCase('ReadbackCases.Third.nilNat'), showCase('ReadbackCases.Third.nilBool'),
+        h('h4', null, 'd. Lean の表記のまま出した部分（match）の中の、書かれていない引数'),
+        h('p', { class: 'dim' }, prov('uiText'), ' 調査の出力は、この部分を、すべてを明示した Lean の表記で出している。読みやすくはないが、2 つの命題の違いが文に出る。'),
+        showCase('ReadbackCases.Third.matchOne'), showCase('ReadbackCases.Third.matchTwo'),
+        h('h4', null, 'e. 読み下しを出さない場合（reading が null）'),
+        h('p', { class: 'dim' }, prov('uiText'), ' 調査の出力は、この 2 つの命題に読み下しを与えず、理由を付けている。この試作は、空の枠ではなく「読み下し無し」と理由を表示する。'),
+        showCase('ReadbackCases.Priv.usesA'), showCase('ReadbackCases.Priv.usesB')];
     }),
     sec('cases', '調査の試作自身の検査用の命題（違って読めなければならない組）', 2, function () {
       var out = [h('p', { class: 'note-strong' }, 'ここに出すのは、調査の試作が自分の検査のために作った命題（ReadbackCases）で、プロジェクトの要件でも Flowtract の形式仕様でもない。1 か所だけが違う命題の組が、違う読み下しになることを確かめるためのものである。')];

@@ -180,14 +180,15 @@ partial def assignNames (n : N) (st : Std.HashMap FVarId String × Array String 
   | .proj _ x _ _ => assignNames x st
   | .bind _ _ name _ _ _ fv _ _ body =>
     let (names, used, seen) := st
-    let base := nameOf name
+    let base := shownBase name
     let k := seen.getD base 0 + 1
     let shown := if k == 1 then base else base ++ "#" ++ toString k
     assignNames body (names.insert fv.fvarId! shown, used.push shown, seen.insert base k)
   | _ => st
 
 /-- The short name of every constant of a reading: the shortest ending of its name that no
-other constant of the reading shares and that is not the name of a variable. -/
+other constant of the reading shares and that is neither a name a variable is shown by
+(anywhere in the reading) nor a word of a fixed phrase. -/
 def shortNames (consts : Array Name) (vars : Array String) : Std.HashMap Name String := Id.run do
   let comps (c : Name) : List String := (privateToUserName c).components.map (·.toString)
   let mut out : Std.HashMap Name String := {}
@@ -200,7 +201,7 @@ def shortNames (consts : Array Name) (vars : Array String) : Std.HashMap Name St
       let clash := consts.any fun d =>
         d != c && (let ds := comps d; ds.length ≥ k && ds.drop (ds.length - k) == suf)
       let text := ".".intercalate suf
-      if !clash && !vars.contains text then
+      if !clash && !vars.contains text && !reservedWords.contains text then
         chosen := text
         break
     out := out.insert c chosen
@@ -282,18 +283,19 @@ partial def mutants (n : N) : Array N :=
 def aliasMinSize : Nat := 4
 
 /-- The table form: quantified things, premises, conclusions. -/
-def tableOf (about : About) (ps : Array B) (rd : Rd) : RM (String × String) := do
+def tableOf (about : About) (ps : Array B) (rd : Rd) : RM (String × String × Array (Expr × Nat)) := do
   let env ← getEnv
+  modify fun s => { s with rowKeys := #[] }
   let typeAbout (b : B) : RM (Option String) := do
     match b.ty.getAppFn with
     | .const c _ => if isDistribution env c then pure none else pure (aboutOf (← (docOf c : MetaM _))).mean
     | _ => pure none
-  let row (quant : String) (b : B) (range : Option Seg) : RM (String × String) := do
+  let row (quant : String) (b : B) (range : Option Seg) (ann : Array Seg := #[]) : RM (String × String) := do
     -- the n-th variable of a name is shown, and written in the documentation comment, as `name#n`
     let name ← varName b
     let role := about.vars.find? (·.1 == name)
     let ta ← typeAbout b
-    let ty := (← typeSeg b.tySegs).text
+    let ty := (← typeSeg b.ty).text
     let j := jobj [("name", jq name), ("type", jq ty), ("quantifier", jq quant), ("path", jq b.path),
       ("premise", if b.prop then "true" else "false"),
       ("range", match range with | some s => s.json | none => "null"),
@@ -303,10 +305,12 @@ def tableOf (about : About) (ps : Array B) (rd : Rd) : RM (String × String) := 
       ("typeAuthor", match ta with
         | some m => jobj [("provenance", jq "author"), ("mean", jq m)]
         | none => "null")]
+    modify fun s => { s with rowKeys := s.rowKeys ++ #[binderKey] ++
+      (match range with | some r => r.keys | none => #[]) ++ ann.flatMap Seg.keys }
     let t := "　・" ++ (match range with | some s => s.text ++ " に現れる" | none => "") ++
-      (if quant == "all" then "すべての " else "引数 ") ++ name ++ "（" ++ ty ++ "）" ++
-      (if range.isSome then logicPhrase "all-in-note" else "") ++
-      (match role with | some (_, r, _) => " 〔著者の記述: " ++ r ++ "〕" | none => "")
+      (if quant == "all" then "すべての " else "引数 ") ++ safeName name ++ "（" ++ ty ++ "）" ++
+      (if range.isSome then logicPhrase "all-in-note" else "") ++ segsText ann ++
+      (match role with | some (_, r, _) => " 〔著者の記述: " ++ safeAuthor r ++ "〕" | none => "")
     return (j, t)
   let mut vars0 : Array (String × String) := #[]
   for b in ps do vars0 := vars0.push (← row "parameter" b none)
@@ -325,7 +329,10 @@ def tableOf (about : About) (ps : Array B) (rd : Rd) : RM (String × String) := 
       let mut allEq := true
       for part in parts do
         match part with
-        | .atom p (.op "eq" _ cs) none =>
+        | .atom p (.op "eq" h cs) none =>
+          -- the rows show the two sides only: where the reading has to say something about
+          -- the equation itself, the conclusions are given as sentences
+          if !(← quiet (saidAnn (.op "eq" h cs) p)).isEmpty then allEq := false
           eqs := eqs.push (← term cs[0]! (p ++ "/0"), ← term cs[1]! (p ++ "/1"), p)
         | _ => allEq := false
       return (vars, prems, isAnd, kids, if allEq && eqs.size ≥ 2 then some eqs else none)
@@ -344,7 +351,7 @@ def tableOf (about : About) (ps : Array B) (rd : Rd) : RM (String × String) := 
       let coll ← match mem with
         | .op _ _ cs => term cs[0]! (b.path ++ "/0/0/0")
         | _ => pure (.fixed "?")
-      let r ← row "all" b (some coll)
+      let r ← row "all" b (some coll) (← saidAnn mem (b.path ++ "/0/0"))
       withBR b (go rest (vars.push r) prems)
     | .prem p :: rest => do
       let n ← block p
@@ -370,7 +377,12 @@ def tableOf (about : About) (ps : Array B) (rd : Rd) : RM (String × String) := 
       | some rows => ["【結論】（すべての行が成り立つ）", "　項目 ＝ 期待値"] ++
           rows.toList.map fun (l, r, _) => "　・" ++ l.text ++ " ＝ " ++ r.text
       | none => ["【結論】" ++ (if isAnd then "（すべて成り立つ）" else "")] ++ numbered concls))
-  return (j, t)
+  -- what the text of the table carries of `said` pieces
+  let keys := (← get).rowKeys ++ prems.flatMap Node.keys ++
+    (match eqs with
+      | some rows => rows.flatMap fun (l, r, _) => l.keys ++ r.keys
+      | none => concls.flatMap Node.keys)
+  return (j, t, keys)
 
 def process (ent : Entry) : MetaM (String × Stat) := do
   let stat : Stat := { id := ent.id.toString, corpus := ent.corpus, kind := ent.kind }
@@ -384,6 +396,7 @@ def process (ent : Entry) : MetaM (String × Stat) := do
   let some e0 ← ent.term | fail "no-term" ""
   let e := strip e0
   let lean ← leanText e
+  resetRecord
   let n ← try conv e catch _ => return ← fail "model-error" lean
   if !(rebuild n == e) then return ← fail "roundtrip" lean
   let (ps, body, bp) := params n ""
@@ -395,33 +408,79 @@ def process (ent : Entry) : MetaM (String × Stat) := do
   let aliases ← withBs ps.toList (findAliases aliasMinSize allowed body)
   let table := aliases.mapIdx fun i (e, _) => (e, i + 1)
   let (names, used, _) := assignNames n ({}, #[], {})
-  let init (short : Std.HashMap Name String) (aliased counting : Bool) : St :=
-    { aliases := if aliased then table else #[], names, usedNames := used, short, counting }
+  let init (short : Std.HashMap Name String) (aliased counting : Bool) (checking : Bool := false) : St :=
+    { aliases := if aliased then table else #[], names, usedNames := used, everNames := used, short, counting,
+      checking }
   let header : RM String := do
     if ps.isEmpty then return ""
     let mut parts : Array String := #[]
-    for b in ps do parts := parts.push ((← varName b) ++ "（" ++ (← typeSeg b.tySegs).text ++ "）")
+    for b in ps do parts := parts.push (safeName (← varName b) ++ "（" ++ (← typeSeg b.ty).text ++ "）")
     return "引数 " ++ "、".intercalate parts.toList ++ " について："
-  let run : RM (Node × String × String × String × Array (String × String) × String) := do
+  let run : RM (Node × String × String × String × Array (String × String) × String × Array String) := do
     let node ← block rd
-    let (tj, tt) ← quiet (tableOf about ps rd)
+    let (tj, tt, tableKeys) ← quiet (tableOf about ps rd)
     let linear ← quiet (term body bp)
     -- the legend of the aliases: each read with the smaller ones in place
     let mut legend : Array (String × String) := #[]
+    let mut legendKeys : Array (Nat × Array (Expr × Nat)) := #[]
     for (ae, an) in aliases do
       let id := (table.find? (·.1 == ae)).map (·.2) |>.getD 0
       let was := (← get).aliases
       modify fun s => { s with aliases := was.filter (·.1 != ae) }
       let seg ← quiet (term an "")
       modify fun s => { s with aliases := was }
+      legendKeys := legendKeys.push (id, seg.keys)
       legend := legend.push (jobj [("id", toString id), ("label", jq ("【式" ++ toString id ++ "】")),
         ("reading", seg.json), ("lean", jq (oneLine (← (leanText ae : MetaM _))))],
         "【式" ++ toString id ++ "】 ＝ " ++ seg.text)
-    return (node, tj, tt, linear.text, legend, ← header)
+    -- Every text form has to carry what the check of the reading took as said (`reliedRef`):
+    -- each argument, universe level and type the reading says, and the type of each binder,
+    -- once per occurrence. A form that does not is no reading.
+    let mut faults : Array String := #[]
+    let relied := ((← (reliedRef.get : IO _))[e]?).getD #[(mkNatLit 0, 9999)]
+    let headKeys := ps.map fun _ => binderKey
+    unless sameKeys relied (headKeys ++ node.keys) do faults := faults.push "sentences"
+    -- the table has a row for every parameter
+    unless sameKeys relied tableKeys do faults := faults.push "table"
+    unless sameKeys relied (headKeys ++ linear.keys) do faults := faults.push "one line"
+    -- an alias stands for a reading: its definition has to carry the same pieces
+    for (id, keys) in node.aliasUses true ++ linear.aliasUses do
+      match legendKeys.find? (·.1 == id) with
+      | some (_, lk) => unless sameKeys lk keys do faults := faults.push s!"alias {id}"
+      | none => faults := faults.push s!"alias {id} without a definition"
+    return (node, tj, tt, linear.text, legend, ← header, faults)
+  -- what the reading has to say although nobody wrote it (`Readback.Said`): the analysis of
+  -- the proposition, and of every unfolded definition on the way; the passes are repeated
+  -- until nothing more has to be said
+  ensureAnalyzed n
+  let mut (_, st1) ← (withBs ps.toList (run.run (init {} true true)) : MetaM _)
+  let mut saidSize := (← (stamp : IO _))
+  let mut again := true
+  while again do
+    ensureAnalyzed n
+    let (_, st1') ← (withBs ps.toList (run.run (init {} true true)) : MetaM _)
+    st1 := st1'
+    let size := (← (stamp : IO _))
+    again := size != saidSize
+    saidSize := size
+  let saidCount := (← (saidRef.get : IO _)).size
   -- first pass: which constants and variables the reading names; second pass: short names
-  let (_, st1) ← (withBs ps.toList (run.run (init {} true true)) : MetaM _)
-  let short := shortNames st1.allConsts st1.usedNames
-  let ((node, tj, tt, linear, legend, header), st) ← (withBs ps.toList (run.run (init short true true)) : MetaM _)
+  let short := shortNames st1.allConsts st1.everNames
+  let ((node, tj, tt, linear, legend, header, faults), st) ←
+    (withBs ps.toList (run.run (init short true true (checking := true))) : MetaM _)
+  -- the names of the reading: a constant is shown by one name, no two constants by the same
+  -- name, and no constant by a name a variable is shown by or by a word of a fixed phrase
+  let mut nameFaults : Array String := #[]
+  let mut shownConsts : Array String := #[]
+  for c in st.allConsts do
+    match short[c]? with
+    | none => nameFaults := nameFaults.push s!"constant without a name of the reading: {c}"
+    | some t =>
+      if shownConsts.contains t || st.everNames.contains t || reservedWords.contains t then
+        nameFaults := nameFaults.push s!"name shown for two things: {t}"
+      shownConsts := shownConsts.push t
+  for v in st.everNames do
+    if reservedWords.contains v then nameFaults := nameFaults.push s!"variable named like a fixed word: {v}"
   -- the same reading without aliases and without unfolding, for the comparison of texts
   let cfg0 : Settings := { settings with unfoldDepth := 0 }
   let plainOf (m : N) : MetaM String := do
@@ -432,6 +491,12 @@ def process (ent : Entry) : MetaM (String × Stat) := do
     catch _ => pure ""
   let plain ← plainOf body
   -- exchanged relations, connectives and quantifiers must read differently
+  -- what the readings of the proposition itself needed, before the exchanged variants
+  -- (which are not terms of the specification) are rendered
+  let unreadable ← (unreadableRef.get : IO _)
+  let unreadableText ← (unreadableTextRef.get : IO _)
+  let leanNames0 ← (leanNamesRef.get : IO _)
+  let (ladder1, ladder2) ← (ladderRef.get : IO _)
   let muts := mutants body
   let mut detected := 0
   for m in muts do
@@ -454,6 +519,18 @@ def process (ent : Entry) : MetaM (String × Stat) := do
     else if bare.isEmpty then "B1" else "B2"
   let paramsJ := jarr (ps.toList.map fun b =>
     jobj [("name", jq (names.getD b.fv.fvarId! (nameOf b.name))), ("path", jq b.path)])
+  -- a part in Lean's notation that does not read back: no reading
+  if let some why := unreadable then
+    return (jobj (base ++ [("lean", jq lean), ("reading", "null"), ("none", jq why),
+      ("part", jq unreadableText)]), { stat with why })
+  -- a text form that does not carry what the reading has to say, or a name shown for two
+  -- things: no reading
+  if !faults.isEmpty then
+    return (jobj (base ++ [("lean", jq lean), ("reading", "null"), ("none", jq "reading-not-checked"),
+      ("part", jq ("; ".intercalate faults.toList))]), { stat with why := "reading-not-checked" })
+  if !nameFaults.isEmpty then
+    return (jobj (base ++ [("lean", jq lean), ("reading", "null"), ("none", jq "names-not-unique"),
+      ("part", jq ("; ".intercalate nameFaults.toList))]), { stat with why := "names-not-unique" })
   let frame := frameOf ent.kind
   let legendT := if legend.isEmpty then [] else
     ["ここで、次の別名を使う（表示上の略記であり、命題の一部ではない）。"] ++ legend.toList.map (·.2)
@@ -463,17 +540,21 @@ def process (ent : Entry) : MetaM (String × Stat) := do
   -- one, as the last line of every text form, so that two readings that name different
   -- constants by the same short name are different texts
   let namePairs := st.allConsts.toList.filterMap fun c =>
-    let full := c.toString (escape := true)
-    let shown := noBreak ((short[c]?).getD full)
-    if shown == noBreak full then none else some (shown, noBreak full)
-  let namesT := if namePairs.isEmpty then [] else
-    [logicPhrase "names" ++ "、".intercalate (namePairs.map fun (a, b) => a ++ " ＝ " ++ b)]
+    let full := fullName c
+    let shown := safeName ((short[c]?).getD (c.toString (escape := true)))
+    if shown == full then none else some (shown, full)
+  -- the constants inside parts in Lean's notation whose full name the text does not show
+  let leanNames := (leanNames0.toList.filter fun c => !st.allConsts.contains c).map fullName
+  let namesT := (if namePairs.isEmpty then [] else
+    [logicPhrase "names" ++ "、".intercalate (namePairs.map fun (a, b) => a ++ " ＝ " ++ b)]) ++
+    (if leanNames.isEmpty then [] else [logicPhrase "lean-names" ++ "、".intercalate leanNames])
   let textBody := join (pre ++ [node.text false] ++ legendT)
   let textUnfoldedBody := join (pre ++ [node.text true] ++ legendT)
   let text := join ([textBody] ++ namesT)
   let textUnfolded := join ([textUnfoldedBody] ++ namesT)
   let tableText := join (pre ++ [tt] ++ legendT ++ namesT)
-  let linear := join ([linear] ++ namesT)
+  -- the one-line form: the parameters, the line, the definitions of the aliases it uses
+  let linear := join ((if header == "" then [] else [header]) ++ [linear] ++ legendT ++ namesT)
   let stat := { stat with
     size := size n, cls, counts := st.cls, rules := st.rules, heads := st.heads, reasons := st.reasons,
     consts := st.allConsts, unfolded := st.unfolded, aliases := aliases.size, depth := node.depth,
@@ -495,6 +576,9 @@ def process (ent : Entry) : MetaM (String × Stat) := do
     ("tableText", jq tableText),
     ("linearText", jq linear),
     ("names", jarr (namePairs.map fun (a, b) => jobj [("short", jq a), ("full", jq b)])),
+    ("leanNames", jarr (leanNames.map jq)),
+    ("said", toString saidCount),
+    ("notationSteps", jarr [toString ladder1, toString ladder2]),
     ("constants", jarr (st.allConsts.toList.map fun c => jq (c.toString (escape := true)))),
     ("constantsWithoutAuthorMeaning", jarr (bare.toList.map jq)),
     ("distributionConstantsWithoutPhrase", jarr (distBare.toList.map jq)),
@@ -534,19 +618,20 @@ def glossaryEntry (c : Name) : MetaM (String × Array Name) := do
     if recursiveBody env c v.value then return none' "recursive"
     if Generator.sizeUpTo 1500 v.value > 1500 then return none' "too-large"
     let e := strip v.value
+    resetRecord
     let n ← try conv e catch _ => return none' "model-error"
     if !(rebuild n == e) then return none' "roundtrip"
     let (ps, body, bp) := params n ""
     let isP ← withBs ps.toList (try isProp (rebuild body) catch _ => pure false)
     let cfg : Settings := { settings with unfoldDepth := 0 }
     let (names, used, _) := assignNames n ({}, #[], {})
-    let pass (short : Std.HashMap Name String) : MetaM ((Node × String) × St) :=
+    let pass (short : Std.HashMap Name String) (checking : Bool := false) : MetaM ((Node × String) × St) :=
       withBs ps.toList (do
-        let init : St := { counting := false, names, usedNames := used, short }
+        let init : St := { counting := false, names, usedNames := used, everNames := used, short, checking }
         let header : RM String := do
           if ps.isEmpty then return ""
           let mut parts : Array String := #[]
-          for b in ps do parts := parts.push ((← varName b) ++ "（" ++ (← typeSeg b.tySegs).text ++ "）")
+          for b in ps do parts := parts.push (safeName (← varName b) ++ "（" ++ (← typeSeg b.ty).text ++ "）")
           return "引数 " ++ "、".intercalate parts.toList ++ " について：\n"
         if isP then
           let rd ← read cfg 0 body bp
@@ -554,8 +639,28 @@ def glossaryEntry (c : Name) : MetaM (String × Array Name) := do
           (do let x ← block rd; return (x, ← header) : RM _).run init
         else
           (do let s ← term body bp; return (Node.mk "term" (ruleOfSeg s) bp #[s] #[] none, ← header) : RM _).run init)
-    let (_, st1) ← pass {}
-    let ((node, header), st) ← pass (shortNames st1.allConsts st1.usedNames)
+    ensureAnalyzed n
+    let mut (_, st1) ← pass {}
+    let mut saidSize := (← (stamp : IO _))
+    let mut again := true
+    while again do
+      ensureAnalyzed n
+      let (_, st1') ← pass {}
+      st1 := st1'
+      let size := (← (stamp : IO _))
+      again := size != saidSize
+      saidSize := size
+    let short := shortNames st1.allConsts st1.everNames
+    let ((node, header), st) ← pass short (checking := true)
+    if let some why ← (unreadableRef.get : IO _) then return none' why
+    let relied := ((← (reliedRef.get : IO _))[e]?).getD #[(mkNatLit 0, 9999)]
+    unless sameKeys relied (ps.map (fun _ => binderKey) ++ node.keys) do return none' "reading-not-checked"
+    let mut shownConsts : Array String := #[]
+    for c in st.allConsts do
+      let some t := short[c]? | return none' "names-not-unique"
+      if shownConsts.contains t || st.everNames.contains t || reservedWords.contains t then
+        return none' "names-not-unique"
+      shownConsts := shownConsts.push t
     return (jobj (base ++ [("formula", formulaJ n), ("reading", node.json), ("text", jq (header ++ node.text)),
       ("proposition", if isP then "true" else "false")]), st.allConsts)
   | _ => return none' kind
@@ -653,22 +758,30 @@ unsafe def run (argv : List String) : IO UInt32 := do
     catch e => IO.eprintln s!"{e}"; return 3
   let core ← try Generator.coreEnvironment catch e => IO.eprintln s!"Lean distribution: {e}"; return 5
   let env := Generator.graft core env0
-  -- the same modules once more, with the instance tables, for the question "is this the
-  -- instance that instance resolution finds" (hidden instance arguments)
+  -- the same modules once more, with the extension states (instances, notations,
+  -- elaborators): instance resolution and the check of Lean's notation run in it
   enableInitializersExecution
   let envI ← try importModules (roots.toArray.map fun r => { module := r }) {} (loadExts := true)
     catch e => IO.eprintln s!"{e}"; return 3
   instanceEnv.set (some envI)
+  baseEnvRef.set (some envI)
   let entries := flowtractEntries ++ projectEntries env a.modules ++ casesEntries env a.cases
   let conditions := Flowtract.Traceability.requirements.foldl (fun acc r => acc + r.guarantees.length) 0
   let withProp := Flowtract.Traceability.requirements.foldl
     (fun acc r => acc + (r.guarantees.filter (!·.statements.isEmpty)).length) 0
   let mut records : Array String := #[]
   let mut stats : Array Stat := #[]
+  let trace := (← IO.getEnv "READBACK_TRACE").isSome
+  let entries := match (← IO.getEnv "READBACK_LIMIT").bind (·.toNat?) with
+    | some k => entries.take k
+    | none => entries
   for ent in entries do
     let ctx : Core.Context :=
       { fileName := "<readback>", fileMap := default, maxHeartbeats := 0
         currNamespace := ent.id.getPrefix, openDecls := [] }
+    let t0 ← IO.monoMsNow
+    let t1 ← IO.monoMsNow
+    if trace then IO.eprintln s!"{ent.id} env {t1 - t0} ms"
     let r ← try
         let (x, _) ← ((process ent).run' {}).toIO ctx { env }
         pure x
@@ -676,6 +789,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
         pure (jobj [("id", jq ent.id.toString), ("corpus", jq ent.corpus), ("kind", jq ent.kind),
           ("reading", "null"), ("none", jq ("exception: " ++ toString ex))],
           { id := ent.id.toString, corpus := ent.corpus, kind := ent.kind, why := "exception" })
+    if trace then IO.eprintln s!"{ent.id} done {(← IO.monoMsNow) - t1} ms"
     records := records.push r.1
     stats := stats.push r.2
   -- the glossary: constants the readings name, and the constants their bodies name (one level)
@@ -766,8 +880,19 @@ unsafe def run (argv : List String) : IO UInt32 := do
     let ba := ss.foldl (fun acc s => acc + s.bare) 0
     let db := ss.foldl (fun acc s => acc + s.distBare) 0
     lines := lines.push s!"lines of all readings: {tl} without unfolding, {tu} with; named constants (per proposition, summed): {gl} with the author's 意味, {ba} without (of these {db} constants of the Lean distribution without a phrase)"
-  -- Different propositions must never have the same text, in any form. Records whose
-  -- propositions are the same term (up to the names of bound variables) are excepted and listed.
+  -- Different propositions must never have the same text, in any form. Excepted and listed:
+  -- records whose propositions are the same term (up to the names of bound variables), and
+  -- records whose propositions are the same up to the unfolding of reducible definitions
+  -- (`x > 0` and `0 < x`, an abbreviation and its body) — the notion of "the same term" of
+  -- the check of what a reading leaves unsaid (`Readback.filledWith`).
+  let reducibleEq (x y : Expr) : IO Bool := do
+    let ctx : Core.Context := { fileName := "<readback>", fileMap := default, maxHeartbeats := 0 }
+    try
+      let (r, _) ← ((tryCatchRuntimeEx (withReducible (isDefEq x y)) (fun _ => pure false) : MetaM Bool).run' {}).toIO
+        ctx { env }
+      pure r
+    catch _ => pure false
+  let mut sameReducible : Array String := #[]
   let formNames := ["sentences with unfolding", "table", "one line", "sentences"]
   let mut sameText : Array String := #[]
   let mut sameProp : Array String := #[]
@@ -780,15 +905,24 @@ unsafe def run (argv : List String) : IO UInt32 := do
     for (_, xs) in byText.toList do
       if xs.size < 2 then continue
       let ids := ", ".intercalate ((xs.map (·.1)).qsort (· < ·)).toList
-      if xs.any fun x => xs.any fun y => !(x.2 == y.2) then
-        sameText := sameText.push s!"{formNames[fi]!}: {ids}"
-      else if !sameProp.contains ids then sameProp := sameProp.push ids
+      if xs.all fun x => xs.all fun y => x.2 == y.2 then
+        if !sameProp.contains ids then sameProp := sameProp.push ids
+      else
+        let mut allEq := true
+        for x in xs do
+          if allEq && !(← reducibleEq xs[0]!.2 x.2) then allEq := false
+        if allEq then
+          if !sameReducible.contains ids then sameReducible := sameReducible.push ids
+        else sameText := sameText.push s!"{formNames[fi]!}: {ids}"
   sameText := sameText.qsort (· < ·)
   sameProp := sameProp.qsort (· < ·)
   lines := lines.push s!"\ndifferent propositions with the same reading text: {sameText.size}"
   for x in sameText do lines := lines.push ("  " ++ x)
   lines := lines.push s!"records with the same proposition (excepted): {sameProp.size}"
   for x in sameProp do lines := lines.push ("  " ++ x)
+  sameReducible := sameReducible.qsort (· < ·)
+  lines := lines.push s!"records with propositions that are the same up to reducible definitions (excepted): {sameReducible.size}"
+  for x in sameReducible do lines := lines.push ("  " ++ x)
   -- phrases shared by rules of different families
   let mut shared : Array String := #[]
   for (i, p) in phrases do
@@ -811,6 +945,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   if let some file := a.mustDiffer then
     let text ← try IO.FS.readFile file catch e => IO.eprintln s!"{e}"; return 3
     let mut pairs := 0
+    let mut unread := 0
     for line in text.splitOn "\n" do
       let ws := (line.trimAscii.toString.splitOn " ").filter (· ≠ "")
       match ws with
@@ -819,7 +954,10 @@ unsafe def run (argv : List String) : IO UInt32 := do
         pairs := pairs + 1
         match stats.find? (·.id == x), stats.find? (·.id == y) with
         | some sx, some sy =>
-          if sx.cls == "D" || sy.cls == "D" then
+          if sx.cls == "D" && sy.cls == "D" then
+            -- neither has a reading: nothing that could be taken for the other
+            unread := unread + 1
+          else if sx.cls == "D" || sy.cls == "D" then
             failed := failed + 1; IO.eprintln s!"must-differ: no reading for {x} or {y}"
           else
             for (fx, fy, form) in List.zip sx.forms sy.forms |>.zip ["sentences with unfolding", "table", "one line", "sentences"] |>.map (fun ((p, q), f) => (p, q, f)) do
@@ -829,7 +967,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
       | [] => pure ()
       | _ => if !(line.trimAscii.toString.startsWith "#") then
           failed := failed + 1; IO.eprintln s!"must-differ: not a pair: {line}"
-    IO.println s!"\nmust-differ: {pairs} pairs, {failed} failures"
+    IO.println s!"\nmust-differ: {pairs} pairs, {failed} failures, {unread} pairs without any reading"
   if sameText.size > 0 then
     IO.eprintln s!"same text for different propositions: {sameText.size} groups (listed in summary.txt)"
     return 1
