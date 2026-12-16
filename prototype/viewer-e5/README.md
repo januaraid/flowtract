@@ -92,7 +92,7 @@ and says so); the labels of the read-back checks, of the class and of the size. 
 parameter line, the `nested` and `unfold` phrases and every plain-text form are taken from the research output.
 A node or segment kind the page has no rule for is shown raw with the words
 "不明な種類" and is never dropped. The readings were computed at 827c2ad and are shown
-beside catalog data of another, earlier revision (see `PROVENANCE.json`); nothing compares the two, and the provenance
+beside catalog data of another revision (see `PROVENANCE.json`); nothing compares the two, and the provenance
 mark of a reading names its own commit. A proposition
 without a record is shown as "読み下し無し" with the reason. `#/readings` shows three good and three weak
 records side by side and the class counts of all records, taken from the data.
