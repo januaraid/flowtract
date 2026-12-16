@@ -1944,6 +1944,7 @@ def check_lock_wait(r, made):
 
 FLIPPER = r"""import os, sys, time
 link, a, b, stop = sys.argv[1:5]
+form = sys.argv[5] if len(sys.argv) > 5 else ""
 flips = 0
 if os.name == "nt":
     # the junction is pointed elsewhere in place (the reparse data of the open link is set again)
@@ -1970,6 +1971,28 @@ if os.name == "nt":
         if not ok:
             raise OSError(ctypes.get_last_error())
         return buffer.raw[:n.value]
+    def volume_data_of(target):
+        # the reparse data of a junction whose target is written with the name of the volume, as a
+        # mounted folder has it: \??\Volume{...}\rest
+        import struct
+        target = os.path.abspath(target)
+        volume = ctypes.create_unicode_buffer(64)
+        if not k.GetVolumeNameForVolumeMountPointW(target[:3], volume, 64):
+            raise OSError(ctypes.get_last_error())
+        substitute = ("\\??\\" + volume.value[4:] + target[3:]).encode("utf-16-le")
+        printed = target.encode("utf-16-le")
+        body = struct.pack("<HHHH", 0, len(substitute), len(substitute) + 2, len(printed)) + substitute + b"\0\0" + printed + b"\0\0"
+        return struct.pack("<IHH", 0xA0000003, len(body), 0) + body
+    if form.startswith("volume"):
+        data_of = volume_data_of
+    if form == "volume-once":
+        # only: make the link, pointing at a
+        os.mkdir(link)
+        h = opened(link, 0x40000000 | 0x80000000)
+        n = w.DWORD()
+        ok = k.DeviceIoControl(h, 0x900A4, data_of(a), len(data_of(a)), None, 0, ctypes.byref(n), None)
+        k.CloseHandle(h)
+        sys.exit(0 if ok else 1)
     data = [data_of(b), data_of(a)]
     h = opened(link, 0x40000000 | 0x80000000)
     n = w.DWORD()
@@ -2100,6 +2123,35 @@ def check_named_links(r, made):
     after = end_of(*r.run("verify", args(link, link)))
     check(after == alone["B"], f"link pointed at A and B in turn: a run afterwards, with the link at rest, ends as a run on B (exit {after[0]})")
     unlink_directory(link)
+    # --- Windows: a junction whose target is written with the name of the volume (the form of a mounted
+    # folder). The way through it is taken like any other (until the third confirmation review the way
+    # could not be taken, which compared equal to itself, and nothing was watched)
+    if os.name == "nt":
+        made_link = subprocess.run([sys.executable, str(script), str(link), str(a), str(b), str(stop), "volume-once"], capture_output=True).returncode == 0
+        if not made_link:
+            print("  a junction with a volume-name target: SKIPPED: this system did not let the script make it")
+        else:
+            at_rest = end_of(*r.run("verify", args(link, link)))
+            check(at_rest == alone["A"], f"a junction whose target is written with a volume name is followed: the run ends as a run on A (exit {at_rest[0]})")
+            for old in (stop, Path(str(stop) + ".flips")):
+                if old.exists():
+                    old.unlink()
+            flipper = subprocess.Popen([sys.executable, str(script), str(link), str(a), str(b), str(stop), "volume"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            time.sleep(1.0)
+            volume_ends = {}
+            try:
+                for _ in range(6):
+                    code, out, err = r.run("verify", args(link, link))
+                    end = end_of(code, out, err)
+                    volume_ends[(code, cause_of(out))] = volume_ends.get((code, cause_of(out)), 0) + 1
+                    check(code != 0 and not end[2] and ((code == 3) or end in (alone["A"], alone["B"])), f"volume-name junction pointed at A and B in turn: the run is not established and ends as unusable input or as a run on one directory (exit {code}, cause {cause_of(out)!r})")
+            finally:
+                alive_volume = flipper.poll() is None
+                stop.write_text("stop", encoding="utf-8")
+                said = text(flipper.communicate()[1])
+            check(alive_volume, f"the program that points the volume-name junction elsewhere ran during the runs ({said.strip()[-200:]!r})")
+            os.rmdir(link)
+            print(f"  a junction with a volume-name target: at rest exit {at_rest[0]} (A alone: {alone['A'][0]}); pointed at A and B in turn, 6 runs: {', '.join(f'{n} x exit {c}' + (f' ({k})' if k else '') for (c, k), n in sorted(volume_ends.items(), key=str))}")
     print(f"  the link pointed at A and B in turn all the time ({count} double switches), 10 runs: {', '.join(f'{n} x exit {c}' + (f' ({k})' if k else '') for (c, k), n in sorted(ends.items(), key=str))}")
 
 

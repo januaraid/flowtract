@@ -129,7 +129,8 @@ judgement:
   same word for the bytes), `constantNotOfSpecification`. The shell gives its own words
   through `--shell-end` (`buildAreaNotOwn`, `lakefileNotToml`, `manifestMissing`,
   `sourcesNotCopied` — the sources of the project or of a package named by a local path
-  cannot be copied into the build area —, `sourcesChanging` — the sources or the compiled
+  cannot be copied into the build area —, `namedPathNotFollowed` — a path the caller names passes through a link
+  whose way the shell cannot take itself —, `sourcesChanging` — the sources or the compiled
   artifacts kept changing while they were read —,
   `projectDoesNotBuild`,
   `firstPhaseBuiltMore` — after the first phase of the build the build area holds a

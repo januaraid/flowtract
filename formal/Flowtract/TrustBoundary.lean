@@ -904,7 +904,12 @@ formal model. What it rests on and does not establish:
   (the second confirmation review: the project directory was resolved before the lock
   was waited for and the artifact path after it, and the artifact options one by one;
   with a link pointed elsewhere in between, runs were established on the proofs of one
-  directory and the artifact of another). Not seen: a directory on the way that is no
+  directory and the artifact of another). A way through a link that the shell cannot
+  take itself ends the run (until the third confirmation review such a way compared
+  equal to itself and nothing was watched). Not seen: a link on the way that is pointed
+  elsewhere and pointed back in quick succession between the two looks (measured on
+  NTFS by that review: the change time of a junction pointed elsewhere in place follows
+  with a lag of up to some hundred milliseconds); a directory on the way that is no
   link and is exchanged by renames for another one and back in step with the readings
   (only which entry it is is compared: the times of the directories above a project
   change all the time). What is looked at before the lock is held only ends a run early.

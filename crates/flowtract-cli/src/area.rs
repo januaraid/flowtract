@@ -55,8 +55,11 @@
 //! chain of the entries on the way to each; the project path must lead to the directory whose area is
 //! locked (otherwise the run ends, `sourcesChanging`); everything is read below the pinned places; the
 //! directory of a package is pinned when the manifest of the copy is read; and after the second readings
-//! all are pinned again and must be equal. Not seen: a directory on the way that is no link and is
-//! exchanged by renames for another one and back in step with the readings (the head of `stamp::pin`).
+//! all are pinned again and must be equal. A way this code cannot take itself is no pin: the run ends
+//! (`namedPathNotFollowed`). Not seen: a link on the way that is pointed elsewhere and back in quick
+//! succession between the two pins, and a directory on the way that is no link and is exchanged by
+//! renames for another one and back in step with the readings (the head of `stamp::pin`). The lock
+//! itself: after it is obtained, the locked file must be the file at `.flowtract/lock` then (`Area::open`).
 //!
 //! **Not copied, and used where they are** (`Sources::as_found`):
 //! * the packages the manifest names at a revision of a repository (`"type": "git"`), each in its own
@@ -534,6 +537,15 @@ impl Area {
                 }
             }
         }
+        // the file that is locked is the file at that place now (the area was not exchanged while this run
+        // opened the file or waited for the lock): another file there would be another lock
+        let same = stamp::of(&lock).and_then(|held| Ok(real_directory(&dir) == Some(true) && fs::symlink_metadata(&lock_file)?.is_file() && stamp::of(&stamp::open(&lock_file, false)?)?.same_entry(&held)));
+        if !same.unwrap_or(false) {
+            return Err(Fault::Input(
+                "sourcesChanging",
+                format!("the lock file of the build area {} of the Lean project {} is not the file this run has locked (the area was removed, exchanged or made again while the run opened it or waited for the lock): run the command again; nothing was built", AREA, shown),
+            ));
+        }
         Ok(Area { run: build.clone(), cache: build.clone(), build, _lock: lock })
     }
 
@@ -573,6 +585,7 @@ impl Area {
     /// as the caller typed it.
     pub(crate) fn fill(&self, project: &Path, typed: &Path, shown: &str, artifacts: Option<&[(String, String)]>) -> Result<Sources, Fault> {
         let not_copied = |what: String| Fault::Input("sourcesNotCopied", format!("the sources of the Lean project {} cannot be copied into the build area {} ({}): Flowtract builds a copy of the sources, taken when the run has the lock of its build area; nothing was built", shown, AREA, what));
+        let not_followed = |what: &str, why: &str| Fault::Input("namedPathNotFollowed", format!("{} of the Lean project {} cannot be used: {}. Flowtract follows the links at or above a path the caller names only where it can take the way through them itself and watch it while the files are read; name the place the link leads to. Nothing was built", what, shown, why));
         let (at_project, at_packages) = (self.run.join("project"), self.run.join("packages"));
         let mut difference = String::new();
         'attempts: for attempt in 0..ATTEMPTS {
@@ -593,7 +606,8 @@ impl Area {
             let chain_moves = |chains: &[(String, PathBuf)], i: usize| format!("{}: a link or a directory at or above it was exchanged or pointed elsewhere while the sources and the artifacts were read", chains.get(i).map(|c| c.0.as_str()).unwrap_or("a named path"));
             let mut pins = match stamp::pin(&chains.iter().map(|c| c.1.clone()).collect::<Vec<_>>(), true) {
                 Ok(pins) => pins,
-                Err(i) => {
+                Err(stamp::Unpinned(i, Some(why))) => return Err(not_followed(chains.get(i).map(|c| c.0.as_str()).unwrap_or("a named path"), &why)),
+                Err(stamp::Unpinned(i, None)) => {
                     difference = chain_moves(&chains, i);
                     continue;
                 }
@@ -674,7 +688,8 @@ impl Area {
                         let written = stamp::absolute(&project.join(dir));
                         let pin = match stamp::pin(std::slice::from_ref(&written), true) {
                             Ok(mut pins) => pins.remove(0),
-                            Err(_) => {
+                            Err(stamp::Unpinned(_, Some(why))) => return Err(not_followed(&format!("the directory of the package {}", name), &why)),
+                            Err(stamp::Unpinned(_, None)) => {
                                 difference = format!("the directory of the package {}: a link or a directory at or above it was exchanged or pointed elsewhere while the sources were read", name);
                                 continue 'attempts;
                             }
@@ -789,7 +804,7 @@ impl Area {
                     difference = chain_moves(&chains, (0..pins.len()).find(|&i| again.get(i) != pins.get(i)).unwrap_or(0));
                     continue 'attempts;
                 }
-                Err(i) => {
+                Err(stamp::Unpinned(i, _)) => {
                     difference = chain_moves(&chains, i);
                     continue 'attempts;
                 }

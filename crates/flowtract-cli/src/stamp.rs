@@ -73,6 +73,11 @@ fn margin(time: i128) -> i128 {
 }
 
 impl Stamp {
+    /// Whether both are stamps of the same entry of the file system (whatever its size and times).
+    pub(crate) fn same_entry(&self, other: &Stamp) -> bool {
+        self.identity == other.identity
+    }
+
     /// How long to wait until no time of the stamp is too close to the present `now` — `None`: none is
     /// (a time that lies further in the future than the margin is not waited for; `since` finds it).
     pub(crate) fn fresh(&self, now: i128) -> Option<Duration> {
@@ -137,7 +142,7 @@ pub(crate) fn of_link(path: &Path) -> std::io::Result<Stamp> {
     }
 }
 
-/// One entry on the way to a named path: a directory (or the last entry of the path), or a link.
+/// One entry on the way to a named path: a directory (or the last entry of the path), a link, or nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
     /// What is there is no link: which entry it is (the times of a directory above a named path change
@@ -145,6 +150,8 @@ enum Step {
     Entry(String, (u64, u128)),
     /// A link (a symbolic link, a junction): the stamp of the link itself and the text of its target.
     Link(String, Stamp, String),
+    /// Nothing is there (the way ends here).
+    Missing(String),
 }
 
 /// A path the caller names, pinned: the place it leads to, and the chain of the entries on the way.
@@ -154,19 +161,46 @@ pub(crate) struct Pin {
     /// at (whether nothing is there, and what the system said).
     pub(crate) place: Result<PathBuf, (bool, String)>,
     /// Every entry on the way, from the root: of the path as typed (made absolute, not resolved), and of
-    /// the target of every link met, in turn.
-    chain: Result<Vec<Step>, String>,
+    /// the target of every link met, in turn. (A way that cannot be taken is no pin: `Unpinned`.)
+    chain: Vec<Step>,
 }
+
+/// Why paths could not be pinned: the index of the path, and — `Some` — why its way cannot be taken by
+/// this code at all (a link whose target it cannot follow itself, an entry that cannot be looked at);
+/// `None`: the way kept changing.
+pub(crate) struct Unpinned(pub(crate) usize, pub(crate) Option<String>);
 
 impl Pin {
     /// `path` resolved as it is found, without a chain (for a single reading that is compared with nothing).
     pub(crate) fn unpinned(path: &Path) -> Pin {
-        Pin { place: fs::canonicalize(path).map_err(|e| (e.kind() == std::io::ErrorKind::NotFound, e.to_string())), chain: Err(String::new()) }
+        Pin { place: fs::canonicalize(path).map_err(|e| (e.kind() == std::io::ErrorKind::NotFound, e.to_string())), chain: Vec::new() }
     }
 }
 
-/// The chain of `path` (absolute), appended to `out`.
-fn walk(path: &Path, out: &mut Vec<Step>, depth: u32) -> std::io::Result<()> {
+/// Which entry the file or directory at `path` is, links followed by the system.
+fn identity_at(path: &Path) -> std::io::Result<(u64, u128)> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_READ_ATTRIBUTES, FILE_FLAG_BACKUP_SEMANTICS: a file or a directory, with no right to its content
+        Ok(of(&fs::OpenOptions::new().access_mode(0x80).custom_flags(0x0200_0000).open(path)?)?.identity)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = fs::metadata(path)?;
+        Ok((m.dev(), m.ino() as u128))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+        Err(std::io::Error::other("no identity of files on this system"))
+    }
+}
+
+/// The chain of `path` (absolute), appended to `out`. `Ok(false)`: the way ends at an entry that is not
+/// there. `Err`: the way cannot be taken with certainty.
+fn walk(path: &Path, out: &mut Vec<Step>, depth: u32) -> std::io::Result<bool> {
     use std::path::Component;
     if depth > 40 {
         return Err(std::io::Error::other("too many links on the way"));
@@ -177,71 +211,113 @@ fn walk(path: &Path, out: &mut Vec<Step>, depth: u32) -> std::io::Result<()> {
         if matches!(component, Component::Prefix(_)) {
             continue;
         }
-        let kind = fs::symlink_metadata(&at)?.file_type();
-        let stamp = of_link(&at)?;
         let name = at.to_string_lossy().into_owned();
-        if kind.is_symlink() {
-            let target = fs::read_link(&at)?;
-            out.push(Step::Link(name, stamp, target.to_string_lossy().into_owned()));
-            // the way to what the link leads to: the target as written, from the directory of the link
-            let text = target.to_string_lossy();
-            let plain = PathBuf::from(text.strip_prefix(r"\\?\").or(text.strip_prefix(r"\??\")).unwrap_or(&text));
-            let next = if plain.is_absolute() { plain } else { at.parent().map(|d| d.join(&plain)).unwrap_or(plain) };
-            walk(&next, out, depth + 1)?;
-        } else {
+        let kind = match fs::symlink_metadata(&at) {
+            Ok(m) => m.file_type(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                out.push(Step::Missing(name));
+                return Ok(false);
+            }
+            Err(e) => return Err(e),
+        };
+        let stamp = of_link(&at)?;
+        if !kind.is_symlink() {
             out.push(Step::Entry(name, stamp.identity));
+            continue;
+        }
+        let target = fs::read_link(&at)?;
+        let text = target.to_string_lossy().into_owned();
+        out.push(Step::Link(name, stamp, text.clone()));
+        // The way to what the link leads to, taken by this code: the target as the link has it. A target
+        // in the form of the object namespace of Windows (`\??\C:\dir`, `\??\Volume{...}\dir`: junctions,
+        // mounted folders) is the same path in the form the file interface takes (`\\?\...`). A target
+        // that is not absolute is taken from the real directory of the link — the place its parent
+        // leads to, whose own way is in the chain already —, as the system takes it, and not along the
+        // path as typed.
+        let plain = PathBuf::from(match text.strip_prefix(r"\??\") {
+            Some(rest) => format!(r"\\?\{}", rest),
+            None => text.clone(),
+        });
+        let next = if plain.is_absolute() {
+            plain
+        } else {
+            let parent = at.parent().ok_or_else(|| std::io::Error::other("a link without a directory"))?;
+            fs::canonicalize(parent)?.join(plain)
+        };
+        let there = walk(&next, out, depth + 1)?;
+        // ... and it must be the way the system takes: both lead to the same entry, or both nowhere
+        let same = match (identity_at(&next), identity_at(&at)) {
+            (Ok(a), Ok(b)) => there && a == b,
+            (Err(a), Err(b)) => !there && a.kind() == std::io::ErrorKind::NotFound && b.kind() == std::io::ErrorKind::NotFound,
+            _ => false,
+        };
+        if !same {
+            return Err(std::io::Error::other("a link on the way has a target that this program cannot follow itself to the place the system follows it to (the way through the link cannot be watched)"));
+        }
+        if !there {
+            return Ok(false);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The paths the caller names, pinned **in one step**: the chain of every path is taken, then every path
 /// is resolved, then the chain of every path is taken again, and the two chains of every path must be
 /// equal. With `settle` (before the first readings) no link of a chain may have a time that lies too
 /// close to the start of the step or after it (it was exchanged or pointed elsewhere just now): the step
-/// is repeated a few times. `Err`: the index of a path whose chain kept changing.
+/// is repeated a few times. `Err`: a path whose chain kept changing, or cannot be taken.
 ///
 /// What this is for: a link at or above a named path can be pointed elsewhere without a trace in anything
 /// below it. Two pins of one path that are equal — one taken before the first readings, one after the
 /// second — say that every link on the way was the same link with the same target and the same times at
-/// both, and that every other entry on the way was the same entry: so every reading in between went the
-/// same way. A link that is pointed elsewhere in place (a junction on Windows: its change time is set, as
-/// tried on NTFS), or replaced by another link (another entry, other times), differs. Not seen, beyond
-/// what the head says of every stamp: a directory on the way that is no link and is exchanged by renames
-/// for another one and back between the two pins (it is the same entry at both; its times and those of
-/// its parent are not compared, because directories above a project change all the time).
-pub(crate) fn pin(paths: &[PathBuf], settle: bool) -> Result<Vec<Pin>, usize> {
+/// both, and that every other entry on the way was the same entry. A link that is replaced by another
+/// link is another entry with other times. A junction that is pointed elsewhere in place on Windows gets
+/// a new change time — **but not at once**: as measured on NTFS by the third confirmation review, the
+/// change time of a link that is pointed elsewhere and back in quick succession can stay what it was (it
+/// follows with a lag of up to some hundred milliseconds). A chain that cannot be taken is never a pin
+/// (until that review such a chain — a junction whose target is written with a volume name was one —
+/// compared equal to itself, and nothing was watched: 19 of 2,000 runs of `read` took a mixture).
+///
+/// Not seen, beyond what the head says of every stamp: a link that is pointed elsewhere and pointed back
+/// in quick succession between the two pins, where its change time does not move; a directory on the way
+/// that is no link and is exchanged by renames for another one and back between the two pins (it is the
+/// same entry at both; its times and those of its parent are not compared, because directories above a
+/// project change all the time).
+pub(crate) fn pin(paths: &[PathBuf], settle: bool) -> Result<Vec<Pin>, Unpinned> {
     let chain = |path: &PathBuf| {
         let mut steps = Vec::new();
-        walk(path, &mut steps, 0).map(|()| steps).map_err(|e| e.to_string())
+        walk(path, &mut steps, 0).map(|_| steps).map_err(|e| e.to_string())
     };
-    let mut moving = 0;
+    let mut fault = Unpinned(0, None);
     for _ in 0..4 {
         let begin = now();
         let before: Vec<_> = paths.iter().map(chain).collect();
         let places: Vec<_> = paths.iter().map(|p| fs::canonicalize(p).map_err(|e| (e.kind() == std::io::ErrorKind::NotFound, e.to_string()))).collect();
         let after: Vec<_> = paths.iter().map(chain).collect();
         let mut wait = None;
-        if let Some(i) = (0..paths.len()).find(|&i| before[i] != after[i]) {
-            (moving, wait) = (i, Some(Duration::from_millis(60)));
+        if let Some((i, e)) = before.iter().chain(&after).enumerate().find_map(|(i, c)| c.as_ref().err().map(|e| (i % paths.len(), e.clone()))) {
+            // (a way that changes while it is taken can look like one that cannot be taken: tried again)
+            (fault, wait) = (Unpinned(i, Some(e)), Some(Duration::from_millis(60)));
+        } else if let Some(i) = (0..paths.len()).find(|&i| before[i] != after[i]) {
+            (fault, wait) = (Unpinned(i, None), Some(Duration::from_millis(60)));
         } else if settle {
             for (i, steps) in after.iter().enumerate() {
                 for step in steps.iter().flatten() {
                     if let Step::Link(_, stamp, _) = step {
                         if let Some(&t) = stamp.times.iter().filter(|&&t| t >= begin - margin(t)).max() {
                             let until = Duration::from_nanos((t + margin(t) - now()).max(1) as u64 + 1_000_000).min(Duration::from_secs(3));
-                            (moving, wait) = (i, Some(wait.map_or(until, |w: Duration| w.max(until))));
+                            (fault, wait) = (Unpinned(i, None), Some(wait.map_or(until, |w: Duration| w.max(until))));
                         }
                     }
                 }
             }
         }
         match wait {
-            None => return Ok(places.into_iter().zip(after).map(|(place, chain)| Pin { place, chain }).collect()),
+            None => return Ok(places.into_iter().zip(after).map(|(place, chain)| Pin { place, chain: chain.unwrap_or_default() }).collect()),
             Some(wait) => std::thread::sleep(wait),
         }
     }
-    Err(moving)
+    Err(fault)
 }
 
 /// `path` made absolute as it is typed: relative to the working directory, not resolved through links.

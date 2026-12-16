@@ -151,7 +151,7 @@ impl Seen {
 }
 
 /// What `read` does and what it does not restrict, as stated in the usage text.
-pub const READ_BOUNDARY: &str = "read: reads the compiled artifacts named (a file, or a directory: its *.json files and the files below its subdirectory compiled) and hands them to the reader flowtract-read, expected beside this executable, which runs the definitions of the formal specification and decides everything, including the options. Every file is read twice and must be the same file with the same bytes, size and times at both readings (not seen: a write through a memory mapping that is undone between the readings, times that are set back); links at or above the named paths are followed: all named paths are resolved in one step before anything is read, and the entries on the way to each (of a link: which entry it is, its times and its target; of any other entry: which entry it is) must be the same after the second readings (not seen: a directory on the way that is no link and is exchanged by renames and exchanged back in between); links inside a named directory are not followed; artifacts or paths that keep changing while they are read end with 3. It runs no compiler and no SQL, connects to nothing and writes no file. Which dbt directory holds which state (creation, incremental, full refresh) is the caller's statement. Exit code 0 of read means that reading succeeded; it is never a verification result.";
+pub const READ_BOUNDARY: &str = "read: reads the compiled artifacts named (a file, or a directory: its *.json files and the files below its subdirectory compiled) and hands them to the reader flowtract-read, expected beside this executable, which runs the definitions of the formal specification and decides everything, including the options. Every file is read twice and must be the same file with the same bytes, size and times at both readings (not seen: a write through a memory mapping that is undone between the readings, times that are set back); links at or above the named paths are followed: all named paths are resolved in one step before anything is read, and the entries on the way to each (of a link: which entry it is, its times and its target; of any other entry: which entry it is) must be the same after the second readings (a path whose way through a link this program cannot take itself ends the run with 3; not seen: a link on the way that is pointed elsewhere and pointed back in quick succession between the two looks (on Windows the change time of a junction follows such a change with a lag), and a directory on the way that is no link and is exchanged by renames and exchanged back in between); links inside a named directory are not followed; artifacts or paths that keep changing while they are read end with 3. It runs no compiler and no SQL, connects to nothing and writes no file. Which dbt directory holds which state (creation, incremental, full refresh) is the caller's statement. Exit code 0 of read means that reading succeeded; it is never a verification result.";
 
 /// The options as typed: pairs `--name value`, names without the dashes, in order,
 /// repetitions kept. Whether a name exists and a value is allowed is not decided here.
@@ -377,11 +377,14 @@ pub(crate) fn stable_input_document(options: &[(String, String)]) -> Result<Valu
         }
         let start = stamp::now();
         let (labels, paths): (Vec<String>, Vec<PathBuf>) = named(options).into_iter().unzip();
-        let chain_moves = |i: usize| format!("{}: a link or a directory at or above it was exchanged or pointed elsewhere while the artifacts were read", labels.get(i).map(String::as_str).unwrap_or("a named path"));
+        let label = |i: usize| labels.get(i).map(String::as_str).unwrap_or("a named path").to_string();
+        let chain_moves = |i: usize| format!("{}: a link or a directory at or above it was exchanged or pointed elsewhere while the artifacts were read", label(i));
+        let not_followed = |i: usize, why: &str| format!("namedPathNotFollowed: {} cannot be used: {}. Flowtract follows the links at or above a path the caller names only where it can take the way through them itself and watch it while the files are read; name the place the link leads to. Nothing was read further", label(i), why);
         // every named path is pinned in one step before anything is read, and again after everything was read twice
         let pins = match stamp::pin(&paths, true) {
             Ok(pins) => pins,
-            Err(i) => {
+            Err(stamp::Unpinned(i, Some(why))) => return Err(not_followed(i, &why)),
+            Err(stamp::Unpinned(i, None)) => {
                 difference = chain_moves(i);
                 continue;
             }
@@ -395,10 +398,10 @@ pub(crate) fn stable_input_document(options: &[(String, String)]) -> Result<Valu
         match stamp::pin(&paths, false) {
             Ok(again) if again == pins => return Ok(second.0),
             Ok(again) => difference = chain_moves((0..pins.len()).find(|&i| again.get(i) != pins.get(i)).unwrap_or(0)),
-            Err(i) => difference = chain_moves(i),
+            Err(stamp::Unpinned(i, _)) => difference = chain_moves(i),
         }
     }
-    Err(format!("the compiled artifacts kept changing while they were read (3 attempts of two readings each; the last difference: {}): Flowtract reads one consistent content of the artifacts. Run the command again when the compile has ended and nothing is writing the files; nothing was read further", difference))
+    Err(format!("sourcesChanging: the compiled artifacts kept changing while they were read (3 attempts of two readings each; the last difference: {}): Flowtract reads one consistent content of the artifacts. Run the command again when the compile has ended and nothing is writing the files; nothing was read further", difference))
 }
 
 /// Reading can meet deeply nested JSON: it runs on a thread with a large stack.
@@ -485,7 +488,7 @@ pub(crate) fn exchange_with(cmd: std::process::Command, who: &str, document: Str
 fn read_inner(options: &[(String, String)], reader: &Path, limits: &Limits, bounds: &Bounds) -> Outcome {
     let document = match stable_input_document(options) {
         Ok(document) => document.text(),
-        Err(m) => return Outcome::Input(format!("sourcesChanging: {}", m)),
+        Err(m) => return Outcome::Input(m),
     };
     let text = match exchange(reader, &[], "reader flowtract-read", document, Some(bounds), |by| limits.interrupted(by, NOTHING)) {
         Ok(t) => t,
