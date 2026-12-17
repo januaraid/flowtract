@@ -1,3 +1,4 @@
+import Generator.Literal
 import Generator.Read
 import Flowtract.Schema.Json
 
@@ -38,11 +39,6 @@ open Flowtract.Schema
 /-- The types whose shape the reading relies on. -/
 def shapeTypes : List Name := [``Mode, ``ColType, ``Field, ``Column, ``Table]
 
-/-- The arguments of a constructor type (name and type, as text) and, last, its result. -/
-def signature : Expr → List (String × String)
-  | .forallE n t b _ => (n.toString, toString t) :: signature b
-  | e => [("", toString e)]
-
 /-- The shape of the types of `shapeTypes` in an environment: per type its constructors in
 order, each with its signature. A type that is missing or is no inductive type has no
 constructor. -/
@@ -68,39 +64,6 @@ one this program was compiled with. -/
 def shapeFault? (env : Environment) : Option String :=
   ((shapeOf env).zip expectedShape).findSome? fun (actual, expected) =>
     if actual = expected then none else some expected.1
-
-/-- The term without annotations and with the local definitions substituted. -/
-partial def peel : Expr → Expr
-  | .mdata _ b => peel b
-  | .letE _ _ v b _ => peel (b.instantiate1 v)
-  | e => e
-
-/-- A constructor application: the name of the constructor and its arguments. -/
-def ctorApp (e : Expr) : Option (Name × Array Expr) :=
-  let e := peel e
-  match e.getAppFn with
-  | .const n _ => some (n, e.getAppArgs)
-  | _ => none
-
-def notLiteral {α : Type} (what : String) (e : Expr) : Except String α :=
-  .error s!"{what}: not a literal (found {(toString (peel e)).take 80})"
-
-def text (what : String) (e : Expr) : Except String String :=
-  match peel e with
-  | .lit (.strVal s) => .ok s
-  | e => notLiteral (what ++ ": a text") e
-
-def number (what : String) (e : Expr) : Except String Nat :=
-  match (peel e).nat? with
-  | some n => .ok n
-  | none => notLiteral (what ++ ": a number") e
-
-/-- A list literal; the element type argument is not looked at. -/
-partial def list (what : String) (e : Expr) : Except String (List Expr) :=
-  match ctorApp e with
-  | some (``List.nil, _) => .ok []
-  | some (``List.cons, #[_, x, rest]) => do return x :: (← list what rest)
-  | _ => notLiteral (what ++ ": a list") e
 
 def mode (what : String) (e : Expr) : Except String Mode :=
   match ctorApp e with

@@ -1,3 +1,7 @@
+import Flowtract.Describe
+import Flowtract.Describe.Ja
+import Flowtract.Describe.Doc
+import Flowtract.Describe.Check
 import Flowtract.Core.Outcome
 import Flowtract.Core.Examples
 import Flowtract.Sql.Registry

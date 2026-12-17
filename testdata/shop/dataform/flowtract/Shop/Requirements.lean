@@ -115,7 +115,13 @@ def systems : List Flowtract.Spec.System :=
             conditions :=
               [ { text := "どの行も、金額が NULL でない正の数である。"
                   propositions :=
-                    [ { id := "R-01.amounts-positive", statement := ``Shop.amountsPositive } ] } ] },
+                    [ { id := "R-01.amounts-positive", statement := ``Shop.amountsPositive } ]
+                  description := {
+                    summary := "売上の集計に、0 円以下の注文も、金額の分からない注文も混ざらない。"
+                    scene := some {
+                      who := "売上の集計を作る担当者"
+                      situation := "取消や入力の誤りで、0 円の注文や金額の無い注文が、元データに残っていることがある"
+                      wants := "有効な注文の表を、金額を確かめ直さずに合計する" } } } ] },
           { id := "R-02"
             title := "最終テーブルは、有効な注文に由来する行だけを持つ。"
             purpose := "取消された注文が残ると、売上が過大になる。"
@@ -130,6 +136,10 @@ def systems : List Flowtract.Spec.System :=
               [ { text := "取消でなく金額が正の注文の行は、その件数だけ最終テーブルに現れる。"
                   propositions :=
                     [ { id := "R-03.all-qualifying", statement := ``Shop.allQualifyingOrders } ] },
-                { text := "同じ注文番号の行は 2 つ以上現れない。形式命題は未作成（入力の注文番号が一意であるという前提が要る）。" } ] } ] } ]
+                { text := "同じ注文番号の行は 2 つ以上現れない。形式命題は未作成（入力の注文番号が一意であるという前提が要る）。"
+                  description := {
+                    confirm := [
+                      { what := "元データの注文の表で、注文番号が重複していないこと"
+                        how := "dbt の unique テストか、Dataform のアサーションで確かめる" }] } } ] } ] } ]
 
 end Shop

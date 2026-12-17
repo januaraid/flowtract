@@ -3,6 +3,7 @@ import Generator.Pretty
 import Generator.Views
 import Generator.Schemas
 import Generator.Formal
+import Generator.Structured
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -13,8 +14,28 @@ and writes it as JSON for the renderer. Decides nothing about how it is shown.
 
     flowtract-model --root <Module> [--root ...] [--index <Constant>=<group> ...]
                     --lib <dir of .olean> --src <dir of .lean> --out <file>
-                    [--targets <Constant>] [--goals <Constant>]
+                    [--targets <Constant>] [--goals <Constant>] [--project <Constant>]
+                    [--import <Module> ...] [--path <dir> ...]
                     [--baseline-lib <dir> --baseline-src <dir>] [--limit <n>]
+
+A constant given with `--index` is a list of requirements in the project's own structure
+(`Generator.Read.readIndex`) or the requirement systems of a verification
+(`List Flowtract.Spec.System`, `Generator.Structured`). `--project` names a constant of type
+`Flowtract.Describe.OverviewText` that describes the project. `--import` loads a module the
+catalog is not about (one that defines a named constant); `--path` names a directory in
+which compiled modules of required packages are looked for, after `--lib` and before the
+library directory next to this program.
+
+Structured descriptions (`Flowtract.Describe`) are additional members of the output, present
+only where something structured is written: `description` of a requirement, a condition
+(member of `parts`), a purpose, a verification target and a declaration, and
+`projectDescription`. A description is a list of sections, each with its `role` and, by
+kind, `blocks` (`["h", text]`, `["p", text]`, `["ul", [text, ...]]`), `who` / `situation` /
+`wants`, or `checks` (`{"what", "how"}`, `how` is null where no example is written). The
+text `about` beside it holds the same content as one plain text. `words` gives the labels of
+the roles and of the names of notes the model itself uses. `descriptionProblems` lists the
+problems of how things are described (`Flowtract.Describe.Check.problems`): they concern the
+display only and are no diagnostics.
 
 A second mode reads the declared schemas of the external input tables of a project and
 prints them as one JSON document (`flowtract-schemas/1`, `Flowtract.Schema.toJson`) on the
@@ -171,10 +192,52 @@ def aboutJ (doc : Option String) : String :=
     if mean.isNone && ex.isNone && vs.isEmpty then "null"
     else obj [("mean", opt q mean), ("ex", opt q ex), ("vars", arr vs)]
 
+/-! ### Structured descriptions -/
+
+def blockJ : Describe.Block → String
+  | .heading t => arr [q "h", q t]
+  | .paragraph t => arr [q "p", q t]
+  | .list items => arr [q "ul", strs items]
+
+def sectionJ (s : Describe.Section) : String :=
+  obj (("role", q s.role.key) ::
+    match s.content with
+    | .text bs => [("blocks", arr (bs.map blockJ))]
+    | .scene c => [("who", q c.who), ("situation", q c.situation), ("wants", q c.wants)]
+    | .confirm cs => [("checks", arr (cs.map fun c =>
+        obj [("what", q c.what), ("how", if c.how.isEmpty then "null" else q c.how)]))]
+    | .variables vs => [("variables", arr (vs.map fun v => arr [q v.name, q v.role, q v.ex]))])
+
+/-- The member `description`, or no member where nothing structured is written. -/
+def describedJ (d : Describe.Description) : List (String × String) :=
+  if d.isEmpty then [] else [("description", arr (d.map sectionJ))]
+
+/-- The free text and the structured description of one thing: `about` is the whole as one
+text (the free text, unchanged, where nothing structured is written). -/
+def aboutJs (about : String) (d : Describe.Description) : List (String × String) :=
+  ("about", q (Describe.Ja.shown about d)) :: describedJ (Describe.Ja.whole about d)
+
+def propositionJ (p : PropositionInfo) : String :=
+  obj [("id", q p.id), ("kind", q p.kind), ("statement", q p.statement),
+    ("assumptions", strs p.assumptions)]
+
+/-- The labels of the words the model uses: the roles, the parts of a usage scene, the names
+of the notes of a requirement system. -/
+def wordsJ : String :=
+  pairs (Describe.Role.all.map (fun r => (r.key, Describe.Ja.label r)) ++
+    [("who", Describe.Ja.who), ("situation", Describe.Ja.situation),
+     ("wants", Describe.Ja.wants), ("how", Describe.Ja.how),
+     (Describe.Check.commonAssumptionsNote, Describe.Ja.commonAssumptions),
+     (Describe.Check.assumptionsNote, Describe.Ja.assumptions)])
+
+def descriptionProblemJ (p : Describe.Check.Problem) : String :=
+  obj [("kind", q p.kind), ("subject", strs p.subject), ("fault", q p.fault.key),
+    ("about", q p.fault.subject), ("text", q p.fault.describe)]
+
 def declJ (printedOf viewsOf : Std.HashMap String String) (v : DeclView) : String :=
   let c := v.decl
   let e := c.entry
-  obj [
+  obj ([
     ("pp", printedOf[e.name]?.getD "null"), ("views", viewsOf[e.name]?.getD "null"),
     ("name", q e.name), ("kind", kindJ e.kind), ("digest", q c.digest), ("module", q c.module),
     ("lines", opt (fun (a, b) => arr [toString a, toString b]) c.lines),
@@ -185,7 +248,8 @@ def declJ (printedOf viewsOf : Std.HashMap String String) (v : DeclView) : Strin
     ("typeForm", toksJ v.typeForm), ("valueForm", opt toksJ v.valueForm),
     ("references", arr (v.references.map fun (n, d) => arr [q n, bool d.isSome])),
     ("dependenciesAvailable", bool v.dependencies.isSome),
-    ("usedBy", strs v.usedBy), ("generated", strs v.generated)]
+    ("usedBy", strs v.usedBy), ("generated", strs v.generated)] ++
+    describedJ ((e.doc.map Describe.Doc.others).getD []))
 
 def diagnosticJ : Diagnostic → String
   | .reported p => obj [("kind", q "reported"), ("what", q p.kind), ("subject", q p.subject),
@@ -197,24 +261,30 @@ def diagnosticJ : Diagnostic → String
   | .noModule d => obj [("kind", q "no-module"), ("subject", q d)]
 
 def itemJ (g : GeneralItem) : String :=
-  obj [("id", q g.id), ("title", q g.title), ("group", q g.group),
+  obj ([("id", q g.id), ("title", q g.title), ("group", q g.group),
     ("attributes", pairs g.attributes), ("statements", strs g.statements),
     ("category", q g.category), ("purpose", q g.purpose), ("subject", q g.subject),
     ("parts", arr (g.parts.map fun p =>
-      obj [("title", q p.title), ("about", q p.about), ("statements", strs p.statements)])),
-    ("notes", arr (g.notes.map fun n => arr [q n.1, strs n.2])), ("target", q g.target)]
+      obj (("title", q p.title) :: aboutJs p.about p.description ++
+        [("statements", strs p.statements)] ++
+        (if p.propositions.isEmpty then [] else
+          [("propositions", arr (p.propositions.map propositionJ))])))),
+    ("notes", arr (g.notes.map fun n => arr [q n.1, strs n.2])), ("target", q g.target)] ++
+    describedJ g.description ++
+    (if g.description.isEmpty then [] else
+      [("descriptionText", q (Describe.Ja.plain g.description))]))
 
 def refJ (r : ItemRef) : String := arr [q r.target, q r.id]
 
 def keyJ (g : GeneralItem) : String := arr [q g.group, q g.target, q g.id]
 
 def goalJ (g : Purpose) : String :=
-  obj [("id", q g.id), ("title", q g.title), ("about", q g.about), ("parent", q g.parent),
-    ("requirements", arr (g.requirements.map refJ)), ("targets", strs g.targets),
-    ("kind", q g.kind)]
+  obj ([("id", q g.id), ("title", q g.title)] ++ aboutJs g.about g.description.sections ++
+    [("parent", q g.parent), ("requirements", arr (g.requirements.map refJ)),
+     ("targets", strs g.targets), ("kind", q g.kind)])
 
 def targetJ (t : TargetInfo) : String :=
-  obj [("name", q t.name), ("title", q t.title), ("about", q t.about)]
+  obj ([("name", q t.name), ("title", q t.title)] ++ aboutJs t.about t.description.sections)
 
 def problemJ : OutlineProblem → String
   | .duplicateItem g t i => obj [("kind", q "duplicate-item"), ("group", q g), ("target", q t), ("id", q i)]
@@ -230,7 +300,7 @@ def itemChangeJ : ItemChange → String
   | .title => q "title" | .category => q "category" | .purpose => q "purpose"
   | .subject => q "subject"
   | .attributes => q "attributes" | .notes => q "notes" | .guarantees => q "guarantees"
-  | .statements => q "statements"
+  | .statements => q "statements" | .description => q "description"
 
 def partChangeJ : PartChange → String
   | .about => q "about" | .statements => q "statements"
@@ -239,8 +309,8 @@ def partChangeJ : PartChange → String
 /-- A condition as the difference shows it: as written, its statements by the name of the
 declaration that has that content identity (in the set the condition is from). -/
 def conditionJ (names : Std.HashMap String String) (p : Part) : String :=
-  obj [("title", q p.title), ("about", q p.about),
-    ("statements", strs (p.statements.map fun s => names[s]?.getD s))]
+  obj (("title", q p.title) :: aboutJs p.about p.description ++
+    [("statements", strs (p.statements.map fun s => names[s]?.getD s))])
 
 /-- The difference of the conditions of a changed requirement (`Catalog.conditionDelta`).
 Of a changed condition also which statements it no longer names and which it names newly
@@ -446,7 +516,8 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
   h.putStr ("],\"duplicateTargets\":" ++ strs d.catalog.duplicateTargets)
   h.putStr (",\"targets\":" ++ arr (project.targetNames.map fun n =>
     match x.targets.find? (·.name == n) with
-    | some t => obj [("name", q n), ("title", q t.title), ("about", q t.about), ("described", "true")]
+    | some t => obj ([("name", q n), ("title", q t.title)] ++
+        aboutJs t.about t.description.sections ++ [("described", "true")])
     | none => obj [("name", q n), ("title", q ""), ("about", q ""), ("described", "false")]))
   h.putStr (",\"goals\":" ++ arr (x.goals.map goalJ))
   -- the listed requirements each goal refers to (`ItemRef.names`)
@@ -466,6 +537,10 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
   h.putStr (",\"textChanges\":" ++ arr (d.textChanges.map fun t =>
     obj [("name", q t.name), ("source", bool t.source), ("doc", bool t.doc),
       ("spaceOnly", bool t.spaceOnly)]))
+  h.putStr (",\"words\":" ++ wordsJ)
+  h.putStr (",\"projectDescription\":" ++ arr (x.overview.sections.map sectionJ))
+  h.putStr (",\"descriptionProblems\":" ++
+    arr ((Describe.Check.problems x).map descriptionProblemJ))
   h.putStr (",\"diagnostics\":" ++ arr (d.diagnostics.map diagnosticJ) ++ "}\n")
 
 /-! ## Command line -/
@@ -475,6 +550,10 @@ structure Args where
   indexes : List (Name × String) := []
   targets : Option Name := none
   goals : Option Name := none
+  /-- The constant that describes the project (`--project`). -/
+  project : Option Name := none
+  /-- Modules that are loaded although the catalog is not about them (`--import`). -/
+  imports : List Name := []
   lib : Option String := none
   src : Option String := none
   out : Option String := none
@@ -500,6 +579,8 @@ def parseArgs : List String → Args → Except String Args
     | _ => .error s!"--index expects <Constant>=<group>: {v}"
   | "--targets" :: v :: r, a => parseArgs r { a with targets := some v.toName }
   | "--goals" :: v :: r, a => parseArgs r { a with goals := some v.toName }
+  | "--project" :: v :: r, a => parseArgs r { a with project := some v.toName }
+  | "--import" :: v :: r, a => parseArgs r { a with imports := a.imports ++ [v.toName] }
   | "--lib" :: v :: r, a => parseArgs r { a with lib := some v }
   | "--src" :: v :: r, a => parseArgs r { a with src := some v }
   | "--out" :: v :: r, a => parseArgs r { a with out := some v }
@@ -538,7 +619,7 @@ def written (x : Extraction) (names : Std.HashMap String Name) (only : String �
     else none
 
 /-- The directories in which the compiled modules of the formal package are looked for in
-the mode `--schemas`: the ones given with `--path`, then the library directory next to
+the mode `--schemas`, and the modules of required packages otherwise: the ones given with `--path`, then the library directory next to
 this program, if it exists. -/
 def schemaPaths (a : Args) : IO (List System.FilePath) := do
   let own ← try
@@ -607,25 +688,28 @@ unsafe def run (argv : List String) : IO UInt32 := do
   -- the toolchain is not part of the project given: its absence is the generator's failure
   -- (a project naming an unusable toolchain ends here too; see the header)
   let sysroot ← try findSysroot catch e => IO.eprintln s!"Lean toolchain: {e}"; return 5
+  let paths ← schemaPaths a
   let baseline ← match a.baselineLib, a.baselineSrc with
     | some bl, some bs => do
-      let env ← try load sysroot bl a.roots catch e => IO.eprintln s!"baseline: {e}"; return 3
+      let env ← try load sysroot bl (a.roots ++ a.imports) paths catch e => IO.eprintln s!"baseline: {e}"; return 3
       -- a constant the older set does not have yet is no targets and no goals
       let has := fun (c : Option Name) => c.filter env.contains
       -- an exception here (e.g. an unreadable source file) is reported as input, see above
       let extracted ← try
           runExtract env { roots := a.roots, indexes := a.indexes, targets := has a.targets,
-                           goals := has a.goals, srcRoot := bs, libRoot := bl }
+                           goals := has a.goals, project := has a.project,
+                           systemsOf := Structured.systemsOf env, srcRoot := bs, libRoot := bl }
         catch e => IO.eprintln s!"baseline: {e}"; return 3
       match extracted with
       | (.ok x, names) => pure (some (env, x, names))
       | (.error e, _) => IO.eprintln s!"baseline: {e}"; return 3
     | _, _ => pure none
-  let env ← try load sysroot lib a.roots catch e => IO.eprintln s!"{e}"; return 3
+  let env ← try load sysroot lib (a.roots ++ a.imports) paths catch e => IO.eprintln s!"{e}"; return 3
   let t1 ← IO.monoMsNow
   let extracted ← try
       runExtract env { roots := a.roots, indexes := a.indexes, targets := a.targets,
-                       goals := a.goals, srcRoot := src, libRoot := lib }
+                       goals := a.goals, project := a.project,
+                       systemsOf := Structured.systemsOf env, srcRoot := src, libRoot := lib }
     catch e => IO.eprintln s!"{e}"; return 3
   let (x, names) ← match extracted with
     | (.ok x, names) => pure (x, names)

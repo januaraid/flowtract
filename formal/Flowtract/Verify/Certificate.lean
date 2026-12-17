@@ -491,30 +491,84 @@ theorem propositionTree_inj (a b : Proposition) : propositionTree a = propositio
   cases a; cases b
   simp [propositionTree, kindTree_inj, nameTree_inj, Tree.ofList_inj nameTree_inj]
 
-/-- 意味: 条件の木。言葉の文と、形式命題の並び。 -/
+/-! The descriptions (`Flowtract.Describe`) are part of what is read, so they are part of the
+tree, in their common form: a list of sections with their roles. -/
+
+open Flowtract.Describe in
+/-- 意味: 説明のかたまり 1 つの木。 -/
+def blockTree : Block → Tree
+  | .heading t => .node [.nat 0, .str t]
+  | .paragraph t => .node [.nat 1, .str t]
+  | .list items => .node [.nat 2, Tree.ofList Tree.str items]
+
+theorem blockTree_inj (a b : Describe.Block) : blockTree a = blockTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [blockTree, Tree.ofList_inj (f := Tree.str) (by simp)]
+
+open Flowtract.Describe in
+/-- 意味: 説明の節の中身の木。 -/
+def contentTree : Content → Tree
+  | .text t => .node [.nat 0, Tree.ofList blockTree t]
+  | .scene s => .node [.nat 1, .str s.who, .str s.situation, .str s.wants]
+  | .confirm cs => .node [.nat 2, Tree.ofList (fun c => .node [.str c.what, .str c.how]) cs]
+  | .variables vs =>
+    .node [.nat 3, Tree.ofList (fun v => .node [.str v.name, .str v.role, .str v.ex]) vs]
+
+theorem contentTree_inj (a b : Describe.Content) : contentTree a = contentTree b ↔ a = b := by
+  have hc : ∀ x y : Describe.Confirm,
+      (Tree.node [.str x.what, .str x.how] = .node [.str y.what, .str y.how]) ↔ x = y := by
+    intro x y; cases x; cases y; simp
+  have hv : ∀ x y : Describe.Variable,
+      (Tree.node [.str x.name, .str x.role, .str x.ex] = .node [.str y.name, .str y.role, .str y.ex]) ↔
+        x = y := by
+    intro x y; cases x; cases y; simp
+  cases a with
+  | text t => cases b <;> simp [contentTree, Tree.ofList_inj blockTree_inj]
+  | scene s =>
+    cases b with
+    | scene s' => cases s; cases s'; simp [contentTree]
+    | _ => simp [contentTree]
+  | confirm cs => cases b <;> simp [contentTree, Tree.ofList_inj hc]
+  | variables vs => cases b <;> simp [contentTree, Tree.ofList_inj hv]
+
+/-- 意味: 説明の木。節ごとに、役割を表す語と中身。 -/
+def descriptionTree (d : Describe.Description) : Tree :=
+  Tree.ofList (fun s => .node [.str s.role.key, contentTree s.content]) d
+
+theorem descriptionTree_inj (a b : Describe.Description) :
+    descriptionTree a = descriptionTree b ↔ a = b := by
+  refine Tree.ofList_inj ?_
+  intro x y; cases x; cases y
+  simp [contentTree_inj, Describe.Role.key_inj]
+
+/-- 意味: 条件の木。言葉の文と、形式命題の並びと、説明。 -/
 def conditionTree (c : Condition) : Tree :=
-  .node [.str c.text, Tree.ofList propositionTree c.propositions]
+  .node [.str c.text, Tree.ofList propositionTree c.propositions,
+    descriptionTree c.description.sections]
 
 theorem conditionTree_inj (a b : Condition) : conditionTree a = conditionTree b ↔ a = b := by
   cases a; cases b
-  simp [conditionTree, Tree.ofList_inj propositionTree_inj]
+  simp [conditionTree, Tree.ofList_inj propositionTree_inj, descriptionTree_inj,
+    Describe.ConditionText.sections_inj]
 
-/-- 意味: 要件の木。識別子、表題、目的、条件の並び。 -/
+/-- 意味: 要件の木。識別子、表題、目的、条件の並び、説明。 -/
 def requirementTree (r : Requirement) : Tree :=
-  .node [.str r.id, .str r.title, .str r.purpose, Tree.ofList conditionTree r.conditions]
+  .node [.str r.id, .str r.title, .str r.purpose, Tree.ofList conditionTree r.conditions,
+    descriptionTree r.description.sections]
 
 theorem requirementTree_inj (a b : Requirement) : requirementTree a = requirementTree b ↔ a = b := by
   cases a; cases b
-  simp [requirementTree, Tree.ofList_inj conditionTree_inj]
+  simp [requirementTree, Tree.ofList_inj conditionTree_inj, descriptionTree_inj,
+    Describe.RequirementText.sections_inj]
 
-/-- 意味: 要件体系の木。対象、表題、目的、要件の並び、共通の前提の定数の名前の並び。 -/
+/-- 意味: 要件体系の木。対象、表題、目的、要件の並び、共通の前提の定数の名前の並び、説明。 -/
 def systemTree (s : System) : Tree :=
   .node [.str s.target, .str s.title, .str s.purpose, Tree.ofList requirementTree s.requirements,
-    Tree.ofList nameTree s.commonAssumptions]
+    Tree.ofList nameTree s.commonAssumptions, descriptionTree s.description.sections]
 
 theorem systemTree_inj (a b : System) : systemTree a = systemTree b ↔ a = b := by
   cases a; cases b
-  simp [systemTree, Tree.ofList_inj requirementTree_inj, Tree.ofList_inj nameTree_inj]
+  simp [systemTree, Tree.ofList_inj requirementTree_inj, Tree.ofList_inj nameTree_inj,
+    descriptionTree_inj, Describe.OverviewText.sections_inj]
 
 /-- **The tree of a list of requirement systems**: every text, every name and every list of
 what a project declares as its requirement systems.

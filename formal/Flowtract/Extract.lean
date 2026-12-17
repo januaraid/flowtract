@@ -84,6 +84,8 @@ structure IndexPart where
   title : String
   about : String
   statements : List String
+  description : Describe.Description := []
+  propositions : List PropositionInfo := []
   deriving DecidableEq, Repr
 
 /-- A requirement as the project's index names it: by identifier, with the names of its
@@ -102,6 +104,7 @@ structure IndexItem where
   notes : List (String × List String) := []
   /-- The verification target it is filed under (empty: none). -/
   target : String := ""
+  description : Describe.Description := []
   deriving DecidableEq, Repr
 
 /-- Something the extractor could not extract, as it reports it. -/
@@ -124,6 +127,8 @@ structure Extraction where
   targets : List TargetInfo := []
   /-- The outline of purposes of the project; possibly none. -/
   goals : List Purpose := []
+  /-- The structured description of the project; possibly empty. -/
+  overview : Describe.OverviewText := {}
   deriving DecidableEq, Repr
 
 /-! ## The project -/
@@ -217,8 +222,9 @@ def generalOf (find : String → Option Decl) (i : IndexItem) : GeneralItem :=
     category := i.category, purpose := i.purpose, subject := i.subject
     parts := i.parts.map fun p =>
       { title := p.title, about := p.about
-        statements := p.statements.filterMap fun n => (find n).map (·.digest) }
-    notes := i.notes, target := i.target }
+        statements := p.statements.filterMap fun n => (find n).map (·.digest)
+        description := p.description, propositions := p.propositions }
+    notes := i.notes, target := i.target, description := i.description }
 
 /-- **The project the catalog is made from**, given what was extracted. The requirement
 artifacts of final tables are not read from the Lean environment and are added by the
@@ -787,7 +793,7 @@ theorem display_general (limit : Nat) (x : Extraction) (b : Option Extraction) (
   exact ⟨generalOf x.find i, ⟨i, hi, rfl⟩, rfl⟩
 
 /-- **索引の要件の条件は、形式命題を挙げていないものも含めて、すべて表示モデルに残る。** 索引に
-挙げた要件のページは、条件の題名と説明を、書かれたとおりに、同じ順で持つ。命題を 1 つも挙げて
+挙げた要件のページは、条件の題名と説明文と、役割ごとに分けた説明を、書かれたとおりに、同じ順で持つ。命題を 1 つも挙げて
 いない条件は、文の無い条件として、そのページにある。
 
 変数:
@@ -800,10 +806,11 @@ theorem display_conditions (limit : Nat) (x : Extraction) (b : Option Extraction
     (hi : i ∈ x.index) :
     ∃ g ∈ (display limit x b).catalog.general,
       g.item.id = i.id ∧
-      g.item.parts.map (fun p => (p.title, p.about)) =
-        i.parts.map (fun p => (p.title, p.about)) ∧
+      g.item.parts.map (fun p => (p.title, p.about, p.description)) =
+        i.parts.map (fun p => (p.title, p.about, p.description)) ∧
       ∀ p ∈ i.parts, p.statements = [] →
-        ({ title := p.title, about := p.about, statements := [] } : Part) ∈ g.item.parts := by
+        ({ title := p.title, about := p.about, statements := [], description := p.description
+           propositions := p.propositions } : Part) ∈ g.item.parts := by
   obtain ⟨g, hg, hitem, _⟩ := display_general limit x b i hi
   refine ⟨g, hg, by rw [hitem]; rfl, ?_, ?_⟩
   · rw [hitem]
