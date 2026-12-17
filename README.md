@@ -62,6 +62,13 @@ specification. There is no installer and no package of a package manager yet (pl
 see [Current status](#current-status)). The officially supported systems are Windows
 x86_64, Linux x86_64 and macOS arm64.
 
+> **The development builds are withdrawn at present.** On 2026-12-17 the owner had the two
+> published pre-releases, `v0.1.0-dev.1` and `v0.1.0-dev.2`, turned back into drafts:
+> notices of third-party components were missing from the archives (mimalloc, the
+> mingw-w64 runtime; see [docs/licence-study.md](docs/licence-study.md)). Until a new build
+> is published the download steps below cannot be followed; Flowtract can be built from
+> source ([Building from source](#building-from-source)). The tags are unchanged.
+
 State of this procedure, exactly: the archives are built, checked and tried by the
 workflow `.github/workflows/release.yml` (it unpacks each archive in a clean directory
 and runs the steps below up to the established verification of the sample, on the three
