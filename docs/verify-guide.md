@@ -103,6 +103,10 @@ def amountsPositive : Flowtract.ReqDef :=
       ∀ row ∈ output, ∃ amount : Int, row[2]? = some (Flowtract.Sql.Value.int amount) ∧ 0 < amount }
 ```
 
+- **宣言スキーマのモードが REQUIRED の列は、NULL でないものとして扱われる。** Flowtract が、どの目標（事後条件、`success`、正常実行、充足可能性）にも、
+  前提 `inputsConform` の一部として入れるので、要件体系の前提に書き直す必要は無い（使い方は 5 章）。NULLABLE の列には、何も入らない。
+  実際のテーブルのその列が REQUIRED であることは、外部で確かめる前提として報告に並ぶ。PRIMARY KEY のように BigQuery が守らせない制約は、宣言には無く、前提にもならない
+  （一意性が要るなら、前提として自分で述べる）。中間のテーブルと最終テーブルの列は、どれも NULL がありうるものとして扱われる。
 - 行は、値のリストである。入力テーブルの行は、宣言スキーマの列のうち、値のモデルに残る列（BOOL と INT64）を、宣言の順に並べたものである。
   値は、NULL なら `none`。テーブルは、行のリストで、順序に意味は無く、重複（多重度）には意味がある。
 - **証明したい結論を、前提に置かない。** 出力が空なら成り立ってしまう性質だけでは、要件として弱い（「どの行も…」だけでなく、「有効な入力の行は、すべて出力に在る」も書く）。
@@ -233,7 +237,15 @@ theorem run_sat : Shop.Goals.normalExecution.sat := Flowtract.Verify.satGoal_nil
 ノードが 1 つのクエリなら `runGoal_single` でクエリについての命題になり、`srcSem_total` と `Query.row_total`、式の形に沿った補題
 （`Expr.safe_col_of_schema`、`safe_lit`、`safe_and`、`safe_or`、`safe_not`、`safe_equal_int`、`safe_less_int`、`safe_is_null`、`Expr.safeAll_cons`、`Expr.safeAll_nil`）で示せる。
 入力の行が宣言スキーマの型を持つことは、前提 `inputsConform` を `inputsConform_iff` で開いて取り出す（入力テーブルが複数なら、テーブルごとに
-`(inputsConform_iff _ db).1 hadm.1 t ht` を使う）。SELECT が列の参照だけなら、`Expr.safeAll_cols` で、列ごとに書かずに済む。
+`(inputsConform_iff _ db).1 hadm.1 t ht` を使う）。得られるのは、行ごとの `InputRow t r` で、3 つのことを述べる:
+`.typed`（型。`HasSchema r t.modelSchema`）、`.width`（行の値の数は、値のモデルの列の数にちょうど等しい）、`.required`（REQUIRED の列は NULL でない）。
+REQUIRED の INT64 の列が整数そのものであることは `InputRow.int`、BOOL の列については `InputRow.bool` で取り出す（`p` は、値のモデルでの列の位置）:
+
+```lean
+obtain ⟨n, hn⟩ := (hrows r hr).int (p := 1) (by decide) (by decide)   -- hn : r[1]? = some (Value.int n)
+```
+
+以前の版の証明で `hrows r hr` を `HasSchema` として使っている所は、`(hrows r hr).typed` に直す。SELECT が列の参照だけなら、`Expr.safeAll_cols` で、列ごとに書かずに済む。
 作業パッケージの説明の文章は、正常実行の節に、入力テーブルごとの値のモデルの行（残る列の位置と型）を並べる。
 **`+` と `ABS` には、前提なしの補題は無い**（桁あふれで失敗しうる）。実行時エラーがありうるなら、SQL の側で処理するか、起こらないことを上流の SQL から証明するか、
 それを除く入力の性質を、前提として Lean に明示する（前提は、外部で確かめるものとして報告される）。偽の目標を、こじつけて証明しない。
@@ -270,9 +282,7 @@ theorem run_sat : Shop.Goals.normalExecution.sat := Flowtract.Verify.satGoal_nil
    行は、値のモデルの列（BOOL と INT64 の列を宣言の順に。ほかの型の列は入らない）の値を、**過不足なく**並べたもので（値が足りない行も、多い行も、確認されない）、
    `Value.int 7`、`Value.int (-3)`、`Value.bool true`、NULL は `none` と書く。
    **宣言のモードが REQUIRED の列には、NULL を書けない**（そのような入力は、宣言されたスキーマを持つテーブルの内容ではありえないので、候補は確認されない。報告が列を挙げる）。
-   逆の側に注意する: REQUIRED は、**証明目標の前提には入っていない**（目標は、REQUIRED の列に NULL を持つ入力についても証明する）。どちらも、それぞれの安全側である。
-   このため、REQUIRED の列に NULL を持つ入力の上でだけ成り立たない命題は、今は、証明することも、確認された反例で反証することもできない。
-   その列に NULL が無いことを要件体系の前提として Lean に明示すれば、証明できる。REQUIRED を証明目標の前提にするかどうかは、決まっていない。
+   証明目標が語る入力と、反例に書ける入力は、**同じ条件（`inputsConform`）で決まる**: REQUIRED の列に NULL を持つ入力は、目標の対象でも、反例でもない。
    **データは書かれたとおりに読まれる**（表・行・値を書き下したリテラル。計算やほかの定数の参照、`{ x with … }` は読めず、その候補は確認されない）。
 2. **定理**: そのデータが、今回のモデルの反例であること。
    - 事後条件（`post`）の命題に対して: `Flowtract.Verify.postRefutes <Goals>.model <文> [<その命題の目標が置く前提のすべて>] <データ>`。
@@ -394,8 +404,10 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 - **値は、型つきで書かれる。** NULL は `null`、BOOL は `{"type":"BOOL","value":true}`、INT64 は `{"type":"INT64","value":"9223372036854775807"}`。
   **INT64 の値は、JSON の数ではなく、10 進の数字の文字列である**（JSON の数を浮動小数点として読む実装が、2^53 を超える桁を失わないように）。
   テーブルごとに、列の名前（`columns`）と型（`columnTypes`）が並ぶので、NULL の型も分かる。作業パッケージと `translate` の答えの中のモデルの式でも、INT64 の定数の値は文字列である。
-  この変更で、形式の名前は `flowtract-verify-output/2`・`flowtract-work-package/2`・`flowtract-check-output/2`（`translate` は `flowtract-translate-output/2`）になった
-  （`check --artifact proof` の答えの `evidence` は、`verify` の報告と同じ形で反例の候補の内容を持つので、同じ理由で版が上がった）。
+  この書き方は、形式の `/2` の版からである（`translate` は `flowtract-translate-output/2` のまま）。
+- **形式の版。** 今の形式は `flowtract-verify-output/3`・`flowtract-work-package/3`・`flowtract-check-output/3` である。`/2` との違いは、項目の形ではなく意味である:
+  REQUIRED の列に NULL が無いことが目標の前提に入ったので、「proved」が語る入力の範囲が変わった。`/2` の報告の「proved」は、REQUIRED の列に NULL を持つ入力についても述べていた。
+  古い版の文書を、今の版として読んではならない。
   `instruct --out` の終わりの文書（`flowtract-instruct-output/1`）は、値を含まず、形は変わっていない。
 - **入力が実現できること**（`realizability`）。確認された反例の入力について、宣言されたすべてのテーブルとすべての列（値のモデルに入らない型の列も）を持ち、宣言スキーマに適合し、
   REQUIRED で値のモデルに残る列に NULL を持たず、明示された前提を満たし、解決済みの文がその結果を許す、完全な入力データベースが**形式モデルの上に**在ることは、形式仕様の定理である（`Flowtract.Verify.counterexample_realizable`。
