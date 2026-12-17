@@ -74,19 +74,26 @@ def CandK (G : Grammar) (scope : List Txt) (hs : List (Cat × Txt)) (cs : Txt) (
 abbrev Found (G : Grammar) (scope : List Txt) (c : Cat) (cs : Txt) :=
   { r : Res Tree // r.Says (Cand G scope c cs) }
 
-structure Entry (G : Grammar) (scope : List Txt) where
+structure Entry (G : Grammar) where
+  scope : List Txt
   cat : Cat
   text : Txt
   found : Found G scope cat text
 
-/-- What was found so far, per kind and text. An entry carries its own key and proof, so
-that nothing has to be known about the table. -/
-abbrev Tab (G : Grammar) (scope : List Txt) := Std.HashMap (Cat × Txt) (Entry G scope)
+/-- What was found so far, per names in scope, kind and text. An entry carries its own key
+and proof, so that nothing has to be known about the table. One table serves a whole reading;
+its size is the work done so far (`workLimit`). -/
+abbrev Tab (G : Grammar) := Std.HashMap (List Txt × Cat × Txt) (Entry G)
 
-def Tab.find? {G : Grammar} {scope : List Txt} (tab : Tab G scope) (c : Cat) (cs : Txt) :
+/-- How many different parts are looked at for one reading, at most. A reading that needs
+more ends in `unsure`, so that one proposition cannot use up the time of a whole catalog. -/
+def workLimit : Nat := 400000
+
+def Tab.find? {G : Grammar} (tab : Tab G) (scope : List Txt) (c : Cat) (cs : Txt) :
     Option (Found G scope c cs) :=
-  match tab[(c, cs)]? with
-  | some ⟨c', cs', f⟩ => if h : c' = c ∧ cs' = cs then some (h.1 ▸ h.2 ▸ f) else none
+  match tab[(scope, c, cs)]? with
+  | some ⟨s', c', cs', f⟩ =>
+    if h : s' = scope ∧ c' = c ∧ cs' = cs then some (h.1 ▸ h.2.1 ▸ h.2.2 ▸ f) else none
   | none => none
 
 /-! ## Which rules can have written a text -/
@@ -146,12 +153,12 @@ def Index.build (G : Grammar) : Index G :=
 
 /-- The search for the parts of a smaller text. -/
 abbrev Rec (G : Grammar) :=
-  (scope : List Txt) → (c : Cat) → (cs : Txt) → Tab G scope → Found G scope c cs × Tab G scope
+  (scope : List Txt) → (c : Cat) → (cs : Txt) → Tab G → Found G scope c cs × Tab G
 
 /-- The search for the trees in the places `hs`. -/
 abbrev RecK (G : Grammar) (hs : List (Cat × Txt)) :=
-  (scope : List Txt) → (cs : Txt) → Tab G scope →
-    { r : Res Kids // r.Says (CandK G scope hs cs) } × Tab G scope
+  (scope : List Txt) → (cs : Txt) → Tab G →
+    { r : Res Kids // r.Says (CandK G scope hs cs) } × Tab G
 
 /-- Candidates for the first place whose words have at least `i` characters. -/
 def From (G : Grammar) (scope : List Txt) (c : Cat) (after : Txt) (hs : List (Cat × Txt)) (cs : Txt)
@@ -199,8 +206,8 @@ variable {G : Grammar}
 /-- The first tree takes exactly the first `i` characters. -/
 def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) (after : Txt)
     (scope : List Txt) (cs : Txt) (i : Nat) (hi : i ≤ cs.length) (rest : Txt) (hrest : rest = cs.drop i)
-    (tab : Tab G scope) :
-    { r : Res Kids // r.Says (At G scope c after hs cs i) } × Tab G scope :=
+    (tab : Tab G) :
+    { r : Res Kids // r.Says (At G scope c after hs cs i) } × Tab G :=
   if hp : after <+: rest ∧ (hs = [] → after.length = rest.length) then
     match rec scope c (cs.take i) tab with
     | (⟨.none, h⟩, tab) =>
@@ -231,8 +238,8 @@ def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) 
         let (f, tab) := recK scope (rest.drop after.length) tab
         (go ⟨f.1, by rw [hn]; exact f.2⟩, tab)
       else
-        -- other names may be used from here on: a table of its own
-        (go (recK (t.names ++ scope) (rest.drop after.length) {}).1, tab)
+        let (f, tab) := recK (t.names ++ scope) (rest.drop after.length) tab
+        (go f, tab)
   else
     (⟨.none, fun ks hk => by
       subst hrest
@@ -252,7 +259,7 @@ def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) 
 /-- The first tree takes `i` or more characters; `rest` is what follows the first `i`. -/
 def splits (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) (after : Txt)
     (scope : List Txt) (cs : Txt) : (rest : Txt) → (i : Nat) → i ≤ cs.length → rest = cs.drop i →
-    Tab G scope → { r : Res Kids // r.Says (From G scope c after hs cs i) } × Tab G scope
+    Tab G → { r : Res Kids // r.Says (From G scope c after hs cs i) } × Tab G
   | [], i, hi, hr, tab =>
     let (a, tab) := atSplit rec recK c after scope cs i hi [] hr tab
     (⟨a.1, by
@@ -292,12 +299,12 @@ def places (rec : Rec G) : (hs : List (Cat × Txt)) → RecK G hs
 
 /-- The trees that begin with one of the rules `rs`. -/
 def byRules (rec : Rec G) (scope : List Txt) (c : Cat) (cs : Txt) :
-    (rs : List Rule) → (∀ r ∈ rs, r ∈ G.rules ∧ r.cat = c) → Tab G scope →
-    { r : Res Tree // r.Says (fun t => Cand G scope c cs t ∧ ∃ r ks, t = .node r ks ∧ r ∈ rs) } × Tab G scope
+    (rs : List Rule) → (∀ r ∈ rs, r ∈ G.rules ∧ r.cat = c) → Tab G →
+    { r : Res Tree // r.Says (fun t => Cand G scope c cs t ∧ ∃ r ks, t = .node r ks ∧ r ∈ rs) } × Tab G
   | [], _, tab => (⟨.none, by rintro t ⟨_, r, ks, _, h⟩; cases h⟩, tab)
   | r :: rs, hrs, tab =>
     have hr := hrs r (.head _)
-    let first : { x : Res Tree // x.Says (fun t => Cand G scope c cs t ∧ ∃ ks, t = .node r ks) } × Tab G scope :=
+    let first : { x : Res Tree // x.Says (fun t => Cand G scope c cs t ∧ ∃ ks, t = .node r ks) } × Tab G :=
       if hp : r.head <+: cs then
         let (k, tab) := places rec r.holes scope (cs.drop r.head.length) tab
         have key : ∀ ks, Cand G scope c cs (.node r ks) ↔ CandK G scope r.holes (cs.drop r.head.length) ks := by
@@ -345,14 +352,15 @@ def byTokens (G : Grammar) (scope : List Txt) (c : Cat) (cs : Txt) : (ks : List 
         · exact ⟨h, k, rfl, .head _⟩
         · exact ⟨h, k', rfl, .tail _ hm⟩)⟩
 
-/-- 意味: 文字の列を、その文字になる構造に戻す。`fuel` は探す深さの上限で、足りなければ何も主張しない
-（`unsure`）。 -/
+/-- 意味: 文字の列を、その文字になる構造に戻す。`fuel` は探す深さの上限、`workLimit` は調べる部品の数の
+上限で、どちらかを超えれば何も主張しない（`unsure`）。 -/
 def parse (ix : Index G) : Nat → Rec G
   | 0, _, _, _, tab => (⟨.unsure, trivial⟩, tab)
   | fuel + 1, scope, c, cs, tab =>
-    match tab.find? c cs with
+    match tab.find? scope c cs with
     | some f => (f, tab)
     | none =>
+      if tab.size > workLimit then (⟨.unsure, trivial⟩, tab) else
       let a := byTokens G scope c cs c.tokens (fun _ h => h)
       let rs := ix.get c cs.getLast?
       let (b, tab) := byRules (parse ix fuel) scope c cs rs.1 (fun r h => by
@@ -369,6 +377,6 @@ def parse (ix : Index G) : Nat → Rec G
             exact .inl ⟨h, k, rfl, h.1.1⟩
           | node r ks => exact .inr ⟨h, r, ks, rfl, by rw [rs.2]; exact mem_writers G h⟩
         · rintro (h | h) <;> exact h.1)⟩
-      (f, tab.insert (c, cs) ⟨c, cs, f⟩)
+      (f, tab.insert (scope, c, cs) ⟨scope, c, cs, f⟩)
 
 end Flowtract.Reading

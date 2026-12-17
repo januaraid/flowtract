@@ -1,19 +1,18 @@
-import Flowtract.Reading.Template
-import Flowtract.Reading.Document
+import Flowtract.Reading.Vocabulary
+import Flowtract.Reading.Logic
 
 /-!
-# Flowtract.Reading.Ja — the Japanese words of the logic
+# Flowtract.Reading.Ja — the Japanese words of the logic and of Lean's basic library
 
-The only place where the fixed Japanese words of a reading are written. The **identifier**
+The only place where the fixed Japanese words of a reading are written: the constructs of
+the logic (`words`), the operations of Lean's library (`reading_phrase`, below) and the
+explanations a reader can look up (`explanations`, also used by the notation of formulas). The **identifier**
 of an entry is the logical construct; which construct stands where is decided by the front
 end from the Lean term and never from these words. Another language is another table with
 the same identifiers.
 
-In a template, the name of a place is the kind of part that goes there (`phrase`, `clause`,
-`binders`, …). Words for library operations (`some`, `++`, subtraction, …) and for the
-definitions of a project are not here: they are vocabulary (`Flowtract.Reading.Vocabulary`).
-
-What a block of a reading is made of, line by line:
+In a template of `words`, the name of a place is the kind of part that goes there (`phrase`, `clause`,
+`binders`, …). What a block of a reading is made of, line by line:
 
 * `all`, `allIn` — the variables; `given` / `givenAll` — the premises, listed below the line;
   `alias` — a name for an expression used in what follows (it is not part of the
@@ -36,6 +35,9 @@ def kindOf : String → Cat
   | "branch" => .branch
   | _ => .phrase
 
+def kinds : List String :=
+  ["clause", "phrase", "phrases", "binders", "binder", "changes", "change", "field", "branches", "branch"]
+
 /-- 意味: 論理の構造ごとの、日本語の決まった言い方。左から、構造の識別子、部品の種類、型板。 -/
 def words : List (String × Cat × String) := [
   -- lines: variables, premises, names
@@ -43,23 +45,31 @@ def words : List (String × Cat × String) := [
   ("allIn", .line, "{phrase}に含まれるすべての{binder}について、"),
   ("given", .line, "次の前提が成り立つならば、"),
   ("givenAll", .line, "次の前提がすべて成り立つならば、"),
-  ("givenNamed", .line, "次の前提が成り立つならば（この前提の証明を{binder}と呼ぶ）、"),
+  ("givenNamed", .line, "次の前提（以下、前提{binder}）が成り立つならば、"),
   ("alias", .line, "以下、{phrase}を「{binder}」と呼ぶ。"),
-  ("let", .line, "{binder}を{phrase}と置くと、"),
+  ("let", .line, "以下、{phrase}を{binder}と置く。"),
   -- lines: what holds
   ("claim", .line, "{clause}。"),
   ("thus", .line, "次が成り立つ。"),
   ("every", .line, "次のすべてが成り立つ。"),
-  ("some", .line, "次の少なくとも 1 つが成り立つ。"),
+  ("some", .line, "次の少なくとも 1 つが成り立つ（2 つ以上が成り立ってもよい）。"),
   ("not", .line, "次は成り立たない。"),
-  ("iff", .line, "次の 2 つは同値である（一方が成り立つとき、そのときに限り、他方も成り立つ）。"),
-  ("exists", .line, "次を満たす{binders}が存在する。"),
-  ("existsAll", .line, "次のすべてを満たす{binders}が存在する。"),
+  ("notAll", .line, "次が、すべての場合に成り立つわけではない（1 つも成り立たない、という意味ではない）。"),
+  ("notEvery", .line, "次のすべてがそろって成り立つわけではない（どれも成り立たない、という意味ではない）。"),
+  ("notGiven", .line, "次の「前提が成り立つならば、結論が成り立つ」という関係は、成り立たない。"),
+  ("iff", .line, "次の 2 つは、成り立つときも成り立たないときも一致する（同値）。"),
+  ("exists", .line, "次を満たす{binder}が少なくとも 1 つ存在する。"),
+  ("existsAll", .line, "次のすべてを満たす{binder}が少なくとも 1 つ存在する。"),
+  ("existsMany", .line, "次を満たす{binders}の組が少なくとも 1 つ存在する。"),
+  ("existsManyAll", .line, "次のすべてを満たす{binders}の組が少なくとも 1 つ存在する。"),
   ("existsNone", .line, "次を満たす{binders}は存在しない。"),
   ("existsNoneAll", .line, "次のすべてを満たす{binders}は存在しない。"),
-  ("cases", .line, "{phrases}が何であるかに応じて、次が成り立つ。"),
+  ("cases", .line, "{phrases}が次のどれであるかに応じて、その場合の内容が成り立つ。"),
+  ("casesFirst", .line, "{phrases}が次のどれであるかに応じて、上から順に見て最初に当てはまる場合の内容が成り立つ。"),
   ("case", .line, "{phrases}の場合："),
-  ("define", .line, "{phrase}とは、次をいう。"),
+  ("caseWith", .line, "ある{binders}について、{phrases}と表せる場合："),
+  ("define", .line, "「{clause}」とは、次をいう。"),
+  ("defineAll", .line, "「{clause}」とは、次のすべてが成り立つことをいう。"),
   ("defineValue", .line, "{phrase}とは、{phrase}をいう。"),
   -- propositions inside a line
   ("holds", .clause, "{phrase}が成り立つ"),
@@ -69,26 +79,26 @@ def words : List (String × Cat × String) := [
   ("implies", .clause, "「{clause}」ならば「{clause}」"),
   ("same", .clause, "「{clause}」と「{clause}」は同値である"),
   ("forEach", .clause, "すべての{binders}について「{clause}」"),
-  ("thereIs", .clause, "ある{binders}が存在して「{clause}」"),
+  ("thereIs", .clause, "ある{binders}が存在して「{clause}」を満たす"),
   ("byCase", .clause, "{phrases}に応じて《{branches}》"),
   ("group", .clause, "「{clause}」"),
   -- phrases
   ("paren", .phrase, "「{phrase}」"),
   ("statement", .phrase, "「{clause}」という命題"),
   ("apply", .phrase, "{phrase}（{phrases}）"),
-  ("inFull", .phrase, "{phrase}［省略しない引数：{phrases}］"),
-  ("typed", .phrase, "{phrase}［型：{phrase}］"),
+  ("inFull", .phrase, "{phrase}［補足：書かれていない引数は、順に{phrases}］"),
+  ("typed", .phrase, "{phrase}型の値として書いた「{phrase}」"),
   ("list", .phrase, "［{phrases}］"),
-  ("tuple", .phrase, "（{phrases}）"),
-  ("function", .phrase, "{binders}に「{phrase}」を対応させる関数"),
-  ("condition", .phrase, "{binders}についての条件「{clause}」"),
-  ("choose", .phrase, "「{clause}」ならば「{phrase}」、そうでなければ「{phrase}」"),
+  ("function", .phrase, "〔{binders}を受け取り、{phrase}を返す関数〕"),
+  ("condition", .phrase, "〔{binders}についての条件「{clause}」〕"),
   ("valueByCase", .phrase, "{phrases}に応じて決まる値《{branches}》"),
   ("updated", .phrase, "{phrase}の{changes}変え、ほかの項目をそのままにしたもの"),
   ("record", .phrase, "{phrase}〔{changes}〕"),
+  ("fieldOf", .phrase, "{phrase}の{field}"),
   ("arrow", .phrase, "{phrase}から{phrase}への関数"),
   ("sortType", .phrase, "型"),
   ("sortProp", .phrase, "命題"),
+  ("proof", .phrase, "（成り立つことの証明）"),
   -- parts of these
   ("one", .phrases, "{phrase}"),
   ("more", .phrases, "{phrase}、{phrases}"),
@@ -102,9 +112,174 @@ def words : List (String × Cat × String) := [
   ("oneBranch", .branches, "{branch}"),
   ("moreBranches", .branches, "{branch}／{branches}"),
   ("when", .branch, "{phrases}のとき{phrase}"),
-  ("whenHolds", .branch, "{phrases}のとき「{clause}」")]
+  ("whenWith", .branch, "ある{binders}について、{phrases}と表せるとき{phrase}"),
+  ("whenHolds", .branch, "{phrases}のとき「{clause}」"),
+  ("whenHoldsWith", .branch, "ある{binders}について、{phrases}と表せるとき「{clause}」")]
 
 def rules : List Rule := words.filterMap fun (id, cat, s) =>
   (Template.ofText s).map fun t => t.rule id cat kindOf
+
+-- Every entry became a rule, names only kinds of parts, and has drawn, paired words; the
+-- identifiers are distinct, and every line has a role in the logic.
+#guard rules.length == words.length
+#guard words.all fun (_, _, s) => match Template.ofText s with
+  | some t => (t.wordProblem false).isNone && t.names.all kinds.contains
+  | none => false
+#guard decide (phraseId :: rules.map (·.id)).Nodup
+#guard (rules.filter (·.cat == .line)).map (·.id) |>.all fun i => lineRoles.any (·.1 == i)
+#guard lineRoles.all fun l => rules.any fun r => r.id == l.1 && r.cat == .line
+
+/-- 意味: 参照先に出す説明。演算の意味が型によって変わるものは、ここだけに書く。読み下しの型板（下の
+`reading_phrase`）と、数式の記号の一覧（`Generator.Math.rules`）の両方が使う。 -/
+def explanations : List (String × String) := [
+  ("all", "∀ x : T, P は、型 T のどの x についても P が成り立つことを表す。x が使えるのは、その後ろ（式の終わり、または閉じ括弧まで）である。当てはまる x が 1 つも無いときは、成り立つものとして扱う。"),
+  ("add-nat", "自然数の加算。"),
+  ("add-int", "整数の加算。"),
+  ("sub-nat", "自然数の減算。引く数の方が大きいときは 0 になる（負の数にはならない）。例: 5 − 8 は 0。"),
+  ("sub-int", "整数の減算。負の数になりうる。例: 5 − 8 は −3。"),
+  ("mul-nat", "自然数の乗算。"),
+  ("mul-int", "整数の乗算。"),
+  ("div-nat", "自然数の除算の商。小数点以下は切り捨てる。0 で割った結果は 0 と定義されている。例: 7 ÷ 2 は 3。"),
+  ("div-int", "整数の除算の商。余りが 0 以上になるように商を決める（0 の方向への切り捨てではない）。0 で割った結果は 0 と定義されている。例: −7 ÷ 2 は −4、7 ÷ (−2) は −3。"),
+  ("mod-nat", "自然数の割り算の余り。0 で割った余りは、割られる数そのものと定義されている。例: 7 を 2 で割った余りは 1。"),
+  ("mod-int", "整数の割り算の余り。割る数が 0 でなければ、結果は 0 以上で、割る数の絶対値より小さい。0 で割った余りは、割られる数そのものと定義されている。例: −7 を 2 で割った余りは 1。"),
+  ("toNat-int", "整数を自然数にする。負の数は 0 になる。例: −3 は 0。"),
+  ("append-list", "2 つのリストをつなげたリスト。並び順と重複はそのまま保たれる。"),
+  ("append-inst", "この型に与えられた定義による連結。意味は、使われているインスタンスの定義で決まる。"),
+  ("mem-list", "x ∈ l は、リスト l に x が要素として現れることを表す。l は集合ではなくリストで、同じ値が何回現れていてもよく、並び順は問わない。"),
+  ("subset-list", "l₁ ⊆ l₂ は、リスト l₁ のどの要素も l₂ に現れることを表す。現れる回数と並び順は問わない（集合の包含ではなく、リストについての関係）。")]
+
+def explain (id : String) : String := (explanations.find? (·.1 == id)).elim "" (·.2)
+
+/-! ## The values the explanations state
+
+Evaluated by Lean, so that no explanation says another value than the definition has. -/
+
+example : (5 : Nat) - 8 = 0 ∧ (5 : Int) - 8 = -3 := by decide
+example : (7 : Nat) / 2 = 3 ∧ (7 : Nat) / 0 = 0 ∧ (7 : Nat) % 2 = 1 ∧ (7 : Nat) % 0 = 7 := by decide
+example : (-7 : Int) / 2 = -4 ∧ (7 : Int) / (-2) = -3 ∧ (-7 : Int) / 0 = 0 := by decide
+example : (-7 : Int) % 2 = 1 ∧ (7 : Int) % (-2) = 1 ∧ (-7 : Int) % 0 = -7 := by decide
+example : (-3 : Int).toNat = 0 := by decide
+
+/-! ## Lean's basic library
+
+The name of an entry with `-` for `_` is the identifier of its explanation, if it has one.
+Entries with the same words on different types are one entry of the grammar; which of them
+is meant is decided by the types when the reading is turned back into a term. -/
+
+universe u v
+
+reading_word nat : "自然数" := Nat
+reading_word int : "整数" := Int
+reading_word bool : "真偽値" := Bool
+reading_word string : "文字列" := String
+reading_word char : "文字" := Char
+reading_word unitType : "情報を持たない型" := Unit
+reading_word listOf (α : Type u) : "{α}のリスト" := List α
+reading_word optionOf (α : Type u) : "{α}（値が無い場合もある）" := Option α
+reading_word prodOf (α : Type u) (β : Type v) : "{α}と{β}の組" := α × β
+
+reading_word true_ : "真" := true
+reading_word false_ : "偽" := false
+reading_word trueProp : "常に成り立つ" := True
+reading_word falseProp : "決して成り立たない" := False
+reading_word unit_ : "情報を持たない値" := ()
+
+reading_word eq {α : Sort u} (a b : α) : "{a}は{b}に等しい" := a = b
+reading_word ne {α : Sort u} (a b : α) : "{a}は{b}に等しくない" := a ≠ b
+reading_word eqTrue (b : Bool) : "{b}は真である" := b = true
+reading_word eqFalse (b : Bool) : "{b}は偽である" := b = false
+reading_word neTrue (b : Bool) : "{b}は真でない" := b ≠ true
+reading_word neFalse (b : Bool) : "{b}は偽でない" := b ≠ false
+reading_word eqNone {α : Type u} (x : Option α) : "{x}には値が無い" := x = none
+reading_word neNone {α : Type u} (x : Option α) : "{x}には値がある" := x ≠ none
+reading_word eqSome {α : Type u} (x : Option α) (a : α) : "{x}には値があり、その値は{a}である" := x = some a
+reading_word eqNil {α : Type u} (l : List α) : "{l}は空である" := l = []
+reading_word neNil {α : Type u} (l : List α) : "{l}は空でない" := l ≠ []
+
+reading_word lt_nat (a b : Nat) : "{a}は{b}より小さい" := a < b
+reading_word lt_int (a b : Int) : "{a}は{b}より小さい" := a < b
+reading_word lt_inst {α : Type u} [LT α] (a b : α) : "{a}は{b}より小さい（この型に定義された順序で）" := a < b
+reading_word pos_nat (a : Nat) : "{a}は0より大きい" := 0 < a
+reading_word pos_int (a : Int) : "{a}は0より大きい" := 0 < a
+reading_word le_nat (a b : Nat) : "{a}は{b}以下である" := a ≤ b
+reading_word le_int (a b : Int) : "{a}は{b}以下である" := a ≤ b
+reading_word le_inst {α : Type u} [LE α] (a b : α) : "{a}は{b}以下である（この型に定義された順序で）" := a ≤ b
+reading_word nonneg_nat (a : Nat) : "{a}は0以上である" := 0 ≤ a
+reading_word nonneg_int (a : Int) : "{a}は0以上である" := 0 ≤ a
+reading_word gt_nat (a b : Nat) : "{a}は{b}より大きい（＞）" := a > b
+reading_word gt_int (a b : Int) : "{a}は{b}より大きい（＞）" := a > b
+reading_word gt_inst {α : Type u} [LT α] (a b : α) : "{a}は{b}より大きい（＞、この型に定義された順序で）" := a > b
+reading_word ge_nat (a b : Nat) : "{a}は{b}以上である（≧）" := a ≥ b
+reading_word ge_int (a b : Int) : "{a}は{b}以上である（≧）" := a ≥ b
+reading_word ge_inst {α : Type u} [LE α] (a b : α) : "{a}は{b}以上である（≧、この型に定義された順序で）" := a ≥ b
+
+reading_word add_nat (a b : Nat) : "{a}と{b}の和" := a + b
+reading_word add_int (a b : Int) : "{a}と{b}の和" := a + b
+reading_word add_inst {α : Type u} [Add α] (a b : α) : "{a}と{b}の和（この型に定義された加算）" := a + b
+reading_word sub_nat (a b : Nat) : "{a}から{b}を引いた数（0未満なら0）" := a - b
+reading_word sub_int (a b : Int) : "{a}から{b}を引いた数" := a - b
+reading_word sub_inst {α : Type u} [Sub α] (a b : α) : "{a}から{b}を引いた数（この型に定義された減算）" := a - b
+reading_word mul_nat (a b : Nat) : "{a}と{b}の積" := a * b
+reading_word mul_int (a b : Int) : "{a}と{b}の積" := a * b
+reading_word mul_inst {α : Type u} [Mul α] (a b : α) : "{a}と{b}の積（この型に定義された乗算）" := a * b
+reading_word div_nat (a b : Nat) : "{a}を{b}で割った商（切り捨て）" := a / b
+reading_word div_int (a b : Int) : "{a}を{b}で割った商（余りが0以上になる整数）" := a / b
+reading_word div_inst {α : Type u} [Div α] (a b : α) : "{a}を{b}で割った商（この型に定義された除算）" := a / b
+reading_word mod_nat (a b : Nat) : "{a}を{b}で割った余り" := a % b
+reading_word mod_int (a b : Int) : "{a}を{b}で割った余り（0以上）" := a % b
+reading_word mod_inst {α : Type u} [Mod α] (a b : α) : "{a}を{b}で割った余り（この型に定義された余り）" := a % b
+reading_word neg_int (a : Int) : "−{a}" := -a
+reading_word succ_nat (n : Nat) : "{n}の次の自然数" := Nat.succ n
+reading_word cast_int (n : Nat) : "自然数{n}を整数として見た値" := (n : Int)
+reading_word toNat_int (a : Int) : "{a}を自然数にした値（負なら0）" := a.toNat
+
+reading_word someOf {α : Type u} (a : α) : "値{a}（あり）" := some a
+reading_word none_ {α : Type u} : "値なし" := @none α
+reading_word isSome {α : Type u} (x : Option α) : "〔{x}に値があるかどうか〕" := x.isSome
+reading_word isNone {α : Type u} (x : Option α) : "〔{x}に値が無いかどうか〕" := x.isNone
+reading_word isSomeTrue {α : Type u} (x : Option α) : "{x}に値がある" := x.isSome = true
+reading_word isNoneTrue {α : Type u} (x : Option α) : "{x}に値が無い" := x.isNone = true
+
+reading_word not_ (b : Bool) : "〔{b}の否定〕" := !b
+reading_word and_ (a b : Bool) : "〔{a}かつ{b}（真偽値の計算）〕" := a && b
+reading_word or_ (a b : Bool) : "〔{a}または{b}（真偽値の計算）〕" := a || b
+reading_word beq {α : Type u} [BEq α] (a b : α) : "〔{a}と{b}が等しいかどうか〕" := a == b
+reading_word bne_ {α : Type u} [BEq α] (a b : α) : "〔{a}と{b}が異なるかどうか〕" := a != b
+reading_word beqTrue {α : Type u} [BEq α] (a b : α) : "{a}と{b}は等しいと判定される" := (a == b) = true
+reading_word decide_ (p : Prop) [Decidable p] : "〔{p}かどうか〕" := decide p
+reading_word ite_ {α : Sort u} (c : Prop) [Decidable c] (a b : α) : "〔「{c}」なら{a}、そうでなければ{b}〕" := if c then a else b
+
+reading_word nil {α : Type u} : "空のリスト" := @List.nil α
+reading_word cons {α : Type u} (a : α) (l : List α) : "先頭に{a}、その後ろに{l}を並べたリスト" := a :: l
+reading_word append_list {α : Type u} (a b : List α) : "{a}の後ろに{b}をつなげたリスト" := a ++ b
+reading_word append_string (a b : String) : "{a}の後ろに{b}をつなげた文字列" := a ++ b
+reading_word append_inst {α : Type u} [Append α] (a b : α) : "{a}の後ろに{b}をつなげたもの（この型に定義された連結）" := a ++ b
+reading_word mem_list {α : Type u} (a : α) (l : List α) : "{a}は{l}に含まれる" := a ∈ l
+reading_word notMem_list {α : Type u} (a : α) (l : List α) : "{a}は{l}に含まれない" := a ∉ l
+reading_word subset_list {α : Type u} (a b : List α) : "{a}の要素はすべて{b}にも含まれる" := a ⊆ b
+reading_word length {α : Type u} (l : List α) : "{l}の要素数" := l.length
+reading_word map {α : Type u} {β : Type v} (f : α → β) (l : List α) : "{l}の各要素に{f}を適用した結果のリスト" := l.map f
+reading_word filter {α : Type u} (p : α → Bool) (l : List α) : "{l}のうち{p}の結果が真になる要素だけを、順序と重複を保って残したリスト" := l.filter p
+reading_word any {α : Type u} (l : List α) (p : α → Bool) : "〔{l}の少なくとも1つの要素で{p}の結果が真になるかどうか〕" := l.any p
+reading_word all {α : Type u} (l : List α) (p : α → Bool) : "〔{l}のすべての要素で{p}の結果が真になるかどうか〕" := l.all p
+reading_word anyTrue {α : Type u} (l : List α) (p : α → Bool) : "{l}の少なくとも1つの要素で、{p}の結果が真になる" := l.any p = true
+reading_word allTrue {α : Type u} (l : List α) (p : α → Bool) : "{l}のすべての要素で、{p}の結果が真になる" := l.all p = true
+reading_word contains {α : Type u} [BEq α] (l : List α) (a : α) : "〔{l}に{a}が含まれるかどうか〕" := l.contains a
+reading_word containsTrue {α : Type u} [BEq α] (l : List α) (a : α) : "{l}に{a}が含まれると判定される" := l.contains a = true
+reading_word nodup {α : Type u} (l : List α) : "{l}には同じ要素が2回以上は現れない" := l.Nodup
+reading_word perm {α : Type u} (a b : List α) : "{a}は{b}の並べ替えである（同じ要素が同じ回数ずつ現れる）" := a.Perm b
+reading_word count {α : Type u} [BEq α] (a : α) (l : List α) : "{l}の中で{a}が現れる回数" := l.count a
+reading_word at_ {α : Type u} (l : List α) (i : Nat) : "{l}の位置{i}にある要素（先頭が位置0。その位置が無ければ値なし）" := l[i]?
+reading_word atSome {α : Type u} (l : List α) (i : Nat) (a : α) : "{l}の位置{i}（先頭が位置0）にある要素は{a}である" := l[i]? = some a
+reading_word atNone {α : Type u} (l : List α) (i : Nat) : "{l}には位置{i}（先頭が位置0）が無い" := l[i]? = none
+reading_word take {α : Type u} (n : Nat) (l : List α) : "{l}の先頭から最大{n}個の要素のリスト" := l.take n
+reading_word drop {α : Type u} (n : Nat) (l : List α) : "{l}の先頭から{n}個を除いた残りのリスト" := l.drop n
+reading_word reverse {α : Type u} (l : List α) : "{l}を逆順にしたリスト" := l.reverse
+reading_word flatten {α : Type u} (l : List (List α)) : "{l}の要素のリストを順につなげたリスト" := l.flatten
+reading_word flatMap {α : Type u} {β : Type v} (f : α → List β) (l : List α) : "{l}の各要素に{f}を適用した結果のリストを順につなげたリスト" := l.flatMap f
+reading_word pair {α : Type u} {β : Type v} (a : α) (b : β) : "（{a}、{b}）" := (a, b)
+reading_word fst {α : Type u} {β : Type v} (p : α × β) : "{p}の1つ目の成分" := p.1
+reading_word snd {α : Type u} {β : Type v} (p : α × β) : "{p}の2つ目の成分" := p.2
 
 end Flowtract.Reading.Ja

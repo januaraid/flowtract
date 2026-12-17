@@ -60,11 +60,14 @@ inductive Tok where
   | num
   /-- 文字列（引用符つき）。 -/
   | str
+  /-- 読み下していない部分。Lean の原文を ‹ › で囲んで、そのまま示す。 -/
+  | lean
   deriving DecidableEq, Repr, Hashable, Inhabited
 
 /-- Where an unsplit part of each kind may stand. -/
 def Cat.tokens : Cat → List Tok
-  | .phrase => [.var, .const, .num, .str]
+  | .phrase => [.var, .const, .num, .str, .lean]
+  | .clause => [.lean]
   | .binder => [.name]
   | .field => [.field]
   | _ => []
@@ -121,50 +124,119 @@ def Kids.names : Kids → List Txt
   | .cons t ks => ks.names ++ t.names
 end
 
-/-- Signs that separate the parts of a line; a name contains none of them, no space and no
-control character. -/
-def isSeparator (c : Char) : Bool :=
-  c.val ≤ 0x20 || "、。「」［］（）：　・".toList.contains c
+/-! ## Which characters may stand where
 
-/-- A name that can be given to a variable. -/
-def nameOk (cs : Txt) : Bool := !cs.isEmpty && cs.all (!isSeparator ·)
+The theorems compare characters; a person compares what is drawn. Names, the words of a
+template and the contents of a literal may therefore hold only characters that are drawn,
+that are one character wide or more, and that are not easily taken for another. Everything
+else is refused here; a name of Lean that has such a character is shown with an escape
+(`\u{…}`). -/
 
-/-- Digits of a natural number. -/
-def numOk (cs : Txt) : Bool := !cs.isEmpty && cs.all Char.isDigit
+/-- Japanese letters: hiragana, katakana (with the long sign), the ideographs. -/
+def isJapanese (c : Char) : Bool :=
+  let v := c.val
+  (0x3041 ≤ v && v ≤ 0x3096) || (0x30a1 ≤ v && v ≤ 0x30fa) || v == 0x30fc || v == 0x3005 ||
+  (0x4e00 ≤ v && v ≤ 0x9fff)
+
+/-- Greek letters that do not look like a Latin letter. -/
+def isGreek (c : Char) : Bool := "αβγδεζηθκλμξπρστφχψωΓΔΘΛΞΠΣΦΨΩ".toList.contains c
+
+/-- A character of a name: ASCII letters and digits, some signs Lean's names have, Greek and
+Japanese letters. -/
+def nameChar (c : Char) : Bool :=
+  c.isAlphanum || isJapanese c || isGreek c || "_'′.!?₀₁₂₃₄₅₆₇₈₉ₐₑₓᵢⱼ\\{}".toList.contains c
+
+/-- A character of a template or of a text in quotation marks. -/
+def visible (c : Char) : Bool :=
+  (0x20 ≤ c.val && c.val ≤ 0x7e) || isJapanese c || isGreek c || nameChar c ||
+  "、。・：／（）「」『』〔〕［］《》＞＜≧≦＝≠−×÷→…％".toList.contains c
+
+/-- Whether the words `w` stand somewhere in `cs`. -/
+def occurs (w : Txt) : Txt → Bool
+  | [] => w.isEmpty
+  | c :: cs => w.isPrefixOf (c :: cs) || occurs w cs
+
+/-- Words the logic is written with: a name that contains one could be read as more than a
+name (`aとb`, `0でないa`). The particles are among them. -/
+def reservedInNames : List String :=
+  ["は", "が", "を", "に", "と", "で", "ない", "ならば", "または", "かつ", "すべて", "存在", "次の", "以下"]
+
+/-- A name that can be given to a variable or shown for a definition. -/
+def nameOk (cs : Txt) : Bool :=
+  !cs.isEmpty && cs.all nameChar && !(cs.head?.any Char.isDigit) &&
+  !(reservedInNames.any fun w => occurs w.toList cs)
+
+/-- Digits of a natural number, without a zero before them. -/
+def numOk (cs : Txt) : Bool :=
+  !cs.isEmpty && cs.all Char.isDigit && (cs.length == 1 || cs.head? != some '0')
 
 /-- The rest of a quoted text after the opening quotation mark: it ends at the first
-quotation mark that is not behind a backslash, and contains no line break. -/
+quotation mark that is not behind a backslash. -/
 def strRest : Txt → Bool
   | [] => false
   | ['"'] => true
-  | '\\' :: c :: cs => c != '\n' && strRest cs
-  | c :: cs => c != '"' && c != '\n' && strRest cs
+  | '\\' :: c :: cs => visible c && strRest cs
+  | c :: cs => c != '"' && visible c && strRest cs
 
 def strOk : Txt → Bool
   | '"' :: cs => strRest cs
   | _ => false
 
-/-- The fixed words of a rule contain no line break: a tree is one line. -/
-def Rule.oneLine (r : Rule) : Bool :=
-  !r.head.contains '\n' && r.holes.all (fun h => !h.2.contains '\n')
+/-- The rest of a part that is not read: it ends at the first `›`, and holds no other sign
+of this pair. No template has these signs (`visible`). -/
+def leanRest : Txt → Bool
+  | [] => false
+  | ['›'] => true
+  | c :: cs => c != '›' && c != '‹' && c != '\n' && leanRest cs
 
-/-- 意味: 読み下しの語彙。規則（言語の決まった言い方と、作者の型板）と、名前のまま出す定義・項目の
-名前の集まり。カタログ全体で 1 つだけ使う。 -/
+def leanOk : Txt → Bool
+  | '‹' :: cs => leanRest cs
+  | _ => false
+
+/-- The fixed words of a rule hold only visible characters, so no line break: a tree is one
+line. -/
+def Rule.drawn (r : Rule) : Bool :=
+  r.head.all visible && r.holes.all (fun h => h.2.all visible)
+
+/-- The identifier of every rule that comes from the vocabulary of a project. -/
+def phraseId : String := "phrase"
+
+/-- 意味: 読み下しの語彙。言語の決まった言い方（`language`）、定義ごとの型板（`phrases`）、名前の
+まま出す定義・項目の名前の集まり。**カタログ全体で 1 つだけ使い、読む命題によって変えない。** -/
 structure Grammar where
-  rules : List Rule
+  language : List Rule
+  phrases : List Rule
   isConst : Txt → Bool
   isField : Txt → Bool
-  oneLine : rules.all Rule.oneLine = true
+  /-- 言語の規則の識別子は、どれも違い、型板の識別子とも違う。 -/
+  ids : (phraseId :: language.map (·.id)).Nodup
+  /-- 型板は、節か語句で、識別子で論理の言い方を名乗れない。 -/
+  own : phrases.all (fun r => r.id == phraseId && (r.cat == .clause || r.cat == .phrase)) = true
+  drawn : (language ++ phrases).all Rule.drawn = true
+
+/-- The grammar of a catalog, if the rules are as a grammar requires. -/
+def Grammar.make (language phrases : List Rule) (isConst isField : Txt → Bool) : Option Grammar :=
+  if ids : (phraseId :: language.map (·.id)).Nodup then
+    if own : phrases.all (fun r => r.id == phraseId && (r.cat == .clause || r.cat == .phrase)) = true then
+      if drawn : (language ++ phrases).all Rule.drawn = true then
+        some { language, phrases, isConst, isField, ids, own, drawn }
+      else none
+    else none
+  else none
+
+def Grammar.rules (G : Grammar) : List Rule := G.language ++ G.phrases
 
 /-- Whether a text is an unsplit part of the given kind, where the names `scope` have been
 introduced. -/
 def Grammar.tokOk (G : Grammar) (scope : List Txt) : Tok → Txt → Bool
   | .var, cs => scope.contains cs && !cs.contains '\n'
   | .name, cs => nameOk cs
-  | .const, cs => G.isConst cs && !cs.contains '\n'
-  | .field, cs => G.isField cs && !cs.contains '\n'
+  -- a name that was introduced hides a definition of the same name, as in Lean
+  | .const, cs => G.isConst cs && nameOk cs && !scope.contains cs
+  | .field, cs => G.isField cs && nameOk cs
   | .num, cs => numOk cs
   | .str, cs => strOk cs
+  | .lean, cs => leanOk cs
 
 mutual
 /-- **The structures of a grammar**: every node is one of its rules, has a part of the right

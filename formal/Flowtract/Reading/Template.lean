@@ -36,8 +36,14 @@ inductive TemplateProblem where
   | missing (name : String)
   /-- 決まった語が 1 文字も無い。 -/
   | noWords
-  /-- 改行がある。 -/
-  | lineBreak
+  /-- 画面で見えないか、別の文字に見える文字がある。 -/
+  | character (c : Char)
+  /-- 空白が 2 つ続くか、端にある。 -/
+  | spaces
+  /-- 括弧が組になっていない。 -/
+  | brackets
+  /-- 論理の言い方に使う語がある。 -/
+  | logicWord (w : String)
   deriving DecidableEq, Repr
 
 def TemplateProblem.message : TemplateProblem → String
@@ -46,7 +52,54 @@ def TemplateProblem.message : TemplateProblem → String
   | .repeated n => s!"the template names the parameter {n} more than once"
   | .missing n => s!"the template does not name the parameter {n}"
   | .noWords => "the template has no fixed word"
-  | .lineBreak => "the template contains a line break"
+  | .character c => s!"the template has a character that is not allowed: U+{String.ofList (Nat.toDigits 16 c.toNat)}"
+  | .spaces => "the template has two spaces in a row or one at an end"
+  | .brackets => "the brackets of the template do not pair up"
+  | .logicWord w => s!"the template has words that are kept for the logic of a reading: {w}"
+
+/-- The fixed words of a template, with a space for every place. -/
+def Template.words (t : Template) : Txt := t.head ++ t.places.flatMap fun p => '□' :: p.2
+
+def closes : Char → Option Char
+  | '）' => some '（' | '」' => some '「' | '』' => some '『' | '〕' => some '〔' | '］' => some '［'
+  | '》' => some '《' | ')' => some '(' | ']' => some '[' | _ => none
+
+/-- Whether every bracket is closed by its counterpart, in order. -/
+def balanced : Txt → List Char → Bool
+  | [], st => st.isEmpty
+  | c :: cs, st =>
+    if "（「『〔［《([".toList.contains c then balanced cs (c :: st)
+    else match closes c with
+      | none => balanced cs st
+      | some o => match st with
+        | x :: st => x == o && balanced cs st
+        | [] => false
+
+def spacesOk : Txt → Bool
+  | ' ' :: ' ' :: _ => false
+  | [' '] => false
+  | _ :: cs => spacesOk cs
+  | [] => true
+
+/-- Words of the logic, and the brackets that show what belongs together: no template of a
+project may have them, so that nothing a project writes looks like a part of the logic. -/
+def reservedInTemplates : List String :=
+  ["または", "かつ", "ならば", "。", "「", "」", "《", "》", "〔", "〕", "［", "］"]
+
+/-- Words that can make a definition sound like a statement of the logic. They are allowed
+(a definition may be about "all rows"), and the catalog lists the phrases that have them. -/
+def notable : List String := ["すべて", "存在", "ない", "いずれ", "どれも"]
+
+/-- What is wrong with the words of a template: for every template, and for one of a project. -/
+def Template.wordProblem (own : Bool) (t : Template) : Option TemplateProblem :=
+  let w := t.head ++ t.places.flatMap (·.2)
+  match w.find? (!visible ·) with
+  | some c => some (.character c)
+  | none =>
+  if t.head.head? == some ' ' || !spacesOk t.words then some .spaces
+  else if !balanced t.words [] then some .brackets
+  else if own then (reservedInTemplates.find? fun x => occurs x.toList t.words).map .logicWord
+  else none
 
 /-- Fixed words up to the next `{` or the end: the words and what follows the brace. -/
 def scanWords : Txt → Option (Txt × Option Txt)
@@ -83,7 +136,7 @@ def Template.ofText (s : String) : Option Template := do
     some ⟨head, ps⟩
 
 /-- 意味: 型板の検査。`shown` は、示さなければならない引数の名前。 -/
-def Template.check (shown : List String) (t : Template) : Except TemplateProblem Unit :=
+def Template.check (shown : List String) (t : Template) (own : Bool := true) : Except TemplateProblem Unit :=
   match t.names.find? (fun n => !shown.contains n) with
   | some n => .error (.unknown n)
   | none =>
@@ -94,12 +147,13 @@ def Template.check (shown : List String) (t : Template) : Except TemplateProblem
   | some n => .error (.missing n)
   | none =>
   if t.head.isEmpty && t.places.all (fun p => p.2.isEmpty) then .error .noWords
-  else if t.head.contains '\n' || t.places.any (fun p => p.2.contains '\n') then .error .lineBreak
-  else .ok ()
+  else match t.wordProblem own with
+  | some p => .error p
+  | none => .ok ()
 
 /-- **An accepted template names exactly the parameters that have to be shown, each once.** -/
-theorem check_places {shown : List String} {t : Template} (hs : shown.Nodup)
-    (h : t.check shown = .ok ()) : t.names.Perm shown := by
+theorem check_places {shown : List String} {t : Template} {own : Bool} (hs : shown.Nodup)
+    (h : t.check shown own = .ok ()) : t.names.Perm shown := by
   simp only [Template.check] at h
   split at h
   · cases h

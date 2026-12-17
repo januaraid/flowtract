@@ -16,7 +16,11 @@ and gives the nested structure back, if there is exactly one:
   other nested structure of the grammar has them;
 * `same_text` — so two readings that were accepted (`read` gives them back) and have the
   same characters are the same structure;
-* `segments_text` — the pieces handed to the browser, joined, are exactly these characters.
+* `segments_text` — the pieces handed to the browser, joined, are exactly these characters,
+  with indentation, entry signs and line breaks.
+
+Which lines are premises, which is the conclusion, what a "for all" or a branch covers is
+read from the blocks in `Flowtract.Reading.Logic`.
 
 What these theorems are about is the structure and the characters. That the structure is
 the one of a Lean proposition is compared on every run by the generator, and that a person
@@ -94,43 +98,68 @@ theorem join_cut : ∀ (cs : Txt), joinLines ((cutLines cs).1 :: (cutLines cs).2
 
 /-! ## A line has no line break inside -/
 
+theorem visible_ne {c : Char} (h : visible c = true) : c ≠ '\n' := by
+  rintro rfl; revert h; decide
+
 theorem strRest_nobreak : ∀ (cs : Txt), strRest cs = true → '\n' ∉ cs
   | [], _ => by simp
   | [c], h => by
     intro hm
     have : c = '\n' := (List.mem_singleton.1 hm).symm
-    subst this; simp [strRest] at h
+    subst this; revert h; decide
   | c :: d :: cs, h => by
     by_cases hb : c = '\\'
     · subst hb
-      simp only [strRest, Bool.and_eq_true, bne_iff_ne] at h
+      simp only [strRest, Bool.and_eq_true] at h
       have := strRest_nobreak cs h.2
-      simp [this, Ne.symm h.1]
-    · have h' : c ≠ '"' ∧ c ≠ '\n' ∧ strRest (d :: cs) = true := by
+      simp [this, Ne.symm (visible_ne h.1)]
+    · have h' : visible c = true ∧ strRest (d :: cs) = true := by
         unfold strRest at h
         split at h
         · next e => cases e
         · next e => cases e
         · next e => injection e with e1 _; exact absurd e1 hb
-        · next e => injection e with e1 e2; subst e1 e2; simpa [and_assoc] using h
-      have := strRest_nobreak (d :: cs) h'.2.2
+        · next e =>
+          injection e with e1 e2; subst e1 e2
+          simp only [Bool.and_eq_true] at h
+          exact ⟨h.1.2, h.2⟩
+      have := strRest_nobreak (d :: cs) h'.2
       intro hm
       rcases List.mem_cons.1 hm with e | hm
-      · exact h'.2.1 e.symm
+      · exact visible_ne h'.1 e.symm
       · exact this hm
+
+theorem leanRest_nobreak : ∀ (cs : Txt), leanRest cs = true → '\n' ∉ cs
+  | [], _ => by simp
+  | c :: cs, h => by
+    unfold leanRest at h
+    split at h
+    · next e => cases e
+    · next e => injection e with e1 e2; subst e1 e2; decide
+    · next e =>
+      injection e with e1 e2; subst e1 e2
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+      have := leanRest_nobreak _ h.2
+      simp [this, Ne.symm h.1.2]
+
+theorem name_nobreak {cs : Txt} (h : nameOk cs = true) : '\n' ∉ cs := by
+  simp only [nameOk, Bool.and_eq_true, List.all_eq_true] at h
+  intro hm; exact absurd (h.1.1.2 _ hm) (by decide)
 
 theorem tok_nobreak (G : Grammar) {scope : List Txt} {k : Tok} {cs : Txt}
     (h : G.tokOk scope k cs = true) : '\n' ∉ cs := by
   cases k with
   | var => simp [Grammar.tokOk] at h; exact h.2
-  | const => simp [Grammar.tokOk] at h; exact h.2
-  | field => simp [Grammar.tokOk] at h; exact h.2
-  | name =>
-    simp only [Grammar.tokOk, nameOk, Bool.and_eq_true, List.all_eq_true] at h
-    intro hm; exact absurd (h.2 _ hm) (by decide)
+  | const =>
+    simp only [Grammar.tokOk, Bool.and_eq_true] at h
+    exact name_nobreak h.1.2
+  | field =>
+    simp only [Grammar.tokOk, Bool.and_eq_true] at h
+    exact name_nobreak h.2
+  | name => exact name_nobreak h
   | num =>
     simp only [Grammar.tokOk, numOk, Bool.and_eq_true, List.all_eq_true] at h
-    intro hm; exact absurd (h.2 _ hm) (by decide)
+    intro hm; exact absurd (h.1.2 _ hm) (by decide)
   | str =>
     cases cs with
     | nil => simp
@@ -140,15 +169,24 @@ theorem tok_nobreak (G : Grammar) {scope : List Txt} {k : Tok} {cs : Txt}
       split at h
       · next heq => injection heq with e1 e2; subst e1 e2; simp [strRest_nobreak _ h]
       · cases h
+  | lean =>
+    cases cs with
+    | nil => simp
+    | cons c cs =>
+      simp only [Grammar.tokOk] at h
+      unfold leanOk at h
+      split at h
+      · next heq => injection heq with e1 e2; subst e1 e2; simp [leanRest_nobreak _ h]
+      · cases h
 
 mutual
 theorem tree_nobreak (G : Grammar) : ∀ (t : Tree) (scope : List Txt) (c : Cat), t.Ok G scope c → '\n' ∉ t.text
   | .tok k cs, scope, _, h => tok_nobreak G (scope := scope) h.2
   | .node r ks, scope, _, h => by
-    have hr := List.all_eq_true.1 G.oneLine r h.1
-    simp only [Rule.oneLine, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hr
-    have hh : '\n' ∉ r.head := by simpa using hr.1
-    have hk := kids_nobreak G ks scope r.holes h.2.2 (fun x hx => by simpa using hr.2 x hx)
+    have hr := List.all_eq_true.1 G.drawn r h.1
+    simp only [Rule.drawn, Bool.and_eq_true, List.all_eq_true] at hr
+    have hh : '\n' ∉ r.head := fun hm => visible_ne (hr.1 _ hm) rfl
+    have hk := kids_nobreak G ks scope r.holes h.2.2 (fun x hx hm => visible_ne (hr.2 x hx _ hm) rfl)
     simp [Tree.text, hh, hk]
 theorem kids_nobreak (G : Grammar) : ∀ (ks : Kids) (scope : List Txt) (hs : List (Cat × Txt)),
     ks.Ok G scope hs → (∀ h ∈ hs, '\n' ∉ h.2) → '\n' ∉ ks.fill hs
@@ -193,8 +231,8 @@ in `unsure`. -/
 def searchDepth : Nat := 400
 
 /-- A line without indentation that does not begin an entry. -/
-def parsePlain (ix : Index G) (scope : List Txt) (cs : Txt) (tab : Tab G scope) :
-    { r : Res Line // r.Says (fun l => CandL G scope cs l ∧ l.lead = 0 ∧ l.bullet = false) } × Tab G scope :=
+def parsePlain (ix : Index G) (scope : List Txt) (cs : Txt) (tab : Tab G) :
+    { r : Res Line // r.Says (fun l => CandL G scope cs l ∧ l.lead = 0 ∧ l.bullet = false) } × Tab G :=
   match parse ix searchDepth scope .line cs tab with
   | (⟨.none, h⟩, tab) => (⟨.none, by
       rintro ⟨_, _, t⟩ ⟨⟨ho, ht⟩, rfl, rfl⟩; exact h t ⟨ho, ht⟩⟩, tab)
@@ -203,8 +241,8 @@ def parsePlain (ix : Index G) (scope : List Txt) (cs : Txt) (tab : Tab G scope) 
       rintro ⟨_, _, t'⟩ ⟨⟨ho, ht⟩, rfl, rfl⟩; rw [h.2 t' ⟨ho, ht⟩]⟩, tab)
 
 /-- A line with any indentation. -/
-def parseLead (ix : Index G) (scope : List Txt) : (cs : Txt) → (tab : Tab G scope) →
-    { r : Res Line // r.Says (CandL G scope cs) } × Tab G scope
+def parseLead (ix : Index G) (scope : List Txt) : (cs : Txt) → (tab : Tab G) →
+    { r : Res Line // r.Says (CandL G scope cs) } × Tab G
   | [], tab =>
     let (plain, tab) := parsePlain ix scope [] tab
     (⟨plain.1, by
@@ -219,7 +257,7 @@ def parseLead (ix : Index G) (scope : List Txt) : (cs : Txt) → (tab : Tab G sc
   | c :: rest, tab =>
       let (plain, tab) := parsePlain ix scope (c :: rest) tab
       -- an entry begins here
-      let (b, tab) : { r : Res Line // r.Says (fun l => CandL G scope (c :: rest) l ∧ l.lead = 0 ∧ l.bullet = true) } × Tab G scope :=
+      let (b, tab) : { r : Res Line // r.Says (fun l => CandL G scope (c :: rest) l ∧ l.lead = 0 ∧ l.bullet = true) } × Tab G :=
         if hc : c = '・' then
           let (b, tab) := parse ix searchDepth scope .line rest tab
           (match b with
@@ -235,7 +273,7 @@ def parseLead (ix : Index G) (scope : List Txt) : (cs : Txt) → (tab : Tab G sc
           rintro ⟨_, _, t⟩ ⟨⟨_, ht⟩, rfl, rfl⟩
           simp [Line.text, indent] at ht; exact hc ht.1.symm⟩, tab)
       -- one more sign of indentation
-      let (d, tab) : { r : Res Line // r.Says (fun l => CandL G scope (c :: rest) l ∧ l.lead ≠ 0) } × Tab G scope :=
+      let (d, tab) : { r : Res Line // r.Says (fun l => CandL G scope (c :: rest) l ∧ l.lead ≠ 0) } × Tab G :=
         if hc : c = '　' then
           let (d, tab) := parseLead ix scope rest tab
           (match d with
@@ -270,7 +308,7 @@ def parseLead (ix : Index G) (scope : List Txt) : (cs : Txt) → (tab : Tab G sc
           · rintro (h | h) <;> exact h.1⟩, tab)
 
 /-- All lines, each with the names introduced before it. -/
-def parseLines (ix : Index G) : (scope : List Txt) → Tab G scope → (cs : List Txt) →
+def parseLines (ix : Index G) : (scope : List Txt) → Tab G → (cs : List Txt) →
     { r : Res (List Line) // r.Says (fun ls => LinesOk G scope ls ∧ ls.map Line.text = cs) }
   | _, _, [] => ⟨.one [], ⟨trivial, rfl⟩, by rintro ls ⟨_, h⟩; simpa using h⟩
   | scope, tab, c :: cs =>
@@ -286,7 +324,7 @@ def parseLines (ix : Index G) : (scope : List Txt) → Tab G scope → (cs : Lis
         if hn : l.tree.names = [] then
           let f := parseLines ix scope tab cs
           ⟨f.1, by rw [hn]; exact f.2⟩
-        else parseLines ix (l.tree.names ++ scope) {} cs
+        else parseLines ix (l.tree.names ++ scope) tab cs
       match more with
       | ⟨.none, hm⟩ => ⟨.none, by
           rintro ls ⟨ho, ht⟩
@@ -519,50 +557,99 @@ theorem same_text {ix : Index G} {bs bs' : Blocks} (h : Accepted ix bs) (h' : Ac
 
 /-! ## The pieces handed to the browser -/
 
-/-- 意味: 画面に渡す文字の断片。どの部品（`path`、穴の番号の並び）の、どの種類の文字かを添える。 -/
+/-- 意味: 画面に渡す文字の断片の種類。 -/
+inductive Piece where
+  /-- 行の始まりの字下げと「・」。 -/
+  | lead
+  /-- 行の終わりの改行。 -/
+  | newline
+  /-- 型板の決まった語。 -/
+  | words
+  /-- それ以上分けない部品。 -/
+  | part (kind : Tok)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- 意味: 画面に渡す文字の断片。何行目の、どの部品（`path`、穴の番号の並び）の、どの種類の文字かを添える。 -/
 structure Segment where
+  line : Nat
   /-- Where in the tree of its line the piece stands: numbers of places from the root. -/
   path : List Nat
-  /-- The kind of an unsplit part; none for fixed words. -/
-  kind : Option Tok
+  kind : Piece
   text : Txt
+  deriving Inhabited
 
-def Segment.fixed (path : List Nat) (cs : Txt) : List Segment :=
-  if cs.isEmpty then [] else [⟨path, none, cs⟩]
+def Segment.words (line : Nat) (path : List Nat) (cs : Txt) : List Segment :=
+  if cs.isEmpty then [] else [⟨line, path, .words, cs⟩]
 
 mutual
-def Tree.segments : Tree → List Nat → List Segment
-  | .tok k cs, p => [⟨p, some k, cs⟩]
-  | .node r ks, p => Segment.fixed p r.head ++ ks.segments p 0 r.holes
-def Kids.segments : Kids → List Nat → Nat → List (Cat × Txt) → List Segment
+def Tree.segments (line : Nat) : Tree → List Nat → List Segment
+  | .tok k cs, p => [⟨line, p, .part k, cs⟩]
+  | .node r ks, p => Segment.words line p r.head ++ ks.segments line p 0 r.holes
+def Kids.segments (line : Nat) : Kids → List Nat → Nat → List (Cat × Txt) → List Segment
   | .nil, _, _, _ => []
   | .cons _ _, _, _, [] => []
   | .cons t ks, p, i, (_, after) :: hs =>
-    t.segments (p ++ [i]) ++ (Segment.fixed p after ++ ks.segments p (i + 1) hs)
+    t.segments line (p ++ [i]) ++ (Segment.words line p after ++ ks.segments line p (i + 1) hs)
 end
+
+/-- The signs before the words of a line. -/
+def Line.sign (l : Line) : Txt := indent l.lead (if l.bullet then ['・'] else [])
+
+def Line.segments (l : Line) (line : Nat) : List Segment :=
+  (if l.sign.isEmpty then [] else [⟨line, [], .lead, l.sign⟩]) ++ l.tree.segments line []
+
+def lineSegments : Nat → List Line → List Segment
+  | _, [] => []
+  | n, [l] => l.segments n
+  | n, l :: m :: ls => l.segments n ++ (⟨n, [], .newline, ['\n']⟩ :: lineSegments (n + 1) (m :: ls))
+
+/-- 意味: 読み下し全体の断片。字下げ、「・」、改行も含む。 -/
+def Blocks.segments (bs : Blocks) : List Segment := lineSegments 0 (bs.lines 0)
 
 def joined (ss : List Segment) : Txt := ss.flatMap Segment.text
 
 theorem joined_append (a b : List Segment) : joined (a ++ b) = joined a ++ joined b := by
   simp [joined]
 
-theorem joined_fixed (p : List Nat) (cs : Txt) : joined (Segment.fixed p cs) = cs := by
-  cases cs <;> simp [Segment.fixed, joined]
+theorem joined_words (n : Nat) (p : List Nat) (cs : Txt) : joined (Segment.words n p cs) = cs := by
+  cases cs <;> simp [Segment.words, joined]
 
 mutual
-/-- **The pieces of a line, joined, are exactly the characters of the line** that were read
-back. -/
-theorem segments_text : ∀ (t : Tree) (p : List Nat), joined (t.segments p) = t.text
+theorem tree_segments_text (n : Nat) : ∀ (t : Tree) (p : List Nat), joined (t.segments n p) = t.text
   | .tok _ _, _ => by simp [Tree.segments, Tree.text, joined]
   | .node r ks, p => by
-    rw [Tree.segments, joined_append, joined_fixed, Tree.text, kids_segments_text ks p 0 r.holes]
-theorem kids_segments_text : ∀ (ks : Kids) (p : List Nat) (i : Nat) (hs : List (Cat × Txt)),
-    joined (ks.segments p i hs) = ks.fill hs
+    rw [Tree.segments, joined_append, joined_words, Tree.text, kids_segments_text n ks p 0 r.holes]
+theorem kids_segments_text (n : Nat) : ∀ (ks : Kids) (p : List Nat) (i : Nat) (hs : List (Cat × Txt)),
+    joined (ks.segments n p i hs) = ks.fill hs
   | .nil, _, _, _ => by simp [Kids.segments, Kids.fill, joined]
   | .cons _ _, _, _, [] => by simp [Kids.segments, Kids.fill, joined]
   | .cons t ks, p, i, (_, after) :: hs => by
-    rw [Kids.segments, joined_append, joined_append, joined_fixed, segments_text t,
-      kids_segments_text ks p (i + 1) hs, Kids.fill]
+    rw [Kids.segments, joined_append, joined_append, joined_words, tree_segments_text n t,
+      kids_segments_text n ks p (i + 1) hs, Kids.fill]
 end
+
+theorem indent_append : ∀ (n : Nat) (a b : Txt), indent n a ++ b = indent n (a ++ b)
+  | 0, _, _ => rfl
+  | n + 1, a, b => by simp [indent, indent_append n a b]
+
+theorem line_segments_text (l : Line) (n : Nat) : joined (l.segments n) = l.text := by
+  have h : joined (if l.sign.isEmpty then [] else [⟨n, [], .lead, l.sign⟩]) = l.sign := by
+    cases l.sign <;> simp [joined]
+  rw [Line.segments, joined_append, h, tree_segments_text, Line.sign, indent_append, Line.text]
+  cases l.bullet <;> simp
+
+theorem lineSegments_text : ∀ (ls : List Line) (n : Nat), joined (lineSegments n ls) = joinLines (ls.map Line.text)
+  | [], _ => rfl
+  | [l], n => by simp [lineSegments, joinLines, line_segments_text]
+  | l :: m :: ls, n => by
+    have ih := lineSegments_text (m :: ls) (n + 1)
+    simp only [List.map_cons] at ih
+    rw [lineSegments, joined_append, line_segments_text, List.map_cons, List.map_cons, joinLines, ← ih]
+    simp [joined]
+
+/-- **The pieces handed to the browser, joined, are exactly the characters of the reading**,
+the indentation, the signs of the entries and the line breaks included. With `read_sound`:
+exactly the characters the structure was read back from. -/
+theorem segments_text (bs : Blocks) : joined bs.segments = bs.text := lineSegments_text _ 0
 
 end Flowtract.Reading
