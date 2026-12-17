@@ -474,6 +474,17 @@ def cause_of(out):
     return doc.get("cause") if isinstance(doc, dict) else None
 
 
+def names_path(out, project, rel):
+    """Whether the JSON end is about the path `rel` below the project as typed (member `path`), the message
+    names it too, and says what to do."""
+    try:
+        doc = json.loads(out)
+    except ValueError:
+        return False
+    path = f"{project}/{rel}" if rel else str(project)
+    return doc.get("path") == path and path in doc.get("message", "") and "What to do: " in doc.get("message", "")
+
+
 def check_end_document(out, code, what):
     """With --format json, the standard output is one JSON document with the exit code and a reason."""
     try:
@@ -1032,7 +1043,7 @@ def check_identity(r, made):
                 "tool": {"name": "flowtract", "version": "0"},
                 "project": {"systems": f"{TEST}.systems", "evidence": f"{TEST}.evidence", "specification": [f"{TEST}.Requirements"], "proofs": [f"{TEST}.Proofs"],
                             "goals": f"{TEST}.Goals", "src": str(copy_dir(strong).resolve()), "build": str((copy_dir(strong) / ".lake" / "build").resolve()),
-                            "run": str(run_dir(strong).resolve()), "asFound": [str(made.formal.resolve())], "formal": [str(made.formal.resolve())]}}
+                            "run": str(run_dir(strong).resolve()), "asFound": [str(made.formal.resolve())], "asFoundNames": ["<formal>"], "formal": [str(made.formal.resolve())]}}
 
     def ask(args, doc):
         p = subprocess.run([str(r.verifier), *args], input=json.dumps(doc).encode("utf-8"), capture_output=True, env=env)
@@ -1137,6 +1148,7 @@ def check_removal(r, made):
             check(not says_established(out, err), f"{name}: nothing printed says that the verification is established")
             check(os.path.lexists(link), f"{name}: the link itself was not removed")
             check(cause_of(out) == cause, f"{name}: the end names the cause {cause} (it names {cause_of(out)!r})")
+            check(names_path(out, project, at.as_posix()), f"{name}: and the path of the link, with what to do ({text(out)[:600]})")
         print(f"  {name:<24} exit {code}; the files of the user are {'intact' if intact else 'NOT INTACT'}")
         unlink_directory(link)
 
@@ -1171,6 +1183,7 @@ def check_lakefile(r, made):
     (project / "lakefile.lean").write_text("import Lake\nopen Lake DSL\npackage «shop-fixture»\nlean_lib Shop\n", encoding="utf-8", newline="\n")
     code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
     check(code == 4 and not says_established(out, err) and cause_of(out) == "lakefileNotToml", f"a project with a lakefile.lean ends with 4 and the cause lakefileNotToml (exit {code}, {cause_of(out)!r})")
+    check(names_path(out, project, "lakefile.lean"), f"and the path of the file, with what to do ({text(out)[:600]})")
     check_end_document(out, code, "lakefile.lean (json)")
     check(not (project / AREA).exists(), "nothing was made in that project")
     (project / "lakefile.lean").unlink()
@@ -1189,6 +1202,7 @@ def check_lakefile(r, made):
     for operation, args in (("verify", r.pipeline("dataform", project)), ("check", ["--artifact", "requirement", "--project", project]), ("instruct", ["--task", "prove", *r.pipeline("dataform", project)])):
         code3, out, err = r.run(operation, [*args, "--format", "json"])
         check(code3 == 3 and not says_established(out, err) and cause_of(out) == "manifestMissing", f"{operation} on a project without lake-manifest.json ends with 3 and the cause manifestMissing (exit {code3}, {cause_of(out)!r})")
+        check(names_path(out, project, "lake-manifest.json"), f"and the path of the manifest, with what to do ({text(out)[:600]})")
         check_end_document(out, code3, f"no manifest, {operation} (json)")
         check(tree_state(project) == before, f"{operation}: no manifest, no build area and nothing else was made in that project")
     print(f"  no lake-manifest.json: exit {code3}, nothing made in the project")
@@ -1439,6 +1453,8 @@ def check_formal_package(r, made):
     check(second[0] == 3 and second[3] == "formalPackageNotOfThisTool" and not second[2],
           f"a module that the tool does not have, in the package named like the formal package: unusable input, nothing established (exit {second[0]}, cause {second[3]!r})")
     check_end_document(second[4], second[0], "a module the tool does not have (json)")
+    told = json.loads(second[4])
+    check(str(told.get("path", "")).endswith("/Flowtract/CheckAdded.olean") and told["path"] in told["message"] and "What to do: " in told["message"], f"and the end names the compiled file, with what to do ({text(second[4])[:900]})")
     proofs.write_bytes(honest)
     (copy / "Flowtract" / "CheckAdded.lean").unlink()
     again = verified(r, project)
@@ -1541,16 +1557,22 @@ def check_package_places(r, made):
         set_proofs(project, SAT + f'\n\ntheorem rowsFromOrders : {GOAL} := by\n  first\n    | exact fun _ _ _ _ _ => (rfl : Helper.flag = "yes")\n    | sorry', ITEM % "")
         return project, directory, flag
 
-    def every_command(project):
+    def every_command(project, about=None):
         """The ends (exit, cause) of verify, check (both artifacts) and instruct, and the end of translate
-        (exit, what it printed)."""
+        (exit, what it printed). `about`: the path, from the project, that every end must name."""
         ends = []
         for operation, extra in (("verify", []), ("check", ["--artifact", "proof"]), ("check", ["--artifact", "requirement"]), ("instruct", ["--task", "prove"])):
             code, out, err = r.run(operation, [*r.pipeline("dataform", project), "--format", "json", *extra])
             ends.append((code, cause_of(out), says_established(out, err)))
+            if about is not None:
+                check(names_path(out, project, about), f"{operation} {' '.join(extra)}: the end names the path {about}, with what to do ({text(out)[:900]})")
         p = subprocess.run([str(r.dev), "translate", "--translator", str(r.verifier.with_name("flowtract-translate" + suffix)), "--generator", str(r.generator),
                             "--analyzer-bundle", str(r.bundle), *[str(a) for a in r.pipeline("dataform", project)], "--format", "json"], capture_output=True, env=r.env)
         r.runs += 1
+        if about is not None:
+            # (exit 3 is one JSON object on the error output, with members for the cause and the path; 4 is text)
+            said = text(p.stderr)
+            check(names_path(said, project, about) if p.returncode == 3 else f"{project}/{about}" in said and "What to do: " in said, f"translate: the end names the path {about}, with what to do ({said[:900]})")
         return ends, (p.returncode, text(p.stdout) + text(p.stderr))
 
     # --- inside the packages directory of the project: lake's default one, and one the lakefile names
@@ -1583,7 +1605,7 @@ def check_package_places(r, made):
     (directory / "lakefile.lean").write_text(f'import Lake\nopen Lake DSL\npackage helper where\n  buildDir := "{(parent / "lean-lakefile" / "elsewhere").as_posix()}"\nrequire «flowtract-formal» from "{made.formal.resolve().as_posix()}"\n@[default_target] lean_lib Helper\n', encoding="utf-8", newline="\n")
     built = lake_build(r, project, f"{TEST}.Proofs")
     if check(built.returncode == 0, f"lakefile.lean: the project builds with lake ({text(built.stdout + built.stderr)[-300:]})"):
-        ends, translated = every_command(project)
+        ends, translated = every_command(project, "../helper/lakefile.lean")
         check(all(code == 4 and cause == "lakefileNotToml" and not established for code, cause, established in ends),
               f"a package required by a local path that is configured by a lakefile.lean: verify, check and instruct end with 4 and the cause lakefileNotToml ({[(c, k) for c, k, _ in ends]})")
         check(translated[0] == 4 and "lakefileNotToml" in translated[1] and "TRANSLATION SUCCEEDED" not in translated[1], f"and translate ends with 4 and names the same rule (exit {translated[0]})")
@@ -1607,6 +1629,7 @@ def check_package_places(r, made):
     set_proofs(project, WEAK_PROOF, ITEM % "")
     (project / "Shop" / ".Lake").mkdir()
     end = verified(r, project)
+    check(names_path(end[4], project, "Shop/.Lake"), f"a directory named .Lake: the end names the path, with what to do ({text(end[4])[:600]})")
     check(end[0] == 3 and end[3] == "sourcesNotCopied" and not end[2], f"a directory named .Lake: unusable input with the cause sourcesNotCopied (exit {end[0]}, cause {end[3]!r})")
     (project / "Shop" / ".Lake").rmdir()
     gone = project.parent / "gone-directory"
@@ -1616,7 +1639,7 @@ def check_package_places(r, made):
         # unchanged directories in turn gave, in 5 of 40 runs, a copy that mixed the two): a link to a
         # directory inside the copied set is refused by every command
         (gone / "Extra.lean").write_text("def Extra.x := 1\n", encoding="utf-8", newline="\n")
-        ends, translated = every_command(project)
+        ends, translated = every_command(project, "Shop/nowhere")
         check(all(code == 3 and cause == "sourcesNotCopied" and not established for code, cause, established in ends),
               f"a link to a directory inside the project: verify, check and instruct end with 3 and the cause sourcesNotCopied ({[(c, k) for c, k, _ in ends]})")
         check(translated[0] == 3 and "sourcesNotCopied" in translated[1] and "TRANSLATION SUCCEEDED" not in translated[1], f"and translate ends with 3 and names the same rule (exit {translated[0]})")
@@ -1638,6 +1661,24 @@ def check_package_places(r, made):
     except OSError:
         print("  a symbolic link to a file could not be made here (on Windows it needs a right of its own): not checked")
 
+    # --- the directory of a package is a link whose way this program cannot take (two links that lead to one
+    # another): which path, at which entry, and what to do
+    project = made.project("dataform", "circle")
+    one, two = project.parent / "circle-one", project.parent / "circle-two"
+    if link_directory(one, two) and link_directory(two, one):
+        manifest = json.loads((project / "lake-manifest.json").read_text(encoding="utf-8"))
+        manifest["packages"].append({"type": "path", "name": "helper", "manifestFile": "lake-manifest.json", "inherited": False, "dir": "../circle-one", "configFile": "lakefile.toml"})
+        (project / "lake-manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8", newline="\n")
+        ends, translated = every_command(project, "../circle-one")
+        check(all(code == 3 and cause == "namedPathNotFollowed" and not established for code, cause, established in ends),
+              f"the directory of a package is a link that leads back to itself: verify, check and instruct end with 3 and the cause namedPathNotFollowed ({[(c, k) for c, k, _ in ends]})")
+        check(translated[0] == 3 and "namedPathNotFollowed" in translated[1], f"and translate ends with 3 and names the same rule (exit {translated[0]})")
+        print(f"  the directory of a package is a link that leads back to itself: exits {[c for c, _, _ in ends]}, translate exit {translated[0]}")
+    else:
+        print("  a link could not be made here: links that lead to one another not checked")
+    unlink_directory(one)
+    unlink_directory(two)
+
     # --- the manifest names another configuration file for a package required by a local path (edited by
     # hand; found by the confirmation review: the file named the build directory, and the package was
     # judged by its stale compilation): outside the supported range, for every command
@@ -1651,7 +1692,7 @@ def check_package_places(r, made):
             if package["name"] == "helper":
                 package["configFile"] = "alt.toml"
         (project / "lake-manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8", newline="\n")
-        ends, translated = every_command(project)
+        ends, translated = every_command(project, "lake-manifest.json")
         check(all(code == 4 and cause == "lakefileNotToml" and not established for code, cause, established in ends),
               f"a package required by a local path for which the manifest names another configuration file: verify, check and instruct end with 4 and the cause lakefileNotToml ({[(c, k) for c, k, _ in ends]})")
         check(translated[0] == 4 and "lakefileNotToml" in translated[1] and "TRANSLATION SUCCEEDED" not in translated[1], f"and translate ends with 4 and names the same rule (exit {translated[0]})")

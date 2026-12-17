@@ -136,7 +136,8 @@ judgement:
   `firstPhaseBuiltMore` — after the first phase of the build the build area holds a
   compiled module that is not one of the files read as the
   specification —, `specificationChanged`). An end without such a rule has no member
-  `cause`;
+  `cause`. Some ends also have the member `path`: the path the end is about, as the caller
+  would write it (`endDocument`);
 * the names of the files written with `--out` (`reportFile`, `goalsFile`, `packageFile`,
   `instructionsFile`) and that `verify --out` writes its report also when the verification
   is not established.
@@ -271,9 +272,12 @@ and, so that it cannot be read as a result, `established: false` for `verify`,
 (the names of the files written, for an end that wrote its result with `--out`). `cause`,
 where there is one, is a word of this program for the rule that ended the run (finer than
 `reason.code`, for programs that read the document; the list of the words is in the head
-of this file); it takes no part in the exit code. -/
+of this file); it takes no part in the exit code. `path`, where there is one, is the path
+the end is about (a link that is refused, a file that has to be changed), written as the
+caller would write it: below the project as typed, or below the directory of a package as
+the manifest of the project writes it (`<package NAME>` for an absolute one). -/
 def endDocument (sh : Shape) (o : Cli.Outcome) (detail : String) (message : String)
-    (more : List (String × Adapter.Json) := []) (cause : String := "") : String :=
+    (more : List (String × Adapter.Json) := []) (cause : String := "") (path : String := "") : String :=
   Verify.renderDocument (.obj (
     [("schema", .str (match sh.operation with
         | "verify" => Verify.outputFormat
@@ -287,7 +291,8 @@ def endDocument (sh : Shape) (o : Cli.Outcome) (detail : String) (message : Stri
       | _, .delivered => [("delivered", .bool true)]
       | _, _ => [("delivered", .bool false)]) ++
     [("target", .str sh.target), ("exit", nat (Cli.exitCode o)), ("reason", Verify.reasonJson o),
-     ("detail", .str detail)] ++ (if cause.isEmpty then [] else [("cause", .str cause)]) ++ more))
+     ("detail", .str detail)] ++ (if cause.isEmpty then [] else [("cause", .str cause)]) ++
+     (if path.isEmpty then [] else [("path", .str path)]) ++ more))
 
 /-- **The first line as it is printed outside a JSON document** (on the standard error,
 and as the first line of the text form of `check`): one physical line. The first line names
@@ -300,31 +305,33 @@ def firstLine (message : String) : String := Verify.oneLine message
 
 /-- An end without a report: the first line and one line of detail on the standard error;
 with `--format json` also the document `endDocument` on the standard output. -/
-def endOf (sh : Shape) (o : Cli.Outcome) (detail : String) (cause : String := "") : End :=
+def endOf (sh : Shape) (o : Cli.Outcome) (detail : String) (cause : String := "")
+    (path : String := "") : End :=
   let headline := Verify.headline sh.target o
   { exit := Cli.exitCode o
-    stdout := if sh.json then endDocument sh o detail headline [] cause else ""
+    stdout := if sh.json then endDocument sh o detail headline [] cause path else ""
     stderr := firstLine headline ++ "\n" ++ (if detail.isEmpty then "" else detail ++ "\n") }
 
 def unsupported (sh : Shape) (what : String) : End :=
   endOf sh (.unsupported (.artifact [("", "invocation", what)])) ("not supported: " ++ what)
 
-def unusable (sh : Shape) (detail : String) (cause : String := "") : End :=
-  endOf sh (.input (.artifact detail)) ("unusable input: " ++ detail) cause
+def unusable (sh : Shape) (detail : String) (cause : String := "") (path : String := "") : End :=
+  endOf sh (.input (.artifact detail)) ("unusable input: " ++ detail) cause path
 
 def failed (sh : Shape) (detail : String) : End := endOf sh (.failed detail) ""
 
 /-- **An end the shell decided**, worded here (`--shell-end`): `usage` (the argument list
 is not pairs), `input` (unusable input), `unsupported` (outside the supported range),
 `failed` (a failure of the processing). The exit
-code is the one of the kind. `cause`: the word of the shell for its rule, if it gave one. -/
-def shellEnd (sh : Shape) (kind message : String) (cause : String := "") : Except String End :=
+code is the one of the kind. `cause`: the word of the shell for its rule, if it gave one; `path`: the path the end is about, if
+it gave one (both are handed on into the JSON end). -/
+def shellEnd (sh : Shape) (kind message : String) (cause path : String := "") : Except String End :=
   match kind with
-  | "usage" => pure (endOf sh (.usage .incompleteSelection) ("wrong use: " ++ message) cause)
-  | "input" => pure (unusable sh message cause)
+  | "usage" => pure (endOf sh (.usage .incompleteSelection) ("wrong use: " ++ message) cause path)
+  | "input" => pure (unusable sh message cause path)
   | "unsupported" =>
-    pure (endOf sh (.unsupported (.artifact [("", "invocation", message)])) ("not supported: " ++ message) cause)
-  | "failed" => pure (endOf sh (.failed "see the next line") ("failure of the processing: " ++ message) cause)
+    pure (endOf sh (.unsupported (.artifact [("", "invocation", message)])) ("not supported: " ++ message) cause path)
+  | "failed" => pure (endOf sh (.failed "see the next line") ("failure of the processing: " ++ message) cause path)
   | other => throw ("input document: unknown kind " ++ other)
 
 open Lean Elab Term in
@@ -455,6 +462,8 @@ structure ProjectIn where
   /-- The directories of the packages whose compiled modules are used as `lake` finds them
   (resolved): the packages directory of the project and the formal package of Flowtract. -/
   asFound : List String
+  /-- What each directory of `asFound` is called in a message, in the same order. -/
+  asFoundNames : List String
   /-- Those of the directories `asFound` that are a package the project names by a local
   path under the name of the formal package of Flowtract (resolved). A module read from
   one of them must be a compiled module this program was built with
@@ -487,7 +496,7 @@ def stepDoc (j : Json) : Except String StepDoc := do
   let t ← Reader.field j "tool"
   Reader.onlyKeys "tool" ["name", "version"] t
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build", "run", "asFound", "formal"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build", "run", "asFound", "asFoundNames", "formal"] p
   pure { operation := ← Reader.strField j "operation"
          options := ← (← Reader.arrField j "options").mapM Reader.optionIn
          tool := (← Reader.strField t "name", ← Reader.strField t "version")
@@ -497,6 +506,7 @@ def stepDoc (j : Json) : Except String StepDoc := do
              goals := ← Reader.strField p "goals", src := ← Reader.strField p "src"
              build := ← Reader.strField p "build", run := ← Reader.strField p "run"
              asFound := ← strList p "asFound"
+             asFoundNames := ← strList p "asFoundNames"
              formal := ← strList p "formal" }
          specificationFiles := ← match (j.getObjVal? "specificationFiles").toOption with
            | none => pure none
@@ -678,9 +688,9 @@ def loadProject (p : Plan) (cfg : ProjectIn) (proofs : Bool) (own : Bool) : IO (
     | .ok b => pure b
     | .error (cause, e) => return .error (unusable p.shape e cause)
   -- a package used as found under the name of the formal package is the one of this tool
-  let formal ← try Generator.Formal.check l.env (cfg.formal.map System.FilePath.mk) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined (" ++ ((toString e).splitOn "\n").headD "" ++ "); nothing was verified"))
-  if let some fault := formal then
-    return .error (unusable p.shape fault "formalPackageNotOfThisTool")
+  let formal ← try Generator.Formal.check l.env (cfg.formal.map System.FilePath.mk) ((cfg.asFound.map System.FilePath.mk).zip cfg.asFoundNames) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined (" ++ ((toString e).splitOn "\n").headD "" ++ "); nothing was verified", ""))
+  if let some (fault, file) := formal then
+    return .error (unusable p.shape fault "formalPackageNotOfThisTool" file)
   if let some m := (modules.filter fun m => !semanticsModules.contains m).find? fun m => !built.contains m.toName then
     return .error (unusable p.shape (notOfThisRun ("the module " ++ m ++ ", which flowtract.toml names under [verify],")) "moduleNotOfThisRun")
   -- what is read as the specification does not contain a module of the proofs or of the goals
@@ -1047,10 +1057,11 @@ def main (args : List String) : IO UInt32 := do
   | ["--shell-end", operation] =>
     let parsed : Except String Verifier.End := do
       let j ← Translator.parseStrict "the input" input
-      Reader.onlyKeys "the document" ["options", "kind", "message", "cause"] j
+      Reader.onlyKeys "the document" ["options", "kind", "message", "cause", "path"] j
       let options ← (← Reader.arrField j "options").mapM Reader.optionIn
       Verifier.shellEnd (Verifier.Shape.of operation options) (← Reader.strField j "kind")
         (← Reader.strField j "message") (← Reader.strField j "cause")
+        (← Reader.strField j "path")
     match parsed with
     | .error e => fail e
     | .ok e => put (Verifier.finalJ e)

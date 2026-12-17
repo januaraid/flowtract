@@ -892,7 +892,9 @@ formal model. What it rests on and does not establish:
   mapping is open, and on Linux only when the pages are written back, so that a program
   that changes a file through a mapping and changes it back between the readings is not
   seen (the confirmation review obtained a mixed copy in 6 of 30 runs against such a
-  program; a stated limit, reported to the owner as an open item); a program that sets
+  program; a stated limit: by the owner's decision inconsistency from ordinary editing is
+  prevented, and a complete defence against an outside program that deliberately swaps
+  and restores files during a verification is out of scope); a program that sets
   the times of a file back; a file system that does not keep these facts or has another clock
   than the machine. Links at or above the paths the caller names (the project directory,
   the paths of the compiled artifacts) and above the directory of a package named by a

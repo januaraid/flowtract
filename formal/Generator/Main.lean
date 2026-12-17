@@ -574,8 +574,8 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
       return 5
     IO.eprintln said; return 3
   -- a package used as found under the name of the formal package is the one of this tool
-  let fault ← try Formal.check env (a.formal.map System.FilePath.mk) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined: " ++ toString e))
-  if let some f := fault then IO.eprintln s!"formalPackageNotOfThisTool: {f}"; return 3
+  let fault ← try Formal.check env (a.formal.map System.FilePath.mk) (a.asFound.map fun d => (System.FilePath.mk d, d)) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined: " ++ toString e, ""))
+  if let some (f, _) := fault then IO.eprintln s!"formalPackageNotOfThisTool: {f}"; return 3
   -- where the modules were read from: the copy this run compiled, a package used as found,
   -- the Lean distribution or the library directory of this tool
   if let some runDir := a.run then

@@ -53,7 +53,7 @@ use flowtract_core::read as core;
 use flowtract_core::value::Value;
 
 use crate::bounded::{self, Bounds, Ended, Limits, Stopped, DEFAULT_LIMITS};
-use crate::stamp::{self, Pin, Stamp, Unsettled};
+use crate::stamp::{self, Named, Pin, Stamp, Unsettled};
 use crate::Outcome;
 
 /// Which reading of the artifacts.
@@ -309,7 +309,7 @@ fn artifact(option: &str, pin: &Pin, seen: &mut Seen, label: &str) -> Value {
 /// The input document for the options given: every occurrence of `compiled`,
 /// `compiled-incremental` and `compiled-full-refresh` is read from disk, in the order typed.
 pub fn input_document(options: &[(String, String)]) -> Value {
-    let paths: Vec<PathBuf> = named(options).into_iter().map(|(_, path)| path).collect();
+    let paths: Vec<PathBuf> = Named::paths(&named(options));
     // one reading, nothing compared: a path whose chain keeps changing is resolved as it is found
     let pins = stamp::pin(&paths, false).unwrap_or_else(|_| paths.iter().map(|p| Pin::unpinned(p)).collect());
     reading(options, Reading::Once, &pins).0
@@ -320,10 +320,18 @@ fn artifact_options(options: &[(String, String)]) -> impl Iterator<Item = &(Stri
     options.iter().filter(|(k, _)| k == "compiled" || k == "compiled-incremental" || k == "compiled-full-refresh")
 }
 
-/// The paths the artifact options name, in the order typed: what each is called in a message, and the
-/// path made absolute as typed (`stamp::absolute`; to be pinned with `stamp::pin`).
-pub(crate) fn named(options: &[(String, String)]) -> Vec<(String, PathBuf)> {
-    artifact_options(options).enumerate().map(|(i, (k, v))| (format!("the path of --{} (the {}. artifact option)", k, i + 1), stamp::absolute(Path::new(v)))).collect()
+/// The paths the artifact options name, in the order typed (to be pinned with `stamp::pin`).
+pub(crate) fn named(options: &[(String, String)]) -> Vec<Named> {
+    artifact_options(options).enumerate().map(|(i, (k, v))| Named { called: format!("the path of --{} (the {}. artifact option)", k, i + 1), typed: v.clone(), path: stamp::absolute(Path::new(v)) }).collect()
+}
+
+/// The path, as the caller would write it, of something a reading saw under the name `label` (`Seen`: what
+/// the named path is called, and behind it the path below that directory, if there is one).
+fn as_written(options: &[(String, String)], label: &str) -> String {
+    named(options)
+        .iter()
+        .find_map(|n| label.strip_prefix(n.called.as_str()).map(|below| if below.is_empty() { n.typed.clone() } else { format!("{}/{}", n.typed.trim_end_matches(['/', '\\']), below.trim_start()) }))
+        .unwrap_or_default()
 }
 
 /// One reading of the artifacts the options name, below the places their paths were pinned to (`pins`:
@@ -331,16 +339,17 @@ pub(crate) fn named(options: &[(String, String)]) -> Vec<(String, PathBuf)> {
 pub(crate) fn reading(options: &[(String, String)], reading: Reading, pins: &[Pin]) -> (Value, Seen) {
     let mut seen = Seen::new(reading);
     let labels = named(options);
-    let artifacts = artifact_options(options).zip(pins).zip(&labels).map(|(((k, _), pin), (label, _))| artifact(k, pin, &mut seen, label)).collect();
+    let artifacts = artifact_options(options).zip(pins).zip(&labels).map(|(((k, _), pin), n)| artifact(k, pin, &mut seen, &n.called)).collect();
     (core::input(options, artifacts), seen)
 }
 
 /// Whether a first and a second reading agree: the documents (which carry the bytes of every file as
 /// parsed and their SHA-256), the places the named paths resolved to, and the stamps of every file and
-/// directory read. `Err`: what differs, without a path of the machine.
-pub(crate) fn agree(first: &(Value, Seen), second: &(Value, Seen)) -> Result<(), String> {
+/// directory read. `Err`: the path that differs, as the caller would write it (`options`: as typed; empty
+/// where there is none), and how, without a path of the machine.
+pub(crate) fn agree(options: &[(String, String)], first: &(Value, Seen), second: &(Value, Seen)) -> Result<(), (String, String)> {
     if let Some(moving) = first.1.moving.as_ref().or(second.1.moving.as_ref()) {
-        return Err(format!("{} was being written while it was read (a time of its last change is too close to the reading, or lies after its start)", moving));
+        return Err((as_written(options, moving), format!("{} was being written while it was read (a time of its last change is too close to the reading, or lies after its start)", moving)));
     }
     let sorted = |seen: &Seen| {
         let mut stamps = seen.stamps.clone();
@@ -350,11 +359,11 @@ pub(crate) fn agree(first: &(Value, Seen), second: &(Value, Seen)) -> Result<(),
     let (a, b) = (sorted(&first.1), sorted(&second.1));
     if a != b {
         let differs = a.iter().find(|x| !b.contains(x)).or_else(|| b.iter().find(|x| !a.contains(x))).map(|x| x.0.clone()).unwrap_or_default();
-        return Err(format!("{} was changed, replaced, added or removed between the two readings (which file or directory it is, its size or the times of its last change)", differs));
+        return Err((as_written(options, &differs), format!("{} was changed, replaced, added or removed between the two readings (which file or directory it is, its size or the times of its last change)", differs)));
     }
     if first.0 != second.0 {
         // (every file read is among the stamps with a value of its bytes: this is not expected)
-        return Err("what was read differs at the second reading".to_string());
+        return Err((String::new(), "what was read differs at the second reading".to_string()));
     }
     Ok(())
 }
@@ -370,20 +379,19 @@ pub(crate) fn agree(first: &(Value, Seen), second: &(Value, Seen)) -> Result<(),
 /// compile result — is so not taken for a compile result: the reading is repeated a few times and then
 /// given up (`Err`: the message; unusable input).
 pub(crate) fn stable_input_document(options: &[(String, String)]) -> Result<Value, String> {
-    let mut difference = String::new();
+    let mut difference = (String::new(), String::new());
+    let named = named(options);
+    let paths = Named::paths(&named);
     for attempt in 0..3 {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
         let start = stamp::now();
-        let (labels, paths): (Vec<String>, Vec<PathBuf>) = named(options).into_iter().unzip();
-        let label = |i: usize| labels.get(i).map(String::as_str).unwrap_or("a named path").to_string();
-        let chain_moves = |i: usize| format!("{}: a link or a directory at or above it was exchanged or pointed elsewhere while the artifacts were read", label(i));
-        let not_followed = |i: usize, why: &str| format!("namedPathNotFollowed: {} cannot be used: {}. Flowtract follows the links at or above a path the caller names only where it can take the way through them itself and watch it while the files are read; name the place the link leads to. Nothing was read further", label(i), why);
+        let chain_moves = |i: usize| named.get(i).map(|n| (n.typed.clone(), format!("{}: a link or a directory at or above it was exchanged or pointed elsewhere while the artifacts were read", n.called))).unwrap_or_default();
         // every named path is pinned in one step before anything is read, and again after everything was read twice
         let pins = match stamp::pin(&paths, true) {
             Ok(pins) => pins,
-            Err(stamp::Unpinned(i, Some(why))) => return Err(not_followed(i, &why)),
+            Err(stamp::Unpinned(i, Some(by))) => return Err(format!("namedPathNotFollowed: {}. Nothing was read further", named[i].blocked(&by))),
             Err(stamp::Unpinned(i, None)) => {
                 difference = chain_moves(i);
                 continue;
@@ -391,7 +399,7 @@ pub(crate) fn stable_input_document(options: &[(String, String)]) -> Result<Valu
         };
         let first = reading(options, Reading::First, &pins);
         let second = reading(options, Reading::Second(start), &pins);
-        if let Err(what) = agree(&first, &second) {
+        if let Err(what) = agree(options, &first, &second) {
             difference = what;
             continue;
         }
@@ -401,7 +409,11 @@ pub(crate) fn stable_input_document(options: &[(String, String)]) -> Result<Valu
             Err(stamp::Unpinned(i, _)) => difference = chain_moves(i),
         }
     }
-    Err(format!("sourcesChanging: the compiled artifacts kept changing while they were read (3 attempts of two readings each; the last difference: {}): Flowtract reads one consistent content of the artifacts. Run the command again when the compile has ended and nothing is writing the files; nothing was read further", difference))
+    Err(format!(
+        "sourcesChanging: the compiled artifacts kept changing while they were read (3 attempts of two readings each; the last difference, at {}: {}): Flowtract reads one consistent content of the artifacts. What to do: wait until the compile has ended and nothing is writing the files, and run the command again; nothing was read further",
+        if difference.0.is_empty() { "no single path" } else { &difference.0 },
+        difference.1
+    ))
 }
 
 /// Reading can meet deeply nested JSON: it runs on a thread with a large stack.

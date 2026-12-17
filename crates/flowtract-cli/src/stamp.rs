@@ -165,10 +165,52 @@ pub(crate) struct Pin {
     chain: Vec<Step>,
 }
 
-/// Why paths could not be pinned: the index of the path, and — `Some` — why its way cannot be taken by
-/// this code at all (a link whose target it cannot follow itself, an entry that cannot be looked at);
-/// `None`: the way kept changing.
-pub(crate) struct Unpinned(pub(crate) usize, pub(crate) Option<String>);
+/// The entry at which the way of a path cannot be taken by this code, and why.
+#[derive(Clone, Debug)]
+pub(crate) struct Blocked {
+    at: PathBuf,
+    why: String,
+}
+
+/// Why paths could not be pinned: the index of the path, and — `Some` — where and why its way cannot be
+/// taken by this code at all (a link whose target it cannot follow itself, an entry that cannot be looked
+/// at); `None`: the way kept changing.
+pub(crate) struct Unpinned(pub(crate) usize, pub(crate) Option<Blocked>);
+
+/// A path the caller names (an option, the directory of a package in the manifest).
+#[derive(Clone)]
+pub(crate) struct Named {
+    /// What it is called in a message.
+    pub(crate) called: String,
+    /// The path as the caller wrote it, for a message.
+    pub(crate) typed: String,
+    /// The path made absolute, not resolved (`absolute`).
+    pub(crate) path: PathBuf,
+}
+
+impl Named {
+    /// The paths to be pinned.
+    pub(crate) fn paths(named: &[Named]) -> Vec<PathBuf> {
+        named.iter().map(|n| n.path.clone()).collect()
+    }
+
+    /// Where the way of this path is blocked, why, and what to do. The entry is named by its whole path
+    /// where the caller wrote that path, by its path from the working directory where it lies below that,
+    /// and by its name alone otherwise (an absolute path the caller did not write is not printed).
+    pub(crate) fn blocked(&self, by: &Blocked) -> String {
+        let last = by.at.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "the root directory".to_string());
+        let below = std::env::current_dir().ok().and_then(|d| by.at.strip_prefix(d).ok().map(Path::to_path_buf)).filter(|p| !p.as_os_str().is_empty());
+        let entry = match below {
+            _ if Path::new(&self.typed).is_absolute() && self.path.starts_with(&by.at) => crate::shown(&by.at),
+            Some(below) => crate::shown(&below),
+            None => format!("{} (an entry on the way to it, named here without its directory)", last),
+        };
+        format!(
+            "{}, {}, cannot be used: the way to it passes through {}, and {}. Links at or above a path that is named are followed only where this program can take the way through them itself, so that it can tell whether they were pointed elsewhere while the files were read. What to do: name the directory the link leads to directly (for a package, in `path` of its [[require]] in lakefile.toml, followed by `lake update`), or make the link again with the ordinary path of that directory as its target",
+            self.called, self.typed, entry, by.why
+        )
+    }
+}
 
 impl Pin {
     /// `path` resolved as it is found, without a chain (for a single reading that is compared with nothing).
@@ -200,10 +242,10 @@ fn identity_at(path: &Path) -> std::io::Result<(u64, u128)> {
 
 /// The chain of `path` (absolute), appended to `out`. `Ok(false)`: the way ends at an entry that is not
 /// there. `Err`: the way cannot be taken with certainty.
-fn walk(path: &Path, out: &mut Vec<Step>, depth: u32) -> std::io::Result<bool> {
+fn walk(path: &Path, out: &mut Vec<Step>, depth: u32) -> Result<bool, Blocked> {
     use std::path::Component;
     if depth > 40 {
-        return Err(std::io::Error::other("too many links on the way"));
+        return Err(Blocked { at: path.to_path_buf(), why: "more than 40 links follow one another there (a link that leads back to itself is one way to this)".to_string() });
     }
     let mut at = PathBuf::new();
     for component in path.components() {
@@ -212,20 +254,21 @@ fn walk(path: &Path, out: &mut Vec<Step>, depth: u32) -> std::io::Result<bool> {
             continue;
         }
         let name = at.to_string_lossy().into_owned();
+        let blocked = |e: std::io::Error| Blocked { at: at.clone(), why: format!("it cannot be looked at ({})", e) };
         let kind = match fs::symlink_metadata(&at) {
             Ok(m) => m.file_type(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 out.push(Step::Missing(name));
                 return Ok(false);
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err(blocked(e)),
         };
-        let stamp = of_link(&at)?;
+        let stamp = of_link(&at).map_err(blocked)?;
         if !kind.is_symlink() {
             out.push(Step::Entry(name, stamp.identity));
             continue;
         }
-        let target = fs::read_link(&at)?;
+        let target = fs::read_link(&at).map_err(blocked)?;
         let text = target.to_string_lossy().into_owned();
         out.push(Step::Link(name, stamp, text.clone()));
         // The way to what the link leads to, taken by this code: the target as the link has it. A target
@@ -241,8 +284,8 @@ fn walk(path: &Path, out: &mut Vec<Step>, depth: u32) -> std::io::Result<bool> {
         let next = if plain.is_absolute() {
             plain
         } else {
-            let parent = at.parent().ok_or_else(|| std::io::Error::other("a link without a directory"))?;
-            fs::canonicalize(parent)?.join(plain)
+            let parent = at.parent().ok_or_else(|| blocked(std::io::Error::other("a link without a directory")))?;
+            fs::canonicalize(parent).map_err(blocked)?.join(plain)
         };
         let there = walk(&next, out, depth + 1)?;
         // ... and it must be the way the system takes: both lead to the same entry, or both nowhere
@@ -252,7 +295,7 @@ fn walk(path: &Path, out: &mut Vec<Step>, depth: u32) -> std::io::Result<bool> {
             _ => false,
         };
         if !same {
-            return Err(std::io::Error::other("a link on the way has a target that this program cannot follow itself to the place the system follows it to (the way through the link cannot be watched)"));
+            return Err(Blocked { at, why: "it is a link whose target this program cannot follow to the place where the system follows it (the target is written in a form this program does not know, or the link was changed just now)".to_string() });
         }
         if !there {
             return Ok(false);
@@ -286,7 +329,7 @@ fn walk(path: &Path, out: &mut Vec<Step>, depth: u32) -> std::io::Result<bool> {
 pub(crate) fn pin(paths: &[PathBuf], settle: bool) -> Result<Vec<Pin>, Unpinned> {
     let chain = |path: &PathBuf| {
         let mut steps = Vec::new();
-        walk(path, &mut steps, 0).map(|_| steps).map_err(|e| e.to_string())
+        walk(path, &mut steps, 0).map(|_| steps)
     };
     let mut fault = Unpinned(0, None);
     for _ in 0..4 {
@@ -295,10 +338,12 @@ pub(crate) fn pin(paths: &[PathBuf], settle: bool) -> Result<Vec<Pin>, Unpinned>
         let places: Vec<_> = paths.iter().map(|p| fs::canonicalize(p).map_err(|e| (e.kind() == std::io::ErrorKind::NotFound, e.to_string()))).collect();
         let after: Vec<_> = paths.iter().map(chain).collect();
         let mut wait = None;
+        // (two chains that could not be taken never count as equal: the first branch takes them)
+        let equal = |i: usize| matches!((&before[i], &after[i]), (Ok(a), Ok(b)) if a == b);
         if let Some((i, e)) = before.iter().chain(&after).enumerate().find_map(|(i, c)| c.as_ref().err().map(|e| (i % paths.len(), e.clone()))) {
             // (a way that changes while it is taken can look like one that cannot be taken: tried again)
             (fault, wait) = (Unpinned(i, Some(e)), Some(Duration::from_millis(60)));
-        } else if let Some(i) = (0..paths.len()).find(|&i| before[i] != after[i]) {
+        } else if let Some(i) = (0..paths.len()).find(|&i| !equal(i)) {
             (fault, wait) = (Unpinned(i, None), Some(Duration::from_millis(60)));
         } else if settle {
             for (i, steps) in after.iter().enumerate() {
