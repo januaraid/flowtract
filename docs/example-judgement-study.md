@@ -62,6 +62,12 @@
 
 ### 仕様が許す出力 `A` と前提 `P`（`Kit.lean`）
 
+> **2026-12-17 の追記（E45-6 の決定の反映）。** この節のうち、入力の前提と製品との違いについての記述は、調査のときの状態の記録であり、今の定義とは違う。
+> 今は、製品の証明目標の前提（`Verify.inputsConform`）そのものが、どの行も値のモデルの列をちょうど持ち、REQUIRED と宣言した列に NULL を持たないことを
+> 求める。反例のデータも同じ条件で決まり、`Counterexample.Exact` と `Counterexample.Required` は無くなった。この試作の `Premises` も同じ条件になり、
+> `ExactWidth` と `longRow_admissible` を削除した。したがって、下に書いた、具体例と反例と証明目標での入力の扱いの食い違いは、今は無い。
+> 判定 203 件の出力は変わっていない。
+
 - `Allowed stmts db t` — 命題の並び `stmts`（`Flowtract.ReqDef`）のどれについても、`t` のどの行もその命題が
   宣言する列（`columns`）をちょうど持ち、`post db t` が成り立つ。**SQL も形式モデル（`Verify.Model` の
   ノード）も現れない。**

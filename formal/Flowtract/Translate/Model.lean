@@ -170,12 +170,27 @@ verification report.
 def sqlValidityStatement : String :=
   "The compiled SQL of every node of the closure is valid in the BigQuery environment in which the pipeline runs (it parses and is analysed without error there). Flowtract ran nothing on BigQuery; that the analyzer module accepted the SQL is not that confirmation. Errors that depend on the input data are not part of this premise: they are part of the formal model."
 
+/-- What the mode REQUIRED of the declared columns means for the proofs, in words; empty for
+a table without such a column in the value model.
+
+意味: 宣言のモード REQUIRED が証明の前提になっている列（値のモデルに残る列）を挙げ、実際のテーブルの列が
+そのモードを持つことを外部で確認する必要があることを述べた文。そのような列が無ければ空。 -/
+def requiredStatement (t : Schema.Table) : String :=
+  let names := t.modelRequired.filterMap fun p =>
+    (t.kept[p]?).bind fun i => (t.columns[i]?).map (·.name)
+  if names.isEmpty then "" else
+    " That " ++ ", ".intercalate names ++
+      (if names.length == 1 then " holds" else " hold") ++
+      " no NULL is a premise of every proof goal Flowtract generates from this model, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise)."
+
 /-- The premise stated for one external input table.
 
 意味: 外部入力テーブル 1 つについての、外部で確認する前提の文。 -/
 def inputSchemaStatement (t : Schema.Table) : String :=
   "The table " ++ t.table ++
-    " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes. Flowtract read no real table: the schema is the one declared in Lean."
+    " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes." ++ requiredStatement t ++
+    " If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model." ++
+    " Flowtract read no real table: the schema is the one declared in Lean."
 
 /-- Why a declared column is not part of the model table.
 
@@ -282,7 +297,7 @@ def sourceJson (t : Schema.Table) : Json :=
       match t.modelPos i with
       | some (p, s) =>
         some (.obj [("position", nat p), ("declaredPosition", nat i), ("name", .str c.name),
-          ("type", .str (typeName s))])
+          ("type", .str (typeName s)), ("mode", .str c.mode.name)])
       | none => none)),
     ("dropped", .arr (indexed.filterMap fun (c, i) =>
       match t.modelPos i with

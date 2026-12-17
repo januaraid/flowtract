@@ -50,7 +50,7 @@ use std::process::Command;
 
 use flowtract_core::manifest;
 
-use crate::area::{self, Area, Fault, Sources};
+use crate::area::{self, about, below, Area, Fault, Sources, Told};
 use crate::bounded::{self, Ended, Stopped};
 use crate::translate::{failed, located, Run};
 use crate::{as_typed, shown, Outcome};
@@ -58,9 +58,9 @@ use crate::{as_typed, shown, Outcome};
 /// An end of the run this code decides.
 pub(crate) enum Refusal {
     /// Unusable input (3), with the word for the rule (empty: none).
-    Input(&'static str, String),
+    Input(&'static str, Told),
     /// Outside the supported range (4), with the word for the rule.
-    Unsupported(&'static str, String),
+    Unsupported(&'static str, Told),
     /// Any other end: a failure, a run a limit stopped.
     Other(Outcome),
 }
@@ -83,8 +83,8 @@ pub(crate) struct Looked {
 
 /// What `flowtract.toml` in `dir` says; `typed` is the project as the caller typed it.
 fn settings(dir: &Path, typed: &Path) -> Result<manifest::Manifest, Refusal> {
-    let text = fs::read_to_string(dir.join("flowtract.toml")).map_err(|e| Refusal::Input("", format!("flowtract.toml of {}: {}", shown(typed), e)))?;
-    manifest::parse(&text).map_err(|e| Refusal::Input("", e))
+    let text = fs::read_to_string(dir.join("flowtract.toml")).map_err(|e| Refusal::Input("", about(below(&shown(typed), "flowtract.toml"), format!("flowtract.toml of {}: {}", shown(typed), e))))?;
+    manifest::parse(&text).map_err(|e| Refusal::Input("", about(below(&shown(typed), "flowtract.toml"), e)))
 }
 
 /// The refusals of step 1 about the files of lake of the project in `dir`; `nothing`: what the run did not
@@ -93,21 +93,31 @@ fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
     if fs::symlink_metadata(dir.join("lakefile.lean")).is_ok() {
         return Err(Refusal::Unsupported(
             "lakefileNotToml",
-            format!(
-                "the Lean project {} is configured by a lakefile.lean: this version builds a copy of the project in its own build area with a lakefile.toml in which the output directories are taken out and the packages directory is set, and has no such way for a lakefile written in Lean. A project that Flowtract builds needs a lakefile.toml (a package it requires at a fixed revision of a repository may have a lakefile.lean; a package it requires by a local path needs a lakefile.toml too); nothing was built and {}",
-                shown(typed),
-                nothing
+            about(
+                below(&shown(typed), "lakefile.lean"),
+                format!(
+                    "{} configures the Lean project in Lean. Why this is outside the supported range: every run builds a copy of the project with a lakefile.toml, in which Flowtract takes out the output directories and sets the packages directory, and it has no such way for a lakefile written in Lean. What to do: give the project a lakefile.toml instead (`lake translate-config toml` in the directory of the project writes one; what the lakefile.lean computes in Lean is lost, so compare the two), remove the lakefile.lean, and run `lake update` and `lake build` once. A package the project requires by a local path needs a lakefile.toml too; one it requires at a fixed revision of a repository may have a lakefile.lean. Nothing was built and {}",
+                    below(&shown(typed), "lakefile.lean"),
+                    nothing
+                ),
             ),
         ));
     }
-    let lakefile = fs::read_to_string(dir.join("lakefile.toml")).map_err(|e| Refusal::Input("", format!("lakefile.toml of the Lean project {}: {}; nothing was built and {}", shown(typed), e, nothing)))?;
+    let lakefile = fs::read_to_string(dir.join("lakefile.toml")).map_err(|e| {
+        let at = below(&shown(typed), "lakefile.toml");
+        let message = format!("{} cannot be read ({}): a Lean project that Flowtract builds is configured by this file. What to do: name the directory that has it with --project, or write it (the name of the project, its [[lean_lib]] and the [[require]] of the formal package of Flowtract) and run `lake update` once; nothing was built and {}", at, e, nothing);
+        Refusal::Input("", about(at, message))
+    })?;
     if area::generated_lakefile(&lakefile, Some("")).is_none() {
         return Err(Refusal::Input(
             "",
-            format!(
-                "lakefile.toml of the Lean project {} cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have); nothing was built and {}",
-                shown(typed),
-                nothing
+            about(
+                below(&shown(typed), "lakefile.toml"),
+                format!(
+                    "lakefile.toml of the Lean project {} cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have). What to do: correct the file (`lake build` in the project names the place) and run this command again; nothing was built and {}",
+                    shown(typed),
+                    nothing
+                ),
             ),
         ));
     }
@@ -115,11 +125,14 @@ fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
     if !dir.join("lake-manifest.json").is_file() {
         return Err(Refusal::Input(
             "manifestMissing",
-            format!(
-                "the Lean project {} has no lake-manifest.json: lake would resolve the packages the project requires anew, and Flowtract writes nothing into a project outside its build area {} and does not choose the versions of the packages. Run `lake update` in the project once (it writes lake-manifest.json; keep the file with the project) and run this command again; nothing was built and {}",
-                shown(typed),
-                area::AREA,
-                nothing
+            about(
+                below(&shown(typed), "lake-manifest.json"),
+                format!(
+                    "{}/lake-manifest.json does not exist. Why the Lean project needs it: without it lake would resolve the packages the project requires anew, and Flowtract writes nothing into a project outside its build area {} and does not choose the versions of the packages. What to do: run `lake update` in the project once (it writes lake-manifest.json; keep the file with the project) and run this command again; nothing was built and {}",
+                    shown(typed),
+                    area::AREA,
+                    nothing
+                ),
             ),
         ));
     }
@@ -132,7 +145,7 @@ fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
 /// the path again, ends the run if it leads elsewhere, and everything that is judged is read from the copy. (The second half, the files of lake, is looked at by `Workspace::open` before it creates
 /// anything: the callers have refusals of their own between the two.)
 pub(crate) fn look(typed: &Path) -> Result<Looked, Refusal> {
-    let dir = typed.canonicalize().map_err(|e| Refusal::Input("", format!("project directory {}: {}", shown(typed), e)))?;
+    let dir = typed.canonicalize().map_err(|e| Refusal::Input("", about(shown(typed), format!("project directory {}: {}", shown(typed), e))))?;
     let settings = settings(&dir, typed)?;
     Ok(Looked { typed: typed.to_path_buf(), dir, settings })
 }
@@ -141,8 +154,9 @@ pub(crate) fn look(typed: &Path) -> Result<Looked, Refusal> {
 /// build area is held while this value lives.
 pub(crate) struct Workspace {
     _area: Area,
-    /// The project as the caller typed it.
+    /// The project as the caller typed it, and where it is.
     pub(crate) typed: PathBuf,
+    dir: PathBuf,
     /// The copy.
     pub(crate) sources: Sources,
     /// `flowtract.toml` of the copy.
@@ -226,7 +240,16 @@ fn lake(dir: &Path, args: &[String], run: &Run, cache: &Path) -> Result<(std::pr
         cmd.env_remove(name);
     }
     cmd.env("LAKE_ARTIFACT_CACHE", "false").env("LAKE_RESTORE_ARTIFACTS", "false").env("LAKE_CACHE_DIR", cache);
-    let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| failed(format!("the Lean build tool lake could not be started ({}): the Lean toolchain has to be installed and on the PATH of the caller; nothing was built", e)))?;
+    let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| {
+        let long = shown(dir).chars().count();
+        // ERROR_DIRECTORY, ERROR_FILENAME_EXCED_RANGE: Windows starts no program in a directory whose path has
+        // MAX_PATH (260) characters or more, the closing separator and the end of the text counted
+        failed(if cfg!(windows) && matches!(e.raw_os_error(), Some(267 | 206)) && long > 258 {
+            format!("the Lean build tool lake could not be started in the directory of this run inside the build area {}: its path has {} characters, and Windows starts a program only in a directory whose path has at most 258 ({}). The Lean toolchain is not the reason. What to do: move the Lean project to a directory whose path is at least {} characters shorter (a link or a substituted drive does not help: the real path counts); nothing was built", area::AREA, long, e, long - 258)
+        } else {
+            format!("the Lean build tool lake could not be started ({}): the Lean toolchain has to be installed and on the PATH of the caller; nothing was built", e)
+        })
+    })?;
     match ended {
         Ended::Exited { status, stdout, stderr, over_memory, .. } => Ok((status, String::from_utf8_lossy(&stdout).into_owned(), String::from_utf8_lossy(&stderr).into_owned(), over_memory)),
         Ended::Stopped(by) => Err(run.stopped(by)),
@@ -240,8 +263,8 @@ impl Workspace {
     pub(crate) fn open(looked: &Looked, run: &Run, nothing: &str, artifacts: Option<&[(String, String)]>) -> Result<Workspace, Refusal> {
         let (typed, dir) = (&looked.typed, &looked.dir);
         let of_area = |f: Fault| match f {
-            Fault::Input(cause, m) => Refusal::Input(cause, format!("{} and {}", m, nothing)),
-            Fault::Unsupported(cause, m) => Refusal::Unsupported(cause, format!("{} and {}", m, nothing)),
+            Fault::Input(cause, told) => Refusal::Input(cause, about(told.path, format!("{} and {}", told.message, nothing))),
+            Fault::Unsupported(cause, told) => Refusal::Unsupported(cause, about(told.path, format!("{} and {}", told.message, nothing))),
             Fault::Failed(m) => Refusal::Other(failed(format!("{} and {}", m, nothing))),
         };
         lake_files(dir, typed, nothing)?;
@@ -256,6 +279,7 @@ impl Workspace {
         let own_lib = own_build.join("lib").join("lean");
         let mut workspace = Workspace {
             typed: typed.clone(),
+            dir: dir.clone(),
             settings,
             environment: Vec::new(),
             search: Vec::new(),
@@ -280,7 +304,7 @@ impl Workspace {
             return Err(match lake(&workspace.sources.project, &["--version".to_string()], run, &workspace.cache)? {
                 (version, _, _, _) if version.code() == Some(0) => Refusal::Input(
                     "projectDoesNotBuild",
-                    format!("lake cannot load the configuration of the Lean project {} (lake env failed; its lakefile.toml, its manifest or a package it requires cannot be used, or a package that is not there could not be fetched): nothing was built and {}. What lake printed:\n{}", shown(typed), nothing, said),
+                    format!("lake cannot load the configuration of the Lean project {} (lake env failed; its lakefile.toml, its manifest or a package it requires cannot be used, or a package that is not there could not be fetched): nothing was built and {}. What lake printed:\n{}", shown(typed), nothing, said).into(),
                 ),
                 _ => failed(format!("lake env failed in the project {}, and lake --version fails there too (the Lean toolchain the project selects cannot be run): {}", shown(typed), said)).into(),
             });
@@ -352,13 +376,17 @@ impl Workspace {
     }
 
     /// What a Lean program of Flowtract that was given places of the copy said, with the copy of the
-    /// project (and its source directory) named as the caller typed the project.
+    /// project (and its source directory) named as the caller typed the project, and so the project itself
+    /// and the packages used as found (`area::Found::name`).
     pub(crate) fn typed_places(&self, said: &str) -> String {
         let mut said = as_typed(said, &[(&self.sources.project, &self.typed)]);
         for package in &self.sources.packages {
             said = as_typed(&said, &[(&package.copy, Path::new(&self.package_name(&package.written)))]);
         }
-        said
+        for found in &self.sources.as_found {
+            said = as_typed(&said, &[(&found.dir, Path::new(&found.name))]);
+        }
+        as_typed(&said, &[(&self.dir, &self.typed)])
     }
 
     /// Step 3: one build of modules of the copy. `phase`: what is built, for the messages.
@@ -389,7 +417,8 @@ impl Workspace {
                     self.nothing,
                     hint,
                     said
-                ),
+                )
+                .into(),
             )),
             // lake did not end by itself with a status of its own (killed, crashed)
             _ => Err(failed(format!(

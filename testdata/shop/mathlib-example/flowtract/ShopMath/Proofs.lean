@@ -293,7 +293,7 @@ theorem normalExecution_run : ShopMath.Goals.normalExecution := by
   obtain ⟨rows, hdb, hrows⟩ :=
     (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
   refine srcSem_total (q := ProofAux.query) ⟨rfl, rfl⟩ hdb fun r hr => ?_
-  have hs := hrows r hr
+  have hs := (hrows r hr).typed
   refine Query.row_total ?_ ?_
   · exact Expr.safe_and
       (Expr.safe_not (Expr.safe_col_of_schema hs rfl))

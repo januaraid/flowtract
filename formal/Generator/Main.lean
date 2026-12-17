@@ -17,15 +17,19 @@ and writes it as JSON for the renderer. Decides nothing about how it is shown.
                     --lib <dir of .olean> --src <dir of .lean> --out <file>
                     [--targets <Constant>] [--goals <Constant>] [--project <Constant>]
                     [--import <Module> ...] [--path <dir> ...]
-                    [--baseline-lib <dir> --baseline-src <dir>] [--limit <n>]
+                    [--baseline-lib <dir> --baseline-src <dir> [--baseline-path <dir> ...]]
+                    [--limit <n>]
+
+`--path` and `--baseline-path` name the directories with the compiled modules of the
+packages the project (the baseline) requires; they are looked in after `--lib`
+(`--baseline-lib`) and before the library directory next to this program. What a module
+of a package declares is an external declaration of the catalog.
 
 A constant given with `--index` is a list of requirements in the project's own structure
 (`Generator.Read.readIndex`) or the requirement systems of a verification
 (`List Flowtract.Spec.System`, `Generator.Structured`). `--project` names a constant of type
 `Flowtract.Describe.OverviewText` that describes the project. `--import` loads a module the
-catalog is not about (one that defines a named constant); `--path` names a directory in
-which compiled modules of required packages are looked for, after `--lib` and before the
-library directory next to this program.
+catalog is not about (one that defines a named constant).
 
 Structured descriptions (`Flowtract.Describe`) are additional members of the output, present
 only where something structured is written: `description` of a requirement, a condition
@@ -563,6 +567,8 @@ structure Args where
   limit : Nat := 1000000
   schemas : Option Name := none
   paths : List String := []
+  /-- The same for the baseline (`--baseline-path`). -/
+  baselinePaths : List String := []
   /-- The directories of a package the project names as the formal package (`--formal`). -/
   formal : List String := []
   /-- The directory of the run in the build area (`--run`): with it, the mode `--schemas`
@@ -589,6 +595,7 @@ def parseArgs : List String → Args → Except String Args
   | "--baseline-src" :: v :: r, a => parseArgs r { a with baselineSrc := some v }
   | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
   | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
+  | "--baseline-path" :: v :: r, a => parseArgs r { a with baselinePaths := a.baselinePaths ++ [v] }
   | "--formal" :: v :: r, a => parseArgs r { a with formal := a.formal ++ [v] }
   | "--run" :: v :: r, a => parseArgs r { a with run := some v }
   | "--as-found" :: v :: r, a => parseArgs r { a with asFound := a.asFound ++ [v] }
@@ -656,8 +663,8 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
       return 5
     IO.eprintln said; return 3
   -- a package used as found under the name of the formal package is the one of this tool
-  let fault ← try Formal.check env (a.formal.map System.FilePath.mk) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined: " ++ toString e))
-  if let some f := fault then IO.eprintln s!"formalPackageNotOfThisTool: {f}"; return 3
+  let fault ← try Formal.check env (a.formal.map System.FilePath.mk) (a.asFound.map fun d => (System.FilePath.mk d, d)) catch e => pure (some ("whether the compiled modules of the formal package are the ones this program was built with could not be determined: " ++ toString e, ""))
+  if let some (f, _) := fault then IO.eprintln s!"formalPackageNotOfThisTool: {f}"; return 3
   -- where the modules were read from: the copy this run compiled, a package used as found,
   -- the Lean distribution or the library directory of this tool
   if let some runDir := a.run then
@@ -690,9 +697,10 @@ unsafe def run (argv : List String) : IO UInt32 := do
   -- (a project naming an unusable toolchain ends here too; see the header)
   let sysroot ← try findSysroot catch e => IO.eprintln s!"Lean toolchain: {e}"; return 5
   let paths ← schemaPaths a
+  let basePaths ← schemaPaths { a with paths := a.baselinePaths }
   let baseline ← match a.baselineLib, a.baselineSrc with
     | some bl, some bs => do
-      let env ← try load sysroot bl (a.roots ++ a.imports) paths catch e => IO.eprintln s!"baseline: {e}"; return 3
+      let env ← try load sysroot bl (a.roots ++ a.imports) basePaths catch e => IO.eprintln s!"baseline: {e}"; return 3
       -- a constant the older set does not have yet is no targets and no goals
       let has := fun (c : Option Name) => c.filter env.contains
       -- an exception here (e.g. an unreadable source file) is reported as input, see above

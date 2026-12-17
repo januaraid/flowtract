@@ -127,27 +127,6 @@ def longRowDb : Database :=
 theorem longRow_outOfPremises : ¬ Premises decl [] longRowDb :=
   fun h => absurd ((premB_iff decl [] longRowDb).2 h) (by decide)
 
-/-- The same input satisfies the schema premise of the proof goals, which does not exclude
-further values: the two notions differ exactly on such rows (`premises_iff_admissible`). -/
-theorem longRow_admissible : Admissible Shop.Goals.model [] longRowDb := by
-  refine ⟨(inputsConform_iff _ _).2 ?_, fun a ha => by cases ha⟩
-  rw [← decl_eq_model_inputs]
-  have hd : decl = [Shop.inputs[0]] := by decide
-  rw [hd]
-  intro t ht
-  cases List.mem_singleton.1 ht
-  refine ⟨[[i 1, i 10, i 500, b false, i 7]], by decide, fun r hr => ?_⟩
-  cases List.mem_singleton.1 hr
-  have h4 : Row.HasSchema [i 1, i 10, i 500, b false] (Shop.inputs[0]).modelSchema :=
-    rowHasSchemaB_sound (by decide)
-  intro j ty hj
-  obtain ⟨v, hv, hty⟩ := h4 j ty hj
-  refine ⟨v, ?_, hty⟩
-  have hlt : j < [i 1, i 10, i 500, b false].length := (List.getElem?_eq_some_iff.1 hv).1
-  have : ([i 1, i 10, i 500, b false] ++ [i 7])[j]? = [i 1, i 10, i 500, b false][j]? :=
-    List.getElem?_append_left hlt
-  exact this ▸ hv
-
 /-! ## Computed verdicts, confirmed by evaluation in the kernel -/
 
 def sysFull : Sys := systems[0]

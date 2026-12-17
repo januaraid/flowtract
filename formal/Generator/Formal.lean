@@ -85,8 +85,22 @@ and the hash of the table and no part `.server` or `.private` beside it, whereve
 and no such file of a module whose name is not in the table lies inside one of the
 directories `dirs` (the packages the project offers as the formal package). `some text`:
 the first module for which this is not so. Must be called while the search path is the one
-the environment was loaded with. The text names no path. -/
-def check (env : Environment) (dirs : List System.FilePath) : IO (Option String) := do
+the environment was loaded with. The second text is the compiled file the fault is about,
+below the directory of `named` it lies in (a directory and what it is called in a message;
+the packages used as found), with `/`; it is empty for a file that lies in none of them,
+and the first text then names the module only. -/
+def check (env : Environment) (dirs : List System.FilePath) (named : List (System.FilePath × String)) :
+    IO (Option (String × String)) := do
+  let mut places := []
+  for (d, name) in named do
+    if ← d.isDir then places := (← IO.FS.realPath d, name) :: places
+  let placed := places
+  let at_ (f : System.FilePath) : String :=
+    match placed.find? fun p => inside p.1 f with
+    | some (d, name) => "/".intercalate (name :: f.components.drop d.components.length)
+    | none => ""
+  let which (f : System.FilePath) : String :=
+    if (at_ f).isEmpty then "" else " (the file " ++ at_ f ++ ")"
   let mut real := []
   for d in dirs do
     if ← d.isDir then real := (← IO.FS.realPath d) :: real
@@ -98,7 +112,7 @@ def check (env : Environment) (dirs : List System.FilePath) : IO (Option String)
     if ← e.isDir then
       let r ← IO.FS.realPath e
       if !entries.contains r then entries := r :: entries
-  let advice := ". The formal package is used without being built again in the run only when its compiled modules are exactly the ones this version of Flowtract was built with: require the formal package that belongs to this version of Flowtract, unchanged and compiled; a package of your own must not be named like the formal package and must not have modules named like its modules; nothing was verified"
+  let advice := ". Why it is refused: the formal package is used without being built again in the run, and so only when its compiled modules are exactly the ones this version of Flowtract was built with. What to do: require the formal package that belongs to this version of Flowtract, unchanged (the [[require]] for a release is printed by `flowtract --version`), run `lake update` and `lake build` in the project; if you changed the formal package yourself, build the executables of Flowtract again from it; a package of your own must not be named like the formal package and must not have modules named like its modules; nothing was verified"
   for m in env.header.moduleNames do
     let found ← try pure (some (← IO.FS.realPath (← findOLean m))) catch _ => pure none
     let mut files := found.toList
@@ -109,16 +123,16 @@ def check (env : Environment) (dirs : List System.FilePath) : IO (Option String)
         if !files.contains r then files := r :: files
     match toolModules.lookup m.toString with
     | none =>
-      if files.any fun f => real.any (inside · f) then
-        return some ("the module " ++ m.toString ++ ", which the Lean project loads from the package it names as the formal package of Flowtract (a package required by a local path under the name of the formal package), is not a module of the formal package this program was built with" ++ advice)
+      if let some f := files.find? fun f => real.any (inside · f) then
+        return some ("the module " ++ m.toString ++ which f ++ ", which the Lean project loads from the package it names as the formal package of Flowtract (a package required by a local path under the name of the formal package), is not a module of the formal package this program was built with" ++ advice, at_ f)
     | some expected =>
       for f in files do
         for part in ["server", "private"] do
           if ← (f.addExtension part).pathExists then
-            return some ("the compiled module " ++ m.toString ++ " of the formal package of Flowtract, which the Lean project loads, has a part ." ++ part ++ " beside it, which the formal package this program was built with does not have" ++ advice)
+            return some ("the compiled module " ++ m.toString ++ which f ++ " of the formal package of Flowtract, which the Lean project loads, has a part ." ++ part ++ " beside it, which the formal package this program was built with does not have" ++ advice, at_ f)
         let bytes ← IO.FS.readBinFile f
         if content bytes != expected then
-          return some ("a compiled file of the module " ++ m.toString ++ " of the formal package of Flowtract, which the Lean project loads or can load, is not the file this program was built with (its size or its content differs: the package was changed, compiled by another build, or belongs to another version of Flowtract)" ++ advice)
+          return some ("a compiled file of the module " ++ m.toString ++ which f ++ " of the formal package of Flowtract, which the Lean project loads or can load, is not the file this program was built with (its size or its content differs: the package was changed, compiled by another build, or belongs to another version of Flowtract)" ++ advice, at_ f)
   return none
 
 /-- **A module that was read from none of the places given**: the first module of `env`

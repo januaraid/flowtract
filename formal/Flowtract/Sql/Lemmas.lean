@@ -39,7 +39,9 @@ Contents, in the order a proof usually needs them:
 6. AND and OR (`Conn.Out`): what the operands are when the result is TRUE
    (`Conn.and_true`, `Conn.or_true`), the result for two BOOL values (`Conn.out_values`),
    and the complete list of results next to a failing operand (`Conn.out_ok_error`,
-   `Conn.out_error_ok`, `Conn.out_error_error`).
+   `Conn.out_error_ok`, `Conn.out_error_error`);
+7. a value known not to be NULL: `Row.int_of_not_null`, `Row.bool_of_not_null` (for an input
+   row and a column declared REQUIRED: `Flowtract.Verify.InputRow.int` and `InputRow.bool`).
 
 The lemmas about a function are about the non-`SAFE.` call, except `core_safe_abs`: `ABS`
 is the only core entry with a `SAFE.` variant, and a `SAFE.` call of another core function
@@ -1280,6 +1282,41 @@ theorem Value.bool_cases {v : Value} (h : v.HasType .bool) : v = none ∨ ∃ b,
 
 /-- TRUE and FALSE are values of type BOOL. -/
 theorem Value.bool_hasType (b : Bool) : (Value.bool b).HasType .bool := Value.ofBool_hasType (some b)
+
+/-- **A value that is not NULL, of a row that conforms to a schema**: the row has the column,
+and its value is an integer.
+
+**行がスキーマに合っていて、INT64 の列の値が NULL でないなら、その値は整数である。** 値が NULL でないことは、
+入力テーブルの行なら、REQUIRED と宣言された列について証明目標の前提（`Flowtract.Verify.InputRow`）が与える
+（そのまま使える形が `Flowtract.Verify.InputRow.int`）。WHERE の条件や、明示された前提から得てもよい。
+
+変数:
+- `r`: 行
+- `s`: 行が合っているスキーマ
+- `p`: 列の位置
+- `i`: その値 -/
+theorem Row.int_of_not_null {r : Row} {s : Schema} {p : Nat} (h : Row.HasSchema r s)
+    (hs : s[p]? = some .int64) (hn : r[p]? ≠ some none) : ∃ i, r[p]? = some (Value.int i) := by
+  obtain ⟨v, hv, ht⟩ := h p .int64 hs
+  rcases Value.int64_cases ht with rfl | ⟨i, rfl⟩
+  · exact (hn hv).elim
+  · exact ⟨i, hv⟩
+
+/-- **A BOOL value that is not NULL, of a row that conforms to a schema**, is TRUE or FALSE.
+
+**行がスキーマに合っていて、BOOL の列の値が NULL でないなら、その値は TRUE か FALSE である。**
+
+変数:
+- `r`: 行
+- `s`: 行が合っているスキーマ
+- `p`: 列の位置
+- `b`: その値 -/
+theorem Row.bool_of_not_null {r : Row} {s : Schema} {p : Nat} (h : Row.HasSchema r s)
+    (hs : s[p]? = some .bool) (hn : r[p]? ≠ some none) : ∃ b, r[p]? = some (Value.bool b) := by
+  obtain ⟨v, hv, ht⟩ := h p .bool hs
+  rcases Value.bool_cases ht with rfl | ⟨b, rfl⟩
+  · exact (hn hv).elim
+  · exact ⟨b, hv⟩
 
 /-- A call of a function with one argument cannot fail when its argument cannot fail and
 the function has a value of type `t` on every value of the type of the argument.

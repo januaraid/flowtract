@@ -68,8 +68,11 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
 * scene 10 — the declared mode REQUIRED: an input row with NULL in the column `amount_cents` is confirmed as
   a counterexample while the column is NULLABLE (the fixture as it is) and is never confirmed when the column
   is declared REQUIRED: the computed check does not go through (the project does not build, 3), and with
-  another theorem the candidate is reported as not confirmed, with the column named;
-* the answer of `check --artifact proof --format json` is the format `flowtract-check-output/2` and writes the
+  another theorem the candidate is reported as not confirmed, with the column named; a theorem that really
+  refutes the goal of a copy of the model in which the column is NULLABLE, given through a second goals module,
+  does not confirm it (1); and a candidate without NULL is confirmed while the column is REQUIRED (the positive
+  control: the mode does not refuse every candidate);
+* the answer of `check --artifact proof --format json` is the format `flowtract-check-output/3` and writes the
   values of a candidate with their types, an INT64 value as a text of decimal digits;
 * every report that does not confirm a counterexample has an empty list `counterexamples`, no proposition
   with the result `counterexample` and another reason code; two runs give the same bytes; no output
@@ -276,8 +279,8 @@ class Scenes:
         check(len(inputs) == 1 and inputs[0].get("table") == ORDERS and inputs[0].get("rows") == typed(rows) and inputs[0].get("columns") == ["order_id", "customer_id", "amount_cents", "is_cancelled"]
               and inputs[0].get("columnTypes") == ["INT64", "INT64", "INT64", "BOOL"],
               f"{what}: it carries the input rows of the candidate, every value with its type and INT64 values as decimal text, with the column names and types ({inputs!r})")
-        check(report.get("schema") == "flowtract-verify-output/2" and large_numbers(jout or json.dumps(report)) == [],
-              f"{what}: the report is the format flowtract-verify-output/2 and holds no JSON number at or beyond 2^53 ({large_numbers(jout or json.dumps(report))[:3]})")
+        check(report.get("schema") == "flowtract-verify-output/3" and large_numbers(jout or json.dumps(report)) == [],
+              f"{what}: the report is the format flowtract-verify-output/3 and holds no JSON number at or beyond 2^53 ({large_numbers(jout or json.dumps(report))[:3]})")
         for r in rows:
             for v in r:
                 if isinstance(v, int) and not isinstance(v, bool) and abs(v) >= 2 ** 53 - 1 and jout:
@@ -373,8 +376,8 @@ class Scenes:
             except ValueError:
                 answer = {}
             contents_of = [(e.get("counterexample") or {}).get("content") for e in answer.get("evidence", []) if e.get("counterexample")]
-            check(cj == c and answer.get("schema") == "flowtract-check-output/2" and large_numbers(text(oj)) == [],
-                  f"{fw} committed: the JSON answer of check --artifact proof is the format flowtract-check-output/2 and holds no JSON number at or beyond 2^53 (exit {cj}, schema {answer.get('schema')!r})")
+            check(cj == c and answer.get("schema") == "flowtract-check-output/3" and large_numbers(text(oj)) == [],
+                  f"{fw} committed: the JSON answer of check --artifact proof is the format flowtract-check-output/3 and holds no JSON number at or beyond 2^53 (exit {cj}, schema {answer.get('schema')!r})")
             check(len(contents_of) > 0 and all(x and x["inputs"][0].get("rows") == typed([[7, 3, 1, False]]) and x["inputs"][0].get("columnTypes") == ["INT64", "INT64", "INT64", "BOOL"] for x in contents_of),
                   f"{fw} committed: the JSON answer of check --artifact proof writes the values of the candidate with their types ({len(contents_of)} candidates)")
             print(f"  {fw}: exit {code}; check --artifact proof: exit {c}")
@@ -752,7 +755,7 @@ theorem run : runGoal MODEL [ASSUMED] := by
     exact (Option.some.inj hdb').symm
   subst hsame
   refine srcSem_total ⟨rfl, rfl⟩ hdb fun r hr => ?_
-  have hs := hrows r hr
+  have hs := (hrows r hr).typed
   have hb := hbound r hr
   have hadd : (Expr.call ⟨"$add", false⟩ ⟨[.int64, .int64], .int64⟩
       [.col 2, .lit .int64 (Value.int 1)]).Safe (coreEnv ctx) r .int64 := by
@@ -844,7 +847,19 @@ def scene10(self):
     check(code == 3 and "counterexample CONFIRMED" not in text(out) and not says_established(out, err),
           f"scene 10: with the column REQUIRED the computed check of the input with NULL does not go through; the project does not build and nothing is confirmed (exit {code})")
     self.refused += 1
-    print(f"  NULLABLE: confirmed; REQUIRED: 2 candidates not confirmed (exit 1), the computed check refused by Lean (exit {code})")
+    # (c) the same check about a copy of the model without the mode: a second goals module, the one of the project
+    #     in which the column is NULLABLE. Lean accepts the theorem; it is about another model than that of the run
+    other = module_path(self.made.tmp / "scene10-nullable" / "flowtract", "Shop.Goals").read_text(encoding="utf-8").replace("Shop.Goals", "Shop.OtherGoals")
+    write(module_path(project, "Shop.OtherGoals"), other)
+    write(module_path(project, "Shop.Proofs"), proofs_module("Shop", null_data + "\n" + computed.replace("Shop.Goals.model", "Shop.OtherGoals.model"),
+                                                             [item("Shop", "R-01.amounts-positive", "requiredNull")], extra_imports=("Shop.OtherGoals",)))
+    code1, out, report, _ = self.verify("scene 10 (REQUIRED, a theorem about the model without the mode)", project, compiled)
+    self.expect_none("scene 10 (REQUIRED, a theorem about the model without the mode)", code1, out, report, 1, "R-01.amounts-positive", 1)
+    # (d) the positive control: a candidate without NULL is confirmed while the column is REQUIRED
+    write(module_path(project, "Shop.Proofs"), proofs_module("Shop", ZERO_ORDER + "\n" + zero_theorem("Shop.Goals.model"), [item("Shop", "R-01.amounts-positive", "zeroOrder")]))
+    code2, out, report, jout = self.verify("scene 10 (REQUIRED, no NULL)", project, compiled)
+    self.expect_confirmed("scene 10 (REQUIRED, no NULL)", code2, out, report, "R-01.amounts-positive", "businessRequirement", [[7, 3, 0, False]], [[7, 3, 0]], jout=jout)
+    print(f"  NULLABLE: confirmed; REQUIRED: 2 candidates not confirmed (exit 1), the computed check refused by Lean (exit {code}), a theorem about the model without the mode not accepted (exit {code1}), a candidate without NULL confirmed (exit {code2})")
 
 
 Scenes.scene10 = scene10

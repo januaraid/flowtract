@@ -128,18 +128,102 @@ theorem step_statements_faithful (sha : ByteArray → String) (si : StepInput) (
 
 /-! ## The schema premise of a goal, from the full database -/
 
-/-- **A full database that conforms to the declarations and has every declared input table
-gives a value model that satisfies the schema premises of the goals.**
+theorem eraseRow_get : ∀ {is : List Nat} {full : FullRow U} {r : Row}, eraseRow is full = some r →
+    ∀ {p i : Nat}, is[p]? = some i → ∃ x : Value, full[i]? = some (Cell.v x) ∧ r[p]? = some x
+  | [], _, _, _, p, i, hp => by simp at hp
+  | j :: is, full, r, h, p, i, hp => by
+    simp only [eraseRow] at h
+    split at h
+    · rename_i x rest hx hrest
+      cases h
+      cases p with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hp
+        subst hp
+        exact ⟨x, hx, rfl⟩
+      | succ q =>
+        simp only [List.getElem?_cons_succ] at hp ⊢
+        exact eraseRow_get hrest hp
+    · cases h
 
-**宣言に合っていて、宣言された入力テーブルがどれも存在するデータベースの値のモデルは、証明目標の
-スキーマの前提を満たす。**
+theorem eraseRow_length : ∀ {is : List Nat} {full : FullRow U} {r : Row},
+    eraseRow is full = some r → r.length = is.length
+  | [], _, _, h => by
+    simp only [eraseRow, Option.some.injEq] at h
+    subst h
+    rfl
+  | j :: is, full, r, h => by
+    simp only [eraseRow] at h
+    split at h
+    · rename_i x rest hx hrest
+      cases h
+      simp [eraseRow_length hrest]
+    · cases h
+
+theorem eraseRows_mem : ∀ {kept : List Nat} {full : List (FullRow U)} {rows : Table},
+    eraseRows kept full = some rows → ∀ r ∈ rows, ∃ rF ∈ full, eraseRow kept rF = some r
+  | _, [], _, h, r, hr => by
+    simp only [eraseRows, Option.some.injEq] at h
+    subst h
+    cases hr
+  | kept, f :: fs, rows, h, r, hr => by
+    simp only [eraseRows] at h
+    split at h
+    · rename_i a b ha hb
+      cases h
+      rcases List.mem_cons.1 hr with rfl | hr
+      · exact ⟨f, List.mem_cons_self, ha⟩
+      · obtain ⟨rF, hrF, he⟩ := eraseRows_mem hb r hr
+        exact ⟨rF, List.mem_cons_of_mem _ hrF, he⟩
+    · cases h
+
+/-- **The cells of the columns declared REQUIRED that the value model keeps hold a value
+that is not NULL.** For every declared table of the list that the database has, every row
+and every declared column with the mode REQUIRED whose position is one the value model keeps
+(`Schema.Table.kept`): the cell of the row at that position holds a value of the value model
+that is not NULL.
+
+This is the part about modes of the outside premise "the real table has the declared schema"
+(`Resolved.FullConforms` is the part about columns and types). It is a hypothesis of every
+theorem below that turns a goal into a statement about the run (`postGoal_run`,
+`verified_run`, …), because the goals are stated for inputs without NULL in those columns
+(`InputRow`); the theorems about the conversion (`Translate.step_sound`,
+`Resolved.convert_preserves`) do not need it and hold with NULL there as well.
+
+Nothing is said about a REQUIRED column outside the value model: its cell holds a content of
+the abstract type `U`, and the model has no notion of NULL for such a content. Nothing is
+needed either: no converted statement reads such a column (`Resolved.unread_irrelevant`),
+and a requirement statement or an assumption cannot refer to it.
+
+意味: 宣言のモードが REQUIRED で、値のモデルに残る列のマスに、NULL でない値が入っていること。一覧の、
+データベースが持つどのテーブルのどの行についても、モードが REQUIRED で、位置が値のモデルに残る位置
+（`Schema.Table.kept`）である宣言の列のマスは、NULL でない値を持つ。「実際のテーブルが宣言どおりのスキーマを
+持つ」という外部の前提のうち、列のモードについての部分である（列と型についての部分が `FullConforms`）。
+値のモデルに残らない REQUIRED の列に
+ついては何も述べない: そのマスの中身は抽象的な型 `U` の値で、モデルは、その中身について NULL という概念を
+持たない。
+
+例: `amount_cents` が INT64 REQUIRED なら、どの行もそのマスに NULL でない整数を持つ。TIMESTAMP REQUIRED の
+列のマスの中身については、何も述べない。 -/
+def FullRequired (schemas : List Schema.Table) (db : FullDb U) : Prop :=
+  ∀ t ∈ schemas, ∀ rows, db t.table = some rows → ∀ r ∈ rows,
+    ∀ (i : Nat) (c : Schema.Column), i ∈ t.kept → t.columns[i]? = some c → c.mode = .required →
+      ∃ d, r[i]? = some (Cell.v (some d))
+
+/-- **A full database that conforms to the declarations — columns, types and the mode
+REQUIRED of the columns the value model keeps — and has every declared input table gives a
+value model that satisfies the schema premises of the goals.**
+
+**宣言に合っていて（列と型について `FullConforms`、値のモデルに残る REQUIRED の列に NULL が無いことについて
+`FullRequired`）、宣言された入力テーブルがどれも存在するデータベースの値のモデルは、証明目標の
+スキーマの前提を満たす。** 行が余分な値を持たないこと（`InputRow.width`）は、見え方の作り方から出る。
 
 変数:
 * `T` — `step` が渡した変換。例: `mart.valid_orders` の変換
 * `db` — 宣言されたすべての列を持つ入力データベース。例: `raw.orders` に 6 列の行が 3 つ -/
 theorem inputsConform_erase (sha : ByteArray → String) (si : StepInput) (format : Cli.Format)
     (toFile : Bool) (T : Translation) (h : step sha si = .done format toFile T)
-    (db : FullDb U) (hdb : FullConforms T.sources db)
+    (db : FullDb U) (hdb : FullConforms T.sources db) (hreq : FullRequired T.sources db)
     (hex : ∀ t ∈ T.sources, (db t.table).isSome = true) :
     inputsConform (modelOf T) (erase (layout T) db) := by
   have e := step_translated sha si format toFile T h
@@ -185,14 +269,25 @@ theorem inputsConform_erase (sha : ByteArray → String) (si : StepInput) (forma
       unfold layout
       rw [erase_eq hfind, hrows']
       exact hrows0
-    exact ⟨rows, hsame.trans herase, erase_hasSchema hfind hdb' herase⟩
+    refine ⟨rows, hsame.trans herase, fun r hr => ?_⟩
+    obtain ⟨rF, hrF, he⟩ := eraseRows_mem hrows0 r hr
+    refine ⟨erase_hasSchema hfind hdb' herase r hr, ?_, fun p hp hnull => ?_⟩
+    · simpa [Schema.Table.kept, Schema.Table.modelSchema] using eraseRow_length he
+    · obtain ⟨i, c, hk, hc, hm⟩ := Schema.Table.mem_modelRequired.1 hp
+      obtain ⟨d, hd⟩ := hreq t ht' rowsF hrows rF hrF i c (List.mem_of_getElem? hk) hc hm
+      obtain ⟨x, hx, hrp⟩ := eraseRow_get he hk
+      rw [hd] at hx
+      cases hx
+      rw [hnull] at hrp
+      cases hrp
 
 /-! ## A goal that holds speaks about the resolved statements of the run -/
 
 /-- **A postcondition goal of a run speaks about the resolved statements of that run.**
 Let `step` have delivered the translation `T`, and let the postcondition goal for the
 model of `T` hold. Then, in every execution context, on every database with all declared
-columns that conforms to the declared schemas, has every declared input table, and whose
+columns that conforms to the declared schemas (columns, types and no NULL in a column
+declared REQUIRED that the value model keeps), has every declared input table, and whose
 value model satisfies the listed assumptions: every successful outcome of running the
 resolved statements of this run for the target — the statements read from the answers of
 this call (`step_statements_faithful`) — gives a table that satisfies the statement.
@@ -201,8 +296,8 @@ The only hypothesis about the translation is that `step` delivered it.
 
 **実行の事後条件の証明目標は、その実行の解決済みの文について述べている。** `step` が変換 `T` を渡し、
 `T` のモデルについて事後条件の証明目標が成り立つとする。このとき、どの実行時の文脈でも、宣言された
-すべての列を持ち、宣言に合っていて、宣言された入力テーブルがどれも存在し、値のモデルが並べた前提を
-満たすデータベースについて、今回の実行の解決済みの文（今回の呼び出しに渡された答えから読んだ文）を
+すべての列を持ち、宣言に合っていて（列と型、値のモデルに残る REQUIRED の列に NULL が無いこと）、宣言された
+入力テーブルがどれも存在し、値のモデルが並べた前提を満たすデータベースについて、今回の実行の解決済みの文（今回の呼び出しに渡された答えから読んだ文）を
 実行して成功したときの対象のテーブルは、要件の文の条件を満たす。
 
 変換についての前提は、`step` がそれを渡したことだけである。
@@ -220,12 +315,12 @@ The only hypothesis about the translation is that `step` delivered it.
 theorem postGoal_run (sha : ByteArray → String) (si : StepInput) (format : Cli.Format)
     (toFile : Bool) (T : Translation) (h : step sha si = .done format toFile T)
     (rd : ReqDef) (as : List AssumptionDef) (hgoal : postGoal (modelOf T) rd as)
-    (ctx : Ctx) (db : FullDb U) (hdb : FullConforms T.sources db)
+    (ctx : Ctx) (db : FullDb U) (hdb : FullConforms T.sources db) (hreq : FullRequired T.sources db)
     (hex : ∀ t ∈ T.sources, (db t.table).isSome = true)
     (has : ∀ a ∈ as, a.holds (erase (layout T) db)) (t : Table)
     (hrun : closureStmtsSem (coreEnv ctx) (layout T) T.stmts T.target db (.success t)) :
     rd.post (erase (layout T) db) t :=
-  hgoal ctx _ t ⟨inputsConform_erase sha si format toFile T h db hdb hex, has⟩
+  hgoal ctx _ t ⟨inputsConform_erase sha si format toFile T h db hdb hreq hex, has⟩
     ((step_sound sha si format toFile T h ctx db hdb (.success t)).1 hrun)
 
 /-- **A success goal of a run speaks about the resolved statements of that run.** Under
@@ -241,13 +336,13 @@ outcome, and no failing and no diverging one.
 theorem successGoal_run (sha : ByteArray → String) (si : StepInput) (format : Cli.Format)
     (toFile : Bool) (T : Translation) (h : step sha si = .done format toFile T)
     (rd : ReqDef) (as : List AssumptionDef) (hgoal : successGoal (modelOf T) rd as)
-    (ctx : Ctx) (db : FullDb U) (hdb : FullConforms T.sources db)
+    (ctx : Ctx) (db : FullDb U) (hdb : FullConforms T.sources db) (hreq : FullRequired T.sources db)
     (hex : ∀ t ∈ T.sources, (db t.table).isSome = true)
     (has : ∀ a ∈ as, a.holds (erase (layout T) db)) :
     (∃ t, closureStmtsSem (coreEnv ctx) (layout T) T.stmts T.target db (.success t)) ∧
       ∀ o, closureStmtsSem (coreEnv ctx) (layout T) T.stmts T.target db o → ∃ t, o = .success t := by
   obtain ⟨⟨t, ht⟩, hall⟩ := hgoal ctx _
-    ⟨inputsConform_erase sha si format toFile T h db hdb hex, has⟩
+    ⟨inputsConform_erase sha si format toFile T h db hdb hreq hex, has⟩
   exact ⟨⟨t, (step_sound sha si format toFile T h ctx db hdb (.success t)).2 ht⟩,
     fun o ho => hall o ((step_sound sha si format toFile T h ctx db hdb o).1 ho)⟩
 
@@ -411,46 +506,6 @@ theorem eraseRows_fillRow (u : U) (t : Schema.Table) : ∀ (rows : Table),
     simp only [List.map_cons, eraseRows, (fillRow_spec u t r hr.1 hr.2).2,
       eraseRows_fillRow u t rows fun x hx => h x (List.mem_cons_of_mem _ hx)]
 
-theorem eraseRow_get : ∀ {is : List Nat} {full : FullRow U} {r : Row}, eraseRow is full = some r →
-    ∀ {p i : Nat}, is[p]? = some i → ∃ x : Value, full[i]? = some (Cell.v x) ∧ r[p]? = some x
-  | [], _, _, _, p, i, hp => by simp at hp
-  | j :: is, full, r, h, p, i, hp => by
-    simp only [eraseRow] at h
-    split at h
-    · rename_i x rest hx hrest
-      cases h
-      cases p with
-      | zero =>
-        simp only [List.getElem?_cons_zero, Option.some.injEq] at hp
-        subst hp
-        exact ⟨x, hx, rfl⟩
-      | succ q =>
-        simp only [List.getElem?_cons_succ] at hp ⊢
-        exact eraseRow_get hrest hp
-    · cases h
-
-/-- **The cells of the columns declared REQUIRED that the value model keeps hold a value
-that is not NULL.** For every declared table of the list that the database has, every row
-and every declared column with the mode REQUIRED whose position is one the value model keeps
-(`Schema.Table.kept`): the cell of the row at that position holds a value of the value model
-that is not NULL.
-
-Nothing is said about a REQUIRED column outside the value model: its cell holds a content of
-the abstract type `U`, and the model has no notion of NULL for such a content.
-
-意味: 宣言のモードが REQUIRED で、値のモデルに残る列のマスに、NULL でない値が入っていること。一覧の、
-データベースが持つどのテーブルのどの行についても、モードが REQUIRED で、位置が値のモデルに残る位置
-（`Schema.Table.kept`）である宣言の列のマスは、NULL でない値を持つ。値のモデルに残らない REQUIRED の列に
-ついては何も述べない: そのマスの中身は抽象的な型 `U` の値で、モデルは、その中身について NULL という概念を
-持たない。
-
-例: `amount_cents` が INT64 REQUIRED なら、どの行もそのマスに NULL でない整数を持つ。TIMESTAMP REQUIRED の
-列のマスの中身については、何も述べない。 -/
-def FullRequired (schemas : List Schema.Table) (db : FullDb U) : Prop :=
-  ∀ t ∈ schemas, ∀ rows, db t.table = some rows → ∀ r ∈ rows,
-    ∀ (i : Nat) (c : Schema.Column), i ∈ t.kept → t.columns[i]? = some c → c.mode = .required →
-      ∃ d, r[i]? = some (Cell.v (some d))
-
 /-- 意味: 反例のデータの入力から作る、宣言されたすべての列を持つデータベース。宣言された入力テーブルで、
 データが内容を挙げているものは、その各行を `fillRow` で埋めた行を持つ。ほかのテーブルは存在しない。 -/
 def fullDbOf (u : U) (sources : List Schema.Table) (cx : Counterexample) : FullDb U := fun n =>
@@ -481,7 +536,7 @@ its cells hold `u`, a content of the abstract type that is not the NULL of the v
 the model has no notion of NULL for such a content, so that the content stands for a
 non-NULL value of the declared type is not expressed. For the REQUIRED columns of the value
 model the completed database has no NULL, because the data of a confirmed candidate have
-none (`Counterexample.Required`). Nothing is said about a real environment.
+none (`InputRow.required`). Nothing is said about a real environment.
 
 **確認された反例の入力は、宣言されたすべての列を持つテーブルのモデルの上で実現できる。** `step` が `T` を
 渡し、`cx` が `T` のモデルについて前提 `as` のもとで確かめられた候補（`Counterexample.Presents`）で、値の
@@ -497,7 +552,7 @@ NULL でない値を持つ（`FullRequired`）。(3) 値のモデルを通した
 値のモデルに残らない REQUIRED の列については、そのマスの中身が `u`（抽象的な型の値であり、値のモデルの
 NULL ではない）であることしか述べない: モデルはその中身について NULL という概念を持たないので、その中身が
 宣言された型の NULL でない値を表すことは、ここには現れない。値のモデルに残る REQUIRED の列については、
-確かめられた候補のデータが NULL を持たないので（`Counterexample.Required`）、できあがるデータベースにも
+確かめられた候補のデータが NULL を持たないので（`InputRow.required`）、できあがるデータベースにも
 NULL は無い。実際の環境にそのようなデータが在ること、在りうることは述べない。
 
 変数:
@@ -512,7 +567,7 @@ theorem counterexample_realizable (sha : ByteArray → String) (si : StepInput) 
       erase (layout T) db = cx.db ∧ (∀ a ∈ as, a.holds (erase (layout T) db)) ∧
       closureStmtsSem (coreEnv ctx) (layout T) T.stmts T.target db cx.outcome := by
   obtain ⟨ctx, hrun⟩ := counterexample_run (U := U) sha si format toFile T h as cx hp
-  obtain ⟨⟨-, hdecl, hexact, hreq⟩, ⟨hconf, has⟩, -, -⟩ := hp
+  obtain ⟨⟨-, hdecl⟩, ⟨hconf, has⟩, -, -⟩ := hp
   have e := step_translated sha si format toFile T h
   have hG : ((schemasAfter T.sources T.items).map (·.table)).Nodup := by
     have : (T.items.map Item.table).map (·.table) = T.items.map (·.name) := by
@@ -565,7 +620,7 @@ theorem counterexample_realizable (sha : ByteArray → String) (si : StepInput) 
         rw [hc] at hrows'
         cases hrows'
         simp only [Option.map_some, Option.bind_some]
-        exact eraseRows_fillRow u t rows fun r hr => ⟨hty r hr, hexact t ht rows hc r hr⟩
+        exact eraseRows_fillRow u t rows fun r hr => ⟨(hty r hr).typed, (hty r hr).width⟩
   refine ⟨ctx, db, ?_, ?_, ?_, hview, by rw [hview]; exact has, hrun db ?_ hview⟩
   · intro t ht rowsF hdb rF hrF
     rw [hsrc t ht] at hdb
@@ -574,7 +629,7 @@ theorem counterexample_realizable (sha : ByteArray → String) (si : StepInput) 
     obtain ⟨rows', hrows', hty⟩ := hrows t ht
     rw [hc] at hrows'
     cases hrows'
-    exact (fillRow_spec u t r (hty r hr) (hexact t ht rows hc r hr)).1
+    exact (fillRow_spec u t r (hty r hr).typed (hty r hr).width).1
   · intro t ht
     obtain ⟨rows, hc, -⟩ := hrows t ht
     rw [hsrc t ht, hc]
@@ -588,9 +643,9 @@ theorem counterexample_realizable (sha : ByteArray → String) (si : StepInput) 
     cases hrows'
     obtain ⟨p, hp⟩ := List.getElem?_of_mem hi
     obtain ⟨x, hx, hrp⟩ :=
-      eraseRow_get (fillRow_spec u t r (hty r hr) (hexact t ht rows hc r hr)).2 hp
+      eraseRow_get (fillRow_spec u t r (hty r hr).typed (hty r hr).width).2 hp
     cases x with
-    | none => exact absurd hrp (hreq t ht rows hc r hr p i c hp hcol hmode)
+    | none => exact absurd hrp ((hty r hr).required p (Schema.Table.mem_modelRequired.2 ⟨i, c, hp, hcol, hmode⟩))
     | some d => exact ⟨d, hx⟩
   · intro t ht rowsF hdb rF hrF
     rw [hsrc t ht] at hdb
@@ -599,7 +654,7 @@ theorem counterexample_realizable (sha : ByteArray → String) (si : StepInput) 
     obtain ⟨rows', hrows', hty⟩ := hrows t ht
     rw [hc] at hrows'
     cases hrows'
-    exact (fillRow_spec u t r (hty r hr) (hexact t ht rows hc r hr)).1
+    exact (fillRow_spec u t r (hty r hr).typed (hty r hr).width).1
 
 /-- **A confirmed counterexample, as one statement about the run.** Let the translation of
 the input be the one `Translate.step` delivered for the hand-over of this run, let an evidence
@@ -721,6 +776,7 @@ theorem verified_run (sha : ByteArray → String) (si : StepInput) (format : Cli
       (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧
       L.req p.statement = some rd ∧ user.map L.assume = as.map some ∧
       ∀ (ctx : Ctx) (db : FullDb U), FullConforms i.translation.sources db →
+        FullRequired i.translation.sources db →
         (∀ t ∈ i.translation.sources, (db t.table).isSome = true) →
         (∀ a ∈ as, a.holds (erase (layout i.translation) db)) →
         match p.kind with
@@ -736,15 +792,15 @@ theorem verified_run (sha : ByteArray → String) (si : StepInput) (format : Cli
     rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
     exact h
   obtain ⟨user, rd, as, hsub, hreq, hasm, hgoal⟩ := established_goals i L hproof h' p hp
-  refine ⟨user, rd, as, hsub, hreq, hasm, fun ctx db hdb hex has => ?_⟩
+  refine ⟨user, rd, as, hsub, hreq, hasm, fun ctx db hdb hnn hex has => ?_⟩
   cases hk : p.kind with
   | post =>
     rw [hk] at hgoal
     exact fun t hrun => postGoal_run sha si format toFile i.translation hstep rd as hgoal ctx db
-      hdb hex has t hrun
+      hdb hnn hex has t hrun
   | success =>
     rw [hk] at hgoal
-    exact successGoal_run sha si format toFile i.translation hstep rd as hgoal ctx db hdb hex has
+    exact successGoal_run sha si format toFile i.translation hstep rd as hgoal ctx db hdb hnn hex has
 
 /-! ## Normal execution and every postcondition, for the run as a whole -/
 
@@ -786,7 +842,8 @@ theorem holds_of_stated {L : ReqLib} {stated user : AssumptionSet} {as : List As
 the translation of the input be the one `Translate.step` delivered for the hand-over `si`
 of this run, let the verification end with exit code 0, and let the accepted facts be
 true (`hproof`, as in `verified_run`). Then, in every execution context, on every
-database with all declared columns that conforms to the declared schemas, has every
+database with all declared columns that conforms to the declared schemas (`FullConforms`,
+and `FullRequired` for the columns declared REQUIRED that the value model keeps), has every
 declared input table and whose value model satisfies **every assumption the requirement
 system states** (as `L` defines them):
 
@@ -804,7 +861,8 @@ stated assumptions.
 **検証の終了コード 0 が、その実行の SQL の実行の全体について述べること。** 入力の変換が、今回の実行の
 受け渡し `si` に対して `Translate.step` が渡したものであり、検証が終了コード 0 で終わり、受理された
 事実が正しい（`hproof`。`verified_run` と同じ）とする。このとき、どの実行時の文脈でも、宣言された
-すべての列を持ち、宣言に合っていて、宣言された入力テーブルがどれも存在し、値のモデルが **要件体系が
+すべての列を持ち、宣言に合っていて（`FullConforms`。値のモデルに残る REQUIRED の列に NULL が無いことは
+`FullRequired`）、宣言された入力テーブルがどれも存在し、値のモデルが **要件体系が
 明示した前提のすべて**（`L` での定義）を満たすデータベースについて、(1) 今回の実行の解決済みの文の
 実行は、対象について成功する結果を持つ。(2) ほかの結果を持たない（形式意味論の実行時エラーも、結果の
 得られない実行も無い）。(3) 要件体系のどの事後条件の命題についても、成功したときの対象のテーブルは、
@@ -835,6 +893,7 @@ theorem verified_normal_run (sha : ByteArray → String) (si : StepInput) (forma
       en.ProofHolds i L)
     (h : Cli.exitCode (outcome i) = 0) :
     ∀ (ctx : Ctx) (db : FullDb U), FullConforms i.translation.sources db →
+      FullRequired i.translation.sources db →
       (∀ t ∈ i.translation.sources, (db t.table).isSome = true) →
       (∀ a ∈ i.stated, ∀ d, L.assume a = some d → d.holds (erase (layout i.translation) db)) →
       (∃ t, closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts
@@ -844,7 +903,7 @@ theorem verified_normal_run (sha : ByteArray → String) (si : StepInput) (forma
       ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧
         ∀ t, closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts
           i.translation.target db (.success t) → rd.post (erase (layout i.translation) db) t := by
-  intro ctx db hdb hex has
+  intro ctx db hdb hnn hex has
   have h' : Cli.exitCode (outcomeWith i L) = 0 := by
     rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
     exact h
@@ -857,13 +916,13 @@ theorem verified_normal_run (sha : ByteArray → String) (si : StepInput) (forma
     exact List.mem_map_of_mem hpr
   obtain ⟨user, rd, as, hsub, hnp, -, hasm, hgoal⟩ := established_goals_named i L hproof h' _ hpr'
   simp only [hprk] at hgoal
-  have hrun := successGoal_run sha si format toFile i.translation hstep rd as hgoal ctx db hdb hex
+  have hrun := successGoal_run sha si format toFile i.translation hstep rd as hgoal ctx db hdb hnn hex
     (holds_of_stated (fun a ha => Input.statedFor_sub i _ hpr' a (hsub a ha) (hnp a ha)) hasm has)
   refine ⟨hrun.1, hrun.2, fun p hp hk => ?_⟩
   obtain ⟨user, rd, as, hsub, hnp, hreq, hasm, hgoal⟩ := established_goals_named i L hproof h' p hp
   rw [hk] at hgoal
   exact ⟨rd, hreq, fun t ht => postGoal_run sha si format toFile i.translation hstep rd as hgoal
-    ctx db hdb hex
+    ctx db hdb hnn hex
     (holds_of_stated (fun a ha => Input.statedFor_sub i p hp a (hsub a ha) (hnp a ha)) hasm has)
     t ht⟩
 
