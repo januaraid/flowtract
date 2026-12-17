@@ -259,7 +259,7 @@ def Shape.of (operation : String) (options : List (String × String)) : Shape :=
   { operation, target := (options.lookup Cli.Opt.target.name).getD ""
     json := options.lookup Cli.Opt.format.name == some "json" }
 
-def checkFormat : String := "flowtract-check-output/2"
+def checkFormat : String := "flowtract-check-output/3"
 
 def instructFormat : String := "flowtract-instruct-output/1"
 
