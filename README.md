@@ -801,12 +801,12 @@ Available now:
   one) end with a code other than 0 in `scripts/check_verify.py`.
 - **Phases E4.5, E5-A and E5-B** (ordered by the owner on 2026-12-15, after the owner
   approved the basic design and the work of E3.5 and E4 — not the validity of what was
-  written; implemented by AI; **nothing of it is approved by the owner, and whether it
-  is complete or a review passed is the owner's judgement**). The state described is
+  written; implemented by AI; **the validity of what was written is not approved by the
+  owner, and whether a review passed is the owner's judgement**). The state described is
   commit `996a993`; the account is docs/completion-plan.md §3.16 to §3.18, the record
   of the independent reviews docs/formal-review.md (R10 to R23; a review is neither a
-  mathematical guarantee nor an approval), the items it raised and
-  the owner's decisions on them docs/completion-plan.md chapter 6 (E45-1 to E45-13). On
+  mathematical guarantee nor an approval), the items they raised
+  and the owner's decisions on them docs/completion-plan.md chapter 6 (E45-1 to E45-13). On
   2026-12-17 the owner approved the basic design and the work of these phases — not the
   validity of what was written, nor the unresolved review findings — and ordered phase
   E5-C1 (readings of formal propositions in words as a product function, and a new
