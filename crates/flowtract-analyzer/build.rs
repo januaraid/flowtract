@@ -4,8 +4,11 @@
 //! `FLOWTRACT_ANALYZER_BUNDLE` names a directory with `flowtract_analyzer.wasm` and `flowtract_analyzer.desc`
 //! (the output of `analyzer/build.sh`). With it, this script
 //!
-//! 1. reads the module once, computes the SHA-256 of exactly the bytes it then compiles, and refuses a module
-//!    that declares an import (the crate refuses it again when the code is loaded);
+//! 1. reads both files once, computes the SHA-256 of exactly the bytes it then compiles and embeds, and fails
+//!    the build unless they are the ones `analyzer/bundle.sha256` of this repository names: no build, of a
+//!    developer or of a workflow, embeds another analyzer than the pinned one without saying so (who adopts a
+//!    new analyzer build changes that file first, and the pin of the specification with it). A module that
+//!    declares an import is refused too (the crate refuses it again when the code is loaded);
 //! 2. compiles them with the pinned runtime (the build dependency `wasmtime`, the same exact version as the
 //!    dependency the crate runs the code with) under the settings of `src/engine.rs`, for the target of the
 //!    crate (`TARGET`), named explicitly: with an explicit target the compiler does not look at the processor
@@ -20,18 +23,18 @@
 //!
 //! The configuration flag `flowtract_bundle` is set. Without the variable the crate builds with no bundle,
 //! and `Bundle::embedded` answers `None`. A variable that is set and does not name both files, a module that
-//! cannot be compiled, and a target of another architecture than the one this script runs on (the compiler
+//! cannot be compiled, a file that is not the pinned one, and a target of another architecture than the one this script runs on (the compiler
 //! is built for the architecture of the build machine only) fail the build: a build that was asked for a
 //! bundle never silently gets none.
 //!
 //! When this script runs again is decided by Cargo: when `build.rs`, `src/engine.rs`, `src/inspect.rs` or
-//! `Cargo.toml` of the crate, the variable, or one of the two files of the bundle changed — for files by their
+//! `Cargo.toml` of the crate, `analyzer/bundle.sha256`, the variable, or one of the two files of the bundle changed — for files by their
 //! modification time, not by their content. A bundle file replaced by other bytes with an unchanged
 //! modification time is therefore not compiled again. The build then stays consistent, not current: the
 //! embedded code and the SHA-256 the executable reports both belong to the module that was compiled, and the
 //! specification compares that SHA-256 with the pinned one.
 //!
-//! Nothing is downloaded, and nothing but `Cargo.toml` of the crate and the two files is read. Paths are used at compile time only; they
+//! Nothing is downloaded, and nothing but `Cargo.toml` of the crate, `analyzer/bundle.sha256` and the two files is read. Paths are used at compile time only; they
 //! are not written into the crate (`include_bytes!` keeps the bytes, not the path), and the compiled code
 //! holds no path (no debug information is made).
 
@@ -43,6 +46,15 @@ mod engine;
 #[allow(dead_code)]
 #[path = "src/inspect.rs"]
 mod inspect;
+
+/// The SHA-256 that `pins` (`analyzer/bundle.sha256`, in the form of `sha256sum`) names for the file `name`.
+fn pinned<'a>(pins: &'a str, name: &str) -> &'a str {
+    let named: Vec<&str> = pins.lines().filter_map(|l| l.split_once(char::is_whitespace)).filter(|(_, file)| file.trim_start().trim_start_matches('*').trim_end() == name).map(|(sha, _)| sha).collect();
+    match named[..] {
+        [sha] => sha,
+        _ => panic!("analyzer/bundle.sha256 does not name {name} exactly once"),
+    }
+}
 
 /// The module compiled to machine code for `target`.
 fn compile(module: &[u8], target: &str) -> Vec<u8> {
@@ -101,8 +113,22 @@ fn main() {
     }
 
     let architecture = std::env::var("CARGO_CFG_TARGET_ARCH").expect("CARGO_CFG_TARGET_ARCH");
-    // read once: the bytes that are hashed are the bytes that are compiled
-    let module = std::fs::read(&module_file).unwrap_or_else(|e| panic!("{}: {}", module_file.display(), e));
+    // read once: the bytes that are hashed are the bytes that are compiled (and embedded: the descriptor set
+    // is written into OUT_DIR from here)
+    let read = |path: &PathBuf| std::fs::read(path).unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
+    let (module, descriptors) = (read(&module_file), read(&descriptor_file));
+    let pins_file = PathBuf::from("../../analyzer/bundle.sha256");
+    println!("cargo::rerun-if-changed={}", pins_file.display());
+    let pins = std::fs::read_to_string(&pins_file).unwrap_or_else(|e| panic!("analyzer/bundle.sha256: {e}"));
+    for (path, bytes) in [(&module_file, &module), (&descriptor_file, &descriptors)] {
+        let name = path.file_name().unwrap().to_string_lossy();
+        let (found, expected) = (flowtract_core::read::sha256_hex(bytes), pinned(&pins, &name));
+        assert!(
+            found == expected,
+            "{} is not the analyzer build this repository pins: its SHA-256 is {found}, and analyzer/bundle.sha256 names {expected}. Give the pinned build (analyzer/README.md); a new analyzer build is adopted by changing the pins first",
+            path.display()
+        );
+    }
     match inspect::declared_imports(&module) {
         Some(0) => {}
         Some(n) => panic!("the analyzer module declares {n} import(s); a module that asks its host for anything is not compiled"),
@@ -123,6 +149,8 @@ fn main() {
     println!("cargo::rustc-env=FLOWTRACT_ANALYZER_CODE_ARCHITECTURE={architecture}");
     println!("cargo::rustc-env=FLOWTRACT_ANALYZER_MODULE_SHA256={}", flowtract_core::read::sha256_hex(&module));
     println!("cargo::rustc-env=FLOWTRACT_ANALYZER_MODULE_BYTES={}", module.len());
-    println!("cargo::rustc-env=FLOWTRACT_ANALYZER_DESCRIPTOR_FILE={}", descriptor_file.display());
+    let descriptor_copy = code_file.with_file_name("flowtract_analyzer.desc");
+    std::fs::write(&descriptor_copy, &descriptors).unwrap_or_else(|e| panic!("{}: {}", descriptor_copy.display(), e));
+    println!("cargo::rustc-env=FLOWTRACT_ANALYZER_DESCRIPTOR_FILE={}", descriptor_copy.display());
     println!("cargo::rustc-cfg=flowtract_bundle");
 }

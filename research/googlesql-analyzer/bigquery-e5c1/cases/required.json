@@ -1,0 +1,311 @@
+{
+ "note": "Statements for a comparison with BigQuery, to be run in this order, one statement per job. 'expect' was written before the run and is not an observation; the observations are in ../results/bigquery.json. {dataset} stands for <project>.<dataset>.",
+ "expectKinds": {
+  "success": "the statement succeeds (with the rows given, if there are any)",
+  "error": "the statement is refused, at analysis or at run time",
+  "observe": "no expectation is stated; the result is to be recorded"
+ },
+ "steps": [
+  {
+   "id": "setup-required",
+   "sql": "CREATE TABLE `{dataset}.rq_orders` (order_id INT64 NOT NULL, customer_id INT64, paid BOOL NOT NULL)",
+   "expect": "success",
+   "why": "The declared external input table of the cases: order_id and paid are REQUIRED, customer_id is NULLABLE."
+  },
+  {
+   "id": "setup-rows",
+   "sql": "INSERT INTO `{dataset}.rq_orders` (order_id, customer_id, paid) VALUES (1, 10, TRUE), (2, NULL, FALSE), (3, 30, TRUE)",
+   "expect": "success",
+   "why": "No NULL in a REQUIRED column."
+  },
+  {
+   "id": "setup-source",
+   "sql": "CREATE TABLE `{dataset}.rq_source` AS SELECT * FROM UNNEST([STRUCT(4 AS order_id, 40 AS customer_id, TRUE AS paid), (CAST(NULL AS INT64), 50, TRUE)])",
+   "expect": "success",
+   "why": "A source whose second row has NULL in order_id; its columns are NULLABLE, so that the NULL is seen only when the statement runs."
+  },
+  {
+   "id": "setup-updates",
+   "sql": "CREATE TABLE `{dataset}.rq_updates` AS SELECT * FROM UNNEST([STRUCT(1 AS order_id, CAST(NULL AS BOOL) AS paid)])",
+   "expect": "success",
+   "why": "A source for MERGE that would set a REQUIRED column of a matched row to NULL."
+  },
+  {
+   "id": "mode-of-created-table",
+   "sql": "SELECT column_name, is_nullable FROM `{dataset}.INFORMATION_SCHEMA.COLUMNS` WHERE table_name = 'rq_orders' ORDER BY ordinal_position",
+   "expect": "success",
+   "rows": [
+    [
+     "order_id",
+     "NO"
+    ],
+    [
+     "customer_id",
+     "YES"
+    ],
+    [
+     "paid",
+     "NO"
+    ]
+   ],
+   "why": "The mode is visible in the metadata."
+  },
+  {
+   "id": "insert-null-literal",
+   "sql": "INSERT INTO `{dataset}.rq_orders` (order_id, customer_id, paid) VALUES (NULL, 1, TRUE)",
+   "expect": "error",
+   "why": "A NULL literal for a REQUIRED column."
+  },
+  {
+   "id": "insert-column-left-out",
+   "sql": "INSERT INTO `{dataset}.rq_orders` (customer_id, paid) VALUES (1, TRUE)",
+   "expect": "error",
+   "why": "A REQUIRED column left out of the column list, without a default value."
+  },
+  {
+   "id": "insert-select-null",
+   "sql": "INSERT INTO `{dataset}.rq_orders` (order_id, customer_id, paid) SELECT order_id, customer_id, paid FROM `{dataset}.rq_source`",
+   "expect": "error",
+   "why": "A load by SELECT in which one row of the source has NULL; the whole statement is expected to have no effect."
+  },
+  {
+   "id": "update-to-null",
+   "sql": "UPDATE `{dataset}.rq_orders` SET order_id = IF(customer_id = 10, NULL, order_id) WHERE TRUE",
+   "expect": "error",
+   "why": "An update that makes the column NULL in one row, by a computed value."
+  },
+  {
+   "id": "merge-insert-null",
+   "sql": "MERGE `{dataset}.rq_orders` t USING `{dataset}.rq_source` s ON t.order_id = s.order_id WHEN NOT MATCHED THEN INSERT (order_id, customer_id, paid) VALUES (s.order_id, s.customer_id, s.paid)",
+   "expect": "error",
+   "why": "The insert branch of a MERGE gives NULL in one row."
+  },
+  {
+   "id": "merge-update-null",
+   "sql": "MERGE `{dataset}.rq_orders` t USING `{dataset}.rq_updates` s ON t.order_id = s.order_id WHEN MATCHED THEN UPDATE SET paid = s.paid",
+   "expect": "error",
+   "why": "The update branch of a MERGE gives NULL."
+  },
+  {
+   "id": "create-as-select-null",
+   "sql": "CREATE TABLE `{dataset}.rq_ctas_null` (order_id INT64 NOT NULL) AS SELECT order_id FROM `{dataset}.rq_source`",
+   "expect": "error",
+   "why": "CREATE TABLE with a declared REQUIRED column over a query that gives NULL."
+  },
+  {
+   "id": "rows-unchanged",
+   "sql": "SELECT order_id, customer_id, paid FROM `{dataset}.rq_orders` ORDER BY order_id",
+   "expect": "success",
+   "rows": [
+    [
+     1,
+     10,
+     true
+    ],
+    [
+     2,
+     null,
+     false
+    ],
+    [
+     3,
+     30,
+     true
+    ]
+   ],
+   "why": "The refused statements left nothing behind: no NULL in a REQUIRED column."
+  },
+  {
+   "id": "insert-null-nullable",
+   "sql": "INSERT INTO `{dataset}.rq_orders` (order_id, customer_id, paid) VALUES (5, NULL, TRUE)",
+   "expect": "success",
+   "why": "Control: NULL in the NULLABLE column is accepted."
+  },
+  {
+   "id": "ctas",
+   "sql": "CREATE TABLE `{dataset}.rq_ctas` AS SELECT order_id, customer_id, paid FROM `{dataset}.rq_orders`",
+   "expect": "success",
+   "why": "CREATE TABLE AS SELECT from REQUIRED columns."
+  },
+  {
+   "id": "ctas-mode",
+   "sql": "SELECT column_name, is_nullable FROM `{dataset}.INFORMATION_SCHEMA.COLUMNS` WHERE table_name = 'rq_ctas' ORDER BY ordinal_position",
+   "expect": "success",
+   "rows": [
+    [
+     "order_id",
+     "YES"
+    ],
+    [
+     "customer_id",
+     "YES"
+    ],
+    [
+     "paid",
+     "YES"
+    ]
+   ],
+   "why": "The columns of the result are NULLABLE: the mode of an input is not a property of a derived table."
+  },
+  {
+   "id": "ctas-accepts-null",
+   "sql": "INSERT INTO `{dataset}.rq_ctas` (order_id, customer_id, paid) VALUES (NULL, 1, TRUE)",
+   "expect": "success",
+   "why": "The derived table accepts NULL where the source does not."
+  },
+  {
+   "id": "left-join",
+   "sql": "SELECT k, o.order_id, o.paid FROM UNNEST([1, 99]) AS k LEFT JOIN `{dataset}.rq_orders` AS o ON o.order_id = k ORDER BY k",
+   "expect": "success",
+   "rows": [
+    [
+     1,
+     1,
+     true
+    ],
+    [
+     99,
+     null,
+     null
+    ]
+   ],
+   "why": "A row without a partner gives NULL for REQUIRED columns: a NULL made by the query, not one of the input."
+  },
+  {
+   "id": "aggregate-no-rows",
+   "sql": "SELECT MAX(order_id) FROM `{dataset}.rq_orders` WHERE order_id > 1000",
+   "expect": "success",
+   "rows": [
+    [
+     null
+    ]
+   ],
+   "why": "An aggregate over no rows gives NULL for a REQUIRED column."
+  },
+  {
+   "id": "scalar-subquery-no-row",
+   "sql": "SELECT (SELECT order_id FROM `{dataset}.rq_orders` WHERE order_id = 1000)",
+   "expect": "success",
+   "rows": [
+    [
+     null
+    ]
+   ],
+   "why": "A scalar subquery without a row gives NULL for a REQUIRED column."
+  },
+  {
+   "id": "pk-create",
+   "sql": "CREATE TABLE `{dataset}.rq_pk` (id INT64, v INT64, PRIMARY KEY (id) NOT ENFORCED)",
+   "expect": "success",
+   "why": "A constraint BigQuery does not enforce."
+  },
+  {
+   "id": "pk-duplicates",
+   "sql": "INSERT INTO `{dataset}.rq_pk` (id, v) VALUES (1, 1), (1, 2)",
+   "expect": "success",
+   "why": "Duplicates of the declared key are accepted: uniqueness must not be derived from the declaration."
+  },
+  {
+   "id": "pk-null",
+   "sql": "INSERT INTO `{dataset}.rq_pk` (id, v) VALUES (NULL, 3)",
+   "expect": "observe",
+   "why": "Whether a key column that is not declared NOT NULL accepts NULL. No expectation is stated; Flowtract derives nothing from the key in either case."
+  },
+  {
+   "id": "pk-rows",
+   "sql": "SELECT id, COUNT(*) AS n FROM `{dataset}.rq_pk` WHERE id = 1 GROUP BY id",
+   "expect": "success",
+   "rows": [
+    [
+     1,
+     2
+    ]
+   ],
+   "why": "The duplicates are there."
+  },
+  {
+   "id": "pk-enforced",
+   "sql": "CREATE TABLE `{dataset}.rq_pk2` (id INT64, PRIMARY KEY (id))",
+   "expect": "error",
+   "why": "A primary key without NOT ENFORCED."
+  },
+  {
+   "id": "add-column-required",
+   "sql": "ALTER TABLE `{dataset}.rq_orders` ADD COLUMN added INT64 NOT NULL",
+   "expect": "error",
+   "why": "A REQUIRED column cannot be added to an existing table, so that no existing row gets NULL in one."
+  },
+  {
+   "id": "set-not-null",
+   "sql": "ALTER TABLE `{dataset}.rq_orders` ALTER COLUMN customer_id SET NOT NULL",
+   "expect": "error",
+   "why": "NULLABLE cannot be turned into REQUIRED."
+  },
+  {
+   "id": "drop-not-null",
+   "sql": "ALTER TABLE `{dataset}.rq_orders` ALTER COLUMN order_id DROP NOT NULL",
+   "expect": "success",
+   "why": "REQUIRED can be relaxed: the declaration has to be confirmed against the table as it is now."
+  },
+  {
+   "id": "drop-not-null-mode",
+   "sql": "SELECT column_name, is_nullable FROM `{dataset}.INFORMATION_SCHEMA.COLUMNS` WHERE table_name = 'rq_orders' ORDER BY ordinal_position",
+   "expect": "success",
+   "rows": [
+    [
+     "order_id",
+     "YES"
+    ],
+    [
+     "customer_id",
+     "YES"
+    ],
+    [
+     "paid",
+     "NO"
+    ]
+   ],
+   "why": "The mode after the relaxation."
+  },
+  {
+   "id": "insert-null-after-relaxation",
+   "sql": "INSERT INTO `{dataset}.rq_orders` (order_id, customer_id, paid) VALUES (NULL, 6, TRUE)",
+   "expect": "success",
+   "why": "The relaxed column accepts NULL."
+  },
+  {
+   "id": "nested-create",
+   "sql": "CREATE TABLE `{dataset}.rq_nested` (id INT64 NOT NULL, d STRUCT<a INT64 NOT NULL, b INT64>)",
+   "expect": "success",
+   "why": "A REQUIRED field inside a NULLABLE STRUCT (outside the value model of Flowtract)."
+  },
+  {
+   "id": "nested-null-struct",
+   "sql": "INSERT INTO `{dataset}.rq_nested` (id, d) VALUES (1, NULL)",
+   "expect": "observe",
+   "why": "Whether the whole STRUCT can be NULL although a field of it is REQUIRED; then the field reads as NULL. No expectation is stated."
+  },
+  {
+   "id": "nested-null-field",
+   "sql": "INSERT INTO `{dataset}.rq_nested` (id, d) VALUES (2, STRUCT(CAST(NULL AS INT64), 1))",
+   "expect": "error",
+   "why": "NULL in the REQUIRED field of a STRUCT that is there."
+  },
+  {
+   "id": "nested-read",
+   "sql": "SELECT id, d.a FROM `{dataset}.rq_nested` ORDER BY id",
+   "expect": "observe",
+   "why": "What a REQUIRED field reads as when its STRUCT is NULL."
+  }
+ ],
+ "cleanup": [
+  "DROP TABLE IF EXISTS `{dataset}.rq_orders`",
+  "DROP TABLE IF EXISTS `{dataset}.rq_source`",
+  "DROP TABLE IF EXISTS `{dataset}.rq_updates`",
+  "DROP TABLE IF EXISTS `{dataset}.rq_ctas`",
+  "DROP TABLE IF EXISTS `{dataset}.rq_ctas_null`",
+  "DROP TABLE IF EXISTS `{dataset}.rq_pk`",
+  "DROP TABLE IF EXISTS `{dataset}.rq_pk2`",
+  "DROP TABLE IF EXISTS `{dataset}.rq_nested`"
+ ]
+}

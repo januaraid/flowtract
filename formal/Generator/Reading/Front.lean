@@ -22,6 +22,11 @@ namespace Generator.Readings
 application; 0 the type, 1 the body of a binder. -/
 abbrev Pos := Array Nat
 
+/-- A step that is no place of the term: what is read under it (the forms of the values in a
+branch of a case distinction, which stand in the type of the branch and not in the term) has
+no counterpart in the proposition. No term has an application with this many arguments. -/
+def noPlace : Nat := 1000000
+
 /-- A tree of the reading with the place in the proposition each part was made from. -/
 inductive A where
   | tok (kind : Flowtract.Reading.Tok) (text : String) (pos : Pos)
@@ -512,7 +517,7 @@ partial def structureValue (e : Expr) (ci : ConstructorVal) (info : StructureInf
 
 /-- The branches of a case distinction: variables, forms of the values, and what follows. -/
 partial def branches {α : Type} (e : Expr) (m : Matcher) (pos : Pos)
-    (k : Array Expr → Array Expr → Expr → Pos → M α) : M (Array α) := do
+    (k : Array (Expr × Pos) → Array Expr → Expr → Pos → M α) : M (Array α) := do
   let fn := e.getAppFn
   let args := e.getAppArgs
   let rec constant (e : Expr) (n : Nat) : Bool := match e, n with
@@ -532,15 +537,18 @@ partial def branches {α : Type} (e : Expr) (m : Matcher) (pos : Pos)
       let j := m.params + 1 + m.discrs + i
       let .forallE _ altT rest _ := t | fail "a case distinction of an unknown form"
       t := rest
-      let rec go (altT alt : Expr) (p : Pos) (vars : Array Expr) : M α := do
+      let rec go (altT alt : Expr) (p : Pos) (vars : Array (Expr × Pos)) : M α := do
         match altT with
         | .forallE n d b _ =>
           let unitOnly := d.isConstOf ``Unit && !b.hasLooseBVars
           match alt with
-          | .lam n' _ ab _ =>
+          | .lam n' t ab _ =>
             let n := if n'.isAnonymous || unitOnly then n else n'
+            -- the variable has the place of the type of its binder in the term, where that
+            -- type is the one of the branch; else no place of the term
+            let at_ := if t == d then p.push 0 else p.push noPlace
             withLocalDeclD n d fun fv => do
-              go (b.instantiate1 fv) (ab.instantiate1 fv) (p.push 1) (if unitOnly then vars else vars.push fv)
+              go (b.instantiate1 fv) (ab.instantiate1 fv) (p.push 1) (if unitOnly then vars else vars.push (fv, at_))
           | _ => fail "a branch that is not written as a function of its variables"
         | _ =>
           if altT.getAppFn != mo then fail "a branch of an unknown form"
@@ -548,12 +556,12 @@ partial def branches {α : Type} (e : Expr) (m : Matcher) (pos : Pos)
       out := out.push (← go altT args[j]! (pos.push (j + 1)) #[])
     return out
 
-partial def introduce (vars : Array Expr) (pos : Pos) : M (Option A) := do
+partial def introduce (vars : Array (Expr × Pos)) (pos : Pos) : M (Option A) := do
   if vars.isEmpty then return none
   let mut bs := #[]
-  for v in vars do
+  for (v, at_) in vars do
     let d ← v.fvarId!.getDecl
-    bs := bs.push (← bind d.userName d.type v (pos.push 8) "branch" true)
+    bs := bs.push (← bind d.userName d.type v at_ "branch" true)
   return some (← many bs "oneBinder" "moreBinders" pos)
 
 partial def matchValue (e : Expr) (m : Matcher) (pos : Pos) : M A := do
@@ -562,7 +570,7 @@ partial def matchValue (e : Expr) (m : Matcher) (pos : Pos) : M A := do
   let prop ← isPropM e
   let bs ← branches e m pos fun vars pats body p => do
     let intro ← introduce vars p
-    let ps ← phrases (pats.map (·, p.push 9)) p
+    let ps ← phrases (pats.map (·, p.push noPlace)) p
     let b ← if prop then clause body p else do wrap (← phrase body p)
     match intro with
     | some i => mk (if prop then "whenHoldsWith" else "whenWith") p #[i, ps, b]
@@ -710,7 +718,7 @@ partial def stmt (e : Expr) (pos : Pos) (after : Bool := false) : M (Array ABloc
           let bs ← branches e m pos fun vars pats body p => ownExtent do
             if pats.any (·.isFVar) then first.set true
             let intro ← introduce vars p
-            let ps ← phrases (pats.map (·, p.push 9)) p
+            let ps ← phrases (pats.map (·, p.push noPlace)) p
             let ks ← item (← stmt body p)
             match intro with
             | some i => return ABlock.mk true (← mk "caseWith" p #[i, ps]) ks

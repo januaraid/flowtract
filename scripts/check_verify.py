@@ -130,6 +130,11 @@ and a Lean project to the printed report, delivers those decisions:
 * with `--format json` every end, also one before any report (wrong use, unusable input, outside the
   supported range, a failure, a resource limit), prints one JSON document on the standard output that has
   `schema`, `message`, `exit` (the exit code of the process) and `reason`, and never says established;
+* the declared mode REQUIRED is a premise of the goals, and only where it is declared: "every row of the
+  output has a customer" over a query that does not exclude NULL is established when the column is declared
+  REQUIRED, without any stated assumption, and the report names the column among what has to be confirmed
+  outside; with the column NULLABLE the same proof file does not build (3), and a theorem about a copy of the
+  model in which the column is REQUIRED, given through a second goals module, is not accepted (1);
 * without the Lean toolchain on PATH the run ends with 5;
 * `instruct` writes again, byte for byte, the generated modules that are committed in the fixture
   (`Shop/Goals.lean`, `Shop/PipelineTest/Goals.lean`), its outputs say that nothing was verified; the
@@ -258,7 +263,7 @@ theorem normalExecution : Shop.PipelineTest.Goals.normalExecution := by
   intro ctx db hadm
   obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
   refine srcSem_total ⟨rfl, rfl⟩ hdb fun r hr => ?_
-  have hs := hrows r hr
+  have hs := (hrows r hr).typed
   exact Query.row_total
     (Expr.safe_and (Expr.safe_not (Expr.safe_col_of_schema hs rfl))
       (Expr.safe_less_int (Expr.safe_lit (v := Value.int 0) (by decide))
@@ -472,6 +477,23 @@ def cause_of(out):
     except ValueError:
         return None
     return doc.get("cause") if isinstance(doc, dict) else None
+
+
+def names_path(out, project, rel):
+    """Whether the JSON end is about the path `rel` below the project as typed (member `path`), the message
+    names it too, and says what to do."""
+    try:
+        doc = json.loads(out)
+    except ValueError:
+        return False
+    path = f"{project}/{rel}" if rel else str(project)
+    told = said_by(doc)
+    return doc.get("path") == path and path in told and "What to do: " in told
+
+
+def said_by(doc):
+    """What a JSON end says in words: its message, the text of its reason, its detail."""
+    return "\n".join(str(t) for t in (doc.get("message"), (doc.get("reason") or {}).get("text") if isinstance(doc.get("reason"), dict) else None, doc.get("detail")) if t)
 
 
 def check_end_document(out, code, what):
@@ -1032,7 +1054,7 @@ def check_identity(r, made):
                 "tool": {"name": "flowtract", "version": "0"},
                 "project": {"systems": f"{TEST}.systems", "evidence": f"{TEST}.evidence", "specification": [f"{TEST}.Requirements"], "proofs": [f"{TEST}.Proofs"],
                             "goals": f"{TEST}.Goals", "src": str(copy_dir(strong).resolve()), "build": str((copy_dir(strong) / ".lake" / "build").resolve()),
-                            "run": str(run_dir(strong).resolve()), "asFound": [str(made.formal.resolve())], "formal": [str(made.formal.resolve())]}}
+                            "run": str(run_dir(strong).resolve()), "asFound": [str(made.formal.resolve())], "asFoundNames": ["<formal>"], "formal": [str(made.formal.resolve())]}}
 
     def ask(args, doc):
         p = subprocess.run([str(r.verifier), *args], input=json.dumps(doc).encode("utf-8"), capture_output=True, env=env)
@@ -1137,6 +1159,7 @@ def check_removal(r, made):
             check(not says_established(out, err), f"{name}: nothing printed says that the verification is established")
             check(os.path.lexists(link), f"{name}: the link itself was not removed")
             check(cause_of(out) == cause, f"{name}: the end names the cause {cause} (it names {cause_of(out)!r})")
+            check(names_path(out, project, at.as_posix()), f"{name}: and the path of the link, with what to do ({text(out)[:600]})")
         print(f"  {name:<24} exit {code}; the files of the user are {'intact' if intact else 'NOT INTACT'}")
         unlink_directory(link)
 
@@ -1158,6 +1181,10 @@ def check_users_build(r, made, tmp):
         check(tree_state(project / ".lake") == before, f"after {operation} the .lake directory of the project is, file for file and byte for byte, what it was ({len(before)} entries)")
     again = subprocess.run(["lake", "build", "--no-build"], cwd=project, capture_output=True, env=r.env)
     check(again.returncode == 0, f"lake, asked by the user afterwards, finds everything of its own build up to date ({text(again.stdout + again.stderr)[-300:]})")
+    # the catalog of this project: it is made from what the user built, the packages the manifest names included
+    pages = Path(tmp) / "catalog-users-build"
+    made_catalog = subprocess.run([str(r.dev), "catalog", "--requirements", str(project), "--out", str(pages), "--generator", str(r.generator)], capture_output=True, env=r.env)
+    check(made_catalog.returncode == 0 and (pages / "catalog.json").is_file(), f"the catalog of a project that requires the formal package is made from the user's build (exit {made_catalog.returncode}: {text(made_catalog.stdout + made_catalog.stderr)[-400:]})")
     none = made.project("dataform", "no-users-build")
     code, _, _ = r.run("verify", r.pipeline("dataform", none))
     check(code == 0 and not (none / ".lake").exists() and sorted(f.name for f in (none / AREA).iterdir()) == ["build", "lock"], f"a project without a .lake directory is established and gets none; the build area has its build directory and its lock and nothing else (exit {code})")
@@ -1171,6 +1198,7 @@ def check_lakefile(r, made):
     (project / "lakefile.lean").write_text("import Lake\nopen Lake DSL\npackage «shop-fixture»\nlean_lib Shop\n", encoding="utf-8", newline="\n")
     code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
     check(code == 4 and not says_established(out, err) and cause_of(out) == "lakefileNotToml", f"a project with a lakefile.lean ends with 4 and the cause lakefileNotToml (exit {code}, {cause_of(out)!r})")
+    check(names_path(out, project, "lakefile.lean"), f"and the path of the file, with what to do ({text(out)[:600]})")
     check_end_document(out, code, "lakefile.lean (json)")
     check(not (project / AREA).exists(), "nothing was made in that project")
     (project / "lakefile.lean").unlink()
@@ -1189,6 +1217,7 @@ def check_lakefile(r, made):
     for operation, args in (("verify", r.pipeline("dataform", project)), ("check", ["--artifact", "requirement", "--project", project]), ("instruct", ["--task", "prove", *r.pipeline("dataform", project)])):
         code3, out, err = r.run(operation, [*args, "--format", "json"])
         check(code3 == 3 and not says_established(out, err) and cause_of(out) == "manifestMissing", f"{operation} on a project without lake-manifest.json ends with 3 and the cause manifestMissing (exit {code3}, {cause_of(out)!r})")
+        check(names_path(out, project, "lake-manifest.json"), f"and the path of the manifest, with what to do ({text(out)[:600]})")
         check_end_document(out, code3, f"no manifest, {operation} (json)")
         check(tree_state(project) == before, f"{operation}: no manifest, no build area and nothing else was made in that project")
     print(f"  no lake-manifest.json: exit {code3}, nothing made in the project")
@@ -1439,6 +1468,8 @@ def check_formal_package(r, made):
     check(second[0] == 3 and second[3] == "formalPackageNotOfThisTool" and not second[2],
           f"a module that the tool does not have, in the package named like the formal package: unusable input, nothing established (exit {second[0]}, cause {second[3]!r})")
     check_end_document(second[4], second[0], "a module the tool does not have (json)")
+    told = json.loads(second[4])
+    check(str(told.get("path", "")).endswith("/Flowtract/CheckAdded.olean") and told["path"] in said_by(told) and "What to do: " in said_by(told), f"and the end names the compiled file, with what to do ({text(second[4])[:900]})")
     proofs.write_bytes(honest)
     (copy / "Flowtract" / "CheckAdded.lean").unlink()
     again = verified(r, project)
@@ -1541,16 +1572,22 @@ def check_package_places(r, made):
         set_proofs(project, SAT + f'\n\ntheorem rowsFromOrders : {GOAL} := by\n  first\n    | exact fun _ _ _ _ _ => (rfl : Helper.flag = "yes")\n    | sorry', ITEM % "")
         return project, directory, flag
 
-    def every_command(project):
+    def every_command(project, about=None):
         """The ends (exit, cause) of verify, check (both artifacts) and instruct, and the end of translate
-        (exit, what it printed)."""
+        (exit, what it printed). `about`: the path, from the project, that every end must name."""
         ends = []
         for operation, extra in (("verify", []), ("check", ["--artifact", "proof"]), ("check", ["--artifact", "requirement"]), ("instruct", ["--task", "prove"])):
             code, out, err = r.run(operation, [*r.pipeline("dataform", project), "--format", "json", *extra])
             ends.append((code, cause_of(out), says_established(out, err)))
+            if about is not None:
+                check(names_path(out, project, about), f"{operation} {' '.join(extra)}: the end names the path {about}, with what to do ({text(out)[:900]})")
         p = subprocess.run([str(r.dev), "translate", "--translator", str(r.verifier.with_name("flowtract-translate" + suffix)), "--generator", str(r.generator),
                             "--analyzer-bundle", str(r.bundle), *[str(a) for a in r.pipeline("dataform", project)], "--format", "json"], capture_output=True, env=r.env)
         r.runs += 1
+        if about is not None:
+            # (exit 3 is one JSON object on the error output, with members for the cause and the path; 4 is text)
+            said = text(p.stderr)
+            check(names_path(said, project, about) if p.returncode == 3 else f"{project}/{about}" in said and "What to do: " in said, f"translate: the end names the path {about}, with what to do ({said[:900]})")
         return ends, (p.returncode, text(p.stdout) + text(p.stderr))
 
     # --- inside the packages directory of the project: lake's default one, and one the lakefile names
@@ -1583,7 +1620,7 @@ def check_package_places(r, made):
     (directory / "lakefile.lean").write_text(f'import Lake\nopen Lake DSL\npackage helper where\n  buildDir := "{(parent / "lean-lakefile" / "elsewhere").as_posix()}"\nrequire «flowtract-formal» from "{made.formal.resolve().as_posix()}"\n@[default_target] lean_lib Helper\n', encoding="utf-8", newline="\n")
     built = lake_build(r, project, f"{TEST}.Proofs")
     if check(built.returncode == 0, f"lakefile.lean: the project builds with lake ({text(built.stdout + built.stderr)[-300:]})"):
-        ends, translated = every_command(project)
+        ends, translated = every_command(project, "../helper/lakefile.lean")
         check(all(code == 4 and cause == "lakefileNotToml" and not established for code, cause, established in ends),
               f"a package required by a local path that is configured by a lakefile.lean: verify, check and instruct end with 4 and the cause lakefileNotToml ({[(c, k) for c, k, _ in ends]})")
         check(translated[0] == 4 and "lakefileNotToml" in translated[1] and "TRANSLATION SUCCEEDED" not in translated[1], f"and translate ends with 4 and names the same rule (exit {translated[0]})")
@@ -1607,6 +1644,7 @@ def check_package_places(r, made):
     set_proofs(project, WEAK_PROOF, ITEM % "")
     (project / "Shop" / ".Lake").mkdir()
     end = verified(r, project)
+    check(names_path(end[4], project, "Shop/.Lake"), f"a directory named .Lake: the end names the path, with what to do ({text(end[4])[:600]})")
     check(end[0] == 3 and end[3] == "sourcesNotCopied" and not end[2], f"a directory named .Lake: unusable input with the cause sourcesNotCopied (exit {end[0]}, cause {end[3]!r})")
     (project / "Shop" / ".Lake").rmdir()
     gone = project.parent / "gone-directory"
@@ -1616,7 +1654,7 @@ def check_package_places(r, made):
         # unchanged directories in turn gave, in 5 of 40 runs, a copy that mixed the two): a link to a
         # directory inside the copied set is refused by every command
         (gone / "Extra.lean").write_text("def Extra.x := 1\n", encoding="utf-8", newline="\n")
-        ends, translated = every_command(project)
+        ends, translated = every_command(project, "Shop/nowhere")
         check(all(code == 3 and cause == "sourcesNotCopied" and not established for code, cause, established in ends),
               f"a link to a directory inside the project: verify, check and instruct end with 3 and the cause sourcesNotCopied ({[(c, k) for c, k, _ in ends]})")
         check(translated[0] == 3 and "sourcesNotCopied" in translated[1] and "TRANSLATION SUCCEEDED" not in translated[1], f"and translate ends with 3 and names the same rule (exit {translated[0]})")
@@ -1638,6 +1676,24 @@ def check_package_places(r, made):
     except OSError:
         print("  a symbolic link to a file could not be made here (on Windows it needs a right of its own): not checked")
 
+    # --- the directory of a package is a link whose way this program cannot take (two links that lead to one
+    # another): which path, at which entry, and what to do
+    project = made.project("dataform", "circle")
+    one, two = project.parent / "circle-one", project.parent / "circle-two"
+    if link_directory(one, two) and link_directory(two, one):
+        manifest = json.loads((project / "lake-manifest.json").read_text(encoding="utf-8"))
+        manifest["packages"].append({"type": "path", "name": "helper", "manifestFile": "lake-manifest.json", "inherited": False, "dir": "../circle-one", "configFile": "lakefile.toml"})
+        (project / "lake-manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8", newline="\n")
+        ends, translated = every_command(project, "../circle-one")
+        check(all(code == 3 and cause == "namedPathNotFollowed" and not established for code, cause, established in ends),
+              f"the directory of a package is a link that leads back to itself: verify, check and instruct end with 3 and the cause namedPathNotFollowed ({[(c, k) for c, k, _ in ends]})")
+        check(translated[0] == 3 and "namedPathNotFollowed" in translated[1], f"and translate ends with 3 and names the same rule (exit {translated[0]})")
+        print(f"  the directory of a package is a link that leads back to itself: exits {[c for c, _, _ in ends]}, translate exit {translated[0]}")
+    else:
+        print("  a link could not be made here: links that lead to one another not checked")
+    unlink_directory(one)
+    unlink_directory(two)
+
     # --- the manifest names another configuration file for a package required by a local path (edited by
     # hand; found by the confirmation review: the file named the build directory, and the package was
     # judged by its stale compilation): outside the supported range, for every command
@@ -1651,7 +1707,7 @@ def check_package_places(r, made):
             if package["name"] == "helper":
                 package["configFile"] = "alt.toml"
         (project / "lake-manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8", newline="\n")
-        ends, translated = every_command(project)
+        ends, translated = every_command(project, "lake-manifest.json")
         check(all(code == 4 and cause == "lakefileNotToml" and not established for code, cause, established in ends),
               f"a package required by a local path for which the manifest names another configuration file: verify, check and instruct end with 4 and the cause lakefileNotToml ({[(c, k) for c, k, _ in ends]})")
         check(translated[0] == 4 and "lakefileNotToml" in translated[1] and "TRANSLATION SUCCEEDED" not in translated[1], f"and translate ends with 4 and names the same rule (exit {translated[0]})")
@@ -2391,7 +2447,7 @@ def check_instruct(r, made, tmp):
                 doc = json.loads(package.read_bytes())
             except ValueError:
                 doc = {}
-            check(doc.get("schema") == "flowtract-work-package/2" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
+            check(doc.get("schema") == "flowtract-work-package/3" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
             check("NO VERIFICATION WAS PERFORMED OR ESTABLISHED" in instructions.read_text(encoding="utf-8")[:400], f"{fw} {name}: the instructions begin with the statement that nothing was verified")
             r.outputs.append(([str(a) for a in args], module.read_bytes() + package.read_bytes() + instructions.read_bytes()))
             before = {f.name: f.read_bytes() for f in out_dir.iterdir()}
@@ -2450,6 +2506,92 @@ def check_fixture(r):
         check((code == 0) == (len(results) > 0 and all(x == "proved" for x in results) and run == "proved"),
               f"{fw}: exit 0 exactly when every proposition and normal execution are reported as proved")
         print(f"  {fw}: exit {code}; propositions: {', '.join(str(x) for x in results)}; normal execution: {run}; conditions without a proposition: {len(report.get('unformalizedConditions', []))}")
+
+
+REQUIRED_PROOF = """theorem orders : postGoal MODEL Shop.PipelineTest.rowsFromOrders [] := by
+FIXTURE
+theorem customer : postGoal MODEL Shop.PipelineTest.everyOrderHasACustomer [] := by
+  intro ctx db t hadm hrun r hr
+  obtain ⟨rows, hdb, s, hs, a, b, c, h0, h1, h2, rfl⟩ := orders ctx db t hadm hrun r hr
+  obtain ⟨rows', hdb', hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
+  rw [hdb] at hdb'
+  cases hdb'
+  obtain ⟨n, hn⟩ := (hrows s hs).int (p := 1) (by decide) (by decide)
+  rw [h1] at hn
+  cases hn
+  exact ⟨n, rfl⟩
+"""
+
+
+def declare_required(project, column, kind="int64"):
+    """The column of `raw.orders` is declared with the mode REQUIRED in the project's declarations."""
+    inputs = project / "Shop" / "Inputs.lean"
+    source = inputs.read_text(encoding="utf-8")
+    start = source.index('"flowtract-fixture.raw.orders"')
+    old = f'{{ name := "{column}", type := .{kind} }}'
+    at = source.index(old, start)
+    inputs.write_text(source[:at] + f'{{ name := "{column}", type := .{kind}, mode := .required }}' + source[at + len(old):], encoding="utf-8", newline="\n")
+
+
+def check_required(r, made):
+    """A proposition that holds only because an input column is declared REQUIRED."""
+    print("the declared mode REQUIRED as a premise of the goals (Dataform artifact, the test system)")
+    fixture = (r.shop / "dataform" / "flowtract" / "Shop" / "PipelineTest" / "Proofs.lean").read_text(encoding="utf-8")
+    start = fixture.index("theorem rowsFromOrders :")
+    tactics = fixture[fixture.index("\n", start) + 1:fixture.index("/-- All the stated assumptions", start)]
+
+    def system(name, required):
+        project = made.project("dataform", name)
+        if required:
+            declare_required(project, "customer_id")
+        requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
+        replace_in(requirements, "/-- 意味: 製品の経路の検査に使う、小さな要件体系。", "/-- Every row of the output has a customer: its second value is an integer, not NULL. -/\n"
+                   "def everyOrderHasACustomer : ReqDef :=\n  { target := \"flowtract-fixture.mart.valid_orders\"\n    columns := [.int64, .int64, .int64]\n"
+                   "    post := fun _ t => ∀ r ∈ t, ∃ c, r[1]? = some (Value.int c) }\n\n/-- 意味: 製品の経路の検査に使う、小さな要件体系。")
+        replace_in(requirements, "statement := ``Shop.PipelineTest.rowsFromOrders", "statement := ``Shop.PipelineTest.everyOrderHasACustomer")
+        code, out, err = r.run("instruct", ["--task", "prove", *r.pipeline("dataform", project), "--out", project / "Shop" / "PipelineTest", "--overwrite", "yes"])
+        check(code == 0, f"{name}: instruct writes the goals module (exit {code}: {text(err)[:300]})")
+        return project
+
+    def prove(project, goals, imports=""):
+        set_proofs(project, SAT + "\n\n" + REQUIRED_PROOF.replace("FIXTURE", tactics).replace("MODEL", f"{goals}.model"),
+                   (ITEM % "").replace("Proofs.rowsFromOrders", "Proofs.customer"))
+        if imports:
+            replace_in(proofs_file(project), "import Shop.PipelineTest.Goals\n", "import Shop.PipelineTest.Goals\n" + imports)
+
+    def end(project):
+        code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
+        try:
+            report = json.loads(out)
+        except ValueError:
+            report = {}
+        return code, report, out, err
+
+    declared = system("required-declared", True)
+    prove(declared, "Shop.PipelineTest.Goals")
+    code, report, out, err = end(declared)
+    stated = (report.get("assumptions") or {}).get("stated") or {}
+    check(code == 0 and report.get("established") is True and stated.get("common") == [] and stated.get("individual") == [],
+          f"customer_id REQUIRED: the proposition is established without a stated assumption (exit {code}: {text(err)[:300]}; {stated})")
+    premises = [p for p in report.get("outsidePremises", []) if p.get("kind") == "inputSchema"]
+    modes = {c.get("name"): c.get("mode") for p in premises for c in p.get("columns", [])}
+    check(len(premises) == 1 and modes.get("customer_id") == "REQUIRED" and modes.get("order_id") == "NULLABLE" and "customer_id" in premises[0].get("text", "") and "order_id" not in premises[0].get("text", ""),
+          f"customer_id REQUIRED: the report gives the mode of every column and names customer_id, and no NULLABLE column, as what the goals rest on ({modes})")
+    guidance = (declared / "Shop" / "PipelineTest" / "FLOWTRACT-INSTRUCTIONS.md").read_text(encoding="utf-8")
+    check("`customer_id` INT64 (REQUIRED: not NULL)" in guidance and "`order_id` INT64 (REQUIRED" not in guidance, "customer_id REQUIRED: the instructions for the author of the proofs mark the column")
+
+    nullable = system("required-nullable", False)
+    prove(nullable, "Shop.PipelineTest.Goals")
+    code3, _, out, err = end(nullable)
+    check(code3 == 3 and not says_established(out, err), f"customer_id NULLABLE: the same proof does not go through, the project does not build (exit {code3})")
+    copied = (declared / "Shop" / "PipelineTest" / "Goals.lean").read_text(encoding="utf-8").replace("Shop.PipelineTest.Goals", "Shop.PipelineTest.OtherGoals")
+    (nullable / "Shop" / "PipelineTest" / "OtherGoals.lean").write_text(copied, encoding="utf-8", newline="\n")
+    prove(nullable, "Shop.PipelineTest.OtherGoals", "import Shop.PipelineTest.OtherGoals\n")
+    code1, report, out, err = end(nullable)
+    results = [p.get("result") for p in report.get("propositions", [])]
+    check(code1 == 1 and results == ["notProved"] and (report.get("normalExecution") or {}).get("result") == "proved" and not says_established(out, err),
+          f"customer_id NULLABLE: a theorem about a copy of the model with the column REQUIRED is not accepted (exit {code1}, {results}: {text(err)[:300]})")
+    print(f"  REQUIRED: exit {code}; NULLABLE: exit {code3} (the same proof), {code1} (a proof about a model with REQUIRED)")
 
 
 def check_pipe_syntax(r, made):
@@ -2580,6 +2722,102 @@ def measure(r, made):
         print(f"  {fw}: the build area holds {size / 2**20:.1f} MiB")
 
 
+def check_named_paths(r, made):
+    """Paths at rest, named by the caller, with an obstacle on the way: what ends the run is told apart by its
+    cause, and the message names the entry; a link whose time lies in the future is no obstacle."""
+    print("paths the caller names, with an obstacle on the way")
+    project = made.project("dataform", "named-paths")
+    place = made.tmp / "named"
+    (place / "guard" / "in").mkdir(parents=True)
+    (place / "real").mkdir()
+    compiled = next(Path(v) for k, v in zip(r.pipeline("dataform", project), r.pipeline("dataform", project)[1:]) if k == "--compiled")
+    for d in ("guard/in", "real"):
+        shutil.copy(compiled, place / d / "compile.json")
+
+    def ends(named):
+        args = [str(a) for a in r.pipeline("dataform", project)]
+        args[args.index("--compiled") + 1] = str(named)
+        code, out, err = r.run("verify", [*args, "--format", "json"])
+        try:
+            doc = json.loads(out)
+        except ValueError:
+            doc = {}
+        return code, doc.get("cause"), doc.get("path"), said_by(doc), says_established(out, err)
+
+    def refused(named, cause, entry, what):
+        code, why, path, told, established = ends(named)
+        if Path(entry).is_absolute() and str(named).startswith(entry):
+            # a leading part of the argument as typed, which the message has to name: not a path the caller did not write
+            typed, out = r.outputs[-1]
+            r.outputs[-1] = ([*typed, entry], out)
+        check(code == 3 and why == cause and not established, f"{what}: 3 and the cause {cause} (exit {code}, {why!r})")
+        check(path == str(named) and entry in told and "What to do: " in told, f"{what}: the end names the path and the entry {entry}, with what to do ({told[:600]})")
+        print(f"  {what}: exit {code} ({why})")
+
+    one, two = place / "one", place / "two"
+    if link_directory(one, two) and link_directory(two, one):
+        refused(one / "compile.json", "namedPathNotFollowed", str(one), "a link that leads back to itself")
+    else:
+        print("  a link could not be made here: not checked")
+    unlink_directory(one)
+    unlink_directory(two)
+    if os.name == "nt":
+        refused(place / "*.json", "namedPathNotUsable", "*.json", "a wildcard")
+        refused("NUL", "namedPathNotUsable", "device", "the name of a device")
+        guard = str(place / "guard")
+        owner = subprocess.run(["whoami"], capture_output=True, text=True).stdout.strip()
+        # the inner directory keeps the right of this user; the outer one is left to the system alone
+        subprocess.run(["icacls", str(place / "guard" / "in"), "/inheritance:r", "/grant", f"{owner}:(OI)(CI)F"], capture_output=True)
+        subprocess.run(["icacls", guard, "/inheritance:r", "/grant", "*S-1-5-18:(OI)(CI)F"], capture_output=True)
+        try:
+            refused(place / "guard" / "in" / "compile.json", "namedPathAccessDenied", guard, "a directory above the path that this user may not look at")
+        finally:
+            subprocess.run(["icacls", guard, "/reset"], capture_output=True)
+            subprocess.run(["icacls", guard, "/reset", "/T"], capture_output=True)
+    else:
+        refused(place / "real" / "compile.json" / "x", "namedPathNotUsable", "compile.json", "a path below a file")
+        if os.geteuid() != 0:
+            os.chmod(place / "guard", 0)
+            try:
+                refused(place / "guard" / "in" / "compile.json", "namedPathAccessDenied", str(place / "guard" / "in"), "a directory this user may not pass through")
+            finally:
+                os.chmod(place / "guard", 0o755)
+    ahead = place / "ahead"
+    if link_directory(ahead, place / "real") and set_link_time(ahead, time.time() + 9 * 3600):
+        code, why, _, told, established = ends(ahead / "compile.json")
+        check(code == 0 and established, f"a link whose time lies nine hours ahead is followed like another (exit {code}, {why!r}: {told[:300]})")
+        print(f"  a link whose time lies nine hours ahead: exit {code}")
+    else:
+        print("  a link with a time of its own could not be made here: not checked")
+    unlink_directory(ahead)
+
+
+def set_link_time(link, seconds):
+    """Sets the last-write time of the link itself, not of what it leads to. False: not set."""
+    if os.name != "nt":
+        try:
+            os.utime(link, (seconds, seconds), follow_symlinks=False)
+            return True
+        except (OSError, NotImplementedError):
+            return False
+    import ctypes
+    from ctypes import wintypes
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    api.CreateFileW.restype = wintypes.HANDLE
+    api.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    api.SetFileTime.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    api.CloseHandle.argtypes = [wintypes.HANDLE]
+    # FILE_WRITE_ATTRIBUTES; every sharing; OPEN_EXISTING; FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+    handle = api.CreateFileW(str(link), 0x100, 7, None, 3, 0x02200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        return False
+    stamp = int((seconds + 11644473600) * 10_000_000)
+    moment = wintypes.FILETIME(stamp & 0xFFFFFFFF, stamp >> 32)
+    done = api.SetFileTime(handle, None, None, ctypes.byref(moment))
+    api.CloseHandle(handle)
+    return bool(done) and abs(os.lstat(link).st_mtime - seconds) < 2
+
+
 # The sections of this script, in the order in which they run. Each is independent of the others (its own
 # copies of the fixture project in the temporary directory), so a part of them can be run alone: `--only`
 # names sections, `--part i/n` takes the sections PARTS gives to part i of n. Every section belongs to
@@ -2587,6 +2825,7 @@ def measure(r, made):
 SECTIONS = {
     "established": None, "instruct": None, "fixture": None,
     "pipe-syntax": lambda r, made: check_pipe_syntax(r, made),
+    "required": lambda r, made: check_required(r, made),
     "cases": lambda r, made: check_cases(r, made),
     "compiled-replaced": lambda r, made: check_compiled_replaced(r, made),
     "read-file": lambda r, made: check_read_file(r, made),
@@ -2604,6 +2843,7 @@ SECTIONS = {
     "packages": lambda r, made: check_packages(r, made),
     "formal-package": lambda r, made: check_formal_package(r, made),
     "package-places": lambda r, made: check_package_places(r, made),
+    "named-paths": lambda r, made: check_named_paths(r, made),
     "concurrent": lambda r, made: check_concurrent(r, made),
     "interrupted": lambda r, made: check_interrupted(r, made),
     "left-over": lambda r, made: check_left_over(r, made),
@@ -2613,8 +2853,8 @@ SECTIONS = {
     "measure": lambda r, made: measure(r, made),
 }
 PARTS = {
-    2: [["established", "instruct", "fixture", "pipe-syntax", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
-        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages", "formal-package", "package-places",
+    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
+        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages", "formal-package", "package-places", "named-paths",
          "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "measure"]],
 }
 

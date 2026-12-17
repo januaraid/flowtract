@@ -187,8 +187,12 @@ def fieldRows (v : Vocabulary) (ns : Nodes) (e : Expr) (l : Logic) : MetaM (Opti
 
 /-- The place in what is printed beside the reading, for a place in the proposition that was
 read: for a definition, in its value. What has no counterpart there (the name that is
-defined) is marked with `=`. -/
+defined, the forms of the values in a branch: `noPlace`) is marked with `=`, followed by
+the place of the smallest part around it that has one. -/
 partial def placeIn (kind : String) (e : Expr) (numParams : Nat) (p : Pos) : String := Id.run do
+  if let some i := p.findIdx? (· == noPlace) then
+    let around := placeIn kind e numParams (p.extract 0 i)
+    return if around.startsWith "=" then around else "=" ++ around
   if kind == "statement" then return placeText p
   let mut n := 0
   while p[n]? == some 1 do n := n + 1
@@ -228,7 +232,11 @@ def extentKey : Extent → String
 `e`: the proposition that was read; `printed`: what Lean prints beside it. -/
 def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat) (r : Reading) : MetaM String := do
   let placeT (p : Pos) : String := placeIn kind e numParams p
-  let runs ← ppRuns printed
+  -- every place given must be one of the printed term, and a name the name of its binder
+  -- (`runFaults`); a fault here is one of this program, and no reading is given
+  let runs ← match ← leanRuns printed with
+    | .ok r => pure r
+    | .error f => return jobj [("extent", jq "none"), ("of", jq kind), ("why", jq s!"printed Lean: {f}"), ("lean", "null")]
   let lean := match runs with
     | none => "null"
     | some rs => jarr (rs.toList.map fun (t, p, c) => jarr ([jq t, jq (placeText p)] ++ if c.isEmpty then [] else [jq c]))
@@ -261,6 +269,21 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
     match binderOf t i with
     | some b => jarr [jq t, jq b.original, jq b.kind, jq (String.ofList b.type.tree.text), toString i]
     | none => jarr [jq t, jq "", jq "", jq "", toString i]
+  -- the names of Lean that stand in the text because nobody gave words for them; not the
+  -- name a definition defines, which its reading names as written (a place with `=` that is
+  -- not under `noPlace`)
+  let env ← getEnv
+  let bare := Id.run do
+    let mut out : Array String := #[]
+    for n in ns.nodes do
+      if (placeT n.place).startsWith "=" && !n.place.contains noPlace then continue
+      if n.what == "const" && n.ref != "null" && !out.contains n.ref then out := out.push n.ref
+      if n.what == "field" then
+        let some f := (termAt e n.place).bind (·.getAppFn.constName?) | continue
+        let t := jq (f.toString (escape := true))
+        if (env.getProjectionFnInfo? f).isSome && !cx.vocabulary.fieldWords.contains f && !out.contains t then
+          out := out.push t
+    return out.toList
   let nodes := ns.nodes.toList.map fun n =>
     jarr ([(n.parent.map toString).getD "-1", jq n.what, jq (placeT n.place)] ++ if n.ref == "null" then [] else [n.ref])
   let rows := rowsOf ns l 0
@@ -271,6 +294,7 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
   return jobj ([("extent", jq (extentKey r.extent)), ("of", jq kind),
     ("lines", jarr (lines.toList.map fun (a, xs) => jarr ((if a.isEmpty then jq "" else a) :: xs.toList))),
     ("nodes", jarr nodes), ("names", jarr names), ("logic", logic), ("table", table), ("fields", fields)] ++
+    (if bare.isEmpty then [] else [("bare", jarr bare)]) ++
     (if unread.isEmpty then [] else [("unread", jarr unread)]) ++ [("lean", lean)])
 
 /-- What every reading of the catalog refers to: the words of the language and the phrases. -/
@@ -293,8 +317,8 @@ def vocabularyJ (v : Vocabulary) : MetaM String := do
 /-- The readings of the declarations given, by the text of their names, and the vocabulary;
 with the counts (full, part, none) of theorems and of definitions. A failure here is the
 absence of readings, never a failure of the catalog. -/
-def all (env : Environment) (names : List (String × Name)) : IO (Std.HashMap String String × String × String) := do
-  let cat ← match ← catalogOf env (names.map (·.2)) with
+def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) : IO (Std.HashMap String String × String × String) := do
+  let cat ← match ← catalogOf basics env (names.map (·.2)) with
     | .ok c => pure c
     | .error e => return ({}, "null", e)
   let cx : Context :=
@@ -305,7 +329,7 @@ def all (env : Environment) (names : List (String × Name)) : IO (Std.HashMap St
         return m }
   let names := names.filter fun (_, n) => !(env.find? n).any givesWords
   let mut out : Std.HashMap String String := {}
-  let mut counts := Array.replicate 6 0
+  let mut counts := Array.replicate 8 0
   for (s, n) in names do
     let some r ← readDeclaration cat env n | continue
     let j ← try runCore env 0 (inNamespace n do
@@ -323,10 +347,11 @@ def all (env : Environment) (names : List (String × Name)) : IO (Std.HashMap St
     let some j := j | continue
     out := out.insert s j
     let base := match env.find? n with | some (.thmInfo _) => 0 | _ => 3
+    if r.extent == .full && (j.splitOn "\"bare\":[").length == 1 then counts := counts.modify (6 + base / 3) (· + 1)
     counts := counts.modify (base + match r.extent with | .full => 0 | .part => 1 | .none => 2) (· + 1)
   let v ← runCore env 0 (vocabularyJ cat.vocabulary)
   let c (i : Nat) : String := toString counts[i]!
-  return (out, v, s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none")
+  return (out, v, s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none; without a name of Lean that has no words: theorems {c 6}, definitions {c 7}")
 where
   inNamespace {α : Type} (n : Name) (act : MetaM α) : MetaM α :=
     withTheReader Core.Context (fun c => { c with currNamespace := n.getPrefix, openDecls := [] }) act

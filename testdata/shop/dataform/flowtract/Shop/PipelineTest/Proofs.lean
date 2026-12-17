@@ -65,7 +65,7 @@ theorem normalExecution : Shop.PipelineTest.Goals.normalExecution := by
   intro ctx db hadm
   obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
   refine srcSem_total ⟨rfl, rfl⟩ hdb fun r hr => ?_
-  have hs := hrows r hr
+  have hs := (hrows r hr).typed
   exact Query.row_total
     (Expr.safe_and (Expr.safe_not (Expr.safe_col_of_schema hs rfl))
       (Expr.safe_less_int (Expr.safe_lit (v := Value.int 0) (by decide))

@@ -251,6 +251,43 @@ def Table.kept (t : Table) : List Nat := t.keptTyped.map (·.1)
 例: 列が（INT64、TIMESTAMP、BOOL）なら、（INT64、BOOL）。 -/
 def Table.modelSchema (t : Table) : Flowtract.Sql.Schema := t.keptTyped.map (·.2)
 
+/-- 意味: 値のモデルの位置（0 始まり）のうち、宣言のモードが REQUIRED の列に当たるものの一覧。値の
+モデルに残らない列（値の意味論が扱わない型、REPEATED、照合順序つき）は、REQUIRED と宣言されていても、
+ここには現れない。STRUCT の項目の REQUIRED も同じである（STRUCT の列は値のモデルに残らない）。
+
+例: 列が（INT64 REQUIRED、TIMESTAMP REQUIRED、BOOL、INT64 REQUIRED）なら、値のモデルは（INT64、BOOL、
+INT64）で、この一覧は 0 と 2。 -/
+def Table.modelRequired (t : Table) : List Nat :=
+  (List.range t.kept.length).filter fun p =>
+    match t.kept[p]? with
+    | some i => (t.columns[i]?).any fun c => decide (c.mode = .required)
+    | none => false
+
+/-- **The listed positions are exactly the kept columns declared REQUIRED.**
+
+**この一覧は、値のモデルに残る REQUIRED の列を、過不足なく挙げる。** 値のモデルの位置 `p` が一覧にある
+のは、その位置に当たる宣言の列のモードが REQUIRED であるとき、かつそのときに限る。
+
+変数:
+* `t` — テーブルの宣言。例: 6 列の `raw.orders` の宣言
+* `p` — 値のモデルの位置。例: 2
+* `i` — その列の、宣言での位置。例: 2
+* `c` — その宣言の列。例: `amount_cents INT64 NOT NULL` -/
+theorem Table.mem_modelRequired {t : Table} {p : Nat} :
+    p ∈ t.modelRequired ↔
+      ∃ i c, t.kept[p]? = some i ∧ t.columns[i]? = some c ∧ c.mode = .required := by
+  simp only [Table.modelRequired, List.mem_filter, List.mem_range]
+  constructor
+  · rintro ⟨-, h⟩
+    cases hk : t.kept[p]? with
+    | none => simp [hk] at h
+    | some i =>
+      simp only [hk, Option.any_eq_true, decide_eq_true_eq] at h
+      obtain ⟨c, hc, hm⟩ := h
+      exact ⟨i, c, rfl, hc, hm⟩
+  · rintro ⟨i, c, hk, hc, hm⟩
+    exact ⟨(List.getElem?_eq_some_iff.1 hk).1, by simp [hk, hc, hm]⟩
+
 /-- Position in the list and type of the entry for declared position `i`. -/
 def posIn (i : Nat) : List (Nat × SqlType) → Option (Nat × SqlType)
   | [] => none

@@ -152,7 +152,7 @@ use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
 use crate::read;
-use crate::stamp::{self, Stamp, Unsettled};
+use crate::stamp::{self, Named, Stamp, Unsettled};
 
 /// The name of the area inside the project directory.
 pub(crate) const AREA: &str = ".flowtract";
@@ -176,14 +176,57 @@ const ATTEMPTS: usize = 3;
 /// From the copy of the project (`<project>/.flowtract/build/<run>/project`) to the project.
 const TO_PROJECT: &str = "../../../..";
 
+/// What an end decided by this code says.
+#[derive(Debug)]
+pub(crate) struct Told {
+    /// The message: which path, why it is refused, and what to do.
+    pub(crate) message: String,
+    /// The path the end is about, for a program that reads the end (the member `path` of a JSON end). It is
+    /// written as the caller would write it, with `/` below a place the caller named: below the project as
+    /// typed, below the directory of a package as the manifest writes it. A directory the manifest names by
+    /// an absolute path is written `<package NAME>`. Empty: there is no such path.
+    pub(crate) path: String,
+}
+
+impl From<String> for Told {
+    fn from(message: String) -> Told {
+        Told { message, path: String::new() }
+    }
+}
+
+/// An end about the path `path`.
+pub(crate) fn about(path: impl Into<String>, message: String) -> Told {
+    Told { message, path: path.into() }
+}
+
+/// The path `rel` (with `/`; empty: the place itself) below the place called `place`.
+pub(crate) fn below(place: &str, rel: &str) -> String {
+    let rel = rel.trim_matches('/');
+    if rel.is_empty() {
+        place.to_string()
+    } else {
+        format!("{}/{}", place.trim_end_matches(['/', '\\']), rel)
+    }
+}
+
+/// The directory `dir` of the package `name`, as the manifest of the project `shown` (as typed) writes it.
+fn package_place(shown: &str, name: &str, dir: &str) -> String {
+    if Path::new(dir).is_absolute() {
+        format!("<package {}>", name)
+    } else {
+        below(shown, &dir.replace('\\', "/"))
+    }
+}
+
 /// Why the area cannot be used.
 pub(crate) enum Fault {
     /// The cause lies in what the project is (unusable input), with the word for the rule (`cause` of a
-    /// JSON end; empty: none): `buildAreaNotOwn`, `sourcesNotCopied`, `sourcesChanging`,
-    /// `formalPackageNotOfThisTool`.
-    Input(&'static str, String),
+    /// JSON end; empty: none): `buildAreaNotOwn`, `sourcesNotCopied`, `namedPathNotFollowed`,
+    /// `namedPathAccessDenied`, `namedPathNotUsable`,
+    /// `sourcesChanging`, `formalPackageNotOfThisTool`.
+    Input(&'static str, Told),
     /// Outside the supported range, with the word for the rule: `lakefileNotToml`.
-    Unsupported(&'static str, String),
+    Unsupported(&'static str, Told),
     /// A failure of the processing.
     Failed(String),
 }
@@ -196,6 +239,14 @@ pub(crate) struct Package {
     pub(crate) copy: PathBuf,
 }
 
+/// A directory whose compiled modules are used as `lake` finds them.
+pub(crate) struct Found {
+    /// Where it is (resolved).
+    pub(crate) dir: PathBuf,
+    /// Its name in a message (as `Told::path`).
+    pub(crate) name: String,
+}
+
 /// The copy of the sources of one run (`Area::fill`).
 pub(crate) struct Sources {
     /// The copy of the project directory, in which `lake` is started.
@@ -205,7 +256,7 @@ pub(crate) struct Sources {
     /// The directories whose compiled modules are used as `lake` finds them (resolved): the directory, in
     /// the packages directory of the project, of every package the manifest names at a fixed revision, and
     /// the directory of a package named by a local path under the name of the formal package.
-    pub(crate) as_found: Vec<PathBuf>,
+    pub(crate) as_found: Vec<Found>,
     /// Those of `as_found` that are a package named by a local path under the name of the formal package
     /// (resolved): the loading programs compare every module read from there with the ones they were
     /// built with.
@@ -217,16 +268,22 @@ pub(crate) struct Sources {
 
 /// Why a pass over a tree of sources ended.
 enum Unread {
-    /// Something was not there any more when it was read: the tree is changing.
-    Changing(String),
-    /// The tree cannot be copied as it is.
-    Not(String),
+    /// The tree is changing: the path below the root of the pass, and what was seen.
+    Changing(String, String),
+    /// The tree cannot be copied as it is: the path below the root of the pass, why, and what to do.
+    Not(String, String, String),
 }
 
 /// One thing a pass found: its path below the root of the pass (with `/`; a directory ends with `/`), what
 /// it holds (the SHA-256 of the bytes of a file; a word for a directory and for a link that leads nowhere)
 /// and its stamp (`stamp`; none for such a link).
 type Entry = (String, String, Option<Stamp>);
+
+/// What to do about a package required by a local path that is not configured by a `lakefile.toml`.
+const TO_TOML: &str = "give the package a lakefile.toml instead (`lake translate-config toml` in its directory writes one from a lakefile.lean; what that file computes in Lean is lost, so compare the two), remove the lakefile.lean, check the package with `lake build`, and run `lake update` in the project, so that its lake-manifest.json names lakefile.toml";
+
+/// What to do when the copy cannot be written.
+const WRITABLE: &str = "check that the build area .flowtract in the project can be written and that the disk has space for a copy of the sources";
 
 /// Which of the two passes over a tree.
 #[derive(Clone, Copy)]
@@ -248,21 +305,21 @@ enum Reading<'a> {
 fn pass(at: &Path, rel: &str, reading: Reading, entries: &mut Vec<Entry>) -> Result<(), Unread> {
     let named = |rel: &str| if rel.is_empty() { ".".to_string() } else { rel.to_string() };
     let unread = |rel: &str, e: std::io::Error| match e.kind() {
-        std::io::ErrorKind::NotFound => Unread::Changing(format!("{} was not there any more when it was read", named(rel))),
-        _ => Unread::Not(format!("{} cannot be read ({})", named(rel), e)),
+        std::io::ErrorKind::NotFound => Unread::Changing(rel.to_string(), format!("{} was not there any more when it was read", named(rel))),
+        _ => Unread::Not(rel.to_string(), format!("it cannot be read ({})", e), "give the user who runs the command the right to read it, or close the program that holds it open; a file the build does not need can be moved out of the directory".to_string()),
     };
     let unsettled = |rel: &str, u: Unsettled| match u {
         Unsettled::Io(e) => unread(rel, e),
-        Unsettled::Busy => Unread::Changing(format!("{} is being written again and again", named(rel))),
+        Unsettled::Busy => Unread::Changing(rel.to_string(), format!("{} is being written again and again", named(rel))),
     };
     // a time of a stamp that a write during the copy could have left as it is
-    let too_close = |rel: &str| Unread::Changing(format!("{} was changed after the copy of the sources had begun (a time of its last change lies after that moment)", named(rel)));
+    let too_close = |rel: &str| Unread::Changing(rel.to_string(), format!("{} was changed after the copy of the sources had begun (a time of its last change lies after that moment)", named(rel)));
     let to = match reading {
         Reading::First(to) => to,
         Reading::Second(_) => None,
     };
     if let Some(to) = to {
-        fs::create_dir_all(to).map_err(|e| Unread::Not(format!("the copy of {} cannot be made ({})", named(rel), e)))?;
+        fs::create_dir_all(to).map_err(|e| Unread::Not(rel.to_string(), format!("its copy cannot be made in the build area ({})", e), WRITABLE.to_string()))?;
     }
     // the stamp of the directory: before its names are read in the first pass, after in the second
     let before = match reading {
@@ -274,7 +331,10 @@ fn pass(at: &Path, rel: &str, reading: Reading, entries: &mut Vec<Entry>) -> Res
         let name = entry.map_err(|e| unread(rel, e))?.file_name();
         match name.into_string() {
             Ok(name) => names.push(name),
-            Err(name) => return Err(Unread::Not(format!("{}/{} has a name that is not Unicode", named(rel), name.to_string_lossy()))),
+            Err(name) => {
+                let at = name.to_string_lossy();
+                return Err(Unread::Not(if rel.is_empty() { at.into_owned() } else { format!("{}/{}", rel, at) }, "its name is not Unicode".to_string(), "rename it".to_string()));
+            }
         }
     }
     names.sort();
@@ -297,7 +357,7 @@ fn pass(at: &Path, rel: &str, reading: Reading, entries: &mut Vec<Entry>) -> Res
         let below = if rel.is_empty() { name.clone() } else { format!("{}/{}", rel, name) };
         // whether a name is one of them depends on the file system when only the letter case differs: no guess
         if let Some(like) = NOT_COPIED.iter().find(|n| name.eq_ignore_ascii_case(n)) {
-            return Err(Unread::Not(format!("{} has the name {} in another letter case: whether it is that directory, which is not copied, depends on the file system; rename it", below, like)));
+            return Err(Unread::Not(below, format!("its name is {} in another letter case, and whether it is that directory, which is not copied, depends on the file system", like), format!("rename it (to {} if it is meant to be that directory)", like)));
         }
         let path = at.join(&name);
         // the entry itself, not what a link leads to
@@ -313,10 +373,11 @@ fn pass(at: &Path, rel: &str, reading: Reading, entries: &mut Vec<Entry>) -> Res
                 }
                 Err(e) => return Err(unread(&below, e)),
                 Ok(_) => {
-                    return Err(Unread::Not(format!(
-                        "{} is a link (a symbolic link or a junction) to a file or a directory: the copy of the sources follows no link, because what a link leads to can be exchanged without a trace in the directory that is copied, so that a copy through it need not be the content of one moment. Put the file or the directory itself in its place (for a directory of shared definitions: require it as a package by a local path)",
-                        below
-                    )))
+                    return Err(Unread::Not(
+                        below,
+                        "it is a link (a symbolic link or a junction) to a file or a directory. The copy of the sources follows no link: what a link leads to can be exchanged without a trace in the directory that is copied, so that a copy through it need not be the content of one moment".to_string(),
+                        "put the file or the directory itself in the place of the link. For a directory of definitions shared with other projects: make it a Lean package with a lakefile.toml of its own, remove the link, and require the package by a local path (a [[require]] with `name` and `path` in lakefile.toml of the project, then `lake update`). A link the build does not need can be moved out of the directory".to_string(),
+                    ))
                 }
             }
         }
@@ -348,7 +409,7 @@ fn pass(at: &Path, rel: &str, reading: Reading, entries: &mut Vec<Entry>) -> Res
             };
             if let Some(to) = to {
                 let copy = to.join(&name);
-                fs::write(&copy, &content).map_err(|e| Unread::Not(format!("the copy of {} cannot be written ({})", below, e)))?;
+                fs::write(&copy, &content).map_err(|e| Unread::Not(below.clone(), format!("its copy cannot be written into the build area ({})", e), WRITABLE.to_string()))?;
                 // what a build may start (a script a lakefile names) stays startable; the copy itself stays
                 // writable for this program, whatever the source allows
                 #[cfg(unix)]
@@ -491,9 +552,14 @@ impl Area {
         let not_own = |name: &str| {
             Fault::Input(
                 "buildAreaNotOwn",
-                format!(
-                    "{} in the Lean project {} is not a directory or file of its own inside the project (it is a link, a junction or of another kind, or it resolves to another place): Flowtract builds the project into its own build area {}, of which it removes the directory {} at the start of every run, and it removes and writes nothing that is not really inside the project; nothing was removed or built",
-                    name, shown, AREA, BUILD_DIR
+                about(
+                    below(shown, name),
+                    format!(
+                        "{} is not a directory or file of its own inside the Lean project (it is a link, a junction or of another kind, or it resolves to another place): Flowtract builds the project into its own build area {}, of which it removes the directory {} at the start of every run, and it removes and writes nothing that is not really inside the project. What to do: look at what is at that place and move it away; the next run makes the area itself. Nothing was removed or built",
+                        below(shown, name),
+                        AREA,
+                        BUILD_DIR
+                    ),
                 ),
             )
         };
@@ -539,11 +605,15 @@ impl Area {
         }
         // the file that is locked is the file at that place now (the area was not exchanged while this run
         // opened the file or waited for the lock): another file there would be another lock
-        let same = stamp::of(&lock).and_then(|held| Ok(real_directory(&dir) == Some(true) && fs::symlink_metadata(&lock_file)?.is_file() && stamp::of(&stamp::open(&lock_file, false)?)?.same_entry(&held)));
-        if !same.unwrap_or(false) {
+        let compared = stamp::of(&lock).and_then(|held| Ok(real_directory(&dir) == Some(true) && fs::symlink_metadata(&lock_file)?.is_file() && stamp::of(&stamp::open(&lock_file, false)?)?.same_entry(&held)));
+        if !matches!(compared, Ok(true)) {
+            let said = compared.err().map(|e| format!(" (it could not be compared: {})", e)).unwrap_or_default();
             return Err(Fault::Input(
                 "sourcesChanging",
-                format!("the lock file of the build area {} of the Lean project {} is not the file this run has locked (the area was removed, exchanged or made again while the run opened it or waited for the lock): run the command again; nothing was built", AREA, shown),
+                about(
+                    below(shown, AREA),
+                    format!("the lock file {}/lock is not the file this run has locked{}: the build area was removed, exchanged or made again while the run opened it or waited for the lock. What to do: run the command again, and do not remove {} while a run of Flowtract is going on; nothing was built", below(shown, AREA), said, AREA),
+                ),
             ));
         }
         Ok(Area { run: build.clone(), cache: build.clone(), build, _lock: lock })
@@ -557,7 +627,7 @@ impl Area {
         match real_directory(&self.build) {
             None => {}
             Some(true) => remove_tree(&self.build).map_err(|e| failed("the build directory could not be removed", e))?,
-            Some(false) => return Err(Fault::Input("buildAreaNotOwn", format!("{} in the Lean project {} is not a directory of its own inside the project: nothing was removed or built", BUILD_DIR, shown))),
+            Some(false) => return Err(Fault::Input("buildAreaNotOwn", about(below(shown, BUILD_DIR), format!("{} is not a directory of its own inside the project. What to do: look at what is at that place and move it away; nothing was removed or built", below(shown, BUILD_DIR))))),
         }
         fs::create_dir(&self.build).map_err(|e| failed("the build directory could not be made", e))?;
         // names no directory of an earlier run had: the process id and the time. `create_dir` fails if
@@ -584,10 +654,16 @@ impl Area {
     /// that of one moment), and the lakefiles and the manifest of the copy are written. `shown`: the project
     /// as the caller typed it.
     pub(crate) fn fill(&self, project: &Path, typed: &Path, shown: &str, artifacts: Option<&[(String, String)]>) -> Result<Sources, Fault> {
-        let not_copied = |what: String| Fault::Input("sourcesNotCopied", format!("the sources of the Lean project {} cannot be copied into the build area {} ({}): Flowtract builds a copy of the sources, taken when the run has the lock of its build area; nothing was built", shown, AREA, what));
-        let not_followed = |what: &str, why: &str| Fault::Input("namedPathNotFollowed", format!("{} of the Lean project {} cannot be used: {}. Flowtract follows the links at or above a path the caller names only where it can take the way through them itself and watch it while the files are read; name the place the link leads to. Nothing was built", what, shown, why));
+        // which path, why it is refused, what to do
+        let not_copied = |path: String, why: String, remedy: &str| {
+            let message = format!("the sources of the Lean project {} cannot be copied into its build area {}, where Flowtract builds them. Refused: {}. Why: {}. What to do: {}. Nothing was built", shown, AREA, path, why, remedy);
+            Fault::Input("sourcesNotCopied", about(path, message))
+        };
+        let not_followed = |named: &Named, by: &stamp::Blocked| Fault::Input(by.cause(), about(named.typed.clone(), format!("{}. Nothing was built", named.blocked(by))));
+        let the_manifest = below(shown, "lake-manifest.json");
         let (at_project, at_packages) = (self.run.join("project"), self.run.join("packages"));
-        let mut difference = String::new();
+        // the last difference: the path, and what was seen
+        let mut difference = (String::new(), String::new());
         'attempts: for attempt in 0..ATTEMPTS {
             if attempt > 0 {
                 for made in [&at_project, &at_packages] {
@@ -600,13 +676,13 @@ impl Area {
             let start = stamp::now();
             // --- the paths the caller names — the project, the artifacts — are pinned in one step before
             // anything is read: the place each leads to, and the chain of the entries on the way
-            // (`stamp::pin`). `chains`: what each is called, and the path as typed, made absolute
-            let mut chains: Vec<(String, PathBuf)> = vec![("the project directory".to_string(), stamp::absolute(typed))];
+            // (`stamp::pin`). `chains`: the named paths
+            let mut chains: Vec<Named> = vec![Named { called: "the directory of the Lean project".to_string(), typed: shown.to_string(), path: stamp::absolute(typed) }];
             chains.extend(artifacts.map(read::named).unwrap_or_default());
-            let chain_moves = |chains: &[(String, PathBuf)], i: usize| format!("{}: a link or a directory at or above it was exchanged or pointed elsewhere while the sources and the artifacts were read", chains.get(i).map(|c| c.0.as_str()).unwrap_or("a named path"));
-            let mut pins = match stamp::pin(&chains.iter().map(|c| c.1.clone()).collect::<Vec<_>>(), true) {
+            let chain_moves = |chains: &[Named], i: usize| (chains[i].typed.clone(), format!("{}: a link or a directory at or above it was exchanged or pointed elsewhere while the sources and the artifacts were read", chains[i].called));
+            let mut pins = match stamp::pin(&Named::paths(&chains), true) {
                 Ok(pins) => pins,
-                Err(stamp::Unpinned(i, Some(why))) => return Err(not_followed(chains.get(i).map(|c| c.0.as_str()).unwrap_or("a named path"), &why)),
+                Err(stamp::Unpinned(i, Some(by))) => return Err(not_followed(&chains[i], &by)),
                 Err(stamp::Unpinned(i, None)) => {
                     difference = chain_moves(&chains, i);
                     continue;
@@ -619,39 +695,42 @@ impl Area {
             if pins[0].place.as_deref().ok() != Some(project) {
                 return Err(Fault::Input(
                     "sourcesChanging",
-                    format!(
-                        "the path of the Lean project {} leads to another directory now than when the run began (a link at or above it was exchanged or pointed elsewhere, while the run waited for the lock of the build area {} or just before): the run has locked the build area of the earlier directory and reads nothing of either. Run the command again; nothing was built",
-                        shown, AREA
+                    about(
+                        shown,
+                        format!(
+                            "the path of the Lean project {} leads to another directory now than when the run began (a link at or above it was exchanged or pointed elsewhere, while the run waited for the lock of the build area {} or just before): the run has locked the build area of the earlier directory and reads nothing of either. What to do: run the command again; nothing was built",
+                            shown, AREA
+                        ),
                     ),
                 ));
             }
             let mut entries = Vec::new();
             let copied_project = pass(project, "", Reading::First(Some(&at_project)), &mut entries);
-            let mut first: Vec<(PathBuf, String, Vec<Entry>)> = vec![(project.to_path_buf(), "the project".to_string(), entries)];
+            let mut first: Vec<(PathBuf, String, Vec<Entry>)> = vec![(project.to_path_buf(), shown.to_string(), entries)];
             match copied_project {
                 Ok(()) => {}
-                Err(Unread::Changing(what)) => {
-                    difference = what;
+                Err(Unread::Changing(rel, what)) => {
+                    difference = (below(shown, &rel), what);
                     continue;
                 }
-                Err(Unread::Not(what)) => return Err(not_copied(what)),
+                Err(Unread::Not(rel, why, remedy)) => return Err(not_copied(below(shown, &rel), why, &remedy)),
             }
             // --- the manifest, as copied: which packages are named by a local path
             let manifest_file = at_project.join("lake-manifest.json");
-            let mut manifest = fs::read_to_string(&manifest_file).map_err(|e| e.to_string()).and_then(|t| value::parse(&t)).map_err(|e| not_copied(format!("lake-manifest.json cannot be read as a manifest of lake: {}", e)))?;
+            let mut manifest = fs::read_to_string(&manifest_file).map_err(|e| e.to_string()).and_then(|t| value::parse(&t)).map_err(|e| not_copied(the_manifest.clone(), format!("it cannot be read as a manifest of lake ({})", e), "run `lake update` in the project: lake writes the file again"))?;
             let written_packages = manifest.get("packagesDir").and_then(Value::str).unwrap_or(".lake/packages").to_string();
             let packages_dir = crate::translate::located(&project.join(&written_packages));
             // per package of the manifest: where the manifest of the copy places it (`None`: as written)
             let mut placed: Vec<Option<String>> = Vec::new();
             let mut copied: Vec<Package> = Vec::new();
-            let mut as_found: Vec<PathBuf> = Vec::new();
+            let mut as_found: Vec<Found> = Vec::new();
             let mut formal: Vec<PathBuf> = Vec::new();
             // the directories named by a local path so far, with the name of the package
             let mut named: Vec<(PathBuf, String)> = vec![(project.to_path_buf(), "the project itself".to_string())];
             let listed: Vec<Value> = match manifest.get("packages") {
                 Some(Value::Arr(ps)) => ps.clone(),
                 None => Vec::new(),
-                Some(_) => return Err(not_copied("the packages of lake-manifest.json are not a list".into())),
+                Some(_) => return Err(not_copied(the_manifest.clone(), "its packages are not a list".into(), "run `lake update` in the project: lake writes the file again")),
             };
             for package in &listed {
                 let name = package.get("name").and_then(Value::str).unwrap_or("").trim_start_matches('\u{ab}').trim_end_matches('\u{bb}').to_string();
@@ -660,47 +739,54 @@ impl Area {
                     Some("git") => {
                         let plain: String = name.chars().filter(|c| !matches!(c, '\u{ab}' | '\u{bb}')).collect();
                         if plain.is_empty() || plain == "." || plain == ".." || plain.contains(['/', '\\']) {
-                            return Err(not_copied(format!("lake-manifest.json names a package at a revision of a repository under a name that is no name of a directory ({})", name)));
+                            return Err(not_copied(the_manifest.clone(), format!("it names a package at a revision of a repository under a name that is no name of a directory ({})", name), "correct the name of the package in its [[require]] in lakefile.toml and run `lake update`"));
                         }
-                        as_found.extend(packages_dir.as_ref().map(|d| d.join(plain)));
+                        let place = if Path::new(&written_packages).is_absolute() { format!("<package {}>", plain) } else { package_place(shown, &plain, &below(&written_packages, &plain)) };
+                        as_found.extend(packages_dir.as_ref().map(|d| Found { dir: d.join(&plain), name: place }));
                         placed.push(None)
                     }
                     // by the kind of the entry alone: a package named by a local path is never used as
                     // found because of the place it lies in
                     Some("path") => {
                         let Some(dir) = package.get("dir").and_then(Value::str) else {
-                            return Err(not_copied(format!("lake-manifest.json names the package {} by a local path without a directory", name)));
+                            return Err(not_copied(the_manifest.clone(), format!("it names the package {} by a local path without a directory", name), "run `lake update` in the project: lake writes the file again"));
                         };
                         // lake reads the configuration the manifest names: only the file whose output
                         // directories this code takes out is read as the configuration of a copied package
                         let config = package.get("configFile").and_then(Value::str).unwrap_or("lakefile.toml");
                         if config != "lakefile.toml" {
+                            // the file that has to go, where it is the lakefile in Lean; otherwise the manifest
+                            let at = if config == "lakefile.lean" { below(&package_place(shown, &name, dir), config) } else { the_manifest.clone() };
                             return Err(Fault::Unsupported(
                                 "lakefileNotToml",
-                                format!(
-                                    "lake-manifest.json of the Lean project {} names, for the package {}, which it names by a local path, the configuration file {}: a package named by a local path is copied and built in the build area {} with its lakefile.toml, in which the output directories are taken out, and no other configuration file is supported for it (a lakefile.lean, a file with another name). Such a package needs a lakefile.toml, named as such in the manifest (run `lake update` after the change); nothing was built",
-                                    shown, name, config, AREA
+                                about(
+                                    at.clone(),
+                                    format!(
+                                        "{}: {} names {} as the configuration file of the package {}, which is required by a local path. Why this is outside the supported range: such a package is copied and built in every run with its lakefile.toml, in which Flowtract takes out the output directories, and it has no such way for a lakefile.lean or a file with another name. What to do: {}; nothing was built",
+                                        at, the_manifest, config, name, TO_TOML
+                                    ),
                                 ),
                             ));
                         }
                         // the directory the manifest names, from the pinned project: pinned like a path the
                         // caller names (a link at or above it is followed, and is among what must not change)
-                        let written = stamp::absolute(&project.join(dir));
-                        let pin = match stamp::pin(std::slice::from_ref(&written), true) {
+                        // what the directory is called in a message: as the manifest writes it, but no absolute path
+                        let place = package_place(shown, &name, dir);
+                        chains.push(Named { called: format!("the directory of the package {}", name), typed: place.clone(), path: stamp::absolute(&project.join(dir)) });
+                        let pin = match stamp::pin(&Named::paths(&chains[chains.len() - 1..]), true) {
                             Ok(mut pins) => pins.remove(0),
-                            Err(stamp::Unpinned(_, Some(why))) => return Err(not_followed(&format!("the directory of the package {}", name), &why)),
+                            Err(stamp::Unpinned(_, Some(by))) => return Err(not_followed(&chains[chains.len() - 1], &by)),
                             Err(stamp::Unpinned(_, None)) => {
-                                difference = format!("the directory of the package {}: a link or a directory at or above it was exchanged or pointed elsewhere while the sources were read", name);
+                                difference = chain_moves(&chains, chains.len() - 1);
                                 continue 'attempts;
                             }
                         };
-                        let original = pin.place.clone().map_err(|(_, e)| not_copied(format!("the directory {} of the package {}, which lake-manifest.json names by a local path, cannot be found: {}", dir, name, e)))?;
-                        chains.push((format!("the directory of the package {}", name), written));
+                        let original = pin.place.clone().map_err(|(_, e)| {
+                            not_copied(place.clone(), format!("lake-manifest.json names it as the directory of the package {}, and it cannot be found ({})", name, e), "put the package there, or correct `path` in its [[require]] in lakefile.toml and run `lake update`")
+                        })?;
                         pins.push(pin);
-                        // in a message of this code: as the manifest writes it, but no absolute path
-                        let dir_named = if Path::new(dir).is_absolute() { "an absolute path" } else { dir };
                         if let Some((_, other)) = named.iter().find(|(d, _)| *d == original) {
-                            return Err(not_copied(format!("lake-manifest.json names the directory {} twice by a local path, as the package {} and as {}: one directory is one package", dir_named, name, other)));
+                            return Err(not_copied(place, format!("lake-manifest.json names this directory twice by a local path, as the package {} and as {}, and one directory is one package", name, other), "remove one of the two [[require]] from lakefile.toml (of the project, or of the package that has it) and run `lake update`"));
                         }
                         named.push((original.clone(), format!("the package {}", name)));
                         // the manifest has `"configFile": "lakefile.toml"`; what the copy places is that file
@@ -711,17 +797,19 @@ impl Area {
                             if !plain || fs::symlink_metadata(original.join("lakefile.lean")).is_ok() {
                                 return Err(Fault::Input(
                                     "formalPackageNotOfThisTool",
-                                    format!(
-                                        "the package {} of the Lean project {}, which lake-manifest.json names by a local path ({}) under the name of the formal package of Flowtract, is not configured as the formal package of Flowtract is: it has no lakefile.toml that can be read, has a lakefile.lean, or its lakefile.toml names an output directory ({}). The formal package is used without being built again only where it is built into its own default directories; require the formal package that belongs to this version of Flowtract, unchanged, or give the package another name, so that it is copied and built in the run; nothing was built",
-                                        name,
-                                        shown,
-                                        dir_named,
-                                        OUTPUT_KEYS.join(", ")
+                                    about(
+                                        place.clone(),
+                                        format!(
+                                            "the package in {} is required by a local path under the name of the formal package of Flowtract ({}) and is not configured as the formal package is: it has no lakefile.toml that can be read, has a lakefile.lean, or its lakefile.toml names an output directory ({}). Why it is refused: the formal package is used without being built again in the run, and only where it is built into its own default directories. What to do: require the formal package that belongs to this version of Flowtract, unchanged; or, if this is a package of your own, give it another name in its lakefile.toml and in the [[require]] and run `lake update`, so that it is copied and built in every run; nothing was built",
+                                            place,
+                                            name,
+                                            OUTPUT_KEYS.join(", ")
+                                        ),
                                     ),
                                 ));
                             }
                             formal.push(original.clone());
-                            as_found.push(original);
+                            as_found.push(Found { dir: original, name: place });
                             placed.push(Some(from_copy(dir)));
                             continue;
                         }
@@ -737,13 +825,13 @@ impl Area {
                             let mut entries = Vec::new();
                             match pass(&original, "", Reading::First(Some(&at)), &mut entries) {
                                 Ok(()) => {}
-                                Err(Unread::Changing(what)) => {
-                                    difference = format!("in the package {}: {}", name, what);
+                                Err(Unread::Changing(rel, what)) => {
+                                    difference = (below(&place, &rel), what);
                                     continue 'attempts;
                                 }
-                                Err(Unread::Not(what)) => return Err(not_copied(format!("in the package {}: {}", name, what))),
+                                Err(Unread::Not(rel, why, remedy)) => return Err(not_copied(below(&place, &rel), format!("{} (it belongs to the package {}, which is required by a local path and copied like the project)", why, name), &remedy)),
                             }
-                            first.push((original, format!("the package {}", name), entries));
+                            first.push((original, place.clone(), entries));
                             placed.push(Some(format!("../packages/{}", at.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())));
                             at
                         };
@@ -752,35 +840,40 @@ impl Area {
                         if fs::symlink_metadata(copy.join("lakefile.lean")).is_ok() {
                             return Err(Fault::Unsupported(
                                 "lakefileNotToml",
-                                format!(
-                                    "the package {} of the Lean project {}, which lake-manifest.json names by a local path ({}), is configured by a lakefile.lean: a package named by a local path is copied and built in the build area {} with a lakefile.toml in which the output directories are taken out, and this version has no such way for a lakefile written in Lean. Such a package needs a lakefile.toml and no lakefile.lean (a package at a fixed revision of a repository may have a lakefile.lean); nothing was built",
-                                    name, shown, dir_named, AREA
+                                about(
+                                    below(&place, "lakefile.lean"),
+                                    format!(
+                                        "{} configures the package {}, which is required by a local path, in Lean. Why this is outside the supported range: such a package is copied and built in every run with a lakefile.toml, in which Flowtract takes out the output directories, and it has no such way for a lakefile written in Lean. What to do: {}. (A package required at a fixed revision of a repository may have a lakefile.lean.) Nothing was built",
+                                        below(&place, "lakefile.lean"),
+                                        name,
+                                        TO_TOML
+                                    ),
                                 ),
                             ));
                         }
                         if fs::read_to_string(copy.join("lakefile.toml")).ok().and_then(|user| generated_lakefile(&user, None)).is_none() {
-                            return Err(not_copied(format!("the package {}, which lake-manifest.json names by a local path ({}), has no lakefile.toml, or one that cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have)", name, dir_named)));
+                            return Err(not_copied(below(&place, "lakefile.toml"), format!("the package {}, which is required by a local path, has no such file, or one that cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have)", name), "give the package a lakefile.toml with which `lake build` works in the directory of the package"));
                         }
                         copied.push(Package { written: dir.to_string(), copy });
                     }
-                    other => return Err(not_copied(format!("lake-manifest.json names the package {} in a way this version does not know (type {})", name, other.unwrap_or("not given")))),
+                    other => return Err(not_copied(the_manifest.clone(), format!("it names the package {} in a way this version does not know (type {})", name, other.unwrap_or("not given")), "require the package by a local path or at a revision of a Git repository in lakefile.toml and run `lake update`")),
                 }
             }
             // --- the compiled artifacts, in the same passes: their first reading after the first reading
             // of the sources and before any second reading
             let artifacts_first = artifacts.map(|options| read::reading(options, read::Reading::First, &pins[1..named_artifacts]));
             // --- the second pass: everything that was copied is read again and compared, bytes and stamps
-            for (root, what, was) in &first {
+            for (root, place, was) in &first {
                 let mut now = Vec::new();
                 match pass(root, "", Reading::Second(start), &mut now) {
                     Ok(()) if now == *was => {}
                     Ok(()) => {
-                        let differs = now.iter().find(|f| !was.contains(f)).or_else(|| was.iter().find(|f| !now.contains(f))).map(|f| if f.0 == "/" { ".".to_string() } else { f.0.clone() }).unwrap_or_default();
-                        difference = format!("in {}: {} was changed, replaced, added or removed while the sources were copied (its bytes, or which file it is, its size or the times of its last change)", what, differs);
+                        let differs = now.iter().find(|f| !was.contains(f)).or_else(|| was.iter().find(|f| !now.contains(f))).map(|f| f.0.clone()).unwrap_or_default();
+                        difference = (below(place, &differs), "it was changed, replaced, added or removed while the sources were copied (its bytes, or which file it is, its size or the times of its last change)".to_string());
                         continue 'attempts;
                     }
-                    Err(Unread::Changing(e)) | Err(Unread::Not(e)) => {
-                        difference = format!("in {}: {}", what, e);
+                    Err(Unread::Changing(rel, e)) | Err(Unread::Not(rel, e, _)) => {
+                        difference = (below(place, &rel), e);
                         continue 'attempts;
                     }
                 }
@@ -788,8 +881,8 @@ impl Area {
             let read = match (artifacts, artifacts_first) {
                 (Some(options), Some(first)) => {
                     let second = read::reading(options, read::Reading::Second(start), &pins[1..named_artifacts]);
-                    if let Err(what) = read::agree(&first, &second) {
-                        difference = format!("in the compiled artifacts: {}", what);
+                    if let Err((path, what)) = read::agree(options, &first, &second) {
+                        difference = (path, format!("in the compiled artifacts: {}", what));
                         continue 'attempts;
                     }
                     Some(second.0)
@@ -798,10 +891,10 @@ impl Area {
             };
             // --- every named path, and the directory of every copied package, leads the same way as
             // before the first readings: pinned again in one step, and compared
-            match stamp::pin(&chains.iter().map(|c| c.1.clone()).collect::<Vec<_>>(), false) {
-                Ok(again) if again == pins => {}
+            match stamp::pin(&Named::paths(&chains), false) {
+                Ok(again) if again == pins && !again.iter().any(|p| p.since(start, stamp::now())) => {}
                 Ok(again) => {
-                    difference = chain_moves(&chains, (0..pins.len()).find(|&i| again.get(i) != pins.get(i)).unwrap_or(0));
+                    difference = chain_moves(&chains, (0..pins.len()).find(|&i| again.get(i) != pins.get(i) || pins[i].since(start, stamp::now())).unwrap_or(0));
                     continue 'attempts;
                 }
                 Err(stamp::Unpinned(i, _)) => {
@@ -830,9 +923,9 @@ impl Area {
             }
             fs::write(&manifest_file, manifest.text()).map_err(|e| cannot("the manifest", e))?;
             let lakefile = at_project.join("lakefile.toml");
-            let user = fs::read_to_string(&lakefile).map_err(|e| Fault::Input("", format!("lakefile.toml of the Lean project {}: {}; nothing was built", shown, e)))?;
+            let user = fs::read_to_string(&lakefile).map_err(|e| Fault::Input("", about(below(shown, "lakefile.toml"), format!("lakefile.toml of the Lean project {}: {}; nothing was built", shown, e))))?;
             let Some(own) = generated_lakefile(&user, Some(&packages_from_copy)) else {
-                return Err(Fault::Input("", format!("lakefile.toml of the Lean project {} cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have); nothing was built", shown)));
+                return Err(Fault::Input("", about(below(shown, "lakefile.toml"), format!("lakefile.toml of the Lean project {} cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have); nothing was built", shown))));
             };
             fs::write(&lakefile, own).map_err(|e| cannot("the lakefile", e))?;
             for package in &copied {
@@ -847,9 +940,16 @@ impl Area {
         }
         Err(Fault::Input(
             "sourcesChanging",
-            format!(
-                "the sources of the Lean project {} or the compiled artifacts kept changing while they were read and the sources copied into the build area {} ({} attempts; the last difference: {}): Flowtract verifies one consistent content of the sources and of the artifacts, the one they have at one moment after the run has taken the lock of the build area. Run the command again when nothing is writing them (a file inside the project that a program keeps writing, a log for example, has this effect on every run: keep such a file outside the directories of the project and of the packages named by a local path, or below a directory named .lake or .git, which are not copied); nothing was built",
-                shown, AREA, ATTEMPTS, difference
+            about(
+                difference.0.clone(),
+                format!(
+                    "the sources of the Lean project {} or the compiled artifacts kept changing while they were read and the sources copied into the build area {} ({} attempts). The last difference, at {}: {}. Flowtract verifies one consistent content of the sources and of the artifacts, the one they have at one moment after the run has taken the lock of the build area. What to do: wait until nothing is writing them (an editor that saves, a compile of Dataform or dbt, a generator, a file synchronisation) and run the command again. If it is a file that a program keeps writing, a log for example, every run ends like this: keep it outside the directories of the project and of the packages required by a local path, or below a directory named .lake or .git, which are not copied; nothing was built",
+                    shown,
+                    AREA,
+                    ATTEMPTS,
+                    if difference.0.is_empty() { "no single path" } else { &difference.0 },
+                    difference.1
+                ),
             ),
         ))
     }
@@ -1066,7 +1166,7 @@ mod tests {
             assert!(agree(&root, || {}));
             for target in ["b.txt", "inner"] {
                 std::os::unix::fs::symlink(target, root.join("link")).unwrap();
-                assert!(matches!(pass(&root, "", Reading::First(None), &mut Vec::new()), Err(Unread::Not(_))));
+                assert!(matches!(pass(&root, "", Reading::First(None), &mut Vec::new()), Err(Unread::Not(_, _, _))));
                 fs::remove_file(root.join("link")).unwrap();
             }
         }

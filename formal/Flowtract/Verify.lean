@@ -1,7 +1,7 @@
 import Flowtract.Obligation
 import Flowtract.Words.Sql
 import Flowtract.Schema
-import Flowtract.Sql.CoreFns
+import Flowtract.Sql.Lemmas
 
 /-!
 # Flowtract.Verify — the proof goal as a Lean proposition
@@ -25,10 +25,12 @@ checks the proof; nobody but Flowtract writes the goal.
   stated through `modelSem`**, so that a change of the closure semantics is a change of
   this one definition.
 * `schemaAssumption`, `inputsConform` — the premise about the external input tables: the
-  database has every declared input table, and every row has the columns of the value
-  model with values of their types. One `AssumptionDef` per declared table, about that
-  table only; it is a stated assumption like any other and is reported for outside
-  confirmation with the concrete schema.
+  database has every declared input table, and every row is a row of the declared table as
+  the value model shows it (`InputRow`): exactly the columns of the value model, a value of
+  its type in each, and **no NULL in a column declared REQUIRED**. One `AssumptionDef` per
+  declared table, about that table only; it is a stated assumption like any other and is
+  reported for outside confirmation with the concrete schema. Flowtract derives it from the
+  declaration; an author does not state the absence of NULL in a REQUIRED column again.
 * `Admissible` — the inputs a goal speaks about: the input tables conform, and every
   listed assumption holds.
 * `postGoal m rd as` — for every execution context and every admissible input, every
@@ -43,6 +45,22 @@ The goal quantifies over **every execution context**: a proof holds whatever the
 the default time zone, the user and the query parameters of a run are. (No function of the
 core registry reads the context today; the quantifier is there so that this stays true
 when one does.)
+
+**What the premise about REQUIRED covers.** Only the rows of the external input tables, only
+columns the value model keeps (BOOL and INT64, not repeated, not collated). Not covered,
+because the model has no value for them and no converted query reads them
+(`Flowtract.Resolved.unread_irrelevant`): a REQUIRED column of another type, a REQUIRED
+field inside a STRUCT, the elements of a REPEATED column. Nothing is derived from a
+constraint BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY): the declaration of a schema
+has no place for one, and uniqueness stays an assumption an author states. Nothing is said
+about intermediate results and the target either: their columns are NULLABLE as derived, and
+a NULL the SQL itself produces (a literal, an expression, a SAFE function) is a possible
+value there even when every input column it was computed from is REQUIRED.
+
+The counterexamples of `Flowtract.Verify.Counterexample` speak about the same inputs: the
+input of a confirmed candidate is `Admissible`, and the content of the declared input tables
+of every admissible database can be written as the data of a candidate
+(`Flowtract.Verify.admissible_data`).
 
 What a goal does **not** say: that the model is the meaning of the SQL BigQuery runs (the
 translation and its trust boundary, `Flowtract.Translate`), that the assumptions hold in
@@ -123,26 +141,53 @@ theorem modelSem_asTables (ctx : Ctx) (m : Model) (ns : List (String × NodeProg
   unfold modelSem
   rw [h, closureSem_asTables]
 
+/-- **A row of a declared input table, as the value model shows it.** The row has exactly the
+columns of the value model (`Schema.Table.modelSchema`: the declared columns whose values the
+formal semantics covers, in order), a value of its type in each (NULL is a value of every
+type), and no NULL in a column whose declared mode is REQUIRED
+(`Schema.Table.modelRequired`).
+
+意味: 行 `r` が、宣言 `t` のテーブルの行の、値のモデルでの見え方でありうること。(1) 値のモデルの列
+（宣言された列のうち値の意味論が扱えるもの。宣言の順）のどの位置にも、その型の値がある（NULL は
+どの型の値でもある）。(2) 余分な値を持たない（値の数が、値のモデルの列の数と同じ）。(3) 宣言のモードが
+REQUIRED の列の値は NULL でない。3 つとも、スキーマの宣言から Flowtract が機械的に導く。作者が同じことを
+前提としてもう一度書く必要は無い。
+
+値のモデルに残らない列（TIMESTAMP や STRUCT などの列、REPEATED の列）については、REQUIRED と宣言されていても
+何も述べない: その値は、この行に現れない。
+
+例: `raw.orders` の宣言で `amount_cents`（3 番目の列）が INT64 REQUIRED なら、（`7`、`3`、`120`、FALSE）は
+満たし、（`7`、`3`、NULL、FALSE）は満たさない。`amount_cents` が NULLABLE なら、どちらも満たす。 -/
+structure InputRow (t : Schema.Table) (r : Row) : Prop where
+  /-- 意味: 値のモデルのどの列の位置にも、その型の値（NULL を含む）がある。 -/
+  typed : Row.HasSchema r t.modelSchema
+  /-- 意味: 値の数が、値のモデルの列の数と同じである。 -/
+  width : r.length = t.modelSchema.length
+  /-- 意味: 宣言のモードが REQUIRED の列の位置の値は、NULL でない。 -/
+  required : ∀ p ∈ t.modelRequired, r[p]? ≠ some none
+
 /-- **The schema premise of one declared external input table**, as an assumption about
-that table only: the table exists, and every row has the columns of the value model
-(`Schema.Table.modelSchema`: the declared columns whose values the formal semantics
-covers, in order) with values of their types (NULL is a value of every type).
+that table only: the table exists, and every row is a row of the declared table as the value
+model shows it (`InputRow`): exactly the columns of the value model, with values of their
+types, and no NULL in a column declared REQUIRED.
 
 意味: 宣言された外部入力テーブル 1 つについての、スキーマの前提。そのテーブルだけを対象に宣言した
-前提で、内容は「テーブルが存在し、どの行も、値のモデルの列（宣言された列のうち値の意味論が扱える
-もの。宣言の順）を持ち、各列の値がその型である（NULL はどの型の値でもある）」。実際の環境の
-テーブルがこのスキーマであることは、外部で確認する前提である。
+前提で、内容は「テーブルが存在し、どの行も、値のモデルの列をちょうど持ち、各列の値がその型で、宣言の
+モードが REQUIRED の列の値は NULL でない」（`InputRow`）。実際の環境のテーブルがこのスキーマ（モードを
+含む）であることは、外部で確認する前提である。
 
 例: `raw.orders` なら「`raw.orders` が存在し、どの行も INT64、INT64、INT64、BOOL の 4 つの値を持つ」
-（TIMESTAMP の 2 列は値のモデルに入らない）。 -/
+（TIMESTAMP の 2 列は値のモデルに入らない）。`order_id` が REQUIRED なら、加えて「どの行も 1 番目の値は
+NULL でない」。 -/
 def schemaAssumption (t : Schema.Table) : AssumptionDef :=
   { tables := [t.table]
-    pred := fun db => ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, Row.HasSchema r t.modelSchema }
+    pred := fun db => ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r }
 
 /-- 意味: 入力のデータベース `db` が、モデルの外部入力テーブルの宣言すべてに合っていること
 （宣言ごとの `schemaAssumption` がすべて成り立つこと）。
 
-例: `raw.orders` が存在し、どの行も 4 つの値をその型で持つデータベース。 -/
+例: `raw.orders` が存在し、どの行も 4 つの値をその型で持ち、REQUIRED と宣言された列に NULL が無い
+データベース。 -/
 def inputsConform (m : Model) (db : Database) : Prop :=
   ∀ t ∈ m.inputs, (schemaAssumption t).holds db
 
@@ -212,11 +257,13 @@ def satGoal (m : Model) (as : List AssumptionDef) : Prop :=
 /-! ## Reading the premise -/
 
 /-- **The schema premise, spelled out.** An input conforms exactly when every declared
-input table exists and each of its rows has the value-model columns with values of their
-types.
+input table exists and each of its rows is a row of the declared table as the value model
+shows it (`InputRow`: `.typed` gives `Row.HasSchema`, `.required` the absence of NULL in the
+columns declared REQUIRED; `InputRow.int` and `InputRow.bool` give the value itself).
 
 **スキーマの前提を開いた形。** 入力のデータベースが宣言に合っているのは、宣言されたどの入力テーブルも
-存在し、その各行が、値のモデルの列を、その型の値で持っているとき、かつそのときに限る。
+存在し、その各行が、宣言されたテーブルの行の見え方（`InputRow`: 値のモデルの列をちょうど、その型の値で
+持ち、REQUIRED の列に NULL が無い）であるとき、かつそのときに限る。
 
 変数:
 * `m` — 形式モデル。例: 入力が `raw.orders` のモデル
@@ -226,8 +273,35 @@ types.
 * `r` — その任意の行。例: （`7`、`3`、`120`、FALSE） -/
 theorem inputsConform_iff (m : Model) (db : Database) :
     inputsConform m db ↔
-      ∀ t ∈ m.inputs, ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, Row.HasSchema r t.modelSchema := by
+      ∀ t ∈ m.inputs, ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r := by
   simp [inputsConform, schemaAssumption, AssumptionDef.holds, restrictTo]
+
+/-- **The value of a REQUIRED INT64 column of an input row is an integer.**
+
+**REQUIRED と宣言された INT64 の列の値は、NULL でない整数である。** 作者が、入力の行から値を取り出すのに
+使う。`hs` と `hp` は、宣言がリテラルなら計算（`rfl` と `by decide`）で示せる。
+
+変数:
+* `t` — 入力テーブルの宣言。例: `raw.orders` の宣言
+* `r` — その行。例: （`7`、`3`、`120`、FALSE）
+* `p` — 値のモデルの位置。例: 2
+* `i` — その値。例: 120 -/
+theorem InputRow.int {t : Schema.Table} {r : Row} {p : Nat} (h : InputRow t r)
+    (hs : t.modelSchema[p]? = some .int64) (hp : p ∈ t.modelRequired) :
+    ∃ i, r[p]? = some (Value.int i) :=
+  Row.int_of_not_null h.typed hs (h.required p hp)
+
+/-- **The value of a REQUIRED BOOL column of an input row is TRUE or FALSE.**
+
+**REQUIRED と宣言された BOOL の列の値は、TRUE か FALSE である（NULL でない）。**
+
+変数:
+* `t`、`r`、`p` — `InputRow.int` と同じ。例: `is_cancelled` の位置 3
+* `b` — その値。例: FALSE -/
+theorem InputRow.bool {t : Schema.Table} {r : Row} {p : Nat} (h : InputRow t r)
+    (hs : t.modelSchema[p]? = some .bool) (hp : p ∈ t.modelRequired) :
+    ∃ b, r[p]? = some (Value.bool b) :=
+  Row.bool_of_not_null h.typed hs (h.required p hp)
 
 /-- 意味: モデルの外部入力テーブルの宣言が与える、値のモデルのカタログ（テーブル名から、値の
 モデルの列の型）。 -/
@@ -250,9 +324,9 @@ theorem inputsConform_catalog (m : Model) (db : Database) (h : inputsConform m d
   simp only [Model.catalog, Option.map_eq_some_iff] at hs
   obtain ⟨t, hfind, rfl⟩ := hs
   have hname : t.table = name := by simpa using List.find?_some hfind
-  have := (inputsConform_iff m db).1 h t (List.mem_of_find?_eq_some hfind)
-  rw [hname] at this
-  exact this
+  obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff m db).1 h t (List.mem_of_find?_eq_some hfind)
+  rw [hname] at hdb
+  exact ⟨rows, hdb, fun r hr => (hrows r hr).typed⟩
 
 /-- **More assumptions keep an admissible input admissible for fewer.** -/
 theorem Admissible.mono {m : Model} {as bs : List AssumptionDef} (h : ∀ a ∈ as, a ∈ bs)
@@ -450,7 +524,9 @@ theorem runGoal_single (m : Model) (q : Query)
 
 reading_noun modelWords : "形式モデル" note "コンパイル済み SQL から作ったモデル。対象テーブル名、入力テーブルの宣言、依存するすべてのテーブルとビューの SQL を含む。" := Model
 reading_phrase conformWords (m : Model) (db : Database) : "{db}には、{m}の入力テーブルがすべて宣言どおりにある"
-  note "宣言されたどの入力テーブルも存在し、どの行も、宣言された型の値（NULL を含む）を持つ。" := inputsConform m db
+  note "宣言されたどの入力テーブルも存在し、どの行も、宣言された型の値を持つ。NULL は許すが、REQUIRED と宣言された列の値は NULL でない。" := inputsConform m db
+reading_phrase inputRowWords (t : Schema.Table) (r : Row) : "{r}は、{t}の宣言に合う行である"
+  note "値を扱う列（いまは INT64 と BOOL）の数だけ値があり、それぞれが宣言された型の値（NULL を含む）で、REQUIRED と宣言された列の値は NULL でない。" := InputRow t r
 reading_phrase admissibleWords (m : Model) (as : List AssumptionDef) (db : Database) : "{db}は、{m}と{as}が定める入力の条件を満たす"
   note "宣言されたどの入力テーブルも宣言どおりに存在し、並べた前提がどれも成り立つこと。" := Admissible m as db
 reading_phrase postGoalWords (m : Model) (rd : ReqDef) (as : List AssumptionDef) : "前提{as}のもとで、{m}の実行が成功したときの出力は、{rd}の条件を満たす"

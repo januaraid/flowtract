@@ -27,16 +27,21 @@ reading_phrase sqlInt (i : Int) : "SQL の整数値 {i}" := Value.int i
 reading_phrase sqlBool (b : Bool) : "SQL の真偽値 {b}" := Value.bool b
 reading_phrase datumInt (i : Int) : "NULL でない整数値 {i}" := Datum.int i
 reading_phrase datumBool (b : Bool) : "NULL でない真偽値 {b}" := Datum.bool b
+reading_phrase isInt (v : Value) (n : Int) : "{v}は、NULL でない整数{n}である" := v = Value.int n
+reading_phrase isBool (v : Value) (b : Bool) : "{v}は、NULL でない真偽値{b}である" := v = Value.bool b
+reading_phrase isDatum (v : Value) (d : Datum) : "{v}は NULL でなく、その値は{d}である" := v = some d
+reading_phrase notDatum (v : Value) (d : Datum) : "{v}は、値{d}以外である（NULL の場合も含む）" := v ≠ some d
 reading_phrase isNullValue (v : Value) : "{v}は NULL である" := v = none
 reading_phrase isNotNull (v : Value) : "{v}は NULL でない" := v ≠ none
-reading_phrase notInt (v : Value) (n : Int) : "{v}は SQL の整数値 {n}に等しくない（NULL の場合も含む）" := v ≠ Value.int n
-reading_phrase notBool (v : Value) (b : Bool) : "{v}は SQL の真偽値 {b}に等しくない（NULL の場合も含む）" := v ≠ Value.bool b
+reading_phrase notInt (v : Value) (n : Int) : "{v}は、整数{n}以外である（NULL の場合も含む）" := v ≠ Value.int n
+reading_phrase notBool (v : Value) (b : Bool) : "{v}は、真偽値{b}以外である（NULL の場合も含む）" := v ≠ Value.bool b
 reading_phrase cellNotInt (r : Row) (i : Nat) (n : Int) : "{r}の位置{i}（先頭が位置 0）の列の値は、整数{n}以外である（NULL の場合と、その位置に列が無い場合も含む）" := r[i]? ≠ some (Value.int n)
 reading_phrase cellNotBool (r : Row) (i : Nat) (b : Bool) : "{r}の位置{i}（先頭が位置 0）の列の値は、真偽値{b}以外である（NULL の場合と、その位置に列が無い場合も含む）" := r[i]? ≠ some (Value.bool b)
 reading_phrase cellInt (r : Row) (i : Nat) (n : Int) : "{r}の位置{i}（先頭が位置 0）の列の値は、NULL でない整数{n}である"
   note "行を、列の値を順に並べたものとして扱う。その位置に列があることも含めて述べている。" := r[i]? = some (Value.int n)
 reading_phrase cellBool (r : Row) (i : Nat) (b : Bool) : "{r}の位置{i}（先頭が位置 0）の列の値は、NULL でない真偽値{b}である" := r[i]? = some (Value.bool b)
 reading_phrase cellNull (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列の値は、NULL である" := r[i]? = some (none : Value)
+reading_phrase cellNotNull (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列の値は、NULL ではない（その位置に列が無い場合も含む）" := r[i]? ≠ some (none : Value)
 reading_phrase cellIs (r : Row) (i : Nat) (v : Value) : "{r}の位置{i}（先頭が位置 0）の列の値は、{v}である" := r[i]? = some v
 reading_phrase cell (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列の値" := r[i]?
 reading_phrase rowCount (r : Row) (t : Table) : "{t}に{r}と同じ行が現れる回数" := List.count r t
@@ -98,5 +103,9 @@ reading_phrase assumeLookup (l : ReqLib) (us : AssumptionSet) (ds : List Assumpt
 reading_noun declaredTable : "入力テーブル宣言" := Schema.Table
 reading_phrase declaredName (t : Schema.Table) : "{t}のテーブル名" := t.table
 reading_phrase declaredColumns (t : Schema.Table) : "{t}の列一覧" := t.columns
+reading_phrase requiredPositions (t : Schema.Table) : "{t}で REQUIRED と宣言された列の位置の一覧"
+  note "位置は、値の意味を扱う列（いまは INT64 と BOOL）だけを並べた中で、0 から数える。" := t.modelRequired
+reading_phrase modelTypes (t : Schema.Table) : "{t}のうち、値を扱う列の型の一覧"
+  note "値の意味を扱う列（いまは INT64 と BOOL）だけを、宣言の順に並べたもの。" := t.modelSchema
 
 end Flowtract.Words

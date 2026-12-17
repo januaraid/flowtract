@@ -519,8 +519,8 @@ pub(crate) fn schemas(workspace: &Workspace, generator: &Path, run: &Run, roots:
     }
     // where the modules it loads may come from: the directory of the run and what is used as found
     cmd.arg("--run").arg(shown(&workspace.run_dir));
-    for dir in &workspace.sources.as_found {
-        cmd.arg("--as-found").arg(shown(dir));
+    for found in &workspace.sources.as_found {
+        cmd.arg("--as-found").arg(shown(&found.dir));
     }
     cmd.arg("--lib").arg(&workspace.own_lib).arg("--schemas").arg(constant);
     let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| failed(format!("the model generator flowtract-model could not be started: {}", e)))?;
@@ -562,11 +562,18 @@ pub(crate) fn schema_modules(settings: &flowtract_core::manifest::Manifest) -> V
 /// An end the build of the project decided, as the outcome of `translate`.
 fn refused(r: Refusal) -> Outcome {
     match r {
-        // the word for the rule heads the message (the end of translate has no member of its own for it)
-        Refusal::Input(cause, m) if !cause.is_empty() => Outcome::Input(format!("{}: {}", cause, m)),
-        Refusal::Input(_, m) => Outcome::Input(m),
-        Refusal::Unsupported(cause, m) if !cause.is_empty() => Outcome::Final { code: 4, stdout: None, stderr: format!("{}: {}\n", cause, m) },
-        Refusal::Unsupported(_, m) => Outcome::Final { code: 4, stdout: None, stderr: format!("{}\n", m) },
+        // the word for the rule heads the message; the line of unusable input, which is a JSON object, has
+        // the word and the path also as members of their own
+        Refusal::Input(cause, told) if !cause.is_empty() => {
+            let mut members = vec![("outcome", Value::s("input")), ("message", Value::s(&format!("{}: {}", cause, told.message))), ("cause", Value::s(cause))];
+            if !told.path.is_empty() {
+                members.push(("path", Value::s(&told.path)));
+            }
+            Outcome::Final { code: 3, stdout: None, stderr: format!("{}\n", obj(members).text()) }
+        }
+        Refusal::Input(_, told) => Outcome::Input(told.message),
+        Refusal::Unsupported(cause, told) if !cause.is_empty() => Outcome::Final { code: 4, stdout: None, stderr: format!("{}: {}\n", cause, told.message) },
+        Refusal::Unsupported(_, told) => Outcome::Final { code: 4, stdout: None, stderr: format!("{}\n", told.message) },
         Refusal::Other(o) => o,
     }
 }

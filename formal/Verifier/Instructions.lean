@@ -61,7 +61,8 @@ columns, name and type of every kept column, and the declared columns that are l
 def modelRowLine (t : Schema.Table) : String :=
   let kept := t.keptTyped.zipIdx.map fun (c, k) =>
     toString k ++ " `" ++ ((t.columns[c.1]?).map (·.name)).getD "?" ++ "` " ++ (match c.2 with
-      | .bool => "BOOL" | .int64 => "INT64")
+      | .bool => "BOOL" | .int64 => "INT64") ++
+      (if t.modelRequired.contains k then " (REQUIRED: not NULL)" else "")
   let dropped := (t.columns.zipIdx.filter fun (_, k) => !t.kept.contains k).map fun (c, _) => "`" ++ c.name ++ "`"
   "* `" ++ t.table ++ "` — a row is the list of these values, by position: " ++
     (if kept.isEmpty then "(no column with value semantics)" else ", ".intercalate kept) ++
@@ -120,7 +121,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
             GoalTerm.lean (.sat (runStated i.system)) ++ "`",
         "* If the pipeline can fail on an admissible input, this goal is false: do not force a proof (see \"Rules\"). An assumption about the input data that excludes the failure is a change of the requirement system.",
         "* **A WHERE filter does not make a failing select-list expression safe.** " ++ droppedRowLimit ++ " So for a query like `SELECT x + 1 … WHERE x < 100` normal execution is not provable without an assumption that bounds `x` on every row of the input (not only on the rows the filter keeps).",
-        "* Rows of the input tables in the model (the columns a proof addresses by position; `Row.HasSchema r <the types in this order>` is what `inputsConform_iff` gives for a row):"] ++
+        "* Rows of the input tables in the model (the columns a proof addresses by position; `inputsConform_iff` gives `InputRow t r` for a row `r` of the declared table `t`: `.typed : Row.HasSchema r <the types in this order>`, `.width : r.length = <their number>`, `.required : ∀ p ∈ t.modelRequired, r[p]? ≠ some none`). A column marked REQUIRED holds no NULL: this is a premise of every goal, generated from the declared schema; it is not listed among the stated assumptions and need not be stated. `InputRow.int` and `InputRow.bool` give the value of such a column. Every other column, and every column of the target and of an intermediate table, may hold NULL:"] ++
         i.model.inputs.map (fun t => "  " ++ modelRowLine t) ++ [""]))
   let unformalized := section_ "Conditions without a formal proposition (not part of this task)"
     (if i.system.unformalized.isEmpty then ["None."] else
@@ -151,7 +152,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "* `Flowtract.Verify.successGoal model s as`: for every execution context and every admissible input database, the model has a successful result, and no failing and no diverging one.",
      "* `Flowtract.Verify.runGoal model as` (normal execution): the same as `successGoal`, without a statement: for every execution context and every admissible input database, the model has a successful result, and no failing and no diverging one (`successGoal_iff_runGoal`).",
      "* `Flowtract.Verify.satGoal model as`: some input database is admissible.",
-     "* Admissible (`Flowtract.Verify.Admissible`): the database conforms to the declared schemas of the external input tables (`inputsConform`: every declared table exists and each row has the kept columns with values of the declared types or NULL) and every assumption of the list holds.",
+     "* Admissible (`Flowtract.Verify.Admissible`): the database conforms to the declared schemas of the external input tables (`inputsConform`: every declared table exists and each row has exactly the kept columns, with values of the declared types or NULL, and no NULL in a column declared REQUIRED: `InputRow`) and every assumption of the list holds.",
      "* A row of the formal model holds only the columns whose type has a value semantics (BOOL, INT64), in declaration order; columns of other types are left out, so a column index in the model is the position among the kept columns.",
      "* SQL semantics: bags of rows (a table is a list of rows up to permutation), NULL as `none`, three-valued logic, errors and permitted outcomes as relations. Do not assume more than the definitions say.",
      "",
@@ -231,7 +232,8 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "  -- the source table exists and its rows conform to the declared schema:\n" ++
         "  obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)   -- adapt to the input table of `q`\n" ++
         "  refine srcSem_total (q := q) ⟨rfl, rfl⟩ hdb fun r hr => ?_\n" ++
-        "  have hs := hrows r hr   -- hs : Row.HasSchema r (the kept columns of the declared table)\n" ++
+        "  have hs := (hrows r hr).typed   -- hs : Row.HasSchema r (the kept columns of the declared table)\n" ++
+        "  -- a column declared REQUIRED is not NULL: obtain ⟨i, hi⟩ := (hrows r hr).int (p := <position>) (by decide) (by decide)\n" ++
         "  -- the filter cannot fail and is BOOL; the select list cannot fail:\n" ++
         "  -- refine Query.row_total ?filter ?select, built along the shape of the expressions with\n" ++
         "  -- Expr.safe_and, Expr.safe_or, Expr.safe_not, Expr.safe_less_int, Expr.safe_equal_int, Expr.safe_is_null,\n" ++
@@ -299,7 +301,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      (i.model.inputs.map fun t =>
        "* `" ++ t.table ++ "`: " ++ ", ".intercalate (t.keptTyped.map fun c =>
          ((t.columns[c.1]?).map (·.name)).getD "?" ++ " " ++ (match c.2 with
-           | .bool => "BOOL" | .int64 => "INT64"))) ++
+           | .bool => "BOOL" | .int64 => "INT64") ++
+         (match (t.columns[c.1]?).map (·.mode) with
+           | some .required => " (REQUIRED: not NULL)" | _ => ""))) ++
      ["",
       "Values are written `Value.int 7`, `Value.int (-3)`, `Value.bool true`, and `none` for NULL. The data are read as written: tables, rows and values written out, no computation and no reference to another constant (also no `{ x with … }`).",
       "",
@@ -307,7 +311,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "",
       "For a model whose nodes are all tables, the theorem is usually a computation the kernel does: `postRefutes_of_runs` and `runRefutes_of_runs` take `by decide` for the check `Counterexample.runs` (the data name the declared input tables, the rows have the declared types, and the presented outcome is the one the evaluator `Model.run` computes — rows in the order of the input rows). What is left to you is that the stated assumptions hold on your input and that the presented table violates the statement. If `by decide` fails, the presented outcome is not what the evaluator computes (check the rows and their order), or the evaluator computes nothing for this model (a logical view; `AND`/`OR` next to a failing operand; a `SAFE.` call): then prove `Counterexample.Presents` by hand with the lemmas above.",
       "",
-      "**Which part of the check fails?** A failing `by decide` does not say. Give the parts separately: `postRefutes_of_runs (Counterexample.runs_of_parts (by decide) (by decide) (by decide) (by decide)) …` (a fifth `(by decide)` for the stated cause, if the data state one). The `by decide` that Lean rejects is the part that does not hold, in this order: (1) no table is named twice; (2) only declared input tables are named; (3) every row has exactly the kept columns with values of the declared types or `none`, and no `none` in a column declared REQUIRED (a BOOL in an INT64 column, a row that is too short, or a NULL in a REQUIRED column fails here — and such data are no counterexample: the input must conform to the declared schemas); (4) the presented outcome is exactly what the evaluator computes (rows in the order of the input rows; `.failure` only if the evaluator computes a failure); (5) the stated cause holds (the node exists and reads the row, and the stated part gives the stated error on it).",
+      "**Which part of the check fails?** A failing `by decide` does not say. Give the parts separately: `postRefutes_of_runs (Counterexample.runs_of_parts (by decide) (by decide) (by decide) (by decide)) …` (a fifth `(by decide)` for the stated cause, if the data state one). The `by decide` that Lean rejects is the part that does not hold, in this order: (1) no table is named twice; (2) only declared input tables are named; (3) every row has exactly the kept columns with values of the declared types or `none`, and no `none` in a column declared REQUIRED (a BOOL in an INT64 column, a row that is too short, or a NULL in a REQUIRED column fails here — and such data are no counterexample: the input must conform to the declared schemas, exactly as every goal assumes it); (4) the presented outcome is exactly what the evaluator computes (rows in the order of the input rows; `.failure` only if the evaluator computes a failure); (5) the stated cause holds (the node exists and reads the row, and the stated part gives the stated error on it).",
       "",
       "**A failure the evaluator does not compute.** " ++ droppedRowLimit ++ " The evaluator filters first, so for such a row part (4) fails for `.failure`; for a model of one table node the lemma `runRefutes_of_select_error` presents such a run: `runRefutes_of_select_error (q := <the query of the node>) (r := <the row>) (rs := <what the select list computes on the row, e.g. [.ok (Value.int 1), .error .overflow]>) (e := .overflow) (by decide) (by decide) (by decide) (by simp) rfl ⟨rfl, rfl⟩ (by decide) (by simp) rfl (by simp) rfl` (`Flowtract.Verify.Example.guarded_refutes` in the formal package is an instance); the data of that lemma state no cause. Simpler, for any model of table nodes, and with a confirmed cause: state the cause in the data and prove `runRefutes_of_cause (by decide) <the assumptions hold>` — the check `Counterexample.fails` (the data are well formed and the stated cause holds) needs no agreement with the evaluator (`Flowtract.Verify.Example.guarded_refutes_cause` is an instance). The report of such a counterexample says, as auxiliary information, that the evaluator computed no failure.",
       ""] ++

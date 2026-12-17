@@ -73,7 +73,8 @@ What is **not** put into the catalog, with the reason: the type parameters
 (`STRING(10)`, `NUMERIC(10, 2)`) — a parameterized type is the same type for a query that
 reads the column; the mode `REQUIRED` — the analyzer's column has no nullability, and
 treating a column as nullable loses no behaviour of a reading query (`NULLABLE` is the
-weaker statement).
+weaker statement; the mode is a premise of the proof goals, `Verify.InputRow`, and not of
+the analysis).
 -/
 
 namespace Flowtract.Analyzer

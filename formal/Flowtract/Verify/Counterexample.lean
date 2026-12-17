@@ -18,10 +18,10 @@ proof; the Lean kernel checks the proof; nobody but Flowtract writes the proposi
   the error, optionally the function call with its argument values).
 * `Counterexample.db` — the input database of the data.
 * `Counterexample.Presents m as cx` — what Flowtract confirms about every candidate: the
-  data name exactly the declared input tables, each once, every row has exactly the
-  columns of the value model (`Exact`), and no value of a column declared REQUIRED is NULL
-  (`Required`); the input conforms to the declared schemas and
-  satisfies every listed assumption (`Admissible`); the presented outcome is one the model
+  data name exactly the declared input tables, each once; the input is one the goals speak
+  about (`Admissible`): it conforms to the declared schemas (every row has exactly the
+  columns of the value model, values of their types, and no NULL in a column declared
+  REQUIRED: `InputRow`) and satisfies every listed assumption; the presented outcome is one the model
   of this run permits on that input, in some execution context (`modelSem`); and a stated
   cause holds in the model (`CauseHolds`, `Caused`): the outcome is a failure, the node is
   a table node of a closure of tables, it reads the row, and the stated part of its query
@@ -78,14 +78,16 @@ They are a convenience for authors, not part of what a refutation means.
 That the input of a confirmed candidate is the view of a complete input database of the
 formal model is `Flowtract.Verify.counterexample_realizable` (Verify/EndToEnd.lean).
 
-**REQUIRED, proofs and counterexamples.** The declared mode REQUIRED is not a premise of
-the proof goals (`inputsConform`): a goal is proved for every input with values of the
-declared types, NULL in a REQUIRED column included. A counterexample must not hold NULL in
-a REQUIRED column (`Counterexample.Required`). Each side is the safe one for its kind of
-claim, and the two do not meet: a proposition that fails only on inputs with NULL in a
-REQUIRED column can today neither be proved nor be refuted by a confirmed counterexample.
-The way out for an author is to state the absence of NULL as an assumption in Lean; whether
-REQUIRED becomes a premise of the goals is not decided here.
+**The same inputs as the goals.** There is one definition of what a row of a declared input
+table is (`Flowtract.Verify.InputRow`: exactly the columns of the value model, values of their
+types, no NULL in a column declared REQUIRED). It is the schema premise of the proof goals,
+and through `Admissible` it is what the input of a candidate has to satisfy. Conversely, the
+content of the declared input tables of every admissible database can be written as the data
+of a candidate (`admissible_data`). What the two still differ in: a goal also quantifies over
+databases in which further tables exist (the state of a node's own table before the run, for
+instance), while the data of a candidate name the declared input tables and nothing else. A
+statement whose truth depends on the content of a table that is not a declared input can
+therefore be unprovable without a counterexample that shows it.
 
 The refutation propositions are roots of the semantics digest.
 -/
@@ -168,76 +170,30 @@ def Counterexample.Caused (m : Model) (cx : Counterexample) (c : Cause) : Prop :
       ∃ x, q.partExpr c.part = some x ∧ x.arityOk = true ∧
         x.CallErr (coreEnv ctx) c.row f vs c.error
 
-/-- **Every row of the data has exactly the columns of the value model.** The schema premise
-of the goals (`inputsConform`) asks that a row has a value of the declared type at every
-position of the value model; it does not exclude a row with further values. Such a row is
-the view of no table with the declared columns, so a counterexample must not have one.
-
-意味: データのどの行も、値のモデルの列をちょうど持つこと（列の数が、値のモデルの列の数と同じ）。証明目標の
-スキーマの前提は、値のモデルの各位置にその型の値があることだけを求め、余分な値を持つ行を除かない。余分な
-値を持つ行は、宣言された列を持つどのテーブルの見え方でもないので、反例のデータには認めない。
-
-例: `raw.orders` の値のモデルが 4 列なら、データのどの行も値を 4 つ持つ。 -/
-def Counterexample.Exact (m : Model) (cx : Counterexample) : Prop :=
-  ∀ t ∈ m.inputs, ∀ rows, cx.db t.table = some rows → ∀ r ∈ rows, r.length = t.modelSchema.length
-
-/-- **No value of a column declared REQUIRED is NULL.** For every declared input table the
-data name, every row and every position `p` of the value model: if the declared column at
-that position (`Schema.Table.kept`) has the mode REQUIRED, the value of the row at `p` is
-not NULL.
-
-The schema premise of the proof goals (`inputsConform`) does not contain the declared mode:
-a goal is proved for every input with values of the declared types, NULL in a REQUIRED
-column included, which is the safe side for a proof. For a counterexample the safe side is
-the other one: an input with NULL in a REQUIRED column cannot be the content of a table
-with the declared schema, so it must not be confirmed. The consequence is an asymmetry that
-is stated wherever counterexamples are described: a proposition that fails only on inputs
-with NULL in a REQUIRED column can today neither be proved (the goal covers those inputs)
-nor be refuted by a confirmed counterexample (the data may not hold such an input).
-
-意味: 宣言のモードが REQUIRED の列の値に、NULL が無いこと。データが挙げる、宣言されたどの入力テーブルの
-どの行についても、値のモデルの位置 `p` に当たる宣言の列（`Schema.Table.kept`）のモードが REQUIRED なら、
-その行の位置 `p` の値は NULL でない。
-
-証明目標のスキーマの前提（`inputsConform`）は、宣言のモードを含まない: 目標は、宣言された型の値を持つ
-どの入力についても（REQUIRED の列に NULL がある入力も含めて）証明する。証明にとっては、これが安全側である。
-反例にとっての安全側は逆である: REQUIRED の列に NULL を持つ入力は、宣言されたスキーマを持つテーブルの内容
-ではありえないので、反例として確認してはならない。この結果、次の非対称が残る（反例について述べる所には
-必ず書く）: REQUIRED の列に NULL を持つ入力の上でだけ成り立たない命題は、今は、証明することも（目標が
-その入力を含む）、確認された反例で反証することも（データがその入力を持てない）できない。
-
-例: `amount_cents` が INT64 REQUIRED で、値のモデルの位置 2 にあるなら、データのどの行も位置 2 の値は NULL
-でない。行（`7`、`3`、NULL、FALSE）を持つデータは、これを満たさない。 -/
-def Counterexample.Required (m : Model) (cx : Counterexample) : Prop :=
-  ∀ t ∈ m.inputs, ∀ rows, cx.db t.table = some rows → ∀ r ∈ rows,
-    ∀ (p i : Nat) (c : Schema.Column), t.kept[p]? = some i → t.columns[i]? = some c →
-      c.mode = .required → r[p]? ≠ some none
-
 /-- 意味: データが原因を述べているなら、提示した結果が失敗で、その原因がモデルの上で成り立つこと。原因を
 述べていないデータについては、何も求めない。 -/
 def Counterexample.CauseHolds (m : Model) (cx : Counterexample) : Prop :=
   ∀ c, cx.cause = some c → cx.outcome = .failure ∧ cx.Caused m c
 
 /-- **What is confirmed about every counterexample candidate**: the data name exactly the
-declared external input tables, each once, every row has exactly the columns of the value
-model, and no value of a column declared REQUIRED is NULL (`Counterexample.Required`); that
-input is admissible (it conforms to the
-declared schemas and satisfies every listed assumption); and the presented outcome is one
+declared external input tables, each once; that input is admissible (it conforms to the
+declared schemas — every row has exactly the columns of the value model, values of their
+types, and no NULL in a column declared REQUIRED — and satisfies every listed assumption),
+which is exactly what the proof goals assume of an input; and the presented outcome is one
 the model permits on it in some execution context; and a cause the data state holds in the
 model (`Counterexample.CauseHolds`).
 
 意味: どの反例の候補についても確かめること。(1) データが挙げるテーブルは、宣言された外部入力テーブルの
-どれかで、同じ名前を 2 回挙げておらず、どの行も値のモデルの列をちょうど持ち（`Counterexample.Exact`）、
-宣言のモードが REQUIRED の列の値に NULL が無い（`Counterexample.Required`）。(2) その入力は、証明目標が対象にする入力である（宣言された
-スキーマに合い、並べた前提をすべて満たす。`Admissible`）。(3) 提示した結果は、ある実行時の文脈で、
+どれかで、同じ名前を 2 回挙げていない。(2) その入力は、証明目標が対象にする入力である（`Admissible`）:
+宣言されたスキーマに合い（どの行も値のモデルの列をちょうど、その型の値で持ち、宣言のモードが REQUIRED の
+列に NULL が無い。`InputRow`）、並べた前提をすべて満たす。(3) 提示した結果は、ある実行時の文脈で、
 今回の実行のモデルがその入力に対して許す結果である（`modelSem`）。前提を満たさない入力は、これを
 満たさない。(4) データが失敗の原因を述べているなら、提示した結果が失敗で、その原因がモデルの上で成り立つ
 （`Counterexample.CauseHolds`）。
 
 例: `raw.orders` に、4 つの値をその型で持つ行が 1 つあり、モデルがその行から提示のテーブルを作る。 -/
 def Counterexample.Presents (m : Model) (as : List AssumptionDef) (cx : Counterexample) : Prop :=
-  ((cx.inputs.map (·.1)).Nodup ∧ (∀ x ∈ cx.inputs, x.1 ∈ m.inputs.map (·.table)) ∧ cx.Exact m ∧
-      cx.Required m) ∧
+  ((cx.inputs.map (·.1)).Nodup ∧ ∀ x ∈ cx.inputs, x.1 ∈ m.inputs.map (·.table)) ∧
     Admissible m as cx.db ∧ (∃ ctx : Ctx, modelSem ctx m cx.db cx.outcome) ∧ cx.CauseHolds m
 
 /-- **A counterexample to a postcondition proposition.** The candidate is confirmed
@@ -262,6 +218,80 @@ run-time error of the formal SQL semantics — or a run without a result.
 例: 金額が 9223372036854775807 の注文に対して `金額 + 1` を計算する SQL の、桁あふれによる失敗。 -/
 def runRefutes (m : Model) (as : List AssumptionDef) (cx : Counterexample) : Prop :=
   cx.Presents m as ∧ ∀ t, cx.outcome ≠ .success t
+
+/-! ## The same inputs as the goals -/
+
+theorem exists_nodup_names : ∀ l : List String, ∃ names : List String,
+    names.Nodup ∧ ∀ n, n ∈ names ↔ n ∈ l
+  | [] => ⟨[], List.nodup_nil, fun _ => Iff.rfl⟩
+  | a :: l => by
+    obtain ⟨names, hnd, hm⟩ := exists_nodup_names l
+    by_cases ha : a ∈ l
+    · refine ⟨names, hnd, fun n => (hm n).trans ⟨List.mem_cons_of_mem _, fun h => ?_⟩⟩
+      rcases List.mem_cons.1 h with rfl | h
+      · exact ha
+      · exact h
+    · exact ⟨a :: names, List.nodup_cons.2 ⟨fun h => ha ((hm a).1 h), hnd⟩, fun n => by
+        simp [hm n]⟩
+
+/-- **The content of the declared input tables of every admissible database can be written as
+the data of a candidate.** Let `db` be an input a goal speaks about (`Admissible m as db`),
+and let every listed assumption be about declared input tables only. Then there are data —
+the declared input tables, each once, with their content in `db` — whose database is
+admissible too and has the same content for every declared input table. Together with the
+first part of `Counterexample.Presents` (a confirmed input is `Admissible`), proofs and
+counterexamples speak about the same contents of the input tables.
+
+**証明目標が対象にするどの入力も、宣言された入力テーブルの内容は、反例のデータとして書ける。** `db` が
+証明目標の対象にする入力（`Admissible`）で、並べた前提がどれも、宣言された入力テーブルだけについての
+ものであるとする。このとき、宣言された入力テーブルをちょうど 1 回ずつ挙げ、`db` での内容を持つデータの
+並びがあって、それが表すデータベースも証明目標の対象にする入力であり、宣言されたどの入力テーブルの内容も
+`db` と同じである。逆に、確認された反例の入力は証明目標の対象にする入力である（`Counterexample.Presents`）。
+したがって、証明と反例は、入力テーブルの同じ内容について述べている。
+
+述べていないこと: 宣言された入力でないテーブル（例: 実行前の、ノード自身のテーブル）の内容は、データには
+書けない。証明目標は、そのようなテーブルが在る入力についても述べる。
+
+変数:
+* `m` — 形式モデル。例: 入力が `raw.orders` のモデル
+* `as` — 前提の並び。例: 「`order_id` は重複しない」
+* `db` — 証明目標が対象にする入力。例: `raw.orders` に 3 行あるデータベース
+* `a`、`n` — 前提と、それが対象に宣言したテーブルの名前。例: `raw.orders`
+* `inputs` — 反例のデータに書く、テーブルごとの内容。例: `raw.orders` とその 3 行
+* `cx` — その内容を持つ、どの反例のデータでもよい（結果や覚え書きは問わない）
+* `t` — 宣言された入力テーブル。例: `raw.orders` の宣言 -/
+theorem admissible_data {m : Model} {as : List AssumptionDef} {db : Database}
+    (hadm : Admissible m as db)
+    (hdecl : ∀ a ∈ as, ∀ n ∈ a.declared, n ∈ m.inputs.map (·.table)) :
+    ∃ inputs : List (String × Table),
+      (inputs.map (·.1)).Nodup ∧ (∀ x ∈ inputs, x.1 ∈ m.inputs.map (·.table)) ∧
+      ∀ cx : Counterexample, cx.inputs = inputs →
+        Admissible m as cx.db ∧ ∀ t ∈ m.inputs, cx.db t.table = db t.table := by
+  obtain ⟨names, hnd, hmem⟩ := exists_nodup_names (m.inputs.map (·.table))
+  refine ⟨names.map fun n => (n, (db n).getD []), ?_, ?_, fun cx hcx => ?_⟩
+  · simpa [Function.comp_def] using hnd
+  · intro x hx
+    obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hx
+    exact (hmem n).1 hn
+  · have hsame : ∀ t ∈ m.inputs, cx.db t.table = db t.table := by
+      intro t ht
+      obtain ⟨rows, hdb, -⟩ := (inputsConform_iff m db).1 hadm.1 t ht
+      have hn : t.table ∈ names := (hmem _).2 (List.mem_map_of_mem ht)
+      simp only [Counterexample.db, hcx, List.find?_map, Option.map_map]
+      have hf : names.find? ((fun x : String × Table => x.1 == t.table) ∘
+          fun n => (n, (db n).getD [])) = some t.table := by
+        cases hx : names.find? ((fun x : String × Table => x.1 == t.table) ∘
+            fun n => (n, (db n).getD [])) with
+        | none => simpa using List.find?_eq_none.1 hx t.table hn
+        | some n => have := List.find?_some hx; simpa using this
+      rw [hf]
+      simp [hdb]
+    refine ⟨⟨(inputsConform_iff m _).2 fun t ht => ?_, fun a ha => ?_⟩, hsame⟩
+    · obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff m db).1 hadm.1 t ht
+      exact ⟨rows, (hsame t ht).trans hdb, hrows⟩
+    · refine (AssumptionDef.holds_congr a cx.db db fun n hn => ?_).2 (hadm.2 a ha)
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.1 (hdecl a ha n hn)
+      exact hsame t ht
 
 /-! ## A counterexample refutes the goal -/
 
@@ -542,30 +572,22 @@ theorem rowHasSchemaB_length : ∀ {r : Row} {s : Schema}, rowHasSchemaB r s = t
     simp only [rowHasSchemaB, Bool.and_eq_true] at h
     simp [rowHasSchemaB_length h.2]
 
-/-- 意味: 行が、宣言のモードが REQUIRED の列の位置に NULL を持たないかの判定（値のモデルの位置と、宣言の
-列の位置を対にして調べる）。 -/
-def requiredOkB (t : Schema.Table) (r : Row) : Bool :=
-  (t.kept.zip r).all fun x =>
-    match t.columns[x.1]? with
-    | some c => !decide (c.mode = .required) || x.2.isSome
-    | none => true
+/-- 意味: 行が、宣言されたテーブルの行の見え方（`InputRow`）であるかの判定。値のモデルの列をちょうど、その
+型の値で持ち、宣言のモードが REQUIRED の列の位置に NULL を持たないことを計算する。 -/
+def inputRowB (t : Schema.Table) (r : Row) : Bool :=
+  rowHasSchemaB r t.modelSchema && t.modelRequired.all fun p => decide (r[p]? ≠ some none)
 
-theorem requiredOkB_sound {t : Schema.Table} {r : Row} (h : requiredOkB t r = true)
-    (p i : Nat) (c : Schema.Column) (hk : t.kept[p]? = some i) (hc : t.columns[i]? = some c)
-    (hm : c.mode = .required) : r[p]? ≠ some none := by
-  intro hr
-  have hz : (t.kept.zip r)[p]? = some (i, none) := by
-    simp [List.getElem?_zip_eq_some, hk, hr]
-  have := (List.all_eq_true.1 h) _ (List.mem_of_getElem? hz)
-  simp [hc, hm] at this
+theorem inputRowB_sound {t : Schema.Table} {r : Row} (h : inputRowB t r = true) : InputRow t r := by
+  simp only [inputRowB, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  exact ⟨rowHasSchemaB_sound h.1, rowHasSchemaB_length h.1, h.2⟩
 
 /-- 意味: データの入力が、モデルの外部入力テーブルの宣言すべてに合っているかの判定（`inputsConform` を
-計算する形に、反例のデータに求める 2 つを加えたもの）。宣言されたどのテーブルも在り、どの行も、値の
+計算する形）。宣言されたどのテーブルも在り、どの行も、値の
 モデルの列をちょうど、その型の値で持ち、宣言のモードが REQUIRED の列の位置に NULL を持たない。 -/
 def Counterexample.conforms (m : Model) (cx : Counterexample) : Bool :=
   m.inputs.all fun t =>
     match cx.db t.table with
-    | some rows => rows.all fun r => rowHasSchemaB r t.modelSchema && requiredOkB t r
+    | some rows => rows.all (inputRowB t)
     | none => false
 
 theorem Counterexample.conforms_sound {m : Model} {cx : Counterexample}
@@ -576,24 +598,8 @@ theorem Counterexample.conforms_sound {m : Model} {cx : Counterexample}
   cases hdb : cx.db t.table with
   | none => simp [hdb] at this
   | some rows =>
-    simp only [hdb, List.all_eq_true, Bool.and_eq_true] at this
-    exact ⟨rows, rfl, fun r hr => rowHasSchemaB_sound (this r hr).1⟩
-
-theorem Counterexample.conforms_exact {m : Model} {cx : Counterexample}
-    (h : cx.conforms m = true) : cx.Exact m := by
-  intro t ht rows hdb r hr
-  simp only [Counterexample.conforms, List.all_eq_true] at h
-  have := h t ht
-  simp only [hdb, List.all_eq_true, Bool.and_eq_true] at this
-  exact rowHasSchemaB_length (this r hr).1
-
-theorem Counterexample.conforms_required {m : Model} {cx : Counterexample}
-    (h : cx.conforms m = true) : cx.Required m := by
-  intro t ht rows hdb r hr
-  simp only [Counterexample.conforms, List.all_eq_true] at h
-  have := h t ht
-  simp only [hdb, List.all_eq_true, Bool.and_eq_true] at this
-  exact requiredOkB_sound (this r hr).2
+    simp only [hdb, List.all_eq_true] at this
+    exact ⟨rows, rfl, fun r hr => inputRowB_sound (this r hr)⟩
 
 /-- 意味: 閉包のノードがすべてテーブルなら、その定義の並び。論理ビューが 1 つでもあれば「なし」。 -/
 def tablesOf : List (String × ClosureNode Query) → Option (List (String × NodeProgram Query))
@@ -901,8 +907,7 @@ theorem Counterexample.runs_sound {m : Model} {cx : Counterexample} (h : cx.runs
   simp only [Counterexample.runs, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
     List.contains_eq_mem] at h
   obtain ⟨⟨⟨⟨hnd, hin⟩, hconf⟩, hrun⟩, hcause⟩ := h
-  exact ⟨⟨hnd, fun x hx => hin x hx, Counterexample.conforms_exact hconf,
-      Counterexample.conforms_required hconf⟩,
+  exact ⟨⟨hnd, fun x hx => hin x hx⟩,
     ⟨Counterexample.conforms_sound hconf, by simp⟩,
     ⟨cxCtx, Model.run_sound hrun⟩, Counterexample.causeChecks_sound hcause⟩
 
@@ -931,8 +936,7 @@ theorem Counterexample.fails_sound {m : Model} {cx : Counterexample} (h : cx.fai
   have hholds := Counterexample.causeChecks_sound hcause
   obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hsome
   obtain ⟨ctx, hfail⟩ := Counterexample.caused_fails (hholds c hc).2
-  exact ⟨⟨⟨hnd, fun x hx => hin x hx, Counterexample.conforms_exact hconf,
-      Counterexample.conforms_required hconf⟩,
+  exact ⟨⟨⟨hnd, fun x hx => hin x hx⟩,
     ⟨Counterexample.conforms_sound hconf, by simp⟩, ⟨ctx, hout ▸ hfail⟩, hholds⟩, hout⟩
 
 /-- **The computed check from its parts.** Each part can be given to the kernel by
@@ -1127,8 +1131,7 @@ theorem runRefutes_of_select_error {m : Model} {as : List AssumptionDef} {cx : C
     (hsel : Expr.runs (coreEnv cxCtx).reg (coreEnv cxCtx).ctx r q.select = some rs)
     (herr : .error e ∈ rs)
     (hout : cx.outcome = .failure) (hcause : cx.cause = none := by rfl) : runRefutes m as cx := by
-  refine ⟨⟨⟨hnames, hdeclared, Counterexample.conforms_exact hschema,
-      Counterexample.conforms_required hschema⟩,
+  refine ⟨⟨⟨hnames, hdeclared⟩,
     ⟨Counterexample.conforms_sound hschema, has⟩, ⟨cxCtx, ?_⟩,
     fun c hc => by rw [hcause] at hc; cases hc⟩,
     fun t ht => by rw [hout] at ht; cases ht⟩

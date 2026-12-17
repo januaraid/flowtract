@@ -75,7 +75,7 @@ unsafe def readings (argv : List String) : IO UInt32 := do
   let env := prepare core env
   let ds := declarations env (o.roots.map (·.getRoot))
   let t1 ← IO.monoMsNow
-  let cat ← match ← catalogOf env ds with
+  let cat ← match ← catalogOf (← basics) env ds with
     | .ok c => pure c
     | .error e => IO.eprintln e; return 1
   let t2 ← IO.monoMsNow

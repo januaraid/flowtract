@@ -683,8 +683,16 @@ formal model. What it rests on and does not establish:
   types and modes is an outside premise (`OutsidePremise.inputSchema`; listed with the
   concrete schema in every answer of a translation). No real table is read. A
   declaration converted from table metadata (`Schema.ofBigQueryTableJson`) is as good as
-  the metadata it was given. The mode `REQUIRED` is carried and is not used as a
-  hypothesis.
+  the metadata it was given. The mode `REQUIRED` of a column the value model keeps is a
+  premise of every proof goal (`Verify.InputRow.required`, `Verify.inputsConform`) and
+  of the theorems about the run (`Verify.FullRequired`): if a real table holds NULL in
+  such a column, a verification says nothing about it. BigQuery enforces that mode when a
+  row is written; constraints it does not enforce (PRIMARY KEY, FOREIGN KEY) have no place
+  in a declaration and are premises only as stated assumptions. By the documentation of
+  BigQuery a query over data that violate such a declared constraint may return incorrect
+  results; that the real tables do not violate theirs is stated as an outside premise with
+  the schema of every input table. The translation itself
+  does not use the mode (`Translate.step_sound` holds with NULL there too).
 * **Names of tables.** The analyzer resolves names without regard to letter case;
   BigQuery distinguishes the case of table names. `Translate.step` compares the names as
   written with the names of the nodes and declared sources exactly, so a name that
@@ -832,15 +840,16 @@ formal model. What it rests on and does not establish:
   more is said than that its cells hold such an abstract content, for which the model has
   no notion of NULL), and no constraint of a real table other than the declared columns,
   their types and the mode REQUIRED of the columns of the value model is a premise unless
-  it is a stated assumption. **REQUIRED is treated differently for proofs and for
-  counterexamples, each on its safe side:** the declared mode is not a premise of the proof
-  goals (`Verify.inputsConform`; a goal is proved also for inputs with NULL in a REQUIRED
-  column), and a candidate whose input has NULL in a REQUIRED column is never confirmed
-  (`Verify.Counterexample.Required`, part of `Presents`; the report names the columns,
-  `Verify.requiredNulls`). The stated consequence: a proposition that fails only on inputs
-  with NULL in a REQUIRED column can today neither be proved nor be refuted by a confirmed
-  counterexample, unless the absence of NULL is stated as an assumption in Lean. Whether
-  REQUIRED becomes a premise of the goals is an open owner item. The assumptions a candidate must satisfy are
+  it is a stated assumption. **Proofs and counterexamples speak about the same contents of
+  the declared input tables:** what a row of such a table is has one definition
+  (`Verify.InputRow`: exactly the columns of the value model, values of their types, no
+  NULL in a column declared REQUIRED), which is the schema premise of the goals
+  (`Verify.inputsConform`) and, through `Admissible`, what a candidate has to satisfy (the
+  report names the columns in which a refused candidate has NULL, `Verify.requiredNulls`);
+  and the declared input tables of every database a goal speaks about can be written as
+  data (`Verify.admissible_data`). What data cannot say: the content of a table that is not a
+  declared input (the state of a node's own table before the run, for instance), about
+  which the goals speak as well. The assumptions a candidate must satisfy are
   exactly those its goal is stated under: the common assumptions and the individual
   assumptions of the proposition, for normal execution all stated assumptions. Where the
   data of a failing run state a cause (`Verify.Cause`), the cause is part of the
@@ -892,7 +901,9 @@ formal model. What it rests on and does not establish:
   mapping is open, and on Linux only when the pages are written back, so that a program
   that changes a file through a mapping and changes it back between the readings is not
   seen (the confirmation review obtained a mixed copy in 6 of 30 runs against such a
-  program; a stated limit, reported to the owner as an open item); a program that sets
+  program; a stated limit: by the owner's decision inconsistency from ordinary editing is
+  prevented, and a complete defence against an outside program that deliberately swaps
+  and restores files during a verification is out of scope); a program that sets
   the times of a file back; a file system that does not keep these facts or has another clock
   than the machine. Links at or above the paths the caller names (the project directory,
   the paths of the compiled artifacts) and above the directory of a package named by a

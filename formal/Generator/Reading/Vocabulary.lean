@@ -49,8 +49,10 @@ def ruleKey (r : Rule) : String :=
   toString (repr r.cat) ++ "|" ++ String.ofList r.head ++
     String.join (r.holes.map fun (c, t) => "{" ++ toString (repr c) ++ "}" ++ String.ofList t)
 
-/-- The same for two templates a person could take for each other. -/
-def lookKey (r : Rule) : String := String.ofList (Flowtract.Reading.skeleton (ruleKey r).toList)
+/-- The same for two templates a person could take for each other: their words with letters that
+look alike made the same, and without spaces (`SQL の` and `SQLの` look alike). -/
+def lookKey (r : Rule) : String :=
+  String.ofList (Flowtract.Reading.skeleton ((ruleKey r).toList.filter fun c => c != ' ' && c != '　'))
 
 /-- How many parameters, values looked at and branches a matching function has. -/
 structure Matcher where
@@ -173,13 +175,15 @@ def givesWords (ci : ConstantInfo) : Bool :=
 /-- All declarations of words in the loaded modules. The language module has the same words
 for an operation on several types (which is meant is decided by the types on the way back).
 Two phrases of a project with the same words, or with words that look the same, are both
-refused, as are words of the language. -/
-def collect : MetaM Vocabulary := do
+refused, as are words of the language. `basics` are the words for Lean's own library
+(`basics`, below); those whose definitions the project does not load are left out. -/
+def collect (basics : Array Entry) : MetaM Vocabulary := do
   let env ← getEnv
-  let mut found : Array Entry := #[]
+  let mut found : Array Entry := basics.filter fun e => e.pattern.getUsedConstants.all env.contains
   let mut v : Vocabulary := {}
   for (m, data) in env.header.moduleNames.zip env.header.moduleData do
     if m.getRoot == `Init || m.getRoot == `Std || m.getRoot == `Lean then continue
+    if m == jaModule && !basics.isEmpty then continue
     for ci in data.constants do
       let .defnInfo d := ci | continue
       let h := d.type.getAppFn

@@ -1,5 +1,6 @@
 import Flowtract.Cli
 import Flowtract.Effects
+import Flowtract.Reading.Document
 
 /-!
 # Flowtract.Obligations — proof obligations of the Rust implementation
@@ -124,7 +125,14 @@ open. Tests and reviews never discharge an obligation. Faithfulness of the trans
 The list is maintained by review: a new computable definition that the product must
 implement in Rust is added here in the change that introduces it.
 
-The catalog page has no obligation here, because no Lean reference definition describes
+One obligation is on the JavaScript of the catalog page, because a Lean definition says
+what it must show: the readings of propositions in words (`OBL-READ-001`). The page draws a
+reading from the pieces the generator hands over (`Reading.Blocks.segments`, serialized as
+the member `lines`); the characters it shows must be exactly the pieces joined
+(`Reading.joined`), so that what a person reads is the text that was read back to its
+structure (`reading_drawn`).
+
+Apart from that, the catalog page has no obligation here, because no Lean reference definition describes
 how it is assembled or drawn: the page embeds the catalog data as compressed, Base64
 encoded text in script elements that are not executed, and the viewer application draws
 it through text nodes and attribute values set through the DOM interface, never as
@@ -185,6 +193,10 @@ the given grant and inputs of type `ι`. -/
 def EFFECT_002 {ι : Type} (f : Effects.Grant → ι → List Effects.Effect) : Prop :=
   ∀ g x, Effects.Permitted g (f g x)
 
+/-- The characters the page shows for a reading are the pieces it was given, joined: none
+changed, left out or added. `f` gives the characters drawn for the pieces. -/
+def READ_001 (f : List Reading.Segment → Reading.Txt) : Prop := ∀ ss, f ss = Reading.joined ss
+
 end Stmt
 
 def catalog : List Obligation := [
@@ -197,7 +209,9 @@ def catalog : List Obligation := [
   ⟨"OBL-EFFECT-001", "effects::allowed", ``Flowtract.Effects.allowed, .refines, _,
     Stmt.EFFECT_001⟩,
   ⟨"OBL-EFFECT-002", "effects::run", ``Flowtract.Effects.Permitted, .effectBounded,
-    Effects.Grant → Unit → List Effects.Effect, Stmt.EFFECT_002⟩
+    Effects.Grant → Unit → List Effects.Effect, Stmt.EFFECT_002⟩,
+  ⟨"OBL-READ-001", "app.js: drawing of a reading", ``Flowtract.Reading.joined, .refines, _,
+    Stmt.READ_001⟩
 ]
 
 /-- Obligation identifiers are unique. -/
@@ -257,5 +271,18 @@ theorem effects_bounded_safe {ι : Type} (f : Effects.Grant → ι → List Effe
     (h : Stmt.EFFECT_002 f) (g : Effects.Grant) (x : ι) :
     ∀ e ∈ f g x, e.cls ≠ .externalCommunication :=
   Effects.permitted_safe g (f g x) (h g x)
+
+/-- **画面の描き方が参照定義と一致するなら、画面に出る読み下しの文字は、読み戻しを確かめた
+文字列そのものであり、そこから読み戻せるのは、その読み下しの構造だけである。**
+
+変数:
+* `f` — 読み下しの断片から画面に出す文字を作る候補の実装。例: `app.js` の描画を Lean に写したもの
+* `ix` — カタログ全体の文法の索引
+* `bs` — 出してよいとされた（自分の文字列から自分だけが読み戻された）読み下し -/
+theorem reading_drawn (f : List Reading.Segment → Reading.Txt) (h : Stmt.READ_001 f)
+    {G : Reading.Grammar} (ix : Reading.Index G) (bs : Reading.Blocks) (ha : Reading.Accepted ix bs) :
+    f bs.segments = bs.text ∧ Reading.read ix (f bs.segments) = some bs := by
+  rw [h, Reading.segments_text]
+  exact ⟨rfl, ha⟩
 
 end Flowtract.Obligations

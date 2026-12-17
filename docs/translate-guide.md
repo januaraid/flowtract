@@ -26,8 +26,9 @@
    モデル生成器は、読み込んだモジュールが、この実行のディレクトリ（写しのビルド）、在るままを使うパッケージ（リビジョンを固定したもの、形式パッケージ）、
    Lean の配布物、ツール自身のライブラリのどれかから読まれたことを確かめ、そうでなければ 3 で終わる（`moduleNotOfThisRun`。`verify` と同じ規則。以前の `translate` には、
    この規則が無かった）。形式パッケージのモジュールは、ツールがビルドされたときのものと比べる（`formalPackageNotOfThisTool`）。
-   このコードが決める終わり方では、規則の語（`sourcesChanging`・`sourcesNotCopied`・`lakefileNotToml`・`manifestMissing`・`buildAreaNotOwn`・`projectDoesNotBuild` など）を、
-   メッセージの先頭に「語: 」の形で書く（`translate` の JSON の終わりには、`cause` のメンバーは無い）。
+   このコードが決める終わり方では、規則の語（`sourcesChanging`・`sourcesNotCopied`・`lakefileNotToml`・`manifestMissing`・`buildAreaNotOwn`・`namedPathNotFollowed`・`namedPathAccessDenied`・`namedPathNotUsable`・`projectDoesNotBuild` など）を、
+   メッセージの先頭に「語: 」の形で書く。メッセージは、どのパスが、なぜ断られ、どうすればよいかを書く。3 で終わるときに標準エラーに出る 1 行の JSON には、規則の語が `cause`、そのパスが `path` として
+   別のメンバーでも入る（4 はテキストだけ。モデル生成器が断ったもの〔`formalPackageNotOfThisTool` など〕は、メッセージの中だけに書かれる。書き方は `docs/verify-guide.md` 7 章と同じ）。
    そのために要ること: プロジェクトに **`lakefile.toml`**（`lakefile.lean` のプロジェクトは 4。ローカルのパスで要求したパッケージに `lakefile.lean` が在る場合も 4）と **`lake-manifest.json`**（無ければ 3。`lake update` を 1 回実行して作る）が在ること、
    Lean のツールチェーン（`lake`）が `PATH` に在ること。ビルドは、プロジェクトの Lean のコードを、呼び出した人の権限で実行しうる（`verify` と同じ。隔離はしない）。
    同じプロジェクトへの実行は、`verify`・`check`・`instruct`・`translate` のどれも、領域のロックで 1 つずつになる（2 つめは待つ）。`.flowtract` は、Git の管理から外す。
@@ -84,9 +85,10 @@ end Shop
 - テーブルの名前は `project.dataset.table` の完全な名前で、**コンパイル済みの SQL に書かれているとおり**に書く（大文字・小文字の違いも、食い違いとして断られる）。
 - 列は、実際のテーブルの順に、**すべて**書く。Flowtract が値を扱えない型（TIMESTAMP、STRING など）の列も書く。宣言は実際の形を述べるもので、
   使わない列を省くためのものではない。
-- 列ごとに、名前、型、必要ならモード（NULLABLE・REQUIRED・REPEATED。省けば NULLABLE）、型の引数、STRUCT のフィールドなどを書ける
+- 列ごとに、名前、型、必要ならモード（NULLABLE・REQUIRED・REPEATED。省けば NULLABLE。**REQUIRED と書いた BOOL・INT64 の列は、検証の証明目標で「NULL でない」という前提になる**ので、
+  実際のテーブルのモードのとおりに書く。実際のテーブルがそのとおりであることは、外部で確かめる前提として報告される）、型の引数、STRUCT のフィールドなどを書ける
   （`formal/Flowtract/Schema.lean`）。
-- 宣言は、列の形だけを述べる。値についての前提（一意である、NULL が無い、など）は、ここには書かない（別の役割で、要件の前提として書く）。
+- 宣言は、列の形だけを述べる。値についてのほかの前提（一意である、NULLABLE の列に今は NULL が無い、など）は、ここには書かない（別の役割で、要件の前提として書く）。
 - 定数は**リテラル**として書く。計算で作った値（関数の呼び出しなど）は「リテラルでない」として断られる。Flowtract は、この定数を、ビルド済みの
   プロジェクトから値として読むだけで、プロジェクトのコードを評価しない。
 - 1 つの宣言を、複数の要件体系から共有できる。
