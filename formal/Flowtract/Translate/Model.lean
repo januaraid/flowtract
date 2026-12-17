@@ -181,7 +181,7 @@ def requiredStatement (t : Schema.Table) : String :=
   if names.isEmpty then "" else
     " That " ++ ", ".intercalate names ++
       (if names.length == 1 then " holds" else " hold") ++
-      " no NULL is a premise of every proof goal, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise)."
+      " no NULL is a premise of every proof goal Flowtract generates from this model, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise)."
 
 /-- The premise stated for one external input table.
 
@@ -189,6 +189,7 @@ def requiredStatement (t : Schema.Table) : String :=
 def inputSchemaStatement (t : Schema.Table) : String :=
   "The table " ++ t.table ++
     " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes." ++ requiredStatement t ++
+    " If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model." ++
     " Flowtract read no real table: the schema is the one declared in Lean."
 
 /-- Why a declared column is not part of the model table.

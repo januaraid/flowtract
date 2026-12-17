@@ -688,7 +688,10 @@ formal model. What it rests on and does not establish:
   of the theorems about the run (`Verify.FullRequired`): if a real table holds NULL in
   such a column, a verification says nothing about it. BigQuery enforces that mode when a
   row is written; constraints it does not enforce (PRIMARY KEY, FOREIGN KEY) have no place
-  in a declaration and are premises only as stated assumptions. The translation itself
+  in a declaration and are premises only as stated assumptions. By the documentation of
+  BigQuery a query over data that violate such a declared constraint may return incorrect
+  results; that the real tables do not violate theirs is stated as an outside premise with
+  the schema of every input table. The translation itself
   does not use the mode (`Translate.step_sound` holds with NULL there too).
 * **Names of tables.** The analyzer resolves names without regard to letter case;
   BigQuery distinguishes the case of table names. `Translate.step` compares the names as

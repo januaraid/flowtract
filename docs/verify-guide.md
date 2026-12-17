@@ -177,7 +177,7 @@ flowtract instruct --task prove \
 | ファイル | 内容 |
 |---|---|
 | `<goals の最後の部分>.lean`（例: `Goals.lean`） | **生成された Lean のモジュール。** 今回の SQL の形式モデル（`model`）と、命題ごとの証明目標の定義（`«R-01.amounts-positive».post`）、その前提が同時に成り立ちうることの目標（`….post.sat`）。1 行目は、生成物の印である。**編集しない。** プロジェクトのソースの中の、`goals` の名前のモジュールになる場所に置く |
-| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/2`）。目標、要件の文と前提の本文、使える定義と補題、規則、識別情報 |
+| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/3`）。目標、要件の文と前提の本文、使える定義と補題、規則、識別情報 |
 | `FLOWTRACT-INSTRUCTIONS.md` | Lean 4 は知っていて Flowtract は知らない外部の AI が読む文章。目標、形式モデル、プロジェクトの文、形式パッケージの定義、補題、規則、確かめ方 |
 
 **説明の文章に入っているもの、入っていないもの。**
@@ -300,6 +300,7 @@ obtain ⟨n, hn⟩ := (hrows r hr).int (p := 1) (by decide) (by decide)   -- hn 
    `Value.int 7`、`Value.int (-3)`、`Value.bool true`、NULL は `none` と書く。
    **宣言のモードが REQUIRED の列には、NULL を書けない**（そのような入力は、宣言されたスキーマを持つテーブルの内容ではありえないので、候補は確認されない。報告が列を挙げる）。
    証明目標が語る入力と、反例に書ける入力は、**同じ条件（`inputsConform`）で決まる**: REQUIRED の列に NULL を持つ入力は、目標の対象でも、反例でもない。
+   残る違いは 1 つ: 反例には、宣言された入力テーブルのほかのテーブルを書けない。目標の条件はほかのテーブルについて何も述べないが、変換した文はそれらを読まない。
    **データは書かれたとおりに読まれる**（表・行・値を書き下したリテラル。計算やほかの定数の参照、`{ x with … }` は読めず、その候補は確認されない）。
 2. **定理**: そのデータが、今回のモデルの反例であること。
    - 事後条件（`post`）の命題に対して: `Flowtract.Verify.postRefutes <Goals>.model <文> [<その命題の目標が置く前提のすべて>] <データ>`。
@@ -477,7 +478,7 @@ flowtract verify \
 証拠 1 件ごとに、今回の目標を組み立て、定理がその目標の証明であるかをカーネルで確かめ（下の「モデルの証明書」）、定理とそれが依存するものをカーネルで検査し直し、
 公理を集める → 形式仕様の定義（`Verify.outcome`）で結果を決める → 記録したファイルのバイト列を、もう一度確かめる → 報告。
 
-**報告**（既定は人が読む文章。`--format json` は形式 `flowtract-verify-output/2`。`--out` があれば `flowtract-verify-report.txt` / `.json` にも書く。
+**報告**（既定は人が読む文章。`--format json` は形式 `flowtract-verify-output/3`。`--out` があれば `flowtract-verify-report.txt` / `.json` にも書く。
 成立しなかった報告も書く）。
 **`--format json` と `--out` を併せると、報告の全体はファイル（`flowtract-verify-report.json`）にだけ書かれ、標準出力は、終わりを述べる短い 1 つの JSON 文書になる**
 （`schema`、`message`、`established`、`target`、`exit`、`reason`、`detail`、書いたファイルの名前の `files`）。`--out` が無ければ、標準出力が報告の全体である。
@@ -523,12 +524,12 @@ flowtract verify \
   ツールチェーンのディレクトリ（`<lean toolchain>`）、依存パッケージのディレクトリ（`<package>`）、ホームディレクトリ（`<home>`）は、置き換える。
   置き換えは文字列の一致で行う。**これらの外の場所のパスや、別の綴り（8.3 形式の短い名前、シンボリックリンクを解決した形など）で出力されたパスは、
   そのまま残りうる。** 検証の報告、作業パッケージ、生成されるモジュールには、この機械のパスは入らない（コマンドラインに書かれた引数は、書かれたとおりに現れることがある）。
-- **`--format json` の終わり方。** 標準出力は、必ず 1 つの JSON 文書で、`schema`（`flowtract-verify-output/2`、`flowtract-check-output/2`、
+- **`--format json` の終わり方。** 標準出力は、必ず 1 つの JSON 文書で、`schema`（`flowtract-verify-output/3`、`flowtract-check-output/3`、
   `flowtract-instruct-output/1`）、`message`、`exit`（プロセスの終了コードと同じ）、`reason`（`code` と `text`）を持つ。`verify` では `established`、
   `check`・`instruct` では `verification: "none"` も持つ。報告に至らなかった終わりの文書は、これらと `target`、`detail` を持ち、
   モジュールの出どころの決まりやビルドで終わったときは、どの決まりで終わったかを表す語 `cause` も持つ（下の表。`reason.code` より細かい。終了コードには関わらない）。
   文書の言葉は、検証器（Lean）が決める。検証器を起動できないときだけ、シェル（Rust）が同じ形の文書を作る（`reason.code` は `usage`・`input`・`failed`）。
-  例外: `instruct --format json` で `--out` が無いときは、標準出力は作業パッケージそのもの（形式 `flowtract-work-package/2`）である。
+  例外: `instruct --format json` で `--out` が無いときは、標準出力は作業パッケージそのもの（形式 `flowtract-work-package/3`）である。
 - **検証器を起動できないとき**（Lean の共有ライブラリが見つからない、など）は、何が起動できなかったかと、ツールチェーンを `PATH` に置くことを書いたメッセージで終わる（5）。
 - **ツールチェーンの照合。** 検証器は、読み込んだ Lean の配布物のモジュール（`Init` など）のヘッダ（Lean の版とリビジョン）が、検証器がビルドされたときのものと
   同じであることを確かめる。違えば 5 で、SQL や証明についての言明ではない。報告の「Tools」に、検証器がビルドされた Lean の版とリビジョンが出る。
