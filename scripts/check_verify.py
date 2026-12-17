@@ -2779,7 +2779,7 @@ def check_named_paths(r, made):
         if os.geteuid() != 0:
             os.chmod(place / "guard", 0)
             try:
-                refused(place / "guard" / "in" / "compile.json", "namedPathAccessDenied", "guard", "a directory this user may not pass through")
+                refused(place / "guard" / "in" / "compile.json", "namedPathAccessDenied", str(place / "guard" / "in"), "a directory this user may not pass through")
             finally:
                 os.chmod(place / "guard", 0o755)
     ahead = place / "ahead"
