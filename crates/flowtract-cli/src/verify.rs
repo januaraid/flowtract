@@ -95,9 +95,10 @@
 //! 11. an end this code decides itself (the bold places above, a protocol failure, a program that cannot be
 //!    started) is worded by the verifier too (`flowtract-verify --shell-end <operation>`, given the kind —
 //!    `usage`, `input`, `unsupported`, `failed` —, the message and, for some rules, a word for the rule, which
-//!    becomes the member `cause` of the JSON end: `sourcesChanging` (steps 4 and 5), `lakefileNotToml`, `manifestMissing`, `buildAreaNotOwn` and
-//!    `sourcesNotCopied` (step 5), `projectDoesNotBuild` (steps 5,
-//!    6 and 7b), `firstPhaseBuiltMore` (step 6), `specificationChanged` (step 7b)): the first line and, with `--format json`, the one
+//!    becomes the member `cause` of the JSON end: `sourcesChanging` (steps 4 and 5), `lakefileNotToml`, `manifestMissing`, `buildAreaNotOwn`,
+//!    `sourcesNotCopied`, `namedPathNotFollowed`, `namedPathAccessDenied`, `namedPathNotUsable` and `formalPackageNotOfThisTool` (step 5), `projectDoesNotBuild` (steps 5,
+//!    6 and 7b), `firstPhaseBuiltMore` (step 6), `specificationChanged` (step 7b); and, for some ends, the path the end
+//!    is about, which becomes the member `path`: as the caller would write it, `area::Told`): the first line and, with `--format json`, the one
 //!    document on the standard output with `schema`, `message`, `exit` and `reason`, as for the ends the
 //!    verifier decides. Only if the verifier cannot be run for that either, this code prints the message
 //!    itself — with `--format json` as the document `{"schema", "message", "exit", "reason": {"code",
@@ -143,7 +144,7 @@ use std::time::{Duration, Instant};
 use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
-use crate::area;
+use crate::area::{self, Told};
 use crate::bounded::{self, Bounds, Gate, Stopped};
 use crate::read::{exchange_with, options_of};
 use crate::translate::{bundle, failed, located, obj, pipeline_head, plain_name, project_places, protocol_of, values, Answers, Inputs, Run, Tools};
@@ -253,31 +254,33 @@ fn schema_of(operation: &str) -> &'static str {
 
 /// An end this code decided, worded by the verifier (step 11); `options` as typed, as far as they are pairs.
 fn shell_end(operation: &str, options: &[(String, String)], tools: &VerifyTools, o: Outcome) -> Outcome {
-    shell_end_because(operation, options, tools, o, "")
+    shell_end_because(operation, options, tools, o, "", "")
 }
 
 /// As `shell_end`, with the word for the rule of this code that ended the run (`cause` of the JSON end; the
-/// words are listed in the head comment, step 11). The answer is a final end, which `shell_end` leaves as
+/// words are listed in the head comment, step 11) and the path the end is about (`path` of the JSON end,
+/// `area::Told::path`; empty: none). The answer is a final end, which `shell_end` leaves as
 /// it is.
-fn shell_end_because(operation: &str, options: &[(String, String)], tools: &VerifyTools, o: Outcome, cause: &str) -> Outcome {
+fn shell_end_because(operation: &str, options: &[(String, String)], tools: &VerifyTools, o: Outcome, cause: &str, path: &str) -> Outcome {
     let (kind, code, message) = match &o {
         Outcome::Usage(m) => ("usage", "usage", m.clone()),
         Outcome::Input(m) => ("input", "unusableInput", m.clone()),
         Outcome::Failed(m) | Outcome::Interrupted(m) => ("failed", "processingFailed", m.clone()),
         _ => return o,
     };
-    worded(operation, options, tools, o, (kind, code, message), cause)
+    worded(operation, options, tools, o, (kind, code, message), cause, path)
 }
 
 /// An end outside the supported range (4) that this code decided, worded by the verifier as the others.
-fn unsupported_end(operation: &str, options: &[(String, String)], tools: &VerifyTools, message: String, cause: &str) -> Outcome {
+fn unsupported_end(operation: &str, options: &[(String, String)], tools: &VerifyTools, told: Told, cause: &str) -> Outcome {
+    let Told { message, path } = told;
     let o = Outcome::Final { code: 4, stdout: None, stderr: format!("{}\n", message) };
-    worded(operation, options, tools, o, ("unsupported", "unsupported", message), cause)
+    worded(operation, options, tools, o, ("unsupported", "unsupported", message), cause, &path)
 }
 
-fn worded(operation: &str, options: &[(String, String)], tools: &VerifyTools, o: Outcome, (kind, code, message): (&str, &str, String), cause: &str) -> Outcome {
+fn worded(operation: &str, options: &[(String, String)], tools: &VerifyTools, o: Outcome, (kind, code, message): (&str, &str, String), cause: &str, path: &str) -> Outcome {
     let exit = crate::exit_code(&o);
-    let document = obj(vec![("options", pairs(options)), ("kind", Value::s(kind)), ("message", Value::s(&message)), ("cause", Value::s(cause))]);
+    let document = obj(vec![("options", pairs(options)), ("kind", Value::s(kind)), ("message", Value::s(&message)), ("cause", Value::s(cause)), ("path", Value::s(path))]);
     let worded = ask(tools, &["--shell-end", operation], &[], document.text(), None).and_then(|a| step_of(&a)).and_then(|s| end_of(&s));
     match worded {
         Ok(end) if end.code == exit && end.files.is_empty() => Outcome::Final { code: exit, stdout: Some(end.stdout), stderr: end.stderr },
@@ -290,6 +293,9 @@ fn worded(operation: &str, options: &[(String, String)], tools: &VerifyTools, o:
             members.push(("reason", obj(vec![("code", Value::s(code)), ("text", Value::s(&message))])));
             if !cause.is_empty() {
                 members.push(("cause", Value::s(cause)));
+            }
+            if !path.is_empty() {
+                members.push(("path", Value::s(path)));
             }
             Outcome::Final { code: exit, stdout: Some(format!("{}\n", obj(members).text())), stderr: format!("{}\n", message) }
         }
@@ -518,10 +524,10 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
     };
     let out = values(options, "out").first().map(PathBuf::from);
     let overwrite = values(options, "overwrite").first() == Some(&"yes");
-    let because = |cause: &str, o: Outcome| shell_end_because(operation, options, tools, o, cause);
+    let because = |cause: &str, o: Outcome| shell_end_because(operation, options, tools, o, cause, "");
     let refused = |r: Refusal| match r {
-        Refusal::Input(cause, m) => because(cause, Outcome::Input(m)),
-        Refusal::Unsupported(cause, m) => unsupported_end(operation, options, tools, m, cause),
+        Refusal::Input(cause, told) => shell_end_because(operation, options, tools, Outcome::Input(told.message), cause, &told.path),
+        Refusal::Unsupported(cause, told) => unsupported_end(operation, options, tools, told, cause),
         Refusal::Other(o) => o,
     };
     let no_table = || {
@@ -599,7 +605,8 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
                 ("src", Value::s(&shown(&src))),
                 ("build", Value::s(&shown(&own_build))),
                 ("run", Value::s(&shown(&workspace.run_dir))),
-                ("asFound", places(&workspace.sources.as_found)),
+                ("asFound", Value::Arr(workspace.sources.as_found.iter().map(|f| Value::s(&shown(&f.dir))).collect())),
+                ("asFoundNames", Value::Arr(workspace.sources.as_found.iter().map(|f| Value::s(&f.name)).collect())),
                 ("formal", places(&workspace.sources.formal)),
             ]),
         ),
