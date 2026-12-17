@@ -1,5 +1,5 @@
 {
- "note": "Statements for a comparison with BigQuery, to be run in this order, one statement per job. NOT RUN when this file was written: 'expect' is what the implementer expects, not an observation. {dataset} stands for <project>.<dataset>.",
+ "note": "Statements for a comparison with BigQuery, to be run in this order, one statement per job. 'expect' was written before the run and is not an observation; the observations are in ../results/bigquery.json. {dataset} stands for <project>.<dataset>.",
  "expectKinds": {
   "success": "the statement succeeds (with the rows given, if there are any)",
   "error": "the statement is refused, at analysis or at run time",
