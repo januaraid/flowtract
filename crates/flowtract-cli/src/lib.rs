@@ -209,6 +209,29 @@ pub(crate) struct Project {
     pub(crate) src: PathBuf,
 }
 
+/// The directories in which `lake` puts the compiled modules of the packages the project in `dir` requires,
+/// as `lake-manifest.json` names them — by a local path, or at a revision of a repository in the packages
+/// directory — and as far as they exist; only lake's own default output directory of a package is known here.
+/// `docs` reads the compiled modules the user built, starts no `lake`, and writes nothing into the project.
+/// No manifest, or one that cannot be read: none (the generator then says which module it does not find).
+/// Where a package is built elsewhere, `lake env flowtract docs …` hands its place over in `LEAN_PATH`.
+fn package_libs(dir: &Path) -> Vec<PathBuf> {
+    use flowtract_core::value::{self, Value};
+    let Some(m) = fs::read_to_string(dir.join("lake-manifest.json")).ok().and_then(|t| value::parse(&t).ok()) else { return Vec::new() };
+    let packages_dir = m.get("packagesDir").and_then(Value::str).unwrap_or(".lake/packages");
+    let Some(Value::Arr(packages)) = m.get("packages") else { return Vec::new() };
+    let text = |p: &Value, k: &str| p.get(k).and_then(Value::str).map(str::to_string);
+    packages
+        .iter()
+        .filter_map(|p| match text(p, "type")?.as_str() {
+            "path" => Some(dir.join(text(p, "dir")?)),
+            "git" => Some(dir.join(packages_dir).join(text(p, "name")?.replace(['\u{ab}', '\u{bb}'], "")).join(text(p, "subDir").unwrap_or_default())),
+            _ => None,
+        })
+        .filter_map(|d| d.join(".lake/build/lib/lean").canonicalize().ok())
+        .collect()
+}
+
 pub(crate) fn project(dir: &Path) -> Result<Project, Outcome> {
     // messages name the directory as the caller wrote it, never the resolved path (which the caller did
     // not write and which shows more of the machine than the caller named)
@@ -445,6 +468,14 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path, limits: &Limit
     if let Some(b) = &baseline {
         cmd.arg("--baseline-lib").arg(&b.lib).arg("--baseline-src").arg(&b.src);
     }
+    let mut packages = baseline.as_ref().map(|b| package_libs(&b.dir)).unwrap_or_default();
+    for lib in &packages {
+        cmd.arg("--baseline-path").arg(shown(lib));
+    }
+    for lib in package_libs(&p.dir) {
+        cmd.arg("--path").arg(shown(&lib));
+        packages.push(lib);
+    }
     // the generator exists and the inputs were read: not being able to start it is a
     // failure of the processing
     let run = failed(bounded::run(cmd, Vec::new(), Some(&limits.bounds(started))), "starting the model generator", typed_generator)?;
@@ -463,12 +494,21 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path, limits: &Limit
         if let Some(b) = &baseline {
             places.push((&b.dir, &b.typed));
         }
+        // (after those: a package inside the project is named below it)
+        places.extend(packages.iter().map(|lib| (lib.as_path(), Path::new("<the compiled modules of a required package>"))));
         let stderr = as_typed(String::from_utf8_lossy(&stderr).trim(), &places);
         return Err(match status.code() {
             // The exit codes `formal/Generator/Main.lean` defines: 3, it could not use the
             // project (modules not loadable, extraction refused, content this version does
             // not write); 2, it refused its arguments, which are built from the manifest.
-            Some(c @ (2 | 3)) => Outcome::Input(format!("model generator refused the project (exit {}): {}", c, stderr)),
+            Some(c @ (2 | 3)) => {
+                let hint = if stderr.contains("unknown module prefix") || stderr.contains("object file") {
+                    ". The catalog is made from the compiled modules of the project and of the packages it requires: run `lake build` in the project first; if a package is built into another directory than lake's default one, run the command as `lake env flowtract docs ...` in the project"
+                } else {
+                    ""
+                };
+                Outcome::Input(format!("model generator refused the project (exit {}): {}{}", c, stderr, hint))
+            }
             // 5: the generator's own processing failed or its environment is missing (Lean
             // toolchain not installed or distribution not loadable, the model not writable,
             // an internal error after the project was read). Not unusable input: a

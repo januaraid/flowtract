@@ -14,7 +14,14 @@ and writes it as JSON for the renderer. Decides nothing about how it is shown.
     flowtract-model --root <Module> [--root ...] [--index <Constant>=<group> ...]
                     --lib <dir of .olean> --src <dir of .lean> --out <file>
                     [--targets <Constant>] [--goals <Constant>]
-                    [--baseline-lib <dir> --baseline-src <dir>] [--limit <n>]
+                    [--path <dir> ...]
+                    [--baseline-lib <dir> --baseline-src <dir> [--baseline-path <dir> ...]]
+                    [--limit <n>]
+
+`--path` and `--baseline-path` name the directories with the compiled modules of the
+packages the project (the baseline) requires; they are looked in after `--lib`
+(`--baseline-lib`). What a module of a package declares is an external declaration of the
+catalog.
 
 A second mode reads the declared schemas of the external input tables of a project and
 prints them as one JSON document (`flowtract-schemas/1`, `Flowtract.Schema.toJson`) on the
@@ -483,6 +490,8 @@ structure Args where
   limit : Nat := 1000000
   schemas : Option Name := none
   paths : List String := []
+  /-- The same for the baseline (`--baseline-path`). -/
+  baselinePaths : List String := []
   /-- The directories of a package the project names as the formal package (`--formal`). -/
   formal : List String := []
   /-- The directory of the run in the build area (`--run`): with it, the mode `--schemas`
@@ -507,6 +516,7 @@ def parseArgs : List String → Args → Except String Args
   | "--baseline-src" :: v :: r, a => parseArgs r { a with baselineSrc := some v }
   | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
   | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
+  | "--baseline-path" :: v :: r, a => parseArgs r { a with baselinePaths := a.baselinePaths ++ [v] }
   | "--formal" :: v :: r, a => parseArgs r { a with formal := a.formal ++ [v] }
   | "--run" :: v :: r, a => parseArgs r { a with run := some v }
   | "--as-found" :: v :: r, a => parseArgs r { a with asFound := a.asFound ++ [v] }
@@ -609,7 +619,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let sysroot ← try findSysroot catch e => IO.eprintln s!"Lean toolchain: {e}"; return 5
   let baseline ← match a.baselineLib, a.baselineSrc with
     | some bl, some bs => do
-      let env ← try load sysroot bl a.roots catch e => IO.eprintln s!"baseline: {e}"; return 3
+      let env ← try load sysroot bl a.roots (a.baselinePaths.map System.FilePath.mk) catch e => IO.eprintln s!"baseline: {e}"; return 3
       -- a constant the older set does not have yet is no targets and no goals
       let has := fun (c : Option Name) => c.filter env.contains
       -- an exception here (e.g. an unreadable source file) is reported as input, see above
@@ -621,7 +631,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
       | (.ok x, names) => pure (some (env, x, names))
       | (.error e, _) => IO.eprintln s!"baseline: {e}"; return 3
     | _, _ => pure none
-  let env ← try load sysroot lib a.roots catch e => IO.eprintln s!"{e}"; return 3
+  let env ← try load sysroot lib a.roots (a.paths.map System.FilePath.mk) catch e => IO.eprintln s!"{e}"; return 3
   let t1 ← IO.monoMsNow
   let extracted ← try
       runExtract env { roots := a.roots, indexes := a.indexes, targets := a.targets,
