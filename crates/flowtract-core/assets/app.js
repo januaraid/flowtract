@@ -155,6 +155,8 @@
   }
   /* The words an author wrote for a field or a value: its documentation comment. */
   function label(P, name) {
+    var w = (P.cat.words || []).filter(function (x) { return x[0] === name; })[0];
+    if (w) return Promise.resolve(w[1]);
     return decl(P, name).then(function (d) {
       var t = d && d.doc ? d.doc.split('\n')[0].trim() : '';
       return t || short(name);
@@ -784,7 +786,7 @@
 
   var MARK = { added: '追加', removed: '削除', changed: '変更', affected: '影響の可能性', unconfirmed: '影響未確認' };
   var MARKCLS = { added: 'ad', removed: 'rm', changed: 'ch', affected: 'af', unconfirmed: 'af' };
-  var ITEMKIND = { title: '題名', category: '区分', purpose: '目的の文', subject: '対象の文', attributes: '属性', notes: '適用範囲・制約などの文', guarantees: '満たすべき条件の構成', statements: '挙げている命題' };
+  var ITEMKIND = { title: '題名', category: '区分', purpose: '目的の文', subject: '対象の文', attributes: '属性', notes: '適用範囲・制約などの文', guarantees: '満たすべき条件の構成', statements: '挙げている命題', description: '役割ごとに分けた説明' };
   var DECLKIND = { kind: '宣言の種類', body: '本体の有無', signature: '型', variables: '変数', premises: '前提', conclusion: '結論',
     'conclusion-unconfirmed': '結論（比較未確認: 変数の対応を確定できない）', arrangement: '変数と前提の並び', members: '構成子' };
   function markSpan(m) { return m ? h('span', { class: 'kind ' + MARKCLS[m] }, MARK[m]) : null; }
@@ -1036,6 +1038,10 @@
     if (c.goals.length) page.push(h('p', null, link(route('p', P.id, 'goals'), null, '目的から要件までの全体を見る')));
     if (P.diff) page.push(h('p', null, link(route('p', P.id, 'diff'), null, '比較対象との差分を見る')));
     page = page.concat(structureNotes(P));
+    if (c.descriptionProblems && c.descriptionProblems.length) {
+      page.push(h('h3', null, '説明の書き方の問題'), h('p', { class: 'meta' }, '説明文の構造についてのもので、表示の品質の問題である。命題や証明の成否とは関係が無い。'));
+      page.push(h('ul', { class: 'plain' }, c.descriptionProblems.map(function (d) { return h('li', null, h('b', null, d.subject.filter(Boolean).join(' / ') || c.project.title), h('div', { class: 'meta' }, d.text)); })));
+    }
     if (c.diagnostics.length) {
       page.push(h('h3', null, '表示できなかったもの・確認できなかったもの'));
       page.push(h('ul', { class: 'plain' }, c.diagnostics.map(function (d) { var w = DIAG[d.what] || DIAG[d.kind]; return h('li', null, w ? [h('b', null, d.subject || d.name || ''), ' ' + w + '。', h('div', { class: 'meta' }, [d.what, d.detail].filter(Boolean).join(' / '))] : [d.kind, d.what, d.subject, d.name, d.detail].filter(Boolean).join(' / ')); })));
@@ -1176,6 +1182,7 @@
       add(body, sec(3, '対象'));
       body.appendChild(it.subject ? h('p', null, it.subject) : h('p', null, none()));
       if (it.target) body.appendChild(h('p', null, '検証対象: ', h('code', null, it.target)));
+      if (it.descriptionText) body.appendChild(h('p', { class: 'say' }, it.descriptionText));
       add(body, sec(4, '満たすべき条件', ps(
         'まず、文で書かれた条件を読む。各条件の下の「形式命題」を開くと、数式、記号の読み方、変数と定義、図表、Lean の表記を、このページの中で確認できる。',
         '文は著者が書いたもので、形式命題と同じ意味であることは機械的には確かめていない。条件が書かれていることは、それが成り立つと確かめられたことではない（→ 検証結果）。')));

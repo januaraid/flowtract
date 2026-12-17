@@ -84,6 +84,8 @@ The rules of authoring (`taskDirectives` of `formalize` and `amend`) carry the w
 conventions to whatever AI does the work: say what must hold as a sentence, keep
 requirement and conditions apart and match conditions with statements, connect the
 requirement to the written purpose, goal and means, explain definitions and variables,
+write what is meant for people under its role — with a usage scene for each condition
+where one is known (`describeByRole`, `Flowtract.Describe`) —,
 and read the texts against the statements. These are rules of the work, not checks:
 the draft check stays structural (`draftProblems_nil_iff`), no verification reads them, and
 whether they were followed well is listed under `notJudged`.
@@ -543,6 +545,14 @@ inductive Directive where
   a text that says more, less or something else than its statement is corrected or
   reported. -/
   | explainAndCompare
+  /-- What is written for people is written under its role (`Flowtract.Describe`), in the
+  fields the project's types have: summary, scope, what is out of scope, what has to be
+  confirmed outside (with an example of how, if one is known), limits, trust boundary.
+  Each condition is given a usage scene where one is known: who, in what situation,
+  wants to do what. Premises, conclusion, and the definitions and theorems involved are
+  not repeated in words: they are derived from the proposition. A scene is not invented:
+  without one the field stays empty. -/
+  | describeByRole
   /-- Requirements that are not being changed keep their keys, statements and
   assumptions. -/
   | keepUnchangedRequirements
@@ -570,10 +580,11 @@ def commonDirectives : List Directive :=
 def taskDirectives : Task → List Directive
   | .formalize =>
     [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
-     .stateWhatMustHold, .connectToPurpose, .explainAndCompare] ++ commonDirectives
+     .stateWhatMustHold, .connectToPurpose, .explainAndCompare, .describeByRole] ++
+      commonDirectives
   | .amend =>
     [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
-     .stateWhatMustHold, .connectToPurpose, .explainAndCompare,
+     .stateWhatMustHold, .connectToPurpose, .explainAndCompare, .describeByRole,
      .keepUnchangedRequirements] ++ commonDirectives
   | .prove =>
     [.proveGivenGoal, .noProofShortcut, .useListedDefinitions, .stayWithinSupport] ++
@@ -954,9 +965,9 @@ theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
   | repair s p =>
     cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **新しい要件の作成には、既存のものを何も必要としない。** 対象の名前だけを指定した
-作業パッケージは、その対象と定義ライブラリ（本体つき）を含む。既存の要件も証明目標も
-含まず、取得できない依存として挙がるものも無い。
+/-- **新しい要件の作成には、既存のものを何も必要としない。**
+
+対象外: 渡される定義のどれにも Lean の文が付いていること（`usable_iff` が扱う）。
 
 変数:
 * `c` — 検査の一式（修正の作業で診断に使うもの。この命題の結論には関わらない）。例: 製品が実装する検査の一式

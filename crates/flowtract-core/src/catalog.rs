@@ -243,7 +243,7 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         ),
         ("requirements", Value::Arr(reqs_out)),
     ];
-    for k in ["targets", "duplicateTargets", "goals", "goalItems", "outline", "unlinked", "bareGoals", "diagnostics", "symbols"] {
+    for k in ["targets", "duplicateTargets", "goals", "goalItems", "outline", "unlinked", "bareGoals", "diagnostics", "symbols", "words", "projectDescription", "descriptionProblems"] {
         cat.push((k, need(&mut model, k)?));
     }
     cat.push(("modules", Value::Arr(modules_out)));

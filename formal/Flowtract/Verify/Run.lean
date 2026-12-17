@@ -634,6 +634,53 @@ def outcomeWith (i : Input) (L : ReqLib) : Cli.Outcome :=
 意味: `flowtract verify` の結果。名前で挙げられた定数の形から作ったライブラリでの結果。 -/
 def outcome (i : Input) : Cli.Outcome := outcomeWith i (libOf i.consts)
 
+/-! ## Descriptions are not read -/
+
+/-- **No description changes the outcome of a verification.** The outcome — the verdicts,
+the report data and the exit code — is the same for a requirement system and for the same
+system without any of its descriptions (usage scenes, notes, what to confirm outside,
+...), everything else of the input being equal.
+
+**要件体系に書いた説明（利用シーン、補足、外部で確認することなど）は、検証の結果を変えない。** ほかの
+入力が同じなら、説明をすべて取り除いた要件体系の結果と、報告のデータも終了コードも同じである。
+
+補足: 要件体系の内容の識別値（`Input.specDigest`）は説明の文も含むので、説明を書き換えた実行では別の
+値になる。この定理は、その値も含めて、説明以外の入力が同じ場合を述べる。
+
+変数:
+* `i` — 検証の入力。例: 条件に利用シーンを書いた要件体系の検証の入力 -/
+theorem outcome_descriptions_irrelevant (i : Input) :
+    outcome { i with system := i.system.withoutDescriptions } = outcome i := by
+  have hp := i.system.withoutDescriptions_propositions
+  have hc : i.system.withoutDescriptions.commonAssumptions = i.system.commonAssumptions := rfl
+  have ht : i.system.withoutDescriptions.target = i.system.target := rfl
+  have ha : i.system.withoutDescriptions.assumptions = i.system.assumptions := by
+    simp only [Spec.System.assumptions, hp, hc]
+  have hall : i.system.withoutDescriptions.allPropositions = i.system.allPropositions := by
+    simp only [Spec.System.allPropositions, Spec.System.runProposition, Spec.System.runAssumptions,
+      hp, hc]
+  have hpo : propositionOf i.system.withoutDescriptions = propositionOf i.system := by
+    funext e; simp only [propositionOf, hall]
+  have hid : ∀ a b c, i.system.withoutDescriptions.identity a b c = i.system.identity a b c :=
+    fun a b c => i.system.withoutDescriptions_identity a b c
+  have hspec : Input.spec { i with system := i.system.withoutDescriptions } = i.spec := hid _ _ _
+  have hexp : expected i.system.withoutDescriptions = expected i.system := by
+    funext e; simp only [expected, hpo, hc]
+  have hent : entries { i with system := i.system.withoutDescriptions } = entries i := by
+    simp only [entries, Input.propOf, Input.goalRefs, hspec, hexp]
+    rfl
+  have hreq : request { i with system := i.system.withoutDescriptions } = request i := by
+    simp only [request, hspec, hent]
+    rfl
+  have hchk : ∀ L, checkers { i with system := i.system.withoutDescriptions } L = checkers i L := by
+    intro L
+    simp only [checkers, hspec, hent, ht]
+    rfl
+  have hfault : fault { i with system := i.system.withoutDescriptions } = fault i := by
+    simp only [fault, premisesOk, hp, ha]
+    rfl
+  simp only [outcome, outcomeWith, hreq, hchk, hfault]
+
 /-! ## The propositional content of the library is not read -/
 
 theorem withPremises_shape (L L' : ReqLib) (ps : List ((String × Digest) × AssumptionDef))
