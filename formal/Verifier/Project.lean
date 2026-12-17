@@ -2,7 +2,6 @@ import Lean
 import Flowtract.Spec
 import Flowtract.Verify.Counterexample
 import Generator.Schemas
-import Generator.Describe
 
 /-!
 # Verifier.Project — reading a compiled Lean project
@@ -22,6 +21,12 @@ What the verifier reads from the compiled modules of the user's project, and how
   inside one value (`let`) are substituted and annotations are skipped; anything else — a
   reference to another constant, a function application, a computation — is an error (the
   constant "is not a literal").
+* **The descriptions for people are not read.** The field `description` of a system, of a
+  requirement and of a condition (`Flowtract.Describe`) is skipped: whatever it holds — a
+  literal, a shared constant, a computed text — it is read as the empty description, and
+  the certified tree leaves it out (`Spec.systemsTree`), so it can neither change the
+  verdict nor end the run (`Verify.outcome_of_systemTree`). The catalog reads them, leniently
+  (`Generator.Structured`).
 * **The shape of a named constant** (`Flowtract.Spec.ConstShape`) is read the same way: a
   constant whose type is `Flowtract.ReqDef`, written as a structure instance whose
   `target` and `columns` are literals, is a statement; a constant of type
@@ -56,8 +61,7 @@ open Generator.Schemas (peel ctorApp text list signature number)
 def shapeTypes : List Name :=
   [``ObligationKind, ``Spec.Proposition, ``Spec.Condition, ``Spec.Requirement, ``Spec.System,
     ``Spec.Evidence, ``ReqDef, ``AssumptionDef, ``Sql.SqlType, ``Sql.Datum, ``Outcome,
-    ``Verify.Counterexample, ``Verify.Cause, ``Sql.ErrorPart, ``Sql.SqlError, ``Sql.FnRef] ++
-    Generator.Describe.shapeTypes
+    ``Verify.Counterexample, ``Verify.Cause, ``Sql.ErrorPart, ``Sql.SqlError, ``Sql.FnRef]
 
 /-- Per type its constructors in order, each with its signature (`Generator.Schemas.signature`). -/
 def shapeOf (env : Environment) : List (String × List (String × List (String × String))) :=
@@ -111,31 +115,29 @@ def proposition (what : String) (e : Expr) : Except String Spec.Proposition :=
 
 def condition (what : String) (e : Expr) : Except String Spec.Condition :=
   match ctorApp e with
-  | some (``Spec.Condition.mk, #[t, ps, d]) => do
-    return { text := ← text (what ++ ": the text of a condition") t
-             propositions := ← (← list what ps).mapM (proposition what)
-             description := ← Generator.Describe.conditionText what d }
+  | some (``Spec.Condition.mk, #[t, ps, _]) => do
+    return { text := ← text (what ++ ": the text") t
+             propositions := ← (← list what ps).mapM (proposition what) }
   | _ => notLiteral (what ++ ": a condition") e
 
 def requirement (what : String) (e : Expr) : Except String Spec.Requirement :=
   match ctorApp e with
-  | some (``Spec.Requirement.mk, #[i, t, p, cs, d]) => do
+  | some (``Spec.Requirement.mk, #[i, t, p, cs, _]) => do
     let id ← text (what ++ ": the identifier of a requirement") i
     let what := what ++ ": requirement " ++ id
     return { id, title := ← text what t, purpose := ← text what p
-             conditions := ← (← list what cs).mapM (condition what)
-             description := ← Generator.Describe.requirementText what d }
+             conditions := ← (← list what cs).zipIdx.mapM fun (c, k) =>
+               condition (what ++ ": condition " ++ toString (k + 1)) c }
   | _ => notLiteral (what ++ ": a requirement") e
 
 def system (what : String) (e : Expr) : Except String Spec.System :=
   match ctorApp e with
-  | some (``Spec.System.mk, #[tg, t, p, rs, cas, d]) => do
+  | some (``Spec.System.mk, #[tg, t, p, rs, cas, _]) => do
     let target ← text (what ++ ": the target of a requirement system") tg
     let what := what ++ ": " ++ target
     return { target, title := ← text what t, purpose := ← text what p
              requirements := ← (← list what rs).mapM (requirement what)
-             commonAssumptions := ← names what cas
-             description := ← Generator.Describe.overviewText what d }
+             commonAssumptions := ← names what cas }
   | _ => notLiteral (what ++ ": a requirement system") e
 
 def evidence (what : String) (e : Expr) : Except String Spec.Evidence :=

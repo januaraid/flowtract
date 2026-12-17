@@ -656,7 +656,10 @@ def builtinName (f : FnId) : String × Int :=
 表で関数 `f` に対応する名前と番号の組は、`f` から逆引きできる: 読んだ結果に関数だけを残しても、
 答えにあった名前と番号は失われない。
 
-変数: `name` は解析器での関数の名前、`id` はシグネチャの番号、`f` はレジストリの関数。 -/
+変数:
+* `name` — 解析器での関数の名前
+* `id` — シグネチャの番号
+* `f` — レジストリの関数 -/
 theorem builtinName_of_builtin {name : String} {id : Int} {f : FnId}
     (h : builtin? name id = some f) : builtinName f = (name, id) := by
   unfold builtin? at h
@@ -1188,7 +1191,8 @@ def RawStmt.ofStmt (s : QueryStmt) : RawStmt := ⟨s.output, RawScan.ofScan s.sc
 mutual
 /-- **読んだ式から残らない情報を消したものは、型つきモデルの式だけで決まる。**
 
-変数: `e` は規則で読んだ式。 -/
+変数:
+* `e` — 規則で読んだ式 -/
 theorem RawExpr.erase_eq : ∀ e : RawExpr, e.erase = RawExpr.ofExpr e.forget
   | .lit _ _ _ => rfl
   | .colRef _ _ _ => rfl
@@ -1214,7 +1218,8 @@ theorem RawType.ofTy_ty (r : RawType) : RawType.ofTy r.ty = ⟨r.kind, []⟩ := 
 
 /-- **読んだ走査から残らない情報を消したものは、型つきモデルの走査だけで決まる。**
 
-変数: `r` は規則で読んだ走査。 -/
+変数:
+* `r` — 規則で読んだ走査 -/
 theorem RawScan.erase_eq : ∀ r : RawScan, r.erase = RawScan.ofScan r.forget
   | .table name cols aux => by
     simp [RawScan.erase, RawScan.forget, RawScan.ofScan, RawType.ofTy_ty]
@@ -1228,7 +1233,8 @@ theorem RawScan.erase_eq : ∀ r : RawScan, r.erase = RawScan.ofScan r.forget
 /-- **読んだ文から残らない情報を消したものは、型つきモデルの文だけで決まる。** したがって、型つき
 モデルの文が同じなら、読んだ文は、消される情報を除いて同じである。
 
-変数: `r` は規則で読んだ文。 -/
+変数:
+* `r` — 規則で読んだ文 -/
 theorem RawStmt.erase_eq (r : RawStmt) : r.erase = RawStmt.ofStmt r.forget := by
   simp [RawStmt.erase, RawStmt.ofStmt, RawStmt.forget, RawScan.erase_eq]
 
@@ -1243,7 +1249,10 @@ def Ignorable (m m' : Msg) : Prop :=
 結果は `r` から残らない情報を落としたものである。** 受け入れた答えにあった情報は、すべて `r` の中に
 ある。さらに、`r` から残らない情報を消したものは、`read` の結果だけで決まる。
 
-変数: `m` は解析器の答え、`s` は `read` の結果、`r` は規則で読んだ文。 -/
+変数:
+* `m` — 解析器の答え
+* `s` — `read` の結果
+* `r` — 規則で読んだ文 -/
 theorem read_written {m : Msg} {s : QueryStmt} (h : read m = .ok s) :
     ∃ r, answerRule.parse m = .ok r ∧ m = answerRule.unparse r ∧ r.forget = s ∧
       r.erase = RawStmt.ofStmt s := by
@@ -1255,7 +1264,9 @@ theorem read_written {m : Msg} {s : QueryStmt} (h : read m = .ok s) :
 情報は `RawStmt.erase` が消すものがすべてであり、それ以外の違いがあれば、`read` の結果も違うか、
 どちらかが断られる。
 
-変数: `m`、`m'` は解析器の答え、`s` はその両方から `read` が読んだ文。 -/
+変数:
+* `m`、`m'` — 解析器の答え
+* `s` — その両方から `read` が読んだ文 -/
 theorem read_determines {m m' : Msg} {s : QueryStmt} (h : read m = .ok s)
     (h' : read m' = .ok s) : Ignorable m m' := by
   obtain ⟨r, _, hm, _, he⟩ := read_written h
@@ -1266,7 +1277,8 @@ theorem read_determines {m m' : Msg} {s : QueryStmt} (h : read m = .ok s)
 名前を挙げた項目だけを書く。したがって、どの深さであれ、規則に無い項目を持つ答え、規則が定める
 値と違う値を持つ答えは、この形でなく、断られる。
 
-変数: `m` は解析器の答え。 -/
+変数:
+* `m` — 解析器の答え -/
 theorem read_refuses_unwritten {m : Msg} (h : ∀ r, m ≠ answerRule.unparse r) :
     ∃ e, read m = .error e := by
   cases hr : read m with

@@ -21,6 +21,17 @@ def label : Role → String
   | .limits => "モデルの限界" | .trust => "信頼境界" | .implementation => "実装上の注意"
   | .notes => "補足" | .state => "開発の状態" | .unstructured => "説明"
 
+/-- The heading of a role on the page. It is the label, except where the label could be taken
+for something Flowtract derives: what an author lists to confirm outside is headed as written
+by the author, so that it is not taken for the assumptions that a verification report lists as
+needing outside confirmation (those are derived from the proofs).
+
+意味: 画面での役割の見出し。ふつうは名前と同じ。作成者が挙げた「外部で確認すること」は、検証の報告が
+証明から求める「外部で確認が必要な前提」と取り違えないよう、作成者が挙げたものと分かる見出しにする。 -/
+def heading : Role → String
+  | .confirm => "作成者が挙げた、外部で確認すること"
+  | r => label r
+
 /-- The names of the parts of a usage scene. -/
 def who : String := "誰が"
 def situation : String := "状況"
@@ -34,6 +45,10 @@ def assumptions : String := "命題ごとの前提"
 
 /-- **The labels tell the roles apart.** -/
 theorem label_injective (a b : Role) (h : label a = label b) : a = b := by
+  cases a <;> cases b <;> first | rfl | (exact absurd h (by decide))
+
+/-- **The headings tell the roles apart.** -/
+theorem heading_injective (a b : Role) (h : heading a = heading b) : a = b := by
   cases a <;> cases b <;> first | rfl | (exact absurd h (by decide))
 
 def blockLines : Block → List String
@@ -52,7 +67,7 @@ def contentLines : Content → List String
 def sectionLines (s : Section) : List String :=
   match s.role with
   | .summary | .unstructured => contentLines s.content
-  | r => ("【" ++ label r ++ "】") :: contentLines s.content
+  | r => ("【" ++ heading r ++ "】") :: contentLines s.content
 
 /-- A description as one text, every section under its label.
 
@@ -80,9 +95,27 @@ written (the free text is then shown as before).
 def whole (about : String) (d : Description) : Description :=
   if d.isEmpty || about.isEmpty then d else ⟨.unstructured, .text [.paragraph about]⟩ :: d
 
-/-- The problems of a description with its name and its free text. -/
+/-- The characters of a text that count when two texts are compared for repetition: without
+blanks and full stops. -/
+def squeeze (s : String) : List Char :=
+  s.toList.filter fun c => !c.isWhitespace && c != '。' && c != '.'
+
+/-- Whether the summary of a description is nothing but the name again (compared without
+blanks and full stops). A summary that says the same in other words is not detected: that
+only a person can judge. -/
+def repeatsName (name : String) (d : Description) : Bool :=
+  !blank name &&
+    match textAt d .summary with
+    | [] => false
+    | t => squeeze (String.join (t.flatMap blockLines)) == squeeze name
+
+/-- The problems of a description with its optional name and its free text. -/
+def textFaults (name about : String) (d : Description) : List Fault :=
+  (if !blank about && d.any (·.role == .summary) then [.twoSummaries] else []) ++
+    (if repeatsName name d then [.summaryRepeatsName] else []) ++ faults d
+
+/-- The problems of a description with its name, which must be written, and its free text. -/
 def faultsOf (name about : String) (d : Description) : List Fault :=
-  (if blank name then [.noName] else []) ++
-    (if !blank about && d.any (·.role == .summary) then [.twoSummaries] else []) ++ faults d
+  (if blank name then [.noName] else []) ++ textFaults name about d
 
 end Flowtract.Describe.Ja

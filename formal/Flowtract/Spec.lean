@@ -345,29 +345,31 @@ theorem System.identity_keys (consts : List ConstInfo) (specDigest : Digest)
 
 /-! ## Descriptions decide nothing -/
 
+/-- 意味: 説明を取り除いた条件。文と命題は元のまま。 -/
+def Condition.withoutDescription (c : Condition) : Condition := { c with description := {} }
+
+/-- 意味: 説明（要件の説明と、その条件の説明）をすべて取り除いた要件。識別子、題名、目的、条件の文、
+命題は元のまま。 -/
+def Requirement.withoutDescriptions (r : Requirement) : Requirement :=
+  { r with description := {}, conditions := r.conditions.map Condition.withoutDescription }
+
 /-- 意味: 説明をすべて取り除いた要件体系。対象、題名、目的、条件の文、命題、前提は元のまま。
 
 例: 利用シーンを 1 つ書いた要件体系からは、その利用シーンだけが無くなる。 -/
 def System.withoutDescriptions (s : System) : System :=
-  { s with
-    description := {}
-    requirements := s.requirements.map fun r =>
-      { r with
-        description := {}
-        conditions := r.conditions.map fun c => { c with description := {} } } }
+  { s with description := {}, requirements := s.requirements.map Requirement.withoutDescriptions }
 
 theorem System.withoutDescriptions_propositions (s : System) :
     s.withoutDescriptions.propositions = s.propositions := by
-  simp [System.propositions, System.withoutDescriptions, List.flatMap_map]
+  simp [System.propositions, System.withoutDescriptions, Requirement.withoutDescriptions,
+    Condition.withoutDescription, List.flatMap_map]
 
 theorem System.withoutDescriptions_unformalized (s : System) :
     s.withoutDescriptions.unformalized = s.unformalized := by
-  have h : ∀ r : Requirement,
-      Requirement.unformalized { r with
-        description := {}
-        conditions := r.conditions.map fun c => { c with description := {} } } = r.unformalized := by
+  have h : ∀ r : Requirement, r.withoutDescriptions.unformalized = r.unformalized := by
     intro r
-    simp [Requirement.unformalized, List.zipIdx_map, List.filterMap_map, Function.comp_def]
+    simp [Requirement.unformalized, Requirement.withoutDescriptions, Condition.withoutDescription,
+      List.zipIdx_map, List.filterMap_map, Function.comp_def] <;> rfl
   simp only [System.unformalized, System.withoutDescriptions, List.flatMap_map, h]
 
 /-- **Descriptions change nothing of what is verified**: the identification of the system

@@ -788,7 +788,9 @@ formal model. What it rests on and does not establish:
   as a proof of the certified goal over `T`. Likewise the reading of the requirement
   systems and of the evidence as literals is checked by the kernel against the constants
   (`Spec.systemsTree`, `Spec.evidenceTree`, with `systemsTree_injective` and
-  `evidenceTree_injective`); a certificate the kernel does not accept ends the run as a
+  `evidenceTree_injective`; the descriptions for people of a requirement system are not
+  read and not in the tree, and the outcome does not depend on them:
+  `Verify.outcome_of_systemTree`); a certificate the kernel does not accept ends the run as a
   failure (`Verify.certificateFailure`, `Verify.established_certified`). What stays
   trusted of the quoting, exactly: (a) `Verifier.quoteTree`, which writes a tree of
   numbers, texts and lists as a term (numerals, string literals, the list constructors,

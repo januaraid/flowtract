@@ -59,9 +59,9 @@ the left side.
 リストは、左側のリストにその関数を当てはめたものである。**
 
 変数:
-- `R`: 要素どうしの関係
-- `f`: 左側の要素から右側の要素を決める関数
-- `as`、`bs`: 点ごとに関係づけられた 2 つのリスト -/
+* `R` — 要素どうしの関係
+* `f` — 左側の要素から右側の要素を決める関数
+* `as`、`bs` — 点ごとに関係づけられた 2 つのリスト -/
 theorem Pointwise.eq_map {α β : Type} {R : α → β → Prop} {f : α → β} :
     ∀ {as : List α} {bs : List β}, Pointwise R as bs → (∀ a ∈ as, ∀ b, R a b → b = f a) →
       bs = as.map f
@@ -77,10 +77,10 @@ theorem Pointwise.eq_map {α β : Type} {R : α → β → Prop} {f : α → β}
 `t` であるとき、そのときに限る。**
 
 変数:
-- `env`: 実行環境
-- `q`: クエリ（ORDER BY も LIMIT も無い）
-- `db`: 入力のデータベース
-- `t`: 返される表 -/
+* `env` — 実行環境
+* `q` — クエリ（ORDER BY も LIMIT も無い）
+* `db` — 入力のデータベース
+* `t` — 返される表 -/
 theorem srcSem_success {env : Env} {q : Query} (hof : q.OrderFree) (db : Database) (t : Table) :
     srcSem env q db (.success t) ↔
       ∃ rows xs, db q.source = some rows ∧ Pointwise (q.RowSem env) rows xs ∧
@@ -100,9 +100,9 @@ theorem srcSem_success {env : Env} {q : Query} (hof : q.OrderFree) (db : Databas
 ある行で条件または SELECT の式がエラーになりうるとき、そのときに限る。**
 
 変数:
-- `env`: 実行環境
-- `q`: クエリ（ORDER BY も LIMIT も無い）
-- `db`: 入力のデータベース -/
+* `env` — 実行環境
+* `q` — クエリ（ORDER BY も LIMIT も無い）
+* `db` — 入力のデータベース -/
 theorem srcSem_failure {env : Env} {q : Query} (hof : q.OrderFree) (db : Database) :
     srcSem env q db .failure ↔ ∃ e, q.Fails env db e := by
   show (if q.OrderFree then srcCore env q db .failure else True) ↔ _
@@ -122,11 +122,11 @@ permutation of `rows.filterMap f`.
 どれも、`rows.filterMap f`（各行に `f` を当てはめ、残った行を集めたもの）を並べ替えたものである。**
 
 変数:
-- `env`: 実行環境
-- `q`: クエリ（ORDER BY も LIMIT も無い）
-- `db`: 入力のデータベース
-- `f`: 行から、残して射影した行（`some`）または落とす（`none`）を決める関数
-- `t`: クエリが返した表 -/
+* `env` — 実行環境
+* `q` — クエリ（ORDER BY も LIMIT も無い）
+* `db` — 入力のデータベース
+* `f` — 行から、残して射影した行（`some`）または落とす（`none`）を決める関数
+* `t` — クエリが返した表 -/
 theorem srcSem_deterministic {env : Env} {q : Query} (hof : q.OrderFree) {db : Database}
     {f : Row → Option Row}
     (hf : ∀ rows, db q.source = some rows → ∀ r ∈ rows, ∀ x, q.RowSem env r x → x = f r)
@@ -155,12 +155,12 @@ them, then every table the query may return is a permutation of
 並べ替えたものである。行ごとの前提は `Query.rowSem_eq` で示せる。**
 
 変数:
-- `env`: 実行環境
-- `q`: クエリ（ORDER BY も LIMIT も無い）
-- `db`: 入力のデータベース
-- `keep`: 残すべき行かどうかの判定
-- `out`: 残す行の出力の行
-- `t`: クエリが返した表 -/
+* `env` — 実行環境
+* `q` — クエリ（ORDER BY も LIMIT も無い）
+* `db` — 入力のデータベース
+* `keep` — 残すべき行かどうかの判定
+* `out` — 残す行の出力の行
+* `t` — クエリが返した表 -/
 theorem srcSem_filter_map {env : Env} {q : Query} (hof : q.OrderFree) {db : Database}
     {keep : Row → Bool} {out : Row → Row}
     (hf : ∀ rows, db q.source = some rows → ∀ r ∈ rows, ∀ x, q.RowSem env r x →
@@ -178,10 +178,10 @@ theorem srcSem_filter_map {env : Env} {q : Query} (hof : q.OrderFree) {db : Data
 持ち、その値の並びが `out` であるとき、そのときに限る。**
 
 変数:
-- `env`: 実行環境
-- `q`: クエリ
-- `r`: 入力の行
-- `out`: 出力の行 -/
+* `env` — 実行環境
+* `q` — クエリ
+* `r` — 入力の行
+* `out` — 出力の行 -/
 theorem Query.rowSem_some {env : Env} {q : Query} {r : Row} {out : Row} :
     q.RowSem env r (some out) ↔
       ∃ v, q.filter.Sem env r (.ok v) ∧ v.asBool = .ok (some true) ∧
@@ -200,9 +200,9 @@ theorem Query.rowSem_some {env : Env} {q : Query} {r : Row} {out : Row} :
 NULL）とき、そのときに限る。**
 
 変数:
-- `env`: 実行環境
-- `q`: クエリ
-- `r`: 入力の行 -/
+* `env` — 実行環境
+* `q` — クエリ
+* `r` — 入力の行 -/
 theorem Query.rowSem_none {env : Env} {q : Query} {r : Row} :
     q.RowSem env r none ↔
       ∃ v b, q.filter.Sem env r (.ok v) ∧ v.asBool = .ok b ∧ b ≠ some true := by
@@ -223,12 +223,12 @@ to keep the SELECT list has the values `out r` whenever it has values.
 である。**
 
 変数:
-- `env`: 実行環境
-- `q`: クエリ
-- `r`: 入力の行
-- `keep`: 残すべき行かどうかの判定
-- `out`: 残す行の出力の行
-- `x`: クエリが行から作ったもの -/
+* `env` — 実行環境
+* `q` — クエリ
+* `r` — 入力の行
+* `keep` — 残すべき行かどうかの判定
+* `out` — 残す行の出力の行
+* `x` — クエリが行から作ったもの -/
 theorem Query.rowSem_eq {env : Env} {q : Query} {r : Row} {keep : Row → Bool} {out : Row → Row}
     (h1 : ∀ v, q.filter.Sem env r (.ok v) → v.asBool = .ok (some true) → keep r = true)
     (h2 : keep r = true → ∀ v, q.filter.Sem env r (.ok v) → v.asBool = .ok (some true))
@@ -281,10 +281,10 @@ theorem colResult_of_get {r : Row} {i : Nat} {v : Value} (h : r[i]? = some v) :
 **列の参照の許される結果は、ただ 1 つ、`colResult r i`（その位置の値、無ければエラー）である。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `i`: 列の位置
-- `res`: 結果 -/
+* `env` — 実行環境
+* `r` — 行
+* `i` — 列の位置
+* `res` — 結果 -/
 theorem Expr.sem_col (env : Env) (r : Row) (i : Nat) (res : Res) :
     (Expr.col i).Sem env r res ↔ res = colResult r i := by
   simp only [Expr.Sem, colResult]
@@ -295,10 +295,10 @@ theorem Expr.sem_col (env : Env) (r : Row) (i : Nat) (res : Res) :
 **定数の許される結果は、ただ 1 つ、その値である。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `t`、`v`: 定数の型と値
-- `res`: 結果 -/
+* `env` — 実行環境
+* `r` — 行
+* `t`、`v` — 定数の型と値
+* `res` — 結果 -/
 theorem Expr.sem_lit (env : Env) (r : Row) (t : SqlType) (v : Value) (res : Res) :
     (Expr.lit t v).Sem env r res ↔ res = .ok v := by
   simp only [Expr.Sem]
@@ -317,10 +317,10 @@ theorem Expr.semAll_cons (env : Env) (r : Row) (a : Expr) (as : List Expr) (rs :
 **式 1 つの並びの結果は、その式の結果 1 つの並びである。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `a`: 式
-- `rs`: 結果の並び -/
+* `env` — 実行環境
+* `r` — 行
+* `a` — 式
+* `rs` — 結果の並び -/
 theorem Expr.semAll_one (env : Env) (r : Row) (a : Expr) (rs : List Res) :
     Expr.SemAll env r [a] rs ↔ ∃ x, a.Sem env r x ∧ rs = [x] := by
   simp only [Expr.SemAll]
@@ -335,10 +335,10 @@ theorem Expr.semAll_one (env : Env) (r : Row) (a : Expr) (rs : List Res) :
 **式 2 つの並びの結果は、それぞれの式の結果を並べたものである。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `a`、`b`: 式
-- `rs`: 結果の並び -/
+* `env` — 実行環境
+* `r` — 行
+* `a`、`b` — 式
+* `rs` — 結果の並び -/
 theorem Expr.semAll_two (env : Env) (r : Row) (a b : Expr) (rs : List Res) :
     Expr.SemAll env r [a, b] rs ↔ ∃ x y, a.Sem env r x ∧ b.Sem env r y ∧ rs = [x, y] := by
   simp only [Expr.SemAll]
@@ -354,11 +354,11 @@ theorem Expr.semAll_two (env : Env) (r : Row) (a b : Expr) (rs : List Res) :
 許す結果である。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `f`、`sig`: 関数と解決済みのシグネチャ
-- `a`: 引数の式
-- `res`: 結果 -/
+* `env` — 実行環境
+* `r` — 行
+* `f`、`sig` — 関数と解決済みのシグネチャ
+* `a` — 引数の式
+* `res` — 結果 -/
 theorem Expr.sem_call1 (env : Env) (r : Row) (f : FnRef) (sig : Signature) (a : Expr)
     (res : Res) :
     (Expr.call f sig [a]).Sem env r res ↔
@@ -376,11 +376,11 @@ theorem Expr.sem_call1 (env : Env) (r : Row) (f : FnRef) (sig : Signature) (a : 
 `ra`、`rb` から許す結果である。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `f`、`sig`: 関数と解決済みのシグネチャ
-- `a`、`b`: 引数の式
-- `res`: 結果 -/
+* `env` — 実行環境
+* `r` — 行
+* `f`、`sig` — 関数と解決済みのシグネチャ
+* `a`、`b` — 引数の式
+* `res` — 結果 -/
 theorem Expr.sem_call2 (env : Env) (r : Row) (f : FnRef) (sig : Signature) (a b : Expr)
     (res : Res) :
     (Expr.call f sig [a, b]).Sem env r res ↔
@@ -397,10 +397,10 @@ theorem Expr.sem_call2 (env : Env) (r : Row) (f : FnRef) (sig : Signature) (a b 
 **列の参照だけを並べた式の並びの結果は、ただ 1 つ、各位置の `colResult` を並べたものである。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `cols`: 参照する列の位置の並び
-- `rs`: 結果の並び -/
+* `env` — 実行環境
+* `r` — 行
+* `cols` — 参照する列の位置の並び
+* `rs` — 結果の並び -/
 theorem Expr.semAll_cols (env : Env) (r : Row) :
     ∀ (cols : List Nat) (rs : List Res),
       Expr.SemAll env r (cols.map Expr.col) rs ↔ rs = cols.map (colResult r)
@@ -420,10 +420,10 @@ position, and the values are those of the positions.
 持ち、各位置の値を並べたものが `out` であるとき、そのときに限る。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `cols`: 参照する列の位置の並び
-- `out`: 値の並び（出力の行） -/
+* `env` — 実行環境
+* `r` — 行
+* `cols` — 参照する列の位置の並び
+* `out` — 値の並び（出力の行） -/
 theorem Expr.semAll_cols_ok (env : Env) (r : Row) :
     ∀ (cols : List Nat) (out : Row),
       Expr.SemAll env r (cols.map Expr.col) (okAll out) ↔
@@ -453,10 +453,10 @@ values of the row.
 `out` であるのは、行が `n` 個以上の位置を持ち、`out` が行の先頭 `n` 個であるとき、そのときに限る。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `n`: 参照する列の個数
-- `out`: 値の並び（出力の行）
+* `env` — 実行環境
+* `r` — 行
+* `n` — 参照する列の個数
+* `out` — 値の並び（出力の行）
 
 例: `Expr.SemAll env r [.col 0, .col 1, .col 2] (okAll o)` から、`(Expr.semAll_cols_range env r 3 o).1`
 で `3 ≤ r.length ∧ o = r.take 3` を得る。 -/
@@ -510,9 +510,9 @@ theorem Expr.semAll_cols_range (env : Env) (r : Row) (n : Nat) (out : Row) :
 なら結果はそのエラーである。**
 
 変数:
-- `R`: 引数の値の並びと結果の関係
-- `ra`: 引数の結果
-- `res`: 呼び出しの結果 -/
+* `R` — 引数の値の並びと結果の関係
+* `ra` — 引数の結果
+* `res` — 呼び出しの結果 -/
 theorem eagerLift_one (R : List Value → Res → Prop) (ra res : Res) :
     eagerLift R [ra] res ↔
       (∃ v, ra = .ok v ∧ R [v] res) ∨ (∃ e, ra = .error e ∧ res = .error e) := by
@@ -532,9 +532,9 @@ theorem eagerLift_one (R : List Value → Res → Prop) (ra res : Res) :
 そうでなければ結果はどちらかの引数のエラーである（両方がエラーなら、どちらのエラーでもよい）。**
 
 変数:
-- `R`: 引数の値の並びと結果の関係
-- `ra`、`rb`: 引数の結果
-- `res`: 呼び出しの結果 -/
+* `R` — 引数の値の並びと結果の関係
+* `ra`、`rb` — 引数の結果
+* `res` — 呼び出しの結果 -/
 theorem eagerLift_two (R : List Value → Res → Prop) (ra rb res : Res) :
     eagerLift R [ra, rb] res ↔
       (∃ x y, ra = .ok x ∧ rb = .ok y ∧ R [x, y] res) ∨
@@ -558,12 +558,12 @@ theorem eagerLift_two (R : List Value → Res → Prop) (ra rb res : Res) :
 `fn [v]`、引数がエラーならそのエラーである。**
 
 変数:
-- `g`: レジストリ
-- `f`、`o`: 関数と解決済みのシグネチャ
-- `s`: その呼び出しのシグネチャの定義
-- `fn`: 引数の値の並びから結果を決める関数
-- `ra`: 引数の結果
-- `res`: 呼び出しの結果 -/
+* `g` — レジストリ
+* `f`、`o` — 関数と解決済みのシグネチャ
+* `s` — その呼び出しのシグネチャの定義
+* `fn` — 引数の値の並びから結果を決める関数
+* `ra` — 引数の結果
+* `res` — 呼び出しの結果 -/
 theorem Registry.apply_fn1 {g : Registry} {f : FnRef} {o : Signature} {s : SigSpec}
     (h : g.entry f o = some s) (hsafe : f.safe = false) {sem : Signature → FnSem}
     (hb : s.body = .eager sem) {fn : List Value → Res} (hfn : sem o = .fn fn) (c : Ctx)
@@ -579,12 +579,12 @@ theorem Registry.apply_fn1 {g : Registry} {f : FnRef} {o : Signature} {s : SigSp
 `fn [x, y]`、そうでなければどちらかの引数のエラーである。**
 
 変数:
-- `g`: レジストリ
-- `f`、`o`: 関数と解決済みのシグネチャ
-- `s`: その呼び出しのシグネチャの定義
-- `fn`: 引数の値の並びから結果を決める関数
-- `ra`、`rb`: 引数の結果
-- `res`: 呼び出しの結果 -/
+* `g` — レジストリ
+* `f`、`o` — 関数と解決済みのシグネチャ
+* `s` — その呼び出しのシグネチャの定義
+* `fn` — 引数の値の並びから結果を決める関数
+* `ra`、`rb` — 引数の結果
+* `res` — 呼び出しの結果 -/
 theorem Registry.apply_fn2 {g : Registry} {f : FnRef} {o : Signature} {s : SigSpec}
     (h : g.entry f o = some s) (hsafe : f.safe = false) {sem : Signature → FnSem}
     (hb : s.body = .eager sem) {fn : List Value → Res} (hfn : sem o = .fn fn) (c : Ctx)
@@ -617,9 +617,9 @@ theorem strict2_null_right (f : Datum → Datum → Res) (x : Value) :
 否定）、引数がエラーならそのエラーである。**
 
 変数:
-- `c`: 実行時の文脈
-- `ra`: 引数の結果
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `ra` — 引数の結果
+* `res` — 呼び出しの結果 -/
 theorem core_not (c : Ctx) (ra res : Res) :
     Registry.core.Apply c ⟨"$not", false⟩ ⟨[.bool], .bool⟩ [ra] res ↔
       (∃ v, ra = .ok v ∧ res = strict1 notD [v]) ∨ (∃ e, ra = .error e ∧ res = .error e) :=
@@ -646,9 +646,9 @@ theorem core_not_bool (c : Ctx) (b : Bool) (res : Res) :
 NULL なら NULL、整数どうしなら大小の真偽）、そうでなければどちらかの引数のエラーである。**
 
 変数:
-- `c`: 実行時の文脈
-- `ra`、`rb`: 引数の結果
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `ra`、`rb` — 引数の結果
+* `res` — 呼び出しの結果 -/
 theorem core_less_int (c : Ctx) (ra rb res : Res) :
     Registry.core.Apply c ⟨"$less", false⟩ ⟨[.int64, .int64], .bool⟩ [ra, rb] res ↔
       (∃ x y, ra = .ok x ∧ rb = .ok y ∧ res = strict2 lessD [x, y]) ∨
@@ -670,9 +670,9 @@ theorem core_less_bool (c : Ctx) (ra rb res : Res) :
 NULL なら NULL、整数どうしなら等しいかどうかの真偽）、そうでなければどちらかの引数のエラーである。**
 
 変数:
-- `c`: 実行時の文脈
-- `ra`、`rb`: 引数の結果
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `ra`、`rb` — 引数の結果
+* `res` — 呼び出しの結果 -/
 theorem core_equal_int (c : Ctx) (ra rb res : Res) :
     Registry.core.Apply c ⟨"$equal", false⟩ ⟨[.int64, .int64], .bool⟩ [ra, rb] res ↔
       (∃ x y, ra = .ok x ∧ rb = .ok y ∧ res = strict2 equalD [x, y]) ∨
@@ -695,9 +695,9 @@ NULL なら NULL、整数どうしなら和。和が INT64 の範囲を出るな
 どちらかの引数のエラーである。**
 
 変数:
-- `c`: 実行時の文脈
-- `ra`、`rb`: 引数の結果
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `ra`、`rb` — 引数の結果
+* `res` — 呼び出しの結果 -/
 theorem core_add (c : Ctx) (ra rb res : Res) :
     Registry.core.Apply c ⟨"$add", false⟩ ⟨[.int64, .int64], .int64⟩ [ra, rb] res ↔
       (∃ x y, ra = .ok x ∧ rb = .ok y ∧ res = strict2 addD [x, y]) ∨
@@ -711,9 +711,9 @@ theorem core_add (c : Ctx) (ra rb res : Res) :
 INT64 の最小値なら桁あふれのエラー）、引数がエラーならそのエラーである。**
 
 変数:
-- `c`: 実行時の文脈
-- `ra`: 引数の結果
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `ra` — 引数の結果
+* `res` — 呼び出しの結果 -/
 theorem core_abs (c : Ctx) (ra res : Res) :
     Registry.core.Apply c ⟨"ABS", false⟩ ⟨[.int64], .int64⟩ [ra] res ↔
       (∃ v, ra = .ok v ∧ res = strict1 absD [v]) ∨ (∃ e, ra = .error e ∧ res = .error e) :=
@@ -726,9 +726,9 @@ not caught.
 引数がエラーならそのエラーである（引数のエラーは捕まえない）。**
 
 変数:
-- `c`: 実行時の文脈
-- `ra`: 引数の結果
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `ra` — 引数の結果
+* `res` — 呼び出しの結果 -/
 theorem core_safe_abs (c : Ctx) (ra res : Res) :
     Registry.core.Apply c ⟨"ABS", true⟩ ⟨[.int64], .int64⟩ [ra] res ↔
       (∃ v, ra = .ok v ∧ res = SafeSpec.apply ⟨[.overflow]⟩ (strict1 absD [v])) ∨
@@ -752,10 +752,10 @@ other value; an error of the argument is an error of the call.
 ならない）、引数がエラーならそのエラーである。引数の型は問わない。**
 
 変数:
-- `c`: 実行時の文脈
-- `t`: 引数の型
-- `ra`: 引数の結果
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `t` — 引数の型
+* `ra` — 引数の結果
+* `res` — 呼び出しの結果 -/
 theorem core_is_null (c : Ctx) (t : SqlType) (ra res : Res) :
     Registry.core.Apply c ⟨"$is_null", false⟩ ⟨[t], .bool⟩ [ra] res ↔
       (∃ v : Value, ra = .ok v ∧ res = .ok (Value.bool v.isNone)) ∨
@@ -769,9 +769,9 @@ theorem core_is_null (c : Ctx) (t : SqlType) (ra res : Res) :
 結果である（評価の順序は仮定しない）。**
 
 変数:
-- `c`: 実行時の文脈
-- `ra`、`rb`: オペランドの結果
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `ra`、`rb` — オペランドの結果
+* `res` — 呼び出しの結果 -/
 theorem core_and (c : Ctx) (ra rb res : Res) :
     Registry.core.Apply c ⟨"$and", false⟩ ⟨[.bool, .bool], .bool⟩ [ra, rb] res ↔
       Conn.Out .and ra rb res :=
@@ -784,9 +784,9 @@ theorem core_and (c : Ctx) (ra rb res : Res) :
 結果である（評価の順序は仮定しない）。**
 
 変数:
-- `c`: 実行時の文脈
-- `ra`、`rb`: オペランドの結果
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `ra`、`rb` — オペランドの結果
+* `res` — 呼び出しの結果 -/
 theorem core_or (c : Ctx) (ra rb res : Res) :
     Registry.core.Apply c ⟨"$or", false⟩ ⟨[.bool, .bool], .bool⟩ [ra, rb] res ↔
       Conn.Out .or ra rb res :=
@@ -818,9 +818,9 @@ theorem absD_int (x : Int) :
 **NULL でない整数 `x`、`y` に対する `<` の結果は、ただ 1 つ、`x < y` の真偽である。**
 
 変数:
-- `c`: 実行時の文脈
-- `x`、`y`: 整数
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `x`、`y` — 整数
+* `res` — 呼び出しの結果 -/
 theorem core_less_int_val (c : Ctx) (x y : Int) (res : Res) :
     Registry.core.Apply c ⟨"$less", false⟩ ⟨[.int64, .int64], .bool⟩
         [.ok (Value.int x), .ok (Value.int y)] res ↔
@@ -838,9 +838,9 @@ theorem core_less_int_val (c : Ctx) (x y : Int) (res : Res) :
 **NULL でない整数 `x`、`y` に対する `=` の結果は、ただ 1 つ、`x = y` の真偽である。**
 
 変数:
-- `c`: 実行時の文脈
-- `x`、`y`: 整数
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `x`、`y` — 整数
+* `res` — 呼び出しの結果 -/
 theorem core_equal_int_val (c : Ctx) (x y : Int) (res : Res) :
     Registry.core.Apply c ⟨"$equal", false⟩ ⟨[.int64, .int64], .bool⟩
         [.ok (Value.int x), .ok (Value.int y)] res ↔
@@ -859,9 +859,9 @@ theorem core_equal_int_val (c : Ctx) (x y : Int) (res : Res) :
 入らないなら桁あふれのエラーである。**
 
 変数:
-- `c`: 実行時の文脈
-- `x`、`y`: 整数
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `x`、`y` — 整数
+* `res` — 呼び出しの結果 -/
 theorem core_add_val (c : Ctx) (x y : Int) (res : Res) :
     Registry.core.Apply c ⟨"$add", false⟩ ⟨[.int64, .int64], .int64⟩
         [.ok (Value.int x), .ok (Value.int y)] res ↔
@@ -880,9 +880,9 @@ theorem core_add_val (c : Ctx) (x y : Int) (res : Res) :
 絶対値、入らないなら桁あふれのエラーである。**
 
 変数:
-- `c`: 実行時の文脈
-- `x`: 整数
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `x` — 整数
+* `res` — 呼び出しの結果 -/
 theorem core_abs_val (c : Ctx) (x : Int) (res : Res) :
     Registry.core.Apply c ⟨"ABS", false⟩ ⟨[.int64], .int64⟩ [.ok (Value.int x)] res ↔
       res = if InInt64 (Int.natAbs x) then .ok (Value.int (Int.natAbs x)) else .error .overflow := by
@@ -900,9 +900,9 @@ theorem core_abs_val (c : Ctx) (x : Int) (res : Res) :
 その絶対値、入らないなら NULL である。**
 
 変数:
-- `c`: 実行時の文脈
-- `x`: 整数
-- `res`: 呼び出しの結果 -/
+* `c` — 実行時の文脈
+* `x` — 整数
+* `res` — 呼び出しの結果 -/
 theorem core_safe_abs_val (c : Ctx) (x : Int) (res : Res) :
     Registry.core.Apply c ⟨"ABS", true⟩ ⟨[.int64], .int64⟩ [.ok (Value.int x)] res ↔
       res = if InInt64 (Int.natAbs x) then .ok (Value.int (Int.natAbs x)) else .ok none := by
@@ -928,7 +928,7 @@ The lemmas above give the result of a call from its arguments. A proof that star
 **`NOT` の値が TRUE であるなら、引数の値は FALSE である（NULL でも、BOOL 以外でもない）。**
 
 変数:
-- `v`: 引数の値 -/
+* `v` — 引数の値 -/
 theorem strict1_notD_true {v : Value} (h : strict1 notD [v] = .ok (Value.bool true)) :
     v = Value.bool false := by
   cases v with
@@ -943,7 +943,7 @@ theorem strict1_notD_true {v : Value} (h : strict1 notD [v] = .ok (Value.bool tr
 **`NOT` の値が FALSE であるなら、引数の値は TRUE である。**
 
 変数:
-- `v`: 引数の値 -/
+* `v` — 引数の値 -/
 theorem strict1_notD_false {v : Value} (h : strict1 notD [v] = .ok (Value.bool false)) :
     v = Value.bool true := by
   cases v with
@@ -959,8 +959,8 @@ than `x`.
 **左の引数が整数 `x` である `<` の値が TRUE であるなら、右の引数は NULL でない整数で、`x` より大きい。**
 
 変数:
-- `x`: 左の引数（整数）
-- `y`: 右の引数の値
+* `x` — 左の引数（整数）
+* `y` — 右の引数の値
 
 例: フィルタ `0 < amount` が TRUE である行では、`amount` の値は正の整数である。 -/
 theorem strict2_lessD_int_true {x : Int} {y : Value}
@@ -981,8 +981,8 @@ than `y`.
 **右の引数が整数 `y` である `<` の値が TRUE であるなら、左の引数は NULL でない整数で、`y` より小さい。**
 
 変数:
-- `x`: 左の引数の値
-- `y`: 右の引数（整数） -/
+* `x` — 左の引数の値
+* `y` — 右の引数（整数） -/
 theorem strict2_lessD_true_int {x : Value} {y : Int}
     (h : strict2 lessD [x, Value.int y] = .ok (Value.bool true)) :
     ∃ a : Int, x = Value.int a ∧ a < y := by
@@ -1000,8 +1000,8 @@ theorem strict2_lessD_true_int {x : Value} {y : Int}
 **左の引数が整数 `x` である `=` の値が TRUE であるなら、右の引数は同じ整数 `x` である（NULL ではない）。**
 
 変数:
-- `x`: 左の引数（整数）
-- `y`: 右の引数の値 -/
+* `x` — 左の引数（整数）
+* `y` — 右の引数の値 -/
 theorem strict2_equalD_int_true {x : Int} {y : Value}
     (h : strict2 equalD [Value.int x, y] = .ok (Value.bool true)) :
     y = Value.int x := by
@@ -1022,8 +1022,8 @@ theorem strict2_equalD_int_true {x : Int} {y : Value}
 のは、このときだけである。**
 
 変数:
-- `ra`、`rb`: オペランドの結果
-- `v`: `AND` の結果の値 -/
+* `ra`、`rb` — オペランドの結果
+* `v` — `AND` の結果の値 -/
 theorem Conn.and_true {ra rb : Res} {v : Value} (h : Conn.Out .and ra rb (.ok v))
     (hv : v.asBool = .ok (some true)) :
     ra = .ok (Value.bool true) ∧ rb = .ok (Value.bool true) := by
@@ -1040,7 +1040,7 @@ theorem Conn.and_true {ra rb : Res} {v : Value} (h : Conn.Out .and ra rb (.ok v)
 **両方のオペランドの結果が TRUE なら、`AND` に許される結果は TRUE だけである。**
 
 変数:
-- `res`: `AND` の結果 -/
+* `res` — `AND` の結果 -/
 theorem Conn.and_true_true (res : Res) :
     Conn.Out .and (.ok (Value.bool true)) (.ok (Value.bool true)) res ↔
       res = .ok (Value.bool true) := by
@@ -1063,8 +1063,8 @@ error: a TRUE operand may decide alone.)
 何であってもよい。エラーでもよい）。**
 
 変数:
-- `ra`、`rb`: オペランドの結果
-- `v`: `OR` の結果の値 -/
+* `ra`、`rb` — オペランドの結果
+* `v` — `OR` の結果の値 -/
 theorem Conn.or_true {ra rb : Res} {v : Value} (h : Conn.Out .or ra rb (.ok v))
     (hv : v.asBool = .ok (some true)) :
     ra = .ok (Value.bool true) ∨ rb = .ok (Value.bool true) := by
@@ -1082,8 +1082,8 @@ theorem Conn.or_true {ra rb : Res} {v : Value} (h : Conn.Out .or ra rb (.ok v))
 その値は許される結果である。**
 
 変数:
-- `c`: AND か OR か
-- `ra`、`rb`: オペランドの結果 -/
+* `c` — AND か OR か
+* `ra`、`rb` — オペランドの結果 -/
 theorem Conn.out_absorbing (c : Conn) {ra rb : Res}
     (h : ra = .ok (Value.bool c.absorbing) ∨ rb = .ok (Value.bool c.absorbing)) :
     c.Out ra rb (.ok (Value.bool c.absorbing)) :=
@@ -1095,9 +1095,9 @@ theorem Conn.out_absorbing (c : Conn) {ra rb : Res}
 3 値論理で組み合わせた値である。**
 
 変数:
-- `c`: AND か OR か
-- `p`、`q`: オペランドの 3 値の真偽
-- `res`: 結果 -/
+* `c` — AND か OR か
+* `p`、`q` — オペランドの 3 値の真偽
+* `res` — 結果 -/
 theorem Conn.out_values (c : Conn) (p q : Option Bool) (res : Res) :
     c.Out (.ok (Value.ofBool p)) (.ok (Value.ofBool q)) res ↔
       res = .ok (Value.ofBool (c.op p q)) := by
@@ -1125,10 +1125,10 @@ alone; or NULL when the value is NULL.
 NULL。したがって `TRUE AND <エラー>` と `FALSE OR <エラー>` の結果はエラーだけである。**
 
 変数:
-- `c`: AND か OR か
-- `x`: 左のオペランドの値
-- `e`: 右のオペランドのエラー
-- `res`: 結果 -/
+* `c` — AND か OR か
+* `x` — 左のオペランドの値
+* `e` — 右のオペランドのエラー
+* `res` — 結果 -/
 theorem Conn.out_ok_error (c : Conn) (x : Value) (e : SqlError) (res : Res) :
     c.Out (.ok x) (.error e) res ↔
       res = .error e ∨ (x = Value.bool c.absorbing ∧ res = .ok x) ∨ (x = none ∧ res = .ok none) := by
@@ -1153,10 +1153,10 @@ exchanged.
 エラー `e`。`y` が結果を単独で決める値なら、その値。`y` が NULL なら NULL。**
 
 変数:
-- `c`: AND か OR か
-- `e`: 左のオペランドのエラー
-- `y`: 右のオペランドの値
-- `res`: 結果 -/
+* `c` — AND か OR か
+* `e` — 左のオペランドのエラー
+* `y` — 右のオペランドの値
+* `res` — 結果 -/
 theorem Conn.out_error_ok (c : Conn) (e : SqlError) (y : Value) (res : Res) :
     c.Out (.error e) (.ok y) res ↔
       res = .error e ∨ (y = Value.bool c.absorbing ∧ res = .ok y) ∨ (y = none ∧ res = .ok none) := by
@@ -1179,9 +1179,9 @@ theorem Conn.out_error_ok (c : Conn) (e : SqlError) (y : Value) (res : Res) :
 **両方のオペランドがエラーのとき、許される結果は、どちらかのエラーだけである。**
 
 変数:
-- `c`: AND か OR か
-- `e₁`、`e₂`: オペランドのエラー
-- `res`: 結果 -/
+* `c` — AND か OR か
+* `e₁`、`e₂` — オペランドのエラー
+* `res` — 結果 -/
 theorem Conn.out_error_error (c : Conn) (e₁ e₂ : SqlError) (res : Res) :
     c.Out (.error e₁) (.error e₂) res ↔ res = .error e₁ ∨ res = .error e₂ := by
   constructor
@@ -1225,11 +1225,11 @@ def Expr.Safe (env : Env) (r : Row) (e : Expr) (t : SqlType) : Prop :=
 **行に在る列の参照は、エラーになりえず、結果はその列の値である。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `i`: 列の位置
-- `v`: 行のその位置の値
-- `t`: その値の型 -/
+* `env` — 実行環境
+* `r` — 行
+* `i` — 列の位置
+* `v` — 行のその位置の値
+* `t` — その値の型 -/
 theorem Expr.safe_col {env : Env} {r : Row} {i : Nat} {v : Value} {t : SqlType}
     (h : r[i]? = some v) (hv : v.HasType t) : (Expr.col i).Safe env r t := by
   refine ⟨⟨v, (Expr.sem_col env r i _).2 (colResult_of_get h).symm⟩, fun res hres => ?_⟩
@@ -1242,11 +1242,11 @@ has the type of the column.
 ある。** 入力テーブルの行については、証明目標の前提（`inputsConform`）がスキーマに合うことを与える。
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `s`: 行が合っているスキーマ
-- `i`: 列の位置
-- `t`: スキーマのその位置の型 -/
+* `env` — 実行環境
+* `r` — 行
+* `s` — 行が合っているスキーマ
+* `i` — 列の位置
+* `t` — スキーマのその位置の型 -/
 theorem Expr.safe_col_of_schema {env : Env} {r : Row} {s : Schema} {i : Nat} {t : SqlType}
     (hs : Row.HasSchema r s) (hi : s[i]? = some t) : (Expr.col i).Safe env r t := by
   obtain ⟨v, hv, ht⟩ := hs i t hi
@@ -1257,11 +1257,11 @@ theorem Expr.safe_col_of_schema {env : Env} {r : Row} {s : Schema} {i : Nat} {t 
 **定数は、エラーになりえず、結果はその値である。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `t`: 定数に書かれた型
-- `v`: 定数の値
-- `t'`: その値が持つ型 -/
+* `env` — 実行環境
+* `r` — 行
+* `t` — 定数に書かれた型
+* `v` — 定数の値
+* `t'` — その値が持つ型 -/
 theorem Expr.safe_lit {env : Env} {r : Row} {t t' : SqlType} {v : Value} (hv : v.HasType t') :
     (Expr.lit t v).Safe env r t' :=
   ⟨⟨v, (Expr.sem_lit env r t v _).2 rfl⟩, fun res hres => ⟨v, (Expr.sem_lit env r t v res).1 hres, hv⟩⟩
@@ -1291,10 +1291,10 @@ and its value is an integer.
 （そのまま使える形が `Flowtract.Verify.InputRow.int`）。WHERE の条件や、明示された前提から得てもよい。
 
 変数:
-- `r`: 行
-- `s`: 行が合っているスキーマ
-- `p`: 列の位置
-- `i`: その値 -/
+* `r` — 行
+* `s` — 行が合っているスキーマ
+* `p` — 列の位置
+* `i` — その値 -/
 theorem Row.int_of_not_null {r : Row} {s : Schema} {p : Nat} (h : Row.HasSchema r s)
     (hs : s[p]? = some .int64) (hn : r[p]? ≠ some none) : ∃ i, r[p]? = some (Value.int i) := by
   obtain ⟨v, hv, ht⟩ := h p .int64 hs
@@ -1307,10 +1307,10 @@ theorem Row.int_of_not_null {r : Row} {s : Schema} {p : Nat} (h : Row.HasSchema 
 **行がスキーマに合っていて、BOOL の列の値が NULL でないなら、その値は TRUE か FALSE である。**
 
 変数:
-- `r`: 行
-- `s`: 行が合っているスキーマ
-- `p`: 列の位置
-- `b`: その値 -/
+* `r` — 行
+* `s` — 行が合っているスキーマ
+* `p` — 列の位置
+* `b` — その値 -/
 theorem Row.bool_of_not_null {r : Row} {s : Schema} {p : Nat} (h : Row.HasSchema r s)
     (hs : s[p]? = some .bool) (hn : r[p]? ≠ some none) : ∃ b, r[p]? = some (Value.bool b) := by
   obtain ⟨v, hv, ht⟩ := h p .bool hs
@@ -1325,12 +1325,12 @@ the function has a value of type `t` on every value of the type of the argument.
 返すなら、エラーになりえない。** 個々の関数（`NOT`、`IS NULL`）の補題はこれから得ている。
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `f`、`sig`: 関数と解決済みのシグネチャ
-- `a`: 引数の式
-- `ta`、`t`: 引数の型と結果の型
-- `g`: 引数の値から呼び出しの結果を決める関数 -/
+* `env` — 実行環境
+* `r` — 行
+* `f`、`sig` — 関数と解決済みのシグネチャ
+* `a` — 引数の式
+* `ta`、`t` — 引数の型と結果の型
+* `g` — 引数の値から呼び出しの結果を決める関数 -/
 theorem Expr.safe_call1 {env : Env} {r : Row} {f : FnRef} {sig : Signature} {a : Expr}
     {ta t : SqlType} {g : Value → Res}
     (happ : ∀ ra res, env.reg.Apply env.ctx f sig [ra] res ↔
@@ -1358,12 +1358,12 @@ the function has a value of type `t` on all values of the types of the arguments
 型 `t` の値を返すなら、エラーになりえない。** 個々の関数（`<`、`=`）の補題はこれから得ている。
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `f`、`sig`: 関数と解決済みのシグネチャ
-- `a`、`b`: 引数の式
-- `ta`、`tb`、`t`: 引数の型と結果の型
-- `g`: 引数の値から呼び出しの結果を決める関数 -/
+* `env` — 実行環境
+* `r` — 行
+* `f`、`sig` — 関数と解決済みのシグネチャ
+* `a`、`b` — 引数の式
+* `ta`、`tb`、`t` — 引数の型と結果の型
+* `g` — 引数の値から呼び出しの結果を決める関数 -/
 theorem Expr.safe_call2 {env : Env} {r : Row} {f : FnRef} {sig : Signature} {a b : Expr}
     {ta tb t : SqlType} {g : Value → Value → Res}
     (happ : ∀ ra rb res, env.reg.Apply env.ctx f sig [ra, rb] res ↔
@@ -1395,9 +1395,9 @@ theorem Expr.safe_call2 {env : Env} {r : Row} {f : FnRef} {sig : Signature} {a b
 **`NOT` は、オペランドがエラーにならない BOOL の式なら、エラーになりえない。**
 
 変数:
-- `c`: 実行時の文脈
-- `r`: 行
-- `a`: オペランドの式 -/
+* `c` — 実行時の文脈
+* `r` — 行
+* `a` — オペランドの式 -/
 theorem Expr.safe_not {c : Ctx} {r : Row} {a : Expr} (ha : a.Safe ⟨Registry.core, c⟩ r .bool) :
     (Expr.call ⟨"$not", false⟩ ⟨[.bool], .bool⟩ [a]).Safe ⟨Registry.core, c⟩ r .bool :=
   Expr.safe_call1 (g := fun v => strict1 notD [v]) (core_not c) (fun v hv => by
@@ -1410,10 +1410,10 @@ theorem Expr.safe_not {c : Ctx} {r : Row} {a : Expr} (ha : a.Safe ⟨Registry.co
 **`IS NULL` は、オペランドがエラーにならない式なら、エラーになりえない。**
 
 変数:
-- `c`: 実行時の文脈
-- `r`: 行
-- `a`: オペランドの式
-- `t`: オペランドの型 -/
+* `c` — 実行時の文脈
+* `r` — 行
+* `a` — オペランドの式
+* `t` — オペランドの型 -/
 theorem Expr.safe_is_null {c : Ctx} {r : Row} {a : Expr} {t : SqlType}
     (ha : a.Safe ⟨Registry.core, c⟩ r t) :
     (Expr.call ⟨"$is_null", false⟩ ⟨[t], .bool⟩ [a]).Safe ⟨Registry.core, c⟩ r .bool :=
@@ -1425,9 +1425,9 @@ theorem Expr.safe_is_null {c : Ctx} {r : Row} {a : Expr} {t : SqlType}
 **INT64 どうしの `<` は、両方のオペランドがエラーにならない INT64 の式なら、エラーになりえない。**
 
 変数:
-- `c`: 実行時の文脈
-- `r`: 行
-- `a`、`b`: オペランドの式 -/
+* `c` — 実行時の文脈
+* `r` — 行
+* `a`、`b` — オペランドの式 -/
 theorem Expr.safe_less_int {c : Ctx} {r : Row} {a b : Expr}
     (ha : a.Safe ⟨Registry.core, c⟩ r .int64) (hb : b.Safe ⟨Registry.core, c⟩ r .int64) :
     (Expr.call ⟨"$less", false⟩ ⟨[.int64, .int64], .bool⟩ [a, b]).Safe ⟨Registry.core, c⟩ r .bool :=
@@ -1454,9 +1454,9 @@ theorem Expr.safe_less_bool {c : Ctx} {r : Row} {a b : Expr}
 **INT64 どうしの `=` は、両方のオペランドがエラーにならない INT64 の式なら、エラーになりえない。**
 
 変数:
-- `c`: 実行時の文脈
-- `r`: 行
-- `a`、`b`: オペランドの式 -/
+* `c` — 実行時の文脈
+* `r` — 行
+* `a`、`b` — オペランドの式 -/
 theorem Expr.safe_equal_int {c : Ctx} {r : Row} {a b : Expr}
     (ha : a.Safe ⟨Registry.core, c⟩ r .int64) (hb : b.Safe ⟨Registry.core, c⟩ r .int64) :
     (Expr.call ⟨"$equal", false⟩ ⟨[.int64, .int64], .bool⟩ [a, b]).Safe ⟨Registry.core, c⟩ r .bool :=
@@ -1485,11 +1485,11 @@ permitted result is the value of the truth table.
 仮定していない。両方が値なら、許される結果は 3 値論理で組み合わせた値だけである。
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `f`、`sig`: 関数と解決済みのシグネチャ
-- `k`: AND か OR か
-- `a`、`b`: オペランドの式 -/
+* `env` — 実行環境
+* `r` — 行
+* `f`、`sig` — 関数と解決済みのシグネチャ
+* `k` — AND か OR か
+* `a`、`b` — オペランドの式 -/
 theorem Expr.safe_conn {env : Env} {r : Row} {f : FnRef} {sig : Signature} {k : Conn} {a b : Expr}
     (happ : ∀ ra rb res, env.reg.Apply env.ctx f sig [ra, rb] res ↔ k.Out ra rb res)
     (ha : a.Safe env r .bool) (hb : b.Safe env r .bool) :
@@ -1521,9 +1521,9 @@ theorem Expr.safe_conn {env : Env} {r : Row} {f : FnRef} {sig : Signature} {k : 
 **`AND` は、両方のオペランドがエラーにならない BOOL の式なら、エラーになりえない。**
 
 変数:
-- `c`: 実行時の文脈
-- `r`: 行
-- `a`、`b`: オペランドの式 -/
+* `c` — 実行時の文脈
+* `r` — 行
+* `a`、`b` — オペランドの式 -/
 theorem Expr.safe_and {c : Ctx} {r : Row} {a b : Expr}
     (ha : a.Safe ⟨Registry.core, c⟩ r .bool) (hb : b.Safe ⟨Registry.core, c⟩ r .bool) :
     (Expr.call ⟨"$and", false⟩ ⟨[.bool, .bool], .bool⟩ [a, b]).Safe ⟨Registry.core, c⟩ r .bool :=
@@ -1534,9 +1534,9 @@ theorem Expr.safe_and {c : Ctx} {r : Row} {a b : Expr}
 **`OR` は、両方のオペランドがエラーにならない BOOL の式なら、エラーになりえない。**
 
 変数:
-- `c`: 実行時の文脈
-- `r`: 行
-- `a`、`b`: オペランドの式 -/
+* `c` — 実行時の文脈
+* `r` — 行
+* `a`、`b` — オペランドの式 -/
 theorem Expr.safe_or {c : Ctx} {r : Row} {a b : Expr}
     (ha : a.Safe ⟨Registry.core, c⟩ r .bool) (hb : b.Safe ⟨Registry.core, c⟩ r .bool) :
     (Expr.call ⟨"$or", false⟩ ⟨[.bool, .bool], .bool⟩ [a, b]).Safe ⟨Registry.core, c⟩ r .bool :=
@@ -1562,11 +1562,11 @@ theorem Expr.safeAll_nil (env : Env) (r : Row) : Expr.SafeAll env r [] :=
 **式の並びは、先頭の式がエラーになりえず、残りの並びもエラーになりえないなら、エラーになりえない。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `a`: 先頭の式
-- `as`: 残りの式の並び
-- `t`: 先頭の式の結果の型 -/
+* `env` — 実行環境
+* `r` — 行
+* `a` — 先頭の式
+* `as` — 残りの式の並び
+* `t` — 先頭の式の結果の型 -/
 theorem Expr.safeAll_cons {env : Env} {r : Row} {a : Expr} {as : List Expr} {t : SqlType}
     (ha : a.Safe env r t) (has : Expr.SafeAll env r as) : Expr.SafeAll env r (a :: as) := by
   obtain ⟨⟨v, hv⟩, hall⟩ := ha
@@ -1598,9 +1598,9 @@ theorem Expr.safeAll_cons_col {env : Env} {r : Row} {i : Nat} {as : List Expr} (
 **行に在る列の参照だけを並べた式の並びは、エラーになりえない（列の型は問わない）。**
 
 変数:
-- `env`: 実行環境
-- `r`: 行
-- `cols`: 参照する列の位置の並び -/
+* `env` — 実行環境
+* `r` — 行
+* `cols` — 参照する列の位置の並び -/
 theorem Expr.safeAll_cols {env : Env} {r : Row} {cols : List Nat} (h : ∀ i ∈ cols, i < r.length) :
     Expr.SafeAll env r (cols.map Expr.col) := by
   induction cols with
@@ -1617,9 +1617,9 @@ query fail.
 ない。**
 
 変数:
-- `env`: 実行環境
-- `q`: クエリ
-- `r`: 行 -/
+* `env` — 実行環境
+* `q` — クエリ
+* `r` — 行 -/
 theorem Query.row_total {env : Env} {q : Query} {r : Row}
     (hf : q.filter.Safe env r .bool) (hs : Expr.SafeAll env r q.select) :
     (∃ x, q.RowSem env r x) ∧ ∀ e, ¬ q.RowErr env r e := by
@@ -1662,10 +1662,10 @@ then the query has a successful outcome and no other outcome.
 前提は `Query.row_total` で示せる。
 
 変数:
-- `env`: 実行環境
-- `q`: クエリ（ORDER BY も LIMIT も無い）
-- `db`: 入力のデータベース
-- `rows`: 参照元のテーブルの行 -/
+* `env` — 実行環境
+* `q` — クエリ（ORDER BY も LIMIT も無い）
+* `db` — 入力のデータベース
+* `rows` — 参照元のテーブルの行 -/
 theorem srcSem_total {env : Env} {q : Query} (hof : q.OrderFree) {db : Database} {rows : Table}
     (hdb : db q.source = some rows)
     (hrow : ∀ r ∈ rows, (∃ x, q.RowSem env r x) ∧ ∀ e, ¬ q.RowErr env r e) :

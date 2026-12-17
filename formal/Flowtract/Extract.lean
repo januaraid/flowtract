@@ -114,6 +114,18 @@ structure Problem where
   detail : String
   deriving DecidableEq, Repr
 
+/-- A description for people that could not be read (for example, it is not written as a
+literal): of what (`kind`, `subject`, as in `Flowtract.Describe.Check.Problem`) and why. It is
+shown as not written and reported as a description problem; nothing else depends on it.
+
+意味: 読めなかった説明 1 つ。何の説明か（種類と、それを指す名前の並び）と、読めなかった理由。
+説明は書かれていないものとして表示し、書き方の問題として報告する。 -/
+structure Unread where
+  kind : String
+  subject : List String
+  why : String
+  deriving DecidableEq, Repr
+
 /-- 意味: 抽出器が 1 つのプロジェクトから取り出した結果の全体。モジュール、宣言、要件の索引、抽出できなかったものの報告、検証対象の説明、目的の構成を持つ。表示モデルはこれだけから作られる。
 
 例: モジュール 5 件、宣言 300 件、索引の要件 12 件からなる抽出結果。 -/
@@ -129,6 +141,8 @@ structure Extraction where
   goals : List Purpose := []
   /-- The structured description of the project; possibly empty. -/
   overview : Describe.OverviewText := {}
+  /-- The descriptions that could not be read; each is shown as not written. -/
+  unread : List Unread := []
   deriving DecidableEq, Repr
 
 /-! ## The project -/
