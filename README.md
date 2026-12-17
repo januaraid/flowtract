@@ -773,7 +773,8 @@ Available now:
   one Windows machine. The licence notices are `distribution/THIRD-PARTY-NOTICES.md`
   and `analyzer/THIRD-PARTY-NOTICES.md`; open points of redistribution are listed in
   docs/completion-plan.md (chapter 6, E45-8). The first development build, `v0.1.0-dev.1`,
-  is a pre-release.
+  is a pre-release; no new binaries are distributed until the licence questions are
+  settled (owner decision 2026-12-17).
 - A **formal semantics of the statements that write a table** (`CREATE OR REPLACE TABLE
   … AS`, `INSERT … SELECT`, `MERGE` by key) and theorems that they agree with the update
   model, under stated premises (`formal/Flowtract/Sql/Dml.lean`, `Sql/DmlEquiv.lean`).
@@ -804,8 +805,13 @@ Available now:
   is complete or a review passed is the owner's judgement**). The state described is
   commit `996a993`; the account is docs/completion-plan.md §3.16 to §3.18, the record
   of the independent reviews docs/formal-review.md (R10 to R23; a review is neither a
-  mathematical guarantee nor an approval), the items waiting for the owner
-  docs/completion-plan.md chapter 6 (E45-1 to E45-13).
+  mathematical guarantee nor an approval), the items it raised and
+  the owner's decisions on them docs/completion-plan.md chapter 6 (E45-1 to E45-13). On
+  2026-12-17 the owner approved the basic design and the work of these phases — not the
+  validity of what was written, nor the unresolved review findings — and ordered phase
+  E5-C1 (readings of formal propositions in words as a product function, and a new
+  prototype of the screens); that work has begun and nothing of it is approved. The
+  bullets below describe the state before that decision.
   - *E4.5.* Local-path packages are copied and compiled again in every run, sources
     and compiled artifacts are read together under the lock, `translate` builds like
     `verify` ([Verifying](#verifying-a-final-table)). The analyzer module is compiled
@@ -922,7 +928,7 @@ Available now:
 Not implemented:
 
 - Verification results in the viewer: only a design and a prototype exist (phase E5-B,
-  above); `flowtract docs` shows no verification result (phase E5-C, not started). The
+  above); `flowtract docs` shows no verification result (phase E5-C2, planned only). The
   work interface for external AI
   beyond the minimum (`describe`, the tasks of `instruct` other than `prove`; E6). A
   search for counterexamples (not planned: candidates are written outside Flowtract).
@@ -1098,8 +1104,9 @@ correctness of the implementation). The implementer's work on phase E3.5 and on 
 approved, whether it is complete is the owner's judgement, and no effort or reduction
 of effort was measured. The implementer's work on E4.5, E5-A and E5-B (state
 `996a993`) is described under [Current status](#current-status); nothing of it is
-approved either, and the work stops there for the owner's review of the prototype
-screens. E5-C and the later phases have not been started.
+approved as to its validity, and the work stopped there for the owner's review of the prototype
+screens. Phase E5-C1 has begun (owner decision 2026-12-17; nothing of it is approved);
+E5-C2 and the later phases have not been started.
 
 ### Commands in the command-line contract
 
