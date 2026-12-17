@@ -399,6 +399,8 @@ structure Out where
   rules : Array String := #[]
   consts : Array String := #[]
   hidden : Nat := 0
+  /-- Every place given, with what must be there: a bound variable, a constant, or anything. -/
+  places : Array (Array Nat × Option (Option Name)) := #[]
 
 abbrev W := StateM Out
 
@@ -420,6 +422,11 @@ def nameText (n : Name) : String :=
 reading and the printed Lean use. -/
 partial def emit (n : N) (p : Array Nat := #[]) : W String := do
   let at_ := ("p", jq (placeText p))
+  let must : Option (Option Name) := match n with
+    | .var _ => some none
+    | .const e _ => some e.constName?
+    | _ => none
+  modify fun s => { s with places := s.places.push (p, must) }
   match n with
   | .leaf e segs => do
     useRule "lean"; useConsts e
@@ -484,6 +491,15 @@ def mathOf (ci : ConstantInfo) : MetaM (Option (String × Option String)) := do
     if !(rebuild n == e) then
       return some (jobj [("none", jq "roundtrip")], none)
     let (j, o) := (emit n).run {}
+    -- the places, checked against the term: a fault here is one of this program
+    let fits : Array Nat × Option (Option Name) → Bool := fun (p, must) =>
+      match partAt e p, must with
+      | none, _ => false
+      | some _, none => true
+      | some x, some none => x.isBVar
+      | some x, some (some c) => x.getAppFn.constName? == some c
+    if !o.places.all fits then
+      return some (jobj [("none", jq "place")], none)
     return some (jobj [("of", jq of), ("m", j), ("rules", jarr (o.rules.toList.map jq)),
       ("vars", jarr o.vars.toList), ("consts", jarr (o.consts.toList.map jq)),
       ("hidden", toString o.hidden)], some (outline (underLams n)))

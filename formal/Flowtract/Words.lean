@@ -24,11 +24,13 @@ reading_phrase translationSources (t : Translation) : "{t}の入力テーブル�
 reading_phrase stepDone (sha : ByteArray → String) (si : StepInput) (f : Cli.Format) (b : Bool) (t : Translation) :
     "{sha}を使って{si}を処理すると変換に成功し、その答えは{t}、{f}、{b}からなる" := step sha si = StepOutput.done f b t
 reading_noun format : "出力形式" := Cli.Format
-reading_phrase fullDb (U : Type) : "宣言された全列を持つデータベース（対象外の列の値の型は{U}）"
-  note "テーブル名から、そのテーブルの行を引く。値の意味を扱わない型の列も、中身を問わずに持つ。" := FullDb U
+reading_phrase fullDb (U : Type) : "宣言された全列を持つデータベース（対象外の列には{U}を使う）"
+  note "テーブル名から、そのテーブルの行を引く。値の意味を扱わない型の列（対象外の列。TIMESTAMP や STRING など）も、中身を問わずに持つ。その中身がどんな型のデータであってもよいことを、型の引数で表す。" := FullDb U
 reading_phrase hasTable {U : Type} (db : FullDb U) (n : String) : "{db}には{n}という名前のテーブルがある" := (db n).isSome = true
 reading_phrase fullConforms {U : Type} (s : List Schema.Table) (db : FullDb U) : "{db}にあるテーブルの内容は、{s}に適合する"
   note "宣言されたテーブルが存在するなら、そのどの行も宣言どおりの数の列を持ち、INT64 と BOOL の列の値は宣言された型を持つ（NULL も許す）。テーブルが存在することまでは述べない。" := FullConforms s db
+reading_phrase fullRequired {U : Type} (s : List Schema.Table) (db : FullDb U) : "{db}にあるテーブルでは、{s}で REQUIRED と宣言された列の値は NULL でない"
+  note "対象は、値の意味を扱う列（いまは INT64 と BOOL）だけである。それ以外の型の列については、何も述べない。" := Verify.FullRequired s db
 reading_phrase keptInput {U : Type} (t : Translation) (db : FullDb U) : "{db}から、{t}が値を扱う列だけを残した入力"
   note "各テーブルの各行から、値の意味を扱う型（いまは INT64 と BOOL）の列の値だけを、順に取り出したもの。行の数は変わらない。" := erase (Verify.layout t) db
 reading_alias keptInputName {U : Type} (t : Translation) (db : FullDb U) : "絞り込み後の入力" := erase (Verify.layout t) db
@@ -99,10 +101,102 @@ open Assist in
 reading_phrase materialsOf (c : Context) (ds : List Digest) : "{ds}のそれぞれに、{c}から引いた本文を添えた一覧"
   note "本文が手に入らない定義も一覧から落とさず、本文なしとして残す。一覧が空のこともある。" := materials c ds
 
+/-! ## The abstract model of a verification (requests, evidence, verdicts) -/
+
+reading_noun verificationRequest : "検証の依頼"
+  note "対象テーブル、仕様の識別情報、実装の識別情報、依存閉包のノード名の並び、命題ごとの証拠をまとめたもの。" := Flowtract.Request
+reading_phrase requestTarget (r : Flowtract.Request) : "{r}の対象テーブル名" := r.target
+reading_phrase requestSpec (r : Flowtract.Request) : "{r}の仕様の識別情報" := r.spec
+reading_phrase requestImpl (r : Flowtract.Request) : "{r}の実装の識別情報" := r.impl
+reading_phrase requestEvidence (r : Flowtract.Request) : "{r}の証拠一覧" := r.evidence
+reading_phrase requestOrder (r : Flowtract.Request) : "{r}の依存閉包のノード名の並び"
+  note "対象テーブルが依存するノードの名前を、依存の順に並べたもの。" := r.closureOrder
+reading_noun digestWord : "識別値"
+  note "内容から計算する識別子（ダイジェスト）。SQL、命題の文、前提の定義、証拠などを、その内容で特定する。" := Digest
+reading_noun implIdentity : "実装の識別情報"
+  note "検証にかける実装の版の内容と、使ったツールの版。" := ImplIdentity
+reading_noun versionIdentity : "実装の版"
+  note "ソースの版、コンパイル済み成果物、依存閉包、実行設定、意味論の識別値。ツールの版は含まない。" := VersionIdentity
+reading_phrase implVersion (i : ImplIdentity) : "{i}が指す実装の版" := i.version
+reading_phrase propKey (p : PropSpec) : "{p}の要件IDと種別" := p.key
+reading_noun proofEvidence : "証拠"
+  note "命題 1 件に対する証拠。どの命題のものか、出どころ、証明したと申告する目標、提出物（証明・反例・時間切れなど）。" := ProofEvidence
+reading_phrase evidenceKey (e : ProofEvidence) : "{e}が対象とする要件IDと種別" := e.key
+reading_phrase evidenceArtifact (e : ProofEvidence) : "{e}の提出物" := e.artifact
+reading_phrase checkersSound (E : Elab) (c : Checkers) : "{c}の答えは、{E}のもとで正しい"
+  note "検査器が「証明を受理」「反例を受理」などと答えたなら、実際にそのとおりであること。検証の外への信頼の条件をまとめたもの。" := CheckersSound E c
+reading_phrase verifySound (c : Checkers) (g : Flowtract.Request → Bool) : "{g}が受け入れる依頼では、{c}のもとで検証の成立の条件が満たされる"
+  note "依頼ごとに真偽を返す判定が健全であること。" := VerifySound c g
+reading_noun elabWord : "SQL の解釈環境"
+  note "関数の登録簿と実行文脈、コンパイル済みの定義の解決、明示された要件ライブラリの組。" := Elab
+reading_noun sqlQuery : "SQL クエリ"
+  note "`SELECT 式の並び FROM テーブル WHERE 条件` の形のクエリ。" := Query
+reading_noun sqlExpr : "SQL の式"
+  note "名前解決を終えた式。列の参照、定数、関数（演算子や AND・OR を含む）の呼び出しのいずれか。" := Sql.Expr
+reading_noun sqlEnv : "SQL の評価環境"
+  note "関数の登録簿と、実行時の文脈（現在時刻、タイムゾーンなど）の組。" := Env
+reading_noun registryWord : "関数登録簿"
+  note "製品が意味を知っている関数・演算子の定義の一覧。" := Registry
+reading_phrase envRegistry (e : Env) : "{e}が使う関数登録簿" := e.reg
+reading_phrase registryConsistent (g : Registry) : "{g}は整合している"
+  note "関数の名前に重複が無く、どの関数の定義も、結果の型や NULL・エラーの扱いの宣言どおりであること。" := g.Consistent
+reading_phrase nodeIncremental {α : Type} (n : NodeProgram α) : "{n}の増分実行の宣言" := n.incremental
+reading_noun dependencyGraph : "依存グラフ" := Dependency.Graph
+reading_phrase queryMeaning (env : Env) (q : Query) : "{env}のもとでの{q}の意味"
+  note "入力データベースごとに、許される実行結果（成功して得られるテーブル、または失敗）を定める。" := srcSem env q
+reading_phrase evidenceVerdictWords (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) (e : ProofEvidence) :
+    "{s}と{v}から{p}について生成した証明目標に対して、{c}で{e}を検査した判定" := evidenceVerdict c s v p e
+reading_phrase rowResultWords (c : Checkers) (r : Flowtract.Request) (p : PropSpec) : "{c}で検査した{r}の、{p}の結果" := rowResult c r p
+reading_phrase reportOf (c : Checkers) (r : Flowtract.Request) : "{c}で{r}を検証した報告書" := mkReport c r
+reading_phrase verifyHolds (c : Checkers) (r : Flowtract.Request) : "{c}による{r}の検証は成立する"
+  note "基準の定義 `verify` が真を返すこと。" := verify c r = true
+reading_phrase verifyValue (c : Checkers) (r : Flowtract.Request) : "{c}による{r}の検証の成否（真偽値）" := verify c r
+reading_phrase goalOf (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) (used : AssumptionSet) :
+    "{s}、{v}、{p}、前提{used}から生成した証明目標" := genGoal s v p used
+reading_phrase closureStatusOf (c : Checkers) (v : VersionIdentity) : "{c}で調べた{v}の依存閉包の状態" := closureStatus c v
+reading_noun closureSupported : "対応範囲内の状態"
+  note "依存閉包の全ノードが解決でき、更新方式に意味が定められており、変換でき、型が合っている状態。" := ClosureStatus.supported
+reading_noun verdictProved : "証明済みの判定" := Verdict.proved
+reading_noun verdictRefuted : "反証の判定" := Verdict.refuted
+reading_noun resultProved : "証明済みの結果" := Result.proved
+reading_noun resultNotProved : "未証明の結果" := Result.notProved
+reading_phrase precheckOf (c : Checkers) (r : Flowtract.Request) (p : PropSpec) : "{c}で調べた、{r}の{p}の検査を形式化された意味論の中で行えない理由"
+  note "行えるときは「値なし」。" := propositionPrecheck c r p
+reading_phrase goalClaim (E : Elab) (g : Goal) : "{g}が{E}のもとで主張すること" := g.denote E
+reading_noun invocation : "コマンドの呼び出し"
+  note "確認を通った呼び出し。どの操作かと、指定されたオプションと値の並び。" := Cli.Invocation
+
+reading_phrase semanticsOf (I S : Type) : "{I}から{S}への実行の意味"
+  note "入力ごとに、どの結果が許されるかを定める関係。1 つの入力に複数の結果が許されることがある。" := Semantics I S
+reading_phrase nodeProgramOf (α : Type) : "ノードの定義（クエリは{α}）"
+  note "テーブルを作るクエリと、増分更新のノードなら増分実行の宣言。" := NodeProgram α
+reading_phrase incrementalOf (α : Type) : "増分実行の宣言（クエリは{α}）"
+  note "増分クエリ、更新方式、全件更新のクエリと、全件更新を許すかどうか。" := Incremental α
+reading_phrase nodeMeaning {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) :
+    "{sem}でクエリを解釈したときの、名前{n}のノード{P}の実行の意味"
+  note "増分更新のノードでは、許されるどの実行（増分実行と、許されるなら全件更新）の結果も許される。" := nodeSem sem n P
+reading_phrase queryMeaningIn (env : Env) : "{env}のもとでの SQL クエリの意味" := srcSem env
+reading_phrase reportExitClass (x : Report) : "{x}の終了の大分類" := x.exitClass
+reading_noun adapterJson : "JSON の値" := Adapter.Json
+reading_noun nodeDefinition : "ノードのコンパイル済みの定義"
+  note "ノードの種別、作成のクエリのコンパイル済み SQL、増分更新のノードならその宣言、意味を定めていない宣言された機能の一覧。" := Adapter.Definition
+reading_noun adapterExtraction : "コンパイル結果から読み取ったもの"
+  note "どのフレームワークか、コンパイル結果を書いたツールの名前と版、検証の対象になる内容。" := Adapter.Extraction
+reading_noun adapterContent : "読み取った検証対象の内容" note "ノードの一覧と、宣言されたソースの名前の一覧。" := Adapter.Content
+reading_phrase contentNodes (c : Adapter.Content) : "{c}のノード一覧" := c.nodes
+reading_noun counterexampleData : "反例のデータ"
+  note "宣言された外部入力テーブルそれぞれの内容、提示する実行の結果、作成者の覚え書き。" := Verify.Counterexample
+reading_noun columnTypes : "列の型の並び" note "テーブルの各列の型を、位置の順に並べたもの（列名は持たない）。" := Sql.Schema
+reading_noun signatureWord : "解決済みのシグネチャ" note "1 つの関数呼び出しについて決まった、引数の型の並びと結果の型。" := Sql.Signature
+reading_noun grantWord : "許可の根拠" note "一回のコマンド実行に与えられる許可の根拠。コマンドの呼び出し内容だけからなる。" := Effects.Grant
+reading_phrase specDigestOf (s : SpecIdentity) : "{s}の仕様の本文の識別値" := s.specDigest
+reading_phrase evidenceGoal (e : ProofEvidence) : "{e}が証明したと申告する証明目標" := e.goal
+reading_phrase invocationOperation (v : Cli.Invocation) : "{v}が選んだ操作" := v.operation
+
 /-! ## Names of variables -/
 
 reading_names Flowtract.Assist.formalize_package : target => "指定された対象テーブル名"
-reading_names Flowtract.Verify.verified_run : U => "型U", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
+reading_names Flowtract.Verify.verified_run : U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
   user => "使用する前提", as => "使用する前提の定義一覧", a => "前提の参照", "a#2" => "個々の前提", db => "入力データベース",
   "t#2" => "出力テーブル", "t#3" => "出力テーブル", "t#4" => "出力テーブル"
 

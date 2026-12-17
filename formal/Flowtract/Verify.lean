@@ -524,7 +524,9 @@ theorem runGoal_single (m : Model) (q : Query)
 
 reading_noun modelWords : "形式モデル" note "コンパイル済み SQL から作ったモデル。対象テーブル名、入力テーブルの宣言、依存するすべてのテーブルとビューの SQL を含む。" := Model
 reading_phrase conformWords (m : Model) (db : Database) : "{db}には、{m}の入力テーブルがすべて宣言どおりにある"
-  note "宣言されたどの入力テーブルも存在し、どの行も、宣言された型の値（NULL を含む）を持つ。" := inputsConform m db
+  note "宣言されたどの入力テーブルも存在し、どの行も、宣言された型の値を持つ。NULL は許すが、REQUIRED と宣言された列の値は NULL でない。" := inputsConform m db
+reading_phrase inputRowWords (t : Schema.Table) (r : Row) : "{r}は、{t}の宣言に合う行である"
+  note "値を扱う列（いまは INT64 と BOOL）の数だけ値があり、それぞれが宣言された型の値（NULL を含む）で、REQUIRED と宣言された列の値は NULL でない。" := InputRow t r
 reading_phrase admissibleWords (m : Model) (as : List AssumptionDef) (db : Database) : "{db}は、{m}と{as}が定める入力の条件を満たす"
   note "宣言されたどの入力テーブルも宣言どおりに存在し、並べた前提がどれも成り立つこと。" := Admissible m as db
 reading_phrase postGoalWords (m : Model) (rd : ReqDef) (as : List AssumptionDef) : "前提{as}のもとで、{m}の実行が成功したときの出力は、{rd}の条件を満たす"

@@ -109,8 +109,20 @@ def usedIn (env : Environment) (written : List Name) : Array Name := Id.run do
           out := out.push c
   return out.qsort fun a b => a.toString < b.toString
 
-def catalogOf (env : Environment) (written : List Name) : IO (Except String Catalog) := do
-  let v ← runCore env 0 do (← collect).withNames env (usedIn env written)
+/-- The words for Lean's own library (equality, order, lists, …), read from the compiled
+module `Flowtract.Reading.Ja` on the search path, so that every project has them, also one
+that imports no module of Flowtract. Empty if the module is not found: definitions are then
+shown by their names, and nothing else changes. -/
+def basics : IO (Array Entry) := do
+  try
+    let env ← importModules #[{ module := jaModule }] {}
+    let v ← runCore env 0 (collect #[])
+    -- with the words that name a field of a structure
+    return (v.entries ++ (v.fieldWords.toArray.map (·.2))).qsort fun a b => a.name.toString < b.name.toString
+  catch _ => return #[]
+
+def catalogOf (basics : Array Entry) (env : Environment) (written : List Name) : IO (Except String Catalog) := do
+  let v ← runCore env 0 do (← collect basics).withNames env (usedIn env written)
   match v.grammar with
   | none => return .error "the words of the vocabulary do not make a grammar"
   | some g => return .ok { vocabulary := v, grammar := g, index := Flowtract.Reading.Index.build g }

@@ -287,6 +287,13 @@ reading_word drop {α : Type u} (n : Nat) (l : List α) : "{l}の先頭から{n}
 reading_word reverse {α : Type u} (l : List α) : "{l}を逆順にしたリスト" := l.reverse
 reading_word flatten {α : Type u} (l : List (List α)) : "{l}の要素のリストを順につなげたリスト" := l.flatten
 reading_word flatMap {α : Type u} {β : Type v} (f : α → List β) (l : List α) : "{l}の各要素に{f}を適用した結果のリストを順につなげたリスト" := l.flatMap f
+reading_word find_ {α : Type u} (p : α → Bool) (l : List α) : "{l}の要素のうち、{p}の結果が真になる最初の要素（無ければ値なし）" := l.find? p
+reading_word eraseDups_ {α : Type u} [BEq α] (l : List α) : "{l}から、それより前に同じ要素がある要素を除いたリスト" := l.eraseDups
+reading_word foldl_ {α : Type u} {β : Type v} (f : α → β → α) (init : α) (l : List β) : "{init}から始めて、{l}の要素を先頭から順に{f}で畳み込んだ値" := l.foldl f init
+reading_word exceptOf (ε : Type u) (α : Type v) : "{α}（失敗のときは{ε}）" := Except ε α
+reading_word exceptOk {ε : Type u} {α : Type v} (a : α) : "成功（{a}）" := (Except.ok a : Except ε α)
+reading_word exceptError {ε : Type u} {α : Type v} (e : ε) : "失敗（{e}）" := (Except.error e : Except ε α)
+reading_word byteArray : "バイト列" := ByteArray
 reading_word pair {α : Type u} {β : Type v} (a : α) (b : β) : "（{a}、{b}）" := (a, b)
 reading_word fst {α : Type u} {β : Type v} (p : α × β) : "{p}の1つ目の成分" := p.1
 reading_word snd {α : Type u} {β : Type v} (p : α × β) : "{p}の2つ目の成分" := p.2

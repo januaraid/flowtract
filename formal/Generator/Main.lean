@@ -183,17 +183,19 @@ def aboutJ (doc : Option String) : String :=
         let key := (keys.find? (fun k => l.startsWith k)).getD ""
         some (joinLines (((l.drop key.length).toString.trimAscii.toString :: rest.takeWhile (· ≠ "")).filter (· ≠ "")))
     let vars := ((lines.dropWhile (fun l => l ≠ "変数:" && l ≠ "変数：")).drop 1).takeWhile (·.startsWith "* `")
-    let var (l : String) : Option String :=
+    -- several variables may share a line: `` * `a`、`b` — … ``
+    let var (l : String) : List String :=
       match (l.drop 3).toString.splitOn "` — " with
       | name :: rest@(_ :: _) =>
         let text := "` — ".intercalate rest
-        match text.splitOn "。例: " with
-        | role :: ex@(_ :: _) => some (arr [q name, q role, q ("。例: ".intercalate ex)])
-        | _ => some (arr [q name, q text, "null"])
-      | _ => none
+        (name.splitOn "`、`").map fun name =>
+          match text.splitOn "。例: " with
+          | role :: ex@(_ :: _) => arr [q name, q role, q ("。例: ".intercalate ex)]
+          | _ => arr [q name, q text, "null"]
+      | _ => []
     let mean := para ["意味:", "意味："]
     let ex := para ["例:", "例："]
-    let vs := vars.filterMap var
+    let vs := vars.flatMap var
     if mean.isNone && ex.isNone && vs.isEmpty then "null"
     else obj [("mean", opt q mean), ("ex", opt q ex), ("vars", arr vs)]
 
@@ -741,7 +743,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let viewsOf ← Views.all (graft core env) (written x names fun _ => true) expected
   let tv ← IO.monoMsNow
   -- the readings in words, each compared with its proposition; without them the catalog is whole
-  let (readingOf, vocabulary, counts) ← try Readings.all (Readings.prepare core env) (written x names fun _ => true)
+  let (readingOf, vocabulary, counts) ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true)
     catch e => pure ({}, "null", s!"none: {e}")
   let tr ← IO.monoMsNow
   let cmp ← match baseline with
