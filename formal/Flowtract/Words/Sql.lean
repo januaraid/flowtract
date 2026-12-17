@@ -78,11 +78,15 @@ reading_phrase statedFor (s : SpecIdentity) (p : PropSpec) : "{s}が{p}に明示
 reading_noun reqDef : "要件の文" note "対象テーブル名、その列の型、満たすべき条件の組。" := ReqDef
 reading_phrase reqTarget (d : ReqDef) : "{d}の対象テーブル名" := d.target
 reading_phrase reqColumns (d : ReqDef) : "{d}の列の型" := d.columns
+reading_phrase reqCondition (d : ReqDef) : "{d}の条件" := d.post
 reading_phrase reqPost (d : ReqDef) (db : Database) (t : Table) : "{d}の条件は、{db}と{t}の組について成り立つ" := d.post db t
 reading_noun assumptionSet : "前提の参照一覧" note "前提を、名前と識別値の組で指したもののリスト。" := AssumptionSet
 reading_noun assumptionDef : "前提の定義" := AssumptionDef
 reading_phrase assumptionTables (d : AssumptionDef) : "{d}の対象テーブル名一覧" := d.tables
-reading_phrase assumptionHolds (d : AssumptionDef) (db : Database) : "{d}の条件は、{db}で成り立つ"
+reading_phrase assumptionAbsent (d : AssumptionDef) : "{d}が無いと述べるテーブル名一覧" := d.absent
+reading_phrase assumptionCondition (d : AssumptionDef) : "{d}の条件" := d.pred
+reading_phrase assumptionPred (d : AssumptionDef) (db : Database) : "{d}の条件は、{db}で成り立つ" := d.pred db
+reading_phrase assumptionHolds (d : AssumptionDef) (db : Database) : "{d}が、{db}で成り立つ"
   note "前提が「存在しない」と述べるテーブルが入力に無く、前提が挙げたテーブルだけを残した入力が、前提の条件を満たすこと。" := d.holds db
 reading_noun reqLib : "定義集" note "要件の文と前提の定義を、識別値から引く表。" := ReqLib
 reading_phrase reqLookup (l : ReqLib) (d : Digest) (r : ReqDef) : "{l}には{d}の定義があり、それは{r}である" := l.req d = some r

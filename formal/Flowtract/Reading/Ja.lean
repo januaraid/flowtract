@@ -151,6 +151,13 @@ def explanations : List (String × String) := [
   ("mem-list", "x ∈ l は、リスト l に x が要素として現れることを表す。l は集合ではなくリストで、同じ値が何回現れていてもよく、並び順は問わない。"),
   ("subset-list", "l₁ ⊆ l₂ は、リスト l₁ のどの要素も l₂ に現れることを表す。現れる回数と並び順は問わない（集合の包含ではなく、リストについての関係）。")]
 
+/-- 意味: 読み下しの表と、読めない部分の見出し。画面はここから取り、文を作らない。 -/
+def labels : List (String × String) := [
+  ("subjects", "対象"), ("names", "呼び名"), ("premises", "前提"), ("conclusion", "結論"),
+  ("item", "項目"), ("content", "内容"),
+  ("unread", "この部分は日本語にできないので、Lean の原文で示す。"),
+  ("none", "この命題の読み下しは、命題に戻ることを確かめられなかったので、示さない。Lean の原文を見る。")]
+
 def explain (id : String) : String := (explanations.find? (·.1 == id)).elim "" (·.2)
 
 /-! ## The values the explanations state

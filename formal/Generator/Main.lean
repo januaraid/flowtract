@@ -4,6 +4,7 @@ import Generator.Views
 import Generator.Schemas
 import Generator.Formal
 import Generator.Structured
+import Generator.Reading.Json
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -234,11 +235,11 @@ def descriptionProblemJ (p : Describe.Check.Problem) : String :=
   obj [("kind", q p.kind), ("subject", strs p.subject), ("fault", q p.fault.key),
     ("about", q p.fault.subject), ("text", q p.fault.describe)]
 
-def declJ (printedOf viewsOf : Std.HashMap String String) (v : DeclView) : String :=
+def declJ (printedOf readingOf viewsOf : Std.HashMap String String) (v : DeclView) : String :=
   let c := v.decl
   let e := c.entry
   obj ([
-    ("pp", printedOf[e.name]?.getD "null"), ("views", viewsOf[e.name]?.getD "null"),
+    ("pp", printedOf[e.name]?.getD "null"), ("reading", readingOf[e.name]?.getD "null"), ("views", viewsOf[e.name]?.getD "null"),
     ("name", q e.name), ("kind", kindJ e.kind), ("digest", q c.digest), ("module", q c.module),
     ("lines", opt (fun (a, b) => arr [toString a, toString b]) c.lines),
     ("external", bool c.external), ("parent", opt q c.parent), ("axioms", strs c.axioms),
@@ -481,11 +482,11 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
       else none))]
 
 def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Compared)
-    (printedOf viewsOf : Std.HashMap String String) (header : List (String × String)) : IO Unit := do
+    (printedOf readingOf viewsOf : Std.HashMap String String) (header : List (String × String)) : IO Unit := do
   -- content identity → name of the first declaration that has it (as `Extraction.byDigest`)
   let names : Std.HashMap String String :=
     x.decls.foldl (fun m c => m.insertIfNew c.digest c.entry.name) {}
-  h.putStr ("{\"format\":\"flowtract-display-4\"," ++ ",".intercalate
+  h.putStr ("{\"format\":\"flowtract-display-5\"," ++ ",".intercalate
     (header.map fun (k, v) => q k ++ ":" ++ v) ++ ",\"modules\":[")
   let mut first := true
   for m in d.modules do
@@ -498,14 +499,14 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
     for v in m.decls do
       if !f then h.putStr ","
       f := false
-      h.putStr (declJ printedOf viewsOf v)
+      h.putStr (declJ printedOf readingOf viewsOf v)
     h.putStr "]}"
   h.putStr "],\"unplaced\":["
   first := true
   for v in d.unplaced do
     if !first then h.putStr ","
     first := false
-    h.putStr (declJ printedOf viewsOf v)
+    h.putStr (declJ printedOf readingOf viewsOf v)
   h.putStr "],\"requirements\":["
   first := true
   for g in d.catalog.general do
@@ -723,6 +724,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   -- the concise notation, by Lean's pretty printer with the tables of the distribution
   let core ← try coreEnvironment catch e => IO.eprintln s!"Lean distribution: {e}"; return 5
   let printedOf ← printAll (graft core env) (written x names fun _ => true)
+  let tv0 ← IO.monoMsNow
   -- the views: condition structure, tables, data structure
   let expected : Std.HashMap String String :=
     (d.modules.flatMap (·.decls)).foldl (fun m v =>
@@ -730,6 +732,10 @@ unsafe def run (argv : List String) : IO UInt32 := do
       else m.insert v.decl.entry.name (Views.outline v.signature)) {}
   let viewsOf ← Views.all (graft core env) (written x names fun _ => true) expected
   let tv ← IO.monoMsNow
+  -- the readings in words, each compared with its proposition; without them the catalog is whole
+  let (readingOf, vocabulary, counts) ← try Readings.all (Readings.prepare core env) (written x names fun _ => true)
+    catch e => pure ({}, "null", s!"none: {e}")
+  let tr ← IO.monoMsNow
   let cmp ← match baseline with
     | some (benv, bx, bnames) => do
       let dc := d.declChanges.getD ⟨[], [], []⟩
@@ -743,13 +749,14 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let t4 ← IO.monoMsNow
   try
     IO.FS.withFile out .write fun h =>
-      displayJ h x d cmp printedOf viewsOf [("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
+      displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary), ("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
         ("limit", toString a.limit), ("compared", bool baseline.isSome),
         ("symbols", Math.rulesJ)]
   catch e => IO.eprintln s!"output {out}: {e}"; return 5
   let t5 ← IO.monoMsNow
   IO.eprintln s!"declarations {n}, requirements {d.catalog.general.length}, diagnostics {d.diagnostics.length}"
-  IO.eprintln s!"time ms: load {t1 - t0}, extract {t2 - t1}, model {t3 - t2}, notation {tv - t3}, views {t4 - tv}, write {t5 - t4}"
+  IO.eprintln s!"readings: {counts}"
+  IO.eprintln s!"time ms: load {t1 - t0}, extract {t2 - t1}, model {t3 - t2}, notation {tv0 - t3}, views {tv - tv0}, readings {tr - tv}, write {t5 - t4}"
   return 0
 
 /-- An exception that reaches this point was raised after the arguments were accepted and is

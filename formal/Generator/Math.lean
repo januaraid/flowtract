@@ -416,50 +416,64 @@ def bkNat' : BinderInfo → Nat
 def nameText (n : Name) : String :=
   if n.hasMacroScopes || n.isAnonymous then "_" else n.toString
 
-partial def emit : N → W String
+/-- `p` is the place of the node in the proposition (`Generator.placeText`), the same that the
+reading and the printed Lean use. -/
+partial def emit (n : N) (p : Array Nat := #[]) : W String := do
+  let at_ := ("p", jq (placeText p))
+  match n with
   | .leaf e segs => do
     useRule "lean"; useConsts e
-    return jobj [("k", jq "lean"), ("t", segs)]
+    return jobj [("k", jq "lean"), ("t", segs), at_]
   | .var fv => do
     let id := (← get).ids[fv.fvarId!]?
-    return jobj [("k", jq "var"), ("v", match id with | some i => toString i | none => "null")]
+    return jobj [("k", jq "var"), ("v", match id with | some i => toString i | none => "null"), at_]
   | .const e shown => do
     useConsts e
     let rule := if e.isConstOf ``True then "true" else if e.isConstOf ``False then "false" else ""
     if rule != "" then useRule rule
-    return jobj ([("k", jq "const"), ("n", jq (e.constName!.toString (escape := true))), ("t", jq shown)] ++
+    return jobj ([("k", jq "const"), ("n", jq (e.constName!.toString (escape := true))), ("t", jq shown), at_] ++
       (if rule != "" then [("r", jq rule)] else []))
-  | .lit _ kind text => return jobj [("k", jq kind), ("t", jq text)]
+  | .lit _ kind text => return jobj [("k", jq kind), ("t", jq text), at_]
   | .op rule head cs => do
     useRule rule
     -- what the rule does not show: instances and types
     if rule.endsWith "-inst" || rule == "beq" || rule == "bne" then useConsts head
-    let js ← cs.toList.mapM emit
-    return jobj [("k", jq "op"), ("r", jq rule), ("c", jarr js)]
+    let before := head.getAppNumArgs
+    let js ← cs.mapIdxM fun i c => emit c <|
+      if rule == "imp" then p.push i
+      -- an element of a written list: in the tail of the ones before it
+      else if rule == "list" then p ++ Array.replicate i 3 |>.push 2
+      else p.push (before + i + 1)
+    return jobj [("k", jq "op"), ("r", jq rule), ("c", jarr js.toList), at_]
   | .app rule fn args => do
     useRule rule
-    let f ← emit fn
+    -- the arguments of a field of a structure come after those of the field itself
+    let (f, before) ← match fn with
+      | .proj head .. => pure (← emit fn p, head.getAppNumArgs + 1)
+      | _ => pure (← emit fn (p.push 0), 0)
+    let mut i := before
     let mut js : List String := []
     let mut hidden := 0
     for a in args do
+      i := i + 1
       match a with
       | .inl e => hidden := hidden + 1; useConsts e
-      | .inr n => js := js ++ [← emit n]
+      | .inr n => js := js ++ [← emit n (p.push i)]
     modify fun s => { s with hidden := s.hidden + hidden }
-    return jobj [("k", jq "app"), ("r", jq rule), ("f", f), ("c", jarr js), ("h", toString hidden)]
+    return jobj [("k", jq "app"), ("r", jq rule), ("f", f), ("c", jarr js), ("h", toString hidden), at_]
   | .proj head x field name => do
     useRule "proj"; useConsts head
-    return jobj [("k", jq "proj"), ("c", jarr [← emit x]), ("f", jq field), ("n", jq name)]
-  | .bind kind _ n bi ty tySegs fv dep prop body => do
+    return jobj [("k", jq "proj"), ("c", jarr [← emit x (p.push (head.getAppNumArgs + 1))]), ("f", jq field), ("n", jq name), at_]
+  | .bind kind _ n' bi ty tySegs fv dep prop body => do
     useRule kind; useConsts ty
     let vid := (← get).vars.size
-    let entry := jobj [("v", toString vid), ("n", jq (nameText n)), ("by", jq kind),
+    let entry := jobj [("v", toString vid), ("n", jq (nameText n')), ("by", jq kind),
       ("bk", toString (bkNat' bi)), ("p", if prop then "true" else "false"),
       ("used", if dep then "true" else "false"), ("ty", tySegs)]
     let key := fv.fvarId!
     modify fun s => { s with ids := s.ids.insert key vid, vars := s.vars.push entry }
-    let b ← emit body
-    return jobj [("k", jq kind), ("v", toString vid), ("c", jarr [b])]
+    let b ← emit body (if kind == "ex" then p ++ #[2, 1] else p.push 1)
+    return jobj [("k", jq kind), ("v", toString vid), ("c", jarr [b]), at_]
 
 /-- The formula of a statement, or of the body of a definition that is a proposition; with
 the outline of its connectives. `none`: no formula (not a proposition). -/

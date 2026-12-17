@@ -103,7 +103,7 @@ reading_phrase materialsOf (c : Context) (ds : List Digest) : "{ds}のそれぞ�
 
 reading_names Flowtract.Assist.formalize_package : target => "指定された対象テーブル名"
 reading_names Flowtract.Verify.verified_run : U => "型U", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
-  user => "使用する前提", as => "使用する前提の定義一覧", a => "前提の参照", db => "入力データベース",
+  user => "使用する前提", as => "使用する前提の定義一覧", a => "前提の参照", "a#2" => "個々の前提", db => "入力データベース",
   "t#2" => "出力テーブル", "t#3" => "出力テーブル", "t#4" => "出力テーブル"
 
 end Flowtract.Words

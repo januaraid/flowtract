@@ -49,7 +49,7 @@ def declarations (env : Environment) (roots : List Name) : List Name := Id.run d
       let u := userName n
       if u.isInternalDetail || isMatcherName n || isRecCore env n || isAuxRecursor env n || isNoConfusion env n then continue
       if (declRangeExt.find? (level := .server) env n).isNone then continue
-      if vocabularyTypes.any ci.type.getAppFn.isConstOf then continue
+      if givesWords ci then continue
       match ci with
       | .thmInfo _ | .defnInfo _ | .inductInfo _ => out := out.push n
       | _ => pure ()

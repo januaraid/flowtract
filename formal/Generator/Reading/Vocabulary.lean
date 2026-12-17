@@ -166,6 +166,10 @@ def jaRules : Std.HashMap String Rule := Flowtract.Reading.Ja.rules.foldl (fun m
 def vocabularyTypes : List Name :=
   [``Flowtract.Reading.Phrase, ``Flowtract.Reading.Alias, ``Flowtract.Reading.VariableNames]
 
+/-- Whether a declaration gives words (a phrase, a short name, names of variables). -/
+def givesWords (ci : ConstantInfo) : Bool :=
+  vocabularyTypes.any ci.type.getForallBody.getAppFn.isConstOf
+
 /-- All declarations of words in the loaded modules. The language module has the same words
 for an operation on several types (which is meant is decided by the types on the way back).
 Two phrases of a project with the same words, or with words that look the same, are both

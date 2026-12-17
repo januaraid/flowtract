@@ -63,6 +63,13 @@ def Segs.push' (a : Segs) (s : String) : Segs :=
   | some (.text t) => a.pop.push (.text (t ++ s))
   | _ => a.push (.text s)
 
+/-- Whether a printed part has tagged parts inside. A symbol between its arguments is tagged
+as the function of the whole: such a tag is not the name of the constant alone. -/
+partial def hasTag : Widget.TaggedText (Nat × Nat) → Bool
+  | .text _ => false
+  | .append xs => xs.any hasTag
+  | .tag _ _ => true
+
 partial def segsOf (infos : SubExpr.PosMap Elab.Info) (acc : Segs) :
     Widget.TaggedText (Nat × Nat) → Segs
   | .text s => acc.push' s
@@ -73,7 +80,9 @@ partial def segsOf (infos : SubExpr.PosMap Elab.Info) (acc : Segs) :
       | some (.ofDelabTermInfo i) => some i.toTermInfo.expr
       | _ => none
     match e?.map (·.consumeMData) with
-    | some (Expr.const c _) => acc.push (Seg.const (c.toString (escape := true)) sub.stripTags)
+    | some (Expr.const c _) =>
+      if hasTag sub then segsOf infos acc sub
+      else acc.push (Seg.const (c.toString (escape := true)) sub.stripTags)
     | _ => segsOf infos acc sub
 
 /-- Number of nodes of an expression, up to a bound. -/
@@ -167,6 +176,78 @@ def printed (ci : ConstantInfo) : MetaM Printed := do
       params := some ps
       body := some bd
   return { signature, statement, params, body }
+
+/-! ## Places -/
+
+/-- The place of a part of a term: 0 the function, `i + 1` the argument `i` of an application;
+0 the type, 1 the body of a binder; 0 type, 1 value, 2 body of a `let`. Written with one
+character for each step, so that a place begins with the places around it. -/
+def placeText (p : Array Nat) : String :=
+  let digits := "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".toList
+  p.foldl (fun s i => match digits[i]? with
+    | some c => s.push c
+    | none => s ++ "~" ++ toString i ++ "~") ""
+
+/-- The place for a path of Lean's printer, where an application has one argument. A path to
+a function with some of its arguments is the place of the whole application; nothing for a
+path that is not in the term. -/
+partial def placeOf (e : Expr) (path : List Nat) (acc : Array Nat := #[]) : Option (Array Nat) :=
+  match e with
+  | .mdata _ b => placeOf b path acc
+  | .app .. => Id.run do
+    let n := e.getAppNumArgs
+    let mut rest := path
+    let mut k := 0
+    while k < n && rest.head? == some 0 do
+      rest := rest.tail
+      k := k + 1
+    if rest.isEmpty then return some (if k == n then acc.push 0 else acc)
+    if k == n then return placeOf e.getAppFn rest (acc.push 0)
+    if rest.head? != some 1 then return none
+    return placeOf (e.getArg! (n - 1 - k)) rest.tail (acc.push (n - k))
+  | .lam _ t b _ | .forallE _ t b _ =>
+    match path with
+    | [] => some acc
+    | 0 :: r => placeOf t r (acc.push 0)
+    | 1 :: r => placeOf b r (acc.push 1)
+    | _ => none
+  | .letE _ t v b _ =>
+    match path with
+    | [] => some acc
+    | 0 :: r => placeOf t r (acc.push 0)
+    | 1 :: r => placeOf v r (acc.push 1)
+    | 2 :: r => placeOf b r (acc.push 2)
+    | _ => none
+  | _ => if path.isEmpty then some acc else none
+
+/-- The printed term cut into runs, each with the innermost place it belongs to and, for the
+name of a constant, that name. -/
+partial def runsOf (e : Expr) (infos : SubExpr.PosMap Elab.Info) (here : Array Nat) (acc : Array (String × Array Nat × String)) :
+    Widget.TaggedText (Nat × Nat) → Array (String × Array Nat × String)
+  | .text s =>
+    if s.isEmpty then acc else
+    match acc.back? with
+    | some (t, p, "") => if p == here then acc.pop.push (t ++ s, p, "") else acc.push (s, here, "")
+    | _ => acc.push (s, here, "")
+  | .append xs => xs.foldl (runsOf e infos here) acc
+  | .tag (n, _) sub =>
+    let p := (placeOf e (SubExpr.Pos.toArray n).toList).getD here
+    let x? : Option Expr := match infos.get? n with
+      | some (.ofTermInfo i) => some i.expr
+      | some (.ofDelabTermInfo i) => some i.toTermInfo.expr
+      | _ => none
+    match x?.map (·.consumeMData) with
+    | some (Expr.const c _) =>
+      if hasTag sub then runsOf e infos (if p.back? == some 0 then p.pop else p) acc sub
+      else acc.push (sub.stripTags, p, c.toString (escape := true))
+    | _ => runsOf e infos p acc sub
+
+def ppRuns (e : Expr) (width : Nat := 92) : MetaM (Option (Array (String × Array Nat × String))) := do
+  if sizeUpTo printBound e > printBound then return none
+  try
+    let ⟨fmt, infos⟩ ← withOptions (·.setBool `pp.tagAppFns true) (PrettyPrinter.ppExprWithInfos e)
+    return some (runsOf e infos #[] #[] (Widget.TaggedText.prettyTagged fmt (w := width)))
+  catch _ => return none
 
 /-! ## JSON -/
 

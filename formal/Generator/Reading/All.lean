@@ -76,6 +76,12 @@ def fieldsOf (d : DefinitionVal) : MetaM (Option Expr) := do
     let some last := parts.back? | return none
     return some (← mkForallFVars xs (parts.pop.foldr (fun a b => mkApp2 (.const ``And []) a b) last))
 
+/-- The proposition a definition is read as, and how it was made: `fields` (`fieldsOf`) or
+`definition` (`definitionOf`). -/
+def saidBy (d : DefinitionVal) : MetaM (Option (String × Expr)) := do
+  if let some e ← fieldsOf d then return some ("fields", e)
+  return (← definitionOf d).map (("definition", ·))
+
 /-- Definitions the readings may name: what the written declarations use, in a fixed order. -/
 def usedIn (env : Environment) (written : List Name) : Array Name := Id.run do
   let mut seen : Std.HashSet Name := {}
@@ -119,7 +125,7 @@ def readDeclaration (cat : Catalog) (env : Environment) (n : Name) : IO (Option 
   match ci with
   | .thmInfo t => guarded do return some (← readOne cat n t.type)
   | .defnInfo d => guarded do
-    let some e ← (do if let some e ← fieldsOf d then return some e else definitionOf d) | return none
+    let some (_, e) ← saidBy d | return none
     return some (← readOne cat n e true)
   | _ => return none
 
