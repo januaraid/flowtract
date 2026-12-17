@@ -1,0 +1,885 @@
+/* Flowtract: screen prototype of E5-C1 (requirement pages with readings). Not the product catalog.
+ *
+ * Draws catalog data written by the product's generator; decides nothing. Every sentence of a reading arrives as
+ * data (`lines` of reading/<n>.json) and is drawn character for character: nothing is added, changed or dropped.
+ * Data is untrusted: every text reaches the page through textContent, every address is built here from encoded
+ * segments, nothing is loaded from elsewhere. No branch depends on the name of a requirement or a declaration. */
+(function () {
+  'use strict';
+  var MML = 'http://www.w3.org/1998/Math/MathML';
+
+  /* ---------- DOM ---------- */
+  function h(tag, attrs) {
+    var e = document.createElement(tag), i, k;
+    if (attrs) for (k in attrs) {
+      if (!Object.prototype.hasOwnProperty.call(attrs, k) || attrs[k] == null || attrs[k] === false) continue;
+      if (k === 'class') e.className = attrs[k];
+      else if (k === 'onclick') e.addEventListener('click', attrs[k]);
+      else if (k === 'open') e.open = true;
+      else e.setAttribute(k, attrs[k]);
+    }
+    for (i = 2; i < arguments.length; i++) add(e, arguments[i]);
+    return e;
+  }
+  function add(e, c) {
+    if (c == null || c === false) return;
+    if (Array.isArray(c)) { c.forEach(function (x) { add(e, x); }); return; }
+    e.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  function route() { return '#/' + Array.prototype.map.call(arguments, encodeURIComponent).join('/'); }
+  function link(href, cls) { var a = h('a', { href: href, class: cls || null }); for (var i = 2; i < arguments.length; i++) add(a, arguments[i]); return a; }
+  function none(t) { return h('span', { class: 'none' }, t || '書かれていない'); }
+  function short(n) { var p = String(n).split('.'); return p[p.length - 1]; }
+  function fold(title, make, cls) {
+    var d = h('details', { class: 'fold' + (cls ? ' ' + cls : '') }, h('summary', null, title)), done = false;
+    d.addEventListener('toggle', function () {
+      if (!d.open || done) return; done = true;
+      Promise.resolve().then(make).then(function (n) { add(d, n); }, function (e) { d.appendChild(h('p', { class: 'warn' }, String(e && e.message || e))); });
+    });
+    return d;
+  }
+
+  /* ---------- data: the parts are elements of this page, compressed ---------- */
+  var embedded = Object.create(null);
+  Array.prototype.forEach.call(document.querySelectorAll('script[type="application/gzip"]'), function (el) {
+    var p = el.getAttribute('data-part'); if (p) embedded[p] = el;
+  });
+  var cache = Object.create(null), recent = [], KEEP = 24;
+  function expand(path) {
+    var el = embedded[path];
+    if (!el) return Promise.reject(new Error('データの部品がありません: ' + path));
+    if (typeof DecompressionStream !== 'function') return Promise.reject(new Error('このブラウザには、圧縮されたデータを展開する機能（DecompressionStream）がありません。'));
+    return new Promise(function (ok) {
+      var bin = atob(el.textContent), n = bin.length, bytes = new Uint8Array(n), i;
+      for (i = 0; i < n; i++) bytes[i] = bin.charCodeAt(i);
+      ok(new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    }).then(function (t) { return JSON.parse(t); });
+  }
+  function load(path, keep) {
+    var i = recent.indexOf(path);
+    if (i >= 0) recent.splice(i, 1);
+    if (!keep) { recent.push(path); while (recent.length > KEEP) delete cache[recent.shift()]; }
+    if (cache[path]) return cache[path];
+    var p = expand(path); cache[path] = p; p.catch(function () { delete cache[path]; });
+    return p;
+  }
+
+  var LIST = null, projects = Object.create(null);
+  function openProject(id) {
+    if (projects[id]) return projects[id];
+    var base = 'projects/' + id + '/';
+    var p = Promise.all([load(base + 'catalog.json', true), load(base + 'readings.json', true)]).then(function (xs) {
+      var cat = xs[0], rd = xs[1], P = { id: id, base: base, cat: cat, rd: rd, index: new Map(), byDigest: null };
+      cat.index.forEach(function (e) { if (!P.index.has(e[0])) P.index.set(e[0], e); });
+      P.sym = new Map(); (cat.symbols || []).forEach(function (r) { P.sym.set(r.id, r); });
+      P.words = new Map(); (cat.words || []).forEach(function (w) { P.words.set(w[0], w[1]); });
+      P.say = new Map(); P.labels = new Map(); P.phrasesByHead = new Map();
+      if (rd) {
+        rd.words.forEach(function (w) { P.say.set(w[0], w); });
+        rd.labels.forEach(function (l) { P.labels.set(l[0], l[1]); });
+        rd.phrases.forEach(function (x, i) { var k = x[4]; if (!P.phrasesByHead.has(k)) P.phrasesByHead.set(k, []); P.phrasesByHead.get(k).push(i); });
+      }
+      return P;
+    });
+    projects[id] = p; p.catch(function () { delete projects[id]; });
+    return p;
+  }
+  function label(P, id, dflt) { return P.labels.get(id) || dflt; }
+  /* The declaration of a name: hand-written (decl/<n>.json), from a library (external.json), or generated by Lean
+   * (full/<n>.json, which this page does not carry). */
+  function declOf(P, name) {
+    var e = P.index.get(name);
+    if (!e) return Promise.resolve({ missing: true, name: name });
+    if (e[2] === 1) return Promise.resolve({ generated: true, name: name, kind: e[3] });
+    var path = P.base + (e[2] === 2 ? 'external.json' : 'decl/' + e[1] + '.json');
+    return load(path).then(function (xs) {
+      var found = null; (Array.isArray(xs) ? xs : []).some(function (d) { if (d.name === name) { found = d; return true; } return false; });
+      return found || { missing: true, name: name };
+    });
+  }
+  function readingOf(P, name) {
+    var e = P.index.get(name);
+    if (!e || e[2] !== 0 || !P.rd) return Promise.resolve(null);
+    return load(P.base + 'reading/' + e[1] + '.json').then(function (m) { return m && Object.prototype.hasOwnProperty.call(m, name) ? m[name] : null; });
+  }
+
+  /* ---------- words of the page ---------- */
+  var KIND = { theorem: '定理', definition: '定義', inductive: '型（帰納型）', structure: '型（構造体）', constructor: '構成子',
+    axiom: '公理', opaque: '不透明な定義', recursor: '再帰子', instance: 'インスタンス' };
+  var PLACED = { all: '「すべての…について」で導入された変数', allIn: '「…に含まれるすべての…について」で導入された変数',
+    exists: '「…が存在する」で導入された変数', branch: '場合分けの形の中で導入された変数', alias: '読み下しが付けた呼び名（式の一部に付けた名前）',
+    'function': '関数の引数', let: '「…と置く」で導入された値' };
+  var PROPKIND = { post: '事後条件（実行が成功したときの出力についての条件）', success: '成功の保証' };
+
+  /* ---------- the term panel: at the side on wide screens, at the bottom on narrow ones ---------- */
+  var panel = null;
+  function Panel() {
+    var self = this;
+    this.stack = []; this.opener = null;
+    this.back = h('button', { type: 'button', class: 'pbtn', 'aria-label': '前の項目に戻る' }, '← 戻る');
+    this.close = h('button', { type: 'button', class: 'pbtn', 'aria-label': '閉じる（Escape）' }, '閉じる');
+    this.title = h('h2', { tabindex: '-1' });
+    this.body = h('div', { class: 'pbody' });
+    this.el = h('aside', { id: 'panel', hidden: 'hidden', 'aria-label': '用語の説明' },
+      h('div', { class: 'phead' }, this.back, this.title, this.close), this.body);
+    this.back.addEventListener('click', function () { self.pop(); });
+    this.close.addEventListener('click', function () { self.hide(); });
+  }
+  Panel.prototype.open = function (P, term, opener, nested) {
+    if (!nested) { this.stack = []; this.opener = opener || document.activeElement; }
+    this.stack.push({ P: P, term: term });
+    this.draw();
+  };
+  Panel.prototype.pop = function () { if (this.stack.length > 1) { this.stack.pop(); this.draw(); } };
+  Panel.prototype.draw = function () {
+    var top = this.stack[this.stack.length - 1], self = this;
+    this.el.removeAttribute('hidden'); document.body.classList.add('with-panel');
+    this.back.hidden = this.stack.length < 2;
+    this.title.textContent = '…'; this.body.textContent = '';
+    var shown = top;
+    termView(top.P, top.term).then(function (v) {
+      if (self.stack[self.stack.length - 1] !== shown) return;
+      self.title.textContent = v.title; add(self.body, v.body);
+      self.body.scrollTop = 0; self.title.focus({ preventScroll: true });
+    }, function (e) { self.title.textContent = '表示できない'; add(self.body, h('p', { class: 'warn' }, String(e && e.message || e))); });
+  };
+  Panel.prototype.hide = function () {
+    if (this.el.hasAttribute('hidden')) return;
+    this.el.setAttribute('hidden', 'hidden'); document.body.classList.remove('with-panel');
+    var o = this.opener; this.stack = []; this.opener = null;
+    if (o && document.contains(o) && o.focus) o.focus({ preventScroll: true });
+  };
+  Panel.prototype.isOpen = function () { return !this.el.hasAttribute('hidden'); };
+  /* A button inside the panel that follows to another term without losing the way back. */
+  function follow(P, term, text, cls) {
+    return h('button', { type: 'button', class: 'tl' + (cls ? ' ' + cls : ''), onclick: function () { panel.open(P, term, null, true); } }, text);
+  }
+  function leanSegs(P, segs) {
+    return (segs || []).map(function (x) {
+      if (typeof x === 'string') return x;
+      return P.index.has(x[0]) ? follow(P, { k: 'decl', name: x[0] }, x[1], 'code') : x[1];
+    });
+  }
+
+  function termView(P, t) {
+    if (t.k === 'help') return Promise.resolve({ title: 'このページについて', body: helpBody() });
+    if (t.k === 'word') {
+      var w = P.say.get(t.id) || [t.id, '', ''];
+      return Promise.resolve({ title: '論理の言い方', body: [
+        h('p', { class: 'tmpl' }, w[1]),
+        w[2] ? h('p', null, w[2]) : h('p', { class: 'meta' }, 'この言い方の説明は書かれていない。'),
+        h('p', { class: 'meta' }, '{…} は、そこに部品（文、語句、名前）が入ることを表す。この言い方は、Lean の論理の記号ごとに決まっている（識別子 ', h('code', null, w[0]), '）。')] });
+    }
+    if (t.k === 'phrase') {
+      var x = P.rd.phrases[t.ref];
+      return declView(P, x[4]).then(function (d) {
+        return { title: '語句', body: [
+          h('p', { class: 'tmpl' }, x[1]),
+          x[2] ? h('p', null, x[2]) : null,
+          h('dl', { class: 'kv' },
+            h('dt', null, '対応する Lean の項'), h('dd', null, h('code', { class: 'lean' }, leanSegs(P, x[3]))),
+            h('dt', null, '言葉を書いた宣言'), h('dd', null, P.index.has(x[0]) ? follow(P, { k: 'decl', name: x[0] }, x[0], 'code') : h('code', null, x[0])),
+            h('dt', null, '書いたのは'), h('dd', null, x[5] ? 'この仕様の作者（利用者側の言葉）' : 'Flowtract に付属の言葉')),
+          h('p', { class: 'meta' }, '{…} には、読み下しの中で、その引数の文や名前が入る。この言葉が定義の意味を正しく述べているかは、読み戻しの照合では確かめられない。'),
+          h('h3', null, '先頭の定義'), d.body] };
+      });
+    }
+    if (t.k === 'name') return Promise.resolve(nameView(P, t));
+    if (t.k === 'decl') return declView(P, t.name);
+    return Promise.resolve({ title: '?', body: [] });
+  }
+
+  function nameView(P, t) {
+    var R = t.R, n = R.names[t.ref], body = [];
+    var lineNo = lineOfNode(R, n[4]);
+    body.push(h('dl', { class: 'kv' },
+      h('dt', null, '読み下しでの名前'), h('dd', null, n[0]),
+      h('dt', null, 'Lean での名前'), h('dd', null, n[1] ? h('code', null, n[1]) : none('無い（読み下しが付けた呼び名で、Lean の命題には名前が無い）')),
+      h('dt', null, '置かれ方'), h('dd', null, PLACED[n[2]] || n[2] || none('記録されていない')),
+      h('dt', null, '型'), h('dd', null, n[3] || none('記録されていない'))));
+    if (lineNo >= 0) {
+      body.push(h('h3', null, n[2] === 'alias' ? '呼び名を決めている行' : '導入している行'));
+      body.push(h('div', { class: 'quote' }, lineText(R, lineNo)));
+    }
+    var place = R.nodes[n[4]] ? R.nodes[n[4]][2] : null;
+    if (n[2] === 'alias' && place != null && R.lean) {
+      var segs = R.lean.filter(function (s) { return s[1] != null && s[1].indexOf(place) === 0 && place !== ''; });
+      body.push(h('h3', null, '呼び名が指す Lean の式'));
+      body.push(segs.length ? h('pre', { class: 'lean small' }, segs.map(function (s) { return s[0]; }).join('')) : none('この場所の Lean の表記は渡されていない'));
+    }
+    if (t.decl && t.decl.about && n[1]) {
+      var v = (t.decl.about.vars || []).filter(function (x) { return x[0] === n[1]; })[0];
+      if (v) body.push(h('h3', null, '著者が書いた変数の説明'), h('dl', { class: 'kv' }, h('dt', null, '意味'), h('dd', null, v[1] || none()), h('dt', null, '例'), h('dd', null, v[2] || none())));
+    }
+    body.push(h('p', { class: 'meta' }, '人向けの名前の付け違いは、読み戻しの照合では見つからない。Lean での名前と型で確かめる。'));
+    return { title: n[0], body: body };
+  }
+
+  function declView(P, name) {
+    return Promise.all([declOf(P, name), readingOf(P, name)]).then(function (xs) {
+      var d = xs[0], r = xs[1], body = [], human = (P.phrasesByHead.get(name) || []).map(function (i) { return P.rd.phrases[i][1]; });
+      if (d.missing) return { title: short(name), body: [h('p', null, h('code', null, name)), h('p', { class: 'meta' }, 'このカタログの索引に無い名前。説明を表示できない。')] };
+      if (d.generated) return { title: short(name), body: [h('p', null, h('code', null, name)), h('p', { class: 'meta' }, 'Lean が自動で作った宣言（' + (KIND[d.kind] || d.kind) + '）。この試作ページはその内容を載せていない（カタログの full/ の部品を入れていない）。')] };
+      body.push(h('dl', { class: 'kv' },
+        h('dt', null, '識別子'), h('dd', null, h('code', null, name)),
+        h('dt', null, '種類'), h('dd', null, (KIND[d.kind] || d.kind) + (d.external ? '（ライブラリ ' + d.module + '）' : '')),
+        human.length ? [h('dt', null, '読み下しでの言葉'), h('dd', null, human.map(function (x, i) { return [i ? h('br') : null, h('span', { class: 'tmpl' }, x)]; }))] : null));
+      var ab = d.about;
+      if (ab && (ab.mean || ab.ex)) {
+        body.push(h('h3', null, '意味（著者が書いたもの）'), h('p', null, ab.mean || none()));
+        if (ab.ex) body.push(h('h3', null, '例（著者が書いたもの）'), h('p', null, ab.ex));
+      } else if (d.doc) body.push(h('h3', null, '説明文（著者が書いたもの）'), h('p', { class: 'pre' }, d.doc));
+      else body.push(h('p', { class: 'meta' }, 'この宣言が何を表すかは、書かれていない。'));
+      if (d.pp && d.pp.signature) body.push(h('h3', null, d.kind === 'theorem' ? '命題（Lean の表記）' : '型（Lean の表記）'), h('pre', { class: 'lean small' }, leanSegs(P, d.pp.signature)));
+      if (r && r.lines) {
+        body.push(h('h3', null, r.of === 'definition' ? '定義の読み下し' : '読み下し'));
+        body.push(readingView(P, r, d, null));
+        if (r.unread && r.unread.length) body.push(unreadList(P, r));
+      } else if (r && r.extent === 'none') body.push(h('p', { class: 'meta' }, label(P, 'none', '読み下しは示さない。'), ' ', h('span', { lang: 'en', class: 'diag' }, r.why || '')));
+      if (d.source) body.push(fold('ファイルに書かれた原文', function () { return h('pre', { class: 'lean small' }, d.source); }));
+      var refs = (d.references || []).map(function (x) { return x[0]; }).filter(function (x) { return x !== name; });
+      if (refs.length) body.push(h('h3', null, '参照している宣言'), h('ul', { class: 'refs' }, refs.map(function (x) { return h('li', null, follow(P, { k: 'decl', name: x }, x, 'code')); })));
+      return { title: human.length ? human[0].replace(/\{[^}]*\}/g, '…') : short(name), body: body };
+    });
+  }
+
+  /* ---------- readings ---------- */
+  function lineOfNode(R, k) {
+    for (var i = 0; i < (R.lines || []).length; i++) for (var j = 1; j < R.lines[i].length; j++) if (R.lines[i][j][1] === k) return i;
+    return -1;
+  }
+  function lineOfSubtree(R, top) {
+    for (var i = 0; i < (R.lines || []).length; i++) for (var j = 1; j < R.lines[i].length; j++) if (within(R, R.lines[i][j][1], top)) return i;
+    return -1;
+  }
+  function within(R, k, top) { while (k != null && k >= 0) { if (k === top) return true; k = R.nodes[k][0]; } return false; }
+  /* The term a segment stands for: the node itself, or the nearest enclosing node that is a term. */
+  function termOf(P, R, k) {
+    for (var n = k; n != null && n >= 0; n = R.nodes[n][0]) {
+      var nd = R.nodes[n], kind = nd[1];
+      if (kind === 'phrase') return { k: 'phrase', ref: nd[3] };
+      if (kind === 'const') return { k: 'decl', name: nd[3] };
+      if ((kind === 'var' || kind === 'name') && R.names && R.names[nd[3]]) return { k: 'name', ref: nd[3], R: R };
+      if (kind === 'field' && R.lean) {
+        var c = R.lean.filter(function (s) { return s[2] && (s[1] === nd[2] + '0' || s[1] === nd[2]); })[0];
+        if (c) return { k: 'decl', name: c[2] };
+      }
+      if (P.say.has(kind) && P.say.get(kind)[2]) return { k: 'word', id: kind };
+      if (n !== k) return null; // only a segment of the term itself, or of its words, opens it
+    }
+    return null;
+  }
+  function segEl(R, s, interactive) {
+    var nd = R.nodes[s[1]] || [-1, '', ''], cls = 'sg k-' + nd[1];
+    if (nd[1] === 'const' || nd[1] === 'lean') cls += ' code';
+    if ((nd[1] === 'var' || nd[1] === 'name') && R.names && R.names[nd[3]] && R.names[nd[3]][0] === R.names[nd[3]][1]) cls += ' code';
+    var e = h('span', { class: cls, 'data-n': String(s[1]) }, s[0]);
+    if (nd[2] !== '') e.setAttribute('data-p', nd[2]);
+    if (interactive) e.tabIndex = -1;
+    return e;
+  }
+  function lineText(R, i) {
+    var ln = R.lines[i];
+    return [h('span', { class: 'rh' }, ln[0]), h('span', { class: 'rb' }, ln.slice(1).map(function (s) { return segEl(R, s, false); }))];
+  }
+  /* The head of a line: full-width spaces (one level of nesting each) and the bullet. Drawn as they are; the guides
+   * of the levels are borders, not characters. */
+  function headEl(text) {
+    var e = h('span', { class: 'rh' });
+    Array.prototype.forEach.call(text, function (ch) { e.appendChild(ch === '\u3000' ? h('span', { class: 'ind' }, ch) : ch === '・' ? h('span', { class: 'bul' }, ch) : document.createTextNode(ch)); });
+    return e;
+  }
+  /* The lines a part of the logic governs, for folding: the lines of its parts (not of what follows it). */
+  function folds(R) {
+    var out = [];
+    function lines(x, acc) { acc.push(x.l); (x.parts || []).forEach(function (p) { lines(p, acc); }); if (x.rest) lines(x.rest, acc); return acc; }
+    (function walk(x) {
+      if (!x) return;
+      if (x.parts && x.parts.length) {
+        var acc = []; x.parts.forEach(function (p) { lines(p, acc); });
+        acc = acc.filter(function (l) { return l !== x.l; });
+        if (acc.length) out.push({ l: x.l, lines: acc });
+      }
+      (x.parts || []).forEach(walk); walk(x.rest);
+    })(R.logic);
+    return out;
+  }
+  /* A reading, drawn from `lines`: one element per line, one per segment. Concatenating the text of a line gives the
+   * line exactly; lines are separate elements, so the text of the reading is the lines joined with line breaks. */
+  function readingView(P, R, decl, onTerm) {
+    var box = h('div', { class: 'rd', 'data-disp': 'reading', role: 'group', 'aria-label': '読み下し（矢印キーで部分を移る。Enter で用語の説明）' });
+    var rows = R.lines.map(function (ln, i) {
+      var row = h('div', { class: 'rl', 'data-l': String(i) }, headEl(ln[0]),
+        h('span', { class: 'rb' }, ln.slice(1).map(function (s) { return segEl(R, s, true); })));
+      box.appendChild(row); return row;
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('.sg'), function (s) { if (termOf(P, R, Number(s.getAttribute('data-n')))) s.classList.add('t'); });
+    var fs = folds(R), closed = new Set();
+    function apply() {
+      var hide = new Set();
+      fs.forEach(function (f) { if (closed.has(f.l)) f.lines.forEach(function (l) { hide.add(l); }); });
+      rows.forEach(function (r, i) { if (hide.has(i)) r.setAttribute('hidden', 'hidden'); else r.removeAttribute('hidden'); });
+      fs.forEach(function (f) {
+        var b = rows[f.l].querySelector('.fd'), c = closed.has(f.l);
+        b.setAttribute('aria-expanded', c ? 'false' : 'true');
+        if (c) rows[f.l].setAttribute('data-folded', '（' + f.lines.length + ' 行を畳んでいる）'); else rows[f.l].removeAttribute('data-folded');
+      });
+    }
+    fs.forEach(function (f) {
+      var b = h('button', { type: 'button', class: 'fd', 'aria-expanded': 'true', 'aria-label': 'この行の下の入れ子を畳む・開く', tabindex: '-1' });
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); if (closed.has(f.l)) closed.delete(f.l); else closed.add(f.l); apply(); });
+      rows[f.l].insertBefore(b, rows[f.l].firstChild);
+    });
+    box.addEventListener('click', function (ev) {
+      var s = ev.target.closest && ev.target.closest('.sg');
+      if (!s || !box.contains(s)) return;
+      var t = termOf(P, R, Number(s.getAttribute('data-n')));
+      if (t && t.k === 'name') t.decl = decl;
+      if (t) (onTerm || function (x, o) { panel.open(P, x, o, true); })(t, s);
+    });
+    rove(box, '.sg', true);
+    return box;
+  }
+  function unreadList(P, R) {
+    return h('div', { class: 'unread' }, h('p', null, label(P, 'unread', 'Lean の原文のまま示した部分がある。')),
+      h('ul', null, R.unread.map(function (u) {
+        return h('li', { 'data-p': u[0] }, h('code', { class: 'lean' }, u[1]), ' ', h('span', { class: 'meta' }, '理由: '), h('span', { lang: 'en', class: 'diag' }, u[2]));
+      })));
+  }
+
+  /* ---------- keyboard: one tab stop per display, arrows move inside it ---------- */
+  function rove(box, sel, byLine) {
+    function items() { return Array.prototype.filter.call(box.querySelectorAll(sel), function (e) { return !e.closest('[hidden]'); }); }
+    var first = true;
+    box.addEventListener('focusin', function (ev) {
+      if (ev.target === box) { var xs = items(); if (xs.length) { xs[0].setAttribute('tabindex', '0'); xs[0].focus(); } }
+    });
+    function setFirst() { var xs = items(); if (xs.length && first) { xs[0].setAttribute('tabindex', '0'); first = false; } }
+    setTimeout(setFirst, 0);
+    box.addEventListener('keydown', function (ev) {
+      var xs = items(), cur = ev.target.closest ? ev.target.closest(sel) : null, i = xs.indexOf(cur), j = -1;
+      if (i < 0) return;
+      if (ev.key === 'ArrowRight') j = i + 1;
+      else if (ev.key === 'ArrowLeft') j = i - 1;
+      else if (ev.key === 'Home') j = 0;
+      else if (ev.key === 'End') j = xs.length - 1;
+      else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        if (!byLine) j = ev.key === 'ArrowDown' ? i + 1 : i - 1;
+        else {
+          var row = cur.closest('.rl'), dir = ev.key === 'ArrowDown' ? 1 : -1, k = i;
+          while (k + dir >= 0 && k + dir < xs.length && xs[k + dir].closest('.rl') === row) k += dir;
+          k += dir;
+          if (k >= 0 && k < xs.length && dir < 0) { var r2 = xs[k].closest('.rl'); while (k - 1 >= 0 && xs[k - 1].closest('.rl') === r2) k--; }
+          j = k;
+        }
+      } else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); cur.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
+      else return;
+      ev.preventDefault();
+      if (j < 0 || j >= xs.length) return;
+      xs.forEach(function (x) { x.setAttribute('tabindex', '-1'); });
+      xs[j].setAttribute('tabindex', '0'); xs[j].focus();
+    });
+  }
+
+  /* ---------- highlighting by place: reading, table, formula and printed Lean of one proposition ---------- */
+  /* A place names a part of the proposition. A part is shown in another display by every element whose place begins
+   * with it; where a display has none, by the elements of the longest place that begins the given one (the smallest
+   * part that encloses it). Places that begin with '=' were added when a definition was made a proposition and have
+   * nothing in the formula or the printed Lean. */
+  function linker(root) {
+    var sticky = null;
+    function mark(place) {
+      Array.prototype.forEach.call(root.querySelectorAll('.hl'), function (e) { e.classList.remove('hl'); });
+      if (place == null) return;
+      Array.prototype.forEach.call(root.querySelectorAll('[data-disp]'), function (disp) {
+        var kind = disp.getAttribute('data-disp');
+        if (place.charAt(0) === '=' && (kind === 'formula' || kind === 'lean')) return;
+        var els = Array.prototype.slice.call(disp.querySelectorAll('[data-p]'));
+        var hit = els.filter(function (e) { return e.getAttribute('data-p').indexOf(place) === 0; });
+        if (!hit.length) {
+          var best = null;
+          els.forEach(function (e) { var p = e.getAttribute('data-p'); if (p && place.indexOf(p) === 0 && (best == null || p.length > best.length)) best = p; });
+          if (best != null) hit = els.filter(function (e) { return e.getAttribute('data-p') === best; });
+        }
+        hit.forEach(function (e) { e.classList.add('hl'); });
+      });
+    }
+    function placeOf(t) { var e = t && t.closest ? t.closest('[data-p]') : null; return e && root.contains(e) && e.closest('[data-disp]') ? e.getAttribute('data-p') : null; }
+    root.addEventListener('mouseover', function (ev) { var p = placeOf(ev.target); if (p != null) mark(p); });
+    root.addEventListener('mouseout', function (ev) { if (placeOf(ev.target) != null) mark(sticky); });
+    root.addEventListener('focusin', function (ev) { var p = placeOf(ev.target); if (p != null) mark(p); });
+    root.addEventListener('focusout', function () { mark(sticky); });
+    root.addEventListener('click', function (ev) {
+      var p = placeOf(ev.target);
+      if (p == null) return;
+      sticky = sticky === p ? null : p; mark(p);
+    });
+  }
+
+  /* ---------- the structure table ---------- */
+  function cellView(R, c) {
+    var out = [];
+    if (c.length === 3) {
+      var ln = R.lines[c[0]];
+      out.push(h('div', { class: 'tc' }, ln.slice(1).filter(function (s) { return within(R, s[1], c[2]); }).map(function (s) { return segEl(R, s, true); })));
+    } else for (var i = c[0]; i <= c[1]; i++) {
+      var l = R.lines[i];
+      out.push(h('div', { class: 'tc' }, headEl(l[0]), h('span', { class: 'rb' }, l.slice(1).map(function (s) { return segEl(R, s, true); }))));
+    }
+    return out;
+  }
+  function tableView(P, R) {
+    var w = h('div', { class: 'tables' });
+    if (R.table) {
+      var tb = h('table', { class: 'st', 'data-disp': 'table' });
+      R.table.forEach(function (row) {
+        row[1].forEach(function (c, i) {
+          tb.appendChild(h('tr', null, i === 0 ? h('th', { scope: 'row', rowspan: String(row[1].length) }, label(P, row[0], row[0])) : null, h('td', null, cellView(R, c))));
+        });
+      });
+      rove(tb, '.sg', false);
+      w.appendChild(h('div', { class: 'scroll' }, tb));
+    }
+    if (R.fields) {
+      var at = lineOfSubtree(R, R.fields.subject), subj = at < 0 ? [] : R.lines[at].slice(1).filter(function (s) { return within(R, s[1], R.fields.subject); });
+      var ft = h('table', { class: 'st', 'data-disp': 'table' }, subj.length ? h('caption', null, subj.map(function (s) { return segEl(R, s, true); })) : null, h('tr', null, h('th', null, label(P, 'item', '項目')), h('th', null, label(P, 'content', '内容'))));
+      R.fields.rows.forEach(function (r) {
+        ft.appendChild(h('tr', null, h('th', { scope: 'row' }, r[0], h('br'), h('code', { class: 'small' }, short(r[1]))), h('td', null, cellView(R, [r[2], r[3]]))));
+      });
+      rove(ft, '.sg', false);
+      w.appendChild(h('div', { class: 'scroll' }, ft));
+    }
+    return w;
+  }
+
+  /* ---------- the formula (the catalog's display model, drawn as MathML; every part keeps its place) ---------- */
+  function madd(e, c) { if (c == null || c === false) return; if (Array.isArray(c)) { c.forEach(function (x) { madd(e, x); }); return; } e.appendChild(c instanceof Node ? c : document.createTextNode(String(c))); }
+  function mm(tag, cls) { var e = document.createElementNS(MML, tag), i; if (cls) e.setAttribute('class', cls); for (i = 2; i < arguments.length; i++) madd(e, arguments[i]); return e; }
+  function mo(t) { return mm('mo', null, t); }
+  function segText(s) { return (s || []).map(function (x) { return typeof x === 'string' ? x : x[1]; }).join(''); }
+  var BINDER = { all: 1, ex: 1, lam: 1 };
+  function formula(P, m) {
+    var vars = m.vars, R = P.sym;
+    function rule(id) { return R.get(id) || { prec: 9, sym: id, form: 'call' }; }
+    function prec(n) {
+      if (n.k === 'op') return rule(n.r).prec;
+      if (BINDER[n.k] || n.k === 'app' && n.r === 'ite') return 0;
+      if (n.k === 'lean' && /\s/.test(segText(n.t))) return 0;
+      return 9;
+    }
+    var total = {}, nth = [];
+    vars.forEach(function (x) { total[x.n] = (total[x.n] || 0) + 1; nth.push(total[x.n]); });
+    function placed(e, n) { if (n && n.p != null && n.p !== '') { e.setAttribute('data-p', n.p); e.setAttribute('tabindex', '-1'); } return e; }
+    function item(n) { return par(n, prec(n) === 0); }
+    function size(n) {
+      var t = 0;
+      if (n.k === 'lean') return segText(n.t).length;
+      if (n.k === 'var') return vars[n.v] ? vars[n.v].n.length : 1;
+      if (typeof n.t === 'string') t += n.t.length;
+      if (BINDER[n.k]) t += 5 + vars[n.v].n.length + segText(vars[n.v].ty).length;
+      if (n.k === 'proj') t += n.f.length + 1; else if (n.f) t += size(n.f);
+      (n.c || []).forEach(function (c) { t += size(c) + 3; });
+      return t;
+    }
+    function v(id) {
+      var x = vars[id], e = mm('mi', 'mv', x ? x.n : '?');
+      if (x && total[x.n] > 1) e = mm('msub', null, e, mm('mn', null, String(nth[id])));
+      return e;
+    }
+    function cst(text) { return mm('mi', 'mc', text); }
+    function par(n, need) { var r = inl(n); return need ? mm('mrow', null, mo('('), r, mo(')')) : r; }
+    function inl(n) { return placed(inl0(n), n); }
+    function inl0(n) {
+      var r, ru, p, a, b;
+      switch (n.k) {
+        case 'var': return n.v == null || !vars[n.v] ? mm('mi', null, '?') : v(n.v);
+        case 'const': return cst(n.t);
+        case 'num': return mm('mn', null, n.t);
+        case 'str': return mm('mtext', 'str', JSON.stringify(n.t));
+        case 'lean': return mm('mtext', 'lean', segText(n.t));
+        case 'proj': return mm('mrow', null, par(n.c[0], prec(n.c[0]) < 9), mo('.'), cst(n.f));
+        case 'all': case 'ex':
+          return mm('mrow', null, mo(rule(n.k).sym), v(n.v), mo(':'), mm('mtext', 'lean', segText(vars[n.v].ty)), mo(','), inl(n.c[0]));
+        case 'lam':
+          return mm('mrow', null, v(n.v), mo(':'), mm('mtext', 'lean', segText(vars[n.v].ty)), mo('↦'), inl(n.c[0]));
+        case 'app':
+          if (n.r === 'ite') return mm('mrow', null, mm('mtext', 'kw', 'if '), item(n.c[0]), mm('mtext', 'kw', ' then '), item(n.c[1]), mm('mtext', 'kw', ' else '), item(n.c[2]));
+          r = mm('mrow', null, par(n.f, prec(n.f) < 9));
+          if (n.c.length) { madd(r, mo('(')); n.c.forEach(function (c, i) { if (i) madd(r, mo(',')); madd(r, item(c)); }); madd(r, mo(')')); }
+          return r;
+        case 'op':
+          ru = rule(n.r); p = ru.prec;
+          if (ru.form === 'infix' || ru.form === 'infixrev') {
+            a = n.c[ru.form === 'infix' ? 0 : 1]; b = n.c[ru.form === 'infix' ? 1 : 0];
+            return mm('mrow', null, par(a, prec(a) <= p), mo(ru.sym), par(b, prec(b) <= p));
+          }
+          if (ru.form === 'prefix') return mm('mrow', null, mo(ru.sym), par(n.c[0], prec(n.c[0]) < 9));
+          if (ru.form === 'abs') return mm('mrow', null, mo('|'), item(n.c[0]), mo('|'));
+          r = mm('mrow', null, mo(ru.form === 'list' ? '[' : '('));
+          n.c.forEach(function (c, i) { if (i) madd(r, mo(',')); madd(r, item(c)); });
+          madd(r, mo(ru.form === 'list' ? ']' : ')'));
+          return r;
+      }
+      return mm('mtext', 'lean', '?');
+    }
+    function line(x) { return h('div', { class: 'fl' }, mm('math', null, x)); }
+    /* Long formulas are laid out in rows; a bracket at the left of a row stands for a pair of parentheses. */
+    function blk(n, top) {
+      var box, cur, rows, ru, x;
+      if (BINDER[n.k]) {
+        box = h('div', { class: 'fq' }); cur = n;
+        while (BINDER[cur.k]) {
+          x = vars[cur.v];
+          var mth = mm('math', null, cur.k === 'lam' ? v(cur.v) : mm('mrow', null, mo(rule(cur.k).sym), v(cur.v)));
+          placed(mth, cur);
+          box.appendChild(h('div', { class: 'fb' }, top && m.of === 'body' && cur.k === 'lam' ? h('span', { class: 'fw' }, '引数 ') : null, mth, ' : ', h('code', null, segText(x.ty)), top && m.of === 'body' && cur.k === 'lam' ? null : cur.k === 'lam' ? ' ↦' : ' ,'));
+          cur = cur.c[0];
+          if (top && m.of === 'body' && cur.k !== 'lam') top = false;
+        }
+        box.appendChild(blk(cur));
+        return box;
+      }
+      if (n.k === 'op' && (n.r === 'imp' || n.r === 'and' || n.r === 'or' || n.r === 'iff') && size(n) > 60) {
+        ru = rule(n.r); rows = []; cur = n;
+        var ops = [];
+        if (n.r === 'iff') { rows.push(n.c[0]); ops.push(n); cur = n.c[1]; }
+        else while (cur.k === 'op' && cur.r === n.r) { rows.push(cur.c[0]); ops.push(cur); cur = cur.c[1]; }
+        rows.push(cur);
+        box = h('div', { class: 'fr' });
+        rows.forEach(function (r, i) {
+          var sym = h('span', { class: 'fs' }, i ? ru.sym : '');
+          if (i) placed(sym, ops[i - 1]);
+          box.appendChild(h('div', { class: 'frow' }, sym, h('div', { class: prec(r) <= ru.prec ? 'fg' : null }, blk(r))));
+        });
+        return box;
+      }
+      return line(inl(n));
+    }
+    var out = h('div', { class: 'fm', 'data-disp': 'formula' }, blk(m.m, true));
+    rove(out, '[data-p]', false);
+    return out;
+  }
+  function formulaView(P, d) {
+    var m = d && d.views && d.views.math;
+    if (!m) return h('p', { class: 'meta' }, 'この宣言には数式の表示が無い。');
+    if (m.none) return h('p', { class: 'meta' }, '数式では表示していない（表示モデルから元の項を組み立て直す照合に通らなかった）。Lean の表記を見る。');
+    var vt = m.vars.length ? h('table', { class: 'dt small' }, h('tr', null, h('th', null, '記号'), h('th', null, '型（Lean の表記）')),
+      m.vars.map(function (x) { return h('tr', null, h('td', { class: 'code' }, x.n), h('td', null, h('code', null, leanSegs(P, x.ty)))); })) : null;
+    return h('div', null, formula(P, m),
+      m.hidden ? h('p', { class: 'meta' }, 'Lean が自動で補う引数 ' + m.hidden + ' 個は数式に出していない。') : null,
+      vt ? fold('数式の記号と型', function () { return h('div', { class: 'scroll' }, vt); }, 'sm') : null);
+  }
+  /* The printed Lean of the proposition, the form the places refer to; each piece keeps its place. */
+  function leanView(P, R) {
+    var pre = h('pre', { class: 'lean', 'data-disp': 'lean' });
+    R.lean.forEach(function (s) {
+      var e;
+      if (s[1] == null || s[1] === '') e = document.createTextNode(s[0]);
+      else {
+        e = h('span', { 'data-p': s[1], tabindex: '-1' }, s[0]);
+        if (s[2]) { e.classList.add('lc'); e.setAttribute('data-c', s[2]); }
+      }
+      pre.appendChild(e);
+    });
+    pre.addEventListener('click', function (ev) {
+      var c = ev.target.closest && ev.target.closest('[data-c]');
+      if (c && pre.contains(c) && P.index.has(c.getAttribute('data-c'))) panel.open(P, { k: 'decl', name: c.getAttribute('data-c') }, c, false);
+    });
+    rove(pre, '[data-p]', false);
+    return pre;
+  }
+
+  /* ---------- descriptions written by the author ---------- */
+  function blocks(bs) {
+    return (bs || []).map(function (b) {
+      if (b[0] === 'h') return h('h5', null, b[1]);
+      if (b[0] === 'ul') return h('ul', null, b[1].map(function (x) { return h('li', null, x); }));
+      return h('p', null, b[1]);
+    });
+  }
+  function section(P, s) {
+    var title = P.words.get(s.role) || s.role, body;
+    if (s.role === 'scene') body = h('dl', { class: 'scene' },
+      h('dt', null, P.words.get('who') || '誰が'), h('dd', null, s.who || none()),
+      h('dt', null, P.words.get('situation') || '状況'), h('dd', null, s.situation || none()),
+      h('dt', null, P.words.get('wants') || 'したいこと'), h('dd', null, s.wants || none()));
+    else if (s.checks) body = h('ul', null, s.checks.map(function (c) { return h('li', null, c.what, c.how ? h('div', { class: 'meta' }, (P.words.get('how') || '確かめ方の例') + ': ' + c.how) : null); }));
+    else body = blocks(s.blocks);
+    return h('section', { class: 'ds ds-' + s.role }, h('h4', null, title), body);
+  }
+
+  /* ---------- a requirement page ---------- */
+  var INPLACE = { outOfScope: 1, limits: 1, confirm: 1 };
+  function propBlock(P, name, prop) {
+    var root = h('div', { class: 'prop' });
+    var head = h('div', { class: 'ph' }, h('span', { class: 'meta' }, '形式命題 '),
+      P.index.has(name) ? h('button', { type: 'button', class: 'tl code', onclick: function (ev) { panel.open(P, { k: 'decl', name: name }, ev.currentTarget, false); } }, name) : h('code', null, name),
+      prop ? h('span', { class: 'meta' }, '　' + prop.id + '・' + (PROPKIND[prop.kind] || prop.kind)) : null);
+    root.appendChild(head);
+    var slot = h('div', { class: 'loading' }, h('p', { class: 'meta' }, '読み込み中…'));
+    root.appendChild(slot);
+    Promise.all([declOf(P, name), readingOf(P, name)]).then(function (xs) {
+      var d = xs[0], R = xs[1], out = [];
+      if (R && R.lines) {
+        out.push(readingView(P, R, d, function (t, o) { panel.open(P, t, o, false); }));
+        if (R.unread && R.unread.length) out.push(unreadList(P, R));
+      } else if (R && R.extent === 'none') {
+        out.push(h('p', { class: 'warn' }, label(P, 'none', '読み下しは示さない。')), h('p', { class: 'meta' }, '理由（生成器の診断）: ', h('span', { lang: 'en', class: 'diag' }, R.why || '')));
+      } else out.push(h('p', { class: 'warn' }, 'この命題には読み下しが無い（カタログに渡されていない）。Lean の表記を見る。'));
+      if (R && (R.table || R.fields)) out.push(fold('構造の表', function () { return tableView(P, R); }));
+      out.push(fold('数式', function () { return formulaView(P, d); }));
+      out.push(fold('Lean の原文', function () {
+        var w = h('div');
+        if (R && R.lean) w.appendChild(h('div', null, h('h5', null, 'Lean の標準の表記'), leanView(P, R)));
+        else if (d.pp && d.pp.signature) w.appendChild(h('div', null, h('h5', null, 'Lean の標準の表記'), h('pre', { class: 'lean' }, leanSegs(P, d.pp.signature))));
+        if (d.source) w.appendChild(h('div', null, h('h5', null, 'ファイルに書かれた原文'), h('pre', { class: 'lean src' }, d.source)));
+        return w;
+      }));
+      out.push(fold('関連する定義と技術的な詳細', function () { return techView(P, d, R, prop); }));
+      slot.textContent = ''; slot.className = ''; add(slot, out);
+    }, function (e) { slot.textContent = ''; slot.className = ''; slot.appendChild(h('p', { class: 'warn' }, String(e && e.message || e))); });
+    linker(root);
+    return root;
+  }
+  function techView(P, d, R, prop) {
+    var w = h('div', { class: 'tech' });
+    var refs = (d.references || []).map(function (x) { return x[0]; }).filter(function (x) { return x !== d.name; });
+    if (refs.length) w.appendChild(h('div', null, h('h5', null, '直接参照している宣言'), h('ul', { class: 'refs' }, refs.map(function (x) { return h('li', null, h('button', { type: 'button', class: 'tl code', onclick: function (ev) { panel.open(P, { k: 'decl', name: x }, ev.currentTarget, false); } }, x)); }))));
+    var vars = d.about && d.about.vars || [];
+    if (vars.length) w.appendChild(h('div', null, h('h5', null, '著者が書いた変数の説明'), h('div', { class: 'scroll' }, h('table', { class: 'dt small' },
+      h('tr', null, h('th', null, 'Lean での名前'), h('th', null, '意味'), h('th', null, '例')),
+      vars.map(function (v) { return h('tr', null, h('td', { class: 'code' }, v[0]), h('td', null, v[1] || none()), h('td', null, v[2] || none())); })))));
+    if (prop) w.appendChild(h('div', null, h('h5', null, '要件体系の命題'), h('dl', { class: 'kv' },
+      h('dt', null, '識別子'), h('dd', null, h('code', null, prop.id)), h('dt', null, '種類'), h('dd', null, PROPKIND[prop.kind] || prop.kind),
+      h('dt', null, '命題ごとの前提'), h('dd', null, prop.assumptions && prop.assumptions.length ? h('ul', null, prop.assumptions.map(function (a) { return h('li', null, h('code', null, typeof a === 'string' ? a : JSON.stringify(a))); })) : '無い'))));
+    w.appendChild(h('dl', { class: 'kv' },
+      h('dt', null, '種類'), h('dd', null, KIND[d.kind] || d.kind || '—'),
+      h('dt', null, '使っている公理'), h('dd', null, d.axioms && d.axioms.length ? d.axioms.join('、') : '無い'),
+      h('dt', null, 'モジュール'), h('dd', null, h('code', null, d.module || '—')),
+      h('dt', null, '識別値'), h('dd', null, h('code', { class: 'small' }, d.digest || '—')),
+      R ? [h('dt', null, '読み下しの範囲'), h('dd', null, R.extent === 'full' ? 'すべて読み下した' : R.extent === 'part' ? '一部を Lean の表記のまま示した' : '示さない')] : null));
+    return w;
+  }
+  function reqPage(P, idx, cond) {
+    var r = P.cat.requirements[idx];
+    if (!r) return h('p', { class: 'warn' }, 'この番号の要件は無い。');
+    var it = r.item, names = new Map();
+    r.statements.forEach(function (s) { names.set(s.digest, s); });
+    var tgt = (P.cat.targets || []).filter(function (t) { return t.name === it.target; })[0];
+    var page = h('article', { class: 'req' },
+      h('p', { class: 'crumb' }, link(route('p', P.id), null, P.cat.project.title || P.id), it.target ? ' / ' + (tgt && tgt.title ? tgt.title + '（' + it.target + '）' : it.target) : null, it.category ? ' / ' + it.category : null),
+      h('h1', null, h('span', { class: 'rid' }, it.id), it.title),
+      it.purpose ? h('p', { class: 'purpose' }, it.purpose) : null,
+      it.subject ? h('p', { class: 'meta' }, '対象: ', it.subject) : null);
+    it.parts.forEach(function (c, i) {
+      var desc = c.description || [], sec = h('section', { class: 'cond', id: 'c' + (i + 1), tabindex: '-1' });
+      sec.appendChild(h('h2', null, h('span', { class: 'cn' }, '条件 ' + (i + 1)), c.title));
+      var summary = desc.filter(function (s) { return s.role === 'summary'; });
+      if (desc.length) summary.forEach(function (s) { add(sec, h('div', { class: 'summary' }, blocks(s.blocks))); });
+      else if (c.about) sec.appendChild(h('p', { class: 'summary pre' }, c.about));
+      desc.filter(function (s) { return s.role === 'scene'; }).forEach(function (s) { sec.appendChild(section(P, s)); });
+      if (!c.statements.length) sec.appendChild(h('p', { class: 'warn' }, '形式命題なし（未形式化）。この条件について、形式的には何も述べていない。'));
+      c.statements.forEach(function (dg) {
+        var s = names.get(dg), prop = (c.propositions || []).filter(function (p) { return s && p.statement === s.name; })[0];
+        if (!s) { sec.appendChild(h('p', { class: 'warn' }, '命題の識別値 ', h('code', null, dg), ' に対応する宣言が、カタログに無い。')); return; }
+        if (!s.available) { sec.appendChild(h('p', { class: 'warn' }, '命題 ', h('code', null, s.name), ' は、このカタログで手に入らない。')); return; }
+        sec.appendChild(propBlock(P, s.name, prop));
+      });
+      desc.filter(function (s) { return INPLACE[s.role]; }).forEach(function (s) { sec.appendChild(section(P, s)); });
+      var rest = desc.filter(function (s) { return !INPLACE[s.role] && s.role !== 'scene' && s.role !== 'summary'; });
+      if (rest.length) sec.appendChild(fold('この条件の技術的な説明（著者が書いたもの）', function () { return rest.map(function (s) { return section(P, s); }); }));
+      page.appendChild(sec);
+    });
+    if (it.notes && it.notes.length) page.appendChild(fold('要件全体についての補足（著者が書いたもの）', function () {
+      return it.notes.map(function (n) { return h('section', { class: 'ds' }, h('h4', null, P.words.get(n[0]) || short(n[0])), h('ul', null, n[1].map(function (x) { return h('li', null, x); }))); });
+    }));
+    if (cond) setTimeout(function () { var e = document.getElementById('c' + cond); if (e) { e.scrollIntoView(); e.focus({ preventScroll: true }); } }, 0);
+    return page;
+  }
+
+  /* ---------- navigation ---------- */
+  function reqList(P, current) {
+    var groups = new Map();
+    P.cat.requirements.forEach(function (r, i) {
+      var t = r.item.target, k = t || '';
+      if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i);
+    });
+    var out = [];
+    groups.forEach(function (xs, t) {
+      var tgt = (P.cat.targets || []).filter(function (x) { return x.name === t; })[0];
+      if (t || groups.size > 1) out.push(h('h4', null, t ? (tgt && tgt.title ? tgt.title : t) : '対象を持たない要件'));
+      out.push(h('ul', { class: 'rq' }, xs.map(function (i) {
+        var it = P.cat.requirements[i].item;
+        return h('li', null, link(route('p', P.id, 'r', String(i)), i === current ? 'cur' : null, h('span', { class: 'rid' }, it.id), h('span', { class: 'rt' }, it.title)));
+      })));
+    });
+    return out;
+  }
+  function helpBody() {
+    return [
+      h('p', null, 'これは試作のページで、本番のカタログではない。E5-C1 の画面の確認のために作った。'),
+      h('h3', null, '何が載っているか'),
+      h('p', null, '製品の生成器（flowtract docs と同じもの）が書いたカタログのデータから、要件と条件、著者が書いた説明、形式命題の読み下し、構造の表、数式、Lean の表記を表示する。検証の結果（証明されたかどうか）は、このページに出していない。'),
+      h('h3', null, '読み下しとは'),
+      h('p', null, '読み下しは、Lean の形式命題から、決まった規則と語彙で機械的に作った日本語の文である。AI は使っていない。生成のたびに、画面に出す文字列から論理の構造を読み戻し、Lean の項を組み立て直して、元の命題と比べている。一致しなければ、読み下しを出さない。'),
+      h('p', null, 'この照合が確かめるのは、どの定義のどの引数の話か、論理がどう入れ子になっているかである。語句の日本語が定義の意味を正しく述べているか、人向けの名前の付け方が適切かは、照合では確かめられない。読み下しは確認の補助で、正本は Lean の命題である。'),
+      h('p', null, '日本語にできなかった部分は、Lean の表記のまま等幅の文字で示し、理由を添える。読み下しを示さない命題もある。読み下しが無いことは、検証の判定に影響しない。'),
+      h('h3', null, '著者が書いたもの'),
+      h('p', null, '条件の題名、要約、利用シーン、対象外、外部で確認すること、技術的な説明、変数と定義の意味と例は、仕様の作者が書いた文である。命題と一致しているかは、機械的には保証されない。'),
+      h('h3', null, '見方と操作'),
+      h('ul', null,
+        h('li', null, '行頭の字下げは、論理の入れ子を表す（左の縦線 1 本が 1 段）。長い行の折り返しは、行頭の後ろに揃うので、字下げとは見分けられる。'),
+        h('li', null, '行の左の三角で、その行の下の入れ子を畳める。'),
+        h('li', null, '読み下し、構造の表、数式、Lean の標準の表記は、命題の同じ部分に同じ場所を持つ。どれかの部分に触れる（ポインタを重ねる、タップする、キーボードで移る）と、ほかの表示の同じ部分に印が付く。クリックやタップで印を残す。'),
+        h('li', null, '語句、変数、呼び名、定義の名前を選ぶと、説明が開く（広い画面では右、狭い画面では下）。説明の中から別の定義へ進め、「戻る」で戻れる。Escape で閉じると、元の場所に戻る。'),
+        h('li', null, 'キーボード: Tab で表示ごとに移り、矢印キーで部分を移る（読み下しでは上下が行）。Enter で説明を開く。')),
+      h('h3', null, 'データ'),
+      h('p', null, LIST.projects.map(function (p, i) { return [i ? '、' : '', p.title + '（' + p.id + (p.revision ? '、版 ' + p.revision : '') + '）']; }))
+    ];
+  }
+  function homePage() {
+    var w = h('article', { class: 'home' }, h('h1', null, '要件の読み下し（試作）'));
+    if (LIST.entries.length) {
+      var ul = h('ul', { class: 'entries' });
+      w.appendChild(h('h2', null, '最初に見る条件'));
+      w.appendChild(ul);
+      LIST.entries.forEach(function (e) {
+        openProject(e.project).then(function (P) {
+          P.cat.requirements.forEach(function (r, i) {
+            if (r.item.id !== e.requirement) return;
+            var c = r.item.parts[e.condition - 1];
+            ul.appendChild(h('li', null, link(route('p', P.id, 'r', String(i), String(e.condition)), null,
+              h('span', { class: 'rid' }, r.item.id + ' 条件 ' + e.condition), c ? c.title : '（この条件は無い）'), h('div', { class: 'meta' }, P.cat.project.title + '：' + r.item.title)));
+          });
+        });
+      });
+    }
+    w.appendChild(h('h2', null, 'プロジェクト'));
+    w.appendChild(h('ul', { class: 'projects' }, LIST.projects.map(function (p) {
+      return h('li', null, link(route('p', p.id), null, p.title || p.id), h('span', { class: 'meta' }, '　要件 ' + p.requirements + ' 件'));
+    })));
+    return w;
+  }
+
+  /* ---------- frame ---------- */
+  var main, side, drawerBtn;
+  function frame() {
+    var app = document.getElementById('app'); app.textContent = '';
+    drawerBtn = h('button', { type: 'button', class: 'menu', 'aria-expanded': 'false', 'aria-controls': 'side' }, '要件の一覧');
+    var help = h('button', { type: 'button', class: 'help' }, 'このページについて');
+    help.addEventListener('click', function (ev) { panel.open(null, { k: 'help' }, ev.currentTarget, false); });
+    drawerBtn.addEventListener('click', function () { var on = !document.body.classList.contains('drawer'); document.body.classList.toggle('drawer', on); drawerBtn.setAttribute('aria-expanded', on ? 'true' : 'false'); });
+    app.appendChild(h('header', { class: 'top' }, drawerBtn, link('#/', 'brand', 'Flowtract'), h('span', { class: 'proto' }, '試作 E5-C1・本番のカタログではない'), h('span', { class: 'sp' }), help));
+    side = h('nav', { id: 'side', 'aria-label': '要件の一覧' });
+    main = h('main', { id: 'main', tabindex: '-1' });
+    panel = new Panel();
+    app.appendChild(h('div', { class: 'body' }, side, main, panel.el));
+    side.addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('a')) { document.body.classList.remove('drawer'); drawerBtn.setAttribute('aria-expanded', 'false'); } });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        if (panel.isOpen()) { ev.preventDefault(); panel.hide(); }
+        else if (document.body.classList.contains('drawer')) { document.body.classList.remove('drawer'); drawerBtn.focus(); }
+      }
+    });
+  }
+  function sideFor(pid, cur) {
+    side.textContent = '';
+    side.appendChild(h('div', { class: 'projs' }, LIST.projects.map(function (p) { return link(route('p', p.id), p.id === pid ? 'cur' : null, p.title || p.id); })));
+    if (!pid) return;
+    openProject(pid).then(function (P) { add(side, reqList(P, cur)); });
+  }
+  function show() {
+    var parts = location.hash.replace(/^#\/?/, '').split('/').map(function (x) { try { return decodeURIComponent(x); } catch (e) { return ''; } });
+    if (panel && panel.isOpen()) panel.hide();
+    if (parts[0] === 'selftest') { selftest(); return; }
+    if (parts[0] === 'p' && parts[1]) {
+      var pid = parts[1], idx = parts[2] === 'r' ? Number(parts[3]) : null;
+      sideFor(pid, idx);
+      openProject(pid).then(function (P) {
+        main.textContent = '';
+        if (idx == null) main.appendChild(h('article', null, h('h1', null, P.cat.project.title || P.id), P.cat.project.about ? h('p', { class: 'purpose' }, P.cat.project.about) : null, reqList(P, null)));
+        else main.appendChild(reqPage(P, idx, parts[4] ? Number(parts[4]) : null));
+        if (!parts[4]) { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
+      }, function (e) { main.textContent = ''; main.appendChild(h('p', { class: 'warn' }, String(e && e.message || e))); });
+      return;
+    }
+    sideFor(null, null);
+    main.textContent = ''; main.appendChild(homePage());
+  }
+
+  /* ---------- self-check: every reading of the data, drawn as the page draws it, compared with `lines` ---------- */
+  function expectLine(ln) { return ln[0] + ln.slice(1).map(function (s) { return s[0]; }).join(''); }
+  function checkReading(P, R, where, bad) {
+    var box = readingView(P, R, null, function () {}), rows = box.querySelectorAll('.rl'), n = 0;
+    if (rows.length !== R.lines.length) bad.push(where + ': ' + rows.length + ' lines drawn, ' + R.lines.length + ' given');
+    R.lines.forEach(function (ln, i) { n++; if (!rows[i] || rows[i].textContent !== expectLine(ln)) bad.push(where + ': line ' + i); });
+    if (box.textContent !== R.lines.map(expectLine).join('')) bad.push(where + ': whole text');
+    if (R.table) {
+      var t = tableView(P, R), cells = t.querySelectorAll('table')[0].querySelectorAll('td'), k = 0;
+      R.table.forEach(function (row) {
+        row[1].forEach(function (c) {
+          var want = c.length === 3 ? R.lines[c[0]].slice(1).filter(function (s) { return within(R, s[1], c[2]); }).map(function (s) { return s[0]; }).join('')
+            : R.lines.slice(c[0], c[1] + 1).map(expectLine).join('');
+          if (!cells[k] || cells[k].textContent !== want) bad.push(where + ': table cell ' + k);
+          k++;
+        });
+      });
+    }
+    return n;
+  }
+  function selftest() {
+    main.textContent = '';
+    var out = h('pre', { id: 'selftest' }, 'running');
+    main.appendChild(out);
+    var result = { readings: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, mismatches: [] };
+    var chain = Promise.resolve();
+    LIST.projects.forEach(function (p) {
+      chain = chain.then(function () { return openProject(p.id); }).then(function (P) {
+        var mods = Object.keys(embedded).filter(function (k) { return k.indexOf(P.base + 'reading/') === 0; }).sort();
+        return mods.reduce(function (acc, path) {
+          return acc.then(function () { return load(path); }).then(function (m) {
+            Object.keys(m).sort().forEach(function (name) {
+              var R = m[name]; result.readings++;
+              if (R.extent === 'none') { result.none++; return; }
+              if (R.extent === 'part') result.part++;
+              result.lines += checkReading(P, R, p.id + ' ' + name, result.mismatches);
+            });
+          });
+        }, Promise.resolve()).then(function () {
+          /* every requirement page, as the page shows it: each drawn reading against its data */
+          return P.cat.requirements.reduce(function (acc, r, i) {
+            return acc.then(function () {
+              var pg = reqPage(P, i, null), holder = h('div'); holder.appendChild(pg); main.appendChild(holder);
+              result.pages++;
+              return new Promise(function (ok) { setTimeout(ok, 0); }).then(function wait() {
+                if (holder.querySelector('.loading')) return new Promise(function (ok) { setTimeout(ok, 5); }).then(wait);
+              }).then(function () {
+                var props = holder.querySelectorAll('.prop');
+                var jobs = Array.prototype.map.call(props, function (pr) {
+                  var nm = pr.querySelector('.ph .tl, .ph code').textContent, rd = pr.querySelector('.rd');
+                  return readingOf(P, nm).then(function (R) {
+                    if (!R || !R.lines) { if (rd) result.mismatches.push(p.id + ' page ' + i + ' ' + nm + ': a reading drawn without data'); return; }
+                    result.pageReadings++;
+                    var rows = rd ? rd.querySelectorAll('.rl') : [];
+                    if (rows.length !== R.lines.length) result.mismatches.push(p.id + ' page ' + i + ' ' + nm + ': lines');
+                    R.lines.forEach(function (ln, j) { if (!rows[j] || rows[j].textContent !== expectLine(ln)) result.mismatches.push(p.id + ' page ' + i + ' ' + nm + ': line ' + j); });
+                  });
+                });
+                return Promise.all(jobs).then(function () { main.removeChild(holder); });
+              });
+            });
+          }, Promise.resolve());
+        });
+      });
+    });
+    chain.then(function () { out.textContent = JSON.stringify(result); document.title = 'selftest done'; },
+      function (e) { result.error = String(e && e.message || e); out.textContent = JSON.stringify(result); document.title = 'selftest done'; });
+  }
+
+  /* ---------- start ---------- */
+  load('projects.json', true).then(function (l) {
+    LIST = l; frame();
+    window.addEventListener('hashchange', show);
+    show();
+  }, function (e) { document.getElementById('app').textContent = String(e && e.message || e); });
+})();
