@@ -482,7 +482,13 @@ def names_path(out, project, rel):
     except ValueError:
         return False
     path = f"{project}/{rel}" if rel else str(project)
-    return doc.get("path") == path and path in doc.get("message", "") and "What to do: " in doc.get("message", "")
+    told = said_by(doc)
+    return doc.get("path") == path and path in told and "What to do: " in told
+
+
+def said_by(doc):
+    """What a JSON end says in words: its message, the text of its reason, its detail."""
+    return "\n".join(str(t) for t in (doc.get("message"), (doc.get("reason") or {}).get("text") if isinstance(doc.get("reason"), dict) else None, doc.get("detail")) if t)
 
 
 def check_end_document(out, code, what):
@@ -1170,6 +1176,10 @@ def check_users_build(r, made, tmp):
         check(tree_state(project / ".lake") == before, f"after {operation} the .lake directory of the project is, file for file and byte for byte, what it was ({len(before)} entries)")
     again = subprocess.run(["lake", "build", "--no-build"], cwd=project, capture_output=True, env=r.env)
     check(again.returncode == 0, f"lake, asked by the user afterwards, finds everything of its own build up to date ({text(again.stdout + again.stderr)[-300:]})")
+    # the catalog of this project: it is made from what the user built, the packages the manifest names included
+    pages = Path(tmp) / "catalog-users-build"
+    made_catalog = subprocess.run([str(r.dev), "catalog", "--requirements", str(project), "--out", str(pages), "--generator", str(r.generator)], capture_output=True, env=r.env)
+    check(made_catalog.returncode == 0 and (pages / "catalog.json").is_file(), f"the catalog of a project that requires the formal package is made from the user's build (exit {made_catalog.returncode}: {text(made_catalog.stdout + made_catalog.stderr)[-400:]})")
     none = made.project("dataform", "no-users-build")
     code, _, _ = r.run("verify", r.pipeline("dataform", none))
     check(code == 0 and not (none / ".lake").exists() and sorted(f.name for f in (none / AREA).iterdir()) == ["build", "lock"], f"a project without a .lake directory is established and gets none; the build area has its build directory and its lock and nothing else (exit {code})")
@@ -1454,7 +1464,7 @@ def check_formal_package(r, made):
           f"a module that the tool does not have, in the package named like the formal package: unusable input, nothing established (exit {second[0]}, cause {second[3]!r})")
     check_end_document(second[4], second[0], "a module the tool does not have (json)")
     told = json.loads(second[4])
-    check(str(told.get("path", "")).endswith("/Flowtract/CheckAdded.olean") and told["path"] in told["message"] and "What to do: " in told["message"], f"and the end names the compiled file, with what to do ({text(second[4])[:900]})")
+    check(str(told.get("path", "")).endswith("/Flowtract/CheckAdded.olean") and told["path"] in said_by(told) and "What to do: " in said_by(told), f"and the end names the compiled file, with what to do ({text(second[4])[:900]})")
     proofs.write_bytes(honest)
     (copy / "Flowtract" / "CheckAdded.lean").unlink()
     again = verified(r, project)
@@ -2621,6 +2631,102 @@ def measure(r, made):
         print(f"  {fw}: the build area holds {size / 2**20:.1f} MiB")
 
 
+def check_named_paths(r, made):
+    """Paths at rest, named by the caller, with an obstacle on the way: what ends the run is told apart by its
+    cause, and the message names the entry; a link whose time lies in the future is no obstacle."""
+    print("paths the caller names, with an obstacle on the way")
+    project = made.project("dataform", "named-paths")
+    place = made.tmp / "named"
+    (place / "guard" / "in").mkdir(parents=True)
+    (place / "real").mkdir()
+    compiled = next(Path(v) for k, v in zip(r.pipeline("dataform", project), r.pipeline("dataform", project)[1:]) if k == "--compiled")
+    for d in ("guard/in", "real"):
+        shutil.copy(compiled, place / d / "compile.json")
+
+    def ends(named):
+        args = [str(a) for a in r.pipeline("dataform", project)]
+        args[args.index("--compiled") + 1] = str(named)
+        code, out, err = r.run("verify", [*args, "--format", "json"])
+        try:
+            doc = json.loads(out)
+        except ValueError:
+            doc = {}
+        return code, doc.get("cause"), doc.get("path"), said_by(doc), says_established(out, err)
+
+    def refused(named, cause, entry, what):
+        code, why, path, told, established = ends(named)
+        if Path(entry).is_absolute() and str(named).startswith(entry):
+            # a leading part of the argument as typed, which the message has to name: not a path the caller did not write
+            typed, out = r.outputs[-1]
+            r.outputs[-1] = ([*typed, entry], out)
+        check(code == 3 and why == cause and not established, f"{what}: 3 and the cause {cause} (exit {code}, {why!r})")
+        check(path == str(named) and entry in told and "What to do: " in told, f"{what}: the end names the path and the entry {entry}, with what to do ({told[:600]})")
+        print(f"  {what}: exit {code} ({why})")
+
+    one, two = place / "one", place / "two"
+    if link_directory(one, two) and link_directory(two, one):
+        refused(one / "compile.json", "namedPathNotFollowed", str(one), "a link that leads back to itself")
+    else:
+        print("  a link could not be made here: not checked")
+    unlink_directory(one)
+    unlink_directory(two)
+    if os.name == "nt":
+        refused(place / "*.json", "namedPathNotUsable", "*.json", "a wildcard")
+        refused("NUL", "namedPathNotUsable", "device", "the name of a device")
+        guard = str(place / "guard")
+        owner = subprocess.run(["whoami"], capture_output=True, text=True).stdout.strip()
+        # the inner directory keeps the right of this user; the outer one is left to the system alone
+        subprocess.run(["icacls", str(place / "guard" / "in"), "/inheritance:r", "/grant", f"{owner}:(OI)(CI)F"], capture_output=True)
+        subprocess.run(["icacls", guard, "/inheritance:r", "/grant", "*S-1-5-18:(OI)(CI)F"], capture_output=True)
+        try:
+            refused(place / "guard" / "in" / "compile.json", "namedPathAccessDenied", guard, "a directory above the path that this user may not look at")
+        finally:
+            subprocess.run(["icacls", guard, "/reset"], capture_output=True)
+            subprocess.run(["icacls", guard, "/reset", "/T"], capture_output=True)
+    else:
+        refused(place / "real" / "compile.json" / "x", "namedPathNotUsable", "compile.json", "a path below a file")
+        if os.geteuid() != 0:
+            os.chmod(place / "guard", 0)
+            try:
+                refused(place / "guard" / "in" / "compile.json", "namedPathAccessDenied", "guard", "a directory this user may not pass through")
+            finally:
+                os.chmod(place / "guard", 0o755)
+    ahead = place / "ahead"
+    if link_directory(ahead, place / "real") and set_link_time(ahead, time.time() + 9 * 3600):
+        code, why, _, told, established = ends(ahead / "compile.json")
+        check(code == 0 and established, f"a link whose time lies nine hours ahead is followed like another (exit {code}, {why!r}: {told[:300]})")
+        print(f"  a link whose time lies nine hours ahead: exit {code}")
+    else:
+        print("  a link with a time of its own could not be made here: not checked")
+    unlink_directory(ahead)
+
+
+def set_link_time(link, seconds):
+    """Sets the last-write time of the link itself, not of what it leads to. False: not set."""
+    if os.name != "nt":
+        try:
+            os.utime(link, (seconds, seconds), follow_symlinks=False)
+            return True
+        except (OSError, NotImplementedError):
+            return False
+    import ctypes
+    from ctypes import wintypes
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    api.CreateFileW.restype = wintypes.HANDLE
+    api.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    api.SetFileTime.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    api.CloseHandle.argtypes = [wintypes.HANDLE]
+    # FILE_WRITE_ATTRIBUTES; every sharing; OPEN_EXISTING; FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+    handle = api.CreateFileW(str(link), 0x100, 7, None, 3, 0x02200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        return False
+    stamp = int((seconds + 11644473600) * 10_000_000)
+    moment = wintypes.FILETIME(stamp & 0xFFFFFFFF, stamp >> 32)
+    done = api.SetFileTime(handle, None, None, ctypes.byref(moment))
+    api.CloseHandle(handle)
+    return bool(done) and abs(os.lstat(link).st_mtime - seconds) < 2
+
+
 # The sections of this script, in the order in which they run. Each is independent of the others (its own
 # copies of the fixture project in the temporary directory), so a part of them can be run alone: `--only`
 # names sections, `--part i/n` takes the sections PARTS gives to part i of n. Every section belongs to
@@ -2645,6 +2751,7 @@ SECTIONS = {
     "packages": lambda r, made: check_packages(r, made),
     "formal-package": lambda r, made: check_formal_package(r, made),
     "package-places": lambda r, made: check_package_places(r, made),
+    "named-paths": lambda r, made: check_named_paths(r, made),
     "concurrent": lambda r, made: check_concurrent(r, made),
     "interrupted": lambda r, made: check_interrupted(r, made),
     "left-over": lambda r, made: check_left_over(r, made),
@@ -2655,7 +2762,7 @@ SECTIONS = {
 }
 PARTS = {
     2: [["established", "instruct", "fixture", "pipe-syntax", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
-        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages", "formal-package", "package-places",
+        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages", "formal-package", "package-places", "named-paths",
          "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "measure"]],
 }
 

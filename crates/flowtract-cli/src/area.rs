@@ -222,6 +222,7 @@ fn package_place(shown: &str, name: &str, dir: &str) -> String {
 pub(crate) enum Fault {
     /// The cause lies in what the project is (unusable input), with the word for the rule (`cause` of a
     /// JSON end; empty: none): `buildAreaNotOwn`, `sourcesNotCopied`, `namedPathNotFollowed`,
+    /// `namedPathAccessDenied`, `namedPathNotUsable`,
     /// `sourcesChanging`, `formalPackageNotOfThisTool`.
     Input(&'static str, Told),
     /// Outside the supported range, with the word for the rule: `lakefileNotToml`.
@@ -604,13 +605,14 @@ impl Area {
         }
         // the file that is locked is the file at that place now (the area was not exchanged while this run
         // opened the file or waited for the lock): another file there would be another lock
-        let same = stamp::of(&lock).and_then(|held| Ok(real_directory(&dir) == Some(true) && fs::symlink_metadata(&lock_file)?.is_file() && stamp::of(&stamp::open(&lock_file, false)?)?.same_entry(&held)));
-        if !same.unwrap_or(false) {
+        let compared = stamp::of(&lock).and_then(|held| Ok(real_directory(&dir) == Some(true) && fs::symlink_metadata(&lock_file)?.is_file() && stamp::of(&stamp::open(&lock_file, false)?)?.same_entry(&held)));
+        if !matches!(compared, Ok(true)) {
+            let said = compared.err().map(|e| format!(" (it could not be compared: {})", e)).unwrap_or_default();
             return Err(Fault::Input(
                 "sourcesChanging",
                 about(
                     below(shown, AREA),
-                    format!("the lock file {}/lock is not the file this run has locked: the build area was removed, exchanged or made again while the run opened it or waited for the lock. What to do: run the command again, and do not remove {} while a run of Flowtract is going on; nothing was built", below(shown, AREA), AREA),
+                    format!("the lock file {}/lock is not the file this run has locked{}: the build area was removed, exchanged or made again while the run opened it or waited for the lock. What to do: run the command again, and do not remove {} while a run of Flowtract is going on; nothing was built", below(shown, AREA), said, AREA),
                 ),
             ));
         }
@@ -657,7 +659,7 @@ impl Area {
             let message = format!("the sources of the Lean project {} cannot be copied into its build area {}, where Flowtract builds them. Refused: {}. Why: {}. What to do: {}. Nothing was built", shown, AREA, path, why, remedy);
             Fault::Input("sourcesNotCopied", about(path, message))
         };
-        let not_followed = |named: &Named, by: &stamp::Blocked| Fault::Input("namedPathNotFollowed", about(named.typed.clone(), format!("{}. Nothing was built", named.blocked(by))));
+        let not_followed = |named: &Named, by: &stamp::Blocked| Fault::Input(by.cause(), about(named.typed.clone(), format!("{}. Nothing was built", named.blocked(by))));
         let the_manifest = below(shown, "lake-manifest.json");
         let (at_project, at_packages) = (self.run.join("project"), self.run.join("packages"));
         // the last difference: the path, and what was seen
@@ -753,13 +755,15 @@ impl Area {
                         // directories this code takes out is read as the configuration of a copied package
                         let config = package.get("configFile").and_then(Value::str).unwrap_or("lakefile.toml");
                         if config != "lakefile.toml" {
+                            // the file that has to go, where it is the lakefile in Lean; otherwise the manifest
+                            let at = if config == "lakefile.lean" { below(&package_place(shown, &name, dir), config) } else { the_manifest.clone() };
                             return Err(Fault::Unsupported(
                                 "lakefileNotToml",
                                 about(
-                                    the_manifest.clone(),
+                                    at.clone(),
                                     format!(
-                                        "{} names {} as the configuration file of the package {}, which is required by a local path. Why this is outside the supported range: such a package is copied and built in every run with its lakefile.toml, in which Flowtract takes out the output directories, and it has no such way for a lakefile.lean or a file with another name. What to do: {}; nothing was built",
-                                        the_manifest, config, name, TO_TOML
+                                        "{}: {} names {} as the configuration file of the package {}, which is required by a local path. Why this is outside the supported range: such a package is copied and built in every run with its lakefile.toml, in which Flowtract takes out the output directories, and it has no such way for a lakefile.lean or a file with another name. What to do: {}; nothing was built",
+                                        at, the_manifest, config, name, TO_TOML
                                     ),
                                 ),
                             ));
@@ -888,9 +892,9 @@ impl Area {
             // --- every named path, and the directory of every copied package, leads the same way as
             // before the first readings: pinned again in one step, and compared
             match stamp::pin(&Named::paths(&chains), false) {
-                Ok(again) if again == pins => {}
+                Ok(again) if again == pins && !again.iter().any(|p| p.since(start, stamp::now())) => {}
                 Ok(again) => {
-                    difference = chain_moves(&chains, (0..pins.len()).find(|&i| again.get(i) != pins.get(i)).unwrap_or(0));
+                    difference = chain_moves(&chains, (0..pins.len()).find(|&i| again.get(i) != pins.get(i) || pins[i].since(start, stamp::now())).unwrap_or(0));
                     continue 'attempts;
                 }
                 Err(stamp::Unpinned(i, _)) => {

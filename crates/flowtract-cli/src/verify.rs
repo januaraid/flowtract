@@ -96,7 +96,7 @@
 //!    started) is worded by the verifier too (`flowtract-verify --shell-end <operation>`, given the kind —
 //!    `usage`, `input`, `unsupported`, `failed` —, the message and, for some rules, a word for the rule, which
 //!    becomes the member `cause` of the JSON end: `sourcesChanging` (steps 4 and 5), `lakefileNotToml`, `manifestMissing`, `buildAreaNotOwn`,
-//!    `sourcesNotCopied`, `namedPathNotFollowed` and `formalPackageNotOfThisTool` (step 5), `projectDoesNotBuild` (steps 5,
+//!    `sourcesNotCopied`, `namedPathNotFollowed`, `namedPathAccessDenied`, `namedPathNotUsable` and `formalPackageNotOfThisTool` (step 5), `projectDoesNotBuild` (steps 5,
 //!    6 and 7b), `firstPhaseBuiltMore` (step 6), `specificationChanged` (step 7b); and, for some ends, the path the end
 //!    is about, which becomes the member `path`: as the caller would write it, `area::Told`): the first line and, with `--format json`, the one
 //!    document on the standard output with `schema`, `message`, `exit` and `reason`, as for the ends the

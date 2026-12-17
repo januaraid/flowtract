@@ -26,7 +26,7 @@
    モデル生成器は、読み込んだモジュールが、この実行のディレクトリ（写しのビルド）、在るままを使うパッケージ（リビジョンを固定したもの、形式パッケージ）、
    Lean の配布物、ツール自身のライブラリのどれかから読まれたことを確かめ、そうでなければ 3 で終わる（`moduleNotOfThisRun`。`verify` と同じ規則。以前の `translate` には、
    この規則が無かった）。形式パッケージのモジュールは、ツールがビルドされたときのものと比べる（`formalPackageNotOfThisTool`）。
-   このコードが決める終わり方では、規則の語（`sourcesChanging`・`sourcesNotCopied`・`lakefileNotToml`・`manifestMissing`・`buildAreaNotOwn`・`namedPathNotFollowed`・`projectDoesNotBuild` など）を、
+   このコードが決める終わり方では、規則の語（`sourcesChanging`・`sourcesNotCopied`・`lakefileNotToml`・`manifestMissing`・`buildAreaNotOwn`・`namedPathNotFollowed`・`namedPathAccessDenied`・`namedPathNotUsable`・`projectDoesNotBuild` など）を、
    メッセージの先頭に「語: 」の形で書く。メッセージは、どのパスが、なぜ断られ、どうすればよいかを書く。3 で終わるときに標準エラーに出る 1 行の JSON には、規則の語が `cause`、そのパスが `path` として
    別のメンバーでも入る（4 はテキストだけ。モデル生成器が断ったもの〔`formalPackageNotOfThisTool` など〕は、メッセージの中だけに書かれる。書き方は `docs/verify-guide.md` 7 章と同じ）。
    そのために要ること: プロジェクトに **`lakefile.toml`**（`lakefile.lean` のプロジェクトは 4。ローカルのパスで要求したパッケージに `lakefile.lean` が在る場合も 4）と **`lake-manifest.json`**（無ければ 3。`lake update` を 1 回実行して作る）が在ること、

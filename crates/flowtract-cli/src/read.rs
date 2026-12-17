@@ -391,7 +391,7 @@ pub(crate) fn stable_input_document(options: &[(String, String)]) -> Result<Valu
         // every named path is pinned in one step before anything is read, and again after everything was read twice
         let pins = match stamp::pin(&paths, true) {
             Ok(pins) => pins,
-            Err(stamp::Unpinned(i, Some(by))) => return Err(format!("namedPathNotFollowed: {}. Nothing was read further", named[i].blocked(&by))),
+            Err(stamp::Unpinned(i, Some(by))) => return Err(format!("{}: {}. Nothing was read further", by.cause(), named[i].blocked(&by))),
             Err(stamp::Unpinned(i, None)) => {
                 difference = chain_moves(i);
                 continue;
@@ -404,8 +404,8 @@ pub(crate) fn stable_input_document(options: &[(String, String)]) -> Result<Valu
             continue;
         }
         match stamp::pin(&paths, false) {
-            Ok(again) if again == pins => return Ok(second.0),
-            Ok(again) => difference = chain_moves((0..pins.len()).find(|&i| again.get(i) != pins.get(i)).unwrap_or(0)),
+            Ok(again) if again == pins && !again.iter().any(|p| p.since(start, stamp::now())) => return Ok(second.0),
+            Ok(again) => difference = chain_moves((0..pins.len()).find(|&i| again.get(i) != pins.get(i) || pins[i].since(start, stamp::now())).unwrap_or(0)),
             Err(stamp::Unpinned(i, _)) => difference = chain_moves(i),
         }
     }

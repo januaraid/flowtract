@@ -114,7 +114,7 @@ fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
             about(
                 below(&shown(typed), "lakefile.toml"),
                 format!(
-                    "lakefile.toml of the Lean project {} cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have); nothing was built and {}",
+                    "lakefile.toml of the Lean project {} cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have). What to do: correct the file (`lake build` in the project names the place) and run this command again; nothing was built and {}",
                     shown(typed),
                     nothing
                 ),
@@ -128,7 +128,7 @@ fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
             about(
                 below(&shown(typed), "lake-manifest.json"),
                 format!(
-                    "the Lean project {} has no lake-manifest.json: lake would resolve the packages the project requires anew, and Flowtract writes nothing into a project outside its build area {} and does not choose the versions of the packages. What to do: run `lake update` in the project once (it writes lake-manifest.json; keep the file with the project) and run this command again; nothing was built and {}",
+                    "{}/lake-manifest.json does not exist. Why the Lean project needs it: without it lake would resolve the packages the project requires anew, and Flowtract writes nothing into a project outside its build area {} and does not choose the versions of the packages. What to do: run `lake update` in the project once (it writes lake-manifest.json; keep the file with the project) and run this command again; nothing was built and {}",
                     shown(typed),
                     area::AREA,
                     nothing
@@ -240,7 +240,16 @@ fn lake(dir: &Path, args: &[String], run: &Run, cache: &Path) -> Result<(std::pr
         cmd.env_remove(name);
     }
     cmd.env("LAKE_ARTIFACT_CACHE", "false").env("LAKE_RESTORE_ARTIFACTS", "false").env("LAKE_CACHE_DIR", cache);
-    let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| failed(format!("the Lean build tool lake could not be started ({}): the Lean toolchain has to be installed and on the PATH of the caller; nothing was built", e)))?;
+    let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| {
+        let long = shown(dir).chars().count();
+        // ERROR_DIRECTORY, ERROR_FILENAME_EXCED_RANGE: Windows starts no program in a directory whose path has
+        // MAX_PATH (260) characters or more, the closing separator and the end of the text counted
+        failed(if cfg!(windows) && matches!(e.raw_os_error(), Some(267 | 206)) && long > 258 {
+            format!("the Lean build tool lake could not be started in the directory of this run inside the build area {}: its path has {} characters, and Windows starts a program only in a directory whose path has at most 258 ({}). The Lean toolchain is not the reason. What to do: move the Lean project to a directory whose path is at least {} characters shorter (a link or a substituted drive does not help: the real path counts); nothing was built", area::AREA, long, e, long - 258)
+        } else {
+            format!("the Lean build tool lake could not be started ({}): the Lean toolchain has to be installed and on the PATH of the caller; nothing was built", e)
+        })
+    })?;
     match ended {
         Ended::Exited { status, stdout, stderr, over_memory, .. } => Ok((status, String::from_utf8_lossy(&stdout).into_owned(), String::from_utf8_lossy(&stderr).into_owned(), over_memory)),
         Ended::Stopped(by) => Err(run.stopped(by)),
