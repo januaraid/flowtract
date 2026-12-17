@@ -75,6 +75,10 @@ def flags():
         # A linker other than Microsoft's (a GNU toolchain on Windows) does not know the option:
         # this repository is built with the MSVC toolchain on Windows.
         out.append("-Clink-arg=/PDBALTPATH:%_PDB%")
+        # without this the linker writes the time of the link (four times) and a random identifier of the
+        # debug file into every executable, so that no two links of the same objects give the same bytes;
+        # with it both are computed from the content (analyzer/README.md, "The same executable again")
+        out.append("-Clink-arg=/Brepro")
     return "\x1f".join(out)
 
 
