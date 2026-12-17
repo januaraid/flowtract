@@ -86,6 +86,8 @@ structure State where
   taken : Std.HashSet String := {}
   binders : Array Binder := #[]
   nouns : Std.HashMap String Nat := {}
+  /-- The most variables of one noun that were in use at the same time. -/
+  mostNouns : Std.HashMap String Nat := {}
   seen : Std.HashMap String Nat := {}
   aliases : Array (Expr × String) := #[]
   /-- Parts in Lean's notation, with the reason. -/
@@ -163,8 +165,25 @@ partial def matchTerm (nb : Nat) (pat e : Expr) (pos : Pos) (hs : Holes) : MetaM
   | .const .. | .app .. =>
     let args := pat.getAppArgs
     match pat.getAppFn with
+    | .bvar _ =>
+      -- a place applied to arguments: a function of as many arguments stands there
+      let es := e.getAppArgs
+      if es.size != args.size then return none
+      let mut hs := hs
+      match ← matchTerm nb pat.getAppFn e.getAppFn (pos.push 0) hs with
+      | some h => hs := h
+      | none => return none
+      for i in [0:args.size] do
+        match ← matchTerm nb args[i]! es[i]! (pos.push (i + 1)) hs with
+        | some h => hs := h
+        | none => return none
+      return some hs
     | .const c _ =>
-      let some e ← withHead c e | return none
+      let some e ← withHead c e |
+        -- a type without places, written in another way that Lean takes for the same
+        if pat.hasLooseBVars || e.hasLooseBVars || !(← isReducible c) then return none
+        if !(← try isType e catch _ => pure false) then return none
+        return if ← withNewMCtxDepth (withReducible (try isDefEq pat e catch _ => pure false)) then some hs else none
       let es := e.getAppArgs
       if es.size != args.size then return none
       let mut hs := hs
@@ -229,7 +248,9 @@ def chooseName (n : Name) (noun : Option String) : M (String × Bool) := do
   let orig := cleanName n
   let k := (← get).seen.getD orig 0 + 1
   modify fun st => { st with seen := st.seen.insert orig k }
-  if let some s := noun then modify fun st => { st with nouns := st.nouns.insert s (st.nouns.getD s 0 + 1) }
+  if let some s := noun then modify fun st =>
+    let n := st.nouns.getD s 0 + 1
+    { st with nouns := st.nouns.insert s n, mostNouns := st.mostNouns.insert s (max n (st.mostNouns.getD s 0)) }
   if cfg.level < 2 then
     let own := cfg.vocabulary.names.getD cfg.declaration []
     let key := if k == 1 then orig else s!"{orig}#{k}"
@@ -291,6 +312,19 @@ def orLeaf (e : Expr) (pos : Pos) (act : M A) : M A := do
     set st
     leaf e pos (← ex.toMessageData.toString)
 
+/-- The word of a field; without phrases its name in Lean. -/
+def fieldText (c : Name) : M String := do
+  let cfg ← read
+  return if cfg.level ≥ 3 then c.componentsRev.head!.toString (escape := false) else cfg.vocabulary.fieldText c
+
+/-- Names introduced by `act` are free again after it: it is one entry of a list, and the
+extent of its names ends with it. -/
+def ownExtent {α : Type} (act : M α) : M α := do
+  let st ← get
+  let r ← act
+  modify fun s => { s with taken := st.taken, nouns := st.nouns, aliases := st.aliases }
+  return r
+
 def findMatcher (c : Name) : M (Option Matcher) := do
   return ((← read).vocabulary.matchers.find? (·.1 == c)).map (·.2)
 
@@ -328,7 +362,12 @@ partial def fill (p : Entry) (hs : Holes) (pos : Pos) : M A := do
     let k ← if (hole[i]!).1 == .clause then clause e q else phrase e q
     -- a place between 「 and 」 needs no further brackets
     let after := (hole[i]!).2
-    kids := kids.push (← if before.getLast? == some '「' && after.head? == some '」' then pure k else wrap k)
+    -- at the end of a phrase, `（…）` or `の…` after a part could belong to the whole phrase
+    let loose := after.isEmpty && match k with
+      | .node r _ _ _ => r.id == "apply" || r.id == "fieldOf"
+      | _ => false
+    kids := kids.push (← if before.getLast? == some '「' && after.head? == some '」' then pure k
+      else if loose then mk "paren" q #[k] else wrap k)
     before := after
   return .node p.rule pos (some p.name) kids
 
@@ -402,7 +441,7 @@ partial def application (e : Expr) (pos : Pos) (cfg : Config) : M A := do
           if let some r ← structureValue e ci info pos then return r
   if let some info := env.getProjectionFnInfo? c then
     if !info.fromClass && args.size > info.numParams && !cfg.explicit.contains pos then
-      let field := c.componentsRev.head!.toString (escape := false)
+      let field ← fieldText c
       if cfg.vocabulary.fields.contains field then
         let s ← phrase args[info.numParams]! (pos.push (info.numParams + 1))
         let f ← mk "fieldOf" pos #[← wrap s, .tok .field field pos]
@@ -447,7 +486,7 @@ partial def structureValue (e : Expr) (ci : ConstructorVal) (info : StructureInf
   let args := e.getAppArgs
   let fields := args.extract ci.numParams args.size
   for f in info.fieldNames do
-    if !cfg.vocabulary.fields.contains (f.toString (escape := false)) then return none
+    if !cfg.vocabulary.fields.contains (← fieldText (ci.induct ++ f)) then return none
   for f in fields do
     if ← isProofM f then return none
   let source (i : Nat) : Option Expr := do
@@ -455,7 +494,7 @@ partial def structureValue (e : Expr) (ci : ConstructorVal) (info : StructureInf
     let f := fields[i]!
     if f.isAppOfArity pn (ci.numParams + 1) then some f.appArg! else none
   let item (id : String) (i : Nat) : M A := do
-    let f := (info.fieldNames[i]!).toString (escape := false)
+    let f ← fieldText (ci.induct ++ info.fieldNames[i]!)
     let p := pos.push (ci.numParams + i + 1)
     mk id p #[.tok .field f p, ← wrap (← phrase fields[i]! p)]
   let ids := Array.range fields.size
@@ -668,7 +707,7 @@ partial def stmt (e : Expr) (pos : Pos) (after : Bool := false) : M (Array ABloc
         if args.size == m.params + 1 + m.discrs + m.alts then
           let ds ← phrases ((Array.range m.discrs).map fun i => (args[m.params + 1 + i]!, pos.push (m.params + 2 + i))) pos
           let first ← IO.mkRef false
-          let bs ← branches e m pos fun vars pats body p => do
+          let bs ← branches e m pos fun vars pats body p => ownExtent do
             if pats.any (·.isFVar) then first.set true
             let intro ← introduce vars p
             let ps ← phrases (pats.map (·, p.push 9)) p
@@ -686,7 +725,7 @@ partial def claim (e : Expr) (pos : Pos) (after : Bool) : M (Array ABlock) := do
 
 partial def items (es : Array (Expr × Pos)) : M (Array ABlock) := do
   let mut out := #[]
-  for (e, p) in es do out := out ++ (← item (← stmt e p))
+  for (e, p) in es do out := out ++ (← ownExtent do item (← stmt e p))
   return out
 
 partial def existence (e : Expr) (p : Pos) (none_ : Bool) (start : Pos) (bs : Array A) : M (Array ABlock) := do
@@ -714,7 +753,7 @@ partial def variables (e : Expr) (pos : Pos) (bs : Array A) (start : Pos) (after
       let out := (← flush) ++ (← aliasLines e pos)
       if b.hasLooseBVars then
         return ← withLocalDeclD n t fun fv => do
-          let below ← item (← stmt t (pos.push 0))
+          let below ← ownExtent do item (← stmt t (pos.push 0))
           let s ← fresh (cleanName n)
           modify fun st => { st with names := st.names.insert fv.fvarId! s }
           return out ++ #[← line "givenNamed" pos #[.tok .name s (pos.push 0)] below] ++ (← rest (b.instantiate1 fv) (pos.push 1) true)
@@ -760,15 +799,22 @@ end
 
 /-- The reading of a definition, given as `∀ parameters, (definition applied ↔ what it stands
 for)`, or with `=` for a value. -/
-partial def definition (e : Expr) (pos : Pos) (bs : Array A) : M (Array ABlock) := do
+partial def definition (e : Expr) (pos : Pos) (bs : Array A) (start : Pos := pos) : M (Array ABlock) := do
   match e with
   | .forallE n t b _ =>
     withLocalDeclD n t fun fv => do
       let x ← bind n t fv (pos.push 0) "all"
-      definition (b.instantiate1 fv) (pos.push 1) (bs.push x)
+      definition (b.instantiate1 fv) (pos.push 1) (bs.push x) start
   | _ =>
-    let vars ← if bs.isEmpty then pure #[] else pure #[← line "all" #[] #[← many bs "oneBinder" "moreBinders" #[]]]
+    let vars ← if bs.isEmpty then pure #[] else pure #[← line "all" start #[← many bs "oneBinder" "moreBinders" start]]
     let args := e.getAppArgs
+    if e.isAppOfArity ``And 2 then
+      -- a structure written out: one entry for each field
+      let mut out := #[]
+      for (c, p) in conjuncts e pos do
+        out := out ++ (← ownExtent do
+          if c.isAppOfArity ``Eq 3 then item (← stmt c p) else item (← definition c p #[]))
+      return vars ++ #[← line "every" pos #[] out]
     if e.isAppOfArity ``Iff 2 then
       let l ← clause args[0]! (pos.push 1)
       if args[1]!.isAppOfArity ``And 2 then

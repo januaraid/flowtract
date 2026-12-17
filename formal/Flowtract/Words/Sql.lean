@@ -1,0 +1,98 @@
+import Flowtract.Reading.Ja
+import Flowtract.Obligation
+import Flowtract.Schema
+
+/-!
+# Flowtract.Words.Sql — words for SQL values, results, requirements and assumptions
+
+The words the readings of a user's requirement system need. `Flowtract.Spec` and
+`Flowtract.Verify` import this module, so that every project that states requirements has
+them without naming them. The rest of the words is in `Flowtract.Words`.
+-/
+
+namespace Flowtract.Words
+
+open Flowtract Flowtract.Sql Flowtract.Pipeline
+
+/-! ## SQL values, rows, tables -/
+
+reading_noun datum : "NULL でない SQL の値" := Datum
+reading_noun table : "テーブルの内容" note "行のリストとして表す。同じ行が何回現れるかは区別し、行の並び順には意味を持たせない。" := Sql.Table
+reading_noun row : "行" note "列の値を、列の順に並べたもの。" := Row
+reading_noun value : "SQLの値" note "NULL、または NULL でない値（いまは INT64 の整数と BOOL の真偽値）。" := Value
+reading_noun database : "入力データ" note "テーブル名から、そのテーブルの内容を引く。テーブルが存在しないことと、存在して 0 行であることを区別する。" := Database
+reading_phrase nullValue : "NULL" := Value.null
+reading_phrase nullAsValue : "SQL の値 NULL" := (none : Value)
+reading_phrase sqlInt (i : Int) : "SQL の整数値 {i}" := Value.int i
+reading_phrase sqlBool (b : Bool) : "SQL の真偽値 {b}" := Value.bool b
+reading_phrase datumInt (i : Int) : "NULL でない整数値 {i}" := Datum.int i
+reading_phrase datumBool (b : Bool) : "NULL でない真偽値 {b}" := Datum.bool b
+reading_phrase isNullValue (v : Value) : "{v}は NULL である" := v = none
+reading_phrase isNotNull (v : Value) : "{v}は NULL でない" := v ≠ none
+reading_phrase notInt (v : Value) (n : Int) : "{v}は SQL の整数値 {n}に等しくない（NULL の場合も含む）" := v ≠ Value.int n
+reading_phrase notBool (v : Value) (b : Bool) : "{v}は SQL の真偽値 {b}に等しくない（NULL の場合も含む）" := v ≠ Value.bool b
+reading_phrase cellNotInt (r : Row) (i : Nat) (n : Int) : "{r}の位置{i}（先頭が位置 0）の列の値は、整数{n}以外である（NULL の場合と、その位置に列が無い場合も含む）" := r[i]? ≠ some (Value.int n)
+reading_phrase cellNotBool (r : Row) (i : Nat) (b : Bool) : "{r}の位置{i}（先頭が位置 0）の列の値は、真偽値{b}以外である（NULL の場合と、その位置に列が無い場合も含む）" := r[i]? ≠ some (Value.bool b)
+reading_phrase cellInt (r : Row) (i : Nat) (n : Int) : "{r}の位置{i}（先頭が位置 0）の列の値は、NULL でない整数{n}である"
+  note "行を、列の値を順に並べたものとして扱う。その位置に列があることも含めて述べている。" := r[i]? = some (Value.int n)
+reading_phrase cellBool (r : Row) (i : Nat) (b : Bool) : "{r}の位置{i}（先頭が位置 0）の列の値は、NULL でない真偽値{b}である" := r[i]? = some (Value.bool b)
+reading_phrase cellNull (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列の値は、NULL である" := r[i]? = some (none : Value)
+reading_phrase cellIs (r : Row) (i : Nat) (v : Value) : "{r}の位置{i}（先頭が位置 0）の列の値は、{v}である" := r[i]? = some v
+reading_phrase cell (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列の値" := r[i]?
+reading_phrase rowCount (r : Row) (t : Table) : "{t}に{r}と同じ行が現れる回数" := List.count r t
+reading_phrase tableIs (db : Database) (n : String) (t : Table) : "{db}には{n}という名前のテーブルがあり、その内容は{t}である" := db n = some t
+reading_phrase tableAbsent (db : Database) (n : String) : "{db}には{n}という名前のテーブルが無い" := db n = none
+reading_noun sqlType : "SQL の型" := SqlType
+reading_phrase int64Type : "INT64" := SqlType.int64
+reading_phrase boolType : "BOOL" := SqlType.bool
+reading_noun sqlContext : "SQLの実行環境"
+  note "SQL の結果に影響しうる、入力テーブル以外の情報。現在時刻、既定のタイムゾーン、実行するユーザー、クエリのパラメータ。" := Ctx
+
+/-! ## Results of a run -/
+
+reading_noun tableOutcome : "実行結果"
+  note "パイプラインを 1 回実行したときの結果。成功（結果のテーブルつき）、実行時エラーによる失敗、結果が得られない、のどれか。" := Outcome Sql.Table
+reading_phrase succeeded {S : Type} (s : S) : "{s}を出力する成功" := Outcome.success s
+reading_phrase failed {S : Type} : "失敗（実行時エラー）" := @Outcome.failure S
+reading_phrase diverged {S : Type} : "結果が得られないこと" := @Outcome.divergence S
+reading_phrase isSuccess {S : Type} (o : Outcome S) (s : S) : "{o}は成功であり、その出力は{s}である" := o = Outcome.success s
+reading_phrase isFailure {S : Type} (o : Outcome S) : "{o}は失敗（実行時エラー）である" := o = Outcome.failure
+
+/-! ## Requirements and assumptions -/
+
+reading_phrase postKind : "事後条件" note "成功した実行の結果が満たすべき条件。" := ObligationKind.post
+reading_phrase successKind : "成功の保証" note "許されるどの実行も成功すること。" := ObligationKind.success
+reading_noun obligationKind : "保証の種別" := ObligationKind
+reading_noun propSpec : "検証対象の命題" note "要件として述べられ、検証の対象になる命題 1 つ。要件 ID、種別、文の識別値、その命題だけに付く前提からなる。" := PropSpec
+reading_phrase propKind (p : PropSpec) : "{p}の種別" := p.kind
+reading_phrase propStatement (p : PropSpec) : "{p}の文の識別値" := p.statement
+reading_phrase propId (p : PropSpec) : "{p}の要件ID" := p.id
+reading_phrase propLocal (p : PropSpec) : "{p}の個別の前提" := p.localAssumptions
+reading_noun specIdentity : "仕様の識別情報" note "1 つの最終テーブルについて、今回検証する命題と前提の一覧。" := SpecIdentity
+reading_phrase specPropositions (s : SpecIdentity) : "{s}の命題一覧" := s.propositions
+reading_phrase specCommon (s : SpecIdentity) : "{s}の共通の前提" := s.commonAssumptions
+reading_phrase specTarget (s : SpecIdentity) : "{s}の対象テーブル名" := s.target
+reading_phrase statedFor (s : SpecIdentity) (p : PropSpec) : "{s}が{p}に明示した前提"
+  note "共通の前提と、その命題だけに付く個別の前提を合わせたもの。" := s.statedFor p
+
+reading_noun reqDef : "要件の文" note "対象テーブル名、その列の型、満たすべき条件の組。" := ReqDef
+reading_phrase reqTarget (d : ReqDef) : "{d}の対象テーブル名" := d.target
+reading_phrase reqColumns (d : ReqDef) : "{d}の列の型" := d.columns
+reading_phrase reqPost (d : ReqDef) (db : Database) (t : Table) : "{d}の条件は、{db}と{t}の組について成り立つ" := d.post db t
+reading_noun assumptionSet : "前提の参照一覧" note "前提を、名前と識別値の組で指したもののリスト。" := AssumptionSet
+reading_noun assumptionDef : "前提の定義" := AssumptionDef
+reading_phrase assumptionTables (d : AssumptionDef) : "{d}の対象テーブル名一覧" := d.tables
+reading_phrase assumptionHolds (d : AssumptionDef) (db : Database) : "{d}の条件は、{db}で成り立つ"
+  note "前提が「存在しない」と述べるテーブルが入力に無く、前提が挙げたテーブルだけを残した入力が、前提の条件を満たすこと。" := d.holds db
+reading_noun reqLib : "定義集" note "要件の文と前提の定義を、識別値から引く表。" := ReqLib
+reading_phrase reqLookup (l : ReqLib) (d : Digest) (r : ReqDef) : "{l}には{d}の定義があり、それは{r}である" := l.req d = some r
+reading_phrase assumeLookup (l : ReqLib) (us : AssumptionSet) (ds : List AssumptionDef) :
+    "{l}には{us}のどれについても定義があり、順に並べると{ds}である" := us.map l.assume = ds.map some
+
+/-! ## Declared input tables -/
+
+reading_noun declaredTable : "入力テーブル宣言" := Schema.Table
+reading_phrase declaredName (t : Schema.Table) : "{t}のテーブル名" := t.table
+reading_phrase declaredColumns (t : Schema.Table) : "{t}の列一覧" := t.columns
+
+end Flowtract.Words

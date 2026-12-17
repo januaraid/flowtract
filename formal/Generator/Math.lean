@@ -1,5 +1,6 @@
 import Lean
 import Generator.Pretty
+import Flowtract.Reading.Ja
 
 /-!
 # Mathematical notation of a proposition
@@ -36,6 +37,8 @@ def segsOrText (e : Expr) : MetaM String := do
 
 namespace Math
 
+open Flowtract.Reading.Ja (explain)
+
 /-! ## The rules and their reference -/
 
 structure Rule where
@@ -57,7 +60,7 @@ def arith (op sym : String) (prec : Nat) (name natMean intMean : String) : List 
   { id := op ++ "-nat", form := "infix", sym, prec, group := "自然数", read := name, mean := natMean },
   { id := op ++ "-int", form := "infix", sym, prec, group := "整数", read := name, mean := intMean },
   { id := op ++ "-inst", form := "infix", sym, prec, group := "型ごとに定義された演算", read := name,
-    mean := s!"自然数でも整数でもない型の「{name}」。意味はその型のインスタンスの定義で決まる（下の「参照している定義」にある）。" }]
+    mean := s!"自然数と整数の標準の演算ではない「{name}」。意味は、使われているインスタンスの定義で決まる（下の「参照している定義」にある）。" }]
 
 def order (op sym name : String) : List Rule := [
   { id := op ++ "-nat", form := "infix", sym, prec := 3, group := "自然数", read := name,
@@ -65,7 +68,7 @@ def order (op sym name : String) : List Rule := [
   { id := op ++ "-int", form := "infix", sym, prec := 3, group := "整数", read := name,
     mean := s!"整数の大小比較（{name}）。命題である。" },
   { id := op ++ "-inst", form := "infix", sym, prec := 3, group := "型ごとに定義された演算", read := name,
-    mean := s!"自然数でも整数でもない型の順序（{name}）。意味はその型のインスタンスの定義で決まる。" }]
+    mean := s!"自然数と整数の標準の順序ではない順序（{name}）。意味は、使われているインスタンスの定義で決まる。" }]
 
 def rules : List Rule := [
   { id := "all", form := "bind", sym := "∀", prec := 0, group := "論理", read := "すべての",
@@ -101,17 +104,17 @@ def rules : List Rule := [
   { id := "ite", form := "ite", sym := "if … then … else …", prec := 0, group := "関数と値", read := "もし…ならば…、そうでなければ…",
     mean := "条件が成り立つときは then の値、成り立たないときは else の値。" },
   { id := "mem-list", form := "infixrev", sym := "∈", prec := 3, group := "リスト", read := "に現れる",
-    mean := "x ∈ l は、リスト l に x が要素として現れることを表す。l は集合ではなくリストで、同じ値が何回現れていてもよく、並び順は問わない。" },
+    mean := explain "mem-list" },
   { id := "mem-inst", form := "infixrev", sym := "∈", prec := 3, group := "型ごとに定義された演算", read := "に属する",
-    mean := "リスト以外の型の「属する」。意味はその型のインスタンスの定義で決まる。" },
+    mean := "リストの標準の定義ではない「属する」。意味は、使われているインスタンスの定義で決まる。" },
   { id := "subset-list", form := "infix", sym := "⊆", prec := 3, group := "リスト", read := "の要素はすべて…に現れる",
-    mean := "l₁ ⊆ l₂ は、リスト l₁ のどの要素も l₂ に現れることを表す。現れる回数と並び順は問わない（集合の包含ではなく、リストについての関係）。" },
+    mean := explain "subset-list" },
   { id := "subset-inst", form := "infix", sym := "⊆", prec := 3, group := "型ごとに定義された演算", read := "に含まれる",
-    mean := "リスト以外の型の「含まれる」。意味はその型のインスタンスの定義で決まる。" },
+    mean := "リストの標準の定義ではない「含まれる」。意味は、使われているインスタンスの定義で決まる。" },
   { id := "append-list", form := "infix", sym := "++", prec := 4, group := "リスト", read := "連結",
-    mean := "2 つのリストをつなげたリスト。並び順と重複はそのまま保たれる。" },
+    mean := explain "append-list" },
   { id := "append-inst", form := "infix", sym := "++", prec := 4, group := "型ごとに定義された演算", read := "連結",
-    mean := "リスト以外の型の連結（文字列など）。意味はその型のインスタンスの定義で決まる。" },
+    mean := explain "append-inst" },
   { id := "cons", form := "infix", sym := "::", prec := 4, group := "リスト", read := "先頭に付ける",
     mean := "a :: l は、リスト l の先頭に a を付けたリスト。" },
   { id := "list", form := "list", sym := "[a, b]", prec := 9, group := "リスト", read := "リスト",
@@ -130,13 +133,11 @@ def rules : List Rule := [
     mean := "== の結果の否定（真偽値）。" },
   { id := "lean", form := "lean", sym := "（Lean の表記）", prec := 9, group := "変換していない部分", read := "Lean の表記のまま",
     mean := "数学記法に変換していない部分。意味を変えずに表せる規則が無いので、Lean の標準の表記のまま示している。等幅の文字で表示される。" }
-  ] ++ arith "add" "+" 4 "加算" "自然数の加算。" "整数の加算。"
-    ++ arith "sub" "−" 4 "減算" "自然数の減算。引く数の方が大きいときは 0 になる（負の数にはならない）。" "整数の減算。"
-    ++ arith "mul" "×" 5 "乗算" "自然数の乗算。" "整数の乗算。"
-    ++ arith "div" "/" 5 "除算" "自然数の除算。余りは切り捨てる。0 で割った結果は 0 と定義されている。"
-        "整数の除算。結果は整数で、丸め方と 0 で割ったときの値は Lean の整数の定義による（下の「参照している定義」にあるインスタンス）。"
-    ++ arith "mod" "mod" 4 "余り" "自然数の割り算の余り。0 で割った余りは、割られる数そのものと定義されている。"
-        "整数の割り算の余り。符号の扱いは Lean の整数の定義による（下の「参照している定義」にあるインスタンス）。"
+  ] ++ arith "add" "+" 4 "加算" (explain "add-nat") (explain "add-int")
+    ++ arith "sub" "−" 4 "減算" (explain "sub-nat") (explain "sub-int")
+    ++ arith "mul" "×" 5 "乗算" (explain "mul-nat") (explain "mul-int")
+    ++ arith "div" "/" 5 "除算" (explain "div-nat") (explain "div-int")
+    ++ arith "mod" "mod" 4 "余り" (explain "mod-nat") (explain "mod-int")
     ++ order "le" "≤" "以下" ++ order "lt" "<" "より小さい" ++ order "ge" "≥" "以上" ++ order "gt" ">" "より大きい"
 
 def rulesJ : String :=
@@ -232,6 +233,24 @@ def listInst (inst : Name) (listTy : Expr) : Option Expr :=
     some (mkApp (.const inst listTy.getAppFn.constLevels!) listTy.appArg!)
   else none
 
+/-- Whether two terms are the same when reducible definitions and instances are unfolded: a
+type written by an abbreviation (`abbrev Amount := Nat`) is the type it abbreviates. -/
+def sameUpToAbbrev (a b : Expr) : MetaM Bool := do
+  if a == b then return true
+  withNewMCtxDepth <| withReducibleAndInstances <| try isDefEq a b catch _ => pure false
+
+/-- Which of the two number types the instance `inst` belongs to, if it is the standard one. -/
+def numberTag (expected : String → Option Expr) (inst : Expr) : MetaM String := do
+  for t in ["nat", "int"] do
+    if let some i := expected t then if ← sameUpToAbbrev i inst then return t
+  return "inst"
+
+/-- Whether `inst` is the instance called `name` of the type `List α` that `ty` stands for. -/
+def isListInst (name : Name) (ty inst : Expr) (wrap : Expr → Expr → Expr := fun _ i => i) : MetaM Bool := do
+  let ty ← whnfR ty
+  let some i := listInst name ty | return false
+  sameUpToAbbrev (wrap ty i) inst
+
 def numInst (ty lit : Expr) : Option Expr :=
   if ty.isConstOf ``Nat then some (mkApp (.const `instOfNatNat []) lit)
   else if ty.isConstOf ``Int then some (mkApp (.const `instOfNat []) lit)
@@ -309,26 +328,24 @@ partial def conv (e : Expr) : M N := do
         | _ => return ← leaf
       if let some (_, cls, name) := arithOps.find? (·.1 == c) then
         if n == 6 && args[0]! == args[1]! && args[1]! == args[2]! then
-          let ty := args[0]!
           -- by the instance, not by how the type is written: a type synonym keeps its rule
-          let tag := (["nat", "int"].find? fun t => arithInst name t == some args[3]!).getD "inst"
+          let tag ← numberTag (arithInst name) args[3]!
           return ← op (name ++ "-" ++ tag) 2
         return ← leaf
       if let some (_, cls, name) := orderOps.find? (·.1 == c) then
         if n == 4 then
-          let tag := (["nat", "int"].find? fun t => orderInst cls t == some args[1]!).getD "inst"
+          let tag ← numberTag (orderInst cls) args[1]!
           return ← op (name ++ "-" ++ tag) 2
         return ← leaf
       if c == ``Membership.mem && n == 5 then
-        let isList := args[2]!.isAppOfArity `List.instMembership 1
+        let isList ← isListInst `List.instMembership args[1]! args[2]!
         return ← op (if isList then "mem-list" else "mem-inst") 2
       if c == ``HasSubset.Subset && n == 4 then
-        let isList := args[1]!.isAppOfArity `List.instHasSubset 1
+        let isList ← isListInst `List.instHasSubset args[0]! args[1]!
         return ← op (if isList then "subset-list" else "subset-inst") 2
       if c == ``HAppend.hAppend && n == 6 then
-        let ty := args[0]!
-        let isList := args[1]! == ty && args[2]! == ty &&
-          args[3]!.isAppOfArity `instHAppendOfAppend 2 && args[3]!.appArg!.isAppOfArity `List.instAppend 1
+        let isList ← isListInst `List.instAppend args[0]! args[3]! fun ty i =>
+          mkApp2 (.const `instHAppendOfAppend ty.getAppFn.constLevels!) ty i
         return ← op (if isList then "append-list" else "append-inst") 2
       if c == ``List.nil && n == 1 then
         return .op "list" (mkApp (.const ``List.cons ls) args[0]!) #[]

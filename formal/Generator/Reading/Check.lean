@@ -239,6 +239,17 @@ def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State) : 
   catch ex =>
     return (.failed (← ex.toMessageData.toString), some l, text)
 
+/-- The nouns that stand for their type somewhere in the trees. -/
+partial def writtenNouns (v : Vocabulary) (ts : List A) : List String :=
+  ts.flatMap fun
+    | .tok .. => []
+    | .node r _ p ks =>
+      (if p.isSome && ks.isEmpty && v.nouns.contains (String.ofList r.head) then [String.ofList r.head] else []) ++
+        writtenNouns v ks.toList
+
+partial def blockTrees : ABlock → List A
+  | .mk _ h ks => h :: ks.toList.flatMap blockTrees
+
 /-- How often a reading is written again. -/
 def attemptLimit : Nat := 24
 
@@ -257,8 +268,11 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
   while n < attemptLimit do
     n := n + 1
     let made ← try
-        let (_, s1) ← front { cfg with nouns := {} }
-        pure (Except.ok (← front { cfg with nouns := s1.nouns }))
+        let (b1, s1) ← front { cfg with nouns := {} }
+        -- words that are written as a type are the name of no variable
+        let nouns := writtenNouns cat.vocabulary (b1.toList.flatMap blockTrees)
+          |>.foldl (fun m s => m.insert s 2) s1.mostNouns
+        pure (Except.ok (← front { cfg with nouns }))
       catch ex => pure (.error (← ex.toMessageData.toString))
     match made with
     | .error m =>

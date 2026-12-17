@@ -1,4 +1,5 @@
 import Flowtract.Obligation
+import Flowtract.Words.Sql
 import Flowtract.Schema
 import Flowtract.Sql.CoreFns
 
@@ -444,5 +445,26 @@ theorem runGoal_single (m : Model) (q : Query)
   · intro h ctx db hadm
     obtain ⟨⟨t, ht⟩, hall⟩ := h ctx db hadm
     exact ⟨⟨t, (key ctx db _).2 ht⟩, fun o ho => hall o ((key ctx db o).1 ho)⟩
+
+/-! ## What the goals are called in a reading -/
+
+reading_noun modelWords : "形式モデル" note "コンパイル済み SQL から作ったモデル。対象テーブル名、入力テーブルの宣言、依存するすべてのテーブルとビューの SQL を含む。" := Model
+reading_phrase conformWords (m : Model) (db : Database) : "{db}には、{m}の入力テーブルがすべて宣言どおりにある"
+  note "宣言されたどの入力テーブルも存在し、どの行も、宣言された型の値（NULL を含む）を持つ。" := inputsConform m db
+reading_phrase admissibleWords (m : Model) (as : List AssumptionDef) (db : Database) : "{db}は、{m}と{as}が定める入力の条件を満たす"
+  note "宣言されたどの入力テーブルも宣言どおりに存在し、並べた前提がどれも成り立つこと。" := Admissible m as db
+reading_phrase postGoalWords (m : Model) (rd : ReqDef) (as : List AssumptionDef) : "前提{as}のもとで、{m}の実行が成功したときの出力は、{rd}の条件を満たす"
+  note "対象は、入力テーブルが宣言どおりに存在し、並べた前提がどれも成り立つ入力。許されるどの実行も対象にする。実行が成功することは述べない。" := postGoal m rd as
+reading_phrase postGoalAlone (m : Model) (rd : ReqDef) : "{m}の実行が成功したときの出力は、{rd}の条件を満たす（入力についての前提は、宣言だけ）"
+  note "対象は、入力テーブルが宣言どおりに存在する入力。許されるどの実行も対象にする。実行が成功することは述べない。" := postGoal m rd []
+reading_phrase successGoalWords (m : Model) (rd : ReqDef) (as : List AssumptionDef) : "前提{as}のもとで、{rd}の対象について、{m}の実行は成功する"
+  note "対象は、入力テーブルが宣言どおりに存在し、並べた前提がどれも成り立つ入力。成功する実行が少なくとも 1 つあり、許されるどの実行も成功すること。要件の文の条件は問わない。" := successGoal m rd as
+reading_phrase runGoalWords (m : Model) (as : List AssumptionDef) : "前提{as}のもとで、{m}の実行は正常に終わる"
+  note "対象は、入力テーブルが宣言どおりに存在し、並べた前提がどれも成り立つ入力。成功する実行が少なくとも 1 つあり、許されるどの実行も成功すること。" := runGoal m as
+reading_phrase runGoalAlone (m : Model) : "{m}の実行は正常に終わる（入力についての前提は、宣言だけ）"
+  note "対象は、入力テーブルが宣言どおりに存在する入力。成功する実行が少なくとも 1 つあり、許されるどの実行も成功すること。" := runGoal m []
+reading_phrase satGoalAlone (m : Model) : "{m}の入力テーブルの宣言を満たす入力がある" := satGoal m []
+reading_phrase satGoalWords (m : Model) (as : List AssumptionDef) : "{m}の入力テーブルの宣言と前提{as}を、同時に満たす入力がある"
+  note "前提どうしが矛盾していないことの確認。" := satGoal m as
 
 end Flowtract.Verify

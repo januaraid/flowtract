@@ -1,3 +1,5 @@
+import Flowtract.Words
+import Flowtract.Words.Sql
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc

@@ -236,7 +236,7 @@ reading_word succ_nat (n : Nat) : "{n}の次の自然数" := Nat.succ n
 reading_word cast_int (n : Nat) : "自然数{n}を整数として見た値" := (n : Int)
 reading_word toNat_int (a : Int) : "{a}を自然数にした値（負なら0）" := a.toNat
 
-reading_word someOf {α : Type u} (a : α) : "値{a}（あり）" := some a
+reading_word someOf {α : Type u} (a : α) : "値あり（{a}）" := some a
 reading_word none_ {α : Type u} : "値なし" := @none α
 reading_word isSome {α : Type u} (x : Option α) : "〔{x}に値があるかどうか〕" := x.isSome
 reading_word isNone {α : Type u} (x : Option α) : "〔{x}に値が無いかどうか〕" := x.isNone

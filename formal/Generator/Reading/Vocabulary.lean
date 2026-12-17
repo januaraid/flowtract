@@ -73,6 +73,8 @@ structure Vocabulary where
   shown : Std.HashMap Name String := {}
   ofShown : Std.HashMap String Name := {}
   fields : Std.HashSet String := {}
+  /-- Function of a field → its word, from a phrase `{x}の…` for the field. -/
+  fieldWords : Std.HashMap Name Entry := {}
   matchers : Array (Name × Matcher) := #[]
   deriving Inhabited
 
@@ -104,6 +106,29 @@ partial def pairs? (e : Expr) : MetaM (Option (List (String × String))) := do
     let some rest ← pairs? (e.getArg! 2) | return none
     return some ((a, b) :: rest)
   return none
+
+/-- The word of a field, if the phrase is `{x}の` followed by a name, for the field alone.
+Such a phrase is no rule of its own: the word stands where the name of the field stands,
+also where a reading says which fields of a value are changed. -/
+def fieldWord? (env : Environment) (e : Entry) : Option (Name × String) := do
+  let c ← e.body.getAppFn.constName?
+  let info ← env.getProjectionFnInfo? c
+  if info.fromClass || e.body.getAppNumArgs != info.numParams + 1 || !e.body.appArg!.isBVar then none
+  if !e.rule.head.isEmpty then none
+  let [(_, 'の' :: w)] := e.rule.holes | none
+  if !Flowtract.Reading.nameOk w then none
+  return (c, String.ofList w)
+
+/-- The text a field is shown by. -/
+def Vocabulary.fieldText (v : Vocabulary) (c : Name) : String :=
+  match v.fieldWords[c]? with
+  | some e => String.ofList ((e.rule.holes.flatMap (·.2)).drop 1)
+  | none => c.componentsRev.head!.toString (escape := false)
+
+/-- The field of the structure with this text: its word, or its name in Lean. -/
+def Vocabulary.fieldOf? (v : Vocabulary) (i : StructureInfo) (text : String) : Option Nat :=
+  i.fieldNames.findIdx? fun n => n.toString (escape := false) == text ||
+    ((v.fieldWords[i.structName ++ n]?).any fun _ => v.fieldText (i.structName ++ n) == text)
 
 def jaModule : Name := `Flowtract.Reading.Ja
 
@@ -184,6 +209,20 @@ def collect : MetaM Vocabulary := do
                 v := { v with problems := v.problems.push (bad s!"the name {s} cannot be used; {k} is shown") }
             v := { v with names := v.names.insert t ps }
         | _, _ => v := { v with problems := v.problems.push (bad "the names are not written as literals") }
+  -- words of fields: each stands for one field of its structure
+  let mut rest : Array Entry := #[]
+  for e in found do
+    match fieldWord? env e with
+    | none => rest := rest.push e
+    | some (c, w) =>
+      let some info := getStructureInfo? env c.getPrefix | rest := rest.push e; continue
+      let bad (m : String) : Problem := ⟨(privateToUserName e.name).toString, m, false⟩
+      if v.fieldWords.contains c then
+        v := { v with problems := v.problems.push (bad s!"the field {c} has two words") }
+      else if (v.fieldOf? info w).isSome then
+        v := { v with problems := v.problems.push (bad s!"another field of {c.getPrefix} is called {w}") }
+      else v := { v with fieldWords := v.fieldWords.insert c e }
+  found := rest
   let lang : Std.HashSet String := Flowtract.Reading.Ja.rules.foldl (fun s r => s.insert (lookKey r)) {}
   let mut groups : Std.HashMap String (Array Entry) := {}
   for e in found do
@@ -266,6 +305,7 @@ def Vocabulary.withNames (v : Vocabulary) (env : Environment) (used : Array Name
       for f in info.fieldNames do
         let f := f.toString (escape := false)
         if Flowtract.Reading.nameOk f.toList then fields := fields.insert f
+  for (c, _) in v.fieldWords.toList do fields := fields.insert (v.fieldText c)
   return { v with shown, ofShown, fields, matchers }
 
 end Generator.Readings

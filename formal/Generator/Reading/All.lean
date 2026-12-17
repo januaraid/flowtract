@@ -41,6 +41,41 @@ def definitionOf (d : DefinitionVal) : MetaM (Option Expr) := do
     let e ← if ← isProp body then pure (mkApp2 (.const ``Iff []) l body) else mkEq l body
     return some (← mkForallFVars xs e)
 
+/-- What a definition says whose value is a structure written out (the statement of a
+requirement, an assumption): one proposition for every field, `c.f = v`, and for a field
+that is a function or a condition `∀ xs, (c.f xs ↔ body)` or `∀ xs, c.f xs = body`. -/
+def fieldsOf (d : DefinitionVal) : MetaM (Option Expr) := do
+  let env ← getEnv
+  if isInstanceCore env d.name then return none
+  let v := stripM d.value
+  if sizeUpTo 400 v > 400 then return none
+  lambdaTelescope v fun xs body => do
+    let some c := body.getAppFn.constName? | return none
+    let some (.ctorInfo ci) := env.find? c | return none
+    let some info := getStructureInfo? env ci.induct | return none
+    if isClass env ci.induct || body.getAppNumArgs != ci.numParams + ci.numFields || ci.numFields == 0 then return none
+    let self := mkAppN (.const d.name (d.levelParams.map .param)) xs
+    let params := body.getAppArgs.extract 0 ci.numParams
+    let mut parts := #[]
+    let mut says := false
+    for i in [0:ci.numFields] do
+      let f := body.getArg! (ci.numParams + i)
+      if ← isProof f then continue
+      let some pn := info.getProjFn? i | return none
+      let l := mkApp (mkAppN (.const pn body.getAppFn.constLevels!) params) self
+      let (p, isProp) ← lambdaTelescope f fun ys b => do
+        if b.isLambda then return (none, false)
+        let l := mkAppN l ys
+        if ← isProp b then return (some (← mkForallFVars ys (mkApp2 (.const ``Iff []) l b)), true)
+        if !ys.isEmpty && (← inferType b).isForall then return (none, false)
+        return (some (← mkForallFVars ys (← mkEq l b)), false)
+      let some p := p | return none
+      says := says || isProp
+      parts := parts.push p
+    if !says || parts.isEmpty then return none
+    let some last := parts.back? | return none
+    return some (← mkForallFVars xs (parts.pop.foldr (fun a b => mkApp2 (.const ``And []) a b) last))
+
 /-- Definitions the readings may name: what the written declarations use, in a fixed order. -/
 def usedIn (env : Environment) (written : List Name) : Array Name := Id.run do
   let mut seen : Std.HashSet Name := {}
@@ -84,7 +119,7 @@ def readDeclaration (cat : Catalog) (env : Environment) (n : Name) : IO (Option 
   match ci with
   | .thmInfo t => guarded do return some (← readOne cat n t.type)
   | .defnInfo d => guarded do
-    let some e ← definitionOf d | return none
+    let some e ← (do if let some e ← fieldsOf d then return some e else definitionOf d) | return none
     return some (← readOne cat n e true)
   | _ => return none
 

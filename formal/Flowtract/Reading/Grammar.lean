@@ -144,7 +144,7 @@ def isGreek (c : Char) : Bool := "αβγδεζηθκλμξπρστφχψωΓΔΘ
 /-- A character of a name: ASCII letters and digits, some signs Lean's names have, Greek and
 Japanese letters. -/
 def nameChar (c : Char) : Bool :=
-  c.isAlphanum || isJapanese c || isGreek c || "_'′.!?₀₁₂₃₄₅₆₇₈₉ₐₑₓᵢⱼ\\{}".toList.contains c
+  c.isAlphanum || isJapanese c || isGreek c || "_-'′.!?₀₁₂₃₄₅₆₇₈₉ₐₑₓᵢⱼ\\{}".toList.contains c
 
 /-- A character of a template or of a text in quotation marks. -/
 def visible (c : Char) : Bool :=
@@ -163,7 +163,7 @@ def reservedInNames : List String :=
 
 /-- A name that can be given to a variable or shown for a definition. -/
 def nameOk (cs : Txt) : Bool :=
-  !cs.isEmpty && cs.all nameChar && !(cs.head?.any Char.isDigit) &&
+  !cs.isEmpty && cs.all nameChar && !(cs.head?.any fun c => c.isDigit || c == '-') &&
   !(reservedInNames.any fun w => occurs w.toList cs)
 
 /-- Digits of a natural number, without a zero before them. -/
@@ -266,13 +266,17 @@ where
     | .str, cs => strOk cs
     | .lean, cs => leanOk cs
 
+/-- A name that was introduced also hides words without places that are the same (`作業パッケージ`
+as the name of a variable, and as the words for its type). -/
+def Rule.hidden (scope : List Txt) (r : Rule) : Bool := r.holes.isEmpty && scope.contains r.head
+
 mutual
 /-- **The structures of a grammar**: every node is one of its rules, has a part of the right
 kind in every place, and a variable is named only after its name was introduced (further left
 on the line, or on a line before: `scope`). -/
 def Tree.Ok (G : Grammar) : Tree → List Txt → Cat → Prop
   | .tok k cs, scope, c => k ∈ c.tokens ∧ G.tokOk scope k cs = true
-  | .node r ks, scope, c => r ∈ G.rules ∧ r.cat = c ∧ ks.Ok G scope r.holes
+  | .node r ks, scope, c => (r ∈ G.rules ∧ r.hidden scope = false) ∧ r.cat = c ∧ ks.Ok G scope r.holes
 def Kids.Ok (G : Grammar) : Kids → List Txt → List (Cat × Txt) → Prop
   | .nil, _, hs => hs = []
   | .cons _ _, _, [] => False

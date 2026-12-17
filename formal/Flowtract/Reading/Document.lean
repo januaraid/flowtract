@@ -185,7 +185,7 @@ mutual
 theorem tree_nobreak (G : Grammar) : ∀ (t : Tree) (scope : List Txt) (c : Cat), t.Ok G scope c → '\n' ∉ t.text
   | .tok k cs, scope, _, h => tok_nobreak G (scope := scope) h.2
   | .node r ks, scope, _, h => by
-    have hr := List.all_eq_true.1 G.drawn r h.1
+    have hr := List.all_eq_true.1 G.drawn r h.1.1
     simp only [Rule.drawn, Bool.and_eq_true, List.all_eq_true] at hr
     have hh : '\n' ∉ r.head := fun hm => visible_ne (hr.1 _ hm) rfl
     have hk := kids_nobreak G ks scope r.holes h.2.2 (fun x hx hm => visible_ne (hr.2 x hx _ hm) rfl)

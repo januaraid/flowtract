@@ -374,8 +374,9 @@ partial def phraseB (t : Tree) (ty : Option Expr) : B Expr := do
       let s ← phraseB s none
       settle false
       let st ← structureOf s
+      let v := (← read).vocabulary
       let some pn := (getStructureInfo? (← getEnv) st.1).bind fun i =>
-          (i.fieldNames.findIdx? (fun n => n.toString (escape := false) == str f)).bind i.getProjFn?
+          (v.fieldOf? i (str f)).bind i.getProjFn?
         | refuse "an unknown field"
       expect (mkApp (mkAppN (.const pn st.2.1) st.2.2) s) ty
     | "updated", [s, cs] =>
@@ -433,6 +434,7 @@ partial def structureB (st : Name × List Level × Array Expr) (cs : List Tree) 
   let (S, us, ps) := st
   let some info := getStructureInfo? (← getEnv) S | refuse "no structure"
   let ctor := getStructureCtor (← getEnv) S
+  let v := (← read).vocabulary
   let mut given : List (Txt × Tree) := []
   for c in cs do
     match Tree.named c with
@@ -444,9 +446,8 @@ partial def structureB (st : Name × List Level × Array Expr) (cs : List Tree) 
   let mut e := mkAppN (.const ctor.name us) ps
   let mut used := 0
   for i in [0:info.fieldNames.size] do
-    let f := (info.fieldNames[i]!).toString (escape := false)
     let .forallE _ d _ _ ← whnf (← instantiateMVars (← inferType e)) | refuse "no field"
-    match given.find? (fun g => str g.1 == f), base with
+    match given.find? (fun g => v.fieldOf? info (str g.1) == some i), base with
     | some (_, v), _ =>
       used := used + 1
       e := mkApp e (← part v d)

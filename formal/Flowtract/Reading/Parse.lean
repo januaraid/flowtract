@@ -170,7 +170,7 @@ theorem tree_paired (G : Grammar) : ∀ (t : Tree) (scope : List Txt) (c : Cat),
     simp only [Grammar.tokOk, Bool.and_eq_true] at this
     exact this.1
   | .node r ks, scope, c, h => by
-    have hr := List.all_eq_true.1 G.paired r h.1
+    have hr := List.all_eq_true.1 G.paired r h.1.1
     simp only [Rule.paired, paired, beq_iff_eq] at hr
     rw [depth_append] at hr
     simp only [Tree.text, paired, beq_iff_eq]
@@ -370,21 +370,21 @@ def byRules (rec : Rec G) (scope : List Txt) (c : Cat) (cs : Txt) :
   | r :: rs, hrs, tab =>
     have hr := hrs r (.head _)
     let first : { x : Res Tree // x.Says (fun t => Cand G scope c cs t ∧ ∃ ks, t = .node r ks) } × Tab G :=
-      if hp : r.head <+: cs then
+      if hp : r.head <+: cs ∧ r.hidden scope = false then
         let (k, tab) := places rec r.holes scope (cs.drop r.head.length) tab
         have key : ∀ ks, Cand G scope c cs (.node r ks) ↔ CandK G scope r.holes (cs.drop r.head.length) ks := by
           intro ks
-          obtain ⟨w, hw⟩ := hp
+          obtain ⟨⟨w, hw⟩, hh⟩ := hp
           subst hw
-          simp [Cand, CandK, Tree.Ok, Tree.text, hr.1, hr.2]
+          simp [Cand, CandK, Tree.Ok, Tree.text, hr.1, hr.2, hh]
         (match k with
         | ⟨.none, h⟩ => ⟨.none, by rintro t ⟨ht, ks, rfl⟩; exact h ks ((key ks).1 ht)⟩
         | ⟨.unsure, _⟩ => ⟨.unsure, trivial⟩
         | ⟨.one ks, h⟩ => ⟨.one (.node r ks), ⟨(key ks).2 h.1, ks, rfl⟩, by
             rintro t ⟨ht, ks', rfl⟩; rw [h.2 ks' ((key ks').1 ht)]⟩, tab)
       else (⟨.none, by
-        rintro t ⟨⟨_, ht⟩, ks, rfl⟩
-        exact hp ⟨_, ht⟩⟩, tab)
+        rintro t ⟨⟨ho, ht⟩, ks, rfl⟩
+        exact hp ⟨⟨_, ht⟩, ho.1.2⟩⟩, tab)
     let (a, tab) := first
     let (b, tab) := byRules rec scope c cs rs (fun r' h' => hrs r' (.tail _ h')) tab
     (⟨a.1.or b.1, Res.or_says a.2 b.2 (fun t => by
