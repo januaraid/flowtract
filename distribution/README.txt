@@ -20,9 +20,13 @@ What is in this directory
   examples/shop/           a fictional sample: the Lean projects with the requirements and proofs of
                            one table, for Dataform and for dbt, and the compiled artifacts of both
   VERSION                  where this build comes from, and its identification
-  LICENSE                  the licence of Flowtract (Apache License 2.0)
+  LICENSE, NOTICE          the licence of Flowtract (Apache License 2.0) and its copyright notice
   THIRD-PARTY-NOTICES.md   the third-party software in the executables
   licenses/                the licence texts of that software
+
+flowtract-read, flowtract-translate, flowtract-model and flowtract-verify use the GNU MP library
+(GMP), which is covered by the GNU Lesser General Public License, version 3 or later: see "GMP"
+in THIRD-PARTY-NOTICES.md, licenses/lean/LGPL-3.0.txt and licenses/lean/GPL-3.0.txt.
 
 Keep the directory together: `flowtract` finds the other programs in its own directory and
 `flowtract-model` finds lib/lean beside bin/. Nothing is installed anywhere else, no

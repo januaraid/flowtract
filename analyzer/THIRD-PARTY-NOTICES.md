@@ -37,7 +37,7 @@ checked in two ways, and the list says which applies:
 | utf8_range (inside Protocol Buffers) | with protobuf | MIT | `third_party/utf8_range/LICENSE` 02de69b64fc36d9e938f418e52723e42f0b2b226d58a9cb3c8dcbdf7059f5074 | no evidence (no distinctive string searched) |
 | ICU (ICU4C) | 76.1 | Unicode License V3 (the file also carries the notices of the software ICU includes) | `LICENSE` 01edac20612b1e590c1c1cfb02b7218c6adc7b0a944eda7a1e03aeee10725aed | strings found (`icudt`, `nfkc_cf`, `U_ZERO_ERROR`) |
 | RE2 | 2025-11-05.bcr.1 | BSD-style, "Copyright (c) 2009 The RE2 Authors" | `LICENSE` 6040cda75d90b1738292a631d89934c411ef7ffd543c4d6a1b7edfc8edf29449 | strings found (its error messages, `re2/`) |
-| BoringSSL | 0.20260413.0 | Apache License 2.0 (file of 238 lines; further notices in it were not read through) | `LICENSE` 827c8d8fc207c2392794eef9e00fe246f9f61fdcc132556c275be3dd8c3cd97f | no evidence (`BoringSSL`, `OPENSSL`, `crypto/` not found) |
+| BoringSSL | 0.20260413.0 | Apache License 2.0 (the file also has the licence of the Go authors for parts of the TLS test suite, which it says are not in the compiled library) | `LICENSE` 827c8d8fc207c2392794eef9e00fe246f9f61fdcc132556c275be3dd8c3cd97f | no evidence (`BoringSSL`, `OPENSSL`, `crypto/` not found) |
 | zlib | 1.3.2 | zlib licence | `LICENSE` e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2 | no evidence (its version and error strings not found) |
 | gloop | 20260708.rc1 | Apache License 2.0 | `LICENSE` 58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd | no evidence (`gloop` not found; what it contributes was not examined) |
 | nlohmann/json | 3.12.0.bcr.1 | MIT | `LICENSE.MIT` 46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603 | strings found (`json.exception`, `nlohmann`) |
@@ -84,7 +84,8 @@ notice of whatever product embeds wasmtime and are not listed here (for the prod
 * What the linker actually kept, for the entries marked "no evidence" or "not determined" (a link map would
   settle it). Their licence files ship all the same.
 * GoogleSQL ships no `NOTICE` file at the pinned tag (looked for at the root of the source); if a later version
-  has one, it has to ship as well (Apache License 2.0, section 4 d).
+  has one, it has to ship as well (Apache License 2.0, section 4 d). The notices of others found inside its
+  source files are copyright lines of Abseil and Asylo, on files under the Apache License 2.0.
 * The Abseil patch of Flowtract changes two files of Abseil: the module is a modified build of Abseil, and of
   GoogleSQL through the two patches of redivis/googlesql-wasm. `README.md` of this directory states the
   changes; a distribution says that the module is Flowtract's own build of the official source and that

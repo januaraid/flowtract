@@ -59,6 +59,14 @@ EXECUTABLES = ["flowtract", "flowtract-model", "flowtract-read", "flowtract-tran
 # scripts/check_no_compiler.py (MARKERS), which says why and what the search does not show.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_no_compiler import MARKERS as COMPILER_MARKS  # noqa: E402
+# The licence files of what the Lean toolchain links into the Lean programs, kept in LEAN_RUNTIME and shipped
+# in licenses/lean/ of every archive beside LICENSE and LICENSES of the toolchain. The list is written out, so
+# that a file that disappears from the directory stops a release; the SHA-256 of each is in the table of
+# distribution/THIRD-PARTY-NOTICES.md. scripts/release_check.py uses the same list and the same table.
+LEAN_RUNTIME = ROOT / "distribution" / "licenses" / "lean-runtime"
+LEAN_RUNTIME_LICENCES = ["GPL-3.0.txt", "LGPL-3.0.txt", "cadical-LICENSE.txt", "gcc-COPYING.RUNTIME.txt",
+                         "libuv-LICENSE-extra.txt", "libuv-LICENSE.txt", "mimalloc-LICENSE.txt",
+                         "mingw-w64-runtime-COPYING.txt", "winpthreads-COPYING.txt"]
 LICENCE_FILE = re.compile(r"^(licen[sc]e|copying|copyright|notice|unlicense|authors)", re.I)
 
 
@@ -199,14 +207,27 @@ def rust_licences(stage, triple):
     return len(packages), without
 
 
+def stated_licences(notices):
+    """{name: SHA-256} of the files of licenses/lean/ as the table of THIRD-PARTY-NOTICES.md states them."""
+    return dict(re.findall(r"^\| `licenses/lean/([^`/]+)` \|.*\| ([0-9a-f]{64}) \|$", notices, re.M))
+
+
 def lean_licences(stage, prefix):
     out = stage / "licenses" / "lean"
     for name in ("LICENSE", "LICENSES"):
         if not (prefix / name).is_file():
             fail(f"the Lean toolchain has no file {name}: the notices of the Lean runtime cannot be shipped")
         copy(prefix / name, out / name)
-    for f in sorted((ROOT / "distribution" / "licenses" / "lean-runtime").iterdir()):
-        copy(f, out / f.name)
+    stated = stated_licences((ROOT / "distribution" / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8"))
+    there = {f.name for f in LEAN_RUNTIME.iterdir()}
+    for names, what in ((there, "the directory distribution/licenses/lean-runtime"),
+                        (set(stated), "the table of distribution/THIRD-PARTY-NOTICES.md")):
+        if names != set(LEAN_RUNTIME_LICENCES):
+            fail(f"{what} and LEAN_RUNTIME_LICENCES differ in {sorted(names ^ set(LEAN_RUNTIME_LICENCES))}: a notice is missing or not accounted for")
+    for name in LEAN_RUNTIME_LICENCES:
+        if sha256(LEAN_RUNTIME / name) != stated[name]:
+            fail(f"distribution/licenses/lean-runtime/{name} does not have the SHA-256 distribution/THIRD-PARTY-NOTICES.md states")
+        copy(LEAN_RUNTIME / name, out / name)
 
 
 def analyzer_licences(stage):
@@ -404,6 +425,7 @@ def main():
     # --- licences and notices
     prefix = lean_prefix()
     copy(ROOT / "LICENSE", stage / "LICENSE")
+    copy(ROOT / "NOTICE", stage / "NOTICE")
     copy(ROOT / "distribution" / "THIRD-PARTY-NOTICES.md", stage / "THIRD-PARTY-NOTICES.md")
     analyzer_licences(stage)
     lean_licences(stage, prefix)
