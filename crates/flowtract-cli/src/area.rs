@@ -1166,7 +1166,7 @@ mod tests {
             assert!(agree(&root, || {}));
             for target in ["b.txt", "inner"] {
                 std::os::unix::fs::symlink(target, root.join("link")).unwrap();
-                assert!(matches!(pass(&root, "", Reading::First(None), &mut Vec::new()), Err(Unread::Not(_))));
+                assert!(matches!(pass(&root, "", Reading::First(None), &mut Vec::new()), Err(Unread::Not(_, _, _))));
                 fs::remove_file(root.join("link")).unwrap();
             }
         }

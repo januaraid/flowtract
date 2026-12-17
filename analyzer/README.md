@@ -113,7 +113,7 @@ file header and its three copies in the debug directory) and in the 16-byte iden
 nothing else. The linker option `/Brepro` computes both from the content. It is among the flags that
 `python scripts/check_no_local_paths.py --flags` prints, which the release build uses. With the flags, two
 clean builds of one commit in two directories, and a further link of one of them, gave the same bytes for
-`flowtract.exe` and (the two builds) `flowtract-dev.exe` (one Windows x86_64 machine, one toolchain). A build
+`flowtract` and (the two builds) `flowtract-dev` (one Windows x86_64 machine, one toolchain). A build
 without the flags contains paths of the machine and is not expected to be the same elsewhere. Not looked at:
 whole executables on Linux and macOS, the Lean executables, the archives of a release, two different machines.
 
