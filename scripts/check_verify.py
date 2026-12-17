@@ -130,6 +130,11 @@ and a Lean project to the printed report, delivers those decisions:
 * with `--format json` every end, also one before any report (wrong use, unusable input, outside the
   supported range, a failure, a resource limit), prints one JSON document on the standard output that has
   `schema`, `message`, `exit` (the exit code of the process) and `reason`, and never says established;
+* the declared mode REQUIRED is a premise of the goals, and only where it is declared: "every row of the
+  output has a customer" over a query that does not exclude NULL is established when the column is declared
+  REQUIRED, without any stated assumption, and the report names the column among what has to be confirmed
+  outside; with the column NULLABLE the same proof file does not build (3), and a theorem about a copy of the
+  model in which the column is REQUIRED, given through a second goals module, is not accepted (1);
 * without the Lean toolchain on PATH the run ends with 5;
 * `instruct` writes again, byte for byte, the generated modules that are committed in the fixture
   (`Shop/Goals.lean`, `Shop/PipelineTest/Goals.lean`), its outputs say that nothing was verified; the
@@ -258,7 +263,7 @@ theorem normalExecution : Shop.PipelineTest.Goals.normalExecution := by
   intro ctx db hadm
   obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
   refine srcSem_total ⟨rfl, rfl⟩ hdb fun r hr => ?_
-  have hs := hrows r hr
+  have hs := (hrows r hr).typed
   exact Query.row_total
     (Expr.safe_and (Expr.safe_not (Expr.safe_col_of_schema hs rfl))
       (Expr.safe_less_int (Expr.safe_lit (v := Value.int 0) (by decide))
@@ -2391,7 +2396,7 @@ def check_instruct(r, made, tmp):
                 doc = json.loads(package.read_bytes())
             except ValueError:
                 doc = {}
-            check(doc.get("schema") == "flowtract-work-package/2" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
+            check(doc.get("schema") == "flowtract-work-package/3" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
             check("NO VERIFICATION WAS PERFORMED OR ESTABLISHED" in instructions.read_text(encoding="utf-8")[:400], f"{fw} {name}: the instructions begin with the statement that nothing was verified")
             r.outputs.append(([str(a) for a in args], module.read_bytes() + package.read_bytes() + instructions.read_bytes()))
             before = {f.name: f.read_bytes() for f in out_dir.iterdir()}
@@ -2450,6 +2455,92 @@ def check_fixture(r):
         check((code == 0) == (len(results) > 0 and all(x == "proved" for x in results) and run == "proved"),
               f"{fw}: exit 0 exactly when every proposition and normal execution are reported as proved")
         print(f"  {fw}: exit {code}; propositions: {', '.join(str(x) for x in results)}; normal execution: {run}; conditions without a proposition: {len(report.get('unformalizedConditions', []))}")
+
+
+REQUIRED_PROOF = """theorem orders : postGoal MODEL Shop.PipelineTest.rowsFromOrders [] := by
+FIXTURE
+theorem customer : postGoal MODEL Shop.PipelineTest.everyOrderHasACustomer [] := by
+  intro ctx db t hadm hrun r hr
+  obtain ⟨rows, hdb, s, hs, a, b, c, h0, h1, h2, rfl⟩ := orders ctx db t hadm hrun r hr
+  obtain ⟨rows', hdb', hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
+  rw [hdb] at hdb'
+  cases hdb'
+  obtain ⟨n, hn⟩ := (hrows s hs).int (p := 1) (by decide) (by decide)
+  rw [h1] at hn
+  cases hn
+  exact ⟨n, rfl⟩
+"""
+
+
+def declare_required(project, column, kind="int64"):
+    """The column of `raw.orders` is declared with the mode REQUIRED in the project's declarations."""
+    inputs = project / "Shop" / "Inputs.lean"
+    source = inputs.read_text(encoding="utf-8")
+    start = source.index('"flowtract-fixture.raw.orders"')
+    old = f'{{ name := "{column}", type := .{kind} }}'
+    at = source.index(old, start)
+    inputs.write_text(source[:at] + f'{{ name := "{column}", type := .{kind}, mode := .required }}' + source[at + len(old):], encoding="utf-8", newline="\n")
+
+
+def check_required(r, made):
+    """A proposition that holds only because an input column is declared REQUIRED."""
+    print("the declared mode REQUIRED as a premise of the goals (Dataform artifact, the test system)")
+    fixture = (r.shop / "dataform" / "flowtract" / "Shop" / "PipelineTest" / "Proofs.lean").read_text(encoding="utf-8")
+    start = fixture.index("theorem rowsFromOrders :")
+    tactics = fixture[fixture.index("\n", start) + 1:fixture.index("/-- All the stated assumptions", start)]
+
+    def system(name, required):
+        project = made.project("dataform", name)
+        if required:
+            declare_required(project, "customer_id")
+        requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
+        replace_in(requirements, "/-- 意味: 製品の経路の検査に使う、小さな要件体系。", "/-- Every row of the output has a customer: its second value is an integer, not NULL. -/\n"
+                   "def everyOrderHasACustomer : ReqDef :=\n  { target := \"flowtract-fixture.mart.valid_orders\"\n    columns := [.int64, .int64, .int64]\n"
+                   "    post := fun _ t => ∀ r ∈ t, ∃ c, r[1]? = some (Value.int c) }\n\n/-- 意味: 製品の経路の検査に使う、小さな要件体系。")
+        replace_in(requirements, "statement := ``Shop.PipelineTest.rowsFromOrders", "statement := ``Shop.PipelineTest.everyOrderHasACustomer")
+        code, out, err = r.run("instruct", ["--task", "prove", *r.pipeline("dataform", project), "--out", project / "Shop" / "PipelineTest", "--overwrite", "yes"])
+        check(code == 0, f"{name}: instruct writes the goals module (exit {code}: {text(err)[:300]})")
+        return project
+
+    def prove(project, goals, imports=""):
+        set_proofs(project, SAT + "\n\n" + REQUIRED_PROOF.replace("FIXTURE", tactics).replace("MODEL", f"{goals}.model"),
+                   (ITEM % "").replace("Proofs.rowsFromOrders", "Proofs.customer"))
+        if imports:
+            replace_in(proofs_file(project), "import Shop.PipelineTest.Goals\n", "import Shop.PipelineTest.Goals\n" + imports)
+
+    def end(project):
+        code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
+        try:
+            report = json.loads(out)
+        except ValueError:
+            report = {}
+        return code, report, out, err
+
+    declared = system("required-declared", True)
+    prove(declared, "Shop.PipelineTest.Goals")
+    code, report, out, err = end(declared)
+    stated = (report.get("assumptions") or {}).get("stated") or {}
+    check(code == 0 and report.get("established") is True and stated.get("common") == [] and stated.get("individual") == [],
+          f"customer_id REQUIRED: the proposition is established without a stated assumption (exit {code}: {text(err)[:300]}; {stated})")
+    premises = [p for p in report.get("outsidePremises", []) if p.get("kind") == "inputSchema"]
+    modes = {c.get("name"): c.get("mode") for p in premises for c in p.get("columns", [])}
+    check(len(premises) == 1 and modes.get("customer_id") == "REQUIRED" and modes.get("order_id") == "NULLABLE" and "customer_id" in premises[0].get("text", "") and "order_id" not in premises[0].get("text", ""),
+          f"customer_id REQUIRED: the report gives the mode of every column and names customer_id, and no NULLABLE column, as what the goals rest on ({modes})")
+    guidance = (declared / "Shop" / "PipelineTest" / "FLOWTRACT-INSTRUCTIONS.md").read_text(encoding="utf-8")
+    check("`customer_id` INT64 (REQUIRED: not NULL)" in guidance and "`order_id` INT64 (REQUIRED" not in guidance, "customer_id REQUIRED: the instructions for the author of the proofs mark the column")
+
+    nullable = system("required-nullable", False)
+    prove(nullable, "Shop.PipelineTest.Goals")
+    code3, _, out, err = end(nullable)
+    check(code3 == 3 and not says_established(out, err), f"customer_id NULLABLE: the same proof does not go through, the project does not build (exit {code3})")
+    copied = (declared / "Shop" / "PipelineTest" / "Goals.lean").read_text(encoding="utf-8").replace("Shop.PipelineTest.Goals", "Shop.PipelineTest.OtherGoals")
+    (nullable / "Shop" / "PipelineTest" / "OtherGoals.lean").write_text(copied, encoding="utf-8", newline="\n")
+    prove(nullable, "Shop.PipelineTest.OtherGoals", "import Shop.PipelineTest.OtherGoals\n")
+    code1, report, out, err = end(nullable)
+    results = [p.get("result") for p in report.get("propositions", [])]
+    check(code1 == 1 and results == ["notProved"] and (report.get("normalExecution") or {}).get("result") == "proved" and not says_established(out, err),
+          f"customer_id NULLABLE: a theorem about a copy of the model with the column REQUIRED is not accepted (exit {code1}, {results}: {text(err)[:300]})")
+    print(f"  REQUIRED: exit {code}; NULLABLE: exit {code3} (the same proof), {code1} (a proof about a model with REQUIRED)")
 
 
 def check_pipe_syntax(r, made):
@@ -2587,6 +2678,7 @@ def measure(r, made):
 SECTIONS = {
     "established": None, "instruct": None, "fixture": None,
     "pipe-syntax": lambda r, made: check_pipe_syntax(r, made),
+    "required": lambda r, made: check_required(r, made),
     "cases": lambda r, made: check_cases(r, made),
     "compiled-replaced": lambda r, made: check_compiled_replaced(r, made),
     "read-file": lambda r, made: check_read_file(r, made),
@@ -2613,7 +2705,7 @@ SECTIONS = {
     "measure": lambda r, made: measure(r, made),
 }
 PARTS = {
-    2: [["established", "instruct", "fixture", "pipe-syntax", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
+    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
         ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages", "formal-package", "package-places",
          "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "measure"]],
 }
