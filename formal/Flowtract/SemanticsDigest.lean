@@ -59,7 +59,7 @@ for users; it is not what identifies the semantics.
   of the model of a run: `Pipeline.closureSem`, the closure of tables and logical views,
   with `Sql.srcSem` under the core registry — all reachable from it),
   `Verify.inputsConform` (the schema premise of the declared input
-  tables), `Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal` and `Verify.satGoal`
+  tables, with `Verify.InputRow`: types, number of columns, no NULL in a REQUIRED column), `Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal` and `Verify.satGoal`
   (the propositions a proof is checked against). The type of every theorem a verification
   accepts is one of these applied to the model of the run, so a change of any of them, or
   of anything they refer to, changes the digest. The form in which the kernel is asked is

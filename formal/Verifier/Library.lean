@@ -72,7 +72,8 @@ def goalRoots : List Name :=
 open Flowtract Flowtract.Sql Flowtract.Verify in
 /-- The lemmas shown besides those of `Flowtract.Sql.Lemmas`, in the order they are shown. -/
 def goalLemmas : List Name :=
-  [ ``postGoal_single, ``modelSem_single, ``satGoal_nil, ``inputsConform_iff, ``Admissible.mono,
+  [ ``postGoal_single, ``modelSem_single, ``satGoal_nil, ``inputsConform_iff, ``InputRow.int, ``InputRow.bool,
+    ``Schema.Table.mem_modelRequired, ``Admissible.mono,
     ``postGoal_mono, ``successGoal_mono,
     ``runGoal_single, ``runGoal_mono, ``successGoal_iff_runGoal,
     ``Registry.apply_fn, ``Registry.apply_eager, ``Registry.apply_form, ``eagerLift_okAll,
