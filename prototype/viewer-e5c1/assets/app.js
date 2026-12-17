@@ -89,12 +89,12 @@
    * (full/<n>.json, which this page does not carry). */
   function declOf(P, name) {
     var e = P.index.get(name);
-    if (!e) return Promise.resolve({ missing: true, name: name });
-    if (e[2] === 1) return Promise.resolve({ generated: true, name: name, kind: e[3] });
+    if (!e) return Promise.resolve({ isMissing: true, name: name });
+    if (e[2] === 1) return Promise.resolve({ isGenerated: true, name: name, kind: e[3] });
     var path = P.base + (e[2] === 2 ? 'external.json' : 'decl/' + e[1] + '.json');
     return load(path).then(function (xs) {
       var found = null; (Array.isArray(xs) ? xs : []).some(function (d) { if (d.name === name) { found = d; return true; } return false; });
-      return found || { missing: true, name: name };
+      return found || { isMissing: true, name: name };
     });
   }
   function readingOf(P, name) {
@@ -126,7 +126,7 @@
     this.close.addEventListener('click', function () { self.hide(); });
   }
   Panel.prototype.open = function (P, term, opener, nested) {
-    if (!nested) { this.stack = []; this.opener = opener || document.activeElement; }
+    if (!nested || !this.stack.length || this.el.hasAttribute('hidden')) { this.stack = []; this.opener = opener || document.activeElement; }
     this.stack.push({ P: P, term: term });
     this.draw();
   };
@@ -172,7 +172,8 @@
     }
     if (t.k === 'phrase') {
       var x = P.rd.phrases[t.ref];
-      return declView(P, x[4]).then(function (d) {
+      var e = P.index.get(x[4]), own = e && e[2] === 0;
+      return (own ? declView(P, x[4]) : Promise.resolve(null)).then(function (d) {
         return { title: '語句', body: [
           h('p', { class: 'tmpl' }, x[1]),
           x[2] ? h('p', null, x[2]) : null,
@@ -181,7 +182,8 @@
             h('dt', null, '言葉を書いた宣言'), h('dd', null, P.index.has(x[0]) ? follow(P, { k: 'decl', name: x[0] }, x[0], 'code') : h('code', null, x[0])),
             h('dt', null, '書いたのは'), h('dd', null, x[5] ? 'この仕様の作者（利用者側の言葉）' : 'Flowtract に付属の言葉')),
           h('p', { class: 'meta' }, '{…} には、読み下しの中で、その引数の文や名前が入る。この言葉が定義の意味を正しく述べているかは、読み戻しの照合では確かめられない。'),
-          h('h3', null, '先頭の定義'), d.body] };
+          h('h3', null, '先頭の定義'),
+          d ? d.body : h('p', null, P.index.has(x[4]) ? follow(P, { k: 'decl', name: x[4] }, x[4], 'code') : h('code', null, x[4]), h('span', { class: 'meta' }, '（ライブラリまたは自動生成の宣言。選ぶと説明を開く）'))] };
       });
     }
     if (t.k === 'name') return Promise.resolve(nameView(P, t));
@@ -218,12 +220,13 @@
   function declView(P, name) {
     return Promise.all([declOf(P, name), readingOf(P, name)]).then(function (xs) {
       var d = xs[0], r = xs[1], body = [], human = (P.phrasesByHead.get(name) || []).map(function (i) { return P.rd.phrases[i][1]; });
-      if (d.missing) return { title: short(name), body: [h('p', null, h('code', null, name)), h('p', { class: 'meta' }, 'このカタログの索引に無い名前。説明を表示できない。')] };
-      if (d.generated) return { title: short(name), body: [h('p', null, h('code', null, name)), h('p', { class: 'meta' }, 'Lean が自動で作った宣言（' + (KIND[d.kind] || d.kind) + '）。この試作ページはその内容を載せていない（カタログの full/ の部品を入れていない）。')] };
+      if (d.isMissing) return { title: short(name), body: [h('p', null, h('code', null, name)), h('p', { class: 'meta' }, 'このカタログの索引に無い名前。説明を表示できない。')] };
+      if (d.isGenerated) return { title: short(name), body: [h('p', null, h('code', null, name)), h('p', { class: 'meta' }, 'Lean が自動で作った宣言（' + (KIND[d.kind] || d.kind) + '）。この試作ページはその内容を載せていない（カタログの full/ の部品を入れていない）。')] };
       body.push(h('dl', { class: 'kv' },
         h('dt', null, '識別子'), h('dd', null, h('code', null, name)),
         h('dt', null, '種類'), h('dd', null, (KIND[d.kind] || d.kind) + (d.external ? '（ライブラリ ' + d.module + '）' : '')),
-        human.length ? [h('dt', null, '読み下しでの言葉'), h('dd', null, human.map(function (x, i) { return [i ? h('br') : null, h('span', { class: 'tmpl' }, x)]; }))] : null));
+        human.length === 1 ? [h('dt', null, '読み下しでの言葉'), h('dd', null, h('span', { class: 'tmpl' }, human[0]))] : null));
+      if (human.length > 1) body.push(fold('この定義を先頭に持つ語句（' + human.length + ' 件）', function () { return h('ul', null, human.map(function (x) { return h('li', { class: 'tmpl' }, x); })); }));
       var ab = d.about;
       if (ab && (ab.mean || ab.ex)) {
         body.push(h('h3', null, '意味（著者が書いたもの）'), h('p', null, ab.mean || none()));
@@ -239,7 +242,7 @@
       if (d.source) body.push(fold('ファイルに書かれた原文', function () { return h('pre', { class: 'lean small' }, d.source); }));
       var refs = (d.references || []).map(function (x) { return x[0]; }).filter(function (x) { return x !== name; });
       if (refs.length) body.push(h('h3', null, '参照している宣言'), h('ul', { class: 'refs' }, refs.map(function (x) { return h('li', null, follow(P, { k: 'decl', name: x }, x, 'code')); })));
-      return { title: human.length ? human[0].replace(/\{[^}]*\}/g, '…') : short(name), body: body };
+      return { title: short(name), body: body };
     });
   }
 
@@ -272,6 +275,8 @@
   function segEl(R, s, interactive) {
     var nd = R.nodes[s[1]] || [-1, '', ''], cls = 'sg k-' + nd[1];
     if (nd[1] === 'const' || nd[1] === 'lean') cls += ' code';
+    // a field written with its Lean name (no human name was given) is set like code, so that it does not look like a word
+    if (nd[1] === 'field' && /^[A-Za-z_][A-Za-z0-9_.?!']*$/.test(s[0])) cls += ' code';
     if ((nd[1] === 'var' || nd[1] === 'name') && R.names && R.names[nd[3]] && R.names[nd[3]][0] === R.names[nd[3]][1]) cls += ' code';
     var e = h('span', { class: cls, 'data-n': String(s[1]) }, s[0]);
     if (nd[2] !== '') e.setAttribute('data-p', nd[2]);
@@ -327,6 +332,9 @@
     }
     fs.forEach(function (f) {
       var b = h('button', { type: 'button', class: 'fd', 'aria-expanded': 'true', 'aria-label': 'この行の下の入れ子を畳む・開く', tabindex: '-1' });
+      // next to the text of its line, after the indentation (set through the style object: the page's policy allows no style attribute)
+      var hd = R.lines[f.l][0], at = hd.length - (hd.charAt(hd.length - 1) === '・' ? 1 : 0);
+      b.style.left = 'calc(' + at + 'em - 1.25rem)';
       b.addEventListener('click', function (ev) { ev.stopPropagation(); if (closed.has(f.l)) closed.delete(f.l); else closed.add(f.l); apply(); });
       rows[f.l].insertBefore(b, rows[f.l].firstChild);
     });
@@ -444,7 +452,7 @@
       var at = lineOfSubtree(R, R.fields.subject), subj = at < 0 ? [] : R.lines[at].slice(1).filter(function (s) { return within(R, s[1], R.fields.subject); });
       var ft = h('table', { class: 'st', 'data-disp': 'table' }, subj.length ? h('caption', null, subj.map(function (s) { return segEl(R, s, true); })) : null, h('tr', null, h('th', null, label(P, 'item', '項目')), h('th', null, label(P, 'content', '内容'))));
       R.fields.rows.forEach(function (r) {
-        ft.appendChild(h('tr', null, h('th', { scope: 'row' }, r[0], h('br'), h('code', { class: 'small' }, short(r[1]))), h('td', null, cellView(R, [r[2], r[3]]))));
+        ft.appendChild(h('tr', null, h('th', { scope: 'row' }, r[0], r[0] !== short(r[1]) ? [h('br'), h('code', { class: 'small' }, short(r[1]))] : null), h('td', null, cellView(R, [r[2], r[3]]))));
       });
       rove(ft, '.sg', false);
       w.appendChild(h('div', { class: 'scroll' }, ft));
@@ -618,7 +626,7 @@
     root.appendChild(head);
     var slot = h('div', { class: 'loading' }, h('p', { class: 'meta' }, '読み込み中…'));
     root.appendChild(slot);
-    Promise.all([declOf(P, name), readingOf(P, name)]).then(function (xs) {
+    root.ready = Promise.all([declOf(P, name), readingOf(P, name)]).then(function (xs) {
       var d = xs[0], R = xs[1], out = [];
       if (R && R.lines) {
         out.push(readingView(P, R, d, function (t, o) { panel.open(P, t, o, false); }));
@@ -663,7 +671,7 @@
   function reqPage(P, idx, cond) {
     var r = P.cat.requirements[idx];
     if (!r) return h('p', { class: 'warn' }, 'この番号の要件は無い。');
-    var it = r.item, names = new Map();
+    var it = r.item, names = new Map(), ready = [];
     r.statements.forEach(function (s) { names.set(s.digest, s); });
     var tgt = (P.cat.targets || []).filter(function (t) { return t.name === it.target; })[0];
     var page = h('article', { class: 'req' },
@@ -683,7 +691,7 @@
         var s = names.get(dg), prop = (c.propositions || []).filter(function (p) { return s && p.statement === s.name; })[0];
         if (!s) { sec.appendChild(h('p', { class: 'warn' }, '命題の識別値 ', h('code', null, dg), ' に対応する宣言が、カタログに無い。')); return; }
         if (!s.available) { sec.appendChild(h('p', { class: 'warn' }, '命題 ', h('code', null, s.name), ' は、このカタログで手に入らない。')); return; }
-        sec.appendChild(propBlock(P, s.name, prop));
+        var pb = propBlock(P, s.name, prop); ready.push(pb.ready); sec.appendChild(pb);
       });
       desc.filter(function (s) { return INPLACE[s.role]; }).forEach(function (s) { sec.appendChild(section(P, s)); });
       var rest = desc.filter(function (s) { return !INPLACE[s.role] && s.role !== 'scene' && s.role !== 'summary'; });
@@ -693,7 +701,8 @@
     if (it.notes && it.notes.length) page.appendChild(fold('要件全体についての補足（著者が書いたもの）', function () {
       return it.notes.map(function (n) { return h('section', { class: 'ds' }, h('h4', null, P.words.get(n[0]) || short(n[0])), h('ul', null, n[1].map(function (x) { return h('li', null, x); }))); });
     }));
-    if (cond) setTimeout(function () { var e = document.getElementById('c' + cond); if (e) { e.scrollIntoView(); e.focus({ preventScroll: true }); } }, 0);
+    // scroll to a named condition once the readings above it are drawn, so that it stays where it was put
+    if (cond) Promise.all(ready).then(function () { var e = document.getElementById('c' + cond); if (e && document.contains(e)) { e.scrollIntoView(); e.focus({ preventScroll: true }); } });
     return page;
   }
 
@@ -797,7 +806,11 @@
       sideFor(pid, idx);
       openProject(pid).then(function (P) {
         main.textContent = '';
-        if (idx == null) main.appendChild(h('article', null, h('h1', null, P.cat.project.title || P.id), P.cat.project.about ? h('p', { class: 'purpose' }, P.cat.project.about) : null, reqList(P, null)));
+        if (parts[2] === 'd' && parts[3]) declView(P, parts[3]).then(function (v) {
+          var a = h('article', { class: 'decl' }, h('p', { class: 'crumb' }, link(route('p', P.id), null, P.cat.project.title || P.id), ' / 宣言'), h('h1', null, v.title), v.body);
+          linker(a); main.appendChild(a);
+        });
+        else if (idx == null) main.appendChild(h('article', null, h('h1', null, P.cat.project.title || P.id), P.cat.project.about ? h('p', { class: 'purpose' }, P.cat.project.about) : null, reqList(P, null)));
         else main.appendChild(reqPage(P, idx, parts[4] ? Number(parts[4]) : null));
         if (!parts[4]) { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
       }, function (e) { main.textContent = ''; main.appendChild(h('p', { class: 'warn' }, String(e && e.message || e))); });

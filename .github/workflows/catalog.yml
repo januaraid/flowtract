@@ -60,6 +60,7 @@ on:
       - "scripts/check_no_compiler.py"
       - "testdata/shop/**"
       - "prototype/viewer-e5/**"
+      - "prototype/viewer-e5c1/**"
       - ".github/workflows/catalog.yml"
       # after the patterns above: no Markdown file starts this workflow ...
       - "!**/*.md"
@@ -104,6 +105,7 @@ jobs:
             formal/.lake
             samples/sales/.lake
             samples/sales-baseline/.lake
+            testdata/shop/dataform/flowtract/.lake
             target
             ~/.cargo/registry
           key: build-${{ runner.os }}-${{ hashFiles('formal/lean-toolchain', 'rust-toolchain.toml', 'Cargo.lock') }}-${{ github.sha }}
@@ -121,6 +123,8 @@ jobs:
         run: |
           (cd samples/sales && lake build)
           (cd samples/sales-baseline && lake build)
+          # the fictional shop fixture, whose catalog the prototype of E5-C1 shows (its requirement system of mart.valid_orders)
+          (cd testdata/shop/dataform/flowtract && lake build)
 
       - name: Build and test the command line (Rust)
         run: |
@@ -206,6 +210,24 @@ jobs:
           python3 prototype/viewer-e5/build.py --out site/prototype-e5/index.html
           python3 prototype/viewer-e5/build.py --out out/prototype-second/index.html
           cmp site/prototype-e5/index.html out/prototype-second/index.html
+          # The screen prototype of E5-C1 (readings of formal propositions), for the owner's operation of the screens: a
+          # page of its own under a separate path, built from catalog data that this run generates with the product's
+          # generator from this commit — Flowtract's own specification and the sales sample as made above, and the shop
+          # fixture — built twice and compared, then checked (scripts of prototype/viewer-e5c1; the drawing check runs the
+          # page headless in the Chrome of the runner). It is a prototype and says so; the catalog and the earlier
+          # prototype are unchanged by it.
+          mkdir -p out/e5c1
+          cp -r out/data1/flowtract out/data1/sales out/e5c1/
+          ./target/release/flowtract-dev catalog --requirements testdata/shop/dataform/flowtract --out out/e5c1/shop \
+            --generator formal/.lake/build/bin/flowtract-model --revision "$GITHUB_SHA"
+          for n in 1 2; do
+            python3 prototype/viewer-e5c1/build.py --catalogs out/e5c1 --out "out/prototype-e5c1-$n/index.html" \
+              --entry flowtract:REQ-01:1 --entry flowtract:REQ-08:5
+          done
+          cmp out/prototype-e5c1-1/index.html out/prototype-e5c1-2/index.html
+          python3 prototype/viewer-e5c1/check.py out/prototype-e5c1-1/index.html out/e5c1
+          mkdir -p site/prototype-e5c1
+          cp out/prototype-e5c1-1/index.html site/prototype-e5c1/index.html
           ls -lR site
 
       - name: Hand the page to GitHub Pages

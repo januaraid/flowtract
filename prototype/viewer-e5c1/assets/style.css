@@ -26,6 +26,7 @@ code, .code { font-family: var(--mono); font-size: .9em; }
 .brand { font-weight: 700; color: var(--ink); letter-spacing: .02em; }
 .proto { color: var(--soft); font-size: .86rem; border-left: 2px solid var(--brand); padding-left: .6em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top .sp { flex: 1; }
+.top button, .top .brand { flex: none; white-space: nowrap; }
 .top button { font: inherit; font-size: .88rem; background: none; border: 1px solid var(--rule); border-radius: 3px; padding: .2em .7em; color: var(--ink); cursor: pointer; }
 .top button:hover { border-color: var(--soft); }
 .menu { display: none; }
@@ -49,7 +50,7 @@ main > * { max-width: 54rem; }
 h1 { font-size: 1.5rem; line-height: 1.45; margin: 0 0 .8rem; font-weight: 700; }
 h1 .rid { display: block; font-size: .8rem; font-weight: 400; margin-bottom: .2rem; }
 .purpose { color: var(--soft); margin: 0 0 .6rem; }
-.cond { margin-top: 2.8rem; padding-top: 1.6rem; border-top: 1px solid var(--rule); outline: none; }
+.cond { scroll-margin-top: calc(var(--top) + .8rem); margin-top: 2.8rem; padding-top: 1.6rem; border-top: 1px solid var(--rule); outline: none; }
 .cond h2 { font-size: 1.18rem; line-height: 1.5; margin: 0 0 .5rem; font-weight: 700; }
 .cond h2 .cn { display: block; font-size: .8rem; font-weight: 600; color: var(--brand-ink); margin-bottom: .15rem; }
 .summary { color: var(--soft); }
@@ -66,6 +67,7 @@ dl.scene dd { margin: 0; }
 
 /* a proposition: its reading first, the rest on demand */
 .prop { margin: 1.4rem 0 1rem; }
+.prop + .prop { padding-top: 1.2rem; border-top: 1px dashed var(--rule); }
 .ph { margin-bottom: .5rem; }
 .tl { font: inherit; background: none; border: 0; padding: 0; color: var(--brand-ink); cursor: pointer; text-align: left; overflow-wrap: anywhere; }
 .tl:hover { text-decoration: underline; }
@@ -80,7 +82,7 @@ dl.scene dd { margin: 0; }
 .rh .bul { color: var(--brand); }
 .rb { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rl[data-folded]::after { content: attr(data-folded); color: var(--mute); font-size: .82rem; white-space: nowrap; padding-left: .4em; align-self: center; }
-.fd { position: absolute; left: -1.55rem; top: .38em; width: 1.2rem; height: 1.2rem; padding: 0; border: 0; background: none; cursor: pointer; color: var(--mute); }
+.fd { position: absolute; left: -1.4rem; top: .38em; width: 1.2rem; height: 1.2rem; padding: 0; border: 0; background: none; cursor: pointer; color: var(--mute); }
 .fd::before { content: "▾"; font-size: .8rem; }
 .fd[aria-expanded="false"]::before { content: "▸"; }
 .fd:hover { color: var(--ink); }
@@ -104,7 +106,7 @@ details.fold > summary::-webkit-details-marker { display: none; }
 details.fold > summary::before { content: "▸"; display: inline-block; width: 1.1em; color: var(--mute); }
 details.fold[open] > summary::before { content: "▾"; }
 details.fold > summary:hover { color: var(--ink); }
-details.fold[open] > :not(summary) { margin: .3rem 0 .8rem; padding-left: 1rem; border-left: 1px solid var(--rule); }
+details.fold[open] > :not(summary) { margin: .3rem 0 .8rem; padding-left: 1rem; border-left: 1px solid var(--rule); min-width: 0; overflow-x: auto; }
 details.fold.sm { margin-left: 0; }
 .cond > details.fold { margin-left: 0; }
 
@@ -113,7 +115,8 @@ table { border-collapse: collapse; font-size: .9rem; }
 table.st { width: 100%; }
 table.st caption { text-align: left; color: var(--soft); padding: .2rem 0; caption-side: top; }
 table.st th, table.st td { border-top: 1px solid var(--rule); padding: .35rem .6rem; vertical-align: top; text-align: left; }
-table.st th { white-space: nowrap; color: var(--soft); font-weight: 600; width: 1%; }
+table.st th { color: var(--soft); font-weight: 600; }
+table.st th[scope=row] { white-space: nowrap; width: 1%; }
 table.st td .tc { display: flex; }
 table.dt th, table.dt td { border-top: 1px solid var(--rule); padding: .25rem .6rem; text-align: left; vertical-align: top; }
 table.dt th { color: var(--soft); font-weight: 600; }
@@ -148,7 +151,7 @@ ul.refs li { break-inside: avoid; }
 .pbtn { font: inherit; font-size: .84rem; background: none; border: 1px solid var(--rule); border-radius: 3px; padding: .1em .6em; cursor: pointer; color: var(--ink); white-space: nowrap; }
 .pbtn[hidden] { display: none; }
 .pbody { padding: .8rem 1rem 2rem; font-size: .92rem; }
-.pbody h3 { font-size: .82rem; color: var(--soft); font-weight: 600; margin: 1.1rem 0 .3rem; }
+.pbody h3, article.decl h3 { font-size: .82rem; color: var(--soft); font-weight: 600; margin: 1.1rem 0 .3rem; }
 .pbody p { margin: 0 0 .5rem; }
 .pbody .rd { font-size: .95rem; padding-left: 1.5rem; }
 .pbody details.fold { margin-left: 0; }
@@ -181,13 +184,17 @@ ul.projects li { padding: .3rem 0; }
   main { padding: 1.1rem 1rem 5rem; }
   .proto { font-size: .76rem; }
   .top { gap: .6rem; padding: 0 .6rem; }
-  .top .help { font-size: .78rem; padding: .2em .45em; }
+  .top .help, .top .menu { font-size: .76rem; padding: .2em .4em; }
   .rd { padding-left: 1.3rem; font-size: 1rem; }
-  .fd { left: -1.3rem; }
   details.fold, .unread { margin-left: 1.3rem; }
   h1 { font-size: 1.3rem; }
   dl.kv { grid-template-columns: 1fr; }
   dl.kv dt { margin-top: .3rem; }
   dl.scene { grid-template-columns: 1fr; }
   dl.scene dt { margin-top: .3rem; }
+}
+main:focus-visible, .cond:focus-visible, #panel h2:focus-visible { outline: none; }
+@media (min-width: 1600px) {
+  main > * { max-width: 68rem; }
+  :root { --panel: 480px; }
 }
