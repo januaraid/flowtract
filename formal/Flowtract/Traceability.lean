@@ -111,8 +111,11 @@ inductive Shape where
 直接述べる命題である。 -/
 structure Guarantee where
   title : String
+  /-- 役割を分けずに書いた説明文。新しく書くときは `description` を使う。 -/
   about : String := ""
   statements : List Lean.Name
+  /-- 役割ごとに分けた説明。利用シーンはここに書く。 -/
+  description : Describe.ConditionText := {}
 
 structure Entry where
   id : String
@@ -132,6 +135,8 @@ structure Entry where
   limits : List String := []
   /-- 外部信頼境界 -/
   trust : List String := []
+  /-- 役割ごとに分けた要件の説明 -/
+  description : Describe.RequirementText := {}
   /-- 要件と形式命題の対応（棚卸しによる分類） -/
   shape : Shape := .unassessed
   /-- 形式仕様上の課題 -/
@@ -152,7 +157,14 @@ def requirements : List Entry := [
     purpose := "要件を書くのは外部の AI と人であり、Flowtract は AI を呼ばない。Flowtract が受け持つのは、そのための材料を機械可読な形で渡すことと、できあがった下書きを機械的に検査することである。材料が足りなければ、書き手は推測で補うことになり、依存の情報が取得できないことを「依存なし」と読めば、誤った定義の上に要件を書くことになる。",
     subject := "外部の AI に渡す作業パッケージ（要件の新規作成と変更）と、要件の下書きの構造検査。",
     guarantees := [
-      { title := "新しい要件の作成は、対象の指定だけで始められる", about := "既存の要件・証明・パイプラインが無くても、作業パッケージを作れる。パッケージは、対象と、定義ライブラリの定義のそれぞれ（識別子と、手に入る場合はその Lean の文）を含む。どの定義にも文が付いていることは、この命題は述べない（パッケージが使えるとされる条件が、別に扱う）。", statements := [``Flowtract.Assist.formalize_package] },
+      { title := "新しい要件の作成は、対象の指定だけで始められる",
+        description := {
+          summary := "既存の要件・証明・パイプラインが無くても、作業パッケージを作れる。"
+          scene := some {
+            who := "新しい最終テーブルの要件を決めようとしている人"
+            situation := "作りたいテーブルの名前は決まっているが、そのテーブルについての要件も SQL もまだ無い"
+            wants := "そのテーブルを名指しするだけで、要件を書き始めるための材料を受け取る" }
+          outOfScope := "渡される定義のどれにも Lean の文が付いていること。作業パッケージが使えるとされる条件は、この要件の別の条件が扱う。" }, statements := [``Flowtract.Assist.formalize_package] },
       { title := "要件の変更では、現行の要件一式を受け取れる", about := "現行の仕様、その対象、すべての命題と前提の Lean の文、参照する定義を、作業パッケージに含める。", statements := [``Flowtract.Assist.amend_gives_current] },
       { title := "要件が依存する定義は、パッケージに入っているか、不足として報告される", about := "依存の情報を取得できないものを「依存なし」として扱わない。", statements := [``Flowtract.Assist.requirement_dependencies] },
       { title := "作業パッケージが使えるとされるのは、名指すものすべてに Lean の文が付き、依存が確定しているときだけである", about := "識別子（ダイジェスト）だけを渡しても、内容を渡したことにはならない。", statements := [``Flowtract.Assist.usable_iff] },
@@ -295,7 +307,29 @@ def requirements : List Entry := [
       { title := "証明する目標は生成されたものであり、証明する側は選べない", about := "証明済みなら、証拠が宣言する目標は、明示された前提の一部を使って生成された目標と一致する。宣言した目標が生成された目標と少しでも違う証明（たとえば命題を弱めた証明）は、エラーと判定される。", statements := [``Flowtract.proved_goal_generated, ``Flowtract.substitution_error] },
       { title := "ある命題について、生成された目標を宣言する証拠が 1 つも無ければ、検証は成立しない", about := "", statements := [``Flowtract.substitution_rejected] },
       { title := "仕様が明示していない前提を使った証明は、証明済みと判定しない", about := "ほかの検査の結果（命題の一致、カーネルと監査、充足可能性）がどうであっても、証明済みにはならない。前提の追加は、仕様の変更として行う。 判定が「証明済み」になる場合を漏れなく述べる同値（classify_proved_iff）が、使った前提が明示された前提の範囲内であることを含む。", statements := [``Flowtract.unstated_assumption_not_proved, ``Flowtract.classify_proved_iff] },
-      { title := "検証が成立した（終了コード 0）なら、仕様のどの命題についても、その実行で変換した SQL の解決済みの文を依存の順に実行して成功したとき、対象は要件の文を満たす", about := "前提は、(1) 検証に渡された変換の結果が、変換の 1 段（Translate.step）がその実行で出したものであること、(2) 証明済みと記録された証拠について、その実行のモデルの木（Model.toTree）の上で述べた証明目標（Verify.certPost、certSuccess、certRun。その木を持つどのモデルについても目標が成り立つこと）が成り立つこと（事実の表の内容が正しいこと。Entry.ProofHolds。検証器が Lean のカーネルに尋ねるのは、この形の目標である）である。木が同じモデルは同じモデルなので（Model.toTree_injective）、これはその実行のモデルの証明目標（Verify.postGoal、Verify.successGoal、Verify.runGoal）と同じことである（certPost_iff、certSuccess_iff、certRun_iff）。変換についての前提は (1) だけで、変換の結果の形についての前提は無い。結論は、宣言されたスキーマに合い、宣言された入力のテーブルがすべて存在し、使った前提（どれも、その命題に明示された前提）を満たす、どのデータベースと実行文脈についても成り立つ: 事後条件の命題では、成功した実行の対象が要件の文を満たし、成功の命題では、成功する実行があり、どの実行も成功である（verified_run。1 つの証明目標については postGoal_run、successGoal_run）。検証が成立したなら、どの命題にも受け付けられた証明があり（established_accepted）、その証明目標が成り立つ（established_goals）。述べていないこと: (2) の事実の表が正しいこと（Lean のカーネル、コンパイル済みモジュールの読み込み、検証器による Lean の API の使い方に依る）。解決済みの文の意味が BigQuery の実行と一致すること。ビューを含む閉包について、抽象的な証明目標の意味（Goal.denote）との橋渡しの定理は無く（Goal.denote はノードをテーブルとして読む）、目標の意味は Verify.postGoal、Verify.successGoal が直接に述べる。ビューを含まない閉包では両者は一致する（goal_post_iff、goal_success_iff）。", statements := [``Flowtract.Verify.verified_run, ``Flowtract.Verify.established_goals, ``Flowtract.Verify.postGoal_run, ``Flowtract.Verify.successGoal_run, ``Flowtract.Verify.established_accepted, ``Flowtract.Verify.Model.toTree_injective, ``Flowtract.Verify.certPost_iff, ``Flowtract.Verify.certSuccess_iff, ``Flowtract.Verify.certRun_iff, ``Flowtract.Verify.certSat_iff] },
+      { title := "検証が成立した（終了コード 0）なら、仕様のどの命題についても、その実行で変換した SQL の解決済みの文を依存の順に実行して成功したとき、対象は要件の文を満たす",
+        description := {
+          summary := "「検証が成立した」という報告が、変換した SQL の実行の結果について何を保証するかを述べる。"
+          scene := some {
+            who := "検証の報告を受け取ったデータ開発者"
+            situation := "報告は検証の成立を示していて、終了コードは 0 である"
+            wants := "その SQL を実行したときの結果について、何を信じてよく、何は自分で確かめる必要があるかを知る" }
+          outOfScope := "要件の文が、業務上の意図を正しく表していること。"
+          confirm := [
+            { what := "実際の環境が、宣言したスキーマと、明示した前提を満たすこと"
+              how := "入力テーブルのスキーマを宣言と見比べる。前提の内容（重複が無いことなど）を、dbt や Dataform のテストで確かめる" }]
+          technical := [
+            .heading "変換の結果についての前提",
+            "変換について仮定するのは、検証に渡された変換の結果が、変換の 1 段（Translate.step）がその実行で出したものであることだけである。変換の結果の形についての前提は無い。",
+            .heading "証明の検査の結果についての前提",
+            "検証器が証明ごとに記録した事実の表の内容が正しいことを仮定する（Entry.ProofHolds）。検証器が Lean のカーネルに尋ねるのは、その実行のモデルの木（Model.toTree）を持つどのモデルについても証明目標が成り立つこと（Verify.certPost、certSuccess、certRun）である。",
+            "木が同じモデルは同じモデルなので（Model.toTree_injective）、これはその実行のモデルの証明目標（Verify.postGoal、Verify.successGoal、Verify.runGoal）と同じことである（certPost_iff、certSuccess_iff、certRun_iff）。"]
+          method := "検証が成立したなら、どの命題にも受け付けられた証明があり（established_accepted）、その証明目標が成り立つ（established_goals）。証明目標が成り立つことから SQL の実行についての結論を導くのは、1 つの証明目標ごとの定理である（postGoal_run、successGoal_run）。"
+          limits := "ビューを含む閉包について、抽象的な証明目標の意味（Goal.denote）との橋渡しの定理は無い（Goal.denote はノードをテーブルとして読む）。目標の意味は Verify.postGoal、Verify.successGoal が直接に述べる。ビューを含まない閉包では、両者は一致する（goal_post_iff、goal_success_iff）。"
+          trust := [
+            .list [
+              "事実の表が正しいこと。Lean のカーネル、コンパイル済みモジュールの読み込み、検証器による Lean の API の使い方に依る。",
+              "解決済みの文の意味が、BigQuery の実行と一致すること。"]] }, statements := [``Flowtract.Verify.verified_run, ``Flowtract.Verify.established_goals, ``Flowtract.Verify.postGoal_run, ``Flowtract.Verify.successGoal_run, ``Flowtract.Verify.established_accepted, ``Flowtract.Verify.Model.toTree_injective, ``Flowtract.Verify.certPost_iff, ``Flowtract.Verify.certSuccess_iff, ``Flowtract.Verify.certRun_iff, ``Flowtract.Verify.certSat_iff] },
       { title := "検証が成立した（終了コード 0）なら、その実行で変換した SQL の解決済みの文の実行は、前提を満たすどの入力についても正常に終わり、成功した実行の対象は、事後条件のどの命題の文も満たす", about := "どの要件体系にも、Flowtract が正常実行の命題を 1 つ生成して加える（Spec.System.allPropositions。識別子は Spec.normalExecutionId、種類は成功の保証。作成者は外せず、同じ識別子の命題を自分で書いた要件体系は入力として使えない）。その前提は、共通の前提と、すべての命題の前提を重複なく並べたものである（Spec.System.mem_runAssumptions）。命題が 1 つも無い要件体系には加えない（検証するものが無い、のままである。System.allPropositions_nil）。検証が成立するのは、この命題も証明されたときだけである。前提は verified_run と同じ 2 つ。結論は、宣言されたスキーマに合い、宣言された入力のテーブルがすべて存在し、要件体系に明示された前提をすべて満たす、どのデータベースと実行文脈についても成り立つ: 成功する実行があり、どの実行も成功であり、事後条件のどの命題についても、成功した実行の対象はその文を満たす（verified_normal_run）。正常実行の目標は、成功の保証の目標と同じ内容で、文を読まない（successGoal_iff_runGoal）。述べていないこと: verified_run と同じ。加えて、モデルが許す実行の結果が BigQuery の実行を含むこと（意味論の忠実性）。", statements := [``Flowtract.Verify.verified_normal_run, ``Flowtract.Verify.successGoal_iff_runGoal, ``Flowtract.Spec.System.mem_runAssumptions, ``Flowtract.Spec.System.allPropositions_nil] },
       { title := "検証が成立したなら、モデルの項、要件体系の読み取り、証拠の読み取りは、どれも Lean のカーネルが確かめたものである", about := "検証器は、実行のモデルを Lean の項として作る（大きな項で、その作り方は信頼しない）。その項の木が、実行のモデルの木を書き下したものと等しいことを、カーネルが確かめる。要件体系と証拠についても、プロジェクトの定数の木が、検証器が読み取った値の木と等しいことを、カーネルが確かめる（木が同じなら値は同じである: systemsTree_injective、evidenceTree_injective）。3 つのどれかが確かめられなければ、処理の失敗（終了コード 5）で終わり、検証は成立しない（established_certified）。信頼するもの: 木（数、文字列、並び）を項として書く短い関数（検証器の quoteTree）、仕様の定義（Model.toTree、Spec.systemsTree、Spec.evidenceTree）をコンパイルしたコードがその定義どおりに計算すること、文と前提の定数を名前で指すこと、カーネルの答えをそのまま事実の表に写すこと。", statements := [``Flowtract.Verify.established_certified, ``Flowtract.Spec.systemsTree_injective, ``Flowtract.Spec.evidenceTree_injective] },
       { title := "証明を提出しても、何を証明するか（仕様・実装・対象）は変わらない", about := "証拠を出しても、依頼の仕様・実装の識別・対象はそのままである。", statements := [``Flowtract.Assist.proof_keeps_requirement] },
@@ -730,7 +764,33 @@ def requirements : List Entry := [
       { title := "数学記法の式は、表示モデルを項に読み戻し、元の項と一致したときだけ示す", about := "生成のたびに行う実行時の照合であり（Generator/Math.lean）、定理ではない。規則が当てはまらない部分は Lean の表記のまま残し、似ているだけの記号に置き換えない。製品の実装の検査に委ねる。", statements := [] },
       { title := "記号の説明は、変換の規則ごとに 1 つの、固定の項目である", about := "記号、読み方、意味は人が書いた固定の文である。同じ記号でも型が違えば別の規則であり、別の項目になる。式の下には、その式が使う記号だけを示す。生成器の動作である。製品の実装の検査に委ねる。", statements := [] },
       { title := "変数は型と有効範囲とともに示し、参照している定義は、その場で開ける", about := "ページを行き来しなくても読める。生成器と描画の動作である。製品の実装の検査に委ねる。", statements := [] },
-      { title := "形式命題の無い条件は、表示モデルから落ちない", about := "索引の要件の条件は、命題を挙げていないものも含めて、題名と説明を書かれたとおりに、同じ順で表示モデルに持つ。命題を挙げていない条件は、文の無い条件として残る。それを「形式命題は未作成」として通常の表示に示すことは描画の動作で、この命題の文には現れない。", statements := [``Flowtract.Catalog.display_conditions] }],
+      { title := "形式命題の無い条件は、表示モデルから落ちない", about := "索引の要件の条件は、命題を挙げていないものも含めて、題名と説明を書かれたとおりに、同じ順で表示モデルに持つ。命題を挙げていない条件は、文の無い条件として残る。それを「形式命題は未作成」として通常の表示に示すことは描画の動作で、この命題の文には現れない。", statements := [``Flowtract.Catalog.display_conditions] },
+      { title := "人に見せる説明は、役割ごとに分けて書け、どの役割に書いた内容も落ちない",
+        description := {
+          summary := "条件の説明なら、概要、利用シーン、対象範囲、対象外、外部で確認すること、技術的な説明、証明の方法、モデルの限界、信頼境界、実装上の注意、補足、開発の状態に分けて書ける。プロジェクト、目的、要件には、それぞれに合う役割だけがある。"
+          scope := "どの役割に書くかは任意で、文字数の上限は無い。役割に分けていない、これまでの説明文も、そのまま使える。"
+          technical := "表示に渡す節の一覧は、書かれた説明を決める。内容の違う 2 つの説明が、同じ節の一覧になることはない。"
+          outOfScope := "書かれた文が、その役割に合う内容であること。" }, statements := [``Flowtract.Describe.OverviewText.sections_inj, ``Flowtract.Describe.OutlineText.sections_inj, ``Flowtract.Describe.RequirementText.sections_inj, ``Flowtract.Describe.ConditionText.sections_inj] },
+      { title := "利用シーンは条件に付き、誰が、どの状況で、何をしようとしているかを示す",
+        description := {
+          summary := "書かれた利用シーンは、条件のほかの説明とともに、表示モデルに残る。"
+          scene := some {
+            who := "業務の要件を確かめる人"
+            situation := "条件の文だけを読んでも、どのような場面で必要になるのかが分からない"
+            wants := "具体的な場面を手がかりに、その条件が自分の求めるものかを判断する" }
+          scope := "利用シーンは任意である。要件や目的には付かない。"
+          technical := "利用シーンを条件だけが持つことは、説明の型の形による。命題が述べるのは、条件の説明が表示モデルに書かれたとおりに残ることである。"
+          outOfScope := "書かれた場面が実際の業務に合っていること。" }, statements := [``Flowtract.Catalog.display_conditions] },
+      { title := "説明の有無と内容は、検証の判定も終了コードも変えない",
+        description := {
+          summary := "中身の無い項目や、「誰が」の無い利用シーンは、表示の問題として挙げる。検証の成立を妨げず、成立させることもない。"
+          technical := "要件体系から説明をすべて取り除いても、検証の結果は同じである。命題と前提の識別も、説明に依らない。説明を変えると、要件体系の本文全体の識別は変わる。"
+          outOfScope := "説明の不備が、すべて機械的に見つかること。見つけるのは、書き方の構造の不備だけである。" }, statements := [``Flowtract.Verify.outcome_descriptions_irrelevant] },
+      { title := "前提と結論、参照する定義は、命題から機械的に求め、説明には書かせない",
+        description := {
+          summary := "説明には、前提、結論、関連する定義を書く欄が無い。これらは、形式命題から取り出したものを示す。"
+          notes := "説明の文が命題と食い違うときは、命題が正しい。食い違いは機械的には見つからないので、人と AI がレビューで確かめる。"
+          technical := "欄が無いことは、説明の型の形による。命題が述べるのは、命題の表示が、元の項と、書かれたままの文を持つことである。" }, statements := [``Flowtract.Catalog.statementView_faithful] }],
     scope := ["Flowtract が生成する要件カタログの表示に限る。", "形式命題のある条件は、表示モデル（Lean の定義）についてのものである。式・記号の説明・変数と定義の表示は、生成器（formal/Generator）とブラウザの描画の動作である。"],
     limits := ["読み手が実際に理解できること。人が判断することであり、証明されることはない。", "説明文（記号の読み方と意味、作者が書いた題名・目的・条件の文、具体例）の言い回しが適切であること、命題と同じ意味であること。機械的には検査しない。", "ブラウザでの描画が表示モデルのとおりであること（証明の外にある）。", "数学記法の照合が及ばない部分: 規則が表示しない引数（暗黙の引数、インスタンス）は運ぶだけで、組み立て直してはいない。葉の文字列は Lean の表示器の出力である。"],
     trust := ["生成器（formal/Generator）の実行: 数学記法への変換と読み戻しの照合、表の入力の列挙とカーネル検査。", "Lean の表示器（葉の表記）。", "記号の説明を書いた人。", "コンパイルされた Lean コードの実行、表示モデルの直列化、ブラウザでの描画（MathML を含む）。"],

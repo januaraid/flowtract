@@ -681,50 +681,30 @@ theorem confirmed_counterexample_realizable (sha : ByteArray → String) (si : S
 
 /-! ## One verification, end to end -/
 
-/-- **What exit code 0 of a verification says about the SQL of the run.** Let the
-translation of the input be the one `Translate.step` delivered for the hand-over `si` of
-this run, let the verification end with exit code 0, and let the accepted facts be true
-(`hproof`: whenever the fact table accepts a proof theorem with allowed axioms, the
-certified goal the kernel was asked about holds, `Entry.ProofHolds`; `L` is the library of
-what the named constants are, with the shapes the program read). Then for every
-proposition the verification decides on (the propositions of the requirement system and
-the proposition of normal execution) there are assumptions `user` among those stated for it, defined by
-`L` as `as`, and the definition `rd` of its statement, such that in every execution
-context, on every database with all declared columns that conforms to the declared
-schemas, has every declared input table and whose value model satisfies `as`:
+/-- **What exit code 0 of a verification says about the SQL of the run.**
 
-* for a postcondition proposition, every successful outcome of running the resolved
-  statements of this run for the target gives a table that satisfies `rd`;
-* for a success proposition, running them has a successful outcome and no other.
+**検証の終了コード 0 が、その実行の SQL について述べること。**
 
-The resolved statements are the ones read from the answer bytes of this run
-(`step_statements_faithful`). No hypothesis about the translation is left other than that
-`step` delivered it.
+技術的な説明: 仮定 `hproof` は、事実の表が証明の定理を認められた公理だけで受理しているなら、カーネルに
+問うた目標（今回の実行のモデルの木で述べた目標）が成り立つことである。解決済みの文は、今回の実行の
+答えのバイト列から読んだものである（`step_statements_faithful`）。変換についての前提は、`step` が
+それを渡したことだけである。
 
-**検証の終了コード 0 が、その実行の SQL について述べること。** 入力の変換が、今回の実行の受け渡し `si` に
-対して `Translate.step` が渡したものであり、検証が終了コード 0 で終わり、受理された事実が正しい
-（`hproof`: 事実の表が証明の定理を認められた公理だけで受理しているときは、比べた相手の具体的な目標が
-成り立つ。`L` は名前で挙げた定数の実際の定義のライブラリで、形はプログラムが読んだものと同じ）と
-する。このとき、要件体系のどの命題についても、その命題に明示された前提の中の前提 `user`（`L` での
-定義は `as`）と、命題の文の定義 `rd` があって、どの実行時の文脈でも、宣言されたすべての列を持ち、
-宣言に合っていて、宣言された入力テーブルがどれも存在し、値のモデルが `as` を満たすデータベースに
-ついて、(事後条件の命題なら) 今回の実行の解決済みの文を実行して成功したときの対象のテーブルは `rd` の
-条件を満たし、(成功の保証の命題なら) その実行は成功する結果を持ち、ほかの結果を持たない。
+信頼境界:
+* 事実の表が正しいこと。Lean のカーネルと、検査のプログラムによるその使い方に依る。
+* 解析器の答えが、BigQuery の解決と同じであること。
+* 解決済みの文の意味論と実行が、GoogleSQL・枠組み・BigQuery の実際であること。
+* シェルが `step` に、モジュールの答えのバイト列をそのまま渡したこと。
 
-解決済みの文は、今回の実行の答えのバイト列から読んだものである（`step_statements_faithful`）。変換に
-ついての前提は、`step` がそれを渡したことだけである。
+外部で確認すること: 実際の環境が、宣言と前提を満たすこと。
 
-述べていないこと（信頼境界）: 事実の表が正しいこと（Lean のカーネルと、検査のプログラムによる
-その使い方。カーネルに問うのは、今回の実行のモデルの木で述べた目標であり、`hproof` はその目標に
-ついての仮定である）。解析器の答えが BigQuery の解決と同じであること。解決済みの文の意味論と実行が、
-GoogleSQL・枠組み・BigQuery の実際であること。シェルが `step` に、モジュールの答えのバイト列を
-そのまま渡したこと。実際の環境が、宣言と前提を満たすこと。要件の文が正しい要件であること。
+対象外: 要件の文が正しい要件であること。
 
 変数:
 * `sha`、`si`、`format`、`toFile` — `step_statements_faithful` と同じ
 * `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
-* `L` — プロジェクトの実際の定義のライブラリ。例: `Shop.amountsPositive` の定義を持つライブラリ
-* `p` — 要件体系の命題（検証での識別）。例: `R-01.positive` の事後条件
+* `L` — 名前で挙げた定数の実際の定義のライブラリ（形は、プログラムが読んだものと同じ）。例: `Shop.amountsPositive` の定義を持つライブラリ
+* `p` — 検証の対象の命題（要件体系の命題と、正常実行の命題）。例: `R-01.positive` の事後条件
 * `user` — 証明が使う、名前で挙げた前提の参照。例: なし
 * `rd` — 命題の文の定義。例: 「金額はすべて正」
 * `as` — `user` の定義。例: なし

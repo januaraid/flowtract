@@ -2,6 +2,7 @@ import Flowtract.Report
 import Flowtract.RequirementDiff
 import Flowtract.Reach
 import Flowtract.Term
+import Flowtract.Describe
 
 /-!
 # Flowtract.Catalog — the requirement catalog (the viewer)
@@ -209,6 +210,20 @@ structure Artifact where
   group : String
   deriving DecidableEq, Repr
 
+/-- A formal proposition of a condition as a requirement system of a verification declares
+it: identifier, kind (`post`, `success`), the names of its statement and of the assumptions
+stated for it alone. The identifier is the one a verification report uses.
+
+意味: 検証の要件体系が宣言した形式命題 1 つ。識別子、種類、文の定数の名前、その命題だけに置く前提の名前。
+
+例: 識別子 `R-01.positive`、種類 `post`、文 `Shop.amountsPositive`、前提なし。 -/
+structure PropositionInfo where
+  id : String
+  kind : String
+  statement : String
+  assumptions : List String := []
+  deriving DecidableEq, Repr
+
 /-- One guarantee of a requirement, as its author divided it: a title, an explanation
 (both written by the author, shown as they are) and the statements that state this
 guarantee directly. -/
@@ -216,6 +231,13 @@ structure Part where
   title : String
   about : String
   statements : List Digest
+  /-- The structured description of the condition (`Flowtract.Describe`); empty: none is written.
+
+  意味: 条件の、役割ごとに分けた説明。空なら書かれていない。 -/
+  description : Describe.Description := []
+  /-- Its formal propositions as the requirement system of a verification declares them
+  (`Flowtract.Spec`); empty: the source of the catalog has no such identifiers. -/
+  propositions : List PropositionInfo := []
   deriving DecidableEq, Repr
 
 /-- A requirement as an index of the project lists it, with the statements that state
@@ -256,6 +278,10 @@ structure GeneralItem where
   notes : List (String × List String) := []
   /-- The verification target it is filed under (empty: none). -/
   target : String := ""
+  /-- The structured description of the requirement (empty: none is written).
+
+  意味: 要件の、役割ごとに分けた説明。空なら書かれていない。 -/
+  description : Describe.Description := []
   deriving DecidableEq, Repr
 
 /-- What identifies a listed requirement for display: index, verification target,
@@ -315,6 +341,8 @@ structure TargetInfo where
   name : String
   title : String := ""
   about : String := ""
+  /-- 意味: 検証対象の、役割ごとに分けた説明（任意）。 -/
+  description : Describe.OverviewText := {}
   deriving DecidableEq, Repr
 
 /-- A reference to a listed requirement: by verification target and identifier. -/
@@ -341,6 +369,8 @@ structure Purpose where
   "means" (how a goal is reached); empty: not said. It is shown as written and decides
   nothing. -/
   kind : String := ""
+  /-- 意味: 目的・目標・手段の、役割ごとに分けた説明（任意）。 -/
+  description : Describe.OutlineText := {}
   deriving DecidableEq, Repr
 
 /-- 意味: カタログの元になるプロジェクト 1 つ分の情報。最終テーブルごとの要件成果物、索引に載った要件、Lean ライブラリ（内容識別子から宣言を引く表）、依存関係、検証対象の説明、目的の構成をまとめたもの。
@@ -1181,6 +1211,8 @@ inductive ItemChange where
   /-- Which statements it has, by content identity — one was added, removed or changed —
   or which statement states which guarantee. -/
   | statements
+  /-- The structured description of the requirement. -/
+  | description
   deriving DecidableEq, Repr
 
 def itemChanges (o n : GeneralItem) : List ItemChange :=
@@ -1190,14 +1222,20 @@ def itemChanges (o n : GeneralItem) : List ItemChange :=
   (if o.subject = n.subject then [] else [.subject]) ++
   (if o.attributes = n.attributes then [] else [.attributes]) ++
   (if o.notes = n.notes then [] else [.notes]) ++
-  (if o.parts.map (fun p => (p.title, p.about)) = n.parts.map (fun p => (p.title, p.about))
+  (if o.parts.map (fun p => (p.title, p.about, p.description)) =
+      n.parts.map (fun p => (p.title, p.about, p.description))
     then [] else [.guarantees]) ++
-  (if o.statements = n.statements ∧ o.parts.map (·.statements) = n.parts.map (·.statements)
-    then [] else [.statements])
+  (if o.statements = n.statements ∧
+      o.parts.map (fun p => (p.statements, p.propositions)) =
+        n.parts.map (fun p => (p.statements, p.propositions))
+    then [] else [.statements]) ++
+  (if o.description = n.description then [] else [.description])
 
 theorem parts_eq : ∀ (a b : List Part),
-    a.map (fun p => (p.title, p.about)) = b.map (fun p => (p.title, p.about)) →
-    a.map (·.statements) = b.map (·.statements) → a = b
+    a.map (fun p => (p.title, p.about, p.description)) =
+      b.map (fun p => (p.title, p.about, p.description)) →
+    a.map (fun p => (p.statements, p.propositions)) =
+      b.map (fun p => (p.statements, p.propositions)) → a = b
   | [], [], _, _ => rfl
   | [], _ :: _, h, _ => by simp at h
   | _ :: _, [], h, _ => by simp at h
@@ -1213,7 +1251,7 @@ theorem itemChanges_nil (o n : GeneralItem) (hk : o.key = n.key) (h : itemChange
     o = n := by
   simp only [itemChanges, List.append_eq_nil_iff, ite_eq_left_iff, reduceCtorEq, imp_false,
     Decidable.not_not] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h3'⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h3'⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
   have hp := parts_eq _ _ h6 h7.2
   simp only [GeneralItem.key, Prod.mk.injEq] at hk
   cases o; cases n
@@ -1275,13 +1313,14 @@ conditions and the number of conditions with the same content are not compared h
 
 意味: 題名が同じ 2 つの条件（古い方と新しい方）の間で、何が違うかの種類。 -/
 inductive PartChange where
-  /-- The explanation text.
+  /-- The explanation: the free text or the structured description.
 
-  意味: 条件の説明文が違う。 -/
+  意味: 条件の説明（説明文、または役割ごとに分けた説明）が違う。 -/
   | about
-  /-- Both have formal propositions, and they are not the same ones (by content identity).
+  /-- They name other formal propositions (by content identity), or declare them with
+  other identifiers, kinds or assumptions.
 
-  意味: どちらにも形式命題があり、挙げている形式命題が違う（内容の識別子で比べる）。 -/
+  意味: 挙げている形式命題が違う（内容の識別子で比べる）。または、その識別子・種類・前提の宣言が違う。 -/
   | statements
   /-- The old one has no formal proposition, the new one has.
 
@@ -1297,8 +1336,9 @@ inductive PartChange where
 
 例: 説明文が書き直され、形式命題が無くなった条件なら「説明文」と「形式命題が無くなった」の 2 つ。 -/
 def partChanges (o n : Part) : List PartChange :=
-  (if o.about = n.about then [] else [.about]) ++
-  (if o.statements = n.statements then []
+  (if o.about = n.about ∧ o.description = n.description then [] else [.about]) ++
+  (if o.statements = n.statements then
+    (if o.propositions = n.propositions then [] else [.statements])
    else if o.statements = [] then [.formalized]
    else if n.statements = [] then [.unformalized]
    else [.statements])
@@ -1310,13 +1350,15 @@ def partChanges (o n : Part) : List PartChange :=
 * `n` — 新しい方の、同じ題名の条件。例: 条件「返品は売上から除く」（形式命題 1 件） -/
 theorem partChanges_nil (o n : Part) (ht : o.title = n.title) (h : partChanges o n = []) :
     o = n := by
-  have ha : o.about = n.about := by
-    by_cases ha : o.about = n.about
+  have ha : o.about = n.about ∧ o.description = n.description := by
+    by_cases ha : o.about = n.about ∧ o.description = n.description
     · exact ha
     · simp [partChanges, ha] at h
-  have hs : o.statements = n.statements := by
+  have hs : o.statements = n.statements ∧ o.propositions = n.propositions := by
     by_cases hs : o.statements = n.statements
-    · exact hs
+    · by_cases hp : o.propositions = n.propositions
+      · exact ⟨hs, hp⟩
+      · simp [partChanges, hs, hp] at h
     · by_cases h1 : o.statements = [] <;> by_cases h2 : n.statements = [] <;>
         first | exact absurd (h1.trans h2.symm) hs | simp [partChanges, hs, h1, h2] at h
   cases o; cases n
@@ -1514,7 +1556,7 @@ inductive PurposeChange where
   | kind
   /-- 意味: 題名が違う。 -/
   | title
-  /-- 意味: 説明文が違う。 -/
+  /-- 意味: 説明（説明文、または役割ごとに分けた説明）が違う。 -/
   | about
   /-- 意味: 親の項目が違う。 -/
   | parent
@@ -1532,7 +1574,7 @@ inductive PurposeChange where
 def purposeChanges (o n : Purpose) : List PurposeChange :=
   (if o.kind = n.kind then [] else [.kind]) ++
   (if o.title = n.title then [] else [.title]) ++
-  (if o.about = n.about then [] else [.about]) ++
+  (if o.about = n.about ∧ o.description = n.description then [] else [.about]) ++
   (if o.parent = n.parent then [] else [.parent]) ++
   (if o.requirements = n.requirements then [] else [.requirements]) ++
   (if o.targets = n.targets then [] else [.targets])

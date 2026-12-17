@@ -128,7 +128,7 @@ Flowtract 自身の索引は `Flowtract.Traceability.requirements`（型 `Entry`
 - 検証対象の説明は、`name`、`title`、`about` を持つ構造体のリストとして 1 つの定数に書き、`flowtract.toml` の `[catalog] targets` で名指す。書かれていない検証対象は、名前だけが表示される。
 - 目的のツリーは、`id`、`title`、`about`、`parent`（空は根）、`requirements`（検証対象と ID の組のリスト）、`targets` を持つ構造体のリストとして 1 つの定数に書き、`[catalog] goals` で名指す。親は 1 つ。複数の目的に関係する要件は、それぞれの目的から参照する。
 - 目的は説明であり、数学的な命題にしない。目的と要件の対応が正しいか、要件が目的に対して足りているかは、人が判断する。
-- プロジェクトの名前と説明は `[catalog] title`、`about` に書く。
+- プロジェクトの名前と説明は `[catalog] title`、`about` に書く。役割ごとに分けた説明は、`Flowtract.Describe.OverviewText` 型の定数に書き、`[catalog] project` で名指す（任意。§13）。
 - 検証エンジンが無い段階のサンプル（`samples/sales`）では、要件を `def … : Prop` として書いている。これは「述べた」だけで、成り立つことを示したものではない。カタログはその旨を表示する。
 
 ## 11. 定義と変数が何を表すか（第 5 次画面レビューへの対応、未承認）
@@ -192,4 +192,48 @@ Lean に習熟していない読み手が、数式の変数と定義を業務・
   scope := ["＜適用範囲＞"], limits := ["＜保証しないこと＞"], trust := ["＜信頼していること＞"] }
 ```
 
-外部 AI への伝え方: 作業の規則（`Flowtract.Assist.taskDirectives` の `formalize`・`amend`）に、`stateWhatMustHold`（題名は文、要件と条件の区別、条件と命題の対応）、`connectToPurpose`（上位との接続。埋めるためだけに結びつけない）、`explainAndCompare`（意味と具体例、文と命題の読み比べ）がある。作業パッケージはこれらを `directives` として運び、Flowtract が判定しないこと（`notJudged`）に `wordingAndConnection` を挙げる。
+外部 AI への伝え方: 作業の規則（`Flowtract.Assist.taskDirectives` の `formalize`・`amend`）に、`stateWhatMustHold`（題名は文、要件と条件の区別、条件と命題の対応）、`connectToPurpose`（上位との接続。埋めるためだけに結びつけない）、`explainAndCompare`（意味と具体例、文と命題の読み比べ）、`describeByRole`（説明を役割ごとに分けて書き、分かっていれば条件ごとに利用シーンを書く。§13）がある。作業パッケージはこれらを `directives` として運び、Flowtract が判定しないこと（`notJudged`）に `wordingAndConnection` を挙げる。
+
+## 13. 説明を役割ごとに分けて書く（未承認）
+
+人に見せる説明は、Lean の型（`formal/Flowtract/Describe.lean`）で役割ごとに分けて書ける。1 つの文章に、概要、証明の方法、モデルの限界、信頼境界などを混ぜない。**どの欄も任意で、文字数の上限は無い。** これまでの `about` だけの書き方も、そのまま使え、表示も変わらない。
+
+欄は、対象の種類ごとに、合うものだけがある。
+
+| 対象 | 型 | 書く場所 | 欄 |
+|---|---|---|---|
+| プロジェクト、検証対象、要件体系 | `OverviewText` | `[catalog] project` の定数、検証対象の `description`、`Spec.System.description` | `summary` `scope` `outOfScope` `confirm` `limits` `notes` `state` |
+| 目的、目標、手段 | `OutlineText` | 目的のツリーの `description` | `summary` `scope` `outOfScope` `notes` `state` |
+| 要件 | `RequirementText` | 索引の項目の `description`、`Spec.Requirement.description` | `summary` `scope` `outOfScope` `confirm` `technical` `limits` `trust` `notes` `state` |
+| 条件 | `ConditionText` | `Guarantee.description`、`Spec.Condition.description` | 要件の欄に加えて `scene` `method` `implementation` |
+| 定義、関数、命題、変数 | （ドキュメントコメント） | 宣言のドキュメントコメント | 下の「ドキュメントコメント」 |
+
+各欄の意味:
+
+- `summary`（概要）: 何を述べているか。専門用語を使わずに読めるように書く。
+- `scene`（利用シーン）: **条件だけに書く。** `who`（誰が）、`situation`（どの状況で）、`wants`（何をしようとしているか）。内部の実装の話を書かない。別の条件の話を混ぜない。場面が分からないときは、作り話で埋めず、書かない。
+- `scope`（対象範囲）、`outOfScope`（対象外）。
+- `confirm`（外部で確認すること）: 確かめるべき事柄（`what`）と、分かっていれば確かめ方の例（`how`）。例は作者の記載で、Flowtract は実施も確認もしない。
+- `technical`（技術的な説明）、`method`（証明の方法）、`limits`（モデルの限界）、`trust`（信頼境界）、`implementation`（実装上の注意）、`notes`（補足）、`state`（開発の状態）。
+
+本文は、段落の並びである。1 段落なら文字列をそのまま書ける。見出しは `.heading "…"`、箇条書きは `.list ["…", "…"]` と書く。HTML や Markdown としては解釈しない。
+
+```lean
+{ text := "出力のどの行の金額も、NULL でない正の数である"
+  propositions := [ … ]
+  description := {
+    summary := "売上の集計に、0 円以下の注文が混ざらない。"
+    scene := some {
+      who := "売上の集計を作る担当者"
+      situation := "取消や入力の誤りで、0 円の注文が元データに残っていることがある"
+      wants := "有効な注文の表を、そのまま合計に使う" }
+    confirm := [{ what := "元データの金額の単位が、どの行でも同じであること", how := "単位の列を集計して確かめる" }] } }
+```
+
+**書かないもの。** 前提、結論、参照する定義、関連する定理には、欄が無い。これらは命題から機械的に取り出せるので、手で書き写さない。説明と命題が食い違うときは、命題を変えずに報告する。
+
+**ドキュメントコメント。** 宣言の説明は、空行で区切った段落の先頭に、役割の名前とコロンを書いて分ける。`意味:`、`例:`、`変数:`（§11）に加えて、`対象範囲:`、`対象外:`、`外部で確認すること:`、`技術的な説明:`、`証明の方法:`、`モデルの限界:`、`信頼境界:`、`実装上の注意:`、`補足:`、`開発の状態:` が使える。`* ` で始まる行は箇条書きになる。名前の無い段落は、これまでどおり、コメントとして表示する。1 行で複数の変数を説明するときは、`` * `a`、`b` — … `` と書ける。
+
+**書き方の検査。** 中身の無い文や箇条書き、本文の無い見出し、欠けた部分のある利用シーン、同じ文の繰り返し、`about` と `summary` の両方があること、宣言に無い変数の説明を、「説明の書き方の問題」としてカタログに示す（`Flowtract.Describe.Check.problems`）。**表示の品質の問題であり、証明の判定にも、`verify` と `check` の終了コードにも関わらない**（`Flowtract.Verify.outcome_descriptions_irrelevant`）。文が分かりやすいか、正しいか、役割に合っているかは、判定しない。
+
+**識別への影響。** 説明を変えても、命題の識別、証明目標、意味論のダイジェストは変わらない。要件体系の本文の識別（検証の報告にある、要件体系の定数の内容の識別）は、題名や条件の文と同じく、説明も含むので、変わる。

@@ -399,6 +399,36 @@ pub fn docs(args: &DocsArgs, labels: &Labels, generator: &Path) -> Outcome {
     })
 }
 
+/// The directories of the compiled modules of the packages `lake-manifest.json` names, where lake builds them
+/// by default, if they are there. The catalog shows a project as it was built and builds nothing, so these are
+/// used as found; a manifest that is missing or cannot be read names none, and a module that is then not found
+/// is reported by the generator.
+fn package_libs(project: &Path) -> Vec<PathBuf> {
+    let Some(m) = fs::read_to_string(project.join("lake-manifest.json")).ok().and_then(|t| value::parse(&t).ok()) else {
+        return Vec::new();
+    };
+    let text = |v: &value::Value, k: &str| v.get(k).and_then(value::Value::str).map(str::to_string);
+    let fetched = text(&m, "packagesDir").unwrap_or_else(|| ".lake/packages".into());
+    m.get("packages")
+        .map(value::Value::arr)
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|p| match text(p, "type").as_deref() {
+            Some("path") => Some(project.join(text(p, "dir")?)),
+            Some("git") => {
+                let dir = project.join(&fetched).join(text(p, "name")?.trim_matches(|c| c == '\u{ab}' || c == '\u{bb}'));
+                Some(match text(p, "subDir") {
+                    Some(s) => dir.join(s),
+                    None => dir,
+                })
+            }
+            _ => None,
+        })
+        .map(|d| d.join(".lake/build/lib/lean"))
+        .filter(|d| d.is_dir())
+        .collect()
+}
+
 fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path, limits: &Limits, started: Instant, gate: &Gate) -> Result<Outcome, Outcome> {
     let revision = label("--revision", &labels.revision)?;
     let baseline_revision = label("--baseline-revision", &labels.baseline_revision)?;
@@ -432,7 +462,15 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path, limits: &Limit
     for r in &p.manifest.roots {
         cmd.arg("--root").arg(r);
     }
-    for i in &p.manifest.indexes {
+    // a project that names no index: the requirement systems `flowtract verify` reads, if it names them
+    let mut indexes = p.manifest.indexes.clone();
+    if let (true, Some(v)) = (indexes.is_empty(), &p.manifest.verify) {
+        indexes.push(manifest::Index { constant: v.systems.clone(), group: "requirements".into(), title: Some("要件".into()) });
+        for m in &v.specification {
+            cmd.arg("--import").arg(m);
+        }
+    }
+    for i in &indexes {
         cmd.arg("--index").arg(format!("{}={}", i.constant, i.group));
     }
     if let Some(t) = &p.manifest.targets {
@@ -440,6 +478,12 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path, limits: &Limit
     }
     if let Some(g) = &p.manifest.goals {
         cmd.arg("--goals").arg(g);
+    }
+    if let Some(c) = &p.manifest.project {
+        cmd.arg("--project").arg(c);
+    }
+    for d in package_libs(&p.dir) {
+        cmd.arg("--path").arg(d);
     }
     cmd.arg("--lib").arg(&p.lib).arg("--src").arg(&p.src).arg("--out").arg(&model_file);
     if let Some(b) = &baseline {
@@ -492,7 +536,7 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path, limits: &Limit
         baseline_revision,
         title: p.manifest.title.clone().unwrap_or_else(|| p.manifest.roots.join(", ")),
         about: p.manifest.about.clone().unwrap_or_default(),
-        groups: p.manifest.indexes.iter().map(|i| (i.group.clone(), i.title.clone().unwrap_or_else(|| i.group.clone()))).collect(),
+        groups: indexes.iter().map(|i| (i.group.clone(), i.title.clone().unwrap_or_else(|| i.group.clone()))).collect(),
         made: vec![
             ("generator".into(), "flowtract-model".into()),
             ("compared".into(), if baseline.is_some() { "yes".into() } else { "no".into() }),

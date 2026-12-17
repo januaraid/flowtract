@@ -1,4 +1,5 @@
 import Flowtract.Obligation
+import Flowtract.Describe
 
 /-!
 # Flowtract.Spec — how a project declares a requirement system and its evidence
@@ -63,10 +64,16 @@ propositions that state it. No proposition: the condition is not formalized.
 意味: 要件の条件 1 つ。言葉で書いた「具体的に何が成り立たなければならないか」と、それを述べる
 形式命題の並び。命題が 1 つも無い条件は「形式化されていない条件」であり、報告に残る。
 
+任意で、役割ごとに分けた説明（利用シーン、対象外、外部で確認することなど。`Flowtract.Describe`）を
+書ける。説明は検証の成否に関わらない（`System.withoutDescriptions_identity` と
+`Flowtract.Verify.outcome_descriptions_irrelevant`）。
+
 例: 文「出力される注文の金額はすべて正である」と、命題 `R-01.positive`。 -/
 structure Condition where
   text : String
   propositions : List Proposition := []
+  /-- 意味: 条件の説明（任意）。 -/
+  description : Describe.ConditionText := {}
   deriving DecidableEq, Repr
 
 /-- One requirement of the system. `title` and `purpose` are optional texts.
@@ -80,6 +87,8 @@ structure Requirement where
   title : String := ""
   purpose : String := ""
   conditions : List Condition := []
+  /-- 意味: 要件の説明（任意）。 -/
+  description : Describe.RequirementText := {}
   deriving DecidableEq, Repr
 
 /-- The requirement system of one final table.
@@ -94,6 +103,8 @@ structure System where
   purpose : String := ""
   requirements : List Requirement := []
   commonAssumptions : List Lean.Name := []
+  /-- 意味: 要件体系の説明（任意）。 -/
+  description : Describe.OverviewText := {}
   deriving DecidableEq, Repr
 
 /-- One item of evidence: the theorems the author offers for one proposition.
@@ -331,6 +342,58 @@ theorem System.identity_keys (consts : List ConstInfo) (specDigest : Digest)
           s.runProposition.toList.map (fun p => (p.id, p.kind)) ∧
       (s.identity consts specDigest premises).unformalized = s.unformalized := by
   simp [System.identity, System.allPropositions, PropSpec.key, List.map_map, Function.comp_def]
+
+/-! ## Descriptions decide nothing -/
+
+/-- 意味: 説明をすべて取り除いた要件体系。対象、題名、目的、条件の文、命題、前提は元のまま。
+
+例: 利用シーンを 1 つ書いた要件体系からは、その利用シーンだけが無くなる。 -/
+def System.withoutDescriptions (s : System) : System :=
+  { s with
+    description := {}
+    requirements := s.requirements.map fun r =>
+      { r with
+        description := {}
+        conditions := r.conditions.map fun c => { c with description := {} } } }
+
+theorem System.withoutDescriptions_propositions (s : System) :
+    s.withoutDescriptions.propositions = s.propositions := by
+  simp [System.propositions, System.withoutDescriptions, List.flatMap_map]
+
+theorem System.withoutDescriptions_unformalized (s : System) :
+    s.withoutDescriptions.unformalized = s.unformalized := by
+  have h : ∀ r : Requirement,
+      Requirement.unformalized { r with
+        description := {}
+        conditions := r.conditions.map fun c => { c with description := {} } } = r.unformalized := by
+    intro r
+    simp [Requirement.unformalized, List.zipIdx_map, List.filterMap_map, Function.comp_def]
+  simp only [System.unformalized, System.withoutDescriptions, List.flatMap_map, h]
+
+/-- **Descriptions change nothing of what is verified**: the identification of the system
+that a verification decides on — propositions with their statements and assumptions, common
+assumptions, conditions without a proposition — is the same with and without them, for the
+same content identity of the system. (That content identity, `specDigest`, covers every
+text of the system, descriptions included: it says which text was read.)
+
+**説明を書いても消しても、検証が判定する要件体系の識別（命題とその文と前提、共通の前提、形式化されて
+いない条件）は変わらない。** ただし、要件体系の内容の識別値 `specDigest` は、題名や条件の文と同じく
+説明の文も含むので、説明を書き換えると別の値になる。
+
+変数:
+* `consts` — 読み取った定数の一覧。例: `Shop.amountsPositive` の項目
+* `specDigest` — 要件体系の識別値。例: `sha256:7a…`
+* `premises` — 実行が置く前提。例: `raw.orders` のスキーマの前提
+* `s` — 要件体系。例: 条件に利用シーンを書いた要件体系 -/
+theorem System.withoutDescriptions_identity (consts : List ConstInfo) (specDigest : Digest)
+    (premises : AssumptionSet) (s : System) :
+    s.withoutDescriptions.identity consts specDigest premises =
+      s.identity consts specDigest premises := by
+  have hp := s.withoutDescriptions_propositions
+  have hu := s.withoutDescriptions_unformalized
+  simp only [System.identity, System.allPropositions, System.runProposition, System.runAssumptions,
+    hp, hu]
+  rfl
 
 /-! ## Structural problems of the concrete form -/
 

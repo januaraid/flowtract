@@ -41,6 +41,15 @@
                       変更前の原文と行の対応づけ、影響の原因と参照の経路
 ```
 
+- 役割ごとに分けた説明（`formal/Flowtract/Describe.lean`）は、書かれているときだけ、要件、条件（`parts` の要素）、目的、検証対象、
+  宣言に `description` として入る。節の並びで、節は `role` と、`blocks`（`["h", 文]`、`["p", 文]`、`["ul", [文, …]]`）、利用シーンの
+  `who`・`situation`・`wants`、または `checks`（`what` と `how`）を持つ。同じ内容を 1 つの文章にしたものが `about`（要件では
+  `descriptionText`）にあり、いまの画面はこちらを表示する。検証の要件体系から作った条件は、挙げた命題の識別子、種類、前提を
+  `propositions` に持つ。`catalog.json` の `words` は役割などの見出し、`projectDescription` はプロジェクトの説明、
+  `descriptionProblems` は説明の書き方の問題（表示の品質だけのもので、`diagnostics` とは別）である。
+- 索引を 1 つも名指さず、`[verify]` を持つプロジェクトでは、`systems` の要件体系が要件の一覧になる。`[[catalog.index]]` に、
+  `List Flowtract.Spec.System` 型の定数を名指してもよい。必要なパッケージのコンパイル済みモジュールは、`lake-manifest.json` が
+  挙げる場所から読む。カタログは何もビルドしない。
 - 分割と番号づけは Rust が行う。表示モデルは作り直さず、分けるだけである。
 - 推移的な依存は Lean の探索の結果のままで、ブラウザはたどらない。
 - 版のラベル（どの版から作り、どの版と比べたか）は、呼び出し側が与えた文字列である（`flowtract-dev catalog --revision`、

@@ -49,6 +49,8 @@ pub struct Manifest {
     pub targets: Option<String>,
     /// A Lean constant whose value lists the purposes and goals, if there are any.
     pub goals: Option<String>,
+    /// A Lean constant of type `Flowtract.Describe.OverviewText` that describes the project, if there is one.
+    pub project: Option<String>,
     /// A Lean constant whose value declares the schemas of the external input tables, if the project has
     /// one (`flowtract translate` needs it; the catalog does not use it).
     pub schemas: Option<String>,
@@ -127,7 +129,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
     }
     let mut section = Section::None;
     let (mut roots, mut lib, mut src) = (None, None, None);
-    let (mut title, mut about, mut targets, mut goals, mut id, mut schemas) = (None, None, None, None, None, None);
+    let (mut title, mut about, mut targets, mut goals, mut id, mut schemas, mut project) = (None, None, None, None, None, None, None);
     let mut indexes: Vec<(Option<String>, Option<String>, Option<String>)> = Vec::new();
     let mut has_verify = false;
     let (mut v_systems, mut v_evidence, mut v_goals) = (None, None, None);
@@ -196,6 +198,11 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                 }
                 (Section::Catalog, "goals", Value::Str(s)) => {
                     if goals.replace(s).is_some() {
+                        return dup(line);
+                    }
+                }
+                (Section::Catalog, "project", Value::Str(s)) => {
+                    if project.replace(s).is_some() {
                         return dup(line);
                     }
                 }
@@ -294,6 +301,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         about,
         targets,
         goals,
+        project,
         schemas,
         id,
         verify,

@@ -9,9 +9,13 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
   2. the archive unpacks to exactly one top directory named like the archive, has no link, no absolute
      path and no path that leaves that directory;
   3. what a release has to contain is there: the five executables, the compiled formal package, LICENSE,
-     THIRD-PARTY-NOTICES.md, the licence directories of the analyzer module, of the Lean runtime and of the
-     Rust packages (with every licence file analyzer/THIRD-PARTY-NOTICES.md names), VERSION, README.txt, the
-     sample; and nothing is there that this list does not know (a file in an unexpected place fails);
+     NOTICE, THIRD-PARTY-NOTICES.md, the licence directories of the analyzer module, of the Lean runtime and of
+     the Rust packages (with every licence file analyzer/THIRD-PARTY-NOTICES.md names), VERSION, README.txt, the
+     sample; and nothing is there that this list does not know (a file in an unexpected place fails). LICENSE,
+     NOTICE and both THIRD-PARTY-NOTICES.md are the files of this checkout; the licence files of the parts of
+     the Lean runtime (the list is LEAN_RUNTIME_LICENCES of scripts/release_package.py) have the SHA-256 the
+     notices state; every path below licenses/ the notices name is there; every Rust package without a licence file
+     of its own is one of the Wasmtime repository, and the licence file of `wasmtime` is there;
   4. VERSION says development build, names a tag of the form v*-dev.*, a full commit, and the SHA-256 it
      states for each executable is the one of the file; the analyzer module it names is the one of
      analyzer/bundle.sha256 of this checkout;
@@ -52,12 +56,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_no_local_paths  # noqa: E402
+from release_package import LEAN_RUNTIME_LICENCES, stated_licences  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 EXECUTABLES = ["flowtract", "flowtract-model", "flowtract-read", "flowtract-translate", "flowtract-verify"]
-TOP_FILES = {"LICENSE", "THIRD-PARTY-NOTICES.md", "VERSION", "README.txt"}
+TOP_FILES = {"LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md", "VERSION", "README.txt"}
 TOP_DIRECTORIES = {"bin", "lib", "licenses", "examples"}
-LEAN_LICENCES = {"LICENSE", "LICENSES", "GPL-3.0.txt", "LGPL-3.0.txt", "libuv-LICENSE.txt", "libuv-LICENSE-extra.txt"}
+LEAN_LICENCES = {"LICENSE", "LICENSES"} | set(LEAN_RUNTIME_LICENCES)
 # home directories of GitHub-hosted runners: looked for wherever this check runs
 # an executable that contains the compiler of the WebAssembly runtime was not built as a release is:
 # the one list of the names that show one is scripts/check_no_compiler.py
@@ -201,6 +206,21 @@ def check(archive, allow_git, listing, facts):
             shipped = relative.get(f"licenses/analyzer-module/LICENSES/{f}")
             if shipped and shipped.read_bytes() != (ROOT / "analyzer" / "LICENSES" / f).read_bytes():
                 problems.append(f"licenses/analyzer-module/LICENSES/{f} is not the file of analyzer/LICENSES")
+        # the texts about licences are the ones of this checkout, and what they name is there
+        for shipped, source in (("LICENSE", "LICENSE"), ("NOTICE", "NOTICE"), ("THIRD-PARTY-NOTICES.md", "distribution/THIRD-PARTY-NOTICES.md"),
+                                ("licenses/analyzer-module/THIRD-PARTY-NOTICES.md", "analyzer/THIRD-PARTY-NOTICES.md")):
+            if shipped in relative and relative[shipped].read_bytes() != (ROOT / source).read_bytes():
+                problems.append(f"{shipped} is not the file {source} of this checkout")
+        if "THIRD-PARTY-NOTICES.md" in relative:
+            notices = relative["THIRD-PARTY-NOTICES.md"].read_text(encoding="utf-8")
+            stated_sums = stated_licences(notices)
+            for f in LEAN_RUNTIME_LICENCES:
+                p = relative.get(f"licenses/lean/{f}")
+                if p and sha256(p) != stated_sums.get(f):
+                    problems.append(f"licenses/lean/{f} does not have the SHA-256 THIRD-PARTY-NOTICES.md states ({stated_sums.get(f)})")
+            for path in sorted(set(re.findall(r"`(licenses/[^`\s]+)`", notices))):
+                if path not in relative and not (path.endswith("/") and any(r.startswith(path) for r in relative)):
+                    problems.append(f"{path} is named in THIRD-PARTY-NOTICES.md and missing")
         packages = relative.get("licenses/rust-crates/PACKAGES.md")
         if packages:
             for row in packages.read_text(encoding="utf-8").splitlines():
@@ -209,6 +229,11 @@ def check(archive, allow_git, listing, facts):
                     for f in cells[4].split(", "):
                         if f"licenses/rust-crates/{cells[1]}-{cells[2]}/{f}" not in relative:
                             problems.append(f"licenses/rust-crates/{cells[1]}-{cells[2]}/{f} is named in PACKAGES.md and missing")
+                elif len(cells) > 5 and cells[4].startswith("("):
+                    if not cells[1].startswith(("wasmtime", "cranelift", "pulley")):
+                        problems.append(f"the Rust package {cells[1]} {cells[2]} ships no licence file, and it is not a package of the Wasmtime repository")
+                    elif not any(re.fullmatch(r"licenses/rust-crates/wasmtime-[0-9][^/]*/LICENSE", r) for r in relative):
+                        problems.append(f"the Rust package {cells[1]} {cells[2]} ships no licence file, and the one of the Wasmtime repository is missing")
 
         # 4. VERSION
         stated = {}
@@ -375,7 +400,10 @@ digests in the answers of `translate` and in the report of `verify`.
 
 `THIRD-PARTY-NOTICES.md` and the directory `licenses/` of each archive: the GoogleSQL analyzer module and what
 is compiled into it, the WebAssembly runtime Wasmtime and the other Rust packages, and what the Lean toolchain
-links into the Lean programs (the Lean runtime, GMP, libuv and others).
+links into the Lean programs (the Lean runtime, GMP, mimalloc, libuv, CaDiCaL and others). The Lean programs use
+the GNU MP library (GMP), which is covered by the GNU Lesser General Public License, version 3 or later; the
+section "GMP" of `THIRD-PARTY-NOTICES.md` names its version and its source. The section "Not settled" there says
+what about the licences is open.
 """
 
 SYSTEMS = {"windows-x86_64": "Windows x86_64", "linux-x86_64": "Linux x86_64", "macos-arm64": "macOS arm64"}

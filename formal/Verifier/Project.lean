@@ -2,6 +2,7 @@ import Lean
 import Flowtract.Spec
 import Flowtract.Verify.Counterexample
 import Generator.Schemas
+import Generator.Describe
 
 /-!
 # Verifier.Project — reading a compiled Lean project
@@ -55,7 +56,8 @@ open Generator.Schemas (peel ctorApp text list signature number)
 def shapeTypes : List Name :=
   [``ObligationKind, ``Spec.Proposition, ``Spec.Condition, ``Spec.Requirement, ``Spec.System,
     ``Spec.Evidence, ``ReqDef, ``AssumptionDef, ``Sql.SqlType, ``Sql.Datum, ``Outcome,
-    ``Verify.Counterexample, ``Verify.Cause, ``Sql.ErrorPart, ``Sql.SqlError, ``Sql.FnRef]
+    ``Verify.Counterexample, ``Verify.Cause, ``Sql.ErrorPart, ``Sql.SqlError, ``Sql.FnRef] ++
+    Generator.Describe.shapeTypes
 
 /-- Per type its constructors in order, each with its signature (`Generator.Schemas.signature`). -/
 def shapeOf (env : Environment) : List (String × List (String × List (String × String))) :=
@@ -109,28 +111,31 @@ def proposition (what : String) (e : Expr) : Except String Spec.Proposition :=
 
 def condition (what : String) (e : Expr) : Except String Spec.Condition :=
   match ctorApp e with
-  | some (``Spec.Condition.mk, #[t, ps]) => do
+  | some (``Spec.Condition.mk, #[t, ps, d]) => do
     return { text := ← text (what ++ ": the text of a condition") t
-             propositions := ← (← list what ps).mapM (proposition what) }
+             propositions := ← (← list what ps).mapM (proposition what)
+             description := ← Generator.Describe.conditionText what d }
   | _ => notLiteral (what ++ ": a condition") e
 
 def requirement (what : String) (e : Expr) : Except String Spec.Requirement :=
   match ctorApp e with
-  | some (``Spec.Requirement.mk, #[i, t, p, cs]) => do
+  | some (``Spec.Requirement.mk, #[i, t, p, cs, d]) => do
     let id ← text (what ++ ": the identifier of a requirement") i
     let what := what ++ ": requirement " ++ id
     return { id, title := ← text what t, purpose := ← text what p
-             conditions := ← (← list what cs).mapM (condition what) }
+             conditions := ← (← list what cs).mapM (condition what)
+             description := ← Generator.Describe.requirementText what d }
   | _ => notLiteral (what ++ ": a requirement") e
 
 def system (what : String) (e : Expr) : Except String Spec.System :=
   match ctorApp e with
-  | some (``Spec.System.mk, #[tg, t, p, rs, cas]) => do
+  | some (``Spec.System.mk, #[tg, t, p, rs, cas, d]) => do
     let target ← text (what ++ ": the target of a requirement system") tg
     let what := what ++ ": " ++ target
     return { target, title := ← text what t, purpose := ← text what p
              requirements := ← (← list what rs).mapM (requirement what)
-             commonAssumptions := ← names what cas }
+             commonAssumptions := ← names what cas
+             description := ← Generator.Describe.overviewText what d }
   | _ => notLiteral (what ++ ": a requirement system") e
 
 def evidence (what : String) (e : Expr) : Except String Spec.Evidence :=

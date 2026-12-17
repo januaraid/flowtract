@@ -2,6 +2,8 @@ import Lean
 import Lake
 import Flowtract.Extract
 import Generator.Sha256
+import Generator.Describe
+import Flowtract.Describe.Check
 
 /-!
 # Reading a Lean environment
@@ -386,7 +388,9 @@ of each field, nothing is evaluated:
 * a list of texts is a list of remarks, under the name of the field;
 * a list of names: statements of the requirement;
 * a list of structure instances with a title, an explanation and a list of names: the
-  guarantees of the requirement, each with the statements that state it.
+  guarantees of the requirement, each with the statements that state it;
+* a structured description (`Flowtract.Describe.RequirementText` for a requirement,
+  `ConditionText` for a guarantee).
 
 Attributes and remarks are keyed by the full name of the field, so that the
 documentation comment of the field can be shown as its label. -/
@@ -409,8 +413,14 @@ def readIndex (env : Environment) (constant : Name) (group : String) :
     let mut notes : Array (String × List String) := #[]
     let mut parts : Array IndexPart := #[]
     let mut others : List String := []
+    let mut description : Flowtract.Describe.Description := []
     for (fname, v) in fields do
       let key := (struct ++ Name.mkSimple fname).toString
+      if Describe.isDescription v then
+        match Describe.checked env Describe.requirementText s!"index {constant}: {fname}" v with
+        | .ok d => description := description ++ d.sections
+        | .error e => return .error e
+        continue
       if let some s := strLit v then
         if fname == "id" then id := some s
         else if fname == "title" then title := s
@@ -439,20 +449,26 @@ def readIndex (env : Environment) (constant : Name) (group : String) :
         let mut ptitle := ""
         let mut about := ""
         let mut stmts : List String := []
+        let mut pdescription : Flowtract.Describe.Description := []
         for (pn, pv) in pf do
-          if let some s := strLit pv then
+          if Describe.isDescription pv then
+            match Describe.checked env Describe.conditionText s!"index {constant}: {fname}.{pn}" pv with
+            | .ok d => pdescription := pdescription ++ d.sections
+            | .error e => return .error e
+          else if let some s := strLit pv then
             if pn == "title" then ptitle := s else about := if about.isEmpty then s else about ++ "\n" ++ s
           else
             let some ns ← nameList pv
               | return .error s!"index {constant}: field {fname}.{pn} cannot be read"
             stmts := stmts ++ ns
-        parts := parts.push { title := ptitle, about, statements := stmts }
+        parts := parts.push { title := ptitle, about, statements := stmts
+                              description := pdescription }
     let some i := id | return .error s!"index {constant}: an element has no field `id`"
     let direct := parts.toList.flatMap (·.statements)
     out := out.push { id := i, title, group, attributes := attrs.toList
                       statements := direct ++ others.filter (!direct.contains ·)
                       category, purpose, subject, parts := parts.toList, notes := notes.toList
-                      target }
+                      target, description }
   return .ok out.toList
 
 /-! ## Verification targets and the outline of purposes
@@ -479,10 +495,20 @@ def textField (constant : Name) (fs : List (String × Expr)) (name : String) :
     | some s => pure s
     | none => throw s!"{constant}: field {name} is not a text literal"
 
+/-- The structured description of a row (`description`), read with the reader of its kind;
+the empty one where the structure has no such field. -/
+def descriptionField {α : Type} (env : Environment) (constant : Name)
+    (reader : String → Expr → Except String α) (empty : α) (fs : List (String × Expr)) :
+    Except String α :=
+  match fs.lookup "description" with
+  | none => pure empty
+  | some v => Describe.checked env reader s!"{constant}: field description" v
+
 def readTargets (env : Environment) (constant : Name) : Except String (List TargetInfo) := do
   (← rowsOf env constant).mapM fun fs => do
     return { name := ← textField constant fs "name", title := ← textField constant fs "title"
-             about := ← textField constant fs "about" }
+             about := ← textField constant fs "about"
+             description := ← descriptionField env constant Describe.overviewText {} fs }
 
 def readGoals (env : Environment) (constant : Name) : Except String (List Purpose) := do
   (← rowsOf env constant).mapM fun fs => do
@@ -503,7 +529,8 @@ def readGoals (env : Environment) (constant : Name) : Except String (List Purpos
         | none => throw s!"{constant}: field targets cannot be read"
     return { id := ← textField constant fs "id", title := ← textField constant fs "title"
              about := ← textField constant fs "about", parent := ← textField constant fs "parent"
-             requirements := reqs, targets, kind := ← textField constant fs "kind" }
+             requirements := reqs, targets, kind := ← textField constant fs "kind"
+             description := ← descriptionField env constant Describe.outlineText {} fs }
 
 /-! ## Source files and their correspondence to the compiled modules -/
 
@@ -533,6 +560,10 @@ structure Request where
   indexes : List (Name × String)
   targets : Option Name := none
   goals : Option Name := none
+  /-- The constant that describes the project. -/
+  project : Option Name := none
+  /-- The requirement systems a constant holds; `none` for a constant of another type. -/
+  systemsOf : Name → Option (Except String (List Flowtract.Spec.System)) := fun _ => none
   srcRoot : System.FilePath
   libRoot : System.FilePath
 
@@ -573,7 +604,15 @@ def extract (env : Environment) (req : Request) :
     if let some d ← readDecl target ci true then decls := decls.push d
   -- the index
   let mut index : List IndexItem := []
+  let mut systemTargets : List TargetInfo := []
   for (c, g) in req.indexes do
+    if let some systems := req.systemsOf c then
+      match systems with
+      | .ok ss =>
+        index := index ++ ss.flatMap (Flowtract.Describe.Check.systemItems g)
+        systemTargets := systemTargets ++ ss.map Flowtract.Describe.Check.systemTarget
+      | .error e => return .error s!"index {e}"
+      continue
     match ← readIndex env c g with
     | .ok items => index := index ++ items
     | .error e => return .error e
@@ -589,7 +628,16 @@ def extract (env : Environment) (req : Request) :
       | .ok g => pure g
       | .error e => return .error e
     | none => pure []
+  let overview ← match req.project with
+    | some c => match (env.find? c).bind (·.value?) with
+      | some v => match Describe.checked env Describe.overviewText c.toString v with
+        | .ok o => pure o
+        | .error e => return .error e
+      | none => return .error s!"{c}: no such constant, or a constant without a value"
+    | none => pure {}
+  -- a target the project describes itself is not described a second time
+  let targets := targets ++ systemTargets.filter fun t => !targets.any (·.name == t.name)
   return .ok { modules, decls := decls.toList, index, problems := (← get).problems.toList
-               targets, goals }
+               targets, goals, overview }
 
 end Generator
