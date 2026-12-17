@@ -48,10 +48,16 @@ compiler, keeps no cache of compiled code, and reads compiled code from no file.
   answers of `translate` and the reports of `verify` do not name the machine code, because they are compared
   between systems and the code differs by target. No expected SHA-256 of the code per target is pinned in the
   repository: whether every build machine of a target produces the same bytes is not established (on one
-  Windows x86_64 machine four builds gave the same bytes).
-* When the build script runs again is decided by Cargo from the modification times of the bundle files, not
-  from their content. A stale build stays consistent: the code and the SHA-256 the executable reports both
-  belong to the module that was compiled.
+  Windows x86_64 machine every build compared so far gave the same bytes).
+* **Only the pinned module can be embedded.** The build script reads the two files of the bundle once,
+  compares the SHA-256 of what it read with `bundle.sha256` of this directory and fails the build on a
+  difference; what it compiles and embeds are those bytes. So every build, not only the release workflow,
+  refuses another module; `scripts/release_package.py` and `scripts/release_check.py` compare the value the
+  finished executable reports with the same file again, and the specification compares it at every run. A module
+  that declares an import is refused by the build script as well.
+* When the build script runs again is decided by Cargo from the modification times of the bundle files and of
+  `bundle.sha256`, not from their content. A stale build stays consistent: the code and the SHA-256 the
+  executable reports both belong to the module that was compiled.
 * What this trusts, and what is checked when the code is loaded, is stated in the head of
   `crates/flowtract-analyzer/src/lib.rs`, in `formal/Flowtract/TrustBoundary.lean` and in every answer of
   `translate` (`trustBoundary`). In short: the output of the compiler at build time is native code the
@@ -69,6 +75,47 @@ tables by a test of the crate (`the_embedded_code_gives_the_answers_of_the_self_
 `FLOWTRACT_SELFTEST_REQUESTS` naming the requests `selftest/make_requests.py` wrote). The workflow of the
 product checks writes the requests and runs that test on every system it builds on; where the variable `CI` is
 set, the test fails instead of being skipped when the requests are missing.
+
+### AArch64: the settings the runtime accepts without asking
+
+On AArch64 the runtime asks the processor for every optional feature that compiled code records as switched
+on, with four exceptions (wasmtime 51.0.1, `Engine::check_compatible_with_isa_flag`):
+`sign_return_address_all` and `sign_return_address_with_bkey`, which have no effect by themselves, and
+`sign_return_address` and `use_bti`, whose instructions lie in the space of hints and do nothing on a processor
+without them. None of the four is on in the embedded code: they are off by default, and the build script and
+the product both refuse code whose record has one of them on (above). So there is nothing to ask the processor
+for, and nothing is asked. (It could be asked without risk, as the standard library of Rust does with
+`is_aarch64_feature_detected!`.) Looked at once in addition: the 12,726,272 instruction words of the code
+embedded in the macOS arm64 executable of `v0.1.0-dev.2` contain no instruction of the hint space (no return
+address signing, no branch target identification) and none of the atomics, pointer authentication or
+dot-product extensions that were searched for. That is a search for bit patterns in one executable, not a proof.
+
+### x86-64: rounding without SSE4.1
+
+The base instruction set of x86-64 has no rounding instruction (it came with SSE4.1), so `ceil`, `floor`,
+`trunc` and `nearest` of the module are calls into the runtime there, which computes them in Rust; on AArch64
+they are instructions. The results are defined to the bit by the WebAssembly standard except for the payload of
+a NaN, which NaN canonicalization fixes. Compared once on one Windows x86_64 machine, the functions of the
+runtime against a model in integer arithmetic and against the SSE4.1 instructions: every one of the 2^32 values
+of 32 bits for the four operations, and about two thousand million cases of 64 bits (every exponent with chosen
+and pseudo-random mantissas); no difference. A finite comparison, not a proof; the functions of the standard
+library on Linux and macOS were not compared in this way — there the self-test above is what was run.
+
+### The same executable again
+
+The machine code does not depend on the build machine's processor or on the directory of the build as far as
+was seen, and `flowtract build-record` prints its SHA-256, so that two builds can be compared without comparing
+the executables.
+
+Whole executables differed on Windows from link to link. The reason was looked for in the bytes: two links of
+the same objects, and two builds in different directories, differed in the time of the link (one field of the
+file header and its three copies in the debug directory) and in the 16-byte identifier of the debug file, and in
+nothing else. The linker option `/Brepro` computes both from the content. It is among the flags that
+`python scripts/check_no_local_paths.py --flags` prints, which the release build uses. With the flags, two
+clean builds of one commit in two directories, and a further link of one of them, gave the same bytes for
+`flowtract.exe` and (the two builds) `flowtract-dev.exe` (one Windows x86_64 machine, one toolchain). A build
+without the flags contains paths of the machine and is not expected to be the same elsewhere. Not looked at:
+whole executables on Linux and macOS, the Lean executables, the archives of a release, two different machines.
 
 ## What is pinned, and where
 
