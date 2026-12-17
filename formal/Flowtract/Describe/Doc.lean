@@ -102,9 +102,11 @@ def sections (doc : String) : Description :=
         if r = .variables then ⟨r, .variables (variablesOf rest).1⟩
         else ⟨r, .text (blocks (text :: rest))⟩
 
-/-- The sections besides meaning, example and variables. -/
+/-- The sections besides meaning, example and variables, and without a usage scene, which has
+no place in a documentation comment (it is reported, `Fault.roleNotHere`, and its text stays in
+the comment as written). -/
 def others (doc : String) : Description :=
-  (sections doc).filter fun s => !([.meaning, .example, .variables].contains s.role)
+  (sections doc).filter fun s => !([.meaning, .example, .variables, .scene].contains s.role)
 
 /-- The variables one line explains: several of them may share a line (`` `a`、`b` ``). -/
 def Variable.names (v : Variable) : List String := v.name.splitOn "`、`"
