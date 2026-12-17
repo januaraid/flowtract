@@ -226,3 +226,6 @@ ReadbackCases.P.premNested ReadbackCases.P.premFlat
 ReadbackCases.P.onlyIf ReadbackCases.P.ifOnly
 ReadbackCases.P.onlyIf ReadbackCases.P.iffBoth
 ReadbackCases.P.ifOnly ReadbackCases.P.iffBoth
+# RB-13 (the fifth review of the study): a variable inside the type of another
+ReadbackCases.Rb13.f1x ReadbackCases.Rb13.f1y
+ReadbackCases.Rb13.f2 ReadbackCases.Rb13.f2'
