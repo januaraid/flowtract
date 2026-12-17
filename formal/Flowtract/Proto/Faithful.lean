@@ -496,9 +496,9 @@ theorem Unpacked.append {wt : Nat} {ws ws' es es' : List WireVal} (h : Unpacked 
 並びは 1 つに決まる。**
 
 変数:
-- `wt`: 要素の wire type（2 でない）。
-- `ws`: レコードの並び。
-- `es`、`es'`: `ws` が運ぶ要素の並び。 -/
+* `wt` — 要素の wire type（2 でない）。
+* `ws` — レコードの並び。
+* `es`、`es'` — `ws` が運ぶ要素の並び。 -/
 theorem Unpacked.unique {wt : Nat} (hwt : wt ≠ 2) {ws es es' : List WireVal}
     (h : Unpacked wt ws es) (h' : Unpacked wt ws es') : es = es' := by
   induction h generalizing es' with
@@ -841,10 +841,10 @@ theorem decodeMsg_encodes {ds : Descriptors} (hwf : ds.wf = true) (b : ByteArray
 ものは無い。**
 
 変数:
-- `ds`: 型の表。フィールドの番号・名前と列挙値の名前に重複が無い（`Descriptors.wf`）。
-- `type`: メッセージ型の完全修飾名。
-- `b`: 入力のバイト列。
-- `m`: `decode` が答えたメッセージ。 -/
+* `ds` — 型の表。フィールドの番号・名前と列挙値の名前に重複が無い（`Descriptors.wf`）。
+* `type` — メッセージ型の完全修飾名。
+* `b` — 入力のバイト列。
+* `m` — `decode` が答えたメッセージ。 -/
 theorem decode_encodes {ds : Descriptors} (hwf : ds.wf = true) {type : String} {b : ByteArray}
     {m : Msg} (h : decode ds type b = .ok m) : Encodes ds type m b := by
   unfold decode decodeWith at h
@@ -992,10 +992,10 @@ theorem EncodesN.wireEquivN {ds : Descriptors} (hwf : ds.wf = true) :
 運び、違い得るのは可変長整数の長さ、番号の異なるレコードの前後、packed 形式の使い方だけである。**
 
 変数:
-- `ds`: 型の表。フィールドの番号・名前と列挙値の名前に重複が無い（`Descriptors.wf`）。
-- `type`: メッセージ型の完全修飾名。
-- `m`: メッセージ。
-- `b`、`b'`: `m` の 2 つの符号化。 -/
+* `ds` — 型の表。フィールドの番号・名前と列挙値の名前に重複が無い（`Descriptors.wf`）。
+* `type` — メッセージ型の完全修飾名。
+* `m` — メッセージ。
+* `b`、`b'` — `m` の 2 つの符号化。 -/
 theorem Encodes.wireEquiv {ds : Descriptors} (hwf : ds.wf = true) {type : String} {m : Msg}
     {b b' : ByteArray} (h : Encodes ds type m b) (h' : Encodes ds type m b') :
     WireEquiv ds type b b' := by
@@ -1009,11 +1009,11 @@ theorem Encodes.wireEquiv {ds : Descriptors} (hwf : ds.wf = true) {type : String
 無い。**
 
 変数:
-- `ds`: 型の表。フィールドの番号・名前と列挙値の名前に重複が無い（`Descriptors.wf`；
+* `ds` — 型の表。フィールドの番号・名前と列挙値の名前に重複が無い（`Descriptors.wf`；
   `Descriptors.ofFileDescriptorSet` が答える表は必ずそうである）。
-- `type`: メッセージ型の完全修飾名。
-- `b`、`b'`: 2 つの入力のバイト列。
-- `m`: どちらの入力からも `decode` が答えたメッセージ。 -/
+* `type` — メッセージ型の完全修飾名。
+* `b`、`b'` — 2 つの入力のバイト列。
+* `m` — どちらの入力からも `decode` が答えたメッセージ。 -/
 theorem decode_injective {ds : Descriptors} (hwf : ds.wf = true) {type : String}
     {b b' : ByteArray} {m : Msg} (h : decode ds type b = .ok m) (h' : decode ds type b' = .ok m) :
     WireEquiv ds type b b' :=
@@ -1023,11 +1023,11 @@ theorem decode_injective {ds : Descriptors} (hwf : ds.wf = true) {type : String}
 あり、同じメッセージに読まれる 2 つの入力は同じ内容を運ぶ。表についての前提は要らない。**
 
 変数:
-- `d`: 直列化された記述子集合。
-- `ds`: そこから読んだ型の表。
-- `type`: メッセージ型の完全修飾名。
-- `b`、`b'`: 2 つの入力のバイト列。
-- `m`: どちらの入力からも `decode` が答えたメッセージ。 -/
+* `d` — 直列化された記述子集合。
+* `ds` — そこから読んだ型の表。
+* `type` — メッセージ型の完全修飾名。
+* `b`、`b'` — 2 つの入力のバイト列。
+* `m` — どちらの入力からも `decode` が答えたメッセージ。 -/
 theorem decode_faithful {d : ByteArray} {ds : Descriptors}
     (hd : Descriptors.ofFileDescriptorSet d = .ok ds) {type : String} {b b' : ByteArray} {m : Msg}
     (h : decode ds type b = .ok m) (h' : decode ds type b' = .ok m) :
@@ -1049,11 +1049,11 @@ theorem Aligned.eq_of_eq {α : Type} {l l' : List α} (h : Aligned (fun a b => a
 あることが `WireEquiv` の定義そのものである。）
 
 変数:
-- `ds`: 型の表。
-- `type`: メッセージ型の完全修飾名。`i` はその表の中の位置、`md` はその記述。
-- `b`、`b'`: 同じ内容を運ぶ 2 つの入力。
-- `fs`、`fs'`: `Wire.parse` が 2 つの入力から読んだフィールドの並び。
-- `k`: フィールド番号。メッセージ型のフィールドの番号ではない（型が宣言していない番号でもよい）。 -/
+* `ds` — 型の表。
+* `type` — メッセージ型の完全修飾名。`i` はその表の中の位置、`md` はその記述。
+* `b`、`b'` — 同じ内容を運ぶ 2 つの入力。
+* `fs`、`fs'` — `Wire.parse` が 2 つの入力から読んだフィールドの並び。
+* `k` — フィールド番号。メッセージ型のフィールドの番号ではない（型が宣言していない番号でもよい）。 -/
 theorem WireEquiv.same_elements {ds : Descriptors} {type : String} {b b' : ByteArray}
     (h : WireEquiv ds type b b') {i : Nat} {md : MsgDesc} (hi : ds.messageIndex? type = some i)
     (hm : ds.messages[i]? = some md) {fs fs' : List (Nat × WireVal)} (hp : parse b = .ok fs)

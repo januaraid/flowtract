@@ -347,9 +347,9 @@ theorem parseLoop_sound (b : ByteArray) (stop : Nat) (hstop : stop ≤ b.size) :
 ちょうどそのものである。読み飛ばされたバイトは無い。**
 
 変数:
-- `b`: 入力のバイト列。
-- `start`、`stop`: 読んだ範囲。
-- `items`: `parseRange` が答えたフィールドの並び（長さ付きの値は範囲で指す）。 -/
+* `b` — 入力のバイト列。
+* `start`、`stop` — 読んだ範囲。
+* `items` — `parseRange` が答えたフィールドの並び（長さ付きの値は範囲で指す）。 -/
 theorem parseRange_sound {b : ByteArray} {start stop : Nat} {items : List (Nat × Item)}
     (h : parseRange b start stop = .ok items) :
     start ≤ stop ∧ stop ≤ b.size ∧
@@ -367,8 +367,8 @@ theorem parseRange_sound {b : ByteArray} {start stop : Nat} {items : List (Nat �
 そのものである。**
 
 変数:
-- `b`: 入力のバイト列。
-- `fs`: `parse` が答えたフィールド（番号と値）の並び。 -/
+* `b` — 入力のバイト列。
+* `fs` — `parse` が答えたフィールド（番号と値）の並び。 -/
 theorem parse_sound {b : ByteArray} {fs : List (Nat × WireVal)} (h : parse b = .ok fs) :
     IsFields fs b.data.toList := by
   unfold parse at h
@@ -473,10 +473,10 @@ theorem packedFixedLoop_sound (b : ByteArray) (stop : Nat) (wide : Bool) :
 そのものであり、どの値も指定した wire type（0、1、5 のいずれか）である。**
 
 変数:
-- `wireType`: 要素の wire type。
-- `b`: 入力のバイト列。
-- `start`、`stop`: 読んだ範囲。
-- `items`: `parsePackedRange` が答えた値の並び。 -/
+* `wireType` — 要素の wire type。
+* `b` — 入力のバイト列。
+* `start`、`stop` — 読んだ範囲。
+* `items` — `parsePackedRange` が答えた値の並び。 -/
 theorem parsePackedRange_sound {wireType : Nat} {b : ByteArray} {start stop : Nat}
     {items : List Item} (h : parsePackedRange wireType b start stop = .ok items) :
     IsBodies (items.map (Item.toVal b)) (seg b start stop) ∧
@@ -645,8 +645,8 @@ theorem IsFields.unique' {fs : List (Nat × WireVal)} {bs : List UInt8} (h : IsF
 2 つのフィールドの並びのレコードであるなら、2 つの並びは等しい。**
 
 変数:
-- `fs`、`fs'`: フィールド（番号と値）の並び。
-- `bs`: バイトの並び。 -/
+* `fs`、`fs'` — フィールド（番号と値）の並び。
+* `bs` — バイトの並び。 -/
 theorem IsFields.unique {fs fs' : List (Nat × WireVal)} {bs : List UInt8} (h : IsFields fs bs)
     (h' : IsFields fs' bs) : fs = fs' :=
   h.unique' h' rfl
@@ -681,9 +681,9 @@ theorem IsBodies.unique' {wt : Nat} {ws : List WireVal} {bs : List UInt8}
 /-- **packed 形式の中身を、決まった wire type の値の並びとして読む読み方は 1 通りしかない。**
 
 変数:
-- `wt`: 要素の wire type。
-- `ws`、`ws'`: 値の並び。どの値も wire type は `wt`。
-- `bs`: バイトの並び。 -/
+* `wt` — 要素の wire type。
+* `ws`、`ws'` — 値の並び。どの値も wire type は `wt`。
+* `bs` — バイトの並び。 -/
 theorem IsBodies.unique {wt : Nat} {ws ws' : List WireVal} {bs : List UInt8} (h : IsBodies ws bs)
     (h' : IsBodies ws' bs) (hw : ∀ x ∈ ws, x.wireType = wt) (hw' : ∀ x ∈ ws', x.wireType = wt) :
     ws = ws' :=

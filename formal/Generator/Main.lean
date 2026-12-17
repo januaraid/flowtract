@@ -231,7 +231,7 @@ def propositionJ (p : PropositionInfo) : String :=
 /-- The labels of the words the model uses: the roles, the parts of a usage scene, the names
 of the notes of a requirement system. -/
 def wordsJ : String :=
-  pairs (Describe.Role.all.map (fun r => (r.key, Describe.Ja.label r)) ++
+  pairs (Describe.Role.all.map (fun r => (r.key, Describe.Ja.heading r)) ++
     [("who", Describe.Ja.who), ("situation", Describe.Ja.situation),
      ("wants", Describe.Ja.wants), ("how", Describe.Ja.how),
      (Describe.Check.commonAssumptionsNote, Describe.Ja.commonAssumptions),
