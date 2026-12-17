@@ -9,6 +9,10 @@
 //! built, translated or proved, and nothing is written here. `flowtract verify` does not use this module:
 //! there is no way from a saved result to a verification.
 //!
+//! Also handed over: the source files of the project as they are now (`area::present_files`, the rule by which
+//! `verify` copies them), which the verifier compares with the list a saved result recorded, so that an edited
+//! source that was not compiled again is a difference, whatever the compiled project says.
+//!
 //! Decided here, because no definition does: a directory without such a file, a file larger than `LIMIT` or
 //! not UTF-8, and a project without a `[verify]` table are unusable input (3).
 
@@ -17,6 +21,7 @@ use std::path::Path;
 
 use flowtract_core::value::{self, Value};
 
+use crate::area;
 use crate::bounded::{self, Bounds, Stopped};
 use crate::read::{exchange_with, stable_input_document};
 use crate::translate::{obj, protocol_of, values};
@@ -78,7 +83,7 @@ pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path
     let read = if values(options, "compiled").is_empty() { Value::Null } else { stable_input_document(options).map_err(Outcome::Input)? };
     let list = |xs: &[String]| Value::Arr(xs.iter().map(|x| Value::s(x)).collect());
     let document = obj(vec![
-        ("schema", Value::s("flowtract-saved-input/1")),
+        ("schema", Value::s("flowtract-saved-input/2")),
         ("options", Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect())),
         (
             "project",
@@ -88,6 +93,15 @@ pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path
                 ("specification", list(&v.specification)),
                 ("proofs", list(&v.proofs)),
                 ("schemas", p.manifest.schemas.as_deref().map(Value::s).unwrap_or(Value::Null)),
+                // the source files as they are now, by the rule verify copies them by: compared with the list
+                // the saved result recorded; a text says why there is none
+                (
+                    "sources",
+                    match area::present_files(&p.dir) {
+                        Ok(files) => Value::Arr(files.iter().map(|f| obj(vec![("place", Value::s(&f.place)), ("path", Value::s(&f.path)), ("sha256", Value::s(&f.sha256))])).collect()),
+                        Err(why) => Value::s(&format!("the source files of the project could not be listed: {}", why)),
+                    },
+                ),
             ]),
         ),
         ("files", Value::Arr(saved.iter().map(|(n, c)| obj(vec![("name", Value::s(n)), ("content", Value::s(c))])).collect())),

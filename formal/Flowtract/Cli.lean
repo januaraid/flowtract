@@ -310,7 +310,7 @@ inductive Opt where
 
   意味: カタログに示す、保存した検証結果のディレクトリを指定するオプション（`docs` だけ）。`verify` が
   `saveResult` の指定で書いたファイルを読む。新しい検証の入力にはならない。
-  例: `--results flowtract/results`。 -/
+  例: `--results flowtract-results`。 -/
   | results
   /-- Directory whose subdirectories are the generated catalog data to assemble, one per
   project. Each of them must be catalog data; nothing else is looked for. -/
@@ -325,13 +325,16 @@ inductive Opt where
   | out
   /-- Directory into which `verify` writes its result as a document for review
   (`Flowtract.Verify.Saved`), in addition to the report. Without this option nothing is
-  saved. It must not be one of the directories the operation reads. The document contains
+  saved. It must not be one of the directories the operation reads, and the shell refuses
+  it inside the Lean project or inside a package the project requires by a local path, so
+  that a saved result is never among the sources a later run copies. The document contains
   the compiled SQL and can be confidential; what is done with it is the user's decision.
 
   意味: `verify` が、検証の結果を、レビューのための文書（`Flowtract.Verify.Saved`）として書き込む
   ディレクトリを指定するオプション。指定しなければ、何も保存しない。文書はコンパイル済みの SQL を含み、
-  機密の情報を含みうる。リポジトリに入れるか、共有・公開するかは、利用者が決める。
-  例: `--save-result flowtract/results`。 -/
+  機密の情報を含みうる。リポジトリに入れるか、共有・公開するかは、利用者が決める。Lean プロジェクトの
+  中や、ローカルのパスで指定したパッケージの中は、保存先にできない（次の実行が写すソースに入らないように）。
+  例: `--save-result flowtract-results`（Lean プロジェクト `flowtract` の隣）。 -/
   | saveResult
   /-- Explicit permission to replace files that already exist in the output directory.
   Its only value is `yes`. -/

@@ -13,9 +13,12 @@ What a saved result contains, when one is accepted, and what it has to do with t
 the definitions of `Flowtract.Verify.Saved`, and the theorems there say what those decisions mean; this script
 repeats none of them. It checks what no theorem covers: that the bytes the product writes are the same in two
 runs and contain no path of the machine and no time; that the identifications computed by the run that verified
-(from the build area) and by `docs` (from the build of the user) are equal when nothing was changed, and that a
-changed artifact, proof or requirement arrives as a difference of the identification it belongs to; that files
-that were altered, are of another version or contradict themselves reach the refusal; that the writing follows
+(from the build area) and by `docs` (from the build of the user and the source files as they are) are equal when
+nothing was changed, and that a changed artifact, proof or requirement arrives as a difference of the
+identification it belongs to — a source edited without a new build of the user as a difference of the sources;
+that files that were altered, are of another version or contradict themselves (also when the hash of the first
+line was computed again: a result made "established", a notice or a first line written by hand) reach the
+refusal; that a result is not saved inside the Lean project; that the writing follows
 the rules for generated files; that the catalog carries the results, and that `verify` takes none.
 """
 import hashlib
@@ -33,8 +36,8 @@ from check_verify import AXES, ORDERS, REPO, TEST, VALID_ORDERS, Made, Runner, c
 from check_translate import fixture_state, lean_environment  # noqa: E402
 
 NAME = VALID_ORDERS + ".flowtract-result.json"
-SCHEMA = "flowtract-saved-result/1"
-ALL = ["configuration", "specification", "schemas", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
+SCHEMA = "flowtract-saved-result/2"
+ALL = ["configuration", "sources", "specification", "schemas", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
 
 
 def docs(r, project, out, args=()):
@@ -134,14 +137,14 @@ def check_changes(x, project, results):
     cv.set_proofs(project, cv.SAT + f"\n\ntheorem rowsFromOrders : {cv.GOAL} := by sorry", cv.ITEM % "")
     lake(r, project)
     s = x.shown("dataform", project, results, what="changed proof")
-    check(s["correspondence"] == "needsReverification" and different(s) == ["proofs"], f"a proof replaced by sorry needs re-verification, for the proofs ({different(s)})")
+    check(s["correspondence"] == "needsReverification" and different(s) == ["sources", "proofs"], f"a proof replaced by sorry needs re-verification, for the sources and the proofs ({different(s)})")
     proofs_file(project).write_text(before, encoding="utf-8", newline="\n")
     # a module of the proofs that was never compiled
     lake(r, project)
     toml = (project / "flowtract.toml").read_text(encoding="utf-8")
     replace_in(project / "flowtract.toml", f'["{TEST}.Proofs"]', f'["{TEST}.Proofs", "{TEST}.NotCompiled"]')
     s = x.shown("dataform", project, results, what="proofs not compiled")
-    check(s["correspondence"] == "cannotBeConfirmed" and missing(s) == ["proofs"], f"without compiled proofs the correspondence cannot be confirmed ({missing(s)}, {different(s)})")
+    check(s["correspondence"] == "needsReverification" and missing(s) == ["proofs"] and different(s) == ["sources"], f"with a changed flowtract.toml the sources differ, and the proofs that are not compiled cannot be compared ({missing(s)}, {different(s)})")
     check(not any(p.as_posix() in json.dumps(s).replace("\\\\", "/") for p in (x.tmp, x.tmp.resolve(), REPO)), "the reason why an identification is missing names no path of this machine")
     (project / "flowtract.toml").write_text(toml, encoding="utf-8", newline="\n")
     lake(r, project)
@@ -151,9 +154,18 @@ def check_changes(x, project, results):
     m = re.search(r'title := "', old)
     assert m
     requirements.write_text(old[:m.end()] + "changed " + old[m.end():], encoding="utf-8", newline="\n")
+    # edited and not compiled again: the build of the user is that of the saved result (the probe of the review)
+    s = x.shown("dataform", project, results, what="changed requirement, not compiled")
+    check(s["correspondence"] == "needsReverification" and different(s) == ["sources"], f"a requirement edited and not compiled again needs re-verification, for the sources ({different(s)})")
     lake(r, project)
     s = x.shown("dataform", project, results, what="changed requirement")
-    check(s["correspondence"] == "needsReverification" and "specification" in different(s), f"a changed requirement needs re-verification, for the specification ({different(s)})")
+    check(s["correspondence"] == "needsReverification" and "specification" in different(s) and "sources" in different(s), f"a changed requirement needs re-verification, for the sources and the specification ({different(s)})")
+    # a file added to the project, not read by any module
+    extra = project / "notes.txt"
+    extra.write_text("a note\n", encoding="utf-8", newline="\n")
+    s = x.shown("dataform", project, results, what="a file added")
+    check(s["correspondence"] == "needsReverification" and different(s) == ["sources", "specification"], f"a file added to the project is a difference of the sources ({different(s)})")
+    extra.unlink()
     requirements.write_text(old, encoding="utf-8", newline="\n")
     lake(r, project)
 
@@ -165,9 +177,13 @@ def check_refusals(x, project, data):
     doubled = swap(b'\n  "established": true,', b'\n  "established": true,\n  "established": true,')
     cases = [
         ("changed", swap(b'"established": true', b'"established": false'), "changed after it was written"),
-        ("another version", rehashed(swap(SCHEMA.encode(), b"flowtract-saved-result/2")), "flowtract-saved-result/2"),
+        ("another version", rehashed(swap(SCHEMA.encode(), b"flowtract-saved-result/1")), "flowtract-saved-result/1"),
         ("another document", rehashed(swap(SCHEMA.encode(), b"flowtract-verify-output/3")), "flowtract-verify-output/3"),
         ("contradictory", rehashed(swap(b'\n  "exit": 0,', b'\n  "exit": 1,')), "contradicts itself"),
+        ("a notice written by hand", rehashed(swap(b'"This is a record of one verification', b'"AUTHENTIC: Flowtract certifies this record of one verification')), "contradicts itself"),
+        ("a first line written by hand", rehashed(swap(b'"VERIFICATION ESTABLISHED: every', b'"VERIFICATION CONFIRMED: every')), "contradicts itself"),
+        ("a trust statement left out", rehashed(swap(b'\n  "trustBoundary": [\n    "', b'\n  "trustBoundary": [\n    "(left out) ')), "contradicts itself"),
+        ("a source file shown otherwise", rehashed(swap(b'"path": "lakefile.toml"', b'"path": "lakefile2.toml"')), "identification of the sources"),
         ("other SQL shown", rehashed(swap(b"0 < amount_cents", b"9 < amount_cents")), "identification of the implementation"),
         ("a member more", rehashed(swap(b'\n  "established"', b'\n  "approved": true,\n  "established"')), "members"),
         ("a key twice", rehashed(doubled), "cannot be used"),
@@ -197,7 +213,7 @@ def check_refusals(x, project, data):
 def check_writing(x, project):
     print("where and over what a result is saved")
     r = x.r
-    results = project / "results"
+    results = x.fresh("results")
     base = [*r.pipeline("dataform", project), "--save-result"]
     codes = [r.run("verify", [*base, results])[0] for _ in range(2)]
     check(codes == [0, 0], f"a saved result nobody changed is replaced by the next run ({codes})")
@@ -209,9 +225,10 @@ def check_writing(x, project):
     check(code == 3 and file.read_bytes() == mine and not says_established(out, err), f"a saved result somebody changed is not replaced, and the run ends with 3 (exit {code})")
     code, _, _ = r.run("verify", [*base, results, "--overwrite", "yes"])
     check(code == 0 and file.read_bytes() == data, f"with --overwrite yes it is replaced (exit {code})")
-    for place in (project, project / ".flowtract" / "results", project / ".lake" / "results"):
-        code, _, _ = r.run("verify", [*base, place])
-        check(code == 3 and not (place / NAME).exists(), f"nothing is saved into a place the run reads ({place.name}: exit {code})")
+    for place in (project, project / ".flowtract" / "results", project / ".lake" / "results", project / "results", project / "Shop"):
+        code, _, err = r.run("verify", [*base, place])
+        check(code == 3 and not (place / NAME).exists(), f"nothing is saved into a place the run reads or inside the Lean project ({place.name}: exit {code})")
+    check("outside the Lean project" in text(err), f"the refusal of a place inside the project says what to do ({text(err)[:300]})")
     # the report and the saved result in one run
     out_dir, results = x.fresh("report"), x.fresh("results")
     code, _, _ = r.run("verify", [*base, results, "--out", out_dir, "--format", "json"])
@@ -240,6 +257,15 @@ def check_not_established(x, project):
             check(saved["established"] is False and saved["exit"] == expected and saved["reason"]["code"] != "established", f"{name}: the saved result says that it is not established, with the reason")
             s = x.shown("dataform", project, results, compiled, name)
             check(s["correspondence"] == "corresponds" and s["result"].get("established") is False, f"{name}: a result that is not established can correspond to the present object, and stays not established")
+            # made "established" by hand, the hash of the first line computed again (the probe of the review)
+            data = (results / NAME).read_bytes()
+            forged = data.replace(b'\n  "established": false,', b'\n  "established": true,', 1).replace(b'\n  "exit": 1,', b'\n  "exit": 0,', 1).replace(b'"result": "notProved"', b'"result": "proved"')
+            forged = re.sub(rb'\n  "message": "VERIFICATION NOT ESTABLISHED for [^\n]*', b'\n  "message": "VERIFICATION ESTABLISHED: every formal proposition of the requirement system is proved.",', forged, count=1)
+            directory = x.fresh("forged")
+            directory.mkdir()
+            (directory / NAME).write_bytes(rehashed(forged))
+            code, said, _ = docs(r, project, x.fresh("catalog"), ["--results", directory, "--framework", "dataform", *AXES, *compiled])
+            check(code == 3 and "contradicts itself" in text(said), f"{name}: the result made established by hand, its hash computed again, is refused (exit {code}: {text(said)[:300]})")
 
 
 def check_counterexample(x):
@@ -264,6 +290,8 @@ def check_page(x, project, results):
     code, _, found = docs(x.r, project, catalogs / "shop", ["--results", results])
     catalog = json.loads((catalogs / "shop" / "catalog.json").read_text(encoding="utf-8"))
     check(code == 0 and catalog.get("savedResults") == "results.json" and "results.json" in [p[0] for p in catalog["parts"]], "catalog.json names the part with the saved results")
+    _, said, _ = docs(x.r, project, x.fresh("catalog"), ["--results", results])
+    check("can be confidential" in text(said), "docs with saved results warns that the catalog can contain confidential data")
     product = x.r.dev.with_name(x.r.dev.name.replace("flowtract-dev", "flowtract"))
     p = subprocess.run([str(product), "docs-site", "--catalogs", str(catalogs), "--out", str(site)], capture_output=True, env=x.r.env)
     check(p.returncode == 0 and (site / "flowtract-catalog.html").is_file(), f"docs-site assembles a catalog with saved results ({text(p.stderr)[:300]})")

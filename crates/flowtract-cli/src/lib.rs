@@ -393,6 +393,9 @@ fn label(name: &str, v: &Option<String>) -> Result<String, Outcome> {
 /// What a stopped run of `docs` did not deliver.
 const NO_CATALOG: &str = "no catalog was written, and an earlier catalog in the output directory is as it was";
 
+/// What `docs --results` prints when the catalog was written with saved results.
+pub const SAVED_WARNING: &str = "the catalog contains the saved verification results it was given (results.json): the compiled SQL of their targets and closures with every literal, table and column names, requirement texts and the data of counterexamples, which can be confidential, and a page assembled from it with docs-site contains them too; whether the catalog or the page is shared or published is your decision";
+
 /// The catalog of the Lean project in `args.requirements`, written to `args.out`.
 /// Starts the generator, which loads the compiled Lean modules of the project; nothing
 /// here restricts what Lean code of the project can do (see `TRUST_BOUNDARY`). The run is
@@ -583,6 +586,7 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
         ],
         saved_results,
     };
+    let with_saved = opts.saved_results.is_some();
     // on this thread: it is the worker of the run, with a large stack (`bounded::within`).
     // The model is the output of the generator, which reported it as written: a model
     // that cannot be parsed or has not the expected form is a failure of the
@@ -591,6 +595,9 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
         .and_then(|model| catalog::split(model, &opts))
         .map_err(|e| Outcome::Failed(format!("the model written by the generator is malformed: {}", e)))?;
     let bytes = write_all(&out, &files, gate)?;
+    if with_saved {
+        eprintln!("WARNING: {}", SAVED_WARNING);
+    }
     Ok(Outcome::Delivered(format!(
         "{{\"operation\":\"docs\",\"outcome\":\"delivered\",\"out\":{},\"entry\":{},\"files\":{},\"bytes\":{},\"compared\":{}}}",
         json_str(&shown(&out.typed)),

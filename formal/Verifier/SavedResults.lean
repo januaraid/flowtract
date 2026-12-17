@@ -18,9 +18,15 @@ identifications that judgement compares, by **one** code for both sides:
 `savedStep` asks the Lean kernel nothing, translates no SQL and runs no analyzer; nothing
 it answers is a verification.
 
-**The present project** of `docs` is the project as the user had it compiled (`.lake/build`):
-the same compiled modules the catalog is generated from. A source that was changed and not
-compiled is seen neither by the catalog nor by this comparison.
+**The present project** of `docs` has two parts. Its source files are those the shell lists
+when `docs` runs (`sources`: the files of the project and of its packages named by a local
+path, by the rule `verify` copies them by, each with the SHA-256 of its bytes), and they are
+compared with the list `verify` recorded from its copy: an edited source that was not compiled
+again is a difference. The specification, the schemas, the proofs and the semantics of the
+project are computed from the project as the user had it compiled (`.lake/build`), the same
+compiled modules the catalog is generated from, which `verify` does not update; a compiled
+project older than its sources can make them differ (a false alarm), never agree with a
+saved result whose sources differ, because the sources are compared too.
 
 Trust boundary: loading compiled modules, reading the declarations, the serialization
 below, SHA-256, parsing JSON. `proofsDigest` covers the bodies of theorems, which the
@@ -141,10 +147,11 @@ def given (s : String) : Option String := if s.isEmpty || s == "unavailable" the
 
 /-- The identifications of the run that was judged. -/
 def identitiesOf (l : Kernel.Loaded) (i : Verify.Input) (evidenceConst : Name)
-    (x : Saved.Implementation) : Saved.Identities :=
+    (x : Saved.Implementation) (src : List Saved.SourceFile) : Saved.Identities :=
   let proofs := proofsDigest l evidenceConst i.evidence
   fun
   | .configuration => some (Saved.configurationIdentity i.translation.framework i.dialect i.engine)
+  | .sources => some (Saved.sourcesDigest sha src)
   | .specification => given i.specDigest
   | .schemas => given i.translation.schemasSha256
   | .implementation => some (x.digest sha)
@@ -155,9 +162,10 @@ def identitiesOf (l : Kernel.Loaded) (i : Verify.Input) (evidenceConst : Name)
 
 /-- The file of a saved result: its name and its content. `error`: why there is none. -/
 def savedFile (l : Kernel.Loaded) (i : Verify.Input) (g : Verify.Origin) (evidenceConst : Name)
-    (r : Report) (reading : Adapter.ReadInput) : Except String (String × String) := do
+    (r : Report) (reading : Adapter.ReadInput) (src : List Saved.SourceFile) :
+    Except String (String × String) := do
   let x ← Saved.implementationOf sha reading
-  match Saved.document i g r x (identitiesOf l i evidenceConst x) with
+  match Saved.document i g r x src (identitiesOf l i evidenceConst x src) with
   | some fs => pure (Saved.fileName sha i.translation.target, Saved.fileText sha fs)
   | none => throw "the implementation read for the saved result is not the one this run verified"
 
@@ -173,13 +181,26 @@ structure Doc where
   schemas : Option String
   files : List (String × String)
   read : Option Adapter.ReadInput
+  /-- The source files of the project as the shell found them when `docs` ran, or why they
+  could not be read. -/
+  sources : Except String (List Saved.SourceFile)
+
+/-- A list of source files as the shell hands it over: objects with `place`, `path` and
+`sha256`. -/
+def sourceFilesIn (j : Json) : Except String (List Saved.SourceFile) := do
+  (← match j with
+    | .arr xs => pure xs.toList
+    | _ => throw "input document: the source files are not a list").mapM fun f => do
+    Reader.onlyKeys "a source file" ["place", "path", "sha256"] f
+    pure { place := ← Reader.strField f "place", path := ← Reader.strField f "path"
+           sha256 := ← Reader.strField f "sha256" }
 
 def docIn (j : Json) : Except String Doc := do
   Reader.onlyKeys "the document" ["schema", "options", "project", "files", "read"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-saved-input/1" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-saved-input/2" then throw ("input document: unknown schema " ++ schema)
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "sources"] p
   let strings (k : String) : Except String (List String) := do
     (← Reader.arrField p k).mapM fun
       | .str s => pure s
@@ -196,7 +217,10 @@ def docIn (j : Json) : Except String Doc := do
            pure (← Reader.strField f "name", ← Reader.strField f "content")
          read := ← match ← Reader.field j "read" with
            | .null => pure none
-           | r => do pure (some (← Reader.readInput r)) }
+           | r => do pure (some (← Reader.readInput r))
+         sources := ← match ← Reader.field p "sources" with
+           | .str why => pure (.error why)
+           | v => do pure (.ok (← sourceFilesIn v)) }
 
 /-- The compiled project, with the modules of the proofs if they can be loaded. `proofs`:
 why they could not. -/
@@ -256,6 +280,7 @@ def current (doc : Doc) (x : Present) (proofs : Except String String) (target : 
                    options := options ++ [(Cli.Opt.target.name, target)] }).map (·.digest sha))
   return fun
   | .configuration => configuration
+  | .sources => doc.sources.map (Saved.sourcesDigest sha)
   | .specification => specification
   | .schemas => x.schemas
   | .implementation => implementation

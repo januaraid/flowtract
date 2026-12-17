@@ -142,12 +142,17 @@ judgement:
   `cause`. Some ends also have the member `path`: the path the end is about, as the caller
   would write it (`endDocument`);
 * `verify --save-result <dir>` writes, beside the report, the result as the document
-  `flowtract-saved-result/1` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
+  `flowtract-saved-result/2` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
   the run has a report — also when the verification is not established —, under a name of
-  its own per target (`Saved.fileName`). A run without a report saves nothing and says so.
-  If the document cannot be made, the run ends as a failure of the tool (5). Saving changes
-  neither the result nor the exit code, and no mode of this program that verifies reads a
-  saved result;
+  its own per target (`Saved.fileName`), with the list of source files the shell copied
+  (`sources` of the project). A run without a report saves nothing and says so. Saving does
+  not change the verdict, and it never turns an end into 0; but it can end a run otherwise
+  than the verification would: with 5 when the document cannot be made (here) or the file
+  cannot be written (the shell), and with 3 when the shell refuses the place before
+  anything is run (inside the Lean project or a package it requires by a local path, a place
+  the run reads, or an earlier saved file that a person changed and `--overwrite yes` is not
+  given) — as for a file of `--out`. No mode of this program that verifies reads a saved
+  result;
 * the names of the files written with `--out` (`reportFile`, `goalsFile`, `packageFile`,
   `instructionsFile`) and that `verify --out` writes its report also when the verification
   is not established.
@@ -209,7 +214,7 @@ goals module, the work package as `markedObject`, the instruction text), so a se
 
     flowtract-verify --saved-results
 
-is not part of a verification. It reads one document `flowtract-saved-input/1` — the options
+is not part of a verification. It reads one document `flowtract-saved-input/2` — the options
 of `docs` as typed, the configuration of the project, the files of the directory `docs
 --results` names, and the hand-over document of `read` if compiled artifacts are named, or
 null — with the search path of the compiled project, and answers `results` (every saved
@@ -501,6 +506,9 @@ structure ProjectIn where
   one of them must be a compiled module this program was built with
   (`Generator.Formal.check`). -/
   formal : List String
+  /-- The source files the shell copied into the directory of the run, with the SHA-256 of
+  each (`Verify.Saved.SourceFile`): what a saved result records of the sources. -/
+  sources : List Verify.Saved.SourceFile
 
 structure StepDoc where
   operation : String
@@ -528,7 +536,7 @@ def stepDoc (j : Json) : Except String StepDoc := do
   let t ← Reader.field j "tool"
   Reader.onlyKeys "tool" ["name", "version"] t
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build", "run", "asFound", "asFoundNames", "formal"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build", "run", "asFound", "asFoundNames", "formal", "sources"] p
   pure { operation := ← Reader.strField j "operation"
          options := ← (← Reader.arrField j "options").mapM Reader.optionIn
          tool := (← Reader.strField t "name", ← Reader.strField t "version")
@@ -539,7 +547,8 @@ def stepDoc (j : Json) : Except String StepDoc := do
              build := ← Reader.strField p "build", run := ← Reader.strField p "run"
              asFound := ← strList p "asFound"
              asFoundNames := ← strList p "asFoundNames"
-             formal := ← strList p "formal" }
+             formal := ← strList p "formal"
+             sources := ← SavedResults.sourceFilesIn (← Reader.field p "sources") }
          specificationFiles := ← match (j.getObjVal? "specificationFiles").toOption with
            | none => pure none
            | some _ => do
@@ -926,7 +935,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         match o, reading with
         | .verified r, some reading =>
           (SavedResults.savedFile l i origin cfg.evidence.toName r
-            { reading with operation := Cli.Operation.read.name, options := readOptions reading.options }).map ([·])
+            { reading with operation := Cli.Operation.read.name, options := readOptions reading.options }
+            cfg.sources).map ([·])
         | _, _ => .ok []
       let saved ← match saving with
         | .ok fs => pure fs
