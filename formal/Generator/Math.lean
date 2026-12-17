@@ -1,5 +1,6 @@
 import Lean
 import Generator.Pretty
+import Flowtract.Reading.Ja
 
 /-!
 # Mathematical notation of a proposition
@@ -36,6 +37,8 @@ def segsOrText (e : Expr) : MetaM String := do
 
 namespace Math
 
+open Flowtract.Reading.Ja (explain)
+
 /-! ## The rules and their reference -/
 
 structure Rule where
@@ -57,7 +60,7 @@ def arith (op sym : String) (prec : Nat) (name natMean intMean : String) : List 
   { id := op ++ "-nat", form := "infix", sym, prec, group := "自然数", read := name, mean := natMean },
   { id := op ++ "-int", form := "infix", sym, prec, group := "整数", read := name, mean := intMean },
   { id := op ++ "-inst", form := "infix", sym, prec, group := "型ごとに定義された演算", read := name,
-    mean := s!"自然数でも整数でもない型の「{name}」。意味はその型のインスタンスの定義で決まる（下の「参照している定義」にある）。" }]
+    mean := s!"自然数と整数の標準の演算ではない「{name}」。意味は、使われているインスタンスの定義で決まる（下の「参照している定義」にある）。" }]
 
 def order (op sym name : String) : List Rule := [
   { id := op ++ "-nat", form := "infix", sym, prec := 3, group := "自然数", read := name,
@@ -65,7 +68,7 @@ def order (op sym name : String) : List Rule := [
   { id := op ++ "-int", form := "infix", sym, prec := 3, group := "整数", read := name,
     mean := s!"整数の大小比較（{name}）。命題である。" },
   { id := op ++ "-inst", form := "infix", sym, prec := 3, group := "型ごとに定義された演算", read := name,
-    mean := s!"自然数でも整数でもない型の順序（{name}）。意味はその型のインスタンスの定義で決まる。" }]
+    mean := s!"自然数と整数の標準の順序ではない順序（{name}）。意味は、使われているインスタンスの定義で決まる。" }]
 
 def rules : List Rule := [
   { id := "all", form := "bind", sym := "∀", prec := 0, group := "論理", read := "すべての",
@@ -101,17 +104,17 @@ def rules : List Rule := [
   { id := "ite", form := "ite", sym := "if … then … else …", prec := 0, group := "関数と値", read := "もし…ならば…、そうでなければ…",
     mean := "条件が成り立つときは then の値、成り立たないときは else の値。" },
   { id := "mem-list", form := "infixrev", sym := "∈", prec := 3, group := "リスト", read := "に現れる",
-    mean := "x ∈ l は、リスト l に x が要素として現れることを表す。l は集合ではなくリストで、同じ値が何回現れていてもよく、並び順は問わない。" },
+    mean := explain "mem-list" },
   { id := "mem-inst", form := "infixrev", sym := "∈", prec := 3, group := "型ごとに定義された演算", read := "に属する",
-    mean := "リスト以外の型の「属する」。意味はその型のインスタンスの定義で決まる。" },
+    mean := "リストの標準の定義ではない「属する」。意味は、使われているインスタンスの定義で決まる。" },
   { id := "subset-list", form := "infix", sym := "⊆", prec := 3, group := "リスト", read := "の要素はすべて…に現れる",
-    mean := "l₁ ⊆ l₂ は、リスト l₁ のどの要素も l₂ に現れることを表す。現れる回数と並び順は問わない（集合の包含ではなく、リストについての関係）。" },
+    mean := explain "subset-list" },
   { id := "subset-inst", form := "infix", sym := "⊆", prec := 3, group := "型ごとに定義された演算", read := "に含まれる",
-    mean := "リスト以外の型の「含まれる」。意味はその型のインスタンスの定義で決まる。" },
+    mean := "リストの標準の定義ではない「含まれる」。意味は、使われているインスタンスの定義で決まる。" },
   { id := "append-list", form := "infix", sym := "++", prec := 4, group := "リスト", read := "連結",
-    mean := "2 つのリストをつなげたリスト。並び順と重複はそのまま保たれる。" },
+    mean := explain "append-list" },
   { id := "append-inst", form := "infix", sym := "++", prec := 4, group := "型ごとに定義された演算", read := "連結",
-    mean := "リスト以外の型の連結（文字列など）。意味はその型のインスタンスの定義で決まる。" },
+    mean := explain "append-inst" },
   { id := "cons", form := "infix", sym := "::", prec := 4, group := "リスト", read := "先頭に付ける",
     mean := "a :: l は、リスト l の先頭に a を付けたリスト。" },
   { id := "list", form := "list", sym := "[a, b]", prec := 9, group := "リスト", read := "リスト",
@@ -130,13 +133,11 @@ def rules : List Rule := [
     mean := "== の結果の否定（真偽値）。" },
   { id := "lean", form := "lean", sym := "（Lean の表記）", prec := 9, group := "変換していない部分", read := "Lean の表記のまま",
     mean := "数学記法に変換していない部分。意味を変えずに表せる規則が無いので、Lean の標準の表記のまま示している。等幅の文字で表示される。" }
-  ] ++ arith "add" "+" 4 "加算" "自然数の加算。" "整数の加算。"
-    ++ arith "sub" "−" 4 "減算" "自然数の減算。引く数の方が大きいときは 0 になる（負の数にはならない）。" "整数の減算。"
-    ++ arith "mul" "×" 5 "乗算" "自然数の乗算。" "整数の乗算。"
-    ++ arith "div" "/" 5 "除算" "自然数の除算。余りは切り捨てる。0 で割った結果は 0 と定義されている。"
-        "整数の除算。結果は整数で、丸め方と 0 で割ったときの値は Lean の整数の定義による（下の「参照している定義」にあるインスタンス）。"
-    ++ arith "mod" "mod" 4 "余り" "自然数の割り算の余り。0 で割った余りは、割られる数そのものと定義されている。"
-        "整数の割り算の余り。符号の扱いは Lean の整数の定義による（下の「参照している定義」にあるインスタンス）。"
+  ] ++ arith "add" "+" 4 "加算" (explain "add-nat") (explain "add-int")
+    ++ arith "sub" "−" 4 "減算" (explain "sub-nat") (explain "sub-int")
+    ++ arith "mul" "×" 5 "乗算" (explain "mul-nat") (explain "mul-int")
+    ++ arith "div" "/" 5 "除算" (explain "div-nat") (explain "div-int")
+    ++ arith "mod" "mod" 4 "余り" (explain "mod-nat") (explain "mod-int")
     ++ order "le" "≤" "以下" ++ order "lt" "<" "より小さい" ++ order "ge" "≥" "以上" ++ order "gt" ">" "より大きい"
 
 def rulesJ : String :=
@@ -232,6 +233,24 @@ def listInst (inst : Name) (listTy : Expr) : Option Expr :=
     some (mkApp (.const inst listTy.getAppFn.constLevels!) listTy.appArg!)
   else none
 
+/-- Whether two terms are the same when reducible definitions and instances are unfolded: a
+type written by an abbreviation (`abbrev Amount := Nat`) is the type it abbreviates. -/
+def sameUpToAbbrev (a b : Expr) : MetaM Bool := do
+  if a == b then return true
+  withNewMCtxDepth <| withReducibleAndInstances <| try isDefEq a b catch _ => pure false
+
+/-- Which of the two number types the instance `inst` belongs to, if it is the standard one. -/
+def numberTag (expected : String → Option Expr) (inst : Expr) : MetaM String := do
+  for t in ["nat", "int"] do
+    if let some i := expected t then if ← sameUpToAbbrev i inst then return t
+  return "inst"
+
+/-- Whether `inst` is the instance called `name` of the type `List α` that `ty` stands for. -/
+def isListInst (name : Name) (ty inst : Expr) (wrap : Expr → Expr → Expr := fun _ i => i) : MetaM Bool := do
+  let ty ← whnfR ty
+  let some i := listInst name ty | return false
+  sameUpToAbbrev (wrap ty i) inst
+
 def numInst (ty lit : Expr) : Option Expr :=
   if ty.isConstOf ``Nat then some (mkApp (.const `instOfNatNat []) lit)
   else if ty.isConstOf ``Int then some (mkApp (.const `instOfNat []) lit)
@@ -309,26 +328,24 @@ partial def conv (e : Expr) : M N := do
         | _ => return ← leaf
       if let some (_, cls, name) := arithOps.find? (·.1 == c) then
         if n == 6 && args[0]! == args[1]! && args[1]! == args[2]! then
-          let ty := args[0]!
           -- by the instance, not by how the type is written: a type synonym keeps its rule
-          let tag := (["nat", "int"].find? fun t => arithInst name t == some args[3]!).getD "inst"
+          let tag ← numberTag (arithInst name) args[3]!
           return ← op (name ++ "-" ++ tag) 2
         return ← leaf
       if let some (_, cls, name) := orderOps.find? (·.1 == c) then
         if n == 4 then
-          let tag := (["nat", "int"].find? fun t => orderInst cls t == some args[1]!).getD "inst"
+          let tag ← numberTag (orderInst cls) args[1]!
           return ← op (name ++ "-" ++ tag) 2
         return ← leaf
       if c == ``Membership.mem && n == 5 then
-        let isList := args[2]!.isAppOfArity `List.instMembership 1
+        let isList ← isListInst `List.instMembership args[1]! args[2]!
         return ← op (if isList then "mem-list" else "mem-inst") 2
       if c == ``HasSubset.Subset && n == 4 then
-        let isList := args[1]!.isAppOfArity `List.instHasSubset 1
+        let isList ← isListInst `List.instHasSubset args[0]! args[1]!
         return ← op (if isList then "subset-list" else "subset-inst") 2
       if c == ``HAppend.hAppend && n == 6 then
-        let ty := args[0]!
-        let isList := args[1]! == ty && args[2]! == ty &&
-          args[3]!.isAppOfArity `instHAppendOfAppend 2 && args[3]!.appArg!.isAppOfArity `List.instAppend 1
+        let isList ← isListInst `List.instAppend args[0]! args[3]! fun ty i =>
+          mkApp2 (.const `instHAppendOfAppend ty.getAppFn.constLevels!) ty i
         return ← op (if isList then "append-list" else "append-inst") 2
       if c == ``List.nil && n == 1 then
         return .op "list" (mkApp (.const ``List.cons ls) args[0]!) #[]
@@ -382,6 +399,8 @@ structure Out where
   rules : Array String := #[]
   consts : Array String := #[]
   hidden : Nat := 0
+  /-- Every place given, with what must be there: a bound variable, a constant, or anything. -/
+  places : Array (Array Nat × Option (Option Name)) := #[]
 
 abbrev W := StateM Out
 
@@ -399,50 +418,69 @@ def bkNat' : BinderInfo → Nat
 def nameText (n : Name) : String :=
   if n.hasMacroScopes || n.isAnonymous then "_" else n.toString
 
-partial def emit : N → W String
+/-- `p` is the place of the node in the proposition (`Generator.placeText`), the same that the
+reading and the printed Lean use. -/
+partial def emit (n : N) (p : Array Nat := #[]) : W String := do
+  let at_ := ("p", jq (placeText p))
+  let must : Option (Option Name) := match n with
+    | .var _ => some none
+    | .const e _ => some e.constName?
+    | _ => none
+  modify fun s => { s with places := s.places.push (p, must) }
+  match n with
   | .leaf e segs => do
     useRule "lean"; useConsts e
-    return jobj [("k", jq "lean"), ("t", segs)]
+    return jobj [("k", jq "lean"), ("t", segs), at_]
   | .var fv => do
     let id := (← get).ids[fv.fvarId!]?
-    return jobj [("k", jq "var"), ("v", match id with | some i => toString i | none => "null")]
+    return jobj [("k", jq "var"), ("v", match id with | some i => toString i | none => "null"), at_]
   | .const e shown => do
     useConsts e
     let rule := if e.isConstOf ``True then "true" else if e.isConstOf ``False then "false" else ""
     if rule != "" then useRule rule
-    return jobj ([("k", jq "const"), ("n", jq (e.constName!.toString (escape := true))), ("t", jq shown)] ++
+    return jobj ([("k", jq "const"), ("n", jq (e.constName!.toString (escape := true))), ("t", jq shown), at_] ++
       (if rule != "" then [("r", jq rule)] else []))
-  | .lit _ kind text => return jobj [("k", jq kind), ("t", jq text)]
+  | .lit _ kind text => return jobj [("k", jq kind), ("t", jq text), at_]
   | .op rule head cs => do
     useRule rule
     -- what the rule does not show: instances and types
     if rule.endsWith "-inst" || rule == "beq" || rule == "bne" then useConsts head
-    let js ← cs.toList.mapM emit
-    return jobj [("k", jq "op"), ("r", jq rule), ("c", jarr js)]
+    let before := head.getAppNumArgs
+    let js ← cs.mapIdxM fun i c => emit c <|
+      if rule == "imp" then p.push i
+      -- an element of a written list: in the tail of the ones before it
+      else if rule == "list" then p ++ Array.replicate i 3 |>.push 2
+      else p.push (before + i + 1)
+    return jobj [("k", jq "op"), ("r", jq rule), ("c", jarr js.toList), at_]
   | .app rule fn args => do
     useRule rule
-    let f ← emit fn
+    -- the arguments of a field of a structure come after those of the field itself
+    let (f, before) ← match fn with
+      | .proj head .. => pure (← emit fn p, head.getAppNumArgs + 1)
+      | _ => pure (← emit fn (p.push 0), 0)
+    let mut i := before
     let mut js : List String := []
     let mut hidden := 0
     for a in args do
+      i := i + 1
       match a with
       | .inl e => hidden := hidden + 1; useConsts e
-      | .inr n => js := js ++ [← emit n]
+      | .inr n => js := js ++ [← emit n (p.push i)]
     modify fun s => { s with hidden := s.hidden + hidden }
-    return jobj [("k", jq "app"), ("r", jq rule), ("f", f), ("c", jarr js), ("h", toString hidden)]
+    return jobj [("k", jq "app"), ("r", jq rule), ("f", f), ("c", jarr js), ("h", toString hidden), at_]
   | .proj head x field name => do
     useRule "proj"; useConsts head
-    return jobj [("k", jq "proj"), ("c", jarr [← emit x]), ("f", jq field), ("n", jq name)]
-  | .bind kind _ n bi ty tySegs fv dep prop body => do
+    return jobj [("k", jq "proj"), ("c", jarr [← emit x (p.push (head.getAppNumArgs + 1))]), ("f", jq field), ("n", jq name), at_]
+  | .bind kind _ n' bi ty tySegs fv dep prop body => do
     useRule kind; useConsts ty
     let vid := (← get).vars.size
-    let entry := jobj [("v", toString vid), ("n", jq (nameText n)), ("by", jq kind),
+    let entry := jobj [("v", toString vid), ("n", jq (nameText n')), ("by", jq kind),
       ("bk", toString (bkNat' bi)), ("p", if prop then "true" else "false"),
       ("used", if dep then "true" else "false"), ("ty", tySegs)]
     let key := fv.fvarId!
     modify fun s => { s with ids := s.ids.insert key vid, vars := s.vars.push entry }
-    let b ← emit body
-    return jobj [("k", jq kind), ("v", toString vid), ("c", jarr [b])]
+    let b ← emit body (if kind == "ex" then p ++ #[2, 1] else p.push 1)
+    return jobj [("k", jq kind), ("v", toString vid), ("c", jarr [b]), at_]
 
 /-- The formula of a statement, or of the body of a definition that is a proposition; with
 the outline of its connectives. `none`: no formula (not a proposition). -/
@@ -453,6 +491,15 @@ def mathOf (ci : ConstantInfo) : MetaM (Option (String × Option String)) := do
     if !(rebuild n == e) then
       return some (jobj [("none", jq "roundtrip")], none)
     let (j, o) := (emit n).run {}
+    -- the places, checked against the term: a fault here is one of this program
+    let fits : Array Nat × Option (Option Name) → Bool := fun (p, must) =>
+      match partAt e p, must with
+      | none, _ => false
+      | some _, none => true
+      | some x, some none => x.isBVar
+      | some x, some (some c) => x.getAppFn.constName? == some c
+    if !o.places.all fits then
+      return some (jobj [("none", jq "place")], none)
     return some (jobj [("of", jq of), ("m", j), ("rules", jarr (o.rules.toList.map jq)),
       ("vars", jarr o.vars.toList), ("consts", jarr (o.consts.toList.map jq)),
       ("hidden", toString o.hidden)], some (outline (underLams n)))

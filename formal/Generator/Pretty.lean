@@ -63,6 +63,13 @@ def Segs.push' (a : Segs) (s : String) : Segs :=
   | some (.text t) => a.pop.push (.text (t ++ s))
   | _ => a.push (.text s)
 
+/-- Whether a printed part has tagged parts inside. A symbol between its arguments is tagged
+as the function of the whole: such a tag is not the name of the constant alone. -/
+partial def hasTag : Widget.TaggedText (Nat × Nat) → Bool
+  | .text _ => false
+  | .append xs => xs.any hasTag
+  | .tag _ _ => true
+
 partial def segsOf (infos : SubExpr.PosMap Elab.Info) (acc : Segs) :
     Widget.TaggedText (Nat × Nat) → Segs
   | .text s => acc.push' s
@@ -73,7 +80,9 @@ partial def segsOf (infos : SubExpr.PosMap Elab.Info) (acc : Segs) :
       | some (.ofDelabTermInfo i) => some i.toTermInfo.expr
       | _ => none
     match e?.map (·.consumeMData) with
-    | some (Expr.const c _) => acc.push (Seg.const (c.toString (escape := true)) sub.stripTags)
+    | some (Expr.const c _) =>
+      if hasTag sub then segsOf infos acc sub
+      else acc.push (Seg.const (c.toString (escape := true)) sub.stripTags)
     | _ => segsOf infos acc sub
 
 /-- Number of nodes of an expression, up to a bound. -/
@@ -167,6 +176,200 @@ def printed (ci : ConstantInfo) : MetaM Printed := do
       params := some ps
       body := some bd
   return { signature, statement, params, body }
+
+/-! ## Places -/
+
+/-- The place of a part of a term: 0 the function, `i + 1` the argument `i` of an application;
+0 the type, 1 the body of a binder; 0 type, 1 value, 2 body of a `let`. Written with one
+character for each step, so that a place begins with the places around it. -/
+def placeText (p : Array Nat) : String :=
+  let digits := "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".toList
+  p.foldl (fun s i => match digits[i]? with
+    | some c => s.push c
+    | none => s ++ "~" ++ toString i ++ "~") ""
+
+/-- The place for a path of Lean's printer, where an application has one argument. A path to
+a function with some of its arguments is the place of the whole application; nothing for a
+path that is not in the term. -/
+partial def placeOf (e : Expr) (path : List Nat) (acc : Array Nat := #[]) : Option (Array Nat) :=
+  match e with
+  | .mdata _ b => placeOf b path acc
+  | .app .. => Id.run do
+    let n := e.getAppNumArgs
+    let mut rest := path
+    let mut k := 0
+    while k < n && rest.head? == some 0 do
+      rest := rest.tail
+      k := k + 1
+    if rest.isEmpty then return some (if k == n then acc.push 0 else acc)
+    if k == n then return placeOf e.getAppFn rest (acc.push 0)
+    if rest.head? != some 1 then return none
+    return placeOf (e.getArg! (n - 1 - k)) rest.tail (acc.push (n - k))
+  | .lam _ t b _ | .forallE _ t b _ =>
+    match path with
+    | [] => some acc
+    | 0 :: r => placeOf t r (acc.push 0)
+    | 1 :: r => placeOf b r (acc.push 1)
+    | _ => none
+  | .letE _ t v b _ =>
+    match path with
+    | [] => some acc
+    | 0 :: r => placeOf t r (acc.push 0)
+    | 1 :: r => placeOf v r (acc.push 1)
+    | 2 :: r => placeOf b r (acc.push 2)
+    | _ => none
+  | _ => if path.isEmpty then some acc else none
+
+/-- The part of a term at a place, `none` if the term has no such place. -/
+def partAt (e : Expr) (p : Array Nat) : Option Expr := Id.run do
+  let mut e := e
+  for i in p do
+    while e.isMData do e := e.mdataExpr!
+    match e, i with
+    | .app .., 0 => e := e.getAppFn
+    | .app .., i + 1 => if i < e.getAppNumArgs then e := e.getArg! i else return none
+    | .lam _ t _ _, 0 | .forallE _ t _ _, 0 | .letE _ t _ _ _, 0 => e := t
+    | .lam _ _ b _, 1 | .forallE _ _ b _, 1 | .letE _ _ _ b _, 2 => e := b
+    | .letE _ _ v _ _, 1 => e := v
+    | _, _ => return none
+  while e.isMData do e := e.mdataExpr!
+  return some e
+
+/-- Whether a part can be what the printer says it printed there (a variable of the printer
+stands for a bound one; the function of a part may have fewer arguments). -/
+def canBe (part said : Expr) : Bool :=
+  match said.getAppFn.consumeMData, part.getAppFn.consumeMData with
+  | .const a _, .const b _ => a == b
+  | .fvar _, .bvar _ => said.getAppNumArgs == part.getAppNumArgs
+  | .const .., _ | .fvar _, _ | _, .bvar _ => false
+  | a, b => a.ctorName == b.ctorName
+
+/-- The binders that are printed together from a place on, each with its name. -/
+partial def binderChain (e : Expr) (p : Array Nat) : List (Array Nat × Name) :=
+  match e with
+  | .mdata _ b => binderChain b p
+  | .lam n _ b _ | .forallE n _ b _ => (p, n) :: binderChain b (p.push 1)
+  | .letE n _ _ b _ => (p, n) :: binderChain b (p.push 2)
+  | .app (.app (.const ``Exists _) _) f => binderChain f (p.push 2)
+  | _ => []
+
+/-- The binder of the variable at a place. -/
+def binderOfVar (e : Expr) (p : Array Nat) : Option (Array Nat) := Id.run do
+  let some (.bvar i) := partAt e p | return none
+  let mut left := i
+  for k in (List.range p.size).reverse do
+    let body := match partAt e (p.extract 0 k), p[k]! with
+      | some (.lam ..), 1 | some (.forallE ..), 1 | some (.letE ..), 2 => true
+      | _, _ => false
+    if body then
+      if left == 0 then return some (p.extract 0 k)
+      left := left - 1
+  return none
+
+structure Runs where
+  out : Array (String × Array Nat × String) := #[]
+  /-- The variables met: the binder each was found to have, and the run of its name. -/
+  vars : List (FVarId × Option (Array Nat) × Nat) := []
+
+/-- The printed term cut into runs, each with the innermost place it belongs to and, for the
+name of a constant, that name. The printer marks the names of bound variables and of fields
+with positions of their own, which are no paths in the term: a variable met for the first
+time is the name at its binder and gets the place the reading gives the same name (the type
+of the binder), or the empty place if the binder is not found; the name of a field belongs to
+what is around it. Any other place is used only if the term has, there, what the printer
+says. -/
+partial def runsOf (e : Expr) (infos : SubExpr.PosMap Elab.Info) (here : Array Nat) (acc : Runs) :
+    Widget.TaggedText (Nat × Nat) → Runs
+  | .text s => if s.isEmpty then acc else add acc s here
+  | .append xs => xs.foldl (runsOf e infos here) acc
+  | .tag (n, _) sub =>
+    let x? : Option Expr := match infos.get? n with
+      | some (.ofTermInfo i) => some i.expr.consumeMData
+      | some (.ofDelabTermInfo i) => some i.toTermInfo.expr.consumeMData
+      | _ => none
+    match x? with
+    | none => runsOf e infos here acc sub
+    | some x =>
+      let place := (placeOf e (SubExpr.Pos.toArray n).toList).filter fun p => (partAt e p).any (canBe · x)
+      match x with
+      | .fvar v =>
+        match acc.vars.find? (·.1 == v) with
+        | none =>
+          let text := sub.stripTags
+          let b := ((partAt e here).map (binderChain · here)).getD [] |>.find? fun (p, n) =>
+            let n := n.eraseMacroScopes.toString
+            !acc.vars.any (·.2.1 == some p) && (n == text || text.startsWith (n ++ "_"))
+          { out := acc.out.push (text, ((b.map (·.1.push 0)).getD #[]), ""), vars := (v, b.map (·.1), acc.out.size) :: acc.vars }
+        | some (_, b, at_) =>
+          let acc := match place.bind (binderOfVar e) with
+            -- the name was given to another binder: then its place is not known
+            | some b' => if some b' == b then acc else { acc with out := acc.out.modify at_ fun (t, _, c) => (t, #[], c) }
+            | none => acc
+          runsOf e infos (place.getD here) acc sub
+      | .const c _ =>
+        let p := place.getD here
+        if hasTag sub then runsOf e infos (if p.back? == some 0 then p.pop else p) acc sub
+        else { acc with out := acc.out.push (sub.stripTags, p, c.toString (escape := true)) }
+      | _ => runsOf e infos (place.getD here) acc sub
+where
+  add (acc : Runs) (s : String) (p : Array Nat) : Runs :=
+    match acc.out.back? with
+    | some (t, p', "") =>
+      -- the run of a name stands alone, so that it can be changed
+      if p' == p && !acc.vars.any (·.2.2 + 1 == acc.out.size) then { acc with out := acc.out.pop.push (t ++ s, p, "") }
+      else { acc with out := acc.out.push (s, p, "") }
+    | _ => { acc with out := acc.out.push (s, p, "") }
+
+/-- Whether a printed name is the name of a binder: the same, or made different by the
+printer (`x_1`, `x✝`). -/
+def nameFits (n : Name) (text : String) : Bool :=
+  let n := n.eraseMacroScopes.toString
+  n == text || text.startsWith (n ++ "_") || text == n ++ "✝"
+
+/-- The name of the binder at a place. -/
+def binderName? (e : Expr) (p : Array Nat) : Option Name :=
+  match partAt e p with
+  | some (.lam n ..) | some (.forallE n ..) | some (.letE n ..) => some n
+  | _ => none
+
+/-- A fault of the places given to the runs, checked independently of how they were found:
+every place is one of the term; the run of the name of a variable met at its binder has the
+place of the type of a binder of that name, or none; any other run at a bound variable is the
+name of its binder. `none`: no fault. -/
+def runFaults (e : Expr) (r : Runs) : Option String := Id.run do
+  for (t, p, _) in r.out do
+    if !p.isEmpty && (partAt e p).isNone then return some s!"the place of '{t}' is not in the term"
+  for (_, _, i) in r.vars do
+    let some (t, p, _) := r.out[i]? | return some "a run of a name is missing"
+    if p.isEmpty then continue
+    if p.back? != some 0 || !((binderName? e p.pop).any (nameFits · t)) then
+      return some s!"the name '{t}' has the place of no binder of that name"
+  -- (the run of a name has the place of the type of its binder, which may be a variable)
+  for ((t, p, c), i) in r.out.zipIdx do
+    if !c.isEmpty || r.vars.any (·.2.2 == i) then continue
+    let some (.bvar _) := partAt e p | continue
+    let fits := ((binderOfVar e p).bind (binderName? e)).any (nameFits · t.trimAscii.toString)
+    if !fits then return some s!"'{t}' stands at a variable of another name"
+  return none
+
+def ppRuns (e : Expr) (width : Nat := 92) : MetaM (Option (Array (String × Array Nat × String))) := do
+  if sizeUpTo printBound e > printBound then return none
+  try
+    let ⟨fmt, infos⟩ ← withOptions (·.setBool `pp.tagAppFns true) (PrettyPrinter.ppExprWithInfos e)
+    return some (runsOf e infos #[] {} (Widget.TaggedText.prettyTagged fmt (w := width))).out
+  catch _ => return none
+
+/-- `ppRuns`, with its places checked (`runFaults`): an error names the fault, which is one of
+this program. -/
+def leanRuns (e : Expr) (width : Nat := 92) : MetaM (Except String (Option (Array (String × Array Nat × String)))) := do
+  if sizeUpTo printBound e > printBound then return .ok none
+  try
+    let ⟨fmt, infos⟩ ← withOptions (·.setBool `pp.tagAppFns true) (PrettyPrinter.ppExprWithInfos e)
+    let r := runsOf e infos #[] {} (Widget.TaggedText.prettyTagged fmt (w := width))
+    match runFaults e r with
+    | some f => return .error f
+    | none => return .ok (some r.out)
+  catch _ => return .ok none
 
 /-! ## JSON -/
 

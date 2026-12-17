@@ -14,7 +14,7 @@ use crate::textdiff;
 use crate::value::{Res, Value};
 
 pub const FORMAT: &str = "flowtract-catalog-2";
-pub const MODEL_FORMAT: &str = "flowtract-display-4";
+pub const MODEL_FORMAT: &str = "flowtract-display-5";
 
 pub struct Options {
     pub id: String,
@@ -119,7 +119,13 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         let mut written: Vec<Value> = Vec::new();
         let mut forms: Vec<(String, Value)> = Vec::new();
         let mut generated: Vec<Value> = Vec::new();
+        let mut readings: Vec<(String, Value)> = Vec::new();
         for mut d in decls {
+            // the readings are a part of their own: a page without them reads nothing of it
+            let reading = d.take("reading").filter(|r| !r.is_null());
+            if let (Some(r), Some(name)) = (reading, d.get("name").and_then(Value::str)) {
+                readings.push((name.to_string(), r));
+            }
             let is_generated = d.get("parent").map_or(false, |p| !p.is_null());
             if is_generated {
                 entry(&d, mi as i64, 1, &mut index);
@@ -149,12 +155,20 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
             format!("full/{}.json", mi),
             obj(vec![("forms", Value::Obj(forms)), ("generated", Value::Arr(generated))]).text(),
         ));
+        files.push((format!("reading/{}.json", mi), Value::Obj(readings).text()));
     }
     let Value::Arr(unplaced) = need(&mut model, "unplaced")? else { return Err("model: unplaced".into()) };
-    for d in &unplaced {
-        entry(d, -1, 2, &mut index);
-    }
+    let unplaced: Vec<Value> = unplaced
+        .into_iter()
+        .map(|mut d| {
+            d.take("reading");
+            entry(&d, -1, 2, &mut index);
+            d
+        })
+        .collect();
     files.push(("external.json".into(), Value::Arr(unplaced).text()));
+
+    files.push(("readings.json".into(), need(&mut model, "readings")?.text()));
 
     // requirements: the transitive dependencies go to their own part, as positions
     let Value::Arr(reqs) = need(&mut model, "requirements")? else { return Err("model: requirements".into()) };

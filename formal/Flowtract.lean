@@ -1,3 +1,5 @@
+import Flowtract.Words
+import Flowtract.Words.Sql
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc
@@ -77,6 +79,7 @@ import Flowtract.Verify.Run
 import Flowtract.Verify.Render
 import Flowtract.Verify.EndToEnd
 import Flowtract.Table
+import Flowtract.Reading.Examples
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
