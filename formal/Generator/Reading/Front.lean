@@ -1,0 +1,780 @@
+import Generator.Reading.Vocabulary
+
+/-!
+# From a proposition to the structure of its reading
+
+`stmt` turns a Lean term into the nested blocks of a reading (`Flowtract.Reading.Blocks`),
+with the words of the vocabulary. What it produces is **not trusted**: the text of the
+blocks is read back (`Flowtract.Reading.understand`), turned into a term again
+(`Generator.Reading.Back`) and compared with the original, for every reading and on every
+run (`Generator.Reading.Check`).
+
+Every choice here goes by the shape of the term — its head constant, its types, whether an
+argument is written — and never by the name of a theorem.
+-/
+
+open Lean Meta
+open Flowtract.Reading (Cat Rule Txt)
+
+namespace Generator.Readings
+
+/-- The place of a part in the proposition: 0 the function, `i + 1` the argument `i` of an
+application; 0 the type, 1 the body of a binder. -/
+abbrev Pos := Array Nat
+
+/-- A tree of the reading with the place in the proposition each part was made from. -/
+inductive A where
+  | tok (kind : Flowtract.Reading.Tok) (text : String) (pos : Pos)
+  | node (rule : Rule) (pos : Pos) (phrase : Option Name) (kids : Array A)
+  deriving Inhabited
+
+inductive ABlock where
+  | mk (bullet : Bool) (head : A) (below : Array ABlock)
+  deriving Inhabited
+
+mutual
+partial def A.tree : A → Flowtract.Reading.Tree
+  | .tok k s _ => .tok k s.toList
+  | .node r _ _ ks => .node r (kidsOf ks.toList)
+partial def kidsOf : List A → Flowtract.Reading.Kids
+  | [] => .nil
+  | a :: as => .cons a.tree (kidsOf as)
+end
+
+partial def blocksOf (bs : List ABlock) : Flowtract.Reading.Blocks :=
+  match bs with
+  | [] => .nil
+  | .mk b h ks :: rest => .cons (.mk b h.tree (blocksOf ks.toList)) (blocksOf rest)
+
+/-! ## The state of one reading -/
+
+/-- A name the reading gives to a variable or a term, for the list beside the reading. -/
+structure Binder where
+  name : String
+  /-- The name in Lean. -/
+  original : String
+  type : A
+  pos : Pos
+  kind : String
+  deriving Inhabited
+
+structure Config where
+  vocabulary : Vocabulary
+  /-- The declaration whose names for variables are used. -/
+  declaration : Name
+  /-- 0: ordinary; 1: every composed part in brackets; 2: variables by their Lean names;
+  3: no phrases. -/
+  level : Nat := 0
+  /-- Places where the arguments nobody wrote are shown too. -/
+  explicit : Std.HashSet Pos := {}
+  /-- Places that are shown in Lean's notation. -/
+  unread : Std.HashSet Pos := {}
+  /-- Places whose parts stand in brackets, because the line could not be read back without. -/
+  bracket : Std.HashSet Pos := {}
+  /-- Definitions whose unwritten arguments are shown, because they cannot be found. -/
+  inFull : Std.HashSet Name := {}
+  /-- Short names that are not used. -/
+  noAlias : Std.HashSet String := {}
+  /-- How many variables each noun would name (from a first pass). -/
+  nouns : Std.HashMap String Nat := {}
+  /-- Names of definitions in the proposition: no variable is called like them. -/
+  avoid : Std.HashSet String := {}
+
+structure State where
+  names : Std.HashMap FVarId String := {}
+  /-- What names in use look like (`Flowtract.Reading.skeleton`). -/
+  taken : Std.HashSet String := {}
+  binders : Array Binder := #[]
+  nouns : Std.HashMap String Nat := {}
+  seen : Std.HashMap String Nat := {}
+  aliases : Array (Expr × String) := #[]
+  /-- Parts in Lean's notation, with the reason. -/
+  leaves : Std.HashMap Pos (String × String) := {}
+
+abbrev M := ReaderT Config (StateRefT State MetaM)
+
+def fail {α : Type} (s : String) : M α := throwError s
+
+def mk (id : String) (pos : Pos) (kids : Array A) : M A := do
+  let some r := jaRules[id]? | fail s!"no words for {id}"
+  if r.holes.length != kids.size then fail s!"wrong number of parts for {id}"
+  return .node r pos none kids
+
+def opening : List Char := ['〔', '［', '（', '「']
+def closing : List Char := ['〕', '］', '）', '」']
+
+/-- Whether the extent of a part is visible without brackets: a name, words between brackets,
+a definition with its arguments in brackets, and a field of such a part. -/
+partial def A.closed (a : A) : Bool :=
+  match a with
+  | .tok .. => true
+  | .node r _ _ ks =>
+    ks.isEmpty ||
+    ((r.id == "apply" || r.id == "fieldOf") && ks[0]?.any A.closed) ||
+    (match r.head.head?, r.last with
+     | some c, some d => opening.contains c && closing.contains d
+     | _, _ => false)
+
+/-- A part of another part, in brackets where its extent would not be seen at once: a phrase
+with two or more parts, or with a part that has parts itself; a clause that joins others.
+Phrases that begin and end with a bracket, and names, stand without. -/
+def wrap (a : A) : M A := do
+  let cfg ← read
+  let lvl := if cfg.level > 0 || cfg.bracket.contains (match a with | .tok _ _ p => p | .node _ p _ _ => p) then 1 else 0
+  match a with
+  | .tok .. => return a
+  | .node r pos _ ks =>
+    if ks.isEmpty || (a.closed && lvl == 0) then return a
+    let clause := r.cat == .clause
+    let simple := ks.all fun k => match k with
+      | .tok .. => true
+      | .node _ _ _ kk => k.closed || kk.size ≤ 1
+    let need := if clause then ["both", "either", "implies", "forEach", "thereIs", "byCase"].contains r.id || lvl > 0
+      else ks.size ≥ 2 || !simple || lvl > 0
+    if need then mk (if clause then "group" else "paren") pos #[a] else return a
+
+/-! ### Matching a phrase -/
+
+/-- `e` itself if its head is `c`; a type also if it unfolds, by reducible definitions only,
+to one with the head `c` (so that `AssumptionSet` is the list it abbreviates). -/
+def withHead (c : Name) (e : Expr) : MetaM (Option Expr) := do
+  let some d := e.getAppFn.constName? | return none
+  if d == c then return some e
+  if !(← isReducible d) then return none
+  if !(← try isType e catch _ => pure false) then return none
+  let mut cur := e
+  for _ in [0:8] do
+    let some next ← (do try unfoldDefinition? cur catch _ => pure none) | return none
+    cur := next.headBeta
+    if cur.getAppFn.isConstOf c then return some cur
+  return none
+
+abbrev Holes := Array (Option (Expr × Pos))
+
+/-- First-order matching: the places of the pattern are its free `bvar`s. -/
+partial def matchTerm (nb : Nat) (pat e : Expr) (pos : Pos) (hs : Holes) : MetaM (Option Holes) := do
+  match pat with
+  | .bvar i =>
+    let k := nb - 1 - i
+    match hs[k]! with
+    | some (x, _) => return if x == e then some hs else none
+    | none => return some (hs.set! k (some (e, pos)))
+  | .lit l => return match e with | .lit l' => if l == l' then some hs else none | _ => none
+  | .const .. | .app .. =>
+    let args := pat.getAppArgs
+    match pat.getAppFn with
+    | .const c _ =>
+      let some e ← withHead c e | return none
+      let es := e.getAppArgs
+      if es.size != args.size then return none
+      let mut hs := hs
+      for i in [0:args.size] do
+        match ← matchTerm nb args[i]! es[i]! (pos.push (i + 1)) hs with
+        | some h => hs := h
+        | none => return none
+      return some hs
+    | _ => return none
+  | .sort _ => return if e.isSort then some hs else none
+  -- a function in a pattern stands among the arguments Lean does not write; whether it is
+  -- the same one is decided by the comparison
+  | .lam .. => return some hs
+  | _ => return if pat == e then some hs else none
+
+/-- The phrase for a term, with the terms in its places. -/
+def findPhrase (e : Expr) (pos : Pos) (clause : Bool) : M (Option (Entry × Holes)) := do
+  let cfg ← read
+  if cfg.level ≥ 3 || cfg.explicit.contains pos then return none
+  let some c := e.getAppFn.constName? | return none
+  if cfg.inFull.contains c then return none
+  let n := e.getAppNumArgs
+  for p in cfg.vocabulary.byHead.getD c #[] do
+    if (p.rule.cat == .clause) != clause then continue
+    if p.body.getAppNumArgs != n then continue
+    if let some hs ← matchTerm p.params p.body e pos (Array.replicate p.params none) then
+      if hs.all (·.isSome) then return some (p, hs)
+  return none
+
+/-! ### Names of variables -/
+
+def cleanName (n : Name) : String :=
+  let s := (n.eraseMacroScopes).toString (escape := false)
+  if Flowtract.Reading.nameOk s.toList && s != "[anonymous]" && !s.startsWith "_" then s else "x"
+
+/-- The noun for a variable of the type, if the vocabulary has one. -/
+def nounOf (t : A) : M (Option String) := do
+  match t with
+  | .node _ _ (some n) #[] =>
+    let s := String.ofList t.tree.text
+    return if ((← read).vocabulary.nouns[s]?).any (·.name == n) && Flowtract.Reading.nameOk s.toList then some s else none
+  | _ => return none
+
+def look (s : String) : String := String.ofList (Flowtract.Reading.skeleton s.toList)
+
+def fresh (want : String) : M String := do
+  let st ← get
+  let avoid := (← read).avoid
+  let nouns := (← read).vocabulary.nouns
+  let mut s := want
+  let mut n := 2
+  while st.taken.contains (look s) || avoid.contains s || (s != want && nouns.contains s) do
+    s := want ++ toString n
+    n := n + 1
+  modify fun st => { st with taken := st.taken.insert (look s) }
+  return s
+
+/-- The name of a new variable, and whether its type has to stand beside it. A name stands
+without its type only if it is the noun of exactly that type in the dictionary. -/
+def chooseName (n : Name) (noun : Option String) : M (String × Bool) := do
+  let cfg ← read
+  let orig := cleanName n
+  let k := (← get).seen.getD orig 0 + 1
+  modify fun st => { st with seen := st.seen.insert orig k }
+  if let some s := noun then modify fun st => { st with nouns := st.nouns.insert s (st.nouns.getD s 0 + 1) }
+  if cfg.level < 2 then
+    let own := cfg.vocabulary.names.getD cfg.declaration []
+    let key := if k == 1 then orig else s!"{orig}#{k}"
+    if let some (_, s) := own.find? (·.1 == key) then
+      if Flowtract.Reading.nameOk s.toList then
+        let t ← fresh s
+        return (t, noun != some t)
+    if let some s := noun then
+      if cfg.nouns.getD s 0 ≤ 1 then
+        let t ← fresh s
+        return (t, t != s)
+  return (← fresh orig, true)
+
+/-! ### Terms -/
+
+def quoted (s : String) : String :=
+  -- brackets that are not in pairs are written by their numbers
+  let alone := !Flowtract.Reading.paired s.toList
+  "\"" ++ s.foldl (fun acc c =>
+    if c == '"' then acc ++ "\\\"" else if c == '\\' then acc ++ "\\\\" else if c == '\n' then acc ++ "\\n"
+    else if Flowtract.Reading.visible c && !(alone && (Flowtract.Reading.opensPair c || Flowtract.Reading.closesPair c)) then acc.push c
+    else acc ++ "\\u{" ++ String.ofList (Nat.toDigits 16 c.toNat) ++ "}") "" ++ "\""
+
+def logical (c : Name) : Bool := [``And, ``Or, ``Not, ``Iff, ``Exists].contains c
+
+def isPropM (e : Expr) : MetaM Bool := try isProp e catch _ => pure false
+def isProofM (e : Expr) : MetaM Bool := try isProof e catch _ => pure false
+
+/-- Characters that are not drawn or change how others are drawn. -/
+def invisible (c : Char) : Bool :=
+  let v := c.val
+  v < 0x20 || v == 0x7f || (0x80 ≤ v && v < 0xa1) || (0x200b ≤ v && v ≤ 0x200f) ||
+    (0x2028 ≤ v && v ≤ 0x202e) || (0x2060 ≤ v && v ≤ 0x206f) || v == 0xfeff
+
+/-- A part in Lean's notation, with the names the reading uses for the variables. Printed
+with fixed settings and the notations of the Lean distribution only. -/
+def leanText (e : Expr) : M (Option String) := do
+  let st ← get
+  let mut lctx ← getLCtx
+  for (id, s) in st.names.toList do
+    if lctx.contains id then lctx := lctx.setUserName id (.mkSimple s)
+  let s ← withLCtx lctx (← getLocalInstances) do
+    withOptions (fun o => (o.set `pp.maxSteps (20000 : Nat)).setBool `pp.sanitizeNames false) do
+      return (← ppExpr e).pretty 1000000
+  let s := " ".intercalate ((s.splitOn "\n").map fun l => l.trimAscii.toString)
+  if s.length > 600 || s.any (fun c => c == '‹' || c == '›' || invisible c) then return none
+  return some ("‹" ++ s ++ "›")
+
+def leaf (e : Expr) (pos : Pos) (why : String) : M A := do
+  let some s ← leanText e | fail why
+  modify fun st => { st with leaves := st.leaves.insert pos (s, why) }
+  return .tok .lean s pos
+
+/-- A part; where it cannot be read, the part in Lean's notation. -/
+def orLeaf (e : Expr) (pos : Pos) (act : M A) : M A := do
+  if (← read).unread.contains pos then return ← leaf e pos "a part that could not be read back"
+  let st ← get
+  try act catch ex =>
+    set st
+    leaf e pos (← ex.toMessageData.toString)
+
+def findMatcher (c : Name) : M (Option Matcher) := do
+  return ((← read).vocabulary.matchers.find? (·.1 == c)).map (·.2)
+
+mutual
+
+partial def many (es : Array A) (one more : String) (pos : Pos) : M A := do
+  let some last := es.back? | fail "an empty list of parts"
+  let mut acc ← mk one pos #[last]
+  for a in es.pop.reverse do acc ← mk more pos #[a, acc]
+  return acc
+
+/-- Introduces a variable: gives the tree that introduces it. `known`: its type follows from
+the text (the list it is taken from, the form of a branch, the term it names). -/
+partial def bind (n : Name) (ty fv : Expr) (pos : Pos) (kind : String) (known : Bool := false) : M A := do
+  let t ← phrase ty pos
+  let (s, typed) ← chooseName n (← nounOf t)
+  modify fun st => { st with
+    names := st.names.insert fv.fvarId! s
+    binders := st.binders.push { name := s, original := n.eraseMacroScopes.toString, type := t, pos, kind } }
+  let tok := A.tok .name s pos
+  if typed && !known then
+    return ← mk "binderTyped" pos #[tok, t]
+  return tok
+
+partial def phrases (es : Array (Expr × Pos)) (pos : Pos) : M A := do
+  many (← es.mapM fun (e, p) => do wrap (← phrase e p)) "one" "more" pos
+
+/-- Fills the places of a phrase. -/
+partial def fill (p : Entry) (hs : Holes) (pos : Pos) : M A := do
+  let hole := p.rule.holes.toArray
+  let mut before := p.rule.head
+  let mut kids := #[]
+  for i in [0:p.places.size] do
+    let some (e, q) := hs[p.places[i]!]! | fail "a place of a phrase is empty"
+    let k ← if (hole[i]!).1 == .clause then clause e q else phrase e q
+    -- a place between 「 and 」 needs no further brackets
+    let after := (hole[i]!).2
+    kids := kids.push (← if before.getLast? == some '「' && after.head? == some '」' then pure k else wrap k)
+    before := after
+  return .node p.rule pos (some p.name) kids
+
+partial def phrase (e : Expr) (pos : Pos) : M A := orLeaf e pos do
+  let cfg ← read
+  let st ← get
+  if let some (_, s) := st.aliases.find? (·.1 == e) then return .tok .var s pos
+  match e with
+  | .mdata _ b => phrase b pos
+  | .fvar id =>
+    match st.names[id]? with
+    | some s => return .tok .var s pos
+    | none => fail "a variable without a name"
+  | .lit (.strVal s) => return .tok .str (quoted s) pos
+  | .lit (.natVal _) => fail "a number in the form of the kernel"
+  | .sort .zero => mk "sortProp" pos #[]
+  | .sort (.succ .zero) => mk "sortType" pos #[]
+  | .sort _ => fail "a universe other than the first"
+  | .letE n t v b _ =>
+    let va ← wrap (← phrase v (pos.push 1))
+    withLetDecl n t v fun fv => do
+      let x ← bind n t fv (pos.push 0) "let" true
+      mk "letIn" pos #[va, x, ← wrap (← phrase (b.instantiate1 fv) (pos.push 2))]
+  | .proj .. => fail "a projection in the form of the kernel"
+  | .bvar _ | .mvar _ => fail "an open term"
+  | .lam .. => if ← isProofM e then mk "proof" pos #[] else lambda e pos #[] pos
+  | .forallE _ t b _ =>
+    if ← isPropM e then mk "statement" pos #[← clause e pos]
+    else if b.hasLooseBVars then fail "a type that depends on a value"
+    else mk "arrow" pos #[← wrap (← phrase t (pos.push 0)), ← wrap (← phrase b (pos.push 1))]
+  | .const .. | .app .. => application e pos cfg
+
+partial def application (e : Expr) (pos : Pos) (cfg : Config) : M A := do
+  let fn := e.getAppFn
+  let args := e.getAppArgs
+  let argP (i : Nat) : Expr × Pos := (args[i]!, pos.push (i + 1))
+  let c := fn.constName?.getD .anonymous
+  if fn.isLambda then fail "a function applied where it is written"
+  if c == ``OfNat.ofNat && args.size == 3 then
+    if let .lit (.natVal k) := args[1]! then
+      let num := A.tok .num (toString k) pos
+      let plain := args[0]!.isConstOf ``Nat || args[0]!.isConstOf ``Int
+      if plain && !cfg.explicit.contains pos then return num
+      return ← mk "typed" pos #[← wrap (← phrase args[0]! (pos.push 1)), num]
+  if c == ``Char.ofNat && args.size == 1 then
+    if let .lit (.natVal k) := args[0]! then
+      if (Char.ofNat k).toNat == k then
+        return ← mk "char" pos #[.tok .str (quoted (String.singleton (Char.ofNat k))) pos]
+  if c == ``List.cons && args.size == 3 && !cfg.explicit.contains pos then
+    let mut items : Array (Expr × Pos) := #[]
+    let mut cur := e
+    let mut p := pos
+    while cur.isAppOfArity ``List.cons 3 do
+      items := items.push (cur.getArg! 1, p.push 2)
+      cur := cur.getArg! 2
+      p := p.push 3
+    if cur.isAppOfArity ``List.nil 1 then return ← mk "list" pos #[← phrases items pos]
+  if let some (p, hs) ← findPhrase e pos false then return ← fill p hs pos
+  if logical c || (← findPhrase e pos true).isSome then
+    return ← mk "statement" pos #[← clause e pos]
+  if let some m ← findMatcher c then
+    if args.size == m.params + 1 + m.discrs + m.alts then return ← matchValue e m pos
+    fail "a case distinction that is applied to further values"
+  if ← isProofM e then return ← mk "proof" pos #[]
+  let env ← getEnv
+  -- a structure written out, or with some fields changed
+  if let some (.ctorInfo ci) := env.find? c then
+    if args.size == ci.numParams + ci.numFields && !cfg.explicit.contains pos && cfg.level < 3 then
+      if let some info := getStructureInfo? env ci.induct then
+        if info.fieldNames.size == ci.numFields && ci.numFields > 0 then
+          if let some r ← structureValue e ci info pos then return r
+  if let some info := env.getProjectionFnInfo? c then
+    if !info.fromClass && args.size > info.numParams && !cfg.explicit.contains pos then
+      let field := c.componentsRev.head!.toString (escape := false)
+      if cfg.vocabulary.fields.contains field then
+        let s ← phrase args[info.numParams]! (pos.push (info.numParams + 1))
+        let f ← mk "fieldOf" pos #[← wrap s, .tok .field field pos]
+        if args.size == info.numParams + 1 then return f
+        let rest := (Array.range args.size).extract (info.numParams + 1) args.size
+        return ← mk "apply" pos #[f, ← phrases (rest.map argP) pos]
+  -- a definition or a variable with its arguments
+  let head ← match fn with
+    | .const c _ =>
+      if isMatcherName c || isRecCore env c || isCasesOnRecursor env c || isAuxRecursor env c || isNoConfusion env c then
+        fail "an internal definition of Lean"
+      match cfg.vocabulary.shown[c]? with
+      | some s => pure (A.tok .const s (if args.isEmpty then pos else pos.push 0))
+      | none => fail s!"the definition {c} has no name that can be shown"
+    | _ => wrap (← phrase fn (pos.push 0))
+  if args.isEmpty then return head
+  let info ← getFunInfoNArgs fn args.size
+  let mut shownArgs := #[]
+  let mut hiddenArgs := #[]
+  for i in [0:args.size] do
+    if (info.paramInfo[i]?).all (·.isExplicit) then shownArgs := shownArgs.push (argP i)
+    else hiddenArgs := hiddenArgs.push (argP i)
+  let head ← if (cfg.explicit.contains pos || cfg.inFull.contains c) && !hiddenArgs.isEmpty then mk "inFull" pos #[head, ← phrases hiddenArgs pos] else pure head
+  if shownArgs.isEmpty then return head
+  mk "apply" pos #[head, ← phrases shownArgs pos]
+
+partial def lambda (e : Expr) (pos : Pos) (binders : Array A) (start : Pos) : M A := do
+  match e with
+  | .lam n t b _ =>
+    withLocalDeclD n t fun fv => do
+      let x ← bind n t fv (pos.push 0) "function"
+      lambda (b.instantiate1 fv) (pos.push 1) (binders.push x) start
+  | _ =>
+    let bs ← many binders "oneBinder" "moreBinders" start
+    if ← isPropM e then mk "condition" start #[bs, ← clause e pos]
+    else mk "function" start #[bs, ← wrap (← phrase e pos)]
+
+/-- A value of a structure: with the changed fields if at least one field is taken over
+unchanged from one other value, else with all fields. -/
+partial def structureValue (e : Expr) (ci : ConstructorVal) (info : StructureInfo) (pos : Pos) : M (Option A) := do
+  let cfg ← read
+  let args := e.getAppArgs
+  let fields := args.extract ci.numParams args.size
+  for f in info.fieldNames do
+    if !cfg.vocabulary.fields.contains (f.toString (escape := false)) then return none
+  for f in fields do
+    if ← isProofM f then return none
+  let source (i : Nat) : Option Expr := do
+    let pn ← info.getProjFn? i
+    let f := fields[i]!
+    if f.isAppOfArity pn (ci.numParams + 1) then some f.appArg! else none
+  let item (id : String) (i : Nat) : M A := do
+    let f := (info.fieldNames[i]!).toString (escape := false)
+    let p := pos.push (ci.numParams + i + 1)
+    mk id p #[.tok .field f p, ← wrap (← phrase fields[i]! p)]
+  let ids := Array.range fields.size
+  if let some kept := ids.find? (fun i => (source i).isSome) then
+    let s := (source kept).get!
+    let changed := ids.filter fun i => source i != some s
+    if changed.size > 0 && changed.size < fields.size then
+      -- the value whose fields are kept, where it stands first
+      let at_ := (pos.push (ci.numParams + kept + 1)).push (ci.numParams + 1)
+      let sA ← wrap (← phrase s at_)
+      return some (← mk "updated" pos #[sA, ← many (← changed.mapM (item "to")) "oneChange" "moreChanges" pos])
+  let some shown := cfg.vocabulary.shown[ci.name]? | return none
+  let items ← ids.mapM (item "is")
+  return some (← mk "record" pos #[.tok .const shown pos, ← many items "oneChange" "moreChanges" pos])
+
+/-- The branches of a case distinction: variables, forms of the values, and what follows. -/
+partial def branches {α : Type} (e : Expr) (m : Matcher) (pos : Pos)
+    (k : Array Expr → Array Expr → Expr → Pos → M α) : M (Array α) := do
+  let fn := e.getAppFn
+  let args := e.getAppArgs
+  let rec constant (e : Expr) (n : Nat) : Bool := match e, n with
+    | e, 0 => !e.hasLooseBVars
+    | .lam _ _ b _, n + 1 => constant b n
+    | _, _ => false
+  let motive := args[m.params]!
+  if !constant motive m.discrs then fail "a case distinction whose type depends on the value"
+  let some ci := (← getEnv).find? fn.constName! | fail "unknown"
+  let raw := ci.instantiateTypeLevelParams fn.constLevels!
+  let altRaw ← instantiateForall raw (args.extract 0 m.params)
+  withLocalDeclD `motive (← inferType motive) fun mo => do
+    let t ← instantiateForall altRaw #[mo]
+    let mut t ← instantiateForall t (args.extract (m.params + 1) (m.params + 1 + m.discrs))
+    let mut out := #[]
+    for i in [0:m.alts] do
+      let j := m.params + 1 + m.discrs + i
+      let .forallE _ altT rest _ := t | fail "a case distinction of an unknown form"
+      t := rest
+      let rec go (altT alt : Expr) (p : Pos) (vars : Array Expr) : M α := do
+        match altT with
+        | .forallE n d b _ =>
+          let unitOnly := d.isConstOf ``Unit && !b.hasLooseBVars
+          match alt with
+          | .lam n' _ ab _ =>
+            let n := if n'.isAnonymous || unitOnly then n else n'
+            withLocalDeclD n d fun fv => do
+              go (b.instantiate1 fv) (ab.instantiate1 fv) (p.push 1) (if unitOnly then vars else vars.push fv)
+          | _ => fail "a branch that is not written as a function of its variables"
+        | _ =>
+          if altT.getAppFn != mo then fail "a branch of an unknown form"
+          k vars altT.getAppArgs alt p
+      out := out.push (← go altT args[j]! (pos.push (j + 1)) #[])
+    return out
+
+partial def introduce (vars : Array Expr) (pos : Pos) : M (Option A) := do
+  if vars.isEmpty then return none
+  let mut bs := #[]
+  for v in vars do
+    let d ← v.fvarId!.getDecl
+    bs := bs.push (← bind d.userName d.type v (pos.push 8) "branch" true)
+  return some (← many bs "oneBinder" "moreBinders" pos)
+
+partial def matchValue (e : Expr) (m : Matcher) (pos : Pos) : M A := do
+  let args := e.getAppArgs
+  let ds ← phrases ((Array.range m.discrs).map fun i => (args[m.params + 1 + i]!, pos.push (m.params + 2 + i))) pos
+  let prop ← isPropM e
+  let bs ← branches e m pos fun vars pats body p => do
+    let intro ← introduce vars p
+    let ps ← phrases (pats.map (·, p.push 9)) p
+    let b ← if prop then clause body p else do wrap (← phrase body p)
+    match intro with
+    | some i => mk (if prop then "whenHoldsWith" else "whenWith") p #[i, ps, b]
+    | none => mk (if prop then "whenHolds" else "when") p #[ps, b]
+  mk (if prop then "byCase" else "valueByCase") pos #[ds, ← many bs "oneBranch" "moreBranches" pos]
+
+/-- A proposition inside a line. -/
+partial def clause (e : Expr) (pos : Pos) : M A := orLeaf e pos do
+  match e with
+  | .mdata _ b => clause b pos
+  | .forallE .. => quantified e pos #[] pos
+  | _ =>
+    if let some (p, hs) ← findPhrase e pos true then return ← fill p hs pos
+    let args := e.getAppArgs
+    let two (id : String) : M A := do
+      mk id pos #[← wrap (← clause args[0]! (pos.push 1)), ← wrap (← clause args[1]! (pos.push 2))]
+    match e.getAppFn.constName?, args.size with
+    | some ``And, 2 => two "both"
+    | some ``Or, 2 => two "either"
+    | some ``Iff, 2 => mk "same" pos #[← clause args[0]! (pos.push 1), ← clause args[1]! (pos.push 2)]
+    | some ``Not, 1 => mk "fails" pos #[← clause args[0]! (pos.push 1)]
+    | some ``Exists, 2 => inlineExists e pos #[] pos
+    | some c, n =>
+      if let some m ← findMatcher c then
+        if n == m.params + 1 + m.discrs + m.alts then return ← matchValue e m pos
+      mk "holds" pos #[← wrap (← phrase e pos)]
+    | _, _ => mk "holds" pos #[← wrap (← phrase e pos)]
+
+partial def inlineExists (e : Expr) (p : Pos) (bs : Array A) (start : Pos) : M A := do
+  if e.isAppOfArity ``Exists 2 then
+    if let .lam n t b _ := e.getArg! 1 then
+      return ← withLocalDeclD n t fun fv => do
+        let x ← bind n t fv ((p.push 2).push 0) "exists"
+        inlineExists (b.instantiate1 fv) ((p.push 2).push 1) (bs.push x) start
+  if bs.isEmpty then fail "an existence statement of an unknown form"
+  mk "thereIs" start #[← many bs "oneBinder" "moreBinders" start, ← clause e p]
+
+partial def quantified (e : Expr) (pos : Pos) (bs : Array A) (start : Pos) : M A := do
+  match e with
+  | .forallE n t b _ =>
+    if !b.hasLooseBVars && (← isPropM t) then
+      if bs.isEmpty then return ← mk "implies" pos #[← clause t (pos.push 0), ← clause b (pos.push 1)]
+    else
+      return ← withLocalDeclD n t fun fv => do
+        let x ← bind n t fv (pos.push 0) "all"
+        quantified (b.instantiate1 fv) (pos.push 1) (bs.push x) start
+  | _ => pure ()
+  if bs.isEmpty then clause e pos
+  else mk "forEach" start #[← many bs "oneBinder" "moreBinders" start, ← clause e pos]
+
+end
+
+/-! ### Statements, as nested blocks -/
+
+def line (id : String) (pos : Pos) (kids : Array A) (below : Array ABlock := #[]) : M ABlock := do
+  return .mk false (← mk id pos kids) below
+
+def item (bs : Array ABlock) : M (Array ABlock) := do
+  match bs[0]? with
+  | some (ABlock.mk _ h ks) => return bs.set! 0 (.mk true h ks)
+  | none => fail "an empty entry"
+
+partial def conjuncts (e : Expr) (pos : Pos) (acc : Array (Expr × Pos) := #[]) (c : Name := ``And) : Array (Expr × Pos) :=
+  if e.isAppOfArity c 2 then conjuncts (e.getArg! 1) (pos.push 2) (acc.push (e.getArg! 0, pos.push 1)) c
+  else acc.push (e, pos)
+
+/-- Instances of the short names that occur at least twice in `e`: the term, the name, where
+it stands first. -/
+partial def aliasIn (e : Expr) (pos : Pos) : M (Array (Expr × String × Pos)) := do
+  let cfg ← read
+  if cfg.level ≥ 2 || cfg.vocabulary.aliases.isEmpty then return #[]
+  let found ← IO.mkRef (#[] : Array (Expr × String × Pos × Nat))
+  let rec go (e : Expr) (pos : Pos) : M Unit := do
+    match e with
+    | .mdata _ b => go b pos
+    | .lam _ t b _ | .forallE _ t b _ => go t (pos.push 0); go b (pos.push 1)
+    | .const .. | .app .. =>
+      if !e.hasLooseBVars then
+        if let some c := e.getAppFn.constName? then
+          for a in cfg.vocabulary.aliases do
+            if a.body.getAppFn.isConstOf c && !cfg.noAlias.contains a.text then
+              if (← matchTerm a.params a.body e pos (Array.replicate a.params none)).isSome then
+                let fs ← found.get
+                match fs.findIdx? (·.1 == e) with
+                | some i => found.set (fs.modify i fun (x, s, p, n) => (x, s, p, n + 1))
+                | none => found.set (fs.push (e, a.text, pos, 1))
+      let args := e.getAppArgs
+      for i in [0:args.size] do go args[i]! (pos.push (i + 1))
+    | _ => pure ()
+  go e pos
+  let fs := (← found.get).filter (·.2.2.2 ≥ 2)
+  let done := (← get).aliases
+  -- the same name for two terms names neither
+  return (fs.filter fun f => (fs.filter (·.2.1 == f.2.1)).size == 1 && !done.any (fun d => d.1 == f.1 || d.2 == f.2.1)).map
+    fun (x, s, p, _) => (x, s, p)
+
+/-- Lines that give names to terms that occur more than once in what follows. -/
+def aliasLines (e : Expr) (pos : Pos) : M (Array ABlock) := do
+  let mut out := #[]
+  for (x, s, p) in ← aliasIn e pos do
+    let a ← wrap (← phrase x p)
+    let t ← phrase (← inferType x) p
+    let s ← fresh s
+    modify fun st => { st with
+      aliases := st.aliases.push (x, s)
+      binders := st.binders.push { name := s, original := "", type := t, pos := p, kind := "alias" } }
+    out := out.push (← line "alias" p #[a, .tok .name s p])
+  return out
+
+mutual
+
+/-- A proposition as blocks of one level. `after`: premises stand before it, so that the
+conclusion is marked by words. -/
+partial def stmt (e : Expr) (pos : Pos) (after : Bool := false) : M (Array ABlock) := do
+  if (← read).unread.contains pos then return ← claim e pos after
+  match e with
+  | .mdata _ b => stmt b pos after
+  | .forallE .. => variables e pos #[] pos after
+  | .letE n t v b _ =>
+    let va ← wrap (← phrase v (pos.push 1))
+    withLetDecl n t v fun fv => do
+      let x ← bind n t fv (pos.push 0) "let" true
+      return #[← line "let" pos #[va, x]] ++ (← stmt (b.instantiate1 fv) (pos.push 2) after)
+  | _ =>
+    let args := e.getAppArgs
+    if e.isAppOfArity ``And 2 then return #[← line "every" pos #[] (← items (conjuncts e pos))]
+    if e.isAppOfArity ``Or 2 then return #[← line "some" pos #[] (← items (conjuncts e pos #[] ``Or))]
+    if e.isAppOfArity ``Iff 2 then
+      return #[← line "iff" pos #[] (← items #[(args[0]!, pos.push 1), (args[1]!, pos.push 2)])]
+    if e.isAppOfArity ``Exists 2 then return ← existence e pos false pos #[]
+    if e.isAppOfArity ``Not 1 && (← findPhrase e pos true).isNone then
+      let b := args[0]!
+      let p := pos.push 1
+      if b.isAppOfArity ``Exists 2 then return ← existence b p true pos #[]
+      if b.isAppOfArity ``And 2 then return #[← line "notEvery" pos #[] (← items (conjuncts b p))]
+      let id ← match b with
+        | .forallE _ t bb _ => pure (if !bb.hasLooseBVars && (← isPropM t) then "notGiven" else "notAll")
+        | _ => pure "not"
+      return #[← line id pos #[] (← items #[(b, p)])]
+    if let some c := e.getAppFn.constName? then
+      if let some m ← findMatcher c then
+        if args.size == m.params + 1 + m.discrs + m.alts then
+          let ds ← phrases ((Array.range m.discrs).map fun i => (args[m.params + 1 + i]!, pos.push (m.params + 2 + i))) pos
+          let first ← IO.mkRef false
+          let bs ← branches e m pos fun vars pats body p => do
+            if pats.any (·.isFVar) then first.set true
+            let intro ← introduce vars p
+            let ps ← phrases (pats.map (·, p.push 9)) p
+            let ks ← item (← stmt body p)
+            match intro with
+            | some i => return ABlock.mk true (← mk "caseWith" p #[i, ps]) ks
+            | none => return ABlock.mk true (← mk "case" p #[ps]) ks
+          return #[← line (if ← first.get then "casesFirst" else "cases") pos #[ds] bs]
+    claim e pos after
+
+partial def claim (e : Expr) (pos : Pos) (after : Bool) : M (Array ABlock) := do
+  let c ← clause e pos
+  if after then return #[← line "thus" pos #[] (← item #[← line "claim" pos #[c]])]
+  return #[← line "claim" pos #[c]]
+
+partial def items (es : Array (Expr × Pos)) : M (Array ABlock) := do
+  let mut out := #[]
+  for (e, p) in es do out := out ++ (← item (← stmt e p))
+  return out
+
+partial def existence (e : Expr) (p : Pos) (none_ : Bool) (start : Pos) (bs : Array A) : M (Array ABlock) := do
+  if e.isAppOfArity ``Exists 2 then
+    if let .lam n t b _ := e.getArg! 1 then
+      return ← withLocalDeclD n t fun fv => do
+        let x ← bind n t fv ((p.push 2).push 0) "exists"
+        existence (b.instantiate1 fv) ((p.push 2).push 1) none_ start (bs.push x)
+  if bs.isEmpty then fail "an existence statement of an unknown form"
+  let cs := conjuncts e p
+  let many_ := cs.size > 1
+  let below ← items cs
+  if none_ then
+    return #[← line (if many_ then "existsNoneAll" else "existsNone") start #[← many bs "oneBinder" "moreBinders" start] below]
+  if bs.size == 1 then return #[← line (if many_ then "existsAll" else "exists") start bs below]
+  return #[← line (if many_ then "existsManyAll" else "existsMany") start #[← many bs "oneBinder" "moreBinders" start] below]
+
+/-- The variables and premises at the beginning, in their order, then the rest. -/
+partial def variables (e : Expr) (pos : Pos) (bs : Array A) (start : Pos) (after : Bool) : M (Array ABlock) := do
+  let flush : M (Array ABlock) := do
+    if bs.isEmpty then return #[] else return #[← line "all" start #[← many bs "oneBinder" "moreBinders" start]]
+  match e with
+  | .forallE n t b _ =>
+    if ← isPropM t then
+      let out := (← flush) ++ (← aliasLines e pos)
+      if b.hasLooseBVars then
+        return ← withLocalDeclD n t fun fv => do
+          let below ← item (← stmt t (pos.push 0))
+          let s ← fresh (cleanName n)
+          modify fun st => { st with names := st.names.insert fv.fvarId! s }
+          return out ++ #[← line "givenNamed" pos #[.tok .name s (pos.push 0)] below] ++ (← rest (b.instantiate1 fv) (pos.push 1) true)
+      let mut ps : Array (Expr × Pos) := #[]
+      let mut cur := e
+      let mut p := pos
+      repeat
+        match cur with
+        | .forallE _ t b _ =>
+          if !b.hasLooseBVars && (← isPropM t) then
+            ps := ps.push (t, p.push 0)
+            cur := b
+            p := p.push 1
+          else break
+        | _ => break
+      return out ++ #[← line (if ps.size == 1 then "given" else "givenAll") pos #[] (← items ps)] ++ (← rest cur p true)
+    else
+      -- `∀ x ∈ l, …` for a list `l`
+      if let .forallE _ m b' _ := b then
+        if m.isAppOfArity ``Membership.mem 5 && !b'.hasLooseBVar 0 then
+          let a := m.getAppArgs
+          if a[4]! == .bvar 0 && !a[3]!.hasLooseBVar 0 && a[2]!.isAppOf ``List.instMembership &&
+              !(← read).explicit.contains pos then
+            let out ← flush
+            let out := out ++ (← aliasLines e pos)
+            let l := a[3]!.lowerLooseBVars 1 1
+            let la ← wrap (← phrase l (((pos.push 1).push 0).push 4))
+            return ← withLocalDeclD n t fun fv => do
+              let x ← bind n t fv (pos.push 0) "allIn" true
+              return out ++ #[← line "allIn" pos #[la, x]] ++
+                (← rest ((b'.lowerLooseBVars 1 1).instantiate1 fv) ((pos.push 1).push 1) after)
+      withLocalDeclD n t fun fv => do
+        let x ← bind n t fv (pos.push 0) "all"
+        variables (b.instantiate1 fv) (pos.push 1) (bs.push x) start after
+  | _ => return (← flush) ++ (← rest e pos after)
+
+partial def rest (e : Expr) (pos : Pos) (after : Bool) : M (Array ABlock) := do
+  match e with
+  | .forallE .. => variables e pos #[] pos after
+  | _ => return (← aliasLines e pos) ++ (← stmt e pos after)
+
+end
+
+/-- The reading of a definition, given as `∀ parameters, (definition applied ↔ what it stands
+for)`, or with `=` for a value. -/
+partial def definition (e : Expr) (pos : Pos) (bs : Array A) : M (Array ABlock) := do
+  match e with
+  | .forallE n t b _ =>
+    withLocalDeclD n t fun fv => do
+      let x ← bind n t fv (pos.push 0) "all"
+      definition (b.instantiate1 fv) (pos.push 1) (bs.push x)
+  | _ =>
+    let vars ← if bs.isEmpty then pure #[] else pure #[← line "all" #[] #[← many bs "oneBinder" "moreBinders" #[]]]
+    let args := e.getAppArgs
+    if e.isAppOfArity ``Iff 2 then
+      let l ← clause args[0]! (pos.push 1)
+      if args[1]!.isAppOfArity ``And 2 then
+        return vars ++ #[← line "defineAll" pos #[l] (← items (conjuncts args[1]! (pos.push 2)))]
+      return vars ++ #[← line "define" pos #[l] (← items #[(args[1]!, pos.push 2)])]
+    else
+      return vars ++ #[← line "defineValue" pos #[← wrap (← phrase args[1]! (pos.push 2)), ← wrap (← phrase args[2]! (pos.push 3))]]
+
+end Generator.Readings

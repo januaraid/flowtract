@@ -18,6 +18,12 @@ name = "flowtract-model"
 root = "Generator.Main"
 supportInterpreter = true
 
+# Development tool of this repository: prints the readings of compiled modules.
+[[lean_exe]]
+name = "flowtract-readings"
+root = "ReadingsMain"
+supportInterpreter = true
+
 # The reader of compiled artifacts: runs the reading rules of the specification
 # (Flowtract.Adapter.readAnswer) on the content the shell hands over.
 [[lean_lib]]

@@ -148,23 +148,25 @@ theorem name_nobreak {cs : Txt} (h : nameOk cs = true) : '\n' ∉ cs := by
 
 theorem tok_nobreak (G : Grammar) {scope : List Txt} {k : Tok} {cs : Txt}
     (h : G.tokOk scope k cs = true) : '\n' ∉ cs := by
+  simp only [Grammar.tokOk, Bool.and_eq_true] at h
+  replace h := h.2
   cases k with
-  | var => simp [Grammar.tokOk] at h; exact h.2
+  | var => simp [Grammar.tokOk.kindOk] at h; exact h.2
   | const =>
-    simp only [Grammar.tokOk, Bool.and_eq_true] at h
+    simp only [Grammar.tokOk.kindOk, Bool.and_eq_true] at h
     exact name_nobreak h.1.2
   | field =>
-    simp only [Grammar.tokOk, Bool.and_eq_true] at h
+    simp only [Grammar.tokOk.kindOk, Bool.and_eq_true] at h
     exact name_nobreak h.2
   | name => exact name_nobreak h
   | num =>
-    simp only [Grammar.tokOk, numOk, Bool.and_eq_true, List.all_eq_true] at h
+    simp only [Grammar.tokOk.kindOk, numOk, Bool.and_eq_true, List.all_eq_true] at h
     intro hm; exact absurd (h.1.2 _ hm) (by decide)
   | str =>
     cases cs with
     | nil => simp
     | cons c cs =>
-      simp only [Grammar.tokOk] at h
+      simp only [Grammar.tokOk.kindOk] at h
       unfold strOk at h
       split at h
       · next heq => injection heq with e1 e2; subst e1 e2; simp [strRest_nobreak _ h]
@@ -173,7 +175,7 @@ theorem tok_nobreak (G : Grammar) {scope : List Txt} {k : Tok} {cs : Txt}
     cases cs with
     | nil => simp
     | cons c cs =>
-      simp only [Grammar.tokOk] at h
+      simp only [Grammar.tokOk.kindOk] at h
       unfold leanOk at h
       split at h
       · next heq => injection heq with e1 e2; subst e1 e2; simp [leanRest_nobreak _ h]

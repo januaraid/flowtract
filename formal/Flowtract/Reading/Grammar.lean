@@ -193,6 +193,28 @@ def leanOk : Txt → Bool
   | '‹' :: cs => leanRest cs
   | _ => false
 
+/-! ### Brackets
+
+Every unsplit part and the fixed words of every rule have their Japanese brackets in pairs.
+So a part of a text that has an opening bracket without its closing one is no part of any
+structure, which the search uses (`Flowtract.Reading.parse`). -/
+
+def opensPair (c : Char) : Bool := ['「', '『', '〔', '［', '（', '《'].contains c
+def closesPair (c : Char) : Bool := ['」', '』', '〕', '］', '）', '》'].contains c
+
+/-- How many brackets are open after a text that begins with `d` open ones; nothing if one
+is closed that was not opened. -/
+def depth : Nat → Txt → Option Nat
+  | d, [] => some d
+  | d, c :: cs =>
+    if opensPair c then depth (d + 1) cs
+    else if closesPair c then (match d with | 0 => none | d + 1 => depth d cs)
+    else depth d cs
+
+def paired (cs : Txt) : Bool := depth 0 cs == some 0
+
+def Rule.paired (r : Rule) : Bool := Flowtract.Reading.paired (r.head ++ r.holes.flatMap (·.2))
+
 /-- The fixed words of a rule hold only visible characters, so no line break: a tree is one
 line. -/
 def Rule.drawn (r : Rule) : Bool :=
@@ -213,13 +235,16 @@ structure Grammar where
   /-- 型板は、節か語句で、識別子で論理の言い方を名乗れない。 -/
   own : phrases.all (fun r => r.id == phraseId && (r.cat == .clause || r.cat == .phrase)) = true
   drawn : (language ++ phrases).all Rule.drawn = true
+  paired : (language ++ phrases).all Rule.paired = true
 
 /-- The grammar of a catalog, if the rules are as a grammar requires. -/
 def Grammar.make (language phrases : List Rule) (isConst isField : Txt → Bool) : Option Grammar :=
   if ids : (phraseId :: language.map (·.id)).Nodup then
     if own : phrases.all (fun r => r.id == phraseId && (r.cat == .clause || r.cat == .phrase)) = true then
       if drawn : (language ++ phrases).all Rule.drawn = true then
-        some { language, phrases, isConst, isField, ids, own, drawn }
+        if paired : (language ++ phrases).all Rule.paired = true then
+          some { language, phrases, isConst, isField, ids, own, drawn, paired }
+        else none
       else none
     else none
   else none
@@ -228,15 +253,18 @@ def Grammar.rules (G : Grammar) : List Rule := G.language ++ G.phrases
 
 /-- Whether a text is an unsplit part of the given kind, where the names `scope` have been
 introduced. -/
-def Grammar.tokOk (G : Grammar) (scope : List Txt) : Tok → Txt → Bool
-  | .var, cs => scope.contains cs && !cs.contains '\n'
-  | .name, cs => nameOk cs
-  -- a name that was introduced hides a definition of the same name, as in Lean
-  | .const, cs => G.isConst cs && nameOk cs && !scope.contains cs
-  | .field, cs => G.isField cs && nameOk cs
-  | .num, cs => numOk cs
-  | .str, cs => strOk cs
-  | .lean, cs => leanOk cs
+def Grammar.tokOk (G : Grammar) (scope : List Txt) (k : Tok) (cs : Txt) : Bool :=
+  Flowtract.Reading.paired cs && kindOk k cs
+where
+  kindOk : Tok → Txt → Bool
+    | .var, cs => scope.contains cs && !cs.contains '\n'
+    | .name, cs => nameOk cs
+    -- a name that was introduced hides a definition of the same name, as in Lean
+    | .const, cs => G.isConst cs && nameOk cs && !scope.contains cs
+    | .field, cs => G.isField cs && nameOk cs
+    | .num, cs => numOk cs
+    | .str, cs => strOk cs
+    | .lean, cs => leanOk cs
 
 mutual
 /-- **The structures of a grammar**: every node is one of its rules, has a part of the right

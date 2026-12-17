@@ -1,0 +1,271 @@
+import Lean
+import Flowtract.Reading.Ja
+
+/-!
+# The vocabulary of a catalog, as found in the compiled modules
+
+One dictionary (`Vocabulary`) and one grammar serve a whole catalog. Neither depends on the
+proposition that is read: the way back from a text to a term is a function of the text and
+this dictionary.
+-/
+
+open Lean Meta
+open Flowtract.Reading (Cat Rule Txt Template)
+
+namespace Generator.Readings
+
+/-- A phrase declared with `reading_phrase`, `reading_noun` or `reading_word`. -/
+structure Entry where
+  name : Name
+  levels : List Name
+  /-- The parameters of the pattern. -/
+  params : Nat
+  pattern : Expr
+  body : Expr
+  rule : Rule
+  /-- For each place of the template, the number of the parameter. -/
+  places : Array Nat
+  noun : Bool
+  own : Bool
+  text : String
+  note : String
+  size : Nat
+  deriving Inhabited
+
+structure AliasEntry where
+  name : Name
+  params : Nat
+  body : Expr
+  text : String
+  deriving Inhabited
+
+/-- A declared phrase or name that is not used, or that a person should look at. -/
+structure Problem where
+  declaration : String
+  message : String
+  used : Bool := false
+
+def ruleKey (r : Rule) : String :=
+  toString (repr r.cat) ++ "|" ++ String.ofList r.head ++
+    String.join (r.holes.map fun (c, t) => "{" ++ toString (repr c) ++ "}" ++ String.ofList t)
+
+/-- The same for two templates a person could take for each other. -/
+def lookKey (r : Rule) : String := String.ofList (Flowtract.Reading.skeleton (ruleKey r).toList)
+
+/-- How many parameters, values looked at and branches a matching function has. -/
+structure Matcher where
+  params : Nat
+  discrs : Nat
+  alts : Nat
+  deriving Inhabited
+
+structure Vocabulary where
+  entries : Array Entry := #[]
+  /-- Head constant of the pattern → its phrases, the more specific first. -/
+  byHead : Std.HashMap Name (Array Entry) := {}
+  byRule : Std.HashMap String (Array Entry) := {}
+  /-- The words of a type that may stand for a variable of it → the type. -/
+  nouns : Std.HashMap String Entry := {}
+  aliases : Array AliasEntry := #[]
+  names : Std.HashMap Name (List (String × String)) := {}
+  problems : Array Problem := #[]
+  /-- Definition → the name it is shown by where it has no phrase, and back. -/
+  shown : Std.HashMap Name String := {}
+  ofShown : Std.HashMap String Name := {}
+  fields : Std.HashSet String := {}
+  matchers : Array (Name × Matcher) := #[]
+  deriving Inhabited
+
+partial def termSize : Expr → Nat
+  | .app f a => termSize f + termSize a
+  | .lam _ t b _ | .forallE _ t b _ => termSize t + termSize b
+  | .bvar _ => 0
+  | .lit _ => 3
+  | .mdata _ e => termSize e
+  | _ => 2
+
+partial def stripM (e : Expr) : Expr :=
+  e.replace fun | .mdata _ b => some (stripM b) | _ => none
+
+def strLit? (e : Expr) : MetaM (Option String) := do
+  match (← whnfR e) with
+  | .lit (.strVal s) => return some s
+  | _ => return none
+
+/-- The list `[("a", "b"), …]` as written. -/
+partial def pairs? (e : Expr) : MetaM (Option (List (String × String))) := do
+  let e ← whnfR e
+  if e.isAppOfArity ``List.nil 1 then return some []
+  if e.isAppOfArity ``List.cons 3 then
+    let p := e.getArg! 1
+    if !p.isAppOfArity ``Prod.mk 4 then return none
+    let some a ← strLit? (p.getArg! 2) | return none
+    let some b ← strLit? (p.getArg! 3) | return none
+    let some rest ← pairs? (e.getArg! 2) | return none
+    return some ((a, b) :: rest)
+  return none
+
+def jaModule : Name := `Flowtract.Reading.Ja
+
+/-- Reads one declaration of a phrase; an error is a problem shown in the catalog. -/
+def readPhrase (n module : Name) (ls : List Name) (pattern value : Expr) : MetaM (Except String Entry) := do
+  let value ← whnfR value
+  if !value.isAppOfArity ``Flowtract.Reading.Phrase.mk 5 then return .error "the declaration is not written as a literal"
+  let some text ← strLit? (value.getArg! 2) | return .error "the template is not written as a literal"
+  let noun := (value.getArg! 3).isConstOf ``Bool.true
+  let note := (← strLit? (value.getArg! 4)).getD ""
+  let some t := Template.ofText text | return .error (Flowtract.Reading.TemplateProblem.braces).message
+  let own := module != jaModule
+  let pattern := stripM pattern
+  lambdaTelescope pattern fun xs body => do
+    let mut shown : Array String := #[]
+    let mut kinds : Std.HashMap String (Cat × Nat) := {}
+    let mut i := 0
+    for x in xs do
+      let d ← x.fvarId!.getDecl
+      let s := d.userName.eraseMacroScopes.toString
+      if d.binderInfo.isExplicit then
+        shown := shown.push s
+        kinds := kinds.insert s (if d.type.isProp then .clause else .phrase, i)
+      i := i + 1
+    if let .error p := t.check shown.toList own then return .error p.message
+    let isP ← isProp body
+    let rule := t.rule Flowtract.Reading.phraseId (if isP then .clause else .phrase) fun s => ((kinds[s]?).map (·.1)).getD .phrase
+    let places := (t.places.map fun p => ((kinds[p.1]?).map (·.2)).getD 0).toArray
+    let abs := body.abstract xs
+    return .ok { name := n, levels := ls, params := xs.size, pattern, body := abs, rule, places, noun, own, text, note, size := termSize abs }
+
+def jaRules : Std.HashMap String Rule := Flowtract.Reading.Ja.rules.foldl (fun m r => m.insert r.id r) {}
+
+/-- The types of the declarations of words; they are no part of the catalog's content. -/
+def vocabularyTypes : List Name :=
+  [``Flowtract.Reading.Phrase, ``Flowtract.Reading.Alias, ``Flowtract.Reading.VariableNames]
+
+/-- All declarations of words in the loaded modules. The language module has the same words
+for an operation on several types (which is meant is decided by the types on the way back).
+Two phrases of a project with the same words, or with words that look the same, are both
+refused, as are words of the language. -/
+def collect : MetaM Vocabulary := do
+  let env ← getEnv
+  let mut found : Array Entry := #[]
+  let mut v : Vocabulary := {}
+  for (m, data) in env.header.moduleNames.zip env.header.moduleData do
+    if m.getRoot == `Init || m.getRoot == `Std || m.getRoot == `Lean then continue
+    for ci in data.constants do
+      let .defnInfo d := ci | continue
+      let h := d.type.getAppFn
+      let bad (m : String) : Problem := ⟨(privateToUserName d.name).toString, m, false⟩
+      if h.isConstOf ``Flowtract.Reading.Phrase then
+        let r ← try readPhrase d.name m d.levelParams d.type.appArg! d.value catch e => pure (.error (← e.toMessageData.toString))
+        match r with
+        | .ok e => found := found.push e
+        | .error e => v := { v with problems := v.problems.push (bad e) }
+      else if h.isConstOf ``Flowtract.Reading.Alias then
+        let value ← whnfR d.value
+        let some s ← strLit? value.appArg!
+          | v := { v with problems := v.problems.push (bad "the name is not written as a literal") }
+        let rec under (e : Expr) (n : Nat) : Expr × Nat := match e with
+          | .lam _ _ b _ => under b (n + 1)
+          | e => (e, n)
+        let (b, n) := under (stripM d.type.appArg!) 0
+        if !Flowtract.Reading.nameOk s.toList then
+          v := { v with problems := v.problems.push (bad "the name cannot be used") }
+        else v := { v with aliases := v.aliases.push ⟨d.name, n, b, s⟩ }
+      else if h.isConstOf ``Flowtract.Reading.VariableNames then
+        let value ← whnfR d.value
+        let target := d.type.appArg!.getAppFn
+        match target.constName?, ← pairs? value.appArg! with
+        | some t, some ps =>
+          if v.names.contains t then
+            v := { v with problems := v.problems.push (bad s!"the variables of {t} are named twice") }
+          else
+            for (k, s) in ps do
+              if !Flowtract.Reading.nameOk s.toList then
+                v := { v with problems := v.problems.push (bad s!"the name {s} cannot be used; {k} is shown") }
+            v := { v with names := v.names.insert t ps }
+        | _, _ => v := { v with problems := v.problems.push (bad "the names are not written as literals") }
+  let lang : Std.HashSet String := Flowtract.Reading.Ja.rules.foldl (fun s r => s.insert (lookKey r)) {}
+  let mut groups : Std.HashMap String (Array Entry) := {}
+  for e in found do
+    groups := groups.insert (lookKey e.rule) ((groups[lookKey e.rule]?.getD #[]).push e)
+  let mut entries : Array Entry := #[]
+  for e in found do
+    let others := (groups[lookKey e.rule]!).filter (·.name != e.name)
+    let bad (m : String) (used := false) : Problem := ⟨(privateToUserName e.name).toString, m, used⟩
+    if lang.contains (lookKey e.rule) then
+      v := { v with problems := v.problems.push (bad "the template has the words of a construct of the language") }
+    else if e.own && !others.isEmpty then
+      v := { v with problems := v.problems.push (bad s!"the template is, or looks like, the one of {", ".intercalate (others.toList.map (·.name.toString))}") }
+    else
+      if e.own then
+        for w in Flowtract.Reading.notable do
+          if Flowtract.Reading.occurs w.toList e.text.toList then
+            v := { v with problems := v.problems.push (bad s!"the template has the word {w}, which a reader could take for a part of the logic" true) }
+      entries := entries.push e
+  let sorted := entries.qsort fun a b => a.size > b.size || (a.size == b.size && a.name.toString < b.name.toString)
+  let mut byHead : Std.HashMap Name (Array Entry) := {}
+  let mut byRule : Std.HashMap String (Array Entry) := {}
+  let mut nouns : Std.HashMap String Entry := {}
+  for e in sorted do
+    if let some c := e.body.getAppFn.constName? then
+      byHead := byHead.insert c ((byHead[c]?.getD #[]).push e)
+      byRule := byRule.insert (ruleKey e.rule) ((byRule[ruleKey e.rule]?.getD #[]).push e)
+      if e.noun && e.params == 0 then nouns := nouns.insert e.text e
+    else v := { v with problems := v.problems.push ⟨e.name.toString, "the term does not begin with a definition", false⟩ }
+  return { v with entries := sorted, byHead, byRule, nouns }
+
+/-! ### Names of definitions without a phrase -/
+
+def userName (n : Name) : Name := (privateToUserName? n).getD n
+
+def isMatcherName (c : Name) : Bool :=
+  match userName c with
+  | .str _ s => s.startsWith "match_"
+  | _ => false
+
+def matcherOf (c : Name) : MetaM (Option Matcher) := do
+  if !isMatcherName c then return none
+  let some ci := (← getEnv).find? c | return none
+  forallTelescope ci.type fun xs _ => do
+    let mut at_ : Option Nat := none
+    let mut arity := 0
+    for i in [0:xs.size] do
+      let d ← xs[i]!.fvarId!.getDecl
+      if at_.isNone && d.userName.eraseMacroScopes == `motive then
+        at_ := some i
+        arity ← forallTelescope d.type fun ys _ => pure ys.size
+    let some m := at_ | return none
+    return some ⟨m, arity, xs.size - m - 1 - arity⟩
+
+/-- The definitions `used` in the catalog, each with the shortest end of its name that no
+other has and that can be shown; the fields of their structures; the matching functions. -/
+def Vocabulary.withNames (v : Vocabulary) (env : Environment) (used : Array Name) : MetaM Vocabulary := do
+  let tails (n : Name) : List String :=
+    let cs := (userName n).componentsRev.map (·.toString (escape := false))
+    (List.range cs.length).map fun i => ".".intercalate (cs.take (i + 1)).reverse
+  let mut count : Std.HashMap String Nat := {}
+  for n in used do
+    for t in tails n do count := count.insert t (count.getD t 0 + 1)
+  let mut shown : Std.HashMap Name String := {}
+  let mut ofShown : Std.HashMap String Name := {}
+  let mut fields : Std.HashSet String := {}
+  let mut matchers := #[]
+  for n in used do
+    if isMatcherName n then
+      if let some m ← matcherOf n then matchers := matchers.push (n, m)
+      continue
+    -- a whole name stands for its definition, also if it is the end of other names
+    let ok (t : String) : Bool :=
+      (count.getD t 0 == 1 || t == (userName n).toString (escape := false)) && Flowtract.Reading.nameOk t.toList
+    -- a constructor `mk`, a lemma `rec` and the like say nothing without their type
+    let short (t : String) : Bool := t.length < 3
+    if let some t := (tails n).find? (fun t => ok t && !short t) <|> (tails n).find? ok then
+      shown := shown.insert n t
+      ofShown := ofShown.insert t n
+    if let some info := getStructureInfo? env n then
+      for f in info.fieldNames do
+        let f := f.toString (escape := false)
+        if Flowtract.Reading.nameOk f.toList then fields := fields.insert f
+  return { v with shown, ofShown, fields, matchers }
+
+end Generator.Readings

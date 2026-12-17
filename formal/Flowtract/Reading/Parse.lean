@@ -128,6 +128,71 @@ theorem mem_writers (G : Grammar) {scope : List Txt} {c : Cat} {cs : Txt} {r : R
   | none => rfl
   | some x => have := node_last G hk hl; rw [ht] at this; simp [this]
 
+/-! ## Brackets are closed where they were opened -/
+
+theorem depth_append : ∀ (a b : Txt) (d : Nat), depth d (a ++ b) = (depth d a).bind (depth · b)
+  | [], _, _ => rfl
+  | c :: a, b, d => by
+    simp only [List.cons_append, depth]
+    split
+    · exact depth_append a b _
+    · split
+      · cases d with
+        | zero => rfl
+        | succ d => exact depth_append a b d
+      · exact depth_append a b d
+
+theorem depth_shift (k : Nat) : ∀ (a : Txt) (d e : Nat), depth d a = some e → depth (d + k) a = some (e + k)
+  | [], d, e, h => by simp only [depth, Option.some.injEq] at h ⊢; omega
+  | c :: a, d, e, h => by
+    simp only [depth] at h ⊢
+    split at h
+    · next ho => rw [ite_eq_left ho]; have := depth_shift k a _ _ h; rwa [Nat.add_right_comm] at this
+    · next ho =>
+      rw [ite_eq_right ho]
+      split at h
+      · next hc =>
+        rw [ite_eq_left hc]
+        cases d with
+        | zero => cases h
+        | succ d => rw [Nat.add_right_comm]; exact depth_shift k a d e h
+      · next hc => rw [ite_eq_right hc]; exact depth_shift k a d e h
+
+theorem paired_depth {cs : Txt} (h : paired cs = true) (d : Nat) : depth d cs = some d := by
+  have := depth_shift d cs 0 0 (by simpa [paired] using h)
+  simpa using this
+
+mutual
+/-- **The brackets of every part are in pairs.** -/
+theorem tree_paired (G : Grammar) : ∀ (t : Tree) (scope : List Txt) (c : Cat), t.Ok G scope c → paired t.text = true
+  | .tok k cs, scope, c, h => by
+    have := h.2
+    simp only [Grammar.tokOk, Bool.and_eq_true] at this
+    exact this.1
+  | .node r ks, scope, c, h => by
+    have hr := List.all_eq_true.1 G.paired r h.1
+    simp only [Rule.paired, paired, beq_iff_eq] at hr
+    rw [depth_append] at hr
+    simp only [Tree.text, paired, beq_iff_eq]
+    rw [depth_append, ← hr]
+    congr 1
+    funext d
+    exact kids_depth G ks r.holes scope d h.2.2
+theorem kids_depth (G : Grammar) : ∀ (ks : Kids) (hs : List (Cat × Txt)) (scope : List Txt) (d : Nat),
+    ks.Ok G scope hs → depth d (ks.fill hs) = depth d (hs.flatMap (·.2))
+  | .nil, hs, scope, d, h => by
+    have h : hs = [] := h
+    subst h; rfl
+  | .cons t ks, [], scope, d, h => absurd h (by simp [Kids.Ok])
+  | .cons t ks, (c, b) :: hs, scope, d, h => by
+    have ht := paired_depth (tree_paired G t scope c h.1) d
+    simp only [Kids.fill, List.flatMap_cons]
+    rw [depth_append, ht, Option.bind_some, depth_append, depth_append]
+    congr 1
+    funext e
+    exact kids_depth G ks hs _ e h.2
+end
+
 structure WritersEntry (G : Grammar) where
   cat : Cat
   last : Option Char
@@ -208,7 +273,7 @@ def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) 
     (scope : List Txt) (cs : Txt) (i : Nat) (hi : i ≤ cs.length) (rest : Txt) (hrest : rest = cs.drop i)
     (tab : Tab G) :
     { r : Res Kids // r.Says (At G scope c after hs cs i) } × Tab G :=
-  if hp : after <+: rest ∧ (hs = [] → after.length = rest.length) then
+  if hp : after <+: rest ∧ (hs = [] → after.length = rest.length) ∧ paired (cs.take i) = true then
     match rec scope c (cs.take i) tab with
     | (⟨.none, h⟩, tab) =>
       (⟨.none, fun ks hk => by
@@ -245,7 +310,7 @@ def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) 
       subst hrest
       obtain ⟨t, r, rfl, _⟩ := hk.2
       have hk := (at_iff hi t r).1 hk
-      refine hp ⟨hk.2.1, fun he => ?_⟩
+      refine hp ⟨hk.2.1, fun he => ?_, hk.1.2 ▸ tree_paired G t _ _ hk.1.1⟩
       subst he
       obtain ⟨ho, hf⟩ : CandK G _ [] _ r := hk.2.2
       cases r with

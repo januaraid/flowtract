@@ -88,10 +88,12 @@ def words : List (String × Cat × String) := [
   ("apply", .phrase, "{phrase}（{phrases}）"),
   ("inFull", .phrase, "{phrase}［補足：書かれていない引数は、順に{phrases}］"),
   ("typed", .phrase, "{phrase}型の値として書いた「{phrase}」"),
+  ("char", .phrase, "文字{phrase}"),
   ("list", .phrase, "［{phrases}］"),
   ("function", .phrase, "〔{binders}を受け取り、{phrase}を返す関数〕"),
   ("condition", .phrase, "〔{binders}についての条件「{clause}」〕"),
   ("valueByCase", .phrase, "{phrases}に応じて決まる値《{branches}》"),
+  ("letIn", .phrase, "〔{phrase}を{binder}と置いたときの、{phrase}〕"),
   ("updated", .phrase, "{phrase}の{changes}変え、ほかの項目をそのままにしたもの"),
   ("record", .phrase, "{phrase}〔{changes}〕"),
   ("fieldOf", .phrase, "{phrase}の{field}"),
@@ -247,7 +249,7 @@ reading_word or_ (a b : Bool) : "〔{a}または{b}（真偽値の計算）〕" 
 reading_word beq {α : Type u} [BEq α] (a b : α) : "〔{a}と{b}が等しいかどうか〕" := a == b
 reading_word bne_ {α : Type u} [BEq α] (a b : α) : "〔{a}と{b}が異なるかどうか〕" := a != b
 reading_word beqTrue {α : Type u} [BEq α] (a b : α) : "{a}と{b}は等しいと判定される" := (a == b) = true
-reading_word decide_ (p : Prop) [Decidable p] : "〔{p}かどうか〕" := decide p
+reading_word decide_ (p : Prop) [Decidable p] : "〔「{p}」かどうか〕" := decide p
 reading_word ite_ {α : Sort u} (c : Prop) [Decidable c] (a b : α) : "〔「{c}」なら{a}、そうでなければ{b}〕" := if c then a else b
 
 reading_word nil {α : Type u} : "空のリスト" := @List.nil α
