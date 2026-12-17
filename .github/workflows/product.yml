@@ -41,7 +41,7 @@
 #                    fixture to the printed report, with a small test requirement system that has a proof and
 #                    the cases that must not be established; the two parts are the whole script, every section
 #                    in exactly one, which the script checks); `counterexample` —
-#                    scripts/check_counterexample.py and, in a run started by hand and on Linux x86_64 only,
+#                    scripts/check_counterexample.py, scripts/check_saved_results.py and, in a run started by hand and on Linux x86_64 only,
 #                    scripts/check_verify_mathlib.py after lake has fetched Mathlib for the example project
 #                    (the only step that fetches a Lean package from the network). Apart from that step it
 #                    connects to nothing; a passing job says that the product path delivers what the verifier
@@ -127,6 +127,7 @@ on:
       - "scripts/check_translate.py"
       - "scripts/check_verify.py"
       - "scripts/check_counterexample.py"
+      - "scripts/check_saved_results.py"
       - "scripts/check_verify_mathlib.py"
       - "scripts/check_no_local_paths.py"
       - "scripts/check_no_compiler.py"
@@ -425,6 +426,13 @@ jobs:
         if: matrix.part == 'counterexample'
         run: |
           $PY scripts/check_counterexample.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop
+
+      # Saving a verification result and reading it back for the catalog (copies of the fixture projects).
+      - name: Check the saved verification results
+        if: matrix.part == 'counterexample'
+        run: |
+          $PY scripts/check_saved_results.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
             "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop
 
       # A project that uses an external Lean package (Mathlib). Only in a run started by hand and only on

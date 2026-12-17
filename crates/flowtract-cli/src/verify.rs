@@ -6,11 +6,11 @@
 //!    end of the run, which is printed as it is, or `proceed` with the resource limits of the run, the end to
 //!    print when one of them stops it, and the plan: whether the proofs are built and loaded, whether a
 //!    pipeline is translated and with which options, which modules of the formal package the semantics digest
-//!    needs, and the files `--out` will receive as far as the command line names them. This first call is
+//!    needs, and the files `--out` and `--save-result` will receive as far as the command line names them. This first call is
 //!    not bounded; the time it takes counts towards the time limit;
 //! 2. reads `flowtract.toml` of the directory `--project` names. **A project without a usable `[verify]`
 //!    table ends the run here, decided by this code: unusable input (3)**;
-//! 3. with `--out` and file names known from the plan: asks whether the files may be written (step 9) before
+//! 3. with `--out` or `--save-result` and file names known from the plan: asks whether the files may be written (step 9) before
 //!    anything is run, so that a refused output does not come after a long run;
 //! 4. (nothing the run judges is read before step 5 has the lock of the build area: until the confirmation
 //!    review of this design the compiled artifacts were read here, before the lock was waited for, and a
@@ -151,7 +151,7 @@ use crate::workspace::{self, Refusal, Workspace};
 use crate::{shown, Outcome};
 
 /// What `verify`, `check` and `instruct` do and what they do not restrict, as stated in the usage text.
-pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake, in the build area of Flowtract inside the project (the directory .flowtract: every run takes the lock of the area, waiting while another run of the project is going on, removes .flowtract/build, copies into it the sources of the project and of every package lake-manifest.json names by a local path as they are then — directories named .lake, .flowtract and .git are left out, and no link is followed: a symbolic link or junction there that leads to a file or a directory ends the run with 3 — and runs lake build in the copy for the modules flowtract.toml names under [verify], first the specification, then the proofs; what is verified is the content of that copy, also when a source is edited while the run is going on; nothing an earlier run compiled of the project or of those packages is used again; packages pinned to a git revision are used as lake finds them, each in its directory of the packages directory of the project, and so is the formal package of Flowtract; the build directory .lake/build of the project is neither read nor changed; the compiled Dataform or dbt artifacts are read under the same lock, in the same two readings as the sources, so that sources and artifacts are those of one moment (every file is read twice and must be the same file with the same bytes, size and times at both readings; not seen: a write through a memory mapping that is undone between the readings, times that are set back; links at or above the paths the caller names (--project, every --compiled option) and above the directory of a package named by a local path are followed: all these paths are resolved in one step after the run has the lock, the entries on the way to each (of a link: which entry it is, its times and its target; of any other entry: which entry it is) are taken then and again after everything was read twice and must be the same, and a project path that leads to another directory than when the run began ends the run with 3; a path whose way through a link this program cannot take itself ends the run with 3; not seen: a link on the way that is pointed elsewhere and pointed back in quick succession between the two looks (on Windows the change time of a junction follows such a change with a lag), and a directory on the way that is no link and is exchanged by renames and exchanged back in between; what is looked at before the lock is taken — whether the project has a flowtract.toml with a [verify] table, a lakefile.toml and a manifest, and where its build area is — only ends a run early and is looked at again in the copy); a project with a lakefile.lean ends with 4, and so does a project that names by a local path a package that has a lakefile.lean or for which the manifest names another configuration file than lakefile.toml; a project without lake-manifest.json ends with 3 (run lake update once), sources or artifacts that keep changing while they are read with 3 (a file inside the project that a program keeps writing has this effect); a compiled specification that is not, when it is judged, the one the first phase gave ends the run with 3; building runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch and build what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated and nobody changed since (the first line of each of the three files of instruct carries the SHA-256 of the rest), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
+pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake, in the build area of Flowtract inside the project (the directory .flowtract: every run takes the lock of the area, waiting while another run of the project is going on, removes .flowtract/build, copies into it the sources of the project and of every package lake-manifest.json names by a local path as they are then — directories named .lake, .flowtract and .git are left out, and no link is followed: a symbolic link or junction there that leads to a file or a directory ends the run with 3 — and runs lake build in the copy for the modules flowtract.toml names under [verify], first the specification, then the proofs; what is verified is the content of that copy, also when a source is edited while the run is going on; nothing an earlier run compiled of the project or of those packages is used again; packages pinned to a git revision are used as lake finds them, each in its directory of the packages directory of the project, and so is the formal package of Flowtract; the build directory .lake/build of the project is neither read nor changed; the compiled Dataform or dbt artifacts are read under the same lock, in the same two readings as the sources, so that sources and artifacts are those of one moment (every file is read twice and must be the same file with the same bytes, size and times at both readings; not seen: a write through a memory mapping that is undone between the readings, times that are set back; links at or above the paths the caller names (--project, every --compiled option) and above the directory of a package named by a local path are followed: all these paths are resolved in one step after the run has the lock, the entries on the way to each (of a link: which entry it is, its times and its target; of any other entry: which entry it is) are taken then and again after everything was read twice and must be the same, and a project path that leads to another directory than when the run began ends the run with 3; a path whose way through a link this program cannot take itself ends the run with 3; not seen: a link on the way that is pointed elsewhere and pointed back in quick succession between the two looks (on Windows the change time of a junction follows such a change with a lag), and a directory on the way that is no link and is exchanged by renames and exchanged back in between; what is looked at before the lock is taken — whether the project has a flowtract.toml with a [verify] table, a lakefile.toml and a manifest, and where its build area is — only ends a run early and is looked at again in the copy); a project with a lakefile.lean ends with 4, and so does a project that names by a local path a package that has a lakefile.lean or for which the manifest names another configuration file than lakefile.toml; a project without lake-manifest.json ends with 3 (run lake update once), sources or artifacts that keep changing while they are read with 3 (a file inside the project that a program keeps writing has this effect); a compiled specification that is not, when it is judged, the one the first phase gave ends the run with 3; building runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch and build what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, verify --save-result <dir> writes the result of the run into one file <target>.flowtract-result.json there, made for keeping it in the repository and reviewing it (the same bytes for the same input; no time, no path of this machine), also when the verification is not established, but only if the run has a report; nothing is saved without this option; WARNING: that file contains the compiled SQL of the target and of its dependency closure with every literal, table and column names, requirement texts, the names of nodes that were not analysed and the data of counterexamples, which can be confidential, and whether it is committed, shared or published is the decision of the user; a saved result is never an input of verify, docs --results shows it; instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated and nobody changed since (the first line of a saved result and of each of the three files of instruct carries the SHA-256 of the rest), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
 
 const INPUT_SCHEMA: &str = "flowtract-verify-input/1";
 const STEP_SCHEMA: &str = "flowtract-verify-step/1";
@@ -194,6 +194,8 @@ struct End {
     stdout: String,
     stderr: String,
     files: Vec<(String, String)>,
+    /// The files for `--save-result`.
+    saved: Vec<(String, String)>,
 }
 
 fn end_of(step: &Value) -> Result<End, Outcome> {
@@ -209,11 +211,11 @@ fn end_of(step: &Value) -> Result<End, Outcome> {
         },
         _ => return Err(protocol("no exit code")),
     };
-    let files = match step.get("files") {
-        Some(Value::Arr(fs)) => fs.iter().map(|f| Ok((text(f, "name")?.to_string(), text(f, "content")?.to_string()))).collect::<Result<Vec<_>, Outcome>>()?,
-        _ => return Err(protocol("no list of files")),
+    let files = |key: &str| match step.get(key) {
+        Some(Value::Arr(fs)) => fs.iter().map(|f| Ok((text(f, "name")?.to_string(), text(f, "content")?.to_string()))).collect::<Result<Vec<_>, Outcome>>(),
+        _ => Err(protocol(format!("no list {}", key))),
     };
-    Ok(End { code, stdout: text(step, "stdout")?.to_string(), stderr: text(step, "stderr")?.to_string(), files })
+    Ok(End { code, stdout: text(step, "stdout")?.to_string(), stderr: text(step, "stderr")?.to_string(), files: files("files")?, saved: files("saved")? })
 }
 
 fn step_of(answer: &str) -> Result<Value, Outcome> {
@@ -231,6 +233,8 @@ struct Plan {
     translate_options: Vec<(String, String)>,
     semantics_modules: Vec<String>,
     files: Vec<String>,
+    /// The names of the files `--save-result` can receive.
+    saved: Vec<String>,
 }
 
 /// One call of the verifier.
@@ -280,7 +284,7 @@ fn worded(operation: &str, options: &[(String, String)], tools: &VerifyTools, o:
     let document = obj(vec![("options", pairs(options)), ("kind", Value::s(kind)), ("message", Value::s(&message)), ("cause", Value::s(cause))]);
     let worded = ask(tools, &["--shell-end", operation], &[], document.text(), None).and_then(|a| step_of(&a)).and_then(|s| end_of(&s));
     match worded {
-        Ok(end) if end.code == exit && end.files.is_empty() => Outcome::Final { code: exit, stdout: Some(end.stdout), stderr: end.stderr },
+        Ok(end) if end.code == exit && end.files.is_empty() && end.saved.is_empty() => Outcome::Final { code: exit, stdout: Some(end.stdout), stderr: end.stderr },
         _ if values(options, "format").first() == Some(&"json") => {
             let mut members = vec![("schema", Value::s(schema_of(operation))), ("message", Value::s(&message))];
             if operation == "verify" {
@@ -339,7 +343,7 @@ fn command_line(operation: &str, options: &[(String, String)], tools: &VerifyToo
     let stopped_end = |name: &str| -> Result<(i32, String, String), Outcome> {
         let stated = checked.get("interrupted").and_then(|i| i.get(name)).ok_or_else(|| protocol(format!("no end for the {} limit", name)))?;
         let end = end_of(stated)?;
-        if !end.files.is_empty() || end.code != 5 {
+        if !end.files.is_empty() || !end.saved.is_empty() || end.code != 5 {
             return Err(protocol("an interrupted run with a file to write or an exit code other than 5"));
         }
         Ok((end.code, end.stdout, end.stderr))
@@ -356,7 +360,7 @@ fn command_line(operation: &str, options: &[(String, String)], tools: &VerifyToo
             .collect::<Result<Vec<_>, Outcome>>()?,
         _ => return Err(protocol("no pipeline options")),
     };
-    let plan = Plan { pipeline: flag(plan, "pipeline")?, proofs: flag(plan, "proofs")?, translate_options, semantics_modules: texts(plan, "semanticsModules")?, files: texts(plan, "files")? };
+    let plan = Plan { pipeline: flag(plan, "pipeline")?, proofs: flag(plan, "proofs")?, translate_options, semantics_modules: texts(plan, "semanticsModules")?, files: texts(plan, "files")?, saved: texts(plan, "saved")? };
     let deadline = started.checked_add(Duration::from_secs(seconds)).ok_or_else(|| protocol("a time limit that cannot be applied"))?;
     Ok((Run { bounds: Bounds { deadline, memory: megabytes.saturating_mul(1 << 20) }, on_time: stopped_end("time")?, on_memory: stopped_end("memory")? }, plan))
 }
@@ -470,38 +474,49 @@ fn permitted(operation: &str, out: &Path, names: &[String], overwrite: bool, inp
     Ok((dir, free))
 }
 
-/// Writes the files: each completely under another name, then all moved to their names.
-fn write_files(operation: &str, out: &Path, files: &[(String, String)], overwrite: bool, inputs: &Inputs, tools: &VerifyTools, run: &Run, gate: &Gate) -> Result<(), Outcome> {
-    let names: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
-    let (dir, free) = permitted(operation, out, &names, overwrite, inputs, tools, run)?;
+/// The files for one directory: the directory as typed, and name and content of each.
+type Place<'a> = (&'a Path, &'a [(String, String)]);
+
+/// Writes the files of every place: all are judged first, then each is written completely under another
+/// name, then all are moved to their names.
+fn write_files(operation: &str, places: &[Place], overwrite: bool, inputs: &Inputs, tools: &VerifyTools, run: &Run, gate: &Gate) -> Result<(), Outcome> {
+    // (directory as typed, directory, name, content, whether the name was free)
+    let mut files: Vec<(&Path, PathBuf, &String, &String, bool)> = Vec::new();
+    for (out, of) in places {
+        let names: Vec<String> = of.iter().map(|(n, _)| n.clone()).collect();
+        let (dir, free) = permitted(operation, out, &names, overwrite, inputs, tools, run)?;
+        files.extend(of.iter().zip(free).map(|((n, c), f)| (*out, dir.clone(), n, c, f)));
+    }
     bounded::write_once(gate, || {
-        match fs::symlink_metadata(&dir) {
-            Ok(m) if m.is_dir() => {}
-            Ok(_) => return Err(Outcome::Input(format!("output {} exists and is not a directory: nothing was written and nothing was delivered", out.display()))),
-            Err(_) => fs::create_dir_all(&dir).map_err(|e| failed(format!("output directory {}: {}", out.display(), e)))?,
+        for (out, dir, ..) in &files {
+            match fs::symlink_metadata(dir) {
+                Ok(m) if m.is_dir() => {}
+                Ok(_) => return Err(Outcome::Input(format!("output {} exists and is not a directory: nothing was written and nothing was delivered", out.display()))),
+                Err(_) => fs::create_dir_all(dir).map_err(|e| failed(format!("output directory {}: {}", out.display(), e)))?,
+            }
         }
-        let beside = |name: &str| dir.join(format!(".{}.{}.new", name, std::process::id()));
+        let beside = |dir: &Path, name: &str| dir.join(format!(".{}.{}.new", name, std::process::id()));
         let clean = || {
-            for (name, _) in files {
-                let _ = fs::remove_file(beside(name));
+            for (_, dir, name, ..) in &files {
+                let _ = fs::remove_file(beside(dir, name));
             }
         };
-        for (name, content) in files {
-            let written = fs::OpenOptions::new().write(true).create_new(true).open(beside(name)).and_then(|mut f| f.write_all(content.as_bytes()).and_then(|_| f.sync_all()));
+        for (out, dir, name, content, _) in &files {
+            let written = fs::OpenOptions::new().write(true).create_new(true).open(beside(dir, name)).and_then(|mut f| f.write_all(content.as_bytes()).and_then(|_| f.sync_all()));
             if let Err(e) = written {
                 clean();
                 return Err(failed(format!("output file {} in {}: {}; no file of this run was put in place", name, out.display(), e)));
             }
         }
         // a name that was free must still be free
-        for ((name, _), free) in files.iter().zip(&free) {
+        for (out, dir, name, _, free) in &files {
             if *free && fs::symlink_metadata(dir.join(name)).is_ok() {
                 clean();
                 return Err(Outcome::Input(format!("the file {} appeared in the output directory {} during the run: nothing was written and nothing was delivered", name, out.display())));
             }
         }
-        for (at, (name, _)) in files.iter().enumerate() {
-            if let Err(e) = fs::rename(beside(name), dir.join(name)) {
+        for (at, (out, dir, name, ..)) in files.iter().enumerate() {
+            if let Err(e) = fs::rename(beside(dir, name), dir.join(name)) {
                 clean();
                 return Err(failed(format!("output file {} in {}: {}; {} of {} files of this run were put in place before", name, out.display(), e, at, files.len())));
             }
@@ -517,6 +532,7 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
         return Err(protocol("the command line was accepted without --project"));
     };
     let out = values(options, "out").first().map(PathBuf::from);
+    let save = values(options, "save-result").first().map(PathBuf::from);
     let overwrite = values(options, "overwrite").first() == Some(&"yes");
     let because = |cause: &str, o: Outcome| shell_end_because(operation, options, tools, o, cause);
     let refused = |r: Refusal| match r {
@@ -545,6 +561,9 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
     // --- the output, before anything is run
     if let (Some(out), false) = (&out, plan.files.is_empty()) {
         permitted(operation, out, &plan.files, overwrite, &inputs, tools, run)?;
+    }
+    if let (Some(dir), false) = (&save, plan.saved.is_empty()) {
+        permitted(operation, dir, &plan.saved, overwrite, &inputs, tools, run)?;
     }
 
     // --- the build area: locked (after waiting for another run), cleared; then the sources are copied
@@ -695,11 +714,16 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
                 let end = end_of(&step)?;
                 // what the verifier read as the specification still has the bytes of the first phase
                 unchanged("looked at after the verifier had read the project")?;
-                if !end.files.is_empty() {
-                    let Some(out) = out.as_deref() else {
-                        return Err(protocol("files to write without --out"));
-                    };
-                    write_files(operation, out, &end.files, overwrite, &inputs, tools, run, gate)?;
+                let mut places: Vec<Place> = Vec::new();
+                for (named, files, what) in [(&out, &end.files, "--out"), (&save, &end.saved, "--save-result")] {
+                    match named {
+                        _ if files.is_empty() => {}
+                        Some(dir) => places.push((dir, files)),
+                        None => return Err(protocol(format!("files to write without {}", what))),
+                    }
+                }
+                if !places.is_empty() {
+                    write_files(operation, &places, overwrite, &inputs, tools, run, gate)?;
                 }
                 return Ok(ended(end));
             }

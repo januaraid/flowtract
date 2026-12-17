@@ -254,7 +254,7 @@ def trustStatements : List String :=
     "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, and that nothing outside the dependency closure writes the tables is not established.",
     "The semantics digest identifies the formal semantics the goals are stated in. That the value built into the tool is the digest of the definitions compiled into the tool, the reading of the Lean environment it is computed from, and the hash function, are trusted.",
     "The identification of the specification, of statements, assumptions and proofs is computed from the compiled project by the verifier; it identifies what was checked and manages no versions. The report is computed from the target, the columns and the declared tables of the named statements and assumptions; their propositional content is read by the Lean kernel only.",
-    "A file in the output directory is replaced without --overwrite only when it is a file Flowtract generated and nobody has changed since: the first line of the generated goals module, of the work package and of the instruction text carries the SHA-256 of all the rest of the file, and a file whose first line is not that line for its present content is left as it is. So a change you make to a generated file is not overwritten unless you ask for it (or write the hash of the changed text into the first line yourself)." ]
+    "A file in the output directory is replaced without --overwrite only when it is a file Flowtract generated and nobody has changed since: the first line of the generated goals module, of the work package, of the instruction text and of a saved verification result carries the SHA-256 of all the rest of the file, and a file whose first line is not that line for its present content is left as it is. So a change you make to a generated file is not overwritten unless you ask for it (or write the hash of the changed text into the first line yourself)." ]
 
 /-- What a proved postcondition does not say; written next to every proposition of the
 kind `post` that is reported as proved.
@@ -974,6 +974,64 @@ def reasonJson (o : Cli.Outcome) : Json :=
   | .checked n => .obj [("code", .str "checked"), ("problems", nat n)]
   | .delivered => .obj [("code", .str "delivered")]
 
+/-- **The members of the report that hold its results**: the conditions of an established
+verification, the result of every proposition and of normal execution, the confirmed
+counterexamples, the conditions without a proposition, the assumptions by class, the
+closure, the evidence that was not used, the outside premises. The report
+(`reportJson`) and the saved result (`Flowtract.Verify.Saved.document`) are written with the
+same members.
+
+意味: 報告のうち、結果を持つ項目の並び。検証の報告（`reportJson`）と、保存する検証結果
+（`Flowtract.Verify.Saved.document`）は、どちらもこの同じ項目で書く。 -/
+def resultMembers (i : Input) (r : Report) : List (String × Json) :=
+  [("conditions", .arr (r.conditions.map fun c =>
+      .obj [("condition", .str (conditionName c.1)), ("holds", .bool c.2)])),
+   ("propositions", .arr ((businessRows r).map (obligationJson i))),
+   ("normalExecution", match runRow r with
+      | some row => normalExecutionJson i row
+      | none => .null),
+   ("counterexamples", .arr ((confirmedCounterexamples i r).map fun x => confirmedJson i x.1 x.2)),
+   ("unformalizedConditions", .arr ((i.system.requirements.flatMap fun q =>
+      q.conditions.zipIdx.filterMap fun (c, k) =>
+        if c.propositions.isEmpty then
+          some (.obj [("condition", .str (Spec.conditionLabel q.id k)),
+            ("requirement", .str q.id), ("text", .str c.text)])
+        else none))),
+   ("assumptions", .obj
+      [("needingOutsideConfirmation", .arr (((rowsOnce r).filter
+          (·.use == .needsConfirmation)).map (assumptionJson i))),
+       ("unusedInThisRun", .arr (((rowsOnce r).filter (·.use == .unused)).map (assumptionJson i))),
+       ("undetermined", .arr (((rowsOnce r).filter
+          (·.use == .undetermined)).map (assumptionJson i))),
+       ("stated", .obj [("common", strs (i.system.commonAssumptions.map (·.toString))),
+          ("individual", .arr (i.system.runAssumptions.map fun a =>
+            .obj [("name", .str a.toString), ("propositions", strs (statedBy i a.toString))])),
+          ("text", .str statedKindsText)])]),
+   ("closure", .obj [("status", .str (closureName r.closure)),
+      ("nodes", .arr (r.nodes.map fun n =>
+        .obj [("node", .str n.name), ("definitionDigest", .str n.sql),
+          ("support", .str (supportName n.support)),
+          ("declaredUnsupported", .arr (n.declaredUnsupported.map fun d =>
+            .obj [("feature", .str d.1), ("declared", .str d.2)]))]))]),
+   ("unusedEvidence", .arr (r.unused.map fun u =>
+      .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
+        ("reason", .str (unusedName u.reason))])),
+   ("unmatchedEvidence", .arr (r.unmatched.map fun u =>
+      .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
+        ("reason", .str "the requirement system has no such proposition")])),
+   ("outsidePremises", outsidePremisesJson i r)]
+
+/-- The members of the report about what it rests on: the trust boundary, the warnings of
+the reading, the nodes outside the closure that were not analysed.
+
+意味: 報告のうち、信頼境界、読み取りの警告、解析していない閉包の外のノードの項目。 -/
+def basisMembers (i : Input) : List (String × Json) :=
+  [("trustBoundary", strs (Translate.trustStatements ++ trustStatements)),
+   ("warnings", .arr (i.translation.warnings.map fun w =>
+      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
+   ("notAnalysed", .arr (i.translation.notAnalysed.map fun f =>
+      .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))]
+
 /-- **The verification report as a document** (`flowtract-verify-output/3`). The first
 member is the format, the second the first line (`headline`). A run without a report (a
 failure of the tool, unusable input) has the identification and the reason, and no result
@@ -999,49 +1057,9 @@ def reportJson (i : Input) (g : Origin) (o : Cli.Outcome) : Json :=
   let body : List (String × Json) :=
     match o with
     | .verified r =>
-      [("conditions", .arr (r.conditions.map fun c =>
-          .obj [("condition", .str (conditionName c.1)), ("holds", .bool c.2)])),
-       ("propositions", .arr ((businessRows r).map (obligationJson i))),
-       ("normalExecution", match runRow r with
-          | some row => normalExecutionJson i row
-          | none => .null),
-       ("counterexamples", .arr ((confirmedCounterexamples i r).map fun x => confirmedJson i x.1 x.2)),
-       ("unformalizedConditions", .arr ((i.system.requirements.flatMap fun q =>
-          q.conditions.zipIdx.filterMap fun (c, k) =>
-            if c.propositions.isEmpty then
-              some (.obj [("condition", .str (Spec.conditionLabel q.id k)),
-                ("requirement", .str q.id), ("text", .str c.text)])
-            else none))),
-       ("assumptions", .obj
-          [("needingOutsideConfirmation", .arr (((rowsOnce r).filter
-              (·.use == .needsConfirmation)).map (assumptionJson i))),
-           ("unusedInThisRun", .arr (((rowsOnce r).filter (·.use == .unused)).map (assumptionJson i))),
-           ("undetermined", .arr (((rowsOnce r).filter
-              (·.use == .undetermined)).map (assumptionJson i))),
-           ("stated", .obj [("common", strs (i.system.commonAssumptions.map (·.toString))),
-              ("individual", .arr (i.system.runAssumptions.map fun a =>
-                .obj [("name", .str a.toString), ("propositions", strs (statedBy i a.toString))])),
-              ("text", .str statedKindsText)])]),
-       ("closure", .obj [("status", .str (closureName r.closure)),
-          ("nodes", .arr (r.nodes.map fun n =>
-            .obj [("node", .str n.name), ("definitionDigest", .str n.sql),
-              ("support", .str (supportName n.support)),
-              ("declaredUnsupported", .arr (n.declaredUnsupported.map fun d =>
-                .obj [("feature", .str d.1), ("declared", .str d.2)]))]))]),
-       ("unusedEvidence", .arr (r.unused.map fun u =>
-          .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
-            ("reason", .str (unusedName u.reason))])),
-       ("unmatchedEvidence", .arr (r.unmatched.map fun u =>
-          .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
-            ("reason", .str "the requirement system has no such proposition")])),
-       ("outsidePremises", outsidePremisesJson i r)]
+      resultMembers i r
     | _ => []
-  .obj (head ++ body ++
-    [("trustBoundary", strs (Translate.trustStatements ++ trustStatements)),
-     ("warnings", .arr (i.translation.warnings.map fun w =>
-        .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
-     ("notAnalysed", .arr (i.translation.notAnalysed.map fun f =>
-        .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))])
+  .obj (head ++ body ++ basisMembers i)
 
 /-! ## The report as text for people -/
 

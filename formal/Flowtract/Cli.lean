@@ -304,7 +304,13 @@ inductive Opt where
   | format
   /-- Directory of the requirement artifacts to compare with (difference view). -/
   | baseline
-  /-- Directory with stored verification reports and evidence to show. -/
+  /-- Directory with saved verification results to show in the catalog (`docs` only): the
+  files `verify` wrote with `saveResult`. They are shown together with what they are
+  about; they are never an input of a verification.
+
+  意味: カタログに示す、保存した検証結果のディレクトリを指定するオプション（`docs` だけ）。`verify` が
+  `saveResult` の指定で書いたファイルを読む。新しい検証の入力にはならない。
+  例: `--results flowtract/results`。 -/
   | results
   /-- Directory whose subdirectories are the generated catalog data to assemble, one per
   project. Each of them must be catalog data; nothing else is looked for. -/
@@ -317,6 +323,16 @@ inductive Opt where
 
   例: `--out out/report`。 -/
   | out
+  /-- Directory into which `verify` writes its result as a document for review
+  (`Flowtract.Verify.Saved`), in addition to the report. Without this option nothing is
+  saved. It must not be one of the directories the operation reads. The document contains
+  the compiled SQL and can be confidential; what is done with it is the user's decision.
+
+  意味: `verify` が、検証の結果を、レビューのための文書（`Flowtract.Verify.Saved`）として書き込む
+  ディレクトリを指定するオプション。指定しなければ、何も保存しない。文書はコンパイル済みの SQL を含み、
+  機密の情報を含みうる。リポジトリに入れるか、共有・公開するかは、利用者が決める。
+  例: `--save-result flowtract/results`。 -/
+  | saveResult
   /-- Explicit permission to replace files that already exist in the output directory.
   Its only value is `yes`. -/
   | overwrite
@@ -335,8 +351,8 @@ def Opt.all : List Opt :=
   [.framework, .dialect, .engine, .project, .compiled, .compiledIncremental,
    .compiledFullRefresh, .requirements,
    .target, .task,
-   .artifact, .format, .baseline, .results, .catalogs, .out, .overwrite, .timeLimit,
-   .memoryLimit]
+   .artifact, .format, .baseline, .results, .catalogs, .out, .saveResult, .overwrite,
+   .timeLimit, .memoryLimit]
 
 theorem Opt.mem_all (o : Opt) : o ∈ Opt.all := by
   cases o <;> simp [Opt.all]
@@ -361,6 +377,7 @@ def Opt.name : Opt → String
   | .results => "results"
   | .catalogs => "catalogs"
   | .out => "out"
+  | .saveResult => "save-result"
   | .overwrite => "overwrite"
   | .timeLimit => "time-limit"
   | .memoryLimit => "memory-limit"
@@ -406,12 +423,14 @@ def Operation.optional : Operation → List Opt
     axisOpts ++ [.compiled, .compiledIncremental, .compiledFullRefresh, .target, .requirements,
       .format] ++ limitOpts
   | .verify =>
-    [.compiledIncremental, .compiledFullRefresh, .requirements, .format, .out, .overwrite] ++
-      limitOpts
+    [.compiledIncremental, .compiledFullRefresh, .requirements, .format, .out, .saveResult,
+      .overwrite] ++ limitOpts
   | .read => [.compiledIncremental, .compiledFullRefresh, .target, .format] ++ limitOpts
   | .translate =>
     [.compiledIncremental, .compiledFullRefresh, .format, .out, .overwrite] ++ limitOpts
-  | .docs => [.project, .framework, .baseline, .results, .overwrite] ++ limitOpts
+  | .docs =>
+    [.project, .framework, .baseline, .results, .dialect, .engine, .compiled,
+      .compiledIncremental, .compiledFullRefresh, .overwrite] ++ limitOpts
   | .docsSite => [.overwrite]
 
 def Operation.allowed (o : Operation) : List Opt := o.required ++ o.optional
@@ -610,8 +629,21 @@ def taskOf (opts : List (Opt × String)) : Option Task :=
 def artifactOf (opts : List (Opt × String)) : Option ArtifactKind :=
   (opts.find? fun x => x.1 == .artifact).bind fun x => parseArtifact x.2
 
+/-- **What `docs` needs to compare saved results with compiled artifacts**: the artifacts
+are named with the three axes and with saved results, or not at all.
+
+意味: `docs` にコンパイル済み成果物を渡すのは、保存した検証結果と比べるためだけなので、成果物、方言、
+実行エンジンのどれかを指定するときは、三つの軸、`compiled`、`results` がすべて要る。
+
+例: `--compiled` だけを指定し `--results` を指定しない `docs` は、受け付けない。 -/
+def docsSelectionOk (gs : List Opt) : Bool :=
+  [Opt.dialect, .engine, .compiled, .compiledIncremental, .compiledFullRefresh].all
+      (!gs.contains ·) ||
+    (axisOpts ++ [Opt.compiled, .results]).all gs.contains
+
 /-- `instruct` and `check` select a pipeline completely or none; `instruct` is given what
-its task needs. `check` without a selection checks a requirement draft; checking a proof
+its task needs. `docs` names compiled artifacts completely or not at all
+(`docsSelectionOk`). `check` without a selection checks a requirement draft; checking a proof
 needs a pipeline, because a proof is checked against the goal generated from the compiled
 artifacts. -/
 def selectionOk (op : Operation) (opts : List (Opt × String)) : Bool :=
@@ -628,6 +660,7 @@ def selectionOk (op : Operation) (opts : List (Opt × String)) : Bool :=
     match selectionOf gs with
     | none => false
     | some sel => artifactOf opts != some .proof || sel == .pipeline
+  | .docs => docsSelectionOk gs
   | _ => true
 
 /-- The violations of the contract, in a fixed order. -/

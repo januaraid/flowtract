@@ -44,6 +44,7 @@ use flowtract_core::{catalog, manifest, site, value};
 
 pub mod read;
 mod area;
+mod saved;
 mod bounded;
 mod stamp;
 pub mod translate;
@@ -123,6 +124,10 @@ pub struct DocsArgs {
     pub time_limit: Option<u64>,
     /// `--memory-limit`, in megabytes; without it the default of the specification.
     pub memory_limit: Option<u64>,
+    /// An option that serves the showing of saved verification results was given (`saved::OPTIONS`).
+    pub saved: bool,
+    /// Every option of `docs` as typed (name without `--`, value): what the verifier judges when `saved`.
+    pub typed: Vec<(String, String)>,
 }
 
 /// Options of `docs`. `extra`: options only the caller knows, each taking one value.
@@ -135,6 +140,9 @@ pub fn parse_docs(args: &[String], extra: &[&str]) -> Result<(DocsArgs, Vec<(Str
         let Some(value) = args.get(i + 1) else {
             return Err(Outcome::Usage(format!("option {} needs a value", key)));
         };
+        if let (Some(name), false) = (key.strip_prefix("--"), extra.contains(&key)) {
+            a.typed.push((name.to_string(), value.clone()));
+        }
         let dup = |set: bool| if set { Err(Outcome::Usage(format!("option {} is given twice", key))) } else { Ok(()) };
         match key {
             "--requirements" => {
@@ -156,12 +164,14 @@ pub fn parse_docs(args: &[String], extra: &[&str]) -> Result<(DocsArgs, Vec<(Str
                 dup(a.overwrite)?;
                 a.overwrite = true;
             }
-            "--results" | "--project" | "--framework" => {
+            "--project" => {
                 return Err(Outcome::Input(format!(
-                    "option {} is not available in this version: the catalog of a Lean project is generated without verification results and without a data-pipeline project",
+                    "option {} is not available in this version: the catalog of a Lean project is generated without a data-pipeline project",
                     key
                 )));
             }
+            // which of them go together, and their values, are judged by the verifier (`Cli.parse`)
+            k if k.strip_prefix("--").is_some_and(|k| saved::OPTIONS.contains(&k)) => a.saved = true,
             // The resource limits (`Flowtract.Cli.parseLimit`: a positive decimal number; another value
             // is wrong use, `Flowtract.Cli.valueOk`).
             "--time-limit" | "--memory-limit" => {
@@ -387,13 +397,16 @@ const NO_CATALOG: &str = "no catalog was written, and an earlier catalog in the 
 /// Starts the generator, which loads the compiled Lean modules of the project; nothing
 /// here restricts what Lean code of the project can do (see `TRUST_BOUNDARY`). The run is
 /// under the resource limits of `args` (`bounded`).
-pub fn docs(args: &DocsArgs, labels: &Labels, generator: &Path) -> Outcome {
+///
+/// `verifier`: the program that reads saved verification results (`--results`) and compares them with the
+/// project (`saved`); it is started only if an option for them is given.
+pub fn docs(args: &DocsArgs, labels: &Labels, generator: &Path, verifier: &Path) -> Outcome {
     let started = Instant::now();
     let limits = Limits { seconds: args.time_limit.unwrap_or(DEFAULT_LIMITS.seconds), megabytes: args.memory_limit.unwrap_or(DEFAULT_LIMITS.megabytes) };
-    let (args, labels, generator) = (args.clone(), labels.clone(), generator.to_path_buf());
+    let (args, labels, generator, verifier) = (args.clone(), labels.clone(), generator.to_path_buf(), verifier.to_path_buf());
     let deadline = limits.bounds(started).deadline;
     bounded::within(deadline, "generating the catalog", limits.interrupted(Stopped::Time, NO_CATALOG), move |gate| {
-        match docs_inner(&args, &labels, &generator, &limits, started, gate) {
+        match docs_inner(&args, &labels, (&generator, &verifier), &limits, started, gate) {
             Ok(o) | Err(o) => o,
         }
     })
@@ -429,7 +442,7 @@ fn package_libs(project: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path, limits: &Limits, started: Instant, gate: &Gate) -> Result<Outcome, Outcome> {
+fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &Path), limits: &Limits, started: Instant, gate: &Gate) -> Result<Outcome, Outcome> {
     let revision = label("--revision", &labels.revision)?;
     let baseline_revision = label("--baseline-revision", &labels.baseline_revision)?;
     if !baseline_revision.is_empty() && args.baseline.is_none() {
@@ -447,6 +460,19 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path, limits: &Limit
     if let Some(b) = &baseline {
         inputs.push(Place { typed: &b.typed, dir: &b.dir });
     }
+    // the saved results and what they are compared with are read before anything is written, and are inputs:
+    // the output is never written into them
+    let saved_results = match args.saved {
+        true => Some(saved::results(&p, &args.typed, verifier, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG))?),
+        false => None,
+    };
+    let named: Vec<(PathBuf, PathBuf)> = args
+        .typed
+        .iter()
+        .filter(|(k, _)| k == "results" || k.starts_with("compiled"))
+        .filter_map(|(_, v)| Path::new(v).canonicalize().ok().map(|d| (PathBuf::from(v), d)))
+        .collect();
+    inputs.extend(named.iter().map(|(typed, dir)| Place { typed, dir }));
     let out = prepare_out(args.out.as_deref().unwrap(), args.overwrite, &inputs)?;
 
     // the display model, computed by the Lean definitions
@@ -541,6 +567,7 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, generator: &Path, limits: &Limit
             ("generator".into(), "flowtract-model".into()),
             ("compared".into(), if baseline.is_some() { "yes".into() } else { "no".into() }),
         ],
+        saved_results,
     };
     // on this thread: it is the worker of the run, with a large stack (`bounded::within`).
     // The model is the output of the generator, which reported it as written: a model

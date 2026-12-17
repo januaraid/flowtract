@@ -29,6 +29,10 @@ pub struct Options {
     /// here reads a version control system or checks the label.
     pub revision: String,
     pub baseline_revision: String,
+    /// The saved verification results the caller named, each with what it was compared with, as the verifier
+    /// gave them (`Flowtract.Verify.Saved.shownJson`); carried unread as the part `results.json`, which
+    /// `catalog.json` then names in its member `savedResults`.
+    pub saved_results: Option<Value>,
 }
 
 pub fn hex(d: &[u8]) -> String {
@@ -218,6 +222,9 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         ));
     }
 
+    if let Some(saved) = &opts.saved_results {
+        files.push(("results.json".into(), saved.text()));
+    }
     let parts: Vec<Value> = files
         .iter()
         .map(|(p, c)| Value::Arr(vec![Value::s(p), Value::Str(hex(&sha256(c.as_bytes()))), Value::n(c.len())]))
@@ -245,6 +252,9 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
     ];
     for k in ["targets", "duplicateTargets", "goals", "goalItems", "outline", "unlinked", "bareGoals", "diagnostics", "symbols", "words", "projectDescription", "descriptionProblems"] {
         cat.push((k, need(&mut model, k)?));
+    }
+    if opts.saved_results.is_some() {
+        cat.push(("savedResults", Value::s("results.json")));
     }
     cat.push(("modules", Value::Arr(modules_out)));
     cat.push(("index", Value::Arr(index)));
