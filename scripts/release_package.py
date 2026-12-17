@@ -218,7 +218,12 @@ def lean_licences(stage, prefix):
         if not (prefix / name).is_file():
             fail(f"the Lean toolchain has no file {name}: the notices of the Lean runtime cannot be shipped")
         copy(prefix / name, out / name)
-    stated = stated_licences((ROOT / "distribution" / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8"))
+    notices = (ROOT / "distribution" / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
+    # the versions the notices give are those of one Lean distribution: another toolchain needs them read again
+    toolchain = (ROOT / "formal" / "lean-toolchain").read_text(encoding="utf-8").strip().rpartition(":v")[2]
+    if f"the ones of Lean {toolchain}." not in notices:
+        fail(f"distribution/THIRD-PARTY-NOTICES.md does not give the versions of Lean {toolchain}, the toolchain of formal/lean-toolchain")
+    stated = stated_licences(notices)
     there = {f.name for f in LEAN_RUNTIME.iterdir()}
     for names, what in ((there, "the directory distribution/licenses/lean-runtime"),
                         (set(stated), "the table of distribution/THIRD-PARTY-NOTICES.md")):
