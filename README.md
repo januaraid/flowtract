@@ -33,6 +33,12 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > people, REQUIRED columns as premises of the proof goals, and saved verification
 > results. The implementer's work on E5-C1 is described under
 > [Current status](#current-status); **nothing of it is approved**.
+> On 2026-12-18 the owner reviewed E5-C1 and approved its basic design and work (not the
+> validity of any proposition, reading or piece of code) and ordered phase E5-C2: human
+> vocabulary and a human title for every formal proposition, a quality check of the
+> readings, and the product viewer with the purpose tree, verification results,
+> counterexamples, premises and saved results. E5-C2 is in progress; **nothing of it is
+> approved**.
 
 ## The problem
 
@@ -813,9 +819,23 @@ Available now:
   in place, a requirement that reads a file while it is compiled, a proof file that
   replaces compiled files while it is built or starts a program that keeps swapping
   one) end with a code other than 0 in `scripts/check_verify.py`.
-- **Phase E5-C1** (ordered by the owner on 2026-12-17; implemented by AI; **nothing of
-  it is approved by the owner, and whether it is complete and whether a review passed
-  are the owner's judgements**). The state described is commit `c1ea670`; the account
+- **Phase E5-C2** (ordered by the owner on 2026-12-18, after the owner reviewed the
+  completion report and the prototype of E5-C1; in progress; **nothing of it is
+  approved**). Its focus: the owner found the readings of E5-C1 understandable where
+  human vocabulary existed and hard to follow where Lean names remained, so E5-C2 gives
+  every formal proposition a human title and human vocabulary, adds a mechanical
+  quality check of the readings (independent of `verify`: missing vocabulary never
+  changes a verdict), proves first that the check of a displayed reading is sound, and
+  builds the product viewer — project overview and purpose tree, requirement list,
+  requirement pages, difference, reference — with verification results,
+  counterexamples, premises and conditions without a proposition, also from saved
+  results. E6 and later phases are not started; no new binary is published (the
+  plan: docs/completion-plan.md §5.7).
+- **Phase E5-C1** (ordered by the owner on 2026-12-17; implemented by AI; on 2026-12-18
+  the owner approved its basic design and work — **not the validity of what was
+  written**; the final state of the implementer's work is `bddecfe`, and the
+  prototype is published at https://januaraid.github.io/flowtract/prototype-e5c1/).
+  What follows is the record at `c1ea670`, written before the owner's review. The state described is commit `c1ea670`; the account
   is docs/completion-plan.md §3.19 to §3.21, the reviews docs/formal-review.md (R24 to
   R34; a review is neither a mathematical guarantee nor an approval), the open owner
   items its chapter 6 (C1-1 to C1-9). E5-C2 and later phases are not started.
@@ -1180,8 +1200,10 @@ approved, whether it is complete is the owner's judgement, and no effort or redu
 of effort was measured. The implementer's work on E4.5, E5-A and E5-B (state
 `996a993`) is described under [Current status](#current-status); nothing of it is
 approved as to its validity, and the work stopped there for the owner's review of the prototype
-screens. Phase E5-C1 has begun (owner decision 2026-12-17; nothing of it is approved);
-E5-C2 and the later phases have not been started.
+screens. Phase E5-C1 followed (owner decision 2026-12-17); on 2026-12-18 the owner
+approved its basic design and work, not the validity of what was written, and ordered
+E5-C2, which is in progress (nothing of it is approved); E6 and the later phases have
+not been started.
 
 ### Commands in the command-line contract
 
@@ -1580,9 +1602,14 @@ outside. (Since phase E5-C1; the formats are `/3`.)
 
 **Saving the result.** With `--save-result <dir>`, `verify` also writes a deterministic
 document of the result (`flowtract-saved-result/2`) for review in Git, outside the Lean
-project; `flowtract docs --results <dir>` compares it with the present object. It never
-changes the verdict or the exit code and is never a ground for a later `verify`
-(`docs/verify-guide.md` §6.1).
+project and outside its local-path packages — for example in a directory
+`flowtract-results/` beside `flowtract/` (see
+[Recommended layout](#recommended-layout-of-a-users-repository)); `flowtract docs
+--results <dir>` compares it with the present object. It never changes the verdict or
+the exit code and is never a ground for a later `verify` (`docs/verify-guide.md`
+§6.1). **A saved result contains the compiled SQL of the dependency closure, the
+declared schemas, the premises and any counterexample data, which may be
+confidential: check it before you commit or publish it.**
 
 **Normal execution.** To every requirement system that has at least one proposition
 Flowtract adds one of its own, with the reserved identifier
@@ -1972,6 +1999,7 @@ dataform-project/
     lake-manifest.json
     lean-toolchain
     .flowtract/        (Flowtract's build area; generated, ignored by Git)
+  flowtract-results/    (saved verification results, if you keep them; optional)
   .gitignore
 ```
 
@@ -1991,6 +2019,15 @@ dataform-project/
   without `--overwrite yes`.
 - `lake-manifest.json` of the Lean project is committed: the verification commands
   refuse a project without one.
+- Saved verification results (`flowtract verify --save-result <dir>`) must lie outside
+  the Lean project and outside its local-path packages; a directory such as
+  `flowtract-results/` beside `flowtract/` in the same Git repository is the supported
+  place (owner decision of 2026-12-18). Keeping them is your choice. They can be
+  reviewed in the catalog without compiling or proving again (`flowtract docs
+  --results <dir>`), and they are never evidence for a later verification. **They
+  contain the compiled SQL, the declared schemas, the premises and counterexample
+  data, which may be confidential: do not publish them unintentionally** (a public
+  repository or a published catalog makes them public).
 - Delivering the catalog is left to the CI and hosting you already have.
 - The aim is that Flowtract can be adopted without changing existing Dataform or dbt
   settings. Adding the `flowtract/` directory was compared before and after with the
