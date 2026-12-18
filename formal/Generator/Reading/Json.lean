@@ -395,7 +395,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
     let some r ← readDeclaration cat env n | continue
     let j ← try runCore env 0 (inNamespace n do
         match env.find? n with
-        | some (.thmInfo t) => return some (← readingJ cx "statement" t.type t.type 0 r)
+        | some (.thmInfo t) => return some (← readingJ cx "statement" (withoutDefaults t.type) (withoutDefaults t.type) 0 r)
         | some (.defnInfo d) =>
           let some (kind, e) ← saidBy d | return none
           let k ← lambdaTelescope (stripM d.value) fun _ b => do

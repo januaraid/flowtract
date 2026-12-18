@@ -336,7 +336,7 @@ structure ReadingDuty where
 できるもの）は、`remaining` にその理由と計画を書く。 -/
 def readingDuties : List ReadingDuty := [
   ⟨"RD-TERM", "元の Lean の項と、照合で比べる写し（Reading.Term）が対応すること", .trusted, [],
-    "写しを作るプログラム（Generator/Reading/Export.lean の toTerm）を信頼する。束縛された変数は番号に、定数は名前と正規化した宇宙レベルに、引数は Lean が明示とする引数だけを書かれる引数とする。計画: 写しから Lean の項を組み立て直して元の項と比べる検査を毎回行えば、信頼の範囲をさらに狭められる（未実施）。"⟩,
+    "写しを作るプログラム（Generator/Reading/Export.lean の toTerm）を信頼する。束縛された変数は番号に、定数は名前と正規化した宇宙レベルに、引数は Lean が明示とする引数だけを書かれる引数とする。定理の命題は、既定の引数の印（autoParam、optParam。値が最初の引数である簡約可能な定義）を外した項を元の項とする（Generator/Reading/Vocabulary.lean の withoutDefaults。外した項は宣言の型と定義上等しい）。計画: 写しから Lean の項を組み立て直して元の項と比べる検査を毎回行えば、信頼の範囲をさらに狭められる（未実施）。"⟩,
   ⟨"RD-LOGIC", "読み下しの構造（まとまりの列）と、それが述べる論理が、互いに失われずに移ること", .proved,
     [``Reading.logic_lossless, ``Reading.understand_spec], ""⟩,
   ⟨"RD-TEXT", "表示する文字列から、文法だけで、ただ 1 つの構造と論理が読み戻せること", .proved,
