@@ -395,11 +395,12 @@ of each field, nothing is evaluated:
 Attributes and remarks are keyed by the full name of the field, so that the
 documentation comment of the field can be shown as its label. -/
 def readIndex (env : Environment) (constant : Name) (group : String) :
-    ConvM (Except String (List IndexItem)) := do
+    ConvM (Except String (List IndexItem × List Unread)) := do
   let some ci := env.find? constant | return .error s!"index {constant}: no such constant"
   let some value := ci.value? | return .error s!"index {constant}: the constant has no value"
   let some rows := litList value | return .error s!"index {constant}: the value is not a list literal"
   let mut out : Array IndexItem := #[]
+  let mut unread : Array Unread := #[]
   for row in rows do
     let some (struct, fields) := fieldsOf env row
       | return .error s!"index {constant}: an element is not a structure instance"
@@ -414,12 +415,13 @@ def readIndex (env : Environment) (constant : Name) (group : String) :
     let mut parts : Array IndexPart := #[]
     let mut others : List String := []
     let mut description : Flowtract.Describe.Description := []
+    let mut rowUnread : Array (Option Nat × String) := #[]
     for (fname, v) in fields do
       let key := (struct ++ Name.mkSimple fname).toString
       if Describe.isDescription v then
         match Describe.checked env Describe.requirementText s!"index {constant}: {fname}" v with
         | .ok d => description := description ++ d.sections
-        | .error e => return .error e
+        | .error e => rowUnread := rowUnread.push (none, e)
         continue
       if let some s := strLit v then
         if fname == "id" then id := some s
@@ -454,7 +456,7 @@ def readIndex (env : Environment) (constant : Name) (group : String) :
           if Describe.isDescription pv then
             match Describe.checked env Describe.conditionText s!"index {constant}: {fname}.{pn}" pv with
             | .ok d => pdescription := pdescription ++ d.sections
-            | .error e => return .error e
+            | .error e => rowUnread := rowUnread.push (some (parts.size + 1), e)
           else if let some s := strLit pv then
             if pn == "title" then ptitle := s else about := if about.isEmpty then s else about ++ "\n" ++ s
           else
@@ -464,12 +466,16 @@ def readIndex (env : Environment) (constant : Name) (group : String) :
         parts := parts.push { title := ptitle, about, statements := stmts
                               description := pdescription }
     let some i := id | return .error s!"index {constant}: an element has no field `id`"
+    for (k, e) in rowUnread do
+      unread := unread.push (match k with
+        | none => ⟨"requirement", [group, target, i], e⟩
+        | some k => ⟨"condition", [group, target, i, toString k], e⟩)
     let direct := parts.toList.flatMap (·.statements)
     out := out.push { id := i, title, group, attributes := attrs.toList
                       statements := direct ++ others.filter (!direct.contains ·)
                       category, purpose, subject, parts := parts.toList, notes := notes.toList
                       target, description }
-  return .ok out.toList
+  return .ok (out.toList, unread.toList)
 
 /-! ## Verification targets and the outline of purposes
 
@@ -496,22 +502,31 @@ def textField (constant : Name) (fs : List (String × Expr)) (name : String) :
     | none => throw s!"{constant}: field {name} is not a text literal"
 
 /-- The structured description of a row (`description`), read with the reader of its kind;
-the empty one where the structure has no such field. -/
+the empty one where the structure has no such field. A description that cannot be read is the
+empty one, with why (`Unread`, completed by the caller): it never refuses the catalog. -/
 def descriptionField {α : Type} (env : Environment) (constant : Name)
     (reader : String → Expr → Except String α) (empty : α) (fs : List (String × Expr)) :
-    Except String α :=
+    α × Option String :=
   match fs.lookup "description" with
-  | none => pure empty
-  | some v => Describe.checked env reader s!"{constant}: field description" v
+  | none => (empty, none)
+  | some v =>
+    match Describe.checked env reader s!"{constant}: field description" v with
+    | .ok d => (d, none)
+    | .error e => (empty, some e)
 
-def readTargets (env : Environment) (constant : Name) : Except String (List TargetInfo) := do
-  (← rowsOf env constant).mapM fun fs => do
-    return { name := ← textField constant fs "name", title := ← textField constant fs "title"
-             about := ← textField constant fs "about"
-             description := ← descriptionField env constant Describe.overviewText {} fs }
+def readTargets (env : Environment) (constant : Name) :
+    Except String (List TargetInfo × List Unread) := do
+  let rows ← (← rowsOf env constant).mapM fun fs => do
+    let name ← textField constant fs "name"
+    let (description, why) := descriptionField env constant Describe.overviewText {} fs
+    return (({ name, title := ← textField constant fs "title"
+               about := ← textField constant fs "about", description } : TargetInfo),
+      why.toList.map fun w => (⟨"target", [name], w⟩ : Unread))
+  return (rows.map (·.1), rows.flatMap (·.2))
 
-def readGoals (env : Environment) (constant : Name) : Except String (List Purpose) := do
-  (← rowsOf env constant).mapM fun fs => do
+def readGoals (env : Environment) (constant : Name) :
+    Except String (List Purpose × List Unread) := do
+  let rows ← (← rowsOf env constant).mapM fun fs => do
     let reqs ← match fs.lookup "requirements" with
       | none => pure []
       | some v =>
@@ -527,10 +542,14 @@ def readGoals (env : Environment) (constant : Name) : Except String (List Purpos
         match (litList v).bind fun es => es.mapM strLit with
         | some ts => pure ts
         | none => throw s!"{constant}: field targets cannot be read"
-    return { id := ← textField constant fs "id", title := ← textField constant fs "title"
-             about := ← textField constant fs "about", parent := ← textField constant fs "parent"
-             requirements := reqs, targets, kind := ← textField constant fs "kind"
-             description := ← descriptionField env constant Describe.outlineText {} fs }
+    let id ← textField constant fs "id"
+    let (description, why) := descriptionField env constant Describe.outlineText {} fs
+    return (({ id, title := ← textField constant fs "title"
+               about := ← textField constant fs "about", parent := ← textField constant fs "parent"
+               requirements := reqs, targets, kind := ← textField constant fs "kind"
+               description } : Purpose),
+      why.toList.map fun w => (⟨"goal", [id], w⟩ : Unread))
+  return (rows.map (·.1), rows.flatMap (·.2))
 
 /-! ## Source files and their correspondence to the compiled modules -/
 
@@ -563,7 +582,8 @@ structure Request where
   /-- The constant that describes the project. -/
   project : Option Name := none
   /-- The requirement systems a constant holds; `none` for a constant of another type. -/
-  systemsOf : Name → Option (Except String (List Flowtract.Spec.System)) := fun _ => none
+  systemsOf : Name → Option (Except String (List Flowtract.Spec.System × List Unread)) :=
+    fun _ => none
   srcRoot : System.FilePath
   libRoot : System.FilePath
 
@@ -605,39 +625,51 @@ def extract (env : Environment) (req : Request) :
   -- the index
   let mut index : List IndexItem := []
   let mut systemTargets : List TargetInfo := []
+  let mut unread : List Unread := []
   for (c, g) in req.indexes do
     if let some systems := req.systemsOf c then
       match systems with
-      | .ok ss =>
+      | .ok (ss, us) =>
         index := index ++ ss.flatMap (Flowtract.Describe.Check.systemItems g)
         systemTargets := systemTargets ++ ss.map Flowtract.Describe.Check.systemTarget
+        -- a requirement and a condition are named with the index they are filed in
+        unread := unread ++ us.map fun u =>
+          if u.kind == "target" then u else { u with subject := g :: u.subject }
       | .error e => return .error s!"index {e}"
       continue
     match ← readIndex env c g with
-    | .ok items => index := index ++ items
+    | .ok (items, us) =>
+      index := index ++ items
+      unread := unread ++ us
     | .error e => return .error e
   let modules := (mods.qsort fun a b => a.toString < b.toString).toList.map
     (readModule target)
   let targets ← match req.targets with
     | some c => match readTargets env c with
-      | .ok t => pure t
+      | .ok (t, us) =>
+        unread := unread ++ us
+        pure t
       | .error e => return .error e
     | none => pure []
   let goals ← match req.goals with
     | some c => match readGoals env c with
-      | .ok g => pure g
+      | .ok (g, us) =>
+        unread := unread ++ us
+        pure g
       | .error e => return .error e
     | none => pure []
   let overview ← match req.project with
     | some c => match (env.find? c).bind (·.value?) with
       | some v => match Describe.checked env Describe.overviewText c.toString v with
         | .ok o => pure o
-        | .error e => return .error e
+        | .error e =>
+          unread := unread ++ [⟨"project", [], e⟩]
+          pure {}
       | none => return .error s!"{c}: no such constant, or a constant without a value"
     | none => pure {}
   -- a target the project describes itself is not described a second time
   let targets := targets ++ systemTargets.filter fun t => !targets.any (·.name == t.name)
   return .ok { modules, decls := decls.toList, index, problems := (← get).problems.toList
-               targets, goals, overview }
+               targets, goals, overview, unread }
 
 end Generator

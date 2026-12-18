@@ -60,6 +60,25 @@ def variable? (line : String) : Option Variable := do
     | r => some ⟨name, "。例: ".intercalate r, ""⟩
   | _ => none
 
+/-- The lines of the list of variables as items: a line that begins with `* ` begins an item,
+a following line without the mark continues it (a long line wrapped). The lines before the
+first item belong to no item. -/
+def variableItems (lines : List String) : List String × List String :=
+  let (loose, items) := lines.foldl
+    (fun (loose, items) l =>
+      if l.startsWith "* " then (loose, l :: items)
+      else match items with
+        | last :: rest => (loose, join last l :: rest)
+        | [] => (l :: loose, []))
+    (([] : List String), ([] : List String))
+  (loose.reverse, items.reverse)
+
+/-- The variables of the list, and the lines that are not read as one: a line before the first
+item, and an item that is not of the form ``* `name` — role``. -/
+def variablesOf (lines : List String) : List Variable × List String :=
+  let (loose, items) := variableItems lines
+  (items.filterMap variable?, loose ++ items.filter fun l => (variable? l).isNone)
+
 /-- The paragraphs of a text: maximal runs of lines that are not blank. -/
 def paragraphs (doc : String) : List (List String) :=
   let lines := (doc.splitOn "\n").map fun l => l.trimAscii.toString
@@ -80,12 +99,14 @@ def sections (doc : String) : Description :=
     | [] => none
     | first :: rest =>
       (labelled first).map fun (r, text) =>
-        if r = .variables then ⟨r, .variables (rest.filterMap variable?)⟩
+        if r = .variables then ⟨r, .variables (variablesOf rest).1⟩
         else ⟨r, .text (blocks (text :: rest))⟩
 
-/-- The sections besides meaning, example and variables. -/
+/-- The sections besides meaning, example and variables, and without a usage scene, which has
+no place in a documentation comment (it is reported, `Fault.roleNotHere`, and its text stays in
+the comment as written). -/
 def others (doc : String) : Description :=
-  (sections doc).filter fun s => !([.meaning, .example, .variables].contains s.role)
+  (sections doc).filter fun s => !([.meaning, .example, .variables, .scene].contains s.role)
 
 /-- The variables one line explains: several of them may share a line (`` `a`、`b` ``). -/
 def Variable.names (v : Variable) : List String := v.name.splitOn "`、`"
@@ -98,6 +119,18 @@ def hasVariable (names : List String) (v : String) : Bool :=
     | [x, k] => k.toNat?.any fun k => decide (2 ≤ k ∧ k ≤ names.count x)
     | _ => false
 
+/-- The text under the label `変数:` that is not read as a variable: text on the line of the
+label itself, a line before the first item, and an item that is not of the form
+``* `name` — role``. It is not lost from the page (the comment is shown as written), but it
+is missing from the structured list, and the check says so. -/
+def malformedVariables (doc : String) : List String :=
+  (paragraphs doc).flatMap fun
+    | [] => []
+    | first :: rest =>
+      match labelled first with
+      | some (.variables, text) => (if text.isEmpty then [] else [text]) ++ (variablesOf rest).2
+      | _ => []
+
 /-- The display problems of a documentation comment. `names`: the names of the variables
 of the declaration, a repeated one as often as it occurs; `none`: not known (nothing is said
 about names then). -/
@@ -107,6 +140,7 @@ def faults (doc : String) (names : Option (List String)) : List Fault :=
   (d.filter (·.role == .scene)).map (fun s => .roleNotHere s.role) ++
     Describe.faults (others doc) ++
     (vs.eraseDups.filter fun v => decide (1 < vs.count v)).map .repeatedVariable ++
+    (malformedVariables doc).map .malformedVariable ++
     match names with
     | none => []
     | some ns => (vs.eraseDups.filter (!hasVariable ns ·)).map .noSuchVariable
@@ -117,5 +151,10 @@ def faults (doc : String) (names : Option (List String)) : List Fault :=
     [⟨.meaning, .text [.paragraph "一行目二行目。"]⟩,
      ⟨.trust, .text [.paragraph "次を信頼する。", .list ["解析器", "カーネル"]]⟩,
      ⟨.variables, .variables [⟨"x", "入力", "3"⟩]⟩]
+
+-- Lines under `変数:` that are not read as a variable are reported, not dropped silently.
+#guard malformedVariables "変数: `x` は入力\n* x - 入力\n* `y` — 出力" == ["`x` は入力", "* x - 入力"]
+-- A wrapped line continues its item.
+#guard sections "変数:\n* `x` — 入力。\n例: 3" == [⟨.variables, .variables [⟨"x", "入力", "3"⟩]⟩]
 
 end Flowtract.Describe.Doc
