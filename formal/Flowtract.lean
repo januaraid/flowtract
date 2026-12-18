@@ -82,6 +82,7 @@ import Flowtract.Verify.Saved
 import Flowtract.Verify.EndToEnd
 import Flowtract.Table
 import Flowtract.Reading.Examples
+import Flowtract.Reading.Quality
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
