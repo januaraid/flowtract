@@ -335,6 +335,7 @@ def only? {α : Type} (p : α → Bool) (l : List α) : Option α :=
   match l.filter p with
   | [x] => some x
   | _ => none
+/-- 題名: 条件を満たす唯一の要素が x であるのは、条件で絞り込んだ一覧がちょうど [x] であるとき、かつそのときに限る -/
 
 theorem only?_eq_some {α : Type} {p : α → Bool} {l : List α} {x : α} :
     only? p l = some x ↔ l.filter p = [x] := by
@@ -365,7 +366,9 @@ theorem only?_conflict {α : Type} {p : α → Bool} {l : List α} {a b : α} (h
     rw [hf] at ha' hb'
     exact absurd ((List.mem_singleton.1 ha').trans (List.mem_singleton.1 hb').symm) hab
 
-/-- The selection does not depend on the order of the list. -/
+/-- 題名: 一覧の並び順を変えても、条件を満たす唯一の要素の選び方は変わらない
+
+The selection does not depend on the order of the list. -/
 theorem only?_perm {α : Type} (p : α → Bool) {l l' : List α} (h : l.Perm l') :
     only? p l = only? p l' := by
   have hp := h.filter p
