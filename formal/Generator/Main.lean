@@ -422,6 +422,21 @@ structure Compared where
   /-- The concise notation of declarations of the old set. -/
   printed : Std.HashMap String String
 
+/-- The constant at the head of a type, if it has one. -/
+def tmHead : Tm → Option String
+  | .const n _ => some n
+  | .app f _ => tmHead f
+  | .mdata _ e => tmHead e
+  | _ => none
+
+/-- **Whether a declaration is display vocabulary**: its type is a type of the readings
+(`Flowtract.Reading.Phrase`, `VariableNames`, `Alias`, `Keep`, …), written with `reading_phrase`,
+`reading_noun`, `reading_names` and the like. Such a declaration says how a proposition is read to
+people; the verifier never reads it. The difference lists it apart from the definitions and
+theorems of the specification. -/
+def isDisplayVocabulary (c : Decl) : Bool :=
+  (tmHead c.entry.type).any (·.startsWith "Flowtract.Reading.")
+
 def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String :=
   let old := cmp.old
   let newT := nameTable x
@@ -531,8 +546,14 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
   h.putStr (",\"diff\":" ++ (match cmp, d.catalog.diff with
     | some c, some df => diffJ x c d df
     | _, _ => "null"))
+  -- the changed declarations that are display vocabulary (`isDisplayVocabulary`), in the new or the old extraction
+  let display (c : DeclChanges) : List String :=
+    let isDisp (t : Extraction) (n : String) : Bool := t.decls.any fun e => e.entry.name == n && isDisplayVocabulary e
+    (c.added ++ c.changed).filter (isDisp x) ++
+      (c.removed.filter fun n => (cmp.map fun o => isDisp o.old n).getD false)
   h.putStr (",\"declChanges\":" ++ opt (fun (c : DeclChanges) =>
-    obj [("added", strs c.added), ("removed", strs c.removed), ("changed", strs c.changed)])
+    obj [("added", strs c.added), ("removed", strs c.removed), ("changed", strs c.changed),
+      ("display", strs (display c))])
     d.declChanges)
   h.putStr (",\"declKinds\":" ++ arr (d.declKinds.map fun (n, ks) =>
     arr [q n, arr (ks.map declChangeJ)]))
@@ -552,7 +573,7 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
 /-- The input of the quality check (`Flowtract.Reading.Quality`): every declaration of the
 catalog that was written by a person, with its title and what its reading found; the places
 of the listed requirements (each condition's statements, then the supporting ones); the
-vocabulary's own findings. -/
+findings of the vocabulary about declarations of the project itself (not of a package it requires). -/
 def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.Reading.Quality.Input :=
   let names : Std.HashMap String String :=
     x.decls.foldl (fun m c => m.insertIfNew c.digest c.entry.name) {}
@@ -569,7 +590,11 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.
         declaration := names[s]?.getD s }
     let direct := i.parts.zipIdx.flatMap fun (p, k) => p.statements.map (at_ (k + 1) p.title)
     direct ++ (i.supporting.eraseDups.map (at_ 0 ""))
-  { decls, places, kept := rd.kept, vocabulary := rd.problems, unusedPhrases := rd.unusedPhrases }
+  -- the vocabulary of a package the project requires (the formal package of Flowtract, for one) is not the project's:
+  -- its findings are not reported as the project's, which could not fix them
+  let own : Std.HashSet String := x.decls.foldl (fun m c => if c.external then m else m.insert c.entry.name) {}
+  { decls, places, kept := rd.kept, vocabulary := rd.problems.filter (own.contains ·.1),
+    unusedPhrases := rd.unusedPhrases.filter own.contains }
 
 structure Args where
   roots : List Name := []

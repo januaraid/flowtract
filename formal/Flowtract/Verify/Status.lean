@@ -415,6 +415,17 @@ def RunKind.text : RunKind → String
   | .usage => "The saved run ended with wrong use of the command line (exit code 2). Nothing was verified: this is not a result about the requirements."
   | .unknownExit => "The saved result records an exit code that Flowtract does not give (or none that can be read). How the run ended is not known: this is not a result about the requirements."
 
+/-- 意味: 終わり方の種類ごとの、読む人に向けた日本語の文（`RunKind.text` と同じ内容。その種類を与える終了コードだけを言う）。 -/
+def RunKind.textJa : RunKind → String
+  | .normal => "保存した実行は、通常に終わった（終了コード 0 または 1）。証明状況は、その実行が記録したもの。"
+  | .invalidInput => "保存した実行は、入力の不備で終わった（終了コード 3）。示せる証明状況は記録されていない。要件についての結果ではない。"
+  | .unsupported => "保存した実行は、対応範囲外で終わった（終了コード 4）。示せる証明状況は記録されていない。要件についての結果ではない。"
+  | .conflictingEvidence => "保存した実行は、食い違う証拠を見つけた（終了コード 5）。検証の仕組みの異常であり、要件についての結果ではない。"
+  | .interrupted => "保存した実行は、資源の上限で中断した（終了コード 5）。要件についての結果ではない。"
+  | .technicalAnomaly => "保存した実行は、処理の失敗で終わった（終了コード 5）。要件についての結果ではない。"
+  | .usage => "保存した実行は、コマンドの誤用で終わった（終了コード 2）。何も検証していない。要件についての結果ではない。"
+  | .unknownExit => "保存した結果は、Flowtract の与えない終了コードを記録している（または読めない）。実行がどう終わったかは分からない。要件についての結果ではない。"
+
 /-- 意味: 終了コードと理由のコードから、終わり方の種類を求める。0・1 は通常、2 は誤用、3 は入力の不備、
 4 は対応範囲外、5 は理由のコードにより証拠の矛盾・中断・そのほかの失敗。それ以外の値は「分からない終わり方」。 -/
 def runKind (exit : Nat) (code : String) : RunKind :=
@@ -703,6 +714,71 @@ theorem requirementState_recorded (rec : RecordedSystem) (ref : Lean.Name → St
         exact verdictFor_matches _ _ _ hvp
   · cases h
 
+private theorem mapM_map_eq {α β γ : Type} (f : α → Option β) (g : β → γ) (k : α → γ)
+    (hf : ∀ a b, f a = some b → g b = k a) :
+    ∀ (l : List α) (l' : List β), l.mapM f = some l' → l'.map g = l.map k
+  | [], l', h => by simp at h; subst h; rfl
+  | a :: as, l', h => by
+    rw [List.mapM_cons] at h
+    cases ha : f a with
+    | none => simp [ha] at h
+    | some b =>
+      cases hs : as.mapM f with
+      | none => simp [ha, hs] at h
+      | some bs =>
+        simp [ha, hs] at h
+        subst h
+        simp [hf a b ha, mapM_map_eq f g k hf as bs hs]
+
+/-- 題名: 要件の状況の条件は、現在の要件の条件と同じ順に並び、各条件の命題も同じ順に並ぶ
+
+**The conditions of a requirement state are those of the present requirement, in the same
+order, each with the same propositions in the same order.** So the k-th condition of the state
+is the k-th condition of the requirement (`Spec.conditionLabel` names it with k), and the
+catalog, which lists the conditions of a requirement system in the same order
+(`Describe.Check.systemItems_conditions`), finds the state of a condition by its position
+alone, with no matching of names.
+
+**要件の状況の条件は、現在の要件の条件と同じ順に並び、それぞれの命題も同じ順に並ぶ。** 状況の k 番目の
+条件は要件の k 番目の条件で、カタログは条件を同じ順に並べるので、条件の状況は位置だけで見つかる（名前で
+照合しない）。
+
+変数:
+* `rec` — 保存した結果の記録
+* `ref` — 名前から識別を求める対応
+* `s` — 現在の要件体系
+* `r` — 要件
+* `x` — 求めた状況 -/
+theorem requirementState_conditions (rec : RecordedSystem) (ref : Lean.Name → String × String)
+    (s : Spec.System) (r : Spec.Requirement) (x : RequirementState)
+    (h : requirementState rec ref s r = some x) :
+    x.conditions.map (fun c => c.propositions.map (·.1)) = r.conditions.map (·.propositions) := by
+  unfold requirementState at h
+  split at h
+  · cases hv : verdictsOf rec ref s r with
+    | none => simp [hv] at h
+    | some cs =>
+      simp only [hv, Option.map_some, Option.some.injEq] at h
+      subst h
+      have hin : ∀ (c : Spec.Condition) (ci : List (Spec.Proposition × Verdict)),
+          (c.propositions.mapM fun p =>
+            (verdictFor rec.propositions (PresentProp.of ref s r p)).map (p, ·)) = some ci →
+          ci.map (·.1) = c.propositions := by
+        intro c ci hc
+        have := mapM_map_eq (fun p => (verdictFor rec.propositions (PresentProp.of ref s r p)).map (p, ·))
+          (·.1) id (by
+            intro a b hab
+            cases hv' : verdictFor rec.propositions (PresentProp.of ref s r a) with
+            | none => simp [hv'] at hab
+            | some v => simp [hv'] at hab; subst hab; rfl) c.propositions ci hc
+        simpa using this
+      have hout := mapM_map_eq _ (fun ci : List (Spec.Proposition × Verdict) => ci.map (·.1))
+        (·.propositions) (fun c ci hc => hin c ci hc) r.conditions cs hv
+      rw [← hout, List.map_map]
+      conv => rhs; rw [← List.zipIdx_map_fst 0 cs, List.map_map]
+      rfl
+  · cases h
+
 /-- **What a saved result gives for a requirement system**: either the states of its
 requirements, or why there are none.
 
@@ -900,6 +976,25 @@ def provenanceText (saved current : Saved.Identities) : String :=
     "A saved result exists, but whether it is about the present object cannot be confirmed:" ++ notCompared ++
       " Its results are not shown as states of the present object."
 
+/-- 意味: 識別の種類の一覧を、読点で区切った日本語の文にしたもの。 -/
+def kindsTextJa (ks : List Saved.Kind) : String := "、".intercalate (ks.map Saved.Kind.textJa)
+
+/-- 意味: 来歴の短い文（`provenanceText`）の日本語。同じ範囲のことだけを言う。比べた結果を超えて言わず、再検証した
+とは言わず、違いをどちらが新しいかの変更としては言わない。 -/
+def provenanceTextJa (saved current : Saved.Identities) : String :=
+  let differ := Saved.Kind.all.filter fun k => Saved.compare (saved k) (current k) == .different
+  let missing := Saved.Kind.all.filter fun k => Saved.compare (saved k) (current k) == .missing
+  let notCompared := if missing = [] then "" else "識別が無くて比べられなかったもの: " ++ kindsTextJa missing ++ "。"
+  match Saved.correspondence saved current with
+  | .corresponds =>
+    "この結果は、このカタログを生成した時点の要件・実装・証明と一致する（比べた識別がすべて等しい）。検証をやり直したわけではない。"
+  | .needsReverification =>
+    "保存された結果は、いまの対象と次の点で違う: " ++ kindsTextJa differ ++ "。" ++ notCompared ++
+      "その結果は、いまの対象の状況ではなく、そのようには示さない。いまの対象については flowtract verify を実行し直す。"
+  | .cannotBeConfirmed =>
+    "保存された結果はあるが、いまの対象についてのものか確認できない。" ++ notCompared ++
+      "その結果は、いまの対象の状況としては示さない。"
+
 /-! ## As the catalog carries it -/
 
 /-- **The states of one target as the catalog computes them**: the target, how its saved
@@ -999,15 +1094,18 @@ def verdictJson : Option Verdict → Json
   | none => .null
 
 /-- 意味: 要件 1 つの状況のデータ。正常実行の結果を、要件ごとにも添える（事後条件の証明は、実行が成功した
-ときについての主張なので、正常実行が証明されていないことを、要件の状況の隣に示せるように）。 -/
+ときについての主張なので、正常実行が証明されていないことを、要件の状況の隣に示せるように）。条件には、
+要件の中の位置（1 から数える。`index`）を、命題には、条件の中の位置（`position`）を添える。カタログは
+条件と命題を同じ順に並べる（`requirementState_conditions`）ので、表示はこの位置で状況を引き、名前で照合
+しない。 -/
 def requirementJson (target : String) (normal : Option Verdict) (r : RequirementState) : Json :=
   .obj [("key", strs [target, r.id]), ("status", .str r.state.name),
     ("normalExecution", verdictJson normal),
     ("breakdown", breakdownJson r.breakdown),
-    ("conditions", .arr (r.conditions.map fun c =>
-      .obj [("condition", .str c.label), ("status", .str c.state.name),
-        ("propositions", .arr (c.propositions.map fun (p, v) =>
-          .obj [("id", .str p.id), ("kind", .str (Verify.kindName p.kind)),
+    ("conditions", .arr (r.conditions.zipIdx.map fun (c, k) =>
+      .obj [("condition", .str c.label), ("index", nat (k + 1)), ("status", .str c.state.name),
+        ("propositions", .arr (c.propositions.zipIdx.map fun ((p, v), j) =>
+          .obj [("id", .str p.id), ("position", nat (j + 1)), ("kind", .str (Verify.kindName p.kind)),
             ("statement", .str p.statement.toString), ("status", .str v.name)]))]))]
 
 /-- 意味: 証明状況のデータ（要件ごとの状況と正常実行の結果）。 -/
@@ -1033,9 +1131,10 @@ def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identit
   let (rs, n) := statesJson t.target t.states
   let present := t.correspondence = .corresponds
   .obj [("target", .str t.target), ("file", .str file),
-    ("run", .str kind.name), ("runText", .str kind.text),
+    ("run", .str kind.name), ("runText", .str kind.text), ("runTextJa", .str kind.textJa),
     ("correspondence", .str t.correspondence.name),
     ("provenanceText", .str (provenanceText saved current)),
+    ("provenanceTextJa", .str (provenanceTextJa saved current)),
     ("incomplete", match t.states with
       | .incomplete why => .str why
       | _ => .null),

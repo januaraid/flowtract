@@ -635,12 +635,13 @@ def artifactOf (opts : List (Opt × String)) : Option ArtifactKind :=
 /-- **What `docs` needs to compare saved results with compiled artifacts**: the artifacts
 are named with the three axes and with saved results, or not at all.
 
-意味: `docs` にコンパイル済み成果物を渡すのは、保存した検証結果と比べるためだけなので、成果物、方言、
-実行エンジンのどれかを指定するときは、三つの軸、`compiled`、`results` がすべて要る。
+意味: `docs` にコンパイル済み成果物を渡すのは、保存した検証結果と比べるためだけなので、成果物、
+フレームワーク、方言、実行エンジンのどれかを指定するときは、三つの軸、`compiled`、`results` がすべて要る。
 
-例: `--compiled` だけを指定し `--results` を指定しない `docs` は、受け付けない。 -/
+例: `--compiled` だけを指定し `--results` を指定しない `docs` は、受け付けない。`--results` と `--framework`
+だけを指定する `docs` も、受け付けない。 -/
 def docsSelectionOk (gs : List Opt) : Bool :=
-  [Opt.dialect, .engine, .compiled, .compiledIncremental, .compiledFullRefresh].all
+  [Opt.framework, .dialect, .engine, .compiled, .compiledIncremental, .compiledFullRefresh].all
       (!gs.contains ·) ||
     (axisOpts ++ [Opt.compiled, .results]).all gs.contains
 

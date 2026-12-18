@@ -5,6 +5,7 @@ repository, not a product function).
     python scripts/review_projects.py make <out dir>
     python scripts/review_projects.py docs <out dir> <catalogs dir> <flowtract-dev> <flowtract-model> <flowtract-verify> [--revision <label>]
     python scripts/review_projects.py save <out dir> <flowtract-dev> <flowtract-model> <flowtract-verify> <analyzer bundle dir>
+    python scripts/review_projects.py samples <catalogs dir> <samples catalogs dir>
 
 The published page shows, beside Flowtract's own specification, what a user sees for a data pipeline: requirements
 that are proved, a confirmed counterexample, a counterexample to normal execution, saved results that correspond to
@@ -14,7 +15,7 @@ testdata/shop/review/results, as a user would keep them in Git), and `docs --res
 object when the catalog is generated (`docs`, run by the catalog workflow). Nothing here writes a result by hand, and
 the page says which project is which.
 
-`make` writes the projects into <out dir>/<name> (the directory must lie three levels below the repository root, as
+`make` writes the projects into <out dir>/<name> (the directory must lie three levels below the repository root, for example out/review/p, as
 the fixture projects do, so that their path to formal/ resolves): copies of the shop fixture of testdata/shop whose
 flowtract.toml names an identifier and a title of their own and, for some, other modules; the files of
 testdata/shop/review/<name> are copied over them. It also writes the Dataform compile result with replaced SQL that
@@ -31,6 +32,8 @@ Cases (project identifier: what it shows):
                    shown as the record of the saved object
   shop-stale       the fixture compared with the result saved for shop-cx: needs re-verification
   shop-unconfirmed the fixture, its result compared without the compiled artifacts: cannot be confirmed
+  shop-tree        the fixture with purposes, goals and means (Shop.Tree): the state of proof on the purpose tree
+The title and the description each project gets (in Japanese, the language of the page) say which situation it shows.
 Standard library only.
 """
 import json
@@ -51,17 +54,47 @@ SQL_RUNERROR = ("SELECT order_id, customer_id, amount_cents + 1 AS amount_cents 
 # name: (fixture, identifier, title, namespace of the [verify] modules or None, results compared, artifacts)
 CASES = {
     "shop": ("dataform", None, None, None, "dataform", "dataform"),
-    "shop-dbt": ("dbt", "shop-dbt", "Shop fixture through dbt", None, "dbt", "dbt"),
-    "shop-cx": ("dataform", "shop-cx", "Shop fixture: a confirmed counterexample", "Shop.CounterexampleTest", "counterexample", "dataform"),
-    "shop-runerror": ("dataform", "shop-runerror", "Shop fixture: a counterexample to normal execution", None, "runerror", "runerror"),
-    "shop-premises": ("dataform", "shop-premises", "Shop fixture: a stated assumption that no proof uses", "Shop.PremiseReview", "premises", "dataform"),
-    "shop-changed": ("dataform", "shop-changed", "Shop fixture: the SQL changed after the result was saved", None, "dataform", "runerror"),
-    "shop-stale": ("dataform", "shop-stale", "Shop fixture: a saved result about another object", None, "counterexample", "dataform"),
-    "shop-unconfirmed": ("dataform", "shop-unconfirmed", "Shop fixture: correspondence not confirmed", None, "unconfirmed", None),
+    "shop-dbt": ("dbt", "shop-dbt", "ショップの検証例（dbt）", None, "dbt", "dbt"),
+    "shop-cx": ("dataform", "shop-cx", "ショップの検証例：確認された反例", "Shop.CounterexampleTest", "counterexample", "dataform"),
+    "shop-runerror": ("dataform", "shop-runerror", "ショップの検証例：正常実行の反例", None, "runerror", "runerror"),
+    "shop-premises": ("dataform", "shop-premises", "ショップの検証例：どの証明も使わなかった前提", "Shop.PremiseReview", "premises", "dataform"),
+    "shop-changed": ("dataform", "shop-changed", "ショップの検証例：保存の後に SQL が変わった", None, "dataform", "runerror"),
+    "shop-stale": ("dataform", "shop-stale", "ショップの検証例：別の対象について保存した結果", None, "counterexample", "dataform"),
+    "shop-unconfirmed": ("dataform", "shop-unconfirmed", "ショップの検証例：一致を確認できない保存結果", None, "unconfirmed", None),
+    "shop-tree": ("dataform", "shop-tree", "ショップの検証例：目的ツリーと検証結果", None, "tree", "dataform"),
 }
+# what each project shows, for the list of projects (the fictional shop; the situation of its saved result)
+ABOUT = {
+    "shop-dbt": "dbt でコンパイルした同じ要件体系で、保存した検証結果はいまの対象と一致する。架空のショップで、実在のデータや業務は無い。",
+    "shop-cx": "保存した検証結果はいまの対象と一致し、わざと満たされない命題 X-01 に確認された反例がある（X-02 は前提を明示した命題）。架空のショップで、実在のデータや業務は無い。",
+    "shop-runerror": "SQL の金額を amount_cents + 1 にした例で、保存した検証結果は一致し、正常実行に原因つきの反例がある。架空のショップで、実在のデータや業務は無い。",
+    "shop-premises": "R-01 に、どの証明も使わない前提を明示した例で、保存した検証結果は一致する。架空のショップで、実在のデータや業務は無い。",
+    "shop-changed": "shop で保存した検証結果を SQL を変えた後の対象と比べた例で、一致しない（再検証が必要）ので、状況は保存時の記録としてだけ示す。架空のショップで、実在のデータや業務は無い。",
+    "shop-stale": "別の要件体系（shop-cx）で保存した検証結果を比べた例で、一致しないので状況は示さない。架空のショップで、実在のデータや業務は無い。",
+    "shop-unconfirmed": "保存した検証結果をコンパイル済み成果物なしで比べた例で、一致を確認できないので、状況は保存時の記録としてだけ示す。架空のショップで、実在のデータや業務は無い。",
+    "shop-tree": "目的・目標・手段を書いた例で、保存した検証結果は一致し、目的ツリーにも証明状況が出る。架空のショップで、実在のデータや業務は無い。",
+}
+# lines added to the [catalog] table of a project
+CATALOG_EXTRA = {"shop-tree": ['goals = "Shop.Tree.purposes"']}
+# the specification modules of a project whose [verify] table names more than the fixture: `docs --results` counts the
+# requirements below each goal over the constants of the specification modules, so the module of the purposes is one
+SPECIFICATION = {"shop-tree": 'specification = ["Shop.Requirements", "Shop.Tree"]'}
+# Display samples: artificial catalog data for looking at the page with a failure of processing and with conflicting
+# evidence, which a sound run of the product does not produce on the fixture and which a saved result cannot be made to
+# say (`docs --results` refuses a saved result whose end contradicts its content). Each is a copy of the real catalog of a
+# review project whose `status` member is changed by hand to how Lean gives an abnormal run (no states of proof; the kind
+# of end and its text). They are never a result of the product: the title and the description of each say so, the text of
+# the end says so, and they go to catalogs and a page of their own, never with the real results.
+SAMPLES = {
+    "sample-failure": ("technicalAnomaly", "【表示確認用の人工データ】処理の失敗",
+                       "実際の検証結果ではない。本物のカタログの終わり方の項目を、処理の失敗（終了コード 5）に手で書き換えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
+    "sample-conflict": ("conflictingEvidence", "【表示確認用の人工データ】食い違う証拠",
+                        "実際の検証結果ではない。本物のカタログの終わり方の項目を、証拠の食い違い（終了コード 5）に手で書き換えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
+}
+ARTIFICIAL = "【表示確認用の人工データ。実際の実行の結果ではない】"
 # which project's result each saved result is made from
 SAVED = {"dataform": "shop", "dbt": "shop-dbt", "counterexample": "shop-cx", "runerror": "shop-runerror", "premises": "shop-premises",
-         "unconfirmed": "shop-unconfirmed"}
+         "unconfirmed": "shop-unconfirmed", "tree": "shop-tree"}
 
 
 def project_dir(out, name):
@@ -76,6 +109,13 @@ def toml_edit(text, ident, title, ns):
         if line.startswith("title = ") and title:
             out.append(f'title = "{title}"')
             out.append(f'id = "{ident}"')
+            out.extend(CATALOG_EXTRA.get(ident, []))
+            continue
+        if line.startswith("about = ") and ident in ABOUT:
+            out.append(f'about = "{ABOUT[ident]}"')
+            continue
+        if line.startswith("specification = ") and ident in SPECIFICATION:
+            out.append(SPECIFICATION[ident])
             continue
         if ns and line.split(" = ")[0] in ("systems", "evidence", "specification", "proofs", "goals"):
             line = line.replace('"Shop.', f'"{ns}.')
@@ -146,6 +186,37 @@ def docs(out, catalogs, dev, model, verify, revision):
         print(name, json.loads((target / "results.json").read_text(encoding="utf-8"))[0]["correspondence"])
 
 
+def samples(catalogs, out):
+    """The display samples: copies of the real catalog of the review project shop-tree in <catalogs> (made by `docs`), each
+    with its `status` changed to an abnormal end of the run, written into <out> (a catalogs directory of their own)."""
+    src = Path(catalogs) / "shop-tree"
+    for name, (run, title, about) in SAMPLES.items():
+        target = Path(out) / name
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(src, target)
+        cat = json.loads((target / "catalog.json").read_text(encoding="utf-8"))
+        cat["project"]["id"], cat["project"]["title"], cat["project"]["about"] = name, title, about
+        for t in cat["status"]["targets"]:
+            # as Lean gives a run that did not end normally: no states of proof, the kind of end and its text
+            t.update({"run": run, "runText": ARTIFICIAL, "runTextJa": ARTIFICIAL + "終わり方の種類だけを、画面の確認のために書き換えた。",
+                      "normalExecution": None, "requirements": [], "recorded": None, "incomplete": None})
+        # the saved result as the page shows it: the same change of the end (the part's digest and size are written again)
+        import hashlib
+        res = json.loads((target / "results.json").read_text(encoding="utf-8"))
+        for r in res:
+            r["result"].update({"established": False, "exit": 5, "reason": {"code": "evidenceConsistent" if run == "conflictingEvidence" else "artificialSample"},
+                                "message": ARTIFICIAL + r["result"].get("message", "")})
+        text = json.dumps(res, ensure_ascii=False)
+        (target / "results.json").write_text(text, encoding="utf-8", newline="\n")
+        cat["parts"] = [[q[0], hashlib.sha256(text.encode("utf-8")).hexdigest(), len(text.encode("utf-8"))] if q[0] == "results.json" else q
+                        for q in cat["parts"]]
+        for g in cat["status"]["goals"]:
+            g["breakdown"] = {k: 0 for k in g["breakdown"]} | {"noState": g["requirements"]}
+        (target / "catalog.json").write_text(json.dumps(cat, ensure_ascii=False), encoding="utf-8", newline="\n")
+        print(name, run)
+
+
 def tidy(directory):
     """`instruct` also writes the work package and the instructions; the review projects keep only the goals module
     (a saved result identifies every source file of the project, so the projects of `make` must have the same files)."""
@@ -202,6 +273,8 @@ def main(argv):
         make(argv[1])
     elif argv[0] == "docs" and len(argv) in (6, 8):
         docs(argv[1], argv[2], argv[3], argv[4], argv[5], argv[7] if len(argv) == 8 else None)
+    elif argv[0] == "samples" and len(argv) == 3:
+        samples(argv[1], argv[2])
     elif argv[0] == "save" and len(argv) == 6:
         save(*argv[1:])
     else:

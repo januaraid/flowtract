@@ -132,6 +132,18 @@ def Kind.text : Kind → String
   | .toolSemantics => "the formal semantics built into the Flowtract tool"
   | .analyzer => "the GoogleSQL analyzer module and its descriptor set"
 
+/-- 意味: 識別の種類ごとの、何を識別するかの日本語の文（カタログの画面に示す。`Kind.text` と同じ内容）。 -/
+def Kind.textJa : Kind → String
+  | .configuration => "フレームワーク、SQL の方言、実行エンジン"
+  | .sources => "Lean のプロジェクトと、ローカルのパスで要求するパッケージのソースファイル（verify が作業領域に写す範囲。.lake、.flowtract、.git という名前のディレクトリを除く）。ファイルごとの、プロジェクトかパッケージのディレクトリから見たパスと、内容の SHA-256"
+  | .specification => "プロジェクトが宣言する要件体系と、それが依存する文・前提・定義"
+  | .schemas => "外部の入力テーブルの、宣言されたスキーマ"
+  | .implementation => "検証対象と、その依存の閉包のすべてのノードの名前・種類・コンパイル済みの SQL・宣言された依存"
+  | .proofs => "証拠と、それが挙げる定理（証明の内容を含む）"
+  | .projectSemantics => "プロジェクトがビルドされた Flowtract パッケージの形式意味論"
+  | .toolSemantics => "Flowtract のツールに組み込まれた形式意味論"
+  | .analyzer => "GoogleSQL の解析器のモジュールと、その記述子の集合"
+
 /-- The identifications of one object: per kind a text, or nothing.
 
 意味: 1 つの対象の識別。種類ごとに、識別の値、または「なし」。空の文字列も「なし」として扱う。 -/
@@ -1002,7 +1014,7 @@ def comparisonName : Comparison → String
 
 def comparisonsJson (saved : Identities) (c : Current) : Json :=
   .arr (Kind.all.map fun k =>
-    .obj [("identification", .str k.name), ("about", .str k.text),
+    .obj [("identification", .str k.name), ("about", .str k.text), ("aboutJa", .str k.textJa),
       ("saved", optStr (saved k)), ("current", optStr (c.identities k)),
       ("result", .str (comparisonName (compare (saved k) (c.identities k)))),
       ("whyNotAvailable", match c k with
@@ -1017,6 +1029,12 @@ def Correspondence.text : Correspondence → String
   | .needsReverification => "At least one identification differs: the saved result is about another object than the present one. Run `flowtract verify` for the present specification, implementation and proofs; nothing of the saved result is a result about them. (If the sources are equal and only identifications computed from the compiled project differ, the compiled project .lake/build may be older than its sources: `lake build` and generate the catalog again.)"
   | .cannotBeConfirmed => "No identification that could be compared differs, but at least one could not be compared. Whether the saved result is about the present object is not known."
 
+/-- 意味: 対応の状態の意味を日本語で言う文（`Correspondence.text` と同じ内容。画面に示す）。 -/
+def Correspondence.textJa : Correspondence → String
+  | .corresponds => "比べた識別は、保存された結果と、このカタログを生成した時点で docs が求めた現在の対象とで、すべて等しい。比べたのは、Lean のプロジェクトとローカルのパスで要求するパッケージのソースファイル（verify が写すとおりの、すべてのファイルのパスと SHA-256）、docs に渡したコンパイル済み成果物、フレームワーク・方言・実行エンジン、仕様、宣言されたスキーマ、証明、コンパイル済みのプロジェクトから求めた意味論、解析器である。これは記録されたものと、その時点で見つかったものの照合で、検証ではない。検証をやり直してはおらず、ファイルを Flowtract が書いたことも確かめていない。"
+  | .needsReverification => "違う識別が 1 つ以上ある。保存された結果は、現在の対象とは別の対象についての結果である。現在の仕様・実装・証明については flowtract verify を実行し直す。保存された結果のどの内容も、現在の対象についての結果ではない。（ソースが等しく、コンパイル済みのプロジェクトから求めた識別だけが違うときは、.lake/build がソースより古い可能性がある。lake build をしてカタログを生成し直す。）"
+  | .cannotBeConfirmed => "比べられた識別に違うものは無いが、比べられなかった識別が 1 つ以上ある。保存された結果が現在の対象についてのものかどうかは分からない。"
+
 /-- **A saved result as the catalog carries it**: the state and every comparison beside the
 document, so that no result is given without what it was matched to.
 
@@ -1025,7 +1043,8 @@ document, so that no result is given without what it was matched to.
 def shownJson (file : String) (d : Document) (c : Current) : Json :=
   let s := correspondence d.identities c.identities
   .obj [("file", .str file), ("target", .str d.target), ("correspondence", .str s.name),
-    ("correspondenceText", .str s.text), ("comparisons", comparisonsJson d.identities c),
+    ("correspondenceText", .str s.text), ("correspondenceTextJa", .str s.textJa),
+    ("comparisons", comparisonsJson d.identities c),
     ("result", d.content)]
 
 end Flowtract.Verify.Saved

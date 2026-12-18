@@ -54,7 +54,7 @@
 |---|---|---|---|
 | `title` | `decl/<n>.json`、`external.json` の宣言ごと | 著者が書いた命題の題名（説明文の `題名:` の段落）。無ければ `null` | 生成器（W3） |
 | `textChanges[].title`、`declKinds` の `title`、`oldDecls[].title` | `diff.json` | 題名だけの変更、内容と題名の変更、変更前の題名 | 生成器（W3） |
-| `status` | `catalog.json`（`docs --results` のときだけ） | `note`、`targets[]`（`target`、`file`、`run`・`runText`、`correspondence`・`provenanceText`、`incomplete`、`normalExecution`、`requirements[]`（`key` は `[対象, 要件の識別子]`。`status`、条件の数の `breakdown`、`conditions[]`（`condition` は `R-01#1` の形、`status`、`propositions[]`））、`goals[]`（`id`、`requirements`、要件を 1 回だけ数えた `breakdown`） | `Flowtract.Verify.Status`（W2） |
+| `status` | `catalog.json`（`docs --results` のときだけ） | `note`、`targets[]`（`target`、`file`、`run`・`runText`・`runTextJa`、`correspondence`・`provenanceText`・`provenanceTextJa`、`incomplete`、`normalExecution`、`requirements[]`（`key` は `[対象, 要件の識別子]`。`status`、条件の数の `breakdown`、`conditions[]`（`condition` は `R-01#1` の形、`index` は要件の中の位置（1 から）、`status`、`propositions[]`（`id`、`position` は条件の中の位置（1 から）、`kind`、`statement`、`status`）））、`goals[]`（`id`、`requirements`、要件を 1 回だけ数えた `breakdown`） | `Flowtract.Verify.Status`（W2） |
 | `quality.json` | 部品 | `summary` と `findings[]`（`declaration`、`place`、`issue`、`subject`、`class`、`reason`） | 生成器（W3） |
 
 `run` が `normal` でないとき（入力の不備、対応範囲外、食い違う証拠、中断、技術的な異常）は、通常の証明状況とは別の軸として、
@@ -206,6 +206,14 @@ E5-C1 の試作（`prototype/viewer-e5c1`）の読み下しの体験を、製品
   （いまの状態ではない）」として出す。要件一覧、横の一覧、目的ツリー、要件と条件の状態の表には、状態の代わりに「⚠ 保存した結果は
   いまの対象と一致しない」の印を出し、概要のその対象の節（照合の詳細）へつなぐ。結果が無いことと区別するためである。目的ツリーの
   上には、一致しない対象と、その要件が「状態なし」に数えられていることを書く。
+- 一致しない結果の状態（`recorded`）を要件詳細に出すときは、どの場所（検証結果の概要、条件の一覧、条件の見出し、命題の見出し、
+  命題の中、正常実行）でも、いまの状態の印（緑・赤の枠）では描かず、灰色の破線の枠に「⚠ 保存時の記録: …」と書き、照合の節へつなぐ
+  （独立レビュー R-viewer の M-1）。通常に終わらなかった実行の報告の中身（正常実行、前提）も、記録として描く。概要の「外部で確かめる
+  前提」には、一致し通常に終わった結果の前提だけを入れる（R-boundary の F1）。
+- 条件と命題の状態は、Lean が与える位置（`index`、`position`）で引き、名前で照合しない。カタログは要件体系の条件と命題を同じ順に
+  並べる（`Describe.Check.systemItems_conditions`、`Status.requirementState_conditions`）。位置の命題の識別子がカタログの命題の識別子と
+  違えば状態を出さない。報告の理由と反例は、Lean が状態を付けた命題の識別子の行だけから描く（R-boundary の F2、F3）。
+- 描いた状態はどれも `data-of`（何についての状態か）、`data-st`、記録なら `data-rec` を持ち、自己検査が `status` と比べる（F4）。
 - 実行の終わり方（`run`）の語: 正常、コマンドの誤用（`usage`）、入力の不備、対応範囲外、食い違う証拠、中断、技術的な異常、
   不明な終わり方（`unknownExit`）。識別子のままは出さない。
 - 「証明済み・未形式化あり」は、「証明済み」と見た目を分ける（破線の枠と網掛け）。
@@ -237,7 +245,8 @@ E5-C1 の試作（`prototype/viewer-e5c1`）の読み下しの体験を、製品
 | 一致しない（再検証が必要）、記録として状態を出す | `shop-changed`（`shop` の結果を、SQL を `amount_cents + 1` に変えた成果物と照合。命題の識別は同じなので `recorded` に状態が入る） |
 | 一致しない（再検証が必要）、状態を出せない | `shop-stale`（`shop-cx` の結果を、`Shop.systems` の写しと照合。命題が違うので `incomplete`） |
 | 一致を確認できない | `shop-unconfirmed`（コンパイル済み成果物を与えずに照合。状態は `recorded`） |
-| 技術的な処理失敗、証拠の矛盾 | 製品の経路では出せない。`verify --save-result` は、終了コード 0 と 1 で終わった実行だけを保存し（終了コード 4 で保存されないことを確かめた）、`docs` は自分と矛盾する文書を拒む。食い違う証拠（受理された証明と確認された反例、充足可能性の証人と矛盾の証明）は、健全なカーネルでは作れない。描画は、`catalog.json` の `status` の `run` を書き換えた作った データ（スクラッチだけ、公開しない）で確かめた |
+| 技術的な処理失敗、証拠の矛盾 | 製品の経路では出せない。`verify --save-result` は、終了コード 0 と 1 で終わった実行だけを保存し（終了コード 4 で保存されないことを確かめた）、`docs` は自分と矛盾する文書を拒む（終わり方だけを書き換えて署名し直した文書も、内容と矛盾するとして拒まれることを確かめた）。食い違う証拠（受理された証明と確認された反例、充足可能性の証人と矛盾の証明）は、健全なカーネルでは作れない。描画は、表示確認用の人工データ（`review_projects.py samples`: `shop-tree` の本物のカタログの写しの `status` の `run` と、`results.json` の終わり方を書き換えたもの。題名・説明・終わり方の文に人工データだと書く）で確かめ、本物の結果とは別のページ（公開では `/display-samples/`）に出す |
+| 目的ツリーの上の証明状況 | `shop-tree`（目的・目標・手段を書いた写し。R-02 を 2 つの手段に挙げ、目的の数では 1 回だけ数える。0） |
 
 **公開ページの検証用プロジェクト**: `scripts/review_projects.py` が、shop の fixture とその写し（dbt、反例、正常実行の反例、
 別の対象についての結果、照合を確認できない結果）を作り、`testdata/shop/review/results` に置いた保存済みの結果（`verify
