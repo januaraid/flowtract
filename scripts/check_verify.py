@@ -1846,23 +1846,59 @@ def content(name):
     with open(os.path.join(stash, name), "rb") as f:
         return f.read()
 weak, strong, without, with_evidence = content("Rw"), content("Rs"), content("Pa"), content("Pb")
-def put(path, data):
+def put(path, data, n):
+    # every write ends with a comment that numbers it, so that the pair a copy holds tells which moment it is
     while True:
         try:
             with open(path + ".new", "wb") as f:
-                f.write(data)
+                f.write(data + b"\n-- write %d\n" % n)
             os.replace(path + ".new", path)
             return
         except OSError:
             time.sleep(0.0005)
 started = time.time()
+n = 0
 # State A: the weak requirement and no evidence. State B: the requirement that cannot be proved and the
 # evidence. Both ways the state in between is (requirement that cannot be proved, no evidence): the pair
 # (weak requirement, evidence), the only one that would be established, never exists at one moment.
 while not os.path.exists(stop) and time.time() - started < 900:
-    put(R, strong); put(P, with_evidence); time.sleep(0.004)
-    put(P, without); put(R, weak); time.sleep(0.004)
+    n += 1; put(R, strong, n); put(P, with_evidence, n); time.sleep(0.004)
+    n += 1; put(P, without, n); put(R, weak, n); time.sleep(0.004)
 """
+
+
+WRITE_NUMBER = re.compile(rb"\n-- write (\d+)\n\Z")
+
+
+def two_states_moment(pair, contents):
+    """Which moment of the writer of `TWO_STATES` the pair (Requirements.lean, Proofs.lean) of a copy is, or
+    None if it is none (`contents`: the bytes of Rw, Rs, Pa and Pb by name, without the number). With n the number of a write, the writer passes, in turn, through: A (weak, no
+    evidence; both numbered n, n even), the state in between (cannot be proved, no evidence; the requirement
+    numbered n odd and the proofs n - 1), B (cannot be proved, evidence; both n, n odd), the state in between
+    again (the requirement n, the proofs n + 1), and A (both n + 1). A pair of other numbers is a mixture of
+    two moments, also when its contents are those of a moment."""
+    if pair is None:
+        return None
+    parts = []
+    for data in pair:
+        m = WRITE_NUMBER.search(data)
+        if not m:
+            return None
+        parts.append((data[:m.start()], int(m.group(1))))
+    (r, nr), (p, np_) = parts
+    kind = (next((k for k in ("Rw", "Rs") if contents[k] == r), None), next((k for k in ("Pa", "Pb") if contents[k] == p), None))
+    if kind == ("Rw", "Pa") and nr == np_ and nr % 2 == 0:
+        return "A"
+    if kind == ("Rs", "Pb") and nr == np_ and nr % 2 == 1:
+        return "B"
+    if kind == ("Rs", "Pa") and nr % 2 == 1 and np_ in (nr - 1, nr + 1):
+        return "between"
+    return None
+
+
+def two_states_copied(pair):
+    """For a message: the number of each write a copy holds (None: the file has no number or is missing)."""
+    return [m.group(1).decode() if m else None for m in (WRITE_NUMBER.search(d) for d in (pair or (b"", b"")))]
 
 
 def check_two_states(r, made):
@@ -1871,7 +1907,11 @@ def check_two_states(r, made):
     independent review of the first version of the copy of the sources: 2 of 30 runs ended with 0 on a copy
     that mixed the two states, because a file that was replaced and replaced back between the two readings
     of the copy has the same bytes at both). A large file that sorts between the two widens the time between
-    their readings. No run may end with 0, and a copy that a run built must be one of the two states."""
+    their readings. No run may end with 0, and a copy that a run built must be the content of one moment the
+    writer passes through: A, B, or the state in between (`two_states_moment`; every write is numbered, so
+    that a mixture of two moments is told apart also when its contents are those of a moment). The writer is
+    seldom slow enough for a run to copy at all; the state in between is copied when it stops between its
+    two writes (seen in 2 of 20 runs on a Linux runner, before the writes were numbered)."""
     parent = made.tmp / "two-states"
     if parent.exists():
         remove_tree(parent)
@@ -1900,30 +1940,33 @@ def check_two_states(r, made):
     stop = made.tmp / "two-states.stop"
     if stop.exists():
         stop.unlink()
-    states = {(name_r, name_p): ((stash / name_r).read_bytes(), (stash / name_p).read_bytes()) for name_r, name_p in (("Rw", "Pa"), ("Rs", "Pb"))}
     writer = subprocess.Popen([sys.executable, str(script), str(directory), str(stop), str(stash)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(0.5)
     ends = {}
+    copied = {}
     try:
         for _ in range(20):
             code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
             cause = cause_of(out)
             check(code != 0 and not says_established(out, err), f"two sources replaced between two states all the time: the run is not established (exit {code}, cause {cause!r})")
             if not (code == 3 and cause in ("sourcesChanging", "sourcesNotCopied")):
-                # the run built a copy: it is one of the two states
+                # the run built a copy: it is the content of one moment
                 copy = copy_dir(project) / "Shop" / "PipelineTest"
                 try:
                     pair = ((copy / "Requirements.lean").read_bytes(), (copy / "Proofs.lean").read_bytes())
                 except OSError:
                     pair = None
-                check(pair in states.values(), f"two sources replaced between two states all the time: the copy the run built is one of the two states (exit {code}, cause {cause!r})")
+                moment = two_states_moment(pair, {name: (stash / name).read_bytes() for name in ("Rw", "Rs", "Pa", "Pb")})
+                check(moment is not None, f"two sources replaced between two states all the time: the copy the run built is the content of one moment of the writer (exit {code}, cause {cause!r}, copied: {two_states_copied(pair)})")
+                copied[moment or "no moment"] = copied.get(moment or "no moment", 0) + 1
             key = f"{code}{' (' + cause + ')' if cause else ''}"
             ends[key] = ends.get(key, 0) + 1
     finally:
         stop.write_text("stop", encoding="utf-8")
         writer.wait()
     check(writer.returncode == 0, "the program that replaced the two sources ran to its end")
-    print(f"  two sources replaced between two states all the time, 20 runs: {', '.join(f'{n} x exit {k}' for k, n in sorted(ends.items()))}")
+    print(f"  two sources replaced between two states all the time, 20 runs: {', '.join(f'{n} x exit {k}' for k, n in sorted(ends.items()))}"
+          f"{'; copies built: ' + ', '.join(f'{n} x {k}' for k, n in sorted(copied.items())) if copied else ''}")
     (directory / "Q.bin").unlink()
     for leftover in directory.glob("*.new"):
         leftover.unlink()
