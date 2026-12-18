@@ -35,9 +35,8 @@ page. From there other declarations can be followed, "戻る" goes back, Escape 
 and aliases show their Lean name (an alias has none and shows the Lean expression of its place instead). Parts not
 read (`unread`) show the Lean text and the generator's reason; a proposition whose reading is not shown (`extent`
 `none`) says so with the reason. Constants, variables and fields that keep their Lean name are set in the monospace
-face, so that they do not look like Japanese vocabulary (for a field: when the constant at its place in the printed
-Lean is listed in `bare`). For fields of structure literals and fields at `=` places the data does not say which
-Lean field they are; the page then sets them in the normal face and does not guess (an open item).
+face, so that they do not look like Japanese vocabulary (for a field: when the field's Lean name, the reference of
+its node, is listed in `bare`). Every field links to its declaration by that reference.
 
 The text of readings, table cells and quoted lines keeps its spaces as given (`white-space: pre-wrap`). An alias marks
 every one of its occurrences. Opening the panel keeps the chosen term where it was (side column) or above the sheet

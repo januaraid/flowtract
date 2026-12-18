@@ -2,6 +2,7 @@
 """Checks the screen prototype of E5-C1 (a check of this repository, not a product function).
 
     python prototype/viewer-e5c1/check.py <page.html> <catalogs dir> [--browser <chrome or chromium executable>]
+                                          [--allow-unnamed-fields]
 
 What it checks, and why (what no proof covers: the assembly of the page and the drawing in a browser):
 1. The page: one Content-Security-Policy that allows exactly its one script and one style sheet by their SHA-256; no
@@ -13,7 +14,9 @@ What it checks, and why (what no proof covers: the assembly of the page and the 
 3. The drawing (with --browser, or a Chrome found on the usual places): the page is opened headless at #/selftest;
    its own script draws every reading of every project with the functions the page uses and compares every drawn
    line with `lines` of the data, by its text content and by its rendered text (innerText: collapsed spaces or parts
-   hidden by the style would differ); likewise the cells of the structure tables and of the fields tables, the subject
+   hidden by the style would differ), and that every field listed in `bare` and every constant is drawn in the code
+   face; it counts the field nodes without their Lean name (data older than the field references) and fails on
+   any unless --allow-unnamed-fields is given; likewise the cells of the structure tables and of the fields tables, the subject
    of a fields table, the lines quoted in the panel of a name, and the parts kept in Lean. Then it draws every
    requirement page with every block opened, checks that every proposition the requirement lists is drawn and
    compares each reading on it again, and draws the term panel (the view of a declaration page) of every listed
@@ -33,6 +36,7 @@ import tempfile
 from pathlib import Path
 
 FAILS = []
+ALLOW_UNNAMED = False
 
 
 def check(cond, what):
@@ -109,6 +113,7 @@ def drawn(page, exe):
     res = json.loads(text)
     check("error" not in res, "the self-check ended without an error: " + str(res.get("error")))
     check(res["readings"] > 0 and res["pageReadings"] > 0, "readings were drawn")
+    check(res.get("unnamedFields", 0) == 0 or ALLOW_UNNAMED, f"{res.get('unnamedFields')} field nodes without their Lean name")
     check(not res["mismatches"], f"{len(res['mismatches'])} drawn texts differ from the data: " + "; ".join(res["mismatches"][:5]))
     return res
 
@@ -117,7 +122,9 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 2
+    global ALLOW_UNNAMED
     page, catalogs = argv[0], argv[1]
+    ALLOW_UNNAMED = "--allow-unnamed-fields" in argv
     exe = browser(argv[argv.index("--browser") + 1] if "--browser" in argv else None)
     html = Path(page).read_text(encoding="utf-8")
     n = static(html, catalogs)
@@ -127,7 +134,8 @@ def main(argv):
         if res:
             print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean), {res['lines']} lines; "
                   f"{res['pages']} requirement pages listing {res['listed']} propositions, {res['pageReadings']} readings drawn on them; "
-                  f"{res['panels']} term panels; {len(res['mismatches'])} differences")
+                  f"{res['panels']} term panels; {res.get('unnamedFields', 0)} field nodes without their Lean name; "
+                  f"{len(res['mismatches'])} differences")
     else:
         FAILS.append("no browser found for the drawing check (give --browser)")
     for f in FAILS:

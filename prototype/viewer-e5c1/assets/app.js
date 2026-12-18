@@ -285,7 +285,7 @@
       if (kind === 'phrase') return { k: 'phrase', ref: nd[3] };
       if (kind === 'const') return { k: 'decl', name: nd[3] };
       if ((kind === 'var' || kind === 'name') && R.names && R.names[nd[3]]) return { k: 'name', ref: nd[3], R: R };
-      if (kind === 'field') { var c = fieldConst(R, nd); if (c) return { k: 'decl', name: c }; }
+      if (kind === 'field' && nd[3]) return { k: 'decl', name: nd[3] };
       if (P.say.has(kind) && P.say.get(kind)[2]) return { k: 'word', id: kind };
       if (n !== k) return null; // only a segment of the term itself, or of its words, opens it
     }
@@ -295,7 +295,7 @@
     var nd = R.nodes[s[1]] || [-1, '', ''], cls = 'sg k-' + nd[1];
     if (nd[1] === 'const' || nd[1] === 'lean') cls += ' code';
     // a name that stays in Lean's form because it has no words (`bare`) is set like code, so that it is not read as a word
-    if (nd[1] === 'field' && bareSet(R).has(fieldConst(R, nd) || '')) cls += ' code';
+    if (nd[1] === 'field' && bareSet(R).has(nd[3] || '')) cls += ' code';
     if ((nd[1] === 'var' || nd[1] === 'name') && R.names && R.names[nd[3]] && R.names[nd[3]][0] === R.names[nd[3]][1]) cls += ' code';
     var e = h('span', { class: cls, 'data-n': String(s[1]) }, s[0]);
     if (nd[2] !== '') e.setAttribute('data-p', nd[2]);
@@ -306,12 +306,6 @@
     return e;
   }
   function bareSet(R) { if (!R._bare) R._bare = new Set(R.bare || []); return R._bare; }
-  /* The constant at the head of a field: the piece of the printed Lean at the field's place (its function, `0`). */
-  function fieldConst(R, nd) {
-    if (!R.lean) return null;
-    if (!R._pc) { R._pc = new Map(); R.lean.forEach(function (x) { if (x[2] && x[1] != null && !R._pc.has(x[1])) R._pc.set(x[1], x[2]); }); }
-    return R._pc.get(nd[2] + '0') || R._pc.get(nd[2]) || null;
-  }
   function lineText(R, i) {
     var ln = R.lines[i];
     return [h('span', { class: 'rh' }, ln[0]), h('span', { class: 'rb' }, ln.slice(1).map(function (s) { return segEl(R, s, false); }))];
@@ -932,10 +926,17 @@
     return c.length === 3 ? R.lines[c[0]].slice(1).filter(function (s) { return within(R, s[1], c[2]); }).map(function (s) { return s[0]; }).join('')
       : R.lines.slice(c[0], c[1] + 1).map(expectLine).join('');
   }
+  var unnamedFields = 0;
   function checkReading(P, R, where, bad, stage) {
     var box = readingView(P, R, null, function () {});
     stage.textContent = ''; stage.appendChild(box);
     checkRows(box, R, where, bad);
+    // a name that stays in Lean's form (a field listed in `bare`, a constant without words) is drawn in the code face
+    Array.prototype.forEach.call(box.querySelectorAll('.sg.k-field, .sg.k-const'), function (e) {
+      var nd = R.nodes[Number(e.getAttribute('data-n'))], want = nd[1] === 'const' || bareSet(R).has(nd[3] || '');
+      if (e.classList.contains('code') !== want) bad.push(where + ': face of node ' + e.getAttribute('data-n'));
+      if (nd[1] === 'field' && !nd[3]) unnamedFields++;
+    });
     var tw = tableView(P, R); stage.appendChild(tw);
     var tables = tw.querySelectorAll('table'), k = 0;
     if (R.table) {
@@ -1030,7 +1031,7 @@
         });
       });
     });
-    chain.then(function () { stage.textContent = ''; out.textContent = JSON.stringify(result); document.title = 'selftest done'; },
+    chain.then(function () { result.unnamedFields = unnamedFields; stage.textContent = ''; out.textContent = JSON.stringify(result); document.title = 'selftest done'; },
       function (e) { result.error = String(e && e.message || e); out.textContent = JSON.stringify(result); document.title = 'selftest done'; });
   }
 
