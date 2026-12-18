@@ -416,11 +416,12 @@ theorem Query.runRows_pointwise {env : Env} (hg : env.reg.Consistent) {q : Query
 
 /-- 題名: 登録簿が整合していれば、ORDER BY も LIMIT も無いクエリについて計算した出力は、そのクエリに許される成功の結果である
 
-**The computed output of a query is a permitted successful outcome.** If the source
+**The computed output of a query is a permitted successful outcome**, with a consistent
+registry and a query without ORDER BY or LIMIT. If the source
 table of the query has the rows `rows` and the output computed on them is `t`, the query
 may succeed with `t`.
 
-**クエリについて計算した出力は、そのクエリに許される成功の結果である。** クエリの参照元のテーブルの
+**関数の登録簿が整合していれば、ORDER BY も LIMIT も無いクエリについて計算した出力は、そのクエリに許される成功の結果である。** クエリの参照元のテーブルの
 内容が `rows` で、その上で計算した出力が `t` なら、クエリは `t` を返して成功しうる。
 
 変数:
@@ -438,11 +439,12 @@ theorem srcSem_of_output {env : Env} (hg : env.reg.Consistent) {q : Query} (hof 
 
 /-- 題名: 登録簿が整合していれば、ORDER BY も LIMIT も無いクエリが参照元のある行でエラーになると計算されるなら、そのクエリは失敗しうる
 
-**A computed error of a row is a permitted failure of the query.** If the source table
+**A computed error of a row is a permitted failure of the query**, with a consistent
+registry and a query without ORDER BY or LIMIT. If the source table
 of the query has the rows `rows` and the query is computed to give an error on one of
 them, the query may fail.
 
-**ある行について計算したエラーは、そのクエリに許される失敗である。** クエリの参照元のテーブルの内容が
+**関数の登録簿が整合していれば、ORDER BY も LIMIT も無いクエリについて、ある行について計算したエラーは、そのクエリに許される失敗である。** クエリの参照元のテーブルの内容が
 `rows` で、そのうちのある行でクエリがエラーになると計算されるなら、クエリは失敗しうる。
 
 変数:

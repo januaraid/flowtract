@@ -205,11 +205,11 @@ theorem compare_different_iff (a b : Option String) :
 
 /-- 題名: 保存した結果が「対応する」と判定されるのは、比べる識別がすべて両方にあり、空でなく等しいとき、かつそのときに限る
 
-**A saved result corresponds only if every identification that is compared is present on
-both sides and equal.**
+**A saved result corresponds exactly when every identification that is compared is present
+on both sides, not empty, and equal.**
 
-**「対応する」と判定されるのは、比べる識別のすべてが、保存した結果と現在の対象の両方にあり、すべて等しい
-とき、かつそのときに限る。** 1 つでも無ければ、また 1 つでも違えば、「対応する」にはならない。
+**「対応する」と判定されるのは、比べる識別のすべてが、保存した結果と現在の対象の両方にあり、空でなく、すべて等しい
+とき、かつそのときに限る。** 1 つでも無ければ、空であれば、また 1 つでも違えば、「対応する」にはならない。
 
 変数:
 * `saved` — 保存した結果が記録している識別。例: 仕様 `sha256:7a…`、実装 `sha256:c1…` など
@@ -242,10 +242,10 @@ theorem corresponds_iff (saved current : Identities) :
 
 /-- 題名: 「再検証が必要」と判定されるのは、両方にある空でない識別のうち値の違うものがあるとき、かつそのときに限る
 
-**Re-verification is asked for exactly when two identifications that are both present
-differ.**
+**Re-verification is asked for exactly when two identifications of the same kind that are
+both present and not empty differ.**
 
-**「再検証が必要」と判定されるのは、両方にある識別のうち、値の違うものがあるとき、かつそのときに限る。**
+**「再検証が必要」と判定されるのは、両方にある空でない識別のうち、値の違うものがあるとき、かつそのときに限る。**
 識別が無いことだけを理由に「再検証が必要」とは言わない。
 
 変数:

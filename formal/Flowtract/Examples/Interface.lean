@@ -206,9 +206,9 @@ theorem read_outcomes :
   decide
 
 open Effects in
-/-- A report is created in the output directory; it is not replaced without the explicit
-option, nothing is written into the project, a file name is a plain name, and nothing is
-sent anywhere. -/
+/-- A report is created in the output directory; it is not replaced as an ordinary file
+without the explicit option, it is not created in the project directory when that is named
+as the output directory, a file name is a plain name, and nothing is sent anywhere. -/
 theorem writes_explicit :
     let ver : Invocation := ⟨.verify, [(.project, "proj"), (.out, "out")]⟩
     let bad : Invocation := ⟨.verify, [(.project, "proj"), (.out, "proj")]⟩

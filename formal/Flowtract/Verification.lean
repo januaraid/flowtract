@@ -1350,8 +1350,8 @@ def usedSatOf (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : PropS
 
 /-- 題名: 明示された前提の充足可能性が「確認済み」「矛盾」なら、検査器がその前提の集合について証人・矛盾の証明を有効と判定している
 
-**明示された前提の充足可能性の検査結果が「確認済み」「矛盾」であるとは、検査器がその証人、
-その矛盾の証明を、命題に明示された前提の集合について有効と判定したことである。**
+**明示された前提の充足可能性の検査結果が「確認済み」なら、検査器がその証人を、「矛盾」なら、
+その矛盾の証明を、命題に明示された前提の集合について有効と判定している。**（逆向きは述べていない。）
 
 変数:
 * `c` — 検査器の一式。例: 製品に組み込まれた検査器
@@ -1388,8 +1388,8 @@ theorem statedSatOf_checked (c : Checkers) (s : SpecIdentity) (v : VersionIdenti
 
 /-- 題名: 証明が使った前提の充足可能性が「確認済み」「矛盾」なら、検査器がその集合について証人・矛盾の証明を有効と判定している
 
-**証明が使った前提の充足可能性の検査結果が「確認済み」「矛盾」であるとは、検査器がその証人、
-その矛盾の証明を、その証明が使った前提の集合について有効と判定したことである。**
+**証明が使った前提の充足可能性の検査結果が「確認済み」なら、検査器がその証人を、「矛盾」なら、
+その矛盾の証明を、その証明が使った前提の集合について有効と判定している。**（逆向きは述べていない。）
 
 変数:
 * `c` — 検査器の一式。例: 製品に組み込まれた検査器
@@ -1945,7 +1945,7 @@ instance (c : Checkers) (r : Request) (p : PropSpec) : Decidable (HasSatConflict
 
 /-- 題名: （検査が意味論の中で行える命題で）命題の証拠が、ある集合の有効な証人とその部分集合の有効な矛盾の証明の組（またはその逆の組）の一方を持てば、その命題は食い違いに加わる
 
-**命題の証拠が、ある前提の集合についての有効な証人を持ち、その集合に含まれる集合の矛盾の
+**命題の事前の検査（`propositionPrecheck`）が問題を返さず、命題の証拠が、ある前提の集合についての有効な証人を持ち、その集合に含まれる集合の矛盾の
 証明が依頼の証拠のどこかで有効と判定されているなら、または、有効な矛盾の証明を持ち、その集合を
 含む集合の証人がどこかで有効と判定されているなら、その命題の証拠は食い違いに加わっている。**
 含まれる集合・含む集合には、同じ集合を含む。
@@ -2392,7 +2392,7 @@ theorem verify_semantic_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c)
 
 /-- 題名: 健全な判定で検証が成立したなら、依存閉包は閉じていて循環が無く識別が一致し、意味論のダイジェストは実行中のツールのものと等しく、実行設定（書き込みが不可分で、方言と実行エンジンが対応するもの）とノードの種類は対応範囲内である
 
-The verified version's compiled graph was read, its closure checked (closed, with
+When a sound judgement establishes the verification: the verified version's compiled graph was read, its closure checked (closed, with
 nothing added, acyclic) and bound to the identity; the identity carries the semantics
 digest of the running tool; its configuration states atomic writes, the supported SQL dialect and the supported engine; every
 node is a `table`, a `view` or an `incremental` table.

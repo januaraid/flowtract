@@ -42,8 +42,9 @@ def SigSpec.exactFn (s : SigSpec) (o : Signature) : Option (List Value → Res) 
 
 /-- 題名: 定義が整合し呼び出しのシグネチャを扱うとき、失敗しない関数の定義は、型の合う引数の値に対して、その関数が計算する値ただ1つを結果として許す
 
-On well-typed argument values an exact entry has exactly the result of its function,
-and that result is a value. -/
+For an entry whose definition is consistent and that covers the signature of the call: on
+well-typed argument values an exact entry has exactly the result of its function, and that
+result is a value. -/
 theorem SigSpec.exactFn_spec {s : SigSpec} (hs : s.ScalarConsistent) {o : Signature}
     (hc : s.covers o = true) {fn : List Value → Res} (h : s.exactFn o = some fn) (c : Ctx)
     {vs : List Value} (ha : ArgsTyped vs o.params) :
@@ -308,7 +309,8 @@ theorem pointwise_eq_map {α β : Type} {R : α → β → Prop} {f : α → β}
 
 /-- 題名: ORDER BY も LIMIT も無く、どの行の結果もただ1つに決まるクエリの成功した出力は、各行の結果を集めたものと行の順を除いて同じ
 
-Successful results of a query whose rows each have one possible result. No typing and
+Successful results of a query without ORDER BY or LIMIT (`OrderFree`) whose rows each have
+one possible result: the per-row results collected, up to the order of rows. No typing and
 no exactness of the functions is needed: this is the tool for proving a postcondition of
 a concrete query (partial correctness) under stated assumptions. -/
 theorem success_of_rowFun (env : Env) (q : Query) (hq : q.OrderFree) (db : Database)

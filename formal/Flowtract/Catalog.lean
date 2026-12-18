@@ -602,8 +602,8 @@ theorem statementView_faithful (limit : Nat) (p : Project) (d : Digest) (e : Ent
 
 /-- 題名: ライブラリに項目がある 2 つの文は、完全形の表示が同じなら、同じ項である
 
-**The complete form shown determines the term**: two statements shown with the same
-complete form have the same term. -/
+**The complete form shown determines the term**: two statements that both have an entry
+in the library and are shown with the same complete form have the same term. -/
 theorem statementView_complete (limit : Nat) (p : Project) (d d' : Digest) (e e' : Entry)
     (h : p.library d = some e) (h' : p.library d' = some e')
     (hc : (statementView limit p d).complete = (statementView limit p d').complete) :

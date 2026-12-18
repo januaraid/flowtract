@@ -334,8 +334,10 @@ theorem example_import :
 
 /-- 題名: 例: 未対応の項目、TABLE 以外の種類や種類の記載が無いこと、既定値の式、STRUCT 内の型の引数などを持つメタデータは、理由を付けて断られる
 
-A field with a member outside the table, a default value expression, a table member
-outside the table and a parameter inside a STRUCT are refused, each by name. -/
+Metadata with a member the importer has no rule for (`view`), a resource of a kind other
+than TABLE, a resource that does not state its kind, a field with a default value
+expression, a field with member `fields` on a type that is not RECORD or STRUCT, and a
+type parameter inside a STRUCT are refused, each with its reason. -/
 theorem example_import_refusals :
     isError (ofBigQueryTableJson (.obj [("view", .obj []), ("tableReference", .null),
         ("schema", .null)])) "table metadata: member view is not supported" = true

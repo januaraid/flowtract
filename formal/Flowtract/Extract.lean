@@ -204,8 +204,8 @@ def depsOf (find : String → Option Decl) (c : Decl) : Option (List Digest) :=
 
 /-- 題名: 外部でない宣言が参照する宣言のどれかが見つからなければ、その宣言の依存は「取得できない」であり、分かった分だけの一覧にはならない
 
-Without every referenced declaration, the dependencies are not available — they are
-not the ones that happen to be known. -/
+For a declaration that is not external, if a declaration it refers to is not found, its
+dependencies are not available — they are not the ones that happen to be known. -/
 theorem depsOf_none (find : String → Option Decl) (c : Decl) (hc : c.external = false)
     (n : String) (hn : n ∈ c.entry.refs) (hf : find n = none) : depsOf find c = none := by
   simp only [depsOf, hc, Bool.false_eq_true, ↓reduceIte]
