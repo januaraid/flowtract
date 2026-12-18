@@ -269,3 +269,6 @@ ReadbackCases.RevC2.castInt ReadbackCases.RevC2.castW
 ReadbackCases.RevC2.shadowG ReadbackCases.RevC2.shadowB
 ReadbackCases.RevC2.twoSame ReadbackCases.RevC2.twoSameOuter
 ReadbackCases.RevC5.mt ReadbackCases.RevC5.mt2
+# The third independent review of the check of readings: names that print alike
+ReadbackCases.RevC6.pA ReadbackCases.RevC6.pB
+ReadbackCases.RevC6.qA ReadbackCases.RevC6.qB

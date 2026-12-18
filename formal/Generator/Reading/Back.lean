@@ -48,12 +48,35 @@ partial def modulesOf (env : Environment) (cs : Array Name) : Std.HashSet Nat :=
       if let some j := env.getModuleIdx? imp.module then todo := todo.push j.toNat
   return seen
 
-initialize instanceCache : IO.Ref (Std.HashMap (Array Nat) Environment) ← IO.mkRef {}
+private unsafe def sameObjectImpl {α : Type} (a b : α) : Bool := ptrAddrUnsafe a == ptrAddrUnsafe b
 
-/-- `env` with the instances of the distribution (`env` has them already) and of `mods`. -/
+/-- Whether `a` and `b` are one object in memory. True only for one object; false says nothing.
+Used only to key a cache, which keeps the objects it compares alive. -/
+@[implemented_by sameObjectImpl]
+opaque sameObject {α : Type} (a b : α) : Bool
+
+/-- The instances computed for a set of modules (`instances`), with what they were computed
+from: the header of the environment (its imported modules, so its project) and the instances
+the environment had before. -/
+structure InstanceCacheEntry where
+  header : EnvironmentHeader
+  base : Meta.Instances
+  out : Meta.Instances
+
+/-- Computed instances, by the set of modules. An entry is used only for an environment with
+the same header object and the same instances before (`sameObject`), so that two projects, or
+two environments of one project, are never mixed; the entry keeps both objects alive. -/
+initialize instanceCache : IO.Ref (Std.HashMap (Array Nat) InstanceCacheEntry) ← IO.mkRef {}
+
+/-- `env` with the instances of the distribution (`env` has them already) and of `mods`. The
+result depends on `env` — its imported modules, its instances, the rest of it, so on the
+project being read — and on `mods`; the cache gives the same result as computing it. -/
 def instances (env : Environment) (mods : Std.HashSet Nat) : IO Environment := do
   let key := mods.toArray.qsort (· < ·)
-  if let some e := (← instanceCache.get)[key]? then return e
+  let base := instanceExtension.getState env
+  if let some c := (← instanceCache.get)[key]? then
+    if sameObject c.header env.header && sameObject c.base base then
+      return instanceExtension.modifyState env fun _ => c.out
   let mut out := env
   for i in key do
     let es := instanceExtension.ext.getModuleEntries env (i : Nat)
@@ -61,7 +84,7 @@ def instances (env : Environment) (mods : Std.HashSet Nat) : IO Environment := d
     out := instanceExtension.modifyState out fun st => es.foldl (init := st) fun st e => match e with
       | .global a => addInstanceEntry st a
       | .scoped .. => st
-  instanceCache.modify (·.insert key out)
+  instanceCache.modify (·.insert key { header := env.header, base, out := instanceExtension.getState out })
   return out
 
 /-- Every class of the loaded modules is known as a class. -/
