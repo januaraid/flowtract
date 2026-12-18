@@ -7,3 +7,10 @@ leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
 # several verification targets. No real data, no company asset.
 [[lean_lib]]
 name = "Sales"
+
+# The formal package, for the words of the readings only (Sales/Words.lean): the sample's
+# definitions and requirements do not use it. In this repository it is the sibling directory;
+# a real project names the released package instead.
+[[require]]
+name = "flowtract-formal"
+path = "../../formal"
