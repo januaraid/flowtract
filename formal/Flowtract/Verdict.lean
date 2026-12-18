@@ -708,7 +708,9 @@ theorem Verdict.reason_of_evidence (v : Verdict) :
       v.reason ≠ some .unusableInput := by
   cases v <;> simp [Verdict.reason]
 
-/-- **技術的な失敗、対応範囲外、時間切れ、探索の打ち切りは、証明済みにも反例ありにもならない。**
+/-- 題名: ツールの失敗、対応範囲外、時間切れ、探索の打ち切りの証拠の結果は、未証明である
+
+**技術的な失敗、対応範囲外、時間切れ、探索の打ち切りは、証明済みにも反例ありにもならない。**
 結果は必ず「未証明」である。
 
 変数:

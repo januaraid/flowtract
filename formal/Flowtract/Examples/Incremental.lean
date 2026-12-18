@@ -552,7 +552,9 @@ theorem unstated_prestate_assumption_rejected :
 def specPre : SpecIdentity :=
   { spec₀ with specDigest := "r4", commonAssumptions := [("A1", "a1"), aPre] }
 
-/-- **The same proof is accepted once the assumption is stated**, and the report lists the
+/-- 題名: 例: 更新前の状態についての前提を仕様に明示すれば、同じ証明が受理され、報告にその前提が挙がる
+
+**The same proof is accepted once the assumption is stated**, and the report lists the
 assumption: the result is "proved under its assumptions". The assumption declares
 `mart.sales`, the incremental target itself, so the report classifies it as an assumption
 about the state before the run; the proof that uses it holds only for runs whose earlier

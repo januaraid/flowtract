@@ -545,7 +545,9 @@ theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
   | readFile _ _ | network _ | spawn _ | writeArea _ _ | clearArea _ | fillArea _ => cases he
 
-/-- **Writes are confined**: only into a directory the invocation names for writing — the
+/-- 題名: 許される書き込みは、呼び出しが指定した出力先か保存先のディレクトリへの、単純な名前のファイルの作成・置き換えだけである
+
+**Writes are confined**: only into a directory the invocation names for writing — the
 output directory, or the directory a verification result is saved into —, under a plain
 file name.
 

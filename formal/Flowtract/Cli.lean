@@ -1439,7 +1439,9 @@ theorem exit_verify_five_iff (c : Checkers) (r : Request) :
   show (mkReport c r).exitClass.code = ExitClass.failure.code ↔ _
   rw [ExitClass.code_inj]
 
-/-- A wrong invocation, unusable input, unsupported processing, a failure of Flowtract's
+/-- 題名: 呼び出し方の誤りは 2、入力が使えないことは 3、対応範囲外は 4、処理の失敗と上限による中断は 5 で終わる
+
+A wrong invocation, unusable input, unsupported processing, a failure of Flowtract's
 own processing and an interruption each have their fixed non-zero code.
 
 変数:
@@ -1472,7 +1474,9 @@ theorem exit_two_iff (o : Outcome) : exitCode o = 2 ↔ ∃ e, o = .usage e := b
   | checked n => cases n <;> simp [Outcome.exitClass]
   | delivered => simp [Outcome.exitClass]
 
-/-- **終了コード 5 は、Flowtract 自身の処理の失敗、資源の上限による中断、証拠の矛盾のどれか
+/-- 題名: 終了コード 5 になるのは、処理の失敗、上限による中断、または最初に成り立たない条件が「証拠に矛盾が無い」である報告のとき、かつそのときに限る
+
+**終了コード 5 は、Flowtract 自身の処理の失敗、資源の上限による中断、証拠の矛盾のどれか
 だけを表す。** はじめの二つの結果は報告を伴わない。三つ目は、報告の条件のうち最初に成り立たない
 ものが「証拠に矛盾が無い」（`evidenceConsistent`。条件の並びの先頭）である報告を伴う結果で、同じ
 命題に検査を通った証明と確認済みの反例の両方がある場合、または、ある前提の集合の充足可能性の
