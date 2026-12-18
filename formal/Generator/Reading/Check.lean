@@ -26,16 +26,19 @@ given.
 Two terms are compared part by part, and are equal if they are the same up to
 
 * the names of bound variables and annotations (`mdata`), which have no meaning in Lean;
-* arguments Lean does not write (implicit arguments and instances) and the types of bound
-  variables, where the two may differ by unfolding reducible definitions and instances: Lean
-  itself takes them for the same;
+* arguments Lean does not write (implicit arguments and instances), where the two may differ
+  by unfolding reducible definitions and instances: Lean itself takes them for the same;
 * two matching functions Lean has made for the same patterns, if Lean finds them equal by
   unfolding their definitions;
 * proofs, if Lean finds the propositions they prove equal;
-* a part in Lean's notation: the text has to be what the printer writes for the part of the
-  proposition at this place. This part is not read; it is counted as such.
+* a part in Lean's notation: its characters are read back by Lean's elaborator at their place
+  in the rebuilt term, and the part of the proposition has to be exactly the term Lean read.
+  This part is not read in words; it is counted as such.
 
-Nothing else is allowed: every argument that is written has to be the same term.
+The types of the variables of ∀, ∃, `fun` and `let` are compared as terms, like everything
+written. Nothing else is allowed: every argument that is written has to be the same term. A
+number whose type nothing but Lean's default decides is written with its type
+(`Outcome.untypedNumber`).
 -/
 
 open Lean Meta
@@ -132,6 +135,9 @@ inductive Outcome where
   | unclear (a : A)
   /-- An argument of this definition is not written and cannot be found. -/
   | open_ (c : Name)
+  /-- The type of a number is not decided by the rest of the text: Lean's default would decide
+  it, which the text does not say. -/
+  | untypedNumber (values : Array Nat)
   | failed (reason : String)
 
 /-- Steps 1 to 3 for the blocks of a front end. -/
@@ -148,9 +154,16 @@ def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State) : 
   try
     let b ← proposition cat.vocabulary l
     if let some c := b.open_ then return (.open_ c, some l, text)
+    if !b.defaulted.isEmpty then return (.untypedNumber b.defaulted, some l, text)
     -- a universe nothing decides is the lowest
     let t := (← instantiateMVars b.term).replaceLevel fun | .mvar _ => some .zero | _ => none
-    match ← compare e t { leaves := b.leaves, proofs := b.proofs } with
+    -- the parts in Lean's notation are read with the instances of the modules of the constants
+    -- the text names: an environment that depends on the text only
+    let leafEnv ← if b.leaves.isEmpty then pure none else do
+      let env ← getEnv
+      let cs := b.leaves.fold (init := t.getUsedConstants) fun acc _ s => acc ++ leafConstants env s
+      pure (some (← instances env (modulesOf env cs)))
+    match ← compare e t { leaves := b.leaves, proofs := b.proofs, leafEnv } with
     | none => return (.ok, some l, text)
     | some p => return (.differs p, some l, text)
   catch ex =>
@@ -224,6 +237,13 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
         else
           if cfg.level ≥ 3 then break
           cfg := next cfg
+      | .untypedNumber vs =>
+        reasons := reasons.push s!"a number whose type the rest of the text does not decide: {vs}"
+        if vs.any (!cfg.typedNumbers.contains ·) then
+          cfg := { cfg with typedNumbers := vs.foldl (·.insert ·) cfg.typedNumbers }
+        else
+          if cfg.level ≥ 3 then break
+          cfg := next cfg
       | .open_ c =>
         reasons := reasons.push s!"an argument of {c} is not written and cannot be found"
         if !cfg.inFull.contains c then cfg := { cfg with inFull := cfg.inFull.insert c }
@@ -238,9 +258,13 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
 
 /-! ## The environment of the readings -/
 
-/-- The project with the tables of the Lean distribution for printing, classes and instances. -/
+/-- The project with the tables of the Lean distribution for printing, reading Lean's notation,
+classes and instances. -/
 def prepare (core env : Environment) : Environment :=
   let env := withClasses (graft core env)
+  -- the macros and elaborators of the distribution read a part shown in Lean's notation
+  let env := Elab.macroAttribute.ext.ext.setState env (Elab.macroAttribute.ext.ext.getState core)
+  let env := Elab.Term.termElabAttribute.ext.ext.setState env (Elab.Term.termElabAttribute.ext.ext.getState core)
   let env := instanceExtension.ext.setState env (instanceExtension.ext.getState core)
   Meta.defaultInstanceExtension.toEnvExtension.modifyState (log := .unlogged) env fun ps =>
     { ps with state := (Meta.defaultInstanceExtension.toEnvExtension.getState core).state }

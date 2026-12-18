@@ -79,6 +79,9 @@ structure Config where
   bracket : Std.HashSet Pos := {}
   /-- Definitions whose unwritten arguments are shown, because they cannot be found. -/
   inFull : Std.HashSet Name := {}
+  /-- Numbers that are shown with their type, because the type of a number with this value was
+  not decided by the rest of the text. -/
+  typedNumbers : Std.HashSet Nat := {}
   /-- Short names that are not used. -/
   noAlias : Std.HashSet String := {}
   /-- How many variables each noun would name (from a first pass). -/
@@ -334,8 +337,9 @@ def isPropM (e : Expr) : MetaM Bool := try isProp e catch _ => pure false
 def isProofM (e : Expr) : MetaM Bool := try isProof e catch _ => pure false
 
 /-- A part in Lean's notation, with the names the reading uses for the variables
-(`leanNotation`). The check does not use this text: it prints the part of the original again
-with the names the text gives (`answer`). -/
+(`leanNotation`). The check reads these characters back with Lean's elaborator at their place in
+the rebuilt term (`readLeaf`) and requires the part of the proposition to be what Lean read;
+nothing else the front end records is used. -/
 def leanText (e : Expr) : M (Option String) := do
   let st ← get
   let mut lctx ← getLCtx
@@ -454,7 +458,7 @@ partial def application (e : Expr) (pos : Pos) (cfg : Config) : M A := do
     if let .lit (.natVal k) := args[1]! then
       let num := A.tok .num (toString k) pos
       let plain := args[0]!.isConstOf ``Nat || args[0]!.isConstOf ``Int
-      if plain && !cfg.explicit.contains pos then return num
+      if plain && !cfg.explicit.contains pos && !cfg.typedNumbers.contains k then return num
       return ← mk "typed" pos #[← wrap (← phrase args[0]! (pos.push 1)), num]
   if c == ``Char.ofNat && args.size == 1 then
     if let .lit (.natVal k) := args[0]! then
