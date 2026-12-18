@@ -6,6 +6,8 @@ import Flowtract.Words.EngineNames
 import Flowtract.Words.Names
 import Flowtract.Words.Review
 import Flowtract.Words.ReviewNames
+import Flowtract.Words.Status
+import Flowtract.Words.Examples
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc

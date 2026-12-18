@@ -54,13 +54,13 @@ reading_phrase vcImplMk (rev art : Digest) (cl : List (String × Digest)) (cfg s
 
 reading_noun vcGoal : "証明目標"
   note "何を証明しなければならないか。保証の種別、対象テーブル、実装の版、命題の文の識別値、使う前提からなる。製品が生成し、証明する側は選べない。" := Goal
-reading_phrase vcGoalKind (g : Goal) : "{g}が求める保証の種別" := g.kind
-reading_phrase vcGoalTarget (g : Goal) : "{g}が対象にするテーブル名" := g.target
-reading_phrase vcGoalImpl (g : Goal) : "{g}が対象にする実装の版" := g.impl
-reading_phrase vcGoalStatement (g : Goal) : "{g}が証明を求める命題の文の識別値" := g.statement
-reading_phrase vcGoalAssumptions (g : Goal) : "{g}が仮定に持つ前提" note "証明が使ってよい前提の参照一覧。" := g.assumptions
+reading_phrase vcGoalKind (g : Goal) : "{g}の保証の種別" := g.kind
+reading_phrase vcGoalTarget (g : Goal) : "{g}の対象テーブル名" := g.target
+reading_phrase vcGoalImpl (g : Goal) : "{g}の対象の実装の版" := g.impl
+reading_phrase vcGoalStatement (g : Goal) : "{g}の命題の文の識別値" := g.statement
+reading_phrase vcGoalAssumptions (g : Goal) : "{g}の仮定の前提一覧" note "証明が使ってよい前提の参照一覧。" := g.assumptions
 
-reading_noun vcEvidenceBinding : "証拠の来歴"
+reading_noun vcEvidenceBinding : "来歴"
   note "その証拠がどのツールの版で作られ、どの仕様の本文に対して作られたかの記録。証明の正しさの判定には使わない。" := EvidenceBinding
 reading_phrase vcBindingTools (b : EvidenceBinding) : "{b}に記録されたツールの版の一覧" := b.toolVersions
 reading_phrase vcBindingSpec (b : EvidenceBinding) : "{b}に記録された仕様の本文の識別値" := b.specDigest
@@ -76,7 +76,7 @@ reading_phrase vcEvidenceMk (k : String × ObligationKind) (b : EvidenceBinding)
     "命題の識別{k}、来歴{b}、申告する目標{g}、提出物{a}、明示された前提の充足可能性の提出物{s}、使った前提の充足可能性の提出物{u}からなる証拠" :=
   ProofEvidence.mk k b g a s u
 
-reading_noun vcArtifact : "証拠の提出物"
+reading_noun vcArtifact : "提出物"
   note "証拠を作った側が命題 1 つについて出すもの。証明、反例、または自分の探索についての申告（時間切れ、探索を尽くした、対応範囲外、ツールの失敗）。申告は、その命題が証明されていないことを意味するだけである。" := Artifact
 reading_phrase vcArtifactProof (d : Digest) (used : AssumptionSet) : "識別値{d}の証明（使うと申告する前提は{used}）" := Artifact.proof d used
 reading_phrase vcArtifactCounterexample (w : Digest) : "識別値{w}の反例" := Artifact.counterexample w

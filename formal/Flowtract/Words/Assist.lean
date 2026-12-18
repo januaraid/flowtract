@@ -62,9 +62,9 @@ reading_phrase vaSystemTree (s : System) : "{s}の要件体系の木（説明を
 reading_phrase vaSystemsTree (ss : List System) : "{ss}の要件体系一覧の木（説明を除く）" := systemsTree ss
 reading_phrase vaRequirementTree (r : Requirement) : "{r}の要件の木（説明を除く）" := requirementTree r
 reading_phrase vaNameTree (n : Lean.Name) : "{n}の名前の木" := nameTree n
-reading_phrase vaEvidenceItemTree (e : Evidence) : "{e}の証拠の木"
+reading_phrase vaEvidenceItemTree (e : Evidence) : "証拠の宣言{e}を書いた木"
   note "命題の識別子と種類、証明の定理・使う前提・充足可能性の定理・反例のデータの名前を、数・文字列・並びだけで書いたもの。" := evidenceItemTree e
-reading_phrase vaEvidenceTree (es : List Evidence) : "{es}の証拠一覧の木" := evidenceTree es
+reading_phrase vaEvidenceTree (es : List Evidence) : "証拠の宣言の一覧{es}を書いた木" := evidenceTree es
 
 end
 
@@ -263,6 +263,12 @@ reading_phrase vaRequirementDefinitions (ctx : Context) (d : Assist.Requirement)
   note "突き止められないものは、依存が未確定の一覧に別に挙がる。" := requirementDefinitions ctx d
 reading_phrase vaClosureOfDigest (ctx : Context) (d : Digest) : "{ctx}で識別値{d}の文から依存をたどって届く全体（突き止められなければ値なし）"
   note "各項目に、その直接の依存先の一覧が付く。たどり方はカタログと同じ。" := closureOf ctx d
+
+/-! ## Round 2 (E5-C2) -/
+
+reading_phrase vaRefOfFn (cs : List Spec.ConstInfo) : "{cs}から名前で定数の参照を引く関数" := Spec.refOf cs
+reading_phrase vaWithoutDisplayFn : "要件体系から人に見せる文を取り除く関数" := Spec.System.withoutDisplay
+reading_phrase vaRequirementId (r : Spec.Requirement) : "{r}の要件の識別子" := r.id
 
 end
 

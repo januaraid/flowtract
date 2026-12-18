@@ -258,7 +258,7 @@ reading_phrase vvSavedImplementationDigest (sha : String → String) (x : Verify
 reading_noun vvSavedDocument : "読み取った保存結果"
   note "保存された検証結果から読み取った、対象、記録されている識別、実装の記録、文書の項目。本物であること（Flowtract が書いたこと）は分からない。" := Verify.Saved.Document
 reading_phrase vvSavedDocumentTarget (d : Verify.Saved.Document) : "{d}が名指す対象" := d.target
-reading_phrase vvSavedDocumentIdentities (d : Verify.Saved.Document) : "{d}に記録された識別" := d.identities
+reading_phrase vvSavedDocumentIdentities (d : Verify.Saved.Document) : "{d}の記録された識別" := d.identities
 reading_phrase vvSavedDocumentImplementation (d : Verify.Saved.Document) : "{d}に記録された実装の記録" := d.implementation
 reading_noun vvSavedFormat : "保存結果の形式の名前と版" note "flowtract-saved-result/2。" := Verify.Saved.format
 reading_phrase vvSavedRead (hash : String → String) (text : String) (j : Adapter.Json) :
@@ -296,5 +296,39 @@ reading_noun vvLargestX : "INT64 の最大値の行を持つ例の反例のデ�
   note "t に、x が INT64 の最大値である行が 1 つ。提示する結果は失敗。原因は述べない。" := Verify.Example.largestX
 reading_noun vvLargestXCause : "原因を述べた例の反例のデータ"
   note "同じ入力と失敗に、原因（ノード out の SELECT の 0 番目の式が、その行で $add の桁あふれになる）を加えたもの。" := Verify.Example.largestXCause
+
+/-! ## Round 2 (E5-C2) -/
+
+reading_phrase vvModelSemAt (ctx : Ctx) (m : Verify.Model) (db : Database) (o : Outcome Table) : "{ctx}のもとで、{m}は入力{db}に対して実行結果{o}を許す" := Verify.modelSem ctx m db o
+reading_phrase vvCxDbAt (cx : Verify.Counterexample) (n : String) : "{cx}が表す入力データで名前{n}のテーブル（無ければ値なし）" := cx.db n
+reading_noun vuPath : "更新の実行の経路" note "初回の作成（テーブルがまだ無い）、増分実行、全件更新（プロジェクトが許すとき）のどれか。" := Verify.Update.UpdatePath
+reading_noun vuPathCreation : "初回の作成の経路" := Verify.Update.UpdatePath.creation
+reading_noun vuPathIncremental : "増分実行の経路" := Verify.Update.UpdatePath.incremental
+reading_noun vuPathFullRefresh : "全件更新の経路" := Verify.Update.UpdatePath.fullRefresh
+reading_noun vuCounterexample : "増分更新の実行の提示"
+  note "更新前の対象テーブルの状態、今回の入力データ、実行の経路、更新後の状態、違反した行（表示のため）。" := Verify.Update.UpdateCounterexample
+reading_phrase vuPre (c : Verify.Update.UpdateCounterexample) : "{c}の更新前の状態" := c.preState
+reading_phrase vuInputs (c : Verify.Update.UpdateCounterexample) : "{c}の今回の入力データ" := c.inputs
+reading_phrase vuPathOf (c : Verify.Update.UpdateCounterexample) : "{c}の実行の経路" := c.path
+reading_phrase vuPost (c : Verify.Update.UpdateCounterexample) : "{c}の更新後の状態" := c.postState
+reading_phrase vuViolation (c : Verify.Update.UpdateCounterexample) : "{c}の違反を示す行" note "表示のため。確認は反駁の定理による。" := c.violation
+reading_phrase vuDb (c : Verify.Update.UpdateCounterexample) (n : String) : "{c}の今回の入力で、ノード{n}のテーブルだけを更新前の状態に差し替えたデータ" := c.db n
+reading_phrase vuAdmissible (I : Database → Prop) (P : PreState → Prop) (c : Verify.Update.UpdateCounterexample) :
+    "{c}の今回の入力は{I}を満たし、更新前の状態は{P}を満たす" := Verify.Update.Admissible I P c
+reading_phrase vuPermits {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) (inc : Incremental α) (db : Database) (p : Verify.Update.UpdatePath) (o : Outcome Table) :
+    "意味{sem}のもとで、ノード{n}の定義{P}（増分更新の宣言{inc}）の経路{p}は、データ{db}に対して結果{o}を許す"
+  note "初回の作成はテーブルが無いときの作成のクエリ、全件更新は許されているときの全件更新のクエリ（自分のテーブルを見せない）、増分実行はテーブルがあるときの増分クエリの結果の宣言された方式での適用。" := Verify.Update.Permits sem n P inc db p o
+reading_phrase vuViolatesPost {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) (inc : Incremental α) (post : Table → Prop) (c : Verify.Update.UpdateCounterexample) :
+    "提示{c}は、意味{sem}のもとで、ノード{n}の定義{P}（増分更新の宣言{inc}）の事後条件{post}に違反する"
+  note "経路がそのデータで許され、更新後の状態が、事後条件の成り立たないテーブルであること。" := Verify.Update.ViolatesPost sem n P inc post c
+
+reading_noun obligationWord : "証明義務" note "Rust の項目が、Lean の参照定義と同じ値を計算する、または働きかけが許可の範囲内であるという義務。" := Obligations.Obligation
+reading_phrase obligationId (o : Obligations.Obligation) : "{o}の識別子" := o.id
+reading_noun obligationCatalog : "証明義務の一覧" := Obligations.catalog
+reading_phrase stmtCli001 (f : Cli.Raw → Except Cli.UsageError Cli.Invocation) : "{f}はどの入力でもコマンドラインの構文解析の定義と同じ結果を返す" := Obligations.Stmt.CLI_001 f
+reading_phrase stmtCli002 (f : Cli.Outcome → Nat) : "{f}はどの操作の結果にも、定義どおりの終了コードを返す" := Obligations.Stmt.CLI_002 f
+reading_phrase stmtCli005 (f : Cli.Invocation → Cli.Limits) : "{f}はどの呼び出しにも、定義どおりの資源の上限を返す" := Obligations.Stmt.CLI_005 f
+reading_phrase stmtCli006 (f : Checkers → Flowtract.Request → Cli.Outcome) : "{f}はどの検査器と依頼にも、定義が報告から作る検証の結果を返す" := Obligations.Stmt.CLI_006 f
+reading_phrase stmtEffect002 {ι : Type} (f : Effects.Grant → ι → List Effects.Effect) : "{f}が行う働きかけは、どの許可の根拠と入力でも、どれも許されている" := Obligations.Stmt.EFFECT_002 f
 
 end Flowtract.Words

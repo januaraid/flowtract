@@ -281,5 +281,7 @@ be read), `hidden-instance` (an instance argument the reading has to say), `hidd
   `ReadbackCases/PrivA.lean`, `PrivB.lean` (private constants of the same name in two
   modules), `ReadbackCases/Inst.lean` (an instance of high priority declared in one
   module), `ReadbackCases/Fourth.lean` (after the cases of the fourth review),
-  `ReadbackCases/Notation.lean` (notations declared in one module), `cases/must-differ.txt` — the constructed propositions and the pairs that must
+  `ReadbackCases/Notation.lean` (notations declared in one module), `ReadbackCases/Vocab.lean`
+  (the product generator's dictionary: a phrase whose template equals the word of a field is
+  reported as a problem of exactly those entries, and the other words stay), `cases/must-differ.txt` — the constructed propositions and the pairs that must
   read differently.

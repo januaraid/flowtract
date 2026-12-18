@@ -245,6 +245,30 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
         v := { v with problems := v.problems.push (bad s!"another field of {c.getPrefix} is called {w}") }
       else v := { v with fieldWords := v.fieldWords.insert c e }
   found := rest
+  -- a word of a field and a phrase with the same template (or one that looks the same): the
+  -- text `xの…` could be read back as either, so every reading that uses one of them would
+  -- fail its way back and lose its words without a word of why. Both are refused and reported
+  -- here, and only they (a word of Lean's library, not the project's, stays).
+  let mut fieldKeys : Std.HashMap String (Array (Name × Entry)) := {}
+  for (c, e) in v.fieldWords.toList do
+    fieldKeys := fieldKeys.insert (lookKey e.rule) ((fieldKeys[lookKey e.rule]?.getD #[]).push (c, e))
+  let mut refusedFields : Std.HashSet Name := {}
+  let mut kept : Array Entry := #[]
+  for e in found do
+    match fieldKeys[lookKey e.rule]? with
+    | some fs =>
+      if e.own then
+        v := { v with problems := v.problems.push ⟨(privateToUserName e.name).toString,
+          s!"the template is, or looks like, the word of the field of {", ".intercalate (fs.toList.map (·.2.name.toString))}", false⟩ }
+      else kept := kept.push e
+      for (c, f) in fs do
+        if f.own && !refusedFields.contains c then
+          refusedFields := refusedFields.insert c
+          v := { v with problems := v.problems.push ⟨(privateToUserName f.name).toString,
+            s!"the word of the field is, or looks like, the template of {e.name}", false⟩ }
+    | none => kept := kept.push e
+  found := kept
+  v := { v with fieldWords := refusedFields.fold (fun m c => m.erase c) v.fieldWords }
   -- one place for the words of a term: two phrases of a project for the same term are reported
   -- (both stay; which of them a reading uses depends on the order, so a person has to choose)
   for e in found do
@@ -282,6 +306,18 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
       if e.noun && e.params == 0 then nouns := nouns.insert e.text e
     else v := { v with problems := v.problems.push ⟨e.name.toString, "the term does not begin with a definition", false⟩ }
   return { v with entries := sorted, byHead, byRule, nouns }
+
+/-- The statement of a theorem without the marks of default arguments: `autoParam T tac` and `optParam T v` are
+`T` (both are reducible definitions whose value is their first argument; the tactic or value
+only says how Lean fills the argument when a caller leaves it out). What is read, and what the
+way back is compared with, is this term; it is definitionally equal to the declared one. The
+tactic of an `autoParam` is a constant Lean made (`…._auto_1`), which no person can be asked
+to name. -/
+partial def withoutDefaults (e : Expr) : Expr :=
+  e.replace fun x =>
+    if x.isAppOfArity ``autoParam 2 || x.isAppOfArity ``optParam 2 then
+      some (withoutDefaults x.appFn!.appArg!)
+    else none
 
 /-! ### Names of definitions without a phrase -/
 

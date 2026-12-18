@@ -76,7 +76,8 @@ Work on a copy outside your business repository.
 A starting point is the fictional sample project of this repository,
 [`samples/sales`](../samples/sales): a Lean project describing an invented sales data
 platform with three final tables (its schema, a hand-written pipeline model, its
-requirements and its purpose tree), with an earlier state of the same project in
+requirements, its purpose tree and the words of the readings of its propositions,
+`Sales/Words.lean`, which require the formal package of this repository), with an earlier state of the same project in
 `samples/sales-baseline` for the comparison view. It contains no real data and no real
 business. It was made for reviewing the catalog viewer: it contains no SQL files, and
 its requirements are not shown to hold. If your problem can be shown by a small change
@@ -233,7 +234,8 @@ Flowtract は業務のデータパイプラインに対して使うことを想�
 
 出発点として、このリポジトリの架空のサンプルプロジェクト [`samples/sales`](../samples/sales) が
 使えます。架空の営業データ基盤（最終テーブル 3 つ）を記述した Lean プロジェクトで、スキーマ、
-手書きのパイプラインのモデル、要件、目的ツリーから成ります。差分表示のために、同じプロジェクトの
+手書きのパイプラインのモデル、要件、目的ツリー、命題の読み下しの言葉（`Sales/Words.lean`。
+このリポジトリの形式仕様のパッケージを使います）から成ります。差分表示のために、同じプロジェクトの
 以前の状態が `samples/sales-baseline` にあります。実在のデータや業務は含みません。カタログ
 ビューワーの画面確認のために作られたものであり、SQL ファイルは含まず、要件が成り立つことも
 示していません。このサンプルへの小さな変更で問題を示せる場合は、その変更内容を書くのが

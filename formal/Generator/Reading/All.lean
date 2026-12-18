@@ -136,7 +136,7 @@ def readDeclaration (cat : Catalog) (env : Environment) (n : Name) : IO (Option 
     try runCore env readingLimit act
     catch e => return some { reasons := #[toString e] }
   match ci with
-  | .thmInfo t => guarded do return some (← readOne cat n t.type)
+  | .thmInfo t => guarded do return some (← readOne cat n (withoutDefaults t.type))
   | .defnInfo d => guarded do
     let some (_, e) ← saidBy d | return none
     return some (← readOne cat n e true)
