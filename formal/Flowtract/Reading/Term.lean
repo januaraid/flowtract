@@ -29,8 +29,10 @@ it, with its soundness theorem:
 
 What stays trusted (and why the front end of the generator need not be proved):
 `check` is given the original and the term rebuilt from the logic that was read from the
-characters, nothing that the front end made. A mistake of the front end therefore either
-makes the comparison fail — and the reading is not shown — or it does not matter. Trusted
+characters; of what the front end made it uses only the text Lean's printer wrote for the
+parts shown in Lean's notation (a question `Ask.printed`). Any other mistake of the front end
+therefore either makes the comparison fail — and the reading is not shown — or it does not
+matter. Trusted
 are: that `Term` is a faithful copy of the two Lean terms (`Generator/Reading/Export.lean`);
 the elaboration of a logic into a term with the dictionary (`Generator/Reading/Back.lean`),
 which *defines* what the words of the text stand for — a reading is compared with the
