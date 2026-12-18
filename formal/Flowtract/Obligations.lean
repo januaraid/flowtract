@@ -304,6 +304,9 @@ reading is not shown, or does not change what is shown. -/
 inductive DutyStatus where
   /-- この形式仕様の定理で保証する。 -/
   | proved
+  /-- この形式仕様の定理で保証する。ただし定理は、信頼する項目（`remaining` に名前を挙げる）を
+  前提にする。 -/
+  | provedGiven
   /-- 読み下しを作るたびに、プログラムが確かめる（定理ではない）。 -/
   | checkedPerRun
   /-- 信頼する（明示した信頼境界）。 -/
@@ -332,18 +335,18 @@ def readingDuties : List ReadingDuty := [
   ⟨"RD-TEXT", "表示する文字列から、文法だけで、ただ 1 つの構造と論理が読み戻せること", .proved,
     [``Reading.read_sound, ``Reading.read_unique, ``Reading.understand_unique, ``Reading.same_text,
       ``Reading.same_text_logic, ``Reading.segments_text], ""⟩,
-  ⟨"RD-CHECK", "照合が違いを見つけず、Lean への問いの答えが正しければ、文字列から読み戻して組み立てた項は元の命題に対応し、書かれる部分（定数、束縛された変数、束縛の種類、明示の引数、場合分けの調べる値と枝）がすべて一致すること", .proved,
-    [``Reading.check_sound, ``Reading.written_eq, ``Reading.readback_sound], ""⟩,
-  ⟨"RD-LEAN", "照合が Lean に任せる問いの答え: 書かれない引数と束縛の型が Lean にとって同じこと、2 つの照合関数が同じ関数であること、書かれない証明がその命題の証明であること、Lean の原文で示す部分が表示器のその場所の文字であること", .trusted, [],
-    "Lean の定義上の等しさの判定（isDefEq）と表示器を信頼する。問いと答えは照合のたびに計算する（Generator/Reading/Export.lean の answer）。"⟩,
+  ⟨"RD-CHECK", "照合が違いを見つけず、Lean への問いの答えが正しければ、文字列から読み戻して組み立てた項は元の命題に対応し、書かれる部分（定数、束縛された変数、束縛の種類、∀ の束縛の型すなわち ∀ の範囲とならばの前提、明示の引数、場合分けの調べる値と枝）がすべて一致すること。写せなかった部分は何とも対応しないこと", .proved,
+    [``Reading.check_sound, ``Reading.written_eq, ``Reading.readback_sound, ``Reading.corresponds_gapfree], ""⟩,
+  ⟨"RD-LEAN", "照合が Lean に任せる問いの答え: 書かれない引数と、`fun`・`let` の束縛の型（∃ の範囲を含む）が Lean にとって同じこと、2 つの照合関数が同じ関数であること、書かれない証明がその命題の証明であること、Lean の原文で示す部分が、元の命題のその場所の部分を Lean の表示器が文の変数の名前で書いた文字であること", .trusted, [],
+    "Lean の定義上の等しさの判定（isDefEq）と表示器、および問いの場所まで 2 つの項をたどるプログラム（Generator/Reading/Export.lean の atPlace）を信頼する。問いと答えは照合のたびに計算する（同じファイルの answer）。原文の部分の答えは、元の命題のその場所の部分を、組み立てた項の束縛の名前（文が変数に付けた名前）で表示器に書かせて比べる。前段が記録した文字は使わない。表示器が省略の印 `⋯` を書けば、照合の規則（leafWhole）で原文の部分として認めない。"⟩,
   ⟨"RD-MEANING", "読み戻した論理と語彙の辞書から Lean の項を組み立てること（文の言葉が何を指すかを決めるもの）", .trusted, [],
     "生成器のプログラム（Generator/Reading/Back.lean）。組み立ては元の命題を受け取らない。組み立ての誤りは、照合で見つかって読み下しが出ないか、言葉の指す項の誤りとして残る。後者は、論理の言い方と語彙の型板の言葉が、その項を正しく述べているかという人の判断（RD-WORDS）に含まれる。"⟩,
-  ⟨"RD-SHORT", "表示上の省略（書かれない引数）、別名、並べ替えが、元の構造を復元できること", .proved,
+  ⟨"RD-SHORT", "表示上の省略（書かれない引数）、別名、並べ替えが、元の構造を復元できること", .provedGiven,
     [``Reading.check_sound],
-    "別名は組み立てで展開され、並べ替えは行わない（命題の順のまま）。省略した引数は Lean の推論で補い、補った結果は照合で比べる（RD-LEAN）。"⟩,
-  ⟨"RD-PART", "一部を Lean の原文で示す読み下しでは、原文の部分は元の命題のその場所の表示であり、残りは対応すること。対応しなければ命題全体を原文で示し、理由を残すこと", .proved,
+    "RD-LEAN と RD-MEANING を前提にする。別名は組み立て（Back.lean、RD-MEANING）で展開され、並べ替えは行わない（命題の順のまま）。省略した引数は Lean の推論で補い、補った結果は照合で比べる。その比較の一部は Lean の判断である（RD-LEAN）。"⟩,
+  ⟨"RD-PART", "一部を Lean の原文で示す読み下しでは、原文の部分は元の命題のその場所の表示で、省略の印を含まず、残りは対応すること。対応しなければ命題全体を原文で示し、理由を残すこと", .provedGiven,
     [``Reading.check_sound],
-    "原文で示す部分の文字が表示器の文字であることは RD-LEAN。どの部分を原文に戻すかを選ぶ手順は生成器のプログラムで、その選び方は保証の対象ではない（選んだ結果を照合する）。"⟩,
+    "RD-LEAN を前提にする: 原文で示す部分の文字が、元の命題のその場所の部分を表示器が書いた文字であること、表示器が省いた部分には `⋯` を書くこと。どの部分を原文に戻すかを選ぶ手順は生成器のプログラムで、その選び方は保証の対象ではない（選んだ結果を照合する）。"⟩,
   ⟨"RD-PLACE", "読み下し、構造の表、数式、Lean の原文が、同じ部分に同じ場所を持つこと", .checkedPerRun, [],
     "生成器が生成のたびに命題と照合する（Generator/Pretty.lean の runFaults、Generator/Math.lean の mathOf）。定理ではない。"⟩,
   ⟨"RD-VERDICT", "読み下しを作れないこと、読み下しの問題が、検証の判定と終了コードを変えないこと", .implementationCheck, [],
@@ -358,9 +361,13 @@ def readingDuties : List ReadingDuty := [
 theorem readingDuty_ids_unique : (readingDuties.map (·.id)).Nodup := by
   simp [readingDuties]
 
-/-- Every reading duty discharged by proof names a theorem, and every other names what remains. -/
+/-- Every reading duty discharged by proof names a theorem, one proved under trusted items names
+those items too, and every other names what remains. -/
 theorem readingDuties_stated :
-    readingDuties.all (fun d => if d.status = .proved then !d.theorems.isEmpty else !d.remaining.isEmpty) = true := by
+    readingDuties.all (fun d => match d.status with
+      | .proved => !d.theorems.isEmpty
+      | .provedGiven => !d.theorems.isEmpty && !d.remaining.isEmpty
+      | _ => !d.remaining.isEmpty) = true := by
   simp [readingDuties]
 
 end Flowtract.Obligations

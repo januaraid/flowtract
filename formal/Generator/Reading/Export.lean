@@ -13,7 +13,12 @@ Trusted (stated in docs/readback-design.md and in `Flowtract.Obligations.reading
 that the copy is faithful — bound variables become their de Bruijn index, every constant keeps
 its name and normalised universe levels, every argument is marked as written exactly when Lean
 marks the parameter explicit (`getFunInfoNArgs`, as the comparison always did), the shape of a
-matching function is Lean's (`matcherOf`) — and that the answers are Lean's.
+matching function is Lean's (`matcherOf`) —, that `atPlace` reaches the parts of the two terms
+at the place a question names, and that the answers are Lean's. The answer to a question about
+a part shown in Lean's notation is computed here, from the original: Lean's printer applied to
+the part of the proposition at that place, with the names the text gives the variables (the
+names of the binders of the rebuilt term). Nothing the front end of the generator recorded is
+used for it.
 -/
 
 open Lean Meta
@@ -81,11 +86,40 @@ partial def toTerm (gaps : Option Gaps) (vars : Array FVarId) (e : Expr) : MetaM
     return .app head args
   | .mdata _ b => toTerm gaps vars b
 
+/-- Characters that are not drawn or change how others are drawn. -/
+def invisible (c : Char) : Bool :=
+  let v := c.val
+  v < 0x20 || v == 0x7f || (0x80 ≤ v && v < 0xa1) || (0x200b ≤ v && v ≤ 0x200f) ||
+    (0x2028 ≤ v && v ≤ 0x202e) || (0x2060 ≤ v && v ≤ 0x206f) || v == 0xfeff
+
+/-- **Lean's notation for a part of a proposition shown as it is**, in the local context of
+the caller (whose names are the names of the variables). Printed with fixed settings and the
+notations of the Lean distribution only, with nothing left out on purpose: deep terms and
+proofs are printed in full. Lean's printer writes `⋯` for what it still leaves out (at its
+step limit); a text with `⋯`, with more than 600 characters, with the brackets ‹ › or with
+characters that are not drawn is not used (none). The front end shows a part with this text,
+and the check asks whether the text is this one for the part of the original. -/
+def leanNotation (e : Expr) : MetaM (Option String) := do
+  let s ← withOptions (fun o => (((o.set `pp.maxSteps (20000 : Nat)).setBool `pp.sanitizeNames false
+      ).setBool `pp.deepTerms true).setBool `pp.proofs true) do
+    return (← ppExpr e).pretty 1000000
+  let s := " ".intercalate ((s.splitOn "\n").map fun l => l.trimAscii.toString)
+  if s.length > 600 || s.any (fun c => c == '‹' || c == '›' || c == '⋯' || invisible c) then return none
+  return some ("‹" ++ s ++ "›")
+
+/-- Whether a variable `e` mentions has a name that another variable of the context has too:
+then the name in a text does not say which variable is meant. -/
+def shadowed (e : Expr) : MetaM Bool := do
+  let decls := (← getLCtx).decls.toList.filterMap id |>.filter (!·.isImplementationDetail)
+  return decls.any fun d => e.containsFVar d.fvarId &&
+    decls.any fun d' => d'.fvarId != d.fvarId && d'.userName == d.userName
+
 /-- A place of the specification (innermost step first) as a place of the generator. -/
 def posOf (p : List Nat) : Array Nat := p.reverse.toArray
 
 /-- Walks to the place `path` in the original `a` and the rebuilt `b`, opening binders with the
-types of the original, as the comparison does. -/
+types of the original, as the comparison does, and with the names of the rebuilt term (the
+names the text gives the variables). -/
 partial def atPlace {α : Type} (a b : Expr) (path : List Nat) (k : Expr → Expr → MetaM α)
     (none_ : MetaM α) : MetaM α := do
   let a := unannotated a
@@ -94,10 +128,10 @@ partial def atPlace {α : Type} (a b : Expr) (path : List Nat) (k : Expr → Exp
   | [] => k a b
   | i :: rest =>
     match a, b with
-    | .forallE n t x _, .forallE _ t' x' _ | .lam n t x _, .lam _ t' x' _ =>
+    | .forallE _ t x _, .forallE n t' x' _ | .lam _ t x _, .lam n t' x' _ =>
       if i == 0 then atPlace t t' rest k none_
       else withLocalDeclD n t fun fv => atPlace (x.instantiate1 fv) (x'.instantiate1 fv) rest k none_
-    | .letE n t v x _, .letE _ t' v' x' _ =>
+    | .letE _ t v x _, .letE n t' v' x' _ =>
       if i == 0 then atPlace t t' rest k none_
       else if i == 1 then atPlace v v' rest k none_
       else withLetDecl n t v fun fv => atPlace (x.instantiate1 fv) (x'.instantiate1 fv) rest k none_
@@ -129,10 +163,13 @@ function of the values looked at and the branches: Lean finds them equal by unfo
 def sameMatcher (f g : Expr) : MetaM Bool :=
   withNewMCtxDepth do withDefault (isDefEq f g)
 
-/-- **Lean's answer to a question of the check.** `printed`: what the front end wrote, in Lean's
-notation, for the parts of the proposition at their places. -/
-def answer (a b : Expr) (printed : Std.HashMap (Array Nat) (String × String)) : Ask → MetaM Bool
-  | .printed p _ s => return (printed[posOf p]?).any (·.1 == s)
+/-- **Lean's answer to a question of the check.** For a part shown in Lean's notation: the text
+Lean's printer writes for the part of the original at that place, with the names the text gives
+the variables, and no variable of the part whose name another variable has too. -/
+def answer (a b : Expr) : Ask → MetaM Bool
+  | .printed p _ s => atPlace a b (posOf p).toList (none_ := pure false) fun x _ => do
+      if ← shadowed x then return false
+      return (← leanNotation x) == some s
   | .same p _ _ => atPlace a b (posOf p).toList (fun x y => hiddenSame x y) (pure false)
   | .proves p _ _ => atPlace a b (posOf p).toList (none_ := pure false) fun x y => do
       if !(← isProof x) then return false
@@ -158,8 +195,7 @@ def askKey : Ask → Nat × List Nat
 check of the specification (`Flowtract.Reading.check`): the first place that differs, or none.
 The questions the check puts are answered by Lean and the check is run again until every
 question it puts has its answer; the last run decides. -/
-def compare (a b : Expr) (gaps : Gaps) (printed : Std.HashMap (Array Nat) (String × String)) :
-    MetaM (Option (Array Nat)) := do
+def compare (a b : Expr) (gaps : Gaps) : MetaM (Option (Array Nat)) := do
   let ta ← toTerm none #[] a
   let tb ← toTerm (some gaps) #[] b
   let mut known : Std.HashMap (Nat × List Nat) Bool := {}
@@ -169,7 +205,7 @@ def compare (a b : Expr) (gaps : Gaps) (printed : Std.HashMap (Array Nat) (Strin
     let fresh := asked.filter fun q => !known.contains (askKey q)
     if fresh.isEmpty then return d.map posOf
     for q in fresh do
-      if !known.contains (askKey q) then known := known.insert (askKey q) (← answer a b printed q)
+      if !known.contains (askKey q) then known := known.insert (askKey q) (← answer a b q)
   return some #[]
 
 end Generator.Readings

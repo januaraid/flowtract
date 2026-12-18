@@ -251,3 +251,4 @@ ReadbackCases.Rev.prodL ReadbackCases.Rev.prodR
 ReadbackCases.Rev.gtZero ReadbackCases.Rev.posZero
 ReadbackCases.Rv3.pBeqTrue ReadbackCases.Rv3.nBeqTrue
 ReadbackCases.Rv3.maxPolyJI ReadbackCases.Rv3.maxPolyIJ
+ReadbackCases.RevDeep.deepA ReadbackCases.RevDeep.deepB

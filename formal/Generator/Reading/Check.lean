@@ -150,7 +150,7 @@ def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State) : 
     if let some c := b.open_ then return (.open_ c, some l, text)
     -- a universe nothing decides is the lowest
     let t := (← instantiateMVars b.term).replaceLevel fun | .mvar _ => some .zero | _ => none
-    match ← compare e t { leaves := b.leaves, proofs := b.proofs } st.leaves with
+    match ← compare e t { leaves := b.leaves, proofs := b.proofs } with
     | none => return (.ok, some l, text)
     | some p => return (.differs p, some l, text)
   catch ex =>

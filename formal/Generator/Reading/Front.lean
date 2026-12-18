@@ -1,4 +1,5 @@
 import Generator.Reading.Vocabulary
+import Generator.Reading.Export
 
 /-!
 # From a proposition to the structure of its reading
@@ -332,25 +333,15 @@ def logical (c : Name) : Bool := [``And, ``Or, ``Not, ``Iff, ``Exists].contains 
 def isPropM (e : Expr) : MetaM Bool := try isProp e catch _ => pure false
 def isProofM (e : Expr) : MetaM Bool := try isProof e catch _ => pure false
 
-/-- Characters that are not drawn or change how others are drawn. -/
-def invisible (c : Char) : Bool :=
-  let v := c.val
-  v < 0x20 || v == 0x7f || (0x80 ≤ v && v < 0xa1) || (0x200b ≤ v && v ≤ 0x200f) ||
-    (0x2028 ≤ v && v ≤ 0x202e) || (0x2060 ≤ v && v ≤ 0x206f) || v == 0xfeff
-
-/-- A part in Lean's notation, with the names the reading uses for the variables. Printed
-with fixed settings and the notations of the Lean distribution only. -/
+/-- A part in Lean's notation, with the names the reading uses for the variables
+(`leanNotation`). The check does not use this text: it prints the part of the original again
+with the names the text gives (`answer`). -/
 def leanText (e : Expr) : M (Option String) := do
   let st ← get
   let mut lctx ← getLCtx
   for (id, s) in st.names.toList do
     if lctx.contains id then lctx := lctx.setUserName id (.mkSimple s)
-  let s ← withLCtx lctx (← getLocalInstances) do
-    withOptions (fun o => (o.set `pp.maxSteps (20000 : Nat)).setBool `pp.sanitizeNames false) do
-      return (← ppExpr e).pretty 1000000
-  let s := " ".intercalate ((s.splitOn "\n").map fun l => l.trimAscii.toString)
-  if s.length > 600 || s.any (fun c => c == '‹' || c == '›' || invisible c) then return none
-  return some ("‹" ++ s ++ "›")
+  withLCtx lctx (← getLocalInstances) (leanNotation e)
 
 def leaf (e : Expr) (pos : Pos) (why : String) : M A := do
   let some s ← leanText e | fail why
