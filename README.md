@@ -39,6 +39,8 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > readings, and the product viewer with the purpose tree, verification results,
 > counterexamples, premises and saved results. E5-C2 is in progress; **nothing of it is
 > approved**.
+> The implementer's work on E5-C2 (state `cf9c14d`; final checks, publication and the
+> completion report pending) is summarised under [Current status](#current-status).
 
 ## The problem
 
@@ -533,14 +535,30 @@ shows which revision it was generated from and which revision it is compared wit
 The explanatory texts in the catalog are written by the authors of the specification;
 their agreement with the propositions is not checked mechanically.
 
-Requirements and verification results are meant to be read in the same viewer, keeping
-apart: proved, not proved, counterexample, not formalized, assumptions that need
-confirmation outside (a proof accepted in that run depends on them), assumptions not
-used by the proofs of that run (which does not mean they were shown to hold), technical
-failure, and "verification result not provided". Without a
-verification report the page is the plain requirement catalog, which is the only form
-that exists today: `flowtract verify` prints its report as text or JSON, and showing a
-report in the viewer is a later phase (E5).
+Requirements and verification results are read in the same viewer, keeping apart:
+proved, proved with conditions not formalized, not proved, counterexample, not
+formalized, assumptions that need confirmation outside (a proof accepted in that run
+depends on them), assumptions not used by the proofs of that run (which does not mean
+they were shown to hold), technical failure, and "verification result not provided".
+Since phase E5-C2 (the implementer's work; not approved) the page has five screens:
+the project overview with the purpose tree (the main entrance of a review), the
+requirement list, the requirement page (conditions, the human title and the reading of
+each proposition, then on demand the structure table, the formula and the Lean source,
+with results, premises and counterexamples in place), the difference and the reference
+of terms and notation. Results come only from saved verification results given to
+`flowtract docs --results <dir>` (see `docs/verify-guide.md` §6.1): each is shown with
+the comparison made when the catalog was generated — it corresponds to the present
+object, it does not (re-verification needed), or the correspondence cannot be
+confirmed. Only a corresponding result gives present states; any other is shown as a
+record of the object it was made for, never as the present state. The comparison is not
+a new verification. Without saved results the page is the plain requirement catalog.
+What is shown, how states are aggregated and how a difference is judged are decided in
+Lean; the browser only draws. The design and the screens: `docs/viewer-spa-design.md`.
+
+**A saved verification result, and a catalog page generated from it, contain the
+compiled SQL of the dependency closure, the declared schemas, the premises and any
+counterexample data, which may be confidential.** Check them before you commit, share
+or publish them.
 
 ## Trust boundary of running Flowtract
 
@@ -831,6 +849,23 @@ Available now:
   counterexamples, premises and conditions without a proposition, also from saved
   results. E6 and later phases are not started; no new binary is published (the
   plan: docs/completion-plan.md §5.7).
+  What was built, as recorded at `cf9c14d` (the implementer's record; nothing is
+  approved; the account is docs/completion-plan.md §3.22 to §3.25, the reviews
+  docs/formal-review.md R35 to R53, the open owner items C2-1 to C2-18 in chapter 6 of
+  the plan): a soundness theorem for the check of a displayed reading (`check_sound`,
+  `readback_sound`: when the check succeeds, the structure read back from the displayed
+  text corresponds to the original proposition; docs/readback-design.md chapter 14; the
+  generator itself is not proved, and that the Japanese means the right thing is not
+  guaranteed); a human title (`題名:` paragraph) for every proposition listed with a
+  requirement of Flowtract's own specification, and human vocabulary for most of the
+  definitions those propositions use; a quality check of the readings, written by
+  `flowtract docs` next to the catalog data (`quality.json`, `quality.txt`; it never
+  affects `verify`); titles, purposes and condition texts taken out of what the
+  verifier interprets; the descriptions of all 33 requirements migrated to their
+  structured roles; the states of proof aggregated in Lean; and the product viewer
+  (below, [The requirement catalog](#the-requirement-catalog)). Nineteen independent
+  reviews were made; no review is called passed. The final
+  checks on the three supported systems and in real browsers are not yet recorded.
 - **Phase E5-C1** (ordered by the owner on 2026-12-17; implemented by AI; on 2026-12-18
   the owner approved its basic design and work — **not the validity of what was
   written**; the final state of the implementer's work is `bddecfe`, and the
@@ -1976,6 +2011,15 @@ Pages. The latest catalog is at
 address after `#`) opens that requirement. The catalog shows a specification under
 development: being published means neither that a requirement is approved nor that the
 product is correct.
+
+The same workflow also builds review copies of the fictional shop fixture with saved
+verification results (`scripts/review_projects.py`, `testdata/shop/review/`; fictional
+data, saved by the real `flowtract verify --save-result`) into the published page, and
+a separate page of artificial display data, `/display-samples/`, for the displays that
+the product path cannot produce (a technical failure, conflicting evidence); that page
+says on its first screen and in every project that its data are artificial. The screen
+prototypes of E5-B and E5-C1 stay under `/prototype-e5/` and `/prototype-e5c1/` for
+comparison.
 
 ## Recommended layout of a user's repository
 
