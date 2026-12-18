@@ -62,6 +62,11 @@ structure Binder where
   type : A
   pos : Pos
   kind : String
+  /-- The name came from the name `reading_names` gives an earlier variable of the same Lean
+  name and the same words of its type (not from a name of its own): an author has to see that
+  the role is the same too. The key an author writes in `reading_names` to give it a name of its
+  own (`"x#2"`). -/
+  carried : Option String := none
   deriving Inhabited
 
 structure Config where
@@ -303,7 +308,7 @@ def fresh (want : String) : M String := do
 /-- The name of a new variable, and whether its type has to stand beside it. A name stands
 without its type only if it is the noun of exactly that type in the dictionary. `ty`: the words
 of its type. -/
-def chooseName (n : Name) (noun : Option String) (ty : String) : M (String × Bool) := do
+def chooseName (n : Name) (noun : Option String) (ty : String) : M (String × Bool × Option String) := do
   let cfg ← read
   let orig := cleanName n
   let k := (← get).seen.getD orig 0 + 1
@@ -317,14 +322,16 @@ def chooseName (n : Name) (noun : Option String) (ty : String) : M (String × Bo
     -- variable `x` that has no name of its own, if its type has the words of the type of the
     -- first variable `x` it named (a variable of another type has another role). Each is a
     -- variable of its own: `fresh` adds a number where the name is in use.
-    let lookup (o : String) (k : Nat) : M (Option String) := do
+    -- the second component: the name is carried over from the first variable `x` (the key
+    -- that would name this variable on its own)
+    let lookup (o : String) (k : Nat) : M (Option (String × Option String)) := do
       let key := if k == 1 then o else s!"{o}#{k}"
       if let some (_, s) := own.find? (·.1 == key) then
         if k == 1 then modify fun st => { st with namedTypes := st.namedTypes.insert o ty }
-        return some s
+        return some (s, none)
       if k == 1 then return none
       match own.find? (·.1 == o), (← get).namedTypes[o]? with
-      | some (_, s), some t => return if t == ty then some s else none
+      | some (_, s), some t => return if t == ty then some (s, some key) else none
       | _, _ => return none
     -- a name Lean made (`__src` of `{ s with … }`) is shown as `x` and named by its own name
     let raw := n.eraseMacroScopes.toString (escape := false)
@@ -335,15 +342,15 @@ def chooseName (n : Name) (noun : Option String) (ty : String) : M (String × Bo
       match ← lookup raw kr with
       | some s => pure (some s)
       | none => lookup orig k
-    if let some s := given then
+    if let some (s, carried) := given then
       if Flowtract.Reading.nameOk s.toList then
         let t ← fresh s
-        return (t, noun != some t)
+        return (t, noun != some t, carried)
     if let some s := noun then
       if cfg.nouns.getD s 0 ≤ 1 then
         let t ← fresh s
-        return (t, t != s)
-  return (← fresh orig, true)
+        return (t, t != s, none)
+  return (← fresh orig, true, none)
 
 /-! ### Terms -/
 
@@ -400,14 +407,28 @@ def ownExtent {α : Type} (act : M α) : M α := do
 def findMatcher (c : Name) : M (Option Matcher) := do
   return ((← read).vocabulary.matchers.find? (·.1 == c)).map (·.2)
 
+def isKanji (c : Char) : Bool := '\u4E00' ≤ c && c ≤ '\u9FFF'
+def isKatakana (c : Char) : Bool := '\u30A1' ≤ c && c ≤ '\u30FF'
+
 /-- Whether the end of `a` is the beginning of `b`: two characters or more, not all of them
-hiragana (a particle such as `の` or `する` before a word that begins with it is no repetition). -/
+hiragana (a particle such as `の` or `する` before a word that begins with it is no repetition),
+or one kanji (`節{x}` with a part that begins with `節`). -/
 def repeats (a b : List Char) : Bool :=
   let ar := a.reverse
   (List.range (min a.length b.length + 1)).any fun n =>
-    n ≥ 2 && (ar.take n).reverse == b.take n &&
+    (n ≥ 2 || (n == 1 && (b.take 1).all isKanji)) && (ar.take n).reverse == b.take n &&
       (b.take n).any fun c => !('\u3041' ≤ c && c ≤ '\u309F') && Flowtract.Reading.visible c &&
         !Flowtract.Reading.opensPair c && !Flowtract.Reading.closesPair c && !"、。・：".contains c
+
+def wordChar (c : Char) : Bool := isKanji c || isKatakana c
+
+/-- Whether a part runs on into the words around it with no visible boundary: the words before
+it end with a kanji or katakana and the part begins with one (`内容{c}` with a part
+`文書の文字列`, `前提{as}` with a part `使用する前提の定義一覧`), or the part ends with one and
+the words after it begin with one. -/
+def runsOn (before text after : List Char) : Bool :=
+  (before.getLast?.any wordChar && text.head?.any wordChar) ||
+  (text.getLast?.any wordChar && after.head?.any wordChar)
 
 mutual
 
@@ -421,10 +442,10 @@ partial def many (es : Array A) (one more : String) (pos : Pos) : M A := do
 the text (the list it is taken from, the form of a branch, the term it names). -/
 partial def bind (n : Name) (ty fv : Expr) (pos : Pos) (kind : String) (known : Bool := false) : M A := do
   let t ← phrase ty pos
-  let (s, typed) ← chooseName n (← nounOf t) (String.ofList t.tree.text)
+  let (s, typed, carried) ← chooseName n (← nounOf t) (String.ofList t.tree.text)
   modify fun st => { st with
     names := st.names.insert fv.fvarId! s
-    binders := st.binders.push { name := s, original := n.eraseMacroScopes.toString, type := t, pos, kind } }
+    binders := st.binders.push { name := s, original := n.eraseMacroScopes.toString, type := t, pos, kind, carried } }
   let tok := A.tok .name s pos
   if typed && !known then
     return ← mk "binderTyped" pos #[tok, t]
@@ -453,7 +474,7 @@ partial def fill (p : Entry) (hs : Holes) (pos : Pos) : M A := do
     -- it (`前提{as}` with a variable called `前提の一覧`), stands in brackets, so that a word
     -- never runs into the same word
     let text := k.tree.text
-    let k ← if text.head? != some '「' && (repeats before text || repeats text after)
+    let k ← if text.head? != some '「' && (repeats before text || repeats text after || runsOn before text after)
       then mk "paren" q #[k] else pure k
     kids := kids.push k
     before := after

@@ -73,7 +73,7 @@ reading_phrase repPerformanceWords (s : Sources) : "{s}から作る担当者別�
   note "営業担当者テーブルの担当者ごとに 1 行。地域は担当者テーブルのもの、金額と件数は、その担当者の集計の対象になる受注のもの。" := repPerformance s
 
 -- 要件の命題
-reading_noun oneRowPerDayWords : "要件『日次売上は同じ日の行が 1 つだけ』" := DailySales.oneRowPerDay
+reading_noun oneRowPerDayWords : "要件『日次売上には同じ日の行が 2 つ以上無い』" := DailySales.oneRowPerDay
 reading_noun totalPreservedWords : "要件『日次売上で金額の合計が保たれる』" := DailySales.totalPreserved
 reading_noun everyDayCoveredWords : "要件『対象の受注がある日には日次売上の行がある』" := DailySales.everyDayCovered
 reading_noun oneRowPerMonthWords : "要件『月次売上には同じ月の行が 2 つ以上無い』" := MonthlyRevenue.oneRowPerMonth

@@ -108,6 +108,6 @@ reading_phrase declaredColumns (t : Schema.Table) : "{t}の列一覧" := t.colum
 reading_phrase requiredPositions (t : Schema.Table) : "{t}で REQUIRED と宣言された列の位置の一覧"
   note "位置は、値の意味を扱う列（いまは INT64 と BOOL）だけを並べた中で、0 から数える。" := t.modelRequired
 reading_phrase modelTypes (t : Schema.Table) : "{t}のうち、値を扱う列の型の一覧"
-  note "値の意味を扱う列（いまは INT64 と BOOL）だけを、宣言の順に並べたもの。" := t.modelSchema
+  note "値の意味を扱う列（いまは INT64 と BOOL。REPEATED の列と照合順序つきの列は除く）だけを、宣言の順に並べたもの。" := t.modelSchema
 
 end Flowtract.Words

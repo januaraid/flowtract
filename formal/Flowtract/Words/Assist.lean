@@ -59,8 +59,8 @@ reading_phrase vaSystemPurpose (s : System) : "{s}の目的の文" := s.purpose
 
 reading_phrase vaSystemTree (s : System) : "{s}の要件体系の木（説明を除く）"
   note "対象、表題、目的、要件の並び、共通の前提の名前を、数・文字列・並びだけで書いたもの。検査のプログラムが Lean のカーネルに問うときに使う。" := systemTree s
-reading_phrase vaSystemsTree (ss : List System) : "{ss}の要件体系一覧の木（説明を除く）" := systemsTree ss
-reading_phrase vaRequirementTree (r : Requirement) : "{r}の要件の木（説明を除く）" := requirementTree r
+reading_phrase vaSystemsTree (ss : List System) : "{ss}の要件体系一覧の木（題名・目的・説明などの表示用の情報を除く）" := systemsTree ss
+reading_phrase vaRequirementTree (r : Requirement) : "{r}の要件の木（題名・目的・説明などの表示用の情報を除く）" := requirementTree r
 reading_phrase vaNameTree (n : Lean.Name) : "{n}の名前の木" := nameTree n
 reading_phrase vaEvidenceItemTree (e : Evidence) : "証拠の宣言{e}を書いた木"
   note "命題の識別子と種類、証明の定理・使う前提・充足可能性の定理・反例のデータの名前を、数・文字列・並びだけで書いたもの。" := evidenceItemTree e
@@ -256,8 +256,8 @@ reading_phrase vaWorkTask (w : Work) : "{w}の作業の種類" := w.task
 reading_phrase vaBasePackage (ctx : Context) (t : Cli.Task) : "{ctx}から作る、{t}の作業パッケージの土台"
   note "作業の種類、ツールの版と意味論のダイジェスト、規則、ライブラリの定義（本体つき）、対応関数の表、成果物の出し方、検査の操作、判断しない事項、手順。対象、現行の要件、命題、証明目標、ノードはまだ入っていない。" := basePackage ctx t
 reading_phrase vaWithRequirement (ctx : Context) (d : Assist.Requirement) (p : Package) :
-    "{p}に、{ctx}から{d}についての作業の内容を足した作業パッケージ"
-  note "現行の要件、要件が推移的に依存する定義（突き止められた範囲）、命題と前提の文、依存を突き止められなかった文の一覧を入れる。" := withRequirement ctx d p
+    "{p}の現行の要件・文・依存の不明な文を{ctx}から{d}について求めたものに置き換え、定義を足した作業パッケージ"
+  note "現行の要件、命題と前提の文、依存を突き止められなかった文の一覧は置き換え（元のパッケージにあったものは残らない）、要件が推移的に依存する定義（突き止められた範囲）は元の定義の後ろに足す。" := withRequirement ctx d p
 reading_phrase vaUndeterminedOf (ctx : Context) (d : Assist.Requirement) : "{d}の命題・前提のうち、{ctx}で依存を突き止められないものの識別値一覧" := undeterminedOf ctx d
 reading_phrase vaRequirementDefinitions (ctx : Context) (d : Assist.Requirement) : "{d}が推移的に依存する定義の識別値一覧（{ctx}で突き止められた範囲）"
   note "突き止められないものは、依存が未確定の一覧に別に挙がる。" := requirementDefinitions ctx d

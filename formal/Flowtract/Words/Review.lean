@@ -76,7 +76,7 @@ reading_phrase indexConditionStatements (p : Catalog.IndexPart) : "{p}を述べ�
 reading_phrase indexConditionPropositions (p : Catalog.IndexPart) : "{p}に書かれた形式命題の情報" := p.propositions
 reading_noun purposeItem : "目的のツリーの項目"
   note "目的・目標・手段のどれか 1 つ。識別子、種別、題名、説明、親の項目、挙げている要件を持つ。" := Catalog.Purpose
-reading_phrase purposeItemId (g : Catalog.Purpose) : "{g}の項目の識別子" := g.id
+reading_phrase purposeItemId (g : Catalog.Purpose) : "{g}の識別子" := g.id
 
 /-! ## The extraction and the declarations -/
 
@@ -136,8 +136,8 @@ reading_phrase declViewBody (v : Catalog.DeclView) : "{v}に示す宣言の本�
 reading_noun displayModel : "表示モデル" note "閲覧画面に渡すもの全体。カタログ、モジュールごとの宣言、表示できなかったものの診断、比較の結果など。" := Catalog.Display
 reading_phrase displayWords (n : Nat) (x : Catalog.Extraction) (b : Option Catalog.Extraction) : "{x}から作る表示モデル（比較の基準は{b}、依存は{n}歩まで）" := display n x b
 reading_phrase displayCatalog (d : Catalog.Display) : "{d}の要件カタログ" := d.catalog
-reading_noun requirementCatalog : "要件カタログ" note "最終テーブルごとのページ、最終テーブルに属さない要件のページ、重複した最終テーブル、比較の結果。" := Catalog.Catalog
-reading_phrase catalogGeneral (c : Catalog.Catalog) : "{c}の、プロジェクト全体についての要件のページ一覧" := c.general
+reading_noun requirementCatalog : "要件カタログ" note "要件成果物ごとのページ（成果物 1 件に 1 ページ）、索引に挙がった要件ごとのページ、成果物が複数ある最終テーブル、比較の結果（比較の相手が指定されたときだけ）。" := Catalog.Catalog
+reading_phrase catalogGeneral (c : Catalog.Catalog) : "{c}の、索引に挙がった要件ごとのページ一覧" := c.general
 reading_phrase catalogPages (c : Catalog.Catalog) : "{c}の要件成果物ごとのページ一覧" := c.pages
 reading_phrase catalogDiff (c : Catalog.Catalog) : "{c}の比較の結果" := c.diff
 reading_noun generalPage : "要件のページ" note "索引に挙がった要件 1 つ（最終テーブルに属するものも属さないものも）と、その文の表示の一覧。" := Catalog.GeneralPage
@@ -256,7 +256,7 @@ reading_noun unsupportedError : "対応範囲外である理由" := Cli.Unsuppor
 /-! ## What an operation may do -/
 
 reading_phrase allowedWords (g : Effects.Grant) (e : Effects.Effect) : "{g}のもとで働きかけ{e}が許されること（真偽値）"
-  note "読み取りは操作が読む場所だけ、書き込みは指定された出力先へ単純な名前でだけ、置き換えは明示のオプションがあるときだけ、起動はその操作のプログラムだけ。外部との通信は許されない。" := Effects.allowed g e
+  note "読み取りは操作が読む場所だけ、書き込みは指定された出力先へ単純な名前でだけ。既にあるファイルの置き換えは、上書きのオプションがあるときか、生成したまま変えられていないファイルを生成し直す操作が置き換えるときだけ。ビルド領域への働きかけ（領域のファイルを書く、ビルド用ディレクトリを作り直す、ソースの写しを置く）は、プロジェクトをビルドする操作が、呼び出しの指定したプロジェクトに対して行うときだけ（オプションは要らない）。起動はその操作のプログラムだけ。外部との通信は許されない。" := Effects.allowed g e
 reading_phrase grantInvocation (g : Effects.Grant) : "{g}のもとになるコマンドの呼び出し" := g.invocation
 reading_phrase permittedWords (g : Effects.Grant) (es : List Effects.Effect) : "{es}の働きかけは、{g}のもとでどれも許されている" := Effects.Permitted g es
 reading_noun effectWord : "働きかけ" note "操作が外に対して行うこと 1 つ。ファイルの読み書き、通信、プログラムの起動。" := Effects.Effect
@@ -295,7 +295,7 @@ reading_phrase templateCheck (shown : List String) (t : Reading.Template) (own :
 
 reading_noun foldedRow : "畳んだ表の行" := Table.Folded
 reading_noun fullRow : "完全な表の行" note "入力の欄と結果。" := Table.Row
-reading_phrase agreesWords (f : List Table.Folded) (r : List Table.Row) : "畳んだ表{f}が完全な表{r}の検査に通ること（真偽値）" := Table.agrees f r
+reading_phrase agreesWords (f : List Table.Folded) (r : List Table.Row) : "畳んだ表{f}が完全な表{r}の検査に通るかどうか" := Table.agrees f r
 
 /-! ## Propositions compared by key -/
 
@@ -317,7 +317,7 @@ reading_phrase conditionSections (t : Describe.ConditionText) : "{t}を役割つ
 /-! ## The fixtures of the examples (examples only; no real data) -/
 
 reading_phrase exOrder (i a : Int) : "例の注文の行（注文 ID {i}、金額 {a}）" := Examples.Incremental.order i a
-reading_phrase exOrderDml (i a : Int) : "例の MERGE の行（注文 ID {i}、金額 {a}）" := Examples.Dml.order i a
+reading_phrase exOrderDml (i a : Int) : "DML の例の注文の行（注文 ID {i}、金額 {a}）" := Examples.Dml.order i a
 reading_phrase exFixed (t : Sql.Table) : "どの入力でも{t}を返して成功する例のクエリの意味" := Examples.Incremental.fixed t
 reading_phrase exSalesAppend (fr : Pipeline.FullRefresh) : "例の、追加で更新する増分更新のノード（全件更新の宣言は{fr}）"
   note "作成のクエリの結果は注文 1・2、増分クエリの結果は注文 3。" := Examples.Incremental.salesAppend fr
@@ -383,7 +383,7 @@ reading_phrase projectOfWords (x : Catalog.Extraction) (as : List Catalog.Artifa
   note "宣言の表と直接依存の表は抽出した宣言から作る。要件成果物は抽出結果からは読まず、呼び出し側が与える。" := projectOf x as
 reading_phrase catalogWords (n : Nat) (p : Catalog.Project) (rs : List Report) (i : String → Option ImplIdentity) (b : Option Catalog.Project) :
     "{p}の要件カタログ（検証レポート：{rs}、実装の指定：{i}、比較の基準：{b}、依存をたどる歩数の上限：{n}）"
-  note "要件成果物ごとのページ、最終テーブルに属さない要件のページ、成果物が複数ある最終テーブルの警告、基準があるときの比較の結果。レポートも実装の指定も基準も無くても作れる。" := catalog n p rs i b
+  note "要件成果物ごとのページ、索引に挙がった要件ごとのページ（最終テーブルに属するものも属さないものも）、成果物が複数ある最終テーブルの警告、基準があるときの比較の結果。レポートも実装の指定も基準も無くても作れる。" := catalog n p rs i b
 reading_phrase pageWords (n : Nat) (p : Catalog.Project) (rs : List Report) (i : String → Option ImplIdentity) (a : Catalog.Artifact) :
     "{p}の要件成果物{a}のページ（検証レポート：{rs}、実装の指定：{i}、依存をたどる歩数の上限：{n}）" := page n p rs i a
 reading_phrase pageStatements (g : Catalog.Page) : "{g}の文の表示の一覧" := g.statements
@@ -466,13 +466,13 @@ reading_phrase successCoveredWords (s : SpecIdentity) (p : PropSpec) : "{p}は{s
   note "覆われていれば、p の前提のもとで実行の成功まで保証の対象になる。" := Review.SuccessCovered s p
 reading_noun successViewWord : "成功の義務の表示" note "成功の義務の識別、文、明示された前提。" := Review.SuccessView
 reading_phrase successViewKey (v : Review.SuccessView) : "{v}の義務の識別" := v.key
-reading_phrase successViewStatement (v : Review.SuccessView) : "{v}の義務の文の内容識別子" := v.statement
+reading_phrase successViewStatement (v : Review.SuccessView) : "{v}の義務の文の識別値" := v.statement
 reading_phrase successViewAssumptions (v : Review.SuccessView) : "{v}の義務の前提" := v.assumptions
 reading_phrase successViewMk (k : String × ObligationKind) (d : Digest) (as : AssumptionSet) : "識別：{k}、文：{d}、前提：{as}の成功の義務の表示" := Review.SuccessView.mk k d as
 reading_noun propViewWord : "命題の表示"
   note "要求された命題 1 件の、識別と保証の種類、文、明示された前提、同じ要件の成功の義務、成功の義務に覆われているかどうか。" := Review.PropView
 reading_phrase propViewKey (v : Review.PropView) : "{v}の命題の識別" := v.key
-reading_phrase propViewStatement (v : Review.PropView) : "{v}の証明する文" := v.statement
+reading_phrase propViewStatement (v : Review.PropView) : "{v}の証明する文の識別値" := v.statement
 reading_phrase propViewAssumptions (v : Review.PropView) : "{v}の明示された前提" := v.assumptions
 reading_phrase propViewSuccessObligations (v : Review.PropView) : "{v}の同じ要件の成功の義務の一覧" := v.successObligations
 reading_phrase propViewSuccessCovered (v : Review.PropView) : "{v}の成功の義務の覆い"
@@ -497,7 +497,7 @@ reading_noun refutationScopeReal : "実環境で起こる反例という範囲"
 reading_noun refutationWord : "反例の表示"
   note "どの命題のどの文への反例か、満たす前提、保存された反例の識別値、及ぶ範囲、対象テーブル、通過する依存閉包。どのノードが原因かは示さない。" := Review.Refutation
 reading_phrase refutationKey (x : Review.Refutation) : "{x}の反する命題の識別" := x.key
-reading_phrase refutationStatement (x : Review.Refutation) : "{x}が反する文の内容識別子" := x.statement
+reading_phrase refutationStatement (x : Review.Refutation) : "{x}が反する文の識別値" := x.statement
 reading_phrase refutationAssumptions (x : Review.Refutation) : "{x}の満たす前提" := x.assumptions
 reading_phrase refutationWitness (x : Review.Refutation) : "{x}の反例の識別値" := x.witness
 reading_phrase refutationScope (x : Review.Refutation) : "{x}の及ぶ範囲" := x.scope
@@ -535,7 +535,7 @@ reading_noun optOverwrite : "上書きのオプション" note "--overwrite。" 
 reading_phrase rawMk (o : String) (os : List (String × String)) : "操作の語：{o}とオプションの並び：{os}からなる、打たれたままの入力" := Cli.Raw.mk o os
 reading_phrase combinationDialect (k : Cli.Combination) : "{k}の方言の名前" := k.dialect
 reading_phrase combinationEngine (k : Cli.Combination) : "{k}の実行エンジンの名前" := k.engine
-reading_phrase inputErrorArtifact (d : String) : "成果物が無い・読めない・食い違っていること（{d}）" := Cli.InputError.artifact d
+reading_phrase inputErrorArtifact (d : String) : "コンパイル済み成果物・仕様・与えられた作成物のどれかが無い・読めない・食い違っていること（{d}）" := Cli.InputError.artifact d
 reading_phrase outcomeChecked (n : Nat) : "検査した成果物（問題{n}件）" note "0 件なら問題の無い成果物。" := Cli.Outcome.checked n
 reading_noun outcomeDelivered : "答えを届けたこと" note "説明、作業パッケージ、カタログなど。" := Cli.Outcome.delivered
 reading_phrase outcomeExitClass (o : Cli.Outcome) : "{o}から決まる終了の大分類" := o.exitClass
@@ -560,13 +560,13 @@ reading_phrase buildsWords (o : Cli.Operation) : "{o}は利用者の Lean プロ
   note "Lean のビルドツールを起動できる操作。これらだけがビルド領域を使う。" := Effects.builds o = true
 reading_noun areaFilesWord : "ビルド領域にある Flowtract 自身のファイルの一覧" note "ロックのファイルだけ。" := Effects.areaFiles
 reading_phrase writableWords (g : Effects.Grant) (d n : String) : "{g}のもとで、ディレクトリ{d}にファイル{n}を書いてよい"
-  note "操作が書き込む操作で、d が呼び出しの指定した出力先で、操作の読む場所でなく、名前が単純であること。既にあるファイルを置き換えるには、さらに上書きの指定が要る。" := Effects.writable g d n = true
+  note "操作が書き込む操作で、d が呼び出しの指定した出力先で、操作の読む場所でなく、名前が単純であること。既にあるファイルを置き換えるには、さらに上書きの指定が要る（変更されていない生成ファイルを、生成し直す操作が置き換える場合を除く）。" := Effects.writable g d n = true
 reading_noun markingWord : "印の行の書き方" note "ハッシュ値の前に置く文字列と後に置く文字列。" := Effects.Marking
 reading_phrase markingLine (m : Effects.Marking) (h : String) : "{m}によるハッシュ値{h}の印の行" := m.line h
 reading_phrase unchangedWords (h : String → String) (c : String) : "内容{c}は、{h}で求めた印の行から、生成したまま変更されていないと判定される"
   note "1 行目が、残り全体のハッシュ値を持つどれかの種類の印の行と一致するとき。" := Effects.unchanged h c = true
 reading_phrase writeEffectWords (h : String → String) (rg ov : Bool) (ex : Option String) (d n : String) :
-    "既にある内容{ex}のもとで、ディレクトリ{d}にファイル{n}を書くときの働きかけ（生成し直すもの{rg}、上書きの指定：{ov}、ハッシュ：{h}、書かないなら値なし）"
+    "既にある内容{ex}のもとで、ディレクトリ{d}にファイル{n}を書くときの働きかけ（生成し直すものか：{rg}、上書きの指定：{ov}、ハッシュ：{h}、書かないなら値なし）"
   note "ファイルが無ければ作る。上書きの指定があれば置き換える。生成し直すもので変更されていなければ生成したファイルとして置き換える。それ以外は書かない。" := Effects.writeEffect h rg ov ex d n
 
 /-! ### Readings (`Flowtract.Reading`), round 2 -/
@@ -575,7 +575,7 @@ reading_phrase readingIndexOf (G : Reading.Grammar) : "{G}の読み戻しの索�
   note "速さのためだけの表。どの規則がどこから書けるかを引く。" := Reading.Index G
 reading_phrase termPlain (x : Reading.Term) : "{x}が欠けた所の無い写しであるかの判定値"
   note "Lean の原文の部分、書かれない証明、写せなかった部分のどれも含まないこと。元の命題の写しは、いつもこれを満たす。" := x.plain
-reading_phrase argsPlain (as : Reading.Args) : "引数の並び{as}が欠けた所の無い写しであるかの判定値" := as.plain
+reading_phrase argsPlain (as : Reading.Args) : "引数の並び{as}に、Lean の表記のままの部分・書かれていない証明・不明な部分が無いかの判定値" := as.plain
 reading_phrase termKnown (x : Reading.Term) : "{x}が写せなかった部分を含まないかの判定値"
   note "Lean の原文の部分と書かれない証明は許す。" := x.known
 reading_phrase argsKnown (as : Reading.Args) : "引数の並び{as}が写せなかった部分を含まないかの判定値" := as.known
@@ -617,7 +617,7 @@ reading_noun binderWord : "先頭の束縛" note "全称の変数と型、また
 reading_phrase binderVar (x : String) (k : Catalog.BinderKind) (p : Bool) (ty : Catalog.Node) : "変数{x}の束縛（種類：{k}、型が命題か：{p}、型：{ty}）" := Catalog.Binder.var x k p ty
 reading_phrase binderHyp (x : String) (k : Catalog.BinderKind) (a : Catalog.Node) : "前提{x}の束縛（種類：{k}、前提：{a}）" := Catalog.Binder.hyp x k a
 reading_phrase litStr (s : String) : "文字列の定数{s}" := Catalog.Lit.str s
-reading_phrase nodeVar (i : Nat) (n : String) : "変数{n}（内側から{i}番目の束縛）の構造" := Catalog.Node.var i n
+reading_phrase nodeVar (i : Nat) (n : String) : "変数{n}（内側から数えて位置{i}の束縛、最も内側が位置 0）の構造" := Catalog.Node.var i n
 reading_phrase nodeRef (n : String) (ls : List Catalog.Lvl) : "定義{n}への参照（宇宙レベル：{ls}）の構造" := Catalog.Node.ref n ls
 reading_phrase nodeLit (l : Catalog.Lit) : "定数{l}の構造" := Catalog.Node.lit l
 reading_phrase nodeApp (f a : Catalog.Node) : "{f}を{a}に適用した構造" := Catalog.Node.app f a
@@ -664,7 +664,7 @@ reading_phrase readRootsWords (v : Cli.Invocation) : "{v}が読んでよい場�
 reading_phrase outRootsWords (v : Cli.Invocation) : "{v}が書き込み先として指定したディレクトリの一覧"
   note "出力ディレクトリと、検証結果の保存先。" := Effects.outRoots v
 reading_phrase regeneratesWords (o : Cli.Operation) : "{o}は実行のたびに生成し直すファイルを書く" := Effects.regenerates o = true
-reading_phrase writesWords (o : Cli.Operation) : "{o}は出力先にファイルを書く" := Effects.writes o = true
+reading_phrase writesWords (o : Cli.Operation) : "{o}は出力先にファイルを書くことのある操作である" := Effects.writes o = true
 
 /-! ### Round 2: the extractor's diagnostics and comparisons of declarations -/
 
@@ -692,7 +692,7 @@ reading_phrase declChangesRemoved (d : Catalog.DeclChanges) : "{d}の削除さ�
 reading_phrase declChangesWords (o n : Catalog.Extraction) : "{o}（古い方）から{n}（新しい方）への宣言の追加・削除・変更" := Catalog.declChanges o n
 reading_phrase declChangeKindsWords (o n : Catalog.Entry) : "宣言の中身{o}（古い方）から{n}（新しい方）への変化の種類の一覧" := Catalog.declChangeKinds o n
 reading_phrase conclusionChangeWords (a b : List Catalog.Binder × Node) : "{a}から{b}への結論の変化の一覧"
-  note "変数の数が同じなら結論を比べ、違えば結論を比べられないとする。" := Catalog.conclusionChange a b
+  note "変数と前提の数が同じなら結論をそのまま比べる。違えば、変数を名前で対応づけて比べ、対応づけられなければ（前提を指す所があるときも）結論の比較は未確認とする。" := Catalog.conclusionChange a b
 reading_phrase textChangeName (t : Catalog.TextChange) : "{t}の宣言の名前" := t.name
 reading_phrase textChangesWords (o n : Catalog.Extraction) : "{o}（古い方）から{n}（新しい方）への原文と説明の変化の一覧" := Catalog.textChanges o n
 reading_phrase isChainWords (r : String → List String) (l : List String) : "{l}の各宣言が{r}で次の宣言を参照するかの判定値" := Catalog.isChain r l

@@ -126,7 +126,7 @@ reading_phrase mergeRows' (keys : List Nat) (pre src : Sql.Table) :
 reading_phrase updatedBy (m : UpdateMethod) (pre q : Sql.Table) (o : Outcome Sql.Table) :
     "{o}は、{pre}に{q}を{m}で適用したときに許される結果である" := Updated m pre q o
 reading_phrase updateRun (run : Outcome Sql.Table → Prop) (m : UpdateMethod) (pre : Sql.Table) (o : Outcome Sql.Table) :
-    "{o}は、{pre}に対する増分実行として許される結果である（増分クエリの結果として{run}が許すもののうち、成功ならそれを{m}で適用した結果、失敗か結果の得られぬ実行ならそのまま）"
+    "{o}は、{pre}に対する増分実行として許される結果である（増分クエリの結果として{run}が許すもののうち、成功ならそれを{m}で適用した結果、失敗か結果の得られない実行ならそのまま）"
   note "増分クエリが失敗するか終わらないときは、更新方式を適用せず、その失敗・結果が得られないことがそのまま実行の結果になる。" := UpdateRun run m pre o
 reading_phrase dagMeaning {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α)) (target : String) :
     "{sem}で解釈した{nodes}を順に実行したあとの、{target}の結果の意味" := dagSem sem nodes target
@@ -181,7 +181,7 @@ reading_noun graphNode : "依存グラフのノード" := Dependency.Node
 reading_phrase nodeName (n : Dependency.Node) : "{n}のノード名" := n.name
 reading_phrase nodeKind (n : Dependency.Node) : "{n}の種別" := n.kind
 reading_phrase nodeDeclaredDeps (n : Dependency.Node) : "{n}の宣言された依存先の一覧" := n.declaredDeps
-reading_phrase nodeSqlRefs (n : Dependency.Node) : "{n}の作成のクエリの中の参照の一覧" := n.sqlRefs
+reading_phrase nodeSqlRefs (n : Dependency.Node) : "{n}の作成のクエリ（と、別に持つ全件更新のクエリ）の中の参照の一覧" := n.sqlRefs
 reading_phrase nodeIncrementalRefs (n : Dependency.Node) : "{n}の増分クエリ中の参照の一覧" := n.incrementalRefs
 reading_phrase graphFind (g : Dependency.Graph) (n : String) : "{g}の中の、名前が{n}のノード（無ければ値なし）" := g.find? n
 reading_phrase graphResolve (g : Dependency.Graph) (ref : String) : "{g}で参照{ref}が指す名前（ちょうど 1 つに決まらなければ値なし）" := g.resolve ref

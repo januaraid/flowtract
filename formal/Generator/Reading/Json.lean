@@ -329,7 +329,7 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
       bare := bare.map unq
       unread := r.unread.toList.map fun (p, s, w) => (placeT p, s, w)
       variables := (r.binders.toList.filter (·.kind != "alias")).map fun b =>
-        { shown := b.name, original := b.original, authored := authored b }
+        { shown := b.name, original := b.original, authored := authored b, carried := b.carried }
       unresolved := (ns.nodes.toList.filter fun n => n.what == "const" && n.ref == "null").map (·.text) }
   return (jobj ([("extent", jq (extentKey r.extent)), ("of", jq kind),
     ("lines", jarr (lines.toList.map fun (a, xs) => jarr ((if a.isEmpty then jq "" else a) :: xs.toList))),

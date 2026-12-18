@@ -15,12 +15,17 @@ is missing and fix it:
 * a reading that could not be checked against its proposition, a part shown in Lean's
   notation instead of words, a name the data cannot refer to;
 * display metadata that is not used or not consistent: names given for a variable the
-  declaration does not have, phrases nothing uses, words the vocabulary refuses.
+  declaration does not have, phrases nothing uses, words the vocabulary refuses;
+* a variable whose name was carried over from an earlier variable of the same Lean name and
+  the same type (`reading_names` gives `x`, and a later `x` with no name of its own gets it):
+  the same type does not mean the same role, so an author confirms each of them, or gives the
+  variable a name of its own (`"x#2"`).
 
 Every finding has a **class**: `missing` (not yet provided — work to do), `kept` (kept in the
 original language on purpose — a name the author declared with `reading_keep`, or a short
 mathematical variable whose type the reading states beside it), `failure` (the reading itself
-fell back to the original) or `metadata` (display metadata to correct). The class `kept` is
+fell back to the original), `metadata` (display metadata to correct) or `confirm` (a name
+given by a rule that an author has to confirm). The class `kept` is
 given only on these two grounds (`kept_grounds`): nothing is called intentional because it
 looks like SQL or English.
 
@@ -32,14 +37,18 @@ That no finding is listed does not mean that a person understands the readings.
 
 namespace Flowtract.Reading.Quality
 
-/-- A variable a reading introduces: the name shown, its name in Lean, and whether the name
-shown comes from words an author wrote (names of the declaration, or the noun of its type).
+/-- A variable a reading introduces: the name shown, its name in Lean, whether the name
+shown comes from words an author wrote (names of the declaration, or the noun of its type),
+and, where the name was carried over from an earlier variable of the same Lean name and type,
+the key that would give it a name of its own (`"x#2"`).
 
-意味: 読み下しが導入した変数 1 つ。表示した名前、Lean での名前、作者の言葉から付いた名前かどうか。 -/
+意味: 読み下しが導入した変数 1 つ。表示した名前、Lean での名前、作者の言葉から付いた名前かどうか、
+同じ名前・同じ型の前の変数から名前を引き継いだときは、それだけに名前を付けるときの鍵（`"x#2"`）。 -/
 structure Variable where
   shown : String
   original : String
   authored : Bool
+  carried : Option String := none
   deriving DecidableEq, Repr
 
 /-- What the generator found in the reading of one declaration.
@@ -109,6 +118,8 @@ inductive Issue where
   | noSuchVariable (key : String)
   | vocabulary (message : String)
   | unusedPhrase
+  /-- A name carried over by the rule of the same type: the key and the name shown. -/
+  | carriedName (key shown : String)
   deriving DecidableEq, Repr
 
 inductive Class where
@@ -116,6 +127,7 @@ inductive Class where
   | kept
   | failure
   | metadata
+  | confirm
   deriving DecidableEq, Repr
 
 /-- One finding: about which declaration (empty: about the vocabulary as a whole), where it is
@@ -149,6 +161,7 @@ def classify (kept : List (String × String)) : Issue → Class × String
   | .noTitle => (.missing, "")
   | .readbackFailed _ | .fallback .. | .unresolved _ => (.failure, "")
   | .noSuchVariable _ | .vocabulary _ | .unusedPhrase => (.metadata, "")
+  | .carriedName .. => (.confirm, "")
 
 /-- The issues of one declaration, in a fixed order: title (for a theorem only: titles of
 definitions are optional), the reading, the names given. -/
@@ -161,7 +174,8 @@ def issuesOf (d : Decl) : List Issue :=
       r.unread.map (fun (p, o, w) => .fallback p o w) ++
       r.unresolved.eraseDups.map .unresolved ++
       r.bare.eraseDups.map .bareName ++
-      ((r.variables.filter (!·.authored)).map (·.original)).eraseDups.map .unnamedVariable) ++
+      ((r.variables.filter (!·.authored)).map (·.original)).eraseDups.map .unnamedVariable ++
+      r.variables.filterMap fun v => v.carried.map (.carriedName · v.shown)) ++
   (match d.reading with
     | some r => (d.namesGiven.filter fun k => !r.variables.any fun v =>
         v.original == k || (k.splitOn "#").head? == some v.original).map .noSuchVariable
@@ -308,6 +322,7 @@ def Issue.key : Issue → String
   | .noTitle => "no-title" | .bareName _ => "bare-name" | .unnamedVariable _ => "unnamed-variable"
   | .readbackFailed _ => "readback-failed" | .fallback .. => "fallback" | .unresolved _ => "unresolved"
   | .noSuchVariable _ => "no-such-variable" | .vocabulary _ => "vocabulary" | .unusedPhrase => "unused-phrase"
+  | .carriedName .. => "carried-name"
 
 /-- What the issue is about: a name, a place, a message. -/
 def Issue.subject : Issue → String
@@ -315,9 +330,11 @@ def Issue.subject : Issue → String
   | .bareName n | .unnamedVariable n | .unresolved n | .noSuchVariable n => n
   | .readbackFailed w | .vocabulary w => w
   | .fallback p o w => p ++ " " ++ o ++ " — " ++ w
+  | .carriedName k n => k ++ " → " ++ n
 
 def Class.key : Class → String
   | .missing => "missing" | .kept => "kept" | .failure => "failure" | .metadata => "metadata"
+  | .confirm => "confirm"
 
 /-- 意味: 問題の種類の、人向けの言い方。 -/
 def Issue.label : Issue → String
@@ -330,10 +347,12 @@ def Issue.label : Issue → String
   | .noSuchVariable _ => "宣言に無い変数に付けた名前（reading_names）"
   | .vocabulary _ => "語彙の問題（型板の不整合など）"
   | .unusedPhrase => "使われていない言い方"
+  | .carriedName .. => "同じ Lean の名前・同じ型の前の変数から引き継いだ変数の名前（役割が同じか作者が確かめる）"
 
 def Class.label : Class → String
   | .missing => "未整備" | .kept => "意図的に原語のまま" | .failure => "原文へのフォールバック"
   | .metadata => "表示用メタデータの問題"
+  | .confirm => "作者の確認が要る名前"
 
 def Place.text (p : Place) : String :=
   p.requirement ++ (if p.target.isEmpty then "" else "（" ++ p.target ++ "）") ++
@@ -353,7 +372,7 @@ def text (x : Input) : String :=
     "読み下しの品質検査（検証の判定とは無関係。人が読めることを保証するものではない）",
     line "条件に挙がる形式命題" s.conditions,
     line "要件に挙がるすべての命題（条件に属するものと補助のもの）" s.listed]
-  let byClass := [Class.missing, .failure, .metadata, .kept].flatMap fun c =>
+  let byClass := [Class.missing, .failure, .metadata, .confirm, .kept].flatMap fun c =>
     let xs := fs.filter (·.cls == c)
     if xs.isEmpty then [] else
       ("" :: s!"== {c.label}（{xs.length}）" :: xs.map fun f =>

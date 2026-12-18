@@ -530,7 +530,7 @@ theorem runGoal_single (m : Model) (q : Query)
 
 /-! ## What the goals are called in a reading -/
 
-reading_noun modelWords : "形式モデル" note "コンパイル済み SQL から作ったモデル。対象テーブル名、入力テーブルの宣言、依存するすべてのテーブルとビューの SQL を含む。" := Model
+reading_noun modelWords : "形式モデル" note "コンパイル済み SQL から作ったモデル。対象のテーブルまたは論理ビューの名前、外部入力テーブルの宣言、依存閉包の各ノード（テーブルか論理ビューか、形式モデルでのクエリ）を含む。" := Model
 reading_phrase conformWords (m : Model) (db : Database) : "{db}には、{m}の入力テーブルがすべて宣言どおりにある"
   note "宣言されたどの入力テーブルも存在し、どの行も、宣言された型の値を持つ。NULL は許すが、REQUIRED と宣言された列の値は NULL でない。" := inputsConform m db
 reading_phrase inputRowWords (t : Schema.Table) (r : Row) : "{r}は、{t}の宣言に合う行である"
