@@ -66,7 +66,7 @@ reading_phrase querySelect (q : Query) : "{q}の SELECT の式の並び" := q.se
 reading_phrase queryFilter (q : Query) : "{q}の WHERE の条件" := q.filter
 reading_phrase orderFree (q : Query) : "{q}には ORDER BY も LIMIT も無い"
   note "形式的な意味が定義されているのは、この形のクエリだけである。" := q.OrderFree
-reading_phrase rowFits (r : Row) (s : Sql.Schema) : "{r}は{s}に合う"
+reading_phrase rowFits (r : Row) (s : Sql.Schema) : "{r}は、{s}の各位置にその型の値を持つ"
   note "列の型の並びのどの位置についても、行にその位置の値があり、宣言された型を持つ（NULL も許す）。" := r.HasSchema s
 reading_phrase exprSem (env : Env) (r : Row) (e : Sql.Expr) (res : Res) :
     "{res}は、{env}のもとで{e}を{r}の上で評価したときに許される結果である" := e.Sem env r res
@@ -141,21 +141,21 @@ reading_phrase asTablesOf {α : Type} (nodes : List (String × NodeProgram α)) 
 /-! ## The reading of compiled artifacts -/
 
 reading_phrase extractionContent (e : Adapter.Extraction) : "{e}の検証対象の内容" := e.content
-reading_phrase extractionFramework (e : Adapter.Extraction) : "{e}を作ったフレームワーク" := e.framework
+reading_phrase extractionFramework (e : Adapter.Extraction) : "{e}の作成元フレームワーク" := e.framework
 reading_phrase contentSources (c : Adapter.Content) : "{c}の宣言されたソース名の一覧" := c.sources
 reading_noun rawNode : "読み取ったノード"
   note "コンパイル結果から、ノード 1 つについて読み取った内容。名前、種別、宣言された依存先、コンパイル済み SQL、増分更新の宣言、意味を定めていない宣言された機能。" := Adapter.RawNode
-reading_phrase rawName (n : Adapter.RawNode) : "{n}の、成果物に書かれた名前" := n.name
-reading_phrase rawKind (n : Adapter.RawNode) : "{n}の、読み取った種別" := n.kind
-reading_phrase rawDeclaredDeps (n : Adapter.RawNode) : "{n}の、成果物に書かれた依存先の一覧" := n.declaredDeps
-reading_phrase rawCompiledSql (n : Adapter.RawNode) : "{n}の作成のクエリのコンパイル済み SQL（無ければ値なし）" := n.compiledSql
-reading_phrase rawIncremental (n : Adapter.RawNode) : "{n}の、読み取った増分更新の宣言（無ければ値なし）" := n.incremental
-reading_phrase rawDeclaredUnsupported (n : Adapter.RawNode) : "{n}の、宣言された機能のうち形式的な意味が未定義のものの一覧" := n.declaredUnsupported
+reading_phrase rawName (n : Adapter.RawNode) : "{n}の成果物上の名前" := n.name
+reading_phrase rawKind (n : Adapter.RawNode) : "{n}の読み取った種別" := n.kind
+reading_phrase rawDeclaredDeps (n : Adapter.RawNode) : "{n}の成果物上の依存先の一覧" := n.declaredDeps
+reading_phrase rawCompiledSql (n : Adapter.RawNode) : "{n}の作成のクエリのコンパイル済みSQL" := n.compiledSql
+reading_phrase rawIncremental (n : Adapter.RawNode) : "{n}の読み取った増分更新の宣言" := n.incremental
+reading_phrase rawDeclaredUnsupported (n : Adapter.RawNode) : "{n}の意味未定義の宣言済み機能の一覧" := n.declaredUnsupported
 reading_phrase rawUnsupported (n : Adapter.RawNode) : "{n}が、読み取りの時点で対応範囲の外にある理由の一覧"
   note "種別が対応していないこと、意味を定めていない宣言された機能、意味を定めていない更新。空でも、SQL が対応範囲にあるかどうかは、ここでは分からない。" := n.unsupported
 reading_noun rawIncrementalDecl : "成果物に書かれた増分更新の宣言"
   note "コンパイル済みの増分クエリ、宣言された方式の名前とキー（書かれたまま）、それが表す更新、全件更新を許すかどうかの宣言。" := Adapter.RawIncremental
-reading_phrase rawIncrementalQuery (r : Adapter.RawIncremental) : "{r}の増分クエリのコンパイル済み SQL（無ければ値なし）" := r.query
+reading_phrase rawIncrementalQuery (r : Adapter.RawIncremental) : "{r}の増分クエリのコンパイル済みSQL" := r.query
 reading_noun declaredKey : "宣言された一意キー"
   note "成果物に書かれたままの一意キー。宣言なし、文字列 1 つ、文字列の一覧、それ以外のどれか。" := Adapter.DeclaredKey
 reading_phrase keyColumns (names : List String) : "列名の一覧{names}として書かれた一意キー" := Adapter.DeclaredKey.columns names
