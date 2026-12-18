@@ -39,14 +39,24 @@ existing trust boundary of the code of the project.
 **What the judgement says and what it does not.** *Corresponds* means that every
 identification listed here is present on both sides and equal (`corresponds_iff`), at the
 moment the comparison was made. Among them are the source files: `docs` hashes the files of
-the project and of its local packages as they are when it runs, by the rule `verify` copies
-them by, so an edited source that was not compiled again is a difference
-(`sources_differ`), and the comparison does not rest on the compiled project alone. The
+the project and of its packages required by a local path as they are when it runs, by the
+rule `verify` copies them by, and compares the bytes (line ends included: a version control
+system that converts line ends makes the sources differ). An edited source of that copy that
+was not compiled again is therefore a difference (`sources_differ` states the step from two
+different identifications of the sources to "needs re-verification"; that two different
+lists give different identifications rests on the hash function and is not proved). The
 identifications of the specification, the schemas, the proofs and the semantics of the
 project are computed by `docs` from the compiled project (`.lake/build`), which `verify`
 does not update: a compiled project older than its sources can make them differ although the
-sources agree (needs re-verification, a false alarm on the safe side); it can never make a
-saved result correspond, because the sources are compared as well. It does not mean that Flowtract wrote the document: the
+sources agree (needs re-verification, a false alarm on the safe side). **The scope of the
+comparison of sources is the copy of `verify`**: a file the build reads that is not in it —
+a file read while elaborating by an absolute path (`include_str` of a place outside the
+project), the sources of a package required at a revision of a repository as they lie in
+`.lake/packages` — is compared by no identification; when such a file was changed and the
+compiled project was not built again, the stale compiled project can give the saved
+identifications, and the saved result is shown as *corresponds* although a new `verify`
+would verify another specification. This is the existing trust boundary of the code of the
+project and of the packages at a fixed revision. It does not mean that Flowtract wrote the document: the
 first line of the file shows a change that was made without writing the hash again, and
 anybody can write a file with a fitting hash. So the reading of a saved result establishes
 nothing and says nothing about the authenticity of the result.
@@ -399,13 +409,18 @@ def sourceIn (j : Json) : Option SourceFile :=
 def sourcesIn (j : Json) : Option (List SourceFile) := do
   (← (← j.get? "sources").items?).mapM sourceIn
 
-/-- **A difference of the source files gives "needs re-verification".** When the saved
-result records the identification of one list of source files and `docs` computes the
-identification of another list, and the two identifications differ, the saved result needs
-re-verification — whatever the other identifications say.
+/-- **Two different identifications of the source files give "needs re-verification".** When
+the saved result records the identification of one list of source files, `docs` computes the
+identification of another list, and the two identifications differ — which is a hypothesis
+of this theorem —, the saved result needs re-verification, whatever the other
+identifications say. That two different lists give different identifications is not stated
+here: it rests on the hash function (and on the injectivity of the rendering of the list,
+which is not proved).
 
-**ソースファイルの違いは「再検証が必要」になる。** 保存した結果が記録したソースの一覧の識別と、`docs` が
-現在のファイルから計算した一覧の識別が違えば、ほかの識別がどうであっても「再検証が必要」と判定される。
+**ソースファイルの一覧の識別が違えば「再検証が必要」になる。** 保存した結果が記録したソースの一覧の識別と、
+`docs` が現在のファイルから計算した一覧の識別が違えば（これはこの定理の仮定である）、ほかの識別がどうであっても
+「再検証が必要」と判定される。違う一覧から違う識別が計算されることは、この定理は述べていない。それは
+ハッシュ関数に任されている（一覧の書き方が単射であることも証明していない）。
 
 変数:
 * `sha` — ハッシュ関数。例: SHA-256 の 16 進表記
@@ -702,11 +717,29 @@ def implementationIn (j : Json) : Option Implementation :=
            nodes := ← (← (← j.get? "closure").items?).mapM nodeIn }
   else none
 
+/-- The conditions of a verification, in the order every report lists them.
+
+意味: 検証の条件の、どの報告も並べる順の一覧（12 個）。 -/
+def conditionOrder : List VerifyCondition :=
+  [.evidenceConsistent, .wellFormed, .target, .specification, .bindings,
+   .evidenceMatched, .implementation, .environment, .support, .types, .nonempty,
+   .obligations]
+
+/-- **Every report lists exactly the conditions `conditionOrder`, in that order**: a document
+`verify` writes has these conditions, and `read` refuses any other list (`conditionsClosed`).
+
+**どの報告も、条件 `conditionOrder` をちょうどこの順に並べる。** `verify` が書く文書の条件はこの並びで、
+`read` はほかの並び（空、欠け、重複、順の違い）を断る。
+
+変数:
+* `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: `mart.valid_orders` についての依頼 -/
+theorem verifyConditions_order (c : Checkers) (r : Request) :
+    (verifyConditions c r).map (·.1) = conditionOrder := rfl
+
 /-- 意味: 条件の名前から条件を引いたもの。知らない名前なら「なし」。 -/
 def conditionNamed (n : String) : Option VerifyCondition :=
-  [VerifyCondition.evidenceConsistent, .wellFormed, .target, .specification, .bindings,
-   .evidenceMatched, .implementation, .environment, .support, .types, .nonempty,
-   .obligations].find? (conditionName · == n)
+  conditionOrder.find? (conditionName · == n)
 
 /-- 意味: 結果の名前から結果を引いたもの。知らない名前なら「なし」。 -/
 def resultNamed (n : String) : Option Result :=
@@ -750,6 +783,17 @@ def rowsProved (j : Json) : Bool :=
     (rows ++ [(j.get? "normalExecution").getD .null]).all (fun x =>
       x.getStr? "result" == some "proved") &&
     (((j.get? "counterexamples").bind (·.items?)).map List.isEmpty == some true)
+
+/-- **The conditions a document states are exactly those of a verification**: every
+condition of `conditionOrder` once, in that order (none missing, none repeated, none
+added), as every report lists them (`verifyConditions_order`).
+
+意味: 文書が述べる条件が、ちょうど検証の条件の一覧 `conditionOrder` の順のとおりである（欠け、重複、
+追加、順の違いが無い）。 -/
+def conditionsClosed (j : Json) : Bool :=
+  match summaryIn j with
+  | some s => decide (s.conditions.map (·.1) = conditionOrder)
+  | none => false
 
 mutual
 /-- 意味: JSON の値の、オブジェクトの項目を名前の順に並べ直したもの（どの深さでも）。JSON のオブジェクトには
@@ -797,13 +841,15 @@ in this order, and the first violation is the reason of the refusal:
 4. the implementation can be read, is about the target the document names, and has the
    identification the document states; the list of source files can be read and has the
    identification of the sources the document states;
-5. the document does not contradict itself (`consistent`): whether it is established, its
+5. its conditions are exactly the twelve conditions of a verification, each once and in the
+   order every report lists them (`conditionsClosed`);
+6. the document does not contradict itself (`consistent`): whether it is established, its
    exit code, its reason and its first line are what they are computed to be from its
    conditions and the results of its propositions; its notice and its trust statements are
    those of this version; and when it says "established", every proposition and normal
    execution are stated as proved and no counterexample is listed.
 
-意味: 保存した検証結果の読み取り。文書は信頼しない入力として扱い、上の 5 つを順に確かめ、最初に
+意味: 保存した検証結果の読み取り。文書は信頼しない入力として扱い、上の 6 つを順に確かめ、最初に
 満たさなかったものを理由として断る。受け付けた文書が本物であること（Flowtract が書いたこと）は、
 これでは分からない。 -/
 def read (hash : String → String) (text : String) (j : Json) : Except String Document :=
@@ -828,6 +874,8 @@ def read (hash : String → String) (text : String) (j : Json) : Except String D
         .error "the SQL and the dependencies it shows do not have the identification of the implementation it states"
       else if identitiesIn ids .sources ≠ some (sourcesDigest hash src) then
         .error "the source files it lists do not have the identification of the sources it states"
+      else if conditionsClosed j ≠ true then
+        .error "its conditions are not exactly the twelve conditions of a verification, each once and in the order a report lists them"
       else if consistent j ≠ true then
         .error "it contradicts itself: whether the verification is established, the exit code, the reason or the first line is not what its conditions and the results of its propositions give, its notice or its trust statements are not those of this version, or it says established and lists a proposition that is not proved or a counterexample"
       else
@@ -835,15 +883,21 @@ def read (hash : String → String) (text : String) (j : Json) : Except String D
               content := .obj (members.filterMap fun m => (j.get? m.1).map fun v => (m.1, v)) }
     | _, _, _, _ => .error "its implementation, its list of source files, its target or its identification cannot be read"
 
-/-- **What is accepted is of the known format, has a first line that fits the rest, does not
+/-- **What is accepted is of the known format, has a first line that fits the rest, states
+exactly the conditions of a verification in their order (`conditionsClosed`), does not
 contradict itself (`consistent`), the SQL it shows is the SQL its identification of the
 implementation is about, and the source files it lists are those its identification of the
-sources is about.** Anything else is refused.
+sources is about.** Anything else is refused. Not stated: that the document is authentic,
+and that a document `verify` writes is accepted — the agreement of the writer and this
+reading is no theorem and rests on the finite runs of `scripts/check_saved_results.py`.
 
-**受け付けるのは、知っている形式と版の文書で、1 行目のハッシュ値が残りの内容と合い、自分自身と矛盾せず
+**受け付けるのは、知っている形式と版の文書で、1 行目のハッシュ値が残りの内容と合い、条件がちょうど検証の
+12 個の条件をその順に並べたもので（`conditionsClosed`）、自分自身と矛盾せず
 （`consistent`）、表示する SQL と依存先が、記録されている実装の識別どおりのもので、並べたソースファイルが、
 記録されているソースの識別どおりのものだけである。** 本物であること（Flowtract が書いたこと）は、この
-命題は述べていない。ハッシュ値は、だれでも計算して書ける。
+命題は述べていない。ハッシュ値は、だれでも計算して書ける。`verify` が書いた文書をこの読み取りが受け付ける
+こと（書き手と読み手の一致）も、この命題は述べていない。それは定理ではなく、`check_saved_results.py` の実行
+（有限回）で確かめているだけである。
 
 変数:
 * `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
@@ -853,7 +907,7 @@ sources is about.** Anything else is refused.
 theorem read_accepted (hash : String → String) (text : String) (j : Json) (d : Document)
     (h : read hash text j = .ok d) :
     j.getStr? "schema" = some format ∧ Effects.unchanged hash (lineFeeds text) = true ∧
-      consistent j = true ∧ d.identities .implementation = some (d.implementation.digest hash) ∧
+      conditionsClosed j = true ∧ consistent j = true ∧ d.identities .implementation = some (d.implementation.digest hash) ∧
       d.implementation.target = d.target ∧
       ∃ src, sourcesIn j = some src ∧ d.identities .sources = some (sourcesDigest hash src) := by
   unfold read at h
@@ -880,15 +934,20 @@ theorem read_accepted (hash : String → String) (text : String) (j : Json) (d :
     rename_i hs
     split at h
     · cases h
+    rename_i hcl
+    split at h
+    · cases h
     rename_i hc
     cases h
-    exact ⟨Decidable.not_not.1 hf, Decidable.not_not.1 hu, Decidable.not_not.1 hc,
+    exact ⟨Decidable.not_not.1 hf, Decidable.not_not.1 hu, Decidable.not_not.1 hcl,
+      Decidable.not_not.1 hc,
       Decidable.not_not.1 hi, Decidable.not_not.1 ht, src, hsrc, Decidable.not_not.1 hs⟩
   · cases h
 
 /-- **In a document that does not contradict itself, the members `established`, `exit`,
 `reason`, `message`, `notice` and `trustBoundary` are written exactly as they are computed
-from the rest** (`expected`; the order of the members of an object apart).
+from the rest** (`expected`; the order of the members of an object apart). This is the
+unfolding of `consistent`, nothing more.
 
 **自分自身と矛盾しない文書では、成立したか、終了コード、理由、最初の行、読み手への注意、信頼境界の
 文が、残りの内容から計算したとおりに書かれている。** したがって、たとえば「成立した」と書き換えるには、
