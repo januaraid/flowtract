@@ -474,9 +474,6 @@ reading_phrase vdObRowCarriesSat (o : ObligationRow) (a : AttemptRow) (S : Assum
 reading_phrase vdObRowConflict (o : ObligationRow) : "{o}の、証明と反例の食い違いの診断（無ければ値なし）"
   note "検査を通った証明と反証の判定の証拠の両方があるときだけ値がある。" := o.conflict
 reading_phrase vdPropSpecKeyFn : "検証対象の命題からその要件IDと種別を求める関数" := PropSpec.key
-reading_phrase vdElabMk (e : Env) {h : e.reg.Consistent} (r : Digest → Option (NodeProgram Query)) (l : ReqLib) :
-    "評価環境{e}、ノードの定義の解決表{r}、要件ライブラリ{l}からなる SQL の解釈環境"
-  note "評価環境の関数登録簿が整合していることの証明も持つ。" := Elab.mk e h r l
 reading_phrase vdAsDenoteAt (E : Elab) (as : AssumptionSet) : "入力データが{E}のもとで前提{as}を満たすという条件"
   note "入力データについて、どの前提にも要件ライブラリの定義があり、その定義が成り立つこと。" := asDenote E as
 end Flowtract.Words
