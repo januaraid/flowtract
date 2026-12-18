@@ -22,7 +22,9 @@ namespace Flowtract.Sql.Examples
 
 open Flowtract Flowtract.Sql Flowtract.Sql.IR
 
-/-- The operand that decides alone and an operand that fails: both the decided value and
+/-- 題名: AND・OR で、片方が結果を決める値で、もう片方がエラーなら、その決まる値もエラーも許される結果である
+
+The operand that decides alone and an operand that fails: both the decided value and
 the error are permitted results. -/
 theorem conn_absorbs_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c : Conn)
     (a b : Expr) (e : SqlError) (ha : a.Sem env r (.ok (Value.bool c.absorbing)))
@@ -32,7 +34,9 @@ theorem conn_absorbs_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c :
   ⟨(conn_sem h c a b r _).2 ⟨_, _, ha, hb, Or.inr (Or.inl ⟨Or.inl rfl, rfl⟩)⟩,
     (conn_sem h c a b r _).2 ⟨_, _, ha, hb, Or.inl ⟨e, Or.inr rfl, rfl⟩⟩⟩
 
-/-- A NULL operand and an operand that fails: both NULL and the error are permitted
+/-- 題名: AND・OR で、片方が NULL で、もう片方がエラーなら、どちらの並びでも NULL もエラーも許される結果である
+
+A NULL operand and an operand that fails: both NULL and the error are permitted
 results (in either order of the operands). In a filter the NULL drops the row, so
 `WHERE keep AND ABS(x) = 1` may succeed where `keep` is NULL and `ABS(x)` fails — the
 behaviour observed on BigQuery for AND; for OR the same freedom is the implementer's
@@ -46,7 +50,9 @@ theorem conn_null_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c : Co
     (conn_sem h c b a r _).2 ⟨_, _, hb, ha, Or.inr (Or.inr (Or.inl ⟨⟨e, Or.inl ⟨rfl, rfl⟩⟩, rfl⟩))⟩,
     (conn_sem h c b a r _).2 ⟨_, _, hb, ha, Or.inl ⟨e, Or.inl rfl, rfl⟩⟩⟩
 
-/-- A TRUE operand of AND (a FALSE operand of OR: the value that does not decide) and an
+/-- 題名: AND・OR で、片方が結果を決めない値で、もう片方がエラーだけなら、許される結果はそのエラーだけである
+
+A TRUE operand of AND (a FALSE operand of OR: the value that does not decide) and an
 operand that fails: the error is the only permitted result. The widened freedom concerns
 NULL only. -/
 theorem conn_nondeciding_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c : Conn)
@@ -73,19 +79,25 @@ theorem add_overflow (c : Ctx) (res : Res) :
       [.ok (Value.int int64Max), .ok (Value.int 1)] res ↔ res = .error .overflow :=
   Registry.apply_fn (s := addInt) (vs := [Value.int int64Max, Value.int 1]) rfl rfl rfl rfl c res
 
-/-- A call of a function that is not in the registry is rejected by lowering. -/
+/-- 題名: 登録簿に無い関数の呼び出しは、変換できない
+
+A call of a function that is not in the registry is rejected by lowering. -/
 theorem unknown_function_rejected (g : Registry) (f : FnRef) (sig : Signature)
     (args : List Expr) (h : g.find f.id = none) : lowerE g (.call f sig args) = none := by
   simp [lowerE, Registry.entry, h]
 
-/-- A call with a resolved signature that no entry of the function covers is rejected:
+/-- 題名: 登録簿にある関数でも、呼び出しのシグネチャに合う定義が無ければ、変換できない
+
+A call with a resolved signature that no entry of the function covers is rejected:
 formalizing one signature of a function does not make its other signatures pass. -/
 theorem uncovered_signature_rejected (g : Registry) (f : FnRef) (sig : Signature)
     (args : List Expr) (sp : FnSpec) (h : g.find f.id = some sp) (hs : sp.resolve sig = none) :
     lowerE g (.call f sig args) = none := by
   simp [lowerE, Registry.entry, h, hs]
 
-/-- A call whose resolved signature is covered by two different entries of its function
+/-- 題名: 1 つの呼び出しを関数の 2 つの異なる定義が覆う呼び出しは、変換できない
+
+A call whose resolved signature is covered by two different entries of its function
 is rejected: competing entries never give a meaning, whatever their order. -/
 theorem conflicting_signatures_rejected (g : Registry) (f : FnRef) (sig : Signature)
     (args : List Expr) (sp : FnSpec) (h : g.find f.id = some sp) (a b : SigSpec)

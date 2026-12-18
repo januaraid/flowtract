@@ -60,7 +60,9 @@ theorem established_assumptions :
     established.unformalized = ["売上金額の通貨は円である"] ∧
     established.exitClass = .success := by decide
 
-/-- Support: both nodes are inside the formalized fragment. The function table shows, per
+/-- 題名: 例: 検証が成立した報告の対応状況（依存閉包は対応範囲内、関数ごとの段階、実装は記録されない）
+
+Support: both nodes are inside the formalized fragment. The function table shows, per
 function, the level shown to users, the scope of the semantics over the registered
 signatures and the state of the completeness claim. Every registered signature has full
 semantics, yet **no function is shown as fully supported**: no completeness claim has been

@@ -151,7 +151,9 @@ def Template.check (shown : List String) (t : Template) (own : Bool := true) : E
   | some p => .error p
   | none => .ok ()
 
-/-- **An accepted template names exactly the parameters that have to be shown, each once.** -/
+/-- 題名: 検査を通った型板は、示すべき引数をちょうど 1 回ずつ使い、ほかの名前を使わない
+
+**An accepted template names exactly the parameters that have to be shown, each once.** -/
 theorem check_places {shown : List String} {t : Template} {own : Bool} (hs : shown.Nodup)
     (h : t.check shown own = .ok ()) : t.names.Perm shown := by
   simp only [Template.check] at h

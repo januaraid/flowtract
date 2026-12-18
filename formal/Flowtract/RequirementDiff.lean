@@ -53,7 +53,9 @@ def changed (old new : List PropSpec) : List PropSpec :=
 def removed (old new : List PropSpec) : List PropSpec :=
   old.filter fun e => new.all (·.key != e.key)
 
-/-- **新しい集合の命題は、すべて分類される**: 変更なし、追加、変更のいずれかである。
+/-- 題名: 新しい集合の命題は、どれも、変更なし・追加・変更のいずれかに分類される
+
+**新しい集合の命題は、すべて分類される**: 変更なし、追加、変更のいずれかである。
 
 変数:
 * `old` — 比較の基準となる古い要件の集合の命題一覧。例: 基準の版にある REQ-1、REQ-2 の命題
@@ -71,7 +73,9 @@ theorem new_classified (old new : List PropSpec) (e : PropSpec) (he : e ∈ new)
     · exact Or.inr ⟨he, h, hk⟩
     · exact Or.inl ⟨he, fun o ho hke => hk ⟨o, ho, hke⟩⟩
 
-/-- **古い集合の命題は、比較から消えない**: 同じキーの命題が新しい集合に残っているか、
+/-- 題名: 古い集合の命題は、同じキーの命題が新しい集合に残っているか、削除として挙がる
+
+**古い集合の命題は、比較から消えない**: 同じキーの命題が新しい集合に残っているか、
 削除として挙がる。
 
 変数:
@@ -87,7 +91,9 @@ theorem old_classified (old new : List PropSpec) (e : PropSpec) (he : e ∈ old)
     simp only [removed, List.mem_filter, List.all_eq_true, bne_iff_ne, ne_eq]
     exact ⟨he, fun n hn hk => h ⟨n, hn, hk⟩⟩
 
-/-- An entry is listed as removed exactly if it was in the old set and its key is gone. -/
+/-- 題名: 命題が削除として挙がるのは、古い集合にあり、新しい集合に同じキーの命題が無いとき、かつそのときに限る
+
+An entry is listed as removed exactly if it was in the old set and its key is gone. -/
 theorem mem_removed_iff (old new : List PropSpec) (e : PropSpec) :
     e ∈ removed old new ↔ e ∈ old ∧ ∀ n ∈ new, n.key ≠ e.key := by
   simp [removed]

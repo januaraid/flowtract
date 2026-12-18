@@ -68,14 +68,18 @@ example (rows : Table) (o : Outcome Table) :
     nodeSem fixed "mart.sales" (.table [order 1 100]) (dbWith rows) o ↔
       o = .success [order 1 100] := Iff.rfl
 
-/-- **First run: the table does not exist.** The creation query runs; the result is its
+/-- 題名: 例: テーブルが無いときの初回の実行は、作成のクエリの結果を作る
+
+**First run: the table does not exist.** The creation query runs; the result is its
 result — whether or not the project allows a full refresh. -/
 theorem first_run_creates (fr : FullRefresh) (o : Outcome Table) :
     nodeSem fixed "mart.sales" (salesAppend fr) dbAbsent o ↔
       o = .success [order 1 100, order 2 200] :=
   nodeSem_creation fixed "mart.sales" _ ⟨[order 3 300], .append, fr, none⟩ rfl rfl dbAbsent rfl o
 
-/-- **The table exists and is empty: this is not the first run.** For a table the project
+/-- 題名: 例: 空のテーブルがあるときは、増分実行の結果になり、初回の作成とは区別される
+
+**The table exists and is empty: this is not the first run.** For a table the project
 never rebuilds, the incremental query runs and its result is appended to the zero existing
 rows. The table after the run holds order 3 only — not the orders 1 and 2 of the creation
 query. -/
@@ -95,7 +99,9 @@ theorem empty_table_is_updated (o : Outcome Table) :
   · intro h
     exact .applied (q := [order 3 300]) rfl h
 
-/-- "Does not exist" and "exists and is empty" give different tables. -/
+/-- 題名: 例: テーブルが無いことと、テーブルがあって空であることは、許される結果が違う
+
+"Does not exist" and "exists and is empty" give different tables. -/
 theorem absent_differs_from_empty :
     nodeSem fixed "mart.sales" (salesAppend .never) dbAbsent
         (.success [order 1 100, order 2 200]) ∧
@@ -107,7 +113,9 @@ theorem absent_differs_from_empty :
   have := hp.length_eq
   simp at this
 
-/-- **A table that exists and may be rebuilt: the full refresh and the incremental run are
+/-- 題名: 例: 全件更新が許されたノードでは、テーブルがあるとき、全件更新の結果も増分実行の結果も許される
+
+**A table that exists and may be rebuilt: the full refresh and the incremental run are
 both permitted outcomes, and nothing else is.** Whether a run is a full refresh is not an
 input of the model. The full refresh gives the result of the creation query (the existing
 rows do not matter); the incremental run appends the result of the incremental query to the
@@ -127,7 +135,9 @@ theorem existing_table_permits_both_runs (rows : Table) (o : Outcome Table) :
     | diverge hq => cases hq
   · exact .applied (q := [order 3 300]) rfl h
 
-/-- **Append**: the existing rows and the result of the incremental query, as a bag. An
+/-- 題名: 例: 更新方式「追加」は、既存の行に増分クエリの結果の行を加える
+
+**Append**: the existing rows and the result of the incremental query, as a bag. An
 existing duplicate stays a duplicate. The incremental run is a permitted run whether or
 not a full refresh is allowed. -/
 theorem append_adds_rows (fr : FullRefresh) :
@@ -137,27 +147,35 @@ theorem append_adds_rows (fr : FullRefresh) :
     [order 3 300, order 9 900] rfl _).2 (Or.inr (.applied (q := [order 3 300]) rfl
       ⟨_, rfl, List.Perm.refl _⟩))
 
-/-- **Merge by key, update and insert**: with column 0 as the key, the existing order 2 is
+/-- 題名: 例: キーによる更新と追加は、一致した行を置き換え、一致しない行を加える
+
+**Merge by key, update and insert**: with column 0 as the key, the existing order 2 is
 replaced by the new row for order 2, order 3 is inserted, order 1 is kept. -/
 theorem merge_updates_and_inserts :
     mergeConflict [0] [order 1 100, order 2 200] [order 2 250, order 3 300] = false ∧
     mergeRows [0] [order 1 100, order 2 200] [order 2 250, order 3 300] =
       [order 1 100, order 2 250, order 3 300] := by decide
 
-/-- The same as an outcome of the update: success with exactly these rows, in any order. -/
+/-- 題名: 例: キーによる更新と追加の結果は、一致した行を置き換え一致しない行を加えた表（並び順を除く）の成功だけである
+
+The same as an outcome of the update: success with exactly these rows, in any order. -/
 theorem merge_outcome (o : Outcome Table) :
     Updated (.mergeByKey [0]) [order 1 100, order 2 200] [order 2 250, order 3 300] o ↔
       ∃ t, o = .success t ∧ List.Perm [order 1 100, order 2 250, order 3 300] t := by
   rw [updated_merge_ok _ _ _ merge_updates_and_inserts.1, merge_updates_and_inserts.2]
 
-/-- **Merge by key, runtime error**: two result rows match the existing order 2. The
+/-- 題名: 例: 既存の 1 行に増分クエリの結果の 2 行が一致すれば、キーによる更新と追加は失敗する
+
+**Merge by key, runtime error**: two result rows match the existing order 2. The
 update fails; no table is a permitted result. -/
 theorem merge_duplicate_source_fails (o : Outcome Table) :
     Updated (.mergeByKey [0]) [order 1 100, order 2 200] [order 2 250, order 2 260] o ↔
       o = .failure :=
   updated_merge_conflict _ _ _ (by decide) o
 
-/-- Result rows with the same key that match **no** existing row are not an error: both
+/-- 題名: 例: 既存のどの行とも一致しない同じキーの 2 行は、どちらも挿入される
+
+Result rows with the same key that match **no** existing row are not an error: both
 are inserted. Uniqueness of the key in the table is therefore not established by the
 merge itself. -/
 theorem merge_duplicate_new_keys_inserted :
@@ -165,7 +183,9 @@ theorem merge_duplicate_new_keys_inserted :
     mergeRows [0] [order 1 100] [order 3 300, order 3 310] =
       [order 1 100, order 3 300, order 3 310] := by decide
 
-/-- **NULL keys**: a result row whose key is NULL matches nothing — not even an existing
+/-- 題名: 例: キーが NULL の行は、既存の行と一致せず、挿入される
+
+**NULL keys**: a result row whose key is NULL matches nothing — not even an existing
 row whose key is NULL — and is inserted. Run twice, it is inserted twice. -/
 theorem merge_null_key_inserted :
     mergeConflict [0] [[none, Value.int 100], order 2 200] [[none, Value.int 500]] = false ∧
@@ -174,7 +194,9 @@ theorem merge_null_key_inserted :
 
 /-! ## 2. A proposition about the state before the run and the state after it -/
 
-/-- **An append keeps every existing row — for a table the project never rebuilds.** A
+/-- 題名: 全件更新が許されない「追加」のノードでは、成功した実行の結果に、既存のテーブルのどの行も残る
+
+**An append keeps every existing row — for a table the project never rebuilds.** A
 requirement can speak about the state of the table before the run (it is part of the input)
 and about the state after the run (the result), in the ordinary form of a postcondition.
 For any incremental node with the append method that the project declares never to be
@@ -207,7 +229,9 @@ theorem append_preserves_existing_rows {α : Type} (sem : α → Semantics Datab
     rw [hm] at hu
     exact append_keeps_prestate_rows _ _ _ hu r hr
 
-/-- **The incremental query alone does not establish a proposition about an incremental
+/-- 題名: 例: 全件更新が許されたノードでは、既存の行がすべて残るとは言えない
+
+**The incremental query alone does not establish a proposition about an incremental
 table.** The same append node, with a full refresh allowed: "every existing row is kept"
 holds for the incremental run, and is false for the node, because the full refresh is a
 permitted run and replaces the table by the result of the creation query. The existing
@@ -224,7 +248,9 @@ theorem full_refresh_drops_existing_rows :
   revert this
   decide
 
-/-- **A merge by key keeps the key unique** — a non-trivial postcondition about the state
+/-- 題名: キーによる更新と追加のノードは、既存のテーブルと、増分クエリ・全件更新のクエリの結果でキーが一意なら、成功した結果でもキーが一意である
+
+**A merge by key keeps the key unique** — a non-trivial postcondition about the state
 before the run and the state after it, for the real node semantics `nodeSem` with any
 query semantics (so also the GoogleSQL semantics `srcSem`), covering every run the code
 allows on an existing table. For any incremental node with the method merge by key: if the
@@ -270,7 +296,9 @@ theorem merge_node_preserves_key_uniqueness {α : Type} (sem : α → Semantics 
         cases ht'
         exact (merge_preserves_key_uniqueness keys pre _ hu (hq _ hqr)).perm hp
 
-/-- **The same for a whole pipeline**, in the form of the contract a proof goal states
+/-- 題名: パイプラインの中のキーによる更新と追加のノードも、既存のテーブルと、そのクエリの結果でキーが一意なら、成功した結果でキーが一意である
+
+**The same for a whole pipeline**, in the form of the contract a proof goal states
 (`PartialCorrect` of `dagSem`): for a pipeline whose node names are distinct and whose
 target is such a merge node, if the target table of the input database — the state before
 the run — holds no two rows that match on the key, no successful result of the incremental
@@ -312,7 +340,9 @@ theorem merge_pipeline_preserves_key_uniqueness {α : Type} (sem : α → Semant
     ⟨⟨pre, by rw [h1]; exact hpre, hu⟩, fun q hqr => hq db₁ q h1 hqr,
       fun hf q hqr => hc hf _ q (by simp [dropTable, withPre]) hqr⟩ h2
 
-/-- The premises are needed: result rows with the same key that match no existing row are
+/-- 題名: 例: 増分クエリの結果でキーが一意でなければ、既存の表でキーが一意でも、結果ではキーが一意にならない
+
+The premises are needed: result rows with the same key that match no existing row are
 all inserted, so the key is not unique after the merge although it was before. -/
 theorem merge_needs_unique_source :
     KeyUnique [0] [order 1 100] ∧
@@ -404,7 +434,9 @@ theorem libI_assume_dbI (a : String × Digest) (d : AssumptionDef) (h : libI.ass
       · cases h; exact ⟨fun _ hn => (nomatch hn), trivial⟩
       · cases h
 
-/-- The checkers of the example world are sound, for every resolver, graph and
+/-- 題名: 例に使う検査器の一式は、どの解決表、依存グラフ、仕様についても健全である
+
+The checkers of the example world are sound, for every resolver, graph and
 specification: the examples below are not about an unsound world. -/
 theorem world_sound (res : Digest → Option (NodeProgram Query)) (g : Dependency.Graph)
     (sp : SpecIdentity) :
@@ -448,7 +480,9 @@ def gOk : Dependency.Graph := gInc .incremental (some ["mart.sales"])
 -- elaborator is too low for them.
 set_option maxRecDepth 100000
 
-/-- **A legitimate self-reference is accepted.** `mart.sales` is incremental, its
+/-- 題名: 例: 「追加」の増分更新のノードを含むパイプラインで、依存閉包は対応範囲内になり、検証が成立する
+
+**A legitimate self-reference is accepted.** `mart.sales` is incremental, its
 incremental query reads `mart.sales` itself, the method is append: the dependency closure
 passes, the closure is supported, the verification is established. -/
 theorem append_accepted :
@@ -456,12 +490,16 @@ theorem append_accepted :
     closureStatus (world (resInc .append) gOk spec₀) impl₀.version = .supported ∧
     verify (world (resInc .append) gOk spec₀) (reqOf spec₀ [("A1", "a1")]) = true := by decide
 
-/-- The same with merge by key on column 0. -/
+/-- 題名: 例: 「キーによる更新と追加」の増分更新のノードを含むパイプラインで、検証が成立する
+
+The same with merge by key on column 0. -/
 theorem merge_accepted :
     verify (world (resInc (.mergeByKey [0])) gOk spec₀) (reqOf spec₀ [("A1", "a1")]) = true := by
   decide
 
-/-- **An update method without a formal meaning is outside the supported range.** The
+/-- 題名: 例: 意味の定められていない更新方式（insert_overwrite）のノードがあると、検証は成立せず、終了コードは 4 で、報告がそのノードと方式を挙げる
+
+**An update method without a formal meaning is outside the supported range.** The
 proof that is accepted for append is not accepted: exit class 4, the proposition is "not
 proved" with the reason "unsupported", and the report names the node and the method. -/
 theorem unsupported_method_rejected :
@@ -474,7 +512,9 @@ theorem unsupported_method_rejected :
     rep.obligations.map (fun x => (x.result, x.reasons)) = [(.notProved, [.unsupported])] := by
   decide
 
-/-- **An inconsistent declaration is unusable input** (exit class 3), whatever proof is
+/-- 題名: 例: 増分更新の宣言と依存の記録が食い違う 4 つの場合では、終了の大分類は「入力が使えない」である
+
+**An inconsistent declaration is unusable input** (exit class 3), whatever proof is
 presented: the incremental query reads `mart.sales` but the graph records no such
 reference in the incremental query; a merge without a key; an incremental query for a node
 that is not incremental. -/
@@ -488,13 +528,17 @@ theorem inconsistent_declaration_unusable :
     (mkReport (world (resInc .append) (gInc .table none) spec₀)
       (reqOf spec₀ [("A1", "a1")])).exitClass = .unusableInput := by decide
 
-/-- A merge key that is not a column of the table: the closure is not well typed (exit
+/-- 題名: 例: キーによる更新のキーがテーブルの列の範囲外なら、依存閉包の状態は「型が合わない」である
+
+A merge key that is not a column of the table: the closure is not well typed (exit
 class 4). -/
 theorem merge_key_out_of_range :
     closureStatus (world (resInc (.mergeByKey [3])) gOk spec₀) impl₀.version = .illTyped := by
   decide
 
-/-- **A proof that uses an assumption about the state before the run which the
+/-- 題名: 例: 仕様に明示されていない、更新前の状態についての前提を使う証明では、検証は成立しない
+
+**A proof that uses an assumption about the state before the run which the
 specification does not state is not accepted.** The proof uses `aPre` ("the existing
 `mart.sales` holds no NULL amount"); the specification `spec₀` states only `A1` and `A2`.
 The verification is not established. -/
@@ -592,7 +636,9 @@ example (extra : Table) :
   subst this
   simp
 
-/-- Non-vacuity: in a world of sound checkers the verification of an incremental table is
+/-- 題名: 健全な検査器のもとで、増分クエリが自分のテーブルを読む増分更新のノードを含む依頼の検証が成立する例がある
+
+Non-vacuity: in a world of sound checkers the verification of an incremental table is
 established, and the general theorems then say what holds. -/
 theorem incremental_verification_satisfiable :
     ∃ (E : Elab) (c : Checkers) (r : Request), CheckersSound E c ∧ verify c r = true ∧

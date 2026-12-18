@@ -551,7 +551,9 @@ def systemTree (s : System) : Tree :=
   .node [.str s.target, .str s.title, .str s.purpose, Tree.ofList requirementTree s.requirements,
     Tree.ofList nameTree s.commonAssumptions]
 
-/-- **The tree of a requirement system determines it up to its descriptions.**
+/-- 題名: 2 つの要件体系の木が同じなのは、説明を除いた要件体系が同じとき、かつそのときに限る
+
+**The tree of a requirement system determines it up to its descriptions.**
 
 **木が同じ 2 つの要件体系は、説明を除けば同じ要件体系である。**
 

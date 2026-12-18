@@ -2532,7 +2532,9 @@ theorem lowerP_isSome_iff (g : Registry) (P : NodeProgram Query) :
       rw [hn] at this
       cases this
 
-/-- **The classification is total and exact**: a node is reported as supported exactly
+/-- 題名: ノードが対応済みと報告されるのは、その定義を解決でき、更新方式に意味があり、そのクエリをすべて変換できるとき、かつそのときに限る
+
+**The classification is total and exact**: a node is reported as supported exactly
 when its definition resolves, its update method has a formal meaning, and every one of
 its queries lowers.
 
@@ -2583,7 +2585,9 @@ theorem nodeSupport_supported_iff (c : Checkers) (sql : Digest) :
         simp only [reduceCtorEq, false_iff]
         exact fun hall => hof fun q hq' => (hall q hq').1
 
-/-- The calls reported for a node are exactly the calls of its queries without a usable
+/-- 題名: ノードの報告が「定義の無い関数呼び出し」なら、挙げられた呼び出しは、そのノードのクエリにあって登録簿に定義の無い呼び出しのちょうど全体である
+
+The calls reported for a node are exactly the calls of its queries without a usable
 entry.
 
 変数:
@@ -2618,6 +2622,7 @@ theorem mem_unsupportedCalls (c : Checkers) (sql : Digest) (calls : List (FnRef 
           rw [← h, ← hf, List.mem_filter, Option.isNone_iff_eq_none, List.mem_flatMap]
       · rw [ite_eq_right hof] at h
         cases h
+/-- 題名: ノードが「解決できない」と報告されるのは、その SQL の定義を解決できないとき、かつそのときに限る -/
 
 theorem nodeSupport_unresolved_iff (c : Checkers) (sql : Digest) :
     nodeSupport c sql = .unresolved ↔ c.resolve sql = none := by
@@ -2632,7 +2637,9 @@ theorem nodeSupport_unresolved_iff (c : Checkers) (sql : Digest) :
       · split <;> simp
       · simp
 
-/-- A node is reported with an unsupported update method exactly when its definition
+/-- 題名: ノードが「対応していない更新方式」と報告されるのは、その定義を解決でき、意味の定められていない更新方式を宣言しているとき、かつそのときに限る
+
+A node is reported with an unsupported update method exactly when its definition
 resolves and its update method has no formal meaning; the name is the one the artifact
 gives.
 
@@ -2783,7 +2790,9 @@ theorem lowerDag_none (g : Registry) :
         exact ⟨x, List.mem_cons_of_mem _ hx, hxn⟩
       | some ps => simp [lowerDag, hq, hr] at h
 
-/-- A supported closure has no node reported as unsupported.
+/-- 題名: 依存閉包が対応範囲内なら、報告のノードの行はどれも対応済みである
+
+A supported closure has no node reported as unsupported.
 
 変数:
 * `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
@@ -2801,7 +2810,9 @@ theorem closure_supported_nodes (c : Checkers) (v : VersionIdentity)
   obtain ⟨p, hp⟩ := lowerDag_mem hlow (nd.1, P) hm q hq'
   simp [hp]
 
-/-- **An unsupported closure is located**: if the closure does not resolve, a node is
+/-- 題名: 依存閉包が解決できない、変換できない、更新方式に意味が無いという状態なら、それぞれ、その原因の種類を持つノードの行が報告にある
+
+**An unsupported closure is located**: if the closure does not resolve, a node is
 reported as unresolved; if it does not lower, a node is reported as order dependent or
 with the calls that have no usable entry; if an update method has no formal meaning, a
 node is reported with the name of that method.
@@ -2893,7 +2904,9 @@ theorem closureStatus_illTyped (c : Checkers) (v : VersionIdentity)
           exact ⟨ns, rfl, by simpa using ht⟩
         · cases h
 
-/-- **A closure that is not well typed is located**: the report names the first node, in
+/-- 題名: 依存閉包の型が合わないのは原因のノードがあるとき、かつそのときに限り、原因のノードとその型の誤りは、報告のノードの行のうち型の誤りを持つただ 1 つの行に示される
+
+**A closure that is not well typed is located**: the report names the first node, in
 dependency order, at which typing fails, with the reason. The closure has the status "ill
 typed" exactly if there is such a node. Then a row of that node is among the node rows and
 carries the reason, no row of another node carries one, every node before it in the
@@ -2960,7 +2973,9 @@ theorem closure_illTyped_located (c : Checkers) (v : VersionIdentity) :
       · simp [nodeRow, hc, hn']
       · simp [nodeRow, hc, hn'] at hsome
 
-/-- **A declared feature without formal meaning is located**: the row of the node lists
+/-- 題名: 依存閉包のノードが形式的な意味の無い機能を宣言していれば、そのノードは対応している種類でなく、報告のそのノードの行にその機能が挙がる
+
+**A declared feature without formal meaning is located**: the row of the node lists
 it. Together with `declared_unsupported_kind` (such a node is never supported) the report
 gives the place — the node — and the reason — the declared feature — of the rejection.
 
@@ -3806,7 +3821,9 @@ theorem report_ignores_unformalized (c : Checkers) (r : Request) (u : List Strin
   rw [hc, hrow]
   rfl
 
-/-- The support tables of the report are the tables of the registry. No entry is shown as
+/-- 題名: 検証報告の対応表は登録簿の対応表そのもので、どの行も製品の実装済み・対応済みと示さず、関数を完全対応と示すのはレビューの記録があるときだけである
+
+The support tables of the report are the tables of the registry. No entry is shown as
 implemented or as shown-supported by the product, and a function is shown as fully
 formalized only with a record of the review of its completeness.
 
@@ -4789,7 +4806,9 @@ theorem provedNoConflict_cons_indecisive {α : Type} (x : α) (xs : List α) (re
     obtain ⟨h1, h2, h3⟩ := h hr
     cases hv : v x <;> first | rfl | simp_all
 
-/-- **仕様に無い前提を使う証明は、検証の結果を変えない。** 仕様の命題に対応し、来歴が今回の実行の
+/-- 題名: 今回の実行の、明示されていない前提を使う証明で、判定が「前提の矛盾」でない証拠を足しても、終了の大分類、検証の成否、各命題の異常の有無と結果は変わらない
+
+**仕様に無い前提を使う証明は、検証の結果を変えない。** 仕様の命題に対応し、来歴が今回の実行の
 もので、対応するどの命題についても、その命題に明示されていない前提を使う証明であり、判定が「前提が
 矛盾」でない証拠を依頼に足しても、(1) 終了の大分類は同じであり、(2) 検証が成立するかどうかは同じで
 あり、(3) 仕様のどの命題についても、技術的な異常の有無と、利用者に示す結果（証明済み、未証明、

@@ -1434,7 +1434,9 @@ theorem node_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.mani
     exact ⟨incrementalOf (i.bind (·.manifest)) (f.bind (·.manifest)) e, by simp [modelNode, hk'],
       rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **A model with a key the rules do not know, or with a feature that is used, in the
+/-- 題名: dbt のモデルの項目かその設定に、規則に無いキーか、既定値以外の値を持つ意味の無い機能のキーがあれば、そのモデルは対応範囲外の理由を持つ
+
+**A model with a key the rules do not know, or with a feature that is used, in the
 node or in its `config`, is never read as supported.**
 
 **規則が知らないキーを持つモデル、または意味を定めていない機能が使われているモデルは、対応して
@@ -1485,7 +1487,9 @@ theorem model_unknown_or_feature_unsupported (map : List (String × String))
     rw [hdef defaults hcls] at hany
     cases hany
 
-/-- **A model with anything reported about the objects inside it is never read as
+/-- 題名: dbt のモデルの入れ子の部分に対応範囲外のものがあれば、そのモデルは対応範囲外の理由を持つ
+
+**A model with anything reported about the objects inside it is never read as
 supported.**
 
 **モデルの中のオブジェクト（`depends_on`、`columns` の各列の記述）について、対応範囲の外にある
@@ -1508,7 +1512,9 @@ theorem model_nested_unsupported (map : List (String × String)) (inc fr : Optio
   simp only [modelNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
   exact h hdecl.1.2
 
-/-- **A macro of another package that can replace a built-in macro is always reported as a
+/-- 題名: 組み込み以外のマクロで、名前から見て組み込みのマクロに取って代わりうるものがあれば、読み取りの警告にそのマクロが挙がる
+
+**A macro of another package that can replace a built-in macro is always reported as a
 warning, with its identifier.** It does not put the artifact outside the supported range.
 
 **組み込み以外のパッケージのマクロで、組み込みのマクロに取って代わりうるもの（`replacesBuiltin`）が

@@ -254,7 +254,9 @@ def dbtFullRefresh (fullRefresh : Option Bool) : FullRefresh :=
 
 /-! ## What the rule never does -/
 
-/-- 補助定理: Dataform で、キーから決まる更新が「キーによる更新と追加」になるのは、キーが、
+/-- 題名: Dataform のキーの宣言がキーによる更新と追加に対応づけられたなら、キーは重複の無い単純な列名の空でない並びである
+
+補助定理: Dataform で、キーから決まる更新が「キーによる更新と追加」になるのは、キーが、
 列名として読める識別子だけからなる、重複の無い空でない一覧のときだけである
 （`dataformUpdate_merge` の証明に使う）。
 
@@ -282,7 +284,9 @@ theorem dataformByKey_merge (key : DeclaredKey) (cols : List String)
         · cases h
       · cases h
 
-/-- 補助定理: dbt で、キーから決まる更新が「キーによる更新と追加」になるのは、キーが、列名として
+/-- 題名: dbt のキーの宣言がキーによる更新と追加に対応づけられたなら、キーは重複の無い単純な列名の空でない並びである
+
+補助定理: dbt で、キーから決まる更新が「キーによる更新と追加」になるのは、キーが、列名として
 読める識別子だけからなる、重複の無い空でない一覧のときだけである（`dbtUpdate_merge` の証明に使う）。
 
 変数:
@@ -309,7 +313,9 @@ theorem dbtByKey_merge (key : DeclaredKey) (cols : List String)
         · cases h
       · cases h
 
-/-- **Dataform の宣言が「キーによる更新と追加」に対応づけられるのは、キーが、列名として読める
+/-- 題名: Dataform の宣言がキーによる更新と追加に対応づけられたなら、宣言されたキーは重複の無い単純な列名の空でない並びで、戦略は、名前があれば、キーの有無で方式が決まる戦略（MERGE か未指定）である
+
+**Dataform の宣言が「キーによる更新と追加」に対応づけられるのは、キーが、列名として読める
 識別子だけからなる、同じ名前の重複が無い空でない一覧として書かれており、方式が書かれていないか、キーの有無で決まる
 方式（`INCREMENTAL_STRATEGY_UNSPECIFIED`、`MERGE`）のときだけである。** そのときのキーの列名は、
 成果物に書かれた一覧そのものである。
@@ -336,7 +342,9 @@ theorem dataformUpdate_merge (strategy : Option String) (key : DeclaredKey) (col
         simpa using hk⟩
     · cases h
 
-/-- **Dataform の宣言が「追加」に対応づけられるのは、キーの宣言が無いか空の一覧で、方式が書かれて
+/-- 題名: Dataform の宣言が追加に対応づけられたなら、キーは無いか空で、戦略は、名前があれば、キーの有無で方式が決まる戦略（MERGE か未指定）である
+
+**Dataform の宣言が「追加」に対応づけられるのは、キーの宣言が無いか空の一覧で、方式が書かれて
 いないか、キーの有無で決まる方式のときだけである。** キーを正確に決められない宣言（文字列、
 列名でない要素など）が「追加」になることは無い。
 
@@ -371,7 +379,9 @@ theorem dataformUpdate_append (strategy : Option String) (key : DeclaredKey)
         simpa using hc⟩
     · cases h
 
-/-- **Dataform の方式の名前が、キーの有無で決まる方式のどれでもなければ、更新は、その名前を
+/-- 題名: Dataform で、MERGE と未指定以外の戦略の名前は、似た方式に置き換えず、意味の無い更新方式として対応づけられる
+
+**Dataform の方式の名前が、キーの有無で決まる方式のどれでもなければ、更新は、その名前を
 理由として、意味を定めていないものになる。** キーが何であっても、近い方式に読み替えない。
 
 変数:
@@ -385,7 +395,9 @@ theorem dataformUpdate_unknown (name : String) (key : DeclaredKey) (h : name ∉
     exact absurd (by simpa using hc) h
   · rfl
 
-/-- **dbt の宣言が「キーによる更新と追加」に対応づけられるのは、キーが、列名として読める識別子
+/-- 題名: dbt の宣言がキーによる更新と追加に対応づけられたなら、宣言されたキーは重複の無い単純な列名の空でない並びで、戦略は名前があれば merge である
+
+**dbt の宣言が「キーによる更新と追加」に対応づけられるのは、キーが、列名として読める識別子
 だけからなる、同じ名前の重複が無い空でない一覧として書かれており、方式が書かれていないか `merge` のときだけである。**
 そのときのキーの列名は、成果物に書かれた一覧そのものである。文字列で書かれたキーは、それが
 列名であっても対応づけられない。
@@ -412,7 +424,9 @@ theorem dbtUpdate_merge (strategy : Option String) (key : DeclaredKey) (cols : L
         exact hk⟩
     · cases h
 
-/-- **dbt の宣言が「追加」に対応づけられるのは、キーの宣言が無く、方式が書かれていないか `merge`
+/-- 題名: dbt の宣言が追加に対応づけられたなら、キーは無く、戦略は名前があれば merge である
+
+**dbt の宣言が「追加」に対応づけられるのは、キーの宣言が無く、方式が書かれていないか `merge`
 のときだけである。**
 
 変数:
@@ -446,7 +460,9 @@ theorem dbtUpdate_append (strategy : Option String) (key : DeclaredKey)
         exact hc⟩
     · cases h
 
-/-- **dbt の方式の名前が `merge` でなければ、更新は、その名前を理由として、意味を定めていない
+/-- 題名: dbt の merge 以外の戦略の名前は、似た方式に置き換えず、意味の無い更新方式として対応づけられる
+
+**dbt の方式の名前が `merge` でなければ、更新は、その名前を理由として、意味を定めていない
 ものになる。** `insert_overwrite`、`microbatch`、知らない名前のどれも、近い方式に読み替えない。
 
 変数:
@@ -456,7 +472,9 @@ theorem dbtUpdate_unknown (name : String) (key : DeclaredKey) (h : name ≠ "mer
     dbtUpdate (some name) key = .other name := by
   simp [dbtUpdate, h]
 
-/-- **dbt で文字列として書かれたキーは、「追加」にも「キーによる更新と追加」にもならない。**
+/-- 題名: dbt のキーが文字列 1 つで書かれていれば、正確に決められないので、意味の無い更新方式として対応づけられる
+
+**dbt で文字列として書かれたキーは、「追加」にも「キーによる更新と追加」にもならない。**
 
 変数:
 * `strategy` — 成果物に書かれた方式の名前（`null` なら「なし」）。例: 「なし」

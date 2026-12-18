@@ -533,7 +533,9 @@ theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
   · have hk' : kindOf t = .incremental := hk
     exact ⟨incrementalOf t, by simp [tableNode, hk'], rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **A table with a key the rules do not know, or with a feature that is used, is never
+/-- 題名: Dataform のノードに、規則に無いキーか、既定値以外の値を持つ意味の無い機能のキーがあれば、そのノードは対応範囲外の理由を持つ
+
+**A table with a key the rules do not know, or with a feature that is used, is never
 read as supported.** Its node is outside the supported range — by its kind, or because the
 key is reported — so no verification that has it in the closure is established
 (`unsupported_node_rejected`).
@@ -574,7 +576,9 @@ theorem table_unknown_or_feature_unsupported (t : Json) (k : String) (v : Json)
     rw [hdef defaults hcls] at hany
     cases hany
 
-/-- **A table with anything reported about the objects inside it is never read as
+/-- 題名: Dataform のノードの入れ子の部分に対応範囲外のものがあれば、そのノードは対応範囲外の理由を持つ
+
+**A table with anything reported about the objects inside it is never read as
 supported.**
 
 **テーブルの中のオブジェクト（`target`、`canonicalTarget`、`dependencyTargets` の要素、

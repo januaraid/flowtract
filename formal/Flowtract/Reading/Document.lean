@@ -537,11 +537,15 @@ theorem read_spec {ix : Index G} {cs : Txt} {bs : Blocks} (h : read ix cs = some
     · cases h
   · cases h
 
-/-- **What is read back has exactly the characters that were read.** -/
+/-- 題名: 読み戻せた構造は、文法に合い、読んだ文字列とちょうど同じ文字列になる
+
+**What is read back has exactly the characters that were read.** -/
 theorem read_sound {ix : Index G} {cs : Txt} {bs : Blocks} (h : read ix cs = some bs) :
     bs.Ok G ∧ bs.text = cs := (read_spec h).1
 
-/-- **A text that can be read back is the text of one structure only.** No other nested
+/-- 題名: 読み戻せた文字列について、同じ文字列になる文法に合う構造は、読み戻したもの以外に無い
+
+**A text that can be read back is the text of one structure only.** No other nested
 structure that can be written with the words of the grammar has the same characters. -/
 theorem read_unique {ix : Index G} {cs : Txt} {bs bs' : Blocks} (h : read ix cs = some bs)
     (hok : bs'.Ok G) (ht : bs'.text = cs) : bs' = bs := (read_spec h).2 bs' hok ht
@@ -549,7 +553,9 @@ theorem read_unique {ix : Index G} {cs : Txt} {bs bs' : Blocks} (h : read ix cs 
 /-- 意味: 読み下しとして出してよいこと。自分の文字列から、自分自身だけが読み戻されること。 -/
 def Accepted (ix : Index G) (bs : Blocks) : Prop := read ix bs.text = some bs
 
-/-- **Two structures that were accepted and have the same characters are the same
+/-- 題名: 示してよいとされた 2 つの読み下しの構造が同じ文字列になるなら、2 つは同じ構造である
+
+**Two structures that were accepted and have the same characters are the same
 structure** (the same templates in the same nesting, with the same names and words in their
 places). It is a statement about structures of the grammar, not about Lean terms: which term a
 structure stands for is decided outside this theorem, by the types and by Lean's inference
@@ -653,7 +659,9 @@ theorem lineSegments_text : ∀ (ls : List Line) (n : Nat), joined (lineSegments
     rw [lineSegments, joined_append, line_segments_text, List.map_cons, List.map_cons, joinLines, ← ih]
     simp [joined]
 
-/-- **The pieces handed to the browser, joined, are exactly the characters of the reading**,
+/-- 題名: 画面に渡す断片をつなぐと、読み下しの文字列にちょうど等しい
+
+**The pieces handed to the browser, joined, are exactly the characters of the reading**,
 the indentation, the signs of the entries and the line breaks included. With `read_sound`:
 exactly the characters the structure was read back from. -/
 theorem segments_text (bs : Blocks) : joined bs.segments = bs.text := lineSegments_text _ 0

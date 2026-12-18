@@ -200,7 +200,9 @@ declaration it refers to was not extracted, so its dependencies are not availabl
 def depsOf (find : String → Option Decl) (c : Decl) : Option (List Digest) :=
   if c.external then some [] else (refTargets find c).mapM (·.2)
 
-/-- Without every referenced declaration, the dependencies are not available — they are
+/-- 題名: 参照する宣言のどれかが見つからなければ、その宣言の依存は「取得できない」であり、分かった分だけの一覧にはならない
+
+Without every referenced declaration, the dependencies are not available — they are
 not the ones that happen to be known. -/
 theorem depsOf_none (find : String → Option Decl) (c : Decl) (hc : c.external = false)
     (n : String) (hn : n ∈ c.entry.refs) (hf : find n = none) : depsOf find c = none := by
@@ -361,7 +363,9 @@ def declView (find : String → Option Decl) (usedBy : List String) (x : Extract
     usedBy := usedBy
     generated := (x.decls.filter fun o => o.parent == some c.entry.name).map (·.entry.name) }
 
-/-- **A declaration is shown as it is**: the structures shown stand for exactly its type
+/-- 題名: 宣言の表示の構造は、その宣言の型と本体をちょうど表す
+
+**A declaration is shown as it is**: the structures shown stand for exactly its type
 and its body. -/
 theorem declView_faithful (find : String → Option Decl) (u : List String) (x : Extraction)
     (c : Decl) :
@@ -370,7 +374,9 @@ theorem declView_faithful (find : String → Option Decl) (u : List String) (x :
   refine ⟨toTm_ofTm _, ?_⟩
   cases h : c.entry.value <;> simp [declView, h, toTm_ofTm]
 
-/-- **The complete forms determine type and body**: two declarations shown with the same
+/-- 題名: 型と本体の完全形の表示が同じ 2 つの宣言は、型も本体も同じである
+
+**The complete forms determine type and body**: two declarations shown with the same
 complete forms have the same type and the same body. -/
 theorem declView_complete (f g : String → Option Decl) (u v : List String) (x y : Extraction)
     (c d : Decl)
@@ -481,7 +487,9 @@ def textChanges (old new : Extraction) : List TextChange :=
       else none
     | none => none
 
-/-- A change of wording is listed only for a declaration whose content identity is the
+/-- 題名: 文言の変更として挙がるのは、両方の抽出で内容の識別値が同じ宣言だけである
+
+A change of wording is listed only for a declaration whose content identity is the
 same in both extractions. -/
 theorem textChanges_same_content (old new : Extraction) (t : TextChange)
     (h : t ∈ textChanges old new) :
@@ -516,7 +524,9 @@ def declChanges (old new : Extraction) : DeclChanges :=
     changed := (new.decls.filter fun c =>
       (old.find c.entry.name).any (·.digest != c.digest)).map (·.entry.name) }
 
-/-- **Every declaration of the new extraction is accounted for**: added, changed, or
+/-- 題名: 新しい抽出のどの宣言も、追加、変更、または古い方の同じ名前の宣言と同じ内容の、いずれかである
+
+**Every declaration of the new extraction is accounted for**: added, changed, or
 with the same content identity as the declaration of that name in the old one. -/
 theorem declChanges_complete (old new : Extraction) (c : Decl) (hc : c ∈ new.decls) :
     c.entry.name ∈ (declChanges old new).added ∨ c.entry.name ∈ (declChanges old new).changed ∨
@@ -807,7 +817,9 @@ theorem display_diagnostics (limit : Nat) (x : Extraction) (b : Option Extractio
     (display limit x b).diagnostics = diagnostics x.find x := by
   simp only [display, find_eq]
 
-/-- Every requirement of the index has its page, with one view per statement that was
+/-- 題名: 索引に挙げたどの要件にも表示モデルのページがあり、抽出できた文のそれぞれに表示がある
+
+Every requirement of the index has its page, with one view per statement that was
 extracted; the others are listed as missing (`diagnostics_complete`). -/
 theorem display_general (limit : Nat) (x : Extraction) (b : Option Extraction) (i : IndexItem)
     (hi : i ∈ x.index) :
@@ -819,7 +831,9 @@ theorem display_general (limit : Nat) (x : Extraction) (b : Option Extraction) (
   simp only [display, catalog, projectOf_general, List.mem_map]
   exact ⟨generalOf x.find i, ⟨i, hi, rfl⟩, rfl⟩
 
-/-- **索引の要件の条件は、形式命題を挙げていないものも含めて、すべて表示モデルに残る。** 索引に
+/-- 題名: 索引の要件のページは、条件の題名と説明を書かれたとおりに同じ順で持ち、形式命題を挙げていない条件も残す
+
+**索引の要件の条件は、形式命題を挙げていないものも含めて、すべて表示モデルに残る。** 索引に
 挙げた要件のページは、条件の題名と説明文と、役割ごとに分けた説明を、書かれたとおりに、同じ順で持つ。命題を 1 つも挙げて
 いない条件は、文の無い条件として、そのページにある。
 

@@ -98,7 +98,9 @@ unknown key and every feature key whose value is not a default.
 def classify (table : List Field) (pre : String) (obj : Json) : List (String × String) :=
   obj.fields.flatMap fun kv => classifyKey table pre kv.1 kv.2
 
-/-- **表に無いキーは、必ず報告される。** 読み飛ばされることはない。
+/-- 題名: 読み取りの規則に無いキーは、「知らないキー」として分類結果に挙がる
+
+**表に無いキーは、必ず報告される。** 読み飛ばされることはない。
 
 変数:
 * `table` — キーの表。例: Dataform のテーブルのキーの表
@@ -112,7 +114,9 @@ theorem classify_unknown (table : List Field) (pre : String) (obj : Json) (k : S
   refine List.mem_flatMap.2 ⟨(k, v), hkv, ?_⟩
   simp [classifyKey, hk]
 
-/-- **機能のキーが既定値でない値を持てば、必ず報告される。**
+/-- 題名: 意味を定めていない機能のキーが既定値以外の値を持てば、そのキーは分類結果に挙がる
+
+**機能のキーが既定値でない値を持てば、必ず報告される。**
 
 変数:
 * `table` — キーの表。例: Dataform のテーブルのキーの表
@@ -129,7 +133,9 @@ theorem classify_feature (table : List Field) (pre : String) (obj : Json) (k : S
   refine List.mem_flatMap.2 ⟨(k, v), hkv, ?_⟩
   simp [classifyKey, hf, hc, hv]
 
-/-- **何も報告されないオブジェクトのキーは、すべて表にあり、機能のキーはどれも既定値である。**
+/-- 題名: 分類結果が空なら、オブジェクトのどのキーも規則にあり、意味を定めていない機能のキーはどれも既定値である
+
+**何も報告されないオブジェクトのキーは、すべて表にあり、機能のキーはどれも既定値である。**
 
 変数:
 * `table` — キーの表。例: dbt のモデルの設定のキーの表
@@ -193,7 +199,9 @@ def classifyValues (table : List Field) (pre : String) (parent : Json) (key : St
   | some v => [("not an object: " ++ pre ++ key, v.render)]
   | none => []
 
-/-- **入れ子のオブジェクトの、表に無いキーも、必ず報告される。**
+/-- 題名: 入れ子のオブジェクトの中の、規則に無いキーも、場所の前置きを付けて「知らないキー」として挙がる
+
+**入れ子のオブジェクトの、表に無いキーも、必ず報告される。**
 
 変数:
 * `table` — 入れ子のオブジェクトのキーの表。例: Dataform の `target` のキーの表

@@ -636,7 +636,9 @@ def outcome (i : Input) : Cli.Outcome := outcomeWith i (libOf i.consts)
 
 /-! ## Descriptions are not read -/
 
-/-- **No description changes the outcome of a verification.** The outcome — the verdicts,
+/-- 題名: 要件体系から説明をすべて除いても、検証の終わり方（判定、報告の内容、終了コード）は変わらない
+
+**No description changes the outcome of a verification.** The outcome — the verdicts,
 the report data and the exit code — is the same for a requirement system and for the same
 system without any of its descriptions (usage scenes, notes, what to confirm outside,
 ...), everything else of the input being equal.
@@ -700,7 +702,9 @@ theorem outcome_same_without_descriptions {s s' : Spec.System}
   simp only at hs hs'
   rw [← hs, ← hs', h]
 
-/-- **What the kernel certifies about a requirement system fixes the outcome.** The verifier
+/-- 題名: カーネルが確かめる木が同じ 2 つの要件体系では、検証の終わり方は同じである
+
+**What the kernel certifies about a requirement system fixes the outcome.** The verifier
 reads the descriptions of no requirement system, and the kernel checks that the tree of the
 project's constant is the tree of what was read (`Spec.systemsTree`); descriptions are not in
 the tree. Whatever the descriptions of the constant are, the outcome is the one of the system

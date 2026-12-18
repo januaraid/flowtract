@@ -145,7 +145,9 @@ def ProductKind.schema : ProductKind → List Lean.Name
   | .requirement => [``SpecIdentity]
   | .proof => [``ProofEvidence]
 
-/-- Destinations are plain names: a product is written inside the output directory. -/
+/-- 題名: 作業の成果物の書き込み先は、どの種類でも単純なファイル名である
+
+Destinations are plain names: a product is written inside the output directory. -/
 theorem destination_safe (k : ProductKind) : Effects.safeName k.destination = true := by
   cases k <;> decide
 
