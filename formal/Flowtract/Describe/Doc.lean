@@ -102,11 +102,32 @@ def sections (doc : String) : Description :=
         if r = .variables then ⟨r, .variables (variablesOf rest).1⟩
         else ⟨r, .text (blocks (text :: rest))⟩
 
-/-- The sections besides meaning, example and variables, and without a usage scene, which has
-no place in a documentation comment (it is reported, `Fault.roleNotHere`, and its text stays in
-the comment as written). -/
+/-- The sections besides title, meaning, example and variables, and without a usage scene, which
+has no place in a documentation comment (it is reported, `Fault.roleNotHere`, and its text stays
+in the comment as written). -/
 def others (doc : String) : Description :=
-  (sections doc).filter fun s => !([.meaning, .example, .variables, .scene].contains s.role)
+  (sections doc).filter fun s => !([.title, .meaning, .example, .variables, .scene].contains s.role)
+
+/-- The human title of a declaration: the paragraph labelled `題名:` of its documentation
+comment, if there is exactly one such section and it is one paragraph (the lines of the
+paragraph joined as in any other section). Otherwise none: a title that is not of this form is
+reported (`Fault.titleNotOneLine`, `Fault.twoTitles`) and not shown as a heading.
+
+意味: 宣言の人向けの題名。説明文の「題名:」の段落。題名の節がちょうど 1 つで、段落 1 つのときだけ。
+
+例: 「題名: 検証が成立したときに SQL の実行結果が満たす性質」からは、その文。 -/
+def title? (doc : String) : Option String :=
+  match ((sections doc).filter (·.role == .title)).map (·.content) with
+  | [Content.text [Block.paragraph p]] => if blank p then none else some p
+  | _ => none
+
+/-- The faults of the title sections of a comment. -/
+def titleFaults (doc : String) : List Fault :=
+  match ((sections doc).filter (·.role == .title)).map (·.content) with
+  | [] => []
+  | [Content.text [Block.paragraph _]] => []
+  | [_] => [.titleNotOneLine]
+  | _ => [.twoTitles]
 
 /-- The variables one line explains: several of them may share a line (`` `a`、`b` ``). -/
 def Variable.names (v : Variable) : List String := v.name.splitOn "`、`"
@@ -138,7 +159,9 @@ def faults (doc : String) (names : Option (List String)) : List Fault :=
   let d := sections doc
   let vs := d.flatMap fun s => match s.content with | .variables vs => vs.flatMap Variable.names | _ => []
   (d.filter (·.role == .scene)).map (fun s => .roleNotHere s.role) ++
-    Describe.faults (others doc) ++
+    Describe.faults (others doc) ++ titleFaults doc ++
+    (if (sections doc).any (fun s => s.role == .title) && (title? doc).isNone &&
+        (titleFaults doc).isEmpty then [.emptyText .title] else []) ++
     (vs.eraseDups.filter fun v => decide (1 < vs.count v)).map .repeatedVariable ++
     (malformedVariables doc).map .malformedVariable ++
     match names with
@@ -151,6 +174,12 @@ def faults (doc : String) (names : Option (List String)) : List Fault :=
     [⟨.meaning, .text [.paragraph "一行目二行目。"]⟩,
      ⟨.trust, .text [.paragraph "次を信頼する。", .list ["解析器", "カーネル"]]⟩,
      ⟨.variables, .variables [⟨"x", "入力", "3"⟩]⟩]
+
+-- A title is one paragraph; its wrapped lines are joined.
+#guard title? "**定理**。\n\n題名: 検証が成立したときに\n実行結果が満たす性質\n\n意味: …" ==
+    some "検証が成立したときに実行結果が満たす性質"
+#guard title? "題名:\n* 一つ目" == none
+#guard titleFaults "題名: a\n\n題名: b" == [.twoTitles]
 
 -- Lines under `変数:` that are not read as a variable are reported, not dropped silently.
 #guard malformedVariables "変数: `x` は入力\n* x - 入力\n* `y` — 出力" == ["`x` は入力", "* x - 入力"]

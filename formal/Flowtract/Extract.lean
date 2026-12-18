@@ -1,4 +1,5 @@
 import Flowtract.Catalog
+import Flowtract.Describe.Doc
 import Std.Data.HashMap.Lemmas
 
 /-!
@@ -455,7 +456,13 @@ structure TextChange where
   doc : Bool
   /-- The source texts differ in white space only (`sameButSpace`). -/
   spaceOnly : Bool
+  /-- The human titles differ (`Describe.Doc.title?`): a change the review of a requirement
+  must see, although it changes no content. -/
+  title : Bool := false
   deriving DecidableEq, Repr
+
+/-- The human title of an entry, from its documentation comment (`Describe.Doc.title?`). -/
+def Entry.title (e : Entry) : Option String := e.doc.bind Describe.Doc.title?
 
 /-- Two texts are the same once all white space is taken out. -/
 def sameButSpace (a b : String) : Bool :=
@@ -469,7 +476,8 @@ def textChanges (old new : Extraction) : List TextChange :=
           (o.entry.source != c.entry.source || o.entry.doc != c.entry.doc) then
         some ⟨c.entry.name, o.entry.source != c.entry.source, o.entry.doc != c.entry.doc,
           o.entry.source != c.entry.source &&
-            sameButSpace (o.entry.source.getD "") (c.entry.source.getD "")⟩
+            sameButSpace (o.entry.source.getD "") (c.entry.source.getD ""),
+          o.entry.title != c.entry.title⟩
       else none
     | none => none
 
@@ -550,6 +558,10 @@ inductive DeclChange where
   | arrangement
   /-- The constructors of an inductive type. -/
   | members
+  /-- The human title (`Entry.title`). Not a change of content: named beside the changes of
+  content of a declaration whose content changed too (a title alone that changed is a change of
+  wording, `TextChange.title`). Never produced by `declChangeKinds`. -/
+  | title
   deriving DecidableEq, Repr
 
 def Binder.isHyp : Binder → Bool
@@ -752,7 +764,8 @@ def display (limit : Nat) (x : Extraction) (baseline : Option Extraction) : Disp
       itemDelta (change (projectOf b []).general (projectOf x []).general)
     declKinds := (baseline.map fun b => x.decls.filterMap fun c =>
       match b.find c.entry.name with
-      | some o => if o.digest != c.digest then some (c.entry.name, declChangeKinds o.entry c.entry)
+      | some o => if o.digest != c.digest then some (c.entry.name, declChangeKinds o.entry c.entry ++
+            (if o.entry.title != c.entry.title then [.title] else []))
           else none
       | none => none).getD [] }
 

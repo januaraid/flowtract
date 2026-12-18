@@ -911,7 +911,9 @@ theorem kernel_accepted (i : Input) (L : ReqLib) (g : Goal) (prf : Digest)
   · exact absurd hd h
   · exact h
 
-/-- **Exit code 0 rests on accepted theorems only.** If a verification ends with exit code
+/-- 題名: 終了コード 0 のとき、どの命題にも、受理され認められた公理だけに依る証明と、前提が両立することの証明がある（事実の表の記録として）
+
+**Exit code 0 rests on accepted theorems only.** If a verification ends with exit code
 0, then for every proposition of the requirement system there are assumptions `used`
 among those stated for it such that
 
@@ -1199,7 +1201,9 @@ theorem established_goals_named (i : Input) (L : ReqLib)
       rw [← hkind, hk]
       exact (certSuccess_iff _ _ _).1 hgoal
 
-/-- **An established verification means that every concrete goal holds, if the accepted
+/-- 題名: 終了コード 0 のとき、各命題の今回の証明目標が成り立つこと（受理された事実が正しいという仮定のもとで）
+
+**An established verification means that every concrete goal holds, if the accepted
 facts are true.** Suppose that whenever the fact table accepts the proof theorem of an
 item of evidence with allowed axioms, the certified goal the kernel was asked about holds
 (`Entry.ProofHolds`: the kernel's answer is right, and `L` is what the named constants

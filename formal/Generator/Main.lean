@@ -243,7 +243,7 @@ def declJ (printedOf readingOf viewsOf : Std.HashMap String String) (v : DeclVie
     ("name", q e.name), ("kind", kindJ e.kind), ("digest", q c.digest), ("module", q c.module),
     ("lines", opt (fun (a, b) => arr [toString a, toString b]) c.lines),
     ("external", bool c.external), ("parent", opt q c.parent), ("axioms", strs c.axioms),
-    ("source", opt q e.source), ("doc", opt q e.doc), ("about", aboutJ e.doc),
+    ("source", opt q e.source), ("doc", opt q e.doc), ("title", opt q e.title), ("about", aboutJ e.doc),
     ("attributes", pairs e.attributes),
     ("members", strs e.members),
     ("typeForm", toksJ v.typeForm), ("valueForm", opt toksJ v.valueForm),
@@ -346,7 +346,7 @@ def declChangeJ : DeclChange → String
   | .variables => q "variables" | .premises => q "premises"
   | .conclusion => q "conclusion" | .conclusionUnconfirmed => q "conclusion-unconfirmed"
   | .arrangement => q "arrangement"
-  | .members => q "members"
+  | .members => q "members" | .title => q "title"
 
 /-- A statement of a requirement. What is shown of it is the declaration with this
 content identity, which is written once, with its module; here: the identity, the name
@@ -477,6 +477,7 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
         some (obj [("name", q c.entry.name), ("kind", kindJ c.entry.kind), ("module", q c.module),
           ("lines", opt (fun (a, b) => arr [toString a, toString b]) c.lines),
           ("source", opt q c.entry.source), ("doc", opt q c.entry.doc),
+          ("title", opt q c.entry.title),
           ("written", bool (written c)),
           ("pp", cmp.printed[c.entry.name]?.getD "null")])
       else none))]
@@ -537,7 +538,7 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
     arr [q n, arr (ks.map declChangeJ)]))
   h.putStr (",\"textChanges\":" ++ arr (d.textChanges.map fun t =>
     obj [("name", q t.name), ("source", bool t.source), ("doc", bool t.doc),
-      ("spaceOnly", bool t.spaceOnly)]))
+      ("spaceOnly", bool t.spaceOnly), ("title", bool t.title)]))
   h.putStr (",\"words\":" ++ wordsJ)
   h.putStr (",\"projectDescription\":" ++ arr (x.overview.sections.map sectionJ))
   h.putStr (",\"descriptionProblems\":" ++
@@ -545,6 +546,30 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
   h.putStr (",\"diagnostics\":" ++ arr (d.diagnostics.map diagnosticJ) ++ "}\n")
 
 /-! ## Command line -/
+
+/-! ## The quality check of the readings -/
+
+/-- The input of the quality check (`Flowtract.Reading.Quality`): every declaration of the
+catalog that was written by a person, with its title and what its reading found; the places
+of the listed requirements (each condition's statements, then the supporting ones); the
+vocabulary's own findings. -/
+def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.Reading.Quality.Input :=
+  let names : Std.HashMap String String :=
+    x.decls.foldl (fun m c => m.insertIfNew c.digest c.entry.name) {}
+  let kindText : DeclKind → String
+    | .thm => "theorem" | .defn => "definition" | _ => "other"
+  let decls := (x.decls.filter fun c => !c.external && c.parent.isNone).map fun c =>
+    ({ name := c.entry.name, kind := kindText c.entry.kind, title := c.entry.title
+       reading := rd.facts[c.entry.name]?, namesGiven := (rd.namesGiven[c.entry.name]?).getD [] } :
+      Flowtract.Reading.Quality.Decl)
+  let places := d.catalog.general.flatMap fun g =>
+    let i := g.item
+    let at_ (k : Nat) (t : String) (s : String) : Flowtract.Reading.Quality.Place :=
+      { group := i.group, target := i.target, requirement := i.id, condition := k, conditionText := t
+        declaration := names[s]?.getD s }
+    let direct := i.parts.zipIdx.flatMap fun (p, k) => p.statements.map (at_ (k + 1) p.title)
+    direct ++ (i.supporting.eraseDups.map (at_ 0 ""))
+  { decls, places, kept := rd.kept, vocabulary := rd.problems, unusedPhrases := rd.unusedPhrases }
 
 structure Args where
   roots : List Name := []
@@ -737,8 +762,10 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let viewsOf ← Views.all (graft core env) (written x names fun _ => true) expected
   let tv ← IO.monoMsNow
   -- the readings in words, each compared with its proposition; without them the catalog is whole
-  let (readingOf, vocabulary, counts) ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true)
-    catch e => pure ({}, "null", s!"none: {e}")
+  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true)
+    catch e => pure { counts := s!"none: {e}" }
+  let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
+  let quality := qualityInput x d rd
   let tr ← IO.monoMsNow
   let cmp ← match baseline with
     | some (benv, bx, bnames) => do
@@ -753,13 +780,18 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let t4 ← IO.monoMsNow
   try
     IO.FS.withFile out .write fun h =>
-      displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary), ("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
+      displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary),
+        ("quality", Flowtract.Reading.Quality.json quality), ("qualityText", q (Flowtract.Reading.Quality.text quality)), ("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
         ("limit", toString a.limit), ("compared", bool baseline.isSome),
         ("symbols", Math.rulesJ)]
   catch e => IO.eprintln s!"output {out}: {e}"; return 5
   let t5 ← IO.monoMsNow
   IO.eprintln s!"declarations {n}, requirements {d.catalog.general.length}, diagnostics {d.diagnostics.length}"
   IO.eprintln s!"readings: {counts}"
+  let qs := Flowtract.Reading.Quality.summary quality
+  let qline (c : Flowtract.Reading.Quality.Counts) : String :=
+    s!"{c.propositions} (read {c.read}, full {c.full}, fallback {c.fallback}, with missing names {c.withMissingNames}, with bare names {c.withBareNames}, titled {c.titled})"
+  IO.eprintln s!"quality: under conditions {qline qs.conditions}; listed with requirements {qline qs.listed}"
   IO.eprintln s!"time ms: load {t1 - t0}, extract {t2 - t1}, model {t3 - t2}, notation {tv0 - t3}, views {tv - tv0}, readings {tr - tv}, write {t5 - t4}"
   return 0
 

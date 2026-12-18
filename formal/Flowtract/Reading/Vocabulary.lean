@@ -23,6 +23,9 @@ finds the declarations of the types below in the compiled modules.
   The reading says before its use what the name stands for.
 * `reading_names` names the variables of one declaration, by their names in Lean (`"x#2"`
   for the second variable `x`).
+* `reading_keep` says that a definition is shown by its Lean name on purpose, and why (a name
+  of a product, of SQL or of BigQuery that a reader knows as it is). It gives no words; the
+  quality check (`Flowtract.Reading.Quality`) lists such a name as kept, not as missing.
 
 The words of a project may not contain the connectives and brackets the logic is written with
 (`Template.wordProblem`).
@@ -51,6 +54,10 @@ structure Alias {α : Sort u} (pattern : α) where
 /-- 意味: 1 つの宣言の変数の、読み下しでの名前。 -/
 structure VariableNames {α : Sort u} (declaration : α) where
   names : List (String × String)
+
+/-- 意味: 定義を、読み下しで Lean の名前のまま示すことが意図的であること、とその理由。 -/
+structure Keep {α : Sort u} (declaration : α) where
+  reason : String
 
 /-- What a compiled declaration of a phrase is checked for. -/
 def problemOf (shown : List String) (template : String) (own : Bool) : Option TemplateProblem :=
@@ -129,5 +136,12 @@ macro "reading_names " d:ident " : " ps:sepBy1(group((ident <|> str) " => " str)
     `(($(Syntax.mkStrLit key), $name))
   let n := mkIdent (d.getId ++ `readingNames)
   `(def $n : Flowtract.Reading.VariableNames @$d := { names := [$items,*] })
+
+open Lean in
+/-- A definition that is shown by its Lean name on purpose: `reading_keep Name : "reason"`. -/
+macro "reading_keep " d:ident " : " r:str : command => do
+  if r.getString.trimAscii.isEmpty then Macro.throwErrorAt r "the reason is empty"
+  let n := mkIdent (d.getId ++ `readingKeep)
+  `(def $n : Flowtract.Reading.Keep @$d := { reason := $r })
 
 end Flowtract.Reading
