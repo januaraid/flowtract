@@ -324,7 +324,8 @@ is then to be confirmed outside Flowtract.
 with an identifier of its own, the committed counterexample (`Shop.CounterexampleTest`) as a project of its own, a
 variant whose SQL computes `amount_cents + 1` (a counterexample to normal execution; its generated goals module and
 its proofs module are in `review/shop-runerror/`, the Dataform compile result with the replaced SQL is generated and
-not committed), and two copies that show a saved result which does not correspond to the present object and one
+not committed), a variant that states for R-01 an assumption that no proof uses (`review/shop-premises/`: its
+requirement system, proofs and generated goals module), and two copies that show a saved result which does not correspond to the present object and one
 whose correspondence cannot be confirmed. `review/results/<case>/` holds the saved verification results that
 `flowtract verify --save-result` wrote for them (`python scripts/review_projects.py save …`); they are fictional and
 are committed as a user keeps saved results in Git. A saved result is not a verification: the page shows each with
