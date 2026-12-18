@@ -33,6 +33,9 @@ pub struct Options {
     /// gave them (`Flowtract.Verify.Saved.shownJson`); carried unread as the part `results.json`, which
     /// `catalog.json` then names in its member `savedResults`.
     pub saved_results: Option<Value>,
+    /// The states of proof the saved results give, as the verifier computed them by the definitions of the
+    /// specification (`Flowtract.Verify.Status`): carried unread as the member `status` of `catalog.json`.
+    pub saved_status: Option<Value>,
 }
 
 pub fn hex(d: &[u8]) -> String {
@@ -269,6 +272,9 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
     }
     if opts.saved_results.is_some() {
         cat.push(("savedResults", Value::s("results.json")));
+    }
+    if let Some(status) = &opts.saved_status {
+        cat.push(("status", status.clone()));
     }
     cat.push(("modules", Value::Arr(modules_out)));
     cat.push(("index", Value::Arr(index)));

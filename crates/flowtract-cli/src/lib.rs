@@ -584,7 +584,8 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
             ("generator".into(), "flowtract-model".into()),
             ("compared".into(), if baseline.is_some() { "yes".into() } else { "no".into() }),
         ],
-        saved_results,
+        saved_status: saved_results.as_ref().map(|r| r.1.clone()),
+        saved_results: saved_results.map(|r| r.0),
     };
     let with_saved = opts.saved_results.is_some();
     // on this thread: it is the worker of the run, with a large stack (`bounded::within`).

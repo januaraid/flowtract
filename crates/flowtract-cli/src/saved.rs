@@ -66,8 +66,9 @@ fn files(dir: &Path) -> Result<Vec<(String, String)>, Outcome> {
     Ok(found)
 }
 
-/// The saved results as the catalog carries them (a JSON array). `options`: the options of `docs` as typed.
-pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path, bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<Value, Outcome> {
+/// The saved results as the catalog carries them (a JSON array), and the states of proof they give as the
+/// verifier computed them (`Flowtract.Verify.Status`; carried unread). `options`: the options of `docs` as typed.
+pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path, bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<(Value, Value), Outcome> {
     let protocol = |what: &str| protocol_of(VERIFIER, what);
     let saved = match values(options, "results").first() {
         Some(dir) => files(Path::new(dir))?,
@@ -83,7 +84,7 @@ pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path
     let read = if values(options, "compiled").is_empty() { Value::Null } else { stable_input_document(options).map_err(Outcome::Input)? };
     let list = |xs: &[String]| Value::Arr(xs.iter().map(|x| Value::s(x)).collect());
     let document = obj(vec![
-        ("schema", Value::s("flowtract-saved-input/2")),
+        ("schema", Value::s("flowtract-saved-input/3")),
         ("options", Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect())),
         (
             "project",
@@ -93,6 +94,8 @@ pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path
                 ("specification", list(&v.specification)),
                 ("proofs", list(&v.proofs)),
                 ("schemas", p.manifest.schemas.as_deref().map(Value::s).unwrap_or(Value::Null)),
+                // the purposes and goals, over which the states of proof are counted (`Flowtract.Verify.Status`)
+                ("goals", p.manifest.goals.as_deref().map(Value::s).unwrap_or(Value::Null)),
                 // the source files as they are now, by the rule verify copies them by: compared with the list
                 // the saved result recorded; a text says why there is none
                 (
@@ -118,7 +121,7 @@ pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path
     let step = value::parse(&answer).map_err(|e| protocol(&e))?;
     let text = |key: &str| step.get(key).and_then(Value::str).ok_or_else(|| protocol(&format!("no text {}", key)));
     match text("kind")? {
-        "results" => value::parse(text("results")?).map_err(|e| protocol(&e)),
+        "results" => Ok((value::parse(text("results")?).map_err(|e| protocol(&e))?, value::parse(text("status")?).map_err(|e| protocol(&e))?)),
         "usage" => Err(Outcome::Usage(text("message")?.to_string())),
         "refused" => Err(Outcome::Input(as_typed(text("message")?, &[(&p.lib, &p.typed), (&p.dir, &p.typed)]))),
         other => Err(protocol(&format!("kind {}", other))),

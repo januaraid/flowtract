@@ -21,8 +21,9 @@ code of the project is evaluated):
   goal, the assumptions that theorem uses, and the theorem that shows that the stated
   assumptions can hold together.
 
-Titles and purposes are optional texts of the author; nothing requires them and no check
-depends on them.
+Titles, purposes, the words of conditions and the descriptions are optional texts of the
+author for people (display data); nothing requires them, the verifier does not certify them,
+and no check and no verdict depends on them (`System.withoutDisplay`).
 
 What is computed here, as pure functions of what was read:
 
@@ -66,8 +67,8 @@ propositions that state it. No proposition: the condition is not formalized.
 形式命題の並び。命題が 1 つも無い条件は「形式化されていない条件」であり、報告に残る。
 
 任意で、役割ごとに分けた説明（利用シーン、対象外、外部で確認することなど。`Flowtract.Describe`）を
-書ける。説明は検証の成否に関わらない（`System.withoutDescriptions_identity` と
-`Flowtract.Verify.outcome_descriptions_irrelevant`）。
+書ける。条件の文と説明は表示用の情報で、検証の成否に関わらない（`System.withoutDisplay_identity` と
+`Flowtract.Verify.outcome_display_irrelevant`）。
 
 例: 文「出力される注文の金額はすべて正である」と、命題 `R-01.positive`。 -/
 structure Condition where
@@ -79,8 +80,8 @@ structure Condition where
 
 /-- One requirement of the system. `title` and `purpose` are optional texts.
 
-意味: 要件 1 つ。識別子、条件の並び、任意の表題と目的の文。表題と目的は書かなくてよく、どの検査にも
-使われない。
+意味: 要件 1 つ。識別子、条件の並び、任意の表題と目的の文。表題と目的は表示用の情報で、書かなくて
+よく、どの検査にも使われず、検証器は証明書で確かめない（`System.withoutDisplay`）。
 
 例: 識別子 `R-01`、表題「出力される注文の金額は正である」、条件 1 つ。 -/
 structure Requirement where
@@ -344,56 +345,79 @@ theorem System.identity_keys (consts : List ConstInfo) (specDigest : Digest)
       (s.identity consts specDigest premises).unformalized = s.unformalized := by
   simp [System.identity, System.allPropositions, PropSpec.key, List.map_map, Function.comp_def]
 
-/-! ## Descriptions decide nothing -/
+/-! ## Display data decide nothing
 
-/-- 意味: 説明を取り除いた条件。文と命題は元のまま。 -/
-def Condition.withoutDescription (c : Condition) : Condition := { c with description := {} }
+The texts for people — the title and the purpose of a system and of a requirement, the words of
+a condition, and the descriptions (`Flowtract.Describe`) — are **display data**: the viewer
+shows them, the verification does not use them. The verifier does not certify them
+(`Flowtract.Spec.systemTree_eq_iff`: the certified tree determines a system up to its
+display data), and nothing it decides depends on them
+(`Flowtract.Verify.outcome_display_irrelevant`), so whether an author writes them as literals,
+shares them in a constant or computes them changes no verdict and no exit code. What the
+verification uses — the target, the identifiers of requirements and propositions, the kinds,
+the statements, the assumptions, which conditions have propositions — stays. -/
 
-/-- 意味: 説明（要件の説明と、その条件の説明）をすべて取り除いた要件。識別子、題名、目的、条件の文、
-命題は元のまま。 -/
-def Requirement.withoutDescriptions (r : Requirement) : Requirement :=
-  { r with description := {}, conditions := r.conditions.map Condition.withoutDescription }
+/-- The text the verifier puts in place of a text for people that is not written as a text
+literal. The verifier evaluates no code of the project, so it does not compute such a text; it
+shows this instead, in its report and its work package. The catalog shows such a text as not
+written and reports it as a description problem.
 
-/-- 意味: 説明をすべて取り除いた要件体系。対象、題名、目的、条件の文、命題、前提は元のまま。
+意味: 文字列リテラルで書かれていない、人向けの文（題名、目的、条件の文）の代わりに、検証器が報告と
+作業パッケージに書く文。検証器はプロジェクトのコードを評価しないので、計算された文を求めない。 -/
+def notReadText : String := "(not a text literal: not read by the verifier, which evaluates no code of the project)"
 
-例: 利用シーンを 1 つ書いた要件体系からは、その利用シーンだけが無くなる。 -/
-def System.withoutDescriptions (s : System) : System :=
-  { s with description := {}, requirements := s.requirements.map Requirement.withoutDescriptions }
+/-- 意味: 表示用の情報（条件の文と説明）を取り除いた条件。命題は元のまま。 -/
+def Condition.withoutDisplay (c : Condition) : Condition := { c with text := "", description := {} }
 
-theorem System.withoutDescriptions_propositions (s : System) :
-    s.withoutDescriptions.propositions = s.propositions := by
-  simp [System.propositions, System.withoutDescriptions, Requirement.withoutDescriptions,
-    Condition.withoutDescription, List.flatMap_map]
+/-- 意味: 表示用の情報（題名、目的、説明、条件の文と説明）をすべて取り除いた要件。識別子と、条件ごとの
+命題の並びは元のまま。 -/
+def Requirement.withoutDisplay (r : Requirement) : Requirement :=
+  { r with title := "", purpose := "", description := {},
+           conditions := r.conditions.map Condition.withoutDisplay }
 
-theorem System.withoutDescriptions_unformalized (s : System) :
-    s.withoutDescriptions.unformalized = s.unformalized := by
-  have h : ∀ r : Requirement, r.withoutDescriptions.unformalized = r.unformalized := by
+/-- 意味: 表示用の情報（題名、目的、説明、要件と条件の表示用の情報）をすべて取り除いた要件体系。
+対象、要件の識別子、条件の並びと命題、共通の前提は元のまま。
+
+例: 題名を共有の定数で書いた要件体系からは、その題名だけが無くなる。 -/
+def System.withoutDisplay (s : System) : System :=
+  { s with title := "", purpose := "", description := {},
+           requirements := s.requirements.map Requirement.withoutDisplay }
+
+theorem System.withoutDisplay_propositions (s : System) :
+    s.withoutDisplay.propositions = s.propositions := by
+  simp [System.propositions, System.withoutDisplay, Requirement.withoutDisplay,
+    Condition.withoutDisplay, List.flatMap_map]
+
+theorem System.withoutDisplay_unformalized (s : System) :
+    s.withoutDisplay.unformalized = s.unformalized := by
+  have h : ∀ r : Requirement, r.withoutDisplay.unformalized = r.unformalized := by
     intro r
-    simp [Requirement.unformalized, Requirement.withoutDescriptions, Condition.withoutDescription,
+    simp [Requirement.unformalized, Requirement.withoutDisplay, Condition.withoutDisplay,
       List.zipIdx_map, List.filterMap_map, Function.comp_def] <;> rfl
-  simp only [System.unformalized, System.withoutDescriptions, List.flatMap_map, h]
+  simp only [System.unformalized, System.withoutDisplay, List.flatMap_map, h]
 
-/-- **Descriptions change nothing of what is verified**: the identification of the system
+/-- **Display data change nothing of what is verified**: the identification of the system
 that a verification decides on — propositions with their statements and assumptions, common
-assumptions, conditions without a proposition — is the same with and without them, for the
-same content identity of the system. (That content identity, `specDigest`, covers every
-text of the system, descriptions included: it says which text was read.)
+assumptions, conditions without a proposition — is the same with and without the titles,
+purposes, words of conditions and descriptions, for the same content identity of the system.
+(That content identity, `specDigest`, covers every text of the system: it says which text was
+read.)
 
-**説明を書いても消しても、検証が判定する要件体系の識別（命題とその文と前提、共通の前提、形式化されて
-いない条件）は変わらない。** ただし、要件体系の内容の識別値 `specDigest` は、題名や条件の文と同じく
-説明の文も含むので、説明を書き換えると別の値になる。
+**題名、目的、条件の文、説明を書いても消しても、検証が判定する要件体系の識別（命題とその文と前提、
+共通の前提、形式化されていない条件）は変わらない。** ただし、要件体系の内容の識別値 `specDigest` は
+これらの文も含むので、書き換えると別の値になる。
 
 変数:
 * `consts` — 読み取った定数の一覧。例: `Shop.amountsPositive` の項目
 * `specDigest` — 要件体系の識別値。例: `sha256:7a…`
 * `premises` — 実行が置く前提。例: `raw.orders` のスキーマの前提
 * `s` — 要件体系。例: 条件に利用シーンを書いた要件体系 -/
-theorem System.withoutDescriptions_identity (consts : List ConstInfo) (specDigest : Digest)
+theorem System.withoutDisplay_identity (consts : List ConstInfo) (specDigest : Digest)
     (premises : AssumptionSet) (s : System) :
-    s.withoutDescriptions.identity consts specDigest premises =
+    s.withoutDisplay.identity consts specDigest premises =
       s.identity consts specDigest premises := by
-  have hp := s.withoutDescriptions_propositions
-  have hu := s.withoutDescriptions_unformalized
+  have hp := s.withoutDisplay_propositions
+  have hu := s.withoutDisplay_unformalized
   simp only [System.identity, System.allPropositions, System.runProposition, System.runAssumptions,
     hp, hu]
   rfl

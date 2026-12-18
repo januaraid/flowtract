@@ -691,7 +691,17 @@ formal model. What it rests on and does not establish:
   in a declaration and are premises only as stated assumptions. By the documentation of
   BigQuery a query over data that violate such a declared constraint may return incorrect
   results; that the real tables do not violate theirs is stated as an outside premise with
-  the schema of every input table. The translation itself
+  the schema of every input table. The reason, and a trust boundary: BigQuery's query
+  optimizer may rely on such declared constraints (for example to leave out a join it
+  judges redundant because of a declared key); the formal model has no such optimisation
+  and does not read declared constraints, so on data that violate a declared constraint
+  the real result may lie outside what the model permits. A declared constraint is never
+  taken as a premise automatically, its mere existence adds no item to confirm outside,
+  and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
+  as needing outside confirmation (owner decision of the thirteenth directive). Today no
+  statement with a join or a key is supported, so no optimisation of this kind applies to a
+  supported statement; the correspondence of the model and of real BigQuery on data that
+  violate declared constraints is to be examined again when JOIN is supported (plan). The translation itself
   does not use the mode (`Translate.step_sound` holds with NULL there too).
 * **Names of tables.** The analyzer resolves names without regard to letter case;
   BigQuery distinguishes the case of table names. `Translate.step` compares the names as
