@@ -152,7 +152,7 @@ reading_phrase rowResultWith (g : Registry) (q : Query) : "{g}を使って{q}が
 reading_phrase shapedOf (db : Database) (q : Query) (s : Sql.Schema) : "{db}には{q}が読むテーブルがあり、その各行は{s}の各位置にその型の値を持つ" := Shaped db q s
 reading_phrase queryMk (src : String) (sel : List Sql.Expr) (w : Sql.Expr) (ob : List Sql.Expr) (lim : Option Nat) :
     "テーブル{src}を読み、SELECT の式{sel}、WHERE の条件{w}、ORDER BY のキー{ob}、LIMIT{lim}からなるクエリ" := Query.mk src sel w ob lim
-reading_phrase envMk (reg : Registry) (c : Ctx) : "関数登録簿{reg}と{c}からなる評価環境" := Env.mk reg c
+reading_phrase envMk (reg : Registry) (c : Ctx) : "関数登録簿を{reg}、実行の文脈を{c}とする評価環境" := Env.mk reg c
 reading_phrase badLowerWord : "IS NULL の条件を誤って変換する例の変換" := Sql.Examples.badLowerQ
 reading_noun env0Word : "例に使う評価環境（中核の関数登録簿、時刻 0、UTC）" := Sql.Examples.env₀
 
@@ -583,7 +583,7 @@ reading_phrase stmtsSemRuns {U : Type} (env : Env) (L : Resolved.Layout) (stmts 
     "{o}は、{env}のもとで{stmts}を{db}に対して順に実行し、{target}を配置{L}で値のモデルに取り出したときに許される結果である" := Translate.stmtsSem env L stmts target db o
 reading_phrase closureStmtsRuns {U : Type} (env : Env) (L : Resolved.Layout) (stmts : List (String × Translate.Stmt)) (target : String)
     (db : Resolved.FullDb U) (o : Outcome Sql.Table) :
-    "{o}は、{env}のもとでテーブルとビューを作る文{stmts}を{db}に対して実行したときの、{target}について許される結果である（取り出す配置は{L}）" := Translate.closureStmtsSem env L stmts target db o
+    "{o}は、{env}のもとで{stmts}（テーブルとビューを作る文）を{db}に対して実行したときの、{target}について許される結果である（取り出す配置は{L}）" := Translate.closureStmtsSem env L stmts target db o
 reading_phrase runStmtsOf {U : Type} (env : Env) (stmts : List (String × Resolved.QueryStmt)) (db : Resolved.FullDb U) (o : Outcome (Resolved.FullDb U)) :
     "{o}は、{env}のもとで{stmts}を{db}に対して順に実行したときに許される結果である" := Translate.RunStmts env stmts db o
 reading_phrase eraseOutcomeOf {U : Type} (L : Resolved.Layout) (o : Outcome (Resolved.FullDb U)) : "{o}を配置{L}で値のモデルのデータベースの結果にしたもの" := Translate.eraseOutcome L o
