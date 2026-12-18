@@ -85,11 +85,13 @@ structure BState where
   /-- Instances to find: filled in when the types are known. -/
   pending : Array MVarId := #[]
   /-- Types of numbers that nothing has decided yet. -/
-  numerals : Array MVarId := #[]
+  numerals : Array (MVarId × Nat) := #[]
   /-- Parts in Lean's notation. -/
   leaves : Std.HashMap MVarId String := {}
   proofs : Std.HashSet MVarId := {}
   open_ : Option Name := none
+  /-- The numbers whose type was decided by nothing but the default (natural numbers). -/
+  defaulted : Array Nat := #[]
 
 abbrev B := ReaderT Scope (StateRefT BState MetaM)
 
@@ -149,11 +151,17 @@ partial def settle (last : Bool) : B Unit := do
       if done then again := true else left := left.push m
     modify fun st => { st with pending := left }
     if !again && last then
-      for m in (← get).numerals do
+      -- as Lean does: one number at a time takes the default, and the others may then be
+      -- decided by it
+      let mut open_ := #[]
+      for (m, n) in (← get).numerals do
         if let .mvar m ← instantiateMVars (.mvar m) then
-          m.assign (.const ``Nat [])
-          again := true
-      modify fun st => { st with numerals := #[] }
+          if again then open_ := open_.push (m, n)
+          else
+            m.assign (.const ``Nat [])
+            modify fun st => { st with defaulted := st.defaulted.push n }
+            again := true
+      modify fun st => { st with numerals := open_ }
 
 def getRoot (m : MVarId) : MetaM MVarId := return (← getDelayedMVarRoot m)
 
@@ -301,7 +309,7 @@ partial def phraseB (t : Tree) (ty : Option Expr) : B Expr := do
   | .tok .num cs =>
     let some n := (str cs).toNat? | refuse "a number of an unknown form"
     let T ← mkFreshExprMVar (some (.sort (.succ .zero)))
-    modify fun st => { st with numerals := st.numerals.push T.mvarId! }
+    modify fun st => { st with numerals := st.numerals.push (T.mvarId!, n) }
     if let some ty := ty then if !(← agree T ty) then refuse "a number in the place of something else"
     numeral T n
   | .tok .str cs =>
@@ -531,7 +539,12 @@ partial def matchB {β : Type} (ds : List Tree) (bs : List (List Tree × List Tr
                 if !(← withReducible (isDefEq e w)) then throwError "another form of the value: {e}, not {w}"
               let e ← body b R
               settle true
-              mkLambdaFVars ys (← instantiateMVars e)
+              -- the variables of the branch bear the names the text gives them
+              let mut lctx ← getLCtx
+              for (t, y) in named do
+                if let .tok .name cs := t then lctx := lctx.setUserName y.fvarId! (.mkSimple (str cs))
+              let e ← instantiateMVars e
+              withLCtx lctx (← getLocalInstances) (mkLambdaFVars ys e)
           out := out.push alt
         return out
       let e := mkAppN f alts
@@ -747,6 +760,8 @@ structure Built where
   open_ : Option Name := none
   leaves : Std.HashMap MVarId String
   proofs : Std.HashSet MVarId
+  /-- The numbers of the text whose type was decided by the default only. -/
+  defaulted : Array Nat := #[]
 
 /-- **From the logic of a text and the dictionary to a term.** -/
 def proposition (v : Vocabulary) (l : Logic) : MetaM Built := do
@@ -768,6 +783,6 @@ def proposition (v : Vocabulary) (l : Logic) : MetaM Built := do
       return e
     -- as Lean's elaborator does where it finds a type constructor from its application
     let (e, st) ← approxDefEq ((act.run { vocabulary := v }).run {})
-    return ⟨e, st.open_, st.leaves, st.proofs⟩
+    return ⟨e, st.open_, st.leaves, st.proofs, st.defaulted⟩
 
 end Generator.Readings

@@ -251,3 +251,21 @@ ReadbackCases.Rev.prodL ReadbackCases.Rev.prodR
 ReadbackCases.Rev.gtZero ReadbackCases.Rev.posZero
 ReadbackCases.Rv3.pBeqTrue ReadbackCases.Rv3.nBeqTrue
 ReadbackCases.Rv3.maxPolyJI ReadbackCases.Rv3.maxPolyIJ
+ReadbackCases.RevDeep.deepA ReadbackCases.RevDeep.deepB
+# The second independent review of the check of readings: parts in Lean's notation
+ReadbackCases.RevC3.subN ReadbackCases.RevC3.subI
+ReadbackCases.RevC3.exN ReadbackCases.RevC3.exI
+ReadbackCases.RevC3.funN ReadbackCases.RevC3.funI
+ReadbackCases.RevC3.letNat ReadbackCases.RevC3.letInt
+ReadbackCases.RevC3.bndN ReadbackCases.RevC3.bndI
+ReadbackCases.RevC3.strV ReadbackCases.RevC3.strU
+ReadbackCases.RevC4.usesA ReadbackCases.RevC4.usesB
+ReadbackCases.RevC4.captA ReadbackCases.RevC4.captB
+ReadbackCases.RevC2.numNat ReadbackCases.RevC2.numInt
+ReadbackCases.RevC2.nilNat ReadbackCases.RevC2.nilInt
+ReadbackCases.RevC2.univ1 ReadbackCases.RevC2.univ2
+ReadbackCases.RevC2.coeA ReadbackCases.RevC2.coeB
+ReadbackCases.RevC2.castInt ReadbackCases.RevC2.castW
+ReadbackCases.RevC2.shadowG ReadbackCases.RevC2.shadowB
+ReadbackCases.RevC2.twoSame ReadbackCases.RevC2.twoSameOuter
+ReadbackCases.RevC5.mt ReadbackCases.RevC5.mt2
