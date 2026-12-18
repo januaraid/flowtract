@@ -10,6 +10,7 @@
 - 最初の 2 つは表示文の追加で埋まる。GMP は、ソースの特定と、再リンク手順の実地確認が要る。
 - **新しいバイナリの公開は、この 3 つを直し、所有者が判断するまで止めることを提案する。** 公開済みの 2 つの版をどう扱うか(そのまま、注記、差し替え)は所有者の判断である。
 - Microsoft の C ランタイムの静的リンクは、条文だけでは結論が出ない。
+- 2026-12-18 の追加調査(9 章): Microsoft の条項と先行事例を読み、静的リンクの維持を提案し、専門家への確認事項を 3 つに絞った。GMP は Windows の版を確かめ、再リンクの仕組みを試し、Windows で GMP を書庫から外す方法を試した。
 
 ## 2. 一覧
 
@@ -117,7 +118,7 @@ import 表、シンボル、文字列を読んだ結果である。
 2. GitHub のホストランナーで作ったバイナリに、どの版の条項が適用されるか。
 3. 「同等の保護条件への同意」を、Apache-2.0 の配布でどう満たすか。
 
-静的リンクをやめれば 1 の問いは消えるが、利用者は Visual C++ の再頒布パッケージを入れることになる。`flowtract.exe` だけを別のツールチェーンで作る道もあるが、調べていない。専門家に確認するか、現状を受け入れるかは所有者の判断である。
+(2026-12-18 の追加調査で、この見方は改めた。動的リンクでも初期化コードは静的に入るので、1 の問いは消えない。9.1 節。)静的リンクをやめれば 1 の問いは消えるが、利用者は Visual C++ の再頒布パッケージを入れることになる。`flowtract.exe` だけを別のツールチェーンで作る道もあるが、調べていない。専門家に確認するか、現状を受け入れるかは所有者の判断である。
 
 ## 6. 著作権表示
 
@@ -155,7 +156,132 @@ import 表、シンボル、文字列を読んだ結果である。
 - mingw-w64 ランタイムのどの部分が入っているか
 - 公開済みの 2 つの版の扱い
 
-## 9. 出典
+## 9. 追加調査(E5-C2、2026-12-18)
+
+この章も実装者の調査であり、法的な助言でも適法性の判断でもない。新しいバイナリは作っても公開してもいない。下書きに戻した `v0.1.0-dev.1` と `v0.1.0-dev.2` には触れていない。「他のプロジェクトがそうしている」ことは、許諾があることの根拠として扱わない。
+
+### 9.1 Microsoft C ランタイム
+
+#### 先行事例(事実)
+
+各プロジェクトの公開リポジトリの設定ファイルを 2026-12-18 に読んだ。リリースの書庫そのものは取得していないので、書庫の中身は各プロジェクトの梱包の設定から読んだものである。
+
+| プロジェクト | Windows の配布 | C ランタイム | 書庫に入れるライセンス文(梱包の設定から) |
+| --- | --- | --- | --- |
+| astral-sh/uv | `*-pc-windows-msvc`(x86_64、i686、aarch64) | `.cargo/config.toml` で MSVC の Windows に `+crt-static`。理由は ruff の issue 11503 を参照 | `dist-workspace.toml` が `auto-includes = false`。README やライセンスを自動では入れない |
+| BurntSushi/ripgrep | `*-pc-windows-msvc` と `x86_64-pc-windows-gnu` | `.cargo/config.toml` で MSVC に `+crt-static`(vcruntime の DLL に依存しないため、と注記) | `README.md`、`COPYING`、`UNLICENSE`、`LICENSE-MIT`。Microsoft のランタイムの表示はない |
+| sharkdp/fd | `*-pc-windows-msvc`、`x86_64-pc-windows-gnu`、`aarch64-pc-windows-gnullvm` | MSVC に `+crt-static`(issue 1874)。gnullvm にも `+crt-static`(MSYS2 の libunwind の DLL を避けるため) | 未確認 |
+| sharkdp/bat | `*-pc-windows-msvc` のみ | MSVC の 3 ターゲットに `+crt-static`(issue 3634) | 未確認 |
+| denoland/deno | `*-pc-windows-msvc` | `x86_64-pc-windows-msvc` と `cfg(windows)` に `+crt-static` | 未確認 |
+| rust-lang/rustup | `*-pc-windows-msvc`、`*-pc-windows-gnu`、`aarch64-pc-windows-gnullvm` | CI のビルドで `RUSTFLAGS: -Ctarget-feature=+crt-static` | 未確認 |
+| starship/starship | MSVC(署名と MSI あり) | `.cargo/config.toml` に指定なし。他の場所は調べていない | 未確認 |
+
+見た限り、MSVC の静的ランタイムを使う配布は広く行われており、書庫に Microsoft のランタイムの表示文を入れている例は見つからなかった。Flowtract の `flowtract.exe` も同じ形(`+crt-static`、`release.yml`)である。
+
+GitHub のホストランナー(`windows-2025` の VS 2026 版の構成表)には Visual Studio Enterprise 2026(18.13)と Windows SDK 10.0.26100.0 が入っている。ランナーのソフトウェアは GitHub が用意したもので、Flowtract の開発者がどの条項で使っていることになるかは、下の問い 3 である。
+
+#### Microsoft の条項と公式文書(事実)
+
+1. **Visual Studio Community 2026 の条項**(英語版、`Visual_Studio_2026-License-Community_ENU-2-1.docx`): 組織は、OSI 承認のオープンソースライセンスで公開するアプリケーションの開発とテストに、人数の制限なく使える。「DISTRIBUTABLE CODE」の節は、Distributable List(https://aka.ms/vs/18/redistribution)に載るコードの**オブジェクト形式**の配布を認め、条件として、主要な機能を加えること、配布先と利用者に Distributable Code を同等以上に保護する条件へ同意させること、Microsoft への補償を挙げる。Excluded License(ソースの開示や改変の権利を条件とするもの)の対象にすることは禁じる。Enterprise / Professional の条項の同じ節は、空白を除いて同じ文である。
+2. **Build Tools 2026 の条項**: 使用には Visual Studio 製品のいずれかの有効なライセンスが要る。ライセンスがない場合の例外は、第三者が OSI 承認ライセンスで公開した C++ のコンポーネント(Open Source Dependencies)をビルドすることに限られる。
+3. **Distributable List(Visual Studio 2026 以降)**: Visual C++ については、マージモジュール(`Microsoft_VC145_CRT_[arch].msm` ほか)と、`[VisualStudioFolder]\VC\redist` の下のファイル(`debug_nonredist` を除く)を挙げる。**`VC\Tools\MSVC\…\lib` の静的ライブラリ(`libcmt.lib`、`libvcruntime.lib`、`libcpmt.lib`)は名指しされていない。**
+4. **Windows SDK の条項と REDIST.TXT の一覧**: SDK の条項(このマシンに入っている 10.0.26100.0 の `sdk_license.rtf`)は、拡張子 `.lib` の Distributable Code については「リンカーに通した結果だけ」を配布するよう定める。SDK の REDIST の一覧(https://learn.microsoft.com/en-us/legal/windows-sdk/redist、2024-10-21 更新)は、`Lib\<version>\ucrt\<arch>` と `Lib\<version>\um\<arch>` の `.lib` を「プログラムの一部としてビルドされたときに配布してよい」と明記する。**UCRT の静的ライブラリ(`libucrt.lib`)は、ここで明示的に配布可能とされている。**
+5. **公式文書**(https://learn.microsoft.com/en-us/cpp/c-runtime-library/crt-library-features): `/MT` での静的リンク(`libucrt.lib`、`libvcruntime.lib`、`libcmt.lib`)を通常の選択肢として説明し、「再頒布不可」と注記するのはデバッグ版(`libucrtd.lib` など)だけである。また、CRT の初期化コード(`/MD` なら `msvcrt.lib`)は、**動的リンクの場合でも常に静的にリンクされる**と書く。再頒布の文書(https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files)は、再頒布パッケージ、マージモジュール、個々のバイナリの配布を、ライセンスを持つ Visual Studio の利用者に限る。
+6. Build Tools の条項の OSS 向けの例外は、2022-08-18 の Microsoft の C++ チームのブログで告知されたものである(https://devblogs.microsoft.com/cppblog/updates-to-visual-studio-build-tools-license-for-c-and-cpp-open-source-projects/)。
+
+#### 分析(実装者の判断)
+
+- 静的にリンクされる部分は 2 つに分かれる。**UCRT の部分は、Windows SDK の一覧が明示的に配布を認める。** 残るのは MSVC の `libvcruntime.lib`・`libcmt.lib`(使っていれば `libcpmt.lib`)の部分で、Visual Studio の Distributable List に名前がない。
+- **動的リンク(`/MD`)に変えても、この問いは消えない。** 公式文書のとおり、初期化コード(`msvcrt.lib`)は動的リンクでも静的に入る。この `msvcrt.lib` も Distributable List に名前がない。違いは、入る量が減ることと、利用者の機械に `vcruntime140.dll` が要るようになることである。
+- Distributable Code の条件(主要な機能を加える、同等以上の保護条件への同意、補償)は、DLL を同梱する場合にも同じようにかかる。とくに「同等以上の保護条件への同意」を Apache-2.0 の配布でどう満たすかは、どの方式でも残る。
+- 先行事例のいずれも、書庫に Microsoft の表示や利用者の同意の仕組みを入れていない。これは慣行の事実であり、許諾の根拠ではない。
+
+#### 選択肢の比較
+
+| 方式 | 利用者の手間 | Microsoft のコードの配布 | 残る問い | 試したか |
+| --- | --- | --- | --- | --- |
+| **静的リンク(現状)** | なし | UCRT(明示的に許可)と vcruntime・起動コード(名前なし) | 問い 1〜3 | 公開済みの dev 版で使った形 |
+| 動的リンク | 再頒布パッケージを入れるか、DLL を同梱 | 起動コード(名前なし)、DLL を同梱するならその DLL(一覧にあり) | 問い 1(範囲は狭い)、2、3 | 試していない |
+| 利用者が公式の再頒布パッケージを入れる | Microsoft の `vc_redist.x64.exe` の導入(管理者権限が要る場合がある。REQ-48 の「できるだけ管理者権限なし」と緊張する) | 起動コードのみ | 問い 1(範囲は狭い)、3 | 試していない |
+| 別のツールチェーン(`x86_64-pc-windows-gnu` または `gnullvm`) | なし | Microsoft の静的ライブラリは使わない(OS の DLL とインポートライブラリのみ。インポートライブラリは SDK の一覧にある `um` 相当か mingw-w64 のもの) | mingw-w64 の表示(Lean のプログラムで既に同梱)。解析器の埋め込み(wasmtime の事前コンパイル、`/Brepro` に当たる再現性)がこのターゲットで動くかは**未確認**。Lean のプログラムは既に mingw-w64・clang で作られている | 試していない |
+
+#### 提案(実装者の提案、承認されていない)
+
+**現行の静的リンクを維持し、次の 3 点を専門家への確認事項として所有者に挙げる。** 動的リンクに変えても問いは消えず、利用者の手間だけが増えるからである。専門家の判断で MSVC の静的部分が許されないとなった場合の第一の代替は、`flowtract.exe` を GNU 系のターゲットで作ることであり、その前に解析器の埋め込みがそのターゲットで動くかを試す必要がある。
+
+技術的な調査では決まらない問い:
+
+1. `libvcruntime.lib`・`libcmt.lib`(と `/MD` の `msvcrt.lib`)から実行ファイルに入ったオブジェクトコードの配布は、Visual Studio の条項の何によって認められるのか(Distributable Code か、条項の他の部分か、慣行か)。
+2. Distributable Code の条件「配布先と利用者を同等以上の保護条件に同意させる」を、Apache-2.0 で配布する OSS がどう満たすのか、または満たす必要がないのか。
+3. GitHub のホストランナーに GitHub が入れた Visual Studio Enterprise でビルドするとき、どの条項(Community の OSS 条項、Enterprise、ランナーの提供条件)が適用されるのか。
+
+### 9.2 GMP
+
+#### OS ごとの事実
+
+| OS | 版 | 確かめ方 | 配布する実行ファイルへの入り方 |
+| --- | --- | --- | --- |
+| Windows x86_64 | **6.3.0** | Lean 4.36.0 のツールチェーンの `lib/libgmp.a`(1,257,966 バイト、SHA-256 `50c6c0f596274b87a7dce9ab1fb7844c4ace58a1ae0bc9dadce860ec080d77f5`)の版の文字列を、このマシンで読んだ | `flowtract-read` と `flowtract-translate` に静的リンク(`-Wl,-Bstatic -lgmp`。GMP の関数名の文字列が各 506 個)。`flowtract-model` と `flowtract-verify` は GMP の文字列を含まず、利用者のツールチェーンの `libInit_shared.dll`・`libleanshared*.dll` を読み込む。GMP はその `libInit_shared.dll` の中にある(Lean の配布物であり、Flowtract の書庫には入らない) |
+| Linux x86_64 | 6.3.0 と見られる(3 章) | 今回は確かめていない | 3・4 章のとおり、4 本すべてに静的 |
+| macOS arm64 | 6.3.0 以上(3 章)。正確な版は未確認 | 今回は確かめていない | 3・4 章のとおり、4 本すべてに静的 |
+
+ライセンスは LGPL-3.0 以降か GPL-2.0 以降の選択(3 章)。対応するソースは `gmp-6.3.0.tar.xz`(3 章の SHA-256)と、Windows では MSYS2 のパッチ(推定。3 章)。
+
+#### 再リンクに要るもの(Windows で試した)
+
+Lean のプログラムは、Lean が出力した C をツールチェーンの clang でオブジェクトにし(`.lake/build/ir/**/*.c.o.noexport`)、Lake が書く応答ファイル(`.lake/build/bin/<名前>.exe.rsp`)を `clang -o <exe> @<rsp>` に渡してリンクする。`libgmp.a` は、応答ファイルの `-L <ツールチェーン>/lib` と `-lgmp` で見つかる。
+
+試したこと(このマシンの `flowtract-read`、1 回ずつ):
+
+- 応答ファイルの先頭に `-L <別のディレクトリ>` を足し、そこに**ライブラリでないファイル**を `libgmp.a` の名前で置いた。リンカーはその別のディレクトリのファイルを読みにいき、`unknown file type` で失敗した(終了コード 1)。**利用者が用意した `libgmp.a` が、ツールチェーンのものより先に使われる**ことを示す。
+- 同じ場所にツールチェーンの `libgmp.a` の写しを置くと、リンクは終了コード 0 で実行ファイルを作った。ただし、その SHA-256 は元のビルドのものと違った(同じ GMP でも、再リンクの結果はバイト単位で一致しない)。
+
+したがって、再リンクに要るのは次のものである。
+
+1. リリースのタグの完全なソース(公開済み)と、`lean-toolchain` が指す Lean のツールチェーン(公開)。
+2. それで `lake build flowtract-read flowtract-translate` を実行すれば、オブジェクトファイルと応答ファイルができる。Flowtract がオブジェクトファイルを別に配る必要は、技術的にはない。ただし、同じオブジェクトが再生成されることは確かめていない。
+3. 改変した GMP を、同じ ABI の静的ライブラリとして作ること。**改変した GMP を実際に作ってリンクしたことはない**(今回はライブラリの置き換えが効くことだけを確かめた)。
+4. 手順(応答ファイルに `-L` を足す)は、Lake の通常の使い方ではない。`lakefile.toml` の `moreLinkArgs` で同じことができるか(引数の順序)は試していない。
+
+Linux と macOS では試していない。
+
+#### 動的リンク(GMP を書庫から外す)
+
+- Windows では、`flowtract-read` と `flowtract-translate` を `supportInterpreter = true` でビルドすれば、`flowtract-model`・`flowtract-verify` と同じく、ツールチェーンの共有ライブラリを使う形になると見込まれる。その場合、Windows の書庫には GMP が入らない(GMP は利用者が elan で入れた Lean のツールチェーンの一部になる)。実行ファイルも大きく減ると見込まれる(今は 1 本約 112 MB、共有ライブラリ形の 2 本は約 12〜13 MB)。試行の結果は 9.3 節。
+- Linux と macOS では、4 章のとおり `supportInterpreter` のプログラムにも GMP が静的に入っている。共有ライブラリで GMP を使う形にできるか(Lean のツールチェーンの共有ライブラリの構成と、起動時の探索)は試していない。
+
+#### 技術的な調査では決まらない問い
+
+1. 静的リンクした配布で、LGPL-3.0 の 4 条 (d)(0) の「Minimal Corresponding Source」と「Corresponding Application Code」は、公開リポジトリのタグのソース(とビルド手順)を指すことで足りるか。オブジェクトファイルの同梱が要るか。
+2. 再リンクの手順が Lake の通常の使い方でない(応答ファイルの編集)ことは、4 条 (d)(0) の「再リンクできる形」として足りるか。
+3. GMP のソースを、gmplib.org を指すだけでなく、同じリリースに添付する必要があるか(GPL-3.0 の 6 条 (d) の「必要な期間の入手可能性」の責任)。Windows の MSYS2 のパッチ、Linux の nixpkgs のビルドの差分も含め、何を「対応するソース」とするか。
+4. 4 条 (e) の「Installation Information」(GPL-3.0 の定義では「User Product」の場合に限られる)が、開発者向けの CLI に要るか。
+5. 書庫の大半の部分が Apache-2.0 で、GMP を LGPL-3.0 として選ぶことの表示(今は README.txt と表示文書に記載)で足りるか。
+6. Windows で GMP を書庫から外し、利用者のツールチェーンの共有ライブラリを使う形にしたとき、GMP の配布者は Lean の配布(elan)になり、Flowtract の義務が残らないと考えてよいか。
+
+#### 提案(実装者の提案、承認されていない)
+
+- Windows: `flowtract-read` と `flowtract-translate` を共有ライブラリ形にして、書庫から GMP を外す(9.3 節の試行が成立する範囲で)。製品の起動時の条件(ツールチェーンの `bin` が PATH にあること)は、`flowtract-model` と `flowtract-verify` で既に要るので、新しい条件は増えない。
+- Linux と macOS: 共有ライブラリ形にできるかを試す。できなければ、3 章の選択肢 1(版・SHA-256・パッチ・入手先の記載、ソースの添付、再リンク手順の記載と実地確認)を行う。
+- いずれも、上の問いへの専門家の確認と、所有者の判断の後に、新しい開発版の公開に進む。
+
+### 9.3 Windows で共有ライブラリ形にする試行
+
+開発リポジトリの `formal/` の写し(作業用の一時ディレクトリ。リポジトリは変えていない)で、`lakefile.toml` の `flowtract-read` と `flowtract-translate` に `supportInterpreter = true` を足してビルドした(Windows 1 台、1 回)。
+
+| 項目 | 今の形(静的) | 共有ライブラリ形 |
+| --- | --- | --- |
+| `flowtract-read.exe` の大きさ | 112,422,912 バイト | 2,542,592 バイト |
+| `flowtract-translate.exe` の大きさ | 113,433,600 バイト | 4,408,832 バイト |
+| GMP の関数名の文字列 | 各 506 個 | 0 個 |
+| 読み込む Lean の共有ライブラリ | なし | `libInit_shared.dll`、`libleanshared.dll`、`libleanshared_1.dll`(利用者のツールチェーンのもの) |
+
+- `scripts/check_read.py` を共有ライブラリ形の `flowtract-read` で実行し、終了コード 0(695 検査、70 の列挙した場合、約 26 秒)。
+- `translate` を 1 回(`mart.valid_orders`、Dataform の成果物)、共有ライブラリ形と今の形の `flowtract-translate` で実行し、どちらも終了コード 0、JSON の答えはバイト単位で一致した。`scripts/check_translate.py` の全体は実行していない。
+- **新しい条件が 1 つ増える。** ツールチェーンの `bin` が PATH にないと、共有ライブラリ形の `flowtract-read` は起動できない(試した: 共有ライブラリが見つからず終了コード 127)。今の形の `flowtract-read` は PATH に関係なく動く。`translate` は既に `flowtract-model`(共有ライブラリ形)を使うので条件は変わらないが、`read` だけを使う人には、新しい条件になる。製品のシェルは、検証器についてはこの失敗を説明する文を持つが、`read` と `translate` の起動の失敗について同じ説明があるかは確かめていない。
+- Linux と macOS では試していない。
+
+## 10. 出典
 
 - 書庫: v0.1.0-dev.2 の 3 つ。実行ファイル、`licenses/`、`THIRD-PARTY-NOTICES.md`
 - Lean 4.36.0: `LICENSE`、`LICENSES`、`flake.nix`、`flake.lock`、`CMakeLists.txt`、`src/runtime/`、`script/prepare-llvm-*.sh`、`.github/workflows/`(https://github.com/leanprover/lean4)
@@ -165,4 +291,6 @@ import 表、シンボル、文字列を読んだ結果である。
 - glibc 2.26: `csu/elf-init.c`、`nptl/pthread_atfork.c`、`sysdeps/x86_64/start.S`、`sysdeps/x86_64/crti.S`
 - GCC: `COPYING.RUNTIME`(5.3.0、7.3.0、11.4.0 で同一)
 - GoogleSQL 2026.12.2 のソース書庫、`analyzer/THIRD-PARTY-NOTICES.md`
-- Microsoft: https://visualstudio.microsoft.com/license-terms/ (Enterprise / Professional 2026、Build Tools 2026)、https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution
+- Microsoft: https://visualstudio.microsoft.com/license-terms/ (Community 2026、Enterprise / Professional 2026、Build Tools 2026 の英語版の条項、各 `…_ENU-2-1.docx`。9 章で読んだ)、https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution 、https://learn.microsoft.com/en-us/legal/windows-sdk/redist 、Windows SDK 10.0.26100.0 の `Licenses/10.0.26100.0/sdk_license.rtf`、https://learn.microsoft.com/en-us/cpp/c-runtime-library/crt-library-features 、https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files 、https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment 、https://devblogs.microsoft.com/cppblog/updates-to-visual-studio-build-tools-license-for-c-and-cpp-open-source-projects/
+- GitHub のランナー: https://github.com/actions/runner-images の `images/windows/Windows2025-VS2026-Readme.md`
+- 先行事例(9 章): astral-sh/uv の `.cargo/config.toml` と `dist-workspace.toml`、BurntSushi/ripgrep の `.cargo/config.toml` と `.github/workflows/release.yml`、sharkdp/fd と sharkdp/bat の `.cargo/config.toml` と `.github/workflows/CICD.yml`、denoland/deno の `.cargo/config.toml`、rust-lang/rustup の `.github/workflows/ci.yaml`、starship/starship の `.cargo/config.toml` と `.github/workflows/release.yml`。いずれも 2026-12-18 時点の既定のブランチ
