@@ -23,8 +23,8 @@ reading_phrase vaPropAssumptions (p : Proposition) : "{p}に明示した前提�
 reading_phrase vaRefOf (cs : List ConstInfo) (n : Lean.Name) : "{cs}から引いた、名前{n}の定数の参照（名前の文字列と内容の識別値の組）"
   note "名前が見つからなければ、識別値は空の文字列になる。その識別値を持つ定義は無い。" := refOf cs n
 reading_phrase vaPropKind (p : Proposition) : "{p}の種類" := p.kind
-reading_phrase vaWithoutDescriptions (s : System) : "{s}から説明をすべて取り除いた要件体系"
-  note "対象、表題、目的、条件の文、命題、前提は元のまま。" := s.withoutDescriptions
+reading_phrase vaWithoutDisplay (s : System) : "{s}から人に見せる文（題名、目的、条件の文、説明）をすべて取り除いた要件体系"
+  note "対象、要件と条件の識別子と並び、命題、前提は元のまま。" := s.withoutDisplay
 reading_noun vaEvidence : "証拠の宣言"
   note "プロジェクトが命題 1 つについて書く証拠 1 件。命題の識別子と種類、証明の定理の名前、使う前提の名前、前提が同時に成り立ちうることを示す定理の名前、反例のデータの定数の名前（任意）。書くのは名前だけで、中身は検証のたびに確かめる。" := Evidence
 reading_phrase vaPropStatement (p : Proposition) : "{p}の要件の文の定数名" := p.statement
@@ -44,8 +44,8 @@ reading_noun vaCondition : "要件の条件"
 reading_phrase vaConditionPropositions (c : Condition) : "{c}の形式命題一覧" := c.propositions
 reading_phrase vaRunProposition (s : System) : "{s}の正常実行の命題（作成者の命題が無ければ値なし）"
   note "Flowtract が加える命題。種類は成功の保証で、前提は要件体系が明示した前提のすべて。文には、最初の命題の文を挙げる。" := s.runProposition
-reading_phrase vaRequirementWithoutDescriptions (r : Requirement) : "{r}から説明を取り除いた要件"
-  note "要件の説明と、その条件の説明を取り除く。識別子、題名、目的、条件の文、命題は元のまま。" := r.withoutDescriptions
+reading_phrase vaRequirementWithoutDisplay (r : Requirement) : "{r}から人に見せる文を取り除いた要件"
+  note "要件の題名・目的・説明と、その条件の文と説明を取り除く。識別子、条件の並び、命題は元のまま。" := r.withoutDisplay
 reading_phrase vaSystemDescription (s : System) : "{s}の説明" := s.description
 reading_phrase vaPropId (p : Proposition) : "{p}の識別子" := p.id
 reading_noun vaConstInfo : "読み取った定数の項目"
