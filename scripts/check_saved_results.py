@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""End-to-end check of `flowtract verify --save-result` and `flowtract docs --results` on the shop fixture (trust boundary, not a proof).
+
+    python scripts/check_saved_results.py <flowtract-dev executable> <flowtract-verify executable>
+                                          <flowtract-model executable> <analyzer bundle dir> <testdata/shop dir>
+                                          [--answers <dir>]
+
+Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built, as scripts/check_verify.py
+(whose copies of the fixture projects it uses). `--answers <dir>` copies the two saved results of the first
+section into the directory named, for a comparison between machines.
+
+What a saved result contains, when one is accepted, and what it has to do with the present object is decided by
+the definitions of `Flowtract.Verify.Saved`, and the theorems there say what those decisions mean; this script
+repeats none of them. It checks what no theorem covers: that the bytes the product writes are the same in two
+runs and contain no path of the machine and no time; that the identifications computed by the run that verified
+(from the build area) and by `docs` (from the build of the user and the source files as they are) are equal when
+nothing was changed, and that a changed artifact, proof or requirement arrives as a difference of the
+identification it belongs to — a source edited without a new build of the user as a difference of the sources;
+that files that were altered, are of another version or contradict themselves (also when the hash of the first
+line was computed again: a result made "established", a notice or a first line written by hand) reach the
+refusal; that a result is not saved inside the Lean project; that the writing follows
+the rules for generated files; that the catalog carries the results, and that `verify` takes none.
+"""
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_verify as cv  # noqa: E402
+from check_verify import AXES, ORDERS, REPO, TEST, VALID_ORDERS, Made, Runner, check, proofs_file, replace_in, says_established, text  # noqa: E402
+from check_translate import fixture_state, lean_environment  # noqa: E402
+
+NAME = VALID_ORDERS + ".flowtract-result.json"
+SCHEMA = "flowtract-saved-result/2"
+ALL = ["configuration", "sources", "specification", "schemas", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
+
+
+def docs(r, project, out, args=()):
+    """`flowtract docs` (as `flowtract-dev catalog`): exit code, output, and the saved results of the catalog."""
+    command = [str(r.dev), "catalog", "--generator", str(r.generator), "--verifier", str(r.verifier), "--requirements", str(project), "--out", str(out), *[str(a) for a in args]]
+    p = subprocess.run(command, capture_output=True, env=r.env)
+    cv.LAST = [command[1:], p.returncode, p.stdout, p.stderr, False]
+    r.runs += 1
+    part = Path(out) / "results.json"
+    return p.returncode, p.stdout + p.stderr, json.loads(part.read_text(encoding="utf-8")) if p.returncode == 0 and part.is_file() else None
+
+
+def lake(r, project):
+    p = subprocess.run(["lake", "build"], cwd=project, capture_output=True, env=r.env)
+    assert p.returncode == 0, text(p.stdout + p.stderr)
+
+
+def different(result):
+    return [c["identification"] for c in result["comparisons"] if c["result"] == "different"]
+
+
+def missing(result):
+    return [c["identification"] for c in result["comparisons"] if c["result"] == "missing"]
+
+
+def rehashed(data):
+    """The file with the hash of its present content in the first line: what anybody can write."""
+    first, rest = data.split(b"\n", 1)
+    return re.sub(rb"[0-9a-f]{64}", hashlib.sha256(rest).hexdigest().encode(), first) + b"\n" + rest
+
+
+class Run:
+    def __init__(self, r, made, tmp):
+        self.r, self.made, self.tmp, self.count = r, made, tmp, 0
+
+    def fresh(self, name="out"):
+        self.count += 1
+        return self.tmp / f"{name}-{self.count}"
+
+    def shown(self, framework, project, results, compiled=None, what=""):
+        """The one saved result as the catalog shows it, compared with the compiled artifacts."""
+        code, said, found = docs(self.r, project, self.fresh("catalog"), ["--results", results, "--framework", framework, *AXES, *(compiled or self.r.artifacts(framework))])
+        ok = check(code == 0 and found is not None and len(found) == 1, f"{what}: docs ends with 0 and the catalog has one saved result (exit {code}: {text(said)[:300]})")
+        return found[0] if ok else {"correspondence": None, "comparisons": [], "result": {}}
+
+
+def check_saving(x, framework, answers):
+    print(f"{framework}: a result saved twice and read back")
+    r = x.r
+    project = x.made.project(framework, f"saved-{framework}")
+    first, second = x.fresh("results"), x.fresh("results")
+    code, out, err = r.run("verify", [*r.pipeline(framework, project), "--save-result", first])
+    plain = r.run("verify", r.pipeline(framework, project))
+    file = first / NAME
+    if not check(code == 0 and file.is_file() and [f.name for f in first.iterdir()] == [NAME], f"{framework}: verify --save-result ends with 0 and writes {NAME} and nothing else (exit {code}: {text(err)[:300]})"):
+        return None
+    check((code, out) == plain[:2], f"{framework}: the exit code and the report are those of a run without --save-result")
+    check("can be confidential" in text(err) and "confidential" not in text(plain[2]), f"{framework}: the run that saves warns that the file can be confidential")
+    r.run("verify", [*r.pipeline(framework, project), "--save-result", second])
+    data = file.read_bytes()
+    check(data == (second / NAME).read_bytes(), f"{framework}: two runs save the same bytes")
+    if answers is not None:
+        (answers / f"saved-{framework}.json").write_bytes(data)
+    check(b"\r" not in data and data.endswith(b"\n}\n"), f"{framework}: the lines of the file end with a line feed, the last one too")
+    content = data.decode("utf-8")
+    places = [x.tmp, r.shop, REPO, Path.home(), project]
+    check(not any(s in content.replace("\\\\", "/") for p in places for s in (p.as_posix(), p.resolve().as_posix())), f"{framework}: no path of this machine is in the file")
+    check(not re.search(r"\b20\d\d-\d\d-\d\d|\b\d\d:\d\d:\d\d\b", content), f"{framework}: no time is in the file")
+    saved = json.loads(content)
+    check(saved["schema"] == SCHEMA and saved["established"] is True and saved["exit"] == 0, f"{framework}: the document is {SCHEMA}, established, exit 0")
+    check(all(p["result"] == "proved" for p in saved["propositions"]) and saved["normalExecution"]["result"] == "proved", f"{framework}: the results of the propositions and of normal execution are in it")
+    node = saved["implementation"]["closure"][0]
+    check("WHERE NOT is_cancelled AND 0 < amount_cents" in node["sql"] and node["dependencies"] == ["flowtract-fixture.raw.orders"], f"{framework}: the compiled SQL of the target, line by line, and its dependencies are in it")
+    # reading back
+    lake(r, project)
+    shown = x.shown(framework, project, first, what=f"{framework}, nothing changed")
+    check(shown["correspondence"] == "corresponds" and [c["identification"] for c in shown["comparisons"]] == ALL, f"{framework}: the unchanged project and artifacts correspond, with every identification listed ({shown['correspondence']}: {different(shown)}, {missing(shown)})")
+    check(shown["result"].get("propositions") == saved["propositions"] and shown["result"].get("implementation") == saved["implementation"], f"{framework}: the catalog carries the content of the saved result")
+    code, said, found = docs(r, project, x.fresh("catalog"), ["--results", first])
+    check(code == 0 and found[0]["correspondence"] == "cannotBeConfirmed" and missing(found[0]) == ["configuration", "implementation"] and not different(found[0]),
+          f"{framework}: without compiled artifacts the correspondence cannot be confirmed, for the configuration and the implementation (exit {code})")
+    return project, first, data
+
+
+def check_changes(x, project, results):
+    print("changes after the result was saved")
+    r = x.r
+    changed = x.fresh("changed") / "compile.json"
+    changed.parent.mkdir(parents=True)
+    source = (r.real / "dataform" / "compile.json").read_text(encoding="utf-8")
+    assert source.count("0 < amount_cents") >= 1
+    changed.write_text(source.replace("0 < amount_cents", "1 < amount_cents"), encoding="utf-8", newline="\n")
+    s = x.shown("dataform", project, results, ["--compiled", changed], "changed SQL")
+    check(s["correspondence"] == "needsReverification" and different(s) == ["implementation"], f"another compiled SQL needs re-verification, for the implementation ({different(s)})")
+    # the proof text is replaced under the same names and statements
+    before = proofs_file(project).read_text(encoding="utf-8")
+    cv.set_proofs(project, cv.SAT + f"\n\ntheorem rowsFromOrders : {cv.GOAL} := by sorry", cv.ITEM % "")
+    lake(r, project)
+    s = x.shown("dataform", project, results, what="changed proof")
+    check(s["correspondence"] == "needsReverification" and different(s) == ["sources", "proofs"], f"a proof replaced by sorry needs re-verification, for the sources and the proofs ({different(s)})")
+    proofs_file(project).write_text(before, encoding="utf-8", newline="\n")
+    # a module of the proofs that was never compiled
+    lake(r, project)
+    toml = (project / "flowtract.toml").read_text(encoding="utf-8")
+    replace_in(project / "flowtract.toml", f'["{TEST}.Proofs"]', f'["{TEST}.Proofs", "{TEST}.NotCompiled"]')
+    s = x.shown("dataform", project, results, what="proofs not compiled")
+    check(s["correspondence"] == "needsReverification" and missing(s) == ["proofs"] and different(s) == ["sources"], f"with a changed flowtract.toml the sources differ, and the proofs that are not compiled cannot be compared ({missing(s)}, {different(s)})")
+    check(not any(p.as_posix() in json.dumps(s).replace("\\\\", "/") for p in (x.tmp, x.tmp.resolve(), REPO)), "the reason why an identification is missing names no path of this machine")
+    (project / "flowtract.toml").write_text(toml, encoding="utf-8", newline="\n")
+    lake(r, project)
+    # the requirement
+    requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
+    old = requirements.read_text(encoding="utf-8")
+    m = re.search(r'title := "', old)
+    assert m
+    requirements.write_text(old[:m.end()] + "changed " + old[m.end():], encoding="utf-8", newline="\n")
+    # edited and not compiled again: the build of the user is that of the saved result (the probe of the review)
+    s = x.shown("dataform", project, results, what="changed requirement, not compiled")
+    check(s["correspondence"] == "needsReverification" and different(s) == ["sources"], f"a requirement edited and not compiled again needs re-verification, for the sources ({different(s)})")
+    lake(r, project)
+    s = x.shown("dataform", project, results, what="changed requirement")
+    check(s["correspondence"] == "needsReverification" and "specification" in different(s) and "sources" in different(s), f"a changed requirement needs re-verification, for the sources and the specification ({different(s)})")
+    # a file added to the project, not read by any module
+    extra = project / "notes.txt"
+    extra.write_text("a note\n", encoding="utf-8", newline="\n")
+    s = x.shown("dataform", project, results, what="a file added")
+    check(s["correspondence"] == "needsReverification" and different(s) == ["sources", "specification"], f"a file added to the project is a difference of the sources ({different(s)})")
+    extra.unlink()
+    requirements.write_text(old, encoding="utf-8", newline="\n")
+    lake(r, project)
+
+
+def check_refusals(x, project, data):
+    print("files that are not read")
+    r = x.r
+    swap = lambda a, b: data.replace(a, b, 1)
+    doubled = swap(b'\n  "established": true,', b'\n  "established": true,\n  "established": true,')
+    cases = [
+        ("changed", swap(b'"established": true', b'"established": false'), "changed after it was written"),
+        ("another version", rehashed(swap(SCHEMA.encode(), b"flowtract-saved-result/1")), "flowtract-saved-result/1"),
+        ("another document", rehashed(swap(SCHEMA.encode(), b"flowtract-verify-output/3")), "flowtract-verify-output/3"),
+        ("contradictory", rehashed(swap(b'\n  "exit": 0,', b'\n  "exit": 1,')), "contradicts itself"),
+        ("a notice written by hand", rehashed(swap(b'"This is a record of one verification', b'"AUTHENTIC: Flowtract certifies this record of one verification')), "contradicts itself"),
+        ("a first line written by hand", rehashed(swap(b'"VERIFICATION ESTABLISHED: every', b'"VERIFICATION CONFIRMED: every')), "contradicts itself"),
+        ("a trust statement left out", rehashed(swap(b'\n  "trustBoundary": [\n    "', b'\n  "trustBoundary": [\n    "(left out) ')), "contradicts itself"),
+        ("a source file shown otherwise", rehashed(swap(b'"path": "lakefile.toml"', b'"path": "lakefile2.toml"')), "identification of the sources"),
+        ("other SQL shown", rehashed(swap(b"0 < amount_cents", b"9 < amount_cents")), "identification of the implementation"),
+        ("a member more", rehashed(swap(b'\n  "established"', b'\n  "approved": true,\n  "established"')), "members"),
+        ("a key twice", rehashed(doubled), "cannot be used"),
+        ("not JSON", data[:200], "cannot be used"),
+    ]
+    for name, content, word in cases:
+        assert content != data, name
+        directory, out = x.fresh("refused"), x.fresh("catalog")
+        directory.mkdir()
+        (directory / NAME).write_bytes(content)
+        code, said, _ = docs(r, project, out, ["--results", directory])
+        check(code == 3 and word in text(said) and not (out / "catalog.json").exists(), f"{name}: docs ends with 3 and a reason and writes no catalog (exit {code}: {text(said)[:300]})")
+    directory = x.fresh("refused")
+    directory.mkdir()
+    code, _, _ = docs(r, project, x.fresh("catalog"), ["--results", directory])
+    check(code == 3, f"a directory without a saved result ends with 3 (exit {code})")
+    (directory / NAME).write_bytes(data)
+    (directory / ("copy-" + NAME)).write_bytes(data)
+    code, _, _ = docs(r, project, x.fresh("catalog"), ["--results", directory])
+    check(code == 3, f"two files about one target end with 3 (exit {code})")
+    (directory / ("copy-" + NAME)).unlink()
+    (directory / NAME).write_bytes(data.replace(b"\n", b"\r\n"))
+    s = x.shown("dataform", project, directory, what="other line ends")
+    check(s["correspondence"] == "corresponds", "a file whose line ends were converted is still read")
+
+
+def check_writing(x, project):
+    print("where and over what a result is saved")
+    r = x.r
+    results = x.fresh("results")
+    base = [*r.pipeline("dataform", project), "--save-result"]
+    codes = [r.run("verify", [*base, results])[0] for _ in range(2)]
+    check(codes == [0, 0], f"a saved result nobody changed is replaced by the next run ({codes})")
+    file = results / NAME
+    data = file.read_bytes()
+    file.write_bytes(data.replace(b'"target"', b'"target" ', 1))
+    mine = file.read_bytes()
+    code, out, err = r.run("verify", [*base, results])
+    check(code == 3 and file.read_bytes() == mine and not says_established(out, err), f"a saved result somebody changed is not replaced, and the run ends with 3 (exit {code})")
+    code, _, _ = r.run("verify", [*base, results, "--overwrite", "yes"])
+    check(code == 0 and file.read_bytes() == data, f"with --overwrite yes it is replaced (exit {code})")
+    for place in (project, project / ".flowtract" / "results", project / ".lake" / "results", project / "results", project / "Shop"):
+        code, _, err = r.run("verify", [*base, place])
+        check(code == 3 and not (place / NAME).exists(), f"nothing is saved into a place the run reads or inside the Lean project ({place.name}: exit {code})")
+    check("outside the Lean project" in text(err), f"the refusal of a place inside the project says what to do ({text(err)[:300]})")
+    # the report and the saved result in one run
+    out_dir, results = x.fresh("report"), x.fresh("results")
+    code, _, _ = r.run("verify", [*base, results, "--out", out_dir, "--format", "json"])
+    check(code == 0 and (out_dir / "flowtract-verify-report.json").is_file() and (results / NAME).read_bytes() == data, f"--out and --save-result in one run write the report and the saved result (exit {code})")
+    # wrong use
+    code, _, _ = r.run("verify", [*r.pipeline("dataform", project), "--results", results])
+    check(code == 2, f"verify has no option for saved results: wrong use (exit {code})")
+    code, _, _ = docs(r, project, x.fresh("catalog"), ["--framework", "dataform", *AXES, *r.artifacts("dataform")])
+    check(code == 2, f"docs with compiled artifacts and without --results is wrong use (exit {code})")
+
+
+def check_not_established(x, project):
+    print("results that are not established")
+    r = x.r
+    for name, query, expected, saves in [
+        ("the filter is gone", f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}", 1, True),
+        ("unsupported SQL", f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} ORDER BY order_id LIMIT 3", 4, False),
+    ]:
+        compiled = cv.sql(query)(project, x.made)
+        compiled = compiled if isinstance(compiled, list) else ["--compiled", compiled]
+        results = x.fresh("results")
+        code, out, err = r.run("verify", [*r.pipeline("dataform", project, compiled), "--save-result", results])
+        check(code == expected and (results / NAME).is_file() == saves, f"{name}: verify ends with {expected}, and a result is {'saved' if saves else 'not saved, because the run has no report'} (exit {code}: {text(err)[:300]})")
+        if saves:
+            saved = json.loads((results / NAME).read_bytes())
+            check(saved["established"] is False and saved["exit"] == expected and saved["reason"]["code"] != "established", f"{name}: the saved result says that it is not established, with the reason")
+            s = x.shown("dataform", project, results, compiled, name)
+            check(s["correspondence"] == "corresponds" and s["result"].get("established") is False, f"{name}: a result that is not established can correspond to the present object, and stays not established")
+            # made "established" by hand, the hash of the first line computed again (the probe of the review)
+            data = (results / NAME).read_bytes()
+            forged = data.replace(b'\n  "established": false,', b'\n  "established": true,', 1).replace(b'\n  "exit": 1,', b'\n  "exit": 0,', 1).replace(b'"result": "notProved"', b'"result": "proved"')
+            forged = re.sub(rb'\n  "message": "VERIFICATION NOT ESTABLISHED for [^\n]*', b'\n  "message": "VERIFICATION ESTABLISHED: every formal proposition of the requirement system is proved.",', forged, count=1)
+            directory = x.fresh("forged")
+            directory.mkdir()
+            (directory / NAME).write_bytes(rehashed(forged))
+            code, said, _ = docs(r, project, x.fresh("catalog"), ["--results", directory, "--framework", "dataform", *AXES, *compiled])
+            check(code == 3 and "contradicts itself" in text(said), f"{name}: the result made established by hand, its hash computed again, is refused (exit {code}: {text(said)[:300]})")
+
+
+def check_counterexample(x):
+    print("a result with a counterexample")
+    r = x.r
+    project = x.made.project("dataform", "saved-counterexample")
+    toml = project / "flowtract.toml"
+    toml.write_text(toml.read_text(encoding="utf-8").replace(TEST, "Shop.CounterexampleTest"), encoding="utf-8", newline="\n")
+    results = x.fresh("results")
+    code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--save-result", results])
+    if check(code == 1 and (results / NAME).is_file(), f"verify ends with 1 and the result is saved (exit {code}: {text(err)[:300]})"):
+        found = json.loads((results / NAME).read_bytes())["counterexamples"]
+        check(len(found) >= 1 and "input" in json.dumps(found), f"the confirmed counterexample is in the saved result with its data ({len(found)})")
+        lake(r, project)
+        s = x.shown("dataform", project, results, what="counterexample")
+        check(s["correspondence"] == "corresponds" and s["result"].get("counterexamples") == found, "the catalog carries it")
+
+
+def check_page(x, project, results):
+    print("the page")
+    catalogs, site = x.fresh("catalogs"), x.fresh("site")
+    code, _, found = docs(x.r, project, catalogs / "shop", ["--results", results])
+    catalog = json.loads((catalogs / "shop" / "catalog.json").read_text(encoding="utf-8"))
+    check(code == 0 and catalog.get("savedResults") == "results.json" and "results.json" in [p[0] for p in catalog["parts"]], "catalog.json names the part with the saved results")
+    _, said, _ = docs(x.r, project, x.fresh("catalog"), ["--results", results])
+    check("can be confidential" in text(said), "docs with saved results warns that the catalog can contain confidential data")
+    product = x.r.dev.with_name(x.r.dev.name.replace("flowtract-dev", "flowtract"))
+    p = subprocess.run([str(product), "docs-site", "--catalogs", str(catalogs), "--out", str(site)], capture_output=True, env=x.r.env)
+    check(p.returncode == 0 and (site / "flowtract-catalog.html").is_file(), f"docs-site assembles a catalog with saved results ({text(p.stderr)[:300]})")
+    p = subprocess.run([sys.executable, str(REPO / "scripts" / "check_catalog.py"), str(site / "flowtract-catalog.html"), str(catalogs)], capture_output=True)
+    check(p.returncode == 0, f"check_catalog.py accepts the page ({text(p.stdout)[-300:]})")
+    plain = x.fresh("catalog")
+    code, _, found = docs(x.r, project, plain)
+    check(code == 0 and found is None and "savedResults" not in json.loads((plain / "catalog.json").read_text(encoding="utf-8")), f"without --results the catalog has no such part (exit {code})")
+
+
+def main():
+    if sys.version_info < (3, 10):
+        print("this script needs Python 3.10 or later; found Python " + sys.version.split()[0])
+        return 2
+    sys.stdout.reconfigure(errors="replace", line_buffering=True)
+    args = sys.argv[1:]
+    answers = None
+    if len(args) == 7 and args[5] == "--answers":
+        answers = Path(args[6])
+        answers.mkdir(parents=True, exist_ok=True)
+        args = args[:5]
+    if len(args) != 5:
+        print(__doc__)
+        return 2
+    shop, formal = Path(args[4]).resolve(), REPO / "formal"
+    r = Runner(args[0], args[1], args[2], args[3], shop, lean_environment(formal))
+    before, started = fixture_state(shop), time.perf_counter()
+    with tempfile.TemporaryDirectory(prefix="flowtract-check-saved-") as tmp:
+        tmp = Path(tmp)
+        made = Made(tmp / "projects", shop, formal)
+        made.tmp.mkdir(parents=True, exist_ok=True)
+        x = Run(r, made, tmp)
+        check_saving(x, "dbt", answers)
+        saved = check_saving(x, "dataform", answers)
+        if saved:
+            project, results, data = saved
+            check_refusals(x, project, data)
+            check_page(x, project, results)
+            check_writing(x, project)
+            check_not_established(x, project)
+            check_changes(x, project, results)
+        check_counterexample(x)
+    check(fixture_state(shop) == before, "no file of the fixture was changed or added by the runs")
+    print(f"{cv.CHECKS} checks, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
+    if cv.FAILURES:
+        print(f"CHECK FAILED ({len(cv.FAILURES)}):")
+        for f in cv.FAILURES:
+            print("  -", f)
+        return 1
+    print("CHECK PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

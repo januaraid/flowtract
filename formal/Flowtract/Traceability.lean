@@ -30,6 +30,7 @@ import Flowtract.Schema.Json
 import Flowtract.Schema.Import
 import Flowtract.Translate.Sound
 import Flowtract.Verify.EndToEnd
+import Flowtract.Verify.Saved
 import Flowtract.Verify.Render
 import Flowtract.Examples.Dml
 
@@ -196,6 +197,9 @@ def requirements : List Entry := [
       { title := "目的のツリーと要件の一覧に構造上の問題が報告されないなら、識別子は一意で、どの目標も根に届き、参照はただ 1 つの要件を指す", about := "構造上の問題は報告するだけで、検証の成否の条件にはしない（検証の成立の条件が、目的のツリーを入力に持たないことによる。定義の形によるもので、この命題は述べない）。目的と要件のつながりが妥当かどうかも、この命題は述べない。", statements := [``Flowtract.Catalog.outline_wellformed] },
       { title := "要件の表示は、検証報告にも実装の指定にも左右されない", about := "報告と実装を与えても与えなくても、ページの分類・要件の表示・Lean の文は同じである。報告が無ければ、どのページの結果も空（検証結果は提供されていない）である。", statements := [``Flowtract.Catalog.catalog_without_results] },
       { title := "結果を「この要件とこの実装のもの」と表示するのは、対応が確認できたときだけである", about := "その報告は与えられた報告の 1 つで、最終テーブルと仕様の本文の識別子が仕様のものと一致し、実装の識別がカタログ生成時に指定されたものと一致する。実装を指定しなければ、どの結果もそう表示されない。", statements := [``Flowtract.Catalog.current_identified, ``Flowtract.Catalog.no_current_without_implementation] },
+      { title := "保存された検証結果が「記録された識別がすべて一致する」と表示されるのは、比べる識別のすべてが両方にあり、すべて等しいときだけである", about := "比べるのは、構成（フレームワーク・方言・エンジン）、ソースファイル（`verify` が写したファイルのパスと SHA-256 の一覧）、形式仕様、宣言スキーマ、実装、証明、プロジェクトとツールの意味論、解析器の 9 つである。1 つでも違えば「再検証が必要」と表示する。ソースファイルの一覧の識別が違えば、ほかがどうであっても「再検証が必要」である。違いは無いが、比べられないものが 1 つでもあれば「一致を確認できない」と表示する。一致は、カタログを生成した時点に、記録された識別と、そのときの対象から計算した識別が等しかったということであり、検証のやり直しではなく、保存された結果の内容が正しいことも、Flowtract が書いたものであることも示さない。現在のソースファイルの一覧が `verify` の写す規則どおりに作られていること、形式仕様などの識別をコンパイル済みのプロジェクトから計算するコードは、製品の実装である。", statements := [``Flowtract.Verify.Saved.corresponds_iff, ``Flowtract.Verify.Saved.needsReverification_iff, ``Flowtract.Verify.Saved.missing_not_corresponds, ``Flowtract.Verify.Saved.sources_differ] },
+      { title := "保存された検証結果として読むのは、知っている形式と版の、矛盾の無い文書だけである", about := "1 行目のハッシュ値が残りの内容と合い、成立したか・終了コード・理由・最初の行が、条件と命題の結果から計算したとおりで、読み手への注意と信頼境界の文がこの版の決まった文で、「成立」なら証明されていない命題も反例も無く、表示する SQL と依存先が記録された実装の識別どおりで、並べたソースファイルが記録されたソースの識別どおりのものに限る。それ以外は、理由を付けて断る。ハッシュ値はだれでも計算できるので、改ざんが無いことの保証ではない。", statements := [``Flowtract.Verify.Saved.read_accepted, ``Flowtract.Verify.Saved.consistent_expected] },
+      { title := "`verify` には、保存された検証結果を読む場所を指すオプションが無い", about := "保存された結果の場所を指すオプションは `verify` のオプションではなく、それも保存先のオプションも、`verify` が読む場所を指すオプションに入らない。これはコマンドラインについての事実だけである。保存された結果が新しい検証の入力にならないことは、設計による（検証の入力に、その項目が無い。保存先が Lean プロジェクトやローカルのパッケージの中なら、何も実行する前に断る。これは製品の実装である）。プロジェクトのコードが実行中にファイルを読むことは、従来どおり信頼境界である。", statements := [``Flowtract.Verify.Saved.no_input_of_verify] },
       { title := "比較は、比較対象が与えられたときだけ、与えられた 2 つの集合について行う", about := "比較対象が無ければ差分は無い。比較対象を与えても、ページは変わらない。差分の内容は REQ-43 が扱う。", statements := [``Flowtract.Catalog.catalog_without_baseline] },
       { title := "検証が成立したとき、表示される命題と前提は、証明された命題と前提である", about := "検査器が健全で、検証の実装が成立の条件を満たすという仮定のもとで、表示される命題は仕様の命題であり、表示される文と前提についての証明目標が成り立ち、その前提は同時に成り立ちうる。", statements := [``Flowtract.Review.shown_is_proved] },
       { title := "カタログは、AI・サーバー・証明を使わずに、同じ入力から同じ内容の、1 つの自己完結した HTML として生成される", about := "生成器と描画の動作である。製品の実装の検査に委ねる。", statements := [] }],
@@ -492,8 +496,8 @@ def requirements : List Entry := [
     purpose := "検証ツールが、利用者のプロジェクトや要件の正本を書き換えてしまうと、業務環境で安心して使えない。そこで、操作ごとに許される作用を定め、ファイルの書き込みは、利用者が明示した出力先だけに限る。",
     subject := "コマンドの各操作に許される、ファイルの読み書き。",
     guarantees := [
-      { title := "出力先を指定しない限り、ファイルへの書き込みは許可されない", about := "ファイルの作成も置き換えも許可されない。", statements := [``Flowtract.Effects.no_write_without_out] },
-      { title := "許可される書き込みは、呼び出しが指定した出力先の、単純な名前のファイルだけである", about := "単純な名前とは、英数字と「-」「_」「.」だけから成り、空でなく、「.」「..」でもない名前である。", statements := [``Flowtract.Effects.write_confined] },
+      { title := "出力先を指定しない限り、ファイルへの書き込みは許可されない", about := "出力先は、生成物の出力先（--out）と、検証結果を保存する場所（--save-result、`verify` だけにある）の 2 つである。どちらも指定しなければ、ファイルの作成も置き換えも許可されない。", statements := [``Flowtract.Effects.no_write_without_out, ``Flowtract.Effects.save_only_verify] },
+      { title := "許可される書き込みは、呼び出しが指定した出力先か保存先の、単純な名前のファイルだけである", about := "単純な名前とは、英数字と「-」「_」「.」だけから成り、空でなく、「.」「..」でもない名前である。", statements := [``Flowtract.Effects.write_confined] },
       { title := "入力には書き込まない", about := "その操作が読み取るディレクトリ（仕様、プロジェクト、比較対象、与えられた結果、検査する成果物）では、ファイルの作成も置き換えも許可されない。", statements := [``Flowtract.Effects.inputs_not_written] },
       { title := "既存のファイルは、明示のオプションなしに置き換えない", about := "", statements := [``Flowtract.Effects.no_overwrite_unless_explicit] },
       { title := "明示のオプションなしに置き換えるのは、生成したまま誰も変更していないファイルだけである", about := "生成したファイル（証明目標の Lean モジュール、作業パッケージ、作業の指示）の 1 行目は、残り全体のハッシュ値を持つ（書き方は、ファイルの種類ごとに決まっている）。印があるだけでは足りず、明示のオプションが無いときに既存のファイルが置き換えられるのは、その内容が、生成が書く内容そのもの（1 行目が、残りに対する印の行）であるときに限る。人が本体を変更したファイルは、置き換えられない。逆に、生成が書いた内容は、変更されていないと判定される（ハッシュ値の表記に改行が無いことが前提）。人が、変更した内容のハッシュ値を自分で 1 行目に書いた場合は、区別できない。", statements := [``Flowtract.Effects.writeEffect_keeps_changes, ``Flowtract.Effects.unchanged_generated, ``Flowtract.Effects.generated_unchanged, ``Flowtract.Effects.generated_unchanged_of_hash] },
@@ -645,7 +649,7 @@ def requirements : List Entry := [
     subject := "コマンドの 1 回の呼び出しで Flowtract 自身に許される作用（プログラムの起動、ファイルの読み書き）と、カタログのページでの非信頼の文字列の扱い。",
     guarantees := [
       { title := "起動が許されるのは、その操作に決められたプログラムだけである", about := "Lean の解釈プログラム、証明検査プログラム、カタログの表示モデルの生成プログラムが該当する。許可は、その操作のプログラムの一覧に入っていることと同じである。受け取った入力が、起動するプログラムを選ぶことはない。", statements := [``Flowtract.Effects.spawn_bound] },
-      { title := "書き込みが許されるのは、呼び出しが指定した出力ディレクトリの中の、単純な名前のファイルだけである", about := "単純な名前は、パスの区切り文字（スラッシュと逆スラッシュ）とコロンを含まない。", statements := [``Flowtract.Effects.write_confined, ``Flowtract.Effects.safeName_no_separator] },
+      { title := "書き込みが許されるのは、呼び出しが指定した出力ディレクトリか保存先のディレクトリの中の、単純な名前のファイルだけである", about := "単純な名前は、パスの区切り文字（スラッシュと逆スラッシュ）とコロンを含まない。", statements := [``Flowtract.Effects.write_confined, ``Flowtract.Effects.safeName_no_separator] },
       { title := "読み取りが許されるのは、その操作が読むものとして呼び出しが指定したディレクトリだけである", about := "", statements := [``Flowtract.Effects.read_confined] },
       { title := "カタログのページは、外部から来た文字列を、マークアップやスクリプトとして解釈される位置に置かない", about := "製品は、カタログのデータ（非信頼の文字列を含む）を、gzip で圧縮して Base64 にし、実行されない種類の script 要素の中に置く。表示するときは、ページにある 1 つのスクリプトが、データを展開し、テキストノードとして、または DOM の API で設定する属性の値として文書に入れる（属性の値がページ内のリンクの断片になるときは、URL 用に符号化する）。マークアップやスクリプトとして解釈される形での代入はしない。データの部分の名前は、決まった文字だけからなるものに限って、属性の値に置く。ページは、コンテンツセキュリティポリシーで、そのスクリプトとスタイル以外のものの読み込みと実行、外部との通信を禁じる。スクリプトの本文にある外部のアドレスの形の文字列は、MathML の名前空間の名前 1 つだけで、これは要素を作るときの識別子であり、読み込まれない。現在の検査（scripts/check_catalog.py）が確かめるのは、次のことである: ポリシーの内容。データの部分以外の script 要素が、決まったスクリプト 1 つだけであること。決まったスタイルの要素があること（ほかの style 要素が無いことは数えていない。ポリシーは、決まったスタイル以外を適用させない）。読み込み先を指す属性（src、href、action、srcdoc）が、組み立てたページに無いこと。データの部分が Base64 の文字だけで、展開するとカタログのデータと一致すること。スクリプトとスタイルの本文に、マークアップの代入、コードの評価、通信、外部のアドレスに当たる語が無いこと（MathML の名前空間の名前 1 件を除く）。この検査は、生成したページと本文の語の検索によるもので、証明ではない。製品の実装の検査に委ねる。", statements := [] },
       { title := "利用者の Lean コードを処理する操作があること、その副作用を制限しないこと、隔離された環境の用意が利用者の責任であることを、コマンドラインの自己記述と利用案内に明示する", about := "自己記述の注記（Cli.usageNotes）に書いてある。注記の文がこのことを取り違えなく伝えているかどうかは、命題ではない。人の判断に委ねる。", statements := [] }],

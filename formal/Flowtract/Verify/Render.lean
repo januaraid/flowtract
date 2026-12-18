@@ -145,17 +145,54 @@ def runRow (r : Report) : Option ObligationRow := r.obligations.find? fun row =>
 /-- 意味: 報告の中の、作成者の命題の行（正常実行の命題の行を除いたもの）。 -/
 def businessRows (r : Report) : List ObligationRow := r.obligations.filter fun row => !isRunKey row.key
 
-/-- 意味: 「作成者の命題はどれも証明済みで、正常実行の命題だけが証明済みでない」報告か。検証が成立
+/-- **What the first line and the reason of a report are computed from**: the conditions of
+the report in their order, and per proposition (in the order of the report) its identifier,
+whether it is the proposition of normal execution, and its result. A saved result
+(`Flowtract.Verify.Saved`) states exactly these, so that its first line and its reason can be
+computed again from the rest of it.
+
+意味: 報告の最初の行と機械可読の理由を決める情報。報告の条件（並び順のまま）と、命題ごと（報告の
+並び順）の識別子、正常実行の命題かどうか、結果。保存した検証結果も、これと同じ情報を持つので、その
+最初の行と理由を、残りの内容から計算し直せる。 -/
+structure Summary where
+  conditions : List (VerifyCondition × Bool)
+  rows : List (String × Bool × Result)
+
+/-- 意味: 報告の要約。 -/
+def Summary.of (r : Report) : Summary :=
+  { conditions := r.conditions
+    rows := r.obligations.map fun row => (row.key.1, isRunKey row.key, row.result) }
+
+/-- 意味: 要約から読み取る、検証が成立したかどうか。条件がすべて成り立つときに真。 -/
+def Summary.established (s : Summary) : Bool := s.conditions.all (·.2)
+
+/-- 意味: 要約から決まる終了コード（最初に成り立たない条件の分類のコード）。 -/
+def Summary.exitCode (s : Summary) : Nat := (exitClassOf VerifyCondition.exitClass s.conditions).code
+
+/-- 意味: 要約の中の、作成者の命題の数。 -/
+def Summary.businessCount (s : Summary) : Nat := (s.rows.filter fun x => !x.2.1).length
+
+/-- 意味: 「作成者の命題はどれも証明済みで、正常実行の命題だけが証明済みでない」要約か。検証が成立
 しない理由が、正常実行の証明が無いことだけである場合を、機械可読の理由として区別するために使う。 -/
-def onlyRunUnproved (r : Report) : Bool :=
-  (businessRows r).all (·.result == .proved) &&
-    (match runRow r with
-      | some row => row.result != .proved
+def Summary.onlyRunUnproved (s : Summary) : Bool :=
+  (s.rows.filter fun x => !x.2.1).all (·.2.2 == .proved) &&
+    (match s.rows.find? (·.2.1) with
+      | some x => x.2.2 != .proved
       | none => false)
 
-/-- 意味: 報告の中で、結果が「反例」である命題の識別子（正常実行の命題を含む）。 -/
-def refutedKeys (r : Report) : List String :=
-  (r.obligations.filter (·.result == .refuted)).map (·.key.1)
+/-- 意味: 要約の中で、結果が「反例」である命題の識別子（正常実行の命題を含む）。 -/
+def Summary.refutedKeys (s : Summary) : List String :=
+  (s.rows.filter (·.2.2 == .refuted)).map (·.1)
+
+/-- The report and its summary agree on whether it is established and on the exit code.
+
+**報告と、その要約は、成立したかどうかと終了コードが一致する。**
+
+変数:
+* `r` — 検証の報告。例: 成立した報告 -/
+theorem Summary.of_agrees (r : Report) :
+    (Summary.of r).established = r.established ∧
+      (Summary.of r).exitCode = Cli.exitCode (.verified r) := ⟨rfl, rfl⟩
 
 /-- What a confirmed counterexample is and is not; written wherever one is reported.
 
@@ -176,8 +213,8 @@ def droppedRowLimit : String :=
   "The formal model permits the failure of an expression of the select list also on a row that the WHERE filter drops (Flowtract.Sql.Query.RowErr: the model assumes no order of evaluation between the filter and the select list). So a WHERE guard does not exclude a run-time error of a select-list expression in the model, and a failing run on such a row is a confirmable counterexample to normal execution although an evaluation that filters first succeeds; such a counterexample most likely does not reproduce on BigQuery. Ways out: a stated assumption on the input, or the SAFE. form of the function."
 
 /-- 意味: 反例が確認された報告の、最初の行に書く理由。 -/
-def counterexampleHeadline (r : Report) : String :=
-  "a counterexample in the formal model was confirmed for " ++ ", ".intercalate (refutedKeys r) ++
+def counterexampleHeadline (s : Summary) : String :=
+  "a counterexample in the formal model was confirmed for " ++ ", ".intercalate s.refutedKeys ++
     ": an input that satisfies the declared schemas (exact columns, declared types, no NULL in a REQUIRED column) and the stated assumptions, and a run the formal model permits on it, that violates the proposition (see the report; this is not a reproduction on BigQuery)"
 
 /-- What normal execution means, in one sentence; written wherever its result is reported.
@@ -192,6 +229,29 @@ def runUnprovedText : String :=
 
 /-! ## The first line -/
 
+/-- The words that say what "proved" means, at the end of the first line of a report. -/
+def provedScope : String :=
+  " \"Proved\" means: proved by a Lean proof, for the formal model of the given compiled artifacts, under the listed assumptions and outside premises; nothing was confirmed on real data, and no release decision is made."
+
+/-- **The first line of a report**, from its summary (`headline` of a report is this).
+
+意味: 報告の最初の行を、報告の要約から作ったもの。 -/
+def verifiedHeadline (target : String) (s : Summary) : String :=
+  if s.established then
+    "VERIFICATION ESTABLISHED: every formal proposition of the requirement system of " ++ target ++
+      " (" ++ toString s.businessCount ++ ") is proved, and so is the normal execution of the pipeline under the stated assumptions." ++ provedScope
+  else
+    "VERIFICATION NOT ESTABLISHED for " ++ target ++ ": " ++
+      (match firstFailed s.conditions with
+        | some .obligations =>
+          if s.refutedKeys != [] then counterexampleHeadline s
+          else if s.onlyRunUnproved then
+            "every formal proposition of the requirement system (" ++ toString s.businessCount ++
+              ") is proved, but " ++ runUnprovedText
+          else conditionText .obligations
+        | some k => conditionText k
+        | none => "a condition of the verification does not hold") ++ "." ++ provedScope
+
 /-- **The first line of every answer of `verify`.** ESTABLISHED only for a report in which
 every condition holds; everything else is NOT ESTABLISHED, with what kind of end it is.
 
@@ -203,23 +263,8 @@ every condition holds; everything else is NOT ESTABLISHED, with what kind of end
 
 例: 命題 3 件がすべて証明済みなら `VERIFICATION ESTABLISHED: …`。 -/
 def headline (target : String) (o : Cli.Outcome) : String :=
-  let scope := " \"Proved\" means: proved by a Lean proof, for the formal model of the given compiled artifacts, under the listed assumptions and outside premises; nothing was confirmed on real data, and no release decision is made."
   match o with
-  | .verified r =>
-    if r.established then
-      "VERIFICATION ESTABLISHED: every formal proposition of the requirement system of " ++ target ++
-        " (" ++ toString (businessRows r).length ++ ") is proved, and so is the normal execution of the pipeline under the stated assumptions." ++ scope
-    else
-      "VERIFICATION NOT ESTABLISHED for " ++ target ++ ": " ++
-        (match r.exitReason with
-          | some .obligations =>
-            if refutedKeys r != [] then counterexampleHeadline r
-            else if onlyRunUnproved r then
-              "every formal proposition of the requirement system (" ++ toString (businessRows r).length ++
-                ") is proved, but " ++ runUnprovedText
-            else conditionText .obligations
-          | some k => conditionText k
-          | none => "a condition of the verification does not hold") ++ "." ++ scope
+  | .verified r => verifiedHeadline target (Summary.of r)
   | .failed d =>
     "VERIFICATION NOT ESTABLISHED for " ++ target ++
       ": the processing of the tool failed and nothing is concluded (" ++ d ++ "). This is not a statement about the requirements or the SQL."
@@ -254,7 +299,7 @@ def trustStatements : List String :=
     "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, and that nothing outside the dependency closure writes the tables is not established.",
     "The semantics digest identifies the formal semantics the goals are stated in. That the value built into the tool is the digest of the definitions compiled into the tool, the reading of the Lean environment it is computed from, and the hash function, are trusted.",
     "The identification of the specification, of statements, assumptions and proofs is computed from the compiled project by the verifier; it identifies what was checked and manages no versions. The report is computed from the target, the columns and the declared tables of the named statements and assumptions; their propositional content is read by the Lean kernel only.",
-    "A file in the output directory is replaced without --overwrite only when it is a file Flowtract generated and nobody has changed since: the first line of the generated goals module, of the work package and of the instruction text carries the SHA-256 of all the rest of the file, and a file whose first line is not that line for its present content is left as it is. So a change you make to a generated file is not overwritten unless you ask for it (or write the hash of the changed text into the first line yourself)." ]
+    "A file in the output directory is replaced without --overwrite only when it is a file Flowtract generated and nobody has changed since: the first line of the generated goals module, of the work package, of the instruction text and of a saved verification result carries the SHA-256 of all the rest of the file, and a file whose first line is not that line for its present content is left as it is. So a change you make to a generated file is not overwritten unless you ask for it (or write the hash of the changed text into the first line yourself)." ]
 
 /-- What a proved postcondition does not say; written next to every proposition of the
 kind `post` that is reported as proved.
@@ -945,6 +990,22 @@ def identityJson (i : Input) (g : Origin) : Json :=
       ("same", .bool (i.projectSemantics == i.toolSemantics))]),
     ("toolVersions", .arr (i.toolVersions.map fun v => .obj [("name", .str v.1), ("version", .str v.2)]))]
 
+/-- **The machine-readable reason of a report**, from its summary (`reasonJson` of a report
+is this).
+
+意味: 報告の機械可読の理由を、報告の要約から作ったもの。 -/
+def verifiedReason (s : Summary) : Json :=
+  match firstFailed s.conditions with
+  | none => .obj [("code", .str "established")]
+  | some .obligations =>
+    if s.refutedKeys != [] then
+      .obj [("code", .str "counterexample"), ("text", .str (counterexampleHeadline s)),
+        ("propositions", strs s.refutedKeys)]
+    else if s.onlyRunUnproved then
+      .obj [("code", .str "normalExecutionNotProved"), ("text", .str runUnprovedText)]
+    else .obj [("code", .str (conditionName .obligations)), ("text", .str (conditionText .obligations))]
+  | some k => .obj [("code", .str (conditionName k)), ("text", .str (conditionText k))]
+
 /-- The machine-readable reason of an end. For a report that is not established only
 because normal execution is not proved (every proposition of the author is proved), the
 code is `normalExecutionNotProved`.
@@ -953,17 +1014,7 @@ code is `normalExecutionNotProved`.
 ために成立しない報告では、コードは `normalExecutionNotProved`。 -/
 def reasonJson (o : Cli.Outcome) : Json :=
   match o with
-  | .verified r =>
-    match r.exitReason with
-    | none => .obj [("code", .str "established")]
-    | some .obligations =>
-      if refutedKeys r != [] then
-        .obj [("code", .str "counterexample"), ("text", .str (counterexampleHeadline r)),
-          ("propositions", strs (refutedKeys r))]
-      else if onlyRunUnproved r then
-        .obj [("code", .str "normalExecutionNotProved"), ("text", .str runUnprovedText)]
-      else .obj [("code", .str (conditionName .obligations)), ("text", .str (conditionText .obligations))]
-    | some k => .obj [("code", .str (conditionName k)), ("text", .str (conditionText k))]
+  | .verified r => verifiedReason (Summary.of r)
   | .failed d => .obj [("code", .str "processingFailed"), ("text", .str d)]
   | .interrupted .time => .obj [("code", .str "timeLimit")]
   | .interrupted .memory => .obj [("code", .str "memoryLimit")]
@@ -973,6 +1024,64 @@ def reasonJson (o : Cli.Outcome) : Json :=
   | .usage _ => .obj [("code", .str "usage")]
   | .checked n => .obj [("code", .str "checked"), ("problems", nat n)]
   | .delivered => .obj [("code", .str "delivered")]
+
+/-- **The members of the report that hold its results**: the conditions of an established
+verification, the result of every proposition and of normal execution, the confirmed
+counterexamples, the conditions without a proposition, the assumptions by class, the
+closure, the evidence that was not used, the outside premises. The report
+(`reportJson`) and the saved result (`Flowtract.Verify.Saved.document`) are written with the
+same members.
+
+意味: 報告のうち、結果を持つ項目の並び。検証の報告（`reportJson`）と、保存する検証結果
+（`Flowtract.Verify.Saved.document`）は、どちらもこの同じ項目で書く。 -/
+def resultMembers (i : Input) (r : Report) : List (String × Json) :=
+  [("conditions", .arr (r.conditions.map fun c =>
+      .obj [("condition", .str (conditionName c.1)), ("holds", .bool c.2)])),
+   ("propositions", .arr ((businessRows r).map (obligationJson i))),
+   ("normalExecution", match runRow r with
+      | some row => normalExecutionJson i row
+      | none => .null),
+   ("counterexamples", .arr ((confirmedCounterexamples i r).map fun x => confirmedJson i x.1 x.2)),
+   ("unformalizedConditions", .arr ((i.system.requirements.flatMap fun q =>
+      q.conditions.zipIdx.filterMap fun (c, k) =>
+        if c.propositions.isEmpty then
+          some (.obj [("condition", .str (Spec.conditionLabel q.id k)),
+            ("requirement", .str q.id), ("text", .str c.text)])
+        else none))),
+   ("assumptions", .obj
+      [("needingOutsideConfirmation", .arr (((rowsOnce r).filter
+          (·.use == .needsConfirmation)).map (assumptionJson i))),
+       ("unusedInThisRun", .arr (((rowsOnce r).filter (·.use == .unused)).map (assumptionJson i))),
+       ("undetermined", .arr (((rowsOnce r).filter
+          (·.use == .undetermined)).map (assumptionJson i))),
+       ("stated", .obj [("common", strs (i.system.commonAssumptions.map (·.toString))),
+          ("individual", .arr (i.system.runAssumptions.map fun a =>
+            .obj [("name", .str a.toString), ("propositions", strs (statedBy i a.toString))])),
+          ("text", .str statedKindsText)])]),
+   ("closure", .obj [("status", .str (closureName r.closure)),
+      ("nodes", .arr (r.nodes.map fun n =>
+        .obj [("node", .str n.name), ("definitionDigest", .str n.sql),
+          ("support", .str (supportName n.support)),
+          ("declaredUnsupported", .arr (n.declaredUnsupported.map fun d =>
+            .obj [("feature", .str d.1), ("declared", .str d.2)]))]))]),
+   ("unusedEvidence", .arr (r.unused.map fun u =>
+      .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
+        ("reason", .str (unusedName u.reason))])),
+   ("unmatchedEvidence", .arr (r.unmatched.map fun u =>
+      .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
+        ("reason", .str "the requirement system has no such proposition")])),
+   ("outsidePremises", outsidePremisesJson i r)]
+
+/-- The members of the report about what it rests on: the trust boundary, the warnings of
+the reading, the nodes outside the closure that were not analysed.
+
+意味: 報告のうち、信頼境界、読み取りの警告、解析していない閉包の外のノードの項目。 -/
+def basisMembers (i : Input) : List (String × Json) :=
+  [("trustBoundary", strs (Translate.trustStatements ++ trustStatements)),
+   ("warnings", .arr (i.translation.warnings.map fun w =>
+      .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
+   ("notAnalysed", .arr (i.translation.notAnalysed.map fun f =>
+      .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))]
 
 /-- **The verification report as a document** (`flowtract-verify-output/3`). The first
 member is the format, the second the first line (`headline`). A run without a report (a
@@ -999,49 +1108,9 @@ def reportJson (i : Input) (g : Origin) (o : Cli.Outcome) : Json :=
   let body : List (String × Json) :=
     match o with
     | .verified r =>
-      [("conditions", .arr (r.conditions.map fun c =>
-          .obj [("condition", .str (conditionName c.1)), ("holds", .bool c.2)])),
-       ("propositions", .arr ((businessRows r).map (obligationJson i))),
-       ("normalExecution", match runRow r with
-          | some row => normalExecutionJson i row
-          | none => .null),
-       ("counterexamples", .arr ((confirmedCounterexamples i r).map fun x => confirmedJson i x.1 x.2)),
-       ("unformalizedConditions", .arr ((i.system.requirements.flatMap fun q =>
-          q.conditions.zipIdx.filterMap fun (c, k) =>
-            if c.propositions.isEmpty then
-              some (.obj [("condition", .str (Spec.conditionLabel q.id k)),
-                ("requirement", .str q.id), ("text", .str c.text)])
-            else none))),
-       ("assumptions", .obj
-          [("needingOutsideConfirmation", .arr (((rowsOnce r).filter
-              (·.use == .needsConfirmation)).map (assumptionJson i))),
-           ("unusedInThisRun", .arr (((rowsOnce r).filter (·.use == .unused)).map (assumptionJson i))),
-           ("undetermined", .arr (((rowsOnce r).filter
-              (·.use == .undetermined)).map (assumptionJson i))),
-           ("stated", .obj [("common", strs (i.system.commonAssumptions.map (·.toString))),
-              ("individual", .arr (i.system.runAssumptions.map fun a =>
-                .obj [("name", .str a.toString), ("propositions", strs (statedBy i a.toString))])),
-              ("text", .str statedKindsText)])]),
-       ("closure", .obj [("status", .str (closureName r.closure)),
-          ("nodes", .arr (r.nodes.map fun n =>
-            .obj [("node", .str n.name), ("definitionDigest", .str n.sql),
-              ("support", .str (supportName n.support)),
-              ("declaredUnsupported", .arr (n.declaredUnsupported.map fun d =>
-                .obj [("feature", .str d.1), ("declared", .str d.2)]))]))]),
-       ("unusedEvidence", .arr (r.unused.map fun u =>
-          .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
-            ("reason", .str (unusedName u.reason))])),
-       ("unmatchedEvidence", .arr (r.unmatched.map fun u =>
-          .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
-            ("reason", .str "the requirement system has no such proposition")])),
-       ("outsidePremises", outsidePremisesJson i r)]
+      resultMembers i r
     | _ => []
-  .obj (head ++ body ++
-    [("trustBoundary", strs (Translate.trustStatements ++ trustStatements)),
-     ("warnings", .arr (i.translation.warnings.map fun w =>
-        .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
-     ("notAnalysed", .arr (i.translation.notAnalysed.map fun f =>
-        .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))])
+  .obj (head ++ body ++ basisMembers i)
 
 /-! ## The report as text for people -/
 
