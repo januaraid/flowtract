@@ -857,7 +857,8 @@
   function corrLine(sr) {
     var c = sr.correspondence;
     return h('div', { class: 'corr ' + (c === 'corresponds' ? 'cok' : 'cng') }, h('b', null, CORR[c] || c),
-      fold('何と何を比べたか', function () { return corrDetail(sr); }, 'sm'));
+      fold('何と何を比べたか', function () { return corrDetail(sr); }, 'sm', c !== 'corresponds'),
+      c !== 'corresponds' ? h('p', null, 'この保存された結果は、いまの要件・実装・証明についての結果として扱えない。下の内容は、保存した時点の対象についての記録である。') : null);
   }
   /* The state of a target's saved result as Lean computed it (catalog `status`): the run, the provenance, normal execution. */
   var RUN = { normal: null, invalidInput: '入力の不備', unsupported: '対応範囲外', conflictingEvidence: '食い違う証拠', interrupted: '中断', technicalAnomaly: '技術的な異常' };
@@ -1554,9 +1555,9 @@
         rs.appendChild(h('div', { class: 'otr', 'data-t': sr.target }, h('h3', null, h('code', null, sr.target)),
           ts ? targetStateLine(ts) : null,
           corrLine(sr),
-          h('p', null, '保存された結果の判定: ', x.established === true ? stateSpan('検証が成立', 'ok') : stateSpan('検証は成立していない', 'ng'), h('span', { class: 'meta' }, '　終了コード ' + x.exit + (x.reason && x.reason.code ? '（' + x.reason.code + '）' : ''))),
+          h('p', null, sr.correspondence === 'corresponds' ? '保存された結果の判定: ' : '保存した時点の対象についての判定（記録）: ', x.established === true ? stateSpan('検証が成立', 'ok') : stateSpan('検証は成立していない', 'ng'), h('span', { class: 'meta' }, '　終了コード ' + x.exit + (x.reason && x.reason.code ? '（' + x.reason.code + '）' : ''))),
           x.message ? fold('報告の最初の行（英語の原文）', function () { return h('p', { lang: 'en', class: 'msg' }, x.message); }, 'sm') : null,
-          fold('正常実行・前提・形式化されていない条件・信頼境界', function () { return targetResult(P, sr); }, 'sm', true)));
+          fold('正常実行・前提・形式化されていない条件・信頼境界', function () { return targetResult(P, sr); }, 'sm', sr.correspondence === 'corresponds')));
       });
       w.appendChild(rs);
     } else w.appendChild(h('p', { class: 'meta' }, '検証結果は与えられていない（検証が行われていないという意味ではない）。要件と条件は、結果なしでレビューできる。'));
