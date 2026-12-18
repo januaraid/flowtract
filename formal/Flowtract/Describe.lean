@@ -184,6 +184,11 @@ structure ConditionText where
 
 意味: 説明の中での役割。どの役割の文かが、読む人とビューワーに分かるようにする。 -/
 inductive Role where
+  /-- The human title of a declaration: one line that says what a formal proposition (or a
+  definition) is about. Written by the author in the documentation comment (`題名:`), shown as
+  the heading of the declaration with its Lean name beside it. It is an explanation, never a
+  proved sentence, and nothing that decides about a proof reads it. -/
+  | title
   | summary
   | scene
   | meaning
@@ -207,15 +212,15 @@ inductive Role where
 
 意味: 役割の一覧。説明の中で並べる順。 -/
 def Role.all : List Role :=
-  [.summary, .scene, .meaning, .example, .variables, .scope, .outOfScope, .confirm,
+  [.title, .summary, .scene, .meaning, .example, .variables, .scope, .outOfScope, .confirm,
    .technical, .method, .limits, .trust, .implementation, .notes, .state, .unstructured]
 
 /-- The word of a role in the data of the catalog.
 
 意味: カタログのデータの中で役割を表す語。 -/
 def Role.key : Role → String
-  | .summary => "summary" | .scene => "scene" | .meaning => "meaning" | .example => "example"
-  | .variables => "variables" | .scope => "scope" | .outOfScope => "outOfScope"
+  | .title => "title" | .summary => "summary" | .scene => "scene" | .meaning => "meaning"
+  | .example => "example" | .variables => "variables" | .scope => "scope" | .outOfScope => "outOfScope"
   | .confirm => "confirm" | .technical => "technical" | .method => "method"
   | .limits => "limits" | .trust => "trust" | .implementation => "implementation"
   | .notes => "notes" | .state => "state" | .unstructured => "unstructured"
@@ -431,6 +436,11 @@ inductive Fault where
   /-- The description cannot be read (it is not written as a literal, for example); it is
   shown as not written. -/
   | unreadable (why : String)
+  /-- The title of a declaration is not one paragraph of one line of text (it has a list, a
+  heading, or more than one paragraph). -/
+  | titleNotOneLine
+  /-- Two titles are written for one declaration. -/
+  | twoTitles
   deriving DecidableEq, Repr
 
 def blank (s : String) : Bool := s.all (·.isWhitespace)
@@ -483,11 +493,12 @@ def Fault.key : Fault → String
   | .twoSummaries => "two-summaries" | .roleNotHere _ => "role-not-here"
   | .noSuchVariable _ => "no-such-variable" | .repeatedVariable _ => "repeated-variable"
   | .malformedVariable _ => "malformed-variable" | .summaryRepeatsName => "summary-repeats-name"
-  | .unreadable _ => "unreadable"
+  | .unreadable _ => "unreadable" | .titleNotOneLine => "title-not-one-line"
+  | .twoTitles => "two-titles"
 
 /-- What the problem is about: a role, a part of the scene, a text or a variable. -/
 def Fault.subject : Fault → String
-  | .noName | .twoSummaries | .summaryRepeatsName => ""
+  | .noName | .twoSummaries | .summaryRepeatsName | .titleNotOneLine | .twoTitles => ""
   | .emptyText r | .emptyList r | .roleNotHere r => r.key
   | .bareHeading _ h => h
   | .scenePart p => p
@@ -511,6 +522,8 @@ def Fault.describe : Fault → String
   | .malformedVariable l => "a line under the label of the variables is not of the form * `name` — role, and is not shown as a variable: " ++ l
   | .summaryRepeatsName => "the summary only repeats the name (the title or the text of the condition)"
   | .unreadable w => "the description cannot be read and is shown as not written: " ++ w
+  | .titleNotOneLine => "the title is not one line of text (it has a list, a heading or more than one paragraph)"
+  | .twoTitles => "two titles are written"
 
 /-- **構造化した説明を何も書かなければ、書き方の問題も報告されない。** これまでの書き方のままの
 プロジェクトに、移行を求めない。 -/

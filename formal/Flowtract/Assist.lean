@@ -965,7 +965,9 @@ theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
   | repair s p =>
     cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **新しい要件の作成には、既存のものを何も必要としない。**
+/-- 題名: 新しい要件の作業パッケージは対象名だけから作られ、現行の要件も証明目標も未確定のものも含まず、定義はライブラリから渡される
+
+**新しい要件の作成には、既存のものを何も必要としない。**
 
 対象外: 渡される定義のどれにも Lean の文が付いていること（`usable_iff` が扱う）。
 

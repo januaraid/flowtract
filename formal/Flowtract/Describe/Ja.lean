@@ -15,7 +15,7 @@ namespace Flowtract.Describe.Ja
 
 /-- 意味: 役割の、画面と説明文で使う名前。 -/
 def label : Role → String
-  | .summary => "概要" | .scene => "利用シーン" | .meaning => "意味" | .example => "例"
+  | .title => "題名" | .summary => "概要" | .scene => "利用シーン" | .meaning => "意味" | .example => "例"
   | .variables => "変数" | .scope => "対象範囲" | .outOfScope => "対象外"
   | .confirm => "外部で確認すること" | .technical => "技術的な説明" | .method => "証明の方法"
   | .limits => "モデルの限界" | .trust => "信頼境界" | .implementation => "実装上の注意"

@@ -283,7 +283,9 @@ theorem inputsConform_erase (sha : ByteArray → String) (si : StepInput) (forma
 
 /-! ## A goal that holds speaks about the resolved statements of the run -/
 
-/-- **A postcondition goal of a run speaks about the resolved statements of that run.**
+/-- 題名: 事後条件の証明目標が成り立てば、今回の SQL の成功した実行の結果は要件の文を満たす
+
+**A postcondition goal of a run speaks about the resolved statements of that run.**
 Let `step` have delivered the translation `T`, and let the postcondition goal for the
 model of `T` hold. Then, in every execution context, on every database with all declared
 columns that conforms to the declared schemas (columns, types and no NULL in a column
@@ -323,7 +325,9 @@ theorem postGoal_run (sha : ByteArray → String) (si : StepInput) (format : Cli
   hgoal ctx _ t ⟨inputsConform_erase sha si format toFile T h db hdb hreq hex, has⟩
     ((step_sound sha si format toFile T h ctx db hdb (.success t)).1 hrun)
 
-/-- **A success goal of a run speaks about the resolved statements of that run.** Under
+/-- 題名: 成功の保証の証明目標が成り立てば、今回の SQL の実行には成功する結果があり、失敗する結果も終わらない結果も無い
+
+**A success goal of a run speaks about the resolved statements of that run.** Under
 the hypotheses of `postGoal_run`, with the success goal in place of the postcondition
 goal: running the resolved statements of this run for the target has a successful
 outcome, and no failing and no diverging one.
@@ -736,7 +740,9 @@ theorem confirmed_counterexample_realizable (sha : ByteArray → String) (si : S
 
 /-! ## One verification, end to end -/
 
-/-- **What exit code 0 of a verification says about the SQL of the run.**
+/-- 題名: 終了コード 0 のとき、今回変換した SQL の実行が各命題について満たすこと（カーネルの答えが正しいという仮定のもとで）
+
+**What exit code 0 of a verification says about the SQL of the run.**
 
 **検証の終了コード 0 が、その実行の SQL について述べること。**
 

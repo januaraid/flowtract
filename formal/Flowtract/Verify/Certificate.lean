@@ -347,7 +347,9 @@ field of everything a model contains is in the tree.
 def Model.toTree (m : Model) : Tree :=
   .node [.str m.target, Tree.ofList tableTree m.inputs, Tree.ofList namedNodeTree m.nodes]
 
-/-- **The tree determines the model.** Two models with the same tree are the same model.
+/-- 題名: 検査で使う木が同じ 2 つの形式モデルは、同じモデルである
+
+**The tree determines the model.** Two models with the same tree are the same model.
 
 **木が同じ 2 つのモデルは、同じモデルである。** したがって、ある木を持つモデルは高々 1 つである。
 
@@ -428,7 +430,9 @@ theorem certSat_intro (M : Model) (T : Tree) (as : List AssumptionDef)
   rw [Model.toTree_injective (hm.trans h.symm)]
   exact hp
 
-/-- **The certified goal for the tree of a model is the goal of that model.**
+/-- 題名: モデルの木で述べた事後条件の目標は、そのモデルの事後条件の目標と同値である
+
+**The certified goal for the tree of a model is the goal of that model.**
 
 **モデルの木で述べた事後条件の目標は、そのモデルの事後条件の目標と同じである。**
 
@@ -440,14 +444,17 @@ theorem certPost_iff (m : Model) (rd : ReqDef) (as : List AssumptionDef) :
     certPost m.toTree rd as ↔ postGoal m rd as :=
   ⟨fun h => h m rfl, certPost_intro m _ rd as rfl⟩
 
+/-- 題名: モデルの木で述べた成功の保証の目標は、そのモデルの成功の保証の目標と同値である -/
 theorem certSuccess_iff (m : Model) (rd : ReqDef) (as : List AssumptionDef) :
     certSuccess m.toTree rd as ↔ successGoal m rd as :=
   ⟨fun h => h m rfl, certSuccess_intro m _ rd as rfl⟩
 
+/-- 題名: モデルの木で述べた正常実行の目標は、そのモデルの正常実行の目標と同値である -/
 theorem certRun_iff (m : Model) (as : List AssumptionDef) :
     certRun m.toTree as ↔ runGoal m as :=
   ⟨fun h => h m rfl, certRun_intro m _ as rfl⟩
 
+/-- 題名: モデルの木で述べた前提の充足可能性の目標は、そのモデルの充足可能性の目標と同値である -/
 theorem certSat_iff (m : Model) (as : List AssumptionDef) :
     certSat m.toTree as ↔ satGoal m as :=
   ⟨fun h => h m rfl, certSat_intro m _ as rfl⟩

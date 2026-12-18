@@ -243,7 +243,7 @@ def declJ (printedOf readingOf viewsOf : Std.HashMap String String) (v : DeclVie
     ("name", q e.name), ("kind", kindJ e.kind), ("digest", q c.digest), ("module", q c.module),
     ("lines", opt (fun (a, b) => arr [toString a, toString b]) c.lines),
     ("external", bool c.external), ("parent", opt q c.parent), ("axioms", strs c.axioms),
-    ("source", opt q e.source), ("doc", opt q e.doc), ("about", aboutJ e.doc),
+    ("source", opt q e.source), ("doc", opt q e.doc), ("title", opt q e.title), ("about", aboutJ e.doc),
     ("attributes", pairs e.attributes),
     ("members", strs e.members),
     ("typeForm", toksJ v.typeForm), ("valueForm", opt toksJ v.valueForm),
@@ -346,7 +346,7 @@ def declChangeJ : DeclChange → String
   | .variables => q "variables" | .premises => q "premises"
   | .conclusion => q "conclusion" | .conclusionUnconfirmed => q "conclusion-unconfirmed"
   | .arrangement => q "arrangement"
-  | .members => q "members"
+  | .members => q "members" | .title => q "title"
 
 /-- A statement of a requirement. What is shown of it is the declaration with this
 content identity, which is written once, with its module; here: the identity, the name
@@ -477,6 +477,7 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
         some (obj [("name", q c.entry.name), ("kind", kindJ c.entry.kind), ("module", q c.module),
           ("lines", opt (fun (a, b) => arr [toString a, toString b]) c.lines),
           ("source", opt q c.entry.source), ("doc", opt q c.entry.doc),
+          ("title", opt q c.entry.title),
           ("written", bool (written c)),
           ("pp", cmp.printed[c.entry.name]?.getD "null")])
       else none))]
@@ -537,7 +538,7 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
     arr [q n, arr (ks.map declChangeJ)]))
   h.putStr (",\"textChanges\":" ++ arr (d.textChanges.map fun t =>
     obj [("name", q t.name), ("source", bool t.source), ("doc", bool t.doc),
-      ("spaceOnly", bool t.spaceOnly)]))
+      ("spaceOnly", bool t.spaceOnly), ("title", bool t.title)]))
   h.putStr (",\"words\":" ++ wordsJ)
   h.putStr (",\"projectDescription\":" ++ arr (x.overview.sections.map sectionJ))
   h.putStr (",\"descriptionProblems\":" ++
