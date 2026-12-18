@@ -16,7 +16,7 @@ reading_phrase vdSpecAll (s : SpecIdentity) : "{s}に現れる前提のすべて
   note "共通の前提と、各命題に付く個別の前提を、この順に並べたもの。" := s.allAssumptions
 reading_phrase vdSpecWellFormed (s : SpecIdentity) : "{s}は整っている"
   note "命題のキー（要件IDと種別の組）に重複が無く、同じ名前の前提が違う識別値で現れないこと。" := s.WellFormed
-reading_phrase vdSpecUnformalized (s : SpecIdentity) : "{s}の形式化されていない条件の一覧"
+reading_phrase vdSpecUnformalized (s : SpecIdentity) : "{s}の未形式化の条件の一覧"
   note "仕様に言葉で書かれ、形式命題の無い条件。報告に並べるだけで、検証はこれを読まない。" := s.unformalized
 reading_phrase vdRequestMk (t : String) (s : SpecIdentity) (i : ImplIdentity) (o : List String) (e : List ProofEvidence) :
     "対象{t}、仕様{s}、実装{i}、依存閉包の並び{o}、証拠{e}からなる検証の依頼" := Flowtract.Request.mk t s i o e
@@ -441,7 +441,7 @@ reading_phrase vdReportSignatures (x : Report) : "{x}の引数と結果の型の
 reading_phrase vdReportAssumptions (x : Report) : "{x}が挙げる明示された前提の全体" := x.assumptions
 reading_phrase vdReportAssumptionRows (x : Report) : "{x}の前提ごとの行の一覧"
   note "前提、宣言したテーブル、何についての前提か、今回の検証での使用の区分を持つ。" := x.assumptionRows
-reading_phrase vdReportUnformalized (x : Report) : "{x}が挙げる形式化されていない条件の一覧" := x.unformalized
+reading_phrase vdReportUnformalized (x : Report) : "{x}の未形式化の条件の一覧" := x.unformalized
 reading_phrase vdReportEstablished (x : Report) : "{x}では、並んだ条件がすべて成り立つと記録されている" := x.established = true
 reading_phrase vdReportEstablishedValue (x : Report) : "{x}の条件がすべて成り立つかの判定値" := x.established
 reading_phrase vdReportAspect (x : Report) (a : Aspect) : "{x}で、観点{a}に属する条件がすべて成り立つと記録されている" := x.aspect a = true
@@ -454,4 +454,29 @@ reading_phrase vdReportAssumptionConflicts (x : Report) : "{x}の、前提の充
 reading_phrase vdReportStatementCoverage (x : Report) : "{x}の、文ごとの確立状況のまとめの一覧" := x.statementCoverage
 reading_phrase vdReportAssumptionsWith (x : Report) (u : AssumptionUse) : "{x}で、使用の区分が{u}である明示された前提の一覧" := x.assumptionsWith u
 
+/-! ## Round 2 (E5-C2): the fields of a row of a proposition, and partial applications -/
+
+reading_noun vdObligationRowWord : "命題の報告の行"
+  note "報告書の、命題 1 つの行。命題の識別、文、明示された前提、結果、未証明の理由、証拠ごとの行、受理された証明が使う前提、増分更新の対象なら証明の及ぶ範囲。" := ObligationRow
+reading_phrase vdObRowKey (o : ObligationRow) : "{o}の命題の識別子" := o.key
+reading_phrase vdObRowStatement (o : ObligationRow) : "{o}の文の識別値" := o.statement
+reading_phrase vdObRowAssumptions (o : ObligationRow) : "{o}の明示された前提" := o.assumptions
+reading_phrase vdObRowResult (o : ObligationRow) : "{o}の示す結果" := o.result
+reading_phrase vdObRowReasons (o : ObligationRow) : "{o}の未証明の理由の一覧" := o.reasons
+reading_phrase vdObRowAttempts (o : ObligationRow) : "{o}の証拠の行の一覧" := o.attempts
+reading_phrase vdObRowUsed (o : ObligationRow) : "{o}の受理された証明の使う前提"
+  note "結果が証明済みのときだけ空でない。前提それぞれに、対象テーブルに対して何についての前提かを添える。" := o.used
+reading_phrase vdObRowCoverage (o : ObligationRow) : "{o}の証明の及ぶ範囲"
+  note "対象が増分更新のノードのときだけ値がある。" := o.coverage
+reading_phrase vdObRowCarriesSat (o : ObligationRow) (a : AttemptRow) (S : AssumptionSet) (x : SatResult) :
+    "{o}の証拠の行{a}が前提の集合{S}について充足可能性の検査結果{x}を持つかの判定値"
+  note "明示された前提の集合が S と同じで、明示された前提についての検査結果が x であるか、証明が使った前提の集合が S と同じで、使った前提についての検査結果が x であり、かつ、その行の判定が検査の事実から決まる判定であること。" := o.carriesSat a S x
+reading_phrase vdObRowConflict (o : ObligationRow) : "{o}の、証明と反例の食い違いの診断（無ければ値なし）"
+  note "検査を通った証明と反証の判定の証拠の両方があるときだけ値がある。" := o.conflict
+reading_phrase vdPropSpecKeyFn : "検証対象の命題からその要件IDと種別を求める関数" := PropSpec.key
+reading_phrase vdElabMk (e : Env) {h : e.reg.Consistent} (r : Digest → Option (NodeProgram Query)) (l : ReqLib) :
+    "評価環境{e}、ノードの定義の解決表{r}、要件ライブラリ{l}からなる SQL の解釈環境"
+  note "評価環境の関数登録簿が整合していることの証明も持つ。" := Elab.mk e h r l
+reading_phrase vdAsDenoteAt (E : Elab) (as : AssumptionSet) : "入力データが{E}のもとで前提{as}を満たすという条件"
+  note "入力データについて、どの前提にも要件ライブラリの定義があり、その定義が成り立つこと。" := asDenote E as
 end Flowtract.Words

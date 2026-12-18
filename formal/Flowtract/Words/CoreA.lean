@@ -54,11 +54,11 @@ reading_phrase vcImplMk (rev art : Digest) (cl : List (String × Digest)) (cfg s
 
 reading_noun vcGoal : "証明目標"
   note "何を証明しなければならないか。保証の種別、対象テーブル、実装の版、命題の文の識別値、使う前提からなる。製品が生成し、証明する側は選べない。" := Goal
-reading_phrase vcGoalKind (g : Goal) : "{g}が求める保証の種別" := g.kind
-reading_phrase vcGoalTarget (g : Goal) : "{g}が対象にするテーブル名" := g.target
-reading_phrase vcGoalImpl (g : Goal) : "{g}が対象にする実装の版" := g.impl
-reading_phrase vcGoalStatement (g : Goal) : "{g}が証明を求める命題の文の識別値" := g.statement
-reading_phrase vcGoalAssumptions (g : Goal) : "{g}が仮定に持つ前提" note "証明が使ってよい前提の参照一覧。" := g.assumptions
+reading_phrase vcGoalKind (g : Goal) : "{g}の保証の種別" := g.kind
+reading_phrase vcGoalTarget (g : Goal) : "{g}の対象テーブル名" := g.target
+reading_phrase vcGoalImpl (g : Goal) : "{g}の対象の実装の版" := g.impl
+reading_phrase vcGoalStatement (g : Goal) : "{g}の命題の文の識別値" := g.statement
+reading_phrase vcGoalAssumptions (g : Goal) : "{g}の仮定の前提一覧" note "証明が使ってよい前提の参照一覧。" := g.assumptions
 
 reading_noun vcEvidenceBinding : "来歴"
   note "その証拠がどのツールの版で作られ、どの仕様の本文に対して作られたかの記録。証明の正しさの判定には使わない。" := EvidenceBinding

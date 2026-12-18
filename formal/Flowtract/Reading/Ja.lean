@@ -308,4 +308,19 @@ reading_word pair {α : Type u} {β : Type v} (a : α) (b : β) : "（{a}、{b}�
 reading_word fst {α : Type u} {β : Type v} (p : α × β) : "{p}の1つ目の成分" := p.1
 reading_word snd {α : Type u} {β : Type v} (p : α × β) : "{p}の2つ目の成分" := p.2
 
+-- E5-C2, round 2 (not yet reviewed independently)
+reading_word someFn {α : Type u} : "〔値を受け取り、値ありにする関数〕" := @Option.some α
+reading_word optionMap {α : Type u} {β : Type v} (f : α → β) (x : Option α) : "{x}の値に{f}を適用した値（値が無ければ値なし）" := x.map f
+reading_word optionBind {α : Type u} {β : Type v} (x : Option α) (f : α → Option β) : "{x}の値に{f}を適用して得る値（値が無いときと、適用して得るものが値なしのときは値なし）" := x.bind f
+reading_word optionGetD {α : Type u} (x : Option α) (d : α) : "{x}の値（値が無ければ{d}）" := x.getD d
+reading_word exceptToOption {ε : Type u} {α : Type v} (e : Except ε α) : "{e}が成功ならその値、失敗なら値なし" := e.toOption
+reading_word filterMap_ {α : Type u} {β : Type v} (f : α → Option β) (l : List α) : "{l}の各要素に{f}を適用し、値のある結果だけをその値にして順に並べたリスト" := l.filterMap f
+reading_word mapM_option {α : Type u} {β : Type u} (f : α → Option β) (l : List α) : "{l}の各要素に{f}を適用した結果の値のリスト（1つでも値なしなら値なし）" := l.mapM f
+reading_word isEmpty_ {α : Type u} (l : List α) : "〔{l}が空かどうか〕" := l.isEmpty
+reading_word idxOf_ {α : Type u} [BEq α] (a : α) (l : List α) : "{l}で最初に{a}と等しいと判定される要素の位置（先頭が位置0。無ければ要素数）" := l.idxOf a
+reading_word stringToList (s : String) : "{s}の文字のリスト" := s.toList
+reading_word byteArraySize (b : ByteArray) : "{b}のバイト数" := b.size
+reading_word leanName : "Lean の名前" := Lean.Name
+reading_word decidableEqOf (α : Type u) : "{α}の等しさの判定手続き" := DecidableEq α
+
 end Flowtract.Reading.Ja

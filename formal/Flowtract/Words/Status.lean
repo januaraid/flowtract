@@ -1,0 +1,101 @@
+import Flowtract.Traceability
+
+/-! # Flowtract.Words.Status — words for the states of proof the catalog shows from saved results
+
+Each entry is written after reading its definition in `formal/Flowtract/Verify/Status.lean`.
+The result of a proposition recorded in a saved result (`Verify.Status.Verdict`) is a different
+type from the verdict on one piece of evidence (`Flowtract.Verdict`), and its words differ. -/
+
+namespace Flowtract.Words
+open Flowtract Flowtract.Verify.Status
+
+/-! ## Results and states -/
+
+reading_noun vsVerdict : "記録された命題の結果"
+  note "保存した検証結果に記録された、形式命題 1 つの結果。証明済み、未証明、反例あり（確認済みの反例）のどれか。" := Verify.Status.Verdict
+reading_noun vsVerdictProved : "証明済みという記録" := Verify.Status.Verdict.proved
+reading_noun vsVerdictNotProved : "未証明という記録" := Verify.Status.Verdict.notProved
+reading_noun vsVerdictCounterexample : "反例ありという記録" := Verify.Status.Verdict.counterexample
+reading_noun vsState : "証明状況"
+  note "条件または要件の、保存した結果から求めた状況。証明済み、証明済み・未形式化あり、未証明、反例あり、未形式化のどれか。" := State
+reading_noun vsStateProved : "証明済みの状況" := State.proved
+reading_noun vsStateProvedWith : "証明済み・未形式化ありの状況"
+  note "命題はすべて証明済みで、命題の無い条件がある。" := State.provedWithUnformalized
+reading_noun vsStateNotProved : "未証明の状況" := State.notProved
+reading_noun vsStateCounterexample : "反例ありの状況" := State.counterexample
+reading_noun vsStateUnformalized : "未形式化の状況" note "命題が 1 つも無い。" := State.unformalized
+reading_phrase vsConditionStatus (vs : List Verify.Status.Verdict) : "命題の結果{vs}から決まる条件の証明状況"
+  note "命題が無ければ未形式化。反例ありの命題があれば反例あり。なければ、未証明の命題があれば未証明。すべて証明済みなら証明済み。" := conditionStatus vs
+reading_phrase vsRequirementStatus (cs : List (List Verify.Status.Verdict)) : "条件ごとの命題の結果{cs}から決まる要件の証明状況"
+  note "命題が 1 つも無ければ未形式化。反例ありの命題があれば反例あり。なければ、未証明の命題があれば未証明。すべて証明済みで命題の無い条件があれば証明済み・未形式化あり。それ以外は証明済み。" := requirementStatus cs
+
+/-! ## Counts -/
+
+reading_noun vsBreakdown : "条件の状況ごとの数" note "証明済み、未証明、反例あり、未形式化の条件の数。" := Breakdown
+reading_phrase vsBreakdownProved (b : Breakdown) : "{b}の証明済みの条件の数" := b.proved
+reading_phrase vsBreakdownNotProved (b : Breakdown) : "{b}の未証明の条件の数" := b.notProved
+reading_phrase vsBreakdownCounterexample (b : Breakdown) : "{b}の反例ありの条件の数" := b.counterexample
+reading_phrase vsBreakdownUnformalized (b : Breakdown) : "{b}の未形式化の条件の数" := b.unformalized
+reading_phrase vsBreakdownOf (cs : List (List Verify.Status.Verdict)) : "条件ごとの命題の結果{cs}から数えた、条件の状況ごとの数" := breakdown cs
+reading_noun vsGoalBreakdown : "下にある要件の状況ごとの数"
+  note "目的・目標・手段の下にある要件を、証明状況ごと（状況の分からないものを含む）に数えたもの。目的や目標そのものの状況は含まない。" := GoalBreakdown
+reading_phrase vsGoalBreakdownTotal (b : GoalBreakdown) : "{b}の数の合計" := b.total
+reading_phrase vsGoalBreakdownOf (st : Catalog.ItemRef → Option State) (refs : List Catalog.ItemRef) :
+    "要件の参照{refs}を、{st}で求めた状況ごとに、同じ要件は 1 度だけ数えたもの" := goalBreakdown st refs
+
+/-! ## The end of a saved run -/
+
+reading_noun vsRunKind : "保存した実行の終わり方"
+  note "通常の終わり（終了コード 0 か 1）、入力の不備、対応範囲外、証拠の矛盾、中断、処理の失敗、誤用、分からない終わり方のどれか。" := RunKind
+reading_noun vsRunKindNormal : "通常の終わり方" note "終了コード 0 か 1。" := RunKind.normal
+reading_noun vsRunKindConflicting : "証拠の矛盾による終わり方" note "終了コード 5、理由のコード evidenceConsistent。" := RunKind.conflictingEvidence
+reading_noun vsRunKindInterrupted : "資源の上限による中断" note "終了コード 5、理由のコード timeLimit か memoryLimit。" := RunKind.interrupted
+reading_noun vsRunKindAnomaly : "処理の失敗による終わり方" note "それ以外の終了コード 5。" := RunKind.technicalAnomaly
+reading_phrase vsRunKindOf (e : Nat) (c : String) : "終了コード{e}と理由のコード{c}から決まる実行の終わり方" := runKind e c
+
+/-! ## Records and present propositions -/
+
+reading_noun vsRecorded : "命題の記録"
+  note "保存した結果に記録された、命題 1 つの識別子、種類、属する要件、文の名前と識別値、明示された前提、結果。" := Recorded
+reading_phrase vsRecordedResult (x : Recorded) : "{x}の記録した結果" := x.result
+reading_noun vsPresentProp : "現在の命題の識別"
+  note "コンパイル済みのプロジェクトから検証と同じ方法で求めた、命題 1 つの識別子、種類、属する要件、文の名前と識別値、前提。" := PresentProp
+reading_phrase vsPresentPropOf (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement) (p : Spec.Proposition) :
+    "{s}の{r}の{p}を、{ref}で求めた現在の識別" := PresentProp.of ref s r p
+reading_phrase vsRecordedMatches (x : Recorded) (p : PresentProp) : "{x}が{p}についての記録である"
+  note "識別子、種類、要件が同じで、文の名前と識別値が同じ（識別値が求められなければ一致しない）で、前提が同じ。" := x.matches p = true
+reading_phrase vsVerdictFor (recs : List Recorded) (p : PresentProp) : "記録の一覧{recs}にある、{p}についての記録の結果（無ければ値なし）" := verdictFor recs p
+reading_noun vsRecordedSystem : "要件体系の記録"
+  note "保存した結果に記録された、命題とその結果、命題の無い条件、正常実行の結果とその前提。" := RecordedSystem
+reading_phrase vsRecordedSystemProps (x : RecordedSystem) : "{x}の命題の記録の一覧" := x.propositions
+reading_phrase vsStructureMatches (x : RecordedSystem) (r : Spec.Requirement) : "{r}の形が{x}の記録と同じである"
+  note "命題（識別子と種類）の並びと、命題の無い条件の名前の並びが、記録と同じ。" := structureMatches x r = true
+
+/-! ## States of requirements and of a requirement system -/
+
+reading_noun vsConditionState : "条件の証明状況の記録" note "条件の名前、状況、命題ごとの結果。" := ConditionState
+reading_phrase vsConditionStateProps (c : ConditionState) : "{c}の命題ごとの結果" := c.propositions
+reading_noun vsRequirementState : "要件の証明状況の記録" note "要件の識別子、状況、条件の状況ごとの数、条件ごとの状況。" := RequirementState
+reading_phrase vsRequirementStateId (x : RequirementState) : "{x}の要件の識別子" := x.id
+reading_phrase vsRequirementStateConditions (x : RequirementState) : "{x}の条件ごとの状況" := x.conditions
+reading_phrase vsRequirementStateOf (x : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement) :
+    "{x}の記録から、識別の求め方{ref}で求めた、{s}の{r}の証明状況（求められなければ値なし）"
+  note "要件の形が記録と同じで、すべての命題にその命題についての記録があるときだけ求める。" := requirementState x ref s r
+reading_noun vsStates : "要件体系の証明状況"
+  note "要件ごとの状況と正常実行の結果、通常でない実行の終わり方、または状況を求められない理由のどれか。" := States
+reading_phrase vsStatesStates (rs : List RequirementState) (n : Option Verify.Status.Verdict) : "要件ごとの状況{rs}と正常実行の結果{n}" := States.states rs n
+reading_phrase vsStatesAbnormal (k : RunKind) : "実行が{k}で終わったため状況が無いこと" := States.abnormal k
+reading_phrase vsStatesOf (k : RunKind) (x : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System) :
+    "{k}で終わった実行の記録{x}から、識別の求め方{ref}で求めた、{s}の証明状況"
+  note "通常の終わり方で、現在のすべての要件の形が記録と同じで、すべての命題にその命題についての記録があるときだけ、要件ごとの状況を求める。" := statesOf k x ref s
+
+/-! ## Targets -/
+
+reading_noun vsTargetStates : "対象の証明状況" note "対象、保存した結果と現在の対象との対応、要件体系の証明状況。" := TargetStates
+reading_phrase vsTargetStatesTarget (t : TargetStates) : "{t}の対象テーブル名" := t.target
+reading_phrase vsTargetStatesCorrespondence (t : TargetStates) : "{t}の対応" := t.correspondence
+reading_phrase vsTargetStatesStates (t : TargetStates) : "{t}の状況" := t.states
+reading_phrase vsPresentKnown (ts : List TargetStates) : "{ts}のうち、保存した結果が現在の対象と対応する対象の要件の状況（対象と組にしたもの）" := presentKnown ts
+reading_phrase vsStateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) : "{known}にある{r}の要件の証明状況（無ければ値なし）" := stateOf known r
+
+end Flowtract.Words
