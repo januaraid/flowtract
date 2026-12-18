@@ -2552,6 +2552,37 @@ def check_fixture(r):
         print(f"  {fw}: exit {code}; propositions: {', '.join(str(x) for x in results)}; normal execution: {run}; conditions without a proposition: {len(report.get('unformalizedConditions', []))}")
 
 
+def check_display_texts(r, made):
+    """Titles, purposes and condition texts that are not literals (Q5 of the thirteenth directive).
+
+    That they change no verdict is a theorem (`Flowtract.Verify.outcome_display_irrelevant`, `outcome_of_systemTree`);
+    what no theorem covers is the program code of the verifier that reads them leniently and leaves them out of the
+    certified tree. Checked: with a shared constant as the title of the system, a computed purpose and a computed
+    condition text the run ends as with literals, with the same results, and shows the condition text as not read."""
+    print("texts for people that are not literals (Dataform artifact, the test system)")
+    literal = made.project("dataform", "display-literal")
+    computed = made.project("dataform", "display-computed")
+    requirements = computed / "Shop" / "PipelineTest" / "Requirements.lean"
+    source = requirements.read_text(encoding="utf-8")
+    for old, new in (('def systems : List Flowtract.Spec.System :=', 'def sharedTitle : String := "Valid orders" ++ " (pipeline test)"\n\ndef systems : List Flowtract.Spec.System :='),
+                     ('title := "Valid orders (pipeline test)"', 'title := sharedTitle\n      purpose := String.join ["a ", "computed ", "purpose"]'),
+                     ('text := "Every row consists of the first three values of a row of raw.orders."', 'text := s!"Every row consists of the first {3} values of a row of raw.orders."')):
+        assert old in source, old
+        source = source.replace(old, new, 1)
+    requirements.write_text(source, encoding="utf-8", newline="\n")
+    results = []
+    for project in (literal, computed):
+        code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])
+        try:
+            report = json.loads(out)
+        except ValueError:
+            report = {}
+        results.append((code, [(p.get("id"), p.get("result")) for p in report.get("propositions", [])], (report.get("normalExecution") or {}).get("result"), report))
+    check(results[0][0] == 0 and results[1][:3] == results[0][:3], f"computed texts give the exit code and the results of literal ones ({results[0][:3]} / {results[1][:3]}: {text(err)[:300]})")
+    code, out, _ = r.run("verify", r.pipeline("dataform", computed))
+    check(code == 0 and "not a text literal" in text(out), "the report shows a computed condition text as not read, and evaluates nothing")
+
+
 REQUIRED_PROOF = """theorem orders : postGoal MODEL Shop.PipelineTest.rowsFromOrders [] := by
 FIXTURE
 theorem customer : postGoal MODEL Shop.PipelineTest.everyOrderHasACustomer [] := by
@@ -2881,6 +2912,7 @@ SECTIONS = {
     "established": None, "instruct": None, "fixture": None,
     "pipe-syntax": lambda r, made: check_pipe_syntax(r, made),
     "required": lambda r, made: check_required(r, made),
+    "display-texts": lambda r, made: check_display_texts(r, made),
     "cases": lambda r, made: check_cases(r, made),
     "compiled-replaced": lambda r, made: check_compiled_replaced(r, made),
     "read-file": lambda r, made: check_read_file(r, made),
@@ -2908,7 +2940,7 @@ SECTIONS = {
     "measure": lambda r, made: measure(r, made),
 }
 PARTS = {
-    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
+    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "display-texts", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
         ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages", "formal-package", "package-places", "named-paths",
          "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "measure"]],
 }
