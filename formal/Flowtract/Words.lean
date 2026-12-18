@@ -37,7 +37,7 @@ reading_phrase fullRequired {U : Type} (s : List Schema.Table) (db : FullDb U) :
   note "対象は、値の意味を扱う列（いまは INT64 と BOOL）だけである。それ以外の型の列については、何も述べない。" := Verify.FullRequired s db
 reading_phrase keptInput {U : Type} (t : Translation) (db : FullDb U) : "{db}から、{t}が値を扱う列だけを残した入力"
   note "各テーブルの各行から、値の意味を扱う型（いまは INT64 と BOOL）の列の値だけを、順に取り出したもの。行の数は変わらない。" := erase (Verify.layout t) db
-reading_alias keptInputName {U : Type} (t : Translation) (db : FullDb U) : "絞り込み後の入力" := erase (Verify.layout t) db
+reading_alias keptInputName {U : Type} (t : Translation) (db : FullDb U) : "対象の列だけの入力" := erase (Verify.layout t) db
 reading_phrase canSucceed {U : Type} (c : Ctx) (t : Translation) (db : FullDb U) (o : Table) :
     "{c}のもとで{t}の SQL を{db}に対して実行すると、成功して{o}が得られることがある"
   note "形式モデルが、この結果になる実行を許すこと。許される実行は 1 通りとは限らない。" := closureStmtsSem (Verify.coreEnv c) (Verify.layout t) t.stmts t.target db (.success o)
@@ -82,14 +82,14 @@ reading_phrase entryWitnesses (e : Verify.Entry) (as : AssumptionSet) (d : Diges
 reading_phrase modelTree (m : Verify.Model) : "{m}の木"
   note "モデルの対象の名前、入力テーブルの宣言、依存閉包のノードとクエリのすべてを、数・文字列・並びだけで書いたもの。検査のプログラムが Lean のカーネルに問うときに使う。" := m.toTree
 reading_phrase certPostWords (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) :
-    "木が{T}に等しいどのモデルについても（ほかで名前の付いたものと同じとは限らぬ）、前提{as}のもとで{rd}についての事後条件の証明目標が成り立つ"
+    "木が{T}に等しいどのモデルについても、前提{as}のもとで{rd}についての事後条件の証明目標が成り立つ"
   note "検査のプログラムがカーネルに問う形の命題。木が同じモデルは 1 つしかないので、モデルの木について述べれば、そのモデルの事後条件の証明目標と同じである。" := Verify.certPost T rd as
 reading_phrase certSuccessWords (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) :
-    "木が{T}に等しいどのモデルについても（ほかで名前の付いたものと同じとは限らぬ）、前提{as}のもとで{rd}についての成功の保証の証明目標が成り立つ" := Verify.certSuccess T rd as
+    "木が{T}に等しいどのモデルについても、前提{as}のもとで{rd}についての成功の保証の証明目標が成り立つ" := Verify.certSuccess T rd as
 reading_phrase certRunWords (T : Verify.Tree) (as : List AssumptionDef) :
-    "木が{T}に等しいどのモデルについても（ほかで名前の付いたものと同じとは限らぬ）、前提{as}のもとで正常実行の証明目標が成り立つ" := Verify.certRun T as
+    "木が{T}に等しいどのモデルについても、前提{as}のもとで正常実行の証明目標が成り立つ" := Verify.certRun T as
 reading_phrase certSatWords (T : Verify.Tree) (as : List AssumptionDef) :
-    "木が{T}に等しいどのモデルについても（ほかで名前の付いたものと同じとは限らぬ）、その入力テーブルの宣言と前提{as}を同時に満たす入力がある" := Verify.certSat T as
+    "木が{T}に等しいどのモデルについても、その入力テーブルの宣言と前提{as}を同時に満たす入力がある" := Verify.certSat T as
 
 /-! ## Work packages for external AI -/
 
@@ -112,7 +112,7 @@ reading_alias generatedPackage (c : Checkers) (x : Context) (w : Work) : "生成
 open Assist in
 reading_phrase packageTarget (p : Package) : "{p}の対象テーブル名" := p.target
 open Assist in
-reading_phrase packageCurrent (p : Package) : "{p}の現行の要件（使わぬ作業では値なし）" := p.current
+reading_phrase packageCurrent (p : Package) : "{p}の現行の要件（使わない作業では値なし）" := p.current
 open Assist in
 reading_phrase packageDefinitions (p : Package) : "{p}の参照用定義一覧" := p.definitions
 open Assist in
@@ -153,7 +153,7 @@ reading_noun proofEvidence : "証拠"
 reading_phrase evidenceKey (e : ProofEvidence) : "{e}が対象とする要件IDと種別" := e.key
 reading_phrase evidenceArtifact (e : ProofEvidence) : "{e}の提出物" := e.artifact
 reading_phrase checkersSound (E : Elab) (c : Checkers) : "{c}の答えは、{E}のもとで正しい"
-  note "検査器が「証明を受理」「反例を受理」などと答えたなら、実際にそのとおりであること。検証の外への信頼の条件をまとめたもの。" := CheckersSound E c
+  note "検査器が「証明を受理」「反例を受理」などと答えたなら、実際にそのとおりであること。読取り器（SQL の解決、要件ライブラリ、関数の登録簿）が翻訳と同じものであることも含む。検証の外への信頼の条件をまとめたもの。" := CheckersSound E c
 reading_phrase verifySound (c : Checkers) (g : Flowtract.Request → Bool) : "{g}が受け入れる依頼では、{c}のもとで検証の成立の条件が満たされる"
   note "依頼ごとに真偽を返す判定が健全であること。" := VerifySound c g
 reading_noun elabWord : "SQL の解釈環境"

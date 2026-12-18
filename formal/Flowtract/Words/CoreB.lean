@@ -53,7 +53,7 @@ reading_phrase vdSatisfiable {I S : Type} (c : Contract I S) : "{c}の前提を�
 reading_phrase vdTotalSuccess {I S : Type} (run : Semantics I S) (c : Contract I S) : "{run}は、{c}のもとで必ず成功する"
   note "前提を満たすどの入力にも成功する結果が少なくとも 1 つあり、失敗する結果も結果が得られない結果も許されないこと。" := TotalSuccess run c
 reading_phrase vdSuccessViolation {I S : Type} (run : Semantics I S) (c : Contract I S) : "{run}には、{c}の成功の保証を破る入力がある"
-  note "前提を満たす入力で、成功する結果が 1 つも無いか、失敗が許されるか、結果が得られないことが許されるものがあること。" := SuccessViolation run c
+  note "前提を満たす入力で、成功する結果が 1 つも無いか、失敗が許されるか、停止しない（終わらない）ことが許されるものがあること。" := SuccessViolation run c
 
 /-! ## Verdicts and results (`Flowtract.Verdict`) -/
 
@@ -175,7 +175,7 @@ reading_phrase vdSupportedKindValue (g : Dependency.Graph) (n : String) : "{n}�
 reading_phrase vdSupportedKindFor (g : Dependency.Graph) : "{g}について、対応する種類のノードかをノードごとに決める判定" := supportedKind g
 reading_phrase vdReadsDeclared (g : Dependency.Graph) (res : Digest → Option (NodeProgram Query)) (n : String) :
     "{g}のノード{n}について、{res}で解決した定義は依存グラフと合っていると判定される"
-  note "作成のクエリと、別に持つ全件更新のクエリが読むのは宣言された依存先。増分の宣言があるのは種別が incremental のとき、かつそのときに限り、増分クエリが読むのは依存先か、グラフが参照を記録している自分自身。キーによる更新にはキーがある。グラフに無いノードは偽、定義を解決できないノードは真。" :=
+  note "作成のクエリと、別に持つ全件更新のクエリが読むのは宣言された依存先。増分の宣言があるのは種別が incremental のとき、かつそのときに限る。増分クエリが読むのは依存先か、グラフが参照を記録している自分自身。キーによる更新にはキーがある。グラフに無いノードは偽、定義を解決できないノードは真。" :=
   readsDeclared g res n = true
 reading_phrase vdReadsDeclaredValue (g : Dependency.Graph) (res : Digest → Option (NodeProgram Query)) (n : String) :
     "{g}のノード{n}の、{res}で解決した定義が依存グラフと合っているかの判定値" := readsDeclared g res n
@@ -228,7 +228,8 @@ reading_phrase vdScopedOk (c : Checkers) (r : Flowtract.Request) :
     "{c}のもとで、{r}の明示された前提が宣言したテーブルは、すべて検証対象の正当な入力と判定される"
   note "依存グラフが読めないとき、定義の無い前提があるときは偽。" := assumptionsScopedOk c r = true
 reading_phrase vdScopedValue (c : Checkers) (r : Flowtract.Request) :
-    "{c}のもとで、{r}の明示された前提が宣言したテーブルがすべて正当な入力かの判定値" := assumptionsScopedOk c r
+    "{c}のもとで、{r}の明示された前提が宣言したテーブルがすべて正当な入力かの判定値"
+  note "依存グラフが読めないとき、定義の得られない前提があるときは偽。" := assumptionsScopedOk c r
 reading_phrase vdScopeViolations (c : Checkers) (r : Flowtract.Request) :
     "{c}のもとで、{r}の明示された前提が宣言したテーブルのうち、正当な入力でないものの一覧"
   note "前提と、そのテーブルの名前の組。依存グラフが読めないときや、定義の無い前提については何も挙げない。" := assumptionScopeViolations c r
@@ -348,10 +349,10 @@ reading_noun vdStatementCoverage : "文ごとの確立状況のまとめ"
   note "増分更新の対象テーブルについて、命題の文と種別の組ごとに、テーブルが無い状態からの実行と、既にある実行のそれぞれについて、範囲が「何も確立していない」でない行（確定していない行を含む）を並べたもの。評価ではない。" := StatementCoverage
 reading_phrase vdCoverageStatement (s : StatementCoverage) : "{s}がまとめる文の識別値" := s.statement
 reading_phrase vdCoverageKind (s : StatementCoverage) : "{s}がまとめる保証の種別" := s.kind
-reading_phrase vdCoverageInitial (s : StatementCoverage) : "{s}のうち、対象テーブルが無い状態からの実行についての範囲が、何も確立せぬ範囲以外である行" := s.initial
-reading_phrase vdCoverageUpdate (s : StatementCoverage) : "{s}のうち、対象テーブルが既にある実行についての範囲が、何も確立せぬ範囲以外である行" := s.update
+reading_phrase vdCoverageInitial (s : StatementCoverage) : "{s}のうち、対象テーブルが無い状態からの実行についての範囲が、何も確立していない範囲でない行" := s.initial
+reading_phrase vdCoverageUpdate (s : StatementCoverage) : "{s}のうち、対象テーブルが既にある実行についての範囲が、何も確立していない範囲でない行" := s.update
 reading_phrase vdCoveringRows (rows : List ObligationRow) (st : Digest) (k : ObligationKind) (sel : PreStateCoverage → RunCoverage) :
-    "命題の行{rows}のうち、範囲を持ち、文：{st}と種別：{k}を持ち、{sel}が選ぶ種類の実行についての範囲が、何も確立せぬ範囲以外である行のまとめ"
+    "命題の行{rows}のうち、範囲を持ち、文：{st}と種別：{k}を持ち、{sel}が選ぶ種類の実行についての範囲が、何も確立していない範囲でない行のまとめ"
   note "範囲が確定していない行も含む。範囲を持つのは、対象テーブルが増分更新のノードであるときの行。" :=
   coveringRows rows st k sel
 reading_phrase vdStatementCoverageOf (rows : List ObligationRow) :
@@ -393,7 +394,7 @@ reading_noun vdOtherImplementation : "別の実装の版についての目標と
   note "意味論のダイジェストは同じだが、成果物、依存閉包、実行設定、ソースの版のどれかが違う。" := UnusedReason.otherImplementation
 reading_noun vdOtherGoal : "同じ版の別の目標という理由"
   note "実装の版は同じだが、文、種別、対象テーブル、前提のどれかが違う。" := UnusedReason.otherGoal
-reading_phrase vdMismatchReason (d v : VersionIdentity) : "申告された版：{d}と、{v}の違いから決まる、使われなかった理由" := mismatchReason d v
+reading_phrase vdMismatchReason (d v : VersionIdentity) : "申告された版{d}と{v}との違いから決まる、使われなかった理由" := mismatchReason d v
 reading_phrase vdGoalMismatch (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) (e : ProofEvidence) :
     "{e}が申告する目標と、{s}と{v}から{p}について生成した目標の違いの理由（違わなければ値なし）"
   note "証明は使った前提から作った目標と、反例は明示された前提から作った目標と比べる。時間切れなどの申告は値なし。" :=

@@ -87,8 +87,30 @@ def reservedInTemplates : List String :=
   ["または", "かつ", "ならば", "。", "「", "」", "《", "》", "〔", "〕", "［", "］"]
 
 /-- Words that can make a definition sound like a statement of the logic. They are allowed
-(a definition may be about "all rows"), and the catalog lists the phrases that have them. -/
-def notable : List String := ["すべて", "存在", "ない", "いずれ", "どれも"]
+(a definition may be about "all rows"), and the catalog lists the phrases that have them.
+A negation is listed in each of its written forms (`ない`, `無い`, `ません`, the literary `ぬ`),
+so that another form of the same word does not keep a phrase out of the list. -/
+def notable : List String := ["すべて", "存在", "ない", "無い", "ません", "ぬ", "いずれ", "どれも"]
+
+/-- The literary negation `ず` (`含まず、`, `問わずに`): a `ず` before a pause or a particle
+(`、`, `。`, `に`, `と`, `も`, a closing bracket or the end), and not the `ず` of `必ず`. Other
+words with `ず` (`ずつ`, `はず`, `わずか`) do not count. -/
+def zuNegation : Txt → Bool
+  | p :: 'ず' :: rest =>
+    (p != '必' && match rest with
+      | [] => true
+      | c :: _ => "、。にとも）」』〕］ ".toList.contains c) || zuNegation ('ず' :: rest)
+  | _ :: rest => zuNegation rest
+  | [] => false
+
+/-- The notable words a text has (`notable`, and `ず` by `zuNegation`), in the order of
+`notable`. -/
+def notableIn (t : Txt) : List String :=
+  notable.filter (fun w => occurs w.toList t) ++ (if zuNegation t then ["ず"] else [])
+
+#guard notableIn "含まず、".toList == ["ず"] && notableIn "必ず行う".toList == [] &&
+  notableIn "1 つずつ".toList == [] && notableIn "読めぬ理由".toList == ["ぬ"] &&
+  notableIn "値が無いこと".toList == ["無い"]
 
 /-- What is wrong with the words of a template: for every template, and for one of a project. -/
 def Template.wordProblem (own : Bool) (t : Template) : Option TemplateProblem :=

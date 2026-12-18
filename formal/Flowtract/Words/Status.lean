@@ -86,7 +86,7 @@ reading_noun vsStates : "要件体系の証明状況"
 reading_phrase vsStatesStates (rs : List RequirementState) (n : Option Verify.Status.Verdict) : "要件ごとの状況：{rs}と正常実行の結果：{n}" := States.states rs n
 reading_phrase vsStatesAbnormal (k : RunKind) : "実行が{k}で終わったため状況が無いこと" := States.abnormal k
 reading_phrase vsStatesOf (k : RunKind) (x : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System) :
-    "{k}で終わった実行の記録{x}から、識別の求め方{ref}で求めた、{s}の証明状況"
+    "{k}で終わった実行の記録{x}から、識別の求め方{ref}で求めた、{s}の証明状況（求められなければその理由）"
   note "通常の終わり方で、現在のすべての要件の形が記録と同じで、すべての命題にその命題についての記録があるときだけ、要件ごとの状況を求める。" := statesOf k x ref s
 
 /-! ## Targets -/

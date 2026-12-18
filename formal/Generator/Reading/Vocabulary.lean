@@ -291,9 +291,8 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
       v := { v with problems := v.problems.push (bad s!"the template is, or looks like, the one of {", ".intercalate (others.toList.map (·.name.toString))}") }
     else
       if e.own then
-        for w in Flowtract.Reading.notable do
-          if Flowtract.Reading.occurs w.toList e.text.toList then
-            v := { v with problems := v.problems.push (bad s!"the template has the word {w}, which a reader could take for a part of the logic" true) }
+        for w in Flowtract.Reading.notableIn e.text.toList do
+          v := { v with problems := v.problems.push (bad s!"the template has the word {w}, which a reader could take for a part of the logic" true) }
       entries := entries.push e
   let sorted := entries.qsort fun a b => a.size > b.size || (a.size == b.size && a.name.toString < b.name.toString)
   let mut byHead : Std.HashMap Name (Array Entry) := {}

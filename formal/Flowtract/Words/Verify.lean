@@ -84,10 +84,10 @@ reading_phrase vvRunRefutes (m : Verify.Model) (as : List AssumptionDef) (cx : V
     "{cx}は、前提{as}のもとでの、{m}の正常実行への反例である"
   note "反例の候補として確かめる条件（Presents）がすべて成り立ち、提示した結果が成功でない（形式意味論の実行時エラーによる失敗、または結果の得られない実行）こと。成功の保証の命題への反例でもある。形式モデルの上の反例である。" := Verify.runRefutes m as cx
 reading_phrase vvCertPostRefutes (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) (C : Verify.Tree) :
-    "木が{T}に等しいどのモデルと木が{C}に等しいどの反例のデータについても（ほかで名前の付いたものと同じとは限らぬ）、そのデータは前提{as}のもとでの{rd}についての事後条件への反例である"
+    "木が{T}に等しいどのモデルと木が{C}に等しいどの反例のデータについても、そのデータは前提{as}のもとでの{rd}についての事後条件への反例である"
   note "検査のプログラムがカーネルに問う形の命題。木が同じモデルもデータも高々 1 つなので、モデルとデータの木について述べれば、事後条件への反例の命題そのものである。" := Verify.certPostRefutes T rd as C
 reading_phrase vvCertRunRefutes (T : Verify.Tree) (as : List AssumptionDef) (C : Verify.Tree) :
-    "木が{T}に等しいどのモデルと木が{C}に等しいどの反例のデータについても（ほかで名前の付いたものと同じとは限らぬ）、そのデータは前提{as}のもとでの正常実行への反例である"
+    "木が{T}に等しいどのモデルと木が{C}に等しいどの反例のデータについても、そのデータは前提{as}のもとでの正常実行への反例である"
   note "検査のプログラムがカーネルに問う形の命題。木が同じモデルもデータも高々 1 つなので、モデルとデータの木について述べれば、正常実行への反例の命題そのものである。" := Verify.certRunRefutes T as C
 
 /-! ## The cause of a failing run -/
@@ -262,8 +262,8 @@ reading_phrase vvSavedDocumentIdentities (d : Verify.Saved.Document) : "{d}の�
 reading_phrase vvSavedDocumentImplementation (d : Verify.Saved.Document) : "{d}に記録された実装の記録" := d.implementation
 reading_noun vvSavedFormat : "保存結果の形式の名前と版" note "flowtract-saved-result/2。" := Verify.Saved.format
 reading_phrase vvSavedRead (hash : String → String) (text : String) (j : Adapter.Json) :
-    "{hash}を使い、ファイルの本文：{text}とそれを読んだ JSON の値：{j}から保存結果を読み取った結果"
-  note "形式名、最初の行のハッシュによる改変の検出、項目の形、実装とソースの識別、検証の 12 個の条件、自己矛盾の無さを順に確かめ、最初に満たさなかったものを理由として断る。" := Verify.Saved.read hash text j
+    "{hash}を使い、ファイルの本文：{text}と JSON の値：{j}から保存結果を読み取った結果"
+  note "形式名、最初の行のハッシュによる改変の検出、項目の形、実装とソースの識別、検証の 12 個の条件、自己矛盾の無さを順に確かめ、最初に満たさなかったものを理由として断る。ハッシュは本文について、ほかの検査は JSON の値について行い、この定義は両者の関係を確かめない（製品は同じ本文を読んだ JSON の値を渡す。それはこの定義の外のこと）。" := Verify.Saved.read hash text j
 reading_phrase vvSavedLineFeeds (s : String) : "{s}の改行 CR LF を LF にそろえた文字列" := Verify.Saved.lineFeeds s
 reading_phrase vvSavedFeeds (cs : List Char) : "文字の並び{cs}の CR LF を LF にした並び" := Verify.Saved.feeds cs
 reading_noun vvSavedConditionOrder : "検証の 12 個の条件の決まった並び"

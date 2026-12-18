@@ -7,7 +7,7 @@ open Flowtract Flowtract.Sql Flowtract.Pipeline
 
 /-! ## Runs, contracts and the trust in the engine (`Flowtract.Core.Outcome`, `TrustBoundary`, `Sql.Lowering`) -/
 
-reading_phrase vcOutcome (S : Type) : "成功・失敗・結果の得られぬ実行のいずれかになる実行の結果（成功のときは{S}の値つき）"
+reading_phrase vcOutcome (S : Type) : "成功・失敗・結果の得られない実行のいずれかになる実行の結果（成功のときは{S}の値つき）"
   note "1 回の実行で許される結果の 1 つ。成功（値つき）、実行時エラーによる失敗、停止しない・結果が得られない、のどれか。" := Outcome S
 reading_phrase vcContract (I S : Type) : "要件の契約（入力は{I}、成功の結果は{S}）"
   note "入力の条件（前提）、成功した結果が満たすべき条件（事後条件）、成功そのものまで求めるかどうか、の 3 つの組。" := Contract I S
@@ -83,7 +83,7 @@ reading_phrase vcArtifactCounterexample (w : Digest) : "識別値{w}の反例" :
 reading_phrase vcArtifactTimeout : "探索が時間切れになったという申告"
   note "証拠を作った側の申告。Flowtract の検証が資源の上限で中断されたこと（終了コード 5）とは別である。" := Artifact.timeout
 reading_phrase vcArtifactExhausted : "探索を尽くしても証明も反例も見つからなかったという申告" := Artifact.exhausted
-reading_phrase vcArtifactUnsupported : "対応範囲の外の処理を含むため作れなかったという申告"
+reading_phrase vcArtifactUnsupported : "対応範囲の外の処理を含むため証明も反例も作れなかったという申告"
   note "証拠を作った側の申告。Flowtract の検査が対応範囲外と判定すること（終了コード 4）とは別で、命題が未証明であるにとどまる。" := Artifact.unsupported
 reading_phrase vcArtifactToolFailure : "探索のツールが失敗したという申告"
   note "証拠を作った側の申告。Flowtract 自身の検査器の失敗ではない。" := Artifact.toolFailure
@@ -187,7 +187,7 @@ reading_phrase vcObsUnsupported : "対応範囲外という申告の観測" := O
 reading_phrase vcObsToolFailure : "ツールの失敗の申告の観測" := Observation.toolFailure
 reading_phrase vcObsCheckedProofTrue (o : Observation) : "{o}は、目標が一致し検査と監査を通り明示された前提だけを使う証明を示すと判定される"
   note "充足可能性の確認があるかどうか、前提の矛盾が示されているかどうかは見ない。判定「証明済み」にはこれに加えて充足可能性の確認が要る。" := o.checkedProof = true
-reading_phrase vcObsCheckedProof (o : Observation) : "{o}が検査済みで明示された前提だけを使う証明を示すかどうか" := o.checkedProof
+reading_phrase vcObsCheckedProof (o : Observation) : "{o}が、目標が一致し検査と監査を通り、明示された前提だけを使う証明を示すかどうか" := o.checkedProof
 reading_phrase vcObsStatedSat (o : Observation) : "{o}から読む、明示された前提の充足可能性の検査結果"
   note "目標が一致し、検査と監査を通り、明示された前提だけを使う証明に添えられたものだけを読む。それ以外は未検査。" := o.statedSat
 reading_phrase vcObsUsedSat (o : Observation) : "{o}から読む、証明が使った前提の充足可能性の検査結果"
@@ -271,7 +271,7 @@ reading_phrase vcAttemptCurrent (a : AttemptRow) : "{a}に載る来歴が今回�
   note "判定には影響しない。" := a.provenanceCurrent
 reading_phrase vcAttemptArtifact (a : AttemptRow) : "{a}に載る提出物" := a.artifact
 reading_phrase vcAttemptMk (v : Verdict) (k : Bool) (o : Observation) (b : EvidenceBinding) (cur : Bool) (a : Artifact) :
-    "判定：{v}、検査済みの印：{k}、確かめた事実：{o}、来歴：{b}、来歴が今回のものか：{cur}、提出物：{a}からなる証拠の行" :=
+    "判定：{v}、検査済みかどうか：{k}、確かめた事実：{o}、来歴：{b}、来歴が今回のものか：{cur}、提出物：{a}からなる証拠の行" :=
   AttemptRow.mk v k o b cur a
 
 reading_noun vcPreStateCoverage : "増分更新の対象での証明の及ぶ範囲"
@@ -288,7 +288,7 @@ reading_phrase vcCoveringUsed (x : CoveringRow) : "{x}に載る、証明が使�
 reading_phrase vcCoveringMk (k : String × ObligationKind) (cv : RunCoverage) (u : List UsedAssumption) :
     "命題：{k}、範囲：{cv}、使う前提：{u}からなる、まとめの行" := CoveringRow.mk k cv u
 
-reading_noun vcConflict : "証拠の矛盾の診断"
+reading_noun vcConflict : "証明と反例の食い違いの診断"
   note "対象の命題（識別、文、明示された前提）と、食い違っている証拠（検査を通った証明の行と、確認済みの反例の行）。どちらが正しいかは述べない。" := Conflict
 reading_phrase vcConflictKey (x : Conflict) : "{x}の対象の命題の識別" := x.key
 reading_phrase vcConflictStatement (x : Conflict) : "{x}の対象の命題の文の識別値" := x.statement
@@ -329,7 +329,7 @@ reading_phrase vcNodeUnsupportedUpdate (m : String) : "意味の定められて�
 
 reading_noun vcNodeRow : "報告書のノードの行" note "パイプラインのノード一つの名前、コンパイル済み定義の識別値、対応状況、型付けの失敗、意味の定められていない宣言。" := NodeRow
 reading_phrase vcNodeRowName (x : NodeRow) : "{x}に載るノード名" := x.name
-reading_phrase vcNodeRowSql (x : NodeRow) : "{x}に載るコンパイル済み定義の識別値" := x.sql
+reading_phrase vcNodeRowSql (x : NodeRow) : "{x}に載るコンパイル済み SQL の識別値" := x.sql
 reading_phrase vcNodeRowSupport (x : NodeRow) : "{x}に載る対応状況" := x.support
 reading_phrase vcNodeRowTypeFault (x : NodeRow) : "{x}に載る型付けの失敗の理由"
   note "依存閉包の型が合わず、このノードが依存の順で最初に型付けに失敗するノードのときだけ値がある。値なしは、このノードの型が合っているという意味ではない。" := x.typeFault
