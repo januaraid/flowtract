@@ -20,9 +20,10 @@ able to tell apart:
 * the state after the update (`postState`);
 * where the requirement is violated (`violation`).
 
-What is proved: every database a goal quantifies over is the database of some presentation
-(`domain_eq`); the database of a presentation shows the node exactly its pre-state and
-otherwise exactly the inputs (`db_self`, `db_other`); an outcome is permitted for the node on
+What is proved: the databases a goal is to quantify over (those that satisfy the premises
+about the inputs and about the state before the update, given as parameters) are exactly the
+databases of the presentations that satisfy the same premises (`domain_eq`); the database of
+a presentation shows the node exactly its pre-state and otherwise exactly the inputs (`db_self`, `db_other`); an outcome is permitted for the node on
 that database exactly when it is permitted by one of the paths (`nodeSem_iff_path`), so a
 confirmed presentation is a permitted run of the code, and no path of the code is left out.
 Not specified here: the format of the evidence, the reading of it by the verifier, the report
@@ -75,21 +76,58 @@ theorem UpdateCounterexample.db_other (c : UpdateCounterexample) (n x : String) 
     c.db n x = c.inputs x := by
   simp [UpdateCounterexample.db, withPre, h]
 
-/-- **The inputs a counterexample can present are exactly the inputs a goal quantifies over.**
-Every database a node can run on — whatever its own table holds before the update, absent
-included — is the database of some presentation, and conversely.
+/-- **A presentation is admissible** when its inputs satisfy the premises about the inputs
+of the run and its state before the update satisfies the premises about that state.
 
-**反例として示せる入力は、証明目標が量化する入力と同じである。** 更新前の対象テーブルの状態（無い場合を
-含む）も含めて、ノードが実行されうるどのデータベースも、ある提示のデータベースであり、逆も成り立つ。
+意味: 提示が前提を満たすこと。今回の入力が入力についての前提を満たし、更新前の状態が、更新前の状態に
+ついての前提を満たす。 -/
+def Admissible (InputsOK : Database → Prop) (PreOK : PreState → Prop) (c : UpdateCounterexample) :
+    Prop :=
+  InputsOK c.inputs ∧ PreOK c.preState
+
+/-- **The inputs a counterexample can present are exactly the inputs a goal quantifies over.**
+The goal of an incremental node is to quantify over the databases whose tables other than the
+node's satisfy the premises about the inputs (`InputsOK`: the declared schemas, REQUIRED and
+the stated assumptions about the inputs) and whose state of the node's own table — absent
+included — satisfies the premises about the state before the update (`PreOK`: the expected
+shape, `Pipeline.PreConforms`, and the stated assumptions about that state). Such a database
+is the database of an admissible presentation, for any path and any state after the update
+the author presents, and the database of every admissible presentation is such a database.
+The one hypothesis is that the premises about the inputs do not read the node's own table
+(`hI`). Both predicates are parameters: the goal of an incremental node does not exist yet
+(no product path), and this theorem fixes how its domain and that of a counterexample are to
+agree when it is written.
+
+**反例として示せる入力は、証明目標が量化する入力と同じである。** 増分更新のノードの証明目標は、ノード
+以外のテーブルが入力についての前提（宣言したスキーマ、REQUIRED、入力についての明示した前提）を満たし、
+ノード自身のテーブルの状態（無い場合を含む）が更新前の状態についての前提（期待されるスキーマの形と、
+更新前の状態についての明示した前提）を満たすデータベースを量化する。そのようなデータベースは、どの経路、
+どの更新後の状態についても、前提を満たすある提示のデータベースであり、前提を満たす提示のデータベースは、
+どれもそのようなデータベースである。仮定は、入力についての前提がノード自身のテーブルを読まないことだけ。
+二つの前提は引数である（増分更新の証明目標はまだ無い）。
 
 変数:
 * `n` — 対象のノード（テーブル）の名前。例: `mart.sales`
-* `db` — 証明目標が量化するデータベース。例: `mart.sales` が 2 行ある入力
+* `InputsOK` — 入力についての前提。例: `raw.orders` の行が宣言したスキーマに合う
+* `PreOK` — 更新前の状態についての前提。例: 期待されるスキーマの形で、金額はすべて正
+* `hI` — 入力についての前提がノード自身のテーブルを読まないこと
+* `db` — 証明目標が量化するデータベースの候補
 * `path` — 実行の経路。例: 増分実行
 * `o` — 更新後の状態。例: 3 行の成功 -/
-theorem domain_eq (n : String) (db : Database) (path : UpdatePath) (o : Outcome Table) :
-    ∃ c : UpdateCounterexample, c.path = path ∧ c.postState = o ∧ c.db n = db :=
-  ⟨{ preState := db n, inputs := db, path, postState := o }, rfl, rfl, withPre_self db n⟩
+theorem domain_eq (n : String) (InputsOK : Database → Prop) (PreOK : PreState → Prop)
+    (hI : ∀ db s, InputsOK (withPre db n s) ↔ InputsOK db) (db : Database) (path : UpdatePath)
+    (o : Outcome Table) :
+    (InputsOK db ∧ PreOK (db n)) ↔
+      ∃ c : UpdateCounterexample, Admissible InputsOK PreOK c ∧ c.path = path ∧
+        c.postState = o ∧ c.db n = db := by
+  constructor
+  · rintro ⟨hi, hp⟩
+    exact ⟨{ preState := db n, inputs := db, path, postState := o }, ⟨hi, hp⟩, rfl, rfl,
+      withPre_self db n⟩
+  · rintro ⟨c, ⟨hi, hp⟩, -, -, rfl⟩
+    refine ⟨(hI c.inputs c.preState).2 hi, ?_⟩
+    rw [UpdateCounterexample.db_self]
+    exact hp
 
 /-- **What a path permits**, by the meaning of the node (`Pipeline.nodeSem`).
 

@@ -16,8 +16,10 @@ thirteenth directive):
   mode of a field to the fields of a STRUCT that exists;
 * a STRUCT that is present and has NULL in a REQUIRED field is not an admissible value
   (`required_field_null_not_admitted`);
-* the two cases are told apart (`NullCause`: the parent is NULL, or a REQUIRED field of a
-  present parent is NULL), so that a report can say which;
+* the cases are told apart (`NullCause`: a NULLABLE parent is NULL, which is no violation; a
+  parent declared REQUIRED is NULL; a field declared REQUIRED of a present parent is NULL),
+  so that a report can say which, and each cause agrees with `admits`
+  (`nullCause_requiredField_not_admitted`, `nullCause_parent`);
 * the elements of a REPEATED column are never NULL, and a REPEATED column is an array, never
   NULL (BigQuery has no NULL array in a table; it reads as an empty array).
 
@@ -104,23 +106,88 @@ theorem required_not_null (t : ColType) : admits .required t .null = false := rf
 
 /-- **Why a value is NULL where a REQUIRED field is declared**, told apart for a report.
 
-意味: REQUIRED の項目の位置に値が無い理由。親の STRUCT そのものが NULL である（違反ではない）か、存在する
-親の、REQUIRED の項目が NULL である（違反）か。 -/
+意味: REQUIRED の項目の位置に値が無い理由。NULLABLE の親の STRUCT そのものが NULL である（違反ではない）か、
+REQUIRED と宣言された親の STRUCT が NULL である（親の違反）か、存在する親の、REQUIRED の項目が NULL である
+（違反）か。 -/
 inductive NullCause where
-  /-- 意味: 親の STRUCT が NULL（その項目は問わない）。 -/
+  /-- 意味: NULLABLE の親の STRUCT が NULL（その項目は問わない。違反ではない）。 -/
   | parentNull
-  /-- 意味: 存在する親の、REQUIRED の項目が NULL（違反）。 -/
+  /-- 意味: REQUIRED と宣言された親の STRUCT が NULL（親そのものの違反）。 -/
+  | parentRequiredNull
+  /-- 意味: 存在する親の、REQUIRED と宣言された項目が NULL（違反）。 -/
   | requiredFieldNull
   deriving DecidableEq, Repr
 
-/-- 意味: NULLABLE の親の値と、REQUIRED の項目の位置から、項目が NULL である理由を求める。親が NULL なら
-`parentNull`、親が在って項目が NULL なら `requiredFieldNull`、項目が NULL でなければ「なし」。 -/
-def nullCause (parent : Shape) (i : Nat) : Option NullCause :=
-  match parent with
-  | .null => some .parentNull
-  | .struct vs => match vs[i]? with
-    | some .null => some .requiredFieldNull
-    | _ => none
-  | _ => none
+/-- 意味: 親のモード、親の STRUCT の項目の宣言、親の値、項目の位置 `i` から、項目の位置に値が無い理由を
+求める。親が NULL なら、親が REQUIRED のとき `parentRequiredNull`、そうでなければ `parentNull`。親が在って、
+`i` 番目の項目が REQUIRED と宣言され、その値が NULL なら `requiredFieldNull`。それ以外は「なし」
+（REQUIRED でない項目の NULL、NULL でない値、REPEATED の親は、ここでは扱わない）。 -/
+def nullCause (parentMode : Mode) (fs : List Field) (parent : Shape) (i : Nat) : Option NullCause :=
+  match parentMode, parent with
+  | .repeated, _ => none
+  | .required, .null => some .parentRequiredNull
+  | _, .null => some .parentNull
+  | _, .struct vs => match fs[i]?, vs[i]? with
+    | some (.mk _ _ .required), some .null => some .requiredFieldNull
+    | _, _ => none
+  | _, _ => none
+
+private theorem admitsFields_get : ∀ (fs : List Field) (vs : List Shape),
+    admitsFields fs vs = true → ∀ (i : Nat) (n : String) (t : ColType) (m : Mode) (v : Shape),
+      fs[i]? = some (.mk n t m) → vs[i]? = some v → admits m t v = true
+  | [], _, _, i, _, _, _, _, hf, _ => by simp at hf
+  | _ :: _, [], h, _, _, _, _, _, _, _ => by cases ‹Field›; simp [admitsFields] at h
+  | .mk n' t' m' :: fs, v' :: vs, h, i, n, t, m, v, hf, hv => by
+    simp only [admitsFields, Bool.and_eq_true] at h
+    cases i with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq, Field.mk.injEq] at hf hv
+      obtain ⟨-, rfl, rfl⟩ := hf
+      subst hv
+      exact h.1
+    | succ i =>
+      simp only [List.getElem?_cons_succ] at hf hv
+      exact admitsFields_get fs vs h.2 i n t m v hf hv
+
+/-- **The cause "a REQUIRED field of a present parent is NULL" is given only for a value the
+declaration refuses.** With the declared fields `fs`, a parent value for which
+`nullCause` answers `requiredFieldNull` is not admitted, whatever the parent's mode.
+
+**「存在する親の REQUIRED の項目が NULL」という理由を与えるのは、宣言が許さない値に対してだけである。**
+
+変数:
+* `m` — 親のモード。例: NULLABLE
+* `fs` — 親の STRUCT の項目の宣言。例: `city STRING REQUIRED` を含む項目
+* `v` — 親の値
+* `i` — 項目の位置 -/
+theorem nullCause_requiredField_not_admitted (m : Mode) (fs : List Field) (v : Shape) (i : Nat)
+    (h : nullCause m fs v i = some .requiredFieldNull) : admits m (.struct fs) v = false := by
+  cases m <;> cases v <;> simp [nullCause] at h
+  all_goals
+    rename_i vs
+    split at h
+    · rename_i n t hfs hvs
+      cases hadm : admitsFields fs vs
+      · simp [admits, hadm]
+      · have := admitsFields_get fs vs hadm i n t .required .null hfs hvs
+        simp [admits] at this
+    · cases h
+
+/-- **The cause "the parent is NULL" is given only for a value the declaration admits**, and the
+cause "a REQUIRED parent is NULL" only for one it does not.
+
+**「親が NULL」という理由（違反ではない）は、宣言が許す値に対してだけ与え、「REQUIRED の親が NULL」という
+理由は、宣言が許さない値に対してだけ与える。**
+
+変数:
+* `m` — 親のモード
+* `fs` — 親の STRUCT の項目の宣言
+* `v` — 親の値
+* `i` — 項目の位置 -/
+theorem nullCause_parent (m : Mode) (fs : List Field) (v : Shape) (i : Nat) :
+    (nullCause m fs v i = some .parentNull → admits m (.struct fs) v = true) ∧
+    (nullCause m fs v i = some .parentRequiredNull → admits m (.struct fs) v = false) := by
+  constructor <;> intro h <;> cases m <;> cases v <;> simp [nullCause] at h ⊢ <;>
+    (try split at h) <;> simp_all [admits]
 
 end Flowtract.Schema
