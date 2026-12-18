@@ -292,6 +292,12 @@ def check_page(x, project, results):
     code, _, found = docs(x.r, project, catalogs / "shop", ["--results", results])
     catalog = json.loads((catalogs / "shop" / "catalog.json").read_text(encoding="utf-8"))
     check(code == 0 and catalog.get("savedResults") == "results.json" and "results.json" in [p[0] for p in catalog["parts"]], "catalog.json names the part with the saved results")
+    # transport of the states of proof the verifier computes (Flowtract.Verify.Status): one entry per saved result, for
+    # its target, carried into catalog.json; what the states are is decided by the definitions and not repeated here
+    status = catalog.get("status") or {}
+    check(code == 0 and sorted(t.get("target") for t in status.get("targets", [])) == sorted(r["target"] for r in found or [])
+          and all(set(t) >= {"run", "correspondence", "provenanceText", "requirements"} for t in status.get("targets", [])),
+          "catalog.json carries the states of proof of every saved result, apart from the run and the provenance")
     _, said, _ = docs(x.r, project, x.fresh("catalog"), ["--results", results])
     check("can be confidential" in text(said), "docs with saved results warns that the catalog can contain confidential data")
     product = x.r.dev.with_name(x.r.dev.name.replace("flowtract-dev", "flowtract"))
@@ -301,7 +307,7 @@ def check_page(x, project, results):
     check(p.returncode == 0, f"check_catalog.py accepts the page ({text(p.stdout)[-300:]})")
     plain = x.fresh("catalog")
     code, _, found = docs(x.r, project, plain)
-    check(code == 0 and found is None and "savedResults" not in json.loads((plain / "catalog.json").read_text(encoding="utf-8")), f"without --results the catalog has no such part (exit {code})")
+    check(code == 0 and found is None and not {"savedResults", "status"} & set(json.loads((plain / "catalog.json").read_text(encoding="utf-8"))), f"without --results the catalog has no such part and no states (exit {code})")
 
 
 def main():

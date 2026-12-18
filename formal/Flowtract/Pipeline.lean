@@ -1237,7 +1237,9 @@ theorem runDag_lower (env : Env) (g : Registry) :
           | fail hsem => exact .fail ((hs _ _).2 hsem)
           | diverge hsem => exact .diverge ((hs _ _).2 hsem)
 
-/-- **パイプライン全体（DAG）の変換も、意味を保存する。** すべてのノードのすべてのクエリ
+/-- 題名: パイプライン全体の実行計画への変換に成功したとき、対象テーブルの許される結果は変換の前後で同じ
+
+**パイプライン全体（DAG）の変換も、意味を保存する。** すべてのノードのすべてのクエリ
 （作成のクエリと増分クエリ）の変換に成功したとき、対象のテーブルについて、変換前の DAG と
 変換後の DAG は、どの入力（更新前の状態を含む）に対しても許される結果が同じである。更新方式の
 適用は変換の前後で同じである。
@@ -1562,7 +1564,9 @@ theorem stepExact_perm (q : Query) (k : Schema) (cat : Catalog) (hk : cat q.sour
   · simp only [stepExact, ha, hb]
     exact hp.filterMap _
 
-/-- The result of an exact node has the node's output schema. -/
+/-- 題名: 失敗し得ないクエリのノードが出すどの行も、そのノードの出力の列の型に合う
+
+The result of an exact node has the node's output schema. -/
 theorem stepExact_schema (q : Query) (k os : Schema) (hq : q.ExactIn env.reg k) (cat : Catalog)
     (hk : cat q.source = some k) (hos : q.outSchema env.reg k = some os) (db : Database)
     (hc : Conforms cat db) : ∀ r ∈ stepExact env.reg q db, Row.HasSchema r os := by
@@ -2874,7 +2878,9 @@ theorem viewTarget?_asTables {α : Type} (views : List (String × α)) (target :
     · rfl
     · exact viewTarget?_asTables views target rest
 
-/-- **論理ビューの無い閉包では、テーブルと論理ビューを区別した意味は、これまでのパイプラインの
+/-- 題名: 論理ビューの無い閉包の意味は、テーブルだけのパイプラインの意味と同じ
+
+**論理ビューの無い閉包では、テーブルと論理ビューを区別した意味は、これまでのパイプラインの
 意味（`dagSem` と `nodeSem`）とまったく同じである。** したがって、テーブルだけの閉包についての
 定理と証明は、そのまま使える。
 
@@ -2895,7 +2901,9 @@ theorem closureSem_asTables {α : Type} (sem : α → Semantics Database Table)
   · rintro ⟨o', h, ho⟩
     exact ⟨o', (runClosure_asTables sem reads unf nodes db o').2 h, ho⟩
 
-/-- **クエリが読まないビューは、評価されない（その定義は、クエリの結果に関わらない）。** いちばん
+/-- 題名: クエリが読まない最も新しいビューは、そのクエリの意味を変えない
+
+**クエリが読まないビューは、評価されない（その定義は、クエリの結果に関わらない）。** いちばん
 新しいビューをクエリが読まなければ、そのビューの定義があっても無くても、クエリの意味は同じである。
 とくに、クエリが失敗するビューがあっても、それを読まないクエリは、そのために失敗しない。
 
@@ -2912,7 +2920,9 @@ theorem withViews_unread {α : Type} (sem : α → Semantics Database Table)
   funext db o
   simp only [withViews, h, ite_false]
 
-/-- **ビューを読むクエリは、ビューのクエリが失敗するなら、失敗しうる。** クエリがいちばん新しい
+/-- 題名: 最も新しいビューを読むクエリは、そのビューの評価が失敗し得るなら失敗し得る
+
+**ビューを読むクエリは、ビューのクエリが失敗するなら、失敗しうる。** クエリがいちばん新しい
 ビューを読み、そのビューの評価（その時点のデータベースで、それより前のビューを使う）が失敗を
 許すなら、クエリの失敗も許される。ビューの失敗は、ビューのノードの実行ではなく、それを読む側の
 失敗である。
@@ -3075,7 +3085,9 @@ theorem exactRead_success (env : Env) (hg : env.reg.Consistent) :
       simp only [hread, ↓reduceIte] at ho
       exact exactRead_success env hg earlier a cat os h db hc o ho
 
-/-- **失敗しない範囲のビューは、読まれる時点で、行の並び順を除いてただ 1 つの結果（成功）を持つ。**
+/-- 題名: 読むビューも含めて失敗し得ないクエリは、読まれる時点で行の順を除きただ1つの成功の結果を持つ
+
+**失敗しない範囲のビューは、読まれる時点で、行の並び順を除いてただ 1 つの結果（成功）を持つ。**
 クエリ `a` と、`a` が読むビューのクエリがすべて失敗しない範囲にあり（`exactOut`）、データベースが
 カタログのテーブルをその列の型で持つとき: `a` をビューを通して評価すると、成功する結果があり、
 許される結果はどれも成功で、その行は出力の列の型を持ち、行の並び順だけが違う 2 つのデータベースで
@@ -3213,7 +3225,9 @@ theorem exactOut_of_viewTarget (g : Registry) (typed : Catalog) (target : String
       · exact exactOut_of_viewTarget g typed target vs q rest cat _ hx hall.2 h
     · simp [he] at hx
 
-/-- **論理ビューだけの閉包で、どのビューのクエリも失敗しない範囲にあるとき、対象のビューの意味は、
+/-- 題名: 論理ビューだけの閉包でどのビューも失敗し得ないなら、対象のビューは行の順を除きただ1つの成功の結果を持つ
+
+**論理ビューだけの閉包で、どのビューのクエリも失敗しない範囲にあるとき、対象のビューの意味は、
 行の並び順を除いてただ 1 つの結果（成功）である。** 入力のデータベースがカタログのテーブルをその列の
 型で持つなら、対象のビューを評価した結果が存在し、許される結果はどれも成功で、成功した 2 つの結果は
 行の並び順だけが違う。参照する時点の入力ごとに、ビューの内容が定まる。

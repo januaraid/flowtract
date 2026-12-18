@@ -57,7 +57,9 @@ def builtin? (name : String) (contextId : Int) : Option FnId :=
 /-- The functions the table names, and the functions of the core registry. -/
 def builtinFns : List FnId := builtins.map (·.fn)
 
-/-- **表の関数は、どれもレジストリに登録されている関数であり、表は同じ（名前、番号）の組を 2 度
+/-- 題名: 解析器の関数の対応表は中核の登録簿の関数だけを指し、（名前、番号）の重複が無く、中核の関数をすべて含む
+
+**表の関数は、どれもレジストリに登録されている関数であり、表は同じ（名前、番号）の組を 2 度
 持たない。** 表が、レジストリに無い関数を指すことは無い。逆に、中核のレジストリの関数は、どれも
 表のどこかの行が指している。 -/
 theorem builtins_registered :

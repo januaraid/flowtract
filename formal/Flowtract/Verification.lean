@@ -166,6 +166,7 @@ def observeWith (c : Checkers) (stated : AssumptionSet) (goalOf : AssumptionSet 
   | .unsupported => .unsupported
   | .toolFailure => .toolFailure
 
+/-- 題名: 判定が「証明済み」の観測は、申告目標が生成目標と一致し、検査と監査を通り、明示された前提だけを使い、前提の充足可能性の証人が検査を通った証明から来る -/
 theorem observeWith_proved {c : Checkers} {ap : AssumptionSet} {go : AssumptionSet → Goal}
     {dg : Goal} {a : Artifact} {aS uS : SatArtifact}
     (h : classify (observeWith c ap go dg a aS uS) = .proved) :
@@ -201,7 +202,9 @@ def evidenceVerdict (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p :
   classify (observeWith c (s.statedFor p) (genGoal s v p) e.goal e.artifact e.statedSat
     e.usedSat)
 
-/-- The verdict of a proof does not depend on the recorded provenance: rewriting the
+/-- 題名: 証拠の判定は、記録された来歴を書き換えても変わらない
+
+The verdict of a proof does not depend on the recorded provenance: rewriting the
 binding of an evidence item can neither make an invalid proof valid nor a valid one
 invalid. (It can only change whether the item belongs to the run, `BindingsValid`.) -/
 theorem verdict_ignores_binding (c : Checkers) (s : SpecIdentity) (v : VersionIdentity)
@@ -214,7 +217,9 @@ theorem withinStated_sub {stated used : AssumptionSet}
   have := List.all_eq_true.1 h x hx
   simpa using this
 
-/-- PROVED means the **generated** goal under the stated assumptions
+/-- 題名: 検査器が健全なら、判定が「証明済み」の証拠について、明示された前提のもとの生成目標は真で、その前提は同時に成り立ちうる
+
+PROVED means the **generated** goal under the stated assumptions
 denotes a true statement, and those assumptions are satisfiable.
 
 変数:
@@ -232,7 +237,9 @@ theorem proved_semantics (E : Elab) (c : Checkers) (hc : CheckersSound E c)
   exact ⟨denote_weaken E _ _ (withinStated_sub hw) (hc.kernel _ _ hk hau),
     hc.satWitness _ _ hsat⟩
 
-/-- PROVED implies the declared goal **is** the generated goal for the used
+/-- 題名: 判定が「証明済み」なら、証拠が申告した目標は、明示された前提の一部を使う生成目標そのものである
+
+PROVED implies the declared goal **is** the generated goal for the used
 assumptions — the prover cannot choose what is proved.
 
 変数:
@@ -249,7 +256,9 @@ theorem proved_goal_generated (c : Checkers) {s : SpecIdentity} {v : VersionIden
   obtain ⟨_, used, _, hdg, _, _, hw, _⟩ := observeWith_proved h
   exact ⟨used, hdg, withinStated_sub hw⟩
 
-/-- **Evidence made under another semantics is never a proof for this one.** The
+/-- 題名: 検証している実装の版と違う意味論のダイジェストの目標を申告した証拠は、「証明済み」にならない
+
+**Evidence made under another semantics is never a proof for this one.** The
 semantics digest is part of the generated goal. Evidence whose declared goal carries
 another digest than the version under verification is not PROVED and is not a checked
 proof, whatever the checkers answer.
@@ -273,7 +282,9 @@ theorem other_semantics_not_proved (c : Checkers) (s : SpecIdentity) (v : Versio
   rw [hgoal] at h
   exact h rfl
 
-/-- A proof whose declared goal differs from the generated goal in any field
+/-- 題名: 申告した目標が、証明が使う前提についての生成目標と違う証明の判定は「エラー」である
+
+A proof whose declared goal differs from the generated goal in any field
 (statement, kind, target, version, assumptions) — e.g. a weaker statement — is ERROR.
 
 変数:
@@ -387,7 +398,9 @@ def bindingsOk (r : Request) : Bool :=
 def BindingsValid (r : Request) : Prop :=
   ∀ e ∈ r.evidence, e.binding = genBinding r.spec r.impl
 
-/-- 変数:
+/-- 題名: どの証拠の来歴もこの依頼のものかの計算が真であることと、その条件が成り立つことは同値
+
+変数:
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼 -/
 theorem bindingsOk_iff (r : Request) : bindingsOk r = true ↔ BindingsValid r := by
   simp [bindingsOk, BindingsValid, List.all_eq_true]
@@ -407,7 +420,9 @@ def evidenceMatchedOk (r : Request) : Bool :=
 def EvidenceMatched (r : Request) : Prop :=
   ∀ e ∈ r.evidence, ∃ p ∈ r.spec.propositions, e.key = p.key
 
-/-- 変数:
+/-- 題名: どの証拠も仕様のいずれかの命題に対応するかの計算が真であることと、その条件が成り立つことは同値
+
+変数:
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼 -/
 theorem evidenceMatchedOk_iff (r : Request) : evidenceMatchedOk r = true ↔ EvidenceMatched r := by
   simp [evidenceMatchedOk, EvidenceMatched, List.all_eq_true, List.any_eq_true]
@@ -519,7 +534,9 @@ def VersionValid (c : Checkers) (target : String) (v : VersionIdentity) (order :
     cfg.atomicWrites = true ∧ cfg.dialect = supportedDialect ∧ cfg.engine = supportedEngine ∧
     (∀ n ∈ order, supportedKind g n = true) ∧ ∀ n ∈ order, readsDeclared g c.resolve n = true
 
-/-- 変数:
+/-- 題名: 実装の版が検査済みで実行設定が対応範囲内かの計算が真であることと、その条件が成り立つことは同値
+
+変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
 * `target` — 検証の対象とする最終テーブルの名前。例: sales_daily
 * `v` — 検査する実装の版。例: 実装の版 v12
@@ -659,7 +676,9 @@ def LegitimateInput (g : Dependency.Graph) (order : List String) (t : String) : 
   (t ∈ g.sources ∧ ∃ n ∈ order, Dependency.Edge g n t) ∨
   (t ∈ order ∧ ∃ nd, g.find? t = some nd ∧ nd.kind = .incremental)
 
-/-- 変数:
+/-- 題名: テーブル名が正当な入力かの計算が真であることと、閉包が依存する宣言されたソースか閉包の増分更新ノードであることは同値
+
+変数:
 * `g` — コンパイル済み成果物から読んだ依存グラフ。例: stg.orders、mart.sales とソース raw.orders
 * `order` — 依存閉包のノード名の並び。例: stg.orders、mart.sales の順
 * `t` — テーブルの名前。例: raw.orders -/
@@ -706,7 +725,9 @@ def AssumptionsScoped (c : Checkers) (r : Request) : Prop :=
     ∀ a ∈ r.spec.allAssumptions, ∃ d, c.lib.assume a = some d ∧
       ∀ t ∈ d.declared, LegitimateInput g r.closureOrder t
 
-/-- 変数:
+/-- 題名: 明示された前提が宣言するテーブルがすべて正当な入力かの計算が真であることと、その条件が成り立つことは同値
+
+変数:
 * `c` — 検査器の一式。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼 -/
 theorem assumptionsScopedOk_iff (c : Checkers) (r : Request) :
@@ -753,6 +774,7 @@ def TypesValid (c : Checkers) (r : Request) : Prop :=
   (∀ p ∈ r.spec.propositions, ReqTypeValid c r p) ∧
   (∀ a ∈ r.spec.allAssumptions, ∃ d, c.lib.assume a = some d) ∧ AssumptionsScoped c r
 
+/-- 題名: 命題の文と列・前提の定義・前提の対象テーブルの検査の計算が真であることと、その条件が成り立つことは同値 -/
 theorem typesOk_iff (c : Checkers) (r : Request) : typesOk c r = true ↔ TypesValid c r := by
   simp [typesOk, TypesValid, List.all_eq_true, reqTypeOk_iff, Option.isSome_iff_exists,
     assumptionsScopedOk_iff, and_assoc]
@@ -2105,7 +2127,9 @@ theorem verify_iff (c : Checkers) (r : Request) : verify c r = true ↔ VerifyVa
     exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.specification⟩, hv.nonempty⟩, hv.bindings⟩,
       hv.matched⟩, hv.version⟩, hv.support⟩, hv.types⟩, hv.obligations⟩
 
-/-- 変数:
+/-- 題名: 基準の検証の定義が受け入れた依頼は、検証が成立する条件をすべて満たす
+
+変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼 -/
 theorem verify_sound (c : Checkers) (r : Request) (h : verify c r = true) : VerifyValid c r :=
@@ -2122,7 +2146,9 @@ theorem verify_complete (c : Checkers) (r : Request) (h : VerifyValid c r) : ver
 例: 基準の定義 `verify c` は健全である。どの依頼も受け入れない判定も健全である。 -/
 def VerifySound (c : Checkers) (g : Request → Bool) : Prop := ∀ r, g r = true → VerifyValid c r
 
-/-- 変数:
+/-- 題名: 基準の検証の定義は健全な判定である（受け入れた依頼は必ず成立条件を満たす）
+
+変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの -/
 theorem verify_isSound (c : Checkers) : VerifySound c (verify c) := verify_sound c
 
@@ -2254,7 +2280,9 @@ theorem verify_closure_supported (c : Checkers) (g : Request → Bool) (hg : Ver
   obtain ⟨pred, es, hf, hs, -⟩ := lowerCore_some hp
   exact ⟨hof, lowerE_supported _ _ hf, lowerL_supported _ _ hs⟩
 
-/-- **検証が扱う意味論は、変換された依存閉包の意味論である。** 検査器が健全で、依頼が
+/-- 題名: 検査器が健全で、健全な判定で検証が成立したなら、証明目標の意味論は依存閉包の SQL の意味論で、閉包は変換でき、変換の前後で意味論が一致する
+
+**検証が扱う意味論は、変換された依存閉包の意味論である。** 検査器が健全で、依頼が
 検証が成立したとき: 証明目標が対象とする実装の意味論は、依存閉包の SQL の意味論（各ノードは
 全件置換、または更新前の状態への宣言された更新方式の適用）であり、その閉包は変換でき、変換の
 前後で意味論は一致する。未対応の構文や更新方式を近似で置き換えたものではない。
@@ -2284,7 +2312,9 @@ theorem verify_semantics_lowered (E : Elab) (c : Checkers) (hc : CheckersSound E
 
 /-! ### Semantic consequences -/
 
-/-- **検証が成立したなら、仕様のどの命題も成り立つ。** 検査器が健全なとき: 仕様の命題
+/-- 題名: 検査器が健全で、健全な判定で検証が成立したなら、仕様のどの命題も明示された前提のもとで成り立ち、その前提は同時に成り立ちうる
+
+**検証が成立したなら、仕様のどの命題も成り立つ。** 検査器が健全なとき: 仕様の命題
 それぞれについて、生成された証明目標は、その命題に明示された前提のもとで、検証した
 実装の版について真であり、その前提は同時に成り立ちうる。前提が実データで成り立つか
 どうかは、ここでは確かめられない。
@@ -2304,7 +2334,9 @@ theorem verify_semantic_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c)
   obtain ⟨⟨e, _, _, hpr⟩, _⟩ := (hg r h).obligations p hp
   exact proved_semantics E c hc hpr
 
-/-- The verified version's compiled graph was read, its closure checked (closed, with
+/-- 題名: 健全な判定で検証が成立したなら、依存閉包は閉じていて循環が無く識別が一致し、意味論のダイジェスト・実行設定・ノードの種類は対応範囲内である
+
+The verified version's compiled graph was read, its closure checked (closed, with
 nothing added, acyclic) and bound to the identity; the identity carries the semantics
 digest of the running tool; its configuration states atomic writes, the supported SQL dialect and the supported engine; every
 node is a `table`, a `view` or an `incremental` table.
@@ -2356,7 +2388,9 @@ theorem mapM_some_mem {α β : Type} (f : α → Option β) :
         · obtain ⟨x', hx', hfx'⟩ := mapM_some_mem f l bs hl y hy
           exact ⟨x', List.mem_cons_of_mem _ hx', hfx'⟩
 
-/-- **検証が成立したなら、依存閉包のどのノードのクエリも、そのノードの宣言された依存先だけを
+/-- 題名: 健全な判定で検証が成立したなら、閉包のどのノードのクエリも宣言された依存先だけを読む（増分クエリは自分の更新前の状態も読める）
+
+**検証が成立したなら、依存閉包のどのノードのクエリも、そのノードの宣言された依存先だけを
 読む。ただし増分更新のノードの増分クエリは、自分のテーブルの更新前の状態も読める。** 証明目標が
 対象とする意味論を作る解決済みのノードの定義それぞれについて: (1) 作成のクエリが読むテーブルは、
 依存グラフでそのノードの依存先として宣言された名前であり、そのノード自身ではなく、宣言された
@@ -2606,7 +2640,9 @@ theorem statedFor_sub_all (s : SpecIdentity) (p : PropSpec) (hp : p ∈ s.propos
   · exact List.mem_append_left _ h
   · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨p, hp, h⟩)
 
-/-- **検証が成立したなら、仕様が明示したどの前提も、検証対象の正当な入力だけを対象に宣言して
+/-- 題名: 健全な判定で検証が成立したなら、明示されたどの前提も、閉包が SQL で読むソースか増分更新ノードの更新前の状態だけを対象に宣言している
+
+**検証が成立したなら、仕様が明示したどの前提も、検証対象の正当な入力だけを対象に宣言して
 いる。** 前提が宣言したテーブル（内容を読むテーブルと、存在しないと述べるテーブル）のそれぞれは、
 次のどちらかである。(1) 宣言されたソース（通常の入力テーブル）で、対象テーブルから依存をたどって
 到達でき、閉包のあるノードがそれを依存先として宣言し、そのノードのコンパイル済み SQL の中に、
@@ -2654,7 +2690,9 @@ theorem verify_assumptions_scoped (c : Checkers) (g : Request → Bool) (hg : Ve
       n, hn, node, hf, hdep, (hdeps t hdep).2⟩
   · exact Or.inr h2
 
-/-- **検証対象の正当な入力でないテーブルを宣言した前提を持つ仕様の検証は、成立しない。**
+/-- 題名: 正当な入力でないテーブルを宣言した前提を持つ依頼は、健全な判定では成立しない
+
+**検証対象の正当な入力でないテーブルを宣言した前提を持つ仕様の検証は、成立しない。**
 
 変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
@@ -2680,7 +2718,9 @@ theorem assumption_outside_inputs_rejected (c : Checkers) (g : Request → Bool)
   cases hd'
   exact hbad (hall t ht)
 
-/-- **検証が成立したなら、証明目標が入力に課す条件は、検証対象の正当な入力の内容だけで決まる。**
+/-- 題名: 検査器が健全で、健全な判定で検証が成立したなら、各命題の前提が満たされるかは正当な入力の内容だけで決まる
+
+**検証が成立したなら、証明目標が入力に課す条件は、検証対象の正当な入力の内容だけで決まる。**
 検査器が健全なとき: 仕様のどの命題についても、二つの入力データベースで、正当な入力（閉包が読む
 ソースと、閉包の増分更新のノードの更新前の状態）の状態がすべて同じなら、その命題に明示された
 前提は、一方で満たされるとき、かつそのときに限り、他方でも満たされる。それ以外のテーブル（閉包が
@@ -2793,7 +2833,9 @@ theorem unsupported_environment_rejected (c : Checkers) (g : Request → Bool)
   · exact h1 hdi
   · exact h1 hen
 
-/-- **仕様のどの命題にも対応しない証拠を含む依頼の検証は、成立しない。** そのような証拠には
+/-- 題名: 仕様のどの命題にも対応しない証拠を含む依頼は、健全な判定では成立しない
+
+**仕様のどの命題にも対応しない証拠を含む依頼の検証は、成立しない。** そのような証拠には
 検査する証明目標が無く、検査器は実行されない。ほかの命題がすべて証明済みでも、依頼は成立しない。
 
 変数:
@@ -2824,7 +2866,9 @@ theorem conflicting_evidence_rejected (c : Checkers) (g : Request → Bool) (hg 
   · exact this.1 h
   · exact this.2 h
 
-/-- If every relevant evidence declares a goal other than the generated one, the
+/-- 題名: ある命題の証拠がどれも生成目標と違う目標を申告していれば、健全な判定では検証は成立しない
+
+If every relevant evidence declares a goal other than the generated one, the
 verification rejects (substitution by a different or weaker statement).
 
 変数:
@@ -2843,7 +2887,9 @@ theorem substitution_rejected (c : Checkers) (g : Request → Bool) (hg : Verify
   obtain ⟨used, hgoal, _⟩ := proved_goal_generated c hpr
   exact hsub e he (by simpa using hk) used hgoal
 
-/-- A proposition whose library definition is missing, for another table, or with
+/-- 題名: 文の定義が無い、別のテーブルについての、または列が対象のスキーマと違う命題を持つ依頼は、健全な判定では成立しない
+
+A proposition whose library definition is missing, for another table, or with
 other columns (number or types) than the target's schema is rejected. -/
 theorem type_mismatch_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositions) (hbad : ¬ ReqTypeValid c r p) :

@@ -323,7 +323,9 @@ def incrementalProblem (n : RawNode) : Option AdapterError :=
     else if inc.query.isNone then some (.missingIncrementalQuery n.name)
     else none
 
-/-- **増分更新の宣言に欠陥が無いのは、次のとき、ちょうどそのときである。** 種別が増分更新で
+/-- 題名: ノードの増分更新の宣言に欠陥が無いのは、増分更新のノードには宣言があってほかのノードには無く、宣言に増分クエリがあるとき、かつそのときに限る
+
+**増分更新の宣言に欠陥が無いのは、次のとき、ちょうどそのときである。** 種別が増分更新で
 あることと宣言があることが一致し、宣言があるなら、コンパイル済みの増分クエリがある。
 
 変数:
@@ -393,7 +395,9 @@ about it rests on that check alone, not on how it was found.
 def dependencyOrder (e : Content) : Option (List String) :=
   if orderOk e (orderCandidate e) then some (orderCandidate e) else none
 
-/-- **依存の順が得られたなら、すべてのノードがその並びにあり、どのノードの宣言された依存先も、
+/-- 題名: 依存の順が得られたなら、どのノードもその並びにあり、宣言された依存先はどれも並びの中でより前にあるか、ノードでないソースである
+
+**依存の順が得られたなら、すべてのノードがその並びにあり、どのノードの宣言された依存先も、
 並びの中でそのノードより前にあるか、ノードでないソースである。**
 
 変数:
@@ -465,7 +469,9 @@ structure Consistent (e : Content) : Prop where
   /-- The declared dependencies can be ordered: there is no cycle. -/
   ordered : (dependencyOrder e).isSome = true
 
-/-- 補助定理: 読み取った内容に欠陥が一つも挙がらないことは、その内容が整合していること
+/-- 題名: 読み取った内容に欠陥が 1 つも挙がらないのは、内容が整合しているとき、かつそのときに限る
+
+補助定理: 読み取った内容に欠陥が一つも挙がらないことは、その内容が整合していること
 （`Consistent`）と同じである（`normalize_ok_iff` などの証明に使う）。
 
 変数:
@@ -551,7 +557,9 @@ def normalize (refs : String → List String) (h : Definition → Digest) (e : E
     Except AdapterError Graph :=
   normalizeContent refs h e.content
 
-/-- **An extraction is accepted exactly if it is consistent**, and then the graph is the
+/-- 題名: 読み取り結果が依存グラフとして受け付けられるのは内容が整合しているとき、かつそのときに限り、得られるグラフは内容をそのまま写したものである
+
+**An extraction is accepted exactly if it is consistent**, and then the graph is the
 graph of its content: nothing is added, dropped or repaired.
 
 変数:
@@ -573,7 +581,9 @@ theorem normalize_ok_iff (refs : String → List String) (h : Definition → Dig
     rw [(problems_eq_nil_iff _).2 hc] at hp
     cases hp
 
-/-- A table, view or incremental node without compiled SQL is rejected.
+/-- 題名: コンパイル済み SQL の無いテーブル・ビュー・増分更新のノードを含む読み取り結果は、受け付けられない
+
+A table, view or incremental node without compiled SQL is rejected.
 
 変数:
 * `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
@@ -588,7 +598,9 @@ theorem missing_sql_rejected (refs : String → List String) (h : Definition →
   have := ((normalize_ok_iff refs h e g).1 hg).1.compiled n hn hk
   simp [hs] at this
 
-/-- A declared dependency that is neither a node nor a source is rejected.
+/-- 題名: ノードでもソースでもない依存先を宣言したノードを含む読み取り結果は、受け付けられない
+
+A declared dependency that is neither a node nor a source is rejected.
 
 変数:
 * `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
@@ -606,7 +618,9 @@ theorem dangling_dependency_rejected (refs : String → List String) (h : Defini
   · exact h1 h'
   · exact h2 h'
 
-/-- In an accepted graph every node is a node of the extraction, with its kind and its
+/-- 題名: 受け付けたグラフの各ノードは、読み取ったノードの名前・種別・依存先をそのまま持ち、SQL の中の参照・識別値・意味を定めていない機能はそのノードの定義から得たものである
+
+In an accepted graph every node is a node of the extraction, with its kind and its
 declared dependencies unchanged, with the references the analysis finds in its compiled
 SQL, with its declared features without formal meaning (to which an update without formal
 meaning is added), and with the digest of its compiled definition.
@@ -637,7 +651,9 @@ theorem normalize_nodes (refs : String → List String) (h : Definition → Dige
   obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hnd
   exact ⟨n, hn, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **For every incremental node of an accepted graph, the extraction delivered both
+/-- 題名: 受け付けたグラフの増分更新のノードには作成のクエリ・増分クエリ・更新の宣言がそろい識別値はそれらから計算され、ほかのノードには更新の宣言が無い
+
+**For every incremental node of an accepted graph, the extraction delivered both
 compiled queries and the declaration of the update, and the node's digest covers them.**
 A node that is not incremental has no such declaration.
 
@@ -691,7 +707,9 @@ theorem normalize_incremental_delivered (refs : String → List String) (h : Def
     | none => rfl
     | some inc => exact absurd (hinc.1.2 (by simp [hi])) hk'
 
-/-- **An incremental node whose declaration of the update is missing or has no compiled
+/-- 題名: 増分更新の宣言か増分クエリが欠けたノード、または増分更新でないのに宣言を持つノードを含む読み取り結果は、受け付けられない
+
+**An incremental node whose declaration of the update is missing or has no compiled
 incremental query is rejected**, and so is a declaration of an update on a node that is
 not incremental. The query and the declaration are not filled in: no reuse of the creation
 query as the incremental one. (One thing does have a default, in the reading rules and not
@@ -746,7 +764,9 @@ theorem normalize_neutral (refs : String → List String) (h : Definition → Di
 
 /-! ## No cycle among the declared dependencies -/
 
-/-- 補助定理: 共通の依存グラフの辺は、読み取ったノードの宣言された依存先から来る（`ordered_acyclic`
+/-- 題名: 依存グラフの辺はどれも、読み取ったノードの宣言された依存先から来る
+
+補助定理: 共通の依存グラフの辺は、読み取ったノードの宣言された依存先から来る（`ordered_acyclic`
 の証明に使う）。
 
 変数:
@@ -764,7 +784,9 @@ theorem toGraph_edge {refs : String → List String} {h : Definition → Digest}
   obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hmem
   exact ⟨n, hn, hname, hb⟩
 
-/-- **依存の順が得られた読み取り結果の依存グラフには、宣言された依存をたどって自分に戻るノードが
+/-- 題名: 依存の順が得られた読み取り内容の依存グラフでは、どの名前も宣言された依存をたどって自分に戻らない
+
+**依存の順が得られた読み取り結果の依存グラフには、宣言された依存をたどって自分に戻るノードが
 無い（循環が無い）。** SQL の解析や識別値の計算のしかたに依らない。
 
 変数:
@@ -803,7 +825,9 @@ theorem ordered_acyclic (refs : String → List String) (h : Definition → Dige
   · exact Nat.lt_irrefl _ hlt.2
   · exact hnot hn
 
-/-- **受け付けたグラフには、宣言された依存の循環が無い。** 循環のある読み取り結果は、どの対象に
+/-- 題名: 受け付けた依存グラフには、宣言された依存の循環が無い
+
+**受け付けたグラフには、宣言された依存の循環が無い。** 循環のある読み取り結果は、どの対象に
 ついての検証よりも前に、読み取りの時点で受け付けられない。
 
 変数:
@@ -836,7 +860,9 @@ def resolveTarget (e : Content) (name : String) : Except Cli.TargetError String 
   | [x] => .ok x
   | xs => .error (.ambiguous name xs)
 
-/-- 補助定理: 一つの名前が指しうるものは、読み取った内容の上でも、それから作った依存グラフの上でも
+/-- 題名: 名前が指しうる候補は、読み取った内容の上でも、それから作った依存グラフの上でも同じである
+
+補助定理: 一つの名前が指しうるものは、読み取った内容の上でも、それから作った依存グラフの上でも
 同じである（`resolveTarget_toGraph` の証明に使う）。
 
 変数:
@@ -849,7 +875,9 @@ theorem candidates_toGraph (refs : String → List String) (h : Definition → D
   simp only [Graph.candidates, toGraph, Content.candidates, List.filter_map, List.map_map]
   rfl
 
-/-- **読み取りの時点での対象の名前の解決は、検証のときの解決（依存グラフの上での解決）と同じ結果を
+/-- 題名: 読み取りの時点での対象の名前の解決は、依存グラフの上での検証のときの解決と同じ結果を与える
+
+**読み取りの時点での対象の名前の解決は、検証のときの解決（依存グラフの上での解決）と同じ結果を
 与える。** SQL の解析や識別値の計算のしかたに依らない。
 
 変数:
@@ -902,7 +930,9 @@ def targetClosure (e : Content) (target : String) : Option (List String) :=
       some (closureCandidate e target S)
     else none
 
-/-- **対象の依存閉包が得られたなら、その並びは重複が無く、対象を含み、どの要素もノードで、その
+/-- 題名: 読み取りの時点で得た対象の依存閉包は、対象を含み重複が無く、依存先が先に並び（ノードでないソースを除く）、どの要素も対象自身か閉包内のノードの依存先である
+
+**対象の依存閉包が得られたなら、その並びは重複が無く、対象を含み、どの要素もノードで、その
 宣言された依存先は並びの中でより前にあるかノードでないソースであり、どの要素も対象自身か並びの
 中のノードの依存先である。** 並びは、対象が宣言された依存をたどって届くノードをすべて含み、
 届かないノードを含まない、ということの、宣言された依存の上での条件である。
@@ -972,7 +1002,9 @@ def outsideUnanalysed (e : Content) (C : List String) : List (String × String �
   (e.nodes.filter fun n => !C.contains n.name).flatMap fun n =>
     n.unsupported.map fun f => (n.name, f.1, f.2)
 
-/-- **閉包の外にあって対応しているノードでないものは、理由とともに、すべて一覧に挙がる。**
+/-- 題名: 依存閉包の外にあって対応範囲外の理由を持つノードは、理由ごとに、解析していないノードの一覧に挙がる
+
+**閉包の外にあって対応しているノードでないものは、理由とともに、すべて一覧に挙がる。**
 
 変数:
 * `e` — 読み取った内容。例: テーブル `staging.order_events_log` と操作 `op_purge_old_events`
@@ -1039,7 +1071,9 @@ theorem verification_framework_independent (c : Checkers) (refs : String → Lis
   unfold withArtifacts
   rw [this]
 
-/-- **A missing or rejected artifact cannot pass**: if the artifact the request names is
+/-- 題名: 依頼が指すコンパイル結果が無いか、その読み取り内容が整合していないなら、検証は成立しない
+
+**A missing or rejected artifact cannot pass**: if the artifact the request names is
 absent, or its extraction is not consistent, the verification does not accept the request.
 
 変数:
@@ -1066,7 +1100,9 @@ theorem rejected_artifact_blocks_verification (c : Checkers) (refs : String → 
     | error _ => rfl
     | ok g => exact absurd ((normalize_ok_iff refs h e g).1 hn).1 (hbad e hst)
 
-/-- In a list without repeated names, looking a member up by its name finds that member.
+/-- 題名: 名前に重複の無いノードの一覧では、要素を名前で引くとその要素自身が見つかる
+
+In a list without repeated names, looking a member up by its name finds that member.
 
 補助定理: 名前に重複の無い一覧では、要素を名前で引くと、その要素そのものが見つかる。
 

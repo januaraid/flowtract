@@ -214,7 +214,9 @@ structure DraftOk (c : Checkers) (target : String) (d : Requirement) : Prop wher
   statements : ∀ p ∈ d.spec.propositions,
     ∃ rd, c.lib.req p.statement = some rd ∧ rd.target = d.spec.target
 
-/-- **作成段階の検査が問題を報告しないのは、下書きが構造的に健全なとき、そのときに
+/-- 題名: 要件の下書きの構造検査が問題を一件も挙げないことと、下書きの形が整い、対象が合い、前提と命題の内容がライブラリに定義されていることは同値
+
+**作成段階の検査が問題を報告しないのは、下書きが構造的に健全なとき、そのときに
 限る。** この検査は、パイプラインも証明も必要としない。
 
 変数:
@@ -252,7 +254,9 @@ theorem draftProblems_nil_iff (c : Checkers) (target : String) (d : Requirement)
       rw [h.target] at this
       simp [(statementDefined_iff c target p).2 this]
 
-/-- **Verification implies the structural check**: a requirement whose verification is
+/-- 題名: 検証器が健全という仮定のもとで、検証が成立した依頼の仕様は、下書きとしての構造検査でも問題を挙げられない
+
+**Verification implies the structural check**: a requirement whose verification is
 established has no draft problem. The converse does not hold — the verification also
 needs an implementation and proofs. -/
 theorem verified_draft_ok (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
@@ -263,7 +267,9 @@ theorem verified_draft_ok (c : Checkers) (g : Request → Bool) (hg : VerifySoun
   obtain ⟨rd, hrd, ht, _⟩ := hv.types.1 p hp
   exact ⟨rd, hrd, ht⟩
 
-/-- **形式命題が一つも無い下書きも、構造検査に通りうる。** 指定した対象についての下書きで、命題も
+/-- 題名: 指定した対象についての、形式命題も前提もまだ無く条件を言葉だけで書いた下書きは、構造検査で問題を挙げられない
+
+**形式命題が一つも無い下書きも、構造検査に通りうる。** 指定した対象についての下書きで、命題も
 前提もまだ書かれておらず、条件が言葉だけで書かれているものには、構造上の問題が無い。構造が
 正しいことは、条件が形式化されていることも、証明されていることも意味しない: その仕様の検証は
 成立しない（`empty_rejected`）。
@@ -512,7 +518,9 @@ def withEvidence (r : Request) : Product → Request
   | .proof ev => { r with evidence := r.evidence ++ [ev] }
   | .requirement _ => r
 
-/-- **A proof cannot change what is to be proved**: presenting evidence leaves the
+/-- 題名: 成果物を検証の依頼に出しても、依頼の仕様・実装の識別・対象テーブルは変わらない
+
+**A proof cannot change what is to be proved**: presenting evidence leaves the
 specification, the implementation identity and the target as they are. A requirement
 draft is never taken into a request by Flowtract. -/
 theorem proof_keeps_requirement (r : Request) (p : Product) :
@@ -608,7 +616,9 @@ def taskDirectives : Task → List Directive
       commonDirectives
   | .repair => [.noProofShortcut, .askWhenAmbiguous] ++ commonDirectives
 
-/-- Every task carries the common rules. -/
+/-- 題名: どの作業の規則にも、全作業に共通の規則（利用できない内容があれば止める、出力先にだけ書く、報告前に検査する、判断しない事項を報告する）がすべて含まれる
+
+Every task carries the common rules. -/
 theorem directives_common (t : Task) (d : Directive) (hd : d ∈ commonDirectives) :
     d ∈ taskDirectives t := by
   cases t <;> simp [taskDirectives, hd]
@@ -949,7 +959,9 @@ def Package.unavailable (p : Package) : List Unavailable :=
 /-- The package can be worked from. -/
 def Package.usable (p : Package) : Bool := p.unavailable.isEmpty
 
-/-- **A digest alone is never enough, and missing dependency information is not "no
+/-- 題名: 作業パッケージが使えることと、挙げた定義・文・証明目標・ノードのすべてに Lean の文が付き、依存が未確定の文が無いことは同値
+
+**A digest alone is never enough, and missing dependency information is not "no
 dependencies"**: a package is usable exactly if every definition, statement and
 assumption it names comes with its Lean text, every goal with its Lean text, every node
 with the Lean code of its SQL, and the dependencies of every statement are determined. -/
@@ -964,7 +976,9 @@ theorem usable_iff (p : Package) :
   simp only [Package.usable, Package.unavailable, List.isEmpty_iff, List.append_eq_nil_iff,
     List.map_eq_nil_iff, List.filter_eq_nil_iff, and_assoc, key]
 
-/-- **The package is that of the running tool**: its versions, its support table, its
+/-- 題名: 作業パッケージの作業の種類・ツールの版・意味論のダイジェスト・対応関数の表・取り込むモジュール・規則・判断しない事項は、実行中のツールと作業の種類のとおりである
+
+**The package is that of the running tool**: its versions, its support table, its
 library modules, the rules of the task, and what Flowtract does not judge. -/
 theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
     (package c ctx w).task = w.task ∧
@@ -1000,7 +1014,9 @@ theorem formalize_package (c : Checkers) (ctx : Context) (target : String) :
     (package c ctx (.formalize target)).undetermined = [] :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **要件が依存する定義は、作業パッケージに入っているか、不足として報告される。**
+/-- 題名: 要件の命題・前提のどれについても、依存が未確定として挙がるか、推移的に辿れる依存の定義がすべて作業パッケージに入る
+
+**要件が依存する定義は、作業パッケージに入っているか、不足として報告される。**
 要件のどの命題・前提についても、次のどちらかである: 「未確定」として挙がっている。
 または、そこから推移的に辿れる依存の全体が求まり、その定義がすべてパッケージに入って
 いる。依存の情報を取得できないものを「依存なし」として扱うことはない。
@@ -1029,7 +1045,9 @@ theorem requirement_dependencies (ctx : Context) (d : Requirement) (p : Package)
       List.mem_map, List.mem_flatMap]
     exact Or.inr ⟨y, ⟨x, hx, e, by simpa [h] using he, hy⟩, rfl⟩
 
-/-- **要件の変更では、現行の要件一式を受け取れる。** 作業パッケージは、現行の要件、
+/-- 題名: 要件の改訂の作業パッケージは、現行の要件・その対象・命題と前提のすべての文・参照する定義・依存が未確定の文の一覧を含む
+
+**要件の変更では、現行の要件一式を受け取れる。** 作業パッケージは、現行の要件、
 その対象、すべての命題と前提の Lean の文、参照する定義を含む。取得できなかった
 依存は、不足として挙げる（`requirement_dependencies`）。
 

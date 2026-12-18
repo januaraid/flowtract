@@ -23,7 +23,9 @@ def verifyRaw : Raw :=
     ("project", "proj"), ("compiled", "compiled.json"), ("target", "sales.daily"),
     ("format", "json")]⟩
 
-/-- A well-formed invocation is accepted as given; the requirements are read from the
+/-- 題名: （例）整った要件検証の呼び出しは指定どおり受け付けられ、要件はプロジェクトから読まれ、上限は既定値になる
+
+A well-formed invocation is accepted as given; the requirements are read from the
 project when no other place is named, the three axes are those named, and the default
 limits apply when none is given. -/
 theorem verify_accepted :
@@ -64,7 +66,9 @@ def errorOf (raw : Raw) : Option UsageError :=
   | .error e => some e
   | .ok _ => none
 
-/-- One defect each: an unknown option, a missing required option, an option given
+/-- 題名: （例）未知のオプション、必須オプションの欠落、オプションの重複、正の数でない上限は、それぞれの誤りとして拒否される
+
+One defect each: an unknown option, a missing required option, an option given
 twice, a limit that is not a positive number. -/
 theorem defects_rejected :
     errorOf { verifyRaw with options := verifyRaw.options ++ [("force", "yes")] } =
@@ -79,7 +83,9 @@ theorem defects_rejected :
       some (.invalidValue .memoryLimit "unlimited") := by decide
 
 open Adapter in
-/-- A consistent extraction becomes the common graph. The references in the SQL are not
+/-- 題名: （例）整合した dbt の抽出結果は受け付けられ、二つのノードを持つ共通の依存グラフになる
+
+A consistent extraction becomes the common graph. The references in the SQL are not
 part of an extraction: they are found by the analysis of the SQL, given here as a
 function that finds none. -/
 theorem extraction_accepted :
@@ -101,7 +107,9 @@ def rawIncremental (kind : Dependency.NodeKind) (query : Option String) : Extrac
       ["raw"]⟩⟩
 
 open Adapter in
-/-- **An incremental node is accepted only with its whole declaration.** With both
+/-- 題名: （例）増分ノードは両方のクエリがあれば受け付けられ、増分クエリが無いときや増分でないノードに更新の宣言があるときは拒否される
+
+**An incremental node is accepted only with its whole declaration.** With both
 compiled queries the extraction becomes the graph. Without the compiled incremental query
 (what one compile result of dbt alone gives) it is rejected with that reason; nothing is
 filled in. A declaration of an update on a node that is not incremental is rejected too. -/
@@ -118,7 +126,9 @@ theorem incremental_declaration_required :
   decide
 
 open Adapter in
-/-- **A dependency cycle is rejected when the artifact is read**: two nodes that depend on
+/-- 題名: （例）互いに依存する二つのノードは依存順に並べられず、両者の名前を挙げて拒否される
+
+**A dependency cycle is rejected when the artifact is read**: two nodes that depend on
 each other cannot be ordered, and the reason names them. -/
 theorem cycle_rejected :
     (match normalize (fun _ => []) (fun d => d.createSql.getD "") ⟨.dataform, ("dataform", "3.2.1"),
@@ -181,7 +191,9 @@ def readInput (framework : String) (extra : List (String × Json)) : ReadInput :
             ("query", .str "select * from `p.raw.s`") ] ++ extra)]) ]), ""⟩], []⟩] }
 
 open Adapter in
-/-- **The operation `read` on a small artifact.** Read as it is, the answer is delivered
+/-- 題名: （例）小さな Dataform 成果物の read は、そのままなら 0、dbt として指定すれば 3、対象に前処理の文があれば 4 で終わる
+
+**The operation `read` on a small artifact.** Read as it is, the answer is delivered
 (exit code 0). Named as a dbt artifact it is unusable input (3). With statements run
 before the query in the table that is the target it is unsupported (4). -/
 theorem read_outcomes :

@@ -188,7 +188,9 @@ def genGoal (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) (used : Assu
     Goal :=
   ⟨p.kind, s.target, v, p.statement, used⟩
 
-/-- A generated goal determines kind, target, version, statement and assumptions;
+/-- 題名: 生成した二つの証明目標が等しいなら、種別・対象テーブル・実装の版・命題の内容・前提はすべて等しい
+
+A generated goal determines kind, target, version, statement and assumptions;
 any difference in one of them is a different goal. In particular a postcondition and a
 success guarantee never have the same goal.
 

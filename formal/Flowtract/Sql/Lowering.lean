@@ -102,7 +102,9 @@ section
 variable {g : Registry} {env : Env} {r : Row}
 
 mutual
-/-- An expression and its lowering have the same permitted results. -/
+/-- 題名: 実行計画の式に変換できた SQL の式は、どの行の上でも変換の前後で同じ結果を許す
+
+An expression and its lowering have the same permitted results. -/
 theorem lowerE_iff : ∀ (e : Expr) (ie : IExpr), lowerE g e = some ie →
     ∀ res, e.Sem env r res ↔ IEval env r ie res
   | .col i, ie, h, res => by
@@ -195,7 +197,9 @@ theorem lowerCore_row {env : Env} {g : Registry} {q : Query} {p : Plan}
       | predNotBool hv he => exact Or.inr (Or.inl ⟨_, (hE _).2 hv, he⟩)
       | proj hrs he => exact Or.inr (Or.inr ⟨_, (hV _).2 hrs, he⟩)
 
-/-- Lowering preserves the error kinds with which a query may fail. -/
+/-- 題名: 並び順の検査を除いた実行計画への変換に成功したクエリは、変換の前後で同じ種類のエラーで失敗し得る
+
+Lowering preserves the error kinds with which a query may fail. -/
 theorem lowerCore_fails (env : Env) {g : Registry} {q : Query} {p : Plan}
     (h : lowerCore g q = some p) (db : Database) (e : SqlError) :
     q.Fails env db e ↔ p.Fails env db e := by
@@ -225,7 +229,9 @@ theorem lowerCore_sound (env : Env) (g : Registry) :
     · exact Or.inl ⟨rows, xs, t, hrows, hp.imp (fun a b => (hrow a b).2), ho, hperm⟩
     · exact Or.inr ⟨ho, e, (hfail e).2 he⟩
 
-/-- **SQL から中間表現への変換は、意味を保存する。** どの関数レジストリと実行環境に
+/-- 題名: SQL のクエリを実行計画に変換できたなら、どの入力でも変換の前後で許される結果は同じ
+
+**SQL から中間表現への変換は、意味を保存する。** どの関数レジストリと実行環境に
 ついても、変換に成功したクエリは、どの入力に対しても、変換前（SQL の意味論）と変換後
 （中間表現の意味論）で、許される結果がちょうど同じである（`LoweringSound`）。これは
 仮定ではなく、証明している。
@@ -242,7 +248,9 @@ theorem lowerQ_sound (env : Env) (g : Registry) :
     exact lowerCore_sound env g q p h db o
   · simp [lowerQ, hq] at h
 
-/-- The error kinds of a lowered query are those of its plan. -/
+/-- 題名: 実行計画に変換できたクエリが失敗し得るエラーの種類は、その実行計画が失敗し得るエラーの種類と同じ
+
+The error kinds of a lowered query are those of its plan. -/
 theorem lowerQ_fails (env : Env) {g : Registry} {q : Query} {p : Plan}
     (h : lowerQ g q = some p) (db : Database) (e : SqlError) :
     q.Fails env db e ↔ p.Fails env db e := by
@@ -259,7 +267,9 @@ theorem lowerQ_orderFree {g : Registry} {q : Query} {p : Plan} (h : lowerQ g q =
   · simp [lowerQ, hq] at h
 
 mutual
-/-- **対応していない呼び出しは変換されない。** 変換に成功した式に現れる関数呼び出しは、
+/-- 題名: 実行計画に変換できた式の関数呼び出しは、どれも登録簿に使える定義を持つ
+
+**対応していない呼び出しは変換されない。** 変換に成功した式に現れる関数呼び出しは、
 すべて、レジストリに使用可能な定義を持つ。対応していないものを近似で置き換えること
 はない。
 
@@ -348,7 +358,9 @@ theorem lowerQ_isSome_iff (g : Registry) (q : Query) :
   · simp [hof]
 
 mutual
-/-- **変換は型を保つ。** 変換後の式に対する型検査は、変換前の式と同じ型を計算する。
+/-- 題名: 実行計画に変換した式の型検査は、変換前の式と同じ型を計算する
+
+**変換は型を保つ。** 変換後の式に対する型検査は、変換前の式と同じ型を計算する。
 
 変数:
 * `g` — 関数レジストリ。例: 中核の関数だけを登録したレジストリ

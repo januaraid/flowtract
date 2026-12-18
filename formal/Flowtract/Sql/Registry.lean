@@ -440,7 +440,9 @@ def SafeSpec.apply (sp : SafeSpec) : Res → Res
 def SafeRel (R : List Value → Res → Prop) (sp : SafeSpec) (vs : List Value) (res : Res) : Prop :=
   ∃ r₀, R vs r₀ ∧ res = sp.apply r₀
 
-/-- `SAFE.f` never fails with a caught error kind. -/
+/-- 題名: SAFE. 付きの関数は、受け止める種類のエラーでは失敗しない
+
+`SAFE.f` never fails with a caught error kind. -/
 theorem safe_no_caught_error (R : List Value → Res → Prop) (sp : SafeSpec) (vs : List Value)
     (e : SqlError) (he : e ∈ sp.catches) : ¬ SafeRel R sp vs (.error e) := by
   rintro ⟨r₀, _, hr⟩
@@ -453,7 +455,9 @@ theorem safe_no_caught_error (R : List Value → Res → Prop) (sp : SafeSpec) (
     · cases hr
       contradiction
 
-/-- An error kind that is not caught stays an error of `SAFE.f`. -/
+/-- 題名: 関数が受け止めない種類のエラーで失敗し得るなら、SAFE. 付きでもそのエラーで失敗し得る
+
+An error kind that is not caught stays an error of `SAFE.f`. -/
 theorem safe_uncaught_remains (R : List Value → Res → Prop) (sp : SafeSpec) (vs : List Value)
     (e : SqlError) (he : e ∉ sp.catches) (h : R vs (.error e)) : SafeRel R sp vs (.error e) :=
   ⟨_, h, by simp [SafeSpec.apply, he]⟩
@@ -463,7 +467,9 @@ theorem safe_of_success (R : List Value → Res → Prop) (sp : SafeSpec) (vs : 
     (v : Value) (h : R vs (.ok v)) : SafeRel R sp vs (.ok v) :=
   ⟨_, h, rfl⟩
 
-/-- A successful result of `SAFE.f` is a successful result of `f` or NULL. -/
+/-- 題名: SAFE. 付きの関数が成功して返す値は、元の関数が成功して返し得る値か NULL である
+
+A successful result of `SAFE.f` is a successful result of `f` or NULL. -/
 theorem safe_success (R : List Value → Res → Prop) (sp : SafeSpec) (vs : List Value)
     (v : Value) (h : SafeRel R sp vs (.ok v)) : R vs (.ok v) ∨ v = none := by
   obtain ⟨r₀, hr₀, hr⟩ := h
@@ -475,7 +481,9 @@ theorem safe_success (R : List Value → Res → Prop) (sp : SafeSpec) (vs : Lis
     · cases hr; exact Or.inr rfl
     · cases hr
 
-/-- `SAFE.f` does not catch an error of an argument. -/
+/-- 題名: SAFE. 付きの関数は引数のエラーを受け止めず、そのエラーでの失敗が許される
+
+`SAFE.f` does not catch an error of an argument. -/
 theorem safe_arg_error (R : List Value → Res → Prop) (sp : SafeSpec) (rs : List Res)
     (e : SqlError) (he : .error e ∈ rs) : eagerLift (SafeRel R sp) rs (.error e) :=
   Or.inr ⟨e, he, rfl⟩
@@ -636,7 +644,9 @@ theorem Registry.Consistent.of_entry {g : Registry} (hg : g.Consistent) {f : FnR
   simp only [SigSpec.usable, Bool.and_eq_true, beq_iff_eq] at hu
   exact ⟨((hg.specs sp (Registry.find_mem hf).1).sigs s hs hu.1.1).scalar hu.1.2, hc⟩
 
-/-- A successful result of a usable call has the result type of its signature. -/
+/-- 題名: 整合した登録簿で使える呼び出しが型の合う引数で成功したなら、その値はシグネチャの戻り値の型を持つ
+
+A successful result of a usable call has the result type of its signature. -/
 theorem Registry.apply_typed {g : Registry} (hg : g.Consistent) {f : FnRef} {o : Signature}
     {s : SigSpec} (h : g.entry f o = some s) {c : Ctx} {rs : List Res}
     (ha : ResTyped rs o.params) {v : Value} (hap : g.Apply c f o rs (.ok v)) :
@@ -664,7 +674,9 @@ theorem Registry.apply_typed {g : Registry} (hg : g.Consistent) {f : FnRef} {o :
         · exact Value.null_hasType _
       · cases he
 
-/-- A usable, well-typed call has a permitted result. -/
+/-- 題名: 整合した登録簿で使える呼び出しには、型の合う引数に対して許される結果が少なくとも1つある
+
+A usable, well-typed call has a permitted result. -/
 theorem Registry.apply_total {g : Registry} (hg : g.Consistent) {f : FnRef} {o : Signature}
     {s : SigSpec} (h : g.entry f o = some s) (c : Ctx) {rs : List Res}
     (ha : ResTyped rs o.params) : ∃ res, g.Apply c f o rs res := by

@@ -330,7 +330,9 @@ def StepOutput.final? (readMessage : Answer → String) : StepOutput → Option 
   | .done .lean false t => some ⟨0, t.render, deliveredMessage t ++ "\n", none⟩
   | .done _ false t => some ⟨0, renderJson t.toJson ++ "\n", "", none⟩
 
-/-- A run that does not end with exit code 0 names no file to write.
+/-- 題名: 変換の実行の終わりが書くファイルを持つなら、終了コードは 0 である
+
+A run that does not end with exit code 0 names no file to write.
 
 意味: 終了コードが 0 でない実行は、書くファイルを持たない。 -/
 theorem final_file_only_on_success (readMessage : Answer → String) (o : StepOutput) (f : Final)
@@ -463,7 +465,9 @@ def proceed? (options : List (String × String)) : Except StepOutput Proceed :=
   | .ok inv =>
     .ok ⟨inv.limits, interruptedFinal inv.limits .time, interruptedFinal inv.limits .memory⟩
 
-/-- A run that a limit stops ends with exit code 5 and names no file to write.
+/-- 題名: 上限で止めた変換の実行は、終了コード 5 で終わり、ファイルを書かず標準出力に何も出さない
+
+A run that a limit stops ends with exit code 5 and names no file to write.
 
 意味: 上限で止めた実行は、終了コード 5 で終わり、書くファイルを持たない。 -/
 theorem interruptedFinal_exit (limits : Cli.Limits) (k : Cli.LimitKind) :
@@ -1255,7 +1259,9 @@ theorem deliver_ok {format format' : Cli.Format} {toFile toFile' : Bool} {t T : 
     · cases h
   · cases h
 
-/-- **`step` が変換を渡したなら、その変換は意味保存の定理の前提をすべて満たし、各ノードの文は、
+/-- 題名: 変換の判定が変換を渡したなら、その変換は意味保存の定理の前提をすべて満たし、各ノードの文は渡された答えを読んだもの
+
+**`step` が変換を渡したなら、その変換は意味保存の定理の前提をすべて満たし、各ノードの文は、
 渡された答えを復号して読んだものである。** 実行ファイルが動かす関数 `step` そのものについての定理で
 ある。1 回の呼び出しについて述べる: 入力 `i` に対して `step` が変換 `T` を渡して終わったなら、
 `Established i T` が成り立つ。
@@ -1319,7 +1325,9 @@ theorem step_translated (sha : ByteArray → String) (i : StepInput) (format : C
   · rename_i e _
     cases e <;> cases h
 
-/-- **`step` が渡した変換について、解決済みの文を依存の順に実行することと、渡した形式モデルは、
+/-- 題名: 変換の判定が渡した変換では、宣言に合う入力について、解決済みの文の実行と形式モデルが対象に許す結果は同じ
+
+**`step` が渡した変換について、解決済みの文を依存の順に実行することと、渡した形式モデルは、
 対象について同じ結果を許す。** 入力のデータベースが、宣言された入力テーブルのスキーマに合っている
 とき、渡された答えを復号して読んだ文（テーブルを作る文と、論理ビューを作る文）を実行して対象に
 ついて許される結果は、渡したモデル（`Translation.model`）が `Pipeline.closureSem` のもとで、値の
@@ -1353,7 +1361,9 @@ theorem step_sound {U : Type} (sha : ByteArray → String) (i : StepInput) (form
   exact translate_closure_sound (env := ⟨Registry.core, ctx⟩) Sql.core_consistent T.sources
     T.items T.target e.nodup e.translated e.scanned e.typed db hdb o
 
-/-- **判定の 1〜5 と、第 A 段の要求は、渡された答えに依らない。** 答えの一覧だけが違う 2 つの入力に
+/-- 題名: 変換の判定の1〜5と第A段の解析器への要求は、渡された解析器の答えによらない
+
+**判定の 1〜5 と、第 A 段の要求は、渡された答えに依らない。** 答えの一覧だけが違う 2 つの入力に
 対して、`static` は同じ結果を返す。したがって、段を重ねても、読み取り、対象、閉包、入力の宣言、
 各ノードの SQL と、それらだけから決まる第 A 段の要求（`namesRequests`）は変わらない。
 

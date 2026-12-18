@@ -1,6 +1,7 @@
 import Flowtract.Cli
 import Flowtract.Effects
 import Flowtract.Reading.Document
+import Flowtract.Reading.Term
 
 /-!
 # Flowtract.Obligations — proof obligations of the Rust implementation
@@ -219,7 +220,9 @@ theorem ids_unique : (catalog.map (·.id)).Nodup := by decide
 
 /-! ## What a discharged obligation gives -/
 
-/-- An implementation that refines the parser accepts exactly the well-formed inputs. -/
+/-- 題名: 参照定義と同じ値を計算するコマンドライン読取りの実装が呼出しを受け付けるのは、操作名と選択肢がそのまま対応し、呼出しの形が整っているとき、かつそのときに限る
+
+An implementation that refines the parser accepts exactly the well-formed inputs. -/
 theorem parse_refines (f : Cli.Raw → Except Cli.UsageError Cli.Invocation) (h : Stmt.CLI_001 f)
     (raw : Cli.Raw) (inv : Cli.Invocation) :
     f raw = .ok inv ↔ raw.operation = inv.operation.name ∧
@@ -284,5 +287,80 @@ theorem reading_drawn (f : List Reading.Segment → Reading.Txt) (h : Stmt.READ_
     f bs.segments = bs.text ∧ Reading.read ix (f bs.segments) = some bs := by
   rw [h, Reading.segments_text]
   exact ⟨rfl, ha⟩
+
+/-! ## The obligations of the readings of propositions
+
+That a reading says what its proposition says is an obligation of Flowtract itself. It is
+divided below into the parts the comparison of a reading consists of, each with how it is
+discharged: by a theorem of this specification, by a check made for every reading when the
+catalog is generated, by trust in a stated piece of code or in Lean, by the judgement of
+people, or by a check of the implementation. The soundness of the comparison is proved
+(`Reading.check_sound`); that is why the generator that makes a reading — the front end
+that turns a proposition into words — needs no proof: whatever it writes is read back from
+the characters and compared, and a mistake of it either makes the comparison fail, and the
+reading is not shown, or does not change what is shown. -/
+
+/-- 意味: 読み下しの保証の扱い。 -/
+inductive DutyStatus where
+  /-- この形式仕様の定理で保証する。 -/
+  | proved
+  /-- 読み下しを作るたびに、プログラムが確かめる（定理ではない）。 -/
+  | checkedPerRun
+  /-- 信頼する（明示した信頼境界）。 -/
+  | trusted
+  /-- 人の判断と独立したレビューに委ねる。 -/
+  | humanReview
+  /-- 実装の検査に委ねる。 -/
+  | implementationCheck
+  deriving DecidableEq, Repr
+
+/-- 意味: 読み下しの保証の 1 項目。何を保証するか、その扱い、根拠の定理、残るもの。 -/
+structure ReadingDuty where
+  id : String
+  subject : String
+  status : DutyStatus
+  theorems : List Lean.Name
+  remaining : String
+
+/-- 意味: **読み下しの保証の一覧。** 未完了のもの（`trusted`、`checkedPerRun` で、将来定理に
+できるもの）は、`remaining` にその理由と計画を書く。 -/
+def readingDuties : List ReadingDuty := [
+  ⟨"RD-TERM", "元の Lean の項と、照合で比べる写し（Reading.Term）が対応すること", .trusted, [],
+    "写しを作るプログラム（Generator/Reading/Export.lean の toTerm）を信頼する。束縛された変数は番号に、定数は名前と正規化した宇宙レベルに、引数は Lean が明示とする引数だけを書かれる引数とする。計画: 写しから Lean の項を組み立て直して元の項と比べる検査を毎回行えば、信頼の範囲をさらに狭められる（未実施）。"⟩,
+  ⟨"RD-LOGIC", "読み下しの構造（まとまりの列）と、それが述べる論理が、互いに失われずに移ること", .proved,
+    [``Reading.logic_lossless, ``Reading.understand_spec], ""⟩,
+  ⟨"RD-TEXT", "表示する文字列から、文法だけで、ただ 1 つの構造と論理が読み戻せること", .proved,
+    [``Reading.read_sound, ``Reading.read_unique, ``Reading.understand_unique, ``Reading.same_text,
+      ``Reading.same_text_logic, ``Reading.segments_text], ""⟩,
+  ⟨"RD-CHECK", "照合が違いを見つけず、Lean への問いの答えが正しければ、文字列から読み戻して組み立てた項は元の命題に対応し、書かれる部分（定数、束縛された変数、束縛の種類、明示の引数、場合分けの調べる値と枝）がすべて一致すること", .proved,
+    [``Reading.check_sound, ``Reading.written_eq, ``Reading.readback_sound], ""⟩,
+  ⟨"RD-LEAN", "照合が Lean に任せる問いの答え: 書かれない引数と束縛の型が Lean にとって同じこと、2 つの照合関数が同じ関数であること、書かれない証明がその命題の証明であること、Lean の原文で示す部分が表示器のその場所の文字であること", .trusted, [],
+    "Lean の定義上の等しさの判定（isDefEq）と表示器を信頼する。問いと答えは照合のたびに計算する（Generator/Reading/Export.lean の answer）。"⟩,
+  ⟨"RD-MEANING", "読み戻した論理と語彙の辞書から Lean の項を組み立てること（文の言葉が何を指すかを決めるもの）", .trusted, [],
+    "生成器のプログラム（Generator/Reading/Back.lean）。組み立ては元の命題を受け取らない。組み立ての誤りは、照合で見つかって読み下しが出ないか、言葉の指す項の誤りとして残る。後者は、論理の言い方と語彙の型板の言葉が、その項を正しく述べているかという人の判断（RD-WORDS）に含まれる。"⟩,
+  ⟨"RD-SHORT", "表示上の省略（書かれない引数）、別名、並べ替えが、元の構造を復元できること", .proved,
+    [``Reading.check_sound],
+    "別名は組み立てで展開され、並べ替えは行わない（命題の順のまま）。省略した引数は Lean の推論で補い、補った結果は照合で比べる（RD-LEAN）。"⟩,
+  ⟨"RD-PART", "一部を Lean の原文で示す読み下しでは、原文の部分は元の命題のその場所の表示であり、残りは対応すること。対応しなければ命題全体を原文で示し、理由を残すこと", .proved,
+    [``Reading.check_sound],
+    "原文で示す部分の文字が表示器の文字であることは RD-LEAN。どの部分を原文に戻すかを選ぶ手順は生成器のプログラムで、その選び方は保証の対象ではない（選んだ結果を照合する）。"⟩,
+  ⟨"RD-PLACE", "読み下し、構造の表、数式、Lean の原文が、同じ部分に同じ場所を持つこと", .checkedPerRun, [],
+    "生成器が生成のたびに命題と照合する（Generator/Pretty.lean の runFaults、Generator/Math.lean の mathOf）。定理ではない。"⟩,
+  ⟨"RD-VERDICT", "読み下しを作れないこと、読み下しの問題が、検証の判定と終了コードを変えないこと", .implementationCheck, [],
+    "検証（Verify.outcome）の入力に読み下しは無く、検証器（formal/Verifier）は読み下しの生成器を読み込まない。形による保証で、定理ではない。"⟩,
+  ⟨"RD-WORDS", "論理の言い方と語彙の型板の日本語が、命題と定義の意味を正しく述べていること、人がそのとおりに理解すること", .humanReview, [],
+    "往復の照合では分からない。独立したレビューと人の判断に委ねる。"⟩,
+  ⟨"RD-DRAW", "画面が、渡された断片の文字を、変えず、落とさず、足さずに描くこと", .implementationCheck, [],
+    "義務 OBL-READ-001（未解消）。"⟩
+]
+
+/-- The identifiers of the reading duties are unique. -/
+theorem readingDuty_ids_unique : (readingDuties.map (·.id)).Nodup := by
+  simp [readingDuties]
+
+/-- Every reading duty discharged by proof names a theorem, and every other names what remains. -/
+theorem readingDuties_stated :
+    readingDuties.all (fun d => if d.status = .proved then !d.theorems.isEmpty else !d.remaining.isEmpty) = true := by
+  simp [readingDuties]
 
 end Flowtract.Obligations

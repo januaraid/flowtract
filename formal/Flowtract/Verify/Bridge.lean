@@ -298,7 +298,9 @@ structure Resolves (m : Model) (closure : List (String × Digest))
   disjoint : ∀ a ∈ user, a ∉ m.inputs.map ref
   assumptions : user.map L.assume = as.map some
 
-/-- **For a model without logical views, the postcondition goal of a run, in every
+/-- 題名: 論理ビューの無いモデルで文と前提が解決されるなら、生成した事後条件の目標がどの実行時の文脈でも成り立つことは、モデルの事後条件の目標と同値
+
+**For a model without logical views, the postcondition goal of a run, in every
 execution context, is `postGoal`.** (`hv`: no node of the model is a logical view. With a
 view, `Goal.denote` would read it as a stored table; the meaning of the goal is then
 `postGoal` itself.) For
@@ -344,7 +346,9 @@ theorem goal_post_iff (m : Model) (closure : List (String × Digest))
         exact asDenote_premises m ctx closure ref L hr.inputs user as hr.disjoint hr.assumptions db)
   exact ⟨fun h ctx => (key ctx).1 (h ctx), fun h ctx => (key ctx).2 (h ctx)⟩
 
-/-- **For a model without logical views, the success goal of a run, in every execution
+/-- 題名: 論理ビューの無いモデルで文と前提が解決されるなら、生成した成功の保証の目標がどの実行時の文脈でも成り立つことは、モデルの成功の保証の目標と同値
+
+**For a model without logical views, the success goal of a run, in every execution
 context, is `successGoal`.**
 
 **論理ビューの無いモデルについて、実行の成功の保証の証明目標が、どの実行時の文脈でも成り立つことは、
@@ -369,7 +373,9 @@ theorem goal_success_iff (m : Model) (closure : List (String × Digest))
         exact asDenote_premises m ctx closure ref L hr.inputs user as hr.disjoint hr.assumptions db)
   exact ⟨fun h ctx => (key ctx).1 (h ctx), fun h ctx => (key ctx).2 (h ctx)⟩
 
-/-- **Satisfiability in the verification model is `satGoal`.** The schema premises
+/-- 題名: 入力テーブルの参照が互いに異なり前提が解決されるなら、スキーマの前提と並べた前提の充足可能性は、モデルの充足可能性の目標と同値
+
+**Satisfiability in the verification model is `satGoal`.** The schema premises
 together with the listed assumptions are satisfiable in the sense of the verification
 model (`satDenote`) exactly when `satGoal m as` holds. The execution context plays no
 part.

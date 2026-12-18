@@ -263,7 +263,9 @@ def Table.modelRequired (t : Table) : List Nat :=
     | some i => (t.columns[i]?).any fun c => decide (c.mode = .required)
     | none => false
 
-/-- **The listed positions are exactly the kept columns declared REQUIRED.**
+/-- 題名: 値のモデルの位置が REQUIRED の一覧にあるのは、その位置の宣言の列が REQUIRED のとき、かつそのときに限る
+
+**The listed positions are exactly the kept columns declared REQUIRED.**
 
 **この一覧は、値のモデルに残る REQUIRED の列を、過不足なく挙げる。** 値のモデルの位置 `p` が一覧にある
 のは、その位置に当たる宣言の列のモードが REQUIRED であるとき、かつそのときに限る。

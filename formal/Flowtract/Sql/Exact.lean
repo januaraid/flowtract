@@ -40,7 +40,9 @@ def SigSpec.exactFn (s : SigSpec) (o : Signature) : Option (List Value → Res) 
     | .aggregate _ => none
   else none
 
-/-- On well-typed argument values an exact entry has exactly the result of its function,
+/-- 題名: 失敗しない関数の定義は、型の合う引数の値に対して、その関数が計算する値ただ1つを結果として許す
+
+On well-typed argument values an exact entry has exactly the result of its function,
 and that result is a value. -/
 theorem SigSpec.exactFn_spec {s : SigSpec} (hs : s.ScalarConsistent) {o : Signature}
     (hc : s.covers o = true) {fn : List Value → Res} (h : s.exactFn o = some fn) (c : Ctx)
@@ -119,7 +121,9 @@ section
 variable {env : Env} {s : Schema} {r : Row}
 
 mutual
-/-- An expression of the exact fragment has exactly one permitted result: the value
+/-- 題名: 登録簿が整合しているとき、失敗し得ない範囲の型の合う式は、型の合う行の上で計算で求まるその型の値ただ1つを結果に持つ
+
+An expression of the exact fragment has exactly one permitted result: the value
 computed by `evalX`, of the type computed by the checker. -/
 theorem Expr.exact_sem (hg : env.reg.Consistent) (hr : r.HasSchema s) :
     ∀ (e : Expr) (t : SqlType), e.typeOf env.reg s = some t → e.exact env.reg = true →
@@ -302,7 +306,9 @@ theorem pointwise_eq_map {α β : Type} {R : α → β → Prop} {f : α → β}
       pointwise_eq_map hrest fun a ha => h a (List.mem_cons_of_mem _ ha)]
     rfl
 
-/-- Successful results of a query whose rows each have one possible result. No typing and
+/-- 題名: どの行の結果もただ1つに決まるクエリの成功した出力は、各行の結果を集めたものと行の順を除いて同じ
+
+Successful results of a query whose rows each have one possible result. No typing and
 no exactness of the functions is needed: this is the tool for proving a postcondition of
 a concrete query (partial correctness) under stated assumptions. -/
 theorem success_of_rowFun (env : Env) (q : Query) (hq : q.OrderFree) (db : Database)
@@ -316,7 +322,9 @@ theorem success_of_rowFun (env : Env) (q : Query) (hq : q.OrderFree) (db : Datab
   rw [pointwise_eq_map hp hf, List.filterMap_map] at hperm
   exact hperm
 
-/-- Exact semantics with the canonical result `rows.filterMap (rowResult g q)`. -/
+/-- 題名: 登録簿が整合し入力の行が型に合うとき、失敗し得ないクエリに許される結果は、行ごとに計算した結果と行の順だけが違う成功に限る
+
+Exact semantics with the canonical result `rows.filterMap (rowResult g q)`. -/
 theorem exact_sem (env : Env) (hg : env.reg.Consistent) (q : Query) (s : Schema)
     (hq : q.ExactIn env.reg s) (db : Database) (rows : Table) (hrows : db q.source = some rows)
     (hsch : ∀ r ∈ rows, Row.HasSchema r s) :

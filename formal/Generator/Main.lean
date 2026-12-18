@@ -789,7 +789,9 @@ unsafe def run (argv : List String) : IO UInt32 := do
   IO.eprintln s!"declarations {n}, requirements {d.catalog.general.length}, diagnostics {d.diagnostics.length}"
   IO.eprintln s!"readings: {counts}"
   let qs := Flowtract.Reading.Quality.summary quality
-  IO.eprintln s!"quality: propositions {qs.propositions}, read {qs.read}, full {qs.full}, fallback {qs.fallback}, with missing names {qs.withMissingNames}, titled {qs.titled}"
+  let qline (c : Flowtract.Reading.Quality.Counts) : String :=
+    s!"{c.propositions} (read {c.read}, full {c.full}, fallback {c.fallback}, with missing names {c.withMissingNames}, with bare names {c.withBareNames}, titled {c.titled})"
+  IO.eprintln s!"quality: under conditions {qline qs.conditions}; listed with requirements {qline qs.listed}"
   IO.eprintln s!"time ms: load {t1 - t0}, extract {t2 - t1}, model {t3 - t2}, notation {tv0 - t3}, views {tv - tv0}, readings {tr - tv}, write {t5 - t4}"
   return 0
 

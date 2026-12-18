@@ -155,7 +155,9 @@ theorem partialCorrect_of_noSuccess (run : Semantics I S) (c : Contract I S)
     (h : ∀ i s, ¬ run i (.success s)) : PartialCorrect run c :=
   fun i s _ hr => absurd hr (h i s)
 
-/-- Assumption weakening: a proof under weaker assumptions (a subset of the stated
+/-- 題名: 契約で正しい実行は、前提を強めた契約でも（事後条件と成功の要求が同じなら）正しい
+
+Assumption weakening: a proof under weaker assumptions (a subset of the stated
 ones) is a proof under the stated assumptions. Justifies classifying a proof that uses
 only stated assumptions as PROVED (`Flowtract.Verdict`). -/
 theorem correct_of_stronger_assumptions {run : Semantics I S} {c c' : Contract I S}

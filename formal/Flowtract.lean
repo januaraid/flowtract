@@ -55,6 +55,7 @@ import Flowtract.Proto.ExampleVectors
 import Flowtract.Proto.Examples
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
+import Flowtract.Schema.Nested
 import Flowtract.Analyzer.Pinned
 import Flowtract.Analyzer.Request
 import Flowtract.Resolved.Builtins
@@ -78,10 +79,13 @@ import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Run
 import Flowtract.Verify.Render
 import Flowtract.Verify.Saved
+import Flowtract.Verify.Status
+import Flowtract.Verify.UpdateCounterexample
 import Flowtract.Verify.EndToEnd
 import Flowtract.Table
 import Flowtract.Reading.Examples
 import Flowtract.Reading.Quality
+import Flowtract.Reading.Term
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
