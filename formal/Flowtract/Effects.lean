@@ -20,8 +20,10 @@ Proved about the permission:
 
 * **Non-destructive by default.** Without an explicitly named directory to write into —
   the output directory or, for `verify` only, the directory the result is saved into —
-  nothing is written (`no_write_without_out`, `save_only_verify`). An existing file is replaced only with the explicit
-  option `overwrite` (`no_overwrite_unless_explicit`). Nothing is written into a
+  nothing is written outside the build area `.flowtract` of a building operation (`no_write_without_out`,
+  `save_only_verify`, `area_confined`). Outside the build area an existing file is replaced only with the
+  explicit option `overwrite` or, for a generated file nobody changed, by generating it again
+  (`no_overwrite_unless_explicit`). Nothing is written into a
   directory the operation reads (`inputs_not_written`): no file of the specification, of
   the project, of the baseline or of given results is created or replaced by Flowtract,
   so a generated or checked requirement never replaces the current one implicitly —
@@ -596,11 +598,11 @@ theorem no_write_without_out (g : Grant) (hn : g.invocation.get .out = none)
 /-- 題名: 検証結果の保存先を指定した整った呼び出しは、verify の呼び出しである
 
 **Only `verify` can be told to save a result**: a well-formed invocation of another
-operation does not name the option, so for the other operations nothing is written unless
-the output directory is named.
+operation does not name the option, so for the other operations nothing is written outside the
+build area unless the output directory is named.
 
 **検証結果の保存先を指定できるのは `verify` だけである。** ほかの操作では、整った呼び出しにこの
-オプションは無い。したがって、ほかの操作は、出力ディレクトリの指定が無ければ何も書き込まない。
+オプションは無い。したがって、ほかの操作は、出力ディレクトリの指定が無ければ、ビルド領域の外には何も書き込まない。
 
 変数:
 * `inv` — 確認を通ったコマンドの呼び出し。例: `flowtract docs …`
@@ -1114,8 +1116,8 @@ theorem limits_cover_programs (op : Operation) (h : programs op ≠ []) :
 **途中で止まった実行が行ったことは、すべて許可の範囲内である。** 最後まで実行したときの
 働きかけの列が許可されたものなら、そのどの前半部分も許可されたものである。したがって、資源の
 上限で中断された実行も、許可された働きかけしか行っていない。たとえば、（ビルド領域の外の）手元のファイルへの書き込みで、
-読み取る場所（仕様、プロジェクト、比較対象、与えられた結果）に書き込んだものは無く、明示のオプションなしに
-既存のファイルを置き換えたのは、生成されたまま変更されていない生成ファイルを生成し直す操作が置き換えたときだけである
+読み取る場所として名指したディレクトリそのもの（仕様、プロジェクト、比較対象、与えられた結果の各ディレクトリ）に書き込んだものは無く（その下の別のディレクトリを出力先に名指せば、そこには書く）、明示のオプションなしに
+既存のファイルを置き換えたのは、生成ファイルを生成し直す操作が置き換えたときだけである
 （ビルド領域への働きかけは `area_confined` の範囲にある）。
 
 変数:

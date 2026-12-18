@@ -45,7 +45,8 @@ change without changing the contract.
   a memory limit for every operation that runs a checker. There is no configuration file and no value that means
   "unlimited" (`limits_positive`); a value that is not a positive number is a usage error
   (`limits_given`).
-* An existing file is replaced only with the explicit option `overwrite`
+* Outside the build area `.flowtract`, an existing file is replaced only with the explicit option
+  `overwrite` or, for a generated file nobody changed, by generating it again
   (`Effects.no_overwrite_unless_explicit`).
 * There is no operation that approves, signs off or records a review, none that decides
   whether something may be released, and none that reaches a database: approval, release
@@ -1672,7 +1673,7 @@ the tables do not say. Fixed sentences.
 おくべきことを、決まった文で述べる。信頼境界（Flowtract 自身が行うことと、利用者が与えた Lean の
 コードが行うことの違い）と、資源の上限の既定値が暫定であることを含む。 -/
 def usageNotes : List String :=
-  ["Flowtract itself does not modify its input files, writes only into the output directory that is named, replaces an existing file only with the explicit option, communicates with nothing outside, and neither connects to a database nor runs SQL.",
+  ["Flowtract itself does not modify its input files, writes outside its build area `.flowtract` only into the output directory that is named, replaces an existing file there only with the explicit option or by generating again a generated file nobody changed, communicates with nothing outside, and neither connects to a database nor runs SQL.",
    "The operations check and verify let Lean elaborate and check the Lean code of the specification and of the proofs; docs runs the model generator, which loads the compiled Lean modules of the project. Flowtract does not restrict the side effects of that code and requires no isolation mechanism. Run these operations only on code you trust, or inside an isolated environment that you or your organization prepare.",
    "Isolation of the environment and logical soundness of proofs are different matters: the kernel check and the audit of axioms are applied in every environment.",
    "The default resource limits are provisional. Exceeding a limit or an interruption ends the run with exit code 5; it is neither a failed requirement nor a counterexample."]

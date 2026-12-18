@@ -465,7 +465,7 @@ def proceed? (options : List (String × String)) : Except StepOutput Proceed :=
   | .ok inv =>
     .ok ⟨inv.limits, interruptedFinal inv.limits .time, interruptedFinal inv.limits .memory⟩
 
-/-- 題名: 上限で止めた変換の実行は、終了コード 5 で終わり、ファイルを書かず標準出力に何も出さない
+/-- 題名: 上限で止めた変換の実行は、終了コード 5 で終わり、出力ファイルを書かず標準出力に何も出さない
 
 A run that a limit stops ends with exit code 5 and names no file to write.
 
