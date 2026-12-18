@@ -808,7 +808,7 @@ theorem Expr.semAll_error_of_callSite {env : Env} (hp : env.reg.Propagates) {r :
       exact ⟨x, rest', hx, h1, rfl⟩
 end
 
-/-- 題名: 関数がエラーを伝える登録簿のもとでは、式の中の呼び出しのエラーは、式全体に許される結果である
+/-- 題名: 関数がエラーを伝える登録簿のもとでは、どの呼び出しも引数の数がシグネチャに合い、その行で何らかの結果が許される式なら、式の中の呼び出しのエラーは、式全体に許される結果である
 
 **The error of a call inside an expression is a permitted result of the expression.**
 Let the registry hand errors of arguments on (`Registry.Propagates`), let every call of the

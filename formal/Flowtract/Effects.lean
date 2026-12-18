@@ -521,7 +521,7 @@ no AI service, no other address.
 * `d` — 通信の相手先。例: 外部の AI サービスのアドレス -/
 theorem no_network (g : Grant) (d : String) : allowed g (.network d) = false := rfl
 
-/-- 題名: ある場所に書いてよいのは、書く操作で、出力先の下にあり、読む場所でなく、ファイル名が通常のものであるとき、かつそのときに限る
+/-- 題名: ある場所に書いてよいのは、書く操作で、出力先か保存先として指定されたディレクトリそのものであり、読む場所でなく、ファイル名が通常のものであるとき、かつそのときに限る
 
 What every permitted write satisfies, whether it creates or replaces a file. -/
 theorem writable_iff (g : Grant) (dir name : String) :
@@ -571,7 +571,7 @@ theorem write_confined (g : Grant) (e : Effect) (he : e.cls = .localWrite)
   have := (writable_iff g dir name).1 hw
   exact ⟨dir, name, (mem_outRoots _ _).1 this.2.1, this.2.2.2, hk⟩
 
-/-- 題名: 出力先も検証結果の保存先も指定されていなければ、どのファイルも書き込まれない
+/-- 題名: 出力先も検証結果の保存先も指定されていなければ、（ビルド領域の外の）手元のどのファイルも書き込まれない
 
 **Nothing is written unless a directory to write into is named**: the output directory,
 or the directory the result of a verification is saved into.
@@ -607,7 +607,7 @@ theorem save_only_verify (inv : Invocation) (hw : WellFormed inv) (dir : String)
   revert hm
   cases inv.operation <;> decide
 
-/-- 題名: 既存のファイルの置き換えが許されるのは、--overwrite yes が指定されたときだけである
+/-- 題名: 生成されたまま変更されていない生成ファイルの置き換えを除き、既存のファイルの置き換えが許されるのは、--overwrite yes が指定されたときだけである
 
 **No existing file is replaced without the explicit option.** -/
 theorem no_overwrite_unless_explicit (g : Grant) (dir name : String)
@@ -634,7 +634,7 @@ theorem inputs_not_written (g : Grant) (e : Effect) (he : e.cls = .localWrite)
   have := ((writable_iff g d n).1 hw).2.2.1
   simp [allowed, this]
 
-/-- 題名: describe と check には、どのファイルの作成も置き換えも許されない
+/-- 題名: describe と check には、（ビルド領域の外の）手元のファイルの作成も置き換えも許されない
 
 **Operations that only answer write nothing**: describing and checking are permitted
 to create or replace no file, whatever options are given. (`instruct` writes the

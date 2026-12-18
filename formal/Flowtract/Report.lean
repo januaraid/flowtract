@@ -355,7 +355,7 @@ theorem exitClass_notEstablished_split {α : Type} (cls : α → ExitClass)
         simpa using this
       simp [hpa]
 
-/-- 題名: 条件の並びである大分類を持つ条件がちょうど 1 つなら、大分類がそれになるのは、前の条件がすべて成り立ちその条件が成り立たないとき、かつそのときに限る
+/-- 題名: 「成功」以外の大分類について、条件の並びでその大分類を持つ条件がちょうど 1 つなら、大分類がそれになるのは、前の条件がすべて成り立ちその条件が成り立たないとき、かつそのときに限る
 
 When exactly one condition of the list has the class `x` (which is not "success"), the
 class is `x` exactly when every condition before it holds and it fails.
@@ -1576,7 +1576,7 @@ theorem row_covers_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound 
   simp only [aboutOf, hc.lib, hd, Option.map_some, Option.some.injEq] at this
   exact this
 
-/-- 題名: （検査器が健全なら）使う前提に「初期状態」の前提があれば、その前提を満たすどの入力にも対象テーブルは無い
+/-- 題名: （検査器が健全なら）使う前提に「初期状態」の前提があれば、使う前提をすべて満たすどの入力にも対象テーブルは無い
 
 **「初期状態」の前提に依る証明は、対象テーブルがまだ無い状態からの実行だけについての証明で
 ある。** 検査器が健全なとき: 命題の行の「受理された証明が使う前提」に「初期状態」の前提があれば、
@@ -1626,7 +1626,7 @@ theorem coverage_only_proved (c : Checkers) (r : Request) (p : PropSpec) (cv : P
     rcases hne with h | h <;> exact h rfl
   · cases h
 
-/-- 題名: （検査器が健全なら）既にある実行について「すべて」と示された事後条件の命題は、対象テーブルのどの更新前の状態からの成功した実行についても成り立つ
+/-- 題名: （検査器が健全なら）既にある実行について「すべて」と示された事後条件の命題は、受理された証明が使う前提を満たす入力で、対象テーブルのどの更新前の状態からの成功した実行についても成り立つ
 
 **既にある実行について「すべて」と示された事後条件の命題は、対象テーブルのどの更新前の状態
 から始まる実行についても成り立つ。** 検査器が健全なとき: 行の範囲が、既にある実行について
@@ -2121,7 +2121,7 @@ theorem attemptRow_carriesSat_iff (c : Checkers) (r : Request) (p : PropSpec)
     cases y <;> simp only [reduceCtorEq, iff_false] <;>
       first | exact fun h => hne1 h.symm | exact fun h => hne2 h.symm
 
-/-- 題名: 報告書から読み取る、前提の集合について有効な検査結果を持つ証拠の一覧は、そのような証拠の行すべてであり、それだけである
+/-- 題名: 報告書から読み取る、前提の集合について有効な検査結果（「確認済み」か「矛盾」）を持つ証拠の一覧は、仕様の命題に出され、その命題の検査が形式化された意味論の中で行え、その集合についてその検査結果を持つ証拠の行すべてであり、それだけである
 
 **報告書から読み取る「前提の集合 `S` についての有効な証人（または有効な矛盾の証明）を持つ証拠」の
 一覧にあるのは、仕様の命題に出され、その命題の検査が形式化された意味論の中で行え、`S` について
@@ -3648,7 +3648,7 @@ theorem mkReport_failed_nil (c : Checkers) (r : Request) :
   rw [← mkReport_established c r]
   simp [Report.failed, Report.established, List.filter_eq_nil_iff, List.all_eq_true]
 
-/-- 題名: 報告書には、仕様の命題ごとにちょうどその行が仕様の順に並び、ほかの行は無い
+/-- 題名: 報告書の行の識別は仕様の命題の識別と同じ順に並び、仕様のどの命題の行も報告書にある
 
 Every proposition of the specification has exactly its row, in order. The report has
 no other row: nothing is reported as proved that is not a proposition of the
@@ -4416,7 +4416,7 @@ theorem decided_consistent (c : Checkers) (r : Request) :
 
 /-! ### The owner's rules on conflicting evidence, empty specifications and unused evidence -/
 
-/-- 題名: 同じ命題に検査を通った証明と確認済みの反例が両方あれば、検証は処理エラーで終わり、その命題は理由「証拠の食い違い」で未証明になる
+/-- 題名: （検査が意味論の中で行える命題で）同じ命題に検査を通った証明と確認済みの反例が両方あれば、検証は処理エラーで終わり、その命題は理由「証拠の食い違い」で未証明になる
 
 **検査と監査を通り明示された前提だけを使う証明と、確認済みの反例が、同じ命題に両方出された
 検証は、「処理エラー」（終了コード 5）で終わる。** 証明に充足可能性の証人が添えられているか
@@ -4449,7 +4449,7 @@ theorem checked_proof_counterexample_failure (c : Checkers) (r : Request) (p : P
   · simp [rowResult, rowOutcome, hpre, han]
   · simp [rowReasons, rowOutcome, hpre, han]
 
-/-- 題名: 前提の集合の充足可能性の証人と、その部分集合の矛盾の証明が両方有効なら、検証は処理エラーで終わり、関わる命題は理由「証拠の食い違い」で未証明になる
+/-- 題名: （検査が意味論の中で行える命題で）前提の集合の充足可能性の証人と、その部分集合の矛盾の証明が両方有効なら、検証は処理エラーで終わり、関わる命題は理由「証拠の食い違い」で未証明になる
 
 **ある前提の集合の充足可能性の証人と、その集合に含まれる集合の矛盾の証明の両方が有効と判定
 された検証は、「処理エラー」（終了コード 5）で終わる。** 含まれる集合は、同じ集合でも真部分集合
@@ -5002,7 +5002,7 @@ theorem provedNoConflict_cons_indecisive {α : Type} (x : α) (xs : List α) (re
     obtain ⟨h1, h2, h3⟩ := h hr
     cases hv : v x <;> first | rfl | simp_all
 
-/-- 題名: 今回の実行の、明示されていない前提を使う証明で、判定が「前提の矛盾」でない証拠を足しても、終了の大分類、検証の成否、各命題の異常の有無と結果は変わらない
+/-- 題名: 今回の実行の、仕様のある命題に対応し、明示されていない前提を使う証明で、判定が「前提の矛盾」でない証拠を足しても、終了の大分類、検証の成否、各命題の異常の有無と結果は変わらない
 
 **仕様に無い前提を使う証明は、検証の結果を変えない。** 仕様の命題に対応し、来歴が今回の実行の
 もので、対応するどの命題についても、その命題に明示されていない前提を使う証明であり、判定が「前提が

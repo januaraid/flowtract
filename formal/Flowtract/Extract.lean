@@ -202,7 +202,7 @@ declaration it refers to was not extracted, so its dependencies are not availabl
 def depsOf (find : String → Option Decl) (c : Decl) : Option (List Digest) :=
   if c.external then some [] else (refTargets find c).mapM (·.2)
 
-/-- 題名: 参照する宣言のどれかが見つからなければ、その宣言の依存は「取得できない」であり、分かった分だけの一覧にはならない
+/-- 題名: 外部でない宣言が参照する宣言のどれかが見つからなければ、その宣言の依存は「取得できない」であり、分かった分だけの一覧にはならない
 
 Without every referenced declaration, the dependencies are not available — they are
 not the ones that happen to be known. -/
@@ -438,7 +438,7 @@ def diagnostics (find : String → Option Decl) (x : Extraction) : List Diagnost
   ((x.decls.filter fun c => !c.external && !x.modules.any (·.name == c.module)).map
     fun c => .noModule c.entry.name)
 
-/-- 題名: 抽出器の報告、行き先の無い参照、依存が入手できない宣言、抽出されなかった索引の文は、すべて診断に載る
+/-- 題名: 抽出器の報告、外部でない宣言からの行き先の無い参照、依存が入手できない宣言、抽出されなかった索引の文は、すべて診断に載る
 
 **Whatever cannot be shown is listed**: every problem the extractor reported, every
 reference that leads nowhere (of a declaration whose references are followed), every

@@ -1366,7 +1366,7 @@ inductive Runs (sem : Semantics Database Table) (target : String) (adm : Databas
       adm (withPre db target s) → sem (withPre db target s) (.success t) →
       Runs sem target adm (some t) dbs s' → Runs sem target adm s (db :: dbs) s'
 
-/-- 題名: 初回の実行で性質が成り立ち、性質の成り立つ更新前の状態からの実行でも成り立つなら、何回実行した後でも、その性質が成り立つ
+/-- 題名: ある入力の条件のもとで、初回の実行で性質が成り立ち、性質の成り立つ更新前の状態からの実行でも成り立つなら、その条件を満たす入力での何回の実行の後でも、その性質が成り立つ
 
 **初期状態についての証明と、保存についての証明の両方があって初めて、テーブルが無い状態から
 始まるどの実行の列の後でも、性質が成り立つ。** 次の 2 つの、通常の証明目標と同じ形の命題が
@@ -1564,7 +1564,7 @@ theorem stepExact_perm (q : Query) (k : Schema) (cat : Catalog) (hk : cat q.sour
   · simp only [stepExact, ha, hb]
     exact hp.filterMap _
 
-/-- 題名: 入力がカタログに適合するなら、失敗し得ないクエリのノードが出すどの行も、そのノードの出力の列の型に合う
+/-- 題名: 登録簿が整合しているとき、入力がカタログに適合するなら、失敗し得ないクエリのノードが出すどの行も、そのノードの出力の列の型に合う
 
 The result of an exact node has the node's output schema. -/
 theorem stepExact_schema (q : Query) (k os : Schema) (hq : q.ExactIn env.reg k) (cat : Catalog)
@@ -1591,7 +1591,7 @@ theorem exactDag_cons {cat : Catalog} {n : String} {q : Query} {rest : List (Str
       simp only [hk, hos, Bool.and_eq_true] at h
       exact ⟨k, os, rfl, (Query.exactB_iff env.reg q k).1 h.1, hos, h.2⟩
 
-/-- 題名: 結果が厳密に決まる範囲の全件置換のノードの並びは、カタログに適合するどの入力でも、成功して実行できる
+/-- 題名: 登録簿が整合しているとき、結果が厳密に決まる範囲の全件置換のノードの並びは、カタログに適合するどの入力でも、成功して実行できる
 
 Exact DAGs always succeed (liveness of the model). The nodes are full-refresh nodes. -/
 theorem exactDag_run :
@@ -1606,7 +1606,7 @@ theorem exactDag_run :
       (exactDag_run rest _ hrest _
         (conforms_set n hc (stepExact_schema env hg q k os hq cat hk hos db hc)))
 
-/-- 題名: 結果が厳密に決まる範囲のノードの並びでは、カタログに適合する入力と、それと同じとみなせる入力に対する実行は、どちらも成功し、同じとみなせる結果になる
+/-- 題名: 登録簿が整合しているとき、結果が厳密に決まる範囲のノードの並びでは、カタログに適合する入力と、それと同じとみなせる入力に対する実行は、どちらも成功し、同じとみなせる結果になる
 
 Every run of an exact DAG from row-order-equal inputs succeeds with
 row-order-equal results. -/
@@ -1781,7 +1781,7 @@ def typeCulprit (g : Registry) (cat : Catalog) :
     | .ok os => typeCulprit g (cat.set n os) rest
     | .error f => some (n, f)
 
-/-- 題名: 増分更新の型の誤りが無いのは型が合うときに限り、誤りが「増分クエリ」なら増分クエリの出力の型が合わず、「キーの範囲外」ならそのキーは列の数以上である
+/-- 題名: 増分更新の型の誤りが無いのは型が合うとき、かつそのときに限り、誤りが「増分クエリ」になるのは増分クエリの出力の型が合わないとき、かつそのときに限り、「キーの範囲外」ならそのキーは列の数以上である
 
 **増分の宣言が合わない理由が無いのは、`incrementalTyped` が成り立つとき、ちょうどそのとき
 である。** 理由があるとき、それは次のとおりである: 「増分クエリ」は増分クエリの出力の列が作成の
@@ -2254,7 +2254,7 @@ satisfies it.
 def PreConforms (E : List ExpectedTable) (db : Database) : Prop :=
   ∀ e ∈ E, ∀ pre, db e.table = some pre → ∀ r ∈ pre, Row.HasSchema r e.schema
 
-/-- 題名: 既存のテーブルについてのスキーマの前提から言える性質は、期待するスキーマの形を持つどの表にも成り立つ（形以外のことは持ち込まない）
+/-- 題名: 既存のテーブルについてのスキーマの前提から言える性質は、同じテーブルに別の形の期待が並んでいなければ、期待するスキーマの形を持つどの表にも成り立つ（形以外のことは持ち込まない）
 
 補助定理（定義からほぼ直接に従う）。**The premise about the existing tables constrains
 their shape only.** Whatever follows
@@ -2391,7 +2391,7 @@ section
 variable (env : Env) (hg : env.reg.Consistent)
 include hg
 
-/-- 題名: 入力がカタログに適合するなら、型の付いた、正確に扱える範囲のクエリの成功した結果の行は、型付けで求めた出力の型に合う
+/-- 題名: 登録簿が整合しているとき、入力がカタログに適合するなら、型の付いた、正確に扱える範囲のクエリの成功した結果の行は、型付けで求めた出力の型に合う
 
 補助定理: 型の付いた、正確に扱える範囲のクエリを、カタログに適合する入力で評価して成功した
 結果の行は、型付けが与える出力の列の型の並びに合う。
@@ -2422,7 +2422,7 @@ theorem typedExact_schema (q : Query) (cat : Catalog) (os : Schema)
     intro r hr
     exact stepExact_schema env hg q k os (hx k hk) cat hk hos db hc r (hp.mem_iff.2 hr)
 
-/-- 題名: 正確に扱える範囲の、型の付いたノードの 1 回の実行では、入力がカタログに適合し既存のテーブルが期待する形なら、結果も期待する形である
+/-- 題名: 登録簿が整合しているとき、正確に扱える範囲の、型の付いた、更新方式に意味のあるノードの 1 回の実行では、カタログにノード自身のテーブルが無く、入力がカタログに適合し既存のテーブルが期待する形なら、結果も期待する形である
 
 **One run of one node keeps the expected schema**: if the input of the run has the
 schemas of the catalogue and the existing table has the expected schema, the table after

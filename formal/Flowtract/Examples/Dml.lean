@@ -232,7 +232,7 @@ theorem append_node_is_its_statements (O : Outcome Database) :
 
 /-! ## 4. The width premise is needed -/
 
-/-- 題名: 例: 行の列数がそろっていなければ、MERGE の文と、形式モデルの更新方式とは、結果が違う
+/-- 題名: 例: 列数のそろわない行（既存の 2 列の行に 3 列の行が来る場合）では、MERGE の文と、形式モデルの更新方式とで、結果が違う
 
 **A source row with a further column.** The statement lists two columns and writes two:
 the third value of the source row is not written. The update model, which takes the source

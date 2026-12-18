@@ -380,7 +380,7 @@ theorem digest_sensitive (h : Closure → Digest) (limit : Nat) (x y : Extractio
   subst hc
   exact hne e he rfl
 
-/-- 題名: 要約関数が衝突しないなら、意味論のダイジェストが同じ二つの環境では、出発点と依存グラフが同じである
+/-- 題名: 要約関数が衝突しないなら、意味論のダイジェストが同じ二つの環境では、出発点の内容識別子と、そこから下の依存グラフ（範囲）が同じである
 
 **Equal digests mean the same semantics content**, unless the hash collides: the root
 names lead to the same content identities in both environments, and one dependency graph
